@@ -7,8 +7,9 @@ use cadmpeg_ir::design::options::{Boolean, Targets};
 use cadmpeg_ir::document::CadIr;
 use cadmpeg_ir::report::loss::LossNote;
 
-use crate::body_records::DesignBody;
+use crate::body_records::{CopiedBody, DesignBody};
 use crate::construction_features::{EXTRUDE_FUNCTION, INTERSECTION_FUNCTION};
+use crate::features::part_copy::FUNCTION as PART_COPY_FUNCTION;
 use crate::features::{feature_id, Kind, Listed};
 use crate::loss::SolidEdgeLossCode;
 
@@ -48,7 +49,8 @@ pub(crate) fn project(
     if assumed > 0 {
         losses.push(SolidEdgeLossCode::FeatureBooleanTargetAssumed.note(format!(
             "{assumed} feature(s) take the one design body whose record lists them; the reader \
-             assumes that no earlier pattern or protrusion made a second body at their position"
+             assumes that no earlier pattern, protrusion or part copy made a second body at their \
+             position"
         )));
     }
 }
@@ -71,33 +73,102 @@ fn targets_of(operation: &mut FeatureOperation) -> Option<&mut Option<Targets>> 
 }
 
 /// Whether the body of `record` comes from the first feature that can change a
-/// body, and no listed feature has an unread effect on bodies.
+/// body, and no other listed feature has an unread effect on bodies.
 fn holds_one_body(listed: &[Listed], record: &DesignBody) -> bool {
     effects_after_first(listed).is_some_and(|(first, effects)| {
-        listed[first].object == record.creator && !effects.contains(&BodyEffect::Unknown)
+        record.creator == Some(listed[first].object)
+            && effects
+                .iter()
+                .skip(first + 1)
+                .all(|effect| *effect != BodyEffect::Unknown)
     })
 }
 
-/// The position of the feature that creates the first body, and the effect of
+/// The position of the feature that starts the first body, and the effect of
 /// each listed feature. `None` where the first feature that can change a body
-/// does not create one.
+/// does not start one. The number of bodies that a part copy makes is not read,
+/// so its effect stays unknown.
 fn effects_after_first(listed: &[Listed]) -> Option<(usize, Vec<BodyEffect>)> {
     let mut effects = listed.iter().map(effect).collect::<Vec<_>>();
     let first = effects
         .iter()
         .position(|effect| *effect != BodyEffect::None)
-        .filter(|index| creates_body(&listed[*index]))?;
-    effects[first] = BodyEffect::First;
+        .filter(|index| starts_body(&listed[*index]))?;
+    if creates_body(&listed[first]) {
+        effects[first] = BodyEffect::First;
+    }
     Some((first, effects))
 }
 
 /// Whether each listed feature has the sole design body as its input. The
-/// first feature that can change a body creates that body.
+/// first feature that can change a body starts that body. Only the final state
+/// bounds the steps after a part copy.
 fn proofs(listed: &[Listed]) -> Vec<bool> {
     effects_after_first(listed).map_or_else(
         || vec![false; listed.len()],
         |(_, effects)| single_body_before(&effects, Some(1)),
     )
+}
+
+/// Whether the records prove that no feature after the part copy at `index`
+/// changed the body `made` of that copy. The record must list no other feature
+/// that is not suppressed, and each later feature that can change a body must
+/// be proved to have made or changed another body.
+pub(crate) fn copy_is_unchanged(
+    listed: &[Listed],
+    index: usize,
+    made: &CopiedBody,
+    bodies: &[DesignBody],
+) -> bool {
+    let lists_no_other = made.features.iter().all(|&object| {
+        object == made.copy
+            || listed
+                .iter()
+                .any(|entry| entry.object == object && entry.suppressed == Some(true))
+    });
+    lists_no_other
+        && listed
+            .iter()
+            .skip(index + 1)
+            .all(|entry| effect(entry) == BodyEffect::None || works_elsewhere(entry, bodies))
+}
+
+/// Whether the body records state the body that `entry` made or changed. A part
+/// copy makes its own body. The lists hold protrusions, base features,
+/// cutouts, holes, rounds and chamfers (§12.3), so that one of these that
+/// another record lists did not change the body of a record that omits it.
+fn works_elsewhere(entry: &Listed, bodies: &[DesignBody]) -> bool {
+    if entry.suppressed != Some(false) {
+        return false;
+    }
+    let Kind::Function(Some(name)) = &entry.kind else {
+        return false;
+    };
+    if name == PART_COPY_FUNCTION {
+        return bodies.iter().any(|body| body.creator == Some(entry.object));
+    }
+    let listed_kind = creates_body(entry)
+        || matches!(
+            name.as_str(),
+            "JMCutoutFunction"
+                | "JMRevolvedCutoutFunction"
+                | crate::features::SHEET_CUTOUT_FUNCTION
+                | "JMHoleFunction"
+                | "JMRoundFunction"
+                | "JMChamferFunction"
+        );
+    listed_kind
+        && bodies
+            .iter()
+            .any(|body| body.features.contains(&entry.object))
+}
+
+/// Whether the active feature can be the first one that makes a design body: a
+/// feature that creates one body, or a part copy.
+fn starts_body(entry: &Listed) -> bool {
+    creates_body(entry)
+        || (entry.suppressed == Some(false)
+            && matches!(&entry.kind, Kind::Function(Some(name)) if name == PART_COPY_FUNCTION))
 }
 
 /// Whether the active feature can create the first body of a part.
@@ -164,6 +235,105 @@ fn effect(entry: &Listed) -> BodyEffect {
 #[cfg(test)]
 mod tests {
     #![allow(clippy::unwrap_used)]
+
+    use crate::body_records::{CopiedBody, DesignBody};
+    use crate::features::{Kind, Listed};
+
+    const COPY: &str = "JMPartCopyFunction";
+    const JOIN: &str = "JMProtrusionFunction";
+    const CUT: &str = "JMCutoutFunction";
+    const HOLE: &str = "JMHoleFunction";
+
+    /// Listed functions with their positions as objects. An empty name is a
+    /// group.
+    fn functions(names: &[&str], suppressed: &[u32]) -> Vec<Listed> {
+        (0_u32..)
+            .zip(names)
+            .map(|(object, name)| Listed {
+                object,
+                kind: if name.is_empty() {
+                    Kind::Group
+                } else {
+                    Kind::Function(Some((*name).to_owned()))
+                },
+                suppressed: Some(suppressed.contains(&object)),
+            })
+            .collect()
+    }
+
+    fn record(creator: u32, features: &[u32]) -> DesignBody {
+        DesignBody {
+            creator: Some(creator),
+            features: features.iter().copied().collect(),
+        }
+    }
+
+    #[test]
+    fn a_part_copy_proves_only_the_steps_that_keep_the_count_to_the_final_state() {
+        for (names, suppressed, proved) in [
+            ([COPY, CUT, CUT, HOLE], &[][..], [false, true, true, true]),
+            (
+                [COPY, CUT, JOIN, HOLE],
+                &[][..],
+                [false, false, false, true],
+            ),
+            ([JOIN, CUT, COPY, HOLE], &[][..], [false, true, true, true]),
+            ([COPY, CUT, CUT, HOLE], &[0][..], [false; 4]),
+        ] {
+            assert_eq!(super::proofs(&functions(&names, suppressed)), proved);
+        }
+        assert_eq!(
+            super::proofs(&functions(&[COPY, COPY, CUT], &[])),
+            [false, false, true]
+        );
+    }
+
+    #[test]
+    fn a_part_copy_that_the_record_names_holds_one_body() {
+        for (names, creator, suppressed, held) in [
+            (&[COPY, CUT, HOLE][..], 0, &[][..], true),
+            (&[COPY, CUT, HOLE][..], 1, &[][..], false),
+            (&[COPY, CUT, JOIN, CUT][..], 0, &[][..], true),
+            (&[COPY, CUT, "", JOIN][..], 0, &[][..], true),
+            (&[COPY, COPY, CUT][..], 0, &[][..], false),
+            (&[COPY, COPY, CUT][..], 0, &[1][..], true),
+            (&[JOIN, COPY, CUT][..], 0, &[][..], false),
+            (&[COPY, CUT, HOLE][..], 0, &[0][..], false),
+        ] {
+            let record = record(creator, &[creator]);
+            assert_eq!(
+                super::holds_one_body(&functions(names, suppressed), &record),
+                held
+            );
+        }
+    }
+
+    #[test]
+    fn a_copied_body_is_unchanged_where_each_later_feature_works_elsewhere() {
+        const THIN_WALL: &str = "JMThinwallAssocFunctionNew";
+        // The parts hold a protrusion, the copy and one last feature. `list` is
+        // the record of the copied body, and `other` the record of another body.
+        let unchanged = |last: &str, suppressed: &[u32], list: &[u32], other: DesignBody| {
+            let made = CopiedBody {
+                body: 1,
+                copy: 1,
+                features: list.iter().copied().collect(),
+            };
+            let listed = functions(&[JOIN, COPY, last], suppressed);
+            super::copy_is_unchanged(&listed, 1, &made, &[record(1, list), other])
+        };
+        assert!(unchanged(CUT, &[], &[1], record(0, &[0, 2])));
+        // No record lists the cut, or the record of the copy does.
+        assert!(!unchanged(CUT, &[], &[1], record(0, &[0])));
+        assert!(!unchanged(CUT, &[], &[1, 2], record(0, &[0])));
+        assert!(unchanged(CUT, &[2], &[1, 2], record(0, &[0])));
+        // The lists are not known to hold a thin wall or a group.
+        assert!(!unchanged(THIN_WALL, &[], &[1], record(0, &[0, 2])));
+        assert!(!unchanged("", &[], &[1], record(0, &[0, 2])));
+        // A later part copy makes the body whose record names it.
+        assert!(unchanged(COPY, &[], &[1], record(2, &[2])));
+        assert!(!unchanged(COPY, &[], &[1], record(0, &[0, 2])));
+    }
 
     #[test]
     fn one_body_proof_stops_at_a_feature_that_can_combine_bodies() {

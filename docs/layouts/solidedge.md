@@ -1801,7 +1801,7 @@ Parsed by:
 | 96 | 4 | `double_1` | `u32` | little | spec | Each slot below is a little-endian `u32` object identifier |
 | 124 | 4 | `double_2` | `u32` | little | spec | Each slot below is a little-endian `u32` object identifier |
 | 152 | 4 | `double_3` | `u32` | little | spec | Each slot below is a little-endian `u32` object identifier |
-| 180 | 4 | `optional_plane` | `u32` | little | spec | Each slot below is a little-endian `u32` object identifier |
+| 180 | 4 | `mirror_plane` | `u32` | little | spec | Each slot below is a little-endian `u32` object identifier |
 | 208 | 4 | `double_4` | `u32` | little | spec | Each slot below is a little-endian `u32` object identifier |
 | 264 | 4 | `plane` | `u32` | little | spec | Each slot below is a little-endian `u32` object identifier |
 | 516 | 4 | `second_source` | `u32` | little | spec | Each slot below is a little-endian `u32` object identifier |
@@ -3203,7 +3203,7 @@ Parsed by:
 | 0 | 1 | `flags` | `u8` | little | spec | \| 0 \| `u8` flags: bit `0x01` set while the body is displayed \| |
 | 1 | 1 | `zero` | `u8` | little | spec | \| 1 \| `u8` `0` \| · value `0` |
 | 2 | 1 | `kind` | `u8` | little | spec | \| 2 \| `u8` kind: `1` design body, `2` construction body \| |
-| 3 | 1 | `marker` | `u8` | little | spec | \| 3 \| `u8` `0x84` \| · value `132` |
+| 3 | 1 | `marker` | `u8` | little | spec | \| 3 \| `u8` marker \| |
 | 4 | 4 | `form` | `u32` | little | spec | \| 4 \| `u32` record form \| |
 
 ## `part_owner_body_zeros`
@@ -3257,7 +3257,7 @@ Unstated regions:
 
 ## `part_owner_body_tail`
 
-Spec §12.3 · layout: byte offsets · size: 17 B
+Spec §12.3 · layout: byte offsets · size: 9 B
 
 Parsed by:
 - `crates/cadmpeg-codec-solidedge/src/body_records.rs`
@@ -3266,9 +3266,7 @@ Parsed by:
 | -----: | ---: | ----- | ---- | ------ | --- | ------- |
 | 0 | 4 | `body_id` | `u32` | little | spec | \| 0 \| `u32` body identifier \| |
 | 4 | 4 | `style` | `u32` | little | spec | \| 4 \| `u32` style: `0`, or bit 31 set and the style index in the low bits \| |
-| 8 | 1 | `one` | `u8` | little | spec | \| 8 \| `u8` `1` \| · value `1` |
-| 9 | 4 | `feature` | `u32` | little | spec | \| 9 \| `u32` identifier of the feature object \| |
-| 13 | 4 | `feature_count` | `u32` | little | spec | \| 13 \| `u32` feature count `m` \| |
+| 8 | 1 | `creator_form` | `u8` | little | spec | \| 8 \| `u8` creator form \| |
 
 ## `part_owner_older_body_start`
 

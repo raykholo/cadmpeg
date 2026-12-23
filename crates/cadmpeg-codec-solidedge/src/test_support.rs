@@ -368,7 +368,8 @@ pub(crate) enum Feature<'a> {
     /// A `CLSID_JMPart` with this function name.
     Part(&'a str),
     PartCopy {
-        plane: bool,
+        plane: CopyPlane,
+        scale: f64,
         valid_source: bool,
         linked: bool,
         suppressed: bool,
@@ -387,6 +388,15 @@ pub(crate) enum Feature<'a> {
     FolderBadMarker(&'a [u32]),
     /// An object of this other class.
     Other(&'a str),
+}
+
+/// The content of the mirror slot of a part copy.
+#[derive(Clone, Copy)]
+pub(crate) enum CopyPlane {
+    /// This object identifier.
+    Slot(u32),
+    /// A plane object with this point in metres and this normal.
+    At([f64; 3], [f64; 3]),
 }
 
 /// A document whose cluster 0 holds the three base planes, the given
@@ -418,6 +428,18 @@ pub(crate) fn feature_document_streams(
     names: &[(u32, &str)],
     extra: &[(&str, Vec<u8>)],
 ) -> Vec<u8> {
+    feature_document_owned(features, last, names, extra, vec![0; 8])
+}
+
+/// As [`feature_document_streams`], with `owner` as the body of the part owner
+/// object.
+pub(crate) fn feature_document_owned(
+    features: &[Feature<'_>],
+    last: Option<u32>,
+    names: &[(u32, &str)],
+    extra: &[(&str, Vec<u8>)],
+    owner: Vec<u8>,
+) -> Vec<u8> {
     let mut classes = vec![
         "ReferencePlaneObject",
         "CLSID_JMPart",
@@ -443,6 +465,7 @@ pub(crate) fn feature_document_streams(
             Feature::Part(function) => (1, part_body(function)),
             Feature::PartCopy {
                 plane,
+                scale,
                 valid_source,
                 linked,
                 suppressed,
@@ -501,14 +524,35 @@ pub(crate) fn feature_document_streams(
                         id: value_id,
                         form,
                         flags: 0,
-                        body: 1.0_f64.to_le_bytes().to_vec(),
+                        body: scale.to_le_bytes().to_vec(),
                     });
                     body[end + offset..end + offset + 4].copy_from_slice(&value_id.to_le_bytes());
                 }
-                if *plane {
-                    let at = end + crate::layout::part_copy::OPTIONAL_PLANE;
-                    body[at..at + 4].copy_from_slice(&1_u32.to_le_bytes());
-                }
+                let plane_id = match plane {
+                    CopyPlane::Slot(id) => *id,
+                    CopyPlane::At(point, normal) => {
+                        use crate::layout::reference_plane;
+                        let mut bytes = vec![0; reference_plane::LEN - 8];
+                        for (at, values) in [
+                            (reference_plane::POINT, point),
+                            (reference_plane::NORMAL, normal),
+                        ] {
+                            for (index, value) in values.iter().enumerate() {
+                                let start = at - 8 + index * 8;
+                                bytes[start..start + 8].copy_from_slice(&value.to_le_bytes());
+                            }
+                        }
+                        objects.push(Object {
+                            id: source_id + 5,
+                            form: 0,
+                            flags: 0,
+                            body: bytes,
+                        });
+                        source_id + 5
+                    }
+                };
+                let at = end + crate::layout::part_copy::MIRROR_PLANE;
+                body[at..at + 4].copy_from_slice(&plane_id.to_le_bytes());
                 (1, body)
             }
 
@@ -533,7 +577,7 @@ pub(crate) fn feature_document_streams(
         id: 7,
         form: 3,
         flags: 0,
-        body: vec![0; 8],
+        body: owner,
     });
     objects.push(Object {
         id: 5000,
@@ -1779,6 +1823,9 @@ pub(crate) fn break_stream(mut file: Vec<u8>, value: &str) -> Vec<u8> {
     put_u32(&mut file[at..at + 128], 116, 0xffff_fff0);
     file
 }
+
+mod body_records;
+pub(crate) use body_records::{named_creator_body_record, part_copy_body_record};
 
 mod partitions;
 pub(crate) use partitions::{

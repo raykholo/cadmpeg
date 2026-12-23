@@ -8,6 +8,7 @@
 //! lengths are metres; the design states millimetres.
 
 mod combined;
+mod end_body;
 mod open_side;
 
 use std::collections::BTreeMap;
@@ -414,7 +415,7 @@ fn end_pick(
         let body = keys.get(&key);
         let note = if body.is_some() {
             SolidEdgeLossCode::FeatureLimitBodyAssumed.note(format!(
-                    "feature object {:#x}: the end operand picks a whole body; the extent is assumed to end where the profile sweep meets that body",
+                    "feature object {:#x}: the end operand picks a whole body; the extent is assumed to end where the profile sweep meets that body, on the side of the start plane where the vertices of the body lie, or on the stored side when they lie on both sides",
                     object.id
                 ))
         } else {
@@ -554,6 +555,13 @@ fn between_planes(
             return Err(format!("the end face object is of class {class}"));
         }
         let (pick, note) = end_pick(object, &face, run.keys);
+        let order = crate::proxy::picked_body(face.bytes)
+            .and_then(|key| run.keys.get(&key))
+            .and_then(|body| end_body::order(run.ir, body, normal, first));
+        let swap = match order {
+            Some(order) => order == PlaneOrder::Reversed,
+            None => against.ok_or("the side slot of an extent to an end face names no object")?,
+        };
         (
             Limit::ToGeometry {
                 target: Selection {
@@ -568,7 +576,7 @@ fn between_planes(
                 extend: None,
                 far: None,
             },
-            against.ok_or("the side slot of an extent to an end face names no object")?,
+            swap,
             note,
         )
     };
@@ -595,9 +603,10 @@ fn sketch_frame(ir: &CadIr, id: &SketchId) -> Option<FrameValue> {
 
 /// The profiles of a protrusion or cutout: the sketches and the geometry of
 /// the profiles that read, and the count of the stored run. `keys` maps
-/// the body identifiers to the stored bodies.
+/// the body identifiers to the stored bodies of `ir`.
 #[derive(Clone, Copy)]
 struct ProfileRun<'a> {
+    ir: &'a CadIr,
     sketches: &'a [SketchId],
     geometry: &'a [Profile],
     stored: usize,
@@ -1153,6 +1162,7 @@ pub(crate) fn project(
                     .filter_map(|id| Some(profile_geometry(ir, id, sketch_frame(ir, id)?)))
                     .collect::<Vec<_>>();
                 let run = ProfileRun {
+                    ir,
                     sketches: &sketches,
                     geometry: &geometry,
                     stored: profiles.len(),
@@ -1268,6 +1278,7 @@ pub(crate) fn project(
                     if let FeatureOperation::Revolve(ref mut definition) = operation {
                         definition.output = output(cut);
                         let run = ProfileRun {
+                            ir,
                             sketches: std::slice::from_ref(&profile.id),
                             geometry: std::slice::from_ref(&profile),
                             stored: 1,

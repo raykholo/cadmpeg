@@ -1028,7 +1028,7 @@ fn timeline(
             continue;
         }
         let (operation, unmapped) = operation(&entry.kind)?;
-        if let Some(name) = unmapped.filter(|name| name != "JMPartCopyFunction") {
+        if let Some(name) = unmapped.filter(|name| name != part_copy::FUNCTION) {
             losses.push(SolidEdgeLossCode::FeatureKindUnknown.note(format!(
                 "feature object {:#x} is of kind {name}, which has no operation family; it is \
                  stated as a native operation",
@@ -1679,14 +1679,16 @@ pub(crate) fn project<'a>(
     crate::patterns::project(&cluster, &types, &listed, ir, losses);
     crate::sketches::name_untyped_profiles(&cluster, &types, &listed, ir);
     if targets_at_end {
+        let records = crate::body_records::body_records(&cluster, &types).unwrap_or_default();
+        part_copy::state_recorded_bodies(&listed, &records, &stored.keys, ir, losses);
         let one_design_body = match design_entries {
             DesignEntries::Sole => true,
             DesignEntries::Absent => stored.sole,
             DesignEntries::Unproved => false,
         };
         if one_design_body {
-            let record = crate::body_records::sole_design_body(&cluster, &types);
-            crate::body_targets::project(&listed, record.as_ref(), ir, losses);
+            let record = (records.design.len() == 1).then(|| &records.design[0]);
+            crate::body_targets::project(&listed, record, ir, losses);
             if crate::body_records::older::stores_no_record(&cluster, &types) {
                 crate::body_targets::unrecorded::project(&listed, ir, losses);
             }

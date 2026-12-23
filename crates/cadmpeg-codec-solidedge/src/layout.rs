@@ -1405,9 +1405,8 @@ pub(crate) mod part_copy {
     pub(crate) const DOUBLE_2: usize = 124;
     /// Offset of `double_3` (`u32`, little-endian). Spec §6.6.
     pub(crate) const DOUBLE_3: usize = 152;
-    /// Offset of `optional_plane` (`u32`, little-endian). Spec §6.6.
-    #[cfg(test)]
-    pub(crate) const OPTIONAL_PLANE: usize = 180;
+    /// Offset of `mirror_plane` (`u32`, little-endian). Spec §6.6.
+    pub(crate) const MIRROR_PLANE: usize = 180;
     /// Offset of `double_4` (`u32`, little-endian). Spec §6.6.
     pub(crate) const DOUBLE_4: usize = 208;
     /// Offset of `second_source` (`u32`, little-endian). Spec §6.6.
@@ -2466,8 +2465,6 @@ pub(crate) mod part_owner_body_record {
     pub(crate) const KIND: usize = 2;
     /// Offset of `marker` (`u8`). Spec §12.3.
     pub(crate) const MARKER: usize = 3;
-    /// Stated value of `marker` (`u8`). Spec §12.3.
-    pub(crate) const MARKER_VALUE: u8 = 132;
     /// Offset of `form` (`u32`, little-endian). Spec §12.3.
     pub(crate) const FORM: usize = 4;
 }
@@ -2520,18 +2517,14 @@ pub(crate) mod group_mirror_slots {
 
 /// Byte offsets for the `part_owner_body_tail` record.
 ///
-/// Spec §12.3. Record length 17 B.
+/// Spec §12.3. Record length 9 B.
 pub(crate) mod part_owner_body_tail {
     /// Record length in bytes. Spec §12.3.
-    pub(crate) const LEN: usize = 17;
-    /// Offset of `one` (`u8`). Spec §12.3.
-    pub(crate) const ONE: usize = 8;
-    /// Stated value of `one` (`u8`). Spec §12.3.
-    pub(crate) const ONE_VALUE: u8 = 1;
-    /// Offset of `feature` (`u32`, little-endian). Spec §12.3.
-    pub(crate) const FEATURE: usize = 9;
-    /// Offset of `feature_count` (`u32`, little-endian). Spec §12.3.
-    pub(crate) const FEATURE_COUNT: usize = 13;
+    pub(crate) const LEN: usize = 9;
+    /// Offset of `body_id` (`u32`, little-endian). Spec §12.3.
+    pub(crate) const BODY_ID: usize = 0;
+    /// Offset of `creator_form` (`u8`). Spec §12.3.
+    pub(crate) const CREATOR_FORM: usize = 8;
 }
 
 /// Byte offsets for the `part_owner_older_body_start` record.
