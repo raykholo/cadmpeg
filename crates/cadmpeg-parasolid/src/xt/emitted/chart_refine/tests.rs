@@ -367,10 +367,12 @@ mod ribbon {
         ))
     }
 
-    /// The degree-one chart of the crossing, 342 degrees from the ribbon's
-    /// upper side at angle 378 back to its lower side at angle 36.
+    /// The degree-one chart of the crossing, 338 degrees from the ribbon's
+    /// upper side at angle 378 back to angle 40. The height of a rational
+    /// quarter turn is not linear in its angle: at 36 degrees the lower side
+    /// of the ribbon passes 0.01 above the plane, so the chart ends at 40.
     pub(super) fn chart() -> CurveGeometry {
-        let (from, to) = (TAU * (WIDTH - HEIGHT) / PITCH, TAU * -HEIGHT / PITCH);
+        let (from, to) = (TAU * (WIDTH - HEIGHT) / PITCH, 40.0_f64.to_radians());
         let points = (0..=18)
             .map(|k| {
                 let angle = from + (to - from) * f64::from(k) / 18.0;
@@ -425,11 +427,14 @@ fn a_chart_never_refines_onto_the_tangent_past_the_end_of_a_support() {
         &chart,
         [Support::Analytic(&plane), Support::Analytic(&surface)],
     )
-    .unwrap();
-    // Without a refinement the stored chart stays.
-    let Some(refined) = refined else {
-        return;
+    .unwrap()
+    .expect("every stored point lies on the ribbon and on the plane");
+    assert!(refined.chord_error_mm <= super::REFINED_CHORD_TOLERANCE_MM);
+    let SurfaceGeometry::Solved(SolvedSurfaceGeometry::Nurbs(band)) = &surface else {
+        panic!("the ribbon is a B-spline surface");
     };
+    // Near the first stored point: the second turn of the ribbon.
+    let mut near = Point2::new(1.0, 4.2);
     let solved = CurveGeometry::Solved(SolvedCurveGeometry::Nurbs(refined.curve));
     for sample in 0..=360 {
         let at = f64::from(sample) / 20.0;
@@ -442,6 +447,20 @@ fn a_chart_never_refines_onto_the_tangent_past_the_end_of_a_support() {
         let (stored, refined) = (on(&chart), on(&solved));
         // The sag of a 19 degree chord on a radius of 10 is 0.137.
         assert!(stored.distance(refined) < 0.14, "{at}: {refined:?}");
+        assert!(
+            (refined.z - ribbon::HEIGHT).abs() <= super::REFINED_CHORD_TOLERANCE_MM,
+            "{at}: off the plane at {refined:?}"
+        );
+        near = cadmpeg_ir::eval::nurbs_surface_parameter_within_tolerance(
+            &ctx,
+            band,
+            refined,
+            Some(near),
+            super::REFINED_CHORD_TOLERANCE_MM,
+        )
+        .unwrap()
+        .unwrap_or_else(|| panic!("{at}: off the ribbon at {refined:?}"))
+        .get();
     }
 }
 
@@ -508,22 +527,22 @@ mod flank {
     /// the point the winding would reach there.
     pub(super) fn point(u: f64, v: f64) -> Point3 {
         let quarter = v.floor();
-        let t = v - quarter;
+        let part = v - quarter;
         let basis = [
-            (1.0 - t) * (1.0 - t),
-            2.0 * t * (1.0 - t) * FRAC_1_SQRT_2,
-            t * t,
+            (1.0 - part) * (1.0 - part),
+            2.0 * part * (1.0 - part) * FRAC_1_SQRT_2,
+            part * part,
         ];
         let weight: f64 = basis.iter().sum();
         // The middle pole is `(radius, radius)` in the frame of the quarter.
-        let x = (basis[0] + basis[1]) / weight;
-        let y = (basis[1] + basis[2]) / weight;
+        let ahead = (basis[0] + basis[1]) / weight;
+        let aside = (basis[1] + basis[2]) / weight;
         let start = quarter * FRAC_PI_2;
         let radius = 8.0 + 2.0 * u;
         let rise = (basis[1] * 0.5 + basis[2]) / weight;
         Point3::new(
-            radius * (x * start.cos() - y * start.sin()),
-            radius * (x * start.sin() + y * start.cos()),
+            radius * (ahead * start.cos() - aside * start.sin()),
+            radius * (ahead * start.sin() + aside * start.cos()),
             u * RISE + (quarter + rise) * PITCH / 4.0,
         )
     }
