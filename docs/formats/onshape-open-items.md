@@ -504,3 +504,15 @@ Need: Extrude texts that hold characters with counters, separate dots, nested ou
 Conflict: A font that draws an outline inside a counter, such as a dotted zero, gives a face that the filtered query excludes and a whole-text profile includes.
 
 Note: The decoder selects the whole text when the region ids count the outer outlines of its characters (`onshape.md`, sketch-region queries), and charges `sketch.region-text-outlines-assumed`.
+
+## ONSHAPE-065 — Sketch pattern forms without a stored sample
+
+Question: Which rows store the angle of an open circular sketch pattern and the second direction of a linear one, and what does an empty `localInstance` name of instance zero mean?
+
+Known: A closed circular pattern stores no angle, and a pattern with `patternc2` 1 stores `localDirection1` alone (`onshape.md`, sketch constraints). A stored pattern can leave every name of one seed curve empty while its copies are named.
+
+Need: Save an open circular pattern, a linear pattern in two directions, and a pattern after one seed curve is deleted or trimmed. Compare the rows with the solved sketch.
+
+Conflict: An assumed angle or seed places copies where the source has none.
+
+Note: The decoder keeps each of these as a native constraint and charges `sketch.constraint-not-supported`.

@@ -604,6 +604,31 @@ line `localMirror`, or about the line that `externalMirror` names outside the
 sketch; both operands are points or both are curves of one kind.
 `MAJOR_DIAMETER` and `MINOR_DIAMETER` store an ellipse diameter in `length`.
 
+A `CIRCULAR_PATTERN` or `LINEAR_PATTERN` constraint states copies of seed
+curves. `patterng` is the count of rows of one instance and `patternc1` the
+count of instances, the seed included. A parameter `localInstance<r>,<i>` names
+row `r` of instance `i`; a linear pattern adds a third index along its second
+direction, whose count is `patternc2`. Instance zero is the seed. A row names a
+curve or sketch point, or an end or center of the curve that another row names
+for the same instance.
+
+A circular pattern turns the seed about `localPivot`, which names a point, a
+center, or a circle or arc for its center. With `openPattern` false the
+instances divide one turn into equal steps, counterclockwise or clockwise in
+stored order. The design states a circular pattern that fits its count into one
+turn and numbers the instances counterclockwise.
+
+A linear pattern translates the seed along the line `localDirection1`. No
+parameter stores the pitch; it is the distance between instances zero and one
+in the solved sketch, and the reader records `sketch.pattern-pitch-assumed`.
+
+The reader states a pattern where `patterng`, `patternc1` and `patternc2` are
+numbers, every row is present, and every line, circle, arc and point of each
+instance is the image of its seed to 1e-6 mm with the same construction state.
+A row with an empty name, a repeated entity, another curve kind, an open
+circular pattern, a second linear direction, and a dimension on the direction
+line or on a linear copy leave a native constraint (ONSHAPE-065).
+
 A constraint operand names a point by its stored `startPointId`, `endPointId`
 or `centerId`. A line or arc that stores no `startPointId` or `endPointId`, and
 a circle, arc or ellipse that stores no `centerId`, names that point by its

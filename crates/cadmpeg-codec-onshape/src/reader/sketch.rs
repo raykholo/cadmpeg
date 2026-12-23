@@ -24,12 +24,14 @@ use super::{
 
 mod face;
 mod outside;
+mod pattern;
 mod record;
 pub(in crate::reader) use face::FaceEdge;
 use outside::{Outside, Trace};
 pub(in crate::reader) use record::{
     find, find_entity, mint_entity, spline, External, Located, Locus, LocusKind, Operand,
-    Reference, Relation, SketchFrame, SolvedEntity, SolvedGeometry, SolvedRelation, SolvedSketch,
+    PatternLayout, Reference, Relation, SketchFrame, SolvedEntity, SolvedGeometry, SolvedRelation,
+    SolvedSketch,
 };
 const ORIGIN_ID: &str = "IB";
 pub(super) fn frame(
@@ -838,6 +840,7 @@ pub(super) fn map(
         native,
         ordinal,
         history,
+        constraints: optional_rows(feature, "constraints")?,
     };
     let outside = Outside::new(inputs, history, ordinal, feature, frame);
     for (index, constraint) in optional_rows(feature, "constraints")?.iter().enumerate() {
@@ -861,6 +864,21 @@ pub(super) fn map(
         });
         match stated {
             Ok(stated) => {
+                if stated.relations.iter().any(|relation| {
+                    matches!(
+                        relation.relation,
+                        Relation::Pattern {
+                            layout: PatternLayout::Linear { .. },
+                            ..
+                        }
+                    )
+                }) {
+                    report.push_coded(
+                        native,
+                        crate::loss::OnshapeLossCode::SketchPatternPitchAssumed,
+                        "a linear sketch pattern stores no pitch; assumed the solved distance between its instances",
+                    );
+                }
                 if let Some(parameter) = stated.parameter {
                     staged.parameters.push(parameter);
                 }
@@ -903,6 +921,8 @@ struct DimensionScope<'a> {
     /// Its position in the history.
     ordinal: usize,
     history: &'a History,
+    /// The constraints it stores.
+    constraints: &'a [Value],
 }
 
 /// The relation of a constraint the reader does not read.
@@ -1006,7 +1026,9 @@ pub(super) fn constraint_output(constraint: &Value) -> Mapping<ConstraintOutput>
         // A projected circle holds its centre and its radius.
         "PROJECTED" => (0, 2, 0),
         "HORIZONTAL" | "VERTICAL" | "FIX" | "PARALLEL" | "PERPENDICULAR" | "TANGENT" | "EQUAL"
-        | "CONCENTRIC" | "COINCIDENT" | "MIRROR" => (0, 1, 0),
+        | "CONCENTRIC" | "COINCIDENT" | "MIRROR" | "CIRCULAR_PATTERN" | "LINEAR_PATTERN" => {
+            (0, 1, 0)
+        }
         kind => return Err(format!("{kind} sketch constraints are not supported yet")),
     };
     Ok(ConstraintOutput {
@@ -1243,6 +1265,15 @@ fn constraint_row(
                 },
             }
         }
+        "CIRCULAR_PATTERN" | "LINEAR_PATTERN" => pattern::relation(
+            kind,
+            constraint,
+            &pattern::Stored {
+                loci,
+                entities,
+                constraints: scope.constraints,
+            },
+        )?,
         "PROJECTED" => {
             let projection = outside.projection(constraint, &locus("localFirst")?, entities)?;
             if let Some(size) = projection.size {
