@@ -1,0 +1,5730 @@
+{
+  "ir": {
+    "design": {
+      "arrangements": [],
+      "configurations": [],
+      "containers": [
+        {
+          "kind": "unordered",
+          "value": {
+            "id": "fcstd:design:container#document:group",
+            "kind": "group",
+            "members": [
+              {
+                "kind": "feature",
+                "value": "fcstd:design:feature#Apart"
+              },
+              {
+                "kind": "feature",
+                "value": "fcstd:design:feature#Sector"
+              },
+              {
+                "kind": "feature",
+                "value": "fcstd:design:feature#Triangle"
+              },
+              {
+                "kind": "feature",
+                "value": "fcstd:design:feature#Turned"
+              }
+            ]
+          }
+        }
+      ],
+      "evaluations": [],
+      "features": [
+        {
+          "definition": {
+            "operation": {
+              "kind": "stored",
+              "value": {
+                "bodies": [
+                  "fcstd:model:body#Apart:Shape:Apart.Shape.brp:7%40location1"
+                ],
+                "native_options": {},
+                "origin": {
+                  "kind": "base"
+                },
+                "source_settings": {},
+                "tessellations": []
+              }
+            }
+          },
+          "id": "fcstd:design:feature#Apart",
+          "name": "Apart",
+          "native_ref": "fcstd:native:object#Apart"
+        },
+        {
+          "definition": {
+            "operation": {
+              "kind": "stored",
+              "value": {
+                "bodies": [
+                  "fcstd:model:body#Sector:Shape:Sector.Shape.brp:19%40location1"
+                ],
+                "native_options": {},
+                "origin": {
+                  "kind": "base"
+                },
+                "source_settings": {},
+                "tessellations": []
+              }
+            }
+          },
+          "id": "fcstd:design:feature#Sector",
+          "name": "Sector",
+          "native_ref": "fcstd:native:object#Sector"
+        },
+        {
+          "definition": {
+            "operation": {
+              "kind": "stored",
+              "value": {
+                "bodies": [
+                  "fcstd:model:body#Triangle:Shape:Triangle.Shape.brp:7%40location1"
+                ],
+                "native_options": {},
+                "origin": {
+                  "kind": "base"
+                },
+                "source_settings": {},
+                "tessellations": []
+              }
+            }
+          },
+          "id": "fcstd:design:feature#Triangle",
+          "name": "Triangle",
+          "native_ref": "fcstd:native:object#Triangle"
+        },
+        {
+          "definition": {
+            "operation": {
+              "kind": "stored",
+              "value": {
+                "bodies": [
+                  "fcstd:model:body#Turned:Shape:Turned.Shape.brp:19%40location1"
+                ],
+                "native_options": {},
+                "origin": {
+                  "kind": "base"
+                },
+                "source_settings": {},
+                "tessellations": []
+              }
+            }
+          },
+          "id": "fcstd:design:feature#Turned",
+          "name": "Turned",
+          "native_ref": "fcstd:native:object#Turned"
+        }
+      ],
+      "names": [
+        [
+          {
+            "kind": "edge",
+            "value": "fcstd:model:edge#Apart:Shape:Apart.Shape.brp:3%40location1"
+          },
+          {
+            "native": {
+              "codec": "fcstd",
+              "value": {
+                "kind": "text",
+                "value": "Edge1;:H,E;:H:5,E"
+              }
+            }
+          }
+        ],
+        [
+          {
+            "kind": "edge",
+            "value": "fcstd:model:edge#Apart:Shape:Apart.Shape.brp:6%40location1"
+          },
+          {
+            "native": {
+              "codec": "fcstd",
+              "value": {
+                "kind": "text",
+                "value": "Edge1;:C1;:H:4,E;:H:b,E"
+              }
+            }
+          }
+        ],
+        [
+          {
+            "kind": "vertex",
+            "value": "fcstd:model:vertex#Apart:Shape:Apart.Shape.brp:1%40location1"
+          },
+          {
+            "native": {
+              "codec": "fcstd",
+              "value": {
+                "kind": "text",
+                "value": "Vertex1;:H,V;:H:5,V"
+              }
+            }
+          }
+        ],
+        [
+          {
+            "kind": "vertex",
+            "value": "fcstd:model:vertex#Apart:Shape:Apart.Shape.brp:2%40location1"
+          },
+          {
+            "native": {
+              "codec": "fcstd",
+              "value": {
+                "kind": "text",
+                "value": "Vertex2;:H,V;:H:5,V"
+              }
+            }
+          }
+        ],
+        [
+          {
+            "kind": "vertex",
+            "value": "fcstd:model:vertex#Apart:Shape:Apart.Shape.brp:4%40location1"
+          },
+          {
+            "native": {
+              "codec": "fcstd",
+              "value": {
+                "kind": "text",
+                "value": "Vertex1;:C1;:H:4,V;:H:b,V"
+              }
+            }
+          }
+        ],
+        [
+          {
+            "kind": "vertex",
+            "value": "fcstd:model:vertex#Apart:Shape:Apart.Shape.brp:5%40location1"
+          },
+          {
+            "native": {
+              "codec": "fcstd",
+              "value": {
+                "kind": "text",
+                "value": "Vertex2;:C1;:H:4,V;:H:b,V"
+              }
+            }
+          }
+        ]
+      ],
+      "parameters": [],
+      "programs": [],
+      "publications": [],
+      "scopes": [
+        {
+          "active_arrangements": [],
+          "current": [
+            {
+              "at": {
+                "kind": "after",
+                "value": {
+                  "kind": "feature",
+                  "value": "fcstd:design:feature#Apart"
+                }
+              },
+              "bodies": [
+                "fcstd:model:body#Apart:Shape:Apart.Shape.brp:7%40location1"
+              ],
+              "native_ref": "fcstd:native:object#Apart",
+              "poses": [],
+              "status": "current"
+            },
+            {
+              "at": {
+                "kind": "after",
+                "value": {
+                  "kind": "feature",
+                  "value": "fcstd:design:feature#Sector"
+                }
+              },
+              "bodies": [
+                "fcstd:model:body#Sector:Shape:Sector.Shape.brp:19%40location1"
+              ],
+              "native_ref": "fcstd:native:object#Sector",
+              "poses": [],
+              "status": "current"
+            },
+            {
+              "at": {
+                "kind": "after",
+                "value": {
+                  "kind": "feature",
+                  "value": "fcstd:design:feature#Triangle"
+                }
+              },
+              "bodies": [
+                "fcstd:model:body#Triangle:Shape:Triangle.Shape.brp:7%40location1"
+              ],
+              "native_ref": "fcstd:native:object#Triangle",
+              "poses": [],
+              "status": "current"
+            },
+            {
+              "at": {
+                "kind": "after",
+                "value": {
+                  "kind": "feature",
+                  "value": "fcstd:design:feature#Turned"
+                }
+              },
+              "bodies": [
+                "fcstd:model:body#Turned:Shape:Turned.Shape.brp:19%40location1"
+              ],
+              "native_ref": "fcstd:native:object#Turned",
+              "poses": [],
+              "status": "current"
+            }
+          ],
+          "definition": "fcstd:model:product_definition#document:root",
+          "occurrences": {},
+          "roots": [
+            "fcstd:design:container#document:group"
+          ],
+          "unproduced": []
+        }
+      ],
+      "sheet_metal_rules": [],
+      "sketch_constraints": [],
+      "sketch_entities": [],
+      "sketches": [],
+      "spatial_sketch_constraints": [],
+      "spatial_sketch_entities": [],
+      "spatial_sketches": [],
+      "spreadsheets": []
+    },
+    "fragment": false,
+    "geometry": {
+      "bodies": [
+        {
+          "id": "fcstd:model:body#Apart:Shape:Apart.Shape.brp:7%40location1",
+          "kind": "wire"
+        },
+        {
+          "id": "fcstd:model:body#Sector:Shape:Sector.Shape.brp:19%40location1",
+          "kind": "solid"
+        },
+        {
+          "id": "fcstd:model:body#Triangle:Shape:Triangle.Shape.brp:7%40location1",
+          "kind": "wire"
+        },
+        {
+          "id": "fcstd:model:body#Turned:Shape:Turned.Shape.brp:19%40location1",
+          "kind": "solid"
+        }
+      ],
+      "coedges": [
+        {
+          "edge": "fcstd:model:edge#Sector:Shape:Sector.Shape.brp:10%40location4",
+          "id": "fcstd:model:coedge#Sector:Shape:Sector.Shape.brp:12%40location1%3A1%3A1",
+          "owner_loop": "fcstd:model:loop#Sector:Shape:Sector.Shape.brp:12%40location1%3A1",
+          "pcurves": [],
+          "radial_next": "fcstd:model:coedge#Sector:Shape:Sector.Shape.brp:17%40location4%3A1%3A2",
+          "sense": "reversed"
+        },
+        {
+          "edge": "fcstd:model:edge#Sector:Shape:Sector.Shape.brp:10%40location1",
+          "id": "fcstd:model:coedge#Sector:Shape:Sector.Shape.brp:12%40location1%3A1%3A2",
+          "owner_loop": "fcstd:model:loop#Sector:Shape:Sector.Shape.brp:12%40location1%3A1",
+          "pcurves": [],
+          "radial_next": "fcstd:model:coedge#Sector:Shape:Sector.Shape.brp:17%40location1%3A1%3A2",
+          "sense": "forward"
+        },
+        {
+          "edge": "fcstd:model:edge#Sector:Shape:Sector.Shape.brp:9%40location1",
+          "id": "fcstd:model:coedge#Sector:Shape:Sector.Shape.brp:12%40location1%3A1%3A3",
+          "owner_loop": "fcstd:model:loop#Sector:Shape:Sector.Shape.brp:12%40location1%3A1",
+          "pcurves": [],
+          "radial_next": "fcstd:model:coedge#Sector:Shape:Sector.Shape.brp:15%40location1%3A1%3A4",
+          "sense": "forward"
+        },
+        {
+          "edge": "fcstd:model:edge#Sector:Shape:Sector.Shape.brp:4%40location1",
+          "id": "fcstd:model:coedge#Sector:Shape:Sector.Shape.brp:12%40location1%3A1%3A4",
+          "owner_loop": "fcstd:model:loop#Sector:Shape:Sector.Shape.brp:12%40location1%3A1",
+          "pcurves": [],
+          "radial_next": "fcstd:model:coedge#Sector:Shape:Sector.Shape.brp:7%40location1%3A1%3A3",
+          "sense": "reversed"
+        },
+        {
+          "edge": "fcstd:model:edge#Sector:Shape:Sector.Shape.brp:13%40location4",
+          "id": "fcstd:model:coedge#Sector:Shape:Sector.Shape.brp:15%40location1%3A1%3A1",
+          "owner_loop": "fcstd:model:loop#Sector:Shape:Sector.Shape.brp:15%40location1%3A1",
+          "pcurves": [],
+          "radial_next": "fcstd:model:coedge#Sector:Shape:Sector.Shape.brp:17%40location4%3A1%3A3",
+          "sense": "reversed"
+        },
+        {
+          "edge": "fcstd:model:edge#Sector:Shape:Sector.Shape.brp:13%40location1",
+          "id": "fcstd:model:coedge#Sector:Shape:Sector.Shape.brp:15%40location1%3A1%3A2",
+          "owner_loop": "fcstd:model:loop#Sector:Shape:Sector.Shape.brp:15%40location1%3A1",
+          "pcurves": [],
+          "radial_next": "fcstd:model:coedge#Sector:Shape:Sector.Shape.brp:17%40location1%3A1%3A1",
+          "sense": "forward"
+        },
+        {
+          "edge": "fcstd:model:edge#Sector:Shape:Sector.Shape.brp:2%40location1",
+          "id": "fcstd:model:coedge#Sector:Shape:Sector.Shape.brp:15%40location1%3A1%3A3",
+          "owner_loop": "fcstd:model:loop#Sector:Shape:Sector.Shape.brp:15%40location1%3A1",
+          "pcurves": [],
+          "radial_next": "fcstd:model:coedge#Sector:Shape:Sector.Shape.brp:7%40location1%3A1%3A4",
+          "sense": "forward"
+        },
+        {
+          "edge": "fcstd:model:edge#Sector:Shape:Sector.Shape.brp:9%40location1",
+          "id": "fcstd:model:coedge#Sector:Shape:Sector.Shape.brp:15%40location1%3A1%3A4",
+          "owner_loop": "fcstd:model:loop#Sector:Shape:Sector.Shape.brp:15%40location1%3A1",
+          "pcurves": [],
+          "radial_next": "fcstd:model:coedge#Sector:Shape:Sector.Shape.brp:12%40location1%3A1%3A3",
+          "sense": "reversed"
+        },
+        {
+          "edge": "fcstd:model:edge#Sector:Shape:Sector.Shape.brp:13%40location1",
+          "id": "fcstd:model:coedge#Sector:Shape:Sector.Shape.brp:17%40location1%3A1%3A1",
+          "owner_loop": "fcstd:model:loop#Sector:Shape:Sector.Shape.brp:17%40location1%3A1",
+          "pcurves": [],
+          "radial_next": "fcstd:model:coedge#Sector:Shape:Sector.Shape.brp:15%40location1%3A1%3A2",
+          "sense": "reversed"
+        },
+        {
+          "edge": "fcstd:model:edge#Sector:Shape:Sector.Shape.brp:10%40location1",
+          "id": "fcstd:model:coedge#Sector:Shape:Sector.Shape.brp:17%40location1%3A1%3A2",
+          "owner_loop": "fcstd:model:loop#Sector:Shape:Sector.Shape.brp:17%40location1%3A1",
+          "pcurves": [],
+          "radial_next": "fcstd:model:coedge#Sector:Shape:Sector.Shape.brp:12%40location1%3A1%3A2",
+          "sense": "reversed"
+        },
+        {
+          "edge": "fcstd:model:edge#Sector:Shape:Sector.Shape.brp:5%40location1",
+          "id": "fcstd:model:coedge#Sector:Shape:Sector.Shape.brp:17%40location1%3A1%3A3",
+          "owner_loop": "fcstd:model:loop#Sector:Shape:Sector.Shape.brp:17%40location1%3A1",
+          "pcurves": [],
+          "radial_next": "fcstd:model:coedge#Sector:Shape:Sector.Shape.brp:7%40location1%3A1%3A2",
+          "sense": "reversed"
+        },
+        {
+          "edge": "fcstd:model:edge#Sector:Shape:Sector.Shape.brp:5%40location4",
+          "id": "fcstd:model:coedge#Sector:Shape:Sector.Shape.brp:17%40location4%3A1%3A1",
+          "owner_loop": "fcstd:model:loop#Sector:Shape:Sector.Shape.brp:17%40location4%3A1",
+          "pcurves": [],
+          "radial_next": "fcstd:model:coedge#Sector:Shape:Sector.Shape.brp:7%40location1%3A1%3A1",
+          "sense": "forward"
+        },
+        {
+          "edge": "fcstd:model:edge#Sector:Shape:Sector.Shape.brp:10%40location4",
+          "id": "fcstd:model:coedge#Sector:Shape:Sector.Shape.brp:17%40location4%3A1%3A2",
+          "owner_loop": "fcstd:model:loop#Sector:Shape:Sector.Shape.brp:17%40location4%3A1",
+          "pcurves": [],
+          "radial_next": "fcstd:model:coedge#Sector:Shape:Sector.Shape.brp:12%40location1%3A1%3A1",
+          "sense": "forward"
+        },
+        {
+          "edge": "fcstd:model:edge#Sector:Shape:Sector.Shape.brp:13%40location4",
+          "id": "fcstd:model:coedge#Sector:Shape:Sector.Shape.brp:17%40location4%3A1%3A3",
+          "owner_loop": "fcstd:model:loop#Sector:Shape:Sector.Shape.brp:17%40location4%3A1",
+          "pcurves": [],
+          "radial_next": "fcstd:model:coedge#Sector:Shape:Sector.Shape.brp:15%40location1%3A1%3A1",
+          "sense": "forward"
+        },
+        {
+          "edge": "fcstd:model:edge#Sector:Shape:Sector.Shape.brp:5%40location4",
+          "id": "fcstd:model:coedge#Sector:Shape:Sector.Shape.brp:7%40location1%3A1%3A1",
+          "owner_loop": "fcstd:model:loop#Sector:Shape:Sector.Shape.brp:7%40location1%3A1",
+          "pcurves": [
+            {
+              "parameter_range": [
+                3.490658503988659,
+                5.759586531581287
+              ],
+              "pcurve": "fcstd:model:pcurve#Sector:Shape:Sector.Shape.brp:5%3A3%3A1"
+            }
+          ],
+          "radial_next": "fcstd:model:coedge#Sector:Shape:Sector.Shape.brp:17%40location4%3A1%3A1",
+          "sense": "reversed"
+        },
+        {
+          "edge": "fcstd:model:edge#Sector:Shape:Sector.Shape.brp:5%40location1",
+          "id": "fcstd:model:coedge#Sector:Shape:Sector.Shape.brp:7%40location1%3A1%3A2",
+          "owner_loop": "fcstd:model:loop#Sector:Shape:Sector.Shape.brp:7%40location1%3A1",
+          "pcurves": [
+            {
+              "parameter_range": [
+                3.490658503988659,
+                5.759586531581287
+              ],
+              "pcurve": "fcstd:model:pcurve#Sector:Shape:Sector.Shape.brp:5%3A2%3A1"
+            }
+          ],
+          "radial_next": "fcstd:model:coedge#Sector:Shape:Sector.Shape.brp:17%40location1%3A1%3A3",
+          "sense": "forward"
+        },
+        {
+          "edge": "fcstd:model:edge#Sector:Shape:Sector.Shape.brp:4%40location1",
+          "id": "fcstd:model:coedge#Sector:Shape:Sector.Shape.brp:7%40location1%3A1%3A3",
+          "owner_loop": "fcstd:model:loop#Sector:Shape:Sector.Shape.brp:7%40location1%3A1",
+          "pcurves": [
+            {
+              "parameter_range": [
+                0.0,
+                4.0
+              ],
+              "pcurve": "fcstd:model:pcurve#Sector:Shape:Sector.Shape.brp:4%3A2%3A1"
+            }
+          ],
+          "radial_next": "fcstd:model:coedge#Sector:Shape:Sector.Shape.brp:12%40location1%3A1%3A4",
+          "sense": "forward"
+        },
+        {
+          "edge": "fcstd:model:edge#Sector:Shape:Sector.Shape.brp:2%40location1",
+          "id": "fcstd:model:coedge#Sector:Shape:Sector.Shape.brp:7%40location1%3A1%3A4",
+          "owner_loop": "fcstd:model:loop#Sector:Shape:Sector.Shape.brp:7%40location1%3A1",
+          "pcurves": [
+            {
+              "parameter_range": [
+                0.0,
+                4.0
+              ],
+              "pcurve": "fcstd:model:pcurve#Sector:Shape:Sector.Shape.brp:2%3A2%3A1"
+            }
+          ],
+          "radial_next": "fcstd:model:coedge#Sector:Shape:Sector.Shape.brp:15%40location1%3A1%3A3",
+          "sense": "reversed"
+        },
+        {
+          "edge": "fcstd:model:edge#Turned:Shape:Turned.Shape.brp:4%40location1",
+          "id": "fcstd:model:coedge#Turned:Shape:Turned.Shape.brp:12%40location1%3A1%3A1",
+          "owner_loop": "fcstd:model:loop#Turned:Shape:Turned.Shape.brp:12%40location1%3A1",
+          "pcurves": [],
+          "radial_next": "fcstd:model:coedge#Turned:Shape:Turned.Shape.brp:7%40location1%3A1%3A2",
+          "sense": "forward"
+        },
+        {
+          "edge": "fcstd:model:edge#Turned:Shape:Turned.Shape.brp:9%40location1",
+          "id": "fcstd:model:coedge#Turned:Shape:Turned.Shape.brp:12%40location1%3A1%3A2",
+          "owner_loop": "fcstd:model:loop#Turned:Shape:Turned.Shape.brp:12%40location1%3A1",
+          "pcurves": [],
+          "radial_next": "fcstd:model:coedge#Turned:Shape:Turned.Shape.brp:15%40location1%3A1%3A1",
+          "sense": "reversed"
+        },
+        {
+          "edge": "fcstd:model:edge#Turned:Shape:Turned.Shape.brp:10%40location1",
+          "id": "fcstd:model:coedge#Turned:Shape:Turned.Shape.brp:12%40location1%3A1%3A3",
+          "owner_loop": "fcstd:model:loop#Turned:Shape:Turned.Shape.brp:12%40location1%3A1",
+          "pcurves": [],
+          "radial_next": "fcstd:model:coedge#Turned:Shape:Turned.Shape.brp:17%40location1%3A1%3A2",
+          "sense": "reversed"
+        },
+        {
+          "edge": "fcstd:model:edge#Turned:Shape:Turned.Shape.brp:10%40location4",
+          "id": "fcstd:model:coedge#Turned:Shape:Turned.Shape.brp:12%40location1%3A1%3A4",
+          "owner_loop": "fcstd:model:loop#Turned:Shape:Turned.Shape.brp:12%40location1%3A1",
+          "pcurves": [],
+          "radial_next": "fcstd:model:coedge#Turned:Shape:Turned.Shape.brp:17%40location4%3A1%3A2",
+          "sense": "forward"
+        },
+        {
+          "edge": "fcstd:model:edge#Turned:Shape:Turned.Shape.brp:9%40location1",
+          "id": "fcstd:model:coedge#Turned:Shape:Turned.Shape.brp:15%40location1%3A1%3A1",
+          "owner_loop": "fcstd:model:loop#Turned:Shape:Turned.Shape.brp:15%40location1%3A1",
+          "pcurves": [],
+          "radial_next": "fcstd:model:coedge#Turned:Shape:Turned.Shape.brp:12%40location1%3A1%3A2",
+          "sense": "forward"
+        },
+        {
+          "edge": "fcstd:model:edge#Turned:Shape:Turned.Shape.brp:2%40location1",
+          "id": "fcstd:model:coedge#Turned:Shape:Turned.Shape.brp:15%40location1%3A1%3A2",
+          "owner_loop": "fcstd:model:loop#Turned:Shape:Turned.Shape.brp:15%40location1%3A1",
+          "pcurves": [],
+          "radial_next": "fcstd:model:coedge#Turned:Shape:Turned.Shape.brp:7%40location1%3A1%3A1",
+          "sense": "reversed"
+        },
+        {
+          "edge": "fcstd:model:edge#Turned:Shape:Turned.Shape.brp:13%40location1",
+          "id": "fcstd:model:coedge#Turned:Shape:Turned.Shape.brp:15%40location1%3A1%3A3",
+          "owner_loop": "fcstd:model:loop#Turned:Shape:Turned.Shape.brp:15%40location1%3A1",
+          "pcurves": [],
+          "radial_next": "fcstd:model:coedge#Turned:Shape:Turned.Shape.brp:17%40location1%3A1%3A3",
+          "sense": "reversed"
+        },
+        {
+          "edge": "fcstd:model:edge#Turned:Shape:Turned.Shape.brp:13%40location4",
+          "id": "fcstd:model:coedge#Turned:Shape:Turned.Shape.brp:15%40location1%3A1%3A4",
+          "owner_loop": "fcstd:model:loop#Turned:Shape:Turned.Shape.brp:15%40location1%3A1",
+          "pcurves": [],
+          "radial_next": "fcstd:model:coedge#Turned:Shape:Turned.Shape.brp:17%40location4%3A1%3A1",
+          "sense": "forward"
+        },
+        {
+          "edge": "fcstd:model:edge#Turned:Shape:Turned.Shape.brp:5%40location1",
+          "id": "fcstd:model:coedge#Turned:Shape:Turned.Shape.brp:17%40location1%3A1%3A1",
+          "owner_loop": "fcstd:model:loop#Turned:Shape:Turned.Shape.brp:17%40location1%3A1",
+          "pcurves": [],
+          "radial_next": "fcstd:model:coedge#Turned:Shape:Turned.Shape.brp:7%40location1%3A1%3A3",
+          "sense": "forward"
+        },
+        {
+          "edge": "fcstd:model:edge#Turned:Shape:Turned.Shape.brp:10%40location1",
+          "id": "fcstd:model:coedge#Turned:Shape:Turned.Shape.brp:17%40location1%3A1%3A2",
+          "owner_loop": "fcstd:model:loop#Turned:Shape:Turned.Shape.brp:17%40location1%3A1",
+          "pcurves": [],
+          "radial_next": "fcstd:model:coedge#Turned:Shape:Turned.Shape.brp:12%40location1%3A1%3A3",
+          "sense": "forward"
+        },
+        {
+          "edge": "fcstd:model:edge#Turned:Shape:Turned.Shape.brp:13%40location1",
+          "id": "fcstd:model:coedge#Turned:Shape:Turned.Shape.brp:17%40location1%3A1%3A3",
+          "owner_loop": "fcstd:model:loop#Turned:Shape:Turned.Shape.brp:17%40location1%3A1",
+          "pcurves": [],
+          "radial_next": "fcstd:model:coedge#Turned:Shape:Turned.Shape.brp:15%40location1%3A1%3A3",
+          "sense": "forward"
+        },
+        {
+          "edge": "fcstd:model:edge#Turned:Shape:Turned.Shape.brp:13%40location4",
+          "id": "fcstd:model:coedge#Turned:Shape:Turned.Shape.brp:17%40location4%3A1%3A1",
+          "owner_loop": "fcstd:model:loop#Turned:Shape:Turned.Shape.brp:17%40location4%3A1",
+          "pcurves": [],
+          "radial_next": "fcstd:model:coedge#Turned:Shape:Turned.Shape.brp:15%40location1%3A1%3A4",
+          "sense": "reversed"
+        },
+        {
+          "edge": "fcstd:model:edge#Turned:Shape:Turned.Shape.brp:10%40location4",
+          "id": "fcstd:model:coedge#Turned:Shape:Turned.Shape.brp:17%40location4%3A1%3A2",
+          "owner_loop": "fcstd:model:loop#Turned:Shape:Turned.Shape.brp:17%40location4%3A1",
+          "pcurves": [],
+          "radial_next": "fcstd:model:coedge#Turned:Shape:Turned.Shape.brp:12%40location1%3A1%3A4",
+          "sense": "reversed"
+        },
+        {
+          "edge": "fcstd:model:edge#Turned:Shape:Turned.Shape.brp:5%40location4",
+          "id": "fcstd:model:coedge#Turned:Shape:Turned.Shape.brp:17%40location4%3A1%3A3",
+          "owner_loop": "fcstd:model:loop#Turned:Shape:Turned.Shape.brp:17%40location4%3A1",
+          "pcurves": [],
+          "radial_next": "fcstd:model:coedge#Turned:Shape:Turned.Shape.brp:7%40location1%3A1%3A4",
+          "sense": "reversed"
+        },
+        {
+          "edge": "fcstd:model:edge#Turned:Shape:Turned.Shape.brp:2%40location1",
+          "id": "fcstd:model:coedge#Turned:Shape:Turned.Shape.brp:7%40location1%3A1%3A1",
+          "owner_loop": "fcstd:model:loop#Turned:Shape:Turned.Shape.brp:7%40location1%3A1",
+          "pcurves": [
+            {
+              "parameter_range": [
+                0.0,
+                4.0
+              ],
+              "pcurve": "fcstd:model:pcurve#Turned:Shape:Turned.Shape.brp:2%3A2%3A1"
+            }
+          ],
+          "radial_next": "fcstd:model:coedge#Turned:Shape:Turned.Shape.brp:15%40location1%3A1%3A2",
+          "sense": "forward"
+        },
+        {
+          "edge": "fcstd:model:edge#Turned:Shape:Turned.Shape.brp:4%40location1",
+          "id": "fcstd:model:coedge#Turned:Shape:Turned.Shape.brp:7%40location1%3A1%3A2",
+          "owner_loop": "fcstd:model:loop#Turned:Shape:Turned.Shape.brp:7%40location1%3A1",
+          "pcurves": [
+            {
+              "parameter_range": [
+                0.0,
+                4.0
+              ],
+              "pcurve": "fcstd:model:pcurve#Turned:Shape:Turned.Shape.brp:4%3A2%3A1"
+            }
+          ],
+          "radial_next": "fcstd:model:coedge#Turned:Shape:Turned.Shape.brp:12%40location1%3A1%3A1",
+          "sense": "reversed"
+        },
+        {
+          "edge": "fcstd:model:edge#Turned:Shape:Turned.Shape.brp:5%40location1",
+          "id": "fcstd:model:coedge#Turned:Shape:Turned.Shape.brp:7%40location1%3A1%3A3",
+          "owner_loop": "fcstd:model:loop#Turned:Shape:Turned.Shape.brp:7%40location1%3A1",
+          "pcurves": [
+            {
+              "parameter_range": [
+                0.174532925199433,
+                1.74532925199433
+              ],
+              "pcurve": "fcstd:model:pcurve#Turned:Shape:Turned.Shape.brp:5%3A2%3A1"
+            }
+          ],
+          "radial_next": "fcstd:model:coedge#Turned:Shape:Turned.Shape.brp:17%40location1%3A1%3A1",
+          "sense": "reversed"
+        },
+        {
+          "edge": "fcstd:model:edge#Turned:Shape:Turned.Shape.brp:5%40location4",
+          "id": "fcstd:model:coedge#Turned:Shape:Turned.Shape.brp:7%40location1%3A1%3A4",
+          "owner_loop": "fcstd:model:loop#Turned:Shape:Turned.Shape.brp:7%40location1%3A1",
+          "pcurves": [
+            {
+              "parameter_range": [
+                0.174532925199433,
+                1.74532925199433
+              ],
+              "pcurve": "fcstd:model:pcurve#Turned:Shape:Turned.Shape.brp:5%3A3%3A1"
+            }
+          ],
+          "radial_next": "fcstd:model:coedge#Turned:Shape:Turned.Shape.brp:17%40location4%3A1%3A3",
+          "sense": "forward"
+        }
+      ],
+      "curves": [
+        {
+          "geometry": {
+            "kind": "solved",
+            "value": {
+              "direction": {
+                "x": 1.0,
+                "y": 0.0,
+                "z": 0.0
+              },
+              "kind": "line",
+              "origin": {
+                "x": 0.0,
+                "y": 0.0,
+                "z": 0.0
+              }
+            }
+          },
+          "id": "fcstd:model:curve#Apart:Shape:Apart.Shape.brp:1",
+          "source_object": {
+            "format": "fcstd",
+            "instance_path": [],
+            "object_id": "fcstd:native:object#Apart"
+          }
+        },
+        {
+          "geometry": {
+            "kind": "solved",
+            "value": {
+              "direction": {
+                "x": 0.7071067811865475,
+                "y": 0.7071067811865475,
+                "z": 0.0
+              },
+              "kind": "line",
+              "origin": {
+                "x": 20.0,
+                "y": 5.0,
+                "z": 0.0
+              }
+            }
+          },
+          "id": "fcstd:model:curve#Apart:Shape:Apart.Shape.brp:2",
+          "source_object": {
+            "format": "fcstd",
+            "instance_path": [],
+            "object_id": "fcstd:native:object#Apart"
+          }
+        },
+        {
+          "geometry": {
+            "kind": "solved",
+            "value": {
+              "direction": {
+                "x": 0.0,
+                "y": 0.0,
+                "z": 1.0
+              },
+              "kind": "line",
+              "origin": {
+                "x": -4.396926207859085,
+                "y": 3.5797985667433134,
+                "z": 0.0
+              }
+            }
+          },
+          "id": "fcstd:model:curve#Sector:Shape:Sector.Shape.brp:1",
+          "source_object": {
+            "format": "fcstd",
+            "instance_path": [],
+            "object_id": "fcstd:native:object#Sector"
+          }
+        },
+        {
+          "geometry": {
+            "kind": "solved",
+            "value": {
+              "direction": {
+                "x": 0.0,
+                "y": 0.0,
+                "z": 1.0
+              },
+              "kind": "line",
+              "origin": {
+                "x": 13.660254037844384,
+                "y": 1.9999999999999956,
+                "z": 0.0
+              }
+            }
+          },
+          "id": "fcstd:model:curve#Sector:Shape:Sector.Shape.brp:2",
+          "source_object": {
+            "format": "fcstd",
+            "instance_path": [],
+            "object_id": "fcstd:native:object#Sector"
+          }
+        },
+        {
+          "geometry": {
+            "kind": "solved",
+            "value": {
+              "axis": {
+                "x": 0.0,
+                "y": 0.0,
+                "z": 1.0
+              },
+              "center": {
+                "x": 5.0,
+                "y": 7.0,
+                "z": 0.0
+              },
+              "kind": "circle",
+              "radius": 10.0,
+              "ref_direction": {
+                "x": 1.0,
+                "y": 0.0,
+                "z": 0.0
+              }
+            }
+          },
+          "id": "fcstd:model:curve#Sector:Shape:Sector.Shape.brp:3",
+          "source_object": {
+            "format": "fcstd",
+            "instance_path": [],
+            "object_id": "fcstd:native:object#Sector"
+          }
+        },
+        {
+          "geometry": {
+            "kind": "solved",
+            "value": {
+              "basis": {
+                "axis": {
+                  "x": 0.0,
+                  "y": 0.0,
+                  "z": 1.0
+                },
+                "center": {
+                  "x": 5.0,
+                  "y": 7.0,
+                  "z": 0.0
+                },
+                "kind": "circle",
+                "radius": 10.0,
+                "ref_direction": {
+                  "x": 1.0,
+                  "y": 0.0,
+                  "z": 0.0
+                }
+              },
+              "kind": "transformed",
+              "transform": [
+                [
+                  1.0,
+                  0.0,
+                  0.0,
+                  0.0
+                ],
+                [
+                  0.0,
+                  1.0,
+                  0.0,
+                  0.0
+                ],
+                [
+                  0.0,
+                  0.0,
+                  1.0,
+                  4.0
+                ]
+              ]
+            }
+          },
+          "id": "fcstd:model:curve#Sector:Shape:Sector.Shape.brp:3%40f9909aad000b01a7",
+          "source_object": {
+            "format": "fcstd",
+            "instance_path": [],
+            "object_id": "fcstd:native:object#Sector"
+          }
+        },
+        {
+          "geometry": {
+            "kind": "solved",
+            "value": {
+              "direction": {
+                "x": 0.0,
+                "y": 0.0,
+                "z": 1.0
+              },
+              "kind": "line",
+              "origin": {
+                "x": 5.0,
+                "y": 7.0,
+                "z": 0.0
+              }
+            }
+          },
+          "id": "fcstd:model:curve#Sector:Shape:Sector.Shape.brp:4",
+          "source_object": {
+            "format": "fcstd",
+            "instance_path": [],
+            "object_id": "fcstd:native:object#Sector"
+          }
+        },
+        {
+          "geometry": {
+            "kind": "solved",
+            "value": {
+              "direction": {
+                "x": -0.8660254037844384,
+                "y": 0.5000000000000004,
+                "z": 0.0
+              },
+              "kind": "line",
+              "origin": {
+                "x": 13.660254037844384,
+                "y": 1.9999999999999956,
+                "z": 0.0
+              }
+            }
+          },
+          "id": "fcstd:model:curve#Sector:Shape:Sector.Shape.brp:5",
+          "source_object": {
+            "format": "fcstd",
+            "instance_path": [],
+            "object_id": "fcstd:native:object#Sector"
+          }
+        },
+        {
+          "geometry": {
+            "kind": "solved",
+            "value": {
+              "basis": {
+                "direction": {
+                  "x": -0.8660254037844384,
+                  "y": 0.5000000000000004,
+                  "z": 0.0
+                },
+                "kind": "line",
+                "origin": {
+                  "x": 13.660254037844384,
+                  "y": 1.9999999999999956,
+                  "z": 0.0
+                }
+              },
+              "kind": "transformed",
+              "transform": [
+                [
+                  1.0,
+                  0.0,
+                  0.0,
+                  0.0
+                ],
+                [
+                  0.0,
+                  1.0,
+                  0.0,
+                  0.0
+                ],
+                [
+                  0.0,
+                  0.0,
+                  1.0,
+                  4.0
+                ]
+              ]
+            }
+          },
+          "id": "fcstd:model:curve#Sector:Shape:Sector.Shape.brp:5%40f9909aad000b01a7",
+          "source_object": {
+            "format": "fcstd",
+            "instance_path": [],
+            "object_id": "fcstd:native:object#Sector"
+          }
+        },
+        {
+          "geometry": {
+            "kind": "solved",
+            "value": {
+              "direction": {
+                "x": -0.9396926207859085,
+                "y": -0.34202014332566866,
+                "z": 0.0
+              },
+              "kind": "line",
+              "origin": {
+                "x": 5.0,
+                "y": 7.0,
+                "z": 0.0
+              }
+            }
+          },
+          "id": "fcstd:model:curve#Sector:Shape:Sector.Shape.brp:6",
+          "source_object": {
+            "format": "fcstd",
+            "instance_path": [],
+            "object_id": "fcstd:native:object#Sector"
+          }
+        },
+        {
+          "geometry": {
+            "kind": "solved",
+            "value": {
+              "basis": {
+                "direction": {
+                  "x": -0.9396926207859085,
+                  "y": -0.34202014332566866,
+                  "z": 0.0
+                },
+                "kind": "line",
+                "origin": {
+                  "x": 5.0,
+                  "y": 7.0,
+                  "z": 0.0
+                }
+              },
+              "kind": "transformed",
+              "transform": [
+                [
+                  1.0,
+                  0.0,
+                  0.0,
+                  0.0
+                ],
+                [
+                  0.0,
+                  1.0,
+                  0.0,
+                  0.0
+                ],
+                [
+                  0.0,
+                  0.0,
+                  1.0,
+                  4.0
+                ]
+              ]
+            }
+          },
+          "id": "fcstd:model:curve#Sector:Shape:Sector.Shape.brp:6%40f9909aad000b01a7",
+          "source_object": {
+            "format": "fcstd",
+            "instance_path": [],
+            "object_id": "fcstd:native:object#Sector"
+          }
+        },
+        {
+          "geometry": {
+            "kind": "solved",
+            "value": {
+              "direction": {
+                "x": 1.0,
+                "y": 0.0,
+                "z": 0.0
+              },
+              "kind": "line",
+              "origin": {
+                "x": 0.0,
+                "y": 0.0,
+                "z": 0.0
+              }
+            }
+          },
+          "id": "fcstd:model:curve#Triangle:Shape:Triangle.Shape.brp:1",
+          "source_object": {
+            "format": "fcstd",
+            "instance_path": [],
+            "object_id": "fcstd:native:object#Triangle"
+          }
+        },
+        {
+          "geometry": {
+            "kind": "solved",
+            "value": {
+              "direction": {
+                "x": -0.8320502943378437,
+                "y": 0.5547001962252291,
+                "z": 0.0
+              },
+              "kind": "line",
+              "origin": {
+                "x": 40.0,
+                "y": 0.0,
+                "z": 0.0
+              }
+            }
+          },
+          "id": "fcstd:model:curve#Triangle:Shape:Triangle.Shape.brp:2",
+          "source_object": {
+            "format": "fcstd",
+            "instance_path": [],
+            "object_id": "fcstd:native:object#Triangle"
+          }
+        },
+        {
+          "geometry": {
+            "kind": "solved",
+            "value": {
+              "direction": {
+                "x": -0.4472135954999579,
+                "y": -0.8944271909999159,
+                "z": 0.0
+              },
+              "kind": "line",
+              "origin": {
+                "x": 10.0,
+                "y": 20.0,
+                "z": 0.0
+              }
+            }
+          },
+          "id": "fcstd:model:curve#Triangle:Shape:Triangle.Shape.brp:3",
+          "source_object": {
+            "format": "fcstd",
+            "instance_path": [],
+            "object_id": "fcstd:native:object#Triangle"
+          }
+        },
+        {
+          "geometry": {
+            "kind": "solved",
+            "value": {
+              "direction": {
+                "x": 0.0,
+                "y": 0.0,
+                "z": 1.0
+              },
+              "kind": "line",
+              "origin": {
+                "x": -4.8480775301220795,
+                "y": 8.736481776669303,
+                "z": 0.0
+              }
+            }
+          },
+          "id": "fcstd:model:curve#Turned:Shape:Turned.Shape.brp:1",
+          "source_object": {
+            "format": "fcstd",
+            "instance_path": [],
+            "object_id": "fcstd:native:object#Turned"
+          }
+        },
+        {
+          "geometry": {
+            "kind": "solved",
+            "value": {
+              "direction": {
+                "x": 0.0,
+                "y": 0.0,
+                "z": 1.0
+              },
+              "kind": "line",
+              "origin": {
+                "x": 6.736481776669303,
+                "y": 16.84807753012208,
+                "z": 0.0
+              }
+            }
+          },
+          "id": "fcstd:model:curve#Turned:Shape:Turned.Shape.brp:2",
+          "source_object": {
+            "format": "fcstd",
+            "instance_path": [],
+            "object_id": "fcstd:native:object#Turned"
+          }
+        },
+        {
+          "geometry": {
+            "kind": "solved",
+            "value": {
+              "axis": {
+                "x": 0.0,
+                "y": 0.0,
+                "z": -1.0
+              },
+              "center": {
+                "x": 5.0,
+                "y": 7.0,
+                "z": 0.0
+              },
+              "kind": "circle",
+              "radius": 10.0,
+              "ref_direction": {
+                "x": -1.0,
+                "y": 0.0,
+                "z": 0.0
+              }
+            }
+          },
+          "id": "fcstd:model:curve#Turned:Shape:Turned.Shape.brp:3",
+          "source_object": {
+            "format": "fcstd",
+            "instance_path": [],
+            "object_id": "fcstd:native:object#Turned"
+          }
+        },
+        {
+          "geometry": {
+            "kind": "solved",
+            "value": {
+              "basis": {
+                "axis": {
+                  "x": 0.0,
+                  "y": 0.0,
+                  "z": -1.0
+                },
+                "center": {
+                  "x": 5.0,
+                  "y": 7.0,
+                  "z": 0.0
+                },
+                "kind": "circle",
+                "radius": 10.0,
+                "ref_direction": {
+                  "x": -1.0,
+                  "y": 0.0,
+                  "z": 0.0
+                }
+              },
+              "kind": "transformed",
+              "transform": [
+                [
+                  1.0,
+                  0.0,
+                  0.0,
+                  0.0
+                ],
+                [
+                  0.0,
+                  1.0,
+                  0.0,
+                  0.0
+                ],
+                [
+                  0.0,
+                  0.0,
+                  1.0,
+                  4.0
+                ]
+              ]
+            }
+          },
+          "id": "fcstd:model:curve#Turned:Shape:Turned.Shape.brp:3%40f9909aad000b01a7",
+          "source_object": {
+            "format": "fcstd",
+            "instance_path": [],
+            "object_id": "fcstd:native:object#Turned"
+          }
+        },
+        {
+          "geometry": {
+            "kind": "solved",
+            "value": {
+              "direction": {
+                "x": 0.0,
+                "y": 0.0,
+                "z": 1.0
+              },
+              "kind": "line",
+              "origin": {
+                "x": 5.0,
+                "y": 7.0,
+                "z": 0.0
+              }
+            }
+          },
+          "id": "fcstd:model:curve#Turned:Shape:Turned.Shape.brp:4",
+          "source_object": {
+            "format": "fcstd",
+            "instance_path": [],
+            "object_id": "fcstd:native:object#Turned"
+          }
+        },
+        {
+          "geometry": {
+            "kind": "solved",
+            "value": {
+              "direction": {
+                "x": -0.1736481776669303,
+                "y": -0.9848077530122081,
+                "z": 0.0
+              },
+              "kind": "line",
+              "origin": {
+                "x": 6.736481776669303,
+                "y": 16.84807753012208,
+                "z": 0.0
+              }
+            }
+          },
+          "id": "fcstd:model:curve#Turned:Shape:Turned.Shape.brp:5",
+          "source_object": {
+            "format": "fcstd",
+            "instance_path": [],
+            "object_id": "fcstd:native:object#Turned"
+          }
+        },
+        {
+          "geometry": {
+            "kind": "solved",
+            "value": {
+              "basis": {
+                "direction": {
+                  "x": -0.1736481776669303,
+                  "y": -0.9848077530122081,
+                  "z": 0.0
+                },
+                "kind": "line",
+                "origin": {
+                  "x": 6.736481776669303,
+                  "y": 16.84807753012208,
+                  "z": 0.0
+                }
+              },
+              "kind": "transformed",
+              "transform": [
+                [
+                  1.0,
+                  0.0,
+                  0.0,
+                  0.0
+                ],
+                [
+                  0.0,
+                  1.0,
+                  0.0,
+                  0.0
+                ],
+                [
+                  0.0,
+                  0.0,
+                  1.0,
+                  4.0
+                ]
+              ]
+            }
+          },
+          "id": "fcstd:model:curve#Turned:Shape:Turned.Shape.brp:5%40f9909aad000b01a7",
+          "source_object": {
+            "format": "fcstd",
+            "instance_path": [],
+            "object_id": "fcstd:native:object#Turned"
+          }
+        },
+        {
+          "geometry": {
+            "kind": "solved",
+            "value": {
+              "direction": {
+                "x": -0.9848077530122081,
+                "y": 0.1736481776669303,
+                "z": 0.0
+              },
+              "kind": "line",
+              "origin": {
+                "x": 5.0,
+                "y": 7.0,
+                "z": 0.0
+              }
+            }
+          },
+          "id": "fcstd:model:curve#Turned:Shape:Turned.Shape.brp:6",
+          "source_object": {
+            "format": "fcstd",
+            "instance_path": [],
+            "object_id": "fcstd:native:object#Turned"
+          }
+        },
+        {
+          "geometry": {
+            "kind": "solved",
+            "value": {
+              "basis": {
+                "direction": {
+                  "x": -0.9848077530122081,
+                  "y": 0.1736481776669303,
+                  "z": 0.0
+                },
+                "kind": "line",
+                "origin": {
+                  "x": 5.0,
+                  "y": 7.0,
+                  "z": 0.0
+                }
+              },
+              "kind": "transformed",
+              "transform": [
+                [
+                  1.0,
+                  0.0,
+                  0.0,
+                  0.0
+                ],
+                [
+                  0.0,
+                  1.0,
+                  0.0,
+                  0.0
+                ],
+                [
+                  0.0,
+                  0.0,
+                  1.0,
+                  4.0
+                ]
+              ]
+            }
+          },
+          "id": "fcstd:model:curve#Turned:Shape:Turned.Shape.brp:6%40f9909aad000b01a7",
+          "source_object": {
+            "format": "fcstd",
+            "instance_path": [],
+            "object_id": "fcstd:native:object#Turned"
+          }
+        }
+      ],
+      "edges": [
+        {
+          "carrier": {
+            "curve": "fcstd:model:curve#Apart:Shape:Apart.Shape.brp:1",
+            "param_range": [
+              0.0,
+              10.0
+            ]
+          },
+          "ends": {
+            "end": "fcstd:model:vertex#Apart:Shape:Apart.Shape.brp:2%40location1",
+            "start": "fcstd:model:vertex#Apart:Shape:Apart.Shape.brp:1%40location1"
+          },
+          "id": "fcstd:model:edge#Apart:Shape:Apart.Shape.brp:3%40location1",
+          "tolerance": 1e-7
+        },
+        {
+          "carrier": {
+            "curve": "fcstd:model:curve#Apart:Shape:Apart.Shape.brp:2",
+            "param_range": [
+              0.0,
+              14.142135623730951
+            ]
+          },
+          "ends": {
+            "end": "fcstd:model:vertex#Apart:Shape:Apart.Shape.brp:5%40location1",
+            "start": "fcstd:model:vertex#Apart:Shape:Apart.Shape.brp:4%40location1"
+          },
+          "id": "fcstd:model:edge#Apart:Shape:Apart.Shape.brp:6%40location1",
+          "tolerance": 1e-7
+        },
+        {
+          "carrier": {
+            "curve": "fcstd:model:curve#Sector:Shape:Sector.Shape.brp:5",
+            "param_range": [
+              0.0,
+              10.0
+            ]
+          },
+          "ends": {
+            "end": "fcstd:model:vertex#Sector:Shape:Sector.Shape.brp:8%40location1",
+            "start": "fcstd:model:vertex#Sector:Shape:Sector.Shape.brp:3%40location1"
+          },
+          "id": "fcstd:model:edge#Sector:Shape:Sector.Shape.brp:10%40location1",
+          "tolerance": 1e-7
+        },
+        {
+          "carrier": {
+            "curve": "fcstd:model:curve#Sector:Shape:Sector.Shape.brp:5%40f9909aad000b01a7",
+            "param_range": [
+              0.0,
+              10.0
+            ]
+          },
+          "ends": {
+            "end": "fcstd:model:vertex#Sector:Shape:Sector.Shape.brp:8%40location4",
+            "start": "fcstd:model:vertex#Sector:Shape:Sector.Shape.brp:3%40location4"
+          },
+          "id": "fcstd:model:edge#Sector:Shape:Sector.Shape.brp:10%40location4",
+          "tolerance": 1e-7
+        },
+        {
+          "carrier": {
+            "curve": "fcstd:model:curve#Sector:Shape:Sector.Shape.brp:6",
+            "param_range": [
+              0.0,
+              10.0
+            ]
+          },
+          "ends": {
+            "end": "fcstd:model:vertex#Sector:Shape:Sector.Shape.brp:1%40location1",
+            "start": "fcstd:model:vertex#Sector:Shape:Sector.Shape.brp:8%40location1"
+          },
+          "id": "fcstd:model:edge#Sector:Shape:Sector.Shape.brp:13%40location1",
+          "tolerance": 1e-7
+        },
+        {
+          "carrier": {
+            "curve": "fcstd:model:curve#Sector:Shape:Sector.Shape.brp:6%40f9909aad000b01a7",
+            "param_range": [
+              0.0,
+              10.0
+            ]
+          },
+          "ends": {
+            "end": "fcstd:model:vertex#Sector:Shape:Sector.Shape.brp:1%40location4",
+            "start": "fcstd:model:vertex#Sector:Shape:Sector.Shape.brp:8%40location4"
+          },
+          "id": "fcstd:model:edge#Sector:Shape:Sector.Shape.brp:13%40location4",
+          "tolerance": 1e-7
+        },
+        {
+          "carrier": {
+            "curve": "fcstd:model:curve#Sector:Shape:Sector.Shape.brp:1",
+            "param_range": [
+              0.0,
+              4.0
+            ]
+          },
+          "ends": {
+            "end": "fcstd:model:vertex#Sector:Shape:Sector.Shape.brp:1%40location4",
+            "start": "fcstd:model:vertex#Sector:Shape:Sector.Shape.brp:1%40location1"
+          },
+          "id": "fcstd:model:edge#Sector:Shape:Sector.Shape.brp:2%40location1",
+          "tolerance": 1e-7
+        },
+        {
+          "carrier": {
+            "curve": "fcstd:model:curve#Sector:Shape:Sector.Shape.brp:2",
+            "param_range": [
+              0.0,
+              4.0
+            ]
+          },
+          "ends": {
+            "end": "fcstd:model:vertex#Sector:Shape:Sector.Shape.brp:3%40location4",
+            "start": "fcstd:model:vertex#Sector:Shape:Sector.Shape.brp:3%40location1"
+          },
+          "id": "fcstd:model:edge#Sector:Shape:Sector.Shape.brp:4%40location1",
+          "tolerance": 1e-7
+        },
+        {
+          "carrier": {
+            "curve": "fcstd:model:curve#Sector:Shape:Sector.Shape.brp:3",
+            "param_range": [
+              3.490658503988659,
+              5.759586531581287
+            ]
+          },
+          "ends": {
+            "end": "fcstd:model:vertex#Sector:Shape:Sector.Shape.brp:3%40location1",
+            "start": "fcstd:model:vertex#Sector:Shape:Sector.Shape.brp:1%40location1"
+          },
+          "id": "fcstd:model:edge#Sector:Shape:Sector.Shape.brp:5%40location1",
+          "tolerance": 1e-7
+        },
+        {
+          "carrier": {
+            "curve": "fcstd:model:curve#Sector:Shape:Sector.Shape.brp:3%40f9909aad000b01a7",
+            "param_range": [
+              3.490658503988659,
+              5.759586531581287
+            ]
+          },
+          "ends": {
+            "end": "fcstd:model:vertex#Sector:Shape:Sector.Shape.brp:3%40location4",
+            "start": "fcstd:model:vertex#Sector:Shape:Sector.Shape.brp:1%40location4"
+          },
+          "id": "fcstd:model:edge#Sector:Shape:Sector.Shape.brp:5%40location4",
+          "tolerance": 1e-7
+        },
+        {
+          "carrier": {
+            "curve": "fcstd:model:curve#Sector:Shape:Sector.Shape.brp:4",
+            "param_range": [
+              0.0,
+              4.0
+            ]
+          },
+          "ends": {
+            "end": "fcstd:model:vertex#Sector:Shape:Sector.Shape.brp:8%40location4",
+            "start": "fcstd:model:vertex#Sector:Shape:Sector.Shape.brp:8%40location1"
+          },
+          "id": "fcstd:model:edge#Sector:Shape:Sector.Shape.brp:9%40location1",
+          "tolerance": 1e-7
+        },
+        {
+          "carrier": {
+            "curve": "fcstd:model:curve#Triangle:Shape:Triangle.Shape.brp:1",
+            "param_range": [
+              0.0,
+              40.0
+            ]
+          },
+          "ends": {
+            "end": "fcstd:model:vertex#Triangle:Shape:Triangle.Shape.brp:2%40location1",
+            "start": "fcstd:model:vertex#Triangle:Shape:Triangle.Shape.brp:1%40location1"
+          },
+          "id": "fcstd:model:edge#Triangle:Shape:Triangle.Shape.brp:3%40location1",
+          "tolerance": 1e-7
+        },
+        {
+          "carrier": {
+            "curve": "fcstd:model:curve#Triangle:Shape:Triangle.Shape.brp:2",
+            "param_range": [
+              0.0,
+              36.05551275463989
+            ]
+          },
+          "ends": {
+            "end": "fcstd:model:vertex#Triangle:Shape:Triangle.Shape.brp:4%40location1",
+            "start": "fcstd:model:vertex#Triangle:Shape:Triangle.Shape.brp:2%40location1"
+          },
+          "id": "fcstd:model:edge#Triangle:Shape:Triangle.Shape.brp:5%40location1",
+          "tolerance": 1e-7
+        },
+        {
+          "carrier": {
+            "curve": "fcstd:model:curve#Triangle:Shape:Triangle.Shape.brp:3",
+            "param_range": [
+              0.0,
+              22.360679774997898
+            ]
+          },
+          "ends": {
+            "end": "fcstd:model:vertex#Triangle:Shape:Triangle.Shape.brp:1%40location1",
+            "start": "fcstd:model:vertex#Triangle:Shape:Triangle.Shape.brp:4%40location1"
+          },
+          "id": "fcstd:model:edge#Triangle:Shape:Triangle.Shape.brp:6%40location1",
+          "tolerance": 1e-7
+        },
+        {
+          "carrier": {
+            "curve": "fcstd:model:curve#Turned:Shape:Turned.Shape.brp:5",
+            "param_range": [
+              0.0,
+              9.999999999999998
+            ]
+          },
+          "ends": {
+            "end": "fcstd:model:vertex#Turned:Shape:Turned.Shape.brp:8%40location1",
+            "start": "fcstd:model:vertex#Turned:Shape:Turned.Shape.brp:3%40location1"
+          },
+          "id": "fcstd:model:edge#Turned:Shape:Turned.Shape.brp:10%40location1",
+          "tolerance": 1e-7
+        },
+        {
+          "carrier": {
+            "curve": "fcstd:model:curve#Turned:Shape:Turned.Shape.brp:5%40f9909aad000b01a7",
+            "param_range": [
+              0.0,
+              9.999999999999998
+            ]
+          },
+          "ends": {
+            "end": "fcstd:model:vertex#Turned:Shape:Turned.Shape.brp:8%40location4",
+            "start": "fcstd:model:vertex#Turned:Shape:Turned.Shape.brp:3%40location4"
+          },
+          "id": "fcstd:model:edge#Turned:Shape:Turned.Shape.brp:10%40location4",
+          "tolerance": 1e-7
+        },
+        {
+          "carrier": {
+            "curve": "fcstd:model:curve#Turned:Shape:Turned.Shape.brp:6",
+            "param_range": [
+              0.0,
+              9.999999999999998
+            ]
+          },
+          "ends": {
+            "end": "fcstd:model:vertex#Turned:Shape:Turned.Shape.brp:1%40location1",
+            "start": "fcstd:model:vertex#Turned:Shape:Turned.Shape.brp:8%40location1"
+          },
+          "id": "fcstd:model:edge#Turned:Shape:Turned.Shape.brp:13%40location1",
+          "tolerance": 1e-7
+        },
+        {
+          "carrier": {
+            "curve": "fcstd:model:curve#Turned:Shape:Turned.Shape.brp:6%40f9909aad000b01a7",
+            "param_range": [
+              0.0,
+              9.999999999999998
+            ]
+          },
+          "ends": {
+            "end": "fcstd:model:vertex#Turned:Shape:Turned.Shape.brp:1%40location4",
+            "start": "fcstd:model:vertex#Turned:Shape:Turned.Shape.brp:8%40location4"
+          },
+          "id": "fcstd:model:edge#Turned:Shape:Turned.Shape.brp:13%40location4",
+          "tolerance": 1e-7
+        },
+        {
+          "carrier": {
+            "curve": "fcstd:model:curve#Turned:Shape:Turned.Shape.brp:1",
+            "param_range": [
+              0.0,
+              4.0
+            ]
+          },
+          "ends": {
+            "end": "fcstd:model:vertex#Turned:Shape:Turned.Shape.brp:1%40location4",
+            "start": "fcstd:model:vertex#Turned:Shape:Turned.Shape.brp:1%40location1"
+          },
+          "id": "fcstd:model:edge#Turned:Shape:Turned.Shape.brp:2%40location1",
+          "tolerance": 1e-7
+        },
+        {
+          "carrier": {
+            "curve": "fcstd:model:curve#Turned:Shape:Turned.Shape.brp:2",
+            "param_range": [
+              0.0,
+              4.0
+            ]
+          },
+          "ends": {
+            "end": "fcstd:model:vertex#Turned:Shape:Turned.Shape.brp:3%40location4",
+            "start": "fcstd:model:vertex#Turned:Shape:Turned.Shape.brp:3%40location1"
+          },
+          "id": "fcstd:model:edge#Turned:Shape:Turned.Shape.brp:4%40location1",
+          "tolerance": 1e-7
+        },
+        {
+          "carrier": {
+            "curve": "fcstd:model:curve#Turned:Shape:Turned.Shape.brp:3",
+            "param_range": [
+              0.174532925199433,
+              1.74532925199433
+            ]
+          },
+          "ends": {
+            "end": "fcstd:model:vertex#Turned:Shape:Turned.Shape.brp:3%40location1",
+            "start": "fcstd:model:vertex#Turned:Shape:Turned.Shape.brp:1%40location1"
+          },
+          "id": "fcstd:model:edge#Turned:Shape:Turned.Shape.brp:5%40location1",
+          "tolerance": 1e-7
+        },
+        {
+          "carrier": {
+            "curve": "fcstd:model:curve#Turned:Shape:Turned.Shape.brp:3%40f9909aad000b01a7",
+            "param_range": [
+              0.174532925199433,
+              1.74532925199433
+            ]
+          },
+          "ends": {
+            "end": "fcstd:model:vertex#Turned:Shape:Turned.Shape.brp:3%40location4",
+            "start": "fcstd:model:vertex#Turned:Shape:Turned.Shape.brp:1%40location4"
+          },
+          "id": "fcstd:model:edge#Turned:Shape:Turned.Shape.brp:5%40location4",
+          "tolerance": 1e-7
+        },
+        {
+          "carrier": {
+            "curve": "fcstd:model:curve#Turned:Shape:Turned.Shape.brp:4",
+            "param_range": [
+              0.0,
+              4.0
+            ]
+          },
+          "ends": {
+            "end": "fcstd:model:vertex#Turned:Shape:Turned.Shape.brp:8%40location4",
+            "start": "fcstd:model:vertex#Turned:Shape:Turned.Shape.brp:8%40location1"
+          },
+          "id": "fcstd:model:edge#Turned:Shape:Turned.Shape.brp:9%40location1",
+          "tolerance": 1e-7
+        }
+      ],
+      "faces": [
+        {
+          "id": "fcstd:model:face#Sector:Shape:Sector.Shape.brp:12%40location1",
+          "loops": {
+            "kind": "unspecified",
+            "loops": [
+              "fcstd:model:loop#Sector:Shape:Sector.Shape.brp:12%40location1%3A1"
+            ]
+          },
+          "sense": "reversed",
+          "shell": "fcstd:model:shell#Sector:Shape:Sector.Shape.brp:18%40location1",
+          "surface": "fcstd:model:surface#Sector:Shape:Sector.Shape.brp:2",
+          "tolerance": 1e-7
+        },
+        {
+          "id": "fcstd:model:face#Sector:Shape:Sector.Shape.brp:15%40location1",
+          "loops": {
+            "kind": "unspecified",
+            "loops": [
+              "fcstd:model:loop#Sector:Shape:Sector.Shape.brp:15%40location1%3A1"
+            ]
+          },
+          "sense": "reversed",
+          "shell": "fcstd:model:shell#Sector:Shape:Sector.Shape.brp:18%40location1",
+          "surface": "fcstd:model:surface#Sector:Shape:Sector.Shape.brp:3",
+          "tolerance": 1e-7
+        },
+        {
+          "id": "fcstd:model:face#Sector:Shape:Sector.Shape.brp:17%40location1",
+          "loops": {
+            "kind": "unspecified",
+            "loops": [
+              "fcstd:model:loop#Sector:Shape:Sector.Shape.brp:17%40location1%3A1"
+            ]
+          },
+          "sense": "reversed",
+          "shell": "fcstd:model:shell#Sector:Shape:Sector.Shape.brp:18%40location1",
+          "surface": "fcstd:model:surface#Sector:Shape:Sector.Shape.brp:4",
+          "tolerance": 1e-7
+        },
+        {
+          "id": "fcstd:model:face#Sector:Shape:Sector.Shape.brp:17%40location4",
+          "loops": {
+            "kind": "unspecified",
+            "loops": [
+              "fcstd:model:loop#Sector:Shape:Sector.Shape.brp:17%40location4%3A1"
+            ]
+          },
+          "sense": "forward",
+          "shell": "fcstd:model:shell#Sector:Shape:Sector.Shape.brp:18%40location1",
+          "surface": "fcstd:model:surface#Sector:Shape:Sector.Shape.brp:4%40f9909aad000b01a7",
+          "tolerance": 1e-7
+        },
+        {
+          "id": "fcstd:model:face#Sector:Shape:Sector.Shape.brp:7%40location1",
+          "loops": {
+            "kind": "unspecified",
+            "loops": [
+              "fcstd:model:loop#Sector:Shape:Sector.Shape.brp:7%40location1%3A1"
+            ]
+          },
+          "sense": "forward",
+          "shell": "fcstd:model:shell#Sector:Shape:Sector.Shape.brp:18%40location1",
+          "surface": "fcstd:model:surface#Sector:Shape:Sector.Shape.brp:1",
+          "tolerance": 1e-7
+        },
+        {
+          "id": "fcstd:model:face#Turned:Shape:Turned.Shape.brp:12%40location1",
+          "loops": {
+            "kind": "unspecified",
+            "loops": [
+              "fcstd:model:loop#Turned:Shape:Turned.Shape.brp:12%40location1%3A1"
+            ]
+          },
+          "sense": "forward",
+          "shell": "fcstd:model:shell#Turned:Shape:Turned.Shape.brp:18%40location1",
+          "surface": "fcstd:model:surface#Turned:Shape:Turned.Shape.brp:2",
+          "tolerance": 1e-7
+        },
+        {
+          "id": "fcstd:model:face#Turned:Shape:Turned.Shape.brp:15%40location1",
+          "loops": {
+            "kind": "unspecified",
+            "loops": [
+              "fcstd:model:loop#Turned:Shape:Turned.Shape.brp:15%40location1%3A1"
+            ]
+          },
+          "sense": "forward",
+          "shell": "fcstd:model:shell#Turned:Shape:Turned.Shape.brp:18%40location1",
+          "surface": "fcstd:model:surface#Turned:Shape:Turned.Shape.brp:3",
+          "tolerance": 1e-7
+        },
+        {
+          "id": "fcstd:model:face#Turned:Shape:Turned.Shape.brp:17%40location1",
+          "loops": {
+            "kind": "unspecified",
+            "loops": [
+              "fcstd:model:loop#Turned:Shape:Turned.Shape.brp:17%40location1%3A1"
+            ]
+          },
+          "sense": "forward",
+          "shell": "fcstd:model:shell#Turned:Shape:Turned.Shape.brp:18%40location1",
+          "surface": "fcstd:model:surface#Turned:Shape:Turned.Shape.brp:4",
+          "tolerance": 1e-7
+        },
+        {
+          "id": "fcstd:model:face#Turned:Shape:Turned.Shape.brp:17%40location4",
+          "loops": {
+            "kind": "unspecified",
+            "loops": [
+              "fcstd:model:loop#Turned:Shape:Turned.Shape.brp:17%40location4%3A1"
+            ]
+          },
+          "sense": "reversed",
+          "shell": "fcstd:model:shell#Turned:Shape:Turned.Shape.brp:18%40location1",
+          "surface": "fcstd:model:surface#Turned:Shape:Turned.Shape.brp:4%40f9909aad000b01a7",
+          "tolerance": 1e-7
+        },
+        {
+          "id": "fcstd:model:face#Turned:Shape:Turned.Shape.brp:7%40location1",
+          "loops": {
+            "kind": "unspecified",
+            "loops": [
+              "fcstd:model:loop#Turned:Shape:Turned.Shape.brp:7%40location1%3A1"
+            ]
+          },
+          "sense": "forward",
+          "shell": "fcstd:model:shell#Turned:Shape:Turned.Shape.brp:18%40location1",
+          "surface": "fcstd:model:surface#Turned:Shape:Turned.Shape.brp:1",
+          "tolerance": 1e-7
+        }
+      ],
+      "loops": [
+        {
+          "boundary": {
+            "coedges": [
+              "fcstd:model:coedge#Sector:Shape:Sector.Shape.brp:12%40location1%3A1%3A1",
+              "fcstd:model:coedge#Sector:Shape:Sector.Shape.brp:12%40location1%3A1%3A4",
+              "fcstd:model:coedge#Sector:Shape:Sector.Shape.brp:12%40location1%3A1%3A2",
+              "fcstd:model:coedge#Sector:Shape:Sector.Shape.brp:12%40location1%3A1%3A3"
+            ],
+            "kind": "ring",
+            "vertex_uses": []
+          },
+          "face": "fcstd:model:face#Sector:Shape:Sector.Shape.brp:12%40location1",
+          "id": "fcstd:model:loop#Sector:Shape:Sector.Shape.brp:12%40location1%3A1"
+        },
+        {
+          "boundary": {
+            "coedges": [
+              "fcstd:model:coedge#Sector:Shape:Sector.Shape.brp:15%40location1%3A1%3A1",
+              "fcstd:model:coedge#Sector:Shape:Sector.Shape.brp:15%40location1%3A1%3A4",
+              "fcstd:model:coedge#Sector:Shape:Sector.Shape.brp:15%40location1%3A1%3A2",
+              "fcstd:model:coedge#Sector:Shape:Sector.Shape.brp:15%40location1%3A1%3A3"
+            ],
+            "kind": "ring",
+            "vertex_uses": []
+          },
+          "face": "fcstd:model:face#Sector:Shape:Sector.Shape.brp:15%40location1",
+          "id": "fcstd:model:loop#Sector:Shape:Sector.Shape.brp:15%40location1%3A1"
+        },
+        {
+          "boundary": {
+            "coedges": [
+              "fcstd:model:coedge#Sector:Shape:Sector.Shape.brp:17%40location1%3A1%3A1",
+              "fcstd:model:coedge#Sector:Shape:Sector.Shape.brp:17%40location1%3A1%3A2",
+              "fcstd:model:coedge#Sector:Shape:Sector.Shape.brp:17%40location1%3A1%3A3"
+            ],
+            "kind": "ring",
+            "vertex_uses": []
+          },
+          "face": "fcstd:model:face#Sector:Shape:Sector.Shape.brp:17%40location1",
+          "id": "fcstd:model:loop#Sector:Shape:Sector.Shape.brp:17%40location1%3A1"
+        },
+        {
+          "boundary": {
+            "coedges": [
+              "fcstd:model:coedge#Sector:Shape:Sector.Shape.brp:17%40location4%3A1%3A1",
+              "fcstd:model:coedge#Sector:Shape:Sector.Shape.brp:17%40location4%3A1%3A2",
+              "fcstd:model:coedge#Sector:Shape:Sector.Shape.brp:17%40location4%3A1%3A3"
+            ],
+            "kind": "ring",
+            "vertex_uses": []
+          },
+          "face": "fcstd:model:face#Sector:Shape:Sector.Shape.brp:17%40location4",
+          "id": "fcstd:model:loop#Sector:Shape:Sector.Shape.brp:17%40location4%3A1"
+        },
+        {
+          "boundary": {
+            "coedges": [
+              "fcstd:model:coedge#Sector:Shape:Sector.Shape.brp:7%40location1%3A1%3A1",
+              "fcstd:model:coedge#Sector:Shape:Sector.Shape.brp:7%40location1%3A1%3A4",
+              "fcstd:model:coedge#Sector:Shape:Sector.Shape.brp:7%40location1%3A1%3A2",
+              "fcstd:model:coedge#Sector:Shape:Sector.Shape.brp:7%40location1%3A1%3A3"
+            ],
+            "kind": "ring",
+            "vertex_uses": []
+          },
+          "face": "fcstd:model:face#Sector:Shape:Sector.Shape.brp:7%40location1",
+          "id": "fcstd:model:loop#Sector:Shape:Sector.Shape.brp:7%40location1%3A1"
+        },
+        {
+          "boundary": {
+            "coedges": [
+              "fcstd:model:coedge#Turned:Shape:Turned.Shape.brp:12%40location1%3A1%3A1",
+              "fcstd:model:coedge#Turned:Shape:Turned.Shape.brp:12%40location1%3A1%3A4",
+              "fcstd:model:coedge#Turned:Shape:Turned.Shape.brp:12%40location1%3A1%3A2",
+              "fcstd:model:coedge#Turned:Shape:Turned.Shape.brp:12%40location1%3A1%3A3"
+            ],
+            "kind": "ring",
+            "vertex_uses": []
+          },
+          "face": "fcstd:model:face#Turned:Shape:Turned.Shape.brp:12%40location1",
+          "id": "fcstd:model:loop#Turned:Shape:Turned.Shape.brp:12%40location1%3A1"
+        },
+        {
+          "boundary": {
+            "coedges": [
+              "fcstd:model:coedge#Turned:Shape:Turned.Shape.brp:15%40location1%3A1%3A1",
+              "fcstd:model:coedge#Turned:Shape:Turned.Shape.brp:15%40location1%3A1%3A4",
+              "fcstd:model:coedge#Turned:Shape:Turned.Shape.brp:15%40location1%3A1%3A2",
+              "fcstd:model:coedge#Turned:Shape:Turned.Shape.brp:15%40location1%3A1%3A3"
+            ],
+            "kind": "ring",
+            "vertex_uses": []
+          },
+          "face": "fcstd:model:face#Turned:Shape:Turned.Shape.brp:15%40location1",
+          "id": "fcstd:model:loop#Turned:Shape:Turned.Shape.brp:15%40location1%3A1"
+        },
+        {
+          "boundary": {
+            "coedges": [
+              "fcstd:model:coedge#Turned:Shape:Turned.Shape.brp:17%40location1%3A1%3A1",
+              "fcstd:model:coedge#Turned:Shape:Turned.Shape.brp:17%40location1%3A1%3A2",
+              "fcstd:model:coedge#Turned:Shape:Turned.Shape.brp:17%40location1%3A1%3A3"
+            ],
+            "kind": "ring",
+            "vertex_uses": []
+          },
+          "face": "fcstd:model:face#Turned:Shape:Turned.Shape.brp:17%40location1",
+          "id": "fcstd:model:loop#Turned:Shape:Turned.Shape.brp:17%40location1%3A1"
+        },
+        {
+          "boundary": {
+            "coedges": [
+              "fcstd:model:coedge#Turned:Shape:Turned.Shape.brp:17%40location4%3A1%3A1",
+              "fcstd:model:coedge#Turned:Shape:Turned.Shape.brp:17%40location4%3A1%3A2",
+              "fcstd:model:coedge#Turned:Shape:Turned.Shape.brp:17%40location4%3A1%3A3"
+            ],
+            "kind": "ring",
+            "vertex_uses": []
+          },
+          "face": "fcstd:model:face#Turned:Shape:Turned.Shape.brp:17%40location4",
+          "id": "fcstd:model:loop#Turned:Shape:Turned.Shape.brp:17%40location4%3A1"
+        },
+        {
+          "boundary": {
+            "coedges": [
+              "fcstd:model:coedge#Turned:Shape:Turned.Shape.brp:7%40location1%3A1%3A1",
+              "fcstd:model:coedge#Turned:Shape:Turned.Shape.brp:7%40location1%3A1%3A4",
+              "fcstd:model:coedge#Turned:Shape:Turned.Shape.brp:7%40location1%3A1%3A2",
+              "fcstd:model:coedge#Turned:Shape:Turned.Shape.brp:7%40location1%3A1%3A3"
+            ],
+            "kind": "ring",
+            "vertex_uses": []
+          },
+          "face": "fcstd:model:face#Turned:Shape:Turned.Shape.brp:7%40location1",
+          "id": "fcstd:model:loop#Turned:Shape:Turned.Shape.brp:7%40location1%3A1"
+        }
+      ],
+      "pcurves": [
+        {
+          "geometry": {
+            "basis": {
+              "direction": {
+                "u": 0.0,
+                "v": -1.0
+              },
+              "kind": "line",
+              "origin": {
+                "u": 3.490658503988659,
+                "v": 0.0
+              }
+            },
+            "kind": "transformed",
+            "transform": [
+              [
+                -1.0,
+                0.0,
+                0.0
+              ],
+              [
+                0.0,
+                1.0,
+                0.0
+              ]
+            ]
+          },
+          "id": "fcstd:model:pcurve#Sector:Shape:Sector.Shape.brp:2%3A2%3A1",
+          "metadata": {
+            "form": {
+              "parameter_range": [
+                0.0,
+                4.0
+              ]
+            },
+            "kind": "general"
+          }
+        },
+        {
+          "geometry": {
+            "basis": {
+              "direction": {
+                "u": 0.0,
+                "v": -1.0
+              },
+              "kind": "line",
+              "origin": {
+                "u": 5.759586531581287,
+                "v": 0.0
+              }
+            },
+            "kind": "transformed",
+            "transform": [
+              [
+                -1.0,
+                0.0,
+                0.0
+              ],
+              [
+                0.0,
+                1.0,
+                0.0
+              ]
+            ]
+          },
+          "id": "fcstd:model:pcurve#Sector:Shape:Sector.Shape.brp:4%3A2%3A1",
+          "metadata": {
+            "form": {
+              "parameter_range": [
+                0.0,
+                4.0
+              ]
+            },
+            "kind": "general"
+          }
+        },
+        {
+          "geometry": {
+            "basis": {
+              "direction": {
+                "u": 1.0,
+                "v": 0.0
+              },
+              "kind": "line",
+              "origin": {
+                "u": 0.0,
+                "v": 0.0
+              }
+            },
+            "kind": "transformed",
+            "transform": [
+              [
+                -1.0,
+                0.0,
+                0.0
+              ],
+              [
+                0.0,
+                1.0,
+                0.0
+              ]
+            ]
+          },
+          "id": "fcstd:model:pcurve#Sector:Shape:Sector.Shape.brp:5%3A2%3A1",
+          "metadata": {
+            "form": {
+              "parameter_range": [
+                3.490658503988659,
+                5.759586531581287
+              ]
+            },
+            "kind": "general"
+          }
+        },
+        {
+          "geometry": {
+            "basis": {
+              "direction": {
+                "u": 1.0,
+                "v": 0.0
+              },
+              "kind": "line",
+              "origin": {
+                "u": 0.0,
+                "v": -4.0
+              }
+            },
+            "kind": "transformed",
+            "transform": [
+              [
+                -1.0,
+                0.0,
+                0.0
+              ],
+              [
+                0.0,
+                1.0,
+                0.0
+              ]
+            ]
+          },
+          "id": "fcstd:model:pcurve#Sector:Shape:Sector.Shape.brp:5%3A3%3A1",
+          "metadata": {
+            "form": {
+              "parameter_range": [
+                3.490658503988659,
+                5.759586531581287
+              ]
+            },
+            "kind": "general"
+          }
+        },
+        {
+          "geometry": {
+            "direction": {
+              "u": 0.0,
+              "v": -1.0
+            },
+            "kind": "line",
+            "origin": {
+              "u": 0.17453292519943295,
+              "v": 0.0
+            }
+          },
+          "id": "fcstd:model:pcurve#Turned:Shape:Turned.Shape.brp:2%3A2%3A1",
+          "metadata": {
+            "form": {
+              "parameter_range": [
+                0.0,
+                4.0
+              ]
+            },
+            "kind": "general"
+          }
+        },
+        {
+          "geometry": {
+            "direction": {
+              "u": 0.0,
+              "v": -1.0
+            },
+            "kind": "line",
+            "origin": {
+              "u": 1.7453292519943295,
+              "v": 0.0
+            }
+          },
+          "id": "fcstd:model:pcurve#Turned:Shape:Turned.Shape.brp:4%3A2%3A1",
+          "metadata": {
+            "form": {
+              "parameter_range": [
+                0.0,
+                4.0
+              ]
+            },
+            "kind": "general"
+          }
+        },
+        {
+          "geometry": {
+            "direction": {
+              "u": 1.0,
+              "v": 0.0
+            },
+            "kind": "line",
+            "origin": {
+              "u": 0.0,
+              "v": 0.0
+            }
+          },
+          "id": "fcstd:model:pcurve#Turned:Shape:Turned.Shape.brp:5%3A2%3A1",
+          "metadata": {
+            "form": {
+              "parameter_range": [
+                0.174532925199433,
+                1.74532925199433
+              ]
+            },
+            "kind": "general"
+          }
+        },
+        {
+          "geometry": {
+            "direction": {
+              "u": 1.0,
+              "v": 0.0
+            },
+            "kind": "line",
+            "origin": {
+              "u": 0.0,
+              "v": -4.0
+            }
+          },
+          "id": "fcstd:model:pcurve#Turned:Shape:Turned.Shape.brp:5%3A3%3A1",
+          "metadata": {
+            "form": {
+              "parameter_range": [
+                0.174532925199433,
+                1.74532925199433
+              ]
+            },
+            "kind": "general"
+          }
+        }
+      ],
+      "points": [
+        {
+          "id": "fcstd:model:point#Apart:Shape:Apart.Shape.brp:1%40location1",
+          "position": {
+            "x": 0.0,
+            "y": 0.0,
+            "z": 0.0
+          },
+          "source_object": {
+            "format": "fcstd",
+            "instance_path": [],
+            "object_id": "fcstd:native:object#Apart"
+          }
+        },
+        {
+          "id": "fcstd:model:point#Apart:Shape:Apart.Shape.brp:2%40location1",
+          "position": {
+            "x": 10.0,
+            "y": 0.0,
+            "z": 0.0
+          },
+          "source_object": {
+            "format": "fcstd",
+            "instance_path": [],
+            "object_id": "fcstd:native:object#Apart"
+          }
+        },
+        {
+          "id": "fcstd:model:point#Apart:Shape:Apart.Shape.brp:4%40location1",
+          "position": {
+            "x": 20.0,
+            "y": 5.0,
+            "z": 0.0
+          },
+          "source_object": {
+            "format": "fcstd",
+            "instance_path": [],
+            "object_id": "fcstd:native:object#Apart"
+          }
+        },
+        {
+          "id": "fcstd:model:point#Apart:Shape:Apart.Shape.brp:5%40location1",
+          "position": {
+            "x": 30.0,
+            "y": 15.0,
+            "z": 0.0
+          },
+          "source_object": {
+            "format": "fcstd",
+            "instance_path": [],
+            "object_id": "fcstd:native:object#Apart"
+          }
+        },
+        {
+          "id": "fcstd:model:point#Sector:Shape:Sector.Shape.brp:1%40location1",
+          "position": {
+            "x": -4.396926207859085,
+            "y": 3.579798566743313,
+            "z": 0.0
+          },
+          "source_object": {
+            "format": "fcstd",
+            "instance_path": [],
+            "object_id": "fcstd:native:object#Sector"
+          }
+        },
+        {
+          "id": "fcstd:model:point#Sector:Shape:Sector.Shape.brp:1%40location4",
+          "position": {
+            "x": -4.396926207859085,
+            "y": 3.579798566743313,
+            "z": 4.0
+          },
+          "source_object": {
+            "format": "fcstd",
+            "instance_path": [],
+            "object_id": "fcstd:native:object#Sector"
+          }
+        },
+        {
+          "id": "fcstd:model:point#Sector:Shape:Sector.Shape.brp:3%40location1",
+          "position": {
+            "x": 13.660254037844384,
+            "y": 1.999999999999996,
+            "z": 0.0
+          },
+          "source_object": {
+            "format": "fcstd",
+            "instance_path": [],
+            "object_id": "fcstd:native:object#Sector"
+          }
+        },
+        {
+          "id": "fcstd:model:point#Sector:Shape:Sector.Shape.brp:3%40location4",
+          "position": {
+            "x": 13.660254037844384,
+            "y": 1.999999999999996,
+            "z": 4.0
+          },
+          "source_object": {
+            "format": "fcstd",
+            "instance_path": [],
+            "object_id": "fcstd:native:object#Sector"
+          }
+        },
+        {
+          "id": "fcstd:model:point#Sector:Shape:Sector.Shape.brp:8%40location1",
+          "position": {
+            "x": 5.0,
+            "y": 7.0,
+            "z": 0.0
+          },
+          "source_object": {
+            "format": "fcstd",
+            "instance_path": [],
+            "object_id": "fcstd:native:object#Sector"
+          }
+        },
+        {
+          "id": "fcstd:model:point#Sector:Shape:Sector.Shape.brp:8%40location4",
+          "position": {
+            "x": 5.0,
+            "y": 7.0,
+            "z": 4.0
+          },
+          "source_object": {
+            "format": "fcstd",
+            "instance_path": [],
+            "object_id": "fcstd:native:object#Sector"
+          }
+        },
+        {
+          "id": "fcstd:model:point#Triangle:Shape:Triangle.Shape.brp:1%40location1",
+          "position": {
+            "x": 0.0,
+            "y": 0.0,
+            "z": 0.0
+          },
+          "source_object": {
+            "format": "fcstd",
+            "instance_path": [],
+            "object_id": "fcstd:native:object#Triangle"
+          }
+        },
+        {
+          "id": "fcstd:model:point#Triangle:Shape:Triangle.Shape.brp:2%40location1",
+          "position": {
+            "x": 40.0,
+            "y": 0.0,
+            "z": 0.0
+          },
+          "source_object": {
+            "format": "fcstd",
+            "instance_path": [],
+            "object_id": "fcstd:native:object#Triangle"
+          }
+        },
+        {
+          "id": "fcstd:model:point#Triangle:Shape:Triangle.Shape.brp:4%40location1",
+          "position": {
+            "x": 10.0,
+            "y": 20.0,
+            "z": 0.0
+          },
+          "source_object": {
+            "format": "fcstd",
+            "instance_path": [],
+            "object_id": "fcstd:native:object#Triangle"
+          }
+        },
+        {
+          "id": "fcstd:model:point#Turned:Shape:Turned.Shape.brp:1%40location1",
+          "position": {
+            "x": -4.84807753012208,
+            "y": 8.736481776669303,
+            "z": 0.0
+          },
+          "source_object": {
+            "format": "fcstd",
+            "instance_path": [],
+            "object_id": "fcstd:native:object#Turned"
+          }
+        },
+        {
+          "id": "fcstd:model:point#Turned:Shape:Turned.Shape.brp:1%40location4",
+          "position": {
+            "x": -4.84807753012208,
+            "y": 8.736481776669303,
+            "z": 4.0
+          },
+          "source_object": {
+            "format": "fcstd",
+            "instance_path": [],
+            "object_id": "fcstd:native:object#Turned"
+          }
+        },
+        {
+          "id": "fcstd:model:point#Turned:Shape:Turned.Shape.brp:3%40location1",
+          "position": {
+            "x": 6.736481776669303,
+            "y": 16.84807753012208,
+            "z": 0.0
+          },
+          "source_object": {
+            "format": "fcstd",
+            "instance_path": [],
+            "object_id": "fcstd:native:object#Turned"
+          }
+        },
+        {
+          "id": "fcstd:model:point#Turned:Shape:Turned.Shape.brp:3%40location4",
+          "position": {
+            "x": 6.736481776669303,
+            "y": 16.84807753012208,
+            "z": 4.0
+          },
+          "source_object": {
+            "format": "fcstd",
+            "instance_path": [],
+            "object_id": "fcstd:native:object#Turned"
+          }
+        },
+        {
+          "id": "fcstd:model:point#Turned:Shape:Turned.Shape.brp:8%40location1",
+          "position": {
+            "x": 5.0,
+            "y": 7.0,
+            "z": 0.0
+          },
+          "source_object": {
+            "format": "fcstd",
+            "instance_path": [],
+            "object_id": "fcstd:native:object#Turned"
+          }
+        },
+        {
+          "id": "fcstd:model:point#Turned:Shape:Turned.Shape.brp:8%40location4",
+          "position": {
+            "x": 5.0,
+            "y": 7.0,
+            "z": 4.0
+          },
+          "source_object": {
+            "format": "fcstd",
+            "instance_path": [],
+            "object_id": "fcstd:native:object#Turned"
+          }
+        }
+      ],
+      "procedural_curves": [],
+      "procedural_surfaces": [],
+      "regions": [
+        {
+          "body": "fcstd:model:body#Apart:Shape:Apart.Shape.brp:7%40location1",
+          "id": "fcstd:model:region#Apart:Shape:Apart.Shape.brp:3%40location1",
+          "shells": [
+            "fcstd:model:shell#Apart:Shape:Apart.Shape.brp:3%40location1"
+          ]
+        },
+        {
+          "body": "fcstd:model:body#Apart:Shape:Apart.Shape.brp:7%40location1",
+          "id": "fcstd:model:region#Apart:Shape:Apart.Shape.brp:6%40location1",
+          "shells": [
+            "fcstd:model:shell#Apart:Shape:Apart.Shape.brp:6%40location1"
+          ]
+        },
+        {
+          "body": "fcstd:model:body#Sector:Shape:Sector.Shape.brp:19%40location1",
+          "id": "fcstd:model:region#Sector:Shape:Sector.Shape.brp:19%40location1",
+          "shells": [
+            "fcstd:model:shell#Sector:Shape:Sector.Shape.brp:18%40location1"
+          ]
+        },
+        {
+          "body": "fcstd:model:body#Triangle:Shape:Triangle.Shape.brp:7%40location1",
+          "id": "fcstd:model:region#Triangle:Shape:Triangle.Shape.brp:7%40location1",
+          "shells": [
+            "fcstd:model:shell#Triangle:Shape:Triangle.Shape.brp:7%40location1"
+          ]
+        },
+        {
+          "body": "fcstd:model:body#Turned:Shape:Turned.Shape.brp:19%40location1",
+          "id": "fcstd:model:region#Turned:Shape:Turned.Shape.brp:19%40location1",
+          "shells": [
+            "fcstd:model:shell#Turned:Shape:Turned.Shape.brp:18%40location1"
+          ]
+        }
+      ],
+      "shells": [
+        {
+          "id": "fcstd:model:shell#Apart:Shape:Apart.Shape.brp:3%40location1",
+          "members": [
+            {
+              "id": "fcstd:model:edge#Apart:Shape:Apart.Shape.brp:3%40location1",
+              "kind": "wire_edge"
+            }
+          ],
+          "region": "fcstd:model:region#Apart:Shape:Apart.Shape.brp:3%40location1"
+        },
+        {
+          "id": "fcstd:model:shell#Apart:Shape:Apart.Shape.brp:6%40location1",
+          "members": [
+            {
+              "id": "fcstd:model:edge#Apart:Shape:Apart.Shape.brp:6%40location1",
+              "kind": "wire_edge"
+            }
+          ],
+          "region": "fcstd:model:region#Apart:Shape:Apart.Shape.brp:6%40location1"
+        },
+        {
+          "id": "fcstd:model:shell#Sector:Shape:Sector.Shape.brp:18%40location1",
+          "members": [],
+          "region": "fcstd:model:region#Sector:Shape:Sector.Shape.brp:19%40location1"
+        },
+        {
+          "id": "fcstd:model:shell#Triangle:Shape:Triangle.Shape.brp:7%40location1",
+          "members": [
+            {
+              "id": "fcstd:model:edge#Triangle:Shape:Triangle.Shape.brp:3%40location1",
+              "kind": "wire_edge"
+            },
+            {
+              "id": "fcstd:model:edge#Triangle:Shape:Triangle.Shape.brp:5%40location1",
+              "kind": "wire_edge"
+            },
+            {
+              "id": "fcstd:model:edge#Triangle:Shape:Triangle.Shape.brp:6%40location1",
+              "kind": "wire_edge"
+            }
+          ],
+          "region": "fcstd:model:region#Triangle:Shape:Triangle.Shape.brp:7%40location1"
+        },
+        {
+          "id": "fcstd:model:shell#Turned:Shape:Turned.Shape.brp:18%40location1",
+          "members": [],
+          "region": "fcstd:model:region#Turned:Shape:Turned.Shape.brp:19%40location1"
+        }
+      ],
+      "subds": [],
+      "surfaces": [
+        {
+          "geometry": {
+            "kind": "solved",
+            "value": {
+              "axis": {
+                "x": 0.0,
+                "y": 0.0,
+                "z": -1.0
+              },
+              "kind": "cylinder",
+              "origin": {
+                "x": 5.0,
+                "y": 7.0,
+                "z": 0.0
+              },
+              "radius": 10.0,
+              "ref_direction": {
+                "x": 1.0,
+                "y": 0.0,
+                "z": 0.0
+              }
+            }
+          },
+          "id": "fcstd:model:surface#Sector:Shape:Sector.Shape.brp:1",
+          "source_object": {
+            "format": "fcstd",
+            "instance_path": [],
+            "object_id": "fcstd:native:object#Sector"
+          }
+        },
+        {
+          "geometry": {
+            "kind": "solved",
+            "value": {
+              "kind": "plane",
+              "normal": {
+                "x": -0.5000000000000004,
+                "y": -0.8660254037844384,
+                "z": 0.0
+              },
+              "origin": {
+                "x": 13.660254037844384,
+                "y": 1.9999999999999956,
+                "z": 0.0
+              },
+              "u_axis": {
+                "x": -0.8660254037844384,
+                "y": 0.5000000000000004,
+                "z": 0.0
+              }
+            }
+          },
+          "id": "fcstd:model:surface#Sector:Shape:Sector.Shape.brp:2",
+          "source_object": {
+            "format": "fcstd",
+            "instance_path": [],
+            "object_id": "fcstd:native:object#Sector"
+          }
+        },
+        {
+          "geometry": {
+            "kind": "solved",
+            "value": {
+              "kind": "plane",
+              "normal": {
+                "x": 0.34202014332566866,
+                "y": -0.9396926207859085,
+                "z": 0.0
+              },
+              "origin": {
+                "x": 5.0,
+                "y": 7.0,
+                "z": 0.0
+              },
+              "u_axis": {
+                "x": -0.9396926207859085,
+                "y": -0.34202014332566866,
+                "z": 0.0
+              }
+            }
+          },
+          "id": "fcstd:model:surface#Sector:Shape:Sector.Shape.brp:3",
+          "source_object": {
+            "format": "fcstd",
+            "instance_path": [],
+            "object_id": "fcstd:native:object#Sector"
+          }
+        },
+        {
+          "geometry": {
+            "kind": "solved",
+            "value": {
+              "kind": "plane",
+              "normal": {
+                "x": 0.0,
+                "y": 0.0,
+                "z": 1.0
+              },
+              "origin": {
+                "x": 4.56431440927738,
+                "y": 2.020090910481004,
+                "z": 0.0
+              },
+              "u_axis": {
+                "x": 1.0,
+                "y": 0.0,
+                "z": 0.0
+              }
+            }
+          },
+          "id": "fcstd:model:surface#Sector:Shape:Sector.Shape.brp:4",
+          "source_object": {
+            "format": "fcstd",
+            "instance_path": [],
+            "object_id": "fcstd:native:object#Sector"
+          }
+        },
+        {
+          "geometry": {
+            "kind": "solved",
+            "value": {
+              "basis": {
+                "kind": "plane",
+                "normal": {
+                  "x": 0.0,
+                  "y": 0.0,
+                  "z": 1.0
+                },
+                "origin": {
+                  "x": 4.56431440927738,
+                  "y": 2.020090910481004,
+                  "z": 0.0
+                },
+                "u_axis": {
+                  "x": 1.0,
+                  "y": 0.0,
+                  "z": 0.0
+                }
+              },
+              "kind": "transformed",
+              "transform": [
+                [
+                  1.0,
+                  0.0,
+                  0.0,
+                  0.0
+                ],
+                [
+                  0.0,
+                  1.0,
+                  0.0,
+                  0.0
+                ],
+                [
+                  0.0,
+                  0.0,
+                  1.0,
+                  4.0
+                ]
+              ]
+            }
+          },
+          "id": "fcstd:model:surface#Sector:Shape:Sector.Shape.brp:4%40f9909aad000b01a7",
+          "source_object": {
+            "format": "fcstd",
+            "instance_path": [],
+            "object_id": "fcstd:native:object#Sector"
+          }
+        },
+        {
+          "geometry": {
+            "kind": "solved",
+            "value": {
+              "axis": {
+                "x": 0.0,
+                "y": 0.0,
+                "z": -1.0
+              },
+              "kind": "cylinder",
+              "origin": {
+                "x": 5.0,
+                "y": 7.0,
+                "z": 0.0
+              },
+              "radius": 10.0,
+              "ref_direction": {
+                "x": -1.0,
+                "y": 0.0,
+                "z": 0.0
+              }
+            }
+          },
+          "id": "fcstd:model:surface#Turned:Shape:Turned.Shape.brp:1",
+          "source_object": {
+            "format": "fcstd",
+            "instance_path": [],
+            "object_id": "fcstd:native:object#Turned"
+          }
+        },
+        {
+          "geometry": {
+            "kind": "solved",
+            "value": {
+              "kind": "plane",
+              "normal": {
+                "x": 0.9848077530122081,
+                "y": -0.1736481776669303,
+                "z": 0.0
+              },
+              "origin": {
+                "x": 6.736481776669303,
+                "y": 16.84807753012208,
+                "z": 0.0
+              },
+              "u_axis": {
+                "x": -0.1736481776669303,
+                "y": -0.9848077530122081,
+                "z": 0.0
+              }
+            }
+          },
+          "id": "fcstd:model:surface#Turned:Shape:Turned.Shape.brp:2",
+          "source_object": {
+            "format": "fcstd",
+            "instance_path": [],
+            "object_id": "fcstd:native:object#Turned"
+          }
+        },
+        {
+          "geometry": {
+            "kind": "solved",
+            "value": {
+              "kind": "plane",
+              "normal": {
+                "x": -0.1736481776669303,
+                "y": -0.9848077530122081,
+                "z": 0.0
+              },
+              "origin": {
+                "x": 5.0,
+                "y": 7.0,
+                "z": 0.0
+              },
+              "u_axis": {
+                "x": -0.9848077530122081,
+                "y": 0.1736481776669303,
+                "z": 0.0
+              }
+            }
+          },
+          "id": "fcstd:model:surface#Turned:Shape:Turned.Shape.brp:3",
+          "source_object": {
+            "format": "fcstd",
+            "instance_path": [],
+            "object_id": "fcstd:native:object#Turned"
+          }
+        },
+        {
+          "geometry": {
+            "kind": "solved",
+            "value": {
+              "kind": "plane",
+              "normal": {
+                "x": 0.0,
+                "y": 0.0,
+                "z": -1.0
+              },
+              "origin": {
+                "x": 1.6531706645022866,
+                "y": 11.779767644397092,
+                "z": 0.0
+              },
+              "u_axis": {
+                "x": -1.0,
+                "y": 0.0,
+                "z": 0.0
+              }
+            }
+          },
+          "id": "fcstd:model:surface#Turned:Shape:Turned.Shape.brp:4",
+          "source_object": {
+            "format": "fcstd",
+            "instance_path": [],
+            "object_id": "fcstd:native:object#Turned"
+          }
+        },
+        {
+          "geometry": {
+            "kind": "solved",
+            "value": {
+              "basis": {
+                "kind": "plane",
+                "normal": {
+                  "x": 0.0,
+                  "y": 0.0,
+                  "z": -1.0
+                },
+                "origin": {
+                  "x": 1.6531706645022866,
+                  "y": 11.779767644397092,
+                  "z": 0.0
+                },
+                "u_axis": {
+                  "x": -1.0,
+                  "y": 0.0,
+                  "z": 0.0
+                }
+              },
+              "kind": "transformed",
+              "transform": [
+                [
+                  1.0,
+                  0.0,
+                  0.0,
+                  0.0
+                ],
+                [
+                  0.0,
+                  1.0,
+                  0.0,
+                  0.0
+                ],
+                [
+                  0.0,
+                  0.0,
+                  1.0,
+                  4.0
+                ]
+              ]
+            }
+          },
+          "id": "fcstd:model:surface#Turned:Shape:Turned.Shape.brp:4%40f9909aad000b01a7",
+          "source_object": {
+            "format": "fcstd",
+            "instance_path": [],
+            "object_id": "fcstd:native:object#Turned"
+          }
+        }
+      ],
+      "vertices": [
+        {
+          "id": "fcstd:model:vertex#Apart:Shape:Apart.Shape.brp:1%40location1",
+          "point": "fcstd:model:point#Apart:Shape:Apart.Shape.brp:1%40location1",
+          "tolerance": 1e-7
+        },
+        {
+          "id": "fcstd:model:vertex#Apart:Shape:Apart.Shape.brp:2%40location1",
+          "point": "fcstd:model:point#Apart:Shape:Apart.Shape.brp:2%40location1",
+          "tolerance": 1e-7
+        },
+        {
+          "id": "fcstd:model:vertex#Apart:Shape:Apart.Shape.brp:4%40location1",
+          "point": "fcstd:model:point#Apart:Shape:Apart.Shape.brp:4%40location1",
+          "tolerance": 1e-7
+        },
+        {
+          "id": "fcstd:model:vertex#Apart:Shape:Apart.Shape.brp:5%40location1",
+          "point": "fcstd:model:point#Apart:Shape:Apart.Shape.brp:5%40location1",
+          "tolerance": 1e-7
+        },
+        {
+          "id": "fcstd:model:vertex#Sector:Shape:Sector.Shape.brp:1%40location1",
+          "point": "fcstd:model:point#Sector:Shape:Sector.Shape.brp:1%40location1",
+          "tolerance": 1e-7
+        },
+        {
+          "id": "fcstd:model:vertex#Sector:Shape:Sector.Shape.brp:1%40location4",
+          "point": "fcstd:model:point#Sector:Shape:Sector.Shape.brp:1%40location4",
+          "tolerance": 1e-7
+        },
+        {
+          "id": "fcstd:model:vertex#Sector:Shape:Sector.Shape.brp:3%40location1",
+          "point": "fcstd:model:point#Sector:Shape:Sector.Shape.brp:3%40location1",
+          "tolerance": 1e-7
+        },
+        {
+          "id": "fcstd:model:vertex#Sector:Shape:Sector.Shape.brp:3%40location4",
+          "point": "fcstd:model:point#Sector:Shape:Sector.Shape.brp:3%40location4",
+          "tolerance": 1e-7
+        },
+        {
+          "id": "fcstd:model:vertex#Sector:Shape:Sector.Shape.brp:8%40location1",
+          "point": "fcstd:model:point#Sector:Shape:Sector.Shape.brp:8%40location1",
+          "tolerance": 1e-7
+        },
+        {
+          "id": "fcstd:model:vertex#Sector:Shape:Sector.Shape.brp:8%40location4",
+          "point": "fcstd:model:point#Sector:Shape:Sector.Shape.brp:8%40location4",
+          "tolerance": 1e-7
+        },
+        {
+          "id": "fcstd:model:vertex#Triangle:Shape:Triangle.Shape.brp:1%40location1",
+          "point": "fcstd:model:point#Triangle:Shape:Triangle.Shape.brp:1%40location1",
+          "tolerance": 1e-7
+        },
+        {
+          "id": "fcstd:model:vertex#Triangle:Shape:Triangle.Shape.brp:2%40location1",
+          "point": "fcstd:model:point#Triangle:Shape:Triangle.Shape.brp:2%40location1",
+          "tolerance": 1e-7
+        },
+        {
+          "id": "fcstd:model:vertex#Triangle:Shape:Triangle.Shape.brp:4%40location1",
+          "point": "fcstd:model:point#Triangle:Shape:Triangle.Shape.brp:4%40location1",
+          "tolerance": 1e-7
+        },
+        {
+          "id": "fcstd:model:vertex#Turned:Shape:Turned.Shape.brp:1%40location1",
+          "point": "fcstd:model:point#Turned:Shape:Turned.Shape.brp:1%40location1",
+          "tolerance": 1e-7
+        },
+        {
+          "id": "fcstd:model:vertex#Turned:Shape:Turned.Shape.brp:1%40location4",
+          "point": "fcstd:model:point#Turned:Shape:Turned.Shape.brp:1%40location4",
+          "tolerance": 1e-7
+        },
+        {
+          "id": "fcstd:model:vertex#Turned:Shape:Turned.Shape.brp:3%40location1",
+          "point": "fcstd:model:point#Turned:Shape:Turned.Shape.brp:3%40location1",
+          "tolerance": 1e-7
+        },
+        {
+          "id": "fcstd:model:vertex#Turned:Shape:Turned.Shape.brp:3%40location4",
+          "point": "fcstd:model:point#Turned:Shape:Turned.Shape.brp:3%40location4",
+          "tolerance": 1e-7
+        },
+        {
+          "id": "fcstd:model:vertex#Turned:Shape:Turned.Shape.brp:8%40location1",
+          "point": "fcstd:model:point#Turned:Shape:Turned.Shape.brp:8%40location1",
+          "tolerance": 1e-7
+        },
+        {
+          "id": "fcstd:model:vertex#Turned:Shape:Turned.Shape.brp:8%40location4",
+          "point": "fcstd:model:point#Turned:Shape:Turned.Shape.brp:8%40location4",
+          "tolerance": 1e-7
+        }
+      ]
+    },
+    "ir_version": "11",
+    "model": {
+      "appearance_bindings": [],
+      "appearances": [],
+      "articulations": [],
+      "assets": [
+        {
+          "content": {
+            "data": "PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHdpZHRoPSIyMTBtbSIgaGVpZ2h0PSIyOTdtbSIgdmlld0JveD0iMCAwIDIxMCAyOTciLz4=",
+            "kind": "embedded"
+          },
+          "id": "fcstd:model:asset#techdraw-template.svg:file",
+          "media_type": "image/svg+xml",
+          "name": "techdraw-template.svg",
+          "native_ref": "fcstd:native:entry#techdraw-template.svg"
+        }
+      ],
+      "attributes": [],
+      "colliders": [],
+      "declared_measures": [],
+      "drawings": [
+        {
+          "assets": [],
+          "definition": {
+            "curves": [],
+            "direction": [
+              0.0,
+              0.0,
+              1.0
+            ],
+            "edge_classes": {
+              "hidden_hard": false,
+              "hidden_iso": false,
+              "hidden_seam": false,
+              "hidden_smooth": false,
+              "visible_iso": false,
+              "visible_seam": false,
+              "visible_smooth": true
+            },
+            "hidden_line": "exact",
+            "iso_count": 0,
+            "kind": "view",
+            "scale": 1.0,
+            "scale_from": "own",
+            "shows": [
+              {
+                "entity": {
+                  "feature": "fcstd:design:feature#Apart",
+                  "kind": "feature"
+                }
+              }
+            ],
+            "x_direction": [
+              1.0,
+              0.0,
+              0.0
+            ]
+          },
+          "id": "fcstd:model:drawing#ApartView:entity",
+          "name": "ApartView",
+          "native_options": {
+            "fcstd:CaptionLocation": {
+              "kind": "vector",
+              "value": {
+                "x": 0.0,
+                "y": 0.0,
+                "z": 0.0
+              }
+            },
+            "fcstd:CaptionSnap": {
+              "kind": "integer",
+              "value": {
+                "kind": "literal",
+                "value": 1
+              }
+            },
+            "fcstd:Label2": {
+              "kind": "blank",
+              "value": ""
+            }
+          },
+          "native_ref": "fcstd:native:object#ApartView",
+          "source_settings": {
+            "fcstd:Focus": {
+              "kind": "length",
+              "value": {
+                "kind": "literal",
+                "value": 100.0
+              }
+            },
+            "fcstd:LockPosition": {
+              "kind": "bool",
+              "value": {
+                "kind": "literal",
+                "value": false
+              }
+            },
+            "fcstd:ScrubCount": {
+              "kind": "integer",
+              "value": {
+                "kind": "literal",
+                "value": 1
+              }
+            }
+          },
+          "visible": true
+        },
+        {
+          "assets": [],
+          "definition": {
+            "items": [
+              {
+                "drawing": "fcstd:model:drawing#TriangleView:entity",
+                "position": [
+                  60.0,
+                  230.0
+                ],
+                "rotation": 0.0
+              },
+              {
+                "drawing": "fcstd:model:drawing#ApartView:entity",
+                "position": [
+                  150.0,
+                  230.0
+                ],
+                "rotation": 0.0
+              },
+              {
+                "drawing": "fcstd:model:drawing#SectorView:entity",
+                "position": [
+                  60.0,
+                  80.0
+                ],
+                "rotation": 0.0
+              },
+              {
+                "drawing": "fcstd:model:drawing#TurnedView:entity",
+                "position": [
+                  150.0,
+                  80.0
+                ],
+                "rotation": 0.0
+              }
+            ],
+            "kind": "sheet",
+            "projection": "first",
+            "scale": 1.0,
+            "template": "fcstd:model:drawing#Template:entity"
+          },
+          "id": "fcstd:model:drawing#Page:entity",
+          "name": "Page",
+          "native_options": {
+            "fcstd:Label2": {
+              "kind": "blank",
+              "value": ""
+            }
+          },
+          "native_ref": "fcstd:native:object#Page",
+          "source_settings": {
+            "fcstd:KeepUpdated": {
+              "kind": "bool",
+              "value": {
+                "kind": "literal",
+                "value": true
+              }
+            },
+            "fcstd:NextBalloonIndex": {
+              "kind": "integer",
+              "value": {
+                "kind": "literal",
+                "value": 1
+              }
+            }
+          },
+          "visible": true
+        },
+        {
+          "assets": [],
+          "definition": {
+            "curves": [],
+            "direction": [
+              0.0,
+              0.0,
+              1.0
+            ],
+            "edge_classes": {
+              "hidden_hard": false,
+              "hidden_iso": false,
+              "hidden_seam": false,
+              "hidden_smooth": false,
+              "visible_iso": false,
+              "visible_seam": false,
+              "visible_smooth": true
+            },
+            "hidden_line": "exact",
+            "iso_count": 0,
+            "kind": "view",
+            "scale": 1.0,
+            "scale_from": "own",
+            "shows": [
+              {
+                "entity": {
+                  "feature": "fcstd:design:feature#Sector",
+                  "kind": "feature"
+                }
+              }
+            ],
+            "x_direction": [
+              1.0,
+              0.0,
+              0.0
+            ]
+          },
+          "id": "fcstd:model:drawing#SectorView:entity",
+          "name": "SectorView",
+          "native_options": {
+            "fcstd:CaptionLocation": {
+              "kind": "vector",
+              "value": {
+                "x": 0.0,
+                "y": 0.0,
+                "z": 0.0
+              }
+            },
+            "fcstd:CaptionSnap": {
+              "kind": "integer",
+              "value": {
+                "kind": "literal",
+                "value": 1
+              }
+            },
+            "fcstd:Label2": {
+              "kind": "blank",
+              "value": ""
+            }
+          },
+          "native_ref": "fcstd:native:object#SectorView",
+          "source_settings": {
+            "fcstd:Focus": {
+              "kind": "length",
+              "value": {
+                "kind": "literal",
+                "value": 100.0
+              }
+            },
+            "fcstd:LockPosition": {
+              "kind": "bool",
+              "value": {
+                "kind": "literal",
+                "value": false
+              }
+            },
+            "fcstd:ScrubCount": {
+              "kind": "integer",
+              "value": {
+                "kind": "literal",
+                "value": 1
+              }
+            }
+          },
+          "visible": true
+        },
+        {
+          "assets": [
+            "fcstd:model:asset#techdraw-template.svg:file"
+          ],
+          "definition": {
+            "fields": [],
+            "geometry": {
+              "curves": [],
+              "texts": []
+            },
+            "kind": "template",
+            "size": {
+              "height": 297.0,
+              "width": 210.0
+            }
+          },
+          "id": "fcstd:model:drawing#Template:entity",
+          "name": "Template",
+          "native_options": {
+            "fcstd:Label2": {
+              "kind": "blank",
+              "value": ""
+            }
+          },
+          "native_ref": "fcstd:native:object#Template",
+          "source_settings": {
+            "fcstd:Orientation": {
+              "kind": "integer",
+              "value": {
+                "kind": "literal",
+                "value": 0
+              }
+            },
+            "fcstd:Template": {
+              "kind": "text",
+              "value": {
+                "kind": "literal",
+                "value": "__elided_authoring_path_sha256:e55b7c1963e1873dc7f28e7a31f89205b4295ccb31a1278b050b58a25436d90e"
+              }
+            }
+          },
+          "visible": true
+        },
+        {
+          "assets": [],
+          "definition": {
+            "curves": [],
+            "direction": [
+              0.0,
+              0.0,
+              1.0
+            ],
+            "edge_classes": {
+              "hidden_hard": false,
+              "hidden_iso": false,
+              "hidden_seam": false,
+              "hidden_smooth": false,
+              "visible_iso": false,
+              "visible_seam": false,
+              "visible_smooth": true
+            },
+            "hidden_line": "exact",
+            "iso_count": 0,
+            "kind": "view",
+            "scale": 1.0,
+            "scale_from": "own",
+            "shows": [
+              {
+                "entity": {
+                  "feature": "fcstd:design:feature#Triangle",
+                  "kind": "feature"
+                }
+              }
+            ],
+            "x_direction": [
+              1.0,
+              0.0,
+              0.0
+            ]
+          },
+          "id": "fcstd:model:drawing#TriangleView:entity",
+          "name": "TriangleView",
+          "native_options": {
+            "fcstd:CaptionLocation": {
+              "kind": "vector",
+              "value": {
+                "x": 0.0,
+                "y": 0.0,
+                "z": 0.0
+              }
+            },
+            "fcstd:CaptionSnap": {
+              "kind": "integer",
+              "value": {
+                "kind": "literal",
+                "value": 1
+              }
+            },
+            "fcstd:Label2": {
+              "kind": "blank",
+              "value": ""
+            }
+          },
+          "native_ref": "fcstd:native:object#TriangleView",
+          "source_settings": {
+            "fcstd:Focus": {
+              "kind": "length",
+              "value": {
+                "kind": "literal",
+                "value": 100.0
+              }
+            },
+            "fcstd:LockPosition": {
+              "kind": "bool",
+              "value": {
+                "kind": "literal",
+                "value": false
+              }
+            },
+            "fcstd:ScrubCount": {
+              "kind": "integer",
+              "value": {
+                "kind": "literal",
+                "value": 1
+              }
+            }
+          },
+          "visible": true
+        },
+        {
+          "assets": [],
+          "definition": {
+            "curves": [],
+            "direction": [
+              0.0,
+              0.0,
+              1.0
+            ],
+            "edge_classes": {
+              "hidden_hard": false,
+              "hidden_iso": false,
+              "hidden_seam": false,
+              "hidden_smooth": false,
+              "visible_iso": false,
+              "visible_seam": false,
+              "visible_smooth": true
+            },
+            "hidden_line": "exact",
+            "iso_count": 0,
+            "kind": "view",
+            "scale": 1.0,
+            "scale_from": "own",
+            "shows": [
+              {
+                "entity": {
+                  "feature": "fcstd:design:feature#Turned",
+                  "kind": "feature"
+                }
+              }
+            ],
+            "x_direction": [
+              1.0,
+              0.0,
+              0.0
+            ]
+          },
+          "id": "fcstd:model:drawing#TurnedView:entity",
+          "name": "TurnedView",
+          "native_options": {
+            "fcstd:CaptionLocation": {
+              "kind": "vector",
+              "value": {
+                "x": 0.0,
+                "y": 0.0,
+                "z": 0.0
+              }
+            },
+            "fcstd:CaptionSnap": {
+              "kind": "integer",
+              "value": {
+                "kind": "literal",
+                "value": 1
+              }
+            },
+            "fcstd:Label2": {
+              "kind": "blank",
+              "value": ""
+            }
+          },
+          "native_ref": "fcstd:native:object#TurnedView",
+          "source_settings": {
+            "fcstd:Focus": {
+              "kind": "length",
+              "value": {
+                "kind": "literal",
+                "value": 100.0
+              }
+            },
+            "fcstd:LockPosition": {
+              "kind": "bool",
+              "value": {
+                "kind": "literal",
+                "value": false
+              }
+            },
+            "fcstd:ScrubCount": {
+              "kind": "integer",
+              "value": {
+                "kind": "literal",
+                "value": 1
+              }
+            }
+          },
+          "visible": true
+        }
+      ],
+      "mass_properties": [],
+      "occurrences": [],
+      "physical_materials": [],
+      "physics_scenes": [],
+      "pmi": [
+        {
+          "definition": {
+            "angle_selection": "small",
+            "dimension": {
+              "kind": "angular"
+            },
+            "first_side": 1,
+            "kind": "dimension",
+            "measured": {
+              "kind": "view",
+              "value": "fcstd:model:drawing#ApartView:entity"
+            },
+            "modifiers": [],
+            "nominal": {
+              "kind": "literal",
+              "value": {
+                "quantity": "angle",
+                "value": 2.356194490192345
+              }
+            }
+          },
+          "id": "fcstd:model:pmi#Apart135:dimension",
+          "name": "Apart135",
+          "native_options": {
+            "fcstd:CaptionLocation": {
+              "kind": "vector",
+              "value": {
+                "x": 0.0,
+                "y": 0.0,
+                "z": 0.0
+              }
+            },
+            "fcstd:CaptionSnap": {
+              "kind": "integer",
+              "value": {
+                "kind": "literal",
+                "value": 1
+              }
+            },
+            "fcstd:Label2": {
+              "kind": "blank",
+              "value": ""
+            },
+            "fcstd:ShowSupplementary": {
+              "kind": "bool",
+              "value": {
+                "kind": "literal",
+                "value": false
+              }
+            },
+            "fcstd:UseActualArea": {
+              "kind": "bool",
+              "value": {
+                "kind": "literal",
+                "value": true
+              }
+            }
+          },
+          "native_ref": "fcstd:native:object#Apart135",
+          "source_settings": {},
+          "targets": [
+            {
+              "entity": {
+                "element": {
+                  "kind": "native",
+                  "value": {
+                    "codec": "fcstd",
+                    "value": {
+                      "kind": "text",
+                      "value": "Edge0"
+                    }
+                  }
+                },
+                "kind": "view_element",
+                "view": "fcstd:model:drawing#ApartView:entity"
+              }
+            },
+            {
+              "entity": {
+                "element": {
+                  "kind": "native",
+                  "value": {
+                    "codec": "fcstd",
+                    "value": {
+                      "kind": "text",
+                      "value": "Edge1"
+                    }
+                  }
+                },
+                "kind": "view_element",
+                "view": "fcstd:model:drawing#ApartView:entity"
+              }
+            }
+          ]
+        },
+        {
+          "definition": {
+            "anchor": {
+              "horizontal": "center",
+              "vertical": "middle"
+            },
+            "assets": [],
+            "curves": [],
+            "form": {
+              "anchors": [
+                [
+                  -15.0,
+                  -7.500000000000001
+                ],
+                [
+                  15.000000000000002,
+                  7.500000000000001
+                ]
+              ],
+              "apex": [
+                0.0,
+                -7.500000000000001
+              ],
+              "kind": "dimension",
+              "number_format": {
+                "decimals": 2,
+                "prefix": "",
+                "suffix": "",
+                "trim_zeros": true,
+                "unit_shown": false
+              }
+            },
+            "kind": "presentation",
+            "placement": {
+              "kind": "drawing",
+              "value": {
+                "at": [
+                  100.0,
+                  150.0
+                ],
+                "on": "fcstd:model:drawing#ApartView:entity"
+              }
+            },
+            "semantics": [
+              "fcstd:model:pmi#Apart135:dimension"
+            ]
+          },
+          "id": "fcstd:model:pmi#Apart135:presentation",
+          "native_options": {
+            "fcstd:Caption": {
+              "kind": "blank",
+              "value": ""
+            },
+            "fcstd:Rotation": {
+              "kind": "angle",
+              "value": {
+                "kind": "literal",
+                "value": 0.0
+              }
+            }
+          },
+          "native_ref": "fcstd:native:object#Apart135",
+          "source_settings": {
+            "fcstd:AreaLeaderPoint": {
+              "kind": "vector",
+              "value": {
+                "x": 0.0,
+                "y": 0.0,
+                "z": 0.0
+              }
+            },
+            "fcstd:BoxCorners": {
+              "kind": "list",
+              "value": [
+                {
+                  "kind": "vector",
+                  "value": {
+                    "x": -15.0,
+                    "y": -7.500000000000001,
+                    "z": 0.0
+                  }
+                },
+                {
+                  "kind": "vector",
+                  "value": {
+                    "x": 15.000000000000002,
+                    "y": 7.500000000000001,
+                    "z": 0.0
+                  }
+                }
+              ]
+            },
+            "fcstd:ExtensionAngle": {
+              "kind": "angle",
+              "value": {
+                "kind": "literal",
+                "value": 0.0
+              }
+            },
+            "fcstd:FormatSpecOverTolerance": {
+              "kind": "text",
+              "value": {
+                "kind": "literal",
+                "value": "%+.2w"
+              }
+            },
+            "fcstd:FormatSpecUnderTolerance": {
+              "kind": "text",
+              "value": {
+                "kind": "literal",
+                "value": "%+.2w"
+              }
+            },
+            "fcstd:LineAngle": {
+              "kind": "angle",
+              "value": {
+                "kind": "literal",
+                "value": 0.0
+              }
+            },
+            "fcstd:LockPosition": {
+              "kind": "bool",
+              "value": {
+                "kind": "literal",
+                "value": false
+              }
+            },
+            "fcstd:Scale": {
+              "kind": "real",
+              "value": {
+                "kind": "literal",
+                "value": 1.0
+              }
+            },
+            "fcstd:ScaleType": {
+              "kind": "integer",
+              "value": {
+                "kind": "literal",
+                "value": 0
+              }
+            },
+            "fcstd:UseAreaLeaderPoint": {
+              "kind": "bool",
+              "value": {
+                "kind": "literal",
+                "value": false
+              }
+            }
+          },
+          "targets": [],
+          "visible": true
+        },
+        {
+          "definition": {
+            "dimension": {
+              "kind": "diameter"
+            },
+            "kind": "dimension",
+            "measured": {
+              "kind": "view",
+              "value": "fcstd:model:drawing#SectorView:entity"
+            },
+            "modifiers": [],
+            "nominal": {
+              "kind": "literal",
+              "value": {
+                "quantity": "length",
+                "value": 20.0
+              }
+            }
+          },
+          "id": "fcstd:model:pmi#ArcDiameter:dimension",
+          "name": "ArcDiameter",
+          "native_options": {
+            "fcstd:CaptionLocation": {
+              "kind": "vector",
+              "value": {
+                "x": 0.0,
+                "y": 0.0,
+                "z": 0.0
+              }
+            },
+            "fcstd:CaptionSnap": {
+              "kind": "integer",
+              "value": {
+                "kind": "literal",
+                "value": 1
+              }
+            },
+            "fcstd:Label2": {
+              "kind": "blank",
+              "value": ""
+            },
+            "fcstd:ShowSupplementary": {
+              "kind": "bool",
+              "value": {
+                "kind": "literal",
+                "value": false
+              }
+            },
+            "fcstd:UseActualArea": {
+              "kind": "bool",
+              "value": {
+                "kind": "literal",
+                "value": true
+              }
+            }
+          },
+          "native_ref": "fcstd:native:object#ArcDiameter",
+          "source_settings": {},
+          "targets": [
+            {
+              "entity": {
+                "element": {
+                  "kind": "native",
+                  "value": {
+                    "codec": "fcstd",
+                    "value": {
+                      "kind": "text",
+                      "value": "Edge0"
+                    }
+                  }
+                },
+                "kind": "view_element",
+                "view": "fcstd:model:drawing#SectorView:entity"
+              }
+            }
+          ]
+        },
+        {
+          "definition": {
+            "anchor": {
+              "horizontal": "center",
+              "vertical": "middle"
+            },
+            "assets": [],
+            "curves": [],
+            "form": {
+              "anchors": [
+                [
+                  1.2398935124839332,
+                  14.961946980917455
+                ],
+                [
+                  -0.5032213424692318,
+                  -4.961946980917455
+                ]
+              ],
+              "kind": "dimension",
+              "negated": false,
+              "number_format": {
+                "decimals": 2,
+                "prefix": "⌀",
+                "suffix": "",
+                "trim_zeros": true,
+                "unit_shown": false
+              }
+            },
+            "kind": "presentation",
+            "placement": {
+              "kind": "drawing",
+              "value": {
+                "at": [
+                  100.0,
+                  150.0
+                ],
+                "on": "fcstd:model:drawing#SectorView:entity"
+              }
+            },
+            "semantics": [
+              "fcstd:model:pmi#ArcDiameter:dimension"
+            ]
+          },
+          "id": "fcstd:model:pmi#ArcDiameter:presentation",
+          "native_options": {
+            "fcstd:Caption": {
+              "kind": "blank",
+              "value": ""
+            },
+            "fcstd:Rotation": {
+              "kind": "angle",
+              "value": {
+                "kind": "literal",
+                "value": 0.0
+              }
+            }
+          },
+          "native_ref": "fcstd:native:object#ArcDiameter",
+          "source_settings": {
+            "fcstd:AreaLeaderPoint": {
+              "kind": "vector",
+              "value": {
+                "x": 0.0,
+                "y": 0.0,
+                "z": 0.0
+              }
+            },
+            "fcstd:BoxCorners": {
+              "kind": "list",
+              "value": [
+                {
+                  "kind": "vector",
+                  "value": {
+                    "x": -9.028590122851735,
+                    "y": -5.0,
+                    "z": 0.0
+                  }
+                },
+                {
+                  "kind": "vector",
+                  "value": {
+                    "x": 9.028590122851735,
+                    "y": 5.0,
+                    "z": 0.0
+                  }
+                }
+              ]
+            },
+            "fcstd:ExtensionAngle": {
+              "kind": "angle",
+              "value": {
+                "kind": "literal",
+                "value": 0.0
+              }
+            },
+            "fcstd:FormatSpecOverTolerance": {
+              "kind": "text",
+              "value": {
+                "kind": "literal",
+                "value": "%+.2w"
+              }
+            },
+            "fcstd:FormatSpecUnderTolerance": {
+              "kind": "text",
+              "value": {
+                "kind": "literal",
+                "value": "%+.2w"
+              }
+            },
+            "fcstd:LineAngle": {
+              "kind": "angle",
+              "value": {
+                "kind": "literal",
+                "value": 0.0
+              }
+            },
+            "fcstd:LockPosition": {
+              "kind": "bool",
+              "value": {
+                "kind": "literal",
+                "value": false
+              }
+            },
+            "fcstd:Scale": {
+              "kind": "real",
+              "value": {
+                "kind": "literal",
+                "value": 1.0
+              }
+            },
+            "fcstd:ScaleType": {
+              "kind": "integer",
+              "value": {
+                "kind": "literal",
+                "value": 0
+              }
+            },
+            "fcstd:UseAreaLeaderPoint": {
+              "kind": "bool",
+              "value": {
+                "kind": "literal",
+                "value": false
+              }
+            }
+          },
+          "targets": [],
+          "visible": true
+        },
+        {
+          "definition": {
+            "dimension": {
+              "kind": "radius"
+            },
+            "kind": "dimension",
+            "measured": {
+              "kind": "view",
+              "value": "fcstd:model:drawing#SectorView:entity"
+            },
+            "modifiers": [],
+            "nominal": {
+              "kind": "literal",
+              "value": {
+                "quantity": "length",
+                "value": 10.0
+              }
+            }
+          },
+          "id": "fcstd:model:pmi#ArcRadius:dimension",
+          "name": "ArcRadius",
+          "native_options": {
+            "fcstd:CaptionLocation": {
+              "kind": "vector",
+              "value": {
+                "x": 0.0,
+                "y": 0.0,
+                "z": 0.0
+              }
+            },
+            "fcstd:CaptionSnap": {
+              "kind": "integer",
+              "value": {
+                "kind": "literal",
+                "value": 1
+              }
+            },
+            "fcstd:Label2": {
+              "kind": "blank",
+              "value": ""
+            },
+            "fcstd:ShowSupplementary": {
+              "kind": "bool",
+              "value": {
+                "kind": "literal",
+                "value": false
+              }
+            },
+            "fcstd:UseActualArea": {
+              "kind": "bool",
+              "value": {
+                "kind": "literal",
+                "value": true
+              }
+            }
+          },
+          "native_ref": "fcstd:native:object#ArcRadius",
+          "source_settings": {},
+          "targets": [
+            {
+              "entity": {
+                "element": {
+                  "kind": "native",
+                  "value": {
+                    "codec": "fcstd",
+                    "value": {
+                      "kind": "text",
+                      "value": "Edge0"
+                    }
+                  }
+                },
+                "kind": "view_element",
+                "view": "fcstd:model:drawing#SectorView:entity"
+              }
+            }
+          ]
+        },
+        {
+          "definition": {
+            "anchor": {
+              "horizontal": "center",
+              "vertical": "middle"
+            },
+            "assets": [],
+            "curves": [],
+            "form": {
+              "anchors": [
+                [
+                  0.3683360850073507,
+                  5.0
+                ],
+                [
+                  -0.5032213424692318,
+                  -4.961946980917455
+                ]
+              ],
+              "kind": "dimension",
+              "negated": false,
+              "number_format": {
+                "decimals": 2,
+                "prefix": "R",
+                "suffix": "",
+                "trim_zeros": true,
+                "unit_shown": false
+              }
+            },
+            "kind": "presentation",
+            "placement": {
+              "kind": "drawing",
+              "value": {
+                "at": [
+                  100.0,
+                  150.0
+                ],
+                "on": "fcstd:model:drawing#SectorView:entity"
+              }
+            },
+            "semantics": [
+              "fcstd:model:pmi#ArcRadius:dimension"
+            ]
+          },
+          "id": "fcstd:model:pmi#ArcRadius:presentation",
+          "native_options": {
+            "fcstd:Caption": {
+              "kind": "blank",
+              "value": ""
+            },
+            "fcstd:Rotation": {
+              "kind": "angle",
+              "value": {
+                "kind": "literal",
+                "value": 0.0
+              }
+            }
+          },
+          "native_ref": "fcstd:native:object#ArcRadius",
+          "source_settings": {
+            "fcstd:AreaLeaderPoint": {
+              "kind": "vector",
+              "value": {
+                "x": 0.0,
+                "y": 0.0,
+                "z": 0.0
+              }
+            },
+            "fcstd:BoxCorners": {
+              "kind": "list",
+              "value": [
+                {
+                  "kind": "vector",
+                  "value": {
+                    "x": -9.028590122851735,
+                    "y": -5.0,
+                    "z": 0.0
+                  }
+                },
+                {
+                  "kind": "vector",
+                  "value": {
+                    "x": 9.028590122851735,
+                    "y": 5.0,
+                    "z": 0.0
+                  }
+                }
+              ]
+            },
+            "fcstd:ExtensionAngle": {
+              "kind": "angle",
+              "value": {
+                "kind": "literal",
+                "value": 0.0
+              }
+            },
+            "fcstd:FormatSpecOverTolerance": {
+              "kind": "text",
+              "value": {
+                "kind": "literal",
+                "value": "%+.2w"
+              }
+            },
+            "fcstd:FormatSpecUnderTolerance": {
+              "kind": "text",
+              "value": {
+                "kind": "literal",
+                "value": "%+.2w"
+              }
+            },
+            "fcstd:LineAngle": {
+              "kind": "angle",
+              "value": {
+                "kind": "literal",
+                "value": 0.0
+              }
+            },
+            "fcstd:LockPosition": {
+              "kind": "bool",
+              "value": {
+                "kind": "literal",
+                "value": false
+              }
+            },
+            "fcstd:Scale": {
+              "kind": "real",
+              "value": {
+                "kind": "literal",
+                "value": 1.0
+              }
+            },
+            "fcstd:ScaleType": {
+              "kind": "integer",
+              "value": {
+                "kind": "literal",
+                "value": 0
+              }
+            },
+            "fcstd:UseAreaLeaderPoint": {
+              "kind": "bool",
+              "value": {
+                "kind": "literal",
+                "value": false
+              }
+            }
+          },
+          "targets": [],
+          "visible": true
+        },
+        {
+          "definition": {
+            "angle_selection": "large",
+            "dimension": {
+              "kind": "angular"
+            },
+            "kind": "dimension",
+            "measured": {
+              "kind": "view",
+              "value": "fcstd:model:drawing#TriangleView:entity"
+            },
+            "modifiers": [],
+            "nominal": {
+              "kind": "literal",
+              "value": {
+                "quantity": "angle",
+                "value": 5.176036589385496
+              }
+            }
+          },
+          "id": "fcstd:model:pmi#Rest:dimension",
+          "name": "Rest",
+          "native_options": {
+            "fcstd:CaptionLocation": {
+              "kind": "vector",
+              "value": {
+                "x": 0.0,
+                "y": 0.0,
+                "z": 0.0
+              }
+            },
+            "fcstd:CaptionSnap": {
+              "kind": "integer",
+              "value": {
+                "kind": "literal",
+                "value": 1
+              }
+            },
+            "fcstd:Label2": {
+              "kind": "blank",
+              "value": ""
+            },
+            "fcstd:ShowSupplementary": {
+              "kind": "bool",
+              "value": {
+                "kind": "literal",
+                "value": false
+              }
+            },
+            "fcstd:UseActualArea": {
+              "kind": "bool",
+              "value": {
+                "kind": "literal",
+                "value": true
+              }
+            }
+          },
+          "native_ref": "fcstd:native:object#Rest",
+          "source_settings": {},
+          "targets": [
+            {
+              "entity": {
+                "element": {
+                  "kind": "native",
+                  "value": {
+                    "codec": "fcstd",
+                    "value": {
+                      "kind": "text",
+                      "value": "Vertex1"
+                    }
+                  }
+                },
+                "kind": "view_element",
+                "view": "fcstd:model:drawing#TriangleView:entity"
+              }
+            },
+            {
+              "entity": {
+                "element": {
+                  "kind": "native",
+                  "value": {
+                    "codec": "fcstd",
+                    "value": {
+                      "kind": "text",
+                      "value": "Vertex0"
+                    }
+                  }
+                },
+                "kind": "view_element",
+                "view": "fcstd:model:drawing#TriangleView:entity"
+              }
+            },
+            {
+              "entity": {
+                "element": {
+                  "kind": "native",
+                  "value": {
+                    "codec": "fcstd",
+                    "value": {
+                      "kind": "text",
+                      "value": "Vertex2"
+                    }
+                  }
+                },
+                "kind": "view_element",
+                "view": "fcstd:model:drawing#TriangleView:entity"
+              }
+            }
+          ]
+        },
+        {
+          "definition": {
+            "anchor": {
+              "horizontal": "center",
+              "vertical": "middle"
+            },
+            "assets": [],
+            "curves": [],
+            "form": {
+              "anchors": [
+                [
+                  20.0,
+                  -9.999999999999998
+                ],
+                [
+                  -10.0,
+                  10.000000000000002
+                ]
+              ],
+              "apex": [
+                -20.0,
+                -9.999999999999998
+              ],
+              "kind": "dimension",
+              "number_format": {
+                "decimals": 2,
+                "prefix": "",
+                "suffix": "",
+                "trim_zeros": true,
+                "unit_shown": false
+              }
+            },
+            "kind": "presentation",
+            "placement": {
+              "kind": "drawing",
+              "value": {
+                "at": [
+                  100.0,
+                  150.0
+                ],
+                "on": "fcstd:model:drawing#TriangleView:entity"
+              }
+            },
+            "semantics": [
+              "fcstd:model:pmi#Rest:dimension"
+            ]
+          },
+          "id": "fcstd:model:pmi#Rest:presentation",
+          "native_options": {
+            "fcstd:Caption": {
+              "kind": "blank",
+              "value": ""
+            },
+            "fcstd:Rotation": {
+              "kind": "angle",
+              "value": {
+                "kind": "literal",
+                "value": 0.0
+              }
+            }
+          },
+          "native_ref": "fcstd:native:object#Rest",
+          "source_settings": {
+            "fcstd:AreaLeaderPoint": {
+              "kind": "vector",
+              "value": {
+                "x": 0.0,
+                "y": 0.0,
+                "z": 0.0
+              }
+            },
+            "fcstd:BoxCorners": {
+              "kind": "list",
+              "value": [
+                {
+                  "kind": "vector",
+                  "value": {
+                    "x": -20.0,
+                    "y": -10.000000000000002,
+                    "z": 0.0
+                  }
+                },
+                {
+                  "kind": "vector",
+                  "value": {
+                    "x": 20.0,
+                    "y": 10.000000000000002,
+                    "z": 0.0
+                  }
+                }
+              ]
+            },
+            "fcstd:ExtensionAngle": {
+              "kind": "angle",
+              "value": {
+                "kind": "literal",
+                "value": 0.0
+              }
+            },
+            "fcstd:FormatSpecOverTolerance": {
+              "kind": "text",
+              "value": {
+                "kind": "literal",
+                "value": "%+.2w"
+              }
+            },
+            "fcstd:FormatSpecUnderTolerance": {
+              "kind": "text",
+              "value": {
+                "kind": "literal",
+                "value": "%+.2w"
+              }
+            },
+            "fcstd:LineAngle": {
+              "kind": "angle",
+              "value": {
+                "kind": "literal",
+                "value": 0.0
+              }
+            },
+            "fcstd:LockPosition": {
+              "kind": "bool",
+              "value": {
+                "kind": "literal",
+                "value": false
+              }
+            },
+            "fcstd:Scale": {
+              "kind": "real",
+              "value": {
+                "kind": "literal",
+                "value": 1.0
+              }
+            },
+            "fcstd:ScaleType": {
+              "kind": "integer",
+              "value": {
+                "kind": "literal",
+                "value": 0
+              }
+            },
+            "fcstd:UseAreaLeaderPoint": {
+              "kind": "bool",
+              "value": {
+                "kind": "literal",
+                "value": false
+              }
+            }
+          },
+          "targets": [],
+          "visible": true
+        },
+        {
+          "definition": {
+            "angle_selection": "small",
+            "dimension": {
+              "kind": "angular"
+            },
+            "kind": "dimension",
+            "measured": {
+              "kind": "view",
+              "value": "fcstd:model:drawing#TriangleView:entity"
+            },
+            "modifiers": [],
+            "nominal": {
+              "kind": "literal",
+              "value": {
+                "quantity": "angle",
+                "value": 1.1071487177940904
+              }
+            }
+          },
+          "id": "fcstd:model:pmi#ThreePoints:dimension",
+          "name": "ThreePoints",
+          "native_options": {
+            "fcstd:CaptionLocation": {
+              "kind": "vector",
+              "value": {
+                "x": 0.0,
+                "y": 0.0,
+                "z": 0.0
+              }
+            },
+            "fcstd:CaptionSnap": {
+              "kind": "integer",
+              "value": {
+                "kind": "literal",
+                "value": 1
+              }
+            },
+            "fcstd:Label2": {
+              "kind": "blank",
+              "value": ""
+            },
+            "fcstd:ShowSupplementary": {
+              "kind": "bool",
+              "value": {
+                "kind": "literal",
+                "value": false
+              }
+            },
+            "fcstd:UseActualArea": {
+              "kind": "bool",
+              "value": {
+                "kind": "literal",
+                "value": true
+              }
+            }
+          },
+          "native_ref": "fcstd:native:object#ThreePoints",
+          "source_settings": {},
+          "targets": [
+            {
+              "entity": {
+                "element": {
+                  "kind": "native",
+                  "value": {
+                    "codec": "fcstd",
+                    "value": {
+                      "kind": "text",
+                      "value": "Vertex1"
+                    }
+                  }
+                },
+                "kind": "view_element",
+                "view": "fcstd:model:drawing#TriangleView:entity"
+              }
+            },
+            {
+              "entity": {
+                "element": {
+                  "kind": "native",
+                  "value": {
+                    "codec": "fcstd",
+                    "value": {
+                      "kind": "text",
+                      "value": "Vertex0"
+                    }
+                  }
+                },
+                "kind": "view_element",
+                "view": "fcstd:model:drawing#TriangleView:entity"
+              }
+            },
+            {
+              "entity": {
+                "element": {
+                  "kind": "native",
+                  "value": {
+                    "codec": "fcstd",
+                    "value": {
+                      "kind": "text",
+                      "value": "Vertex2"
+                    }
+                  }
+                },
+                "kind": "view_element",
+                "view": "fcstd:model:drawing#TriangleView:entity"
+              }
+            }
+          ]
+        },
+        {
+          "definition": {
+            "anchor": {
+              "horizontal": "center",
+              "vertical": "middle"
+            },
+            "assets": [],
+            "curves": [],
+            "form": {
+              "anchors": [
+                [
+                  20.0,
+                  -9.999999999999998
+                ],
+                [
+                  -10.0,
+                  10.000000000000002
+                ]
+              ],
+              "apex": [
+                -20.0,
+                -9.999999999999998
+              ],
+              "kind": "dimension",
+              "number_format": {
+                "decimals": 2,
+                "prefix": "",
+                "suffix": "",
+                "trim_zeros": true,
+                "unit_shown": false
+              }
+            },
+            "kind": "presentation",
+            "placement": {
+              "kind": "drawing",
+              "value": {
+                "at": [
+                  100.0,
+                  150.0
+                ],
+                "on": "fcstd:model:drawing#TriangleView:entity"
+              }
+            },
+            "semantics": [
+              "fcstd:model:pmi#ThreePoints:dimension"
+            ]
+          },
+          "id": "fcstd:model:pmi#ThreePoints:presentation",
+          "native_options": {
+            "fcstd:Caption": {
+              "kind": "blank",
+              "value": ""
+            },
+            "fcstd:Rotation": {
+              "kind": "angle",
+              "value": {
+                "kind": "literal",
+                "value": 0.0
+              }
+            }
+          },
+          "native_ref": "fcstd:native:object#ThreePoints",
+          "source_settings": {
+            "fcstd:AreaLeaderPoint": {
+              "kind": "vector",
+              "value": {
+                "x": 0.0,
+                "y": 0.0,
+                "z": 0.0
+              }
+            },
+            "fcstd:BoxCorners": {
+              "kind": "list",
+              "value": [
+                {
+                  "kind": "vector",
+                  "value": {
+                    "x": -20.0,
+                    "y": -10.000000000000002,
+                    "z": 0.0
+                  }
+                },
+                {
+                  "kind": "vector",
+                  "value": {
+                    "x": 20.0,
+                    "y": 10.000000000000002,
+                    "z": 0.0
+                  }
+                }
+              ]
+            },
+            "fcstd:ExtensionAngle": {
+              "kind": "angle",
+              "value": {
+                "kind": "literal",
+                "value": 0.0
+              }
+            },
+            "fcstd:FormatSpecOverTolerance": {
+              "kind": "text",
+              "value": {
+                "kind": "literal",
+                "value": "%+.2w"
+              }
+            },
+            "fcstd:FormatSpecUnderTolerance": {
+              "kind": "text",
+              "value": {
+                "kind": "literal",
+                "value": "%+.2w"
+              }
+            },
+            "fcstd:LineAngle": {
+              "kind": "angle",
+              "value": {
+                "kind": "literal",
+                "value": 0.0
+              }
+            },
+            "fcstd:LockPosition": {
+              "kind": "bool",
+              "value": {
+                "kind": "literal",
+                "value": false
+              }
+            },
+            "fcstd:Scale": {
+              "kind": "real",
+              "value": {
+                "kind": "literal",
+                "value": 1.0
+              }
+            },
+            "fcstd:ScaleType": {
+              "kind": "integer",
+              "value": {
+                "kind": "literal",
+                "value": 0
+              }
+            },
+            "fcstd:UseAreaLeaderPoint": {
+              "kind": "bool",
+              "value": {
+                "kind": "literal",
+                "value": false
+              }
+            }
+          },
+          "targets": [],
+          "visible": true
+        },
+        {
+          "definition": {
+            "dimension": {
+              "kind": "radius"
+            },
+            "kind": "dimension",
+            "measured": {
+              "kind": "view",
+              "value": "fcstd:model:drawing#TurnedView:entity"
+            },
+            "modifiers": [],
+            "nominal": {
+              "kind": "literal",
+              "value": {
+                "quantity": "length",
+                "value": 10.0
+              }
+            }
+          },
+          "id": "fcstd:model:pmi#TurnedRadius:dimension",
+          "name": "TurnedRadius",
+          "native_options": {
+            "fcstd:CaptionLocation": {
+              "kind": "vector",
+              "value": {
+                "x": 0.0,
+                "y": 0.0,
+                "z": 0.0
+              }
+            },
+            "fcstd:CaptionSnap": {
+              "kind": "integer",
+              "value": {
+                "kind": "literal",
+                "value": 1
+              }
+            },
+            "fcstd:Label2": {
+              "kind": "blank",
+              "value": ""
+            },
+            "fcstd:ShowSupplementary": {
+              "kind": "bool",
+              "value": {
+                "kind": "literal",
+                "value": false
+              }
+            },
+            "fcstd:UseActualArea": {
+              "kind": "bool",
+              "value": {
+                "kind": "literal",
+                "value": true
+              }
+            }
+          },
+          "native_ref": "fcstd:native:object#TurnedRadius",
+          "source_settings": {},
+          "targets": [
+            {
+              "entity": {
+                "element": {
+                  "kind": "native",
+                  "value": {
+                    "codec": "fcstd",
+                    "value": {
+                      "kind": "text",
+                      "value": "Edge0"
+                    }
+                  }
+                },
+                "kind": "view_element",
+                "view": "fcstd:model:drawing#TurnedView:entity"
+              }
+            }
+          ]
+        },
+        {
+          "definition": {
+            "anchor": {
+              "horizontal": "center",
+              "vertical": "middle"
+            },
+            "assets": [],
+            "curves": [],
+            "form": {
+              "anchors": [
+                [
+                  4.0557978767263885,
+                  -5.0
+                ],
+                [
+                  -1.6799664867840711,
+                  3.191520442889919
+                ]
+              ],
+              "kind": "dimension",
+              "negated": false,
+              "number_format": {
+                "decimals": 2,
+                "prefix": "R",
+                "suffix": "",
+                "trim_zeros": true,
+                "unit_shown": false
+              }
+            },
+            "kind": "presentation",
+            "placement": {
+              "kind": "drawing",
+              "value": {
+                "at": [
+                  100.0,
+                  150.0
+                ],
+                "on": "fcstd:model:drawing#TurnedView:entity"
+              }
+            },
+            "semantics": [
+              "fcstd:model:pmi#TurnedRadius:dimension"
+            ]
+          },
+          "id": "fcstd:model:pmi#TurnedRadius:presentation",
+          "native_options": {
+            "fcstd:Caption": {
+              "kind": "blank",
+              "value": ""
+            },
+            "fcstd:Rotation": {
+              "kind": "angle",
+              "value": {
+                "kind": "literal",
+                "value": 0.0
+              }
+            }
+          },
+          "native_ref": "fcstd:native:object#TurnedRadius",
+          "source_settings": {
+            "fcstd:AreaLeaderPoint": {
+              "kind": "vector",
+              "value": {
+                "x": 0.0,
+                "y": 0.0,
+                "z": 0.0
+              }
+            },
+            "fcstd:BoxCorners": {
+              "kind": "list",
+              "value": [
+                {
+                  "kind": "vector",
+                  "value": {
+                    "x": -5.792279653395691,
+                    "y": -5.0,
+                    "z": 0.0
+                  }
+                },
+                {
+                  "kind": "vector",
+                  "value": {
+                    "x": 5.792279653395692,
+                    "y": 5.0,
+                    "z": 0.0
+                  }
+                }
+              ]
+            },
+            "fcstd:ExtensionAngle": {
+              "kind": "angle",
+              "value": {
+                "kind": "literal",
+                "value": 0.0
+              }
+            },
+            "fcstd:FormatSpecOverTolerance": {
+              "kind": "text",
+              "value": {
+                "kind": "literal",
+                "value": "%+.2w"
+              }
+            },
+            "fcstd:FormatSpecUnderTolerance": {
+              "kind": "text",
+              "value": {
+                "kind": "literal",
+                "value": "%+.2w"
+              }
+            },
+            "fcstd:LineAngle": {
+              "kind": "angle",
+              "value": {
+                "kind": "literal",
+                "value": 0.0
+              }
+            },
+            "fcstd:LockPosition": {
+              "kind": "bool",
+              "value": {
+                "kind": "literal",
+                "value": false
+              }
+            },
+            "fcstd:Scale": {
+              "kind": "real",
+              "value": {
+                "kind": "literal",
+                "value": 1.0
+              }
+            },
+            "fcstd:ScaleType": {
+              "kind": "integer",
+              "value": {
+                "kind": "literal",
+                "value": 0
+              }
+            },
+            "fcstd:UseAreaLeaderPoint": {
+              "kind": "bool",
+              "value": {
+                "kind": "literal",
+                "value": false
+              }
+            }
+          },
+          "targets": [],
+          "visible": true
+        },
+        {
+          "definition": {
+            "angle_selection": "small",
+            "dimension": {
+              "kind": "angular"
+            },
+            "first_side": 1,
+            "kind": "dimension",
+            "measured": {
+              "kind": "view",
+              "value": "fcstd:model:drawing#TriangleView:entity"
+            },
+            "modifiers": [],
+            "nominal": {
+              "kind": "literal",
+              "value": {
+                "quantity": "angle",
+                "value": 0.5880026035475675
+              }
+            }
+          },
+          "id": "fcstd:model:pmi#TwoLines:dimension",
+          "name": "TwoLines",
+          "native_options": {
+            "fcstd:CaptionLocation": {
+              "kind": "vector",
+              "value": {
+                "x": 0.0,
+                "y": 0.0,
+                "z": 0.0
+              }
+            },
+            "fcstd:CaptionSnap": {
+              "kind": "integer",
+              "value": {
+                "kind": "literal",
+                "value": 1
+              }
+            },
+            "fcstd:Label2": {
+              "kind": "blank",
+              "value": ""
+            },
+            "fcstd:ShowSupplementary": {
+              "kind": "bool",
+              "value": {
+                "kind": "literal",
+                "value": false
+              }
+            },
+            "fcstd:UseActualArea": {
+              "kind": "bool",
+              "value": {
+                "kind": "literal",
+                "value": true
+              }
+            }
+          },
+          "native_ref": "fcstd:native:object#TwoLines",
+          "source_settings": {},
+          "targets": [
+            {
+              "entity": {
+                "element": {
+                  "kind": "native",
+                  "value": {
+                    "codec": "fcstd",
+                    "value": {
+                      "kind": "text",
+                      "value": "Edge0"
+                    }
+                  }
+                },
+                "kind": "view_element",
+                "view": "fcstd:model:drawing#TriangleView:entity"
+              }
+            },
+            {
+              "entity": {
+                "element": {
+                  "kind": "native",
+                  "value": {
+                    "codec": "fcstd",
+                    "value": {
+                      "kind": "text",
+                      "value": "Edge1"
+                    }
+                  }
+                },
+                "kind": "view_element",
+                "view": "fcstd:model:drawing#TriangleView:entity"
+              }
+            }
+          ]
+        },
+        {
+          "definition": {
+            "anchor": {
+              "horizontal": "center",
+              "vertical": "middle"
+            },
+            "assets": [],
+            "curves": [],
+            "form": {
+              "anchors": [
+                [
+                  -20.0,
+                  -9.999999999999998
+                ],
+                [
+                  -10.0,
+                  10.000000000000002
+                ]
+              ],
+              "apex": [
+                20.0,
+                -9.999999999999998
+              ],
+              "kind": "dimension",
+              "number_format": {
+                "decimals": 2,
+                "prefix": "",
+                "suffix": "",
+                "trim_zeros": true,
+                "unit_shown": false
+              }
+            },
+            "kind": "presentation",
+            "placement": {
+              "kind": "drawing",
+              "value": {
+                "at": [
+                  100.0,
+                  150.0
+                ],
+                "on": "fcstd:model:drawing#TriangleView:entity"
+              }
+            },
+            "semantics": [
+              "fcstd:model:pmi#TwoLines:dimension"
+            ]
+          },
+          "id": "fcstd:model:pmi#TwoLines:presentation",
+          "native_options": {
+            "fcstd:Caption": {
+              "kind": "blank",
+              "value": ""
+            },
+            "fcstd:Rotation": {
+              "kind": "angle",
+              "value": {
+                "kind": "literal",
+                "value": 0.0
+              }
+            }
+          },
+          "native_ref": "fcstd:native:object#TwoLines",
+          "source_settings": {
+            "fcstd:AreaLeaderPoint": {
+              "kind": "vector",
+              "value": {
+                "x": 0.0,
+                "y": 0.0,
+                "z": 0.0
+              }
+            },
+            "fcstd:BoxCorners": {
+              "kind": "list",
+              "value": [
+                {
+                  "kind": "vector",
+                  "value": {
+                    "x": -20.0,
+                    "y": -10.000000000000002,
+                    "z": 0.0
+                  }
+                },
+                {
+                  "kind": "vector",
+                  "value": {
+                    "x": 20.0,
+                    "y": 10.000000000000002,
+                    "z": 0.0
+                  }
+                }
+              ]
+            },
+            "fcstd:ExtensionAngle": {
+              "kind": "angle",
+              "value": {
+                "kind": "literal",
+                "value": 0.0
+              }
+            },
+            "fcstd:FormatSpecOverTolerance": {
+              "kind": "text",
+              "value": {
+                "kind": "literal",
+                "value": "%+.2w"
+              }
+            },
+            "fcstd:FormatSpecUnderTolerance": {
+              "kind": "text",
+              "value": {
+                "kind": "literal",
+                "value": "%+.2w"
+              }
+            },
+            "fcstd:LineAngle": {
+              "kind": "angle",
+              "value": {
+                "kind": "literal",
+                "value": 0.0
+              }
+            },
+            "fcstd:LockPosition": {
+              "kind": "bool",
+              "value": {
+                "kind": "literal",
+                "value": false
+              }
+            },
+            "fcstd:Scale": {
+              "kind": "real",
+              "value": {
+                "kind": "literal",
+                "value": 1.0
+              }
+            },
+            "fcstd:ScaleType": {
+              "kind": "integer",
+              "value": {
+                "kind": "literal",
+                "value": 0
+              }
+            },
+            "fcstd:UseAreaLeaderPoint": {
+              "kind": "bool",
+              "value": {
+                "kind": "literal",
+                "value": false
+              }
+            }
+          },
+          "targets": [],
+          "visible": true
+        }
+      ],
+      "point_clouds": [],
+      "presentation_layers": [],
+      "product_definitions": [
+        {
+          "bodies": [
+            "fcstd:model:body#Triangle:Shape:Triangle.Shape.brp:7%40location1",
+            "fcstd:model:body#Apart:Shape:Apart.Shape.brp:7%40location1",
+            "fcstd:model:body#Sector:Shape:Sector.Shape.brp:19%40location1",
+            "fcstd:model:body#Turned:Shape:Turned.Shape.brp:19%40location1"
+          ],
+          "bom_properties": {},
+          "id": "fcstd:model:product_definition#document:root",
+          "instance_bodies": [],
+          "occurrences": [],
+          "storage": {
+            "document": {},
+            "kind": "file"
+          }
+        }
+      ],
+      "rigid_bodies": [],
+      "solver_settings": [],
+      "tessellations": []
+    },
+    "native": {
+      "__arena_counts": {
+        "fcstd": {
+          "annotations": 7,
+          "applications": 17,
+          "attachments": 4,
+          "byte_coverage": 1,
+          "document": 1,
+          "drawings": 13,
+          "element_maps": 1,
+          "entries": 27,
+          "extensions": 4,
+          "gui_documents": 0,
+          "gui_properties": 0,
+          "gui_view_providers": 0,
+          "joints": 0,
+          "logical_ledger": 953,
+          "objects": 17,
+          "physical_ledger": 190,
+          "product_nodes": 0,
+          "properties": 463,
+          "string_tables": 1
+        }
+      },
+      "__arena_sha256": {
+        "fcstd": {
+          "annotations": "9c60401cb1296bc34fdd13c417aa371663a15fc5f0d0ce8a5c6b6adcc961f814",
+          "applications": "b46c4ac78cdf740e953cc3e70787ad27191758b12c7332ca20669cb83de41224",
+          "byte_coverage": "d437381258221224d0bacb7a50799adeda7ebe9142021cbaf69b9133a43c34ca",
+          "document": "3031a0faa3ab948cb05d20053f2f91293b53aee03071cb8d505ed554f37132ae",
+          "drawings": "e3e89a50c27a4489868fe3939f7b76a979868cfa7f2565e3c7f0aa614dc44d51",
+          "element_maps": "f77c70f07f1758a50ba8ea9a65122e1f08ff5821bf6e3d0d53b63c4e0855b4ec",
+          "entries": "f8c6918f803720a1c3bb0cb5326dbc6820d28ee123fd626045fc285f385cd1e0",
+          "extensions": "d3baca2ee3c0f07beff381a076e4a3ce5a66f7d731bfaf7a5d326c9f6dc779d0",
+          "gui_documents": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
+          "gui_properties": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
+          "gui_view_providers": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
+          "joints": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
+          "logical_ledger": "77ec7d032ce848a25ab2d12ef8a8074c1855aa9d7bacf16bc132d9f36462d98d",
+          "objects": "e86a882c1616c18e5d8e8964c0ea11eeb906029cdf1d610daf172c0eaaeac866",
+          "physical_ledger": "38cd1face6205d84777613ffc7825a133014255ebacd4bfe482874dbafb8ae37",
+          "product_nodes": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
+          "properties": "ff0cbdf457d4f80bbd1dd0d6271b7ed1d972a545e546cde16b8b3f3b3a0bc89d",
+          "string_tables": "4f6f6cceca6ea119f3668ff3a172117f84c610a3266dc4414d3070969caa5c4f"
+        }
+      },
+      "__arena_values": {
+        "fcstd": {
+          "attachments": [
+            {
+              "effective_frame": [
+                [
+                  1.0,
+                  0.0,
+                  0.0,
+                  0.0
+                ],
+                [
+                  0.0,
+                  1.0,
+                  0.0,
+                  0.0
+                ],
+                [
+                  0.0,
+                  0.0,
+                  1.0,
+                  0.0
+                ],
+                [
+                  0.0,
+                  0.0,
+                  0.0,
+                  1.0
+                ]
+              ],
+              "id": "fcstd:native:attachment#Apart",
+              "map_mode": null,
+              "object": "fcstd:native:object#Apart",
+              "offset": null,
+              "placement": [
+                [
+                  1.0,
+                  0.0,
+                  0.0,
+                  0.0
+                ],
+                [
+                  0.0,
+                  1.0,
+                  0.0,
+                  0.0
+                ],
+                [
+                  0.0,
+                  0.0,
+                  1.0,
+                  0.0
+                ],
+                [
+                  0.0,
+                  0.0,
+                  0.0,
+                  1.0
+                ]
+              ],
+              "supports": []
+            },
+            {
+              "effective_frame": [
+                [
+                  1.0,
+                  0.0,
+                  0.0,
+                  0.0
+                ],
+                [
+                  0.0,
+                  1.0,
+                  0.0,
+                  0.0
+                ],
+                [
+                  0.0,
+                  0.0,
+                  1.0,
+                  0.0
+                ],
+                [
+                  0.0,
+                  0.0,
+                  0.0,
+                  1.0
+                ]
+              ],
+              "id": "fcstd:native:attachment#Sector",
+              "map_mode": null,
+              "object": "fcstd:native:object#Sector",
+              "offset": null,
+              "placement": [
+                [
+                  1.0,
+                  0.0,
+                  0.0,
+                  0.0
+                ],
+                [
+                  0.0,
+                  1.0,
+                  0.0,
+                  0.0
+                ],
+                [
+                  0.0,
+                  0.0,
+                  1.0,
+                  0.0
+                ],
+                [
+                  0.0,
+                  0.0,
+                  0.0,
+                  1.0
+                ]
+              ],
+              "supports": []
+            },
+            {
+              "effective_frame": [
+                [
+                  1.0,
+                  0.0,
+                  0.0,
+                  0.0
+                ],
+                [
+                  0.0,
+                  1.0,
+                  0.0,
+                  0.0
+                ],
+                [
+                  0.0,
+                  0.0,
+                  1.0,
+                  0.0
+                ],
+                [
+                  0.0,
+                  0.0,
+                  0.0,
+                  1.0
+                ]
+              ],
+              "id": "fcstd:native:attachment#Triangle",
+              "map_mode": null,
+              "object": "fcstd:native:object#Triangle",
+              "offset": null,
+              "placement": [
+                [
+                  1.0,
+                  0.0,
+                  0.0,
+                  0.0
+                ],
+                [
+                  0.0,
+                  1.0,
+                  0.0,
+                  0.0
+                ],
+                [
+                  0.0,
+                  0.0,
+                  1.0,
+                  0.0
+                ],
+                [
+                  0.0,
+                  0.0,
+                  0.0,
+                  1.0
+                ]
+              ],
+              "supports": []
+            },
+            {
+              "effective_frame": [
+                [
+                  1.0,
+                  0.0,
+                  0.0,
+                  0.0
+                ],
+                [
+                  0.0,
+                  1.0,
+                  0.0,
+                  0.0
+                ],
+                [
+                  0.0,
+                  0.0,
+                  1.0,
+                  0.0
+                ],
+                [
+                  0.0,
+                  0.0,
+                  0.0,
+                  1.0
+                ]
+              ],
+              "id": "fcstd:native:attachment#Turned",
+              "map_mode": null,
+              "object": "fcstd:native:object#Turned",
+              "offset": null,
+              "placement": [
+                [
+                  1.0,
+                  0.0,
+                  0.0,
+                  0.0
+                ],
+                [
+                  0.0,
+                  1.0,
+                  0.0,
+                  0.0
+                ],
+                [
+                  0.0,
+                  0.0,
+                  1.0,
+                  0.0
+                ],
+                [
+                  0.0,
+                  0.0,
+                  0.0,
+                  1.0
+                ]
+              ],
+              "supports": []
+            }
+          ]
+        }
+      },
+      "__elided": "attachment and product-node records are pinned directly; remaining native arena values are omitted and pinned by a digest over their canonical JSON"
+    },
+    "process": {
+      "features": [],
+      "groups": [],
+      "machines": [],
+      "operations": [],
+      "parameters": [],
+      "presets": [],
+      "programs": [],
+      "setups": [],
+      "states": [],
+      "toolpaths": [],
+      "tools": []
+    },
+    "scope": {
+      "design": true,
+      "model": true,
+      "process": false
+    },
+    "source": {
+      "attributes": {
+        "application_domains": "Part,TechDraw",
+        "document_kind": "drawing",
+        "document_root": "Document",
+        "program_version": "26.3R49480 (Git)"
+      },
+      "identity": {
+        "dialects": {
+          "extra": [],
+          "primary": {
+            "admission": {
+              "kind": "admitted"
+            },
+            "declared": {
+              "file_version": "1",
+              "program_version": "26.3R49480 (Git)",
+              "schema_version": "4"
+            },
+            "dialect": "fcstd:schema-4"
+          }
+        },
+        "kind": "classified"
+      }
+    },
+    "tolerances": {
+      "angular": 1e-10,
+      "linear": 1e-6
+    },
+    "units": {
+      "angle": "radian",
+      "length": "millimeter",
+      "mass": "kilogram",
+      "time": "second"
+    }
+  },
+  "report": {
+    "coverage": {},
+    "identity": {
+      "dialects": {
+        "extra": [],
+        "primary": {
+          "admission": {
+            "kind": "admitted"
+          },
+          "declared": {
+            "file_version": "1",
+            "program_version": "26.3R49480 (Git)",
+            "schema_version": "4"
+          },
+          "dialect": "fcstd:schema-4"
+        }
+      },
+      "kind": "classified"
+    },
+    "losses": [
+      {
+        "code": {
+          "kind": "namespaced",
+          "value": {
+            "code": "drawing.view-geometry-not-stored",
+            "kind": "record_not_typed",
+            "namespace": "fcstd"
+          }
+        },
+        "message": "TechDraw::DrawViewPart fcstd:native:object#TriangleView: projected edges are not stored curves",
+        "severity": "warning"
+      },
+      {
+        "code": {
+          "kind": "namespaced",
+          "value": {
+            "code": "drawing.view-geometry-not-stored",
+            "kind": "record_not_typed",
+            "namespace": "fcstd"
+          }
+        },
+        "message": "TechDraw::DrawViewPart fcstd:native:object#ApartView: projected edges are not stored curves",
+        "severity": "warning"
+      },
+      {
+        "code": {
+          "kind": "namespaced",
+          "value": {
+            "code": "drawing.view-geometry-not-stored",
+            "kind": "record_not_typed",
+            "namespace": "fcstd"
+          }
+        },
+        "message": "TechDraw::DrawViewPart fcstd:native:object#SectorView: projected edges are not stored curves",
+        "severity": "warning"
+      },
+      {
+        "code": {
+          "kind": "namespaced",
+          "value": {
+            "code": "drawing.view-geometry-not-stored",
+            "kind": "record_not_typed",
+            "namespace": "fcstd"
+          }
+        },
+        "message": "TechDraw::DrawViewPart fcstd:native:object#TurnedView: projected edges are not stored curves",
+        "severity": "warning"
+      },
+      {
+        "code": {
+          "kind": "namespaced",
+          "value": {
+            "code": "drawing.style-not-transferred",
+            "kind": "record_not_typed",
+            "namespace": "fcstd"
+          }
+        },
+        "message": "fcstd:native:object#Template: SVG stroke, fill and font appearance remain in the asset; specified text em sizes are millimetres",
+        "severity": "warning"
+      }
+    ],
+    "notes": [
+      "SchemaVersion=4",
+      "FileVersion=1",
+      "document root=Document",
+      "document kind=drawing",
+      "object count=17",
+      "physical ledger spans=190 coverage=exact",
+      "ProgramVersion=26.3R49480 (Git)"
+    ],
+    "transfer": {
+      "geometry_transferred": true,
+      "kind": "design"
+    },
+    "transfer_ledger": {
+      "entries": []
+    }
+  },
+  "source_fidelity": {
+    "annotations": {
+      "exactness": {
+        "fcstd:model:pmi#Apart135:dimension": {
+          "fields": {
+            "definition.nominal": "derived"
+          },
+          "kind": "fields"
+        },
+        "fcstd:model:pmi#ArcDiameter:dimension": {
+          "fields": {
+            "definition.nominal": "derived"
+          },
+          "kind": "fields"
+        },
+        "fcstd:model:pmi#ArcRadius:dimension": {
+          "fields": {
+            "definition.nominal": "derived"
+          },
+          "kind": "fields"
+        },
+        "fcstd:model:pmi#Rest:dimension": {
+          "fields": {
+            "definition.nominal": "derived"
+          },
+          "kind": "fields"
+        },
+        "fcstd:model:pmi#ThreePoints:dimension": {
+          "fields": {
+            "definition.nominal": "derived"
+          },
+          "kind": "fields"
+        },
+        "fcstd:model:pmi#TurnedRadius:dimension": {
+          "fields": {
+            "definition.nominal": "derived"
+          },
+          "kind": "fields"
+        },
+        "fcstd:model:pmi#TwoLines:dimension": {
+          "fields": {
+            "definition.nominal": "derived"
+          },
+          "kind": "fields"
+        }
+      },
+      "provenance": {}
+    },
+    "codec_digests": {
+      "fcstd_uncarried_local_sha256": "<elided: digest over tolerantly compared geometry>"
+    },
+    "content_digest": "<elided: digest over tolerantly compared geometry>",
+    "decode_digest": "43e4a7046b4f479bf71fc0c4141541c0f9be3b1cc3e62214e0affb3af5cf193d",
+    "file_digests": {},
+    "retained_records": {},
+    "unrepresented": []
+  }
+}

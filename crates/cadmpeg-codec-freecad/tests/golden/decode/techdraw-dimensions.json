@@ -4318,7 +4318,20 @@
             "assets": [],
             "curves": [],
             "form": {
-              "anchors": [],
+              "anchors": [
+                [
+                  15.0,
+                  -5.0
+                ],
+                [
+                  -15.0,
+                  5.0
+                ]
+              ],
+              "apex": [
+                15.0,
+                5.0
+              ],
               "kind": "dimension",
               "number_format": {
                 "decimals": 2,

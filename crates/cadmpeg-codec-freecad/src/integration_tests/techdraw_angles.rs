@@ -132,10 +132,12 @@ fn arc_dimensions_state_the_radius_and_anchors_on_the_arc() {
     // extent bounds: the circle's center is (5, 7) in the model.
     let cosine = |degrees: f64| degrees.to_radians().cos();
     let under = [-(10.0 * cosine(200.0) + 10.0 * cosine(330.0)) / 2.0, 5.0];
-    let turned = [-10.0 * cosine(10.0) / 2.0 - 10.0 * cosine(100.0) / 2.0, 5.0];
+    // A circle about -z starts toward -x, so its arc from 10 to 100 degrees
+    // runs from 170 to 80 degrees about +z.
+    let turned = [10.0 * (cosine(10.0) + cosine(100.0)) / 2.0, -5.0];
     for (name, center, middle, value) in [
         ("ArcRadius", under, 265.0, 10.0),
-        ("TurnedRadius", turned, -55.0, 10.0),
+        ("TurnedRadius", turned, 125.0, 10.0),
     ] {
         assert_value(ir, name, value);
         assert_near(
