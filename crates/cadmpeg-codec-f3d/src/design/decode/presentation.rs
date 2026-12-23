@@ -664,9 +664,13 @@ fn presentation_material(
         let Some((body_name, after_name)) = lp_utf16_bounded(bytes, reference_at, 0..=256) else {
             continue;
         };
-        let Some(visual_at) = record_tail_visual_offset(bytes, after_name, end, |at| {
-            repeated_reference_len(bytes, at, prefix.asset_manager)
-        }) else {
+        let Some(visual_at) =
+            appearance_asset_visual_offset(bytes, after_name, prefix.asset_manager).or_else(|| {
+                record_tail_visual_offset(bytes, after_name, end, |at| {
+                    repeated_reference_len(bytes, at, prefix.asset_manager)
+                })
+            })
+        else {
             continue;
         };
         let Some((visual_guid, after_visual)) = lp_utf16_bounded(bytes, visual_at, 1..=256) else {
@@ -882,6 +886,23 @@ fn repeated_reference_len(bytes: &[u8], at: usize, target: u32) -> Option<usize>
     let significant = target_bytes.iter().rposition(|byte| *byte != 0)? + 1;
     let (marker, stored) = bytes.get(at..)?.get(..=significant)?.split_first()?;
     (*marker == 1 && stored == &target_bytes[..significant]).then_some(1 + significant)
+}
+
+/// The offset of the visual token of an appearance asset: after the body name
+/// stand four `f32` RGBA components, the asset-manager reference, and the byte
+/// `1`. The components are the colour of the appearance that the token names,
+/// so the body takes its colour from that appearance.
+fn appearance_asset_visual_offset(
+    bytes: &[u8],
+    name_end: usize,
+    asset_manager: u32,
+) -> Option<usize> {
+    let reference_at = name_end.checked_add(4 * std::mem::size_of::<f32>())?;
+    rgba_before(bytes, name_end, reference_at)?;
+    let flag_at = reference_at.checked_add(LOCAL_REFERENCE_LEN)?;
+    (asset_manager_reference(bytes, reference_at) == Some(asset_manager)
+        && bytes.get(flag_at) == Some(&1))
+    .then_some(flag_at + 1)
 }
 
 /// The offset of the visual token after a record tail: padding that can end in
@@ -2078,6 +2099,83 @@ mod tests {
             decode(&reference(5), &reference(5), BODY_SCENE_NODE_TYPE_GUID),
             None
         );
+    }
+
+    #[test]
+    fn a_colour_before_the_visual_token_keeps_the_material() {
+        let entity = 42u64;
+        let node_guid = "11111111-2222-8333-A444-555555555555";
+        let physical_guid = "99999999-8888-8777-A666-555555555555";
+        let visual_guid = "AAAAAAAA-BBBB-CCCC-DDDD-EEEEEEEEEEEE";
+        let decode = |colour: [f32; 4], target: u64, flag: u8| {
+            let mut bytes = Vec::new();
+            lp_ascii(&mut bytes, "256");
+            bytes.extend_from_slice(&entity.to_le_bytes());
+            bytes.extend_from_slice(&[0; 6]);
+            lp_utf16(&mut bytes, &format!("0_{entity}"));
+            lp_utf16(&mut bytes, node_guid);
+            push_reference_u64(&mut bytes, 5);
+            lp_utf16(&mut bytes, physical_guid);
+            lp_utf16(&mut bytes, PHYSICAL_MATERIAL_LIBRARY_ID);
+            lp_utf16(&mut bytes, "PrismMaterial-018");
+            push_reference_u64(&mut bytes, 7);
+            bytes.push(0);
+            push_reference_u64(&mut bytes, entity + 1);
+            lp_utf16(&mut bytes, "Plate");
+            for component in colour {
+                bytes.extend_from_slice(&component.to_le_bytes());
+            }
+            push_reference_u64(&mut bytes, target);
+            bytes.push(flag);
+            lp_utf16(&mut bytes, visual_guid);
+            lp_utf16(&mut bytes, APPEARANCE_LIBRARY_ID);
+            let meta = crate::metastream::MetaStream {
+                types: vec![
+                    design_type(
+                        BODY_PRESENTATION_TYPE_GUID,
+                        Some(BODY_PRESENTATION_BASE_TYPE_GUID),
+                        BODY_PRESENTATION_TYPE_VERSION,
+                        DESIGN_MODULE_BODY,
+                        vec![entity],
+                    ),
+                    design_type(
+                        BREP_CONTAINER_TYPE_GUID,
+                        None,
+                        BREP_CONTAINER_TYPE_VERSION,
+                        "",
+                        vec![7],
+                    ),
+                    design_type(
+                        BODY_SCENE_NODE_TYPE_GUID,
+                        None,
+                        BODY_SCENE_NODE_TYPE_VERSION,
+                        "",
+                        vec![entity + 1],
+                    ),
+                ],
+                records: vec![primary_record(entity, 0)],
+                secondary_records: Vec::new(),
+            };
+            let mut presentations = body_presentations(&bytes, &meta).expect("body frame");
+            presentations.pop().expect("one body presentation").material
+        };
+        let colour = [0.25, 0.5, 0.75, 1.0];
+        let black = [0.0, 0.0, 0.0, 1.0];
+        for (colour, flag) in [(colour, 1), (black, 1), (black, 0)] {
+            let material = decode(colour, 5, flag).expect("material");
+            assert_eq!(material.body_name.as_deref(), Some("Plate"));
+            assert_eq!(material.physical_guid.as_deref(), Some(physical_guid));
+            assert_eq!(&*material.visual_guid, visual_guid);
+        }
+        for (colour, target, flag) in [
+            (colour, 5, 0),
+            (colour, 5, 2),
+            (colour, 6, 1),
+            ([1.5, 0.5, 0.5, 1.0], 5, 1),
+            ([0.5, f32::NAN, 0.5, 1.0], 5, 1),
+        ] {
+            assert_eq!(decode(colour, target, flag), None);
+        }
     }
 
     #[test]
