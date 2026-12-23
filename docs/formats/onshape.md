@@ -385,6 +385,13 @@ version folder and manifest must agree. Ambiguous matches are refused.
 When explicit document/version/element fields select a captured
 studio, its element and microversion must also match the namespace.
 
+A studio of the host document that only a namespace names has no version.
+The capture stores it in `references/<documentId>/<microversion>/<elementId>/`,
+and its manifest states `workspace_or_version` equal to `m` and `wvid` equal
+to the namespace microversion. The reader takes such a capture only when no
+versioned capture matches. When the capture cannot be used, the reader falls
+back to the imported rollback boundary below.
+
 When the linked studio is absent, a valid pinned namespace permits
 an imported rollback boundary. The decoder keeps only solid bodies added
 by this step and requires all prior bodies to remain unchanged. The stored
@@ -747,12 +754,12 @@ A `flipNormal` of `true` is read for one form: an `OFFSET` plane on a planar
 face with a zero offset and a stored sketch attachment on the plane. The
 attachment states the frame of the plane. Its normal must be opposite to the
 outward face normal, which is the surface normal for face `orientation` `true`
-and the reversed surface normal for `false` (ONSHAPE-040). The datum keeps the
-outward face normal on its support and states the offset input `reversed`. The
-in-plane axis is the stored sketch x axis, and the decoder charges
-`plane.in-plane-axis-assumed` with both assumptions. A non-zero offset, a
-default or created datum support, or an attachment normal that is not opposite
-to the outward face normal keeps the feature Native with
+and the reversed surface normal for `false` (ONSHAPE-040). The datum states
+the half turn of the face as a step of its support, whose resolved normal is
+the normal of the plane. The in-plane axis is the stored sketch x axis, and
+the decoder charges `plane.in-plane-axis-assumed` with both assumptions. A
+non-zero offset, a default or created datum support, or an attachment normal
+that is not opposite to the outward face normal keeps the feature Native with
 `plane.not-supported`.
 
 Construction-plane parameter `cplaneType` also takes `PLANE_POINT`,
@@ -887,13 +894,39 @@ the vertex are not read.
 A present `booleanScope` or `scope` parameter has a `queries` array. A nonempty
 scope list identifies target bodies at the consuming rollback. An empty
 list retains the implicit scope. A scope that names several bodies is typed when
-every deterministic id is distinct and names a body of the bodydetails state at
-the feature's rollback index. The decoder projects the bodies as
+every deterministic id names a body of the bodydetails state at the feature's
+rollback index. The decoder projects the bodies as
 `targets.selected` picks and the producing features as dependencies. A scope
-that is empty, repeats an id, or names an id absent from that state refuses the
+that is empty or names an id absent from that state refuses the
 feature to the history loss `onshape/history.not-supported`. `endStyle` selects
 the bore termination. `isTappedThrough` selects thread termination: `true` uses the bore depth;
 `false` uses the finite `tappedDepth` quantity.
+`showTappedDepth` shows a dialog row. On a tapped hole it changes no geometry.
+
+`startStyle` states the hole start: `PART`, `SKETCH` or `PLANE`; `PLANE`
+selects the face in `startBoundEntity`. An older record stores the Boolean
+`startFromSketch`, where `false` means `PART` and `true` means `SKETCH`. When a
+record stores both rows and they disagree, `startStyle` decides the start and
+`startFromSketch` charges `history.parameter-not-projected`.
+
+A `SKETCH` start measures the depth, and starts a through hole, from the sketch
+plane. It equals a `PART` start when every hole position lies on the part in
+that plane. The reader reads it as the part start under these conditions, all
+from the rollback response of the hole (ONSHAPE-052):
+
+- Every position is a sketch point; a whole-sketch pick takes every point and
+  every circle or arc center.
+- Each position lies strictly inside the loops of a `PLANE` face that lies in
+  the sketch plane. The loops are closed chains of line and circle edges.
+- The face belongs to a solid body that no composite consumes and, when
+  `scope` names bodies, to a named body.
+- The outward normal of the face, its surface normal reversed where
+  `orientation` is `false`, is against the drilling direction. The drilling
+  direction is against the sketch normal, or along it when `oppositeDirection`
+  is `true`.
+
+In all other cases the row that decides the start charges
+`history.parameter-not-projected` and names the condition that failed.
 
 The `standardTappedOrClearance` value is a lookup path. Its `standard`,
 `type`, `size`, `pitch` and `engagement` fields identify the table entry.
@@ -1587,6 +1620,13 @@ it changes sign where the two sides travel the same way.
 
 ### Solid feature parameter forms
 
+A query list resolves to the union of its queries. Where the operation takes a
+set (the edges of a fillet or chamfer, the faces that a shell removes, the
+bodies of a body deletion, a `scope` or a `booleanScope`), an id that two
+queries store, or that one query stores twice, selects its entity once. The
+stored ids state the entities, so the reading assumes nothing and charges no
+loss. Mirror seeds keep the refusal for a repeated id.
+
 `fillet` stores its edge query in `entities`, with `filletType` `EDGE`,
 `crossSection` `CIRCULAR`, `blendControlType` `RADIUS` or `WIDTH`, and the
 default `radius`. With `isVariable` false, `radius` is the constant radius of
@@ -1594,26 +1634,38 @@ the edge set. A constant-radius fillet that states no `crossSection` takes
 `CIRCULAR`, the default of the enumeration, and charges
 `history.fillet-cross-section-assumed`; a variable fillet states it.
 
+The edge query of a fillet can select a face. The face stands for the edges
+that its loops state in the input state. History replay rounds those edges and
+applies tangent propagation to them. In the design, a constant fillet keeps the
+face as the seed of an `of` rule for edges, beside the explicit edges. A face
+selection on a chamfer is not read.
+
 With `isVariable` true, `vertexSettings` is an array whose items state
 `vertex` (a query that names one edge end vertex) and `vertexRadius`, and can
 state `vertexOtherRadius`, `variableMagnitude`, `variableRho`, and
 `vertexFlipAsymmetric`. The reader decodes the circular variable form: `RADIUS`
-control, `smoothTransition`, `tangentPropagation`, `isAsymmetric`, and
-`vertexFlipAsymmetric` false, empty `pointOnEdgeSettings`, and a literal
-`vertexRadius` in each item. `vertexOtherRadius`, `variableMagnitude`, and
-`variableRho` act only on asymmetric or conic sections; the reader does not read
-them in this form. A stored edge states its start and end vertex ids, in the
-direction of the edge. Each selected edge makes one set. An item gives its
-`vertexRadius` to every end of a selected edge that the item's vertex names.
-A false `smoothTransition` states a linear radius between the two ends. An edge
-with no end that an item names keeps the constant `radius`. An end that no item
-names, on an edge whose other end an item names, takes `radius` and charges
-`history.fillet-end-radius-assumed`. The reader refuses a vertex that is not an
-end of a selected edge, two items that name one vertex, an edge without two
-distinct end vertex ids, a `vertexRadius` formula, and an item parameter outside
-this form. A feature parameter outside this form charges
-`history.parameter-not-projected`. The history replay refuses a variable
-fillet.
+control; `tangentPropagation`, `isAsymmetric`, and `vertexFlipAsymmetric`
+false; empty `pointOnEdgeSettings`; and a literal `vertexRadius` in each item.
+`vertexOtherRadius`, `variableMagnitude`, and `variableRho` act only on
+asymmetric or conic sections; the reader does not read them in this form.
+
+A stored edge states its start and end vertex ids, in the direction of the
+edge. Each selected edge makes one set. An item gives its `vertexRadius` to
+every end of a selected edge that the item's vertex names. An edge with no end
+that an item names keeps the constant `radius`. Each other edge states a radius
+at fraction 0 and at fraction 1. An end that no item names on such an edge
+takes `radius` and charges `history.fillet-end-radius-assumed`.
+`smoothTransition` states the law between the two radii: false is read as
+linear and true as smooth, with `history.fillet-interpolation-assumed`
+(ONSHAPE-051).
+
+The fillet stays native, and the reason names the parameter, for a vertex that
+is not an end of a selected edge, two items that name one vertex, an edge
+without two distinct end vertex ids, a `vertexRadius` formula, a zero radius at
+both ends of an edge, an item parameter outside this form, a non-empty
+`pointOnEdgeSettings`, and a cross section other than `CIRCULAR`. A feature
+parameter outside this form charges `history.parameter-not-projected`. The
+history replay refuses a variable fillet.
 
 `deleteBodies` stores its body query in `entities`. The
 `compositePartOption` value `DELETE` removes the selected bodies;
@@ -1777,14 +1829,28 @@ select a minimal-gap control.
 The decoder reads `OUTER` as the outer face of the flange on the selected edge,
 so the material lies inside it, and `INNER` as the inner face there, so the
 flange adds its thickness outside the edge. `MIDDLE` places the bend tangent to
-the side face. At a right angle, the decoder reads `distance` from the
-intersection of the outer faces. It states no height datum for another angle.
-Each of the `OUTER`, `INNER` and right-angle readings charges
+the side face. The decoder reads `distance` from the intersection of the outer
+faces, along the flange. Where the outer faces are parallel, it states no height
+datum.
+Each of the `OUTER`, `INNER` and `distance` readings charges
 `sheet-metal.flange-placement-assumed` (ONSHAPE-4440).
 `useDefaultRadius` selects the shared radius; otherwise `bendRadius` is active.
 An absent `isPartialFlange` is read as a full-edge flange and charges
-`sheet-metal.controls-assumed`. Partial flanges with bounding entities stay
-native because the flange width fields cannot state those bounds.
+`sheet-metal.controls-assumed`.
+
+`isPartialFlange` true bounds the flange along its edge. The decoder states the
+two setbacks from the ends of the edge when all of these are true:
+`hasSecondBound` is true; `firstBoundType` and `secondBoundType` are
+`UP_TO_ENTITY`; no Boolean `firstBound*` or `secondBound*` control is true;
+`edges` selects one straight edge of the input state; and each of
+`firstBoundingEntity` and `secondBoundingEntity` is an earlier construction
+plane or a planar face of the input state that crosses the edge at a right
+angle, within the edge. The `first` setback is measured from the stored start
+point of the edge and the `second` setback from its stored end point. The order
+of the two bounds, and thus `flipFlangeBounds`, does not change the result. The
+setbacks are stored values: they do not follow a later change of the edge or of
+the planes. The reading charges `sheet-metal.flange-bounds-assumed`
+(ONSHAPE-053). Other partial flanges stay native.
 
 `sheetMetalHem` selects `edges`. `hemType = STRAIGHT` uses `length` and
 `useMinimalGapForStraight`; an explicit inner radius gives half the gap.
@@ -1891,6 +1957,16 @@ bounds a present region, when no region or more than one region borders all the
 listed curves on their sides, when the sketch has a curve of another kind, or
 when its curves lie on one another or meet closer than the reader can separate.
 Descriptions of one deterministic id that give one region select it once.
+
+A region query can name a boundary curve that neither the sketch in
+`features.json` nor its entry in `sketches.json` holds (ONSHAPE-054). The reader
+takes the pick as a present region only when exactly one boundary names such a
+curve, one region of the present non-construction lines, circles and arcs
+borders every other listed curve on its stated side, no other region does, and
+at most one curve of that region is not listed. Stored trim vertices are not
+used. The reader records `sketch.region-missing-entity-assumed` once for the
+selection. In every other case the pick stays refused because a boundary has no
+solved source curve.
 
 An `INTERSECT` vertex of a line boundary edge can name more than two sketch
 curves, as at a point where a mirrored copy and its source meet. The edge
@@ -2132,16 +2208,18 @@ A loss with the same subject and text in several states is reported once.
 Coedges take `orientation` false as reversed and true as forward relative to
 the edge carrier. Uses of each edge form a radial ring in stored occurrence
 order. These readings charge `onshape/history.evaluation-coedge-sense-assumed`.
-Plane and cylinder surfaces and line, circle and ellipse curves retain their
-analytic carriers in
-millimetres. Three readings are assumed. Each one charges its loss once per
+Plane, cylinder, cone and torus surfaces and line, circle and ellipse curves
+retain their analytic carriers in millimetres. A `CONE` stores `origin`, `axis`,
+`radius` at the origin, and `halfAngle`; its section radius grows along `axis`,
+and `radius` is zero where the origin is the tip. A `TORUS` stores `origin`,
+`axis`, `majorRadius` and `minorRadius`. Three readings are assumed. Each one charges its loss once per
 decode, with the subject `Part Studio rollback states`, when a state uses it:
 
 - A face takes the reversed sense where its `orientation` is `false`, and the
   forward sense otherwise. The relation of `orientation` to the surface normal
   is open in ONSHAPE-040. Loss: `onshape/history.evaluation-face-sense-assumed`.
-- A plane stores no in-plane axis, and a cylinder or circle stores no reference
-  direction. The reader takes the axis crossed with the x axis, or with the y
+- A plane stores no in-plane axis, and a cylinder, cone, torus or circle stores
+  no reference direction. The reader takes the axis crossed with the x axis, or with the y
   axis where the absolute x component of the axis is 0.9 or more. Loss:
   `onshape/history.evaluation-reference-direction-assumed`.
 - A cylinder takes its stored `axis` as the cylinder axis, as a sampled

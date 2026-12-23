@@ -420,7 +420,7 @@ Need: Save one sheet with a right-angle flange, change only `flangeAlignment` be
 
 Conflict: The opposite face reading moves the flange by one sheet thickness.
 
-Note: The decoder reads `OUTER` as the outer face on the edge, `INNER` as the inner face on the edge, and `distance` at a right angle from the intersection of the outer faces. Each reading charges `sheet-metal.flange-placement-assumed`. Another angle states no height datum.
+Note: The decoder reads `OUTER` as the outer face on the edge, `INNER` as the inner face on the edge, and `distance` from the intersection of the outer faces. Each reading charges `sheet-metal.flange-placement-assumed`. A bend whose outer faces are parallel states no height datum.
 
 ## ONSHAPE-4441 — Off values and scale basis of the shared sheet-metal controls
 
@@ -433,7 +433,6 @@ Need: Save one sheet for each `process`, change one control between saves, and c
 Conflict: An off value that changes the final shape needs a loss. A wrong scale basis changes the relief size.
 
 Note: The decoder reads false, an empty query list and a literal zero length as off values without a loss. It keeps every other value as a native option and charges `history.parameter-not-projected`.
-||||||| parent of 5a8cf0b71b2 (onshape: bind a part record without a name by the name of its instances)
 
 
 ## ONSHAPE-050 — Part records without a name
@@ -447,3 +446,49 @@ Need: Save an assembly with two parts of one Part Studio, rename one instance in
 Conflict: A renamed instance can state a name that is not the name of its part.
 
 Note: The decoder takes the part name from the instances when all instances of the part agree and the name is unique among the parts and the final bodies, and charges `assembly.part-name-assumed`.
+
+## ONSHAPE-052 — Hole depth from the sketch plane
+
+Question: Where does a `SKETCH` hole start differ from a `PART` start, and which direction does a hole drill from its sketch plane?
+
+Known: A `PART` start measures from the part and a `SKETCH` start from the sketch plane (`onshape.md`). A face of the rollback state in the sketch plane, around a hole position and facing against the drilling direction, puts the part in that plane at the position.
+
+Need: Save blind and through holes with each start for a sketch above the part, inside it, and on a face of one of two stacked bodies, and compare the final shapes.
+
+Conflict: A different start changes the depth of a blind hole and the first body that a hole cuts.
+
+Note: The decoder reads a `SKETCH` start as the part start only where the rollback state shows the part face at every position. It takes the drilling direction as against the sketch normal. Every other `SKETCH` start charges `history.parameter-not-projected`.
+
+## ONSHAPE-051 — Variable fillet radius law between vertices
+
+Question: Which curve does a variable `fillet` follow between two vertex radii with `smoothTransition` false, and with `smoothTransition` true?
+
+Known: The record stores a radius for each vertex and the `smoothTransition` flag (`onshape.md` §4). It stores no interpolation law and no end slopes.
+
+Need: Save one edge with two different vertex radii twice, with `smoothTransition` false and true, and compare the blend radius at intermediate points of each final body.
+
+Note: The decoder reads false as a linear law and true as a smooth law, and charges `history.fillet-interpolation-assumed`.
+
+## ONSHAPE-053 — Flange between two bounding entities
+
+Question: Does a partial `sheetMetalFlange` with two `UP_TO_ENTITY` bounds cover exactly the part of its edge between the two entities, with and without `flipFlangeBounds`, `autoMiter` and `holdAdjacentEdges`?
+
+Known: The record stores a type and an entity for each bound (`onshape.md`, `Sheet-metal controls`). It stores no setback from the edge ends.
+
+Need: Save one edge with a flange between two planes, with each control false and true, and compare the ends of each wall with the planes.
+
+Conflict: A flange that ends elsewhere moves both of its side faces.
+
+Note: The decoder states the setbacks from the stored start and end points of the input edge and charges `sheet-metal.flange-bounds-assumed`. A bound by distance, and a flange with one bound, stay native, because the stored data does not name the end of the edge that they measure from.
+
+## ONSHAPE-054 — Region query that names a curve no file holds
+
+Question: Which face does Onshape select when one boundary of a stored sketch-region query names a sketch entity that the sketch no longer holds?
+
+Known: Such a query can state the other boundaries of the face with their sides (`onshape.md`, sketch-region queries). The stored sketch and its solved sketch hold no entity with the missing id.
+
+Need: Delete and draw again one curve of a selected region, save, and compare the faces that the feature makes with the region that the other boundaries border. Repeat with a divider deleted.
+
+Conflict: A region that Onshape resolves differently gives a different profile.
+
+Note: The decoder takes the one region that borders every other listed curve on its side and has at most one curve that is not listed, and charges `sketch.region-missing-entity-assumed`.

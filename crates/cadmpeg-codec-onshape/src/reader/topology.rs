@@ -8,10 +8,14 @@ use serde_json::Value;
 
 mod evaluations;
 mod next;
+mod start;
 mod swept;
+pub(in crate::reader) use start::StartGap;
 
 const PROFILE_NORMAL_PARALLEL_TOLERANCE: f64 = 1e-9;
 const PROFILE_PLANE_OFFSET_TOLERANCE_MM: f64 = 1e-6;
+/// The most boundary edges one face point test reads.
+const ROWS_PER_FACE: usize = 10_000;
 
 use super::refusal::{Cause, Reading, Refusal};
 use super::selection::{Axis, Picked};
@@ -135,6 +139,8 @@ pub(in crate::reader) struct EdgeCircle {
 #[derive(Debug, Clone)]
 pub(in crate::reader) struct InputState {
     pub(in crate::reader) bodies: Vec<String>,
+    /// Every face id, also of a face that has no sample.
+    pub(in crate::reader) face_ids: BTreeSet<String>,
     pub(in crate::reader) samples: Vec<EdgeSample>,
     pub(in crate::reader) faces: Vec<FaceSample>,
 }
@@ -144,6 +150,8 @@ pub(crate) struct State {
     faces: BTreeMap<String, Value>,
     /// Faces of bodies that no composite consumes.
     live_faces: BTreeSet<String>,
+    /// The body of each face of a live solid body.
+    solid_faces: BTreeMap<String, String>,
     edges: BTreeMap<String, Value>,
     absent_edges: BTreeMap<String, String>,
     absent_faces: BTreeMap<String, String>,
@@ -441,6 +449,29 @@ impl<'a> Inputs<'a> {
             .ok_or_else(|| "the region's source sketch entity is missing".into())
     }
 
+    /// Whether `sketches.json` reports the entity `entity` of the sketch `sketch`.
+    pub(in crate::reader) fn reports_sketch_entity(
+        &self,
+        sketch: &str,
+        entity: &str,
+    ) -> Mapping<bool> {
+        let path = format!("{}/sketches.json", self.prefix);
+        if !self.bundle.contains(&path) {
+            return Ok(false);
+        }
+        let response = self.bundle.json(&path).map_err(|error| error.to_string())?;
+        for solved in rows(response, "sketches")? {
+            if solved.get("featureId").and_then(Value::as_str) == Some(sketch)
+                && rows(solved, "entities")?
+                    .iter()
+                    .any(|row| row.get("sketchEntityId").and_then(Value::as_str) == Some(entity))
+            {
+                return Ok(true);
+            }
+        }
+        Ok(false)
+    }
+
     pub(crate) fn load(&self, ordinal: usize, feature: &Value) -> Mapping<State> {
         if !self.indices.contains(&ordinal) {
             if let Some(response) = &self.final_topology {
@@ -579,6 +610,27 @@ impl<'a> Inputs<'a> {
             .notes
             .append(&mut loaded.notes);
         state
+    }
+
+    /// The state before `feature` from its own rollback response, without
+    /// the notes of its samples. A state read from the final snapshot is not one.
+    pub(in crate::reader) fn rollback_state(
+        &self,
+        ordinal: usize,
+        feature: &Value,
+    ) -> Option<State> {
+        if !self.indices.contains(&ordinal) {
+            return None;
+        }
+        load(
+            self.bundle,
+            self.prefix,
+            ordinal,
+            self.mid,
+            feature,
+            &mut super::Report::default(),
+        )
+        .ok()
     }
 
     /// The stored state before the edge blend `feature`.
@@ -1193,6 +1245,7 @@ fn load_response(
 ) -> Mapping<State> {
     let mut faces = BTreeMap::new();
     let mut live_faces = BTreeSet::new();
+    let mut solid_faces = BTreeMap::new();
     let mut edges = BTreeMap::new();
     let mut bodies = BTreeSet::new();
     let mut vertices = BTreeMap::new();
@@ -1210,6 +1263,9 @@ fn load_response(
             }
             if !consumed {
                 live_faces.insert(face_id.to_owned());
+                if body.get("type").and_then(Value::as_str) == Some("SOLID") {
+                    solid_faces.insert(face_id.to_owned(), text(body, "id")?.to_owned());
+                }
             }
         }
         let mut body_vertices = BTreeSet::new();
@@ -1297,11 +1353,13 @@ fn load_response(
     Ok(State {
         input: InputState {
             bodies: bodies.into_iter().collect(),
+            face_ids: faces.keys().cloned().collect(),
             samples,
             faces: faces_sampled,
         },
         faces,
         live_faces,
+        solid_faces,
         edges,
         absent_edges: BTreeMap::new(),
         absent_faces: BTreeMap::new(),
@@ -1561,7 +1619,8 @@ impl State {
                 let native = native
                     .as_str()
                     .ok_or("a Boolean scope id is not a string")?;
-                if !selected.insert(native) {
+                // A scope is a set of bodies. A mirror counts its seeds.
+                if !selected.insert(native) && !matches!(key, "booleanScope" | "scope") {
                     return Err("a Boolean scope repeats a deterministic id".into());
                 }
             }
@@ -1580,6 +1639,22 @@ impl State {
         feature: &Value,
         key: &str,
         kind: OperandKind,
+    ) -> Reading<Picked> {
+        self.select(feature, key, kind, false)
+    }
+
+    /// The edges that the query list `key` of a fillet rounds: each selected
+    /// edge, and each edge that bounds a selected face.
+    pub(in crate::reader) fn fillet_edges(&self, feature: &Value, key: &str) -> Reading<Picked> {
+        self.select(feature, key, OperandKind::Edge, true)
+    }
+
+    fn select(
+        &self,
+        feature: &Value,
+        key: &str,
+        kind: OperandKind,
+        faces_give_edges: bool,
     ) -> Reading<Picked> {
         let (kind, stored) = match kind {
             OperandKind::Edge => ("edges", &self.edges),
@@ -1609,6 +1684,25 @@ impl State {
                 let native = entry
                     .as_str()
                     .ok_or_else(|| refuse("a deterministic id is not a string".into()))?;
+                if let Some(face) = self.faces.get(native).filter(|_| faces_give_edges) {
+                    let mut bounded = false;
+                    for lp in rows(face, "loops").map_err(refuse)? {
+                        for coedge in rows(lp, "coedges").map_err(refuse)? {
+                            let edge = text(coedge, "edgeId").map_err(refuse)?;
+                            let (edge, _) = self.edges.get_key_value(edge).ok_or_else(|| {
+                                refuse("a selected face bounds a missing input edge".into())
+                            })?;
+                            selected.insert(edge.as_str());
+                            bounded = true;
+                        }
+                    }
+                    if !bounded {
+                        return Err(refuse(format!(
+                            "the selected face {native} states no boundary edge"
+                        )));
+                    }
+                    continue;
+                }
                 if !stored.contains_key(native) {
                     let detail = if kind == "edges" {
                         self.absent_edges
@@ -1630,9 +1724,7 @@ impl State {
                     };
                     return Err(refuse(format!("deterministic {kind} id {native} is absent at this feature's rollback index{detail}")));
                 }
-                if !selected.insert(native) {
-                    return Err(refuse("a deterministic selection repeats an id".into()));
-                }
+                selected.insert(native);
             }
         }
         Ok(Picked {
@@ -2183,11 +2275,13 @@ impl State {
         Self {
             input: InputState {
                 bodies: Vec::new(),
+                face_ids: BTreeSet::new(),
                 samples: Vec::new(),
                 faces: Vec::new(),
             },
             faces: BTreeMap::new(),
             live_faces: BTreeSet::new(),
+            solid_faces: BTreeMap::new(),
             absent_edges: BTreeMap::new(),
             absent_faces: BTreeMap::new(),
             refused_queries: BTreeMap::new(),

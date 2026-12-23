@@ -538,7 +538,7 @@ fn second_bound(feature: &Value) -> Option<&str> {
     .flatten()
 }
 
-/// The construction planes that bound an extrude or reflect a mirror, by the parameter that names
+/// The construction planes that bound an extrude or a partial flange, or reflect a mirror, by the parameter that names
 /// them.
 pub(super) fn plane_bounds(
     feature: &Value,
@@ -550,7 +550,13 @@ pub(super) fn plane_bounds(
     let start = extrude
         && enabled(feature, "startOffset").unwrap_or(false)
         && value(feature, "startOffsetBound") == Some("ENTITY");
+    let partial_flange =
+        kind == Some("sheetMetalFlange") && enabled(feature, "isPartialFlange") == Ok(true);
+    let flange_bound =
+        |bound_type| partial_flange && value(feature, bound_type) == Some("UP_TO_ENTITY");
     for (key, active) in [
+        ("firstBoundingEntity", flange_bound("firstBoundType")),
+        ("secondBoundingEntity", flange_bound("secondBoundType")),
         (
             "endBoundEntityFace",
             extrude && value(feature, "endBound") == Some("UP_TO_SURFACE"),
@@ -1080,6 +1086,17 @@ pub(super) fn validate_dependencies(
                         {
                             stored_sketch_plane = true;
                             continue 'queries;
+                        }
+                        // A fillet can name a face for the edges around it.
+                        Err(reason)
+                            if matches!(
+                                (operation, key),
+                                (Operation::Fillet { .. }, "entities")
+                            ) =>
+                        {
+                            inputs
+                                .producer(ordinal, selected, topology::OperandKind::Face)
+                                .map_err(|_| reason)?
                         }
                         found => found?,
                     };
@@ -1624,7 +1641,11 @@ pub(super) fn map(
                 return Err("only circular constant-radius edge fillets are supported yet".into());
             }
             let state = scoped.map_or_else(|| load(inputs, ordinal, feature), Ok)?;
-            let mut edges = state.selection(feature, "entities", topology::OperandKind::Edge)?;
+            let mut edges = if kind == "fillet" {
+                state.fillet_edges(feature, "entities")?
+            } else {
+                state.selection(feature, "entities", topology::OperandKind::Edge)?
+            };
             let tangent = enabled(feature, "tangentPropagation")?;
             if tangent {
                 edges = state.tangent_chain(&edges)?;

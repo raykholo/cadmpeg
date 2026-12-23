@@ -2,18 +2,25 @@
 //! Stored sheet-metal construction controls.
 
 use super::{bound, picks, signed, source_profile, Context, Source};
+use crate::reader::features;
 use crate::reader::refusal::Reading;
+use crate::reader::topology::{EdgeSample, InputState};
 use cadmpeg_ir::design::feature::FeatureOperation;
 use cadmpeg_ir::design::ids::ParameterId;
 use cadmpeg_ir::design::ops::sheet_metal::{
     BendAllowance, BendPosition, BendSet, BendSpec, Convert, ConvertFrom, CornerBreak, Flange,
-    FlangeHeight, HeightDatum, Hem, HemForm, NormalSide, RadiusSide, Relief, ReliefShape,
-    SheetMetal, SheetMetalKind, SheetMetalRule,
+    FlangeHeight, FlangeWidth, HeightDatum, Hem, HemForm, NormalSide, RadiusSide, Relief,
+    ReliefShape, SheetMetal, SheetMetalKind, SheetMetalRule,
 };
 use cadmpeg_ir::scalar::{Angle, FiniteReal, Length, NonNegativeLength, PositiveLength};
 
-/// How far (rad) a bend may lie from a right angle and still state the outer-sharp datum.
-const RIGHT_ANGLE_TOLERANCE: f64 = 1e-9;
+/// The sine of a bend angle at or below which the outer faces are parallel and do not meet.
+const PARALLEL_FACES_SINE: f64 = 1e-9;
+/// How far (mm) a bounding plane may cross beyond an end of the edge, an edge midpoint may leave
+/// its chord, and how short the part of the edge between two bounds cannot be.
+const BOUND_LENGTH_TOLERANCE: f64 = 1e-6;
+/// The largest sine of the angle between an edge and its tangent, or the normal of a bound.
+const BOUND_ALIGNMENT_TOLERANCE: f64 = 1e-9;
 
 fn owned(source: &Source<'_>, role: &str) -> Option<ParameterId> {
     source.parameters.iter().find_map(|parameter| {
@@ -74,6 +81,167 @@ pub(super) fn assumption(source: &Source<'_>) -> Option<super::Assumption> {
         ))
 }
 
+/// The reading of a flange between two bounds that the stored data does not prove.
+pub(in crate::reader::design) fn flange_bounds_assumed(
+    kind: &SheetMetalKind,
+) -> Option<&'static str> {
+    matches!(
+        kind,
+        SheetMetalKind::Flange(Flange {
+            width: Some(FlangeWidth::FromEnds { .. }),
+            ..
+        })
+    )
+    .then_some(
+        "the partial flange is read as covering the edge between its two bounding planes; its setbacks are measured from the stored start and end points of the input edge and do not follow a later change of the edge or the planes (ONSHAPE-053)",
+    )
+}
+
+/// The setbacks of a partial flange whose two bounds cross its one edge, or `None` for a flange
+/// over the whole edge.
+fn flange_width(
+    source: &Source<'_>,
+    context: &Context<'_, '_>,
+    state: Option<&InputState>,
+    edges: &[&str],
+) -> Reading<Option<FlangeWidth>> {
+    if !source.flag("isPartialFlange")? {
+        return Ok(None);
+    }
+    if !source.flag("hasSecondBound")? {
+        return Err(
+            "isPartialFlange: a single bound does not state which end of the edge the flange keeps"
+                .into(),
+        );
+    }
+    for key in ["firstBoundType", "secondBoundType"] {
+        if source.tag(key) != Some("UP_TO_ENTITY") {
+            return Err(format!(
+                "isPartialFlange: {key} is not UP_TO_ENTITY, and the end of the edge that another bound measures from is unproven"
+            )
+            .into());
+        }
+    }
+    // A switched-on control of a bound, such as an offset, would move the end of the flange.
+    let moved = source
+        .record
+        .get("parameters")
+        .and_then(serde_json::Value::as_array)
+        .into_iter()
+        .flatten()
+        .filter(|row| row["value"] == true)
+        .filter_map(|row| row["parameterId"].as_str())
+        .find(|key| key.starts_with("firstBound") || key.starts_with("secondBound"));
+    if let Some(key) = moved {
+        return Err(format!("isPartialFlange: the bound control {key} is not read").into());
+    }
+    let [edge] = edges else {
+        return Err("isPartialFlange: bounds of more than one edge are unresolved".into());
+    };
+    let edge = state
+        .and_then(|state| state.samples.iter().find(|sample| sample.edge == *edge))
+        .ok_or("isPartialFlange: the input state does not locate the selected edge")?;
+    let planes = [
+        bounding_plane(source, context, state, "firstBoundingEntity")?,
+        bounding_plane(source, context, state, "secondBoundingEntity")?,
+    ];
+    let (first, second) = setbacks(edge, planes)?;
+    // The two bounds are entities, so swapping their order does not move the flange.
+    source.usage.account(&[
+        "flipFlangeBounds",
+        "firstBoundingEntity",
+        "secondBoundingEntity",
+    ]);
+    let setback = |value| {
+        NonNegativeLength::new(value)
+            .map(|value| bound(None, value))
+            .ok_or("isPartialFlange: a setback is not a length")
+    };
+    Ok(Some(FlangeWidth::FromEnds {
+        first: Some(setback(first)?),
+        second: Some(setback(second)?),
+    }))
+}
+
+/// A point and the normal of the construction plane or planar input face that `key` selects.
+fn bounding_plane(
+    source: &Source<'_>,
+    context: &Context<'_, '_>,
+    state: Option<&InputState>,
+    key: &'static str,
+) -> Reading<([f64; 3], [f64; 3])> {
+    if let Some(native) = features::datum_plane(source.record, key)? {
+        // Only a plane resolved before this flange is among its producers.
+        if source
+            .dependencies
+            .get(key)
+            .is_some_and(|producers| producers.contains_key(&native))
+        {
+            let frame = context.history.plane(&native)?;
+            return Ok((frame.origin, frame.normal));
+        }
+    }
+    let ids = picks::references(source, key)?;
+    let face = match ids.as_slice() {
+        [id] => state.and_then(|state| {
+            state
+                .faces
+                .iter()
+                .find(|face| face.face == *id && face.planar)
+        }),
+        _ => None,
+    };
+    face.map(|face| (face.origin, face.direction))
+        .ok_or_else(|| {
+            format!(
+                "isPartialFlange: {key} is neither an earlier construction plane nor a planar face of the input state"
+            )
+            .into()
+        })
+}
+
+/// How far the flange stays from the start and from the end of the straight `edge`, where each of
+/// `planes`, a point and a normal, crosses the edge at a right angle.
+fn setbacks(edge: &EdgeSample, planes: [([f64; 3], [f64; 3]); 2]) -> Reading<(f64, f64)> {
+    let sub = |a: [f64; 3], b: [f64; 3]| [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
+    let dot = |a: [f64; 3], b: [f64; 3]| a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+    let norm = |a: [f64; 3]| dot(a, a).sqrt();
+    let parallel = |a: [f64; 3], b: [f64; 3]| {
+        let cross = [
+            a[1] * b[2] - a[2] * b[1],
+            a[2] * b[0] - a[0] * b[2],
+            a[0] * b[1] - a[1] * b[0],
+        ];
+        norm(cross) <= BOUND_ALIGNMENT_TOLERANCE * norm(a) * norm(b)
+    };
+    let chord = sub(edge.end, edge.start);
+    let length = norm(chord);
+    let middle = [0, 1, 2].map(|i| f64::midpoint(edge.start[i], edge.end[i]));
+    if !(length > BOUND_LENGTH_TOLERANCE
+        && norm(sub(edge.interior, middle)) <= BOUND_LENGTH_TOLERANCE
+        && parallel(edge.tangent, chord))
+    {
+        return Err("isPartialFlange: the selected edge is not a straight line".into());
+    }
+    let along = chord.map(|value| value / length);
+    let mut crossings = [0.0; 2];
+    for (crossing, (origin, normal)) in crossings.iter_mut().zip(planes) {
+        if !(norm(normal) > 0.0 && parallel(normal, along)) {
+            return Err("isPartialFlange: a bound does not cross the edge at a right angle".into());
+        }
+        let at = dot(normal, sub(origin, edge.start)) / dot(normal, along);
+        if !(-BOUND_LENGTH_TOLERANCE..=length + BOUND_LENGTH_TOLERANCE).contains(&at) {
+            return Err("isPartialFlange: a bound crosses the line of the edge outside it".into());
+        }
+        *crossing = at.clamp(0.0, length);
+    }
+    let [a, b] = crossings;
+    if (a - b).abs() <= BOUND_LENGTH_TOLERANCE {
+        return Err("isPartialFlange: the two bounds leave no part of the edge".into());
+    }
+    Ok((a.min(b), length - a.max(b)))
+}
+
 /// The readings of a flange that place its faces and its height datum by assumption.
 pub(in crate::reader::design) fn flange_placement_assumed(
     kind: &SheetMetalKind,
@@ -94,8 +262,8 @@ pub(in crate::reader::design) fn flange_placement_assumed(
     let datum = flange
         .is_some_and(|flange| flange.height_datum.is_some())
         .then_some(
-            "the distance of a right-angle flange is read from the intersection of the outer faces (ONSHAPE-4440)",
-        );
+        "the distance of a flange is read from the intersection of the outer faces (ONSHAPE-4440)",
+    );
     face.into_iter().chain(datum)
 }
 
@@ -177,17 +345,12 @@ pub(super) fn project<'a>(
             if source.tag("angleControlType") != Some("BEND_ANGLE") {
                 return Err("angleControlType: flange angle reference is unresolved".into());
             }
-            if source.flag("isPartialFlange")? {
-                return Err(
-                    "isPartialFlange: bounding entities cannot be stated as stored edge setbacks"
-                        .into(),
-                );
-            }
             let position = flange_position(source.tag("flangeAlignment"))?;
             let input = context.state(source);
             let ids = picks::references(source, "edges")?;
             let edges =
                 picks::selection(picks::edge_picks(source, "edges", &ids, input.as_deref())?)?;
+            let width = flange_width(source, context, input.as_deref(), &ids)?;
             let reverse = required_flag(source, "oppositeDirection")?;
             let angle = signed(
                 source,
@@ -198,9 +361,8 @@ pub(super) fn project<'a>(
             )?;
 
             let bend = source.quantity("bendAngle", Some)?;
-            let height_datum = ((bend - std::f64::consts::FRAC_PI_2).abs()
-                <= RIGHT_ANGLE_TOLERANCE)
-                .then_some(HeightDatum::OuterSharp);
+            let height_datum =
+                (bend.sin().abs() > PARALLEL_FACES_SINE).then_some(HeightDatum::OuterSharp);
             let radius = if required_flag(source, "useDefaultRadius")? {
                 Some(bound(
                     context.owned(
@@ -221,7 +383,7 @@ pub(super) fn project<'a>(
                 edges,
                 height: Some(FlangeHeight::Distance(positive("distance")?)),
                 angle: Some(angle),
-                width: None,
+                width,
                 bend: BendSpec {
                     radius,
                     radius_side: Some(RadiusSide::Inside),

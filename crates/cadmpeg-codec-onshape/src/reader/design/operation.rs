@@ -6,13 +6,14 @@ use std::rc::Rc;
 
 use cadmpeg_ir::design::construction::{
     kinds, AnyConstruction, AxisValue, Construction, ConstructionInput, InputReference, InputRole,
-    PlaneValue, Relation, ScalarDimension, Subject,
+    PlaneValue, PostStep, Relation, ScalarDimension, Subject,
 };
 use cadmpeg_ir::design::dimension::Dimension;
 use cadmpeg_ir::design::feature::{FeatureOperation, OperationFamily};
 use cadmpeg_ir::design::ids::ParameterId;
 use cadmpeg_ir::design::ops::body::Combine;
 use cadmpeg_ir::design::ops::datum::{Datum, DatumElement};
+use cadmpeg_ir::design::ops::dressup::{FilletSet, FilletSize};
 use cadmpeg_ir::design::ops::shared::ToolDisposition;
 use cadmpeg_ir::design::ops::shared::{Law, Limit, Span};
 use cadmpeg_ir::design::ops::sketch::{Planar, SketchEntity};
@@ -69,6 +70,24 @@ pub(super) fn split_side_assumed(source: &Source<'_>) -> Option<&'static str> {
     )
 }
 
+/// The law assumption a fillet states when a set varies its radius.
+pub(super) fn fillet_law_assumed(operation: &FeatureOperation) -> Option<&'static str> {
+    let FeatureOperation::Fillet(fillet) = operation else {
+        return None;
+    };
+    fillet
+        .sets
+        .iter()
+        .any(|set| {
+            matches!(
+                set,
+                FilletSet::Edges { section, .. }
+                    if matches!(section.size, Some(FilletSize::Variable(_)))
+            )
+        })
+        .then_some(dressup::FILLET_INTERPOLATION)
+}
+
 pub(super) fn retained_split_tools(source: &Source<'_>, context: &Context<'_, '_>) -> Vec<String> {
     if source.peek_tag("splitType") != Some("PART") || source.peek_flag("keepTools").unwrap_or(true)
     {
@@ -119,6 +138,8 @@ pub(super) struct Context<'c, 'a> {
     /// The sketch arrangements built so far.
     pub(super) arrangements: &'c cadmpeg_ir::design::regions::Arrangements,
     pub(super) topology: &'c crate::reader::topology::Inputs<'a>,
+    /// The construction planes of the history.
+    pub(super) history: &'c crate::reader::history::History,
 }
 
 impl Context<'_, '_> {
@@ -632,7 +653,7 @@ fn targets(source: &Source<'_>, default: &'static str, key: &'static str) -> Rea
     let Ok(parameter) = features::parameter(source.record, key) else {
         return Ok(Targets::unread(Anchor::Input));
     };
-    let ids = picks::references(source, key)?;
+    let ids = picks::set_references(source, key)?;
     if ids.is_empty() && crate::reader::query::has_unresolved_ids(parameter) {
         source.usage.remark(key, picks::UNREADABLE);
         return Ok(Targets::unread(Anchor::Input));
@@ -1385,18 +1406,11 @@ fn offset_plane(
         normal: support.normal,
         x_axis: support.x_axis,
     };
-    // A reversed plane is stated against its support, which keeps the face's outward normal.
-    let support = if reversed {
-        PlaneValue {
-            normal: support.normal.negated(),
-            ..support
-        }
-    } else {
-        support
-    };
+    // The picked face has the opposite normal: its half turn makes the support of the offset.
+    let turn = reversed.then_some(PostStep::Flip(Dimension::Literal(true)));
     let support = Construction::<kinds::Plane> {
         inputs: picks::support(source, "entities")?,
-        after: Vec::new(),
+        after: turn.into_iter().collect(),
         solution: None,
         mode: None,
         resolved: Some(support),
@@ -1413,7 +1427,7 @@ fn offset_plane(
                     support,
                 )))),
                 value: Some(ScalarDimension::Length(Dimension::Literal(distance))),
-                reversed: reversed.then_some(true),
+                reversed: None,
             }],
             after: Vec::new(),
             solution: None,

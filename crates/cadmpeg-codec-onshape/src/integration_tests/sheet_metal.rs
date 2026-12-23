@@ -160,8 +160,13 @@ fn placement_losses(result: &cadmpeg_ir::codec::DecodeResult, reading: &str) -> 
 }
 
 #[test]
-fn only_a_right_angle_flange_states_its_height_datum() {
-    for (angle, datum) in [("90 deg", json!("outer_sharp")), ("60 deg", Value::Null)] {
+fn a_flange_whose_outer_faces_meet_states_its_height_datum() {
+    for (angle, datum) in [
+        ("90 deg", json!("outer_sharp")),
+        ("60 deg", json!("outer_sharp")),
+        ("120 deg", json!("outer_sharp")),
+        ("180 deg", Value::Null),
+    ] {
         let mut rows = flange();
         for row in &mut rows {
             if row["parameterId"] == "bendAngle" {
@@ -732,4 +737,83 @@ fn shared_controls_at_their_off_value_are_not_a_loss() {
     );
     assert_eq!(unprojected(&result), Vec::<&str>::new());
     review::validate(result);
+}
+
+/// The fillet of the plate replaced by a flange between two planes above the Top plane, on the
+/// upright edge that runs from z = 0 to z = 2 mm.
+fn bounded_flange(offsets: [&str; 2], rows: Vec<Value>) -> Vec<u8> {
+    let plane = |id: &str, offset: &str| {
+        json!({"btType":"BTMFeature-134","featureId":id,"featureType":"cPlane","name":id,
+        "parameters":[
+            {"parameterId":"cplaneType","value":"OFFSET"},
+            {"parameterId":"entities","queries":[
+                {"btType":"BTMIndividualCreatedByQuery-137","featureId":"Top"}]},
+            {"parameterId":"offset","expression":offset},
+            {"parameterId":"oppositeDirection","value":false},
+            {"parameterId":"flipNormal","value":false}
+        ]})
+    };
+    let bounds = |key: &str, id: &str| {
+        json!({"parameterId":key,"queries":[{"deterministicIds":[id],"queryString":format!(
+            "query=qCompressed(1.0,\"%B5$QueryM4Sa$entityTypeBa$EntityTypeS4$FACESb$historyTypeS8$CREATIONSb$operationIdB2$IdA1S5.7${id}planeOpS9$queryTypeS5$DUMMY\",id);"
+        )}]})
+    };
+    let mut parameters = rows;
+    parameters.retain(|row| row["parameterId"] != "isPartialFlange");
+    parameters.extend([
+        json!({"parameterId":"isPartialFlange","value":true}),
+        json!({"parameterId":"hasSecondBound","value":true}),
+        json!({"parameterId":"flipFlangeBounds","value":false}),
+        json!({"parameterId":"firstBoundType","value":"UP_TO_ENTITY"}),
+        json!({"parameterId":"secondBoundType","value":"UP_TO_ENTITY"}),
+        bounds("firstBoundingEntity", "upper"),
+        bounds("secondBoundingEntity", "lower"),
+    ]);
+    let parameters = Value::Array(parameters);
+    let moved = review::members(&fixture("plate-fillet"), |members| {
+        let state = members
+            .remove("partstudios/studio/bodydetails/2.json")
+            .unwrap();
+        members.insert("partstudios/studio/bodydetails/4.json".to_owned(), state);
+    });
+    review::edit(&moved, |path, value| {
+        if path.ends_with("/bodydetails/index.json") {
+            *value = json!([4]);
+        }
+        if path.ends_with("/features.json") {
+            value["rollbackIndex"] = json!(5);
+            let features = value["features"].as_array_mut().unwrap();
+            features[2]["featureType"] = json!("sheetMetalFlange");
+            features[2]["parameters"] = parameters.clone();
+            features.insert(2, plane("lower", offsets[0]));
+            features.insert(3, plane("upper", offsets[1]));
+        }
+    })
+}
+
+#[test]
+fn a_flange_between_two_planes_states_its_setbacks_from_the_edge_ends() {
+    let result = review::decode(&bounded_flange(["0.25 mm", "1.25 mm"], flange()));
+    let operation = review::design_operation(result.ir(), "Corner round");
+    let width = &operation["value"]["kind"]["value"]["width"];
+    assert_eq!(width["kind"], "from_ends");
+    for (key, expected) in [("first", 0.25), ("second", 0.75)] {
+        let setback = &width["value"][key];
+        assert_eq!(setback["kind"], "literal", "{width}");
+        assert!((setback["value"].as_f64().unwrap() - expected).abs() < 1e-9);
+    }
+    assert!(result
+        .report()
+        .losses
+        .iter()
+        .any(|loss| loss.code.to_string() == "onshape/sheet-metal.flange-bounds-assumed"));
+}
+
+#[test]
+fn a_bound_beyond_the_edge_keeps_the_flange_native() {
+    let result = review::decode(&bounded_flange(["0.25 mm", "3 mm"], flange()));
+    assert!(result.report().losses.iter().any(|loss| {
+        loss.code.to_string() == "onshape/sheet-metal.form-native"
+            && loss.message.contains("outside it")
+    }));
 }
