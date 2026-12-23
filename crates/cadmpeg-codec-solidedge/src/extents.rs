@@ -71,7 +71,7 @@ pub(crate) const KIND_THROUGH_NEXT: f64 = 14.0;
 const KIND_FROM_TO: f64 = 15.0;
 /// A full turn of a revolved feature.
 const KIND_FULL_TURN: f64 = 17.0;
-const KIND_KEY_POINT: f64 = 72.0;
+pub(crate) const KIND_KEY_POINT: f64 = 72.0;
 pub(crate) const KIND_THROUGH_ALL: f64 = 16.0;
 /// The side values (§6.2).
 pub(crate) const SIDE_AGAINST: f64 = 1.0;
@@ -308,16 +308,48 @@ fn length(metres: f64) -> Result<Dimension<Length>, String> {
         .ok_or_else(|| "a stored length is not finite".to_owned())
 }
 
-fn key_point_limit(
+/// The charges of an extrusion that ends at a key point (§6.2).
+pub(crate) fn charge_key_point(
+    operation: &FeatureOperation,
+    object: u32,
+    losses: &mut Vec<LossNote>,
+) {
+    let FeatureOperation::Extrude(extrude) = operation else {
+        return;
+    };
+    let at_point = |limit: &Limit<Length>| matches!(limit, Limit::ToPoint(_));
+    let (key_point, both) = match &extrude.span {
+        Some(Span::Between { start, end }) => (at_point(start) || at_point(end), false),
+        Some(Span::Symmetric {
+            limit: Some(limit), ..
+        }) => (at_point(limit), true),
+        _ => (false, false),
+    };
+    if key_point && both {
+        losses.push(SolidEdgeLossCode::FeatureKeyPointSidesAssumed.note(format!(
+            "feature object {object:#x}: the extent to both sides is assumed to reach the key point on one side and the same distance on the other"
+        )));
+    }
+    if key_point {
+        losses.push(SolidEdgeLossCode::FeatureKeyPointPickAssumed.note(format!(
+            "feature object {object:#x}: the key point limit uses the topology proxy identifier as a native vertex pick; its portable persistent topology reference is not resolved"
+        )));
+    }
+}
+
+/// The limit at the key point that the extent object named `after` bytes past
+/// the function name picks (§6.2).
+pub(crate) fn key_point_limit(
     cluster: &Cluster<'_>,
     types: &TypeTable,
     object: &Object<'_>,
     end: usize,
+    after: usize,
 ) -> Result<Limit<Length>, String> {
     let (extent, class) = named(
         cluster,
         types,
-        slot(object, end, DEPTH_AFTER_NAME)?,
+        slot(object, end, after)?,
         "key point extent",
     )?;
     if class != "CLSID_JMKeyPointExtent" {
@@ -706,7 +738,13 @@ fn extrude(
             }
         }
     } else if is(kind, KIND_KEY_POINT) {
-        let limit = Box::new(key_point_limit(cluster, types, object, end)?);
+        let limit = Box::new(key_point_limit(
+            cluster,
+            types,
+            object,
+            end,
+            DEPTH_AFTER_NAME,
+        )?);
         if both {
             Span::Symmetric {
                 amount: None,
@@ -1210,29 +1248,7 @@ pub(crate) fn project(
                         entry.object
                     )));
                 }
-                let (key_point, both) = match &operation {
-                    FeatureOperation::Extrude(extrude) => match &extrude.span {
-                        Some(Span::Between { end, .. }) => {
-                            (matches!(end.as_ref(), Limit::ToPoint(_)), false)
-                        }
-                        Some(Span::Symmetric {
-                            limit: Some(limit), ..
-                        }) => (matches!(limit.as_ref(), Limit::ToPoint(_)), true),
-                        _ => (false, false),
-                    },
-                    _ => (false, false),
-                };
-                if key_point && both {
-                    losses.push(SolidEdgeLossCode::FeatureKeyPointSidesAssumed.note(format!(
-                        "feature object {:#x}: the extent to both sides is assumed to reach the key point on one side and the same distance on the other",
-                        entry.object
-                    )));
-                }
-                if key_point {
-                    losses.push(SolidEdgeLossCode::FeatureKeyPointPickAssumed.note(
-                        format!("feature object {:#x}: the key point limit uses the topology proxy identifier as a native vertex pick; its portable persistent topology reference is not resolved", entry.object)
-                    ));
-                }
+                charge_key_point(&operation, entry.object, losses);
                 if let (Some(combined), FeatureOperation::Extrude(extrude)) =
                     (&combined, &mut operation)
                 {

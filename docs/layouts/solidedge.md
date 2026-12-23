@@ -1820,7 +1820,7 @@ Unstated regions:
 
 ## `construction_extrude_slots`
 
-Spec §12.1 · layout: byte offsets · size: 160 B
+Spec §12.1 · layout: byte offsets · size: 412 B
 
 Offsets start after the function name, including its zero byte.
 
@@ -1832,7 +1832,10 @@ Parsed by:
 | 72 | 4 | `profile` | `u32` | little | spec | \| 72 \| surface profile (§5.3) \| |
 | 100 | 4 | `kind` | `u32` | little | spec | \| 100 \| surface extent kind `Double Value Object` \| |
 | 128 | 4 | `side` | `u32` | little | spec | \| 128 \| surface side `Double Value Object` \| |
-| 156 | 4 | `depth` | `u32` | little | spec | \| 156 \| surface depth dimension \| |
+| 156 | 4 | `depth` | `u32` | little | spec | \| 156 \| surface depth dimension or key-point extent \| |
+| 352 | 4 | `second_kind` | `u32` | little | spec | \| 352 \| second direction: extent kind \| |
+| 380 | 4 | `second_side` | `u32` | little | spec | \| 380 \| second direction: side \| |
+| 408 | 4 | `second_depth` | `u32` | little | spec | \| 408 \| second direction: depth dimension or key-point extent \| |
 
 Unstated regions:
 
@@ -1840,6 +1843,9 @@ Unstated regions:
 - `76..100` (24 B): Other fields.
 - `104..128` (24 B): Other fields.
 - `132..156` (24 B): Other fields.
+- `160..352` (192 B): Other fields.
+- `356..380` (24 B): Other fields.
+- `384..408` (24 B): Other fields.
 
 ## `construction_intersection_slots`
 

@@ -1419,7 +1419,7 @@ pub(crate) mod fast_mirror_slots {
 
 /// Byte offsets for the `construction_extrude_slots` record.
 ///
-/// Spec §12.1. Record length 160 B.
+/// Spec §12.1. Record length 412 B.
 ///
 /// ```text
 /// Offsets start after the function name, including its zero byte.
@@ -1433,6 +1433,12 @@ pub(crate) mod construction_extrude_slots {
     pub(crate) const SIDE: usize = 128;
     /// Offset of `depth` (`u32`, little-endian). Spec §12.1.
     pub(crate) const DEPTH: usize = 156;
+    /// Offset of `second_kind` (`u32`, little-endian). Spec §12.1.
+    pub(crate) const SECOND_KIND: usize = 352;
+    /// Offset of `second_side` (`u32`, little-endian). Spec §12.1.
+    pub(crate) const SECOND_SIDE: usize = 380;
+    /// Offset of `second_depth` (`u32`, little-endian). Spec §12.1.
+    pub(crate) const SECOND_DEPTH: usize = 408;
 }
 
 /// Byte offsets for the `construction_intersection_slots` record.

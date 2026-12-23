@@ -1026,7 +1026,7 @@ positive rotation for side `2` and negative rotation for side `1`, and charges
 unresolved. An edit from a full turn to a partial turn requires a side choice.
 
 Extent kind `72` ends at a key point. Its slot at name-end + 184 names a
-`CLSID_JMKeyPointExtent` object of 360 or 368 bytes. The object stores:
+`CLSID_JMKeyPointExtent` object of 360, 368 or 376 bytes. The object stores:
 
 | Offset | Field |
 | ---: | --- |
@@ -2590,17 +2590,33 @@ object identifiers of the surface:
 | 72 | surface profile (§5.3) |
 | 100 | surface extent kind `Double Value Object` |
 | 128 | surface side `Double Value Object` |
-| 156 | surface depth dimension |
+| 156 | surface depth dimension or key-point extent |
+| 352 | second direction: extent kind |
+| 380 | second direction: side |
+| 408 | second direction: depth dimension or key-point extent |
 
-The decoder reads extent kind `13` only. Side `1`, `2` and `3` have the
-meaning of the extent side of a protrusion (§6.2), and side `3` states the
-total depth of both sides. The depth slot names a `CLSID_JDim` or a
-`Double Value Object`, and the depth is in metres. The depth slot is not the
-depth slot of a protrusion (§6.1). The decoder reads the operation as an
-extrusion of the profile into a sheet body of its own and charges
-`feature.construction-extrude-assumed`. An unread operand leaves the operation
-unresolved, marks the feature members unstated and charges
-`feature.construction-extrude-unread`.
+The depth slot is not the depth slot of a protrusion (§6.1). The extent kind
+of a surface is `13` or `72`. For kind `13` the depth slot names a
+`CLSID_JDim` or a `Double Value Object`, and the depth is in metres. For kind
+`72` it names a `CLSID_JMKeyPointExtent` (§6.2). Side `1` extends against the
+profile plane normal and side `2` along it. With side `3`, a finite surface
+states the total depth of both sides, half to each side.
+
+A surface with one direction stores `0` in the three second slots. A surface
+with two directions states side `1` or `2` in the first slots and the other
+of the two in the second slots. Each direction has its own extent kind and
+its own depth or key point, and extends from the profile plane.
+
+The decoder reads the operation as an extrusion of the profile into a sheet
+body of its own, with no draft and with open ends, and charges
+`feature.construction-extrude-assumed` for the draft and the ends. A key
+point charges `feature.key-point-pick-assumed`. With side `3` and a key point,
+the decoder reads a symmetric extent whose limit is that point and charges
+`feature.key-point-sides-assumed`. The decoder does not read an extent through
+all, to the next face, or between planes. Such an operand, a partly stored
+second direction, sides of two directions that are not opposite, or another
+unread operand leaves the operation unresolved, marks the feature members
+unstated and charges `feature.construction-extrude-unread`.
 
 A construction object with the counted ASCII function name
 `JMIntersectionCurveAssocFunc` stores the curve where the faces of two

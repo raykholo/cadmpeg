@@ -2,8 +2,8 @@
 //! Construction surface operations.
 
 use crate::extents::{
-    double_slot, is, measure_slot, named, profile_selection, slot, KIND_FINITE, MM_PER_M,
-    SIDE_AGAINST, SIDE_ALONG, SIDE_BOTH,
+    charge_key_point, double_slot, is, key_point_limit, measure_slot, named, profile_selection,
+    slot, KIND_FINITE, KIND_KEY_POINT, MM_PER_M, SIDE_AGAINST, SIDE_ALONG, SIDE_BOTH,
 };
 use crate::features::{construction_function, feature_id, Kind, Listed};
 use crate::layout::{
@@ -92,6 +92,104 @@ fn read_offset(
     Ok((operation, complete))
 }
 
+/// The slots of one direction of an extruded surface.
+struct DirectionSlots {
+    kind: usize,
+    side: usize,
+    extent: usize,
+}
+
+const FIRST_DIRECTION: DirectionSlots = DirectionSlots {
+    kind: construction_extrude_slots::KIND,
+    side: construction_extrude_slots::SIDE,
+    extent: construction_extrude_slots::DEPTH,
+};
+
+const SECOND_DIRECTION: DirectionSlots = DirectionSlots {
+    kind: construction_extrude_slots::SECOND_KIND,
+    side: construction_extrude_slots::SECOND_SIDE,
+    extent: construction_extrude_slots::SECOND_DEPTH,
+};
+
+/// The side value and the limit that the slots of one direction state.
+fn read_direction(
+    cluster: &Cluster<'_>,
+    types: &TypeTable,
+    object: &Object<'_>,
+    end: usize,
+    slots: &DirectionSlots,
+) -> Result<(f64, Limit<Length>), String> {
+    let double = |after, what| double_slot(cluster, types, object, end, after, what);
+    let kind = double(slots.kind, "extent kind")?;
+    if !is(kind, KIND_FINITE) && !is(kind, KIND_KEY_POINT) {
+        return Err(format!(
+            "the extent kind {kind} of a surface is not 13 or 72"
+        ));
+    }
+    let side = double(slots.side, "side")?;
+    if !is(side, SIDE_AGAINST) && !is(side, SIDE_ALONG) && !is(side, SIDE_BOTH) {
+        return Err(format!("the side value {side} is not 1, 2 or 3"));
+    }
+    let limit = if is(kind, KIND_KEY_POINT) {
+        key_point_limit(cluster, types, object, end, slots.extent)?
+    } else {
+        let depth = measure_slot(cluster, types, object, end, slots.extent, "depth")?;
+        if depth <= 0.0 {
+            return Err(format!("the depth {depth} is not positive"));
+        }
+        Limit::Amount(Dimension::Literal(
+            Length::new(depth * MM_PER_M).ok_or("the depth is out of range")?,
+        ))
+    };
+    Ok((side, limit))
+}
+
+/// The extent of an extruded surface, and whether its first direction is
+/// against the profile normal (§12.1).
+fn read_span(
+    cluster: &Cluster<'_>,
+    types: &TypeTable,
+    object: &Object<'_>,
+    end: usize,
+) -> Result<(Span<Length>, bool), String> {
+    let (side, limit) = read_direction(cluster, types, object, end, &FIRST_DIRECTION)?;
+    let stored = |after| slot(object, end, after).map(|id| id != 0);
+    let two = stored(SECOND_DIRECTION.kind)?
+        || stored(SECOND_DIRECTION.side)?
+        || stored(SECOND_DIRECTION.extent)?;
+    let span = if two {
+        let (other, start) = read_direction(cluster, types, object, end, &SECOND_DIRECTION)?;
+        if is(side, SIDE_BOTH) || is(other, SIDE_BOTH) || is(other, side) {
+            return Err(format!(
+                "the side values {side} and {other} of the two directions are not opposite"
+            ));
+        }
+        Span::Between {
+            start: Box::new(start),
+            end: Box::new(limit),
+        }
+    } else if !is(side, SIDE_BOTH) {
+        Span::Between {
+            start: Box::new(Limit::AtOrigin),
+            end: Box::new(limit),
+        }
+    } else if let Limit::Amount(amount) = limit {
+        // The stored depth is the total extent of both sides.
+        Span::Symmetric {
+            amount: Some(amount),
+            measure: Some(SymmetricMeasure::Total),
+            limit: None,
+        }
+    } else {
+        Span::Symmetric {
+            amount: None,
+            measure: None,
+            limit: Some(Box::new(limit)),
+        }
+    };
+    Ok((span, is(side, SIDE_AGAINST)))
+}
+
 /// The extrusion of a sketch into a sheet body of its own (§12.1).
 fn read_extrude(
     cluster: &Cluster<'_>,
@@ -100,43 +198,7 @@ fn read_extrude(
     end: usize,
     ir: &CadIr,
 ) -> Result<FeatureOperation, String> {
-    let double = |after, what| double_slot(cluster, types, object, end, after, what);
-    let kind = double(construction_extrude_slots::KIND, "extent kind")?;
-    if !is(kind, KIND_FINITE) {
-        return Err(format!("the extent kind {kind} of a surface is not 13"));
-    }
-    let side = double(construction_extrude_slots::SIDE, "side")?;
-    let against = is(side, SIDE_AGAINST);
-    let both = is(side, SIDE_BOTH);
-    if !against && !both && !is(side, SIDE_ALONG) {
-        return Err(format!("the side value {side} is not 1, 2 or 3"));
-    }
-    let depth = measure_slot(
-        cluster,
-        types,
-        object,
-        end,
-        construction_extrude_slots::DEPTH,
-        "depth",
-    )?;
-    if depth <= 0.0 {
-        return Err(format!("the depth {depth} is not positive"));
-    }
-    let amount =
-        Dimension::Literal(Length::new(depth * MM_PER_M).ok_or("the depth is out of range")?);
-    let span = if both {
-        // The stored depth is the total extent of both sides.
-        Span::Symmetric {
-            amount: Some(amount),
-            measure: Some(SymmetricMeasure::Total),
-            limit: None,
-        }
-    } else {
-        Span::Between {
-            start: Box::new(Limit::AtOrigin),
-            end: Box::new(Limit::Amount(amount)),
-        }
-    };
+    let (span, against) = read_span(cluster, types, object, end)?;
     let profile = slot(object, end, construction_extrude_slots::PROFILE)?;
     let sketch = stated_sketch(ir, &feature_id(object.id), profile, "surface")?;
     Ok(FeatureOperation::Extrude(Box::new(Extrude {
@@ -254,7 +316,7 @@ fn project_construction(
             read_extrude(cluster, types, &object, end, ir),
             SolidEdgeLossCode::FeatureConstructionExtrudeAssumed,
             SolidEdgeLossCode::FeatureConstructionExtrudeUnread,
-            "the extrusion is read as a sheet in a construction body of its own",
+            "the extruded surface is read with no draft and with open ends",
         ),
         INTERSECTION_FUNCTION => (
             read_intersection(cluster, types, earlier, &object, end),
@@ -274,6 +336,7 @@ fn project_construction(
     };
     match read {
         Ok(operation) => {
+            charge_key_point(&operation, entry.object, losses);
             feature.definition.operation = operation;
             losses.push(assumed.note(format!("feature object {:#x}: {assumption}", entry.object)));
         }
