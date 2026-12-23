@@ -17,8 +17,12 @@ use cadmpeg_ir::report::loss::LossNote;
 use cadmpeg_ir::scalar::Length;
 use std::collections::BTreeMap;
 
-fn function_end(bytes: &[u8]) -> Option<usize> {
-    let name = b"JMOffsetSurfaceAssocFunc\0";
+/// The function name of an offset surface.
+const OFFSET_FUNCTION: &[u8] = b"JMOffsetSurfaceAssocFunc\0";
+
+/// The offset after the only counted ASCII name `name` in `bytes`. The name
+/// and its count include the terminal zero byte.
+fn function_end(bytes: &[u8], name: &[u8]) -> Option<usize> {
     let mut ends = bytes
         .windows(name.len())
         .enumerate()
@@ -40,7 +44,7 @@ fn read_offset(
     types: &TypeTable,
     object: &Object<'_>,
     end: usize,
-) -> Result<FeatureOperation, String> {
+) -> Result<(FeatureOperation, bool), String> {
     let distance = measure_slot(
         cluster,
         types,
@@ -68,9 +72,9 @@ fn read_offset(
         )])
         .map_err(|_| "the offset selection is invalid")?,
     );
-    let (mut faces, _) = crate::proxy::face_selection(&proxy_object);
+    let (mut faces, complete) = crate::proxy::face_selection(&proxy_object);
     faces.native = native;
-    Ok(FeatureOperation::Offset(Box::new(Offset {
+    let operation = FeatureOperation::Offset(Box::new(Offset {
         sets: vec![OffsetSet { faces, distance }],
         result: OffsetResult::Copy(SheetOutput {
             solid: None,
@@ -80,7 +84,8 @@ fn read_offset(
         face_meeting: None,
         native_options: BTreeMap::new(),
         source_settings: BTreeMap::new(),
-    })))
+    }));
+    Ok((operation, complete))
 }
 
 pub(crate) fn project(
@@ -96,7 +101,7 @@ pub(crate) fn project(
         let Some(object) = cluster.object(entry.object) else {
             continue;
         };
-        let Some(end) = function_end(object.bytes) else {
+        let Some(end) = function_end(object.bytes, OFFSET_FUNCTION) else {
             continue;
         };
         let Some(feature) = ir
@@ -108,8 +113,11 @@ pub(crate) fn project(
             continue;
         };
         feature.unstated = Some(cadmpeg_ir::topology::Unstated::Members);
-        match read_offset(cluster, types, &object, end) {
-            Ok(operation) => feature.definition.operation = operation,
+        let complete = match read_offset(cluster, types, &object, end) {
+            Ok((operation, complete)) => {
+                feature.definition.operation = operation;
+                complete
+            }
             Err(reason) => {
                 losses.push(
                     SolidEdgeLossCode::FeatureConstructionOffsetUnread
@@ -117,8 +125,14 @@ pub(crate) fn project(
                 );
                 continue;
             }
-        }
-        losses.push(SolidEdgeLossCode::FeatureConstructionOffsetAssumed.note(format!("feature object {:#x}: the counted offset-surface function is read as a copy offset; the dimension is read along the selected surface normals; face membership and output closure are not resolved", entry.object)));
+        };
+        let unresolved = if complete {
+            feature.unstated = None;
+            "the output closure is"
+        } else {
+            "face membership and output closure are"
+        };
+        losses.push(SolidEdgeLossCode::FeatureConstructionOffsetAssumed.note(format!("feature object {:#x}: the counted offset-surface function is read as a copy offset; the dimension is read along the selected surface normals; {unresolved} not resolved", entry.object)));
     }
 }
 
@@ -181,6 +195,7 @@ mod tests {
         ))
         .unwrap();
         read_offset(&cluster, &types, &cluster.object(1).unwrap(), 8)
+            .map(|(operation, _)| operation)
     }
     #[test]
     fn offset_accepts_part_and_construction_sources() {
@@ -220,11 +235,11 @@ mod tests {
         let name = b"JMOffsetSurfaceAssocFunc\0";
         let mut bytes = 25_u32.to_le_bytes().to_vec();
         bytes.extend_from_slice(name);
-        assert_eq!(function_end(&bytes), Some(bytes.len()));
+        assert_eq!(function_end(&bytes, name), Some(bytes.len()));
         bytes[0] = 0;
-        assert_eq!(function_end(&bytes), None);
+        assert_eq!(function_end(&bytes, name), None);
         bytes[0] = 25;
         bytes.extend_from_within(..);
-        assert_eq!(function_end(&bytes), None);
+        assert_eq!(function_end(&bytes, name), None);
     }
 }
