@@ -181,6 +181,33 @@ fn rectangular_three_by_two_along_x_and_y() {
 }
 
 #[test]
+fn a_rectangular_pattern_of_one_row_has_no_second_run() {
+    let result = rectangular(
+        &XY,
+        [3, 1],
+        [0.010, 0.0],
+        [[0.005, 0.005, 0.025, 0.005], [0.005, 0.005, 0.005, 0.005]],
+    );
+    let pattern = pattern(&result);
+    assert_seed(pattern);
+    let PatternLayout::Linear(LinearLayout {
+        first,
+        second: None,
+        seed_only: None,
+    }) = &pattern.layout
+    else {
+        panic!("expected one linear run, found {:?}", pattern.layout);
+    };
+    assert!(near3(direction(&first.direction), [1.0, 0.0, 0.0]));
+    let (count, pitch) = length_run(&first.run);
+    assert_eq!(count, 3);
+    assert!(near(pitch, 10.0));
+    let mut ir = result.ir().clone();
+    ir.source = None;
+    assert!(cadmpeg_ir::validate::validate_neutral(&ir).unwrap().is_ok());
+}
+
+#[test]
 fn rectangular_four_by_two_through_a_turned_frame() {
     let result = rectangular(
         &TURNED,
@@ -624,6 +651,43 @@ fn a_smart_pattern_reads_its_seed_list_and_its_profile() {
         ir.source = None;
         assert!(cadmpeg_ir::validate::validate_neutral(&ir).unwrap().is_ok());
     }
+}
+
+#[test]
+fn a_smart_rectangular_pattern_of_one_row_has_no_second_run() {
+    let result = decode(crate::test_support::smart_pattern_document(
+        &PatternSpec {
+            frame: &XY,
+            seed: 0,
+            kind: 1,
+            counts: [5, 1],
+            steps: [0.012, 0.0],
+            geometry: &[
+                Member2d::Line([0.005, 0.005, 0.053, 0.005]),
+                Member2d::Line([0.005, 0.005, 0.005, 0.005]),
+            ],
+            guid: true,
+        },
+        &[10],
+    ));
+    let pattern = pattern(&result);
+    assert_seed(pattern);
+    let PatternLayout::Linear(LinearLayout {
+        first,
+        second: None,
+        seed_only: None,
+    }) = &pattern.layout
+    else {
+        panic!("expected one linear run, found {:?}", pattern.layout);
+    };
+    assert!(near3(direction(&first.direction), [1.0, 0.0, 0.0]));
+    let (count, pitch) = length_run(&first.run);
+    assert_eq!(count, 5);
+    assert!(near(pitch, 12.0));
+    assert_eq!(count_of(&result, "feature.pattern-occurrences-assumed"), 1);
+    let mut ir = result.ir().clone();
+    ir.source = None;
+    assert!(cadmpeg_ir::validate::validate_neutral(&ir).unwrap().is_ok());
 }
 
 #[test]
