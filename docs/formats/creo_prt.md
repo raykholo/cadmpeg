@@ -5250,10 +5250,12 @@ positional `local_sys` chunk follows the compound close of the row. That chunk
 has the layout of a visible positional plane local system and supplies the
 normal and offset. Such a section is placed when one section of the blend has a
 frame, both sections state the same two type-`5` reference planes with the same
-flips, and both planes are datum planes that are normal to the sketch plane and
+flips, both store the same section flip and reference flip, and both planes are datum planes that are normal to the sketch plane and
 hold the first origin. The origin is the meet of the three planes. The in-plane
 axes are those of the placed section, with the loss
-`feature.blend-section-axes-inferred`.
+`feature.blend-section-axes-inferred`. The `plane_flip` of the two sections is
+not compared: a later section can store a set flip where the placed section
+stores `f6`.
 The rotational row's `param_choice_ptr` body begins after
 `83 df f6 e3` and stores the choices in the labelled prototype order. The
 `angle_choice` lane contains a termination-mode bit mask. For this lane,

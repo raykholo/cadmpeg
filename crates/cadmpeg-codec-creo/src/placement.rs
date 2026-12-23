@@ -1454,9 +1454,15 @@ fn later_blend_section(
     sketch_planes: &[PlaneLocalSystem],
 ) -> Option<FeatureSectionTransform> {
     let section = definition.section_3d.as_ref()?;
+    let first_section = first_definition.section_3d.as_ref()?;
     let references = surface_reference_set(section)?;
+    // The axes of the first section apply only under the same orientation
+    // flags. The sketch plane flip is not compared: the later section of a
+    // blend stores a set flip where the first stores none.
     (references.len() == 2
-        && surface_reference_set(first_definition.section_3d.as_ref()?)? == references)
+        && surface_reference_set(first_section)? == references
+        && section.orientation.section_flip == first_section.orientation.section_flip
+        && section.orientation.reference_flip == first_section.orientation.reference_flip)
         .then_some(())?;
     let sketch_id = section.sketch_plane_entity_id?;
     let frame = exactly_one(

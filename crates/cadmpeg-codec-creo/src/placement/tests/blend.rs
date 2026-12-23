@@ -84,6 +84,21 @@ fn later_blend_section_takes_the_stored_plane_and_the_first_axes() {
     assert_eq!(placed[1].feature_id, None);
     assert!(placed[1].axes_inferred);
 
+    for orientation in [
+        FeatureSectionOrientation {
+            section_flip: Some(BinaryFlag::Set),
+            ..FeatureSectionOrientation::default()
+        },
+        FeatureSectionOrientation {
+            reference_flip: Some(BinaryFlag::Set),
+            ..FeatureSectionOrientation::default()
+        },
+    ] {
+        let mut turned = blend_section(43, 200, [2, 6]);
+        turned.section_3d.as_mut().expect("section").orientation = orientation;
+        assert_eq!(place(turned, planes, true).len(), 1);
+    }
+
     assert_eq!(place(blend_section(43, 200, [2, 4]), planes, true).len(), 1);
     assert_eq!(place(blend_section(43, 200, [2, 6]), &[], true).len(), 1);
     assert_eq!(

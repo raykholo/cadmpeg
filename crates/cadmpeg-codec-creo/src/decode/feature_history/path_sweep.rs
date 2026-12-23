@@ -139,6 +139,20 @@ fn connected_run(curves: &[(u32, [u32; 2])]) -> Option<Vec<u32>> {
     unused.is_empty().then_some(run)
 }
 
+/// The sections of a blend: the feature owns exactly two section definitions,
+/// and each of them resolves. A blend with more sections is not cut to two.
+fn blend_sections<T>(
+    definitions: &[FeatureDefinition],
+    feature_id: u32,
+    resolve: impl Fn(&FeatureDefinition) -> Option<T>,
+) -> Option<Vec<T>> {
+    let owned = owned_sections(definitions, feature_id);
+    if owned.len() != BLEND_SECTIONS {
+        return None;
+    }
+    owned.into_iter().map(resolve).collect()
+}
+
 /// The section that the one curve chain of the sweep's reference list names.
 ///
 /// The list states the curves that the sweep refers to and the name of their
@@ -194,12 +208,11 @@ pub(super) fn path_sweep_operation(
         BLEND_FORM => {
             let recipe = (class == SchemaClass::Protrusion).then_some(BLEND_PROTRUSION_RECIPE);
             let witnessed = name_record_witness(records, feature_id, class, recipe)?;
-            let sections = owned_sections(&scan.features.definitions, feature_id)
-                .into_iter()
-                .filter_map(|definition| model_sketch_id(scan, definition))
-                .filter(|sketch| source_carriers.section(sketch).is_some())
-                .collect::<Vec<SketchId>>();
-            (sections.len() == BLEND_SECTIONS).then_some(Operation::Blend(Blend {
+            let sections = blend_sections(&scan.features.definitions, feature_id, |definition| {
+                model_sketch_id(scan, definition)
+                    .filter(|sketch| source_carriers.section(sketch).is_some())
+            })?;
+            Some(Operation::Blend(Blend {
                 sections,
                 effect,
                 solid: None,
@@ -212,7 +225,7 @@ pub(super) fn path_sweep_operation(
 
 #[cfg(test)]
 mod tests {
-    use super::{connected_run, name_record_witness, path_section};
+    use super::{blend_sections, connected_run, name_record_witness, path_section};
     use crate::feature::definitions::{DefinitionIdentity, FeatureDefinition};
     use crate::feature::operations::{CurveChainReference, FeatureNameRecord};
     use crate::feature::schema::SchemaClass;
@@ -283,6 +296,26 @@ mod tests {
         // No recipe name is known for this form, so any record refuses it.
         assert_eq!(
             name_record_witness(&[sweep], 7, SchemaClass::Protrusion, None),
+            None
+        );
+    }
+
+    #[test]
+    fn a_blend_needs_exactly_two_owned_sections_that_both_resolve() {
+        let definitions = [
+            definition(1, 7, "First"),
+            definition(2, 7, "Second"),
+            definition(3, 7, "Third"),
+        ];
+        let id = |definition: &FeatureDefinition| Some(definition.identity.id());
+        let two = blend_sections(definitions.get(..2).expect("two"), 7, id);
+        assert_eq!(two, Some(vec![1, 2]));
+        // A third section that does not resolve still counts.
+        let resolved =
+            |definition: &FeatureDefinition| id(definition).filter(|identifier| *identifier < 3);
+        assert_eq!(blend_sections(&definitions, 7, resolved), None);
+        assert_eq!(
+            blend_sections(definitions.get(1..).expect("two"), 7, resolved),
             None
         );
     }
