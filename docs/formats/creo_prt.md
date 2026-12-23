@@ -6095,7 +6095,16 @@ wall thickness; its absolute value is the thickness in model length units.
 Repeated thickness dimensions must agree in signed value. An unread, zero,
 or conflicting value leaves thickness unread. Other owners and dimension
 types do not supply wall thickness. The signed value is retained separately
-from the positive IR thickness, and the material side remains unread (DE-46).
+from the positive IR thickness.
+
+No field is known to name the material side (DE-46). The wall's own caps supply
+it. The caps are the plane rows that the wall owns and that are parallel to its
+section. When one cap is on the section plane and one is a thickness from it
+along the section normal, the material is along the normal; when that cap is a
+thickness against the normal, the material is against it. The reading reports
+`creo/feature.wall-side-inferred`. An unread plane row of the wall, a missing
+cap, caps on both sides, or a parallel plane at another distance leaves the side
+unread and reports `creo/feature.wall-operands-unresolved`.
 
 ### Flange wall form
 
