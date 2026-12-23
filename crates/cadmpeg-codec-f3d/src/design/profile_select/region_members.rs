@@ -223,7 +223,7 @@ fn resolve_with_bridge(
     };
     let crossing_runs_assumed = selected.crossing_runs_assumed();
     if !allow_assumptions
-        && ((selected.assumptions.coincident && !selected.identity_unique)
+        && (selected.assumptions.coincident_direction
             || selected.assumptions.island_absence
             || selected.assumptions.coincident_circle_piece
             || crossing_runs_assumed)
@@ -238,7 +238,9 @@ fn resolve_with_bridge(
         if crossing_runs_assumed {
             resolution.profile_work.note_crossing_runs_assumed();
         }
-        if selected.assumptions.coincident && (allow_assumptions || !selected.identity_unique) {
+        if selected.assumptions.coincident
+            && (allow_assumptions || selected.assumptions.coincident_direction)
+        {
             resolution.profile_work.note_coincident_direction_assumed();
         }
         if selected.assumptions.island_absence {
@@ -341,7 +343,7 @@ fn resolve_atomic_regions(
             };
             let crossing_runs = selected.crossing_runs_assumed();
             if !allow_assumptions
-                && ((selected.assumptions.coincident && !selected.identity_unique)
+                && (selected.assumptions.coincident_direction
                     || selected.assumptions.island_absence
                     || selected.assumptions.coincident_circle_piece
                     || crossing_runs)
@@ -355,8 +357,8 @@ fn resolve_atomic_regions(
                 return Ok(None);
             };
             crossing_runs_assumed |= crossing_runs;
-            coincident_assumed |=
-                selected.assumptions.coincident && (allow_assumptions || !selected.identity_unique);
+            coincident_assumed |= selected.assumptions.coincident
+                && (allow_assumptions || selected.assumptions.coincident_direction);
             island_absence_assumed |= selected.assumptions.island_absence;
             coincident_circle_assumed |= selected.assumptions.coincident_circle_piece;
             joined_rings |= selected.joined_rings != 0;
