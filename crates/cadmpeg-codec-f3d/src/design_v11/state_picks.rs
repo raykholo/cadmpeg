@@ -4585,8 +4585,9 @@ impl FeatureWalker<'_, '_> {
     }
 
     /// Settles a selection whose anchor names a state that the document does
-    /// not store. Where each pick is a body browser node that binds its body
-    /// in the state after one creating feature, the selection is pinned to
+    /// not store. Where each pick is a body browser node of one creating
+    /// feature whose body no assumption chooses in the entering state, or
+    /// that binds in the state after that feature, the selection is pinned to
     /// that state and its picks resolve there. Any other selection states no
     /// resolved entity.
     fn unstored_selection<O: MemberOrder>(&mut self, at: &str, selection: &mut Selection<O>) {
@@ -4655,14 +4656,21 @@ impl FeatureWalker<'_, '_> {
                 self.scope_record_index,
                 u32::try_from(value).ok()?,
             ))?;
-            let after = tail.after.as_ref()?;
+            if tail.after.is_none() && tail.assumed {
+                return None;
+            }
+            let after = &tail.creator;
             if !self.states.precedes(after, self.feature) {
                 return None;
             }
             if creator.is_some_and(|creator| creator != after) {
                 return None;
             }
-            self.resolve_tail(&[], tail)?;
+            let stored = self.states.anchored_states(
+                self.feature,
+                &Anchor::Pinned(Position::After(Member::Feature(after.clone()))),
+            );
+            self.resolve_tail(&stored, tail)?;
             creator = Some(after);
         }
         creator.cloned()

@@ -28,6 +28,8 @@ pub(super) struct TailSlot {
     /// The feature after which the body is read. `None` reads the entering
     /// state of the consuming feature.
     pub(super) after: Option<FeatureId>,
+    /// The feature of the creating scope.
+    pub(super) creator: FeatureId,
     /// The ASM history that holds the slot.
     pub(super) history: String,
 }
@@ -364,6 +366,7 @@ fn node_slot(
                 .then_some((history, prev_idx))
         });
     let fallback = entering.is_none() && scope.history_state_id().is_some();
+    let creator_feature = crate::record_ids::neutral_feature_id(creator);
     let (history, previous_idx, after) = if let Some((history, prev_idx)) = entering {
         (history, Some(prev_idx), None)
     } else {
@@ -392,11 +395,7 @@ fn node_slot(
         let (Some(held), None) = (histories.next(), histories.next()) else {
             return None;
         };
-        (
-            held,
-            None,
-            Some(crate::record_ids::neutral_feature_id(creator)),
-        )
+        (held, None, Some(creator_feature.clone()))
     };
     let state_idx = history.unique_state(creator_state)?;
     let inserted = history.states[state_idx].inserted.as_slice();
@@ -442,6 +441,7 @@ fn node_slot(
         slot,
         assumed: assumed || fallback,
         after,
+        creator: creator_feature,
         history: history.id.clone(),
     })
 }
