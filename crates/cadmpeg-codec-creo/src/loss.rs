@@ -250,6 +250,8 @@ pub(crate) enum CreoLossCode {
     FeatureChamferDistanceAssumed,
     /// The stored axis sign of a compact simple hole is read as its drilling direction.
     FeatureHoleDirectionAssumed,
+    /// A partial revolve's axis and rotation sense follow its generated faces.
+    FeatureRevolveSenseInferred,
     /// Shell wall direction follows linked planar surface offsets.
     FeatureShellDirectionInferred,
     /// A sweep profile circle is the only source of the sweep table that the
@@ -474,6 +476,7 @@ impl CreoLossCode {
             Self::FeatureRecognizedIncomplete => "feature.recognized-incomplete",
             Self::FeatureChamferDistanceAssumed => "feature.chamfer-distance-assumed",
             Self::FeatureHoleDirectionAssumed => "feature.hole-direction-assumed",
+            Self::FeatureRevolveSenseInferred => "feature.revolve-sense-inferred",
             Self::FeatureShellDirectionInferred => "feature.shell-direction-inferred",
             Self::FeatureSweepProfileInferred => "feature.sweep-profile-inferred",
             Self::FeatureShellRemovedFaceAssumed => "feature.shell-removed-face-assumed",
@@ -636,6 +639,7 @@ impl CreoLossCode {
             | Self::FeatureRecognizedIncomplete
             | Self::FeatureChamferDistanceAssumed
             | Self::FeatureHoleDirectionAssumed
+            | Self::FeatureRevolveSenseInferred
             | Self::FeatureShellDirectionInferred
             | Self::FeatureSweepProfileInferred
             | Self::FeatureShellRemovedFaceAssumed
@@ -800,6 +804,7 @@ impl CreoLossCode {
             | Self::FeatureRecognizedIncomplete
             | Self::FeatureChamferDistanceAssumed
             | Self::FeatureHoleDirectionAssumed
+            | Self::FeatureRevolveSenseInferred
             | Self::FeatureShellDirectionInferred
             | Self::FeatureSweepProfileInferred
             | Self::FeatureShellRemovedFaceAssumed
@@ -1017,6 +1022,7 @@ mod tests {
                 "feature.recognized-incomplete",
                 "feature.chamfer-distance-assumed",
                 "feature.hole-direction-assumed",
+                "feature.revolve-sense-inferred",
                 "feature.shell-direction-inferred",
                 "feature.sweep-profile-inferred",
                 "feature.shell-removed-face-assumed",
@@ -1110,6 +1116,14 @@ mod tests {
         assert_eq!(
             super::CreoLossCode::FeatureHoleDirectionAssumed.code(),
             "feature.hole-direction-assumed"
+        );
+    }
+
+    #[test]
+    fn revolve_sense_loss_has_a_stable_code() {
+        assert_eq!(
+            super::CreoLossCode::FeatureRevolveSenseInferred.code(),
+            "feature.revolve-sense-inferred"
         );
     }
 
