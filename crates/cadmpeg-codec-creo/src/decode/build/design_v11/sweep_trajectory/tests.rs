@@ -210,12 +210,12 @@ fn every_side_face_needs_a_carrier_about_the_spline() {
     }
 }
 
-fn item<T: serde::de::DeserializeOwned>(value: Value) -> T {
+fn item<T: serde::de::DeserializeOwned>(value: &Value) -> T {
     serde_json::from_str(&value.to_string()).expect("record")
 }
 
 fn sweep_id() -> FeatureId {
-    item(json!("creo:model:feature#7"))
+    item(&json!("creo:model:feature#7"))
 }
 
 /// A model whose timeline is one sweep with an unread path.
@@ -249,7 +249,7 @@ fn model() -> CadIr {
         .push(super::super::feature(sweep_id(), operation, None));
     ir.design.containers.push(Container::Ordered {
         name: None,
-        id: item::<ContainerId>(json!("creo:model:timeline#root")),
+        id: item::<ContainerId>(&json!("creo:model:timeline#root")),
         kind: OrderedKind::Timeline,
         members: vec![Member::Feature(sweep_id())],
         folders: Vec::new(),
@@ -293,7 +293,7 @@ fn the_path_is_a_spatial_sketch_before_the_sweep() {
 }
 
 fn circle_sketch(ir: &mut CadIr, radius: f64) {
-    let sketch: Sketch = item(json!({
+    let sketch: Sketch = item(&json!({
         "id": "creo:model:sketch#1",
         "owner": "creo:model:feature#7",
         "plane": {"kind": "placed",
@@ -304,7 +304,7 @@ fn circle_sketch(ir: &mut CadIr, radius: f64) {
         "loops": [], "native_options": {}, "source_settings": {},
     }));
     ir.design.sketch_entities.push(SketchEntity {
-        id: item(json!("creo:model:sketch_entity#1")),
+        id: item(&json!("creo:model:sketch_entity#1")),
         sketch: sketch.id.clone(),
         definition: EntityDefinition::Free(PlanarCurve::Circle {
             center: FinitePoint2::new(Point2::new(2.0, 0.0)).expect("center"),
@@ -360,7 +360,7 @@ fn another_section_is_not_placed() {
     let mut two_curves = model();
     circle_sketch(&mut two_curves, 1.0);
     let mut second = two_curves.design.sketch_entities[0].clone();
-    second.id = item(json!("creo:model:sketch_entity#2"));
+    second.id = item(&json!("creo:model:sketch_entity#2"));
     two_curves.design.sketch_entities.push(second);
     assert!(!placed(&mut two_curves));
     assert!(!placed(&mut model()));
