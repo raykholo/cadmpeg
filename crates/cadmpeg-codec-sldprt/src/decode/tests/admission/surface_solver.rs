@@ -266,3 +266,86 @@ fn intersection_charts_with_numeric_and_null_errors_report_separately() {
         ]
     );
 }
+
+/// The edge from the origin to (1, 0, 0) metres on the closed intersection
+/// chart through `points`, or on a TRIMMED_CURVE of that chart between
+/// `trim`: its curve's id, whether that curve states a construction, and its
+/// range.
+fn closed_chart_edge(points: &[[f64; 3]], trim: Option<[f64; 2]>) -> (String, bool, [f64; 2]) {
+    use crate::test_support::parasolid::{triangle_line, triangle_sheet, Triangle};
+    let origin = [0.0; 3];
+    let carrier = if trim.is_some() { 192 } else { 190 };
+    let mut nodes = triangle_sheet(&[Triangle::at(10, origin)
+        .on_surface(200)
+        .with_curves([70, carrier, 72])]);
+    triangle_line(&mut nodes, 10, origin, 0);
+    triangle_line(&mut nodes, 10, origin, 2);
+    nodes
+        .plane(200, origin, [0.0, 0.0, 1.0], [1.0, 0.0, 0.0])
+        .plane(180, origin, [0.0, 1.0, 0.0], [1.0, 0.0, 0.0])
+        .intersection(190, [180, 200], 194, (195, 196))
+        .chart(194, (0.0, 1.0), 0.001, points)
+        .limit(195, b'L', points[0])
+        .limit(196, b'L', points[0]);
+    if let Some(parameters) = trim {
+        nodes.trimmed_curve(192, 190, [origin, [1.0, 0.0, 0.0]], parameters);
+    }
+    let decoded = decode_service(crate::test_support::container::sldprt_with_body(
+        &nodes.stream_body(),
+    ));
+    let geometry = &decoded.ir().geometry;
+    let edge = geometry
+        .edges
+        .iter()
+        .find(|edge| edge.id.as_str().ends_with("edge#41"))
+        .expect("edge on the chart");
+    let curve = geometry
+        .curves
+        .iter()
+        .find(|curve| edge.curve() == Some(&curve.id))
+        .expect("edge curve");
+    (
+        curve.id.as_str().to_owned(),
+        curve.geometry.procedural_construction().is_some(),
+        edge.param_range().expect("edge range").get(),
+    )
+}
+
+/// A closed chart that starts in the middle of the edge and runs along it.
+/// The edge starts after the sides 0.5, √2, and 1 and is 1 long.
+const CHART_THROUGH_EDGE: [[f64; 3]; 5] = [
+    [0.5, 0.0, 0.0],
+    [1.0, 0.0, 0.0],
+    [0.0, 1.0, 0.0],
+    [0.0, 0.0, 0.0],
+    [0.5, 0.0, 0.0],
+];
+const EDGE_START_ON_CHART: f64 = 1.5 + std::f64::consts::SQRT_2;
+
+#[test]
+fn an_edge_through_the_closure_point_of_its_chart_takes_its_own_curve() {
+    let trim = [EDGE_START_ON_CHART, EDGE_START_ON_CHART + 1.0];
+    for trim in [None, Some(trim)] {
+        let (curve, intersection, [start, end]) = closed_chart_edge(&CHART_THROUGH_EDGE, trim);
+        assert!(!curve.contains(":intersection-crv#"), "{curve}");
+        assert!(intersection, "{curve} keeps the chart's supports");
+        assert!((start - EDGE_START_ON_CHART).abs() < 1.0e-6, "{start}");
+        assert!((end - EDGE_START_ON_CHART - 1.0).abs() < 1.0e-6, "{end}");
+    }
+}
+
+#[test]
+fn an_edge_that_keeps_clear_of_the_closure_point_stays_on_its_chart() {
+    // The chart starts on the third side of the triangle.
+    let points = [
+        [0.0, 0.5, 0.0],
+        [0.0, 0.0, 0.0],
+        [1.0, 0.0, 0.0],
+        [0.0, 1.0, 0.0],
+        [0.0, 0.5, 0.0],
+    ];
+    let (curve, _, [start, end]) = closed_chart_edge(&points, None);
+    assert!(curve.contains(":intersection-crv#"), "{curve}");
+    assert!((start - 0.5).abs() < 1.0e-6, "{start}");
+    assert!((end - 1.5).abs() < 1.0e-6, "{end}");
+}

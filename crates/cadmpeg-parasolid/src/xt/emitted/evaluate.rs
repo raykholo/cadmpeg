@@ -139,6 +139,38 @@ pub fn nurbs_surface_parameter_near_point(
     )
 }
 
+/// The parameters at which one B-spline surface passes within `tolerance` of
+/// `point`, else the parameters the unseeded
+/// [`nurbs_surface_parameter_near_point`] gives.
+///
+/// The unseeded search descends from a fixed parameter grid. On a surface
+/// whose turns lie closer together than the grid resolves, it can stop on
+/// another turn than the one `point` lies on, so a miss is searched again over
+/// every patch.
+///
+/// # Errors
+///
+/// Propagates the evaluator's resource refusal.
+pub(crate) fn nurbs_surface_parameter_on_surface(
+    ctx: &DecodeContext<'_>,
+    surface: &cadmpeg_ir::geometry::nurbs::NurbsSurface,
+    point: cadmpeg_ir::math::Point3,
+    tolerance: f64,
+) -> Result<Option<cadmpeg_ir::units::FinitePoint2>, CodecError> {
+    let near = nurbs_surface_parameter_near_point(ctx, surface, point, None)?;
+    if let Some(parameters) = near {
+        if nurbs_surface_point(ctx, surface, parameters.u, parameters.v)?
+            .is_some_and(|image| image.get().distance(point) <= tolerance)
+        {
+            return Ok(near);
+        }
+    }
+    let on_surface = cadmpeg_ir::eval::nurbs_surface_parameter_within_tolerance(
+        ctx, surface, point, None, tolerance,
+    )?;
+    Ok(on_surface.or(near))
+}
+
 /// The parameters [`nurbs_surface_parameter_near_point`] gives for `point`
 /// and the point [`nurbs_surface_point`] gives there. Where the decode on
 /// this thread holds an inverse cache, both are cached together without

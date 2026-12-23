@@ -1548,6 +1548,14 @@ pub(crate) fn emit_topology(
             nurbs_range_job,
         });
     }
+    let edge_positions: Lookup<u32, usize> = if range_jobs.is_empty() {
+        Lookup::default()
+    } else {
+        graph
+            .of_kind(NodeKind::Edge)
+            .map(|node| (node.xmt(), node.pos()))
+            .collect()
+    };
     let workers = topology_workers.max(1);
     let precomputed_ranges: Vec<Option<([f64; 2], bool)>> = if workers > 1 && range_jobs.len() >= 4
     {
@@ -1572,7 +1580,7 @@ pub(crate) fn emit_topology(
     for PreparedEdge {
         xmt,
         id,
-        curve,
+        mut curve,
         mut param_range,
         mut start,
         mut end,
@@ -1582,6 +1590,8 @@ pub(crate) fn emit_topology(
         nurbs_range_job,
     } in prepared_edges
     {
+        // The chart whose fit tolerance bounds the edge's curve.
+        let chart = curve.clone();
         if param_range.is_none() {
             let derived = if let Some(job_idx) = nurbs_range_job {
                 if let Some(&cached) = precomputed_ranges.get(job_idx) {
@@ -1614,6 +1624,48 @@ pub(crate) fn emit_topology(
                         .and_then(|carrier| curve_cache_tolerances.get(carrier).copied()),
                 )?
             };
+            let crossed_chart = derived.and_then(|(range, _)| {
+                let index = curve_indices.get(curve.as_ref()?).copied()?;
+                let Some(SolvedCurveGeometry::Nurbs(nurbs)) =
+                    ir.geometry.curves[index].geometry.solved()
+                else {
+                    return None;
+                };
+                let [_, high] = cadmpeg_ir::eval::nurbs_curve_parameter_domain(nurbs)?.endpoints();
+                (super::emitted::project::closed_degree_one_chart(nurbs) && range[1] > high)
+                    .then_some((index, range))
+            });
+            let mut derived = derived;
+            if let Some((index, range)) = crossed_chart {
+                let ends = [&start, &end].map(|vertex| vertex_positions.get(vertex).copied());
+                let sub_chart = match (&curve, ends) {
+                    (Some(source), [Some((first, _)), Some((last, _))]) => {
+                        emit_chart_through_closure(
+                            ir,
+                            annotations,
+                            &mut procedural_admission,
+                            &ClosureCrossing {
+                                scope: &scope,
+                                host,
+                                source_stream,
+                                edge_xmt: xmt,
+                                edge_pos: edge_positions.get(&xmt).copied().unwrap_or_default(),
+                                chart: index,
+                                range,
+                                ends: [first, last],
+                                fit_tolerance: curve_cache_tolerances.get(source).copied(),
+                            },
+                        )?
+                    }
+                    _ => None,
+                };
+                if let Some(sub_chart) = sub_chart {
+                    curve_indices.insert(sub_chart.clone(), ir.geometry.curves.len() - 1);
+                    curve = Some(sub_chart);
+                } else {
+                    derived = None;
+                }
+            }
             if let Some((range, reverse_edge)) = derived {
                 param_range = Some(range);
                 annotations.derived(&id, "carrier.param_range")?;
@@ -1643,7 +1695,7 @@ pub(crate) fn emit_topology(
                 against_source = !against_source;
             }
         }
-        if let Some(fit_tolerance) = curve
+        if let Some(fit_tolerance) = chart
             .as_ref()
             .filter(|_| host.chart_edge_tolerance)
             .and_then(|carrier| chart_fit_tolerances.get(carrier).copied())
@@ -3306,6 +3358,148 @@ fn synthesize_closed_edge_vertex(
     Ok(vertex)
 }
 
+/// One EDGE that runs through the closure point of its closed chart.
+struct ClosureCrossing<'inputs> {
+    scope: &'inputs XtIdScope,
+    host: &'inputs XtProjectionHost<'inputs>,
+    source_stream: &'inputs StreamHandle,
+    edge_xmt: u32,
+    edge_pos: usize,
+    /// Position of the chart's curve in the curve arena.
+    chart: usize,
+    /// The edge's range; it ends above the chart's domain.
+    range: [f64; 2],
+    ends: [Point3; 2],
+    fit_tolerance: Option<f64>,
+}
+
+/// Append the open curve that an EDGE takes from its closed chart through the
+/// chart's closure point. Its construction is the intersection of the chart's
+/// two supports over the edge's range; the support pcurves belong to the
+/// chart's own domain and stay with the chart. `None` appends nothing.
+///
+/// # Errors
+///
+/// Propagates the refusal of an identity or of a shared constructor.
+fn emit_chart_through_closure(
+    ir: &mut CadIr,
+    annotations: &mut AnnotationBuilder,
+    procedural_admission: &mut cadmpeg_ir::document::procedural::ProceduralAdmission,
+    crossing: &ClosureCrossing<'_>,
+) -> Result<Option<CurveId>, CodecError> {
+    let source = &ir.geometry.curves[crossing.chart];
+    let Some(SolvedCurveGeometry::Nurbs(chart)) = source.geometry.solved() else {
+        return Ok(None);
+    };
+    let Some(sub_chart) = super::emitted::carrier::chart_through_closure(
+        chart,
+        crossing.range,
+        crossing.ends,
+        crossing.fit_tolerance.unwrap_or_default(),
+    ) else {
+        return Ok(None);
+    };
+    let supports = source
+        .geometry
+        .procedural_construction()
+        .and_then(|construction| {
+            ir.geometry
+                .procedural_curves
+                .iter()
+                .find(|procedural| &procedural.id == construction)
+        })
+        .cloned();
+    let source_object = source.source_object.clone();
+    let host = crossing.host;
+    let id: CurveId = crossing.scope.id_from_display_kind(
+        host.profiles
+            .identity
+            .kind(XtIdentityKind::EdgeParametricCurve),
+        crossing.edge_xmt,
+    )?;
+    let pos = cadmpeg_core::decode::u64_from_index(crossing.edge_pos);
+    let label = host
+        .profiles
+        .annotation
+        .label(XtAnnotationSite::Intersection);
+    annotations.note(&id, crossing.source_stream, pos, Some(label));
+    write_fields(
+        annotations,
+        host.projection,
+        XtProjectionSite::IntersectionCurve,
+        &id,
+    )?;
+    ir.geometry.curves.push(Curve {
+        parameter_range: None,
+        id: id.clone(),
+        geometry: CurveGeometry::Solved(SolvedCurveGeometry::Nurbs(sub_chart)),
+        source_object,
+    });
+    let Some(definition) = supports
+        .as_ref()
+        .map(|source| intersection_over_range(source, crossing.range))
+        .transpose()?
+        .flatten()
+    else {
+        return Ok(Some(id));
+    };
+    let construction: ProceduralCurveId = crossing.scope.id_from_display_kind(
+        host.profiles
+            .identity
+            .kind(XtIdentityKind::EdgeParametricConstruction),
+        crossing.edge_xmt,
+    )?;
+    let attached = procedural_admission.add_curve(
+        &mut ir.geometry,
+        &id,
+        ProceduralCurve::new(construction.clone(), definition),
+    )?;
+    if attached.is_ok() {
+        annotations.note(&construction, crossing.source_stream, pos, Some(label));
+        write_fields(
+            annotations,
+            host.projection,
+            XtProjectionSite::IntersectionConstruction,
+            &construction,
+        )?;
+    }
+    Ok(Some(id))
+}
+
+/// The intersection of the two supports of `source` over `range`, with the
+/// fit tolerance of its solved cache and no support pcurves. `None` when
+/// `source` is not an intersection.
+///
+/// # Errors
+///
+/// Propagates the refusal of a shared constructor.
+pub(crate) fn intersection_over_range(
+    source: &ProceduralCurve,
+    range: [f64; 2],
+) -> Result<Option<ProceduralCurveDefinition>, CodecError> {
+    let ProceduralCurveDefinition::Intersection { context, .. } = source.definition() else {
+        return Ok(None);
+    };
+    let sides = context.sides().each_ref().map(|side| IntcurveSupportSide {
+        surface: side.surface.clone(),
+        pcurve: None,
+    });
+    let mut definition = ProceduralCurveDefinition::Intersection {
+        context: IntcurveSupportContext::without_discontinuities(sides, range)
+            .map_err(CodecError::malformed)?,
+        asm: None,
+        cache: None,
+    };
+    if let Some(tolerance) = source.cache_fit_tolerance() {
+        definition
+            .set_legacy_cache(cadmpeg_ir::geometry::legacy_cache::LegacyCache::new(
+                tolerance,
+            ))
+            .map_err(CodecError::malformed)?;
+    }
+    Ok(Some(definition))
+}
+
 /// The interval of an edge with no stated range, from its vertices, and
 /// whether the edge runs against its curve.
 ///
@@ -3314,7 +3508,9 @@ fn synthesize_closed_edge_vertex(
 /// its tolerance, or the linear resolution, of the carrier. A non-periodic
 /// NURBS edge spans the unique curve parameters of its two vertices, else the
 /// nearest parameters within the larger of the vertex
-/// tolerances and the curve's cache fit tolerance.
+/// tolerances and the curve's cache fit tolerance. On a closed degree-one
+/// chart the edge keeps its stored direction, and a range that passes through
+/// the closure point ends above the chart's domain.
 ///
 /// # Errors
 ///
@@ -3328,7 +3524,8 @@ fn vertex_range_nurbs(
 ) -> Result<Option<([f64; 2], bool)>, CodecError> {
     use super::emitted::carrier::LINEAR_RESOLUTION_MM;
     use super::emitted::project::{
-        nurbs_parameter_at_point, nurbs_vertex_range_ref, InverseResolution,
+        closed_degree_one_chart, nurbs_parameter_at_point, nurbs_vertex_range_ref,
+        InverseResolution,
     };
     if nurbs.periodic() {
         return Ok(None);
@@ -3337,6 +3534,13 @@ fn vertex_range_nurbs(
         nurbs_parameter_at_point(ctx, nurbs, start)?,
         nurbs_parameter_at_point(ctx, nurbs, end)?,
     ) {
+        if closed_degree_one_chart(nurbs) {
+            return Ok(cadmpeg_ir::eval::nurbs_curve_parameter_domain(nurbs)
+                .and_then(|domain| {
+                    super::emitted::carrier::closed_curve_range(domain.endpoints(), [first, last])
+                })
+                .map(|range| (range, false)));
+        }
         return Ok(match first.partial_cmp(&last) {
             Some(std::cmp::Ordering::Less) => Some(([first, last], false)),
             Some(std::cmp::Ordering::Greater) => Some(([last, first], true)),

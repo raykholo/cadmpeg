@@ -115,7 +115,7 @@ fn extended_nurbs_isocurve_axis_candidate(
                     .chain(std::iter::once(point.get())),
             );
             if let Some(parameters) =
-                evaluate::nurbs_surface_parameter_near_point(ctx, surface, point.get(), None)?
+                evaluate::nurbs_surface_parameter_on_surface(ctx, surface, point.get(), tolerance)?
             {
                 let mapped =
                     evaluate::nurbs_surface_point(ctx, surface, parameters.u, parameters.v)?;
@@ -378,7 +378,7 @@ fn nurbs_edge_endpoints_on_surface(
     let tolerance = endpoints.tolerance;
     let project = |point| -> Result<bool, cadmpeg_core::CodecError> {
         let Some(parameters) =
-            evaluate::nurbs_surface_parameter_near_point(ctx, surface, point, None)?
+            evaluate::nurbs_surface_parameter_on_surface(ctx, surface, point, tolerance)?
         else {
             return Ok(false);
         };
@@ -469,17 +469,6 @@ fn nurbs_pole_parameters(
     point: cadmpeg_ir::math::Point3,
     seed: Option<cadmpeg_ir::math::Point2>,
 ) -> Result<Option<cadmpeg_ir::math::Point2>, cadmpeg_core::CodecError> {
-    let unseeded = |ctx| {
-        evaluate::nurbs_surface_parameter_near_point(ctx, surface, point, None)
-            .map(|parameters| parameters.map(cadmpeg_ir::units::FinitePoint2::get))
-    };
-    let Some(seed) = seed else {
-        return unseeded(ctx);
-    };
-    let miss = |parameters: cadmpeg_ir::math::Point2| {
-        evaluate::nurbs_surface_point(ctx, surface, parameters.u, parameters.v)
-            .map(|mapped| mapped.map(|mapped| Point3::distance(point, mapped.get())))
-    };
     let tolerance = super::super::looser_tolerance(
         super::super::inverse_coordinate_tolerance(
             super::admitted_surface_poles(surface)
@@ -488,6 +477,18 @@ fn nurbs_pole_parameters(
         ),
         NURBS_ENDPOINT_TOLERANCE_MM,
     );
+    let Some(seed) = seed else {
+        return evaluate::nurbs_surface_parameter_on_surface(ctx, surface, point, tolerance)
+            .map(|parameters| parameters.map(cadmpeg_ir::units::FinitePoint2::get));
+    };
+    let unseeded = |ctx| {
+        evaluate::nurbs_surface_parameter_near_point(ctx, surface, point, None)
+            .map(|parameters| parameters.map(cadmpeg_ir::units::FinitePoint2::get))
+    };
+    let miss = |parameters: cadmpeg_ir::math::Point2| {
+        evaluate::nurbs_surface_point(ctx, surface, parameters.u, parameters.v)
+            .map(|mapped| mapped.map(|mapped| Point3::distance(point, mapped.get())))
+    };
     let nearest = |parameters: cadmpeg_ir::math::Point2| {
         cadmpeg_ir::math::Point2::new(
             parameter_nearest_seed(

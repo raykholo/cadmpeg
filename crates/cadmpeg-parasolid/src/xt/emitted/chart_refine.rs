@@ -6,11 +6,12 @@
 //! The chart is a solved cache of the intersection within its chordal error
 //! (`parasolid.md` §6.3). Each chart point moves to the nearest point of the
 //! intersection by Newton steps on the two supports' tangent planes, and
-//! takes the intersection's tangent there. One cubic Hermite piece spans as
-//! many stored points as it can while its interior stays within
-//! [`REFINED_CHORD_TOLERANCE_MM`] of the intersection; a stored segment that
-//! one piece cannot span is split at its parameter midpoint. A node keeps
-//! its stored parameter. The chart's parameter domain is unchanged.
+//! takes the intersection's tangent there. The first point selects the turn
+//! of a multi-turn support that the whole chart follows. One cubic Hermite
+//! piece spans as many stored points as it can while its interior stays
+//! within [`REFINED_CHORD_TOLERANCE_MM`] of the intersection; a stored
+//! segment that one piece cannot span is split at its parameter midpoint. A
+//! node keeps its stored parameter. The chart's parameter domain is unchanged.
 //!
 //! Where the supports touch, a chart point that lies on both supports within
 //! the tolerance stays where it is stored and takes the tangent of the
@@ -26,6 +27,7 @@ use cadmpeg_ir::geometry::{
     CurveGeometry, SolvedCurveGeometry, SolvedSurfaceGeometry, SurfaceGeometry,
 };
 use cadmpeg_ir::math::{Point2, Point3, Vector3};
+use cadmpeg_ir::units::FinitePoint3;
 
 /// Departure from the intersection that a refined chart admits: the linear
 /// resolution (spec §7.2).
@@ -173,7 +175,7 @@ pub(crate) fn stored_on_supports_with_feet(
     };
     let mut first_feet = InitialSupportFeet::default();
     let within = (|| -> Option<bool> {
-        if !first_point_within_supports(&refiner, points[0].get(), &mut first_feet)? {
+        if !first_point_within_supports(&refiner, points, &mut first_feet)? {
             return Some(false);
         }
         // Check segment midpoints first: any curved segment rejects immediately
@@ -498,20 +500,63 @@ struct Departure {
 
 /// Whether `points[0]` lies within [`REFINED_CHORD_TOLERANCE_MM`] of both
 /// supports, capturing any analytic NURBS support feet for reuse.
+///
+/// The foot on each NURBS support selects the branch of that support which
+/// the whole refinement follows, so a foot off the support's surface is read
+/// again from the parameters where the surface carries a chart point.
 fn first_point_within_supports(
     refiner: &Refiner<'_, '_>,
-    point: Point3,
+    points: &[FinitePoint3],
     first_feet: &mut InitialSupportFeet,
 ) -> Option<bool> {
+    let point = points.first()?.get();
+    let tracked = refiner
+        .supports
+        .iter()
+        .any(|support| matches!(support, Support::Track(..)));
+    let mut within = true;
     for (slot, support) in refiner.supports.into_iter().enumerate() {
-        let (foot, normal) = match support {
+        let nurbs = match support {
+            Support::Analytic(SurfaceGeometry::Solved(SolvedSurfaceGeometry::Nurbs(nurbs))) => {
+                Some(nurbs)
+            }
+            _ => None,
+        };
+        if !within && nurbs.is_none() {
+            continue;
+        }
+        let (mut foot, mut normal) = match support {
             Support::Analytic(_) | Support::Pipe(_) => support_foot(refiner, slot, support, point)?,
             Support::Track(blend, _) => blend.pipe_foot(point)?,
         };
-        if matches!(
-            support,
-            Support::Analytic(SurfaceGeometry::Solved(SolvedSurfaceGeometry::Nurbs(_)))
-        ) {
+        if let Some(nurbs) =
+            nurbs.filter(|_| !tracked && foot.distance(point) > REFINED_CHORD_TOLERANCE_MM)
+        {
+            let branch = match chart_branch(refiner.ctx, nurbs, points) {
+                Ok(branch) => branch,
+                Err(refusal) => {
+                    refiner.refusal.borrow_mut().get_or_insert(refusal);
+                    return None;
+                }
+            };
+            if let Some(parameters) = branch {
+                let missed = (
+                    foot,
+                    normal,
+                    refiner.seeds.borrow()[slot],
+                    refiner.span_hints.borrow()[slot],
+                );
+                refiner.seeds.borrow_mut()[slot] = Some(parameters);
+                refiner.span_hints.borrow_mut()[slot] = None;
+                (foot, normal) = support_foot(refiner, slot, support, point)?;
+                if foot.distance(point) >= missed.0.distance(point) {
+                    (foot, normal) = (missed.0, missed.1);
+                    refiner.seeds.borrow_mut()[slot] = missed.2;
+                    refiner.span_hints.borrow_mut()[slot] = missed.3;
+                }
+            }
+        }
+        if nurbs.is_some() {
             first_feet.slots[slot] = Some(InitialFoot {
                 foot,
                 normal,
@@ -520,10 +565,40 @@ fn first_point_within_supports(
             });
         }
         if foot.distance(point) > REFINED_CHORD_TOLERANCE_MM {
-            return Some(false);
+            if tracked {
+                return Some(false);
+            }
+            within = false;
         }
     }
-    Some(true)
+    Some(within)
+}
+
+/// The parameters at which a NURBS support carries the first point of a
+/// chart, or the second one where the first lies off the support. The end
+/// of a bounded chart is a vertex, which can lie off the support by more than
+/// the linear resolution. `None` when the support carries neither.
+///
+/// # Errors
+///
+/// Propagates the evaluator's resource refusal.
+fn chart_branch(
+    ctx: &cadmpeg_core::decode::DecodeContext<'_>,
+    nurbs: &cadmpeg_ir::geometry::nurbs::NurbsSurface,
+    points: &[FinitePoint3],
+) -> Result<Option<Point2>, CodecError> {
+    for point in points.iter().take(2) {
+        if let Some(parameters) = cadmpeg_ir::eval::nurbs_surface_parameter_within_tolerance(
+            ctx,
+            nurbs,
+            point.get(),
+            None,
+            REFINED_CHORD_TOLERANCE_MM,
+        )? {
+            return Ok(Some(parameters.get()));
+        }
+    }
+    Ok(None)
 }
 
 /// Whether `point` lies within `tolerance` of both supports.

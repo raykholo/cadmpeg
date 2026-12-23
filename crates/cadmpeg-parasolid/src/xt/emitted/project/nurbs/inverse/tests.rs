@@ -862,3 +862,59 @@ fn pcurve_vertex_miss_pairs_the_ends_with_the_nearer_vertex_order() {
     });
     assert!((miss - 1.0e-3).abs() < 1.0e-12);
 }
+
+/// A ribbon that winds eleven turns about the z axis, 0.05 apart, between two
+/// quadratic coils of one pole per eighth turn. The parameter `39.5` lies on
+/// the x axis in the fifth turn, where the ribbon is the segment from
+/// [`COIL_RADIUS`] to its double at z = 0.25.
+fn coil() -> cadmpeg_ir::geometry::nurbs::NurbsSurface {
+    let row = |radius: f64| {
+        (0..=88)
+            .map(|pole| {
+                let turns = f64::from(pole) / 8.0;
+                let angle = turns * std::f64::consts::TAU;
+                Point3::new(radius * angle.cos(), radius * angle.sin(), 0.05 * turns)
+            })
+            .collect::<Vec<_>>()
+    };
+    let mut knots = vec![0.0, 0.0];
+    knots.extend((0..=87).map(f64::from));
+    knots.extend([87.0, 87.0]);
+    NurbsSurface::from_lanes(
+        NurbsSurfaceAxis::new(1, vec![0.0, 0.0, 1.0, 1.0], false),
+        NurbsSurfaceAxis::new(2, knots, false),
+        NurbsSurfaceLanes::new(vec![row(1.0), row(2.0)], None),
+        false,
+    )
+    .unwrap()
+}
+
+/// `(P₋₁ + 6·P₀ + P₁) / 8` for three poles an eighth turn apart on the unit
+/// circle.
+const COIL_RADIUS: f64 = (6.0 + std::f64::consts::SQRT_2) / 8.0;
+
+#[test]
+fn an_edge_on_an_inner_turn_of_a_coil_is_not_off_the_surface() {
+    let surface = coil();
+    let edge_at = |z: f64| {
+        test_nurbs_curve(
+            1,
+            vec![0.0, 0.0, 1.0, 1.0],
+            vec![
+                Point3::new(COIL_RADIUS, 0.0, z),
+                Point3::new(2.0 * COIL_RADIUS, 0.0, z),
+            ],
+            None,
+        )
+    };
+    let off_surface = |z: f64| {
+        with_test_context(|ctx| {
+            matches!(
+                super::derive_nurbs_edge_pcurve(ctx, &surface, &edge_at(z), [0.0, 1.0]).unwrap(),
+                super::NurbsPcurveResolution::OffSurface
+            )
+        })
+    };
+    assert!(!off_surface(0.25));
+    assert!(off_surface(0.275));
+}

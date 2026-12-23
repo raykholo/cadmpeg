@@ -1092,7 +1092,8 @@ fn decode_stream(
         &mut carriers.bindings(),
         SupportPass::Final,
     );
-    settle_stream_carriers(state, pass, &mut carriers, &mut intersection_index)?;
+    let bounded_charts =
+        settle_stream_carriers(state, pass, &mut carriers, &mut intersection_index)?;
     let stated_lanes =
         crate::xt::carrier::blend::CompletedRailOrders::stated_lanes(&state.ir, procedural_start);
     // An EDGE runs against a type-59 BLEND_BOUND curve whose common-header
@@ -1137,6 +1138,7 @@ fn decode_stream(
     // parameterization-equivalent side.
     complete_parameterization_equivalent_support_uv(&mut state.ir)?;
     drop(procedural_admission);
+    attach_bounded_chart_constructions(state, pass, &bounded_charts)?;
     let ir = &mut state.ir;
     let shaded = mesh::tessellations(&ir.geometry, shaded_meshes)?;
     ir.model.tessellations.extend(shaded);
@@ -2802,7 +2804,7 @@ fn settle_stream_carriers(
     pass: &StreamPass<'_, '_>,
     carriers: &mut StreamCarriers,
     intersection_index: &mut IntersectionIncidenceIndex,
-) -> Result<(), CodecError> {
+) -> Result<Vec<BoundedChart>, CodecError> {
     let DecodeState {
         ir,
         annotations,
@@ -2855,11 +2857,11 @@ fn settle_stream_carriers(
             count: bounded_charts.len(),
         });
     }
-    for (curve_id, fit_tolerance, pos) in bounded_charts {
+    for bounded in &bounded_charts {
         annotations.note(
-            &curve_id,
+            &bounded.curve,
             source_stream,
-            cadmpeg_core::decode::u64_from_index(pos),
+            cadmpeg_core::decode::u64_from_index(bounded.pos),
             Some(
                 host.profiles
                     .annotation
@@ -2870,9 +2872,9 @@ fn settle_stream_carriers(
             annotations,
             projection,
             XtProjectionSite::IntersectionCurve,
-            &curve_id,
+            &bounded.curve,
         )?;
-        chart_fit_tolerances.insert(curve_id, fit_tolerance);
+        chart_fit_tolerances.insert(bounded.curve.clone(), bounded.fit_tolerance);
     }
     // Swept, spun, mesh, and late offset surfaces resolve after the blend
     // pass. A blend side that names one of them binds here.
@@ -2893,6 +2895,66 @@ fn settle_stream_carriers(
     )?;
     // A blend side that names a retained unresolved carrier binds here.
     attach_blend_supports(ir, pending_blend_supports, surfaces_by_xmt);
+    Ok(bounded_charts)
+}
+
+/// State each bounded chart as the intersection of its chart's two supports
+/// over the stored interval, for a host that refines charts onto their
+/// supports. The topology projection reads the bounded charts before this, by
+/// their stored ends alone.
+fn attach_bounded_chart_constructions(
+    state: &mut DecodeState,
+    pass: &StreamPass<'_, '_>,
+    bounded_charts: &[BoundedChart],
+) -> Result<(), CodecError> {
+    if !pass.projection_host.chart_edge_tolerance {
+        return Ok(());
+    }
+    let DecodeState {
+        ir, annotations, ..
+    } = state;
+    let profiles = pass.host.profiles;
+    let mut procedural_admission =
+        cadmpeg_ir::document::procedural::ProceduralAdmission::new(&ir.geometry);
+    for bounded in bounded_charts {
+        let definition = ir
+            .geometry
+            .procedural_curves
+            .iter()
+            .find(|procedural| procedural.id == bounded.basis)
+            .map(|source| project::intersection_over_range(source, bounded.interval))
+            .transpose()?
+            .flatten();
+        let Some(definition) = definition else {
+            continue;
+        };
+        let construction: ProceduralCurveId = pass.scope.id_from_display_kind(
+            profiles
+                .identity
+                .kind(XtIdentityKind::EdgeParametricConstruction),
+            bounded.trim_xmt,
+        )?;
+        let attached = procedural_admission.add_curve(
+            &mut ir.geometry,
+            &bounded.curve,
+            ProceduralCurve::new(construction.clone(), definition),
+        )?;
+        if attached.is_err() {
+            continue;
+        }
+        annotations.note(
+            &construction,
+            &pass.source_stream,
+            cadmpeg_core::decode::u64_from_index(bounded.pos),
+            Some(profiles.annotation.label(XtAnnotationSite::Intersection)),
+        );
+        write_fields(
+            annotations,
+            pass.projection,
+            XtProjectionSite::IntersectionConstruction,
+            &construction,
+        )?;
+    }
     Ok(())
 }
 
@@ -3904,6 +3966,19 @@ enum SupportPass {
     Final,
 }
 
+/// The curve that bounds one `TRIMMED_CURVE` on an intersection chart.
+struct BoundedChart {
+    curve: CurveId,
+    fit_tolerance: f64,
+    /// Offset of the TRIMMED_CURVE record.
+    pos: usize,
+    trim_xmt: u32,
+    /// The construction of the chart that the TRIMMED_CURVE bounds.
+    basis: ProceduralCurveId,
+    /// The stored interval, ascending.
+    interval: [f64; 2],
+}
+
 /// Bound each `TRIMMED_CURVE` on a degree-1 intersection chart whose stored
 /// parameters leave the chart's knot domain: the trim's curve is the chart
 /// between the stored parameters, with the stored points as its end poles and
@@ -3911,7 +3986,7 @@ enum SupportPass {
 /// chart past its seam. A stored point farther than the chart's fit
 /// tolerance from the chart leaves the trim on the chart.
 ///
-/// Returns the id, chart fit tolerance and record offset of each bounded curve.
+/// Returns the facts of each bounded curve.
 ///
 /// # Errors
 ///
@@ -3922,7 +3997,7 @@ fn bound_chart_trims(
     curves: &mut BTreeMap<u32, CurveId>,
     trim_ranges: &mut BTreeMap<u32, [f64; 2]>,
     mint: impl Fn(u32) -> Result<CurveId, CodecError>,
-) -> Result<Vec<(CurveId, f64, usize)>, CodecError> {
+) -> Result<Vec<BoundedChart>, CodecError> {
     use crate::xt::emitted::carrier::{CurveCarrier, IntersectionCarrier, IntersectionSupportData};
     let mut bounded = Vec::new();
     if view.trimmed_curves.is_empty() {
@@ -4035,7 +4110,14 @@ fn bound_chart_trims(
         positions.insert(id.clone(), usize::MAX);
         curves.insert(trim.xmt, id.clone());
         trim_ranges.insert(trim.xmt, range);
-        bounded.push((id, fit_tolerance, trim.pos));
+        bounded.push(BoundedChart {
+            curve: id,
+            fit_tolerance,
+            pos: trim.pos,
+            trim_xmt: trim.xmt,
+            basis: construction.clone(),
+            interval: [range[0].min(range[1]), range[0].max(range[1])],
+        });
     }
     drop(constructions);
     ir.geometry.curves.append(&mut bounded_curves);

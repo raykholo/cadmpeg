@@ -1651,3 +1651,82 @@ fn curve_sense_preserves_non_trimmed_curves_and_reversed_basis_fallback() {
         Some(Sense::Reversed)
     );
 }
+
+/// The range and reversal that [`super::vertex_range_nurbs`] derives on a
+/// degree-one chart through `points` at unit parameter steps.
+fn chart_vertex_range(points: &[[f64; 2]], ends: [[f64; 2]; 2]) -> Option<([f64; 2], bool)> {
+    let at = |[x, y]: [f64; 2]| Point3::new(x, y, 0.0);
+    let last = u32::try_from(points.len() - 1).unwrap();
+    let mut knots = vec![0.0];
+    knots.extend((0..=last).map(f64::from));
+    knots.push(f64::from(last));
+    let chart = cadmpeg_ir::geometry::nurbs::NurbsCurve::from_lanes(
+        1,
+        knots,
+        points.iter().copied().map(at).collect(),
+        None,
+        false,
+    )
+    .unwrap();
+    with_decode_context(|ctx| {
+        super::vertex_range_nurbs(ctx, &chart, ends.map(at), [None, None], Some(1.0e-3)).unwrap()
+    })
+}
+
+fn assert_forward_range(read: Option<([f64; 2], bool)>, expected: [f64; 2]) {
+    let Some((range, reversed)) = read else {
+        panic!("the vertices bound the edge");
+    };
+    assert!(!reversed);
+    for (value, expected) in range.into_iter().zip(expected) {
+        assert!((value - expected).abs() < 1.0e-6, "{range:?}");
+    }
+}
+
+const SQUARE_CHART: [[f64; 2]; 5] = [[0.0, 0.0], [1.0, 0.0], [1.0, 1.0], [0.0, 1.0], [0.0, 0.0]];
+
+#[test]
+fn an_edge_on_a_closed_chart_keeps_its_stored_direction() {
+    let (low, high) = ([0.5, 0.0], [0.0, 0.5]);
+    assert_forward_range(chart_vertex_range(&SQUARE_CHART, [low, high]), [0.5, 3.5]);
+    assert_forward_range(chart_vertex_range(&SQUARE_CHART, [high, low]), [3.5, 4.5]);
+    // Vertices within the chart's fit tolerance of it read the same way.
+    let off = [[-5.0e-4, 0.5], [0.5, 5.0e-4]];
+    assert_forward_range(chart_vertex_range(&SQUARE_CHART, off), [3.5, 4.5]);
+}
+
+#[test]
+fn a_vertex_at_the_closure_point_of_a_chart_takes_the_end_its_edge_uses() {
+    let (closure, side) = ([0.0, 0.0], [1.0, 0.5]);
+    assert_forward_range(
+        chart_vertex_range(&SQUARE_CHART, [closure, side]),
+        [0.0, 1.5],
+    );
+    assert_forward_range(
+        chart_vertex_range(&SQUARE_CHART, [side, closure]),
+        [1.5, 4.0],
+    );
+}
+
+#[test]
+fn an_ambiguous_or_missing_vertex_on_a_closed_chart_leaves_the_range_absent() {
+    // The chart crosses itself at (1, 1).
+    let bow = [[0.0, 0.0], [2.0, 2.0], [2.0, 0.0], [0.0, 2.0], [0.0, 0.0]];
+    assert_eq!(chart_vertex_range(&bow, [[1.0, 1.0], [2.0, 1.0]]), None);
+    assert_eq!(
+        chart_vertex_range(&SQUARE_CHART, [[0.5, 0.0], [0.5, 0.5]]),
+        None
+    );
+    assert_eq!(
+        chart_vertex_range(&SQUARE_CHART, [[0.0, 0.0], [0.0, 0.0]]),
+        None
+    );
+}
+
+#[test]
+fn an_edge_against_an_open_chart_still_reverses() {
+    let open = [[0.0, 0.0], [1.0, 0.0], [1.0, 1.0]];
+    let (range, reversed) = chart_vertex_range(&open, [[1.0, 0.5], [0.5, 0.0]]).unwrap();
+    assert!(reversed);
+    assert!((range[0] - 0.5).abs() < 1.0e-6 && (range[1] - 1.5).abs() < 1.0e-6);
+}

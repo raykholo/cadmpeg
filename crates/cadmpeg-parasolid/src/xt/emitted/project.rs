@@ -30,7 +30,7 @@ use cadmpeg_ir::topology::{Loop as IrLoop, LoopBoundary as IrLoopBoundary, Pcurv
 use cadmpeg_ir::unknown::UnknownRecord;
 use cadmpeg_ir::Exactness;
 
-use crate::xt::emitted::carrier::LINEAR_RESOLUTION_MM;
+use crate::xt::emitted::carrier::{closed_curve_range, LINEAR_RESOLUTION_MM};
 use crate::xt::emitted::evaluate;
 use crate::xt::emitted::lane_refusal::LaneRefusals;
 use crate::xt::emitted::replay_solves::ReplaySolves;
@@ -375,6 +375,13 @@ pub(crate) fn nurbs_vertex_range(
 /// cloning the curve carrier, returning `None` if an endpoint fails to resolve
 /// within `allowance`.
 ///
+/// `endpoints` run along the curve by the stored senses. On an open curve a
+/// start parameter above the end parameter reverses the edge. On a closed
+/// degree-one chart the edge keeps that direction and passes through the
+/// closure point, so its range ends above the domain; a vertex at the closure
+/// point takes the domain end from which the edge leaves or at which it
+/// arrives.
+///
 /// # Errors
 ///
 /// Returns [`cadmpeg_core::CodecError`] when a bounded curve evaluation refuses
@@ -392,6 +399,7 @@ pub(crate) fn nurbs_vertex_range_ref(
         (points.first(), points.last()),
         (Some(first), Some(last)) if first.get() == last.get()
     );
+    let closed_chart = closed_degree_one_chart(nurbs);
     let Some(domain) = nurbs_curve_parameter_domain(nurbs) else {
         return Ok(None);
     };
@@ -459,10 +467,22 @@ pub(crate) fn nurbs_vertex_range_ref(
         };
         // At the seam of a closed chart the vertex has two parameters.
         if wraps && starts > 1 && (nearest == 0 || nearest + 1 == spans.len()) {
-            return Ok(None);
+            if !closed_chart {
+                return Ok(None);
+            }
+            if let Some(at_closure) = distance(low)? {
+                if at_closure <= span_gap + LINEAR_RESOLUTION_MM {
+                    parameters[slot] = if slot == 0 { low } else { high };
+                    gap = gap.max(at_closure);
+                    continue;
+                }
+            }
         }
         parameters[slot] = parameter;
         gap = gap.max(span_gap);
+    }
+    if closed_chart {
+        return Ok(closed_curve_range([low, high], parameters).map(|range| (range, false, gap)));
     }
     let [start, end] = parameters;
     Ok(match start.partial_cmp(&end) {
@@ -470,6 +490,15 @@ pub(crate) fn nurbs_vertex_range_ref(
         Some(std::cmp::Ordering::Greater) => Some(([end, start], true, gap)),
         _ => None,
     })
+}
+
+/// Whether `nurbs` is a degree-one polynomial chart whose two end poles are
+/// one point.
+pub(crate) fn closed_degree_one_chart(nurbs: &cadmpeg_ir::geometry::nurbs::NurbsCurve) -> bool {
+    let cadmpeg_ir::geometry::nurbs::NurbsPoles3::Polynomial { points } = nurbs.pole_rows() else {
+        return false;
+    };
+    nurbs.degree() == 1 && !nurbs.periodic() && points.len() > 2 && points.first() == points.last()
 }
 
 /// The outcome of inverting a model-space point to a curve parameter.

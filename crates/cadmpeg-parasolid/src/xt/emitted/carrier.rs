@@ -237,6 +237,91 @@ impl IntersectionCarrier {
     }
 }
 
+/// The range of an edge from `start` to `end` along a closed curve over
+/// `domain`: both domain ends name the closure point, and an edge whose start
+/// lies above its end passes through that point. `None` when the two
+/// parameters name one point.
+pub(crate) fn closed_curve_range(
+    [low, high]: [f64; 2],
+    [start, end]: [f64; 2],
+) -> Option<[f64; 2]> {
+    if start == end || (start == low && end == high) || (start == high && end == low) {
+        return None;
+    }
+    let start = if start == high { low } else { start };
+    if end == low {
+        return Some([start, high]);
+    }
+    Some(if start < end {
+        [start, end]
+    } else {
+        [start, end + (high - low)]
+    })
+}
+
+/// The part of a closed degree-one polynomial chart that runs over
+/// `[from, to]` through the closure point, as an open curve over that range.
+/// An end pole is the edge's end point where that point lies within
+/// `fit_tolerance` of the chart, and the chart point otherwise. `None` when
+/// the chart is not such a curve or the range does not cross the chart's
+/// upper end within one period.
+pub(crate) fn chart_through_closure(
+    chart: &cadmpeg_ir::geometry::nurbs::NurbsCurve,
+    [from, to]: [f64; 2],
+    ends: [Point3; 2],
+    fit_tolerance: f64,
+) -> Option<cadmpeg_ir::geometry::nurbs::NurbsCurve> {
+    let cadmpeg_ir::geometry::nurbs::NurbsPoles3::Polynomial { points } = chart.pole_rows() else {
+        return None;
+    };
+    let knots = chart.knots().as_slice();
+    if chart.degree() != 1 || chart.periodic() || knots.len() != points.len() + 2 {
+        return None;
+    }
+    let nodes = points
+        .iter()
+        .zip(&knots[1..=points.len()])
+        .map(|(pole, knot)| (*knot, pole.get()))
+        .collect::<Vec<_>>();
+    let (&(low, first), &(high, last)) = (nodes.first()?, nodes.last()?);
+    let period = high - low;
+    if first != last || !(low < from && from < high && high < to && to - from < period) {
+        return None;
+    }
+    let end_pole = |parameter: f64, end: Point3| {
+        let on_chart = chart_point(&nodes, parameter)?;
+        let admission = fit_tolerance.max(LINEAR_RESOLUTION_MM);
+        Some(if on_chart.distance(end) <= admission {
+            end
+        } else {
+            on_chart
+        })
+    };
+    let from_pole = end_pole(from, ends[0])?;
+    let to_pole = end_pole(to - period, ends[1])?;
+    let mut sub_knots = vec![from, from];
+    let mut sub_poles = vec![from_pole];
+    let unrolled = nodes.iter().copied().chain(
+        nodes
+            .iter()
+            .skip(1)
+            .map(|&(knot, pole)| (knot + period, pole)),
+    );
+    for (knot, pole) in unrolled {
+        if knot > from
+            && knot < to
+            && pole.distance(from_pole) > LINEAR_RESOLUTION_MM
+            && pole.distance(to_pole) > LINEAR_RESOLUTION_MM
+        {
+            sub_knots.push(knot);
+            sub_poles.push(pole);
+        }
+    }
+    sub_knots.extend([to, to]);
+    sub_poles.push(to_pole);
+    cadmpeg_ir::geometry::nurbs::NurbsCurve::from_lanes(1, sub_knots, sub_poles, None, false).ok()
+}
+
 /// One validated intersection curve and its solved chart.
 #[derive(Clone)]
 /// One validated intersection curve and its solved chart.

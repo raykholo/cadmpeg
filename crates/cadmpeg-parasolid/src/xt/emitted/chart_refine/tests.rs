@@ -293,3 +293,79 @@ fn a_nurbs_and_plane_intersection_refines_onto_both() {
     assert!(start.distance(Point3::new(10.0, 0.0, 0.0)) < 1.0e-9);
     assert!(end.distance(Point3::new(0.0, 10.0, 0.0)) < 1.0e-9);
 }
+
+/// A ribbon that winds eleven turns about the z axis, 0.05 apart, between two
+/// quadratic coils of one pole per eighth turn. The parameter `39.5` lies on
+/// the x axis in the fifth turn, where the ribbon is the segment from
+/// [`COIL_RADIUS`] to its double at z = 0.25.
+fn coil() -> cadmpeg_ir::geometry::nurbs::NurbsSurface {
+    use cadmpeg_ir::geometry::nurbs::{NurbsSurface, NurbsSurfaceAxis, NurbsSurfaceLanes};
+    let row = |radius: f64| {
+        (0..=88)
+            .map(|pole| {
+                let turns = f64::from(pole) / 8.0;
+                let angle = turns * std::f64::consts::TAU;
+                Point3::new(radius * angle.cos(), radius * angle.sin(), 0.05 * turns)
+            })
+            .collect::<Vec<_>>()
+    };
+    let mut knots = vec![0.0, 0.0];
+    knots.extend((0..=87).map(f64::from));
+    knots.extend([87.0, 87.0]);
+    NurbsSurface::from_lanes(
+        NurbsSurfaceAxis::new(1, vec![0.0, 0.0, 1.0, 1.0], false),
+        NurbsSurfaceAxis::new(2, knots, false),
+        NurbsSurfaceLanes::new(vec![row(1.0), row(2.0)], None),
+        false,
+    )
+    .unwrap()
+}
+
+/// `(P₋₁ + 6·P₀ + P₁) / 8` for three poles an eighth turn apart on the unit
+/// circle.
+const COIL_RADIUS: f64 = (6.0 + std::f64::consts::SQRT_2) / 8.0;
+
+/// Whether the segment of the x axis at height `z` between the coil's edges
+/// is a chart that lies on both the coil and the plane y = 0.
+fn coil_carries_segment_at(z: f64) -> bool {
+    let side = SurfaceGeometry::Solved(SolvedSurfaceGeometry::Plane(
+        PlaneSurface::try_new(
+            Point3::new(0.0, 0.0, 0.0),
+            Vector3::new(0.0, 1.0, 0.0),
+            Vector3::new(1.0, 0.0, 0.0),
+        )
+        .unwrap(),
+    ));
+    let ribbon = SurfaceGeometry::Solved(SolvedSurfaceGeometry::Nurbs(coil()));
+    let chart = NurbsCurve::from_lanes(
+        1,
+        vec![0.0, 0.0, 1.0, 1.0],
+        vec![
+            Point3::new(COIL_RADIUS, 0.0, z),
+            Point3::new(2.0 * COIL_RADIUS, 0.0, z),
+        ],
+        None,
+        false,
+    )
+    .unwrap();
+    let arena = DecodeArena::new();
+    let policy = DecodePolicy::service();
+    let (ctx, _) = DecodeContext::from_root_bytes(&[], &arena, &policy).unwrap();
+    super::stored_on_supports_with_feet(
+        &ctx,
+        &chart,
+        [Support::Analytic(&side), Support::Analytic(&ribbon)],
+    )
+    .unwrap()
+    .0
+}
+
+#[test]
+fn a_chart_on_an_inner_turn_of_a_coil_finds_its_own_turn() {
+    assert!(coil_carries_segment_at(0.25));
+}
+
+#[test]
+fn a_chart_between_two_turns_of_a_coil_lies_on_neither() {
+    assert!(!coil_carries_segment_at(0.275));
+}
