@@ -193,6 +193,15 @@ fn a_turned_view_states_its_dimensions_before_the_turn() {
     );
     // The application measures an axis distance across the turned view.
     assert_eq!(value_and_anchors(ir, "QuarterWidth").0, None);
+    assert!(
+        says(
+            &result,
+            "QuarterWidth",
+            "no horizontal or vertical distance"
+        ),
+        "{:?}",
+        result.report().losses
+    );
     assert_near(
         &value_and_anchors(ir, "QuarterWidth").1,
         &[first, second],
@@ -207,6 +216,46 @@ fn a_turned_view_states_its_dimensions_before_the_turn() {
         assert_value(ir, turned, value.unwrap());
         assert_near(&value_and_anchors(ir, turned).1, &anchors, turned);
     }
+}
+
+fn says(result: &cadmpeg_ir::codec::DecodeResult, name: &str, words: &str) -> bool {
+    result
+        .report()
+        .losses
+        .iter()
+        .any(|loss| loss.message.contains(&format!("#{name}:")) && loss.message.contains(words))
+}
+
+#[test]
+fn a_turned_view_of_a_release_before_1_0_states_no_anchors() {
+    let bytes = rewrite_entry(FIXTURE, "Document.xml", |bytes| {
+        let source = std::str::from_utf8(bytes).unwrap();
+        let attribute = "ProgramVersion=\"";
+        let start = source.find(attribute).unwrap() + attribute.len();
+        let end = start + source[start..].find('"').unwrap();
+        format!("{}0.21R33693{}", &source[..start], &source[end..]).into_bytes()
+    });
+    let result = decode(bytes);
+    assert_valid_document(result.ir());
+    let ir = result.ir();
+    for name in [
+        "QuarterSides",
+        "QuarterCorner",
+        "QuarterLength",
+        "TiltedRadius",
+    ] {
+        assert!(value_and_anchors(ir, name).0.is_some(), "{name}");
+        assert_eq!(
+            value_and_anchors(ir, name).1,
+            Vec::<[f64; 2]>::new(),
+            "{name}"
+        );
+        assert_eq!(apex(ir, name), None, "{name}");
+        assert!(says(&result, name, "no anchors are stated"), "{name}");
+    }
+    // A view that is not turned states them as before.
+    assert_eq!(value_and_anchors(ir, "TwoLines").1.len(), 2);
+    assert!(apex(ir, "TwoLines").is_some());
 }
 
 #[test]

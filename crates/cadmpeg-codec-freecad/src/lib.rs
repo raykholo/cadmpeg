@@ -1162,6 +1162,7 @@ impl CodecBackend for FcstdCodec {
                 &graph.objects,
                 &graph.properties,
                 &scan.data,
+                document.program_version.as_deref(),
                 &mut transfer_losses,
             )?;
             ctx.admit_entities(

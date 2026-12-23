@@ -34,7 +34,15 @@ pub(crate) struct Measurement {
     pub(crate) value: Option<FiniteReal>,
     pub(crate) anchors: Vec<FiniteVector<2>>,
     pub(crate) apex: Option<FiniteVector<2>>,
+    /// Why a part of this is left unstated, each reason for a loss note.
+    unstated: Vec<&'static str>,
 }
+
+const NO_AXIS_DISTANCE: &str = "the view's Rotation is not zero or is not stated, so the saved \
+     reference geometry states no horizontal or vertical distance";
+
+const NO_TURNED_FRAME: &str = "the view is turned and ProgramVersion states no release from 1.0 \
+     on, so the frame of its saved geometry is not established and no anchors are stated";
 
 /// Measures the dimensions whose saved reference geometry is that of their
 /// view's current sources, by object id.
@@ -44,6 +52,7 @@ pub(super) fn measure(
     objects: &[ObjectRecord],
     properties: &Properties<'_>,
     entries: &BTreeMap<String, View<'_>>,
+    program_version: Option<&str>,
     losses: &mut Vec<LossNote>,
 ) -> Result<BTreeMap<String, Measurement>, CodecError> {
     let mut measurements = BTreeMap::new();
@@ -57,7 +66,10 @@ pub(super) fn measure(
     if dimensions.is_empty() {
         return Ok(measurements);
     }
-    let measures = measure_views(ir, objects, properties)?;
+    let since_1_0 = program_version
+        .and_then(crate::design::freecad_program_version)
+        .is_some_and(|program| program >= (1, 0));
+    let measures = measure_views(ir, objects, properties, since_1_0)?;
     let sources = super::reference::Sources::new(
         &ir.geometry.curves,
         &ir.geometry.edges,
@@ -89,6 +101,10 @@ pub(super) fn measure(
         let kind = dimension_type(ctx, owned)?;
         match exact_reference(ctx, &measures, properties, owner, entries, &kind, &sources) {
             Ok(Some(Ok(measurement))) => {
+                losses.extend(measurement.unstated.iter().map(|reason| {
+                    FreecadLossCode::DrawingDimensionGeometryNotTransferred
+                        .note(format!("{owner}: {reason}"))
+                }));
                 measurements.insert(owner.to_owned(), measurement);
             }
             Ok(Some(Err(EquallyFar))) => losses.push(
@@ -132,6 +148,9 @@ struct MeasureView {
     direction: cadmpeg_ir::units::NonzeroVector<3>,
     x_direction: cadmpeg_ir::units::NonzeroVector<3>,
     upright: bool,
+    /// Whether the saved geometry is known to be in the frame of the view
+    /// before its Rotation.
+    frame_known: bool,
 }
 
 /// The `TechDraw::DrawViewPart` views by object.
@@ -139,6 +158,7 @@ fn measure_views(
     ir: &cadmpeg_ir::CadIr,
     objects: &[ObjectRecord],
     properties: &Properties<'_>,
+    since_1_0: bool,
 ) -> Result<BTreeMap<String, MeasureView>, CodecError> {
     let parts = objects
         .iter()
@@ -162,12 +182,14 @@ fn measure_views(
         let rotation = property(properties, object, "Rotation")?
             .and_then(|property| attribute(property, "Float"))
             .and_then(|text| text.parse::<f64>().ok());
+        let turn = rotation.map(|degrees| degrees.rem_euclid(360.0));
         views.insert(
             object.to_owned(),
             MeasureView {
                 direction,
                 x_direction,
-                upright: rotation == Some(0.0),
+                upright: turn == Some(0.0),
+                frame_known: since_1_0 || turn.is_none_or(|turn| turn == 0.0),
             },
         );
     }
@@ -338,7 +360,7 @@ fn exact_reference(
         };
         return Ok(angle::at_point([*first, *apex, *third])
             .map(angular)
-            .map(Ok));
+            .map(|measurement| Ok(qualified(measurement, kind, view))));
     }
     let anchors = |points: [[f64; 2]; 2]| {
         points
@@ -369,6 +391,7 @@ fn exact_reference(
                 value: value.and_then(FiniteReal::new),
                 anchors: anchors(points),
                 apex: None,
+                unstated: Vec::new(),
             })
         }
         (
@@ -428,6 +451,7 @@ fn exact_reference(
                 value: FiniteReal::new(value),
                 anchors: ends.map(anchors).unwrap_or_default(),
                 apex: None,
+                unstated: Vec::new(),
             })
         }
         (
@@ -462,7 +486,24 @@ fn exact_reference(
         }
         _ => None,
     };
-    Ok(measured.map(Ok))
+    Ok(measured.map(|measurement| Ok(qualified(measurement, kind, view))))
+}
+
+/// Takes from `measurement` what its view does not let it state.
+fn qualified(
+    mut measurement: Measurement,
+    kind: &DimensionType,
+    view: &MeasureView,
+) -> Measurement {
+    if matches!(kind, DimensionType::DistanceX | DimensionType::DistanceY) && !view.upright {
+        measurement.unstated.push(NO_AXIS_DISTANCE);
+    }
+    if !view.frame_known && !measurement.anchors.is_empty() {
+        measurement.anchors.clear();
+        measurement.apex = None;
+        measurement.unstated.push(NO_TURNED_FRAME);
+    }
+    measurement
 }
 
 /// Whether `placement` turns the view plane about its origin and keeps it.
@@ -526,6 +567,7 @@ fn angular(angle: angle::Angle) -> Measurement {
         value: FiniteReal::new(angle.value),
         apex: flip(angle.apex).filter(|_| !anchors.is_empty()),
         anchors,
+        unstated: Vec::new(),
     }
 }
 
@@ -547,4 +589,43 @@ fn is_false(properties: &Properties<'_>, owner: &str, name: &str) -> Result<bool
             .text
             .as_ref()
             .is_none_or(|text| text.trim().is_empty()))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_root_location_is_admitted_only_as_a_turn_about_the_view_axis() {
+        let admitted = |rows| in_view_plane(&Transform::affine(rows).unwrap());
+        let (sine, cosine) = 30.0_f64.to_radians().sin_cos();
+        let turn = [
+            [cosine, -sine, 0.0, 0.0],
+            [sine, cosine, 0.0, 0.0],
+            [0.0, 0.0, 1.0, 0.0],
+        ];
+        assert!(admitted(turn));
+        // Reflected.
+        assert!(!admitted([
+            [1.0, 0.0, 0.0, 0.0],
+            [0.0, -1.0, 0.0, 0.0],
+            [0.0, 0.0, 1.0, 0.0],
+        ]));
+        // Tilted about X.
+        assert!(!admitted([
+            [1.0, 0.0, 0.0, 0.0],
+            [0.0, cosine, -sine, 0.0],
+            [0.0, sine, cosine, 0.0],
+        ]));
+        // Translated.
+        let mut moved = turn;
+        moved[0][3] = 1.0;
+        assert!(!admitted(moved));
+        // Scaled.
+        assert!(!admitted([
+            [2.0, 0.0, 0.0, 0.0],
+            [0.0, 2.0, 0.0, 0.0],
+            [0.0, 0.0, 1.0, 0.0],
+        ]));
+    }
 }

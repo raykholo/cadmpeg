@@ -2711,7 +2711,9 @@ is on the positive reference axis of a circle over `[0,2*pi]`, and the middle of
 the second anchor of its diameter. Another saved circle interval gives no anchors. An angle from
 two lines has the far end of each segment as its anchors, and one from three points has the first
 and third points. Its `apex` is the meeting point or the second point, in the same frame. A
-presentation that is on no view states no anchors and no apex. These are reference points, not
+presentation that is on no view states no anchors and no apex. A view that Rotation turns states
+no horizontal or vertical distance. It states anchors and an apex only where `ProgramVersion` is
+1.0 or later, since the frame of an earlier release's saved geometry is not established. These are reference points, not
 dimension-line endpoints. The label position is the dimension's `X` and `Y`, as for every
 dimension.
 

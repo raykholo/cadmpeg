@@ -27,6 +27,7 @@ pub(super) fn transfer(
     objects: &[ObjectRecord],
     properties: &[PropertyRecord],
     entries: &BTreeMap<String, View<'_>>,
+    program_version: Option<&str>,
     losses: &mut Vec<LossNote>,
 ) -> Result<BTreeMap<String, Measurement>, CodecError> {
     let mut indexed = Properties::new();
@@ -67,7 +68,15 @@ pub(super) fn transfer(
             }
         }
     }
-    dimension::measure(ctx, ir, objects, properties, entries, losses)
+    dimension::measure(
+        ctx,
+        ir,
+        objects,
+        properties,
+        entries,
+        program_version,
+        losses,
+    )
 }
 
 fn template(
