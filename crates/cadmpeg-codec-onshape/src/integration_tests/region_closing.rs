@@ -476,3 +476,78 @@ fn the_whole_of_a_sketch_that_states_face_edges_is_refused() {
         result.report().losses
     );
 }
+
+/// The base sketch with `entities`, and an extrude of the region that several whole curves name,
+/// each with its side.
+fn picked_by(entities: &Value, curves: &[(&str, i64)]) -> DecodeResult {
+    let boundary: Vec<_> = curves
+        .iter()
+        .map(|&(name, side)| json!([listed("drawn-profile", name, &[]), side]))
+        .collect();
+    let query = query_string(&json!({"entityType":"FACE","historyType":"CREATION",
+        "queryType":"IMPRINT","operationId":["drawn-profile.imprint"],
+        "disambiguationData":[{"disambiguationType":"TOPOLOGY","entities":boundary}]}));
+    review::decode(&changed(
+        &fixture("default-plane-regions"),
+        |path, value| {
+            if path.ends_with("features.json") {
+                value["features"][0]["constraints"] = json!([]);
+                value["features"][0]["entities"] = entities.clone();
+                value["features"][1]["parameters"][2]["queries"][0]["queryString"] = json!(query);
+            }
+        },
+    ))
+}
+
+/// A rectangle with a smaller rectangle inside it.
+fn framed() -> Value {
+    json!([
+        line("base", [0.0, 0.0], [20.0, 0.0]),
+        line("right", [20.0, 0.0], [20.0, 10.0]),
+        line("top", [20.0, 10.0], [0.0, 10.0]),
+        line("left", [0.0, 10.0], [0.0, 0.0]),
+        line("inner-base", [5.0, 3.0], [10.0, 3.0]),
+        line("inner-right", [10.0, 3.0], [10.0, 7.0]),
+        line("inner-top", [10.0, 7.0], [5.0, 7.0]),
+        line("inner-left", [5.0, 7.0], [5.0, 3.0]),
+    ])
+}
+
+#[test]
+fn whole_curves_of_two_loops_name_the_one_face_on_their_sides() {
+    let result = picked_by(&framed(), &[("base", 1), ("right", 1), ("inner-base", -1)]);
+    assert_eq!(
+        outer(&result, "raised-plate"),
+        named(
+            "drawn-profile",
+            &[
+                ("base", false),
+                ("left", false),
+                ("right", false),
+                ("top", false)
+            ]
+        )
+    );
+    let operation = review::design_operation(result.ir(), "raised-plate");
+    let holes =
+        &operation["value"]["profile"]["picks"]["value"][0]["target"]["value"]["region"]["holes"];
+    assert_eq!(holes.as_array().map(Vec::len), Some(1), "{operation}");
+    assert!(has(&result, OnshapeLossCode::RegionBoundaryInferred));
+}
+
+#[test]
+fn whole_curves_that_no_face_or_two_faces_border_stay_refused() {
+    // The side of the inner curve states the inner face, which the outer curves do not border.
+    let result = picked_by(&framed(), &[("base", 1), ("right", 1), ("inner-base", 1)]);
+    assert!(
+        refused(&result, "no region borders every listed edge"),
+        "{:?}",
+        result.report().losses
+    );
+    let result = picked_by(&bay(0.0, true), &[("base", 1), ("top", 1)]);
+    assert!(
+        refused(&result, "more than one region borders the listed edge"),
+        "{:?}",
+        result.report().losses
+    );
+}

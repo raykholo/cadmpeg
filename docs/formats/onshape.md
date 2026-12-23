@@ -604,12 +604,66 @@ line `localMirror`, or about the line that `externalMirror` names outside the
 sketch; both operands are points or both are curves of one kind.
 `MAJOR_DIAMETER` and `MINOR_DIAMETER` store an ellipse diameter in `length`.
 
+A `CIRCULAR_PATTERN` or `LINEAR_PATTERN` constraint states copies of seed
+curves. `patterng` is the count of rows of one instance and `patternc1` the
+count of instances, the seed included. A parameter `localInstance<r>,<i>` names
+row `r` of instance `i`; a linear pattern adds a third index along its second
+direction, whose count is `patternc2`. Instance zero is the seed. A row names a
+curve or sketch point, or an end or center of the curve that another row names
+for the same instance.
+
+A circular pattern turns the seed about `localPivot`, which names a point, a
+center, or a circle or arc for its center. With `openPattern` false the
+instances divide one turn into equal steps, counterclockwise or clockwise in
+stored order. The design states a circular pattern that fits its count into one
+turn and numbers the instances counterclockwise.
+
+A linear pattern translates the seed along the line `localDirection1`. No
+parameter stores the pitch; it is the distance between instances zero and one
+in the solved sketch, and the reader records `sketch.pattern-pitch-assumed`.
+
+The reader states a pattern where `patterng`, `patternc1` and `patternc2` are
+numbers, every row is present, and every line, circle, arc and point of each
+instance is the image of its seed to 1e-6 mm with the same construction state.
+A row with an empty name, a repeated entity, another curve kind, an open
+circular pattern and a second linear direction leave a native constraint
+(ONSHAPE-065). So does a linear pattern whose direction line or copy carries a
+dimension, an `OFFSET` record or a constraint with an outside operand, because
+the stated pitch would not follow it.
+
 A constraint operand names a point by its stored `startPointId`, `endPointId`
 or `centerId`. A line or arc that stores no `startPointId` or `endPointId`, and
 a circle, arc or ellipse that stores no `centerId`, names that point by its
 `entityId` followed by `.start`, `.end` or `.center`. The start and end of a
-clockwise arc follow the rule of the stored ids. A stored id with the same
+clockwise circular arc follow the rule of the stored ids. A stored id with the same
 spelling takes precedence.
+
+The offset tool stores one `OFFSET` record for each offset curve after the
+first one. `localOffset` names the first offset curve and `localMaster` the
+curve that it starts from. `localSecondOffset` and `localSecond` name the pair
+of the record. A curve outside the sketch is named by `externalMaster` or
+`externalSecond`. `halfSpace2` is the side of `localSecond`, in its own sense,
+on which `localSecondOffset` lies; `halfSpace0` is that side for the first
+pair. A clockwise arc states the side against the counterclockwise sense. The
+group stores one distance in a `DISTANCE` constraint with `sketchToolType`
+`OFFSET`, whose `localSecond` is the first offset curve.
+
+The design states the pair of a record, and the pair of the group dimension
+between two sketch curves, as `Offset` with the dimension parameter. The
+parameter binds negated where the offset curve lies to the right of its source.
+The solved curves must be two parallel lines, or two concentric circles or arcs,
+at the stated distance to 1e-6 mm, on the stored side. A record with a curve
+outside the sketch, a record of one curve, a group without one distance
+dimension, a curve of another kind and a solved sketch that does not agree
+leave a native relation and charge `sketch.constraint-not-supported`. CADIR
+`Offset` pairs curves of one sketch ([ONSHAPE-062](onshape-open-items.md#onshape-062--offset-of-a-curve-outside-its-sketch)).
+
+A `DISTANCE` constraint with a `halfSpace0` or `halfSpace1` side and a circle,
+arc or ellipse operand projects as `Distance` where the solved sketch measures
+the stated value as the minimum distance between a point and a circle, a point
+and an arc whose nearest point lies on the arc, or two circles. Every other such
+constraint stays native. The start and end of an elliptical arc are points of
+the design.
 
 A `CENTERLINE_DIMENSION` constraint stores its quantity in `length`. The
 quantity is twice the distance from a point operand to a line operand, or twice
@@ -631,12 +685,24 @@ decoder reads these operands:
 | Default plane | `deterministicIds` `JDC` (`Top`), `JCC` (`Front`) or `JEC` (`Right`), the plane's creation query, or its `planeOp` `dummyQuery` | The line in which the plane cuts the sketch |
 | Vertex | Its id in the body details of the state before the sketch | The projected `point` |
 | Edge on a line or circle | Its id in the same body details | The projected line; a line normal to the sketch gives a point; a circle must be parallel to the sketch |
+| Planar face | Its id in the same body details | The line in which the face plane cuts the sketch; the face plane must be normal to the sketch |
+| Construction plane | An id that a stored query of the studio names as the `.planeOp` of a `cPlane` feature before the sketch | The line in which the plane cuts the sketch; the plane must be normal to the sketch |
+| Sketch curve or point | An id that a stored query of the studio names as a `SKETCH_ENTITY` of the `.wireOp` of a sketch before this one | The projected point, line or circle of the solved entity; a circle must be parallel to the sketch |
 
 A query with an empty `queryString` and one deterministic id selects by that id.
+The body details hold no construction plane and no sketch wire. A deterministic
+id names one entity of the studio, so a query that stores the same single id with
+a creation text identifies it: a `DUMMY` face of a `.planeOp`, or a
+`SKETCH_ENTITY` edge or vertex with its `sketchEntityId`. The query can belong to
+any feature. Two such queries that name the id differently identify nothing. An
+id that the body details do not hold and no such query names stays unread
+(ONSHAPE-063).
 The projection is along the sketch normal. The solved sketch must meet the trace
 to 1e-6 mm, or 1e-6 rad for an angle; otherwise the constraint stays native. A
-default plane parallel to the sketch, an edge on another curve, an absent id and
-more than one query also leave a native constraint. Each case charges
+default plane parallel to the sketch, a face or construction plane that is not
+normal to the sketch, a face that is not planar, an edge or sketch curve on
+another carrier, an unread id and more than one query also leave a native
+constraint. Each case charges
 `sketch.constraint-not-supported` with the name of the operand.
 
 A `TANGENT`, `EQUAL` or `CONCENTRIC` constraint can have one external operand,
@@ -649,9 +715,12 @@ curves only. Two outside lines and every other pair also stay native.
 
 The design states the model origin as the sketch's own origin where both are one
 point, and else as a pick of the principal origin. It states a default plane as a
-pick of the principal plane, and an edge or vertex as a native pick by its id with
-its stored geometry as the witness. An edge pick also names the producing feature
-where the stored states prove one. A sketch line that a `COINCIDENT` constraint
+pick of the principal plane, a construction plane as a pick of its feature, and a
+sketch curve or point entity as a pick of that entity. It states a face, edge or
+vertex, and an end or center of a sketch curve, as a native pick by its id with
+its stored geometry as the witness; the witness of a face is the origin and
+normal of its plane. A face or edge pick also names the producing feature where
+the stored states prove one, and the pick of a curve end names its sketch. A sketch line that a `COINCIDENT` constraint
 puts on an outside line is `Collinear` with it.
 
 A `DISTANCE`, `CENTERLINE_DIMENSION` or `ANGLE` constraint can have one external
@@ -690,6 +759,14 @@ other curves or a second text, for a text without `fontName`, `ascent` or a
 baseline direction, and for a text with a true mirror flag, a nonempty
 `controlBoxIds` or another parameter row that the design text does not state.
 
+A solid extrude or revolve of every region of such a sketch
+(`filterInnerLoops` equal to `false`) takes the same checks, and fills the
+counters that a text profile leaves as holes. The reader selects the whole
+sketch only when no character has a counter: none of `A`, `B`, `D`, `O`, `P`,
+`Q`, `R`, `a`, `b`, `d`, `e`, `g`, `o`, `p`, `q`, `0`, `4`, `6`, `8`, `9` and
+`&`. Such a query can store no deterministic id. A surface or a thin wall
+takes the curves and is not checked.
+
 A `BTMIndividualQuery-138` whose `queryString` is exactly
 `query = qSketchRegion(id + "<featureId>", <true or false>);` selects as the
 `BTMIndividualSketchRegionQuery-140` of that feature with that
@@ -711,6 +788,12 @@ or a FeatureScript plane with origin, normal and x axis. It leaves the face
 dependency unresolved and charges `onshape/history.sketch-face-producer-unresolved`
 once for the sketch. This placement does not follow edits of the support face.
 Without a stated plane, the reader keeps the existing refusal.
+The query of a sketch face can name only features that come after the sketch.
+Such a feature did not make the face that the sketch selects. When the sketch
+states a plane, the reader keeps the stored face id of the state before the
+sketch and the earlier feature that the rollback states prove produced it,
+requires the stated plane on that face, and charges `history.producer-assumed`
+(ONSHAPE-064).
 A sketch without a `plane` object on a created datum plane takes its frame
 from its `sketchMatrix` row, which is coplanar with that datum plane.
 When that row is absent or does not give a frame on the datum plane, the decoder
@@ -731,15 +814,26 @@ the decoder takes its angles from the solved points that `startPointId` and
 `endPointId` name. An `skEllipticalArc` states no radii, and an
 `skSplineSegment` states no control points. The decoder keeps the listed radii
 or control points when the solved end points agree with them. A solved
-`skEllipticalArc` can reach its end points only when its parameters count
-counterclockwise from the major axis, although `features.json` states
-`clockwise`; the decoder then reads the arc counterclockwise. A line segment or
+`skEllipticalArc` whose end points lie on it in one sense only gives the sense
+in which its parameters count. A line segment or
 circular arc without a solved row keeps the geometry of `features.json` without
 a loss when the solved points of its ends, and of the centre of an arc, lie
 where that geometry puts them. A solved entity that is otherwise missing, has
 another form, or does not agree keeps the geometry of `features.json` and
 charges `sketch.solution-unread`. A suppressed sketch without a solved row
 charges no loss.
+
+The parameters of a circular arc count from the direction `xDir`, `yDir`
+counterclockwise, or clockwise where `clockwise` is `true`. The parameters of an
+elliptical arc count counterclockwise in both cases: the point at parameter `t`
+is the center plus `radius * cos(t)` along that direction and
+`minorRadius * sin(t)` along its left normal, with either radius the larger one.
+`startPointId` is at `startParam` and `endPointId` at `endParam`. The decoder
+reads an elliptical arc that states `clockwise` counterclockwise and charges
+`sketch.ellipse-sense-assumed`, unless its solved end points prove the sense.
+The side of a region boundary or of a thin wall on an ellipse so read, or on a
+closed ellipse that states `clockwise`, is not read, and the feature that needs
+it is not converted.
 
 The top-level `sketches` array in `sketches.json` contains sketch rows.
 Each row identifies its sketch through `featureId`.
@@ -890,8 +984,9 @@ placement. `midplane` selects a symmetric `thickness`. Otherwise,
 is directed along its stored direction. The direction of a line with
 `endParam < startParam` is open (ONSHAPE-007). A one-sided thin wall on such a
 line takes its side from the stored line direction and charges
-`extrude.thin-not-supported`. A closed circular or elliptical carrier's
-`clockwise` field establishes its sense. The `MODEL` domain binds the
+`extrude.thin-not-supported`. A closed circular carrier's
+`clockwise` field establishes its sense, as does `clockwise: false` on a closed
+elliptical carrier. The `MODEL` domain binds the
 feature to its Part Studio model. A thin extrusion whose design feature the
 projection refuses, or which is in a Part Studio without a design layer, also
 charges `extrude.thin-not-supported`.
@@ -1364,8 +1459,10 @@ its final bodies. A Part Studio with one part and one final body establishes
 a binding independently of the name. A part record can omit its name. The part
 then takes the name of its instances without the trailing instance number: an
 instance `Lid <2>` names the part `Lid`. All instances of the part must state the
-same part name, and the uniqueness rule applies to it. The decoder charges
-`assembly.part-name-assumed` (ONSHAPE-050). A microversion equal to the pinned
+same part name, and the uniqueness rule applies to it. Where this name selects
+the final body, also in a Part Studio with one part, the decoder charges
+`assembly.part-name-assumed` (ONSHAPE-4550). A name that selects no body is not
+the label of the part. A microversion equal to the pinned
 document microversion names the same reference as an omitted or empty
 microversion, a `default` configuration names the same reference as an omitted
 or empty configuration, and an omitted `documentId` names the same reference
@@ -1976,7 +2073,10 @@ unprojected parameter loss. Explicit `false` emits
 Region recovery trims line, circle, arc, and ellipse boundary edges against
 solving line and conic intersections using scale-aware tolerances, tangency
 constraints, `INTERSECT` side tags, `clockwise` direction reversal, and
-circle angle-seam crossings. Construction curves are not physical region
+circle angle-seam crossings. A stored tangent constraint puts the line at one
+radius from the conic center. The limit of that equality is 64 units of one plus
+the ratio of the largest coordinate to the larger radius, because the coordinate
+differences round at the size of the coordinates. Construction curves are not physical region
 boundaries and supply no trimming intersections; degenerate or ambiguous
 intersections and overlapping interiors are refused. Two circle carriers
 intersect on their radical line. The roundoff limit of the two circles is 64
@@ -1994,9 +2094,11 @@ vertex is: `-1` the start and `1` the end. A circle or arc runs counterclockwise
 when `clockwise` is false, so the kept part runs counterclockwise from the `-1`
 vertex to the `1` vertex. The side of the boundary in the face query does not
 change this reading. Line trimming uses the two tags only to require that they
-differ. The reading of an ellipse and of a clockwise arc follows the stored
-direction of the curve in the same way and records
-`sketch.region-arc-sense-assumed` (ONSHAPE-061).
+differ. The reading of a trimmed ellipse and of a trimmed clockwise circular
+arc follows the direction of the curve in the same way and records
+`sketch.region-arc-sense-assumed` (ONSHAPE-061). The side of an ellipse whose
+own sense is not proven is not read (elliptical arcs, above), so
+`sketch.region-arc-sense-assumed` concerns the vertex tags alone.
 
 A region query can name a curve that is construction geometry in the solved
 sketch, as a boundary or as a trimming partner: the curve was changed after the
@@ -2064,6 +2166,13 @@ curve of another kind, or when two sketch curves lie on one another. Points
 within 1e-6 mm are one vertex. A wider gap refuses, and the loss states the gap
 between the open curve end and the nearest other curve in millimetres. Two
 vertices closer than 1e-3 mm also refuse, with their distance.
+
+A region query can list several whole, untrimmed curves that do not close a
+ring by themselves, such as curves of an outer loop and of a hole. The pick is
+the one face of the same arrangement that borders every listed curve on its
+stated side and has at least one further curve. The face edges below apply to it. The reader records
+`sketch.region-boundary-inferred` and `sketch.region-arrangement-assumed`. When
+no face or more than one face borders all the listed curves, the query refuses.
 
 A sketch on a body face takes the edges of that face when `disableImprinting`
 is `false` or absent. The edges are those of the loops of the face in the

@@ -13,6 +13,7 @@ mod custom_features;
 mod derived;
 mod design_layer;
 mod ellipse_regions;
+mod ellipse_sense;
 mod extrude_start_edge;
 mod face_frames;
 mod face_sketch;
@@ -41,6 +42,7 @@ mod rollback;
 mod second_review;
 mod sheet_metal;
 mod shell;
+mod sketch_patterns;
 mod snapshot;
 mod source_operands;
 mod split;
@@ -56,6 +58,7 @@ mod up_to_next;
 
 mod face_edit;
 
+mod sketch_offset;
 mod sketch_outside;
 mod sketch_region_safety;
 mod solid_ops;

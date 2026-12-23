@@ -419,3 +419,65 @@ fn face_sketch_without_producer_or_stored_plane_stays_unresolved() {
         "attachment translation and rotation unresolved",
     );
 }
+
+/// The face sketch whose plane query names `operation`, with a later extrude after the sketch.
+fn face_query_naming(operation: &str) -> Vec<u8> {
+    let side = json!({"entityType":"FACE", "historyType":"CREATION", "queryType":"SWEPT_FACE",
+        "operationId":[format!("{operation}.opExtrude")]});
+    let query = crate::test_support::regions::query_string(&side);
+    crate::test_support::review::edit(
+        &face_sketch_bundle([0.0, 0.0, 1.0], true),
+        |path, response| {
+            if path.ends_with("features.json") {
+                let mut later = response["features"][1].clone();
+                later["featureId"] = json!("later-extrude");
+                response["features"][2]["parameters"][0]["queries"][0]["queryString"] =
+                    json!(query);
+                response["features"].as_array_mut().unwrap().push(later);
+                response["rollbackIndex"] = json!(4);
+            }
+        },
+    )
+}
+
+#[test]
+fn a_face_query_that_names_only_a_later_feature_takes_the_stored_face() {
+    let bytes = with_sketch_matrix(face_query_naming("later-extrude"), &json!(IDENTITY));
+    let (model, report) = read(&bytes).unwrap();
+    assert_eq!(
+        design_kinds(&model)[..3],
+        ["sketch", "extrude", "sketch"],
+        "{:?}",
+        report.losses()
+    );
+    assert!(
+        report
+            .losses()
+            .iter()
+            .any(|loss| loss.code.as_deref() == Some("onshape/history.producer-assumed")),
+        "{:?}",
+        report.losses()
+    );
+    // Without a stored attachment, nothing checks the stored face id.
+    let (model, _) = read(&face_query_naming("later-extrude")).unwrap();
+    assert_eq!(design_kinds(&model)[2], "unresolved:sketch");
+}
+
+#[test]
+fn a_face_query_that_names_an_earlier_feature_that_made_no_such_face_is_refused() {
+    let mut first = String::new();
+    let base = face_sketch_bundle([0.0, 0.0, 1.0], true);
+    let _ = crate::test_support::review::edit(&base, |path, response| {
+        if path.ends_with("features.json") {
+            first = response["features"][0]["featureId"]
+                .as_str()
+                .unwrap()
+                .to_owned();
+        }
+    });
+    let bytes = with_sketch_matrix(face_query_naming(&first), &json!(IDENTITY));
+    assert_eq!(
+        design_kinds(&read(&bytes).unwrap().0)[2],
+        "unresolved:sketch"
+    );
+}

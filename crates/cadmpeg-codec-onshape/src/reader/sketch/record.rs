@@ -367,7 +367,12 @@ pub(in crate::reader) enum External {
     Origin([f64; 2]),
     /// The default plane `Top`, `Front` or `Right`.
     Plane(&'static str),
-    /// An edge or vertex of the state before the sketch.
+    /// The plane that a construction plane feature makes, by its stored id.
+    Datum(String),
+    /// A curve or point entity of an earlier sketch.
+    SketchEntity(SketchEntityId),
+    /// A face, edge or vertex of the state before the sketch, or an end of a
+    /// curve of an earlier sketch.
     Topology {
         native: String,
         /// The feature that made it, where the stored states prove one.
@@ -376,12 +381,17 @@ pub(in crate::reader) enum External {
     },
 }
 
-/// Where the stored state holds an edge or vertex, in millimetres.
+/// Where the stored data holds a face, edge or vertex, in millimetres.
 #[derive(Debug, Clone, PartialEq)]
 pub(in crate::reader) enum Located {
     Vertex([f64; 3]),
     /// The sample of the edge, where the state gives one.
     Edge(Option<Box<EdgeSample>>),
+    /// The plane of a planar face.
+    Face {
+        origin: [f64; 3],
+        normal: [f64; 3],
+    },
 }
 
 /// An operand of a relation: a place on the sketch, or geometry outside it.
@@ -473,6 +483,14 @@ pub(in crate::reader) enum Relation {
         value: ParameterId,
     },
     UnsupportedDistance,
+    /// `result` lies at `value` from `source` along the left normal of
+    /// `source`, or along its right normal where `negated`.
+    Offset {
+        source: SketchEntityId,
+        result: SketchEntityId,
+        value: ParameterId,
+        negated: bool,
+    },
     Distance {
         first: Reference,
         axis: Option<bool>,
@@ -499,8 +517,30 @@ pub(in crate::reader) enum Relation {
         of: SketchEntityId,
         value: ParameterId,
     },
+    /// Each instance holds the images of `seeds`, in their order, at its
+    /// index.
+    Pattern {
+        seeds: Vec<SketchEntityId>,
+        layout: PatternLayout,
+        instances: Vec<(u32, Vec<SketchEntityId>)>,
+    },
     /// A stored constraint the reader does not read.
     Native,
+}
+
+/// Where a sketch pattern places its instances.
+#[derive(Debug, Clone, PartialEq)]
+pub(in crate::reader) enum PatternLayout {
+    /// `count` instances counterclockwise about `center` over one turn.
+    Circular { center: Locus, count: u32 },
+    /// `count` instances `pitch` millimetres apart along `line`, or against it
+    /// where `reversed`.
+    Linear {
+        line: SketchEntityId,
+        reversed: bool,
+        pitch: f64,
+        count: u32,
+    },
 }
 
 /// One stored parameter of a constraint.

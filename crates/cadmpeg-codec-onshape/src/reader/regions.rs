@@ -216,6 +216,7 @@ fn face_region(
     let mut edges = Vec::new();
     let mut joins: Vec<Option<[Join; 2]>> = Vec::new();
     let mut outside = true;
+    let mut trimmed = false;
     let mut trimmed_conic = false;
     let mut crossing_order_assumed = false;
     let mut arc_sense_assumed = false;
@@ -269,6 +270,7 @@ fn face_region(
                     .is_none_or(Value::is_null),
                 _ => false,
             };
+        trimmed |= has_trim;
         let conic_trim = if has_trim && !is_line {
             let mut base = Edge::new(curve.clone(), &entity)?;
             if let Some(edge_peers) = peers.get(&curve) {
@@ -321,13 +323,8 @@ fn face_region(
                 trimmed_conic = true;
             }
         }
-        let clockwise = super::boolean_field(
-            inputs
-                .sketch_entity(native, source_id)?
-                .get("geometry")
-                .unwrap_or(&Value::Null),
-            "clockwise",
-        )?;
+        let clockwise = side_clockwise(inputs.sketch_entity(native, source_id)?)?;
+        // `side_clockwise` refuses a clockwise ellipse, so `clockwise` here is a circle's.
         arc_sense_assumed |= conic_trim.is_some() && (is_ellipse || clockwise);
         resolved.side =
             side.as_i64().ok_or("boundary side is missing")? * if clockwise { -1 } else { 1 };
@@ -368,13 +365,17 @@ fn face_region(
                 if let ([listed], true, false) =
                     (edges.as_slice(), trimmed_conic, boundary_inferred)
                 {
-                    looped = Some(closing::region(solved, listed, recovery).map_err(|open| {
-                        if open == BUDGET_LOSS {
-                            open
-                        } else {
-                            format!("{OPEN_BOUNDARY}; {open}")
-                        }
-                    })?);
+                    looped = Some(
+                        closing::region(solved, std::slice::from_ref(listed), recovery).map_err(
+                            |open| {
+                                if open == BUDGET_LOSS {
+                                    open
+                                } else {
+                                    format!("{OPEN_BOUNDARY}; {open}")
+                                }
+                            },
+                        )?,
+                    );
                     arrangement_assumed = true;
                 }
             }
@@ -391,13 +392,14 @@ fn face_region(
                     else {
                         return Err(reason);
                     };
-                    let closed = closing::region(solved, listed, recovery).map_err(|open| {
-                        if open == BUDGET_LOSS {
-                            open
-                        } else {
-                            format!("{reason}; {open}")
-                        }
-                    })?;
+                    let closed = closing::region(solved, std::slice::from_ref(listed), recovery)
+                        .map_err(|open| {
+                            if open == BUDGET_LOSS {
+                                open
+                            } else {
+                                format!("{reason}; {open}")
+                            }
+                        })?;
                     looped = Some(closed);
                 }
                 boundary_inferred = true;
@@ -418,7 +420,34 @@ fn face_region(
         for edge in &edges {
             recovery.budget.boundary(edge)?;
         }
-        region(edges)?
+        // Whole curves that list a part of a boundary name the one face of the sketch that
+        // borders all of them on their stated sides.
+        let listed = (edges.len() > 1 && !trimmed && !boundary_inferred).then(|| edges.clone());
+        match (region(edges), listed) {
+            (Err(reason), Some(listed)) => {
+                let face = closing::region(solved, &listed, recovery).map_err(|open| {
+                    if open == BUDGET_LOSS {
+                        open
+                    } else {
+                        format!("{reason}; {open}")
+                    }
+                })?;
+                // A face whose every curve is listed is no partial listing: a curve of it
+                // is trimmed, and the query does not state where.
+                if face
+                    .outer
+                    .iter()
+                    .chain(face.holes.iter().flatten())
+                    .all(|usage| listed.iter().any(|edge| edge.id == usage.entity))
+                {
+                    return Err(reason);
+                }
+                boundary_inferred = true;
+                arrangement_assumed = true;
+                face
+            }
+            (region, _) => region?,
+        }
     };
     Ok(FaceRegion {
         sketch: solved.id.clone(),
@@ -604,7 +633,7 @@ pub(super) fn profile(queries: &[Value], inputs: &topology::Inputs<'_>) -> Mappi
             sampling.push_coded(
                 &pick,
                 crate::loss::OnshapeLossCode::RegionArcSenseAssumed,
-                "a sketch-region boundary keeps part of an ellipse or clockwise arc; its vertex sides are read along the stored direction of the curve, as for a counterclockwise arc (ONSHAPE-061)",
+                "a sketch-region boundary keeps part of an ellipse or clockwise circular arc; its vertex sides are read along the stored direction of the curve, as for a counterclockwise arc (ONSHAPE-061)",
             );
         }
     }
@@ -701,6 +730,31 @@ pub(super) fn single_region(sketch: &SketchId, inputs: &topology::Inputs<'_>) ->
     Ok(true)
 }
 
+/// Refuses a selection of every region of a text sketch that a profile of the whole sketch
+/// cannot state. A sketch without a solid text is not checked.
+pub(super) fn admit_every_region(
+    sketch: &SketchId,
+    stored: usize,
+    inputs: &topology::Inputs<'_>,
+) -> Mapping<()> {
+    let sketches = inputs.sketches.borrow();
+    let Some(admitted) = self::glyphs::whole_text(
+        sketch.as_str(),
+        self::glyphs::Selection::Every,
+        stored,
+        &sketches,
+    ) else {
+        return Ok(());
+    };
+    admitted?;
+    inputs.sampling_report.borrow_mut().push_coded(
+        sketch.as_str(),
+        crate::loss::OnshapeLossCode::RegionTextOutlinesAssumed,
+        "the sketch-region query selects every region of the sketch text; its characters are read as having no counter, and it is read as the whole text, with the outlines of the target font",
+    );
+    Ok(())
+}
+
 /// The regions `qSketchRegion(sketch, true)` selects: every region not contained in another
 /// region, each with the loops directly inside it as holes. The whole sketch when no loop is
 /// contained. Two crossing loops keep the whole sketch; crossing loops among three or more, and
@@ -721,7 +775,12 @@ pub(super) fn filtered_profile(
         .try_borrow_mut()
         .map_err(|_| "the sketch-region recovery state is already in use")?;
     let Recovery { budget, loops } = &mut *recovery;
-    if let Some(admitted) = self::glyphs::whole_text(sketch.as_str(), stored, &sketches) {
+    if let Some(admitted) = self::glyphs::whole_text(
+        sketch.as_str(),
+        self::glyphs::Selection::Outer,
+        stored,
+        &sketches,
+    ) {
         admitted?;
         inputs.sampling_report.borrow_mut().push_coded(
             sketch.as_str(),
@@ -2234,6 +2293,19 @@ fn conic_interval(
     Ok(axes.major_first().range.unwrap_or([start, end]))
 }
 
+/// Whether the sides of the curve of the sketch record `entity` count
+/// clockwise. The sense of a clockwise ellipse is not proven.
+pub(super) fn side_clockwise(entity: &Value) -> Mapping<bool> {
+    let geometry = entity.get("geometry").unwrap_or(&Value::Null);
+    let clockwise = super::boolean_field(geometry, "clockwise")?;
+    let ellipse =
+        geometry.get("btType").and_then(Value::as_str) == Some("BTCurveGeometryEllipse-1189");
+    if ellipse && (clockwise || super::boolean_field(geometry, super::solved::ASSUMED_SENSE)?) {
+        return Err("the side of a clockwise sketch ellipse is not proven".into());
+    }
+    Ok(clockwise)
+}
+
 pub(super) fn curve_endpoints(entity: &SolvedEntity) -> Mapping<[[f64; 2]; 2]> {
     let edge = Edge::new(
         entity.id.clone(),
@@ -2806,9 +2878,20 @@ fn tangent_contact(first: &Edge, second: &Edge) -> Mapping<Option<[f64; 2]>> {
             }
             let t = -dot(offset, delta) / length;
             let normal_distance = cross(offset, delta).abs() / length.sqrt();
+            // The differences of sketch coordinates round at the size of the coordinates,
+            // which the division by a small radius magnifies.
+            let extent = line
+                .a
+                .into_iter()
+                .chain(line.b)
+                .chain(conic.center)
+                .map(f64::abs)
+                .fold(1.0_f64, f64::max);
+            let slack =
+                roundoff * (normal_distance + 1.0 + extent / conic.radii[0].max(conic.radii[1]));
             if !t.is_finite()
                 || !normal_distance.is_finite()
-                || (normal_distance - 1.0).abs() > roundoff * (normal_distance + 1.0)
+                || (normal_distance - 1.0).abs() > slack
             {
                 return Err(
                     "the stored tangent constraint contradicts its line and conic carriers".into(),

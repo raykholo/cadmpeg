@@ -435,7 +435,7 @@ Conflict: An off value that changes the final shape needs a loss. A wrong scale 
 Note: The decoder reads false, an empty query list and a literal zero length as off values without a loss. It keeps every other value as a native option and charges `history.parameter-not-projected`.
 
 
-## ONSHAPE-050 — Part records without a name
+## ONSHAPE-4550 — Part records without a name
 
 Question: Which stored field links a part record that omits `name` to a final body of the exported STEP file?
 
@@ -503,16 +503,64 @@ Need: Extrude texts that hold characters with counters, separate dots, nested ou
 
 Conflict: A font that draws an outline inside a counter, such as a dotted zero, gives a face that the filtered query excludes and a whole-text profile includes.
 
-Note: The decoder selects the whole text when the region ids count the outer outlines of its characters (`onshape.md`, sketch-region queries), and charges `sketch.region-text-outlines-assumed`.
+Note: The decoder selects the whole text when the region ids count the outer outlines of its characters, and for a selection of every region only when no character has a counter (`onshape.md`, sketch-region queries). It charges `sketch.region-text-outlines-assumed`.
 
-## ONSHAPE-061 — Vertex sides on ellipses and clockwise arcs
+## ONSHAPE-061 — Vertex sides on ellipses and clockwise circular arcs
 
 Question: Does the `INTERSECT` vertex side `1` mark the end of the kept part of an ellipse and of a clockwise arc, as it does of a counterclockwise circle?
 
-Known: On counterclockwise circles and arcs the faces of the resulting bodies show that `-1` marks the start and `1` the end (`onshape.md`, directed trimmed sketch regions). No stored state that shows a trimmed ellipse or a trimmed clockwise arc was available.
+Known: On counterclockwise circles and arcs the faces of the resulting bodies show that `-1` marks the start and `1` the end (`onshape.md`, directed trimmed sketch regions). No stored state that shows a trimmed ellipse or a trimmed clockwise arc was available. The sides of a clockwise ellipse are not read at all, since its sense is not proven (`onshape.md`, elliptical arcs).
 
-Need: Extrude regions that a part of an ellipse and a part of a clockwise arc bound, each longer and shorter than half a turn, and compare the faces of the resulting bodies with the vertex sides.
+Need: Extrude regions that a part of an ellipse and a part of a clockwise circular arc bound, each longer and shorter than half a turn, and compare the faces of the resulting bodies with the vertex sides.
 
 Conflict: The opposite reading keeps the other part of the curve and gives another profile.
 
 Note: The decoder reads the stored direction of the curve and charges `sketch.region-arc-sense-assumed`.
+
+## ONSHAPE-063 — Ids of sketch curves that no stored query names
+
+Question: Which entity does a deterministic id of a constraint operand name when no body details file holds the id and no stored query names it?
+
+Known: The body details hold no sketch wire and no construction plane. A query that stores the same id with a creation text identifies the entity (`onshape.md`, external operands). The response of the sketch geometry endpoint states sketch entity ids and no deterministic id.
+
+Need: Save a sketch with constraints on several curves and points of an earlier sketch, on a mate connector, and on the body of a derived studio. Capture the deterministic id of each with its creation query, and compare the order and form of the ids with the stored entities.
+
+Conflict: An operand that is read from the solved geometry alone can name another curve that lies on the same line.
+
+Note: The decoder keeps the constraint native with `sketch.constraint-not-supported`.
+
+## ONSHAPE-062 — Offset of a curve outside its sketch
+
+Question: Which stored data give the geometry of a curve that an offset starts from, where the record names it by a deterministic id of no edge or vertex in the body details?
+
+Known: An `OFFSET` record names such a curve in `externalMaster` or `externalSecond` with an empty `queryString`. Its group dimension names the same id in `externalFirst`.
+
+Need: Offset a curve of an earlier sketch and an edge of a body, save, and find the id in the members of the bundle. Or export the entities of the earlier sketch with their deterministic ids.
+
+Conflict: Without the source curve the solved offset curve has no checked distance or side, and CADIR `Offset` pairs curves of one sketch.
+
+Note: The design states the record native and charges `sketch.constraint-not-supported`.
+
+## ONSHAPE-064 — Face query that names a later feature
+
+Question: Why can the query of a sketch face name an operation of a feature that comes after the sketch, and which face does Onshape keep for it?
+
+Known: Such a query is a disambiguated face query. The state before the sketch holds the stored deterministic id of the face, and the stored sketch attachment lies on that face.
+
+Need: Make a sketch on a face, then split or sweep that face with a feature before the sketch and drag the feature after the sketch. Save, and compare the stored query, the deterministic id and the sketch plane.
+
+Conflict: A query that Onshape resolves to another face moves the sketch.
+
+Note: The decoder keeps the stored face id and the rollback producer and charges `history.producer-assumed`.
+
+## ONSHAPE-065 — Sketch pattern forms without a stored sample
+
+Question: Which rows store the angle of an open circular sketch pattern and the second direction of a linear one, and what does an empty `localInstance` name of instance zero mean?
+
+Known: A closed circular pattern stores no angle, and a pattern with `patternc2` 1 stores `localDirection1` alone (`onshape.md`, sketch constraints). A stored pattern can leave every name of one seed curve empty while its copies are named.
+
+Need: Save an open circular pattern, a linear pattern in two directions, and a pattern after one seed curve is deleted or trimmed. Compare the rows with the solved sketch.
+
+Conflict: An assumed angle or seed places copies where the source has none.
+
+Note: The decoder keeps each of these as a native constraint and charges `sketch.constraint-not-supported`.

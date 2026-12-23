@@ -1,6 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-//! The region that one listed edge borders, where the listed edge closes no source loop by
-//! itself.
+//! The region that the listed edges border, where they close no ring by themselves.
 //!
 //! The sketch curves split where they meet. The edges of the body face that carries the sketch
 //! close the region where the sketch curves leave it open.
@@ -12,18 +11,27 @@ use super::{Edge, Mapping, Recovery, SolvedSketch, TrimmedRegion, BUDGET_LOSS};
 /// the area.
 const EPS_SAME_AREA: f64 = 1e-9;
 
-/// The face of `net` that borders `listed`; none where no face does.
-fn bordered(net: &Net, listed: &Edge) -> Mapping<Option<usize>> {
-    let faces: Vec<usize> = net.bordering(listed).into_iter().collect();
+/// The face of `net` that borders every edge of `listed`; none where no face does.
+fn bordered(net: &Net, listed: &[Edge]) -> Mapping<Option<usize>> {
+    let faces: Vec<usize> = listed
+        .iter()
+        .map(|edge| net.bordering(edge))
+        .reduce(|known, more| &known & &more)
+        .unwrap_or_default()
+        .into_iter()
+        .collect();
     match faces.as_slice() {
         [] => Ok(None),
         [face] => Ok(Some(*face)),
-        _ => Err("more than one region borders the listed edge on the stated side".into()),
+        _ => Err("more than one region borders the listed edges on the stated sides".into()),
     }
 }
 
 /// Why no region of `net` borders `listed`.
-fn gap(net: &Net, listed: &Edge, recovery: &mut Recovery) -> Mapping<String> {
+fn gap(net: &Net, listed: &[Edge], recovery: &mut Recovery) -> Mapping<String> {
+    let [listed] = listed else {
+        return Ok("no region borders every listed edge on its stated side".to_owned());
+    };
     let open = if net.bounds(listed) {
         None
     } else {
@@ -37,10 +45,10 @@ fn gap(net: &Net, listed: &Edge, recovery: &mut Recovery) -> Mapping<String> {
     })
 }
 
-/// The one region that borders the part `listed` of a sketch curve on its stated side.
+/// The one region that borders each part `listed` of a sketch curve on its stated side.
 pub(super) fn region(
     solved: &SolvedSketch,
-    listed: &Edge,
+    listed: &[Edge],
     recovery: &mut Recovery,
 ) -> Mapping<TrimmedRegion> {
     let drawn = Net::new(solved, &[], recovery)?;

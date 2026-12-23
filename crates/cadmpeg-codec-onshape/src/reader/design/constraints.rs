@@ -14,18 +14,24 @@ use cadmpeg_core::text::NonBlankString;
 use cadmpeg_ir::design::construction::ScalarDimension;
 use cadmpeg_ir::design::dimension::Dimension;
 use cadmpeg_ir::design::ids::{SketchConstraintId, SketchEntityId, SketchId};
+use cadmpeg_ir::design::names::InstanceIndex;
+use cadmpeg_ir::design::ops::shared::Spacing;
 use cadmpeg_ir::design::ops::sketch::{
     AngleOperands, DefiningRole, DistanceAxis, EntityDefinition, EntityRole, Operand, Planar,
-    PlanarCurve, RadialMeasure, SketchConstraint, SketchEntity, SketchRelation,
+    PlanarCurve, RadialMeasure, SketchConstraint, SketchEntity, SketchOffset, SketchPattern,
+    SketchPatternAxis, SketchPatternDirection, SketchPatternInstance, SketchPatternLayout,
+    SketchRelation,
 };
 use cadmpeg_ir::design::options::NativeOptions;
 use cadmpeg_ir::design::selection::PrincipalEntity;
 use cadmpeg_ir::math::portable::Portable;
 use cadmpeg_ir::math::Point2;
+use cadmpeg_ir::scalar::Length;
 use cadmpeg_ir::units::FinitePoint2;
 
 use super::super::sketch::{
-    self, External, Locus, LocusKind, Reference, Relation, SolvedRelation, SolvedSketch,
+    self, External, Locus, LocusKind, PatternLayout, Reference, Relation, SolvedRelation,
+    SolvedSketch,
 };
 use super::operation::picks;
 use super::options;
@@ -281,6 +287,28 @@ fn position(curve: &SketchEntity<Planar>, role: &DefiningRole) -> Option<FiniteP
             },
             DefiningRole::End,
         ) => on_circle(center, radius.get(), end.get()),
+        (
+            PlanarCurve::Ellipse {
+                center,
+                major,
+                radii,
+                range: Some([start, end]),
+            },
+            DefiningRole::Start | DefiningRole::End,
+        ) => {
+            let angle = if matches!(role, DefiningRole::Start) {
+                start
+            } else {
+                end
+            };
+            let (sin, cos) = angle.get().portable_sin_cos();
+            let [first, second] = radii.map(cadmpeg_ir::scalar::PositiveLength::get);
+            let (center, [u, v]) = (center.get(), major.get());
+            FinitePoint2::new(Point2 {
+                u: center.u + first * cos * u - second * sin * v,
+                v: center.v + first * cos * v + second * sin * u,
+            })
+        }
         _ => None,
     }
 }
@@ -311,6 +339,41 @@ fn aligned(
     } else {
         Err("a horizontal or vertical constraint on two entities needs two points")
     }
+}
+
+fn pattern_layout(
+    layout: &PatternLayout,
+    points: &mut Points<'_>,
+) -> Result<SketchPatternLayout<Planar>, &'static str> {
+    Ok(match layout {
+        PatternLayout::Circular { center, count } => SketchPatternLayout::Circular {
+            center: points.operand(center)?,
+            spacing: Spacing::Fit {
+                count: Some(Dimension::Literal(*count)),
+            },
+            sides: None,
+        },
+        PatternLayout::Linear {
+            line,
+            reversed,
+            pitch,
+            count,
+        } => SketchPatternLayout::Linear {
+            directions: vec![SketchPatternAxis {
+                direction: Some(SketchPatternDirection::Along {
+                    line: Operand::Entity(points.curve(line)?),
+                    reversed: reversed.then_some(true),
+                }),
+                spacing: Spacing::Pitch {
+                    count: Some(Dimension::Literal(*count)),
+                    pitch: Some(Dimension::Literal(
+                        Length::new(*pitch).ok_or("the pattern pitch is not finite")?,
+                    )),
+                },
+                sides: None,
+            }],
+        },
+    })
 }
 
 /// The relation `stated` in the design.
@@ -402,6 +465,19 @@ fn relation(
         Relation::UnsupportedDistance => {
             return Err("the distance carrier or direction has no exact design relation")
         }
+        Relation::Offset {
+            source,
+            result,
+            value,
+            negated,
+        } => SketchRelation::Offset(SketchOffset {
+            pairs: vec![[points.curve(source)?, points.curve(result)?]],
+            distance: if *negated {
+                Dimension::Negated(value.clone())
+            } else {
+                Dimension::Parameter(value.clone())
+            },
+        }),
         Relation::Distance {
             axis,
             first,
@@ -460,6 +536,35 @@ fn relation(
             measure: RadialMeasure::Diameter,
             value: Dimension::Parameter(value.clone()),
         },
+        Relation::Pattern {
+            seeds,
+            layout,
+            instances,
+        } => {
+            let curves = |ids: &[SketchEntityId]| {
+                ids.iter()
+                    .map(|id| points.curve(id))
+                    .collect::<Result<Vec<_>, _>>()
+            };
+            let seeds = curves(seeds)?;
+            let instances = instances
+                .iter()
+                .map(|(index, entities)| -> Result<_, &'static str> {
+                    Ok(SketchPatternInstance {
+                        index: InstanceIndex(vec![
+                            i32::try_from(*index).map_err(|_| "a pattern index is too large")?
+                        ]),
+                        entities: curves(entities)?,
+                        suppressed: None,
+                    })
+                })
+                .collect::<Result<Vec<_>, &'static str>>()?;
+            SketchRelation::Pattern(Box::new(SketchPattern {
+                seeds,
+                layout: pattern_layout(layout, points)?,
+                instances,
+            }))
+        }
         Relation::Native => return Err("the constraint has no design relation"),
     })
 }
