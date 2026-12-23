@@ -171,7 +171,11 @@ fn path_section<'a>(
         definition.identity.owner_feature_id() != Some(feature_id)
             && definition.section_name() == Some(chain.name_bytes.as_slice())
     }))?;
-    Some((chain, definition))
+    // A chain feature that owns a section names that one. A section of the same
+    // name that another feature owns is then not the path.
+    let of_chain =
+        |section: &FeatureDefinition| section.identity.owner_feature_id() == Some(chain.feature_id);
+    (of_chain(definition) || !definitions.iter().any(of_chain)).then_some((chain, definition))
 }
 
 /// The sweep or blend of a protrusion or cut whose rows state its form.
@@ -334,6 +338,11 @@ mod tests {
         assert!(path_section(&[chain(8, "Path")], &definitions, 7).is_none());
         assert!(path_section(&[chain(7, "Path"), chain(7, "Path")], &definitions, 7).is_none());
         assert!(path_section(&[chain(7, "Other")], &definitions, 7).is_none());
+        let other = [definition(1, 4, "Path")];
+        assert!(path_section(&[chain(7, "Path")], &other, 7).is_some());
+        // The chain is of feature 3, which owns a section of another name.
+        let other = [definition(1, 4, "Path"), definition(2, 3, "Sketch")];
+        assert!(path_section(&[chain(7, "Path")], &other, 7).is_none());
         let repeated = [definition(1, 3, "Path"), definition(2, 4, "Path")];
         assert!(path_section(&[chain(7, "Path")], &repeated, 7).is_none());
     }
