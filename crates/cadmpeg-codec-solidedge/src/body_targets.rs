@@ -8,6 +8,7 @@ use cadmpeg_ir::document::CadIr;
 use cadmpeg_ir::report::loss::LossNote;
 
 use crate::body_records::DesignBody;
+use crate::construction_features::{EXTRUDE_FUNCTION, INTERSECTION_FUNCTION};
 use crate::features::{feature_id, Kind, Listed};
 use crate::loss::SolidEdgeLossCode;
 
@@ -15,8 +16,6 @@ pub(crate) mod unrecorded;
 
 /// State the target of each Boolean feature and hole of a document that has one
 /// design body in its final state. `record` is the body record of that body.
-/// After an active construction the state also holds a construction body, so
-/// that all bodies are not the target.
 pub(crate) fn project(
     listed: &[Listed],
     record: Option<&DesignBody>,
@@ -24,13 +23,9 @@ pub(crate) fn project(
     losses: &mut Vec<LossNote>,
 ) {
     let proved = proofs(listed);
-    let constructed = crate::construction_features::active(listed).next();
     let record = record.filter(|record| holds_one_body(listed, record));
     let mut assumed = 0_usize;
     for (entry, single) in listed.iter().zip(proved) {
-        if constructed.is_some_and(|first| first.object == entry.object) {
-            break;
-        }
         let recorded = !single
             && entry.suppressed == Some(false)
             && record.is_some_and(|record| record.features.contains(&entry.object));
@@ -79,7 +74,7 @@ fn targets_of(operation: &mut FeatureOperation) -> Option<&mut Option<Targets>> 
 /// body, and no listed feature has an unread effect on bodies.
 fn holds_one_body(listed: &[Listed], record: &DesignBody) -> bool {
     effects_after_first(listed).is_some_and(|(first, effects)| {
-        record.creator == Some(listed[first].object) && !effects.contains(&BodyEffect::Unknown)
+        listed[first].object == record.creator && !effects.contains(&BodyEffect::Unknown)
     })
 }
 
@@ -133,9 +128,13 @@ fn effect(entry: &Listed) -> BodyEffect {
         return BodyEffect::Unknown;
     }
     match &entry.kind {
-        // The counted bodies are design bodies; a construction object makes a
-        // construction body.
-        Kind::Folder(_) | Kind::Construction(_) => BodyEffect::None,
+        Kind::Folder(_) => BodyEffect::None,
+        // A construction surface or curve is not a design body.
+        Kind::Construction(Some(name))
+            if matches!(name.as_str(), EXTRUDE_FUNCTION | INTERSECTION_FUNCTION) =>
+        {
+            BodyEffect::None
+        }
         Kind::Other(class)
             if matches!(class.as_str(), "CLSID_JProfile" | "ReferencePlaneObject") =>
         {
@@ -204,32 +203,6 @@ mod tests {
         let mut cut_first = listed;
         cut_first.swap(0, 2);
         assert_eq!(super::proofs(&cut_first), [false; 4]);
-    }
-
-    #[test]
-    fn a_construction_keeps_the_design_body_count() {
-        use crate::features::{Kind, Listed};
-
-        let entry = |object, kind| Listed {
-            object,
-            kind,
-            suppressed: Some(false),
-        };
-        let construction = |name: Option<&str>| Kind::Construction(name.map(str::to_owned));
-        let part = |name: &str| Kind::Function(Some(name.to_owned()));
-        let mut listed = [
-            entry(0, part("JMProtrusionFunction")),
-            entry(1, construction(Some("JMOffsetSurfaceAssocFunc"))),
-            entry(2, part("JMCutoutFunction")),
-            entry(3, part("JMProtrusionFunction")),
-        ];
-        assert_eq!(super::proofs(&listed), [false, true, true, true]);
-        for name in [Some("JMMysteryFunction"), None] {
-            listed[1].kind = construction(name);
-            assert_eq!(super::proofs(&listed), [false, true, true, true]);
-        }
-        listed[1].suppressed = None;
-        assert_eq!(super::proofs(&listed), [false, true, true, true]);
     }
 
     #[test]

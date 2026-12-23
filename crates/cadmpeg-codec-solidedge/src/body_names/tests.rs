@@ -7,11 +7,11 @@ use super::{record_of, sole_creator};
 use crate::body_records::DesignBody;
 use crate::brep::StoredBodies;
 
-fn record(body: Option<u32>, creator: Option<u32>) -> DesignBody {
+fn record(body: Option<u32>, creator: u32) -> DesignBody {
     DesignBody {
         body,
         creator,
-        features: creator.into_iter().collect(),
+        features: [creator].into(),
     }
 }
 
@@ -41,7 +41,7 @@ fn the_one_record_of_one_design_body_is_assumed_only_without_an_identifier() {
         (Some(4), Some(5), None),
     ] {
         let stored = stored(&[key]);
-        let records = [record(stated, Some(1))];
+        let records = [record(stated, 1)];
         assert_eq!(
             record_of(&stored.design_ids[0], &records, &stored),
             by_identifier.map(|by_identifier| (&records[0], by_identifier))
@@ -52,15 +52,15 @@ fn the_one_record_of_one_design_body_is_assumed_only_without_an_identifier() {
 #[test]
 fn several_records_bind_by_a_distinct_identifier_only() {
     let bodies = stored(&[Some(1), Some(2)]);
-    let records = [record(Some(2), Some(20)), record(Some(1), Some(10))];
+    let records = [record(Some(2), 20), record(Some(1), 10)];
     assert_eq!(
         record_of(&bodies.design_ids[0], &records, &bodies),
         Some((&records[1], true))
     );
     for unread in [
-        [record(None, Some(20)), record(Some(2), Some(10))],
-        [record(Some(3), Some(20)), record(Some(2), Some(10))],
-        [record(Some(1), Some(20)), record(Some(1), Some(10))],
+        [record(None, 20), record(Some(2), 10)],
+        [record(Some(3), 20), record(Some(2), 10)],
+        [record(Some(1), 20), record(Some(1), 10)],
     ] {
         assert_eq!(record_of(&bodies.design_ids[0], &unread, &bodies), None);
     }
@@ -71,10 +71,9 @@ fn several_records_bind_by_a_distinct_identifier_only() {
 }
 
 #[test]
-fn a_creator_of_two_records_or_by_text_is_no_sole_creator() {
-    let two = [record(Some(1), Some(10)), record(Some(2), Some(10))];
+fn a_creator_of_two_records_is_no_sole_creator() {
+    let two = [record(Some(1), 10), record(Some(2), 10)];
     assert_eq!(sole_creator(&two[0], &two), None);
-    let text = [record(Some(1), None), record(Some(2), Some(10))];
-    assert_eq!(sole_creator(&text[0], &text), None);
-    assert_eq!(sole_creator(&text[1], &text), Some(10));
+    let apart = [record(Some(1), 20), record(Some(2), 10)];
+    assert_eq!(sole_creator(&apart[1], &apart), Some(10));
 }

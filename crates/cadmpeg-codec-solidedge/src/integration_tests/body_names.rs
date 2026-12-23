@@ -10,8 +10,8 @@ use cadmpeg_ir::design::refs::EntityRef;
 
 use crate::features::feature_id;
 use crate::test_support::{
-    body_record, cluster_and_map, document, named_creator_body_record, navigator_body_last,
-    part_body_state, part_owner_bodies, role_partition_with_identifier, type_table, Object,
+    body_record, cluster_and_map, document, navigator_body_last, part_body_state,
+    part_owner_bodies, role_partition_with_identifier, type_table, Object,
 };
 use crate::SolidEdgeCodec;
 
@@ -114,11 +114,10 @@ fn a_design_body_is_named_by_the_creator_that_its_record_states() {
 fn a_design_body_without_one_built_creator_stays_unnamed() {
     let record = |creator| body_record(1, 0x0c, creator, &[10, 11], "");
     for (records, identifier, state, last) in [
-        // No record, two records of the body, a creator by text, and an
-        // identifier that is not the one of the saved body.
+        // No record, two records of the body, and an identifier that is not the
+        // one of the saved body.
         (vec![], 1.0, 0, 11),
         (vec![record(10), record(11)], 1.0, 0, 11),
-        (vec![named_creator_body_record(1, 10)], 11.0, 0, 11),
         (vec![record(10)], 2.0, 0, 11),
         // A creator that is not listed, is suppressed, or follows the last
         // built feature.

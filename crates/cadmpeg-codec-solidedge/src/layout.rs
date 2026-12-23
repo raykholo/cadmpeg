@@ -1435,14 +1435,6 @@ pub(crate) mod fast_mirror_slots {
     pub(crate) const PLANE: usize = 68;
 }
 
-/// Byte offsets for the `construction_object` record.
-///
-/// Spec §12.1. Record length 16 B.
-pub(crate) mod construction_object {
-    /// Offset of `state` (`u32`, little-endian). Spec §12.1.
-    pub(crate) const STATE: usize = 12;
-}
-
 /// Byte offsets for the `construction_extrude_slots` record.
 ///
 /// Spec §12.1. Record length 160 B.
@@ -1507,10 +1499,10 @@ pub(crate) mod smooth_edge_proxy {
 /// Offsets start after the function name, including its zero byte.
 /// ```
 pub(crate) mod construction_offset_slots {
+    /// Offset of `source` (`u32`, little-endian). Spec §12.1.
+    pub(crate) const SOURCE: usize = 40;
     /// Offset of `faces` (`u32`, little-endian). Spec §12.1.
     pub(crate) const FACES: usize = 68;
-    /// Offset of `side` (`u32`, little-endian). Spec §12.1.
-    pub(crate) const SIDE: usize = 96;
     /// Offset of `distance` (`u32`, little-endian). Spec §12.1.
     pub(crate) const DISTANCE: usize = 124;
 }
@@ -2466,28 +2458,18 @@ pub(crate) mod part_owner_body_count {
 
 /// Byte offsets for the `part_owner_body_record` record.
 ///
-/// Spec §12.3. Record length 4 B.
+/// Spec §12.3. Record length 8 B.
 pub(crate) mod part_owner_body_record {
     /// Record length in bytes. Spec §12.3.
-    pub(crate) const LEN: usize = 4;
-    /// Offset of `zero` (`u8`). Spec §12.3.
-    pub(crate) const ZERO: usize = 1;
-    /// Stated value of `zero` (`u8`). Spec §12.3.
-    pub(crate) const ZERO_VALUE: u8 = 0;
+    pub(crate) const LEN: usize = 8;
     /// Offset of `kind` (`u8`). Spec §12.3.
     pub(crate) const KIND: usize = 2;
     /// Offset of `marker` (`u8`). Spec §12.3.
     pub(crate) const MARKER: usize = 3;
-}
-
-/// Byte offsets for the `part_owner_body_form` record.
-///
-/// Spec §12.3. Record length 4 B.
-pub(crate) mod part_owner_body_form {
-    /// Record length in bytes. Spec §12.3.
-    pub(crate) const LEN: usize = 4;
+    /// Stated value of `marker` (`u8`). Spec §12.3.
+    pub(crate) const MARKER_VALUE: u8 = 132;
     /// Offset of `form` (`u32`, little-endian). Spec §12.3.
-    pub(crate) const FORM: usize = 0;
+    pub(crate) const FORM: usize = 4;
 }
 
 /// Byte offsets for the `part_owner_body_zeros` record.
@@ -2538,14 +2520,20 @@ pub(crate) mod group_mirror_slots {
 
 /// Byte offsets for the `part_owner_body_tail` record.
 ///
-/// Spec §12.3. Record length 9 B.
+/// Spec §12.3. Record length 17 B.
 pub(crate) mod part_owner_body_tail {
     /// Record length in bytes. Spec §12.3.
-    pub(crate) const LEN: usize = 9;
+    pub(crate) const LEN: usize = 17;
     /// Offset of `body_id` (`u32`, little-endian). Spec §12.3.
     pub(crate) const BODY_ID: usize = 0;
-    /// Offset of `creator_form` (`u8`). Spec §12.3.
-    pub(crate) const CREATOR_FORM: usize = 8;
+    /// Offset of `one` (`u8`). Spec §12.3.
+    pub(crate) const ONE: usize = 8;
+    /// Stated value of `one` (`u8`). Spec §12.3.
+    pub(crate) const ONE_VALUE: u8 = 1;
+    /// Offset of `feature` (`u32`, little-endian). Spec §12.3.
+    pub(crate) const FEATURE: usize = 9;
+    /// Offset of `feature_count` (`u32`, little-endian). Spec §12.3.
+    pub(crate) const FEATURE_COUNT: usize = 13;
 }
 
 /// Byte offsets for the `part_owner_older_body_start` record.

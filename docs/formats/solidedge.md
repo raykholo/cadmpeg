@@ -1469,13 +1469,6 @@ zero-based index of the record, and the feature charges
 `feature.selection-unread`. A flange or a hem charges
 `sheet-metal.flange-field-unread` or `sheet-metal.hem-field-unread` instead.
 
-A proxy that selects several faces holds one geometry class identifier and one
-geometry record for each face. Two records can state the same cylinder, because
-two faces can lie on one cylinder. The decoder states one pick for each record,
-named by the object identifier of the proxy and the zero-based index of the
-record. A record of a geometry class that is not a face leaves the face
-selection unread.
-
 The fields at record offsets 1, 25 and 49 have the same positions as
 the center, normal and radius vector of the arc record in §15.6. The arc
 end angle is at record offset 89. These offsets are relative to the kind byte.
@@ -2603,52 +2596,28 @@ The feature that creates a construction body is an object of class
 converted to a design body, and a `JMBodyStateToggleAssocFunction` feature is
 added. The class of the object does not state the role of the body.
 
-A `CLSID_JMConstruction` object stores one word more than a `CLSID_JMPart`
-object (§4.2) before its state word. The fields that follow have the order of
-the `CLSID_JMPart` object:
-
-| Offset | Field |
-| ---: | --- |
-| 12 | `u32` state word |
-| 136 | `u32` byte count `L`; `L` bytes, a `u32` byte count and the function name follow, as in §4.2 |
-
-The decoder reads bit `0x10` of the state word as the suppressed state and
-charges `feature.construction-state-assumed`: the bit is the one of a
-`CLSID_JMPart` object (§4.3).
-
-The decoder states a construction with a function that it does not read as a
-native operation with the function name and charges `feature.kind-unknown`.
-
 A construction object with the counted ASCII function name
 `JMOffsetSurfaceAssocFunc` stores an offset surface. The count includes the
-terminal zero byte. The slot at 40 bytes after the name is the predecessor
-(§4.2); it does not name the source of the offset. These slots hold object
-identifiers of the offset:
+terminal zero byte. After the name, these slots hold object identifiers:
 
 | Offset after name | Field |
 | ---: | --- |
+| 40 | source feature |
 | 68 | face topology proxy |
-| 96 | side `Double Value Object` |
 | 124 | distance dimension |
 
-The face reference must have class `CLSID_JMTopologyProxy`. The proxy holds
-one geometry record for each selected face (§7.6), and the construction body
-has one face for each record. The distance reference must resolve to a finite
-dimension or scalar through the measure reader. It is in metres. Side `1`
-offsets the faces against their outward normals. The decoder reads side `2`
-along them, as the extent side of §6.2. A distance of zero copies the faces in
-place, and the side then has no effect.
-A missing or invalid face or distance operand leaves the operation unresolved,
-marks the feature members unstated and charges
-`feature.construction-offset-unread`. When the side does not read, the decoder
-states the offset along the outward normals.
-
-The decoder reads the operation as a copy of the faces that makes a body of
-its own, combines with no other body, and is a solid where its faces enclose a
-volume. This reading charges `feature.construction-offset-assumed`. The
-operation does not change a design body, and a feature after it that needs the
-surface names it in its own operands. An incomplete face selection (§7.6)
-marks the feature members unstated and charges `feature.selection-unread`.
+The source must have class `CLSID_JMPart` or `CLSID_JMConstruction`.
+The face reference must have class `CLSID_JMTopologyProxy`. The distance
+reference must resolve to a finite dimension or scalar through the measure
+reader. A missing or invalid operand leaves the operation unresolved and
+charges `feature.construction-offset-unread`. The feature has unstated
+members when an operand is unresolved or the face selection is incomplete
+(§7.6). An incomplete face selection charges `feature.selection-unread`. The
+reader retains the source and proxy as a native selection. It reads the
+dimension in metres as the offset distance along the surface normals and
+the operation as a copy offset. This reading charges
+`feature.construction-offset-assumed`: the output closure remains unresolved,
+and so does face membership when the face selection is incomplete.
 
 A construction object with the counted ASCII function name
 `JMExtrudedSurfaceAssocFunc` stores an extruded surface. These slots hold
@@ -2691,17 +2660,6 @@ unresolved, marks the feature members unstated and charges
 
 An extruded surface and an intersection curve add no design body and change
 none.
-
-The bodies that an offset made are the construction bodies whose records
-(§12.3) name the offset object as their creator. A record of the creator form 2
-names no creator object; the one construction object that its feature list holds
-made its body. The decoder states these bodies on an offset that is not known
-to be suppressed, in the native option `result_body`: each by its body
-identifier, and by the saved body of that identifier (§12.1) when the document
-states a current position. The decoder charges `feature.result-body-unread` when
-the timeline ends after its last feature and an identifier names no saved body.
-It charges the same code and does not state the body when a record of the
-creator form 2 lists the offset and other features.
 
 ### 12.2 Body entries of PartsLiteData
 
@@ -2778,17 +2736,9 @@ target is all bodies in the input state when that state has one design body.
 The decoder states this target when no feature is rolled back and one of these
 conditions holds:
 
-- The stream has one body entry of kind 1 and no other body entry.
-- The stream has one body entry of kind 1, each other body entry has kind 2, and
-  the number of entries of kind 2 is the number of construction features that
-  are not suppressed.
+- The stream has one body entry and its kind is 1.
 - The stream has no body entry, and the primary partitions (§10) store one
   body, in one region, without the construction role.
-
-A construction body is in the state after the first active construction
-feature. All bodies are then not the target, so that the target of that feature
-and of each feature after it stays unread. A `CLSID_JMConstruction` object
-(§12.1) keeps the number of design bodies.
 
 The creator is the first active listed feature that can change a body. It is a
 protrusion, base tab or base contour flange. The feature name of a body entry
@@ -2838,54 +2788,30 @@ object. The last block is the GUID `{92DD9660-37B4-11CE-AB4F-08003601C6EB}`. The
 record starts at offset `E + 16N + 403`. The records follow one another; the
 `u32` value 15 follows the last record.
 
-A record starts with this header. All integers are little-endian.
+A record whose byte 3 is `0x84` starts with this header. All integers are
+little-endian.
 
 | Offset | Field |
 | ---: | --- |
 | 0 | `u8` flags: bit `0x01` set while the body is displayed |
 | 1 | `u8` `0` |
 | 2 | `u8` kind: `1` design body, `2` construction body |
-| 3 | `u8` marker |
+| 3 | `u8` `0x84` |
+| 4 | `u32` record form |
 
-The marker is `0x04`, `0x84`, `0x86` or `0x9c`. The decoder does not read the
-records of an object that has another marker. When bit `0x80` of the marker is
-set, a `u32` record form follows the header. When bit 31 of the record form is
-also set, 8 zero bytes follow the form. The record tail follows. Offsets count
-from the start of the tail.
+When bit 31 of the record form is set, 8 zero bytes follow the header. When it
+is clear, they are absent. The record tail follows. Offsets count from the
+start of the tail.
 
 | Offset | Field |
 | ---: | --- |
 | 0 | `u32` body identifier |
 | 4 | `u32` style: `0`, or bit 31 set and the style index in the low bits |
-| 8 | `u8` creator form |
-
-These fields follow the creator form, in this order:
-
-| Field | Present |
-| --- | --- |
-| `u32` identifier of the feature object | creator form 1 |
-| `u32` byte count and ASCII text | creator form 2 |
-| `u32` count and `u32` body identifiers | marker `0x86` |
-| `u32` feature count `m` and `m` `u32` feature object identifiers | always |
-| `u32` byte count and ASCII text | marker `0x9c` |
-| `u32` tail value `x` | marker bit `0x80` |
-| `u32` count and `u32` feature object identifiers | marker `0x86` |
-| `u32` count and `u32` body identifiers | marker `0x86` |
-
-A record with marker `0x86` has bit `0x0400` of the record form set. It is the
-body that a multi-body Boolean feature changed. Its additional lists name that
-feature and the other bodies. The decoder does not read the records of an object
-when a record with marker `0x86` has bit `0x0400` clear or bit 0 set, or when a
-record with another marker has bit `0x0400` set.
-
-A record of kind 2 with marker `0x9c` is a construction body that a construction
-object made, as an offset surface or a mirror does. Its list names the
-`CLSID_JMConstruction` object. A record of kind 1 with marker `0x9c` is a design
-body that a part copy made. Its list names the part copy feature (§6.6).
-
-The creator form 2 occurs in records of both kinds and with other markers. The
-decoder does not interpret its text. The record then states the features of the
-body but not the feature object that created it.
+| 8 | `u8` `1` |
+| 9 | `u32` identifier of the feature object |
+| 13 | `u32` feature count `m` |
+| 17 | `m` `u32` feature object identifiers |
+| 17 + 4m | `u32` tail value `x` |
 
 The creator of a design body record is the feature that made the stored design
 body of the record. The decoder states this feature as the generated name of
@@ -2896,9 +2822,8 @@ or the stored body can have no identifier. The decoder then reads the record as
 the record of that body and charges `body.creator-assumed`. A stored design body
 stays unnamed and charges `body.creator-unread` in each of these conditions:
 
-- No record or more than one record has its body identifier.
-- The record has the creator form 2, or its creator is also the creator of
-  another design body record.
+- No record that the decoder reads has its body identifier, or more than one has.
+- The creator of its record is also the creator of another design body record.
 - The creator is not a listed feature that is known to be active, or it is after
   the rollback position (§4.1).
 
@@ -2909,9 +2834,8 @@ holes, rounds and chamfers. It does not hold a `CLSID_JMGroup` object.
 The low byte of the record form is `0x0c` for the first design body and for a
 closed construction body, `0x0d` for a design body added after the first,
 `0x14` for an open construction body, and `0x10` for the record of the base
-coordinate system. When bit 0 of the record form is clear, `x` is 1, but a
-record with marker `0x9c` can hold another value. The decoder does not interpret
-this value. When bit 0 is set, `x` is the length of the body name, and `x`
+coordinate system. When bit 0 of the record form is clear, `x` is 1 and the
+record ends. When it is set, `x` is the length of the body name, and `x`
 UTF-16LE code units without a NUL follow, then a `u32` body ordinal.
 
 Bit `0x20` of the flags byte is set in the first record of a document with

@@ -114,8 +114,6 @@ pub(crate) enum SolidEdgeLossCode {
     FeaturePatternUnread,
     FeatureConstructionOffsetAssumed,
     FeatureConstructionOffsetUnread,
-    FeatureResultBodyUnread,
-    FeatureConstructionStateAssumed,
     FeatureConstructionExtrudeAssumed,
     FeatureConstructionExtrudeUnread,
     FeatureConstructionIntersectionAssumed,
@@ -526,17 +524,10 @@ impl SolidEdgeLossCode {
                 "feature.construction-offset-assumed",
                 LossTaxonomy::DecodeDiagnostic,
             ),
-            Self::FeatureConstructionStateAssumed => (
-                "feature.construction-state-assumed",
-                LossTaxonomy::DecodeDiagnostic,
-            ),
             Self::FeatureConstructionOffsetUnread => (
                 "feature.construction-offset-unread",
                 LossTaxonomy::RecordNotTyped,
             ),
-            Self::FeatureResultBodyUnread => {
-                ("feature.result-body-unread", LossTaxonomy::RecordNotTyped)
-            }
             Self::FeatureConstructionExtrudeAssumed => (
                 "feature.construction-extrude-assumed",
                 LossTaxonomy::DecodeDiagnostic,

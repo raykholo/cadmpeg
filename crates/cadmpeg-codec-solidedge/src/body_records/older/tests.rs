@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 #![allow(clippy::unwrap_used)]
 
-use crate::body_records::{body_records, records, DesignBody};
+use crate::body_records::{design_bodies, records, sole_design, DesignBody};
 use crate::psm::{Cluster, SpaceMap, TypeTable};
 use crate::test_support::{
     cluster_and_map, older_body_record, older_owner_without_records, older_part_owner_bodies,
@@ -11,13 +11,13 @@ use crate::test_support::{
 fn design(creator: u32, features: &[u32]) -> DesignBody {
     DesignBody {
         body: None,
-        creator: Some(creator),
+        creator,
         features: features.iter().copied().collect(),
     }
 }
 
 fn sole_design_body(cluster: &Cluster<'_>, types: &TypeTable) -> Option<DesignBody> {
-    body_records(cluster, types)?.sole_design().cloned()
+    sole_design(&design_bodies(cluster, types)?).cloned()
 }
 
 /// Run `read` on the owner objects of a document whose part class is `part`.

@@ -3,7 +3,7 @@
 
 use cadmpeg_core::decode::View;
 
-use super::{identifiers, table_end, DesignBody, Reader, END, KIND_DESIGN, OWNER_CLASS};
+use super::{feature_list, table_end, DesignBody, END, KIND_DESIGN, OWNER_CLASS};
 use crate::layout::{
     part_owner_function_end as function_end, part_owner_older_body_ones as ones,
     part_owner_older_body_record as record, part_owner_older_body_start as start,
@@ -62,14 +62,13 @@ fn record_at(bytes: &[u8], at: usize) -> Option<(Option<DesignBody>, usize)> {
         }
         next = next.checked_add(ones::LEN)?;
     }
-    let mut reader = Reader { bytes, at: next };
-    let features = identifiers(reader.counted(4)?)?;
+    let (features, next) = feature_list(bytes, next)?;
     let body = design.then_some(DesignBody {
         body: None,
-        creator: Some(creator),
+        creator,
         features,
     });
-    Some((body, reader.at))
+    Some((body, next))
 }
 
 /// Whether the document has older feature storage and each part owner ends

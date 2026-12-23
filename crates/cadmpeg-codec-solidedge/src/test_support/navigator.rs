@@ -103,14 +103,6 @@ pub(crate) fn part_body_state(function: &str, state: u32) -> Vec<u8> {
     body
 }
 
-/// The bytes after the frame of a `CLSID_JMConstruction` object: one word more
-/// than [`part_body_state`] before the state word.
-pub(crate) fn construction_body(function: &str, state: u32) -> Vec<u8> {
-    let mut body = vec![0_u8; 4];
-    body.extend(part_body_state(function, state));
-    body
-}
-
 /// The bytes after the frame of a `CLSID_JMFeatureGroup` object that lists
 /// `members`, each pair led by `marker`.
 pub(super) fn folder_body(members: &[u32], marker: u32) -> Vec<u8> {

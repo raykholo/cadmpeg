@@ -1644,8 +1644,8 @@ pub(crate) use container::{
 mod navigator;
 use navigator::folder_body;
 pub(crate) use navigator::{
-    construction_body, names_stream, navigator_body, navigator_body_last, navigator_body_sections,
-    part_body, part_body_state, NavigatorSection,
+    names_stream, navigator_body, navigator_body_last, navigator_body_sections, part_body,
+    part_body_state, NavigatorSection,
 };
 
 mod profiles;
@@ -1870,62 +1870,6 @@ pub(crate) fn body_record(
         }
         bytes.extend(1_u32.to_le_bytes());
     }
-    bytes
-}
-
-fn counted_ids(ids: &[u32]) -> Vec<u8> {
-    let mut bytes = u32::try_from(ids.len()).unwrap().to_le_bytes().to_vec();
-    bytes.extend(ids.iter().flat_map(|id| id.to_le_bytes()));
-    bytes
-}
-
-/// A body record without a record form and a tail value (§12.3).
-pub(crate) fn short_body_record(kind: u8, creator: u32, features: &[u32]) -> Vec<u8> {
-    let mut bytes = vec![1, 0, kind, 0x04];
-    bytes.extend(1_u32.to_le_bytes());
-    bytes.extend(0_u32.to_le_bytes());
-    bytes.push(1);
-    bytes.extend(creator.to_le_bytes());
-    bytes.extend(counted_ids(features));
-    bytes
-}
-
-/// A design body record with the body `other` that the feature `combining`
-/// combined with it (§12.3).
-pub(crate) fn combined_body_record(
-    creator: u32,
-    features: &[u32],
-    combining: u32,
-    other: u32,
-) -> Vec<u8> {
-    let mut bytes = vec![0x21, 0, 1, 0x86];
-    bytes.extend(0x8000_040c_u32.to_le_bytes());
-    bytes.extend([0; 8]);
-    bytes.extend(1_u32.to_le_bytes());
-    bytes.extend(0_u32.to_le_bytes());
-    bytes.push(1);
-    bytes.extend(creator.to_le_bytes());
-    bytes.extend(counted_ids(&[other]));
-    bytes.extend(counted_ids(features));
-    bytes.extend(1_u32.to_le_bytes());
-    bytes.extend(counted_ids(&[combining]));
-    bytes.extend(counted_ids(&[other]));
-    bytes
-}
-
-/// A body record that names its creator by text (§12.3).
-pub(crate) fn named_creator_body_record(kind: u8, feature: u32) -> Vec<u8> {
-    let mut bytes = vec![0, 0, kind, 0x9c];
-    bytes.extend(0x14_u32.to_le_bytes());
-    bytes.extend(11_u32.to_le_bytes());
-    bytes.extend(0_u32.to_le_bytes());
-    bytes.push(2);
-    bytes.extend(5_u32.to_le_bytes());
-    bytes.extend(b"100+1");
-    bytes.extend(counted_ids(&[feature]));
-    bytes.extend(6_u32.to_le_bytes());
-    bytes.extend(b"Source");
-    bytes.extend(1_u32.to_le_bytes());
     bytes
 }
 

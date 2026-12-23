@@ -104,10 +104,10 @@ fn record_of<'a>(
 
 /// The creator of `record`, when it is the creator of no other record.
 fn sole_creator(record: &DesignBody, records: &[DesignBody]) -> Option<u32> {
-    let creator = record.creator?;
+    let creator = record.creator;
     let created = records
         .iter()
-        .filter(|other| other.creator == Some(creator))
+        .filter(|other| other.creator == creator)
         .count();
     (created == 1).then_some(creator)
 }

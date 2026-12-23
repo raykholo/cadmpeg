@@ -1849,21 +1849,6 @@ Unstated regions:
 
 - `0..68` (68 B): Other function slots are not read.
 
-## `construction_object`
-
-Spec §12.1 · layout: byte offsets · size: 16 B
-
-Parsed by:
-- `crates/cadmpeg-codec-solidedge/src/features.rs`
-
-| Offset | Size | Field | Type | Endian | Src | Meaning |
-| -----: | ---: | ----- | ---- | ------ | --- | ------- |
-| 12 | 4 | `state` | `u32` | little | spec | \| 12 \| `u32` state word \| |
-
-Unstated regions:
-
-- `0..12` (12 B): The object frame (§3.1) and one word.
-
 ## `construction_extrude_slots`
 
 Spec §12.1 · layout: byte offsets · size: 160 B
@@ -1951,15 +1936,15 @@ Parsed by:
 
 | Offset | Size | Field | Type | Endian | Src | Meaning |
 | -----: | ---: | ----- | ---- | ------ | --- | ------- |
+| 40 | 4 | `source` | `u32` | little | spec | \| 40 \| source feature \| |
 | 68 | 4 | `faces` | `u32` | little | spec | \| 68 \| face topology proxy \| |
-| 96 | 4 | `side` | `u32` | little | spec | \| 96 \| side `Double Value Object` \| |
 | 124 | 4 | `distance` | `u32` | little | spec | \| 124 \| distance dimension \| |
 
 Unstated regions:
 
-- `0..68` (68 B): Fields before the face proxy identifier, with the predecessor slot (§4.2).
-- `72..96` (24 B): Fields before the side identifier.
-- `100..124` (24 B): Fields before the distance dimension identifier.
+- `0..40` (40 B): Fields before the source identifier.
+- `44..68` (24 B): Fields before the face proxy identifier.
+- `72..124` (52 B): Fields before the distance dimension identifier.
 
 ## `key_point_extent`
 
@@ -3208,7 +3193,7 @@ Unstated regions:
 
 ## `part_owner_body_record`
 
-Spec §12.3 · layout: byte offsets · size: 4 B
+Spec §12.3 · layout: byte offsets · size: 8 B
 
 Parsed by:
 - `crates/cadmpeg-codec-solidedge/src/body_records.rs`
@@ -3218,18 +3203,8 @@ Parsed by:
 | 0 | 1 | `flags` | `u8` | little | spec | \| 0 \| `u8` flags: bit `0x01` set while the body is displayed \| |
 | 1 | 1 | `zero` | `u8` | little | spec | \| 1 \| `u8` `0` \| · value `0` |
 | 2 | 1 | `kind` | `u8` | little | spec | \| 2 \| `u8` kind: `1` design body, `2` construction body \| |
-| 3 | 1 | `marker` | `u8` | little | spec | \| 3 \| `u8` marker \| |
-
-## `part_owner_body_form`
-
-Spec §12.3 · layout: byte offsets · size: 4 B
-
-Parsed by:
-- `crates/cadmpeg-codec-solidedge/src/body_records.rs`
-
-| Offset | Size | Field | Type | Endian | Src | Meaning |
-| -----: | ---: | ----- | ---- | ------ | --- | ------- |
-| 0 | 4 | `form` | `u32` | little | spec | a `u32` record form follows the header |
+| 3 | 1 | `marker` | `u8` | little | spec | \| 3 \| `u8` `0x84` \| · value `132` |
+| 4 | 4 | `form` | `u32` | little | spec | \| 4 \| `u32` record form \| |
 
 ## `part_owner_body_zeros`
 
@@ -3240,7 +3215,7 @@ Parsed by:
 
 | Offset | Size | Field | Type | Endian | Src | Meaning |
 | -----: | ---: | ----- | ---- | ------ | --- | ------- |
-| 0 | 8 | `zeros` | `bytes[8]` | little | spec | 8 zero bytes follow the form |
+| 0 | 8 | `zeros` | `bytes[8]` | little | spec | 8 zero bytes follow the header |
 
 ## `group_member_slots`
 
@@ -3282,7 +3257,7 @@ Unstated regions:
 
 ## `part_owner_body_tail`
 
-Spec §12.3 · layout: byte offsets · size: 9 B
+Spec §12.3 · layout: byte offsets · size: 17 B
 
 Parsed by:
 - `crates/cadmpeg-codec-solidedge/src/body_records.rs`
@@ -3291,7 +3266,9 @@ Parsed by:
 | -----: | ---: | ----- | ---- | ------ | --- | ------- |
 | 0 | 4 | `body_id` | `u32` | little | spec | \| 0 \| `u32` body identifier \| |
 | 4 | 4 | `style` | `u32` | little | spec | \| 4 \| `u32` style: `0`, or bit 31 set and the style index in the low bits \| |
-| 8 | 1 | `creator_form` | `u8` | little | spec | \| 8 \| `u8` creator form \| |
+| 8 | 1 | `one` | `u8` | little | spec | \| 8 \| `u8` `1` \| · value `1` |
+| 9 | 4 | `feature` | `u32` | little | spec | \| 9 \| `u32` identifier of the feature object \| |
+| 13 | 4 | `feature_count` | `u32` | little | spec | \| 13 \| `u32` feature count `m` \| |
 
 ## `part_owner_older_body_start`
 

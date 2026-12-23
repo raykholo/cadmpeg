@@ -26,10 +26,9 @@ use cadmpeg_ir::ids::ProductDefinitionId;
 use cadmpeg_ir::products::Storage;
 use cadmpeg_ir::report::loss::LossNote;
 
-use crate::construction_features::{EXTRUDE_FUNCTION, INTERSECTION_FUNCTION, OFFSET_FUNCTION};
+use crate::construction_features::{EXTRUDE_FUNCTION, INTERSECTION_FUNCTION};
 use crate::layout::{
-    construction_object, folder_object, function_object, group_feature_object, navigator_prefix,
-    part_owner_bodies,
+    folder_object, function_object, group_feature_object, navigator_prefix, part_owner_bodies,
 };
 use crate::loss::SolidEdgeLossCode;
 use crate::parts_lite::DesignEntries;
@@ -104,8 +103,7 @@ pub(crate) struct Listed {
     pub(crate) suppressed: Option<bool>,
 }
 
-/// The state-word bit of a part function or construction that states it
-/// suppressed (§4.3, §12.1).
+/// The state-word bit of a part function that states it suppressed (§4.3).
 const SUPPRESSED_BIT: u32 = 0x10;
 /// The stream that names the feature-tree items (§4.3).
 const NAMES_STREAM: &str = "PartsLiteData";
@@ -819,8 +817,6 @@ fn listed(cluster: &Cluster<'_>, types: &TypeTable, entries: &[u32]) -> Option<V
         let suppressed = match class {
             PART_CLASS => View::u32_le_at(object.bytes, function_object::STATE)
                 .map(|state| state & SUPPRESSED_BIT != 0),
-            CONSTRUCTION_CLASS => View::u32_le_at(object.bytes, construction_object::STATE)
-                .map(|state| state & SUPPRESSED_BIT != 0),
             GROUP_CLASS => View::u32_le_at(object.bytes, group_feature_object::SUPPRESSED)
                 .and_then(|state| match state {
                     0 => Some(false),
@@ -936,9 +932,6 @@ fn operation(kind: &Kind) -> Option<(FeatureOperation, Option<String>)> {
         Kind::Other(class) if class == "CLSID_JProfile" => Some(OperationFamily::Sketch),
         Kind::Function(Some(function)) => function_family(function),
         Kind::Other(class) if class == "ReferencePlaneObject" => Some(OperationFamily::Datum),
-        Kind::Construction(Some(function)) if function == OFFSET_FUNCTION => {
-            Some(OperationFamily::Offset)
-        }
         Kind::Construction(Some(function)) if function == EXTRUDE_FUNCTION => {
             Some(OperationFamily::Extrude)
         }
@@ -952,7 +945,7 @@ fn operation(kind: &Kind) -> Option<(FeatureOperation, Option<String>)> {
         return Some((FeatureOperation::unresolved(family), None));
     }
     let name = match kind {
-        Kind::Function(Some(function)) | Kind::Construction(Some(function)) => function.as_str(),
+        Kind::Function(Some(function)) => function.as_str(),
         Kind::Function(None) => PART_CLASS,
         Kind::Construction(_) => CONSTRUCTION_CLASS,
         Kind::Other(class) => class.as_str(),
@@ -1035,9 +1028,7 @@ fn timeline(
             continue;
         }
         let (operation, unmapped) = operation(&entry.kind)?;
-        let part_copy =
-            matches!(&entry.kind, Kind::Function(Some(name)) if name == "JMPartCopyFunction");
-        if let Some(name) = unmapped.filter(|_| !part_copy) {
+        if let Some(name) = unmapped.filter(|name| name != "JMPartCopyFunction") {
             losses.push(SolidEdgeLossCode::FeatureKindUnknown.note(format!(
                 "feature object {:#x} is of kind {name}, which has no operation family; it is \
                  stated as a native operation",
@@ -1626,8 +1617,9 @@ pub(crate) fn project<'a>(
         status: EvaluationStatus::Current,
         native_ref: None,
     });
-    let has_current = current.is_some();
-    let unstated = (!has_current).then_some(cadmpeg_ir::topology::Unstated::Members);
+    let unstated = current
+        .is_none()
+        .then_some(cadmpeg_ir::topology::Unstated::Members);
     let container = Container::Ordered {
         id: id.clone(),
         name: None,
@@ -1682,37 +1674,26 @@ pub(crate) fn project<'a>(
     crate::extents::create_first_body(&listed, ir);
     crate::dressup::project(&cluster, &types, &listed, ir, losses);
     crate::construction_features::project(&cluster, &types, &listed, ir, losses);
-    let records = crate::body_records::body_records(&cluster, &types).unwrap_or_default();
-    crate::construction_features::state_result_bodies(
-        &listed,
-        &records.construction,
-        &crate::construction_features::SavedBodies {
-            keys: has_current.then_some(&stored.keys),
-            at_end: targets_at_end,
-        },
-        ir,
-        losses,
-    );
     crate::reference_planes::project(&cluster, &types, &listed, ir, losses);
     crate::scale::project(&cluster, &types, &listed, &stored.keys, ir, losses);
     crate::patterns::project(&cluster, &types, &listed, ir, losses);
     crate::sketches::name_untyped_profiles(&cluster, &types, &listed, ir);
+    let records = crate::body_records::design_bodies(&cluster, &types).unwrap_or_default();
     if targets_at_end {
         let one_design_body = match design_entries {
-            DesignEntries::Sole { constructions } => {
-                crate::construction_features::states_each_body(&listed, constructions)
-            }
+            DesignEntries::Sole => true,
             DesignEntries::Absent => stored.sole,
             DesignEntries::Unproved => false,
         };
         if one_design_body {
-            crate::body_targets::project(&listed, records.sole_design(), ir, losses);
+            let record = crate::body_records::sole_design(&records);
+            crate::body_targets::project(&listed, record, ir, losses);
             if crate::body_records::older::stores_no_record(&cluster, &types) {
                 crate::body_targets::unrecorded::project(&listed, ir, losses);
             }
         }
     }
-    crate::body_names::project(&listed, &records.design, stored, ir, losses);
+    crate::body_names::project(&listed, &records, stored, ir, losses);
     let pending = ir
         .design
         .features
