@@ -2647,7 +2647,7 @@ Parsed by:
 
 ## `combine_tool_tail`
 
-Spec §2.3 · layout: byte offsets · size: 76 B
+Spec §Extrusion feature objects · layout: byte offsets · size: 76 B
 
 The bytes between the identifier list of a combine tool and the next tool pointer or the closing word of the combine.
 
