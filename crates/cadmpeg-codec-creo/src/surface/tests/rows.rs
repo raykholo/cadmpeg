@@ -361,6 +361,65 @@ fn positional_spline_replay_uses_the_named_array_extents() {
 }
 
 #[test]
+fn a_spline_source_is_the_first_instance_of_the_one_prototype_of_its_array() {
+    use crate::surface::{SplineLabel, SurfacePrototypeRecord};
+    let row = |offset: usize, kind| SurfaceRow {
+        id: 7,
+        kind,
+        feature_id: u32::try_from(offset).expect("fixture offset fits u32"),
+        reversed: false,
+        boundary_type: crate::surface::BoundaryType::Code00,
+        next_surface: 0,
+        offset,
+    };
+    let prototype = |offset: usize, family| SurfacePrototypeRecord {
+        family,
+        parameters: Vec::new(),
+        offset,
+    };
+    let spline = || SurfacePrototypeFamily::Spline(SplineLabel::Splsrf);
+    let rows = [
+        // The row before the prototype is a spline row.
+        row(10, SurfaceKind::Spline),
+        row(30, SurfaceKind::Spline),
+        // The row before the prototype is of another kind.
+        row(110, SurfaceKind::Plane),
+        row(130, SurfaceKind::Cylinder),
+        row(140, SurfaceKind::Spline),
+        row(150, SurfaceKind::Spline),
+        // The array holds two spline prototypes.
+        row(210, SurfaceKind::Spline),
+        // No spline row belongs to the prototype.
+        row(310, SurfaceKind::Plane),
+    ];
+    let records = [
+        prototype(20, spline()),
+        prototype(115, SurfacePrototypeFamily::Plane),
+        prototype(120, spline()),
+        prototype(220, spline()),
+        prototype(230, spline()),
+        prototype(320, spline()),
+    ];
+    let bounds = [(5, 50), (105, 160), (205, 250), (305, 350)];
+    let sources = crate::surface::spline_replay_sources(&bounds, &records, &rows);
+
+    assert_eq!(
+        sources
+            .iter()
+            .map(|(start, source)| {
+                (
+                    *start,
+                    source.prototype,
+                    source.first_feature_id,
+                    source.first_offset,
+                )
+            })
+            .collect::<Vec<_>>(),
+        [(5, 0, 10, 10), (105, 2, 140, 140)]
+    );
+}
+
+#[test]
 fn positional_spline_replay_rejects_unordered_parameters_at_grid_admission() {
     let mut payload = b"srf_array\0\xf8\x02".to_vec();
     payload.extend_from_slice(&[7, 0x28, 4, 0x01, 0, 8, 0xe3]);

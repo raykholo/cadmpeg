@@ -9,6 +9,7 @@ pub(crate) mod arrays;
 mod bends;
 pub(crate) mod cylinder_frame_readers;
 pub(crate) mod fillet;
+pub(crate) mod frame_index;
 pub(crate) mod owners;
 pub(crate) mod revolution;
 pub(crate) mod row_prefix;
@@ -27,6 +28,7 @@ use crate::decode::uniqueness::UniqueById;
 use crate::psb::{self, compact_int};
 use crate::scalar;
 use crate::vecmath::local_system_lanes;
+use frame_index::{bounds_at, frame_at, in_range, FrameIndex, SpanUnion};
 use row_prefix::positional_body_start;
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -534,8 +536,65 @@ fn spline_replay_shape(prototype: &SurfacePrototypeRecord) -> Option<SplineRepla
 pub(crate) struct SplineReplayPrototypes {
     complete_bounds: Option<Vec<(usize, usize)>>,
     records: Option<Vec<SurfacePrototypeRecord>>,
+    /// The spline source of each complete array, by the start of the array.
+    sources: BTreeMap<usize, SplineReplaySource>,
 }
 
+/// The one spline prototype of a complete surface array and its first instance.
+struct SplineReplaySource {
+    /// Position of the prototype in the records of the payload.
+    prototype: usize,
+    first_feature_id: u32,
+    first_offset: usize,
+}
+
+/// The spline source of every complete array that states one.
+///
+/// The first instance is the spline row before the prototype, or the first
+/// spline row after it when the row before is of another kind.
+fn spline_replay_sources(
+    bounds: &[(usize, usize)],
+    records: &[SurfacePrototypeRecord],
+    rows: &[SurfaceRow],
+) -> BTreeMap<usize, SplineReplaySource> {
+    let mut rows = rows.iter().collect::<Vec<_>>();
+    rows.sort_by_key(|row| row.offset);
+    let mut prototypes = records
+        .iter()
+        .enumerate()
+        .filter(|(_, record)| matches!(record.family, SurfacePrototypeFamily::Spline(_)))
+        .map(|(position, record)| (record.offset, position))
+        .collect::<Vec<_>>();
+    prototypes.sort_unstable();
+    let mut sources = BTreeMap::new();
+    for &(start, end) in bounds {
+        let [(offset, prototype)] = in_range(&prototypes, start, end, |(offset, _)| *offset) else {
+            continue;
+        };
+        let previous = in_range(&rows, start, *offset, |row| row.offset).last();
+        let first = previous
+            .filter(|row| row.kind == SurfaceKind::Spline)
+            .or_else(|| {
+                in_range(&rows, *offset, end, |row| row.offset)
+                    .iter()
+                    .find(|row| row.offset > *offset && row.kind == SurfaceKind::Spline)
+            });
+        if let Some(first) = first {
+            sources.insert(
+                start,
+                SplineReplaySource {
+                    prototype: *prototype,
+                    first_feature_id: first.feature_id,
+                    first_offset: first.offset,
+                },
+            );
+        }
+    }
+    sources
+}
+
+/// The prototype that `row` replays. Every call with one `replays` passes the
+/// same `payload` and `rows`.
 fn associated_spline_replay_prototype<'p>(
     ctx: &DecodeContext<'_>,
     payload: &[u8],
@@ -549,56 +608,33 @@ fn associated_spline_replay_prototype<'p>(
     let complete_bounds = replays
         .complete_bounds
         .get_or_insert_with(|| complete_surface_array_bounds(payload));
-    let mut bounds = complete_bounds
-        .iter()
-        .filter(|(start, end)| row.offset >= *start && row.offset < *end);
-    let Some(&(frame_start, frame_end)) = bounds.next() else {
+    let Some((frame_start, _)) = bounds_at(complete_bounds, row.offset) else {
         return Ok(None);
     };
-    if bounds.next().is_some() {
-        return Ok(None);
-    }
 
     // This route re-reads the same payload to locate a span. The prototype
     // reader in `container` owns the refusal report for these records, so the
     // sink here is a local buffer and states nothing twice.
     let records = match &mut replays.records {
         Some(records) => records,
-        records => records.insert(named_prototype_records(
-            ctx,
-            payload,
-            &mut crate::lane_refusal::LaneRefusals::new(),
-        )?),
+        records => {
+            let records = records.insert(named_prototype_records(
+                ctx,
+                payload,
+                &mut crate::lane_refusal::LaneRefusals::new(),
+            )?);
+            replays.sources = spline_replay_sources(complete_bounds, records, rows);
+            records
+        }
     };
     let records: &'p [SurfacePrototypeRecord] = records;
-    Ok((move || {
-        let mut prototypes = records.iter().filter(|prototype| {
-            matches!(prototype.family, SurfacePrototypeFamily::Spline(_))
-                && prototype.offset >= frame_start
-                && prototype.offset < frame_end
-        });
-        let prototype = prototypes.next()?;
-        prototypes.next().is_none().then_some(())?;
-        (row.offset > prototype.offset).then_some(())?;
-
-        let frame_rows = || {
-            rows.iter()
-                .filter(|candidate| candidate.offset >= frame_start && candidate.offset < frame_end)
-        };
-        let previous = frame_rows()
-            .filter(|candidate| candidate.offset < prototype.offset)
-            .max_by_key(|candidate| candidate.offset);
-        let first = if previous.is_some_and(|candidate| candidate.kind == SurfaceKind::Spline) {
-            previous
-        } else {
-            frame_rows()
-                .filter(|candidate| {
-                    candidate.offset > prototype.offset && candidate.kind == SurfaceKind::Spline
-                })
-                .min_by_key(|candidate| candidate.offset)
-        }?;
-        (first.feature_id == row.feature_id && first.offset != row.offset).then_some(prototype)
-    })())
+    Ok(replays.sources.get(&frame_start).and_then(|source| {
+        let prototype = records.get(source.prototype)?;
+        (row.offset > prototype.offset
+            && source.first_feature_id == row.feature_id
+            && source.first_offset != row.offset)
+            .then_some(prototype)
+    }))
 }
 
 /// Return the unique spline prototype that owns a later positional replay.
@@ -2881,19 +2917,12 @@ struct SurfaceArrayFrame {
 }
 
 impl SurfaceArrayFrame {
-    fn holds(&self, offset: usize) -> bool {
-        (self.start..self.end).contains(&offset)
-    }
-
     /// The ascending offsets of the frame's slots, when its rows and its
-    /// unoriented plane slots together fill the declared count.
-    fn complete_slots(&self, payload: &[u8], rows: &[SurfaceRow]) -> Option<Vec<usize>> {
+    /// unoriented plane slots together fill the declared count. `offsets` are
+    /// the ascending offsets of the payload's rows.
+    fn complete_slots(&self, payload: &[u8], offsets: &[usize]) -> Option<Vec<usize>> {
         let mut slots = row_prefix::unoriented_plane_slots(payload, self.start, self.end);
-        slots.extend(
-            rows.iter()
-                .map(|row| row.offset)
-                .filter(|offset| self.holds(*offset)),
-        );
+        slots.extend_from_slice(in_range(offsets, self.start, self.end, |offset| *offset));
         slots.sort_unstable();
         (self.count != 0 && slots.len() == self.count).then_some(slots)
     }
@@ -3002,12 +3031,13 @@ pub(crate) fn counted_row_bounds(payload: &[u8]) -> Vec<CountedSurfaceRow> {
         return Vec::new();
     }
     let candidates = rows(payload);
+    let offsets = candidates.iter().map(|row| row.offset).collect::<Vec<_>>();
     let mut result = Vec::new();
     for frame in frames {
-        let Some(slots) = frame.complete_slots(payload, &candidates) else {
+        let Some(slots) = frame.complete_slots(payload, &offsets) else {
             continue;
         };
-        for row in candidates.iter().filter(|row| frame.holds(row.offset)) {
+        for row in in_range(&candidates, frame.start, frame.end, |row| row.offset) {
             let next = slots.partition_point(|slot| *slot <= row.offset);
             result.push(CountedSurfaceRow {
                 row: row.clone(),
@@ -3039,9 +3069,11 @@ fn complete_surface_array_bounds_for_rows(
     if frames.peek().is_none() {
         return Vec::new();
     }
+    let mut offsets = rows.iter().map(|row| row.offset).collect::<Vec<_>>();
+    offsets.sort_unstable();
     let mut bounds = Vec::new();
     for frame in frames {
-        if frame.complete_slots(payload, rows).is_some() {
+        if frame.complete_slots(payload, &offsets).is_some() {
             bounds.push((frame.start, frame.end));
         }
     }
@@ -3083,18 +3115,16 @@ fn rows_with_boundaries(payload: &[u8], boundary_types: &[BoundaryType]) -> Vec<
 /// The candidates each counted frame retains: every candidate of a frame whose
 /// count they do not exceed, or every candidate when no frame holds one. The
 /// count is the frame's slot extent: a slot can lack a materialized
-/// fixed-prefix header, and more headers than slots withhold the frame.
+/// fixed-prefix header, and more headers than slots withhold the frame. The
+/// candidates ascend by offset, and so do the rows this returns.
 fn framed_rows(candidates: Vec<SurfaceRow>, frames: &[SurfaceArrayFrame]) -> Vec<SurfaceRow> {
     let mut framed = Vec::new();
     let mut saw_framed_candidate = false;
     for frame in frames {
-        let inside: Vec<&SurfaceRow> = candidates
-            .iter()
-            .filter(|row| row.offset >= frame.start && row.offset < frame.end)
-            .collect();
+        let inside = in_range(&candidates, frame.start, frame.end, |row| row.offset);
         saw_framed_candidate |= !inside.is_empty();
         if inside.len() <= frame.count {
-            framed.extend(inside.into_iter().cloned());
+            framed.extend_from_slice(inside);
         }
     }
     if saw_framed_candidate {
@@ -3128,10 +3158,7 @@ impl RowReadings {
 
     /// The start of the counted frame that holds `row`.
     fn frame_of(&self, row: &SurfaceRow) -> Option<usize> {
-        self.frames
-            .iter()
-            .find(|frame| row.offset >= frame.start && row.offset < frame.end)
-            .map(|frame| frame.start)
+        frame_at(&self.frames, row.offset).map(|frame| frame.start)
     }
 
     /// The rows a reading keeps with `boundary_types`.
@@ -3197,7 +3224,12 @@ fn rows_and_packed_readings(
         (KeptRowReading::Compact, compact_rows, packed_rows)
     };
     let mut replaced = BTreeMap::<Option<usize>, usize>::new();
-    for row in other_rows.iter().filter(|row| !kept_rows.contains(row)) {
+    let is_kept = |row: &SurfaceRow| {
+        kept_rows
+            .binary_search_by_key(&row.offset, |kept| kept.offset)
+            .is_ok_and(|position| kept_rows.get(position) == Some(row))
+    };
+    for row in other_rows.iter().filter(|row| !is_kept(row)) {
         *replaced.entry(readings.frame_of(row)).or_default() += 1;
     }
     let replaced = replaced
@@ -3283,10 +3315,7 @@ fn row_candidates(payload: &[u8], reading: row_prefix::RowReading) -> Vec<Surfac
             .get(labels.partition_point(|label| *label <= type_offset))
             .copied()
             .unwrap_or(payload.len());
-        let containing_frame_start = frames
-            .iter()
-            .find(|frame| frame.start <= type_offset && type_offset < frame.end)
-            .map(|frame| frame.start);
+        let containing_frame_start = frame_at(&frames, type_offset).map(|frame| frame.start);
         let short = id_ending_at(payload, type_offset);
         let anchored = |start: usize| row_prefix::packed_id_anchored(payload, start, &frame_starts);
         let packed = containing_frame_start
@@ -3333,41 +3362,25 @@ fn row_candidates(payload: &[u8], reading: row_prefix::RowReading) -> Vec<Surfac
             }
         }
     }
-    result.retain(|row| {
-        !prototype_parameter_spans
-            .iter()
-            .any(|(start, end)| row.offset >= *start && row.offset < *end)
-    });
+    let prototype_parameter_spans = SpanUnion::new(prototype_parameter_spans);
+    result.retain(|row| !prototype_parameter_spans.contains(row.offset));
     // A truncated prototype field can be followed by bytes before the next
     // named field that match a row header by accident. Retire those candidates
     // only when the containing counted frame would otherwise be overfull (which
     // makes framed_rows discard the whole frame); a normal frame keeps them.
+    let prototype_parameter_gap_spans = SpanUnion::new(prototype_parameter_gap_spans);
     if !prototype_parameter_gap_spans.is_empty() {
-        let mut retire = vec![false; result.len()];
-        for frame in &frames {
-            let inside = result
-                .iter()
-                .filter(|row| row.offset >= frame.start && row.offset < frame.end)
-                .count();
-            if inside <= frame.count {
-                continue;
-            }
-            for (index, row) in result.iter().enumerate() {
-                if row.offset >= frame.start
-                    && row.offset < frame.end
-                    && prototype_parameter_gap_spans
-                        .iter()
-                        .any(|(start, end)| row.offset >= *start && row.offset < *end)
-                {
-                    retire[index] = true;
-                }
-            }
-        }
-        result = result
-            .into_iter()
-            .zip(retire)
-            .filter_map(|(row, retire)| (!retire).then_some(row))
-            .collect();
+        let overfull = frames
+            .iter()
+            .filter(|frame| {
+                in_range(&result, frame.start, frame.end, |row| row.offset).len() > frame.count
+            })
+            .copied()
+            .collect::<Vec<_>>();
+        result.retain(|row| {
+            frame_at(&overfull, row.offset).is_none()
+                || !prototype_parameter_gap_spans.contains(row.offset)
+        });
     }
     result
 }
@@ -5957,6 +5970,7 @@ pub(crate) fn parameter_records_for_rows_cached(
     } else {
         Vec::new()
     };
+    let frames = FrameIndex::new(&bounds, rows, &prototypes);
     let mut records = Vec::new();
     let mut spline_replays = SplineReplayPrototypes::default();
     let mut fillet_point_count: Option<usize> = None;
@@ -6093,19 +6107,12 @@ pub(crate) fn parameter_records_for_rows_cached(
                 let matrix_named = (!complete_rotation)
                     .then(|| {
                         cylinder_frame_readers::named_rotation_cylinder_frame(
-                            row,
-                            &record,
-                            rows,
-                            &prototypes,
-                            &bounds,
-                            cache,
+                            row, &record, &frames, cache,
                         )
                     })
                     .flatten();
                 let revolution_named = (!complete_rotation)
-                    .then(|| {
-                        revolution::named_frame(row, &record, rows, &prototypes, &bounds, cache)
-                    })
+                    .then(|| revolution::named_frame(row, &record, &frames, cache))
                     .flatten();
                 // Both productions read the same frame: the matrix reader
                 // (exact coordinate axis) and the revolution reader (complete
@@ -6253,10 +6260,7 @@ pub(crate) fn contour_records_for_rows_cached(
     let mut records = Vec::new();
     let mut spline_replays = SplineReplayPrototypes::default();
     for (index, row) in rows.iter().enumerate() {
-        let frame_end = frames
-            .iter()
-            .find(|frame| row.offset >= frame.start && row.offset < frame.end)
-            .map_or(payload.len(), |frame| frame.end);
+        let frame_end = frame_at(&frames, row.offset).map_or(payload.len(), |frame| frame.end);
         let row_end = rows
             .get(index + 1)
             .filter(|next| next.offset < frame_end)
