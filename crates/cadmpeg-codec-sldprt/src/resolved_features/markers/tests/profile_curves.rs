@@ -98,3 +98,75 @@ fn compact_legacy_142_profile_curve_selects_arc_or_line_from_radii() {
         None
     );
 }
+
+#[test]
+fn reference_tail_does_not_supply_inline_arc_endpoints() {
+    let mut payload =
+        compact_legacy_142_profile_curve_payload([0x1e, 0x00], [2.0, 3.0], [0.0, 0.0], [0.0, 0.0]);
+    payload[82..142].fill(0);
+    payload[84..88].copy_from_slice(&1u32.to_le_bytes());
+    payload[90..94].copy_from_slice(&[0x01, 0x00, 0xfe, 0xff]);
+    payload[94..98].copy_from_slice(&7u32.to_le_bytes());
+    assert_eq!(inline_arc_coordinates(&payload, 0), None);
+    assert_eq!(
+        compact_legacy_142_profile_curve_coordinates(&payload, 0),
+        None
+    );
+    assert_eq!(raw2(marker_coordinates(&payload, 0)), Some([2.0, 3.0]));
+}
+
+#[test]
+fn archive_object_list_is_neither_coordinates_nor_operand_links() {
+    let mut payload =
+        compact_legacy_142_profile_curve_payload([0x1e, 0x00], [2.0, 3.0], [0.0, 0.0], [0.0, 0.0]);
+    payload.resize(162 + LEGACY_SKETCH_MARKER.len(), 0);
+    payload[82..].fill(0);
+    payload[66..68].copy_from_slice(&0x872bu16.to_le_bytes());
+    payload[84..86].copy_from_slice(&2u16.to_le_bytes());
+    for at in [86, 98] {
+        payload[at..at + 6].copy_from_slice(&[0xc6, 0x80, 0x01, 0x00, 0xff, 0xff]);
+        payload[at + 6..at + 10].copy_from_slice(&7u32.to_le_bytes());
+    }
+    payload[162..].copy_from_slice(LEGACY_SKETCH_MARKER);
+    assert_eq!(marker_coordinates(&payload, 0), None);
+    assert_eq!(inline_arc_coordinates(&payload, 0), None);
+    assert_eq!(
+        super::super::super::selections::coordinate_marker_local_links(&payload, 0),
+        None
+    );
+    assert_eq!(
+        sketch_input_entities(&payload, "lane")[0].coordinates_m,
+        None
+    );
+}
+
+#[test]
+fn sentinel_tail_preserves_geometry_locus_points() {
+    for prefix in [
+        super::super::super::SKETCH_MARKER,
+        LEGACY_SKETCH_MARKER,
+        super::super::super::LEGACY_EXTENDED_SKETCH_MARKER,
+    ] {
+        for code in [1u32, 2] {
+            let mut payload = compact_legacy_142_profile_curve_payload(
+                [0x1e, 0x00],
+                [2.0, 3.0],
+                [0.0, 0.0],
+                [0.0, 0.0],
+            );
+            payload[..prefix.len()].copy_from_slice(prefix);
+            payload[17..21].copy_from_slice(&code.to_le_bytes());
+            payload[23..27].copy_from_slice(&[0x05, 0x00, 0x01, 0x00]);
+            payload[82..142].fill(0);
+            payload[84..88].copy_from_slice(&1u32.to_le_bytes());
+            payload[90..92].copy_from_slice(&1u16.to_le_bytes());
+            payload[92..96].copy_from_slice(&(-2i32).to_le_bytes());
+            payload[138..142].copy_from_slice(&17u32.to_le_bytes());
+            assert_eq!(inline_arc_coordinates(&payload, 0), None);
+            assert_eq!(raw2(marker_coordinates(&payload, 0)), Some([2.0, 3.0]));
+            let markers = sketch_input_entities(&payload, "lane");
+            assert_eq!(markers[0].kind(), SketchInputKind::Point);
+            assert_eq!(raw2(markers[0].coordinates_m), Some([2.0, 3.0]));
+        }
+    }
+}

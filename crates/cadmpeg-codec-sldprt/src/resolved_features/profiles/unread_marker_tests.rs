@@ -1618,3 +1618,39 @@ fn a_relation_marker_does_not_bind_a_sketch_of_records_beside_geometry() {
             )
     }));
 }
+
+#[test]
+fn unresolved_reference_tail_keeps_a_loss_and_blocks_profile_completion() {
+    let mut payload = vec![0; 142 + super::super::LEGACY_SKETCH_MARKER.len()];
+    payload[..64]
+        .copy_from_slice(&inline_arc_record([0.002, 0.003], [0.001, 0.003], [0.002, 0.004])[..64]);
+    payload[..5].copy_from_slice(super::super::LEGACY_SKETCH_MARKER);
+    payload[23..27].copy_from_slice(&[0x04, 0x00, 0x02, 0x00]);
+    payload[56..64].fill(0);
+    payload[64..66].copy_from_slice(&[0x1e, 0x00]);
+    payload[84..88].copy_from_slice(&1u32.to_le_bytes());
+    payload[90..94].copy_from_slice(&[0x01, 0x00, 0xfe, 0xff]);
+    payload[94..98].copy_from_slice(&7u32.to_le_bytes());
+    payload[142..].copy_from_slice(super::super::LEGACY_SKETCH_MARKER);
+    let markers = vec![
+        input_marker("arc", 0, SketchInputKind::Arc, None),
+        input_marker("point", 1, SketchInputKind::Point, Some([0.002, 0.003])),
+    ];
+    let (mut entities, held) = projected_entities(markers, payload);
+    assert!(!super::finalizes_planar(
+        entities.iter().chain(&held.handles),
+        |_| false,
+    ));
+    let mut losses = Vec::new();
+    finalize_unread_marker_entities(&mut entities, held, &mut losses);
+    let arc = entities
+        .iter()
+        .find(|entity| entity.native_ref.as_deref() == Some("arc"))
+        .expect("the unresolved handle keeps its entity");
+    assert_eq!(native_kind(arc), Some("sldprt:arc-handle"));
+    assert_eq!(losses.len(), 1);
+    assert_eq!(
+        losses[0].code,
+        SldprtLossCode::SketchHandleUnresolved.kind()
+    );
+}

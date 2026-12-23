@@ -38,7 +38,8 @@ use super::grid::quantize;
 use super::holes::SupportFrame;
 use super::markers::{
     compact_legacy_142_profile_curve_endpoints, inline_arc_coordinates,
-    legacy_140_profile_point_variant_coordinates, marker_is_geometry_locus,
+    legacy_140_profile_point_variant_coordinates, marker_has_archive_reference_tail,
+    marker_is_geometry_locus,
 };
 use super::projections::bind_circular_profile_by_dimension;
 use super::reference_geometry::reference_plane_frame_key;
@@ -3126,6 +3127,7 @@ pub(crate) fn project_marker_backed_sketches_with_cache(
                     ) && marker.coordinates_m.is_some()
                         && index_from_u64(marker.offset()).is_none_or(|offset| {
                             !marker_is_geometry_locus(&lane.native_payload, offset)
+                                && !marker_has_archive_reference_tail(&lane.native_payload, offset)
                         })
                     {
                         return Err(MarkerGeometryFailure::Absent);
@@ -3232,12 +3234,16 @@ pub(crate) fn project_marker_backed_sketches_with_cache(
                         if let Some(offset) = index_from_u64(marker.offset()) {
                             held_geometry.unresolved_reasons.insert(
                                 marker.id().to_owned(),
-                                super::sketch_lists::unresolved_handle_reason(
-                                    &lane.native_payload,
-                                    record_lists,
-                                    offset,
-                                    classes,
-                                ),
+                                if marker_has_archive_reference_tail(&lane.native_payload, offset) {
+                                    "sketch-handle-references-unresolved"
+                                } else {
+                                    super::sketch_lists::unresolved_handle_reason(
+                                        &lane.native_payload,
+                                        record_lists,
+                                        offset,
+                                        classes,
+                                    )
+                                },
                             );
                         }
                     }
@@ -3274,6 +3280,9 @@ pub(crate) fn project_marker_backed_sketches_with_cache(
                         geometry.definition(),
                         SketchGeometryDefinition::Native { native_kind }
                             if native_kind.as_str() == ARC_POINTS_PLACEHOLDER
+                                || index_from_u64(marker.offset()).is_some_and(|offset| {
+                                    marker_has_archive_reference_tail(&lane.native_payload, offset)
+                                })
                     );
                     let center_ref = listed
                         .as_ref()

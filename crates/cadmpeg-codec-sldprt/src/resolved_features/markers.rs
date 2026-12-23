@@ -1102,7 +1102,8 @@ pub(crate) fn admit_sketch_input_entities(
                 .or(shifted_geometry_locus)
                 .or_else(|| inline_arc.map(|[center, _, _]| center))
                 .or_else(|| marker_coordinates(payload, offset))
-                .or_else(|| shorter_head_point_coordinates(payload, offset));
+                .or_else(|| shorter_head_point_coordinates(payload, offset))
+                .filter(|_| !marker_has_archive_object_list(payload, offset));
             let kind = if !layout_marker_at(payload, offset)
                 && shorter_head_point_coordinates(payload, offset).is_some()
             {
@@ -1643,10 +1644,38 @@ fn marker_state_value(payload: &[u8], offset: usize) -> Option<cadmpeg_ir::scala
     cadmpeg_ir::scalar::FiniteReal::new(View::f64_le_at(payload, offset)?)
 }
 
+pub(super) fn marker_has_archive_object_list(payload: &[u8], offset: usize) -> bool {
+    let Some(first) = View::u16_le_at(payload, offset + 86) else {
+        return false;
+    };
+    first & 0x8000 != 0
+        && first != u16::MAX
+        && View::u16_le_at(payload, offset + 98) == Some(first)
+        && payload.get(offset + 64..offset + 66) == Some(&[0x1e, 0x00])
+        && payload.get(offset + 84..offset + 86) == Some(&2u16.to_le_bytes())
+        && payload.get(offset + 88..offset + 92) == Some(&[0x01, 0x00, 0xff, 0xff])
+        && payload.get(offset + 100..offset + 104) == Some(&[0x01, 0x00, 0xff, 0xff])
+        && View::u32_le_at(payload, offset + 92).is_some_and(|id| id != u32::MAX)
+        && View::u32_le_at(payload, offset + 104).is_some_and(|id| id != u32::MAX)
+}
+
+pub(super) fn marker_has_archive_reference_tail(payload: &[u8], offset: usize) -> bool {
+    marker_has_archive_object_list(payload, offset)
+        || (payload.get(offset + 64..offset + 66) == Some(&[0x1e, 0x00])
+            && payload.get(offset + 84..offset + 88) == Some(&1u32.to_le_bytes())
+            && payload.get(offset + 90..offset + 94) == Some(&[0x01, 0x00, 0xfe, 0xff])
+            && offset
+                .checked_add(142)
+                .is_some_and(|at| sketch_marker_prefix_at(payload, at)))
+}
+
 pub(crate) fn marker_coordinates(payload: &[u8], offset: usize) -> Option<FiniteVector<2>> {
     const GEOMETRY_PREFIX: [u8; 12] = [
         0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0x00, 0x00, 0x80, 0xbf,
     ];
+    if marker_has_archive_object_list(payload, offset) {
+        return None;
+    }
     if let Some(coordinates) = compact_legacy_code_two_profile_point_coordinates(payload, offset) {
         return Some(coordinates);
     }
@@ -2426,6 +2455,9 @@ pub(super) fn inline_arc_coordinates(
     payload: &[u8],
     offset: usize,
 ) -> Option<[FiniteVector<2>; 3]> {
+    if marker_has_archive_reference_tail(payload, offset) {
+        return None;
+    }
     if packed_legacy_marker_body(payload, offset)
         && marker_native_code(payload, offset) == Some(2)
         && payload.get(offset + 19..offset + 23) == Some(&[0x04, 0x00, 0x02, 0x00])

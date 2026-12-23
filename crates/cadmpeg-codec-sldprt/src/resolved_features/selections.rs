@@ -10,7 +10,8 @@ use super::endpoints::{
 };
 use super::feature_sources::{lane_added_source, FeatureSources};
 use super::markers::{
-    linked_profile_point, marker_coordinates, marker_is_geometry_locus, marker_native_code,
+    linked_profile_point, marker_coordinates, marker_has_archive_object_list,
+    marker_is_geometry_locus, marker_native_code,
 };
 use super::operations::repeated_class_token;
 use super::scalars::{feature_object_name, operand_kind, FeatureObjectNames};
@@ -3884,7 +3885,8 @@ pub(super) fn operand_allows_compatible_ordinal_fallback(kind: FeatureInputOpera
 }
 
 pub(super) fn marker_local_links(payload: &[u8], offset: usize) -> Option<([u16; 2], u16)> {
-    if legacy_wide_profile_roster_curve(payload, offset)
+    if marker_has_archive_object_list(payload, offset)
+        || legacy_wide_profile_roster_curve(payload, offset)
         || wide_indexed_curve_endpoint_indices(payload, offset).is_some()
     {
         return None;
@@ -3907,6 +3909,9 @@ pub(super) fn coordinate_marker_local_links(
     payload: &[u8],
     offset: usize,
 ) -> Option<(Vec<u16>, u16)> {
+    if marker_has_archive_object_list(payload, offset) {
+        return None;
+    }
     let parsed = (|| {
         let legacy_geometry_linked_point = payload.get(offset..offset + LEGACY_SKETCH_MARKER.len())
             == Some(LEGACY_SKETCH_MARKER)
