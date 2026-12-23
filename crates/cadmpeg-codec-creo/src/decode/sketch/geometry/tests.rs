@@ -120,6 +120,7 @@ fn numerical_ranges_saved_section_arc_rejects_different_tiny_radii() {
                 declared_count: 1,
                 has_prototype: false,
                 entity_ref: None,
+                first_row: None,
                 rows: vec![FeatureOrderRow {
                     external_id: 4,
                     internal_id: 30,
@@ -219,6 +220,7 @@ fn saved_arc_carrier_definition(
             declared_count: 1,
             has_prototype: false,
             entity_ref: None,
+            first_row: None,
             rows: vec![FeatureOrderRow {
                 external_id: 4,
                 internal_id: 30,

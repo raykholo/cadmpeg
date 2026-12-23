@@ -271,7 +271,7 @@ fn saved_section_entity_is_elided_prototype(
     definition
         .segments
         .as_ref()
-        .is_some_and(|segments| segments.has_elided_prototype)
+        .is_some_and(|segments| segments.positional)
         && definition
             .order_table
             .as_ref()
@@ -464,6 +464,7 @@ mod tests {
         crate::feature::definitions::FeatureSegmentTable {
             declared_count: 0,
             has_elided_prototype: false,
+            positional: false,
             entity_ref: None,
             rows: crate::feature::segment_rows::SegmentRows::default(),
             offset: 0,
@@ -502,6 +503,7 @@ mod tests {
             declared_count: 1,
             has_prototype: false,
             entity_ref: None,
+            first_row: None,
             rows: vec![crate::feature::definitions::FeatureOrderRow {
                 external_id: 42,
                 internal_id: 3,

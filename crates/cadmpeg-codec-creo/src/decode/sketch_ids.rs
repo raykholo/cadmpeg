@@ -118,7 +118,7 @@ pub(super) fn sketch_table_headers(
                 declared_count: table.declared_count,
                 entity_ref: table.entity_ref,
             },
-            table.rows.len(),
+            table.stored_rows().count(),
             table.offset,
         )?;
     }
