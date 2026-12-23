@@ -5920,9 +5920,12 @@ A binding requires a complete counted frame and exactly one prototype in the row
 `local_sys` of the bound prototype supplies the datum origin, normal, and
 in-plane reference direction by the same rule as a visible first-instance
 plane row; a local system that this rule does not admit states no plane. A
-`NovisGeom` plane row without a prototype states only two scalar slots before
-its compound close; this rule reads no frame from such a row, and the feature
-then states no plane. A `parent_table` of the feature, with
+`NovisGeom` plane row without a prototype states two scalar slots before its
+compound close, and its positional `local_sys` chunk follows that close. The two
+slots state no plane. The chunk has the layout of a visible positional plane
+local system and supplies the datum origin, normal, and in-plane reference
+direction. A row with no chunk, or with a chunk that no plane-frame rule admits,
+states no plane. A `parent_table` of the feature, with
 its `creo:parents` option, names the parent features. It does not state how the plane depends on
 them, so the picks of the datum input stay unread.
 A class-923 feature that states no plane by these rules carries the loss
