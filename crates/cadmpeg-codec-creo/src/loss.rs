@@ -302,6 +302,8 @@ pub(crate) enum CreoLossCode {
     /// A round or chamfer refers to edges that are stated by their stored
     /// identifiers only.
     FeatureBlendEdgesUnnamed,
+    /// A feature value binds a dimension parameter that no stored field names.
+    FeatureDimensionBindingInferred,
     /// A shell wall dimension, direction, or removed-face selection is unread.
     FeatureShellDefinitionIncomplete,
     /// History feature definitions retain only source-native semantics.
@@ -555,6 +557,7 @@ impl CreoLossCode {
             Self::FeatureHoleLengthInferred => "feature.hole-length-inferred",
             Self::FeatureBlendEdgesContradicted => "feature.blend-edges-contradicted",
             Self::FeatureBlendEdgesUnnamed => "feature.blend-edges-unnamed",
+            Self::FeatureDimensionBindingInferred => "feature.dimension-binding-inferred",
             Self::FeatureShellDefinitionIncomplete => "feature.shell-definition-incomplete",
             Self::FeatureNativeSemantics => "feature.native-semantics",
             Self::FeatureStateSelectionUnresolved => "feature.state-selection-unresolved",
@@ -741,6 +744,7 @@ impl CreoLossCode {
             | Self::FeatureHoleLengthInferred
             | Self::FeatureBlendEdgesContradicted
             | Self::FeatureBlendEdgesUnnamed
+            | Self::FeatureDimensionBindingInferred
             | Self::FeatureShellDefinitionIncomplete
             | Self::FeatureNativeSemantics
             | Self::FeatureStateSelectionUnresolved
@@ -929,6 +933,7 @@ impl CreoLossCode {
             | Self::FeatureHoleLengthInferred
             | Self::FeatureBlendEdgesContradicted
             | Self::FeatureBlendEdgesUnnamed
+            | Self::FeatureDimensionBindingInferred
             | Self::FeatureShellDefinitionIncomplete
             | Self::FeatureNativeSemantics
             | Self::FeatureStateSelectionUnresolved
@@ -1169,6 +1174,7 @@ mod tests {
                 "feature.hole-length-inferred",
                 "feature.blend-edges-contradicted",
                 "feature.blend-edges-unnamed",
+                "feature.dimension-binding-inferred",
                 "feature.shell-definition-incomplete",
                 "feature.native-semantics",
                 "feature.state-selection-unresolved",

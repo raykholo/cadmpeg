@@ -35,6 +35,7 @@ use crate::decode::source_carriers::SourceUnitCarriers;
 use crate::legacy::PrincipalUnitSystem;
 
 mod blend_edges;
+mod driven_values;
 pub(in crate::decode) mod names;
 mod operations;
 mod options;
@@ -91,6 +92,14 @@ pub(super) fn project(
     project_scope(ctx, ir, definition, &timeline, &owners, &names)?;
     blend_edges::apply(scan, ir, &timeline, &owners, &names, losses);
     losses.extend(round_sweep_loss_notes(scan, ir, carriers, &timeline)?);
+    // After the passes that read the numbers.
+    for id in driven_values::apply(scan, ir) {
+        losses.push(
+            crate::loss::CreoLossCode::FeatureDimensionBindingInferred.note(format!(
+                "A feature value binds the parameter of the dimension of its type that the feature owns; no stored field names the value of a dimension: {id}"
+            )),
+        );
+    }
     losses.extend(flange_loss_notes(
         timeline.iter().map(|record| &record.operation),
     ));

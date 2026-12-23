@@ -4348,7 +4348,10 @@ and `end2` in radians, on the named record and on each positional row. `t1`
 can exceed a full turn. A pair that disagrees with the endpoint angles in that
 order leaves the arc unread. An arc left unread this way is reported with
 `creo/section.segment-geometry-unresolved`, as a native segment where the
-segment table lists it and as a note on the sketch where it does not.
+segment table lists it and as a note on the sketch where it does not. In
+`corpus/nist-pmi/creo/nist_ctc_01_asme1_rd_cr10030.prt.5`, the arc about
+`(-325, 0)` from `(-325, 20)` to `(-325, -20)` stores `t0` as `12` and `t1` as
+`14`: it is the left end of a slot.
 
 The two parameters read the single-byte literals `11` positive pi, `12` pi/2,
 `13` 2 pi, `14` 3 pi/2, `15` negative pi, and `16` negative pi/2; the form
@@ -4725,7 +4728,20 @@ current native candidate. A recipe-only state has no stored operation name.
 Audit order, timestamps, and a sole name do not select a current native
 candidate. Current operation semantics require independently owned
 current-model records and exact identity joins. Missing evidence leaves the
-operation unresolved.
+operation unresolved. The file stores no current-state flag with a name: one
+identifier can carry names of two operation families, with a creation record of
+each in the audit trail and no deletion record.
+
+Disagreeing names do not remove a feature that the body shows. A `VisibGeom`
+surface row whose producer is the identifier shows that the feature is part of
+the model. Such a feature takes its operation from the root schema class of its
+feature rows, has no stored operation name, and keeps the state conflict as a
+loss.
+
+A creation record of the audit trail states the feature type, a schema class
+code. When the creation records of one identifier state two or more types, a
+row class that differs from the type of the last one states no operation, and
+the feature stays native.
 
 An `MdlStatus` audit record that creates or deletes a feature is `e3 <action>
 e2 03 <feature-type> <feature-id> f6`. The action, type, and identifier are
@@ -6627,11 +6643,15 @@ IEEE-754 value `<bytes8>`.
 Their `19 <bytes7>` and `32 <bytes7>` forms encode the big-endian IEEE-754 value
 `3f <bytes7>`.
 In the saved-section scalar lane, `dd` maps to IEEE prefix `40 0c`; its six
-payload bytes are the remaining IEEE bytes.
+payload bytes are the remaining IEEE bytes. In the `end1` and `end2`
+coordinates of a saved arc, `dd` maps to `c0 0c`: the stored `t0` and `t1`
+angles of the arc fix the sign of each endpoint.
+In the same lane, `97` maps to `40 0c` with the same six-byte tail.
 In the same lane, `b3`, `cb`, and `d6` map to IEEE prefixes `bf e0`, `bf f8`,
 and `c0 04`, respectively; their six payload bytes are the remaining IEEE
 bytes.
-In the `radius` field of a named saved arc or circle, the prefixes `5b..a3`
+In the `radius` field of a named saved arc or circle, and in the radius slot
+of a positional saved arc row, the prefixes `5b..a3`
 and `b7` use the positive DICT head rule of §2.3. This rule takes precedence
 over the other saved-section forms of those prefixes.
 The positional `var_arr` scalar lane maps `64`, `69`, `9c`, `9d`, `9f`, `a0`,
@@ -8118,6 +8138,17 @@ precede it, when it reads a model parameter with two statements, with a later
 statement, or with a statement that reads a dimension, or when an operand does
 not join. `design.relation-unresolved`
 reports each dimension relation that is not stated. No unit is assumed here: the `dim_type` or the dimension row type of the target states its quantity, and a statement is stated only where its value equals the stored value of the target in model units. A model whose length unit is unread takes millimetres, which `creo/geometry.length-unit-assumed` reports.
+
+**Feature values.** A feature value binds the parameter `d<id>` of its
+`dim_array` element, and then follows the relation. The element's `feat_id`
+names the feature and its `dim_type` the value. A round radius is the only
+`dim_type` `3` element of the feature. A chamfer distance with `dim_type` `9`
+and a shell thickness with `dim_type` `209` are the only element of the
+feature. A revolve angle is the only `dim_type` `21` element of the feature,
+where its rows select `FROM_NONE | TO_ANGLE`. The value and the parameter must
+agree. No other feature value binds a parameter (DE-60). No stored field names
+the value of a dimension, so each binding is an assumption, reported with
+`creo/feature.dimension-binding-inferred`.
 
 ## 9. Assembly component table
 
