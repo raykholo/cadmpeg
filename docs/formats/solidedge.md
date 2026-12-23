@@ -1039,6 +1039,38 @@ The limiting object can also have class `CLSID_JExtRefObject` with the
 vertex geometry class of §7.6. The same point record applies. A link without
 that geometry record does not state a point.
 
+Such a reference names a vertex of another document that was picked in an
+assembly. The `u32` at object offset 16 is the identifier of a
+`CLSID_JReverseSite` object, or `0`. That object stores the path of the
+assembly document in UTF-16LE from object offset 12. A zero code unit ends the
+path. Bytes after it can belong to an earlier value.
+
+These fields follow the point record. The offsets count from the end of the
+point record. A code-unit count does not include a terminator, and no
+terminator follows a text.
+
+| Offset | Field |
+| ---: | --- |
+| 4 | `u32` with no known meaning |
+| 12 | `u32` code-unit count `n` of the path |
+| 16 | `n` UTF-16LE code units: the path of the document that holds the vertex |
+| 16 + 2`n` | `u32` `1`, `u32` count and UTF-16LE occurrence name of that document |
+| after that name | `u32` `1`, `u32` count and UTF-16LE occurrence name of this part |
+
+An occurrence name is the file name of the document, a colon and the number of
+the occurrence in the assembly. The object ends after the second name.
+
+The decoder states the pick in the context of the assembly. The assembly is an
+external product definition with the stored path. The target path and the own
+path of the context each have one native step with the stored occurrence name.
+The path of the document that holds the vertex is the native option
+`key_point_document` of the feature. The decoder does not open the assembly or
+the other document. It assumes that the names identify the vertex whose point
+the reference stores, and `feature.key-point-pick-assumed` states this
+assumption. When the site object or a name does not read, or when bytes follow
+the second name, the decoder keeps the point and the native pick without a
+context, and the same loss names the missing data.
+
 The topology proxy has the vertex geometry class of §7.6. Its geometry
 record stores the model point in metres. The key-point object does not
 store a second model point. The feature keeps its side value at name-end

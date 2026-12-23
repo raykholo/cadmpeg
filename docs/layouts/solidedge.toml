@@ -4587,6 +4587,78 @@ size = 48
 note = "Trailing parameter slots."
 
 [[record]]
+name = "external_reference"
+kind = "byte"
+parsed_by = "crates/cadmpeg-codec-solidedge/src/extents/external_vertex.rs"
+section = "6.2"
+anchor = "Such a reference names a vertex of another document"
+size = 20
+
+[[record.gap]]
+offset = 0
+size = 16
+note = "Object frame and unstated prefix."
+
+[[record.field]]
+name = "site"
+offset = 16
+type = "u32"
+source = "spec"
+anchor = "The `u32` at object offset 16 is the identifier of a"
+
+[[record]]
+name = "reverse_site"
+kind = "byte"
+parsed_by = "crates/cadmpeg-codec-solidedge/src/extents/external_vertex.rs"
+section = "6.2"
+anchor = "assembly document in UTF-16LE from object offset 12."
+size = 14
+
+[[record.gap]]
+offset = 0
+size = 12
+note = "Object frame and unstated prefix before the assembly path."
+
+[[record.field]]
+name = "path"
+offset = 12
+type = "u16"
+source = "spec"
+anchor = "assembly document in UTF-16LE from object offset 12."
+
+[[record]]
+name = "external_vertex_names"
+kind = "byte"
+parsed_by = "crates/cadmpeg-codec-solidedge/src/extents/external_vertex.rs"
+section = "6.2"
+anchor = "These fields follow the point record."
+size = 16
+
+[[record.gap]]
+offset = 0
+size = 4
+note = "Unstated word after the point record."
+
+[[record.field]]
+name = "entity_word"
+offset = 4
+type = "u32"
+source = "spec"
+anchor = "| 4 | `u32` with no known meaning |"
+
+[[record.gap]]
+offset = 8
+size = 4
+note = "Unstated word before the path."
+
+[[record.field]]
+name = "path_units"
+offset = 12
+type = "u32"
+source = "spec"
+anchor = "| 12 | `u32` code-unit count `n` of the path |"
+
+[[record]]
 name = "between_planes_slots"
 kind = "byte"
 parsed_by = "crates/cadmpeg-codec-solidedge/src/extents.rs"

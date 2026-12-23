@@ -1497,6 +1497,30 @@ pub(crate) mod key_point_extent {
     pub(crate) const VERTEX: usize = 200;
 }
 
+/// Byte offsets for the `external_reference` record.
+///
+/// Spec §6.2. Record length 20 B.
+pub(crate) mod external_reference {
+    /// Offset of `site` (`u32`, little-endian). Spec §6.2.
+    pub(crate) const SITE: usize = 16;
+}
+
+/// Byte offsets for the `reverse_site` record.
+///
+/// Spec §6.2. Record length 14 B.
+pub(crate) mod reverse_site {
+    /// Offset of `path` (`u16`, little-endian). Spec §6.2.
+    pub(crate) const PATH: usize = 12;
+}
+
+/// Byte offsets for the `external_vertex_names` record.
+///
+/// Spec §6.2. Record length 16 B.
+pub(crate) mod external_vertex_names {
+    /// Offset of `path_units` (`u32`, little-endian). Spec §6.2.
+    pub(crate) const PATH_UNITS: usize = 12;
+}
+
 /// Byte offsets for the `between_planes_slots` record.
 ///
 /// Spec §6.2. Record length 300 B.

@@ -51,7 +51,13 @@ reference from that proxy to the upstream vertex under parameter edits
 and feature suppression, and the role of the plane reference.
 The limiting-object slot can name `CLSID_JExtRefObject` instead of a
 topology proxy. That object can carry the same vertex record, which gives the
-point limit. Its target and reference scope are unresolved. Without the record,
+point limit. It names the assembly, the other document and both occurrences
+(§6.2). The identity of the vertex in the other document is unresolved. The
+`u32` at offset 4 after the point record is different for different references
+of one part and can be that identity. It is not an object identifier of the
+other document. The time at which the stored point is updated is also
+unresolved: a stored point can differ from the vertices of the other document
+in its last saved state. Without the vertex record,
 the decoder keeps `feature.extent-unread`. Save a key-point extent to a local
 vertex and a separate copy to an external vertex. Change the referenced vertex,
 then suppress its owner. Compare the external-reference objects and the rebuilt

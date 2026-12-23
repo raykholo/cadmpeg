@@ -184,6 +184,12 @@ pub(crate) fn key_point(bytes: &[u8]) -> Option<Vector3> {
     vertex_point(bytes)
 }
 
+/// The offset after the point of a limiting vertex.
+pub(crate) fn key_point_end(bytes: &[u8]) -> Option<usize> {
+    key_point(bytes)?;
+    geometry_at(bytes)?.checked_add(3 * REAL)
+}
+
 fn point(at: Vector3) -> Option<FinitePoint3> {
     FinitePoint3::new(Point3::new(at.x, at.y, at.z))
 }

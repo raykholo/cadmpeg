@@ -850,7 +850,7 @@ fn feature_with_streams(
 }
 
 /// The class names of [`extent_document`], by form.
-pub(crate) const EXTENT_CLASSES: [&str; 20] = [
+pub(crate) const EXTENT_CLASSES: [&str; 21] = [
     "ReferencePlaneObject",
     "CLSID_JMPart",
     "CLSID_JMGroup",
@@ -871,6 +871,7 @@ pub(crate) const EXTENT_CLASSES: [&str; 20] = [
     "CLSID_JMKeyPointExtent",
     "CLSID_JMTopologyProxy",
     "CLSID_JExtRefObject",
+    "CLSID_JReverseSite",
 ];
 
 /// An object a feature's parameter slot names.
@@ -880,6 +881,8 @@ pub(crate) enum Slot {
     KeyPoint([f64; 3]),
     /// An external reference with an optional stored vertex point.
     ExternalKeyPoint(Option<[f64; 3]>),
+    /// An external reference with a stored vertex point and stored names.
+    NamedKeyPoint([f64; 3], external_vertex::ExternalNames),
     /// The slot holds `0`.
     Empty,
     /// A `Double Value Object` with this value.
@@ -936,7 +939,7 @@ fn dim_body(p: usize, target: u32, repeat: u32, value: f64) -> Vec<u8> {
 
 fn slot_object(id: u32, slot: Slot) -> Option<Object> {
     let (form, body) = match slot {
-        Slot::KeyPoint(_) | Slot::ExternalKeyPoint(_) => {
+        Slot::KeyPoint(_) | Slot::ExternalKeyPoint(_) | Slot::NamedKeyPoint(..) => {
             let mut body = vec![0_u8; 360 - 8];
             put_words(&mut body, 200, &[id + 1000]);
             (17, body)
@@ -1237,9 +1240,14 @@ fn extent_document_in_form(
             let at = end + after;
             body[at..at + 4].copy_from_slice(&id.to_le_bytes());
             extra.push(object);
-            if matches!(slot, Slot::KeyPoint(_) | Slot::ExternalKeyPoint(_)) {
+            if matches!(
+                slot,
+                Slot::KeyPoint(_) | Slot::ExternalKeyPoint(_) | Slot::NamedKeyPoint(..)
+            ) {
                 let point = match slot {
-                    Slot::KeyPoint(point) | Slot::ExternalKeyPoint(Some(point)) => Some(point),
+                    Slot::KeyPoint(point)
+                    | Slot::ExternalKeyPoint(Some(point))
+                    | Slot::NamedKeyPoint(point, _) => Some(point),
                     _ => None,
                 };
                 let mut proxy = vec![0_u8; 16];
@@ -1251,12 +1259,17 @@ fn extent_document_in_form(
                         proxy.extend_from_slice(&value.to_le_bytes());
                     }
                 }
+                if let Slot::NamedKeyPoint(_, names) = slot {
+                    put_words(&mut proxy, 16, &[id + 2000]);
+                    proxy.extend(names.after_point());
+                    extra.push(names.site(id + 2000));
+                }
                 extra.push(Object {
                     id: id + 1000,
-                    form: if matches!(slot, Slot::ExternalKeyPoint(_)) {
-                        19
-                    } else {
+                    form: if matches!(slot, Slot::KeyPoint(_)) {
                         18
+                    } else {
+                        19
                     },
                     flags: 0,
                     body: proxy,
@@ -1631,6 +1644,7 @@ pub(crate) mod sweep;
 
 pub(crate) mod loft;
 
+pub(crate) mod external_vertex;
 mod spline_edge;
 pub(crate) use spline_edge::spline_edge_record;
 

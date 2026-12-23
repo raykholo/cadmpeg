@@ -8,11 +8,13 @@
 //! lengths are metres; the design states millimetres.
 
 mod combined;
+mod external_vertex;
 mod open_side;
 
 use std::collections::BTreeMap;
 
-use cadmpeg_core::decode::View;
+use cadmpeg_core::decode::{DecodeContext, View};
+use cadmpeg_core::CodecError;
 use cadmpeg_ir::design::construction::{
     kinds, AxisValue, Construction, ConstructionInput, FrameValue, InputReference, InputRole,
     Relation, Subject,
@@ -308,12 +310,14 @@ fn length(metres: f64) -> Result<Dimension<Length>, String> {
         .ok_or_else(|| "a stored length is not finite".to_owned())
 }
 
-fn key_point_limit(
-    cluster: &Cluster<'_>,
-    types: &TypeTable,
+/// The object that the key-point extent of `object` names as its limiting
+/// vertex, and its class.
+fn limiting_vertex<'a>(
+    cluster: &Cluster<'a>,
+    types: &'a TypeTable,
     object: &Object<'_>,
     end: usize,
-) -> Result<Limit<Length>, String> {
+) -> Result<(Object<'a>, &'a str), String> {
     let (extent, class) = named(
         cluster,
         types,
@@ -323,20 +327,45 @@ fn key_point_limit(
     if class != "CLSID_JMKeyPointExtent" {
         return Err(format!("the key point extent object is of class {class}"));
     }
-    let proxy_id = slot(&extent, 0, key_point_extent::VERTEX)?;
-    let (proxy, class) = named(cluster, types, proxy_id, "limiting vertex")?;
-    if !matches!(class, "CLSID_JMTopologyProxy" | "CLSID_JExtRefObject") {
+    let id = slot(&extent, 0, key_point_extent::VERTEX)?;
+    let (vertex, class) = named(cluster, types, id, "limiting vertex")?;
+    if class != crate::proxy::PROXY_CLASS && class != external_vertex::REFERENCE_CLASS {
         return Err(format!("the limiting vertex object is of class {class}"));
     }
+    Ok((vertex, class))
+}
+
+/// The names of the vertex of another document that limits `object`. `None`
+/// where the limiting vertex is an entity of this part or its names do not
+/// read.
+fn limiting_external(
+    cluster: &Cluster<'_>,
+    types: &TypeTable,
+    object: &Object<'_>,
+    end: usize,
+) -> Option<external_vertex::ExternalVertex> {
+    let (vertex, class) = limiting_vertex(cluster, types, object, end).ok()?;
+    (class == external_vertex::REFERENCE_CLASS)
+        .then(|| external_vertex::read(cluster, types, &vertex))
+        .flatten()
+}
+
+fn key_point_limit(
+    cluster: &Cluster<'_>,
+    types: &TypeTable,
+    object: &Object<'_>,
+    end: usize,
+) -> Result<Limit<Length>, String> {
+    let (proxy, _) = limiting_vertex(cluster, types, object, end)?;
     let point = crate::proxy::key_point(proxy.bytes)
         .and_then(|p| FinitePoint3::new(Point3::new(p.x, p.y, p.z)))
         .ok_or("the limiting vertex has no finite point of the vertex class")?;
     let pick = Picked {
         target: PickTarget::Native { within: None },
-        context: None,
+        context: limiting_external(cluster, types, object, end).map(|vertex| vertex.context()),
         native: Some(cadmpeg_ir::design::names::NativeName {
             codec: cadmpeg_ir::codec_id!("solidedge"),
-            value: cadmpeg_ir::design::names::NativeNameValue::Integers(vec![i64::from(proxy_id)]),
+            value: cadmpeg_ir::design::names::NativeNameValue::Integers(vec![i64::from(proxy.id)]),
         }),
         domain: None,
         witness: Some(Witness {
@@ -1103,13 +1132,14 @@ pub(crate) fn create_first_body(listed: &[Listed], ir: &mut CadIr) {
 /// stated sketch. A feature that does not read keeps its unresolved operation
 /// and adds `feature.extent-unread`.
 pub(crate) fn project(
+    ctx: &DecodeContext<'_>,
     cluster: &Cluster<'_>,
     types: &TypeTable,
     listed: &[Listed],
     keys: &BTreeMap<u32, BodyId>,
     ir: &mut CadIr,
     losses: &mut Vec<LossNote>,
-) {
+) -> Result<(), CodecError> {
     let feature_indices = ir
         .design
         .features
@@ -1136,6 +1166,7 @@ pub(crate) fn project(
         let id = feature_id(entry.object);
         let mut unread = 0_usize;
         let mut combined = None;
+        let mut external = None;
         let read = match shape {
             Shape::Extrude { cut } => (|| {
                 let profiles = crate::sketches::extrusion_profiles(cluster, types, &object, end)?;
@@ -1229,9 +1260,19 @@ pub(crate) fn project(
                     )));
                 }
                 if key_point {
-                    losses.push(SolidEdgeLossCode::FeatureKeyPointPickAssumed.note(
-                        format!("feature object {:#x}: the key point limit uses the topology proxy identifier as a native vertex pick; its portable persistent topology reference is not resolved", entry.object)
-                    ));
+                    let vertex = limiting_vertex(cluster, types, &object, end);
+                    let outside =
+                        vertex.is_ok_and(|(_, class)| class == external_vertex::REFERENCE_CLASS);
+                    external = limiting_external(cluster, types, &object, end);
+                    let pick = match (outside, &external) {
+                        (false, _) => "uses the topology proxy identifier as a native vertex pick; its portable persistent topology reference is not resolved",
+                        (true, Some(_)) => "is assumed to be a vertex of the occurrence that the external reference names in its assembly; the other document is not read, so the stored point is not compared with its vertices and the pick keeps the reference identifier",
+                        (true, None) => "uses the external reference identifier as a native vertex pick; the assembly and the occurrence names of the reference do not read",
+                    };
+                    losses.push(SolidEdgeLossCode::FeatureKeyPointPickAssumed.note(format!(
+                        "feature object {:#x}: the key point limit {pick}",
+                        entry.object
+                    )));
                 }
                 if let (Some(combined), FeatureOperation::Extrude(extrude)) =
                     (&combined, &mut operation)
@@ -1286,9 +1327,14 @@ pub(crate) fn project(
             }
         };
         match read {
-            Ok(operation) => {
+            Ok(mut operation) => {
                 if let Some(combined) = combined {
                     combined.state(ir);
+                }
+                if let (Some(vertex), FeatureOperation::Extrude(extrude)) =
+                    (external, &mut operation)
+                {
+                    vertex.state(ctx, &mut extrude.native_options, ir)?;
                 }
                 if let Some(feature) = feature_indices
                     .get(&id)
@@ -1315,6 +1361,7 @@ pub(crate) fn project(
             }
         }
     }
+    Ok(())
 }
 
 #[cfg(test)]

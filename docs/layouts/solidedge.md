@@ -1936,6 +1936,53 @@ Unstated regions:
 - `232..280` (48 B): Parameter slots between the plane and the depth.
 - `312..360` (48 B): Trailing parameter slots.
 
+## `external_reference`
+
+Spec §6.2 · layout: byte offsets · size: 20 B
+
+Parsed by:
+- `crates/cadmpeg-codec-solidedge/src/extents/external_vertex.rs`
+
+| Offset | Size | Field | Type | Endian | Src | Meaning |
+| -----: | ---: | ----- | ---- | ------ | --- | ------- |
+| 16 | 4 | `site` | `u32` | little | spec | The `u32` at object offset 16 is the identifier of a |
+
+Unstated regions:
+
+- `0..16` (16 B): Object frame and unstated prefix.
+
+## `reverse_site`
+
+Spec §6.2 · layout: byte offsets · size: 14 B
+
+Parsed by:
+- `crates/cadmpeg-codec-solidedge/src/extents/external_vertex.rs`
+
+| Offset | Size | Field | Type | Endian | Src | Meaning |
+| -----: | ---: | ----- | ---- | ------ | --- | ------- |
+| 12 | 2 | `path` | `u16` | little | spec | assembly document in UTF-16LE from object offset 12. |
+
+Unstated regions:
+
+- `0..12` (12 B): Object frame and unstated prefix before the assembly path.
+
+## `external_vertex_names`
+
+Spec §6.2 · layout: byte offsets · size: 16 B
+
+Parsed by:
+- `crates/cadmpeg-codec-solidedge/src/extents/external_vertex.rs`
+
+| Offset | Size | Field | Type | Endian | Src | Meaning |
+| -----: | ---: | ----- | ---- | ------ | --- | ------- |
+| 4 | 4 | `entity_word` | `u32` | little | spec | \| 4 \| `u32` with no known meaning \| |
+| 12 | 4 | `path_units` | `u32` | little | spec | \| 12 \| `u32` code-unit count `n` of the path \| |
+
+Unstated regions:
+
+- `0..4` (4 B): Unstated word after the point record.
+- `8..12` (4 B): Unstated word before the path.
+
 ## `between_planes_slots`
 
 Spec §6.2 · layout: byte offsets · size: 300 B
