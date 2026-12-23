@@ -449,6 +449,10 @@ pub(super) fn push_coverage_drop_losses(
                 "sweep",
                 coverage_count(coverage, "transferred_incomplete_path_sweep_feature_count"),
             ),
+            (
+                "blend",
+                coverage_count(coverage, "transferred_incomplete_blend_feature_count"),
+            ),
         ];
         let families = CountBreakdown(&family_counts);
         push_report_loss(

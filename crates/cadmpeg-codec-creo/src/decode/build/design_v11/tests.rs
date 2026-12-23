@@ -494,6 +494,34 @@ fn a_trajectory_sweep_states_what_it_assumes_about_its_path_section_and_form() {
 }
 
 #[test]
+fn a_blend_section_that_takes_the_axes_of_another_is_charged() {
+    let kind = crate::loss::CreoLossCode::FeatureBlendSectionAxesInferred.kind();
+    for axes_inferred in [false, true] {
+        let mut scan = crate::test_support::empty_container_scan();
+        let mut transform = crate::placement::FeatureSectionTransform::new(
+            7,
+            Some(7),
+            [0.0, 0.0, 0.0],
+            [1.0, 0.0, 0.0],
+            [0.0, 0.0, -1.0],
+            0,
+        )
+        .expect("section frame");
+        transform.axes_inferred = axes_inferred;
+        scan.features.section_transforms.push(transform);
+        let carriers = &feature_carriers(vec![record(50, unread())]);
+        let (mut ir, definition) = part(&["1"]);
+        let mut losses = Vec::new();
+        crate::decode::with_service_context(|ctx| {
+            project(ctx, &scan, carriers, &mut ir, &definition, &mut losses)
+        })
+        .expect("projection");
+        let charged = losses.iter().filter(|loss| loss.code == kind).count();
+        assert_eq!(charged, usize::from(axes_inferred));
+    }
+}
+
+#[test]
 fn unread_extrusion_direction_names_its_feature_in_a_loss() {
     use crate::decode::operation::{Effect, Extrude, Profile, Travel};
     let extrude = Operation::Extrude(Extrude {
@@ -925,4 +953,42 @@ fn finished_body_proves_only_unique_surface_producers_active() {
     assert!(active_features(&ir, &bodies, &repeated, &names).is_empty());
     ir.geometry.faces.clear();
     assert!(active_features(&ir, &bodies, &timeline, &names).is_empty());
+}
+
+#[test]
+fn a_blend_is_charged_for_what_it_leaves_unread_and_for_what_it_assumes() {
+    use crate::decode::operation::{Blend, Effect, Profile, Sweep};
+    use crate::loss::CreoLossCode;
+    let blend = |solid| {
+        Operation::Blend(Blend {
+            sections: Vec::new(),
+            effect: Effect::Unread,
+            solid,
+            witnessed: true,
+        })
+    };
+    let sweep = Operation::Sweep(Sweep {
+        profile: Profile::Unread,
+        path: None,
+        effect: Effect::Unread,
+        solid: None,
+        witnessed: true,
+    });
+    for (operation, charged) in [
+        (blend(None), [1, 1, 0]),
+        (blend(Some(true)), [1, 1, 1]),
+        (sweep, [0, 0, 0]),
+    ] {
+        let notes = super::path_sweep_loss_notes([&operation]);
+        let counts = [
+            CreoLossCode::FeatureSweepIncomplete,
+            CreoLossCode::FeatureBlendSectionOrderAssumed,
+            CreoLossCode::FeatureSweepSolidInferred,
+        ]
+        .map(|code| {
+            let kind = code.kind();
+            notes.iter().filter(|note| note.code == kind).count()
+        });
+        assert_eq!(counts, charged);
+    }
 }

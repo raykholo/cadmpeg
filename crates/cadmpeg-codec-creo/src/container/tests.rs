@@ -390,3 +390,20 @@ fn compact_row_reading_loss_names_the_passed_over_packed_rows() {
         .message
         .ends_with("dropped 2 rows of the packed c0..df XX YY reading"));
 }
+
+#[test]
+fn a_scan_places_the_later_section_of_a_blend() {
+    let data =
+        crate::test_support::blend::blend_part(&crate::test_support::blend::BlendPart::default());
+
+    let scan = super::scan_bytes_ok(data);
+
+    let [first, later] = scan.features.section_transforms.as_slice() else {
+        panic!("two section frames: {:?}", scan.features.section_transforms);
+    };
+    assert_eq!(first.origin(), [0.0, 0.0, 0.0]);
+    assert!(!first.axes_inferred);
+    assert_eq!(later.origin(), [0.0, 0.0, 20.0]);
+    assert_eq!(later.u_axis(), first.u_axis());
+    assert!(later.axes_inferred);
+}

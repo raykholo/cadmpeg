@@ -3094,12 +3094,13 @@ pub(crate) fn scan_bytes<'a>(
         crate::surface::owners::quilt_geometry_ids(&quilt_roots, &surface_rows);
     let (cross_rows_per_section, cross_section_surface_rows) =
         cross_section_surface_rows_per_section(sections, &mut local_work_cap_losses);
-    let (_, nonvisible_surface_parameters) = surface_parameters_for_section_rows(
-        ctx,
-        nonvisible_geometry_sections.iter(),
-        &nonvisible_rows_per_section,
-        &mut local_work_cap_losses,
-    )?;
+    let (nonvisible_params_per_section, nonvisible_surface_parameters) =
+        surface_parameters_for_section_rows(
+            ctx,
+            nonvisible_geometry_sections.iter(),
+            &nonvisible_rows_per_section,
+            &mut local_work_cap_losses,
+        )?;
     let (model_params_per_section, surface_parameters) = surface_parameters_for_section_rows(
         ctx,
         model_geometry_sections.iter(),
@@ -3403,20 +3404,46 @@ pub(crate) fn scan_bytes<'a>(
     )?;
     let feature_revolution_extents =
         feature::rows::revolution_extents(&feature_rows, &model_dimensions);
-    let feature_section_transforms = placement::resolve(
+    let placement_sources = placement::PlacementSources {
+        datums: &datum_planes,
+        surface_rows: &surface_rows,
+        model_planes: &plane_local_systems,
+        outline_planes: &placement_outline_planes,
+        plane_envelopes: &plane_envelopes,
+        surface_parameters: &surface_parameters,
+        geometry_tables: &feature_geometry_tables,
+        affected_ids: &feature_affected_ids,
+    };
+    let mut feature_section_transforms = placement::resolve(
         &feature_definitions,
-        &placement::PlacementSources {
-            datums: &datum_planes,
-            surface_rows: &surface_rows,
-            model_planes: &plane_local_systems,
-            outline_planes: &placement_outline_planes,
-            plane_envelopes: &plane_envelopes,
-            surface_parameters: &surface_parameters,
-            geometry_tables: &feature_geometry_tables,
-            affected_ids: &feature_affected_ids,
-        },
+        &placement_sources,
         &feature_entity_tables,
     );
+    let blend_features = feature_rows
+        .iter()
+        .filter(|row| row.feature_form() == Some(feature::rows::BLEND_FORM))
+        .map(|row| row.feature_id)
+        .filter(|&id| {
+            feature::rows::unanimous_form(&feature_rows, id) == Some(feature::rows::BLEND_FORM)
+        })
+        .collect::<BTreeSet<_>>();
+    if !blend_features.is_empty() {
+        let sketch_planes = plane_local_systems_for_section_data(
+            ctx,
+            nonvisible_geometry_sections.iter(),
+            &nonvisible_rows_per_section,
+            &nonvisible_params_per_section,
+            &mut local_work_cap_losses,
+        )?;
+        placement::place_later_blend_sections(
+            &mut feature_section_transforms,
+            &feature_definitions,
+            &blend_features,
+            &feature_entity_tables,
+            &placement_sources,
+            &sketch_planes,
+        );
+    }
     let (feature_entities, feature_entity_references) = feature_entity_graph(sections)?;
     let declared_body_count = geomlists_value(sections, b"n_bodies\0");
     let first_quilt_ptr = geomlists_value(sections, b"first_quilt_ptr\0").or_else(|| {

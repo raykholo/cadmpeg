@@ -1108,3 +1108,16 @@ fn decode_types_a_trajectory_sweep_form_with_an_unread_path() {
         1
     );
 }
+
+#[test]
+fn decode_keeps_a_blend_form_without_two_owned_sections_native() {
+    let result = CreoCodec
+        .decode(
+            &mut Cursor::new(protrusion_row_of_form(8)),
+            &DecodeOptions::default(),
+        )
+        .expect("decode");
+    let feature = design::feature(result.ir(), 4);
+
+    assert_eq!(design::native_kind(feature), "creo:917");
+}
