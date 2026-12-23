@@ -2,9 +2,8 @@
 #![allow(clippy::unwrap_used)]
 
 use std::f64::consts::{FRAC_PI_2, PI};
-use std::io::Cursor;
 
-use cadmpeg_ir::codec::{Codec, DecodeOptions, DecodeResult};
+use cadmpeg_ir::codec::DecodeResult;
 use cadmpeg_ir::design::ops::sketch::{
     DefiningRole, EntityDefinition, Operand, Planar, PlanarCurve, SketchRelation,
 };
@@ -13,7 +12,6 @@ use cadmpeg_ir::validate::validate_neutral;
 use crate::test_support::{
     profile_group, sketch_document_with_classes, Member2d, ProfileFrame, SKETCH_CLASSES,
 };
-use crate::SolidEdgeCodec;
 
 const EPS_MM: f64 = 1e-9;
 const SET: u32 = 100;
@@ -76,9 +74,7 @@ fn decode(curves: &[Member2d], items: &[(&'static str, Vec<u8>)]) -> DecodeResul
     }
     let bytes =
         sketch_document_with_classes("JMProtrusionFunction", 72, SET + 1, vec![group], &classes);
-    SolidEdgeCodec
-        .decode(&mut Cursor::new(bytes), &DecodeOptions::default())
-        .unwrap()
+    crate::test_support::decode(bytes)
 }
 
 fn losses(result: &DecodeResult, code: &str) -> Vec<String> {
