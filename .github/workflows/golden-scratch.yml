@@ -1,0 +1,20 @@
+name: Crate tests (scratch)
+on:
+  push:
+    branches: ['scratch/golden-**']
+permissions:
+  contents: read
+jobs:
+  golden:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+      - name: Test
+        env:
+          CARGO_PROFILE_TEST_DEBUG: '0'
+        run: |
+          set -e
+          true
+          cargo test -p cadmpeg-codec-freecad --lib a_recorded_text_profile
+          test -z "${red:-}"
