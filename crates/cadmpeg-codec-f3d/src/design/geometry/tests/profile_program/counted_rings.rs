@@ -626,7 +626,7 @@ fn inscribed_circle_four_corners_with_tangent_roundoff_and_node_at_zero_resolve(
     let selected = counted_selection(&sketch, &entities, &rings)
         .expect("four corners around inscribed circle resolve");
     assert_eq!(selected.regions.len(), 4);
-    assert!(!selected.assumptions.coincident_circle_piece);
+    assert!(!selected.coincident_circle_piece);
 
     // Reversing ring order and member order within a ring yields the same count.
     let mut reordered = rings;
@@ -763,7 +763,7 @@ fn multi_region_twin_circle_pi_cancellation_resolves_with_assumption_flag() {
     let selected = counted_selection(&sketch, &entities, &rings)
         .expect("multi-region twin-circle pi cancellation resolves");
     assert_eq!(selected.regions.len(), 2);
-    assert!(selected.assumptions.coincident_circle_piece);
+    assert!(selected.coincident_circle_piece);
 
     // Dropping piece 4/5 leaves the assumed pi node unpaired and must be rejected.
     let mut unpaired = rings;

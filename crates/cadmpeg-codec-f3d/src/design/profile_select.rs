@@ -5734,7 +5734,7 @@ fn resolve_profile_curve_arrangement_regions_with_unions(
                             // Its stored transition settles the other rings.
                             let settled = if resolve_unions {
                                 !selected.assumptions.coincident_direction
-                                    && !selected.assumptions.coincident_circle_piece
+                                    && !selected.coincident_circle_piece
                             } else {
                                 selected.identity_unique && !selected.assumptions.coincident
                             };

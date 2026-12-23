@@ -2972,8 +2972,8 @@ fn match_member_rings(
             coincident,
             coincident_direction,
             island_absence,
-            coincident_circle_piece,
         },
+        coincident_circle_piece,
         joined_rings,
     }))
 }
@@ -3002,6 +3002,9 @@ pub(super) struct MemberRingRegions {
     pub(super) identity_unique: bool,
     pub(super) regions: Vec<crate::design::profiles::SketchProfileRegion>,
     pub(super) assumptions: MemberRingAssumptions,
+    /// Whether a coincident twin circle took an assumed node at angle pi
+    /// that canceled across adjacent pieces.
+    pub(super) coincident_circle_piece: bool,
     /// The number of rings that matched a joined face ring through the
     /// member-list piece partition.
     pub(super) joined_rings: usize,
@@ -3017,9 +3020,6 @@ pub(super) struct MemberRingAssumptions {
     /// Whether a curve outside the arrangement can lie inside a selected
     /// face, so that its region assumes that the curve makes no island in it.
     pub(super) island_absence: bool,
-    /// Whether a coincident twin circle took an assumed node at angle pi
-    /// that canceled across adjacent pieces.
-    pub(super) coincident_circle_piece: bool,
 }
 
 impl MemberRingRegions {

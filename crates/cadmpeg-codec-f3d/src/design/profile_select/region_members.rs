@@ -225,7 +225,7 @@ fn resolve_with_bridge(
     if !allow_assumptions
         && (selected.assumptions.coincident_direction
             || selected.assumptions.island_absence
-            || selected.assumptions.coincident_circle_piece
+            || selected.coincident_circle_piece
             || crossing_runs_assumed)
     {
         return Ok(None);
@@ -246,7 +246,7 @@ fn resolve_with_bridge(
         if selected.assumptions.island_absence {
             resolution.profile_work.note_island_absence_assumed();
         }
-        if selected.assumptions.coincident_circle_piece {
+        if selected.coincident_circle_piece {
             resolution
                 .profile_work
                 .note_coincident_circle_piece_assumed();
@@ -345,7 +345,7 @@ fn resolve_atomic_regions(
             if !allow_assumptions
                 && (selected.assumptions.coincident_direction
                     || selected.assumptions.island_absence
-                    || selected.assumptions.coincident_circle_piece
+                    || selected.coincident_circle_piece
                     || crossing_runs)
             {
                 return Ok(None);
@@ -360,7 +360,7 @@ fn resolve_atomic_regions(
             coincident_assumed |= selected.assumptions.coincident
                 && (allow_assumptions || selected.assumptions.coincident_direction);
             island_absence_assumed |= selected.assumptions.island_absence;
-            coincident_circle_assumed |= selected.assumptions.coincident_circle_piece;
+            coincident_circle_assumed |= selected.coincident_circle_piece;
             joined_rings |= selected.joined_rings != 0;
             ordinal_regions.push(resolved);
         }
