@@ -1458,8 +1458,10 @@ The normals of `Top`, `Front`, and `Right` are +Z, -Y, and +X.
 The direction retains its selection and reversal flag. Its resolved direction is
 the direction of the copies: a set flag negates the direction of the reference.
 A default plane query can be a `dummyQuery` of its `planeOp`, or a plain
-`qCreatedBy(makeId(name), EntityType.FACE)` query. A direction that selects a
-construction plane feature is not read (ONSHAPE-008).
+`qCreatedBy(makeId(name), EntityType.FACE)` query. The plain query gives the
+principal plane of CADIR. The normal of its XZ plane is +Y, so the reversal flag
+of a direction along `Front` is the opposite of the stored flag. A direction that
+selects a construction plane feature is not read (ONSHAPE-008).
 A circular pattern stores `axis`, `angle`, and `instanceCount`.
 `equalSpace: true` makes `angle` the total angular extent;
 a full turn distributes the instances around the axis without a repeated

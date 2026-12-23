@@ -1154,7 +1154,11 @@ fn linear_patterns_read_a_created_default_plane_that_stores_a_deterministic_id()
             assert_eq!(op["kind"], "pattern", "{:?}", result.report().losses);
             let direction = &op["value"]["layout"]["value"]["first"]["direction"];
             assert_eq!(direction["resolved"], run_along(&expected, reversed));
-            assert_eq!(direction["inputs"][0]["reversed"], reversed);
+            // The normal of `XzPlane` is +Y, opposite to that of `Front`.
+            assert_eq!(
+                direction["inputs"][0]["reversed"],
+                reversed != (plane == "Front")
+            );
             assert_eq!(
                 direction["inputs"][0]["reference"]["value"]["picks"]["value"][0]["target"],
                 cadmpeg_core::serde_erase::json::to_value(

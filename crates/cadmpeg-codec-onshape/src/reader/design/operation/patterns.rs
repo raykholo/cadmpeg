@@ -378,7 +378,11 @@ fn linear(source: &Source<'_>, context: &Context<'_, '_>, second: bool) -> Readi
     source.usage.account(&[direction]);
     // `picks::selected` does not read a plain `qCreatedBy` query as its default plane.
     let inputs = match created_plane(source, direction)? {
-        Some(name) => vec![picks::principal_plane_input(name, source.flag(opposite)?)?],
+        // The Onshape Front plane has the normal -Y, and `XzPlane` has +Y.
+        Some(name) => vec![picks::principal_plane_input(
+            name,
+            source.flag(opposite)? != (name == "Front"),
+        )?],
         None => inputs(source, direction, opposite)?,
     };
     if source.flag(centered)? {
