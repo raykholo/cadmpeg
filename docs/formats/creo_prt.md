@@ -5313,6 +5313,31 @@ the feature's one generated-entity table names the section cap face with its one
 class-`204` entry, that face is a solved plane that the feature owns, and it
 lies in the plane of the frame. Without that face the sketch plane is unread.
 
+A trajectory sweep definition can store its curve chain with a copy of the
+chain curve. The record is
+`data(subft_crvedge_chn) 00 e3 e0 01 chain_idx 00 <n> e0 00 backup_ents(spline) 00 e3`,
+then `e0 01 id`, `e0 01 type` = 12, `e0 00 gen_info 00 e2`, `e0 01 flip` with an
+optional `f1` before its value, `e0 01 tan_cond` = 0, and the `i_pnts`,
+`end_tangts` and `params` fields of the datum-curve spline of §6 "Datum points
+and datum curves", followed by `e0 01 attributes`. The curve is the same clamped
+cubic spline. The record does not name the role of the chain, and a copied
+feature keeps the copy of its source. When the curve reference list gives no
+path, this spline is the path where exactly one definition that the sweep owns
+holds one such record, the feature's one generated-entity table names at least
+one class-`200` face, and every class-`200` face is a `fillet_srf` surface of
+the feature whose `ctr_spline` is the stored spline. The two splines are one
+curve when the `ctr_spline` stations hold every stored point at its parameter,
+have the same parameter interval and end derivatives, and all lie on the stored
+curve. The path transfers as one curve of a spatial sketch that precedes the
+sweep in the timeline, with the loss `feature.sweep-path-inferred`.
+
+The section of such a sweep is on the plane at the path start normal to the
+path. When the sweep owns one unplaced section whose profile is one circle of
+the tube radius, `|P(0) - C(0)|`, its sketch plane is that plane, with the circle
+centre at the path start. The in-plane u axis follows `P(0) - C(0)`. No record
+read here states the in-plane axes of this section, so the decoder reports
+`feature.sweep-section-frame-inferred`.
+
 A section entity of a trajectory sweep or a blend is a profile
 entity when a generated-table entry of the feature names it as source and
 resolves to a surface row of the feature. A blend transfers as a loft when the
@@ -6478,7 +6503,8 @@ it as the named `entity(spline)` record that follows: `id` equal to the
 end derivatives, and `params` = `f8 <n>` and strictly increasing parameters.
 The curve is the clamped cubic spline through the points at those parameters
 with those end derivatives. The record does not name the feature that owns the
-curve or a sweep that follows it.
+curve or a sweep that follows it. A sweep definition can store a copy of its
+chain spline (§6, trajectory sweep).
 
 ## 7. DEPDB layout
 

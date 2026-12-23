@@ -122,7 +122,7 @@ fn lies_in(geometry: &Topology, surface: u32, frame: &FrameValue) -> bool {
 }
 
 /// Give an unplaced `sketch` the stored `frame`.
-fn resolve(sketch: &mut Sketch, frame: FrameValue) {
+pub(super) fn resolve(sketch: &mut Sketch, frame: FrameValue) {
     let SketchPlane::Placed(placement) = &mut sketch.plane else {
         return;
     };

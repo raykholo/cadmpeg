@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 //! Synthetic `ActEntity` datum point and datum curve records.
 
-use super::{datum_curve, datum_points, DatumPointRecord, Stored};
+use super::{chain_spline, datum_curve, datum_points, DatumPointRecord, Stored};
 
 /// Compact scalar `20`.
 const TWENTY: &[u8] = b"\x2f\x34\x00";
@@ -41,6 +41,60 @@ pub(crate) fn curve_payload() -> Vec<u8> {
         TWENTY,
     ]
     .concat()
+}
+
+/// The chain record of a sweep definition with a straight spline of length 20
+/// along X.
+pub(crate) fn chain_payload() -> Vec<u8> {
+    [
+        b"data(subft_crvedge_chn)\0\xe3\xe0\x01chain_idx\0\x00".as_slice(),
+        b"\xe0\x00backup_ents(spline)\0\xe3\xe0\x01id\0\x00\xe0\x01type\0\x0c",
+        b"\xe0\x00gen_info\0\xe2\xe0\x01flip\0\xf1\x01\xe0\x01tan_cond\0\x00",
+        b"\xe0\x02i_pnts\0\xf9\x02\x03\x18\xe5",
+        TWENTY,
+        b"\x18\xe4",
+        b"\xe0\x02end_tangts\0\xf9\x02\x03\x0f\x18\xe4\x0f\x18\xe4",
+        b"\xe0\x02params\0\xf8\x02\x18",
+        TWENTY,
+        b"\xe0\x01attributes\0",
+    ]
+    .concat()
+}
+
+#[test]
+fn the_chain_backup_states_its_spline() {
+    let Stored::Read(spline) = chain_spline(&chain_payload()) else {
+        panic!("complete chain record");
+    };
+    assert_eq!(spline.points, [[0.0; 3], [20.0, 0.0, 0.0]]);
+    assert_eq!(spline.end_tangents, [[1.0, 0.0, 0.0]; 2]);
+    assert_eq!(spline.parameters, [0.0, 20.0]);
+    assert_eq!(chain_spline(b"no records"), Stored::Absent);
+}
+
+#[test]
+fn another_chain_layout_is_unread() {
+    let replace = |from: &[u8], to: &[u8]| {
+        let mut payload = chain_payload();
+        let at = payload
+            .windows(from.len())
+            .position(|window| window == from)
+            .expect("field");
+        payload[at..at + to.len()].copy_from_slice(to);
+        payload
+    };
+    let mut truncated = chain_payload();
+    truncated.pop();
+    for payload in [
+        replace(b"(spline)", b"(splinf)"),
+        replace(b"type\0\x0c", b"type\0\x0d"),
+        replace(b"tan_cond\0\x00", b"tan_cond\0\x03"),
+        replace(b"\xf8\x02\x18", b"\xf8\x03\x18"),
+        [chain_payload(), chain_payload()].concat(),
+        truncated,
+    ] {
+        assert_eq!(chain_spline(&payload), Stored::Unread);
+    }
 }
 
 #[test]
