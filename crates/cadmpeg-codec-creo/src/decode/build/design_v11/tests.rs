@@ -522,6 +522,24 @@ fn a_blend_section_that_takes_the_axes_of_another_is_charged() {
 }
 
 #[test]
+fn a_sweep_stated_as_a_solid_from_its_caps_is_charged() {
+    use crate::decode::operation::{Effect, Profile, Sweep};
+    let kind = crate::loss::CreoLossCode::FeatureSweepSolidInferred.kind();
+    for solid in [None, Some(true)] {
+        let sweep = Operation::Sweep(Sweep {
+            profile: Profile::Unread,
+            path: None,
+            effect: Effect::Unread,
+            solid,
+            witnessed: true,
+        });
+        let (_, losses) = project_model(vec![record(50, sweep)], Vec::new());
+        let charged = losses.iter().filter(|loss| loss.code == kind).count();
+        assert_eq!(charged, usize::from(solid.is_some()));
+    }
+}
+
+#[test]
 fn unread_extrusion_direction_names_its_feature_in_a_loss() {
     use crate::decode::operation::{Effect, Extrude, Profile, Travel};
     let extrude = Operation::Extrude(Extrude {

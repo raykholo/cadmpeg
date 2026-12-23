@@ -5227,10 +5227,12 @@ and every such blend is reported with
 correspondence and no end condition, which `creo/feature.sweep-incomplete`
 reports.
 
-A blend whose one generated-entity table has both a class-`204` and a
-class-`203` entry has a cap face at both ends. That such a blend is a solid is
-an assumption (`DE-62`), reported with `creo/feature.sweep-solid-inferred`. With
-one cap or none, or with two tables, the body form is unread.
+A trajectory sweep or blend of a protrusion or cut whose one generated-entity
+table has both a class-`204` and a class-`203` entry has a cap face at both ends.
+That such a feature is a solid is an assumption (`DE-62`), reported with
+`creo/feature.sweep-solid-inferred`. With one cap or none, or with two tables, the
+body form is unread. A surface feature can have caps at both ends too; its root
+schema class is `942`, not `916` or `917`, so this rule does not read it.
 
 One section of a blend can store its frame while the other stores only a sketch
 plane and reference planes. The section without a frame is the later section. Its

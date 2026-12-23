@@ -554,6 +554,7 @@ fn path_sweep_loss_notes<'a>(
             crate::decode::operation::Operation::Sweep(sweep) => {
                 sweeps += 1;
                 unwitnessed += usize::from(!sweep.witnessed);
+                capped += usize::from(sweep.solid == Some(true));
             }
             crate::decode::operation::Operation::Blend(blend) => {
                 blends += 1;
@@ -584,7 +585,7 @@ fn path_sweep_loss_notes<'a>(
     }
     if capped != 0 {
         notes.push(crate::loss::CreoLossCode::FeatureSweepSolidInferred.note(format!(
-            "{capped} blend feature(s) are stated as solids because each has a cap face at both ends; no read record states the body form."
+            "{capped} trajectory sweep or blend feature(s) are stated as solids because each has a cap face at both ends; no read record states the body form."
         )));
     }
     notes
