@@ -140,7 +140,7 @@ fn display_extent_is_a_datum_setting_and_not_a_loss() {
     assert!(report
         .losses()
         .iter()
-        .all(|loss| !loss.detail.contains("parameter size")));
+        .all(|loss| !review::names_parameter(&loss.detail, "size")));
 }
 
 #[test]
@@ -1024,7 +1024,7 @@ fn construction_plane_constraints_resolve_stored_entity_kinds() {
         assert!(report
             .losses()
             .iter()
-            .all(|loss| !loss.detail.contains("parameter size")));
+            .all(|loss| !review::names_parameter(&loss.detail, "size")));
         crate::test_support::review::validate(crate::test_support::review::decode(&bytes));
     }
 }

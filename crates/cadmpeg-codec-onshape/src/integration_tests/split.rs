@@ -1426,3 +1426,21 @@ fn split_face_tracks_an_earlier_offset_plane_and_refuses_inactive_planes() {
         }
     }
 }
+
+#[test]
+fn a_split_with_a_feature_script_version_stays_typed() {
+    let parameters = json!([
+        query("targets", "target"),
+        query("tool", "cutter"),
+        {"parameterId":"splitType","value":"PART"},
+        {"parameterId":"asVersion","value":"V608_MERGE_FROM_TOOLS"}
+    ]);
+    let result = review::decode(&bundle("splitPart", &parameters));
+    let operation = review::design_operation(result.ir(), "Corner round");
+    assert_eq!(operation["kind"], "split");
+    assert_eq!(
+        operation["value"]["source_settings"]["onshape:asVersion"]["value"]["value"],
+        "V608_MERGE_FROM_TOOLS"
+    );
+    review::validate(result);
+}

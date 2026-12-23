@@ -662,3 +662,74 @@ fn a_relief_style_without_a_neutral_shape_stays_a_native_option() {
         assert_eq!(design.contains("RECTANGULAR"), !projected, "{style}");
     }
 }
+
+fn start(extra: Vec<Value>) -> Vec<Value> {
+    let mut rows = vec![
+        selection("parts"),
+        selection("faces"),
+        json!({"parameterId":"oppositeDirection","value":false}),
+        json!({"parameterId":"process","value":"CONVERT"}),
+        json!({"parameterId":"thickness","expression":"2 mm"}),
+    ];
+    rows.extend(extra);
+    rows
+}
+
+fn unprojected(result: &cadmpeg_ir::codec::DecodeResult) -> Vec<&str> {
+    result
+        .report()
+        .losses
+        .iter()
+        .filter(|loss| loss.code.to_string() == "onshape/history.parameter-not-projected")
+        .map(|loss| loss.message.as_str())
+        .collect()
+}
+
+#[test]
+fn shared_controls_without_a_design_field_stay_options_in_one_note() {
+    let result = review::decode(&bundle(
+        "sheetMetalStart",
+        start(vec![
+            json!({"parameterId":"defaultCornerStyle","value":"SIZED_ROUND"}),
+            json!({"parameterId":"kFactorRolled","expression":"0.5"}),
+            json!({"parameterId":"clearance","expression":"1 mm"}),
+            json!({"parameterId":"bendsIncluded","value":true}),
+        ]),
+    ));
+    let operation = review::design_operation(result.ir(), "Corner round");
+    assert_eq!(operation["kind"], "sheet_metal");
+    let options = &operation["value"]["native_options"];
+    assert_eq!(
+        options["onshape:defaultCornerStyle"]["value"]["value"],
+        "SIZED_ROUND"
+    );
+    assert_eq!(options["onshape:kFactorRolled"]["value"]["value"], "0.5");
+    assert_eq!(options["onshape:clearance"]["value"]["value"], "1 mm");
+    assert_eq!(options["onshape:bendsIncluded"]["value"]["value"], true);
+    let notes = unprojected(&result);
+    assert_eq!(notes.len(), 1, "{notes:?}");
+    assert!(notes[0].starts_with(
+        "parameters defaultCornerStyle, kFactorRolled, clearance, bendsIncluded have no projected design field; subject: "
+    ));
+    review::validate(result);
+}
+
+#[test]
+fn shared_controls_at_their_off_value_are_not_a_loss() {
+    let result = review::decode(&bundle(
+        "sheetMetalStart",
+        start(vec![
+            json!({"parameterId":"bends","queries":[]}),
+            json!({"parameterId":"bendsIncluded","value":false}),
+            json!({"parameterId":"flipDirectionUp","value":false}),
+            json!({"parameterId":"tangentPropagation","value":false}),
+            json!({"parameterId":"clearance","expression":"0.0 mm"}),
+        ]),
+    ));
+    assert_eq!(
+        review::design_operation(result.ir(), "Corner round")["kind"],
+        "sheet_metal"
+    );
+    assert_eq!(unprojected(&result), Vec::<&str>::new());
+    review::validate(result);
+}

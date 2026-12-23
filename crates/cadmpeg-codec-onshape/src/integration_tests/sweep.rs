@@ -358,7 +358,7 @@ fn sweep_design_keeps_cut_intersect_scale_and_profile_lock_and_leaves_twist_unst
             assert!(
                 result.report().losses.iter().any(|loss| {
                     OnshapeLossCode::DesignParameterUnprojected.matches(loss)
-                        && loss.message.contains(&format!("parameter {key} "))
+                        && review::names_parameter(&loss.message, key)
                 }),
                 "{key}"
             );
@@ -400,7 +400,7 @@ fn a_stated_pitch_twist_stays_untyped() {
         assert!(
             result.report().losses.iter().any(|loss| {
                 OnshapeLossCode::DesignParameterUnprojected.matches(loss)
-                    && loss.message.contains(&format!("parameter {key} "))
+                    && review::names_parameter(&loss.message, key)
             }),
             "{key}"
         );

@@ -939,13 +939,13 @@ fn linear_pattern_directions_and_unprojected_controls() {
         }
         assert!(!result.report().losses.iter().any(|loss| {
             crate::loss::OnshapeLossCode::DesignParameterUnprojected.matches(loss)
-                && loss.message.starts_with(&format!("parameter {direction} "))
+                && crate::test_support::review::names_parameter(&loss.message, direction)
         }));
         if let Some(parameter) = extra {
             let key = parameter["parameterId"].as_str().unwrap();
             assert!(result.report().losses.iter().any(|loss| {
                 crate::loss::OnshapeLossCode::DesignParameterUnprojected.matches(loss)
-                    && loss.message.starts_with(&format!("parameter {key} "))
+                    && crate::test_support::review::names_parameter(&loss.message, key)
             }));
         }
         validate(result);

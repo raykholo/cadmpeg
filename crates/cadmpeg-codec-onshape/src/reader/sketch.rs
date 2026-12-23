@@ -26,8 +26,8 @@ use super::{
 
 mod record;
 pub(in crate::reader) use record::{
-    find, find_entity, spline, Aligned, Locus, LocusKind, Operand, Relation, SketchFrame,
-    SolvedEntity, SolvedGeometry, SolvedRelation, SolvedSketch,
+    find, find_entity, mint_entity, spline, Aligned, Locus, LocusKind, Operand, Relation,
+    SketchFrame, SolvedEntity, SolvedGeometry, SolvedRelation, SolvedSketch,
 };
 const ORIGIN_ID: &str = "IB";
 pub(super) fn frame(
@@ -718,19 +718,6 @@ pub(super) fn map(
         if matches!(geometry, SolvedGeometry::Text { .. }) {
             report.push_coded(native, crate::loss::OnshapeLossCode::SketchTextAssumed,
                 "sketch text uses metres for ascent, ascent as cap height, the baseline vector as the text direction, and fontName as the font");
-            for key in ["parameters", "controlBoxIds"] {
-                if entity.get(key).is_some_and(|value| {
-                    !value.is_null() && value.as_array().is_none_or(|rows| !rows.is_empty())
-                }) {
-                    report.push_coded(
-                        native,
-                        crate::loss::OnshapeLossCode::DesignParameterUnprojected,
-                        format!(
-                            "sketch text {native_entity} field {key} has no projected design field"
-                        ),
-                    );
-                }
-            }
         }
         if matches!(geometry, SolvedGeometry::Text { .. })
             && optional_rows(feature, "constraints")?

@@ -351,3 +351,15 @@ Need: Save one sheet with a right-angle flange, change only `flangeAlignment` be
 Conflict: The opposite face reading moves the flange by one sheet thickness.
 
 Note: The decoder reads `OUTER` as the outer face on the edge, `INNER` as the inner face on the edge, and `distance` at a right angle from the intersection of the outer faces. Each reading charges `sheet-metal.flange-placement-assumed`. Another angle states no height datum.
+
+## ONSHAPE-4441 — Off values and scale basis of the shared sheet-metal controls
+
+Question: Which geometry do `clearance`, `flipDirectionUp`, `bendsIncluded` and `tangentPropagation` of a `sheetMetalStart` change, and which length do `defaultBendReliefScale` and `defaultBendReliefDepthScale` multiply?
+
+Known: `sheetMetalStart` stores `clearance` as a length, the other three controls as Booleans, and both scales as unitless quantities (`onshape.md`, `Sheet-metal controls`). It stores these rows for a `THICKEN` process also. No stored field names the length that a scale multiplies.
+
+Need: Save one sheet for each `process`, change one control between saves, and compare the final shapes. For the scales, repeat with a different `thickness` and a different `radius`, and measure the relief width and depth.
+
+Conflict: An off value that changes the final shape needs a loss. A wrong scale basis changes the relief size.
+
+Note: The decoder reads false, an empty query list and a literal zero length as off values without a loss. It keeps every other value as a native option and charges `history.parameter-not-projected`.

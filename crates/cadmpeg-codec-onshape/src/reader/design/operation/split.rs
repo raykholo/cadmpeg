@@ -20,7 +20,7 @@ fn controls(source: &Source<'_>, allowed: &[&str]) -> Reading<()> {
                 );
             }
         }
-        if !allowed.contains(&key) {
+        if key != crate::reader::design::VERSION && !allowed.contains(&key) {
             if row.get("value") == Some(&Value::Bool(false)) {
                 source.usage.remark(key, "stores an inactive control");
                 continue;
