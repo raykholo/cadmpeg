@@ -370,11 +370,11 @@ fields. Use separate views with repeated geometry to compare ownership routes.
 
 ### DR-3806. Reference-plane construction types and in-plane origin
 
-**Question.** What do the construction types other than `11`, `12`, `13` and `18` state, and how does a parent face give the origin of its plane?
+**Question.** What do the construction types other than `11` state, how does a key point place a plane, and how does a parent give the origin of its plane?
 
-**Known.** Section 8.2 states the operand slots and the types `11` (parallel at a distance, through a key point, or coincident), `12` (at an angle to a face about an edge, or to a plane about the line of two planes), `13` (normal to a curve at one of its ends) and `18` (through three points). The decoder calculates the plane from the operands and states the construction when it gives the stored plane. A plane of type `13` with three topology proxies and a plane of type `21`, which takes an edge and a reference plane, are not stated. For an angle between two reference planes, only side `2` with edge sense `3` is known. These planes charge `feature.plane-construction-assumed`. The slot at function-name end + 236 names the transform of the plane. For a parent face, the stored point is the middle of the face. The rule for a face that is not a rectangle is not known, and no operand states the point, so a followed plane charges `feature.plane-origin-assumed`.
+**Known.** Section 8.2 states the operand slots and the type `11`, a plane parallel to its first parent at a distance or coincident with it. The decoder calculates the plane from the operands and states the construction when it gives the stored plane. A plane of another type or with a key point keeps its stored position and charges `feature.plane-construction-assumed`. The slot at function-name end + 236 names the transform of the plane. No known operand states the stored point in the plane, so a followed plane charges `feature.plane-origin-assumed`.
 
-**Need.** Save a plane parallel to a face that is not a rectangle, then a copy with only one side of the face moved. Save a plane normal to a line and to a spline, and one with the curve drawn clockwise, each at both ends. Save an angled plane between two reference planes on each side. Save planes of types `13` with three topology proxies and `21`, with one changed parent per save. Reopen and rebuild each variant. Compare the slots and the stored placement.
+**Need.** Save a plane parallel to a face that is not a rectangle, then a copy with only one side of the face moved. Save a plane through a vertex, planes at an angle to a face and to a reference plane, a plane normal to a curve at each end, and a plane through three points, with one changed parent or one changed construction parameter per save. Reopen and rebuild each variant. Compare the slots and the stored placement.
 
 ### DR-3807. Absent sketch members and the remaining spline fields
 

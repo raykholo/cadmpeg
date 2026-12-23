@@ -1,9 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 
-use super::{
-    arc_body, cluster_and_map, document, navigator_body, profile_2d_body, profile_body, put_reals,
-    put_words, type_table, Object, ProfileFrame,
-};
+use super::{cluster_and_map, document, navigator_body, put_reals, put_words, type_table, Object};
 
 /// The object offsets of the counted construction function name of a synthetic
 /// plane, and of its end.
@@ -33,19 +30,13 @@ pub(crate) enum PlanePart {
     Face([f64; 3], [f64; 3]),
     /// A straight edge of one metre: its start and direction.
     Edge([f64; 3], [f64; 3]),
-    Vertex([f64; 3]),
-    /// A listed profile on a frame, with the object of its member list.
-    Profile(ProfileFrame, u32),
-    ProfileList(Vec<u32>),
-    /// A counterclockwise arc about the profile origin: radius, start, end.
-    Arc(f64, f64, f64),
 }
 
-fn proxy(class: [u8; 6], kind: Option<u8>, reals: &[f64]) -> Vec<u8> {
+fn proxy(class: [u8; 6], kind: u8, reals: &[f64]) -> Vec<u8> {
     let mut body = vec![0; 16];
     body.extend_from_slice(&class);
     body.extend_from_slice(&[0xce, 0x11, 0x9a, 0x5e, 0x08, 0x00, 0x36, 0x9b, 0x41, 0x02]);
-    body.extend(kind);
+    body.push(kind);
     for real in reals {
         body.extend_from_slice(&real.to_le_bytes());
     }
@@ -61,7 +52,7 @@ fn plane_body(point: [f64; 3], normal: [f64; 3], x_axis: [f64; 3]) -> Vec<u8> {
 }
 
 /// A document whose base planes are the objects 1 (XY), 2 (YZ) and 3 (XZ), and
-/// whose navigator lists the planes and profiles of `parts` in order.
+/// whose navigator lists the planes of `parts` in order.
 pub(crate) fn driven_planes_document(parts: &[(u32, PlanePart)]) -> Vec<u8> {
     let (x, y, z) = ([1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]);
     let mut objects: Vec<_> = [(z, x), (x, y), ([0.0, -1.0, 0.0], x)]
@@ -104,24 +95,13 @@ pub(crate) fn driven_planes_document(parts: &[(u32, PlanePart)]) -> Vec<u8> {
                 let reference = if normal[0].abs() < 0.5 { x } else { y };
                 let reals = [*point, *normal, reference].concat();
                 let class = [0x76, 0xe3, 0xfe, 0x7c, 0x16, 0x3a];
-                (4, proxy(class, Some(14), &reals))
+                (4, proxy(class, 14, &reals))
             }
             PlanePart::Edge(start, direction) => {
                 let mut reals = [*start, *direction].concat();
                 reals.extend([0.0, 1.0]);
                 let class = [0x74, 0x0c, 0x54, 0x25, 0x15, 0x3a];
-                (4, proxy(class, Some(3), &reals))
-            }
-            PlanePart::Vertex(point) => {
-                (4, proxy([0x72, 0xc7, 0xd4, 0x1d, 0x15, 0x3a], None, point))
-            }
-            PlanePart::Profile(frame, list) => {
-                listed.push(*id);
-                (5, profile_body(frame, *list, 0))
-            }
-            PlanePart::ProfileList(members) => (6, profile_2d_body(members)),
-            PlanePart::Arc(radius, start, end) => {
-                (7, arc_body(&[0.0, 0.0, *radius, *start, *end], 1))
+                (4, proxy(class, 3, &reals))
             }
         };
         objects.push(Object {
@@ -144,9 +124,6 @@ pub(crate) fn driven_planes_document(parts: &[(u32, PlanePart)]) -> Vec<u8> {
         "Double Value Object",
         "CLSID_JDim",
         "CLSID_JMTopologyProxy",
-        "CLSID_JProfile",
-        "CLSID_JProfile2d",
-        "CLSID_JArc2d",
     ];
     document(&[
         ("PSMcluster0", cluster),

@@ -1594,8 +1594,7 @@ normal. The operands give the position:
 
 - With a distance, the plane is at that distance from the parent. Side `2` is
   in the direction of the parent normal. Side `1` is in the opposite direction.
-- With a key point, the plane contains the point of the vertex proxy.
-- With neither, the plane coincides with the parent.
+- With no distance and no key point, the plane coincides with the parent.
 
 When the slot at 124 names a straight edge, the x axis of the plane is parallel
 to the edge. Edge sense `3` gives the x axis the stored direction of the edge,
@@ -1603,52 +1602,21 @@ and edge sense `4` the opposite direction. When the slot at 96 names a second
 parent instead, the first parent normal times the second parent normal (vector
 product) has the function of the edge direction.
 
-The construction type `12` is a plane at an angle. It has one of two forms.
-
-When the slot at 124 is empty, the two parents are reference planes, and the
-plane contains their line of intersection. The line has the direction of the
-first parent normal times the second parent normal (vector product). With side
-`2` and edge sense `3`, the plane normal is the first parent normal turned by
-the angle about this line in the right-handed sense.
-
-When the slot at 124 names a straight edge, the first parent is a planar face
-that contains the edge, the slot at 96 is empty, and the plane turns about the
-edge. Side `2` turns the face toward its outward normal, and side `1` turns it
-into the body. The stored point lies in the turned face, so it gives the sense
-of the rotation about the edge. Edge sense `3` gives the x axis the stored
-direction of the edge, and edge sense `4` the opposite direction.
-
-The construction type `18` is a plane through three points. The slots at 68, 96
-and 124 name three vertex proxies, and the side is `2`. The point of the plane
-is the first point, the x axis runs from the first point to the second, and the
-normal is the direction of (second − first) × (third − first).
-
-The construction type `13` with a profile at 68 and at 124 is a plane normal to
-the curve of that profile at one of its ends. The slot at 96 names the plane of
-the profile, and the slot at 152 names a `Double Value Object` in place of a
-distance. Its value is `14` or `15` and selects an end of the curve. The point
-of the plane is that end, and the normal points away from the curve there. For
-an arc, the x axis is the plane normal times the profile normal. A plane of type
-`13` with other operands is not read.
-
 The object also stores the resulting point, normal and x axis. The decoder
 calculates the plane from the operands and compares it with the stored plane.
 When the two agree, a navigator entry of this class reads as a CADIR v11 datum
-plane that its parents drive. The stored placement is its resolved value. The
-three points of type `18` give the whole placement. For types `11` and `12` on a
-face, the stored point is the middle of the parent face, moved by the distance
-or turned by the angle; an edge sense changes the x axis and not the point. No
-operand states this point, so the decoder keeps the stored one and charges
-`feature.plane-origin-assumed`. The same loss covers the x axis when no operand
-directs it, and the x axis of type `13`.
+plane that its parents drive. The stored placement is its resolved value. No
+known operand states the point in the plane, so the decoder keeps the stored one
+and charges `feature.plane-origin-assumed`. The same loss covers the x axis when
+no operand directs it.
 
 In all other cases the datum plane has the stored placement only, and
 `feature.plane-construction-assumed` states that it does not follow its parents
 and gives the reason. The construction type and the parent identifiers then stay
-in native options. These cases are another construction type, another side or
-edge sense, a parent that is not an earlier datum, a curve that is not the one
-arc of a stated sketch, and a calculated plane or x axis that does not agree
-with the stored one.
+in native options. These cases are another construction type, a key point,
+another side or edge sense, a parent that is not a base plane, an earlier datum
+or one planar face, and a calculated plane or x axis that does not agree with
+the stored one.
 
 The point must be finite and the normal must have unit length within `1e-6`. A
 missing point or normal, a non-finite point, or a normal outside this tolerance

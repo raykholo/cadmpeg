@@ -1,6 +1,4 @@
 // SPDX-License-Identifier: Apache-2.0
-use std::f64::consts::PI;
-
 use cadmpeg_ir::design::construction::{
     kinds, AnyConstruction, Construction, ConstructionInput, InputReference, Relation,
     ScalarDimension, Subject,
@@ -13,7 +11,7 @@ use cadmpeg_ir::math::Vector3;
 
 use super::*;
 use crate::layout::reference_plane_construction as slots;
-use crate::test_support::{PlanePart, ProfileFrame};
+use crate::test_support::PlanePart;
 
 const EPS_VALUE: f64 = 1e-9;
 
@@ -268,232 +266,13 @@ fn a_plane_whose_parent_comes_later_stays_at_its_stored_position() {
 }
 
 #[test]
-fn a_plane_through_a_key_point_is_parallel_to_its_parent() {
+fn a_plane_with_a_key_point_stays_at_its_stored_position() {
     let parts = [
         (10, PlanePart::Double(11.0)),
-        (16, PlanePart::Vertex([0.004, 0.006, 0.001])),
-        (
-            20,
-            plane([0.0, 0.006, 0.0], BACK, X, 3, &[(slots::KEY_POINT, 16)]),
-        ),
+        (15, PlanePart::Edge([0.0; 3], X)),
+        (20, plane([0.0; 3], Z, X, 1, &[(slots::KEY_POINT, 15)])),
     ];
-    let decoded = decode_plane(&parts, 20);
-    decoded.assert_follows();
-    let [parallel, point] = decoded.plane.inputs.as_slice() else {
-        panic!("expected two inputs")
-    };
-    assert_eq!(role(parallel), (Subject::Whole, &Relation::Parallel));
-    assert_eq!(parallel.reversed, Some(true));
-    assert_eq!(target(parallel), &principal(PrincipalEntity::XzPlane));
-    assert_eq!(role(point), (Subject::Whole, &Relation::Coincident));
-    assert_eq!(target(point), &PickTarget::Native { within: None });
-}
-
-#[test]
-fn an_angled_plane_turns_about_the_line_of_its_parents() {
-    let angle = PI / 6.0;
-    let mut parts = measured(12.0, angle, 2.0);
-    parts.push((13, PlanePart::Double(3.0)));
-    let mut more = MEASURED.to_vec();
-    more.extend([(slots::SECOND_PARENT, 2), (slots::EDGE_SENSE, 13)]);
-    parts.push((
-        20,
-        plane([0.0; 3], [angle.sin(), -angle.cos(), 0.0], Z, 3, &more),
-    ));
-    let decoded = decode_plane(&parts, 20);
-    decoded.assert_follows();
-    let [line, turn] = decoded.plane.inputs.as_slice() else {
-        panic!("expected two inputs")
-    };
-    assert_eq!(role(line), (Subject::Whole, &Relation::Coincident));
-    let Some(InputReference::Built(built)) = &line.reference else {
-        panic!("expected a nested construction")
-    };
-    let AnyConstruction::Axis(axis) = built.as_ref() else {
-        panic!("expected an axis")
-    };
-    assert_eq!(
-        target(&axis.inputs[0]),
-        &principal(PrincipalEntity::XzPlane)
-    );
-    assert_eq!(
-        target(&axis.inputs[1]),
-        &principal(PrincipalEntity::YzPlane)
-    );
-    let direction = Vector3::from(axis.resolved.as_ref().unwrap().direction);
-    assert!((direction - Vector3::new(0.0, 0.0, 1.0)).norm() < EPS_VALUE);
-    assert_eq!(role(turn), (Subject::Whole, &Relation::Angle));
-    assert_eq!(target(turn), &principal(PrincipalEntity::XzPlane));
-    let Some(ScalarDimension::Angle(Dimension::Literal(stated))) = &turn.value else {
-        panic!("expected an angle")
-    };
-    assert!((stated.get() - (angle - PI)).abs() < EPS_VALUE);
-}
-
-/// The turn of a plane at π/6 to the face z = 70 about its edge along +x, whose
-/// face lies on the +y side, with the stored placement of `side` and `sense`.
-fn angled_about_edge(side: f64, z: f64, sense: f64, x_axis: f64) -> Vec<(u32, PlanePart)> {
-    let angle = PI / 6.0;
-    let mut parts = measured(12.0, angle, side);
-    parts.extend([
-        (13, PlanePart::Double(sense)),
-        (14, PlanePart::Face([0.0, 0.0, 0.07], Z)),
-        (15, PlanePart::Edge([0.0, 0.0, 0.07], X)),
-    ]);
-    let mut more = MEASURED.to_vec();
-    more.extend([(slots::EDGE, 15), (slots::EDGE_SENSE, 13)]);
-    parts.push((
-        20,
-        plane(
-            [0.017, 0.012 * angle.cos(), 0.07 + z * 0.012 * angle.sin()],
-            [0.0, -z * angle.sin(), angle.cos()],
-            [x_axis, 0.0, 0.0],
-            14,
-            &more,
-        ),
-    ));
-    parts
-}
-
-#[test]
-fn a_plane_at_an_angle_to_a_face_turns_about_its_edge() {
-    // The side states the sense of the turn and the edge sense the x axis.
-    for (side, z, sense, x_axis) in [
-        (2.0, 1.0, 3.0, 1.0),
-        (2.0, 1.0, 4.0, -1.0),
-        (1.0, -1.0, 3.0, 1.0),
-        (1.0, -1.0, 4.0, -1.0),
-    ] {
-        let decoded = decode_plane(&angled_about_edge(side, z, sense, x_axis), 20);
-        decoded.assert_follows();
-        let [edge, turn, axis] = decoded.plane.inputs.as_slice() else {
-            panic!("expected three inputs")
-        };
-        assert_eq!(role(edge), (Subject::Whole, &Relation::Coincident));
-        let Some(InputReference::Built(built)) = &edge.reference else {
-            panic!("expected a nested construction")
-        };
-        let AnyConstruction::Axis(line) = built.as_ref() else {
-            panic!("expected an axis")
-        };
-        let direction = Vector3::from(line.resolved.as_ref().unwrap().direction);
-        assert!((direction - Vector3::new(1.0, 0.0, 0.0)).norm() < EPS_VALUE);
-        assert_eq!(role(turn), (Subject::Whole, &Relation::Angle));
-        let Some(ScalarDimension::Angle(Dimension::Literal(stated))) = &turn.value else {
-            panic!("expected an angle")
-        };
-        assert!((stated.get() - z * PI / 6.0).abs() < EPS_VALUE);
-        assert_eq!(role(axis), (Subject::XAxis, &Relation::Parallel));
-        assert_eq!(axis.reversed, Some(sense == 4.0));
-    }
-}
-
-#[test]
-fn an_angled_plane_on_the_other_side_of_its_stored_point_stays() {
-    decode_plane(&angled_about_edge(1.0, 1.0, 3.0, 1.0), 20).assert_stays();
-}
-
-/// A plane through the vertex objects `order`, stored on the plane x = 10 with
-/// its origin at the vertex 14 and its x axis along +y.
-fn through_three_points(order: [u32; 3]) -> Vec<(u32, PlanePart)> {
-    vec![
-        (10, PlanePart::Double(18.0)),
-        (12, PlanePart::Double(2.0)),
-        (14, PlanePart::Vertex([0.01, 0.0, 0.0])),
-        (15, PlanePart::Vertex([0.01, 0.02, 0.0])),
-        (16, PlanePart::Vertex([0.01, 0.0, 0.03])),
-        (
-            20,
-            plane(
-                [0.01, 0.0, 0.0],
-                X,
-                [0.0, 1.0, 0.0],
-                order[0],
-                &[
-                    (slots::SECOND_PARENT, order[1]),
-                    (slots::EDGE, order[2]),
-                    (slots::SIDE, 12),
-                ],
-            ),
-        ),
-    ]
-}
-
-#[test]
-fn a_plane_through_three_points_states_its_whole_placement() {
-    let decoded = decode_plane(&through_three_points([14, 15, 16]), 20);
-    assert_eq!(decoded.options, 0);
-    assert!(!decoded.charges("feature.plane-origin-assumed"));
-    assert!(!decoded.charges("feature.plane-construction-assumed"));
-    let [first, second, third, origin, axis] = decoded.plane.inputs.as_slice() else {
-        panic!("expected five inputs")
-    };
-    for point in [first, second, third] {
-        assert_eq!(role(point), (Subject::Whole, &Relation::Coincident));
-    }
-    assert_eq!(role(origin), (Subject::Origin, &Relation::Coincident));
-    assert_eq!(role(axis), (Subject::XAxis, &Relation::Parallel));
-}
-
-#[test]
-fn three_points_in_another_order_do_not_give_the_stored_plane() {
-    decode_plane(&through_three_points([14, 16, 15]), 20).assert_stays();
-}
-
-#[test]
-fn a_plane_normal_to_an_arc_points_away_from_it_at_each_end() {
-    // The arc runs from (8, 0, 70) to (0, 8, 70) about the z axis.
-    for (end, point, normal, x_axis, ratio) in [
-        (14.0, [0.008, 0.0, 0.07], BACK, [-1.0, 0.0, 0.0], 0.0),
-        (
-            15.0,
-            [0.0, 0.008, 0.07],
-            [-1.0, 0.0, 0.0],
-            [0.0, 1.0, 0.0],
-            1.0,
-        ),
-    ] {
-        let frame = ProfileFrame {
-            origin: [0.0, 0.0, 0.07],
-            normal: Z,
-            x_axis: X,
-        };
-        let parts = [
-            (10, PlanePart::Double(13.0)),
-            (11, PlanePart::Double(end)),
-            (30, PlanePart::Profile(frame, 31)),
-            (31, PlanePart::ProfileList(vec![32])),
-            (32, PlanePart::Arc(0.008, 0.0, PI / 2.0)),
-            (
-                20,
-                plane(
-                    point,
-                    normal,
-                    x_axis,
-                    30,
-                    &[
-                        (slots::SECOND_PARENT, 1),
-                        (slots::EDGE, 30),
-                        (slots::MEASURE, 11),
-                    ],
-                ),
-            ),
-        ];
-        let decoded = decode_plane(&parts, 20);
-        decoded.assert_follows();
-        let [on, across, origin] = decoded.plane.inputs.as_slice() else {
-            panic!("expected three inputs")
-        };
-        assert_eq!(role(on), (Subject::Whole, &Relation::AtParameter));
-        assert_eq!(role(across), (Subject::Whole, &Relation::Perpendicular));
-        assert_eq!(across.reversed, Some(ratio == 0.0));
-        assert_eq!(role(origin), (Subject::Origin, &Relation::AtParameter));
-        assert!(matches!(target(across), PickTarget::SketchEntity(_)));
-        let Some(ScalarDimension::Ratio(Dimension::Literal(stated))) = &on.value else {
-            panic!("expected a ratio")
-        };
-        assert!((stated.get() - ratio).abs() < EPS_VALUE);
-    }
+    decode_plane(&parts, 20).assert_stays();
 }
 
 #[test]

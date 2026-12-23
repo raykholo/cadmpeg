@@ -106,12 +106,8 @@ pub(crate) fn project(
             .and_then(|object| {
                 let mut plane = plane(&object)?;
                 let placed = plane.resolved.as_ref().ok_or("the plane has no position")?;
-                let followed = parents::inputs(cluster, types, &object, placed, &earlier, ir).map(
-                    |followed| {
-                        plane.inputs = followed.inputs;
-                        followed.assumed
-                    },
-                );
+                let followed = parents::inputs(cluster, types, &object, placed, &earlier)
+                    .map(|inputs| plane.inputs = inputs);
                 Ok((plane, followed))
             });
         match result {
@@ -131,20 +127,14 @@ pub(crate) fn project(
                         },
                         source_settings: BTreeMap::new(),
                     }));
-                    let reason = match followed {
-                        Ok(assumed) => {
-                            if let Some(assumed) = assumed {
-                                losses.push(SolidEdgeLossCode::FeaturePlaneOriginAssumed.note(
-                                    format!(
-                                        "reference-plane object {:#x}: the plane follows its \
-                                         parents; {assumed}",
-                                        entry.object
-                                    ),
-                                ));
-                            }
-                            continue;
-                        }
-                        Err(reason) => reason,
+                    let Err(reason) = followed else {
+                        losses.push(SolidEdgeLossCode::FeaturePlaneOriginAssumed.note(format!(
+                            "reference-plane object {:#x}: the plane follows its parents; no \
+                             known operand states its origin in the plane, or its x axis where no \
+                             operand directs it, and both are stated at their stored position",
+                            entry.object
+                        )));
+                        continue;
                     };
                     let unread = unread_construction(cluster, types, entry.object);
                     if !unread.is_empty() {
