@@ -4372,6 +4372,8 @@ the inherited prototype without repeating its fields. That elided prototype
 contributes one entry to the declared count but does not create another segment
 entity. A positional segment table is complete when the elided prototype plus
 its complete replay rows equals the declared count.
+The section name before a positional `segtab` can be followed by
+`f7 <table-class>`. The array header then states the same table class.
 Positional rows may insert the two-byte `c0 80` or `c1 00` wrapper before
 `type`. The wrapper does not change the following field layout. A compact
 `ext_id` value of zero is an identifier; the `f6` control sentinel represents
@@ -6774,6 +6776,9 @@ closed one-entity profile when a same-feature generated cylinder binds that
 identity. Without that generated-cylinder binding, it remains construction
 geometry.
 
+The first circle of a section stream is a labelled `entity(circle)` record, also
+when the section around it is positional. That record belongs to the saved
+entities of the section whose bytes hold it.
 A saved line, arc, or circle with complete section-space geometry and an
 `order_table` join defines a neutral sketch entity under that row's `ext_id`.
 Every saved-section row remains a sketch design entity when its analytic

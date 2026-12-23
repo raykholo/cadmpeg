@@ -674,6 +674,27 @@ fn positional_saved_section_replays_its_segment_table() {
 }
 
 #[test]
+fn positional_segment_table_follows_a_leading_table_class() {
+    let table = |leading: u8| {
+        let mut payload = b"\xe3S2D0004\0\xf7".to_vec();
+        payload.push(leading);
+        payload.extend_from_slice(b"\xf8\x02\xf7\x01\xfb\xe2\xf2\xf7\x01\xe2");
+        payload.extend_from_slice(&[2, 0, 0, 0, 7, 8, 0xf6, 0, 0, 0xf6, 0xf6, 42, 0xe2]);
+        positional_segment_table(&payload, 0, payload.len())
+    };
+
+    assert_eq!(
+        table(1)
+            .expect("segment table admitted")
+            .rows
+            .ordinary()
+            .count(),
+        1
+    );
+    assert!(table(2).is_none());
+}
+
+#[test]
 fn positional_segment_table_stops_at_the_next_s2d_record() {
     let mut payload = b"\xe3S2D0004\0\xf8\x03\xf7\x01\xfb\xe2\xf2\xf7\x01\xe2".to_vec();
     payload.extend_from_slice(&[2, 0, 0, 0, 7, 8, 0xf6, 0, 0, 0xf6, 0xf6, 42, 0xe2, 0xe3]);
