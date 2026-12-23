@@ -4774,6 +4774,11 @@ integers, with `tm_sec` in `[0, 60]`, `tm_min` in `[0, 59]`, `tm_hour` in
 `tm_year` byte is a timestamp field also when it is a printable character; it
 is not part of the item name.
 
+An item name can also follow `f7 <class> <feature-id>`, where the identifier is
+the one that the name states after `id`. The name then starts after the
+identifier. The class and identifier bytes are not part of the name when they
+are printable characters.
+
 Operation names end in ` id <N>` or ` ID <N>`; the stored case follows the
 name's localization. Multiple operation names with the same feature identifier
 are ordered stored-state candidates. No candidate is the current state without
@@ -5545,7 +5550,9 @@ curve. The path transfers as one curve of a spatial sketch that precedes the
 sweep in the timeline, with the loss `feature.sweep-path-inferred`.
 
 The section of such a sweep is on the plane at the path start normal to the
-path. When the sweep owns one unplaced section whose profile is one circle of
+path. A sweep whose path is a datum curve keeps that path; this rule gives its
+section plane only where the chain spline has the points, end derivatives and
+parameters of that curve. When the sweep owns one unplaced section whose profile is one circle of
 the tube radius, `|P(0) - C(0)|`, its sketch plane is that plane, with the circle
 centre at the path start. The in-plane u axis follows `P(0) - C(0)`. No record
 read here states the in-plane axes of this section, so the decoder reports
@@ -6803,7 +6810,9 @@ e3 f7 <ref>` and positional rows
 `<id> 01 e2 02 <flip> <3 scalars> <ref_id> <feat_id> e3 21 <name> 00 <display>`.
 Each row has the display bytes of the named record. `e3` follows a row that has
 a successor and `f2` follows the last row. `pnt` is the model-space position and
-`feat_id` is the datum point feature that owns the point.
+`feat_id` is the datum point feature that owns the point. A class-931 feature
+row that a point names is a datum point feature and states its points in record
+order.
 
 A coordinate system is one named `entity_ptr(coord_sys)` record with the fields
 `id`, `type` = 18, `gen_info`, `color`, `sys_type`, `ref_csys_type`, `radius`,
@@ -6827,9 +6836,25 @@ it as the named `entity(spline)` record that follows: `id` equal to the
 `f9 <n> 03` and the interpolated points, `end_tangts` = `f9 02 03` and the two
 end derivatives, and `params` = `f8 <n>` and strictly increasing parameters.
 The curve is the clamped cubic spline through the points at those parameters
-with those end derivatives. The record does not name the feature that owns the
-curve or a sweep that follows it. A sweep definition can store a copy of its
-chain spline (§6, trajectory sweep).
+with those end derivatives. The spline record does not name the feature that
+owns the curve or a sweep that follows it. The entity table of the datum curve
+feature has an entry with the spline identifier. A sweep definition can store a
+copy of its chain spline (§6, trajectory sweep).
+
+A class-949 row that no curve chain names as a sketch feature is a datum curve
+feature when the spline is read and only its entity table names the spline. It
+states a spline through the stored points. The end derivatives have no stored
+constraint and are not stated as tangents.
+
+The reference list of the datum curve feature can hold one curve chain of
+another feature. Where its members are point records of that feature, one for
+each spline point, in order and at the same position, each spline point picks
+its datum point. Otherwise the points have no input.
+
+The reference list of a sweep can hold one curve chain that names the datum
+curve feature, with the spline as its one member. That curve is then the path of
+the sweep, with the loss `creo/feature.sweep-path-inferred`, because the list
+does not state the role of the chain.
 
 ## 7. DEPDB layout
 

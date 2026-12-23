@@ -30,7 +30,7 @@ use cadmpeg_ir::{AnnotationBuilder, Exactness};
 
 use crate::container::ContainerScan;
 use crate::decode::feature_record::FeatureRecord;
-use crate::decode::operation::{HoleDepth, Operation};
+use crate::decode::operation::{HoleDepth, Operation, SweepPath};
 use crate::decode::source_carriers::SourceUnitCarriers;
 use crate::legacy::PrincipalUnitSystem;
 
@@ -197,10 +197,16 @@ pub(super) fn project(
         let Some(path) = &sweep.path else {
             continue;
         };
-        let named = if path.curves.is_some() {
-            "the curves that the one curve reference of the feature names; their role is not stored"
-        } else {
-            "the sketch that the one curve reference of the feature names, because a curve of the reference states no end points; its role is not stored"
+        let named = match path {
+            SweepPath::Sketch { curves: Some(_), .. } => {
+                "the curves that the one curve reference of the feature names; their role is not stored"
+            }
+            SweepPath::Sketch { curves: None, .. } => {
+                "the sketch that the one curve reference of the feature names, because a curve of the reference states no end points; its role is not stored"
+            }
+            SweepPath::DatumCurve(_) => {
+                "the datum curve that the one curve reference of the feature names; its role is not stored"
+            }
         };
         losses.push(
             crate::loss::CreoLossCode::FeatureSweepPathInferred

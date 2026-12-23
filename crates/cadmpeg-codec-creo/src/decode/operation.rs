@@ -172,13 +172,27 @@ pub(super) struct Revolve {
     pub(super) solid: Option<bool>,
 }
 
-/// The path of a sweep in a sketch.
+/// The path of a sweep.
 #[derive(Debug, Clone, PartialEq)]
-pub(super) struct SweepPath {
-    pub(super) sketch: SketchId,
-    /// The curves of one connected run, in its order. `None` where a curve
-    /// states no end points, so the path is the sketch.
-    pub(super) curves: Option<Vec<SketchEntityId>>,
+pub(super) enum SweepPath {
+    /// Curves of a sketch.
+    Sketch {
+        sketch: SketchId,
+        /// The curves of one connected run, in its order. `None` where a curve
+        /// states no end points, so the path is the sketch.
+        curves: Option<Vec<SketchEntityId>>,
+    },
+    /// The curve of a datum curve feature.
+    DatumCurve(FeatureId),
+}
+
+/// One point of a datum curve.
+#[derive(Debug, Clone, PartialEq)]
+pub(super) struct DatumCurvePoint {
+    pub(super) position: FinitePoint3,
+    /// The datum point feature and point index that the curve's reference list
+    /// names for this point.
+    pub(super) datum: Option<(FeatureId, u32)>,
 }
 
 /// A section moved along one path.
@@ -449,6 +463,8 @@ pub(super) enum Operation {
     StoredGeometry,
     /// The stored points of a datum point feature, in record order.
     DatumPoints(Vec<FinitePoint3>),
+    /// The stored points of a datum curve feature, in curve order.
+    DatumCurve(Vec<DatumCurvePoint>),
     Extrude(Extrude),
     Revolve(Revolve),
     Sweep(Sweep),
@@ -531,6 +547,11 @@ impl Operation {
             Self::DatumPoints(points) => {
                 for point in points {
                     scale_finite_point3(point, scale)?;
+                }
+            }
+            Self::DatumCurve(points) => {
+                for point in points {
+                    scale_finite_point3(&mut point.position, scale)?;
                 }
             }
             Self::CoordinateSystem(Some(frame)) | Self::CurveEquation { frame: Some(frame) } => {

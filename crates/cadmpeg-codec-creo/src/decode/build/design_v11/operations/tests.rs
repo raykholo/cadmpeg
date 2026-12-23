@@ -975,6 +975,50 @@ fn hole_direction_requires_agreement_of_all_placements() {
 }
 
 #[test]
+fn a_datum_curve_picks_the_earlier_datum_points_it_names() {
+    use crate::decode::operation::DatumCurvePoint;
+    let point = |x, datum| DatumCurvePoint {
+        position: cadmpeg_ir::units::FinitePoint3::new(cadmpeg_ir::math::Point3::new(x, 0.0, 0.0))
+            .expect("point"),
+        datum,
+    };
+    // Feature 10 is listed before feature 50, and feature 99 is not listed.
+    let projected = project(Operation::DatumCurve(vec![
+        point(0.0, Some((feature(10), 0))),
+        point(1.0, Some((feature(99), 1))),
+    ]));
+    let value = json::to_value(&projected.operation)
+        .expect("wire")
+        .to_string();
+    assert_eq!(value.matches("creo:model:feature#10").count(), 1, "{value}");
+    assert!(!value.contains("creo:model:feature#99"), "{value}");
+}
+
+#[test]
+fn a_sweep_path_on_a_datum_curve_picks_the_earlier_feature() {
+    use crate::decode::operation::{Sweep, SweepPath};
+    let path = |curve| {
+        let projected = project(Operation::Sweep(Sweep {
+            profile: Profile::Unread,
+            path: Some(SweepPath::DatumCurve(curve)),
+            effect: Effect::Join,
+            solid: Some(true),
+            witnessed: true,
+        }));
+        let FeatureOperation::Sweep(sweep) = projected.operation else {
+            panic!("sweep");
+        };
+        sweep.path.picks
+    };
+    assert!(matches!(
+        path(feature(10)),
+        Picks::Named(ref picks)
+            if picks.as_slice()[0].target == PickTarget::FeatureResult(feature(10))
+    ));
+    assert_eq!(path(feature(99)), Picks::Unread);
+}
+
+#[test]
 fn a_sweep_path_is_its_curves_or_else_its_sketch() {
     use crate::decode::operation::{Sweep, SweepPath};
     let names = names();
@@ -1003,7 +1047,7 @@ fn a_sweep_path_is_its_curves_or_else_its_sketch() {
             feature(50),
             Operation::Sweep(Sweep {
                 profile: Profile::Unread,
-                path: Some(SweepPath {
+                path: Some(SweepPath::Sketch {
                     sketch: sketch(),
                     curves,
                 }),

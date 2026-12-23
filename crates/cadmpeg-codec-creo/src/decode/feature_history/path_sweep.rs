@@ -2,6 +2,10 @@
 //! Trajectory sweeps and blends, which the feature form of a section-sweep
 //! row selects and the recipe name of a feature name record confirms.
 
+use super::super::act_entity::datum_curve_feature;
+use super::super::act_entity::datum_curve_feature;
+use super::super::build::ir_features::compose_feature_id;
+use super::super::build::ir_features::compose_feature_id;
 use super::super::operation::{Blend, Operation, Sweep, SweepPath};
 use super::super::sketch_ids::{model_sketch_id, sketch_entity_id};
 use super::super::sketch_transfer::recipe::feature_section_sweep_semantics_conflict;
@@ -71,13 +75,32 @@ fn blend_sections<T>(
     owned.into_iter().map(resolve).collect()
 }
 
-/// The curves of the sketch that the sweep's reference list names, in the order
-/// of their run, or the sketch where a curve's row states no end points.
+/// The datum curve feature that the sweep's one curve chain names, where the
+/// chain's one member is the curve's spline.
+fn datum_curve_path(scan: &ContainerScan, feature_id: u32) -> Option<SweepPath> {
+    let chain = exactly_one(scan.features.curve_chain_references.iter().filter(|chain| {
+        chain.referencing_feature_id == feature_id
+            && chain.feature_id != feature_id
+            && chain.reference_type == CURVE_CHAIN_REFERENCE
+    }))?;
+    let spline = datum_curve_feature(scan, chain.feature_id)?;
+    (chain.member_ids == [spline.id]).then_some(())?;
+    compose_feature_id(chain.feature_id)
+        .ok()
+        .map(SweepPath::DatumCurve)
+}
+
+/// The datum curve that the sweep's reference list names, or else the curves
+/// of the sketch that it names, in the order of their run, or the sketch where
+/// a curve's row states no end points.
 fn sweep_path(
     scan: &ContainerScan,
     source_carriers: &SourceUnitCarriers,
     feature_id: u32,
 ) -> Option<SweepPath> {
+    if let Some(path) = datum_curve_path(scan, feature_id) {
+        return Some(path);
+    }
     let (chain, definition) = path_section(
         &scan.features.curve_chain_references,
         &scan.features.definitions,
@@ -114,7 +137,7 @@ fn sweep_path(
                 .collect::<Option<Vec<_>>>()?,
         )
     };
-    Some(SweepPath { sketch, curves })
+    Some(SweepPath::Sketch { sketch, curves })
 }
 
 /// Order curves that share end points into one open or closed run. A branch,
@@ -253,7 +276,7 @@ mod tests {
 
     use super::{
         blend_sections, capped_solid, connected_run, model_sketch_id, name_record_witness,
-        path_section, sweep_path,
+        path_section, sweep_path, SweepPath,
     };
     use crate::feature::definitions::{
         DefinitionIdentity, FeatureCircleSegment, FeatureDefinition, FeatureSegment,
@@ -310,6 +333,24 @@ mod tests {
             recipe_name: recipe.to_vec(),
             offset: 0,
         }
+    }
+
+    #[test]
+    fn a_chain_on_a_datum_curve_spline_is_the_path() {
+        let mut scan = crate::decode::act_entity::tests::curve_scan();
+        let mut reference = chain(20, "Curve");
+        reference.feature_id = 8;
+        reference.member_ids = vec![12];
+        scan.features.curve_chain_references.push(reference);
+        let carriers = crate::decode::source_carriers::SourceUnitCarriers::default();
+        assert!(matches!(
+            sweep_path(&scan, &carriers, 20),
+            Some(SweepPath::DatumCurve(id)) if id.as_str().ends_with("#8")
+        ));
+        if let Some(reference) = scan.features.curve_chain_references.last_mut() {
+            reference.member_ids = vec![13];
+        }
+        assert_eq!(sweep_path(&scan, &carriers, 20), None);
     }
 
     #[test]
@@ -443,7 +484,10 @@ mod tests {
             let carriers = crate::decode::section::test_support::carriers(
                 crate::decode::section::test_support::section(&sketch, Vec::new(), Vec::new()),
             );
-            sweep_path(&scan, &carriers, 7).map(|path| path.curves)
+            sweep_path(&scan, &carriers, 7).map(|path| match path {
+                SweepPath::Sketch { curves, .. } => curves,
+                other => panic!("a sketch path: {other:?}"),
+            })
         };
         let ordered = path(vec![line(5, [1, 2]), line(6, [2, 3])])
             .expect("path")

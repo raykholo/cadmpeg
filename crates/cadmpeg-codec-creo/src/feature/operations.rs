@@ -739,6 +739,26 @@ fn item_name_after_timestamp(
     ends.next().is_none().then_some(end)
 }
 
+/// Start of an `item_name` that follows `f7 <class> <feature-id>`. The marker,
+/// class and identifier bytes can join the family-byte run; the identifier must
+/// be the one the name itself states.
+fn item_name_after_reference(
+    payload: &[u8],
+    family_start: usize,
+    separator: usize,
+    feature_id: u32,
+) -> Option<usize> {
+    let from = family_start.saturating_sub(1);
+    let marker = from
+        + payload
+            .get(from..separator)?
+            .iter()
+            .rposition(|byte| *byte == psb::token::ENTITY_REF)?;
+    let (_, after_class) = psb::reference_id(payload, marker + 1).ok()?;
+    let (stated, name_start) = psb::complete_compact_int(payload, after_class)?;
+    (stated == feature_id && name_start < separator).then_some(name_start)
+}
+
 /// Decode every NUL-terminated `<Kind> id <N>` operation state and bounded
 /// procedural-recipe record from one feature-state namespace, in byte order.
 pub(crate) fn operation_states(payload: &[u8]) -> Vec<FeatureOperationState> {
@@ -769,20 +789,6 @@ pub(crate) fn operation_states(payload: &[u8]) -> Vec<FeatureOperationState> {
         }) else {
             continue;
         };
-        let mut offset = separator;
-        while offset > 0 && family_byte(payload[offset - 1]) {
-            offset -= 1;
-        }
-        if let Some(name_start) = item_name_after_timestamp(payload, offset, separator) {
-            offset = name_start;
-        }
-        while offset < separator && std::str::from_utf8(&payload[offset..separator]).is_err() {
-            offset += 1;
-        }
-        let family = &payload[offset..separator];
-        if family.is_empty() || family.first() == Some(&b' ') || family.last() == Some(&b' ') {
-            continue;
-        }
         let digits = &payload[separator + separator_bytes.len()..];
         let Some(end) = digits.iter().position(|byte| *byte == 0) else {
             continue;
@@ -796,6 +802,24 @@ pub(crate) fn operation_states(payload: &[u8]) -> Vec<FeatureOperationState> {
         else {
             continue;
         };
+        let mut offset = separator;
+        while offset > 0 && family_byte(payload[offset - 1]) {
+            offset -= 1;
+        }
+        if let Some(name_start) = item_name_after_timestamp(payload, offset, separator) {
+            offset = name_start;
+        }
+        if let Some(name_start) = item_name_after_reference(payload, offset, separator, feature_id)
+        {
+            offset = name_start;
+        }
+        while offset < separator && std::str::from_utf8(&payload[offset..separator]).is_err() {
+            offset += 1;
+        }
+        let family = &payload[offset..separator];
+        if family.is_empty() || family.first() == Some(&b' ') || family.last() == Some(&b' ') {
+            continue;
+        }
         let record_start = payload[..offset]
             .iter()
             .rposition(|byte| *byte == 0xe3)
@@ -1040,6 +1064,27 @@ mod tests {
             let data = [prefix, &tail].concat();
             assert!(name_records(&data).is_empty(), "{data:02x?}");
         }
+    }
+
+    #[test]
+    fn a_name_after_a_reference_to_its_own_feature_starts_after_the_identifier() {
+        let family = |payload: &[u8]| {
+            super::operation_states(payload)
+                .into_iter()
+                .map(|state| state.kind)
+                .collect::<Vec<_>>()
+        };
+        let stored = |name: &str| vec![super::OperationKind::Stored(name.to_owned())];
+        // `f7 5a` then identifier 66, the letter `B`.
+        assert_eq!(
+            family(b"\x08\xf3\xf7ZBDatum Point id 66\0"),
+            stored("Datum Point")
+        );
+        // Another identifier leaves the bytes in the name.
+        assert_eq!(
+            family(b"\x08\xf3\xf7ZDDatum Point id 66\0"),
+            stored("ZDDatum Point")
+        );
     }
 
     #[test]

@@ -2,20 +2,24 @@
 //! Curve features.
 
 use cadmpeg_core::text::NonBlankString;
-use cadmpeg_ir::design::construction::FrameValue;
+use cadmpeg_ir::design::construction::{ConstructionInput, FrameValue, InputReference};
 use cadmpeg_ir::design::dimension::Dimension;
 use cadmpeg_ir::design::feature::{FeatureOperation, OperationFamily};
+use cadmpeg_ir::design::ids::FeatureId;
 use cadmpeg_ir::design::ops::shared::RadialDimension;
-use cadmpeg_ir::design::ops::surface::{CurveDefinition, CurveFeature, EquationCoordinates};
+use cadmpeg_ir::design::ops::surface::{
+    CurveDefinition, CurveFeature, EquationCoordinates, SplineCurve, SplinePoint,
+};
 use cadmpeg_ir::design::ops::swept::{Helix, HelixLaw, HelixShape, HelixStart};
 use cadmpeg_ir::design::options::{Hand, NativeOptions};
+use cadmpeg_ir::design::selection::{DatumPart, PickTarget};
 use cadmpeg_ir::math::Vector3;
 use cadmpeg_ir::scalar::{Angle, PositiveLength};
 use cadmpeg_ir::units::UnitVector3;
 
-use crate::decode::operation::{self, CoordinateFrame, HelixAxis};
+use crate::decode::operation::{self, CoordinateFrame, DatumCurvePoint, HelixAxis};
 
-use super::{selections, unresolved, Projected};
+use super::{selections, unresolved, Projected, Stated};
 
 fn curve(definition: CurveDefinition, native_options: NativeOptions) -> FeatureOperation {
     FeatureOperation::Curve(Box::new(CurveFeature {
@@ -31,6 +35,58 @@ pub(super) fn intersection(options: NativeOptions) -> Projected {
             first: selections::unread(),
             second: selections::unread(),
         },
+        options,
+    ))
+}
+
+/// A spline through the stored points of a datum curve. A point that the
+/// curve's reference list takes from an earlier datum point feature picks it.
+/// The stored end derivatives have no stored constraint, so no tangent is
+/// stated.
+pub(super) fn through_points(
+    points: &[DatumCurvePoint],
+    holder: &FeatureId,
+    stated: &Stated<'_>,
+    options: NativeOptions,
+) -> Projected {
+    let points = points
+        .iter()
+        .map(|point| {
+            let picks = point
+                .datum
+                .as_ref()
+                .filter(|(feature, _)| stated.names.precedes(feature, holder))
+                .and_then(|(feature, index)| {
+                    selections::named(vec![selections::picked(PickTarget::Datum {
+                        feature: feature.clone(),
+                        part: Some(DatumPart::Point(*index)),
+                    })])
+                });
+            let resolved = Some(point.position);
+            SplinePoint {
+                point: match picks {
+                    Some(picks) => selections::built(
+                        vec![ConstructionInput {
+                            role: None,
+                            reference: Some(InputReference::Picks(picks)),
+                            value: None,
+                            reversed: None,
+                        }],
+                        resolved,
+                    ),
+                    None => selections::unread_construction(resolved),
+                },
+                tangent: None,
+                tension: None,
+            }
+        })
+        .collect();
+    Projected::whole(curve(
+        CurveDefinition::Spline(SplineCurve {
+            points,
+            closed: None,
+            support: None,
+        }),
         options,
     ))
 }

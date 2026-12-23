@@ -46,6 +46,8 @@ pub(crate) enum Stored<T> {
 /// One stored datum point.
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) struct DatumPointRecord {
+    /// Entity identifier of the point.
+    pub(crate) id: u32,
     /// Identifier of the feature the record names as its owner.
     pub(crate) feature_id: u32,
     /// Model-space position in the model length unit.
@@ -168,7 +170,7 @@ pub(crate) fn datum_points(body: &[u8]) -> Stored<Vec<DatumPointRecord>> {
 fn point_table(body: &[u8], from: usize) -> Option<Vec<DatumPointRecord>> {
     let mut cursor = Cursor::after_label(body, from, POINT_LABEL)?;
     cursor.expect(b"\xe3\xe0\x01id\0")?;
-    cursor.compact()?;
+    let id = cursor.compact()?;
     cursor.expect(b"\xe0\x01type\0")?;
     (cursor.compact()? == POINT_TYPE).then_some(())?;
     cursor.expect(b"\xe0\x00gen_info\0\xe2\xf7")?;
@@ -186,6 +188,7 @@ fn point_table(body: &[u8], from: usize) -> Option<Vec<DatumPointRecord>> {
     cursor.expect(b"\xe3\x21")?;
     let tail = cursor.name_and_tail()?;
     let mut points = vec![DatumPointRecord {
+        id,
         feature_id,
         position,
     }];
@@ -197,7 +200,7 @@ fn point_table(body: &[u8], from: usize) -> Option<Vec<DatumPointRecord>> {
     cursor.compact()?;
     loop {
         (points.len() < MAX_DATUM_RECORDS).then_some(())?;
-        cursor.compact()?;
+        let id = cursor.compact()?;
         (cursor.compact()? == POINT_TYPE).then_some(())?;
         cursor.expect(b"\xe2\x02")?;
         cursor.compact()?;
@@ -207,6 +210,7 @@ fn point_table(body: &[u8], from: usize) -> Option<Vec<DatumPointRecord>> {
         cursor.expect(b"\xe3\x21")?;
         (cursor.name_and_tail()? == tail).then_some(())?;
         points.push(DatumPointRecord {
+            id,
             feature_id,
             position,
         });

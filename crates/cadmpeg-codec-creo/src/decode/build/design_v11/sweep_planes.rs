@@ -179,7 +179,7 @@ fn apply_paths(
 ) -> Result<(), CodecError> {
     for record in timeline {
         let Operation::Sweep(Sweep {
-            path: Some(SweepPath { sketch: path, .. }),
+            path: Some(SweepPath::Sketch { sketch: path, .. }),
             ..
         }) = &record.operation
         else {

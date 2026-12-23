@@ -123,10 +123,12 @@ fn point_rows_state_positions_and_owners() {
         datum_points(&point_payload()),
         Stored::Read(vec![
             DatumPointRecord {
+                id: 9,
                 feature_id: 7,
                 position: [0.0; 3],
             },
             DatumPointRecord {
+                id: 10,
                 feature_id: 7,
                 position: [20.0, 0.0, 0.0],
             },

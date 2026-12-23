@@ -1144,9 +1144,12 @@ display name alone does not establish suppression or the current operation.
 **Need.** Establish complete named and positional creation-array and event ownership, including repeated feature identifiers in separate events. Bind the current form independently of first or last audit occurrence, display text, and other child rows. Keep historical fields distinct from current recipe and dependency authority.
 
 `creo_prt.md` §6 "`ActEntity` stores datum points, coordinate systems, and composite datum curves" reads the datum point table and
-a composite curve of one component. No read record ties that curve to a
-feature, and the positional forms of a second component and of a second
-composite are not read.
+a composite curve of one component. The entity table of the datum curve feature
+names that spline. The positional forms of a second component and of a second
+composite are not read, so a second datum curve states no operation, and the
+records are reported with `creo/geometry.datum-record-unresolved`. The `closed`
+and `component_flip` fields of the composite are not read, so the spline states
+no closure.
 
 `creo_prt.md` §6 reads the named `entity_ptr(coord_sys)` record of `ActEntity`.
 The positional form of a second coordinate system is not read. The NIST CTC-01
@@ -1161,7 +1164,10 @@ definition stores for its curve chain, where the side faces are centred on it.
 The record names no role for the chain. A chain of two or more entities, a chain
 entity that is not a spline, and a section that is not one circle centred on the
 path are not read. The record holds `ref_ids` before its chain array, whose
-targets are not read, so the path is not joined to the datum curve feature.
+targets are not read, so this copy is not joined to the datum curve feature. A
+curve chain in the reference list of the sweep can name that feature; no field
+states the role of the chain, so the path carries
+`creo/feature.sweep-path-inferred`.
 Save one part with two datum curves through points, one of them with two
 segments of different kinds, and one sweep along each curve. Then save one sweep
 along a chain of a line and a spline, and one whose circle section is offset from

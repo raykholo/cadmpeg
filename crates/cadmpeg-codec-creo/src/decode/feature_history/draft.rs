@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 //! Schema, thicken, datum, and sweep-admission feature definitions.
 
+use super::super::act_entity::stored_datum_operation;
 use super::super::holes::counterbore::{
     counterbore_axis_placement, counterbore_dimensions, counterbore_directed_placement,
     counterbore_section_length,
@@ -402,6 +403,9 @@ pub(in super::super) fn schema_operation(
         let sketch = model_sketch_id(scan, definition)
             .filter(|sketch| source_carriers.section(sketch).is_some());
         return Ok(Operation::Sketch(sketch));
+    }
+    if let Some(operation) = stored_datum_operation(scan, feature_id, schema_class) {
+        return Ok(operation);
     }
     if schema_class == Some(SchemaClass::Hole) {
         let counterbore = is_counterbore_hole(

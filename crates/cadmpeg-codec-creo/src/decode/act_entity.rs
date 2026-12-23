@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 //! Transfer of `ActEntity` datum points, coordinate systems and the datum curve
-//! through the points.
+//! through the points, and the features that state them.
 
 use cadmpeg_core::decode::DecodeContext;
 use cadmpeg_core::CodecError;
@@ -14,15 +14,26 @@ use cadmpeg_ir::{AnnotationBuilder, Exactness, SourceObjectAssociation};
 use crate::container::ContainerScan;
 use crate::datum::act_entity::{
     coordinate_systems, datum_curve, datum_points, CoordinateSystemRecord, CoordinateSystemRecords,
-    Stored,
+    DatumSplineRecord, Stored,
 };
+use crate::feature::operations::CURVE_CHAIN_REFERENCE;
+use crate::feature::schema::SchemaClass;
 use crate::loss::CreoLossCode;
 
+use super::build::ir_features::compose_feature_id;
 use super::feature_history::draft::local_system_frame;
+use super::feature_history::outputs::curve_chain_sketch_definition;
 use super::native::annotate;
-use super::operation::Operation;
+use super::operation::{DatumCurvePoint, Operation};
+use super::sketch_transfer::recipe::feature_schema_class;
 use super::source_carriers::SourceUnitCarriers;
 use super::sweep::nurbs::interpolation_nurbs_curve;
+use super::uniqueness::exactly_one;
+
+/// The schema class of a datum point feature row.
+const DATUM_POINT_CLASS: u32 = 931;
+/// The schema class of a feature row that holds a curve or a sketch.
+const CURVE_FEATURE_CLASS: u32 = 949;
 
 /// The `ActEntity` payload and its offset, when the file has exactly one.
 fn section<'a>(scan: &'a ContainerScan<'_>) -> Option<(usize, &'a [u8])> {
@@ -138,6 +149,103 @@ fn report_coordinate_systems(scan: &ContainerScan, losses: &mut Vec<LossNote>) {
     }
 }
 
+/// The operation that the `ActEntity` records state for a datum point or datum
+/// curve feature row.
+pub(super) fn stored_datum_operation(
+    scan: &ContainerScan,
+    feature_id: u32,
+    schema_class: Option<SchemaClass>,
+) -> Option<Operation> {
+    if schema_class == Some(SchemaClass::from(DATUM_POINT_CLASS)) {
+        return datum_point_operation(scan, feature_id);
+    }
+    if schema_class == Some(SchemaClass::from(CURVE_FEATURE_CLASS)) {
+        return datum_curve_operation(scan, feature_id);
+    }
+    None
+}
+
+/// The stored spline of a datum curve feature: a curve feature row that is no
+/// sketch, and whose entity table alone names the spline.
+pub(super) fn datum_curve_feature(
+    scan: &ContainerScan,
+    feature_id: u32,
+) -> Option<DatumSplineRecord> {
+    (feature_schema_class(scan, feature_id) == Some(SchemaClass::from(CURVE_FEATURE_CLASS)))
+        .then_some(())?;
+    curve_chain_sketch_definition(scan, feature_id)
+        .is_none()
+        .then_some(())?;
+    let (_, bytes) = section(scan)?;
+    let Stored::Read(spline) = datum_curve(bytes) else {
+        return None;
+    };
+    let table = exactly_one(scan.features.entity_tables.iter().filter(|table| {
+        table
+            .entries
+            .iter()
+            .any(|entry| entry.entity_id == spline.id)
+    }))?;
+    (table.feature_id == feature_id).then_some(spline)
+}
+
+/// The datum curve operation of `feature_id`, with the datum point that the
+/// feature's reference list names for each point of the spline.
+fn datum_curve_operation(scan: &ContainerScan, feature_id: u32) -> Option<Operation> {
+    let spline = datum_curve_feature(scan, feature_id)?;
+    let datums = named_points(scan, feature_id, &spline.points);
+    spline
+        .points
+        .iter()
+        .enumerate()
+        .map(|(index, &[x, y, z])| {
+            Some(DatumCurvePoint {
+                position: FinitePoint3::new(cadmpeg_ir::math::Point3::new(x, y, z))?,
+                datum: datums
+                    .as_ref()
+                    .and_then(|datums| datums.get(index).cloned()),
+            })
+        })
+        .collect::<Option<Vec<_>>>()
+        .map(Operation::DatumCurve)
+}
+
+/// The datum point of each of `positions`: the members of the one curve chain
+/// that `feature_id` refers to, where they are points of the chain's feature at
+/// those positions, in order.
+fn named_points(
+    scan: &ContainerScan,
+    feature_id: u32,
+    positions: &[[f64; 3]],
+) -> Option<Vec<(cadmpeg_ir::design::ids::FeatureId, u32)>> {
+    let chain = exactly_one(scan.features.curve_chain_references.iter().filter(|chain| {
+        chain.referencing_feature_id == feature_id
+            && chain.feature_id != feature_id
+            && chain.reference_type == CURVE_CHAIN_REFERENCE
+    }))?;
+    (chain.member_ids.len() == positions.len()).then_some(())?;
+    let (_, bytes) = section(scan)?;
+    let Stored::Read(records) = datum_points(bytes) else {
+        return None;
+    };
+    let owned = records
+        .iter()
+        .filter(|record| record.feature_id == chain.feature_id)
+        .collect::<Vec<_>>();
+    let feature = compose_feature_id(chain.feature_id).ok()?;
+    chain
+        .member_ids
+        .iter()
+        .zip(positions)
+        .map(|(&member, position)| {
+            let index = owned
+                .iter()
+                .position(|record| record.id == member && record.position == *position)?;
+            Some((feature.clone(), u32::try_from(index).ok()?))
+        })
+        .collect()
+}
+
 /// Transfer the stored datum curve and report the records that are not read.
 pub(super) fn transfer_datum_curve(
     ctx: &DecodeContext<'_>,
@@ -206,9 +314,18 @@ pub(super) fn transfer_datum_curve(
 }
 
 #[cfg(test)]
-mod tests {
-    use super::{datum_point_operation, transfer_datum_curve};
+pub(super) mod tests {
+    use super::{
+        datum_curve_feature, datum_point_operation, stored_datum_operation, transfer_datum_curve,
+    };
     use crate::datum::act_entity::tests::{curve_payload, point_payload};
+    use crate::decode::operation::Operation;
+    use crate::feature::entity::{
+        EntryPayload, FeatureEntityTable, FeatureEntityTableEntry, PlainClass,
+    };
+    use crate::feature::operations::CurveChainReference;
+    use crate::feature::rows::FeatureRow;
+    use crate::feature::schema::SchemaClass;
     use cadmpeg_ir::document::CadIr;
     use cadmpeg_ir::AnnotationBuilder;
 
@@ -255,6 +372,83 @@ mod tests {
         let scan = scan_of(point_payload());
         assert!(datum_point_operation(&scan, 7).is_some());
         assert!(datum_point_operation(&scan, 8).is_none());
+    }
+
+    /// Point feature 7 and curve feature 8, whose spline is entity 12 and whose
+    /// reference list names points 9 and 10 of feature 7.
+    pub(in crate::decode) fn curve_scan() -> crate::container::ContainerScan<'static> {
+        let mut scan = scan_of([point_payload(), curve_payload()].concat());
+        scan.features.rows.push(FeatureRow {
+            feature_id: 8,
+            root_schema_class: Some(SchemaClass::from(949)),
+            stream_offset: 0,
+            body: vec![0, 0].try_into().expect("row body"),
+            body_offset: 0,
+            offset: 0,
+        });
+        scan.features.entity_tables.push(FeatureEntityTable::new(
+            8,
+            81,
+            vec![FeatureEntityTableEntry {
+                entity_id: 12,
+                payload: PlainClass::new(533)
+                    .map_or(EntryPayload::Source { entity: None }, |class| {
+                        EntryPayload::Plain { class }
+                    }),
+                prefixed: false,
+                offset: 0,
+                end_offset: 0,
+            }],
+            &std::collections::BTreeSet::new(),
+            0,
+        ));
+        scan.features
+            .curve_chain_references
+            .push(CurveChainReference {
+                referencing_feature_id: 8,
+                feature_id: 7,
+                reference_type: 3,
+                name_bytes: b"Points".to_vec(),
+                member_ids: vec![9, 10],
+                offset: 0,
+            });
+        scan
+    }
+
+    fn picked_points(scan: &crate::container::ContainerScan) -> Vec<Option<u32>> {
+        let class = Some(SchemaClass::from(949));
+        let Some(Operation::DatumCurve(points)) = stored_datum_operation(scan, 8, class) else {
+            panic!("a datum curve");
+        };
+        points
+            .into_iter()
+            .map(|point| point.datum.map(|(_, index)| index))
+            .collect()
+    }
+
+    #[test]
+    fn a_curve_feature_takes_the_points_its_reference_list_names() {
+        let mut scan = curve_scan();
+        assert_eq!(picked_points(&scan), [Some(0), Some(1)]);
+        assert!(stored_datum_operation(&scan, 8, Some(SchemaClass::from(931))).is_none());
+        assert!(stored_datum_operation(&scan, 7, Some(SchemaClass::from(931))).is_some());
+        // Members in another order are at other positions.
+        scan.features.curve_chain_references[0].member_ids = vec![10, 9];
+        assert_eq!(picked_points(&scan), [None, None]);
+        scan.features.curve_chain_references.clear();
+        assert_eq!(picked_points(&scan), [None, None]);
+    }
+
+    #[test]
+    fn a_curve_feature_needs_its_row_and_its_own_entity_table() {
+        let mut scan = curve_scan();
+        assert!(datum_curve_feature(&scan, 8).is_some());
+        assert!(datum_curve_feature(&scan, 7).is_none());
+        scan.features.entity_tables.clear();
+        assert!(datum_curve_feature(&scan, 8).is_none());
+        let mut scan = curve_scan();
+        scan.features.rows.clear();
+        assert!(datum_curve_feature(&scan, 8).is_none());
     }
 
     #[test]
