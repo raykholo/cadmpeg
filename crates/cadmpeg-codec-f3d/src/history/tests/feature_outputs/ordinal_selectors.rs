@@ -61,7 +61,7 @@ fn a_history_only_binding_of_an_ordinal_body_map_selects_by_ordinal() {
             &bodies,
             &Default::default(),
             Some(BLOB),
-            &keys,
+            (&keys, &[]),
         )
         .unwrap();
         let expected = if ordinal { &by_ordinal } else { &by_key };

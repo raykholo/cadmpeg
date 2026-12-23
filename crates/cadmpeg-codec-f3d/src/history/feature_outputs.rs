@@ -11,7 +11,9 @@ use crate::history_records::states::{
     HistoryPlacement, PlacedState, PredecessorSource, PreviousState, ScopeStates, StateConflict,
 };
 use crate::history_records::AsmHistory;
-use std::collections::{BTreeSet, HashMap};
+use crate::records::bodies::DesignBodyBinding;
+use cadmpeg_asm::brep::records::BodyNativeKey;
+use std::collections::{BTreeSet, HashMap, HashSet};
 
 /// Whether a Combine transition deletes a solid body. None means its
 /// history, transition, or deleted body topology cannot be read.
@@ -67,7 +69,7 @@ pub(crate) fn bind_source_outputs(
     active_bodies: &[cadmpeg_ir::topology::Body],
     scope_histories: &HashMap<String, String>,
     primary_brep: Option<&str>,
-    body_keys: &[cadmpeg_asm::brep::records::BodyNativeKey],
+    (body_keys, body_bindings): (&[BodyNativeKey], &[DesignBodyBinding]),
 ) -> Result<SourceOutputs, cadmpeg_core::CodecError> {
     let placements = feature_placements(producers, histories, scope_histories);
     let feature_sources = producers
@@ -516,6 +518,8 @@ pub(crate) fn bind_source_outputs(
     .flatten()
     .collect::<HashMap<_, _>>();
     let stored_active = super::stored_bodies::ActiveBodies::new(active_bodies, primary_brep);
+    let history_only = history_only_slots(body_bindings, body_keys);
+    let mut removed = HashMap::new();
     let mut losses = Vec::new();
     let mut bodies = HashMap::new();
     let mut inactive = BTreeSet::new();
@@ -533,17 +537,7 @@ pub(crate) fn bind_source_outputs(
                     if !binding.history_only {
                         return None;
                     }
-                    let selected = crate::brep::resolve_map_selector(
-                        body_keys.iter().filter(|key| {
-                            crate::ids::same_native_occurrence(
-                                key.source_namespace.as_str(),
-                                binding.id(),
-                            ) && key.source_brep.as_deref() == Some(binding.blob_name())
-                        }),
-                        binding.asm_body_key,
-                        binding.selector_ordinal,
-                    )
-                    .ok()??;
+                    let selected = selected_body(binding, body_keys)?;
                     let slot = super::body_closures::stable_ref(selected.as_str())?;
                     let source = binding.blob_name().strip_prefix("BREP.")?;
                     let bodies = stored_active.resolve(&[slot], Some(source))?;
@@ -574,6 +568,7 @@ pub(crate) fn bind_source_outputs(
                     (feature_sources[index].is_some(), chain),
                     &state_outputs,
                     (&*histories, &stored_active),
+                    (&mut removed, &history_only),
                     &mut losses,
                 )?,
                 _ => None,
@@ -629,6 +624,61 @@ pub(crate) fn bind_source_outputs(
     })
 }
 
+/// The body that the body-map selector of `binding` names in its blob.
+fn selected_body<'a>(
+    binding: &DesignBodyBinding,
+    body_keys: &'a [BodyNativeKey],
+) -> Option<&'a cadmpeg_ir::ids::BodyId> {
+    crate::brep::resolve_map_selector(
+        body_keys.iter().filter(|key| {
+            crate::ids::same_native_occurrence(key.source_namespace.as_str(), binding.id())
+                && key.source_brep.as_deref() == Some(binding.blob_name())
+        }),
+        binding.asm_body_key,
+        binding.selector_ordinal,
+    )
+    .ok()?
+}
+
+/// The BREP source and body slot of each history-only body-map pair.
+fn history_only_slots<'a>(
+    bindings: &'a [DesignBodyBinding],
+    body_keys: &[BodyNativeKey],
+) -> HashSet<(&'a str, i64)> {
+    bindings
+        .iter()
+        .filter(|binding| binding.history_only)
+        .filter_map(|binding| {
+            let selected = selected_body(binding, body_keys)?;
+            let slot = super::body_closures::stable_ref(selected.as_str())?;
+            Some((binding.blob_name().strip_prefix("BREP.")?, slot))
+        })
+        .collect()
+}
+
+/// The body slots whose newest change in `history` is a deletion, so the newest
+/// state holds no body at them. Empty where the history has no bound state
+/// chain.
+fn removed_body_slots(history: &AsmHistory) -> HashSet<i64> {
+    let mut removed = HashSet::new();
+    for index in history.states_oldest_first().unwrap_or_default() {
+        if let Some(transition) = &history.states()[index].transition {
+            removed.extend(transition.topology.bodies.deleted.iter().copied());
+            for slot in &transition.topology.bodies.inserted {
+                removed.remove(slot);
+            }
+        }
+    }
+    removed
+}
+
+/// The removed body slots of each history that was asked for, and the source
+/// and slot of each history-only body-map pair.
+type Removals<'a, 'b> = (
+    &'a mut HashMap<usize, HashSet<i64>>,
+    &'a HashSet<(&'b str, i64)>,
+);
+
 /// Whether a stored snapshot of the body history states the result.
 fn holds_snapshot(producer: &Producer<'_>) -> bool {
     let source = producer.scope.derived_base_source.as_ref();
@@ -651,6 +701,7 @@ fn producer_outputs(
     (held, chain): (bool, Option<(usize, Vec<i64>)>),
     state_outputs: &HashMap<(usize, i64), Option<Vec<i64>>>,
     (histories, active): (&[AsmHistory], &super::stored_bodies::ActiveBodies<'_>),
+    (removed, history_only): Removals<'_, '_>,
     losses: &mut Vec<cadmpeg_ir::report::loss::LossNote>,
 ) -> Result<Option<ProducerOutputs>, cadmpeg_core::CodecError> {
     let state_id = placement.state_id;
@@ -687,27 +738,61 @@ fn producer_outputs(
         );
     }
     let source = historical_brep_source(&histories[history].id);
+    let removed = removed
+        .entry(history)
+        .or_insert_with(|| removed_body_slots(&histories[history]));
     let mut resolved = Vec::new();
-    let mut saved_edges = 0;
-    for slot in &slots {
-        if let Some(body) = active.resolve(&[*slot], source) {
+    let (mut ambiguous, mut foreign, mut absent) = (0_usize, 0_usize, 0_usize);
+    let mut saved_edges = 0_usize;
+    for &slot in &slots {
+        if let Some(body) = active.resolve(&[slot], source) {
             resolved.extend(body.iter().cloned());
-        } else if active.is_saved_edge(*slot, source) {
-            saved_edges += 1;
+        } else if active.holds(slot, source) {
+            if active.is_saved_edge(slot, source) {
+                saved_edges += 1;
+            } else {
+                ambiguous += 1;
+            }
+        } else if removed.contains(&slot)
+            || source.is_some_and(|source| history_only.contains(&(source, slot)))
+        {
+            // The current model holds no body of this slot.
+        } else if active.holds(slot, None) {
+            foreign += 1;
+        } else {
+            absent += 1;
         }
     }
-    let bound = resolved.len() + saved_edges;
-    if bound != slots.len() {
+    let unbound = ambiguous + foreign + absent;
+    if unbound != 0 {
+        let reasons = [
+            (
+                ambiguous,
+                "with no unique result body among its current bodies",
+            ),
+            (
+                foreign,
+                "that only current bodies of another BREP source have",
+            ),
+            (
+                absent,
+                "that no current body has and no decoded record removes",
+            ),
+        ]
+        .iter()
+        .filter(|(count, _)| *count != 0)
+        .map(|(count, reason)| format!("{count} {reason}"))
+        .collect::<Vec<_>>()
+        .join(", ");
         losses.push(
             crate::loss::F3dLossCode::FeatureOutputBodyUnbound.note(format!(
-            "{} has {} affected body slot(s) without a unique active body in its BREP namespace.",
-            producer.id,
-            slots.len() - bound
+            "{} has {unbound} affected body slot(s) without a unique active body in its BREP namespace: {reasons}.",
+            producer.id
         )),
         );
     }
     Ok(Some(ProducerOutputs {
-        inactive: bound == 0 && !slots.is_empty(),
+        inactive: resolved.is_empty() && saved_edges == 0 && !slots.is_empty(),
         bodies: cadmpeg_ir::members::DistinctMembers::try_from(resolved)
             .map_err(cadmpeg_core::CodecError::from)?,
     }))

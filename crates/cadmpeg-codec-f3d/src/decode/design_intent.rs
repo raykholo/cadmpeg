@@ -1428,7 +1428,7 @@ pub(super) fn decode(inputs: &DesignInputs<'_>) -> Result<DesignOutputs, CodecEr
                 geometry.bodies,
                 &scope_histories,
                 geometry.primary_brep,
-                geometry.body_keys,
+                (geometry.body_keys, body_bindings_ref),
             )?;
             let changes = producers
                 .iter()
