@@ -227,7 +227,7 @@ impl Member<'_> {
             (PlanarCurve::Circle { .. } | PlanarCurve::Arc { .. }, 0) => Some(Place::Center),
             // A clockwise arc states its two ends in exchanged order.
             (PlanarCurve::Arc { .. }, stored @ (1 | 2)) => {
-                if (stored == 1) == clockwise_member(self.cluster, curve) {
+                if (stored == 1) == clockwise_member(self.cluster, self.types, curve) {
                     Some(Place::End)
                 } else {
                     Some(Place::Start)
