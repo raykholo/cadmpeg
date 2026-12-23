@@ -35,7 +35,7 @@ use super::intersection_resolve::{
 use super::intersections::carrier_intersection_curve;
 use super::nurbs_boundaries::{
     cubic_extrusion_plane_generator_curve, nurbs_plane_boundary_curve,
-    shared_extrusion_generator_curve,
+    shared_extrusion_generator_curve, shared_fillet_seam_curve,
 };
 
 pub(in super::super) fn analytic_curve_branches(
@@ -613,6 +613,8 @@ enum NurbsBoundaryKind {
     ExtrusionPlane,
     ExtrusionPlaneSectionGenerator,
     SharedExtrusionGenerator,
+    FilletPlane,
+    SharedFilletSeam,
 }
 
 /// Boundary curve of an extrusion surface against a plane, with the
@@ -623,6 +625,60 @@ enum NurbsBoundaryKind {
 /// that the fallback covers costs the model nothing and states no loss. A
 /// refused lane that leaves the curve-topology row without a carrier is a loss
 /// note naming the row and the surface that stated the lane.
+const EPS_CHART_ANGLE: f64 = 1.0e-9;
+
+/// The angle each face's stored UV chart holds along the whole edge, in the
+/// order of `faces`.
+///
+/// Returns nothing unless one chart record names these two faces and every
+/// sample holds the same angle on each of them.
+fn stored_chart_angles(scan: &ContainerScan, curve_id: u32, faces: [u32; 2]) -> Option<[f64; 2]> {
+    if scan.surfaces.withholds_curve_charts(curve_id) {
+        return None;
+    }
+    let record = exactly_one(
+        scan.curves
+            .two_chart_pcurves
+            .iter()
+            .filter(|record| record.curve_id == curve_id),
+    )?;
+    let first = record.samples.first()?;
+    let angles = [first[0][0], first[1][0]];
+    record
+        .samples
+        .iter()
+        .all(|sample| {
+            sample
+                .iter()
+                .zip(angles)
+                .all(|(uv, angle)| (uv[0] - angle).abs() <= EPS_CHART_ANGLE)
+        })
+        .then_some(())?;
+    if record.faces == faces {
+        Some(angles)
+    } else if record.faces == [faces[1], faces[0]] {
+        Some([angles[1], angles[0]])
+    } else {
+        None
+    }
+}
+
+/// Whether one curve topology row alone joins these two faces.
+///
+/// A plane holds at most one boundary of a fillet carrier, so two rows between
+/// the same pair cannot both run along it.
+fn joins_alone(scan: &ContainerScan, faces: [u32; 2]) -> bool {
+    scan.curves
+        .topology_rows
+        .iter()
+        .filter(|row| {
+            let row_faces = row.faces.map(|face| face.map(std::num::NonZeroU32::get));
+            row_faces == faces.map(Some) || row_faces == [Some(faces[1]), Some(faces[0])]
+        })
+        .count()
+        == 1
+}
+
 fn extrusion_plane_boundary_curve(
     nurbs: &NurbsSurface,
     surface_id: u32,
@@ -757,6 +813,49 @@ pub(in super::super) fn transfer_nurbs_boundary_curves(
                 refusal,
             )
             .map(|geometry| (geometry, NurbsBoundaryKind::SharedExtrusionGenerator)),
+            (
+                crate::surface::SurfaceKind::Fillet,
+                crate::surface::SurfaceKind::Plane,
+                SurfaceGeometry::Solved(SolvedSurfaceGeometry::Nurbs(nurbs)),
+                SurfaceGeometry::Solved(SolvedSurfaceGeometry::Plane(plane_surface)),
+            )
+            | (
+                crate::surface::SurfaceKind::Plane,
+                crate::surface::SurfaceKind::Fillet,
+                SurfaceGeometry::Solved(SolvedSurfaceGeometry::Plane(plane_surface)),
+                SurfaceGeometry::Solved(SolvedSurfaceGeometry::Nurbs(nurbs)),
+            ) if joins_alone(scan, [first.id, second.id]) => {
+                let fillet = if first.kind == crate::surface::SurfaceKind::Fillet {
+                    first.id
+                } else {
+                    second.id
+                };
+                let origin = plane_surface.origin();
+                let normal = plane_surface.frame().axis().as_raw();
+                let plane = PlaneEquation {
+                    origin: [origin.x, origin.y, origin.z],
+                    normal: [normal.x, normal.y, normal.z],
+                };
+                nurbs_plane_boundary_curve(nurbs, fillet, plane, refusal)
+                    .map(|geometry| (geometry, NurbsBoundaryKind::FilletPlane))
+            }
+            (
+                crate::surface::SurfaceKind::Fillet,
+                crate::surface::SurfaceKind::Fillet,
+                SurfaceGeometry::Solved(SolvedSurfaceGeometry::Nurbs(first_nurbs)),
+                SurfaceGeometry::Solved(SolvedSurfaceGeometry::Nurbs(second_nurbs)),
+            ) => stored_chart_angles(scan, row.id, [first.id, second.id])
+                .and_then(|angles| {
+                    shared_fillet_seam_curve(
+                        first_nurbs,
+                        first.id,
+                        second_nurbs,
+                        second.id,
+                        angles,
+                        refusal,
+                    )
+                })
+                .map(|geometry| (geometry, NurbsBoundaryKind::SharedFilletSeam)),
             _ => None,
         };
         let Some((geometry, kind)) = resolved else {
@@ -779,6 +878,8 @@ pub(in super::super) fn transfer_nurbs_boundary_curves(
                     "extrusion_plane_nurbs_section_generator"
                 }
                 NurbsBoundaryKind::SharedExtrusionGenerator => "shared_extrusion_nurbs_generator",
+                NurbsBoundaryKind::FilletPlane => "fillet_plane_nurbs_boundary",
+                NurbsBoundaryKind::SharedFilletSeam => "shared_fillet_nurbs_seam",
             },
             Exactness::Derived,
         )?;
@@ -816,6 +917,7 @@ pub(in super::super) fn transfer_nurbs_boundary_curves(
             NurbsBoundaryKind::SharedExtrusionGenerator => {
                 result.shared_extrusion_generator_count += 1;
             }
+            NurbsBoundaryKind::FilletPlane | NurbsBoundaryKind::SharedFilletSeam => {}
         }
     }
     Ok(result)
@@ -1318,5 +1420,220 @@ mod tests {
         assert!(note.message.contains("row 41"), "{}", note.message);
         assert!(note.message.contains("surface row 7"), "{}", note.message);
         assert!(refusal.take_records().is_empty());
+    }
+
+    /// Two half tubes of radius one and height two about z, stated as fillet
+    /// rows 1 (`u` in `[0, pi]`) and 2 (`u` in `[pi, 2 pi]`), and the plane
+    /// row 3 at their `v = 0` end. Curves 10 and 11 are the seams, curves 12
+    /// and 13 the cap arcs.
+    fn half_tube_fixture() -> (container::ContainerScan<'static>, CadIr) {
+        use std::f64::consts::{FRAC_1_SQRT_2, FRAC_PI_2, PI, TAU};
+
+        let mut scan = crate::test_support::empty_container_scan();
+        scan.surfaces.rows = [
+            (1, surface::SurfaceKind::Fillet),
+            (2, surface::SurfaceKind::Fillet),
+            (3, surface::SurfaceKind::Plane),
+        ]
+        .map(|(id, kind)| surface::SurfaceRow {
+            id,
+            kind,
+            feature_id: 0,
+            reversed: false,
+            boundary_type: crate::surface::BoundaryType::Code00,
+            next_surface: 0,
+            offset: 0,
+        })
+        .to_vec();
+        scan.curves.topology_rows = [(10, [1, 2]), (11, [2, 1]), (12, [1, 3]), (13, [3, 2])]
+            .map(|(id, faces)| curve::CurveTopologyRow {
+                id,
+                type_byte: 1,
+                feature_id: 0,
+                directions: [0x01, 0xf6],
+                faces: faces.map(std::num::NonZeroU32::new),
+                next_edges: [id, id],
+                offset: 0,
+            })
+            .to_vec();
+        scan.curves.two_chart_pcurves = [(10, [0.0, TAU]), (11, [PI, PI])]
+            .map(|(curve_id, [first, second])| curve::TwoChartPcurveSamples {
+                curve_id,
+                faces: [1, 2],
+                samples: vec![[[first, 0.0], [second, 0.0]], [[first, 1.0], [second, 1.0]]],
+                offset: 0,
+            })
+            .to_vec();
+
+        let mut ir = CadIr::empty();
+        for (id, start, sign) in [(1, 0.0, 1.0), (2, PI, -1.0)] {
+            let rows = [[1.0, 0.0], [1.0, 1.0], [0.0, 1.0], [-1.0, 1.0], [-1.0, 0.0]]
+                .map(|[x, y]| {
+                    [0.0, 2.0]
+                        .map(|z| Point3::new(sign * x, sign * y, z))
+                        .to_vec()
+                })
+                .to_vec();
+            let weights = [1.0, FRAC_1_SQRT_2, 1.0, FRAC_1_SQRT_2, 1.0]
+                .map(|weight| vec![weight; 2])
+                .to_vec();
+            let middle = start + FRAC_PI_2;
+            let end = start + PI;
+            ir.geometry.surfaces.push(Surface {
+                id: SurfaceId::mint(format!("creo:visibgeom:surface#{id}"))
+                    .expect("identity grammar"),
+                geometry: SurfaceGeometry::Solved(SolvedSurfaceGeometry::Nurbs(
+                    NurbsSurface::from_lanes(
+                        cadmpeg_ir::geometry::nurbs::NurbsSurfaceAxis::new(
+                            2,
+                            vec![start, start, start, middle, middle, end, end, end],
+                            false,
+                        ),
+                        cadmpeg_ir::geometry::nurbs::NurbsSurfaceAxis::new(
+                            1,
+                            vec![0.0, 0.0, 2.0, 2.0],
+                            false,
+                        ),
+                        cadmpeg_ir::geometry::nurbs::NurbsSurfaceLanes::new(rows, Some(weights)),
+                        false,
+                    )
+                    .expect("valid half tube"),
+                )),
+                source_object: None,
+            });
+        }
+        ir.geometry.surfaces.push(Surface {
+            id: SurfaceId::mint("creo:visibgeom:surface#3".to_string()).expect("identity grammar"),
+            geometry: SurfaceGeometry::Solved(SolvedSurfaceGeometry::Plane(
+                cadmpeg_ir::geometry::analytic::PlaneSurface::try_new(
+                    Point3::new(0.0, 0.0, 0.0),
+                    Vector3::new(0.0, 0.0, 1.0),
+                    Vector3::new(1.0, 0.0, 0.0),
+                )
+                .expect("valid PlaneSurface fixture"),
+            )),
+            source_object: None,
+        });
+        (scan, ir)
+    }
+
+    /// The transferred curve numbers with the first pole of each curve.
+    fn half_tube_curves(
+        scan: &container::ContainerScan<'_>,
+        ir: &mut CadIr,
+    ) -> Vec<(String, [f64; 3])> {
+        crate::decode::with_service_context(|ctx| {
+            transfer_nurbs_boundary_curves(
+                ctx,
+                scan,
+                ir,
+                &mut AnnotationBuilder::new(),
+                &mut Vec::new(),
+                &mut crate::decode::source_carriers::SourceUnitCarriers::default(),
+            )
+        })
+        .expect("transfer the NURBS boundary curves");
+        ir.geometry
+            .curves
+            .iter()
+            .map(|curve| {
+                let Some(SolvedCurveGeometry::Nurbs(nurbs)) = curve.geometry.solved() else {
+                    panic!("a NURBS boundary");
+                };
+                let first = nurbs.control_points()[0].get();
+                (curve.id.as_str().to_string(), [first.x, first.y, first.z])
+            })
+            .collect()
+    }
+
+    #[test]
+    fn fillet_caps_and_seams_follow_the_carriers_and_stored_charts() {
+        let (scan, mut ir) = half_tube_fixture();
+        assert_eq!(
+            half_tube_curves(&scan, &mut ir),
+            [
+                (10, [1.0, 0.0, 0.0]),
+                (11, [-1.0, 0.0, 0.0]),
+                (12, [1.0, 0.0, 0.0]),
+                (13, [-1.0, 0.0, 0.0]),
+            ]
+            .map(|(id, point)| (format!("creo:visibgeom:curve#{id}"), point))
+        );
+    }
+
+    #[test]
+    fn fillet_seams_need_a_stored_chart_that_selects_one_seam() {
+        let caps = ["creo:visibgeom:curve#12", "creo:visibgeom:curve#13"];
+        let ids = |scan: &container::ContainerScan<'_>, mut ir: CadIr| {
+            half_tube_curves(scan, &mut ir)
+                .into_iter()
+                .map(|(id, _)| id)
+                .collect::<Vec<_>>()
+        };
+
+        // No chart record.
+        let (mut scan, ir) = half_tube_fixture();
+        scan.curves.two_chart_pcurves.clear();
+        assert_eq!(ids(&scan, ir), caps);
+
+        // The angle changes along the edge.
+        let (mut scan, ir) = half_tube_fixture();
+        for record in &mut scan.curves.two_chart_pcurves {
+            record.samples[1][0][0] += 0.5;
+        }
+        assert_eq!(ids(&scan, ir), caps);
+
+        // The angle is no seam of the carrier.
+        let (mut scan, ir) = half_tube_fixture();
+        for record in &mut scan.curves.two_chart_pcurves {
+            for sample in &mut record.samples {
+                sample[0][0] = 0.5;
+            }
+        }
+        assert_eq!(ids(&scan, ir), caps);
+
+        // The record names other faces.
+        let (mut scan, ir) = half_tube_fixture();
+        for record in &mut scan.curves.two_chart_pcurves {
+            record.faces = [1, 3];
+        }
+        assert_eq!(ids(&scan, ir), caps);
+
+        // Two records for one curve.
+        let (mut scan, ir) = half_tube_fixture();
+        let copy = scan.curves.two_chart_pcurves.clone();
+        scan.curves.two_chart_pcurves.extend(copy);
+        assert_eq!(ids(&scan, ir), caps);
+    }
+
+    #[test]
+    fn a_fillet_cap_needs_one_row_between_its_faces_and_one_boundary_in_the_plane() {
+        let seams = [
+            "creo:visibgeom:curve#10".to_string(),
+            "creo:visibgeom:curve#11".to_string(),
+        ];
+        let seam_ids = |scan: &container::ContainerScan<'_>, mut ir: CadIr| {
+            half_tube_curves(scan, &mut ir)
+                .into_iter()
+                .map(|(id, _)| id)
+                .collect::<Vec<_>>()
+        };
+
+        // Both cap rows join the same two faces.
+        let (mut scan, ir) = half_tube_fixture();
+        scan.curves.topology_rows[3].faces = scan.curves.topology_rows[2].faces;
+        assert_eq!(seam_ids(&scan, ir), seams);
+
+        // The plane holds no boundary of either carrier.
+        let (scan, mut ir) = half_tube_fixture();
+        ir.geometry.surfaces[2].geometry = SurfaceGeometry::Solved(SolvedSurfaceGeometry::Plane(
+            cadmpeg_ir::geometry::analytic::PlaneSurface::try_new(
+                Point3::new(0.0, 0.0, 1.0),
+                Vector3::new(0.0, 0.0, 1.0),
+                Vector3::new(1.0, 0.0, 0.0),
+            )
+            .expect("valid PlaneSurface fixture"),
+        ));
+        assert_eq!(seam_ids(&scan, ir), seams);
     }
 }
