@@ -5299,7 +5299,10 @@ no class-`533` entry or no segment row, when its row is a point, or when the
 segments do not make one open or closed run by their point identifiers.
 
 The profile of a trajectory sweep is the one section definition that the
-feature owns, when that section has a solved profile. Its sketch plane, in-plane
+feature owns, when that section has a solved profile. A definition that holds
+the sweep's trajectory chain record, described below, and no segment or trim
+table is the definition of the path and is not counted as a section.
+Such a definition with no saved entity and no dimension states no sketch. Its sketch plane, in-plane
 axes and origin are the compact section-location frame of a definition with a
 `07 S2D<N> 00` header. A mirrored or patterned copy of a feature keeps the frame
 of its source, so the frame is stated only where the finished body confirms it:
@@ -5330,6 +5333,13 @@ path. When the sweep owns one unplaced section whose profile is one circle of
 the tube radius, `|P(0) - C(0)|`, its sketch plane is that plane, with the circle
 centre at the path start. The in-plane u axis follows `P(0) - C(0)`. No record
 read here states the in-plane axes of this section, so the decoder reports
+`feature.sweep-section-frame-inferred`.
+
+Such a section can state its circle segment and a saved circle without an order
+table to join them. The saved circle gives the segment its centre and radius
+where the section has one circle segment and one saved circle, the saved radius
+is the tube radius, and every class-`200` face that names a section entity names
+that segment. The join is not stored, so the decoder reports
 `feature.sweep-section-frame-inferred`.
 
 A section entity of a trajectory sweep or a blend is a profile
@@ -6326,7 +6336,9 @@ table naming that non-surface datum as a class-zero entity.
 An unrelated feature's parent row does not select the section plane.
 
 `dtm_id_tab [f1|f2] f8 <count> f7 <class> fb e2` is followed by exactly
-`count` named `dtm_id` compact integers. These identifiers occupy the outer
+`count` entries. An entry is a named `dtm_id` compact integer, which a named
+`dim_id` can follow, or, after the first, a positional row
+`[f1|f2] f7 <class> e2 <dtm_id> <dim_id>`. These identifiers occupy the outer
 datum namespace used by `gsec3d.plane_id`; they are distinct from
 `ActDatums.srf_array.geom_id` values.
 

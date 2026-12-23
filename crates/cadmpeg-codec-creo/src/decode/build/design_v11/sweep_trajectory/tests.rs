@@ -22,11 +22,15 @@ use cadmpeg_ir::units::FinitePoint2;
 use serde_json::Value;
 
 use super::super::operations::selections;
-use super::{place_section, state_path, trajectory, Trajectory};
+use super::{place_section, section_circle, state_circle, state_path, trajectory, Trajectory};
 use crate::datum::act_entity::tests::chain_payload;
 use crate::decode::sweep::nurbs::interpolation_spline_curve;
-use crate::feature::definitions::{DefinitionIdentity, FeatureDefinition};
+use crate::feature::definitions::{
+    DefinitionIdentity, FeatureCircleSegment, FeatureDefinition, FeatureSavedCircle,
+    FeatureSavedEntity, FeatureSavedSection, FeatureSegmentTable,
+};
 use crate::feature::entity::{EntryPayload, FeatureEntityTable, FeatureEntityTableEntry};
+use crate::feature::segment_rows::SegmentRow;
 use crate::surface::fillet::FilletSurfaceCarrier;
 use crate::surface::{
     BoundaryType, InlineType26MinorRadius, SurfaceBodyBoundary, SurfaceKind,
@@ -347,4 +351,62 @@ fn another_section_is_not_placed() {
     two_curves.design.sketch_entities.push(second);
     assert!(!placed(&mut two_curves));
     assert!(!placed(&mut CadIr::empty()));
+}
+
+/// A section of one circle segment 11 and one saved circle of `radius`.
+fn circle_section(radius: f64) -> FeatureDefinition {
+    let mut section = definition(7, Vec::new());
+    let circle = SegmentRow::Circle(FeatureCircleSegment {
+        center_id: 0,
+        radius_ref: 0,
+        construction: false,
+        external_id: 11,
+        offset: 0,
+    });
+    section.segments = Some(FeatureSegmentTable {
+        declared_count: 1,
+        has_elided_prototype: false,
+        positional: false,
+        entity_ref: None,
+        rows: [circle].into_iter().collect(),
+        offset: 0,
+    });
+    section.saved_section = Some(FeatureSavedSection {
+        entities: vec![FeatureSavedEntity::Circle(FeatureSavedCircle {
+            entity_id: 2,
+            center: [Some(0.0), Some(0.0), Some(0.0)],
+            radius: Some(radius),
+            body: Vec::new(),
+            offset: 0,
+        })],
+        offset: 0,
+    });
+    section
+}
+
+#[test]
+fn the_saved_circle_of_the_tube_radius_states_the_section_circle() {
+    let definitions = [definition(7, chain_payload()), circle_section(1.0)];
+    let found = section_circle(&definitions, &[table(&[5, 6])], 7, 1.0).expect("section circle");
+    assert_eq!((found.segment, found.radius), (11, 1.0));
+    assert_eq!(
+        section_circle(&definitions, &[table(&[5, 6])], 7, 2.0),
+        None
+    );
+    assert_eq!(section_circle(&definitions, &[table(&[])], 7, 1.0), None);
+}
+
+#[test]
+fn a_solved_sketch_entity_keeps_its_geometry() {
+    let mut ir = model();
+    circle_sketch(&mut ir, 1.0);
+    let entity = ir.design.sketch_entities[0].clone();
+    assert!(!state_circle(
+        &mut ir,
+        &sweep_id(),
+        &entity.sketch,
+        &entity.id,
+        [0.0; 2],
+        2.0
+    ));
 }

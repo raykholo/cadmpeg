@@ -211,6 +211,14 @@ fn spline_record(body: &[u8], from: usize) -> Option<DatumSplineRecord> {
     cursor.spline_values(id, offset)
 }
 
+/// Whether `body` holds the stored trajectory chain of a sweep. The definition
+/// that holds it describes the path, not a section.
+pub(crate) fn states_trajectory_chain(body: &[u8]) -> bool {
+    cadmpeg_core::bytes::find_iter(body, CHAIN_LABEL)
+        .next()
+        .is_some()
+}
+
 /// Read the spline copy of the curve chain that a feature definition stores.
 ///
 /// Only one chain whose backup is one `entity(spline)` record is read.
