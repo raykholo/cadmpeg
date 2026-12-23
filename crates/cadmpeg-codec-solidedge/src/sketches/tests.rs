@@ -23,8 +23,10 @@ mod elliptical_arc;
 
 /// Agreement of a computed millimetre coordinate with the hand-computed one.
 const EPS_MM: f64 = 1e-9;
+
 /// The profile group's set object.
 const SET: u32 = 100;
+
 /// The extrusion function, whose profile identifier stands 72 bytes after the
 /// function name.
 const EXTRUDE: &str = "JMProtrusionFunction";

@@ -37,6 +37,7 @@ use crate::psm::{Cluster, TypeTable};
 
 /// The stream that lists the document variables.
 const STREAM: &str = "CustomPropertyVariableInfo";
+
 /// The function of a sheet-metal base tab.
 const BASE_TAB_FUNCTION: &str = "JMBaseTabFunction";
 
@@ -51,24 +52,32 @@ const DEVIATIONAL_TOLERANCE: usize = 10;
 const BEND_DEDUCTION: usize = 11;
 const BEND_ALLOWANCE: usize = 12;
 const BEND_METHOD: usize = 13;
+
 /// The key of index `i` is `(i - 1) << 24 | 2` from this index up to
 /// [`KEY_GROUP_LIMIT`], and `i << 24` for the other indices (§15.1).
 const KEY_GROUP_FIRST: u32 = 2;
+
 /// The first index past the low key group.
 const KEY_GROUP_LIMIT: u32 = 4;
+
 /// The key of an index below [`KEY_GROUP_LIMIT`] stores this group.
 const KEY_LOW_GROUP: u32 = 2;
+
 /// The key stores its ordinal in bits 24..31.
 const KEY_ORDINAL_SHIFT: u32 = 24;
+
 /// The largest ordinal bits 24..31 hold.
 const KEY_ORDINAL_MAX: u32 = 0xFF;
+
 /// The number of index slots the reader keeps.
 const SLOTS: usize = BEND_METHOD + 1;
 
 /// The unit types of §15.1: length, density and unitless.
 const UNIT_TYPES: [u16; 3] = [1, 16, 58];
+
 /// The integral bend-method codes the reader states as an integer.
 const METHOD_CODE_MAX: i32 = 255;
+
 /// The bend-method codes of §15.1.
 const METHOD_NEUTRAL_FACTOR: f64 = 0.0;
 const METHOD_BEND_DEDUCTION: f64 = 1.0;
@@ -485,10 +494,18 @@ fn code_of(value: f64) -> Option<i64> {
         .map(i64::from)
 }
 
+pub(crate) mod attached_contour;
+
 pub(crate) mod contour;
+
 pub(crate) mod corner;
+
 pub(crate) mod flange;
+
 pub(crate) mod hem;
+
+pub(crate) mod lofted;
+
 pub(crate) mod unfold;
 
 #[cfg(test)]

@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 #![allow(clippy::unwrap_used)]
 
-use crate::body_records::{records, sole_design_body, DesignBody};
+use crate::body_records::{body_records, records, DesignBody};
 use crate::psm::{Cluster, SpaceMap, TypeTable};
 use crate::test_support::{
     cluster_and_map, older_body_record, older_owner_without_records, older_part_owner_bodies,
@@ -10,9 +10,13 @@ use crate::test_support::{
 
 fn design(creator: u32, features: &[u32]) -> DesignBody {
     DesignBody {
-        creator,
+        creator: Some(creator),
         features: features.iter().copied().collect(),
     }
+}
+
+fn design_bodies(cluster: &Cluster<'_>, types: &TypeTable) -> Option<Vec<DesignBody>> {
+    body_records(cluster, types).map(|records| records.design)
 }
 
 /// Run `read` on the owner objects of a document whose part class is `part`.
@@ -43,18 +47,17 @@ fn with_owners<T>(
 #[test]
 fn an_older_record_states_the_creator_and_the_listed_features() {
     for entries in [1, 8, 9] {
-        let owners = [older_part_owner_bodies(
-            entries,
-            &[older_body_record(1, 10, &[10, 12, 13])],
-        )];
-        let body = design(10, &[10, 12, 13]);
-        assert_eq!(super::records(&owners[0]), Some(vec![body.clone()]));
-        assert_eq!(records(&owners[0]), None);
+        let owner = older_part_owner_bodies(entries, &[older_body_record(1, 10, &[10, 12, 13])]);
         assert_eq!(
-            with_owners("PartObject", &owners, sole_design_body),
-            Some(body)
+            super::records(&owner),
+            Some(vec![design(10, &[10, 12, 13])])
         );
-        assert_eq!(with_owners("CLSID_JMPart", &owners, sole_design_body), None);
+        assert_eq!(records(&owner), None);
+        assert_eq!(
+            with_owners("PartObject", std::slice::from_ref(&owner), design_bodies),
+            Some(vec![design(10, &[10, 12, 13])])
+        );
+        assert_eq!(with_owners("CLSID_JMPart", &[owner], design_bodies), None);
     }
 }
 
@@ -73,9 +76,8 @@ fn an_older_construction_record_adds_no_design_body() {
 #[test]
 fn an_older_record_with_another_field_value_does_not_read() {
     let record = older_body_record(1, 10, &[10, 12]);
-    // The zero byte, the kind, the marker, the creator, the byte of value 1, the
-    // repeated creator and the two words of value 1.
-    for at in [1, 2, 3, 4, 12, 13, 17, 21] {
+    // The marker, the body identifier, the creator form and the two words of value 1.
+    for at in [3, 4, 12, 17, 21] {
         let mut changed = record.clone();
         changed[at] = 9;
         assert_eq!(

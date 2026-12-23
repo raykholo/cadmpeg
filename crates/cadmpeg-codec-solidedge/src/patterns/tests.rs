@@ -14,6 +14,7 @@ use cadmpeg_ir::design::ops::shared::{
 use cadmpeg_ir::design::selection::{PickTarget, Picks};
 
 use crate::features::feature_id;
+use crate::test_support::{copied_seed_document, CopiedSeedSpec, COPIES, SOURCES};
 use crate::test_support::{
     mirror_document, mirror_document_listing, mirror_of_mirror_document, older_pattern_document,
     pattern_document, Member2d, MirrorSpec, PatternSpec, ProfileFrame, FIRST_COPY, SECOND_MIRROR,
@@ -346,7 +347,7 @@ fn mirror_about_y_15_with_negative_normal() {
 }
 
 #[test]
-fn mirror_of_two_seeds_reads_the_plane_at_333() {
+fn mirror_of_two_seeds_reads_the_plane_after_the_function_name() {
     let result = decode(mirror_document(&MirrorSpec {
         count: 2,
         seeds: &[10, 13],
@@ -437,6 +438,7 @@ fn fast_mirror_reads_the_group_seed_and_function_plane() {
         &cluster.object(1).unwrap(),
         &part,
         end,
+        &mut Vec::new(),
     )
     .unwrap();
     let FeatureOperation::Pattern(pattern) = operation else {
@@ -633,6 +635,178 @@ fn earlier_pattern_parameters_need_the_older_class_and_the_circular_kind() {
     }
 }
 
+#[test]
+fn a_smart_pattern_reads_its_seed_after_any_occurrence_count() {
+    for (grid, counts) in [([2, 1], [2, 1]), ([3, 1], [3, 1]), ([5, 1], [5, 1])] {
+        let result = decode(crate::test_support::smart_pattern_document(
+            &PatternSpec {
+                frame: &XY,
+                seed: 0,
+                kind: 1,
+                counts,
+                steps: [0.005, 0.004],
+                geometry: &[
+                    Member2d::Line([0.0, 0.0, 0.01, 0.0]),
+                    Member2d::Line([0.01, 0.0, 0.01, 0.01]),
+                ],
+                guid: true,
+            },
+            &[10],
+            grid,
+        ));
+        assert_seed(pattern(&result));
+        let PatternLayout::Linear(LinearLayout { first, .. }) = &pattern(&result).layout else {
+            panic!("expected a linear layout");
+        };
+        let (count, pitch) = length_run(&first.run);
+        assert_eq!(count, counts[0]);
+        assert!(near(pitch, 5.0));
+        assert!(!codes(&result).contains(&"feature.pattern-unread".to_owned()));
+        assert!(!codes(&result).contains(&"feature.pattern-seed-assumed".to_owned()));
+    }
+}
+
+/// A result group that names no part.
+const NONE: &[&[u32]] = &[&[]];
+const MIRROR: &str = "JMMirrorCopyFunction";
+const SMART_PATTERN: &str = "JMSmartPatternFunction";
+
+fn copied_seed(
+    source_function: &str,
+    seeds: &[u32],
+    picks: &[u32],
+    results: [&[&[u32]]; 2],
+) -> DecodeResult {
+    decode(copied_seed_document(&CopiedSeedSpec {
+        seeds,
+        picks,
+        results,
+        source_function,
+        copy_function: "JMProtrusionFunction",
+    }))
+}
+
+/// The message of the seed assumption of the group.
+fn seed_assumption(result: &DecodeResult) -> Option<String> {
+    result
+        .report()
+        .losses
+        .iter()
+        .find(|loss| loss.code.local_code() == "feature.pattern-seed-assumed")
+        .map(|loss| loss.message.clone())
+}
+
+/// Whether a loss says that the group, which is object 11, does not read.
+fn unread(result: &DecodeResult) -> bool {
+    result.report().losses.iter().any(|loss| {
+        loss.code.local_code() == "feature.pattern-unread" && loss.message.contains("object 0xb ")
+    })
+}
+
+#[test]
+fn a_mirror_of_every_copy_of_a_group_repeats_the_group_without_an_assumption() {
+    let [source, _] = SOURCES;
+    let [first, second] = COPIES;
+    let one: &[&[u32]] = &[&[first]];
+    let two_occurrences: &[&[u32]] = &[&[first], &[second]];
+    for (function, seeds, results, expected) in [
+        (MIRROR, vec![first], one, vec![source]),
+        (MIRROR, vec![10, first], one, vec![10, source]),
+        (SMART_PATTERN, vec![first], one, vec![source]),
+        (
+            SMART_PATTERN,
+            vec![second, 10, first],
+            two_occurrences,
+            vec![source, 10],
+        ),
+    ] {
+        let result = copied_seed(function, &seeds, &[source], [results, NONE]);
+        let expected: Vec<_> = expected.into_iter().map(feature_id).collect();
+        assert_eq!(seed_features(&result), expected, "{function} {seeds:?}");
+        let (origin, _) = plane_of(&result);
+        assert!(near3(origin, [20.0, 0.0, 0.0]));
+        assert_eq!(seed_assumption(&result), None);
+        assert!(!unread(&result));
+    }
+}
+
+#[test]
+fn a_mirror_of_some_copies_of_a_group_repeats_its_picked_features() {
+    let [source, _] = SOURCES;
+    let [first, second] = COPIES;
+    let one_occurrence: &[&[u32]] = &[&[first, second]];
+    let two_occurrences: &[&[u32]] = &[&[first], &[second]];
+    for (function, seeds, picks, results, position) in [
+        (MIRROR, vec![second], vec![source], one_occurrence, 1),
+        (MIRROR, vec![10, first], vec![source, 10], one_occurrence, 1),
+        (
+            SMART_PATTERN,
+            vec![second],
+            vec![source],
+            two_occurrences,
+            2,
+        ),
+    ] {
+        let result = copied_seed(function, &seeds, &picks, [results, NONE]);
+        let expected: Vec<_> = picks.iter().map(|&id| feature_id(id)).collect();
+        assert_eq!(seed_features(&result), expected);
+        let (origin, _) = plane_of(&result);
+        assert!(near3(origin, [20.0, 0.0, 0.0]));
+        let note = seed_assumption(&result).unwrap();
+        assert!(
+            note.contains(&format!("copy {position} of the group 0xe")),
+            "{note}"
+        );
+        assert!(!unread(&result));
+    }
+}
+
+#[test]
+fn a_mirror_of_a_copy_that_no_result_group_names_states_the_unread_source() {
+    let result = copied_seed(MIRROR, &[COPIES[0]], &[SOURCES[0]], [NONE, NONE]);
+    assert_eq!(seed_features(&result), [feature_id(SOURCES[0])]);
+    assert!(seed_assumption(&result).unwrap().contains("does not read"));
+}
+
+#[test]
+fn a_mirror_of_a_copy_without_one_source_stays_unresolved() {
+    let [source, other] = SOURCES;
+    let [copy, rest] = COPIES;
+    let some: &[&[u32]] = &[&[copy, rest]];
+    for (seeds, picks, results) in [
+        // Two picked groups for one copy.
+        (vec![copy], vec![source, other], [some, NONE]),
+        // The picks name no group.
+        (vec![copy], vec![10], [some, NONE]),
+        (vec![10, copy], vec![10], [some, NONE]),
+        (vec![copy], vec![], [some, NONE]),
+        // The picks leave out a listed seed.
+        (vec![10, copy], vec![source], [some, NONE]),
+        // The result groups and the picks name different groups.
+        (vec![copy], vec![source], [NONE, some]),
+        // Two groups made the copy.
+        (vec![copy], vec![source], [some, some]),
+    ] {
+        let result = copied_seed(MIRROR, &seeds, &picks, results);
+        assert!(unresolved(&result), "{seeds:?} {picks:?} {results:?}");
+        assert!(unread(&result));
+        assert_eq!(seed_assumption(&result), None);
+    }
+}
+
+#[test]
+fn a_mirror_of_a_fast_pattern_function_part_stays_unresolved() {
+    let result = decode(copied_seed_document(&CopiedSeedSpec {
+        seeds: &[COPIES[0]],
+        picks: &[SOURCES[0]],
+        results: [NONE, NONE],
+        source_function: MIRROR,
+        copy_function: "JMFastPatternFunction",
+    }));
+    assert!(unresolved(&result));
+    assert!(unread(&result));
+}
+
 /// The features that the second mirror of a two-mirror document repeats, or
 /// `None` when that mirror stays unresolved.
 fn second_mirror_seeds(result: &DecodeResult) -> Option<Vec<PickTarget>> {
@@ -721,5 +895,128 @@ fn a_copy_of_a_later_mirror_or_of_another_list_class_is_unread() {
             &listed,
         ));
         assert_eq!(second_mirror_seeds(&result), None);
+    }
+}
+
+/// The features that the seeds of the group name, in stored order.
+fn seed_features(result: &DecodeResult) -> Vec<cadmpeg_ir::design::ids::FeatureId> {
+    let PatternSeeds::Features { features, .. } = &pattern(result).seeds else {
+        panic!("expected feature seeds");
+    };
+    let Picks::Named(picks) = &features.picks else {
+        panic!("expected named seeds");
+    };
+    picks
+        .as_slice()
+        .iter()
+        .map(|pick| match &pick.target {
+            PickTarget::FeatureResult(id) => id.clone(),
+            other => panic!("expected a feature result, found {other:?}"),
+        })
+        .collect()
+}
+
+/// The code of a user-defined pattern group that is read as a seed.
+const SEED_GROUP: &str = "feature.pattern-seed-group-assumed";
+const OCCURRENCES: &str = "feature.pattern-occurrences-assumed";
+
+fn count_of(result: &DecodeResult, code: &str) -> usize {
+    codes(result).iter().filter(|found| *found == code).count()
+}
+
+fn smart_circular(seeds: &[u32], grid: [u32; 2]) -> DecodeResult {
+    decode(crate::test_support::smart_pattern_document(
+        &PatternSpec {
+            frame: &XY,
+            seed: 0,
+            kind: 2,
+            counts: [3, 1],
+            steps: [FRAC_PI_3, 0.0],
+            geometry: &[Member2d::Arc([0.01, 0.02, 0.01, 0.0, TAU])],
+            guid: true,
+        },
+        seeds,
+        grid,
+    ))
+}
+
+#[test]
+fn a_smart_pattern_reads_its_seed_list_and_its_profile() {
+    for seeds in [&[10][..], &[10, 13][..]] {
+        let result = smart_circular(seeds, [3, 1]);
+        let expected: Vec<_> = seeds.iter().map(|id| feature_id(*id)).collect();
+        assert_eq!(seed_features(&result), expected);
+        let PatternLayout::Circular(layout) = &pattern(&result).layout else {
+            panic!("expected a circular pattern");
+        };
+        let Spacing::Pitch {
+            count: Some(Dimension::Literal(count)),
+            pitch: Some(Dimension::Literal(step)),
+        } = &layout.angular.spacing
+        else {
+            panic!("expected a literal pitch");
+        };
+        assert_eq!(*count, 3);
+        assert!(near(step.get(), FRAC_PI_3));
+        let axis = layout.axis.resolved.as_ref().unwrap();
+        assert!(near(axis.origin.get().x, 10.0) && near(axis.origin.get().y, 20.0));
+        assert!(!codes(&result).contains(&"feature.pattern-unread".to_owned()));
+        assert_eq!(count_of(&result, OCCURRENCES), 1);
+        assert_eq!(count_of(&result, SEED_GROUP), 0);
+        let mut ir = result.ir().clone();
+        ir.source = None;
+        assert!(cadmpeg_ir::validate::validate_neutral(&ir).unwrap().is_ok());
+    }
+}
+
+#[test]
+fn a_smart_pattern_without_readable_seeds_stays_unresolved() {
+    for seeds in [&[][..], &[999][..], &[10, 10][..], &[10, 999][..]] {
+        let result = smart_circular(seeds, [3, 1]);
+        assert!(unresolved(&result), "{seeds:?}");
+        assert_eq!(count_of(&result, OCCURRENCES), 0);
+        assert!(codes(&result).contains(&"feature.pattern-unread".to_owned()));
+    }
+}
+
+#[test]
+fn a_fast_mirror_reads_the_members_of_a_listed_user_defined_pattern() {
+    let result = decode(crate::test_support::listed_fast_mirror_document(&[10, 13]));
+    assert_eq!(seed_features(&result), [feature_id(10), feature_id(13)]);
+    assert!(matches!(pattern(&result).layout, PatternLayout::Mirror(_)));
+    assert!(codes(&result).contains(&"feature.mirror-layout-assumed".to_owned()));
+    assert_eq!(count_of(&result, SEED_GROUP), 1);
+}
+
+#[test]
+fn a_fast_mirror_with_an_unlisted_member_stays_unresolved() {
+    let result = decode(crate::test_support::listed_fast_mirror_document(&[10, 999]));
+    assert!(unresolved(&result));
+    assert!(result
+        .report()
+        .losses
+        .iter()
+        .any(|loss| loss.message.contains("function seed list")));
+    assert_eq!(count_of(&result, SEED_GROUP), 0);
+}
+
+#[test]
+fn a_listed_user_defined_pattern_with_an_unlisted_member_is_the_seed_itself() {
+    use crate::test_support::{mirror_of_user_pattern_document, USER_GROUP};
+
+    let result = decode(mirror_of_user_pattern_document(&[USER_GROUP], &[10, 999]));
+    assert_eq!(seed_features(&result), [feature_id(USER_GROUP)]);
+    assert_eq!(count_of(&result, SEED_GROUP), 1);
+    assert!(matches!(pattern(&result).layout, PatternLayout::Mirror(_)));
+}
+
+#[test]
+fn a_seed_that_is_also_a_member_of_a_seed_group_is_one_seed() {
+    use crate::test_support::{mirror_of_user_pattern_document, USER_GROUP};
+
+    for seeds in [[10, USER_GROUP], [USER_GROUP, 10]] {
+        let result = decode(mirror_of_user_pattern_document(&seeds, &[10, 13]));
+        assert_eq!(seed_features(&result), [feature_id(10), feature_id(13)]);
+        assert_eq!(count_of(&result, SEED_GROUP), 1);
     }
 }

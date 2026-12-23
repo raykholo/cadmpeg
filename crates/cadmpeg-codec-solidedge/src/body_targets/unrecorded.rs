@@ -8,7 +8,7 @@ use cadmpeg_ir::design::selection::Picks;
 use cadmpeg_ir::document::CadIr;
 use cadmpeg_ir::report::loss::LossNote;
 
-use super::{effects_after_first, targets_of};
+use super::{creates_body, effects, first_creator, group_seeds, targets_of};
 use crate::features::{feature_id, Listed};
 use crate::loss::SolidEdgeLossCode;
 
@@ -21,16 +21,27 @@ fn unread(targets: &Targets) -> bool {
 /// State the one design body as the target of each active Boolean feature and
 /// hole that has no target yet. The caller has proved one design body in the
 /// final state.
-pub(crate) fn project(listed: &[Listed], ir: &mut CadIr, losses: &mut Vec<LossNote>) {
-    let Some((first, effects)) = effects_after_first(listed) else {
+pub(crate) fn state(listed: &[Listed], ir: &mut CadIr, losses: &mut Vec<LossNote>) {
+    let effects = effects(listed, &group_seeds(listed, ir));
+    let Some(first) = first_creator(listed, &effects)
+        .filter(|index| listed.get(*index).is_some_and(creates_body))
+    else {
         return;
     };
-    if effects.contains(&BodyEffect::Unknown) {
+    if effects
+        .iter()
+        .skip(first + 1)
+        .any(|effect| *effect == BodyEffect::Unknown)
+    {
         return;
     }
+    let constructed = crate::construction_features::active(listed)
+        .next()
+        .map(|entry| entry.object);
     let mut assumed = 0_usize;
     for entry in listed
         .iter()
+        .take_while(|entry| Some(entry.object) != constructed)
         .skip(first + 1)
         .filter(|entry| entry.suppressed == Some(false))
     {

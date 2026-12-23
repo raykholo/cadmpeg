@@ -30,6 +30,7 @@ const EPS_VALUE: f64 = 1e-9;
 
 const EXTRUDE: &str = "JMProtrusionFunction";
 const CUTOUT: &str = "JMCutoutFunction";
+const SHEET_CUTOUT: &str = "JMSheetMetalCutoutFunction";
 const REVOLVE: &str = "JMRevolvedProtrusionFunction";
 
 /// A profile on the XY plane with normal +Z.
@@ -588,7 +589,7 @@ fn a_first_cutout_keeps_its_cut() {
 
 #[test]
 fn consecutive_profiles_share_the_shifted_extent() {
-    for function in [EXTRUDE, CUTOUT] {
+    for function in [EXTRUDE, CUTOUT, SHEET_CUTOUT] {
         for (count, profile_side) in [
             (1, Slot::Double(1.0)),
             (2, Slot::Double(2.0)),
@@ -965,6 +966,43 @@ fn planes_that_cross_in_the_profile_keep_their_stored_order_as_an_assumption() {
 }
 
 #[test]
+fn an_arc_and_a_spline_order_the_planes_with_the_material_they_bound() {
+    // The arc bulges to x = 6 mm and the spline to x = 7.5 mm. The tilted
+    // plane stays above the profile where it meets the root plane beyond the
+    // bulge, and crosses the arc where it meets the root plane at x = 4 mm.
+    const BULGE: [[f64; 2]; 4] = [[0., -0.005], [0.01, -0.005], [0.01, 0.005], [0., 0.005]];
+    const CLAMPED: [(u32, f64); 2] = [(4, 0.), (4, 1.)];
+    let chord = Member2d::Line([0., 0.005, 0., -0.005]);
+    let root = ([0.0, 0.0, 0.0], [0.0, 0.0, 1.0]);
+    let radius = (0.005_f64.powi(2) + 0.006_f64.powi(2)) / 0.012;
+    let half = 0.005_f64.atan2(radius - 0.006);
+    let arc = Member2d::Arc([0.006 - radius, 0., radius, -half, half]);
+    let spline = Member2d::Spline(&BULGE, &CLAMPED);
+    for (curve, meets, assumed) in [
+        (arc, 0.008, false),
+        (arc, 0.004, true),
+        (spline, 0.012, false),
+    ] {
+        let tilted = ([meets, 0.0, 0.0], [0.6, 0.0, 0.8]);
+        let result = decode(crate::test_support::limit_extent_document(
+            CUTOUT,
+            &XY,
+            &[chord, curve],
+            [tilted, root],
+            EndLimits::PLANE,
+            1,
+        ));
+        assert_eq!(
+            codes(&result).contains(&"feature.limit-order-assumed".to_owned()),
+            assumed
+        );
+        if !assumed {
+            assert_eq!(limit_normals(&result), [0.0, 0.6]);
+        }
+    }
+}
+
+#[test]
 fn arcs_and_spline_poles_take_part_in_the_plane_order() {
     // The arc bulges to x = 6 mm and the spline poles lie at x <= 10 mm. The
     // tilted plane is above the root plane where x is less than `meets`, so it
@@ -1255,6 +1293,70 @@ fn external_key_point_keeps_the_stored_vertex_witness() {
     assert_eq!(design_errors(&result), Vec::<String>::new());
 }
 
+/// The text options of an extrusion whose names start with `key-point-`.
+fn key_point_names(result: &DecodeResult) -> Vec<(String, String)> {
+    use cadmpeg_ir::design::options::NativeOption;
+    extrude_of(result)
+        .native_options
+        .iter()
+        .filter(|(key, _)| key.as_str().starts_with("solidedge:key-point-"))
+        .map(|(key, option)| {
+            let NativeOption::Text(Dimension::Literal(text)) = option else {
+                panic!("expected a literal text")
+            };
+            (key.as_str().to_owned(), text.as_str().to_owned())
+        })
+        .collect()
+}
+
+#[test]
+fn a_linked_key_point_names_its_source_document() {
+    let [document, source, own] =
+        crate::test_support::LINK_NAMES.map(std::borrow::ToOwned::to_owned);
+    for side in [2.0, 3.0] {
+        let result = extrusion(
+            EXTRUDE,
+            72.0,
+            side,
+            Slot::LinkedKeyPoint([0.003, 0.004, 0.02]),
+        );
+        assert_eq!(
+            key_point_names(&result),
+            [
+                ("solidedge:key-point-own-occurrence".to_owned(), own.clone()),
+                (
+                    "solidedge:key-point-source-document".to_owned(),
+                    document.clone()
+                ),
+                (
+                    "solidedge:key-point-source-occurrence".to_owned(),
+                    source.clone()
+                ),
+            ]
+        );
+        assert!(codes(&result).contains(&"feature.external-vertex-assumed".to_owned()));
+        assert!(!codes(&result).contains(&"feature.extent-unread".to_owned()));
+        assert_eq!(design_errors(&result), Vec::<String>::new());
+    }
+}
+
+#[test]
+fn a_link_without_names_says_so_and_a_local_vertex_is_no_link() {
+    let external = extrusion(
+        EXTRUDE,
+        72.0,
+        2.0,
+        Slot::ExternalKeyPoint(Some([0.003, 0.004, 0.02])),
+    );
+    assert!(key_point_names(&external).is_empty());
+    assert!(external.report().losses.iter().any(|loss| {
+        loss.code.local_code() == "feature.external-vertex-assumed"
+            && loss.message.contains("source document does not read")
+    }));
+    let local = extrusion(EXTRUDE, 72.0, 2.0, Slot::KeyPoint([0.003, 0.004, 0.02]));
+    assert!(!codes(&local).contains(&"feature.external-vertex-assumed".to_owned()));
+}
+
 #[test]
 fn a_key_point_external_reference_stays_unresolved_without_a_proven_vertex() {
     let result = extrusion(EXTRUDE, 72.0, 2.0, Slot::ExternalKeyPoint(None));
@@ -1414,6 +1516,20 @@ fn the_first_listed_member_sets_the_side_of_an_open_chain() {
 }
 
 #[test]
+fn the_side_is_stated_along_the_curve_that_the_sketch_states_first() {
+    // The members 999 and 1000 meet at their ends. The sketch states 1000
+    // first, against the walk that 999 sets.
+    let members = [
+        Member2d::Line([0., 0., 0.01, 0.]),
+        Member2d::Line([0.01, 0.01, 0.01, 0.]),
+    ];
+    let result = open_cut(999, &members, Slot::Double(1.));
+    let first = &result.ir().design.sketch_entities[0];
+    assert!(first.id.as_str().ends_with("#1000"));
+    assert_eq!(open_side_of(&result).as_deref(), Some("right"));
+}
+
+#[test]
 fn a_first_listed_member_inside_the_chain_is_an_assumption() {
     let members = [
         Member2d::Line([0.01, 0., 0.01, 0.01]),
@@ -1527,6 +1643,16 @@ fn an_elliptical_arc_bounds_the_profile_side_of_the_axis() {
         let result = revolution_of(&[arc], 2.0, Slot::Double(FRAC_PI_2), [0.0; 3]);
         assert!((sweep(revolve_of(&result)) - sign * FRAC_PI_2).abs() <= EPS_VALUE);
     }
+}
+
+#[test]
+fn a_sheet_metal_cutout_of_an_unknown_kind_stays_unresolved() {
+    let result = extrusion(SHEET_CUTOUT, 99.0, 1.0, Slot::Empty);
+    assert!(matches!(
+        result.ir().design.features[0].definition.operation,
+        FeatureOperation::Unresolved { .. }
+    ));
+    assert!(codes(&result).contains(&"feature.extent-unread".to_owned()));
 }
 
 #[test]
@@ -1705,6 +1831,41 @@ fn open_revolution(function: &str, members: &[Member2d], side: Slot) -> DecodeRe
         side,
         &[],
     ))
+}
+
+fn revolve_side(result: &DecodeResult) -> Option<String> {
+    let key = cadmpeg_ir::design::names::CodecName::new(
+        &cadmpeg_ir::codec_id!("solidedge"),
+        "open-profile-side",
+    )
+    .unwrap();
+    match revolve_of(result).native_options.get(&key)? {
+        NativeOption::Text(Dimension::Literal(side)) => Some(side.as_str().to_owned()),
+        other => panic!("expected side text, found {other:?}"),
+    }
+}
+
+#[test]
+fn an_open_revolved_profile_states_its_side_and_stays_open() {
+    for function in [REVOLVE, "JMRevolvedCutoutFunction"] {
+        for (value, side) in [(1.0, "left"), (2.0, "right")] {
+            let result = open_revolution(function, &bar(), Slot::Double(value));
+            assert_eq!(revolve_side(&result).as_deref(), Some(side));
+            assert!(side_losses(&result).is_empty());
+            assert_eq!(result.ir().design.sketch_entities.len(), 1);
+            assert!(design_errors(&result).is_empty());
+        }
+        let mut two = bar();
+        two.push(Member2d::Line([0.02, 0.0, 0.02, 0.01]));
+        let several = open_revolution(function, &two, Slot::Double(1.0));
+        assert_eq!(side_losses(&several), ["feature.open-profile-side-assumed"]);
+        let missing = open_revolution(function, &bar(), Slot::Empty);
+        assert_eq!(revolve_side(&missing), None);
+        assert_eq!(side_losses(&missing), ["feature.open-profile-side-unread"]);
+        let closed = open_revolution(function, &square(), Slot::Double(2.0));
+        assert_eq!(revolve_side(&closed), None);
+        assert!(side_losses(&closed).is_empty());
+    }
 }
 
 const REVOLVES: [&str; 2] = [REVOLVE, "JMRevolvedCutoutFunction"];

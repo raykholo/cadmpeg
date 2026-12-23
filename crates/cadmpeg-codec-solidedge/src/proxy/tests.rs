@@ -161,12 +161,28 @@ fn circular_edge_states_a_circle_without_endpoints() {
 }
 
 #[test]
+fn a_circle_record_ends_after_its_ratio() {
+    let witness = super::edge_witness(&analytic(15)[..97], 16).unwrap();
+    assert_eq!(witness.curves.len(), 1);
+}
+
+#[test]
 fn arc_states_a_circle_and_both_endpoints() {
     let witness = super::edge_witness(&analytic(16), 16).unwrap();
     assert_eq!(witness.curves.len(), 1);
     let endpoints = witness.endpoints.unwrap();
     assert!((endpoints[0].get().x - 15.0).abs() < EPS_MM);
     assert!((endpoints[1].get().y - 25.0).abs() < EPS_MM);
+}
+
+#[test]
+fn an_arc_with_a_start_angle_starts_at_that_angle() {
+    let mut bytes = analytic(16);
+    bytes[97..105].copy_from_slice(&std::f64::consts::FRAC_PI_2.to_le_bytes());
+    bytes[105..113].copy_from_slice(&std::f64::consts::PI.to_le_bytes());
+    let endpoints = super::edge_witness(&bytes, 16).unwrap().endpoints.unwrap();
+    assert!((endpoints[0].get().y - 25.0).abs() < EPS_MM);
+    assert!((endpoints[1].get().x - 5.0).abs() < EPS_MM);
 }
 
 #[test]
@@ -185,6 +201,47 @@ fn cylindrical_face_states_a_cylinder() {
         super::face_witness(&analytic(23)).unwrap().surface,
         Some(cadmpeg_ir::geometry::InlineSurface::Cylinder(_))
     ));
+}
+
+fn face_picks_of(bytes: &[u8]) -> (Vec<cadmpeg_ir::design::selection::Picked>, bool) {
+    let object = crate::psm::Object {
+        id: 7,
+        form: 0,
+        flags: 0,
+        bytes,
+    };
+    let (selection, read) =
+        super::face_selection::<cadmpeg_ir::design::selection::Unordered>(&object);
+    match selection.picks {
+        cadmpeg_ir::design::selection::Picks::Named(picks) => (picks.into_vec(), read),
+        _ => (Vec::new(), read),
+    }
+}
+
+#[test]
+fn each_geometry_record_of_a_face_proxy_is_one_pick() {
+    // Two faces on one cylinder stay two picks.
+    let mut records = analytic(23);
+    records.extend(analytic(23));
+    let proxy = |count, records: &[u8]| crate::test_support::topology_proxy(10, 1, count, records);
+    let (picks, read) = face_picks_of(&proxy(2, &records));
+    assert_eq!(picks.len(), 2);
+    assert!(read);
+    assert!(picks
+        .iter()
+        .all(|pick| pick.native.is_some() && pick.witness.is_some()));
+
+    // A face without a decoded carrier is a pick without geometry.
+    let mut other = analytic(24);
+    other[..6].copy_from_slice(&super::OTHER_FACE_CLASS);
+    records.extend(other);
+    let (picks, read) = face_picks_of(&proxy(3, &records));
+    assert_eq!(picks.len(), 3);
+    assert!(!read);
+    assert_eq!(
+        picks.iter().filter(|pick| pick.witness.is_none()).count(),
+        1
+    );
 }
 
 #[test]

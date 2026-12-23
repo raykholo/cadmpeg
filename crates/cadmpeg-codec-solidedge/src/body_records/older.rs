@@ -3,10 +3,13 @@
 
 use cadmpeg_core::decode::View;
 
-use super::{feature_list, table_end, DesignBody, END, KIND_DESIGN, OWNER_CLASS};
+use super::{
+    identifiers, table_end, DesignBody, Reader, CREATOR_OBJECT, END, KIND_DESIGN, OWNER_CLASS,
+};
 use crate::layout::{
+    part_owner_body_record as record, part_owner_body_tail as tail,
     part_owner_function_end as function_end, part_owner_older_body_ones as ones,
-    part_owner_older_body_record as record, part_owner_older_body_start as start,
+    part_owner_older_body_start as start,
 };
 use crate::psm::{Cluster, TypeTable};
 
@@ -22,48 +25,53 @@ const LAST_FUNCTION: &[u8] = b"JMPartOwnerTransFunction\0";
 /// The design body records of one older owner object. `None` unless at least
 /// one record reads and the records end at [`END`].
 pub(super) fn records(bytes: &[u8]) -> Option<Vec<DesignBody>> {
-    let end = table_end(bytes)?;
-    let first = end.checked_add(start::LEN)?;
-    if bytes.get(end.checked_add(start::PREFIX)?..first)? != start::PREFIX_VALUE {
+    let table_end = table_end(bytes)?;
+    let first = table_end.checked_add(start::LEN)?;
+    if bytes.get(table_end.checked_add(start::PREFIX)?..first)? != start::PREFIX_VALUE {
         return None;
     }
-    let mut at = first;
+    let mut reader = Reader { bytes, at: first };
     let mut design = Vec::new();
-    while View::u32_le_at(bytes, at)? != END {
-        let (body, next) = record_at(bytes, at)?;
-        design.extend(body);
-        at = next;
+    while View::u32_le_at(bytes, reader.at)? != END {
+        body(&mut reader, &mut design)?;
     }
-    (at > first).then_some(design)
+    (reader.at > first).then_some(design)
 }
 
-/// The record at `at`: its design body, if it is one, and the offset after it.
-fn record_at(bytes: &[u8], at: usize) -> Option<(Option<DesignBody>, usize)> {
-    let mut next = at.checked_add(record::LEN)?;
-    let head = bytes.get(at..next)?;
+/// Read the next record and add its body to `bodies`, if it is a design body.
+fn body(reader: &mut Reader<'_>, bodies: &mut Vec<DesignBody>) -> Option<()> {
+    let head = reader.take(record::LEN)?;
+    if head.get(record::ZERO) != Some(&record::ZERO_VALUE) {
+        return None;
+    }
     let design = match (*head.get(record::KIND)?, *head.get(record::MARKER)?) {
         (KIND_DESIGN, MARKER_DESIGN) => true,
         (KIND_CONSTRUCTION, MARKER_CONSTRUCTION) => false,
         _ => return None,
     };
-    let creator = View::u32_le_at(head, record::CREATOR)?;
-    if head.get(record::ZERO) != Some(&record::ZERO_VALUE)
-        || head.get(record::ONE) != Some(&record::ONE_VALUE)
-        || View::u32_le_at(head, record::CREATOR_REPEAT) != Some(creator)
+    let fields = reader.take(tail::LEN)?;
+    let creator = reader.u32()?;
+    if fields.get(tail::CREATOR_FORM) != Some(&CREATOR_OBJECT)
+        || View::u32_le_at(fields, tail::BODY_ID) != Some(creator)
     {
         return None;
     }
     if design {
-        let words = bytes.get(next..next.checked_add(ones::LEN)?)?;
+        let words = reader.take(ones::LEN)?;
         if View::u32_le_at(words, ones::ONE) != Some(ones::ONE_VALUE)
             || View::u32_le_at(words, ones::ONE_REPEAT) != Some(ones::ONE_REPEAT_VALUE)
         {
             return None;
         }
-        next = next.checked_add(ones::LEN)?;
     }
-    let (features, next) = feature_list(bytes, next)?;
-    Some((design.then_some(DesignBody { creator, features }), next))
+    let features = identifiers(reader.counted(4)?)?;
+    if design {
+        bodies.push(DesignBody {
+            creator: Some(creator),
+            features,
+        });
+    }
+    Some(())
 }
 
 /// Whether the document has older feature storage and each part owner ends

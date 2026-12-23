@@ -26,37 +26,49 @@ use crate::psm::Object;
 
 /// The class of a topology proxy.
 pub(crate) const PROXY_CLASS: &str = "CLSID_JMTopologyProxy";
+
 /// Bytes of one `f64`.
 const REAL: usize = 8;
+
 /// The last ten bytes of the geometry class identifier of a topology proxy
 /// (§7.6).
 const GEOMETRY_TAIL: [u8; 10] = [0xce, 0x11, 0x9a, 0x5e, 0x08, 0x00, 0x36, 0x9b, 0x41, 0x02];
+
 /// The first six bytes of the geometry class identifiers of a face (§7.6).
 const PLANE_CLASS: [u8; 6] = [0x76, 0xe3, 0xfe, 0x7c, 0x16, 0x3a];
 const CYLINDER_CLASS: [u8; 6] = [0xbe, 0xda, 0xbe, 0x91, 0x16, 0x3a];
 const OTHER_FACE_CLASS: [u8; 6] = [0xa0, 0x09, 0x1d, 0x96, 0x16, 0x3a];
+
 /// The first six bytes of the geometry class identifier of a spline edge
 /// (§7.6).
 const SPLINE_EDGE_CLASS: [u8; 6] = [0x2e, 0x54, 0xc8, 0x71, 0x16, 0x3a];
 const FACE_CLASSES: [[u8; 6]; 3] = [PLANE_CLASS, CYLINDER_CLASS, OTHER_FACE_CLASS];
+
 /// The entity kind of a proxy that picks a whole body (§7.6).
 const ENTITY_BODY: u8 = 15;
+
 /// The geometry kind byte of a straight edge (§7.6).
 const GEOMETRY_LINE: u8 = 3;
+
 /// Bytes from the geometry kind byte of a straight edge to its start, its
 /// direction and its length (§7.6).
 const LINE_START: usize = 1;
 const LINE_DIRECTION: usize = 25;
 const LINE_LENGTH: usize = 57;
+
 /// The bytes of a geometry class identifier.
 const GEOMETRY_CLASS_BYTES: usize = 16;
+
 /// Bytes from the record count of a proxy to its first geometry class
 /// identifier (§7.6).
 const RECORD_COUNT_BEFORE_CLASS: usize = 9;
+
 /// Bytes of one count.
 const WORD: usize = 4;
+
 /// Bytes of one pole.
 const POLE: usize = 3 * REAL;
+
 /// A stored edge direction has unit length within this distance.
 const EPS_DIRECTION_UNIT: f64 = 1e-6;
 
@@ -174,13 +186,17 @@ pub(crate) fn vertex_point(bytes: &[u8]) -> Option<Vector3> {
     ))
 }
 
+/// The offset of the geometry record of an object whose first geometry class
+/// identifier is the full vertex class.
+pub(crate) fn key_point_record(bytes: &[u8]) -> Option<usize> {
+    let at = geometry_at(bytes)?;
+    geometry_class(bytes, at, [0x72, 0xc7, 0xd4, 0x1d, 0x15, 0x3a])?;
+    Some(at)
+}
+
 /// A limiting vertex with the full vertex geometry class identifier.
 pub(crate) fn key_point(bytes: &[u8]) -> Option<Vector3> {
-    let at = geometry_at(bytes)?;
-    if bytes.get(at.checked_sub(16)?..at.checked_sub(10)?)? != [0x72, 0xc7, 0xd4, 0x1d, 0x15, 0x3a]
-    {
-        return None;
-    }
+    key_point_record(bytes)?;
     vertex_point(bytes)
 }
 
@@ -233,9 +249,7 @@ fn edge_witness(bytes: &[u8], at: usize) -> Option<Witness> {
             [0x16, 0x66, 0x43, 0x6b, 0x16, 0x3a]
         },
     )?;
-    if View::f64_le_at(bytes, at.checked_add(bend_arc::ONE)?)? != 1.0
-        || View::f64_le_at(bytes, at.checked_add(bend_arc::START_ANGLE)?)? != 0.0
-    {
+    if View::f64_le_at(bytes, at.checked_add(bend_arc::ONE)?)? != 1.0 {
         return None;
     }
     let center = vector(bytes, at.checked_add(bend_arc::CENTER)?)?.scale(MM_PER_M);
@@ -250,15 +264,18 @@ fn edge_witness(bytes: &[u8], at: usize) -> Option<Witness> {
     )
     .ok()?;
     let endpoints = if kind == 16 {
+        let start = View::f64_le_at(bytes, at.checked_add(bend_arc::START_ANGLE)?)?;
         let angle = View::f64_le_at(bytes, at.checked_add(bend_arc::END_ANGLE)?)?;
-        if !angle.is_finite() {
+        if !angle.is_finite() || !start.is_finite() {
             return None;
         }
-        let end = add(
-            add(center, radial.scale(angle.cos())),
-            axis.cross(radial).scale(angle.sin()),
-        );
-        Some([point(add(center, radial))?, point(end)?])
+        let at_angle = |angle: f64| {
+            point(add(
+                add(center, radial.scale(angle.cos())),
+                axis.cross(radial).scale(angle.sin()),
+            ))
+        };
+        Some([at_angle(start)?, at_angle(angle)?])
     } else {
         None
     };
@@ -488,7 +505,31 @@ pub(crate) fn edge_selection<O: MemberOrder>(proxy: &Object<'_>) -> (Selection<O
 pub(crate) fn sheet_edges<O: MemberOrder>(
     proxy: &Object<'_>,
 ) -> Result<(Selection<O>, bool), String> {
-    let (selection, stated) = edge_selection(proxy);
+    joined_sheet_edges(std::slice::from_ref(proxy))
+}
+
+/// The edges that several proxies of one flange select, in proxy order, and
+/// whether each record reads. Proxies without a readable record are an error.
+pub(crate) fn joined_sheet_edges<O: MemberOrder>(
+    proxies: &[Object<'_>],
+) -> Result<(Selection<O>, bool), String> {
+    let mut picks: Vec<Picked> = Vec::new();
+    let mut unread = Vec::new();
+    let mut complete = true;
+    for proxy in proxies {
+        let (read, mut other) = edge_picks(proxy);
+        complete &= other.is_empty() && !read.is_empty();
+        for pick in read {
+            if !picks.contains(&pick) {
+                picks.push(pick);
+            }
+        }
+        unread.append(&mut other);
+    }
+    if !picks.is_empty() {
+        picks.append(&mut unread);
+    }
+    let (selection, stated) = selection(picks, complete);
     if matches!(selection.picks, Picks::Named(_)) {
         Ok((selection, stated))
     } else {

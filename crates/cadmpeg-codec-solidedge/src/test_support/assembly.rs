@@ -37,12 +37,16 @@ const AXIAL_FORM: u16 = 6;
 const TANGENT_FORM: u16 = 7;
 const ANGULAR_FORM: u16 = 8;
 const PICK_FORM: u16 = 9;
+
 /// The object identifier of the relation list.
 pub(crate) const RELATIONS: u32 = 2;
+
 /// The object identifier of the references collection.
 pub(crate) const COLLECTION: u32 = 1;
+
 /// Bytes of an occurrence object, the frame included.
 const OCCURRENCE_LEN: usize = 229;
+
 /// The file moniker CLSID in stored byte order.
 const MONIKER_CLSID: [u8; 16] = [0x03, 0x03, 0, 0, 0, 0, 0, 0, 0xc0, 0, 0, 0, 0, 0, 0, 0x46];
 
@@ -1102,6 +1106,7 @@ pub(crate) struct AssemblyPatternSpec<'a> {
 /// The object of the pattern, the first object of its copies and the site.
 pub(crate) const PATTERN_OBJECT: u32 = 30;
 const FIRST_COPY_OBJECT: u32 = 40;
+
 pub(crate) const PATTERN_SITE: u32 = 6;
 
 fn pattern_object_body(spec: &AssemblyPatternSpec<'_>) -> Vec<u8> {

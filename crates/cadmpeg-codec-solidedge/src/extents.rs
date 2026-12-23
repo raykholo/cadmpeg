@@ -7,9 +7,6 @@
 //! does not state, stays unresolved and adds `feature.extent-unread`. Stored
 //! lengths are metres; the design states millimetres.
 
-mod combined;
-mod open_side;
-
 use std::collections::BTreeMap;
 
 use cadmpeg_core::decode::View;
@@ -46,20 +43,32 @@ use crate::layout::{
 use crate::loss::SolidEdgeLossCode;
 use crate::psm::{Cluster, Object, TypeTable};
 
+mod combined;
+
+mod external_vertex;
+
+mod open_side;
+
 /// The class of a feature stored as a part function.
 pub(crate) const PART_CLASS: &str = "CLSID_JMPart";
+
 /// The class of a stored number.
 pub(crate) const DOUBLE_CLASS: &str = "Double Value Object";
+
 /// The class of a stored dimension.
 pub(crate) const DIMENSION_CLASS: &str = "CLSID_JDim";
+
 /// The class of a stored revolve axis.
 const AXIS_CLASS: &str = "CLSID_JMRefAxis";
 
 /// Bytes from the end of a function name to each parameter slot (§6.1).
 pub(crate) const KIND_AFTER_NAME: usize = extent_slots::KIND;
+
 pub(crate) const SIDE_AFTER_NAME: usize = extent_slots::SIDE;
+
 /// The extent kind and side of a hole (§7.2).
 pub(crate) const KIND_AFTER_NAME_HOLE: usize = hole_slots::KIND;
+
 pub(crate) const SIDE_AFTER_NAME_HOLE: usize = hole_slots::SIDE;
 const DEPTH_AFTER_NAME: usize = extent_slots::DEPTH;
 const AXIS_AFTER_NAME: usize = revolve_slots::AXIS;
@@ -67,34 +76,48 @@ const ANGLE_AFTER_NAME: usize = revolve_slots::ANGLE;
 
 /// The extent-kind values (§6.2).
 pub(crate) const KIND_FINITE: f64 = 13.0;
+
 pub(crate) const KIND_THROUGH_NEXT: f64 = 14.0;
 const KIND_FROM_TO: f64 = 15.0;
+
 /// A full turn of a revolved feature.
 const KIND_FULL_TURN: f64 = 17.0;
 const KIND_KEY_POINT: f64 = 72.0;
+
 pub(crate) const KIND_THROUGH_ALL: f64 = 16.0;
+
 /// The side values (§6.2).
 pub(crate) const SIDE_AGAINST: f64 = 1.0;
+
 pub(crate) const SIDE_ALONG: f64 = 2.0;
+
 pub(crate) const SIDE_BOTH: f64 = 3.0;
+
 /// Both sides of an extent that ends at faces or runs through all material.
 const SIDE_BOTH_THROUGH: f64 = 6.0;
 
 /// A stored enumeration value equals its code within this distance.
 pub(crate) const EPS_CODE: f64 = 1e-9;
+
 /// Minimum absolute cosine between a limiting plane normal and the profile normal.
 const EPS_LIMIT_PARALLEL: f64 = 1e-9;
+
 /// Two limiting planes are at least this far apart, in millimetres.
 const EPS_LIMIT_DISTANCE: f64 = 1e-6;
+
 /// A stored axis direction has unit length within this distance.
 const EPS_AXIS_UNIT: f64 = 1e-6;
+
 /// A profile point lies on the axis when its sense value is within this
 /// bound, in square millimetres.
 const EPS_ON_AXIS: f64 = 1e-9;
+
 /// A sweep angle exceeds a full turn by no more than this, in radians.
 const EPS_FULL_TURN: f64 = 1e-9;
+
 /// Millimetres per metre.
 pub(crate) const MM_PER_M: f64 = 1000.0;
+
 /// Bytes of one `f64`.
 const REAL: usize = 8;
 
@@ -325,12 +348,19 @@ fn key_point_limit(
     }
     let proxy_id = slot(&extent, 0, key_point_extent::VERTEX)?;
     let (proxy, class) = named(cluster, types, proxy_id, "limiting vertex")?;
-    if !matches!(class, "CLSID_JMTopologyProxy" | "CLSID_JExtRefObject") {
+    if !matches!(class, "CLSID_JMTopologyProxy" | external_vertex::CLASS) {
         return Err(format!("the limiting vertex object is of class {class}"));
     }
     let point = crate::proxy::key_point(proxy.bytes)
         .and_then(|p| FinitePoint3::new(Point3::new(p.x, p.y, p.z)))
-        .ok_or("the limiting vertex has no finite point of the vertex class")?;
+        .ok_or_else(|| {
+            let reason = "the limiting vertex has no finite point of the vertex class";
+            if class == external_vertex::CLASS {
+                format!("{reason}; the object is a link to another document without a position")
+            } else {
+                reason.to_owned()
+            }
+        })?;
     let pick = Picked {
         target: PickTarget::Native { within: None },
         context: None,
@@ -585,7 +615,7 @@ fn between_planes(
 }
 
 /// The frame of the placed sketch `id`.
-fn sketch_frame(ir: &CadIr, id: &SketchId) -> Option<FrameValue> {
+pub(crate) fn sketch_frame(ir: &CadIr, id: &SketchId) -> Option<FrameValue> {
     let sketch = ir.design.sketches.iter().find(|sketch| &sketch.id == id)?;
     let cadmpeg_ir::design::ops::sketch::SketchPlane::Placed(plane) = &sketch.plane else {
         return None;
@@ -1232,6 +1262,12 @@ pub(crate) fn project(
                     losses.push(SolidEdgeLossCode::FeatureKeyPointPickAssumed.note(
                         format!("feature object {:#x}: the key point limit uses the topology proxy identifier as a native vertex pick; its portable persistent topology reference is not resolved", entry.object)
                     ));
+                    let link = external_vertex::read(cluster, types, &object, end, profiles.len());
+                    if let (Some(link), FeatureOperation::Extrude(extrude)) = (link, &mut operation)
+                    {
+                        losses.push(link.loss(entry.object));
+                        extrude.native_options.extend(link.options());
+                    }
                 }
                 if let (Some(combined), FeatureOperation::Extrude(extrude)) =
                     (&combined, &mut operation)

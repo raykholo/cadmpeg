@@ -7,6 +7,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use cadmpeg_core::decode::View;
 use cadmpeg_ir::design::ops::sketch::PlanarCurve;
 
+use super::ELLIPTICAL_ARC_CLASS;
 use super::{ARC_CLASS, ASSUMED_EMPTY_MEMBER, CIRCLE_CLASS, LINE_CLASS, SPLINE_CLASS, WORD};
 use crate::extents::DIMENSION_CLASS;
 use crate::layout::{profile_2d, profile_2d_current_members as current};
@@ -14,7 +15,9 @@ use crate::psm::{Cluster, Object, TypeTable};
 
 /// Distance in millimetres within which two curve ends are one point.
 pub(crate) const EPS_ENDPOINT: f64 = 1e-6;
-/// The last letters of the class name of every profile item but a dimension.
+
+/// The last letters of the class name of every profile item but a dimension and
+/// an elliptical arc.
 const PROFILE_ITEM_SUFFIX: &str = "2d";
 
 /// The second member table of `list`, whose first table has `first` entries.
@@ -66,11 +69,13 @@ pub(super) fn replacements(
         if listed.contains(&new) {
             break;
         }
-        let names_item = class_of(old)
-            .is_some_and(|class| class == DIMENSION_CLASS || class.ends_with(PROFILE_ITEM_SUFFIX));
+        let names_item = class_of(old).is_some_and(|class| {
+            matches!(class, DIMENSION_CLASS | ELLIPTICAL_ARC_CLASS)
+                || class.ends_with(PROFILE_ITEM_SUFFIX)
+        });
         let names_curve = matches!(
             class_of(new),
-            Some(LINE_CLASS | CIRCLE_CLASS | ARC_CLASS | SPLINE_CLASS)
+            Some(LINE_CLASS | CIRCLE_CLASS | ARC_CLASS | ELLIPTICAL_ARC_CLASS | SPLINE_CLASS)
         );
         if old != ASSUMED_EMPTY_MEMBER && !names_item && names_curve {
             found.insert(index, new);

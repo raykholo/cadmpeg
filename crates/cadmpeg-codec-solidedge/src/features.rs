@@ -3,10 +3,6 @@
 //! projected as one timeline of features that state their operation family
 //! and no operands.
 
-pub(crate) mod part_copy;
-pub(crate) mod part_groups;
-mod unlisted;
-
 use std::collections::{BTreeMap, BTreeSet};
 
 use crate::container::DocStreams;
@@ -26,7 +22,9 @@ use cadmpeg_ir::ids::ProductDefinitionId;
 use cadmpeg_ir::products::Storage;
 use cadmpeg_ir::report::loss::LossNote;
 
+use crate::construction_features::OFFSET_FUNCTION;
 use crate::construction_features::{EXTRUDE_FUNCTION, INTERSECTION_FUNCTION};
+use crate::layout::construction_object;
 use crate::layout::{
     folder_object, function_object, group_feature_object, navigator_prefix, part_owner_bodies,
 };
@@ -34,14 +32,24 @@ use crate::loss::SolidEdgeLossCode;
 use crate::parts_lite::DesignEntries;
 use crate::psm::{Cluster, Object, SpaceMap, TypeTable, SPACE_MAP_STREAM, TYPE_TABLE_STREAM};
 
+pub(crate) mod part_copy;
+
+pub(crate) mod part_groups;
+
+mod unlisted;
+
 /// The class of a feature stored as a part function.
 const PART_CLASS: &str = "CLSID_JMPart";
+
 /// The class of a feature stored as a mirror copy or pattern.
 pub(crate) const GROUP_CLASS: &str = "CLSID_JMGroup";
+
 /// The class of a feature-tree folder.
 const FOLDER_CLASS: &str = "CLSID_JMFeatureGroup";
+
 /// The class of a feature that creates a construction body.
 const CONSTRUCTION_CLASS: &str = "CLSID_JMConstruction";
+
 /// The class of the object that owns the part's features.
 const OWNER_CLASS: &str = "CLSID_JMPartOwner";
 
@@ -50,26 +58,34 @@ const OWNER_CLASS: &str = "CLSID_JMPartOwner";
 const NAVIGATOR_GUID: [u8; 16] = [
     0x50, 0x6D, 0xF6, 0x44, 0xD1, 0x4D, 0xCE, 0x11, 0xBF, 0x4E, 0x08, 0x00, 0x36, 0x01, 0xC7, 0x2A,
 ];
+
 /// The bytes of each constant block of the navigator, before and after the
 /// navigator name.
 const BLOCK_BEFORE_NAME: usize = 147;
 const BLOCK_AFTER_NAME: usize = 68;
+
 /// The navigator name with its length word's count: the name and one zero
 /// byte.
 const NAVIGATOR_NAME: &[u8] = b"JMFeatureNavigatorPartModified\0";
+
 /// The name of the second function record of a navigator, with its zero byte, and
 /// the bytes between the two names without the count word.
 const SOLVER_NAME: &[u8] = b"SEPartSolveFunction\0";
 const BLOCK_BEFORE_SOLVER: usize = 115;
+
 /// The bytes before the section count.
 const WORDS_BEFORE_SECTIONS: usize = 8;
+
 /// The entries that are the three base reference planes.
 const BASE_PLANES: usize = 3;
+
 /// The most sections of a navigator: synchronous, ordered and flat pattern.
 const SECTIONS_MAX: usize = 3;
+
 /// The function of a cutout in a sheet-metal part, which the decoder reads as a
 /// cutout by assumption (§6.1).
 pub(crate) const SHEET_CUTOUT_FUNCTION: &str = "JMSheetMetalCutoutFunction";
+
 /// The function of the feature that holds the synchronous edits.
 const DIRECT_EDIT_FUNCTION: &str = "SEDirectEditFeatureAssocFunc";
 
@@ -103,10 +119,13 @@ pub(crate) struct Listed {
     pub(crate) suppressed: Option<bool>,
 }
 
-/// The state-word bit of a part function that states it suppressed (§4.3).
+/// The state-word bit of a part function or construction that states it
+/// suppressed (§4.3, §12.1).
 const SUPPRESSED_BIT: u32 = 0x10;
+
 /// The stream that names the feature-tree items (§4.3).
 const NAMES_STREAM: &str = "PartsLiteData";
+
 /// The most name code units a name record can state, with its zero.
 const NAME_UNITS_MAX: usize = 256;
 
@@ -817,6 +836,8 @@ fn listed(cluster: &Cluster<'_>, types: &TypeTable, entries: &[u32]) -> Option<V
         let suppressed = match class {
             PART_CLASS => View::u32_le_at(object.bytes, function_object::STATE)
                 .map(|state| state & SUPPRESSED_BIT != 0),
+            CONSTRUCTION_CLASS => View::u32_le_at(object.bytes, construction_object::STATE)
+                .map(|state| state & SUPPRESSED_BIT != 0),
             GROUP_CLASS => View::u32_le_at(object.bytes, group_feature_object::SUPPRESSED)
                 .and_then(|state| match state {
                     0 => Some(false),
@@ -932,6 +953,9 @@ fn operation(kind: &Kind) -> Option<(FeatureOperation, Option<String>)> {
         Kind::Other(class) if class == "CLSID_JProfile" => Some(OperationFamily::Sketch),
         Kind::Function(Some(function)) => function_family(function),
         Kind::Other(class) if class == "ReferencePlaneObject" => Some(OperationFamily::Datum),
+        Kind::Construction(Some(function)) if function == OFFSET_FUNCTION => {
+            Some(OperationFamily::Offset)
+        }
         Kind::Construction(Some(function)) if function == EXTRUDE_FUNCTION => {
             Some(OperationFamily::Extrude)
         }
@@ -945,9 +969,9 @@ fn operation(kind: &Kind) -> Option<(FeatureOperation, Option<String>)> {
         return Some((FeatureOperation::unresolved(family), None));
     }
     let name = match kind {
-        Kind::Function(Some(function)) => function.as_str(),
+        Kind::Function(Some(function)) | Kind::Construction(Some(function)) => function.as_str(),
         Kind::Function(None) => PART_CLASS,
-        Kind::Construction(_) => CONSTRUCTION_CLASS,
+        Kind::Construction(None) => CONSTRUCTION_CLASS,
         Kind::Other(class) => class.as_str(),
         Kind::Group | Kind::Folder(_) | Kind::Unreadable => return None,
     };
@@ -1028,7 +1052,9 @@ fn timeline(
             continue;
         }
         let (operation, unmapped) = operation(&entry.kind)?;
-        if let Some(name) = unmapped.filter(|name| name != "JMPartCopyFunction") {
+        let part_copy =
+            matches!(&entry.kind, Kind::Function(Some(name)) if name == part_copy::FUNCTION);
+        if let Some(name) = unmapped.filter(|_| !part_copy) {
             losses.push(SolidEdgeLossCode::FeatureKindUnknown.note(format!(
                 "feature object {:#x} is of kind {name}, which has no operation family; it is \
                  stated as a native operation",
@@ -1668,28 +1694,36 @@ pub(crate) fn project<'a>(
     crate::sheet_metal::flange::project(&cluster, &types, &listed, ir, losses);
     crate::sheet_metal::hem::project(&cluster, &types, &listed, ir, losses);
     crate::sheet_metal::contour::project(&cluster, &types, &listed, ir, losses);
+    crate::sheet_metal::attached_contour::project(&cluster, &types, &listed, ir, losses);
+    crate::sheet_metal::lofted::project(&cluster, &types, &listed, ir, losses);
     crate::sheet_metal::unfold::project(&cluster, &types, &listed, ir, losses);
     crate::sheet_metal::corner::project(&cluster, &types, &listed, ir, losses);
     crate::lofts::project(&cluster, &types, &listed, ir, losses);
     crate::extents::create_first_body(&listed, ir);
     crate::dressup::project(&cluster, &types, &listed, ir, losses);
     crate::construction_features::project(&cluster, &types, &listed, ir, losses);
+    let records = crate::body_records::body_records(&cluster, &types).unwrap_or_default();
+    crate::construction_features::state_result_bodies(
+        &listed,
+        &records.construction,
+        &stored.keys,
+        ir,
+    );
     crate::reference_planes::project(&cluster, &types, &listed, ir, losses);
     crate::scale::project(&cluster, &types, &listed, &stored.keys, ir, losses);
     crate::patterns::project(&cluster, &types, &listed, ir, losses);
     crate::sketches::name_untyped_profiles(&cluster, &types, &listed, ir);
     if targets_at_end {
         let one_design_body = match design_entries {
-            DesignEntries::Sole => true,
+            DesignEntries::Sole { constructions } => {
+                crate::construction_features::states_each_body(&listed, constructions)
+            }
             DesignEntries::Absent => stored.sole,
             DesignEntries::Unproved => false,
         };
-        if one_design_body {
-            let record = crate::body_records::sole_design_body(&cluster, &types);
-            crate::body_targets::project(&listed, record.as_ref(), ir, losses);
-            if crate::body_records::older::stores_no_record(&cluster, &types) {
-                crate::body_targets::unrecorded::project(&listed, ir, losses);
-            }
+        crate::body_targets::state(&listed, one_design_body, &records.design, ir, losses);
+        if one_design_body && crate::body_records::older::stores_no_record(&cluster, &types) {
+            crate::body_targets::unrecorded::state(&listed, ir, losses);
         }
     }
     let pending = ir

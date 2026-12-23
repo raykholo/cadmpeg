@@ -44,34 +44,44 @@ use crate::proxy::PROXY_CLASS;
 use crate::psm::{Cluster, Object, TypeTable};
 
 pub(crate) mod current_members;
+
 pub(crate) mod loft_guides;
+
 mod pattern_profile;
 
 /// The class of a feature stored as a part function.
 const PART_CLASS: &str = "CLSID_JMPart";
+
 /// The class of a sketch profile.
 const PROFILE_CLASS: &str = "CLSID_JProfile";
+
 /// The class of the profile of a pattern (§5.3).
 const PATTERN_PROFILE_CLASS: &str = "CLSID_JPatternProfile";
+
 /// The class of the member list of a profile.
 const PROFILE_2D_CLASS: &str = "CLSID_JProfile2d";
+
 /// The member classes that are curves, and the class that joins curves.
 const LINE_CLASS: &str = "CLSID_JLine2d";
 const CIRCLE_CLASS: &str = "CLSID_JCircle2d";
 const ARC_CLASS: &str = "CLSID_JArc2d";
 const ELLIPTICAL_ARC_CLASS: &str = "Elliptical Arc Object";
+
 /// Direction of an arc that runs clockwise from its start angle.
 const CLOCKWISE: u8 = 0;
+
 /// Direction of an arc that runs counterclockwise from its start angle.
 const COUNTERCLOCKWISE: u8 = 1;
 const SPLINE_CLASS: &str = "CLSID_JBspCurve2d";
 const KEYPOINT_CLASS: &str = "CLSID_JKeyPoint2d";
+
 /// The class of a hole position of a profile (§7.2), stated as a sketch point.
 pub(crate) const HOLE_2D_CLASS: &str = "CLSID_JHole2d";
 
 /// Bytes from the end of a function name to the profile identifier of the
 /// functions that consume a profile of a sketch (§5.3).
 pub(crate) const PROFILE_AFTER_NAME: usize = extent_slots::PROFILE;
+
 /// The same offset for a hole, a flange and a fast pattern.
 pub(crate) const PROFILE_AFTER_NAME_SHORT: usize = hole_slots::PROFILE;
 
@@ -86,7 +96,7 @@ pub(crate) struct SweepProfiles {
 
 /// The entries of the list whose header starts at `at`, and the offset after
 /// the list. `None` where the stored block is too short to hold the list.
-fn sweep_list(bytes: &[u8], at: usize) -> Option<(Vec<u32>, usize)> {
+pub(crate) fn sweep_list(bytes: &[u8], at: usize) -> Option<(Vec<u32>, usize)> {
     let count = usize::try_from(View::u32_le_at(
         bytes,
         at.checked_add(sweep_list_header::COUNT)?,
@@ -127,31 +137,44 @@ pub(crate) const SWEEP_FUNCTION: &str = "JMMultiSweepProtrusionFunction";
 
 /// The function of a lofted protrusion.
 pub(crate) const LOFT_FUNCTION: &str = "JMLoftedProtrusionFunction";
+
+/// The function of a lofted flange (§15.9).
+pub(crate) const LOFTED_FLANGE_FUNCTION: &str = "JMLoftedFlangeAssocFunc";
+
 /// Bytes between the section profile identifiers of a lofted protrusion
 /// (§5.3). The first section is at [`PROFILE_AFTER_NAME`].
 pub(crate) const LOFT_SECTION_STRIDE: usize = sweep_list_entry::LEN;
+
 /// Bytes from the end of a function name to the guide count of a lofted
 /// protrusion with no section: the count is stored
 /// `LOFT_GUIDE_COUNT_BASE + LOFT_SECTION_STRIDE * n` bytes after the name for
 /// `n` sections (§5.3).
 pub(crate) const LOFT_GUIDE_COUNT_BASE: usize = loft_slots::GUIDE_COUNT;
+
 /// Bytes from the guide count to the first guide profile identifier.
 const LOFT_GUIDE_FIRST: usize = sweep_list_header::LEN - sweep_list_header::COUNT;
 
 /// Millimetres per metre.
 const MM_PER_M: f64 = 1000.0;
+
 /// A stored frame axis has unit length within this distance.
 const EPS_AXIS_UNIT: f64 = 1e-6;
+
 /// The stored axes of a frame have a dot product within this bound.
 const EPS_AXIS_ORTHO: f64 = 1e-6;
+
 /// Bytes of one `f64`.
 const REAL: usize = 8;
+
 /// A member identifier that names no object (§5.1).
 const NO_MEMBER: u32 = 0xFFFF_FFFF;
+
 /// A member identifier that is read as an empty entry (§5.1).
 const ASSUMED_EMPTY_MEMBER: u32 = 0xFFFF_FFFD;
+
 /// Bytes of one member identifier.
 const WORD: usize = 4;
+
 /// Bytes from the last pole of a spline to its knot count (§5.2).
 const SPLINE_KNOT_COUNT: usize = 1;
 
@@ -166,6 +189,7 @@ fn profile_offsets(function: &str) -> &'static [usize] {
         "JMHoleFunction"
         | "JMFlangeFunction"
         | "JMBaseContourFlangeFunction"
+        | "JMContourFlangeFunction"
         | "JMFastPatternFunction" => &[PROFILE_AFTER_NAME_SHORT],
         _ => &[],
     }
@@ -852,6 +876,9 @@ fn profile_words(
                 .collect(),
             None => vec![Err(())],
         };
+    }
+    if function == LOFTED_FLANGE_FUNCTION {
+        return loft_section_words(cluster, types, object, end);
     }
     if function == LOFT_FUNCTION {
         let mut words = loft_section_words(cluster, types, object, end);

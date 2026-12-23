@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 //! Synthetic hem, contour flange, unfold, refold and close-corner documents
-//! (`docs/formats/solidedge.md` §15.4 to §15.7).
+//! (`docs/formats/solidedge.md` §15.4 to §15.8).
 
 use super::{
     feature_with_streams, number_profile_classes, part_body, profile_2d_body, profile_group,
@@ -30,11 +30,14 @@ const KIND_CLASSES: [&str; 18] = [
     "CLSID_JMTopologyProxy",
 ];
 const PROXY_FORM: u16 = 17;
+
 /// The first slot object and the edge proxy of a kind document.
 const SLOT_OBJECT: u32 = 400;
 const PROXY_OBJECT: u32 = 380;
+
 /// Bytes of the slot area after the function name.
 const AREA: usize = 324;
+
 /// Bytes after the function name of the edge and profile slots.
 const OBJECT_AFTER_NAME: usize = 68;
 
@@ -105,6 +108,7 @@ impl Default for BendSpec {
 /// Bytes of a bends proxy and the object offsets of its two groups.
 const BENDS_BYTES: usize = 1410;
 const BENDS_GROUPS: [usize; 2] = [237, 695];
+
 /// Proxy offsets of the number of the bend and of the document identifier.
 const NUMBER_AT: usize = 90;
 const DOCUMENT_AT: usize = 66;
@@ -212,4 +216,75 @@ pub(crate) fn kind_document(
         }
     }
     feature_with_streams(body, extra, &classes, streams)
+}
+
+/// The bytes of a geometry class identifier of a straight edge (§7.6).
+const LINE_CLASS: [u8; 16] = [
+    0x74, 0x0c, 0x54, 0x25, 0x15, 0x3a, 0xce, 0x11, 0x9a, 0x5e, 0x08, 0x00, 0x36, 0x9b, 0x41, 0x02,
+];
+
+/// The body of a proxy that stores one straight-edge record for each edge.
+fn edges_proxy(edges: &[EdgeSpec]) -> Vec<u8> {
+    let mut proxy = vec![0_u8; 104 - 8];
+    for edge in edges {
+        proxy.extend_from_slice(&LINE_CLASS);
+        proxy.push(3);
+        for value in edge
+            .start
+            .iter()
+            .chain(&edge.direction)
+            .chain(&[0.0, edge.length])
+        {
+            proxy.extend_from_slice(&value.to_le_bytes());
+        }
+    }
+    proxy.resize(proxy.len() + 374, 0);
+    proxy
+}
+
+/// The operands of an attached contour flange (§15.8).
+pub(crate) struct AttachedContour<'a> {
+    pub(crate) frame: &'a ProfileFrame,
+    pub(crate) members: &'a [Member2d],
+    /// The edges of the proxy 96 bytes after the function name; no edge leaves
+    /// the slot empty.
+    pub(crate) first: &'a [EdgeSpec],
+    /// The edges of the proxy 740 bytes after the function name.
+    pub(crate) more: &'a [EdgeSpec],
+    pub(crate) slots: &'a [(usize, Slot)],
+}
+
+/// A document with one `JMContourFlangeFunction` feature, object 10.
+pub(crate) fn attached_contour_document(spec: &AttachedContour<'_>) -> Vec<u8> {
+    let mut body = part_body("JMContourFlangeFunction");
+    let end = body.len();
+    body.resize(end + 744, 0);
+    let mut set = |after: usize, id: u32| {
+        body[end + after..end + after + 4].copy_from_slice(&id.to_le_bytes());
+    };
+    let mut extra = profile_group(EXTENT_SET, spec.frame, 1, 200, spec.members);
+    set(68, EXTENT_SET + 1);
+    for (id, after, edges) in [
+        (PROXY_OBJECT, 96, spec.first),
+        (PROXY_OBJECT + 1, 740, spec.more),
+    ] {
+        if edges.is_empty() {
+            continue;
+        }
+        set(after, id);
+        extra.push(Object {
+            id,
+            form: PROXY_FORM,
+            flags: 0,
+            body: edges_proxy(edges),
+        });
+    }
+    for (index, (after, slot)) in spec.slots.iter().enumerate() {
+        let id = SLOT_OBJECT + u32::try_from(index).unwrap();
+        if let Some(object) = slot_object(id, *slot) {
+            set(*after, id);
+            extra.push(object);
+        }
+    }
+    feature_with_streams(body, extra, &KIND_CLASSES, &[])
 }
