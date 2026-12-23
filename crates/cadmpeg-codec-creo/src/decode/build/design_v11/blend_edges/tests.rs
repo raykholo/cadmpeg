@@ -3,11 +3,12 @@ use cadmpeg_core::json;
 use cadmpeg_ir::design::ids::SketchId;
 use cadmpeg_ir::math::Point2;
 use cadmpeg_ir::products::ProductDefinitionKind;
-use cadmpeg_ir::scalar::NonZeroLength;
+use cadmpeg_ir::scalar::{InteriorAngle, NonZeroLength};
 use serde_json::Value;
 
 use super::super::{project, root_definition};
 use super::*;
+use crate::decode::feature_history::draft::schema_operation;
 use crate::decode::operation::{
     Chamfer, Effect, Extrude, ExtrudeExtent, Operand, Profile, Round, Travel,
 };
@@ -17,6 +18,8 @@ use crate::decode::sketch_ids::sketch_entity_id;
 use crate::decode::source_carriers::SourceUnitCarriers;
 use crate::feature::entity::{EntryPayload, FeatureEntityTable, FeatureEntityTableEntry};
 use crate::feature::rows::{AffectedIdKind, FeatureAffectedIds};
+use crate::feature::schema::SchemaClass;
+use crate::test_support::{dim_array, DimSlot};
 
 fn plane(origin: [f64; 3], normal: [f64; 3]) -> Surface {
     Surface::Plane(Plane {
@@ -134,10 +137,9 @@ fn an_equal_chamfer_names_its_two_faces_and_one_distance() {
     assert_eq!(faces(&solid, stated), Some([1, 2]));
     let edges =
         replaced_edges(&solid, &[9], Treatment::Chamfer { distance: None }).expect("one edge");
-    assert!(matches!(
-        chamfer_size(&edges),
-        Some(ChamferSize::Distance(_))
-    ));
+    let sized = chamfer_size(&edges, None).expect("size");
+    assert!(matches!(sized.size, ChamferSize::Distance(_)));
+    assert_eq!(sized.first, [FirstFace::Either]);
 }
 
 #[test]
@@ -146,14 +148,112 @@ fn an_unequal_chamfer_states_both_setbacks() {
     let edges =
         replaced_edges(&solid, &[9], Treatment::Chamfer { distance: None }).expect("one edge");
     assert_eq!(edges.first().map(|edge| edge.faces), Some([1, 2]));
-    let Some(ChamferSize::Distances {
+    let sized = chamfer_size(&edges, None).expect("size");
+    let ChamferSize::Distances {
         first: Some(Dimension::Literal(first)),
         second: Some(Dimension::Literal(second)),
-    }) = chamfer_size(&edges)
+    } = sized.size
     else {
         panic!("two setbacks");
     };
     assert!((first.get() - 1.0).abs() < LINEAR && (second.get() - 2.0).abs() < LINEAR);
+    assert_eq!(sized.first, [FirstFace::One(1)]);
+}
+
+fn distances(first: f64, second: f64) -> ChamferPair {
+    ChamferPair::Distances(
+        [first, second].map(|value| PositiveLength::new(value).expect("distance")),
+    )
+}
+
+fn distance_angle(distance: f64, degrees: f64) -> ChamferPair {
+    ChamferPair::DistanceAngle {
+        distance: PositiveLength::new(distance).expect("distance"),
+        angle: InteriorAngle::new(degrees.to_radians()).expect("angle"),
+    }
+}
+
+/// The size of the chamfer with the setbacks `top` on face 1 and `side` on
+/// face 2 whose rows store `pair`.
+fn sized(top: f64, side: f64, pair: ChamferPair) -> SizedChamfer {
+    let edges = replaced_edges(
+        &chamfered(top, side),
+        &[9],
+        Treatment::Chamfer { distance: None },
+    )
+    .expect("one edge");
+    chamfer_size(&edges, Some(pair)).expect("size")
+}
+
+/// The stored numbers of a size: the first distance, and the second distance or
+/// the angle.
+fn numbers(size: &ChamferSize) -> (f64, f64) {
+    match size {
+        ChamferSize::Distances {
+            first: Some(Dimension::Literal(first)),
+            second: Some(Dimension::Literal(second)),
+        } => (first.get(), second.get()),
+        ChamferSize::DistanceAngle {
+            distance: Some(Dimension::Literal(distance)),
+            angle: Some(Dimension::Literal(angle)),
+        } => (distance.get(), angle.get()),
+        other => panic!("one size: {other:?}"),
+    }
+}
+
+#[test]
+fn two_stored_distances_keep_their_order_and_name_the_face_of_the_first() {
+    // The same volume and area either way: only the faces tell the two apart.
+    for (top, side, first, second, face) in [
+        (1.0, 2.0, 1.0, 2.0, 1),
+        (1.0, 2.0, 2.0, 1.0, 2),
+        (2.0, 1.0, 1.0, 2.0, 2),
+        (2.0, 1.0, 2.0, 1.0, 1),
+    ] {
+        let sized = sized(top, side, distances(first, second));
+        assert!(sized.stored);
+        assert!(matches!(sized.size, ChamferSize::Distances { .. }));
+        assert_eq!(numbers(&sized.size), (first, second));
+        assert_eq!(sized.first, [FirstFace::One(face)]);
+    }
+}
+
+#[test]
+fn a_stored_distance_and_angle_name_the_face_they_are_measured_from() {
+    let other = 2.0 * 30.0_f64.to_radians().tan();
+    for (top, side, face) in [(2.0, other, 1), (other, 2.0, 2)] {
+        let sized = sized(top, side, distance_angle(2.0, 30.0));
+        assert!(sized.stored);
+        assert!(matches!(sized.size, ChamferSize::DistanceAngle { .. }));
+        assert_eq!(numbers(&sized.size), (2.0, 30.0_f64.to_radians()));
+        assert_eq!(sized.first, [FirstFace::One(face)]);
+    }
+}
+
+#[test]
+fn a_stored_pair_that_is_the_same_from_both_faces_names_no_first_face() {
+    for pair in [distances(1.0, 1.0), distance_angle(1.0, 45.0)] {
+        let sized = sized(1.0, 1.0, pair);
+        assert!(sized.stored);
+        assert_eq!(sized.first, [FirstFace::Either]);
+        assert_eq!(sized.sides(), "");
+    }
+}
+
+#[test]
+fn a_stored_pair_that_the_faces_do_not_show_leaves_the_measured_setbacks() {
+    for pair in [
+        distances(1.0, 3.0),
+        distance_angle(2.0, 30.0),
+        // The angle from the other face.
+        distance_angle(1.0, 30.0),
+    ] {
+        let sized = sized(1.0, 2.0, pair);
+        assert!(!sized.stored);
+        let (first, second) = numbers(&sized.size);
+        assert!((first - 1.0).abs() < LINEAR && (second - 2.0).abs() < LINEAR);
+        assert_eq!(sized.first, [FirstFace::One(1)]);
+    }
 }
 
 #[test]
@@ -469,18 +569,170 @@ fn a_decoded_round_names_its_edge_only_where_every_listed_face_borders_it() {
     assert_eq!(inferred(&losses), None);
 }
 
+/// The operation of blend 50 that a file states with these `dim_array`
+/// elements after its prototype, the radius 3 of another feature.
+fn stored_blend(class: SchemaClass, elements: &[&[u8]]) -> Operation {
+    const PROTOTYPE: &[u8] =
+        b"\xe3\xe0\x01type\0\x08\xe0\x01dim_type\0\x03\xe0\x01feat_id\0\x11\xe0\x01attr_arr\0\xf8\0\xe0\0dim_dat_ptr\0\xe3\xe0\x02value\0\x2f\x08\0";
+    let mut slots = vec![DimSlot::Prototype(PROTOTYPE)];
+    slots.extend(elements.iter().map(|element| DimSlot::Later(element)));
+    let (array, _) = dim_array(b"", &slots);
+    let scan = crate::container::scan_bytes_ok(crate::test_support::build_prt(
+        "c",
+        &[("FullMData", array)],
+    ));
+    assert_eq!(scan.features.dimensions.len(), slots.len());
+    crate::decode::with_service_context(|ctx| {
+        schema_operation(
+            ctx,
+            &scan,
+            &CadIr::empty(),
+            &SourceUnitCarriers::default(),
+            50,
+            Some(class),
+            "",
+        )
+    })
+    .expect("operation")
+}
+
+/// The wire form of blend 50, decoded with `solid` as the finished body, and
+/// the note on its edge.
+fn stated(solid: &Solid, blend: Operation) -> (Value, String) {
+    let (ir, losses) = decoded(solid, blend, &[1, 2, 3, 4]);
+    let feature = ir
+        .design
+        .features
+        .iter()
+        .find(|feature| feature.id.as_str() == "creo:model:feature#50")
+        .expect("blend feature");
+    let wire = serde_json::to_string(&feature.definition.operation).expect("operation");
+    let note = inferred(&losses).expect("inferred edge").to_owned();
+    (serde_json::from_str(&wire).expect("wire form"), note)
+}
+
+/// Asserts that the set selects the one edge between the walls of section
+/// entities 21 and 22 of extrusion 10.
+fn assert_edge_between_the_walls(set: &Value) {
+    let picks = set["edges"]["picks"]["value"].as_array().expect("picks");
+    assert_eq!(picks.len(), 1);
+    assert_eq!(set["edges"]["at"]["kind"], "input");
+    assert_eq!(picks[0]["target"]["value"]["kind"], "bounded");
+    let faces = picks[0]["target"]["value"]["value"]["faces"]
+        .as_array()
+        .expect("faces");
+    let walls = faces
+        .iter()
+        .map(|face| {
+            let face = &face["value"];
+            assert_eq!(face["feature"], "creo:model:feature#10");
+            assert_eq!(face["role"]["kind"], "side");
+            face["generator"]["value"].as_str().expect("section entity")
+        })
+        .collect::<BTreeSet<_>>();
+    assert_eq!(
+        walls,
+        BTreeSet::from([
+            "creo:featdefs:sketch_entity#10:21",
+            "creo:featdefs:sketch_entity#10:22",
+        ])
+    );
+}
+
+/// A bare `dim_array` element of feature 50.
+const RADIUS_2: &[u8] = b"\xe3\x08\x03\x32\xe3\x2f\0\0";
+const DISTANCE_1: &[u8] = b"\xe3\x08\x09\x32\xe3\x0f";
+const DISTANCE_2: &[u8] = b"\xe3\x08\x09\x32\xe3\x2f\0\0";
+const ANGLE_30: &[u8] = b"\xe3\x08\x15\x32\xe3\x2f\x3e\0";
+
 #[test]
-fn a_decoded_chamfer_says_that_unequal_setbacks_have_no_known_order() {
+fn a_round_goes_from_its_stored_radius_to_a_stated_step() {
+    let blend = stored_blend(SchemaClass::Round, &[RADIUS_2]);
+    let (wire, _) = stated(&rounded(), blend);
+    assert_eq!(wire["kind"], "fillet");
+    let set = &wire["value"]["sets"][0];
+    assert_eq!(set["section"]["size"]["kind"], "radius");
+    assert_eq!(set["section"]["size"]["value"]["value"], 2.0);
+    assert_edge_between_the_walls(set);
+}
+
+#[test]
+fn a_chamfer_goes_from_its_stored_values_to_a_stated_step() {
+    let other = 2.0 * 30.0_f64.to_radians().tan();
+    for (elements, top, side, size, face) in [
+        (
+            &[DISTANCE_1][..],
+            1.0,
+            1.0,
+            json!({"kind": "distance", "value": {"kind": "literal", "value": 1.0}}),
+            None,
+        ),
+        (
+            &[DISTANCE_1, DISTANCE_2][..],
+            1.0,
+            2.0,
+            json!({"kind": "distances", "value": {
+                "first": {"kind": "literal", "value": 1.0},
+                "second": {"kind": "literal", "value": 2.0}}}),
+            Some(1),
+        ),
+        (
+            &[DISTANCE_1, DISTANCE_2][..],
+            2.0,
+            1.0,
+            json!({"kind": "distances", "value": {
+                "first": {"kind": "literal", "value": 1.0},
+                "second": {"kind": "literal", "value": 2.0}}}),
+            Some(2),
+        ),
+        (
+            &[DISTANCE_2, ANGLE_30][..],
+            2.0,
+            other,
+            json!({"kind": "distance_angle", "value": {
+                "distance": {"kind": "literal", "value": 2.0},
+                "angle": {"kind": "literal", "value": 30.0_f64.to_radians()}}}),
+            Some(1),
+        ),
+        (
+            &[DISTANCE_2, ANGLE_30][..],
+            other,
+            2.0,
+            json!({"kind": "distance_angle", "value": {
+                "distance": {"kind": "literal", "value": 2.0},
+                "angle": {"kind": "literal", "value": 30.0_f64.to_radians()}}}),
+            Some(2),
+        ),
+    ] {
+        let blend = stored_blend(SchemaClass::Chamfer, elements);
+        let (wire, note) = stated(&chamfered(top, side), blend);
+        assert_eq!(wire["kind"], "chamfer");
+        let set = &wire["value"]["sets"][0];
+        assert_eq!(set["size"], size);
+        assert_edge_between_the_walls(set);
+        match face {
+            Some(face) => assert!(
+                note.ends_with(&format!("creo:visibgeom:face#{face}")),
+                "{note}"
+            ),
+            None => assert!(!note.contains(FACE), "{note}"),
+        }
+    }
+}
+
+#[test]
+fn a_chamfer_with_no_stored_pair_states_its_setbacks_and_the_face_of_the_smaller() {
     let chamfer = || {
         Operation::Chamfer(Chamfer {
             edges: Operand::Unread,
             distance: None,
             distance_from_dimension: false,
+            pair: None,
         })
     };
-    for (top, side, unordered) in [(1.0, 2.0, true), (1.0, 1.0, false)] {
-        let (_, losses) = decoded(&chamfered(top, side), chamfer(), &[1, 2, 3, 4]);
-        let note = inferred(&losses).expect("inferred edge");
-        assert_eq!(note.contains("order"), unordered, "{note}");
+    for (top, side, unequal) in [(1.0, 2.0, true), (1.0, 1.0, false)] {
+        let (_, note) = stated(&chamfered(top, side), chamfer());
+        assert_eq!(note.contains("the smaller first"), unequal, "{note}");
+        assert_eq!(note.contains("creo:visibgeom:face#1"), unequal, "{note}");
     }
 }

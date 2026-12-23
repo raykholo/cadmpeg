@@ -181,6 +181,42 @@ pub(crate) fn chamfer_distance(
     PositiveReal::new(row.value?)
 }
 
+/// The two values that the dimension rows of a chamfer state, in row order.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub(crate) enum ChamferRowPair {
+    Distances([PositiveReal; 2]),
+    DistanceAngle {
+        distance: PositiveReal,
+        degrees: PositiveReal,
+    },
+}
+
+/// The two values that the dimension rows state for chamfer `feature_id`: its
+/// only rows are two distance rows, or a distance row and then an angular row,
+/// each with a positive value.
+pub(crate) fn chamfer_pair(
+    dimensions: &[ModelDimension],
+    feature_id: u32,
+) -> Option<ChamferRowPair> {
+    let mut owned = dimensions
+        .iter()
+        .filter(|row| row.feature_id == Some(feature_id));
+    let (first, second) = (owned.next()?, owned.next()?);
+    if owned.next().is_some() || first.dim_type != CHAMFER_DISTANCE_DIMENSION_KIND {
+        return None;
+    }
+    let distance = PositiveReal::new(first.value?)?;
+    let other = PositiveReal::new(second.value?)?;
+    match second.dim_type {
+        CHAMFER_DISTANCE_DIMENSION_KIND => Some(ChamferRowPair::Distances([distance, other])),
+        ANGULAR_DIMENSION_TYPE => Some(ChamferRowPair::DistanceAngle {
+            distance,
+            degrees: other,
+        }),
+        _ => None,
+    }
+}
+
 /// Read the unique feature-owned shell wall dimension of kind 209.
 pub(crate) fn shell_thickness(
     dimensions: &[ModelDimension],
