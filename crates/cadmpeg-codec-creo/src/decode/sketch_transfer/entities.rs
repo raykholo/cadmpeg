@@ -2,7 +2,8 @@
 //! Section sketch entity emission and placed section curves.
 
 use super::super::feature_history::link::{
-    section_entity_is_generated_profile, section_generated_profile_surface_kinds,
+    section_entity_generates_path_face, section_entity_is_generated_profile,
+    section_generated_profile_surface_kinds,
 };
 use super::super::native::annotate;
 use super::super::sketch::geometry::{saved_profile_chains, saved_section_entity_geometry};
@@ -666,7 +667,13 @@ pub(super) fn transfer_section_entities(
             continue;
         }
         let generated = external_id.is_some_and(|external_id| {
-            section_generated_profile_surface_kinds(&geometry).is_some_and(|expected_kinds| {
+            section_entity_generates_path_face(
+                &scan.features.rows,
+                definition.identity.owner_feature_id(),
+                external_id,
+                &scan.features.entity_tables,
+                &scan.surfaces.rows,
+            ) || section_generated_profile_surface_kinds(&geometry).is_some_and(|expected_kinds| {
                 section_entity_is_generated_profile(
                     complete_segment_table,
                     definition.identity.owner_feature_id(),
