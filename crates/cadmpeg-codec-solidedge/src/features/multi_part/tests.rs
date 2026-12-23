@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 #![allow(clippy::unwrap_used)]
 
-use super::{pair, profile, read, EmbeddedKey, KEY_PROFILE};
+use super::read;
 use crate::test_support::multi_part::{multi_part_body, EMBEDDED_FEATURE};
 
 /// The object of `body` with its frame.
@@ -16,25 +16,10 @@ fn the_items_name_the_occurrences_and_the_embedded_feature() {
     let bytes = object(multi_part_body(&[20, 21], &[(4, 110), (2, 102)]));
     let stored = read(&bytes).unwrap();
     assert_eq!(stored.occurrences, [20, 21]);
-    assert_eq!(
-        stored.embedded,
-        [EmbeddedKey {
-            engine: 101,
-            feature: EMBEDDED_FEATURE
-        }]
-    );
+    assert_eq!(stored.embedded, [EMBEDDED_FEATURE]);
     assert!(stored.other.is_empty());
     assert_eq!(stored.pairs, [(4, 110), (2, 102)]);
     assert_eq!(stored.name.as_deref(), Some("Cut 1"));
-    assert_eq!(profile(&bytes), Some(102));
-}
-
-#[test]
-fn a_repeated_pair_key_names_no_object() {
-    let bytes = object(multi_part_body(&[20], &[(2, 102), (2, 103)]));
-    assert!(pair(&read(&bytes).unwrap(), KEY_PROFILE).is_err());
-    assert_eq!(pair(&read(&bytes).unwrap(), 4), Ok(None));
-    assert_eq!(profile(&bytes), None);
 }
 
 #[test]

@@ -662,22 +662,20 @@ pub(crate) fn assembly_document_with_relation_classes(
     ))
 }
 
-/// As [`assembly_document`], with the objects `extra` and the streams
-/// `streams`. The form of an extra object is the place of its class in
-/// `classes`.
+/// As [`assembly_document`], with the objects `extra`. The form of an extra
+/// object is the place of its class in `classes`.
 pub(crate) fn assembly_document_with_objects(
     occurrences: &[OccurrenceSpec],
     sites: &[SiteSpec<'_>],
     classes: &[&str],
     mut extra: Vec<Object>,
-    streams: Vec<(String, Vec<u8>)>,
 ) -> Vec<u8> {
     let base = u16::try_from(ASSEMBLY_CLASSES.len()).unwrap();
     for object in &mut extra {
         object.form += base;
     }
     let ids: Vec<u32> = occurrences.iter().map(|spec| spec.id).collect();
-    let mut files = assembly_streams_with_classes(
+    document_of(&assembly_streams_with_classes(
         &ids,
         occurrences,
         sites,
@@ -685,9 +683,7 @@ pub(crate) fn assembly_document_with_objects(
         extra,
         None,
         &[&ASSEMBLY_CLASSES[..], classes].concat(),
-    );
-    files.extend(streams);
-    document_of(&files)
+    ))
 }
 
 pub(crate) fn assembly_document_unprefixed(
@@ -954,116 +950,6 @@ pub(crate) fn assembly_with_embedded_document(
         streams
             .into_iter()
             .filter_map(|(path, bytes)| Some((format!("JSite{embedded}/{path}"), bytes?))),
-    );
-    document_of(&files)
-}
-
-/// An assembly of the one occurrence `occurrence` whose site `embedded`
-/// embeds a document with the body copy `part`, linked by an embassy table,
-/// and the primary partition `partition`. A multi-part feature selects the
-/// occurrence where `selected` is set.
-pub(crate) fn assembly_with_embassy_copy(
-    occurrence: &OccurrenceSpec,
-    embedded: u32,
-    part_id: u32,
-    selected: bool,
-    partition: Vec<u8>,
-) -> Vec<u8> {
-    use crate::layout::{embassy_placement, weld_part_tail};
-
-    const EMBASSY: u32 = 30;
-    const TABLE: u32 = 31;
-    let mut classes = ASSEMBLY_CLASSES.to_vec();
-    let engine_form = u16::try_from(classes.len()).unwrap();
-    classes.extend(["CLSID_JReferenceEngine", "CLSID_JAsmMultiPartFeature"]);
-    let mut extra = vec![Object {
-        id: ENGINE,
-        form: engine_form,
-        flags: 0,
-        body: embedded.to_le_bytes().to_vec(),
-    }];
-    if selected {
-        extra.push(Object {
-            id: ENGINE + 1,
-            form: engine_form + 1,
-            flags: 0,
-            body: super::multi_part::multi_part_body(&[occurrence.id], &[]),
-        });
-    }
-    let sites = [occurrence.site, embedded].map(|id| SiteSpec {
-        id,
-        links: (id != embedded).then_some(["C:\\A\\PART.PAR", "PART.PAR"]),
-        long: [None, None],
-    });
-    let mut files = assembly_streams_with_classes(
-        &[occurrence.id],
-        std::slice::from_ref(occurrence),
-        &sites,
-        None,
-        extra,
-        None,
-        &classes,
-    );
-
-    let mut part = super::part_body("JMWeldMPartAssocFunction");
-    part.resize(part.len() + weld_part_tail::REFERENCE, 0);
-    part.extend_from_slice(&EMBASSY.to_le_bytes());
-    // Offsets of an embassy object count its 8-byte frame.
-    let mut embassy = vec![0_u8; embassy_placement::UNIT];
-    put_reals(
-        &mut embassy,
-        embassy_placement::ROTATION - 8,
-        &occurrence.rotation,
-    );
-    put_reals(
-        &mut embassy,
-        embassy_placement::TRANSLATION - 8,
-        &occurrence.translation,
-    );
-    put_reals(&mut embassy, embassy_placement::UNIT - 8, &[1.0]);
-    let mut table = vec![0_u8; 6];
-    table.extend(1_u32.to_le_bytes());
-    table.push(0);
-    table.extend(EMBASSY.to_le_bytes());
-    table.push(0x10);
-    table.extend(occurrence.id.to_le_bytes());
-    let mut objects = vec![
-        Object {
-            id: part_id,
-            form: 0,
-            flags: 0,
-            body: part,
-        },
-        Object {
-            id: EMBASSY,
-            form: 1,
-            flags: 0,
-            body: embassy,
-        },
-        Object {
-            id: TABLE,
-            form: 1,
-            flags: 0,
-            body: table,
-        },
-    ];
-    objects.sort_by_key(|object| object.id);
-    let (cluster, map) = cluster_and_map(&objects);
-    let streams = [
-        ("PSMroots", Vec::new()),
-        ("JSitesList", Vec::new()),
-        ("PSMcluster0", cluster),
-        ("PSMspacemap/0x00000000", map),
-        (
-            "PSMtypetable",
-            type_table(&["CLSID_JMPart", "CLSID_JMembassy"], &[]),
-        ),
-        ("PARASOLID/STREAM0.P_B", partition),
-    ];
-    files.extend(
-        streams
-            .into_iter()
-            .map(|(path, bytes)| (format!("JSite{embedded}/{path}"), bytes)),
     );
     document_of(&files)
 }

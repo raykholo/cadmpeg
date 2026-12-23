@@ -3,8 +3,7 @@
 //! projected as one timeline of features that state their operation family
 //! and no operands.
 
-mod assembly_copy;
-pub(crate) mod multi_part;
+mod multi_part;
 pub(crate) mod part_copy;
 pub(crate) mod part_groups;
 mod unlisted;
@@ -23,7 +22,6 @@ use cadmpeg_ir::design::names::CodecName;
 use cadmpeg_ir::design::options::NativeOption;
 use cadmpeg_ir::design::refs::{Member, Position};
 use cadmpeg_ir::design::scope::DesignScope;
-use cadmpeg_ir::design::selection::Picks;
 use cadmpeg_ir::document::CadIr;
 use cadmpeg_ir::ids::ProductDefinitionId;
 use cadmpeg_ir::products::Storage;
@@ -1321,7 +1319,6 @@ fn assembly_copies(
         .iter()
         .map(|entry| (feature_id(entry.object), entry.object))
         .collect::<BTreeMap<_, _>>();
-    let mut made = assembly_copy::made(ir);
     for feature in &mut features {
         let Some(object) = objects.get(&feature.id).and_then(|&id| cluster.object(id)) else {
             continue;
@@ -1336,38 +1333,18 @@ fn assembly_copies(
             continue;
         };
         feature.name = Some(name);
-        let links = [
-            ("copy-reference-object", reference),
-            ("mirror-plane-object", plane),
-        ]
-        .into_iter()
-        .filter_map(|(key, value)| {
-            Some((
-                CodecName::new(&cadmpeg_ir::codec_id!("solidedge"), key)?,
-                NativeOption::Integer(Dimension::Literal(i64::from(value))),
-            ))
-        });
-        match assembly_copy::mirror(cluster, types, object.bytes, ir, &mut made) {
-            Ok(mut read) => {
-                if matches!(read.mirror.seeds.picks, Picks::Unread) {
-                    read.mirror.native_options.extend(links);
-                    feature.unstated = Some(cadmpeg_ir::topology::Unstated::Members);
-                }
-                feature.definition.operation =
-                    FeatureOperation::MirrorComponents(Box::new(read.mirror));
-                losses.extend(read.losses);
-                continue;
-            }
-            Err(reason) => {
-                losses.push(SolidEdgeLossCode::AssemblyCopyOperandsPending.note(format!(
-                    "assembly copy object {:#x} retains native object links: {reason}",
-                    object.id
-                )));
-            }
-        }
         if let FeatureOperation::Native { native_options, .. } = &mut feature.definition.operation {
-            native_options.extend(assembly_copy::pair_options(object.bytes));
-            native_options.extend(links);
+            for (key, value) in [
+                ("copy-reference-object", reference),
+                ("mirror-plane-object", plane),
+            ] {
+                if let Some(key) = CodecName::new(&cadmpeg_ir::codec_id!("solidedge"), key) {
+                    native_options.insert(
+                        key,
+                        NativeOption::Integer(Dimension::Literal(i64::from(value))),
+                    );
+                }
+            }
         }
     }
     state_group(
@@ -1376,6 +1353,7 @@ fn assembly_copies(
         definition,
         ir,
     );
+    losses.push(SolidEdgeLossCode::AssemblyCopyOperandsPending.note("assembly copy definitions retain native object links; source selection and reversal are not decoded"));
 }
 
 /// State `features` as one group with no order in the design of `definition`.
@@ -1548,12 +1526,7 @@ pub(crate) fn project<'a>(
         }
         Navigator::Absent => {
             assembly_copies(&cluster, &types, definition, ir, losses);
-            let source = multi_part::Source {
-                snapshot,
-                cluster: &cluster,
-                types: &types,
-            };
-            multi_part::project(ctx, &source, definition, ir, losses)?;
+            multi_part::project(ctx, &cluster, &types, definition, ir, losses)?;
             if has_feature_objects(&cluster, &types) {
                 losses.push(SolidEdgeLossCode::FeatureNavigatorAbsent.note(
                     "the document has feature objects and no part feature navigator; the feature \

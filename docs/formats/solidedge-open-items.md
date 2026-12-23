@@ -225,21 +225,13 @@ references to sheet rank and tab position. Compare the collection header
 across view-section counts. Change each sheet property separately to assign
 the opaque prefix and name-extension fields.
 
-### DR-1100. Assembly mirror orientation and copies of another document
+### DR-1100. Associative assembly mirror seed and reversal
 
-**Question.** Where does a document store the orientation that the user selects for a mirrored component, how does an associative assembly mirror store its seeds, and how does a copy of another document place its copies?
+**Question.** Which objects store the seed selection and local reversal of an associative assembly mirror, and does an assembly mirror use the assembly copy definition?
 
-**Known.** A mirrored occurrence stores a proper rotation and translation. Its group stores the copy identifier at offset 17 (§9.15). A `CLSID_JAssemblyCopyFeature` pairs each source with its copy and names its base plane (§9.16). The decoder derives the reversed axis from the two stored placements. A copy can also have a placement that no reversal of one axis gives. A copy of another document names source identifiers of that document, a mirror plane and a coordinate system (DR-4521). The fields of `CLSID_JExtRefObject` and the words at `T` + 20 and `T` + 24 are open.
+**Known.** A mirrored occurrence stores a proper rotation and translation. Its group stores the copy identifier at offset 17 (§9.15). An assembly mirror copy definition is a `CLSID_JAssemblyCopyFeature`. After its counted UTF-16LE name, the word at relative offset 4 links to `CLSID_JAssemblyCopyReference`; the word at relative offset 8 links to its `JAsmRefPlane` (§9.16). The plane link changes with the selected plane.
 
-**Need.** Mirror one component four times and change only the selected orientation. Compare the definition and the `CLSID_JExtRefObject` objects. Then move one copy and compare again. Mirror across a user plane that is parallel to a base plane. Retain an assembly mirror feature through save and reopen and change only its seed selection. Save a copy of another document with and without a mirror plane, and at two coordinate systems.
-
-### DR-4521. Mirror plane and coordinate system of a copy of another document
-
-**Question.** In which frame does a copy of the occurrences of another document apply its mirror plane, and what does the definition store when the copy is not mirrored?
-
-**Known.** A `CLSID_JAssemblyCopyFeature` of kind `2` names a `CLSID_JAssemblyCopyReference`, a base plane and a `CLSID_JMCoordinateSystem` (§9.16). The decoder assumes that the plane mirrors the source placements in the frame of the assembly. No field that states this frame is known. The layout of the `CLSID_JMCoordinateSystem` object is open. A coordinate system that is not at the assembly origin can move or turn the plane.
-
-**Need.** Save a copy of another document at the base coordinate system with a mirror plane. Change only the plane to none, then only the coordinate system to one that is moved and turned. Compare the definitions, the coordinate system objects and the copy placements with the source placements.
+**Need.** Retain an assembly mirror feature through save and reopen. Change only its seed selection, then only its reversal control. Compare the definition and reference objects. Compare an assembly mirror feature with an assembly mirror copy of the same source. Read both `AssemblyCopies.CountEx` and `AssemblyMirrors.Count` on reopen.
 
 ### DR-1034. Flange constants and options
 
@@ -369,9 +361,9 @@ fields. Use separate views with repeated geometry to compare ownership routes.
 
 **Question.** Which bodies does an occurrence show after an assembly feature operates on it?
 
-**Known.** Section 9.17 states the embedded document, its body copies and the two links from a copy to its occurrence. Each copy has a cutout feature after it in the embedded document. An occurrence that a cutout selects shows its copy, and one that it does not select shows the body of its document and has no copy (§9.19). A saved copy can have the same vertices as the body of the referenced document. The decoder reads every linked copy as a body that its occurrence shows, and charges `assembly.instance-body-assumed` for a copy that no multi-part feature selects and for one of several copies.
+**Known.** Section 9.17 states the embedded document, its body copies and the links from a copy to its occurrence. Each copy has a cutout feature after it in the embedded document. A saved copy can have the same vertices as the body of the referenced document. The decoder reads the copy as the body that the occurrence shows and charges `assembly.instance-body-assumed`. It states the participants of the assembly feature (§9.19) and does not use them to select the copies. It does not read the saved status of the feature.
 
-**Need.** Save an assembly with one cutout through two parts, then a copy with the cutout suppressed. Save again after one part file changes. Cut one body of a part with two bodies and list the copies. Repeat with a second kind of assembly feature.
+**Need.** Save an assembly of two occurrences with one cutout through both parts, then a copy with the cutout suppressed and a copy with only one part selected. Save each again after one part file changes. Export each save, and compare the exported solids with the primary partition of the embedded document, its delta stream and the status fields of the assembly feature.
 
 ### DR-3806. Reference-plane parent constraints
 
@@ -550,8 +542,8 @@ Compare the slots, the proxy records and the construction bodies.
 
 ### DR-4491. Multi-part feature operands
 
-**Question.** Which other operand keys and functions does a multi-part feature have, and where is its suppressed state?
+**Question.** What does each operand key of a multi-part feature name, which functions can its embedded feature have, and where is its suppressed state?
 
-**Known.** §9.19 gives the items, the operand pairs and the link to the feature of the embedded document. Keys `2`, `4`, `5` and `17` name the profile, the extent kind, the side and the profile side of an extruded cutout through all material. The key of a finite depth, of a limit and of other options is not established. The function names and slots of an assembly hole and of a revolved cutout are not established. The first word of the fourth key part and the bytes after the feature name are open. The `References` items are the selected occurrences (§9.19).
+**Known.** §9.19 gives the items and the operand pairs. The `References` items are the selected occurrences. One item names the feature of the embedded document. The meaning of the pair keys is not read. The first word of the fourth key part and the bytes after the feature name are open.
 
-**Need.** Save an assembly cutout through two parts with a finite depth. Change only its depth, then only its extent kind, then only its side, and compare the pairs with the slots of the embedded feature. Suppress the feature and compare the objects of both documents. Add a part that is in a subassembly and compare its item. Repeat with an assembly hole and an assembly revolved cutout.
+**Need.** Save an assembly cutout through two parts with a finite depth. Change only its depth, then only its extent kind, then only its side, and compare the pairs with the objects of the embedded feature. Suppress the feature and compare the objects of both documents. Add a part that is in a subassembly and compare its item. Repeat with an assembly hole and an assembly revolved cutout.

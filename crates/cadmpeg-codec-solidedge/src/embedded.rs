@@ -21,11 +21,8 @@ use cadmpeg_ir::transform::Transform;
 
 use crate::assembly::{occurrence_id, placement, REFERENCE_CLASSES, SITE_CLASSES};
 use crate::container::DocStreams;
-use crate::features::{counted_name_end, multi_part};
-use crate::layout::{
-    embassy_placement, embassy_table_entry, embassy_table_header, external_reference,
-    inter_part_node, reference_engine, weld_part_tail,
-};
+use crate::features::counted_name_end;
+use crate::layout::{external_reference, inter_part_node, reference_engine, weld_part_tail};
 use crate::loss::SolidEdgeLossCode;
 use crate::psm::{Cluster, SpaceMap, TypeTable, SPACE_MAP_STREAM, TYPE_TABLE_STREAM};
 use crate::settings::CLUSTER_STREAM;
@@ -36,10 +33,6 @@ const ENGINE_CLASS: &str = "CLSID_JReferenceEngine";
 const NODE_CLASS: &str = "CLSID_JInterPartNode";
 /// The class of a reference of the embedded document into the assembly.
 const EXTERNAL_CLASS: &str = "CLSID_JExtRefObject";
-/// The class of an object of the embedded document that holds the placement of
-/// an occurrence, and of the object that pairs such objects with the
-/// occurrences.
-const EMBASSY_CLASS: &str = "CLSID_JMembassy";
 /// The class of the feature that creates the copy of an occurrence body.
 const PART_CLASS: &str = "CLSID_JMPart";
 /// The function name of that feature.
@@ -59,8 +52,6 @@ pub(crate) struct Embedded<'s, 'a> {
     pub(crate) streams: DocStreams<'s, 'a>,
     /// The links by body identifier.
     links: BTreeMap<u32, Link>,
-    /// The occurrences that the multi-part features of the assembly select.
-    selected: BTreeSet<OccurrenceId>,
 }
 
 /// The parsed streams of an object store, which a [`Cluster`] borrows.
@@ -150,11 +141,6 @@ pub(crate) fn documents<'s, 'a>(
         .filter_map(|(_, bytes)| View::u32_le_at(bytes, reference_engine::SITE))
         .filter(|site| assembly.of_class(*site, &SITE_CLASSES).is_some())
         .collect();
-    let selected: BTreeSet<OccurrenceId> =
-        multi_part::selected_occurrences(&assembly.cluster, assembly.types)
-            .into_iter()
-            .map(occurrence_id)
-            .collect();
     let mut found = Vec::new();
     for site in sites {
         let Some(streams) = member.embedded(site) else {
@@ -170,7 +156,6 @@ pub(crate) fn documents<'s, 'a>(
             site,
             streams,
             links,
-            selected: selected.clone(),
         });
     }
     Ok(found)
@@ -179,105 +164,37 @@ pub(crate) fn documents<'s, 'a>(
 /// The link of each occurrence body copy of the embedded document `embedded`,
 /// by body identifier.
 fn links(assembly: &Objects<'_>, embedded: &Objects<'_>) -> BTreeMap<u32, Link> {
-    let occurrences = embassy_occurrences(embedded);
     embedded
         .all(PART_CLASS)
-        .filter_map(|(id, bytes)| Some((id, link(assembly, embedded, &occurrences, bytes)?)))
+        .filter_map(|(id, bytes)| Some((id, link(assembly, embedded, bytes)?)))
         .collect()
 }
 
-/// The occurrence object of each embassy object that a table pairs with one.
-/// `None` for an embassy object with two different pairs.
-fn embassy_occurrences(embedded: &Objects<'_>) -> BTreeMap<u32, Option<u32>> {
-    let mut occurrences = BTreeMap::new();
-    for (_, bytes) in embedded.all(EMBASSY_CLASS) {
-        for (embassy, occurrence) in embassy_table(bytes).unwrap_or_default() {
-            if embedded.of_class(embassy, &[EMBASSY_CLASS]).is_some() {
-                occurrences
-                    .entry(embassy)
-                    .and_modify(|held| {
-                        if *held != Some(occurrence) {
-                            *held = None;
-                        }
-                    })
-                    .or_insert(Some(occurrence));
-            }
-        }
-    }
-    occurrences
-}
-
-/// The pairs of an embassy table; `None` for an object of another form.
-fn embassy_table(bytes: &[u8]) -> Option<Vec<(u32, u32)>> {
-    if bytes.get(embassy_table_header::ZERO) != Some(&embassy_table_header::ZERO_VALUE) {
-        return None;
-    }
-    let count = usize::try_from(View::u32_le_at(bytes, embassy_table_header::COUNT)?).ok()?;
-    let entries = bytes.get(embassy_table_header::LEN..)?;
-    if count > entries.len() / embassy_table_entry::LEN {
-        return None;
-    }
-    entries
-        .chunks_exact(embassy_table_entry::LEN)
-        .take(count)
-        .map(|row| {
-            let marked =
-                row.get(embassy_table_entry::MARK) == Some(&embassy_table_entry::MARK_VALUE);
-            marked.then_some((
-                View::u32_le_at(row, embassy_table_entry::EMBASSY)?,
-                View::u32_le_at(row, embassy_table_entry::REFERENCE)?,
-            ))
-        })
-        .collect()
-}
-
-/// The link of the body that the part feature `part` creates. The part names an
-/// external reference, which names a node of the assembly and is named by it,
-/// or an embassy object, which a table pairs with an occurrence. Both objects
-/// hold the placement of the occurrence.
-fn link(
-    assembly: &Objects<'_>,
-    embedded: &Objects<'_>,
-    occurrences: &BTreeMap<u32, Option<u32>>,
-    part: &[u8],
-) -> Option<Link> {
+/// The link of the body that the part feature `part` creates. The external
+/// reference and the node of the assembly name each other.
+fn link(assembly: &Objects<'_>, embedded: &Objects<'_>, part: &[u8]) -> Option<Link> {
     let tail = counted_name_end(part, PART_FUNCTION)?;
-    let source_id = View::u32_le_at(part, tail.checked_add(weld_part_tail::REFERENCE)?)?;
-    let (occurrence, source, [rotation, translation, unit]) =
-        if let Some(external) = embedded.of_class(source_id, &[EXTERNAL_CLASS]) {
-            let node = assembly.of_class(
-                View::u32_le_at(external, external_reference::NODE)?,
-                &[NODE_CLASS],
-            )?;
-            if View::u32_le_at(node, inter_part_node::REFERENCE)? != source_id {
-                return None;
-            }
-            (
-                View::u32_le_at(node, inter_part_node::OCCURRENCE)?,
-                external,
-                [
-                    external_reference::ROTATION,
-                    external_reference::TRANSLATION,
-                    external_reference::UNIT,
-                ],
-            )
-        } else {
-            (
-                (*occurrences.get(&source_id)?)?,
-                embedded.of_class(source_id, &[EMBASSY_CLASS])?,
-                [
-                    embassy_placement::ROTATION,
-                    embassy_placement::TRANSLATION,
-                    embassy_placement::UNIT,
-                ],
-            )
-        };
+    let external_id = View::u32_le_at(part, tail.checked_add(weld_part_tail::REFERENCE)?)?;
+    let external = embedded.of_class(external_id, &[EXTERNAL_CLASS])?;
+    let node = assembly.of_class(
+        View::u32_le_at(external, external_reference::NODE)?,
+        &[NODE_CLASS],
+    )?;
+    if View::u32_le_at(node, inter_part_node::REFERENCE)? != external_id {
+        return None;
+    }
+    let occurrence = View::u32_le_at(node, inter_part_node::OCCURRENCE)?;
     assembly.of_class(occurrence, &REFERENCE_CLASSES)?;
-    let to_prototype = placement(source, rotation, translation, unit)
-        .ok()?
-        .try_inverse_affine()
-        .ok()
-        .filter(Transform::is_proper_rigid)?;
+    let to_prototype = placement(
+        external,
+        external_reference::ROTATION,
+        external_reference::TRANSLATION,
+        external_reference::UNIT,
+    )
+    .ok()?
+    .try_inverse_affine()
+    .ok()
+    .filter(Transform::is_proper_rigid)?;
     Some(Link {
         occurrence: occurrence_id(occurrence),
         to_prototype,
@@ -317,11 +234,7 @@ impl Embedded<'_, '_> {
                 transforms.insert(body.clone(), link.to_prototype);
             }
         }
-        let mut assumed = 0;
         for (occurrence, bodies) in shown {
-            if bodies.len() > 1 || !self.selected.contains(occurrence) {
-                assumed += bodies.len();
-            }
             ctx.charge_entities(1, "project Solid Edge instance bodies")?;
             root.instance_bodies.push(InstanceBodies {
                 occurrence: OccurrencePath(vec![PathStep {
@@ -336,12 +249,12 @@ impl Embedded<'_, '_> {
                 body.transform = Some(*transform);
             }
         }
-        if assumed > 0 {
+        if !transforms.is_empty() {
             losses.push(SolidEdgeLossCode::AssemblyInstanceBodyAssumed.note(format!(
-                "{assumed} body(ies) of the embedded document JSite{} copy the bodies of \
-                 occurrences that no multi-part feature selects, or are one of several copies; \
+                "{} body(ies) of the embedded document JSite{} copy the bodies of occurrences; \
                  the decoder assumes that each occurrence shows its copy in place of the body of \
                  the referenced document",
+                transforms.len(),
                 self.site
             )));
         }
@@ -376,6 +289,3 @@ fn embedded_definition(site: u32) -> ProductDefinitionId {
         site,
     )
 }
-
-#[cfg(test)]
-mod tests;
