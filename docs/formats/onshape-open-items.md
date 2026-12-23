@@ -504,3 +504,15 @@ Need: Extrude texts that hold characters with counters, separate dots, nested ou
 Conflict: A font that draws an outline inside a counter, such as a dotted zero, gives a face that the filtered query excludes and a whole-text profile includes.
 
 Note: The decoder selects the whole text when the region ids count the outer outlines of its characters (`onshape.md`, sketch-region queries), and charges `sketch.region-text-outlines-assumed`.
+
+## ONSHAPE-062 — Offset of a curve outside its sketch
+
+Question: Which stored data give the geometry of a curve that an offset starts from, where the record names it by a deterministic id of no edge or vertex in the body details?
+
+Known: An `OFFSET` record names such a curve in `externalMaster` or `externalSecond` with an empty `queryString`. Its group dimension names the same id in `externalFirst`.
+
+Need: Offset a curve of an earlier sketch and an edge of a body, save, and find the id in the members of the bundle. Or export the entities of the earlier sketch with their deterministic ids.
+
+Conflict: Without the source curve the solved offset curve has no checked distance or side, and CADIR `Offset` pairs curves of one sketch.
+
+Note: The design states the record native and charges `sketch.constraint-not-supported`.

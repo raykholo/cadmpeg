@@ -16,7 +16,7 @@ use cadmpeg_ir::design::dimension::Dimension;
 use cadmpeg_ir::design::ids::{SketchConstraintId, SketchEntityId, SketchId};
 use cadmpeg_ir::design::ops::sketch::{
     AngleOperands, DefiningRole, DistanceAxis, EntityDefinition, EntityRole, Operand, Planar,
-    PlanarCurve, RadialMeasure, SketchConstraint, SketchEntity, SketchRelation,
+    PlanarCurve, RadialMeasure, SketchConstraint, SketchEntity, SketchOffset, SketchRelation,
 };
 use cadmpeg_ir::design::options::NativeOptions;
 use cadmpeg_ir::design::selection::PrincipalEntity;
@@ -281,6 +281,28 @@ fn position(curve: &SketchEntity<Planar>, role: &DefiningRole) -> Option<FiniteP
             },
             DefiningRole::End,
         ) => on_circle(center, radius.get(), end.get()),
+        (
+            PlanarCurve::Ellipse {
+                center,
+                major,
+                radii,
+                range: Some([start, end]),
+            },
+            DefiningRole::Start | DefiningRole::End,
+        ) => {
+            let angle = if matches!(role, DefiningRole::Start) {
+                start
+            } else {
+                end
+            };
+            let (sin, cos) = angle.get().portable_sin_cos();
+            let [first, second] = radii.map(cadmpeg_ir::scalar::PositiveLength::get);
+            let (center, [u, v]) = (center.get(), major.get());
+            FinitePoint2::new(Point2 {
+                u: center.u + first * cos * u - second * sin * v,
+                v: center.v + first * cos * v + second * sin * u,
+            })
+        }
         _ => None,
     }
 }
@@ -402,6 +424,19 @@ fn relation(
         Relation::UnsupportedDistance => {
             return Err("the distance carrier or direction has no exact design relation")
         }
+        Relation::Offset {
+            source,
+            result,
+            value,
+            negated,
+        } => SketchRelation::Offset(SketchOffset {
+            pairs: vec![[points.curve(source)?, points.curve(result)?]],
+            distance: if *negated {
+                Dimension::Negated(value.clone())
+            } else {
+                Dimension::Parameter(value.clone())
+            },
+        }),
         Relation::Distance {
             axis,
             first,

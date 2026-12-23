@@ -56,6 +56,7 @@ mod up_to_next;
 
 mod face_edit;
 
+mod sketch_offset;
 mod sketch_outside;
 mod sketch_region_safety;
 mod solid_ops;
