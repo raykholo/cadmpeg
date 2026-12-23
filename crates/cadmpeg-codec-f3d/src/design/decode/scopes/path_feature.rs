@@ -611,7 +611,9 @@ pub(super) fn marker_one_revolve_assumed_length(
         design_feature_family(&scope.kind()),
         Some(DesignFeatureFamily::Revolve)
     ) && marker_one_revolve_prologue(bytes, scope, start)
-        && !matches!(shortest_length, 345 | 355 | 367 | 351)
+        // Only the referenced-angle form is known to grow with its lists.
+        && !matches!(length, 345 | 355 | 367)
+        && shortest_length != 351
         && !referenced_boolean_revolve_frame(shortest_length, shortest_count)
     {
         Some(length)

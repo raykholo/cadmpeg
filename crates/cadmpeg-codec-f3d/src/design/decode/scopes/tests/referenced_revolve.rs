@@ -747,3 +747,22 @@ fn marker_one_assumed_lengths_use_the_matched_layout_for_loss() {
         assert_eq!(loss, None);
     }
 }
+
+#[test]
+fn a_marker_one_length_plus_one_list_entry_keeps_the_assumed_layout_loss() {
+    // 355 and 367 bytes are marker-one lengths; one more marked reference is not.
+    for length in [366, 378] {
+        let bytes = Fixture {
+            lists: Some((2, 0)),
+            payload_length: Some(length),
+            project_axis: 1,
+            solid: 0,
+            ..Fixture::marked()
+        }
+        .bytes();
+        assert_eq!(
+            marker_one_revolve_assumed_length(&bytes, &Fixture::scope(&bytes)),
+            u64::try_from(length).ok()
+        );
+    }
+}
