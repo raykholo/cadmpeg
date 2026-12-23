@@ -490,6 +490,36 @@ fn a_hole_depth_measured_on_the_geometry_is_charged_by_feature() {
 }
 
 #[test]
+fn a_hole_length_that_section_relations_select_is_charged_by_feature() {
+    use crate::decode::operation::{Hole, HoleDepth, HoleForm};
+    let length = cadmpeg_ir::scalar::NonZeroLength::new(5.0).expect("length");
+    let hole = |depth| {
+        Operation::Hole(Hole {
+            entry: None,
+            placements: Vec::new(),
+            direction_from_axis: false,
+            form: HoleForm::Simple,
+            diameter: None,
+            depth,
+            flat_bottom: true,
+        })
+    };
+    let kind = crate::loss::CreoLossCode::FeatureHoleLengthInferred.kind();
+    let (_, none) = project_model(
+        vec![record(50, hole(HoleDepth::Stored(length)))],
+        Vec::new(),
+    );
+    assert!(none.iter().all(|loss| loss.code != kind));
+    let selected = hole(HoleDepth::SectionLength(length));
+    let (ir, losses) = project_model(vec![record(50, selected)], Vec::new());
+    let charged: Vec<_> = losses.iter().filter(|loss| loss.code == kind).collect();
+    assert_eq!(charged.len(), 1);
+    assert!(charged[0]
+        .message
+        .contains(ir.design.features[0].id.as_str()));
+}
+
+#[test]
 fn unread_extrusion_direction_names_its_feature_in_a_loss() {
     use crate::decode::operation::{Effect, Extrude, Profile, Travel};
     let extrude = Operation::Extrude(Extrude {

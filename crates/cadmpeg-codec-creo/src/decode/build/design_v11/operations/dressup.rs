@@ -177,9 +177,9 @@ pub(super) fn hole(
                 far_chamfer: None,
             }),
             extent: match value.depth {
-                HoleDepth::Stored(depth) | HoleDepth::Computed(depth) => {
-                    swept::amount(depth).map(Limit::Amount)
-                }
+                HoleDepth::Stored(depth)
+                | HoleDepth::Computed(depth)
+                | HoleDepth::SectionLength(depth) => swept::amount(depth).map(Limit::Amount),
                 HoleDepth::ThroughAll => Some(Limit::ThroughAll),
                 HoleDepth::Unread => None,
             },
