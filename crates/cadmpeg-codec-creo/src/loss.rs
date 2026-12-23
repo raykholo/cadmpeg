@@ -293,6 +293,8 @@ pub(crate) enum CreoLossCode {
     FeatureConstructionUnresolved,
     /// Flat-wall material side or construction operands are unread.
     FeatureWallOperandsUnresolved,
+    /// The caps of a flat wall supply its material side.
+    FeatureWallSideInferred,
     /// Flange attachment and dimensional operands have unresolved reference roles.
     FeatureFlangeOperandsUnresolved,
     /// An owner-bound type-10 dimension supplies the assumed flange sweep.
@@ -528,6 +530,7 @@ impl CreoLossCode {
             Self::FeatureStateSelectionUnresolved => "feature.state-selection-unresolved",
             Self::FeatureConstructionUnresolved => "feature.construction-unresolved",
             Self::FeatureWallOperandsUnresolved => "feature.wall-operands-unresolved",
+            Self::FeatureWallSideInferred => "feature.wall-side-inferred",
             Self::FeatureFlangeOperandsUnresolved => "feature.flange-operands-unresolved",
             Self::FeatureFlangeAngleAssumed => "feature.flange-angle-assumed",
             Self::FeatureSweepSectionConstantAssumed => "feature.sweep-section-constant-assumed",
@@ -704,6 +707,7 @@ impl CreoLossCode {
             | Self::FeatureNativeSemantics
             | Self::FeatureStateSelectionUnresolved
             | Self::FeatureWallOperandsUnresolved
+            | Self::FeatureWallSideInferred
             | Self::FeatureFlangeOperandsUnresolved
             | Self::FeatureFlangeAngleAssumed
             | Self::FeatureSweepSectionConstantAssumed
@@ -883,6 +887,7 @@ impl CreoLossCode {
             | Self::FeatureNativeSemantics
             | Self::FeatureStateSelectionUnresolved
             | Self::FeatureWallOperandsUnresolved
+            | Self::FeatureWallSideInferred
             | Self::FeatureFlangeOperandsUnresolved
             | Self::FeatureFlangeAngleAssumed
             | Self::FeatureSweepSectionConstantAssumed
@@ -1115,6 +1120,7 @@ mod tests {
                 "feature.state-selection-unresolved",
                 "feature.construction-unresolved",
                 "feature.wall-operands-unresolved",
+                "feature.wall-side-inferred",
                 "feature.flange-operands-unresolved",
                 "feature.flange-angle-assumed",
                 "feature.sweep-section-constant-assumed",

@@ -683,6 +683,7 @@ fn a_flat_wall_keeps_a_named_profile_and_unsigned_thickness() {
     let projected = project(Operation::Wall {
         profile: Profile::Sketch(sketch()),
         thickness: Some(depth(-4.0)),
+        side: Some(cadmpeg_ir::design::ops::sheet_metal::NormalSide::Against),
     });
     assert!(projected.partial);
     let FeatureOperation::SheetMetal(wall) = projected.operation else {
@@ -699,7 +700,10 @@ fn a_flat_wall_keeps_a_named_profile_and_unsigned_thickness() {
     };
     assert!(matches!(profile.picks, Picks::Named(_)));
     assert_eq!(thickness, Some(Dimension::Literal(positive(4.0))));
-    assert_eq!(side, None);
+    assert_eq!(
+        side,
+        Some(cadmpeg_ir::design::ops::sheet_metal::NormalSide::Against)
+    );
     assert_eq!(
         wall.native_options
             .get(&options::key("signed_thickness").expect("key")),
@@ -713,6 +717,7 @@ fn a_flat_wall_keeps_unread_thickness() {
     let projected = project(Operation::Wall {
         profile: Profile::Unread,
         thickness: None,
+        side: None,
     });
     assert!(projected.partial);
     let FeatureOperation::SheetMetal(wall) = projected.operation else {
