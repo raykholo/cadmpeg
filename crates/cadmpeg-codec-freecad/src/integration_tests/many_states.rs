@@ -90,9 +90,9 @@ fn block(low: f64, high: f64) -> String {
             direction[along] = "1";
             direction.join(" ")
         };
-        for side in 0..2 {
+        for (side, end) in ends[axis].into_iter().enumerate() {
             let mut origin = [0.0; 3];
-            origin[axis] = ends[axis][side];
+            origin[axis] = end;
             writeln!(
                 planes,
                 "1 {} {} {} {} {} {}",
