@@ -352,8 +352,8 @@ pub(crate) fn project(
             losses.push(
                 SolidEdgeLossCode::SheetMetalLoftedFlangeAssumed.note(format!(
                     "the wall side of the lofted flange of feature object {entry:#x} is stated \
-                     on the assumption that the walk of each section profile starts at its first \
-                     member"
+                     on the assumption that thickness side 1 is the left of the walk along each \
+                     section profile, and that the walk starts at the first member"
                 )),
             );
         }

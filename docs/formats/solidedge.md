@@ -3559,8 +3559,8 @@ Lengths are metres. The neutral factor and the inside bend radius are the
 values of the feature, which can differ from the values of the document.
 
 The section profiles lie on one surface of the sheet. The thickness side is
-`1` for the left and `2` for the right side of the walk along a section
-profile, seen against the sketch normal. The thickness is measured square to
+`1` or `2`. It selects the side of the section profiles on which the thickness
+lies. The thickness is measured square to
 the sheet. The inside bend radius is the radius on the concave side of a bend,
 for both thickness sides.
 
@@ -3569,8 +3569,9 @@ wall has the thickness on one side of the profiles. Its corners are round with
 the inside bend radius on the concave side, and with the sum of the radius and
 the thickness on the convex side.
 
-The decoder assumes that the walk of each section profile starts as the walk of
-a base contour flange does (§15.5). It charges
+The decoder assumes that thickness side `1` is the left and `2` the right of the
+walk along a section profile, seen against the sketch normal, and that this walk
+starts as the walk of a base contour flange does (§15.5). It charges
 `sheet-metal.lofted-flange-assumed` for each stated side (DR-4517).
 
 The side is relative to the first curve of each section sketch. The decoder
