@@ -72,7 +72,7 @@ fn turned(names: [&str; 4], open: bool, count: &str) -> Value {
     json!({"constraintType":"CIRCULAR_PATTERN","entityId":"turn","parameters":parameters})
 }
 
-fn circles(pattern: Value) -> cadmpeg_ir::codec::DecodeResult {
+fn circles(pattern: &Value) -> cadmpeg_ir::codec::DecodeResult {
     let bytes = changed(|response| {
         let sketch = &mut response["features"][0];
         let entities = sketch["entities"].as_array_mut().unwrap();
@@ -102,7 +102,7 @@ fn a_full_turn_of_copies_is_a_circular_pattern() {
             ["north", "west", "south"],
         ),
     ] {
-        let result = circles(turned(stored, false, "4.0"));
+        let result = circles(&turned(stored, false, "4.0"));
         let instances = stated
             .iter()
             .zip(1..)
@@ -149,7 +149,7 @@ fn a_circular_pattern_that_the_sketch_does_not_prove_stays_native() {
             "a sketch entity is in two pattern instances",
         ),
     ] {
-        let result = circles(pattern);
+        let result = circles(&pattern);
         assert_eq!(constraint(&result, "turn")["relation"]["kind"], "native");
         assert!(
             result
@@ -169,7 +169,7 @@ fn stepped(
     step: f64,
     toward: f64,
     directions: &str,
-    extra: Option<Value>,
+    extra: Option<&Value>,
 ) -> cadmpeg_ir::codec::DecodeResult {
     let mut parameters = vec![
         number("patterng", "1.0"),
@@ -191,7 +191,7 @@ fn stepped(
         ]);
         let mut constraints = vec![json!({"constraintType":"LINEAR_PATTERN",
             "entityId":"march","parameters":parameters.clone()})];
-        constraints.extend(extra.clone());
+        constraints.extend(extra.cloned());
         sketch["constraints"] = Value::Array(constraints);
     });
     crate::test_support::review::decode(&bytes)
@@ -243,7 +243,7 @@ fn a_linear_pattern_with_a_held_copy_or_a_second_direction_stays_native() {
         ("1.0", Some(outside), held),
         ("2.0", None, "a second linear pattern direction"),
     ] {
-        let result = stepped(0.02, 1.0, directions, extra);
+        let result = stepped(0.02, 1.0, directions, extra.as_ref());
         assert_eq!(constraint(&result, "march")["relation"]["kind"], "native");
         assert!(
             result
