@@ -60,7 +60,7 @@ fn slot_curves() -> Vec<SketchCurveIdentity> {
 
 /// The outline of the disc and the slot together. No curve has identity 5.
 const WHOLE: [StoredMember; 5] = [
-    (1, 0, [2, 3]),
+    (1, 1, [2, 3]),
     (3, 0, [1, 1]),
     (5, 1, [1, 1]),
     (4, 1, [1, 1]),
@@ -68,7 +68,7 @@ const WHOLE: [StoredMember; 5] = [
 ];
 const DISC: [StoredMember; 1] = [(2, 0, [1, 1])];
 const SLOT: [StoredMember; 5] = [
-    (1, 0, [2, 3]),
+    (1, 1, [2, 3]),
     (3, 0, [1, 1]),
     (4, 1, [1, 1]),
     (2, 1, [1, 2]),
@@ -133,6 +133,17 @@ fn surviving_curves_that_leave_the_boundary_open_select_no_region() {
     curves.remove(3);
     let profile = selection(&WHOLE, &[&DISC, &SLOT]);
     assert!(surviving(&profile, &entities, &curves).is_none());
+}
+
+#[test]
+fn surviving_curves_that_run_against_one_another_select_no_region() {
+    let entities = slot_over_disc();
+    let mut whole = WHOLE;
+    whole[0].1 = 0;
+    let mut slot = SLOT;
+    slot[0].1 = 0;
+    let profile = selection(&whole, &[&DISC, &slot]);
+    assert!(surviving(&profile, &entities, &slot_curves()).is_none());
 }
 
 #[test]

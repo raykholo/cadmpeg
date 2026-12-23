@@ -3575,17 +3575,19 @@ mod tests {
         assert!((s - angle).abs() < EPS_PARAMETER_E6, "{s}");
         assert!(foot.distance(circle(angle).unwrap()) <= super::SPINE_CACHE_TOLERANCE_MM);
 
-        // Near the circle the steps converge before they run out, and the
-        // steps allowed after them change no bit of the answer.
+        // Near the circle the steps reach the accuracy of the curve before they
+        // run out. The derivative is a central difference, so its rounding
+        // moves each later answer by a few nanometers, and more steps allowed
+        // bring it no closer.
         let near = Point3::new(50.0 + 19.0 * angle.cos(), 50.0 + 19.0 * angle.sin(), 0.0);
-        let answer = |steps: usize| {
+        for steps in [super::MAX_NEAREST_STEPS, 2 * super::MAX_NEAREST_STEPS] {
             let (s, foot, _) = geometry.nearest_on_from(0.79, steps, near, circle).unwrap();
-            [s, foot.x, foot.y].map(f64::to_bits)
-        };
-        assert_eq!(
-            answer(super::MAX_NEAREST_STEPS),
-            answer(2 * super::MAX_NEAREST_STEPS)
-        );
+            assert!((s - angle).abs() < EPS_PARAMETER_E9, "{steps}: {s}");
+            assert!(
+                foot.distance(circle(angle).unwrap()) <= super::SPINE_CACHE_TOLERANCE_MM,
+                "{steps}: {foot:?}"
+            );
+        }
     }
 
     #[test]
