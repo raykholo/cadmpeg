@@ -850,9 +850,9 @@ mod tests {
     /// `unit`.
     fn operations(unit: f64) -> Vec<Operation> {
         use crate::decode::operation::{
-            Chamfer, CoordinateFrame, Effect, Extrude, ExtrudeExtent, Faces, Helix, HelixAxis,
-            Hole, HoleDepth, HoleForm, HolePlacement, PlaneFrame, Profile, RevolutionAxis, Revolve,
-            Round, Thicken, ThickenSide, Travel,
+            Chamfer, ChamferPair, CoordinateFrame, Effect, Extrude, ExtrudeExtent, Faces, Helix,
+            HelixAxis, Hole, HoleDepth, HoleForm, HolePlacement, PlaneFrame, Profile,
+            RevolutionAxis, Revolve, Round, Thicken, ThickenSide, Travel,
         };
         let turn = cadmpeg_ir::scalar::PositiveAngle::FULL_TURN;
         let extrude = |extent| {
@@ -931,6 +931,7 @@ mod tests {
                 edges: crate::decode::operation::Edges::Unread,
                 distance: Some(length(unit)),
                 distance_from_dimension: false,
+                pair: Some(ChamferPair::Distances([length(unit), length(2.0 * unit)])),
             }),
             Operation::Shell {
                 removed: Faces::Unread,
@@ -942,6 +943,10 @@ mod tests {
                 edges: crate::decode::operation::Edges::Unread,
                 distance: Some(length(unit)),
                 distance_from_dimension: true,
+                pair: Some(ChamferPair::DistanceAngle {
+                    distance: length(unit),
+                    angle: cadmpeg_ir::scalar::InteriorAngle::new(0.5).expect("angle"),
+                }),
             }),
             Operation::Thicken(Thicken {
                 faces: Faces::Unread,

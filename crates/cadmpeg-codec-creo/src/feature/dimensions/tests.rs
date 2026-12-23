@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 use super::{
-    chamfer_distance, dimensions, element_spans, round_radius, ElementSpan, ModelDimension,
-    RoundDimensionRadius, ANGULAR_DIMENSION_TYPE,
+    chamfer_distance, chamfer_pair, dimensions, element_spans, round_radius, ChamferRowPair,
+    ElementSpan, ModelDimension, RoundDimensionRadius, ANGULAR_DIMENSION_TYPE,
 };
 use crate::test_support::{dim_array, DimSlot};
 use cadmpeg_ir::scalar::PositiveReal;
@@ -386,6 +386,38 @@ fn chamfer_distance_row_decodes_from_a_later_element() {
     );
     let rows = dimensions(&bytes);
     assert_eq!(chamfer_distance(&rows, 0x43), Some(positive(2.5)));
+}
+
+#[test]
+fn a_chamfer_pair_is_the_only_two_rows_of_the_feature_in_row_order() {
+    let pair = |first: (u32, Option<f64>), second: (u32, Option<f64>)| {
+        let rows = [
+            row(1, Some(40), Some(30.0)),
+            row(first.0, Some(67), first.1),
+            row(9, Some(68), Some(5.0)),
+            row(second.0, Some(67), second.1),
+        ];
+        chamfer_pair(&rows, 67)
+    };
+    assert_eq!(
+        pair((9, Some(2.0)), (9, Some(1.0))),
+        Some(ChamferRowPair::Distances([positive(2.0), positive(1.0)]))
+    );
+    assert_eq!(
+        pair((9, Some(2.0)), (21, Some(30.0))),
+        Some(ChamferRowPair::DistanceAngle {
+            distance: positive(2.0),
+            degrees: positive(30.0),
+        })
+    );
+    assert_eq!(pair((21, Some(30.0)), (9, Some(2.0))), None);
+    assert_eq!(pair((9, Some(2.0)), (1, Some(1.0))), None);
+    assert_eq!(pair((9, Some(2.0)), (9, Some(-1.0))), None);
+    assert_eq!(pair((9, None), (9, Some(1.0))), None);
+    let one = [row(9, Some(67), Some(2.0))];
+    assert_eq!(chamfer_pair(&one, 67), None);
+    let three = [row(9, Some(67), Some(2.0)); 3];
+    assert_eq!(chamfer_pair(&three, 67), None);
 }
 
 #[test]

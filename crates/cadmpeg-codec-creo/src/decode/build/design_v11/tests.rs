@@ -901,6 +901,7 @@ fn a_chamfer_distance_read_from_its_only_dimension_row_is_charged_by_feature() {
             edges: Operand::Unread,
             distance: None,
             distance_from_dimension: from_dimension,
+            pair: None,
         })
     };
     let kind = crate::loss::CreoLossCode::FeatureChamferDistanceAssumed.kind();
