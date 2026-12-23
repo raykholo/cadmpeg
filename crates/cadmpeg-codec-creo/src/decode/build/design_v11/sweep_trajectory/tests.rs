@@ -378,6 +378,7 @@ fn circle_section(radius: f64) -> FeatureDefinition {
         radius_ref: 0,
         external_id: 11,
         offset: 0,
+        construction: false,
     });
     section.segments = Some(FeatureSegmentTable {
         declared_count: 1,
@@ -385,6 +386,7 @@ fn circle_section(radius: f64) -> FeatureDefinition {
         entity_ref: None,
         rows: [circle].into_iter().collect(),
         offset: 0,
+        positional: false,
     });
     section.saved_section = Some(FeatureSavedSection {
         entities: vec![FeatureSavedEntity::Circle(FeatureSavedCircle {

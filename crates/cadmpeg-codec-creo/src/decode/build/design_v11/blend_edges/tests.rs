@@ -1228,6 +1228,7 @@ fn unsized_chamfer() -> Operation {
         edges: Operand::Unread,
         distance: None,
         distance_from_dimension: false,
+        pair: None,
     })
 }
 
