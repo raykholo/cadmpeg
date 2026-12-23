@@ -13,7 +13,9 @@ use crate::scalar;
 use super::entity::{generated_class_200_source_entity_ids, FeatureEntityTable};
 use super::helpers::find_bytes;
 use super::operations::FeatureOperation;
-use super::rows::FeatureGeometryTable;
+use super::rows::{
+    unanimous_form, FeatureGeometryTable, FeatureRow, BLEND_FORM, TRAJECTORY_SWEEP_FORM,
+};
 use super::segment_rows::{SegmentRow, SegmentRows};
 
 const EPS_PARAMETER_AGREEMENT: f64 = 1.0e-9;
@@ -7803,6 +7805,90 @@ pub(crate) fn bind_definition_owners(
         };
     }
     definitions
+}
+
+/// Drop the owner that a `feat_id / ref_model_info` record states when the
+/// datum tables contradict it: the section's sketch plane is a datum of other
+/// features only, while a datum of the stated feature is the sketch plane of
+/// another section. [`bind_definition_owners`] then reads the owner from the
+/// datum tables.
+///
+/// The owner stays when the two sections can both be its own. That is so for a
+/// blend or a trajectory sweep, which have two sections, and for a sketch plane
+/// that is a datum of a feature without source entities in a generated-entity
+/// table, such as a datum plane feature, on which any section can lie.
+///
+/// Returns the definitions and the stated owners that were dropped.
+pub(crate) fn release_contradicted_label_owners(
+    mut definitions: Vec<FeatureDefinition>,
+    replays: &[FeatureDefinition],
+    geometry_tables: &[FeatureGeometryTable],
+    entity_tables: &[FeatureEntityTable],
+    rows: &[FeatureRow],
+) -> (Vec<FeatureDefinition>, Vec<u32>) {
+    let sketch_plane = |definition: &FeatureDefinition| {
+        definition
+            .section_3d
+            .as_ref()
+            .and_then(|section| section.sketch_plane_entity_id)
+    };
+    let mut plane_owners = BTreeMap::<u32, BTreeSet<u32>>::new();
+    for table in geometry_tables {
+        for &plane in table.kind.datum_ids().into_iter().flatten() {
+            plane_owners
+                .entry(plane)
+                .or_default()
+                .insert(table.feature_id);
+        }
+    }
+    let section_features = entity_tables
+        .iter()
+        .filter(|table| table.entries.iter().any(|entry| entry.class_id() == 200))
+        .map(|table| table.feature_id)
+        .collect::<BTreeSet<_>>();
+    let planes = definitions
+        .iter()
+        .chain(replays)
+        .filter_map(sketch_plane)
+        .collect::<BTreeSet<_>>();
+    let mut released = Vec::new();
+    for definition in &mut definitions {
+        if !definition.body.starts_with(b"\xe0\x01feat_id\0") {
+            continue;
+        }
+        let (Some(stated), Some(plane)) = (
+            definition.identity.owner_feature_id(),
+            sketch_plane(definition),
+        ) else {
+            continue;
+        };
+        let Some(owners) = plane_owners.get(&plane) else {
+            continue;
+        };
+        if owners.contains(&stated)
+            || !owners.iter().all(|owner| section_features.contains(owner))
+            || matches!(
+                unanimous_form(rows, stated),
+                Some(BLEND_FORM | TRAJECTORY_SWEEP_FORM)
+            )
+        {
+            continue;
+        }
+        let stated_has_another = planes.iter().any(|&other| {
+            other != plane
+                && plane_owners
+                    .get(&other)
+                    .is_some_and(|owners| owners.contains(&stated))
+        });
+        if stated_has_another {
+            definition.identity = DefinitionIdentity::Parsed {
+                schema_id: None,
+                owner_feature_id: None,
+            };
+            released.push(stated);
+        }
+    }
+    (definitions, released)
 }
 
 /// Bind instantiated saved sections through the exact set of trimmed section

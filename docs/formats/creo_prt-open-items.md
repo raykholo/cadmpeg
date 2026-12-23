@@ -774,7 +774,10 @@ reference do not supply that plane ID. Several independently bounded residual
 sections can join one typed nonvisible model-plane row despite zero or four
 complete generated-datum tables. Their incomplete plane parameters and absent
 saved location leave placement unresolved. A same-integer non-plane row and
-multiple typed-plane candidates do not define a unique binding.
+multiple typed-plane candidates do not define a unique binding. Where the
+datum tables contradict the owner that a section record states, the decoder
+gives the section the owner of its sketch plane datum and reports
+`creo/feature.section-owner-inferred`.
 
 **Need.** Establish complete inline and class-qualified pointer ownership before
 reading their outer fields. Preserve a unique typed model-item identity in an
