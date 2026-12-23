@@ -3,12 +3,14 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use cadmpeg_core::text::NonBlankString;
 use cadmpeg_ir::design::names::CodecName;
-use cadmpeg_ir::design::options::NativeOption;
+use cadmpeg_ir::design::options::{NativeOption, NativeOptions};
+use cadmpeg_ir::report::loss::LossNote;
 
 use super::{
     double_slot, is, multi_profile_slots, Cluster, Dimension, Object, PlanarCurve, ProfileRun,
     TypeTable,
 };
+use crate::loss::SolidEdgeLossCode;
 use crate::sketches::current_members::{curve_ends, EPS_ENDPOINT};
 
 const KEY: &str = "open-profile-side";
@@ -160,8 +162,8 @@ fn open_chain(
         let clockwise = curves
             .iter()
             .filter(|(key, curve)| {
-                matches!(curve, PlanarCurve::Arc { .. })
-                    && crate::sketches::clockwise_member(cluster, *key)
+                matches!(curve, PlanarCurve::Arc { .. } | PlanarCurve::Ellipse { .. })
+                    && crate::sketches::clockwise_member(cluster, types, *key)
             })
             .map(|(key, _)| *key)
             .collect();
@@ -173,6 +175,37 @@ fn open_chain(
         }
     }
     Ok(result)
+}
+
+/// State the open-profile side of a feature on the native options `target` of
+/// its operation, and charge the assumptions of the side or its absence (§6.2).
+pub(super) fn state(
+    open_side: Result<(BTreeMap<CodecName, NativeOption>, bool), String>,
+    object: u32,
+    target: &mut NativeOptions,
+    losses: &mut Vec<LossNote>,
+) {
+    let (options, several) = match open_side {
+        Ok(read) => read,
+        Err(reason) => {
+            losses.push(
+                SolidEdgeLossCode::FeatureOpenProfileSideUnread
+                    .note(format!("feature object {object:#x}: {reason}")),
+            );
+            return;
+        }
+    };
+    if !options.is_empty() {
+        losses.push(SolidEdgeLossCode::FeatureOpenProfileSideAssumed.note(format!(
+            "feature object {object:#x}: the side of the open profile is assumed to follow the walk that the member with the lowest object key sets, with the profile normal towards the viewer"
+        )));
+    }
+    if several {
+        losses.push(SolidEdgeLossCode::FeatureOpenProfileSideAssumed.note(format!(
+            "feature object {object:#x}: the profile has several open chains; its side is assumed to select the material of each chain"
+        )));
+    }
+    target.extend(options);
 }
 
 /// The side of an open profile, and whether several open chains share it.

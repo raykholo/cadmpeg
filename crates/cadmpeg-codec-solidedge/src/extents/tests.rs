@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 #![allow(clippy::unwrap_used)]
 
-use std::f64::consts::{FRAC_PI_2, TAU};
+use std::f64::consts::{FRAC_PI_2, PI, TAU};
 use std::io::Cursor;
 
 use cadmpeg_ir::codec::{Codec, DecodeOptions, DecodeResult};
@@ -1417,5 +1417,93 @@ fn a_sheet_metal_cutout_reads_as_a_cutout_by_assumption() {
         assert_eq!(extrude_of(&sheet), extrude_of(&cut));
         assert_eq!((assumed(&sheet), assumed(&cut)), (1, 0));
         assert!(design_errors(&sheet).is_empty());
+    }
+}
+
+fn open_revolution(function: &str, members: &[Member2d], side: Slot) -> DecodeResult {
+    decode(crate::test_support::extent_document_with_profile_side(
+        function,
+        &XZ,
+        200,
+        members,
+        Slots {
+            kind: Slot::Double(17.0),
+            side: Slot::Double(3.0),
+            third: Slot::Axis {
+                point: [0.0; 3],
+                direction: [0.0, 0.0, 1.0],
+            },
+            angle: Slot::Double(TAU),
+        },
+        side,
+        &[],
+    ))
+}
+
+fn revolve_side(result: &DecodeResult) -> Option<String> {
+    let key = cadmpeg_ir::design::names::CodecName::new(
+        &cadmpeg_ir::codec_id!("solidedge"),
+        "open-profile-side",
+    )
+    .unwrap();
+    match revolve_of(result).native_options.get(&key)? {
+        NativeOption::Text(Dimension::Literal(side)) => Some(side.as_str().to_owned()),
+        other => panic!("expected side text, found {other:?}"),
+    }
+}
+
+#[test]
+fn an_open_revolved_profile_states_its_side_and_stays_open() {
+    for function in [REVOLVE, "JMRevolvedCutoutFunction"] {
+        for (value, side) in [(1.0, "left"), (2.0, "right")] {
+            let result = open_revolution(function, &bar(), Slot::Double(value));
+            assert_eq!(revolve_side(&result).as_deref(), Some(side));
+            assert_eq!(side_losses(&result), ["feature.open-profile-side-assumed"]);
+            assert_eq!(result.ir().design.sketch_entities.len(), 1);
+            assert!(design_errors(&result).is_empty());
+        }
+        let missing = open_revolution(function, &bar(), Slot::Empty);
+        assert_eq!(revolve_side(&missing), None);
+        assert_eq!(side_losses(&missing), ["feature.open-profile-side-unread"]);
+        let closed = open_revolution(function, &square(), Slot::Double(2.0));
+        assert_eq!(revolve_side(&closed), None);
+        assert!(side_losses(&closed).is_empty());
+    }
+}
+
+#[test]
+fn an_elliptical_arc_sets_the_walk_by_its_stored_travel() {
+    // The arc starts at (10, 0) mm, where the line ends.
+    let arc = [0.01, 0.01, 0.0, -0.01, 0.5, 0.0, FRAC_PI_2];
+    for (direction, side) in [(1, "right"), (0, "left")] {
+        let members = [
+            Member2d::EllipticalArc(arc, direction),
+            Member2d::Line([0.0, 0.0, 0.01, 0.0]),
+        ];
+        let result = open_revolution(REVOLVE, &members, Slot::Double(1.0));
+        assert_eq!(revolve_side(&result).as_deref(), Some(side));
+    }
+}
+
+#[test]
+fn an_elliptical_arc_bounds_the_profile_side_of_the_axis() {
+    // Both ends of the arc lie on the axis, and the arc bulges to one side.
+    let arc = |axis: f64| Member2d::EllipticalArc([0.0, 0.0, 0.0, axis, 0.5, 0.0, PI], 1);
+    for (axis, sign) in [(-0.01, -1.0), (0.01, 1.0)] {
+        let result = decode(extent_document(
+            REVOLVE,
+            &XZ,
+            &[arc(axis)],
+            Slots {
+                kind: Slot::Double(13.0),
+                side: Slot::Double(2.0),
+                third: Slot::Axis {
+                    point: [0.0; 3],
+                    direction: [0.0, 0.0, 1.0],
+                },
+                angle: Slot::Double(FRAC_PI_2),
+            },
+        ));
+        assert!((sweep(revolve_of(&result)) - sign * FRAC_PI_2).abs() <= EPS_VALUE);
     }
 }
