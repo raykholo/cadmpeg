@@ -306,9 +306,8 @@ fn a_wall_that_the_flange_cannot_state_stays_native_and_says_why() {
 fn a_wall_with_a_bend_position_of_no_stored_example_stays_native() {
     let index = |value: u8| {
         format!(
-            "<Integer value=\"{value}\" CustomEnum=\"true\"/>\n                    \
-             <CustomEnumList count=\"4\">\n                        \
-             <Enum value=\"Material Outside\"/>"
+            "doc=\"Bend Type\" attr=\"0\" ro=\"0\" hide=\"0\" status=\"2097152\">\n                    \
+             <Integer value=\"{value}\""
         )
     };
     let decoded = decode_bytes(recipe_with("1.1.4-S02a", &index(1), &index(2)));
