@@ -255,6 +255,13 @@ whole `Datum`. An end bound with an offset keeps a native reference to the plane
 feature, because the bundle does not state the sign of the offset relative to the
 plane normal. Other operands pick the plane as a whole `Datum`. Neither route
 selects an arbitrary edge or face from a neighbouring state.
+A sole plain `qCreatedBy(makeId(X), EntityType.FACE)` sketch-plane
+query uses the frame of an earlier, unsuppressed, resolved construction
+plane or a default plane. For body faces it requires exactly one face
+whose stored input-state provenance names X. A plain
+`qCreatedBy(makeId(X), EntityType.BODY)` Boolean scope requires exactly
+one input body with that provenance. Unknown, later, suppressed, and
+ambiguous producers remain refused.
 Tangent chains follow the response's
 vertex connectivity and edge tangents. A next-face termination requires a
 common first intersection across the complete selected profile.
