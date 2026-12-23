@@ -641,6 +641,8 @@ mod sweep_steps;
 
 mod shell_chain;
 
+mod mirror_steps;
+
 #[test]
 fn rotation_cylinder_pipeline_requires_the_stored_envelope_and_radius() {
     fn payload(radius: f64) -> Vec<u8> {
