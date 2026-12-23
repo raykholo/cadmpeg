@@ -194,6 +194,7 @@ impl<'a> Source<'a> {
                         | "deleteFace"
                         | "linearPattern"
                         | "circularPattern"
+                        | "curvePattern"
                         | "deleteBodies"
                         | "transform"
                         | "mirror"
@@ -441,6 +442,10 @@ fn quantity_roles(record: &Value) -> &'static [QuantityRole] {
             ("instanceCountTwo", "SecondCount", Count),
         ],
         Some("circularPattern") => &[("angle", "Angle", Angle), ("instanceCount", "Count", Count)],
+        Some("curvePattern") => &[
+            ("distance", "Distance", Length),
+            ("instanceCount", "Count", Count),
+        ],
         Some("transform") => &[
             ("dx", "TranslationX", Length),
             ("dy", "TranslationY", Length),
@@ -475,6 +480,7 @@ impl Source<'_> {
             }
             (Some("moveFace"), "translationDistance") => tag("moveFaceType") == Some("TRANSLATE"),
             (Some("moveFace"), "angle") => tag("moveFaceType") == Some("ROTATE"),
+            (Some("curvePattern"), "distance") => tag("spacingType") == Some("DISTANCE"),
             (Some("extrude"), "depth") => tag("endBound") == Some("BLIND"),
             (Some("extrude"), "thickness") => tag("bodyType") == Some("THIN") && flag("midplane"),
             (Some("extrude"), "thickness1" | "thickness2") => {
