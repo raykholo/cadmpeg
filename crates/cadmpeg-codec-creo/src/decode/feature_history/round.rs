@@ -4,13 +4,14 @@
 use super::super::surfaces::prototypes::{prototype_scalar, unique_surface_prototype_associations};
 use super::super::uniqueness::exactly_one;
 use super::selections::agreed_feature_geometry_ids;
+use crate::axis::Axis;
 use crate::container::ContainerScan;
 use crate::decode::analytic::equations::{
     circular_cone, solve_planes, ConeEquation, CylinderEquation, PlaneEquation,
 };
 use crate::decode::analytic::planes::{placed_planes, reconciled_model_plane};
 use crate::feature::dimensions::RoundDimensionRadius;
-use crate::surface::{SurfaceParameterRecord, Type24RoundEnvelope};
+use crate::surface::{type24_envelope_radius, SurfaceParameterRecord, Type24RoundEnvelope};
 use crate::vecmath::dot;
 use crate::vecmath::normalize;
 use cadmpeg_ir::document::CadIr;
@@ -409,6 +410,7 @@ pub(in super::super) fn round_constant_radius(
     source_carriers: &crate::decode::source_carriers::SourceUnitCarriers,
     feature_id: u32,
 ) -> Result<Option<f64>, cadmpeg_core::CodecError> {
+    let model_axis = round_feature_model_axis(scan, ir, source_carriers, feature_id)?;
     let dimension_radius = scan
         .features
         .legacy_rounds
@@ -420,7 +422,7 @@ pub(in super::super) fn round_constant_radius(
         );
     match dimension_radius {
         RoundDimensionRadius::Constant(radius) => {
-            if !dimension_radius_agrees(scan, ir, source_carriers, feature_id, radius) {
+            if !dimension_radius_agrees(scan, ir, source_carriers, feature_id, radius, model_axis) {
                 return Ok(None);
             }
             return Ok(Some(radius.get()));
@@ -428,12 +430,18 @@ pub(in super::super) fn round_constant_radius(
         RoundDimensionRadius::Ambiguous => return Ok(None),
         RoundDimensionRadius::NotPresent => {}
     }
-    if let Some(radius) = round_direct_radii(scan, feature_id)
+    if let Some(radius) = round_direct_radii(scan, feature_id, model_axis)
         .as_deref()
         .and_then(unique_positive_length)
     {
-        if complete_direct_placed_cylinder_radius_agreement(scan, ir, source_carriers, feature_id)
-            .is_some_and(|agrees| !agrees)
+        if complete_direct_placed_cylinder_radius_agreement(
+            scan,
+            ir,
+            source_carriers,
+            feature_id,
+            model_axis,
+        )
+        .is_some_and(|agrees| !agrees)
         {
             return Ok(None);
         }
@@ -451,10 +459,10 @@ pub(in super::super) fn round_constant_radius(
     if generated_rows.is_empty() {
         return round_support_radius(scan, ir, source_carriers, feature_id);
     }
-    if let Some(radius) = round_replay_radius(scan, ir, source_carriers, feature_id) {
+    if let Some(radius) = round_replay_radius(scan, ir, source_carriers, feature_id, model_axis) {
         return Ok(Some(radius));
     }
-    if differing_positive_lengths(&round_observed_radii(scan, feature_id)) {
+    if differing_positive_lengths(&round_observed_radii(scan, feature_id, model_axis)) {
         return Ok(None);
     }
     let cylinder_count = generated_rows
@@ -512,8 +520,9 @@ fn round_replay_radius(
     ir: &CadIr,
     source_carriers: &crate::decode::source_carriers::SourceUnitCarriers,
     feature_id: u32,
+    model_axis: Option<Axis>,
 ) -> Option<f64> {
-    let mut samples = round_observed_radii(scan, feature_id);
+    let mut samples = round_observed_radii(scan, feature_id, model_axis);
     let placed = round_placed_cylinder_radii(scan, ir, source_carriers, feature_id);
     samples.extend(placed);
     let radius = unique_positive_length(&samples)?;
@@ -536,9 +545,10 @@ fn dimension_radius_agrees(
     source_carriers: &crate::decode::source_carriers::SourceUnitCarriers,
     feature_id: u32,
     radius: PositiveReal,
+    model_axis: Option<Axis>,
 ) -> bool {
     let radius = radius.get();
-    let mut samples = round_observed_radii(scan, feature_id);
+    let mut samples = round_observed_radii(scan, feature_id, model_axis);
     let placed = round_placed_cylinder_radii(scan, ir, source_carriers, feature_id);
     samples.extend(placed);
     if samples
@@ -563,13 +573,14 @@ fn complete_direct_placed_cylinder_radius_agreement(
     ir: &CadIr,
     source_carriers: &crate::decode::source_carriers::SourceUnitCarriers,
     feature_id: u32,
+    model_axis: Option<Axis>,
 ) -> Option<bool> {
     let mut agrees = true;
     for row in scan.surfaces.rows.iter().filter(|row| {
         row.feature_id == feature_id && row.kind == crate::surface::SurfaceKind::Cylinder
     }) {
         let direct = unique_surface_parameter_record(scan, row)
-            .and_then(SurfaceParameterRecord::type24_generated_round_radius)?;
+            .and_then(|record| record.type24_generated_round_radius(model_axis))?;
         let placed = round_placed_cylinder_radius(ir, row, source_carriers)?;
         let scale = direct.abs().max(placed.abs()).max(1.0);
         agrees &= direct.is_finite()
@@ -606,7 +617,8 @@ fn mixed_round_radius_samples(
         .copied()
         .filter(|row| row.kind == crate::surface::SurfaceKind::Cylinder)
     {
-        let Some(radius) = round_cylinder_radius(scan, ir, source_carriers, row) else {
+        let model_axis = round_feature_model_axis(scan, ir, source_carriers, row.feature_id)?;
+        let Some(radius) = round_cylinder_radius(scan, ir, source_carriers, row, model_axis) else {
             return Ok(None);
         };
         cylinder_radii.push(radius);
@@ -664,9 +676,10 @@ fn round_cylinder_radius(
     ir: &CadIr,
     source_carriers: &crate::decode::source_carriers::SourceUnitCarriers,
     row: &crate::surface::SurfaceRow,
+    model_axis: Option<Axis>,
 ) -> Option<f64> {
     unique_surface_parameter_record(scan, row)
-        .and_then(SurfaceParameterRecord::type24_generated_round_radius)
+        .and_then(|record| record.type24_generated_round_radius(model_axis))
         .or_else(|| round_placed_cylinder_radius(ir, row, source_carriers))
 }
 
@@ -813,6 +826,13 @@ pub(in super::super) fn round_support_envelope_cylinder(
             && (dot(support_normal, support_normal).abs() - 1.0).abs() <= EPS_ROUND_CAP_PARALLEL
             && support_midpoint.is_finite())
         .then_some(())?;
+        // A sweep and box that give their own radius must give the planes' one.
+        if let Some(envelope_radius) =
+            Axis::of_direction(axis).and_then(|axis| type24_envelope_radius(envelope, axis))
+        {
+            ((envelope_radius - radius).abs() <= EPS_ROUND_RADIUS_RECONCILIATION * scale)
+                .then_some(())?;
+        }
 
         let [first_extent, second_extent] = envelope.extent_endpoints;
         let extent_delta =
@@ -856,6 +876,20 @@ pub(in super::super) fn round_support_envelope_cylinder(
             Some(cap_gap),
         )
     })())
+}
+
+/// The model axis the feature's two cap planes prove for its cylinders: their
+/// shared normal is the cylinder axis.
+fn round_feature_model_axis(
+    scan: &ContainerScan,
+    ir: &CadIr,
+    source_carriers: &crate::decode::source_carriers::SourceUnitCarriers,
+    feature_id: u32,
+) -> Result<Option<Axis>, cadmpeg_core::CodecError> {
+    Ok(
+        resolved_round_support_planes(scan, ir, source_carriers, feature_id)?
+            .and_then(|planes| Axis::of_direction(planes.caps[0].normal)),
+    )
 }
 
 struct RoundSupportPlanes<'a> {
@@ -959,7 +993,11 @@ fn round_placed_cylinder_radius(
     })
 }
 
-fn round_direct_radii(scan: &ContainerScan, feature_id: u32) -> Option<Vec<f64>> {
+fn round_direct_radii(
+    scan: &ContainerScan,
+    feature_id: u32,
+    model_axis: Option<Axis>,
+) -> Option<Vec<f64>> {
     let generated_count = scan
         .surfaces
         .rows
@@ -969,11 +1007,15 @@ fn round_direct_radii(scan: &ContainerScan, feature_id: u32) -> Option<Vec<f64>>
     if generated_count == 0 {
         return None;
     }
-    let radii = round_observed_radii(scan, feature_id);
+    let radii = round_observed_radii(scan, feature_id, model_axis);
     (radii.len() == generated_count).then_some(radii)
 }
 
-pub(in super::super) fn round_observed_radii(scan: &ContainerScan, feature_id: u32) -> Vec<f64> {
+pub(in super::super) fn round_observed_radii(
+    scan: &ContainerScan,
+    feature_id: u32,
+    model_axis: Option<Axis>,
+) -> Vec<f64> {
     let mut radii = Vec::new();
     for row in scan
         .surfaces
@@ -985,7 +1027,9 @@ pub(in super::super) fn round_observed_radii(scan: &ContainerScan, feature_id: u
             continue;
         };
         let radius = match row.kind {
-            crate::surface::SurfaceKind::Cylinder => parameters.type24_generated_round_radius(),
+            crate::surface::SurfaceKind::Cylinder => {
+                parameters.type24_generated_round_radius(model_axis)
+            }
             crate::surface::SurfaceKind::TorusOrSphere => parameters
                 .torus_radius_overrides()
                 .map(|overrides| overrides.radius2)

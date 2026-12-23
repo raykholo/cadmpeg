@@ -1111,12 +1111,11 @@ pub(in super::super) fn transfer_positional_cylinders(
             }
         }
         // Section-cut rows can use the same type-24 selector and scalar-frame
-        // shape as a repeated-diameter round. The row body alone does not
-        // establish a cylinder carrier in that feature context; section
-        // geometry transfer owns the interpretation.
-        // The same type-24 shape is only a neutral cylinder for class 913
-        // when its complete generated set proves one constant radius or this
-        // row has an independent cap/support-envelope cylinder proof.
+        // shape as a round. The row body alone does not establish a cylinder
+        // carrier in that feature context; section geometry transfer owns the
+        // interpretation. For class 913 the neutral cylinder needs one
+        // constant radius across the generated set or an independent
+        // support-envelope proof for this row.
         let bounded_rotation = record
             .positional_cylinder_frame()
             .filter(|frame| frame.parameter_bounds().is_some());

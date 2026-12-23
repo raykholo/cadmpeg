@@ -1,10 +1,12 @@
 // SPDX-License-Identifier: Apache-2.0
 
 use super::parameter_records;
+use crate::axis::Axis;
 use crate::scalar;
 use crate::surface::cylinder_frame_readers::decode_complete_directrix_interval_cylinder_frame;
 use crate::surface::{
-    PositionalCylinderFrame, SurfaceBodyBoundary, SurfaceParameterRecord, Type24RoundEdgeEnvelope,
+    type24_envelope_radius, PositionalCylinderFrame, SurfaceBodyBoundary, SurfaceParameterRecord,
+    Type24RoundEdgeEnvelope, Type24RoundEnvelope,
 };
 
 #[test]
@@ -176,7 +178,7 @@ fn decodes_terminal_type24_round_radius() {
     let terminal = [0x18, 0x5e, 0x33, 0x33, 0x33, 0x33, 0x33, 0x80];
     assert!(
         (record(&terminal)
-            .type24_round_radius()
+            .type24_round_radius(None)
             .expect("required invariant")
             - 0.3)
             .abs()
@@ -187,7 +189,7 @@ fn decodes_terminal_type24_round_radius() {
     replay_terminated.extend_from_slice(&[0xf7, 0x17]);
     assert!(
         (record(&replay_terminated)
-            .type24_round_radius()
+            .type24_round_radius(None)
             .expect("required invariant")
             - 0.3)
             .abs()
@@ -196,19 +198,23 @@ fn decodes_terminal_type24_round_radius() {
 
     let mut trailing_payload = terminal.to_vec();
     trailing_payload.push(0x18);
-    assert!(record(&trailing_payload).type24_round_radius().is_none());
+    assert!(record(&trailing_payload)
+        .type24_round_radius(None)
+        .is_none());
     let coordinate_terminal = [
         0x18, 0x2d, 0x45, 0x30, 0x89, 0xa0, 0x27, 0x52, 0x54, 0x12, 0x46, 0x16, 0xd9, 0xc0, 0xeb,
         0x43, 0x76, 0xac,
     ];
-    assert!(record(&coordinate_terminal).type24_round_radius().is_none());
+    assert!(record(&coordinate_terminal)
+        .type24_round_radius(None)
+        .is_none());
     assert!(crate::surface::SurfaceParameterRecord {
         carrier: crate::surface::SurfaceParameterCarrier::Unresolved(
             crate::surface::SurfaceKind::Plane
         ),
         ..record(&terminal)
     }
-    .type24_round_radius()
+    .type24_round_radius(None)
     .is_none());
 }
 
@@ -238,13 +244,44 @@ fn bounded_round_envelope_states_the_radius_and_no_cylinder() {
         let envelope = record.type24_round_envelope().expect("whole envelope");
         assert_eq!(envelope.quarter_turns, quarter_turns);
         assert_eq!(envelope.axial_bounds, [0.0, 4.0]);
-        assert_eq!(record.type24_round_radius(), Some(3.0));
+        assert_eq!(record.type24_round_radius(Some(Axis::Z)), Some(3.0));
+        assert_eq!(record.type24_round_radius(Some(Axis::X)), None);
+        assert_eq!(record.type24_round_radius(None), None);
         assert!(record.positional_cylinder_frame().is_none());
 
         let mut referenced = body.to_vec();
         referenced.extend_from_slice(&[0xf7, 0x17]);
-        assert_eq!(round_record(&referenced).type24_round_radius(), Some(3.0));
+        assert_eq!(
+            round_record(&referenced).type24_round_radius(Some(Axis::Z)),
+            Some(3.0)
+        );
     }
+}
+
+#[test]
+fn tilted_cylinders_fit_the_box_rule_with_another_radius() {
+    // A quarter turn, r = 1 and length 1, about an axis turned 45 degrees in
+    // XY: the box spans the diagonal twice and 1 along z.
+    let diagonal = std::f64::consts::SQRT_2;
+    let quarter = Type24RoundEnvelope {
+        quarter_turns: [0, 1],
+        axial_bounds: [0.0, 1.0],
+        extent_endpoints: [[0.0; 3], [diagonal, diagonal, 1.0]],
+    };
+    assert_eq!(type24_envelope_radius(quarter, Axis::Z), Some(diagonal));
+    let half = std::f64::consts::FRAC_1_SQRT_2;
+    assert_eq!(Axis::of_direction([half, half, 0.0]), None);
+    // A half turn, r = 1 and length 2.122, tilted 3.6 degrees from z: the box
+    // also reads as radius 1.122 about x.
+    let tilted = Type24RoundEnvelope {
+        quarter_turns: [0, 2],
+        axial_bounds: [0.0, 2.122],
+        extent_endpoints: [[0.0; 3], [2.122, 1.122, 2.244]],
+    };
+    let radius = type24_envelope_radius(tilted, Axis::X).expect("box pattern");
+    assert!((radius - 1.122).abs() < 1.0e-12);
+    let tilt = 3.6_f64.to_radians();
+    assert_eq!(Axis::of_direction([tilt.sin(), 0.0, tilt.cos()]), None);
 }
 
 #[test]
@@ -252,7 +289,7 @@ fn bounded_round_envelope_refuses_other_sweeps() {
     for sweep in [0x14, 0x13, 0x18] {
         let mut body = HALF_ROUND;
         body[2] = sweep;
-        assert_eq!(round_record(&body).type24_round_radius(), None);
+        assert_eq!(round_record(&body).type24_round_radius(Some(Axis::Z)), None);
     }
 }
 
@@ -261,15 +298,24 @@ fn bounded_round_envelope_refuses_spans_that_fit_no_arc() {
     // A quarter turn across box spans 6 and 3.
     let mut unequal = HALF_ROUND;
     unequal[2] = 0x12;
-    assert_eq!(round_record(&unequal).type24_round_radius(), None);
+    assert_eq!(
+        round_record(&unequal).type24_round_radius(Some(Axis::Z)),
+        None
+    );
     // A half turn across equal box spans.
     let mut equal = QUARTER_ROUND;
     equal[2] = 0x11;
-    assert_eq!(round_record(&equal).type24_round_radius(), None);
-    // No box span equals the axial length 3.
+    assert_eq!(
+        round_record(&equal).type24_round_radius(Some(Axis::Z)),
+        None
+    );
+    // No box span equals the axial length 5.
     let mut unowned_length = QUARTER_ROUND;
     unowned_length[3..6].copy_from_slice(&[0x2f, 0x14, 0x00]);
-    assert_eq!(round_record(&unowned_length).type24_round_radius(), None);
+    assert_eq!(
+        round_record(&unowned_length).type24_round_radius(Some(Axis::Z)),
+        None
+    );
 }
 
 #[test]

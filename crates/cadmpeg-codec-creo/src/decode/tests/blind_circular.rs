@@ -26,7 +26,6 @@ use cadmpeg_ir::document::CadIr;
 use cadmpeg_ir::geometry::{SolvedSurfaceGeometry, Surface, SurfaceGeometry};
 use cadmpeg_ir::ids::SurfaceId;
 use cadmpeg_ir::math::{Point3, Vector3};
-use cadmpeg_ir::scalar::PositiveLength;
 
 #[test]
 fn blind_circular_sweep_requires_materialized_cap_and_cylinder_entries() {
@@ -846,65 +845,20 @@ fn unequal_round_samples_are_not_hidden_by_support_radius() {
             offset: usize::try_from(id).expect("fixture index fits usize"),
         });
         if let Some(radius) = parameter {
-            let first = crate::surface::SurfaceParameterScalar {
-                value: Some(1.0),
-                raw: vec![0].into(),
-                offset: 1,
+            // A terminal radius scalar that ends the body.
+            let token = crate::surface::SurfaceParameterScalar {
+                value: Some(radius),
+                raw: vec![0x53, 0, 0, 0, 0, 0, 0].into(),
+                offset: 0,
             };
-            let second = crate::surface::SurfaceParameterScalar {
-                value: Some(1.0 + 2.0 * radius),
-                raw: vec![0].into(),
-                offset: 3,
-            };
-            let extent = [
-                crate::surface::SurfaceParameterScalar {
-                    value: Some(0.0),
-                    raw: vec![0].into(),
-                    offset: 4,
-                },
-                crate::surface::SurfaceParameterScalar {
-                    value: Some(0.0),
-                    raw: vec![0].into(),
-                    offset: 5,
-                },
-                crate::surface::SurfaceParameterScalar {
-                    value: Some(0.0),
-                    raw: vec![0].into(),
-                    offset: 6,
-                },
-                crate::surface::SurfaceParameterScalar {
-                    value: Some(2.0 * radius),
-                    raw: vec![0].into(),
-                    offset: 7,
-                },
-                crate::surface::SurfaceParameterScalar {
-                    value: Some(0.0),
-                    raw: vec![0].into(),
-                    offset: 8,
-                },
-                crate::surface::SurfaceParameterScalar {
-                    value: Some(0.0),
-                    raw: vec![0].into(),
-                    offset: 9,
-                },
-            ];
             scan.surfaces
                 .parameters
                 .push(crate::surface::SurfaceParameterRecord {
                     surface_id: id,
-                    body: vec![0x11, 0x00, 0x11, 0, 0, 0, 0, 0, 0, 0],
-                    scalar_tokens: Vec::new(),
+                    body: token.raw.clone().into_inner(),
+                    scalar_tokens: vec![token],
                     opaque_spans: Vec::new(),
-                    scalar_frames: vec![
-                        crate::surface::SurfaceParameterScalarFrame {
-                            offset: 1,
-                            slots: vec![first],
-                        },
-                        crate::surface::SurfaceParameterScalarFrame {
-                            offset: 3,
-                            slots: std::iter::once(second).chain(extent).collect(),
-                        },
-                    ],
+                    scalar_frames: Vec::new(),
                     carrier: crate::surface::SurfaceParameterCarrier::Unresolved(
                         crate::surface::SurfaceKind::Cylinder,
                     ),
@@ -945,7 +899,7 @@ fn unequal_round_samples_are_not_hidden_by_support_radius() {
         });
     }
 
-    assert_eq!(round_observed_radii(&scan, 5), [15.0, 1.0]);
+    assert_eq!(round_observed_radii(&scan, 5, None), [15.0, 1.0]);
     assert_eq!(
         round_support_radius(
             &scan,

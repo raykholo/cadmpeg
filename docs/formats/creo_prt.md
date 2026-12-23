@@ -677,8 +677,9 @@ contour_terminal := contour with `close = e1`
 ```
 
 Each `envlp` slot uses the positional surface-row scalar lane. The four slots
-remain in source order. `34 <byte> <byte>` occupies one unresolved three-byte
-slot and has no numeric value. An `e3` contour close may be followed by the
+remain in source order. On a plane or cylinder row they take the row's values,
+including its `2d` and `46` signs and positive DICT leads. `34 <byte> <byte>`
+occupies one unresolved three-byte slot and has no numeric value. An `e3` contour close may be followed by the
 optional separator reference `f7 <reference_ci>` before the next contour. The
 terminal `e1` closes the chain; row-tail data follows it. A chain requires its
 terminal marker and all four envelope slots for every entry.
@@ -1132,41 +1133,17 @@ midpoint, and at one endpoint of the radius span. The axis points from the
 origin endpoint toward the other endpoint. The sign of the stored length
 selects the diameter-axis reference direction.
 
-A signed radial-envelope positional cylinder begins `11`, one scalar, and
-`13`, followed by seven surface-row scalars. The final six scalars store two
-radial XY pairs, one axial sample, and one upper axial endpoint in the order
-`x0, y0, z_sample, x1, y1, z1`. Exactly one radial span is twice the other;
-the smaller span is the positive radius, the larger is the diameter, and the
-second bound on the radius-span coordinate is the center coordinate. The axial
-sample lies in the closed interval ending at `z1`. A body ending in `f7 19`
-uses the negative scalar before `13` as its signed axial length and the first
-scalar after `13` as an auxiliary bound. A body ending after the seventh scalar
-uses the positive first scalar after `13` as its axial length and the scalar
-before `13` as the auxiliary bound. The auxiliary bound has smaller magnitude
-than the axial length. The negative form originates at `z1` and points toward
-`z1 - abs(length)`; the positive form originates at that lower endpoint and
-points toward `z1`. The diameter direction follows the axis sign.
-
-A terminal-zero signed radial-envelope form stores a negative signed axial
-length before `13`, an auxiliary scalar, five surface-row coordinates, and a
-terminal bare `18` for `z1 = 0`. The auxiliary magnitude is smaller than the
-length. The five preceding coordinates are `x0, y0, z_sample, x1, y1`; the
-same radial-span and axial-sample invariants apply. The carrier originates at
-`z1`, points in negative model Z, and uses the diameter direction selected by
-that axis sense.
-
-A precise held-center positional cylinder begins with `18`, two opaque bytes,
-and one finite seven-byte body-local control scalar. It then stores a nonzero
-signed axial extent, first model-X sample, one held radial center, literal `e4`,
-second model-X sample, one radial edge, another literal `e4`, and the exact
-trailer `f7 19`. Scalar fields use the surface-row lane; each `e4` is a unit
-radius and the two radius values are equal. The held-center-to-edge distance
-equals that radius. Subtracting the signed extent from the first X sample gives
-the precise X origin. The second X sample lies between that origin and the
-first sample and differs from the precise origin by at most one radius. The
-cylinder's Y and Z origin coordinates both equal the held center. Its axis has
-the sign of the signed extent on model X, and its reference direction is model
-Z from the held center toward the radial edge.
+A terminal-zero signed radial-envelope positional cylinder begins `11`, one
+negative scalar, and `13`, followed by one auxiliary scalar, five surface-row
+coordinates `x0, y0, z_sample, x1, y1`, and a terminal bare `18` for `z1 = 0`.
+The negative scalar is the signed axial length and the auxiliary magnitude is
+smaller than it. Exactly one radial span is twice the other; the smaller span is
+the positive radius, the larger is the diameter, and the second bound on the
+radius-span coordinate is the center coordinate. The axial sample lies in the
+closed interval of that length ending at `z1`. The carrier originates at `z1`,
+points in negative model Z, and uses the diameter direction selected by that
+axis sense. A body whose last coordinate is stored, or that ends in `f7 19`,
+places no cylinder.
 
 A local-system-suffix positional cylinder ends with one complete twelve-slot
 support frame and one positive scalar radius. Exactly one suffix before the
@@ -1175,7 +1152,8 @@ support vectors are nonzero, equal-length, and orthogonal. Their normalized
 cross product is the cylinder axis; the normalized first vector is the
 parameter-space reference direction. Slots 9 through 11 are the model-space
 origin and use the first tabulated-cylinder coordinate lane, including its
-signed `46` form. The terminal scalar is the radius. This body defines an
+signed `46` form. The terminal scalar is the radius, read with the cylinder
+row's values, so `46` opens no radius. This body defines an
 unbounded carrier and no axial extent. Prefix bytes before the unique complete
 suffix do not contribute carrier geometry.
 
@@ -1279,20 +1257,6 @@ product is the cylinder axis, the normalized first vector is the reference
 direction, slots 9 through 11 are the origin, and the following scalar is the
 radius. This body defines an unbounded carrier.
 
-A referenced planar-envelope positional cylinder begins `11 18 13` and stores
-positive axial length, first radial bound, first axial bound, one complete
-`19` or `32` model-reference token, second radial bound, second axial bound,
-and positive radius. All geometric fields use the first tabulated-cylinder
-directrix-coordinate lane. A bare `18` in either axial-bound slot is zero.
-The radial span equals twice the radius and the axial span equals the stored
-length. The cylinder origin has zero third
-coordinate, the radial midpoint as its first coordinate, and the second axial
-bound as its second coordinate. Without a trailer, the axis points from the
-first axial bound toward the second and the reference direction points from the
-first radial bound toward the second. A terminal `f7 17` or `f7 19` reverses
-both directions while retaining the second-bound origin. The model-reference
-token does not contribute a geometric coordinate.
-
 A held-axis positional cylinder begins `11 18 13` and stores one held
 coordinate, first radial bound, the literal separator `10`, first axial
 coordinate, second radial bound, one complete `19` model-reference token,
@@ -1310,33 +1274,6 @@ is the placement witness. The suffix must define the same origin, axis line,
 and radius. Exactly one suffix interpretation must agree; otherwise the row
 remains native.
 
-An axial/radial positional cylinder begins `11 18 13` and stores positive
-axial length, first axial coordinate, one radial sample, second axial
-coordinate, one complete `19` model-reference token, radial center, and the
-exact trailer `f7 17`. All numeric fields use the first tabulated-cylinder
-directrix-coordinate lane. A literal `10` separator occurs either immediately
-before the radial sample or immediately after it. The axial-coordinate span
-equals the stored length, and the radial sample differs from the radial center.
-The separator before the radial sample selects the first axial endpoint as the
-origin and directs the X axis toward the second endpoint. The separator after
-the sample selects the second endpoint and directs the X axis toward the first.
-The model Y origin coordinate is zero; the radial center is the model Z origin
-coordinate. The radius is the absolute radial sample-to-center distance. The
-reference direction is model Z with the sign opposite the radial offset. The
-model-reference token does not contribute a geometric coordinate.
-
-A signed-prefix axial/radial cylinder begins `11`, one nonzero signed axial
-length, and `13`. It then stores one auxiliary scalar, first axial coordinate,
-radial sample, literal `e4`, second axial coordinate, one complete `19`
-model-reference token, radial center, and the exact trailer `f7 17`. Numeric
-fields use the positional surface-row scalar lane. The auxiliary magnitude is
-less than the axial length, and the axial-coordinate span equals the absolute
-stored length. The second axial coordinate is the model X origin and the axis
-points toward the first. Model Y is zero. The radial center is the model Z
-origin; its distance from the radial sample is the radius, and the reference
-direction has the opposite model Z sign. The model-reference token does not
-contribute a geometric coordinate.
-
 A bounded type-24 round envelope is a whole body `u0 v0 u1 v1` followed by two
 XYZ box corners and an optional `f7 <reference-id>`. An angular bound is `18`
 or `0f` (zero), `12` (a quarter turn), `11` (a half turn), `14` (three
@@ -1348,8 +1285,14 @@ When `|u1-u0|` is a quarter turn, the other two box spans both equal the
 radius. When it is a half turn, they equal the radius and twice the radius. The
 body states no radius when the sweep is any other value, when no box span equals
 the axial length with such a pair across it, or when the body holds other bytes.
-The box alone does not select the axis line, so this envelope places no
-cylinder.
+The box does not show that the axis is a model axis. An axis oblique to the
+model axes can give the same spans with another radius: a quarter turn of radius
+1 and length 1 about an axis at 45 degrees in XY spans `sqrt(2)`, `sqrt(2)` and
+1. State the radius only when the two cap planes of the owning feature share a
+model-axis normal, and take that axis as the one whose span is the length. The
+box also does not select the axis line, so this envelope alone places no
+cylinder. Where the parallel support planes of a class-913 feature place one on
+the row, a radius the envelope states about the cap axis must equal theirs.
 
 A selector-corner interval cylinder begins with a selector in `11..14`, one
 first-directrix-coordinate parameter, a second selector in `11..14`, one
@@ -1380,7 +1323,8 @@ the stored radius from its line. Admit the unique candidate with a nonzero
 maximum score. A tied or zero maximum retains the body as native. This body is
 not a generated round-edge endpoint body.
 The common positive transverse span is also the row's rolling-radius sample,
-independent of which radial quadrant is selected.
+independent of which radial quadrant is selected, when the cap planes of the
+feature prove the same axis as the corners.
 
 A generated type-24 round-edge body has a control shell, two edge parameters,
 two model-space endpoint triples, and an optional generated-entity reference.
@@ -1429,8 +1373,9 @@ round body as native.
 
 In a generated-entity-referenced round-edge endpoint body, the endpoint grammar
 owns every coordinate through the generated-entity reference. In the
-perpendicular form, exactly one pair of endpoint coordinate deltas has equal
-nonzero absolute magnitude. That magnitude is the row's rolling-radius sample.
+perpendicular form, the two endpoint coordinate deltas across the axis that the
+feature's cap planes prove have equal nonzero absolute magnitude. That magnitude
+is the row's rolling-radius sample. Without a proven axis the body states none.
 Its final coordinate is not a terminal radius suffix. In a class-913
 generated-round context, axial-interval and endpoint body grammar takes
 precedence over envelope and terminal-suffix radius forms. Outside that
@@ -1538,7 +1483,7 @@ is one byte in `11..14`, or `17`, `18`, or `20`, or the three-byte image
 `00 11 13`. Selector bytes do not contribute geometry. The local system and
 family suffix use the ordinary inline grammar. The two stored axial values
 are the local-system axis parameters and the outline is the placement witness.
-Every scalar in this envelope is the negation of its first
+Every scalar in this envelope is its first
 tabulated-cylinder directrix-coordinate value. A bare `18` in an axial or
 outline-coordinate slot is exact zero and consumes one byte; the following
 byte begins the next selector or coordinate slot. Two complete transverse
@@ -1559,8 +1504,8 @@ DICT or positional row lane, and the `v` bounds use the first
 tabulated-cylinder directrix-coordinate lane; bare `18` in either `v` slot is
 exact zero and consumes one byte. Six outline coordinates and `e3` follow.
 The outline uses the positional row lane when its first slot is defined in
-that lane. Otherwise, all six slots use the first directrix-coordinate lane
-and each decoded value is negated to obtain its model-space coordinate. One
+that lane. Otherwise, all six slots use the first directrix-coordinate lane.
+One
 complete `f7 <reference-id>` replay reference may occur between the outline
 coordinates and `e3`; it does not contribute geometry. Both intervals are
 nondegenerate. A `12` byte inside a bounded scalar token is payload and does
@@ -2095,27 +2040,6 @@ reference direction points from the first diameter coordinate to the second,
 reversed for a negative signed span or a reversed row orientation. This
 carrier remains in the `ActDatums` surface namespace; its numeric identifier
 does not join a `VisibGeom` surface with the same number.
-
-A symmetric-revolution type-24 cylinder body begins with `15 <y0> 18 <y1>`
-or `17 <y0> 15 <y1>`. Four geometric scalars follow: `<r0> <y1-opposite> <r1>
-<y0-opposite>`. The `15` form has a zero byte before `r1`, repeats `r1`, and
-then ends with `f7 19`. The `17` form repeats `r0` before `r1`, stores one
-model-reference scalar after `y0-opposite`, and then ends with `f7 19`. The
-repeated radial value agrees with its first occurrence. The two axial pairs
-have one midpoint, the second pair extends beyond the first pair, and the
-radial midpoint is zero. The cylinder origin is `(0, axial-midpoint, 0)`, its
-axis points from `y0-opposite` to `y0`, its reference direction points from
-`r1` to `r0`, its radius is half the radial span, and its finite length is the
-first axial span. The model-reference scalar does not contribute geometry.
-
-An axial-endpoint radial-sample type-24 cylinder body has two seven-byte
-leading scalars separated by `18`, followed by `0e`, then `<x-radial> <y0>
-<aux-radial> <radius> <y1> <z-radial> f7 19`. The leading scalars and auxiliary
-radial coordinate are finite. The radius and Y span are nonzero, the auxiliary
-radial magnitude does not exceed the radius, and `(x-radial,z-radial)` lies on
-the stored circle. The cylinder origin is `(0,y0,0)`, its axis points from `y0`
-to `y1`, its reference direction points opposite the X-radial sign, its radius
-is the stored radius, and its finite length is the Y span.
 
 A type-24 surface row generated by a round feature may terminate with its
 positive rolling radius in a seven-byte positive-DICT scalar. The scalar ends

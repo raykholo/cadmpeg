@@ -85,6 +85,21 @@ fn plane_envelope_slot_table_reads_three_slots() {
 }
 
 #[test]
+fn plane_envelope_slot_table_takes_the_positive_dict_leads() {
+    let body = [0x6b, 0, 0, 0, 0, 0, 0, 0x82, 0, 0, 0, 0, 0, 0];
+    let table = crate::surface::plane_envelope_scalar_slots_with_tokens_and_end(
+        &body,
+        2,
+        &scalar::ScalarCache::default(),
+    )
+    .expect("two slots are admitted");
+    assert_eq!(
+        table.slots.iter().map(|slot| slot.0).collect::<Vec<_>>(),
+        [Some(0.5), Some(1.4375)]
+    );
+}
+
+#[test]
 fn plane_envelope_final_positive_slot_completes_table() {
     let body = [
         0x0f, 0xe4, 0x0d, 0x0f, 0x0f, 0x0f, 0xe4, 0x0d, 0x0f, 0x99, 1, 2, 3, 4, 5, 6,

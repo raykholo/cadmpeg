@@ -11,8 +11,6 @@ mod rows;
 mod scan;
 mod world_signs;
 
-const EPS_FRAME_COMPONENT: f64 = 1.0e-12;
-
 fn with_decode_ctx<T>(
     bytes: &[u8],
     run: impl FnOnce(&cadmpeg_core::decode::DecodeContext<'_>) -> Result<T, cadmpeg_core::CodecError>,

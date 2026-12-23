@@ -22,6 +22,7 @@ use cadmpeg_ir::scalar::{NonNegativeLength, PositiveAngle, PositiveLength};
 use cadmpeg_ir::units::FinitePoint3;
 use cadmpeg_ir::units::{OrthonormalFrame3, UnitVector3};
 
+use crate::axis::Axis;
 use crate::psb::{self, compact_int};
 use crate::scalar;
 use crate::vecmath::local_system_lanes;
@@ -1163,16 +1164,19 @@ pub(crate) struct Type24RoundEnvelope {
     pub(crate) extent_endpoints: [[f64; 3]; 2],
 }
 
-/// Radius of an arc whose chart bounds are whole quarter turns. The box spans
-/// the axial length along the axis. Across it, a quarter turn spans `r` twice
-/// and a half turn spans `r` and `2r`. Any other sweep states no radius.
-fn type24_envelope_radius(envelope: Type24RoundEnvelope) -> Option<f64> {
+/// Radius of an arc whose chart bounds are whole quarter turns, about a
+/// cylinder axis along `axis`. The box spans the axial length along that axis.
+/// Across it, a quarter turn spans `r` twice and a half turn spans `r` and
+/// `2r`. Any other sweep states no radius. The box does not show that the
+/// axis is a model axis: a tilted axis can give the same span pattern with
+/// another radius, so the caller proves the axis.
+pub(crate) fn type24_envelope_radius(envelope: Type24RoundEnvelope, axis: Axis) -> Option<f64> {
     let [first_turn, second_turn] = envelope.quarter_turns;
     let quarters = second_turn.abs_diff(first_turn);
     let [first_axial, second_axial] = envelope.axial_bounds;
     let length = (second_axial - first_axial).abs();
     let [first, second] = envelope.extent_endpoints;
-    let spans = std::array::from_fn::<_, 3, _>(|axis| (second[axis] - first[axis]).abs());
+    let spans = std::array::from_fn::<_, 3, _>(|index| (second[index] - first[index]).abs());
     let scale = first
         .iter()
         .chain(&second)
@@ -1180,19 +1184,13 @@ fn type24_envelope_radius(envelope: Type24RoundEnvelope) -> Option<f64> {
         .fold(length.max(1.0), f64::max);
     let tolerance = EPS_SURFACE_AGREEMENT * scale;
     (matches!(quarters, 1 | 2) && length > EPS_SURFACE_NONZERO * scale).then_some(())?;
-    let [x, y, z] = spans;
-    // Two box axes that both span the axial length leave the same pair of
-    // other spans, so they state one radius.
-    [(x, [y, z]), (y, [x, z]), (z, [x, y])]
-        .into_iter()
-        .find_map(|(axial, [first_radial, second_radial])| {
-            let low = first_radial.min(second_radial);
-            let high = first_radial.max(second_radial);
-            ((axial - length).abs() <= tolerance
-                && low > EPS_SURFACE_NONZERO * scale
-                && (high - f64::from(quarters) * low).abs() <= tolerance)
-                .then_some(low)
-        })
+    let [first_radial, second_radial] = axis.complement().map(|radial| spans[radial.index()]);
+    let low = first_radial.min(second_radial);
+    let high = first_radial.max(second_radial);
+    ((spans[axis.index()] - length).abs() <= tolerance
+        && low > EPS_SURFACE_NONZERO * scale
+        && (high - f64::from(quarters) * low).abs() <= tolerance)
+        .then_some(low)
 }
 
 /// The angular bound at `offset`, in quarter turns, and the offset after it.
@@ -1227,9 +1225,11 @@ pub(crate) struct Type24RoundEdgeEnvelope {
     pub(crate) generated_entity_reference: Option<u32>,
 }
 
-fn perpendicular_round_edge_radius(envelope: Type24RoundEdgeEnvelope) -> Option<f64> {
-    let delta = std::array::from_fn::<_, 3, _>(|axis| {
-        envelope.vertices[1][axis] - envelope.vertices[0][axis]
+/// Radius of a quarter-turn edge about a cylinder axis along `axis`: its
+/// chord has equal, nonzero components along the two other model axes.
+fn perpendicular_round_edge_radius(envelope: Type24RoundEdgeEnvelope, axis: Axis) -> Option<f64> {
+    let delta = std::array::from_fn::<_, 3, _>(|index| {
+        envelope.vertices[1][index] - envelope.vertices[0][index]
     });
     let scale = envelope
         .vertices
@@ -1237,16 +1237,10 @@ fn perpendicular_round_edge_radius(envelope: Type24RoundEdgeEnvelope) -> Option<
         .flatten()
         .map(|value| value.abs())
         .fold(1.0, f64::max);
-    let mut pairs = (0..3)
-        .flat_map(|first| ((first + 1)..3).map(move |second| (first, second)))
-        .filter(|(first, second)| {
-            delta[*first].abs() > EPS_CYLINDER_GEOMETRY_MIN * scale
-                && (delta[*first].abs() - delta[*second].abs()).abs()
-                    <= EPS_CYLINDER_GEOMETRY_RELATIVE * scale
-        });
-    let (first, second) = pairs.next()?;
-    pairs.next().is_none().then_some(())?;
-    Some(f64::midpoint(delta[first].abs(), delta[second].abs()))
+    let [first, second] = axis.complement().map(|radial| delta[radial.index()].abs());
+    (first > EPS_CYLINDER_GEOMETRY_MIN * scale
+        && (first - second).abs() <= EPS_CYLINDER_GEOMETRY_RELATIVE * scale)
+        .then(|| f64::midpoint(first, second))
 }
 
 /// One contiguous positional scalar frame with no intervening bytes.
@@ -1812,14 +1806,15 @@ impl SurfaceParameterRecord {
         })
     }
 
-    /// Decode the rolling radius of a bounded type-24 round body.
+    /// Decode the rolling radius of a bounded type-24 round body. An envelope
+    /// body states one only about a proven `model_axis`.
     #[must_use]
-    fn type24_round_radius(&self) -> Option<f64> {
+    fn type24_round_radius(&self, model_axis: Option<Axis>) -> Option<f64> {
         let kind = self.kind();
         (kind == SurfaceKind::Cylinder).then_some(())?;
         match self.type24_round_envelope() {
             // An envelope body ends in a corner coordinate, not a radius.
-            Some(envelope) => type24_envelope_radius(envelope),
+            Some(envelope) => type24_envelope_radius(envelope, model_axis?),
             None => self.type24_terminal_round_radius(),
         }
     }
@@ -1836,8 +1831,10 @@ impl SurfaceParameterRecord {
     }
 
     /// Decode a type-24 radius in a class-913 generated-round context.
+    /// `model_axis` is the model axis the file proves for the feature's
+    /// cylinders. A radius taken from corners or endpoints needs it.
     #[must_use]
-    pub(crate) fn type24_generated_round_radius(&self) -> Option<f64> {
+    pub(crate) fn type24_generated_round_radius(&self, model_axis: Option<Axis>) -> Option<f64> {
         let kind = self.kind();
         (kind == SurfaceKind::Cylinder).then_some(())?;
         let axial_candidates = self.type24_axial_interval_corner_candidates();
@@ -1845,12 +1842,13 @@ impl SurfaceParameterRecord {
             .as_ref()
             .and_then(|candidates| candidates.first())
         {
-            return Some(first.radius.get());
+            return (Axis::of_direction(first.frame().axis()) == Some(model_axis?))
+                .then(|| first.radius.get());
         }
         if let Some(envelope) = self.type24_round_edge_envelope() {
-            return perpendicular_round_edge_radius(envelope);
+            return perpendicular_round_edge_radius(envelope, model_axis?);
         }
-        self.type24_round_radius()
+        self.type24_round_radius(model_axis)
     }
 
     fn type24_terminal_round_radius(&self) -> Option<f64> {
@@ -5139,7 +5137,7 @@ fn decode_11_10_13_cylinder_witness(
 ) -> Option<PositionalCylinderFrame> {
     body.starts_with(&[0x11, 0x10, 0x13]).then_some(())?;
     let decode = |cursor| {
-        let (value, next) = scalar::decode_in_surface_row_lane(body, cursor, cache)?;
+        let (value, next) = decode_row_value(SurfaceKind::Cylinder, body, cursor, cache)?;
         value.is_finite().then_some((value, next))
     };
     let (auxiliary, mut cursor) = decode(3)?;
@@ -5311,13 +5309,11 @@ fn decode_inline_four_bound_cylinder_envelope(
         .then_some(())?;
     (u_high > u_low && v_high != v_low).then_some(())?;
 
-    let directrix_outline = decode_row_scalar(kind, body, cursor, cache).is_none();
+    let directrix_outline = decode_row_value(kind, body, cursor, cache).is_none();
     let mut corners = [[0.0; 3]; 2];
     for value in corners.iter_mut().flatten() {
         let (decoded, next) = if directrix_outline {
-            let (stored, next) =
-                scalar::decode_tabulated_cylinder_first_coordinate(body, cursor, cache)?;
-            (-stored, next)
+            scalar::decode_tabulated_cylinder_first_coordinate(body, cursor, cache)?
         } else {
             decode_row_value(kind, body, cursor, cache)?
         };
@@ -5350,7 +5346,6 @@ fn decode_inline_selector_cylinder_envelope(
         }
         let (value, next) =
             scalar::decode_tabulated_cylinder_first_coordinate(body, cursor, cache)?;
-        let value = -value;
         value.is_finite().then_some((value, next))
     };
     let mut cursor = selector_end(0)?;
@@ -6334,7 +6329,7 @@ fn parse_surface_contour_chain(
         cursor = envelope_offset;
         for value in &mut parameter_envelope {
             let Some((decoded, next)) =
-                decode_surface_contour_envelope_scalar(payload, cursor, cache)
+                decode_surface_contour_envelope_scalar(row.kind, payload, cursor, cache)
             else {
                 return Ok(None);
             };
@@ -6389,6 +6384,7 @@ fn parse_surface_contour_chain(
 }
 
 fn decode_surface_contour_envelope_scalar(
+    kind: SurfaceKind,
     payload: &[u8],
     offset: usize,
     cache: &scalar::ScalarCache,
@@ -6398,8 +6394,15 @@ fn decode_surface_contour_envelope_scalar(
             .get(offset..offset.checked_add(3)?)
             .map(|_| (None, offset + 3))
     } else {
-        scalar::decode_in_surface_row_lane(payload, offset, cache)
-            .map(|(value, next)| (Some(value), next))
+        // Plane and cylinder contours carry the signs and DICT values of their
+        // rows. Other kinds keep the surface row lane.
+        match kind {
+            SurfaceKind::Plane | SurfaceKind::Cylinder => {
+                decode_row_value(kind, payload, offset, cache)
+            }
+            _ => scalar::decode_in_surface_row_lane(payload, offset, cache),
+        }
+        .map(|(value, next)| (Some(value), next))
     }
 }
 
@@ -7716,6 +7719,12 @@ fn scalar_slots_with_tokens_and_end<'a>(
         if body[cursor] == 0x18 && cursor + 1 == body.len() {
             slots.push((Some(0.0), &body[cursor..=cursor]));
             cursor += 1;
+        } else if let Some((value, next)) =
+            model_row_dict_scalar(SurfaceKind::Plane, body, cursor, cache)
+        {
+            let token = body.get(cursor..next)?;
+            slots.push((Some(value), token));
+            cursor = next;
         } else if let Some((value, next)) = scalar::decode_in_surface_row_lane(body, cursor, cache)
         {
             // Every arm of `decode_in_surface_row_lane` reads the bytes it
@@ -7790,6 +7799,12 @@ fn plane_envelope_scalar_slots_with_tokens_and_end<'a>(
         } else if body[cursor] == 0x18 && cursor + 1 == body.len() {
             slots.push((Some(0.0), &body[cursor..=cursor]));
             cursor += 1;
+        } else if let Some((value, next)) =
+            model_row_dict_scalar(SurfaceKind::Plane, body, cursor, cache)
+        {
+            let token = body.get(cursor..next)?;
+            slots.push((Some(value), token));
+            cursor = next;
         } else if let Some((value, next)) = scalar::decode_in_surface_row_lane(body, cursor, cache)
         {
             // Every arm of `decode_in_surface_row_lane` reads the bytes it
