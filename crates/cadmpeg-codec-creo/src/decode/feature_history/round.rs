@@ -432,6 +432,40 @@ fn prototype_round_radius(
         .then_some(radius2))
 }
 
+/// Whether a generated cylinder row of `feature_id` states its radius only
+/// through an edge chord about `model_axis`.
+fn rows_state_chord_radius(scan: &ContainerScan, feature_id: u32, model_axis: Axis) -> bool {
+    scan.surfaces.rows.iter().any(|row| {
+        row.feature_id == feature_id
+            && row.kind == crate::surface::SurfaceKind::Cylinder
+            && unique_surface_parameter_record(scan, row)
+                .and_then(|record| record.type24_chord_round_radius(model_axis))
+                .is_some()
+    })
+}
+
+/// Whether the radius of the round `feature_id` rests on the quarter turn
+/// assumed for an edge chord. A radius that a dimension states does not.
+pub(in crate::decode) fn round_radius_rests_on_chord(
+    scan: &ContainerScan,
+    ir: &CadIr,
+    source_carriers: &crate::decode::source_carriers::SourceUnitCarriers,
+    feature_id: u32,
+) -> Result<bool, cadmpeg_core::CodecError> {
+    let dimensioned =
+        scan.features.legacy_rounds.iter().any(|round| {
+            round.feature_id == feature_id && round.radius != RoundDimensionRadius::NotPresent
+        }) || crate::feature::dimensions::round_radius(&scan.features.dimensions, feature_id)
+            != RoundDimensionRadius::NotPresent;
+    if dimensioned {
+        return Ok(false);
+    }
+    Ok(
+        round_feature_model_axis(scan, ir, source_carriers, feature_id)?
+            .is_some_and(|axis| rows_state_chord_radius(scan, feature_id, axis)),
+    )
+}
+
 pub(in super::super) fn round_constant_radius(
     ctx: &cadmpeg_core::decode::DecodeContext<'_>,
     scan: &ContainerScan,

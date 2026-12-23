@@ -103,6 +103,23 @@ pub(super) fn project(
         );
     }
     sweep_trajectory::apply(ctx, scan, carriers.length_scale_mm(), ir, &timeline, losses)?;
+    for record in &timeline {
+        if !matches!(&record.operation, Operation::Round(round) if round.radius.is_some()) {
+            continue;
+        }
+        let Some(key) = crate::identity::numbered_identity(record.id.as_str(), names::FEATURE)
+        else {
+            continue;
+        };
+        if crate::decode::feature_history::round::round_radius_rests_on_chord(
+            scan, ir, carriers, key,
+        )? {
+            losses.push(crate::loss::CreoLossCode::FeatureRoundSweepAssumed.note(format!(
+                "The round radius is read from an edge chord with equal components across the axis, which assumes a quarter turn: {}",
+                record.id
+            )));
+        }
+    }
     losses.extend(flange_loss_notes(
         timeline.iter().map(|record| &record.operation),
     ));

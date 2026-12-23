@@ -1928,6 +1928,19 @@ impl SurfaceParameterRecord {
         self.type24_round_radius(model_axis)
     }
 
+    /// The radius that [`Self::type24_generated_round_radius`] takes from an
+    /// edge chord, which assumes that the edge sweeps a quarter turn.
+    #[must_use]
+    pub(crate) fn type24_chord_round_radius(&self, model_axis: Axis) -> Option<f64> {
+        if self
+            .type24_axial_interval_corner_candidates()
+            .is_some_and(|candidates| !candidates.is_empty())
+        {
+            return None;
+        }
+        perpendicular_round_edge_radius(self.type24_round_edge_envelope()?, model_axis)
+    }
+
     fn type24_terminal_round_radius(&self) -> Option<f64> {
         let terminal_end = self
             .body

@@ -2409,7 +2409,7 @@ A positional instance can also lack its own `S2D<digits> 00` name. The `e3` byte
 
 No example with an independently known cylinder has any of these bodies, and the decoder places no cylinder from them: a radial envelope with a stored last coordinate or an `f7 19` trailer; a `15` or `17` symmetric-revolution body; a body with two seven-byte leading scalars, `18`, `0e` and `f7 19` around a radial sample; an `11 18 13` referenced planar envelope; an `11 18 13` or `11 <length> 13` axial and radial body; and a held-center body opened by `18`.
 
-A round-edge chord does not state its sweep. The decoder reads equal chord components across the proven axis as a quarter turn; a half turn that starts at 45 degrees to a model axis gives equal components too, with another radius.
+A round-edge chord does not state its sweep. The decoder reads equal chord components across the proven axis as a quarter turn; a half turn that starts at 45 degrees to a model axis gives equal components too, with another radius. The decoder reports this assumption with `creo/feature.round-sweep-assumed`.
 
 A box does not state that its axis is a model axis. The decoder takes a model axis only from two cap planes of the owning feature.
 

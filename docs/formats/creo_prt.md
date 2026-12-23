@@ -1315,6 +1315,12 @@ box also does not select the axis line, so this envelope alone places no
 cylinder. Where the parallel support planes of a class-913 feature place one on
 the row, a radius the envelope states about the cap axis must equal theirs.
 
+A bounded type-24 round edge stores two parameters and two edge vertices and
+no sweep. When its chord has equal, nonzero components along the two model axes
+across a proven cylinder axis, the decoder assumes a quarter turn and takes the
+component as the radius. A radius that no dimension states and that rests on
+this assumption is reported with `creo/feature.round-sweep-assumed`.
+
 A selector-corner interval cylinder begins with a selector in `11..14`, one
 first-directrix-coordinate parameter, a second selector in `11..14`, one
 first-directrix-coordinate parameter, and two XYZ corner triples in the same
