@@ -5963,6 +5963,47 @@ fn saved_radius_scalar(
 /// its coordinates.
 const SAVED_LINE_GEN_INFO: u8 = 0x08;
 
+/// The type of a line row, as in `segtab_ptr`.
+const SAVED_LINE_TYPE: u32 = 2;
+
+/// What a positional saved row states between its identifier and its fields.
+struct SavedRowHead {
+    kind: Option<u32>,
+    /// The offset just past the `e2` that closes the head.
+    after: usize,
+}
+
+/// Reads `[f7 <class>] [[c0 80 | c1 00] <type>] e2` from `cursor`.
+fn saved_row_head(
+    payload: &[u8],
+    mut cursor: usize,
+    end: usize,
+    references: &mut Vec<u32>,
+) -> Option<SavedRowHead> {
+    while cursor < end && payload.get(cursor) == Some(&psb::token::ENTITY_REF) {
+        let (reference, next) = psb::reference_id(payload, cursor + 1).ok()?;
+        references.push(reference);
+        cursor = next;
+    }
+    let wrapped = matches!(
+        payload.get(cursor..cursor + 2),
+        Some([0xc0, 0x80] | [0xc1, 0x00])
+    );
+    if wrapped {
+        cursor += 2;
+    }
+    let mut kind = None;
+    if wrapped || payload.get(cursor) != Some(&0xe2) {
+        let (value, next) = segment_int(payload, cursor);
+        kind = Some(value?);
+        cursor = next;
+    }
+    (cursor < end && payload.get(cursor) == Some(&0xe2)).then_some(SavedRowHead {
+        kind,
+        after: cursor + 1,
+    })
+}
+
 fn saved_line_block(
     payload: &[u8],
     mut cursor: usize,
@@ -5975,6 +6016,7 @@ fn saved_line_block(
             .position(|byte| *byte == 0xe3)
             .map_or(segment_end, |relative| cursor + relative + 1);
     }
+    let table_start = cursor;
     let mut entities = Vec::new();
     while cursor < segment_end {
         if payload.get(cursor) == Some(&0xe3) {
@@ -6005,6 +6047,16 @@ fn saved_line_block(
             break;
         }
         let record_offset = cursor;
+        // A row opens the table or follows the `e3` that closes the one
+        // before it. Bytes read from another place can pass as a row head.
+        let after_close = record_offset
+            .checked_sub(1)
+            .and_then(|previous| payload.get(previous))
+            == Some(&0xe3);
+        if record_offset != table_start && !after_close {
+            cursor += 1;
+            continue;
+        }
         let mut references = Vec::new();
         let mut attributes = Vec::new();
         loop {
@@ -6039,11 +6091,21 @@ fn saved_line_block(
             cursor += 1;
             continue;
         };
-        if payload.get(next) != Some(&0xe2) {
+        let Some(head) = saved_row_head(payload, next, segment_end, &mut references) else {
             cursor += 1;
             continue;
+        };
+        cursor = head.after;
+        if head.kind.is_some_and(|kind| kind != SAVED_LINE_TYPE) {
+            // A named record can follow the head directly; it ends the rows.
+            if payload.get(cursor) != Some(&psb::token::NAMED_RECORD) {
+                cursor = payload[cursor..segment_end]
+                    .iter()
+                    .position(|byte| *byte == 0xe3)
+                    .map_or(segment_end, |relative| cursor + relative);
+            }
+            continue;
         }
-        cursor = next + 1;
         let mut values = [None; 8];
         let mut filled: usize = 0;
         while cursor < segment_end && filled < 6 {
