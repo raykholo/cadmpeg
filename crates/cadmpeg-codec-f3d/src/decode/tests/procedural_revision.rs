@@ -1618,4 +1618,152 @@ fn a_nested_construction_does_not_claim_its_enclosing_record() {
     .is_none());
 }
 
+/// A revision-gated `off_spl_sur` over an inline uncached helix surface, at
+/// distance `0.02` cm.
+fn offset_over_helix_smbh(name: &str, reversed: bool, first_flag: bool) -> Vec<u8> {
+    let logical = |value| if value { 0x0a } else { 0x0b };
+    synthetic_revision_surface_smbh("off_spl_sur", |surface| {
+        t_ident(surface, "spline");
+        surface.push(logical(reversed));
+        surface.push(0x0f);
+        t_ident(surface, name);
+        for value in [-0.5, 0.5, -2.0, 3.0] {
+            t_dbl(surface, value);
+        }
+        if name == "helix_spl_circ" {
+            t_dbl(surface, 1.25);
+        }
+        t_dbl(surface, 0.0);
+        t_dbl(surface, std::f64::consts::TAU);
+        t_pos(surface, [1.0, 2.0, 3.0]);
+        t_pos(surface, [2.0, 0.0, 0.0]);
+        t_pos(surface, [0.0, 2.0, 0.0]);
+        t_pos(surface, [0.0, 0.0, 4.0]);
+        t_dbl(surface, 0.0);
+        t_vec(surface, [0.0, 0.0, 1.0]);
+        for sentinel in ["null_surface", "null_surface", "nullbs", "nullbs"] {
+            t_ident(surface, sentinel);
+        }
+        if name == "helix_spl_circ" {
+            t_dbl(surface, 0.75);
+        } else {
+            t_pos(surface, [0.3, 0.0, 0.8]);
+        }
+        surface.push(0x10);
+        surface.extend_from_slice(&[0x0b; 4]);
+        t_dbl(surface, 0.02);
+        surface.extend_from_slice(&[logical(first_flag), 0x0b, 0x0b, 0x0b]);
+        push_revision_surface_tail(surface);
+    })
+}
+
+/// The offset distance and the helix its support surface states.
+fn offset_over_helix(
+    ir: &cadmpeg_ir::CadIr,
+) -> (f64, cadmpeg_ir::geometry::helix::HelixSurfaceConstruction) {
+    use cadmpeg_ir::geometry::procedural_surfaces::ProceduralSurfaceDefinition;
+
+    let offset = ir
+        .geometry
+        .procedural_surfaces
+        .iter()
+        .find_map(|procedural| match procedural.definition() {
+            ProceduralSurfaceDefinition::Offset(offset) => Some((procedural, offset)),
+            _ => None,
+        })
+        .expect("offset construction");
+    let carrier = ir
+        .geometry
+        .surfaces
+        .iter()
+        .find(|surface| surface.geometry.procedural_construction() == Some(&offset.0.id))
+        .expect("offset carrier");
+    assert!(matches!(
+        carrier.geometry.solved_cache(),
+        Some(SolvedSurfaceGeometry::Nurbs(_))
+    ));
+    let support = ir
+        .geometry
+        .surfaces
+        .iter()
+        .find(|surface| surface.id == *offset.1.support())
+        .expect("offset support");
+    let construction = support
+        .geometry
+        .procedural_construction()
+        .expect("uncached support construction");
+    let helix = ir
+        .geometry
+        .procedural_surfaces
+        .iter()
+        .find(|procedural| procedural.id == *construction)
+        .expect("support procedural surface");
+    let ProceduralSurfaceDefinition::Helix { construction } = helix.definition() else {
+        panic!("expected a helix support");
+    };
+    (offset.1.distance().get(), **construction)
+}
+
+#[test]
+fn generated_revision_offset_over_an_uncached_helix_surface_round_trips() {
+    let smbh = offset_over_helix_smbh("helix_spl_line", false, false);
+    let decoded = F3dCodec
+        .decode(
+            &mut Cursor::new(f3d_with_smbh(&smbh)),
+            &DecodeOptions::default(),
+        )
+        .expect("offset surface decode");
+    let (distance, helix) = offset_over_helix(decoded.ir());
+    assert!((distance - 0.2).abs() < 1e-12);
+    assert_eq!(helix.angle_range().get(), [-0.5, 0.5]);
+
+    let (mut source_less, _, _) = decoded.into_parts();
+    source_less.source = None;
+    source_less
+        .set_native_unknowns(
+            &cadmpeg_core::decode::test_support::service_decode_context(),
+            "f3d",
+            &[],
+        )
+        .unwrap();
+    let mut encoded = Vec::new();
+    F3dCodec
+        .plan(EncodeInput::new(&source_less, None))
+        .and_then(|plan| plan.write_to(&mut encoded))
+        .expect("source-less offset surface encode");
+    let round_trip = F3dCodec
+        .decode(&mut Cursor::new(encoded), &DecodeOptions::default())
+        .expect("source-less offset surface round trip");
+    assert_eq!(offset_over_helix(round_trip.ir()), (distance, helix));
+}
+
+#[test]
+fn revision_offset_refuses_a_helix_support_of_unstated_orientation() {
+    use cadmpeg_ir::geometry::procedural_surfaces::ProceduralSurfaceDefinition;
+
+    for (name, reversed, first_flag) in [
+        ("helix_spl_line", true, false),
+        ("helix_spl_line", false, true),
+        ("helix_spl_circ", false, false),
+    ] {
+        let decoded = F3dCodec
+            .decode(
+                &mut Cursor::new(f3d_with_smbh(&offset_over_helix_smbh(
+                    name, reversed, first_flag,
+                ))),
+                &DecodeOptions::default(),
+            )
+            .expect("offset surface decode");
+        let procedurals = &decoded.ir().geometry.procedural_surfaces;
+        assert_eq!(procedurals.len(), 1, "{name}");
+        assert!(
+            matches!(
+                procedurals[0].definition(),
+                ProceduralSurfaceDefinition::Unknown { .. }
+            ),
+            "{name}"
+        );
+    }
+}
+
 mod rolling_ball;

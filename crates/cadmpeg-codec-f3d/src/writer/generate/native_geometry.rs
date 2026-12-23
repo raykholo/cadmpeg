@@ -6,6 +6,7 @@ use cadmpeg_core::convert::{f64_from_index, truncate_f64_to_usize};
 use cadmpeg_core::CodecError;
 use cadmpeg_ir::document::CadIr;
 use cadmpeg_ir::geometry::blends::BlendRadiusLaw;
+use cadmpeg_ir::geometry::helix::{HelixSurfaceConstruction, HelixSurfaceProfile};
 use cadmpeg_ir::geometry::nurbs::{NurbsCurve, NurbsPoleGrid, NurbsPoles3, NurbsSurface};
 use cadmpeg_ir::geometry::pcurve::{
     PcurveGeometry, PcurveInlineForm, PcurveNurbs, PcurveNurbsPoles,
@@ -1223,8 +1224,9 @@ fn native_procedural_surface_definition(
                         bytes.push(0x0f);
                         native_ident(bytes, "off_spl_sur")?;
                         native_i64(bytes, form.revision.get());
-                        native_embedded_surface_with_bounds(
+                        native_offset_support(
                             bytes,
+                            target,
                             &support.geometry,
                             &form.support_bounds,
                         )?;
@@ -2117,74 +2119,8 @@ fn native_cacheless_procedural_surface_definition(
         return Ok(true);
     }
     if let ProceduralSurfaceDefinition::Helix { construction } = procedural.definition() {
-        use cadmpeg_ir::geometry::helix::HelixSurfaceProfile;
-        let angle_range = *construction.angle_range();
-        let dimension_range = *construction.dimension_range();
-        let path = construction.path();
-        let profile = *construction.profile();
-        let path_angle_range = *path.angle_range();
-        let center = *path.center();
-        let major = *path.major();
-        let minor = *path.minor();
-        let pitch = *path.pitch();
-        let apex_factor = path.apex_factor();
-        let axis = *path.axis();
         native_surface_base(bytes, "spline")?;
-        bytes.push(0x0f);
-        let circular = matches!(profile, HelixSurfaceProfile::Circle(_));
-        native_ident(
-            bytes,
-            if circular {
-                "helix_spl_circ"
-            } else {
-                "helix_spl_line"
-            },
-        )?;
-        for value in angle_range {
-            native_f64(bytes, value);
-        }
-        for value in dimension_range {
-            native_f64(bytes, value);
-        }
-        if let HelixSurfaceProfile::Circle(circle) = profile {
-            native_f64(bytes, circle.angle().get());
-        }
-        for value in path_angle_range {
-            native_f64(bytes, value);
-        }
-        native_point(
-            bytes,
-            [
-                center.x / LEN_TO_MM,
-                center.y / LEN_TO_MM,
-                center.z / LEN_TO_MM,
-            ],
-        );
-        for vector in [major, minor, pitch] {
-            native_point(
-                bytes,
-                [
-                    vector.x / LEN_TO_MM,
-                    vector.y / LEN_TO_MM,
-                    vector.z / LEN_TO_MM,
-                ],
-            );
-        }
-        native_f64(bytes, apex_factor.get());
-        native_vector(bytes, [axis.x, axis.y, axis.z]);
-        for sentinel in ["null_surface", "null_surface", "nullbs", "nullbs"] {
-            native_ident(bytes, sentinel)?;
-        }
-        match profile {
-            HelixSurfaceProfile::Circle(circle) => {
-                native_f64(bytes, circle.radius().get() / LEN_TO_MM);
-            }
-            HelixSurfaceProfile::Line(line) => {
-                let direction = line.direction();
-                native_point(bytes, [direction.x, direction.y, direction.z / LEN_TO_MM]);
-            }
-        }
-        bytes.push(0x10);
+        native_helix_surface_scope(bytes, construction)?;
         return Ok(true);
     }
     if let ProceduralSurfaceDefinition::Ruled { first, second, .. } = procedural.definition() {
@@ -6657,6 +6593,115 @@ fn native_optional_f64(bytes: &mut Vec<u8>, value: Option<f64>) {
         }
         None => bytes.push(0x0b),
     }
+}
+
+/// The `helix_spl_circ` or `helix_spl_line` subtype scope of `construction`.
+fn native_helix_surface_scope(
+    bytes: &mut Vec<u8>,
+    construction: &HelixSurfaceConstruction,
+) -> Result<(), CodecError> {
+    let angle_range = *construction.angle_range();
+    let dimension_range = *construction.dimension_range();
+    let path = construction.path();
+    let profile = *construction.profile();
+    let path_angle_range = *path.angle_range();
+    let center = *path.center();
+    let major = *path.major();
+    let minor = *path.minor();
+    let pitch = *path.pitch();
+    let apex_factor = path.apex_factor();
+    let axis = *path.axis();
+    bytes.push(0x0f);
+    let circular = matches!(profile, HelixSurfaceProfile::Circle(_));
+    native_ident(
+        bytes,
+        if circular {
+            "helix_spl_circ"
+        } else {
+            "helix_spl_line"
+        },
+    )?;
+    for value in angle_range {
+        native_f64(bytes, value);
+    }
+    for value in dimension_range {
+        native_f64(bytes, value);
+    }
+    if let HelixSurfaceProfile::Circle(circle) = profile {
+        native_f64(bytes, circle.angle().get());
+    }
+    for value in path_angle_range {
+        native_f64(bytes, value);
+    }
+    native_point(
+        bytes,
+        [
+            center.x / LEN_TO_MM,
+            center.y / LEN_TO_MM,
+            center.z / LEN_TO_MM,
+        ],
+    );
+    for vector in [major, minor, pitch] {
+        native_point(
+            bytes,
+            [
+                vector.x / LEN_TO_MM,
+                vector.y / LEN_TO_MM,
+                vector.z / LEN_TO_MM,
+            ],
+        );
+    }
+    native_f64(bytes, apex_factor.get());
+    native_vector(bytes, [axis.x, axis.y, axis.z]);
+    for sentinel in ["null_surface", "null_surface", "nullbs", "nullbs"] {
+        native_ident(bytes, sentinel)?;
+    }
+    match profile {
+        HelixSurfaceProfile::Circle(circle) => {
+            native_f64(bytes, circle.radius().get() / LEN_TO_MM);
+        }
+        HelixSurfaceProfile::Line(line) => {
+            let direction = line.direction();
+            native_point(bytes, [direction.x, direction.y, direction.z / LEN_TO_MM]);
+        }
+    }
+    bytes.push(0x10);
+    Ok(())
+}
+
+/// The support field of a revision-gated offset with its bounds. A support
+/// that is a linear helix construction is written as its `helix_spl_line`.
+fn native_offset_support(
+    bytes: &mut Vec<u8>,
+    target: &CadIr,
+    geometry: &SurfaceGeometry,
+    bounds: &[Option<f64>; 4],
+) -> Result<(), CodecError> {
+    let helix = geometry.procedural_construction().and_then(|id| {
+        let procedural = target
+            .geometry
+            .procedural_surfaces
+            .iter()
+            .find(|procedural| procedural.id == *id)?;
+        match procedural.definition() {
+            ProceduralSurfaceDefinition::Helix { construction }
+                if matches!(construction.profile(), HelixSurfaceProfile::Line(_)) =>
+            {
+                Some(construction)
+            }
+            _ => None,
+        }
+    });
+    let Some(construction) = helix else {
+        return native_embedded_surface_with_bounds(bytes, geometry, bounds);
+    };
+    native_ident(bytes, "spline")?;
+    bytes.push(native_bool(false));
+    native_helix_surface_scope(bytes, construction)?;
+    for bound in bounds {
+        native_optional_f64(bytes, *bound);
+    }
+    Ok(())
 }
 
 /// Emit an embedded support surface followed by its four optional U/V bound

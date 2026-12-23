@@ -29,7 +29,7 @@ use crate::nurbs::proc_surface::{
     EmbeddedScaledCompoundLoft, EmbeddedScaledCompoundLoftBranch, EmbeddedScaledCompoundLoftShape,
     EmbeddedSkinSurface, EmbeddedSkinSurfaceLayout, EmbeddedSweepSurface,
     EmbeddedSweepSurfaceLayout, EmbeddedVariableBlend, EmbeddedVertexBlend,
-    EmbeddedVertexBlendBoundaryGeometry, LegacySweepLayout, LoftProfileData,
+    EmbeddedVertexBlendBoundaryGeometry, LegacySweepLayout, LoftProfileData, OffsetSupport,
     ProceduralSurfaceCache, SweepLawOrFormula,
 };
 use crate::nurbs::reader::LEN_TO_MM;
@@ -557,9 +557,10 @@ fn emit_carrier_surface_dense(
                     "procedural_surface",
                     brep_key!(i, ":support")
                 );
+                let geometry = emit_offset_support(out, i, &support_id, support, format);
                 out.surfaces.push(Surface {
                     id: support_id.clone(),
-                    geometry: support,
+                    geometry,
                     source_object: None,
                 });
                 let asm = match layout {
@@ -2229,6 +2230,42 @@ fn emit_net_surface(
         )
         .map_err(cadmpeg_core::CodecError::malformed)?,
     ))
+}
+
+/// The geometry of the offset support `support_id`. A helix support is stated
+/// as a construction that the support surface owns.
+fn emit_offset_support(
+    out: &mut AsmBrep,
+    i: i64,
+    support_id: &SurfaceId,
+    support: OffsetSupport,
+    format: IdFormat,
+) -> SurfaceGeometry {
+    match support {
+        OffsetSupport::Surface(geometry) => geometry,
+        OffsetSupport::Helix(helix) => {
+            let construction = brep_id!(
+                format,
+                ProceduralSurfaceId,
+                "procedural_surface",
+                brep_key!(i, ":support", ":construction")
+            );
+            out.procedural_surfaces.push((
+                support_id.clone(),
+                ProceduralSurface::new(
+                    construction.clone(),
+                    ProceduralSurfaceDefinition::Helix {
+                        construction: helix,
+                    },
+                    None,
+                ),
+            ));
+            SurfaceGeometry::Procedural {
+                construction,
+                cache: None,
+            }
+        }
+    }
 }
 
 fn emit_sweep_surface(
