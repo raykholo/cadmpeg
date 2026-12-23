@@ -647,8 +647,10 @@ fn round(
         )?;
         let kind = double_slot(cluster, types, object, end, kind_at, "set kind")?;
         let size = if is(kind, SET_CONSTANT_RADIUS) {
-            let radius = dimension_slot(cluster, types, object, end, radius_at, "radius")?
-                .ok_or_else(|| format!("set {k} has no radius"))?;
+            if slot(object, end, radius_at)? == 0 {
+                return Err(format!("set {k} has no radius"));
+            }
+            let radius = measure_slot(cluster, types, object, end, radius_at, "radius")?;
             FilletSize::Radius(length(radius, "radius")?)
         } else if is(kind, SET_VARIABLE_RADIUS) && count == 1 {
             let vertices_at = stride(ROUND_VERTICES_BASE, count, ROUND_VERTICES_PER_SET)?;
