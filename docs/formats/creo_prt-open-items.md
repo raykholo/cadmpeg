@@ -2166,6 +2166,14 @@ comment line, and a string parameter. For the join, save one sketch with three
 distinct dimensions, delete the first, and drive each of the other two by its
 own parameter.
 
+### DE-60. Dimension elements of extrude depths and hole values
+
+**Question.** Which stored field joins an extrude depth, a hole diameter, a hole depth, or a flange height, angle, or radius with the `dim_array` element that stores it?
+
+**Known.** `creo_prt.md` §8.12 binds a round radius, a chamfer distance, a shell thickness, and a revolve angle to the parameter of one element, which `feat_id` and `dim_type` name. An element's `feat_id` names the feature, and no field that the decoder reads names the value that the element stores. The decoder states an extrude depth and a hole value from the generated geometry or from a dimension table, so a relation on the element does not move the value. The flange values rest on assumed roles. The `attr_arr` of an element is a candidate role field: a flange wall angle and height have the first element `0x121`.
+
+**Need.** One rectangle extrude, blind to a depth of 10, with a relation that drives the depth. Save it, change the option to two-sided with depths 10 and 20 and drive both, and save it again. Then one straight hole of diameter 6 and blind depth 10, with a relation on each. Compare each feature's `dim_array` elements (`dim_type` and `attr_arr`) and rows.
+
 ## 6. Assembly component table
 
 ### AS-01. Other `ee` frame-slot fills
