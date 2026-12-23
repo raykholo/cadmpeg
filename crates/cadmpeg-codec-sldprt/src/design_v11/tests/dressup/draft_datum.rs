@@ -19,7 +19,7 @@ fn a_draft_names_the_one_preceding_reference_plane_of_its_neutral_element() {
         ],
     );
     let native = crate::test_support::native::load_under(
-        ir.native.namespace("sldprt").unwrap(),
+        ir.native.namespace_any("sldprt").unwrap(),
         cadmpeg_core::decode::ResourceLimits::default(),
         ir.tolerances.linear,
     )

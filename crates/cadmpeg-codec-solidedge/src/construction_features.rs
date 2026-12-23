@@ -2,37 +2,22 @@
 //! Construction surface operations.
 
 use crate::extents::{measure_slot, named, slot, MM_PER_M};
-use crate::features::{feature_id, Kind, Listed};
+use crate::features::{counted_name_end, feature_id, Kind, Listed};
 use crate::layout::construction_offset_slots;
 use crate::loss::SolidEdgeLossCode;
 use crate::psm::{Cluster, Object, TypeTable};
-use cadmpeg_core::decode::View;
 use cadmpeg_ir::design::dimension::Dimension;
 use cadmpeg_ir::design::feature::FeatureOperation;
 use cadmpeg_ir::design::ops::dressup::{Offset, OffsetResult, OffsetSet};
 use cadmpeg_ir::design::options::SheetOutput;
-use cadmpeg_ir::design::selection::{Anchor, NativeSelections, Picks, Selection};
+use cadmpeg_ir::design::selection::NativeSelections;
 use cadmpeg_ir::document::CadIr;
 use cadmpeg_ir::report::loss::LossNote;
 use cadmpeg_ir::scalar::Length;
 use std::collections::BTreeMap;
 
 fn function_end(bytes: &[u8]) -> Option<usize> {
-    let name = b"JMOffsetSurfaceAssocFunc\0";
-    let mut ends = bytes
-        .windows(name.len())
-        .enumerate()
-        .filter_map(|(at, value)| {
-            (value == name
-                && at
-                    .checked_sub(4)
-                    .and_then(|start| View::u32_le_at(bytes, start))
-                    .and_then(|count| usize::try_from(count).ok())
-                    == Some(name.len()))
-            .then_some(at + name.len())
-        });
-    let end = ends.next()?;
-    ends.next().is_none().then_some(end)
+    counted_name_end(bytes, b"JMOffsetSurfaceAssocFunc\0")
 }
 
 fn read_offset(
@@ -58,7 +43,7 @@ fn read_offset(
         return Err("the offset source has an unsupported class".into());
     }
     let proxy = slot(object, end, construction_offset_slots::FACES)?;
-    let (_, proxy_class) = named(cluster, types, proxy, "offset faces")?;
+    let (proxy_object, proxy_class) = named(cluster, types, proxy, "offset faces")?;
     if proxy_class != "CLSID_JMTopologyProxy" {
         return Err("the offset faces object is not a topology proxy".into());
     }
@@ -68,15 +53,10 @@ fn read_offset(
         )])
         .map_err(|_| "the offset selection is invalid")?,
     );
+    let (mut faces, _) = crate::proxy::face_selection(&proxy_object);
+    faces.native = native;
     Ok(FeatureOperation::Offset(Box::new(Offset {
-        sets: vec![OffsetSet {
-            faces: Selection {
-                at: Anchor::Input,
-                picks: Picks::Unread,
-                native,
-            },
-            distance,
-        }],
+        sets: vec![OffsetSet { faces, distance }],
         result: OffsetResult::Copy(SheetOutput {
             solid: None,
             boolean: None,

@@ -101,7 +101,7 @@ fn fillet_edges(
         ],
     );
     let mut native = crate::test_support::native::load_under(
-        ir.native.namespace("sldprt").unwrap(),
+        ir.native.namespace_any("sldprt").unwrap(),
         cadmpeg_core::decode::ResourceLimits::default(),
         ir.tolerances.linear,
     )
@@ -313,7 +313,7 @@ pub(super) fn dressed(
     );
     let ir = part_with_history(history.as_bytes(), &[(class, "Edge1", 9)]);
     let mut native = crate::test_support::native::load_under(
-        ir.native.namespace("sldprt").unwrap(),
+        ir.native.namespace_any("sldprt").unwrap(),
         cadmpeg_core::decode::ResourceLimits::default(),
         ir.tolerances.linear,
     )
@@ -685,7 +685,7 @@ fn full_round_faces_name_their_producer() {
         &[("moExtrusion_c", "Producer", 5), ("moFillet_c", "Fillet1", 9)],
     );
     let mut native = crate::test_support::native::load_under(
-        ir.native.namespace("sldprt").unwrap(),
+        ir.native.namespace_any("sldprt").unwrap(),
         cadmpeg_core::decode::ResourceLimits::default(),
         ir.tolerances.linear,
     )
@@ -990,7 +990,7 @@ fn a_chamfer_whose_mark_records_share_a_path_takes_the_edges_their_hops_name() {
         &[("moExtrusion_c", "Boss1", 5), (CHAMFER.1, "Chamfer1", 9)],
     );
     let mut native = crate::test_support::native::load_under(
-        ir.native.namespace("sldprt").unwrap(),
+        ir.native.namespace_any("sldprt").unwrap(),
         cadmpeg_core::decode::ResourceLimits::default(),
         ir.tolerances.linear,
     )
@@ -1053,7 +1053,7 @@ fn a_distance_angle_chamfer_keeps_the_stored_distance_its_display_text_rounds() 
         &[(CHAMFER.1, "Edge1", 9)],
     );
     let mut native = crate::test_support::native::load_under(
-        ir.native.namespace("sldprt").unwrap(),
+        ir.native.namespace_any("sldprt").unwrap(),
         cadmpeg_core::decode::ResourceLimits::default(),
         ir.tolerances.linear,
     )
