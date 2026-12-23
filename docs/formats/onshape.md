@@ -969,6 +969,9 @@ Extrude limit picks follow the same rule. When the input rollback evaluation is
 decoded, an `UP_TO_SURFACE` pick whose native name identifies one face in that
 state carries that face in `resolved`, and an `UP_TO_BODY` pick whose native
 name identifies one body carries that body.
+The same rule applies to every other typed operand that picks input faces,
+edges, vertices or bodies, with two exceptions that keep the native pick alone:
+the bends of a refold, and a pick whose input state is also the current state.
 
 An unresolved feature retains its operation family and its stored parameters
 as native options. Parameter `items` retain their stored order. Each item's
