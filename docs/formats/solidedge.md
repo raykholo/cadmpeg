@@ -1996,15 +1996,29 @@ conditions holds:
   region, without the construction role.
 
 The creator is the first active listed feature that can change a body. It is a
-protrusion, base tab or base contour flange. The feature name of a body entry
+protrusion, base tab or base contour flange. When that first feature is a part
+copy (§6.6), the number of bodies that it makes is not read. A later step then has one
+input body only when that step and each feature after it keep the number of
+design bodies, up to the final state. The feature name of a body entry
 is not the item name of a listed feature (§4.3) and does not find the creator.
 A design body can have disconnected regions and has one body entry, so a cut
 that divides a body does not add a design body. A cut, hole, thin wall, round
-or chamfer thus keeps the number of design bodies. The effect of a later
-protrusion or pattern on that number is not proved: the step after it has one
-input body only when each following feature keeps the number, up to the final
-state. A feature with an unread effect on bodies has the same result. A suppressed feature does not
-change the count, and its target is the design body at its position.
+or chamfer thus keeps the number of design bodies. A pattern or mirror group
+has the effect of its seeds (§8). It keeps the number of design bodies when each
+seed is a cut, hole, thin wall, round or chamfer, or a group that keeps it. A
+seed group is thus read through its own seeds. The effect of a later protrusion
+on the number is not proved. The effect of a group is not proved when one of its
+seeds is a protrusion, or when the group does not resolve. The step after such a
+feature has one input body only when each following feature keeps the number, up
+to the final state. A feature with an unread effect on bodies has the same
+result.
+
+A suppressed feature does not change the count, and its target is the design
+body at its position. A group stores its own suppressed state (§4.3), and a
+suppressed group does not change the count. An active group of a suppressed seed
+has the effect that the kind of the seed gives. A group of a suppressed cut keeps
+the number of design bodies if it repeats the cut and also if it makes no change.
+The effect of a group of a suppressed protrusion is not proved.
 
 One design body record (§12.3) also states a target. An active Boolean feature
 or hole that the record lists takes that body when all of these conditions hold:

@@ -81,6 +81,14 @@ parameters fixed.
 
 **Note.** A design sheet body and a design wire body cannot be created through the producer's automation interface: converting an open construction surface to a design body produces no model.
 
+### DR-4387. Effect of a group on design bodies
+
+**Question.** What does an active pattern or mirror group do when a seed is suppressed, and can a group of a protrusion add a design body?
+
+**Known.** A group stores its own suppressed state (section 4.3) and its seed identifiers (section 8). The decoder gives a group the effect of the kinds of its seeds, for an active seed and for a suppressed seed. A group of cuts, holes, thin walls, rounds or chamfers keeps the number of design bodies. The effect of a group with a protrusion seed or without a resolved operation is not proved. The decoder then states a target from the sole design body record and charges `feature.boolean-target-assumed` (section 12.2).
+
+**Need.** Save a part with one protrusion, one cutout, a pattern of the cutout and a second cutout. Save a copy with only the seed cutout suppressed, and a copy with only the pattern suppressed. Compare the state words of the seed and the group, the feature list of the body record and the STEP exports. Repeat with a mirror, and with a second protrusion as the seed. Save one more copy in which the instances of the patterned protrusion do not touch the first body. Compare the body entries and the body records.
+
 ### DR-1259. Navigator final state word
 
 **Question.** How does the final word encode saved feature state, and what does

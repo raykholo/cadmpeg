@@ -11,7 +11,9 @@ use cadmpeg_ir::design::selection::{PickTarget, Picks};
 
 use crate::body_records::DesignBody;
 use crate::features::{feature_id, Kind, Listed};
-use crate::test_support::{extent_document, Member2d, ProfileFrame, Slot, Slots};
+use crate::test_support::{
+    extent_document, mirror_document, Member2d, MirrorSpec, ProfileFrame, Slot, Slots,
+};
 use crate::SolidEdgeCodec;
 
 #[test]
@@ -173,6 +175,94 @@ fn the_sole_body_record_states_the_target_of_a_listed_cut_between_patterns() {
             stated
         );
         assert_eq!(losses.len(), usize::from(stated));
+    }
+}
+
+#[test]
+fn a_mirror_of_a_cut_keeps_the_target_of_the_next_cut_without_an_assumption() {
+    let decode = |bytes| {
+        SolidEdgeCodec
+            .decode(&mut Cursor::new(bytes), &DecodeOptions::default())
+            .unwrap()
+            .ir()
+            .clone()
+    };
+    let cut_only = decode(extent_document(
+        "JMCutoutFunction",
+        &ProfileFrame {
+            origin: [0.0; 3],
+            normal: [0.0, 0.0, 1.0],
+            x_axis: [1.0, 0.0, 0.0],
+        },
+        &[
+            Member2d::Line([0.0, 0.0, 0.01, 0.0]),
+            Member2d::Line([0.01, 0.0, 0.01, 0.01]),
+            Member2d::Line([0.01, 0.01, 0.0, 0.01]),
+            Member2d::Line([0.0, 0.01, 0.0, 0.0]),
+        ],
+        Slots {
+            kind: Slot::Double(13.0),
+            side: Slot::Double(1.0),
+            third: Slot::Double(0.01),
+            angle: Slot::Empty,
+        },
+    ));
+    let mut cut = cut_only.design.features[0].clone();
+    cut.id = feature_id(2);
+    let FeatureOperation::Extrude(op) = &mut cut.definition.operation else {
+        panic!("expected extrusion");
+    };
+    op.output = crate::extents::output(true);
+    let plane = Some(([0.02, 0.0, 0.0], [1.0, 0.0, 0.0]));
+    // The mirror is object 11 and its seed is object 10.
+    for (seed, plane, stated) in [
+        ("JMCutoutFunction", plane, true),
+        ("JMProtrusionFunction", plane, false),
+        ("JMCutoutFunction", None, false),
+    ] {
+        let mut ir = decode(mirror_document(&MirrorSpec {
+            count: 1,
+            seeds: &[10],
+            plane,
+        }));
+        ir.design.features.push(cut.clone());
+        let entry = |object, kind| Listed {
+            object,
+            kind,
+            suppressed: Some(false),
+        };
+        let function = |name: &str| Kind::Function(Some(name.to_owned()));
+        let listed = [
+            entry(0, function(JOIN)),
+            entry(10, function(seed)),
+            entry(11, Kind::Group),
+            entry(2, function(CUT)),
+            entry(3, function(JOIN)),
+        ];
+        let mut losses = Vec::new();
+        crate::body_targets::project(&listed, None, &mut ir, &mut losses);
+        let operation = &ir
+            .design
+            .features
+            .iter()
+            .find(|feature| feature.id == feature_id(2))
+            .unwrap()
+            .definition
+            .operation;
+        let FeatureOperation::Extrude(op) = operation else {
+            panic!("expected extrusion");
+        };
+        assert_eq!(
+            matches!(
+                op.output.boolean,
+                Some(Boolean::Apply {
+                    targets: Some(Targets::All),
+                    ..
+                })
+            ),
+            stated
+        );
+        assert!(losses.is_empty());
     }
 }
 

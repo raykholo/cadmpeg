@@ -1,9 +1,13 @@
 // SPDX-License-Identifier: Apache-2.0
 //! Targets read from body entries, body records and ordered feature effects.
 
+use std::collections::{BTreeMap, BTreeSet};
+
 use cadmpeg_core::body_count::{single_body_before, BodyEffect};
 use cadmpeg_ir::design::feature::FeatureOperation;
+use cadmpeg_ir::design::ids::FeatureId;
 use cadmpeg_ir::design::names::{NameKind, TopoName};
+use cadmpeg_ir::design::ops::body::PatternSeeds;
 use cadmpeg_ir::design::options::{Boolean, Targets};
 use cadmpeg_ir::design::selection::{Anchor, Members, PickTarget, Picked, Picks, Selection};
 use cadmpeg_ir::document::CadIr;
@@ -21,8 +25,9 @@ pub(crate) fn project(
     ir: &mut CadIr,
     losses: &mut Vec<LossNote>,
 ) {
-    let proved = proofs(listed);
-    let record = record.filter(|record| holds_one_body(listed, record));
+    let effects = effects(listed, &group_seeds(listed, ir));
+    let proved = proofs(listed, &effects);
+    let record = record.filter(|record| holds_one_body(listed, &effects, record));
     let mut assumed = 0_usize;
     for (entry, single) in listed.iter().zip(proved) {
         let recorded = !single
@@ -69,7 +74,8 @@ pub(crate) fn project_recorded(
     };
     let known = listed
         .iter()
-        .all(|entry| effect(entry) != BodyEffect::Unknown || recorded_creator(entry));
+        .zip(effects(listed, &group_seeds(listed, ir)))
+        .all(|(entry, effect)| effect != BodyEffect::Unknown || recorded_creator(entry));
     let (mut assumed, mut unlisted, mut unproved) = (0_usize, 0_usize, 0_usize);
     for (index, entry) in listed.iter().enumerate() {
         if entry.suppressed != Some(false) {
@@ -223,34 +229,104 @@ fn targets_of(operation: &mut FeatureOperation) -> Option<&mut Option<Targets>> 
     }
 }
 
-/// Whether the body of `record` comes from the first feature that can change a
-/// body, and no listed feature has an unread effect on bodies.
-fn holds_one_body(listed: &[Listed], record: &DesignBody) -> bool {
-    effects_after_first(listed).is_some_and(|(first, effects)| {
-        listed[first].object == record.creator && !effects.contains(&BodyEffect::Unknown)
-    })
+/// The seed objects of each pattern and mirror group that states feature seeds.
+/// A group whose operation is unresolved states none.
+fn group_seeds(listed: &[Listed], ir: &CadIr) -> BTreeMap<u32, Vec<u32>> {
+    let objects = listed
+        .iter()
+        .map(|entry| (feature_id(entry.object), entry))
+        .collect::<BTreeMap<FeatureId, _>>();
+    ir.design
+        .features
+        .iter()
+        .filter_map(|feature| {
+            let entry = objects.get(&feature.id)?;
+            let FeatureOperation::Pattern(pattern) = &feature.definition.operation else {
+                return None;
+            };
+            let PatternSeeds::Features { features, .. } = &pattern.seeds else {
+                return None;
+            };
+            let Picks::Named(picks) = &features.picks else {
+                return None;
+            };
+            let seeds = picks
+                .as_slice()
+                .iter()
+                .map(|pick| match &pick.target {
+                    PickTarget::FeatureResult(id) => objects.get(id).map(|seed| seed.object),
+                    _ => None,
+                })
+                .collect::<Option<Vec<_>>>()?;
+            Some((entry.object, seeds))
+        })
+        .collect()
 }
 
-/// The position of the feature that creates the first body, and the effect of
-/// each listed feature. `None` where the first feature that can change a body
-/// does not create one.
-fn effects_after_first(listed: &[Listed]) -> Option<(usize, Vec<BodyEffect>)> {
-    let mut effects = listed.iter().map(effect).collect::<Vec<_>>();
-    let first = effects
+/// The effect of each listed feature. A group changes bodies in place where
+/// each of its seeds does, whether or not a seed is suppressed.
+fn effects(listed: &[Listed], seeds: &BTreeMap<u32, Vec<u32>>) -> Vec<BodyEffect> {
+    let mut in_place = BTreeSet::new();
+    listed
         .iter()
-        .position(|effect| *effect != BodyEffect::None)
-        .filter(|index| creates_body(&listed[*index]))?;
-    effects[first] = BodyEffect::First;
-    Some((first, effects))
+        .map(|entry| {
+            let of_seeds = entry.kind == Kind::Group
+                && seeds.get(&entry.object).is_some_and(|seeds| {
+                    !seeds.is_empty() && seeds.iter().all(|seed| in_place.contains(seed))
+                });
+            let effect = if of_seeds {
+                BodyEffect::InPlace
+            } else {
+                kind_effect(&entry.kind)
+            };
+            if effect == BodyEffect::InPlace {
+                in_place.insert(entry.object);
+            }
+            match (entry.suppressed, &entry.kind) {
+                (Some(true), _) => BodyEffect::None,
+                (None, Kind::Function(_) | Kind::Group) => BodyEffect::Unknown,
+                _ => effect,
+            }
+        })
+        .collect()
+}
+
+/// Whether the body of `record` comes from the first feature that can change a
+/// body, and no listed feature has an unread effect on bodies.
+fn holds_one_body(listed: &[Listed], effects: &[BodyEffect], record: &DesignBody) -> bool {
+    let mut changes = listed
+        .iter()
+        .zip(effects)
+        .filter(|(_, effect)| **effect != BodyEffect::None);
+    changes
+        .next()
+        .is_some_and(|(first, _)| creates_body(first) && first.object == record.creator)
+        && changes.all(|(_, effect)| *effect != BodyEffect::Unknown)
 }
 
 /// Whether each listed feature has the sole design body as its input. The
-/// first feature that can change a body creates that body.
-fn proofs(listed: &[Listed]) -> Vec<bool> {
-    effects_after_first(listed).map_or_else(
-        || vec![false; listed.len()],
-        |(_, effects)| single_body_before(&effects, Some(1)),
-    )
+/// first feature that can change a body creates that body, or is a part copy
+/// whose effect on the body count stays unknown.
+fn proofs(listed: &[Listed], effects: &[BodyEffect]) -> Vec<bool> {
+    let Some(first) = effects
+        .iter()
+        .position(|effect| *effect != BodyEffect::None)
+    else {
+        return vec![false; listed.len()];
+    };
+    let mut effects = effects.to_vec();
+    if creates_body(&listed[first]) {
+        effects[first] = BodyEffect::First;
+    } else if !copies_part(&listed[first]) {
+        return vec![false; listed.len()];
+    }
+    single_body_before(&effects, Some(1))
+}
+
+/// Whether the active feature is a part copy.
+fn copies_part(entry: &Listed) -> bool {
+    entry.suppressed == Some(false)
+        && matches!(&entry.kind, Kind::Function(Some(name)) if name == "JMPartCopyFunction")
 }
 
 /// Whether the active feature can create the first body of a part.
@@ -268,14 +344,10 @@ fn creates_body(entry: &Listed) -> bool {
         ))
 }
 
-fn effect(entry: &Listed) -> BodyEffect {
-    if entry.suppressed == Some(true) {
-        return BodyEffect::None;
-    }
-    if entry.suppressed.is_none() && matches!(entry.kind, Kind::Function(_) | Kind::Group) {
-        return BodyEffect::Unknown;
-    }
-    match &entry.kind {
+/// The effect of an active feature of `kind`. A group has this effect where its
+/// seeds do not prove another one.
+fn kind_effect(kind: &Kind) -> BodyEffect {
+    match kind {
         Kind::Folder(_) => BodyEffect::None,
         // A construction object makes a construction body, not a design body.
         Kind::Other(class)
@@ -310,6 +382,16 @@ fn effect(entry: &Listed) -> BodyEffect {
 mod tests {
     #![allow(clippy::unwrap_used)]
 
+    use std::collections::BTreeMap;
+
+    use cadmpeg_core::body_count::BodyEffect;
+
+    use crate::features::{Kind, Listed};
+
+    fn proofs(listed: &[Listed]) -> Vec<bool> {
+        super::proofs(listed, &super::effects(listed, &BTreeMap::new()))
+    }
+
     #[test]
     fn one_body_proof_stops_at_a_feature_that_can_combine_bodies() {
         let listed = [
@@ -320,33 +402,144 @@ mod tests {
         ]
         .into_iter()
         .enumerate()
-        .map(|(i, name)| crate::features::Listed {
+        .map(|(i, name)| Listed {
             object: u32::try_from(i).unwrap(),
-            kind: crate::features::Kind::Function(Some(name.to_owned())),
+            kind: Kind::Function(Some(name.to_owned())),
             suppressed: Some(false),
         })
         .collect::<Vec<_>>();
-        assert_eq!(super::proofs(&listed), [false, true, true, true]);
+        assert_eq!(proofs(&listed), [false, true, true, true]);
         let mut later = listed.clone();
-        later[3].kind =
-            crate::features::Kind::Function(Some("JMBodyStateToggleAssocFunction".to_owned()));
-        assert_eq!(super::proofs(&later), [false, true, false, false]);
+        later[3].kind = Kind::Function(Some("JMBodyStateToggleAssocFunction".to_owned()));
+        assert_eq!(proofs(&later), [false, true, false, false]);
         later[3].suppressed = Some(true);
-        assert_eq!(super::proofs(&later), [false, true, true, true]);
+        assert_eq!(proofs(&later), [false, true, true, true]);
         let mut cuts = listed.clone();
         cuts[1].kind = cuts[2].kind.clone();
-        cuts[3].kind = crate::features::Kind::Group;
-        assert_eq!(super::proofs(&cuts), [false, true, true, true]);
+        cuts[3].kind = Kind::Group;
+        assert_eq!(proofs(&cuts), [false, true, true, true]);
         let mut joins = listed.clone();
         joins[2].kind = joins[1].kind.clone();
-        assert_eq!(super::proofs(&joins), [false, true, false, true]);
+        assert_eq!(proofs(&joins), [false, true, false, true]);
         let mut cut_between = listed.clone();
         cut_between.swap(1, 2);
-        assert_eq!(super::proofs(&cut_between), [false, true, true, true]);
+        assert_eq!(proofs(&cut_between), [false, true, true, true]);
         cut_between[3].kind = cut_between[2].kind.clone();
-        assert_eq!(super::proofs(&cut_between), [false, true, true, false]);
+        assert_eq!(proofs(&cut_between), [false, true, true, false]);
         let mut cut_first = listed;
         cut_first.swap(0, 2);
-        assert_eq!(super::proofs(&cut_first), [false; 4]);
+        assert_eq!(proofs(&cut_first), [false; 4]);
+    }
+
+    const JOIN: &str = "JMProtrusionFunction";
+    const CUT: &str = "JMCutoutFunction";
+
+    /// The effects of the features `names`, by object number. An empty name is
+    /// a group with the seeds that `seeds` gives.
+    fn group_effects(
+        names: &[&str],
+        seeds: &[(u32, &[u32])],
+        suppressed: &[u32],
+    ) -> (Vec<Listed>, Vec<BodyEffect>) {
+        let listed = (0_u32..)
+            .zip(names)
+            .map(|(object, name)| Listed {
+                object,
+                kind: if name.is_empty() {
+                    Kind::Group
+                } else {
+                    Kind::Function(Some((*name).to_owned()))
+                },
+                suppressed: Some(suppressed.contains(&object)),
+            })
+            .collect::<Vec<_>>();
+        let seeds = seeds
+            .iter()
+            .map(|(group, seeds)| (*group, seeds.to_vec()))
+            .collect();
+        let effects = super::effects(&listed, &seeds);
+        (listed, effects)
+    }
+
+    #[test]
+    fn a_group_of_in_place_features_keeps_the_body_count() {
+        for seed in [
+            CUT,
+            "JMRevolvedCutoutFunction",
+            "JMHoleFunction",
+            "JMRoundFunction",
+            "JMChamferFunction",
+        ] {
+            // A protrusion after the second cut prevents a proof from the final state.
+            let (listed, effects) = group_effects(&[JOIN, seed, "", CUT, JOIN], &[(2, &[1])], &[]);
+            assert_eq!(effects[2], BodyEffect::InPlace);
+            assert_eq!(
+                super::proofs(&listed, &effects),
+                [false, true, true, true, true]
+            );
+        }
+    }
+
+    #[test]
+    fn a_part_copy_proves_only_the_steps_that_keep_the_count_to_the_final_state() {
+        const COPY: &str = "JMPartCopyFunction";
+        let hole = "JMHoleFunction";
+        for (names, suppressed, proved) in [
+            ([COPY, CUT, "", hole], &[][..], [false, true, true, true]),
+            (
+                [COPY, CUT, JOIN, hole],
+                &[][..],
+                [false, false, false, true],
+            ),
+            ([JOIN, CUT, COPY, hole], &[][..], [false, true, true, true]),
+            ([COPY, CUT, "", hole], &[0][..], [false; 4]),
+        ] {
+            let (listed, effects) = group_effects(&names, &[(2, &[1])], suppressed);
+            assert_eq!(super::proofs(&listed, &effects), proved);
+        }
+    }
+
+    #[test]
+    fn a_group_with_a_protrusion_seed_does_not_keep_the_body_count() {
+        let (listed, effects) = group_effects(
+            &[JOIN, JOIN, CUT, "", CUT, ""],
+            &[(3, &[2, 1]), (5, &[1])],
+            &[],
+        );
+        assert_eq!(effects[3], BodyEffect::MayMergeOrRemove);
+        assert_eq!(
+            super::proofs(&listed, &effects),
+            [false, true, false, false, false, false]
+        );
+    }
+
+    #[test]
+    fn a_group_of_a_group_has_the_effect_of_the_inner_seeds() {
+        let (_, effects) = group_effects(
+            &[JOIN, CUT, "", "", JOIN, "", ""],
+            &[(2, &[1]), (3, &[2]), (5, &[4]), (6, &[5])],
+            &[],
+        );
+        assert_eq!(effects[2..4], [BodyEffect::InPlace; 2]);
+        assert_eq!(effects[5..], [BodyEffect::MayMergeOrRemove; 2]);
+    }
+
+    #[test]
+    fn a_group_with_an_unread_or_later_seed_does_not_keep_the_body_count() {
+        let (_, effects) = group_effects(&[JOIN, CUT, "", "", CUT], &[(3, &[4])], &[]);
+        assert_eq!(effects[2..4], [BodyEffect::MayMergeOrRemove; 2]);
+    }
+
+    #[test]
+    fn a_group_of_a_suppressed_seed_has_the_effect_of_the_seed_kind() {
+        let (_, effects) = group_effects(
+            &[JOIN, CUT, "", JOIN, "", CUT, ""],
+            &[(2, &[1]), (4, &[3]), (6, &[5])],
+            &[1, 3, 6],
+        );
+        assert_eq!(effects[1], BodyEffect::None);
+        assert_eq!(effects[2], BodyEffect::InPlace);
+        assert_eq!(effects[4], BodyEffect::MayMergeOrRemove);
+        assert_eq!(effects[6], BodyEffect::None);
     }
 }
