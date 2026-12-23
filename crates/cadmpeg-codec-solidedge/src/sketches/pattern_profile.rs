@@ -5,7 +5,10 @@
 use cadmpeg_core::decode::{bounded_len, View};
 use cadmpeg_ir::design::construction::FrameValue;
 
-use super::{frame_at, member_ids, profile_list, PATTERN_PROFILE_CLASS, PROFILE_CLASS, WORD};
+use super::{
+    current_members, frame_at, member_ids, profile_list, NO_MEMBER, PATTERN_PROFILE_CLASS,
+    PROFILE_CLASS, WORD,
+};
 use crate::layout::pattern_profile;
 use crate::psm::{Cluster, Object, TypeTable};
 
@@ -76,7 +79,8 @@ pub(super) fn names_profile(cluster: &Cluster<'_>, types: &TypeTable, id: u32) -
     })
 }
 
-/// The profiles whose member lists hold an identifier of `members`.
+/// The profiles with an identifier of `members` in their member list, or at an
+/// entry of it that takes its curve from the second member table.
 pub(super) fn source_profiles(
     cluster: &Cluster<'_>,
     types: &TypeTable,
@@ -88,8 +92,15 @@ pub(super) fn source_profiles(
         .filter(|object| {
             profile_list(cluster, types, object)
                 .ok()
-                .and_then(|(list, _)| member_ids(&list))
-                .is_some_and(|listed| members.iter().any(|id| listed.contains(id)))
+                .and_then(|(list, _)| Some((list, member_ids(&list)?)))
+                .is_some_and(|(list, listed)| {
+                    members.iter().any(|id| listed.contains(id))
+                        || current_members::replacements(cluster, types, &list, &listed)
+                            .iter()
+                            .any(|(index, id)| {
+                                listed.get(*index) != Some(&NO_MEMBER) && members.contains(id)
+                            })
+                })
         })
         .map(|object| object.id)
         .collect()

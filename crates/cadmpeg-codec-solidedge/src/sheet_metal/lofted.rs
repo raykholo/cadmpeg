@@ -28,7 +28,7 @@ use crate::layout::lofted_flange_slots as slots;
 use crate::loss::SolidEdgeLossCode;
 use crate::psm::{Cluster, Object, TypeTable};
 use crate::sketches::{
-    loft_section_words, profile_curves, profile_frame, stated_sketch, LOFTED_FLANGE_FUNCTION,
+    loft_section_words, profile_frame, profile_side_curves, stated_sketch, LOFTED_FLANGE_FUNCTION,
 };
 
 /// The thickness side codes (§15.9).
@@ -46,7 +46,7 @@ struct Run {
 /// The run of section `profile`: an open chain of lines, each of which starts
 /// where the line before it ends.
 fn run(cluster: &Cluster<'_>, types: &TypeTable, profile: u32) -> Result<Run, String> {
-    let (curves, unread) = profile_curves(cluster, types, profile)?;
+    let (curves, unread) = profile_side_curves(cluster, types, profile)?;
     let frame = profile_frame(cluster, types, profile).ok_or("a section has no frame")?;
     if unread {
         return Err("a member of a section does not read".to_owned());

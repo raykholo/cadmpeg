@@ -606,7 +606,8 @@ apply to that entry.
 
 A paired curve of the identifier `0xFFFFFFFF` can be the axis line of a
 revolved profile. The decoder states it, with the same loss, only when it is a
-line and each of its ends meets one curve end that meets no other curve end.
+line and each of its ends meets one curve end that meets no other curve end. It
+does not state a line that has the same two ends as a line of the profile.
 A paired curve of the identifier `0xFFFFFFFD` is not a boundary curve of the
 profile. It is not stated.
 
@@ -622,7 +623,10 @@ reference to a profile.
 The decoder states a curve once in each stated sketch that lists it. The
 identity key of a curve that one stated sketch lists is the object identifier.
 The key of a curve that several stated sketches list is the identifier of the
-`CLSID_JProfile` object, `-` and the object identifier.
+`CLSID_JProfile` object, `-` and the object identifier. Each sketch has a copy of
+the curve, and an edit of one sketch does not change the others. The decoder
+charges `sketch.shared-curve-link-not-transferred` with the number of these
+curves.
 
 ### 5.2 Profile curves
 
@@ -913,8 +917,9 @@ open profile, the direction that left and right refer to is not settled
 The decoder states `solidedge:open-profile-side` as native text `left` or
 `right` relative to the first curve of the chain in the sketch, in the
 direction that the sketch states for it. A sketch arc runs counterclockwise,
-so a clockwise stored arc reverses the statement. The decoder keeps the
-member order. Reversed directions and unordered members are permitted.
+so a clockwise stored arc reverses the statement. A sketch states its curves in
+the text order of their identities, which can differ from the member order.
+Reversed directions and unordered members are permitted.
 The decoder determines the side of each separate chain independently and
 states a side only when all open chains give the same result. For several
 chains it charges `feature.open-profile-side-assumed` a second time, because
@@ -1453,7 +1458,9 @@ first count includes the seed.
 
 A group with the function `JMUserDefinedPatternFunction` stores the counted
 object list of its member features 32 bytes after the end of its function name.
-A seed entry that names such a group stands for its members in list order.
+A seed entry that names such a group stands for its members in list order. When
+the navigator lists the group but not each of its members, the entry stands for
+the group. A feature that several entries give is one seed.
 
 ### 8.2 Mirror features
 

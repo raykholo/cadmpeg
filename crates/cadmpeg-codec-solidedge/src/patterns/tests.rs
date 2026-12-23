@@ -733,3 +733,22 @@ fn a_fast_mirror_with_an_unlisted_member_stays_unresolved() {
         .iter()
         .any(|loss| loss.message.contains("function seed list")));
 }
+
+#[test]
+fn a_listed_user_defined_pattern_with_an_unlisted_member_is_the_seed_itself() {
+    use crate::test_support::{mirror_of_user_pattern_document, USER_GROUP};
+
+    let result = decode(mirror_of_user_pattern_document(&[USER_GROUP], &[10, 999]));
+    assert_eq!(seed_features(&result), [feature_id(USER_GROUP)]);
+    assert!(matches!(pattern(&result).layout, PatternLayout::Mirror(_)));
+}
+
+#[test]
+fn a_seed_that_is_also_a_member_of_a_seed_group_is_one_seed() {
+    use crate::test_support::{mirror_of_user_pattern_document, USER_GROUP};
+
+    for seeds in [[10, USER_GROUP], [USER_GROUP, 10]] {
+        let result = decode(mirror_of_user_pattern_document(&seeds, &[10, 13]));
+        assert_eq!(seed_features(&result), [feature_id(10), feature_id(13)]);
+    }
+}

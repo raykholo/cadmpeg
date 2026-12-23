@@ -248,11 +248,48 @@ pub(crate) fn smart_pattern_document(spec: &PatternSpec<'_>, seeds: &[u32]) -> V
     )
 }
 
+/// The user-defined pattern group of [`user_group`].
+pub(crate) const USER_GROUP: u32 = 14;
+
+/// A user-defined pattern group whose members are `members`.
+fn user_group(members: &[u32]) -> Object {
+    Object {
+        id: USER_GROUP,
+        form: 2,
+        flags: 0,
+        body: function_group_body(
+            "JMUserDefinedPatternFunction",
+            &[(32, list_words(members).as_slice())],
+        ),
+    }
+}
+
+/// A document with a mirror of `seeds` and the user-defined pattern group
+/// [`USER_GROUP`] of `members`. The navigator lists both groups and the
+/// features 10 and 13.
+pub(crate) fn mirror_of_user_pattern_document(seeds: &[u32], members: &[u32]) -> Vec<u8> {
+    let mut plane = vec![0; 61 - 8];
+    put_reals(&mut plane, 13, &[0.02, 0.0, 0.0]);
+    put_reals(&mut plane, 37, &[1.0, 0.0, 0.0]);
+    assemble_listed(
+        mirror_body(seeds, 0),
+        vec![
+            user_group(members),
+            Object {
+                id: PLANE,
+                form: 0,
+                flags: 0,
+                body: plane,
+            },
+        ],
+        &[SEED, SECOND_SEED, USER_GROUP, GROUP],
+    )
+}
+
 /// A document with a fast mirror whose group stores no seed at offset 337. The
 /// mirror part lists one user-defined pattern group, whose members are
 /// `members`.
 pub(crate) fn listed_fast_mirror_document(members: &[u32]) -> Vec<u8> {
-    const USER_GROUP: u32 = 14;
     let mut group = vec![0_u8; 277 - 8];
     put_words(&mut group, 125, &[FAST_PART]);
     let mut part = part_body_with_profile("JMFastMirrorFunction", 68, PLANE);
@@ -271,15 +308,7 @@ pub(crate) fn listed_fast_mirror_document(members: &[u32]) -> Vec<u8> {
                 flags: 0,
                 body: part,
             },
-            Object {
-                id: USER_GROUP,
-                form: 2,
-                flags: 0,
-                body: function_group_body(
-                    "JMUserDefinedPatternFunction",
-                    &[(32, list_words(members).as_slice())],
-                ),
-            },
+            user_group(members),
             Object {
                 id: PLANE,
                 form: 0,

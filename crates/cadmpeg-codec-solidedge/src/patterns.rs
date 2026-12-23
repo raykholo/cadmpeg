@@ -139,8 +139,24 @@ fn object_list(object: &Object<'_>, at: usize, what: &str) -> Result<Vec<u32>, S
     Ok(ids)
 }
 
+/// The members of the user-defined pattern group `id` (§8.1). `None` for
+/// another object.
+fn user_pattern_members(
+    cluster: &Cluster<'_>,
+    types: &TypeTable,
+    id: u32,
+) -> Option<Result<Vec<u32>, String>> {
+    let group = cluster
+        .object(id)
+        .filter(|group| types.class_name(group.form, group.flags) == Some(GROUP_CLASS))?;
+    let end = counted_name_end(group.bytes, USER_PATTERN_FUNCTION)?;
+    let list = end.checked_add(user_pattern_slots::MEMBERS)?;
+    Some(object_list(&group, list, "member"))
+}
+
 /// The listed features that the seed identifiers `ids` of the group `group`
-/// name. A user-defined pattern group stands for its members (§8.1).
+/// name. A user-defined pattern group stands for its members, or for itself
+/// where the navigator lists it and not each member (§8.1).
 fn listed_seeds(
     cluster: &Cluster<'_>,
     types: &TypeTable,
@@ -148,26 +164,23 @@ fn listed_seeds(
     group: u32,
     ids: &[u32],
 ) -> Result<Vec<u32>, String> {
+    let seed = |id: u32| seed_of(cluster, types, listed, group, id);
+    let mut read = BTreeSet::new();
     let mut found = Vec::new();
     for &id in ids {
-        let members = cluster
-            .object(id)
-            .filter(|seed| types.class_name(seed.form, seed.flags) == Some(GROUP_CLASS))
-            .and_then(|seed| {
-                let end = counted_name_end(seed.bytes, USER_PATTERN_FUNCTION)?;
-                Some(object_list(
-                    &seed,
-                    end.checked_add(user_pattern_slots::MEMBERS)?,
-                    "member",
-                ))
-            })
-            .unwrap_or_else(|| Ok(vec![id]))?;
-        for member in members {
-            let seed = seed_of(cluster, types, listed, group, member)?;
-            if found.contains(&seed) {
-                return Err(format!("the seed {seed:#x} is stored twice"));
+        if !read.insert(id) {
+            return Err(format!("the seed {id:#x} is stored twice"));
+        }
+        let features = match user_pattern_members(cluster, types, id) {
+            Some(members) => members
+                .and_then(|members| members.into_iter().map(seed).collect::<Result<Vec<_>, _>>())
+                .or_else(|reason| seed(id).map(|id| vec![id]).map_err(|_| reason))?,
+            None => vec![seed(id)?],
+        };
+        for feature in features {
+            if !found.contains(&feature) {
+                found.push(feature);
             }
-            found.push(seed);
         }
     }
     Ok(found)

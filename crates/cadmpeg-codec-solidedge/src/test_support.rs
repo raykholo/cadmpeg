@@ -1547,14 +1547,16 @@ pub(crate) use navigator::{
 };
 
 mod profiles;
-pub(crate) use profiles::{part_body_with_profile, profile_2d_body, profile_body, ProfileFrame};
+pub(crate) use profiles::{
+    part_body_with_profile, profile_2d_body, profile_body, second_member_table, ProfileFrame,
+};
 use profiles::{put_reals, put_words};
 
 mod patterns;
 pub(crate) use patterns::{
     fast_mirror_document, listed_fast_mirror_document, mirror_document, mirror_document_listing,
-    mirror_of_mirror_document, pattern_document, smart_pattern_document, MirrorSpec, PatternSpec,
-    FIRST_COPY, SECOND_MIRROR,
+    mirror_of_mirror_document, mirror_of_user_pattern_document, pattern_document,
+    smart_pattern_document, MirrorSpec, PatternSpec, FIRST_COPY, SECOND_MIRROR, USER_GROUP,
 };
 
 mod assembly;
