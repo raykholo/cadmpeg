@@ -1761,6 +1761,36 @@ curve does not partition the face. A directed side outside the loop, loops
 nested more than one level, and an open curve that touches another curve
 refuse, except as the conic rule below states.
 
+A region query can list one edge that lies on no closed source loop, or one
+trimmed part of a conic whose source loop does not give the face. The reader
+then arranges the non-construction lines, circles and arcs of the sketch: each
+curve splits where another curve crosses it, ends on it or touches it. A piece
+with an end that no other piece meets bounds no region. The region is the one
+face that borders the listed edge on its stated side, with the loops inside it
+as holes. Each boundary use names its source curve and an interval of that
+curve. The reader records `sketch.region-boundary-inferred` and
+`sketch.region-arrangement-assumed`. The query refuses when more than one face
+borders the listed edge on that side, when no face does, when the sketch has a
+curve of another kind, or when two sketch curves lie on one another. Points
+within 1e-6 mm are one vertex. A wider gap refuses, and the loss states the gap
+between the open curve end and the nearest other curve in millimetres. Two
+vertices closer than 1e-3 mm also refuse, with their distance.
+
+A sketch on a body face takes the edges of that face when `disableImprinting`
+is `false` or absent. The edges are those of the loops of the face in the
+rollback state before the sketch. When the sketch curves leave the region of
+the paragraph above open, the line and circle edges of the face join the
+arrangement. A face edge that runs along a sketch curve gives way to that
+curve. Each face edge on the region boundary becomes a non-construction sketch
+entity, defined as the projection of the stored body edge, with its solved
+curve; the region names it as it names a drawn curve. Other face edges are not
+stated. The stored query does not name the face edges, so the reader records
+`sketch.region-face-edge-assumed` (ONSHAPE-046). The query refuses when the sketch
+curves alone close a region that the face edges divide, or when the face has an
+edge that the reading needs and cannot state. When another feature selects the
+whole sketch, the later of the two features refuses, because the whole sketch
+would gain the face edges.
+
 A region query that stores no deterministic id, and resolves to one face
 description, selected no face when the bundle was captured. It adds no region,
 and the reader records `sketch.region-query-empty`. When several queries store

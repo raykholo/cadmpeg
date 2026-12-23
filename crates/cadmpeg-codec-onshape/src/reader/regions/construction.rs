@@ -13,12 +13,13 @@ use super::{
     id, kind, operation, rows, sketch, text, topology, Edge, FaceRegion, Mapping, Recovery, Ring,
     RingUse, SketchEntityId, SolvedSketch, TrimmedRegion, BUDGET_LOSS,
 };
+use crate::reader::sketch::FaceEdge;
 
 /// The refusal of a boundary that names construction geometry.
 pub(super) const REFUSAL: &str = "a sketch-region boundary selects construction geometry";
 
 /// Sketch points this close, in millimetres, are one vertex.
-const MEET: f64 = 1e-6;
+pub(super) const MEET: f64 = 1e-6;
 /// Two vertices closer than this, in millimetres, cannot be told apart reliably.
 const APART: f64 = 1e-3;
 /// Directions closer than this, in radians, are tangent at their vertex.
@@ -26,6 +27,15 @@ const TANGENT: f64 = 1e-7;
 
 fn refused(reason: impl std::fmt::Display) -> String {
     format!("{REFUSAL}, and {reason}")
+}
+
+/// A refusal of the arrangement as a refusal of the pick. An exhausted budget stays itself.
+fn unarranged(reason: String) -> String {
+    if reason == BUDGET_LOSS {
+        reason
+    } else {
+        refused(reason)
+    }
 }
 
 /// One curve of the pick, and whether the region lies to the left of the curve.
@@ -118,7 +128,7 @@ fn select(
     if named.is_empty() {
         return Err(refused("no curve of the query bounds a present region"));
     }
-    let net = Net::new(solved, recovery)?;
+    let net = Net::new(solved, &[], recovery).map_err(unarranged)?;
     let names = named
         .iter()
         .map(|named| named.source.as_str())
@@ -157,14 +167,7 @@ fn select(
             "{count} the curves {names} on the stated sides"
         )));
     };
-    let face = net.faces.get(*face).ok_or(BUDGET_LOSS)?;
-    let outer = net.ring(&face.outer, recovery)?;
-    let holes = face
-        .holes
-        .iter()
-        .map(|hole| net.ring(hole, recovery))
-        .collect::<Mapping<_>>()?;
-    Ok(TrimmedRegion { outer, holes })
+    net.region(*face, recovery).map_err(unarranged)
 }
 
 /// A part of one curve between two vertices, in the direction of the curve.
@@ -184,9 +187,14 @@ struct Face {
 
 /// The planar arrangement of the sketch curves that bound regions. Half edge
 /// `2 * piece` runs along its curve and `2 * piece + 1` against it.
-struct Net {
+pub(super) struct Net {
+    /// The curves of the sketch, then the edges of the sketched face.
     edges: Vec<Edge>,
     vertices: Vec<[f64; 2]>,
+    /// The vertices at which one piece ends and nothing else meets it, before such pieces go.
+    loose: Vec<usize>,
+    /// The connected part of the sketch that each vertex belongs to, before such pieces go.
+    parts: Vec<usize>,
     pieces: Vec<Piece>,
     faces: Vec<Face>,
     /// The face to the left of each half edge; none for the outside.
@@ -228,6 +236,39 @@ fn parameter(edge: &Edge, point: [f64; 2]) -> Mapping<Option<f64>> {
         Some(to)
     } else {
         (offset <= to - from).then_some(from + offset)
+    })
+}
+
+/// The point of `edge` at the parameter `at`.
+fn along(edge: &Edge, at: f64) -> Mapping<[f64; 2]> {
+    Ok(match circle(edge)? {
+        Some(([x, y], radius)) => [x + radius * at.cos(), y + radius * at.sin()],
+        None => [
+            edge.a[0] + at * (edge.b[0] - edge.a[0]),
+            edge.a[1] + at * (edge.b[1] - edge.a[1]),
+        ],
+    })
+}
+
+/// The distance from `point` to the nearest point of `edge`.
+fn clearance(edge: &Edge, point: [f64; 2]) -> Mapping<f64> {
+    let ends = gap(point, edge.a).min(gap(point, edge.b));
+    let Some((center, radius)) = circle(edge)? else {
+        let along = [edge.b[0] - edge.a[0], edge.b[1] - edge.a[1]];
+        let offset = [point[0] - edge.a[0], point[1] - edge.a[1]];
+        let at = super::dot(offset, along) / super::dot(along, along);
+        return Ok(if (0.0..=1.0).contains(&at) {
+            super::cross(along, offset).abs() / along[0].hypot(along[1])
+        } else {
+            ends
+        });
+    };
+    let [from, to] = edge.range;
+    let angle = (point[1] - center[1]).atan2(point[0] - center[0]);
+    Ok(if (angle - from).rem_euclid(TAU) <= to - from {
+        (gap(point, center) - radius).abs()
+    } else {
+        ends
     })
 }
 
@@ -314,17 +355,29 @@ fn root(parents: &[usize], mut node: usize) -> usize {
 }
 
 impl Net {
-    fn new(solved: &SolvedSketch, recovery: &mut Recovery) -> Mapping<Self> {
+    /// The arrangement of the solid curves of `solved` with the edges `face` of the body face
+    /// that carries the sketch. A face edge that runs along a sketch curve gives way to it.
+    pub(super) fn new(
+        solved: &SolvedSketch,
+        face: &[FaceEdge],
+        recovery: &mut Recovery,
+    ) -> Mapping<Self> {
         let mut edges = Vec::new();
-        for entity in &solved.entities {
+        let mut drawn = 0;
+        for (entity, of_face) in solved
+            .entities
+            .iter()
+            .map(|entity| (entity, false))
+            .chain(face.iter().map(|edge| (&edge.curve, true)))
+        {
             let curve = entity.geometry.kind();
             if entity.construction || curve == "point" {
                 continue;
             }
             if !matches!(curve, "line" | "circle" | "arc") {
-                return Err(refused(format_args!(
+                return Err(format!(
                     "the sketch also has a {curve} curve, which this reading does not cover"
-                )));
+                ));
             }
             let edge = Edge::new(entity.id.clone(), &entity.wire(&solved.id))?;
             let empty = match circle(&edge)? {
@@ -332,9 +385,10 @@ impl Net {
                 None => gap(edge.a, edge.b) <= APART,
             };
             if empty {
-                return Err(refused("the sketch has a degenerate curve"));
+                return Err("the sketch has a degenerate curve".into());
             }
             edges.push(edge);
+            drawn += usize::from(!of_face);
         }
         let count = edges.len();
         recovery
@@ -375,12 +429,15 @@ impl Net {
                 .ok_or(BUDGET_LOSS)?,
         )?;
         for (i, first) in vertices.iter().enumerate() {
-            if vertices
+            let near = vertices
                 .iter()
                 .skip(i + 1)
-                .any(|other| gap(*first, *other) <= APART)
-            {
-                return Err(refused("two sketch points are too close to separate"));
+                .map(|other| gap(*first, *other))
+                .find(|distance| *distance <= APART);
+            if let Some(distance) = near {
+                return Err(format!(
+                    "two sketch points are too close to separate: the gap between them is {distance:.6} mm"
+                ));
             }
         }
         let mut pieces = Vec::new();
@@ -414,12 +471,86 @@ impl Net {
                 }
             }
         }
-        // A curve end that nothing else meets bounds no region.
+        let mut net = Self {
+            edges,
+            vertices,
+            loose: Vec::new(),
+            parts: Vec::new(),
+            pieces,
+            faces: Vec::new(),
+            owner: Vec::new(),
+        };
+        net.drop_repeated(drawn, recovery)?;
+        net.prune(recovery)?;
+        net.trace(recovery)?;
+        Ok(net)
+    }
+
+    /// Drops the pieces of face edges that run along a piece of one of the first `drawn` curves.
+    fn drop_repeated(&mut self, drawn: usize, recovery: &mut Recovery) -> Mapping<()> {
+        let (own, face): (Vec<Piece>, Vec<Piece>) = self
+            .pieces
+            .iter()
+            .copied()
+            .partition(|piece| piece.edge < drawn);
+        recovery
+            .budget
+            .work(own.len().checked_mul(face.len()).ok_or(BUDGET_LOSS)?)?;
+        let middle = |piece: &Piece| -> Mapping<[f64; 2]> {
+            let edge = self.edges.get(piece.edge).ok_or(BUDGET_LOSS)?;
+            along(edge, f64::midpoint(piece.range[0], piece.range[1]))
+        };
+        let sorted = |piece: &Piece| {
+            piece
+                .ends
+                .map(|[start, end]| [start.min(end), start.max(end)])
+        };
+        let mut pieces = own.clone();
+        for piece in face {
+            let at = middle(&piece)?;
+            let mut repeated = false;
+            for known in &own {
+                if sorted(known) == sorted(&piece) && gap(middle(known)?, at) <= MEET {
+                    repeated = true;
+                    break;
+                }
+            }
+            if !repeated {
+                pieces.push(piece);
+            }
+        }
+        self.pieces = pieces;
+        Ok(())
+    }
+
+    /// Drops the pieces that bound no region because nothing meets one of their ends.
+    fn prune(&mut self, recovery: &mut Recovery) -> Mapping<()> {
+        let mut parents: Vec<usize> = (0..self.vertices.len()).collect();
+        for [start, end] in self.pieces.iter().filter_map(|piece| piece.ends) {
+            let [start, end] = [start, end].map(|at| root(&parents, at));
+            *parents.get_mut(start).ok_or(BUDGET_LOSS)? = end;
+        }
+        self.parts = (0..self.vertices.len())
+            .map(|at| root(&parents, at))
+            .collect();
+        let Self {
+            vertices,
+            pieces,
+            loose,
+            ..
+        } = self;
+        let mut first = true;
         loop {
             recovery.budget.work(pieces.len())?;
             let mut degree: Vec<usize> = vertices.iter().map(|_| 0).collect();
             for end in pieces.iter().filter_map(|piece| piece.ends).flatten() {
                 *degree.get_mut(end).ok_or(BUDGET_LOSS)? += 1;
+            }
+            if first {
+                *loose = (0..degree.len())
+                    .filter(|&at| degree.get(at) == Some(&1))
+                    .collect();
+                first = false;
             }
             let before = pieces.len();
             pieces.retain(|piece| {
@@ -429,18 +560,95 @@ impl Net {
                 })
             });
             if pieces.len() == before {
-                break;
+                return Ok(());
             }
         }
-        let mut net = Self {
-            edges,
-            vertices,
-            pieces,
-            faces: Vec::new(),
-            owner: Vec::new(),
-        };
-        net.trace(recovery)?;
-        Ok(net)
+    }
+
+    pub(super) fn region(&self, face: usize, recovery: &mut Recovery) -> Mapping<TrimmedRegion> {
+        let face = self.faces.get(face).ok_or(BUDGET_LOSS)?;
+        let outer = self.ring(&face.outer, recovery)?;
+        let holes = face
+            .holes
+            .iter()
+            .map(|hole| self.ring(hole, recovery))
+            .collect::<Mapping<_>>()?;
+        Ok(TrimmedRegion { outer, holes })
+    }
+
+    /// The area of a face less its holes.
+    pub(super) fn face_area(&self, face: usize) -> Mapping<f64> {
+        let face = self.faces.get(face).ok_or(BUDGET_LOSS)?;
+        let mut area = self.area(&face.outer)?;
+        for hole in &face.holes {
+            area += self.area(hole)?;
+        }
+        Ok(area)
+    }
+
+    /// The pieces of the part `listed` of a sketch curve that can bound a region.
+    fn pieces_of<'a>(&'a self, listed: &'a Edge) -> impl Iterator<Item = usize> + 'a {
+        let [from, to] = listed.range;
+        self.pieces
+            .iter()
+            .enumerate()
+            .filter(move |(_, piece)| {
+                let middle = f64::midpoint(piece.range[0], piece.range[1]);
+                self.edges.get(piece.edge).is_some_and(|edge| {
+                    edge.id == listed.id
+                        && if edge.geometry.get("kind").and_then(Value::as_str) == Some("line") {
+                            from <= middle && middle <= to
+                        } else {
+                            (middle - from).rem_euclid(TAU) <= to - from
+                        }
+                })
+            })
+            .map(|(index, _)| index)
+    }
+
+    /// Whether a part of `listed` bounds a region on either side.
+    pub(super) fn bounds(&self, listed: &Edge) -> bool {
+        self.pieces_of(listed).next().is_some()
+    }
+
+    /// The faces that border the part `listed` of a sketch curve on its stated side.
+    pub(super) fn bordering(&self, listed: &Edge) -> BTreeSet<usize> {
+        let side = usize::from(listed.side < 0);
+        self.pieces_of(listed)
+            .filter_map(|index| self.owner.get(2 * index + side).copied().flatten())
+            .collect()
+    }
+
+    /// The loose end nearest to another curve, among the curves joined to `listed`, and its
+    /// distance to that curve.
+    pub(super) fn open_end(
+        &self,
+        listed: &Edge,
+        recovery: &mut Recovery,
+    ) -> Mapping<Option<([f64; 2], f64)>> {
+        let part = self
+            .vertices
+            .iter()
+            .position(|known| gap(*known, listed.a) <= MEET)
+            .and_then(|at| self.parts.get(at));
+        let mut nearest: Option<([f64; 2], f64)> = None;
+        for &at in &self.loose {
+            if part.is_none() || self.parts.get(at) != part {
+                continue;
+            }
+            let point = *self.vertices.get(at).ok_or(BUDGET_LOSS)?;
+            recovery.budget.work(self.edges.len())?;
+            for edge in &self.edges {
+                if parameter(edge, point)?.is_some() {
+                    continue;
+                }
+                let distance = clearance(edge, point)?;
+                if nearest.is_none_or(|(_, least)| distance < least) {
+                    nearest = Some((point, distance));
+                }
+            }
+        }
+        Ok(nearest)
     }
 
     fn piece(&self, half: usize) -> Mapping<(Piece, &Edge)> {
@@ -503,7 +711,7 @@ impl Net {
                         .windows(2)
                         .any(|pair| matches!(pair, [a, b] if b.1 - a.1 <= TANGENT))
                     {
-                        return Err(refused("two sketch curves lie on one another"));
+                        return Err("two sketch curves lie on one another".into());
                     }
                     ordered.extend(group.iter().map(|entry| entry.2));
                 }
@@ -513,14 +721,7 @@ impl Net {
     }
 
     fn point(&self, half: usize, at: f64) -> Mapping<[f64; 2]> {
-        let (_, edge) = self.piece(half)?;
-        Ok(match circle(edge)? {
-            Some(([x, y], radius)) => [x + radius * at.cos(), y + radius * at.sin()],
-            None => [
-                edge.a[0] + at * (edge.b[0] - edge.a[0]),
-                edge.a[1] + at * (edge.b[1] - edge.a[1]),
-            ],
-        })
+        along(self.piece(half)?.1, at)
     }
 
     /// The signed area of a loop, positive when counterclockwise.
@@ -604,7 +805,7 @@ impl Net {
         for cycle in cycles {
             let area = self.area(&cycle)?;
             if area.abs() <= MEET * MEET {
-                return Err(refused("the sketch has a region without area"));
+                return Err("the sketch has a region without area".into());
             }
             let of = component(&cycle);
             if area > 0.0 {
@@ -655,7 +856,7 @@ impl Net {
         let mut runs: Vec<(usize, bool, [f64; 2])> = Vec::new();
         for &half in cycle {
             if self.tail(half).is_some_and(|at| !met.insert(at)) {
-                return Err(refused("the present region touches itself"));
+                return Err("the present region touches itself".into());
             }
             let (piece, _) = self.piece(half)?;
             let next = (piece.edge, half % 2 == 1, piece.range);

@@ -24,7 +24,9 @@ use super::{
     id, number, optional_rows, query as compressed, rows, text, topology, Mapping,
 };
 
+mod face;
 mod record;
+pub(in crate::reader) use face::FaceEdge;
 pub(in crate::reader) use record::{
     find, find_entity, spline, Aligned, Locus, LocusKind, Operand, Relation, SketchFrame,
     SolvedEntity, SolvedGeometry, SolvedRelation, SolvedSketch,
@@ -572,10 +574,19 @@ pub(super) fn map(
     let native = text(feature, "featureId")?;
     let sketch_id = record::mint_sketch(native)?;
     let created_plane = std::cell::Cell::new(false);
+    let imprinted = matches!(
+        super::features::enabled(feature, "disableImprinting"),
+        Ok(false)
+    );
+    let face_edges = std::cell::RefCell::new(Ok(Vec::new()));
     let mut plane = frame(
         feature,
         &|face| {
-            let support = inputs.load(ordinal, feature)?.face_frame(face)?;
+            let state = inputs.load(ordinal, feature)?;
+            let support = state.face_frame(face)?;
+            if imprinted {
+                *face_edges.borrow_mut() = state.face_edges(face);
+            }
             if feature.get("plane").is_some() {
                 return Ok(support);
             }
@@ -799,6 +810,9 @@ pub(super) fn map(
         carriers: Vec::new(),
         relations: Vec::new(),
         unread: false,
+        face: face_edges
+            .into_inner()
+            .and_then(|edges| face::boundary(native, frame, &edges)),
     };
     let scope = DimensionScope {
         native,

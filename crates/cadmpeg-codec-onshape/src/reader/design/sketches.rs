@@ -6,11 +6,14 @@ use cadmpeg_core::CodecError;
 use cadmpeg_ir::design::construction::Construction;
 use cadmpeg_ir::design::evaluation::EvaluationStatus;
 use cadmpeg_ir::design::ids::FeatureId;
-use cadmpeg_ir::design::ids::SketchConstraintId;
-use cadmpeg_ir::design::ops::sketch::{Planar, Sketch, SketchEntity, SketchPlane, SketchSolve};
+use cadmpeg_ir::design::ids::{SketchConstraintId, SketchId};
+use cadmpeg_ir::design::ops::sketch::{
+    Derivation, DerivationMode, EntityDefinition, EntityForm, Planar, Sketch, SketchEntity,
+    SketchPlane, SketchSolve,
+};
 use cadmpeg_ir::CadIr;
 
-use super::super::sketch::SolvedSketch;
+use super::super::sketch::{FaceEdge, SolvedSketch};
 use super::super::{topology, Mapping};
 use super::constraints;
 
@@ -123,11 +126,12 @@ fn sketch_records(
             })
         })
         .collect::<Mapping<Vec<_>>>()?;
+    for edge in source.region_face_edges() {
+        entities.push(face_edge(edge, &source.id)?);
+    }
     for entity in source.all_entities() {
         if let super::super::sketch::SolvedGeometry::Text { anchor, .. } = &entity.geometry {
-            use cadmpeg_ir::design::ops::sketch::{
-                DefiningRole, EntityDefinition, EntityRole, PlanarCurve,
-            };
+            use cadmpeg_ir::design::ops::sketch::{DefiningRole, EntityRole, PlanarCurve};
             let mut point = entities
                 .iter()
                 .find(|row| row.id == entity.id)
@@ -151,4 +155,31 @@ fn sketch_records(
         }
     }
     Ok((sketch, entities))
+}
+
+/// The projection of a body edge into the sketch that lies on a face with that edge.
+fn face_edge(edge: &FaceEdge, sketch: &SketchId) -> Mapping<SketchEntity<Planar>> {
+    let EntityDefinition::Free(solved) = edge.curve.geometry.design()? else {
+        return Err("a face edge has no planar curve".into());
+    };
+    Ok(SketchEntity {
+        id: edge.curve.id.clone(),
+        sketch: sketch.clone(),
+        definition: EntityDefinition::Defined {
+            form: Box::new(EntityForm::Derived(Box::new(Derivation {
+                mode: DerivationMode::Project,
+                source: super::operation::picks::body_edge(&edge.sample)?,
+                piece: None,
+                link: None,
+            }))),
+            solved: Some(solved),
+        },
+        roles: Vec::new(),
+        construction: Some(false),
+        centerline: None,
+        native: None,
+        native_options: BTreeMap::new(),
+        source_settings: BTreeMap::new(),
+        native_ref: None,
+    })
 }

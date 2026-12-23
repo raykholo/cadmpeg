@@ -213,6 +213,7 @@ mod circular_profile {
             carriers: Vec::new(),
             relations: Vec::new(),
             unread: false,
+            face: Ok(Vec::new()),
         }
     }
 
