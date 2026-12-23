@@ -35,6 +35,10 @@ pub(crate) enum FeatureParameterFrameKind {
     LocalSystem,
     /// `transf` transform field.
     Transform,
+    /// `local_sys` field with one framing byte before its array header. It is
+    /// kept apart from the other frames: only the path sketch plane of a sweep
+    /// reads it.
+    FramedLocalSystem,
     /// Compact section-location body of a definition with a `07 S2D` header.
     /// A copied section keeps the frame of its source, so placement does not
     /// read it.
@@ -7514,9 +7518,9 @@ fn definitions_in_ranges(
             while let Some(field_offset) = find_bytes(payload, label, from, end) {
                 let mut array = field_offset + label.len();
                 // One framing byte can precede the `local_sys` array header.
-                if kind == FeatureParameterFrameKind::LocalSystem
-                    && matches!(payload.get(array), Some(0xf1..=0xf3))
-                {
+                let framed = kind == FeatureParameterFrameKind::LocalSystem
+                    && matches!(payload.get(array), Some(0xf1..=0xf3));
+                if framed {
                     array += 1;
                 }
                 from = field_offset + label.len();
@@ -7541,7 +7545,11 @@ fn definitions_in_ranges(
                     scalar::decode_feature_local_system_slots(&body, &cache)
                 };
                 parameter_frames.push(FeatureParameterFrame {
-                    kind,
+                    kind: if framed {
+                        FeatureParameterFrameKind::FramedLocalSystem
+                    } else {
+                        kind
+                    },
                     owner,
                     decoded_values,
                     body,
@@ -7551,9 +7559,10 @@ fn definitions_in_ranges(
             }
         }
         if positional
-            && !parameter_frames
-                .iter()
-                .any(|frame| frame.owner == FeatureParameterFrameOwner::SectionLocation)
+            && !parameter_frames.iter().any(|frame| {
+                frame.owner == FeatureParameterFrameOwner::SectionLocation
+                    && frame.kind != FeatureParameterFrameKind::FramedLocalSystem
+            })
         {
             parameter_frames.extend(
                 unlabelled_section_location_frame(payload, start, end, &cache)

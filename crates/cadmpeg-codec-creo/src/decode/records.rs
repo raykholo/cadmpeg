@@ -3918,6 +3918,9 @@ pub(super) fn feature_definition_records<'a>(
                     crate::feature::definitions::FeatureParameterFrameKind::Transform => {
                         "transform"
                     }
+                    crate::feature::definitions::FeatureParameterFrameKind::FramedLocalSystem => {
+                        "framed_local_system"
+                    }
                     crate::feature::definitions::FeatureParameterFrameKind::SectionRecord => {
                         "section_record"
                     }

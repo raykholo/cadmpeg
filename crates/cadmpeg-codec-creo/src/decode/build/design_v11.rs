@@ -84,7 +84,7 @@ pub(super) fn project(
     parameters::omit_measured_display(ir);
     project_scope(ctx, ir, definition, &timeline, &owners, &names)?;
     blend_edges::apply(scan, ir, &timeline, &owners, &names, losses);
-    sweep_planes::apply(scan, carriers.length_scale_mm(), ir, &timeline);
+    sweep_planes::apply(ctx, scan, carriers.length_scale_mm(), ir, &timeline)?;
     // After the passes that read the numbers.
     driven_values::apply(scan, ir);
     losses.extend(flange_loss_notes(
