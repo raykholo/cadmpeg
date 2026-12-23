@@ -3,18 +3,27 @@
 
 use crate::body_records::ConstructionBody;
 use crate::extents::{
-    double_slot, is, measure_slot, named, slot, MM_PER_M, SIDE_AGAINST, SIDE_ALONG,
+    double_slot, is, measure_slot, named, slot, KIND_FINITE, MM_PER_M, SIDE_AGAINST, SIDE_ALONG,
+    SIDE_BOTH,
 };
-use crate::features::{construction_span, feature_id, Kind, Listed};
-use crate::layout::construction_offset_slots;
+use crate::features::{construction_span, counted_name_end, feature_id, Kind, Listed};
+use crate::layout::{
+    all_faces_proxy, construction_extrude_slots, construction_intersection_slots,
+    construction_offset_slots,
+};
 use crate::loss::SolidEdgeLossCode;
 use crate::psm::{Cluster, Object, TypeTable};
+use cadmpeg_core::decode::View;
 use cadmpeg_ir::design::dimension::Dimension;
 use cadmpeg_ir::design::feature::FeatureOperation;
 use cadmpeg_ir::design::names::{CodecName, NativeName, NativeNameValue};
 use cadmpeg_ir::design::ops::dressup::{Offset, OffsetResult, OffsetSet};
-use cadmpeg_ir::design::options::NativeOption;
-use cadmpeg_ir::design::options::{Boolean, SheetOutput, Solidify};
+use cadmpeg_ir::design::ops::shared::{Limit, Span};
+use cadmpeg_ir::design::ops::surface::{CurveDefinition, CurveFeature};
+use cadmpeg_ir::design::ops::swept::{Extrude, ExtrudeDirection, ExtrudeOrigin};
+use cadmpeg_ir::design::options::{
+    BodyForm, Boolean, NativeOption, SheetOutput, SolidOutput, Solidify, SymmetricMeasure,
+};
 use cadmpeg_ir::design::refs::EntityRef;
 use cadmpeg_ir::design::selection::{
     Anchor, Members, NativeSelections, PickTarget, Picked, Picks, Selection, SetSelection,
@@ -26,8 +35,18 @@ use cadmpeg_ir::scalar::Length;
 use cadmpeg_ir::topology::Unstated;
 use std::collections::BTreeMap;
 
+use crate::sketches::stated_sketch;
+
 /// The function of an offset copy of faces.
 pub(crate) const OFFSET_FUNCTION: &str = "JMOffsetSurfaceAssocFunc";
+/// The function of an extruded construction surface.
+pub(crate) const EXTRUDE_FUNCTION: &str = "JMExtrudedSurfaceAssocFunc";
+/// The function of the curve where the faces of two features meet.
+pub(crate) const INTERSECTION_FUNCTION: &str = "JMIntersectionCurveAssocFunc";
+/// The class of a topology proxy.
+const PROXY_CLASS: &str = "CLSID_JMTopologyProxy";
+/// The counted name of a proxy that selects each face of one feature.
+const ALL_FACES_NAME: &[u8] = b"JMGetAllFacesOfFeature\0";
 
 /// The native option of an offset that states the bodies it made.
 const RESULT_BODY: &str = "result_body";
@@ -127,6 +146,193 @@ fn read_offset(
     })
 }
 
+/// The extrusion of a sketch into a sheet body of its own (§12.1).
+fn read_extrude(
+    cluster: &Cluster<'_>,
+    types: &TypeTable,
+    object: &Object<'_>,
+    end: usize,
+    ir: &CadIr,
+) -> Result<FeatureOperation, String> {
+    let kind = double_slot(
+        cluster,
+        types,
+        object,
+        end,
+        construction_extrude_slots::KIND,
+        "extent kind",
+    )?;
+    if !is(kind, KIND_FINITE) {
+        return Err(format!("the extent kind {kind} of a surface is not 13"));
+    }
+    let side = double_slot(
+        cluster,
+        types,
+        object,
+        end,
+        construction_extrude_slots::SIDE,
+        "side",
+    )?;
+    let against = is(side, SIDE_AGAINST);
+    let both = is(side, SIDE_BOTH);
+    if !against && !both && !is(side, SIDE_ALONG) {
+        return Err(format!("the side value {side} is not 1, 2 or 3"));
+    }
+    let depth = measure_slot(
+        cluster,
+        types,
+        object,
+        end,
+        construction_extrude_slots::DEPTH,
+        "depth",
+    )?;
+    if depth <= 0.0 {
+        return Err(format!("the depth {depth} is not positive"));
+    }
+    let amount =
+        Dimension::Literal(Length::new(depth * MM_PER_M).ok_or("the depth is out of range")?);
+    let span = if both {
+        Span::Symmetric {
+            amount: Some(amount),
+            measure: Some(SymmetricMeasure::Total),
+            limit: None,
+        }
+    } else {
+        Span::Between {
+            start: Box::new(Limit::AtOrigin),
+            end: Box::new(Limit::Amount(amount)),
+        }
+    };
+    let profile = slot(object, end, construction_extrude_slots::PROFILE)?;
+    let sketch = stated_sketch(ir, &feature_id(object.id), profile, "surface")?;
+    Ok(FeatureOperation::Extrude(Box::new(Extrude {
+        profile: crate::extents::profile_selection(&sketch)?,
+        loops: None,
+        direction: Some(ExtrudeDirection::ProfileNormal {
+            reversed: Some(Dimension::Literal(against)),
+        }),
+        origin: Some(ExtrudeOrigin::ProfilePlane),
+        span: Some(span),
+        draft: None,
+        fit: None,
+        outside: None,
+        sheet_cut: None,
+        output: SolidOutput {
+            body: Some(BodyForm::Sheet),
+            boolean: Some(Boolean::NewBody),
+        },
+        native_options: BTreeMap::new(),
+        source_settings: BTreeMap::new(),
+    })))
+}
+
+/// The selection of the result of the feature whose faces the proxy at `after`
+/// selects. The feature is listed before the construction at `position`
+/// (§12.1).
+fn faces_of_feature(
+    cluster: &Cluster<'_>,
+    types: &TypeTable,
+    listed: &[Listed],
+    position: usize,
+    object: &Object<'_>,
+    end: usize,
+    after: usize,
+) -> Result<(u32, SetSelection), String> {
+    let id = slot(object, end, after)?;
+    let (proxy, class) = named(cluster, types, id, "face set")?;
+    if class != PROXY_CLASS {
+        return Err("the face set object is not a topology proxy".into());
+    }
+    let name_end = counted_name_end(proxy.bytes, ALL_FACES_NAME)
+        .ok_or("the proxy does not state the faces of one feature")?;
+    let feature = name_end
+        .checked_add(all_faces_proxy::FEATURE)
+        .and_then(|at| View::u32_le_at(proxy.bytes, at))
+        .ok_or("the face set proxy is truncated")?;
+    if !listed
+        .iter()
+        .take(position)
+        .any(|entry| entry.object == feature)
+    {
+        return Err(format!(
+            "the face set names feature object {feature:#x}, which no earlier step is"
+        ));
+    }
+    let pick = Picked {
+        target: PickTarget::FeatureResult(feature_id(feature)),
+        context: None,
+        native: Some(NativeName {
+            codec: cadmpeg_ir::codec_id!("solidedge"),
+            value: NativeNameValue::Integers(vec![i64::from(id)]),
+        }),
+        domain: None,
+        witness: None,
+        resolved: None,
+        resolution: None,
+    };
+    let selection = Selection {
+        at: Anchor::Input,
+        picks: Picks::Named(
+            Members::new(vec![pick]).map_err(|_| "the face set selection is invalid")?,
+        ),
+        native: None,
+    };
+    Ok((feature, selection))
+}
+
+/// The curve where the faces of two earlier features meet (§12.1).
+fn read_intersection(
+    cluster: &Cluster<'_>,
+    types: &TypeTable,
+    listed: &[Listed],
+    position: usize,
+    object: &Object<'_>,
+    end: usize,
+) -> Result<FeatureOperation, String> {
+    let set = |after| faces_of_feature(cluster, types, listed, position, object, end, after);
+    let (first_feature, first) = set(construction_intersection_slots::FIRST)?;
+    let (second_feature, second) = set(construction_intersection_slots::SECOND)?;
+    if first_feature == second_feature {
+        return Err("both face sets name one feature".into());
+    }
+    Ok(FeatureOperation::Curve(Box::new(CurveFeature {
+        definition: CurveDefinition::Intersection { first, second },
+        native_options: BTreeMap::new(),
+        source_settings: BTreeMap::new(),
+    })))
+}
+
+/// State a read operation of the construction `object`, or why it does not
+/// read.
+fn state_construction(
+    ir: &mut CadIr,
+    losses: &mut Vec<LossNote>,
+    object: u32,
+    read: Result<FeatureOperation, String>,
+    codes: (SolidEdgeLossCode, SolidEdgeLossCode),
+    assumption: &str,
+) {
+    let Some(feature) = ir
+        .design
+        .features
+        .iter_mut()
+        .find(|feature| feature.id == feature_id(object))
+    else {
+        return;
+    };
+    let (assumed, unread) = codes;
+    match read {
+        Ok(operation) => {
+            feature.definition.operation = operation;
+            losses.push(assumed.note(format!("feature object {object:#x}: {assumption}")));
+        }
+        Err(reason) => {
+            feature.unstated = Some(Unstated::Members);
+            losses.push(unread.note(format!("feature object {object:#x}: {reason}")));
+        }
+    }
+}
+
 pub(crate) fn project(
     cluster: &Cluster<'_>,
     types: &TypeTable,
@@ -134,7 +340,7 @@ pub(crate) fn project(
     ir: &mut CadIr,
     losses: &mut Vec<LossNote>,
 ) {
-    for entry in listed {
+    for (position, entry) in listed.iter().enumerate() {
         let Kind::Construction(function) = &entry.kind else {
             continue;
         };
@@ -147,15 +353,46 @@ pub(crate) fn project(
             )),
             );
         }
-        if function.as_deref() != Some(OFFSET_FUNCTION) {
-            continue;
-        }
         let Some(object) = cluster.object(entry.object) else {
             continue;
         };
         let Some((_, end)) = construction_span(&object) else {
             continue;
         };
+        match function.as_deref() {
+            Some(EXTRUDE_FUNCTION) => {
+                let read = read_extrude(cluster, types, &object, end, ir);
+                state_construction(
+                    ir,
+                    losses,
+                    entry.object,
+                    read,
+                    (
+                        SolidEdgeLossCode::FeatureConstructionExtrudeAssumed,
+                        SolidEdgeLossCode::FeatureConstructionExtrudeUnread,
+                    ),
+                    "the extrusion is read as a sheet in a construction body of its own",
+                );
+                continue;
+            }
+            Some(INTERSECTION_FUNCTION) => {
+                let read = read_intersection(cluster, types, listed, position, &object, end);
+                state_construction(
+                    ir,
+                    losses,
+                    entry.object,
+                    read,
+                    (
+                        SolidEdgeLossCode::FeatureConstructionIntersectionAssumed,
+                        SolidEdgeLossCode::FeatureConstructionIntersectionUnread,
+                    ),
+                    "the curve is read as the whole intersection of the faces of the two features",
+                );
+                continue;
+            }
+            Some(OFFSET_FUNCTION) => {}
+            _ => continue,
+        }
         let Some(feature) = ir
             .design
             .features

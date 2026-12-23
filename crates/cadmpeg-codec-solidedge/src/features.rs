@@ -25,7 +25,7 @@ use cadmpeg_ir::document::CadIr;
 use cadmpeg_ir::ids::ProductDefinitionId;
 use cadmpeg_ir::report::loss::LossNote;
 
-use crate::construction_features::OFFSET_FUNCTION;
+use crate::construction_features::{EXTRUDE_FUNCTION, INTERSECTION_FUNCTION, OFFSET_FUNCTION};
 use crate::layout::{
     construction_object, folder_object, function_object, group_feature_object, navigator_prefix,
     part_owner_bodies,
@@ -935,6 +935,12 @@ fn operation(kind: &Kind) -> Option<(FeatureOperation, Option<String>)> {
         Kind::Other(class) if class == "ReferencePlaneObject" => Some(OperationFamily::Datum),
         Kind::Construction(Some(function)) if function == OFFSET_FUNCTION => {
             Some(OperationFamily::Offset)
+        }
+        Kind::Construction(Some(function)) if function == EXTRUDE_FUNCTION => {
+            Some(OperationFamily::Extrude)
+        }
+        Kind::Construction(Some(function)) if function == INTERSECTION_FUNCTION => {
+            Some(OperationFamily::Curve)
         }
         Kind::Function(None) | Kind::Construction(_) | Kind::Other(_) => None,
         Kind::Folder(_) | Kind::Unreadable => return None,
