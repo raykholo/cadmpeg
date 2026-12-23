@@ -707,6 +707,95 @@ pub(crate) fn operation_states(payload: &[u8]) -> Vec<FeatureOperationState> {
     result
 }
 
+/// Audit action of an `MdlStatus` record that creates a feature.
+const AUDIT_FEATURE_CREATE: u32 = 0x14b8;
+/// Audit action of an `MdlStatus` record that deletes a feature.
+const AUDIT_FEATURE_DELETE: u32 = 0x14b7;
+
+/// One creation or deletion of a feature in the `MdlStatus` modification audit
+/// trail.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct FeatureAuditEvent {
+    /// Byte position of the record's `e3` opener.
+    pub(crate) offset: usize,
+    /// The feature the record acts on.
+    pub(crate) feature_id: u32,
+    /// The feature type the record states, a schema class code.
+    pub(crate) feature_type: Option<u32>,
+    /// Whether the record deletes the feature. Otherwise it creates it.
+    pub(crate) deletes: bool,
+}
+
+/// Decode the feature creation and deletion records of one `MdlStatus`
+/// namespace, in byte order.
+///
+/// A record is `e3 <action> e2 03 <feature-type> <feature-id> f6`. The type is
+/// a compact integer or `f6`.
+pub(crate) fn audit_events(payload: &[u8]) -> Vec<FeatureAuditEvent> {
+    let event = |offset: usize| {
+        let (&opener, record) = payload.get(offset..)?.split_first()?;
+        if opener != psb::token::COMPOUND_CLOSE {
+            return None;
+        }
+        let (action, cursor) = psb::complete_compact_int(record, 0)?;
+        let deletes = match action {
+            AUDIT_FEATURE_CREATE => false,
+            AUDIT_FEATURE_DELETE => true,
+            _ => return None,
+        };
+        let object = record.get(cursor..)?.strip_prefix(&[0xe2, 0x03])?;
+        let (feature_type, cursor) = match object.first()? {
+            0xf6 => (None, 1),
+            _ => {
+                let (feature_type, cursor) = psb::complete_compact_int(object, 0)?;
+                (Some(feature_type), cursor)
+            }
+        };
+        let (feature_id, cursor) = psb::complete_compact_int(object, cursor)?;
+        (object.get(cursor) == Some(&0xf6)).then_some(FeatureAuditEvent {
+            offset,
+            feature_id,
+            feature_type,
+            deletes,
+        })
+    };
+    (0..payload.len()).filter_map(event).collect()
+}
+
+/// For each feature whose creation records state two or more types, the type
+/// that the last of them states. The events are in byte order.
+pub(crate) fn audit_replaced_types(events: &[FeatureAuditEvent]) -> BTreeMap<u32, u32> {
+    let mut last = BTreeMap::new();
+    let mut replaced = BTreeSet::new();
+    for event in events.iter().filter(|event| !event.deletes) {
+        let Some(feature_type) = event.feature_type else {
+            continue;
+        };
+        if last
+            .insert(event.feature_id, feature_type)
+            .is_some_and(|previous| previous != feature_type)
+        {
+            replaced.insert(event.feature_id);
+        }
+    }
+    last.retain(|feature_id, _| replaced.contains(feature_id));
+    last
+}
+
+/// The features whose last creation or deletion record deletes them. The events
+/// are in byte order.
+pub(crate) fn audit_deleted_features(events: &[FeatureAuditEvent]) -> BTreeSet<u32> {
+    let mut deleted = BTreeSet::new();
+    for event in events {
+        if event.deletes {
+            deleted.insert(event.feature_id);
+        } else {
+            deleted.remove(&event.feature_id);
+        }
+    }
+    deleted
+}
+
 /// Decode one unambiguous or consensus operation projection per feature identifier.
 pub(crate) fn operations(payload: &[u8]) -> Vec<FeatureOperation> {
     project_states(&operation_states(payload))
@@ -748,6 +837,75 @@ mod tests {
 
     use super::reference_names;
     use std::borrow::Cow;
+
+    #[test]
+    fn audit_events_read_complete_creation_and_deletion_records() {
+        use super::{audit_deleted_features, audit_events, FeatureAuditEvent};
+        let created = b"\xe3\x94\xb8\xe2\x03\x83\x95\x28\xf6";
+        let deleted = b"\xe3\x94\xb7\xe2\x03\xf6\x28\xf6";
+        let data = [created.as_slice(), deleted].concat();
+        let events = audit_events(&data);
+        assert_eq!(
+            events,
+            [
+                FeatureAuditEvent {
+                    offset: 0,
+                    feature_id: 40,
+                    feature_type: Some(917),
+                    deletes: false
+                },
+                FeatureAuditEvent {
+                    offset: created.len(),
+                    feature_id: 40,
+                    feature_type: None,
+                    deletes: true
+                },
+            ]
+        );
+        assert!(audit_deleted_features(&events).contains(&40));
+    }
+
+    #[test]
+    fn replaced_types_keep_the_last_of_two_creation_types() {
+        use super::{audit_replaced_types, FeatureAuditEvent};
+        let event = |feature_id, feature_type, deletes| FeatureAuditEvent {
+            offset: 0,
+            feature_id,
+            feature_type,
+            deletes,
+        };
+        let events = [
+            event(4, Some(928), false),
+            event(5, Some(914), false),
+            event(5, Some(914), false),
+            event(6, Some(914), false),
+            event(6, None, false),
+            event(6, Some(913), true),
+            event(4, Some(914), false),
+        ];
+        assert_eq!(
+            audit_replaced_types(&events),
+            std::collections::BTreeMap::from([(4, 914)])
+        );
+    }
+
+    #[test]
+    fn audit_events_refuse_other_actions_and_incomplete_records() {
+        use super::audit_events;
+        for data in [
+            // Another action.
+            b"\xe3\x94\xb4\xe2\x03\x83\x95\x28\xf6".as_slice(),
+            // Another object type.
+            b"\xe3\x94\xb7\xe2\x08\x83\x95\x28\xf6",
+            // No closing null after the identifier.
+            b"\xe3\x94\xb7\xe2\x03\x83\x95\x28\x00",
+            // Truncated.
+            b"\xe3\x94\xb7\xe2\x03\x83",
+            b"\xe3\x94",
+        ] {
+            assert!(audit_events(data).is_empty(), "{data:02x?}");
+        }
+    }
 
     #[test]
     fn reference_names_read_one_entry() {
