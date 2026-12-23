@@ -462,10 +462,17 @@ impl StateReader {
             )?
             .ok_or_else(|| "the history or its record archive does not decode".to_owned()))
         })?;
-        let (states, cached) = match unbound {
+        let (mut states, cached) = match unbound {
             Ok(unbound) => unbound,
             Err(reason) => return Ok(Err(reason)),
         };
+        if let Some((head, state_id)) = unnumbered_head(
+            states
+                .iter()
+                .map(|state| (state.state_id, state.previous_ref)),
+        ) {
+            states[head].state_id = state_id;
+        }
         let crate::history_records::CachedRecordArchive {
             archive,
             active_count,
@@ -2294,13 +2301,48 @@ impl StateDecoder<'_> {
 /// native id of its record, read from the state headers.
 pub(crate) fn state_ids(blob: &Blob<'_>) -> Option<BTreeMap<i64, String>> {
     let history = super::decode_header_index_from(blob.bytes, blob.stream, blob.width, 0)?;
-    Some(
-        history
-            .states()
+    Some(ordered_state_ids(history.states()))
+}
+
+/// The state id of each of `states`, the states of one history, and the
+/// native id of its record. A head without an identity has the id that
+/// [`unnumbered_head`] gives.
+pub(crate) fn ordered_state_ids(
+    states: &[crate::history_records::AsmDeltaState],
+) -> BTreeMap<i64, String> {
+    let head = unnumbered_head(
+        states
             .iter()
-            .map(|state| (state.state_id, state.id.clone()))
-            .collect(),
-    )
+            .map(|state| (state.state_id, state.previous_ref)),
+    );
+    states
+        .iter()
+        .enumerate()
+        .map(|(index, state)| {
+            let state_id = head
+                .filter(|(at, _)| *at == index)
+                .map_or(state.state_id, |(_, state_id)| state_id);
+            (state_id, state.id.clone())
+        })
+        .collect()
+}
+
+/// The index of the head of a history that stores the identity `0` over
+/// states with greater identities, and the id that orders it after them: one
+/// above the greatest. `states` gives the identity and the previous reference
+/// of each state. `None` where the head stores its own identity.
+fn unnumbered_head(
+    states: impl Iterator<Item = (i64, Option<i64>)> + Clone,
+) -> Option<(usize, i64)> {
+    let greatest = states.clone().map(|(state_id, _)| state_id).max()?;
+    let mut heads = states
+        .enumerate()
+        .filter(|(_, (_, previous))| previous.is_none());
+    let (index, (state_id, _)) = heads.next()?;
+    if heads.next().is_some() || state_id != 0 || greatest <= 0 {
+        return None;
+    }
+    Some((index, greatest.checked_add(1)?))
 }
 
 /// The slots whose revision a state of a walk does not fix: each slot that

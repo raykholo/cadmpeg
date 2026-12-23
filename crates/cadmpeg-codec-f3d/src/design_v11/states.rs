@@ -4082,11 +4082,7 @@ impl<'a> HistoryBreps<'a> {
                 let stream = crate::history::history_stream(&history.id)?;
                 Some((
                     crate::ids::decode_identity_key_component(stream)?,
-                    history
-                        .states()
-                        .iter()
-                        .map(|state| (state.state_id, state.id.clone()))
-                        .collect(),
+                    stored_states::ordered_state_ids(history.states()),
                 ))
             })
             .collect();
