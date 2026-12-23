@@ -302,6 +302,26 @@ fn profiles_selection(sketches: &[SketchId]) -> Result<OrderedSelection, String>
     })
 }
 
+/// The object that the depth slot of a protrusion or cutout with a finite
+/// extent names (§6.1).
+pub(crate) fn depth_object(
+    cluster: &Cluster<'_>,
+    types: &TypeTable,
+    object: &Object<'_>,
+) -> Option<u32> {
+    let (function, name_end) = function_span(object)?;
+    matches!(shape(&function)?, Shape::Extrude { .. }).then_some(())?;
+    let profiles = crate::sketches::extrusion_profiles(cluster, types, object, name_end).ok()?;
+    let shift = profiles
+        .len()
+        .checked_sub(1)?
+        .checked_mul(crate::sketches::LOFT_SECTION_STRIDE)?;
+    let end = name_end.checked_add(shift)?;
+    let kind = double_slot(cluster, types, object, end, KIND_AFTER_NAME, "extent kind").ok()?;
+    is(kind, KIND_FINITE).then_some(())?;
+    slot(object, end, DEPTH_AFTER_NAME).ok()
+}
+
 fn length(metres: f64) -> Result<Dimension<Length>, String> {
     Length::new(metres * MM_PER_M)
         .map(Dimension::Literal)

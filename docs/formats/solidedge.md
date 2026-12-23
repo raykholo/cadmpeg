@@ -526,6 +526,105 @@ zero, then the `u32` identifier of the object that the name belongs to. The
 name of a folder is the name of the record that carries the identifier of its
 `CLSID_JMFeatureGroup` object. A folder that has not been renamed stores its default name.
 
+### 4.4 Family of parts
+
+A part or sheet-metal document can hold a family of parts: members with their
+own variable values and suppressed features. The stream `FamilyMembers` lists
+the members. All integers are little-endian. The stream starts with this
+header:
+
+| Offset | Field |
+| ---: | --- |
+| 0 | `u32` list version `1` |
+| 4 | `u32` member count |
+
+A document without a family has the count `0`. Each member has this entry:
+
+| Offset | Field |
+| ---: | --- |
+| 0 | `u32` entry marker `1` |
+| 4 | `u32` `4`, the byte count of the member identifier |
+| 8 | `u32` member object identifier |
+| 12 | `u32` byte count of the member name |
+
+The member name follows as UTF-16LE text without a terminating zero, and then
+one `u32` word. The member object repeats that word. Its meaning is open
+(DR-4491). The list ends at the stream end.
+
+The member object is of class `CLSID_JMFamilyOfPartsMember` and starts with
+this head:
+
+| Offset | Field |
+| ---: | --- |
+| 0 | object frame (§3.1) |
+| 8 | `u32` member form `0x00010001` |
+| 12 | `u32` count of suppressed features |
+
+A path of three components follows for each suppressed feature. The path starts
+with the `u32` component count `3`. Each component is a `u32` byte count and
+its bytes. The last component has 11 bytes:
+
+| Offset | Field |
+| ---: | --- |
+| 0 | 3 bytes of the path end |
+| 3 | `u32` identifier of the `CLSID_JMPartOwner` object |
+| 7 | `u32` identifier of the suppressed feature |
+
+This state block follows the last path:
+
+| Offset | Field |
+| ---: | --- |
+| 0 | `u32` leading zero `0` |
+| 4 | `u32` leading one `1` |
+| 8 | GUID `{2E7E63C0-B3C2-11CE-BC4D-0800364E0C02}` |
+| 24 | `u32` second zero `0` |
+| 28 | `u32` second one `1` |
+| 32 | 14 bytes of save time |
+
+Two texts follow, each a `u32` count of UTF-16LE code units and the units
+without a terminating zero. Then this block follows:
+
+| Offset | Field |
+| ---: | --- |
+| 0 | 38 bytes before the variable count |
+| 38 | `u32` variable count |
+
+Each variable has this record:
+
+| Offset | Field |
+| ---: | --- |
+| 0 | `u32` variable flag |
+| 4 | `u32` variable object identifier |
+| 8 | `f64` member value |
+
+The variable object is a `Double Value Object` or a `CLSID_JDim` object (§7.1).
+The member value has the unit of the value in that object. The meaning of the
+variable flag is open (DR-4491). The `u32` words `0` and `1` and the GUID
+`{C5AC51FD-633F-45A9-8E78-8677F828A0FB}` follow the last record. Other fields
+follow the GUID.
+
+The features of the navigator, their suppressed states (§4.3) and the values of
+the variable objects are the state of the member that the document shows. The
+decoder does not read a selector of that member. It assumes that the document
+shows the first member whose values and suppressed features equal the values and
+the suppressed features of the document, and charges `family.active-assumed`.
+
+The decoder states each member as a configuration in list order. The shown
+member is the active configuration and states no override. Each other
+configuration states the features whose suppressed state differs and the
+variables whose value differs. A `CLSID_JDim` object that the depth slot of a
+protrusion or cutout with a finite extent names (§6.1) becomes a length
+parameter. The parameter has the name that the `Name Manager object` stores for
+the identifier: the `u32` identifier, a `u32` count of UTF-16LE code units and
+the units. When a member has its own value for another variable, the decoder
+marks the configuration as unstated in its members and charges
+`family.variable-unread`.
+
+When the list or a member object does not read, when a member suppresses an
+object that is not a listed feature, or when no member has the state of the
+document, the decoder states no configuration, keeps the document as stored and
+charges `family.member-unread`.
+
 ## 5. Sketches
 
 ### 5.1 Profile objects

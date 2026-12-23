@@ -1180,6 +1180,19 @@ fn extent_document_in_form(
     streams: &[(&str, Vec<u8>)],
     form: &ExtentForm<'_>,
 ) -> Vec<u8> {
+    let (body, extra, classes) = extent_objects(function, frame, members, slots, form);
+    feature_with_streams(body, extra, &classes, streams)
+}
+
+/// The feature body, the other objects and the class names of
+/// [`extent_document_in_form`].
+fn extent_objects<'a>(
+    function: &str,
+    frame: &ProfileFrame,
+    members: &[Member2d],
+    slots: Slots,
+    form: &ExtentForm<'a>,
+) -> (Vec<u8>, Vec<Object>, Vec<&'a str>) {
     let mut body = part_body_with_profile(function, 72, EXTENT_SET + 1);
     let end = body.len() - 72 - 4;
     body.resize(end + 216 + 4, 0);
@@ -1246,7 +1259,7 @@ fn extent_document_in_form(
             }
         }
     }
-    feature_with_streams(body, extra, &classes, streams)
+    (body, extra, classes)
 }
 
 /// A feature of `count` profiles. Profile `broken` has a frame without a
@@ -1610,6 +1623,8 @@ pub(crate) use assembly::{
     visibility_stream, words_bytes, AssemblyPatternSpec, MemberSpec, OccurrenceSpec, RecordSpec,
     RelationSpec, SiteSpec, PATTERN_OBJECT, PATTERN_SITE,
 };
+
+pub(crate) mod part_family;
 
 mod flange;
 pub(crate) use flange::{flange_document, FlangeSpec};

@@ -524,3 +524,24 @@ with a draft angle. Save an intersection curve between selected faces of two
 surfaces in place of all their faces, and one whose intersection has two
 separate runs. Sweep a protrusion along one run and along part of a run.
 Compare the slots, the proxy records and the construction bodies.
+
+### DR-4491. Shown member and flags of a family of parts
+
+**Question.** Which field of a family of parts names the member that the
+document shows, what do the word after a member name and the variable flag
+state, and which features use the variables that are not extrusion depths?
+
+**Known.** §4.4 states the member list and the member object. The word after a
+member name is `1` or `2`, and the member object repeats it. The variable flag
+is `0`, `1` or `2`. The decoder assumes that the document shows the first member
+whose values and suppressed features equal those of the document. The binding of
+a variable to an extrusion depth follows the depth slot of §6.1.
+
+**Need.** A part with one 20 mm deep extruded protrusion and one circular
+cutout, and a family of three members: the first with the stored values, the
+second with a depth of 30 mm, the third with the cutout suppressed. Save one copy
+with each member applied, and one copy after an edit of the depth that no member
+has. Save one more copy after only one member is populated. Repeat with a
+sketch dimension and a hole diameter in place of the depth. Export STEP of each
+copy. Compare the member words, the variable flags and the objects of class
+`CLSID_JMFamilyOfPartsOwner`.

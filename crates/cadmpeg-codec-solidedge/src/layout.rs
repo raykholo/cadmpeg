@@ -2553,3 +2553,93 @@ pub(crate) mod part_owner_function_end {
     /// Stated value of `reference_count` (`u32`). Spec §12.3.
     pub(crate) const REFERENCE_COUNT_VALUE: u32 = 0x0000_0002;
 }
+
+/// Byte offsets for the `part_members_header` record.
+///
+/// Spec §4.4. Record length 8 B.
+pub(crate) mod part_members_header {
+    /// Record length in bytes. Spec §4.4.
+    pub(crate) const LEN: usize = 8;
+    /// Offset of `version` (`u32`, little-endian). Spec §4.4.
+    pub(crate) const VERSION: usize = 0;
+    /// Stated value of `version` (`u32`). Spec §4.4.
+    pub(crate) const VERSION_VALUE: u32 = 0x0000_0001;
+    /// Offset of `count` (`u32`, little-endian). Spec §4.4.
+    pub(crate) const COUNT: usize = 4;
+}
+
+/// Byte offsets for the `part_members_entry` record.
+///
+/// Spec §4.4. Record length 16 B.
+pub(crate) mod part_members_entry {
+    /// Record length in bytes. Spec §4.4.
+    pub(crate) const LEN: usize = 16;
+    /// Offset of `marker` (`u32`, little-endian). Spec §4.4.
+    pub(crate) const MARKER: usize = 0;
+    /// Stated value of `marker` (`u32`). Spec §4.4.
+    pub(crate) const MARKER_VALUE: u32 = 0x0000_0001;
+    /// Offset of `object_bytes` (`u32`, little-endian). Spec §4.4.
+    pub(crate) const OBJECT_BYTES: usize = 4;
+    /// Stated value of `object_bytes` (`u32`). Spec §4.4.
+    pub(crate) const OBJECT_BYTES_VALUE: u32 = 0x0000_0004;
+    /// Offset of `object` (`u32`, little-endian). Spec §4.4.
+    pub(crate) const OBJECT: usize = 8;
+    /// Offset of `name_bytes` (`u32`, little-endian). Spec §4.4.
+    pub(crate) const NAME_BYTES: usize = 12;
+}
+
+/// Byte offsets for the `part_family_head` record.
+///
+/// Spec §4.4. Record length 16 B.
+pub(crate) mod part_family_head {
+    /// Record length in bytes. Spec §4.4.
+    pub(crate) const LEN: usize = 16;
+    /// Offset of `form` (`u32`, little-endian). Spec §4.4.
+    pub(crate) const FORM: usize = 8;
+    /// Stated value of `form` (`u32`). Spec §4.4.
+    pub(crate) const FORM_VALUE: u32 = 0x0001_0001;
+    /// Offset of `suppressed` (`u32`, little-endian). Spec §4.4.
+    pub(crate) const SUPPRESSED: usize = 12;
+}
+
+/// Byte offsets for the `part_family_reference` record.
+///
+/// Spec §4.4. Record length 11 B.
+pub(crate) mod part_family_reference {
+    /// Record length in bytes. Spec §4.4.
+    pub(crate) const LEN: usize = 11;
+    /// Offset of `feature` (`u32`, little-endian). Spec §4.4.
+    pub(crate) const FEATURE: usize = 7;
+}
+
+/// Byte offsets for the `part_family_state` record.
+///
+/// Spec §4.4. Record length 46 B.
+pub(crate) mod part_family_state {
+    /// Record length in bytes. Spec §4.4.
+    pub(crate) const LEN: usize = 46;
+    /// Offset of `guid` (`bytes[16]`). Spec §4.4.
+    pub(crate) const GUID: usize = 8;
+}
+
+/// Byte offsets for the `part_family_tail` record.
+///
+/// Spec §4.4. Record length 42 B.
+pub(crate) mod part_family_tail {
+    /// Record length in bytes. Spec §4.4.
+    pub(crate) const LEN: usize = 42;
+    /// Offset of `variables` (`u32`, little-endian). Spec §4.4.
+    pub(crate) const VARIABLES: usize = 38;
+}
+
+/// Byte offsets for the `part_family_variable` record.
+///
+/// Spec §4.4. Record length 16 B.
+pub(crate) mod part_family_variable {
+    /// Record length in bytes. Spec §4.4.
+    pub(crate) const LEN: usize = 16;
+    /// Offset of `object` (`u32`, little-endian). Spec §4.4.
+    pub(crate) const OBJECT: usize = 4;
+    /// Offset of `value` (`f64`, little-endian). Spec §4.4.
+    pub(crate) const VALUE: usize = 8;
+}

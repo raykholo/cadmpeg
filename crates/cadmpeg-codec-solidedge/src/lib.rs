@@ -33,6 +33,7 @@ mod isocurve;
 mod layout;
 mod lofts;
 mod loss;
+mod part_family;
 mod partition;
 mod parts_lite;
 mod patterns;

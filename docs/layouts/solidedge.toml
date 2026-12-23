@@ -7751,3 +7751,228 @@ anchor = "The first four of these bytes are the `u32` value 2"
 offset = 4
 size = 64
 note = "The bytes after the count are not read."
+
+[[record]]
+name = "part_members_header"
+kind = "byte"
+parsed_by = "crates/cadmpeg-codec-solidedge/src/part_family.rs"
+section = "4.4"
+anchor = "A document without a family has the count `0`."
+size = 8
+
+[[record.field]]
+name = "version"
+offset = 0
+type = "u32"
+value = 1
+source = "spec"
+anchor = "| 0 | `u32` list version `1` |"
+
+[[record.field]]
+name = "count"
+offset = 4
+type = "u32"
+source = "spec"
+anchor = "| 4 | `u32` member count |"
+
+[[record]]
+name = "part_members_entry"
+kind = "byte"
+parsed_by = "crates/cadmpeg-codec-solidedge/src/part_family.rs"
+section = "4.4"
+anchor = "Each member has this entry:"
+size = 16
+
+[[record.field]]
+name = "marker"
+offset = 0
+type = "u32"
+value = 1
+source = "spec"
+anchor = "| 0 | `u32` entry marker `1` |"
+
+[[record.field]]
+name = "object_bytes"
+offset = 4
+type = "u32"
+value = 4
+source = "spec"
+anchor = "| 4 | `u32` `4`, the byte count of the member identifier |"
+
+[[record.field]]
+name = "object"
+offset = 8
+type = "u32"
+source = "spec"
+anchor = "| 8 | `u32` member object identifier |"
+
+[[record.field]]
+name = "name_bytes"
+offset = 12
+type = "u32"
+source = "spec"
+anchor = "| 12 | `u32` byte count of the member name |"
+
+[[record]]
+name = "part_family_head"
+kind = "byte"
+parsed_by = "crates/cadmpeg-codec-solidedge/src/part_family.rs"
+section = "4.4"
+anchor = "The member object is of class `CLSID_JMFamilyOfPartsMember`"
+size = 16
+
+[[record.field]]
+name = "frame"
+offset = 0
+type = "bytes[8]"
+source = "spec"
+anchor = "| 0 | object frame (§3.1) |"
+
+[[record.field]]
+name = "form"
+offset = 8
+type = "u32"
+value = 0x00010001
+source = "spec"
+anchor = "| 8 | `u32` member form `0x00010001` |"
+
+[[record.field]]
+name = "suppressed"
+offset = 12
+type = "u32"
+source = "spec"
+anchor = "| 12 | `u32` count of suppressed features |"
+
+[[record]]
+name = "part_family_reference"
+kind = "byte"
+parsed_by = "crates/cadmpeg-codec-solidedge/src/part_family.rs"
+section = "4.4"
+anchor = "The last component has 11 bytes:"
+size = 11
+
+[[record.field]]
+name = "path_end"
+offset = 0
+type = "bytes[3]"
+source = "spec"
+anchor = "| 0 | 3 bytes of the path end |"
+
+[[record.field]]
+name = "owner"
+offset = 3
+type = "u32"
+source = "spec"
+anchor = "| 3 | `u32` identifier of the `CLSID_JMPartOwner` object |"
+
+[[record.field]]
+name = "feature"
+offset = 7
+type = "u32"
+source = "spec"
+anchor = "| 7 | `u32` identifier of the suppressed feature |"
+
+[[record]]
+name = "part_family_state"
+kind = "byte"
+parsed_by = "crates/cadmpeg-codec-solidedge/src/part_family.rs"
+section = "4.4"
+anchor = "This state block follows the last path:"
+size = 46
+
+[[record.field]]
+name = "zero"
+offset = 0
+type = "u32"
+value = 0
+source = "spec"
+anchor = "| 0 | `u32` leading zero `0` |"
+
+[[record.field]]
+name = "one"
+offset = 4
+type = "u32"
+value = 1
+source = "spec"
+anchor = "| 4 | `u32` leading one `1` |"
+
+[[record.field]]
+name = "guid"
+offset = 8
+type = "bytes[16]"
+source = "spec"
+anchor = "| 8 | GUID `{2E7E63C0-B3C2-11CE-BC4D-0800364E0C02}` |"
+
+[[record.field]]
+name = "second_zero"
+offset = 24
+type = "u32"
+value = 0
+source = "spec"
+anchor = "| 24 | `u32` second zero `0` |"
+
+[[record.field]]
+name = "second_one"
+offset = 28
+type = "u32"
+value = 1
+source = "spec"
+anchor = "| 28 | `u32` second one `1` |"
+
+[[record.field]]
+name = "time"
+offset = 32
+type = "bytes[14]"
+source = "spec"
+anchor = "| 32 | 14 bytes of save time |"
+
+[[record]]
+name = "part_family_tail"
+kind = "byte"
+parsed_by = "crates/cadmpeg-codec-solidedge/src/part_family.rs"
+section = "4.4"
+anchor = "Then this block follows:"
+size = 42
+
+[[record.field]]
+name = "before_count"
+offset = 0
+type = "bytes[38]"
+source = "spec"
+anchor = "| 0 | 38 bytes before the variable count |"
+
+[[record.field]]
+name = "variables"
+offset = 38
+type = "u32"
+source = "spec"
+anchor = "| 38 | `u32` variable count |"
+
+[[record]]
+name = "part_family_variable"
+kind = "byte"
+parsed_by = "crates/cadmpeg-codec-solidedge/src/part_family.rs"
+section = "4.4"
+anchor = "Each variable has this record:"
+size = 16
+
+[[record.field]]
+name = "flag"
+offset = 0
+type = "u32"
+source = "spec"
+anchor = "| 0 | `u32` variable flag |"
+
+[[record.field]]
+name = "object"
+offset = 4
+type = "u32"
+source = "spec"
+anchor = "| 4 | `u32` variable object identifier |"
+
+[[record.field]]
+name = "value"
+offset = 8
+type = "f64"
+source = "spec"
+anchor = "| 8 | `f64` member value |"

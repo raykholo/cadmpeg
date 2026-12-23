@@ -1669,6 +1669,7 @@ pub(crate) fn project<'a>(
             }
         }
     }
+    crate::part_family::project(ctx, snapshot, &cluster, &types, &listed, ir, losses)?;
     let pending = ir
         .design
         .features

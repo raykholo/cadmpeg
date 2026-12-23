@@ -3260,6 +3260,99 @@ Unstated regions:
 
 - `4..68` (64 B): The bytes after the count are not read.
 
+## `part_members_header`
+
+Spec §4.4 · layout: byte offsets · size: 8 B
+
+Parsed by:
+- `crates/cadmpeg-codec-solidedge/src/part_family.rs`
+
+| Offset | Size | Field | Type | Endian | Src | Meaning |
+| -----: | ---: | ----- | ---- | ------ | --- | ------- |
+| 0 | 4 | `version` | `u32` | little | spec | \| 0 \| `u32` list version `1` \| · value `1` |
+| 4 | 4 | `count` | `u32` | little | spec | \| 4 \| `u32` member count \| |
+
+## `part_members_entry`
+
+Spec §4.4 · layout: byte offsets · size: 16 B
+
+Parsed by:
+- `crates/cadmpeg-codec-solidedge/src/part_family.rs`
+
+| Offset | Size | Field | Type | Endian | Src | Meaning |
+| -----: | ---: | ----- | ---- | ------ | --- | ------- |
+| 0 | 4 | `marker` | `u32` | little | spec | \| 0 \| `u32` entry marker `1` \| · value `1` |
+| 4 | 4 | `object_bytes` | `u32` | little | spec | \| 4 \| `u32` `4`, the byte count of the member identifier \| · value `4` |
+| 8 | 4 | `object` | `u32` | little | spec | \| 8 \| `u32` member object identifier \| |
+| 12 | 4 | `name_bytes` | `u32` | little | spec | \| 12 \| `u32` byte count of the member name \| |
+
+## `part_family_head`
+
+Spec §4.4 · layout: byte offsets · size: 16 B
+
+Parsed by:
+- `crates/cadmpeg-codec-solidedge/src/part_family.rs`
+
+| Offset | Size | Field | Type | Endian | Src | Meaning |
+| -----: | ---: | ----- | ---- | ------ | --- | ------- |
+| 0 | 8 | `frame` | `bytes[8]` | little | spec | \| 0 \| object frame (§3.1) \| |
+| 8 | 4 | `form` | `u32` | little | spec | \| 8 \| `u32` member form `0x00010001` \| · value `65537` |
+| 12 | 4 | `suppressed` | `u32` | little | spec | \| 12 \| `u32` count of suppressed features \| |
+
+## `part_family_reference`
+
+Spec §4.4 · layout: byte offsets · size: 11 B
+
+Parsed by:
+- `crates/cadmpeg-codec-solidedge/src/part_family.rs`
+
+| Offset | Size | Field | Type | Endian | Src | Meaning |
+| -----: | ---: | ----- | ---- | ------ | --- | ------- |
+| 0 | 3 | `path_end` | `bytes[3]` | little | spec | \| 0 \| 3 bytes of the path end \| |
+| 3 | 4 | `owner` | `u32` | little | spec | \| 3 \| `u32` identifier of the `CLSID_JMPartOwner` object \| |
+| 7 | 4 | `feature` | `u32` | little | spec | \| 7 \| `u32` identifier of the suppressed feature \| |
+
+## `part_family_state`
+
+Spec §4.4 · layout: byte offsets · size: 46 B
+
+Parsed by:
+- `crates/cadmpeg-codec-solidedge/src/part_family.rs`
+
+| Offset | Size | Field | Type | Endian | Src | Meaning |
+| -----: | ---: | ----- | ---- | ------ | --- | ------- |
+| 0 | 4 | `zero` | `u32` | little | spec | \| 0 \| `u32` leading zero `0` \| · value `0` |
+| 4 | 4 | `one` | `u32` | little | spec | \| 4 \| `u32` leading one `1` \| · value `1` |
+| 8 | 16 | `guid` | `bytes[16]` | little | spec | \| 8 \| GUID `{2E7E63C0-B3C2-11CE-BC4D-0800364E0C02}` \| |
+| 24 | 4 | `second_zero` | `u32` | little | spec | \| 24 \| `u32` second zero `0` \| · value `0` |
+| 28 | 4 | `second_one` | `u32` | little | spec | \| 28 \| `u32` second one `1` \| · value `1` |
+| 32 | 14 | `time` | `bytes[14]` | little | spec | \| 32 \| 14 bytes of save time \| |
+
+## `part_family_tail`
+
+Spec §4.4 · layout: byte offsets · size: 42 B
+
+Parsed by:
+- `crates/cadmpeg-codec-solidedge/src/part_family.rs`
+
+| Offset | Size | Field | Type | Endian | Src | Meaning |
+| -----: | ---: | ----- | ---- | ------ | --- | ------- |
+| 0 | 38 | `before_count` | `bytes[38]` | little | spec | \| 0 \| 38 bytes before the variable count \| |
+| 38 | 4 | `variables` | `u32` | little | spec | \| 38 \| `u32` variable count \| |
+
+## `part_family_variable`
+
+Spec §4.4 · layout: byte offsets · size: 16 B
+
+Parsed by:
+- `crates/cadmpeg-codec-solidedge/src/part_family.rs`
+
+| Offset | Size | Field | Type | Endian | Src | Meaning |
+| -----: | ---: | ----- | ---- | ------ | --- | ------- |
+| 0 | 4 | `flag` | `u32` | little | spec | \| 0 \| `u32` variable flag \| |
+| 4 | 4 | `object` | `u32` | little | spec | \| 4 \| `u32` variable object identifier \| |
+| 8 | 8 | `value` | `f64` | little | spec | \| 8 \| `f64` member value \| |
+
 ## Not tabulated
 
 | Area | Spec | Reason |

@@ -120,6 +120,8 @@ pub(crate) enum SolidEdgeLossCode {
     FeatureSweepCurvePathAssumed,
     FeatureMirrorLayoutAssumed,
     FamilyMemberUnread,
+    FamilyActiveAssumed,
+    FamilyVariableUnread,
     FamilyReplacementAssumed,
     FamilyOccurrenceMismatch,
     FeaturePatternSenseUnread,
@@ -340,6 +342,10 @@ impl SolidEdgeLossCode {
                 ("family.replacement-assumed", LossTaxonomy::DecodeDiagnostic)
             }
             Self::FamilyMemberUnread => ("family.member-unread", LossTaxonomy::DecodeDiagnostic),
+            Self::FamilyActiveAssumed => ("family.active-assumed", LossTaxonomy::DecodeDiagnostic),
+            Self::FamilyVariableUnread => {
+                ("family.variable-unread", LossTaxonomy::DecodeDiagnostic)
+            }
             Self::FamilyOccurrenceMismatch => {
                 ("family.occurrence-mismatch", LossTaxonomy::DecodeDiagnostic)
             }
