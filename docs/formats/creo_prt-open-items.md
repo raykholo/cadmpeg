@@ -2155,7 +2155,7 @@ conditions, comments, and string constants have, and which order does
 `dim_id_tab` follow where a section's row ordinals and external identifiers
 differ?
 
-**Known.** `creo_prt.md` §8 "The `LargeText` section stores the relations"
+**Known.** `creo_prt.md` §8.12 "The `LargeText` section stores the relations"
 reads `=`, `*`, `/`, unary `-`, numeric constants, symbol references, and
 `SMT_THICKNESS`. A positional `gsec3d_ptr` states no `dim_id_tab` the decoder
 reads.
