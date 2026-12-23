@@ -4241,7 +4241,10 @@ has no `t0` and `t1`.
 A saved arc states the same interval in `t0` and `t1`, the angles of `end1` and
 `end2` in radians, on the named record and on each positional row. `t1` can
 exceed a full turn. A pair that disagrees with the endpoint angles in that order
-leaves the arc unread.
+leaves the arc unread. In
+`corpus/nist-pmi/creo/nist_ctc_01_asme1_rd_cr10030.prt.5`, the arc about
+`(-325, 0)` from `(-325, 20)` to `(-325, -20)` stores `t0` as `12` and `t1` as
+`14`: it is the left end of a slot.
 
 The two parameters read the single-byte literals `11` positive pi, `12` pi/2,
 `13` 2 pi, `14` 3 pi/2, `15` negative pi, and `16` negative pi/2; the form

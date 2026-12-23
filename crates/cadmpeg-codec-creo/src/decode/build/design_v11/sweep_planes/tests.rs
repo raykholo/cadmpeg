@@ -22,7 +22,7 @@ use crate::feature::entity::{
 };
 use crate::surface::{BoundaryType, SurfaceKind, SurfaceRow};
 
-fn item<T: serde::de::DeserializeOwned>(value: Value) -> T {
+fn item<T: serde::de::DeserializeOwned>(value: &Value) -> T {
     serde_json::from_str(&value.to_string()).expect("record")
 }
 
@@ -56,7 +56,7 @@ fn table(feature: u32, caps: &[(u32, u32)]) -> FeatureEntityTable {
 
 fn body() -> Topology {
     let mut geometry = Topology::default();
-    geometry.surfaces.push(item(json!({
+    geometry.surfaces.push(item(&json!({
         "id": "creo:visibgeom:surface#5",
         "geometry": {"kind": "solved", "value": {"kind": "plane",
             "origin": {"x": 3.0, "y": 4.0, "z": 5.0},
@@ -67,7 +67,7 @@ fn body() -> Topology {
 }
 
 fn sketch() -> Sketch {
-    item(json!({
+    item(&json!({
         "id": "creo:model:sketch#1",
         "owner": "creo:model:feature#7",
         "plane": {"kind": "placed",
@@ -81,7 +81,7 @@ fn sketch() -> Sketch {
 
 /// The frame of a section on the plane of the cap, with its u axis along -Z.
 fn stored(x: f64) -> FrameValue {
-    item(json!({
+    item(&json!({
         "origin": {"x": x, "y": 0.0, "z": 0.0},
         "x_axis": {"x": 0.0, "y": 0.0, "z": -1.0},
         "y_axis": {"x": 0.0, "y": 1.0, "z": 0.0},
@@ -95,7 +95,7 @@ fn run(geometry: &Topology, sketches: &mut [Sketch], frame: FrameValue) {
         sketches,
         &[table(7, &[(204, 5), (203, 6)])],
         &[row(5, SurfaceKind::Plane, 7)],
-        &item::<FeatureId>(json!("creo:model:feature#7")),
+        &item::<FeatureId>(&json!("creo:model:feature#7")),
         frame,
     );
 }

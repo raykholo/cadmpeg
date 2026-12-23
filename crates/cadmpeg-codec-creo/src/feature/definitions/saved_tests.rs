@@ -988,11 +988,11 @@ fn saved_arc_replay_reads_each_slot_in_its_own_form() {
 }
 
 #[test]
-fn a_named_saved_arc_reads_its_end_coordinates() {
+fn a_named_saved_arc_reads_its_end_coordinates_and_parameters() {
     let payload = b"\xe0\x00entity(arc)\0\xe0\x01id\0\x09\
             \xe0\x02end1\0\xf8\x03\xdd\x48\xc6\x00\x1f\x0a\xbf\x0f\x0f\
             \xe0\x02end2\0\xf8\x03\x0f\xdd\x48\xc6\x00\x1f\x0a\xbf\x0f\
-            \xe0\x02t0\0\x0f\xe0\x02t1\0\x0f";
+            \xe0\x02t0\0\x12\xe0\x02t1\0\x13";
 
     let entities = saved_circular_entities(
         payload,
@@ -1014,7 +1014,13 @@ fn a_named_saved_arc_reads_its_end_coordinates() {
             [Some(0.0), Some(negative), Some(0.0)],
         ]
     );
-    assert_eq!(arc.parameters, [Some(0.0); 2]);
+    assert_eq!(
+        arc.parameters,
+        [
+            Some(std::f64::consts::FRAC_PI_2),
+            Some(std::f64::consts::TAU)
+        ]
+    );
 }
 
 #[test]
