@@ -467,6 +467,7 @@ pub(crate) fn xt_loss(fact: &XtLoss) -> Option<LossNote> {
         | XtLoss::CarrierSpunFrameAssumed { .. }
         | XtLoss::CarrierMeshReceiveAssumed { .. }
         | XtLoss::CarrierPolylineParameterAssumed { .. }
+        | XtLoss::IntersectionSeamArcAssumed { .. }
         | XtLoss::IntersectionChartCountAssumed { .. }
         | XtLoss::IntersectionTerminatorChordAssumed { .. }
         | XtLoss::IntersectionLimitAbsent { .. }
