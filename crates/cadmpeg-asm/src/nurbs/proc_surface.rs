@@ -4078,34 +4078,6 @@ pub fn revision_surface_tail(cur: &mut Cur<'_>) -> Option<RevisionSurfaceTail> {
     })
 }
 
-/// The `helix_spl_line` support of a revision-gated offset, read from the
-/// `spline` support field at token `start`: the sense, then the subtype scope
-/// or its table reference. A reversed sense is refused.
-fn helix_line_support(
-    toks: &[Token],
-    start: usize,
-    table: &SubtypeTable,
-) -> Option<Box<cadmpeg_ir::geometry::helix::HelixSurfaceConstruction>> {
-    let mut cur = Cur::at(toks, start);
-    (cur.take_ident()? == "spline" && !cur.take_bool()?).then_some(())?;
-    let mut scope = toks::subtype_span(toks, cur.pos())?;
-    let reference = match scope.interior() {
-        [Token::Ident(name), Token::Long(index)] if name == "ref" => Some(*index),
-        [Token::Long(index)] => Some(*index),
-        _ => None,
-    };
-    if let Some(index) = reference {
-        scope = table.span(usize::try_from(index).ok()?)?;
-    }
-    matches!(scope.interior().first(), Some(Token::Ident(name) | Token::SubIdent(name))
-        if name == "helix_spl_line")
-    .then_some(())?;
-    match helix_spl_sur(scope.tokens())?.into_parts().0 {
-        DecodedProceduralSurfaceDefinition::Helix(construction) => Some(construction),
-        _ => None,
-    }
-}
-
 fn off_spl_sur(
     ctx: &cadmpeg_core::decode::DecodeContext<'_>,
     toks: &[Token],
@@ -4130,12 +4102,19 @@ fn off_spl_sur(
             Ok(support) => support,
             Err(error) => return Some(Err(error)),
         };
+        // A helix support has no place to state a reversed sense.
+        let forward_sense = matches!(
+            span.get(support_start..support_start + 2),
+            Some([Token::Ident(kind), Token::False]) if kind == "spline"
+        );
         let support = match support {
             SupportSlot::Surface(surface) => OffsetSupport::Surface(surface),
-            SupportSlot::HelixLine(_) => {
-                OffsetSupport::Helix(helix_line_support(span, support_start, table)?)
+            SupportSlot::HelixLine(construction) if forward_sense => {
+                OffsetSupport::Helix(construction)
             }
-            SupportSlot::Absent | SupportSlot::DeclaredOnly => return None,
+            SupportSlot::Absent | SupportSlot::DeclaredOnly | SupportSlot::HelixLine(_) => {
+                return None;
+            }
         };
         let distance = cur.take_f64()? * LEN_TO_MM;
         // Four booleans carry the record orientation pair and the ASM extension
@@ -5578,44 +5557,68 @@ mod tests {
     use super::*;
 
     #[test]
-    fn helix_line_support_reads_a_referenced_scope_of_forward_sense() {
-        let vector = Token::Vector3;
-        let mut scope = vec![
+    fn offset_reads_a_referenced_helix_support_of_forward_sense() {
+        let mut helix = vec![
             Token::SubtypeOpen,
             Token::Ident("helix_spl_line".into()),
             Token::Long(22_800),
         ];
-        scope.extend([-0.5, 0.5, -2.0, 3.0, 0.0, 6.0].map(Token::Double));
-        scope.push(Token::Position([1.0, 2.0, 3.0]));
-        scope.extend([
-            vector([2.0, 0.0, 0.0]),
-            vector([0.0, 2.0, 0.0]),
-            vector([0.0, 0.0, 4.0]),
-            Token::Double(0.0),
-            vector([0.0, 0.0, 1.0]),
-        ]);
-        scope.extend(
+        helix.extend([-0.5, 0.5, -2.0, 3.0, 0.0, 6.0].map(Token::Double));
+        helix.push(Token::Position([1.0, 2.0, 3.0]));
+        helix.extend([[2.0, 0.0, 0.0], [0.0, 2.0, 0.0], [0.0, 0.0, 4.0]].map(Token::Vector3));
+        helix.extend([Token::Double(0.0), Token::Vector3([0.0, 0.0, 1.0])]);
+        helix.extend(
             ["null_surface", "null_surface", "nullbs", "nullbs"]
                 .map(|name| Token::Ident(name.into())),
         );
-        scope.extend([vector([0.6, 0.0, 0.8]), Token::SubtypeClose]);
-        let table = SubtypeTable::from_definitions(vec![(scope.into(), 0)]);
-        let field = |sense: Token| {
-            [
+        helix.extend([Token::Vector3([0.3, 0.0, 0.8]), Token::SubtypeClose]);
+        let table = SubtypeTable::from_definitions(vec![(helix.into(), 0)]);
+        let offset = |sense: Token| {
+            let mut tokens = vec![
+                Token::SubtypeOpen,
+                Token::Ident("off_spl_sur".into()),
+                Token::Long(22_800),
                 Token::Ident("spline".into()),
                 sense,
                 Token::SubtypeOpen,
                 Token::Ident("ref".into()),
                 Token::Long(0),
                 Token::SubtypeClose,
-            ]
+            ];
+            tokens.extend(vec![Token::False; 4]);
+            tokens.push(Token::Double(0.02));
+            tokens.extend(vec![Token::False; 4]);
+            // A parameterized tail: four ranges, two closures, two
+            // singularities, six empty arrays, and the closing boolean.
+            tokens.push(Token::Enum(2));
+            tokens.extend(vec![Token::False; 4]);
+            tokens.extend([1, 0, 2, 3].map(Token::Enum));
+            tokens.extend(vec![Token::Long(0); 6]);
+            tokens.extend([Token::False, Token::SubtypeClose]);
+            tokens
+        };
+        let arena = cadmpeg_core::decode::DecodeArena::new();
+        let (ctx, _) = cadmpeg_core::decode::DecodeContext::from_root_bytes(
+            &[],
+            &arena,
+            &cadmpeg_core::decode::DecodePolicy::default(),
+        )
+        .expect("empty test input fits input limit");
+        let read = |sense: Token, table: &SubtypeTable| {
+            off_spl_sur(&ctx, &offset(sense), Some(table))
+                .map(|decoded| decoded.expect("within resource limits").into_parts().0)
         };
 
-        let helix = helix_line_support(&field(Token::False), 0, &table).expect("referenced helix");
-        assert_eq!(helix.angle_range().get(), [-0.5, 0.5]);
-        assert!(helix_line_support(&field(Token::True), 0, &table).is_none());
+        assert!(matches!(
+            read(Token::False, &table),
+            Some(DecodedProceduralSurfaceDefinition::Offset {
+                support: OffsetSupport::Helix(_),
+                ..
+            })
+        ));
+        assert!(read(Token::True, &table).is_none());
         let empty = SubtypeTable::from_definitions(Vec::new());
-        assert!(helix_line_support(&field(Token::False), 0, &empty).is_none());
+        assert!(read(Token::False, &empty).is_none());
     }
 
     fn minimal_curve_toks() -> Vec<Token> {

@@ -1233,12 +1233,7 @@ fn native_procedural_surface_definition(
                         bytes.push(0x0f);
                         native_ident(bytes, "off_spl_sur")?;
                         native_i64(bytes, form.revision.get());
-                        native_offset_support(
-                            bytes,
-                            target,
-                            &support.geometry,
-                            &form.support_bounds,
-                        )?;
+                        native_offset_support(bytes, target, support, &form.support_bounds)?;
                         native_f64(bytes, distance.get() / LEN_TO_MM);
                         // Leading sense pair, then the two-boolean ASM extension prefix.
                         for flag in form.flags {
@@ -6123,8 +6118,19 @@ fn native_helix_surface_subtype(
     Ok(())
 }
 
-/// The construction of `surface` when it is a `helix_spl_line`, a support that
-/// only the cache-first curve context holds: it has no cache.
+/// Write a `helix_spl_line` support field: `spline`, the forward sense, and the
+/// subtype. The field's optional bounds follow it.
+fn native_helix_line_support_field(
+    bytes: &mut Vec<u8>,
+    construction: &HelixSurfaceConstruction,
+) -> Result<(), CodecError> {
+    native_ident(bytes, "spline")?;
+    bytes.push(native_bool(false));
+    native_helix_surface_subtype(bytes, construction)
+}
+
+/// The construction of `surface` when it is a `helix_spl_line`. It has no cache,
+/// so it is written as its subtype.
 fn helix_line_support<'a>(
     target: &'a CadIr,
     surface: &cadmpeg_ir::geometry::Surface,
@@ -6777,109 +6783,18 @@ fn native_optional_f64(bytes: &mut Vec<u8>, value: Option<f64>) {
     }
 }
 
-/// The `helix_spl_circ` or `helix_spl_line` subtype scope of `construction`.
-fn native_helix_surface_scope(
-    bytes: &mut Vec<u8>,
-    construction: &HelixSurfaceConstruction,
-) -> Result<(), CodecError> {
-    let angle_range = *construction.angle_range();
-    let dimension_range = *construction.dimension_range();
-    let path = construction.path();
-    let profile = *construction.profile();
-    let path_angle_range = *path.angle_range();
-    let center = *path.center();
-    let major = *path.major();
-    let minor = *path.minor();
-    let pitch = *path.pitch();
-    let apex_factor = path.apex_factor();
-    let axis = *path.axis();
-    bytes.push(0x0f);
-    let circular = matches!(profile, HelixSurfaceProfile::Circle(_));
-    native_ident(
-        bytes,
-        if circular {
-            "helix_spl_circ"
-        } else {
-            "helix_spl_line"
-        },
-    )?;
-    for value in angle_range {
-        native_f64(bytes, value);
-    }
-    for value in dimension_range {
-        native_f64(bytes, value);
-    }
-    if let HelixSurfaceProfile::Circle(circle) = profile {
-        native_f64(bytes, circle.angle().get());
-    }
-    for value in path_angle_range {
-        native_f64(bytes, value);
-    }
-    native_point(
-        bytes,
-        [
-            center.x / LEN_TO_MM,
-            center.y / LEN_TO_MM,
-            center.z / LEN_TO_MM,
-        ],
-    );
-    for vector in [major, minor, pitch] {
-        native_point(
-            bytes,
-            [
-                vector.x / LEN_TO_MM,
-                vector.y / LEN_TO_MM,
-                vector.z / LEN_TO_MM,
-            ],
-        );
-    }
-    native_f64(bytes, apex_factor.get());
-    native_vector(bytes, [axis.x, axis.y, axis.z]);
-    for sentinel in ["null_surface", "null_surface", "nullbs", "nullbs"] {
-        native_ident(bytes, sentinel)?;
-    }
-    match profile {
-        HelixSurfaceProfile::Circle(circle) => {
-            native_f64(bytes, circle.radius().get() / LEN_TO_MM);
-        }
-        HelixSurfaceProfile::Line(line) => {
-            let direction = line.direction();
-            native_point(bytes, [direction.x, direction.y, direction.z / LEN_TO_MM]);
-        }
-    }
-    bytes.push(0x10);
-    Ok(())
-}
-
 /// The support field of a revision-gated offset with its bounds. A support
 /// that is a linear helix construction is written as its `helix_spl_line`.
 fn native_offset_support(
     bytes: &mut Vec<u8>,
     target: &CadIr,
-    geometry: &SurfaceGeometry,
+    support: &cadmpeg_ir::geometry::Surface,
     bounds: &[Option<f64>; 4],
 ) -> Result<(), CodecError> {
-    let helix = geometry.procedural_construction().and_then(|id| {
-        let procedural = target
-            .geometry
-            .procedural_surfaces
-            .iter()
-            .find(|procedural| procedural.id == *id)?;
-        match procedural.definition() {
-            ProceduralSurfaceDefinition::Helix { construction }
-                if matches!(construction.profile(), HelixSurfaceProfile::Line(_)) =>
-            {
-                Some(construction)
-            }
-            _ => None,
-        }
-    });
-    let Some(construction) = helix else {
-        return native_embedded_surface_with_bounds(bytes, geometry, bounds);
+    let Some(construction) = helix_line_support(target, support) else {
+        return native_embedded_surface_with_bounds(bytes, &support.geometry, bounds);
     };
-    native_ident(bytes, "spline")?;
-    bytes.push(native_bool(false));
-    native_helix_surface_scope(bytes, construction)?;
+    native_helix_line_support_field(bytes, construction)?;
     for bound in bounds {
         native_optional_f64(bytes, *bound);
     }
@@ -7227,8 +7142,7 @@ fn native_cache_first_curve_context(
                     ))
                 })?;
             let spline = if let Some(construction) = helix_line_support(target, surface) {
-                native_ident(bytes, "spline")?;
-                native_helix_surface_subtype(bytes, construction)?;
+                native_helix_line_support_field(bytes, construction)?;
                 true
             } else {
                 native_embedded_surface(bytes, &surface.geometry)?;
