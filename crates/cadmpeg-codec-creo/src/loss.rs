@@ -165,6 +165,9 @@ pub(crate) enum CreoLossCode {
     /// A NURBS boundary or plane-generator carrier refused a lane, so the
     /// curve named by its surface row stays a structural record.
     NurbsBoundaryCarrierUnresolved,
+    /// A fillet edge takes the carrier boundary that lies in the plane it meets; no
+    /// record names the boundary.
+    FilletBoundaryCurveInferred,
     /// The parameter of a `line` rail of a ruled surface is assumed to be the
     /// fraction of its length.
     GeometryRuledLineRailAssumed,
@@ -441,6 +444,7 @@ impl CreoLossCode {
             }
             Self::LegacySurfaceCarrierUnresolved => "geometry.legacy-surface-carrier-unresolved",
             Self::NurbsBoundaryCarrierUnresolved => "geometry.nurbs-boundary-carrier-unresolved",
+            Self::FilletBoundaryCurveInferred => "geometry.fillet-boundary-curve-inferred",
             Self::GeometryRuledLineRailAssumed => "geometry.ruled-line-rail-parameter-assumed",
             Self::VisibGeomSurfaceAmbiguous => "geometry.visibgeom-surface-ambiguous",
             Self::SurfaceRowPackedReading => "geometry.surface-row-packed-reading",
@@ -640,6 +644,7 @@ impl CreoLossCode {
             | Self::PeriodicTwinCarrierAssumed
             | Self::LegacySurfaceCarrierUnresolved
             | Self::NurbsBoundaryCarrierUnresolved
+            | Self::FilletBoundaryCurveInferred
             | Self::GeometryRuledLineRailAssumed
             | Self::SectionSegmentGeometryUnresolved
             | Self::FeatureNeutralSemanticsIncomplete
@@ -783,6 +788,7 @@ impl CreoLossCode {
             | Self::RoundCarrierOwnerUnresolved
             | Self::LegacySurfaceCarrierUnresolved
             | Self::NurbsBoundaryCarrierUnresolved
+            | Self::FilletBoundaryCurveInferred
             | Self::GeometryRuledLineRailAssumed
             | Self::VisibGeomSurfaceAmbiguous
             | Self::VisibGeomCurveAmbiguous
@@ -995,6 +1001,7 @@ mod tests {
                 "product.general-tolerance-unresolved",
                 "geometry.legacy-surface-carrier-unresolved",
                 "geometry.nurbs-boundary-carrier-unresolved",
+                "geometry.fillet-boundary-curve-inferred",
                 "geometry.ruled-line-rail-parameter-assumed",
                 "geometry.visibgeom-surface-ambiguous",
                 "geometry.surface-row-packed-reading",
