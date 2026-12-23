@@ -280,9 +280,7 @@ pub(super) fn project(
         ReadOperation::Helix(read) => curve::helix(read, stating, losses),
         ReadOperation::Section(read) => curve::section(read, stating, losses),
         ReadOperation::Projection(read) => curve::projection(read, stating, losses),
-        ReadOperation::BendWall(read) => {
-            bend_wall::wall(read.wall.as_ref().ok()?, stating, losses)
-        }
+        ReadOperation::BendWall(read) => bend_wall::wall(read.wall.as_ref().ok()?, stating, losses),
         ReadOperation::BaseWall(read) => sheet_metal::base_wall(read, stating, losses)?,
         ReadOperation::Fold(read) => sheet_metal::fold(read, stating, losses)?,
     };
