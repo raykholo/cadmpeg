@@ -161,9 +161,11 @@ fn a_construction_of_another_function_stays_native_under_its_name() {
 }
 
 /// A document whose offset surface takes the faces of `proxy`.
-fn offset_of_faces(proxy: Vec<u8>) -> cadmpeg_ir::codec::DecodeResult {
-    use test_support::{cluster_and_map, document, navigator_body, part_body, type_table, Object};
-    let mut offset = part_body("JMOffsetSurfaceAssocFunc");
+fn offset_of_faces(proxy: &[u8]) -> cadmpeg_ir::codec::DecodeResult {
+    use test_support::{
+        cluster_and_map, construction_body, document, navigator_body, part_body, type_table, Object,
+    };
+    let mut offset = construction_body("JMOffsetSurfaceAssocFunc", 0);
     let end = offset.len();
     offset.resize(end + 128, 0);
     for (slot, id) in [(40, 11_u32), (68, 12), (124, 13)] {
@@ -227,7 +229,7 @@ fn construction_offset_states_each_face_that_its_proxy_counts() {
         (2, None),
         (3, Some(cadmpeg_ir::topology::Unstated::Members)),
     ] {
-        let result = offset_of_faces(test_support::topology_proxy(10, 1, count, &faces));
+        let result = offset_of_faces(&test_support::topology_proxy(10, 1, count, &faces));
         let feature = result
             .ir()
             .design

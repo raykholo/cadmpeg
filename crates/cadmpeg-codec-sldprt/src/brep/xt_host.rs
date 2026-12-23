@@ -164,7 +164,7 @@ pub(crate) fn stored_face_bodies(
         let body_nodes: BTreeSet<_> = nodes
             .iter()
             .filter(|node| node.kind() == node_type::BODY)
-            .map(|node| node.index())
+            .map(cadmpeg_parasolid::records::primary::Node::index)
             .collect();
         let regions: BTreeMap<_, _> = nodes
             .iter()
