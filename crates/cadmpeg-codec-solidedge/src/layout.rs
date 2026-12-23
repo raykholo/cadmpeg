@@ -2487,3 +2487,83 @@ pub(crate) mod part_owner_function_end {
     /// Stated value of `reference_count` (`u32`). Spec §12.3.
     pub(crate) const REFERENCE_COUNT_VALUE: u32 = 0x0000_0002;
 }
+
+/// Byte offsets for the `assembly_copy_definition` record.
+///
+/// Spec §9.16. Record length 36 B.
+pub(crate) mod assembly_copy_definition {
+    /// Record length in bytes. Spec §9.16.
+    pub(crate) const LEN: usize = 36;
+    /// Offset of `kind` (`u32`, little-endian). Spec §9.16.
+    pub(crate) const KIND: usize = 0;
+    /// Offset of `count` (`u32`, little-endian). Spec §9.16.
+    pub(crate) const COUNT: usize = 32;
+}
+
+/// Byte offsets for the `assembly_copy_item` record.
+///
+/// Spec §9.16. Record length 80 B.
+pub(crate) mod assembly_copy_item {
+    /// Record length in bytes. Spec §9.16.
+    pub(crate) const LEN: usize = 80;
+    /// Offset of `source_kind` (`u32`, little-endian). Spec §9.16.
+    pub(crate) const SOURCE_KIND: usize = 0;
+    /// Stated value of `source_kind` (`u32`). Spec §9.16.
+    pub(crate) const SOURCE_KIND_VALUE: u32 = 0x0000_0002;
+    /// Offset of `source_text_bytes` (`u32`, little-endian). Spec §9.16.
+    pub(crate) const SOURCE_TEXT_BYTES: usize = 4;
+    /// Stated value of `source_text_bytes` (`u32`). Spec §9.16.
+    pub(crate) const SOURCE_TEXT_BYTES_VALUE: u32 = 0x0000_0014;
+    /// Offset of `source_text` (`u16[10]`, little-endian). Spec §9.16.
+    pub(crate) const SOURCE_TEXT: usize = 8;
+    /// Offset of `source_bytes` (`u32`, little-endian). Spec §9.16.
+    pub(crate) const SOURCE_BYTES: usize = 28;
+    /// Stated value of `source_bytes` (`u32`). Spec §9.16.
+    pub(crate) const SOURCE_BYTES_VALUE: u32 = 0x0000_0004;
+    /// Offset of `source` (`u32`, little-endian). Spec §9.16.
+    pub(crate) const SOURCE: usize = 32;
+    /// Offset of `copy` (`u32`, little-endian). Spec §9.16.
+    pub(crate) const COPY: usize = 36;
+    /// Offset of `copy_kind` (`u32`, little-endian). Spec §9.16.
+    pub(crate) const COPY_KIND: usize = 44;
+    /// Stated value of `copy_kind` (`u32`). Spec §9.16.
+    pub(crate) const COPY_KIND_VALUE: u32 = 0x0000_0002;
+    /// Offset of `copy_text_bytes` (`u32`, little-endian). Spec §9.16.
+    pub(crate) const COPY_TEXT_BYTES: usize = 48;
+    /// Stated value of `copy_text_bytes` (`u32`). Spec §9.16.
+    pub(crate) const COPY_TEXT_BYTES_VALUE: u32 = 0x0000_0014;
+    /// Offset of `copy_text` (`u16[10]`, little-endian). Spec §9.16.
+    pub(crate) const COPY_TEXT: usize = 52;
+    /// Offset of `copy_bytes` (`u32`, little-endian). Spec §9.16.
+    pub(crate) const COPY_BYTES: usize = 72;
+    /// Stated value of `copy_bytes` (`u32`). Spec §9.16.
+    pub(crate) const COPY_BYTES_VALUE: u32 = 0x0000_0004;
+    /// Offset of `copy_repeat` (`u32`, little-endian). Spec §9.16.
+    pub(crate) const COPY_REPEAT: usize = 76;
+}
+
+/// Byte offsets for the `assembly_copy_placement` record.
+///
+/// Spec §9.16. Record length 107 B.
+pub(crate) mod assembly_copy_placement {
+    /// Record length in bytes. Spec §9.16.
+    pub(crate) const LEN: usize = 107;
+    /// Offset of `rotation` (`f64[9]`, little-endian). Spec §9.16.
+    pub(crate) const ROTATION: usize = 0;
+    /// Offset of `translation` (`f64[3]`, little-endian). Spec §9.16.
+    pub(crate) const TRANSLATION: usize = 72;
+    /// Offset of `unit` (`f64`, little-endian). Spec §9.16.
+    pub(crate) const UNIT: usize = 96;
+}
+
+/// Byte offsets for the `assembly_ref_plane_frame` record.
+///
+/// Spec §9.17. Record length 80 B.
+pub(crate) mod assembly_ref_plane_frame {
+    /// Offset of `origin` (`f64[3]`, little-endian). Spec §9.17.
+    pub(crate) const ORIGIN: usize = 8;
+    /// Offset of `normal` (`f64[3]`, little-endian). Spec §9.17.
+    pub(crate) const NORMAL: usize = 32;
+    /// Offset of `x_axis` (`f64[3]`, little-endian). Spec §9.17.
+    pub(crate) const X_AXIS: usize = 56;
+}

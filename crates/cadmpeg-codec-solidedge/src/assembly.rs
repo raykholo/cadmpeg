@@ -92,7 +92,7 @@ const EPS_DET: f64 = 1e-6;
 /// Largest deviation of the stored trailing word from `1`.
 const EPS_UNIT: f64 = 1e-9;
 
-fn occurrence_id(object: u32) -> OccurrenceId {
+pub(crate) fn occurrence_id(object: u32) -> OccurrenceId {
     OccurrenceId::compose(
         &cadmpeg_ir::identity_namespace!("solidedge", "model", "occurrence"),
         object,

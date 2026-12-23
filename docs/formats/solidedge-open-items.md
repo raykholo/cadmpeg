@@ -239,13 +239,13 @@ references to sheet rank and tab position. Compare the collection header
 across view-section counts. Change each sheet property separately to assign
 the opaque prefix and name-extension fields.
 
-### DR-1100. Associative assembly mirror seed and reversal
+### DR-1100. Assembly mirror orientation and copies of another document
 
-**Question.** Which objects store the seed selection and local reversal of an associative assembly mirror, and does an assembly mirror use the assembly copy definition?
+**Question.** Where does a document store the orientation that the user selects for a mirrored component, how does an associative assembly mirror store its seeds, and how does a copy of another document place its copies?
 
-**Known.** A mirrored occurrence stores a proper rotation and translation. Its group stores the copy identifier at offset 17 (§9.15). An assembly mirror copy definition is a `CLSID_JAssemblyCopyFeature`. After its counted UTF-16LE name, the word at relative offset 4 links to `CLSID_JAssemblyCopyReference`; the word at relative offset 8 links to its `JAsmRefPlane` (§9.16). The plane link changes with the selected plane.
+**Known.** A mirrored occurrence stores a proper rotation and translation. Its group stores the copy identifier at offset 17 (§9.15). A `CLSID_JAssemblyCopyFeature` pairs each source with its copy and names its base plane (§9.16). The decoder derives the reversed axis from the two stored placements. A copy can also have a placement that no reversal of one axis gives. A copy of another document names source identifiers of that document, a mirror plane and a coordinate system. The fields of `CLSID_JExtRefObject` and the words at `T` + 20 and `T` + 24 are open.
 
-**Need.** Retain an assembly mirror feature through save and reopen. Change only its seed selection, then only its reversal control. Compare the definition and reference objects. Compare an assembly mirror feature with an assembly mirror copy of the same source. Read both `AssemblyCopies.CountEx` and `AssemblyMirrors.Count` on reopen.
+**Need.** Mirror one component four times and change only the selected orientation. Compare the definition and the `CLSID_JExtRefObject` objects. Then move one copy and compare again. Mirror across a user plane that is parallel to a base plane. Retain an assembly mirror feature through save and reopen and change only its seed selection. Save a copy of another document with and without a mirror plane, and at two coordinate systems.
 
 ### DR-1034. Flange constants and options
 
@@ -519,3 +519,11 @@ with a draft angle. Save an intersection curve between selected faces of two
 surfaces in place of all their faces, and one whose intersection has two
 separate runs. Sweep a protrusion along one run and along part of a run.
 Compare the slots, the proxy records and the construction bodies.
+
+### DR-4491. Multi-part feature operands
+
+**Question.** What do the pair keys and the key of a kind `4` item of a multi-part feature state?
+
+**Known.** §9.18 gives the items, which name the occurrences, and the keyed list of values and profiles. A kind `4` item names an object of the embedded occurrence manager, and its key is longer than one identifier. The keys of the pairs identify values and the profile of the feature. Their meaning is not established.
+
+**Need.** Save an assembly cutout through two parts. Change only its depth, then only its extent kind, then only its side, and compare the pairs. Add a part that is in a subassembly and compare the kind `4` item. Repeat with an assembly hole and an assembly revolved cutout.

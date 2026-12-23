@@ -1983,6 +1983,121 @@ Let `T` = 16 + 2 × `n`. The `u32` at `T` + 4 names a
 `CLSID_JAssemblyCopyReference`. For a mirror copy, the `u32` at `T` + 8
 names the assembly reference plane (`JAsmRefPlane`). A plane change changes
 this link. The name length determines both link positions.
+
+The definition at `T` is 36 bytes long:
+
+| Offset | Field |
+| ---: | --- |
+| 0 | `u32` kind: `3` for a mirror copy of occurrences of this document, `2` for a copy of the occurrences of another document |
+| 4 | `u32` copy reference, `0` for kind `3` |
+| 8 | `u32` mirror plane |
+| 12 | `u32` identifier of a `CLSID_JMCoordinateSystem` object, `0` for kind `3` |
+| 32 | `u32` number `m` of items |
+
+The object continues with `m` items from `T` + 36 and one placement. An item
+pairs a source occurrence with its copy. An item is 80 bytes long:
+
+| Offset | Field |
+| ---: | --- |
+| 0 | `u32` `2` |
+| 4 | `u32` `20`, the byte count of the text |
+| 8 | UTF-16LE text `References` |
+| 28 | `u32` `4`, the byte count of the identifier |
+| 32 | `u32` identifier of the source occurrence |
+| 36 | `u32` identifier of the `CLSID_JAsmReference` object of the copy |
+| 40 | `u32` identifier of a `CLSID_JExtRefObject` object |
+| 44 | `u32` `2` |
+| 48 | `u32` `20` |
+| 52 | UTF-16LE text `References` |
+| 72 | `u32` `4` |
+| 76 | `u32` identifier of the copy, equal to offset 36 |
+
+The placement is 107 bytes long:
+
+| Offset | Field |
+| ---: | --- |
+| 0 | nine `f64`: a rotation, the identity |
+| 72 | three `f64`: a translation, zero |
+| 96 | `f64` `1` |
+
+Three zero bytes end the placement and the object. A definition whose items
+do not end at the placement, or whose placement is not the identity, stays
+native.
+
+For kind `3` the source identifier names a `CLSID_JAsmReference` object of
+this document. For kind `2` it names an occurrence of the document that the
+copy reference names. The `u32` at offset 11 of the
+`CLSID_JAssemblyCopyReference` object is the identifier of the `CLSID_JSite`
+object (§9.3) of that document.
+
+The references collection (§9.1) lists the copies with the other
+occurrences, and each copy stores its own placement (§9.2). The byte at
+offset 97 of the `CLSID_JAsmReference` object is `0x40` for a copy of kind
+`3`, `0x20` for a copy of kind `2`, and `0` for another occurrence.
+
+The object does not store the orientation of a copy. The decoder derives it.
+Let `M` be the reflection across the mirror plane (§9.17), and let `S` be a
+reversal of one axis of the source's own frame, or of all three axes. The
+plane carries a source into its copy when the copy's placement is `S`, then
+the source's placement, then `M`. A reversal of one axis can be through any
+point of that axis. The stored placements can fix this point. The object does
+not name it.
+
+- When the copy names the same site as its source, the copy is an instance of
+  the same document with the reversed axis of `S`.
+- When the copy names another site, the decoder reads that document as the
+  opposite hand of the source. The reversal must then be through the origin
+  of the part.
+- When no `S` agrees, the copy keeps its stored placement and a native
+  orientation. The decoder charges `assembly.copy-operands-pending`.
+
+The first two readings charge `assembly.copy-orientation-assumed`.
+
+The stored placement of every copy stays its placement. A mirror copy of
+which the plane carries no pair stays native. A copy of kind `2` also stays
+native, because this document does not hold its sources. Both charge
+`assembly.copy-operands-pending`.
+
+### 9.17 Base planes of an assembly
+
+A `JAsmRefPlane` object is a base plane of the assembly. It contains the
+assembly origin. A `u32` code-unit count `n` at offset 12 and the UTF-16LE
+name at offset 16 have the layout of the §9.16 header. Let `N` = 16 + 2 × `n`.
+The frame at `N` is 80 bytes long:
+
+| Offset | Field |
+| ---: | --- |
+| 8 | three `f64`: `0` in a base plane |
+| 32 | three `f64`: the unit normal |
+| 56 | three `f64`: the unit X direction |
+
+The decoder reads no plane whose three values at `N` + 8 are not zero or
+whose directions are not unit and perpendicular.
+
+### 9.18 Multi-part features
+
+A `CLSID_JAsmMultiPartFeature` object names the occurrences that an assembly
+feature works on. The `u32` at offset 12 is the item count `m`. `m` items
+follow from offset 16:
+
+| Field | Content |
+| --- | --- |
+| object | `u32` object identifier |
+| zero | `u32` `0` |
+| kind | `u32`: `2` or `4` |
+| text | `u32` byte count and UTF-16LE text |
+| key | `u32` byte count and the key |
+
+An item of kind `2` has the text `References`. Its key is the 4-byte
+identifier of a `CLSID_JAsmReference` object and equals the object
+identifier. An item of kind `4` has the text `AsmEmbeddedOccurrencesManager`
+with a terminating zero unit. The meaning of its key is open (DR-4491).
+
+A `u32` count and that number of pairs follow the items. A pair is a `u32`
+key and a `u32` object identifier. Its object is a `CLSID_JDoubleValue`
+object or a `CLSID_JProfile` object. The counted UTF-16LE name of the feature
+follows the pairs. The object names occurrences and stores no placement of
+one. The decoder does not read this object.
 ## 10. Kernel stream map
 
 The `PARASOLID` storage contains binary kernel streams. A primary partition

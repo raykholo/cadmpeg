@@ -3,6 +3,7 @@
 //! projected as one timeline of features that state their operation family
 //! and no operands.
 
+mod assembly_copy;
 pub(crate) mod part_copy;
 mod unlisted;
 
@@ -1231,6 +1232,7 @@ fn assembly_copies(
         .iter()
         .map(|entry| (feature_id(entry.object), entry.object))
         .collect::<BTreeMap<_, _>>();
+    let mut made = assembly_copy::made(ir);
     for feature in &mut features {
         let Some(object) = objects.get(&feature.id).and_then(|&id| cluster.object(id)) else {
             continue;
@@ -1245,7 +1247,22 @@ fn assembly_copies(
             continue;
         };
         feature.name = Some(name);
+        match assembly_copy::mirror(cluster, types, object.bytes, ir, &mut made) {
+            Ok(read) => {
+                feature.definition.operation =
+                    FeatureOperation::MirrorComponents(Box::new(read.mirror));
+                losses.extend(read.losses);
+                continue;
+            }
+            Err(reason) => {
+                losses.push(SolidEdgeLossCode::AssemblyCopyOperandsPending.note(format!(
+                    "assembly copy object {:#x} retains native object links: {reason}",
+                    object.id
+                )));
+            }
+        }
         if let FeatureOperation::Native { native_options, .. } = &mut feature.definition.operation {
+            native_options.extend(assembly_copy::pair_options(object.bytes));
             for (key, value) in [
                 ("copy-reference-object", reference),
                 ("mirror-plane-object", plane),
@@ -1292,7 +1309,6 @@ fn assembly_copies(
         });
     }
     ir.design.features.extend(features);
-    losses.push(SolidEdgeLossCode::AssemblyCopyOperandsPending.note("assembly copy definitions retain native object links; source selection and reversal are not decoded"));
 }
 
 fn copy_header(bytes: &[u8]) -> Option<(String, u32, u32)> {
