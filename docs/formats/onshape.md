@@ -639,12 +639,13 @@ the `opHelix` edge and vertex of an earlier helix, the decoder states the plane
 as a datum whose inputs are the perpendicular edge and the coincident vertex.
 It states the plane value only when a sketch on the plane stores an attachment
 frame that contains the computed helix end point, with a normal along the
-computed end tangent. The helix curve is a fitted spline, so the normal agrees
-with the analytic tangent within a cosine deficit of `1e-6` and the origin lies
-in the plane within `1e-3` mm. The in-plane axis is the stored sketch x axis.
-The stored attachment does not prove that axis is the datum plane's own
-in-plane axis, so the decoder charges `onshape/plane.in-plane-axis-assumed`.
-Otherwise the datum has no resolved plane value. `angle` is an angle quantity; its default is zero degrees.
+computed end tangent. A `startAngle` of the helix turns the computed end. The
+helix curve is a fitted spline, so the normal agrees with the analytic tangent
+within a cosine deficit of `1e-6` and the origin lies in the plane within `1e-3`
+mm. The in-plane axis is the stored sketch x axis. The stored attachment does
+not prove that axis is the datum plane's own in-plane axis, so the decoder
+charges `onshape/plane.in-plane-axis-assumed`. Otherwise the datum has no
+resolved plane value. `angle` is an angle quantity; its default is zero degrees.
 `flipNormal` and `flipAlignment` default to false.
 `width`, `height` and `size` are display length quantities; `width` and `height`
 default to 0.15 metres. They size the displayed plane and do not change its
@@ -1423,8 +1424,42 @@ helix advances along its placement z axis.
 A following solid sweep can use this helix with its selected profile.
 The design IR stores the two driven quantities in the helical sweep law.
 A standalone `helix` feature is a curve feature with a helix definition.
-Surface and circle axis types, angle starts, endpoint limits, radius changes,
-and round-up flags retain native forms.
+Surface axis types, radius changes, and round-up flags retain native forms.
+
+`startType=START_ANGLE` with `axisType=AXIS` starts the helix at `startAngle`.
+The decoder reads the radius from `startRadius`, and a record without that
+parameter retains its native form. The helix starts at the stored origin of the
+axis line. The zero-angle direction is the cross product of the world axis with
+the lowest axis component (the first on a tie) and the stored axis direction,
+and `oppositeDirection` does not change it. The angle turns by the right-hand
+rule about the advance direction. The design keeps the angle and the radius as
+parameters where the record stores an expression. The decoder charges
+`history.helix-start-frame-assumed` (ONSHAPE-4065G).
+
+`axisType=CIRCLE` takes the axis and the radius from one selected circle: a
+sketch circle, a sketch arc, or a circular edge of the input state. The decoder
+takes the one query list of the record that selects a circle, other than
+`startPoint` and `endPoint`; two such lists retain the native form. A list that
+the decoder cannot read keeps its parameter loss. The helix advances along the
+stored circle normal and starts at the circle center plane. Its start on the
+circle is the sketch x axis for a sketch circle, the counterclockwise start for
+a sketch arc, and the stored start point for an edge. Without an angle the
+design start is the selected circle. A nonzero `startAngle` turns the start as
+above, and the design then states the radius as a literal. With
+`startType=START_POINT` and a selected `startPoint`, the helix starts at the
+point, whose distance from the axis must equal the circle radius. The decoder
+charges `history.helix-start-frame-assumed` (ONSHAPE-4065G).
+
+`endType=END_POINT` takes the height from `endPoint`: the distance from the
+start to the point along the advance direction. A point that does not lie more
+than `1e-6` mm ahead of the start retains the native form. The design stores the
+height as a literal, and the decoder charges `history.helix-end-point-assumed`
+(ONSHAPE-4065H). `startPoint` and `endPoint` select a sketch point or a vertex
+of the input state.
+
+`START_ANGLE` and a selected `startPoint` contradict each other, and the record
+retains its native form. A nonzero `startAngle` and a selected `startPoint` on a
+cylindrical face do the same.
 
 A `helix` record with no `axisType` and an `entities` query list selects a
 cylindrical face as its axis. `helixType=TURNS` stores `revolutions`;
@@ -1433,13 +1468,16 @@ radius is the face radius, and its height is the axial extent of the face
 boundary edges. The helix starts at the end of that extent that lies lowest
 along the advance direction and advances along the stored face axis;
 `oppositeDirection` reverses the advance direction and moves the start to the
-other end. `startAngle` must equal zero; the zero-angle direction is the cross
+other end. The zero-angle direction is the cross
 product of the world axis with the lowest axis component (the first on a tie)
 and the stored face axis. `handedness` keeps the meaning that is stated above.
 The decoder stores the height as a literal and charges
 `history.helix-face-frame-assumed`, because the stored data does not state the
-advance direction or the zero-angle direction. Other `helixType` values and a
-`startAngle` other than zero retain native forms.
+advance direction or the zero-angle direction. A `startAngle` other than zero, or
+one that an expression states, turns the start by the right-hand rule about the
+advance direction. The design then stores the face radius as a literal and keeps
+the angle; the same loss names the sense of the angle. Other `helixType` values
+retain native forms.
 
 The path of a helix sweep is the helix edge. A path query
 `dummyQuery(id+"<helix>.opHelix",EntityType.EDGE)` selects it, as does the

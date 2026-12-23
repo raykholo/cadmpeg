@@ -264,7 +264,7 @@ Known: A `helix` record with no `axisType` and an `entities` query selecting a c
 
 Need: Build helices on vertical and tilted cylindrical faces with `startAngle` equal to `0` and non-zero, and with `oppositeDirection` toggled. Compare the helix start point and tangent in the exported STEP body against the stored face `axis` and world axes.
 
-Note: The decoder advances along the stored face axis across the axial extent of its boundary edges, takes zero angle from the cross product of the least-magnitude world axis with the face axis, and charges `history.helix-face-frame-assumed`.
+Note: The decoder advances along the stored face axis across the axial extent of its boundary edges, takes zero angle from the cross product of the least-magnitude world axis with the face axis, and charges `history.helix-face-frame-assumed`. It turns a nonzero `startAngle` by the right-hand rule about the advance direction, and the same loss names that sense.
 
 ## ONSHAPE-4065C — Directed sketch region inference and tied-loop selection
 
@@ -291,6 +291,28 @@ Known: Rollback body-detail responses store `origin` and `normal` for `PLANE`, a
 Need: Save a part with planar faces, cylinders, and circular edges rotated to align with each world axis, and compare rollback surface/curve records and exported STEP axis placements.
 
 Note: Rollback evaluations synthesize the reference direction as the axis crossed with world `+X` (or `+Y` when `|axis.x| >= 0.9`) and charge `history.evaluation-reference-direction-assumed`.
+
+## ONSHAPE-4065G — Helix start on an axis line and on a circle
+
+Question: Which stored parameters state the circle of `axisType=CIRCLE` and the radius of `startType=START_ANGLE`, and which direction, origin, and sense do a zero and a positive `startAngle` take?
+
+Known: A `helix` stores `axisType`, `startType`, `startAngle`, `oppositeDirection`, and the `axis` and `startPoint` query lists (`onshape.md` §4). A stored circle has a center, a normal, and a radius. A sketch circle has the sketch x axis, and a circular edge has a stored start point.
+
+Need: Save helices with `START_ANGLE` on a sketch line and on a model edge, and with `CIRCLE` on a sketch circle, a sketch arc, and a circular edge. Use `startAngle` equal to `0` and `30` degrees, both values of `oppositeDirection`, and both values of `handedness`. Compare the start point and the start tangent in the exported STEP body.
+
+Conflict: The angle can turn about the stored axis instead of the advance direction, and can take its sense from `handedness`. An arc can start at its other end.
+
+Note: The decoder reads the radius from `startRadius`, takes the circle from the one query list that selects a circle, starts an axis-line helix at the stored origin of the line, turns the angle by the right-hand rule about the advance direction, and charges `history.helix-start-frame-assumed`.
+
+## ONSHAPE-4065H — Helix end point
+
+Question: Does `endType=END_POINT` fix only the height of a helix, and which parameter stores the point?
+
+Known: A `helix` with `pathType` `TURNS` or `PITCH` stores `endType`, whose `HEIGHT` value uses `height` (`onshape.md` §4).
+
+Need: Save helices whose end point lies off the helix radius, behind the start, and at a different angular position from the end of the turns. Compare the end of the edge in the exported STEP body with the point.
+
+Note: The decoder reads `endPoint`, takes its axial distance from the start as the height, and charges `history.helix-end-point-assumed`.
 
 ## ONSHAPE-044 — Legacy symmetric extrusion cap evidence
 

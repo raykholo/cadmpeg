@@ -117,11 +117,10 @@ fn helix_plane(
     if features::value(helix, "helixType") != Some("TURNS") {
         return Ok(None);
     }
-    if let Ok(angle) = features::parameter(helix, "startAngle") {
-        if features::quantity(angle, true, history)? != 0.0 {
-            return Ok(None);
-        }
-    }
+    let angle = match features::parameter(helix, "startAngle") {
+        Ok(angle) => features::quantity(angle, true, history)?,
+        Err(_) => 0.0,
+    };
     let turns = features::parameter(helix, "revolutions")?;
     let turns = turns
         .get("expression")
@@ -138,7 +137,7 @@ fn helix_plane(
         inputs,
         features::enabled(helix, "oppositeDirection")?,
     )?;
-    let (end, tangent) = face.end(turns, right)?;
+    let (end, tangent) = face.turned(angle).end(turns, right)?;
     let Some(stored) = inputs.plane_sketch_attachment(own)? else {
         return Ok(None);
     };

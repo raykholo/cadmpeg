@@ -467,7 +467,7 @@ fn an_active_end_trim_or_twist_leaves_the_sweep_stated_in_part() {
 }
 
 #[test]
-fn helix_refuses_surface_circle_and_angle_start_forms() {
+fn helix_refuses_a_surface_axis_and_circle_and_angle_forms_without_their_fields() {
     for (axis, start, reason) in [
         ("SURFACE", "START_POINT", "axisType"),
         ("CIRCLE", "START_POINT", "axisType"),
@@ -613,7 +613,7 @@ fn helix_laws_direction_hand_and_start_point_reach_solid_sweep() {
 }
 
 #[test]
-fn helix_limits_and_twisted_sweep_retain_native_forms() {
+fn helix_limits_contradictory_starts_and_twisted_sweep_retain_native_forms() {
     for (key, value) in [
         ("axisType", json!("SURFACE")),
         ("axisType", json!("CIRCLE")),
@@ -825,33 +825,405 @@ fn a_helix_on_a_cylindrical_face_takes_its_axis_radius_and_height_from_the_face(
 }
 
 #[test]
-fn a_helix_on_a_face_refuses_a_start_angle_and_a_type_other_than_turns() {
-    for (key, value) in [
-        ("startAngle", json!("30 degree")),
-        ("helixType", json!("PITCH")),
-    ] {
-        let bytes = review::edit(&helix_face_bundle("CW", false, "2"), |path, source| {
-            if path.ends_with("/features.json") {
-                let parameters = source["features"][2]["parameters"].as_array_mut().unwrap();
-                let row = parameters
-                    .iter_mut()
-                    .find(|p| p["parameterId"] == key)
-                    .unwrap();
-                if key == "helixType" {
-                    row["value"] = value.clone();
-                } else {
-                    row["expression"] = value.clone();
-                }
-            }
+fn a_helix_on_a_face_refuses_a_type_other_than_turns() {
+    assert_helix_refused(
+        &helix_rows(
+            &helix_face_bundle("CW", false, "2"),
+            &[],
+            &[json!({"parameterId":"helixType","value":"PITCH"})],
+        ),
+        "helixType requires TURNS",
+    );
+}
+
+/// Replaces the parameters `rows` of the helix in `bytes`, and removes those named in `drop`.
+fn helix_rows(bytes: &[u8], drop: &[&str], rows: &[Value]) -> Vec<u8> {
+    review::edit(bytes, |path, source| {
+        if !path.ends_with("/features.json") {
+            return;
+        }
+        let parameters = source["features"][2]["parameters"].as_array_mut().unwrap();
+        parameters.retain(|p| {
+            !drop.iter().any(|key| p["parameterId"] == *key)
+                && !rows
+                    .iter()
+                    .any(|row| p["parameterId"] == row["parameterId"])
         });
-        let result = review::decode(&bytes);
-        assert_ne!(
-            review::design_operation(result.ir(), "swept-body")["kind"],
-            "helical_sweep",
-            "{key}"
+        parameters.extend(rows.iter().cloned());
+    })
+}
+
+fn sketch_pick(entity: &str, kind: &str) -> Value {
+    let mut query = json!({});
+    super::projection::replace_query(
+        &mut query,
+        &json!({"entityType":kind,"historyType":"CREATION","queryType":"SKETCH_ENTITY",
+            "operationId":["path-sketch.wireOp"],"sketchEntityId":entity}),
+    );
+    query
+}
+
+fn swept_helix(result: &cadmpeg_ir::codec::DecodeResult) -> Value {
+    let op = review::design_operation(result.ir(), "swept-body");
+    assert_eq!(op["kind"], "helical_sweep", "{:?}", result.report().losses);
+    op["value"]["helix"].clone()
+}
+
+fn assert_vector(value: &Value, expected: [f64; 3]) {
+    for (axis, expected) in ["x", "y", "z"].into_iter().zip(expected) {
+        assert!(
+            (value[axis].as_f64().unwrap() - expected).abs() < 1e-9,
+            "{axis}: {value}"
         );
+    }
+}
+
+fn assert_radius_start(start: &Value, radius: f64, angle_degrees: f64) {
+    assert_eq!(start["kind"], "radius", "{start}");
+    assert_eq!(start["radius"]["kind"], "radius", "{start}");
+    let stored = start["radius"]["value"]["value"].as_f64().unwrap();
+    assert!((stored - radius).abs() < 1e-9, "{start}");
+    let angle = start["angle"]["value"].as_f64().unwrap();
+    assert!(
+        (angle - angle_degrees.to_radians()).abs() < 1e-12,
+        "{start}"
+    );
+}
+
+fn assert_charged(result: &cadmpeg_ir::codec::DecodeResult, code: OnshapeLossCode) {
+    assert!(
+        result.report().losses.iter().any(|loss| code.matches(loss)),
+        "{:?}",
+        result.report().losses
+    );
+}
+
+fn assert_helix_refused(bytes: &[u8], reason: &str) {
+    let result = review::decode(bytes);
+    assert_ne!(
+        review::design_operation(result.ir(), "swept-body")["kind"],
+        "helical_sweep",
+        "{reason}"
+    );
+    assert!(
+        result
+            .report()
+            .losses
+            .iter()
+            .any(|loss| loss.message.contains(reason)),
+        "{reason}: {:?}",
+        result.report().losses
+    );
+    review::validate(result);
+}
+
+#[test]
+fn a_start_angle_on_a_cylindrical_face_states_the_face_radius_and_the_angle() {
+    for (reverse, z) in [(false, 1.0), (true, -1.0)] {
+        let result = review::decode(&helix_rows(
+            &helix_face_bundle("CW", reverse, "2"),
+            &[],
+            &[json!({"parameterId":"startAngle","expression":"30 deg"})],
+        ));
+        let helix = swept_helix(&result);
+        assert_radius_start(&helix["start"], 3.0, 30.0);
+        let frame = &helix["placement"]["resolved"];
+        assert_vector(&frame["x_axis"], [0.0, -1.0, 0.0]);
+        assert_vector(&frame["z_axis"], [0.0, 0.0, z]);
+        assert_charged(&result, OnshapeLossCode::HelixFaceFrameAssumed);
         review::validate(result);
     }
+}
+
+#[test]
+fn a_start_angle_expression_stays_a_parameter_of_the_helix() {
+    let result = review::decode(&helix_rows(
+        &helix_face_bundle("CW", false, "2"),
+        &[],
+        &[json!({"parameterId":"startAngle","expression":"15 deg * 2"})],
+    ));
+    let helix = swept_helix(&result);
+    let angle = &helix["start"]["angle"];
+    assert_eq!(angle["kind"], "parameter", "{angle}");
+    assert!(
+        result
+            .ir()
+            .design
+            .parameters
+            .iter()
+            .any(|parameter| angle["value"] == parameter.id.as_str()),
+        "{angle}"
+    );
+    review::validate(result);
+}
+
+#[test]
+fn a_start_angle_on_an_axis_line_starts_at_the_origin_of_the_line() {
+    for (reverse, y) in [(false, 1.0), (true, -1.0)] {
+        let result = review::decode(&helix_rows(
+            &helix_bundle("TURNS", reverse, "CW"),
+            &["startPoint"],
+            &[
+                json!({"parameterId":"startType","value":"START_ANGLE"}),
+                json!({"parameterId":"startAngle","expression":"45 deg"}),
+                json!({"parameterId":"startRadius","expression":"5 mm"}),
+            ],
+        ));
+        let helix = swept_helix(&result);
+        assert_radius_start(&helix["start"], 5.0, 45.0);
+        let frame = &helix["placement"]["resolved"];
+        assert_vector(&frame["origin"], [0.0, 0.0, 0.0]);
+        assert_vector(&frame["z_axis"], [0.0, y, 0.0]);
+        // The world x axis has the lowest component along y; x cross y is z.
+        assert_vector(&frame["x_axis"], [0.0, 0.0, 1.0]);
+        assert_charged(&result, OnshapeLossCode::HelixStartFrameAssumed);
+        review::validate(result);
+    }
+}
+
+/// A helix whose axis is a sketch circle about (5, 1) mm with a radius of 2 mm.
+fn helix_circle_bundle(rows: &[Value]) -> Vec<u8> {
+    let mut all = vec![
+        json!({"parameterId":"axisType","value":"CIRCLE"}),
+        json!({"parameterId":"circle","queries":[sketch_pick("ring", "EDGE")]}),
+    ];
+    all.retain(|own| {
+        !rows
+            .iter()
+            .any(|row| row["parameterId"] == own["parameterId"])
+    });
+    all.extend(rows.iter().cloned());
+    let bytes = review::edit(&helix_bundle("TURNS", false, "CW"), |path, source| {
+        if path.ends_with("/features.json") {
+            source["features"][1]["entities"].as_array_mut().unwrap().extend([
+                json!({"btType":"BTMSketchCurve-4","entityId":"ring","isConstruction":true,
+                    "geometry":{"btType":"BTCurveGeometryCircle-115","xCenter":0.005,"yCenter":0.001,
+                        "radius":0.002,"xDir":1.0,"yDir":0.0,"clockwise":false}}),
+                json!({"btType":"BTMSketchPoint-158","entityId":"on-ring","x":0.005,"y":0.003}),
+            ]);
+        }
+    });
+    let drop: &[&str] = if rows.iter().any(|row| row["parameterId"] == "startPoint") {
+        &[]
+    } else {
+        &["startPoint"]
+    };
+    helix_rows(&bytes, drop, &all)
+}
+
+#[test]
+fn a_circle_axis_states_the_start_by_the_circle() {
+    let result = review::decode(&helix_circle_bundle(&[]));
+    let helix = swept_helix(&result);
+    assert_eq!(helix["start"]["kind"], "circle");
+    assert_eq!(
+        helix["start"]["picks"]["value"][0]["target"],
+        json!({"kind":"sketch_entity","value":"onshape:model:entity#path-sketch/ring"})
+    );
+    let frame = &helix["placement"]["resolved"];
+    assert_vector(&frame["origin"], [5.0, 1.0, 0.0]);
+    assert_vector(&frame["x_axis"], [1.0, 0.0, 0.0]);
+    assert_vector(&frame["z_axis"], [0.0, 0.0, 1.0]);
+    assert_charged(&result, OnshapeLossCode::HelixStartFrameAssumed);
+    review::validate(result);
+}
+
+#[test]
+fn a_circular_model_edge_is_a_circle_axis_that_starts_at_its_stored_start_point() {
+    let bytes = helix_rows(
+        &helix_face_bundle("CW", false, "2"),
+        &["entities", "helixType", "startAngle"],
+        &[
+            json!({"parameterId":"axisType","value":"CIRCLE"}),
+            json!({"parameterId":"circle","queries":[{"deterministicIds":["ring-low"]}]}),
+            json!({"parameterId":"pathType","value":"TURNS_PITCH"}),
+        ],
+    );
+    // The stored curve of the fixture edge has no normal, so the axis has no direction.
+    assert_helix_refused(&bytes, "the circle normal is missing");
+
+    let bytes = review::edit(&bytes, |path, value| {
+        if path.ends_with("bodydetails/2.json") {
+            value["bodies"][0]["edges"][0]["curve"]["normal"] = json!({"x":0.0,"y":0.0,"z":1.0});
+        }
+    });
+    let result = review::decode(&bytes);
+    let helix = swept_helix(&result);
+    assert_eq!(helix["start"]["kind"], "circle");
+    assert_eq!(
+        helix["start"]["picks"]["value"][0]["native"]["value"]["value"],
+        "ring-low"
+    );
+    let frame = &helix["placement"]["resolved"];
+    assert_vector(&frame["origin"], [0.0, 0.0, 2.0]);
+    assert_vector(&frame["x_axis"], [1.0, 0.0, 0.0]);
+    review::validate(result);
+}
+
+#[test]
+fn a_circle_axis_takes_a_start_angle_or_a_start_point_on_the_circle() {
+    let result = review::decode(&helix_circle_bundle(&[
+        json!({"parameterId":"startType","value":"START_ANGLE"}),
+        json!({"parameterId":"startAngle","expression":"90 deg"}),
+    ]));
+    let helix = swept_helix(&result);
+    assert_radius_start(&helix["start"], 2.0, 90.0);
+    assert_vector(&helix["placement"]["resolved"]["x_axis"], [1.0, 0.0, 0.0]);
+    review::validate(result);
+
+    let result = review::decode(&helix_circle_bundle(&[
+        json!({"parameterId":"startPoint","queries":[sketch_pick("on-ring", "VERTEX")]}),
+    ]));
+    let helix = swept_helix(&result);
+    assert_eq!(helix["start"]["kind"], "point");
+    assert_vector(&helix["start"]["resolved"], [5.0, 3.0, 0.0]);
+    assert_vector(&helix["placement"]["resolved"]["x_axis"], [0.0, 1.0, 0.0]);
+    review::validate(result);
+}
+
+#[test]
+fn contradictory_helix_starts_are_refused_by_name() {
+    let point = json!({"parameterId":"startPoint","queries":[sketch_pick("start", "VERTEX")]});
+    let angle = json!({"parameterId":"startAngle","expression":"30 deg"});
+    let by_angle = json!({"parameterId":"startType","value":"START_ANGLE"});
+    let both = "startAngle and startPoint both state the start";
+    for bytes in [
+        helix_rows(
+            &helix_bundle("TURNS", false, "CW"),
+            &[],
+            &[
+                by_angle.clone(),
+                angle.clone(),
+                json!({"parameterId":"startRadius","expression":"5 mm"}),
+            ],
+        ),
+        helix_rows(
+            &helix_face_bundle("CW", false, "2"),
+            &[],
+            &[angle.clone(), point.clone()],
+        ),
+        helix_circle_bundle(&[by_angle.clone(), angle.clone(), point.clone()]),
+    ] {
+        assert_helix_refused(&bytes, both);
+    }
+    assert_helix_refused(
+        &helix_circle_bundle(std::slice::from_ref(&point)),
+        "startPoint and the circle of axisType CIRCLE state different radii",
+    );
+    assert_helix_refused(
+        &helix_circle_bundle(&[
+            json!({"parameterId":"edge","queries":[sketch_pick("ring", "EDGE")]}),
+        ]),
+        "axisType CIRCLE has more than one selected circle",
+    );
+    assert_helix_refused(
+        &helix_rows(
+            &helix_bundle("TURNS", false, "CW"),
+            &["startPoint"],
+            &[by_angle, angle],
+        ),
+        "START_ANGLE needs startRadius",
+    );
+}
+
+/// A helix that starts at y = 4 mm on the axis, with an end point at `y` metres.
+fn helix_end_point_bundle(reverse: bool, y: f64) -> Vec<u8> {
+    let bytes = review::edit(&helix_bundle("TURNS", reverse, "CW"), |path, source| {
+        if path.ends_with("/features.json") {
+            source["features"][1]["entities"]
+                .as_array_mut()
+                .unwrap()
+                .push(json!({"btType":"BTMSketchPoint-158","entityId":"end","x":0.007,"y":y}));
+        }
+    });
+    helix_rows(
+        &bytes,
+        &["height"],
+        &[
+            json!({"parameterId":"endType","value":"END_POINT"}),
+            json!({"parameterId":"endPoint","queries":[sketch_pick("end", "VERTEX")]}),
+        ],
+    )
+}
+
+#[test]
+fn a_helix_with_an_end_point_takes_its_height_along_the_axis() {
+    for (reverse, y) in [(false, 0.010), (true, -0.002)] {
+        let result = review::decode(&helix_end_point_bundle(reverse, y));
+        let law = swept_helix(&result)["shape"]["value"]["law"].clone();
+        assert_eq!(law["kind"], "height_turns");
+        assert!((law["value"]["height"]["value"].as_f64().unwrap() - 6.0).abs() < 1e-9);
+        assert_charged(&result, OnshapeLossCode::HelixEndPointAssumed);
+        review::validate(result);
+    }
+}
+
+#[test]
+fn an_end_point_behind_or_level_with_the_start_is_refused() {
+    for (reverse, y) in [
+        (true, 0.010),
+        (false, 0.004),
+        (true, 0.004),
+        (false, 0.004 + 1e-12),
+    ] {
+        assert_helix_refused(
+            &helix_end_point_bundle(reverse, y),
+            "endPoint does not lie ahead of the start in the advance direction",
+        );
+    }
+}
+
+#[test]
+fn a_vertex_of_the_input_state_is_a_helix_start_point() {
+    let point = |x: f64, y: f64| json!({"x": x, "y": y, "z": 0.0});
+    let bytes = helix_rows(
+        &helix_bundle("TURNS", false, "CW"),
+        &[],
+        &[json!({"parameterId":"startPoint","queries":[{"deterministicIds":["far"]}]})],
+    );
+    let bytes = review::edit(&bytes, |path, value| {
+        if path.ends_with("bodydetails/2.json") {
+            let body = &mut value["bodies"][0];
+            body["faces"] = json!([]);
+            body["vertices"] = json!([{"id":"near","point":point(0.006, 0.0)},
+                {"id":"far","point":point(0.006, 0.002)}]);
+            body["edges"] = json!([{"id":"side","vertices":["near","far"],
+                "curve":{"type":"LINE","origin":point(0.006, 0.0),"direction":point(0.0, 1.0)},
+                "geometry":{"startPoint":point(0.006, 0.0),"midPoint":point(0.006, 0.001),
+                    "endPoint":point(0.006, 0.002)}}]);
+        }
+    });
+    let result = review::decode(&bytes);
+    let helix = swept_helix(&result);
+    assert_eq!(helix["start"]["kind"], "point");
+    assert_vector(&helix["start"]["resolved"], [6.0, 2.0, 0.0]);
+    let frame = &helix["placement"]["resolved"];
+    assert_vector(&frame["origin"], [0.0, 2.0, 0.0]);
+    assert_vector(&frame["x_axis"], [1.0, 0.0, 0.0]);
+    review::validate(result);
+}
+
+#[test]
+fn an_unreadable_list_is_named_and_does_not_hide_the_selected_circle() {
+    let absent = json!([{"deterministicIds":["absent-edge"]}]);
+    let result = review::decode(&helix_circle_bundle(&[
+        json!({"parameterId":"unreadable","queries":absent}),
+    ]));
+    assert_eq!(swept_helix(&result)["start"]["kind"], "circle");
+    assert!(
+        result
+            .report()
+            .losses
+            .iter()
+            .any(|loss| loss.message.contains("parameter unreadable")),
+        "{:?}",
+        result.report().losses
+    );
+    review::validate(result);
+    assert_helix_refused(
+        &helix_circle_bundle(&[json!({"parameterId":"circle","queries":absent})]),
+        "deterministic edges id absent-edge is absent",
+    );
 }
 
 /// A helix on a cylindrical face with one turn, then a `CURVE_POINT` plane at its end vertex
@@ -921,6 +1293,35 @@ fn axis_assumed(result: &cadmpeg_ir::codec::DecodeResult) -> bool {
         .losses
         .iter()
         .any(|loss| crate::loss::OnshapeLossCode::PlaneAxisAssumed.matches(loss))
+}
+
+#[test]
+fn a_curve_point_plane_at_the_end_of_a_helix_with_a_start_angle_takes_the_stored_frame() {
+    // A quarter turn moves the start and the end tangent from (0, -3) and +x to (3, 0) and +y.
+    let turn = std::f64::consts::TAU * 3.0;
+    let length = turn.hypot(10.0);
+    let bytes = helix_rows(
+        &helix_plane_bundle([3.0, 0.0, 12.0]),
+        &[],
+        &[json!({"parameterId":"startAngle","expression":"90 deg"})],
+    );
+    let bytes = review::edit(&bytes, |path, value| {
+        if path.ends_with("/features.json") {
+            let sketch = value["features"]
+                .as_array_mut()
+                .unwrap()
+                .last_mut()
+                .unwrap();
+            sketch["plane"]["normal"] = json!({"x": 0.0, "y": turn / length, "z": 10.0 / length});
+            sketch["plane"]["x"] = json!({"x": 1.0, "y": 0.0, "z": 0.0});
+        }
+    });
+    let result = review::decode(&bytes);
+    assert_vector(
+        &plane_datum(result.ir())["resolved"]["origin"],
+        [3.0, 0.0, 12.0],
+    );
+    review::validate(result);
 }
 
 #[test]

@@ -41,7 +41,7 @@ use crate::reader::topology::InputState;
 
 mod dressup;
 mod face_edit;
-mod helix;
+pub(super) mod helix;
 mod patterns;
 pub(in crate::reader::design) mod picks;
 mod planes;

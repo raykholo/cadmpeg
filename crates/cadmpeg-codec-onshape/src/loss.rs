@@ -66,6 +66,8 @@ pub(super) enum OnshapeLossCode {
     SplitSideAssumed,
     SplitToolStateAssumed,
     HelixFaceFrameAssumed,
+    HelixStartFrameAssumed,
+    HelixEndPointAssumed,
     ParameterExpressionText,
     EmptyMember,
     SketchGeometryNotSupported,
@@ -167,6 +169,8 @@ impl OnshapeLossCode {
             Self::SplitSideAssumed => "history.split-side-assumed",
             Self::SplitToolStateAssumed => "history.split-tool-state-assumed",
             Self::HelixFaceFrameAssumed => "history.helix-face-frame-assumed",
+            Self::HelixStartFrameAssumed => "history.helix-start-frame-assumed",
+            Self::HelixEndPointAssumed => "history.helix-end-point-assumed",
             Self::ParameterExpressionText => "parameter.expression-text",
             Self::EmptyMember => "container.empty-member",
             Self::SketchGeometryNotSupported => "sketch.geometry-not-supported",
@@ -292,6 +296,14 @@ mod tests {
         assert_eq!(
             OnshapeLossCode::HelixFaceFrameAssumed.code(),
             "history.helix-face-frame-assumed"
+        );
+        assert_eq!(
+            OnshapeLossCode::HelixStartFrameAssumed.code(),
+            "history.helix-start-frame-assumed"
+        );
+        assert_eq!(
+            OnshapeLossCode::HelixEndPointAssumed.code(),
+            "history.helix-end-point-assumed"
         );
     }
 }
