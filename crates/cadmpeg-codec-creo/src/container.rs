@@ -3495,6 +3495,9 @@ pub(crate) fn scan_bytes<'a>(
             .and_then(|framing| legacy_geom_depend_value(&framing.persistence, "first_quilt_ptr"))
     });
 
+    // This reads the borrowed regions, so it comes before the move below.
+    let relations = model_relations(sections);
+
     // The `Cow` takes the bytes here, so the scan's borrowed regions end and
     // the framing keeps the owned sections.
     let mut retained_sections = Vec::new();
@@ -3624,7 +3627,7 @@ pub(crate) fn scan_bytes<'a>(
             entity_tables: feature_entity_tables,
             legacy_rounds: legacy_rounds.rounds,
             dimensions: model_dimensions,
-            relations: model_relations(sections),
+            relations,
         },
         plane_candidates: crate::decode::analytic::planes::PlaneCandidateMemo::default(),
     })
