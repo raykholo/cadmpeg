@@ -8,6 +8,7 @@ pub(super) enum End {
     Blind,
     ThroughAll,
     Datum,
+    Body,
     Face(Picked),
 }
 

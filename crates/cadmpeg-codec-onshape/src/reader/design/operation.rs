@@ -668,16 +668,109 @@ pub(super) fn face_extension_assumed(operation: &FeatureOperation) -> Option<&'s
     let FeatureOperation::Extrude(extrude) = operation else {
         return None;
     };
-    let Some(Span::Between { end, .. }) = &extrude.span else {
+    let Some(Span::Between { start, end }) = &extrude.span else {
         return None;
     };
-    matches!(end.as_ref(), Limit::ToGeometry { extend: Some(_), .. }).then_some(
+    [start, end]
+        .into_iter()
+        .any(|limit| matches!(limit.as_ref(), Limit::ToGeometry { extend: Some(_), .. }))
+        .then_some(
         "the file does not state whether the terminating face extends beyond its boundary; it is read as extended",
     )
 }
 
 const FIRST_INTERSECTION: &str =
     "the file does not state which intersection with the terminating face ends the extrude; the first along the travel is read";
+
+/// The stored names of one side's `UP_TO_SURFACE` or `UP_TO_BODY` limit.
+struct LimitKeys {
+    face: &'static str,
+    body: &'static str,
+    has_offset: &'static str,
+    offset: &'static str,
+    opposite: &'static str,
+    role: &'static str,
+}
+
+const END_LIMIT: LimitKeys = LimitKeys {
+    face: "endBoundEntityFace",
+    body: "endBoundEntityBody",
+    has_offset: "hasOffset",
+    offset: "offsetDistance",
+    opposite: "offsetOppositeDirection",
+    role: "LimitOffset",
+};
+
+const SECOND_LIMIT: LimitKeys = LimitKeys {
+    face: "secondDirectionBoundEntityFace",
+    body: "secondDirectionBoundEntityBody",
+    has_offset: "hasSecondDirectionOffset",
+    offset: "secondDirectionOffsetDistance",
+    opposite: "secondDirectionOffsetOppositeDirection",
+    role: "AgainstLimitOffset",
+};
+
+/// The limit at the faces or bodies that `bound` selects, with its offset
+/// negated where `reverse` is true.
+fn geometry_limit(
+    source: &Source<'_>,
+    context: &Context<'_, '_>,
+    bound: &str,
+    keys: &LimitKeys,
+    reverse: bool,
+    assumed: &mut Option<Assumption>,
+) -> Reading<Limit<Length>> {
+    let key = if bound == "UP_TO_SURFACE" {
+        keys.face
+    } else {
+        keys.body
+    };
+    let offset = source
+        .flag(keys.has_offset)?
+        .then(|| {
+            // Records the direction flag as read.
+            source.flag(keys.opposite)?;
+            signed(
+                source,
+                keys.offset,
+                context.owned(source, keys.role),
+                || {
+                    source.quantity_value(keys.offset, |value| {
+                        Length::new(if reverse { -value } else { value })
+                    })
+                },
+                reverse,
+            )
+            .map(LimitOffset::Translated)
+        })
+        .transpose()?;
+    let plane = if offset.is_none() {
+        picks::datum_construction(source, key)?
+    } else {
+        None
+    };
+    if let Some(plane) = plane {
+        return Ok(Limit::ToPlane(plane));
+    }
+    Ok(Limit::ToGeometry {
+        target: match picks::datum_native(source, key)? {
+            Some(target) => target,
+            None => {
+                let state = context.state(source);
+                if bound == "UP_TO_SURFACE" && !picks::planar(source, key, state.as_deref())? {
+                    *assumed = Some((
+                        OnshapeLossCode::ExtrudeFirstIntersectionAssumed,
+                        FIRST_INTERSECTION,
+                    ));
+                }
+                picks::selected_in(source, key, state.as_deref())?
+            }
+        },
+        offset,
+        extend: (bound == "UP_TO_SURFACE").then_some(Dimension::Literal(true)),
+        far: None,
+    })
+}
 
 fn extrude(
     source: &Source<'_>,
@@ -784,53 +877,15 @@ fn extrude(
         )?),
         Some("THROUGH_ALL") => Limit::ThroughAll,
         Some("UP_TO_NEXT") => Limit::Next,
-        Some(bound @ ("UP_TO_SURFACE" | "UP_TO_BODY")) => {
-            let key = if bound == "UP_TO_SURFACE" {
-                "endBoundEntityFace"
-            } else {
-                "endBoundEntityBody"
-            };
-            let offset = source
-                .flag("hasOffset")?
-                .then(|| {
-                    distance(
-                        "offsetDistance",
-                        "LimitOffset",
-                        !source.flag("offsetOppositeDirection")?,
-                    )
-                    .map(LimitOffset::Translated)
-                })
-                .transpose()?;
-            let plane = if offset.is_none() {
-                picks::datum_construction(source, key)?
-            } else {
-                None
-            };
-            if let Some(plane) = plane {
-                Limit::ToPlane(plane)
-            } else {
-                Limit::ToGeometry {
-                    target: match picks::datum_native(source, key)? {
-                        Some(target) => target,
-                        None => {
-                            let state = context.state(source);
-                            if bound == "UP_TO_SURFACE"
-                                && !picks::planar(source, key, state.as_deref())?
-                            {
-                                assumed = Some((
-                                    OnshapeLossCode::ExtrudeFirstIntersectionAssumed,
-                                    FIRST_INTERSECTION,
-                                ));
-                            }
-                            picks::selected_in(source, key, state.as_deref())?
-                        }
-                    },
-                    offset,
-                    extend: (bound == "UP_TO_SURFACE").then_some(Dimension::Literal(true)),
-                    far: None,
-                }
-            }
-        }
+        Some(bound @ ("UP_TO_SURFACE" | "UP_TO_BODY")) => geometry_limit(
+            source,
+            context,
+            bound,
+            &END_LIMIT,
+            // The stored flag turns the offset from short of the target to past it.
+            !source.peek_flag("offsetOppositeDirection").unwrap_or(false),
+            &mut assumed,
+        )?,
         _ => return Err("endBound is outside the admitted extrusion limits".into()),
     };
     let reversed = if features::parameter(source.record, "oppositeExtrudeDirection").is_ok() {
@@ -864,11 +919,14 @@ fn extrude(
             "secondDirectionOppositeExtrudeDirection",
         ]);
     }
-    let second_offset_active = second_bound == Some("UP_TO_NEXT");
-    if second_offset_active {
-        source.usage.ignore_false(&["hasSecondDirectionOffset"]);
-    } else {
+    let second_offset_active = matches!(
+        second_bound,
+        Some("UP_TO_NEXT" | "UP_TO_SURFACE" | "UP_TO_BODY")
+    );
+    if !second_offset_active {
         source.usage.account(&["hasSecondDirectionOffset"]);
+    } else if second_bound == Some("UP_TO_NEXT") {
+        source.usage.ignore_false(&["hasSecondDirectionOffset"]);
     }
     if !second_offset_active || source.peek_flag("hasSecondDirectionOffset") == Ok(false) {
         source.usage.account(&[
@@ -885,13 +943,30 @@ fn extrude(
         end => Span::Between {
             start: Box::new(if second {
                 match second_bound {
+                    // A start amount is positive against the span direction.
                     Some("BLIND") => Limit::Amount(distance(
                         "secondDirectionDepth",
                         "AgainstDistance",
-                        source.flag("secondDirectionOppositeDirection")? != reversed,
+                        source.second_travels_with_first(reversed)?,
                     )?),
                     Some("THROUGH_ALL") => Limit::ThroughAll,
                     Some("UP_TO_NEXT") => Limit::Next,
+                    Some(bound @ ("UP_TO_SURFACE" | "UP_TO_BODY")) => {
+                        // The offset is past the target along the second travel;
+                        // a start offset is positive against the span direction.
+                        let reverse = source
+                            .peek_flag("secondDirectionOffsetOppositeDirection")
+                            .unwrap_or(false)
+                            == source.second_travels_with_first(reversed)?;
+                        geometry_limit(
+                            source,
+                            context,
+                            bound,
+                            &SECOND_LIMIT,
+                            reverse,
+                            &mut assumed,
+                        )?
+                    }
                     _ => {
                         return Err(
                             "secondDirectionBound is outside the admitted extrusion limits".into(),
@@ -908,7 +983,8 @@ fn extrude(
     };
     let span_unresolved = (bound == Some("UP_TO_NEXT")
         && source.peek_flag("hasOffset") != Ok(false))
-        || (second_offset_active && source.peek_flag("hasSecondDirectionOffset") != Ok(false));
+        || (second_bound == Some("UP_TO_NEXT")
+            && source.peek_flag("hasSecondDirectionOffset") != Ok(false));
     let origin = if source.flag("startOffset")? {
         match source.tag("startOffsetBound") {
             Some("BLIND") => {
