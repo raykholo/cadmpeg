@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 
-use super::{Member2d, ProfileFrame, Slots};
+use super::{Member2d, ProfileFrame, Slot, Slots};
 
 pub(super) fn classes(names: &[&'static str]) -> Vec<&'static str> {
     names
@@ -40,6 +40,24 @@ pub(crate) fn extent_document(
         &classes(&super::EXTENT_CLASSES),
         ProfileForm::Current,
     )
+}
+
+/// A feature with profile-side value `1` whose object ends with `tail`.
+pub(crate) fn open_extent_document(
+    function: &str,
+    frame: &ProfileFrame,
+    members: &[Member2d],
+    slots: Slots,
+    tail: &[u8],
+) -> Vec<u8> {
+    let form = super::ExtentForm {
+        first_member: 200,
+        profile_side: Slot::Double(1.0),
+        classes: &classes(&super::EXTENT_CLASSES),
+        profile: ProfileForm::Current,
+        tail,
+    };
+    super::extent_document_in_form(function, frame, members, slots, &[], &form)
 }
 
 pub(crate) fn loft_document(

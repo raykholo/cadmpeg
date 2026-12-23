@@ -217,13 +217,14 @@ fn open_chain(
 /// State the side that [`read`] gives on the native options `target` of a
 /// feature, and charge its assumptions or its absence (§6.2). `charge_chains`
 /// says that the material of several chains is an assumption for the feature.
+/// Whether the feature states a side.
 pub(super) fn state(
     side: Result<(BTreeMap<CodecName, NativeOption>, Assumed), String>,
     object: u32,
     charge_chains: bool,
     target: &mut NativeOptions,
     losses: &mut Vec<LossNote>,
-) {
+) -> bool {
     let (options, assumed) = match side {
         Ok(read) => read,
         Err(reason) => {
@@ -231,7 +232,7 @@ pub(super) fn state(
                 SolidEdgeLossCode::FeatureOpenProfileSideUnread
                     .note(format!("feature object {object:#x}: {reason}")),
             );
-            return;
+            return false;
         }
     };
     if assumed.walk && !options.is_empty() {
@@ -244,7 +245,9 @@ pub(super) fn state(
             "feature object {object:#x}: the feature has several open chains; its side is assumed to select the material of each chain"
         )));
     }
+    let stated = !options.is_empty();
     target.extend(options);
+    stated
 }
 
 /// The side of an open profile, and the parts of it that are assumed.

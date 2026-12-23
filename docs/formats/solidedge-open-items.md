@@ -534,3 +534,28 @@ with a draft angle. Save an intersection curve between selected faces of two
 surfaces in place of all their faces, and one whose intersection has two
 separate runs. Sweep a protrusion along one run and along part of a run.
 Compare the slots, the proxy records and the construction bodies.
+
+### DR-NEW-A. Stored result of an older feature
+
+**Question.** Does the face list of an older feature object (§6.7) hold a face
+that closes an open profile, when the feature creates one? Does the box at the
+end of an older feature object always enclose the body after that feature? What
+does it enclose when the part has several bodies? What selects the long form or
+the short form? Where does a newer feature object store the faces and the box?
+
+**Known.** The face list of a finite protrusion with a closed profile holds one
+face for each profile curve and two end faces. Open protrusions also hold one
+face for each curve and each end. The box of the last feature agrees with the
+box of the stored body in parts whose body has a measured box. In a part whose
+first feature is a cylinder and whose second feature is a revolved protrusion
+about the same axis, the box of the first feature has the radius of the
+cylinder and the box of the second feature has the largest radius of the
+revolved profile. The two forms have different bytes before and after the box.
+A suppressed feature can have no box.
+
+**Need.** Save an open protrusion that ends outside the earlier body, so that a
+new face closes it, and compare the face list. Save an older part with two
+separate bodies, and one with a suppressed feature between two active features,
+and compare each box with the body of each rollback position. Save the same
+open protrusion in an older and in a newer version and compare the feature
+objects.

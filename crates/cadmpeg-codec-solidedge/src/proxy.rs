@@ -97,6 +97,12 @@ fn stated_records(bytes: &[u8]) -> Option<usize> {
     usize::try_from(View::u32_le_at(bytes, at)?).ok()
 }
 
+/// The number of faces that an older feature lists (§6.7). `None` where the
+/// stored count is not the number of geometry records.
+pub(crate) fn listed_faces(bytes: &[u8]) -> Option<usize> {
+    stated_records(bytes).filter(|count| *count == geometry_records(bytes).count())
+}
+
 /// The body identifier (§12.1) of the whole body that a proxy picks. `None`
 /// where the proxy picks another entity or names a face (§7.6).
 pub(crate) fn picked_body(bytes: &[u8]) -> Option<u32> {

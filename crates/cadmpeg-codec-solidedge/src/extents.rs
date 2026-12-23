@@ -8,6 +8,7 @@
 //! lengths are metres; the design states millimetres.
 
 mod combined;
+mod open_join;
 mod open_side;
 
 use std::collections::BTreeMap;
@@ -1134,6 +1135,8 @@ pub(crate) fn project(
             continue;
         };
         let id = feature_id(entry.object);
+        // An active feature of an older document can store its result (§6.7).
+        let older = entry.suppressed == Some(false) && types.has_legacy_feature_storage();
         let mut unread = 0_usize;
         let mut combined = None;
         let read = match shape {
@@ -1172,8 +1175,12 @@ pub(crate) fn project(
                     open_side::read(ir, cluster, types, &object, end, &profiles, &run)
                 };
                 if let FeatureOperation::Extrude(extrude) = &mut operation {
+                    let ends = open_join::extrusion_ends(extrude.span.as_ref());
                     let target = &mut extrude.native_options;
-                    open_side::state(side, object.id, !cut, target, losses);
+                    let open = open_side::state(side, object.id, !cut, target, losses);
+                    if open && !cut && older {
+                        open_join::state(ir, &object, &run, ends, target, losses);
+                    }
                 }
                 if profile_side_unread {
                     losses.push(SolidEdgeLossCode::FeatureExtentUnread.note(format!(
@@ -1277,9 +1284,13 @@ pub(crate) fn project(
                         let profiles = stored.as_slice();
                         let side =
                             open_side::read(ir, cluster, types, &object, end, profiles, &run);
+                        let ends = open_join::revolution_ends(definition.span.as_ref());
                         let target = &mut definition.native_options;
                         // Several chains are settled for extruded cutouts only.
-                        open_side::state(side, object.id, true, target, losses);
+                        let open = open_side::state(side, object.id, true, target, losses);
+                        if open && !cut && older {
+                            open_join::state(ir, &object, &run, ends, target, losses);
+                        }
                     }
                     operation
                 })
