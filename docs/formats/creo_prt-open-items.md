@@ -1132,6 +1132,26 @@ a second composite are not read. Save one part with two datum curves through
 points, one of them with two segments of different kinds, and one sweep along
 each curve.
 
+Feature form `4` is a trajectory sweep and form `8` a blend. No stored field
+is known to state the role of the curve chain in the reference list of a
+form-`4` feature. No stored field is known to tie the section of a form-`4`
+sweep to the start of its path. The sketch plane of the section is a datum of
+a feature that the sweep owns. A labelled definition before the section holds
+placement instructions of type `7360` whose first geometry operand is the path
+sketch feature or one of its curves; no read states which end of the path they
+select. The decoder infers the path from that reference and reports
+`creo/feature.sweep-path-inferred`. A sweep or blend that only the feature
+form states reports `creo/feature.sweep-blend-form-only`.
+
+Save one trajectory sweep whose path starts away from the model origin with a
+first segment that is parallel to no model axis, with a circle section offset
+from the start point by two different distances. Save it again with only the
+start point moved to the other end of the path. Compare the sketch-plane datum,
+the section frames, and the type-`7360` rows.
+
+Save one trajectory sweep twice, changing only the selected path; and one with a
+section that refers to the curves of a second sketch.
+
 Save separate models with one linear sweep, one rotational sweep,
 one trajectory sweep, and one blend. Keep the section profile and placement
 fixed. Change only the feature family, then only its end condition. Compare
@@ -1364,6 +1384,21 @@ feature definition fields.
 **Known.** `order_table` joins `segtab` external identifiers to saved-section identifiers. It can list only the profile rows, while `p_saved_result` also holds rows for centerlines and points of the same section. Those rows open as `<id> [f7 <class>] [[c0 80 | c1 00] <type>] e2`. The identifiers continue the sequence of the listed ones.
 
 **Need.** Save a revolved section with two centerlines and two sketch points, then save it again after the centerlines and points are drawn in another order. Compare the `segtab` row order, `order_table`, and the saved row identifiers.
+
+### SP-4069. Construction class of reference lines and section points
+
+**Question.** Which stored field states the construction class of a reference
+line, of rows that share an identifier and of a section point?
+
+**Known.** `creo_prt.md` §5 reads the class that a segment row wrapper states.
+No read field states it for a row with a plain `type` that resolves to an
+unbounded reference line, for rows that share an identifier, or for a point.
+The decoder assumes construction for these and reports
+`creo/feature.section-construction-inferred`.
+
+**Need.** Save one section with a construction centerline, a construction
+line, a real line that shares an end with it, and a free construction point,
+then toggle the class of each and compare the rows.
 
 ## 4. Topology and appearance
 
@@ -2277,6 +2312,14 @@ the assembly sections outside `NeuAsmSld.members`.
 
 **Need.** A model with one hole whose placement is edited: save the hole on a face, then the same hole moved by a known offset, then on a different face. Compare the stored section frame with the hole placement records. A frame that changes with the hole states the section placement; a frame that stays constant states hole-local coordinates, and the hole placement record then supplies the model transform.
 
+### DE-4070. Section of a feature among two stored copies
+
+**Question.** Which stored field states which of two copies of one section belongs to the feature that uses the section?
+
+**Known.** A model can store one section as two positional definitions with the same entity tables: one for the sketch feature and one for the feature `F` that uses the sketch. The section-entity identifiers of both copies join the generated-entity table of `F`. The `sketch_plane` identifier of one copy is `F + 2`, the datum of the internal sketch of `F`; the other copy names another plane. The decoder takes the copy on `F + 2` as the section of `F` when exactly one copy is on that datum, and reports `creo/feature.section-owner-inferred`. In every other case it binds neither copy.
+
+**Need.** Save one extrusion of a selected external sketch, then the same extrusion after the sketch link is broken so that the sketch is internal. Change nothing else. Compare the positional definitions, their `sketch_plane` identifiers and the feature row of the extrusion in the two saves.
+
 ### DE-56. Hole state rows that own no geometry
 
 **Question.** What construction does a `Hole` operation-state row describe when no generated-entity table, surface row, curve row, or dimension table of the model names its feature?
@@ -2285,6 +2328,14 @@ the assembly sections outside `NeuAsmSld.members`.
 
 **Need.** A model with one hole, saved once as made, once with the hole feature suppressed, and once with the hole feature failed by deleting its placement reference, so that the changed bytes show which state the row stores.
 
+### DE-4495. Constant and variable section of a trajectory sweep
+
+**Question.** Which stored field states that the section of a form-`4` sweep stays constant along its path, or changes?
+
+**Known.** `creo_prt.md` §6 reads feature form `4` with the recipe name `featvarswp` as a trajectory sweep and assumes a constant section. Neither the form nor the recipe name states which of the two it is. A variable section can follow additional trajectories or a `trajpar` section relation; their stored form in a sweep is not established, so their absence from the decoded records does not prove a constant section. The decoder reports `creo/feature.sweep-section-constant-assumed`.
+
+**Need.** Two saves of one part along the same path with the same start section: one constant-section sweep and one variable-section sweep whose only change is one section dimension driven by a `trajpar` relation. Compare the feature rows, the choice fields, the owned section definitions and their relation tables, and the name records. A third save that varies the section with a second trajectory and no relation shows whether the two methods share a field.
+
 ### DE-4494. World-coordinate signs in the other positional surface-row productions
 
 **Question.** Do the token walk of positional surface-row bodies and the round-envelope frames give eight-byte `2d` and `46` scalars the signs that `creo_prt.md` §2.3 states for plane and cylinder envelopes?
@@ -2292,3 +2343,11 @@ the assembly sections outside `NeuAsmSld.members`.
 **Known.** `creo_prt.md` §2.3 reads `2d` as positive and `46` as negative in the chart bounds, outline corners and local-system origin of positional plane and cylinder rows. The decoder's token walk over a positional surface row still reads `2d` as negative and `46` as positive, and some round-envelope frames take their corners from those tokens. Cone, torus, sphere, spline and fillet rows have no envelope that was checked against their surface.
 
 **Need.** One part with a rounded edge, a cone and a torus whose outlines span both sides of the origin in each axis, saved at two positions that differ by a translation along all three axes, so that each stored coordinate changes by a known signed amount.
+
+### DE-4071. Section location frames with a field that is not null
+
+**Question.** How does an unlabelled section-location record store a `rigid_data`, `p_dg_data`, `p_cosm_data` or `draft_setup_ptr` field that is not null?
+
+**Known.** After a `07 NONAME 00` placement header, an unlabelled section-location record stores an `f7` class reference, a compact rotation with an origin, an optional `f7` class reference with entity identifiers, and four `e1`, one for each of these fields when it is null. A record with any other byte at one of these four positions states no frame.
+
+**Need.** One extrusion with an internal sketch, saved, and saved again after one draft setup is defined in the sketch and nothing else changes. Compare the bytes after the section-location frame.

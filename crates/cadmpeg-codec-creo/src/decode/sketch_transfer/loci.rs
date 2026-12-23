@@ -1217,6 +1217,7 @@ mod tests {
             segments: Some(crate::feature::definitions::FeatureSegmentTable {
                 declared_count: 1,
                 has_elided_prototype: false,
+                positional: false,
                 entity_ref: None,
                 rows: (vec![crate::feature::definitions::FeaturePointSegment {
                     point_id: 7,
@@ -1265,6 +1266,7 @@ mod tests {
             segments: Some(crate::feature::definitions::FeatureSegmentTable {
                 declared_count: 3,
                 has_elided_prototype: false,
+                positional: false,
                 entity_ref: None,
                 rows: (vec![crate::feature::definitions::FeatureCenteredLineSegment {
                     center_id: 20,
@@ -1396,6 +1398,7 @@ mod tests {
             segments: Some(crate::feature::definitions::FeatureSegmentTable {
                 declared_count: 1,
                 has_elided_prototype: false,
+                positional: false,
                 entity_ref: None,
                 rows: (vec![crate::feature::definitions::FeatureSegment {
                     kind: crate::feature::definitions::FeatureSegmentKind::Arc([1, 2]),
@@ -1405,6 +1408,7 @@ mod tests {
                     vertical_horizontal: None,
                     radius_ref: Some(4),
                     radius2_ref: None,
+                    construction: false,
                     external_id: 30,
                     body: Vec::new(),
                     offset: 10,
@@ -1469,6 +1473,7 @@ mod tests {
             segments: Some(crate::feature::definitions::FeatureSegmentTable {
                 declared_count: 3,
                 has_elided_prototype: false,
+                positional: false,
                 entity_ref: None,
                 rows: (vec![opaque(101), opaque(102), opaque(103)])
                     .into_iter()
@@ -1623,6 +1628,7 @@ mod tests {
                     vertical_horizontal: None,
                     radius_ref: None,
                     radius2_ref: None,
+                    construction: false,
                     external_id: 104,
                     body: Vec::new(),
                     offset: 104,
@@ -1694,6 +1700,7 @@ mod tests {
             segments: Some(crate::feature::definitions::FeatureSegmentTable {
                 declared_count: 2,
                 has_elided_prototype: false,
+                positional: false,
                 entity_ref: None,
                 rows: (vec![crate::feature::definitions::FeatureSegment {
                     kind: crate::feature::definitions::FeatureSegmentKind::Line([1, 2]),
@@ -1703,6 +1710,7 @@ mod tests {
                     vertical_horizontal: None,
                     radius_ref: None,
                     radius2_ref: None,
+                    construction: false,
                     external_id: 12,
                     body: Vec::new(),
                     offset: 12,
@@ -1784,6 +1792,7 @@ mod tests {
             vertical_horizontal: None,
             radius_ref: None,
             radius2_ref: None,
+            construction: false,
             external_id,
             body: Vec::new(),
             offset: usize::try_from(external_id).expect("fixture index fits usize"),
@@ -1800,6 +1809,7 @@ mod tests {
             segments: Some(crate::feature::definitions::FeatureSegmentTable {
                 declared_count: 3,
                 has_elided_prototype: false,
+                positional: false,
                 entity_ref: None,
                 rows: (vec![line(10, [1, 2]), line(11, [1, 3])])
                     .into_iter()
@@ -1867,6 +1877,7 @@ mod tests {
                 vertical_horizontal: None,
                 radius_ref: None,
                 radius2_ref: None,
+                construction: false,
                 external_id,
                 body: Vec::new(),
                 offset: usize::try_from(external_id).expect("fixture index fits usize"),
@@ -1886,6 +1897,7 @@ mod tests {
             segments: Some(crate::feature::definitions::FeatureSegmentTable {
                 declared_count: 4,
                 has_elided_prototype: false,
+                positional: false,
                 entity_ref: None,
                 rows: (vec![
                     segment(
@@ -2042,10 +2054,12 @@ mod tests {
             segments: Some(crate::feature::definitions::FeatureSegmentTable {
                 declared_count: 2,
                 has_elided_prototype: false,
+                positional: false,
                 entity_ref: None,
                 rows: (vec![crate::feature::definitions::FeatureCircleSegment {
                     center_id: 1,
                     radius_ref: 2,
+                    construction: false,
                     external_id: 10,
                     offset: 10,
                 }])
@@ -2069,6 +2083,7 @@ mod tests {
                 declared_count: 1,
                 has_prototype: false,
                 entity_ref: None,
+                first_row: None,
                 rows: vec![crate::feature::definitions::FeatureOrderRow {
                     external_id: 10,
                     internal_id: 30,

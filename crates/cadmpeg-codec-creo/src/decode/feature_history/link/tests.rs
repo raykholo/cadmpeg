@@ -7,7 +7,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use super::super::link::{
     link_feature_sketch_history, ordered_family_surface_bindings_for_feature, profile_segment_ids,
     retained_table_circle_profile_source, retained_table_circle_source,
-    section_entity_is_generated_profile,
+    section_entity_generates_path_face, section_entity_is_generated_profile,
 };
 
 fn section_scan() -> crate::container::ContainerScan<'static> {
@@ -366,6 +366,7 @@ fn ordered_binding_fixture() -> (
         declared_count: 1,
         has_prototype: false,
         entity_ref: Some(3),
+        first_row: None,
         rows: vec![crate::feature::definitions::FeatureOrderRow {
             external_id: 9,
             internal_id: 1,
@@ -412,6 +413,7 @@ fn profile_segment_ids_match_profile_entities() {
         vertical_horizontal: None,
         radius_ref: None,
         radius2_ref: None,
+        construction: false,
         external_id: 9,
         body: Vec::new(),
         offset: 0,
@@ -427,6 +429,62 @@ fn profile_segment_ids_match_profile_entities() {
         profile_segment_ids(2, &[&segment], &profiles),
         std::collections::BTreeSet::from([9]),
     );
+}
+
+#[test]
+fn a_path_feature_face_marks_its_source_entity_as_profile() {
+    let table = crate::feature::entity::FeatureEntityTable::new(
+        7,
+        29,
+        [31, 32]
+            .into_iter()
+            .map(
+                |entity_id| crate::feature::entity::FeatureEntityTableEntry {
+                    payload: crate::feature::entity::entry_payload(200, Some(11), None, None),
+                    entity_id,
+                    prefixed: false,
+                    offset: 0,
+                    end_offset: 0,
+                },
+            )
+            .collect(),
+        &std::collections::BTreeSet::new(),
+        0,
+    )
+    .with_surface_ids([31, 32]);
+    let surfaces = [31, 32].map(|id| crate::surface::SurfaceRow {
+        id,
+        kind: crate::surface::SurfaceKind::Spline,
+        feature_id: 7,
+        reversed: false,
+        boundary_type: crate::surface::BoundaryType::Code00,
+        next_surface: 0,
+        offset: 0,
+    });
+    let row = |form: u8| {
+        let mut body = b"\xe3\xf6\x83\x95\xe1".to_vec();
+        body.push(form);
+        crate::feature::rows::FeatureRow {
+            feature_id: 7,
+            root_schema_class: Some(crate::feature::schema::SchemaClass::Protrusion),
+            stream_offset: 0,
+            body: body.try_into().expect("two-byte row"),
+            body_offset: 100,
+            offset: 99,
+        }
+    };
+    let marked = |form, source| {
+        section_entity_generates_path_face(
+            &[row(form)],
+            Some(7),
+            source,
+            std::slice::from_ref(&table),
+            &surfaces,
+        )
+    };
+    assert!(marked(4, 11));
+    assert!(!marked(1, 11));
+    assert!(!marked(4, 12));
 }
 
 fn retained_circle_fixture() -> (
@@ -529,11 +587,13 @@ fn circle_section_definition(
         segments: Some(crate::feature::definitions::FeatureSegmentTable {
             declared_count,
             has_elided_prototype: false,
+            positional: false,
             entity_ref: None,
             rows: std::iter::once(crate::feature::segment_rows::SegmentRow::Circle(
                 crate::feature::definitions::FeatureCircleSegment {
                     center_id: 0,
                     radius_ref: 0,
+                    construction: false,
                     external_id: 11,
                     offset: 0,
                 },
@@ -568,4 +628,34 @@ fn retained_table_circle_reads_the_complete_owned_section() {
     assert_eq!(admitted(false, Some(7)), None);
     assert_eq!(admitted(true, None), None);
     assert_eq!(admitted(true, Some(8)), None);
+}
+
+#[test]
+fn retained_table_circle_reads_a_source_from_the_first_order_row() {
+    let (table, rows) = retained_circle_fixture();
+    // Only the first declared row of the order table holds the circle.
+    let mut definition = circle_section_definition(Some(7), 1);
+    definition.segments = None;
+    definition.order_table = Some(crate::feature::definitions::FeatureOrderTable {
+        declared_count: 1,
+        has_prototype: false,
+        entity_ref: None,
+        first_row: Some(crate::feature::definitions::FeatureOrderRow {
+            external_id: 11,
+            internal_id: 1,
+            bitmask: 0,
+            offset: 0,
+        }),
+        rows: Vec::new(),
+        offset: 0,
+    });
+    assert_eq!(
+        retained_table_circle_profile_source(
+            true,
+            &definition,
+            std::slice::from_ref(&table),
+            &rows
+        ),
+        Some(11)
+    );
 }

@@ -2,7 +2,8 @@
 //! Section sketch entity emission and placed section curves.
 
 use super::super::feature_history::link::{
-    section_entity_is_generated_profile, section_generated_profile_surface_kinds,
+    section_entity_generates_path_face, section_entity_is_generated_profile,
+    section_generated_profile_surface_kinds,
 };
 use super::super::native::annotate;
 use super::super::sketch::geometry::{
@@ -105,7 +106,6 @@ pub(super) struct SectionEntityTransfer<'a> {
     pub unique_saved_ids: &'a BTreeSet<u32>,
     pub ambiguous_segment_ids: &'a BTreeSet<u32>,
     pub complete_segment_table: bool,
-    pub solved: &'a BTreeSet<u32>,
     /// The circle that [`retained_table_circle_profile_source`] names.
     ///
     /// [`retained_table_circle_profile_source`]: super::super::feature_history::link::retained_table_circle_profile_source
@@ -139,7 +139,6 @@ pub(super) fn transfer_section_entities(
         unique_saved_ids,
         ambiguous_segment_ids,
         complete_segment_table,
-        solved,
         retained_circle_source,
         segment_geometries,
         resolved_segment_geometries,
@@ -166,6 +165,7 @@ pub(super) fn transfer_section_entities(
         Ok(None)
     };
     let mut entities = Vec::new();
+    let mut inferred_construction = 0_usize;
     for segment in segments {
         let Some(geometry) = segment_geometry(segment)? else {
             continue;
@@ -200,9 +200,12 @@ pub(super) fn transfer_section_entities(
                 Exactness::Derived
             },
         )?;
-        let construction = matches!(geometry, SectionGeometry::ReferenceLine { .. })
+        // Rows that share an identifier are construction, and an unbounded
+        // reference line cannot bound a profile.
+        let construction = segment.construction
             || !unique_segment_ids.contains(&segment.external_id)
-            || (!solved.contains(&segment.external_id) && !profile_entities.contains(&id));
+            || matches!(geometry, SectionGeometry::ReferenceLine { .. });
+        inferred_construction += usize::from(construction && !segment.construction);
         let point_ids = segment.point_ids();
         let endpoints = match (&geometry, segment.kind) {
             (SectionGeometry::Native { native_kind }, _) if native_kind == "line" => {
@@ -265,6 +268,9 @@ pub(super) fn transfer_section_entities(
             crate::feature::definitions::FeatureSegmentKind::Arc(_) => "arc",
             crate::feature::definitions::FeatureSegmentKind::Point(_) => "point",
         })?;
+        let construction =
+            segment.construction || !unique_segment_ids.contains(&segment.external_id);
+        inferred_construction += usize::from(construction && !segment.construction);
         let native_ref = sketch_native_ref(sketch_id);
         push_section_entity(
             ctx,
@@ -272,7 +278,7 @@ pub(super) fn transfer_section_entities(
             SectionEntity {
                 id,
                 geometry,
-                construction: true,
+                construction,
                 endpoint_refs,
                 native_ref: Some(native_ref),
             },
@@ -673,19 +679,35 @@ pub(super) fn transfer_section_entities(
         if entities.iter().any(|entity| entity.id == entity_id) {
             continue;
         }
-        let generated = external_id.is_some_and(|external_id| {
-            section_generated_profile_surface_kinds(&geometry).is_some_and(|expected_kinds| {
-                section_entity_is_generated_profile(
-                    complete_segment_table,
+        let construction_row = external_id.is_some_and(|external_id| {
+            definition
+                .segments
+                .as_ref()
+                .is_some_and(|table| table.rows.is_construction(external_id))
+        });
+        let generated = external_id
+            .filter(|_| !construction_row)
+            .is_some_and(|external_id| {
+                section_entity_generates_path_face(
+                    &scan.features.rows,
                     definition.identity.owner_feature_id(),
                     external_id,
-                    expected_kinds,
                     &scan.features.entity_tables,
                     &scan.surfaces.rows,
-                )
-            }) || matches!(geometry, SectionGeometry::Circle { .. })
-                && retained_circle_source == Some(external_id)
-        });
+                ) || section_generated_profile_surface_kinds(&geometry).is_some_and(
+                    |expected_kinds| {
+                        section_entity_is_generated_profile(
+                            complete_segment_table,
+                            definition.identity.owner_feature_id(),
+                            external_id,
+                            expected_kinds,
+                            &scan.features.entity_tables,
+                            &scan.surfaces.rows,
+                        )
+                    },
+                ) || matches!(geometry, SectionGeometry::Circle { .. })
+                    && retained_circle_source == Some(external_id)
+            });
         let Some(curve_id) = typed_sketch_section_curve_id(sketch_id, &suffix) else {
             continue;
         };
@@ -1043,6 +1065,15 @@ pub(super) fn transfer_section_entities(
         losses.push(crate::loss::CreoLossCode::SectionSegmentGeometryUnresolved.note(format!(
             "Sketch {sketch_id} has no resolved section placement; its local geometry remains in the sketch and its model-space section curves are unresolved"
         )));
+    }
+    if inferred_construction != 0 {
+        losses.push(
+            crate::loss::CreoLossCode::FeatureSectionConstructionInferred.note(format!(
+                "{inferred_construction} section row(s) of feature definition {} are stated as \
+             construction without a stored construction class",
+                definition.identity.id()
+            )),
+        );
     }
     Ok((entities, profiles))
 }

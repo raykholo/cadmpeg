@@ -234,7 +234,7 @@ fn decoded_offsets(definition: &FeatureDefinition) -> BTreeSet<usize> {
     }
     if let Some(table) = &definition.order_table {
         kept.insert(table.offset);
-        kept.extend(table.rows.iter().map(|row| row.offset));
+        kept.extend(table.stored_rows().map(|row| row.offset));
     }
     if let Some(table) = &definition.section_3d {
         kept.insert(table.offset);
@@ -444,6 +444,10 @@ pub(super) fn push_coverage_drop_losses(
             (
                 "revolve",
                 coverage_count(coverage, "transferred_incomplete_revolve_feature_count"),
+            ),
+            (
+                "sweep",
+                coverage_count(coverage, "transferred_incomplete_path_sweep_feature_count"),
             ),
         ];
         let families = CountBreakdown(&family_counts);

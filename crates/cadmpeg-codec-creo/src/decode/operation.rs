@@ -170,6 +170,20 @@ pub(super) struct Revolve {
     pub(super) solid: Option<bool>,
 }
 
+/// A section moved along one path.
+#[derive(Debug, Clone, PartialEq)]
+pub(super) struct Sweep {
+    /// The record of the section the feature owns.
+    pub(super) profile: Profile,
+    /// The section that the sweep's curve reference names, inferred as the path.
+    pub(super) path: Option<SketchId>,
+    pub(super) effect: Effect,
+    /// Whether the result is a solid or a sheet.
+    pub(super) solid: Option<bool>,
+    /// Whether a feature name record states the sweep beside the feature form.
+    pub(super) witnessed: bool,
+}
+
 /// The head and bottom of a hole.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub(super) enum HoleForm {
@@ -360,6 +374,7 @@ pub(super) enum Operation {
     DatumPoints(Vec<FinitePoint3>),
     Extrude(Extrude),
     Revolve(Revolve),
+    Sweep(Sweep),
     Hole(Hole),
     Round(Round),
     Chamfer(Chamfer),
@@ -502,6 +517,7 @@ impl Operation {
                 }
             },
             Self::Sketch(_)
+            | Self::Sweep(_)
             | Self::DatumPlane(None)
             | Self::CoordinateSystem(None)
             | Self::StoredGeometry

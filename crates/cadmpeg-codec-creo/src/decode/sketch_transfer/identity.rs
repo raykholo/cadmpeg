@@ -271,7 +271,7 @@ fn saved_section_entity_is_elided_prototype(
     definition
         .segments
         .as_ref()
-        .is_some_and(|segments| segments.has_elided_prototype)
+        .is_some_and(|segments| segments.positional)
         && definition
             .order_table
             .as_ref()
@@ -412,6 +412,7 @@ mod tests {
             vertical_horizontal: None,
             radius_ref: None,
             radius2_ref: None,
+            construction: false,
             external_id: 42,
             body: Vec::new(),
             offset: 9,
@@ -463,6 +464,7 @@ mod tests {
         crate::feature::definitions::FeatureSegmentTable {
             declared_count: 0,
             has_elided_prototype: false,
+            positional: false,
             entity_ref: None,
             rows: crate::feature::segment_rows::SegmentRows::default(),
             offset: 0,
@@ -478,6 +480,7 @@ mod tests {
             vertical_horizontal: None,
             radius_ref: None,
             radius2_ref: None,
+            construction: false,
             external_id,
             body: Vec::new(),
             offset: usize::try_from(external_id).expect("fixture index fits usize"),
@@ -488,6 +491,7 @@ mod tests {
         crate::feature::definitions::FeatureCircleSegment {
             center_id: 1,
             radius_ref: 2,
+            construction: false,
             external_id,
             offset: usize::try_from(external_id).expect("fixture index fits usize"),
         }
@@ -499,6 +503,7 @@ mod tests {
             declared_count: 1,
             has_prototype: false,
             entity_ref: None,
+            first_row: None,
             rows: vec![crate::feature::definitions::FeatureOrderRow {
                 external_id: 42,
                 internal_id: 3,

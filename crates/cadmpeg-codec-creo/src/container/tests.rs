@@ -95,8 +95,8 @@ fn feature_geometry_table_aggregation_collects_one_table() {
     let body = b"\xe0\x00dtm_id_tab\0\xf2\xf8\x01\xf7\x57\xfb\xe2\
         \xe0\x01dtm_id\0\x2a\xe0\x01dim_id\0\xf6";
     let row = feature_row_for_aggregate(body);
-    let tables =
-        super::feature_geometry_tables(&[], std::slice::from_ref(&row)).expect("aggregate table");
+    let tables = super::feature_geometry_tables(&[], &[], std::slice::from_ref(&row))
+        .expect("aggregate table");
     assert_eq!(tables.len(), 1);
 }
 
@@ -389,4 +389,80 @@ fn compact_row_reading_loss_names_the_passed_over_packed_rows() {
     assert!(losses[0]
         .message
         .ends_with("dropped 2 rows of the packed c0..df XX YY reading"));
+}
+
+/// A part whose extrusion 42 lists datum 11 in a positional table, with the
+/// saved section of plane 11 and its frame at `z = 20`. `sketch_row` stands
+/// before the row of 42. The section is a positional replay, so an `e3 S2D`
+/// name opens it before its nameless placement.
+fn part_with_a_nameless_section(
+    sketch_row: &[u8],
+    null_fields: &[u8],
+) -> crate::container::ContainerScan<'static> {
+    let mut allfeatur = sketch_row.to_vec();
+    allfeatur.extend_from_slice(&[42, 0xeb, 0x04, 0xe3, 0xf6, 0x83, 0x95, 0xe1, 0x01]);
+    allfeatur.extend_from_slice(b"\xf8\x01\xf7\x57\xfb\xe2\xf7\x58\x0b\xf6\xe3");
+    let mut featdefs = b"feat_defs_917\0template\0\xe3S2D0001\0".to_vec();
+    featdefs.extend_from_slice(b"\x07NONAME\0\0\xf6\xe1\xf6\x0b\0");
+    featdefs.extend_from_slice(b"\xf7\x80\x93\x0f\x18\xe5\x0f\x18\xe5\x0f\x18\xe4\x2f\x34\x00");
+    featdefs.extend_from_slice(null_fields);
+    super::scan_bytes_ok(crate::test_support::build_prt(
+        "c",
+        &[
+            ("AllFeatur", allfeatur),
+            ("FeatDefs", featdefs),
+            ("MdlStatus", b"Protrusion id 42\0".to_vec()),
+        ],
+    ))
+}
+
+/// The row of sketch feature 41, which no other record names. It holds the
+/// labelled datum table that declares the table class.
+const UNLISTED_SKETCH_ROW: &[u8] = b"\x29\xeb\x04\xe3\xf6\x83\xb5\xe1\
+    \xe0\x00dtm_id_tab\0\xf2\xf8\x01\xf7\x57\xfb\xe2\
+    \xe0\x01dtm_id\0\x2b\xe0\x01dim_id\0\xf6\xe3";
+
+#[test]
+fn a_scan_places_the_section_of_an_extrusion_after_an_unlisted_sketch() {
+    let scan = part_with_a_nameless_section(UNLISTED_SKETCH_ROW, b"\xe1\xe1\xe1\xe1");
+
+    // The sketch row supplies the table class and stays outside the features.
+    assert_eq!(
+        scan.features
+            .rows
+            .iter()
+            .map(|row| row.feature_id)
+            .collect::<Vec<_>>(),
+        [42]
+    );
+    let [table] = scan.features.geometry_tables.as_slice() else {
+        panic!("one datum table: {:?}", scan.features.geometry_tables);
+    };
+    assert_eq!(table.feature_id, 42);
+    assert_eq!(table.kind.datum_ids(), Some(&[11][..]));
+
+    let [frame] = scan.features.section_transforms.as_slice() else {
+        panic!("one section frame: {:?}", scan.features.section_transforms);
+    };
+    assert_eq!(frame.feature_id, Some(42));
+    assert_eq!(frame.origin(), [0.0, 0.0, 20.0]);
+    assert_eq!(frame.u_axis(), [1.0, 0.0, 0.0]);
+    assert_eq!(frame.normal(), [0.0, 0.0, 1.0]);
+}
+
+#[test]
+fn a_scan_binds_no_section_without_a_datum_table_class() {
+    let scan = part_with_a_nameless_section(&[], b"\xe1\xe1\xe1\xe1");
+    assert!(scan.features.geometry_tables.is_empty());
+    assert!(scan
+        .features
+        .definitions
+        .iter()
+        .all(|definition| definition.identity.owner_feature_id().is_none()));
+}
+
+#[test]
+fn a_scan_places_no_section_from_an_incomplete_null_close() {
+    let scan = part_with_a_nameless_section(UNLISTED_SKETCH_ROW, b"\xe1\xe1\xe1\xe0");
+    assert!(scan.features.section_transforms.is_empty());
 }

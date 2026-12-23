@@ -4422,11 +4422,33 @@ entity. A positional segment table is complete when the elided prototype plus
 its complete replay rows equals the declared count.
 The section name before a positional `segtab` can be followed by
 `f7 <table-class>`. The array header then states the same table class.
+The prototype frame of a positional `segtab` can hold a row:
+`<table-class> fb e2 f7 <row-class> <row> ... f2 f7 <table-class> e2`. That row
+has the replay-row layout and is a segment of the section. It is the first
+declared entry, so no entry is elided. The first entry is elided only when the
+frame holds nothing between `fb e2` and `f2 f7`. A frame that holds bytes which
+do not read as one row leaves the table incomplete. One row
+less than the declared count follows a frame that holds a row. Where a section
+has a named table and a positional replay, the frame row of the replay states
+the field values of the named prototype row.
 Positional rows may insert the two-byte `c0 80` or `c1 00` wrapper before
-`type`. The wrapper does not change the following field layout. A compact
+`type`. The wrapper does not change the following field layout. It states the
+row's construction class: a line, arc, or point row (types `2`, `3`, `5`) with
+either wrapper is construction, and a row with a plain `type` is real geometry.
+A circle row (type `10`) can carry the same wrapper, and a wrapped circle is
+construction. The class is independent of `ent_tab` membership, solved
+coordinates, and generated-profile membership. `ent_tab` can list construction
+rows. A construction row joins no profile chain. A compact
 `ext_id` value of zero is an identifier; the `f6` control sentinel represents
 an absent value.
-The `c0 80` wrapper may also precede the named row's scalar `type`. Segment
+The `c0 80` wrapper may also precede the named row's scalar `type`, with the
+same meaning. A section point is construction when at least one segment ends at
+it and every segment that ends at it is construction; otherwise its class is
+unstated. A row whose class is not read leaves the class of its points
+unstated. A type-`5` row that resolves to an unbounded reference line is
+construction, and so are rows that share an `ext_id`. No stored field states the
+class of these rows when `type` is plain, or the class of a section point: it is
+an assumption, reported with `creo/feature.section-construction-inferred`.
 Segment layouts outside the defined families retain the same fields and count
 toward table completeness, but do not define neutral geometry.
 `ext_id` is the neutral section-entity identity when exactly one `segtab` row
@@ -4522,8 +4544,7 @@ one `var_arr` row with the point key and coordinate type, or repeated rows
 whose defined values agree.
 Complementary coordinate rows combine by point key. Conflicting values leave
 the point identity unresolved. Type-3 radius keys do not define section-point
-identities. It is construction geometry when its `ext_id` is
-absent from `ent_tab`.
+identities.
 Every `segtab` row remains a section design entity when its carrier coordinates
 are incomplete; incomplete coordinates affect evaluation, not entity identity
 or attached constraints.
@@ -4547,7 +4568,7 @@ When `ent_tab` is absent, emitted line and arc `segtab` rows use their two
 `pointid` values as the incidence graph. A connected component is a profile
 loop only when every point has degree two and traversal consumes every row and
 returns to its starting point. Open, branched, isolated, and incompletely
-decoded components remain construction geometry. For `arcorient=0`, profile
+decoded components do not form a profile loop. For `arcorient=0`, profile
 traversal reverses the analytic arc when it runs from the second `pointid` to
 the first.
 
@@ -4849,7 +4870,18 @@ omitted record with `creo/feature.deleted-record-omitted`.
 The three identifiers before the name and the two closing identifiers are
 compact integers. The repeated closing identifiers delimit the name entry and
 must equal its opening `own-ref-id`. The feature identifier joins the stored
-name to the corresponding independently identified model feature. Multiple names for one feature define a
+name to the corresponding independently identified model feature. The
+`f7 <class>` value varies with the schema stream.
+
+A reference list of one feature opens as
+`<feature-id> f6 [f7 <class>] f8 <count> f7 <array-class> fb e3 f7 <array-class + 1>`.
+Its entries have the name-entry layout above, without the `f7` header after the
+first entry. One attribute byte follows an entry, and `f8 <count> <ids>` can
+follow that byte. An entry of reference type `3` with such an array names a
+curve chain: the feature identifier and name of a sketch, and the identifiers of
+its curves. The entry does not state the role of the chain.
+
+Multiple names for one feature define a
 display name only when their bytes agree.
 
 The current-state record's root schema class selects the operation definition.
@@ -4907,6 +4939,20 @@ feature must select exactly one unlabeled instance. Definitions without this
 reciprocal unique join have no owner. They remain section definitions and
 retain their complete bounded body. Replay order does not define feature
 identity.
+
+One section can be stored as two instances with the same entity tables: that
+of a sketch feature and that of the feature `F` that uses the sketch. Both
+join `F`. The instance whose `gsec3d_ptr.sketch_plane` entity is `F + 2`, on
+the internal sketch datum of `F`, is then the section of `F`. When not exactly
+one of the joined instances is on that datum, none is owned. No field
+of the two instances states this choice: it is an assumption, reported with
+`creo/feature.section-owner-inferred`.
+
+A positional definition takes its table classes from the labelled section
+before it. A labelled `feat_defs_<id>` record that holds no `gsec2d_ptr`
+section and no table of a class, such as a placement template, does not
+replace that class. Such a record can stand between a labelled section and its
+positional instances.
 
 A section definition, labelled or replayed, that the joins above leave without
 an owner and whose placement record states a sketch-plane identifier is owned
@@ -5161,6 +5207,14 @@ and root schema class pair identifies one row; a later candidate with the
 same pair does not create a separate boundary. A feature identifier and
 row-shaped bytes inside an existing row do not create a boundary.
 
+A feature that the model-feature namespaces do not list, such as the internal
+sketch of another feature, has a row in the same stream. Its head also ends the
+row before it: after an `e3` compound close stand a nonzero feature identifier,
+two or more bytes, the first `e3` within fifteen bytes of the identifier, `f6`,
+a complete compact class of 911 or more, and `e1`. Such a row states no
+feature. It can hold a saved section and the labelled header of a geometry
+table.
+
 The root schema class dispatches the row to its operation-definition grammar.
 Class 916 is a subtractive section-sweep definition and class 917 is an
 additive section-sweep definition; their feature form and recipes discriminate linear
@@ -5259,6 +5313,31 @@ body for subsequent Boolean classification.
 
 In a class-916 or class-917 positional feature row, feature form `1` selects a
 linear section sweep and feature form `2` selects a rotational section sweep.
+Feature form `4` selects a trajectory sweep, when every row of the feature
+states that form and no linear or rotational recipe is stored. A linear or
+rotational recipe beside form `4` is a disagreement, and the operation stays
+native. Feature form `8` selects a blend, which stays native.
+
+The feature name record
+`f7 <record-ref> <feature-id> <schema-class> f6 <parent-id> <display-name> 00 f6 00 <recipe> 00`
+is a second witness of a trajectory sweep. The recipe name `featvarswp` states a
+trajectory sweep of either class. The record confirms the form only when every
+name record of the feature states that recipe under the class of the rows.
+Another recipe name, another class, or records that differ leave the operation
+native. A feature with no name record is read from the form alone and is
+reported with `creo/feature.sweep-blend-form-only`. A name record without a row
+of the feature does not state a feature.
+
+A trajectory sweep transfers as a sweep of one constant section. The constant
+section is assumed, not read: `featvarswp` does not distinguish it from a
+variable section (`DE-4495`), and every such sweep is reported with
+`creo/feature.sweep-section-constant-assumed`. Its path is inferred, with the
+loss `feature.sweep-path-inferred`, when its reference list holds one curve
+chain of another feature and exactly one section definition that the sweep does
+not own has the `gsec_ptr` name that the chain entry states. Otherwise the path
+is unread. A section entity of a trajectory sweep is a profile entity when a
+generated-table entry of the feature names it as source and resolves to a
+surface row of the feature.
 The rotational row's `param_choice_ptr` body begins after
 `83 df f6 e3` and stores the choices in the labelled prototype order. The
 `angle_choice` lane contains a termination-mode bit mask. For this lane,
@@ -6184,6 +6263,8 @@ class for following positional feature rows. A positional table begins
 use canonical reference-id encoding; `f6` is a null dimension identifier.
 Exactly `count` datum identifiers belong to the owning positional feature row.
 Table-class state does not cross an `AllFeatur` stream boundary.
+The named `dtm_id_tab` declares the class also when it stands in the row of a
+feature that the model-feature namespaces do not list.
 
 In `DEPDB_DATA`, section-level `dtm_id_tab` and `parent_table` records belong
 to the unique procedural recipe feature stored in the same section.
@@ -6483,8 +6564,9 @@ or sibling section records are not segment rows.
 
 In an instantiated positional definition, the `S2D<N>` name terminator is
 followed immediately by the unlabeled `segtab_ptr` array body. Its `f8` extent
-bounds the section-entry table. Its first declared entry is the inherited
-prototype closed by `f2 f7 <table-class> e2`; subsequent entries are replay
+bounds the section-entry table. Its first declared entry is the row in the
+prototype frame, or an inherited prototype where that frame holds no row. The
+frame closes with `f2 f7 <table-class> e2`; subsequent entries are replay
 rows. Decoded line, arc, and point rows are the entries with segment type `2`,
 `3`, and `5`. A positional replay row body begins with its optional `c1 00`
 type wrapper or its segment-type field and includes the terminal `e2` row
@@ -6602,6 +6684,16 @@ this unique complete frame when the placement header is absent. The search
 then starts at the definition boundary. A labelled section-location frame
 supplies the section location in preference to the unlabelled form.
 
+The labelled section-location record stores `local_sys`, an optional
+`entities_to_hide` array, and then the fields `rigid_data`, `p_dg_data`,
+`p_cosm_data` and `draft_setup_ptr`. A definition with a `07 NONAME 00`
+placement record can store the same record without labels: an `f7` class
+reference, the compact rotation body, optionally an `f7` class reference and
+entity identifiers, and four `e1`, one for each of the four fields that is
+null. The frame is read only when exactly one class reference after the
+`NONAME` header begins a compact rotation with an origin that is closed in this
+way, and no frame with the `e1 e3 e1 e3` close is read.
+
 A frame read from a definition that stores no `07 S2D<N> 00` or `07 NONAME 00`
 placement record states no sketch plane, plane flip or reference row. It is
 not a model-space section transform: the frame is not proven to lie in model
@@ -6620,7 +6712,7 @@ defines the section origin and axes. Coincident centers, nonparallel or
 oppositely directed cylinder axes, distance disagreement, or more than one
 rigid map leaves the frame unresolved.
 
-`order_table` entries are `ext_id`, `int_id`, and orientation-flag tuples. `ext_id` references a section entity and `int_id` is the section's internal ordering index. The declared count includes one structural prototype followed by exactly `count - 1` stored rows. Named tables encode the prototype as named `ext_id`, `int_id`, and `bitmask` fields; positional tables encode the same three fields positionally. One `ext_id` and `int_id` pair can occur on two stored rows that differ in `bitmask`; both rows count toward the declared count. A table that pairs one identifier with two partners, or states one row twice, is incomplete at that row. An incomplete table retains its complete row prefix but establishes no semantic joins. A semantic join requires that every row for the selected `ext_id` names one `int_id` and that every row for that `int_id` names the selected `ext_id`; conflicting keys do not select a first row. A class-200 feature-generated-table entry stores the same `ext_id` as its source identifier and stores the generated surface identifier as its leading entity identifier. This explicit equality joins line, arc, and spline section entities to their generated carriers; table position and family order do not define the join.
+`order_table` entries are `ext_id`, `int_id`, and orientation-flag tuples. `ext_id` references a section entity and `int_id` is the section's internal ordering index. The declared count is the number of entries: the first entry, in the prototype position, and `count - 1` rows after it. Named tables encode the prototype as named `ext_id`, `int_id`, and `bitmask` fields; positional tables encode the same three fields positionally. That first entry is a row of the table: it pairs an external and an internal identifier and takes part in joins like the rows after it. A first entry that lacks one of the three values states no pair. For example, a positional table that declares six entries stores `(4, 0, 2)` as its first entry, and the five rows after it pair external identifiers 5 to 9 with internal identifiers 1 to 5. One `ext_id` and `int_id` pair can occur on two stored rows that differ in `bitmask`; both rows count toward the declared count. A table that pairs one identifier with two partners, or states one row twice, is incomplete at that row. An incomplete table retains its complete row prefix but establishes no semantic joins. A semantic join requires that every row for the selected `ext_id` names one `int_id` and that every row for that `int_id` names the selected `ext_id`; conflicting keys do not select a first row. A class-200 feature-generated-table entry stores the same `ext_id` as its source identifier and stores the generated surface identifier as its leading entity identifier. This explicit equality joins line, arc, and spline section entities to their generated carriers; table position and family order do not define the join.
 
 A saved entity with a unique internal identifier takes the corresponding unique
 `order_table.ext_id` as its section-entity identity even when no `segtab` row
@@ -6654,6 +6746,10 @@ has the same directed axis parallel to the section normal, and stores the same
 positive finite length. The stored cylinder length takes precedence over
 unbound same-feature plane offsets. A missing length or disagreement in start
 plane, direction, or length leaves the extent unresolved.
+
+Another feature can shorten the side faces of a sweep. When the two ordered
+cap planes state an extent and the start cap lies on the section plane, that
+extent is read before the lengths of the arc cylinders.
 
 The complete set of same-feature generated planes and positional cylinders
 defines a blind linear sweep when every cylinder row transfers uniquely, has
@@ -6722,7 +6818,7 @@ A resolved `gsec3d` frame places every complete `var_arr` section point in model
 
 The placed section is the owning sweep feature's profile input. For `protextrude`, the resolved section normal is the model-space sweep direction. Each solved sketch entity references the model-space carrier produced from the same `segtab` row.
 
-`ent_tab` membership identifies solved trimmed section entities. `segtab` entities outside `ent_tab` are construction or envelope entities.
+`ent_tab` membership identifies solved trimmed section entities. It does not state the construction class, which the `segtab` type wrapper carries.
 
 The positional `ent_tab.chains` opener is `f8 <bucket_count> f7
 <table_class> fb e2`. Its first entry in a bucket repeats the entry class as
@@ -6747,7 +6843,10 @@ positional bodies in the first bucket. The `f4 04 f7 <table_class> e2` close
 ends that bucket. Bodies between these closes are entries of the first bucket.
 The named vertex entry stores its incident entity identifiers in `ent_ids` and
 its vertex identifier in `vertex_id`. Vertex identifier zero is an incidence
-identity.
+identity. A positional entry without an array count ends at a zero attribute
+byte, and vertex identifier zero is a zero byte before it. Two zero bytes after
+two entity identifiers are that identifier and the attribute byte. Two zero
+bytes after three or more values have two readings, so the entry is not read.
 
 `vert_tab` chains bind a solved trim-vertex identifier to its incident `segtab` external identifiers. This vertex namespace is the namespace used by `ent_tab.start_vtx` and `ent_tab.end_vtx`. A trim vertex with exactly two incident carriers can be solved as their intersection evaluated from `var_arr` or the joined saved-section geometry; its identifier differs from a `segtab` point identifier. A neutral sketch line uses its `ent_tab` start and end intersections, not the untrimmed carrier endpoints.
 Both intersections must lie on an independently solved line carrier. A neutral
@@ -6867,9 +6966,9 @@ by a named-record opener and is not dictionary index `e0`.
 
 A saved entity identifier is an `order_table.int_id`; joining through that row's `ext_id` binds its evaluated geometry to the corresponding `segtab` entity. A join requires a complete order table whose rows pair the internal and external identifiers one to one. The internal identifier must occur on exactly one saved entity before this join applies. Saved rows sharing an internal identifier remain independent construction entities identified by their row offsets. A saved line with two complete section-space XY endpoints supplies that entity's line geometry when its `var_arr` endpoints are relation-backed. The saved-entity and solved-`segtab` sets are one-to-one by entity family. After explicit `order_table` joins, exactly one unmatched saved entity and one unmatched solved entity of the same family bind as the unique remaining pair; multiple unmatched pairs remain unresolved.
 
-When both `segtab` and `order_table` declare an elided prototype, the saved
-record at the saved-result table origin is that prototype if a later saved row
-has the same internal identifier. The prototype does not participate in the
+In a positional replay of `segtab` with an `order_table`, the saved
+record at the saved-result table origin is a prototype copy if a later saved row
+has the same internal identifier. That record does not participate in the
 entity join. A table-origin row without a later same-identifier instance
 remains an ordinary saved entity.
 
@@ -6905,7 +7004,8 @@ axis generates a sphere and an offset circular section generates a torus.
 It is a profile entity when a class-200 entry with the same `ext_id` binds it to
 a same-feature generated plane or cylinder of the corresponding family. Without
 that generated-carrier binding, the evaluated geometry remains a construction
-entity and does not establish solved trim membership.
+entity and does not establish solved trim membership. For a trajectory sweep, a
+surface row of any family is such a carrier.
 A generated saved circle is a closed one-entity profile. Its traversal uses the
 stored increasing full-turn parameterization.
 Generated saved lines and arcs use their evaluated section-space endpoints as

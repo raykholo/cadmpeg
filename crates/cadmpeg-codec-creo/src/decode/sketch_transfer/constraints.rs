@@ -2221,6 +2221,7 @@ mod tests {
             declared_count: 1,
             has_prototype: false,
             entity_ref: None,
+            first_row: None,
             rows: vec![FeatureOrderRow {
                 internal_id: 7,
                 external_id: 42,
@@ -2243,6 +2244,7 @@ mod tests {
         definition.segments = Some(FeatureSegmentTable {
             declared_count: 1,
             has_elided_prototype: false,
+            positional: false,
             entity_ref: None,
             rows: [crate::feature::segment_rows::SegmentRow::Ordinary(
                 FeatureSegment {
@@ -2253,6 +2255,7 @@ mod tests {
                     vertical_horizontal: None,
                     radius_ref: None,
                     radius2_ref: None,
+                    construction: false,
                     external_id: 42,
                     body: vec![],
                     offset: 0,
@@ -2415,6 +2418,7 @@ mod tests {
             vertical_horizontal: None,
             radius_ref: Some(2),
             radius2_ref: None,
+            construction: false,
             external_id: 42,
             body: Vec::new(),
             offset: 40,
@@ -2431,6 +2435,7 @@ mod tests {
             segments: Some(crate::feature::definitions::FeatureSegmentTable {
                 declared_count: 1,
                 has_elided_prototype: false,
+                positional: false,
                 entity_ref: None,
                 rows: [crate::feature::segment_rows::SegmentRow::Ordinary(segment)]
                     .into_iter()
@@ -2484,6 +2489,7 @@ mod tests {
             segments: Some(crate::feature::definitions::FeatureSegmentTable {
                 declared_count: 1,
                 has_elided_prototype: false,
+                positional: false,
                 entity_ref: None,
                 rows: [crate::feature::segment_rows::SegmentRow::Ordinary(
                     crate::feature::definitions::FeatureSegment {
@@ -2494,6 +2500,7 @@ mod tests {
                         vertical_horizontal: None,
                         radius_ref: Some(0),
                         radius2_ref: None,
+                        construction: false,
                         external_id: 7,
                         body: Vec::new(),
                         offset: 0,

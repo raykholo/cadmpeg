@@ -323,6 +323,9 @@ pub(super) struct Section {
     pub(super) curves: Vec<SectionCurve>,
     /// The chains that bound the section's profiles.
     pub(super) profiles: Vec<Vec<SectionUse>>,
+    /// The point records whose construction class stays unstated, whatever the
+    /// curves that reference them say.
+    pub(super) unstated_points: std::collections::BTreeSet<String>,
     /// The relations the section's solver rows state, in the order of their
     /// tables.
     pub(super) relations: Vec<SectionRelation>,
@@ -376,6 +379,7 @@ pub(super) mod test_support {
                 .map(|stored| SectionCurve::read(stored, None).expect("unscaled curve"))
                 .collect(),
             profiles,
+            unstated_points: std::collections::BTreeSet::new(),
             relations: Vec::new(),
             native_ref: None,
         }

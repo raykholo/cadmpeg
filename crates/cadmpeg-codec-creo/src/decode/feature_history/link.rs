@@ -150,7 +150,7 @@ pub(in super::super) fn retained_table_circle_profile_source(
             definition
                 .order_table
                 .iter()
-                .flat_map(|order| order.rows.iter().map(|row| row.external_id)),
+                .flat_map(|order| order.stored_rows().map(|row| row.external_id)),
         )
         .collect::<BTreeSet<_>>();
     retained_table_circle_source(feature_id, &section_ids, tables, rows)
@@ -363,6 +363,32 @@ fn generated_profile_table_shape(table: &crate::feature::entity::FeatureEntityTa
             .iter()
             .all(|prior| prior.entity_id != entry.entity_id)
     })
+}
+
+/// Whether a trajectory sweep states a face generated from the section entity.
+/// Such a face can have any surface family, and one entity of a sweep generates
+/// one face per path curve.
+pub(in super::super) fn section_entity_generates_path_face(
+    feature_rows: &[crate::feature::rows::FeatureRow],
+    feature_id: Option<u32>,
+    source_entity_id: u32,
+    tables: &[crate::feature::entity::FeatureEntityTable],
+    rows: &[crate::surface::SurfaceRow],
+) -> bool {
+    let Some(feature_id) = feature_id else {
+        return false;
+    };
+    crate::feature::rows::unanimous_form(feature_rows, feature_id)
+        == Some(crate::feature::rows::TRAJECTORY_SWEEP_FORM)
+        && tables
+            .iter()
+            .filter(|table| table.feature_id == feature_id)
+            .flat_map(|table| &table.entries)
+            .any(|entry| {
+                entry.source_entity_id() == Some(source_entity_id)
+                    && crate::surface::unique_surface_row(rows, entry.entity_id)
+                        .is_some_and(|row| row.feature_id == feature_id)
+            })
 }
 
 pub(in super::super) fn section_generated_profile_surface_kinds(

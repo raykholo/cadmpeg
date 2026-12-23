@@ -91,6 +91,7 @@ fn saved_spline_definition() -> crate::feature::definitions::FeatureDefinition {
         segments: Some(crate::feature::definitions::FeatureSegmentTable {
             declared_count: 1,
             has_elided_prototype: false,
+            positional: false,
             entity_ref: None,
             rows: (vec![crate::feature::definitions::FeatureSegment {
                 kind: crate::feature::definitions::FeatureSegmentKind::Line([1, 2]),
@@ -100,6 +101,7 @@ fn saved_spline_definition() -> crate::feature::definitions::FeatureDefinition {
                 vertical_horizontal: None,
                 radius_ref: None,
                 radius2_ref: None,
+                construction: false,
                 external_id: 99,
                 body: Vec::new(),
                 offset: 0,
@@ -115,6 +117,7 @@ fn saved_spline_definition() -> crate::feature::definitions::FeatureDefinition {
             declared_count: 1,
             has_prototype: false,
             entity_ref: None,
+            first_row: None,
             rows: vec![crate::feature::definitions::FeatureOrderRow {
                 external_id: 7,
                 internal_id: 1,

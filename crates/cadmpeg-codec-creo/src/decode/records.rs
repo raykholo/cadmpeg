@@ -3563,7 +3563,7 @@ pub(super) fn sketch_records<'a>(
             order_rows: definition
                 .order_table
                 .iter()
-                .flat_map(|table| &table.rows)
+                .flat_map(crate::feature::definitions::FeatureOrderTable::stored_rows)
                 .map(|row| CreoSketchOrderRow {
                     external_id: row.external_id,
                     internal_id: row.internal_id,

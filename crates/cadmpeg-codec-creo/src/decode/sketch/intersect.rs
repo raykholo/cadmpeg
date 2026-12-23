@@ -707,6 +707,7 @@ mod tests {
             vertical_horizontal: None,
             radius_ref: None,
             radius2_ref: None,
+            construction: false,
             external_id,
             body: Vec::new(),
             offset: 0,
@@ -723,6 +724,7 @@ mod tests {
             segments: Some(crate::feature::definitions::FeatureSegmentTable {
                 declared_count: 2,
                 has_elided_prototype: false,
+                positional: false,
                 entity_ref: None,
                 rows: (vec![segment(42, [1, 2]), segment(43, [3, 4])])
                     .into_iter()
@@ -831,6 +833,7 @@ mod tests {
             vertical_horizontal: Some(1),
             radius_ref: None,
             radius2_ref: None,
+            construction: false,
             external_id: 10,
             body: Vec::new(),
             offset: 0,
@@ -847,6 +850,7 @@ mod tests {
             segments: Some(crate::feature::definitions::FeatureSegmentTable {
                 declared_count: 2,
                 has_elided_prototype: false,
+                positional: false,
                 entity_ref: None,
                 rows: (vec![segment.clone()])
                     .into_iter()

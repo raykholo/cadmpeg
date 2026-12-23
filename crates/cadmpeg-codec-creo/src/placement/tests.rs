@@ -760,18 +760,11 @@ fn resolves_oblique_reference_from_an_earlier_extruded_line() {
         segments: Some(FeatureSegmentTable {
             declared_count: 1,
             has_elided_prototype: false,
+            positional: false,
             entity_ref: None,
             rows: (vec![FeatureSegment {
-                kind: FeatureSegmentKind::Line([8, 9]),
-                directions: [None; 3],
-                center_id: None,
-                arc_orientation: None,
-                vertical_horizontal: None,
-                radius_ref: None,
-                radius2_ref: None,
-                external_id: 43,
-                body: Vec::new(),
                 offset: 20,
+                ..section_segment(FeatureSegmentKind::Line([8, 9]), 43)
             }])
             .into_iter()
             .map(crate::feature::segment_rows::SegmentRow::Ordinary)
@@ -1168,19 +1161,27 @@ fn resolves_generated_plane_from_contextually_unambiguous_envelope_axis() {
     assert_eq!(transforms[0].normal(), [0.0, 0.0, 1.0]);
 }
 
-#[test]
-fn resolves_section_frame_from_two_generated_arc_cylinders() {
-    let segment = |external_id, center_id| FeatureSegment {
-        kind: FeatureSegmentKind::Arc([0; 2]),
+fn section_segment(kind: FeatureSegmentKind, external_id: u32) -> FeatureSegment {
+    FeatureSegment {
+        kind,
         directions: [None; 3],
-        center_id: Some(center_id),
+        center_id: None,
         arc_orientation: None,
         vertical_horizontal: None,
         radius_ref: None,
         radius2_ref: None,
+        construction: false,
         external_id,
         body: Vec::new(),
         offset: usize::try_from(external_id).expect("fixture index fits usize"),
+    }
+}
+
+#[test]
+fn resolves_section_frame_from_two_generated_arc_cylinders() {
+    let segment = |external_id, center_id| FeatureSegment {
+        center_id: Some(center_id),
+        ..section_segment(FeatureSegmentKind::Arc([0; 2]), external_id)
     };
     let definition = FeatureDefinition {
         identity: crate::feature::definitions::DefinitionIdentity::Parsed {
@@ -1214,6 +1215,7 @@ fn resolves_section_frame_from_two_generated_arc_cylinders() {
         segments: Some(FeatureSegmentTable {
             declared_count: 2,
             has_elided_prototype: false,
+            positional: false,
             entity_ref: None,
             rows: (vec![segment(252, 1), segment(255, 2)])
                 .into_iter()
@@ -1379,18 +1381,8 @@ fn resolves_section_frame_from_two_generated_arc_cylinders() {
 
 #[test]
 fn resolves_section_frame_from_complete_generated_planar_prism() {
-    let line = |external_id, point_ids| FeatureSegment {
-        kind: FeatureSegmentKind::Line(point_ids),
-        directions: [None; 3],
-        center_id: None,
-        arc_orientation: None,
-        vertical_horizontal: None,
-        radius_ref: None,
-        radius2_ref: None,
-        external_id,
-        body: Vec::new(),
-        offset: usize::try_from(external_id).expect("fixture index fits usize"),
-    };
+    let line =
+        |external_id, point_ids| section_segment(FeatureSegmentKind::Line(point_ids), external_id);
     let definition = FeatureDefinition {
         identity: crate::feature::definitions::DefinitionIdentity::Parsed {
             schema_id: std::num::NonZeroU32::new(917),
@@ -1433,6 +1425,7 @@ fn resolves_section_frame_from_complete_generated_planar_prism() {
         segments: Some(FeatureSegmentTable {
             declared_count: 4,
             has_elided_prototype: false,
+            positional: false,
             entity_ref: None,
             rows: (vec![
                 line(4, [1, 2]),
