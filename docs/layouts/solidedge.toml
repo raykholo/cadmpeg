@@ -6963,7 +6963,7 @@ kind = "byte"
 parsed_by = "crates/cadmpeg-codec-solidedge/src/body_records.rs"
 section = "12.3"
 anchor = "starts with this header"
-size = 8
+size = 4
 
 [[record.field]]
 name = "flags"
@@ -6991,23 +6991,30 @@ anchor = "| 2 | `u8` kind: `1` design body, `2` construction body |"
 name = "marker"
 offset = 3
 type = "u8"
-value = 0x84
 source = "spec"
-anchor = "| 3 | `u8` `0x84` |"
+anchor = "| 3 | `u8` marker |"
+
+[[record]]
+name = "part_owner_body_form"
+kind = "byte"
+parsed_by = "crates/cadmpeg-codec-solidedge/src/body_records.rs"
+section = "12.3"
+anchor = "a `u32` record form follows the header"
+size = 4
 
 [[record.field]]
 name = "form"
-offset = 4
+offset = 0
 type = "u32"
 source = "spec"
-anchor = "| 4 | `u32` record form |"
+anchor = "a `u32` record form follows the header"
 
 [[record]]
 name = "part_owner_body_zeros"
 kind = "byte"
 parsed_by = "crates/cadmpeg-codec-solidedge/src/body_records.rs"
 section = "12.3"
-anchor = "8 zero bytes follow the header"
+anchor = "8 zero bytes follow the form"
 size = 8
 
 [[record.field]]
@@ -7015,7 +7022,7 @@ name = "zeros"
 offset = 0
 type = "bytes[8]"
 source = "spec"
-anchor = "8 zero bytes follow the header"
+anchor = "8 zero bytes follow the form"
 
 [[record]]
 name = "part_owner_body_tail"
@@ -7023,7 +7030,7 @@ kind = "byte"
 parsed_by = "crates/cadmpeg-codec-solidedge/src/body_records.rs"
 section = "12.3"
 anchor = "The record tail follows"
-size = 17
+size = 9
 
 [[record.field]]
 name = "body_id"
@@ -7040,23 +7047,8 @@ source = "spec"
 anchor = "| 4 | `u32` style: `0`, or bit 31 set and the style index in the low bits |"
 
 [[record.field]]
-name = "one"
+name = "creator_form"
 offset = 8
 type = "u8"
-value = 1
 source = "spec"
-anchor = "| 8 | `u8` `1` |"
-
-[[record.field]]
-name = "feature"
-offset = 9
-type = "u32"
-source = "spec"
-anchor = "| 9 | `u32` identifier of the feature object |"
-
-[[record.field]]
-name = "feature_count"
-offset = 13
-type = "u32"
-source = "spec"
-anchor = "| 13 | `u32` feature count `m` |"
+anchor = "| 8 | `u8` creator form |"

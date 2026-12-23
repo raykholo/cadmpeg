@@ -1281,9 +1281,8 @@ pub(crate) fn project<'a>(
         status: EvaluationStatus::Current,
         native_ref: None,
     });
-    let unstated = current
-        .is_none()
-        .then_some(cadmpeg_ir::topology::Unstated::Members);
+    let has_current = current.is_some();
+    let unstated = (!has_current).then_some(cadmpeg_ir::topology::Unstated::Members);
     let container = Container::Ordered {
         id: id.clone(),
         name: None,
@@ -1338,6 +1337,17 @@ pub(crate) fn project<'a>(
     crate::extents::create_first_body(&listed, ir);
     crate::dressup::project(&cluster, &types, &listed, ir, losses);
     crate::construction_features::project(&cluster, &types, &listed, ir, losses);
+    let records = crate::body_records::body_records(&cluster, &types).unwrap_or_default();
+    crate::construction_features::state_result_bodies(
+        &listed,
+        &records.construction,
+        &crate::construction_features::SavedBodies {
+            keys: has_current.then_some(&stored.keys),
+            at_end: targets_at_end,
+        },
+        ir,
+        losses,
+    );
     crate::reference_planes::project(&cluster, &types, &listed, ir, losses);
     crate::scale::project(&cluster, &types, &listed, &stored.keys, ir, losses);
     crate::patterns::project(&cluster, &types, &listed, ir, losses);
@@ -1349,8 +1359,7 @@ pub(crate) fn project<'a>(
             DesignEntries::Unproved => false,
         };
         if one_design_body {
-            let record = crate::body_records::sole_design_body(&cluster, &types);
-            crate::body_targets::project(&listed, record.as_ref(), ir, losses);
+            crate::body_targets::project(&listed, records.sole_design(), ir, losses);
         }
     }
     let pending = ir

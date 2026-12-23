@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 //! Construction surface operations.
 
+use crate::body_records::ConstructionBody;
 use crate::extents::{measure_slot, named, slot, MM_PER_M};
 use crate::features::{feature_id, Kind, Listed};
 use crate::layout::construction_offset_slots;
@@ -9,13 +10,28 @@ use crate::psm::{Cluster, Object, TypeTable};
 use cadmpeg_core::decode::View;
 use cadmpeg_ir::design::dimension::Dimension;
 use cadmpeg_ir::design::feature::FeatureOperation;
+use cadmpeg_ir::design::names::{CodecName, NativeName, NativeNameValue};
 use cadmpeg_ir::design::ops::dressup::{Offset, OffsetResult, OffsetSet};
-use cadmpeg_ir::design::options::SheetOutput;
-use cadmpeg_ir::design::selection::NativeSelections;
+use cadmpeg_ir::design::options::{NativeOption, SheetOutput};
+use cadmpeg_ir::design::refs::EntityRef;
+use cadmpeg_ir::design::selection::{
+    Anchor, Members, NativeSelections, PickTarget, Picked, Picks, Selection,
+};
 use cadmpeg_ir::document::CadIr;
+use cadmpeg_ir::ids::BodyId;
 use cadmpeg_ir::report::loss::LossNote;
 use cadmpeg_ir::scalar::Length;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
+
+/// The native option of an offset that states the bodies it made.
+const RESULT_BODY: &str = "result_body";
+
+/// The listed construction objects.
+fn constructions(listed: &[Listed]) -> impl Iterator<Item = &Listed> {
+    listed.iter().filter(
+        |entry| matches!(&entry.kind, Kind::Other(class) if class == "CLSID_JMConstruction"),
+    )
+}
 
 fn function_end(bytes: &[u8]) -> Option<usize> {
     let name = b"JMOffsetSurfaceAssocFunc\0";
@@ -90,9 +106,7 @@ pub(crate) fn project(
     ir: &mut CadIr,
     losses: &mut Vec<LossNote>,
 ) {
-    for entry in listed.iter().filter(
-        |entry| matches!(&entry.kind, Kind::Other(class) if class == "CLSID_JMConstruction"),
-    ) {
+    for entry in constructions(listed) {
         let Some(object) = cluster.object(entry.object) else {
             continue;
         };
@@ -119,6 +133,109 @@ pub(crate) fn project(
             }
         }
         losses.push(SolidEdgeLossCode::FeatureConstructionOffsetAssumed.note(format!("feature object {:#x}: the counted offset-surface function is read as a copy offset; the dimension is read along the selected surface normals; face membership and output closure are not resolved", entry.object)));
+    }
+}
+
+/// The saved bodies that a body identifier can name.
+pub(crate) struct SavedBodies<'a> {
+    /// The bodies by identifier. `None` where the document states no current
+    /// state that holds them.
+    pub(crate) keys: Option<&'a BTreeMap<u32, BodyId>>,
+    /// Whether the saved bodies are the state after the last listed feature.
+    pub(crate) at_end: bool,
+}
+
+/// The bodies that the construction `object` made: the bodies whose records
+/// name it as their creator, and those whose records name their creator by
+/// text and list it alone (§12.3).
+fn result_bodies(object: u32, records: &[ConstructionBody]) -> BTreeSet<u32> {
+    records
+        .iter()
+        .filter(|record| {
+            record.creator.map_or_else(
+                || record.features.len() == 1 && record.features.contains(&object),
+                |creator| creator == object,
+            )
+        })
+        .map(|record| record.body)
+        .collect()
+}
+
+fn body_pick(body: u32, saved: &SavedBodies<'_>) -> Picked {
+    Picked {
+        target: PickTarget::Native { within: None },
+        context: None,
+        native: Some(NativeName {
+            codec: cadmpeg_ir::codec_id!("solidedge"),
+            value: NativeNameValue::Integers(vec![i64::from(body)]),
+        }),
+        domain: None,
+        witness: None,
+        resolved: saved
+            .keys
+            .and_then(|keys| keys.get(&body))
+            .map(|id| vec![EntityRef::Body(id.clone())]),
+        resolution: None,
+    }
+}
+
+/// State the bodies that each offset made, from the construction body records.
+pub(crate) fn state_result_bodies(
+    listed: &[Listed],
+    records: &[ConstructionBody],
+    saved: &SavedBodies<'_>,
+    ir: &mut CadIr,
+    losses: &mut Vec<LossNote>,
+) {
+    for entry in constructions(listed).filter(|entry| entry.suppressed != Some(true)) {
+        let Some(FeatureOperation::Offset(offset)) = ir
+            .design
+            .features
+            .iter_mut()
+            .find(|feature| feature.id == feature_id(entry.object))
+            .map(|feature| &mut feature.definition.operation)
+        else {
+            continue;
+        };
+        for record in records.iter().filter(|record| {
+            record.creator.is_none()
+                && record.features.len() > 1
+                && record.features.contains(&entry.object)
+        }) {
+            losses.push(SolidEdgeLossCode::FeatureResultBodyUnread.note(format!(
+                "feature object {:#x}: the record of construction body {} names its creator by \
+                 text and lists several features; the body is not stated as a result",
+                entry.object, record.body
+            )));
+        }
+        let picks: Vec<_> = result_bodies(entry.object, records)
+            .into_iter()
+            .map(|body| body_pick(body, saved))
+            .collect();
+        if picks.is_empty() {
+            continue;
+        }
+        let missing = picks.iter().filter(|pick| pick.resolved.is_none()).count();
+        if saved.at_end && saved.keys.is_some() && missing > 0 {
+            losses.push(SolidEdgeLossCode::FeatureResultBodyUnread.note(format!(
+                "feature object {:#x}: {missing} result body identifier(s) name no saved body",
+                entry.object
+            )));
+        }
+        let (Some(name), Ok(members)) = (
+            CodecName::new(&cadmpeg_ir::codec_id!("solidedge"), RESULT_BODY),
+            Members::new(picks),
+        ) else {
+            continue;
+        };
+        offset.native_options.insert(
+            name,
+            NativeOption::Selection(Selection {
+                at: Anchor::Current,
+                picks: Picks::Named(members),
+                native: None,
+            }),
+        );
     }
 }
 
@@ -195,6 +312,28 @@ mod tests {
             assert!(offset.sets[0].faces.native.is_some());
         }
     }
+    #[test]
+    fn a_construction_takes_the_bodies_whose_records_name_it() {
+        let record = |body, creator, features: &[u32]| ConstructionBody {
+            body,
+            creator,
+            features: features.iter().copied().collect(),
+        };
+        let records = [
+            record(1, Some(20), &[20, 23]),
+            record(2, None, &[21]),
+            record(3, Some(22), &[20, 22]),
+            record(4, None, &[21, 24]),
+            record(5, Some(20), &[20]),
+        ];
+        let bodies = |object| result_bodies(object, &records);
+        assert_eq!(bodies(20), [1, 5].into());
+        assert_eq!(bodies(21), [2].into());
+        assert_eq!(bodies(22), [3].into());
+        assert!(bodies(23).is_empty());
+        assert!(bodies(24).is_empty());
+    }
+
     #[test]
     fn offset_rejects_wrong_classes_and_truncated_slots() {
         for (target, wrong) in [(1, 2), (2, 1), (3, 1)] {

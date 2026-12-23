@@ -2203,18 +2203,28 @@ pub(crate) mod part_owner_body_count {
 
 /// Byte offsets for the `part_owner_body_record` record.
 ///
-/// Spec §12.3. Record length 8 B.
+/// Spec §12.3. Record length 4 B.
 pub(crate) mod part_owner_body_record {
     /// Record length in bytes. Spec §12.3.
-    pub(crate) const LEN: usize = 8;
+    pub(crate) const LEN: usize = 4;
+    /// Offset of `zero` (`u8`). Spec §12.3.
+    pub(crate) const ZERO: usize = 1;
+    /// Stated value of `zero` (`u8`). Spec §12.3.
+    pub(crate) const ZERO_VALUE: u8 = 0;
     /// Offset of `kind` (`u8`). Spec §12.3.
     pub(crate) const KIND: usize = 2;
     /// Offset of `marker` (`u8`). Spec §12.3.
     pub(crate) const MARKER: usize = 3;
-    /// Stated value of `marker` (`u8`). Spec §12.3.
-    pub(crate) const MARKER_VALUE: u8 = 132;
+}
+
+/// Byte offsets for the `part_owner_body_form` record.
+///
+/// Spec §12.3. Record length 4 B.
+pub(crate) mod part_owner_body_form {
+    /// Record length in bytes. Spec §12.3.
+    pub(crate) const LEN: usize = 4;
     /// Offset of `form` (`u32`, little-endian). Spec §12.3.
-    pub(crate) const FORM: usize = 4;
+    pub(crate) const FORM: usize = 0;
 }
 
 /// Byte offsets for the `part_owner_body_zeros` record.
@@ -2227,16 +2237,12 @@ pub(crate) mod part_owner_body_zeros {
 
 /// Byte offsets for the `part_owner_body_tail` record.
 ///
-/// Spec §12.3. Record length 17 B.
+/// Spec §12.3. Record length 9 B.
 pub(crate) mod part_owner_body_tail {
     /// Record length in bytes. Spec §12.3.
-    pub(crate) const LEN: usize = 17;
-    /// Offset of `one` (`u8`). Spec §12.3.
-    pub(crate) const ONE: usize = 8;
-    /// Stated value of `one` (`u8`). Spec §12.3.
-    pub(crate) const ONE_VALUE: u8 = 1;
-    /// Offset of `feature` (`u32`, little-endian). Spec §12.3.
-    pub(crate) const FEATURE: usize = 9;
-    /// Offset of `feature_count` (`u32`, little-endian). Spec §12.3.
-    pub(crate) const FEATURE_COUNT: usize = 13;
+    pub(crate) const LEN: usize = 9;
+    /// Offset of `body_id` (`u32`, little-endian). Spec §12.3.
+    pub(crate) const BODY_ID: usize = 0;
+    /// Offset of `creator_form` (`u8`). Spec §12.3.
+    pub(crate) const CREATOR_FORM: usize = 8;
 }

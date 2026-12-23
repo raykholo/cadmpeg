@@ -115,7 +115,7 @@ fn the_sole_body_record_states_the_target_of_a_listed_cut_between_patterns() {
         entry(3, Kind::Group),
     ];
     let record = |creator, features: &[u32]| DesignBody {
-        creator,
+        creator: Some(creator),
         features: features.iter().copied().collect(),
     };
     let created_by = |name: &str| {
@@ -135,6 +135,14 @@ fn the_sole_body_record_states_the_target_of_a_listed_cut_between_patterns() {
         ),
         (Some(record(1, &[0, 2])), tab, false),
         (Some(record(0, &[0, 2])), second_tab, false),
+        (
+            Some(DesignBody {
+                creator: None,
+                ..record(0, &[0, 2])
+            }),
+            listed.to_vec(),
+            false,
+        ),
         (None, listed.to_vec(), false),
         (Some(record(0, &[0])), listed.to_vec(), false),
         (Some(record(1, &[0, 2])), listed.to_vec(), false),

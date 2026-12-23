@@ -102,6 +102,7 @@ pub(crate) enum SolidEdgeLossCode {
     FeaturePatternUnread,
     FeatureConstructionOffsetAssumed,
     FeatureConstructionOffsetUnread,
+    FeatureResultBodyUnread,
     FeatureMirrorLayoutAssumed,
     FamilyMemberUnread,
     FamilyReplacementAssumed,
@@ -470,6 +471,9 @@ impl SolidEdgeLossCode {
                 "feature.construction-offset-unread",
                 LossTaxonomy::RecordNotTyped,
             ),
+            Self::FeatureResultBodyUnread => {
+                ("feature.result-body-unread", LossTaxonomy::RecordNotTyped)
+            }
             Self::FeaturePatternUnread => ("feature.pattern-unread", LossTaxonomy::RecordNotTyped),
             Self::FeaturePatternSenseUnread => {
                 ("feature.pattern-sense-unread", LossTaxonomy::RecordNotTyped)

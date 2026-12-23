@@ -69,7 +69,7 @@ pub(crate) fn project(
 /// body, and no listed feature has an unread effect on bodies.
 fn holds_one_body(listed: &[Listed], record: &DesignBody) -> bool {
     effects_after_first(listed).is_some_and(|(first, effects)| {
-        listed[first].object == record.creator && !effects.contains(&BodyEffect::Unknown)
+        record.creator == Some(listed[first].object) && !effects.contains(&BodyEffect::Unknown)
     })
 }
 

@@ -2021,6 +2021,17 @@ the operation as a copy offset. This reading charges
 `feature.construction-offset-assumed`: face membership, direction selection
 and output closure remain unresolved.
 
+The bodies that an offset made are the construction bodies whose records
+(§12.3) name the offset object as their creator. A record of the creator form 2
+names no creator object; the one construction object that its feature list holds
+made its body. The decoder states these bodies on an offset that is not known
+to be suppressed, in the native option `result_body`: each by its body
+identifier, and by the saved body of that identifier (§12.1) when the document
+states a current position. The decoder charges `feature.result-body-unread` when
+the timeline ends after its last feature and an identifier names no saved body.
+It charges the same code and does not state the body when a record of the
+creator form 2 lists the offset and other features.
+
 ### 12.2 Body entries of PartsLiteData
 
 The root stream `PartsLiteData` holds entries. An entry starts with the ASCII
@@ -2108,30 +2119,54 @@ object. The last block is the GUID `{92DD9660-37B4-11CE-AB4F-08003601C6EB}`. The
 record starts at offset `E + 16N + 403`. The records follow one another; the
 `u32` value 15 follows the last record.
 
-A record whose byte 3 is `0x84` starts with this header. All integers are
-little-endian.
+A record starts with this header. All integers are little-endian.
 
 | Offset | Field |
 | ---: | --- |
 | 0 | `u8` flags: bit `0x01` set while the body is displayed |
 | 1 | `u8` `0` |
 | 2 | `u8` kind: `1` design body, `2` construction body |
-| 3 | `u8` `0x84` |
-| 4 | `u32` record form |
+| 3 | `u8` marker |
 
-When bit 31 of the record form is set, 8 zero bytes follow the header. When it
-is clear, they are absent. The record tail follows. Offsets count from the
-start of the tail.
+The marker is `0x04`, `0x84`, `0x86` or `0x9c`. The decoder does not read the
+records of an object that has another marker. When bit `0x80` of the marker is
+set, a `u32` record form follows the header. When bit 31 of the record form is
+also set, 8 zero bytes follow the form. The record tail follows. Offsets count
+from the start of the tail.
 
 | Offset | Field |
 | ---: | --- |
 | 0 | `u32` body identifier |
 | 4 | `u32` style: `0`, or bit 31 set and the style index in the low bits |
-| 8 | `u8` `1` |
-| 9 | `u32` identifier of the feature object |
-| 13 | `u32` feature count `m` |
-| 17 | `m` `u32` feature object identifiers |
-| 17 + 4m | `u32` tail value `x` |
+| 8 | `u8` creator form |
+
+These fields follow the creator form, in this order:
+
+| Field | Present |
+| --- | --- |
+| `u32` identifier of the feature object | creator form 1 |
+| `u32` byte count and ASCII text | creator form 2 |
+| `u32` count and `u32` body identifiers | marker `0x86` |
+| `u32` feature count `m` and `m` `u32` feature object identifiers | always |
+| `u32` byte count and ASCII text | marker `0x9c` |
+| `u32` tail value `x` | marker bit `0x80` |
+| `u32` count and `u32` feature object identifiers | marker `0x86` |
+| `u32` count and `u32` body identifiers | marker `0x86` |
+
+A record with marker `0x86` has bit `0x0400` of the record form set. It is the
+body that a multi-body Boolean feature changed. Its additional lists name that
+feature and the other bodies. The decoder does not read the records of an object
+when a record with marker `0x86` has bit `0x0400` clear or bit 0 set, or when a
+record with another marker has bit `0x0400` set.
+
+A record of kind 2 with marker `0x9c` is a construction body that a construction
+object made, as an offset surface or a mirror does. Its list names the
+`CLSID_JMConstruction` object. A record of kind 1 with marker `0x9c` is a design
+body that a part copy made. Its list names the part copy feature (§6.6).
+
+The creator form 2 occurs in records of both kinds and with other markers. The
+decoder does not interpret its text. The record then states the features of the
+body but not the feature object that created it.
 
 The feature object identifiers name the features of the body. In a document
 with one design body, the list of that body holds its protrusions, cutouts,
@@ -2140,8 +2175,9 @@ holes, rounds and chamfers. It does not hold a `CLSID_JMGroup` object.
 The low byte of the record form is `0x0c` for the first design body and for a
 closed construction body, `0x0d` for a design body added after the first,
 `0x14` for an open construction body, and `0x10` for the record of the base
-coordinate system. When bit 0 of the record form is clear, `x` is 1 and the
-record ends. When it is set, `x` is the length of the body name, and `x`
+coordinate system. When bit 0 of the record form is clear, `x` is 1, but a
+record with marker `0x9c` can hold another value. The decoder does not interpret
+this value. When bit 0 is set, `x` is the length of the body name, and `x`
 UTF-16LE code units without a NUL follow, then a `u32` body ordinal.
 
 Bit `0x20` of the flags byte is set in the first record of a document with
