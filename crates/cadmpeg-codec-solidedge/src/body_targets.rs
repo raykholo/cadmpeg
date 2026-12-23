@@ -112,6 +112,7 @@ fn creates_body(entry: &Listed) -> bool {
                 | "JMLoftedProtrusionFunction"
                 | "JMBaseTabFunction"
                 | "JMBaseContourFlangeFunction"
+                | crate::sketches::LOFTED_FLANGE_FUNCTION
         ))
 }
 

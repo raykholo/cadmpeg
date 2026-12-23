@@ -27,7 +27,7 @@ use crate::layout::contour_slots;
 use crate::loss::SolidEdgeLossCode;
 use crate::psm::{Cluster, TypeTable};
 
-mod side;
+pub(super) mod side;
 
 /// The function of a base contour flange.
 const FUNCTION: &str = "JMBaseContourFlangeFunction";

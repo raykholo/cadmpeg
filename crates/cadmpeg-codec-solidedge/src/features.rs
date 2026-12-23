@@ -913,6 +913,7 @@ fn function_family(function: &str) -> Option<OperationFamily> {
         | "JMFlangeFunction"
         | "JMMultiFlangeFunction"
         | "JMBaseContourFlangeFunction"
+        | crate::sketches::LOFTED_FLANGE_FUNCTION
         | "JMHemAssocFunction"
         | "JMUnfoldFunction"
         | "JMRefoldFunction" => OperationFamily::SheetMetal,
@@ -1645,6 +1646,7 @@ pub(crate) fn project<'a>(
     crate::sheet_metal::flange::project(&cluster, &types, &listed, ir, losses);
     crate::sheet_metal::hem::project(&cluster, &types, &listed, ir, losses);
     crate::sheet_metal::contour::project(&cluster, &types, &listed, ir, losses);
+    crate::sheet_metal::lofted::project(&cluster, &types, &listed, ir, losses);
     crate::sheet_metal::unfold::project(&cluster, &types, &listed, ir, losses);
     crate::sheet_metal::corner::project(&cluster, &types, &listed, ir, losses);
     crate::lofts::project(&cluster, &types, &listed, ir, losses);

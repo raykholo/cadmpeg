@@ -143,6 +143,9 @@ pub(crate) enum SolidEdgeLossCode {
     SheetMetalHemFieldUnread,
     SheetMetalContourFlangeUnread,
     SheetMetalContourThicknessAssumed,
+    SheetMetalLoftedFlangeUnread,
+    SheetMetalLoftedFlangeAssumed,
+    SheetMetalLoftedFlangeNotTransferred,
     SheetMetalBendOperandUnread,
     SheetMetalCornerFieldUnread,
     AssemblyRelationUnread,
@@ -622,6 +625,18 @@ impl SolidEdgeLossCode {
             Self::SheetMetalContourThicknessAssumed => (
                 "sheet-metal.contour-thickness-assumed",
                 LossTaxonomy::DecodeDiagnostic,
+            ),
+            Self::SheetMetalLoftedFlangeUnread => (
+                "sheet-metal.lofted-flange-unread",
+                LossTaxonomy::RecordNotTyped,
+            ),
+            Self::SheetMetalLoftedFlangeAssumed => (
+                "sheet-metal.lofted-flange-assumed",
+                LossTaxonomy::DecodeDiagnostic,
+            ),
+            Self::SheetMetalLoftedFlangeNotTransferred => (
+                "sheet-metal.lofted-flange-not-transferred",
+                LossTaxonomy::RecordNotTyped,
             ),
             Self::SheetMetalContourFlangeUnread => (
                 "sheet-metal.contour-flange-unread",

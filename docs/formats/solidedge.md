@@ -493,6 +493,7 @@ byte. The function names are:
 | `JMBaseTabFunction` | sheet-metal base tab |
 | `JMFlangeFunction` | sheet-metal flange |
 | `JMMultiFlangeFunction` | sheet-metal flange |
+| `JMLoftedFlangeAssocFunc` | sheet-metal lofted flange |
 | `JMBodyStateToggleAssocFunction` | conversion of a construction body to a design body |
 
 A `CLSID_JMGroup` feature is a mirror copy or a pattern.
@@ -3495,3 +3496,47 @@ as native options. Each one that does not read adds
 `sheet-metal.corner-field-unread`.
 
 Lengths are metres.
+
+### 15.8 Lofted flange
+
+A `CLSID_JMPart` feature with function `JMLoftedFlangeAssocFunc` stores its
+open section profiles in loft order, in the section list form of a lofted
+protrusion (§5.3). The section count `n` is the `u32` 64 bytes after the end of
+the function name, and the first profile identifier is 72 bytes after it. A
+list with one vertex map identifier follows the sections, as in a lofted
+protrusion. The feature stores these object identifiers after the end of its
+function name:
+
+| Bytes after the name | Object |
+| ---: | --- |
+| 112 + 20·`n` | `Double Value Object`, read as the sheet thickness |
+| 140 + 20·`n` | `Double Value Object`, read as the thickness side |
+| 168 + 20·`n` | `Double Value Object`, read as the inside bend radius |
+| 196 + 20·`n` | `Double Value Object`, read as the neutral factor |
+| 224 + 20·`n` | `Double Value Object`, read as the option code |
+
+Lengths are metres.
+
+The decoder states a loft through the section sketches with a thin wall. The
+wall has the thickness on one side of the profiles. Its corners are round with
+the inside bend radius on the concave side, and with the sum of the radius and
+the thickness on the convex side. The reading of
+the five slots is an assumption (DR-4390). The decoder also assumes that the
+section profiles lie on one surface of the sheet, and that side `1` is the left and side `2` the right of the walk of each
+section profile, which starts as the walk of a base contour flange does
+(§15.5). It charges `sheet-metal.lofted-flange-assumed` for these readings.
+
+The side is relative to the first curve of each section sketch. When these
+curves give different sides, the decoder states no side. When a section is not
+one open chain of lines, the bend radius stays the native option
+`solidedge:inside_bend_radius` and the corners are not stated. These cases, and
+a slot other than the thickness that does not read, mark the feature members
+unstated and charge `sheet-metal.lofted-flange-unread`.
+
+A feature with fewer than two sections that are stated sketches, or without a
+positive thickness, stays unresolved with `sheet-metal.lofted-flange-unread`.
+
+A loft has no field for the neutral factor and the option code. They are the
+native options `solidedge:neutral_factor` and
+`solidedge:lofted_flange_option_code`, and the decoder charges
+`sheet-metal.lofted-flange-not-transferred`.

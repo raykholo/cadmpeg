@@ -97,7 +97,7 @@ fn walk(curves: &[[Point; 2]], target: usize) -> Result<Walk, String> {
 /// The side of the first curve of the sketch of `profile` on which the
 /// thickness lies, and the assumption that gives the start of the walk.
 /// `left` states that the thickness lies on the left of the walk.
-pub(super) fn thickness_side(
+pub(in crate::sheet_metal) fn thickness_side(
     ir: &CadIr,
     cluster: &Cluster<'_>,
     types: &TypeTable,

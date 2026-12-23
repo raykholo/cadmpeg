@@ -2449,6 +2449,31 @@ Unstated regions:
 - `212..236` (24 B): Other feature fields.
 - `240..264` (24 B): Other feature fields.
 
+## `lofted_flange_slots`
+
+Spec §15.8 · layout: byte offsets · size: 228 B
+
+Offsets are relative to the end of the function name, plus 20 bytes for each section.
+
+Parsed by:
+- `crates/cadmpeg-codec-solidedge/src/sheet_metal/lofted.rs`
+
+| Offset | Size | Field | Type | Endian | Src | Meaning |
+| -----: | ---: | ----- | ---- | ------ | --- | ------- |
+| 112 | 4 | `thickness` | `u32` | little | spec | \| 112 + 20·`n` \| `Double Value Object`, read as the sheet thickness \| |
+| 140 | 4 | `thickness_side` | `u32` | little | spec | \| 140 + 20·`n` \| `Double Value Object`, read as the thickness side \| |
+| 168 | 4 | `radius` | `u32` | little | spec | \| 168 + 20·`n` \| `Double Value Object`, read as the inside bend radius \| |
+| 196 | 4 | `neutral_factor` | `u32` | little | spec | \| 196 + 20·`n` \| `Double Value Object`, read as the neutral factor \| |
+| 224 | 4 | `option_code` | `u32` | little | spec | \| 224 + 20·`n` \| `Double Value Object`, read as the option code \| |
+
+Unstated regions:
+
+- `0..112` (112 B): Other feature fields.
+- `116..140` (24 B): Other feature fields.
+- `144..168` (24 B): Other feature fields.
+- `172..196` (24 B): Other feature fields.
+- `200..224` (24 B): Other feature fields.
+
 ## `unfold_slots`
 
 Spec §15.6 · layout: byte offsets · size: 100 B

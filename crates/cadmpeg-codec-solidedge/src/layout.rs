@@ -1856,6 +1856,26 @@ pub(crate) mod contour_slots {
     pub(crate) const NEUTRAL_FACTOR: usize = 264;
 }
 
+/// Byte offsets for the `lofted_flange_slots` record.
+///
+/// Spec §15.8. Record length 228 B.
+///
+/// ```text
+/// Offsets are relative to the end of the function name, plus 20 bytes for each section.
+/// ```
+pub(crate) mod lofted_flange_slots {
+    /// Offset of `thickness` (`u32`, little-endian). Spec §15.8.
+    pub(crate) const THICKNESS: usize = 112;
+    /// Offset of `thickness_side` (`u32`, little-endian). Spec §15.8.
+    pub(crate) const THICKNESS_SIDE: usize = 140;
+    /// Offset of `radius` (`u32`, little-endian). Spec §15.8.
+    pub(crate) const RADIUS: usize = 168;
+    /// Offset of `neutral_factor` (`u32`, little-endian). Spec §15.8.
+    pub(crate) const NEUTRAL_FACTOR: usize = 196;
+    /// Offset of `option_code` (`u32`, little-endian). Spec §15.8.
+    pub(crate) const OPTION_CODE: usize = 224;
+}
+
 /// Byte offsets for the `unfold_slots` record.
 ///
 /// Spec §15.6. Record length 100 B.

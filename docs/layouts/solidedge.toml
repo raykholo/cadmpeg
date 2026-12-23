@@ -5828,6 +5828,75 @@ source = "spec"
 anchor = "| 264 | `Double Value Object` neutral factor |"
 
 [[record]]
+name = "lofted_flange_slots"
+kind = "byte"
+parsed_by = "crates/cadmpeg-codec-solidedge/src/sheet_metal/lofted.rs"
+section = "15.8"
+anchor = "`JMLoftedFlangeAssocFunc`"
+size = 228
+note = "Offsets are relative to the end of the function name, plus 20 bytes for each section."
+
+[[record.gap]]
+offset = 0
+size = 112
+note = "Other feature fields."
+
+[[record.field]]
+name = "thickness"
+offset = 112
+type = "u32"
+source = "spec"
+anchor = "| 112 + 20·`n` | `Double Value Object`, read as the sheet thickness |"
+
+[[record.gap]]
+offset = 116
+size = 24
+note = "Other feature fields."
+
+[[record.field]]
+name = "thickness_side"
+offset = 140
+type = "u32"
+source = "spec"
+anchor = "| 140 + 20·`n` | `Double Value Object`, read as the thickness side |"
+
+[[record.gap]]
+offset = 144
+size = 24
+note = "Other feature fields."
+
+[[record.field]]
+name = "radius"
+offset = 168
+type = "u32"
+source = "spec"
+anchor = "| 168 + 20·`n` | `Double Value Object`, read as the inside bend radius |"
+
+[[record.gap]]
+offset = 172
+size = 24
+note = "Other feature fields."
+
+[[record.field]]
+name = "neutral_factor"
+offset = 196
+type = "u32"
+source = "spec"
+anchor = "| 196 + 20·`n` | `Double Value Object`, read as the neutral factor |"
+
+[[record.gap]]
+offset = 200
+size = 24
+note = "Other feature fields."
+
+[[record.field]]
+name = "option_code"
+offset = 224
+type = "u32"
+source = "spec"
+anchor = "| 224 + 20·`n` | `Double Value Object`, read as the option code |"
+
+[[record]]
 name = "unfold_slots"
 kind = "byte"
 parsed_by = "crates/cadmpeg-codec-solidedge/src/sheet_metal/unfold.rs"

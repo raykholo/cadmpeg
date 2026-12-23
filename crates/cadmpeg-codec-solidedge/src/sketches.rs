@@ -124,6 +124,9 @@ pub(crate) const SWEEP_FUNCTION: &str = "JMMultiSweepProtrusionFunction";
 
 /// The function of a lofted protrusion.
 pub(crate) const LOFT_FUNCTION: &str = "JMLoftedProtrusionFunction";
+/// The function of a sheet-metal lofted flange, which stores its sections as a
+/// lofted protrusion does (§15.8).
+pub(crate) const LOFTED_FLANGE_FUNCTION: &str = "JMLoftedFlangeAssocFunc";
 /// Bytes between the section profile identifiers of a lofted protrusion
 /// (§5.3). The first section is at [`PROFILE_AFTER_NAME`].
 pub(crate) const LOFT_SECTION_STRIDE: usize = sweep_list_entry::LEN;
@@ -795,6 +798,9 @@ fn profile_words(
                 .collect(),
             None => vec![Err(())],
         };
+    }
+    if function == LOFTED_FLANGE_FUNCTION {
+        return loft_section_words(cluster, types, object, end);
     }
     if function == LOFT_FUNCTION {
         let mut words = loft_section_words(cluster, types, object, end);
