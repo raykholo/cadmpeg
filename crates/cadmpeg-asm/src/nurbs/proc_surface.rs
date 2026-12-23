@@ -4109,10 +4109,10 @@ fn off_spl_sur(
         };
         let support = match support {
             SupportSlot::Surface(surface) => OffsetSupport::Surface(surface),
-            SupportSlot::DeclaredOnly => {
+            SupportSlot::HelixLine(_) => {
                 OffsetSupport::Helix(helix_line_support(span, support_start, table)?)
             }
-            SupportSlot::Absent => return None,
+            SupportSlot::Absent | SupportSlot::DeclaredOnly => return None,
         };
         let distance = cur.take_f64()? * LEN_TO_MM;
         // Four booleans carry the record orientation pair and the ASM extension
