@@ -950,7 +950,7 @@ fn unstated_point_refs(
                 && sketch_entity_id(sketch_id, segment.external_id)
                     .is_none_or(|id| !reference_lines.contains(&id))
         })
-        .flat_map(|segment| segment.point_ids());
+        .flat_map(crate::feature::definitions::FeatureSegment::point_ids);
     let bounded = table.rows.bounded_curves().flat_map(|row| row.point_ids);
     let opaque = table
         .rows
