@@ -453,6 +453,25 @@ fn round_with_two_sets() {
     assert!(near(radius(&fillet.sets[1]), 3.0));
 }
 
+#[test]
+fn round_reads_a_radius_stored_as_a_number() {
+    let result = round_with(&[Slot::Double(0.002), Slot::Dim(0.003)], &[1.0, 1.0]);
+    let fillet = fillet(&result);
+    assert_eq!(fillet.sets.len(), 2);
+    assert!(near(radius(&fillet.sets[0]), 2.0));
+    assert!(near(radius(&fillet.sets[1]), 3.0));
+    assert!(!codes(&result).contains(&"feature.dressup-unread".to_owned()));
+}
+
+#[test]
+fn round_whose_stored_number_is_not_a_positive_length_stays_unresolved() {
+    for stored in [0.0, -0.002, f64::NAN] {
+        let result = round_with(&[Slot::Double(stored)], &[1.0]);
+        assert!(unresolved(&result, OperationFamily::Fillet));
+        assert!(codes(&result).contains(&"feature.dressup-unread".to_owned()));
+    }
+}
+
 /// A variable-radius round on the edge from `start` along +x of `length`,
 /// whose vertices are `vertices` with the radii `radii`.
 fn variable_round(vertices: [[f64; 3]; 2], radii: [f64; 2], length: f64) -> DecodeResult {

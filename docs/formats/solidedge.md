@@ -1184,7 +1184,7 @@ Its object identifiers after the end of its function name are:
 | ---: | --- |
 | 72 + 20·k | the `CLSID_JMTopologyProxy` that selects the edges of set `k` |
 | 84 + 20·n + 20·k | the kind of set `k`, a `Double Value Object` |
-| 96 + 40·n + 20·k | the radius of set `k`, a `CLSID_JDim` |
+| 96 + 40·n + 20·k | the radius of set `k`, a `CLSID_JDim` or a `Double Value Object` |
 
 `k` runs from `0` to `n` − 1. Set kind `1` is a constant radius. The count
 `n` is the number of consecutive `CLSID_JMTopologyProxy` identifiers from
