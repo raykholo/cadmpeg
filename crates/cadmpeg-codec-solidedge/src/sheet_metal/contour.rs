@@ -2,7 +2,8 @@
 //! Base contour flanges (`docs/formats/solidedge.md` §15.5): a
 //! `JMBaseContourFlangeFunction` feature states its open profile, its inside
 //! bend radius, its neutral factor, its thickness, its projection side
-//! and its finite extent as a typed contour flange with native controls.
+//! and its finite extent as a typed contour flange with native controls. It
+//! stores no bend relief and no edge, so it states no relief and no width.
 //!
 //! A feature whose profile is not a stated sketch stays unresolved and adds
 //! `sheet-metal.contour-flange-unread`. Its readable scalar fields remain
@@ -20,7 +21,7 @@ use cadmpeg_ir::document::CadIr;
 use cadmpeg_ir::report::loss::LossNote;
 use cadmpeg_ir::scalar::{FiniteReal, NonNegativeLength, PositiveLength};
 
-use super::{features_of, millimetres, option_key, positive};
+use super::{code_of, features_of, millimetres, option_key, positive};
 use crate::extents::{double_slot, is, measure_slot, profile_of, profile_selection};
 use crate::features::{feature_id, Listed};
 use crate::layout::contour_slots;
@@ -40,6 +41,16 @@ const THICKNESS_SIDES: [(f64, i64); 2] = [(1.0, 1), (2.0, 2)];
 const LEFT_OF_WALK: i64 = 1;
 /// The side values of the projection side slot (§6.2).
 const PROJECTION_SIDES: [(f64, i64); 3] = [(1.0, 1), (2.0, 2), (3.0, 3)];
+/// The miter position of a flange without a miter (§15.8).
+const MITER_NONE: i64 = 44;
+/// The slots whose meaning is not established, and the code that each one
+/// holds in a flange of the stated shape (§15.5).
+const UNREAD_CODES: [(usize, f64); 4] = [
+    (contour_slots::FIRST_CODE, 57.0),
+    (contour_slots::SECOND_CODE, 79.0),
+    (contour_slots::THIRD_CODE, 79.0),
+    (contour_slots::FOURTH_CODE, 80.0),
+];
 
 fn unread(losses: &mut Vec<LossNote>, object: u32, reason: &str) {
     losses.push(
@@ -215,6 +226,31 @@ pub(crate) fn project(
             Ok(kind) => unread(losses, entry, &format!("the extent kind {kind} is not 13")),
             Err(reason) => unread(losses, entry, &reason),
         }
+        match double_slot(
+            cluster,
+            types,
+            &object,
+            end,
+            contour_slots::MITER_POSITION,
+            "miter position",
+        )
+        .and_then(|value| {
+            code_of(value).ok_or_else(|| format!("the miter position {value} is not a code"))
+        }) {
+            Ok(position) => {
+                if let Some(key) = option_key("miter_position") {
+                    native_options.insert(key, NativeOption::Integer(Dimension::Literal(position)));
+                }
+                if position != MITER_NONE {
+                    unread(
+                        losses,
+                        entry,
+                        &format!("the miter position {position} is not 44"),
+                    );
+                }
+            }
+            Err(reason) => unread(losses, entry, &reason),
+        }
         let typed =
             has_profile && radius_value.is_some() && distance.is_some() && projection.is_some();
         let mut assumed = Vec::new();
@@ -306,12 +342,19 @@ pub(crate) fn project(
             }
             continue;
         }
-        losses.push(
-            SolidEdgeLossCode::SheetMetalContourFlangeUnread.note(format!(
-                "the contour flange of feature object {entry:#x} states its profile, bend radius and extent; \
-                 its native neutral factor is retained; its reliefs and width are not stated"
-            )),
-        );
+        for (after, expected) in UNREAD_CODES {
+            let reason = match double_slot(cluster, types, &object, end, after, "code") {
+                Ok(code) if is(code, expected) => continue,
+                Ok(code) => format!("it holds {code} and not {expected}"),
+                Err(reason) => reason,
+            };
+            losses.push(
+                SolidEdgeLossCode::SheetMetalContourFlangeUnread.note(format!(
+                    "the contour flange of feature object {entry:#x} has a code of unknown meaning \
+                     at offset {after}: {reason}"
+                )),
+            );
+        }
         if let Some(feature) = feature_indices
             .get(&id)
             .and_then(|&i| ir.design.features.get_mut(i))

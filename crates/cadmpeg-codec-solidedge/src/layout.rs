@@ -1860,7 +1860,7 @@ pub(crate) mod hem_slots {
 
 /// Byte offsets for the `contour_slots` record.
 ///
-/// Spec §15.5. Record length 268 B.
+/// Spec §15.5. Record length 576 B.
 ///
 /// ```text
 /// Offsets are relative to the end of the function name.
@@ -1882,6 +1882,16 @@ pub(crate) mod contour_slots {
     pub(crate) const RADIUS: usize = 236;
     /// Offset of `neutral_factor` (`u32`, little-endian). Spec §15.5.
     pub(crate) const NEUTRAL_FACTOR: usize = 264;
+    /// Offset of `first_code` (`u32`, little-endian). Spec §15.5.
+    pub(crate) const FIRST_CODE: usize = 292;
+    /// Offset of `miter_position` (`u32`, little-endian). Spec §15.5.
+    pub(crate) const MITER_POSITION: usize = 320;
+    /// Offset of `second_code` (`u32`, little-endian). Spec §15.5.
+    pub(crate) const SECOND_CODE: usize = 460;
+    /// Offset of `third_code` (`u32`, little-endian). Spec §15.5.
+    pub(crate) const THIRD_CODE: usize = 488;
+    /// Offset of `fourth_code` (`u32`, little-endian). Spec §15.5.
+    pub(crate) const FOURTH_CODE: usize = 572;
 }
 
 /// Byte offsets for the `attached_contour_slots` record.

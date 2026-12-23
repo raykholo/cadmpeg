@@ -6,7 +6,7 @@ use std::io::Cursor;
 use cadmpeg_ir::codec::{Codec, DecodeOptions, DecodeResult};
 use cadmpeg_ir::design::dimension::Dimension;
 use cadmpeg_ir::design::feature::{FeatureOperation, OperationFamily};
-use cadmpeg_ir::design::ops::sheet_metal::SheetMetalKind;
+use cadmpeg_ir::design::ops::sheet_metal::{FlangeWidth, Relief, SheetMetalKind};
 use cadmpeg_ir::design::options::{NativeOption, NativeOptions, Thickness, WallSide};
 
 use crate::test_support::{kind_document, variable_table, Member2d, Operand, ProfileFrame, Slot};
@@ -73,7 +73,19 @@ fn full_slots() -> Vec<(usize, Slot)> {
         (236, Slot::Double(0.001)),
         (264, Slot::Double(0.33)),
         (96, Slot::Double(0.002)),
+        (292, Slot::Double(57.0)),
+        (320, Slot::Double(44.0)),
+        (460, Slot::Double(79.0)),
+        (488, Slot::Double(79.0)),
+        (572, Slot::Double(80.0)),
     ]
+}
+
+/// The complete slots with `value` in the slot at `after`.
+fn slots_with(after: usize, value: f64) -> Vec<(usize, Slot)> {
+    let mut slots = without(after);
+    slots.push((after, Slot::Double(value)));
+    slots
 }
 
 fn options(result: &DecodeResult) -> &NativeOptions {
@@ -110,7 +122,8 @@ fn contour_flange_states_its_profile_radius_and_extent_distance_natively() {
         panic!("expected the neutral factor, found {neutral:?}");
     };
     assert!((factor.get() - 0.33).abs() <= EPS_VALUE);
-    assert_eq!(codes(&result), [UNREAD]);
+    assert_eq!(integer(options, "miter_position"), Some(44));
+    assert!(codes(&result).is_empty());
 }
 
 #[test]
@@ -157,39 +170,18 @@ fn a_profile_that_is_not_a_sketch_leaves_the_feature_unresolved() {
 
 #[test]
 fn an_unfinite_extent_kind_states_no_extent_distance() {
-    let result = decode(
-        &open_profile(),
-        &[
-            (124, Slot::Double(1.0)),
-            (180, Slot::Double(1.0)),
-            (152, Slot::Double(16.0)),
-            (208, Slot::Dim(0.04)),
-            (236, Slot::Double(0.001)),
-            (264, Slot::Double(0.33)),
-            (96, Slot::Double(0.002)),
-        ],
-    );
+    let result = decode(&open_profile(), &slots_with(152, 16.0));
     assert!(length(options(&result), "extent_distance").is_none());
-    assert_eq!(codes(&result).len(), 2);
+    assert_eq!(codes(&result), [UNREAD]);
 }
 
 #[test]
 fn a_missing_radius_is_unread_and_the_extent_is_still_stated() {
-    let result = decode(
-        &open_profile(),
-        &[
-            (124, Slot::Double(1.0)),
-            (180, Slot::Double(1.0)),
-            (152, Slot::Double(13.0)),
-            (208, Slot::Dim(0.04)),
-            (264, Slot::Double(0.33)),
-            (96, Slot::Double(0.002)),
-        ],
-    );
+    let result = decode(&open_profile(), &without(236));
     let options = options(&result);
     assert!(length(options, "inside_bend_radius").is_none());
     assert!(length(options, "extent_distance").is_some());
-    assert_eq!(codes(&result).len(), 2);
+    assert_eq!(codes(&result), [UNREAD]);
 }
 
 fn integer(options: &NativeOptions, name: &str) -> Option<i64> {
@@ -212,9 +204,9 @@ fn slots_with_sides(thickness: f64, projection: f64) -> Vec<(usize, Slot)> {
 /// `2` assumes the thickness side.
 fn side_codes(projection: f64) -> &'static [&'static str] {
     if (projection - 2.0).abs() <= EPS_VALUE {
-        &[ASSUMED, UNREAD]
+        &[ASSUMED]
     } else {
-        &[UNREAD]
+        &[]
     }
 }
 
@@ -258,7 +250,7 @@ fn a_side_outside_its_values_is_unread_and_unstated() {
             integer(options, "projection_side").is_some(),
             projection == 1.0
         );
-        assert_eq!(codes(&result).len(), 2);
+        assert_eq!(codes(&result), [UNREAD]);
     }
 }
 
@@ -443,7 +435,7 @@ fn the_member_list_and_not_the_identifiers_gives_the_walk() {
             &slots_with_sides(stored, 1.0),
         );
         assert_eq!(thickness(&result).1, Some(expected));
-        assert_eq!(codes(&result), [UNREAD]);
+        assert!(codes(&result).is_empty());
     }
 }
 
@@ -456,7 +448,7 @@ fn a_chain_listed_from_its_last_line_has_the_other_side() {
     ];
     let result = decode(&members, &full_slots());
     assert_eq!(thickness(&result).1, Some(WallSide::Right));
-    assert_eq!(codes(&result), [UNREAD]);
+    assert!(codes(&result).is_empty());
 }
 
 #[test]
@@ -480,7 +472,7 @@ fn an_arc_joins_the_walk_in_its_stored_direction() {
     ] {
         let result = decode(&members, &full_slots());
         assert_eq!(thickness(&result).1, Some(expected));
-        assert_eq!(codes(&result), [UNREAD]);
+        assert!(codes(&result).is_empty());
     }
 }
 
@@ -505,7 +497,7 @@ fn an_elliptical_arc_joins_the_walk_in_its_stored_direction() {
     ] {
         let result = decode(&members, &full_slots());
         assert_eq!(thickness(&result).1, Some(expected));
-        assert_eq!(codes(&result), [ASSUMED, UNREAD]);
+        assert_eq!(codes(&result), [ASSUMED]);
     }
 }
 
@@ -522,7 +514,7 @@ fn a_walk_without_a_free_first_end_states_a_side() {
     for (members, expected) in [(single, WallSide::Left), (inner, WallSide::Right)] {
         let result = decode(&members, &full_slots());
         assert_eq!(thickness(&result).1, Some(expected));
-        assert_eq!(codes(&result), [ASSUMED, UNREAD]);
+        assert_eq!(codes(&result), [ASSUMED]);
         assert!(result.ir().design.features[0].unstated.is_none());
     }
 }
@@ -553,7 +545,7 @@ fn an_unread_thickness_takes_the_sheet_metal_rule_as_an_assumption() {
     let (value, side) = thickness(&result);
     assert!((value.unwrap() - 3.0).abs() <= EPS_VALUE);
     assert_eq!(side, Some(WallSide::Left));
-    assert_eq!(codes(&result), [ASSUMED, UNREAD]);
+    assert_eq!(codes(&result), [ASSUMED]);
     assert!(result.ir().design.features[0].unstated.is_none());
     assert!(length(options(&result), "thickness").is_none());
 }
@@ -566,7 +558,7 @@ fn an_unread_thickness_without_a_rule_marks_the_feature_incomplete() {
         result.ir().design.features[0].unstated,
         Some(cadmpeg_ir::topology::Unstated::Members)
     );
-    assert_eq!(codes(&result), [UNREAD, UNREAD]);
+    assert_eq!(codes(&result), [UNREAD]);
 }
 
 #[test]
@@ -575,7 +567,7 @@ fn an_unread_thickness_side_keeps_the_thickness() {
     let (value, side) = thickness(&result);
     assert!((value.unwrap() - 2.0).abs() <= EPS_VALUE);
     assert_eq!(side, None);
-    assert_eq!(codes(&result), [UNREAD, UNREAD]);
+    assert_eq!(codes(&result), [UNREAD]);
 }
 
 #[test]
@@ -587,7 +579,7 @@ fn an_untyped_flange_charges_no_thickness_assumption() {
         FeatureOperation::Native { .. }
     ));
     assert!((length(options(&result), "thickness").unwrap() - 2.0).abs() <= EPS_VALUE);
-    assert_eq!(codes(&result), [UNREAD, UNREAD]);
+    assert_eq!(codes(&result), [UNREAD]);
 }
 
 #[test]
@@ -601,4 +593,71 @@ fn a_branched_profile_states_no_thickness_side() {
         .losses
         .iter()
         .any(|loss| loss.message.contains("branches at an end")));
+}
+
+/// The bend relief and the edge width of the typed operation.
+fn relief_and_width(result: &DecodeResult) -> (Option<&Relief>, Option<&FlangeWidth>) {
+    let FeatureOperation::SheetMetal(sheet) = &result.ir().design.features[0].definition.operation
+    else {
+        panic!("expected a contour flange");
+    };
+    let SheetMetalKind::ContourFlange { bend, width, .. } = &sheet.kind else {
+        panic!("expected a contour flange");
+    };
+    (bend.relief.as_ref(), width.as_ref())
+}
+
+#[test]
+fn a_complete_flange_has_no_relief_and_no_width_and_charges_no_loss() {
+    let result = decode(&open_profile(), &full_slots());
+    assert_eq!(relief_and_width(&result), (None, None));
+    assert!(codes(&result).is_empty());
+    assert!(result.ir().design.features[0].unstated.is_none());
+}
+
+#[test]
+fn the_slots_of_the_relief_of_an_attached_flange_are_not_a_relief_here() {
+    // Offsets 348, 376 and 404 hold miter codes in a base contour flange.
+    let mut slots = full_slots();
+    slots.extend([
+        (348, Slot::Double(51.0)),
+        (376, Slot::Double(0.003)),
+        (404, Slot::Double(0.004)),
+    ]);
+    let result = decode(&open_profile(), &slots);
+    assert_eq!(relief_and_width(&result), (None, None));
+    assert!(codes(&result).is_empty());
+}
+
+#[test]
+fn an_unknown_code_keeps_the_loss_and_names_its_offset() {
+    for after in [292, 460, 488, 572] {
+        for slots in [slots_with(after, 90.0), without(after)] {
+            let result = decode(&open_profile(), &slots);
+            assert_eq!(codes(&result), [UNREAD]);
+            assert!(result
+                .report()
+                .losses
+                .iter()
+                .any(|loss| loss.message.contains(&format!("at offset {after}:"))));
+            assert!(result.ir().design.features[0].unstated.is_none());
+        }
+    }
+}
+
+#[test]
+fn a_miter_position_other_than_none_marks_the_feature_incomplete() {
+    for (slots, stored) in [
+        (slots_with(320, 6.0), Some(6)),
+        (slots_with(320, 0.5), None),
+        (without(320), None),
+    ] {
+        let result = decode(&open_profile(), &slots);
+        assert_eq!(integer(options(&result), "miter_position"), stored);
+        assert_eq!(codes(&result), [UNREAD]);
+        assert_eq!(
+            result.ir().design.features[0].unstated,
+            Some(cadmpeg_ir::topology::Unstated::Members)
+        );
+    }
 }

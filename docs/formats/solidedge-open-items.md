@@ -248,9 +248,9 @@ the opaque prefix and name-extension fields.
 
 **Question.** Which slot of §15.5 states the corner relief of a base contour flange?
 
-**Known.** The slots from offset 292 on hold relief and corner codes, among them 57, 44, 76, 5, 79 and 80, and are the same in every stored base contour flange.
+**Known.** No slot of the sequence in §15.5 states a bend relief or a corner relief. The slots from offset 292 on follow the slots of an attached contour flange (§15.8) from offset 320 on, and the relief type, the relief width, the relief length and the code after them are absent. The slots at offsets 320 to 432, 516 and 544 are the miter fields. The codes at offsets 292, 460, 488 and 572 are not established. They hold 57, 79, 79 and 80 in each controlled base contour flange. The slot at offset 600 names a reference plane in them, and its meaning is not established.
 
-**Need.** A base contour flange with a different corner relief. The interface that creates a base contour flange has no relief argument.
+**Need.** Base contour flanges that differ in one option of the command, one per copy, with a miter among them. Compare the slots at offsets 292, 320, 460, 488, 572 and 600 and the solids. The interface that creates a base contour flange has no relief argument.
 
 ### DR-1102. Member record fields and activation in larger families
 

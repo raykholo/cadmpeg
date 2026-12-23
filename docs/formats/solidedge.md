@@ -3404,6 +3404,32 @@ these object identifiers after the end of its function name:
 | 208 | `CLSID_JDim` extent distance along the profile normal |
 | 236 | `Double Value Object` inside bend radius |
 | 264 | `Double Value Object` neutral factor |
+| 292 | `Double Value Object` first code; `57` is stored |
+| 320 | `Double Value Object` miter position code; `44` is stored |
+| 348 | `Double Value Object` first miter type code |
+| 376 | `Double Value Object` second miter type code |
+| 404 | `Double Value Object` first miter side code |
+| 432 | `Double Value Object` second miter side code |
+| 460 | `Double Value Object` second code; `79` is stored |
+| 488 | `Double Value Object` third code; `79` is stored |
+| 516 | `Double Value Object` first miter angle |
+| 544 | `Double Value Object` second miter angle |
+| 572 | `Double Value Object` fourth code; `80` is stored |
+
+The slots at offsets 292 to 572 have the sequence of the slots at offsets 320
+to 712 of an attached contour flange (§15.8), without the four slots at offsets
+348, 376, 404 and 432 of that flange. Those four slots hold the relief type,
+the relief width, the relief length and a code that is not read. A base contour
+flange thus stores no bend relief. It starts a body, so no sheet exists at the
+ends of its bends that a relief can notch, and each bend has the full width of
+the flange. It stores no edge, thus it has no width along an edge. The extent
+distance at offset 208 is its full size along the bends.
+
+The miter position code `44` is a flange without a miter, as in §15.8. The
+decoder does not read the type, side and angle slots of the miter with that
+position. The meaning of the codes at offsets 292, 460, 488 and 572 is not
+established (DR-1056). A flange of the shape in this section stores `57`, `79`,
+`79` and `80`.
 
 The projection side at offset 180 is the side value of §6.2: `1` extends the
 flange against the profile normal, `2` along it, and `3` to both sides of the
@@ -3455,10 +3481,12 @@ A closed or branched profile, separate chains, an unread member or a curve that
 is not a line, an arc or an elliptical arc leaves the side unstated with
 `sheet-metal.contour-flange-unread`.
 
-The stored scalar fields also remain native options. Neutral
-factor, relief and width semantics remain incomplete and retain
-`sheet-metal.contour-flange-unread`. A field that does not read adds the same
-loss code and names the field.
+The stored scalar fields also remain native options, with the neutral factor and
+the miter position. The decoder states no relief and no width. A miter position
+other than `44` marks the feature incomplete and charges
+`sheet-metal.contour-flange-unread`. A slot at offset 292, 460, 488 or 572 that
+does not hold the value above charges the same code, and the loss names the
+offset. A field that does not read adds the same loss code and names the field.
 
 ### 15.6 Unfold and refold
 

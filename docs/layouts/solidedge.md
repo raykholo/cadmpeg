@@ -2459,7 +2459,7 @@ Unstated regions:
 
 ## `contour_slots`
 
-Spec §15.5 · layout: byte offsets · size: 268 B
+Spec §15.5 · layout: byte offsets · size: 576 B
 
 Offsets are relative to the end of the function name.
 
@@ -2476,6 +2476,11 @@ Parsed by:
 | 208 | 4 | `width` | `u32` | little | spec | \| 208 \| `CLSID_JDim` extent distance along the profile normal \| |
 | 236 | 4 | `radius` | `u32` | little | spec | \| 236 \| `Double Value Object` inside bend radius \| |
 | 264 | 4 | `neutral_factor` | `u32` | little | spec | \| 264 \| `Double Value Object` neutral factor \| |
+| 292 | 4 | `first_code` | `u32` | little | spec | \| 292 \| `Double Value Object` first code; `57` is stored \| |
+| 320 | 4 | `miter_position` | `u32` | little | spec | \| 320 \| `Double Value Object` miter position code; `44` is stored \| |
+| 460 | 4 | `second_code` | `u32` | little | spec | \| 460 \| `Double Value Object` second code; `79` is stored \| |
+| 488 | 4 | `third_code` | `u32` | little | spec | \| 488 \| `Double Value Object` third code; `79` is stored \| |
+| 572 | 4 | `fourth_code` | `u32` | little | spec | \| 572 \| `Double Value Object` fourth code; `80` is stored \| |
 
 Unstated regions:
 
@@ -2487,6 +2492,11 @@ Unstated regions:
 - `184..208` (24 B): Other feature fields.
 - `212..236` (24 B): Other feature fields.
 - `240..264` (24 B): Other feature fields.
+- `268..292` (24 B): Other feature fields.
+- `296..320` (24 B): Other feature fields.
+- `324..460` (136 B): Other feature fields.
+- `464..488` (24 B): Other feature fields.
+- `492..572` (80 B): Other feature fields.
 
 ## `attached_contour_slots`
 
