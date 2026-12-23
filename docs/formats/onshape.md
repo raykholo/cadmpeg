@@ -299,7 +299,7 @@ ends the extrude where the surface has more than one along the travel. The
 decoder reads the first and charges `extrude.first-intersection-assumed` for
 each terminating face that is not a stored plane. CADIR states `far` for body
 targets only, so the design carries no field for that choice. Both readings are
-open in ONSHAPE-4065F.
+open in ONSHAPE-4540.
 
 A face selection that names a face of the consuming feature's rollback
 response carries the face surface as a witness. The surface `origin` in

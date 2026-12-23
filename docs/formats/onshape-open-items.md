@@ -316,7 +316,7 @@ Conflict: The opposite face reading moves the flange by one sheet thickness.
 
 Note: The decoder reads `OUTER` as the outer face on the edge, `INNER` as the inner face on the edge, and `distance` at a right angle from the intersection of the outer faces. Each reading charges `sheet-metal.flange-placement-assumed`. Another angle states no height datum.
 
-## ONSHAPE-4065F — Extrude termination on a selected face
+## ONSHAPE-4540 — Extrude termination on a selected face
 
 Question: Where an extrude ends on a selected face, does the face extend beyond its boundary, and which intersection ends the extrude when its surface has more than one along the travel?
 
