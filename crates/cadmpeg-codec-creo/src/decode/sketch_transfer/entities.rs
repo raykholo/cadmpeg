@@ -105,6 +105,10 @@ pub(super) struct SectionEntityTransfer<'a> {
     pub ambiguous_segment_ids: &'a BTreeSet<u32>,
     pub complete_segment_table: bool,
     pub solved: &'a BTreeSet<u32>,
+    /// The circle that [`retained_table_circle_profile_source`] names.
+    ///
+    /// [`retained_table_circle_profile_source`]: super::super::feature_history::link::retained_table_circle_profile_source
+    pub retained_circle_source: Option<u32>,
     pub segment_geometries: &'a BTreeMap<usize, Option<SectionGeometry>>,
     pub resolved_segment_geometries: &'a BTreeMap<usize, Option<SectionGeometry>>,
     pub circle_geometries: &'a BTreeMap<usize, SectionGeometry>,
@@ -135,6 +139,7 @@ pub(super) fn transfer_section_entities(
         ambiguous_segment_ids,
         complete_segment_table,
         solved,
+        retained_circle_source,
         segment_geometries,
         resolved_segment_geometries,
         circle_geometries,
@@ -682,7 +687,8 @@ pub(super) fn transfer_section_entities(
                     &scan.features.entity_tables,
                     &scan.surfaces.rows,
                 )
-            })
+            }) || matches!(geometry, SectionGeometry::Circle { .. })
+                && retained_circle_source == Some(external_id)
         });
         let Some(curve_id) = typed_sketch_section_curve_id(sketch_id, &suffix) else {
             continue;
