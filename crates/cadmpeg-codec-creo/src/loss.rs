@@ -264,6 +264,9 @@ pub(crate) enum CreoLossCode {
     FeatureFlangeOperandsUnresolved,
     /// An owner-bound type-10 dimension supplies the assumed flange sweep.
     FeatureFlangeAngleAssumed,
+    /// The stored type and attribute of owner-bound dimensions supply the
+    /// assumed flange height, height datum, and inside bend radius.
+    FeatureFlangeDimensionRolesAssumed,
     /// Parameters whose text names a parameter that closes a cycle of their
     /// relation, and that state no dependency on it.
     DesignParameterReferenceAsText,
@@ -474,6 +477,7 @@ impl CreoLossCode {
             Self::FeatureWallOperandsUnresolved => "feature.wall-operands-unresolved",
             Self::FeatureFlangeOperandsUnresolved => "feature.flange-operands-unresolved",
             Self::FeatureFlangeAngleAssumed => "feature.flange-angle-assumed",
+            Self::FeatureFlangeDimensionRolesAssumed => "feature.flange-dimension-roles-assumed",
             Self::DesignParameterReferenceAsText => "design.parameter-reference-as-text",
             Self::DesignParameterKindUnresolved => "design.parameter-kind-unresolved",
             Self::SectionSegmentMissing => "section.segment-missing",
@@ -632,6 +636,7 @@ impl CreoLossCode {
             | Self::FeatureWallOperandsUnresolved
             | Self::FeatureFlangeOperandsUnresolved
             | Self::FeatureFlangeAngleAssumed
+            | Self::FeatureFlangeDimensionRolesAssumed
             | Self::FeatureConstructionUnresolved
             | Self::SectionSegmentMissing
             | Self::SectionRelationMissing
@@ -793,6 +798,7 @@ impl CreoLossCode {
             | Self::FeatureWallOperandsUnresolved
             | Self::FeatureFlangeOperandsUnresolved
             | Self::FeatureFlangeAngleAssumed
+            | Self::FeatureFlangeDimensionRolesAssumed
             | Self::FeatureConstructionUnresolved
             | Self::SectionSegmentMissing
             | Self::SectionRelationMissing
@@ -1008,6 +1014,7 @@ mod tests {
                 "feature.wall-operands-unresolved",
                 "feature.flange-operands-unresolved",
                 "feature.flange-angle-assumed",
+                "feature.flange-dimension-roles-assumed",
                 "design.parameter-reference-as-text",
                 "design.parameter-kind-unresolved",
                 "section.segment-missing",

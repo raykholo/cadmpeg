@@ -11,6 +11,7 @@ use cadmpeg_core::CodecError;
 use cadmpeg_ir::design::construction::{FrameValue, PlaneValue};
 use cadmpeg_ir::design::ids::FeatureId;
 use cadmpeg_ir::design::ids::SketchId;
+use cadmpeg_ir::design::ops::sheet_metal::HeightDatum;
 use cadmpeg_ir::ids::{EdgeId, FaceId};
 use cadmpeg_ir::math::{Point3, Vector3};
 use cadmpeg_ir::scalar::{
@@ -381,6 +382,10 @@ pub(super) enum Operation {
     },
     Flange {
         angle: Option<Angle>,
+        /// The wall height with the sharp corner it is measured from.
+        height: Option<(PositiveLength, HeightDatum)>,
+        /// The inside bend radius.
+        radius: Option<PositiveLength>,
     },
     BoundaryBlend,
     /// The curves where two sets of surfaces meet.

@@ -707,10 +707,16 @@ fn a_flat_wall_keeps_unread_thickness() {
 }
 
 #[test]
-fn flange_projects_angle_with_unread_attachment_and_dimensions() {
-    use cadmpeg_ir::design::ops::sheet_metal::SheetMetalKind;
+fn flange_projects_read_dimensions_with_unread_attachment() {
+    use cadmpeg_ir::design::ops::sheet_metal::{
+        FlangeHeight, HeightDatum, RadiusSide, SheetMetalKind,
+    };
     let angle = cadmpeg_ir::scalar::Angle::new(std::f64::consts::FRAC_PI_2).expect("angle");
-    let projected = project(Operation::Flange { angle: Some(angle) });
+    let projected = project(Operation::Flange {
+        angle: Some(angle),
+        height: None,
+        radius: None,
+    });
     assert!(projected.partial);
     let FeatureOperation::SheetMetal(sheet) = projected.operation else {
         panic!("sheet metal")
@@ -726,6 +732,29 @@ fn flange_projects_angle_with_unread_attachment_and_dimensions() {
     assert!(flange.bend.radius.is_none());
     assert!(flange.bend.relief.is_none());
     assert!(flange.height_datum.is_none());
+
+    let length = |value| cadmpeg_ir::scalar::PositiveLength::new(value).expect("length");
+    let projected = project(Operation::Flange {
+        angle: Some(angle),
+        height: Some((length(20.0), HeightDatum::InnerSharp)),
+        radius: Some(length(1.0)),
+    });
+    assert!(projected.partial);
+    let FeatureOperation::SheetMetal(sheet) = projected.operation else {
+        panic!("sheet metal")
+    };
+    let SheetMetalKind::Flange(flange) = sheet.kind else {
+        panic!("flange")
+    };
+    assert_eq!(
+        flange.height,
+        Some(FlangeHeight::Distance(
+            cadmpeg_ir::design::dimension::Dimension::Literal(length(20.0))
+        ))
+    );
+    assert_eq!(flange.height_datum, Some(HeightDatum::InnerSharp));
+    assert!(flange.bend.radius.is_some());
+    assert_eq!(flange.bend.radius_side, Some(RadiusSide::Inside));
 }
 
 #[test]

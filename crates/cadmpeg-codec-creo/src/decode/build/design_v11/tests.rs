@@ -683,14 +683,26 @@ fn flange_angle_assumption_counts_only_flanges_with_a_read_angle() {
             .collect::<Vec<_>>()
     };
 
-    let unread = codes(&[Operation::Flange { angle: None }]);
+    let unread = codes(&[Operation::Flange {
+        angle: None,
+        height: None,
+        radius: None,
+    }]);
     assert_eq!(unread.len(), 1);
     assert_eq!(unread[0].0, "creo/feature.flange-operands-unresolved");
     assert!(unread[0].1.starts_with("1 flange"));
 
     let mixed = codes(&[
-        Operation::Flange { angle: None },
-        Operation::Flange { angle: Some(angle) },
+        Operation::Flange {
+            angle: None,
+            height: None,
+            radius: None,
+        },
+        Operation::Flange {
+            angle: Some(angle),
+            height: None,
+            radius: None,
+        },
     ]);
     assert_eq!(mixed.len(), 2);
     assert!(mixed[0].1.starts_with("2 flange"));
