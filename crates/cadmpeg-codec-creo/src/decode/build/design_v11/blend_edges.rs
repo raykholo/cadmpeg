@@ -396,7 +396,20 @@ fn caps(solid: &Solid, made: &[u32], direction: [f64; 3]) -> Option<[u32; 2]> {
     })
 }
 
+/// Whether every listed face is beside a face the blend made. A blend lists
+/// its support faces and the faces at the ends of its edges, so another listed
+/// face shows that a face of the blend is gone and the edges are not all here.
+fn borders_every(solid: &Solid, made: &[u32], listed: &[u32]) -> bool {
+    listed.iter().all(|face| {
+        made.iter()
+            .filter_map(|id| solid.neighbors.get(id))
+            .any(|beside| beside.contains_key(face))
+    })
+}
+
 /// The size a chamfer's edges state, where all of them have the same setbacks.
+/// Unequal setbacks are stated smaller first: the record does not say which
+/// face takes which.
 fn chamfer_size(edges: &[Replaced]) -> Option<ChamferSize> {
     let [near, far] = edges.first()?.setbacks?;
     let same = edges.iter().all(|edge| {
@@ -611,6 +624,9 @@ fn inference(
         &scan.features.replay_affected_ids,
         blend,
     )?;
+    if !borders_every(solid, &made, listed) {
+        return None;
+    }
     let precedes = |number: u32| {
         FeatureId::mint(format!("{}{number}", super::names::FEATURE))
             .is_ok_and(|other| names.precedes(&other, &record.id))
@@ -710,6 +726,13 @@ pub(super) fn apply(
         else {
             continue;
         };
+        let size = match inference.size {
+            None => "",
+            Some(ChamferSize::Distances { .. }) => {
+                " and its two setbacks, whose order across the two faces is not known,"
+            }
+            Some(_) => " and its setbacks",
+        };
         let sized = inference.size.is_some();
         match &mut feature.definition.operation {
             FeatureOperation::Fillet(fillet) => {
@@ -736,7 +759,6 @@ pub(super) fn apply(
         if sized {
             feature.unstated = inference.choices.then_some(Unstated::Members);
         }
-        let size = if sized { " and its setbacks" } else { "" };
         losses.push(
             crate::loss::CreoLossCode::FeatureBlendEdgeInferred.note(format!(
                 "Each blended edge{size} is inferred from the faces beside the blend face in the finished body; no stored list names the picked edge: {}",
