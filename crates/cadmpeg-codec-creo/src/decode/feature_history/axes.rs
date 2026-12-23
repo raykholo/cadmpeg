@@ -3,7 +3,7 @@
 
 use super::super::sketch::coordinates::resolved_section_points;
 use super::super::sketch::intersect::section_point_in_model;
-use super::super::uniqueness::{exactly_one, unique_feature_profile_definition};
+use super::super::uniqueness::{exactly_one, unique_feature_profile_definition, UniqueById};
 use crate::container::ContainerScan;
 use crate::decode::operation::{Profile, RevolutionAxis};
 use crate::decode::source_carriers::SourceUnitCarriers;
@@ -22,6 +22,7 @@ const EPS_FULL_TURN: f64 = 1.0e-12;
 const EPS_DIRECTION_COMPONENT: f64 = 1.0e-12;
 const EPS_AXIS_ALIGNMENT: f64 = 1.0e-10;
 const EPS_AXIS_OFFSET: f64 = 1.0e-9;
+const EPS_CAP_ANGLE: f64 = 1.0e-9;
 
 pub(in super::super) fn resolved_revolution_axis(
     ctx: &cadmpeg_core::decode::DecodeContext<'_>,
@@ -325,6 +326,435 @@ mod full_turn_carrier_tests {
     }
 }
 
+#[cfg(test)]
+mod partial_turn_carrier_tests {
+    use super::{partial_turn_revolution_axis, same_axis_line};
+    use crate::decode::operation::RevolutionAxis;
+    use crate::decode::source_carriers::SourceUnitCarriers;
+    use cadmpeg_ir::document::CadIr;
+    use cadmpeg_ir::geometry::analytic::{CylinderSurface, PlaneSurface};
+    use cadmpeg_ir::geometry::{SolvedSurfaceGeometry, Surface, SurfaceGeometry};
+    use cadmpeg_ir::ids::{
+        CoedgeId, EdgeId, FaceId, LoopId, PointId, ShellId, SurfaceId, VertexId,
+    };
+    use cadmpeg_ir::math::{Point3, Vector3};
+    use cadmpeg_ir::scalar::PositiveAngle;
+    use cadmpeg_ir::topology::{
+        Coedge, Edge, EdgeCarrier, EdgeEnds, Face, FaceLoops, Loop, LoopBoundary, LoopRing, Point,
+        Sense, Vertex,
+    };
+
+    const START_CAP: u32 = 78;
+    const END_CAP: u32 = 83;
+
+    struct Fixture {
+        scan: crate::container::ContainerScan<'static>,
+        ir: CadIr,
+    }
+
+    fn plane(origin: [f64; 3], normal: [f64; 3], u_axis: [f64; 3]) -> SolvedSurfaceGeometry {
+        SolvedSurfaceGeometry::Plane(
+            PlaneSurface::try_new(
+                Point3::from(origin),
+                Vector3::from(normal),
+                Vector3::from(u_axis),
+            )
+            .expect("plane fixture"),
+        )
+    }
+
+    fn cylinder(origin: [f64; 3], radius: f64) -> SolvedSurfaceGeometry {
+        SolvedSurfaceGeometry::Cylinder(
+            CylinderSurface::try_new(
+                Point3::from(origin),
+                Vector3::new(0.0, 0.0, -1.0),
+                Vector3::new(1.0, 0.0, 0.0),
+                radius,
+            )
+            .expect("cylinder fixture"),
+        )
+    }
+
+    fn position(point: [f64; 3]) -> cadmpeg_ir::units::FinitePoint3 {
+        cadmpeg_ir::units::FinitePoint3::new(Point3::from(point)).expect("finite point")
+    }
+
+    fn add_face(
+        fixture: &mut Fixture,
+        id: u32,
+        kind: crate::surface::SurfaceKind,
+        geometry: SolvedSurfaceGeometry,
+        corners: &[[f64; 3]],
+    ) {
+        fixture.scan.surfaces.rows.push(crate::surface::SurfaceRow {
+            id,
+            kind,
+            feature_id: 7,
+            reversed: false,
+            boundary_type: crate::surface::BoundaryType::Code00,
+            next_surface: 0,
+            offset: usize::try_from(id).expect("fixture index fits usize"),
+        });
+        let surface_id =
+            SurfaceId::mint(format!("creo:visibgeom:surface#{id}")).expect("surface ID");
+        fixture.ir.geometry.surfaces.push(Surface {
+            id: surface_id.clone(),
+            geometry: SurfaceGeometry::Solved(geometry),
+            source_object: None,
+        });
+        let face_id = FaceId::mint(format!("creo:visibgeom:face#{id}")).expect("face ID");
+        let loop_id = LoopId::mint(format!("creo:visibgeom:loop#{id}")).expect("loop ID");
+        let coedge_id =
+            |index| CoedgeId::mint(format!("creo:visibgeom:coedge#{id}:{index}")).expect("ID");
+        let vertex_id =
+            |index| VertexId::mint(format!("creo:visibgeom:vertex#{id}:{index}")).expect("ID");
+        for (index, corner) in corners.iter().enumerate() {
+            let point_id =
+                PointId::mint(format!("creo:visibgeom:point#{id}:{index}")).expect("point ID");
+            let edge_id =
+                EdgeId::mint(format!("creo:visibgeom:edge#{id}:{index}")).expect("edge ID");
+            fixture
+                .ir
+                .geometry
+                .points
+                .push(Point::new(point_id.clone(), position(*corner), None));
+            fixture.ir.geometry.vertices.push(Vertex {
+                id: vertex_id(index),
+                point: point_id,
+                tolerance: None,
+            });
+            fixture.ir.geometry.edges.push(Edge {
+                id: edge_id.clone(),
+                carrier: EdgeCarrier::new(None, None).expect("edge carrier"),
+                ends: Some(EdgeEnds::new(
+                    vertex_id(index),
+                    vertex_id((index + 1) % corners.len()),
+                )),
+                tolerance: None,
+            });
+            fixture.ir.geometry.coedges.push(Coedge {
+                id: coedge_id(index),
+                owner_loop: loop_id.clone(),
+                edge: edge_id,
+                radial_next: coedge_id(index),
+                sense: Sense::Forward,
+                pcurves: Vec::new(),
+                use_curve: None,
+            });
+        }
+        let loops = if corners.is_empty() {
+            Vec::new()
+        } else {
+            fixture.ir.geometry.loops.push(Loop {
+                id: loop_id.clone(),
+                face: face_id.clone(),
+                boundary: LoopBoundary::Ring(
+                    LoopRing::new((0..corners.len()).map(coedge_id).collect(), Vec::new())
+                        .expect("ring"),
+                ),
+            });
+            vec![loop_id]
+        };
+        fixture.ir.geometry.faces.push(Face {
+            id: face_id,
+            shell: ShellId::mint("creo:visibgeom:shell#1").expect("shell ID"),
+            surface: surface_id,
+            sense: Sense::Forward,
+            loops: FaceLoops::unspecified(loops),
+            name: None,
+            color: None,
+            tolerance: None,
+        });
+    }
+
+    /// A ring sector about model z: the start cap holds the profile on +x and
+    /// the end cap holds it on -y, three quarters of a turn about +z.
+    fn fixture() -> Fixture {
+        use crate::surface::SurfaceKind;
+
+        let mut fixture = Fixture {
+            scan: crate::test_support::empty_container_scan(),
+            ir: CadIr::empty(),
+        };
+        let entry = |entity_id, class_id, source| crate::feature::entity::FeatureEntityTableEntry {
+            payload: crate::feature::entity::entry_payload(class_id, source, None, None),
+            entity_id,
+            prefixed: false,
+            offset: 0,
+            end_offset: 0,
+        };
+        fixture
+            .scan
+            .features
+            .entity_tables
+            .push(crate::feature::entity::FeatureEntityTable::new(
+                7,
+                29,
+                vec![
+                    entry(START_CAP, 204, None),
+                    entry(END_CAP, 203, None),
+                    entry(90, 200, Some(7)),
+                ],
+                &std::collections::BTreeSet::new(),
+                0,
+            ));
+        fixture.scan.features.section_transforms.push(
+            crate::placement::FeatureSectionTransform::new(
+                7,
+                Some(7),
+                [0.0, 0.0, 0.0],
+                [1.0, 0.0, 0.0],
+                [0.0, 0.0, -1.0],
+                0,
+            )
+            .expect("section frame"),
+        );
+        add_face(
+            &mut fixture,
+            START_CAP,
+            SurfaceKind::Plane,
+            plane([0.0, 0.0, 2.0], [0.0, 1.0, 0.0], [1.0, 0.0, 0.0]),
+            &[[20.0, 0.0, 0.0], [30.0, 0.0, 0.0], [30.0, 0.0, -40.0]],
+        );
+        add_face(
+            &mut fixture,
+            END_CAP,
+            SurfaceKind::Plane,
+            plane([0.0, 0.0, 2.0], [1.0, 0.0, 0.0], [0.0, 1.0, 0.0]),
+            &[[0.0, -20.0, 0.0], [0.0, -30.0, 0.0], [0.0, -30.0, -40.0]],
+        );
+        add_face(
+            &mut fixture,
+            88,
+            SurfaceKind::Plane,
+            plane([0.0, 0.0, 0.0], [0.0, 0.0, -1.0], [1.0, 0.0, 0.0]),
+            &[],
+        );
+        add_face(
+            &mut fixture,
+            90,
+            SurfaceKind::Cylinder,
+            cylinder([0.0, 0.0, 2.0], 30.0),
+            &[],
+        );
+        add_face(
+            &mut fixture,
+            94,
+            SurfaceKind::Cylinder,
+            cylinder([0.0, 0.0, 2.0], 20.0),
+            &[],
+        );
+        fixture
+    }
+
+    fn resolve(fixture: &Fixture, degrees: f64) -> Option<RevolutionAxis> {
+        partial_turn_revolution_axis(
+            &fixture.scan,
+            &fixture.ir,
+            &SourceUnitCarriers::default(),
+            7,
+            PositiveAngle::new(degrees.to_radians()).expect("angle"),
+        )
+    }
+
+    fn replace_surface(fixture: &mut Fixture, id: u32, geometry: SolvedSurfaceGeometry) {
+        let surface = fixture
+            .ir
+            .geometry
+            .surfaces
+            .iter_mut()
+            .find(|surface| surface.id.as_str() == format!("creo:visibgeom:surface#{id}"))
+            .expect("fixture surface");
+        surface.geometry = SurfaceGeometry::Solved(geometry);
+    }
+
+    #[test]
+    fn a_partial_revolve_states_the_angle_beside_the_axis_the_caps_give() {
+        let mut fixture = fixture();
+        // A `TO_ANGLE` rotational row and its one angular dimension.
+        let body = b"\xe3\xf6\x83\x95\xe1\x02\x83\xdf\xf6\xe3\x00\x00\xea\x44\x00\x00";
+        fixture
+            .scan
+            .features
+            .rows
+            .push(crate::feature::rows::FeatureRow {
+                feature_id: 7,
+                root_schema_class: Some(crate::feature::schema::SchemaClass::Protrusion),
+                stream_offset: 0,
+                body: body.to_vec().try_into().expect("revolution row"),
+                body_offset: 0,
+                offset: 0,
+            });
+        fixture
+            .scan
+            .features
+            .dimensions
+            .push(crate::feature::dimensions::ModelDimension {
+                offset: 0,
+                dim_type: 21,
+                feature_id: Some(7),
+                value: Some(270.0),
+            });
+
+        let operation = crate::decode::with_service_context(|ctx| {
+            crate::decode::feature_history::named::revolve_operation(
+                ctx,
+                &fixture.scan,
+                &fixture.ir,
+                &SourceUnitCarriers::default(),
+                7,
+                crate::decode::operation::Effect::Join,
+            )
+        })
+        .expect("revolve");
+
+        let crate::decode::operation::Operation::Revolve(revolve) = &operation else {
+            panic!("revolve: {operation:?}");
+        };
+        assert!(revolve.axis.is_some());
+        assert_eq!(revolve.angle, PositiveAngle::new(270.0_f64.to_radians()));
+    }
+
+    #[test]
+    fn partial_turn_reads_the_line_and_the_sense_from_the_caps() {
+        let axis = resolve(&fixture(), 270.0).expect("settled sense");
+        assert_eq!(axis.origin.get(), Point3::new(0.0, 0.0, 0.0));
+        assert!((axis.direction.get().z - 1.0).abs() < 1.0e-12);
+    }
+
+    #[test]
+    fn partial_turn_reverses_the_sense_for_the_complementary_angle() {
+        let axis = resolve(&fixture(), 90.0).expect("settled sense");
+        assert!((axis.direction.get().z + 1.0).abs() < 1.0e-12);
+    }
+
+    #[test]
+    fn partial_turn_refuses_an_angle_the_caps_do_not_state() {
+        assert!(resolve(&fixture(), 120.0).is_none());
+    }
+
+    #[test]
+    fn partial_turn_refuses_a_half_turn() {
+        let mut fixture = fixture();
+        replace_surface(
+            &mut fixture,
+            END_CAP,
+            plane([0.0, 0.0, 2.0], [0.0, 1.0, 0.0], [1.0, 0.0, 0.0]),
+        );
+        for point in fixture.ir.geometry.points.iter_mut().skip(3) {
+            let old = point.position().get();
+            point.set_position(position([old.y, 0.0, old.z]));
+        }
+        assert!(resolve(&fixture, 180.0).is_none());
+    }
+
+    #[test]
+    fn partial_turn_refuses_two_revolved_lines() {
+        let mut fixture = fixture();
+        replace_surface(&mut fixture, 94, cylinder([1.0, 0.0, 2.0], 20.0));
+        assert!(resolve(&fixture, 270.0).is_none());
+    }
+
+    #[test]
+    fn partial_turn_refuses_a_side_plane_across_the_line() {
+        let mut fixture = fixture();
+        replace_surface(
+            &mut fixture,
+            88,
+            plane([0.0, 0.0, 0.0], [1.0, 0.0, 0.0], [0.0, 1.0, 0.0]),
+        );
+        assert!(resolve(&fixture, 270.0).is_none());
+    }
+
+    #[test]
+    fn partial_turn_refuses_a_cap_off_the_line() {
+        let mut fixture = fixture();
+        replace_surface(
+            &mut fixture,
+            END_CAP,
+            plane([1.0, 0.0, 2.0], [1.0, 0.0, 0.0], [0.0, 1.0, 0.0]),
+        );
+        assert!(resolve(&fixture, 270.0).is_none());
+    }
+
+    #[test]
+    fn partial_turn_refuses_an_identity_that_is_not_unique() {
+        let refused = |change: fn(&mut cadmpeg_ir::document::Topology)| {
+            let mut fixture = fixture();
+            change(&mut fixture.ir.geometry);
+            resolve(&fixture, 270.0).is_none()
+        };
+        assert!(refused(|model| model.faces.push(model.faces[0].clone())));
+        assert!(refused(|model| model
+            .surfaces
+            .push(model.surfaces[0].clone())));
+        assert!(refused(|model| model.loops.push(model.loops[0].clone())));
+        assert!(refused(|model| model
+            .coedges
+            .push(model.coedges[0].clone())));
+        assert!(refused(|model| model.edges.push(model.edges[0].clone())));
+        assert!(refused(|model| model
+            .vertices
+            .push(model.vertices[0].clone())));
+        assert!(refused(|model| model.points.push(model.points[0].clone())));
+        assert!(refused(|model| {
+            model.points.remove(0);
+        }));
+    }
+
+    #[test]
+    fn partial_turn_refuses_a_missing_cap() {
+        let mut fixture = fixture();
+        fixture.scan.features.entity_tables[0].entries.remove(1);
+        assert!(resolve(&fixture, 270.0).is_none());
+    }
+
+    #[test]
+    fn partial_turn_refuses_a_start_cap_off_the_section_plane() {
+        let mut fixture = fixture();
+        let entries = &mut fixture.scan.features.entity_tables[0].entries;
+        entries[0].entity_id = END_CAP;
+        entries[1].entity_id = START_CAP;
+        assert!(resolve(&fixture, 90.0).is_none());
+    }
+
+    #[test]
+    fn partial_turn_refuses_cap_vertices_on_both_sides_of_the_line() {
+        let mut fixture = fixture();
+        fixture.ir.geometry.points[0].set_position(position([-20.0, 0.0, 0.0]));
+        assert!(resolve(&fixture, 270.0).is_none());
+    }
+
+    #[test]
+    fn partial_turn_refuses_a_cap_without_a_boundary() {
+        let mut fixture = fixture();
+        fixture.ir.geometry.faces[1].loops = FaceLoops::unspecified(Vec::new());
+        assert!(resolve(&fixture, 270.0).is_none());
+    }
+
+    #[test]
+    fn axis_lines_match_in_either_direction_only() {
+        let axis = |origin: [f64; 3], direction: [f64; 3]| RevolutionAxis {
+            origin: position(origin),
+            direction: cadmpeg_ir::units::NonzeroVector3::new(Vector3::from(direction))
+                .expect("direction"),
+        };
+        let line = axis([0.0, 0.0, 0.0], [0.0, 0.0, 1.0]);
+        assert!(same_axis_line(
+            &line,
+            &axis([0.0, 0.0, 5.0], [0.0, 0.0, -2.0])
+        ));
+        assert!(!same_axis_line(
+            &line,
+            &axis([1.0, 0.0, 0.0], [0.0, 0.0, 1.0])
+        ));
+        assert!(!same_axis_line(
+            &line,
+            &axis([0.0, 0.0, 0.0], [1.0, 0.0, 0.0])
+        ));
+    }
+}
+
 pub(in super::super) fn revolution_axis_for_transfer(
     ctx: &cadmpeg_core::decode::DecodeContext<'_>,
     scan: &ContainerScan,
@@ -393,6 +823,329 @@ pub(super) fn feature_revolution_axis_for_transfer(
             extent,
         ))
     }
+}
+
+/// Whether two revolution axes lie on one line, in either direction.
+pub(in super::super) fn same_axis_line(first: &RevolutionAxis, second: &RevolutionAxis) -> bool {
+    let first_origin = first.origin.get();
+    let second_origin = second.origin.get();
+    let direction = first.direction.get();
+    let other = second.direction.get();
+    let (Some(direction), Some(other)) = (
+        normalize([direction.x, direction.y, direction.z]),
+        normalize([other.x, other.y, other.z]),
+    ) else {
+        return false;
+    };
+    let line = ([first_origin.x, first_origin.y, first_origin.z], direction);
+    let scale = coordinate_scale([line.0, [second_origin.x, second_origin.y, second_origin.z]]);
+    on_axis_line(
+        line,
+        [second_origin.x, second_origin.y, second_origin.z],
+        other,
+        scale,
+    )
+}
+
+fn coordinate_scale(points: impl IntoIterator<Item = [f64; 3]>) -> f64 {
+    points
+        .into_iter()
+        .flatten()
+        .map(f64::abs)
+        .fold(1.0, f64::max)
+}
+
+fn parallel(first: [f64; 3], second: [f64; 3]) -> bool {
+    (dot(first, second).abs() - 1.0).abs() <= EPS_AXIS_ALIGNMENT
+}
+
+/// The part of `point - origin` that is perpendicular to the unit `direction`.
+fn radial_offset(origin: [f64; 3], direction: [f64; 3], point: [f64; 3]) -> [f64; 3] {
+    let offset: [f64; 3] = std::array::from_fn(|axis| point[axis] - origin[axis]);
+    let axial = dot(offset, direction);
+    std::array::from_fn(|axis| offset[axis] - axial * direction[axis])
+}
+
+fn on_axis_line(
+    (origin, direction): ([f64; 3], [f64; 3]),
+    point: [f64; 3],
+    point_direction: [f64; 3],
+    scale: f64,
+) -> bool {
+    let radial = radial_offset(origin, direction, point);
+    parallel(direction, point_direction) && dot(radial, radial).sqrt() <= EPS_AXIS_OFFSET * scale
+}
+
+/// The items with the wanted identities, read in one pass, or `None` when an
+/// identity names no item or several.
+fn items_with_ids<'a, T, K: Ord>(
+    items: &'a [T],
+    id: impl Fn(&'a T) -> &'a K,
+    wanted: impl IntoIterator<Item = &'a K>,
+) -> Option<BTreeMap<&'a K, &'a T>> {
+    let wanted = wanted.into_iter().collect::<BTreeSet<_>>();
+    let mut found = BTreeMap::new();
+    for item in items {
+        if wanted.contains(id(item)) && found.insert(id(item), item).is_some() {
+            return None;
+        }
+    }
+    (found.len() == wanted.len()).then_some(found)
+}
+
+/// The source-unit positions of every vertex of a face whose boundary is stated
+/// in full.
+fn face_vertex_positions(
+    ir: &CadIr,
+    face: &cadmpeg_ir::topology::Face,
+    length_scale: f64,
+) -> Option<Vec<[f64; 3]>> {
+    let geometry = &ir.geometry;
+    let loop_ids = face.loops.boundary()?.iter().collect::<Vec<_>>();
+    let loops = items_with_ids(&geometry.loops, |entry| &entry.id, loop_ids.iter().copied())?;
+    let mut coedge_ids = Vec::<&cadmpeg_ir::ids::CoedgeId>::new();
+    for loop_id in loop_ids {
+        let boundary = loops.get(loop_id)?;
+        if boundary.coedges().is_empty() {
+            return None;
+        }
+        coedge_ids.extend(boundary.coedges());
+    }
+    let coedges = items_with_ids(
+        &geometry.coedges,
+        |entry| &entry.id,
+        coedge_ids.iter().copied(),
+    )?;
+    let edges = items_with_ids(
+        &geometry.edges,
+        |entry| &entry.id,
+        coedges.values().map(|coedge| &coedge.edge),
+    )?;
+    let mut vertex_ids = Vec::<&cadmpeg_ir::ids::VertexId>::new();
+    for coedge_id in coedge_ids {
+        let ends = edges.get(&coedges.get(coedge_id)?.edge)?.ends.as_ref()?;
+        vertex_ids.extend([&ends.start, &ends.end]);
+    }
+    let vertices = items_with_ids(
+        &geometry.vertices,
+        |entry| &entry.id,
+        vertex_ids.iter().copied(),
+    )?;
+    let points = items_with_ids(
+        &geometry.points,
+        |entry| &entry.id,
+        vertices.values().map(|vertex| &vertex.point),
+    )?;
+    let mut positions = Vec::new();
+    for vertex_id in vertex_ids {
+        let position = points
+            .get(&vertices.get(vertex_id)?.point)?
+            .position()
+            .get();
+        positions.push([position.x, position.y, position.z].map(|value| value / length_scale));
+    }
+    Some(positions)
+}
+
+/// The one radial direction from the axis to every off-axis vertex of a cap.
+fn cap_half_plane(
+    (origin, direction): ([f64; 3], [f64; 3]),
+    vertices: &[[f64; 3]],
+    scale: f64,
+) -> Option<[f64; 3]> {
+    let mut half_plane = None;
+    for vertex in vertices {
+        let radial = radial_offset(origin, direction, *vertex);
+        if dot(radial, radial).sqrt() <= EPS_AXIS_OFFSET * scale {
+            continue;
+        }
+        let radial = normalize(radial)?;
+        let first = *half_plane.get_or_insert(radial);
+        if (dot(first, radial) - 1.0).abs() > EPS_AXIS_ALIGNMENT {
+            return None;
+        }
+    }
+    half_plane
+}
+
+/// Infer the axis and rotation sense of a one-sided partial revolution from its
+/// generated faces.
+///
+/// Every revolved carrier must share one line. Both end caps must be planes
+/// through that line, and the start cap must be the section plane. The positive
+/// direction turns the start cap to the end cap through the stored angle. A half
+/// turn satisfies both directions and stays unread.
+pub(in super::super) fn partial_turn_revolution_axis(
+    scan: &ContainerScan,
+    ir: &CadIr,
+    source_carriers: &SourceUnitCarriers,
+    feature_id: u32,
+    angle: PositiveAngle,
+) -> Option<RevolutionAxis> {
+    let table = exactly_one(
+        scan.features
+            .entity_tables
+            .iter()
+            .filter(|table| table.feature_id == feature_id && table.table_class_id == 29),
+    )?;
+    let unique_rows = UniqueById::new(&scan.surfaces.rows, |row| row.id);
+    let cap = |class_id| {
+        exactly_one(table.entries.iter().filter(|entry| {
+            entry.class_id() == class_id
+                && unique_rows
+                    .get(entry.entity_id)
+                    .is_some_and(|row| row.feature_id == feature_id)
+        }))
+        .map(|entry| entry.entity_id)
+    };
+    let (start_id, end_id) = (cap(204)?, cap(203)?);
+    let transform = exactly_one(
+        scan.features
+            .section_transforms
+            .iter()
+            .filter(|transform| transform.feature_id == Some(feature_id)),
+    )?;
+
+    let mut owned = Vec::new();
+    for row in scan
+        .surfaces
+        .rows
+        .iter()
+        .filter(|row| row.feature_id == feature_id)
+    {
+        owned.push(unique_rows.get(row.id)?.id);
+    }
+    let owned_ids = owned.iter().copied().collect::<BTreeSet<_>>();
+    let mut faces = BTreeMap::new();
+    for face in &ir.geometry.faces {
+        let Some(id) = crate::identity::numbered_identity(face.id.as_str(), "creo:visibgeom:face#")
+            .filter(|id| owned_ids.contains(id))
+        else {
+            continue;
+        };
+        if faces.insert(id, face).is_some() {
+            return None;
+        }
+    }
+    let surfaces = items_with_ids(
+        &ir.geometry.surfaces,
+        |surface| &surface.id,
+        faces.values().map(|face| &face.surface),
+    )?;
+
+    let mut revolved = Vec::new();
+    let mut planes = Vec::new();
+    let mut caps = [None, None];
+    for row_id in owned {
+        let face = *faces.get(&row_id)?;
+        let surface = *surfaces.get(&face.surface)?;
+        let cap_index = [start_id, end_id].iter().position(|id| *id == row_id);
+        match source_carriers.surface_geometry(surface) {
+            SurfaceGeometry::Solved(SolvedSurfaceGeometry::Plane(plane)) => {
+                let origin = plane.origin().get();
+                let origin = [origin.x, origin.y, origin.z];
+                let normal = unit_length(*plane.frame().axis());
+                match cap_index {
+                    Some(index) => caps[index] = Some((origin, normal, face)),
+                    None => planes.push(normal),
+                }
+            }
+            SurfaceGeometry::Solved(SolvedSurfaceGeometry::Cylinder(cylinder)) => {
+                if cap_index.is_some() {
+                    return None;
+                }
+                let origin = cylinder.origin().get();
+                revolved.push((
+                    [origin.x, origin.y, origin.z],
+                    unit_length(*cylinder.frame().axis()),
+                ));
+            }
+            SurfaceGeometry::Solved(SolvedSurfaceGeometry::Cone(cone)) => {
+                if cap_index.is_some() {
+                    return None;
+                }
+                let origin = cone.origin().get();
+                revolved.push((
+                    [origin.x, origin.y, origin.z],
+                    unit_length(*cone.frame().axis()),
+                ));
+            }
+            SurfaceGeometry::Solved(SolvedSurfaceGeometry::Torus(torus)) => {
+                if cap_index.is_some() {
+                    return None;
+                }
+                let center = torus.center().get();
+                revolved.push((
+                    [center.x, center.y, center.z],
+                    unit_length(*torus.frame().axis()),
+                ));
+            }
+            _ => return None,
+        }
+    }
+    let [Some(start), Some(end)] = caps else {
+        return None;
+    };
+    let [(first_origin, direction), rest @ ..] = revolved.as_slice() else {
+        return None;
+    };
+    let direction = *direction;
+    let axial = dot(*first_origin, direction);
+    let origin: [f64; 3] = std::array::from_fn(|axis| first_origin[axis] - axial * direction[axis]);
+    let line = (origin, direction);
+    let scale = coordinate_scale(
+        revolved
+            .iter()
+            .map(|(origin, _)| *origin)
+            .chain([start.0, end.0]),
+    );
+    if !rest
+        .iter()
+        .all(|(origin, axis)| on_axis_line(line, *origin, *axis, scale))
+        || !planes.iter().all(|normal| parallel(direction, *normal))
+    {
+        return None;
+    }
+    let contains_line = |(plane_origin, normal): ([f64; 3], [f64; 3])| {
+        let offset: [f64; 3] = std::array::from_fn(|axis| origin[axis] - plane_origin[axis]);
+        dot(direction, normal).abs() <= EPS_AXIS_ALIGNMENT
+            && dot(offset, normal).abs() <= EPS_AXIS_OFFSET * scale
+    };
+    if !contains_line((start.0, start.1)) || !contains_line((end.0, end.1)) {
+        return None;
+    }
+    let section_normal = normalize(transform.normal())?;
+    let section_offset: [f64; 3] =
+        std::array::from_fn(|axis| transform.origin()[axis] - start.0[axis]);
+    if !parallel(section_normal, start.1)
+        || dot(section_offset, start.1).abs() > EPS_AXIS_OFFSET * scale
+    {
+        return None;
+    }
+
+    let length_scale = source_carriers
+        .length_scale_mm()
+        .map_or(1.0, cadmpeg_ir::scalar::PositiveReal::get);
+    let half_plane = |face: &cadmpeg_ir::topology::Face| {
+        cap_half_plane(line, &face_vertex_positions(ir, face, length_scale)?, scale)
+    };
+    let (from, to) = (half_plane(start.2)?, half_plane(end.2)?);
+    let turn = <[f64; 3]>::from(Vector3::from(from).cross(Vector3::from(to)));
+    let turn = dot(turn, direction)
+        .atan2(dot(from, to))
+        .rem_euclid(std::f64::consts::TAU);
+    let forward = (turn - angle.get()).abs() <= EPS_CAP_ANGLE;
+    let backward = (std::f64::consts::TAU - turn - angle.get()).abs() <= EPS_CAP_ANGLE;
+    let direction = match (forward, backward) {
+        (true, false) => direction,
+        (false, true) => direction.map(|component| -component),
+        _ => return None,
+    };
+    cadmpeg_ir::units::FinitePoint3::new(Point3::from(origin))
+        .zip(cadmpeg_ir::units::NonzeroVector3::new(Vector3::from(
+            direction,
+        )))
+        .map(|(origin, direction)| RevolutionAxis { origin, direction })
 }
 
 pub(in super::super) fn section_profile_ref(

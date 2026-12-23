@@ -270,6 +270,8 @@ pub(crate) enum CreoLossCode {
     FeatureBlendSectionOrderAssumed,
     /// A blend is stated as a solid because it has a cap face at both ends.
     FeatureSweepSolidInferred,
+    /// A partial revolve's axis and rotation sense follow its generated faces.
+    FeatureRevolveSenseInferred,
     /// Shell wall direction follows linked planar surface offsets.
     FeatureShellDirectionInferred,
     /// A section row or point is stated as construction from what meets it, not
@@ -521,6 +523,7 @@ impl CreoLossCode {
             Self::FeatureBlendSectionAxesInferred => "feature.blend-section-axes-inferred",
             Self::FeatureBlendSectionOrderAssumed => "feature.blend-section-order-assumed",
             Self::FeatureSweepSolidInferred => "feature.sweep-solid-inferred",
+            Self::FeatureRevolveSenseInferred => "feature.revolve-sense-inferred",
             Self::FeatureShellDirectionInferred => "feature.shell-direction-inferred",
             Self::FeatureSectionConstructionInferred => "feature.section-construction-inferred",
             Self::FeatureSweepProfileInferred => "feature.sweep-profile-inferred",
@@ -698,6 +701,7 @@ impl CreoLossCode {
             | Self::FeatureBlendSectionAxesInferred
             | Self::FeatureBlendSectionOrderAssumed
             | Self::FeatureSweepSolidInferred
+            | Self::FeatureRevolveSenseInferred
             | Self::FeatureShellDirectionInferred
             | Self::FeatureSectionConstructionInferred
             | Self::FeatureSweepProfileInferred
@@ -877,6 +881,7 @@ impl CreoLossCode {
             | Self::FeatureBlendSectionAxesInferred
             | Self::FeatureBlendSectionOrderAssumed
             | Self::FeatureSweepSolidInferred
+            | Self::FeatureRevolveSenseInferred
             | Self::FeatureShellDirectionInferred
             | Self::FeatureSectionConstructionInferred
             | Self::FeatureSweepProfileInferred
@@ -1108,6 +1113,7 @@ mod tests {
                 "feature.blend-section-axes-inferred",
                 "feature.blend-section-order-assumed",
                 "feature.sweep-solid-inferred",
+                "feature.revolve-sense-inferred",
                 "feature.shell-direction-inferred",
                 "feature.section-construction-inferred",
                 "feature.sweep-profile-inferred",
@@ -1228,6 +1234,14 @@ mod tests {
         assert_eq!(
             super::CreoLossCode::FeatureSweepSolidInferred.code(),
             "feature.sweep-solid-inferred"
+        );
+    }
+
+    #[test]
+    fn revolve_sense_loss_has_a_stable_code() {
+        assert_eq!(
+            super::CreoLossCode::FeatureRevolveSenseInferred.code(),
+            "feature.revolve-sense-inferred"
         );
     }
 

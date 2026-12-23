@@ -17,7 +17,7 @@ use crate::vecmath::normalize;
 use cadmpeg_ir::document::CadIr;
 use cadmpeg_ir::geometry::{SolvedSurfaceGeometry, SurfaceGeometry};
 use cadmpeg_ir::scalar::{PositiveLength, PositiveReal};
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
 const EPS_CYLINDER_FIT: f64 = 1.0e-8;
 const EPS_GEOMETRY_AGREEMENT: f64 = 1.0e-9;
@@ -319,15 +319,20 @@ pub(in super::super) fn unique_surface_parameter_record<'a>(
     )
 }
 
-fn unique_section_torus_minor_radius(
-    scan: &ContainerScan,
+fn section_of_row<'a>(
+    scan: &'a ContainerScan,
     row: &crate::surface::SurfaceRow,
-) -> Option<f64> {
-    let section = scan
-        .framing
+) -> Option<&'a crate::container::Section> {
+    scan.framing
         .sections
         .iter()
-        .find(|section| section.contains(row.offset))?;
+        .find(|section| section.contains(row.offset))
+}
+
+fn unique_section_torus_minor_radius(
+    scan: &ContainerScan,
+    section: &crate::container::Section,
+) -> Option<f64> {
     let prototype = exactly_one(scan.surfaces.prototype_records.iter().filter(|prototype| {
         matches!(
             prototype.family,
@@ -342,8 +347,32 @@ pub(in super::super) fn replayed_torus_minor_radius(
     row: &crate::surface::SurfaceRow,
     record: &crate::surface::SurfaceParameterRecord,
 ) -> Option<f64> {
-    let prototype_minor_radius = unique_section_torus_minor_radius(scan, row)?;
-    record.type26_replayed_minor_radius(prototype_minor_radius)
+    let section = section_of_row(scan, row)?;
+    record.type26_replayed_minor_radius(unique_section_torus_minor_radius(scan, section)?)
+}
+
+/// The torus prototype radius of each section, read once for all its rows.
+#[derive(Default)]
+pub(in super::super) struct SectionTorusRadii(BTreeMap<(usize, usize), Option<f64>>);
+
+impl SectionTorusRadii {
+    /// Return what [`replayed_torus_minor_radius`] returns.
+    pub(in super::super) fn replayed(
+        &mut self,
+        scan: &ContainerScan,
+        row: &crate::surface::SurfaceRow,
+        record: &crate::surface::SurfaceParameterRecord,
+    ) -> Option<f64> {
+        if record.kind() != crate::surface::SurfaceKind::TorusOrSphere {
+            return None;
+        }
+        let section = section_of_row(scan, row)?;
+        let radius = *self
+            .0
+            .entry((section.offset(), section.end()))
+            .or_insert_with(|| unique_section_torus_minor_radius(scan, section));
+        record.type26_replayed_minor_radius(radius?)
+    }
 }
 
 fn prototype_round_radius(
