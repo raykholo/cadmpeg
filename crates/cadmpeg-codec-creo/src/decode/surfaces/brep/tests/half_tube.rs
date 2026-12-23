@@ -227,10 +227,10 @@ fn transfer(
         )
     })
     .expect("transfer the round bar");
-    summary
+    let (rejected, _) = summary
         .diagnostics
-        .evidence(FaceAdmissionRejection::TwoEdgeParameterProof)
-        .0
+        .evidence(FaceAdmissionRejection::TwoEdgeParameterProof);
+    rejected
 }
 
 #[test]

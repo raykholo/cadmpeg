@@ -1261,7 +1261,7 @@ fn an_active_entity_coordinate_system_states_its_datum_frame() {
                     members.iter().position(|member| {
                         matches!(
                             member,
-                            cadmpeg_ir::design::container::Member::Feature(feature)
+                            cadmpeg_ir::design::refs::Member::Feature(feature)
                                 if feature.as_str() == id
                         )
                     })
