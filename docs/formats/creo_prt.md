@@ -4704,6 +4704,12 @@ reciprocal unique join have no owner. They remain section definitions and
 retain their complete bounded body. Replay order does not define feature
 identity.
 
+One section can be stored as two instances with the same entity tables: that of
+a sketch feature and that of the feature `F` that uses the sketch. Both join
+`F`. The instance whose `gsec3d_ptr.sketch_plane` entity is `F + 2`, on the
+internal sketch datum of `F`, is then the section of `F`. When not exactly one
+of the joined instances is on that datum, none is owned.
+
 A positional definition takes its table classes from the labelled section
 before it. A labelled `feat_defs_<id>` record that holds no `gsec2d_ptr`
 section and no table of a class, such as a placement template, does not

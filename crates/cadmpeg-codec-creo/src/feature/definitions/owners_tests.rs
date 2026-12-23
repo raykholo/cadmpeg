@@ -340,6 +340,37 @@ fn withholds_saved_section_owner_for_partial_reused_or_duplicate_entity_sets() {
 }
 
 #[test]
+fn two_copies_of_a_section_bind_the_one_on_the_internal_sketch_datum() {
+    let copy = |plane| {
+        let mut definition = pending_trimmed_definition(&[9, 10]);
+        definition.section_3d = Some(FeatureSection3d {
+            sketch_plane_entity_id: Some(plane),
+            sketch_plane_flip: None,
+            reference_planes: crate::feature::definitions::ReferencePlanes::Named(Vec::new()),
+            reference_plane_datum_geometry_id: None,
+            orientation: FeatureSectionOrientation::default(),
+            dimension_ids: Vec::new(),
+            offset: 0,
+        });
+        definition
+    };
+    let owners = |planes: [u32; 2]| {
+        bind_replay_definition_owners(
+            planes.map(copy).into(),
+            &[generated_entity_table(42, &[9, 10])],
+            &BTreeSet::new(),
+        )
+        .iter()
+        .map(|definition| definition.identity.owner_feature_id())
+        .collect::<Vec<_>>()
+    };
+
+    assert_eq!(owners([30, 44]), [None, Some(42)]);
+    assert_eq!(owners([30, 31]), [None, None]);
+    assert_eq!(owners([44, 44]), [None, None]);
+}
+
+#[test]
 fn saved_section_owner_uses_only_class_200_source_ids() {
     let mut table = generated_entity_table(667, &[9]);
     table.entries.push(FeatureEntityTableEntry {
