@@ -482,15 +482,17 @@ fn a_region_that_the_sketch_curves_close_uses_no_face_edge() {
     }
 }
 
-// The circle about (10, 5) of radius 2 lies inside the 20 by 10 region on the base.
+/// A circle of radius 2 about (10, 5), inside the 20 by 10 region of `bay` on the base.
+fn bore(name: &str) -> Value {
+    json!({"btType":"BTMSketchCurve-4","entityId":name,"geometry":{
+        "btType":"BTCurveGeometryCircle-115","xCenter":0.01,"yCenter":0.005,"radius":0.002,
+        "xDir":1.0,"yDir":0.0}})
+}
+
 #[test]
 fn a_circle_inside_the_arranged_region_is_a_hole() {
     let mut entities = bay(0.0, false);
-    entities.as_array_mut().unwrap().push(
-        json!({"btType":"BTMSketchCurve-4","entityId":"bore","geometry":{
-            "btType":"BTCurveGeometryCircle-115","xCenter":0.01,"yCenter":0.005,"radius":0.002,
-            "xDir":1.0,"yDir":0.0}}),
-    );
+    entities.as_array_mut().unwrap().push(bore("bore"));
     let result = picked(&entities, &listed("drawn-profile", "base", &[]), 1);
     assert_eq!(outer(&result, "raised-plate").len(), 4);
     let operation = review::design_operation(result.ir(), "raised-plate");
@@ -503,4 +505,17 @@ fn a_circle_inside_the_arranged_region_is_a_hole() {
         crate::reader::id("entity", "drawn-profile/bore")
     );
     review::validate(result);
+}
+
+#[test]
+fn a_circle_drawn_twice_inside_the_arranged_region_is_refused() {
+    let mut entities = bay(0.0, false);
+    let curves = entities.as_array_mut().unwrap();
+    curves.extend([bore("bore"), bore("again")]);
+    let result = picked(&entities, &listed("drawn-profile", "base", &[]), 1);
+    assert!(
+        refused(&result, "two sketch curves lie on one another"),
+        "{:?}",
+        result.report().losses
+    );
 }

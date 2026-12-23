@@ -15,6 +15,7 @@ pub(super) const MEET: f64 = 1e-6;
 const APART: f64 = 1e-3;
 /// Directions closer than this, in radians, are tangent at their vertex.
 const TANGENT: f64 = 1e-7;
+const REPEATED: &str = "two sketch curves lie on one another";
 
 /// A part of one curve between two vertices, in the direction of the curve.
 /// A whole circle that nothing meets has no vertices.
@@ -327,6 +328,7 @@ impl Net {
             owner: Vec::new(),
         };
         net.drop_repeated(drawn, recovery)?;
+        net.refuse_repeated_circles(recovery)?;
         net.prune(recovery)?;
         net.trace(recovery)?;
         Ok(net)
@@ -366,6 +368,27 @@ impl Net {
             }
         }
         self.pieces = pieces;
+        Ok(())
+    }
+
+    /// Refuses two whole circles that lie on one another. They share no vertex, so no star of half
+    /// edges holds both.
+    fn refuse_repeated_circles(&self, recovery: &mut Recovery) -> Mapping<()> {
+        let mut circles: Vec<([f64; 2], f64)> = Vec::new();
+        for piece in self.pieces.iter().filter(|piece| piece.ends.is_none()) {
+            let edge = self.edges.get(piece.edge).ok_or(BUDGET_LOSS)?;
+            let Some((center, radius)) = circle(edge)? else {
+                continue;
+            };
+            recovery.budget.work(circles.len())?;
+            if circles
+                .iter()
+                .any(|(at, other)| gap(*at, center) <= MEET && (other - radius).abs() <= MEET)
+            {
+                return Err(REPEATED.into());
+            }
+            circles.push((center, radius));
+        }
         Ok(())
     }
 
@@ -557,7 +580,7 @@ impl Net {
                         .windows(2)
                         .any(|pair| matches!(pair, [a, b] if b.1 - a.1 <= TANGENT))
                     {
-                        return Err("two sketch curves lie on one another".into());
+                        return Err(REPEATED.into());
                     }
                     ordered.extend(group.iter().map(|entry| entry.2));
                 }
