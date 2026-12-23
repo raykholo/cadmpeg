@@ -690,6 +690,14 @@ other curves or a second text, for a text without `fontName`, `ascent` or a
 baseline direction, and for a text with a true mirror flag, a nonempty
 `controlBoxIds` or another parameter row that the design text does not state.
 
+A solid extrude or revolve of every region of such a sketch
+(`filterInnerLoops` equal to `false`) takes the same checks, and fills the
+counters that a text profile leaves as holes. The reader selects the whole
+sketch only when no character has a counter: none of `A`, `B`, `D`, `O`, `P`,
+`Q`, `R`, `a`, `b`, `d`, `e`, `g`, `o`, `p`, `q`, `0`, `4`, `6`, `8`, `9` and
+`&`. Such a query can store no deterministic id. A surface or a thin wall
+takes the curves and is not checked.
+
 A `BTMIndividualQuery-138` whose `queryString` is exactly
 `query = qSketchRegion(id + "<featureId>", <true or false>);` selects as the
 `BTMIndividualSketchRegionQuery-140` of that feature with that

@@ -684,6 +684,31 @@ pub(super) fn single_region(sketch: &SketchId, inputs: &topology::Inputs<'_>) ->
     Ok(true)
 }
 
+/// Refuses a selection of every region of a text sketch that a profile of the whole sketch
+/// cannot state. A sketch without a solid text is not checked.
+pub(super) fn admit_every_region(
+    sketch: &SketchId,
+    stored: usize,
+    inputs: &topology::Inputs<'_>,
+) -> Mapping<()> {
+    let sketches = inputs.sketches.borrow();
+    let Some(admitted) = self::glyphs::whole_text(
+        sketch.as_str(),
+        self::glyphs::Selection::Every,
+        stored,
+        &sketches,
+    ) else {
+        return Ok(());
+    };
+    admitted?;
+    inputs.sampling_report.borrow_mut().push_coded(
+        sketch.as_str(),
+        crate::loss::OnshapeLossCode::RegionTextOutlinesAssumed,
+        "the sketch-region query selects every region of the sketch text; its characters are read as having no counter, and it is read as the whole text, with the outlines of the target font",
+    );
+    Ok(())
+}
+
 /// The regions `qSketchRegion(sketch, true)` selects: every region not contained in another
 /// region, each with the loops directly inside it as holes. The whole sketch when no loop is
 /// contained. Two crossing loops keep the whole sketch; crossing loops among three or more, and
@@ -704,7 +729,12 @@ pub(super) fn filtered_profile(
         .try_borrow_mut()
         .map_err(|_| "the sketch-region recovery state is already in use")?;
     let Recovery { budget, loops } = &mut *recovery;
-    if let Some(admitted) = self::glyphs::whole_text(sketch.as_str(), stored, &sketches) {
+    if let Some(admitted) = self::glyphs::whole_text(
+        sketch.as_str(),
+        self::glyphs::Selection::Outer,
+        stored,
+        &sketches,
+    ) {
         admitted?;
         inputs.sampling_report.borrow_mut().push_coded(
             sketch.as_str(),
