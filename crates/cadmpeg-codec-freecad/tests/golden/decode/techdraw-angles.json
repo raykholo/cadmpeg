@@ -8356,6 +8356,18 @@
         },
         "message": "fcstd:native:object#TeeAngle: the saved reference geometry states no value and no anchors: a segment's ends are equally far from where the lines meet, so either side of it could be the arm of the angle",
         "severity": "warning"
+      },
+      {
+        "code": {
+          "kind": "namespaced",
+          "value": {
+            "code": "drawing.dimension-geometry-not-transferred",
+            "kind": "record_not_typed",
+            "namespace": "fcstd"
+          }
+        },
+        "message": "fcstd:native:object#QuarterWidth: the view's Rotation is not zero or is not stated, so the saved reference geometry states no horizontal or vertical distance",
+        "severity": "warning"
       }
     ],
     "notes": [
