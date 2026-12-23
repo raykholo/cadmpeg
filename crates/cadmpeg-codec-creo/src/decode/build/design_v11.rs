@@ -37,6 +37,7 @@ pub(in crate::decode) mod names;
 mod operations;
 mod options;
 mod parameters;
+mod relations;
 mod sketches;
 
 const TIMELINE: IdentityNamespace = cadmpeg_ir::identity_namespace!("creo", "model", "timeline");
@@ -74,6 +75,7 @@ pub(super) fn project(
         definition,
         losses,
     )?;
+    relations::project(scan, carriers, ir, &owners, length_unit, definition, losses);
     sketches::project(ctx, carriers.sections(), &timeline, &owners, &names, ir)?;
     parameters::omit_measured_display(ir);
     project_scope(ctx, ir, definition, &timeline, &owners, &names)?;
