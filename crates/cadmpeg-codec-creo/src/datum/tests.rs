@@ -352,6 +352,46 @@ fn named_outline_decodes_backed_dictionary_coordinate_forms() {
 }
 
 #[test]
+fn named_outline_reads_a_zero_slot_before_each_dictionary_range() {
+    for (lead, head) in [
+        (0xc0_u8, [0xbf, 0xed]),
+        (0xd0, [0xbf, 0xfe]),
+        (0xd4, [0xc0, 0x02]),
+        (0xd8, [0xc0, 0x06]),
+        (0xdd, [0xc0, 0x0c]),
+    ] {
+        let mut data = b"\xe0\x01geom_id\0\x02\xe0\x01feat_id\0\x01outline\0\xf9\x02\x03".to_vec();
+        data.extend([0x18]);
+        data.extend([lead, 0, 0, 0, 0, 0, 0]);
+        data.extend([0x46, 0x3e, 0, 0, 0, 0, 0, 0]);
+        data.extend([0x18]);
+        data.extend([0x8d, 0, 0, 0, 0, 0, 0]);
+        data.extend([0x8d, 0, 0, 0, 0, 0, 0]);
+
+        let plane = named_plane(&data).expect("named plane");
+        assert_eq!(plane.plane().normal(), [1.0, 0.0, 0.0], "{lead:02x}");
+        assert_eq!(plane.plane().offset(), 0.0, "{lead:02x}");
+        assert_eq!(
+            plane.corners()[0][1],
+            Some(f64::from_be_bytes([head[0], head[1], 0, 0, 0, 0, 0, 0])),
+            "{lead:02x}"
+        );
+    }
+}
+
+#[test]
+fn named_outline_refuses_a_zero_marker_before_a_byte_that_opens_no_slot() {
+    let mut data = b"\xe0\x01geom_id\0\x02\xe0\x01feat_id\0\x01outline\0\xf9\x02\x03".to_vec();
+    data.extend([0x18, 0x30, 0, 0, 0, 0, 0, 0]);
+    data.extend([0x46, 0x3e, 0, 0, 0, 0, 0, 0]);
+    data.extend([0x18]);
+    data.extend([0x8d, 0, 0, 0, 0, 0, 0]);
+    data.extend([0x8d, 0, 0, 0, 0, 0, 0]);
+
+    assert!(named_plane(&data).is_none());
+}
+
+#[test]
 fn named_outline_retains_unbacked_coordinate_tokens_without_values() {
     let mut data = b"\xe0\x01geom_id\0\x02\xe0\x01feat_id\0\x01outline\0\xf9\x02\x03".to_vec();
     data.extend([0x18]);

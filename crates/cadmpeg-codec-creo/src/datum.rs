@@ -456,10 +456,8 @@ fn decode_outline_slot(
     let head = *data.get(offset)?;
     match head {
         0x18 => {
-            let next_is_slot = matches!(
-                data.get(offset + 1),
-                Some(0x0f | 0x18 | 0x2d | 0x40..=0xbf | 0xd3 | 0xd7 | 0xdf)
-            );
+            let next_is_slot =
+                matches!(data.get(offset + 1), Some(0x0f | 0x18 | 0x2d | 0x40..=0xdf));
             let (value, next) = scalar::decode_in_lane(data, offset, cache)
                 .or_else(|| next_is_slot.then_some((0.0, offset + 1)))
                 .or_else(|| (filled == 5).then_some((0.0, offset + 1)))?;

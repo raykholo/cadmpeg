@@ -6817,6 +6817,9 @@ lane. In this lane, `73 <tail6>` reconstructs
 `a5 <tail6>` reconstructs `[bf d0 <tail6>]`, and `9f <tail6>` reconstructs
 `[40 14 <tail6>]`.
 
+In a named outline, `18` is a one-byte zero slot when it has no indexed value
+and the next byte opens a slot: `0f`, `18`, `2d` or a lead in `40..df`.
+
 In a named datum outline, exactly one pair of standalone-zero slots at
 positions `k` and `k+3` identifies coordinate axis `k` and plane offset zero.
 Zero pairs or multiple pairs do not define a plane equation.
