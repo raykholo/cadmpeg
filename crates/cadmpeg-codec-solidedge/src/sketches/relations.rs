@@ -182,6 +182,7 @@ pub(super) fn read(
     };
     let member = Member {
         cluster,
+        types,
         curves,
         bytes: object.bytes,
     };
@@ -203,6 +204,7 @@ pub(super) fn read(
 /// The bytes of a relation or dimension object beside the curves it can name.
 struct Member<'a> {
     cluster: &'a Cluster<'a>,
+    types: &'a TypeTable,
     curves: &'a Curves<'a>,
     bytes: &'a [u8],
 }
