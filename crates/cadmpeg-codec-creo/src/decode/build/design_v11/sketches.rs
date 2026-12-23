@@ -603,6 +603,23 @@ impl Points {
                 points.ends.insert((entity.id.clone(), index), point);
             }
         }
+        // Whether every curve that references a point is construction.
+        let mut classes = BTreeMap::<&SketchEntityId, bool>::new();
+        for curve in &section.curves {
+            for reference in &curve.stored.endpoint_refs {
+                if let Some((point, _)) = records.get(reference) {
+                    *classes.entry(point).or_insert(true) &= curve.stored.construction;
+                }
+            }
+        }
+        for reference in &section.unstated_points {
+            if let Some((point, _)) = records.get(reference) {
+                classes.insert(point, false);
+            }
+        }
+        for (point, entity) in &mut points.minted {
+            entity.construction = (classes.get(point) == Some(&true)).then_some(true);
+        }
         Ok(points)
     }
 
