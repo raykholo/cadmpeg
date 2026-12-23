@@ -7746,8 +7746,10 @@ A version 11 timeline lists the stored operations in their order. A feature
 that has `AllFeatur` rows and no stored operation follows the last operation
 whose row precedes its first row. A datum plane or geometry generator with
 neither a row nor an operation precedes them, and a curve relation, which
-names no feature, follows them. The order of a timeline that lists a feature
-without a stored operation beside another feature is inferred.
+names no feature, follows them. A feature whose operand names a feature that
+this order puts after it moves behind that feature. The order of a timeline
+that lists a feature without a stored operation beside another feature, or
+that moved a feature, is inferred.
 
 A recipe states that a sweep adds or removes material. That an adding sweep
 starts a body or joins one follows from the features before it (§6), so the
