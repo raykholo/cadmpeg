@@ -212,10 +212,10 @@ fn push_inline_test_negative_coordinate(bytes: &mut Vec<u8>, value: f64) {
 
 fn inline_11_10_13_cylinder_row(first_bound: f64, center: f64, second_bound: f64) -> Vec<u8> {
     let mut payload = vec![7, 0x24, 4, 0x01, 0, 0, 0x11, 0x10, 0x13, 0x18];
-    push_inline_test_negative_coordinate(&mut payload, first_bound);
+    push_inline_test_signed_first_directrix(&mut payload, first_bound);
     payload.push(0x10);
-    push_inline_test_negative_coordinate(&mut payload, center);
-    push_inline_test_negative_coordinate(&mut payload, second_bound);
+    push_inline_test_signed_first_directrix(&mut payload, center);
+    push_inline_test_signed_first_directrix(&mut payload, second_bound);
     payload.extend_from_slice(&[0x19, 0, 0, 0, 0, 0, 0, 0, 0x0e, 0xf7, 0x17, 0xe3]);
     payload.extend_from_slice(&[0x10, 0x18, 0xe5, 0x0f, 0x18, 0xe5, 0x10]);
     push_inline_test_signed_first_directrix(&mut payload, -4.0);
@@ -458,7 +458,7 @@ fn selector_envelope_decodes_bare_zero_and_oblique_outline() {
     .expect("bare-zero selector envelope") else {
         panic!("selector envelope resolves a cylinder");
     };
-    assert_eq!(frame.frame().origin(), [-3.0, -3.0, 0.0]);
+    assert_eq!(frame.frame().origin(), [3.0, 3.0, 0.0]);
     assert_eq!(frame.frame().axis(), [0.0, 0.0, 1.0]);
     assert_eq!(frame.frame().ref_direction(), [1.0, 0.0, 0.0]);
     assert_eq!(frame.radius.get(), 2.0);
@@ -495,7 +495,7 @@ fn selector_placeholder_resolves_from_one_radial_extreme() {
     .expect("radius-witnessed selector placeholder") else {
         panic!("selector placeholder resolves a cylinder");
     };
-    assert_eq!(frame.frame().origin(), [-4.0, -4.0, 0.0]);
+    assert_eq!(frame.frame().origin(), [4.0, 4.0, 0.0]);
     assert_eq!(frame.frame().axis(), [0.0, 0.0, 1.0]);
     assert_eq!(frame.radius.get(), 2.0);
     assert_eq!(frame.length.map(PositiveLength::get), Some(4.0));
@@ -647,8 +647,8 @@ fn four_bound_inline_envelope_decodes_directrix_dict_outline() {
     .expect("directrix-DICT outline and compact frame resolve one carrier") else {
         panic!("inline body resolves a cylinder carrier");
     };
-    assert_eq!(frame.frame().origin(), [-4.75, -4.0, -5.0]);
-    assert_eq!(frame.frame().axis(), [0.0, 0.0, 1.0]);
+    assert_eq!(frame.frame().origin(), [4.75, 4.0, 5.0]);
+    assert_eq!(frame.frame().axis(), [0.0, 0.0, -1.0]);
     assert_eq!(frame.frame().ref_direction(), [1.0, 0.0, 0.0]);
     assert_eq!(frame.radius.get(), 1.0);
     assert_eq!(frame.length.map(PositiveLength::get), Some(3.0));

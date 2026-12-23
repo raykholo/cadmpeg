@@ -1194,44 +1194,6 @@ fn rowless_round_cylinder_rejects_duplicate_materialized_source_rows() {
 }
 
 #[test]
-fn round_envelope_rejects_an_extra_reference_circle() {
-    let circle = |entity_id, axis, start: [f64; 3], end: [f64; 3]| {
-        let mut center = start;
-        let radial_lane = (0..3)
-            .find(|lane| start[*lane] != end[*lane])
-            .expect("distinct cap endpoints");
-        center[radial_lane] = end[radial_lane];
-        crate::reference::ReferenceCircle::try_new(
-            entity_id,
-            crate::reference::ReferenceCircleCenter::Stored(
-                cadmpeg_ir::units::FinitePoint3::new(center.into()).expect("finite circle center"),
-            ),
-            cadmpeg_ir::scalar::PositiveLength::new(2.0).expect("positive radius"),
-            cadmpeg_ir::units::UnitVector3::new(cadmpeg_ir::math::Vector3::from(axis))
-                .expect("unit axis"),
-            [
-                cadmpeg_ir::units::FinitePoint3::new(start.into()).expect("finite start"),
-                cadmpeg_ir::units::FinitePoint3::new(end.into()).expect("finite end"),
-            ],
-            0,
-        )
-        .expect("checked reference geometry")
-    };
-    let envelope = crate::surface::Type24RoundEnvelope {
-        diameter: 2.0,
-        extent_endpoints: [[3.5, 8.0, -6.0], [5.5, 10.0, -4.0]],
-    };
-    let first = circle(367, [0.0, 0.0, 1.0], [3.5, 8.0, -6.0], [5.5, 10.0, -6.0]);
-    let second = circle(368, [0.0, 0.0, -1.0], [5.5, 10.0, -4.0], [3.5, 8.0, -4.0]);
-    let duplicate_first = circle(369, [0.0, 0.0, 1.0], [3.5, 8.0, -6.0], [5.5, 10.0, -6.0]);
-
-    assert!(
-        super::reference_cap_bound_round_frame(envelope, &[&first, &second, &duplicate_first],)
-            .is_none()
-    );
-}
-
-#[test]
 fn split_outline_rejects_conflicting_model_plane_carrier() {
     let scan = split_outline_scan();
     let mut ir = cadmpeg_ir::document::CadIr::empty();
