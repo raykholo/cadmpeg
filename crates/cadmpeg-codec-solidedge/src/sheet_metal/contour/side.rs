@@ -11,22 +11,32 @@ use crate::sketches::current_members::{curve_ends, EPS_ENDPOINT};
 
 type Point = (f64, f64);
 
-/// How the start of the walk of a profile is read.
-const FIRST_FREE_END: &str =
-    "the walk is read from the free end of the first profile member, with \
-                              side value 1 on its left";
-const STORED_DIRECTION: &str =
-    "the profile has one curve, and the walk is read in its stored direction";
-const FIRST_NEIGHBOUR: &str = "the first profile member has a neighbour at each end, and the walk \
-                               is read towards the neighbour that is listed first";
+/// The assumptions about the walk of a profile.
+const ONLY_CURVE: &str = "the profile has one curve, and the walk is read in its stored direction";
+const DRAWN_FIRST: &str = "the first profile member has a neighbour at each end, and the walk \
+                           is read from the member with the lowest identifier";
+const ELLIPTICAL: &str = "the profile holds an elliptical arc, and the walk is read as that of \
+                          lines and arcs";
+const ALONG_NORMAL: &str = "the side value is read for a projection along the profile normal as \
+                            for one against it";
+
+/// Where the walk of a profile starts.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Start {
+    /// At the stored start of the one curve.
+    OnlyCurve,
+    /// At the free end of the first member.
+    FreeEnd,
+    /// At the free end that the curve drawn first leads to.
+    DrawnFirst,
+}
 
 /// The chain walk of a profile, relative to one of its curves.
 #[derive(Debug, PartialEq, Eq)]
 struct Walk {
     /// The walk runs against the stored direction of the curve.
     against: bool,
-    /// The assumption that gives the start of the walk.
-    assumed: &'static str,
+    start: Start,
 }
 
 /// The curves other than `index` that have an end at end `side` of it, each
@@ -49,17 +59,18 @@ fn neighbours(curves: &[[Point; 2]], index: usize, side: usize) -> Vec<(usize, u
 
 /// The walk along the open chain `curves`, which are in member list order,
 /// relative to the curve `target`. The walk starts at the free end of the
-/// first curve.
-fn walk(curves: &[[Point; 2]], target: usize) -> Result<Walk, String> {
+/// first curve. Where that curve has none, the walk leaves the curve
+/// `drawn_first` at its start, or starts at a free end of it.
+fn walk(curves: &[[Point; 2]], drawn_first: usize, target: usize) -> Result<Walk, String> {
     if curves.is_empty() {
         return Err("the profile has no line or arc".to_owned());
     }
     let next = |side| neighbours(curves, 0, side).first().map(|(other, _)| *other);
-    let (first, assumed) = match (next(0), next(1)) {
-        (None, None) => (false, STORED_DIRECTION),
-        (None, Some(_)) => (false, FIRST_FREE_END),
-        (Some(_), None) => (true, FIRST_FREE_END),
-        (Some(start), Some(end)) => (start < end, FIRST_NEIGHBOUR),
+    let (first, start) = match (next(0), next(1)) {
+        (None, None) => (false, Start::OnlyCurve),
+        (None, Some(_)) => (false, Start::FreeEnd),
+        (Some(_), None) => (true, Start::FreeEnd),
+        (Some(_), Some(_)) => (false, Start::DrawnFirst),
     };
     let mut against = vec![None; curves.len()];
     against[0] = Some(first);
@@ -86,24 +97,33 @@ fn walk(curves: &[[Point; 2]], target: usize) -> Result<Walk, String> {
     if free_ends != 2 {
         return Err("the profile is closed".to_owned());
     }
+    // The walk runs against the curve drawn first where its start is joined.
+    let turn = start == Start::DrawnFirst
+        && against.get(drawn_first).copied().flatten()
+            != Some(!neighbours(curves, drawn_first, 0).is_empty());
     against
         .get(target)
         .copied()
         .flatten()
-        .map(|against| Walk { against, assumed })
+        .map(|against| Walk {
+            against: against ^ turn,
+            start,
+        })
         .ok_or_else(|| "the first curve of the sketch is not in the profile".to_owned())
 }
 
 /// The side of the first curve of the sketch of `profile` on which the
-/// thickness lies, and the assumption that gives the start of the walk.
-/// `left` states that the thickness lies on the left of the walk.
+/// thickness lies, and the assumption of the reading where it has one.
+/// `left` states that the thickness lies on the left of the walk, and
+/// `along_normal` that the flange runs along the profile normal.
 pub(super) fn thickness_side(
     ir: &CadIr,
     cluster: &Cluster<'_>,
     types: &TypeTable,
     profile: u32,
     left: bool,
-) -> Result<(WallSide, &'static str), String> {
+    along_normal: bool,
+) -> Result<(WallSide, Option<&'static str>), String> {
     let (curves, unread) = crate::sketches::profile_side_curves(cluster, types, profile)?;
     if unread {
         return Err("a profile member does not read".to_owned());
@@ -131,7 +151,21 @@ pub(super) fn thickness_side(
     // The sketch states a clockwise arc in the counterclockwise direction.
     let turned = matches!(curve, PlanarCurve::Arc { .. } | PlanarCurve::Ellipse { .. })
         && crate::sketches::clockwise_member(cluster, types, *member);
-    let Walk { against, assumed } = walk(&chain, target)?;
+    let drawn_first = curves
+        .iter()
+        .enumerate()
+        .min_by_key(|(_, (member, _))| *member)
+        .map_or(0, |(index, _)| index);
+    let Walk { against, start } = walk(&chain, drawn_first, target)?;
+    let lines_and_arcs = curves
+        .iter()
+        .all(|(_, curve)| matches!(curve, PlanarCurve::Line { .. } | PlanarCurve::Arc { .. }));
+    let assumed = match start {
+        Start::OnlyCurve => Some(ONLY_CURVE),
+        Start::DrawnFirst => Some(DRAWN_FIRST),
+        Start::FreeEnd if !lines_and_arcs => Some(ELLIPTICAL),
+        Start::FreeEnd => along_normal.then_some(ALONG_NORMAL),
+    };
     let side = if left ^ against ^ turned {
         WallSide::Left
     } else {
@@ -144,7 +178,7 @@ pub(super) fn thickness_side(
 mod tests {
     #![allow(clippy::unwrap_used)]
 
-    use super::{walk, Walk, FIRST_FREE_END, FIRST_NEIGHBOUR, STORED_DIRECTION};
+    use super::{walk, Start, Walk};
 
     const A: (f64, f64) = (0.0, 0.0);
     const B: (f64, f64) = (50.0, 0.0);
@@ -152,13 +186,13 @@ mod tests {
     const D: (f64, f64) = (80.0, 30.0);
 
     #[test]
-    fn a_single_curve_is_assumed_to_run_in_its_stored_direction() {
+    fn a_single_curve_runs_in_its_stored_direction() {
         for curve in [[A, B], [B, A]] {
             assert_eq!(
-                walk(&[curve], 0).unwrap(),
+                walk(&[curve], 0, 0).unwrap(),
                 Walk {
                     against: false,
-                    assumed: STORED_DIRECTION
+                    start: Start::OnlyCurve
                 }
             );
         }
@@ -176,30 +210,38 @@ mod tests {
             (vec![[C, D], [B, C], [A, B]], 2, true),
             (vec![[A, B], [C, D], [B, C]], 1, false),
         ] {
-            assert_eq!(
-                walk(&curves, target).unwrap(),
-                Walk {
-                    against,
-                    assumed: FIRST_FREE_END
-                },
-                "{curves:?} {target}"
-            );
+            for drawn_first in 0..curves.len() {
+                assert_eq!(
+                    walk(&curves, drawn_first, target).unwrap(),
+                    Walk {
+                        against,
+                        start: Start::FreeEnd
+                    },
+                    "{curves:?} {target}"
+                );
+            }
         }
     }
 
     #[test]
-    fn a_first_curve_inside_the_chain_runs_towards_the_neighbour_listed_first() {
-        for (curves, against) in [
-            (vec![[B, C], [C, D], [A, B]], false),
-            (vec![[B, C], [A, B], [C, D]], true),
+    fn a_first_curve_inside_the_chain_takes_the_walk_of_the_curve_drawn_first() {
+        // The first listed curve joins both others.
+        let curves = [[B, C], [C, D], [A, B]];
+        for (drawn_first, against) in [
+            // Its start is joined, so the walk leaves it there.
+            (0, true),
+            // Its end `D` is free and its start is joined.
+            (1, true),
+            // Its start `A` is free.
+            (2, false),
         ] {
             assert_eq!(
-                walk(&curves, 0).unwrap(),
+                walk(&curves, drawn_first, 0).unwrap(),
                 Walk {
                     against,
-                    assumed: FIRST_NEIGHBOUR
+                    start: Start::DrawnFirst
                 },
-                "{curves:?}"
+                "{drawn_first}"
             );
         }
     }
@@ -212,7 +254,7 @@ mod tests {
             (vec![[A, B], [B, C], [B, D]], "branches"),
             (vec![[A, B], [B, C], [C, A]], "closed"),
         ] {
-            let error = walk(&curves, 0).unwrap_err();
+            let error = walk(&curves, 0, 0).unwrap_err();
             assert!(error.contains(reason), "{curves:?}: {error}");
         }
     }

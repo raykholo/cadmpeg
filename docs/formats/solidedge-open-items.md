@@ -472,8 +472,8 @@ protrusion or of a revolved feature, which material region does the side
 select? What does an empty profile-side reference select for an open
 protrusion? Where does the walk of a base contour flange (§15.5) start when
 the profile has one member or when the first listed member has a neighbour at
-each end? Do arcs have the walk of lines? Does the projection side `2` change
-the thickness side?
+each end? Does a chain with an elliptical arc have the walk of a chain of lines
+and arcs? Does the projection side `2` change the thickness side?
 
 **Known.** Section 6.2 states the slot, its values and the walk of a chain whose
 first listed member has a free end. These documents settle them. Each set was
@@ -496,10 +496,9 @@ stored body agrees with the volume that is calculated from the walk:
 
 The decoder reads the other cases by the same rules and charges
 `feature.open-profile-side-assumed`. It states no side for chains that disagree.
-The thickness side of a base contour flange has value `1` on the left and value
-`2` on the right of a walk that starts at the free end of the first listed
-member, for chains of lines with the projection sides `1` and `3` (§15.5). The
-decoder assumes the other cases of section 15.5 and charges
+For a base contour flange, the member list is in the sequence of the walk for a
+chain of lines and arcs, also where the curve drawn first is inside the chain
+(§15.5). The decoder assumes the other cases of section 15.5 and charges
 `sheet-metal.contour-thickness-assumed`.
 
 **Need.** Save a cutout whose first listed member lies inside the chain, and
@@ -508,10 +507,9 @@ profiles in matching and in opposing directions, and one with two open chains
 in one profile, and compare the added material regions. Repeat with a revolved
 cutout and a revolved protrusion with two open chains. Save an open protrusion
 with an empty side reference and a copy with an explicit side. Compare the side
-reference, dependent records and trimmed walls. Save a base contour flange with
-one line, one with three lines whose first listed member is the middle line,
-one with an arc and one with the projection side `2`. Compare the side of the
-thickness with the walk.
+reference, dependent records and trimmed walls. Save a base contour flange with one line drawn
+towards decreasing coordinates, one with an elliptical arc and one with the
+projection side `2`. Compare the side of the thickness with the walk.
 
 ### DR-4390. Thin wall second proxy
 

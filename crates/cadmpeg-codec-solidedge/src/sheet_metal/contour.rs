@@ -260,14 +260,21 @@ pub(crate) fn project(
                     .and_then(|at| View::u32_le_at(object.bytes, at)),
             )
             .and_then(|(code, profile)| {
-                match side::thickness_side(ir, cluster, types, profile, code == LEFT_OF_WALK) {
-                    Ok((side, start)) => {
-                        assumed.push(SolidEdgeLossCode::SheetMetalContourThicknessAssumed.note(
-                            format!(
+                match side::thickness_side(
+                    ir,
+                    cluster,
+                    types,
+                    profile,
+                    code == LEFT_OF_WALK,
+                    projection == Some(2),
+                ) {
+                    Ok((side, assumption)) => {
+                        assumed.extend(assumption.map(|assumption| {
+                            SolidEdgeLossCode::SheetMetalContourThicknessAssumed.note(format!(
                                 "the thickness side of the contour flange of feature object \
-                                 {entry:#x} is assumed: {start}"
-                            ),
-                        ));
+                                 {entry:#x} is assumed: {assumption}"
+                            ))
+                        }));
                         Some(side)
                     }
                     Err(reason) => {

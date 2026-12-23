@@ -3425,24 +3425,29 @@ direction of the first curve of the sketch. The value is the sheet thickness at
 offset 96.
 
 Value `1` is the left of a walk along the open chain of lines, arcs and
-elliptical arcs, with the profile normal towards the viewer, and value `2` is the right. The member
-list of the profile (§5.1) gives the direction of the walk. The member list is
-not necessarily in the sequence in which the curves were drawn. Where the
-first listed member of a chain of lines has a free end, the walk starts at that
-end and goes towards the other members.
+elliptical arcs, with the profile normal towards the viewer, and value `2` is
+the right.
 
-The decoder assumes the start of the walk in the other cases (DR-4247):
+The member list of the profile (§5.1) holds the chain in the sequence of the
+walk, so the walk starts at the free end of the first listed member. The object
+identifiers of the members and the stored directions of the other curves do not
+change it. This reading holds for a chain of lines and arcs whose first listed
+member has a free end, with the projection sides `1` and `3`.
+
+The decoder assumes the walk in the other cases (DR-4247):
 
 - When the profile has one member, the walk follows its stored direction.
-- When the first listed member has a neighbour at each end, the walk goes
-  towards the neighbour that is listed first.
+- When the first listed member has a neighbour at each end, the walk is read
+  from the member with the lowest identifier. It starts at a free end of that
+  curve. Where both ends of that curve are joined, it starts at the free end
+  that is reached over its end point.
+- A chain that holds an elliptical arc has the walk of a chain of lines and
+  arcs.
+- The projection side `2` does not change the thickness side.
 
-It also assumes that arcs have the walk of lines and that the projection side
-`2` does not change the thickness side. The projection sides `1` and `3` do not
-change it.
-
-The decoder charges `sheet-metal.contour-thickness-assumed` for each stated
-thickness side. It charges the code also when the slot at offset 96 does not
+The decoder charges `sheet-metal.contour-thickness-assumed` for each thickness
+side that it states with one of these assumptions. It charges the code also
+when the slot at offset 96 does not
 read and the value is the thickness of the sheet-metal rule (§15.1). Without a
 rule, the value stays unstated with `sheet-metal.contour-flange-unread`.
 
