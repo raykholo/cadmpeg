@@ -129,6 +129,11 @@ fn vector(bytes: &[u8], at: usize) -> Option<Vector3> {
     Some(Vector3::new(real(0)?, real(1)?, real(2)?))
 }
 
+/// The straight edge lines of the bytes of a topology proxy, in stored order.
+pub(crate) fn edge_lines(bytes: &[u8]) -> impl Iterator<Item = EdgeLine> + '_ {
+    geometry_records(bytes).filter_map(move |at| edge_line_at(bytes, at))
+}
+
 /// The first edge line of the bytes of a topology proxy.
 pub(crate) fn edge_line(bytes: &[u8]) -> Option<EdgeLine> {
     edge_line_at(bytes, geometry_at(bytes)?)

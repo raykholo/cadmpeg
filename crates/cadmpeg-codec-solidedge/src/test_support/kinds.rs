@@ -242,6 +242,8 @@ pub(crate) struct AttachedContour<'a> {
     /// The edges of the proxy 96 bytes after the function name; no edge leaves
     /// the slot empty.
     pub(crate) first: &'a [EdgeSpec],
+    /// The slot 96 bytes after the function name names a reference plane.
+    pub(crate) on_plane: bool,
     /// The edges of the proxy 740 bytes after the function name.
     pub(crate) more: &'a [EdgeSpec],
     pub(crate) slots: &'a [(usize, Slot)],
@@ -257,6 +259,10 @@ pub(crate) fn attached_contour_document(spec: &AttachedContour<'_>) -> Vec<u8> {
     };
     let mut extra = profile_group(EXTENT_SET, spec.frame, 1, 200, spec.members);
     set(68, EXTENT_SET + 1);
+    if spec.on_plane {
+        // Objects 1 to 3 of a feature document have the reference plane class.
+        set(96, 1);
+    }
     for (id, after, edges) in [
         (PROXY_OBJECT, 96, spec.first),
         (PROXY_OBJECT + 1, 740, spec.more),

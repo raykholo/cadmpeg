@@ -3162,17 +3162,22 @@ The decoder states a one-sided thickness, with the side relative to the
 direction of the first curve of the sketch. The value is the sheet thickness at
 offset 96.
 
-The decoder assumes that the member list of the profile (§5.1) gives the
-direction of a walk along the open chain of lines and arcs, and that value `1`
-is the left of the walk, with the profile normal towards the viewer, and value
-`2` the right (DR-4247). It assumes that the projection side does not change the
-thickness side. The start of the walk is read in this way:
+Value `1` is the left of a walk along the open chain of lines and arcs, with
+the profile normal towards the viewer, and value `2` is the right. The member
+list of the profile (§5.1) gives the direction of the walk. The member list is
+not necessarily in the sequence in which the curves were drawn. Where the
+first listed member of a chain of lines has a free end, the walk starts at that
+end and goes towards the other members.
 
-- The walk starts at the free end of the first listed member and goes towards
-  the other members.
+The decoder assumes the start of the walk in the other cases (DR-4247):
+
 - When the profile has one member, the walk follows its stored direction.
 - When the first listed member has a neighbour at each end, the walk goes
   towards the neighbour that is listed first.
+
+It also assumes that arcs have the walk of lines and that the projection side
+`2` does not change the thickness side. The projection sides `1` and `3` do not
+change it.
 
 The decoder charges `sheet-metal.contour-thickness-assumed` for each stated
 thickness side. It charges the code also when the slot at offset 96 does not
@@ -3311,49 +3316,61 @@ Lengths are metres.
 ### 15.8 Attached contour flange
 
 A `CLSID_JMPart` feature with function `JMContourFlangeFunction` sweeps an open
-profile along edges of an existing sheet. It stores these object identifiers
+profile along edges of an existing sheet, or from the profile plane by a
+distance. It stores these object identifiers
 after the end of its function name:
 
 | Bytes after the name | Object |
 | ---: | --- |
 | 68 | the `CLSID_JProfile` open profile (§5.3) |
-| 96 | the `CLSID_JMTopologyProxy` of the first edge (§7.6) |
+| 96 | the `CLSID_JMTopologyProxy` of the first edge (§7.6), or a `ReferencePlaneObject` |
 | 124 | `Double Value Object` side code; `3` is stored |
 | 152 | `Double Value Object` sheet thickness |
 | 180 | `Double Value Object` extent kind |
-| 208 | `Double Value Object` side code; `2` is stored |
-| 236 | extent distance; zero where the extent kind is `14` |
+| 208 | `Double Value Object` projection side (§6.2); `2` is stored |
+| 236 | `CLSID_JDim` extent distance where the extent kind is `13`; zero where it is `14` |
 | 264 | `Double Value Object` inside bend radius |
 | 292 | `Double Value Object` neutral factor |
 | 348 | `Double Value Object` relief type |
 | 376 | `Double Value Object` relief width |
 | 404 | `Double Value Object` relief length |
-| 740 | the `CLSID_JMTopologyProxy` of the further edges (§7.6) |
+| 740 | the `CLSID_JMTopologyProxy` of the further edges, or of the edge chain (§7.6) |
 
 The slots at offsets 180 to 292 have the order of the slots at offsets 152 to
 264 of a base contour flange (§15.5). The relief types are those of §15.3.
-The profile starts at an end of the first edge, in a plane normal to that edge.
-The proxy at offset 740 holds one record for each further edge. The identifier
-is zero where the flange has one edge.
+The profile starts at an end of an edge, in a plane normal to that edge.
+Where offset 96 names the proxy of the first edge, the proxy at offset 740
+holds one record for each further edge and the identifier is zero where the
+flange has one edge. Where offset 96 names a reference plane, the proxy at
+offset 740 holds one record for each edge of the chain, and the identifier is
+zero where the flange stores no edge.
 
 The extent kind `14` runs the flange along the full length of each edge. The
-decoder states this width when the first edge is parallel to the profile normal
-and has an end on the profile plane. The codes after offset 404 are not read.
+decoder states this width when an edge is parallel to the profile normal and
+has an end on the profile plane. The codes after offset 404 are not read.
 
-The side codes `3` at offset 124 and `2` at offset 208 put the sheet thickness
-to the right of the profile, seen against the profile normal and
-walked from the edge. The decoder states this side when the first written curve
-of the profile is a line that starts at the end of the first edge.
+A flange that stores no edge has the extent kind `13`. It runs the distance at
+offset 236 from the profile plane, and the projection side at offset 208 gives
+the direction: `2` is along the profile normal. The decoder states this extent
+in place of the edges. It reads the projection sides `1` and `3` as those of a
+base contour flange (§15.5), and it assumes this.
 
-The decoder assumes that offset 376 stores the relief width and offset 404 the
-relief length. Relation objects can bind the slots at offsets 264, 376, 404 and
-292 to document variables (§15.3). The identifiers of these variable objects
-ascend in this sequence, which is the sequence of the bend radius, the relief
-width, the relief length and the neutral factor in the variable table (§15.1).
+With the side codes `3` at offset 124 and `2` at offset 208, the sheet
+thickness is to the left of the profile, walked from the edge and seen from the
+side to which the edge runs. The decoder states this side when the first
+written curve of the profile is a line that starts at the end of an edge. For a
+flange without an edge it walks from the start of that line, and the direction
+of the flange takes the place of the direction of the edge.
+
+Offset 376 stores the relief width and offset 404 the relief length. The relief
+width is the extent of the notch along the edge. The relief length is the depth
+of the notch, counted from the start of the bend. A round relief adds a half
+circle of diameter equal to the width beyond that depth (§15.3).
 
 `sheet-metal.contour-flange-attachment-assumed` reports the assumed width, the
-assumed side and the assumed relief sequence. Other extent kinds and side codes leave the width or the side
-unstated. The codes stay native options. The neutral factor is also a native
+assumed side and the assumed projection sides. Other extent kinds and side
+codes leave the width or the side unstated. The codes stay native options. The neutral factor is also a native
 option. A field that does not read marks the feature incomplete and charges
-`sheet-metal.contour-flange-unread`. A profile or a first edge that does not
-read leaves the feature unresolved with the same code.
+`sheet-metal.contour-flange-unread`. A profile, a first edge or the distance of
+a flange without an edge that does not read leaves the feature unresolved with
+the same code.

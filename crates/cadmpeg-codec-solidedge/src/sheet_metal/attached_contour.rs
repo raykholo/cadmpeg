@@ -1,10 +1,12 @@
 // SPDX-License-Identifier: Apache-2.0
 //! Attached contour flanges (`docs/formats/solidedge.md` §15.8): a
 //! `JMContourFlangeFunction` feature sweeps an open profile along edges of an
-//! existing sheet. It states the profile, the edges, the sheet thickness, the
-//! inside bend radius and the bend relief.
+//! existing sheet, or from the profile plane by a distance. It states the
+//! profile, the edges or the extent, the sheet thickness, the inside bend
+//! radius and the bend relief.
 //!
-//! A feature whose profile or first edge does not read stays unresolved. A
+//! A feature whose profile, first edge or distance does not read stays
+//! unresolved. A
 //! slot that does not read adds `sheet-metal.contour-flange-unread` and leaves
 //! its field unstated. Stored lengths are metres; the design states
 //! millimetres.
@@ -14,16 +16,19 @@ use cadmpeg_ir::design::construction::FrameValue;
 use cadmpeg_ir::design::dimension::Dimension;
 use cadmpeg_ir::design::feature::FeatureOperation;
 use cadmpeg_ir::design::ids::SketchId;
+use cadmpeg_ir::design::ops::shared::{Limit, Span};
 use cadmpeg_ir::design::ops::sheet_metal::{
     BendSpec, FlangeWidth, RadiusSide, Relief, ReliefShape, SheetMetal, SheetMetalKind,
 };
 use cadmpeg_ir::design::ops::sketch::{EntityDefinition, PlanarCurve};
-use cadmpeg_ir::design::options::{NativeOption, NativeOptions, Thickness, WallSide};
+use cadmpeg_ir::design::options::{
+    NativeOption, NativeOptions, SymmetricMeasure, Thickness, WallSide,
+};
 use cadmpeg_ir::design::selection::OrderedSelection;
 use cadmpeg_ir::document::CadIr;
 use cadmpeg_ir::math::Vector3;
 use cadmpeg_ir::report::loss::LossNote;
-use cadmpeg_ir::scalar::{FiniteReal, NonNegativeLength};
+use cadmpeg_ir::scalar::{FiniteReal, Length, NonNegativeLength};
 use cadmpeg_ir::topology::Unstated;
 
 use super::{code_of, features_of, millimetres, option_key, positive};
@@ -33,7 +38,8 @@ use crate::extents::{
 use crate::features::{feature_id, Listed};
 use crate::layout::attached_contour_slots as slots;
 use crate::loss::SolidEdgeLossCode;
-use crate::proxy::{edge_line, joined_sheet_edges, EdgeLine, UNREAD_EDGE_RECORD};
+use crate::patterns::PLANE_CLASS;
+use crate::proxy::{edge_line, edge_lines, joined_sheet_edges, EdgeLine, UNREAD_EDGE_RECORD};
 use crate::psm::{Cluster, Object, TypeTable};
 
 /// The function of an attached contour flange.
@@ -41,11 +47,17 @@ const FUNCTION: &str = "JMContourFlangeFunction";
 /// The class of an edge selection.
 const PROXY_CLASS: &str = "CLSID_JMTopologyProxy";
 
+/// The extent kind of a flange that runs a distance from the profile plane.
+const KIND_FINITE: i64 = 13;
 /// The extent kind of a flange that runs to the end of each edge.
 const KIND_TO_END: i64 = 14;
-/// The side codes that put the sheet to the right of the profile (§15.8).
-const THICKNESS_SIDE_RIGHT: i64 = 3;
-const PROJECTION_SIDE_RIGHT: i64 = 2;
+/// The side codes that state the side of the sheet (§15.8).
+const THICKNESS_SIDE: i64 = 3;
+const PROJECTION_SIDE: i64 = 2;
+/// The projection sides of a finite extent (§6.2).
+const AGAINST_NORMAL: i64 = 1;
+const ALONG_NORMAL: i64 = 2;
+const BOTH_SIDES: i64 = 3;
 /// The relief types (§15.3).
 const RELIEF_SQUARE: f64 = 51.0;
 const RELIEF_ROUND: f64 = 52.0;
@@ -115,21 +127,111 @@ impl<'a> Reader<'a, '_> {
         }
     }
 
-    /// The edges of the flange, and the straight line of the first one.
-    fn edges(&mut self) -> Result<(OrderedSelection, EdgeLine), String> {
-        let first = self.proxy(slots::EDGE, "first edge")?;
-        let line = edge_line(first.bytes)
-            .ok_or_else(|| "the first edge object does not store a straight edge".to_owned())?;
-        let mut proxies = vec![first];
-        if slot(self.object, self.end, slots::MORE_EDGES) != Ok(0) {
-            let more = self.proxy(slots::MORE_EDGES, "further edge");
-            proxies.extend(self.take(more));
-        }
+    /// Whether the slot of the first edge names a reference plane.
+    fn on_plane(&self) -> bool {
+        slot(self.object, self.end, slots::EDGE)
+            .and_then(|id| named(self.cluster, self.types, id, "first edge"))
+            .is_ok_and(|(_, class)| class == PLANE_CLASS)
+    }
+
+    /// The edges of the flange and the straight line of one of them that
+    /// starts at `start`, or the first line where no line does. `None` where
+    /// the flange is on a reference plane and stores no edge.
+    fn edges(
+        &mut self,
+        frame: &FrameValue,
+        start: Option<Vector3>,
+    ) -> Result<Option<(OrderedSelection, EdgeLine)>, String> {
+        let (proxies, line) = if self.on_plane() {
+            if slot(self.object, self.end, slots::MORE_EDGES)? == 0 {
+                return Ok(None);
+            }
+            let chain = self.proxy(slots::MORE_EDGES, "edge chain")?;
+            let line = edge_lines(chain.bytes)
+                .find(|line| {
+                    attachment(frame, line)
+                        .zip(start)
+                        .is_some_and(|(end, start)| (end - start).norm() <= EPS_ATTACHMENT)
+                })
+                .or_else(|| edge_line(chain.bytes))
+                .ok_or("the edge chain object does not store a straight edge")?;
+            (vec![chain], line)
+        } else {
+            let first = self.proxy(slots::EDGE, "first edge")?;
+            let line = edge_line(first.bytes)
+                .ok_or("the first edge object does not store a straight edge")?;
+            let mut proxies = vec![first];
+            if slot(self.object, self.end, slots::MORE_EDGES) != Ok(0) {
+                let more = self.proxy(slots::MORE_EDGES, "further edge");
+                proxies.extend(self.take(more));
+            }
+            (proxies, line)
+        };
         let (edges, complete) = joined_sheet_edges(&proxies)?;
         if !complete {
             self.report(UNREAD_EDGE_RECORD);
         }
-        Ok((edges, line))
+        Ok(Some((edges, line)))
+    }
+
+    /// The span of a flange without an edge, from the profile plane, and the
+    /// projection side.
+    fn extent(&mut self, options: &mut NativeOptions) -> Result<(Span<Length>, i64), String> {
+        let kind = self.code(slots::KIND, "extent_kind", "extent kind", options);
+        if kind != Some(KIND_FINITE) {
+            return Err("the flange stores no edge and its extent kind is not 13".to_owned());
+        }
+        let metres = measure_slot(
+            self.cluster,
+            self.types,
+            self.object,
+            self.end,
+            slots::DISTANCE,
+            "extent",
+        )?;
+        let amount = positive(metres)
+            .and(millimetres(metres))
+            .ok_or_else(|| format!("the extent {metres} is not positive"))?;
+        if let Some(key) = option_key("extent_distance") {
+            options.insert(key, NativeOption::Length(Dimension::Literal(amount)));
+        }
+        let amount = Dimension::Literal(amount);
+        let side = double_slot(
+            self.cluster,
+            self.types,
+            self.object,
+            self.end,
+            slots::PROJECTION_SIDE,
+            "projection side",
+        )?;
+        let origin = || Box::new(Limit::AtOrigin);
+        let code = code_of(side);
+        let (span, code) = match code {
+            Some(code @ ALONG_NORMAL) => (
+                Span::Between {
+                    start: origin(),
+                    end: Box::new(Limit::Amount(amount)),
+                },
+                code,
+            ),
+            Some(code @ AGAINST_NORMAL) => (
+                Span::Between {
+                    start: Box::new(Limit::Amount(amount)),
+                    end: origin(),
+                },
+                code,
+            ),
+            Some(code @ BOTH_SIDES) => (
+                Span::Symmetric {
+                    amount: Some(amount),
+                    measure: Some(SymmetricMeasure::Total),
+                    limit: None,
+                },
+                code,
+            ),
+            _ => return Err(format!("the projection side {side} is not 1, 2 or 3")),
+        };
+        Ok((span, code))
     }
 
     fn relief(&mut self) -> Option<Relief> {
@@ -194,7 +296,8 @@ fn flange(reader: &mut Reader<'_, '_>, ir: &CadIr) -> Result<(SheetMetal, Vec<Lo
     let profile = slot(reader.object, reader.end, slots::PROFILE)?;
     let sketch = crate::sketches::stated_sketch(ir, &feature_id(entry), profile, "contour flange")?;
     let frame = sketch_frame(ir, &sketch).ok_or("the profile has no frame")?;
-    let (edges, line) = reader.edges()?;
+    let start = profile_start(ir, &sketch, &frame);
+    let attached_edges = reader.edges(&frame, start)?;
     let mut assumed = Vec::new();
     let mut assume = |what: &str| {
         assumed.push(
@@ -205,22 +308,36 @@ fn flange(reader: &mut Reader<'_, '_>, ir: &CadIr) -> Result<(SheetMetal, Vec<Lo
     };
     let mut native_options = NativeOptions::new();
 
-    let attached = attachment(&frame, &line);
-    let kind = reader.code(
-        slots::KIND,
-        "extent_kind",
-        "extent kind",
-        &mut native_options,
-    );
-    let to_end = kind == Some(KIND_TO_END);
-    let width = if to_end && attached.is_some() {
-        assume(
-            "the extent kind 14 is read as the full length of each edge; the codes after the \
-             relief length are not read",
+    // The end of the edge on the profile, and the edge direction from there.
+    let mut run = None;
+    let mut extent = None;
+    let mut width = None;
+    let mut edges = None;
+    if let Some((selection, line)) = attached_edges {
+        edges = Some(selection);
+        run = attachment(&frame, &line).map(|end| {
+            let along = if (end - line.start).norm() <= EPS_ATTACHMENT {
+                1.0
+            } else {
+                -1.0
+            };
+            let normal = Vector3::from(frame.z_axis);
+            (end, along * line.direction.dot(normal) > 0.0)
+        });
+        let kind = reader.code(
+            slots::KIND,
+            "extent_kind",
+            "extent kind",
+            &mut native_options,
         );
-        Some(FlangeWidth::Full)
-    } else {
-        if to_end {
+        let to_end = kind == Some(KIND_TO_END);
+        if to_end && run.is_some() {
+            assume(
+                "the extent kind 14 is read as the full length of each edge; the codes after \
+                 the relief length are not read",
+            );
+            width = Some(FlangeWidth::Full);
+        } else if to_end {
             reader.report("the first edge does not start on the profile plane along its normal, so the width is unstated");
         } else if let Some(kind) = kind {
             reader.report(&format!("the extent kind {kind} is not 14"));
@@ -239,8 +356,15 @@ fn flange(reader: &mut Reader<'_, '_>, ir: &CadIr) -> Result<(SheetMetal, Vec<Lo
                 native_options.insert(key, NativeOption::Length(Dimension::Literal(length)));
             }
         }
-        None
-    };
+    } else {
+        let (span, projection) = reader.extent(&mut native_options)?;
+        extent = Some(span);
+        if projection == ALONG_NORMAL {
+            run = start.map(|start| (start, true));
+        } else {
+            assume("the projection side 1 or 3 is read as for a base contour flange");
+        }
+    }
 
     let codes = (
         reader.code(
@@ -265,18 +389,34 @@ fn flange(reader: &mut Reader<'_, '_>, ir: &CadIr) -> Result<(SheetMetal, Vec<Lo
             }
             value
         });
-    let from_edge = attached
-        .zip(profile_start(ir, &sketch, &frame))
-        .is_some_and(|(end, start)| (end - start).norm() <= EPS_ATTACHMENT);
-    let side = if codes == (Some(THICKNESS_SIDE_RIGHT), Some(PROJECTION_SIDE_RIGHT)) && from_edge {
-        // A side without a thickness is not stated, so it charges no assumption.
-        if thickness.is_some() {
-            assume("the side codes 3 and 2 are read as the sheet to the right of the profile");
+    // The sheet side and the loss are those of a profile that starts on the
+    // edge, or on the sheet where the flange stores no edge.
+    let run =
+        run.filter(|(end, _)| start.is_some_and(|start| (*end - start).norm() <= EPS_ATTACHMENT));
+    let side = match run {
+        Some((_, along_normal)) if codes == (Some(THICKNESS_SIDE), Some(PROJECTION_SIDE)) => {
+            // A side without a thickness is not stated, so it charges no assumption.
+            if thickness.is_some() {
+                assume(if edges.is_some() {
+                    "the side codes 3 and 2 are read as the sheet to the left of the profile, \
+                     walked from the edge and seen from the side that the edge runs to"
+                } else {
+                    "the side codes 3 and 2 are read as the sheet to the left of the profile, \
+                     walked from the start of its first curve and seen from the side that the \
+                     flange runs to"
+                });
+            }
+            // The IR names the side as seen from the side of the profile normal.
+            Some(if along_normal {
+                WallSide::Left
+            } else {
+                WallSide::Right
+            })
         }
-        Some(WallSide::Right)
-    } else {
-        reader.report("the side codes and the profile start do not give the side of the sheet");
-        None
+        _ => {
+            reader.report("the side codes and the profile start do not give the side of the sheet");
+            None
+        }
     };
     let thickness = thickness.map(|value| Thickness::OneSide {
         value: Some(value),
@@ -303,21 +443,12 @@ fn flange(reader: &mut Reader<'_, '_>, ir: &CadIr) -> Result<(SheetMetal, Vec<Lo
         native_options.insert(key, NativeOption::Real(Dimension::Literal(factor)));
     }
     let relief = reader.relief();
-    if relief
-        .as_ref()
-        .is_some_and(|relief| relief.width.is_some() || relief.depth.is_some())
-    {
-        assume(
-            "the slots at offsets 376 and 404 are read as the relief width and the relief length, \
-             in this order",
-        );
-    }
     let operation = SheetMetal {
         kind: SheetMetalKind::ContourFlange {
             profile: profile_selection(&sketch)?,
-            edges: Some(edges),
+            edges,
             width,
-            extent: None,
+            extent,
             thickness,
             bend: BendSpec {
                 radius,
