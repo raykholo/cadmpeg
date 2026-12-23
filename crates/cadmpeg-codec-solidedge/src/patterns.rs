@@ -76,6 +76,16 @@ const FIRST_COUNT_AFTER_GUID: usize = 26;
 const SECOND_COUNT_AFTER_GUID: usize = 30;
 const FIRST_STEP_AFTER_GUID: usize = 34;
 const SECOND_STEP_AFTER_GUID: usize = 42;
+/// The occurrence table: its entry count, its first entry, the bytes of one
+/// entry and the two state words in an entry (§8.1).
+const OCCURRENCE_COUNT_AFTER_GUID: usize = 74;
+const OCCURRENCES_AFTER_GUID: usize = 78;
+const OCCURRENCE_LEN: usize = 12;
+const OCCURRENCE_STATES: [usize; 2] = [4, 8];
+/// Bytes from the end of the name of a fast-pattern part to its seed count and
+/// to the mark before its seeds (§8.1).
+const SEED_COUNT_AFTER_NAME: usize = 120;
+const SEED_MARK_AFTER_NAME: usize = 124;
 /// Bytes by which the parameters of the older pattern object come earlier (§8.1).
 const OLDER_PARAMETER_SHIFT: usize = 8;
 /// The pattern kinds (§8.1).
@@ -356,6 +366,41 @@ fn seed_offset(group: &Object<'_>, part: u32) -> usize {
     }
 }
 
+/// The seed count that a fast-pattern part states after the end `end` of its
+/// function name (§8.1).
+fn part_seed_count(part: &Object<'_>, end: usize) -> Option<u32> {
+    let stored = |offset: usize| View::u32_le_at(part.bytes, end.checked_add(offset)?);
+    (stored(SEED_MARK_AFTER_NAME) == Some(LIST_MARK))
+        .then(|| stored(SEED_COUNT_AFTER_NAME))
+        .flatten()
+}
+
+/// Whether the occurrence table of the pattern-2d object `object` marks an
+/// occurrence as not active (§8.1).
+fn has_inactive_occurrence(object: &Object<'_>, base: usize, layout: &PatternLayout) -> bool {
+    let stored = |offset: usize| View::u32_le_at(object.bytes, base.checked_add(offset)?);
+    let table = || {
+        let second = match layout {
+            PatternLayout::Linear(_) => stored(SECOND_COUNT_AFTER_GUID)?,
+            _ => 1,
+        };
+        let count = stored(FIRST_COUNT_AFTER_GUID)?.checked_mul(second)?;
+        if stored(OCCURRENCE_COUNT_AFTER_GUID)? != count {
+            return None;
+        }
+        let len = usize::try_from(count).ok()?.checked_mul(OCCURRENCE_LEN)?;
+        let start = base.checked_add(OCCURRENCES_AFTER_GUID)?;
+        object.bytes.get(start..start.checked_add(len)?)
+    };
+    table().is_some_and(|entries| {
+        entries.chunks_exact(OCCURRENCE_LEN).any(|entry| {
+            OCCURRENCE_STATES
+                .iter()
+                .any(|&at| View::u32_le_at(entry, at) != Some(0))
+        })
+    })
+}
+
 /// The pattern of a group whose `JMFastPatternFunction` part is `part` (§8.1).
 fn read_pattern(
     cluster: &Cluster<'_>,
@@ -365,6 +410,11 @@ fn read_pattern(
     part: &Object<'_>,
     end: usize,
 ) -> Result<FeatureOperation, String> {
+    if let Some(count) = part_seed_count(part, end).filter(|&count| count > 1) {
+        return Err(format!(
+            "its part lists {count} seeds, and the group names one of them"
+        ));
+    }
     let seed = seed_of(
         cluster,
         types,
@@ -396,7 +446,11 @@ fn profile_layout(
         return Err("its profile has no single pattern-2d member".to_owned());
     };
     let base = parameter_base(types, &object)?;
-    sketch_layout(cluster, types, &frame, &object, base)
+    let layout = sketch_layout(cluster, types, &frame, &object, base)?;
+    if has_inactive_occurrence(&object, base, &layout) {
+        return Err("its occurrence table marks an occurrence as suppressed".to_owned());
+    }
+    Ok(layout)
 }
 
 /// The pattern of a group that stores `JMSmartPatternFunction` in its own

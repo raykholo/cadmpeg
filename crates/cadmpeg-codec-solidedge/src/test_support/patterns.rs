@@ -286,15 +286,54 @@ pub(super) const PATTERN_2D_OBJECT: u32 = FIRST_MEMBER;
 
 /// A document with a pattern group over the seed feature.
 pub(crate) fn pattern_document(spec: &PatternSpec<'_>) -> Vec<u8> {
+    pattern_document_listing(spec, &[], &[])
+}
+
+/// As [`pattern_document`]. The pattern object stores the occurrence entries
+/// `occurrences`, each with its two indices and its state, and the pattern
+/// part lists `seeds` (§8.1). An empty slice stores no table or list.
+pub(crate) fn pattern_document_listing(
+    spec: &PatternSpec<'_>,
+    occurrences: &[([u16; 2], u32)],
+    seeds: &[u32],
+) -> Vec<u8> {
     let mut group = group_body();
     put_words(&mut group, 106, &[FAST_PART]);
     put_words(&mut group, 337, &[spec.seed]);
     let mut extra = pattern_profile_objects(spec);
+    if !occurrences.is_empty() {
+        let object = extra
+            .iter_mut()
+            .find(|object| object.id == PATTERN_2D_OBJECT)
+            .unwrap();
+        // The parameters end 50 bytes after the GUID; the count is at 74.
+        object.body.resize(object.body.len() + 24, 0);
+        let count = u32::try_from(occurrences.len()).unwrap();
+        object.body.extend_from_slice(&count.to_le_bytes());
+        for (indices, state) in occurrences {
+            for index in indices {
+                object.body.extend_from_slice(&index.to_le_bytes());
+            }
+            for _ in 0..2 {
+                object.body.extend_from_slice(&state.to_le_bytes());
+            }
+        }
+    }
+    let mut part = part_body_with_profile("JMFastPatternFunction", 68, PATTERN_SET + 1);
+    if !seeds.is_empty() {
+        let end = part_body("JMFastPatternFunction").len() + 8;
+        part.resize(end - 8 + 128 + 20 * seeds.len(), 0);
+        let count = u32::try_from(seeds.len()).unwrap();
+        put_words(&mut part, end + 120, &[count, 0x8000_0000]);
+        for (index, seed) in seeds.iter().enumerate() {
+            put_words(&mut part, end + 128 + 20 * index, &[*seed]);
+        }
+    }
     extra.push(Object {
         id: FAST_PART,
         form: 1,
         flags: 0,
-        body: part_body_with_profile("JMFastPatternFunction", 68, PATTERN_SET + 1),
+        body: part,
     });
     assemble(group, extra)
 }
