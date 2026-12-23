@@ -41,14 +41,14 @@ use crate::test_support::smbh_blocks_fixture::{
 use crate::test_support::smbh_geometry_fixture::synthetic_geometry_smbh;
 use crate::test_support::smbh_revision_fixture::{
     assert_parameterized_tail, push_parameterized_revision_surface_tail,
-    push_revision_surface_tail, synthetic_revision_surface_smbh,
+    push_revision_surface_tail, push_solved_revision_surface_tail, synthetic_revision_surface_smbh,
 };
 use crate::test_support::smbh_surfaces_fixture::{
     synthetic_cyl_spl_sur_smbh, synthetic_versioned_cyl_spl_sur_smbh,
     synthetic_versioned_cyl_spl_sur_with_trailing_token_smbh,
 };
 use crate::test_support::tokens_fixture::{
-    push_tagged_i64, t_dbl, t_ident, t_long, t_pos, t_u16_string, t_vec,
+    push_native_enum, push_tagged_i64, t_dbl, t_ident, t_long, t_pos, t_u16_string, t_vec,
 };
 use crate::test_support::zip_fixture::{assert_revision_surface_round_trip, f3d_with_smbh};
 use crate::F3dCodec;
@@ -1555,6 +1555,22 @@ fn a_nested_construction_does_not_claim_its_enclosing_record() {
 /// distance `0.02` cm. `settled` gives a circular profile the stored values of
 /// a settled chart.
 fn offset_over_helix_smbh(name: &str, reversed: bool, first_flag: bool, settled: bool) -> Vec<u8> {
+    offset_over_helix_with_tail_smbh(
+        name,
+        reversed,
+        first_flag,
+        settled,
+        push_revision_surface_tail,
+    )
+}
+
+fn offset_over_helix_with_tail_smbh(
+    name: &str,
+    reversed: bool,
+    first_flag: bool,
+    settled: bool,
+    tail: impl FnOnce(&mut Vec<u8>),
+) -> Vec<u8> {
     let logical = |value| if value { 0x0a } else { 0x0b };
     synthetic_revision_surface_smbh("off_spl_sur", |surface| {
         t_ident(surface, "spline");
@@ -1588,7 +1604,7 @@ fn offset_over_helix_smbh(name: &str, reversed: bool, first_flag: bool, settled:
         surface.extend_from_slice(&[0x0b; 4]);
         t_dbl(surface, 0.02);
         surface.extend_from_slice(&[logical(first_flag), 0x0b, 0x0b, 0x0b]);
-        push_revision_surface_tail(surface);
+        tail(surface);
     })
 }
 
@@ -1813,6 +1829,149 @@ fn revision_offset_refuses_a_helix_support_of_unstated_orientation() {
             ),
             "{name}"
         );
+    }
+}
+
+/// Fit tolerance of the solved offset surface, in ASM length units.
+const OFFSET_FIT_TOLERANCE: f64 = 0.002;
+/// Profile interval of the solved offset surface.
+const OFFSET_U: [f64; 2] = [-0.5, 0.5];
+/// Path-angle interval of the solved offset surface.
+const OFFSET_T: [f64; 2] = [0.5, 0.7];
+
+/// The point, in ASM length units, of the offset surface
+/// [`offset_over_helix_smbh`] states, from `asm.md`: `S + d n` with
+/// `S(u, t) = (1, 2, 3) + (2 cos t, 2 sin t, 4 t / 2 pi) + u (0.6 cos t,
+/// 0.6 sin t, 0.8)`, `d = 0.02`, and `n` the unit vector of `dS/du x dS/dt`.
+fn expected_offset_point(u: f64, t: f64) -> [f64; 3] {
+    let (sine, cosine) = t.sin_cos();
+    let radius = 2.0 + 0.6 * u;
+    let rise = 4.0 / std::f64::consts::TAU;
+    let point = [
+        1.0 + radius * cosine,
+        2.0 + radius * sine,
+        3.0 + rise * t + 0.8 * u,
+    ];
+    let normal = [
+        0.6 * rise * sine - 0.8 * radius * cosine,
+        -0.8 * radius * sine - 0.6 * rise * cosine,
+        0.6 * radius,
+    ];
+    let length = radius.hypot(0.6 * rise);
+    std::array::from_fn(|axis| point[axis] + 0.02 * normal[axis] / length)
+}
+
+/// The Bezier controls of the cubic through `values` at the parameters `0`,
+/// `1/3`, `2/3`, and `1`.
+fn cubic_controls([a, b, c, d]: [f64; 4]) -> [f64; 4] {
+    [
+        a,
+        (-5.0 * a + 18.0 * b - 9.0 * c + 2.0 * d) / 6.0,
+        (2.0 * a - 9.0 * b + 18.0 * c - 5.0 * d) / 6.0,
+        d,
+    ]
+}
+
+/// A bicubic surface block that interpolates [`expected_offset_point`] over
+/// [`OFFSET_U`] and [`OFFSET_T`].
+fn solved_offset_block() -> Vec<u8> {
+    let at = |[start, end]: [f64; 2], step: usize| {
+        start + (end - start) * f64_from_index(step).expect("small step") / 3.0
+    };
+    // Controls along `u` for each sampled `t`, then along `t`.
+    let along_u: [[[f64; 4]; 3]; 4] = std::array::from_fn(|j| {
+        std::array::from_fn(|axis| {
+            cubic_controls(std::array::from_fn(|i| {
+                expected_offset_point(at(OFFSET_U, i), at(OFFSET_T, j))[axis]
+            }))
+        })
+    });
+    let poles: [[[f64; 4]; 3]; 4] = std::array::from_fn(|i| {
+        std::array::from_fn(|axis| cubic_controls(std::array::from_fn(|j| along_u[j][axis][i])))
+    });
+
+    let mut block = Vec::new();
+    t_ident(&mut block, "nubs");
+    t_long(&mut block, 3);
+    t_long(&mut block, 3);
+    for _ in 0..4 {
+        push_native_enum(&mut block, 0);
+    }
+    t_long(&mut block, 2);
+    t_long(&mut block, 2);
+    for knot in OFFSET_U.into_iter().chain(OFFSET_T) {
+        t_dbl(&mut block, knot);
+        t_long(&mut block, 3);
+    }
+    // The block stores the `t` index outside the `u` index.
+    for j in 0..4 {
+        for u_controls in &poles {
+            for axis in u_controls {
+                t_dbl(&mut block, axis[j]);
+            }
+        }
+    }
+    block
+}
+
+#[test]
+fn a_decoded_offset_over_a_helix_surface_evaluates_onto_its_solved_cache() {
+    use cadmpeg_ir::eval::admission::EvaluationAdmission;
+    use cadmpeg_ir::geometry::procedural_surfaces::ProceduralSurfaceDefinition;
+
+    let smbh = offset_over_helix_with_tail_smbh("helix_spl_line", false, false, false, |surface| {
+        push_solved_revision_surface_tail(surface, &solved_offset_block(), OFFSET_FIT_TOLERANCE);
+    });
+    let decoded = F3dCodec
+        .decode(
+            &mut Cursor::new(f3d_with_smbh(&smbh)),
+            &DecodeOptions::default(),
+        )
+        .expect("offset surface decode");
+    let ir = decoded.ir();
+    let construction = ir
+        .geometry
+        .procedural_surfaces
+        .iter()
+        .find(|procedural| {
+            matches!(
+                procedural.definition(),
+                ProceduralSurfaceDefinition::Offset(_)
+            )
+        })
+        .expect("offset construction");
+    let carrier = ir
+        .geometry
+        .surfaces
+        .iter()
+        .find(|surface| surface.geometry.procedural_construction() == Some(&construction.id))
+        .expect("offset carrier");
+    let index = cadmpeg_ir::index::ModelIndex::build(ir);
+    // Millimeters.
+    let fit_tolerance = OFFSET_FIT_TOLERANCE * 10.0;
+    for u in [-0.5, -0.2, 0.1, 0.5] {
+        for t in [0.5, 0.55, 0.64, 0.7] {
+            let evaluated = cadmpeg_ir::eval::model_surface_point_by_id(
+                EvaluationAdmission::Standard,
+                &index,
+                &carrier.id,
+                u,
+                t,
+            )
+            .expect("offset point by surface id")
+            .get();
+            let cached = cadmpeg_ir::eval::model_surface_point(
+                EvaluationAdmission::Standard,
+                &index,
+                &carrier.geometry,
+                u,
+                t,
+            )
+            .expect("solved cache point")
+            .get();
+            let distance = cadmpeg_ir::math::Point3::distance(evaluated, cached);
+            assert!(distance <= fit_tolerance, "({u}, {t}): {distance}");
+        }
     }
 }
 
