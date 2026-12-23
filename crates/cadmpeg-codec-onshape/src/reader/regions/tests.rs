@@ -1264,7 +1264,7 @@ fn face_of(curves: &[(&str, Value)], name: &str, inner: bool) -> Mapping<Trimmed
         .find(|entity| entity.id.as_str() == id("entity", &format!("{NATIVE}/{name}")))
         .unwrap();
     let mut listed = Edge::new(entity.id.clone(), &entity.wire(&sketches[0].id)).unwrap();
-    listed.side = if inner { -1 } else { 1 };
+    listed.side = if inner { 1 } else { -1 };
     loop_face(
         &[listed],
         &[None],
