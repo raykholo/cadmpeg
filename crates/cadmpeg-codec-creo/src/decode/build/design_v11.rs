@@ -530,7 +530,7 @@ mod tests;
 fn path_sweep_loss_notes<'a>(
     operations: impl IntoIterator<Item = &'a crate::decode::operation::Operation>,
 ) -> Vec<cadmpeg_ir::report::loss::LossNote> {
-    let (mut sweeps, mut unwitnessed) = (0_usize, 0_usize);
+    let (mut sweeps, mut unwitnessed, mut blends) = (0_usize, 0_usize, 0_usize);
     for operation in operations {
         match operation {
             crate::decode::operation::Operation::Sweep(sweep) => {
@@ -538,6 +538,7 @@ fn path_sweep_loss_notes<'a>(
                 unwitnessed += usize::from(!sweep.witnessed);
             }
             crate::decode::operation::Operation::Blend(blend) => {
+                blends += 1;
                 unwitnessed += usize::from(!blend.witnessed);
             }
             _ => {}
@@ -552,6 +553,11 @@ fn path_sweep_loss_notes<'a>(
     if unwitnessed != 0 {
         notes.push(crate::loss::CreoLossCode::FeatureSweepBlendFormOnly.note(format!(
             "{unwitnessed} trajectory sweep or blend feature(s) are read from the feature form alone, without a feature name record."
+        )));
+    }
+    if blends != 0 {
+        notes.push(crate::loss::CreoLossCode::FeatureSweepIncomplete.note(format!(
+            "{blends} blend feature(s) are stated as lofts without a section correspondence or end conditions; no read record states either."
         )));
     }
     notes

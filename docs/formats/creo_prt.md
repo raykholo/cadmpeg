@@ -5116,15 +5116,16 @@ section is assumed, not read: `featvarswp` does not distinguish it from a
 variable section (`DE-57`), and every such sweep is reported with
 `creo/feature.sweep-section-constant-assumed`. Its path is inferred, with the
 loss `feature.sweep-path-inferred`, when its reference list holds one curve
-chain of another feature and exactly one section definition that the sweep does
-not own has the `gsec_ptr` name that the chain entry states. Otherwise the path
-is unread. A section entity of a trajectory sweep or a blend is a profile
-entity when a generated-table entry of the feature names it as source and
-resolves to a surface row of the feature. A blend transfers as a loft when the
-feature owns exactly two section definitions; their sketches are the loft
+chain of another feature and exactly one section definition that the sweep
+does not own has the `gsec_ptr` name that the chain entry states. Otherwise
+the path is unread. A section entity of a trajectory sweep or a blend is a
+profile entity when a generated-table entry of the feature names it as source
+and resolves to a surface row of the feature. A blend transfers as a loft when
+the feature owns exactly two section definitions; their sketches are the loft
 sections and the feature owns them. The order of two sections does not change
 the solid. A blend with another number of owned sections stays native. No
-record read here states a section correspondence or an end condition.
+record read here states a section correspondence or an end condition. The loft
+states neither, which `creo/feature.sweep-incomplete` reports.
 
 The sketch plane of a later blend section can be a `NovisGeom` plane row whose
 positional `local_sys` chunk follows the compound close of the row. That chunk

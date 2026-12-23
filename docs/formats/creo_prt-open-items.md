@@ -1129,7 +1129,8 @@ the path from that reference and reports `creo/feature.sweep-path-inferred`. A
 sweep or blend that only the feature form states reports
 `creo/feature.sweep-blend-form-only`. The decoder takes the in-plane axes of a
 later blend section from the placed section and reports
-`creo/feature.blend-section-axes-inferred`.
+`creo/feature.blend-section-axes-inferred`. The loft states no correspondence
+and no end condition, which `creo/feature.sweep-incomplete` reports.
 
 Save one trajectory sweep whose path starts away from the model origin with a
 first segment that is parallel to no model axis, with a circle section offset
