@@ -2220,6 +2220,20 @@ pub(crate) mod section_view_owner {
     pub(crate) const ENTRY_COUNT: usize = 44;
 }
 
+/// Byte offsets for the `coordinate_system_owner` record.
+///
+/// Spec §4.1. Record length 29 B.
+pub(crate) mod coordinate_system_owner {
+    /// Offset of `name_length` (`u32`, little-endian). Spec §4.1.
+    pub(crate) const NAME_LENGTH: usize = 12;
+    /// Stated value of `name_length` (`u32`). Spec §4.1.
+    pub(crate) const NAME_LENGTH_VALUE: u32 = 0x0000_000D;
+    /// Offset of `name` (`bytes[12]`). Spec §4.1.
+    pub(crate) const NAME: usize = 16;
+    /// Stated value of `name` (`bytes[12]`). Spec §4.1.
+    pub(crate) const NAME_VALUE: [u8; 12] = *b"SYNC_COORSYS";
+}
+
 /// Byte offsets for the `part_owner_rollback` record.
 ///
 /// Spec §4.3. Record length 72 B.

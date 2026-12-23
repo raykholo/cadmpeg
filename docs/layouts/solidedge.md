@@ -2885,6 +2885,23 @@ Unstated regions:
 - `0..12` (12 B): Object frame and flag word.
 - `34..44` (10 B): The zero byte of the name, then bytes that §4.1 does not state.
 
+## `coordinate_system_owner`
+
+Spec §4.1 · layout: byte offsets · size: 29 B
+
+Parsed by:
+- `crates/cadmpeg-codec-solidedge/src/features.rs`
+
+| Offset | Size | Field | Type | Endian | Src | Meaning |
+| -----: | ---: | ----- | ---- | ------ | --- | ------- |
+| 12 | 4 | `name_length` | `u32` | little | spec | \| 12 \| `u32` `13`, the byte count of the name with its zero byte \| · value `13` |
+| 16 | 12 | `name` | `bytes[12]` | little | spec | \| 16 \| ASCII `SYNC_COORSYS` and one zero byte \| · value `"SYNC_COORSYS"` |
+
+Unstated regions:
+
+- `0..12` (12 B): Object frame and flag word.
+- `28..29` (1 B): The zero byte of the name.
+
 ## `part_owner_rollback`
 
 Spec §4.3 · layout: byte offsets · size: 72 B

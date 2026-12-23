@@ -25,7 +25,8 @@ use cadmpeg_ir::ids::ProductDefinitionId;
 use cadmpeg_ir::report::loss::LossNote;
 
 use crate::layout::{
-    folder_object, function_object, group_feature_object, navigator_prefix, part_owner_bodies,
+    coordinate_system_owner, folder_object, function_object, group_feature_object,
+    navigator_prefix, part_owner_bodies,
 };
 use crate::loss::SolidEdgeLossCode;
 use crate::parts_lite::DesignEntries;
@@ -290,14 +291,25 @@ fn chain_order(cluster: &Cluster<'_>, types: &TypeTable) -> Result<Vec<u32>, &'s
 }
 
 /// Add each construction object that a predecessor link reaches to
-/// `predecessors`. A construction object with no readable predecessor slot
+/// `predecessors`. Where the cluster has no part function, add every
+/// construction object. A construction object with no readable predecessor slot
 /// starts the chain (§4.2).
 fn follow_constructions(
     cluster: &Cluster<'_>,
     types: &TypeTable,
     predecessors: &mut BTreeMap<u32, u32>,
 ) {
-    let mut pending: Vec<u32> = predecessors.values().copied().collect();
+    let mut pending: Vec<u32> = if predecessors.is_empty() {
+        cluster
+            .objects()
+            .filter(|object| {
+                types.class_name(object.form, object.flags) == Some(CONSTRUCTION_CLASS)
+            })
+            .map(|object| object.id)
+            .collect()
+    } else {
+        predecessors.values().copied().collect()
+    };
     while let Some(id) = pending.pop() {
         if predecessors.contains_key(&id) {
             continue;
@@ -340,10 +352,15 @@ fn construction_predecessor(bytes: &[u8]) -> Option<u32> {
 fn chain_assumption(cluster: &Cluster<'_>, types: &TypeTable, listed: &[Listed]) -> String {
     let mut text =
         "feature order uses the predecessor chain and unique mirror or pattern carriers".to_owned();
-    if listed
-        .iter()
-        .any(|entry| matches!(&entry.kind, Kind::Other(class) if class == CONSTRUCTION_CLASS))
-    {
+    let construction =
+        |entry: &Listed| matches!(&entry.kind, Kind::Other(class) if class == CONSTRUCTION_CLASS);
+    if listed.iter().all(construction) {
+        text.push_str(
+            "; the document has no part function, and each construction object is read as a \
+             member of the chain",
+        );
+    }
+    if listed.iter().any(construction) {
         text.push_str(
             "; the chain passes through construction objects, whose predecessor is read after \
              their function name; one with no readable predecessor starts the chain",
@@ -462,14 +479,25 @@ fn ordered_chain(predecessors: &BTreeMap<u32, u32>) -> Result<Vec<u32>, &'static
     Ok(order)
 }
 
-/// Whether the cluster holds an object of a feature class.
+/// Whether the cluster holds an object of a feature class, or a part owner that
+/// can own features (§4.1).
 pub(crate) fn has_feature_objects(cluster: &Cluster<'_>, types: &TypeTable) -> bool {
-    cluster.objects().any(|object| {
-        matches!(
-            types.class_name(object.form, object.flags),
-            Some(PART_CLASS | GROUP_CLASS | OWNER_CLASS | "PartObject" | "JMPartOwner")
-        )
-    })
+    cluster
+        .objects()
+        .any(|object| match types.class_name(object.form, object.flags) {
+            Some(PART_CLASS | GROUP_CLASS | CONSTRUCTION_CLASS) => true,
+            Some(OWNER_CLASS) => !owns_coordinate_systems(&object),
+            _ => false,
+        })
+}
+
+/// Whether the part owner `owner` is the owner of the coordinate systems, which
+/// owns no feature (§4.1).
+fn owns_coordinate_systems(owner: &Object<'_>) -> bool {
+    use coordinate_system_owner::{NAME, NAME_LENGTH, NAME_LENGTH_VALUE, NAME_VALUE};
+    View::u32_le_at(owner.bytes, NAME_LENGTH) == Some(NAME_LENGTH_VALUE)
+        && owner.bytes.get(NAME..NAME + NAME_VALUE.len()) == Some(&NAME_VALUE[..])
+        && owner.bytes.get(NAME + NAME_VALUE.len()) == Some(&0)
 }
 
 /// The next little-endian `u32` of `bytes` at `*at`, advancing past it.

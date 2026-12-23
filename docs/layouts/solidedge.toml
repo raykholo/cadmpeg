@@ -6949,6 +6949,40 @@ source = "spec"
 anchor = "| 44 | `u32` count `N` of section views |"
 
 [[record]]
+name = "coordinate_system_owner"
+kind = "byte"
+parsed_by = "crates/cadmpeg-codec-solidedge/src/features.rs"
+section = "4.1"
+anchor = "The coordinate-system owner is the `CLSID_JMPartOwner` object with the name"
+size = 29
+
+[[record.gap]]
+offset = 0
+size = 12
+note = "Object frame and flag word."
+
+[[record.field]]
+name = "name_length"
+offset = 12
+type = "u32"
+value = 13
+source = "spec"
+anchor = "| 12 | `u32` `13`, the byte count of the name with its zero byte |"
+
+[[record.field]]
+name = "name"
+offset = 16
+type = "bytes[12]"
+value = "SYNC_COORSYS"
+source = "spec"
+anchor = "| 16 | ASCII `SYNC_COORSYS` and one zero byte |"
+
+[[record.gap]]
+offset = 28
+size = 1
+note = "The zero byte of the name."
+
+[[record]]
 name = "part_owner_rollback"
 kind = "byte"
 parsed_by = "crates/cadmpeg-codec-solidedge/src/features.rs"

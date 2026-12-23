@@ -595,3 +595,87 @@ fn a_chain_through_a_construction_object_names_its_assumption() {
         .message
         .contains("1 group or construction object"));
 }
+
+#[test]
+fn a_coordinate_system_owner_without_features_reports_no_feature_order_loss() {
+    use test_support::{cluster_and_map, document, part_body, type_table, Object};
+
+    let object = |id, form, body| Object {
+        id,
+        form,
+        flags: 0,
+        body,
+    };
+    let mut owner = vec![0; 4];
+    owner.extend_from_slice(&13_u32.to_le_bytes());
+    owner.extend_from_slice(b"SYNC_COORSYS\0");
+    for has_part in [false, true] {
+        let mut objects = vec![object(5, 0, owner.clone())];
+        if has_part {
+            objects.push(object(9, 1, part_body("JMHoleFunction")));
+        }
+        let (cluster, map) = cluster_and_map(&objects);
+        let result = decode(document(&[
+            ("PSMcluster0", cluster),
+            ("PSMspacemap/0x00000000", map),
+            (
+                "PSMtypetable",
+                type_table(&["CLSID_JMPartOwner", "CLSID_JMPart"], &[]),
+            ),
+        ]));
+        assert_eq!(
+            loss_codes(&result).contains(&"feature.navigator-absent".to_owned()),
+            has_part
+        );
+        assert!(result.ir().design.features.is_empty());
+    }
+}
+
+#[test]
+fn a_document_of_construction_objects_states_their_order() {
+    use test_support::{cluster_and_map, document, part_body, type_table, Object};
+
+    let chained = |id: u32, function, previous: u32| {
+        let mut body = part_body(function);
+        body.resize(body.len() + 40, 0);
+        body.extend_from_slice(&previous.to_le_bytes());
+        Object {
+            id,
+            form: 0,
+            flags: 0,
+            body,
+        }
+    };
+    let (cluster, map) = cluster_and_map(&[
+        chained(20, "JMLoftedSurfaceAssocFunc", 60),
+        chained(60, "JMExtrudedSurfaceAssocFunc", 0),
+    ]);
+    let result = decode(document(&[
+        ("PSMcluster0", cluster),
+        ("PSMspacemap/0x00000000", map),
+        (
+            "PSMtypetable",
+            type_table(&["Construction object", "Feature Navigator View"], &[]),
+        ),
+    ]));
+    let ids: Vec<_> = result
+        .ir()
+        .design
+        .features
+        .iter()
+        .map(|feature| feature.id.clone())
+        .collect();
+    assert_eq!(ids, [60, 20].map(crate::features::feature_id));
+    let codes = loss_codes(&result);
+    assert!(!codes.contains(&"feature.storage-unread".to_owned()));
+    let assumed: Vec<_> = result
+        .report()
+        .losses
+        .iter()
+        .filter(|loss| loss.code.local_code() == "feature.chain-assumed")
+        .collect();
+    assert_eq!(assumed.len(), 1);
+    assert!(assumed[0]
+        .message
+        .contains("the document has no part function"));
+}

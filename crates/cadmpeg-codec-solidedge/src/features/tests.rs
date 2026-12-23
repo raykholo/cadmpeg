@@ -1074,3 +1074,55 @@ fn predecessor_of_another_class_stays_unread() {
     ];
     assert_eq!(construction_chain(&objects), Navigator::Absent);
 }
+
+#[test]
+fn construction_objects_without_part_functions_state_the_chain() {
+    let objects = [
+        chained(9, 1, "JMLoftedSurfaceAssocFunc", 40),
+        chained(40, 1, "JMExtrudedSurfaceAssocFunc", 0),
+        chained(60, 1, "JMIntersectionCurveAssocFunc", 9),
+    ];
+    assert_eq!(chain_objects(&objects), vec![40, 9, 60]);
+}
+
+#[test]
+fn separate_construction_chains_without_part_functions_stay_unread() {
+    let objects = [
+        chained(9, 1, "JMLoftedSurfaceAssocFunc", 0),
+        chained(40, 1, "JMExtrudedSurfaceAssocFunc", 0),
+    ];
+    assert_eq!(construction_chain(&objects), Navigator::Absent);
+}
+
+#[test]
+fn only_the_named_coordinate_system_owner_is_no_feature_storage() {
+    for (name, count, features) in [
+        (&b"SYNC_COORSYS\0"[..], 13_u32, false),
+        (&b"SYNC_COORSYS\0"[..], 12, true),
+        (&b"SYNC_COORSYSX"[..], 13, true),
+        (&b"SYNC_COORSYS"[..], 13, true),
+        (&b"STREAM0\0"[..], 8, true),
+        (&b""[..], 0, true),
+    ] {
+        // The frame takes the first 8 bytes of the object.
+        let mut body = vec![0; 4];
+        body.extend_from_slice(&count.to_le_bytes());
+        body.extend_from_slice(name);
+        let (bytes, map) = cluster_and_map(&[Object {
+            id: 5,
+            form: 0,
+            flags: 0,
+            body,
+        }]);
+        let map = SpaceMap::parse(&map).unwrap();
+        let cluster = Cluster::parse(&bytes, &map).unwrap();
+        for class in ["CLSID_JMPartOwner", "JMPartOwner"] {
+            let types = TypeTable::parse(&type_table(&[class], &[])).unwrap();
+            assert_eq!(
+                has_feature_objects(&cluster, &types),
+                features,
+                "{class} {name:?} {count}"
+            );
+        }
+    }
+}

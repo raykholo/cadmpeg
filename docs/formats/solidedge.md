@@ -340,6 +340,20 @@ The section view owner is the `CLSID_JMPartOwner` object with the name
 of §12.3 follow. Each entry names one `CLSID_JMPart` object, which has no
 function name.
 
+The coordinate-system owner is the `CLSID_JMPartOwner` object with the name
+`SYNC_COORSYS`:
+
+| Offset | Field |
+| ---: | --- |
+| 12 | `u32` `13`, the byte count of the name with its zero byte |
+| 16 | ASCII `SYNC_COORSYS` and one zero byte |
+
+It holds the coordinate systems of the document and owns no feature. An
+assembly can store it without any feature object, and then has no feature
+order. The decoder charges `feature.navigator-absent` for a document without
+a feature order when it stores a part, group or construction object, or a
+part owner with another name.
+
 A feature is an object of class `CLSID_JMPart` or
 `CLSID_JMGroup`. A feature-tree folder is an object of class
 `CLSID_JMFeatureGroup`.
@@ -390,8 +404,10 @@ with one zero byte. Its predecessor identifier is at the same offset,
 function-name end + 40. The object is a member of the chain and has its own
 place in the feature order. The decoder adds each construction object that a
 predecessor link reaches, and applies the chain rules to parts and
-construction objects together. A construction object that does not have
-exactly one such name, or that ends before the slot, starts the chain. The
+construction objects together. In a document without parts, the decoder
+assumes that each construction object is a member of the chain. A
+construction object that does not have exactly one such name, or that ends
+before the slot, starts the chain. The
 decoder names these assumptions in the text of `feature.chain-assumed`. Two
 features with one construction object as predecessor are a branch.
 Groups and construction objects that have no place in the chain are not
