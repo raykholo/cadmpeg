@@ -44,10 +44,10 @@ fn brep(faces: &[&[&[Side]]], height: f64) -> String {
             for (index, (start, middle)) in ring.iter().enumerate() {
                 let next = (index + 1) % ring.len();
                 let end = ring[next].0;
-                let last = if let Some(middle) = middle {
+                let last = if let Some([x, y]) = middle {
                     curves.push(format!(
                         "7 0 0  2 3 2  {} {} {height}  {} {} {height}  {} {} {height}\n 0 3 1 3",
-                        start[0], start[1], middle[0], middle[1], end[0], end[1]
+                        start[0], start[1], x, y, end[0], end[1]
                     ));
                     1.0
                 } else {
