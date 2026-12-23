@@ -355,6 +355,8 @@ pub(super) enum Operation {
     CoordinateSystem(Option<CoordinateFrame>),
     /// A feature that geometry names and no row lists.
     StoredGeometry,
+    /// The stored points of a datum point feature, in record order.
+    DatumPoints(Vec<FinitePoint3>),
     Extrude(Extrude),
     Revolve(Revolve),
     Hole(Hole),
@@ -410,6 +412,11 @@ impl Operation {
         };
         match &mut stored {
             Self::DatumPlane(Some(frame)) => scale_finite_point3(&mut frame.origin, scale)?,
+            Self::DatumPoints(points) => {
+                for point in points {
+                    scale_finite_point3(point, scale)?;
+                }
+            }
             Self::CoordinateSystem(Some(frame)) | Self::CurveEquation { frame: Some(frame) } => {
                 scale_finite_point3(&mut frame.origin, scale)?;
             }

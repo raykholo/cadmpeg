@@ -11,6 +11,7 @@ use std::collections::BTreeSet;
 use crate::container::ContainerScan;
 use crate::feature::definitions::SolverSubtable;
 
+use super::super::act_entity::transfer_datum_curve;
 use super::super::coverage::{
     curve_transfer_coverage, design_constraint_transfer_coverage, surface_transfer_coverage,
 };
@@ -150,6 +151,7 @@ pub(super) fn transfer_and_record_scanned_geometry(
     transfer_cap_pair_cylinders(ctx, scan, ir, annotations, source_carriers)?;
     let saved_spline_curve_count =
         transfer_saved_spline_curves(ctx, scan, ir, annotations, transfer_losses, source_carriers)?;
+    transfer_datum_curve(ctx, scan, ir, annotations, transfer_losses, source_carriers)?;
     let sketch_segment_coverage =
         transfer_sketches(ctx, scan, ir, annotations, transfer_losses, source_carriers)?;
     let feature_revolution_surface_count = transfer_resolved_revolution_surfaces(
