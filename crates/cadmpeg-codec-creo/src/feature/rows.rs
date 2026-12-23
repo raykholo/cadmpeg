@@ -1830,6 +1830,39 @@ struct ParsedLoopHistoryEntry {
     pub(super) end_offset: usize,
 }
 
+const PARAMETER_CHOICE_PREFIX: &[u8] = &[0x83, 0xdf, 0xf6, 0xe3];
+
+/// The offset of the first choice of the row's `param_choice_ptr` body.
+fn parameter_choices_start(row: &FeatureRow) -> Option<usize> {
+    let schema_end = row.schema_prefix_end()?;
+    find_in(
+        &row.body,
+        PARAMETER_CHOICE_PREFIX,
+        schema_end.checked_add(1)?,
+        row.body.len().min(64),
+    )?
+    .checked_add(PARAMETER_CHOICE_PREFIX.len())
+}
+
+/// Whether every row of a straight hole feature selects the through-all depth.
+pub(crate) fn hole_through_all(rows: &[FeatureRow], feature_id: u32) -> bool {
+    const STRAIGHT_FORM: u32 = 1;
+    const INACTIVE_BLEND_AND_THROUGH_ALL: &[u8] = &[0x00, 0xd0, 0x10, 0x00, 0x00];
+    let mut owned = rows
+        .iter()
+        .filter(|row| {
+            row.feature_id == feature_id && row.root_schema_class == Some(SchemaClass::Hole)
+        })
+        .peekable();
+    owned.peek().is_some()
+        && owned.all(|row| {
+            row.feature_form() == Some(STRAIGHT_FORM)
+                && parameter_choices_start(row)
+                    .and_then(|start| row.body.get(start..))
+                    .is_some_and(|choices| choices.starts_with(INACTIVE_BLEND_AND_THROUGH_ALL))
+        })
+}
+
 /// Decode full-turn rotational termination from section-sweep feature rows.
 ///
 /// The positional `param_choice_ptr` body must select `FROM_NONE | TO_ANGLE`,
@@ -1839,7 +1872,6 @@ pub(crate) fn revolution_extents(
     rows: &[FeatureRow],
     dimensions: &[ModelDimension],
 ) -> Vec<FeatureRevolutionExtent> {
-    const PARAMETER_CHOICE_PREFIX: &[u8] = &[0x83, 0xdf, 0xf6, 0xe3];
     const INACTIVE_BLEND_AND_DEPTH: &[u8] = &[0x00, 0x00];
     const TO_ANGLE_MODE: &[u8] = &[0xea, 0x44, 0x00, 0x00];
     const FULL_TURN_DEGREES: f64 = 360.0;
@@ -1851,19 +1883,10 @@ pub(crate) fn revolution_extents(
         ) {
             continue;
         }
-        let Some(schema_end) = row.schema_prefix_end() else {
-            continue;
-        };
         if row.feature_form() != Some(2) {
             continue;
         }
-        let Some(choice_start) = find_in(
-            &row.body,
-            PARAMETER_CHOICE_PREFIX,
-            schema_end + 1,
-            row.body.len().min(64),
-        )
-        .map(|at| at + PARAMETER_CHOICE_PREFIX.len()) else {
+        let Some(choice_start) = parameter_choices_start(row) else {
             continue;
         };
         let angle_start = choice_start + INACTIVE_BLEND_AND_DEPTH.len();

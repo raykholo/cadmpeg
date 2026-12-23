@@ -731,7 +731,7 @@ fn a_hole_direction_read_from_the_axis_sign_is_charged_by_feature() {
             direction_from_axis,
             form: HoleForm::Simple,
             diameter: None,
-            depth: None,
+            depth: crate::decode::operation::HoleDepth::Unread,
             flat_bottom: true,
         })
     };
