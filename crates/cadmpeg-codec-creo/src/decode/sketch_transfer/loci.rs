@@ -1196,8 +1196,8 @@ mod tests {
     fn arc_midpoint_overflow_is_not_a_coordinate_source() {
         assert!(oriented_arc_midpoint(
             [f64::MAX, 0.0],
-            [f64::MAX, f64::MAX],
             [f64::MAX, -f64::MAX],
+            [f64::MAX, f64::MAX],
             None,
         )
         .is_none());

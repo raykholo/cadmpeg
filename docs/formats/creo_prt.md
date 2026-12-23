@@ -4631,6 +4631,12 @@ An owner that the record of the section already states is replaced only where
 it is an entry of the entity table of the sketch feature. A section that one
 chain gives to its sketch feature is not given to another.
 
+A class-949 row that a curve chain names is a sketch feature, and the section of
+the chain is its sketch. This holds where the feature has one row, its chains
+agree on the name and the curves, and one section definition that it owns has
+that name and those section entities, under an identifier that no other
+definition has. A class-949 row without this join states no operation.
+
 Multiple names for one feature define a
 display name only when their bytes agree.
 
@@ -5110,13 +5116,48 @@ no class-`533` entry or no segment row, when its row is a point, or when the
 segments do not make one open or closed run by their point identifiers.
 
 The profile of a trajectory sweep is the one section definition that the
-feature owns, when that section has a solved profile. Its sketch plane, in-plane
+feature owns, when that section has a solved profile. A definition that holds
+the sweep's trajectory chain record, described below, and no segment or trim
+table is the definition of the path and is not counted as a section.
+Such a definition with no saved entity and no dimension states no sketch. Its sketch plane, in-plane
 axes and origin are the compact section-location frame of a definition with a
 `07 S2D<N> 00` header. A mirrored or patterned copy of a feature keeps the frame
 of its source, so the frame is stated only where the finished body confirms it:
 the feature's one generated-entity table names the section cap face with its one
 class-`204` entry, that face is a solved plane that the feature owns, and it
 lies in the plane of the frame. Without that face the sketch plane is unread.
+
+A trajectory sweep definition can store its curve chain with a copy of the
+chain curve. The record is
+`data(subft_crvedge_chn) 00 e3 e0 01 chain_idx 00 <n> e0 00 backup_ents(spline) 00 e3`,
+then `e0 01 id`, `e0 01 type` = 12, `e0 00 gen_info 00 e2`, `e0 01 flip` with an
+optional `f1` before its value, `e0 01 tan_cond` = 0, and the `i_pnts`,
+`end_tangts` and `params` fields of the datum-curve spline of §6 "Datum points
+and datum curves", followed by `e0 01 attributes`. The curve is the same clamped
+cubic spline. The record does not name the role of the chain, and a copied
+feature keeps the copy of its source. When the curve reference list gives no
+path, this spline is the path where exactly one definition that the sweep owns
+holds one such record, the feature's one generated-entity table names at least
+one class-`200` face, and every class-`200` face is a `fillet_srf` surface of
+the feature whose `ctr_spline` is the stored spline. The two splines are one
+curve when the `ctr_spline` stations hold every stored point at its parameter,
+have the same parameter interval and end derivatives, and all lie on the stored
+curve. The path transfers as one curve of a spatial sketch that precedes the
+sweep in the timeline, with the loss `feature.sweep-path-inferred`.
+
+The section of such a sweep is on the plane at the path start normal to the
+path. When the sweep owns one unplaced section whose profile is one circle of
+the tube radius, `|P(0) - C(0)|`, its sketch plane is that plane, with the circle
+centre at the path start. The in-plane u axis follows `P(0) - C(0)`. No record
+read here states the in-plane axes of this section, so the decoder reports
+`feature.sweep-section-frame-inferred`.
+
+Such a section can state its circle segment and a saved circle without an order
+table to join them. The saved circle gives the segment its centre and radius
+where the section has one circle segment and one saved circle, the saved radius
+is the tube radius, and every class-`200` face that names a section entity names
+that segment. The join is not stored, so the decoder reports
+`feature.sweep-section-frame-inferred`.
 
 A section entity of a trajectory sweep or a blend is a profile
 entity when a generated-table entry of the feature names it as source and
@@ -6112,7 +6153,9 @@ table naming that non-surface datum as a class-zero entity.
 An unrelated feature's parent row does not select the section plane.
 
 `dtm_id_tab [f1|f2] f8 <count> f7 <class> fb e2` is followed by exactly
-`count` named `dtm_id` compact integers. These identifiers occupy the outer
+`count` entries. An entry is a named `dtm_id` compact integer, which a named
+`dim_id` can follow, or, after the first, a positional row
+`[f1|f2] f7 <class> e2 <dtm_id> <dim_id>`. These identifiers occupy the outer
 datum namespace used by `gsec3d.plane_id`; they are distinct from
 `ActDatums.srf_array.geom_id` values.
 
@@ -6283,7 +6326,8 @@ it as the named `entity(spline)` record that follows: `id` equal to the
 end derivatives, and `params` = `f8 <n>` and strictly increasing parameters.
 The curve is the clamped cubic spline through the points at those parameters
 with those end derivatives. The record does not name the feature that owns the
-curve or a sweep that follows it.
+curve or a sweep that follows it. A sweep definition can store a copy of its
+chain spline (§6, trajectory sweep).
 
 ## 7. DEPDB layout
 
@@ -7627,7 +7671,8 @@ A recipe states that a sweep adds or removes material. That an adding sweep
 starts a body or joins one follows from the features before it (§6), so the
 Boolean `NewBody` or `Join` of a sweep is inferred.
 
-A class-926 feature owns the section its row holds. A section no class-926 row
+A class-926 feature owns the section its row holds, and a class-949 sketch
+feature the section of its curve chain (§6). A section that no such feature
 holds belongs to the one feature whose operation names it as its profile. Else
 it belongs to the feature its definition record names, where no other
 definition names that feature and its operation names no section. A section

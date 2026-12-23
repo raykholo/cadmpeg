@@ -206,17 +206,47 @@ pub(super) fn unique_feature_definition_for_transform<'a>(
     }))
 }
 
+/// Whether `definition` holds the stored trajectory chain of a sweep and draws
+/// no entity. It describes the path, so it is not a section of its feature.
+pub(super) fn is_trajectory_chain(
+    definition: &crate::feature::definitions::FeatureDefinition,
+) -> bool {
+    definition.segments.is_none()
+        && definition.trim_entities.is_none()
+        && crate::datum::act_entity::states_trajectory_chain(&definition.body)
+}
+
+/// Whether `definition` is a trajectory chain with no drawn or saved entity
+/// and no dimension, which states no sketch.
+pub(super) fn is_empty_trajectory_chain(
+    definition: &crate::feature::definitions::FeatureDefinition,
+) -> bool {
+    is_trajectory_chain(definition)
+        && definition.dimensions.is_none()
+        && definition
+            .saved_section
+            .as_ref()
+            .is_none_or(|section| section.entities.is_empty())
+}
+
 pub(super) fn unique_feature_profile_definition<'a>(
     definitions: &'a [crate::feature::definitions::FeatureDefinition],
     transforms: &'a [crate::placement::FeatureSectionTransform],
     feature_id: u32,
 ) -> Option<&'a crate::feature::definitions::FeatureDefinition> {
+    let places_chain = |transform: &crate::placement::FeatureSectionTransform| {
+        unique_feature_definition_for_transform(definitions, transform)
+            .is_some_and(is_trajectory_chain)
+    };
     let mut feature_transforms = transforms
         .iter()
-        .filter(|transform| transform.feature_id == Some(feature_id));
+        .filter(|transform| transform.feature_id == Some(feature_id) && !places_chain(transform));
     match (feature_transforms.next(), feature_transforms.next()) {
         (Some(transform), None) => unique_feature_definition_for_transform(definitions, transform),
-        (None, None) => unique_owned_feature_definition(definitions, feature_id),
+        (None, None) => exactly_one(definitions.iter().filter(|definition| {
+            definition.identity.owner_feature_id() == Some(feature_id)
+                && !is_trajectory_chain(definition)
+        })),
         _ => None,
     }
 }
@@ -274,6 +304,66 @@ mod tests {
                 "{id}"
             );
         }
+    }
+
+    fn owned(body: Vec<u8>, offset: usize) -> crate::feature::definitions::FeatureDefinition {
+        crate::feature::definitions::FeatureDefinition {
+            identity: crate::feature::definitions::DefinitionIdentity::Parsed {
+                schema_id: std::num::NonZeroU32::new(917),
+                owner_feature_id: Some(7),
+            },
+            body,
+            parameter_frames: Vec::new(),
+            outlines: Vec::new(),
+            variables: None,
+            segments: None,
+            trim_entities: None,
+            trim_vertices: None,
+            order_table: None,
+            section_3d: None,
+            dimensions: None,
+            relations: None,
+            saved_section: None,
+            offset,
+        }
+    }
+
+    #[test]
+    fn the_trajectory_chain_of_a_sweep_is_not_a_section() {
+        let chain = owned(crate::datum::act_entity::tests::chain_payload(), 1);
+        let definitions = [chain, owned(Vec::new(), 2)];
+        assert_eq!(
+            super::unique_feature_profile_definition(&definitions, &[], 7)
+                .map(|definition| definition.offset),
+            Some(2)
+        );
+    }
+
+    #[test]
+    fn only_an_empty_trajectory_chain_states_no_sketch() {
+        let chain = crate::datum::act_entity::tests::chain_payload();
+        assert!(super::is_empty_trajectory_chain(&owned(chain.clone(), 1)));
+        assert!(!super::is_empty_trajectory_chain(&owned(Vec::new(), 1)));
+        let mut drawn = owned(chain, 1);
+        drawn.saved_section = Some(crate::feature::definitions::FeatureSavedSection {
+            entities: vec![crate::feature::definitions::FeatureSavedEntity::Circle(
+                crate::feature::definitions::FeatureSavedCircle {
+                    entity_id: 2,
+                    center: [None; 3],
+                    radius: None,
+                    body: Vec::new(),
+                    offset: 0,
+                },
+            )],
+            offset: 0,
+        });
+        assert!(!super::is_empty_trajectory_chain(&drawn));
+    }
+
+    #[test]
+    fn two_sections_of_a_sweep_stay_unread() {
+        let definitions = [owned(Vec::new(), 1), owned(Vec::new(), 2)];
+        assert!(super::unique_feature_profile_definition(&definitions, &[], 7).is_none());
     }
 
     fn parameter_record(surface_id: u32, offset: usize) -> crate::surface::SurfaceParameterRecord {

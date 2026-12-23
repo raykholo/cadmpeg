@@ -1145,11 +1145,24 @@ start point moved to the other end of the path. Compare the sketch-plane datum,
 the section frames, and the type-`7360` rows.
 
 `creo_prt.md` §6 "`ActEntity` stores datum points and composite datum curves" reads the datum point table and
-a composite curve of one component. No read record ties that curve to a feature
-or to the path of a sweep, and the positional forms of a second component and of
-a second composite are not read. Save one part with two datum curves through
-points, one of them with two segments of different kinds, and one sweep along
-each curve.
+a composite curve of one component. No read record ties that curve to a
+feature, and the positional forms of a second component and of a second
+composite are not read.
+
+`creo_prt.md` §6 takes a sweep path from the spline copy that the sweep
+definition stores for its curve chain, where the side faces are centred on it.
+The record names no role for the chain. A chain of two or more entities, a chain
+entity that is not a spline, and a section that is not one circle centred on the
+path are not read. The record holds `ref_ids` before its chain array, whose
+targets are not read, so the path is not joined to the datum curve feature.
+Save one part with two datum curves through points, one of them with two
+segments of different kinds, and one sweep along each curve. Then save one sweep
+along a chain of a line and a spline, and one whose circle section is offset from
+the path start.
+
+The sketch plane of a circular section of such a sweep follows the path start.
+No record read here states the in-plane axes of that section, and the datum
+planes that the sweep owns are not tied to it.
 
 The saved-section scalar lane reads `dd` as `40 0c`, and the endpoints of a
 saved arc read it as `c0 0c`. The lane also reads `97` as `40 0c`, and the
