@@ -170,18 +170,24 @@ pub(in super::super) fn feature_skamp_table_complete(
         .is_none_or(SolverSubtable::is_complete)
 }
 
-pub(in super::super) fn feature_dimension_parameter_layout(
-    keys: &[(SketchId, u32)],
+/// The ordinal, name and occurrence of each dimension row, keyed by owner
+/// feature, section and external identity.
+///
+/// A name is unique within its owner. Two sections of one feature can each
+/// number their dimensions from zero; those names carry the section.
+pub(in super::super) fn feature_dimension_parameter_layout<O: Ord>(
+    keys: &[(O, SketchId, u32)],
 ) -> Option<impl ExactSizeIterator<Item = (u32, String, Option<usize>)> + std::fmt::Debug> {
     let mut local_counts = BTreeMap::<(&SketchId, u32), usize>::new();
-    for (sketch, external_id) in keys {
-        let key = (sketch, *external_id);
-        *local_counts.entry(key).or_insert(0) += 1;
+    let mut owner_counts = BTreeMap::<(&O, u32), usize>::new();
+    for (owner, sketch, external_id) in keys {
+        *local_counts.entry((sketch, *external_id)).or_insert(0) += 1;
+        *owner_counts.entry((owner, *external_id)).or_insert(0) += 1;
     }
     let mut next_ordinals = BTreeMap::<&SketchId, u32>::new();
     let mut local_occurrences = BTreeMap::<(&SketchId, u32), usize>::new();
     let mut layout = Vec::new();
-    for (sketch, external_id) in keys {
+    for (owner, sketch, external_id) in keys {
         let ordinal = next_ordinals.entry(sketch).or_default();
         let assigned = *ordinal;
         let next = ordinal.checked_add(1)?;
@@ -195,7 +201,7 @@ pub(in super::super) fn feature_dimension_parameter_layout(
         } else {
             None
         };
-        let name = if local_counts[&key] == 1 {
+        let name = if owner_counts[&(owner, *external_id)] == 1 {
             format!("d{external_id}")
         } else if let Some(occurrence) = occurrence {
             format!(
@@ -234,11 +240,17 @@ pub(in super::super) fn transfer_feature_dimensions(
             continue;
         };
         for (source_ordinal, dimension) in table.rows.iter().enumerate() {
-            candidates.push((sketch.clone(), definition, source_ordinal, dimension));
+            candidates.push((
+                owner.clone(),
+                sketch.clone(),
+                definition,
+                source_ordinal,
+                dimension,
+            ));
         }
     }
     candidates.as_mut_slice().sort_by(
-        |(_, left, left_ordinal, _), (_, right, right_ordinal, _)| {
+        |(_, _, left, left_ordinal, _), (_, _, right, right_ordinal, _)| {
             (left.offset, left.identity.id(), *left_ordinal).cmp(&(
                 right.offset,
                 right.identity.id(),
@@ -247,25 +259,21 @@ pub(in super::super) fn transfer_feature_dimensions(
         },
     );
     let mut keys = Vec::new();
-    for (sketch, _, _, dimension) in &candidates {
-        keys.push((sketch.clone(), dimension.external_id));
+    for (owner, sketch, _, _, dimension) in &candidates {
+        keys.push((owner.clone(), sketch.clone(), dimension.external_id));
     }
     let Some(layout) = feature_dimension_parameter_layout(&keys) else {
         return Ok((0, BTreeMap::new()));
     };
     let mut unique_external_ids = BTreeMap::new();
-    for (_, external_id) in &keys {
+    for (_, _, external_id) in &keys {
         *unique_external_ids.entry(*external_id).or_insert(0usize) += 1;
     }
     let transferred = layout.len();
     let mut relation_parameters = BTreeMap::new();
-    for ((sketch, definition, source_ordinal, dimension), (ordinal, name, occurrence)) in
+    for ((owner_id, sketch, definition, source_ordinal, dimension), (ordinal, name, occurrence)) in
         candidates.into_iter().zip(layout)
     {
-        let Some(owner_id) = section_owner_feature_id(scan, definition.identity.id(), &sketch)
-        else {
-            continue;
-        };
         let Some(id) =
             feature_dimension_parameter_row_id(&sketch, dimension.external_id, occurrence)?
         else {
