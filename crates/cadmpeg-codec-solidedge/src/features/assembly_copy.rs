@@ -8,8 +8,12 @@
 //! decoder derives it from the two stored placements and the two referenced
 //! documents and charges `assembly.copy-orientation-assumed`. A pair whose placements the plane does
 //! not carry into each other keeps a native orientation and charges
-//! `assembly.copy-operands-pending`. A copy of the occurrences of another
-//! document stays native: the document does not hold its sources.
+//! `assembly.copy-operands-pending`.
+//!
+//! A copy of the occurrences of another document that names a base plane is
+//! read as their mirror under `assembly.copy-document-mirror-assumed`. The
+//! document does not hold its sources, so its seeds are unread and its
+//! orientations native. Without a base plane it stays native.
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -79,6 +83,8 @@ struct Pair {
 struct Definition {
     kind: u32,
     plane: u32,
+    /// The coordinate system object, `0` for a mirror copy.
+    coordinate_system: u32,
     pairs: Vec<Pair>,
 }
 
@@ -164,6 +170,7 @@ fn read(bytes: &[u8]) -> Result<Definition, &'static str> {
     let base = name_end(bytes).ok_or(SHORT)?;
     let kind = word(bytes, base, definition::KIND).ok_or(SHORT)?;
     let plane = word(bytes, base, links::PLANE).ok_or(SHORT)?;
+    let coordinate_system = word(bytes, base, definition::COORDINATE_SYSTEM).ok_or(SHORT)?;
     let count = word(bytes, base, definition::COUNT)
         .and_then(|count| usize::try_from(count).ok())
         .ok_or(SHORT)?;
@@ -183,10 +190,16 @@ fn read(bytes: &[u8]) -> Result<Definition, &'static str> {
         .map(|at| pair(bytes, at))
         .collect::<Option<Vec<_>>>()
         .ok_or("an item of the pair list does not read")?;
-    Ok(Definition { kind, plane, pairs })
+    Ok(Definition {
+        kind,
+        plane,
+        coordinate_system,
+        pairs,
+    })
 }
 
-/// The source and copy identifiers of a copy that stays native, in item order.
+/// The source and copy identifiers of a copy, in item order, and the
+/// coordinate system that it names.
 pub(super) fn pair_options(bytes: &[u8]) -> NativeOptions {
     let mut options = NativeOptions::new();
     let Ok(definition) = read(bytes) else {
@@ -201,10 +214,18 @@ pub(super) fn pair_options(bytes: &[u8]) -> NativeOptions {
                 .collect(),
         )
     };
-    for (name, value) in [
+    let coordinate_system = (definition.coordinate_system != 0).then(|| {
+        let object = i64::from(definition.coordinate_system);
+        (
+            "copy-coordinate-system-object",
+            NativeOption::Integer(Dimension::Literal(object)),
+        )
+    });
+    let pairs = [
         ("copy-source-objects", list(|pair| pair.source)),
         ("copy-result-objects", list(|pair| pair.copy)),
-    ] {
+    ];
+    for (name, value) in pairs.into_iter().chain(coordinate_system) {
         if let Some(key) = CodecName::new(&cadmpeg_ir::codec_id!("solidedge"), name) {
             options.insert(key, value);
         }
@@ -346,6 +367,68 @@ pub(super) fn component_pick(source: &Occurrence) -> Picked {
     }
 }
 
+/// The orientation of a copy that is its stored placement.
+fn stored_placement() -> Result<MirrorOrientation, &'static str> {
+    NonBlankString::new(STORED_PLACEMENT.to_owned())
+        .map(MirrorOrientation::Native)
+        .ok_or("the native orientation is blank")
+}
+
+/// The mirror of occurrences of another document. A source identifier has no
+/// meaning in this document, even where an occurrence has the same one, so the
+/// seeds are unread and `options` keeps the identifiers.
+fn document_mirror(
+    definition: &Definition,
+    plane: PlaneValue,
+    options: NativeOptions,
+    occurrences: &BTreeMap<&OccurrenceId, &Occurrence>,
+    made: &mut BTreeSet<OccurrenceId>,
+) -> Result<Read, &'static str> {
+    let mut copies = BTreeSet::new();
+    let mut results = Vec::new();
+    for pair in &definition.pairs {
+        let result = occurrences
+            .get(&occurrence_id(pair.copy))
+            .ok_or("an occurrence of the pair list is not stated")?;
+        if made.contains(&result.id) || !copies.insert(result.id.clone()) {
+            return Err("a copy of the pair list belongs to another feature or is listed twice");
+        }
+        results.push(MirrorResult {
+            occurrence: result.id.clone(),
+            orientation: Some(stored_placement()?),
+        });
+    }
+    made.append(&mut copies);
+    let count = results.len();
+    Ok(Read {
+        mirror: MirrorComponents {
+            seeds: Selection {
+                at: Anchor::Current,
+                picks: Picks::Unread,
+                native: None,
+            },
+            plane: Construction::<kinds::Plane> {
+                resolved: Some(plane),
+                ..crate::construction::empty()
+            },
+            results,
+            native_options: options,
+            source_settings: NativeOptions::new(),
+        },
+        losses: vec![
+            SolidEdgeLossCode::AssemblyCopyDocumentMirrorAssumed.note(format!(
+                "a copy of {count} occurrence(s) of another document is read as their mirror \
+                 across the base plane that it names; the coordinate system that it names is not \
+                 applied to the plane"
+            )),
+            SolidEdgeLossCode::AssemblyCopyOperandsPending.note(format!(
+                "the sources of {count} mirrored occurrence(s) are in another document; each copy \
+                 keeps its stored placement and its orientation is native"
+            )),
+        ],
+    })
+}
+
 /// The component mirror the assembly copy object `bytes` states, or why it
 /// stays native. `made` holds the occurrences that features make; a stated
 /// mirror adds its copies.
@@ -357,13 +440,11 @@ pub(super) fn mirror(
     made: &mut BTreeSet<OccurrenceId>,
 ) -> Result<Read, &'static str> {
     let definition = read(bytes)?;
-    match definition.kind {
-        KIND_MIRROR => {}
-        KIND_DOCUMENT => {
-            return Err("its source occurrences belong to another document");
-        }
+    let of_document = match definition.kind {
+        KIND_MIRROR => false,
+        KIND_DOCUMENT => true,
         _ => return Err("its kind word is not known"),
-    }
+    };
     if definition.pairs.is_empty() {
         return Err("it lists no occurrence");
     }
@@ -382,6 +463,9 @@ pub(super) fn mirror(
         .iter()
         .map(|occurrence| (&occurrence.id, occurrence))
         .collect();
+    if of_document {
+        return document_mirror(&definition, plane, pair_options(bytes), &occurrences, made);
+    }
     let sources: BTreeSet<_> = definition.pairs.iter().map(|pair| pair.source).collect();
     let mut copies = BTreeSet::new();
     let mut picks = Vec::new();
@@ -424,10 +508,7 @@ pub(super) fn mirror(
                     "the mirror plane does not carry occurrence object {source:#x} into its copy \
                      {copy:#x}; the copy keeps its stored placement and its orientation is native"
                 )));
-                Some(MirrorOrientation::Native(
-                    NonBlankString::new(STORED_PLACEMENT.to_owned())
-                        .ok_or("the native orientation is blank")?,
-                ))
+                Some(stored_placement()?)
             }
         };
         picks.push(component_pick(seed));

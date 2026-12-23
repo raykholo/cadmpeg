@@ -240,9 +240,17 @@ the opaque prefix and name-extension fields.
 
 **Question.** Where does a document store the orientation that the user selects for a mirrored component, how does an associative assembly mirror store its seeds, and how does a copy of another document place its copies?
 
-**Known.** A mirrored occurrence stores a proper rotation and translation. Its group stores the copy identifier at offset 17 (§9.15). A `CLSID_JAssemblyCopyFeature` pairs each source with its copy and names its base plane (§9.16). The decoder derives the reversed axis from the two stored placements. A copy can also have a placement that no reversal of one axis gives. A copy of another document names source identifiers of that document, a mirror plane and a coordinate system. The fields of `CLSID_JExtRefObject` and the words at `T` + 20 and `T` + 24 are open.
+**Known.** A mirrored occurrence stores a proper rotation and translation. Its group stores the copy identifier at offset 17 (§9.15). A `CLSID_JAssemblyCopyFeature` pairs each source with its copy and names its base plane (§9.16). The decoder derives the reversed axis from the two stored placements. A copy can also have a placement that no reversal of one axis gives. A copy of another document names source identifiers of that document, a mirror plane and a coordinate system (DR-NEW-A). The fields of `CLSID_JExtRefObject` and the words at `T` + 20 and `T` + 24 are open.
 
 **Need.** Mirror one component four times and change only the selected orientation. Compare the definition and the `CLSID_JExtRefObject` objects. Then move one copy and compare again. Mirror across a user plane that is parallel to a base plane. Retain an assembly mirror feature through save and reopen and change only its seed selection. Save a copy of another document with and without a mirror plane, and at two coordinate systems.
+
+### DR-NEW-A. Mirror plane and coordinate system of a copy of another document
+
+**Question.** In which frame does a copy of the occurrences of another document apply its mirror plane, and what does the definition store when the copy is not mirrored?
+
+**Known.** A `CLSID_JAssemblyCopyFeature` of kind `2` names a `CLSID_JAssemblyCopyReference`, a base plane and a `CLSID_JMCoordinateSystem` (§9.16). The decoder assumes that the plane mirrors the source placements in the frame of the assembly. No field that states this frame is known. The layout of the `CLSID_JMCoordinateSystem` object is open. A coordinate system that is not at the assembly origin can move or turn the plane.
+
+**Need.** Save a copy of another document at the base coordinate system with a mirror plane. Change only the plane to none, then only the coordinate system to one that is moved and turned. Compare the definitions, the coordinate system objects and the copy placements with the source placements.
 
 ### DR-1034. Flange constants and options
 

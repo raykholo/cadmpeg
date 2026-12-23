@@ -4,7 +4,7 @@
 use cadmpeg_ir::design::feature::{Feature, FeatureOperation};
 use cadmpeg_ir::design::names::CodecName;
 use cadmpeg_ir::design::ops::assembly::{MirrorComponents, MirrorOrientation, MirrorReversal};
-use cadmpeg_ir::design::options::NativeOption;
+use cadmpeg_ir::design::options::{NativeOption, NativeOptions};
 use cadmpeg_ir::design::selection::Picks;
 use cadmpeg_ir::document::CadIr;
 use cadmpeg_ir::ids::ProductDefinitionId;
@@ -21,6 +21,7 @@ const PLANE: u32 = 900;
 const COPY: u32 = 800;
 const PENDING: &str = "assembly.copy-operands-pending";
 const ASSUMED: &str = "assembly.copy-orientation-assumed";
+const DOCUMENT_ASSUMED: &str = "assembly.copy-document-mirror-assumed";
 
 const IDENTITY: [[f64; 3]; 3] = [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]];
 /// A quarter turn about Z: the source's X axis is the assembly's Y axis.
@@ -300,28 +301,110 @@ fn mirror_with_no_carried_pair_stays_native() {
     assert_eq!(count(&losses, ASSUMED), 0);
 }
 
-#[test]
-fn copy_of_another_documents_occurrences_keeps_its_identifiers_native() {
-    let (ir, losses) = project(
-        copy_body(2, PLANE, &[[20, 21]]),
-        y_plane(),
-        vec![occurrence(21, 10, IDENTITY, [5.0, -7.0, 9.0])],
-    );
-    let FeatureOperation::Native { native_options, .. } =
-        &ir.design.features[0].definition.operation
-    else {
-        panic!("a native copy")
-    };
-    for (name, id) in [("copy-source-objects", 20), ("copy-result-objects", 21)] {
-        let key = CodecName::new(&cadmpeg_ir::codec_id!("solidedge"), name).unwrap();
-        assert_eq!(
-            native_options.get(&key),
-            Some(&NativeOption::List(vec![NativeOption::Integer(
-                cadmpeg_ir::design::dimension::Dimension::Literal(id)
-            )]))
-        );
+/// The definition offsets of the copy reference and of the coordinate system,
+/// after the counted name `Copy`.
+const REFERENCE_AT: usize = 16 + 4;
+const COORDINATE_SYSTEM_AT: usize = 16 + 12;
+
+/// A copy of the occurrences of another document.
+fn document_copy(plane: u32, pairs: &[[u32; 2]]) -> Vec<u8> {
+    let mut body = copy_body(2, plane, pairs);
+    for (at, id) in [(REFERENCE_AT, 700_u32), (COORDINATE_SYSTEM_AT, 701)] {
+        body[at..at + 4].copy_from_slice(&id.to_le_bytes());
     }
+    body
+}
+
+fn native_option<'a>(options: &'a NativeOptions, name: &str) -> Option<&'a NativeOption> {
+    options.get(&CodecName::new(&cadmpeg_ir::codec_id!("solidedge"), name).unwrap())
+}
+
+fn integer(value: i64) -> NativeOption {
+    NativeOption::Integer(cadmpeg_ir::design::dimension::Dimension::Literal(value))
+}
+
+/// The identifiers that a copy of another document keeps.
+fn assert_identifiers(options: &NativeOptions, plane: u32) {
+    let list = |ids: [i64; 2]| NativeOption::List(ids.map(integer).to_vec());
+    for (name, value) in [
+        ("copy-source-objects", list([20, 21])),
+        ("copy-result-objects", list([21, 22])),
+        ("copy-reference-object", integer(700)),
+        ("copy-coordinate-system-object", integer(701)),
+        ("mirror-plane-object", integer(i64::from(plane))),
+    ] {
+        assert_eq!(native_option(options, name), Some(&value), "{name}");
+    }
+}
+
+#[test]
+fn copy_of_another_documents_occurrences_is_their_mirror() {
+    let placed = vec![
+        occurrence(21, 10, IDENTITY, [5.0, -7.0, 9.0]),
+        occurrence(22, 11, TURNED, [1.0, 2.0, 3.0]),
+    ];
+    // Source 21 is an object of the other document, not the copy 21 here.
+    let (ir, losses) = project(
+        document_copy(PLANE, &[[20, 21], [21, 22]]),
+        y_plane(),
+        placed.clone(),
+    );
+    let feature = &ir.design.features[0];
+    let mirror = mirror(feature);
+    assert!(matches!(mirror.seeds.picks, Picks::Unread));
+    let plane = mirror.plane.resolved.as_ref().unwrap();
+    assert_eq!(
+        Some(plane.normal),
+        UnitVector3::normalized(cadmpeg_ir::math::Vector3::new(0.0, -1.0, 0.0))
+    );
+    let results: Vec<_> = mirror.results.iter().map(|r| &r.occurrence).collect();
+    assert_eq!(results, [&occurrence_id(21), &occurrence_id(22)]);
+    assert!(mirror
+        .results
+        .iter()
+        .all(|result| matches!(result.orientation, Some(MirrorOrientation::Native(_)))));
+    assert_identifiers(&mirror.native_options, PLANE);
+    assert_eq!(
+        feature.unstated,
+        Some(cadmpeg_ir::topology::Unstated::Members)
+    );
+    assert_eq!(ir.model.occurrences, placed);
+    assert_eq!(count(&losses, DOCUMENT_ASSUMED), 1);
     assert_eq!(count(&losses, PENDING), 1);
+    assert_eq!(count(&losses, ASSUMED), 0);
+}
+
+#[test]
+fn copy_of_another_document_without_a_base_plane_keeps_its_identifiers_native() {
+    for plane in [0, PLANE + 1] {
+        let (ir, losses) = project(
+            document_copy(plane, &[[20, 21], [21, 22]]),
+            y_plane(),
+            vec![
+                occurrence(21, 10, IDENTITY, [5.0, -7.0, 9.0]),
+                occurrence(22, 10, IDENTITY, [1.0, 2.0, 3.0]),
+            ],
+        );
+        let FeatureOperation::Native { native_options, .. } =
+            &ir.design.features[0].definition.operation
+        else {
+            panic!("a native copy")
+        };
+        assert_identifiers(native_options, plane);
+        assert_eq!(count(&losses, PENDING), 1);
+        assert_eq!(count(&losses, DOCUMENT_ASSUMED), 0);
+    }
+}
+
+#[test]
+fn copy_of_another_document_needs_each_copy_once() {
+    let placed = || vec![occurrence(21, 10, IDENTITY, [5.0, -7.0, 9.0])];
+    for pairs in [[[20, 21], [30, 21]], [[20, 21], [30, 31]]] {
+        let (ir, losses) = project(document_copy(PLANE, &pairs), y_plane(), placed());
+        assert!(is_native(&ir.design.features[0]));
+        assert_eq!(count(&losses, PENDING), 1);
+        assert_eq!(count(&losses, DOCUMENT_ASSUMED), 0);
+    }
 }
 
 #[test]

@@ -23,6 +23,7 @@ use cadmpeg_ir::design::names::CodecName;
 use cadmpeg_ir::design::options::NativeOption;
 use cadmpeg_ir::design::refs::{Member, Position};
 use cadmpeg_ir::design::scope::DesignScope;
+use cadmpeg_ir::design::selection::Picks;
 use cadmpeg_ir::document::CadIr;
 use cadmpeg_ir::ids::ProductDefinitionId;
 use cadmpeg_ir::report::loss::LossNote;
@@ -1316,8 +1317,23 @@ fn assembly_copies(
             continue;
         };
         feature.name = Some(name);
+        let links = [
+            ("copy-reference-object", reference),
+            ("mirror-plane-object", plane),
+        ]
+        .into_iter()
+        .filter_map(|(key, value)| {
+            Some((
+                CodecName::new(&cadmpeg_ir::codec_id!("solidedge"), key)?,
+                NativeOption::Integer(Dimension::Literal(i64::from(value))),
+            ))
+        });
         match assembly_copy::mirror(cluster, types, object.bytes, ir, &mut made) {
-            Ok(read) => {
+            Ok(mut read) => {
+                if matches!(read.mirror.seeds.picks, Picks::Unread) {
+                    read.mirror.native_options.extend(links);
+                    feature.unstated = Some(cadmpeg_ir::topology::Unstated::Members);
+                }
                 feature.definition.operation =
                     FeatureOperation::MirrorComponents(Box::new(read.mirror));
                 losses.extend(read.losses);
@@ -1332,17 +1348,7 @@ fn assembly_copies(
         }
         if let FeatureOperation::Native { native_options, .. } = &mut feature.definition.operation {
             native_options.extend(assembly_copy::pair_options(object.bytes));
-            for (key, value) in [
-                ("copy-reference-object", reference),
-                ("mirror-plane-object", plane),
-            ] {
-                if let Some(key) = CodecName::new(&cadmpeg_ir::codec_id!("solidedge"), key) {
-                    native_options.insert(
-                        key,
-                        NativeOption::Integer(Dimension::Literal(i64::from(value))),
-                    );
-                }
-            }
+            native_options.extend(links);
         }
     }
     state_group(

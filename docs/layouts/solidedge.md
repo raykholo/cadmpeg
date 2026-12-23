@@ -3309,11 +3309,13 @@ Parsed by:
 | Offset | Size | Field | Type | Endian | Src | Meaning |
 | -----: | ---: | ----- | ---- | ------ | --- | ------- |
 | 0 | 4 | `kind` | `u32` | little | spec | \| 0 \| `u32` kind: `3` for a mirror copy of occurrences of this document, `2` for a copy of the occurrences of another document \| |
+| 12 | 4 | `coordinate_system` | `u32` | little | spec | \| 12 \| `u32` identifier of a `CLSID_JMCoordinateSystem` object, `0` for kind `3` \| |
 | 32 | 4 | `count` | `u32` | little | spec | \| 32 \| `u32` number `m` of items \| |
 
 Unstated regions:
 
-- `4..32` (28 B): The links at 4 and 8 have the record `assembly_copy_links`; §9.16 states no other field before the count.
+- `4..12` (8 B): The links at 4 and 8 have the record `assembly_copy_links`.
+- `16..32` (16 B): §9.16 states no field between the coordinate system and the count.
 
 ## `assembly_copy_item`
 
