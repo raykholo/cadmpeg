@@ -11,13 +11,13 @@ use cadmpeg_ir::design::selection::{
     Anchor, MemberOrder, Members, PickTarget, Picked, Picks, Selection, Witness,
 };
 use cadmpeg_ir::geometry::analytic::{CircleCurve, CylinderSurface, PlaneSurface};
-use cadmpeg_ir::geometry::nurbs::{NurbsPoleGrid, NurbsSurface, NurbsSurfaceAxis};
+use cadmpeg_ir::geometry::nurbs::{NurbsCurve, NurbsPoleGrid, NurbsSurface, NurbsSurfaceAxis};
 use cadmpeg_ir::geometry::{InlineCurve, InlineSurface};
 use cadmpeg_ir::math::{Point3, Vector3};
 use cadmpeg_ir::units::{FinitePoint3, UnitVector3};
 
 use crate::extents::MM_PER_M;
-use crate::layout::{bend_arc, spline_face, topology_proxy};
+use crate::layout::{bend_arc, spline_edge, spline_face, topology_proxy};
 use crate::psm::Object;
 
 /// Bytes of one `f64`.
@@ -29,6 +29,8 @@ const GEOMETRY_TAIL: [u8; 10] = [0xce, 0x11, 0x9a, 0x5e, 0x08, 0x00, 0x36, 0x9b,
 const PLANE_CLASS: [u8; 6] = [0x76, 0xe3, 0xfe, 0x7c, 0x16, 0x3a];
 const CYLINDER_CLASS: [u8; 6] = [0xbe, 0xda, 0xbe, 0x91, 0x16, 0x3a];
 const OTHER_FACE_CLASS: [u8; 6] = [0xa0, 0x09, 0x1d, 0x96, 0x16, 0x3a];
+/// The first six bytes of the geometry class identifier of a spline edge (§7.6).
+const SPLINE_EDGE_CLASS: [u8; 6] = [0x2e, 0x54, 0xc8, 0x71, 0x16, 0x3a];
 const FACE_CLASSES: [[u8; 6]; 3] = [PLANE_CLASS, CYLINDER_CLASS, OTHER_FACE_CLASS];
 /// The entity kind of a proxy that picks a whole body (§7.6).
 const ENTITY_BODY: u8 = 15;
@@ -203,6 +205,53 @@ fn geometry_class(bytes: &[u8], at: usize, class: [u8; 6]) -> Option<()> {
     (bytes.get(at.checked_sub(16)?..at.checked_sub(10)?)? == class).then_some(())
 }
 
+/// The spline curve of the edge record whose kind byte is at `at`, in
+/// millimetres (§7.6).
+fn spline_curve(bytes: &[u8], at: usize) -> Option<NurbsCurve> {
+    geometry_class(bytes, at, SPLINE_EDGE_CLASS)?;
+    let count = View::u32_le_at(bytes, at.checked_add(spline_edge::POLE_COUNT)?)?;
+    let first = at.checked_add(spline_edge::LEN)?;
+    let pole_count = bounded_len(u64::from(count), POLE, bytes.len().checked_sub(first)?)?;
+    let flag_at = first.checked_add(pole_count.checked_mul(POLE)?)?;
+    let (weights, knot_at) = weights(bytes, flag_at, pole_count)?;
+    let (degree, knot_values, _) = knot_lane(bytes, knot_at, pole_count)?;
+    let points = (0..pole_count)
+        .map(|index| {
+            let pole = vector(bytes, first.checked_add(index.checked_mul(POLE)?)?)?.scale(MM_PER_M);
+            Some(Point3::new(pole.x, pole.y, pole.z))
+        })
+        .collect::<Option<Vec<_>>>()?;
+    NurbsCurve::from_lanes(degree, knot_values, points, weights, false).ok()
+}
+
+/// The witness of a spline edge. A curve whose end poles differ states them
+/// as its endpoints when its knots clamp it to them.
+fn spline_witness(curve: NurbsCurve) -> Witness {
+    let knots = curve.knots();
+    let order = usize::try_from(curve.degree()).map_or(usize::MAX, |degree| degree + 1);
+    let clamped = [
+        knots.get(..order),
+        knots
+            .len()
+            .checked_sub(order)
+            .and_then(|at| knots.get(at..)),
+    ]
+    .into_iter()
+    .all(|end| end.is_some_and(|end| end.windows(2).all(|pair| pair[0] == pair[1])));
+    let points = curve.control_points();
+    let endpoints = points
+        .first()
+        .copied()
+        .zip(points.last().copied())
+        .filter(|(start, end)| clamped && start != end)
+        .map(|(start, end)| [start, end]);
+    Witness {
+        curves: vec![InlineCurve::Nurbs(curve)],
+        endpoints,
+        ..empty_witness()
+    }
+}
+
 fn edge_witness(bytes: &[u8], at: usize) -> Option<Witness> {
     if let Some(line) = edge_line_at(bytes, at) {
         return Some(Witness {
@@ -212,6 +261,9 @@ fn edge_witness(bytes: &[u8], at: usize) -> Option<Witness> {
         });
     }
     let kind = *bytes.get(at)?;
+    if kind == spline_edge::KIND_VALUE {
+        return spline_curve(bytes, at).map(spline_witness);
+    }
     if kind != 15 && kind != 16 {
         return None;
     }
@@ -224,9 +276,7 @@ fn edge_witness(bytes: &[u8], at: usize) -> Option<Witness> {
             [0x16, 0x66, 0x43, 0x6b, 0x16, 0x3a]
         },
     )?;
-    if View::f64_le_at(bytes, at.checked_add(bend_arc::ONE)?)? != 1.0
-        || View::f64_le_at(bytes, at.checked_add(bend_arc::START_ANGLE)?)? != 0.0
-    {
+    if View::f64_le_at(bytes, at.checked_add(bend_arc::ONE)?)? != 1.0 {
         return None;
     }
     let center = vector(bytes, at.checked_add(bend_arc::CENTER)?)?.scale(MM_PER_M);
@@ -241,15 +291,18 @@ fn edge_witness(bytes: &[u8], at: usize) -> Option<Witness> {
     )
     .ok()?;
     let endpoints = if kind == 16 {
+        let start = View::f64_le_at(bytes, at.checked_add(bend_arc::START_ANGLE)?)?;
         let angle = View::f64_le_at(bytes, at.checked_add(bend_arc::END_ANGLE)?)?;
-        if !angle.is_finite() {
+        if !angle.is_finite() || !start.is_finite() {
             return None;
         }
-        let end = add(
-            add(center, radial.scale(angle.cos())),
-            axis.cross(radial).scale(angle.sin()),
-        );
-        Some([point(add(center, radial))?, point(end)?])
+        let at_angle = |angle: f64| {
+            point(add(
+                add(center, radial.scale(angle.cos())),
+                axis.cross(radial).scale(angle.sin()),
+            ))
+        };
+        Some([at_angle(start)?, at_angle(angle)?])
     } else {
         None
     };
@@ -280,13 +333,34 @@ fn reals(bytes: &[u8], at: usize, count: usize) -> Option<(Vec<f64>, usize)> {
     Some((values, end))
 }
 
-/// The full knot vector of one direction with `poles` poles at `at`, and the
-/// offset after it.
-fn knots(bytes: &[u8], at: usize, poles: usize) -> Option<(NurbsSurfaceAxis, usize)> {
+/// The degree and the full knot vector of `poles` poles at `at`, and the
+/// offset after them.
+fn knot_lane(bytes: &[u8], at: usize, poles: usize) -> Option<(u32, Vec<f64>, usize)> {
     let count = usize::try_from(View::u32_le_at(bytes, at)?).ok()?;
     let degree = u32::try_from(count.checked_sub(poles)?.checked_sub(1)?).ok()?;
     let (values, next) = reals(bytes, at.checked_add(WORD)?, count)?;
+    Some((degree, values, next))
+}
+
+/// The full knot vector of one surface direction with `poles` poles at `at`,
+/// and the offset after it.
+fn knots(bytes: &[u8], at: usize, poles: usize) -> Option<(NurbsSurfaceAxis, usize)> {
+    let (degree, values, next) = knot_lane(bytes, at, poles)?;
     Some((NurbsSurfaceAxis::new(degree, values, false), next))
+}
+
+/// The optional weights of `count` poles, from the rational flag at `flag_at`,
+/// and the offset after them.
+fn weights(bytes: &[u8], flag_at: usize, count: usize) -> Option<(Option<Vec<f64>>, usize)> {
+    let after_flag = flag_at.checked_add(WORD)?;
+    match View::u32_le_at(bytes, flag_at)? {
+        0 => Some((None, after_flag)),
+        1 => {
+            let (weights, next) = reals(bytes, after_flag, count)?;
+            Some((Some(weights), next))
+        }
+        _ => None,
+    }
 }
 
 /// The spline surface of the face record whose kind byte is at `at`, in
@@ -307,15 +381,7 @@ fn spline_surface(bytes: &[u8], at: usize) -> Option<NurbsSurface> {
         bytes.len().checked_sub(first)?,
     )?;
     let flag_at = first.checked_add(pole_count.checked_mul(POLE)?)?;
-    let after_flag = flag_at.checked_add(WORD)?;
-    let (weights, u_at) = match View::u32_le_at(bytes, flag_at)? {
-        0 => (None, after_flag),
-        1 => {
-            let (weights, next) = reals(bytes, after_flag, pole_count)?;
-            (Some(weights), next)
-        }
-        _ => return None,
-    };
+    let (weights, u_at) = weights(bytes, flag_at, pole_count)?;
     let (u, v_at) = knots(bytes, u_at, u_count)?;
     let (v, _) = knots(bytes, v_at, v_count)?;
     let mut rows = Vec::new();

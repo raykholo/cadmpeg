@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 //! Construction surface operations.
 
+use crate::body_records::ConstructionBody;
 use crate::extents::{
     double_slot, is, measure_slot, named, slot, MM_PER_M, SIDE_AGAINST, SIDE_ALONG,
 };
@@ -10,10 +11,16 @@ use crate::loss::SolidEdgeLossCode;
 use crate::psm::{Cluster, Object, TypeTable};
 use cadmpeg_ir::design::dimension::Dimension;
 use cadmpeg_ir::design::feature::FeatureOperation;
+use cadmpeg_ir::design::names::{CodecName, NativeName, NativeNameValue};
 use cadmpeg_ir::design::ops::dressup::{Offset, OffsetResult, OffsetSet};
+use cadmpeg_ir::design::options::NativeOption;
 use cadmpeg_ir::design::options::{Boolean, SheetOutput, Solidify};
-use cadmpeg_ir::design::selection::NativeSelections;
+use cadmpeg_ir::design::refs::EntityRef;
+use cadmpeg_ir::design::selection::{
+    Anchor, Members, NativeSelections, PickTarget, Picked, Picks, Selection, SetSelection,
+};
 use cadmpeg_ir::document::CadIr;
+use cadmpeg_ir::ids::BodyId;
 use cadmpeg_ir::report::loss::LossNote;
 use cadmpeg_ir::scalar::Length;
 use cadmpeg_ir::topology::Unstated;
@@ -21,6 +28,9 @@ use std::collections::BTreeMap;
 
 /// The function of an offset copy of faces.
 pub(crate) const OFFSET_FUNCTION: &str = "JMOffsetSurfaceAssocFunc";
+
+/// The native option of an offset that states the bodies it made.
+const RESULT_BODY: &str = "result_body";
 
 /// The listed constructions that are not suppressed.
 pub(crate) fn active(listed: &[Listed]) -> impl Iterator<Item = &Listed> {
@@ -187,6 +197,74 @@ pub(crate) fn project(
     }
 }
 
+/// The selection of the bodies that the construction `object` made: the bodies
+/// whose records name it as their creator, and those whose records name their
+/// creator by text and list it (§12.3). `None` where no record does, or where
+/// `keys` does not hold one of those bodies.
+fn result_bodies(
+    object: u32,
+    records: &[ConstructionBody],
+    keys: &BTreeMap<u32, BodyId>,
+) -> Option<SetSelection> {
+    let picks = records
+        .iter()
+        .filter(|record| {
+            record.creator.map_or_else(
+                || record.features.contains(&object),
+                |creator| creator == object,
+            )
+        })
+        .map(|record| {
+            Some(Picked {
+                target: PickTarget::Native { within: None },
+                context: None,
+                native: Some(NativeName {
+                    codec: cadmpeg_ir::codec_id!("solidedge"),
+                    value: NativeNameValue::Integers(vec![i64::from(record.body)]),
+                }),
+                domain: None,
+                witness: None,
+                resolved: Some(vec![EntityRef::Body(keys.get(&record.body)?.clone())]),
+                resolution: None,
+            })
+        })
+        .collect::<Option<Vec<_>>>()?;
+    Some(Selection {
+        at: Anchor::Current,
+        picks: Picks::Named(Members::new(picks).ok()?),
+        native: None,
+    })
+}
+
+/// State the bodies that each active offset made, from the construction body
+/// records.
+pub(crate) fn state_result_bodies(
+    listed: &[Listed],
+    records: &[ConstructionBody],
+    keys: &BTreeMap<u32, BodyId>,
+    ir: &mut CadIr,
+) {
+    for entry in active(listed).filter(|entry| entry.suppressed == Some(false)) {
+        let Some(FeatureOperation::Offset(offset)) = ir
+            .design
+            .features
+            .iter_mut()
+            .find(|feature| feature.id == feature_id(entry.object))
+            .map(|feature| &mut feature.definition.operation)
+        else {
+            continue;
+        };
+        if let (Some(name), Some(bodies)) = (
+            CodecName::new(&cadmpeg_ir::codec_id!("solidedge"), RESULT_BODY),
+            result_bodies(entry.object, records, keys),
+        ) {
+            offset
+                .native_options
+                .insert(name, NativeOption::Selection(bodies));
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     #![allow(clippy::unwrap_used)]
@@ -294,6 +372,54 @@ mod tests {
             })
         );
         assert!(offset.sets[0].faces.native.is_some());
+    }
+
+    fn record(body: u32, creator: Option<u32>, listed: u32) -> ConstructionBody {
+        ConstructionBody {
+            body,
+            creator,
+            features: [listed].into(),
+        }
+    }
+
+    fn body(key: u32) -> BodyId {
+        BodyId::compose(
+            &cadmpeg_ir::identity_namespace!("solidedge", "model", "body"),
+            u64::from(key),
+        )
+    }
+
+    fn result(object: u32, records: &[ConstructionBody], keys: &[u32]) -> Vec<EntityRef> {
+        let keys = keys.iter().map(|&key| (key, body(key))).collect();
+        let Some(SetSelection {
+            picks: Picks::Named(picks),
+            ..
+        }) = result_bodies(object, records, &keys)
+        else {
+            return Vec::new();
+        };
+        picks
+            .as_slice()
+            .iter()
+            .flat_map(|pick| pick.resolved.clone().unwrap_or_default())
+            .collect()
+    }
+
+    #[test]
+    fn a_construction_takes_the_bodies_whose_records_name_it() {
+        let records = [
+            record(1, Some(20), 20),
+            record(2, None, 21),
+            record(3, Some(22), 20),
+        ];
+        for (object, key) in [(20, 1), (21, 2)] {
+            assert_eq!(
+                result(object, &records, &[1, 2, 3]),
+                [EntityRef::Body(body(key))]
+            );
+        }
+        assert!(result(23, &records, &[1, 2, 3]).is_empty());
+        assert!(result(20, &records, &[2, 3]).is_empty());
     }
 
     #[test]

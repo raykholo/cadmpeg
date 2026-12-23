@@ -1623,7 +1623,14 @@ pub(crate) fn project<'a>(
     crate::lofts::project(&cluster, &types, &listed, ir, losses);
     crate::extents::create_first_body(&listed, ir);
     crate::dressup::project(&cluster, &types, &listed, ir, losses);
+    let records = crate::body_records::body_records(&cluster, &types).unwrap_or_default();
     crate::construction_features::project(&cluster, &types, &listed, ir, losses);
+    crate::construction_features::state_result_bodies(
+        &listed,
+        &records.construction,
+        &stored.keys,
+        ir,
+    );
     crate::reference_planes::project(&cluster, &types, &listed, ir, losses);
     crate::scale::project(&cluster, &types, &listed, &stored.keys, ir, losses);
     crate::patterns::project(&cluster, &types, &listed, ir, losses);
@@ -1636,8 +1643,7 @@ pub(crate) fn project<'a>(
             DesignEntries::Absent => stored.sole,
             DesignEntries::Unproved => false,
         };
-        let bodies = crate::body_records::design_bodies(&cluster, &types).unwrap_or_default();
-        crate::body_targets::state(&listed, one_design_body, &bodies, ir, losses);
+        crate::body_targets::state(&listed, one_design_body, &records.design, ir, losses);
     }
     let pending = ir
         .design

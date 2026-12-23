@@ -2537,6 +2537,8 @@ pub(crate) mod part_owner_body_zeros {
 pub(crate) mod part_owner_body_tail {
     /// Record length in bytes. Spec §12.3.
     pub(crate) const LEN: usize = 9;
+    /// Offset of `body_id` (`u32`). Spec §12.3.
+    pub(crate) const BODY_ID: usize = 0;
     /// Offset of `creator_form` (`u8`). Spec §12.3.
     pub(crate) const CREATOR_FORM: usize = 8;
 }
@@ -2555,6 +2557,22 @@ pub(crate) mod topology_proxy {
     pub(crate) const BODY_KEY: usize = 21;
     /// Offset of `face_name_count` (`u32`, little-endian). Spec §7.6.
     pub(crate) const FACE_NAME_COUNT: usize = 30;
+}
+
+/// Byte offsets for the `spline_edge` record.
+///
+/// Spec §7.6. Record length 5 B.
+///
+/// ```text
+/// Offsets are relative to the kind byte. The poles follow the record.
+/// ```
+pub(crate) mod spline_edge {
+    /// Record length in bytes. Spec §7.6.
+    pub(crate) const LEN: usize = 5;
+    /// Stated value of `kind` (`u8`). Spec §7.6.
+    pub(crate) const KIND_VALUE: u8 = 27;
+    /// Offset of `pole_count` (`u32`, little-endian). Spec §7.6.
+    pub(crate) const POLE_COUNT: usize = 1;
 }
 
 /// Byte offsets for the `spline_face` record.
