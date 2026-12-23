@@ -253,7 +253,7 @@ fn a_text_profile_is_a_sketch_with_one_region_per_face() {
     };
     assert_eq!(targets, [&region(0, vec![1]), &region(2, Vec::new())]);
 
-    let ExtrudeDirection::Along { direction, .. } = &pad.direction else {
+    let Some(ExtrudeDirection::Along { direction, .. }) = &pad.direction else {
         panic!("the pad has a reference axis");
     };
     let Some(InputReference::Picks(axis)) = &direction.inputs[0].reference else {
