@@ -3320,7 +3320,7 @@ Unstated regions:
 
 ## `assembly_ref_plane_frame`
 
-Spec §9.17 · layout: byte offsets · size: 80 B
+Spec §9.18 · layout: byte offsets · size: 80 B
 
 Parsed by:
 - `crates/cadmpeg-codec-solidedge/src/features/assembly_copy.rs`
@@ -3333,7 +3333,7 @@ Parsed by:
 
 Unstated regions:
 
-- `0..8` (8 B): §9.17 states no field before the origin.
+- `0..8` (8 B): §9.18 states no field before the origin.
 
 ## Not tabulated
 

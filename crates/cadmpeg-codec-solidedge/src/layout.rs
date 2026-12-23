@@ -2624,12 +2624,12 @@ pub(crate) mod assembly_copy_placement {
 
 /// Byte offsets for the `assembly_ref_plane_frame` record.
 ///
-/// Spec §9.17. Record length 80 B.
+/// Spec §9.18. Record length 80 B.
 pub(crate) mod assembly_ref_plane_frame {
-    /// Offset of `origin` (`f64[3]`, little-endian). Spec §9.17.
+    /// Offset of `origin` (`f64[3]`, little-endian). Spec §9.18.
     pub(crate) const ORIGIN: usize = 8;
-    /// Offset of `normal` (`f64[3]`, little-endian). Spec §9.17.
+    /// Offset of `normal` (`f64[3]`, little-endian). Spec §9.18.
     pub(crate) const NORMAL: usize = 32;
-    /// Offset of `x_axis` (`f64[3]`, little-endian). Spec §9.17.
+    /// Offset of `x_axis` (`f64[3]`, little-endian). Spec §9.18.
     pub(crate) const X_AXIS: usize = 56;
 }
