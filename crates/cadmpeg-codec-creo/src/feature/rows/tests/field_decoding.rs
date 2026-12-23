@@ -418,6 +418,38 @@ fn loop_history_entries_decode_one_result() {
     );
 }
 
+#[test]
+fn to_angle_mode_with_one_270_degree_dimension_is_a_partial_angle() {
+    let row = revolution_row(TO_ANGLE_CHOICES);
+    let rows = std::slice::from_ref(&row);
+    let dimensions = [angular_dimension(17, Some(270.0), 500)];
+    assert_eq!(
+        super::super::partial_revolution_degrees(rows, &dimensions, 17),
+        Some(270.0)
+    );
+    assert!(super::super::revolution_extents(rows, &dimensions).is_empty());
+}
+
+#[test]
+fn full_turn_two_dimensions_or_no_value_state_no_partial_angle() {
+    let row = revolution_row(TO_ANGLE_CHOICES);
+    let rows = std::slice::from_ref(&row);
+    for dimensions in [
+        vec![angular_dimension(17, Some(360.0), 500)],
+        vec![angular_dimension(17, Some(0.0), 500)],
+        vec![angular_dimension(17, None, 500)],
+        vec![
+            angular_dimension(17, Some(270.0), 500),
+            angular_dimension(17, Some(90.0), 520),
+        ],
+    ] {
+        assert_eq!(
+            super::super::partial_revolution_degrees(rows, &dimensions, 17),
+            None
+        );
+    }
+}
+
 fn form_row(feature_id: u32, form: u8) -> crate::feature::rows::FeatureRow {
     let mut body = b"\xe3\xf6\x83\x95\xe1".to_vec();
     body.push(form);

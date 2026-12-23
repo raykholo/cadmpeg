@@ -191,8 +191,8 @@ pub(crate) enum InventorLossCode {
     FeatureFaceJoinIdenticalOwners,
     /// A selected face join reads a matching attribute whose qualifier is not one.
     FeatureFaceMatchQualifierAssumed,
-    /// A Shell selects a face through a selector whose stored state is 2.
-    FeatureShellFaceStateAssumed,
+    /// A face operand joins through a selector whose stored state is 2.
+    FeatureFaceJoinStateAssumed,
     /// Extrusion construction operands remain native.
     FeatureExtrusionOperandsNative,
     /// An extrusion keeps its boundary-patch profile selection when a selected ring does not join a projected curve.
@@ -353,8 +353,21 @@ pub(crate) enum InventorLossCode {
     FeatureSplitModeOneNative,
     /// Split mode 2 operands differ from the selected-face construction.
     FeatureSplitModeTwoNative,
-    /// A surface-tool Split retains its unresolved kept side.
+    /// A sketch-tool body trim retains its unresolved kept side.
     FeatureSplitTrimSideNative,
+    /// A surface-tool body trim reads its side Boolean against the tool's
+    /// oriented normal.
+    FeatureSplitTrimSideAssumed,
+    /// A surface-tool body trim applies the segment-major-19 form to another
+    /// segment major version.
+    FeatureSplitTrimVersionAssumed,
+    /// A solid Split or body trim reads its sketch tool as the selected curves
+    /// projected along the sketch normal.
+    FeatureSplitSketchToolAssumed,
+    /// A solid Split reads more than two result bodies.
+    FeatureSplitResultCountAssumed,
+    /// A selected-face Split reads more than one face item.
+    FeatureSplitFaceCountAssumed,
     /// Selected Split faces retain their historical selector identity.
     FeatureSplitFaceSelectionNative,
     /// Selected-face Split uses the segment-major-19 control reading.
@@ -802,7 +815,7 @@ impl InventorLossCode {
             Self::FeatureFaceJoinUnsharedFamily => "feature.face-join-unshared-family",
             Self::FeatureFaceJoinIdenticalOwners => "feature.face-join-identical-owners",
             Self::FeatureFaceMatchQualifierAssumed => "feature.face-match-qualifier-assumed",
-            Self::FeatureShellFaceStateAssumed => "feature.shell-face-state-assumed",
+            Self::FeatureFaceJoinStateAssumed => "feature.face-join-state-assumed",
             Self::FeatureThreadDefinitionPartial => "feature.thread-definition-partial",
             Self::FeatureHoleThreadPartial => "feature.hole-thread-partial",
             Self::FeatureThreadDefinitionLayoutNative => "feature.thread-definition-layout-native",
@@ -895,6 +908,11 @@ impl InventorLossCode {
             Self::FeatureSplitModeOneNative => "feature.split-mode-one-native",
             Self::FeatureSplitModeTwoNative => "feature.split-mode-two-native",
             Self::FeatureSplitTrimSideNative => "feature.split-trim-side-native",
+            Self::FeatureSplitTrimSideAssumed => "feature.split-trim-side-assumed",
+            Self::FeatureSplitTrimVersionAssumed => "feature.split-trim-version-assumed",
+            Self::FeatureSplitSketchToolAssumed => "feature.split-sketch-tool-assumed",
+            Self::FeatureSplitResultCountAssumed => "feature.split-result-count-assumed",
+            Self::FeatureSplitFaceCountAssumed => "feature.split-face-count-assumed",
             Self::FeatureSplitFaceSelectionNative => "feature.split-face-selection-native",
             Self::FeatureSplitFaceControlsAssumed => "feature.split-face-controls-assumed",
             Self::FeatureFlatPatternFixedFaceUnstated => "feature.flat-pattern-fixed-face-unstated",
@@ -1104,7 +1122,7 @@ impl InventorLossCode {
             | Self::FeatureFaceJoinUnsharedFamily
             | Self::FeatureFaceJoinIdenticalOwners
             | Self::FeatureFaceMatchQualifierAssumed
-            | Self::FeatureShellFaceStateAssumed
+            | Self::FeatureFaceJoinStateAssumed
             | Self::FeatureExtrusionOperandsNative
             | Self::FeatureExtrusionProfileNative
             | Self::FeatureSheetMetalReliefStyleAssumed
@@ -1184,6 +1202,11 @@ impl InventorLossCode {
             | Self::FeatureSplitModeOneNative
             | Self::FeatureSplitModeTwoNative
             | Self::FeatureSplitTrimSideNative
+            | Self::FeatureSplitTrimSideAssumed
+            | Self::FeatureSplitTrimVersionAssumed
+            | Self::FeatureSplitSketchToolAssumed
+            | Self::FeatureSplitResultCountAssumed
+            | Self::FeatureSplitFaceCountAssumed
             | Self::FeatureSplitFaceControlsAssumed
             | Self::FeatureSplitFaceSelectionNative
             | Self::FeatureFlatPatternFixedFaceUnstated
@@ -1424,7 +1447,7 @@ mod tests {
                 "feature.face-join-unshared-family",
                 "feature.face-join-identical-owners",
                 "feature.face-match-qualifier-assumed",
-                "feature.shell-face-state-assumed",
+                "feature.face-join-state-assumed",
                 "feature.extrusion-operands-native",
                 "feature.extrusion-profile-native",
                 "feature.sheet-metal-cut-layout-assumed",
@@ -1506,6 +1529,11 @@ mod tests {
                 "feature.split-mode-one-native",
                 "feature.split-mode-two-native",
                 "feature.split-trim-side-native",
+                "feature.split-trim-side-assumed",
+                "feature.split-trim-version-assumed",
+                "feature.split-sketch-tool-assumed",
+                "feature.split-result-count-assumed",
+                "feature.split-face-count-assumed",
                 "feature.split-face-selection-native",
                 "feature.split-face-controls-assumed",
                 "feature.body-selection-native",
