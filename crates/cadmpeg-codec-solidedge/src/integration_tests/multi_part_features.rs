@@ -22,6 +22,8 @@ use crate::test_support::multi_part::{
 
 const ASSUMED: &str = "assembly.feature-operands-assumed";
 const UNREAD: &str = "assembly.feature-unread";
+const STATE_ASSUMED: &str = "assembly.feature-state-assumed";
+const STATE_UNREAD: &str = "feature.suppression-unread";
 /// Agreement of a length with the stored one, in millimetres.
 const EPS_LENGTH_MM: f64 = 1e-9;
 
@@ -290,4 +292,52 @@ fn an_object_that_does_not_read_states_no_participant() {
     });
     assert!(native(&result).is_empty());
     assert!(participants(feature(&result)).is_empty());
+}
+
+#[test]
+fn the_parts_of_the_embedded_cutout_state_whether_the_feature_is_suppressed() {
+    // Bit 0x10 of the state word states a suppressed part.
+    for (parts, suppressed) in [
+        (vec![], None),
+        (vec![0, 0], Some(false)),
+        (vec![0x48, 0x48], Some(false)),
+        (vec![0x10, 0x58], Some(true)),
+        (vec![0x10, 0], None),
+    ] {
+        let result = decoded(&MultiPartSpec {
+            parts,
+            ..MultiPartSpec::default()
+        });
+        let feature = feature(&result);
+        assert_eq!(
+            feature.suppressed.as_ref().map(literal).copied(),
+            suppressed
+        );
+        assert_eq!(
+            count(&result, STATE_ASSUMED),
+            usize::from(suppressed == Some(true))
+        );
+        assert_eq!(
+            count(&result, STATE_UNREAD),
+            usize::from(suppressed.is_none())
+        );
+        // The state does not change the operation or the participants.
+        cut(feature);
+        assert_eq!(participants(feature).len(), 2);
+    }
+}
+
+#[test]
+fn a_cutout_with_one_selected_part_names_one_occurrence() {
+    for selected in [20, 21] {
+        let result = decoded(&MultiPartSpec {
+            occurrences: vec![selected],
+            parts: vec![0],
+            ..MultiPartSpec::default()
+        });
+        let feature = feature(&result);
+        assert_eq!(participants(feature), [occurrence_id(selected)]);
+        assert_eq!(literal(feature.suppressed.as_ref().unwrap()), &false);
+        assert_eq!(feature.unstated, None);
+    }
 }

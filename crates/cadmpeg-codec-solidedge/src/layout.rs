@@ -2648,6 +2648,20 @@ pub(crate) mod external_reference {
     pub(crate) const UNIT: usize = 152;
 }
 
+/// Byte offsets for the `occurrence_embassy` record.
+///
+/// Spec §9.17. Record length 139 B.
+pub(crate) mod occurrence_embassy {
+    /// Offset of `rotation` (`f64[9]`, little-endian). Spec §9.17.
+    pub(crate) const ROTATION: usize = 26;
+    /// Offset of `translation` (`f64[3]`, little-endian). Spec §9.17.
+    pub(crate) const TRANSLATION: usize = 98;
+    /// Offset of `unit` (`f64`, little-endian). Spec §9.17.
+    pub(crate) const UNIT: usize = 122;
+    /// Offset of `name_count` (`u32`, little-endian). Spec §9.17.
+    pub(crate) const NAME_COUNT: usize = 135;
+}
+
 /// Byte offsets for the `inter_part_node` record.
 ///
 /// Spec §9.17. Record length 72 B.

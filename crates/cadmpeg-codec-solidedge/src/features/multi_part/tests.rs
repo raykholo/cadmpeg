@@ -1,8 +1,10 @@
 // SPDX-License-Identifier: Apache-2.0
 #![allow(clippy::unwrap_used)]
 
-use super::{pair, profile, read, EmbeddedKey, KEY_PROFILE};
-use crate::test_support::multi_part::{multi_part_body, EMBEDDED_FEATURE};
+use super::{created_parts, pair, profile, read, EmbeddedKey, KEY_PROFILE};
+use crate::psm::{Cluster, SpaceMap, TypeTable};
+use crate::test_support::multi_part::{multi_part_body, part_list, EMBEDDED_FEATURE};
+use crate::test_support::{cluster_and_map, part_body, type_table, Object};
 
 /// The object of `body` with its frame.
 fn object(body: Vec<u8>) -> Vec<u8> {
@@ -58,4 +60,35 @@ fn an_object_that_ends_in_its_items_or_pairs_does_not_read() {
         assert_eq!(read(&bytes[..end]), None, "{end}");
     }
     assert_eq!(read(&bytes[..bytes.len() - name]).unwrap().name, None);
+}
+
+#[test]
+fn the_part_list_ends_before_the_zero_bytes_of_the_embedded_feature() {
+    let part = |id, form| Object {
+        id,
+        form,
+        flags: 0,
+        body: part_body("JMCutoutFunction"),
+    };
+    let (bytes, map) = cluster_and_map(&[part(2, 0), part(30, 0), part(31, 0), part(40, 1)]);
+    let map = SpaceMap::parse(&map).unwrap();
+    let cluster = Cluster::parse(&bytes, &map).unwrap();
+    let types = TypeTable::parse(&type_table(&["CLSID_JMPart", "CLSID_JProfile"], &[])).unwrap();
+    let ids = |bytes: &[u8]| {
+        created_parts(&cluster, &types, bytes)
+            .map(|parts| parts.iter().map(|part| part.id).collect::<Vec<_>>())
+    };
+    assert_eq!(ids(&part_list(&[30])), Some(vec![30]));
+    assert_eq!(ids(&part_list(&[30, 31])), Some(vec![30, 31]));
+    // No part, an object of another class, and one part named twice.
+    for parts in [&[][..], &[40], &[30, 30]] {
+        assert_eq!(ids(&part_list(parts)), None, "{parts:?}");
+    }
+    let mut nonzero = part_list(&[30]);
+    *nonzero.last_mut().unwrap() = 1;
+    assert_eq!(ids(&nonzero), None);
+    // The count of the inner list is an identifier of the outer list.
+    let mut nested = 3_u32.to_le_bytes().to_vec();
+    nested.extend(&part_list(&[30, 31])[4..]);
+    assert_eq!(ids(&nested), None);
 }

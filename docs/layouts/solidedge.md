@@ -3384,7 +3384,7 @@ Parsed by:
 
 | Offset | Size | Field | Type | Endian | Src | Meaning |
 | -----: | ---: | ----- | ---- | ------ | --- | ------- |
-| 40 | 4 | `reference` | `u32` | little | spec | \| 40 \| `u32` identifier of the `CLSID_JExtRefObject` object \| |
+| 40 | 4 | `reference` | `u32` | little | spec | \| 40 \| `u32` identifier of the `CLSID_JExtRefObject` or `CLSID_JMembassy` object \| |
 
 Unstated regions:
 
@@ -3408,6 +3408,25 @@ Unstated regions:
 
 - `0..20` (20 B): §9.17 states no field before `node` at these bytes.
 - `24..56` (32 B): §9.17 states no field before `rotation` at these bytes.
+
+## `occurrence_embassy`
+
+Spec §9.17 · layout: byte offsets · size: 139 B
+
+Parsed by:
+- `crates/cadmpeg-codec-solidedge/src/embedded.rs`
+
+| Offset | Size | Field | Type | Endian | Src | Meaning |
+| -----: | ---: | ----- | ---- | ------ | --- | ------- |
+| 26 | 72 | `rotation` | `f64[9]` | little | spec | \| 26 \| nine `f64`: the rotation of the occurrence, row-major \| |
+| 98 | 24 | `translation` | `f64[3]` | little | spec | \| 98 \| three `f64`: the translation of the occurrence, in metres \| |
+| 122 | 8 | `unit` | `f64` | little | spec | \| 122 \| `f64` `1` \| · value `1.0` |
+| 135 | 4 | `name_count` | `u32` | little | spec | \| 135 \| `u32` code-unit count of the occurrence name \| |
+
+Unstated regions:
+
+- `0..26` (26 B): §9.17 states no field before `rotation` at these bytes.
+- `130..135` (5 B): §9.17 states no field before `name_count` at these bytes.
 
 ## `inter_part_node`
 

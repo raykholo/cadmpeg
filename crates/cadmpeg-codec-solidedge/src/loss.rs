@@ -60,6 +60,7 @@ pub(crate) enum SolidEdgeLossCode {
     AssemblyCopyOperandsPending,
     AssemblyFeatureUnread,
     AssemblyFeatureOperandsAssumed,
+    AssemblyFeatureStateAssumed,
     FeatureTypeRelationUnread,
     FeatureNavigatorAbsent,
     FeatureNavigatorTailUnread,
@@ -369,6 +370,10 @@ impl SolidEdgeLossCode {
             }
             Self::AssemblyFeatureOperandsAssumed => (
                 "assembly.feature-operands-assumed",
+                LossTaxonomy::DecodeDiagnostic,
+            ),
+            Self::AssemblyFeatureStateAssumed => (
+                "assembly.feature-state-assumed",
                 LossTaxonomy::DecodeDiagnostic,
             ),
             Self::FeatureLegacyOperandsAssumed => (

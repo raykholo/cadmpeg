@@ -2267,11 +2267,11 @@ separate spaces.
 A `CLSID_JMPart` object of the embedded document with the counted ASCII
 function name `JMWeldMPartAssocFunction` creates one body copy. Its object
 identifier is the body identifier of the copy (§12.1). The count includes the
-terminal zero byte. The external reference is at this offset after the name:
+terminal zero byte. The link object is at this offset after the name:
 
 | Offset after name | Field |
 | ---: | --- |
-| 40 | `u32` identifier of the `CLSID_JExtRefObject` object |
+| 40 | `u32` identifier of the `CLSID_JExtRefObject` or `CLSID_JMembassy` object |
 
 A `CLSID_JExtRefObject` object that such a part names stores:
 
@@ -2281,6 +2281,19 @@ A `CLSID_JExtRefObject` object that such a part names stores:
 | 56 | nine `f64`: the rotation of the occurrence, row-major |
 | 128 | three `f64`: the translation of the occurrence, in metres |
 | 152 | `f64` `1` |
+
+A `CLSID_JMembassy` object that such a part names stores:
+
+| Offset | Field |
+| ---: | --- |
+| 26 | nine `f64`: the rotation of the occurrence, row-major |
+| 98 | three `f64`: the translation of the occurrence, in metres |
+| 122 | `f64` `1` |
+| 135 | `u32` code-unit count of the occurrence name |
+
+The UTF-16LE name follows its count. A second counted UTF-16LE text, the path
+of the referenced document, and 4 bytes follow the name. The next `u32` is the
+identifier of the `CLSID_JAsmReference` object of the assembly.
 
 The rotation and translation have the convention of §9.2. The node object of
 the assembly stores:
@@ -2293,12 +2306,32 @@ the assembly stores:
 
 The external reference and the node name each other. A body copy is in the
 coordinates of the assembly. The inverse of the placement in the external
-reference moves it to the coordinates of the referenced document.
+reference or in the embassy moves it to the coordinates of the referenced
+document.
+
+An assembly cutout has one more `CLSID_JMPart` object for each copy that it
+cuts, with the function name `JMCutoutFunction`. Its predecessor (§4.2) is the
+part that creates the copy, and its state word has the layout of §4.2. When the
+cutout is not suppressed, the body with the identifier of the copy holds the
+result of the cutout, and the occurrence shows it. The chain of a copy is the
+parts whose predecessors lead to the part that creates the copy.
 
 The decoder states a body copy as an instance body of its occurrence, with
-that inverse placement as the body transform. It assumes that the occurrence
-shows the copy in place of the body of the referenced document, and charges
-`assembly.instance-body-assumed` (DR-1286). A body of the embedded document
+that inverse placement as the body transform:
+
+- When a `JMCutoutFunction` part that is not suppressed is in the chain of the
+  copy, the occurrence shows the copy.
+- When each part in the chain of the copy is suppressed, the decoder does not
+  state the copy as an instance body. It assumes that the occurrence shows the
+  body of the referenced document, and charges
+  `assembly.instance-body-assumed` (DR-1286). The copy belongs to an embedded
+  definition that no occurrence places.
+- In other conditions the decoder assumes that the occurrence shows the copy,
+  and charges `assembly.instance-body-assumed`. A copy without a cutout has
+  this condition. A suppressed chain also has it when another part of the
+  embedded document has no chain to a copy.
+
+A body of the embedded document
 whose links do not read, or whose occurrence is not transferred, belongs to
 an embedded definition that no occurrence places, and charges
 `assembly.embedded-body-unlinked`. The decoder does not state the features of
@@ -2359,6 +2392,11 @@ depth at the offsets of a cutout with one profile (§6.1). The names of its
 profile and its values are identifiers of the embedded document. The embedded
 document stores the profile a second time, on the same frame.
 
+The object ends with the list of the parts that it creates: a `u32` count, that
+number of `u32` identifiers of `CLSID_JMPart` objects, and 16 zero bytes. An
+extruded cutout creates one `JMCutoutFunction` part for each occurrence that
+the items name (§9.17).
+
 The decoder reads the keys of the pairs by comparison with these slots:
 
 | Key | Operand |
@@ -2374,7 +2412,12 @@ participants. The cut changes these instances and not the referenced documents.
 The decoder charges `assembly.feature-operands-assumed` for its reading of the
 operands. The stored placements and the bodies of the referenced documents
 do not change. The features of one assembly are in a group without an order.
-The decoder does not read their suppressed state and charges
+
+The state words of the created parts (§4.2) give the suppressed state of the
+feature. When no part is suppressed, the feature is not suppressed. When each
+part is suppressed, the decoder reads the feature as suppressed and charges
+`assembly.feature-state-assumed`. When the list does not read, or its parts do
+not agree, the state is absent and the decoder charges
 `feature.suppression-unread`.
 
 The feature stays native in these conditions:

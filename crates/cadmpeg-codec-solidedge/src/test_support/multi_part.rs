@@ -4,8 +4,8 @@
 
 use super::assembly::assembly_document_with_objects;
 use super::{
-    cluster_and_map, profile_2d_body, profile_body, put_reals, put_words, type_table, words_bytes,
-    Object, OccurrenceSpec, ProfileFrame, SiteSpec,
+    cluster_and_map, part_body_state, profile_2d_body, profile_body, put_reals, put_words,
+    type_table, words_bytes, Object, OccurrenceSpec, ProfileFrame, SiteSpec,
 };
 
 /// The multi-part feature object.
@@ -21,6 +21,7 @@ const OTHER_VALUE: u32 = 120;
 const EMBEDDED_PROFILE: u32 = 71;
 const EMBEDDED_VALUE: u32 = 80;
 const EMBEDDED_DEPTH: u32 = 90;
+const FIRST_PART: u32 = 95;
 /// The site of the referenced part and the site of the embedded document.
 const PART_SITE: u32 = 10;
 const EMBEDDED_SITE: u32 = 40;
@@ -34,10 +35,11 @@ const CLASSES: [&str; 6] = [
     "CLSID_JLine2d",
     "CLSID_JDoubleValue",
 ];
-const EMBEDDED_CLASSES: [&str; 3] = [
+const EMBEDDED_CLASSES: [&str; 4] = [
     "CLSID_JMWeldFeature",
     "CLSID_JProfile",
     "CLSID_JDoubleValue",
+    "CLSID_JMPart",
 ];
 
 /// An assembly of the occurrences 20 and 21 with one multi-part feature.
@@ -51,6 +53,8 @@ pub(crate) struct MultiPartSpec {
     pub(crate) depth: Option<f64>,
     /// The key of one more operand pair.
     pub(crate) other_key: Option<u32>,
+    /// The state word of each part that the embedded feature creates.
+    pub(crate) parts: Vec<u32>,
     /// The occurrence objects that the items name.
     pub(crate) occurrences: Vec<u32>,
     /// The origin of the profile of the embedded document, in metres.
@@ -70,6 +74,7 @@ impl Default for MultiPartSpec {
             slots: through_both,
             depth: None,
             other_key: None,
+            parts: Vec::new(),
             occurrences: vec![20, 21],
             embedded_origin: [0.0; 3],
             embedded: true,
@@ -119,6 +124,14 @@ pub(crate) fn multi_part_body(occurrences: &[u32], pairs: &[(u32, u32)]) -> Vec<
     body
 }
 
+/// The bytes at the end of an embedded feature that creates `parts`.
+pub(crate) fn part_list(parts: &[u32]) -> Vec<u8> {
+    let mut list = words_bytes(&[1, u32::try_from(parts.len()).unwrap()]);
+    list.extend(words_bytes(parts));
+    list.extend([0; 16]);
+    list
+}
+
 /// The bytes after the frame of the embedded feature.
 fn embedded_body(spec: &MultiPartSpec) -> Vec<u8> {
     let mut body = vec![0; 160];
@@ -136,6 +149,8 @@ fn embedded_body(spec: &MultiPartSpec) -> Vec<u8> {
     if spec.depth.is_some() {
         put_words(&mut body, end + 184, &[EMBEDDED_DEPTH]);
     }
+    let parts: Vec<u32> = (FIRST_PART..).zip(&spec.parts).map(|(id, _)| id).collect();
+    body.extend(part_list(&parts));
     body
 }
 
@@ -196,6 +211,11 @@ pub(crate) fn multi_part_document(spec: &MultiPartSpec) -> Vec<u8> {
     inner.extend(
         spec.depth
             .map(|depth| object(EMBEDDED_DEPTH, 2, depth.to_le_bytes().to_vec())),
+    );
+    inner.extend(
+        (FIRST_PART..)
+            .zip(&spec.parts)
+            .map(|(id, state)| object(id, 3, part_body_state("JMCutoutFunction", *state))),
     );
     let (cluster, map) = cluster_and_map(&inner);
     let streams = [

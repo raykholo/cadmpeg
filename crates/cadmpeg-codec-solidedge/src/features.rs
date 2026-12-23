@@ -816,8 +816,7 @@ fn listed(cluster: &Cluster<'_>, types: &TypeTable, entries: &[u32]) -> Option<V
             other => Kind::Other(other.to_owned()),
         };
         let suppressed = match class {
-            PART_CLASS => View::u32_le_at(object.bytes, function_object::STATE)
-                .map(|state| state & SUPPRESSED_BIT != 0),
+            PART_CLASS => part_suppressed(object.bytes),
             GROUP_CLASS => View::u32_le_at(object.bytes, group_feature_object::SUPPRESSED)
                 .and_then(|state| match state {
                     0 => Some(false),
@@ -833,6 +832,22 @@ fn listed(cluster: &Cluster<'_>, types: &TypeTable, entries: &[u32]) -> Option<V
         });
     }
     Some(features)
+}
+
+/// Whether the state word of a `CLSID_JMPart` object states the feature
+/// suppressed (§4.2).
+pub(crate) fn part_suppressed(bytes: &[u8]) -> Option<bool> {
+    View::u32_le_at(bytes, function_object::STATE).map(|state| state & SUPPRESSED_BIT != 0)
+}
+
+/// The predecessor that a `CLSID_JMPart` object names after its function name
+/// (§4.2).
+pub(crate) fn part_predecessor(object: &Object<'_>) -> Option<u32> {
+    let (_, end) = function_span(object)?;
+    View::u32_le_at(
+        object.bytes,
+        end.checked_add(crate::layout::feature_predecessor::PREVIOUS)?,
+    )
 }
 
 /// The member object identifiers of a `CLSID_JMFeatureGroup` object (§4.3): a

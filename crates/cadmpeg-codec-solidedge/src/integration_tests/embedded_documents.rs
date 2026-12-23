@@ -34,7 +34,29 @@ fn copy() -> BodyCopySpec {
         reference: 21,
         node: 70,
         node_reference: 21,
+        embassy: None,
+        cutouts: Vec::new(),
     }
+}
+
+/// The assembly of [`occurrence`] with a copy of its body that `cutouts`
+/// change.
+fn with_cutouts(
+    embassy: Option<u32>,
+    cutouts: &[(u32, u32, u32)],
+) -> cadmpeg_ir::codec::DecodeResult {
+    let result = decode(test_support::assembly_with_embedded_document(
+        &occurrence(),
+        EMBEDDED_SITE,
+        &BodyCopySpec {
+            embassy,
+            cutouts: cutouts.to_vec(),
+            ..copy()
+        },
+        Some(copied_body()),
+    ));
+    assert_valid(&result);
+    result
 }
 
 fn copied_body() -> Vec<u8> {
@@ -190,4 +212,85 @@ fn a_part_without_a_primary_partition_names_what_it_stores() {
         .unwrap();
     assert!(loss.message.contains("PARASOLID/SKETCH.P_B"));
     assert!(loss.message.contains("0 body entry(ies)"));
+}
+
+#[test]
+fn an_occurrence_shows_the_copy_that_an_active_cutout_changes() {
+    for embassy in [None, Some(10)] {
+        // The second case has a suppressed cutout before the active cutout.
+        for cutouts in [&[(30, 20, 0)][..], &[(30, 20, 0x10), (31, 30, 0)]] {
+            let result = with_cutouts(embassy, cutouts);
+            let body = &result.ir().geometry.bodies[0];
+            let [instance] = &root(&result).instance_bodies[..] else {
+                panic!("one instance entry")
+            };
+            assert_eq!(instance.bodies, std::slice::from_ref(&body.id));
+            let point = body
+                .transform
+                .unwrap()
+                .apply_point(Point3::new(1000.0, 2010.0, 3000.0))
+                .unwrap()
+                .get();
+            assert!((point.x - 10.0).abs() < EPS_POINT_MM);
+            assert!(!charged(
+                &result,
+                SolidEdgeLossCode::AssemblyInstanceBodyAssumed
+            ));
+            assert!(!charged(
+                &result,
+                SolidEdgeLossCode::AssemblyEmbeddedBodyUnlinked
+            ));
+        }
+    }
+}
+
+#[test]
+fn an_occurrence_of_a_suppressed_cutout_shows_the_body_of_its_document() {
+    for embassy in [None, Some(10)] {
+        for cutouts in [&[(30, 20, 0x10)][..], &[(30, 20, 0x10), (31, 30, 0x58)]] {
+            let result = with_cutouts(embassy, cutouts);
+            let body = &result.ir().geometry.bodies[0];
+            assert!(root(&result).instance_bodies.is_empty());
+            assert!(root(&result).bodies.is_empty());
+            let owner = result
+                .ir()
+                .model
+                .product_definitions
+                .iter()
+                .find(|definition| definition.bodies.contains(&body.id))
+                .unwrap();
+            assert_eq!(owner.storage, Storage::Embedded);
+            assert!(charged(
+                &result,
+                SolidEdgeLossCode::AssemblyInstanceBodyAssumed
+            ));
+            assert!(!charged(
+                &result,
+                SolidEdgeLossCode::AssemblyEmbeddedBodyUnlinked
+            ));
+        }
+    }
+}
+
+#[test]
+fn a_cutout_without_a_chain_to_a_copy_leaves_the_shown_body_assumed() {
+    // A missing predecessor and a cycle.
+    for other in [(31, 77, 0x10), (31, 31, 0x10)] {
+        let result = with_cutouts(None, &[(30, 20, 0x10), other]);
+        assert_eq!(root(&result).instance_bodies.len(), 1);
+        assert!(charged(
+            &result,
+            SolidEdgeLossCode::AssemblyInstanceBodyAssumed
+        ));
+    }
+}
+
+#[test]
+fn an_embassy_that_names_no_occurrence_links_no_copy() {
+    let result = with_cutouts(Some(77), &[(30, 20, 0)]);
+    assert!(root(&result).instance_bodies.is_empty());
+    assert!(charged(
+        &result,
+        SolidEdgeLossCode::AssemblyEmbeddedBodyUnlinked
+    ));
 }

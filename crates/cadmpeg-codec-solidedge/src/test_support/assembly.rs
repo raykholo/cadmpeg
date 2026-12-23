@@ -855,6 +855,30 @@ pub(crate) struct BodyCopySpec {
     pub(crate) node: u32,
     /// The external reference that the node names.
     pub(crate) node_reference: u32,
+    /// The occurrence that an embassy names in place of the external
+    /// reference.
+    pub(crate) embassy: Option<u32>,
+    /// The identifier, the predecessor and the state word of each cutout part.
+    pub(crate) cutouts: Vec<(u32, u32, u32)>,
+}
+
+/// The bytes after the frame of an embassy that names `named` with the
+/// placement of `occurrence`.
+fn embassy_body(occurrence: &OccurrenceSpec, named: u32) -> Vec<u8> {
+    use crate::layout::occurrence_embassy as embassy;
+
+    let mut body = vec![0_u8; embassy::NAME_COUNT - 8];
+    put_reals(&mut body, embassy::ROTATION, &occurrence.rotation);
+    put_reals(&mut body, embassy::TRANSLATION, &occurrence.translation);
+    put_reals(&mut body, embassy::UNIT, &[1.0]);
+    for text in ["PART.PAR:1", "C:\\A\\PART.PAR"] {
+        let units: Vec<u16> = text.encode_utf16().collect();
+        body.extend_from_slice(&u32::try_from(units.len()).unwrap().to_le_bytes());
+        body.extend(units.into_iter().flat_map(u16::to_le_bytes));
+    }
+    body.extend_from_slice(&[0xee; 4]);
+    body.extend_from_slice(&named.to_le_bytes());
+    body
 }
 
 /// An assembly of the one occurrence `occurrence` whose site `embedded`
@@ -932,11 +956,24 @@ pub(crate) fn assembly_with_embedded_document(
         },
         Object {
             id: copy.reference,
-            form: 1,
+            form: if copy.embassy.is_some() { 2 } else { 1 },
             flags: 0,
-            body: reference,
+            body: copy
+                .embassy
+                .map_or(reference, |named| embassy_body(occurrence, named)),
         },
     ];
+    objects.extend(copy.cutouts.iter().map(|&(id, previous, state)| {
+        let mut body = super::part_body_state("JMCutoutFunction", state);
+        body.resize(body.len() + 40, 0);
+        body.extend_from_slice(&previous.to_le_bytes());
+        Object {
+            id,
+            form: 0,
+            flags: 0,
+            body,
+        }
+    }));
     objects.sort_by_key(|object| object.id);
     let (cluster, map) = cluster_and_map(&objects);
     let streams = [
@@ -946,7 +983,10 @@ pub(crate) fn assembly_with_embedded_document(
         ("PSMspacemap/0x00000000", Some(map)),
         (
             "PSMtypetable",
-            Some(type_table(&["CLSID_JMPart", "CLSID_JExtRefObject"], &[])),
+            Some(type_table(
+                &["CLSID_JMPart", "CLSID_JExtRefObject", "CLSID_JMembassy"],
+                &[],
+            )),
         ),
         ("PARASOLID/STREAM0.P_B", partition),
     ];

@@ -8,6 +8,9 @@
 //! decoder reads the feature only where the pairs and the slots agree. A
 //! feature that does not read keeps its participants and names each operand
 //! object in its native options.
+//!
+//! The feature of the embedded document lists the parts that it creates. Their
+//! state words give the suppressed state of the feature.
 
 use std::collections::btree_map::Entry;
 use std::collections::{BTreeMap, BTreeSet};
@@ -33,7 +36,9 @@ use cadmpeg_ir::report::loss::LossNote;
 use cadmpeg_ir::topology::Unstated;
 use cadmpeg_ir::units::UnitVector3;
 
-use super::{construction_function, feature_id, state_group, word, Kind, Listed};
+use super::{
+    construction_function, feature_id, part_suppressed, state_group, word, Kind, Listed, PART_CLASS,
+};
 use crate::assembly::{occurrence_id, SITE_CLASSES};
 use crate::container::DocStreams;
 use crate::extents::{
@@ -59,6 +64,9 @@ const OCCURRENCE_TEXT: &str = "References";
 const EMBEDDED_TEXT: &str = "JAsmEmbeddedOccurrencesManager";
 /// The function of an extruded cutout of the embedded document.
 const CUTOUT_FUNCTION: &str = "JMWeldExtrudedCutoutFunction";
+
+/// The number of zero bytes after the part list of the embedded feature.
+const LIST_TAIL: usize = 16;
 
 /// The key of the pair that names the profile.
 const KEY_PROFILE: u32 = 2;
@@ -283,6 +291,55 @@ fn function<'a>(
     Ok(Function { object, name, end })
 }
 
+/// The parts that the embedded feature `bytes` creates: the one list of
+/// distinct part functions that ends before the zero bytes at the end of the
+/// object.
+fn created_parts<'o>(
+    cluster: &Cluster<'o>,
+    types: &TypeTable,
+    bytes: &[u8],
+) -> Option<Vec<Object<'o>>> {
+    let end = bytes.len().checked_sub(LIST_TAIL)?;
+    if bytes.get(end..)?.iter().any(|byte| *byte != 0) {
+        return None;
+    }
+    let part = |id: u32| {
+        cluster
+            .object(id)
+            .filter(|object| types.class_name(object.form, object.flags) == Some(PART_CLASS))
+    };
+    let mut parts = Vec::new();
+    let mut seen = BTreeSet::new();
+    let mut found = None;
+    let mut at = end;
+    while let Some(id_at) = at.checked_sub(4) {
+        let value = View::u32_le_at(bytes, id_at)?;
+        if !parts.is_empty() && usize::try_from(value).ok() == Some(parts.len()) {
+            if found.is_some() {
+                return None;
+            }
+            found = Some(parts.len());
+        }
+        let Some(object) = part(value).filter(|_| seen.insert(value)) else {
+            break;
+        };
+        parts.push(object);
+        at = id_at;
+    }
+    parts.truncate(found?);
+    parts.reverse();
+    Some(parts)
+}
+
+/// Whether the parts that the embedded feature creates are suppressed; `None`
+/// where they do not read or do not agree.
+fn suppressed(cluster: &Cluster<'_>, types: &TypeTable, bytes: &[u8]) -> Option<bool> {
+    let parts = created_parts(cluster, types, bytes)?;
+    let mut states = parts.iter().map(|part| part_suppressed(part.bytes));
+    let first = states.next()??;
+    states.all(|state| state == Some(first)).then_some(first)
+}
+
 /// The cut that a multi-part feature states, where its pairs agree with the
 /// slots of the embedded cutout.
 fn cut(
@@ -503,10 +560,6 @@ pub(super) fn project<'a>(
         });
         stored_features.push((object.id, stored));
     }
-    losses.push(SolidEdgeLossCode::FeatureSuppressionUnread.note(format!(
-        "the suppressed state of {} multi-part feature(s) is not read",
-        features.len()
-    )));
     state_group(
         cadmpeg_ir::identity_key!("multi-part-features"),
         features,
@@ -524,8 +577,10 @@ pub(super) fn project<'a>(
         .collect();
     crate::sketches::project(ctx, cluster, types, &listed, ir, losses)?;
     let mut documents: BTreeMap<u32, Option<Embedded<'_>>> = BTreeMap::new();
+    let mut unread_states = 0_usize;
     for (object, stored) in &stored_features {
         let mut function_name = None;
+        let mut state = None;
         let mut read_losses = Vec::new();
         let read = 'read: {
             let Some(stored) = stored else {
@@ -552,6 +607,7 @@ pub(super) fn project<'a>(
             };
             function(&inner, &document.types, key.feature).and_then(|function| {
                 function_name = Some(function.name.clone());
+                state = suppressed(&inner, &document.types, function.object.bytes);
                 let embedded = (&inner, &document.types);
                 cut(
                     source,
@@ -578,6 +634,17 @@ pub(super) fn project<'a>(
         else {
             continue;
         };
+        feature.suppressed = state.map(Dimension::Literal);
+        match state {
+            Some(true) => {
+                losses.push(SolidEdgeLossCode::AssemblyFeatureStateAssumed.note(format!(
+                    "multi-part feature object {object:#x} is read as suppressed because each \
+                     part that its embedded feature creates is suppressed"
+                )));
+            }
+            Some(false) => {}
+            None => unread_states += 1,
+        }
         match read {
             Ok(operation) => {
                 feature.definition.operation = operation;
@@ -639,6 +706,11 @@ pub(super) fn project<'a>(
                 )));
             }
         }
+    }
+    if unread_states > 0 {
+        losses.push(SolidEdgeLossCode::FeatureSuppressionUnread.note(format!(
+            "the suppressed state of {unread_states} multi-part feature(s) is not read"
+        )));
     }
     Ok(())
 }

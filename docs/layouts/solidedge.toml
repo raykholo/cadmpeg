@@ -7963,7 +7963,7 @@ name = "weld_part_tail"
 kind = "byte"
 parsed_by = "crates/cadmpeg-codec-solidedge/src/embedded.rs"
 section = "9.17"
-anchor = "The external reference is at this offset after the name:"
+anchor = "The link object is at this offset after the name:"
 size = 44
 
 [[record.gap]]
@@ -7976,7 +7976,7 @@ name = "reference"
 offset = 40
 type = "u32"
 source = "spec"
-anchor = "| 40 | `u32` identifier of the `CLSID_JExtRefObject` object |"
+anchor = "| 40 | `u32` identifier of the `CLSID_JExtRefObject` or `CLSID_JMembassy` object |"
 
 [[record]]
 name = "external_reference"
@@ -8024,6 +8024,53 @@ type = "f64"
 value = 1.0
 source = "spec"
 anchor = "| 152 | `f64` `1` |"
+
+[[record]]
+name = "occurrence_embassy"
+kind = "byte"
+parsed_by = "crates/cadmpeg-codec-solidedge/src/embedded.rs"
+section = "9.17"
+anchor = "A `CLSID_JMembassy` object that such a part names stores:"
+size = 139
+
+[[record.gap]]
+offset = 0
+size = 26
+note = "§9.17 states no field before `rotation` at these bytes."
+
+[[record.field]]
+name = "rotation"
+offset = 26
+type = "f64[9]"
+source = "spec"
+anchor = "| 26 | nine `f64`: the rotation of the occurrence, row-major |"
+
+[[record.field]]
+name = "translation"
+offset = 98
+type = "f64[3]"
+source = "spec"
+anchor = "| 98 | three `f64`: the translation of the occurrence, in metres |"
+
+[[record.field]]
+name = "unit"
+offset = 122
+type = "f64"
+value = 1.0
+source = "spec"
+anchor = "| 122 | `f64` `1` |"
+
+[[record.gap]]
+offset = 130
+size = 5
+note = "§9.17 states no field before `name_count` at these bytes."
+
+[[record.field]]
+name = "name_count"
+offset = 135
+type = "u32"
+source = "spec"
+anchor = "| 135 | `u32` code-unit count of the occurrence name |"
 
 [[record]]
 name = "inter_part_node"
