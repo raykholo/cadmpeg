@@ -5677,7 +5677,8 @@ fn resolve_profile_curve_arrangement_regions_with_unions(
                                 if let [region] = selected.regions.as_slice() {
                                     flags_read |= allow_assumptions || !selected.identity_unique;
                                     coincident |= selected.assumptions.coincident
-                                        && (allow_assumptions || !selected.identity_unique);
+                                        && (allow_assumptions
+                                            || selected.assumptions.coincident_direction);
                                     island_absence |= selected.assumptions.island_absence;
                                     crossing_runs |= selected.crossing_runs_assumed();
                                     if position > 0 {
@@ -5729,10 +5730,17 @@ fn resolve_profile_curve_arrangement_regions_with_unions(
                             (None, false)
                         };
                         if let Some(selected) = matched {
-                            if selected.identity_unique
+                            // Only an Extrude passes `resolve_unions` as false.
+                            // Its stored transition settles the other rings.
+                            let settled = if resolve_unions {
+                                !selected.assumptions.coincident_direction
+                                    && !selected.assumptions.coincident_circle_piece
+                            } else {
+                                selected.identity_unique && !selected.assumptions.coincident
+                            };
+                            if settled
                                 && !selected.crossing_runs_assumed()
                                 && !selected.assumptions.island_absence
-                                && !selected.assumptions.coincident
                             {
                                 if let [region] = selected.regions.as_slice() {
                                     subset_further |= from_subset;

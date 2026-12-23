@@ -17,10 +17,9 @@ use std::collections::{HashMap, HashSet};
 /// `regions[group_start..first_end]` are the regions the first stored region
 /// added, and `regions[first_end..]` the regions the further stored regions
 /// added. The first region is removed only when it added exactly one region,
-/// the further regions added at least two, no region has holes, and the
-/// directed outer intervals of the further regions, after opposite uses of
-/// the same interval cancel, are exactly the outer intervals of the first
-/// region.
+/// the further regions added at least two, and the directed outer and hole
+/// intervals of the further regions, after opposite uses of the same interval
+/// cancel, are exactly those of the first region.
 pub(super) fn remove_union_first_region(
     regions: &mut Vec<SketchProfileRegion>,
     group_start: usize,
@@ -55,10 +54,9 @@ pub(super) fn remove_union_first_region(
 /// `further` are the regions the further stored regions resolve to, each
 /// distinct region counted once, and `first` names the curve of each entry of
 /// the first region's single exterior loop with the entry's piece ordinal and
-/// piece count. The further regions are at least two, no region has holes,
-/// and the directed outer intervals of the further regions remain after
-/// opposite uses of the same interval cancel. At least one interval remains,
-/// and every remaining interval belongs to a curve that `first` names. The
+/// piece count. The further regions are at least two. Their directed outer and
+/// hole intervals are taken after opposite uses of the same interval cancel.
+/// At least one interval remains, and every remaining interval belongs to a curve that `first` names. The
 /// piece that each entry of `first` names lies on the remaining intervals, as
 /// a coincident curve does.
 pub(super) fn further_regions_compose_first(
