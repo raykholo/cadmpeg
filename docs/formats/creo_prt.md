@@ -5096,8 +5096,21 @@ angular dimension of the feature: the `dim_array` element whose `dim_type` is
 mode whose feature has exactly one such dimension, with value 360, is a
 complete 360-degree revolution; its direction does not change the swept
 region. A one-sided angle below 360 also requires the standard direction. Its
-magnitude is the dimension value and transfers while the axis is unread,
-because the sense of the axis fixes the direction of the angle. A
+magnitude is the dimension value. The sense of the axis fixes the direction of
+the angle, and no stored field states that sense. The generated faces give it
+as an inference when all of these conditions are true:
+
+- the feature's cylinder, cone, and torus surfaces share exactly one line, and
+  its other planes are perpendicular to that line;
+- the generated-entity table names exactly one class-204 start cap and one
+  class-203 end cap, both planes through the line, and the start cap is the
+  section plane;
+- the vertices of each cap lie on one side of the line;
+- the turn from the start cap to the end cap equals the dimension value in
+  exactly one direction about the line.
+
+That direction is the positive axis. A half turn satisfies both directions.
+Where a condition is false, the magnitude transfers while the axis is unread. A
 symmetric angle has half the value on each side. Two-sided angles require both
 side values. A reference mode requires its typed reference and placement.
 Standard direction is separate from the mode. The same mode inside a bounded
@@ -5114,7 +5127,7 @@ coaxial, all plane normals must be parallel to them, and every sphere center
 must lie on the common line. The common unoriented line is the revolution axis.
 Its origin is the point on the line nearest the model origin, and its direction
 is sign-canonicalized by the first nonzero component. A partial angular extent
-does not use this unoriented-axis reconstruction.
+does not use this unoriented-axis reconstruction. The decoder reports this inference with `creo/feature.revolve-sense-inferred`.
 
 When a class-911 hole owns exactly two complete outline-backed plane rows, their
 stored order is the entry and termination order. The planes are parallel.
