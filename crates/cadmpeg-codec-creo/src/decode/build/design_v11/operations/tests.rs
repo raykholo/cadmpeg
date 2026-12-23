@@ -819,3 +819,102 @@ fn hole_direction_requires_agreement_of_all_placements() {
         );
     }
 }
+
+#[test]
+fn a_datum_curve_picks_the_earlier_datum_points_it_names() {
+    use crate::decode::operation::DatumCurvePoint;
+    let point = |x, datum| DatumCurvePoint {
+        position: cadmpeg_ir::units::FinitePoint3::new(cadmpeg_ir::math::Point3::new(x, 0.0, 0.0))
+            .expect("point"),
+        datum,
+    };
+    // Feature 10 is listed before feature 50, and feature 99 is not listed.
+    let projected = project(Operation::DatumCurve(vec![
+        point(0.0, Some((feature(10), 0))),
+        point(1.0, Some((feature(99), 1))),
+    ]));
+    let value = json::to_value(&projected.operation)
+        .expect("wire")
+        .to_string();
+    assert_eq!(value.matches("creo:model:feature#10").count(), 1, "{value}");
+    assert!(!value.contains("creo:model:feature#99"), "{value}");
+}
+
+#[test]
+fn a_sweep_path_on_a_datum_curve_picks_the_earlier_feature() {
+    use crate::decode::operation::{Sweep, SweepPath};
+    let path = |curve| {
+        let projected = project(Operation::Sweep(Sweep {
+            profile: Profile::Unread,
+            path: Some(SweepPath::DatumCurve(curve)),
+            effect: Effect::Join,
+            solid: Some(true),
+            witnessed: true,
+        }));
+        let FeatureOperation::Sweep(sweep) = projected.operation else {
+            panic!("sweep");
+        };
+        sweep.path.picks
+    };
+    assert!(matches!(
+        path(feature(10)),
+        Picks::Named(ref picks)
+            if picks.as_slice()[0].target == PickTarget::FeatureResult(feature(10))
+    ));
+    assert_eq!(path(feature(99)), Picks::Unread);
+}
+
+#[test]
+fn a_sweep_path_is_its_curves_or_else_its_sketch() {
+    use crate::decode::operation::{Sweep, SweepPath};
+    let names = names();
+    let frame = frame();
+    let curve =
+        crate::decode::sketch_ids::sketch_entity_id(&sketch(), 5).expect("sketch entity id");
+    let sections = [crate::decode::section::test_support::section(
+        &sketch(),
+        Vec::new(),
+        Vec::new(),
+    )];
+    let scan = crate::test_support::empty_container_scan();
+    // Feature 10 takes the sketch as its profile, so the sweep follows it.
+    let consumer = FeatureRecord::new(
+        feature(10),
+        extrude([0.0, 0.0, 1.0], ExtrudeExtent::OneSided(depth(1.0))),
+    );
+    for (curves, target) in [
+        (
+            Some(vec![curve.clone()]),
+            PickTarget::SketchEntity(curve.clone()),
+        ),
+        (None, PickTarget::Sketch(sketch())),
+    ] {
+        let record = FeatureRecord::new(
+            feature(50),
+            Operation::Sweep(Sweep {
+                profile: Profile::Unread,
+                path: Some(SweepPath::Sketch {
+                    sketch: sketch(),
+                    curves,
+                }),
+                effect: Effect::Join,
+                solid: Some(true),
+                witnessed: true,
+            }),
+        );
+        let owners = Owners::new(&scan, &[&consumer, &record], &sections).expect("owners");
+        let stated = Stated {
+            frames: BTreeMap::from([(&sections[0].id, Some(&frame))]),
+            owners: &owners,
+            names: &names,
+        };
+        let projected = super::operation(&record, &stated).expect("operation");
+        let FeatureOperation::Sweep(sweep) = projected.operation else {
+            panic!("sweep");
+        };
+        assert!(matches!(
+            sweep.path.picks,
+            Picks::Named(ref picks) if picks.as_slice()[0].target == target
+        ));
+    }
+}

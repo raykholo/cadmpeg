@@ -25,7 +25,7 @@ use super::super::sketch_ids::{
     feature_definition_has_sketch_design, listed_section_feature_id, model_sketch_id,
     sketch_constraint_id, sketch_entity_id, sketch_feature_id, sketch_native_ref, sketch_point_ref,
 };
-use super::super::uniqueness::unique_feature_section_transform;
+use super::super::uniqueness::{is_empty_trajectory_chain, unique_feature_section_transform};
 use super::entities::{transfer_section_entities, SectionEntityTransfer};
 use crate::container::ContainerScan;
 use crate::coverage::SketchSegmentFamily;
@@ -109,7 +109,9 @@ pub(in super::super) fn transfer_sketches(
     let mut coverage = SketchSegmentTransferCoverage::default();
     let available_parameter_ids = planned_feature_dimension_parameter_ids(scan);
     for definition in &scan.features.definitions {
-        if !feature_definition_has_sketch_design(definition) {
+        if !feature_definition_has_sketch_design(definition)
+            || is_empty_trajectory_chain(definition)
+        {
             continue;
         }
         let transform = definition.section_3d.as_ref().and_then(|section| {

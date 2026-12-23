@@ -14,24 +14,21 @@ use super::{
     FeatureSectionTransform, PlacementSources, SignedPlaneEquation, EPS_PLACEMENT_GEOMETRY,
 };
 use crate::datum::DatumPlaneRecord;
-use crate::feature::definitions::ReferencePlanes;
 use crate::feature::definitions::{
     BinaryFlag, FeatureDefinition, FeatureParameterFrameKind, FeatureParameterFrameOwner,
-    FeatureSegmentKind,
+    FeatureSegmentKind, ReferencePlanes,
 };
-use crate::feature::entity::FeatureEntityTable;
+use crate::feature::entity::{FeatureEntityTable, FeatureEntityTableEntry};
 use crate::feature::rows::{AffectedIdKind, FeatureAffectedIds, FeatureGeometryTable};
 use crate::surface::{
     OutlinePlane, PlaneEnvelope, PlaneEnvelopeRecord, PlaneLocalSystem, SurfaceKind, SurfaceRow,
 };
 use crate::vecmath::normalize;
 
-use crate::feature::definitions::FeatureVariableTable;
 use crate::feature::definitions::{
     FeatureParameterFrame, FeatureSection3d, FeatureSectionOrientation, FeatureSectionPoint,
-    FeatureSectionReferencePlane, FeatureSegment, FeatureSegmentTable,
+    FeatureSectionReferencePlane, FeatureSegment, FeatureSegmentTable, FeatureVariableTable,
 };
-use crate::feature::entity::FeatureEntityTableEntry;
 use crate::feature::rows::FeatureGeometryTableKind;
 use crate::surface::SurfaceParameterRecord;
 
@@ -61,6 +58,9 @@ fn positional_reference(
         reference_flip: Some(reference_flip),
     }
 }
+
+mod blend;
+mod start_cap;
 
 #[test]
 fn generated_planar_table_shape_rejects_duplicate_entity_ids() {
@@ -640,15 +640,6 @@ fn resolves_oblique_reference_from_an_earlier_extruded_line() {
         segments: Some(FeatureSegmentTable {
             offset: 20,
             ..crate::test_support::segment_table(vec![FeatureSegment {
-                kind: FeatureSegmentKind::Line([8, 9]),
-                directions: [None; 3],
-                center_id: None,
-                arc_orientation: None,
-                vertical_horizontal: None,
-                radius_ref: None,
-                radius2_ref: None,
-                external_id: 43,
-                body: Vec::new(),
                 offset: 20,
                 ..section_segment(FeatureSegmentKind::Line([8, 9]), 43)
             }])

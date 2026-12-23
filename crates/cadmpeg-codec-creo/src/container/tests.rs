@@ -512,6 +512,23 @@ fn a_scan_places_a_nameless_section_without_an_owner() {
 }
 
 #[test]
+fn a_scan_places_the_later_section_of_a_blend() {
+    let data =
+        crate::test_support::blend::blend_part(&crate::test_support::blend::BlendPart::default());
+
+    let scan = super::scan_bytes_ok(data);
+
+    let [first, later] = scan.features.section_transforms.as_slice() else {
+        panic!("two section frames: {:?}", scan.features.section_transforms);
+    };
+    assert_eq!(first.origin(), [0.0, 0.0, 0.0]);
+    assert!(!first.axes_inferred);
+    assert_eq!(later.origin(), [0.0, 0.0, 20.0]);
+    assert_eq!(later.u_axis(), first.u_axis());
+    assert!(later.axes_inferred);
+}
+
+#[test]
 fn a_scan_reads_a_contradicted_section_owner_from_the_datum_tables() {
     // A `FeatDefs` record states feature 42 for a section on plane 21, a datum
     // of section feature 43. The datum of feature 42 carries the other section.
@@ -563,4 +580,39 @@ fn a_scan_reads_a_contradicted_section_owner_from_the_datum_tables() {
         })
         .and_then(|definition| definition.identity.owner_feature_id());
     assert_eq!(owner, Some(43));
+}
+
+#[test]
+fn a_scan_reads_contours_whose_labelled_array_is_in_an_unlisted_row() {
+    use crate::test_support::contours::{contour, contours, face, PROTOTYPE};
+
+    // Feature 41 is named by no record. Its row holds the labelled array.
+    let mut allfeatur = b"\x29\xeb\x04\xe3\xf6\x83\xb5\xe1".to_vec();
+    allfeatur.extend_from_slice(PROTOTYPE);
+    allfeatur.push(0xe3);
+    // Round 50 replays the array without the labels.
+    allfeatur.extend_from_slice(b"\x32\xeb\x04\xe3\xf6\x83\x91\xe1");
+    allfeatur.extend(contours(&[face(
+        1,
+        &[contour(true, &[12, 13, 14])],
+        &[contour(true, &[19, 33])],
+    )]));
+
+    let scan = super::scan_bytes_ok(crate::test_support::build_prt(
+        "c",
+        &[
+            ("AllFeatur", allfeatur),
+            ("MdlStatus", b"Round id 50\0".to_vec()),
+        ],
+    ));
+
+    assert_eq!(
+        scan.features.face_contours,
+        [crate::feature::contours::FaceContours {
+            feature_id: 50,
+            surface_id: 1,
+            removed: vec![vec![12, 13, 14]],
+            inserted: vec![vec![19, 33]],
+        }]
+    );
 }

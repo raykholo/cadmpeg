@@ -159,6 +159,10 @@ pub(crate) const MODEL_PRODUCT_DEFINITION: IdentityNamespace =
     cadmpeg_ir::identity_namespace!("creo", "model", "product_definition");
 pub(crate) const MODEL_SKETCH_FEATURE: IdentityNamespace =
     cadmpeg_ir::identity_namespace!("creo", "model", "sketch_feature");
+pub(crate) const MODEL_SPATIAL_SKETCH: IdentityNamespace =
+    cadmpeg_ir::identity_namespace!("creo", "model", "spatial_sketch");
+pub(crate) const MODEL_SPATIAL_SKETCH_ENTITY: IdentityNamespace =
+    cadmpeg_ir::identity_namespace!("creo", "model", "spatial_sketch_entity");
 
 pub(crate) const FEATURE_EXTRUSION: IdentityNamespace =
     cadmpeg_ir::identity_namespace!("creo", "feature", "extrusion");

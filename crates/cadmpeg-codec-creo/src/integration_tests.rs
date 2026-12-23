@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 //! End-to-end Creo decode contracts.
 
+mod blend_steps;
 mod general_tolerance;
 mod nist_sections;
 mod pmi;
@@ -612,6 +613,9 @@ mod loss_codes;
 mod recovery;
 
 mod principal_units;
+
+mod mirror_steps;
+mod sweep_steps;
 
 #[test]
 fn rotation_cylinder_pipeline_requires_the_stored_envelope_and_radius() {

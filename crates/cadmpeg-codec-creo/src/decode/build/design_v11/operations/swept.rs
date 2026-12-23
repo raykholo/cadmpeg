@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-//! Extrudes, revolves, and path sweeps.
+//! Extrudes, revolves, path sweeps, and blends.
 //!
 //! A resolved travel is stated against the sketch's frame where possible,
 //! and as a model-space vector when that frame is unread.
@@ -10,11 +10,11 @@ use cadmpeg_ir::design::feature::FeatureOperation;
 use cadmpeg_ir::design::ids::FeatureId;
 use cadmpeg_ir::design::ops::shared::{Limit, Span};
 use cadmpeg_ir::design::ops::swept::{
-    Extrude, ExtrudeDirection, ExtrudeOrigin, Revolve, SpineLimits, Sweep, SweepControls,
-    SweepSection,
+    Extrude, ExtrudeDirection, ExtrudeOrigin, Loft, LoftShape, Revolve, Section, SectionForm,
+    SpineLimits, Sweep, SweepControls, SweepSection,
 };
 use cadmpeg_ir::design::options::{
-    BodyForm, Boolean, BooleanOp, NativeOptions, SolidOutput, SymmetricMeasure, Targets,
+    BodyForm, Boolean, BooleanOp, NativeOptions, PathRef, SolidOutput, SymmetricMeasure, Targets,
 };
 use cadmpeg_ir::design::selection::{Anchor, PickTarget};
 use cadmpeg_ir::math::Vector3;
@@ -166,6 +166,39 @@ pub(super) fn revolve(
     }
 }
 
+/// The picks of a sweep's path, where what holds it stands no later than the
+/// sweep.
+fn path_picks(
+    path: &operation::SweepPath,
+    holder: &FeatureId,
+    stated: &Stated<'_>,
+) -> Option<PathRef> {
+    let picks = match path {
+        operation::SweepPath::DatumCurve(feature) => {
+            if !stated.names.precedes(feature, holder) {
+                return None;
+            }
+            vec![selections::picked(PickTarget::FeatureResult(
+                feature.clone(),
+            ))]
+        }
+        operation::SweepPath::Sketch { sketch, curves } => {
+            let owner = stated.owners.owner(sketch)?;
+            if owner != holder && !stated.names.precedes(owner, holder) {
+                return None;
+            }
+            match curves {
+                Some(curves) => curves
+                    .iter()
+                    .map(|curve| selections::picked(PickTarget::SketchEntity(curve.clone())))
+                    .collect(),
+                None => vec![selections::picked(PickTarget::Sketch(sketch.clone()))],
+            }
+        }
+    };
+    selections::named(picks)
+}
+
 pub(super) fn sweep(
     value: &operation::Sweep,
     holder: &FeatureId,
@@ -179,14 +212,7 @@ pub(super) fn sweep(
             path: value
                 .path
                 .as_ref()
-                .filter(|sketch| {
-                    stated.owners.owner(sketch).is_some_and(|owner| {
-                        owner == holder || stated.names.precedes(owner, holder)
-                    })
-                })
-                .and_then(|sketch| {
-                    selections::named(vec![selections::picked(PickTarget::Sketch(sketch.clone()))])
-                })
+                .and_then(|path| path_picks(path, holder, stated))
                 .unwrap_or_else(selections::unread),
             controls: SweepControls {
                 orientation: None,
@@ -201,6 +227,61 @@ pub(super) fn sweep(
                 end: None,
             },
             transition: None,
+            output: output(value.effect, value.solid),
+            native_options,
+            source_settings: NativeOptions::new(),
+        })),
+    }
+}
+
+pub(super) fn blend(
+    value: &operation::Blend,
+    holder: &FeatureId,
+    stated: &Stated<'_>,
+    native_options: NativeOptions,
+) -> Projected {
+    let sections = value
+        .sections
+        .iter()
+        .map(|sketch| {
+            let owned = stated.owners.owner(sketch) == Some(holder);
+            let selection = owned
+                .then(|| {
+                    selections::named(vec![selections::picked(PickTarget::Sketch(sketch.clone()))])
+                })
+                .flatten()
+                .unwrap_or_else(selections::unread);
+            Section {
+                form: SectionForm::Profile(selection),
+                flip: None,
+                seam: None,
+                condition: None,
+                trim_support: None,
+                spine_point: None,
+            }
+        })
+        .collect();
+    Projected {
+        partial: true,
+        operation: FeatureOperation::Loft(Box::new(Loft {
+            start: None,
+            sections,
+            end: None,
+            cross: Vec::new(),
+            spine: None,
+            guides: Vec::new(),
+            correspondence: None,
+            shape: LoftShape {
+                style: None,
+                max_degree: None,
+                rebuild: None,
+                ruled: None,
+                closed: None,
+                relimit: None,
+                merge_tangent_faces: None,
+                smoothing: None,
+                section_law: None,
+            },
             output: output(value.effect, value.solid),
             native_options,
             source_settings: NativeOptions::new(),

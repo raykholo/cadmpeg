@@ -36,14 +36,15 @@ const ROWS_OPEN: &[u8] = b"\xfb\xe2";
 /// two compact integers, four scalars of eight bytes, and a separator.
 const ENVELOPE_LIMIT: usize = 40;
 
-fn reference_end(body: &[u8], offset: usize) -> Option<usize> {
+/// The offset after the `f7 <reference>` at `offset`.
+pub(super) fn reference_end(body: &[u8], offset: usize) -> Option<usize> {
     (body.get(offset) == Some(&psb::token::ENTITY_REF)).then_some(())?;
     psb::reference_id(body, offset + 1).ok().map(|(_, end)| end)
 }
 
 /// The count and the `f7 <class>` bytes of an `f8 <count> f7 <class> fb e2`
 /// header, and the offset after it.
-fn array_header(body: &[u8], offset: usize) -> Option<(u32, &[u8], usize)> {
+pub(super) fn array_header(body: &[u8], offset: usize) -> Option<(u32, &[u8], usize)> {
     (body.get(offset) == Some(&psb::token::ARRAY_OPEN)).then_some(())?;
     let (count, class_start) = psb::complete_compact_int(body, offset + 1)?;
     let class_end = reference_end(body, class_start)?;
@@ -219,10 +220,12 @@ fn arrays(body: &[u8], class: &[u8]) -> Vec<(u32, usize)> {
 /// The contour changes of every round and chamfer row whose `contours` array
 /// reads completely.
 ///
-/// `rows` holds every row of the `AllFeatur` streams that has a known feature
-/// identifier. The labelled prototype comes before the rows that replay it.
-pub(crate) fn face_contours(rows: &[FeatureRow]) -> Vec<FaceContours> {
-    let mut rows = rows.iter().collect::<Vec<_>>();
+/// `rows` holds all rows of the `AllFeatur` streams, listed or not. The
+/// labelled prototype comes before the rows that replay it.
+pub(crate) fn face_contours<'a>(
+    rows: impl IntoIterator<Item = &'a FeatureRow>,
+) -> Vec<FaceContours> {
+    let mut rows = rows.into_iter().collect::<Vec<_>>();
     rows.sort_by_key(|row| row.offset);
     let mut streams = BTreeMap::<usize, (Classes, Option<u32>)>::new();
     let mut result = Vec::new();

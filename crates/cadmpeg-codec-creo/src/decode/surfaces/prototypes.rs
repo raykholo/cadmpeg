@@ -177,6 +177,32 @@ fn prototype_local_frame(
     Some((origin, axis, reference))
 }
 
+/// Read a plane prototype `local_sys` of nine frame-slot direction scalars and
+/// the terminal `18 e5` zero origin.
+///
+/// The direction matrix is row-major with the two parameter directions and the
+/// normal as its columns, and must be a right-handed orthonormal frame.
+fn frame_slot_plane_frame(body: &[u8]) -> Option<PrototypeLocalFrame> {
+    let mut view = cadmpeg_core::decode::View::over_retained(body);
+    let mut slots = [0.0; 9];
+    for slot in &mut slots {
+        let head = view.u8()?;
+        *slot = crate::assembly::frame_scalar(head, &mut view)?;
+    }
+    (body.get(view.read_len()..) == Some(&[0x18, 0xe5])).then_some(())?;
+    let [s0, s1, s2, s3, s4, s5, s6, s7, s8] = slots;
+    let [u, v, normal] = [[s0, s3, s6], [s1, s4, s7], [s2, s5, s8]];
+    let unit = |a: [f64; 3]| (dot(a, a) - 1.0).abs() <= EPS_PROTOTYPE_AGREEMENT;
+    let orthogonal = |a, b| dot(a, b).abs() <= EPS_PROTOTYPE_AGREEMENT;
+    (unit(u) && unit(v) && unit(normal)).then_some(())?;
+    (orthogonal(u, v) && orthogonal(u, normal) && orthogonal(v, normal)).then_some(())?;
+    let handed = <[f64; 3]>::from(
+        cadmpeg_ir::math::Vector3::from(u).cross(cadmpeg_ir::math::Vector3::from(v)),
+    );
+    (dot(handed, normal) > 0.0).then_some(())?;
+    Some(([0.0; 3], normal, u))
+}
+
 fn prototype_analytic_local_frame(
     ctx: &cadmpeg_core::decode::DecodeContext<'_>,
     record: &crate::surface::SurfacePrototypeRecord,
@@ -193,6 +219,11 @@ fn prototype_analytic_local_frame(
     else {
         return Ok(generic);
     };
+    if generic.is_none() && matches!(record.family, crate::surface::SurfacePrototypeFamily::Plane) {
+        if let Some(frame) = frame_slot_plane_frame(body) {
+            return Ok(Some(frame));
+        }
+    }
     let cache = crate::scalar::ScalarCache::default();
     if matches!(
         record.family,

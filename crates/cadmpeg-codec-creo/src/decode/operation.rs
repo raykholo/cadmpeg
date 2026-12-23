@@ -10,7 +10,7 @@ use cadmpeg_core::text::NonBlankString;
 use cadmpeg_core::CodecError;
 use cadmpeg_ir::design::construction::{FrameValue, PlaneValue};
 use cadmpeg_ir::design::ids::FeatureId;
-use cadmpeg_ir::design::ids::SketchId;
+use cadmpeg_ir::design::ids::{SketchEntityId, SketchId};
 use cadmpeg_ir::ids::{EdgeId, FaceId};
 use cadmpeg_ir::math::{Point3, Vector3};
 use cadmpeg_ir::scalar::{
@@ -169,17 +169,52 @@ pub(super) struct Revolve {
     pub(super) solid: Option<bool>,
 }
 
+/// The path of a sweep.
+#[derive(Debug, Clone, PartialEq)]
+pub(super) enum SweepPath {
+    /// Curves of a sketch.
+    Sketch {
+        sketch: SketchId,
+        /// The curves of one connected run, in its order. `None` where a curve
+        /// states no end points, so the path is the sketch.
+        curves: Option<Vec<SketchEntityId>>,
+    },
+    /// The curve of a datum curve feature.
+    DatumCurve(FeatureId),
+}
+
+/// One point of a datum curve.
+#[derive(Debug, Clone, PartialEq)]
+pub(super) struct DatumCurvePoint {
+    pub(super) position: FinitePoint3,
+    /// The datum point feature and point index that the curve's reference list
+    /// names for this point.
+    pub(super) datum: Option<(FeatureId, u32)>,
+}
+
 /// A section moved along one path.
 #[derive(Debug, Clone, PartialEq)]
 pub(super) struct Sweep {
     /// The record of the section the feature owns.
     pub(super) profile: Profile,
-    /// The section that the sweep's curve reference names, inferred as the path.
-    pub(super) path: Option<SketchId>,
+    /// The curves that the sweep's curve reference names, inferred as the path.
+    pub(super) path: Option<SweepPath>,
     pub(super) effect: Effect,
     /// Whether the result is a solid or a sheet.
     pub(super) solid: Option<bool>,
     /// Whether a feature name record states the sweep beside the feature form.
+    pub(super) witnessed: bool,
+}
+
+/// Sections joined into one solid or sheet.
+#[derive(Debug, Clone, PartialEq)]
+pub(super) struct Blend {
+    /// The sections the feature owns, in stored order.
+    pub(super) sections: Vec<SketchId>,
+    pub(super) effect: Effect,
+    /// Whether the result is a solid or a sheet.
+    pub(super) solid: Option<bool>,
+    /// Whether a feature name record states the blend beside the feature form.
     pub(super) witnessed: bool,
 }
 
@@ -371,9 +406,12 @@ pub(super) enum Operation {
     StoredGeometry,
     /// The stored points of a datum point feature, in record order.
     DatumPoints(Vec<FinitePoint3>),
+    /// The stored points of a datum curve feature, in curve order.
+    DatumCurve(Vec<DatumCurvePoint>),
     Extrude(Extrude),
     Revolve(Revolve),
     Sweep(Sweep),
+    Blend(Blend),
     Hole(Hole),
     Round(Round),
     Chamfer(Chamfer),
@@ -406,6 +444,13 @@ pub(super) enum Operation {
     /// The curves where two sets of surfaces meet.
     Intersect,
     Mirror,
+    /// A feature that a mirror made from `source` about the datum plane that
+    /// `plane_feature` owns.
+    MirrorCopy {
+        source: FeatureId,
+        plane_feature: FeatureId,
+        plane: PlaneFrame,
+    },
     TreeNode(TreeNode),
     Helix(Helix),
     /// A curve relation that states no curve of a known kind.
@@ -429,10 +474,17 @@ impl Operation {
             return Ok(stored);
         };
         match &mut stored {
-            Self::DatumPlane(Some(frame)) => scale_finite_point3(&mut frame.origin, scale)?,
+            Self::DatumPlane(Some(frame)) | Self::MirrorCopy { plane: frame, .. } => {
+                scale_finite_point3(&mut frame.origin, scale)?;
+            }
             Self::DatumPoints(points) => {
                 for point in points {
                     scale_finite_point3(point, scale)?;
+                }
+            }
+            Self::DatumCurve(points) => {
+                for point in points {
+                    scale_finite_point3(&mut point.position, scale)?;
                 }
             }
             Self::CoordinateSystem(Some(frame)) | Self::CurveEquation { frame: Some(frame) } => {
@@ -513,6 +565,7 @@ impl Operation {
             },
             Self::Sketch(_)
             | Self::Sweep(_)
+            | Self::Blend(_)
             | Self::DatumPlane(None)
             | Self::CoordinateSystem(None)
             | Self::StoredGeometry
@@ -547,6 +600,11 @@ impl Operation {
             Self::Round(Round { edges, .. }) | Self::Chamfer(Chamfer { edges, .. }) => {
                 Box::new(edges.producers())
             }
+            Self::MirrorCopy {
+                source,
+                plane_feature,
+                ..
+            } => Box::new([source, plane_feature].into_iter()),
             _ => Box::new(std::iter::empty()),
         };
         for feature in named {
