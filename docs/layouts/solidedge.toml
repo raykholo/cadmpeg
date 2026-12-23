@@ -2160,7 +2160,7 @@ name = "parts_lite_body_entry"
 kind = "byte"
 parsed_by = "crates/cadmpeg-codec-solidedge/src/parts_lite.rs"
 section = "12.2"
-anchor = "A body entry has this layout."
+anchor = "A body entry with the value 8 has this layout."
 size = 32
 
 [[record.field]]
