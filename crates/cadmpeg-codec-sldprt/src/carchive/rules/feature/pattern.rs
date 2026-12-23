@@ -527,12 +527,11 @@ fn pattern_fields(
     if class == "moLPattern_c" {
         let flags = linear_pattern_reverse(reader)?;
         reader.note_pattern_reverse(flags);
+        skip_reference_padding(reader);
         let d1 = reader.ptr(None)?;
         item1(reader, &d1)?;
         axistail(reader)?;
-        if reader.zeros(reader.p, 4) && objat(reader, reader.p + 4) {
-            reader.skip(4);
-        }
+        skip_reference_padding(reader);
         let d2 = reader.ptr(None)?;
         if d2.is_obj() {
             axistail(reader)?;
@@ -724,6 +723,14 @@ fn pattern_fields(
 const MIRROR_FACE_HANDLE_REACH: usize = 128;
 /// How far the next named object can stand after that handle block.
 const MIRROR_FACE_VALUES_REACH: usize = 512;
+
+/// The four zero bytes that a linear pattern can write before the object of a
+/// direction reference.
+pub(super) fn skip_reference_padding(reader: &mut Reader<'_>) {
+    if reader.zeros(reader.p, 4) && objat(reader, reader.p + 4) {
+        reader.skip(4);
+    }
+}
 
 /// The reverse-flags record of a linear pattern, whose start can stand four
 /// bytes before the position the display objects leave: its u32 and its zero

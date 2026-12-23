@@ -12,7 +12,8 @@ use cadmpeg_ir::design::names::{NativeName, NativeNameValue, TopoName};
 use cadmpeg_ir::design::refs::ConfigurationRef;
 use cadmpeg_ir::design::selection::{
     Anchor, DefinitionRef, MemberOrder, Members, NativeOwner, OccurrencePath, OrderedSelection,
-    PathStep, PickContext, PickTarget, Picked, Picks, Selection, StepRef,
+    PathStep, PickContext, PickTarget, Picked, Picks, Propagation, RuleTerm, Selection,
+    SelectionRule, StepRef,
 };
 
 use super::super::names::native;
@@ -273,6 +274,24 @@ impl Reader<'_> {
             .filter(|owner| self.context.precedes(owner, &self.feature.id));
         text(&stored.path, within.cloned().map(NativeOwner::Feature))
     }
+}
+
+/// `selection` as the list of its picks with tangent propagation off. A
+/// selection that names no pick is kept.
+pub(super) fn unpropagated<O: MemberOrder>(selection: Selection<O>) -> Selection<O> {
+    let picks = match selection.picks {
+        Picks::Named(seeds) if !seeds.as_slice().is_empty() => Picks::Rule {
+            terms: vec![RuleTerm {
+                rule: SelectionRule::Explicit,
+                seeds,
+                propagation: Some(Propagation::Off),
+            }],
+            excluded: Vec::new(),
+            resolved: None,
+        },
+        picks => picks,
+    };
+    Selection { picks, ..selection }
 }
 
 /// The pick whose native name is the text `name` in the result of `within`.

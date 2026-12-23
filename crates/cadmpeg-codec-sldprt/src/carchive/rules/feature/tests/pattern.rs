@@ -833,3 +833,19 @@ fn mirror_patterns_record_a_referenced_mirror_plane() {
         assert_eq!(reader.pattern_seeds[0].mirror_plane, Some(plane));
     });
 }
+
+#[test]
+fn a_linear_pattern_skips_zero_bytes_only_before_a_reference_object() {
+    let mut declaration = vec![0xff, 0xff, 1, 0];
+    declaration.extend(11_u16.to_le_bytes());
+    declaration.extend(b"moLineRef_w");
+    let padded = [&[0; 4][..], &declaration].concat();
+    let unpadded = [&declaration[..], &[0x55; 4]].concat();
+    let empty = [&[0; 4][..], &[0x55; 4]].concat();
+    for (bytes, expected) in [(padded, 4), (unpadded, 0), (empty, 0)] {
+        read_pattern(&bytes, "moLPattern_c", |reader| {
+            super::super::pattern::skip_reference_padding(reader);
+            assert_eq!(reader.p, expected);
+        });
+    }
+}

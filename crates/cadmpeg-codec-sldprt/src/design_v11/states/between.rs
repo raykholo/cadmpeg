@@ -228,12 +228,14 @@ pub(in crate::design_v11) fn blend_edge_geometry_losses(
     use cadmpeg_ir::design::selection::{MemberOrder, PickTarget, Picks};
 
     fn missing_edges<O: MemberOrder>(picks: &Picks<O>) -> usize {
-        let Picks::Named(members) = picks else {
-            return 0;
+        let members = match picks {
+            Picks::Named(members) => vec![members],
+            Picks::Rule { terms, .. } => terms.iter().map(|term| &term.seeds).collect(),
+            Picks::Unread => Vec::new(),
         };
         members
-            .as_slice()
-            .iter()
+            .into_iter()
+            .flat_map(|members| members.as_slice())
             .filter(|pick| {
                 matches!(pick.target, PickTarget::Entity(_))
                     && !pick

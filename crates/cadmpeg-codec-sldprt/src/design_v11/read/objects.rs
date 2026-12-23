@@ -18,6 +18,7 @@ use crate::resolved_features::component_paths::adjacent_extrusion_profiles;
 use crate::resolved_features::curves::{lane_sketch_plane_frames, SketchPlaneFrame};
 use crate::resolved_features::direct_edits::{move_body_translations, move_face_directions};
 use crate::resolved_features::drafts::{draft_operands_of, DraftOperands};
+use crate::resolved_features::fillet_settings::{fillet_settings_of, FilletSettings};
 use crate::resolved_features::holes::{self, HolePositionSketches};
 use crate::resolved_features::lofts::{self, LoftOperands};
 use crate::resolved_features::operations::{
@@ -38,6 +39,8 @@ pub(in crate::design_v11) struct Objects<'a> {
     pub(in crate::design_v11) body_moves: BTreeMap<String, [Length; 3]>,
     pub(in crate::design_v11) combines: HashMap<String, CombineSelection>,
     pub(in crate::design_v11) drafts: HashMap<String, DraftOperands>,
+    /// What the lanes state of the settings of the fillets.
+    pub(in crate::design_v11) fillet_settings: FilletSettings,
     /// The direction of each face move.
     pub(in crate::design_v11) face_moves: BTreeMap<String, UnitVector3>,
     /// The sketch of the positions of each hole that its lanes name.
@@ -209,6 +212,7 @@ impl<'a> Objects<'a> {
             body_moves: move_body_translations(histories, lanes),
             combines: combine_selections(histories, lanes).0,
             drafts: draft_operands_of(histories, lanes)?,
+            fillet_settings: fillet_settings_of(histories, lanes),
             face_moves: move_face_directions(histories, lanes),
             hole_positions,
             hole_profiles,

@@ -11,8 +11,8 @@ use cadmpeg_ir::design::dimension::Dimension;
 use cadmpeg_ir::design::feature::FeatureOperation;
 use cadmpeg_ir::design::ops::dressup::{
     Along, BlendControls, Chamfer, ChamferSet, ChamferSize, ConicShape, Dome, Draft, DraftAngle,
-    DraftSet, Emboss, EmbossEffect, EmbossMapping, Fillet, FilletProfile, FilletSection, FilletSet,
-    FilletSize, RoundSide, ShellFeature, StationAt, Stations, ValueStation,
+    DraftSet, Emboss, EmbossEffect, EmbossMapping, FaceSide, Fillet, FilletProfile, FilletSection,
+    FilletSet, FilletSize, RoundSide, ShellFeature, StationAt, Stations, ValueStation,
 };
 use cadmpeg_ir::design::options::Thickness;
 use cadmpeg_ir::design::selection::{MemberOrder, OrderedSelection, Selection, SetSelection};
@@ -42,6 +42,7 @@ pub(super) fn fillet(mut reader: Reader<'_>) -> FeatureOperation {
     let context = reader.context;
     let stored = context.read.edges(reader.record);
     let faces = context.read.faces(reader.record);
+    let settings = &context.read.objects.fillet_settings;
     let sets = match (&stored, &faces[..]) {
         (None, [center, first, second]) if reader.record.parameters.is_empty() => {
             vec![FilletSet::FullRound {
@@ -51,8 +52,12 @@ pub(super) fn fillet(mut reader: Reader<'_>) -> FeatureOperation {
             }]
         }
         (Some(stored), _) if !stored.radii.is_empty() => variable_sets(&mut reader, stored),
+        _ if settings.face_fillets.contains(&reader.record.id) => vec![face_set(&mut reader)],
         (stored, _) => {
-            let edges = edges(&mut reader, stored.as_ref());
+            let mut edges = edges(&mut reader, stored.as_ref());
+            if settings.propagation_off.contains(&reader.record.id) {
+                edges = picks::unpropagated(edges);
+            }
             let (radius, ratio) = fillet_dimensions(&mut reader);
             let size = radius_size(&mut reader, radius);
             let profile = ratio.and_then(|name| conic_profile(&mut reader, name));
@@ -65,6 +70,33 @@ pub(super) fn fillet(mut reader: Reader<'_>) -> FeatureOperation {
         native_options: BTreeMap::new(),
         source_settings: BTreeMap::new(),
     }))
+}
+
+/// The one set of a face fillet, whose two face sets the decoder does not
+/// read.
+fn face_set(reader: &mut Reader<'_>) -> FilletSet {
+    let mut side = || {
+        Box::new(FaceSide {
+            faces: reader.unread_picks("a face set of a face fillet"),
+            hold: None,
+        })
+    };
+    let (first, second) = (side(), side());
+    let (radius, ratio) = fillet_dimensions(reader);
+    let size = radius_size(reader, radius);
+    let profile = ratio.and_then(|name| conic_profile(reader, name));
+    FilletSet::Faces {
+        first,
+        second,
+        section: FilletSection {
+            size,
+            profile,
+            weight: None,
+        },
+        spine: None,
+        near: None,
+        trim: None,
+    }
 }
 
 /// The face `stored` of a full round.

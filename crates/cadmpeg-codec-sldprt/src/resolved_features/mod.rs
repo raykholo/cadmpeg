@@ -88,6 +88,8 @@ pub(crate) mod datums;
 pub(crate) mod dimensions;
 
 pub(crate) mod extrusion_start;
+/// Tangent propagation and face sets that a fillet object states.
+pub(crate) mod fillet_settings;
 
 pub(crate) mod direct_edits;
 pub(crate) mod wrap;

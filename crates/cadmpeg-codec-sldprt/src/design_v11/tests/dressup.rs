@@ -8,7 +8,7 @@ use cadmpeg_ir::design::ops::dressup::{
     Along, ChamferSize, ConicShape, FilletProfile, FilletSet, FilletSize, RoundSide, StationAt,
 };
 use cadmpeg_ir::design::refs::EntityRef;
-use cadmpeg_ir::design::selection::{NativeOwner, PickTarget, Picked, Picks};
+use cadmpeg_ir::design::selection::{NativeOwner, PickTarget, Picked, Picks, Propagation};
 use cadmpeg_ir::design::units::{Quantity, ValueKind};
 use cadmpeg_ir::scalar::Fraction;
 
@@ -1110,4 +1110,141 @@ fn a_distance_angle_chamfer_keeps_the_stored_distance_its_display_text_rounds() 
         Some(&ValueKind::Quantity(Quantity::ANGLE))
     );
     assert!(unread(feature, &typed).contains("reference face and the flip"));
+}
+
+/// The bytes of a fillet object around its propagation word `word`.
+fn propagation_bytes(word: u32) -> Vec<u8> {
+    let trail = [0, 0, 0, 0, 2, 2, 1, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0];
+    [&[0, 0][..], &word.to_le_bytes(), &trail].concat()
+}
+
+/// A part with `Fillet1` and `Fillet2`, one edge each, whose objects hold
+/// `objects`. The object of `Fillet1` also declares the class `declared`.
+fn two_fillets(objects: [&[u8]; 2], declared: Option<&str>) -> super::super::tree::Timeline {
+    let ir = part_with_history(
+        br#"<Keywords Name="Part"><Extrusion Name="Boss1" id="5"/><Fillet Name="Fillet1" id="9"><Dimension Name="D1">2mm</Dimension></Fillet><Fillet Name="Fillet2" id="10"><Dimension Name="D1">1mm</Dimension></Fillet><Extrusion Name="Boss2" id="12"/></Keywords>"#,
+        &[
+            ("moExtrusion_c", "Boss1", 5),
+            ("moFillet_c", "Fillet1", 9),
+            ("moFillet_c", "Fillet2", 10),
+            ("moExtrusion_c", "Boss2", 12),
+        ],
+    );
+    let mut native = crate::test_support::native::load_under(
+        ir.native.namespace_any("sldprt").unwrap(),
+        cadmpeg_core::decode::ResourceLimits::default(),
+        ir.tolerances.linear,
+    )
+    .unwrap();
+    let record = |source: u32| {
+        native
+            .feature_histories
+            .iter()
+            .flat_map(|history| &history.features)
+            .find(|record| record.source_value() == Some(source))
+            .unwrap()
+            .id
+            .clone()
+    };
+    let (producer, first, second) = (record(5), record(9), record(10));
+    let mut edges = EdgeLane::new();
+    for (record, local) in [(&first, 1), (&second, 2)] {
+        let lists = rim(5, local + 11, [13, 14]);
+        let hops = lists
+            .iter()
+            .map(|list| -> Option<Hop<'_>> {
+                let class = if list[0] == 74 { SIDE } else { END };
+                Some((Declared(class), [list[1], list[2]], &list[4..]))
+            })
+            .collect::<Vec<_>>();
+        edges.vector(record, Some(&producer), &[local], &hops);
+    }
+    let mut lane = edges.lane();
+    lane.configuration = Some("0".into());
+    lane.names = native.feature_input_lanes[0].names.clone();
+    let mut payload = lane.native_payload.to_vec();
+    let mut start = |name: &str, object: &[u8]| {
+        let offset = u64::try_from(payload.len()).unwrap();
+        let name = lane.names.iter_mut().find(|own| own.value == name).unwrap();
+        name.offset = offset;
+        payload.extend_from_slice(object);
+        payload.extend([0x55; 4]);
+        offset
+    };
+    start("Boss1", &[]);
+    let first_start = start("Fillet1", objects[0]);
+    start("Fillet2", objects[1]);
+    start("Boss2", &[]);
+    lane.native_payload = payload.into();
+    if let Some(name) = declared {
+        lane.classes.push(crate::records::FeatureInputClass {
+            id: "class:declared".into(),
+            parent: lane.id.clone(),
+            ordinal: u32::try_from(lane.classes.len()).unwrap(),
+            offset: first_start,
+            name: name.into(),
+        });
+    }
+    native.feature_input_lanes = vec![lane];
+    typed_timeline_of(&ir, &native, None).0
+}
+
+/// The edge picks of the one set of the fillet `name`.
+fn edge_picks<'a>(
+    timeline: &'a super::super::tree::Timeline,
+    name: &str,
+) -> &'a Picks<cadmpeg_ir::design::selection::Ordered> {
+    let FeatureOperation::Fillet(fillet) = &timeline_feature(timeline, name).definition.operation
+    else {
+        panic!("expected fillet")
+    };
+    let [FilletSet::Edges { edges, .. }] = fillet.sets.as_slice() else {
+        panic!("expected edge set")
+    };
+    &edges.picks
+}
+
+#[test]
+fn a_fillet_whose_word_is_off_blends_only_its_listed_edges() {
+    let (off, on) = (propagation_bytes(0), propagation_bytes(1));
+    let timeline = two_fillets([&off, &on], None);
+    let Picks::Rule {
+        terms, excluded, ..
+    } = edge_picks(&timeline, "Fillet1")
+    else {
+        panic!("expected a rule")
+    };
+    let [term] = terms.as_slice() else {
+        panic!("expected one term")
+    };
+    assert_eq!(term.propagation, Some(Propagation::Off));
+    assert_eq!(term.seeds.as_slice().len(), 1);
+    assert!(excluded.is_empty());
+    assert!(matches!(edge_picks(&timeline, "Fillet2"), Picks::Named(_)));
+}
+
+#[test]
+fn a_fillet_without_one_word_states_no_propagation() {
+    let off = propagation_bytes(0);
+    let two = [off.clone(), off].concat();
+    let timeline = two_fillets([&two, &[0x55; 32]], None);
+    assert!(matches!(edge_picks(&timeline, "Fillet1"), Picks::Named(_)));
+    assert!(matches!(edge_picks(&timeline, "Fillet2"), Picks::Named(_)));
+}
+
+#[test]
+fn a_fillet_that_declares_item_pairs_is_a_face_fillet() {
+    let on = propagation_bytes(1);
+    let timeline = two_fillets([&on, &on], Some("moFaceBlendItemPair_c"));
+    let FeatureOperation::Fillet(fillet) =
+        &timeline_feature(&timeline, "Fillet1").definition.operation
+    else {
+        panic!("expected fillet")
+    };
+    let [FilletSet::Faces { first, second, .. }] = fillet.sets.as_slice() else {
+        panic!("expected a face fillet")
+    };
+    assert!(matches!(first.faces.picks, Picks::Unread));
+    assert!(matches!(second.faces.picks, Picks::Unread));
+    assert!(matches!(edge_picks(&timeline, "Fillet2"), Picks::Named(_)));
 }

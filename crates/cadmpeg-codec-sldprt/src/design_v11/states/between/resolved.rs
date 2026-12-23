@@ -473,9 +473,27 @@ impl Resolve<'_> {
         selection: &mut Selection<O>,
         blend: bool,
     ) -> Result<(), ResourceLimit> {
-        let Picks::Named(members) = &mut selection.picks else {
-            return Ok(());
-        };
+        match &mut selection.picks {
+            Picks::Named(members) => self.members(at, "picks.value", members, blend),
+            Picks::Rule { terms, .. } => {
+                for (index, term) in terms.iter_mut().enumerate() {
+                    let path = format!("picks.value.terms.{index}.seeds");
+                    self.members(at, &path, &mut term.seeds, blend)?;
+                }
+                Ok(())
+            }
+            Picks::Unread => Ok(()),
+        }
+    }
+
+    /// Resolve `members`, the picks at `under` of the selection at `at`.
+    fn members<O: MemberOrder>(
+        &mut self,
+        at: &str,
+        under: &str,
+        members: &mut Members<Picked, O>,
+        blend: bool,
+    ) -> Result<(), ResourceLimit> {
         let mut picks = members.as_slice().to_vec();
         let mut derived = Vec::new();
         for (index, pick) in picks.iter_mut().enumerate() {
@@ -487,7 +505,7 @@ impl Resolve<'_> {
                 continue;
             };
             if matches!(entity, EntityRef::Edge(_)) {
-                let path = format!("definition.operation.value.{at}.picks.value.{index}.resolved");
+                let path = format!("definition.operation.value.{at}.{under}.{index}.resolved");
                 derived.extend(FieldName::try_from(path));
                 if pick.witness.is_none() {
                     pick.witness = witness;
