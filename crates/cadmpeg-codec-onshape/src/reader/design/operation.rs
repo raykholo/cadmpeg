@@ -13,6 +13,7 @@ use cadmpeg_ir::design::feature::{FeatureOperation, OperationFamily};
 use cadmpeg_ir::design::ids::ParameterId;
 use cadmpeg_ir::design::ops::body::Combine;
 use cadmpeg_ir::design::ops::datum::{Datum, DatumElement};
+use cadmpeg_ir::design::ops::dressup::{FilletSet, FilletSize};
 use cadmpeg_ir::design::ops::shared::ToolDisposition;
 use cadmpeg_ir::design::ops::shared::{Law, Limit, Span};
 use cadmpeg_ir::design::ops::sketch::{Planar, SketchEntity};
@@ -67,6 +68,24 @@ pub(super) fn split_side_assumed(source: &Source<'_>) -> Option<&'static str> {
             "the front side is read as the side the tool's oriented normal points to"
         },
     )
+}
+
+/// The law assumption a fillet states when a set varies its radius.
+pub(super) fn fillet_law_assumed(operation: &FeatureOperation) -> Option<&'static str> {
+    let FeatureOperation::Fillet(fillet) = operation else {
+        return None;
+    };
+    fillet
+        .sets
+        .iter()
+        .any(|set| {
+            matches!(
+                set,
+                FilletSet::Edges { section, .. }
+                    if matches!(section.size, Some(FilletSize::Variable(_)))
+            )
+        })
+        .then_some(dressup::FILLET_INTERPOLATION)
 }
 
 pub(super) fn retained_split_tools(source: &Source<'_>, context: &Context<'_, '_>) -> Vec<String> {

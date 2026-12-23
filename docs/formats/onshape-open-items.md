@@ -286,3 +286,13 @@ Known: Rollback body-detail responses store `origin` and `normal` for `PLANE`, a
 Need: Save a part with planar faces, cylinders, and circular edges rotated to align with each world axis, and compare rollback surface/curve records and exported STEP axis placements.
 
 Note: Rollback evaluations synthesize the reference direction as the axis crossed with world `+X` (or `+Y` when `|axis.x| >= 0.9`) and charge `history.evaluation-reference-direction-assumed`.
+
+## ONSHAPE-051 — Variable fillet radius law between vertices
+
+Question: Which curve does a variable `fillet` follow between two vertex radii with `smoothTransition` false, and with `smoothTransition` true?
+
+Known: The record stores a radius for each vertex and the `smoothTransition` flag (`onshape.md` §4). It stores no interpolation law and no end slopes.
+
+Need: Save one edge with two different vertex radii twice, with `smoothTransition` false and true, and compare the blend radius at intermediate points of each final body.
+
+Note: The decoder reads false as a linear law and true as a smooth law, and charges `history.fillet-interpolation-assumed`.

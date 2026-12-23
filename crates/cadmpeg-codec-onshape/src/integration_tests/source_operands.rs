@@ -1174,6 +1174,45 @@ fn a_variable_fillet_states_the_radius_at_each_edge_end() {
 }
 
 #[test]
+fn a_variable_fillet_states_whether_the_radius_changes_smoothly() {
+    for (smooth, law) in [(false, "linear"), (true, "smooth")] {
+        let bytes = variable_fillet(
+            &[vertex_item("v0", "3 mm"), vertex_item("v1", "5 mm")],
+            |fillet| parameter(fillet, "smoothTransition")["value"] = json!(smooth),
+        );
+        let result = decode(&bytes);
+        let operation = design_operation(result.ir(), "Corner round");
+        let (points, stated) = station_radii(&operation);
+        assert_eq!(points, [(0.0, 3.0), (1.0, 5.0)]);
+        assert_eq!(stated, json!({ "kind": law }));
+        assert!(interpolation_assumed(&result));
+        validate(result);
+    }
+}
+
+#[test]
+fn a_variable_fillet_without_vertex_settings_keeps_the_constant_radius() {
+    let bytes = variable_fillet(&[], |_| {});
+    let result = decode(&bytes);
+    let operation = design_operation(result.ir(), "Corner round");
+    assert_eq!(operation["kind"], "fillet");
+    assert_eq!(
+        operation["value"]["sets"][0]["section"]["size"]["kind"],
+        "radius"
+    );
+    assert!(!interpolation_assumed(&result));
+    validate(result);
+}
+
+fn interpolation_assumed(result: &cadmpeg_ir::codec::DecodeResult) -> bool {
+    result
+        .report()
+        .losses
+        .iter()
+        .any(|loss| loss.code.local_code() == "history.fillet-interpolation-assumed")
+}
+
+#[test]
 fn a_constant_fillet_without_a_cross_section_reads_as_circular_and_charges_it() {
     let bytes = edit(&fixture("plate-fillet"), |path, document| {
         if path == "partstudios/studio/features.json" {
@@ -1212,6 +1251,7 @@ fn a_variable_fillet_end_without_a_setting_takes_the_default_radius() {
     let (points, _) = station_radii(&operation);
     assert_eq!(points, [(0.0, 1.0), (1.0, 5.0)]);
     assert!(end_radius_assumed(&result));
+    assert!(interpolation_assumed(&result));
     validate(result);
 }
 
@@ -1226,11 +1266,15 @@ fn end_radius_assumed(result: &cadmpeg_ir::codec::DecodeResult) -> bool {
 #[test]
 fn a_variable_fillet_outside_the_circular_vertex_form_is_refused() {
     type Update = fn(&mut Value);
-    let cases: [(&str, Vec<Value>, Update); 11] = [
+    let cases: [(&str, Vec<Value>, Update); 12] = [
+        ("isAsymmetric", vec![vertex_item("v0", "3 mm")], |fillet| {
+            rows(fillet).retain(|row| row["parameterId"] != "isAsymmetric");
+            rows(fillet).push(json!({"parameterId":"isAsymmetric","value":true}));
+        }),
         (
-            "smoothTransition",
-            vec![vertex_item("v0", "3 mm")],
-            |fillet| parameter(fillet, "smoothTransition")["value"] = json!(true),
+            "zero radius at both ends",
+            vec![vertex_item("v0", "0 mm"), vertex_item("v1", "0 mm")],
+            |_| {},
         ),
         (
             "tangentPropagation",

@@ -40,6 +40,11 @@ pub(super) const CHAMFER_SIDE: &str =
 pub(super) const FILLET_SECTION: &str =
     "a fillet that states no crossSection takes the circular cross section";
 
+/// The assumption a variable fillet states about the radius between two
+/// stations: the record stores only the `smoothTransition` flag.
+pub(super) const FILLET_INTERPOLATION: &str =
+    "the record states no curve between vertex radii; smoothTransition false is read as a linear law and true as a smooth law (ONSHAPE-051)";
+
 /// The assumption a variable fillet states when an item names only one end
 /// of a selected edge: the other end takes the feature's `radius`.
 pub(super) const FILLET_END: &str =
@@ -300,19 +305,22 @@ fn vertex_setting(item: &Value) -> Reading<(&str, Dimension<NonNegativeLength>)>
         .map_err(|reason| refuse("vertex", &reason))?
     {
         if query::needs_deterministic_ids(query) {
-            return Err(refuse("vertex", picks::UNREADABLE));
+            return Err(refuse("vertex", &format!("vertex: {}", picks::UNREADABLE)));
         }
         for id in crate::reader::rows(query, "deterministicIds")
             .map_err(|reason| refuse("vertex", &reason))?
         {
             named.push(
                 id.as_str()
-                    .ok_or_else(|| refuse("vertex", "a selected id is not a string"))?,
+                    .ok_or_else(|| refuse("vertex", "vertex: a selected id is not a string"))?,
             );
         }
     }
     let [vertex] = named.as_slice() else {
-        return Err(refuse("vertex", "an item does not name exactly one vertex"));
+        return Err(refuse(
+            "vertex",
+            "vertex: an item does not name exactly one vertex",
+        ));
     };
     let row = features::parameter(item, "vertexRadius")?;
     let value = match row.get("expression").and_then(Value::as_str) {
@@ -340,7 +348,7 @@ fn vertex_setting(item: &Value) -> Reading<(&str, Dimension<NonNegativeLength>)>
 
 /// The sets of a variable circular edge fillet: one for each edge, with the
 /// radius at each end that a `vertexSettings` item states or else `default`,
-/// and a linear law between the ends.
+/// and the law that `smoothTransition` states between the ends.
 fn variable_sets(
     source: &Source<'_>,
     ids: &[&str],
@@ -353,10 +361,6 @@ fn variable_sets(
         (
             "isAsymmetric",
             "isAsymmetric: an asymmetric variable fillet is outside the circular variable form",
-        ),
-        (
-            "smoothTransition",
-            "smoothTransition between vertex radii is outside the linear variable form",
         ),
         (
             "tangentPropagation",
@@ -379,6 +383,11 @@ fn variable_sets(
             }
         }
     }
+    let law = if source.peek_flag("smoothTransition")? {
+        Interpolation::Smooth
+    } else {
+        Interpolation::Linear
+    };
     let settings = match features::parameter(source.record, "vertexSettings") {
         Ok(row) => {
             crate::reader::rows(row, "items").map_err(|reason| refuse("vertexSettings", &reason))?
@@ -390,7 +399,10 @@ fn variable_sets(
     for item in settings {
         let (vertex, radius) = vertex_setting(item)?;
         if !named.insert(vertex) {
-            return Err(refuse("vertexSettings", "two items name one vertex"));
+            return Err(refuse(
+                "vertexSettings",
+                "vertexSettings: two items name one vertex",
+            ));
         }
         let mut matched = false;
         for (edge, id) in ids.iter().enumerate() {
@@ -400,11 +412,14 @@ fn variable_sets(
                 .ok_or_else(|| {
                     refuse(
                         "entities",
-                        "a selected edge has no two end vertices in the stored state",
+                        "entities: a selected edge has no two end vertices in the stored state",
                     )
                 })?;
             if stored[0] == stored[1] {
-                return Err(refuse("entities", "a selected edge has one end vertex"));
+                return Err(refuse(
+                    "entities",
+                    "entities: a selected edge has one end vertex",
+                ));
             }
             for (end, stored) in stored.iter().enumerate() {
                 if stored == vertex {
@@ -416,7 +431,7 @@ fn variable_sets(
         if !matched {
             return Err(refuse(
                 "vertexSettings",
-                "an item names a vertex that is not an end of a selected edge",
+                "vertexSettings: an item names a vertex that is not an end of a selected edge",
             ));
         }
     }
@@ -432,6 +447,14 @@ fn variable_sets(
         let size = if start.is_none() && end.is_none() {
             FilletSize::Radius(default.clone())
         } else {
+            if [&start, &end].iter().all(
+                |radius| matches!(radius, Some(Dimension::Literal(value)) if value.get() == 0.0),
+            ) {
+                return Err(refuse(
+                    "vertexRadius",
+                    "vertexRadius: an edge states a zero radius at both ends",
+                ));
+            }
             filled |= start.is_none() || end.is_none();
             let station = |fraction: f64, radius: Option<Dimension<NonNegativeLength>>| {
                 Ok::<_, Refusal>(ValueStation {
@@ -446,7 +469,7 @@ fn variable_sets(
             };
             FilletSize::Variable(Stations {
                 points: vec![station(0.0, start)?, station(1.0, end)?],
-                law: Some(Interpolation::Linear),
+                law: Some(law.clone()),
                 chain_start: None,
             })
         };
