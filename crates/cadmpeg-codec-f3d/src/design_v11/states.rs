@@ -612,7 +612,6 @@ fn role(operation: &FeatureOperation) -> Role {
             Some(
                 "NewComponent"
                 | "Paste"
-                | "CopyPaste"
                 | "CutPaste"
                 | "BodyToComponent"
                 | "Position"

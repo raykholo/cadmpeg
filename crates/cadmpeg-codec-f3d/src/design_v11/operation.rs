@@ -59,7 +59,7 @@ pub(super) fn family(kind: &Kind) -> Family {
     let family = match kind {
         Kind::Sketch => OperationFamily::Sketch,
         Kind::Assemble | Kind::AsBuilt | Kind::GeometricRelationship => OperationFamily::Joint,
-        Kind::ComponentInsert | Kind::DerivedInstance => OperationFamily::Place,
+        Kind::ComponentInsert | Kind::DerivedInstance | Kind::CopyPaste => OperationFamily::Place,
         Kind::Extrude => OperationFamily::Extrude,
         Kind::Revolve => OperationFamily::Revolve,
         Kind::Sweep | Kind::Pipe => OperationFamily::Sweep,
@@ -132,7 +132,6 @@ pub(super) fn family(kind: &Kind) -> Family {
         | Kind::Modify
         | Kind::OffsetFaces
         | Kind::MotionLink
-        | Kind::CopyPaste
         | Kind::CopyPasteBodies
         | Kind::BaseFeature
         | Kind::BaseMeshFeature
@@ -163,6 +162,18 @@ mod tests {
     }
 
     #[test]
+    fn a_component_paste_is_a_placement_and_a_body_paste_is_not() {
+        assert_eq!(
+            family(&Kind::CopyPaste),
+            Family::Typed(OperationFamily::Place)
+        );
+        assert_eq!(
+            family(&Kind::CopyPasteBodies),
+            Family::Native("CopyPasteBodies".to_owned(), None)
+        );
+    }
+
+    #[test]
     fn only_registered_items_establish_marker_semantics() {
         assert_eq!(
             family(&Kind::native("Position")),
@@ -171,6 +182,10 @@ mod tests {
         assert_eq!(
             family(&Kind::Canvas),
             Family::Native("Canvas".to_owned(), Some(TimelineMarker::ReferenceImage))
+        );
+        assert_eq!(
+            type_family("21E03EC1-0E53-406D-A852-6D088D4D1E95"),
+            Family::Native("Ground".to_owned(), Some(TimelineMarker::Grounding))
         );
         assert_eq!(type_family("Ground"), Family::Native("Ground".into(), None));
     }

@@ -167,6 +167,142 @@ fn a_strict_copy_with_intent_joins_its_occurrence() {
     );
 }
 
+/// The occurrences that the paste `scope` places among `carriers`,
+/// `references` and `occurrences`.
+fn joined(
+    scope: DesignParameterScope,
+    carriers: &[DesignComponentOccurrence],
+    references: &[crate::records::xref::XrefReference],
+    occurrences: &[Occurrence],
+) -> Option<Vec<cadmpeg_ir::ids::OccurrenceId>> {
+    use crate::design::components::paths::LocalOccurrencePaths;
+    use crate::design::components::placed::{read, Sources};
+    let mut scopes = [scope];
+    let timeline = scopes.iter().map(|scope| scope.id.clone()).collect();
+    let losses = read(
+        &mut scopes,
+        &timeline,
+        &Sources {
+            references,
+            paths: &LocalOccurrencePaths::default(),
+            carriers,
+            occurrences,
+        },
+    );
+    assert!(losses.is_empty());
+    let [scope] = scopes;
+    scope.placed_occurrences.map(|placed| placed.occurrences)
+}
+
+/// A copy scope whose source has the identity placement, which stores no
+/// source matrix and admits no strict transfer.
+fn identity_source_copy_scope(target: [[f64; 4]; 4]) -> DesignParameterScope {
+    let mut scope = copy_scope(target);
+    scope
+        .occurrence_transfer_intent
+        .as_mut()
+        .unwrap()
+        .source_transform = Some(identity_matrix().try_into().unwrap());
+    assert!(scope.occurrence_transfer.is_none());
+    scope
+}
+
+#[test]
+fn a_copy_of_an_identity_placed_source_joins_its_occurrence() {
+    let source = carrier(
+        340,
+        "00000000-0000-4000-8000-000000000340",
+        placed(1, identity_matrix()),
+        DOCUMENT_ROOT,
+    );
+    for target in [translated(6.0), identity_matrix()] {
+        let carriers = [
+            source.clone(),
+            carrier(345, COPY, placed(2, target), DOCUMENT_ROOT),
+        ];
+        let occurrence = product_occurrence(&carriers[1]);
+        assert_eq!(
+            joined(
+                identity_source_copy_scope(target),
+                &carriers,
+                &[],
+                std::slice::from_ref(&occurrence)
+            ),
+            Some(vec![occurrence.id])
+        );
+    }
+}
+
+#[test]
+fn a_copy_without_proof_of_its_occurrence_joins_none() {
+    let carriers = [
+        carrier(
+            340,
+            "00000000-0000-4000-8000-000000000340",
+            placed(1, identity_matrix()),
+            DOCUMENT_ROOT,
+        ),
+        copy(),
+    ];
+    let occurrence = product_occurrence(&carriers[1]);
+    let occurrences = std::slice::from_ref(&occurrence);
+    let scope = identity_source_copy_scope(translated(6.0));
+
+    let moved = identity_source_copy_scope(translated(7.0));
+    assert_eq!(joined(moved, &carriers, &[], occurrences), None);
+
+    let mut unread = scope.clone();
+    let intent = unread.occurrence_transfer_intent.as_mut().unwrap();
+    intent.target_transform = None;
+    assert_eq!(joined(unread, &carriers, &[], occurrences), None);
+
+    let mut other = scope.clone();
+    let intent = other.occurrence_transfer_intent.as_mut().unwrap();
+    intent.component_record_index = Some(160);
+    assert_eq!(joined(other, &carriers, &[], occurrences), None);
+
+    assert_eq!(
+        joined(scope.clone(), &carriers[1..], &[], occurrences),
+        None
+    );
+    assert_eq!(joined(scope, &carriers, &[], &[]), None);
+}
+
+#[test]
+fn a_copy_of_a_linked_component_joins_the_occurrence_of_its_reference() {
+    let mut reference = super::resolved_role_reference();
+    reference
+        .placement_source
+        .as_mut()
+        .unwrap()
+        .carrier_record_index = 345;
+    reference.transform = Some(translated(6.0).try_into().unwrap());
+    let mut occurrence = product_occurrence(&copy());
+    occurrence.native_ref = cadmpeg_ir::native::native_record_id(reference.id.clone());
+    let occurrences = std::slice::from_ref(&occurrence);
+    let join = |target: [[f64; 4]; 4], reference: &crate::records::xref::XrefReference| {
+        joined(
+            identity_source_copy_scope(target),
+            &[],
+            std::slice::from_ref(reference),
+            occurrences,
+        )
+    };
+    assert_eq!(
+        join(translated(6.0), &reference),
+        Some(vec![occurrence.id.clone()])
+    );
+    assert_eq!(join(translated(7.0), &reference), None);
+    let mut foreign = reference.clone();
+    foreign.placement_source.as_mut().unwrap().stream = "f3d:Other/BulkStream.dat".to_owned();
+    assert_eq!(join(translated(6.0), &foreign), None);
+    reference.transform = None;
+    assert_eq!(
+        join(identity_matrix(), &reference),
+        Some(vec![occurrence.id.clone()])
+    );
+}
+
 #[test]
 fn a_copy_transfer_keeps_placement_without_a_joined_occurrence() {
     let scope = round_trip(&copy_scope(translated(6.0)));

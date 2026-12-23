@@ -580,7 +580,7 @@ edge references.
 
 **Need.** Join the source placement to one occurrence and its containing component through a persistent source reference.
 
-**Note.** The transfer retains its source placement and target operands. `feature.native-value-omitted` records the unresolved source occurrence identity.
+**Note.** The transfer retains its source placement and target operands. The `Place` of the copy states no source occurrence. A copy that joins no occurrence charges `feature.design-operand-omitted`.
 
 ### DR-75. Local occurrence carrier GUID
 
