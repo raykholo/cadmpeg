@@ -1128,3 +1128,27 @@ fn an_arc_between_two_points_of_the_listed_edge_decides_by_its_side() {
         assert_eq!(edges.len(), if closes { 4 } else { 1 });
     }
 }
+
+// 400 lines cross 400 others in 160,000 points, and the square of that count exceeds the budget.
+#[test]
+fn a_grid_with_too_many_crossings_exhausts_the_arrangement_budget() {
+    let names: Vec<String> = (0..800).map(|i| format!("line{i}")).collect();
+    let curves: Vec<_> = names
+        .iter()
+        .zip(0_u32..)
+        .map(|(name, i)| {
+            let at = f64::from(i % 400);
+            let [start, end] = if i < 400 {
+                [[at, -1.0], [at, 400.0]]
+            } else {
+                [[-1.0, at], [400.0, at]]
+            };
+            let line = json!({"kind":"line","start":{"u":start[0],"v":start[1]},
+                "end":{"u":end[0],"v":end[1]}});
+            (name.as_str(), line)
+        })
+        .collect();
+    let mut recovery = Recovery::default();
+    let built = arrangement::Net::new(&trim_sketch(&curves), &[], &mut recovery);
+    assert_eq!(built.err().as_deref(), Some(BUDGET_LOSS));
+}

@@ -243,7 +243,9 @@ impl Net {
             .work(count.checked_mul(count).ok_or(BUDGET_LOSS)?)?;
         let mut vertices = Vec::new();
         let mut cuts: Vec<BTreeSet<usize>> = edges.iter().map(|_| BTreeSet::new()).collect();
+        let square = |count: usize| count.checked_mul(count).ok_or(BUDGET_LOSS);
         for (i, first) in edges.iter().enumerate() {
+            let known = square(vertices.len())?;
             if !first.closed {
                 let ends = [first.a, first.b].map(|point| vertex(&mut vertices, point));
                 cuts.get_mut(i).ok_or(BUDGET_LOSS)?.extend(ends);
@@ -268,13 +270,8 @@ impl Net {
                     }
                 }
             }
+            recovery.budget.work(square(vertices.len())? - known)?;
         }
-        recovery.budget.work(
-            vertices
-                .len()
-                .checked_mul(vertices.len())
-                .ok_or(BUDGET_LOSS)?,
-        )?;
         for (i, first) in vertices.iter().enumerate() {
             let near = vertices
                 .iter()
