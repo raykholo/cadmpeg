@@ -5,7 +5,9 @@ use super::super::feature_history::link::{
     section_entity_is_generated_profile, section_generated_profile_surface_kinds,
 };
 use super::super::native::annotate;
-use super::super::sketch::geometry::{saved_profile_chains, saved_section_entity_geometry};
+use super::super::sketch::geometry::{
+    definition_saved_geometry, saved_arc_dropped_for_parameters, saved_profile_chains,
+};
 use super::super::sketch_ids::{
     sketch_entity_id, sketch_identity_scope, sketch_native_ref, sketch_point_ref,
     typed_sketch_section_curve_id,
@@ -202,7 +204,6 @@ pub(super) fn transfer_section_entities(
             || !unique_segment_ids.contains(&segment.external_id)
             || (!solved.contains(&segment.external_id) && !profile_entities.contains(&id));
         let point_ids = segment.point_ids();
-        let reverse = [point_ids[1], point_ids[0]];
         let endpoints = match (&geometry, segment.kind) {
             (SectionGeometry::Native { native_kind }, _) if native_kind == "line" => {
                 &point_ids[..1]
@@ -212,8 +213,11 @@ pub(super) fn transfer_section_entities(
             {
                 &point_ids[..1]
             }
-            (_, crate::feature::definitions::FeatureSegmentKind::Arc(_)) => &reverse[..],
-            (_, crate::feature::definitions::FeatureSegmentKind::Line(_)) => &point_ids[..],
+            (
+                _,
+                crate::feature::definitions::FeatureSegmentKind::Line(_)
+                | crate::feature::definitions::FeatureSegmentKind::Arc(_),
+            ) => &point_ids[..],
             (_, crate::feature::definitions::FeatureSegmentKind::Point(_)) => &point_ids[..1],
         };
         let endpoint_refs = admitted_endpoint_refs(sketch_id, endpoints.iter().copied());
@@ -250,10 +254,9 @@ pub(super) fn transfer_section_entities(
             Exactness::ByteExact,
         )?;
         let point_ids = segment.point_ids();
-        let reverse = [point_ids[1], point_ids[0]];
         let endpoints = match segment.kind {
-            crate::feature::definitions::FeatureSegmentKind::Arc(_) => &reverse[..],
-            crate::feature::definitions::FeatureSegmentKind::Line(_) => &point_ids[..],
+            crate::feature::definitions::FeatureSegmentKind::Line(_)
+            | crate::feature::definitions::FeatureSegmentKind::Arc(_) => &point_ids[..],
             crate::feature::definitions::FeatureSegmentKind::Point(_) => &point_ids[..1],
         };
         let endpoint_refs = admitted_endpoint_refs(sketch_id, endpoints.iter().copied());
@@ -638,8 +641,8 @@ pub(super) fn transfer_section_entities(
     }
     let mut saved_section_geometries = Vec::new();
     let mut generated_saved_geometries = Vec::new();
-    for (internal_id, geometry, offset) in
-        semantic_saved_section_entities(definition).filter_map(saved_section_entity_geometry)
+    for (internal_id, geometry, offset) in semantic_saved_section_entities(definition)
+        .filter_map(|entity| definition_saved_geometry(definition, entity))
     {
         let unique_internal_id = unique_saved_ids.contains(&internal_id);
         let external_id = if unique_internal_id {
@@ -711,6 +714,14 @@ pub(super) fn transfer_section_entities(
         };
         push_section_entity(ctx, &mut entities, entity)?;
         saved_section_geometries.push((internal_id, external_id, geometry, offset, curve_id));
+    }
+    let dropped_arcs = semantic_saved_section_entities(definition)
+        .filter(|entity| saved_arc_dropped_for_parameters(definition, entity))
+        .count();
+    if dropped_arcs != 0 {
+        losses.push(crate::loss::CreoLossCode::SectionSegmentGeometryUnresolved.note(format!(
+            "Sketch {sketch_id} leaves out {dropped_arcs} saved arc(s) whose stored parameters disagree with their endpoints"
+        )));
     }
     for spline in semantic_saved_section_entities(definition).filter_map(|entity| match entity {
         crate::feature::definitions::FeatureSavedEntity::Spline(spline) => Some(spline),
