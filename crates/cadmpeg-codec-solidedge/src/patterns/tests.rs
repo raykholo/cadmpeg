@@ -662,7 +662,6 @@ fn a_smart_pattern_reads_its_seed_after_any_occurrence_count() {
         assert_eq!(count, counts[0]);
         assert!(near(pitch, 5.0));
         assert!(!codes(&result).contains(&"feature.pattern-unread".to_owned()));
-        assert!(!codes(&result).contains(&"feature.pattern-seed-assumed".to_owned()));
     }
 }
 
@@ -686,16 +685,6 @@ fn copied_seed(
     }))
 }
 
-/// The message of the seed assumption of the group.
-fn seed_assumption(result: &DecodeResult) -> Option<String> {
-    result
-        .report()
-        .losses
-        .iter()
-        .find(|loss| loss.code.local_code() == "feature.pattern-seed-assumed")
-        .map(|loss| loss.message.clone())
-}
-
 /// Whether a loss says that the group, which is object 11, does not read.
 fn unread(result: &DecodeResult) -> bool {
     result.report().losses.iter().any(|loss| {
@@ -704,7 +693,7 @@ fn unread(result: &DecodeResult) -> bool {
 }
 
 #[test]
-fn a_mirror_of_every_copy_of_a_group_repeats_the_group_without_an_assumption() {
+fn a_mirror_of_every_copy_of_a_group_repeats_the_group() {
     let [source, _] = SOURCES;
     let [first, second] = COPIES;
     let one: &[&[u32]] = &[&[first]];
@@ -725,47 +714,32 @@ fn a_mirror_of_every_copy_of_a_group_repeats_the_group_without_an_assumption() {
         assert_eq!(seed_features(&result), expected, "{function} {seeds:?}");
         let (origin, _) = plane_of(&result);
         assert!(near3(origin, [20.0, 0.0, 0.0]));
-        assert_eq!(seed_assumption(&result), None);
         assert!(!unread(&result));
     }
 }
 
 #[test]
-fn a_mirror_of_some_copies_of_a_group_repeats_its_picked_features() {
+fn a_mirror_of_some_copies_of_a_group_stays_unresolved() {
     let [source, _] = SOURCES;
     let [first, second] = COPIES;
     let one_occurrence: &[&[u32]] = &[&[first, second]];
     let two_occurrences: &[&[u32]] = &[&[first], &[second]];
-    for (function, seeds, picks, results, position) in [
-        (MIRROR, vec![second], vec![source], one_occurrence, 1),
-        (MIRROR, vec![10, first], vec![source, 10], one_occurrence, 1),
-        (
-            SMART_PATTERN,
-            vec![second],
-            vec![source],
-            two_occurrences,
-            2,
-        ),
+    for (function, seeds, picks, results) in [
+        (MIRROR, vec![second], vec![source], one_occurrence),
+        (MIRROR, vec![10, first], vec![source, 10], one_occurrence),
+        (SMART_PATTERN, vec![second], vec![source], two_occurrences),
     ] {
         let result = copied_seed(function, &seeds, &picks, [results, NONE]);
-        let expected: Vec<_> = picks.iter().map(|&id| feature_id(id)).collect();
-        assert_eq!(seed_features(&result), expected);
-        let (origin, _) = plane_of(&result);
-        assert!(near3(origin, [20.0, 0.0, 0.0]));
-        let note = seed_assumption(&result).unwrap();
-        assert!(
-            note.contains(&format!("copy {position} of the group 0xe")),
-            "{note}"
-        );
-        assert!(!unread(&result));
+        assert!(unresolved(&result), "{function} {seeds:?}");
+        assert!(unread(&result));
     }
 }
 
 #[test]
-fn a_mirror_of_a_copy_that_no_result_group_names_states_the_unread_source() {
+fn a_mirror_of_a_copy_that_no_result_group_names_stays_unresolved() {
     let result = copied_seed(MIRROR, &[COPIES[0]], &[SOURCES[0]], [NONE, NONE]);
-    assert_eq!(seed_features(&result), [feature_id(SOURCES[0])]);
-    assert!(seed_assumption(&result).unwrap().contains("does not read"));
+    assert!(unresolved(&result));
+    assert!(unread(&result));
 }
 
 #[test]
@@ -790,7 +764,6 @@ fn a_mirror_of_a_copy_without_one_source_stays_unresolved() {
         let result = copied_seed(MIRROR, &seeds, &picks, results);
         assert!(unresolved(&result), "{seeds:?} {picks:?} {results:?}");
         assert!(unread(&result));
-        assert_eq!(seed_assumption(&result), None);
     }
 }
 
