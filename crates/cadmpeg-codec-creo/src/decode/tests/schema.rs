@@ -21,7 +21,7 @@ use cadmpeg_ir::design::ops::dressup::HoleShape;
 use cadmpeg_ir::design::ops::shared::{Limit, Span};
 use cadmpeg_ir::design::options::{BodyForm, Boolean};
 use cadmpeg_ir::design::selection::Picks;
-use cadmpeg_ir::scalar::Angle;
+use cadmpeg_ir::scalar::{Angle, Length};
 use cadmpeg_ir::units::FinitePoint3;
 
 use crate::CreoCodec;
@@ -1120,4 +1120,76 @@ fn decode_keeps_a_blend_form_without_two_owned_sections_native() {
     let feature = design::feature(result.ir(), 4);
 
     assert_eq!(design::native_kind(feature), "creo:917");
+}
+
+/// One class-911 row for each feature: its construction form and the first
+/// choices of its `param_choice_ptr` body.
+fn hole_extents(rows: &[(u8, u8, &[u8])]) -> Vec<Option<Limit<Length>>> {
+    let mut geometry = visibgeom_payload(1, 0);
+    geometry.extend_from_slice(&[7, 0x24, 4, 0x01, 0, 0]);
+    let mut allfeatur = Vec::new();
+    let mut status = Vec::new();
+    for (feature, form, choices) in rows {
+        let mut body = vec![*form, 0x00, 0x83, 0xdf, 0xf6, 0xe3];
+        body.extend_from_slice(choices);
+        allfeatur.extend(crate::test_support::allfeatur_row(
+            *feature,
+            [0xeb, 0x04],
+            911,
+            &body,
+        ));
+        status.extend_from_slice(format!("Hole id {feature}\0").as_bytes());
+    }
+    let data = build_prt(
+        "c",
+        &[
+            ("VisibGeom", geometry),
+            ("AllFeatur", allfeatur),
+            ("MdlStatus", status),
+        ],
+    );
+    let result = CreoCodec
+        .decode(&mut Cursor::new(data), &DecodeOptions::default())
+        .expect("decode");
+    rows.iter()
+        .map(|(feature, ..)| {
+            let step = design::feature(result.ir(), u32::from(*feature));
+            let FeatureOperation::Hole(hole) = &step.definition.operation else {
+                panic!("a hole: {:#?}", step.definition.operation);
+            };
+            hole.extent.clone()
+        })
+        .collect()
+}
+
+#[test]
+fn each_straight_hole_row_states_its_own_through_all_step() {
+    const THROUGH_ALL: &[u8] = &[0x00, 0xd0, 0x10, 0x00, 0x00];
+    assert_eq!(
+        hole_extents(&[
+            (4, 1, THROUGH_ALL),
+            (5, 1, THROUGH_ALL),
+            (6, 1, THROUGH_ALL)
+        ]),
+        [
+            Some(Limit::ThroughAll),
+            Some(Limit::ThroughAll),
+            Some(Limit::ThroughAll),
+        ]
+    );
+}
+
+#[test]
+fn a_hole_row_with_another_depth_choice_or_form_states_no_through_all_step() {
+    const THROUGH_ALL: &[u8] = &[0x00, 0xd0, 0x10, 0x00, 0x00];
+    const BLIND_EXTRUSION: &[u8] = &[0x00, 0xc4, 0x10, 0x00, 0x00];
+    assert_eq!(
+        hole_extents(&[
+            (4, 1, THROUGH_ALL),
+            (5, 1, BLIND_EXTRUSION),
+            (6, 2, BLIND_EXTRUSION),
+            (7, 2, THROUGH_ALL),
+        ]),
+        [Some(Limit::ThroughAll), None, None, None]
+    );
 }

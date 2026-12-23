@@ -6,6 +6,7 @@ use crate::vecmath::normalize;
 use crate::vecmath::unit_length;
 use cadmpeg_core::CodecError;
 use std::collections::{BTreeMap, BTreeSet};
+use std::num::NonZeroU32;
 
 use cadmpeg_ir::document::CadIr;
 use cadmpeg_ir::geometry::analytic::CylinderSurface;
@@ -15,6 +16,8 @@ use cadmpeg_ir::scalar::FiniteReal;
 use cadmpeg_ir::scalar::{NonZeroLength, PositiveLength};
 
 use crate::container::ContainerScan;
+use crate::feature::definitions::{DefinitionIdentity, FeatureDefinition};
+use crate::feature::schema::SchemaClass;
 
 use super::super::feature_history::dimensions::feature_dimension_table_complete;
 use super::super::feature_history::round::unique_surface_parameter_record;
@@ -79,11 +82,9 @@ pub(in crate::decode) fn counterbore_dimensions(
     {
         generated_radii.push(radius);
     }
+    let owned = hole_sections(scan, Some(feature_id)).any(|section| section.dimensions.is_some());
     let dimension_tables = || {
-        scan.features
-            .definitions
-            .iter()
-            .filter(|definition| definition.identity.id() == 911)
+        hole_sections(scan, owned.then_some(feature_id))
             .filter_map(|definition| definition.dimensions.as_ref())
     };
     if let Some(dimensions) = counterbore_dimension_values(dimension_tables(), &generated_radii) {
@@ -109,6 +110,75 @@ pub(in crate::decode) fn counterbore_dimensions(
     } else {
         counterbore_unenveloped_dimension_values(dimension_tables())
     }
+}
+
+/// The hole sections that a generated-entity or dimension join gives to `owner`,
+/// or those that no such join gives to a feature.
+fn hole_sections<'a>(
+    scan: &'a ContainerScan<'_>,
+    owner: Option<u32>,
+) -> impl Iterator<Item = &'a FeatureDefinition> + 'a {
+    scan.features.definitions.iter().filter(move |definition| {
+        let bound = match definition.identity {
+            DefinitionIdentity::BoundOwner {
+                owner_feature_id, ..
+            } => Some(owner_feature_id),
+            DefinitionIdentity::Parsed { .. } => None,
+        };
+        let schema = definition.identity.schema_id().map(NonZeroU32::get);
+        schema == Some(SchemaClass::Hole.code()) && bound == owner
+    })
+}
+
+/// The length of a counterbore hole that its own section states: the last row
+/// of the four-row table, on a distance relation that starts at the same
+/// section point as the distance of the counterbore depth. A length below the
+/// measured span of the finished walls is not the length of the hole.
+pub(in crate::decode) fn counterbore_section_length(
+    scan: &ContainerScan,
+    feature_id: u32,
+    measured: NonZeroLength,
+) -> Option<NonZeroLength> {
+    const DEPTH: usize = 0;
+    const LENGTH: usize = 3;
+    let section = exactly_one(hole_sections(scan, Some(feature_id)))?;
+    let table = section.dimensions.as_ref()?;
+    (feature_dimension_table_complete(table)
+        && table
+            .rows
+            .iter()
+            .enumerate()
+            .all(|(ordinal, row)| usize::try_from(row.external_id).ok() == Some(ordinal))
+        && table
+            .rows
+            .iter()
+            .map(|row| row.dimension_type)
+            .eq([1, 2, 2, 2]))
+    .then_some(())?;
+    let relations = section.relations.as_ref()?;
+    let points = |ordinal: usize| {
+        let relation = exactly_one(relations.rows.iter().filter(|relation| {
+            relation.relation_type == 0
+                && relation.sign == 1
+                && usize::try_from(relation.dimension_id).ok() == Some(ordinal)
+        }))?;
+        let [[Some(first), Some(second), ..], ..] = relation.operand_vectors? else {
+            return None;
+        };
+        (first != second).then_some([first, second])
+    };
+    let depth_points = points(DEPTH)?;
+    let shared = points(LENGTH)?
+        .iter()
+        .filter(|point| depth_points.contains(point))
+        .count();
+    (shared == 1).then_some(())?;
+    let magnitude = |row: usize| Some(table.rows.get(row)?.value.resolved()?.abs());
+    let (depth, length) = (magnitude(DEPTH)?, magnitude(LENGTH)?);
+    let span = measured.get();
+    (length > depth && span > 0.0 && length >= span - EPS_COUNTERBORE_GEOMETRY * span.max(1.0))
+        .then_some(())?;
+    NonZeroLength::new(length)
 }
 
 /// Check whether a cylinder radius is one of the two radii declared by a
@@ -285,7 +355,7 @@ fn counterbore_envelope_dimension_tuple(
     };
     let signed_counterbore_depth = value(0, 1)?;
     let bore_radius = value(1, 2)?;
-    let (counterbore_radius, _placement_distance) = if table.rows.len() == 4 {
+    let (counterbore_radius, _last_length) = if table.rows.len() == 4 {
         let shifted = value(2, 2).zip(value(3, 2));
         let retained = value(3, 2).zip(value(4, 2));
         match (shifted, retained) {
@@ -1180,5 +1250,7 @@ fn complete_cylinder_source_carrier(
     .then_some(*cylinder)
 }
 
+#[cfg(test)]
+mod section_tests;
 #[cfg(test)]
 mod tests;
