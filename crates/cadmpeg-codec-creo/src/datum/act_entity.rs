@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
-//! Datum points and the spline curve through points stored in `ActEntity`.
+//! Datum points and the spline curve through points stored in `ActEntity`, and
+//! the copy of such a spline that a sweep definition stores for its chain.
 
 use cadmpeg_core::bytes::find_from as find;
 
@@ -207,31 +208,71 @@ fn spline_record(body: &[u8], from: usize) -> Option<DatumSplineRecord> {
     cursor.compact()?;
     cursor.expect(b"\xe0\x01tan_cond\0")?;
     (cursor.compact()? == END_TANGENT_CONDITION).then_some(())?;
-    cursor.expect(b"\xe0\x02i_pnts\0\xf9")?;
-    let count = usize::try_from(cursor.compact()?).ok()?;
-    (2..=MAX_DATUM_RECORDS).contains(&count).then_some(())?;
-    cursor.expect(b"\x03")?;
-    let coordinates = cursor.scalars(count.checked_mul(3)?)?;
-    let points = coordinates
-        .chunks_exact(3)
-        .map(|chunk| <[f64; 3]>::try_from(chunk).ok())
-        .collect::<Option<Vec<_>>>()?;
-    cursor.expect(b"\xe0\x02end_tangts\0\xf9\x02\x03")?;
-    let end_tangents = [cursor.triple()?, cursor.triple()?];
-    cursor.expect(b"\xe0\x02params\0\xf8")?;
-    (usize::try_from(cursor.compact()?).ok()? == count).then_some(())?;
-    let parameters = cursor.scalars(count)?;
-    parameters
-        .windows(2)
-        .all(|pair| matches!(pair, [low, high] if low < high))
-        .then_some(())?;
-    Some(DatumSplineRecord {
-        id,
-        offset,
-        points,
-        end_tangents,
-        parameters,
-    })
+    cursor.spline_values(id, offset)
+}
+
+/// Read the spline copy of the curve chain that a feature definition stores.
+///
+/// Only one chain whose backup is one `entity(spline)` record is read.
+pub(crate) fn chain_spline(body: &[u8]) -> Stored<DatumSplineRecord> {
+    let Some(first) = find(body, CHAIN_LABEL, 0) else {
+        return Stored::Absent;
+    };
+    if find(body, CHAIN_LABEL, first + 1).is_some() {
+        return Stored::Unread;
+    }
+    chain_record(body, first).map_or(Stored::Unread, Stored::Read)
+}
+
+fn chain_record(body: &[u8], offset: usize) -> Option<DatumSplineRecord> {
+    let mut cursor = Cursor::after_label(body, offset, CHAIN_LABEL)?;
+    cursor.expect(b"\xe3\xe0\x01chain_idx\0")?;
+    cursor.compact()?;
+    cursor.expect(b"\xe0\x00backup_ents(spline)\0\xe3\xe0\x01id\0")?;
+    let id = cursor.compact()?;
+    cursor.expect(b"\xe0\x01type\0")?;
+    (cursor.compact()? == SPLINE_TYPE).then_some(())?;
+    cursor.expect(b"\xe0\x00gen_info\0\xe2\xe0\x01flip\0")?;
+    if cursor.peek() == Some(0xf1) {
+        cursor.expect(b"\xf1")?;
+    }
+    cursor.compact()?;
+    cursor.expect(b"\xe0\x01tan_cond\0")?;
+    (cursor.compact()? == END_TANGENT_CONDITION).then_some(())?;
+    let spline = cursor.spline_values(id, offset)?;
+    cursor.expect(b"\xe0\x01attributes\0")?;
+    Some(spline)
+}
+
+impl Cursor<'_> {
+    /// The points, end derivatives and parameters that close a spline record.
+    fn spline_values(&mut self, id: u32, offset: usize) -> Option<DatumSplineRecord> {
+        self.expect(b"\xe0\x02i_pnts\0\xf9")?;
+        let count = usize::try_from(self.compact()?).ok()?;
+        (2..=MAX_DATUM_RECORDS).contains(&count).then_some(())?;
+        self.expect(b"\x03")?;
+        let coordinates = self.scalars(count.checked_mul(3)?)?;
+        let points = coordinates
+            .chunks_exact(3)
+            .map(|chunk| <[f64; 3]>::try_from(chunk).ok())
+            .collect::<Option<Vec<_>>>()?;
+        self.expect(b"\xe0\x02end_tangts\0\xf9\x02\x03")?;
+        let end_tangents = [self.triple()?, self.triple()?];
+        self.expect(b"\xe0\x02params\0\xf8")?;
+        (usize::try_from(self.compact()?).ok()? == count).then_some(())?;
+        let parameters = self.scalars(count)?;
+        parameters
+            .windows(2)
+            .all(|pair| matches!(pair, [low, high] if low < high))
+            .then_some(())?;
+        Some(DatumSplineRecord {
+            id,
+            offset,
+            points,
+            end_tangents,
+            parameters,
+        })
+    }
 }
 
 #[cfg(test)]

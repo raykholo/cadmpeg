@@ -261,6 +261,9 @@ pub(crate) enum CreoLossCode {
     FeatureSectionOwnerInferred,
     /// A section is on the start cap of its sweep, not on its stored sketch plane.
     FeatureSectionPlaneInferred,
+    /// A sweep section takes its plane from the start of the swept faces and in-plane axes that
+    /// no record states.
+    FeatureSweepSectionFrameInferred,
     /// The stored axis sign of a compact simple hole is read as its drilling direction.
     FeatureHoleDirectionAssumed,
     /// Shell wall direction follows linked planar surface offsets.
@@ -506,6 +509,7 @@ impl CreoLossCode {
             Self::FeatureBlendSectionAxesInferred => "feature.blend-section-axes-inferred",
             Self::FeatureSectionOwnerInferred => "feature.section-owner-inferred",
             Self::FeatureSectionPlaneInferred => "feature.section-plane-inferred",
+            Self::FeatureSweepSectionFrameInferred => "feature.sweep-section-frame-inferred",
             Self::FeatureHoleDirectionAssumed => "feature.hole-direction-assumed",
             Self::FeatureShellDirectionInferred => "feature.shell-direction-inferred",
             Self::FeatureHoleDepthComputed => "feature.hole-depth-computed",
@@ -679,6 +683,7 @@ impl CreoLossCode {
             | Self::FeatureBlendSectionAxesInferred
             | Self::FeatureSectionOwnerInferred
             | Self::FeatureSectionPlaneInferred
+            | Self::FeatureSweepSectionFrameInferred
             | Self::FeatureHoleDirectionAssumed
             | Self::FeatureShellDirectionInferred
             | Self::FeatureHoleDepthComputed
@@ -854,6 +859,7 @@ impl CreoLossCode {
             | Self::FeatureBlendSectionAxesInferred
             | Self::FeatureSectionOwnerInferred
             | Self::FeatureSectionPlaneInferred
+            | Self::FeatureSweepSectionFrameInferred
             | Self::FeatureHoleDirectionAssumed
             | Self::FeatureShellDirectionInferred
             | Self::FeatureHoleDepthComputed
@@ -1081,6 +1087,7 @@ mod tests {
                 "feature.blend-section-axes-inferred",
                 "feature.section-owner-inferred",
                 "feature.section-plane-inferred",
+                "feature.sweep-section-frame-inferred",
                 "feature.hole-direction-assumed",
                 "feature.shell-direction-inferred",
                 "feature.hole-depth-computed",
@@ -1185,6 +1192,10 @@ mod tests {
 
     #[test]
     fn sweep_and_blend_inference_losses_have_stable_codes() {
+        assert_eq!(
+            super::CreoLossCode::FeatureSweepSectionFrameInferred.code(),
+            "feature.sweep-section-frame-inferred"
+        );
         assert_eq!(
             super::CreoLossCode::FeatureSweepPathInferred.code(),
             "feature.sweep-path-inferred"
