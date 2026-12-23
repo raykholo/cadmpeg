@@ -1939,7 +1939,13 @@ solving line and conic intersections using scale-aware tolerances, tangency
 constraints, `INTERSECT` side tags, `clockwise` direction reversal, and
 circle angle-seam crossings. Construction curves are not physical region
 boundaries and supply no trimming intersections; degenerate or ambiguous
-intersections and overlapping interiors are refused. Repeated region
+intersections and overlapping interiors are refused. Two circle carriers
+intersect on their radical line. The roundoff limit of the two circles is 64
+units of the largest center coordinate or radius. A center distance within that
+limit of the sum or the difference of the radii is one tangent point. Circles
+whose centers and radii agree within the limit are coincident and refuse.
+Crossing or touching circles whose center distance is too small to give a
+direction between the centers also refuse. Repeated region
 deterministic IDs deduplicate when their resolved boundary loops agree and
 refuse when they conflict. Canonical circle-angle `ORDER` crossing selection
 records `sketch.region-crossing-order-assumed`.
