@@ -52,6 +52,7 @@ fn codes(losses: &[LossNote]) -> Vec<&str> {
     losses.map(|loss| loss.code.local_code()).collect()
 }
 
+mod one_selection_work_plane;
 mod path_work_plane;
 mod work_point_origin_plane;
 
