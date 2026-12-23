@@ -12,6 +12,9 @@ use super::topology::{self, Inputs};
 /// zero-angle direction.
 pub(super) const FACE_FRAME_ASSUMED: &str = "a helix on a cylindrical face advances along the stored face axis through the whole axial extent of the face, and its zero angle lies along the cross product of the lowest-magnitude world axis with the face axis";
 
+/// The assumption of a helix on a cylindrical face with a start angle.
+pub(super) const FACE_ANGLE_ASSUMED: &str = "a helix on a cylindrical face advances along the stored face axis through the whole axial extent of the face, and startAngle turns its start by the right-hand rule about the advance direction from the cross product of the lowest-magnitude world axis with the face axis; the radius is a literal value of the face";
+
 /// A helix whose axis and radius come from a cylindrical face, in millimetres.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub(super) struct FaceHelix {
@@ -51,7 +54,7 @@ pub(super) fn on_face(
 }
 
 /// The direction perpendicular to `axis` that the face's zero angle takes.
-fn reference(axis: [f64; 3]) -> Reading<[f64; 3]> {
+pub(super) fn reference(axis: [f64; 3]) -> Reading<[f64; 3]> {
     let mut lowest = 0;
     for i in 1..3 {
         if axis[i].abs() < axis[lowest].abs() {
@@ -64,6 +67,16 @@ fn reference(axis: [f64; 3]) -> Reading<[f64; 3]> {
 }
 
 impl FaceHelix {
+    /// The helix with its start turned by `angle` radians about the advance direction.
+    pub(super) fn turned(self, angle: f64) -> Self {
+        let y = topology::cross(self.z, self.x);
+        let (sin, cos) = angle.sin_cos();
+        Self {
+            x: std::array::from_fn(|i| cos * self.x[i] + sin * y[i]),
+            ..self
+        }
+    }
+
     pub(super) fn start(&self) -> [f64; 3] {
         std::array::from_fn(|i| self.origin[i] + self.radius * self.x[i])
     }
@@ -124,6 +137,23 @@ mod tests {
         assert!(close(tangent, [0.0, circumference / length, 10.0 / length]));
         let (_, left) = helix.end(1.0, false).unwrap();
         assert!(close(left, [0.0, -circumference / length, 10.0 / length]));
+    }
+
+    #[test]
+    fn a_start_angle_turns_the_start_about_the_advance_direction() {
+        for (z, turned) in [(1.0, [0.0, 2.0, 0.0]), (-1.0, [0.0, -2.0, 0.0])] {
+            let helix = FaceHelix {
+                origin: [0.0; 3],
+                z: [0.0, 0.0, z],
+                x: [1.0, 0.0, 0.0],
+                radius: 2.0,
+                height: 10.0,
+            };
+            assert!(close(
+                helix.turned(std::f64::consts::FRAC_PI_2).start(),
+                turned
+            ));
+        }
     }
 
     #[test]
