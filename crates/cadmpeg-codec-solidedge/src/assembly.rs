@@ -171,7 +171,7 @@ fn proper_rotation(r: &[[f64; 3]; 3]) -> bool {
     (det - 1.0).abs() <= EPS_DET
 }
 
-fn placement(
+pub(crate) fn placement(
     bytes: &[u8],
     rotation: usize,
     translation: usize,

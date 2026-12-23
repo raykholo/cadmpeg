@@ -3270,11 +3270,13 @@ Parsed by:
 | Offset | Size | Field | Type | Endian | Src | Meaning |
 | -----: | ---: | ----- | ---- | ------ | --- | ------- |
 | 0 | 4 | `kind` | `u32` | little | spec | \| 0 \| `u32` kind: `3` for a mirror copy of occurrences of this document, `2` for a copy of the occurrences of another document \| |
+| 12 | 4 | `coordinate_system` | `u32` | little | spec | \| 12 \| `u32` identifier of a `CLSID_JMCoordinateSystem` object, `0` for kind `3` \| |
 | 32 | 4 | `count` | `u32` | little | spec | \| 32 \| `u32` number `m` of items \| |
 
 Unstated regions:
 
-- `4..32` (28 B): The links at 4 and 8 have the record `assembly_copy_links`; §9.16 states no other field before the count.
+- `4..12` (8 B): The links at 4 and 8 have the record `assembly_copy_links`.
+- `16..32` (16 B): §9.16 states no field between the coordinate system and the count.
 
 ## `assembly_copy_item`
 
@@ -3291,15 +3293,12 @@ Parsed by:
 | 28 | 4 | `source_bytes` | `u32` | little | spec | \| 28 \| `u32` `4`, the byte count of the identifier \| · value `4` |
 | 32 | 4 | `source` | `u32` | little | spec | \| 32 \| `u32` identifier of the source occurrence \| |
 | 36 | 4 | `copy` | `u32` | little | spec | \| 36 \| `u32` identifier of the `CLSID_JAsmReference` object of the copy \| |
+| 40 | 4 | `external` | `u32` | little | spec | \| 40 \| `u32` identifier of a `CLSID_JExtRefObject` object \| |
 | 44 | 4 | `copy_kind` | `u32` | little | spec | \| 44 \| `u32` `2` \| · value `2` |
 | 48 | 4 | `copy_text_bytes` | `u32` | little | spec | \| 48 \| `u32` `20` \| · value `20` |
 | 52 | 20 | `copy_text` | `u16[10]` | little | spec | \| 52 \| UTF-16LE text `References` \| |
 | 72 | 4 | `copy_bytes` | `u32` | little | spec | \| 72 \| `u32` `4` \| · value `4` |
 | 76 | 4 | `copy_repeat` | `u32` | little | spec | \| 76 \| `u32` identifier of the copy, equal to offset 36 \| |
-
-Unstated regions:
-
-- `40..44` (4 B): The identifier of a `CLSID_JExtRefObject` object is not read.
 
 ## `assembly_copy_placement`
 
@@ -3317,6 +3316,40 @@ Parsed by:
 Unstated regions:
 
 - `104..107` (3 B): Three zero bytes end the object.
+
+## `assembly_copy_reference`
+
+Spec §9.16 · layout: byte offsets · size: 15 B
+
+Parsed by:
+- `crates/cadmpeg-codec-solidedge/src/features/assembly_copy.rs`
+
+| Offset | Size | Field | Type | Endian | Src | Meaning |
+| -----: | ---: | ----- | ---- | ------ | --- | ------- |
+| 11 | 4 | `site` | `u32` | little | spec | \| 11 \| `u32` identifier of the `CLSID_JSite` object (§9.3) of that document \| |
+
+Unstated regions:
+
+- `0..11` (11 B): §9.16 states no field before the site.
+
+## `external_reference`
+
+Spec §9.16 · layout: byte offsets · size: 172 B
+
+Parsed by:
+- `crates/cadmpeg-codec-solidedge/src/features/assembly_copy.rs`
+
+| Offset | Size | Field | Type | Endian | Src | Meaning |
+| -----: | ---: | ----- | ---- | ------ | --- | ------- |
+| 56 | 4 | `form` | `u32` | little | spec | \| 56 \| `u32` reference form \| |
+| 68 | 72 | `rotation` | `f64[9]` | little | spec | \| 68 \| nine `f64`: the rotation of the source, row-major \| |
+| 140 | 24 | `translation` | `f64[3]` | little | spec | \| 140 \| three `f64`: the translation of the source, in metres \| |
+| 164 | 8 | `unit` | `f64` | little | spec | \| 164 \| `f64` `1` \| |
+
+Unstated regions:
+
+- `0..56` (56 B): §9.16 states no field before the reference form.
+- `60..68` (8 B): §9.16 states no field between the form and the rotation.
 
 ## `assembly_ref_plane_frame`
 

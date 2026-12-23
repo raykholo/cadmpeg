@@ -2132,10 +2132,26 @@ do not end at the placement, or whose placement is not the identity, stays
 native.
 
 For kind `3` the source identifier names a `CLSID_JAsmReference` object of
-this document. For kind `2` it names an occurrence of the document that the
-copy reference names. The `u32` at offset 11 of the
-`CLSID_JAssemblyCopyReference` object is the identifier of the `CLSID_JSite`
-object (§9.3) of that document.
+this document and the copy reference is `0`. For kind `2` it names an
+occurrence of the document that the copy reference names.
+The `CLSID_JAssemblyCopyReference` object names the document of the sources.
+
+| Offset | Field |
+| ---: | --- |
+| 11 | `u32` identifier of the `CLSID_JSite` object (§9.3) of that document |
+
+The `CLSID_JExtRefObject` object of an item:
+
+| Offset | Field |
+| ---: | --- |
+| 56 | `u32` reference form |
+| 68 | nine `f64`: the rotation of the source, row-major |
+| 140 | three `f64`: the translation of the source, in metres |
+| 164 | `f64` `1` |
+
+The form is `1` where the copy names another document than its source, and
+`5` or `7` where it names the same document. The placement is the placement of
+the source (§9.2) at the last update of the copy.
 
 The references collection (§9.1) lists the copies with the other
 occurrences, and each copy stores its own placement (§9.2). The byte at
@@ -2150,20 +2166,23 @@ the source's placement, then `M`. A reversal of one axis can be through any
 point of that axis. The stored placements can fix this point. The object does
 not name it.
 
-- When the copy names the same site as its source, the copy is an instance of
-  the same document with the reversed axis of `S`.
-- When the copy names another site, the decoder reads that document as the
-  opposite hand of the source. The reversal must then be through the origin
-  of the part.
-- When no `S` agrees, the copy keeps its stored placement and a native
+The source's placement here is the one in the `CLSID_JExtRefObject` object.
+
+- For form `5` or `7`, the copy is an instance of the same document with the
+  reversed axis of `S`.
+- For form `1`, the decoder reads the document of the copy as the opposite
+  hand of the source. The reversal must then be through the origin of the
+  part.
+- When the form is another value or does not agree with the sites of a kind
+  `3` pair, or no `S` agrees, the copy keeps its stored placement and a native
   orientation. The decoder charges `assembly.copy-operands-pending`.
 
 The first two readings charge `assembly.copy-orientation-assumed`.
 
-The stored placement of every copy stays its placement. A mirror copy of
-which the plane carries no pair stays native. A copy of kind `2` also stays
-native, because this document does not hold its sources. Both charge
-`assembly.copy-operands-pending`.
+The stored placement of every copy stays its placement. The decoder also
+charges `assembly.copy-operands-pending` where a source of this document moved
+after the last update. A copy of which the plane carries no pair stays native
+with the same loss.
 
 ### 9.18 Base planes of an assembly
 

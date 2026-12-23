@@ -2562,6 +2562,8 @@ pub(crate) mod assembly_copy_definition {
     pub(crate) const LEN: usize = 36;
     /// Offset of `kind` (`u32`, little-endian). Spec §9.16.
     pub(crate) const KIND: usize = 0;
+    /// Offset of `coordinate_system` (`u32`, little-endian). Spec §9.16.
+    pub(crate) const COORDINATE_SYSTEM: usize = 12;
     /// Offset of `count` (`u32`, little-endian). Spec §9.16.
     pub(crate) const COUNT: usize = 32;
 }
@@ -2590,6 +2592,8 @@ pub(crate) mod assembly_copy_item {
     pub(crate) const SOURCE: usize = 32;
     /// Offset of `copy` (`u32`, little-endian). Spec §9.16.
     pub(crate) const COPY: usize = 36;
+    /// Offset of `external` (`u32`, little-endian). Spec §9.16.
+    pub(crate) const EXTERNAL: usize = 40;
     /// Offset of `copy_kind` (`u32`, little-endian). Spec §9.16.
     pub(crate) const COPY_KIND: usize = 44;
     /// Stated value of `copy_kind` (`u32`). Spec §9.16.
@@ -2620,6 +2624,28 @@ pub(crate) mod assembly_copy_placement {
     pub(crate) const TRANSLATION: usize = 72;
     /// Offset of `unit` (`f64`, little-endian). Spec §9.16.
     pub(crate) const UNIT: usize = 96;
+}
+
+/// Byte offsets for the `assembly_copy_reference` record.
+///
+/// Spec §9.16. Record length 15 B.
+pub(crate) mod assembly_copy_reference {
+    /// Offset of `site` (`u32`, little-endian). Spec §9.16.
+    pub(crate) const SITE: usize = 11;
+}
+
+/// Byte offsets for the `external_reference` record.
+///
+/// Spec §9.16. Record length 172 B.
+pub(crate) mod external_reference {
+    /// Offset of `form` (`u32`, little-endian). Spec §9.16.
+    pub(crate) const FORM: usize = 56;
+    /// Offset of `rotation` (`f64[9]`, little-endian). Spec §9.16.
+    pub(crate) const ROTATION: usize = 68;
+    /// Offset of `translation` (`f64[3]`, little-endian). Spec §9.16.
+    pub(crate) const TRANSLATION: usize = 140;
+    /// Offset of `unit` (`f64`, little-endian). Spec §9.16.
+    pub(crate) const UNIT: usize = 164;
 }
 
 /// Byte offsets for the `assembly_ref_plane_frame` record.

@@ -19,6 +19,10 @@ use crate::test_support::{cluster_and_map, type_table, Object};
 
 const PLANE: u32 = 900;
 const COPY: u32 = 800;
+const REFERENCE: u32 = 700;
+const SITE: u32 = 701;
+/// The external reference of a pair is this plus the copy.
+const EXTERNAL: u32 = 1000;
 const PENDING: &str = "assembly.copy-operands-pending";
 const ASSUMED: &str = "assembly.copy-orientation-assumed";
 
@@ -56,18 +60,33 @@ fn named(name: &str) -> Vec<u8> {
 
 fn copy_body(kind: u32, plane: u32, pairs: &[[u32; 2]]) -> Vec<u8> {
     let mut body = named("Copy");
-    body.extend(words(&[kind, 0, plane, 0, 0, 0, 0, 0]));
+    let reference = if kind == 2 { REFERENCE } else { 0 };
+    body.extend(words(&[kind, reference, plane, 0, 0, 0, 0, 0]));
     body.extend(words(&[u32::try_from(pairs.len()).unwrap()]));
     for &[source, copy] in pairs {
         body.extend(words(&[2, 20]));
         body.extend(text("References"));
-        body.extend(words(&[4, source, copy, 0, 2, 20]));
+        body.extend(words(&[4, source, copy, EXTERNAL + copy, 2, 20]));
         body.extend(text("References"));
         body.extend(words(&[4, copy]));
     }
     body.extend(reals(&IDENTITY.concat()));
     body.extend(reals(&[0.0, 0.0, 0.0, 1.0]));
     body.extend([0; 3]);
+    body
+}
+
+/// An external reference with `form` and the placement `source`.
+fn external_body(form: u32, source: &Occurrence) -> Vec<u8> {
+    let rows = source.transform.unwrap().affine_rows();
+    let mut body = vec![0; 164];
+    body[48..52].copy_from_slice(&words(&[form]));
+    // The stored rotation is row-major and its columns are the linear rows.
+    let rotation: Vec<f64> = (0..9).map(|index| rows[index % 3][index / 3]).collect();
+    body[60..132].copy_from_slice(&reals(&rotation));
+    let at: Vec<f64> = rows.iter().map(|row| row[3] / 1000.0).collect();
+    body[132..156].copy_from_slice(&reals(&at));
+    body[156..164].copy_from_slice(&reals(&[1.0]));
     body
 }
 
@@ -97,13 +116,16 @@ fn occurrence(id: u32, site: u32, rotation: [[f64; 3]; 3], at: [f64; 3]) -> Occu
 }
 
 fn project(body: Vec<u8>, plane: Vec<u8>, occurrences: Vec<Occurrence>) -> (CadIr, Vec<LossNote>) {
-    project_all(vec![(COPY, body)], plane, occurrences)
+    project_all(vec![(COPY, body)], plane, occurrences, None)
 }
 
 fn project_all(
     copies: Vec<(u32, Vec<u8>)>,
     plane: Vec<u8>,
     occurrences: Vec<Occurrence>,
+    // The form and source placement of every external reference, where not
+    // those of the occurrence before the copy.
+    stored: Option<(u32, Occurrence)>,
 ) -> (CadIr, Vec<LossNote>) {
     let object = |id, form, body| Object {
         id,
@@ -116,11 +138,35 @@ fn project_all(
         .map(|(id, body)| object(id, 0, body))
         .collect();
     objects.push(object(PLANE, 1, plane));
+    let find = |id| occurrences.iter().find(|o| o.id == occurrence_id(id));
+    for copy in [21, 31] {
+        let source = find(copy - 1);
+        let default = occurrence(copy - 1, 10, IDENTITY, [5.0, 7.0, 9.0]);
+        let opposite = source
+            .zip(find(copy))
+            .is_some_and(|(source, copy)| source.prototype != copy.prototype);
+        let (form, placed) = match &stored {
+            Some((form, placed)) => (*form, placed),
+            None => (if opposite { 1 } else { 5 }, source.unwrap_or(&default)),
+        };
+        objects.push(object(EXTERNAL + copy, 2, external_body(form, placed)));
+    }
+    // The site word is at offset 11 of the object, after the 8-byte frame.
+    let mut reference = vec![0; 3];
+    reference.extend(words(&[SITE]));
+    objects.push(object(REFERENCE, 3, reference));
+    objects.push(object(SITE, 4, vec![0; 16]));
     let (bytes, map) = cluster_and_map(&objects);
     let map = SpaceMap::parse(&map).unwrap();
     let cluster = Cluster::parse(&bytes, &map).unwrap();
     let types = TypeTable::parse(&type_table(
-        &["CLSID_JAssemblyCopyFeature", "JAsmRefPlane"],
+        &[
+            "CLSID_JAssemblyCopyFeature",
+            "JAsmRefPlane",
+            "CLSID_JExtRefObject",
+            "CLSID_JAssemblyCopyReference",
+            "CLSID_JSite",
+        ],
         &[],
     ))
     .unwrap();
@@ -304,12 +350,27 @@ fn mirror_with_no_carried_pair_stays_native() {
 }
 
 #[test]
-fn copy_of_another_documents_occurrences_keeps_its_identifiers_native() {
+fn copy_of_another_documents_occurrences_names_them_in_that_document() {
     let (ir, losses) = project(
         copy_body(2, PLANE, &[[20, 21]]),
         y_plane(),
         vec![occurrence(21, 10, IDENTITY, [5.0, -7.0, 9.0])],
     );
+    let mirror = mirror(&ir.design.features[0]);
+    let Picks::Named(seeds) = &mirror.seeds.picks else {
+        panic!("named seeds")
+    };
+    assert_eq!(seeds.as_slice()[0], super::foreign_pick(20, SITE));
+    assert_eq!(
+        mirror.results[0].orientation,
+        Some(seed_axis(MirrorReversal::Y))
+    );
+    assert_eq!(count(&losses, PENDING), 0);
+}
+
+#[test]
+fn copy_that_stays_native_keeps_its_identifiers() {
+    let (ir, losses) = project(copy_body(2, PLANE, &[[20, 21]]), y_plane(), vec![]);
     let FeatureOperation::Native { native_options, .. } =
         &ir.design.features[0].definition.operation
     else {
@@ -319,12 +380,48 @@ fn copy_of_another_documents_occurrences_keeps_its_identifiers_native() {
         let key = CodecName::new(&cadmpeg_ir::codec_id!("solidedge"), name).unwrap();
         assert_eq!(
             native_options.get(&key),
-            Some(&NativeOption::List(vec![NativeOption::Integer(
-                cadmpeg_ir::design::dimension::Dimension::Literal(id)
-            )]))
+            Some(&NativeOption::List(vec![super::integer(id)]))
         );
     }
     assert_eq!(count(&losses, PENDING), 1);
+}
+
+#[test]
+fn reversal_comes_from_the_source_placement_at_the_last_update() {
+    let placed = vec![
+        // The source moved along X after the copy was last updated.
+        occurrence(20, 10, IDENTITY, [8.0, 7.0, 9.0]),
+        occurrence(21, 10, IDENTITY, [5.0, -7.0, 9.0]),
+    ];
+    let stored = occurrence(20, 10, IDENTITY, [5.0, 7.0, 9.0]);
+    let (ir, losses) = project_all(
+        vec![(COPY, copy_body(3, PLANE, &[[20, 21]]))],
+        y_plane(),
+        placed,
+        Some((7, stored)),
+    );
+    assert_eq!(
+        mirror(&ir.design.features[0]).results[0].orientation,
+        Some(seed_axis(MirrorReversal::Y))
+    );
+    assert_eq!(count(&losses, PENDING), 1);
+}
+
+#[test]
+fn reference_form_that_disagrees_with_the_documents_states_no_orientation() {
+    for form in [1, 3] {
+        let source = occurrence(20, 10, IDENTITY, [5.0, 7.0, 9.0]);
+        let (ir, _) = project_all(
+            vec![(COPY, copy_body(3, PLANE, &[[20, 21]]))],
+            y_plane(),
+            vec![
+                source.clone(),
+                occurrence(21, 10, IDENTITY, [5.0, -7.0, 9.0]),
+            ],
+            Some((form, source)),
+        );
+        assert!(is_native(&ir.design.features[0]));
+    }
 }
 
 #[test]
@@ -367,6 +464,7 @@ fn a_copy_belongs_to_one_feature() {
             occurrence(20, 10, IDENTITY, [5.0, 7.0, 9.0]),
             occurrence(21, 10, IDENTITY, [5.0, -7.0, 9.0]),
         ],
+        None,
     );
     let native = ir.design.features.iter().filter(|f| is_native(f)).count();
     assert_eq!((ir.design.features.len(), native), (2, 1));

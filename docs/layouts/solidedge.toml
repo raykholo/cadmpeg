@@ -7769,8 +7769,20 @@ anchor = "| 0 | `u32` kind: `3` for a mirror copy of occurrences of this documen
 
 [[record.gap]]
 offset = 4
-size = 28
-note = "The links at 4 and 8 have the record `assembly_copy_links`; §9.16 states no other field before the count."
+size = 8
+note = "The links at 4 and 8 have the record `assembly_copy_links`."
+
+[[record.field]]
+name = "coordinate_system"
+offset = 12
+type = "u32"
+source = "spec"
+anchor = "| 12 | `u32` identifier of a `CLSID_JMCoordinateSystem` object, `0` for kind `3` |"
+
+[[record.gap]]
+offset = 16
+size = 16
+note = "§9.16 states no field between the coordinate system and the count."
 
 [[record.field]]
 name = "count"
@@ -7832,10 +7844,12 @@ type = "u32"
 source = "spec"
 anchor = "| 36 | `u32` identifier of the `CLSID_JAsmReference` object of the copy |"
 
-[[record.gap]]
+[[record.field]]
+name = "external"
 offset = 40
-size = 4
-note = "The identifier of a `CLSID_JExtRefObject` object is not read."
+type = "u32"
+source = "spec"
+anchor = "| 40 | `u32` identifier of a `CLSID_JExtRefObject` object |"
 
 [[record.field]]
 name = "copy_kind"
@@ -7908,6 +7922,72 @@ anchor = "| 96 | `f64` `1` |"
 offset = 104
 size = 3
 note = "Three zero bytes end the object."
+
+[[record]]
+name = "assembly_copy_reference"
+kind = "byte"
+parsed_by = "crates/cadmpeg-codec-solidedge/src/features/assembly_copy.rs"
+section = "9.16"
+anchor = "The `CLSID_JAssemblyCopyReference` object names the document of the sources."
+size = 15
+
+[[record.gap]]
+offset = 0
+size = 11
+note = "§9.16 states no field before the site."
+
+[[record.field]]
+name = "site"
+offset = 11
+type = "u32"
+source = "spec"
+anchor = "| 11 | `u32` identifier of the `CLSID_JSite` object (§9.3) of that document |"
+
+[[record]]
+name = "external_reference"
+kind = "byte"
+parsed_by = "crates/cadmpeg-codec-solidedge/src/features/assembly_copy.rs"
+section = "9.16"
+anchor = "The `CLSID_JExtRefObject` object of an item:"
+size = 172
+
+[[record.gap]]
+offset = 0
+size = 56
+note = "§9.16 states no field before the reference form."
+
+[[record.field]]
+name = "form"
+offset = 56
+type = "u32"
+source = "spec"
+anchor = "| 56 | `u32` reference form |"
+
+[[record.gap]]
+offset = 60
+size = 8
+note = "§9.16 states no field between the form and the rotation."
+
+[[record.field]]
+name = "rotation"
+offset = 68
+type = "f64[9]"
+source = "spec"
+anchor = "| 68 | nine `f64`: the rotation of the source, row-major |"
+
+[[record.field]]
+name = "translation"
+offset = 140
+type = "f64[3]"
+source = "spec"
+anchor = "| 140 | three `f64`: the translation of the source, in metres |"
+
+[[record.field]]
+name = "unit"
+offset = 164
+type = "f64"
+source = "spec"
+anchor = "| 164 | `f64` `1` |"
 
 [[record]]
 name = "assembly_ref_plane_frame"
