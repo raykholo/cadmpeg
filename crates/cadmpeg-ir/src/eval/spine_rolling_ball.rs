@@ -666,6 +666,7 @@ impl<'surface, 'ctx, 'arena> SurfaceIntersection<'surface, 'ctx, 'arena> {
 }
 
 /// The supports and the radius of a constant circular blend.
+#[derive(Clone, Copy)]
 struct ConstantBlend<'ir> {
     supports: [&'ir SurfaceId; 2],
     radius: f64,

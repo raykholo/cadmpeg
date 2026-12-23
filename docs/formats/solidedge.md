@@ -2336,10 +2336,11 @@ surface node that is not the support node of the blend but states the same
 surface. Thus the decoder finds a rail from the geometry: the contact lies on
 the other support and the two normals are parallel.
 
-The decoder refines a chart on a blend only between its stored points. It adds
-a point to a chord only where that point lies on both supports. It keeps each
-stored point, and the stated departure includes the distance of the stored
-points from the supports. The chart stays as stored if one of its points does
+The decoder refines a chart on a blend with new points and moves no stored
+point. It adds a point only where that point lies on both supports. As for other
+supports, a chart that stops short of an edge vertex continues to that vertex.
+The stated departure includes the distance of the stored points from the
+supports. The chart stays as stored if one of its points does
 not reach both supports. A blend that rolls on another blend of nonzero radius
 has no refined chart.
 
