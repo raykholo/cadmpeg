@@ -181,14 +181,16 @@ fn path_section<'a>(
     (of_chain(definition) || !definitions.iter().any(of_chain)).then_some((chain, definition))
 }
 
-/// The generated-table class of the cap face at the start of a blend.
+/// The generated-table class of the cap face at the start of a sweep or blend.
 const START_CAP_CLASS: u32 = 204;
 /// The generated-table class of the cap face at its end.
 const END_CAP_CLASS: u32 = 203;
 
 /// `Some(true)` where the one generated-entity table of `feature` names a cap
 /// face at both ends. A protrusion or cut with both caps closes a volume; one
-/// cap or none does not say what the result is.
+/// cap or none does not say what the result is. A surface sweep or blend can be
+/// capped too, but its root class is not a protrusion or cut, so it does not
+/// reach this rule.
 fn capped_solid(tables: &[FeatureEntityTable], feature: u32) -> Option<bool> {
     let table = exactly_one(tables.iter().filter(|table| table.feature_id == feature))?;
     let has = |class| table.entries.iter().any(|entry| entry.class_id() == class);
@@ -213,12 +215,13 @@ pub(super) fn path_sweep_operation(
     }
     let records = &scan.features.name_records;
     let effect = section_sweep_boolean_operation(None, kind, false, source_carriers.prior_body());
+    let solid = capped_solid(&scan.features.entity_tables, feature_id);
     match unanimous_form(&scan.features.rows, feature_id)? {
         TRAJECTORY_SWEEP_FORM => Some(Operation::Sweep(Sweep {
             profile: unique_feature_profile_ref(scan, source_carriers, feature_id),
             path: sweep_path(scan, source_carriers, feature_id),
             effect,
-            solid: None,
+            solid,
             witnessed: name_record_witness(
                 records,
                 feature_id,
@@ -236,7 +239,7 @@ pub(super) fn path_sweep_operation(
             Some(Operation::Blend(Blend {
                 sections,
                 effect,
-                solid: capped_solid(&scan.features.entity_tables, feature_id),
+                solid,
                 witnessed,
             }))
         }
