@@ -563,11 +563,11 @@ pub(crate) fn mirror_of_mirror_document(
     assemble_listed(mirror_body(first_seeds, COPY_LIST), extra, listed)
 }
 
-/// The fast-pattern group of [`mirrored_pattern_document`].
+/// The pattern group of [`mirrored_pattern_document`].
 pub(crate) const FAST_GROUP: u32 = 14;
 
 /// A document with a fast pattern, group [`FAST_GROUP`], whose part lists
-/// `pattern_seeds`, and a mirror of `mirror_seeds` about the plane x = 20 mm.
+/// `pattern_seeds`, or with a `smart` pattern in that group, and a mirror of `mirror_seeds` about the plane x = 20 mm.
 /// The fast-pattern part is object 12. `suppressed` are the table entries of the
 /// pattern object that state a suppressed occurrence. The navigator lists the features
 /// 10 and 13, the pattern group and the mirror group 11.
@@ -576,6 +576,7 @@ pub(crate) fn mirrored_pattern_document(
     pattern_seeds: &[u32],
     mirror_seeds: &[u32],
     suppressed: &[usize],
+    smart: bool,
 ) -> Vec<u8> {
     let mut group = group_body();
     put_words(&mut group, 106, &[FAST_PART]);
@@ -591,6 +592,12 @@ pub(crate) fn mirrored_pattern_document(
     let words = list_words(pattern_seeds);
     part.resize(part.len().max(end + 116 + 4 * words.len() - 8), 0);
     put_words(&mut part, end + 116, &words);
+    if smart {
+        group = function_group_body(
+            "JMSmartPatternFunction",
+            &[(68, [PATTERN_SET + 1].as_slice()), (116, words.as_slice())],
+        );
+    }
     let mut extra = pattern_profile_objects(spec);
     for object in &mut extra {
         if object.id == FIRST_MEMBER {
@@ -662,6 +669,11 @@ pub(crate) struct CopiedSeedSpec<'a> {
     /// The function of the copied parts.
     pub(crate) copy_function: &'a str,
 }
+
+/// The class identifier of a copy list, in stored byte order.
+const COPY_LIST_CLASS: [u8; 16] = [
+    0x60, 0x96, 0xdd, 0x92, 0xb4, 0x37, 0xce, 0x11, 0xab, 0x4f, 0x08, 0x00, 0x36, 0x01, 0xc6, 0xeb,
+];
 
 /// The body of the group that `source` states, whose copy lists are the
 /// objects from `first_list`.
@@ -743,6 +755,8 @@ pub(crate) fn copied_seed_document(spec: &CopiedSeedSpec<'_>) -> Vec<u8> {
                 put_words(&mut body, 80 + 15 * index, &[part]);
                 parts.insert(part);
             }
+            body.extend_from_slice(&COPY_LIST_CLASS);
+            body.extend_from_slice(&[0; 4]);
             extra.push(Object {
                 id: list,
                 form: 2,

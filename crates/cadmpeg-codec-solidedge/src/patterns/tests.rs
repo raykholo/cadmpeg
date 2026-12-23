@@ -905,6 +905,25 @@ fn a_mirror_of_every_copy_of_a_smart_pattern_repeats_the_pattern() {
 }
 
 #[test]
+fn the_class_identifier_of_a_copy_list_names_no_part() {
+    // Each copy list ends in its class identifier, whose last byte and three
+    // zero bytes are 235, the identifier of the second copy.
+    let [source, _] = SOURCES;
+    let copies: [&[u32]; 2] = [&[FIRST_COPY], &[0xeb]];
+    let result = copied_seed(
+        &[FIRST_COPY, 0xeb, 10],
+        &[source, 10],
+        &[CopySource {
+            grid: [3, 1],
+            seeds: 1,
+            copies: &copies,
+        }],
+    );
+    assert_eq!(seed_features(&result), [feature_id(source), feature_id(10)]);
+    assert_eq!(group_loss(&result, SEED_ASSUMED), None);
+}
+
+#[test]
 fn a_mirror_of_one_copy_of_a_smart_pattern_repeats_its_picked_features() {
     let [source, _] = SOURCES;
     for (grid, position) in [([3, 1], 2), ([3, 4], 11)] {
@@ -1027,6 +1046,7 @@ fn mirrored_pattern(
         pattern_seeds,
         mirror_seeds,
         suppressed,
+        false,
     ))
 }
 
@@ -1101,11 +1121,80 @@ fn a_mirror_of_a_pattern_with_some_of_its_seeds_stays_unresolved() {
 }
 
 #[test]
-fn a_pattern_with_a_suppressed_occurrence_is_not_turned_over() {
+fn a_turned_fast_pattern_keeps_its_suppressed_occurrence() {
     let result = mirrored_pattern(&[10], &[PATTERN_PART], &[2]);
-    assert!(unresolved(&result));
-    let reason = group_loss(&result, "feature.pattern-unread").unwrap();
-    assert!(reason.contains("suppressed occurrence"), "{reason}");
+    let PatternLayout::Linear(LinearLayout { first, .. }) = &pattern(&result).layout else {
+        panic!("expected a linear pattern");
+    };
+    assert!(near3(direction(&first.direction), [-1.0, 0.0, 0.0]));
+    assert_eq!(pattern(&result).instances, skipped(&[&[2, 0]]));
+    assert!(valid(&result));
+}
+
+/// A mirror about x = 20 mm that selects only the pattern of
+/// [`mirrored_pattern`], stored as the pattern part or, for a smart pattern, as
+/// its group.
+fn mirror_of_only(kind: u32, smart: bool) -> DecodeResult {
+    let geometry: &[Member2d] = if kind == 1 {
+        &[
+            Member2d::Line([0.0, 0.0, 0.024, 0.0]),
+            Member2d::Line([0.024, 0.0, 0.024, 0.01]),
+        ]
+    } else {
+        &[Member2d::Arc([0.01, 0.02, 0.01, 0.0, TAU])]
+    };
+    let seed = if smart {
+        crate::test_support::FAST_GROUP
+    } else {
+        PATTERN_PART
+    };
+    decode(crate::test_support::mirrored_pattern_document(
+        &PatternSpec {
+            frame: &XY,
+            seed: 10,
+            kind,
+            counts: [3, 1],
+            steps: [if kind == 1 { 0.012 } else { FRAC_PI_3 }, 0.012],
+            geometry,
+            guid: true,
+        },
+        &[10],
+        &[seed],
+        &[],
+        smart,
+    ))
+}
+
+#[test]
+fn a_mirror_of_only_a_smart_pattern_is_a_true_mirror_of_its_copies() {
+    for kind in [1, 2] {
+        let result = mirror_of_only(kind, true);
+        assert_eq!(
+            seed_features(&result),
+            [feature_id(crate::test_support::FAST_GROUP)],
+            "{kind}"
+        );
+        assert!(matches!(pattern(&result).layout, PatternLayout::Mirror(_)));
+        assert_eq!(count_of(&result, "feature.mirror-layout-assumed"), 0);
+        assert!(valid(&result));
+    }
+}
+
+#[test]
+fn a_turned_circular_fast_pattern_charges_an_assumption() {
+    let result = mirror_of_only(2, false);
+    assert_eq!(seed_features(&result), [feature_id(10)]);
+    let PatternLayout::Circular(CircularLayout { axis, .. }) = &pattern(&result).layout else {
+        panic!("expected a circular layout");
+    };
+    // The centre (10, 20) mm reflects in x = 20 mm, and the reflected +Z axis
+    // turns the other way.
+    let axis = axis.resolved.as_ref().unwrap();
+    let origin = axis.origin.get();
+    assert!(near3([origin.x, origin.y, origin.z], [30.0, 20.0, 0.0]));
+    let turned = axis.direction.as_raw();
+    assert!(near3([turned.x, turned.y, turned.z], [0.0, 0.0, -1.0]));
+    assert_eq!(count_of(&result, "feature.mirror-layout-assumed"), 1);
 }
 
 fn skipped(indices: &[&[i32]]) -> PatternInstances {

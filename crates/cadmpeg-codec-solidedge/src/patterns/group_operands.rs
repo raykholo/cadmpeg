@@ -23,6 +23,11 @@ const ID_LEN: usize = 4;
 const COPY_LIST_STRIDE: usize = 13;
 /// Bytes from the copy-list count to the first copy-list identifier.
 const COUNT_BEFORE_COPY_LISTS: usize = 5;
+/// The class identifier `{92DD9660-37B4-11CE-AB4F-08003601C6EB}` that a copy
+/// list stores, in stored byte order. Its bytes are no part identifier.
+const COPY_LIST_CLASS: [u8; 16] = [
+    0x60, 0x96, 0xdd, 0x92, 0xb4, 0x37, 0xce, 0x11, 0xab, 0x4f, 0x08, 0x00, 0x36, 0x01, 0xc6, 0xeb,
+];
 
 /// The occurrence records of a smart pattern (§8.3).
 pub(super) struct Records {
@@ -131,10 +136,24 @@ pub(super) fn copies(
             if types.class_name(list.form, list.flags) != Some(GROUP_CLASS) || is_listed(id) {
                 return None;
             }
+            let classes: Vec<usize> = list
+                .bytes
+                .windows(COPY_LIST_CLASS.len())
+                .enumerate()
+                .filter(|(_, window)| window[..] == COPY_LIST_CLASS)
+                .map(|(at, _)| at)
+                .collect();
             let parts = list
                 .bytes
                 .windows(ID_LEN)
-                .filter_map(|window| View::u32_le_at(window, 0))
+                .enumerate()
+                .filter(|&(at, _)| {
+                    !classes.iter().any(|&class| {
+                        at.checked_sub(class)
+                            .is_some_and(|inside| inside < COPY_LIST_CLASS.len())
+                    })
+                })
+                .filter_map(|(_, window)| View::u32_le_at(window, 0))
                 .filter(|&id| {
                     cluster.object(id).is_some_and(|part| {
                         types.class_name(part.form, part.flags) == Some(PART_CLASS)

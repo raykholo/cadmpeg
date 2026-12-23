@@ -1663,16 +1663,27 @@ A mirror of a pattern and of all its seeds is a true mirror: each occurrence of
 the pattern is reflected, and a suppressed occurrence stays out of the mirror.
 A mirror of a mirror feature is a true mirror of its copy.
 
-A mirror of only a pattern, without its seeds, does not reflect the copies. It
-repeats the seeds by the steps of the pattern, turned over by the mirror plane:
-a linear direction is reflected in the plane. The reader states this mirror as a
-pattern of the same seeds with the turned steps. For a circular pattern it
-assumes that the axis is reflected and the sense of rotation reversed. It makes
-the same assumption for a smart pattern, and both charge
-`feature.mirror-layout-assumed`. A mirror that selects a pattern with only some
-of its seeds, or without them beside other features, stays unresolved. A mirror
-of only a pattern that has a suppressed occurrence also stays unresolved,
-because the place of that occurrence after the turn is not known.
+A mirror of only a pattern, without its seeds, depends on the type of the
+pattern. The group of a smart pattern stores `JMSmartPatternFunction`. The group
+of a fast pattern names a `JMFastPatternFunction` part (§8.1).
+
+A mirror of only a smart pattern, rectangular or circular, is the true mirror
+image of the copies of the pattern. The seed gets no mirror image. The mirror
+stores the copies as its seeds (§8.3), and the reader states a mirror whose seed
+is the pattern.
+
+A mirror of only a rectangular fast pattern does not reflect the copies. It
+repeats the seeds of the pattern by its steps, each step direction reflected in
+the mirror plane. The seed gets no mirror image, and an occurrence that the
+pattern suppresses is absent from the copy also. The mirror stores the
+`JMFastPatternFunction` part as its seed. The reader states this mirror as a
+pattern of the same seeds with the turned steps and the same suppressed
+occurrences. For a circular fast pattern the reader assumes the same rule, with
+the axis reflected and the sense of rotation reversed, and charges
+`feature.mirror-layout-assumed`.
+
+A mirror that selects a fast pattern with only some of its seeds, or without
+them beside other features, stays unresolved.
 
 When a seed is an unlisted `CLSID_JMPart` and the seeds do not read as above,
 the reader takes the picked features as the seeds under these conditions:
@@ -1763,7 +1774,9 @@ The group has one copy list for each occurrence that it adds. A copy list is a
 `CLSID_JMPart` objects, one for each seed. Each part is the copy of one seed,
 has the function of that seed, and is not in the navigator. The offsets of the
 copy identifiers are not fixed. The reader takes each `u32` of the object that
-names an unlisted `CLSID_JMPart` as a copy identifier. When the number of
+names an unlisted `CLSID_JMPart` as a copy identifier. The object also stores
+the class identifier `{92DD9660-37B4-11CE-AB4F-08003601C6EB}`, and no `u32`
+that starts in it is a copy identifier. When the number of
 different copies is not `c`, the copy list does not read. The reader takes the
 one copy list of a mirror at `n` = 2.
 

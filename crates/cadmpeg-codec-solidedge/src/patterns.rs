@@ -1083,9 +1083,9 @@ fn turned_over(
 }
 
 /// The operation of a mirror group of the features `ids` about `plane`. A
-/// mirror of a pattern without the seeds of that pattern repeats those seeds
-/// by the turned-over steps of the pattern, and does not mirror its copies
-/// (§8.2).
+/// mirror of a smart pattern is the true mirror image of its copies. A mirror of
+/// a fast pattern without the seeds of that pattern repeats those seeds by the
+/// turned-over steps of the pattern, and does not mirror its copies (§8.2).
 fn mirror_operation(
     cluster: &Cluster<'_>,
     types: &TypeTable,
@@ -1098,6 +1098,9 @@ fn mirror_operation(
         let Some(source) = pattern_group_of(cluster, types, listed, id) else {
             continue;
         };
+        if matches!(source, PatternGroup::Smart(..)) {
+            continue;
+        }
         // A pattern whose seeds do not read is unresolved itself.
         let Ok(repeated) = source.seeds(cluster, types, listed, &mut Vec::new()) else {
             continue;
@@ -1115,21 +1118,16 @@ fn mirror_operation(
             ));
         }
         let (layout, occurrences) = source.layout(cluster, types)?;
-        if !occurrences.suppressed.is_empty() {
-            return Err(format!(
-                "the mirror selects only the pattern {id:#x}, which has a suppressed occurrence; \
-                 the place of that occurrence after the steps are turned over is not known"
-            ));
-        }
-        if matches!(source, PatternGroup::Smart(..)) || matches!(layout, PatternLayout::Circular(_))
-        {
+        if matches!(layout, PatternLayout::Circular(_)) {
             assumed.push(SolidEdgeLossCode::FeatureMirrorLayoutAssumed.note(format!(
-                "the mirror of the pattern {id:#x} alone is read as that pattern with its \
-                 steps turned over, as for a linear fast pattern"
+                "the mirror of the circular fast pattern {id:#x} alone is read as that pattern \
+                 with its axis reflected and its rotation reversed, as for the steps of a \
+                 rectangular fast pattern"
             )));
         }
         let turned = turned_over(layout, &plane)?;
-        return Ok(pattern(seeds(&repeated)?, turned, Vec::new()));
+        let skipped = occurrences.skipped(&turned)?;
+        return Ok(pattern(seeds(&repeated)?, turned, skipped));
     }
     Ok(pattern(
         seeds(ids)?,
