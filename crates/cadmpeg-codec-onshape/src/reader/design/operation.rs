@@ -786,6 +786,8 @@ fn geometry_limit(
             .map(LimitOffset::Translated)
         })
         .transpose()?;
+    // A default or construction plane has no boundary and one intersection.
+    let unbounded = features::datum_plane(source.record, key)?.is_some();
     let plane = if offset.is_none() {
         picks::datum_construction(source, key)?
     } else {
@@ -799,7 +801,10 @@ fn geometry_limit(
             Some(target) => target,
             None => {
                 let state = context.state(source);
-                if bound == "UP_TO_SURFACE" && !picks::planar(source, key, state.as_deref())? {
+                if bound == "UP_TO_SURFACE"
+                    && !unbounded
+                    && !picks::planar(source, key, state.as_deref())?
+                {
                     *assumed = Some((
                         OnshapeLossCode::ExtrudeFirstIntersectionAssumed,
                         FIRST_INTERSECTION,
@@ -809,7 +814,7 @@ fn geometry_limit(
             }
         },
         offset,
-        extend: (bound == "UP_TO_SURFACE").then_some(Dimension::Literal(true)),
+        extend: (bound == "UP_TO_SURFACE" && !unbounded).then_some(Dimension::Literal(true)),
         far: None,
     })
 }
@@ -1004,6 +1009,18 @@ fn extrude(
                     )?),
                     Some("THROUGH_ALL") => Limit::ThroughAll,
                     Some("UP_TO_NEXT") => Limit::Next,
+                    Some("UP_TO_VERTEX") => {
+                        if source.peek_flag("hasSecondDirectionOffset") == Ok(true) {
+                            return Err(
+                                "an offset from a limiting vertex is not supported yet".into()
+                            );
+                        }
+                        Limit::ToPoint(picks::vertex_construction(
+                            source,
+                            "secondDirectionBoundEntityVertex",
+                            context,
+                        )?)
+                    }
                     Some(bound @ ("UP_TO_SURFACE" | "UP_TO_BODY")) => {
                         // The offset is past the target along the second travel;
                         // a start offset is positive against the span direction.

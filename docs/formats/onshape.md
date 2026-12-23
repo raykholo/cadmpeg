@@ -328,6 +328,10 @@ each terminating face that is not a stored plane. CADIR states `far` for body
 targets only, so the design carries no field for that choice. Both readings are
 open in ONSHAPE-4065F.
 
+A default plane or a construction plane has no boundary and meets the travel
+once. A limit that selects one has no `extend` field and charges neither loss,
+with and without an offset.
+
 A face selection that names a face of the consuming feature's rollback
 response carries the face surface as a witness. The surface `origin` in
 metres is the witness point in millimetres. A `PLANE` surface gives its unit
@@ -904,7 +908,8 @@ vertex is a point of a solved sketch, or the start or end of a sketch curve,
 that a `SKETCH_ENTITY` query of entity type `VERTEX` names by `sketchEntityId`.
 The end is a `to_point` limit coincident with the sketch point entity, or with
 the stored vertex id within its sketch. A vertex of a body and an offset from
-the vertex are not read.
+the vertex are not read. `secondDirectionBoundEntityVertex` selects the vertex
+of a second side in the same way.
 
 A present `booleanScope` or `scope` parameter has a `queries` array. A nonempty
 scope list identifies target bodies at the consuming rollback. An empty
@@ -1620,7 +1625,8 @@ positive where the two flags differ and negative where they agree.
 `UP_TO_SURFACE` selects faces and `UP_TO_BODY` selects bodies, through
 `endBoundEntityFace` and `endBoundEntityBody` for the first side and through
 `secondDirectionBoundEntityFace` and `secondDirectionBoundEntityBody` for the
-second. A construction plane selected without an offset is a plane limit. The
+second. A construction plane selected without an offset is a plane limit; with
+an offset, the limit keeps a reference to the plane and the offset. The
 selected ids resolve in the rollback state before the extrude, and their
 producers are dependencies of the feature. A target limit states no travel:
 the target fixes the position.
@@ -1632,6 +1638,11 @@ true flag moves the limit past the target along the travel of its own side and
 a false flag stops it short. An offset is positive past the target of the end
 limit. An offset of the start limit is positive against the span direction, so
 it changes sign where the two sides travel the same way.
+
+The final-geometry replay does not read a second direction. The design reads
+both sides from the same stored parameters. Where the design states both sides,
+no `history.not-supported` loss names `hasSecondDirection`. Where the design
+refuses the extrude, the report names both refusals.
 
 ### Solid feature parameter forms
 

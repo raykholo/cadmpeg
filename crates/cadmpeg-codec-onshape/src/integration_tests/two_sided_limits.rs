@@ -203,3 +203,111 @@ fn an_up_to_body_end_is_read_without_a_history_loss() {
     );
     validate(result);
 }
+
+fn second_vertex(vertex: &str, offset: bool) -> Vec<u8> {
+    two_sided(
+        false,
+        &[
+            json!({"parameterId":"endBound","value":"THROUGH_ALL"}),
+            json!({"parameterId":"hasSecondDirection","value":true}),
+            json!({"parameterId":"secondDirectionBound","value":"UP_TO_VERTEX"}),
+            json!({"parameterId":"hasSecondDirectionOffset","value":offset}),
+            json!({"parameterId":"secondDirectionBoundEntityVertex","queries":[
+                {"queryType":"SKETCH_ENTITY","entityType":"VERTEX","historyType":"CREATION",
+                 "operationId":["Base sketch.wireOp"],"sketchEntityId":vertex,
+                 "deterministicIds":["corner"]}]}),
+        ],
+    )
+}
+
+#[test]
+fn a_second_side_ends_at_a_sketch_vertex() {
+    let result = decode(&second_vertex("line0.end", false));
+    let start = &design_operation(result.ir(), "Sides")["value"]["span"]["start"];
+    assert_eq!(start["kind"], "to_point", "{:?}", result.report().losses);
+    assert!(start["value"].to_string().contains("line0.end"));
+    validate(result);
+}
+
+#[test]
+fn an_unknown_or_offset_second_vertex_stays_unread() {
+    for (vertex, offset) in [("line9.end", false), ("line0.end", true)] {
+        let result = decode(&second_vertex(vertex, offset));
+        assert_eq!(
+            design_operation(result.ir(), "Sides")["kind"],
+            "unresolved",
+            "{vertex} {offset}"
+        );
+        validate(result);
+    }
+}
+
+#[test]
+fn an_offset_from_a_construction_plane_assumes_nothing_about_its_extent() {
+    let plane = |key: &str| {
+        json!({"parameterId":key,"queries":[{
+            "queryString":"query=dummyQuery(id+\"offset.planeOp\",EntityType.FACE);",
+            "deterministicIds":["synthetic-plane"]}]})
+    };
+    let result = decode(&two_sided(
+        true,
+        &[
+            json!({"parameterId":"endBound","value":"UP_TO_SURFACE"}),
+            plane("endBoundEntityFace"),
+            json!({"parameterId":"hasOffset","value":true}),
+            json!({"parameterId":"offsetDistance","expression":"1 mm"}),
+            json!({"parameterId":"offsetOppositeDirection","value":false}),
+            json!({"parameterId":"hasSecondDirection","value":true}),
+            json!({"parameterId":"secondDirectionBound","value":"UP_TO_SURFACE"}),
+            plane("secondDirectionBoundEntityFace"),
+            json!({"parameterId":"hasSecondDirectionOffset","value":true}),
+            json!({"parameterId":"secondDirectionOffsetDistance","expression":"2 mm"}),
+            json!({"parameterId":"secondDirectionOffsetOppositeDirection","value":false}),
+        ],
+    ));
+    let span = &design_operation(result.ir(), "Sides")["value"]["span"];
+    for side in ["start", "end"] {
+        assert_eq!(
+            span[side]["kind"],
+            "to_geometry",
+            "{:?}",
+            result.report().losses
+        );
+        assert_eq!(
+            span[side]["value"]["offset"]["kind"], "translated",
+            "{side}"
+        );
+        assert_eq!(span[side]["value"]["extend"], Value::Null, "{side}");
+    }
+    assert!(
+        !result.report().losses.iter().any(|loss| matches!(
+            loss.code.local_code(),
+            "extrude.face-extension-assumed" | "extrude.first-intersection-assumed"
+        )),
+        "{:?}",
+        result.report().losses
+    );
+    validate(result);
+}
+
+#[test]
+fn a_second_side_body_keeps_its_producer_beside_an_up_to_next_end() {
+    let result = decode(&two_sided(
+        false,
+        &[
+            json!({"parameterId":"endBound","value":"UP_TO_NEXT"}),
+            json!({"parameterId":"hasSecondDirection","value":true}),
+            json!({"parameterId":"secondDirectionBound","value":"UP_TO_BODY"}),
+            json!({"parameterId":"secondDirectionOppositeDirection","value":true}),
+            selected("secondDirectionBoundEntityBody", "body"),
+        ],
+    ));
+    let span = &design_operation(result.ir(), "Sides")["value"]["span"];
+    assert_eq!(span["end"]["kind"], "next", "{:?}", result.report().losses);
+    let pick = &span["start"]["value"]["target"]["picks"]["value"][0];
+    assert_eq!(
+        pick["target"]["value"]["within"]["value"],
+        "onshape:model:feature#Plate"
+    );
+    validate(result);
+}

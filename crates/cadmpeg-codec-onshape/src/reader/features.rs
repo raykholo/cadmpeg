@@ -817,6 +817,11 @@ pub(super) fn validate_dependencies(
             (operation, key, value(source, "endBound"))
         {
             let End::Face(face) = end else {
+                // The history replay refuses a second direction, so it names no
+                // next face for one.
+                if second_bound(source).is_some() {
+                    continue;
+                }
                 return Err("UP_TO_NEXT producer selection is missing".into());
             };
             for face in &face.ids {
@@ -863,6 +868,8 @@ pub(super) fn validate_dependencies(
                         && second_bound(source) == Some("UP_TO_SURFACE")
                     || key == "secondDirectionBoundEntityBody"
                         && second_bound(source) == Some("UP_TO_BODY")
+                    || key == "secondDirectionBoundEntityVertex"
+                        && second_bound(source) == Some("UP_TO_VERTEX")
                     || key == "startOffsetEntity"
                         && enabled(source, "startOffset")?
                         && value(source, "startOffsetBound") == Some("ENTITY")
