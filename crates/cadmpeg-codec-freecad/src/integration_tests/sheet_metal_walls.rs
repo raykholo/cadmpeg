@@ -42,7 +42,7 @@ fn recipe_with(file: &str, from: &str, to: &str) -> Vec<u8> {
     let entries = (0..archive.len())
         .map(|index| {
             let mut entry = archive.by_index(index).expect("entry");
-            let name = entry.name().to_owned();
+            let name = entry.name().expect("entry name").into_owned();
             let mut data = Vec::new();
             entry.read_to_end(&mut data).expect("entry bytes");
             if name == "Document.xml" {
