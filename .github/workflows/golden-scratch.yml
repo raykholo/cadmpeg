@@ -1,0 +1,24 @@
+name: Crate goldens (scratch)
+on:
+  push:
+    branches: ['scratch/golden-**']
+permissions:
+  contents: read
+jobs:
+  golden:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+      - name: Rewrite goldens
+        env:
+          CARGO_PROFILE_TEST_DEBUG: '0'
+          UPDATE_GOLDEN: '1'
+        run: |
+          cargo test $(sed "s,^,-p ," .golden-crate) --no-fail-fast golden || true
+          git add -A -N crates docs corpus; git diff -- crates docs corpus > golden.patch
+          git diff --stat
+      - uses: actions/upload-artifact@v4
+        with:
+          name: golden
+          path: golden.patch
