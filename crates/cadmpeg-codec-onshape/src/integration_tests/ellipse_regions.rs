@@ -165,7 +165,8 @@ pub(super) fn repeated_ellipse_region(response: &mut Value) {
     );
 }
 
-// `left` and `right` are the orders of the start and the end of that side.
+// `left` and `right` are the orders of the start and the end of that side. A vertex side is `-1`
+// at the start of the kept part and `1` at its end.
 fn cut_ellipse_region(response: &mut Value, oval: &Value, left: [u8; 2], right: [u8; 2]) {
     response["features"][0]["entities"] = json!([
         {"btType":"BTMSketchCurve-4","entityId":"oval","geometry":oval},
@@ -206,12 +207,12 @@ fn cut_ellipse_region(response: &mut Value, oval: &Value, left: [u8; 2], right: 
     };
     value["disambiguationData"][0]["entities"] = json!([
         ellipse(json!([
-            vertex("upper", left[0], 1),
-            vertex("lower", left[1], -1)
+            vertex("upper", left[0], -1),
+            vertex("lower", left[1], 1)
         ])),
         ellipse(json!([
-            vertex("lower", right[0], 1),
-            vertex("upper", right[1], -1)
+            vertex("lower", right[0], -1),
+            vertex("upper", right[1], 1)
         ])),
         line("upper", -1),
         line("lower", 1)
@@ -260,6 +261,10 @@ fn repeated_ellipse_carrier_keeps_its_curves_and_reports_unresolved() {
     let bytes = changed(repeated_ellipse_region);
     let (model, report) = read(&bytes).unwrap();
     assert_resolved_ellipse_region(&model, &report);
+    assert!(report
+        .losses()
+        .iter()
+        .any(|loss| loss.code.as_deref() == Some("onshape/sketch.region-arc-sense-assumed")));
     let region = extrude_region(&model);
     assert!(region.holes.is_empty());
     let oval_uses: Vec<&BoundaryUse> = region

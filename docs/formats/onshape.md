@@ -1989,6 +1989,15 @@ deterministic IDs deduplicate when their resolved boundary loops agree and
 refuse when they conflict. Canonical circle-angle `ORDER` crossing selection
 records `sketch.region-crossing-order-assumed`.
 
+The `INTERSECT` side tag of a vertex states which end of the directed curve the
+vertex is: `-1` the start and `1` the end. A circle or arc runs counterclockwise
+when `clockwise` is false, so the kept part runs counterclockwise from the `-1`
+vertex to the `1` vertex. The side of the boundary in the face query does not
+change this reading. Line trimming uses the two tags only to require that they
+differ. The reading of an ellipse and of a clockwise arc follows the stored
+direction of the curve in the same way and records
+`sketch.region-arc-sense-assumed` (ONSHAPE-061).
+
 A region query can name a curve that is construction geometry in the solved
 sketch, as a boundary or as a trimming partner: the curve was changed after the
 pick. Such a curve no longer cuts the sketch, so the stored boundary does not

@@ -180,6 +180,7 @@ struct FaceRegion {
     sketch: SketchId,
     region: TrimmedRegion,
     crossing_order_assumed: bool,
+    arc_sense_assumed: bool,
     boundary_inferred: bool,
     arrangement_assumed: bool,
 }
@@ -217,6 +218,7 @@ fn face_region(
     let mut outside = true;
     let mut trimmed_conic = false;
     let mut crossing_order_assumed = false;
+    let mut arc_sense_assumed = false;
     let boundaries = rows(disambiguation, "entities")?;
     let single_boundary = boundaries.len() == 1;
     let entity_work = entity_count(sketches);
@@ -326,6 +328,7 @@ fn face_region(
                 .unwrap_or(&Value::Null),
             "clockwise",
         )?;
+        arc_sense_assumed |= conic_trim.is_some() && (is_ellipse || clockwise);
         resolved.side =
             side.as_i64().ok_or("boundary side is missing")? * if clockwise { -1 } else { 1 };
         outside &= resolved.side == -1;
@@ -421,6 +424,7 @@ fn face_region(
         sketch: solved.id.clone(),
         region,
         crossing_order_assumed,
+        arc_sense_assumed,
         boundary_inferred,
         arrangement_assumed,
     })
@@ -436,6 +440,7 @@ pub(super) fn profile(queries: &[Value], inputs: &topology::Inputs<'_>) -> Mappi
     let mut regions: Vec<TrimmedRegion> = Vec::new();
     let mut resolved_picks: BTreeMap<&str, TrimmedRegion> = BTreeMap::new();
     let mut assumed_crossing_picks = Vec::new();
+    let mut assumed_sense_picks = Vec::new();
     let mut inferred_boundary_picks = Vec::new();
     let mut arrangement_picks = Vec::new();
     let mut unread_alternates = Vec::new();
@@ -499,6 +504,7 @@ pub(super) fn profile(queries: &[Value], inputs: &topology::Inputs<'_>) -> Mappi
         let FaceRegion {
             region,
             crossing_order_assumed,
+            arc_sense_assumed,
             boundary_inferred,
             arrangement_assumed,
             ..
@@ -518,6 +524,9 @@ pub(super) fn profile(queries: &[Value], inputs: &topology::Inputs<'_>) -> Mappi
         }
         if crossing_order_assumed {
             assumed_crossing_picks.push(pick.to_owned());
+        }
+        if arc_sense_assumed {
+            assumed_sense_picks.push(pick.to_owned());
         }
         if boundary_inferred {
             inferred_boundary_picks.push(pick.to_owned());
@@ -552,6 +561,7 @@ pub(super) fn profile(queries: &[Value], inputs: &topology::Inputs<'_>) -> Mappi
         }
     }
     if !assumed_crossing_picks.is_empty()
+        || !assumed_sense_picks.is_empty()
         || !inferred_boundary_picks.is_empty()
         || !unread_alternates.is_empty()
         || !empty_queries.is_empty()
@@ -588,6 +598,13 @@ pub(super) fn profile(queries: &[Value], inputs: &topology::Inputs<'_>) -> Mappi
                 &pick,
                 crate::loss::OnshapeLossCode::RegionCrossingOrderAssumed,
                 "the sketch-region intersection vertex relies on canonical circle-angle crossing order",
+            );
+        }
+        for pick in assumed_sense_picks {
+            sampling.push_coded(
+                &pick,
+                crate::loss::OnshapeLossCode::RegionArcSenseAssumed,
+                "a sketch-region boundary keeps part of an ellipse or clockwise arc; its vertex sides are read along the stored direction of the curve, as for a counterclockwise arc (ONSHAPE-061)",
             );
         }
     }
@@ -2149,9 +2166,11 @@ fn conic_interval(
             }
             _ => return Err(refused.into()),
         };
+        // A vertex side states the end of the directed curve that the vertex is: `-1` the start
+        // and `1` the end.
         let target = match side.as_i64() {
-            Some(1) => &mut start,
-            Some(-1) => &mut end,
+            Some(-1) => &mut start,
+            Some(1) => &mut end,
             _ => return Err(refused.into()),
         };
         if target.replace(parameter).is_some() {

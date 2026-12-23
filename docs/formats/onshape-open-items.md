@@ -504,3 +504,15 @@ Need: Extrude texts that hold characters with counters, separate dots, nested ou
 Conflict: A font that draws an outline inside a counter, such as a dotted zero, gives a face that the filtered query excludes and a whole-text profile includes.
 
 Note: The decoder selects the whole text when the region ids count the outer outlines of its characters (`onshape.md`, sketch-region queries), and charges `sketch.region-text-outlines-assumed`.
+
+## ONSHAPE-061 — Vertex sides on ellipses and clockwise arcs
+
+Question: Does the `INTERSECT` vertex side `1` mark the end of the kept part of an ellipse and of a clockwise arc, as it does of a counterclockwise circle?
+
+Known: On counterclockwise circles and arcs the faces of the resulting bodies show that `-1` marks the start and `1` the end (`onshape.md`, directed trimmed sketch regions). No stored state that shows a trimmed ellipse or a trimmed clockwise arc was available.
+
+Need: Extrude regions that a part of an ellipse and a part of a clockwise arc bound, each longer and shorter than half a turn, and compare the faces of the resulting bodies with the vertex sides.
+
+Conflict: The opposite reading keeps the other part of the curve and gives another profile.
+
+Note: The decoder reads the stored direction of the curve and charges `sketch.region-arc-sense-assumed`.
