@@ -80,7 +80,7 @@ impl DependencyIdentities {
     }
 }
 
-/// The parameter that names the FeatureScript version of a feature.
+/// The parameter that names the `FeatureScript` version of a feature.
 const VERSION: &str = "asVersion";
 
 /// One feature record, with its quantities evaluated in the preceding
@@ -263,7 +263,7 @@ impl<'a> Source<'a> {
         )
     }
 
-    /// The source settings of the feature: its FeatureScript version, and the
+    /// The source settings of the feature: its `FeatureScript` version, and the
     /// parameters that no design field states.
     fn settings(&self) -> NativeOptions {
         if features::is_custom(self.record) {

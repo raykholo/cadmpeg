@@ -1665,7 +1665,7 @@ fn an_unknown_control_stays_a_source_setting_of_its_feature() {
 
 #[test]
 fn an_unknown_variable_control_stays_a_native_option() {
-    let mut assignment = variable("assigned", "span", "LENGTH", "lengthValue", "7 mm");
+    let mut assignment = variable("span", "assigned", "LENGTH", "7 mm");
     rows(&mut assignment).push(json!({"parameterId":"csv","value":"a,b"}));
     let bytes = with_variables(&fixture("plate-fillet"), &[assignment], |_| {});
     let result = decode(&bytes);

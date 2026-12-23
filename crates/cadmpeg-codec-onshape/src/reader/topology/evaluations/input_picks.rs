@@ -77,10 +77,10 @@ impl Input<'_> {
                 if let Some(ExtrudeOrigin::Faces { faces, .. }) = &mut extrude.origin {
                     self.selection(faces, FACE)?;
                 }
-                self.span(extrude.span.as_mut())?;
-                self.boolean(extrude.output.boolean.as_mut())
+                self.span(&mut extrude.span)?;
+                self.boolean(&mut extrude.output.boolean)
             }
-            FeatureOperation::Revolve(revolve) => self.boolean(revolve.output.boolean.as_mut()),
+            FeatureOperation::Revolve(revolve) => self.boolean(&mut revolve.output.boolean),
             FeatureOperation::Sweep(sweep) => {
                 match &mut sweep.controls.orientation {
                     Some(SweepOrientation::Surface(faces)) => self.selection(faces, FACE)?,
@@ -89,10 +89,10 @@ impl Input<'_> {
                     }
                     _ => {}
                 }
-                self.boolean(sweep.output.boolean.as_mut())
+                self.boolean(&mut sweep.output.boolean)
             }
-            FeatureOperation::HelicalSweep(sweep) => self.boolean(sweep.output.boolean.as_mut()),
-            FeatureOperation::Loft(loft) => self.boolean(loft.output.boolean.as_mut()),
+            FeatureOperation::HelicalSweep(sweep) => self.boolean(&mut sweep.output.boolean),
+            FeatureOperation::Loft(loft) => self.boolean(&mut loft.output.boolean),
             FeatureOperation::Fillet(fillet) => {
                 for set in &mut fillet.sets {
                     self.fillet_set(set)?;
@@ -119,31 +119,29 @@ impl Input<'_> {
             }
             FeatureOperation::Thicken(thicken) => {
                 self.selection(&mut thicken.faces, FACE)?;
-                self.boolean(thicken.boolean.as_mut())
+                self.boolean(&mut thicken.boolean)
             }
             FeatureOperation::Offset(offset) => {
                 for set in &mut offset.sets {
                     self.selection(&mut set.faces, FACE)?;
                 }
                 match &mut offset.result {
-                    OffsetResult::Copy(output) => self.boolean(output.boolean.as_mut()),
+                    OffsetResult::Copy(output) => self.boolean(&mut output.boolean),
                     OffsetResult::Move {} => Ok(()),
                 }
             }
             FeatureOperation::Extend(extend) => {
                 self.selection(&mut extend.edges, EDGE)?;
-                self.boolean(
-                    extend
-                        .output
-                        .as_mut()
-                        .and_then(|output| output.boolean.as_mut()),
-                )
+                match &mut extend.output {
+                    Some(output) => self.boolean(&mut output.boolean),
+                    None => Ok(()),
+                }
             }
             FeatureOperation::Hole(hole) => {
                 if let Some(start) = &mut hole.start {
                     self.selection(start, FACE)?;
                 }
-                self.targets(hole.targets.as_mut())
+                self.targets(&mut hole.targets)
             }
             FeatureOperation::Pattern(pattern) => {
                 match &mut pattern.seeds {
@@ -184,7 +182,7 @@ impl Input<'_> {
         }
     }
 
-    fn span(&self, span: Option<&mut Span<Length>>) -> Result<(), CodecError> {
+    fn span(&self, span: &mut Option<Span<Length>>) -> Result<(), CodecError> {
         let limits = match span {
             Some(Span::Between { start, end }) => [Some(start), Some(end)],
             Some(Span::Symmetric { limit, .. }) => [limit.as_mut(), None],
@@ -267,14 +265,14 @@ impl Input<'_> {
         }
     }
 
-    fn boolean(&self, boolean: Option<&mut Boolean>) -> Result<(), CodecError> {
+    fn boolean(&self, boolean: &mut Option<Boolean>) -> Result<(), CodecError> {
         match boolean {
-            Some(Boolean::Apply { targets, .. }) => self.targets(targets.as_mut()),
+            Some(Boolean::Apply { targets, .. }) => self.targets(targets),
             _ => Ok(()),
         }
     }
 
-    fn targets(&self, targets: Option<&mut Targets>) -> Result<(), CodecError> {
+    fn targets(&self, targets: &mut Option<Targets>) -> Result<(), CodecError> {
         match targets {
             Some(Targets::Selected(bodies)) => self.selection(bodies, BODY),
             _ => Ok(()),
