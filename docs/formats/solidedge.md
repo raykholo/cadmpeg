@@ -721,17 +721,38 @@ does not read and keeps the others with the extent offsets of the full run (§6)
 `feature.extent-unread`. A run without a profile that reads leaves the feature
 unresolved.
 
-The profiles of a run are assumed to bound one set of regions, with
-`feature.profile-combination-assumed` (DR-1283). Their loops nest alternately:
-a profile that lies completely inside another profile bounds holes in it.
-Chains of several profiles that close only together bound one region and count
-as one profile here. In these two cases the decoder states one sketch. It has
+The profiles of a run bound one set of regions together. A sketch with several
+closed loops stores one profile for each loop, also when the loops nest or
+cross. The order of the profiles in the run does not change the regions. A
+feature with function `JMCutoutFunction` combines its profiles as follows, when
+each profile is one closed loop of lines, arcs and circles and all profiles lie
+on one plane:
+
+- Loops that nest alternate. The cutout removes the area inside the outer loop,
+  keeps the area inside the second loop as an island, and removes the area
+  inside a third loop in that island.
+- The cutout removes the area of each loop that lies beside the others.
+- Two loops that cross at two points remove the union of their areas. The common
+  area counts one time.
+
+The decoder applies the same rules to all other runs and charges
+`feature.profile-combination-assumed` (DR-1283). These are the runs of a
+protrusion or a sheet-metal cutout, of a profile that is not one closed loop, of
+more than three nested levels, of profiles on different planes, of loops that
+touch, of loops that cross at more than two points, of three or more profiles
+of which two cross, and of a profile with a spline or an ellipse.
+
+Chains of several profiles that close only together are assumed to bound one
+region and count as one profile here. When a profile lies completely inside
+another profile, or chains close only together, the decoder states one sketch. It has
 the identifier and the frame of the first profile and holds the curves of all
 profiles in that frame. Its native option `solidedge:combined-profiles` lists
 the profile identifiers in stored order. A native option of profile `k` of the
 run, for `k` from 2, has `-k` after its name.
 
-The decoder states one sketch for each profile in all other cases:
+The decoder states one sketch for each profile in all other cases. One extrusion
+then names all these sketches, and its regions can overlap. A cutout removes
+their union, so an overlap is not removed two times. The cases are:
 
 - No profile lies inside another profile, and each profile closes alone.
 - A profile is partly inside another profile: one of its loops is inside a

@@ -1258,14 +1258,17 @@ pub(crate) fn project(
                         format!("feature object {object_id:#x}: the key point limit uses the topology proxy identifier as a native vertex pick; its portable persistent topology reference is not resolved")
                     ));
                 }
+                let settled = combined::settled(ir, function, profiles.len(), &sketches);
                 if let (Some(combined), FeatureOperation::Extrude(extrude)) =
                     (&combined, &mut operation)
                 {
                     extrude.profile = profile_selection(&combined.sketch)?;
-                    losses.push(SolidEdgeLossCode::FeatureProfileCombinationAssumed.note(
-                        format!("feature object {object_id:#x}: the curves of {} consecutive profiles are assumed to bound one region set, where a profile completely inside another profile bounds holes; one sketch states the curves", profiles.len())
-                    ));
-                } else if sketches.len() > 1 {
+                    if !settled {
+                        losses.push(SolidEdgeLossCode::FeatureProfileCombinationAssumed.note(
+                            format!("feature object {object_id:#x}: the curves of {} consecutive profiles are assumed to bound one region set, where a profile completely inside another profile bounds holes; one sketch states the curves", profiles.len())
+                        ));
+                    }
+                } else if sketches.len() > 1 && !settled {
                     losses.push(SolidEdgeLossCode::FeatureProfileCombinationAssumed.note(
                         format!("feature object {object_id:#x}: consecutive profiles are assumed to form one combined region set")
                     ));

@@ -353,9 +353,20 @@ fields. Use separate views with repeated geometry to compare ownership routes.
 
 **Question.** How does a protrusion or cutout combine consecutive profiles and the loops within each profile?
 
-**Known.** A protrusion or cutout stores profile identifiers at name-end + 72 + 20·`k` for `k` from zero through `n` − 1. The run ends at the first identifier that does not name a profile object. The extent-kind, side, profile-side and depth references move by 20·(`n` − 1) from their single-profile positions. The decoder reads the run as one combined region set and charges `feature.profile-combination-assumed`. It assumes that a profile completely inside another profile bounds holes in it and that chains can close across profiles, and states these profiles as one sketch (§5.3). CADIR v11 states all other profiles as distinct sketch picks in one extrusion operation. The decoder does not decide the nesting of a profile with a spline, of profiles that cross or touch, of a profile that is partly inside another, or of profiles on different planes. A profile of the run that does not read is left out, with the feature members unstated and `feature.extent-unread`. A repeated profile or an unresolved required slot leaves the operation unresolved with `feature.extent-unread`.
+**Known.** A protrusion or cutout stores profile identifiers at name-end + 72 + 20·`k` for `k` from zero through `n` − 1. The run ends at the first identifier that does not name a profile object. The extent-kind, side, profile-side and depth references move by 20·(`n` − 1) from their single-profile positions. Section 5.3 states the settled rule for a cutout with function `JMCutoutFunction`: up to three nested loops alternate, loops side by side are each removed, and two loops that cross at two points remove their union. A sketch with several closed loops stores one profile for each loop, and the order of the profiles does not matter. The decoder applies the same rule to each other run and charges `feature.profile-combination-assumed`. No save establishes the rule for these runs:
 
-**Need.** Save one feature with one closed profile, then with two disconnected closed profiles. Save separate copies with only the depth changed and with only one profile changed. Save one sketch with two loops. Save two nested profiles, two profiles whose chains close only together, and two profiles that cross. Reopen each save, compare the profile references and shifted parameter slots, and compare the native and STEP regions to establish the combination and loop rules.
+- a protrusion or a sheet-metal cutout with more than one profile
+- three or more profiles of which two cross, and two profiles that cross at more than two points
+- a profile that is partly inside another, and any other profile with more than one loop
+- profiles that touch or share a part of a curve
+- chains that close only together with another profile
+- more than three nested levels
+- a profile with a spline or an ellipse
+- profiles on different planes
+
+The decoder states nested profiles, and chains that close only together, as one sketch. CADIR v11 states all other profiles as distinct sketch picks in one extrusion operation. The decoder does not decide the nesting of a profile with a spline, of profiles that cross or touch, of a profile that is partly inside another, or of profiles on different planes. A profile of the run that does not read is left out, with the feature members unstated and `feature.extent-unread`. A repeated profile or an unresolved required slot leaves the operation unresolved with `feature.extent-unread`.
+
+**Need.** Save one protrusion and one sheet-metal cutout, each with two nested profiles, with two profiles side by side and with two profiles that cross. Save one cutout for each other run in the list: three profiles that cross, two profiles that cross at four points, two profiles that touch at one point, two profiles that share a part of one side, two open profiles whose chains close only together, four nested profiles, two nested profiles of which one is a spline, two profiles on parallel planes, and one profile with two loops of which one is inside another profile. Reopen each save, and compare the profile references and the removed or added volume with the volume of each possible rule.
 
 ### DR-1286. Result of an assembly feature
 

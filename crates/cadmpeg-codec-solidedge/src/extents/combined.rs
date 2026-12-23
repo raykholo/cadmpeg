@@ -12,7 +12,7 @@ use cadmpeg_ir::design::ops::sketch::{
     EntityDefinition, Planar, PlanarCurve, Sketch, SketchEntity,
 };
 use cadmpeg_ir::design::options::{NativeOption, NativeOptions};
-use cadmpeg_ir::design::regions::Arrangement;
+use cadmpeg_ir::design::regions::{Arrangement, Face};
 use cadmpeg_ir::document::CadIr;
 use cadmpeg_ir::math::{Point2, Vector3};
 use cadmpeg_ir::scalar::{Angle, PositiveLength};
@@ -27,6 +27,10 @@ const EPS_PARALLEL_SINE: f64 = 1e-9;
 /// Largest distance, in millimetres, of a frame origin from the plane of
 /// another frame on one plane.
 const EPS_COPLANAR_MM: f64 = 1e-5;
+/// The function whose combination rule §5.3 settles.
+const SETTLED_FUNCTION: &str = "JMCutoutFunction";
+/// Most nested loops of a run for which §5.3 settles the combination rule.
+const SETTLED_LEVELS: usize = 3;
 
 /// One sketch that holds the curves of all profiles of a feature.
 pub(super) struct Combined {
@@ -69,6 +73,45 @@ pub(super) fn read(
         })
         .collect::<Option<Vec<_>>>()?;
     let sketch = sketches.first()?;
+    let (entities, profile_of) = curves(ir, sketches)?;
+    if !bound_together(&entities, sketch, &profile_of, profiles.len()) {
+        return None;
+    }
+    Some(Combined {
+        sketch: sketch.clone(),
+        others: sketches.iter().skip(1).cloned().collect(),
+        entities: entities
+            .into_iter()
+            .map(|entity| (entity.id.clone(), entity))
+            .collect(),
+        native_options: native_options(profiles, &records)?,
+    })
+}
+
+/// Whether §5.3 settles how the profiles of a feature with `function`
+/// combine. `sketches` are the sketches of all `stored` profiles of the run.
+pub(super) fn settled(ir: &CadIr, function: &str, stored: usize, sketches: &[SketchId]) -> bool {
+    if function != SETTLED_FUNCTION || sketches.len() < 2 || sketches.len() != stored {
+        return false;
+    }
+    let (Some(sketch), Some((entities, profile_of))) = (sketches.first(), curves(ir, sketches))
+    else {
+        return false;
+    };
+    match loops(&entities, sketch, &profile_of) {
+        Some(loops) => one_loop_each(&loops, stored) && levels(&loops) <= SETTLED_LEVELS,
+        None => stored == 2 && two_that_cross(&entities, sketch, &profile_of),
+    }
+}
+
+/// The curves of `sketches` in the frame of the first sketch, and the position
+/// of the profile that holds each curve. `None` where the sketches do not lie
+/// on one plane or a curve decides no region.
+fn curves(
+    ir: &CadIr,
+    sketches: &[SketchId],
+) -> Option<(Vec<SketchEntity<Planar>>, BTreeMap<SketchEntityId, usize>)> {
+    let sketch = sketches.first()?;
     let base = sketch_frame(ir, sketch)?;
     let mut entities = Vec::new();
     let mut profile_of = BTreeMap::new();
@@ -94,18 +137,7 @@ pub(super) fn read(
             });
         }
     }
-    if !bound_together(&entities, sketch, &profile_of, profiles.len()) {
-        return None;
-    }
-    Some(Combined {
-        sketch: sketch.clone(),
-        others: sketches.iter().skip(1).cloned().collect(),
-        entities: entities
-            .into_iter()
-            .map(|entity| (entity.id.clone(), entity))
-            .collect(),
-        native_options: native_options(profiles, &records)?,
-    })
+    Some((entities, profile_of))
 }
 
 impl Combined {
@@ -282,6 +314,103 @@ fn bound_together(
             .all(|((own, _), contained)| count.get(own) == Some(contained))
 }
 
+/// Whether each of `profiles` profiles closes exactly one loop alone.
+fn one_loop_each(loops: &[Loop], profiles: usize) -> bool {
+    let mut closed = BTreeSet::new();
+    loops
+        .iter()
+        .filter(|entry| !entry.profiles.is_empty())
+        .all(|entry| entry.profiles.len() == 1 && closed.insert(&entry.profiles))
+        && closed.len() == profiles
+}
+
+/// The largest number of loops of the run that lie one inside the other.
+fn levels(loops: &[Loop]) -> usize {
+    loops
+        .iter()
+        .map(|entry| {
+            std::iter::successors(Some(entry), |at| at.parent.map(|parent| &loops[parent]))
+                .filter(|at| !at.profiles.is_empty())
+                .count()
+        })
+        .max()
+        .unwrap_or(0)
+}
+
+/// Whether two profiles close one loop each and the loops cross at two points
+/// and meet nowhere else.
+fn two_that_cross(
+    entities: &[SketchEntity<Planar>],
+    sketch: &SketchId,
+    profile_of: &BTreeMap<SketchEntityId, usize>,
+) -> bool {
+    let closes_alone = |profile: usize| {
+        let own = entities
+            .iter()
+            .filter(|entity| profile_of.get(&entity.id) == Some(&profile))
+            .cloned()
+            .collect::<Vec<_>>();
+        loops(&own, sketch, profile_of).is_some_and(|loops| one_loop_each(&loops, 1))
+    };
+    if !closes_alone(0) || !closes_alone(1) {
+        return false;
+    }
+    let Some((faces, _)) = surrounded_faces(entities, sketch) else {
+        return false;
+    };
+    // The faces on the two sides of each piece of a curve.
+    let mut sides = BTreeMap::<(&SketchEntityId, u32), Vec<usize>>::new();
+    let mut around = None;
+    for (index, face) in faces.iter().enumerate() {
+        if face.pinched || !face.open.is_empty() {
+            return false;
+        }
+        for part in face.outer.iter().chain(face.holes.iter().flatten()) {
+            if part.doubled {
+                return false;
+            }
+            if profile_of.contains_key(&part.entity) {
+                let piece = part.fragment.as_ref().map_or(0, |fragment| fragment.index);
+                sides.entry((&part.entity, piece)).or_default().push(index);
+            } else {
+                around = Some(index);
+            }
+        }
+    }
+    let Some(around) = around else {
+        return false;
+    };
+    // Which of the two loops hold each face. A curve of a loop separates a
+    // face inside the loop from a face outside it.
+    let mut held = vec![None; faces.len()];
+    held[around] = Some([false; 2]);
+    let mut pending = vec![(around, [false; 2])];
+    while let Some((at, here)) = pending.pop() {
+        for ((entity, _), pair) in &sides {
+            let (Some(profile), &[left, right]) = (profile_of.get(*entity), pair.as_slice()) else {
+                return false;
+            };
+            let other = if at == left {
+                right
+            } else if at == right {
+                left
+            } else {
+                continue;
+            };
+            if held[other].is_none() {
+                let mut there = here;
+                there[*profile] = !there[*profile];
+                held[other] = Some(there);
+                pending.push((other, there));
+            }
+        }
+    }
+    // Two loops that meet at `n` points make `n` + 2 faces. One face of each
+    // kind thus means two meeting points, and a crossing at both.
+    held.sort_unstable();
+    held == [[false, false], [false, true], [true, false], [true, true]].map(Some)
+}
+
 /// The loops that the curves close into. `None` where curves cross or touch,
 /// or a curve closes no loop.
 fn loops(
@@ -289,21 +418,7 @@ fn loops(
     sketch: &SketchId,
     profile_of: &BTreeMap<SketchEntityId, usize>,
 ) -> Option<Vec<Loop>> {
-    // With a circle around the run, loops that touch from outside are a
-    // pinched hole of its face.
-    let mut curves = entities
-        .iter()
-        .filter(|entity| {
-            !matches!(
-                entity.definition,
-                EntityDefinition::Free(PlanarCurve::Point(_))
-            )
-        })
-        .cloned()
-        .collect::<Vec<_>>();
-    curves.push(surrounding(&curves)?);
-    let arrangement = Arrangement::new(&curves, sketch).ok()?;
-    let faces = arrangement.faces().ok()?.faces();
+    let (faces, curves) = surrounded_faces(entities, sketch)?;
     let mut loop_of = BTreeMap::new();
     let mut loops = Vec::new();
     for (index, face) in faces.iter().enumerate() {
@@ -325,7 +440,7 @@ fn loops(
             parent: None,
         });
     }
-    if loop_of.len() != curves.len() {
+    if loop_of.len() != curves {
         return None;
     }
     for (index, face) in faces.iter().enumerate() {
@@ -334,6 +449,29 @@ fn loops(
         }
     }
     Some(loops)
+}
+
+/// The faces of `entities` inside a circle around them, and the number of
+/// curves with that circle. The circle makes loops that touch from outside a
+/// pinched hole of its face.
+fn surrounded_faces(
+    entities: &[SketchEntity<Planar>],
+    sketch: &SketchId,
+) -> Option<(Vec<Face>, usize)> {
+    let mut curves = entities
+        .iter()
+        .filter(|entity| {
+            !matches!(
+                entity.definition,
+                EntityDefinition::Free(PlanarCurve::Point(_))
+            )
+        })
+        .cloned()
+        .collect::<Vec<_>>();
+    curves.push(surrounding(&curves)?);
+    let arrangement = Arrangement::new(&curves, sketch).ok()?;
+    let faces = arrangement.faces().ok()?.faces().to_vec();
+    Some((faces, curves.len()))
 }
 
 /// A circle about the sketch origin that no curve of `curves` reaches.
