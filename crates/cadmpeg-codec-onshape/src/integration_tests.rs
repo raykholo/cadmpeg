@@ -15,6 +15,7 @@ mod ellipse_regions;
 mod extrude_start_edge;
 mod face_frames;
 mod face_sketch;
+mod limit_targets;
 mod loft;
 mod mate_limits;
 mod member_isolation;
