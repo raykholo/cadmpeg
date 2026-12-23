@@ -5191,6 +5191,13 @@ faces at its ends, and the pairs of ends must differ. The setbacks of a chamfer
 that states no distance are taken from the body as below. That size is an
 assumption, and `feature.blend-edge-inferred` then marks the size only.
 
+In `corpus/nist-pmi/creo/nist_ctc_01_asme1_rd_cr10030.prt.5` the labelled
+`contours` array stands in the row of feature 2233. The rounds 857, 1042, 1216
+and 2282 took 7, 4, 16 and 6 edges, and the chamfer 2456 took 6, one for each
+face they made. Faces 626 and 633 have two taken edges, 1196 and 1197, which end
+on faces 254 and 260 and on faces 226 and 280. Faces 626 and 637 have two, 1198
+and 1199, which end on faces 226 and 230 and on faces 250 and 254.
+
 A face with several regions in the finished body has one face record for each
 region. All of them are one face in these comparisons.
 

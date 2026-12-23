@@ -4,6 +4,7 @@
 mod blend_steps;
 mod extrude_steps;
 mod general_tolerance;
+mod nist_blends;
 mod nist_sections;
 mod pmi;
 
@@ -72,6 +73,7 @@ fn nist_ctc_01_brep_agrees_with_its_step_twin() {
     nist_ctc_01_extrusions_reach_their_cap_planes(result.ir());
     nist_sections::nist_ctc_01_extrusions_reach_their_cap_planes(result.ir());
     nist_sections::nist_ctc_01_nameless_sections_state_their_frames(result.ir());
+    nist_blends::nist_ctc_01_blends_name_the_edges_they_round(&result);
     pmi::nist_ctc_01_transfers_geometric_tolerance_types_and_magnitudes(result.ir());
     nist_ctc_01_definition_states_its_general_tolerance(result.ir());
 }
