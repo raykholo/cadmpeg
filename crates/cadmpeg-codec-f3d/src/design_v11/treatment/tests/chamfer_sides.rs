@@ -2,14 +2,21 @@
 
 use super::*;
 
+/// What the records show of the treated edge.
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum EdgeShape {
+    Plain,
+    Rim,
+    Other,
+}
+
 /// The edge selection of the one set of a Chamfer.
 #[derive(Clone, Copy, Debug)]
 struct Treated {
     /// The edge slots that the set treats: the member alone, or with the edges
     /// of its tangent chain.
     slots: &'static [i64],
-    plain_edge: bool,
-    rim_edge: bool,
+    edge: EdgeShape,
     face_group: bool,
     /// Whether the selection assumes what the records do not show.
     inferred: bool,
@@ -20,8 +27,7 @@ struct Treated {
 
 const ONE: Treated = Treated {
     slots: &[7],
-    plain_edge: true,
-    rim_edge: false,
+    edge: EdgeShape::Plain,
     face_group: false,
     inferred: false,
     state: 4,
@@ -59,8 +65,8 @@ fn sided(treated: Treated, spec: &Value, roles: [&str; 2]) -> Stated {
     let interior = |x| FinitePoint3::new(Point3::new(x, 0.0, 0.0)).unwrap();
     let mut edges = vec![edge_at(7, interior(7.0)), edge_at(8, interior(8.0))];
     for edge in &mut edges {
-        edge.plain_edge = treated.plain_edge;
-        edge.rim_edge = treated.rim_edge;
+        edge.plain_edge = treated.edge == EdgeShape::Plain;
+        edge.rim_edge = treated.edge == EdgeShape::Rim;
     }
     scope.input_states = vec![state(treated.state, edges)];
     let mut edges = group(0, 100, &[101], EDGES);
@@ -106,7 +112,7 @@ fn the_reference_side_of_one_plain_edge_is_no_assumption() {
         ),
         (
             Treated {
-                plain_edge: false,
+                edge: EdgeShape::Other,
                 ..ONE
             },
             true,
@@ -207,8 +213,7 @@ fn the_reference_side_of_an_edge_that_is_not_shown_is_an_assumption() {
 #[test]
 fn a_rim_shows_the_side_of_two_distances_and_not_of_an_angle() {
     let rim = Treated {
-        plain_edge: false,
-        rim_edge: true,
+        edge: EdgeShape::Rim,
         ..ONE
     };
     let distances = sided(rim, &two_distances(), DISTANCES);
