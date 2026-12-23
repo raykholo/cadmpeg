@@ -517,11 +517,15 @@ fn intersection_points(
     mut points: Vec<Point2>,
     eps_cut: f64,
 ) -> Option<Vec<Point2>> {
-    for (_, curve, _) in curves {
-        if let Some(ends) = curve.endpoints() {
-            points.extend(ends);
-        }
-    }
+    let ends = curves
+        .iter()
+        .filter_map(|(_, curve, _)| curve.endpoints())
+        .flatten()
+        .collect::<Vec<_>>();
+    // A node within the cut tolerance of a curve end is that end. The curves
+    // that meet there must be cut at one point.
+    points.retain(|node| ends.iter().all(|end| point_distance(*node, *end) > eps_cut));
+    points.extend(ends);
     for (_, curve, _) in curves {
         if let TrimmedCurve::Circle { center, radius } = curve {
             let angles = super::arrangement_circle_angles(

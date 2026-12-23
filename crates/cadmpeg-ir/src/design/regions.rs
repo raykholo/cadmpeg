@@ -1190,11 +1190,24 @@ impl Arrangement {
                 }
                 continue;
             }
+            // A crossing within the cut tolerance of an end that this curve
+            // holds is that end, which `touches` gives.
+            let held_ends = other
+                .ends()
+                .into_iter()
+                .flatten()
+                .filter(|end| curve.parameter(*end).is_some())
+                .collect::<Vec<_>>();
             let crossings = curve
                 .carrier_points(*other)
                 .into_iter()
                 .flatten()
-                .filter(|point| other.parameter(*point).is_some());
+                .filter(|point| {
+                    other.parameter(*point).is_some()
+                        && held_ends
+                            .iter()
+                            .all(|end| distance(*end, *point) > EPS_CUT_MM)
+                });
             let touches = other.ends().into_iter().flatten();
             for point in crossings.chain(touches) {
                 let Some(parameter) = curve.parameter(point) else {

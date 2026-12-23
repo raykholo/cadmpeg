@@ -1171,3 +1171,32 @@ fn an_elliptical_arc_and_a_line_cut_each_other_and_refuse_unsupported_pairs() {
     let arr_en = arrange(&ellipse_nurbs);
     assert_eq!(arr_en.cuts(0).unwrap_err(), UNREAD_CURVE);
 }
+
+#[test]
+fn a_line_that_leaves_a_circle_at_its_end_cuts_the_circle_at_that_end() {
+    // The line starts at the top of the circle and rises less than the cut
+    // tolerance over its length, so its carrier gives the touching point beside
+    // the line end.
+    let arrangement = arrange(&[
+        line("top", (0.0, 2.0), (-6.0, 2.000_008)),
+        line("bottom", (-6.0, -2.0), (0.0, -2.0)),
+        circle("round", (0.0, 0.0), 2.0),
+    ]);
+    assert_cuts(
+        arrangement.cuts(2).expect("cuts"),
+        &[FRAC_PI_2, 3.0 * FRAC_PI_2],
+    );
+}
+
+#[test]
+fn a_line_that_passes_a_circle_cuts_it_where_they_touch() {
+    let arrangement = arrange(&[
+        line("top", (1.0, 2.0), (-6.0, 2.0)),
+        line("bottom", (-6.0, -2.0), (0.0, -2.0)),
+        circle("round", (0.0, 0.0), 2.0),
+    ]);
+    assert_cuts(
+        arrangement.cuts(2).expect("cuts"),
+        &[FRAC_PI_2, 3.0 * FRAC_PI_2],
+    );
+}
