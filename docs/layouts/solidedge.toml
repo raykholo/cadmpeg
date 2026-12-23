@@ -422,6 +422,31 @@ source = "spec"
 anchor = "The `u32` at object offset 12 of a `CLSID_JMGroup` object is its suppressed\nstate."
 
 [[record]]
+name = "construction_object"
+kind = "byte"
+parsed_by = "crates/cadmpeg-codec-solidedge/src/features.rs"
+section = "4.3"
+anchor = "The `u32` at object offset 12 of a `CLSID_JMConstruction` object is its state\nword."
+size = 16
+
+[[record.gap]]
+offset = 0
+size = 8
+note = "The object frame (§3.1)."
+
+[[record.gap]]
+offset = 8
+size = 4
+note = "§4.3 states no field before the state word."
+
+[[record.field]]
+name = "state"
+offset = 12
+type = "u32"
+source = "spec"
+anchor = "The `u32` at object offset 12 of a `CLSID_JMConstruction` object is its state\nword."
+
+[[record]]
 name = "folder_object"
 kind = "byte"
 parsed_by = "crates/cadmpeg-codec-solidedge/src/features.rs"

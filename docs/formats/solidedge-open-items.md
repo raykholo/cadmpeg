@@ -555,3 +555,11 @@ with a draft angle. Save an intersection curve between selected faces of two
 surfaces in place of all their faces, and one whose intersection has two
 separate runs. Sweep a protrusion along one run and along part of a run.
 Compare the slots, the proxy records and the construction bodies.
+
+### DR-4591. Suppressed state of sketches, reference planes and assembly copies
+
+**Question.** Which field states that a listed sketch, a listed reference plane or an assembly copy is suppressed, if these objects have such a state?
+
+**Known.** §4.2 and §4.3 state the suppressed state of a part function, a construction object, and a mirror or pattern group. A listed `CLSID_JProfile` object stores a zero `u32` at offset 8 and a `u32` at offset 12 whose low 16 bits are `0x0100`; its next byte takes different values in active sketches. A listed `ReferencePlaneObject` stores `2` or `3` in the `u32` at offset 8. A `CLSID_JAssemblyCopyFeature` object has no known state field: the `u32` at offset 12 is its name count (§9.16). A listed sketch and a listed reference plane change no body. An assembly copy adds occurrences or bodies, so its state changes the shape of the assembly.
+
+**Need.** Save a part with a sketch and a reference plane that no feature uses. Then save a copy with only the sketch suppressed and a copy with only the plane suppressed, when the application permits it. Save an assembly with one mirror copy, then a copy with only that mirror copy suppressed. Compare the listed objects, the navigator entries and the assembly copy object. Save a part with one construction curve of each kind active, then suppressed, and compare the state word with §4.3.

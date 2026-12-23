@@ -260,6 +260,63 @@ fn full_decode_states_group_suppression_from_the_group_state_word() {
         .any(|code| code == "feature.suppression-unread"));
 }
 
+/// The text of the one suppression loss of a document of `features`.
+fn suppression_note(features: &[test_support::Feature<'_>]) -> Option<String> {
+    let result = decode(test_support::feature_document(features));
+    let mut notes = result
+        .report()
+        .losses
+        .iter()
+        .filter(|loss| loss.code.local_code() == "feature.suppression-unread")
+        .map(|loss| loss.message.clone());
+    let note = notes.next();
+    assert_eq!(notes.next(), None);
+    note
+}
+
+#[test]
+fn full_decode_states_suppression_from_the_construction_state_word() {
+    use test_support::Feature;
+
+    let features = [
+        Feature::PartState("JMProtrusionFunction", 0x00),
+        Feature::ConstructionState("JMOffsetSurfaceAssocFunc", 0x0500_1250),
+        Feature::ConstructionState("JMOffsetSurfaceAssocFunc", 0x0500_1200),
+    ];
+    let result = decode(test_support::feature_document(&features));
+    let (_, suppressed) = timeline_of(&result);
+    assert_eq!(suppressed, vec![Some(false), Some(true), Some(false)]);
+    assert_eq!(suppression_note(&features), None);
+}
+
+#[test]
+fn full_decode_names_each_kind_whose_suppression_is_unread() {
+    use test_support::Feature;
+
+    let references = [
+        Feature::PartState("JMProtrusionFunction", 0x00),
+        Feature::Other("CLSID_JProfile"),
+        Feature::Other("ReferencePlaneObject"),
+        Feature::Other("CLSID_JProfile"),
+    ];
+    assert_eq!(
+        suppression_note(&references).as_deref(),
+        Some(
+            "the suppressed state of 3 feature(s) is not read: 2 CLSID_JProfile, \
+             1 ReferencePlaneObject; a sketch or a reference plane changes no body"
+        )
+    );
+    let with_group = [
+        Feature::PartState("JMProtrusionFunction", 0x00),
+        Feature::Other("CLSID_JProfile"),
+        Feature::Group,
+    ];
+    assert_eq!(
+        suppression_note(&with_group).as_deref(),
+        Some("the suppressed state of 2 feature(s) is not read: 1 CLSID_JMGroup, 1 CLSID_JProfile")
+    );
+}
+
 #[test]
 fn full_decode_names_a_folder_from_the_names_stream() {
     use cadmpeg_ir::design::container::Container;

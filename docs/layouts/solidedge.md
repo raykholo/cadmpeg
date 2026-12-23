@@ -180,6 +180,22 @@ Unstated regions:
 - `0..8` (8 B): The object frame (§3.1).
 - `8..12` (4 B): §4.3 states no field before the suppressed state.
 
+## `construction_object`
+
+Spec §4.3 · layout: byte offsets · size: 16 B
+
+Parsed by:
+- `crates/cadmpeg-codec-solidedge/src/features.rs`
+
+| Offset | Size | Field | Type | Endian | Src | Meaning |
+| -----: | ---: | ----- | ---- | ------ | --- | ------- |
+| 12 | 4 | `state` | `u32` | little | spec | The `u32` at object offset 12 of a `CLSID_JMConstruction` object is its state word. |
+
+Unstated regions:
+
+- `0..8` (8 B): The object frame (§3.1).
+- `8..12` (4 B): §4.3 states no field before the state word.
+
 ## `folder_object`
 
 Spec §4.3 · layout: byte offsets · size: 12 B

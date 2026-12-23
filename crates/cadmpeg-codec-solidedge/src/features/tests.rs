@@ -321,6 +321,24 @@ fn part_state_bit_0x10_states_suppression() {
 }
 
 #[test]
+fn construction_state_bit_0x10_at_object_offset_12_states_suppression() {
+    let states = [
+        (0x0500_1200, false),
+        (0x0500_1202, false),
+        (0x0500_1250, true),
+        (0x0000_0040, false),
+        (0x0000_0010, true),
+    ];
+    for (state, suppressed) in states {
+        let listed = listed_of(&[Feature::ConstructionState(
+            "JMOffsetSurfaceAssocFunc",
+            state,
+        )]);
+        assert_eq!(listed[0].suppressed, Some(suppressed), "{state:#x}");
+    }
+}
+
+#[test]
 fn group_states_no_suppression() {
     assert_eq!(listed_of(&[Feature::Group])[0].suppressed, None);
 }

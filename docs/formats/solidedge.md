@@ -507,6 +507,19 @@ The `u32` at object offset 12 of a `CLSID_JMGroup` object is its suppressed
 state. The value `1` states that the feature is suppressed and the value `0`
 states that it is not.
 
+The `u32` at object offset 12 of a `CLSID_JMConstruction` object is its state
+word. Bit `0x10` set states that the feature is suppressed, as in the state word
+of a `CLSID_JMPart` object (§4.2). The low 16 bits of the state word of an offset
+surface are `0x1200` or `0x1202` while it is active and `0x1250` while it is
+suppressed. The object stays in the navigator while it is suppressed.
+
+A folder has no suppressed state of its own; each member states its own state.
+The suppressed state of a listed `CLSID_JProfile` or `ReferencePlaneObject` object
+is not read. These objects are sketches and reference planes and change no body.
+The decoder states no suppressed state for them and charges
+`feature.suppression-unread`, which names each kind that stays unread. See
+DR-4591.
+
 The last-feature identifier of the navigator (§4.1) is the rollback
 position. The features up to and including that feature are built. The
 listed features after it are rolled back. When the identifier is the last

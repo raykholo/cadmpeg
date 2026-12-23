@@ -28,7 +28,8 @@ use cadmpeg_ir::report::loss::LossNote;
 
 use crate::construction_features::{EXTRUDE_FUNCTION, INTERSECTION_FUNCTION};
 use crate::layout::{
-    folder_object, function_object, group_feature_object, navigator_prefix, part_owner_bodies,
+    construction_object, folder_object, function_object, group_feature_object, navigator_prefix,
+    part_owner_bodies,
 };
 use crate::loss::SolidEdgeLossCode;
 use crate::parts_lite::DesignEntries;
@@ -103,7 +104,8 @@ pub(crate) struct Listed {
     pub(crate) suppressed: Option<bool>,
 }
 
-/// The state-word bit of a part function that states it suppressed (§4.3).
+/// The state-word bit of a part function or a construction object that states
+/// it suppressed (§4.2).
 const SUPPRESSED_BIT: u32 = 0x10;
 /// The stream that names the feature-tree items (§4.3).
 const NAMES_STREAM: &str = "PartsLiteData";
@@ -817,6 +819,8 @@ fn listed(cluster: &Cluster<'_>, types: &TypeTable, entries: &[u32]) -> Option<V
         let suppressed = match class {
             PART_CLASS => View::u32_le_at(object.bytes, function_object::STATE)
                 .map(|state| state & SUPPRESSED_BIT != 0),
+            CONSTRUCTION_CLASS => View::u32_le_at(object.bytes, construction_object::STATE)
+                .map(|state| state & SUPPRESSED_BIT != 0),
             GROUP_CLASS => View::u32_le_at(object.bytes, group_feature_object::SUPPRESSED)
                 .and_then(|state| match state {
                     0 => Some(false),
@@ -1009,6 +1013,44 @@ fn folder_run(members: &[u32], index: &BTreeMap<u32, u32>, name: Option<String>)
     })
 }
 
+/// Whether an object of this kind is a sketch or a reference plane, which
+/// changes no body.
+pub(crate) fn is_reference(kind: &Kind) -> bool {
+    matches!(kind, Kind::Other(class)
+        if matches!(class.as_str(), "CLSID_JProfile" | "ReferencePlaneObject"))
+}
+
+/// The text of the suppression loss: the number of features of each kind in
+/// `unread`, and whether one of them can change a body.
+fn suppression_unread(unread: &[&Kind]) -> String {
+    let mut counts = BTreeMap::<&str, usize>::new();
+    for kind in unread {
+        let name: &str = match kind {
+            Kind::Function(Some(name)) | Kind::Construction(Some(name)) | Kind::Other(name) => name,
+            Kind::Function(None) => PART_CLASS,
+            Kind::Construction(None) => CONSTRUCTION_CLASS,
+            Kind::Group => GROUP_CLASS,
+            Kind::Folder(_) => FOLDER_CLASS,
+            Kind::Unreadable => "unreadable object",
+        };
+        *counts.entry(name).or_default() += 1;
+    }
+    let kinds = counts
+        .iter()
+        .map(|(name, count)| format!("{count} {name}"))
+        .collect::<Vec<_>>()
+        .join(", ");
+    let effect = if unread.iter().all(|kind| is_reference(kind)) {
+        "; a sketch or a reference plane changes no body"
+    } else {
+        ""
+    };
+    format!(
+        "the suppressed state of {} feature(s) is not read: {kinds}{effect}",
+        unread.len()
+    )
+}
+
 /// The features of `listed` in order, the folders over them, and a loss for
 /// each kind no family covers, each folder that does not state a run of
 /// features and each feature with no readable suppression state.
@@ -1020,7 +1062,7 @@ fn timeline(
     let mut features = Vec::new();
     let mut objects = Vec::new();
     let mut index = BTreeMap::new();
-    let mut unread_state = 0_usize;
+    let mut unread_states = Vec::new();
     for entry in listed
         .iter()
         .filter(|entry| !matches!(entry.kind, Kind::Folder(_)))
@@ -1041,7 +1083,7 @@ fn timeline(
             )));
         }
         if entry.suppressed.is_none() {
-            unread_state += 1;
+            unread_states.push(&entry.kind);
         }
         objects.push(entry.object);
         index.insert(entry.object, u32::try_from(features.len()).ok()?);
@@ -1094,10 +1136,10 @@ fn timeline(
                 .note("the name of a feature-tree folder is not stated by the document"),
         );
     }
-    if unread_state > 0 {
-        losses.push(SolidEdgeLossCode::FeatureSuppressionUnread.note(format!(
-            "the suppressed state of {unread_state} feature(s) is not read"
-        )));
+    if !unread_states.is_empty() {
+        losses.push(
+            SolidEdgeLossCode::FeatureSuppressionUnread.note(suppression_unread(&unread_states)),
+        );
     }
     Some(Timeline {
         features,

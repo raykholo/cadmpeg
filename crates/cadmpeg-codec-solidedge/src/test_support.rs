@@ -412,6 +412,8 @@ pub(crate) enum Feature<'a> {
     },
     /// A `CLSID_JMPart` with this function name and state word.
     PartState(&'a str, u32),
+    /// A `CLSID_JMConstruction` with this function name and state word.
+    ConstructionState(&'a str, u32),
     /// A `CLSID_JMGroup` whose object ends before its suppressed state.
     Group,
     /// A `CLSID_JMGroup` with this `u32` suppressed state.
@@ -548,6 +550,12 @@ pub(crate) fn feature_document_streams(
             }
 
             Feature::PartState(function, state) => (1, part_body_state(function, *state)),
+            Feature::ConstructionState(function, state) => {
+                classes.push("CLSID_JMConstruction");
+                let mut body = part_body_state(function, 1);
+                body[4..8].copy_from_slice(&state.to_le_bytes());
+                (u16::try_from(classes.len() - 1).unwrap(), body)
+            }
             Feature::Group => (2, vec![0; 4]),
             Feature::GroupState(state) => (2, [1_u32.to_le_bytes(), state.to_le_bytes()].concat()),
             Feature::Folder(members) => (5, folder_body(members, 1)),

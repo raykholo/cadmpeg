@@ -9,7 +9,7 @@ use cadmpeg_ir::report::loss::LossNote;
 
 use crate::body_records::DesignBody;
 use crate::construction_features::{EXTRUDE_FUNCTION, INTERSECTION_FUNCTION};
-use crate::features::{feature_id, Kind, Listed};
+use crate::features::{feature_id, is_reference, Kind, Listed};
 use crate::loss::SolidEdgeLossCode;
 
 pub(crate) mod unrecorded;
@@ -135,11 +135,7 @@ fn effect(entry: &Listed) -> BodyEffect {
         {
             BodyEffect::None
         }
-        Kind::Other(class)
-            if matches!(class.as_str(), "CLSID_JProfile" | "ReferencePlaneObject") =>
-        {
-            BodyEffect::None
-        }
+        kind if is_reference(kind) => BodyEffect::None,
         Kind::Group => BodyEffect::MayMergeOrRemove,
         Kind::Function(Some(name)) => match name.as_str() {
             "JMProtrusionFunction"
@@ -231,5 +227,12 @@ mod tests {
             function(4, "JMCutoutFunction"),
         ];
         assert_eq!(super::proofs(&listed), [false, false, false, true]);
+        // An offset surface has an unread effect on bodies while it is active.
+        let mut offset = listed;
+        offset[0] = function(1, "JMProtrusionFunction");
+        offset[1] = construction(2, "JMOffsetSurfaceAssocFunc");
+        assert_eq!(super::proofs(&offset), [false, true, false, true]);
+        offset[1].suppressed = Some(true);
+        assert_eq!(super::proofs(&offset), [false, true, true, true]);
     }
 }
