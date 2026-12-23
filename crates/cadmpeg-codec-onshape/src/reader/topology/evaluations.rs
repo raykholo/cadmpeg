@@ -121,6 +121,8 @@ impl Inputs<'_> {
                 OnshapeLossCode::EvaluationFaceSenseAssumed => "a rollback face takes the reversed sense where its orientation is false and the forward sense otherwise; the relation of orientation to the surface normal is assumed",
                 OnshapeLossCode::EvaluationReferenceDirectionAssumed => "a rollback plane, cylinder, cone, torus, or circle stores no in-plane or reference direction; the reader takes the axis crossed with the x axis, or with the y axis where the absolute x component of the axis is 0.9 or more",
                 OnshapeLossCode::EvaluationCoedgeSenseAssumed => "rollback coedges keep stored order and take orientation false as reversed and true as forward relative to the edge carrier; that orientation relation and radial order by stored occurrence are assumed",
+                OnshapeLossCode::EvaluationConeAxisAssumed => "a rollback cone takes its stored axis as the cone axis, its radius at the origin, and its halfAngle as the angle at which the section radius grows along that axis",
+                OnshapeLossCode::EvaluationTorusAxisAssumed => "a rollback torus takes its stored axis as the axis of revolution and its origin as the center",
                 _ => "a rollback cylinder takes its stored axis as the cylinder axis",
             };
             self.sampling_report.borrow_mut().push_coded(
@@ -414,8 +416,17 @@ fn carrier(
         }
         _ => {}
     }
-    if surface && kind == "CYLINDER" {
-        assumed.insert(OnshapeLossCode::EvaluationCylinderAxisAssumed);
+    match (surface, kind) {
+        (true, "CYLINDER") => {
+            assumed.insert(OnshapeLossCode::EvaluationCylinderAxisAssumed);
+        }
+        (true, "CONE") => {
+            assumed.insert(OnshapeLossCode::EvaluationConeAxisAssumed);
+        }
+        (true, "TORUS") => {
+            assumed.insert(OnshapeLossCode::EvaluationTorusAxisAssumed);
+        }
+        _ => {}
     }
     let geometry = match (surface, kind) {
         (true, "PLANE") => {
@@ -655,7 +666,10 @@ mod tests {
         assert_eq!(result["value"]["half_angle"], 0.5);
         assert_eq!(
             assumed.into_iter().collect::<Vec<_>>(),
-            [OnshapeLossCode::EvaluationReferenceDirectionAssumed]
+            [
+                OnshapeLossCode::EvaluationReferenceDirectionAssumed,
+                OnshapeLossCode::EvaluationConeAxisAssumed
+            ]
         );
         let mut invalid = row;
         invalid["radius"] = json!(-0.001);
