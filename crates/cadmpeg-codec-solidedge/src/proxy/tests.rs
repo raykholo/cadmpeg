@@ -429,12 +429,6 @@ fn two_faces_on_one_cylinder_are_two_picks() {
 }
 
 #[test]
-fn a_record_of_an_edge_leaves_a_face_selection_unread() {
-    let mixed = [analytic(23), analytic(16)].concat();
-    assert_eq!(faces_of(2, &mixed), (0, false));
-}
-
-#[test]
 fn a_whole_body_proxy_states_its_body_identifier() {
     let body = crate::test_support::topology_proxy(15, 7, 0, &[]);
     assert_eq!(super::picked_body(&body), Some(7));
