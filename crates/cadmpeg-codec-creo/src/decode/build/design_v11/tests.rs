@@ -1130,3 +1130,29 @@ fn a_partial_revolve_beside_an_axis_is_reported_and_marked_inferred() {
             })
     }));
 }
+
+#[test]
+fn a_blend_is_charged_for_its_unread_correspondence_and_end_conditions() {
+    use crate::decode::operation::{Blend, Effect, Profile, Sweep};
+    let kind = crate::loss::CreoLossCode::FeatureSweepIncomplete.kind();
+    let blend = Operation::Blend(Blend {
+        sections: Vec::new(),
+        effect: Effect::Unread,
+        solid: None,
+        witnessed: true,
+    });
+    let sweep = Operation::Sweep(Sweep {
+        profile: Profile::Unread,
+        path: None,
+        effect: Effect::Unread,
+        solid: None,
+        witnessed: true,
+    });
+    for (operation, charged) in [(blend, 1), (sweep, 0)] {
+        let notes = super::path_sweep_loss_notes([&operation]);
+        assert_eq!(
+            notes.iter().filter(|note| note.code == kind).count(),
+            charged
+        );
+    }
+}

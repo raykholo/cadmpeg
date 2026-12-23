@@ -5296,7 +5296,8 @@ resolves to a surface row of the feature. A blend transfers as a loft when the
 feature owns exactly two section definitions; their sketches are the loft
 sections and the feature owns them. The order of two sections does not change
 the solid. A blend with another number of owned sections stays native. No
-record read here states a section correspondence or an end condition.
+record read here states a section correspondence or an end condition. The loft
+states neither, which `creo/feature.sweep-incomplete` reports.
 
 No record read here states whether a trajectory sweep or blend makes a solid or
 a sheet. A protrusion or cut whose one generated-entity table has both a
