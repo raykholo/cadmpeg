@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 //! Standard model-space datum planes stored in `ActDatums`.
 
+pub(crate) mod act_entity;
 pub(crate) mod boundary_planes;
 
 use cadmpeg_core::bytes::find_from as find;
