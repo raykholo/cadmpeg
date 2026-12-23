@@ -28,6 +28,8 @@ const NULL_NAME: u8 = 0xe1;
 const COMPOUND_OPEN: u8 = 0xe3;
 const CLASS_REFERENCE: u8 = 0xf7;
 const DIMENSION_TYPE: u8 = 0x08;
+/// One half in a `dim_dat_ptr` value, a token the frame-slot lane does not hold.
+const HALF_VALUE: u8 = 0x0e;
 /// Null `feat_id`: the dimension has no owning feature.
 const NULL_FEATURE: u8 = 0xf6;
 /// Prototype framing byte before a value; it is not part of the value.
@@ -396,8 +398,10 @@ fn optional_token(view: &mut View<'_>) -> Option<()> {
 }
 
 fn value(view: &mut View<'_>) -> Option<f64> {
-    let head = view.u8()?;
-    crate::assembly::frame_scalar(head, view)
+    match view.u8()? {
+        HALF_VALUE => Some(0.5),
+        head => crate::assembly::frame_scalar(head, view),
+    }
 }
 
 /// Consume the null `feat_id` when it comes next.
