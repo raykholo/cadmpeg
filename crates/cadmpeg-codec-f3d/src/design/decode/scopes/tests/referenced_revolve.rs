@@ -1,12 +1,14 @@
 // SPDX-License-Identifier: Apache-2.0
 
 use super::super::path_feature::{
-    exact_path_feature_construction, referenced_revolve_reference_loss,
+    exact_path_feature_construction, marker_one_revolve_assumed_length,
+    referenced_revolve_reference_loss,
 };
 use crate::records::feature::extrude::DesignExtrudeOperation;
 use crate::records::feature::path_features::{
     DesignPathFeatureConstruction, DesignRevolveConstruction,
 };
+use crate::records::feature::scope::DesignParameterScope;
 use crate::records::parameters::DesignParameterOwner;
 use crate::test_support::{indexed_header, lp_utf16};
 use cadmpeg_core::serde_erase::json;
@@ -33,6 +35,8 @@ struct Fixture {
     label: Option<&'static str>,
     second_reference: Option<u64>,
     payload_length: Option<usize>,
+    /// Entry counts of the new-body list and of the body-group list.
+    lists: Option<(u32, u32)>,
 }
 
 impl Fixture {
@@ -54,6 +58,7 @@ impl Fixture {
             label: None,
             second_reference: None,
             payload_length: None,
+            lists: None,
         }
     }
 
@@ -90,6 +95,22 @@ impl Fixture {
         bytes.push(self.solid);
         bytes.extend_from_slice(&self.zero_flags);
         marked(&mut bytes, self.angle_marker, ANGLE);
+        if let Some((new_bodies, body_groups)) = self.lists {
+            for record in [92, 94] {
+                marked(&mut bytes, 1, record);
+                bytes.push(0);
+            }
+            for (list, count) in [1, new_bodies, body_groups].into_iter().enumerate() {
+                if list > 0 {
+                    bytes.extend_from_slice(&0_u32.to_le_bytes());
+                }
+                bytes.extend_from_slice(&count.to_le_bytes());
+                for entry in 0..count {
+                    marked(&mut bytes, 1, 200 + entry);
+                }
+            }
+            lp_utf16(&mut bytes, "00000000-0000-0000-0000-000000000000");
+        }
         let payload =
             self.payload_length
                 .unwrap_or(if self.unmarked && self.second_reference.is_some() {
@@ -152,6 +173,11 @@ impl Fixture {
         bytes
     }
 
+    fn scope(bytes: &[u8]) -> DesignParameterScope {
+        let records = crate::design::test_support::indexed_record_offsets_for_test(bytes);
+        super::parse_revolve_scope(bytes, &records, SCOPE, STREAM)
+    }
+
     fn decode(&self) -> Option<DesignRevolveConstruction> {
         self.decode_with_loss().0
     }
@@ -173,7 +199,7 @@ impl Fixture {
         Option<cadmpeg_ir::report::loss::LossNote>,
     ) {
         let records = crate::design::test_support::indexed_record_offsets_for_test(bytes);
-        let scope = super::parse_revolve_scope(bytes, &records, SCOPE, STREAM);
+        let scope = Self::scope(bytes);
         let owner: DesignParameterOwner = json::from_value(cadmpeg_core::json!({
             "id": format!("{STREAM}:design-parameter-owner#{ANGLE}"),
             "byte_offset": 2000,
@@ -276,6 +302,113 @@ fn a_nine_reference_boolean_marked_frame_adds_one_table_reference() {
     let mut ten = nine.clone();
     ten.references = 10;
     assert!(ten.decode().is_none());
+}
+
+#[test]
+fn a_new_body_frame_grows_with_each_further_new_body_entry() {
+    for (new_bodies, length) in [(1, 351), (2, 362), (3, 373)] {
+        let fixture = Fixture {
+            lists: Some((new_bodies, 0)),
+            payload_length: Some(length),
+            project_axis: 1,
+            solid: 0,
+            ..Fixture::marked()
+        };
+        let (construction, loss) = fixture.decode_with_loss();
+        let construction = construction.expect("new-body Revolve");
+        assert_eq!(construction.operation, DesignExtrudeOperation::NewBody);
+        assert_eq!(construction.angle_record_index, ANGLE);
+        assert_eq!(construction.solid, Some(false), "{new_bodies}");
+        assert_eq!(loss, None);
+        let bytes = fixture.bytes();
+        assert_eq!(
+            marker_one_revolve_assumed_length(&bytes, &Fixture::scope(&bytes)),
+            None
+        );
+    }
+}
+
+#[test]
+fn a_grown_new_body_frame_refuses_other_lists() {
+    let fixture = Fixture {
+        lists: Some((2, 0)),
+        payload_length: Some(362),
+        ..Fixture::marked()
+    };
+    assert!(fixture.decode().is_some());
+    for invalid in [
+        // The length holds one entry more than the list.
+        Fixture {
+            payload_length: Some(373),
+            ..fixture.clone()
+        },
+        // A Boolean operation has no new-body list.
+        Fixture {
+            operation: 1,
+            ..fixture.clone()
+        },
+        // A new body has no body group.
+        Fixture {
+            lists: Some((2, 1)),
+            payload_length: Some(373),
+            ..fixture.clone()
+        },
+    ] {
+        assert_eq!(invalid.decode(), None);
+    }
+    // Each list entry is a marked reference. The second entry follows the
+    // angle, axis, third, profile, and first new-body references.
+    let mut bytes = fixture.bytes();
+    let second_entry = 39 + 3 * 11 + 2 + 4 + 11 + 4 + 4 + 11;
+    assert_eq!(bytes[second_entry], 1);
+    bytes[second_entry] = 0;
+    assert_eq!(fixture.decode_bytes(&bytes).0, None);
+}
+
+#[test]
+fn a_boolean_frame_grows_with_each_further_ordered_reference() {
+    for (base, length) in [(Fixture::marked(), 395), (Fixture::unmarked(), 391)] {
+        let fixture = Fixture {
+            lists: Some((0, 1)),
+            payload_length: Some(length),
+            references: 10,
+            operation: 2,
+            ..base
+        };
+        let construction = fixture.decode().expect("ten-reference Revolve");
+        assert_eq!(construction.operation, DesignExtrudeOperation::Cut);
+        assert_eq!(construction.angle_record_index, ANGLE);
+        assert_eq!(construction.solid, Some(true));
+        for invalid in [
+            // The length holds one reference more than the ordered table.
+            Fixture {
+                payload_length: Some(length + 11),
+                ..fixture.clone()
+            },
+            // A Boolean operation has one body group and no new-body list. The
+            // entry of that list makes the frame one reference longer.
+            Fixture {
+                lists: Some((1, 1)),
+                payload_length: Some(length + 11),
+                ..fixture.clone()
+            },
+            Fixture {
+                lists: Some((0, 0)),
+                ..fixture.clone()
+            },
+        ] {
+            assert_eq!(invalid.decode(), None, "{length}");
+        }
+    }
+    // The marked eight-reference form is not a new body.
+    let new_body = Fixture {
+        lists: Some((0, 1)),
+        payload_length: Some(395),
+        references: 10,
+        operation: 4,
+        ..Fixture::marked()
+    };
+    assert_eq!(new_body.decode(), None);
 }
 
 #[test]
@@ -597,5 +730,24 @@ fn marker_one_assumed_lengths_use_the_matched_layout_for_loss() {
         assert_eq!(construction.solid, None);
         assert_eq!(construction.operation, DesignExtrudeOperation::NewBody);
         assert_eq!(loss, None);
+    }
+}
+
+#[test]
+fn a_marker_one_length_plus_one_list_entry_keeps_the_assumed_layout_loss() {
+    // 355 and 367 bytes are marker-one lengths; one more marked reference is not.
+    for length in [366, 378] {
+        let bytes = Fixture {
+            lists: Some((2, 0)),
+            payload_length: Some(length),
+            project_axis: 1,
+            solid: 0,
+            ..Fixture::marked()
+        }
+        .bytes();
+        assert_eq!(
+            marker_one_revolve_assumed_length(&bytes, &Fixture::scope(&bytes)),
+            u64::try_from(length).ok()
+        );
     }
 }

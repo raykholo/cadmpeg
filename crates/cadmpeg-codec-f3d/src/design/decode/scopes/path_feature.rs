@@ -189,13 +189,13 @@ pub(super) fn referenced_revolve_reference_loss(
     }
     let length = parameter_scope_payload_length(scope)?;
     construction.solid?;
+    let start = usize::try_from(scope.byte_offset()).ok()?;
+    let frame = referenced_revolve_frame(bytes, scope, start)?;
     let operation = construction
         .operation_offset
         .checked_sub(scope.byte_offset())?;
-    if matches!(
-        (length, scope.reference_members().len()),
-        (350, 6) | (372, 8)
-    ) && construction.second_side.is_none()
+    if matches!(frame, (350, 6) | (372, 8))
+        && construction.second_side.is_none()
         && construction.opposite_angle.is_none()
         && matches!(
             &construction.travel,
@@ -208,7 +208,7 @@ pub(super) fn referenced_revolve_reference_loss(
             scope.id
         )));
     }
-    let base_length = match (length, usize::try_from(operation).ok()?) {
+    let base_length = match (frame.0, usize::try_from(operation).ok()?) {
         (361, referenced_revolve::OPERATION) => 351,
         (383, referenced_revolve::OPERATION) => 373,
         (379, unmarked_revolve::OPERATION) => 369,
@@ -229,6 +229,73 @@ fn referenced_boolean_revolve_frame(length: u64, count: usize) -> bool {
     matches!((length, count), (373, 8) | (384, 9))
 }
 
+/// The frame length and ordered-reference count by which a referenced-angle
+/// `Revolve` scope is matched. A scope whose counted lists give it more
+/// references than the shortest form has maps to that shortest form; any other
+/// scope keeps its own length and count.
+fn referenced_revolve_frame(
+    bytes: &[u8],
+    scope: &DesignParameterScope,
+    start: usize,
+) -> Option<(u64, usize)> {
+    let length = parameter_scope_payload_length(scope)?;
+    let count = scope.reference_members().len();
+    Some(shortest_revolve_frame(bytes, start, length, count).unwrap_or((length, count)))
+}
+
+/// The shortest form of a referenced-angle frame that is longer only by the
+/// entries of its counted lists: each new-body list entry after the first, or
+/// each ordered reference after the eighth of a Boolean operation, adds one
+/// marked reference.
+fn shortest_revolve_frame(
+    bytes: &[u8],
+    start: usize,
+    length: u64,
+    count: usize,
+) -> Option<(u64, usize)> {
+    let (new_bodies, body_groups) = referenced_revolve_lists(bytes, start)?;
+    let (extra, shortest_count) = match (count, new_bodies, body_groups) {
+        (6, 2.., 0) => (usize::try_from(new_bodies).ok()? - 1, 6),
+        (9.., 0, 1) => (count - 8, 8),
+        _ => return None,
+    };
+    let extra_length = extra.checked_mul(MARKED_REFERENCE_LEN)?;
+    let shortest_length = length.checked_sub(u64::try_from(extra_length).ok()?)?;
+    Some((shortest_length, shortest_count))
+}
+
+/// The entry counts of the new-body list and of the body-group list that follow
+/// the profile-group reference of a referenced-angle `Revolve` scope. The lists
+/// end at the count of a 36-code-unit GUID.
+fn referenced_revolve_lists(bytes: &[u8], start: usize) -> Option<(u32, u32)> {
+    let angle_reference = if bytes.get(start + referenced_revolve::MARKER) == Some(&1) {
+        referenced_revolve::ANGLE_REFERENCE_MARKER
+    } else {
+        unmarked_revolve::ANGLE_REFERENCE
+    };
+    // The angle and axis references, a third reference, and a zero byte after
+    // each of the last two precede the lists.
+    let mut at = start + angle_reference + 3 * MARKED_REFERENCE_LEN + 2;
+    let mut counts = [0; 3];
+    for (list, count) in counts.iter_mut().enumerate() {
+        // A zero word separates the lists.
+        if list > 0 {
+            if View::u32_le_at(bytes, at)? != 0 {
+                return None;
+            }
+            at += 4;
+        }
+        *count = View::u32_le_at(bytes, at)?;
+        at += 4;
+        for _ in 0..*count {
+            marked_record_reference(bytes, at)?;
+            at += MARKED_REFERENCE_LEN;
+        }
+    }
+    let [profiles, new_bodies, body_groups] = counts;
+    (profiles == 1 && View::u32_le_at(bytes, at) == Some(36)).then_some((new_bodies, body_groups))
+}
+
 /// A referenced-angle `Revolve` scope whose angle owner can store a negative angle.
 fn referenced_angle_revolve_construction(
     bytes: &[u8],
@@ -239,70 +306,70 @@ fn referenced_angle_revolve_construction(
     if design_feature_family(&scope.kind())? != DesignFeatureFamily::Revolve {
         return None;
     }
-    let (operation, project_axis, solid, zero_flags, angle_reference) = match (
-        parameter_scope_payload_length(scope)?,
-        scope.reference_members().len(),
-    ) {
-        (length, count)
-            if (matches!(
-                (
-                    length,
-                    count,
-                    View::u32_le_at(bytes, start + referenced_revolve::OPERATION)
-                ),
-                (350 | 351, 6, Some(4))
-            ) || (referenced_boolean_revolve_frame(length, count)
-                || (length, count) == (372, 8))
-                && matches!(
-                    View::u32_le_at(bytes, start + referenced_revolve::OPERATION),
-                    Some(1..=3)
-                )
-                || (length, count) == (361, 6)
-                    && View::u32_le_at(bytes, start + referenced_revolve::OPERATION)
-                        == Some(4)
-                    && tail_second_reference(bytes, scope).is_some()
-                || (length, count) == (383, 8)
+    let (operation, project_axis, solid, zero_flags, angle_reference) =
+        match referenced_revolve_frame(bytes, scope, start)? {
+            (length, count)
+                if (matches!(
+                    (
+                        length,
+                        count,
+                        View::u32_le_at(bytes, start + referenced_revolve::OPERATION)
+                    ),
+                    (350 | 351, 6, Some(4))
+                ) || (referenced_boolean_revolve_frame(length, count)
+                    || (length, count) == (372, 8))
                     && matches!(
                         View::u32_le_at(bytes, start + referenced_revolve::OPERATION),
                         Some(1..=3)
                     )
-                    && tail_second_reference(bytes, scope).is_some())
-                && bytes.get(start + referenced_revolve::MARKER) == Some(&1)
-                && View::u32_le_at(bytes, start + referenced_revolve::ZERO_VALUE) == Some(0)
-                && View::u32_le_at(bytes, start + referenced_revolve::EXTENT_KIND) == Some(2)
-                && matches!(
-                    bytes.get(start + referenced_revolve::DIRECTION_KIND),
-                    Some(&(0 | 1))
-                ) =>
-        {
-            (
-                referenced_revolve::OPERATION,
-                referenced_revolve::PROJECT_AXIS,
-                referenced_revolve::SOLID,
-                referenced_revolve::ZERO_FLAGS,
-                referenced_revolve::ANGLE_REFERENCE_MARKER,
-            )
-        }
-        (length @ (369 | 379), 8)
-            if (length == 369 || tail_second_reference(bytes, scope).is_some())
-                && bytes.get(
-                    start + unmarked_revolve::ZERO_RUN..start + unmarked_revolve::OPERATION,
-                )? == [0; 10]
-                && View::u32_le_at(bytes, start + unmarked_revolve::EXTENT_KIND)
-                    == Some(unmarked_revolve::EXTENT_KIND_VALUE)
-                && bytes.get(start + unmarked_revolve::DIRECTION_KIND)
-                    == Some(&unmarked_revolve::DIRECTION_KIND_VALUE) =>
-        {
-            (
-                unmarked_revolve::OPERATION,
-                unmarked_revolve::PROJECT_AXIS,
-                unmarked_revolve::SOLID,
-                unmarked_revolve::ZERO_FLAGS,
-                unmarked_revolve::ANGLE_REFERENCE,
-            )
-        }
-        _ => return None,
-    };
+                    || (length, count) == (361, 6)
+                        && View::u32_le_at(bytes, start + referenced_revolve::OPERATION)
+                            == Some(4)
+                        && tail_second_reference(bytes, scope).is_some()
+                    || (length, count) == (383, 8)
+                        && matches!(
+                            View::u32_le_at(bytes, start + referenced_revolve::OPERATION),
+                            Some(1..=3)
+                        )
+                        && tail_second_reference(bytes, scope).is_some())
+                    && bytes.get(start + referenced_revolve::MARKER) == Some(&1)
+                    && View::u32_le_at(bytes, start + referenced_revolve::ZERO_VALUE)
+                        == Some(0)
+                    && View::u32_le_at(bytes, start + referenced_revolve::EXTENT_KIND)
+                        == Some(2)
+                    && matches!(
+                        bytes.get(start + referenced_revolve::DIRECTION_KIND),
+                        Some(&(0 | 1))
+                    ) =>
+            {
+                (
+                    referenced_revolve::OPERATION,
+                    referenced_revolve::PROJECT_AXIS,
+                    referenced_revolve::SOLID,
+                    referenced_revolve::ZERO_FLAGS,
+                    referenced_revolve::ANGLE_REFERENCE_MARKER,
+                )
+            }
+            (length @ (369 | 379), 8)
+                if (length == 369 || tail_second_reference(bytes, scope).is_some())
+                    && bytes.get(
+                        start + unmarked_revolve::ZERO_RUN..start + unmarked_revolve::OPERATION,
+                    )? == [0; 10]
+                    && View::u32_le_at(bytes, start + unmarked_revolve::EXTENT_KIND)
+                        == Some(unmarked_revolve::EXTENT_KIND_VALUE)
+                    && bytes.get(start + unmarked_revolve::DIRECTION_KIND)
+                        == Some(&unmarked_revolve::DIRECTION_KIND_VALUE) =>
+            {
+                (
+                    unmarked_revolve::OPERATION,
+                    unmarked_revolve::PROJECT_AXIS,
+                    unmarked_revolve::SOLID,
+                    unmarked_revolve::ZERO_FLAGS,
+                    unmarked_revolve::ANGLE_REFERENCE,
+                )
+            }
+            _ => return None,
+        };
     if !matches!(bytes.get(start + project_axis), Some(0 | 1))
         || bytes.get(start + zero_flags..start + angle_reference)? != [0; 3]
     {
@@ -539,12 +606,15 @@ pub(super) fn marker_one_revolve_assumed_length(
 ) -> Option<u64> {
     let start = usize::try_from(scope.byte_offset()).ok()?;
     let length = parameter_scope_payload_length(scope)?;
+    let (shortest_length, shortest_count) = referenced_revolve_frame(bytes, scope, start)?;
     if matches!(
         design_feature_family(&scope.kind()),
         Some(DesignFeatureFamily::Revolve)
     ) && marker_one_revolve_prologue(bytes, scope, start)
-        && !matches!(length, 345 | 355 | 367 | 351)
-        && !referenced_boolean_revolve_frame(length, scope.reference_members().len())
+        // Only the referenced-angle form is known to grow with its lists.
+        && !matches!(length, 345 | 355 | 367)
+        && shortest_length != 351
+        && !referenced_boolean_revolve_frame(shortest_length, shortest_count)
     {
         Some(length)
     } else {
@@ -779,10 +849,11 @@ pub(super) fn exact_path_feature_construction(
     match design_feature_family(&scope.kind())? {
         DesignFeatureFamily::Revolve
             if marker_one_revolve_prologue(bytes, scope, start)
-                && !matches!(parameter_scope_payload_length(scope), Some(351))
-                && !parameter_scope_payload_length(scope).is_some_and(|length| {
-                    referenced_boolean_revolve_frame(length, scope.reference_members().len())
-                }) =>
+                && !referenced_revolve_frame(bytes, scope, start).is_some_and(
+                    |(length, count)| {
+                        length == 351 || referenced_boolean_revolve_frame(length, count)
+                    },
+                ) =>
         {
             let angle = unique_revolve_angle_owner(scope, parameter_owners, None, 0)?;
             Some(DesignPathFeatureConstruction::Revolve(
