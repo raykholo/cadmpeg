@@ -13,7 +13,7 @@ use crate::history_records::states::{
 use crate::history_records::AsmHistory;
 use crate::records::bodies::DesignBodyBinding;
 use cadmpeg_asm::brep::records::BodyNativeKey;
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeSet, HashMap, HashSet};
 
 /// Whether a Combine transition deletes a solid body. None means its
 /// history, transition, or deleted body topology cannot be read.
@@ -57,6 +57,8 @@ pub(crate) struct SourceOutputs {
     pub(crate) placements: Vec<Option<PlacedState>>,
     pub(crate) intervals: Vec<Vec<PlacedState>>,
     pub(crate) bodies: HashMap<String, Vec<cadmpeg_ir::ids::BodyId>>,
+    /// The scopes that make or change bodies of which none is active.
+    pub(crate) inactive: BTreeSet<String>,
 }
 
 /// The bodies that each producer makes or changes and the state that places
@@ -520,6 +522,7 @@ pub(crate) fn bind_source_outputs(
     let mut removed = HashMap::new();
     let mut losses = Vec::new();
     let mut bodies = HashMap::new();
+    let mut inactive = BTreeSet::new();
     for (index, producer) in producers.iter().enumerate() {
         let chain = output_chains[index]
             .as_ref()
@@ -547,7 +550,10 @@ pub(crate) fn bind_source_outputs(
                 .collect::<Option<Vec<_>>>()
                 .and_then(|bodies| cadmpeg_ir::members::DistinctMembers::try_from(bodies).ok());
             if let Some(bodies) = resolved {
-                Some(ProducerOutputs { bodies })
+                Some(ProducerOutputs {
+                    bodies,
+                    inactive: false,
+                })
             } else {
                 losses.push(crate::loss::F3dLossCode::FeatureOutputBodyUnbound.note(format!(
                     "{} has a Base Feature body binding without a unique active body in its BREP namespace.", producer.id
@@ -569,6 +575,9 @@ pub(crate) fn bind_source_outputs(
             }
         };
         if let Some(bound) = bound {
+            if bound.inactive {
+                inactive.insert(producer.scope.id.clone());
+            }
             bodies.insert(producer.scope.id.clone(), bound.bodies.as_slice().to_vec());
         }
     }
@@ -611,6 +620,7 @@ pub(crate) fn bind_source_outputs(
         placements,
         intervals,
         bodies,
+        inactive,
     })
 }
 
@@ -678,6 +688,8 @@ fn holds_snapshot(producer: &Producer<'_>) -> bool {
 /// The bodies that a producer makes or changes.
 struct ProducerOutputs {
     bodies: cadmpeg_ir::members::DistinctMembers<cadmpeg_ir::ids::BodyId>,
+    /// Whether the producer makes or changes bodies of which none is active.
+    inactive: bool,
 }
 
 /// The outputs of `producer` in the history and states of `chain`, where its
@@ -731,11 +743,14 @@ fn producer_outputs(
         .or_insert_with(|| removed_body_slots(&histories[history]));
     let mut resolved = Vec::new();
     let (mut ambiguous, mut foreign, mut absent) = (0_usize, 0_usize, 0_usize);
+    let mut saved_edges = 0_usize;
     for &slot in &slots {
         if let Some(body) = active.resolve(&[slot], source) {
             resolved.extend(body.iter().cloned());
         } else if active.holds(slot, source) {
-            if !active.is_saved_edge(slot, source) {
+            if active.is_saved_edge(slot, source) {
+                saved_edges += 1;
+            } else {
                 ambiguous += 1;
             }
         } else if removed.contains(&slot)
@@ -777,6 +792,7 @@ fn producer_outputs(
         );
     }
     Ok(Some(ProducerOutputs {
+        inactive: resolved.is_empty() && saved_edges == 0 && !slots.is_empty(),
         bodies: cadmpeg_ir::members::DistinctMembers::try_from(resolved)
             .map_err(cadmpeg_core::CodecError::from)?,
     }))
