@@ -64,6 +64,19 @@ pub(crate) fn parameter<'a>(feature: &'a mut Value, name: &str) -> &'a mut Value
         .find(|p| p["parameterId"] == name)
         .unwrap()
 }
+/// Whether a clause of the loss `message` names the feature parameter `key`.
+pub(crate) fn names_parameter(message: &str, key: &str) -> bool {
+    message.split("; ").any(|clause| {
+        if let Some(rest) = clause.strip_prefix("parameter ") {
+            return rest.split(' ').next() == Some(key);
+        }
+        clause
+            .strip_prefix("parameters ")
+            .and_then(|rest| rest.split_once(" have "))
+            .is_some_and(|(names, _)| names.split(", ").any(|name| name == key))
+    })
+}
+
 pub(crate) fn variable(name: &str, id: &str, kind: &str, expression: &str) -> Value {
     let key = if kind == "ANGLE" {
         "angleValue"

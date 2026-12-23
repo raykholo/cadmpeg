@@ -111,6 +111,7 @@ pub(super) fn project<'a>(
     match source.kind() {
         Some("sheetMetalStart") => {
             required_flag(source, "oppositeDirection")?;
+            off_controls(source);
             if source.tag("process") == Some("EXTRUDE") {
                 for key in [
                     "oppositeExtrudeDirection",
@@ -265,6 +266,18 @@ pub(super) fn project<'a>(
         native_options: source.unread(),
         source_settings: std::collections::BTreeMap::default(),
     })))
+}
+
+/// Account the controls of a sheet-metal start that store their off value. A
+/// `clearance` formula stays reported, because its value can change.
+fn off_controls(source: &Source<'_>) {
+    source
+        .usage
+        .ignore_false(&["bendsIncluded", "flipDirectionUp", "tangentPropagation"]);
+    source.usage.ignore_empty_queries(&["bends"]);
+    if source.quantities.get("clearance") == Some(&0.0) && owned(source, "Clearance").is_none() {
+        source.usage.account(&["clearance"]);
+    }
 }
 
 /// A corner break of the circular fillet or the equal-offset chamfer form.

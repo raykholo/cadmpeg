@@ -467,14 +467,25 @@ section "Solid feature parameter forms" charges the code of that feature
 instead. A legacy refusal that covers the design refusal suppresses the design
 refusal code.
 
-For a projected noncustom feature or a noncustom variable assignment, each
-stored parameter that is not fully accounted for charges
-`history.parameter-not-projected`. A design parameter whose expression has no
+For a projected noncustom feature or a noncustom variable assignment, one
+`history.parameter-not-projected` loss names every stored parameter that the
+design does not state in full. A parameter with no design field and a stored
+value stays in the feature: in `native_options` for a sheet-metal operation, a
+face edit and a variable assignment, and in `source_settings` for every other
+typed operation and for a sketch. A design parameter whose expression has no
 neutral translation keeps the Onshape source text and charges
 `parameter.expression-text`. A `chamfer` with two setbacks, or with a setback
 and an angle, puts the first setback on the face whose loop runs along the
 edge direction; a `true` `oppositeDirection` exchanges the faces. This chamfer
 charges `history.chamfer-side-assumed` (ONSHAPE-013).
+
+Any feature can store `asVersion`, an enumeration
+`FeatureScriptVersionNumber`. It names the FeatureScript version that computes
+the feature. It is not a dimension, a selection or an option of the
+construction, so it charges no loss. The decoder keeps it in the
+`source_settings` of the operation or the sketch as `onshape:asVersion`. An
+operation that states all its stored parameters in `native_options` keeps it
+there.
 
 ## 4. Sketches, quantities and selections
 
@@ -497,8 +508,13 @@ the baseline start to an anchor point, and the baseline vector to rotation
 from the sketch x axis. It reads `ascent` in metres as cap height and charges
 `sketch.text-assumed` for the height, direction and font readings
 (ONSHAPE-043). `entityId` supplies the entity identity; `isConstruction`
-supplies its construction state. Nonempty `parameters` and `controlBoxIds`
-charge `history.parameter-not-projected`. Missing or blank `text` keeps a
+supplies its construction state. The `parameters` rows `mirrorHorizontal` and
+`mirrorVertical` are Boolean; false leaves the text unmirrored and charges no
+loss. A row that a direct field contradicts, a true mirror flag, and any other
+row stay in the `native_options` of the sketch entity. A nonempty
+`controlBoxIds` array stays in its `source_settings`. The
+`history.parameter-not-projected` loss of the sketch names these fields under
+the entity identity. Missing or blank `text` keeps a
 native entity with `sketch.geometry-not-supported`; other sketch entities
 remain decoded.
 
@@ -811,8 +827,7 @@ query lists. `hasTwist` and `hasScale` enable twist and scale controls.
 scale quantity. `trimEnds` stores a Boolean end-trim control.
 `pathOppositeDirection` reverses path travel; `extendToFullPath` extends
 travel to the full path. `keepProfileOrientation` stores a Boolean; `false`
-adds no control, and `true` retains the native form. `asVersion` names the
-FeatureScript version and has no geometric effect. A typed design sweep with a scale control states the
+adds no control, and `true` retains the native form. A typed design sweep with a scale control states the
 scale as a linear ramp from unity to the stored end scale, and charges
 `sweep.scale-interpolation-assumed`. A sketch-edge path query has `queryType:
 "SKETCH_ENTITY"`, `historyType: "CREATION"`, `entityType: "EDGE"`, one
@@ -1759,6 +1774,18 @@ asymmetric rounds, edge overflow, `TWO_OFFSETS`, `OFFSET_ANGLE`, and
 or `isAsymmetric` is read as a circular symmetric radius form and charges
 `sheet-metal.controls-assumed`.
 
+A `sheetMetalStart` also stores controls that have no CADIR field. The
+following values are off values and charge no loss: false for `bendsIncluded`,
+`flipDirectionUp` and `tangentPropagation`; an empty `bends` query list, which
+selects no edge; and a literal zero `clearance`, which states no gap
+(ONSHAPE-4441). Other values stay native options and are named in the
+`history.parameter-not-projected` loss. `defaultCornerStyle` and
+`defaultRoundReliefDiameter` state the corner relief,
+`defaultBendReliefScale` and `defaultBendReliefDepthScale` size the bend
+relief, and `kFactorRolled` is a second K-factor. The sheet-metal rule has no
+field for them, so they stay native options at every value.
+`minimalClearance` stays a native option of the operation and of the rule.
+
 Sheet-metal geometry replay is unresolved independently of design operation
 projection. Its report states that distinction. Shared `OBROUND` bend relief
 states its shape; scale controls stay native because their length basis is
@@ -1786,6 +1813,12 @@ and `onshape:dependency_operation_ids`), while geometric selections keep
 resolved at the consumer feature's input state. A later topology-changing
 feature never alters an earlier consumer's face selection or input evaluation
 anchor.
+
+### Fillet face controls
+
+On an edge fillet, false `useTrimmedFirstBound` and `useTrimmedSecondBound`
+select no trimmed bound, and empty `side1Face`, `side2Face` and `centerFaces`
+query lists select no face. These values charge no loss.
 
 ### Fillet overflow controls
 
