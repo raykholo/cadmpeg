@@ -58,7 +58,9 @@ use crate::design::constraints::scalar_close;
 use crate::design::features::Feature as Stored;
 use crate::design::parameters::Parameter;
 use crate::design::sketches;
+use crate::design::unique;
 use crate::loss::F3dLossCode;
+use crate::records::parameters::DesignParameterOwner;
 use crate::records::sketch_geometry::{SketchDerivation, SketchPointClosure};
 
 mod points;
@@ -377,10 +379,17 @@ pub(super) struct Records<'a> {
     planar: HashMap<&'a SketchId, PlanarRecords<'a>>,
     spatial: HashMap<&'a SpatialSketchId, SpatialRecords<'a>>,
     parameters: HashMap<&'a ParameterId, &'a Parameter>,
+    /// The index of the parameter record that each parameter owner record
+    /// holds, by stream and owner record index.
+    owned: HashMap<(&'a str, u32), Option<u32>>,
 }
 
 impl<'a> Records<'a> {
-    pub(super) fn new(sketches: &'a sketches::Sketches, parameters: &'a [Parameter]) -> Self {
+    pub(super) fn new(
+        sketches: &'a sketches::Sketches,
+        parameters: &'a [Parameter],
+        owners: &'a [DesignParameterOwner],
+    ) -> Self {
         let mut planar = sketches
             .planar
             .iter()
@@ -418,7 +427,21 @@ impl<'a> Records<'a> {
                 .iter()
                 .map(|parameter| (&parameter.id, parameter))
                 .collect(),
+            owned: unique(owners.iter().filter_map(|owner| {
+                Some((
+                    (crate::ids::native_stream(owner.id())?, owner.record_index()),
+                    owner.parameter_record_index(),
+                ))
+            })),
         }
+    }
+
+    /// The parameter that the parameter owner record `owner` of the stream of
+    /// the record `record` holds.
+    fn owned_parameter(&self, record: &str, owner: u32) -> Option<ParameterId> {
+        let stream = crate::ids::native_stream(record)?;
+        let index = (*self.owned.get(&(stream, owner))?)?;
+        Some(crate::ids::neutral_parameter_id_of(record, index))
     }
 
     /// The quantity of the value that the record of `parameter` stores.
