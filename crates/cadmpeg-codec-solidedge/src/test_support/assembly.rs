@@ -163,6 +163,19 @@ pub(crate) fn visibility_stream(hidden: &[u32]) -> Vec<u8> {
     words_bytes(&words)
 }
 
+/// The `IOT/Default` stream of `form` whose root node has the records
+/// `members`. A form 1 record has no reserved word.
+pub(crate) fn display_states(form: u32, members: &[Vec<u32>]) -> Vec<u8> {
+    let mut words = if form == 1 {
+        vec![1, 0x8000_0000, 0]
+    } else {
+        vec![form, 0x9000_0000, 0, 0, 0]
+    };
+    words.push(u32::try_from(members.len()).unwrap());
+    words.extend(members.concat());
+    words_bytes(&words)
+}
+
 /// The little-endian bytes of `words`.
 pub(crate) fn words_bytes(words: &[u32]) -> Vec<u8> {
     words.iter().flat_map(|word| word.to_le_bytes()).collect()
@@ -829,6 +842,37 @@ pub(crate) struct BodyCopySpec {
     pub(crate) node_reference: u32,
 }
 
+/// What an assembly with an embedded document stores about styles
+/// (§12.4). An object is its identifier, its class and its body.
+#[derive(Default)]
+pub(crate) struct StyleSpec {
+    /// The objects of the assembly.
+    pub(crate) assembly: Vec<(u32, &'static str, Vec<u8>)>,
+    /// The objects of the embedded document.
+    pub(crate) embedded: Vec<(u32, &'static str, Vec<u8>)>,
+    /// The `IOT/Default` stream.
+    pub(crate) table: Option<Vec<u8>>,
+    /// The style word of an occurrence object of class `JAsmReference`.
+    pub(crate) reference: Option<u32>,
+}
+
+/// Append `styled` to `objects` and their classes to `classes`.
+fn add_styled(
+    styled: &[(u32, &'static str, Vec<u8>)],
+    classes: &mut Vec<&str>,
+    objects: &mut Vec<Object>,
+) {
+    for (id, class, body) in styled {
+        objects.push(Object {
+            id: *id,
+            form: u16::try_from(classes.len()).unwrap(),
+            flags: 0,
+            body: body.clone(),
+        });
+        classes.push(*class);
+    }
+}
+
 /// An assembly of the one occurrence `occurrence` whose site `embedded`
 /// embeds a document with the body copy `copy` of that occurrence and the
 /// primary partition `partition`.
@@ -837,6 +881,17 @@ pub(crate) fn assembly_with_embedded_document(
     embedded: u32,
     copy: &BodyCopySpec,
     partition: Option<Vec<u8>>,
+) -> Vec<u8> {
+    styled_assembly_document(occurrence, embedded, copy, partition, &StyleSpec::default())
+}
+
+/// As [`assembly_with_embedded_document`], with the styles `styles`.
+pub(crate) fn styled_assembly_document(
+    occurrence: &OccurrenceSpec,
+    embedded: u32,
+    copy: &BodyCopySpec,
+    partition: Option<Vec<u8>>,
+    styles: &StyleSpec,
 ) -> Vec<u8> {
     use crate::layout::{external_reference, inter_part_node, weld_part_tail};
 
@@ -850,7 +905,7 @@ pub(crate) fn assembly_with_embedded_document(
         &[occurrence.id, copy.node_reference],
     );
     put_words(&mut node, 68, &[occurrence.id]);
-    let extra = vec![
+    let mut extra = vec![
         Object {
             id: ENGINE,
             form: engine_form,
@@ -864,6 +919,10 @@ pub(crate) fn assembly_with_embedded_document(
             body: node,
         },
     ];
+    add_styled(&styles.assembly, &mut classes, &mut extra);
+    if styles.reference.is_some() {
+        classes[usize::from(REFERENCE_FORM)] = "JAsmReference";
+    }
     let sites = [occurrence.site, embedded].map(|id| SiteSpec {
         id,
         links: (id != embedded).then_some(["C:\\A\\PART.PAR", "PART.PAR"]),
@@ -875,9 +934,21 @@ pub(crate) fn assembly_with_embedded_document(
         &sites,
         None,
         extra,
-        None,
+        styles.table.clone(),
         &classes,
     );
+    if let Some(word) = styles.reference {
+        let mut frame = 0x5151_u16.to_le_bytes().to_vec();
+        frame.extend_from_slice(&REFERENCE_FORM.to_le_bytes());
+        frame.extend_from_slice(&occurrence.id.to_le_bytes());
+        let cluster = &mut files[0].1;
+        let at = cluster
+            .windows(frame.len())
+            .position(|window| window == frame)
+            .unwrap()
+            + frame.len();
+        cluster[at..at + 4].copy_from_slice(&word.to_le_bytes());
+    }
 
     let mut part = super::part_body("JMWeldMPartAssocFunction");
     part.resize(part.len() + weld_part_tail::REFERENCE, 0);
@@ -909,6 +980,8 @@ pub(crate) fn assembly_with_embedded_document(
             body: reference,
         },
     ];
+    let mut embedded_classes = vec!["CLSID_JMPart", "CLSID_JExtRefObject"];
+    add_styled(&styles.embedded, &mut embedded_classes, &mut objects);
     objects.sort_by_key(|object| object.id);
     let (cluster, map) = cluster_and_map(&objects);
     let streams = [
@@ -916,10 +989,7 @@ pub(crate) fn assembly_with_embedded_document(
         ("JSitesList", Some(Vec::new())),
         ("PSMcluster0", Some(cluster)),
         ("PSMspacemap/0x00000000", Some(map)),
-        (
-            "PSMtypetable",
-            Some(type_table(&["CLSID_JMPart", "CLSID_JExtRefObject"], &[])),
-        ),
+        ("PSMtypetable", Some(type_table(&embedded_classes, &[]))),
         ("PARASOLID/STREAM0.P_B", partition),
     ];
     files.extend(

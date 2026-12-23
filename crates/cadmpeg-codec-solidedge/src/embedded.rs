@@ -25,7 +25,7 @@ use crate::features::counted_name_end;
 use crate::layout::{external_reference, inter_part_node, reference_engine, weld_part_tail};
 use crate::loss::SolidEdgeLossCode;
 use crate::psm::{Cluster, SpaceMap, TypeTable, SPACE_MAP_STREAM, TYPE_TABLE_STREAM};
-use crate::settings::CLUSTER_STREAM;
+use crate::settings::{property_sets, PropertySet, CLUSTER_STREAM};
 
 /// The class of the object that names the site of the embedded document.
 const ENGINE_CLASS: &str = "CLSID_JReferenceEngine";
@@ -47,7 +47,7 @@ struct Link {
 
 /// One embedded document of an assembly.
 pub(crate) struct Embedded<'s, 'a> {
-    site: u32,
+    pub(crate) site: u32,
     /// The streams of the embedded document.
     pub(crate) streams: DocStreams<'s, 'a>,
     /// The links by body identifier.
@@ -91,6 +91,11 @@ impl<'a> Store<'a> {
             }))
     }
 
+    /// The property sets of the document.
+    pub(crate) fn settings(&self, ctx: &DecodeContext<'_>) -> Vec<PropertySet> {
+        property_sets(ctx, self.cluster.window())
+    }
+
     pub(crate) fn objects(&self) -> Option<Objects<'_>> {
         Some(Objects {
             cluster: Cluster::parse(self.cluster.window(), &self.map)?,
@@ -116,7 +121,7 @@ impl<'o> Objects<'o> {
     }
 
     /// The identifier and bytes of every object of class `class`.
-    fn all<'q>(&'q self, class: &'q str) -> impl Iterator<Item = (u32, &'o [u8])> + 'q {
+    pub(crate) fn all<'q>(&'q self, class: &'q str) -> impl Iterator<Item = (u32, &'o [u8])> + 'q {
         self.cluster
             .objects()
             .filter(move |object| self.types.class_name(object.form, object.flags) == Some(class))

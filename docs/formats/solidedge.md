@@ -1737,6 +1737,7 @@ A `CLSID_JAsmReference` or `JAsmReference` object stores:
 
 | Offset | Field |
 | ---: | --- |
+| 8 | `u32` style word (§12.4) in a `JAsmReference` object, or `0` |
 | 14 | `u8` pattern role: `0x20` for the seed of an assembly pattern, `0x40` for a copy of one, `0` otherwise |
 | 16 | `u32` state word: `2` for a grounded occurrence, `1` or `4` for an occurrence that is not grounded |
 | 113 | `u32` identifier of the `CLSID_JSite` or `JSite` object of the referenced document |
@@ -2075,7 +2076,8 @@ each other member of the root node is a `CLSID_JAsmReference` or
 | ---: | --- |
 | `0x80000000` | the record is a node; clear for an entry |
 | `0x00000002` | the occurrence is hidden |
-| `0x00000001`, `0x00080000` | on an entry, each flag adds one `u32` after the head |
+| `0x00000001` | on an entry, a `u32` style word (§12.4) of the occurrence follows the head |
+| `0x00080000` | on an entry, one more `u32` style word follows the head and the word of flag `0x00000001` |
 | `0x00008000` | on an entry, a placement block follows the head and those words |
 
 A placement block has 140 bytes: two `u32` of value `1`, a `u32` identifier and
@@ -2093,8 +2095,8 @@ order of the occurrence list (§9.1). Hiding an occurrence leaves its
 `CLSID_JAsmReference` object, `JAsmRefAttr`, `JSitesList` and `PSMroots`
 unchanged. The stream `JVisibleData` states no visibility.
 
-The hidden flag of form 1 has the meaning of form 2 by analogy. The decoder
-reads another form as form 2. For each form but 2 it charges
+The hidden flag and the style words of form 1 have the meaning of form 2 by
+analogy. The decoder reads another form as form 2. For each form but 2 it charges
 `assembly.visibility-form-assumed`. A root node that does not fit in the stream
 states no visibility. Bytes after the root node are not read.
 
@@ -2871,8 +2873,13 @@ A style word is a `u32`. It is `0` for no style. When bit 31 is set, the low 31
 bits are a style index. A colour component, a shininess and an opacity are
 binary32 values from 0 to 1.
 
-The one `StyleManager` object of cluster 0 is the style table. The
-`StyleManager` object starts with these fields:
+The one style manager object of cluster 0 is the style table. Its class is
+`StyleManager` in a part, `Style Manager` in an assembly, and
+`CLSID_JStyleManager` in the embedded document of an assembly (§9.17). A style
+word names a style in the table of the document that stores the word. The tables
+of two documents can use one index for different styles.
+
+The style manager starts with these fields:
 
 | Offset | Field |
 | ---: | --- |
@@ -2894,7 +2901,8 @@ The one `StyleManager` object of cluster 0 is the style table. The
 After the name, each entry has ten bytes that the reader does not use. A style
 index occurs in one entry. The table holds styles of lines, dimensions, fills,
 views and surfaces. A style of a surface has a style object of class
-`JStyle3d Object`. A `JStyle3d Object` with a material has these fields:
+`JStyle3d Object`, or `CLSID_JStyle3d` in an embedded document. A style object of
+either class with a material has these fields:
 
 | Offset | Field |
 | ---: | --- |
@@ -2919,20 +2927,35 @@ records `PartStyle` and `ConstructionStyle` are style words. A body record
 The decoder states each style in use as an appearance. It binds the style of
 `PartStyle` to the product definition. It binds the style of a body, or the style
 of `ConstructionStyle`, to the body. The style of a body record comes before a
-base style.
+base style. In a document that places occurrences, and in an embedded document,
+the decoder binds the style of `PartStyle` to each design body without a style of
+its own, and not to a product definition. The bodies of an embedded document have
+the styles of its own table and its own base styles.
+
+An occurrence can have a style of its own. `IOT/Default` (§9.12) states it as the
+style word of flag `0x00000001`. A `JAsmReference` object (§9.2) also stores a
+style word, which the decoder uses when `IOT/Default` states none for that
+occurrence. The decoder binds the style to the occurrence. An occurrence without a
+style word shows the colours of its referenced document.
 
 - The decoder assumes that `PartStyle` is the style of each design body without a
   style of its own, and that `ConstructionStyle` is the style of each construction
   body without one. Each body of a construction partition (§10) is a construction
   body. The two uses charge `appearance.part-style-assumed` (DR-4530).
+- The decoder assumes that the style word of flag `0x00000001`, and that of a
+  `JAsmReference` object, is the style of the whole occurrence, and that it covers
+  every colour that the referenced document states. Each document with such a style
+  charges `appearance.occurrence-style-assumed` (DR-NEW-A). The loss names the form
+  of `IOT/Default` when it is not form 2.
 - A style word that names no surface style with a material charges
   `appearance.style-unresolved`.
 - `appearance.body-style-unread` states that no body record reads in the form with
   byte 3 equal to `0x84`, or that a style word of a body record has no single body.
 - `attributes.decode-pending` states that the style table does not read, or that a
-  body has no style that resolves. It also states the colours that the decoder does
-  not read: those of faces, of the occurrences of an assembly, and of the bodies of
-  an embedded document (§9.17).
+  body has no style that resolves. It also states that `IOT/Default` does not read,
+  and the styles that the decoder does not transfer: those of faces, the style word
+  of flag `0x00080000`, whose use is not known, and the style words on members of a
+  nested node of `IOT/Default`.
 
 ## 13. Document version declarations
 

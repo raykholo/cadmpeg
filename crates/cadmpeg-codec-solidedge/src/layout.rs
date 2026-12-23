@@ -522,6 +522,8 @@ pub(crate) mod references_collection {
 ///
 /// Spec §9.2. Record length 229 B.
 pub(crate) mod assembly_reference {
+    /// Offset of `style` (`u32`, little-endian). Spec §9.2.
+    pub(crate) const STYLE: usize = 8;
     /// Offset of `role` (`u8`). Spec §9.2.
     pub(crate) const ROLE: usize = 14;
     /// Offset of `state` (`u32`, little-endian). Spec §9.2.

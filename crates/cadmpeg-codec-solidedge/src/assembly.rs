@@ -29,6 +29,7 @@
 
 pub(crate) mod collection;
 mod pattern;
+pub(crate) mod styles;
 mod visibility;
 
 use std::collections::{BTreeMap, BTreeSet};

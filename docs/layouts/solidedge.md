@@ -678,6 +678,7 @@ Parsed by:
 
 | Offset | Size | Field | Type | Endian | Src | Meaning |
 | -----: | ---: | ----- | ---- | ------ | --- | ------- |
+| 8 | 4 | `style` | `u32` | little | spec | \| 8 \| `u32` style word (§12.4) in a `JAsmReference` object, or `0` \| |
 | 14 | 1 | `role` | `u8` | little | spec | \| 14 \| `u8` pattern role: `0x20` for the seed of an assembly pattern, `0x40` for a copy of one, `0` otherwise \| |
 | 16 | 4 | `state` | `u32` | little | spec | \| 16 \| `u32` state word: `2` for a grounded occurrence, `1` or `4` for an occurrence that is not grounded \| |
 | 113 | 4 | `site` | `u32` | little | spec | \| 113 \| `u32` identifier of the `CLSID_JSite` or `JSite` object of the referenced document \| |
@@ -687,7 +688,8 @@ Parsed by:
 
 Unstated regions:
 
-- `0..14` (14 B): §9.2 states no field before the pattern role.
+- `0..8` (8 B): The object frame (§3.1).
+- `12..14` (2 B): §9.2 states no field between the style word and the pattern role.
 - `15..16` (1 B): §9.2 states no field between the pattern role and the state word.
 - `20..113` (93 B): §9.2 states no other field between the state word and the site identifier.
 - `117..125` (8 B): §9.2 states no field between the site identifier and the rotation.

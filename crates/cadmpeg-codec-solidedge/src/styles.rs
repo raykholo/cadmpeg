@@ -11,10 +11,11 @@ use crate::layout::{
 };
 use crate::psm::{Cluster, TypeTable};
 
-/// The object class that lists the styles.
-const MANAGER_CLASS: &str = "StyleManager";
-/// The object class of a surface style.
-const SURFACE_CLASS: &str = "JStyle3d Object";
+/// The object classes that list the styles: of a part, of an assembly and of
+/// an embedded document.
+const MANAGER_CLASSES: [&str; 3] = ["StyleManager", "Style Manager", "CLSID_JStyleManager"];
+/// The object classes of a surface style.
+const SURFACE_CLASSES: [&str; 2] = ["JStyle3d Object", "CLSID_JStyle3d"];
 /// The bit that a style word sets when it names a style.
 const STYLE_BIT: u32 = 0x8000_0000;
 
@@ -51,9 +52,11 @@ impl StyleTable {
         cluster: &Cluster<'_>,
         types: &TypeTable,
     ) -> Option<Self> {
-        let mut managers = cluster
-            .objects()
-            .filter(|object| types.class_name(object.form, object.flags) == Some(MANAGER_CLASS));
+        let mut managers = cluster.objects().filter(|object| {
+            types
+                .class_name(object.form, object.flags)
+                .is_some_and(|name| MANAGER_CLASSES.contains(&name))
+        });
         let manager = managers.next()?;
         if managers.next().is_some() {
             return None;
@@ -63,7 +66,10 @@ impl StyleTable {
             let Some(style) = cluster.object(object) else {
                 continue;
             };
-            if types.class_name(style.form, style.flags) != Some(SURFACE_CLASS) {
+            if !types
+                .class_name(style.form, style.flags)
+                .is_some_and(|name| SURFACE_CLASSES.contains(&name))
+            {
                 continue;
             }
             if let Some(material) = material(style.bytes, index, name) {

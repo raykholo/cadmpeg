@@ -465,11 +465,11 @@ fields. Use separate views with repeated geometry to compare ownership routes.
 
 ### DR-4065C. `PartsLiteData` body naming, construction bodies, and undecoded body colours
 
-**Question.** Which field in `PartsLiteData` separates a body's internal name from its display name, how is a construction body distinguished in neutral output, and where are the colours of faces and occurrences stored?
+**Question.** Which field in `PartsLiteData` separates a body's internal name from its display name, how is a construction body distinguished in neutral output, and where are the colours of faces stored?
 
-**Known.** `parts_lite.rs` reads body names from `PartsLiteData` entries (`body.name-assumed`), and classifies kind-2 entries as construction bodies (`body.construction`). `solidedge.md` §12.4 states the style table, the base styles and the styles of bodies. The colours of faces and occurrences are not read (`attributes.decode-pending`). `solidedge.md` §12.2 documents the entry flags `0x0800` (displayed) and `0x00100000` (full entry). The older body entry states its kind and body identifier. Its display bit is read by analogy (`body.display-assumed`), and its body name and its other flag bits are not read.
+**Known.** `parts_lite.rs` reads body names from `PartsLiteData` entries (`body.name-assumed`), and classifies kind-2 entries as construction bodies (`body.construction`). `solidedge.md` §12.4 states the style table, the base styles and the styles of bodies. The colours of faces are not read (`attributes.decode-pending`). `solidedge.md` §12.2 documents the entry flags `0x0800` (displayed) and `0x00100000` (full entry). The older body entry states its kind and body identifier. Its display bit is read by analogy (`body.display-assumed`), and its body name and its other flag bits are not read.
 
-**Need.** Save a part with one design body and one construction body, then save copies changing only the body's display name and only the colour of one face. Compare `PartsLiteData` and attribute streams to isolate the display-name field and the colour encoding of the face. Save an assembly with a style on one occurrence. In a document that writes the older body entry, save one copy with a design body hidden and one copy with a body renamed.
+**Need.** Save a part with one design body and one construction body, then save copies changing only the body's display name and only the colour of one face. Compare `PartsLiteData` and attribute streams to isolate the display-name field and the colour encoding of the face. In a document that writes the older body entry, save one copy with a design body hidden and one copy with a body renamed.
 
 ### DR-4530. Base style of a body without its own style
 
@@ -478,6 +478,14 @@ fields. Use separate views with repeated geometry to compare ownership routes.
 **Known.** `solidedge.md` §12.4 states the records `PartStyle` and `ConstructionStyle` and the style word of a body record (§12.3). The decoder uses the first for design bodies and the second for construction bodies, and charges `appearance.part-style-assumed`.
 
 **Need.** Save a part with one design body and one construction body, both without a style. Save one copy with only the base part style changed and one copy with only the base construction style changed. Export each file with colours and compare the colours of the two bodies.
+
+### DR-NEW-A. Style of an occurrence
+
+**Question.** Does the style word of an occurrence cover the colours that the referenced document states for its bodies and faces? What does the second style word of an occurrence record state?
+
+**Known.** `solidedge.md` §9.12 states the two style words that the flags `0x00000001` and `0x00080000` add to a record of `IOT/Default`. §9.2 states the style word of a `JAsmReference` object. Each word names a surface style in the style table of the assembly. The decoder binds the style of the first word, or of the object, to the occurrence, reads it as a style over every colour of the referenced document, and charges `appearance.occurrence-style-assumed`. The second word and the words on members of nested nodes are not transferred (`attributes.decode-pending`). In a form 1 record the first word can have a clear bit 31. It then names no style and charges `appearance.style-unresolved`.
+
+**Need.** Save an assembly of a part that has a style on its part, on one body and on one face. Save copies that change only the style of one occurrence, once to a style and once back to the style of the part. Export each file with colours and compare the colours of the faces. Save one copy with a style on a part in a subassembly, and one copy for each other display setting of an occurrence, and compare the records of `IOT/Default`.
 
 ### DR-4065D. Unread sheet-metal rule, bend, flange, hem, contour-flange, and corner fields
 

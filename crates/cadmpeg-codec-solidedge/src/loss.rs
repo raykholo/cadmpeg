@@ -175,6 +175,7 @@ pub(crate) enum SolidEdgeLossCode {
     KernelSchemaFieldsAssumed,
     AttributesPending,
     AppearancePartStyleAssumed,
+    AppearanceOccurrenceStyleAssumed,
     AppearanceBodyStyleUnread,
     AppearanceStyleUnresolved,
     BodyKindAssumed,
@@ -771,6 +772,10 @@ impl SolidEdgeLossCode {
             ),
             Self::AppearancePartStyleAssumed => (
                 "appearance.part-style-assumed",
+                LossTaxonomy::AttributesNotTransferred,
+            ),
+            Self::AppearanceOccurrenceStyleAssumed => (
+                "appearance.occurrence-style-assumed",
                 LossTaxonomy::AttributesNotTransferred,
             ),
             Self::AppearanceBodyStyleUnread => (

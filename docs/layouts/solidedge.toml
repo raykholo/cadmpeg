@@ -1512,8 +1512,20 @@ size = 229
 
 [[record.gap]]
 offset = 0
-size = 14
-note = "§9.2 states no field before the pattern role."
+size = 8
+note = "The object frame (§3.1)."
+
+[[record.field]]
+name = "style"
+offset = 8
+type = "u32"
+source = "spec"
+anchor = "| 8 | `u32` style word (§12.4) in a `JAsmReference` object, or `0` |"
+
+[[record.gap]]
+offset = 12
+size = 2
+note = "§9.2 states no field between the style word and the pattern role."
 
 [[record.field]]
 name = "role"
@@ -8053,7 +8065,7 @@ name = "style_manager_header"
 kind = "byte"
 parsed_by = "crates/cadmpeg-codec-solidedge/src/styles.rs"
 section = "12.4"
-anchor = "The `StyleManager` object starts with these fields"
+anchor = "The style manager starts with these fields"
 size = 16
 
 [[record.field]]

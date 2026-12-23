@@ -1,11 +1,12 @@
 // SPDX-License-Identifier: Apache-2.0
-//! The display states of `IOT/Default` (`docs/formats/solidedge.md` §9.12).
+//! The display states and the styles of `IOT/Default`
+//! (`docs/formats/solidedge.md` §9.12).
 //!
 //! The stream is a form word and one root node. The members of the root node
 //! are records of the document's occurrences; the members of a nested node are
 //! objects of the referenced document and state none of them.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
 use cadmpeg_core::decode::{DecodeContext, View};
 use cadmpeg_core::CodecError;
@@ -22,17 +23,25 @@ const FORM_SHORT: u32 = 1;
 const FORM_PROPERTIES: u32 = 2;
 /// The flag of a node; a record without it is an entry.
 const NODE_FLAG: u32 = 0x8000_0000;
-/// The flags of an entry that each add one word after its head.
-const WORD_FLAGS: u32 = 0x0008_0001;
+/// The flag of an entry whose first word after the head is its style word.
+const STYLE_FLAG: u32 = 0x1;
+/// The flag of an entry with one more style word, whose use is not known.
+const SECOND_STYLE_FLAG: u32 = 0x0008_0000;
 /// The flag of an entry with a placement block after its head and words.
 const PLACEMENT_FLAG: u32 = 0x8000;
 /// The two words that open a placement block of one placement.
 const PLACEMENT_HEAD: [u32; 2] = [1, 1];
 
 /// What the stream states about the occurrences of the document.
-#[derive(Debug, PartialEq, Eq)]
+#[derive(Debug, Default, PartialEq, Eq)]
 pub(super) struct Visibility {
     pub(super) hidden: BTreeSet<u32>,
+    /// The style words of the occurrences that have a style of their own.
+    pub(super) styles: BTreeMap<u32, u32>,
+    /// The number of occurrences with a second style word.
+    pub(super) second_styles: usize,
+    /// The number of style words of the objects of referenced documents.
+    pub(super) nested_styles: usize,
     /// The form word, where it is not [`FORM_PROPERTIES`].
     pub(super) assumed_form: Option<u32>,
 }
@@ -61,10 +70,14 @@ impl Reader<'_> {
         Some((flags, self.word()?))
     }
 
-    /// Step over the data that `flags` adds after the head of an entry.
-    fn entry_data(&mut self, flags: u32) -> Option<()> {
-        for _ in 0..(flags & WORD_FLAGS).count_ones() {
-            self.word()?;
+    /// The style word and the second style word that `flags` adds after the
+    /// head of an entry. The cursor moves to the end of the entry.
+    fn entry_data(&mut self, flags: u32) -> Option<[Option<u32>; 2]> {
+        let mut styles = [None; 2];
+        for (style, flag) in styles.iter_mut().zip([STYLE_FLAG, SECOND_STYLE_FLAG]) {
+            if flags & flag != 0 {
+                *style = Some(self.word()?);
+            }
         }
         if flags & PLACEMENT_FLAG != 0 {
             let start = self.at;
@@ -74,7 +87,7 @@ impl Reader<'_> {
             self.at = start.checked_add(visibility_placement::LEN)?;
             self.bytes.get(start..self.at)?;
         }
-        Some(())
+        Some(styles)
     }
 
     /// The member count of the node whose head ends at the cursor. The
@@ -90,13 +103,14 @@ impl Reader<'_> {
     }
 }
 
-/// Read the members of the node whose head ends at the cursor. `hidden`
-/// collects the hidden members of the root node. `None` where the node does
-/// not fit in the stream.
+/// Read the members of the node whose head ends at the cursor. `found`
+/// collects what they state; only a member of the root node is an occurrence
+/// of this document. `None` where the node does not fit in the stream.
 fn node(
     ctx: &DecodeContext<'_>,
     reader: &mut Reader<'_>,
-    mut hidden: Option<&mut BTreeSet<u32>>,
+    root: bool,
+    found: &mut Visibility,
 ) -> Result<Option<()>, CodecError> {
     let _depth = ctx.enter_nested("Solid Edge occurrence visibility nesting")?;
     let Some(count) = reader.members() else {
@@ -106,24 +120,34 @@ fn node(
         let Some((flags, object)) = reader.head() else {
             return Ok(None);
         };
-        if let Some(hidden) = hidden.as_deref_mut() {
-            if flags & HIDDEN_FLAG != 0 {
-                hidden.insert(object);
-            }
+        if root && flags & HIDDEN_FLAG != 0 {
+            found.hidden.insert(object);
         }
         if flags & NODE_FLAG != 0 {
-            if node(ctx, reader, None)?.is_none() {
+            if node(ctx, reader, false, found)?.is_none() {
                 return Ok(None);
             }
-        } else if reader.entry_data(flags).is_none() {
+            continue;
+        }
+        let Some([style, second]) = reader.entry_data(flags) else {
             return Ok(None);
+        };
+        let style = style.filter(|word| *word != 0);
+        let second = second.filter(|word| *word != 0);
+        if root {
+            if let Some(word) = style {
+                found.styles.entry(object).or_insert(word);
+            }
+            found.second_styles += usize::from(second.is_some());
+        } else {
+            found.nested_styles += usize::from(style.or(second).is_some());
         }
     }
     Ok(Some(()))
 }
 
-/// The visibility that `bytes` states, or `None` where the root node does not
-/// fit in the stream. Bytes after the root node are not read.
+/// The visibility and the styles that `bytes` states, or `None` where the root
+/// node does not fit in the stream. Bytes after the root node are not read.
 pub(super) fn read(
     ctx: &DecodeContext<'_>,
     bytes: &[u8],
@@ -142,11 +166,9 @@ pub(super) fn read(
     {
         return Ok(None);
     }
-    let mut hidden = BTreeSet::new();
-    Ok(
-        node(ctx, &mut reader, Some(&mut hidden))?.map(|()| Visibility {
-            hidden,
-            assumed_form: (form != FORM_PROPERTIES).then_some(form),
-        }),
-    )
+    let mut found = Visibility {
+        assumed_form: (form != FORM_PROPERTIES).then_some(form),
+        ..Visibility::default()
+    };
+    Ok(node(ctx, &mut reader, true, &mut found)?.map(|()| found))
 }

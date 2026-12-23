@@ -12,6 +12,7 @@ mod embedded_documents;
 mod appearances;
 mod body_targets;
 mod family_assemblies;
+mod occurrence_styles;
 
 use std::io::Cursor;
 

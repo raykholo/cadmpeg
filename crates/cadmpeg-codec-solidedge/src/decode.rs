@@ -171,7 +171,9 @@ pub(crate) fn decode(
                 None => all_design_bodies_read &= !primary,
             }
         }
+        let mut embedded_styles = Vec::new();
         for embedded in embedded::documents(ctx, &member)? {
+            let mut stored = appearance::Stored::default();
             let mut keys = std::collections::BTreeMap::new();
             let mut bodies = Vec::new();
             for (ordinal, entry) in snapshot.entries().iter().enumerate() {
@@ -196,15 +198,19 @@ pub(crate) fn decode(
                     embedded: true,
                 };
                 if let Some(admitted) = partitions.admit(ctx, &source, &mut ir, &mut body.losses)? {
+                    stored.add(&admitted.keys, &admitted.construction_bodies);
                     keys.extend(admitted.keys);
-                    stored_styles
-                        .embedded
-                        .extend(admitted.bodies.iter().cloned());
                     bodies.extend(admitted.bodies);
                     stored_resolutions.extend(admitted.resolutions);
                 }
             }
             embedded.state(ctx, &keys, &bodies, &mut ir, &mut body.losses)?;
+            embedded_styles.push(appearance::EmbeddedDocument {
+                site: embedded.site,
+                streams: embedded.streams,
+                bodies,
+                stored,
+            });
         }
         let Partitions { kernels, given_up } = partitions;
         if !other_partitions.is_empty() {
@@ -250,6 +256,7 @@ pub(crate) fn decode(
             &member,
             &definition,
             &stored_styles,
+            &embedded_styles,
             &mut ir,
             &mut body.losses,
         )?;
