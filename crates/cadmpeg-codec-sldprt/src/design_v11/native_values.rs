@@ -5,7 +5,7 @@ use std::collections::{BTreeMap, HashSet};
 
 use cadmpeg_core::text::NonBlankString;
 use cadmpeg_ir::design::dimension::Dimension;
-use cadmpeg_ir::design::feature::{Feature, FeatureOperation};
+use cadmpeg_ir::design::feature::{Feature, FeatureOperation, TimelineMarker};
 use cadmpeg_ir::design::ids::ParameterId;
 use cadmpeg_ir::design::names::CodecName;
 use cadmpeg_ir::design::ops::shared::{Limit, Span};
@@ -109,7 +109,12 @@ pub(super) fn project(
     for feature in features {
         let stated = matches!(
             feature.definition.operation,
-            FeatureOperation::Stored { .. } | FeatureOperation::SheetMetal(_)
+            FeatureOperation::Stored { .. }
+                | FeatureOperation::SheetMetal(_)
+                | FeatureOperation::Native {
+                    marker: Some(TimelineMarker::BendRecord),
+                    ..
+                }
         );
         let lofted = matches!(feature.definition.operation, FeatureOperation::Loft(_));
         let swept = matches!(feature.definition.operation, FeatureOperation::Revolve(_));

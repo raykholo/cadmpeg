@@ -11,5 +11,9 @@ pub(crate) const BODY_CLASS: &str = "moSheetMetal_c";
 pub(crate) const GAUGE_TABLE_CLASS: &str = "moSMEnvTableFeat_c";
 /// An edge flange.
 pub(crate) const EDGE_FLANGE_CLASS: &str = "moEdgeFlange_c";
-/// A bend: the child of an edge flange or a hem, or a bend of a conversion.
+/// A bend: the child of an edge flange, a hem, a sketched bend or a body copy,
+/// or a bend of a conversion.
 pub(crate) const BEND_CLASS: &str = "moOneBend_c";
+/// The folder of the transformed sketches of a flat pattern, an unfold, a fold
+/// or a sketched bend.
+pub(crate) const SKETCH_FOLDER_CLASS: &str = "moFoldUpDownSketchFolder_c";

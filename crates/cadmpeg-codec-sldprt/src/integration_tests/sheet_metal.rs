@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: Apache-2.0
 
 use cadmpeg_ir::design::dimension::Dimension;
-use cadmpeg_ir::design::feature::FeatureOperation;
+use cadmpeg_ir::design::feature::{FeatureOperation, TimelineMarker};
+use cadmpeg_ir::design::options::NativeOption;
 use cadmpeg_ir::design::parameter::ParameterOwner;
 
 use crate::test_support::history::sldprt_with_keyword_classes;
@@ -716,4 +717,118 @@ fn bends_unfolds_and_folds_state_their_source_kind() {
             "{class}"
         );
     }
+}
+
+/// The kind, the marker and the source setting `key` of the native operation of the feature `name`.
+fn native_step<'a>(
+    ir: &'a cadmpeg_ir::document::CadIr,
+    name: &str,
+    key: &str,
+) -> Option<(&'a str, Option<TimelineMarker>, Option<&'a str>)> {
+    let step = ir
+        .design
+        .features
+        .iter()
+        .find(|feature| feature.name.as_deref() == Some(name))
+        .unwrap_or_else(|| panic!("{name} is a design feature"));
+    let FeatureOperation::Native {
+        kind,
+        marker,
+        source_settings,
+        ..
+    } = &step.definition.operation
+    else {
+        return None;
+    };
+    let setting = source_settings
+        .iter()
+        .find(|(name, _)| name.as_str() == key)
+        .and_then(|(_, option)| match option {
+            NativeOption::Text(Dimension::Literal(text)) => Some(text.as_str()),
+            _ => None,
+        });
+    Some((kind.as_str(), *marker, setting))
+}
+
+fn id_of<'a>(ir: &'a cadmpeg_ir::document::CadIr, name: &str) -> &'a str {
+    ir.design
+        .features
+        .iter()
+        .find(|feature| feature.name.as_deref() == Some(name))
+        .unwrap_or_else(|| panic!("{name} is a design feature"))
+        .id
+        .as_str()
+}
+
+const BEND_OWNER: &str = "sldprt:bend_owner";
+
+#[test]
+fn a_bend_child_records_the_bend_of_its_owner_and_keeps_its_values() {
+    let decoded = super::decode(sldprt_with_keyword_classes(
+        br#"<Keywords><Feature Name="Edge" Type="Label A" id="31"/><Feature Name="Bend" Type="Label B" id="32"><Dimension Name="D7">30</Dimension></Feature><Feature Name="Copy" Type="Label C" id="33"/><Feature Name="Copied" Type="Label B" id="34"/><Feature Name="Body" Type="Label D" id="35"/><Feature Name="Loose" Type="Label B" id="36"/></Keywords>"#,
+        &[
+            ("moEdgeFlange_c", "Edge", 31),
+            ("moOneBend_c", "Bend", 32),
+            ("moMoveCopyBody_c", "Copy", 33),
+            ("moOneBend_c", "Copied", 34),
+            ("moSheetMetal_c", "Body", 35),
+            ("moOneBend_c", "Loose", 36),
+        ],
+    ));
+    let ir = decoded.ir();
+    for (bend, owner) in [("Bend", "Edge"), ("Copied", "Copy")] {
+        assert_eq!(
+            native_step(ir, bend, BEND_OWNER),
+            Some((
+                "sldprt:bend",
+                Some(TimelineMarker::BendRecord),
+                Some(id_of(ir, owner))
+            )),
+            "{bend}"
+        );
+    }
+    let operation = |name: &str| {
+        &ir.design
+            .features
+            .iter()
+            .find(|feature| feature.name.as_deref() == Some(name))
+            .unwrap()
+            .definition
+            .operation
+    };
+    let FeatureOperation::Native { native_options, .. } = operation("Bend") else {
+        panic!("a native bend");
+    };
+    assert!(native_options.keys().any(|key| key.as_str() == "sldprt:D7"));
+    assert_eq!(source_kind(operation("Loose")), Some("sldprt:bend"));
+    assert_eq!(source_kind(operation("Edge")), Some("sldprt:edge_flange"));
+    let kept = decoded
+        .report()
+        .losses
+        .iter()
+        .find(|loss| loss.code == crate::loss::SldprtLossCode::DesignSheetKindNative.kind())
+        .expect("the native kinds are named");
+    assert!(kept.message.contains(id_of(ir, "Loose")));
+    crate::design_v11::tests::assert_no_design_findings(ir);
+}
+
+#[test]
+fn a_bend_that_the_source_suppresses_without_its_owner_keeps_its_source_kind() {
+    let step = |bend_suppressed: bool| {
+        let suppressed = if bend_suppressed {
+            r#" Suppressed="true""#
+        } else {
+            ""
+        };
+        let keywords = format!(
+            r#"<Keywords><Feature Name="Edge" Type="Label A" id="31"/><Feature Name="Bend" Type="Label B" id="32"{suppressed}/></Keywords>"#
+        );
+        let decoded = super::decode(sldprt_with_keyword_classes(
+            keywords.as_bytes(),
+            &[("moEdgeFlange_c", "Edge", 31), ("moOneBend_c", "Bend", 32)],
+        ));
+        native_step(decoded.ir(), "Bend", BEND_OWNER).is_some()
+    };
+    assert!(step(false));
+    assert!(!step(true));
 }

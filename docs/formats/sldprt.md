@@ -2837,6 +2837,28 @@ bend. A record of the type token `Tab` in a history that holds a
 a typed flat pattern; the shared token does not tell which of the two classes
 it has. The decoder charges `design.sheet-kind-native` for the native kinds.
 
+A bend child records one bend that its owner makes and builds nothing. The
+owner writes its children after it, with their profile features and its
+`moFoldUpDownSketchFolder_c`, so the owner of a child is the nearest object
+before it, by the first name marker that holds each object identifier, that is
+none of these. A `moOneBend_c` is the child of a `moEdgeFlange_c`, `moHem_c`,
+`moSolidToSheetMetal_c`, `moSM3dBend_c`, or `moMoveCopyBody_c`. The source
+stores one body state for an owner and its children, at the last child: the
+states before the owner and after the last child differ by one pair of coaxial
+cylinders for each bend of a flange, whose radii differ by the sheet
+thickness. A `moMoveCopyBody_c` that copies a sheet-metal body writes the
+copied bends as children. The state after the last of them adds the cylinders
+of the copied body and no other, also where a child's `D1` states a radius that
+no face has, so that `D1` is no operand of the copy.
+The operation of a bend child is `Native` of its source kind with the marker
+`BendRecord` (`cadir-v11.md` §6.6), and the source setting
+`sldprt:bend_owner` names the owner's feature. The child's parameters stay its
+native options. A child keeps its source kind, with
+`design.sheet-kind-native`, where no owner of these classes is established,
+where the lanes name different owners, where two records share one of the two
+object identifiers, where the source suppresses one of the two alone, or where
+the owner is typed as a flat wall, which states no bend.
+
 A base flange consumes the `moProfileFeature_c` object that is the nearest
 object before it in the object stream. Objects are ordered by the offset of the
 first name marker that holds their object identifier. Only a

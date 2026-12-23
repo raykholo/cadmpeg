@@ -57,7 +57,10 @@ fn flatten_prefix(kind: &str) -> Option<&str> {
 /// `moFlatPattern_c` and `moTemplateFlatPattern_c` records of the history bear, a flattened bend the token prefix of a `moUiBend_c`
 /// record, and a record of the type token `Tab` in a history with a `moSMBaseFlange_c` record is
 /// a base flange added to an existing sheet.
-fn kind_of(record: &records::Feature, history: &[records::Feature]) -> Option<&'static str> {
+pub(super) fn kind_of(
+    record: &records::Feature,
+    history: &[records::Feature],
+) -> Option<&'static str> {
     if let Some(class) = record.input_class.as_deref() {
         return class_kind(class);
     }

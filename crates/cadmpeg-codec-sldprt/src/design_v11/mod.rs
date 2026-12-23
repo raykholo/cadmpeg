@@ -16,6 +16,7 @@
 //! and no configuration has a stated state.
 
 mod base_flange;
+mod bend_records;
 mod configurations;
 mod convert;
 mod driven;
@@ -1056,6 +1057,11 @@ pub(crate) fn project(
     }).filter_map(|entity| entity.native_ref.as_ref().map(cadmpeg_ir::ids::Identity::as_str)).collect();
     imported::project(&mut features, histories, losses);
     mirrored::project(&mut features, histories, losses);
+    bend_records::project(
+        &mut features,
+        histories,
+        &crate::resolved_features::bend_children::owners(histories, lanes),
+    );
     sheet_native::project(&mut features, histories, losses);
     native_values::project(
         &mut features,

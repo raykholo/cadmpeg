@@ -71,6 +71,8 @@ pub(crate) mod axes;
 
 pub(crate) mod base_flanges;
 
+pub(crate) mod bend_children;
+
 pub(crate) mod bindings;
 
 pub(crate) mod classes;
