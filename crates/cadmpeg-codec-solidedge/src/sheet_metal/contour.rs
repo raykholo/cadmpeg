@@ -9,9 +9,12 @@
 //! native options of the unresolved operation. Stored lengths are metres; the design
 //! states millimetres.
 
+use std::collections::BTreeSet;
+
 use cadmpeg_core::decode::View;
 use cadmpeg_ir::design::dimension::Dimension;
 use cadmpeg_ir::design::feature::FeatureOperation;
+use cadmpeg_ir::design::ids::SheetMetalRuleId;
 use cadmpeg_ir::design::ops::shared::{Limit, Span};
 use cadmpeg_ir::design::ops::sheet_metal::{BendSpec, RadiusSide, SheetMetal, SheetMetalKind};
 use cadmpeg_ir::design::options::SymmetricMeasure;
@@ -20,13 +23,17 @@ use cadmpeg_ir::document::CadIr;
 use cadmpeg_ir::report::loss::LossNote;
 use cadmpeg_ir::scalar::{FiniteReal, NonNegativeLength, PositiveLength};
 
+use super::flange::bound_objects;
 use super::{features_of, millimetres, option_key, positive};
-use crate::extents::{double_slot, is, measure_slot, profile_of, profile_selection};
+use crate::extents::{
+    double_slot, is, measure_slot, optional_double_slot, profile_of, profile_selection, slot,
+};
 use crate::features::{feature_id, Listed};
 use crate::layout::contour_slots;
 use crate::loss::SolidEdgeLossCode;
-use crate::psm::{Cluster, TypeTable};
+use crate::psm::{Cluster, Object, TypeTable};
 
+pub(crate) mod attached;
 mod side;
 
 /// The function of a base contour flange.
@@ -47,6 +54,60 @@ fn unread(losses: &mut Vec<LossNote>, object: u32, reason: &str) {
             "the contour flange of feature object {object:#x} does not state a field: {reason}"
         )),
     );
+}
+
+/// The slots whose value has no settled meaning (§15.5) and the native option
+/// that keeps each value.
+const UNSETTLED_SLOTS: [(usize, &str); 11] = [
+    (contour_slots::SLOT_292, "slot_292"),
+    (contour_slots::SLOT_320, "slot_320"),
+    (contour_slots::SLOT_348, "slot_348"),
+    (contour_slots::SLOT_376, "slot_376"),
+    (contour_slots::SLOT_404, "slot_404"),
+    (contour_slots::SLOT_432, "slot_432"),
+    (contour_slots::SLOT_460, "slot_460"),
+    (contour_slots::SLOT_488, "slot_488"),
+    (contour_slots::SLOT_516, "slot_516"),
+    (contour_slots::SLOT_544, "slot_544"),
+    (contour_slots::SLOT_572, "slot_572"),
+];
+
+/// Keep the value of each of [`UNSETTLED_SLOTS`] that names an object.
+fn keep_unsettled(
+    cluster: &Cluster<'_>,
+    types: &TypeTable,
+    (entry, object, end): (u32, &Object<'_>, usize),
+    options: &mut NativeOptions,
+    losses: &mut Vec<LossNote>,
+) {
+    for (after, name) in UNSETTLED_SLOTS {
+        match optional_double_slot(cluster, types, object, end, after, name) {
+            Ok(value) => {
+                if let (Some(key), Some(value)) =
+                    (option_key(name), value.and_then(FiniteReal::new))
+                {
+                    options.insert(key, NativeOption::Real(Dimension::Literal(value)));
+                }
+            }
+            Err(reason) => unread(losses, entry, &reason),
+        }
+    }
+}
+
+/// The sheet-metal rule, where a relation binds the neutral factor of the
+/// flange to a document variable (§15.3).
+fn followed_rule(
+    ir: &CadIr,
+    object: &Object<'_>,
+    end: usize,
+    bound: &BTreeSet<u32>,
+) -> Option<SheetMetalRuleId> {
+    let factor = slot(object, end, contour_slots::NEUTRAL_FACTOR).ok()?;
+    ir.design
+        .sheet_metal_rules
+        .first()
+        .filter(|_| bound.contains(&factor))
+        .map(|rule| rule.id.clone())
 }
 
 /// The thickness that the sheet-metal rule of the document states.
@@ -73,6 +134,7 @@ pub(crate) fn project(
         .enumerate()
         .map(|(i, row)| (row.id.clone(), i))
         .collect::<std::collections::BTreeMap<_, _>>();
+    let bound = bound_objects(cluster, types);
     for (entry, object, end) in features_of(cluster, types, listed, FUNCTION) {
         let loss_start = losses.len();
         let id = feature_id(entry);
@@ -150,6 +212,13 @@ pub(crate) fn project(
             },
             Err(reason) => unread(losses, entry, &format!("the neutral factor: {reason}")),
         }
+        keep_unsettled(
+            cluster,
+            types,
+            (entry, &object, end),
+            &mut native_options,
+            losses,
+        );
         for (name, after, what, allowed) in [
             (
                 "thickness_side",
@@ -299,10 +368,17 @@ pub(crate) fn project(
             }
             continue;
         }
+        let rule = followed_rule(ir, &object, end, &bound);
+        let factor = if rule.is_some() {
+            "its neutral factor follows the sheet-metal rule"
+        } else {
+            "its neutral factor stays a native option"
+        };
         losses.push(
             SolidEdgeLossCode::SheetMetalContourFlangeUnread.note(format!(
                 "the contour flange of feature object {entry:#x} states its profile, bend radius and extent; \
-                 its native neutral factor is retained; its reliefs and width are not stated"
+                 {factor}; the values of the slots from offset 292 on have no settled meaning and \
+                 stay native options"
             )),
         );
         if let Some(feature) = feature_indices
@@ -346,7 +422,7 @@ pub(crate) fn project(
                             relief: None,
                         },
                         vertex_bends: Vec::new(),
-                        rule: None,
+                        rule,
                     },
                     native_options,
                     source_settings: NativeOptions::new(),

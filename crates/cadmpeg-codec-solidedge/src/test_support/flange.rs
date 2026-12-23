@@ -161,7 +161,7 @@ fn put_slot(
     object_id
 }
 
-fn relation_body(own: u32, variable: u32) -> Vec<u8> {
+pub(super) fn relation_body(own: u32, variable: u32) -> Vec<u8> {
     let mut body = vec![0_u8; RELATION_LEN - 8];
     put_words(&mut body, 99, &[own]);
     put_words(&mut body, 127, &[variable]);

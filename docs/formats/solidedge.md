@@ -618,8 +618,8 @@ A `CLSID_JMPart` feature with function `JMProtrusionFunction`,
 `JMCutoutFunction`, `JMRevolvedProtrusionFunction`, `JMRevolvedCutoutFunction` or
 `JMBaseTabFunction` stores the identifier of its profile as the `u32` 72
 bytes after the end of its function name (§4.2). A feature with function
-`JMHoleFunction`, `JMFlangeFunction`, `JMBaseContourFlangeFunction` or
-`JMFastPatternFunction` stores it 68 bytes after the end of its function
+`JMHoleFunction`, `JMFlangeFunction`, `JMBaseContourFlangeFunction`,
+`JMContourFlangeFunction` or `JMFastPatternFunction` stores it 68 bytes after the end of its function
 name. A feature with function `JMHelixProtrusionFunction` stores it 128 bytes
 after the end of its function name. The identifier names a
 `CLSID_JProfile` object, or a `CLSID_JPatternProfile` object for a pattern
@@ -2941,7 +2941,7 @@ version `1`. `n` records of 24 bytes follow:
 
 The key is `(i - 1) << 24 | 2` for index `i` 2 or 3, and `i << 24` for the
 other indices. A part document (`.par`) lists indices 2 and 3. A sheet-metal
-document (`.psm`) lists indices 2 to 13. An assembly document lists no
+document (`.psm`) lists indices 2 to 13; an older one lists indices 2 to 10. An assembly document lists no
 record. The indices are:
 
 | Index | Variable |
@@ -2975,6 +2975,14 @@ the bend allowance. The three variables keep their values under every
 method. The bend method and the three values do not depend on a flange angle
 or the material thickness. The referenced object of the bend method stores the
 UTF-16 text `0=Neutral Factor; 1=Bend Deduction; 2=Bend Allowance`.
+
+A table that ends at index 10 lists a neutral factor and none of the bend
+method, the bend deduction and the bend allowance. The decoder assumes that the
+neutral factor then sets the flat length of a bend. It states the neutral
+factor as the allowance of the rule and charges
+`sheet-metal.bend-method-assumed`. A table that lists a bend deduction or a bend
+allowance without a bend method, or no neutral factor, states no allowance and
+charges `sheet-metal.bend-method-unread`.
 
 A bend of inside radius `r` in material of thickness `t` and bend sweep
 angle `theta` (radians) has the outside setback `ossb = (r + t) * tan(theta / 2)`.
@@ -3193,6 +3201,17 @@ these object identifiers after the end of its function name:
 | 208 | `CLSID_JDim` extent distance along the profile normal |
 | 236 | `Double Value Object` inside bend radius |
 | 264 | `Double Value Object` neutral factor |
+| 292 | `Double Value Object` code related to the neutral factor |
+| 320 | `Double Value Object` option code |
+| 348 | `Double Value Object` first code of pair 1 |
+| 376 | `Double Value Object` second code of pair 1 |
+| 404 | `Double Value Object` first code of pair 2 |
+| 432 | `Double Value Object` second code of pair 2 |
+| 460 | `Double Value Object` first code of pair 3 |
+| 488 | `Double Value Object` second code of pair 3 |
+| 516 | `Double Value Object` first angle, in radians |
+| 544 | `Double Value Object` second angle, in radians |
+| 572 | `Double Value Object` last option code |
 
 The projection side at offset 180 is the side value of §6.2: `1` extends the
 flange against the profile normal, `2` along it, and `3` to both sides of the
@@ -3234,10 +3253,18 @@ A closed or branched profile, separate chains, an unread member or a curve that
 is not a line or an arc leaves the side unstated with
 `sheet-metal.contour-flange-unread`.
 
-The stored scalar fields also remain native options. Neutral
-factor, relief and width semantics remain incomplete and retain
-`sheet-metal.contour-flange-unread`. A field that does not read adds the same
-loss code and names the field.
+The neutral factor follows the document variable when a relation object binds
+the object at offset 264 to it (§15.3). The decoder then names the sheet-metal
+rule (§15.1) on the flange. The neutral factor of another flange is a native
+option only, and the flange names no rule.
+
+The table lists no slot for a relief type, a relief width or a relief length.
+The meaning of the slots from offset 292 on is open (DR-1056). The decoder keeps
+each value as the native option `slot_` and its offset, and charges
+`sheet-metal.contour-flange-unread`.
+
+The stored scalar fields also remain native options. A field that does not read
+adds the same loss code and names the field.
 
 ### 15.6 Unfold and refold
 
@@ -3358,3 +3385,36 @@ as native options. Each one that does not read adds
 `sheet-metal.corner-field-unread`.
 
 Lengths are metres.
+
+### 15.8 Contour flange on an edge
+
+A `CLSID_JMPart` feature with function `JMContourFlangeFunction` stores these
+object identifiers after the end of its function name:
+
+| Bytes after the name | Object |
+| ---: | --- |
+| 68 | the `CLSID_JProfile` open profile (§5.3) |
+| 96 | the `CLSID_JMTopologyProxy` edge selection |
+| 152 | `Double Value Object` sheet thickness |
+| 180 | `Double Value Object` extent kind (§6.2) |
+| 264 | `Double Value Object` inside bend radius |
+| 292 | `Double Value Object` neutral factor |
+| 348 | `Double Value Object` relief type |
+| 376 | `Double Value Object` relief width |
+| 404 | `Double Value Object` relief length |
+| 432 | `Double Value Object` corner-relief kind |
+
+The decoder assumes the reading of offsets 348, 376, 404 and 432 and charges
+`sheet-metal.contour-relief-assumed`. Two properties support it. The values at
+offsets 348 and 432 are codes of the relief type and of the corner-relief kind
+of §15.3. Relation objects bind the slots at offsets 264, 376, 404 and 292 to
+document variable objects whose identifiers ascend in this sequence. The
+objects of bend radius, relief width, relief length and neutral factor ascend
+in the same sequence in the variable table of §15.1.
+
+The decoder keeps the feature as a native operation, marks it as incomplete and
+states the values as native options. A relief width or a relief length of zero
+stays a native option with the value zero. The edges, the extent and the
+thickness side are not stated, and the feature charges
+`sheet-metal.contour-flange-unread`. A slot that does not read adds the same
+loss code and names the slot.

@@ -2,13 +2,14 @@
 //! Synthetic hem, contour flange, unfold, refold and close-corner documents
 //! (`docs/formats/solidedge.md` §15.4 to §15.7).
 
+use super::flange::relation_body;
 use super::{
     feature_with_streams, part_body, profile_2d_body, profile_group, put_reals, put_words,
     slot_object, Member2d, Object, ProfileFrame, Slot, EXTENT_CLASSES, EXTENT_SET,
 };
 
 /// The class names of a kind document, by form.
-const KIND_CLASSES: [&str; 18] = [
+const KIND_CLASSES: [&str; 19] = [
     EXTENT_CLASSES[0],
     EXTENT_CLASSES[1],
     EXTENT_CLASSES[2],
@@ -27,8 +28,12 @@ const KIND_CLASSES: [&str; 18] = [
     EXTENT_CLASSES[15],
     EXTENT_CLASSES[16],
     "CLSID_JMTopologyProxy",
+    "Assoc subsystem Standard Relation implementation",
 ];
 const PROXY_FORM: u16 = 17;
+const RELATION_FORM: u16 = 18;
+/// The first relation object of a kind document.
+const RELATION_OBJECT: u32 = 450;
 /// The first slot object and the edge proxy of a kind document.
 const SLOT_OBJECT: u32 = 400;
 const PROXY_OBJECT: u32 = 380;
@@ -148,9 +153,23 @@ pub(crate) fn kind_document(
     slots: &[(usize, Slot)],
     streams: &[(&str, Vec<u8>)],
 ) -> Vec<u8> {
+    bound_kind_document(function, operand, slots, &[], streams)
+}
+
+/// [`kind_document`] with one relation object for each entry of `bound`, which
+/// binds the object in the slot that many bytes after the name to the document
+/// variable object of the given identifier (§15.3).
+pub(crate) fn bound_kind_document(
+    function: &str,
+    operand: &Operand<'_>,
+    slots: &[(usize, Slot)],
+    bound: &[(usize, u32)],
+    streams: &[(&str, Vec<u8>)],
+) -> Vec<u8> {
     let mut body = part_body(function);
     let end = body.len();
-    body.resize(end + AREA + 4, 0);
+    let area = slots.iter().map(|(after, _)| *after).fold(AREA, usize::max);
+    body.resize(end + area + 4, 0);
     let mut extra = Vec::new();
     match operand {
         Operand::None => {}
@@ -207,6 +226,15 @@ pub(crate) fn kind_document(
             body[end + after..end + after + 4].copy_from_slice(&id.to_le_bytes());
             extra.push(object);
         }
+    }
+    for (index, (after, variable)) in bound.iter().enumerate() {
+        let own = slots.iter().position(|(at, _)| at == after).unwrap();
+        extra.push(Object {
+            id: RELATION_OBJECT + u32::try_from(index).unwrap(),
+            form: RELATION_FORM,
+            flags: 0,
+            body: relation_body(SLOT_OBJECT + u32::try_from(own).unwrap(), *variable),
+        });
     }
     feature_with_streams(body, extra, &KIND_CLASSES, streams)
 }

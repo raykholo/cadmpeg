@@ -257,13 +257,13 @@ the opaque prefix and name-extension fields.
 
 **Note.** The automation interface requires additional selections for alternate flange kinds. The attempted legacy creation route fails before saving.
 
-### DR-1056. Base contour flange corner relief
+### DR-1056. Contour flange option slots
 
-**Question.** Which slot of §15.5 states the corner relief of a base contour flange?
+**Question.** What do the slots from offset 292 on of a base contour flange (§15.5) state, and does one of them state a corner relief? Does the relief of a contour flange on an edge (§15.8) have the assumed order, and what do its slots at offsets 124, 208, 320 and 460 and its second edge selection at offset 740 state?
 
-**Known.** The slots from offset 292 on hold relief and corner codes, among them 57, 44, 76, 5, 79 and 80, and are the same in every stored base contour flange.
+**Known.** The slots from offset 292 on hold the codes 57 and 44, three pairs of codes, two angles and one more code. The pairs hold 76 or 77, 4 or 5, and 79; each stored angle is -pi / 4. The last code is 80 or a larger number. A relation object binds the object at offset 292 to a document object that holds the same code. In a contour flange on an edge, the code 57 also follows the neutral factor (offset 320), and the relief slots stand between it and the code 44 (offset 460). The base form has no slot between the two codes.
 
-**Need.** A base contour flange with a different corner relief. The interface that creates a base contour flange has no relief argument.
+**Need.** A base contour flange with a different corner relief; the interface that creates a base contour flange has no relief argument. A base tab with a contour flange along a part of one edge, and one copy for each change: relief type square, round and none; relief width; relief length; relief length zero; corner relief; extent finite, to end and chain; a mitre at the start end only and at the finish end only; a mitre angle; a neutral factor set on the flange; and a bend table in place of the neutral factor. Export STEP of each copy and compare the notch at each bend end.
 
 ### DR-1102. Member record fields and activation in larger families
 
@@ -457,9 +457,9 @@ fields. Use separate views with repeated geometry to compare ownership routes.
 
 **Question.** Which stored fields carry the unread sheet-metal rule parameters, bend methods, relief controls, and secondary flange/hem/contour-flange/corner operands?
 
-**Known.** `crates/cadmpeg-codec-solidedge/src/loss.rs` defines ten `sheet-metal.*` loss codes covering undecoded or unstated fields in sheet-metal documents: `rule-unread`, `bend-method-unread`, `bend-operand-unread`, `bend-value-unstated`, `relief-unstated`, `base-tab-unread`, `flange-field-unread`, `hem-field-unread`, `contour-flange-unread`, and `corner-field-unread`.
+**Known.** `crates/cadmpeg-codec-solidedge/src/loss.rs` defines ten `sheet-metal.*` loss codes covering undecoded or unstated fields in sheet-metal documents: `rule-unread`, `bend-method-unread`, `bend-operand-unread`, `bend-value-unstated`, `relief-unstated`, `base-tab-unread`, `flange-field-unread`, `hem-field-unread`, `contour-flange-unread`, and `corner-field-unread`. A variable table that ends at index 10 states no bend method; the decoder assumes the neutral factor (§15.1) and charges `sheet-metal.bend-method-assumed`. §15.3 states that a relief length of zero ends the notch at the bend line. Whether a zero relief length of the document rule states the same notch or no relief is not established.
 
-**Need.** Save a baseline sheet-metal part with one base tab, flange, hem, contour flange, and corner treatment, then save one variant per changed rule or feature option (bend method, bend allowance/deduction, relief type, flange width/offset, hem style, corner break). Compare the changed slots in the sheet-metal rule and function objects.
+**Need.** Save a base tab with a flange along the middle part of one edge that follows the document relief values, and a copy with only the document relief length set to zero. Export STEP of both and compare the notch at the bend ends. In an older release that lists no bend method, save one flange with a neutral factor and a copy with a bend table, and compare the variable table and the code beside the neutral factor. Save a baseline sheet-metal part with one base tab, flange, hem, contour flange, and corner treatment, then save one variant per changed rule or feature option (bend method, bend allowance/deduction, relief type, flange width/offset, hem style, corner break). Compare the changed slots in the sheet-metal rule and function objects.
 
 ### DR-4065E. Unread secondary and tertiary unit settings
 

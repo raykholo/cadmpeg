@@ -2419,7 +2419,7 @@ Unstated regions:
 
 ## `contour_slots`
 
-Spec §15.5 · layout: byte offsets · size: 268 B
+Spec §15.5 · layout: byte offsets · size: 576 B
 
 Offsets are relative to the end of the function name.
 
@@ -2436,6 +2436,17 @@ Parsed by:
 | 208 | 4 | `width` | `u32` | little | spec | \| 208 \| `CLSID_JDim` extent distance along the profile normal \| |
 | 236 | 4 | `radius` | `u32` | little | spec | \| 236 \| `Double Value Object` inside bend radius \| |
 | 264 | 4 | `neutral_factor` | `u32` | little | spec | \| 264 \| `Double Value Object` neutral factor \| |
+| 292 | 4 | `slot_292` | `u32` | little | spec | \| 292 \| `Double Value Object` code related to the neutral factor \| |
+| 320 | 4 | `slot_320` | `u32` | little | spec | \| 320 \| `Double Value Object` option code \| |
+| 348 | 4 | `slot_348` | `u32` | little | spec | \| 348 \| `Double Value Object` first code of pair 1 \| |
+| 376 | 4 | `slot_376` | `u32` | little | spec | \| 376 \| `Double Value Object` second code of pair 1 \| |
+| 404 | 4 | `slot_404` | `u32` | little | spec | \| 404 \| `Double Value Object` first code of pair 2 \| |
+| 432 | 4 | `slot_432` | `u32` | little | spec | \| 432 \| `Double Value Object` second code of pair 2 \| |
+| 460 | 4 | `slot_460` | `u32` | little | spec | \| 460 \| `Double Value Object` first code of pair 3 \| |
+| 488 | 4 | `slot_488` | `u32` | little | spec | \| 488 \| `Double Value Object` second code of pair 3 \| |
+| 516 | 4 | `slot_516` | `u32` | little | spec | \| 516 \| `Double Value Object` first angle, in radians \| |
+| 544 | 4 | `slot_544` | `u32` | little | spec | \| 544 \| `Double Value Object` second angle, in radians \| |
+| 572 | 4 | `slot_572` | `u32` | little | spec | \| 572 \| `Double Value Object` last option code \| |
 
 Unstated regions:
 
@@ -2447,6 +2458,50 @@ Unstated regions:
 - `184..208` (24 B): Other feature fields.
 - `212..236` (24 B): Other feature fields.
 - `240..264` (24 B): Other feature fields.
+- `268..292` (24 B): Other feature fields.
+- `296..320` (24 B): Other feature fields.
+- `324..348` (24 B): Other feature fields.
+- `352..376` (24 B): Other feature fields.
+- `380..404` (24 B): Other feature fields.
+- `408..432` (24 B): Other feature fields.
+- `436..460` (24 B): Other feature fields.
+- `464..488` (24 B): Other feature fields.
+- `492..516` (24 B): Other feature fields.
+- `520..544` (24 B): Other feature fields.
+- `548..572` (24 B): Other feature fields.
+
+## `attached_contour_slots`
+
+Spec §15.8 · layout: byte offsets · size: 436 B
+
+Offsets are relative to the end of the function name.
+
+Parsed by:
+- `crates/cadmpeg-codec-solidedge/src/sheet_metal/contour/attached.rs`
+
+| Offset | Size | Field | Type | Endian | Src | Meaning |
+| -----: | ---: | ----- | ---- | ------ | --- | ------- |
+| 96 | 4 | `edge` | `u32` | little | spec | \| 96 \| the `CLSID_JMTopologyProxy` edge selection \| |
+| 152 | 4 | `thickness` | `u32` | little | spec | \| 152 \| `Double Value Object` sheet thickness \| |
+| 180 | 4 | `extent_kind` | `u32` | little | spec | \| 180 \| `Double Value Object` extent kind (§6.2) \| |
+| 264 | 4 | `radius` | `u32` | little | spec | \| 264 \| `Double Value Object` inside bend radius \| |
+| 292 | 4 | `neutral_factor` | `u32` | little | spec | \| 292 \| `Double Value Object` neutral factor \| |
+| 348 | 4 | `relief_type` | `u32` | little | spec | \| 348 \| `Double Value Object` relief type \| |
+| 376 | 4 | `relief_width` | `u32` | little | spec | \| 376 \| `Double Value Object` relief width \| |
+| 404 | 4 | `relief_length` | `u32` | little | spec | \| 404 \| `Double Value Object` relief length \| |
+| 432 | 4 | `corner_relief` | `u32` | little | spec | \| 432 \| `Double Value Object` corner-relief kind \| |
+
+Unstated regions:
+
+- `0..96` (96 B): Other feature fields.
+- `100..152` (52 B): Other feature fields.
+- `156..180` (24 B): Other feature fields.
+- `184..264` (80 B): Other feature fields.
+- `268..292` (24 B): Other feature fields.
+- `296..348` (52 B): Other feature fields.
+- `352..376` (24 B): Other feature fields.
+- `380..404` (24 B): Other feature fields.
+- `408..432` (24 B): Other feature fields.
 
 ## `unfold_slots`
 

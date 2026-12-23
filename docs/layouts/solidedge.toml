@@ -5721,7 +5721,7 @@ kind = "byte"
 parsed_by = "crates/cadmpeg-codec-solidedge/src/sheet_metal/contour.rs"
 section = "15.5"
 anchor = "`JMBaseContourFlangeFunction`"
-size = 268
+size = 576
 note = "Offsets are relative to the end of the function name."
 
 [[record.gap]]
@@ -5819,6 +5819,255 @@ offset = 264
 type = "u32"
 source = "spec"
 anchor = "| 264 | `Double Value Object` neutral factor |"
+
+[[record.gap]]
+offset = 268
+size = 24
+note = "Other feature fields."
+
+[[record.field]]
+name = "slot_292"
+offset = 292
+type = "u32"
+source = "spec"
+anchor = "| 292 | `Double Value Object` code related to the neutral factor |"
+
+[[record.gap]]
+offset = 296
+size = 24
+note = "Other feature fields."
+
+[[record.field]]
+name = "slot_320"
+offset = 320
+type = "u32"
+source = "spec"
+anchor = "| 320 | `Double Value Object` option code |"
+
+[[record.gap]]
+offset = 324
+size = 24
+note = "Other feature fields."
+
+[[record.field]]
+name = "slot_348"
+offset = 348
+type = "u32"
+source = "spec"
+anchor = "| 348 | `Double Value Object` first code of pair 1 |"
+
+[[record.gap]]
+offset = 352
+size = 24
+note = "Other feature fields."
+
+[[record.field]]
+name = "slot_376"
+offset = 376
+type = "u32"
+source = "spec"
+anchor = "| 376 | `Double Value Object` second code of pair 1 |"
+
+[[record.gap]]
+offset = 380
+size = 24
+note = "Other feature fields."
+
+[[record.field]]
+name = "slot_404"
+offset = 404
+type = "u32"
+source = "spec"
+anchor = "| 404 | `Double Value Object` first code of pair 2 |"
+
+[[record.gap]]
+offset = 408
+size = 24
+note = "Other feature fields."
+
+[[record.field]]
+name = "slot_432"
+offset = 432
+type = "u32"
+source = "spec"
+anchor = "| 432 | `Double Value Object` second code of pair 2 |"
+
+[[record.gap]]
+offset = 436
+size = 24
+note = "Other feature fields."
+
+[[record.field]]
+name = "slot_460"
+offset = 460
+type = "u32"
+source = "spec"
+anchor = "| 460 | `Double Value Object` first code of pair 3 |"
+
+[[record.gap]]
+offset = 464
+size = 24
+note = "Other feature fields."
+
+[[record.field]]
+name = "slot_488"
+offset = 488
+type = "u32"
+source = "spec"
+anchor = "| 488 | `Double Value Object` second code of pair 3 |"
+
+[[record.gap]]
+offset = 492
+size = 24
+note = "Other feature fields."
+
+[[record.field]]
+name = "slot_516"
+offset = 516
+type = "u32"
+source = "spec"
+anchor = "| 516 | `Double Value Object` first angle, in radians |"
+
+[[record.gap]]
+offset = 520
+size = 24
+note = "Other feature fields."
+
+[[record.field]]
+name = "slot_544"
+offset = 544
+type = "u32"
+source = "spec"
+anchor = "| 544 | `Double Value Object` second angle, in radians |"
+
+[[record.gap]]
+offset = 548
+size = 24
+note = "Other feature fields."
+
+[[record.field]]
+name = "slot_572"
+offset = 572
+type = "u32"
+source = "spec"
+anchor = "| 572 | `Double Value Object` last option code |"
+
+[[record]]
+name = "attached_contour_slots"
+kind = "byte"
+parsed_by = "crates/cadmpeg-codec-solidedge/src/sheet_metal/contour/attached.rs"
+section = "15.8"
+anchor = "`JMContourFlangeFunction`"
+size = 436
+note = "Offsets are relative to the end of the function name."
+
+[[record.gap]]
+offset = 0
+size = 96
+note = "Other feature fields."
+
+[[record.field]]
+name = "edge"
+offset = 96
+type = "u32"
+source = "spec"
+anchor = "| 96 | the `CLSID_JMTopologyProxy` edge selection |"
+
+[[record.gap]]
+offset = 100
+size = 52
+note = "Other feature fields."
+
+[[record.field]]
+name = "thickness"
+offset = 152
+type = "u32"
+source = "spec"
+anchor = "| 152 | `Double Value Object` sheet thickness |"
+
+[[record.gap]]
+offset = 156
+size = 24
+note = "Other feature fields."
+
+[[record.field]]
+name = "extent_kind"
+offset = 180
+type = "u32"
+source = "spec"
+anchor = "| 180 | `Double Value Object` extent kind (§6.2) |"
+
+[[record.gap]]
+offset = 184
+size = 80
+note = "Other feature fields."
+
+[[record.field]]
+name = "radius"
+offset = 264
+type = "u32"
+source = "spec"
+anchor = "| 264 | `Double Value Object` inside bend radius |"
+
+[[record.gap]]
+offset = 268
+size = 24
+note = "Other feature fields."
+
+[[record.field]]
+name = "neutral_factor"
+offset = 292
+type = "u32"
+source = "spec"
+anchor = "| 292 | `Double Value Object` neutral factor |"
+
+[[record.gap]]
+offset = 296
+size = 52
+note = "Other feature fields."
+
+[[record.field]]
+name = "relief_type"
+offset = 348
+type = "u32"
+source = "spec"
+anchor = "| 348 | `Double Value Object` relief type |"
+
+[[record.gap]]
+offset = 352
+size = 24
+note = "Other feature fields."
+
+[[record.field]]
+name = "relief_width"
+offset = 376
+type = "u32"
+source = "spec"
+anchor = "| 376 | `Double Value Object` relief width |"
+
+[[record.gap]]
+offset = 380
+size = 24
+note = "Other feature fields."
+
+[[record.field]]
+name = "relief_length"
+offset = 404
+type = "u32"
+source = "spec"
+anchor = "| 404 | `Double Value Object` relief length |"
+
+[[record.gap]]
+offset = 408
+size = 24
+note = "Other feature fields."
+
+[[record.field]]
+name = "corner_relief"
+offset = 432
+type = "u32"
+source = "spec"
+anchor = "| 432 | `Double Value Object` corner-relief kind |"
 
 [[record]]
 name = "unfold_slots"

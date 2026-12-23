@@ -9,7 +9,9 @@ use cadmpeg_ir::design::feature::{FeatureOperation, OperationFamily};
 use cadmpeg_ir::design::ops::sheet_metal::SheetMetalKind;
 use cadmpeg_ir::design::options::{NativeOption, NativeOptions, Thickness, WallSide};
 
-use crate::test_support::{kind_document, variable_table, Member2d, Operand, ProfileFrame, Slot};
+use crate::test_support::{
+    bound_kind_document, kind_document, variable_table, Member2d, Operand, ProfileFrame, Slot,
+};
 use crate::SolidEdgeCodec;
 
 /// Agreement of a computed millimetre value with the hand-computed one.
@@ -564,4 +566,73 @@ fn a_branched_profile_states_no_thickness_side() {
         .losses
         .iter()
         .any(|loss| loss.message.contains("branches at an end")));
+}
+
+/// A flange beside a rule of neutral factor 0.33, with a relation from its
+/// neutral factor to the document variable object 1008 where `bound`.
+fn beside_a_rule(bound: bool) -> DecodeResult {
+    let table = variable_table(3, &[(4, 0.002), (8, 0.33), (13, 0.0)]);
+    let members = open_profile();
+    let relations: &[(usize, u32)] = if bound { &[(264, 1008)] } else { &[] };
+    SolidEdgeCodec
+        .decode(
+            &mut Cursor::new(bound_kind_document(
+                "JMBaseContourFlangeFunction",
+                &Operand::Profile(&XZ, &members),
+                &full_slots(),
+                relations,
+                &[("CustomPropertyVariableInfo", table)],
+            )),
+            &DecodeOptions::default(),
+        )
+        .unwrap()
+}
+
+#[test]
+fn a_bound_neutral_factor_names_the_sheet_metal_rule() {
+    for bound in [true, false] {
+        let result = beside_a_rule(bound);
+        let FeatureOperation::SheetMetal(sheet) =
+            &result.ir().design.features[0].definition.operation
+        else {
+            panic!("expected a contour flange");
+        };
+        let SheetMetalKind::ContourFlange { rule, .. } = &sheet.kind else {
+            panic!("expected a contour flange");
+        };
+        let stated = &result.ir().design.sheet_metal_rules[0].id;
+        assert_eq!(rule.as_ref(), bound.then_some(stated));
+        assert_eq!(codes(&result), [ASSUMED, UNREAD]);
+    }
+}
+
+#[test]
+fn the_slots_without_a_settled_meaning_stay_native_options() {
+    let stored = [
+        (292, 57.0),
+        (320, 44.0),
+        (348, 76.0),
+        (376, 77.0),
+        (404, 4.0),
+        (432, 5.0),
+        (460, 79.0),
+        (488, 80.0),
+        (516, -0.5),
+        (544, -0.25),
+        (572, 81.0),
+    ];
+    let mut slots = full_slots();
+    slots.extend(stored.map(|(after, value)| (after, Slot::Double(value))));
+    let result = decode(&open_profile(), &slots);
+    for (after, expected) in stored {
+        let key = format!("solidedge:slot_{after}");
+        let found = options(&result)
+            .iter()
+            .find(|(name, _)| name.as_str() == key);
+        let Some((_, NativeOption::Real(Dimension::Literal(value)))) = found else {
+            panic!("expected the slot {after}, found {found:?}");
+        };
+        assert!((value.get() - expected).abs() <= EPS_VALUE);
+    }
+    assert_eq!(codes(&result), [ASSUMED, UNREAD]);
 }

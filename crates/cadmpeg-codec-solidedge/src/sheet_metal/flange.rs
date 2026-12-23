@@ -103,7 +103,7 @@ fn reported(losses: &mut Losses<'_>, object: u32, reason: &str) {
 
 /// The flange object identifiers that a relation binds to a document
 /// variable.
-fn bound_objects(cluster: &Cluster<'_>, types: &TypeTable) -> BTreeSet<u32> {
+pub(super) fn bound_objects(cluster: &Cluster<'_>, types: &TypeTable) -> BTreeSet<u32> {
     cluster
         .objects()
         .filter(|object| {

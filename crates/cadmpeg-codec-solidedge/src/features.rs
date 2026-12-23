@@ -1577,6 +1577,7 @@ pub(crate) fn project<'a>(
     crate::sheet_metal::flange::project(&cluster, &types, &listed, ir, losses);
     crate::sheet_metal::hem::project(&cluster, &types, &listed, ir, losses);
     crate::sheet_metal::contour::project(&cluster, &types, &listed, ir, losses);
+    crate::sheet_metal::contour::attached::project(&cluster, &types, &listed, ir, losses);
     crate::sheet_metal::unfold::project(&cluster, &types, &listed, ir, losses);
     crate::sheet_metal::corner::project(&cluster, &types, &listed, ir, losses);
     crate::lofts::project(&cluster, &types, &listed, ir, losses);

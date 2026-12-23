@@ -163,6 +163,17 @@ fn option_key(name: &str) -> Option<CodecName> {
     CodecName::new(&cadmpeg_ir::codec_id!("solidedge"), name)
 }
 
+/// The allowance of a table that lists a neutral factor and none of the bend
+/// method, the bend deduction and the bend allowance (§15.1).
+fn assumed_neutral_factor(factor: f64, losses: &mut Vec<LossNote>) -> Option<BendAllowance> {
+    let factor = FiniteReal::new(factor)?;
+    losses.push(SolidEdgeLossCode::SheetMetalBendMethodAssumed.note(
+        "the table lists a neutral factor and no bend method, bend deduction or bend allowance; \
+         the neutral factor is assumed to set the flat length of a bend",
+    ));
+    Some(BendAllowance::KFactor(Dimension::Literal(factor)))
+}
+
 /// The rule the variables state, with a loss for a bend method it does not
 /// read. `Err` where the thickness is not a positive length.
 fn rule(
@@ -237,6 +248,11 @@ fn rule(
                  allowance"
             )));
             None
+        }
+        (None, Some(factor))
+            if values[BEND_DEDUCTION].is_none() && values[BEND_ALLOWANCE].is_none() =>
+        {
+            assumed_neutral_factor(factor, losses)
         }
         (None, _) => {
             losses.push(

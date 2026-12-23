@@ -367,3 +367,45 @@ fn keys_follow_the_low_group_only_for_indices_2_and_3() {
     assert_eq!(super::expected_key(0xFF), Some(0xFF00_0000));
     assert_eq!(super::expected_key(0x100), None);
 }
+
+/// The records of a table that ends at index 10 (§15.1).
+fn records_to_index_10() -> Vec<(u32, f64)> {
+    records(0.0).into_iter().filter(|(i, _)| *i <= 10).collect()
+}
+
+#[test]
+fn a_table_without_bend_method_variables_assumes_the_neutral_factor() {
+    let result = base_tab(0.002, 2.0, Some(variable_table(9, &records_to_index_10())));
+    assert_eq!(errors(&result), Vec::<String>::new());
+    let rule = &result.ir().design.sheet_metal_rules[0];
+    let Some(BendAllowance::KFactor(Dimension::Literal(factor))) = &rule.allowance else {
+        panic!("expected a K-factor allowance");
+    };
+    assert!((factor.get() - 0.4).abs() <= EPS_VALUE);
+    assert!(rule.source_settings.is_empty());
+    let codes = codes(&result);
+    assert!(codes.contains(&"sheet-metal.bend-method-assumed".to_owned()));
+    assert!(!codes.contains(&"sheet-metal.bend-method-unread".to_owned()));
+}
+
+#[test]
+fn a_table_that_lists_a_bend_value_and_no_method_states_no_allowance() {
+    for index in [11, 12] {
+        let mut records = records_to_index_10();
+        records.push((index, 0.006));
+        let result = base_tab(0.002, 2.0, Some(variable_table(10, &records)));
+        assert!(result.ir().design.sheet_metal_rules[0].allowance.is_none());
+        let codes = codes(&result);
+        assert!(codes.contains(&"sheet-metal.bend-method-unread".to_owned()));
+        assert!(!codes.contains(&"sheet-metal.bend-method-assumed".to_owned()));
+    }
+}
+
+#[test]
+fn a_table_without_a_neutral_factor_and_method_states_no_allowance() {
+    let mut records = records_to_index_10();
+    records.retain(|(index, _)| *index != 8);
+    let result = base_tab(0.002, 2.0, Some(variable_table(8, &records)));
+    assert!(result.ir().design.sheet_metal_rules[0].allowance.is_none());
+    assert!(codes(&result).contains(&"sheet-metal.bend-method-unread".to_owned()));
+}

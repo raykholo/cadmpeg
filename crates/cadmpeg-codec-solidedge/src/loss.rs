@@ -199,6 +199,8 @@ pub(crate) enum SolidEdgeLossCode {
     BodyDisplayUnread,
     BodyNameAssumed,
     BodyDisplayAssumed,
+    SheetMetalBendMethodAssumed,
+    SheetMetalContourReliefAssumed,
 }
 }
 
@@ -823,6 +825,14 @@ impl SolidEdgeLossCode {
                 ("feature.scale-factor-invalid", LossTaxonomy::RecordNotTyped)
             }
             Self::BodiesPending => ("body.decode-pending", LossTaxonomy::MissingGeometryStream),
+            Self::SheetMetalBendMethodAssumed => (
+                "sheet-metal.bend-method-assumed",
+                LossTaxonomy::DecodeDiagnostic,
+            ),
+            Self::SheetMetalContourReliefAssumed => (
+                "sheet-metal.contour-relief-assumed",
+                LossTaxonomy::DecodeDiagnostic,
+            ),
         };
         LossNote::new(
             NamespacedLossKind::new(NAMESPACE, code, taxonomy)

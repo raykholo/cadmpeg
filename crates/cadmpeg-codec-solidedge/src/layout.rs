@@ -1828,7 +1828,7 @@ pub(crate) mod hem_slots {
 
 /// Byte offsets for the `contour_slots` record.
 ///
-/// Spec §15.5. Record length 268 B.
+/// Spec §15.5. Record length 576 B.
 ///
 /// ```text
 /// Offsets are relative to the end of the function name.
@@ -1850,6 +1850,54 @@ pub(crate) mod contour_slots {
     pub(crate) const RADIUS: usize = 236;
     /// Offset of `neutral_factor` (`u32`, little-endian). Spec §15.5.
     pub(crate) const NEUTRAL_FACTOR: usize = 264;
+    /// Offset of `slot_292` (`u32`, little-endian). Spec §15.5.
+    pub(crate) const SLOT_292: usize = 292;
+    /// Offset of `slot_320` (`u32`, little-endian). Spec §15.5.
+    pub(crate) const SLOT_320: usize = 320;
+    /// Offset of `slot_348` (`u32`, little-endian). Spec §15.5.
+    pub(crate) const SLOT_348: usize = 348;
+    /// Offset of `slot_376` (`u32`, little-endian). Spec §15.5.
+    pub(crate) const SLOT_376: usize = 376;
+    /// Offset of `slot_404` (`u32`, little-endian). Spec §15.5.
+    pub(crate) const SLOT_404: usize = 404;
+    /// Offset of `slot_432` (`u32`, little-endian). Spec §15.5.
+    pub(crate) const SLOT_432: usize = 432;
+    /// Offset of `slot_460` (`u32`, little-endian). Spec §15.5.
+    pub(crate) const SLOT_460: usize = 460;
+    /// Offset of `slot_488` (`u32`, little-endian). Spec §15.5.
+    pub(crate) const SLOT_488: usize = 488;
+    /// Offset of `slot_516` (`u32`, little-endian). Spec §15.5.
+    pub(crate) const SLOT_516: usize = 516;
+    /// Offset of `slot_544` (`u32`, little-endian). Spec §15.5.
+    pub(crate) const SLOT_544: usize = 544;
+    /// Offset of `slot_572` (`u32`, little-endian). Spec §15.5.
+    pub(crate) const SLOT_572: usize = 572;
+}
+
+/// Byte offsets for the `attached_contour_slots` record.
+///
+/// Spec §15.8. Record length 436 B.
+///
+/// ```text
+/// Offsets are relative to the end of the function name.
+/// ```
+pub(crate) mod attached_contour_slots {
+    /// Offset of `thickness` (`u32`, little-endian). Spec §15.8.
+    pub(crate) const THICKNESS: usize = 152;
+    /// Offset of `extent_kind` (`u32`, little-endian). Spec §15.8.
+    pub(crate) const EXTENT_KIND: usize = 180;
+    /// Offset of `radius` (`u32`, little-endian). Spec §15.8.
+    pub(crate) const RADIUS: usize = 264;
+    /// Offset of `neutral_factor` (`u32`, little-endian). Spec §15.8.
+    pub(crate) const NEUTRAL_FACTOR: usize = 292;
+    /// Offset of `relief_type` (`u32`, little-endian). Spec §15.8.
+    pub(crate) const RELIEF_TYPE: usize = 348;
+    /// Offset of `relief_width` (`u32`, little-endian). Spec §15.8.
+    pub(crate) const RELIEF_WIDTH: usize = 376;
+    /// Offset of `relief_length` (`u32`, little-endian). Spec §15.8.
+    pub(crate) const RELIEF_LENGTH: usize = 404;
+    /// Offset of `corner_relief` (`u32`, little-endian). Spec §15.8.
+    pub(crate) const CORNER_RELIEF: usize = 432;
 }
 
 /// Byte offsets for the `unfold_slots` record.
