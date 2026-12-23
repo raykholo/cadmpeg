@@ -38,7 +38,7 @@ use crate::features::part_groups::{mirror_group as mirror_group_of, MirrorGroup}
 use crate::features::{feature_id, function_span, Kind, Listed, GROUP_CLASS};
 use crate::layout::{
     arc_2d, fast_mirror_slots, group_mirror_slots, line_2d, mirror_group, pattern_group,
-    smart_pattern_slots, user_pattern_slots,
+    pattern_group_older, smart_pattern_slots, user_pattern_slots,
 };
 use crate::loss::SolidEdgeLossCode;
 use crate::proxy::counted_name_end;
@@ -85,6 +85,8 @@ const FIRST_COUNT_AFTER_GUID: usize = 26;
 const SECOND_COUNT_AFTER_GUID: usize = 30;
 const FIRST_STEP_AFTER_GUID: usize = 34;
 const SECOND_STEP_AFTER_GUID: usize = 42;
+/// Bytes by which the parameters of the older pattern object come earlier (§8.1).
+const OLDER_PARAMETER_SHIFT: usize = 8;
 /// The pattern kinds (§8.1).
 const KIND_RECTANGULAR: u32 = 1;
 const KIND_CIRCULAR: u32 = 2;
@@ -350,6 +352,19 @@ fn linear_run(
     })
 }
 
+/// The offset of the seed identifier of a pattern group whose carrier is
+/// `part`. The older group form stores both identifiers later (§8.1).
+fn seed_offset(group: &Object<'_>, part: u32) -> usize {
+    let names_part = |at| View::u32_le_at(group.bytes, at) == Some(part);
+    if !names_part(pattern_group::FAST_PATTERN_PART)
+        && names_part(pattern_group_older::FAST_PATTERN_PART)
+    {
+        pattern_group_older::SEED
+    } else {
+        pattern_group::SEED
+    }
+}
+
 /// The pattern of a group whose `JMFastPatternFunction` part is `part` (§8.1).
 fn read_pattern(
     cluster: &Cluster<'_>,
@@ -364,7 +379,7 @@ fn read_pattern(
         types,
         listed,
         group.id,
-        word(group, pattern_group::SEED, "seed")?,
+        word(group, seed_offset(group, part.id), "seed")?,
     )?;
     let layout = profile_layout(cluster, types, slot(part, end, PROFILE_AFTER_NAME_SHORT)?)?;
     Ok(pattern(seeds(&[seed])?, layout))
@@ -389,7 +404,7 @@ fn profile_layout(
     let (Some(object), None) = (parameters.next(), parameters.next()) else {
         return Err("its profile has no single pattern-2d member".to_owned());
     };
-    let base = parameter_base(&object)?;
+    let base = parameter_base(types, &object)?;
     sketch_layout(cluster, types, &frame, &object, base)
 }
 
@@ -424,14 +439,25 @@ fn read_smart_pattern(
 }
 
 /// The offset `E` of the parameters of a part pattern's pattern-2d object: the
-/// offset after the last occurrence of the parameter GUID (§8.1).
-fn parameter_base(object: &Object<'_>) -> Result<usize, String> {
-    object
+/// offset after the last occurrence of the parameter GUID, or the offset that
+/// gives the older circular form the same field positions (§8.1).
+fn parameter_base(types: &TypeTable, object: &Object<'_>) -> Result<usize, String> {
+    let after = object
         .bytes
         .windows(PATTERN_GUID.len())
         .rposition(|window| window == PATTERN_GUID)
         .and_then(|at| at.checked_add(PATTERN_GUID.len()))
-        .ok_or_else(|| "the pattern object holds no parameter GUID".to_owned())
+        .ok_or_else(|| "the pattern object holds no parameter GUID".to_owned())?;
+    let kind_at = |base: usize| {
+        base.checked_add(KIND_AFTER_GUID)
+            .and_then(|at| View::u32_le_at(object.bytes, at))
+    };
+    let older = after.checked_sub(OLDER_PARAMETER_SHIFT).filter(|&base| {
+        types.assumed_class(object.form, object.flags).is_some()
+            && !matches!(kind_at(after), Some(KIND_RECTANGULAR | KIND_CIRCULAR))
+            && kind_at(base) == Some(KIND_CIRCULAR)
+    });
+    Ok(older.unwrap_or(after))
 }
 
 /// The layout of the pattern-2d object `object` in the profile frame `frame`,
