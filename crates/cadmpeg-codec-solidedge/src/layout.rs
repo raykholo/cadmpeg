@@ -1745,6 +1745,42 @@ pub(crate) mod contour_slots {
     pub(crate) const NEUTRAL_FACTOR: usize = 264;
 }
 
+/// Byte offsets for the `attached_contour_slots` record.
+///
+/// Spec §15.8. Record length 744 B.
+///
+/// ```text
+/// Offsets are relative to the end of the function name.
+/// ```
+pub(crate) mod attached_contour_slots {
+    /// Offset of `profile` (`u32`, little-endian). Spec §15.8.
+    pub(crate) const PROFILE: usize = 68;
+    /// Offset of `edge` (`u32`, little-endian). Spec §15.8.
+    pub(crate) const EDGE: usize = 96;
+    /// Offset of `thickness_side` (`u32`, little-endian). Spec §15.8.
+    pub(crate) const THICKNESS_SIDE: usize = 124;
+    /// Offset of `thickness` (`u32`, little-endian). Spec §15.8.
+    pub(crate) const THICKNESS: usize = 152;
+    /// Offset of `kind` (`u32`, little-endian). Spec §15.8.
+    pub(crate) const KIND: usize = 180;
+    /// Offset of `projection_side` (`u32`, little-endian). Spec §15.8.
+    pub(crate) const PROJECTION_SIDE: usize = 208;
+    /// Offset of `distance` (`u32`, little-endian). Spec §15.8.
+    pub(crate) const DISTANCE: usize = 236;
+    /// Offset of `radius` (`u32`, little-endian). Spec §15.8.
+    pub(crate) const RADIUS: usize = 264;
+    /// Offset of `neutral_factor` (`u32`, little-endian). Spec §15.8.
+    pub(crate) const NEUTRAL_FACTOR: usize = 292;
+    /// Offset of `relief_type` (`u32`, little-endian). Spec §15.8.
+    pub(crate) const RELIEF_TYPE: usize = 348;
+    /// Offset of `relief_width` (`u32`, little-endian). Spec §15.8.
+    pub(crate) const RELIEF_WIDTH: usize = 376;
+    /// Offset of `relief_length` (`u32`, little-endian). Spec §15.8.
+    pub(crate) const RELIEF_LENGTH: usize = 404;
+    /// Offset of `more_edges` (`u32`, little-endian). Spec §15.8.
+    pub(crate) const MORE_EDGES: usize = 740;
+}
+
 /// Byte offsets for the `unfold_slots` record.
 ///
 /// Spec §15.6. Record length 100 B.

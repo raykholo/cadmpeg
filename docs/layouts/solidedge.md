@@ -2338,6 +2338,47 @@ Unstated regions:
 - `212..236` (24 B): Other feature fields.
 - `240..264` (24 B): Other feature fields.
 
+## `attached_contour_slots`
+
+Spec §15.8 · layout: byte offsets · size: 744 B
+
+Offsets are relative to the end of the function name.
+
+Parsed by:
+- `crates/cadmpeg-codec-solidedge/src/sheet_metal/attached_contour.rs`
+
+| Offset | Size | Field | Type | Endian | Src | Meaning |
+| -----: | ---: | ----- | ---- | ------ | --- | ------- |
+| 68 | 4 | `profile` | `u32` | little | spec | \| 68 \| the `CLSID_JProfile` open profile (§5.3) \| |
+| 96 | 4 | `edge` | `u32` | little | spec | \| 96 \| the `CLSID_JMTopologyProxy` of the first edge (§7.6) \| |
+| 124 | 4 | `thickness_side` | `u32` | little | spec | \| 124 \| `Double Value Object` side code; `3` is stored \| |
+| 152 | 4 | `thickness` | `u32` | little | spec | \| 152 \| `Double Value Object` sheet thickness \| |
+| 180 | 4 | `kind` | `u32` | little | spec | \| 180 \| `Double Value Object` extent kind \| |
+| 208 | 4 | `projection_side` | `u32` | little | spec | \| 208 \| `Double Value Object` side code; `2` is stored \| |
+| 236 | 4 | `distance` | `u32` | little | spec | \| 236 \| extent distance; zero where the extent kind is `14` \| |
+| 264 | 4 | `radius` | `u32` | little | spec | \| 264 \| `Double Value Object` inside bend radius \| |
+| 292 | 4 | `neutral_factor` | `u32` | little | spec | \| 292 \| `Double Value Object` neutral factor \| |
+| 348 | 4 | `relief_type` | `u32` | little | spec | \| 348 \| `Double Value Object` relief type \| |
+| 376 | 4 | `relief_width` | `u32` | little | spec | \| 376 \| `Double Value Object` relief width \| |
+| 404 | 4 | `relief_length` | `u32` | little | spec | \| 404 \| `Double Value Object` relief length \| |
+| 740 | 4 | `more_edges` | `u32` | little | spec | \| 740 \| the `CLSID_JMTopologyProxy` of the further edges (§7.6) \| |
+
+Unstated regions:
+
+- `0..68` (68 B): Other feature fields.
+- `72..96` (24 B): Other feature fields.
+- `100..124` (24 B): Other feature fields.
+- `128..152` (24 B): Other feature fields.
+- `156..180` (24 B): Other feature fields.
+- `184..208` (24 B): Other feature fields.
+- `212..236` (24 B): Other feature fields.
+- `240..264` (24 B): Other feature fields.
+- `268..292` (24 B): Other feature fields.
+- `296..348` (52 B): Other feature fields.
+- `352..376` (24 B): Other feature fields.
+- `380..404` (24 B): Other feature fields.
+- `408..740` (332 B): Other feature fields.
+
 ## `unfold_slots`
 
 Spec §15.6 · layout: byte offsets · size: 100 B

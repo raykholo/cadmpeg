@@ -1535,7 +1535,10 @@ mod flange;
 pub(crate) use flange::{flange_document, FlangeSpec};
 
 mod kinds;
-pub(crate) use kinds::{bends_proxy, kind_document, BendSpec, EdgeSpec, Operand};
+pub(crate) use kinds::{
+    attached_contour_document, bends_proxy, kind_document, AttachedContour, BendSpec, EdgeSpec,
+    Operand,
+};
 
 mod helix;
 pub(crate) use helix::{helix_document, HelixSpec};

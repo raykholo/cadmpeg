@@ -382,6 +382,8 @@ byte. The function names are:
 | `JMBaseTabFunction` | sheet-metal base tab |
 | `JMFlangeFunction` | sheet-metal flange |
 | `JMMultiFlangeFunction` | sheet-metal flange |
+| `JMBaseContourFlangeFunction` | sheet-metal contour flange that starts a body |
+| `JMContourFlangeFunction` | sheet-metal contour flange on edges of a sheet |
 | `JMBodyStateToggleAssocFunction` | conversion of a construction body to a design body |
 
 A `CLSID_JMGroup` feature is a mirror copy or a pattern.
@@ -511,8 +513,8 @@ A `CLSID_JMPart` feature with function `JMProtrusionFunction`,
 `JMCutoutFunction`, `JMRevolvedProtrusionFunction`, `JMRevolvedCutoutFunction` or
 `JMBaseTabFunction` stores the identifier of its profile as the `u32` 72
 bytes after the end of its function name (§4.2). A feature with function
-`JMHoleFunction`, `JMFlangeFunction`, `JMBaseContourFlangeFunction` or
-`JMFastPatternFunction` stores it 68 bytes after the end of its function
+`JMHoleFunction`, `JMFlangeFunction`, `JMBaseContourFlangeFunction`,
+`JMContourFlangeFunction` or `JMFastPatternFunction` stores it 68 bytes after the end of its function
 name. A feature with function `JMHelixProtrusionFunction` stores it 128 bytes
 after the end of its function name. The identifier names a
 `CLSID_JProfile` object, or a `CLSID_JPatternProfile` object for a pattern
@@ -2077,7 +2079,8 @@ protrusion, base tab or base contour flange. The feature name of a body entry
 is not the item name of a listed feature (§4.3) and does not find the creator.
 A design body can have disconnected regions and has one body entry, so a cut
 that divides a body does not add a design body. A cut, hole, thin wall, round
-or chamfer thus keeps the number of design bodies. The effect of a later
+or chamfer thus keeps the number of design bodies. An attached contour flange
+(§15.8) grows from edges of one sheet and also keeps it. The effect of a later
 protrusion or pattern on that number is not proved: the step after it has one
 input body only when each following feature keeps the number, up to the final
 state. A feature with an unread effect on bodies has the same result. A suppressed feature does not
@@ -2942,3 +2945,47 @@ as native options. Each one that does not read adds
 `sheet-metal.corner-field-unread`.
 
 Lengths are metres.
+
+### 15.8 Attached contour flange
+
+A `CLSID_JMPart` feature with function `JMContourFlangeFunction` sweeps an open
+profile along edges of an existing sheet. It stores these object identifiers
+after the end of its function name:
+
+| Bytes after the name | Object |
+| ---: | --- |
+| 68 | the `CLSID_JProfile` open profile (§5.3) |
+| 96 | the `CLSID_JMTopologyProxy` of the first edge (§7.6) |
+| 124 | `Double Value Object` side code; `3` is stored |
+| 152 | `Double Value Object` sheet thickness |
+| 180 | `Double Value Object` extent kind |
+| 208 | `Double Value Object` side code; `2` is stored |
+| 236 | extent distance; zero where the extent kind is `14` |
+| 264 | `Double Value Object` inside bend radius |
+| 292 | `Double Value Object` neutral factor |
+| 348 | `Double Value Object` relief type |
+| 376 | `Double Value Object` relief width |
+| 404 | `Double Value Object` relief length |
+| 740 | the `CLSID_JMTopologyProxy` of the further edges (§7.6) |
+
+The slots at offsets 180 to 292 have the order of the slots at offsets 152 to
+264 of a base contour flange (§15.5). The relief types are those of §15.3.
+The profile starts at an end of the first edge, in a plane normal to that edge.
+The proxy at offset 740 holds one record for each further edge. The identifier
+is zero where the flange has one edge.
+
+The extent kind `14` runs the flange along the full length of each edge. The
+decoder states this width when the first edge is parallel to the profile normal
+and has an end on the profile plane. The codes after offset 404 are not read.
+
+The side codes `3` at offset 124 and `2` at offset 208 put the sheet thickness
+to the right of the profile, seen against the profile normal and
+walked from the edge. The decoder states this side when the first written curve
+of the profile is a line that starts at the end of the first edge.
+
+`sheet-metal.contour-flange-attachment-assumed` reports the assumed width and
+the assumed side. Other extent kinds and side codes leave the width or the side
+unstated. The codes stay native options. The neutral factor is also a native
+option. A field that does not read marks the feature incomplete and charges
+`sheet-metal.contour-flange-unread`. A profile or a first edge that does not
+read leaves the feature unresolved with the same code.

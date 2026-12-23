@@ -96,8 +96,10 @@ fn effect(entry: &Listed) -> BodyEffect {
             | "JMHelixProtrusionFunction"
             | "JMLoftedProtrusionFunction" => BodyEffect::MayMergeOrRemove,
             // A design body can have separate regions, so a cut adds no design body.
+            // An attached contour flange grows from edges of the existing body.
             "JMCutoutFunction"
             | "JMHoleFunction"
+            | "JMContourFlangeFunction"
             | "JMThinwallAssocFunctionNew"
             | "JMRoundFunction"
             | "JMChamferFunction" => BodyEffect::InPlace,
@@ -138,6 +140,11 @@ mod tests {
         cuts[1].kind = cuts[2].kind.clone();
         cuts[3].kind = crate::features::Kind::Group;
         assert_eq!(super::proofs(&cuts), [false, true, true, true]);
+        let mut flange = listed.clone();
+        flange[0].kind = crate::features::Kind::Function(Some("JMBaseTabFunction".to_owned()));
+        flange[1].kind =
+            crate::features::Kind::Function(Some("JMContourFlangeFunction".to_owned()));
+        assert_eq!(super::proofs(&flange), [false, true, true, true]);
         let mut joins = listed.clone();
         joins[2].kind = joins[1].kind.clone();
         assert_eq!(super::proofs(&joins), [false, true, false, true]);

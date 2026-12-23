@@ -498,7 +498,7 @@ fn between_planes(
 }
 
 /// The frame of the placed sketch `id`.
-fn sketch_frame(ir: &CadIr, id: &SketchId) -> Option<FrameValue> {
+pub(crate) fn sketch_frame(ir: &CadIr, id: &SketchId) -> Option<FrameValue> {
     let sketch = ir.design.sketches.iter().find(|sketch| &sketch.id == id)?;
     let cadmpeg_ir::design::ops::sketch::SketchPlane::Placed(plane) = &sketch.plane else {
         return None;
