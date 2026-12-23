@@ -423,6 +423,12 @@ pub(in crate::reader) enum Relation {
         second: Locus,
         value: ParameterId,
     },
+    /// `value` is twice the distance from the point to the line.
+    DistanceAcross {
+        point: Locus,
+        centerline: SketchEntityId,
+        value: ParameterId,
+    },
     Angle {
         first: SketchEntityId,
         second: SketchEntityId,

@@ -392,6 +392,17 @@ fn relation(
             doubled: None,
             value: Dimension::Parameter(value.clone()),
         },
+        Relation::DistanceAcross {
+            point,
+            centerline,
+            value,
+        } => SketchRelation::Distance {
+            a: points.operand(point)?,
+            b: entity(points, centerline)?,
+            along: None,
+            doubled: Some(true),
+            value: Dimension::Parameter(value.clone()),
+        },
         Relation::Angle {
             first,
             second,

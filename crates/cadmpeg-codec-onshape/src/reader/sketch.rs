@@ -600,6 +600,9 @@ pub(super) fn map(
     frame.value()?;
     let mut loci = BTreeMap::new();
     let mut entities = Vec::new();
+    // A curve that stores no id for a point is named by its own id with
+    // `.start`, `.end`, or `.center`. A stored id of that spelling wins.
+    let mut unnamed_points = Vec::new();
     for entity in rows(feature, "entities")? {
         let native_entity = text(entity, "entityId")?;
         let entity_id = record::mint_entity(native, native_entity)?;
@@ -629,23 +632,14 @@ pub(super) fn map(
             (Some(start), Some(end)) => vec![start.to_owned(), end.to_owned()],
             _ => Vec::new(),
         };
+        let (start_kind, end_kind) = if clockwise {
+            (LocusKind::End, LocusKind::Start)
+        } else {
+            (LocusKind::Start, LocusKind::End)
+        };
         for (key, kind) in [
-            (
-                "startPointId",
-                if clockwise {
-                    LocusKind::End
-                } else {
-                    LocusKind::Start
-                },
-            ),
-            (
-                "endPointId",
-                if clockwise {
-                    LocusKind::Start
-                } else {
-                    LocusKind::End
-                },
-            ),
+            ("startPointId", start_kind),
+            ("endPointId", end_kind),
             ("centerId", LocusKind::Center),
         ] {
             if let Some(endpoint) = entity
@@ -688,6 +682,31 @@ pub(super) fn map(
                 record::native_geometry(&reason)
             }
         };
+        let has_ends = matches!(
+            geometry,
+            SolvedGeometry::Line { .. } | SolvedGeometry::Arc { .. }
+        );
+        let has_center = matches!(
+            geometry,
+            SolvedGeometry::Circle { .. }
+                | SolvedGeometry::Arc { .. }
+                | SolvedGeometry::Ellipse { .. }
+        );
+        for (key, suffix, kind, applies) in [
+            ("startPointId", "start", start_kind, has_ends),
+            ("endPointId", "end", end_kind, has_ends),
+            ("centerId", "center", LocusKind::Center, has_center),
+        ] {
+            if applies && stored(key).is_none() {
+                unnamed_points.push((
+                    format!("{native_entity}.{suffix}"),
+                    Locus {
+                        kind,
+                        entity: entity_id.clone(),
+                    },
+                ));
+            }
+        }
         if matches!(geometry, SolvedGeometry::Text { .. }) {
             report.push_coded(native, crate::loss::OnshapeLossCode::SketchTextAssumed,
                 "sketch text uses metres for ascent, ascent as cap height, the baseline vector as the text direction, and fontName as the font");
@@ -755,6 +774,9 @@ pub(super) fn map(
             endpoint_refs,
             geometry,
         });
+    }
+    for (operand, locus) in unnamed_points {
+        loci.entry(operand).or_insert(locus);
     }
     let name = feature
         .get("name")
@@ -952,7 +974,9 @@ pub(super) struct ConstraintOutput {
 pub(super) fn constraint_output(constraint: &Value) -> Mapping<ConstraintOutput> {
     let (entities, constraints, parameters) = match text(constraint, "constraintType")? {
         "MIDPOINT" => (1, 3, 0),
-        "LENGTH" | "DISTANCE" | "RADIUS" | "DIAMETER" | "ANGLE" => (0, 1, 1),
+        "LENGTH" | "DISTANCE" | "CENTERLINE_DIMENSION" | "RADIUS" | "DIAMETER" | "ANGLE" => {
+            (0, 1, 1)
+        }
         "HORIZONTAL" | "VERTICAL" | "FIX" | "PARALLEL" | "PERPENDICULAR" | "TANGENT" | "EQUAL"
         | "CONCENTRIC" | "COINCIDENT" => (0, 1, 0),
         kind => return Err(format!("{kind} sketch constraints are not supported yet")),
@@ -1199,12 +1223,28 @@ fn constraint_row(
                 carrier: line,
             }
         }
-        "LENGTH" | "DISTANCE" | "RADIUS" | "DIAMETER" | "ANGLE" => {
+        "LENGTH" | "DISTANCE" | "CENTERLINE_DIMENSION" | "RADIUS" | "DIAMETER" | "ANGLE" => {
             if super::boolean_field(constraint, "drivenDimension")? {
                 return Err("driven sketch dimensions are not supported yet".into());
             }
+            for external in ["externalFirst", "externalSecond"] {
+                if parameter(constraint, external).is_err() {
+                    continue;
+                }
+                let operands = queries(constraint, external)?;
+                if operands.is_empty() {
+                    continue;
+                }
+                let origin = matches!(operands, [query] if names_origin(query));
+                return Err(if origin {
+                    "a dimension to the sketch origin is not supported yet".into()
+                } else {
+                    "a dimension operand points outside the sketch; this constraint is not supported yet"
+                        .into()
+                });
+            }
             let key = match kind {
-                "LENGTH" => "length",
+                "LENGTH" | "CENTERLINE_DIMENSION" => "length",
                 "DISTANCE" => "distance",
                 "RADIUS" => "radius",
                 "DIAMETER" => "length",
@@ -1293,6 +1333,33 @@ fn constraint_row(
                         second,
                         value,
                         axis,
+                    }
+                }
+                "CENTERLINE_DIMENSION" => {
+                    if parameter(constraint, "direction").is_ok_and(|row| {
+                        row.get("value").and_then(Value::as_str) != Some("MINIMUM")
+                    }) {
+                        return Err("a directed centerline dimension is not supported yet".into());
+                    }
+                    let first = locus("localFirst")?;
+                    let second = locus("localSecond")?;
+                    let (point, line) = if locus_position(&first, entities).is_ok() {
+                        (first, second)
+                    } else {
+                        (second, first)
+                    };
+                    if locus_position(&point, entities).is_err()
+                        || line.kind != LocusKind::Entity
+                        || !entities.iter().any(|e| {
+                            e.id == line.entity && matches!(e.geometry, SolvedGeometry::Line { .. })
+                        })
+                    {
+                        return Err("a centerline dimension needs one point and one line".into());
+                    }
+                    Relation::DistanceAcross {
+                        point,
+                        centerline: line.entity,
+                        value,
                     }
                 }
                 "ANGLE" => Relation::Angle {

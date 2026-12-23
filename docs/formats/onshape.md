@@ -532,6 +532,23 @@ operand in `externalSecond`. An external origin operand of a
 `COINCIDENT` constraint can occupy either operand position.
 `MAJOR_DIAMETER` and `MINOR_DIAMETER` store an ellipse diameter in `length`.
 
+A constraint operand names a point by its stored `startPointId`, `endPointId`
+or `centerId`. A line or arc that stores no `startPointId` or `endPointId`, and
+a circle, arc or ellipse that stores no `centerId`, names that point by its
+`entityId` followed by `.start`, `.end` or `.center`. The start and end of a
+clockwise arc follow the rule of the stored ids. A stored id with the same
+spelling takes precedence.
+
+A `CENTERLINE_DIMENSION` constraint stores its quantity in `length`. With one
+point operand and one line operand it is twice the distance from the point to
+the line, and projects as a doubled distance. Two line operands, or a
+`direction` other than `MINIMUM`, leave a native relation.
+
+A `LENGTH`, `DISTANCE`, `CENTERLINE_DIMENSION`, `RADIUS`, `DIAMETER` or `ANGLE`
+constraint with an `externalFirst` or `externalSecond` operand stays a native
+relation. The loss reason states that the operand points outside the sketch,
+or that a dimension to the sketch origin is not supported.
+
 A `BTMIndividualSketchRegionQuery-140` whose `queryString` is
 `query = qSketchRegion(id + "<featureId>", <filterInnerLoops>);` selects
 the regions of that sketch named by the query string; its
