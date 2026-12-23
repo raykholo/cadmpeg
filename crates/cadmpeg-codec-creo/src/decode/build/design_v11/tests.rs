@@ -467,7 +467,10 @@ fn a_trajectory_sweep_states_what_it_assumes_about_its_path_section_and_form() {
     let sweep = |path: Option<SketchId>, witnessed| {
         Operation::Sweep(Sweep {
             profile: Profile::Unread,
-            path,
+            path: path.map(|sketch| crate::decode::operation::SweepPath {
+                sketch,
+                curves: None,
+            }),
             effect: Effect::Unread,
             solid: None,
             witnessed,
