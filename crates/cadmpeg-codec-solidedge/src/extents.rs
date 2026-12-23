@@ -7,6 +7,7 @@
 //! does not state, stays unresolved and adds `feature.extent-unread`. Stored
 //! lengths are metres; the design states millimetres.
 
+mod key_point_ends;
 mod open_side;
 
 use std::collections::BTreeMap;
@@ -36,6 +37,7 @@ use cadmpeg_ir::report::loss::LossNote;
 use cadmpeg_ir::scalar::{Angle, Length};
 use cadmpeg_ir::units::{FinitePoint3, UnitVector3};
 
+use self::key_point_ends::StoredEnds;
 use crate::construction;
 use crate::features::{feature_id, function_span, Kind, Listed};
 use crate::layout::{
@@ -133,21 +135,13 @@ impl Profile {
     pub(crate) fn samples(&self) -> Vec<Vector3> {
         let mut samples = self.points.clone();
         for arc in &self.arcs {
-            let at = |t: f64| {
-                let (cos, sin) = (t.cos(), t.sin());
-                Vector3::new(
-                    arc.centre.x + arc.u.x * cos + arc.v.x * sin,
-                    arc.centre.y + arc.u.y * cos + arc.v.y * sin,
-                    arc.centre.z + arc.u.z * cos + arc.v.z * sin,
-                )
-            };
             if arc.sweep >= std::f64::consts::TAU {
                 for quarter in 0..4 {
-                    samples.push(at(f64::from(quarter) * std::f64::consts::FRAC_PI_2));
+                    samples.push(arc.at(f64::from(quarter) * std::f64::consts::FRAC_PI_2));
                 }
             } else {
-                samples.push(at(arc.start));
-                samples.push(at(arc.start + arc.sweep));
+                samples.push(arc.at(arc.start));
+                samples.push(arc.at(arc.start + arc.sweep));
             }
         }
         samples
@@ -162,6 +156,18 @@ struct ModelArc {
     v: Vector3,
     start: f64,
     sweep: f64,
+}
+
+impl ModelArc {
+    /// The point at `t` radians.
+    fn at(&self, t: f64) -> Vector3 {
+        let (cos, sin) = (t.cos(), t.sin());
+        Vector3::new(
+            self.centre.x + self.u.x * cos + self.v.x * sin,
+            self.centre.y + self.u.y * cos + self.v.y * sin,
+            self.centre.z + self.u.z * cos + self.v.z * sin,
+        )
+    }
 }
 
 pub(crate) fn is(value: f64, code: f64) -> bool {
@@ -307,12 +313,22 @@ fn length(metres: f64) -> Result<Dimension<Length>, String> {
         .ok_or_else(|| "a stored length is not finite".to_owned())
 }
 
+/// The limit at a key point, and whether the depth and the direction of the
+/// extent object repeat its position. `against` is whether the point lies
+/// against the profile normal.
+struct KeyPointLimit {
+    limit: Limit<Length>,
+    repeated: bool,
+    against: bool,
+}
+
 fn key_point_limit(
     cluster: &Cluster<'_>,
     types: &TypeTable,
     object: &Object<'_>,
     end: usize,
-) -> Result<Limit<Length>, String> {
+    frame: Option<&FrameValue>,
+) -> Result<KeyPointLimit, String> {
     let (extent, class) = named(
         cluster,
         types,
@@ -350,7 +366,11 @@ fn key_point_limit(
         resolved: None,
         resolution: None,
     };
-    Ok(Limit::ToPoint(Construction::<kinds::Point> {
+    let distance = frame.map(|frame| key_point_ends::distance(frame, point));
+    let repeated = frame
+        .zip(distance)
+        .is_some_and(|(frame, distance)| key_point_ends::is_repeated(&extent, frame, distance));
+    let limit = Limit::ToPoint(Construction::<kinds::Point> {
         inputs: vec![ConstructionInput {
             role: Some(InputRole {
                 subject: Subject::Whole,
@@ -369,7 +389,12 @@ fn key_point_limit(
         }],
         resolved: Some(point),
         ..construction::empty()
-    }))
+    });
+    Ok(KeyPointLimit {
+        limit,
+        repeated,
+        against: distance.is_some_and(|distance| distance < 0.0),
+    })
 }
 
 /// The order of two limiting planes along the profile normal.
@@ -684,6 +709,7 @@ fn extrude(
     if !both && !against && !is(side, SIDE_ALONG) {
         return Err(format!("the side value {side} is not 1, 2 or 3"));
     }
+    let mut limit_note = None;
     let span = if is(kind, KIND_FINITE) {
         let depth = measure_slot(cluster, types, object, end, DEPTH_AFTER_NAME, "depth")?;
         if depth <= 0.0 {
@@ -704,7 +730,15 @@ fn extrude(
             }
         }
     } else if is(kind, KIND_KEY_POINT) {
-        let limit = Box::new(key_point_limit(cluster, types, object, end)?);
+        let frame = profile_geometry.first().map(|profile| &profile.frame);
+        let key_point = key_point_limit(cluster, types, object, end, frame)?;
+        if !key_point.repeated || (!both && key_point.against != against) {
+            limit_note = Some(SolidEdgeLossCode::FeatureKeyPointPickAssumed.note(format!(
+                "feature object {:#x}: the stored depth, direction or side does not agree with the position of the key point from the profile plane; the extent is assumed to end at the stored point",
+                object.id
+            )));
+        }
+        let limit = Box::new(key_point.limit);
         if both {
             Span::Symmetric {
                 amount: None,
@@ -735,7 +769,7 @@ fn extrude(
     Ok(ReadExtrude {
         operation: extrusion(profiles, span, against, cut)?,
         profile_side_unread,
-        limit_note: None,
+        limit_note,
     })
 }
 
@@ -1196,25 +1230,29 @@ pub(crate) fn project(
                         entry.object
                     )));
                 }
-                let (key_point, both) = match &operation {
+                let (limit, both) = match &operation {
                     FeatureOperation::Extrude(extrude) => match &extrude.span {
-                        Some(Span::Between { end, .. }) => {
-                            (matches!(end.as_ref(), Limit::ToPoint(_)), false)
-                        }
-                        Some(Span::Symmetric {
-                            limit: Some(limit), ..
-                        }) => (matches!(limit.as_ref(), Limit::ToPoint(_)), true),
-                        _ => (false, false),
+                        Some(Span::Between { end, .. }) => (Some(end.as_ref()), false),
+                        Some(Span::Symmetric { limit, .. }) => (limit.as_deref(), true),
+                        None => (None, false),
                     },
-                    _ => (false, false),
+                    _ => (None, false),
                 };
-                if key_point && both {
+                let key_point = match limit {
+                    Some(Limit::ToPoint(point)) => Some(point.resolved),
+                    _ => None,
+                };
+                if let Some(point) = key_point.filter(|_| both) {
+                    let ends = point.map_or(StoredEnds::Neither, |point| {
+                        key_point_ends::stored_ends(ir, &run, point)
+                    });
                     losses.push(SolidEdgeLossCode::FeatureKeyPointSidesAssumed.note(format!(
-                        "feature object {:#x}: the extent to both sides is assumed to reach the key point on one side and the same distance on the other",
-                        entry.object
+                        "feature object {:#x}: the extent to both sides is assumed to reach the key point on one side and the same distance on the other; {}",
+                        entry.object,
+                        ends.finding()
                     )));
                 }
-                if key_point {
+                if key_point.is_some() {
                     losses.push(SolidEdgeLossCode::FeatureKeyPointPickAssumed.note(
                         format!("feature object {:#x}: the key point limit uses the topology proxy identifier as a native vertex pick; its portable persistent topology reference is not resolved", entry.object)
                     ));

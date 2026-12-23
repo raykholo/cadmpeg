@@ -969,6 +969,14 @@ Extent kind `72` ends at a key point. Its slot at name-end + 184 names a
 | 280 | `f64` finite depth in metres |
 | 288 | three `f64` direction components |
 
+The depth is the distance of the key point from the profile plane. The
+direction is a unit vector along the profile normal, from the profile plane
+to the key point. For side `2` the direction is the profile normal, and for
+side `1` it is the opposite vector. Side `3` permits both directions. When the
+depth, the direction or the side does not agree with the point, the decoder
+keeps the point limit and charges `feature.key-point-pick-assumed` a second
+time.
+
 The limiting object can also have class `CLSID_JExtRefObject` with the
 vertex geometry class of §7.6. The same point record applies. A link without
 that geometry record does not state a point.
@@ -983,7 +991,16 @@ the pick name and its portable persistent topology reference is unresolved.
 With side `3` the object names one point and the feature names no second
 limit. The decoder reads a symmetric extent whose limit is that point and
 charges `feature.key-point-sides-assumed`: side `3` extends every other
-extruded extent equally to both sides.
+extruded extent equally to both sides. The distance of the extent is the
+distance of the key point from the profile plane, along the profile normal.
+The decoder compares the walls that the profile lines and arcs sweep with the
+stored vertices. An end of the extent is held when each wall has a stored
+vertex at that end. The loss states whether the stored vertices hold the end
+at the key point and the opposite end at the same distance, only one of them,
+or neither. Other features can add or remove these vertices, so the result
+does not prove the assumption and does not remove the loss. A key point in the
+profile plane, a profile without lines and arcs, and a profile that does not
+read completely give the result "neither".
 A missing extent or vertex slot, a zero reference, or a reference outside
 the cluster leaves the feature unresolved with `feature.extent-unread`.
 The retained finite depth does not replace the point limit. A wrong extent

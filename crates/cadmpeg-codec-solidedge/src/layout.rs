@@ -1467,6 +1467,10 @@ pub(crate) mod construction_offset_slots {
 pub(crate) mod key_point_extent {
     /// Offset of `vertex` (`u32`, little-endian). Spec §6.2.
     pub(crate) const VERTEX: usize = 200;
+    /// Offset of `depth` (`f64`, little-endian). Spec §6.2.
+    pub(crate) const DEPTH: usize = 280;
+    /// Offset of `direction` (`f64[3]`, little-endian). Spec §6.2.
+    pub(crate) const DIRECTION: usize = 288;
 }
 
 /// Byte offsets for the `between_planes_slots` record.

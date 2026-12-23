@@ -49,6 +49,22 @@ its direction is at offset 288. The decoder reads the vertex position and
 keeps a point limit with a native proxy pick (§6.2). Need the persistent
 reference from that proxy to the upstream vertex under parameter edits
 and feature suppression, and the role of the plane reference.
+For side `3`, the end that is opposite to the key point is unproved. The loss
+`feature.key-point-sides-assumed` states which ends the stored vertices hold
+(§6.2). Save a protrusion with side `3` and one key point as the last feature
+of a part, so that no later feature changes its end faces. Save it again with
+the key point on the other side of the profile plane. Compare the two end
+faces with the distance of the key point from the profile plane.
+The kind of point that the user selected (end, middle, centre, tangent point
+or sketch point) and an edge or face reference of the pick are not located in
+the key-point object or in the vertex proxy. Save one extent to the end of an
+edge, one to its middle point and one to the centre of a circular edge.
+Compare the key-point objects and the proxies.
+A vertex proxy also names two `CLSID_JMPart` objects after its point record,
+each behind the `u32` values `16` and `0x80000000`. Need the relation of these
+two features to the picked vertex. Save an extent to a vertex that one
+protrusion makes, and one to a vertex where a cutout meets a protrusion.
+Compare the two references.
 The limiting-object slot can name `CLSID_JExtRefObject` instead of a
 topology proxy. That object can carry the same vertex record, which gives the
 point limit. Its target and reference scope are unresolved. Without the record,

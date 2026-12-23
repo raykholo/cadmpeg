@@ -863,6 +863,7 @@ pub(crate) const EXTENT_CLASSES: [&str; 20] = [
 #[derive(Clone, Copy)]
 pub(crate) enum Slot {
     /// A key-point extent that names a vertex proxy with a model point in metres.
+    /// Its depth and direction are those from the XY plane.
     KeyPoint([f64; 3]),
     /// An external reference with an optional stored vertex point.
     ExternalKeyPoint(Option<[f64; 3]>),
@@ -925,6 +926,9 @@ fn slot_object(id: u32, slot: Slot) -> Option<Object> {
         Slot::KeyPoint(_) | Slot::ExternalKeyPoint(_) => {
             let mut body = vec![0_u8; 360 - 8];
             put_words(&mut body, 200, &[id + 1000]);
+            if let Slot::KeyPoint([_, _, z]) | Slot::ExternalKeyPoint(Some([_, _, z])) = slot {
+                put_reals(&mut body, 280, &[z.abs(), 0.0, 0.0, z.signum()]);
+            }
             (17, body)
         }
         Slot::Empty => return None,

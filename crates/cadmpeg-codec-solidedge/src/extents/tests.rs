@@ -801,9 +801,44 @@ fn a_key_point_extent_to_both_sides_is_symmetric_about_the_profile() {
         assert_eq!(design_errors(&result), Vec::<String>::new());
         let codes = codes(&result);
         assert!(codes.contains(&"feature.key-point-sides-assumed".to_owned()));
+        assert!(result.report().losses.iter().any(|loss| {
+            loss.code.local_code() == "feature.key-point-sides-assumed"
+                && loss
+                    .message
+                    .ends_with("the stored vertices do not show either end of the extent")
+        }));
         assert!(codes.contains(&"feature.key-point-pick-assumed".to_owned()));
         assert!(!codes.contains(&"feature.extent-unread".to_owned()));
     }
+}
+
+#[test]
+fn a_key_point_that_the_extent_object_does_not_repeat_is_assumed_a_second_time() {
+    let assumed = |frame: &ProfileFrame, side: f64, z: f64| {
+        let result = decode(extent_document(
+            EXTRUDE,
+            frame,
+            &square(),
+            Slots {
+                kind: Slot::Double(72.0),
+                side: Slot::Double(side),
+                third: Slot::KeyPoint([0.003, 0.004, z]),
+                angle: Slot::Empty,
+            },
+        ));
+        assert!(!codes(&result).contains(&"feature.extent-unread".to_owned()));
+        codes(&result)
+            .iter()
+            .filter(|code| *code == "feature.key-point-pick-assumed")
+            .count()
+    };
+    assert_eq!(assumed(&XY, 2.0, 0.02), 1);
+    assert_eq!(assumed(&XY, 1.0, -0.02), 1);
+    assert_eq!(assumed(&XY, 3.0, -0.02), 1);
+    // The side is opposite to the point.
+    assert_eq!(assumed(&XY, 1.0, 0.02), 2);
+    // The depth and the direction are from another plane than the profile plane.
+    assert_eq!(assumed(&XZ, 2.0, 0.02), 2);
 }
 
 #[test]
