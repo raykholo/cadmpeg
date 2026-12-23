@@ -4,13 +4,20 @@
 //! A chart is a polyline cache of the exact intersection of the supports. Its
 //! points depart from the supports by up to the chart's stated fit bound. The
 //! refinement moves each chart point onto both supports and bisects each
-//! segment until the chord stays within a target of the supports.
+//! segment until the chord stays within a target of the supports. Solved
+//! surfaces take alternating projection. A pair with a linear sweep, or the
+//! offset of one, takes the intersection solve of `cadmpeg-ir`.
 
 use cadmpeg_core::decode::DecodeContext;
 use cadmpeg_core::CodecError;
+use cadmpeg_ir::document::CadIr;
+use cadmpeg_ir::eval::admission::EvaluationAdmission;
+use cadmpeg_ir::eval::SurfaceIntersection;
 use cadmpeg_ir::geometry::legacy_cache::LegacyCache;
 use cadmpeg_ir::geometry::nurbs::NurbsCurve;
 use cadmpeg_ir::geometry::{SolvedSurfaceGeometry, SurfaceGeometry};
+use cadmpeg_ir::ids::SurfaceId;
+use cadmpeg_ir::index::ModelIndex;
 use cadmpeg_ir::math::{Point2, Point3};
 
 use crate::chart::Chart;
@@ -104,9 +111,65 @@ fn project(
 /// Seeds of the two projections.
 type Seeds = [Option<Point2>; 2];
 
-/// The point on both supports that alternating projection reaches from
-/// `point`, when it does so within `reach` of `point`.
+/// The two supports of a chart, with what a solve carries to the next point.
+pub(crate) enum Supports<'s, 'ctx, 'arena> {
+    /// Two solved surfaces.
+    Solved([&'s SolvedSurfaceGeometry; 2], Seeds),
+    /// A pair read through the model, for a support that has no solved carrier.
+    Model(Box<SurfaceIntersection<'s, 'ctx, 'arena>>),
+}
+
+impl<'s> From<[&'s SolvedSurfaceGeometry; 2]> for Supports<'s, '_, '_> {
+    fn from(surfaces: [&'s SolvedSurfaceGeometry; 2]) -> Self {
+        Self::Solved(surfaces, [None, None])
+    }
+}
+
+/// The supports `ids` of `ir` as the intersection solve reads them. Absent when
+/// a support has no carrier that the model states.
+fn model_supports<'s, 'ctx, 'arena>(
+    ctx: &'ctx DecodeContext<'arena>,
+    ir: &'s CadIr,
+    ids: &[SurfaceId; 2],
+) -> Result<Option<Supports<'s, 'ctx, 'arena>>, CodecError> {
+    let admission = EvaluationAdmission::Decode(ctx);
+    let index = ModelIndex::new_model_only(ir);
+    let [first, second] = ids.each_ref().map(|id| {
+        cadmpeg_ir::eval::finite_or_refusal(cadmpeg_ir::eval::support_geometry(
+            admission, &index, id,
+        ))
+    });
+    Ok(match (first?, second?) {
+        (Some(first), Some(second)) => Some(Supports::Model(Box::new(SurfaceIntersection::new(
+            admission,
+            [first, second],
+        )))),
+        _ => None,
+    })
+}
+
+/// The point on both supports that a solve reaches from `point`, when it does so
+/// within `reach` of `point`.
 fn snap(
+    ctx: &DecodeContext<'_>,
+    supports: &mut Supports<'_, '_, '_>,
+    point: Point3,
+    reach: f64,
+) -> Result<Option<Point3>, CodecError> {
+    match supports {
+        Supports::Solved(surfaces, seeds) => alternate(ctx, *surfaces, point, reach, seeds),
+        Supports::Model(solve) => Ok(
+            cadmpeg_ir::eval::finite_or_refusal(solve.point_near(point))?
+                .flatten()
+                .map(|(on_both, _)| on_both)
+                .filter(|on_both| on_both.distance(point) <= reach),
+        ),
+    }
+}
+
+/// The point on both solved surfaces that alternating projection reaches from
+/// `point`, when it does so within `reach` of `point`.
+fn alternate(
     ctx: &DecodeContext<'_>,
     supports: [&SolvedSurfaceGeometry; 2],
     point: Point3,
@@ -169,9 +232,9 @@ fn rebuild(curve: &NurbsCurve, points: Vec<Point3>, parameters: &[f64]) -> Optio
 /// points, or the vertex positions where the chart continues. Absent when the
 /// chart is not a polyline, a point does not reach both supports, or a new
 /// point leaves its segment.
-pub(crate) fn refine(
-    ctx: &DecodeContext<'_>,
-    supports: [&SolvedSurfaceGeometry; 2],
+pub(crate) fn refine<'s, 'ctx, 'arena>(
+    ctx: &'ctx DecodeContext<'arena>,
+    supports: impl Into<Supports<'s, 'ctx, 'arena>>,
     chart: &NurbsCurve,
     ends: Option<[Point3; 2]>,
     target: f64,
@@ -182,14 +245,14 @@ pub(crate) fn refine(
     };
     let last_index = points.len() - 1;
     let ring = points.first() == points.last();
-    let mut seeds: Seeds = [None, None];
+    let mut supports: Supports<'_, '_, '_> = supports.into();
     let mut snapped = Vec::with_capacity(points.len() + 2);
     for (index, point) in points.iter().enumerate() {
         if index == last_index && ring {
             snapped.push(snapped[0]);
             continue;
         }
-        let Some(moved) = snap(ctx, supports, *point, reach, &mut seeds)? else {
+        let Some(moved) = snap(ctx, &mut supports, *point, reach)? else {
             return Ok(None);
         };
         snapped.push(moved);
@@ -204,7 +267,7 @@ pub(crate) fn refine(
     if let (Some(vertices), false, true) = (ends, ring, length > 0.0) {
         let gauge = (parameters[last_index] - parameters[0]) / length;
         for vertex in vertices {
-            let Some(moved) = snap(ctx, supports, vertex, reach, &mut seeds)? else {
+            let Some(moved) = snap(ctx, &mut supports, vertex, reach)? else {
                 continue;
             };
             let count = snapped.len();
@@ -276,7 +339,7 @@ pub(crate) fn refine(
                 0.5 * (from.z + to.z),
             );
             let middle = 0.5 * (start + end);
-            let Some(moved) = snap(ctx, supports, chord, reach, &mut seeds)? else {
+            let Some(moved) = snap(ctx, &mut supports, chord, reach)? else {
                 return Ok(None);
             };
             let span = to.vector_from(from);
@@ -313,9 +376,16 @@ pub(crate) fn refine(
     let Some(curve) = rebuild(chart, refined_points, &refined_parameters) else {
         return Ok(None);
     };
-    let departure = self::departure(ctx, supports, &curve)?
-        .unwrap_or(departure)
-        .max(vertex_gap);
+    let departure = match supports {
+        Supports::Solved(surfaces, _) => {
+            self::departure(ctx, surfaces, &curve)?.unwrap_or(departure)
+        }
+        // Every other point lies on both supports, or its chord was measured.
+        Supports::Model(_) => departure
+            .max(restore[0].distance(snapped[0]))
+            .max(restore[1].distance(snapped[snapped.len() - 1])),
+    }
+    .max(vertex_gap);
     Ok(Some(Traced {
         curve,
         departure,
@@ -329,12 +399,14 @@ pub(crate) fn refine(
 /// and returns the measured departure, or its stated fit bound when a support
 /// cannot be measured. Absent when neither is available. The flag states that
 /// the chart moved; it then reaches the edge vertices in `ends` exactly.
+/// `model` holds the decoded surfaces and names the two supports among them.
 pub(crate) fn conform(
     ctx: &DecodeContext<'_>,
     nodes: &Nodes<'_>,
     chart: &mut Chart,
     ends: Option<[Point3; 2]>,
     document_linear: f64,
+    model: (&CadIr, [SurfaceId; 2]),
 ) -> Result<Option<(f64, bool)>, CodecError> {
     let stated = chart.fit.as_ref().map(|fit| fit.fit_tolerance().get());
     let surfaces = chart.supports.map(|index| {
@@ -343,20 +415,29 @@ pub(crate) fn conform(
             .copied()
             .and_then(|node| geometry::surface(nodes, node))
     });
-    let [Some(SurfaceGeometry::Solved(first)), Some(SurfaceGeometry::Solved(second))] = surfaces
-    else {
-        return Ok(stated.map(|stated| (stated, false)));
+    let solved = match &surfaces {
+        [Some(SurfaceGeometry::Solved(first)), Some(SurfaceGeometry::Solved(second))] => {
+            Some([first, second])
+        }
+        _ => None,
     };
-    let supports = [&first, &second];
+    let supports = match solved {
+        Some(solved) => Some(Supports::from(solved)),
+        None => model_supports(ctx, model.0, &model.1)?,
+    };
     let reach = stated.map_or(REACH_UNSTATED_MM, |fit| REACH_PER_FIT * fit);
-    if let Some(traced) = refine(
-        ctx,
-        supports,
-        &chart.curve,
-        ends,
-        0.5 * document_linear,
-        reach,
-    )? {
+    let traced = match supports {
+        Some(supports) => refine(
+            ctx,
+            supports,
+            &chart.curve,
+            ends,
+            0.5 * document_linear,
+            reach,
+        )?,
+        None => None,
+    };
+    if let Some(traced) = traced {
         if let Ok(fit) = LegacyCache::try_new(traced.departure) {
             chart.fit = Some(fit);
             chart.curve = traced.curve;
@@ -364,9 +445,11 @@ pub(crate) fn conform(
             return Ok(Some((traced.departure, true)));
         }
     }
-    Ok(departure(ctx, supports, &chart.curve)?
-        .or(stated)
-        .map(|measured| (measured, false)))
+    let measured = match solved {
+        Some(solved) => departure(ctx, solved, &chart.curve)?,
+        None => None,
+    };
+    Ok(measured.or(stated).map(|measured| (measured, false)))
 }
 
 /// Largest distance, millimetres, from the vertices and segment midpoints of

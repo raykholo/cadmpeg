@@ -523,28 +523,60 @@ pub fn surface_intersection_point_near<'surface>(
     supports: [impl Into<SectionSupport<'surface>>; 2],
     seed: Point3,
 ) -> Result<Option<(Point3, Vector3)>, EvaluationFailure<Point3>> {
-    let supports = supports.map(|geometry| Support::from_section(admission, geometry.into()));
-    Ok(intersection_point_with_tangent(supports, seed)?
-        .and_then(|(point, tangent)| tangent.map(|tangent| (point, tangent))))
+    SurfaceIntersection::new(admission, supports).point_near(seed)
+}
+
+/// Two surfaces under successive intersection solves. Each solve starts its
+/// sweep and NURBS searches from the parameters of the previous one, so that
+/// seeds along one curve do not scan the supports again.
+pub struct SurfaceIntersection<'surface, 'ctx, 'arena> {
+    supports: [Support<'surface, 'ctx, 'arena>; 2],
+}
+
+impl<'surface, 'ctx, 'arena> SurfaceIntersection<'surface, 'ctx, 'arena> {
+    /// The pair of `supports`, evaluated under `admission`.
+    pub fn new(
+        admission: admission::EvaluationAdmission<'ctx, 'arena>,
+        supports: [impl Into<SectionSupport<'surface>>; 2],
+    ) -> Self {
+        Self {
+            supports: supports.map(|geometry| Support::from_section(admission, geometry.into())),
+        }
+    }
+
+    /// The point and unit tangent on the intersection nearest `seed`, or `None`
+    /// when the solve does not converge or the surfaces meet tangentially.
+    ///
+    /// # Errors
+    ///
+    /// Returns the admission failure, or `NoValue` for a support that has no
+    /// normal.
+    pub fn point_near(
+        &mut self,
+        seed: Point3,
+    ) -> Result<Option<(Point3, Vector3)>, EvaluationFailure<Point3>> {
+        Ok(intersection_point_with_tangent(&mut self.supports, seed)?
+            .and_then(|(point, tangent)| tangent.map(|tangent| (point, tangent))))
+    }
 }
 
 /// The point of the intersection of two solved surfaces nearest `seed`.
 fn intersection_point(
-    supports: [Support<'_, '_, '_>; 2],
+    mut supports: [Support<'_, '_, '_>; 2],
     seed: Point3,
 ) -> Result<Option<Point3>, EvaluationFailure<Point3>> {
-    Ok(intersection_point_with_tangent(supports, seed)?.map(|(point, _)| point))
+    Ok(intersection_point_with_tangent(&mut supports, seed)?.map(|(point, _)| point))
 }
 
 /// The point and optional unit tangent of the intersection of two solved surfaces
 /// nearest `seed`.
 fn intersection_point_with_tangent(
-    mut supports: [Support<'_, '_, '_>; 2],
+    supports: &mut [Support<'_, '_, '_>; 2],
     seed: Point3,
 ) -> Result<Option<(Point3, Option<Vector3>)>, EvaluationFailure<Point3>> {
     let mut point = seed;
     for _ in 0..SECTION_ITERATIONS {
-        let [first_support, second_support] = &mut supports;
+        let [first_support, second_support] = &mut *supports;
         let (Some((first, first_normal)), Some((second, second_normal))) = (
             first_support.foot_and_normal(point)?,
             second_support.foot_and_normal(point)?,
