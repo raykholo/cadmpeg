@@ -257,6 +257,8 @@ pub(crate) enum CreoLossCode {
     FeatureBlendSectionAxesInferred,
     /// Shell wall direction follows linked planar surface offsets.
     FeatureShellDirectionInferred,
+    /// A hole depth is measured on the hole geometry.
+    FeatureHoleDepthComputed,
     /// A sweep profile circle is the only source of the sweep table that the
     /// section holds.
     FeatureSweepProfileInferred,
@@ -491,6 +493,7 @@ impl CreoLossCode {
             Self::FeatureSweepPathInferred => "feature.sweep-path-inferred",
             Self::FeatureBlendSectionAxesInferred => "feature.blend-section-axes-inferred",
             Self::FeatureShellDirectionInferred => "feature.shell-direction-inferred",
+            Self::FeatureHoleDepthComputed => "feature.hole-depth-computed",
             Self::FeatureSweepProfileInferred => "feature.sweep-profile-inferred",
             Self::FeatureBlendEdgeInferred => "feature.blend-edge-inferred",
             Self::FeatureShellDefinitionIncomplete => "feature.shell-definition-incomplete",
@@ -658,6 +661,7 @@ impl CreoLossCode {
             | Self::FeatureSweepPathInferred
             | Self::FeatureBlendSectionAxesInferred
             | Self::FeatureShellDirectionInferred
+            | Self::FeatureHoleDepthComputed
             | Self::FeatureSweepProfileInferred
             | Self::FeatureBlendEdgeInferred
             | Self::FeatureShellDefinitionIncomplete
@@ -827,6 +831,7 @@ impl CreoLossCode {
             | Self::FeatureSweepPathInferred
             | Self::FeatureBlendSectionAxesInferred
             | Self::FeatureShellDirectionInferred
+            | Self::FeatureHoleDepthComputed
             | Self::FeatureSweepProfileInferred
             | Self::FeatureBlendEdgeInferred
             | Self::FeatureShellDefinitionIncomplete
@@ -1049,6 +1054,7 @@ mod tests {
                 "feature.sweep-path-inferred",
                 "feature.blend-section-axes-inferred",
                 "feature.shell-direction-inferred",
+                "feature.hole-depth-computed",
                 "feature.sweep-profile-inferred",
                 "feature.blend-edge-inferred",
                 "feature.shell-definition-incomplete",

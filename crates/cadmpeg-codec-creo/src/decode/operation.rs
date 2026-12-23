@@ -233,6 +233,18 @@ pub(super) enum HolePlacement {
     },
 }
 
+/// How far a hole goes.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub(super) enum HoleDepth {
+    Unread,
+    /// The depth that the dimension table of the hole states.
+    Stored(NonZeroLength),
+    /// A depth measured on the geometry of the hole.
+    Computed(NonZeroLength),
+    /// The feature row selects the through-all depth.
+    ThroughAll,
+}
+
 #[derive(Debug, Clone, PartialEq)]
 pub(super) struct Hole {
     /// The face the hole enters.
@@ -240,7 +252,7 @@ pub(super) struct Hole {
     pub(super) placements: Vec<HolePlacement>,
     pub(super) form: HoleForm,
     pub(super) diameter: Option<PositiveLength>,
-    pub(super) depth: Option<NonZeroLength>,
+    pub(super) depth: HoleDepth,
     pub(super) flat_bottom: bool,
 }
 
@@ -488,7 +500,7 @@ impl Operation {
                 if let Some(diameter) = &mut hole.diameter {
                     scale_positive_length(diameter, scale)?;
                 }
-                if let Some(depth) = &mut hole.depth {
+                if let HoleDepth::Stored(depth) | HoleDepth::Computed(depth) = &mut hole.depth {
                     scale_nonzero_length(depth, scale)?;
                 }
             }

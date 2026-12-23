@@ -10,8 +10,8 @@ use cadmpeg_ir::units::{FinitePoint3, NonzeroVector3};
 
 use super::*;
 use crate::decode::operation::{
-    Chamfer, Extrude, ExtrudeExtent, Hole, RevolutionAxis, Revolve, Round, Thicken, ThickenSide,
-    Travel, TreeNode,
+    Chamfer, Extrude, ExtrudeExtent, Hole, HoleDepth, RevolutionAxis, Revolve, Round, Thicken,
+    ThickenSide, Travel, TreeNode,
 };
 
 fn record(operation: Operation) -> FeatureRecord {
@@ -164,7 +164,9 @@ fn a_hole_counts_the_operands_its_rows_do_not_give() {
             placements,
             form,
             diameter: read.then(length),
-            depth: read.then(|| NonZeroLength::new(2.0).expect("depth")),
+            depth: read
+                .then(|| NonZeroLength::new(2.0).expect("depth"))
+                .map_or(HoleDepth::Unread, HoleDepth::Stored),
             flat_bottom: false,
         })
     };

@@ -20,8 +20,8 @@ use cadmpeg_ir::units::{FinitePoint3, NonzeroVector3};
 use super::*;
 use crate::decode::operation::{
     Chamfer, CoordinateFrame, Effect, Extrude, ExtrudeExtent, Faces, Helix, HelixAxis, Hole,
-    HoleForm, HolePlacement, Operand, PlaneFrame, Profile, RevolutionAxis, Revolve, Round, Thicken,
-    ThickenSide, Travel,
+    HoleDepth, HoleForm, HolePlacement, Operand, PlaneFrame, Profile, RevolutionAxis, Revolve,
+    Round, Thicken, ThickenSide, Travel,
 };
 
 fn feature(key: u32) -> FeatureId {
@@ -457,6 +457,26 @@ fn a_merge_is_not_typed_while_its_role_codes_are_unread() {
 }
 
 #[test]
+fn a_through_all_hole_states_no_amount_and_no_bottom() {
+    let projected = project(Operation::Hole(Hole {
+        entry: None,
+        placements: Vec::new(),
+        form: HoleForm::Simple,
+        diameter: Some(positive(5.0)),
+        depth: HoleDepth::ThroughAll,
+        flat_bottom: true,
+    }));
+    let FeatureOperation::Hole(hole) = projected.operation else {
+        panic!("hole");
+    };
+    assert_eq!(hole.extent, Some(Limit::ThroughAll));
+    let HoleShape::Bore(bore) = &hole.shape else {
+        panic!("bore");
+    };
+    assert_eq!(bore.bottom, None);
+}
+
+#[test]
 fn a_hole_starts_on_a_face_its_own_feature_makes_by_native_name() {
     let projected = project(Operation::Hole(Hole {
         entry: Some(Faces::Native("creo:visibgeom:surface#8".to_owned())),
@@ -472,7 +492,7 @@ fn a_hole_starts_on_a_face_its_own_feature_makes_by_native_name() {
         ],
         form: HoleForm::Simple,
         diameter: Some(positive(5.0)),
-        depth: Some(depth(10.0)),
+        depth: HoleDepth::Stored(depth(10.0)),
         flat_bottom: true,
     }));
     assert!(projected.partial, "the drilling sense is not established");
