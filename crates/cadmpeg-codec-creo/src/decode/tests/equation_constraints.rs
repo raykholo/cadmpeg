@@ -225,6 +225,42 @@ fn equation_function_ten_transfers_axis_alignment_and_solves_missing_ordinate() 
         Some([Some(1.0), Some(2.0)])
     );
 
+    // Two line ends store point 1, so they are one point.
+    let line = |external_id, points| crate::feature::definitions::FeatureSegment {
+        kind: crate::feature::definitions::FeatureSegmentKind::Line(points),
+        ..point(external_id, 0)
+    };
+    let mut shared = definition.clone();
+    shared.segments.as_mut().expect("segments").rows = [
+        line(10, [1, 4]),
+        point(11, 2),
+        point(12, 3),
+        line(13, [5, 1]),
+    ]
+    .into_iter()
+    .map(crate::feature::segment_rows::SegmentRow::Ordinary)
+    .collect();
+    let shared_constraints = section_equation_same_coordinate_constraints(&shared, &sketch)
+        .expect("section_equation_same_coordinate_constraints admitted");
+    assert_eq!(shared_constraints.len(), 1);
+    assert_eq!(
+        shared_constraints[0].0.kind,
+        SectionRelationKind::SameCoordinate {
+            relation: crate::decode::section::relation::SameCoordinate::try_new(
+                SectionLocus::Entity(
+                    SketchEntityId::mint("creo:featdefs:sketch_entity#40:12",)
+                        .expect("valid test fixture")
+                ),
+                SectionLocus::Start(
+                    SketchEntityId::mint("creo:featdefs:sketch_entity#40:10",)
+                        .expect("valid test fixture")
+                ),
+                SectionAxis::V
+            )
+            .expect("valid test fixture")
+        }
+    );
+
     definition.variables.as_mut().expect("variables").rows[3].value =
         crate::feature::definitions::ScalarLane::Value(0.25);
     assert!(

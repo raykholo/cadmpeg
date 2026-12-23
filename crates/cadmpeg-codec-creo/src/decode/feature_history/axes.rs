@@ -568,6 +568,54 @@ mod partial_turn_carrier_tests {
     }
 
     #[test]
+    fn a_partial_revolve_states_the_angle_beside_the_axis_the_caps_give() {
+        let mut fixture = fixture();
+        // A `TO_ANGLE` rotational row and its one angular dimension.
+        let body = b"\xe3\xf6\x83\x95\xe1\x02\x83\xdf\xf6\xe3\x00\x00\xea\x44\x00\x00";
+        fixture
+            .scan
+            .features
+            .rows
+            .push(crate::feature::rows::FeatureRow {
+                feature_id: 7,
+                root_schema_class: Some(crate::feature::schema::SchemaClass::Protrusion),
+                stream_offset: 0,
+                body: body.to_vec().try_into().expect("revolution row"),
+                body_offset: 0,
+                offset: 0,
+            });
+        fixture
+            .scan
+            .features
+            .dimensions
+            .push(crate::feature::dimensions::ModelDimension {
+                offset: 0,
+                dim_type: 21,
+                attribute: None,
+                feature_id: Some(7),
+                value: Some(270.0),
+            });
+
+        let operation = crate::decode::with_service_context(|ctx| {
+            crate::decode::feature_history::named::revolve_operation(
+                ctx,
+                &fixture.scan,
+                &fixture.ir,
+                &SourceUnitCarriers::default(),
+                7,
+                crate::decode::operation::Effect::Join,
+            )
+        })
+        .expect("revolve");
+
+        let crate::decode::operation::Operation::Revolve(revolve) = &operation else {
+            panic!("revolve: {operation:?}");
+        };
+        assert!(revolve.axis.is_some());
+        assert_eq!(revolve.angle, PositiveAngle::new(270.0_f64.to_radians()));
+    }
+
+    #[test]
     fn partial_turn_reads_the_line_and_the_sense_from_the_caps() {
         let axis = resolve(&fixture(), 270.0).expect("settled sense");
         assert_eq!(axis.origin.get(), Point3::new(0.0, 0.0, 0.0));

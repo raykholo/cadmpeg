@@ -630,3 +630,33 @@ fn a_path_feature_face_marks_its_source_entity_as_profile() {
     assert!(!marked(1, 11));
     assert!(!marked(4, 12));
 }
+
+#[test]
+fn retained_table_circle_reads_a_source_from_the_first_order_row() {
+    let (table, rows) = retained_circle_fixture();
+    // Only the first declared row of the order table holds the circle.
+    let mut definition = circle_section_definition(Some(7), 1);
+    definition.segments = None;
+    definition.order_table = Some(crate::feature::definitions::FeatureOrderTable {
+        declared_count: 1,
+        has_prototype: false,
+        entity_ref: None,
+        first_row: Some(crate::feature::definitions::FeatureOrderRow {
+            external_id: 11,
+            internal_id: 1,
+            bitmask: 0,
+            offset: 0,
+        }),
+        rows: Vec::new(),
+        offset: 0,
+    });
+    assert_eq!(
+        retained_table_circle_profile_source(
+            true,
+            &definition,
+            std::slice::from_ref(&table),
+            &rows
+        ),
+        Some(11)
+    );
+}

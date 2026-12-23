@@ -5259,12 +5259,14 @@ positional `local_sys` chunk follows the compound close of the row. That chunk
 has the layout of a visible positional plane local system and supplies the
 normal and offset. Such a section is placed when one section of the blend has a
 frame, both sections state the same two type-`5` reference planes with the same
-flips, both store the same section flip and reference flip, and both planes are datum planes that are normal to the sketch plane and
+flips, both store the same section flip and reference flip, and both planes are
+datum planes that are normal to the sketch plane and
 hold the first origin. The origin is the meet of the three planes. The in-plane
 axes are those of the placed section, with the loss
 `feature.blend-section-axes-inferred`. The `plane_flip` of the two sections is
 not compared: a later section can store a set flip where the placed section
 stores `f6`.
+
 The rotational row's `param_choice_ptr` body begins after
 `83 df f6 e3` and stores the choices in the labelled prototype order. The
 `angle_choice` lane contains a termination-mode bit mask. For this lane,
@@ -6615,7 +6617,7 @@ defines the section origin and axes. Coincident centers, nonparallel or
 oppositely directed cylinder axes, distance disagreement, or more than one
 rigid map leaves the frame unresolved.
 
-`order_table` entries are `ext_id`, `int_id`, and orientation-flag tuples. `ext_id` references a section entity and `int_id` is the section's internal ordering index. The declared count includes one structural prototype followed by exactly `count - 1` stored rows. Named tables encode the prototype as named `ext_id`, `int_id`, and `bitmask` fields; positional tables encode the same three fields positionally. That first entry is a row of the table: it pairs an external and an internal identifier and takes part in joins like the rows after it. A first entry that lacks one of the three values states no pair. In `corpus/nist-pmi/creo/nist_ctc_01_asme1_rd_cr10030.prt.5`, one positional table declares six entries, its first entry is `(4, 0, 2)`, and the five rows after it pair external identifiers 5 to 9 with internal identifiers 1 to 5. One `ext_id` and `int_id` pair can occur on two stored rows that differ in `bitmask`; both rows count toward the declared count. A table that pairs one identifier with two partners, or states one row twice, is incomplete at that row. An incomplete table retains its complete row prefix but establishes no semantic joins. A semantic join requires that every row for the selected `ext_id` names one `int_id` and that every row for that `int_id` names the selected `ext_id`; conflicting keys do not select a first row. A class-200 feature-generated-table entry stores the same `ext_id` as its source identifier and stores the generated surface identifier as its leading entity identifier. This explicit equality joins line, arc, and spline section entities to their generated carriers; table position and family order do not define the join.
+`order_table` entries are `ext_id`, `int_id`, and orientation-flag tuples. `ext_id` references a section entity and `int_id` is the section's internal ordering index. The declared count is the number of entries: the first entry, in the prototype position, and `count - 1` rows after it. Named tables encode the prototype as named `ext_id`, `int_id`, and `bitmask` fields; positional tables encode the same three fields positionally. That first entry is a row of the table: it pairs an external and an internal identifier and takes part in joins like the rows after it. A first entry that lacks one of the three values states no pair. In `corpus/nist-pmi/creo/nist_ctc_01_asme1_rd_cr10030.prt.5`, one positional table declares six entries, its first entry is `(4, 0, 2)`, and the five rows after it pair external identifiers 5 to 9 with internal identifiers 1 to 5. One `ext_id` and `int_id` pair can occur on two stored rows that differ in `bitmask`; both rows count toward the declared count. A table that pairs one identifier with two partners, or states one row twice, is incomplete at that row. An incomplete table retains its complete row prefix but establishes no semantic joins. A semantic join requires that every row for the selected `ext_id` names one `int_id` and that every row for that `int_id` names the selected `ext_id`; conflicting keys do not select a first row. A class-200 feature-generated-table entry stores the same `ext_id` as its source identifier and stores the generated surface identifier as its leading entity identifier. This explicit equality joins line, arc, and spline section entities to their generated carriers; table position and family order do not define the join.
 
 A saved entity with a unique internal identifier takes the corresponding unique
 `order_table.ext_id` as its section-entity identity even when no `segtab` row
@@ -6897,7 +6899,8 @@ axis generates a sphere and an offset circular section generates a torus.
 It is a profile entity when a class-200 entry with the same `ext_id` binds it to
 a same-feature generated plane or cylinder of the corresponding family. Without
 that generated-carrier binding, the evaluated geometry remains a construction
-entity and does not establish solved trim membership.
+entity and does not establish solved trim membership. For a trajectory sweep or
+a blend, a surface row of any family is such a carrier.
 A generated saved circle is a closed one-entity profile. Its traversal uses the
 stored increasing full-turn parameterization.
 Generated saved lines and arcs use their evaluated section-space endpoints as
