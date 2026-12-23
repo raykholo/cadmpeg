@@ -5183,6 +5183,7 @@ Where the segment row of a curve states no line or arc, such as a circle, the
 curves are not ordered and the path is the sketch. It is unread when a curve has
 no class-`533` entry or no segment row, when its row is a point, or when the
 segments do not make one open or closed run by their point identifiers.
+
 The profile of a trajectory sweep is the one section definition that the
 feature owns, when that section has a solved profile. A definition that holds
 the sweep's trajectory chain record, described below, and no segment or trim
@@ -5236,31 +5237,29 @@ sections and the feature owns them. The order of two sections does not change
 the solid. A blend with another number of owned sections stays native. No
 record read here states a section correspondence or an end condition.
 
+No record read here states whether a trajectory sweep or blend makes a solid or
+a sheet. A protrusion or cut whose one generated-entity table has both a
+class-`204` and a class-`203` entry has a cap face at both ends and is stated as
+a solid, with the loss `feature.sweep-solid-inferred`. With one cap or none, or
+with two tables, the body form stays unstated. A surface feature can have caps at
+both ends too; its root schema class is `942`, not `916` or `917`, so this rule
+does not read it.
+
 The sketch plane of a later blend section can be a `NovisGeom` plane row whose
 positional `local_sys` chunk follows the compound close of the row. That chunk
 has the layout of a visible positional plane local system and supplies the
 normal and offset. Such a section is placed when one section of the blend has a
 frame, both sections state the same two type-`5` reference planes with the same
 flips, both store the same section flip and reference flip, and both planes are
-datum planes that are normal to the sketch plane and hold the first origin.
-Where the blend has two sections, each read plane that the generated-entity
-table names as a class-`203` or class-`204` cap, and that is parallel to them,
-holds one of the two; a mirrored copy keeps the sketch plane of its source. The
-origin is the meet of the three planes. The in-plane
+datum planes that are normal to the sketch plane and
+hold the first origin. Where the blend has two sections, each read plane that
+the generated-entity table names as a class-`203` or class-`204` cap, and that
+is parallel to them, holds one of the two; a mirrored copy keeps the sketch
+plane of its source. The origin is the meet of the three planes. The in-plane
 axes are those of the placed section, with the loss
 `feature.blend-section-axes-inferred`. The `plane_flip` of the two sections is
 not compared: a later section can store a set flip where the placed section
 stores `f6`.
-<<<<<<< HEAD
-
-The profile of a trajectory sweep is the one section definition that the
-feature owns, when that section has a solved profile. Its sketch plane, in-plane
-axes and origin are the compact section-location frame of a definition with a
-`07 S2D<N> 00` header. A mirrored or patterned copy of a feature keeps the frame
-of its source, so the frame is stated only where the finished body confirms it:
-the feature's one generated-entity table names the section cap face with its one
-class-`204` entry, that face is a solved plane that the feature owns, and it
-lies in the plane of the frame. Without that face the sketch plane is unread.
 
 A linear section sweep that joins a body can have no start cap in `VisibGeom`.
 The generated-entity table of the feature still names the cap: its
@@ -5286,11 +5285,6 @@ from the start cap to the end cap at a station other than the start cap, as of a
 sweep to two sides, states no frame. Stations that differ by no more than the
 tolerance are one station.
 
-||||||| merged common ancestors
->>>>>>>>> Temporary merge branch 2
-=======
-
->>>>>>> creo/sweep-trajectory
 The rotational row's `param_choice_ptr` body begins after
 `83 df f6 e3` and stores the choices in the labelled prototype order. The
 `angle_choice` lane contains a termination-mode bit mask. For this lane,
