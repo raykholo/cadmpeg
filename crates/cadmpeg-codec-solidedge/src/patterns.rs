@@ -10,7 +10,9 @@
 //! direction. Stored lengths are metres and stored angles are radians; the
 //! design states millimetres.
 
-use std::collections::BTreeMap;
+mod group_operands;
+
+use std::collections::{BTreeMap, BTreeSet};
 
 use cadmpeg_core::decode::View;
 use cadmpeg_ir::design::construction::{kinds, AxisValue, Construction, FrameValue};
@@ -32,8 +34,8 @@ use cadmpeg_ir::units::{FinitePoint3, UnitVector3};
 
 use crate::construction;
 use crate::extents::{model_point, named, real_at, slot, MM_PER_M, PART_CLASS};
-use crate::features::{feature_id, function_span, Kind, Listed};
-use crate::layout::{arc_2d, fast_mirror_slots, line_2d, mirror_group, pattern_group};
+use crate::features::{counted_name_end, feature_id, function_span, Kind, Listed};
+use crate::layout::{arc_2d, fast_mirror_slots, group_mirror_slots, line_2d, pattern_group};
 use crate::loss::SolidEdgeLossCode;
 use crate::psm::{Cluster, Object, TypeTable};
 use crate::sketches::{profile_frame, profile_members, PROFILE_AFTER_NAME_SHORT};
@@ -42,15 +44,15 @@ use crate::sketches::{profile_frame, profile_members, PROFILE_AFTER_NAME_SHORT};
 const FAST_PATTERN_FUNCTION: &str = "JMFastPatternFunction";
 /// The function of a fast-mirror part.
 const FAST_MIRROR_FUNCTION: &str = "JMFastMirrorFunction";
+/// The function that a mirror group stores in its own object (§8.2).
+const MIRROR_FUNCTION: &str = "JMMirrorCopyFunction";
+/// The function that a smart-pattern group stores in its own object (§8.3).
+const SMART_PATTERN_FUNCTION: &str = "JMSmartPatternFunction";
 /// The class of the pattern parameters.
 const PATTERN_2D_CLASS: &str = "CLSID_JPattern2d";
 /// The classes of the sketch geometry a pattern references.
 const LINE_CLASS: &str = "CLSID_JLine2d";
 const ARC_CLASS: &str = "CLSID_JArc2d";
-/// Object offset of the word that precedes the mirror plane identifier for a
-/// group of no seeds; the identifier stands at this offset plus 4 per seed
-/// (§8.2).
-const MIRROR_PLANE_BASE: usize = 325;
 /// The class of a mirror plane and of a limiting plane.
 pub(crate) const PLANE_CLASS: &str = "ReferencePlaneObject";
 
@@ -373,37 +375,78 @@ pub(crate) fn sketch_layout(
     }
 }
 
-/// The seed identifiers of a mirror group, in stored order, and the offset
-/// of the plane identifier that follows them (§8.2).
+/// The listed groups before the group object `group`, each with every feature
+/// copy that it made of its seeds (§8.3).
+fn copying_groups(
+    cluster: &Cluster<'_>,
+    types: &TypeTable,
+    listed: &[Listed],
+    group: u32,
+) -> Vec<(u32, BTreeSet<u32>)> {
+    let ids = listed.iter().map(|entry| entry.object).collect();
+    listed
+        .iter()
+        .take_while(|entry| entry.object != group)
+        .filter(|entry| entry.kind == Kind::Group)
+        .filter_map(|entry| {
+            let source = cluster.object(entry.object)?;
+            if ![MIRROR_FUNCTION, SMART_PATTERN_FUNCTION]
+                .iter()
+                .any(|function| counted_name_end(source.bytes, function).is_some())
+            {
+                return None;
+            }
+            let copies = group_operands::copies(cluster, types, &ids, &source)?;
+            Some((entry.object, copies))
+        })
+        .collect()
+}
+
+/// The seed features of a mirror group with the seed list `stored`, in stored
+/// order (§8.2). The copies that one earlier group made stand for that group
+/// when all of them are seeds.
 fn mirror_seeds(
     cluster: &Cluster<'_>,
     types: &TypeTable,
     listed: &[Listed],
-    group: &Object<'_>,
-) -> Result<(Vec<u32>, usize), String> {
-    let count = usize::try_from(word(group, mirror_group::SEED_COUNT, "seed count")?)
-        .map_err(|_| "the seed count does not fit".to_owned())?;
-    if count == 0 {
+    group: u32,
+    stored: &[u32],
+) -> Result<Vec<u32>, String> {
+    if stored.is_empty() {
         return Err("the mirror has no seed".to_owned());
     }
-    let overflow = || "a seed offset overflows".to_owned();
-    let bytes = count.checked_mul(WORD).ok_or_else(overflow)?;
-    let plane_at = MIRROR_PLANE_BASE.checked_add(bytes).ok_or_else(overflow)?;
-    let mut ids = Vec::new();
-    for index in 0..count {
-        let at = index
-            .checked_mul(WORD)
-            .and_then(|offset| offset.checked_add(mirror_group::FIRST_SEED))
-            .ok_or_else(overflow)?;
-        ids.push(seed_of(
-            cluster,
-            types,
-            listed,
-            group.id,
-            word(group, at, "seed")?,
-        )?);
+    let seed = |id| seed_of(cluster, types, listed, group, id);
+    if stored.iter().all(|&id| seed(id).is_ok()) {
+        return Ok(stored.to_vec());
     }
-    Ok((ids, plane_at))
+    let sources = copying_groups(cluster, types, listed, group);
+    let distinct = stored.iter().copied().collect::<BTreeSet<_>>();
+    let mut ids = Vec::new();
+    let mut stated = BTreeSet::new();
+    for &id in stored {
+        let reason = match seed(id) {
+            Ok(_) => {
+                ids.push(id);
+                continue;
+            }
+            Err(reason) => reason,
+        };
+        let mut makers = sources.iter().filter(|(_, copies)| copies.contains(&id));
+        let (Some((source, copies)), None) = (makers.next(), makers.next()) else {
+            return Err(reason);
+        };
+        if !copies.is_subset(&distinct) {
+            return Err(format!(
+                "the seed {id:#x} is one of {} copies of the group {source:#x}, and the others \
+                 are not all seeds",
+                copies.len()
+            ));
+        }
+        if !distinct.contains(source) && stated.insert(*source) {
+            ids.push(seed(*source)?);
+        }
+    }
+    Ok(ids)
 }
 
 /// The mirror of a group (§8.2).
@@ -413,11 +456,14 @@ fn read_mirror(
     listed: &[Listed],
     group: &Object<'_>,
 ) -> Result<FeatureOperation, String> {
-    let (ids, plane_at) = mirror_seeds(cluster, types, listed, group)?;
+    let end = counted_name_end(group.bytes, MIRROR_FUNCTION)
+        .ok_or_else(|| "the group stores no single mirror function name".to_owned())?;
+    let stored = group_operands::read(group)?.seeds;
+    let ids = mirror_seeds(cluster, types, listed, group.id, &stored)?;
     let (plane, class) = named(
         cluster,
         types,
-        word(group, plane_at, "mirror plane")?,
+        slot(group, end, group_mirror_slots::PLANE)?,
         "mirror plane",
     )?;
     if class != PLANE_CLASS {

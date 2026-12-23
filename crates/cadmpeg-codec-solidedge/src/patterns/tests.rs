@@ -15,8 +15,8 @@ use cadmpeg_ir::design::selection::{PickTarget, Picks};
 
 use crate::features::feature_id;
 use crate::test_support::{
-    mirror_document, mirror_document_listing, pattern_document, Member2d, MirrorSpec, PatternSpec,
-    ProfileFrame,
+    copied_seed_document, mirror_document, mirror_document_listing, pattern_document,
+    CopiedSeedSpec, Member2d, MirrorSpec, PatternSpec, ProfileFrame, COPIES, SOURCES,
 };
 use crate::SolidEdgeCodec;
 
@@ -319,7 +319,7 @@ fn mirror_about_y_15_with_negative_normal() {
 }
 
 #[test]
-fn mirror_of_two_seeds_reads_the_plane_at_333() {
+fn mirror_of_two_seeds_reads_the_plane_after_the_function_name() {
     let result = decode(mirror_document(&MirrorSpec {
         count: 2,
         seeds: &[10, 13],
@@ -553,4 +553,141 @@ fn an_unlisted_seed_is_refused_with_its_class() {
         .unwrap_err()
         .contains("ReferencePlaneObject"));
     assert!(super::seed_of(&cluster, &types, &listed, 9, 3).is_err());
+}
+
+const MIRROR: &str = "JMMirrorCopyFunction";
+const SMART_PATTERN: &str = "JMSmartPatternFunction";
+/// A source that names no result group.
+const NONE: &[&[u32]] = &[];
+
+/// The seed features of the group.
+fn seed_features(result: &DecodeResult) -> Vec<cadmpeg_ir::design::ids::FeatureId> {
+    let PatternSeeds::Features { features, .. } = &pattern(result).seeds else {
+        panic!("expected feature seeds");
+    };
+    let Picks::Named(members) = &features.picks else {
+        panic!("expected named picks");
+    };
+    members
+        .as_slice()
+        .iter()
+        .map(|pick| {
+            let PickTarget::FeatureResult(id) = &pick.target else {
+                panic!("expected a feature result");
+            };
+            id.clone()
+        })
+        .collect()
+}
+
+/// The message of the loss that says that the group, which is object 11, does
+/// not read.
+fn unread(result: &DecodeResult) -> Option<&str> {
+    result
+        .report()
+        .losses
+        .iter()
+        .find(|loss| {
+            loss.code.local_code() == "feature.pattern-unread"
+                && loss.message.contains("object 0xb ")
+        })
+        .map(|loss| loss.message.as_str())
+}
+
+#[test]
+fn a_mirror_of_every_copy_of_a_group_repeats_the_group() {
+    let [source, _] = SOURCES;
+    let [first, second] = COPIES;
+    let one: &[&[u32]] = &[&[first]];
+    let two_seeds: &[&[u32]] = &[&[first, second]];
+    let two_occurrences: &[&[u32]] = &[&[first], &[second]];
+    for (function, grid, source_seeds, results, seeds, expected) in [
+        (MIRROR, [2, 1], 1, one, vec![first], vec![source]),
+        (MIRROR, [2, 1], 1, one, vec![10, first], vec![10, source]),
+        (MIRROR, [2, 1], 1, one, vec![source, first], vec![source]),
+        (
+            MIRROR,
+            [2, 1],
+            2,
+            two_seeds,
+            vec![second, first],
+            vec![source],
+        ),
+        (
+            SMART_PATTERN,
+            [3, 1],
+            1,
+            two_occurrences,
+            vec![second, 10, first],
+            vec![source, 10],
+        ),
+        (
+            SMART_PATTERN,
+            [2, 3],
+            1,
+            two_occurrences,
+            vec![first, second],
+            vec![source],
+        ),
+    ] {
+        let result = decode(copied_seed_document(&CopiedSeedSpec {
+            seeds: &seeds,
+            source_function: function,
+            grid,
+            source_seeds,
+            results: [results, NONE],
+            result_form: 2,
+        }));
+        let expected: Vec<_> = expected.into_iter().map(feature_id).collect();
+        assert_eq!(seed_features(&result), expected, "{function} {seeds:?}");
+        let (origin, _) = plane_of(&result);
+        assert!(near3(origin, [20.0, 0.0, 0.0]));
+        assert_eq!(unread(&result), None);
+    }
+}
+
+#[test]
+fn a_mirror_of_a_copy_without_one_whole_source_stays_unresolved() {
+    let [first, second] = COPIES;
+    let one: &[&[u32]] = &[&[first]];
+    let two_seeds: &[&[u32]] = &[&[first, second]];
+    let two_occurrences: &[&[u32]] = &[&[first], &[second]];
+    for (grid, source_seeds, results, result_form, reason) in [
+        // Only some copies are seeds.
+        ([2, 1], 2, [two_seeds, NONE], 2, "one of 2 copies"),
+        ([3, 1], 1, [two_occurrences, NONE], 2, "one of 2 copies"),
+        // Two groups made the copy, or none did.
+        ([2, 1], 1, [one, one], 2, "CLSID_JMPart"),
+        ([2, 1], 1, [NONE, NONE], 2, "CLSID_JMPart"),
+        // The result group names two parts for one seed.
+        ([2, 1], 1, [two_seeds, NONE], 2, "CLSID_JMPart"),
+        // More result groups than added occurrences.
+        ([2, 1], 1, [two_occurrences, NONE], 2, "CLSID_JMPart"),
+        // The result object is not a group.
+        ([2, 1], 1, [one, NONE], 0, "CLSID_JMPart"),
+    ] {
+        let result = decode(copied_seed_document(&CopiedSeedSpec {
+            seeds: &[first],
+            source_function: SMART_PATTERN,
+            grid,
+            source_seeds,
+            results,
+            result_form,
+        }));
+        assert!(unresolved(&result), "{grid:?} {results:?}");
+        let message = unread(&result).unwrap();
+        assert!(message.contains(reason), "{message}");
+    }
+}
+
+#[test]
+fn a_counted_name_is_read_where_it_occurs_once() {
+    use crate::features::counted_name_end;
+    let name = b"\x04\0\0\0JMA\0";
+    let mut bytes = vec![7_u8; 3];
+    bytes.extend_from_slice(name);
+    assert_eq!(counted_name_end(&bytes, "JMA"), Some(11));
+    assert_eq!(counted_name_end(&bytes, "JMB"), None);
+    bytes.extend_from_slice(name);
+    assert_eq!(counted_name_end(&bytes, "JMA"), None);
 }

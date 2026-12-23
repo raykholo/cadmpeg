@@ -576,6 +576,20 @@ pub(crate) fn profile_side_curves(
     Ok((profile.curves, profile.unread > 0))
 }
 
+/// The member of profile `profile` whose curve is the first one that its
+/// sketch states.
+pub(crate) fn first_stated_member(ir: &CadIr, profile: u32, members: &[u32]) -> Option<u32> {
+    let sketch = sketch_id(profile);
+    let first = ir
+        .design
+        .sketch_entities
+        .iter()
+        .find(|entity| entity.sketch == sketch)?;
+    members.iter().copied().find(|&member| {
+        first.id == entity_id(member) || first.id == pattern_entity_id(profile, member)
+    })
+}
+
 /// The member identifiers of a profile-2d object.
 fn member_ids(list: &Object<'_>) -> Option<Vec<u32>> {
     let bytes = list.bytes;

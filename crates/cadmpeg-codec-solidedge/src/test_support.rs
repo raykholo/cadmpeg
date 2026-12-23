@@ -1514,8 +1514,8 @@ use profiles::{put_reals, put_words};
 
 mod patterns;
 pub(crate) use patterns::{
-    fast_mirror_document, mirror_document, mirror_document_listing, pattern_document, MirrorSpec,
-    PatternSpec,
+    copied_seed_document, fast_mirror_document, mirror_document, mirror_document_listing,
+    pattern_document, CopiedSeedSpec, MirrorSpec, PatternSpec, COPIES, SOURCES,
 };
 
 mod assembly;

@@ -412,14 +412,56 @@ pub(crate) mod pattern_group {
     pub(crate) const SEED: usize = 337;
 }
 
-/// Byte offsets for the `mirror_group` record.
+/// Byte offsets for the `group_mirror_slots` record.
 ///
-/// Spec §8.2. Record length 329 B.
-pub(crate) mod mirror_group {
-    /// Offset of `seed_count` (`u32`, little-endian). Spec §8.2.
-    pub(crate) const SEED_COUNT: usize = 92;
-    /// Offset of `first_seed` (`u32`, little-endian). Spec §8.2.
-    pub(crate) const FIRST_SEED: usize = 96;
+/// Spec §8.2. Record length 72 B.
+///
+/// ```text
+/// Offsets start after the function name, including its zero byte.
+/// ```
+pub(crate) mod group_mirror_slots {
+    /// Offset of `plane` (`u32`, little-endian). Spec §8.2.
+    pub(crate) const PLANE: usize = 68;
+}
+
+/// Byte offsets for the `group_occurrences` record.
+///
+/// Spec §8.3. Record length 52 B.
+pub(crate) mod group_occurrences {
+    /// Offset of `first_count` (`u32`, little-endian). Spec §8.3.
+    pub(crate) const FIRST_COUNT: usize = 40;
+    /// Offset of `second_count` (`u32`, little-endian). Spec §8.3.
+    pub(crate) const SECOND_COUNT: usize = 44;
+    /// Offset of `first_occurrence` (`u32`, little-endian). Spec §8.3.
+    pub(crate) const FIRST_OCCURRENCE: usize = 48;
+}
+
+/// Byte offsets for the `group_seed_list` record.
+///
+/// Spec §8.3. Record length 12 B.
+///
+/// ```text
+/// Offsets start after the last occurrence record.
+/// ```
+pub(crate) mod group_seed_list {
+    /// Offset of `seed_count` (`u32`, little-endian). Spec §8.3.
+    pub(crate) const SEED_COUNT: usize = 4;
+    /// Offset of `first_seed` (`u32`, little-endian). Spec §8.3.
+    pub(crate) const FIRST_SEED: usize = 8;
+}
+
+/// Byte offsets for the `group_result_list` record.
+///
+/// Spec §8.3. Record length 14 B.
+///
+/// ```text
+/// Offsets start after the last seed identifier.
+/// ```
+pub(crate) mod group_result_list {
+    /// Offset of `result_count` (`u32`, little-endian). Spec §8.3.
+    pub(crate) const RESULT_COUNT: usize = 5;
+    /// Offset of `first_result` (`u32`, little-endian). Spec §8.3.
+    pub(crate) const FIRST_RESULT: usize = 10;
 }
 
 /// Byte offsets for the `reference_plane` record.
@@ -1731,6 +1773,8 @@ pub(crate) mod hem_slots {
 pub(crate) mod contour_slots {
     /// Offset of `profile` (`u32`, little-endian). Spec §15.5.
     pub(crate) const PROFILE: usize = 68;
+    /// Offset of `thickness` (`u32`, little-endian). Spec §15.5.
+    pub(crate) const THICKNESS: usize = 96;
     /// Offset of `thickness_side` (`u32`, little-endian). Spec §15.5.
     pub(crate) const THICKNESS_SIDE: usize = 124;
     /// Offset of `kind` (`u32`, little-endian). Spec §15.5.

@@ -31,7 +31,7 @@ use crate::psm::{Cluster, Object, SpaceMap, TypeTable, SPACE_MAP_STREAM, TYPE_TA
 /// The class of a feature stored as a part function.
 const PART_CLASS: &str = "CLSID_JMPart";
 /// The class of a feature stored as a mirror copy or pattern.
-const GROUP_CLASS: &str = "CLSID_JMGroup";
+pub(crate) const GROUP_CLASS: &str = "CLSID_JMGroup";
 /// The class of a feature-tree folder.
 const FOLDER_CLASS: &str = "CLSID_JMFeatureGroup";
 /// The class of a feature that creates a construction body.
@@ -628,6 +628,24 @@ pub(crate) fn function_span(object: &Object<'_>) -> Option<(String, usize)> {
         return None;
     }
     Some((String::from_utf8(name.to_vec()).ok()?, end))
+}
+
+/// The object offset after the counted `function` name that `bytes` hold,
+/// including its zero byte. `None` where the name does not occur exactly once.
+pub(crate) fn counted_name_end(bytes: &[u8], function: &str) -> Option<usize> {
+    let size = function.len().checked_add(1)?;
+    let mut counted = u32::try_from(size).ok()?.to_le_bytes().to_vec();
+    counted.extend_from_slice(function.as_bytes());
+    counted.push(0);
+    let mut found = bytes
+        .windows(counted.len())
+        .enumerate()
+        .filter(|(_, window)| *window == counted);
+    let (at, _) = found.next()?;
+    if found.next().is_some() {
+        return None;
+    }
+    at.checked_add(counted.len())
 }
 
 /// The operation family of a function name. The families are the decoder's

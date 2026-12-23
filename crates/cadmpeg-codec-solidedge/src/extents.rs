@@ -7,7 +7,7 @@
 //! does not state, stays unresolved and adds `feature.extent-unread`. Stored
 //! lengths are metres; the design states millimetres.
 
-mod open_side;
+pub(crate) mod open_side;
 
 use std::collections::BTreeMap;
 

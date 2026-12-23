@@ -13,11 +13,11 @@ use super::{
 const KEY: &str = "open-profile-side";
 const LEFT: &str = "left";
 const RIGHT: &str = "right";
-const EPS_ENDPOINT: f64 = 1e-6;
+pub(crate) const EPS_ENDPOINT: f64 = 1e-6;
 
 /// The stored start and end of a curve that has them. `Ok(None)` is a curve
 /// with no end, and an error a curve whose ends are not known.
-fn ends(curve: &PlanarCurve) -> Result<Option<[(f64, f64); 2]>, ()> {
+pub(crate) fn ends(curve: &PlanarCurve) -> Result<Option<[(f64, f64); 2]>, ()> {
     match curve {
         PlanarCurve::Point(_) | PlanarCurve::Circle { .. } => Ok(None),
         PlanarCurve::Line { start, end } => {
