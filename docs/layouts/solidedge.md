@@ -2702,6 +2702,29 @@ Unstated regions:
 - `104..128` (24 B): Other feature fields.
 - `132..184` (52 B): Other feature fields.
 
+## `unread_extent_slots`
+
+Spec §6.1 · layout: byte offsets · size: 412 B
+
+Offsets are relative to the end of the function name.
+
+Parsed by:
+- `crates/cadmpeg-codec-solidedge/src/extents/unread_slots.rs`
+
+| Offset | Size | Field | Type | Endian | Src | Meaning |
+| -----: | ---: | ----- | ---- | ------ | --- | ------- |
+| 212 | 4 | `operand_212` | `u32` | little | spec | \| 212 \| every extruded feature \| |
+| 352 | 4 | `operand_352` | `u32` | little | spec | \| 352 \| every extruded feature that is not a sheet-metal cutout \| |
+| 380 | 4 | `operand_380` | `u32` | little | spec | \| 380 \| every extruded feature of an extent kind other than `15` \| |
+| 408 | 4 | `operand_408` | `u32` | little | spec | \| 408 \| every extruded feature \| |
+
+Unstated regions:
+
+- `0..212` (212 B): Other feature fields.
+- `216..352` (136 B): Other feature fields.
+- `356..380` (24 B): Other feature fields.
+- `384..408` (24 B): Other feature fields.
+
 ## `revolve_slots`
 
 Spec §6.1 · layout: byte offsets · size: 216 B

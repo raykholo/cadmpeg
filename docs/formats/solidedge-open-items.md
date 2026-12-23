@@ -163,6 +163,14 @@ of that slot requires an independent check before the decoder can read it.
 
 **Need.** One cutout through all material to both sides, saved with each of the side options that the Solid Edge user interface gives. One hole of finite depth to both sides, with its profile plane inside the material, and a copy with only the depth changed.
 
+### DR-NEW-A. Second direction of an extruded feature
+
+**Question.** Which fields of a protrusion or cutout store the extent kind, the depth and the key point of a second direction? What do the unread slots of §6.1 store?
+
+**Known.** An extruded feature with side `1` or `2` can have a second direction with its own limit. The decoder states only the first direction. A slot of §6.1 that is unread and names an object charges `feature.extent-unread`. A second direction that is stored in another field charges no loss. With extent kind `15`, slot +380 names a `Double Value Object` whose value is not read and charges no loss.
+
+**Need.** A cutout with side `1` and a finite second direction, saved with only the second distance changed. The same pair with side `2`. A cutout with a key point in the first direction and a distance in the second, and a copy with only the second direction removed. Compare the feature objects and the objects that they name.
+
 ### DR-1027. Tapped hole with counterbore
 
 **Question.** What does a hole of type `3` that has a counterbore remove, and which field stores the thread depth method?

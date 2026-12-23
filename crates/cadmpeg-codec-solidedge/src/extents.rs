@@ -10,6 +10,7 @@
 mod combined;
 mod key_point_ends;
 mod open_side;
+mod unread_slots;
 
 use std::collections::BTreeMap;
 
@@ -630,11 +631,12 @@ struct ProfileRun<'a> {
 }
 
 /// The operation of a protrusion or cutout, whether its profile side is
-/// unread, and the loss of its limits.
+/// unread, the loss of its limits, and the unread slots that name an object.
 struct ReadExtrude {
     operation: FeatureOperation,
     profile_side_unread: bool,
     limit_note: Option<LossNote>,
+    unread_slots: Vec<usize>,
 }
 
 fn extrude(
@@ -643,6 +645,7 @@ fn extrude(
     object: &Object<'_>,
     end: usize,
     cut: bool,
+    sheet: bool,
     run: &ProfileRun<'_>,
 ) -> Result<ReadExtrude, String> {
     let ProfileRun {
@@ -673,7 +676,9 @@ fn extrude(
     })()
     .is_err();
     let kind = double_slot(cluster, types, object, end, KIND_AFTER_NAME, "extent kind")?;
-    if is(kind, KIND_FROM_TO) {
+    let limited = is(kind, KIND_FROM_TO);
+    let unread_slots = unread_slots::named(object.bytes, end, limited, sheet);
+    if limited {
         let side = optional_double_slot(cluster, types, object, end, SIDE_AFTER_NAME, "side")?;
         if side.is_some_and(|side| !is(side, SIDE_ALONG) && !is(side, SIDE_AGAINST)) {
             return Err("the side of extent kind 15 is not 1 or 2".to_owned());
@@ -701,6 +706,7 @@ fn extrude(
             operation: extrusion(profiles, span, false, cut)?,
             profile_side_unread,
             limit_note,
+            unread_slots,
         });
     }
     let side = double_slot(cluster, types, object, end, SIDE_AFTER_NAME, "side")?;
@@ -771,6 +777,7 @@ fn extrude(
         operation: extrusion(profiles, span, against, cut)?,
         profile_side_unread,
         limit_note,
+        unread_slots,
     })
 }
 
@@ -1167,6 +1174,7 @@ pub(crate) fn project(
             continue;
         };
         let id = feature_id(entry.object);
+        let sheet = function == crate::features::SHEET_CUTOUT_FUNCTION;
         let mut unread = 0_usize;
         let mut combined = None;
         let read = match shape {
@@ -1195,8 +1203,15 @@ pub(crate) fn project(
                     mut operation,
                     profile_side_unread,
                     limit_note,
-                } = extrude(cluster, types, &object, end, cut, &run)?;
+                    unread_slots,
+                } = extrude(cluster, types, &object, end, cut, sheet, &run)?;
                 losses.extend(limit_note);
+                if !unread_slots.is_empty() {
+                    losses.push(SolidEdgeLossCode::FeatureExtentUnread.note(format!(
+                        "feature object {:#x}: the slots {unread_slots:?} bytes after the function name hold operands that are not read, and one of them can be a second direction; the feature keeps its stated extent and leaves its members unstated",
+                        entry.object
+                    )));
+                }
                 combined = combined::read(ir, &id, &profiles, &sketches);
                 let open_side = if combined.is_some() {
                     Ok((BTreeMap::new(), false))
@@ -1306,7 +1321,7 @@ pub(crate) fn project(
                         format!("feature object {:#x}: consecutive profiles are assumed to form one combined region set", entry.object)
                     ));
                 }
-                unread += usize::from(profile_side_unread);
+                unread += usize::from(profile_side_unread) + unread_slots.len();
                 Ok(operation)
             })(),
             Shape::Revolve { cut } => {

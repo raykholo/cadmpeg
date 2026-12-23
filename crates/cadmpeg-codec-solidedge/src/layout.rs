@@ -2080,6 +2080,24 @@ pub(crate) mod extent_slots {
     pub(crate) const DEPTH: usize = 184;
 }
 
+/// Byte offsets for the `unread_extent_slots` record.
+///
+/// Spec §6.1. Record length 412 B.
+///
+/// ```text
+/// Offsets are relative to the end of the function name.
+/// ```
+pub(crate) mod unread_extent_slots {
+    /// Offset of `operand_212` (`u32`, little-endian). Spec §6.1.
+    pub(crate) const OPERAND_212: usize = 212;
+    /// Offset of `operand_352` (`u32`, little-endian). Spec §6.1.
+    pub(crate) const OPERAND_352: usize = 352;
+    /// Offset of `operand_380` (`u32`, little-endian). Spec §6.1.
+    pub(crate) const OPERAND_380: usize = 380;
+    /// Offset of `operand_408` (`u32`, little-endian). Spec §6.1.
+    pub(crate) const OPERAND_408: usize = 408;
+}
+
 /// Byte offsets for the `revolve_slots` record.
 ///
 /// Spec §6.1. Record length 216 B.

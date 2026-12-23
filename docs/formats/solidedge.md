@@ -894,6 +894,22 @@ extent kind, side and profile side at the offsets of a cutout. The decoder
 reads it as a cutout along the profile normal and charges
 `feature.sheet-cutout-assumed`. Its other cutout options are unread.
 
+Some parameter slots of an extruded feature are not read. The `u32` values `16`
+and `0x80000000` come before the identifier of a slot that names an object:
+
+| Bytes after the name | Slot is unread in |
+| ---: | --- |
+| 212 | every extruded feature |
+| 352 | every extruded feature that is not a sheet-metal cutout |
+| 380 | every extruded feature of an extent kind other than `15` |
+| 408 | every extruded feature |
+
+The shift for several profiles applies to these offsets. The role of the slots
+is not known, and one of them can be an operand of a second direction
+(DR-NEW-A). When a slot has both values before it and its identifier is not
+`0`, the decoder keeps the extent that it reads, marks the feature members
+unstated and charges `feature.extent-unread` with the offsets of the slots.
+
 A protrusion adds material to the part body and a cutout removes material
 from it. The feature stores no target body. A protrusion that is the first
 function or pattern feature in the feature order (§4) creates the part body.
@@ -1036,7 +1052,8 @@ along the profile normal, on each side of that plane. The total is twice that
 distance. A finite depth with side `3` is different: it is the total of both
 sides (§6.3). The decoder reads a symmetric extent whose limit is the point. A
 cutout with side `3` can keep a finite extent for a second direction from an
-earlier edit; that extent has no effect, and the decoder does not read it.
+earlier edit; that extent has no effect, and the decoder does not read it
+(DR-NEW-A).
 
 This rule is observed on cutouts. For a protrusion the decoder assumes it and
 charges `feature.key-point-sides-assumed`. It then compares the walls that the

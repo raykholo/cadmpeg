@@ -1156,6 +1156,27 @@ struct ExtentForm<'a> {
     profile_side: Slot,
     classes: &'a [&'a str],
     profile: legacy::ProfileForm,
+    /// One further marked slot, by its bytes after the function name.
+    operand: Option<(usize, Slot)>,
+}
+
+/// [`extent_document`] on the profile side `2` with the further slot `operand`,
+/// given by its bytes after the function name (§6.1).
+pub(crate) fn extent_document_with_operand(
+    function: &str,
+    frame: &ProfileFrame,
+    members: &[Member2d],
+    slots: Slots,
+    operand: (usize, Slot),
+) -> Vec<u8> {
+    let form = ExtentForm {
+        first_member: 200,
+        profile_side: Slot::Double(2.0),
+        classes: &EXTENT_CLASSES,
+        profile: legacy::ProfileForm::Current,
+        operand: Some(operand),
+    };
+    extent_document_in_form(function, frame, members, slots, &[], &form)
 }
 
 pub(crate) fn extent_document_with_profile_side(
@@ -1172,6 +1193,7 @@ pub(crate) fn extent_document_with_profile_side(
         profile_side,
         classes: &EXTENT_CLASSES,
         profile: legacy::ProfileForm::Current,
+        operand: None,
     };
     extent_document_in_form(function, frame, members, slots, streams, &form)
 }
@@ -1190,6 +1212,7 @@ fn extent_document_with_classes(
         profile_side: Slot::Empty,
         classes,
         profile,
+        operand: None,
     };
     extent_document_in_form(function, frame, members, slots, streams, &form)
 }
@@ -1235,7 +1258,13 @@ fn extent_document_in_form(
         (212, slots.angle),
         (156, form.profile_side),
     ];
-    for (index, (after, slot)) in table.into_iter().enumerate() {
+    if let Some((after, _)) = form.operand {
+        let at = end + after;
+        body.resize(body.len().max(at + 4), 0);
+        body[at - 8..at - 4].copy_from_slice(&16_u32.to_le_bytes());
+        body[at - 4..at].copy_from_slice(&0x8000_0000_u32.to_le_bytes());
+    }
+    for (index, (after, slot)) in table.into_iter().chain(form.operand).enumerate() {
         let id = SLOT_OBJECT + u32::try_from(index).unwrap();
         if let Some(object) = slot_object(id, slot) {
             let at = end + after;

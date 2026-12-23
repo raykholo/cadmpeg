@@ -1229,6 +1229,61 @@ fn an_unread_profile_side_keeps_profiles_and_depth() {
     }
 }
 
+/// The document of one cutout whose slot `after` bytes after the function name
+/// holds `operand`.
+fn cutout_with_operand(slots: [Slot; 3], after: usize, operand: Slot) -> DecodeResult {
+    let [kind, side, third] = slots;
+    decode(crate::test_support::extent_document_with_operand(
+        CUTOUT,
+        &XY,
+        &square(),
+        Slots {
+            kind,
+            side,
+            third,
+            angle: Slot::Empty,
+        },
+        (after, operand),
+    ))
+}
+
+#[test]
+fn an_operand_that_is_not_read_keeps_the_extent_and_charges_a_loss() {
+    let finite = Slot::Dim(0.01);
+    for (kind, side, third) in [
+        (13.0, 1.0, finite),
+        (13.0, 2.0, finite),
+        (13.0, 3.0, finite),
+        (16.0, 1.0, Slot::Empty),
+        (72.0, 2.0, Slot::KeyPoint([0.003, 0.004, 0.02])),
+        (72.0, 3.0, Slot::KeyPoint([0.003, 0.004, 0.02])),
+    ] {
+        let slots = [Slot::Double(kind), Slot::Double(side), third];
+        for after in [212, 352, 380, 408] {
+            let plain = cutout_with_operand(slots, after, Slot::Empty);
+            assert_eq!(plain.ir().design.features[0].unstated, None);
+            assert!(!codes(&plain).contains(&"feature.extent-unread".to_owned()));
+
+            let result = cutout_with_operand(slots, after, Slot::Dim(0.004));
+            assert_eq!(extrude_of(&result).span, extrude_of(&plain).span);
+            assert_eq!(extrude_of(&result).direction, extrude_of(&plain).direction);
+            assert_eq!(
+                result.ir().design.features[0].unstated,
+                Some(cadmpeg_ir::topology::Unstated::Members)
+            );
+            let notes = result
+                .report()
+                .losses
+                .iter()
+                .filter(|loss| loss.code.local_code() == "feature.extent-unread")
+                .collect::<Vec<_>>();
+            assert_eq!(notes.len(), 1, "kind {kind}, side {side}, slot {after}");
+            assert!(notes[0].message.contains(&format!("[{after}]")));
+            assert_eq!(design_errors(&result), Vec::<String>::new());
+        }
+    }
+}
+
 #[test]
 fn an_extrusion_without_a_readable_profile_marks_members() {
     let result = decode(crate::test_support::multi_profile_extent_document(
