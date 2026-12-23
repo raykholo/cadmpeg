@@ -8,6 +8,7 @@ use serde_json::Value;
 
 mod evaluations;
 mod next;
+mod swept;
 
 const PROFILE_NORMAL_PARALLEL_TOLERANCE: f64 = 1e-9;
 const PROFILE_PLANE_OFFSET_TOLERANCE_MM: f64 = 1e-6;
@@ -137,6 +138,8 @@ pub(crate) struct State {
     edges: BTreeMap<String, Value>,
     absent_edges: BTreeMap<String, String>,
     absent_faces: BTreeMap<String, String>,
+    /// The reason that each query text without a deterministic id names no stored entity.
+    refused_queries: BTreeMap<String, String>,
     complete_vertices: bool,
     vertices: BTreeMap<String, Value>,
 }
@@ -179,6 +182,8 @@ pub(crate) struct Inputs<'a> {
     blend_states: std::cell::RefCell<BTreeMap<usize, Rc<InputState>>>,
     /// The references of the construction planes, by the positions of the features.
     pub(super) plane_references: std::cell::RefCell<BTreeMap<usize, super::planes::References>>,
+    /// The reason of each refused query text, by the position of its feature.
+    refused_queries: std::cell::RefCell<BTreeMap<usize, BTreeMap<String, String>>>,
 }
 
 fn rollback_indices(bundle: &Bundle<'_>, prefix: &str) -> Mapping<BTreeSet<usize>> {
@@ -316,6 +321,7 @@ impl<'a> Inputs<'a> {
             sketches: std::cell::RefCell::default(),
             blend_states: std::cell::RefCell::default(),
             plane_references: std::cell::RefCell::default(),
+            refused_queries: std::cell::RefCell::default(),
         }
     }
 
@@ -521,6 +527,9 @@ impl<'a> Inputs<'a> {
                     );
                 }
             }
+        }
+        if let Some(reasons) = self.refused_queries.borrow().get(&ordinal) {
+            state.refused_queries.clone_from(reasons);
         }
         if matches!(
             feature.get("featureType").and_then(Value::as_str),
@@ -1287,6 +1296,7 @@ fn load_response(
         edges,
         absent_edges: BTreeMap::new(),
         absent_faces: BTreeMap::new(),
+        refused_queries: BTreeMap::new(),
         complete_vertices,
         vertices,
     })
@@ -1576,8 +1586,14 @@ impl State {
                 } else {
                     ""
                 };
+                let reason = query
+                    .get("queryString")
+                    .and_then(Value::as_str)
+                    .and_then(|source| self.refused_queries.get(source))
+                    .map(|reason| format!(": {reason}"))
+                    .unwrap_or_default();
                 return Err(refuse(format!(
-                    "a query of {key} states no deterministic id, and its query string is not evaluated against the input {kind}{suppressed}"
+                    "a query of {key} states no deterministic id, and its query string is not evaluated against the input {kind}{suppressed}{reason}"
                 )));
             }
             for entry in ids {
@@ -2105,6 +2121,7 @@ impl State {
             live_faces: BTreeSet::new(),
             absent_edges: BTreeMap::new(),
             absent_faces: BTreeMap::new(),
+            refused_queries: BTreeMap::new(),
             complete_vertices: true,
             vertices: BTreeMap::new(),
             edges: edges
