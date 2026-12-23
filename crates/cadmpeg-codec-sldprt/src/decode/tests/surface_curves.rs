@@ -199,3 +199,130 @@ fn a_fin_trim_states_its_use_from_parm_1_to_parm_2() {
     assert_eq!(use_range([0.0, 0.0], [1.0, 0.0], [0.0, 1.0]), [0.0, 1.0]);
     assert_eq!(use_range([1.0, 0.0], [0.0, 0.0], [1.0, 0.0]), [1.0, 0.0]);
 }
+
+/// A sheet on the SWEPT_SURF 100, whose section is the cubic B-curve 90 on the
+/// knot domain `[0, 2]`. The tolerant EDGE 43 runs along the section from
+/// `u = 2` to `u = last_u`, 10 mm up the sweep, on the `SP_CURVE` 70 that FIN 33
+/// names.
+fn swept_sheet_with_tolerant_top(last_u: f64) -> Vec<u8> {
+    let mut nodes = XtNodes::new();
+    nodes
+        .body(900, 3, 901, 902)
+        .region(902, 900, 901, (1, 1), b'S')
+        .shell(901, 900, 902, 10)
+        .face(10, 901, 20, 100, true, (1, 1), 1)
+        .loop_(20, 30, 10, 1)
+        .fin(30, 20, 31, 33, 50, 1, 40, true)
+        .fin(31, 20, 32, 30, 51, 1, 41, true)
+        .fin(32, 20, 33, 31, 52, 1, 42, true)
+        .fin(33, 20, 30, 32, 53, 1, 43, true)
+        .byte_at(18, 0)
+        .byte_at(19, 70)
+        .edge(40, 30, 76)
+        .edge(41, 31, 90)
+        .edge(42, 32, 77)
+        .tolerant_edge(43, 33, 5.0e-7)
+        .vertex(50, 30, 60)
+        .vertex(51, 31, 61)
+        .vertex(52, 32, 62)
+        .vertex(53, 33, 63)
+        .point(60, [0.0, 0.0, 0.0])
+        .point(61, [0.03, 0.0, 0.0])
+        .point(62, [0.03, 0.0, 0.01])
+        .point(63, [0.0, 0.0, 0.01])
+        .line(76, [0.0, 0.0, 0.01], [0.0, 0.0, -1.0])
+        .line(77, [0.03, 0.0, 0.0], [0.0, 0.0, 1.0])
+        .nurbs_curve(
+            90,
+            91,
+            3,
+            &[
+                [0.0, 0.0, 0.0],
+                [0.01, 0.004, 0.0],
+                [0.02, 0.004, 0.0],
+                [0.03, 0.0, 0.0],
+            ],
+            &[0.0, 2.0],
+            &[4, 4],
+        )
+        .swept_surface(100, 90, [0.0, 0.0, 1.0])
+        .planar_nurbs_curve(
+            80,
+            81,
+            1,
+            &[[2.0, 0.01], [last_u, 0.01]],
+            &[0.0, 1.0],
+            &[2, 2],
+        )
+        .sp_curve(70, 100, 80);
+    nodes.stream_body()
+}
+
+#[test]
+fn an_edge_that_leaves_the_section_of_its_swept_face_by_rounding_ends_on_the_section() {
+    use cadmpeg_ir::eval::admission::EvaluationAdmission;
+    use cadmpeg_ir::eval::model_curve_point_by_id;
+    use cadmpeg_ir::math::Point3;
+
+    let decode = |last_u: f64| {
+        let decoded = SldprtCodec
+            .decode(
+                &mut Cursor::new(sldprt_with_body(&swept_sheet_with_tolerant_top(last_u))),
+                &DecodeOptions::default(),
+            )
+            .unwrap();
+        decoded.ir().clone()
+    };
+    let end_of_edge_43 = |ir: &CadIr| {
+        let edge = ir
+            .geometry
+            .edges
+            .iter()
+            .find(|edge| edge.id.as_str().ends_with("edge#43"))
+            .expect("edge 43");
+        assert!(procedural(ir, edge));
+        let index = cadmpeg_ir::index::ModelIndex::new_model_only(ir);
+        let point = |t: f64| {
+            model_curve_point_by_id(
+                EvaluationAdmission::Standard,
+                &index,
+                edge.curve().expect("edge 43 has a curve"),
+                t,
+            )
+            .ok()
+            .map(cadmpeg_ir::units::FinitePoint3::get)
+        };
+        let start = point(0.0).expect("the curve starts on the section");
+        assert!(start.distance(Point3::new(30.0, 0.0, 10.0)) < 1.0e-9);
+        point(1.0)
+    };
+
+    let ir = decode(-3.0e-9);
+    let end = end_of_edge_43(&ir).expect("the curve ends on the section");
+    assert!(end.distance(Point3::new(0.0, 0.0, 10.0)) < 1.0e-9);
+    let coedge = ir
+        .geometry
+        .coedges
+        .iter()
+        .find(|coedge| coedge.id.as_str().ends_with("coedge#33"))
+        .expect("coedge 33");
+    let stored = ir
+        .geometry
+        .pcurves
+        .iter()
+        .find(|pcurve| pcurve.id == coedge.pcurves[0].pcurve)
+        .expect("the pcurve of coedge 33");
+    let cadmpeg_ir::geometry::pcurve::PcurveGeometry::Nurbs { nurbs } = &stored.geometry else {
+        panic!("a B-curve pcurve: {:?}", stored.geometry);
+    };
+    assert_eq!(
+        nurbs.control_points()[1].get().u.to_bits(),
+        (-3.0e-9_f64).to_bits()
+    );
+
+    assert_eq!(
+        end_of_edge_43(&decode(-1.0e-3)),
+        None,
+        "a pcurve that leaves the section by more than rounding stays as stated"
+    );
+}

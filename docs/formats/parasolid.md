@@ -984,7 +984,13 @@ chain) that resolves to a 3D curve or a parameter-space curve. When it resolves 
 `TRIMMED_CURVE → SP_CURVE` whose original 3D curve is null, the SP_CURVE's
 surface and pcurve define a procedural parametric surface curve. Its finite
 domain is the trim interval, or the solved NURBS pcurve knot domain when the FIN
-references the SP_CURVE directly. Each FIN of a tolerant edge can carry its own
+references the SP_CURVE directly. A SWEPT_SURF or SPUN_SURF has no point outside
+the knot domain of an open B_CURVE section or profile. A control point of the
+pcurve that leaves this domain by no more than `1e-6 · (1 + m)`, where `m` is the
+larger magnitude of the two domain ends, and by no more than the linear
+resolution `1e-8` m along the section or profile, is at the end of the domain in
+the procedural curve. The pcurve of the coedge keeps the stored control point.
+Each FIN of a tolerant edge can carry its own
 curve. When the curve of the first FIN does not resolve, the curve of the radial
 partner FIN is the carrier path.
 A FIN pcurve attaches to a coedge only when its `SP_CURVE.surface` and the

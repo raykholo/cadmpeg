@@ -1649,3 +1649,130 @@ fn curve_sense_preserves_non_trimmed_curves_and_reversed_basis_fallback() {
         Some(Sense::Reversed)
     );
 }
+
+/// The pcurve from `(first, last)` as `pcurve_inside_directrix_domain` reads it
+/// on a revolution, or on a sweep, of a straight directrix of `length`
+/// millimetres over the knot domain `[1, 3]`.
+fn pcurve_on_directrix(
+    revolution: bool,
+    length: f64,
+    [first, last]: [[f64; 2]; 2],
+) -> Option<[[f64; 2]; 2]> {
+    use cadmpeg_ir::geometry::nurbs::{NurbsCurve, NurbsPoles3};
+    use cadmpeg_ir::geometry::pcurve::{PcurveGeometry, PcurveNurbs};
+    use cadmpeg_ir::geometry::surface_payloads::{
+        AxisRevolutionSurfaceConstruction, LinearSweepSurfaceConstruction,
+    };
+    use cadmpeg_ir::geometry::{
+        procedural_surfaces::ProceduralSurfaceDefinition, Curve, ProceduralSurface, Surface,
+        SurfaceGeometry,
+    };
+    use cadmpeg_ir::ids::{ProceduralSurfaceId, SurfaceId};
+    use cadmpeg_ir::math::{Point2, Vector3};
+
+    let mut ir = cadmpeg_ir::document::CadIr::empty();
+    let directrix = CurveId::mint("test:model:entity#directrix").expect("identity grammar");
+    ir.geometry.curves.push(Curve {
+        id: directrix.clone(),
+        geometry: CurveGeometry::Solved(SolvedCurveGeometry::Nurbs(
+            NurbsCurve::new(
+                1,
+                vec![1.0, 1.0, 3.0, 3.0],
+                NurbsPoles3::Polynomial {
+                    points: vec![Point3::new(5.0, 0.0, 0.0), Point3::new(5.0, 0.0, length)],
+                },
+                false,
+            )
+            .expect("a straight directrix"),
+        )),
+        parameter_range: None,
+        source_object: None,
+    });
+    let definition = if revolution {
+        ProceduralSurfaceDefinition::AxisRevolution(
+            AxisRevolutionSurfaceConstruction::try_new(
+                directrix,
+                Point3::new(0.0, 0.0, 0.0),
+                Vector3::new(0.0, 0.0, 1.0),
+            )
+            .expect("a unit axis"),
+        )
+    } else {
+        ProceduralSurfaceDefinition::LinearSweep(
+            LinearSweepSurfaceConstruction::try_new(directrix, Vector3::new(1.0, 0.0, 0.0))
+                .expect("a unit direction"),
+        )
+    };
+    let construction =
+        ProceduralSurfaceId::mint("test:model:entity#construction").expect("identity grammar");
+    let surface = SurfaceId::mint("test:model:entity#surface").expect("identity grammar");
+    ir.geometry.surfaces.push(Surface {
+        id: surface.clone(),
+        geometry: SurfaceGeometry::Procedural {
+            construction: construction.clone(),
+            cache: None,
+        },
+        source_object: None,
+    });
+    ir.geometry
+        .procedural_surfaces
+        .push(ProceduralSurface::new(construction, definition, None));
+    let pcurve = PcurveGeometry::Nurbs {
+        nurbs: PcurveNurbs::from_lanes(
+            1,
+            vec![0.0, 0.0, 1.0, 1.0],
+            vec![
+                Point2::new(first[0], first[1]),
+                Point2::new(last[0], last[1]),
+            ],
+            None,
+            false,
+        )
+        .expect("a degree-1 pcurve"),
+    };
+    with_decode_context(|ctx| {
+        let index = cadmpeg_ir::index::ModelIndex::new_model_only(&ir);
+        super::pcurve_inside_directrix_domain(ctx, &index, &surface, &pcurve)
+            .expect("no resource limit")
+            .map(|inside| {
+                let PcurveGeometry::Nurbs { nurbs } = inside else {
+                    panic!("the pcurve stays a B-curve");
+                };
+                let poles = nurbs.control_points();
+                [0, 1].map(|at| [poles[at].u, poles[at].v])
+            })
+    })
+}
+
+#[test]
+fn a_lifted_pcurve_ends_on_the_directrix_that_it_leaves_by_rounding() {
+    let sweep = |poles| pcurve_on_directrix(false, 8.0, poles);
+    assert_eq!(
+        sweep([[1.0 - 2.0e-9, 4.0], [3.0 + 2.0e-9, 4.0]]),
+        Some([[1.0, 4.0], [3.0, 4.0]])
+    );
+    assert_eq!(
+        sweep([[1.0, -7.0], [3.0, 9.0]]),
+        None,
+        "the ruling parameter has no bounds"
+    );
+    // The directrix parameter of a revolution is `v`; `u` is the angle.
+    assert_eq!(
+        pcurve_on_directrix(true, 8.0, [[0.0, 1.0 - 2.0e-9], [6.0, 2.0]]),
+        Some([[0.0, 1.0], [6.0, 2.0]])
+    );
+}
+
+#[test]
+fn a_lifted_pcurve_that_leaves_the_directrix_past_the_linear_resolution_stays_as_stated() {
+    // 4 mm per knot unit: 1e-3 is no rounding, and 2e-9 is 8e-9 mm.
+    assert_eq!(
+        pcurve_on_directrix(false, 8.0, [[1.0 - 1.0e-3, 4.0], [3.0, 4.0]]),
+        None
+    );
+    // 4e4 mm per knot unit: 2e-9 is 8e-5 mm, past 1e-5 mm.
+    assert_eq!(
+        pcurve_on_directrix(false, 8.0e4, [[1.0 - 2.0e-9, 4.0], [3.0, 4.0]]),
+        None
+    );
+}
