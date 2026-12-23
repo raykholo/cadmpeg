@@ -1371,6 +1371,16 @@ pub(crate) mod fast_mirror_slots {
     pub(crate) const PLANE: usize = 68;
 }
 
+/// Byte offsets for the `construction_object` record.
+///
+/// Spec §12.1. Record length 140 B.
+pub(crate) mod construction_object {
+    /// Offset of `state` (`u32`, little-endian). Spec §12.1.
+    pub(crate) const STATE: usize = 12;
+    /// Offset of `block_count` (`u32`, little-endian). Spec §12.1.
+    pub(crate) const BLOCK_COUNT: usize = 136;
+}
+
 /// Byte offsets for the `construction_offset_slots` record.
 ///
 /// Spec §12.1. Record length 128 B.
@@ -1379,10 +1389,10 @@ pub(crate) mod fast_mirror_slots {
 /// Offsets start after the function name, including its zero byte.
 /// ```
 pub(crate) mod construction_offset_slots {
-    /// Offset of `source` (`u32`, little-endian). Spec §12.1.
-    pub(crate) const SOURCE: usize = 40;
     /// Offset of `faces` (`u32`, little-endian). Spec §12.1.
     pub(crate) const FACES: usize = 68;
+    /// Offset of `side` (`u32`, little-endian). Spec §12.1.
+    pub(crate) const SIDE: usize = 96;
     /// Offset of `distance` (`u32`, little-endian). Spec §12.1.
     pub(crate) const DISTANCE: usize = 124;
 }

@@ -1763,6 +1763,23 @@ Unstated regions:
 
 - `0..68` (68 B): Other function slots are not read.
 
+## `construction_object`
+
+Spec §12.1 · layout: byte offsets · size: 140 B
+
+Parsed by:
+- `crates/cadmpeg-codec-solidedge/src/features.rs`
+
+| Offset | Size | Field | Type | Endian | Src | Meaning |
+| -----: | ---: | ----- | ---- | ------ | --- | ------- |
+| 12 | 4 | `state` | `u32` | little | spec | \| 12 \| `u32` state word \| |
+| 136 | 4 | `block_count` | `u32` | little | spec | \| 136 \| `u32` byte count `L`; |
+
+Unstated regions:
+
+- `0..12` (12 B): The object frame (§3.1) and one word.
+- `16..136` (120 B): The prefix between the state word and the function block count.
+
 ## `construction_offset_slots`
 
 Spec §12.1 · layout: byte offsets · size: 128 B
@@ -1774,15 +1791,15 @@ Parsed by:
 
 | Offset | Size | Field | Type | Endian | Src | Meaning |
 | -----: | ---: | ----- | ---- | ------ | --- | ------- |
-| 40 | 4 | `source` | `u32` | little | spec | \| 40 \| source feature \| |
 | 68 | 4 | `faces` | `u32` | little | spec | \| 68 \| face topology proxy \| |
+| 96 | 4 | `side` | `u32` | little | spec | \| 96 \| side `Double Value Object` \| |
 | 124 | 4 | `distance` | `u32` | little | spec | \| 124 \| distance dimension \| |
 
 Unstated regions:
 
-- `0..40` (40 B): Fields before the source identifier.
-- `44..68` (24 B): Fields before the face proxy identifier.
-- `72..124` (52 B): Fields before the distance dimension identifier.
+- `0..68` (68 B): Fields before the face proxy identifier, with the predecessor slot (§4.2).
+- `72..96` (24 B): Fields before the side identifier.
+- `100..124` (24 B): Fields before the distance dimension identifier.
 
 ## `key_point_extent`
 

@@ -376,13 +376,13 @@ fields. Use separate views with repeated geometry to compare ownership routes.
 
 **Need.** Save a sketch with one spline and a closing line. Save one variant per change: the pole count, the closure, one fit point, and a curve projected from a model edge. Save the same sketch with one curve deleted, with that curve restored, and with that curve changed to construction geometry. Reopen each save and compare the member list, the spline bytes and the STEP region.
 
-### DR-3808. Construction offset direction and face membership
+### DR-3808. Construction offset direction and suppressed state
 
-**Question.** Which fields select offset direction, face membership and output closure?
+**Question.** Does side `2` offset along the outward normals, does the side select the direction for every source surface, which field selects output closure, and which bit of a construction object states that it is suppressed?
 
-**Known.** Section 12.1 states the counted offset function and its source, topology proxy and distance slots. The reader checks operand classes. It assumes a copy offset along surface normals and charges `feature.construction-offset-assumed`.
+**Known.** Section 12.1 states the state word, the counted offset function and its topology proxy, side and distance slots. The proxy holds one geometry record for each selected face. Side `1` offsets against the outward normals of the faces of a solid. The reader assumes side `2` along them and charges `feature.construction-offset-assumed`. It reads the suppressed bit of a part function and charges `feature.construction-state-assumed`. The surface fields of a face record of kind `24` are not read.
 
-**Need.** Save a base part with one construction offset and an unchanged second save. Save one variant per change: reverse direction, select a different face, change distance, enable closure, and use a construction surface as the source. Reopen and rebuild each variant. Compare the function slots and proxy payloads.
+**Need.** Save a base part with one construction offset and an unchanged second save. Save one variant per change: reverse direction, suppress the offset, enable closure, and use a construction surface as the source. Reopen and rebuild each variant. Compare the state word, the function slots and the proxy payloads. Save an offset of one conical, one toroidal and one spline face to read the records of kind `24`.
 
 ### DR-3809. Revolve sense for a profile across the axis
 
