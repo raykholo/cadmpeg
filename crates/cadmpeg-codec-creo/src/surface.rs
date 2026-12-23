@@ -8825,12 +8825,14 @@ pub(crate) fn plane_local_systems_for_rows_with_parameters_cached(
                 .map_or(payload.len(), |next| next.offset);
             (row, row_end)
         });
+    let unique_parameters = UniqueById::new(parameters, |record| record.surface_id);
     let mut systems = Vec::new();
     for (row, row_end) in headers {
         let Some(envelope_start) = positional_body_start(payload, row) else {
             continue;
         };
-        let parameter = unique_surface_parameter(parameters, row.id)
+        let parameter = unique_parameters
+            .get(row.id)
             .filter(|parameter| parameter.offset == row.offset);
         let parameter_close = parameter
             .filter(|parameter| parameter.boundary == SurfaceBodyBoundary::CompoundClose)
