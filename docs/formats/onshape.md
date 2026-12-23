@@ -1657,8 +1657,9 @@ for each simple cycle of that walk. Two such cycles meet at most at a point.
 Each use is an interval of one source line. Where several lines run along one
 side, the decoder takes the fewest lines that cover the side, and at equal
 reach the earlier line of the sketch, so no two uses run along one stretch.
-A feature that takes the curves of the selection, such as a thin wall, takes
-every non-construction curve of the sketch.
+A feature that takes the curves of the selection takes every non-construction
+curve of the sketch. Such features are a thin wall, a surface extrude, revolve
+or loft, and a sheet-metal extrusion. A hole takes the points of the sketch.
 
 A revolve axis can be any solved sketch line, including a line a sketch mirror
 produced; a construction flag is not required.

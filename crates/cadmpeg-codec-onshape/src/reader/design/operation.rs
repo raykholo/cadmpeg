@@ -651,6 +651,18 @@ fn source_profile(
     Ok(picks)
 }
 
+/// The profile of a feature that takes the curves or points of a sketch.
+fn curve_profile(
+    source: &Source<'_>,
+    key: &'static str,
+    context: &Context<'_, '_>,
+) -> Reading<cadmpeg_ir::design::selection::OrderedSelection> {
+    let profile = features::profile(source.record, key, context.topology)?.into_curves();
+    let picks = picks::profile(&profile, context)?;
+    source.usage.account(&[key]);
+    Ok(picks)
+}
+
 fn signed<Q>(
     source: &Source<'_>,
     key: &'static str,
@@ -706,15 +718,11 @@ fn extrude(source: &Source<'_>, context: &Context<'_, '_>) -> Reading<FeatureOpe
             "booleanSurfaceScope",
         ]);
     }
-    let profile = source_profile(
-        source,
-        if matches!(body, BodyForm::Sheet) {
-            "surfaceEntities"
-        } else {
-            "entities"
-        },
-        context,
-    )?;
+    let profile = if matches!(body, BodyForm::Sheet) {
+        curve_profile(source, "surfaceEntities", context)?
+    } else {
+        source_profile(source, "entities", context)?
+    };
     let distance = |key, role, reverse| {
         signed(
             source,
@@ -1039,11 +1047,11 @@ fn revolve(source: &Source<'_>, context: &Context<'_, '_>) -> Reading<FeatureOpe
         ]);
         boolean(source)?
     };
-    let profile = source_profile(
-        source,
-        if sheet { "surfaceEntities" } else { "entities" },
-        context,
-    )?;
+    let profile = if sheet {
+        curve_profile(source, "surfaceEntities", context)?
+    } else {
+        source_profile(source, "entities", context)?
+    };
     let queries = features::queries(source.record, "axis")?;
     let sketch_axis = queries.iter().any(|query| {
         crate::reader::query::resolved(query)
@@ -1647,6 +1655,11 @@ fn loft(source: &Source<'_>, context: &Context<'_, '_>) -> Reading<FeatureOperat
             features::profile(&record, entities, context.topology).map_err(|refusal| {
                 Refusal::form(format!("{array}[{index}].{entities}: {}", refusal.reason))
             })?;
+        let profile = if body == BodyForm::Sheet {
+            profile.into_curves()
+        } else {
+            profile
+        };
         sections.push(Section {
             form: SectionForm::Profile(picks::profile(&profile, context)?),
             flip: None,

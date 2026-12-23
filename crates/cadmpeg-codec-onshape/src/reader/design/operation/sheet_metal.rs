@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 //! Stored sheet-metal construction controls.
 
-use super::{bound, picks, signed, source_profile, Context, Source};
+use super::{bound, curve_profile, picks, signed, source_profile, Context, Source};
 use crate::reader::refusal::Reading;
 use cadmpeg_ir::design::feature::FeatureOperation;
 use cadmpeg_ir::design::ids::ParameterId;
@@ -137,7 +137,7 @@ pub(super) fn project<'a>(
         }
         Some("sheetMetalStart") if source.tag("process") == Some("EXTRUDE") => {
             SheetMetalKind::ContourFlange {
-                profile: source_profile(source, "sketchCurves", context)?,
+                profile: curve_profile(source, "sketchCurves", context)?,
                 edges: None,
                 width: None,
                 extent: Some(extrusion_span(source)?),

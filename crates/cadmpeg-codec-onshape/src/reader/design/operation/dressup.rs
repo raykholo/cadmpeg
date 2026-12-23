@@ -750,7 +750,7 @@ pub(super) fn hole(
             .usage
             .account(&["offsetDistance", "oppositeOffsetDirection"]);
     }
-    let points = super::source_profile(
+    let points = super::curve_profile(
         source,
         if features::parameter(source.record, "locations").is_ok() {
             "locations"

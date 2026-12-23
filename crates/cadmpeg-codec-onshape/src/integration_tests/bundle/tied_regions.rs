@@ -265,6 +265,36 @@ fn tied_source_loops_bridged_to_an_inner_loop_keep_the_extrude_native() {
         .any(|loss| loss.code.as_deref() == Some("onshape/sketch.region-tied-loops-assumed")));
 }
 
+/// Two squares that share the corner at (20 mm, 20 mm).
+fn two_squares() -> Vec<Value> {
+    let mut entities = Vec::new();
+    for (name, low) in [("lower", 0.01), ("upper", 0.02)] {
+        let high = low + 0.01;
+        for (i, (x, y, dx, dy)) in [
+            (low, low, 1.0, 0.0),
+            (high, low, 0.0, 1.0),
+            (high, high, -1.0, 0.0),
+            (low, high, 0.0, -1.0),
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            entities.push(json!({"btType":"BTMSketchCurveSegment-155",
+                "entityId":format!("{name}{i}"),"startParam":0.0,"endParam":0.01,
+                "geometry":{"btType":"BTCurveGeometryLine-117",
+                "pntX":x,"pntY":y,"dirX":dx,"dirY":dy}}));
+        }
+    }
+    entities
+}
+
+fn two_squares_query(sketch: &str) -> Value {
+    json!([{"btType":"BTMIndividualSketchRegionQuery-140",
+        "featureId":sketch,"filterInnerLoops":true,
+        "deterministicIds":["first","second"],
+        "queryString":format!("query = qSketchRegion(id + \"{sketch}\", true);")}])
+}
+
 #[test]
 fn a_thin_wall_over_tied_source_loops_takes_every_solid_curve() {
     let bytes = crate::test_support::review::edit(
@@ -273,26 +303,7 @@ fn a_thin_wall_over_tied_source_loops_takes_every_solid_curve() {
             if !path.ends_with("features.json") {
                 return;
             }
-            // Two squares that share the corner at (20 mm, 20 mm).
-            let mut entities = Vec::new();
-            for (name, low) in [("lower", 0.01), ("upper", 0.02)] {
-                let high = low + 0.01;
-                for (i, (x, y, dx, dy)) in [
-                    (low, low, 1.0, 0.0),
-                    (high, low, 0.0, 1.0),
-                    (high, high, -1.0, 0.0),
-                    (low, high, 0.0, -1.0),
-                ]
-                .into_iter()
-                .enumerate()
-                {
-                    entities.push(json!({"btType":"BTMSketchCurveSegment-155",
-                        "entityId":format!("{name}{i}"),"startParam":0.0,"endParam":0.01,
-                        "geometry":{"btType":"BTCurveGeometryLine-117",
-                        "pntX":x,"pntY":y,"dirX":dx,"dirY":dy}}));
-                }
-            }
-            response["features"][0]["entities"] = Value::Array(entities);
+            response["features"][0]["entities"] = Value::Array(two_squares());
             let parameters = response["features"][1]["parameters"]
                 .as_array_mut()
                 .unwrap();
@@ -300,10 +311,7 @@ fn a_thin_wall_over_tied_source_loops_takes_every_solid_curve() {
                 if parameter["parameterId"] == "midplane" {
                     parameter["value"] = json!(true);
                 } else if parameter["parameterId"] == "wallShape" {
-                    parameter["queries"] = json!([{"btType":"BTMIndividualSketchRegionQuery-140",
-                        "featureId":"Base sketch","filterInnerLoops":true,
-                        "deterministicIds":["first","second"],
-                        "queryString":"query = qSketchRegion(id + \"Base sketch\", true);"}]);
+                    parameter["queries"] = two_squares_query("Base sketch");
                 }
             }
         },
@@ -318,4 +326,98 @@ fn a_thin_wall_over_tied_source_loops_takes_every_solid_curve() {
             .len(),
         8
     );
+}
+
+/// The operation of the feature `native` of `name`, whose sketch `sketch` also draws the two
+/// squares. `edit` changes the feature that follows the sketch.
+fn over_two_squares(
+    name: &str,
+    sketch: usize,
+    native: &str,
+    edit: impl Fn(&mut Value, Value),
+) -> Value {
+    let bytes = review::edit(&fixture(name), |path, response| {
+        if !path.ends_with("features.json") {
+            return;
+        }
+        let features = response["features"].as_array_mut().unwrap();
+        features.truncate(sketch + 2);
+        let stored = &mut features[sketch];
+        stored["constraints"] = json!([]);
+        let entities = stored["entities"].as_array_mut().unwrap();
+        entities.retain(|entity| {
+            entity["isConstruction"] == true || entity["btType"] == "BTMSketchPoint-158"
+        });
+        entities.extend(two_squares());
+        let query = two_squares_query(stored["featureId"].as_str().unwrap());
+        edit(&mut features[sketch + 1], query);
+        response["rollbackIndex"] = json!(sketch + 2);
+    });
+    let result = review::decode(&bytes);
+    assert!(result
+        .report()
+        .losses
+        .iter()
+        .any(|loss| loss.code.to_string() == "onshape/sketch.region-tied-loops-assumed"));
+    let operation = review::design_operation(result.ir(), native);
+    assert_ne!(
+        operation["kind"],
+        "unresolved",
+        "{:?}",
+        result.report().losses
+    );
+    review::validate(result);
+    operation
+}
+
+fn as_surface(feature: &mut Value, query: Value) {
+    review::parameter(feature, "bodyType")["value"] = json!("SURFACE");
+    review::parameter(feature, "operationType")["parameterId"] = json!("surfaceOperationType");
+    let profile = review::parameter(feature, "entities");
+    profile["parameterId"] = json!("surfaceEntities");
+    profile["queries"] = query;
+}
+
+#[test]
+fn features_that_take_curves_or_points_of_tied_source_loops_take_the_sketch() {
+    let extrude = over_two_squares("plate-fillet", 0, "Plate", as_surface);
+    let revolve = over_two_squares("revolve", 0, "Ring", as_surface);
+    let loft = over_two_squares("plate-fillet", 0, "Plate", |feature, query| {
+        feature["featureType"] = json!("loft");
+        let item = json!({"parameters":[{"parameterId":"wireProfileEntities","queries":query}]});
+        feature["parameters"] = json!([
+            {"parameterId":"bodyType","value":"SURFACE"},
+            {"parameterId":"surfaceOperationType","value":"NEW"},
+            {"parameterId":"wireProfilesArray","items":[item.clone(),item]},
+        ]);
+    });
+    let flange = over_two_squares("plate-fillet", 0, "Plate", |feature, query| {
+        feature["featureType"] = json!("sheetMetalStart");
+        feature["parameters"] = json!([
+            {"parameterId":"sketchCurves","queries":query},
+            {"parameterId":"process","value":"EXTRUDE"},
+            {"parameterId":"oppositeDirection","value":false},
+            {"parameterId":"oppositeExtrudeDirection","value":false},
+            {"parameterId":"symmetric","value":false},
+            {"parameterId":"endBound","value":"BLIND"},
+            {"parameterId":"depth","expression":"20 mm"},
+            {"parameterId":"hasSecondDirection","value":false},
+            {"parameterId":"thickness","expression":"1 mm"},
+        ]);
+    });
+    let hole = over_two_squares("hole", 2, "Bore", |feature, query| {
+        review::parameter(feature, "entities")["queries"] = query;
+    });
+    for (kind, operation) in [
+        ("extrude", extrude),
+        ("revolve", revolve),
+        ("loft", loft),
+        ("sheet_metal", flange),
+        ("hole", hole),
+    ] {
+        assert_eq!(operation["kind"], kind);
+        let text = operation.to_string();
+        assert!(text.contains(r#""kind":"sketch""#), "{text}");
+        assert!(!text.contains("sketch_region"), "{text}");
+    }
 }
