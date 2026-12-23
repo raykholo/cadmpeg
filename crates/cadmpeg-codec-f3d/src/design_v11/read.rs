@@ -1457,9 +1457,21 @@ impl<'a> Read<'a> {
         let together = Members::new(Self::together(scope, group))
             .ok()
             .filter(|together| !together.as_slice().is_empty());
-        let picks = match together {
-            None => Picks::Named(seeds),
-            Some(together) => Picks::Rule {
+        let own = together
+            .as_ref()
+            .filter(|_| self.selects_its_face(scope, group))
+            .and_then(|together| match (seeds.as_slice(), together.as_slice()) {
+                ([seed], [face]) => Members::new(vec![Picked {
+                    witness: face.witness.clone(),
+                    ..seed.clone()
+                }])
+                .ok(),
+                _ => None,
+            });
+        let picks = match (own, together) {
+            (Some(own), _) => Picks::Named(own),
+            (None, None) => Picks::Named(seeds),
+            (None, Some(together)) => Picks::Rule {
                 terms: vec![RuleTerm {
                     rule: SelectionRule::Native(cadmpeg_ir::codec_name!("f3d:operand_group")),
                     seeds,
@@ -1475,6 +1487,23 @@ impl<'a> Read<'a> {
             picks,
             native: None,
         })
+    }
+
+    /// Whether the one face that `group` selects is the face of its one
+    /// member. A member that is no face operand can stand for a body whose
+    /// face the group selects.
+    fn selects_its_face(
+        &self,
+        scope: &'a DesignParameterScope,
+        group: &DesignConstructionOperandGroup,
+    ) -> bool {
+        let [member] = group.members() else {
+            return false;
+        };
+        self.face(scope, member.value).is_some()
+            && group.selected.as_ref().is_some_and(|selected| {
+                selected.entity == DesignGroupEntity::Face && selected.slots.len() == 1
+            })
     }
 
     /// The entities that the members of `group` select together, where they are

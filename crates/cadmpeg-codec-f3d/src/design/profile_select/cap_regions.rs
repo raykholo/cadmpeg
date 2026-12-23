@@ -50,6 +50,7 @@ use crate::history_records::{
     AsmDeltaState, AsmHistoricalCoedge, AsmHistoricalEdge, AsmHistoricalPlane,
     AsmHistoricalTopology, AsmHistory,
 };
+use crate::records::feature::extrude::DesignExtrudeOperation;
 
 /// Line segments one full circle or arc of a cap boundary is drawn with.
 const ARC_SEGMENTS: u32 = 64;
@@ -885,6 +886,47 @@ pub(super) fn after_state_cap_offsets(
     }
 }
 
+/// Whether `face` lies on an end plane of the travel and looks to the side
+/// that no cap of `operation` looks to. A Cut leaves caps that look into the
+/// swept volume. Every other operation leaves caps that look out of it.
+/// `false` when the travel does not have two end planes, or when the state
+/// does not store the outward normal of the face.
+fn bounds_other_material(
+    frame: &PlaneFrame,
+    topology: &AsmHistoricalTopology,
+    face: i64,
+    offsets: &[f64],
+    operation: DesignExtrudeOperation,
+    tolerance: f64,
+) -> bool {
+    let &[first, second] = offsets else {
+        return false;
+    };
+    let (low, high) = (first.min(second), first.max(second));
+    if high - low <= tolerance {
+        return false;
+    }
+    let ParallelPlane::At(origin) = parallel_plane(topology, face, frame.normal) else {
+        return false;
+    };
+    let height = frame.height(origin);
+    let out_of_volume = if (height - low).abs() <= tolerance {
+        -1.0
+    } else if (height - high).abs() <= tolerance {
+        1.0
+    } else {
+        return false;
+    };
+    let cap_side = if operation == DesignExtrudeOperation::Cut {
+        -out_of_volume
+    } else {
+        out_of_volume
+    };
+    topology
+        .outward_normal(face)
+        .is_some_and(|outward| outward.dot(frame.normal) * cap_side < 0.0)
+}
+
 #[cfg(test)]
 fn sampled_cap_outline_agrees(
     cap: &Cap,
@@ -1015,7 +1057,9 @@ pub(super) fn after_state_selection(
     offsets: &[f64],
     required: &HashSet<cadmpeg_ir::design::ids::SketchEntityId>,
 ) -> Result<Option<ResolvedProfileSelection>, CodecError> {
-    after_state_selection_with_fallback(sketch, resolution, state_id, offsets, required, false)
+    after_state_selection_with_fallback(
+        sketch, resolution, state_id, offsets, None, required, false,
+    )
 }
 
 struct CapEval {
@@ -1027,12 +1071,14 @@ struct CapEval {
 
 /// Resolve an unreadable stored pick from unambiguous caps on undrafted
 /// travel boundaries, optionally falling back to any parallel planar face when
-/// no offset-matched cap resolves.
+/// no offset-matched cap resolves. With an `operation`, a face that
+/// [`bounds_other_material`] is not a cap.
 pub(super) fn after_state_selection_with_fallback(
     sketch: &crate::design::sketches::Sketch,
     resolution: super::ScopedExtrudeProfileResolution<'_>,
     state_id: i64,
     offsets: &[f64],
+    operation: Option<DesignExtrudeOperation>,
     required: &HashSet<cadmpeg_ir::design::ids::SketchEntityId>,
     fallback_other_parallel: bool,
 ) -> Result<Option<ResolvedProfileSelection>, CodecError> {
@@ -1178,6 +1224,18 @@ pub(super) fn after_state_selection_with_fallback(
                     resolution.ctx,
                 )?;
             if agreement != Agreement::Exact && !sampled_agreement {
+                continue;
+            }
+            if operation.is_some_and(|operation| {
+                bounds_other_material(
+                    &frame,
+                    &topology,
+                    face_entity,
+                    offsets,
+                    operation,
+                    tolerance,
+                )
+            }) {
                 continue;
             }
             if chosen

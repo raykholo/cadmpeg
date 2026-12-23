@@ -566,6 +566,27 @@ fn a_body_target_names_the_operand_and_the_faces_that_it_selects() {
     assert!(resolved.as_slice()[0].witness.is_some());
 }
 
+#[test]
+fn a_lone_face_operand_carries_the_face_that_its_group_selects() {
+    let mut document = over_face(to(DesignExtrudeExtent::OneSidedToFace), UP, false);
+    for operand in &mut document.records.design_face_operands {
+        operand.resolved_face_slots.clear();
+    }
+    let mut face = group(1, 120, &[121], DesignOperandRole::FACES);
+    face.selected = Some(DesignGroupSelection {
+        entity: DesignGroupEntity::Face,
+        state_id: 4,
+        member_slots: vec![None],
+        slots: vec![7],
+        inferred: false,
+        member_evidence: Vec::new(),
+    });
+    let stated = document.groups([face]).stated();
+    let (faces, _) = target(limits(&stated).1);
+    assert_eq!(names(faces), [121]);
+    assert!(picks(faces)[0].witness.is_some());
+}
+
 /// A start face and a target face carry the surface of the face slot that
 /// their operand selects in the state before the feature, and no surface
 /// where the operand selects no slot.
