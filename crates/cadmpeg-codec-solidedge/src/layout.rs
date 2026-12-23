@@ -2174,3 +2174,73 @@ pub(crate) mod dimension_legacy_289 {
     /// Offset of `value` (`f64`, little-endian). Spec §7.1.
     pub(crate) const VALUE: usize = 130;
 }
+
+/// Byte offsets for the `part_owner_bodies` record.
+///
+/// Spec §12.3. Record length 60 B.
+pub(crate) mod part_owner_bodies {
+    /// Record length in bytes. Spec §12.3.
+    pub(crate) const LEN: usize = 60;
+    /// Offset of `entry_count` (`u32`, little-endian). Spec §12.3.
+    pub(crate) const ENTRY_COUNT: usize = 33;
+}
+
+/// Byte offsets for the `part_owner_body_entry` record.
+///
+/// Spec §12.3. Record length 16 B.
+pub(crate) mod part_owner_body_entry {
+    /// Record length in bytes. Spec §12.3.
+    pub(crate) const LEN: usize = 16;
+}
+
+/// Byte offsets for the `part_owner_body_count` record.
+///
+/// Spec §12.3. Record length 403 B.
+pub(crate) mod part_owner_body_count {
+    /// Offset of `record_count` (`u32`, little-endian). Spec §12.3.
+    pub(crate) const RECORD_COUNT: usize = 399;
+}
+
+/// Byte offsets for the `part_owner_body_record` record.
+///
+/// Spec §12.3. Record length 4 B.
+pub(crate) mod part_owner_body_record {
+    /// Record length in bytes. Spec §12.3.
+    pub(crate) const LEN: usize = 4;
+    /// Offset of `zero` (`u8`). Spec §12.3.
+    pub(crate) const ZERO: usize = 1;
+    /// Stated value of `zero` (`u8`). Spec §12.3.
+    pub(crate) const ZERO_VALUE: u8 = 0;
+    /// Offset of `kind` (`u8`). Spec §12.3.
+    pub(crate) const KIND: usize = 2;
+    /// Offset of `marker` (`u8`). Spec §12.3.
+    pub(crate) const MARKER: usize = 3;
+}
+
+/// Byte offsets for the `part_owner_body_form` record.
+///
+/// Spec §12.3. Record length 4 B.
+pub(crate) mod part_owner_body_form {
+    /// Record length in bytes. Spec §12.3.
+    pub(crate) const LEN: usize = 4;
+    /// Offset of `form` (`u32`, little-endian). Spec §12.3.
+    pub(crate) const FORM: usize = 0;
+}
+
+/// Byte offsets for the `part_owner_body_zeros` record.
+///
+/// Spec §12.3. Record length 8 B.
+pub(crate) mod part_owner_body_zeros {
+    /// Record length in bytes. Spec §12.3.
+    pub(crate) const LEN: usize = 8;
+}
+
+/// Byte offsets for the `part_owner_body_tail` record.
+///
+/// Spec §12.3. Record length 9 B.
+pub(crate) mod part_owner_body_tail {
+    /// Record length in bytes. Spec §12.3.
+    pub(crate) const LEN: usize = 9;
+    /// Offset of `creator_form` (`u8`). Spec §12.3.
+    pub(crate) const CREATOR_FORM: usize = 8;
+}

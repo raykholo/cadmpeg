@@ -2081,43 +2081,110 @@ or chamfer thus keeps the number of design bodies. The effect of a later
 protrusion or pattern on that number is not proved: the step after it has one
 input body only when each following feature keeps the number, up to the final
 state. A feature with an unread effect on bodies has the same result. A suppressed feature does not
-change the count, and its target is the design body at its position. In all other cases the
-target stays unread.
+change the count, and its target is the design body at its position.
+
+One design body record (§12.3) also states a target. An active Boolean feature
+or hole that the record lists takes that body when all of these conditions hold:
+
+- The first listed feature that can change a body is a protrusion, base tab or
+  base contour flange, and it is the feature object of the record.
+- No listed feature has an unread effect on bodies.
+
+This reading assumes that no earlier pattern or protrusion made a second body at
+the position of the feature. It charges `feature.boolean-target-assumed`.
+
+When the body entries do not prove one design body, the design body records
+state the targets of the active Boolean features and holes. The creator of a
+body is the feature object of its record. These rules apply in this order:
+
+- A record that lists the feature, whose creator is another feature earlier in
+  the navigator order, states a target body. The target is the set of all such
+  bodies. Each body has the name of its creator.
+- A protrusion, base tab or base contour flange that is the creator of a body,
+  and has no target body from the first rule, makes a new body.
+- In all other cases the target stays unread, and the decoder charges
+  `feature.boolean-target-unread`.
+
+The creator of a body is not a target of the same feature. When a cut is the
+creator of a body and another record lists the cut, the most likely reading is
+that the cut divided the body of that other record. The target is that body. A
+record whose creator is later in the order than the feature states a body that
+did not exist at the position of the feature, and gives no target.
+
+The first rule does not apply when a record that lists the feature has a creator
+that is suppressed or is not in the navigator order, when two target bodies have
+one creator, or when a listed feature has an unread effect on bodies. A
+`CLSID_JMConstruction` object has no effect on design bodies. The target then
+stays unread with `feature.boolean-target-unread`. The reading assumes that
+no later feature joined or removed another input body. It charges
+`feature.boolean-target-assumed`.
 
 ### 12.3 Body records of CLSID_JMPartOwner
 
 A `CLSID_JMPartOwner` object that owns bodies holds a `u32` count `N` at
-offset 33 and, from offset 60, `N` entries of 16 bytes. Each entry holds a
-feature object identifier, the bytes `2c 04 02 01`, the owner object
-identifier, and the feature object identifier again. The `u32` body record
-count `c` is at offset `60 + 16N + 399`, and the first body record starts at
-offset `60 + 16N + 403`. The records follow one another; the `u32` value 15
-follows the last record.
+offset 33. `ceil(N / 8)` bytes follow the count. The base entry follows: a
+feature object identifier, the bytes `44 04 02 02`, the `u32` 10 and the ASCII
+text `DesignBase`. The base entry ends at offset `E`. For `N` greater than 0,
+`E` is `60 + floor((N - 1) / 8)`.
 
-A record whose byte 3 is `0x84` has this layout. All integers are
-little-endian.
+From offset `E`, `N` blocks of 16 bytes follow. Each of the first `N - 1`
+blocks is an entry: a feature object identifier, four bytes, the owner object
+identifier, and the feature object identifier again. The four bytes
+are `2c 04 04 01` for a `CLSID_JMGroup` object and `2c 04 02 01` for another
+object. The last block is the GUID `{92DD9660-37B4-11CE-AB4F-08003601C6EB}`. The
+`u32` body record count `c` is at offset `E + 16N + 399`, and the first body
+record starts at offset `E + 16N + 403`. The records follow one another; the
+`u32` value 15 follows the last record.
+
+A record starts with this header. All integers are little-endian.
 
 | Offset | Field |
 | ---: | --- |
 | 0 | `u8` flags: bit `0x01` set while the body is displayed |
 | 1 | `u8` `0` |
 | 2 | `u8` kind: `1` design body, `2` construction body |
-| 3 | `u8` `0x84` |
-| 4 | `u32` record form, with bit 31 set |
-| 8 | 8 zero bytes |
-| 16 | `u32` body identifier |
-| 20 | `u32` style: `0`, or bit 31 set and the style index in the low bits |
-| 24 | `u8` `1` |
-| 25 | `u32` identifier of the feature object |
-| 29 | `u32` feature count `m` |
-| 33 | `m` `u32` feature object identifiers |
-| 33 + 4m | `u32` tail value `x` |
+| 3 | `u8` marker |
+
+The marker is `0x04`, `0x84`, `0x86` or `0x9c`. The decoder does not read the
+records of an object that has another marker. When bit `0x80` of the marker is
+set, a `u32` record form follows the header. When bit 31 of the record form is
+also set, 8 zero bytes follow the form. The record tail follows. Offsets count
+from the start of the tail.
+
+| Offset | Field |
+| ---: | --- |
+| 0 | `u32` body identifier |
+| 4 | `u32` style: `0`, or bit 31 set and the style index in the low bits |
+| 8 | `u8` creator form |
+
+These fields follow the creator form, in this order:
+
+| Field | Present |
+| --- | --- |
+| `u32` identifier of the feature object | creator form 1 |
+| `u32` byte count and ASCII text | creator form 2 |
+| `u32` count and `u32` body identifiers | marker `0x86` |
+| `u32` feature count `m` and `m` `u32` feature object identifiers | always |
+| `u32` byte count and ASCII text | marker `0x9c` |
+| `u32` tail value `x` | marker bit `0x80` |
+| `u32` count and `u32` feature object identifiers | marker `0x86` |
+| `u32` count and `u32` body identifiers | marker `0x86` |
+
+A record with marker `0x86` has bit `0x0400` of the record form set. It is the
+body that a multi-body Boolean feature changed. Its additional lists name that
+feature and the other bodies. A record with marker `0x9c` is a construction body
+that a mirror made. Its list names the `CLSID_JMConstruction` object.
+
+The feature object identifiers name the features of the body. In a document
+with one design body, the list of that body holds its protrusions, cutouts,
+holes, rounds and chamfers. It does not hold a `CLSID_JMGroup` object.
 
 The low byte of the record form is `0x0c` for the first design body and for a
 closed construction body, `0x0d` for a design body added after the first,
 `0x14` for an open construction body, and `0x10` for the record of the base
-coordinate system. When bit 0 of the record form is clear, `x` is 1 and the
-record ends. When it is set, `x` is the length of the body name, and `x`
+coordinate system. When bit 0 of the record form is clear, `x` is 1, but a
+record with marker `0x9c` can hold another value. The decoder does not interpret
+this value. When bit 0 is set, `x` is the length of the body name, and `x`
 UTF-16LE code units without a NUL follow, then a `u32` body ordinal.
 
 Bit `0x20` of the flags byte is set in the first record of a document with

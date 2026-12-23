@@ -65,6 +65,8 @@ pub(crate) enum SolidEdgeLossCode {
     FeatureKindUnknown,
     FeaturePartCopyAssumed,
     FeaturePartCopyUnread,
+    FeatureBooleanTargetAssumed,
+    FeatureBooleanTargetUnread,
     FeatureRollbackUnread,
     FeatureFolderUnread,
     FeatureFolderNameUnread,
@@ -360,6 +362,14 @@ impl SolidEdgeLossCode {
             Self::FeaturePartCopyAssumed => {
                 ("feature.part-copy-assumed", LossTaxonomy::DecodeDiagnostic)
             }
+            Self::FeatureBooleanTargetAssumed => (
+                "feature.boolean-target-assumed",
+                LossTaxonomy::DecodeDiagnostic,
+            ),
+            Self::FeatureBooleanTargetUnread => (
+                "feature.boolean-target-unread",
+                LossTaxonomy::RecordNotTyped,
+            ),
             Self::FeaturePartCopyUnread => {
                 ("feature.part-copy-unread", LossTaxonomy::RecordNotTyped)
             }
