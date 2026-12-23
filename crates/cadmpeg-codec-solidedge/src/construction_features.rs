@@ -176,7 +176,7 @@ pub(crate) fn project(
         if !read.faces_read {
             feature.unstated = Some(Unstated::Members);
             losses.push(SolidEdgeLossCode::FeatureSelectionUnread.note(format!(
-                "feature object {:#x}: not each face that the offset selects reads as a plane or cylinder",
+                "feature object {:#x}: the faces that the offset selects are not all read: a record states no plane, cylinder or spline surface, or the record count differs from the stored count",
                 entry.object
             )));
         }
