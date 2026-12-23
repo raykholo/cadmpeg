@@ -281,6 +281,9 @@ pub(crate) enum CreoLossCode {
     /// A trajectory sweep or blend rests on the feature form, with no feature
     /// name record to confirm it.
     FeatureSweepBlendFormOnly,
+    /// The stored type and attribute of owner-bound dimensions supply the
+    /// assumed flange height, height datum, and inside bend radius.
+    FeatureFlangeDimensionRolesAssumed,
     /// Parameters whose text names a parameter that closes a cycle of their
     /// relation, and that state no dependency on it.
     DesignParameterReferenceAsText,
@@ -498,6 +501,7 @@ impl CreoLossCode {
             Self::FeatureFlangeAngleAssumed => "feature.flange-angle-assumed",
             Self::FeatureSweepSectionConstantAssumed => "feature.sweep-section-constant-assumed",
             Self::FeatureSweepBlendFormOnly => "feature.sweep-blend-form-only",
+            Self::FeatureFlangeDimensionRolesAssumed => "feature.flange-dimension-roles-assumed",
             Self::DesignParameterReferenceAsText => "design.parameter-reference-as-text",
             Self::DesignParameterKindUnresolved => "design.parameter-kind-unresolved",
             Self::SectionSegmentMissing => "section.segment-missing",
@@ -663,6 +667,7 @@ impl CreoLossCode {
             | Self::FeatureFlangeAngleAssumed
             | Self::FeatureSweepSectionConstantAssumed
             | Self::FeatureSweepBlendFormOnly
+            | Self::FeatureFlangeDimensionRolesAssumed
             | Self::FeatureConstructionUnresolved
             | Self::SectionSegmentMissing
             | Self::SectionRelationMissing
@@ -831,6 +836,7 @@ impl CreoLossCode {
             | Self::FeatureFlangeAngleAssumed
             | Self::FeatureSweepSectionConstantAssumed
             | Self::FeatureSweepBlendFormOnly
+            | Self::FeatureFlangeDimensionRolesAssumed
             | Self::FeatureConstructionUnresolved
             | Self::SectionSegmentMissing
             | Self::SectionRelationMissing
@@ -1053,6 +1059,7 @@ mod tests {
                 "feature.flange-angle-assumed",
                 "feature.sweep-section-constant-assumed",
                 "feature.sweep-blend-form-only",
+                "feature.flange-dimension-roles-assumed",
                 "design.parameter-reference-as-text",
                 "design.parameter-kind-unresolved",
                 "section.segment-missing",
