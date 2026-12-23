@@ -19,6 +19,20 @@ const EPS_CAP_ALIGNMENT: f64 = 1.0e-10;
 /// Relative distance within which a cap lies at its station.
 const EPS_CAP_STATION: f64 = 1.0e-6;
 
+/// Whether the feature has rows and all of them state the flat-wall form.
+pub(super) fn states_flat_wall(scan: &ContainerScan, feature_id: u32) -> bool {
+    let mut rows = scan
+        .features
+        .rows
+        .iter()
+        .filter(|row| row.feature_id == feature_id)
+        .peekable();
+    rows.peek().is_some()
+        && rows.all(|row| {
+            row.root_schema_class == Some(SchemaClass::Surface) && row.feature_form() == Some(1024)
+        })
+}
+
 /// Read a flat wall when every row of its owner states the flat-wall form.
 pub(in super::super) fn wall_operation(
     scan: &ContainerScan,
@@ -26,16 +40,7 @@ pub(in super::super) fn wall_operation(
     carriers: &SourceUnitCarriers,
     feature_id: u32,
 ) -> Option<Operation> {
-    let mut rows = scan
-        .features
-        .rows
-        .iter()
-        .filter(|row| row.feature_id == feature_id)
-        .peekable();
-    rows.peek()?;
-    if !rows.all(|row| {
-        row.root_schema_class == Some(SchemaClass::Surface) && row.feature_form() == Some(1024)
-    }) {
+    if !states_flat_wall(scan, feature_id) {
         return None;
     }
     let thickness = signed_thickness(&scan.features.dimensions, feature_id);
