@@ -13,6 +13,8 @@ use crate::body_records::DesignBody;
 use crate::features::{feature_id, Kind, Listed};
 use crate::loss::SolidEdgeLossCode;
 
+pub(crate) mod unrecorded;
+
 /// State the target of each Boolean feature and hole. `one_design_body` states
 /// that the body entries prove one design body in the final state, and `bodies`
 /// are the design body records.

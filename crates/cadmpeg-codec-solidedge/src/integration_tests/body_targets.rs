@@ -8,6 +8,8 @@ use cadmpeg_ir::design::feature::FeatureOperation;
 use cadmpeg_ir::design::names::{NameKind, TopoName};
 use cadmpeg_ir::design::options::{Boolean, Targets};
 use cadmpeg_ir::design::selection::{PickTarget, Picks};
+use cadmpeg_ir::document::CadIr;
+use cadmpeg_ir::report::loss::LossNote;
 
 use crate::body_records::DesignBody;
 use crate::features::{feature_id, Kind, Listed};
@@ -193,6 +195,23 @@ fn recorded(names: &[&str], bodies: &[(u32, &[u32])]) -> Applied {
 /// states that the body entries prove one design body. A construction has no
 /// feature in the result.
 fn applied(names: &[&str], one_design_body: bool, bodies: &[(Option<u32>, &[u32])]) -> Applied {
+    let bodies = bodies
+        .iter()
+        .map(|(creator, features)| DesignBody {
+            creator: *creator,
+            features: features.iter().copied().collect(),
+        })
+        .collect::<Vec<_>>();
+    stated_by(names, |listed, ir, losses| {
+        crate::body_targets::state(listed, one_design_body, &bodies, ir, losses);
+    })
+}
+
+/// As [`applied`], for the targets that `state` states.
+fn stated_by(
+    names: &[&str],
+    state: impl FnOnce(&[Listed], &mut CadIr, &mut Vec<LossNote>),
+) -> Applied {
     let bytes = extent_document(
         "JMCutoutFunction",
         &ProfileFrame {
@@ -242,15 +261,8 @@ fn applied(names: &[&str], one_design_body: bool, bodies: &[(Option<u32>, &[u32]
             suppressed: Some(false),
         });
     }
-    let bodies = bodies
-        .iter()
-        .map(|(creator, features)| DesignBody {
-            creator: *creator,
-            features: features.iter().copied().collect(),
-        })
-        .collect::<Vec<_>>();
     let mut losses = Vec::new();
-    crate::body_targets::state(&listed, one_design_body, &bodies, &mut ir, &mut losses);
+    state(&listed, &mut ir, &mut losses);
     let booleans = ir
         .design
         .features
@@ -396,6 +408,48 @@ fn a_base_tab_that_created_a_recorded_body_has_a_known_effect() {
     assert_eq!(targets[2], Some(vec![0, 1]));
     let (targets, _, _) = recorded(&[JOIN, TAB, CUT], &[(0, &[0, 2])]);
     assert_eq!(targets[2], None);
+}
+
+/// Which features take all bodies in a document that stores no body record.
+fn unrecorded(names: &[&str]) -> (Vec<bool>, Vec<String>) {
+    let (_, booleans, codes) = stated_by(names, crate::body_targets::unrecorded::state);
+    let all = booleans
+        .iter()
+        .map(|boolean| {
+            matches!(
+                boolean,
+                Some(Boolean::Apply {
+                    targets: Some(Targets::All),
+                    ..
+                })
+            )
+        })
+        .collect();
+    (all, codes)
+}
+
+#[test]
+fn an_older_part_without_records_joins_and_cuts_its_one_body_by_assumption() {
+    let (all, codes) = unrecorded(&["JMBaseContourFlangeFunction", CUT, JOIN, JOIN, CUT]);
+    assert_eq!(all, [false, true, true, true, true]);
+    assert_eq!(codes.len(), 1);
+    assert!(codes[0].contains(ASSUMED));
+}
+
+#[test]
+fn an_older_part_without_records_keeps_unproved_targets_unread() {
+    for names in [
+        // A feature with an unread effect.
+        &[JOIN, JOIN, CUT, "JMBodyStateToggleAssocFunction"][..],
+        // The first feature that can change a body creates none.
+        &[CUT, JOIN, CUT][..],
+    ] {
+        let (all, codes) = unrecorded(names);
+        assert!(all.iter().all(|all| !all));
+        assert!(codes.is_empty());
+    }
+    let (all, _) = unrecorded(&[JOIN, JOIN, OFFSET, CUT]);
+    assert_eq!(all, [false, true, false]);
 }
 
 #[test]

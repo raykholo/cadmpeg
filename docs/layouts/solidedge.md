@@ -3217,6 +3217,7 @@ Spec §12.3 · layout: byte offsets · size: 4 B
 
 Parsed by:
 - `crates/cadmpeg-codec-solidedge/src/body_records.rs`
+- `crates/cadmpeg-codec-solidedge/src/body_records/older.rs`
 
 | Offset | Size | Field | Type | Endian | Src | Meaning |
 | -----: | ---: | ----- | ---- | ------ | --- | ------- |
@@ -3253,12 +3254,55 @@ Spec §12.3 · layout: byte offsets · size: 9 B
 
 Parsed by:
 - `crates/cadmpeg-codec-solidedge/src/body_records.rs`
+- `crates/cadmpeg-codec-solidedge/src/body_records/older.rs`
 
 | Offset | Size | Field | Type | Endian | Src | Meaning |
 | -----: | ---: | ----- | ---- | ------ | --- | ------- |
 | 0 | 4 | `body_id` | `u32` | little | spec | \| 0 \| `u32` body identifier \| |
 | 4 | 4 | `style` | `u32` | little | spec | \| 4 \| `u32` style: `0`, or bit 31 set and the style index in the low bits \| |
 | 8 | 1 | `creator_form` | `u8` | little | spec | \| 8 \| `u8` creator form \| |
+
+## `part_owner_older_body_start`
+
+Spec §12.3 · layout: byte offsets · size: 410 B
+
+Parsed by:
+- `crates/cadmpeg-codec-solidedge/src/body_records/older.rs`
+
+| Offset | Size | Field | Type | Endian | Src | Meaning |
+| -----: | ---: | ----- | ---- | ------ | --- | ------- |
+| 399 | 11 | `prefix` | `bytes[11]` | little | spec | The 11 bytes before it are `01 00 01` and eight zero bytes · value `[1, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0]` |
+
+Unstated regions:
+
+- `0..399` (399 B): Offsets count from the end of the entry table.
+
+## `part_owner_older_body_ones`
+
+Spec §12.3 · layout: byte offsets · size: 8 B
+
+Parsed by:
+- `crates/cadmpeg-codec-solidedge/src/body_records/older.rs`
+
+| Offset | Size | Field | Type | Endian | Src | Meaning |
+| -----: | ---: | ----- | ---- | ------ | --- | ------- |
+| 0 | 4 | `one` | `u32` | little | spec | two `u32` words of value 1 · value `1` |
+| 4 | 4 | `one_repeat` | `u32` | little | spec | two `u32` words of value 1 · value `1` |
+
+## `part_owner_function_end`
+
+Spec §12.3 · layout: byte offsets · size: 68 B
+
+Parsed by:
+- `crates/cadmpeg-codec-solidedge/src/body_records/older.rs`
+
+| Offset | Size | Field | Type | Endian | Src | Meaning |
+| -----: | ---: | ----- | ---- | ------ | --- | ------- |
+| 0 | 4 | `reference_count` | `u32` | little | spec | The first of these bytes hold the `u32` 2 · value `2` |
+
+Unstated regions:
+
+- `4..68` (64 B): The bytes after the count are not read.
 
 ## Not tabulated
 

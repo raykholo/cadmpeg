@@ -1638,6 +1638,9 @@ pub(crate) fn project<'a>(
         };
         let bodies = crate::body_records::design_bodies(&cluster, &types).unwrap_or_default();
         crate::body_targets::state(&listed, one_design_body, &bodies, ir, losses);
+        if one_design_body && crate::body_records::older::stores_no_record(&cluster, &types) {
+            crate::body_targets::unrecorded::state(&listed, ir, losses);
+        }
     }
     let pending = ir
         .design
