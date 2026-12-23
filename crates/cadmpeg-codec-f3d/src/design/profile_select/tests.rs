@@ -45,6 +45,7 @@ mod crossing_loops;
 mod duplicate_identities;
 mod fast_index_and_lpt;
 mod later_curve_boundary;
+mod loft_section_curve_pairs;
 mod loft_sketch_profile_binding;
 mod native_profile_picks;
 mod resolution_rules;
