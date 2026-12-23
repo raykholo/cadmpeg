@@ -22,6 +22,7 @@ use cadmpeg_ir::scalar::{NonNegativeLength, PositiveAngle, PositiveLength};
 use cadmpeg_ir::units::FinitePoint3;
 use cadmpeg_ir::units::{OrthonormalFrame3, UnitVector3};
 
+use crate::decode::uniqueness::UniqueById;
 use crate::layout::type24_first_coordinate_bounded_round as type24_round;
 use crate::layout::type24_segmented_first_coordinate_bounded_round as type24_seg;
 use crate::psb::{self, compact_int};
@@ -2831,11 +2832,14 @@ pub(crate) fn positional_frame_planes(
     parameters: &[SurfaceParameterRecord],
     rows: &[SurfaceRow],
 ) -> Vec<OutlinePlane> {
+    let unique_parameters = UniqueById::new(parameters, |record| record.surface_id);
+    let unique_rows = UniqueById::new(rows, |row| row.id);
     let mut result = Vec::new();
     for record in parameters {
         if record.boundary != SurfaceBodyBoundary::CompoundClose
-            || unique_surface_parameter(parameters, record.surface_id) != Some(record)
-            || unique_surface_row(rows, record.surface_id)
+            || unique_parameters.get(record.surface_id) != Some(record)
+            || unique_rows
+                .get(record.surface_id)
                 .is_none_or(|row| row.kind != SurfaceKind::Plane)
         {
             continue;
@@ -8679,7 +8683,10 @@ pub(crate) fn plane_local_system_reading(
     losses: &mut Vec<cadmpeg_ir::report::loss::LossNote>,
 ) -> Result<PlaneLocalSystemReading, CodecError> {
     let mut linkage_view = cadmpeg_core::decode::View::over_retained(body);
-    for close in 0..body.len() {
+    // `e1 f7` and a one- or two-byte reference end the body, so they start in
+    // its last four bytes. Callers try many body ends, so this must not cross
+    // the whole body.
+    for close in (0..body.len()).rev().take(4).rev() {
         if linkage_view.seek(close).is_none()
             || linkage_view.u8() != Some(0xe1)
             || linkage_view.u8() != Some(psb::token::ENTITY_REF)
@@ -8818,12 +8825,14 @@ pub(crate) fn plane_local_systems_for_rows_with_parameters_cached(
                 .map_or(payload.len(), |next| next.offset);
             (row, row_end)
         });
+    let unique_parameters = UniqueById::new(parameters, |record| record.surface_id);
     let mut systems = Vec::new();
     for (row, row_end) in headers {
         let Some(envelope_start) = positional_body_start(payload, row) else {
             continue;
         };
-        let parameter = unique_surface_parameter(parameters, row.id)
+        let parameter = unique_parameters
+            .get(row.id)
             .filter(|parameter| parameter.offset == row.offset);
         let parameter_close = parameter
             .filter(|parameter| parameter.boundary == SurfaceBodyBoundary::CompoundClose)
