@@ -742,6 +742,8 @@ pub(crate) enum F3dLossCode {
     FaceAppearanceUnread,
     /// Bodies do not state an appearance whose visual token their records store.
     BodyAppearanceUnread,
+    /// Model bodies whose body-presentation record is not read have no presentation.
+    BodyPresentationRecordUnread,
     /// Body-presentation records of a type version without a settled meaning are read as the others.
     BodyPresentationVersionAssumed,
     /// Bodies take their appearance from the record of another body that names them.
@@ -2118,6 +2120,7 @@ impl F3dLossCode {
             Self::FaceAppearanceUnresolved => "material.face-appearance-unresolved",
             Self::FaceAppearanceUnread => "material.face-appearance-unread",
             Self::BodyAppearanceUnread => "material.body-appearance-unread",
+            Self::BodyPresentationRecordUnread => "material.body-presentation-record-unread",
             Self::BodyPresentationVersionAssumed => "material.body-presentation-version-assumed",
             Self::BodyAppearanceOwnerAssumed => "material.body-appearance-owner-assumed",
             Self::ParameterExpressionUnbound => "parameter.expression-unbound",
@@ -3125,6 +3128,7 @@ impl F3dLossCode {
             | Self::FaceAppearanceUnresolved
             | Self::FaceAppearanceUnread
             | Self::BodyAppearanceUnread
+            | Self::BodyPresentationRecordUnread
             | Self::BodyPresentationVersionAssumed
             | Self::BodyAppearanceOwnerAssumed
             | Self::BodyOverridePrecedenceAssumed
@@ -4144,6 +4148,7 @@ impl F3dLossCode {
             | Self::FaceAppearanceUnresolved
             | Self::FaceAppearanceUnread
             | Self::BodyAppearanceUnread
+            | Self::BodyPresentationRecordUnread
             | Self::BodyPresentationVersionAssumed
             | Self::BodyAppearanceOwnerAssumed
             | Self::BodyOverridePrecedenceAssumed
@@ -4703,6 +4708,7 @@ mod tests {
                 "material.face-appearance-unresolved",
                 "material.face-appearance-unread",
                 "material.body-appearance-unread",
+                "material.body-presentation-record-unread",
                 "material.body-presentation-version-assumed",
                 "material.body-appearance-owner-assumed",
                 "parameter.expression-unbound",

@@ -313,3 +313,44 @@ fn an_appearance_from_the_record_of_another_body_charges_the_assumption() {
         assert_eq!(body_appearance(bytes).0, [visual]);
     }
 }
+
+const RECORD_UNREAD: &str = "material.body-presentation-record-unread";
+
+/// A record of a type version after the envelope version is not read for the
+/// name and physical material of its body. An earlier record that stores an
+/// appearance is read for it.
+#[test]
+fn a_body_record_of_a_later_type_version_charges_a_loss() {
+    for (version, unread) in [(18, 0), (19, 0), (20, 1)] {
+        let stated = MaterialAppearance {
+            names_body: true,
+            asset: true,
+            version,
+        };
+        let bytes = f3d_with_material_appearance(&synthetic_geometry_smbh(), stated);
+        assert_eq!(
+            count_losses(&decode(bytes), RECORD_UNREAD),
+            unread,
+            "version {version}"
+        );
+    }
+}
+
+/// An envelope without a physical-material token is not read. The body keeps
+/// the appearance of the record and states no physical material.
+#[test]
+fn an_unread_material_envelope_of_a_model_body_charges_a_loss() {
+    for (token, unread) in [("PrismMaterial-018", 0), ("UnknownToken-0018", 1)] {
+        let bytes = f3d_with_body_libraries(
+            &synthetic_geometry_smbh(),
+            (PHYSICAL_MATERIAL_LIBRARY_ID, token),
+            APPEARANCE_LIBRARY_ID,
+        );
+        let result = decode(bytes.clone());
+        assert_eq!(count_losses(&result, RECORD_UNREAD), unread, "{token}");
+        if unread == 1 {
+            assert!(result.ir().model.mass_properties.is_empty());
+        }
+        assert_eq!(body_appearance(bytes).0, [BODY_VISUAL], "{token}");
+    }
+}
