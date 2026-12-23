@@ -375,18 +375,18 @@ fn circle_section(radius: f64) -> FeatureDefinition {
     let mut section = definition(7, Vec::new());
     let circle = SegmentRow::Circle(FeatureCircleSegment {
         center_id: 0,
-        construction: false,
         radius_ref: 0,
         external_id: 11,
         offset: 0,
+        construction: false,
     });
     section.segments = Some(FeatureSegmentTable {
         declared_count: 1,
         has_elided_prototype: false,
-        positional: false,
         entity_ref: None,
         rows: [circle].into_iter().collect(),
         offset: 0,
+        positional: false,
     });
     section.saved_section = Some(FeatureSavedSection {
         entities: vec![FeatureSavedEntity::Circle(FeatureSavedCircle {

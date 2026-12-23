@@ -54,6 +54,16 @@ pub(in crate::decode) fn scale_positive_length(
     Ok(())
 }
 
+pub(in crate::decode) fn scale_nonnegative_length(
+    length: &mut cadmpeg_ir::scalar::NonNegativeLength,
+    scale: PositiveReal,
+) -> Result<(), CodecError> {
+    *length = cadmpeg_ir::scalar::NonNegativeLength::new(length.get() * scale.get()).ok_or_else(
+        || CodecError::malformed("Creo scaled length must be nonnegative and finite"),
+    )?;
+    Ok(())
+}
+
 pub(in crate::decode) fn scale_nonzero_length(
     length: &mut cadmpeg_ir::scalar::NonZeroLength,
     scale: PositiveReal,

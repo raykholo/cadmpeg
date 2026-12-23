@@ -246,6 +246,24 @@ fn a_row_does_not_end_at_bytes_that_only_look_like_an_unlisted_row_head() {
 }
 
 #[test]
+fn the_close_of_a_row_is_not_the_head_of_a_listed_feature() {
+    // `01 f6 00 e1 00 e3` closes row 7. Its identifier 1 is also a listed
+    // feature, and the schema prefix after it is that of the next row, listed
+    // (9) or not (8).
+    for next in [9, 8] {
+        let payload = row_then(&[
+            1, 0xf6, 0x00, 0xe1, 0x00, 0xe3, next, 0x90, 0x01, 0xe3, 0xf6, 0x83, 0x94, 0xe1, 0xbb,
+        ]);
+
+        let decoded = rows(&payload, &BTreeSet::from([1, 7, 9]), 0);
+
+        assert!(decoded.iter().all(|row| row.feature_id != 1), "{decoded:?}");
+        assert_eq!(decoded[0].feature_id, 7);
+        assert_eq!(*decoded[0].body, payload[1..16]);
+    }
+}
+
+#[test]
 fn class_913_round_replay_scalars_use_bounded_short_form_lane() {
     const EPS_ROUND_REPLAY_TEST: f64 = 1e-12;
     let mut body = vec![0x29, 0xdf, 0xff];
@@ -445,6 +463,23 @@ fn choice_fields_ignore_overlapping_headers() {
     assert_eq!(fields.len(), 1);
     assert_eq!(fields[0].offset, 101);
     assert_eq!(fields[0].name, "");
+}
+
+#[test]
+fn choice_field_names_end_at_their_first_non_graphic_byte() {
+    let choices = [FeatureChoice {
+        feature_id: 7,
+        label: "choice".into(),
+        type_byte: None,
+        payload: b"\xe0\x01a b\0\xe0\x02cd\0\x05\xe0\x03ef".to_vec(),
+        payload_offset: 100,
+        offset: 90,
+    }];
+
+    let fields = choice_fields(&choices);
+    assert_eq!(fields.len(), 1);
+    assert_eq!(fields[0].name, "cd");
+    assert_eq!(fields[0].offset, 106);
 }
 
 #[test]
@@ -1247,4 +1282,40 @@ fn schema_prefix_does_not_widen_unclassified_schema_admission() {
     let mut payload = extended_schema_prefix_row();
     payload[17..19].copy_from_slice(&[0x84, 0xd0]);
     assert!(rows(&payload, &BTreeSet::from([9877]), 0).is_empty());
+}
+
+fn hole_row(form: u8, choices: &[u8]) -> FeatureRow {
+    // e3 f6, class 911, e1, the form, then the parameter choices.
+    let mut body = vec![0xe3, 0xf6, 0x83, 0x8f, 0xe1, form, 0x00];
+    body.extend_from_slice(&[0x83, 0xdf, 0xf6, 0xe3]);
+    body.extend_from_slice(choices);
+    FeatureRow {
+        feature_id: 7,
+        root_schema_class: Some(crate::feature::schema::SchemaClass::Hole),
+        stream_offset: 0,
+        body: body.try_into().expect("row body"),
+        body_offset: 1,
+        offset: 0,
+    }
+}
+
+#[test]
+fn a_straight_hole_row_states_the_through_all_depth() {
+    let through = hole_row(1, &[0x00, 0xd0, 0x10, 0x00, 0x00]);
+    assert!(super::hole_through_all(std::slice::from_ref(&through), 7));
+    assert!(!super::hole_through_all(std::slice::from_ref(&through), 8));
+}
+
+#[test]
+fn a_hole_depth_is_not_through_all_without_the_exact_choice_of_every_row() {
+    let through = hole_row(1, &[0x00, 0xd0, 0x10, 0x00, 0x00]);
+    for other in [
+        hole_row(1, &[0x00, 0xc4, 0x10, 0x00, 0x00]),
+        hole_row(2, &[0x00, 0xd0, 0x10, 0x00, 0x00]),
+        hole_row(1, &[0x00, 0xd0, 0x10]),
+    ] {
+        assert!(!super::hole_through_all(std::slice::from_ref(&other), 7));
+        assert!(!super::hole_through_all(&[through.clone(), other], 7));
+    }
+    assert!(!super::hole_through_all(&[], 7));
 }

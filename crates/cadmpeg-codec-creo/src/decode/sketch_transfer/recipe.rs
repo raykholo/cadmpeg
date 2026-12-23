@@ -275,7 +275,7 @@ pub(in super::super) fn feature_schema_class(
     scan: &ContainerScan,
     feature_id: u32,
 ) -> Option<SchemaClass> {
-    resolved_feature_schema_class_from_classes(
+    let class = resolved_feature_schema_class_from_classes(
         &scan.features.operations,
         scan.features
             .rows
@@ -298,6 +298,21 @@ pub(in super::super) fn feature_schema_class(
             .iter()
             .any(|round| round.feature_id == feature_id)
             .then_some(SchemaClass::Round)
+    });
+    current_class(&scan.features.replaced_types, feature_id, class)
+}
+
+/// `class`, unless the audit trail shows that it is the class of an older
+/// feature of the same identifier.
+fn current_class(
+    replaced_types: &BTreeMap<u32, u32>,
+    feature_id: u32,
+    class: Option<SchemaClass>,
+) -> Option<SchemaClass> {
+    class.filter(|class| {
+        replaced_types
+            .get(&feature_id)
+            .is_none_or(|&latest| class.code() == latest)
     })
 }
 
@@ -310,6 +325,7 @@ pub(in super::super) struct FeatureSchemaClasses<'a> {
     /// `None` marks a feature whose rows state two different classes.
     row_classes: BTreeMap<u32, Option<SchemaClass>>,
     legacy_rounds: BTreeSet<u32>,
+    replaced_types: &'a BTreeMap<u32, u32>,
 }
 
 impl<'a> FeatureSchemaClasses<'a> {
@@ -346,6 +362,7 @@ impl<'a> FeatureSchemaClasses<'a> {
                 .iter()
                 .map(|round| round.feature_id)
                 .collect(),
+            replaced_types: &scan.features.replaced_types,
         }
     }
 
@@ -362,11 +379,12 @@ impl<'a> FeatureSchemaClasses<'a> {
         if material_schema_disagreement(operation_class, row_class) {
             return None;
         }
-        operation_class.or_else(|| row_class.class()).or_else(|| {
+        let class = operation_class.or_else(|| row_class.class()).or_else(|| {
             self.legacy_rounds
                 .contains(&feature_id)
                 .then_some(SchemaClass::Round)
-        })
+        });
+        current_class(self.replaced_types, feature_id, class)
     }
 }
 

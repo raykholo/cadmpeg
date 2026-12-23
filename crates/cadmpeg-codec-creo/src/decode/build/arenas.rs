@@ -159,6 +159,11 @@ pub(super) fn emit_geometry_arenas(
         ));
     }
     let surface_rows = first_surface_rows(surface_rows, losses);
+    for feature_id in &scan.features.deleted_feature_ids {
+        losses.push(crate::loss::CreoLossCode::FeatureDeletedRecordOmitted.note(format!(
+            "feature {feature_id} is deleted by the model status audit trail and no current-model record names it; its operation is not stated"
+        )));
+    }
     let nonvisible_surface_rows = first_surface_rows(
         surface_row_records(scan, &scan.surfaces.nonvisible_rows, "novisgeom"),
         losses,

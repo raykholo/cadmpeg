@@ -12,7 +12,8 @@ use crate::coverage as key;
 use super::super::feature_history::round::replayed_torus_minor_radius;
 use super::super::feature_record::FeatureRecord;
 use super::super::operation::{
-    Effect, FillBoundary, Helix, HelixAxis, HoleForm, HolePlacement, Operand, Operation, Profile,
+    Effect, FillBoundary, Helix, HelixAxis, HoleDepth, HoleForm, HolePlacement, Operand, Operation,
+    Profile,
 };
 
 /// The measures of [`Tally`]. A report states each of them, also where no
@@ -307,7 +308,7 @@ fn tally_feature(tally: &mut Tally, scan: &ContainerScan, record: &FeatureRecord
                 ),
                 (
                     key::TRANSFERRED_INCOMPLETE_HOLE_TERMINATION_FEATURE_COUNT,
-                    hole.depth.is_none(),
+                    hole.depth == HoleDepth::Unread,
                 ),
             ],
         ),

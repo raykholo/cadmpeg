@@ -10,6 +10,7 @@ use cadmpeg_core::CodecError;
 use crate::psb;
 use crate::scalar;
 
+use super::dimensions::{ModelDimension, ANGULAR_DIMENSION_TYPE};
 use super::entity::{
     generated_class_200_source_entity_ids, sketch_curve_sources, FeatureEntityTable,
 };
@@ -18,6 +19,7 @@ use super::operations::{CurveChainReference, FeatureOperation, CURVE_CHAIN_REFER
 use super::rows::{
     unanimous_form, FeatureGeometryTable, FeatureRow, BLEND_FORM, TRAJECTORY_SWEEP_FORM,
 };
+use super::schema::SchemaClass;
 use super::segment_rows::{SegmentRow, SegmentRows};
 
 const EPS_PARAMETER_AGREEMENT: f64 = 1.0e-9;
@@ -1480,6 +1482,43 @@ impl FeatureDefinition {
         let name = self.body.get(start..)?;
         let length = name.iter().position(|&byte| byte == 0)?;
         name.get(..length).filter(|name| !name.is_empty())
+    }
+
+    /// The `dim_id_tab` of a positional `gsec3d_ptr` record: the array after
+    /// the close of its complete order table. The section placement record can
+    /// be absent.
+    pub(crate) fn positional_dimension_ids(&self) -> Option<Vec<u32>> {
+        let table = self.order_table.as_ref()?;
+        (table.has_prototype && table.is_complete()).then_some(())?;
+        let last = table.rows.last()?;
+        let mut cursor = last.offset.checked_sub(self.offset)?;
+        for stored in [last.external_id, last.internal_id, last.bitmask] {
+            (next_segment_int(&self.body, &mut cursor) == Some(stored)).then_some(())?;
+        }
+        let mut view = View::over_retained(&self.body).child(cursor, self.body.len())?;
+        if view.unread().first() == Some(&0xf6) {
+            view.skip(1)?;
+        }
+        matches!(view.u8()?, 0xf2 | 0xf3).then_some(())?;
+        (view.u8()? == psb::token::ENTITY_REF).then_some(())?;
+        let (_, after_class) = psb::reference_id(&self.body, view.position()).ok()?;
+        view.seek(after_class)?;
+        // `order_rg_united`, which some releases store before the array.
+        if view.unread().first() == Some(&0x00) {
+            view.skip(1)?;
+        }
+        (view.u8()? == psb::token::ARRAY_OPEN).then_some(())?;
+        let (declared, after_count) = psb::compact_int(&self.body, view.position());
+        view.seek(after_count)?;
+        let count = view.counted(u64::from(declared), 1)?.get();
+        cursor = view.position();
+        let mut listed = Vec::new();
+        for _ in 0..count {
+            listed.push(next_segment_int(&self.body, &mut cursor)?);
+        }
+        // The first `attrs` element ends the array.
+        (self.body.get(cursor) == Some(&0xeb)).then_some(())?;
+        Some(listed)
     }
 
     pub(crate) fn body_position(
@@ -8233,6 +8272,66 @@ pub(crate) fn bind_definition_owners(
     definitions
 }
 
+/// Give a sketch feature the section that draws its referenced curves. A
+/// reference list names the sketch and its curves, and the sketch's entity
+/// table names the section entity of each curve. The section is the one with
+/// that name and those entities. It replaces an owner read from a datum that
+/// the sketch holds.
+pub(crate) fn bind_curve_chain_owners(
+    mut definitions: Vec<FeatureDefinition>,
+    chains: &[CurveChainReference],
+    entity_tables: &[FeatureEntityTable],
+) -> Vec<FeatureDefinition> {
+    let mut assigned = BTreeSet::new();
+    for chain in chains
+        .iter()
+        .filter(|chain| chain.reference_type == CURVE_CHAIN_REFERENCE)
+    {
+        let Some(sources) =
+            sketch_curve_sources(entity_tables, chain.feature_id, &chain.member_ids)
+        else {
+            continue;
+        };
+        if definitions
+            .iter()
+            .any(|definition| definition.identity.owner_feature_id() == Some(chain.feature_id))
+        {
+            continue;
+        }
+        let mut matches = definitions
+            .iter_mut()
+            .enumerate()
+            .filter(|(_, definition)| {
+                definition.section_name() == Some(chain.name_bytes.as_slice())
+                    && definition.segments.as_ref().is_some_and(|segments| {
+                        sources
+                            .iter()
+                            .all(|&source| segments.unique_segment(source).is_some())
+                    })
+            });
+        let (Some((index, definition)), None) = (matches.next(), matches.next()) else {
+            continue;
+        };
+        // Another owner stands unless it is an entity of the sketch feature,
+        // such as the datum plane that the sketch holds.
+        let held = definition.identity.owner_feature_id().is_none_or(|owner| {
+            entity_tables
+                .iter()
+                .filter(|table| table.feature_id == chain.feature_id)
+                .flat_map(|table| &table.entries)
+                .any(|entry| entry.entity_id == owner)
+        });
+        if !held || !assigned.insert(index) {
+            continue;
+        }
+        definition.identity = DefinitionIdentity::Parsed {
+            schema_id: definition.identity.schema_id(),
+            owner_feature_id: Some(chain.feature_id),
+        };
+    }
+    definitions
+}
+
 /// Drop the owner that a `feat_id / ref_model_info` record states when the
 /// datum tables contradict it: the section's sketch plane is a datum of other
 /// features only, while a datum of the stated feature is the sketch plane of
@@ -8315,66 +8414,6 @@ pub(crate) fn release_contradicted_label_owners(
         }
     }
     (definitions, released)
-}
-
-/// Give a sketch feature the section that draws its referenced curves. A
-/// reference list names the sketch and its curves, and the sketch's entity
-/// table names the section entity of each curve. The section is the one with
-/// that name and those entities. It replaces an owner read from a datum that
-/// the sketch holds.
-pub(crate) fn bind_curve_chain_owners(
-    mut definitions: Vec<FeatureDefinition>,
-    chains: &[CurveChainReference],
-    entity_tables: &[FeatureEntityTable],
-) -> Vec<FeatureDefinition> {
-    let mut assigned = BTreeSet::new();
-    for chain in chains
-        .iter()
-        .filter(|chain| chain.reference_type == CURVE_CHAIN_REFERENCE)
-    {
-        let Some(sources) =
-            sketch_curve_sources(entity_tables, chain.feature_id, &chain.member_ids)
-        else {
-            continue;
-        };
-        if definitions
-            .iter()
-            .any(|definition| definition.identity.owner_feature_id() == Some(chain.feature_id))
-        {
-            continue;
-        }
-        let mut matches = definitions
-            .iter_mut()
-            .enumerate()
-            .filter(|(_, definition)| {
-                definition.section_name() == Some(chain.name_bytes.as_slice())
-                    && definition.segments.as_ref().is_some_and(|segments| {
-                        sources
-                            .iter()
-                            .all(|&source| segments.unique_segment(source).is_some())
-                    })
-            });
-        let (Some((index, definition)), None) = (matches.next(), matches.next()) else {
-            continue;
-        };
-        // Another owner stands unless it is an entity of the sketch feature,
-        // such as the datum plane that the sketch holds.
-        let held = definition.identity.owner_feature_id().is_none_or(|owner| {
-            entity_tables
-                .iter()
-                .filter(|table| table.feature_id == chain.feature_id)
-                .flat_map(|table| &table.entries)
-                .any(|entry| entry.entity_id == owner)
-        });
-        if !held || !assigned.insert(index) {
-            continue;
-        }
-        definition.identity = DefinitionIdentity::Parsed {
-            schema_id: definition.identity.schema_id(),
-            owner_feature_id: Some(chain.feature_id),
-        };
-    }
-    definitions
 }
 
 /// Bind instantiated saved sections through the exact set of trimmed section
@@ -8581,6 +8620,91 @@ fn is_on_internal_sketch_datum(definition: &FeatureDefinition, owner: u32) -> bo
     owner
         .checked_add(2)
         .is_some_and(|datum| plane == Some(datum))
+}
+
+/// Bind each unowned hole section to the feature whose `dim_array` elements
+/// its `dim_id_tab` lists. The elements must be of one unclaimed feature and
+/// hold the values of the section's dimension rows, and one section only may
+/// list that feature.
+pub(crate) fn bind_listed_dimension_owners(
+    mut definitions: Vec<FeatureDefinition>,
+    model_dimensions: &[(u32, ModelDimension)],
+    claimed_owner_ids: &BTreeSet<u32>,
+) -> Vec<FeatureDefinition> {
+    let mut claimed = claimed_owner_ids.clone();
+    claimed.extend(
+        definitions
+            .iter()
+            .filter_map(|definition| definition.identity.owner_feature_id()),
+    );
+    let owners = definitions
+        .iter()
+        .map(|definition| {
+            let hole = definition.identity.schema_id().map(NonZeroU32::get)
+                == Some(SchemaClass::Hole.code());
+            (hole && definition.identity.owner_feature_id().is_none()).then_some(())?;
+            listed_dimension_owner(definition, model_dimensions)
+                .filter(|owner| !claimed.contains(owner))
+        })
+        .collect::<Vec<_>>();
+    let mut uses = BTreeMap::new();
+    for owner in owners.iter().flatten() {
+        *uses.entry(*owner).or_insert(0usize) += 1;
+    }
+    for (definition, owner) in definitions.iter_mut().zip(owners) {
+        if let Some(owner_feature_id) = owner.filter(|owner| uses.get(owner) == Some(&1)) {
+            definition.identity = DefinitionIdentity::BoundOwner {
+                schema_id: definition.identity.schema_id(),
+                owner_feature_id,
+            };
+        }
+    }
+    definitions
+}
+
+fn listed_dimension_owner(
+    definition: &FeatureDefinition,
+    model_dimensions: &[(u32, ModelDimension)],
+) -> Option<u32> {
+    let listed = definition.positional_dimension_ids()?;
+    let table = definition.dimensions.as_ref()?;
+    (usize::try_from(table.declared_count).ok() == Some(table.rows.len())
+        && listed.len() == table.rows.len())
+    .then_some(())?;
+    let mut owner = None;
+    for (ordinal, (id, row)) in listed.iter().zip(&table.rows).enumerate() {
+        (usize::try_from(row.external_id).ok() == Some(ordinal)).then_some(())?;
+        let mut elements = model_dimensions.iter().filter(|(slot, _)| slot == id);
+        let (Some((_, element)), None) = (elements.next(), elements.next()) else {
+            return None;
+        };
+        states_dimension_row(element, row).then_some(())?;
+        let feature = element.feature_id?;
+        (*owner.get_or_insert(feature) == feature).then_some(())?;
+    }
+    owner
+}
+
+/// Whether a `dim_array` element holds the magnitude of a section dimension
+/// row: an angle in degrees, a length, or the diameter of a stored radius.
+fn states_dimension_row(element: &ModelDimension, row: &FeatureDimension) -> bool {
+    let (Some(element_value), Some(row_value)) = (element.value, row.value.resolved()) else {
+        return false;
+    };
+    let agrees = |expected: f64| {
+        let scale = element_value.abs().max(expected.abs()).max(1.0);
+        (element_value.abs() - expected.abs()).abs() <= EPS_PARAMETER_AGREEMENT * scale
+    };
+    match (
+        row.unit(),
+        element.dim_type == ANGULAR_DIMENSION_TYPE,
+        row.dimension_type,
+    ) {
+        (DimensionUnit::Radians, true, _) => agrees(row_value.to_degrees()),
+        (DimensionUnit::Millimeters, false, 2) => agrees(row_value) || agrees(2.0 * row_value),
+        (DimensionUnit::Millimeters, false, _) => agrees(row_value),
+        _ => false,
+    }
 }
 
 fn unique_trimmed_external_ids(definition: &FeatureDefinition) -> &[u32] {

@@ -11,16 +11,19 @@ use cadmpeg_core::CodecError;
 use cadmpeg_ir::design::construction::{FrameValue, PlaneValue};
 use cadmpeg_ir::design::ids::FeatureId;
 use cadmpeg_ir::design::ids::{SketchEntityId, SketchId};
+use cadmpeg_ir::design::ops::sheet_metal::{HeightDatum, NormalSide};
 use cadmpeg_ir::ids::{EdgeId, FaceId};
 use cadmpeg_ir::math::{Point3, Vector3};
 use cadmpeg_ir::scalar::{
-    Angle, InteriorAngle, Length, NonZeroLength, PositiveAngle, PositiveLength, PositiveReal,
+    Angle, InteriorAngle, Length, NonNegativeLength, NonZeroLength, PositiveAngle, PositiveLength,
+    PositiveReal,
 };
 use cadmpeg_ir::units::{FinitePoint3, NonzeroVector3};
 use cadmpeg_ir::units::{Tolerances, UnitVector3};
 
 use super::build::units::{
-    scale_finite_point3, scale_length, scale_nonzero_length, scale_positive_length,
+    scale_finite_point3, scale_length, scale_nonnegative_length, scale_nonzero_length,
+    scale_positive_length,
 };
 
 /// The section a sweep consumes.
@@ -247,6 +250,20 @@ pub(super) enum HolePlacement {
     },
 }
 
+/// How far a hole goes.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub(super) enum HoleDepth {
+    Unread,
+    /// The depth that the dimension table of the hole states.
+    Stored(NonZeroLength),
+    /// A depth measured on the geometry of the hole.
+    Computed(NonZeroLength),
+    /// A dimension table row that the section relations select as the length.
+    SectionLength(NonZeroLength),
+    /// The feature row selects the through-all depth.
+    ThroughAll,
+}
+
 #[derive(Debug, Clone, PartialEq)]
 pub(super) struct Hole {
     /// The face the hole enters.
@@ -257,7 +274,7 @@ pub(super) struct Hole {
     pub(super) direction_from_axis: bool,
     pub(super) form: HoleForm,
     pub(super) diameter: Option<PositiveLength>,
-    pub(super) depth: Option<NonZeroLength>,
+    pub(super) depth: HoleDepth,
     pub(super) flat_bottom: bool,
 }
 
@@ -274,6 +291,18 @@ pub(super) struct Chamfer {
     /// The distance is the feature's only dimension row, not a generated
     /// surface measurement.
     pub(super) distance_from_dimension: bool,
+    /// The two values that the dimension rows of the feature store.
+    pub(super) pair: Option<ChamferPair>,
+}
+
+/// The two stored values of a chamfer, in the order of their dimension rows.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub(super) enum ChamferPair {
+    Distances([PositiveLength; 2]),
+    DistanceAngle {
+        distance: PositiveLength,
+        angle: InteriorAngle,
+    },
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -396,6 +425,34 @@ pub(super) enum TreeNode {
     SurfaceBodies,
 }
 
+/// The part of its attached edge that a flange wall spans.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub(super) enum FlangeSpan {
+    Full,
+    /// The wall starts `first` from the end that `direction` leaves and stops
+    /// `second` before the end that it reaches.
+    Setbacks {
+        first: NonNegativeLength,
+        second: NonNegativeLength,
+        direction: UnitVector3,
+    },
+}
+
+/// The sizes of the corner between two walls of one flange.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub(super) struct FlangeCorner {
+    /// The distance between the inner edges of the two wall ends.
+    pub(super) gap: PositiveLength,
+    pub(super) relief: Option<FlangeCornerRelief>,
+}
+
+/// The relief at the crossing of the inner bend tangent lines of a corner.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub(super) enum FlangeCornerRelief {
+    Round { diameter: PositiveLength },
+    Square { width: PositiveLength },
+}
+
 /// The operation of a feature.
 #[derive(Debug, Clone, PartialEq)]
 pub(super) enum Operation {
@@ -436,9 +493,19 @@ pub(super) enum Operation {
     Wall {
         profile: Profile,
         thickness: Option<NonZeroLength>,
+        /// The side of the section normal that holds the material.
+        side: Option<NormalSide>,
     },
     Flange {
         angle: Option<Angle>,
+        /// The wall height with the sharp corner it is measured from.
+        height: Option<(PositiveLength, HeightDatum)>,
+        /// The inside bend radius.
+        radius: Option<PositiveLength>,
+        /// The part of the attached edge that the wall spans.
+        width: Option<FlangeSpan>,
+        /// The sizes of the corner between two walls of the flange.
+        corner: Option<FlangeCorner>,
     },
     BoundaryBlend,
     /// The curves where two sets of surfaces meet.
@@ -505,6 +572,32 @@ impl Operation {
                     scale_nonzero_length(thickness, scale)?;
                 }
             }
+            Self::Flange {
+                height,
+                radius,
+                width,
+                corner,
+                ..
+            } => {
+                let height = height.as_mut().map(|(value, _)| value);
+                for length in height.into_iter().chain(radius) {
+                    scale_positive_length(length, scale)?;
+                }
+                if let Some(FlangeSpan::Setbacks { first, second, .. }) = width {
+                    scale_nonnegative_length(first, scale)?;
+                    scale_nonnegative_length(second, scale)?;
+                }
+                if let Some(FlangeCorner { gap, relief }) = corner {
+                    scale_positive_length(gap, scale)?;
+                    if let Some(
+                        FlangeCornerRelief::Round { diameter: size }
+                        | FlangeCornerRelief::Square { width: size },
+                    ) = relief
+                    {
+                        scale_positive_length(size, scale)?;
+                    }
+                }
+            }
             Self::Revolve(revolve) => {
                 if let Some(axis) = &mut revolve.axis {
                     scale_finite_point3(&mut axis.origin, scale)?;
@@ -527,16 +620,15 @@ impl Operation {
                 if let Some(diameter) = &mut hole.diameter {
                     scale_positive_length(diameter, scale)?;
                 }
-                if let Some(depth) = &mut hole.depth {
+                if let HoleDepth::Stored(depth)
+                | HoleDepth::Computed(depth)
+                | HoleDepth::SectionLength(depth) = &mut hole.depth
+                {
                     scale_nonzero_length(depth, scale)?;
                 }
             }
             Self::Round(Round {
                 radius: Some(length),
-                ..
-            })
-            | Self::Chamfer(Chamfer {
-                distance: Some(length),
                 ..
             })
             | Self::Shell {
@@ -547,6 +639,18 @@ impl Operation {
                 offset: Some((length, _)),
                 ..
             }) => scale_positive_length(length, scale)?,
+            Self::Chamfer(chamfer) => {
+                let pair: &mut [PositiveLength] = match &mut chamfer.pair {
+                    None => &mut [],
+                    Some(ChamferPair::Distances(distances)) => distances,
+                    Some(ChamferPair::DistanceAngle { distance, .. }) => {
+                        std::slice::from_mut(distance)
+                    }
+                };
+                for length in chamfer.distance.iter_mut().chain(pair) {
+                    scale_positive_length(length, scale)?;
+                }
+            }
             Self::Helix(helix) => match &mut helix.axis {
                 HelixAxis::Placed {
                     origin,
@@ -570,13 +674,11 @@ impl Operation {
             | Self::CoordinateSystem(None)
             | Self::StoredGeometry
             | Self::Round(_)
-            | Self::Chamfer(_)
             | Self::Draft { .. }
             | Self::Thicken(_)
             | Self::Shell { .. }
             | Self::Merge { .. }
             | Self::Fill(_)
-            | Self::Flange { .. }
             | Self::BoundaryBlend
             | Self::Intersect
             | Self::Mirror

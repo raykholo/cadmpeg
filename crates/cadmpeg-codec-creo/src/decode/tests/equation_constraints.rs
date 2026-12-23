@@ -134,9 +134,17 @@ fn equation_function_ten_transfers_axis_alignment_and_solves_missing_ordinate() 
     );
 
     // Two line ends store point 1, so they are one point.
-    let line = |external_id, points| crate::feature::definitions::FeatureSegment {
-        kind: crate::feature::definitions::FeatureSegmentKind::Line(points),
-        ..point(external_id, 0)
+    let line = |external_id, points| {
+        indexed_segment(
+            crate::feature::definitions::FeatureSegmentKind::Line(points),
+            external_id,
+        )
+    };
+    let point = |external_id, point_id| {
+        indexed_segment(
+            crate::feature::definitions::FeatureSegmentKind::Point(point_id),
+            external_id,
+        )
     };
     let mut shared = definition.clone();
     shared.segments.as_mut().expect("segments").rows = [
@@ -1002,10 +1010,10 @@ fn equation_function_three_emits_parameterized_coordinate_distance() {
                 vertical_horizontal: None,
                 radius_ref: None,
                 radius2_ref: None,
-                construction: false,
                 external_id,
                 body: Vec::new(),
                 offset: 20,
+                construction: false,
             },
         )
     };

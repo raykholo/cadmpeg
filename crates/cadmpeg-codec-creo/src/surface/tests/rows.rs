@@ -1,5 +1,8 @@
 // SPDX-License-Identifier: Apache-2.0
 
+mod cross_sections;
+mod unoriented_slots;
+
 use super::assert_field;
 use super::cross_section_parameter_records;
 use super::named_prototype_records;
@@ -1052,7 +1055,12 @@ fn counted_parameters_expand_compact_zero_runs() {
     let body = [0xe4, 0xe5, 0x0f, 0xe6];
 
     assert_eq!(
-        counted_parameter_scalar_slots(&body, 7, &scalar::ScalarCache::default()),
+        counted_parameter_scalar_slots(
+            &body,
+            7,
+            &scalar::ScalarCache::default(),
+            &mut ScalarBodyRefusal::default()
+        ),
         Some(vec![
             (Some(1.0), vec![0xe4]),
             (Some(0.0), vec![0xe5]),
@@ -1066,10 +1074,33 @@ fn counted_parameters_expand_compact_zero_runs() {
 }
 
 #[test]
+fn counted_parameters_refuse_a_walk_past_the_step_limit() {
+    let limit = crate::surface::MAX_COUNTED_PARAMETER_PARSE_STEPS;
+    let cache = scalar::ScalarCache::default();
+    let body = vec![0xe4; limit + 1];
+    let mut refusal = ScalarBodyRefusal::default();
+
+    assert!(counted_parameter_scalar_slots(&body[..limit], limit, &cache, &mut refusal).is_some());
+    assert_eq!(refusal.reason(), None);
+    assert_eq!(
+        counted_parameter_scalar_slots(&body, limit + 1, &cache, &mut refusal),
+        None
+    );
+    assert!(refusal
+        .reason()
+        .is_some_and(|reason| reason.contains("parse steps")));
+}
+
+#[test]
 fn counted_parameter_decodes_one_unit_token() {
     let body = [0xe4];
     assert_eq!(
-        counted_parameter_scalar_slots(&body, 1, &scalar::ScalarCache::default()),
+        counted_parameter_scalar_slots(
+            &body,
+            1,
+            &scalar::ScalarCache::default(),
+            &mut ScalarBodyRefusal::default()
+        ),
         Some(vec![(Some(1.0), vec![0xe4])])
     );
 }
@@ -1078,7 +1109,12 @@ fn counted_parameter_decodes_one_unit_token() {
 fn counted_parameter_zero_run_fills_the_following_slot() {
     let body = [0xe5];
     assert_eq!(
-        counted_parameter_scalar_slots(&body, 2, &scalar::ScalarCache::default()),
+        counted_parameter_scalar_slots(
+            &body,
+            2,
+            &scalar::ScalarCache::default(),
+            &mut ScalarBodyRefusal::default()
+        ),
         Some(vec![(Some(0.0), vec![0xe5]), (Some(0.0), vec![])])
     );
 }
@@ -1087,7 +1123,12 @@ fn counted_parameter_zero_run_fills_the_following_slot() {
 fn counted_parameter_decodes_unit_then_zero_tokens() {
     let body = [0xe4, 0x18];
     assert_eq!(
-        counted_parameter_scalar_slots(&body, 2, &scalar::ScalarCache::default()),
+        counted_parameter_scalar_slots(
+            &body,
+            2,
+            &scalar::ScalarCache::default(),
+            &mut ScalarBodyRefusal::default()
+        ),
         Some(vec![(Some(1.0), vec![0xe4]), (Some(0.0), vec![0x18])])
     );
 }
@@ -1097,11 +1138,16 @@ fn counted_parameters_use_the_exact_extent_to_select_cache_or_zero() {
     let cache = scalar::ScalarCache::from_section(&[0x46, 0, 0, 0, 0, 0, 0, 0]);
 
     assert_eq!(
-        counted_parameter_scalar_slots(&[0x18, 0x00], 1, &cache),
+        counted_parameter_scalar_slots(&[0x18, 0x00], 1, &cache, &mut ScalarBodyRefusal::default()),
         Some(vec![(Some(2.0), vec![0x18, 0x00])])
     );
     assert_eq!(
-        counted_parameter_scalar_slots(&[0x18, 0, 1, 2, 3, 4, 5, 6], 2, &cache),
+        counted_parameter_scalar_slots(
+            &[0x18, 0, 1, 2, 3, 4, 5, 6],
+            2,
+            &cache,
+            &mut ScalarBodyRefusal::default()
+        ),
         Some(vec![
             (Some(0.0), vec![0x18]),
             (
@@ -1117,7 +1163,10 @@ fn counted_parameters_reject_multiple_complete_tokenizations() {
     let cache = scalar::ScalarCache::from_section(&[0x46, 0, 0, 0, 0, 0, 0, 0]);
     let body = [0x18, 0, 0xe5, 0x29, 0x18, 4, 0x29, 5, 0xe6];
 
-    assert_eq!(counted_parameter_scalar_slots(&body, 5, &cache), None);
+    assert_eq!(
+        counted_parameter_scalar_slots(&body, 5, &cache, &mut ScalarBodyRefusal::default()),
+        None
+    );
 }
 
 #[test]
@@ -1125,11 +1174,21 @@ fn counted_parameters_require_exact_zero_run_cardinality() {
     let body = [0xe4, 0xe5, 0x0f, 0xe6];
 
     assert_eq!(
-        counted_parameter_scalar_slots(&body, 6, &scalar::ScalarCache::default()),
+        counted_parameter_scalar_slots(
+            &body,
+            6,
+            &scalar::ScalarCache::default(),
+            &mut ScalarBodyRefusal::default()
+        ),
         None
     );
     assert_eq!(
-        counted_parameter_scalar_slots(&body, 8, &scalar::ScalarCache::default()),
+        counted_parameter_scalar_slots(
+            &body,
+            8,
+            &scalar::ScalarCache::default(),
+            &mut ScalarBodyRefusal::default()
+        ),
         None
     );
 }
@@ -1500,11 +1559,12 @@ fn a_spline_scalar_body_that_is_not_exactly_its_declared_slots_is_refused() {
 
 #[test]
 fn terminal_six_scalar_frame_does_not_select_a_plane_production() {
-    let coordinates = [2.0_f64, 3.0, 4.0, 2.0, 5.0, 6.0];
+    // In a model plane row, lead `46` is the negative `c0` image.
+    let coordinates = [-2.0_f64, -3.0, -4.0, -2.0, -5.0, -6.0];
     let mut payload = vec![7, 0x22, 4, 0x01, 0, 0];
     for coordinate in coordinates {
         let image = coordinate.to_be_bytes();
-        assert_eq!(image[0], 0x40);
+        assert_eq!(image[0], 0xc0);
         payload.push(0x46);
         payload.extend_from_slice(&image[1..]);
     }
@@ -1646,52 +1706,6 @@ fn one_overfilled_frame_keeps_the_compact_reading_of_every_frame() {
             kept: crate::surface::KeptRowReading::Compact,
             replaced: 1,
         }]
-    );
-}
-
-#[test]
-fn cross_section_rows_and_frame_completeness_share_one_reading() {
-    // The packed reading forms two boundary-01 rows; the compact one forms one
-    // boundary-00 row, which the cross-section filter keeps.
-    let payload = b"srf_array\0\xf8\x02\
-        \x05\x22\xc5\x01\x00\x01\x01\x00\
-        \xe3\xc0\x4e\x85\x22\x04\x01\x01\x00";
-    let (decoded, readings) = crate::surface::cross_section_rows_with_packed_readings(payload);
-    assert_eq!(
-        decoded.iter().map(|row| row.id).collect::<Vec<_>>(),
-        vec![5]
-    );
-    assert!(readings.is_empty());
-    assert_eq!(
-        rows(payload).iter().map(|row| row.id).collect::<Vec<_>>(),
-        vec![5]
-    );
-    assert!(complete_surface_array_bounds(payload).is_empty());
-}
-
-#[test]
-fn cross_section_filter_keeps_the_unframed_compact_row() {
-    let payload = b"Sld_Xsections\0\x05\x22\x04\x01\x00\x00\
-        srf_array\0\xf8\x01\x07\x22\xc5\x01\x01\x01\x00\x00";
-    assert_eq!(
-        cross_section_rows(payload)
-            .iter()
-            .map(|row| row.id)
-            .collect::<Vec<_>>(),
-        vec![5]
-    );
-}
-
-#[test]
-fn cross_section_filter_keeps_a_frame_the_packed_reading_overfills() {
-    let payload = b"srf_array\0\xf8\x01\
-        \x05\x22\x04\x01\x00\x00\x07\x22\xc5\x01\x01\x01\x00\x00";
-    assert_eq!(
-        cross_section_rows(payload)
-            .iter()
-            .map(|row| row.id)
-            .collect::<Vec<_>>(),
-        vec![5]
     );
 }
 

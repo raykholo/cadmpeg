@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 use super::{
-    chamfer_distance, dimensions, element_spans, round_radius, ElementSpan, ModelDimension,
-    RoundDimensionRadius, ANGULAR_DIMENSION_TYPE,
+    chamfer_distance, chamfer_pair, dimensions, element_spans, round_radius, ChamferRowPair,
+    ElementSpan, ModelDimension, RoundDimensionRadius, ANGULAR_DIMENSION_TYPE,
 };
 use crate::test_support::{dim_array, DimSlot};
 use cadmpeg_ir::scalar::PositiveReal;
@@ -43,18 +43,21 @@ fn prototype_and_positional_rows_share_field_order() {
             ModelDimension {
                 offset: starts[2] + 1,
                 dim_type: 3,
+                attribute: None,
                 feature_id: Some(0x59),
                 value: Some(3.0),
             },
             ModelDimension {
                 offset: starts[3] + 1,
                 dim_type: 62,
+                attribute: Some(0x181),
                 feature_id: Some(0x64),
                 value: Some(15.0),
             },
             ModelDimension {
                 offset: starts[4] + 1,
                 dim_type: 3,
+                attribute: Some(0x20),
                 feature_id: Some(0x8c5),
                 value: Some(2.0),
             },
@@ -84,12 +87,26 @@ fn value_outside_the_frame_lane_has_no_value() {
         b"",
         &[
             DimSlot::Prototype(PROTOTYPE),
-            DimSlot::Later(b"\xe3\xe2\xe2\xe1\x08\x03\x40\x02\x02\x02\xe3\x0e\x0e"),
+            DimSlot::Later(b"\xe3\xe2\xe2\xe1\x08\x03\x40\x02\x02\x02\xe3\x0d\x0d"),
         ],
     );
     let rows = dimensions(&bytes);
     assert_eq!(rows[1].feature_id, Some(0x40));
     assert_eq!(rows[1].value, None);
+}
+
+#[test]
+fn the_half_token_is_a_dimension_value_of_one_half() {
+    let (bytes, _) = dim_array(
+        b"",
+        &[
+            DimSlot::Prototype(PROTOTYPE),
+            DimSlot::Later(b"\xe3\xe2\xe2\xe1\x08\x09\x40\x02\x02\x02\xe3\x0e\x0e"),
+        ],
+    );
+    let rows = dimensions(&bytes);
+    assert_eq!(rows[1].dim_type, 9);
+    assert_eq!(rows[1].value, Some(0.5));
 }
 
 #[test]
@@ -186,6 +203,7 @@ fn round_radius_requires_bit_identical_positive_values() {
     let row = |feature_id, dim_type, value| ModelDimension {
         offset: 0,
         dim_type,
+        attribute: None,
         feature_id: Some(feature_id),
         value,
     };
@@ -233,18 +251,21 @@ fn bare_elements_open_with_an_optional_class_reference() {
             ModelDimension {
                 offset: starts[1] + 1,
                 dim_type: ANGULAR_DIMENSION_TYPE,
+                attribute: Some(0x181),
                 feature_id: Some(667),
                 value: Some(360.0),
             },
             ModelDimension {
                 offset: starts[2] + 1,
                 dim_type: 2,
+                attribute: None,
                 feature_id: Some(247),
                 value: Some(67.0),
             },
             ModelDimension {
                 offset: starts[3] + 3,
                 dim_type: 10,
+                attribute: Some(0x121),
                 feature_id: Some(2751),
                 value: Some(31.0),
             },
@@ -327,6 +348,7 @@ fn row(dim_type: u32, feature_id: Option<u32>, value: Option<f64>) -> ModelDimen
     ModelDimension {
         offset: 0,
         dim_type,
+        attribute: None,
         feature_id,
         value,
     }
@@ -364,6 +386,38 @@ fn chamfer_distance_row_decodes_from_a_later_element() {
     );
     let rows = dimensions(&bytes);
     assert_eq!(chamfer_distance(&rows, 0x43), Some(positive(2.5)));
+}
+
+#[test]
+fn a_chamfer_pair_is_the_only_two_rows_of_the_feature_in_row_order() {
+    let pair = |first: (u32, Option<f64>), second: (u32, Option<f64>)| {
+        let rows = [
+            row(1, Some(40), Some(30.0)),
+            row(first.0, Some(67), first.1),
+            row(9, Some(68), Some(5.0)),
+            row(second.0, Some(67), second.1),
+        ];
+        chamfer_pair(&rows, 67)
+    };
+    assert_eq!(
+        pair((9, Some(2.0)), (9, Some(1.0))),
+        Some(ChamferRowPair::Distances([positive(2.0), positive(1.0)]))
+    );
+    assert_eq!(
+        pair((9, Some(2.0)), (21, Some(30.0))),
+        Some(ChamferRowPair::DistanceAngle {
+            distance: positive(2.0),
+            degrees: positive(30.0),
+        })
+    );
+    assert_eq!(pair((21, Some(30.0)), (9, Some(2.0))), None);
+    assert_eq!(pair((9, Some(2.0)), (1, Some(1.0))), None);
+    assert_eq!(pair((9, Some(2.0)), (9, Some(-1.0))), None);
+    assert_eq!(pair((9, None), (9, Some(1.0))), None);
+    let one = [row(9, Some(67), Some(2.0))];
+    assert_eq!(chamfer_pair(&one, 67), None);
+    let three = [row(9, Some(67), Some(2.0)); 3];
+    assert_eq!(chamfer_pair(&three, 67), None);
 }
 
 #[test]

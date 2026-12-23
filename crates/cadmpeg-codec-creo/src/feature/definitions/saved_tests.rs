@@ -696,7 +696,6 @@ fn saved_positional_arc_radius_uses_the_dictionary_head() {
             declared_count: 1,
             has_prototype: false,
             entity_ref: None,
-            first_row: None,
             rows: vec![FeatureOrderRow {
                 external_id: 42,
                 internal_id: 7,
@@ -704,11 +703,11 @@ fn saved_positional_arc_radius_uses_the_dictionary_head() {
                 offset: 0,
             }],
             offset: 0,
+            first_row: None,
         };
         let segments = FeatureSegmentTable {
             declared_count: 1,
             has_elided_prototype: false,
-            positional: false,
             entity_ref: None,
             rows: (vec![FeatureSegment {
                 kind: FeatureSegmentKind::Arc([1, 2]),
@@ -718,15 +717,16 @@ fn saved_positional_arc_radius_uses_the_dictionary_head() {
                 vertical_horizontal: None,
                 radius_ref: None,
                 radius2_ref: None,
-                construction: false,
                 external_id: 42,
                 body: Vec::new(),
                 offset: 0,
+                construction: false,
             }])
             .into_iter()
             .map(crate::feature::segment_rows::SegmentRow::Ordinary)
             .collect(),
             offset: 0,
+            positional: false,
         };
 
         let entities = saved_positional_generated_entities(
@@ -855,7 +855,6 @@ fn saved_arc_replay_reads_each_slot_in_its_own_form() {
         declared_count: 1,
         has_prototype: false,
         entity_ref: None,
-        first_row: None,
         rows: vec![FeatureOrderRow {
             external_id: 42,
             internal_id: 7,
@@ -863,11 +862,11 @@ fn saved_arc_replay_reads_each_slot_in_its_own_form() {
             offset: 0,
         }],
         offset: 0,
+        first_row: None,
     };
     let segments = FeatureSegmentTable {
         declared_count: 1,
         has_elided_prototype: false,
-        positional: false,
         entity_ref: None,
         rows: (vec![FeatureSegment {
             kind: FeatureSegmentKind::Arc([1, 2]),
@@ -877,15 +876,16 @@ fn saved_arc_replay_reads_each_slot_in_its_own_form() {
             vertical_horizontal: None,
             radius_ref: None,
             radius2_ref: None,
-            construction: false,
             external_id: 42,
             body: Vec::new(),
             offset: 0,
+            construction: false,
         }])
         .into_iter()
         .map(crate::feature::segment_rows::SegmentRow::Ordinary)
         .collect(),
         offset: 0,
+        positional: false,
     };
 
     let entities = saved_positional_generated_entities(

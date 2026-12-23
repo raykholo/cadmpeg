@@ -61,7 +61,7 @@ pub(crate) fn scan(
 ) -> Result<Vec<BoundaryPlane>, CodecError> {
     let all_rows: Vec<_> = crate::surface::counted_row_bounds(payload)
         .into_iter()
-        .map(|(row, _)| row)
+        .map(|counted| counted.row)
         .collect();
     let rows = all_rows
         .iter()
@@ -72,7 +72,7 @@ pub(crate) fn scan(
         })
         .cloned()
         .collect::<Vec<_>>();
-    let parameters = crate::surface::parameter_records_for_rows(ctx, payload, &rows, losses)?;
+    let parameters = crate::surface::active_datum_parameter_records(ctx, payload, &rows, losses)?;
     let systems = crate::surface::plane_local_systems_for_rows(ctx, payload, &rows, losses)?;
     let mut result = Vec::new();
     for row in &rows {

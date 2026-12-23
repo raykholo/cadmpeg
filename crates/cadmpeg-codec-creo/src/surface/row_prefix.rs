@@ -34,6 +34,13 @@ const POSITIONAL_HEADER_MAX: usize = 12;
 /// Length of a packed field.
 const PACKED_FIELD_LEN: usize = 3;
 
+/// `geom_type` of a plane.
+const PLANE_TYPE: u8 = 0x22;
+
+/// The bytes after `feat_id` of an unoriented plane slot: `orient = 00`, a null
+/// `boundary_type`, `next_geom_ptr = 0`, and an envelope of ten zeros.
+const UNORIENTED_PLANE_FIELDS: [u8; 8] = [0x00, 0xf6, 0x00, 0x18, 0xe6, 0x18, 0xe7, 0x05];
+
 /// The compact-integer tiers a row scan reads.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) enum RowReading {
@@ -198,6 +205,38 @@ pub(super) fn packed_id_ending_at(
 pub(super) fn packed_id_anchored(payload: &[u8], offset: usize, frame_starts: &[usize]) -> bool {
     frame_starts.contains(&offset)
         || offset.checked_sub(1).and_then(|before| payload.get(before)) == Some(&ROW_CLOSE)
+}
+
+/// Offsets of the unoriented plane slots in `start..end`, ascending.
+///
+/// Such a slot fills one place of a counted frame and states a plane that
+/// bounds no face, so it is not a surface row.
+pub(super) fn unoriented_plane_slots(payload: &[u8], start: usize, end: usize) -> Vec<usize> {
+    (start..end)
+        .filter(|at| {
+            at.checked_sub(1).and_then(|before| payload.get(before)) == Some(&ROW_CLOSE)
+                && is_unoriented_plane_slot(payload, *at, end)
+        })
+        .collect()
+}
+
+fn is_unoriented_plane_slot(payload: &[u8], offset: usize, limit: usize) -> bool {
+    let field =
+        |at| packed_field(payload, at, limit).or_else(|| psb::complete_compact_int(payload, at));
+    (|| {
+        let (_, type_offset) = field(offset)?;
+        (payload.get(type_offset) == Some(&PLANE_TYPE)).then_some(())?;
+        let (_, fields) = field(type_offset + 1)?;
+        let envelope_end = fields.checked_add(UNORIENTED_PLANE_FIELDS.len())?;
+        (payload.get(fields..envelope_end)? == UNORIENTED_PLANE_FIELDS).then_some(())?;
+        let close = if payload.get(envelope_end) == Some(&psb::token::ENTITY_REF) {
+            psb::reference_id(payload, envelope_end + 1).ok()?.1
+        } else {
+            envelope_end
+        };
+        (close < limit && payload.get(close) == Some(&ROW_CLOSE)).then_some(())
+    })()
+    .is_some()
 }
 
 /// The byte after a positional row's `next_geom_ptr`.

@@ -10,7 +10,7 @@ use cadmpeg_test_support::wire;
 use std::f64::consts::FRAC_PI_2;
 use std::io::Cursor;
 
-fn push_full_scalar(out: &mut Vec<u8>, value: f64) {
+pub(super) fn push_full_scalar(out: &mut Vec<u8>, value: f64) {
     if value == 0.0 && !value.is_sign_negative() {
         out.push(0x18);
     } else if (value - 1.0).abs() == 0.0 {
@@ -27,7 +27,7 @@ fn push_full_scalar(out: &mut Vec<u8>, value: f64) {
     }
 }
 
-fn push_points(out: &mut Vec<u8>, points: &[[f64; 3]]) {
+pub(super) fn push_points(out: &mut Vec<u8>, points: &[[f64; 3]]) {
     for point in points {
         for coord in point {
             push_full_scalar(out, *coord);
@@ -35,7 +35,7 @@ fn push_points(out: &mut Vec<u8>, points: &[[f64; 3]]) {
     }
 }
 
-fn push_positional_spline(
+pub(super) fn push_positional_spline(
     out: &mut Vec<u8>,
     tan_cond: u8,
     explicit_count: Option<u8>,

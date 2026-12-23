@@ -13,18 +13,19 @@ pub(crate) mod owners;
 pub(crate) mod revolution;
 pub(crate) mod row_prefix;
 mod ruled_arc_z;
+pub(crate) mod ruled_spline;
 
 use crate::decode::uniqueness::exactly_one;
 use cadmpeg_core::bytes::{find_from as find, find_in};
-use cadmpeg_core::decode::{bounded_len, DecodeContext};
+use cadmpeg_core::decode::{bounded_len, DecodeContext, WorkBudget};
 use cadmpeg_core::CodecError;
 use cadmpeg_ir::math::{Point3, Vector3};
 use cadmpeg_ir::scalar::{NonNegativeLength, PositiveAngle, PositiveLength};
 use cadmpeg_ir::units::FinitePoint3;
 use cadmpeg_ir::units::{OrthonormalFrame3, UnitVector3};
 
-use crate::layout::type24_first_coordinate_bounded_round as type24_round;
-use crate::layout::type24_segmented_first_coordinate_bounded_round as type24_seg;
+use crate::axis::Axis;
+use crate::decode::uniqueness::UniqueById;
 use crate::psb::{self, compact_int};
 use crate::scalar;
 use crate::vecmath::local_system_lanes;
@@ -423,6 +424,7 @@ pub(crate) enum SurfaceParameterCarrier {
     Resolved(InlineSurfaceCarrier),
     ResolvedRuledArcZ(Box<PositionalRuledArcZFrame>),
     ResolvedFillet(Box<fillet::FilletSurfaceCarrier>),
+    ResolvedRuledSpline(Box<ruled_spline::RuledSplineCarrier>),
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Default)]
@@ -1197,13 +1199,64 @@ struct TorusRadiusOverrideLayout {
     radius1_start: usize,
 }
 
-/// Diameter and model-space extent endpoints from a bounded type-24 round body.
+/// The chart bounds and model-space box of a bounded type-24 round body.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub(crate) struct Type24RoundEnvelope {
-    /// Positive difference between the two stored diameter endpoints.
-    pub(crate) diameter: f64,
+    /// The two angular chart bounds in quarter turns.
+    pub(crate) quarter_turns: [i8; 2],
+    /// The two axial chart bounds.
+    pub(crate) axial_bounds: [f64; 2],
     /// Opposite model-space extent corners.
     pub(crate) extent_endpoints: [[f64; 3]; 2],
+}
+
+/// Radius of an arc whose chart bounds are whole quarter turns, about a
+/// cylinder axis along `axis`. The box spans the axial length along that axis.
+/// Across it, a quarter turn spans `r` twice and a half turn spans `r` and
+/// `2r`. Any other sweep states no radius. The box does not show that the
+/// axis is a model axis: a tilted axis can give the same span pattern with
+/// another radius, so the caller proves the axis.
+pub(crate) fn type24_envelope_radius(envelope: Type24RoundEnvelope, axis: Axis) -> Option<f64> {
+    let [first_turn, second_turn] = envelope.quarter_turns;
+    let quarters = second_turn.abs_diff(first_turn);
+    let [first_axial, second_axial] = envelope.axial_bounds;
+    let length = (second_axial - first_axial).abs();
+    let [first, second] = envelope.extent_endpoints;
+    let spans = std::array::from_fn::<_, 3, _>(|index| (second[index] - first[index]).abs());
+    let scale = first
+        .iter()
+        .chain(&second)
+        .map(|value| value.abs())
+        .fold(length.max(1.0), f64::max);
+    let tolerance = EPS_SURFACE_AGREEMENT * scale;
+    (matches!(quarters, 1 | 2) && length > EPS_SURFACE_NONZERO * scale).then_some(())?;
+    let [first_radial, second_radial] = axis.complement().map(|radial| spans[radial.index()]);
+    let low = first_radial.min(second_radial);
+    let high = first_radial.max(second_radial);
+    ((spans[axis.index()] - length).abs() <= tolerance
+        && low > EPS_SURFACE_NONZERO * scale
+        && (high - f64::from(quarters) * low).abs() <= tolerance)
+        .then_some(low)
+}
+
+/// The angular bound at `offset`, in quarter turns, and the offset after it.
+fn type24_envelope_angle(body: &[u8], offset: usize) -> Option<(i8, usize)> {
+    let quarter_turns = |byte: u8| match byte {
+        0x0f | 0x18 => Some(0),
+        0x11 => Some(2),
+        0x12 => Some(1),
+        0x13 => Some(4),
+        0x14 => Some(3),
+        0x15 => Some(-2),
+        _ => None,
+    };
+    match body.get(offset..)? {
+        [0x00, byte @ 0x13, 0x1a, ..]
+        | [0x00, byte @ 0x11, 0x13, ..]
+        | [0x00, byte @ 0x15, 0x1c, ..] => Some((quarter_turns(*byte)?, offset.checked_add(3)?)),
+        [byte, ..] => Some((quarter_turns(*byte)?, offset.checked_add(1)?)),
+        [] => None,
+    }
 }
 
 /// Finite axial parameters and model-space endpoint samples from a generated
@@ -1218,9 +1271,11 @@ pub(crate) struct Type24RoundEdgeEnvelope {
     pub(crate) generated_entity_reference: Option<u32>,
 }
 
-fn perpendicular_round_edge_radius(envelope: Type24RoundEdgeEnvelope) -> Option<f64> {
-    let delta = std::array::from_fn::<_, 3, _>(|axis| {
-        envelope.vertices[1][axis] - envelope.vertices[0][axis]
+/// Radius of a quarter-turn edge about a cylinder axis along `axis`: its
+/// chord has equal, nonzero components along the two other model axes.
+fn perpendicular_round_edge_radius(envelope: Type24RoundEdgeEnvelope, axis: Axis) -> Option<f64> {
+    let delta = std::array::from_fn::<_, 3, _>(|index| {
+        envelope.vertices[1][index] - envelope.vertices[0][index]
     });
     let scale = envelope
         .vertices
@@ -1228,16 +1283,10 @@ fn perpendicular_round_edge_radius(envelope: Type24RoundEdgeEnvelope) -> Option<
         .flatten()
         .map(|value| value.abs())
         .fold(1.0, f64::max);
-    let mut pairs = (0..3)
-        .flat_map(|first| ((first + 1)..3).map(move |second| (first, second)))
-        .filter(|(first, second)| {
-            delta[*first].abs() > EPS_CYLINDER_GEOMETRY_MIN * scale
-                && (delta[*first].abs() - delta[*second].abs()).abs()
-                    <= EPS_CYLINDER_GEOMETRY_RELATIVE * scale
-        });
-    let (first, second) = pairs.next()?;
-    pairs.next().is_none().then_some(())?;
-    Some(f64::midpoint(delta[first].abs(), delta[second].abs()))
+    let [first, second] = axis.complement().map(|radial| delta[radial.index()].abs());
+    (first > EPS_CYLINDER_GEOMETRY_MIN * scale
+        && (first - second).abs() <= EPS_CYLINDER_GEOMETRY_RELATIVE * scale)
+        .then(|| f64::midpoint(first, second))
 }
 
 /// One contiguous positional scalar frame with no intervening bytes.
@@ -1436,6 +1485,9 @@ impl SurfaceParameterRecord {
                 SurfaceKind::Extrusion(ExtrusionVariant::Linear)
             }
             SurfaceParameterCarrier::ResolvedFillet(_) => SurfaceKind::Fillet,
+            SurfaceParameterCarrier::ResolvedRuledSpline(_) => {
+                SurfaceKind::Extrusion(ExtrusionVariant::Linear)
+            }
         }
     }
 
@@ -1503,6 +1555,14 @@ impl SurfaceParameterRecord {
     pub(crate) fn positional_fillet_carrier(&self) -> Option<&fillet::FilletSurfaceCarrier> {
         match &self.carrier {
             SurfaceParameterCarrier::ResolvedFillet(carrier) => Some(carrier),
+            _ => None,
+        }
+    }
+
+    /// The two spline rails of a `ruled_srf` row.
+    pub(crate) fn ruled_spline_carrier(&self) -> Option<&ruled_spline::RuledSplineCarrier> {
+        match &self.carrier {
+            SurfaceParameterCarrier::ResolvedRuledSpline(carrier) => Some(carrier),
             _ => None,
         }
     }
@@ -1801,31 +1861,35 @@ impl SurfaceParameterRecord {
         })
     }
 
-    /// Decode the rolling radius repeated by a bounded type-24 round envelope.
+    /// Decode the rolling radius of a bounded type-24 round body. An envelope
+    /// body states one only about a proven `model_axis`.
     #[must_use]
-    fn type24_round_radius(&self) -> Option<f64> {
+    fn type24_round_radius(&self, model_axis: Option<Axis>) -> Option<f64> {
         let kind = self.kind();
         (kind == SurfaceKind::Cylinder).then_some(())?;
-        self.type24_scalar_frame_round_layout()
-            .or_else(|| self.type24_split_coordinate_round_layout())
-            .map(|layout| 0.5 * layout.diameter)
-            .or_else(|| {
-                (self.is_type24_first_coordinate_round_body()
-                    || self.is_type24_segmented_first_coordinate_round_body())
-                .then_some(())?;
-                self.positional_cylinder_frame()
-                    .map(|frame| frame.radius.get())
-            })
-            .or_else(|| {
-                self.type24_held_coordinate_round_frame()
-                    .map(|frame| frame.radius.get())
-            })
-            .or_else(|| self.type24_terminal_round_radius())
+        match self.type24_round_envelope() {
+            // An envelope body ends in a corner coordinate, not a radius.
+            Some(envelope) => type24_envelope_radius(envelope, model_axis?),
+            None => self.type24_terminal_round_radius(),
+        }
+    }
+
+    /// Drop a cylinder frame read from a row namespace in which no frame has
+    /// been checked against its surface.
+    pub(crate) fn withhold_cylinder_frame(&mut self) {
+        if matches!(
+            self.carrier,
+            SurfaceParameterCarrier::Resolved(InlineSurfaceCarrier::Cylinder { .. })
+        ) {
+            self.carrier = SurfaceParameterCarrier::Unresolved(SurfaceKind::Cylinder);
+        }
     }
 
     /// Decode a type-24 radius in a class-913 generated-round context.
+    /// `model_axis` is the model axis the file proves for the feature's
+    /// cylinders. A radius taken from corners or endpoints needs it.
     #[must_use]
-    pub(crate) fn type24_generated_round_radius(&self) -> Option<f64> {
+    pub(crate) fn type24_generated_round_radius(&self, model_axis: Option<Axis>) -> Option<f64> {
         let kind = self.kind();
         (kind == SurfaceKind::Cylinder).then_some(())?;
         let axial_candidates = self.type24_axial_interval_corner_candidates();
@@ -1833,12 +1897,26 @@ impl SurfaceParameterRecord {
             .as_ref()
             .and_then(|candidates| candidates.first())
         {
-            return Some(first.radius.get());
+            return (Axis::of_direction(first.frame().axis()) == Some(model_axis?))
+                .then(|| first.radius.get());
         }
         if let Some(envelope) = self.type24_round_edge_envelope() {
-            return perpendicular_round_edge_radius(envelope);
+            return perpendicular_round_edge_radius(envelope, model_axis?);
         }
-        self.type24_round_radius()
+        self.type24_round_radius(model_axis)
+    }
+
+    /// The radius that [`Self::type24_generated_round_radius`] takes from an
+    /// edge chord, which assumes that the edge sweeps a quarter turn.
+    #[must_use]
+    pub(crate) fn type24_chord_round_radius(&self, model_axis: Axis) -> Option<f64> {
+        if self
+            .type24_axial_interval_corner_candidates()
+            .is_some_and(|candidates| !candidates.is_empty())
+        {
+            return None;
+        }
+        perpendicular_round_edge_radius(self.type24_round_edge_envelope()?, model_axis)
     }
 
     fn type24_terminal_round_radius(&self) -> Option<f64> {
@@ -1858,12 +1936,54 @@ impl SurfaceParameterRecord {
         (radius.is_finite() && radius > 0.0).then_some(radius)
     }
 
-    /// Decode the diameter and extent envelope of a scalar-frame type-24 row.
+    /// Decode a whole type-24 body as `u0 v0 u1 v1` followed by the two box
+    /// corners, with an optional trailing entity reference.
     #[must_use]
-    pub(crate) fn type24_scalar_frame_round_envelope(&self) -> Option<Type24RoundEnvelope> {
-        let kind = self.kind();
-        (kind == SurfaceKind::Cylinder).then_some(())?;
-        self.type24_scalar_frame_round_layout()
+    pub(crate) fn type24_round_envelope(&self) -> Option<Type24RoundEnvelope> {
+        (self.kind() == SurfaceKind::Cylinder).then_some(())?;
+        let (first_turn, mut cursor) = type24_envelope_angle(&self.body, 0)?;
+        // `e4` in the first axial slot repeats the zero angle before it.
+        let first_axial = if first_turn == 0 && self.body.get(cursor) == Some(&0xe4) {
+            cursor = cursor.checked_add(1)?;
+            0.0
+        } else {
+            self.type24_envelope_scalar(&mut cursor)?
+        };
+        let (second_turn, next) = type24_envelope_angle(&self.body, cursor)?;
+        cursor = next;
+        let second_axial = self.type24_envelope_scalar(&mut cursor)?;
+        let mut corners = [[0.0; 3]; 2];
+        for coordinate in corners.iter_mut().flatten() {
+            *coordinate = self.type24_envelope_scalar(&mut cursor)?;
+        }
+        let owned_end = cursor == self.body.len()
+            || (self.body.get(cursor) == Some(&psb::token::ENTITY_REF)
+                && psb::reference_id(&self.body, cursor.checked_add(1)?)
+                    .is_ok_and(|(_, end)| end == self.body.len()));
+        owned_end.then_some(Type24RoundEnvelope {
+            quarter_turns: [first_turn, second_turn],
+            axial_bounds: [first_axial, second_axial],
+            extent_endpoints: corners,
+        })
+    }
+
+    /// Read the envelope scalar at `cursor` and advance past it. A final `18`
+    /// is zero. `e4` elsewhere may repeat a value and is not read.
+    fn type24_envelope_scalar(&self, cursor: &mut usize) -> Option<f64> {
+        let rest = self.body.get(*cursor..)?;
+        let (value, width) = match rest {
+            [0x18] | [0x18, 0xf7, ..] => (0.0, 1),
+            [0xe4, ..] => return None,
+            _ => {
+                let token = self
+                    .scalar_tokens
+                    .iter()
+                    .find(|token| token.offset == *cursor)?;
+                (token.value?, token.raw.len())
+            }
+        };
+        *cursor = cursor.checked_add(width)?;
+        value.is_finite().then_some(value)
     }
 
     /// Decode the final two three-coordinate corners of a type-24 patch.
@@ -1975,22 +2095,6 @@ impl SurfaceParameterRecord {
         })
     }
 
-    fn type24_round_frame(&self, cache: &scalar::ScalarCache) -> Option<PositionalCylinderFrame> {
-        let kind = self.kind();
-        (kind == SurfaceKind::Cylinder).then_some(())?;
-        self.repeated_diameter_type24_round_frame(cache)
-            .or_else(|| self.type24_held_coordinate_round_frame())
-            .or_else(|| {
-                match (
-                    self.type24_single_diameter_round_frame(),
-                    self.type24_square_radial_round_frame(),
-                ) {
-                    (Some(frame), None) | (None, Some(frame)) => Some(frame),
-                    (Some(_), Some(_)) | (None, None) => None,
-                }
-            })
-    }
-
     /// The maximal scalar-token frame ending at the body boundary.
     #[must_use]
     pub(crate) fn terminal_scalar_frame(&self) -> Option<&SurfaceParameterScalarFrame> {
@@ -2017,492 +2121,6 @@ impl SurfaceParameterRecord {
         (suffix.first() == Some(&psb::token::ENTITY_REF)).then_some(())?;
         let (_, reference_end) = psb::reference_id(&self.body, terminal_end + 1).ok()?;
         (reference_end == self.body.len()).then_some(())
-    }
-
-    fn type24_single_diameter_round_frame(&self) -> Option<PositionalCylinderFrame> {
-        (self.boundary == SurfaceBodyBoundary::CompoundClose).then_some(())?;
-        let terminal = self.scalar_frames.last()?;
-        (terminal.slots.len() == 8).then_some(())?;
-        self.terminal_scalar_frame_has_owned_end(terminal)?;
-        let diameter = terminal.slots[1].value?;
-        let corners = &terminal.slots[2..];
-        let values = six_finite_scalar_values(corners)?;
-        let first = *values.first_chunk::<3>()?;
-        let second = *values.last_chunk::<3>()?;
-        let spans = std::array::from_fn::<_, 3, _>(|axis| second[axis] - first[axis]);
-        let scale = values
-            .iter()
-            .chain([&diameter])
-            .map(|value| value.abs())
-            .fold(1.0, f64::max);
-        (diameter.is_finite() && diameter > EPS_SURFACE_NONZERO * scale).then_some(())?;
-        let mut radial_axes = (0..3)
-            .filter(|axis| (spans[*axis].abs() - diameter).abs() <= EPS_SURFACE_AGREEMENT * scale);
-        let radial_axis = radial_axes.next()?;
-        radial_axes.next().is_none().then_some(())?;
-        let mut axis_delta = spans;
-        axis_delta[radial_axis] = 0.0;
-        let length = axis_delta
-            .iter()
-            .map(|value| value * value)
-            .sum::<f64>()
-            .sqrt();
-        (length > EPS_SURFACE_NONZERO * scale).then_some(())?;
-        let mut origin = first;
-        origin[radial_axis] = f64::midpoint(first[radial_axis], second[radial_axis]);
-        let axis = axis_delta.map(|value| value / length);
-        let mut ref_direction = [0.0; 3];
-        ref_direction[radial_axis] = spans[radial_axis].signum();
-        PositionalCylinderFrame::new(origin, axis, ref_direction, 0.5 * diameter, Some(length))
-    }
-
-    fn type24_square_radial_round_frame(&self) -> Option<PositionalCylinderFrame> {
-        (self.boundary == SurfaceBodyBoundary::CompoundClose).then_some(())?;
-        let terminal = self.scalar_frames.last()?;
-        ((6..=9).contains(&terminal.slots.len())).then_some(())?;
-        let repeated_diameter_shell = if terminal.slots.len() == 7 {
-            if let [leading, _] = self.scalar_frames.as_slice() {
-                let leading_end = leading
-                    .slots
-                    .iter()
-                    .try_fold(leading.offset, |cursor, slot| {
-                        (slot.offset == cursor).then(|| cursor + slot.raw.len())
-                    })?;
-                let control_length = terminal.offset.checked_sub(leading_end)?;
-                matches!(
-                    (leading.slots.len(), leading.offset, control_length),
-                    (1, 1, 1 | 3) | (1, 3, 1) | (2, 0 | 1, 1) | (3, 0, 1)
-                )
-            } else {
-                false
-            }
-        } else {
-            false
-        };
-        self.terminal_scalar_frame_has_owned_end(terminal)?;
-        let corners = &terminal.slots[terminal.slots.len() - 6..];
-        let values = six_finite_scalar_values(corners)?;
-        let first = *values.first_chunk::<3>()?;
-        let second = *values.last_chunk::<3>()?;
-        let spans = std::array::from_fn::<_, 3, _>(|axis| second[axis] - first[axis]);
-        let scale = values.iter().map(|value| value.abs()).fold(1.0, f64::max);
-        let mut equal_pairs = [(0, 1), (0, 2), (1, 2)]
-            .into_iter()
-            .filter(|(first, second)| {
-                (spans[*first].abs() - spans[*second].abs()).abs() <= EPS_SURFACE_AGREEMENT * scale
-            });
-        let (first_radial, second_radial) = equal_pairs.next()?;
-        equal_pairs.next().is_none().then_some(())?;
-        let axis_index = 3usize.checked_sub(first_radial + second_radial)?;
-        let diameter = f64::midpoint(spans[first_radial].abs(), spans[second_radial].abs());
-        let length = spans[axis_index].abs();
-        (diameter > EPS_SURFACE_NONZERO * scale).then_some(())?;
-        let bounded = length > EPS_SURFACE_NONZERO * scale;
-        (!repeated_diameter_shell || !bounded).then_some(())?;
-        let mut origin = first;
-        origin[first_radial] = f64::midpoint(first[first_radial], second[first_radial]);
-        origin[second_radial] = f64::midpoint(first[second_radial], second[second_radial]);
-        let mut axis = [0.0; 3];
-        axis[axis_index] = if bounded {
-            spans[axis_index].signum()
-        } else {
-            1.0
-        };
-        let mut ref_direction = [0.0; 3];
-        ref_direction[first_radial] = spans[first_radial].signum();
-        PositionalCylinderFrame::new(
-            origin,
-            axis,
-            ref_direction,
-            0.5 * diameter,
-            bounded.then_some(length),
-        )
-    }
-
-    fn repeated_diameter_type24_round_frame(
-        &self,
-        cache: &scalar::ScalarCache,
-    ) -> Option<PositionalCylinderFrame> {
-        let layout = self.type24_round_layout(cache)?;
-        let spans = std::array::from_fn::<_, 3, _>(|index| {
-            layout.extent_endpoints[1][index] - layout.extent_endpoints[0][index]
-        });
-        let scale = layout
-            .extent_endpoints
-            .iter()
-            .flatten()
-            .chain([layout.diameter].iter())
-            .map(|value| value.abs())
-            .fold(1.0, f64::max);
-        let mut radial_indices = spans.iter().enumerate().filter_map(|(index, span)| {
-            ((span.abs() - layout.diameter).abs() <= EPS_SURFACE_AGREEMENT * scale).then_some(index)
-        });
-        let radial_index = radial_indices.next()?;
-        radial_indices.next().is_none().then_some(())?;
-        let mut axis_vector = spans;
-        axis_vector[radial_index] = 0.0;
-        let length = axis_vector
-            .iter()
-            .map(|value| value * value)
-            .sum::<f64>()
-            .sqrt();
-        (length.is_finite() && length > EPS_SURFACE_NONZERO * scale).then_some(())?;
-        let mut origin = layout.extent_endpoints[0];
-        origin[radial_index] = f64::midpoint(
-            layout.extent_endpoints[0][radial_index],
-            layout.extent_endpoints[1][radial_index],
-        );
-        let mut ref_direction = [0.0; 3];
-        ref_direction[radial_index] = spans[radial_index].signum();
-        PositionalCylinderFrame::new(
-            origin,
-            axis_vector.map(|value| value / length),
-            ref_direction,
-            0.5 * layout.diameter,
-            Some(length),
-        )
-    }
-
-    fn type24_held_coordinate_round_frame(&self) -> Option<PositionalCylinderFrame> {
-        let contiguous_end = |frame: &SurfaceParameterScalarFrame| {
-            frame.slots.iter().try_fold(frame.offset, |cursor, slot| {
-                (slot.offset == cursor).then(|| cursor + slot.raw.len())
-            })
-        };
-        let [leading, controls, terminal] = self.scalar_frames.as_slice() else {
-            return None;
-        };
-        let [leading_zero, _] = leading.slots.as_slice() else {
-            return None;
-        };
-        (leading.offset == 0
-            && leading_zero.value == Some(0.0)
-            && contiguous_end(leading) == Some(9)
-            && self.body.get(9..11) == Some(&[0x78, 0xac])
-            && controls.offset == 11)
-            .then_some(())?;
-        let values = match (controls.slots.as_slice(), terminal.slots.as_slice()) {
-            ([_, _], [axial_start, radial_start, held, axial_end, radial_end]) => {
-                (contiguous_end(controls) == Some(25)
-                    && self.body.get(25..27) == Some(&[0x24, 0x00])
-                    && terminal.offset == 27
-                    && contiguous_end(terminal) == Some(self.body.len()))
-                .then_some(())?;
-                [
-                    axial_start.value?,
-                    radial_start.value?,
-                    held.value?,
-                    axial_end.value?,
-                    radial_end.value?,
-                ]
-            }
-            ([control], [auxiliary, axial_start, radial_start, held, axial_end, radial_end]) => {
-                let controls_end = contiguous_end(controls)?;
-                let terminal_end = contiguous_end(terminal)?;
-                (control.value?.is_finite()
-                    && controls_end.checked_add(2) == Some(terminal.offset)
-                    && auxiliary.value?.is_finite()
-                    && (terminal_end == self.body.len()
-                        || self.body.get(terminal_end..) == Some(&[0xf7, 0x18])))
-                .then_some(())?;
-                [
-                    axial_start.value?,
-                    radial_start.value?,
-                    held.value?,
-                    axial_end.value?,
-                    radial_end.value?,
-                ]
-            }
-            _ => return None,
-        };
-        let [axial_start, radial_start, held, axial_end, radial_end] = values;
-        let axial_span = axial_end - axial_start;
-        let radial_span = radial_end - radial_start;
-        let scale = [axial_start, radial_start, held, axial_end, radial_end]
-            .into_iter()
-            .map(f64::abs)
-            .fold(1.0, f64::max);
-        (held.is_finite()
-            && axial_span.is_finite()
-            && radial_span.is_finite()
-            && axial_span.abs() > EPS_SURFACE_NONZERO * scale
-            && radial_span.abs() > EPS_SURFACE_NONZERO * scale)
-            .then_some(PositionalCylinderFrame::new(
-                [axial_start, f64::midpoint(radial_start, radial_end), held],
-                [axial_span.signum(), 0.0, 0.0],
-                [0.0, radial_span.signum(), 0.0],
-                0.5 * radial_span.abs(),
-                Some(axial_span.abs()),
-            )?)
-    }
-
-    fn type24_round_layout(&self, cache: &scalar::ScalarCache) -> Option<Type24RoundEnvelope> {
-        self.type24_scalar_frame_round_layout()
-            .or_else(|| self.type24_first_coordinate_round_layout(cache))
-            .or_else(|| self.type24_split_coordinate_round_layout())
-            .or_else(|| self.type24_segmented_first_coordinate_round_layout(cache))
-    }
-
-    fn type24_split_coordinate_round_layout(&self) -> Option<Type24RoundEnvelope> {
-        let contiguous_end = |frame: &SurfaceParameterScalarFrame| {
-            frame.slots.iter().try_fold(frame.offset, |cursor, slot| {
-                (slot.offset == cursor).then(|| cursor + slot.raw.len())
-            })
-        };
-        let [leading, middle, terminal] = self.scalar_frames.as_slice() else {
-            return None;
-        };
-        let [zero, first_diameter] = leading.slots.as_slice() else {
-            return None;
-        };
-        let [second_diameter, a0, a1] = middle.slots.as_slice() else {
-            return None;
-        };
-        let [b0, b1, b2] = terminal.slots.as_slice() else {
-            return None;
-        };
-        let middle_end = contiguous_end(middle)?;
-        (leading.offset == 0
-            && zero.value == Some(0.0)
-            && contiguous_end(leading) == Some(9)
-            && self.body.get(9) == Some(&0x12)
-            && middle.offset == 10
-            && self.body.get(middle_end..terminal.offset) == Some(&[0x34, 0xf0, 0x00])
-            && contiguous_end(terminal) == Some(self.body.len()))
-        .then_some(())?;
-        let diameter_endpoints = [first_diameter.value?, second_diameter.value?];
-        let extent_endpoints = [
-            [a0.value?, a1.value?, 0.0],
-            [b0.value?, b1.value?, b2.value?],
-        ];
-        let diameter = (diameter_endpoints[1] - diameter_endpoints[0]).abs();
-        let scale = diameter_endpoints
-            .iter()
-            .chain(extent_endpoints.iter().flatten())
-            .map(|value| value.abs())
-            .fold(1.0, f64::max);
-        (diameter > EPS_SURFACE_NONZERO * scale
-            && extent_endpoints[0]
-                .iter()
-                .zip(extent_endpoints[1])
-                .any(|(first, second)| {
-                    ((second - first).abs() - diameter).abs() <= EPS_SURFACE_AGREEMENT * scale
-                }))
-        .then_some(Type24RoundEnvelope {
-            diameter,
-            extent_endpoints,
-        })
-    }
-
-    fn type24_first_coordinate_round_layout(
-        &self,
-        cache: &scalar::ScalarCache,
-    ) -> Option<Type24RoundEnvelope> {
-        self.is_type24_first_coordinate_round_body().then_some(())?;
-        self.type24_first_coordinate_round_envelope(
-            cache,
-            [
-                type24_round::FIRST_DIAMETER_ENDPOINT,
-                type24_round::SEPARATOR,
-            ],
-            [
-                type24_round::SECOND_DIAMETER_ENDPOINT,
-                type24_round::EXTENT_SCALARS,
-            ],
-            5,
-            type24_round::TERMINAL,
-        )
-    }
-
-    fn type24_segmented_first_coordinate_round_layout(
-        &self,
-        cache: &scalar::ScalarCache,
-    ) -> Option<Type24RoundEnvelope> {
-        self.is_type24_segmented_first_coordinate_round_body()
-            .then_some(())?;
-        self.type24_first_coordinate_round_envelope(
-            cache,
-            [type24_seg::FIRST_DIAMETER_ENDPOINT, type24_seg::LITERAL_RUN],
-            [
-                type24_seg::SECOND_DIAMETER_ENDPOINT,
-                type24_seg::EXTENT_COORDINATES,
-            ],
-            6,
-            type24_seg::TRAILER,
-        )
-    }
-
-    /// Read two diameter endpoints, each a `[start, end]` pair, and then
-    /// `coordinate_count` extent coordinates that stop at `end`.
-    fn type24_first_coordinate_round_envelope(
-        &self,
-        cache: &scalar::ScalarCache,
-        first: [usize; 2],
-        second: [usize; 2],
-        coordinate_count: usize,
-        end: usize,
-    ) -> Option<Type24RoundEnvelope> {
-        let decode_at = |offset| {
-            let (value, end) =
-                scalar::decode_tabulated_cylinder_first_coordinate(&self.body, offset, cache)?;
-            value.is_finite().then_some((value, end))
-        };
-        let (first_diameter, first_end) = decode_at(first[0])?;
-        (first_end == first[1]).then_some(())?;
-        let (second_diameter, mut cursor) = decode_at(second[0])?;
-        (cursor == second[1]).then_some(())?;
-        let mut coordinates = [0.0; 6];
-        for coordinate in coordinates.iter_mut().take(coordinate_count) {
-            let (value, next) = decode_at(cursor)?;
-            *coordinate = value;
-            cursor = next;
-        }
-        (cursor == end).then_some(())?;
-        let [a0, a1, a2, b0, b1, b2] = coordinates;
-        let diameter = (second_diameter - first_diameter).abs();
-        let scale = [first_diameter, second_diameter]
-            .into_iter()
-            .chain(coordinates.iter().copied())
-            .map(f64::abs)
-            .fold(1.0, f64::max);
-        (diameter > EPS_SURFACE_NONZERO * scale).then_some(Type24RoundEnvelope {
-            diameter,
-            extent_endpoints: [[a0, a1, a2], [b0, b1, b2]],
-        })
-    }
-
-    fn is_type24_first_coordinate_round_body(&self) -> bool {
-        self.body.len() == type24_round::LEN
-            && self.body.get(..2) == Some(&[0x4c, 0xb7])
-            && self.body.get(type24_round::SEPARATOR) == Some(&0x12)
-            && self.body.get(type24_round::TERMINAL) == Some(&0x18)
-    }
-
-    fn is_type24_segmented_first_coordinate_round_body(&self) -> bool {
-        self.body.len() == type24_seg::LEN
-            && self.body.get(type24_seg::OPENER) == Some(&0x18)
-            && self
-                .body
-                .get(type24_seg::LITERAL_RUN..type24_seg::SECOND_DIAMETER_ENDPOINT)
-                == Some(&[0x70, 0xbf, 0xe3, 0x4f, 0x05, 0x11, 0x10])
-            && self.body.get(type24_seg::TRAILER..type24_seg::LEN) == Some(&[0xf7, 0x19])
-    }
-
-    fn type24_scalar_frame_round_layout(&self) -> Option<Type24RoundEnvelope> {
-        let frame_reaches_body_end = |end: usize| {
-            if end == self.body.len() {
-                return true;
-            }
-            self.body.get(end) == Some(&psb::token::ENTITY_REF)
-                && psb::reference_id(&self.body, end + 1)
-                    .is_ok_and(|(_, reference_end)| reference_end == self.body.len())
-        };
-        let contiguous_slots_end = |frame: &SurfaceParameterScalarFrame| {
-            let mut cursor = frame.offset;
-            for slot in &frame.slots {
-                (slot.offset == cursor).then_some(())?;
-                cursor = cursor.checked_add(slot.raw.len())?;
-                slot.value?.is_finite().then_some(())?;
-            }
-            Some(cursor)
-        };
-        let (diameter_endpoints, extent_endpoints) = match self.scalar_frames.as_slice() {
-            [frame]
-                if matches!(
-                    self.body.get(..frame.offset),
-                    Some([0x15] | [0x00, 0x15, 0x1c])
-                ) =>
-            {
-                let end = contiguous_slots_end(frame)?;
-                let [first, _, second, a0, a1, a2, b0, b1, b2] = frame.slots.as_slice() else {
-                    return None;
-                };
-                frame_reaches_body_end(end).then_some(())?;
-                (
-                    [first.value?, second.value?],
-                    [
-                        [a0.value?, a1.value?, a2.value?],
-                        [b0.value?, b1.value?, b2.value?],
-                    ],
-                )
-            }
-            [leading, trailing] if leading.slots.len() == 1 => {
-                let leading_end = contiguous_slots_end(leading)?;
-                let [first] = leading.slots.as_slice() else {
-                    return None;
-                };
-                let trailing_end = contiguous_slots_end(trailing)?;
-                let [second, a0, a1, a2, b0, b1, b2] = trailing.slots.as_slice() else {
-                    return None;
-                };
-                let controls_match = (leading.offset == 1
-                    && matches!(self.body.first(), Some(0x11..=0x14))
-                    && trailing.offset == leading_end + 1
-                    && matches!(self.body.get(leading_end), Some(0x11..=0x14)))
-                    || (leading.offset == 1
-                        && self.body.first() == Some(&0x14)
-                        && self.body.get(leading_end..trailing.offset)
-                            == Some(&[0x00, 0x13, 0x1a]))
-                    || (leading.offset == 1
-                        && self.body.first() == Some(&0x12)
-                        && self.body.get(leading_end..trailing.offset)
-                            == Some(&[0x00, 0x11, 0x13]))
-                    || (leading.offset == 3
-                        && self.body.get(..3) == Some(&[0x00, 0x11, 0x13])
-                        && self.body.get(leading_end..trailing.offset) == Some(&[0x14]))
-                    || (leading.offset == 5
-                        && self.body.get(..2) == Some(&[0xeb, 0xba])
-                        && self.body.get(leading_end..trailing.offset) == Some(&[0x12]));
-                (controls_match && frame_reaches_body_end(trailing_end)).then_some(())?;
-                (
-                    [first.value?, second.value?],
-                    [
-                        [a0.value?, a1.value?, a2.value?],
-                        [b0.value?, b1.value?, b2.value?],
-                    ],
-                )
-            }
-            [leading, trailing] => {
-                let leading_end = contiguous_slots_end(leading)?;
-                let [_, first] = leading.slots.as_slice() else {
-                    return None;
-                };
-                let trailing_end = contiguous_slots_end(trailing)?;
-                let [second, a0, a1, a2, b0, b1, b2] = trailing.slots.as_slice() else {
-                    return None;
-                };
-                ((leading.offset == 0
-                    || (leading.offset == 1 && matches!(self.body.first(), Some(0x19 | 0x32))))
-                    && self.body.get(leading_end..trailing.offset) == Some(&[0x12])
-                    && frame_reaches_body_end(trailing_end))
-                .then_some(())?;
-                (
-                    [first.value?, second.value?],
-                    [
-                        [a0.value?, a1.value?, a2.value?],
-                        [b0.value?, b1.value?, b2.value?],
-                    ],
-                )
-            }
-            _ => return None,
-        };
-        let diameter = (diameter_endpoints[1] - diameter_endpoints[0]).abs();
-        let scale = diameter_endpoints
-            .iter()
-            .chain(extent_endpoints.iter().flatten())
-            .map(|value| value.abs())
-            .fold(1.0, f64::max);
-        (diameter > EPS_SURFACE_NONZERO * scale).then_some(())?;
-        extent_endpoints[0]
-            .iter()
-            .zip(extent_endpoints[1])
-            .any(|(first, second)| {
-                ((second - first).abs() - diameter).abs() <= EPS_SURFACE_AGREEMENT * scale
-            })
-            .then_some(Type24RoundEnvelope {
-                diameter,
-                extent_endpoints,
-            })
     }
 
     /// Decode the common model-space sweep-direction prefix of a positional
@@ -2878,11 +2496,14 @@ pub(crate) fn positional_frame_planes(
     parameters: &[SurfaceParameterRecord],
     rows: &[SurfaceRow],
 ) -> Vec<OutlinePlane> {
+    let unique_parameters = UniqueById::new(parameters, |record| record.surface_id);
+    let unique_rows = UniqueById::new(rows, |row| row.id);
     let mut result = Vec::new();
     for record in parameters {
         if record.boundary != SurfaceBodyBoundary::CompoundClose
-            || unique_surface_parameter(parameters, record.surface_id) != Some(record)
-            || unique_surface_row(rows, record.surface_id)
+            || unique_parameters.get(record.surface_id) != Some(record)
+            || unique_rows
+                .get(record.surface_id)
                 .is_none_or(|row| row.kind != SurfaceKind::Plane)
         {
             continue;
@@ -3324,6 +2945,25 @@ struct SurfaceArrayFrame {
     count: usize,
 }
 
+impl SurfaceArrayFrame {
+    fn holds(&self, offset: usize) -> bool {
+        (self.start..self.end).contains(&offset)
+    }
+
+    /// The ascending offsets of the frame's slots, when its rows and its
+    /// unoriented plane slots together fill the declared count.
+    fn complete_slots(&self, payload: &[u8], rows: &[SurfaceRow]) -> Option<Vec<usize>> {
+        let mut slots = row_prefix::unoriented_plane_slots(payload, self.start, self.end);
+        slots.extend(
+            rows.iter()
+                .map(|row| row.offset)
+                .filter(|offset| self.holds(*offset)),
+        );
+        slots.sort_unstable();
+        (self.count != 0 && slots.len() == self.count).then_some(slots)
+    }
+}
+
 /// The first occurrence of one needle at or after an offset.
 ///
 /// A query at or after the previous one reuses the previous answer while that
@@ -3400,17 +3040,28 @@ fn surface_array_frames(payload: &[u8]) -> impl Iterator<Item = SurfaceArrayFram
 /// The scan anchors on the surface-kind byte and validates both adjacent
 /// compact-integer fields and the orientation/boundary discriminators. This
 /// retains only byte-backed rows; a link target never inherits a kind. A
-/// counted frame can contain unmaterialized slots, so validated rows are
-/// retained even when their count does not equal the frame count. Consumers
+/// counted frame can contain unoriented plane slots and unmaterialized slots,
+/// so validated rows are retained even when their count does not equal the
+/// frame count. Consumers
 /// that require a complete frame use [`counted_row_bounds`] or
 /// [`complete_surface_array_bounds`].
 pub(crate) fn rows(payload: &[u8]) -> Vec<SurfaceRow> {
     rows_with_boundaries(payload, BOUNDARY_TYPES)
 }
 
-/// Discover rows and their containing frame bounds from complete counted
-/// `srf_array` frames.
-pub(crate) fn counted_row_bounds(payload: &[u8]) -> Vec<(SurfaceRow, usize)> {
+/// One row of a complete counted `srf_array` frame.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct CountedSurfaceRow {
+    pub(crate) row: SurfaceRow,
+    /// Offset of the next slot of the frame, or the frame end.
+    pub(crate) end: usize,
+    /// End of the containing frame.
+    pub(crate) frame_end: usize,
+}
+
+/// Discover rows and their slot bounds from complete counted `srf_array`
+/// frames.
+pub(crate) fn counted_row_bounds(payload: &[u8]) -> Vec<CountedSurfaceRow> {
     let mut frames = surface_array_frames(payload).peekable();
     if frames.peek().is_none() {
         return Vec::new();
@@ -3418,20 +3069,21 @@ pub(crate) fn counted_row_bounds(payload: &[u8]) -> Vec<(SurfaceRow, usize)> {
     let candidates = rows(payload);
     let mut result = Vec::new();
     for frame in frames {
-        let selected_count = candidates
-            .iter()
-            .filter(|row| row.offset >= frame.start && row.offset < frame.end)
-            .count();
-        if selected_count == frame.count {
-            for row in candidates
-                .iter()
-                .filter(|row| row.offset >= frame.start && row.offset < frame.end)
-            {
-                result.push((row.clone(), frame.end));
-            }
+        let Some(slots) = frame.complete_slots(payload, &candidates) else {
+            continue;
+        };
+        for row in candidates.iter().filter(|row| frame.holds(row.offset)) {
+            let next = slots.partition_point(|slot| *slot <= row.offset);
+            result.push(CountedSurfaceRow {
+                row: row.clone(),
+                end: slots.get(next).copied().unwrap_or(frame.end),
+                frame_end: frame.end,
+            });
         }
     }
-    result.as_mut_slice().sort_by_key(|(left, _)| left.offset);
+    result
+        .as_mut_slice()
+        .sort_by_key(|counted| counted.row.offset);
     result
 }
 
@@ -3454,13 +3106,7 @@ fn complete_surface_array_bounds_for_rows(
     }
     let mut bounds = Vec::new();
     for frame in frames {
-        if frame.count != 0
-            && rows
-                .iter()
-                .filter(|row| row.offset >= frame.start && row.offset < frame.end)
-                .count()
-                == frame.count
-        {
+        if frame.complete_slots(payload, rows).is_some() {
             bounds.push((frame.start, frame.end));
         }
     }
@@ -3997,7 +3643,8 @@ fn parsed_named_surface_value(
             if name == "params" {
                 let remaining = admitted_counted_parameter_body(body, values_start, count)?;
                 let extent = arrays::CountedScalars::extent(count)?;
-                let slots = counted_parameter_scalar_slots(remaining, extent.len(), cache)?;
+                let slots =
+                    counted_parameter_scalar_slots(remaining, extent.len(), cache, refusal)?;
                 return arrays::CountedScalars::from_tokens(extent, slots)
                     .map(|array| Ok(SurfaceNamedValue::CountedScalarArray(array)));
             }
@@ -4519,9 +4166,67 @@ fn decode_row_scalar(
         return Some((f64::from_bits(0x3fef_ffff_ffff_ffff), offset + 1));
     }
     if kind == SurfaceKind::TorusOrSphere {
-        scalar::decode_in_torus_row_lane(body, offset, cache)
-    } else {
-        scalar::decode_in_surface_row_lane(body, offset, cache)
+        return scalar::decode_in_torus_row_lane(body, offset, cache);
+    }
+    let (value, next) = scalar::decode_in_surface_row_lane(body, offset, cache)?;
+    // The surface-row lane reads an eight-byte world token with the opposite
+    // sign from the one a model plane or cylinder row stores.
+    if is_model_world_row(kind, cache)
+        && matches!(body.get(offset), Some(0x2d | 0x46))
+        && next - offset == 8
+    {
+        return Some((-value, next));
+    }
+    Some((value, next))
+}
+
+/// Whether the row is a plane or cylinder row of a model surface namespace.
+/// `ActDatums` rows share the row framing but not these readings.
+fn is_model_world_row(kind: SurfaceKind, cache: &scalar::ScalarCache) -> bool {
+    matches!(kind, SurfaceKind::Plane | SurfaceKind::Cylinder) && !cache.reads_active_datum_rows()
+}
+
+/// The positive DICT value of a model plane or cylinder row slot. It replaces
+/// the row lane's reading of `82` through `8f`; a `9e` the row lane already reads keeps
+/// that reading.
+fn model_row_dict_scalar(
+    kind: SurfaceKind,
+    body: &[u8],
+    offset: usize,
+    cache: &scalar::ScalarCache,
+) -> Option<(f64, usize)> {
+    if !is_model_world_row(kind, cache) {
+        return None;
+    }
+    match body.get(offset)? {
+        0x6b | 0x72 | 0x82..=0x8f | 0x99 | 0x9a | 0x9d => {
+            scalar::decode_positive_dict(body, offset)
+        }
+        0x9e if decode_row_scalar(kind, body, offset, cache).is_none() => {
+            scalar::decode_positive_dict(body, offset)
+        }
+        _ => None,
+    }
+}
+
+/// The value stored at one slot of a plane or cylinder row. Row framing walks
+/// use [`decode_row_scalar`] alone.
+fn decode_row_value(
+    kind: SurfaceKind,
+    body: &[u8],
+    offset: usize,
+    cache: &scalar::ScalarCache,
+) -> Option<(f64, usize)> {
+    model_row_dict_scalar(kind, body, offset, cache)
+        .or_else(|| decode_row_scalar(kind, body, offset, cache))
+}
+
+/// Width of a fixed-width field the token walk does not read.
+fn unread_row_field_width(lead: u8) -> Option<usize> {
+    match lead {
+        0x19 | 0x28 | 0x32 | 0x37 => Some(8),
+        0x97 | 0xdd => Some(7),
+        _ => None,
     }
 }
 
@@ -4623,6 +4328,8 @@ fn scalar_tokens(
         None
     };
     let mut cursor = 0;
+    // No DICT value starts inside an unread fixed-width field.
+    let mut unread_end = 0;
     while cursor < body.len() {
         if let Some(&(value, start, end)) = positional_plane_corners
             .as_ref()
@@ -4666,7 +4373,12 @@ fn scalar_tokens(
                 continue;
             }
         }
-        if let Some((value, next)) = decode_row_scalar(kind, body, cursor, cache) {
+        let dict = if cursor < unread_end {
+            None
+        } else {
+            model_row_dict_scalar(kind, body, cursor, cache)
+        };
+        if let Some((value, next)) = dict.or_else(|| decode_row_scalar(kind, body, cursor, cache)) {
             if positional_plane_corners.as_ref().is_some_and(|corners| {
                 corners
                     .iter()
@@ -4700,6 +4412,11 @@ fn scalar_tokens(
             });
             cursor = next;
         } else {
+            if cursor >= unread_end {
+                if let Some(width) = body.get(cursor).copied().and_then(unread_row_field_width) {
+                    unread_end = cursor + width;
+                }
+            }
             cursor += 1;
         }
     }
@@ -4911,6 +4628,7 @@ fn named_record_boundary(
 /// Decode bounded parameter bodies for positional `srf_array` rows. Framing a
 /// plane body can stop a local-system search at a work cap; its loss goes to
 /// `losses`.
+#[cfg(test)]
 pub(crate) fn parameter_records_with_losses(
     ctx: &DecodeContext<'_>,
     payload: &[u8],
@@ -5511,7 +5229,7 @@ fn decode_11_10_13_cylinder_witness(
 ) -> Option<PositionalCylinderFrame> {
     body.starts_with(&[0x11, 0x10, 0x13]).then_some(())?;
     let decode = |cursor| {
-        let (value, next) = scalar::decode_in_surface_row_lane(body, cursor, cache)?;
+        let (value, next) = decode_row_value(SurfaceKind::Cylinder, body, cursor, cache)?;
         value.is_finite().then_some((value, next))
     };
     let (auxiliary, mut cursor) = decode(3)?;
@@ -5617,7 +5335,7 @@ fn decode_inline_surface_envelope(
     let mut cursor = 0;
     let mut values = [0.0; 9];
     for value in &mut values[..2] {
-        let (decoded, next) = decode_row_scalar(kind, body, cursor, cache)?;
+        let (decoded, next) = decode_row_value(kind, body, cursor, cache)?;
         decoded.is_finite().then_some(())?;
         *value = decoded;
         cursor = next;
@@ -5625,7 +5343,7 @@ fn decode_inline_surface_envelope(
     (body.get(cursor) == Some(&0x12)).then_some(())?;
     cursor += 1;
     for value in &mut values[2..] {
-        let (decoded, next) = decode_row_scalar(kind, body, cursor, cache)?;
+        let (decoded, next) = decode_row_value(kind, body, cursor, cache)?;
         decoded.is_finite().then_some(())?;
         *value = decoded;
         cursor = next;
@@ -5682,15 +5400,13 @@ fn decode_inline_four_bound_cylinder_envelope(
         .then_some(())?;
     (u_high > u_low && v_high != v_low).then_some(())?;
 
-    let directrix_outline = decode_row_scalar(kind, body, cursor, cache).is_none();
+    let directrix_outline = decode_row_value(kind, body, cursor, cache).is_none();
     let mut corners = [[0.0; 3]; 2];
     for value in corners.iter_mut().flatten() {
         let (decoded, next) = if directrix_outline {
-            let (stored, next) =
-                scalar::decode_tabulated_cylinder_first_coordinate(body, cursor, cache)?;
-            (-stored, next)
+            scalar::decode_tabulated_cylinder_first_coordinate(body, cursor, cache)?
         } else {
-            decode_row_scalar(kind, body, cursor, cache)?
+            decode_row_value(kind, body, cursor, cache)?
         };
         decoded.is_finite().then_some(())?;
         *value = decoded;
@@ -5721,7 +5437,6 @@ fn decode_inline_selector_cylinder_envelope(
         }
         let (value, next) =
             scalar::decode_tabulated_cylinder_first_coordinate(body, cursor, cache)?;
-        let value = -value;
         value.is_finite().then_some((value, next))
     };
     let mut cursor = selector_end(0)?;
@@ -6247,6 +5962,22 @@ pub(crate) fn parameter_records_for_rows(
     )
 }
 
+/// Decode parameter bodies for rows of the `ActDatums` surface namespace.
+pub(crate) fn active_datum_parameter_records(
+    ctx: &DecodeContext<'_>,
+    payload: &[u8],
+    rows: &[SurfaceRow],
+    losses: &mut Vec<cadmpeg_ir::report::loss::LossNote>,
+) -> Result<Vec<SurfaceParameterRecord>, CodecError> {
+    parameter_records_for_rows_cached(
+        ctx,
+        &scalar::ScalarCache::from_section_checked(payload).for_active_datum_rows(),
+        payload,
+        rows,
+        losses,
+    )
+}
+
 pub(crate) fn parameter_records_for_rows_cached(
     ctx: &DecodeContext<'_>,
     cache: &scalar::ScalarCache,
@@ -6280,6 +6011,7 @@ pub(crate) fn parameter_records_for_rows_cached(
     let mut records = Vec::new();
     let mut spline_replays = SplineReplayPrototypes::default();
     let mut fillet_point_count: Option<usize> = None;
+    let mut ruled_point_count: Option<usize> = None;
     for (index, (row, body_start)) in headers.iter().enumerate() {
         let next_row = headers
             .get(index + 1)
@@ -6290,6 +6022,11 @@ pub(crate) fn parameter_records_for_rows_cached(
         } else {
             SurfaceBodyBoundary::SectionEnd
         };
+        let linear = row.kind == SurfaceKind::Extrusion(ExtrusionVariant::Linear);
+        let ruled_body = linear
+            .then(|| ruled_spline::decode(&payload[*body_start..body_end], ruled_point_count))
+            .flatten();
+        let mut spline_boundary = SurfaceBodyBoundary::CompoundClose;
         // A positional body states its own end. A named record after that end
         // is not part of the row, and its tangents can be a named record, so
         // the positional grammar is read before a named prototype.
@@ -6306,7 +6043,7 @@ pub(crate) fn parameter_records_for_rows_cached(
                     fillet_point_count = Some(carrier.params.len());
                 }
                 body_end = body_start + relative;
-                boundary = SurfaceBodyBoundary::NamedRecord;
+                spline_boundary = SurfaceBodyBoundary::NamedRecord;
                 (carrier, Some(body_end))
             } else {
                 (None, None)
@@ -6314,7 +6051,16 @@ pub(crate) fn parameter_records_for_rows_cached(
         } else {
             (None, None)
         };
-        let positional_spline_close = if fillet_body_end.is_some() {
+        let spline_body_end = match &ruled_body {
+            Some(ruled) if ruled.named => {
+                spline_boundary = SurfaceBodyBoundary::NamedRecord;
+                named_record_boundary(row.kind, &payload[*body_start..body_end], cache)
+                    .map(|relative| body_start + relative)
+            }
+            Some(ruled) => Some(body_start + ruled.close),
+            None => fillet_body_end,
+        };
+        let positional_spline_close = if spline_body_end.is_some() {
             None
         } else if let Some(prototype) =
             associated_spline_replay_prototype(ctx, payload, rows, row, &mut spline_replays)?
@@ -6323,15 +6069,21 @@ pub(crate) fn parameter_records_for_rows_cached(
         } else {
             None
         };
-        let ruled = (fillet_body_end.is_none() && positional_spline_close.is_none())
+        let ruled = (spline_body_end.is_none() && positional_spline_close.is_none())
             .then(|| ruled_arc_z_row_body(row.kind, &payload[*body_start..body_end], cache))
             .flatten();
         let inline =
-            if ruled.is_none() && fillet_body_end.is_none() && positional_spline_close.is_none() {
+            if ruled.is_none() && spline_body_end.is_none() && positional_spline_close.is_none() {
                 inline_surface_body(ctx, row.kind, &payload[*body_start..body_end], cache)?
             } else {
                 None
             };
+        if let Some(spline) = &ruled_body {
+            ruled_point_count = Some(spline.point_count);
+        } else if linear && ruled.is_none() {
+            // An unread row can hold a spline with another point count.
+            ruled_point_count = None;
+        }
         let refused_rotation_inline = row.kind == SurfaceKind::Cylinder
             && revolution::has_inline_rotation_prefix(&payload[*body_start..body_end], cache)
             && !inline.is_some_and(|layout| {
@@ -6344,11 +6096,9 @@ pub(crate) fn parameter_records_for_rows_cached(
                                 cache,
                             )))
             });
-        if let Some(close) = fillet_body_end {
+        if let Some(close) = spline_body_end {
             body_end = close;
-            if named_boundary.is_none() {
-                boundary = SurfaceBodyBoundary::CompoundClose;
-            }
+            boundary = spline_boundary;
         } else if let Some(close) = positional_spline_close {
             body_end = close;
             boundary = SurfaceBodyBoundary::CompoundClose;
@@ -6479,8 +6229,7 @@ pub(crate) fn parameter_records_for_rows_cached(
                     _ => cylinder_frame_readers::decode_positional_cylinder_frame(
                         &record.body,
                         cache,
-                    )
-                    .or_else(|| record.type24_round_frame(cache)),
+                    ),
                 };
                 let split_bounds = if refused {
                     None
@@ -6509,7 +6258,7 @@ pub(crate) fn parameter_records_for_rows_cached(
                 _ => decode_positional_torus_frame(&record.body, cache)
                     .map(InlineSurfaceCarrier::Torus),
             },
-            SurfaceKind::Extrusion(_) if ruled.is_some() => None,
+            SurfaceKind::Extrusion(_) if ruled.is_some() || ruled_body.is_some() => None,
             SurfaceKind::Extrusion(variant) => decode_tabulated_cylinder_frame(&record.body, cache)
                 .map(|(frame, _)| InlineSurfaceCarrier::Tabulated { variant, frame }),
             SurfaceKind::Plane | SurfaceKind::Spline | SurfaceKind::Fillet => None,
@@ -6522,6 +6271,8 @@ pub(crate) fn parameter_records_for_rows_cached(
             record.carrier = SurfaceParameterCarrier::WithheldConeOrigin { suffix_start };
         } else if let Some(carrier) = carrier {
             record.carrier = SurfaceParameterCarrier::Resolved(carrier);
+        } else if let Some(ruled) = ruled_body {
+            record.carrier = SurfaceParameterCarrier::ResolvedRuledSpline(Box::new(ruled.carrier));
         } else if let Some(fillet_carrier) = fillet_carrier {
             record.carrier = SurfaceParameterCarrier::ResolvedFillet(Box::new(fillet_carrier));
         }
@@ -6697,7 +6448,7 @@ fn parse_surface_contour_chain(
         cursor = envelope_offset;
         for value in &mut parameter_envelope {
             let Some((decoded, next)) =
-                decode_surface_contour_envelope_scalar(payload, cursor, cache)
+                decode_surface_contour_envelope_scalar(row.kind, payload, cursor, cache)
             else {
                 return Ok(None);
             };
@@ -6752,6 +6503,7 @@ fn parse_surface_contour_chain(
 }
 
 fn decode_surface_contour_envelope_scalar(
+    kind: SurfaceKind,
     payload: &[u8],
     offset: usize,
     cache: &scalar::ScalarCache,
@@ -6761,8 +6513,15 @@ fn decode_surface_contour_envelope_scalar(
             .get(offset..offset.checked_add(3)?)
             .map(|_| (None, offset + 3))
     } else {
-        scalar::decode_in_surface_row_lane(payload, offset, cache)
-            .map(|(value, next)| (Some(value), next))
+        // Plane and cylinder contours carry the signs and DICT values of their
+        // rows. Other kinds keep the surface row lane.
+        match kind {
+            SurfaceKind::Plane | SurfaceKind::Cylinder => {
+                decode_row_value(kind, payload, offset, cache)
+            }
+            _ => scalar::decode_in_surface_row_lane(payload, offset, cache),
+        }
+        .map(|(value, next)| (Some(value), next))
     }
 }
 
@@ -7640,6 +7399,11 @@ fn named_vector_scalar_body_len(
 // resource-cap: MAX_COUNTED_PARAMETER_SLOTS_PER_BYTE = 2
 const MAX_COUNTED_PARAMETER_SLOTS_PER_BYTE: u64 = 3;
 
+/// The parse steps one counted `params` body may take. A `18` head forks the
+/// walk, so the steps can grow with the square of the body length.
+// resource-cap: MAX_COUNTED_PARAMETER_PARSE_STEPS = 4
+const MAX_COUNTED_PARAMETER_PARSE_STEPS: usize = 1 << 20;
+
 /// The value bytes of a counted `params` body whose declared slot count those
 /// bytes can carry, or `None` when the record states no such body.
 ///
@@ -7662,11 +7426,14 @@ fn counted_parameter_scalar_slots(
     body: &[u8],
     count: usize,
     cache: &scalar::ScalarCache,
+    refusal: &mut ScalarBodyRefusal,
 ) -> Option<Vec<ScalarTokenSlot>> {
-    let state_count = body.len() + 1;
+    let work = WorkBudget::new(MAX_COUNTED_PARAMETER_PARSE_STEPS);
+    let state_count = body.len().checked_add(1)?;
     let mut states = Vec::new();
     states.resize_with(state_count, BTreeMap::new);
-    states[0].insert(0, CountedParameterParse::Unique(Vec::new()));
+    states[0].insert(0, CountedParameterParse::Unique(None));
+    let mut steps = Vec::new();
     for cursor in 0..body.len() {
         let current = std::mem::take(&mut states[cursor]);
         for (slots_used, parse) in current {
@@ -7678,103 +7445,88 @@ fn counted_parameter_scalar_slots(
                 0xe6 => 3,
                 _ => 0,
             };
+            let mut transitions = [None, None];
             if run > 0 {
                 if slots_used
                     .checked_add(run)
                     .is_some_and(|next| next <= count)
                 {
-                    let mut slots = counted_parameter_suffix(Some(0.0), &body[cursor..=cursor]);
-                    slots.extend(std::iter::repeat_n((Some(0.0), Vec::new()), run - 1));
-                    add_counted_parameter_state(
-                        &mut states[cursor + 1],
-                        slots_used + run,
-                        advance_counted_parameter_parse(parse, slots),
-                    );
+                    transitions[0] = Some((Some(0.0), cursor + 1, run));
                 }
-                continue;
-            }
-
-            if body[cursor] == 0x18 {
-                add_counted_parameter_state(
-                    &mut states[cursor + 1],
-                    slots_used + 1,
-                    advance_counted_parameter_parse(
-                        clone_counted_parameter_parse(&parse),
-                        counted_parameter_suffix(Some(0.0), &[0x18]),
-                    ),
-                );
-                if let Some((value, next)) = scalar::decode_in_lane(body, cursor, cache)
+            } else if body[cursor] == 0x18 {
+                transitions[0] = Some((Some(0.0), cursor + 1, 1));
+                transitions[1] = scalar::decode_in_lane(body, cursor, cache)
                     .filter(|(_, next)| *next > cursor + 1)
-                {
-                    add_counted_parameter_state(
-                        &mut states[next],
-                        slots_used + 1,
-                        advance_counted_parameter_parse(
-                            parse,
-                            counted_parameter_suffix(Some(value), &body[cursor..next]),
-                        ),
-                    );
-                }
-                continue;
+                    .map(|(value, next)| (Some(value), next, 1));
+            } else {
+                transitions[0] = named_spline_scalar_slot(
+                    &SurfacePrototypeFamily::Spline(SplineLabel::Spline),
+                    "params",
+                    body,
+                    cursor,
+                    cache,
+                )
+                .map(|(value, next)| (value, next, 1));
             }
-
-            if let Some((value, next)) = named_spline_scalar_slot(
-                &SurfacePrototypeFamily::Spline(SplineLabel::Spline),
-                "params",
-                body,
-                cursor,
-                cache,
-            ) {
-                add_counted_parameter_state(
-                    &mut states[next],
-                    slots_used + 1,
-                    advance_counted_parameter_parse(
-                        parse,
-                        counted_parameter_suffix(value, &body[cursor..next]),
-                    ),
-                );
+            for (value, next, run) in transitions.into_iter().flatten() {
+                if !work.charge() {
+                    refusal.state(format!(
+                        "admits more counted parameter parse steps than the limit of \
+                         {MAX_COUNTED_PARAMETER_PARSE_STEPS}"
+                    ));
+                    return None;
+                }
+                let candidate = match parse {
+                    CountedParameterParse::Unique(previous) => {
+                        steps.push(CountedParameterStep {
+                            previous,
+                            start: cursor,
+                            end: next,
+                            value,
+                            run,
+                        });
+                        CountedParameterParse::Unique(Some(steps.len() - 1))
+                    }
+                    CountedParameterParse::Ambiguous => CountedParameterParse::Ambiguous,
+                };
+                add_counted_parameter_state(&mut states[next], slots_used + run, candidate);
             }
         }
     }
-    match states[body.len()].remove(&count) {
-        Some(CountedParameterParse::Unique(slots)) => Some(slots),
-        Some(CountedParameterParse::Ambiguous) | None => None,
+    let CountedParameterParse::Unique(mut last) = states[body.len()].remove(&count)? else {
+        return None;
+    };
+    let mut path = Vec::new();
+    while let Some(index) = last {
+        let step = steps.get(index)?;
+        path.push(step);
+        last = step.previous;
     }
+    let mut slots = Vec::new();
+    for step in path.into_iter().rev() {
+        slots.push((step.value, body.get(step.start..step.end)?.to_vec()));
+        // The further slots of an `e5` or `e6` run are zeros without bytes.
+        slots.extend(std::iter::repeat_n((Some(0.0), Vec::new()), step.run - 1));
+    }
+    Some(slots)
 }
 
+/// The parse of a counted `params` prefix, as the index of its last step, or
+/// `None` for the empty prefix.
+#[derive(Clone, Copy)]
 enum CountedParameterParse {
-    Unique(Vec<ScalarTokenSlot>),
+    Unique(Option<usize>),
     Ambiguous,
 }
 
-fn advance_counted_parameter_parse(
-    parse: CountedParameterParse,
-    mut suffix: Vec<ScalarTokenSlot>,
-) -> CountedParameterParse {
-    match parse {
-        CountedParameterParse::Unique(mut slots) => {
-            slots.append(&mut suffix);
-            CountedParameterParse::Unique(slots)
-        }
-        CountedParameterParse::Ambiguous => CountedParameterParse::Ambiguous,
-    }
-}
-
-fn clone_counted_parameter_parse(parse: &CountedParameterParse) -> CountedParameterParse {
-    let CountedParameterParse::Unique(slots) = parse else {
-        return CountedParameterParse::Ambiguous;
-    };
-    let mut copy = Vec::new();
-    for (value, token) in slots {
-        copy.push((*value, token.clone()));
-    }
-    CountedParameterParse::Unique(copy)
-}
-
-fn counted_parameter_suffix(value: Option<f64>, token: &[u8]) -> Vec<ScalarTokenSlot> {
-    let token = token.to_vec();
-    let slots = vec![(value, token)];
-    slots
+/// One token of a counted `params` parse. Parses that share a prefix share its
+/// steps, so a fork copies no slots.
+struct CountedParameterStep {
+    previous: Option<usize>,
+    start: usize,
+    end: usize,
+    value: Option<f64>,
+    run: usize,
 }
 
 fn add_counted_parameter_state(
@@ -8076,7 +7828,8 @@ fn surface_row_token(
     if body[cursor] == 0x18 && cursor + 1 == body.len() {
         Some((0.0, cursor + 1))
     } else {
-        scalar::decode_in_surface_row_lane(body, cursor, cache)
+        model_row_dict_scalar(SurfaceKind::Plane, body, cursor, cache)
+            .or_else(|| scalar::decode_in_surface_row_lane(body, cursor, cache))
     }
 }
 
@@ -8675,7 +8428,10 @@ pub(crate) fn plane_local_system_reading(
     losses: &mut Vec<cadmpeg_ir::report::loss::LossNote>,
 ) -> Result<PlaneLocalSystemReading, CodecError> {
     let mut linkage_view = cadmpeg_core::decode::View::over_retained(body);
-    for close in 0..body.len() {
+    // `e1 f7` and a one- or two-byte reference end the body, so they start in
+    // its last four bytes. Callers try many body ends, so this must not cross
+    // the whole body.
+    for close in (0..body.len()).rev().take(4).rev() {
         if linkage_view.seek(close).is_none()
             || linkage_view.u8() != Some(0xe1)
             || linkage_view.u8() != Some(psb::token::ENTITY_REF)
@@ -8814,12 +8570,14 @@ pub(crate) fn plane_local_systems_for_rows_with_parameters_cached(
                 .map_or(payload.len(), |next| next.offset);
             (row, row_end)
         });
+    let unique_parameters = UniqueById::new(parameters, |record| record.surface_id);
     let mut systems = Vec::new();
     for (row, row_end) in headers {
         let Some(envelope_start) = positional_body_start(payload, row) else {
             continue;
         };
-        let parameter = unique_surface_parameter(parameters, row.id)
+        let parameter = unique_parameters
+            .get(row.id)
             .filter(|parameter| parameter.offset == row.offset);
         let parameter_close = parameter
             .filter(|parameter| parameter.boundary == SurfaceBodyBoundary::CompoundClose)

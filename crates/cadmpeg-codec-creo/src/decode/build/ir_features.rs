@@ -14,7 +14,7 @@ use crate::feature::operations::{FeatureOperation, OperationKind};
 use crate::feature::rows::FeatureRow;
 use crate::feature::schema::SchemaClass;
 
-use super::super::act_entity::datum_point_operation;
+use super::super::act_entity::{coordinate_system_name, datum_point_operation};
 use super::super::curve_expressions::transfer_curve_expression_features;
 use super::super::feature_history::axes::geometry_generator_features;
 use super::super::feature_history::dependencies::{
@@ -29,7 +29,7 @@ use super::super::feature_history::link::link_feature_sketch_history;
 use super::super::feature_history::mirror::mirrored_copy;
 use super::super::feature_history::named::{named_operation_with, named_or_referenced_operation};
 use super::super::feature_history::outputs::{
-    feature_parameters, feature_reference_name, has_rejected_state, schema_operation_kind,
+    feature_parameters, feature_reference_name, left_out_for_states, schema_operation_kind,
     FeatureOutputIndex,
 };
 use super::super::feature_record::FeatureRecord;
@@ -143,7 +143,7 @@ pub(super) fn emit_model_features(
         carriers.features().iter().any(|feature| feature.id == *id)
     };
     for datum in &scan.planes.datums {
-        if listed_ids.contains(&datum.feature_id) || has_rejected_state(scan, datum.feature_id) {
+        if listed_ids.contains(&datum.feature_id) || left_out_for_states(scan, datum.feature_id) {
             continue;
         }
         let id = compose_feature_id(datum.feature_id)?;
@@ -224,7 +224,7 @@ pub(super) fn emit_model_features(
                 operation,
                 &schema_classes,
             )?,
-            Listing::Row(row) if !has_rejected_state(scan, row.feature_id) => emit_row_feature(
+            Listing::Row(row) if !left_out_for_states(scan, row.feature_id) => emit_row_feature(
                 ctx,
                 scan,
                 ir,
@@ -342,6 +342,11 @@ fn emit_row_feature(
     let schema_class = schema_classes.get(feature_id);
     ctx.charge_entities(1, "admit Creo model features")?;
     let name = feature_reference_name(scan, feature_id)
+        .or_else(|| {
+            (schema_class == Some(SchemaClass::CoordinateSystem))
+                .then(|| coordinate_system_name(scan, feature_id))
+                .flatten()
+        })
         .map(|name| String::from_utf8_lossy(name).into_owned());
     let kind = name.as_deref().unwrap_or_else(|| {
         schema_class

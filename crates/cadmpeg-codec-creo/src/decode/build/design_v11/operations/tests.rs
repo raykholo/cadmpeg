@@ -20,8 +20,8 @@ use cadmpeg_ir::units::{FinitePoint3, NonzeroVector3};
 use super::*;
 use crate::decode::operation::{
     Chamfer, CoordinateFrame, Effect, Extrude, ExtrudeExtent, Faces, Helix, HelixAxis, Hole,
-    HoleForm, HolePlacement, Operand, PlaneFrame, Profile, RevolutionAxis, Revolve, Round, Thicken,
-    ThickenSide, Travel,
+    HoleDepth, HoleForm, HolePlacement, Operand, PlaneFrame, Profile, RevolutionAxis, Revolve,
+    Round, Thicken, ThickenSide, Travel,
 };
 
 fn feature(key: u32) -> FeatureId {
@@ -409,6 +409,7 @@ fn an_edge_treatment_whose_size_is_not_read_is_marked() {
             edges: generated(9),
             distance,
             distance_from_dimension: false,
+            pair: None,
         }))
         .partial
     };
@@ -447,6 +448,27 @@ fn a_merge_is_not_typed_while_its_role_codes_are_unread() {
 }
 
 #[test]
+fn a_through_all_hole_states_no_amount_and_no_bottom() {
+    let projected = project(Operation::Hole(Hole {
+        entry: None,
+        placements: Vec::new(),
+        direction_from_axis: false,
+        form: HoleForm::Simple,
+        diameter: Some(positive(5.0)),
+        depth: HoleDepth::ThroughAll,
+        flat_bottom: true,
+    }));
+    let FeatureOperation::Hole(hole) = projected.operation else {
+        panic!("hole");
+    };
+    assert_eq!(hole.extent, Some(Limit::ThroughAll));
+    let HoleShape::Bore(bore) = &hole.shape else {
+        panic!("bore");
+    };
+    assert_eq!(bore.bottom, None);
+}
+
+#[test]
 fn a_hole_starts_on_a_face_its_own_feature_makes_by_native_name() {
     let projected = project(Operation::Hole(Hole {
         entry: Some(Faces::Native("creo:visibgeom:surface#8".to_owned())),
@@ -463,7 +485,7 @@ fn a_hole_starts_on_a_face_its_own_feature_makes_by_native_name() {
         direction_from_axis: false,
         form: HoleForm::Simple,
         diameter: Some(positive(5.0)),
-        depth: Some(depth(10.0)),
+        depth: HoleDepth::Stored(depth(10.0)),
         flat_bottom: true,
     }));
     assert!(projected.partial, "the drilling sense is not established");
@@ -651,6 +673,7 @@ fn a_flat_wall_keeps_a_named_profile_and_unsigned_thickness() {
     let projected = project(Operation::Wall {
         profile: Profile::Sketch(sketch()),
         thickness: Some(depth(-4.0)),
+        side: Some(cadmpeg_ir::design::ops::sheet_metal::NormalSide::Against),
     });
     assert!(projected.partial);
     let FeatureOperation::SheetMetal(wall) = projected.operation else {
@@ -667,7 +690,10 @@ fn a_flat_wall_keeps_a_named_profile_and_unsigned_thickness() {
     };
     assert!(matches!(profile.picks, Picks::Named(_)));
     assert_eq!(thickness, Some(Dimension::Literal(positive(4.0))));
-    assert_eq!(side, None);
+    assert_eq!(
+        side,
+        Some(cadmpeg_ir::design::ops::sheet_metal::NormalSide::Against)
+    );
     assert_eq!(
         wall.native_options
             .get(&options::key("signed_thickness").expect("key")),
@@ -681,6 +707,7 @@ fn a_flat_wall_keeps_unread_thickness() {
     let projected = project(Operation::Wall {
         profile: Profile::Unread,
         thickness: None,
+        side: None,
     });
     assert!(projected.partial);
     let FeatureOperation::SheetMetal(wall) = projected.operation else {
@@ -697,10 +724,18 @@ fn a_flat_wall_keeps_unread_thickness() {
 }
 
 #[test]
-fn flange_projects_angle_with_unread_attachment_and_dimensions() {
-    use cadmpeg_ir::design::ops::sheet_metal::SheetMetalKind;
+fn flange_projects_read_dimensions_with_unread_attachment() {
+    use cadmpeg_ir::design::ops::sheet_metal::{
+        FlangeHeight, HeightDatum, RadiusSide, SheetMetalKind,
+    };
     let angle = cadmpeg_ir::scalar::Angle::new(std::f64::consts::FRAC_PI_2).expect("angle");
-    let projected = project(Operation::Flange { angle: Some(angle) });
+    let projected = project(Operation::Flange {
+        angle: Some(angle),
+        height: None,
+        radius: None,
+        width: None,
+        corner: None,
+    });
     assert!(projected.partial);
     let FeatureOperation::SheetMetal(sheet) = projected.operation else {
         panic!("sheet metal")
@@ -716,6 +751,115 @@ fn flange_projects_angle_with_unread_attachment_and_dimensions() {
     assert!(flange.bend.radius.is_none());
     assert!(flange.bend.relief.is_none());
     assert!(flange.height_datum.is_none());
+
+    let length = |value| cadmpeg_ir::scalar::PositiveLength::new(value).expect("length");
+    let projected = project(Operation::Flange {
+        angle: Some(angle),
+        height: Some((length(20.0), HeightDatum::InnerSharp)),
+        radius: Some(length(1.0)),
+        width: None,
+        corner: None,
+    });
+    assert!(projected.partial);
+    let FeatureOperation::SheetMetal(sheet) = projected.operation else {
+        panic!("sheet metal")
+    };
+    let SheetMetalKind::Flange(flange) = sheet.kind else {
+        panic!("flange")
+    };
+    assert_eq!(
+        flange.height,
+        Some(FlangeHeight::Distance(
+            cadmpeg_ir::design::dimension::Dimension::Literal(length(20.0))
+        ))
+    );
+    assert_eq!(flange.height_datum, Some(HeightDatum::InnerSharp));
+    assert!(flange.bend.radius.is_some());
+    assert_eq!(flange.bend.radius_side, Some(RadiusSide::Inside));
+}
+
+#[test]
+fn flange_projects_its_width_and_keeps_the_corner_sizes_as_native_options() {
+    use crate::decode::operation::{FlangeCorner, FlangeCornerRelief, FlangeSpan};
+    use cadmpeg_ir::design::ops::sheet_metal::{FlangeWidth, SheetMetalKind};
+    use cadmpeg_ir::design::options::NativeOption;
+    use cadmpeg_ir::scalar::NonNegativeLength;
+    let sheet = |width, corner| {
+        let projected = project(Operation::Flange {
+            angle: None,
+            height: None,
+            radius: None,
+            width,
+            corner,
+        });
+        assert!(projected.partial);
+        let FeatureOperation::SheetMetal(sheet) = projected.operation else {
+            panic!("sheet metal")
+        };
+        let SheetMetalKind::Flange(flange) = sheet.kind else {
+            panic!("flange")
+        };
+        assert!(flange.bend.relief.is_none());
+        let options = sheet
+            .native_options
+            .iter()
+            .map(|(name, option)| (name.as_str().to_string(), option.clone()))
+            .collect::<Vec<_>>();
+        (flange.width, options)
+    };
+    let length = |value| NativeOption::Length(Dimension::Literal(positive(value).into()));
+    let setback = |value| NonNegativeLength::new(value).expect("set-back");
+
+    assert_eq!(sheet(None, None), (None, Vec::new()));
+    assert_eq!(
+        sheet(Some(FlangeSpan::Full), None),
+        (Some(FlangeWidth::Full), Vec::new())
+    );
+    let direction = unit([1.0, 0.0, 0.0]);
+    assert_eq!(
+        sheet(
+            Some(FlangeSpan::Setbacks {
+                first: setback(20.0),
+                second: setback(0.0),
+                direction,
+            }),
+            None,
+        ),
+        (
+            Some(FlangeWidth::FromEnds {
+                first: Some(Dimension::Literal(setback(20.0))),
+                second: Some(Dimension::Literal(setback(0.0))),
+            }),
+            vec![(
+                "creo:setback_direction".to_string(),
+                NativeOption::Vector(direction.into()),
+            )],
+        )
+    );
+    for (relief, size) in [
+        (None, None),
+        (
+            Some(FlangeCornerRelief::Round {
+                diameter: positive(4.0),
+            }),
+            Some("creo:corner_relief_diameter"),
+        ),
+        (
+            Some(FlangeCornerRelief::Square {
+                width: positive(4.0),
+            }),
+            Some("creo:corner_relief_width"),
+        ),
+    ] {
+        let corner = FlangeCorner {
+            gap: positive(0.5),
+            relief,
+        };
+        let expected = std::iter::once(("creo:corner_gap".to_string(), length(0.5)))
+            .chain(size.map(|name| (name.to_string(), length(4.0))))
+            .collect::<Vec<_>>();
+        assert_eq!(sheet(None, Some(corner)), (None, expected));
+    }
 }
 
 #[test]
@@ -800,7 +944,7 @@ fn hole_direction_requires_agreement_of_all_placements() {
             direction_from_axis: false,
             form: HoleForm::Simple,
             diameter: Some(positive(5.0)),
-            depth: Some(depth(10.0)),
+            depth: HoleDepth::Stored(depth(10.0)),
             flat_bottom: true,
         }));
         assert!(projected.partial);

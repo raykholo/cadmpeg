@@ -24,20 +24,23 @@ use cadmpeg_ir::ids::{BodyId, IdentityNamespace, ProductDefinitionId};
 use cadmpeg_ir::native::native_record_id;
 use cadmpeg_ir::products::{ExternalDocument, ProductDefinition, ProductDefinitionKind};
 use cadmpeg_ir::report::loss::LossNote;
+use cadmpeg_ir::scalar::PositiveAngle;
 use cadmpeg_ir::topology::Unstated;
 use cadmpeg_ir::{AnnotationBuilder, Exactness};
 
 use crate::container::ContainerScan;
 use crate::decode::feature_record::FeatureRecord;
-use crate::decode::operation::{Operation, SweepPath};
+use crate::decode::operation::{HoleDepth, Operation, SweepPath};
 use crate::decode::source_carriers::SourceUnitCarriers;
 use crate::legacy::PrincipalUnitSystem;
 
 mod blend_edges;
+mod driven_values;
 pub(in crate::decode) mod names;
 mod operations;
 mod options;
 mod parameters;
+mod relations;
 mod sketches;
 mod sweep_planes;
 mod sweep_trajectory;
@@ -78,6 +81,7 @@ pub(super) fn project(
         definition,
         losses,
     )?;
+    relations::project(scan, carriers, ir, &owners, length_unit, definition, losses);
     sketches::project(
         ctx,
         carriers.sections(),
@@ -91,27 +95,25 @@ pub(super) fn project(
     project_scope(ctx, ir, definition, &timeline, &owners, &names)?;
     blend_edges::apply(scan, ir, &timeline, &owners, &names, losses);
     sweep_planes::apply(ctx, scan, carriers.length_scale_mm(), ir, &timeline)?;
+    // After the passes that read the numbers.
+    for id in driven_values::apply(scan, ir) {
+        losses.push(
+            crate::loss::CreoLossCode::FeatureDimensionBindingInferred.note(format!(
+                "A feature value binds the parameter of the dimension of its type that the feature owns; no stored field names the value of a dimension: {id}"
+            )),
+        );
+    }
     sweep_trajectory::apply(ctx, scan, carriers.length_scale_mm(), ir, &timeline, losses)?;
+    losses.extend(round_sweep_loss_notes(scan, ir, carriers, &timeline)?);
     losses.extend(flange_loss_notes(
         timeline.iter().map(|record| &record.operation),
     ));
     losses.extend(path_sweep_loss_notes(
         timeline.iter().map(|record| &record.operation),
     ));
-    let walls = timeline
-        .iter()
-        .filter(|record| {
-            matches!(
-                record.operation,
-                crate::decode::operation::Operation::Wall { .. }
-            )
-        })
-        .count();
-    if walls != 0 {
-        losses.push(crate::loss::CreoLossCode::FeatureWallOperandsUnresolved.note(format!(
-            "{walls} flat-wall feature(s) retain an unread material side; unresolved profile and thickness operands remain unread."
-        )));
-    }
+    losses.extend(wall_loss_notes(
+        timeline.iter().map(|record| &record.operation),
+    ));
     let unread_directions = ir
         .design
         .features
@@ -211,13 +213,6 @@ pub(super) fn project(
                 .note(format!("The sweep path is {named}: {}", record.id)),
         );
     }
-    for stated in &scan.features.released_section_owners {
-        losses.push(
-            crate::loss::CreoLossCode::FeatureSectionOwnerInferred.note(format!(
-                "The datum tables contradict the owner that a section record states; the section has the owner of its sketch plane datum: stated feature {stated}"
-            )),
-        );
-    }
     for transform in scan
         .features
         .section_transforms
@@ -231,6 +226,13 @@ pub(super) fn project(
             )),
         );
     }
+    for stated in &scan.features.released_section_owners {
+        losses.push(
+            crate::loss::CreoLossCode::FeatureSectionOwnerInferred.note(format!(
+                "The datum tables contradict the owner that a section record states; the section has the owner of its sketch plane datum: stated feature {stated}"
+            )),
+        );
+    }
     for transform in scan
         .features
         .section_transforms
@@ -241,6 +243,17 @@ pub(super) fn project(
             crate::loss::CreoLossCode::FeatureSectionPlaneInferred.note(format!(
                 "A section is on the start cap of its sweep and not on the stored sketch plane: FeatDefs offset {}",
                 transform.offset
+            )),
+        );
+    }
+    for record in timeline
+        .iter()
+        .filter(|record| states_inferred_sense(&record.operation))
+    {
+        losses.push(
+            crate::loss::CreoLossCode::FeatureRevolveSenseInferred.note(format!(
+                "Partial revolution axis and rotation sense follow the revolved surfaces and the end caps: {}",
+                record.id
             )),
         );
     }
@@ -281,8 +294,45 @@ pub(super) fn project(
             "Shell wall dimension, direction, or removed-face selection is unread: {}", record.id
         )));
     }
+    for record in timeline.iter().filter(|record| {
+        matches!(
+            &record.operation,
+            Operation::Hole(hole) if matches!(hole.depth, HoleDepth::Computed(_))
+        )
+    }) {
+        losses.push(
+            crate::loss::CreoLossCode::FeatureHoleDepthComputed.note(format!(
+                "The hole depth is measured on the hole geometry; the stored depth limit is unread: {}",
+                record.id
+            )),
+        );
+    }
+    for record in timeline.iter().filter(|record| {
+        matches!(
+            &record.operation,
+            Operation::Hole(hole) if matches!(hole.depth, HoleDepth::SectionLength(_))
+        )
+    }) {
+        losses.push(
+            crate::loss::CreoLossCode::FeatureHoleLengthInferred.note(format!(
+                "The hole length is the last dimension row, selected by the section relations; no stored field names the length: {}",
+                record.id
+            )),
+        );
+    }
     ir.design.names = names.table(ctx, ir)?;
     Ok(())
+}
+
+/// Whether a revolve states a partial angle beside an axis. No record stores the
+/// sense of that axis, so the generated faces are its only source.
+fn states_inferred_sense(operation: &Operation) -> bool {
+    matches!(
+        operation,
+        Operation::Revolve(revolve)
+            if revolve.axis.is_some()
+                && revolve.angle.is_some_and(|angle| angle != PositiveAngle::FULL_TURN)
+    )
 }
 
 /// The note for a timeline that moved a step behind its operands: one for the
@@ -332,10 +382,10 @@ fn regeneration_order(features: &[FeatureRecord]) -> Vec<&FeatureRecord> {
     order
 }
 
-/// Marks what the projection infers: the Boolean of a sweep whose effect the
-/// decoder infers, and the order of a timeline that lists a feature without a
-/// stored operation beside another feature, or a feature after one that its
-/// operands name against the order of the records.
+/// Marks what the projection infers: the axis of a partial revolve, the Boolean
+/// of a sweep whose effect the decoder infers, and the order of a timeline that
+/// lists a feature without a stored operation beside another feature, or a
+/// feature after one that its operands name against the order of the records.
 pub(super) fn mark_inferred(
     scan: &ContainerScan,
     carriers: &SourceUnitCarriers,
@@ -344,6 +394,7 @@ pub(super) fn mark_inferred(
 ) -> Result<(), CodecError> {
     const BOOLEAN: &str = "definition.operation.value.output.boolean";
     const ORDER: &str = "value.members";
+    const AXIS: &str = "definition.operation.value.axis";
 
     let inferred = carriers
         .features()
@@ -357,9 +408,18 @@ pub(super) fn mark_inferred(
         })
         .map(|record| &record.id)
         .collect::<BTreeSet<_>>();
+    let inferred_axes = carriers
+        .features()
+        .iter()
+        .filter(|record| states_inferred_sense(&record.operation))
+        .map(|record| &record.id)
+        .collect::<BTreeSet<_>>();
     for feature in &ir.design.features {
         if inferred.contains(&feature.id) {
             annotations.field_exactness(&feature.id, BOOLEAN, Exactness::Inferred)?;
+        }
+        if inferred_axes.contains(&feature.id) {
+            annotations.field_exactness(&feature.id, AXIS, Exactness::Inferred)?;
         }
     }
     let operations = scan
@@ -701,29 +761,114 @@ fn path_sweep_loss_notes<'a>(
     notes
 }
 
+/// One note for each round in `timeline` whose stated radius rests on the
+/// quarter turn assumed for an edge chord.
+fn round_sweep_loss_notes(
+    scan: &ContainerScan,
+    ir: &CadIr,
+    carriers: &SourceUnitCarriers,
+    timeline: &[&FeatureRecord],
+) -> Result<Vec<LossNote>, CodecError> {
+    let mut notes = Vec::new();
+    for record in timeline {
+        if !matches!(&record.operation, Operation::Round(round) if round.radius.is_some()) {
+            continue;
+        }
+        let Some(key) = crate::identity::numbered_identity(record.id.as_str(), names::FEATURE)
+        else {
+            continue;
+        };
+        if crate::decode::feature_history::round::round_radius_rests_on_chord(
+            scan, ir, carriers, key,
+        )? {
+            notes.push(crate::loss::CreoLossCode::FeatureRoundSweepAssumed.note(format!(
+                "The round radius is read from an edge chord with equal components across the axis, which assumes a quarter turn: {}",
+                record.id
+            )));
+        }
+    }
+    Ok(notes)
+}
+
+/// The loss notes of the flat walls among `operations`: a wall states its
+/// material side from its own caps, or retains it unread.
+fn wall_loss_notes<'a>(
+    operations: impl IntoIterator<Item = &'a crate::decode::operation::Operation>,
+) -> Vec<cadmpeg_ir::report::loss::LossNote> {
+    let (mut unread, mut sided) = (0_usize, 0_usize);
+    for operation in operations {
+        if let crate::decode::operation::Operation::Wall { side, .. } = operation {
+            if side.is_some() {
+                sided += 1;
+            } else {
+                unread += 1;
+            }
+        }
+    }
+    let mut notes = Vec::new();
+    if unread != 0 {
+        notes.push(crate::loss::CreoLossCode::FeatureWallOperandsUnresolved.note(format!(
+            "{unread} flat-wall feature(s) retain an unread material side; unresolved profile and thickness operands remain unread."
+        )));
+    }
+    if sided != 0 {
+        notes.push(crate::loss::CreoLossCode::FeatureWallSideInferred.note(format!(
+            "{sided} flat-wall feature(s) take the material side from their own caps, one on the section plane and one a thickness from it; no stored field names the side."
+        )));
+    }
+    notes
+}
+
 /// The loss notes of the flange features among `operations`: every flange
-/// keeps its attachment and dimensional operands unread, and only a flange
-/// whose bend angle was read from a type-10 dimension carries the angle
-/// assumption.
+/// keeps its attachment unread. A flange whose bend angle was read from a
+/// type-10 dimension carries the angle assumption, and one whose height or
+/// radius was read carries the dimension-role assumption. A width or corner
+/// sizes that the finished faces select carry their inference.
 fn flange_loss_notes<'a>(
     operations: impl IntoIterator<Item = &'a crate::decode::operation::Operation>,
 ) -> Vec<cadmpeg_ir::report::loss::LossNote> {
-    let (mut flanges, mut angled) = (0_usize, 0_usize);
+    let (mut flanges, mut angled, mut dimensioned) = (0_usize, 0_usize, 0_usize);
+    let (mut spanned, mut cornered) = (0_usize, 0_usize);
     for operation in operations {
-        if let crate::decode::operation::Operation::Flange { angle } = operation {
+        if let crate::decode::operation::Operation::Flange {
+            angle,
+            height,
+            radius,
+            width,
+            corner,
+        } = operation
+        {
             flanges += 1;
             angled += usize::from(angle.is_some());
+            dimensioned += usize::from(height.is_some() || radius.is_some());
+            spanned += usize::from(width.is_some());
+            cornered += usize::from(corner.is_some());
         }
     }
     let mut notes = Vec::new();
     if flanges != 0 {
         notes.push(crate::loss::CreoLossCode::FeatureFlangeOperandsUnresolved.note(format!(
-            "{flanges} flange feature(s) retain unread attachment, height, radius, relief, datum, and direction operands."
+            "{flanges} flange feature(s) retain unread attachment, relief, position, and direction operands, any height or radius without one agreed dimension, and any width that the finished faces do not select."
         )));
     }
     if angled != 0 {
         notes.push(crate::loss::CreoLossCode::FeatureFlangeAngleAssumed.note(format!(
             "{angled} flange feature(s) read a consensus owner-bound type-10 dimension as bend sweep in degrees."
+        )));
+    }
+    if dimensioned != 0 {
+        notes.push(crate::loss::CreoLossCode::FeatureFlangeDimensionRolesAssumed.note(format!(
+            "{dimensioned} flange feature(s) read the wall height and its sharp corner from a type-1 or type-2 dimension, or the inside bend radius from a type-3 dimension."
+        )));
+    }
+    if spanned != 0 {
+        notes.push(crate::loss::CreoLossCode::FeatureFlangeWidthInferred.note(format!(
+            "{spanned} flange feature(s) take the wall width from the ends of the wall and of its attached edge in the finished faces; no stored field names the end of a set-back."
+        )));
+    }
+    if cornered != 0 {
+        notes.push(crate::loss::CreoLossCode::FeatureFlangeCornerInferred.note(format!(
+            "{cornered} flange feature(s) take the corner gap, and the relief size where relief faces exist, from the finished faces; the sizes are native options, because the flange operation has no corner field."
         )));
     }
     notes

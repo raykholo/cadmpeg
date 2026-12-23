@@ -3,8 +3,6 @@
 //! row selects and the recipe name of a feature name record confirms.
 
 use super::super::act_entity::datum_curve_feature;
-use super::super::act_entity::datum_curve_feature;
-use super::super::build::ir_features::compose_feature_id;
 use super::super::build::ir_features::compose_feature_id;
 use super::super::operation::{Blend, Operation, Sweep, SweepPath};
 use super::super::sketch_ids::{model_sketch_id, sketch_entity_id};
@@ -439,18 +437,18 @@ mod tests {
                 vertical_horizontal: None,
                 radius_ref: None,
                 radius2_ref: None,
-                construction: false,
                 external_id,
                 body: Vec::new(),
                 offset: 0,
+                construction: false,
             })
         };
         let circle = SegmentRow::Circle(FeatureCircleSegment {
             center_id: 9,
-            construction: false,
             radius_ref: 8,
             external_id: 6,
             offset: 0,
+            construction: false,
         });
         let curve = |entity_id, source| FeatureEntityTableEntry {
             entity_id,
@@ -473,10 +471,10 @@ mod tests {
             source.segments = Some(FeatureSegmentTable {
                 declared_count: 2,
                 has_elided_prototype: false,
-                positional: false,
                 entity_ref: None,
                 rows: rows.into_iter().collect(),
                 offset: 0,
+                positional: false,
             });
             scan.features.definitions.push(source);
             let sketch =

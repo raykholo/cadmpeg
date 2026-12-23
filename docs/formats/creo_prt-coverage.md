@@ -142,7 +142,7 @@ that gate.
 | Bounded cylinder instances | Twelve-slot matrix, coordinate-axis, positive-radius, radial-envelope, and axial-bound gate; complete ten-slot envelopes bound following named cylinder prototypes; complete angular sample fields admit seven-byte `1d` and eight-byte `1e` scalar forms. | Synthetic checks cover both geometry namespaces, sample-field completion, extent/radius conflicts, neutral validation, and attributed refusals. |
 | Hole owners and generators | Explicit hole owners pair plane/cylinder samples to prove circular edge intervals and complete cap pcurves under bounded-carrier, sample-agreement, endpoint, and strict-ordering predicates. Hole generators pair two partial cylinder domains with matching endpoints, a shared angular boundary, opposing interiors, bounded full-chart travel, and the rotation placement gate. | `geometry.hole-circle-interval-unresolved` (curve and offset); `geometry.hole-generator-unresolved`; remaining small scalar forms in SE-15. |
 | Bend compounds and angular wall frames | Positive-lower-bound bend compounds validate stored signed matrices and radii against all XYZ extrema for circular interval selection. Angular-stream wall frames validate row-major columns and complete signed origins; rotation-reproduced plane envelopes take precedence, and conflicting reproductions are refused. | `creo/geometry.plane-angular-frame-unresolved` (source row and payload offset) for incomplete/extended fields or envelope conflict; synthetic tests cover both section namespaces, arbitration outcomes, and trailing-byte refusal. |
-| Angular endpoint bodies | Shared reader for native scalar tokens and endpoint tuples (`tiny` and `low-byte` literals, exact field consumption, truncated/trailing-byte refusal). | `creo/geometry.angular-endpoint-literal-unresolved` (curve and payload offset) for unresolved full-width subunit literals; source body remains native. |
+| Angular endpoint bodies | Shared reader for native scalar tokens and endpoint tuples (`tiny`, `low-byte`, and full-width literals, exact field consumption, truncated/trailing-byte refusal). | Synthetic checks cover the literal forms, the negative full-width subunit literal, and the boundary refusals. |
 
 - Saved planar sections transfer placed sketch points, lines, arcs, splines,
   dimensions, and typed or identity-preserving native constraints.
@@ -374,9 +374,6 @@ that gate.
   their fixed fields and exact bodies as native records. Their joins to faces,
   contours, and curve topology remain unresolved and do not affect neutral
   loop or face admission.
-- Eight-slot type-24 terminal frames require mutually exclusive
-  single-diameter and square-radial invariants; a collision withholds the
-  carrier.
 - Positional-cylinder bodies are admitted only when every matching defined
   row grammar agrees on the complete model-space frame; conflicting frame
   candidates remain native.
@@ -557,9 +554,8 @@ that gate.
 - A complete tagged type-26 radius trailer on the first prototype-associated
   row overrides the prototype radii while retaining the prototype local-system
   placement; an overridden zero major radius transfers as a sphere.
-- Signed radial-envelope cylinders accept the terminal-zero axial endpoint
-  form when its negative signed length, auxiliary bound, radial spans, and
-  axial sample satisfy the same carrier invariants as the trailer form.
+- Signed radial-envelope cylinders are read only in the terminal-zero axial
+  endpoint form, with a negative signed length.
 - Positional `gsec3d_ptr` reference rows retain all six row fields, and the
   geometrically selected orientation plane supplies its own `ref_type`,
   `seg_id`, and `flip_flag`.

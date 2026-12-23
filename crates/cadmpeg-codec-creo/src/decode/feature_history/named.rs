@@ -2,7 +2,9 @@
 //! Named and referenced feature definitions.
 
 use super::super::uniqueness::unique_feature_profile_ref;
-use super::axes::feature_revolution_axis_for_transfer;
+use super::axes::{
+    feature_revolution_axis_for_transfer, partial_turn_revolution_axis, same_axis_line,
+};
 use super::draft::{
     linear_extrusion_extent_and_direction, numbered_feature_name_has_family, schema_operation,
     section_sweep_boolean_operation, thicken_operation,
@@ -13,7 +15,7 @@ use cadmpeg_core::CodecError;
 
 use crate::container::ContainerScan;
 use crate::decode::operation::{
-    Effect, Extrude, Faces, Operation, Revolve, Thicken, Travel, TreeNode,
+    Effect, Extrude, Faces, Operation, RevolutionAxis, Revolve, Thicken, Travel, TreeNode,
 };
 use crate::decode::sketch_transfer::recipe::{
     current_feature_operation, feature_recipe, feature_recipe_effect, feature_revolution_extent,
@@ -256,7 +258,7 @@ pub(super) fn revolve_operation(
     effect: Effect,
 ) -> Result<Operation, CodecError> {
     let full_turn = feature_revolution_extent(scan, feature_id);
-    let axis = feature_revolution_axis_for_transfer(
+    let stored_axis = feature_revolution_axis_for_transfer(
         ctx,
         scan,
         ir,
@@ -264,19 +266,10 @@ pub(super) fn revolve_operation(
         feature_id,
         full_turn,
     )?;
-    // A partial angle is stated only beside an unread axis: the sense of an
-    // axis would fix the direction of the angle, which no record states.
-    let angle = full_turn.or_else(|| {
-        if axis.is_some() {
-            return None;
-        }
-        crate::feature::rows::partial_revolution_degrees(
-            &scan.features.rows,
-            &scan.features.dimensions,
-            feature_id,
-        )
-        .and_then(|degrees| PositiveAngle::new(degrees.to_radians()))
-    });
+    let (axis, angle) = match full_turn {
+        Some(angle) => (stored_axis, Some(angle)),
+        None => partial_revolution(scan, ir, source_carriers, feature_id, stored_axis),
+    };
     Ok(Operation::Revolve(Revolve {
         profile: unique_feature_profile_ref(scan, source_carriers, feature_id),
         axis,
@@ -284,6 +277,37 @@ pub(super) fn revolve_operation(
         effect,
         solid: sweep_solid(sweep_output_kind(scan, ir, "revolution", feature_id)),
     }))
+}
+
+/// Resolve the axis and angle of a revolve without a full turn.
+///
+/// The sense of an axis fixes the direction of the angle, and no record states
+/// it. The angle is therefore stated beside an axis only when the generated
+/// faces settle the sense, and beside an unread axis otherwise.
+fn partial_revolution(
+    scan: &ContainerScan,
+    ir: &CadIr,
+    source_carriers: &crate::decode::source_carriers::SourceUnitCarriers,
+    feature_id: u32,
+    stored_axis: Option<RevolutionAxis>,
+) -> (Option<RevolutionAxis>, Option<PositiveAngle>) {
+    let Some(angle) = crate::feature::rows::partial_revolution_degrees(
+        &scan.features.rows,
+        &scan.features.dimensions,
+        feature_id,
+    )
+    .and_then(|degrees| PositiveAngle::new(degrees.to_radians())) else {
+        return (stored_axis, None);
+    };
+    let faces = partial_turn_revolution_axis(scan, ir, source_carriers, feature_id, angle);
+    match (stored_axis, faces) {
+        (None, Some(faces)) => (Some(faces), Some(angle)),
+        (Some(stored), Some(faces)) if same_axis_line(&stored, &faces) => {
+            (Some(faces), Some(angle))
+        }
+        (Some(stored), _) => (Some(stored), None),
+        (None, None) => (None, Some(angle)),
+    }
 }
 
 fn surface_intersect_operation(

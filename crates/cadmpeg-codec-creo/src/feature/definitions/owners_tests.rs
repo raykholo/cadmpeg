@@ -22,6 +22,7 @@ use crate::feature::definitions::FeatureOrderRow;
 use crate::feature::definitions::FeatureOrderTable;
 use crate::feature::definitions::FeaturePointSegment;
 use crate::feature::definitions::FeatureSection3d;
+use crate::feature::definitions::FeatureSectionOrientation;
 use crate::feature::definitions::FeatureSegment;
 use crate::feature::definitions::FeatureSegmentKind;
 use crate::feature::definitions::FeatureSegmentTable;
@@ -1322,7 +1323,6 @@ fn path_sketch(owner: u32, name: &str) -> FeatureDefinition {
     definition.segments = Some(FeatureSegmentTable {
         declared_count: 1,
         has_elided_prototype: false,
-        positional: false,
         entity_ref: None,
         rows: [SegmentRow::Ordinary(FeatureSegment {
             kind: FeatureSegmentKind::Line([1, 2]),
@@ -1332,14 +1332,15 @@ fn path_sketch(owner: u32, name: &str) -> FeatureDefinition {
             vertical_horizontal: None,
             radius_ref: None,
             radius2_ref: None,
-            construction: false,
             external_id: 5,
             body: Vec::new(),
             offset: 0,
+            construction: false,
         })]
         .into_iter()
         .collect(),
         offset: 0,
+        positional: false,
     });
     definition
 }

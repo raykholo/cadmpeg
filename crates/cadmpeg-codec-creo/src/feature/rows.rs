@@ -467,8 +467,8 @@ fn split_row_spans(payload: &[u8], feature_ids: &BTreeSet<u32>) -> (RowSpans, Ro
                 row_root_schema_class(payload, offset, payload.len())
                     .filter(|schema| *schema == SchemaClass::Hole)
             });
-            if let Some(schema_class) = schema_class {
-                starts.push((offset, id, schema_class == SchemaClass::Hole));
+            if schema_class.is_some() {
+                starts.push((offset, id));
             }
         }
         if starts_at_row_boundary && !feature_ids.contains(&id) {
@@ -478,21 +478,25 @@ fn split_row_spans(payload: &[u8], feature_ids: &BTreeSet<u32>) -> (RowSpans, Ro
     starts.sort_unstable_by(Ord::cmp);
     // One stream can expose the same feature identifier under conflicting
     // schema classes, but one identifier/class pair is one row.
-    let mut seen_ids = BTreeSet::new();
     let mut seen_schema_classes = BTreeSet::new();
     let mut retained_starts = Vec::new();
-    for (index, &(start, id, hole)) in starts.iter().enumerate() {
-        let candidate_end = starts
-            .get(index + 1)
-            .map_or(payload.len(), |&(next, _, _)| next);
-        let schema_class = row_root_schema_class(payload, start, candidate_end);
-        if hole && schema_class != Some(SchemaClass::Hole) {
+    for (index, &(start, id)) in starts.iter().enumerate() {
+        // A candidate holds its schema prefix before the next row head of any
+        // feature. The close of a row can look like a head, and its prefix is
+        // then that of the row after it.
+        let next_listed = starts.get(index + 1).map(|&(next, _)| next);
+        let next_unlisted = unlisted_starts
+            .get(unlisted_starts.partition_point(|&(next, _)| next <= start))
+            .map(|&(next, _)| next);
+        let candidate_end = next_listed
+            .into_iter()
+            .chain(next_unlisted)
+            .min()
+            .unwrap_or(payload.len());
+        let Some(schema_class) = row_root_schema_class(payload, start, candidate_end) else {
             continue;
-        }
-        let first_for_id = seen_ids.insert(id);
-        let has_new_schema_class =
-            schema_class.is_some_and(|schema_class| seen_schema_classes.insert((id, schema_class)));
-        if first_for_id || has_new_schema_class {
+        };
+        if seen_schema_classes.insert((id, schema_class)) {
             retained_starts.push((start, id));
         }
     }
@@ -803,18 +807,15 @@ pub(crate) fn choice_fields(
             if choice.payload[offset] != psb::token::NAMED_RECORD {
                 continue;
             }
-            let Some(nul) = choice.payload[offset + 2..]
-                .iter()
-                .position(|&byte| byte == 0)
-                .map(|relative| offset + 2 + relative)
-            else {
+            // The name ends at the first byte that is not graphic, which must
+            // be its NUL. A search for the NUL itself would cross the rest of
+            // the span from every header byte.
+            let name = &choice.payload[offset + 2..];
+            let Some(length) = name.iter().position(|byte| !byte.is_ascii_graphic()) else {
                 continue;
             };
-            if choice.payload[offset + 2..nul]
-                .iter()
-                .all(u8::is_ascii_graphic)
-            {
-                headers.push((offset, nul + 1));
+            if name.get(length) == Some(&0) {
+                headers.push((offset, offset + 2 + length + 1));
             }
         }
         for (index, &(header, value_start)) in headers.iter().enumerate() {
@@ -2119,10 +2120,42 @@ struct ParsedLoopHistoryEntry {
     pub(super) end_offset: usize,
 }
 
+const PARAMETER_CHOICE_PREFIX: &[u8] = &[0x83, 0xdf, 0xf6, 0xe3];
+
+/// The offset of the first choice of the row's `param_choice_ptr` body.
+fn parameter_choices_start(row: &FeatureRow) -> Option<usize> {
+    let schema_end = row.schema_prefix_end()?;
+    find_in(
+        &row.body,
+        PARAMETER_CHOICE_PREFIX,
+        schema_end.checked_add(1)?,
+        row.body.len().min(64),
+    )?
+    .checked_add(PARAMETER_CHOICE_PREFIX.len())
+}
+
+/// Whether every row of a straight hole feature selects the through-all depth.
+pub(crate) fn hole_through_all(rows: &[FeatureRow], feature_id: u32) -> bool {
+    const STRAIGHT_FORM: u32 = 1;
+    const INACTIVE_BLEND_AND_THROUGH_ALL: &[u8] = &[0x00, 0xd0, 0x10, 0x00, 0x00];
+    let mut owned = rows
+        .iter()
+        .filter(|row| {
+            row.feature_id == feature_id && row.root_schema_class == Some(SchemaClass::Hole)
+        })
+        .peekable();
+    owned.peek().is_some()
+        && owned.all(|row| {
+            row.feature_form() == Some(STRAIGHT_FORM)
+                && parameter_choices_start(row)
+                    .and_then(|start| row.body.get(start..))
+                    .is_some_and(|choices| choices.starts_with(INACTIVE_BLEND_AND_THROUGH_ALL))
+        })
+}
+
 /// The single angular dimension that a `FROM_NONE | TO_ANGLE` rotational
 /// section-sweep row selects, in degrees, with the offset of its mode.
 fn to_angle_degrees(row: &FeatureRow, dimensions: &[ModelDimension]) -> Option<(f64, usize)> {
-    const PARAMETER_CHOICE_PREFIX: &[u8] = &[0x83, 0xdf, 0xf6, 0xe3];
     const INACTIVE_BLEND_AND_DEPTH: &[u8] = &[0x00, 0x00];
     const TO_ANGLE_MODE: &[u8] = &[0xea, 0x44, 0x00, 0x00];
     if !matches!(
@@ -2132,14 +2165,7 @@ fn to_angle_degrees(row: &FeatureRow, dimensions: &[ModelDimension]) -> Option<(
     {
         return None;
     }
-    let schema_end = row.schema_prefix_end()?;
-    let choice_start = find_in(
-        &row.body,
-        PARAMETER_CHOICE_PREFIX,
-        schema_end.checked_add(1)?,
-        row.body.len().min(64),
-    )?
-    .checked_add(PARAMETER_CHOICE_PREFIX.len())?;
+    let choice_start = parameter_choices_start(row)?;
     let angle_start = choice_start.checked_add(INACTIVE_BLEND_AND_DEPTH.len())?;
     let angle_end = angle_start.checked_add(TO_ANGLE_MODE.len())?;
     if row.body.get(choice_start..angle_start) != Some(INACTIVE_BLEND_AND_DEPTH)

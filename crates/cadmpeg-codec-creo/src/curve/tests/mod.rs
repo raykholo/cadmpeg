@@ -11,6 +11,7 @@ use crate::curve::SolveUnknown;
 use cadmpeg_ir::scalar::FiniteReal;
 
 mod affine;
+mod angular_endpoints;
 mod cross_section_terminal;
 mod dimensions;
 mod dump;
