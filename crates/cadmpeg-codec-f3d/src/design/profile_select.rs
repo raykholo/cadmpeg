@@ -153,6 +153,7 @@ impl<'a> ExtrudeFastIndex<'a> {
 mod cap_regions;
 mod compact_members;
 pub(crate) mod face_profile_sets;
+mod group_coverage;
 mod group_union;
 mod region_members;
 mod spatial_regions;
@@ -1213,10 +1214,22 @@ fn bind_one_extrude_profile_selection_indexed(
                         let use_merged =
                             match (&explicit_profiles, unresolved_region_operand, &merged) {
                                 (None, None, _) => true,
-                                (None, Some(operand), ProfileRef::Planar(_)) => {
+                                (None, Some(operand), ProfileRef::Planar(candidate)) => {
                                     operand.region_selection.as_ref().is_some_and(|selection| {
-                                        selection.is_beyond_one_face_rings()
-                                            || selection.has_secondary_identity()
+                                        (selection.is_beyond_one_face_rings()
+                                            || selection.has_secondary_identity())
+                                            && native_stream(&scope.id)
+                                                .zip(u32::try_from(operand.entity_id.suffix()).ok())
+                                                .is_some_and(|(stream, owner)| {
+                                                    group_coverage::holds_selected_boundaries(
+                                                        stream,
+                                                        owner,
+                                                        selection,
+                                                        sketch,
+                                                        curve_resolution.curve_identities,
+                                                        candidate,
+                                                    )
+                                                })
                                     })
                                 }
                                 (

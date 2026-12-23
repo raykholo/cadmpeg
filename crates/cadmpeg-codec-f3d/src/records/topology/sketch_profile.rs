@@ -405,8 +405,9 @@ impl DesignSketchProfileRegionSelection {
     /// Whether the selection holds more than one selected region, atomic
     /// regions, or a hole loop before its last loop. Such a selection names a
     /// union of arrangement faces, which the member rings of one face cannot
-    /// be compared with, so it does not veto the profile that the Extrude
-    /// selection group resolves.
+    /// be compared with, so the profile that the Extrude selection group
+    /// resolves can stand for it when that profile holds every selected
+    /// boundary.
     pub(crate) fn is_beyond_one_face_rings(&self) -> bool {
         !self.atomic_regions.is_empty()
             || self.regions.iter().any(|region| region.region_ordinal != 0)
