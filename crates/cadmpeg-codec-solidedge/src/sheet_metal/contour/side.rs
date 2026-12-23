@@ -94,6 +94,53 @@ fn walk(curves: &[[Point; 2]], target: usize) -> Result<Walk, String> {
         .ok_or_else(|| "the first curve of the sketch is not in the profile".to_owned())
 }
 
+/// The vector from the start to the end of the walk along the open chain
+/// `curves`.
+fn chord(curves: &[[Point; 2]]) -> Result<Point, String> {
+    let (mut start, mut end) = (None, None);
+    for (index, ends) in curves.iter().enumerate() {
+        let against = walk(curves, index)?.against;
+        for (side, &point) in ends.iter().enumerate() {
+            if neighbours(curves, index, side).is_empty() {
+                if side == usize::from(against) {
+                    start = Some(point);
+                } else {
+                    end = Some(point);
+                }
+            }
+        }
+    }
+    let (start, end) = start.zip(end).ok_or("the profile has no two free ends")?;
+    Ok((end.0 - start.0, end.1 - start.1))
+}
+
+/// The ends of each curve of a profile in its stored direction.
+fn chain(curves: &[(u32, PlanarCurve)]) -> Result<Vec<[Point; 2]>, String> {
+    curves
+        .iter()
+        .map(|(_, curve)| match curve {
+            PlanarCurve::Line { .. } | PlanarCurve::Arc { .. } | PlanarCurve::Ellipse { .. } => {
+                curve_ends(curve).ok().flatten()
+            }
+            _ => None,
+        })
+        .collect::<Option<Vec<_>>>()
+        .ok_or_else(|| {
+            "the profile holds a curve that is not a line, an arc or an elliptical arc".to_owned()
+        })
+}
+
+/// The vector from the start to the end of the walk of `profile`, in the
+/// profile frame.
+pub(in crate::sheet_metal) fn walk_chord(
+    cluster: &Cluster<'_>,
+    types: &TypeTable,
+    profile: u32,
+) -> Result<(f64, f64), String> {
+    let (curves, _) = crate::sketches::profile_side_curves(cluster, types, profile)?;
+    chord(&chain(&curves)?)
+}
+
 /// The side of the first curve of the sketch of `profile` on which the
 /// thickness lies, and the assumption that gives the start of the walk.
 /// `left` states that the thickness lies on the left of the walk.
@@ -108,16 +155,7 @@ pub(in crate::sheet_metal) fn thickness_side(
     if unread {
         return Err("a profile member does not read".to_owned());
     }
-    let chain = curves
-        .iter()
-        .map(|(_, curve)| match curve {
-            PlanarCurve::Line { .. } | PlanarCurve::Arc { .. } | PlanarCurve::Ellipse { .. } => {
-                curve_ends(curve).ok().flatten()
-            }
-            _ => None,
-        })
-        .collect::<Option<Vec<_>>>()
-        .ok_or("the profile holds a curve that is not a line, an arc or an elliptical arc")?;
+    let chain = chain(&curves)?;
     let members = curves.iter().map(|(member, _)| *member);
     let (target, (member, curve)) = crate::sketches::written_members(ir, profile, members)
         .first()
@@ -144,7 +182,7 @@ pub(in crate::sheet_metal) fn thickness_side(
 mod tests {
     #![allow(clippy::unwrap_used)]
 
-    use super::{walk, Walk, FIRST_FREE_END, FIRST_NEIGHBOUR, STORED_DIRECTION};
+    use super::{chord, walk, Walk, FIRST_FREE_END, FIRST_NEIGHBOUR, STORED_DIRECTION};
 
     const A: (f64, f64) = (0.0, 0.0);
     const B: (f64, f64) = (50.0, 0.0);
@@ -201,6 +239,20 @@ mod tests {
                 },
                 "{curves:?}"
             );
+        }
+    }
+
+    #[test]
+    fn the_chord_runs_from_the_start_to_the_end_of_the_walk() {
+        for (curves, expected) in [
+            (vec![[A, B]], (50.0, 0.0)),
+            (vec![[B, A]], (-50.0, 0.0)),
+            (vec![[A, B], [B, C]], (50.0, 30.0)),
+            (vec![[B, A], [C, B]], (50.0, 30.0)),
+            (vec![[C, B], [B, A]], (-50.0, -30.0)),
+            (vec![[B, C], [C, D], [A, B]], (80.0, 30.0)),
+        ] {
+            assert_eq!(chord(&curves).unwrap(), expected, "{curves:?}");
         }
     }
 

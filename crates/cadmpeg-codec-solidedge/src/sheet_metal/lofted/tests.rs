@@ -241,13 +241,39 @@ fn sections_that_state_opposite_sides_leave_the_side_unstated() {
 }
 
 #[test]
+fn a_section_sketch_with_the_opposite_normal_leaves_the_side_unstated() {
+    let below = ProfileFrame {
+        normal: [0.0, 0.0, -1.0],
+        ..frame(0.1)
+    };
+    // The local y axis of this frame is -Y, so these lines run as `corner`
+    // runs in model space.
+    let mirrored = vec![
+        Member2d::Line([0.0, 0.0, 0.03, 0.0]),
+        Member2d::Line([0.03, 0.0, 0.03, -0.03]),
+    ];
+    let result = decode(&[(frame(0.0), corner(0.05)), (below, mirrored)], &SLOTS);
+    assert_eq!(side(&result), None);
+    assert!(unread_message(&result).contains("sketch normals"));
+}
+
+#[test]
+fn sections_that_walk_opposite_ways_leave_the_side_unstated() {
+    // Each first line is stored along its walk, so the side labels agree.
+    let turned = vec![
+        Member2d::Line([0.03, 0.03, 0.03, 0.0]),
+        Member2d::Line([0.03, 0.0, 0.0, 0.0]),
+    ];
+    let result = decode(&[(frame(0.0), corner(0.05)), (frame(0.1), turned)], &SLOTS);
+    assert_eq!(side(&result), None);
+    assert!(unread_message(&result).contains("walks along the sections"));
+}
+
+#[test]
 fn an_unknown_side_value_leaves_the_side_unstated() {
     let result = decode(&two_sections(), &with(140, Some(3.0)));
     assert_eq!(side(&result), None);
-    assert_eq!(
-        codes(&result),
-        local_codes(&[ASSUMED, NOT_TRANSFERRED, UNREAD])
-    );
+    assert_eq!(codes(&result), local_codes(&[NOT_TRANSFERRED, UNREAD]));
 }
 
 #[test]
@@ -279,7 +305,7 @@ fn a_closed_section_states_no_side_and_no_round_corners() {
     assert_eq!(wall(&result).corner_round, None);
     assert_eq!(
         codes(&result),
-        local_codes(&[ASSUMED, NOT_TRANSFERRED, UNREAD, UNREAD])
+        local_codes(&[NOT_TRANSFERRED, UNREAD, UNREAD])
     );
 }
 
