@@ -8679,7 +8679,10 @@ pub(crate) fn plane_local_system_reading(
     losses: &mut Vec<cadmpeg_ir::report::loss::LossNote>,
 ) -> Result<PlaneLocalSystemReading, CodecError> {
     let mut linkage_view = cadmpeg_core::decode::View::over_retained(body);
-    for close in 0..body.len() {
+    // `e1 f7` and a one- or two-byte reference end the body, so they start in
+    // its last four bytes. Callers try many body ends, so this must not cross
+    // the whole body.
+    for close in body.len().saturating_sub(4)..body.len() {
         if linkage_view.seek(close).is_none()
             || linkage_view.u8() != Some(0xe1)
             || linkage_view.u8() != Some(psb::token::ENTITY_REF)
