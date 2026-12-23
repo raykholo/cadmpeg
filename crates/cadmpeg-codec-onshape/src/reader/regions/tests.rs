@@ -594,6 +594,119 @@ fn a_shifted_biquadratic_keeps_its_four_roots() {
     assert_eq!(roots.len(), 4);
 }
 
+/// Circle sizes from a micrometre to a hundred metres, in millimetres.
+const CIRCLE_SCALES: [f64; 4] = [1e-3, 1.0, 100.0, 1e5];
+
+/// A circle of `radius` and a second one at `distance` along a direction off the axes, all
+/// multiplied by `scale`.
+fn circle_pair(scale: f64, radius: f64, other: f64, distance: f64) -> (Edge, Edge) {
+    let origin = [0.37 * scale, -0.21 * scale];
+    let (sine, cosine) = 0.7_f64.sin_cos();
+    (
+        circle("first", origin, radius * scale),
+        circle(
+            "second",
+            [
+                origin[0] + distance * scale * cosine,
+                origin[1] + distance * scale * sine,
+            ],
+            other * scale,
+        ),
+    )
+}
+
+fn assert_on_both(points: &[[f64; 2]], first: &Edge, second: &Edge) {
+    for point in points {
+        for edge in [first, second] {
+            let conic = edge.conic().unwrap().unwrap();
+            let radius = conic.radii[0];
+            assert!(
+                (distance(*point, conic.center) - radius).abs() <= 1e-9 * radius,
+                "{points:?}"
+            );
+        }
+    }
+}
+
+#[test]
+fn crossing_circles_have_two_points_at_every_size() {
+    for scale in CIRCLE_SCALES {
+        for (radius, other, apart) in [
+            (1.7, 1.7, 2.3),
+            (31.0, 5.5, 33.0),
+            (47.0, 2.0, 45.5),
+            // Nearly concentric, with radii that differ by less than the center distance.
+            (3.0, 3.000_5, 0.001),
+        ] {
+            let (first, second) = circle_pair(scale, radius, other, apart);
+            let points = carrier_intersections(&first, &second).unwrap();
+            assert_eq!(points.len(), 2, "{scale} {radius} {other} {apart}");
+            assert!(distance(points[0], points[1]) > 1e-3 * scale);
+            assert_on_both(&points, &first, &second);
+        }
+    }
+}
+
+#[test]
+fn circles_tangent_within_rounding_have_one_point() {
+    for scale in CIRCLE_SCALES {
+        for (radius, other, apart) in [(1.7, 1.7, 3.4), (61.0, 59.0, 2.0), (59.0, 61.0, 2.0)] {
+            for step in [-4.0, 0.0, 4.0] {
+                let (first, second) =
+                    circle_pair(scale, radius, other, apart * (1.0 + step * f64::EPSILON));
+                let points = carrier_intersections(&first, &second).unwrap();
+                assert_eq!(points.len(), 1, "{scale} {radius} {other} {step}");
+                assert_on_both(&points, &first, &second);
+            }
+        }
+    }
+}
+
+#[test]
+fn disjoint_circles_have_no_point() {
+    for scale in CIRCLE_SCALES {
+        for (radius, other, apart) in [
+            // Equal radii far apart.
+            (1.7, 1.7, 13.0),
+            (1.7, 1.7, 3.400_001),
+            // One inside the other: near tangent, nearly concentric and concentric.
+            (61.0, 59.0, 1.999_999),
+            (29.0, 2.0, 0.000_001),
+            (29.0, 2.0, 0.0),
+        ] {
+            let (first, second) = circle_pair(scale, radius, other, apart);
+            for (first, second) in [(&first, &second), (&second, &first)] {
+                let points = carrier_intersections(first, second).unwrap();
+                assert!(points.is_empty(), "{scale} {radius} {apart}: {points:?}");
+                assert!(separated(first, second).unwrap());
+            }
+        }
+    }
+}
+
+#[test]
+fn equal_disjoint_circles_with_roundoff_in_their_centers_have_no_point() {
+    // The offsets from whole coordinates are units of roundoff, as a solved sketch stores them.
+    let first = circle("first", [-6.500000000000003, 2.6645352591003757e-15], 2.2);
+    let second = circle("second", [8.499999999999998, 8.881784197001252e-16], 2.2);
+    assert!(carrier_intersections(&first, &second).unwrap().is_empty());
+}
+
+#[test]
+fn coincident_and_nearly_coincident_circles_refuse() {
+    for scale in CIRCLE_SCALES {
+        for (apart, reason) in [
+            (0.0, "coincide"),
+            (1e-15, "coincide"),
+            (1e-9, "nearly concentric"),
+        ] {
+            let (first, second) = circle_pair(scale, 29.0, 29.0, apart);
+            let refusal = carrier_intersections(&first, &second).unwrap_err();
+            assert!(refusal.contains(reason), "{scale} {apart}: {refusal}");
+        }
+    }
+}
+
 /// Residual bound of a normalized conic equation `|n|^2 - 1` at an
 /// intersection point; the carriers are exact closed forms.
 const EPS_CONIC_RESIDUAL: f64 = 1e-12;

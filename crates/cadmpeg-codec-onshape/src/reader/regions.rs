@@ -2881,6 +2881,9 @@ fn carrier_intersections(first: &Edge, second: &Edge) -> Mapping<Vec<[f64; 2]>> 
             })
             .collect()
         }
+        (Some(source), Some(target)) if circular(source) && circular(target) => {
+            circle_intersections(source, target)?
+        }
         (Some(source), Some(target)) => {
             let offset = target.normalize([
                 source.center[0] - target.center[0],
@@ -2947,6 +2950,66 @@ fn carrier_intersections(first: &Edge, second: &Edge) -> Mapping<Vec<[f64; 2]>> 
         }
     };
     Ok(candidates)
+}
+
+/// The common points of two circles, from their radical line. The general conic quartic holds
+/// the factor `1 + t²` for two circles, which leaves its resolvent on roundoff.
+fn circle_intersections(first: Conic, second: Conic) -> Mapping<Vec<[f64; 2]>> {
+    let ([radius, _], [other, _]) = (first.radii, second.radii);
+    let [x, y] = first.center;
+    let delta = [second.center[0] - x, second.center[1] - y];
+    let center_distance = delta[0].hypot(delta[1]);
+    let extent = first
+        .center
+        .into_iter()
+        .chain(second.center)
+        .map(f64::abs)
+        .fold(radius.max(other), f64::max);
+    let tolerance = ROUNDOFF_FACTOR * f64::EPSILON * extent;
+    let difference = (radius - other).abs();
+    // How far the center distance is inside each of its two limits for a common point.
+    let external = radius + other - center_distance;
+    let internal = center_distance - difference;
+    if ![external, internal, tolerance]
+        .iter()
+        .all(|n| n.is_finite())
+    {
+        return Err("the analytic circle intersection exceeds the finite range".into());
+    }
+    if center_distance <= tolerance && difference <= tolerance {
+        return Err("the analytic intersection carriers coincide".into());
+    }
+    if external < -tolerance || internal < -tolerance {
+        return Ok(Vec::new());
+    }
+    // Roundoff of the centers turns the center line by `tolerance / center_distance`.
+    if center_distance * f64::EPSILON.sqrt() <= tolerance {
+        return Err("the direction between nearly concentric circle centers is unresolved".into());
+    }
+    let unit = [delta[0] / center_distance, delta[1] / center_distance];
+    let at = |along: f64, across: f64| {
+        [
+            x + along * unit[0] - across * unit[1],
+            y + along * unit[1] + across * unit[0],
+        ]
+    };
+    if external <= tolerance || internal <= tolerance {
+        let along = if external <= tolerance || radius > other {
+            radius
+        } else {
+            -radius
+        };
+        return Ok(vec![at(along, 0.0)]);
+    }
+    let along = f64::midpoint(
+        center_distance,
+        (radius - other) * (radius + other) / center_distance,
+    );
+    // Heron's product by its two triangle-inequality factors, which keeps a shallow crossing.
+    let across = (external * (radius + other + center_distance)).sqrt()
+        * (internal * (center_distance + difference)).sqrt()
+        / (2.0 * center_distance);
+    Ok(vec![at(along, across), at(along, -across)])
 }
 
 /// Roundoff of a line parameter that a point at `extent` from the origin sets, in units of the
