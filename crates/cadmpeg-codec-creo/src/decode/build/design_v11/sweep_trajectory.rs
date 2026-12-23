@@ -37,7 +37,7 @@ use crate::datum::act_entity::{chain_spline, DatumSplineRecord, Stored};
 use crate::decode::feature_record::FeatureRecord;
 use crate::decode::operation::{Operation, Sweep};
 use crate::decode::sketch_ids::{model_sketch_id, sketch_entity_id};
-use crate::decode::sweep::nurbs::interpolation_spline_curve;
+use crate::decode::sweep::nurbs::interpolation_nurbs_curve;
 use crate::decode::uniqueness::{exactly_one, is_trajectory_chain};
 use crate::feature::definitions::{FeatureDefinition, FeatureSavedEntity};
 use crate::feature::entity::{FeatureEntityTable, FeatureEntityTableEntry};
@@ -179,7 +179,7 @@ fn trajectory(
         return Ok(None);
     };
     let Some(curve) =
-        interpolation_spline_curve(ctx, &spline.points, &spline.parameters, spline.end_tangents)?
+        interpolation_nurbs_curve(ctx, &spline.points, &spline.parameters, spline.end_tangents)?
     else {
         return Ok(None);
     };
@@ -311,21 +311,21 @@ fn section_frame(
     radial: [f64; 3],
     centre: [f64; 2],
 ) -> Option<FrameValue> {
-    let z = UnitVector3::normalized(Vector3::from(tangent))?;
-    let x = UnitVector3::normalized(Vector3::from(radial))?;
-    let y = UnitVector3::normalized(Vector3::from(z).cross(Vector3::from(x)))?;
-    let (u, v) = (Vector3::from(x), Vector3::from(y));
-    let [cu, cv] = centre;
+    let z_axis = UnitVector3::normalized(Vector3::from(tangent))?;
+    let x_axis = UnitVector3::normalized(Vector3::from(radial))?;
+    let y_axis = UnitVector3::normalized(Vector3::from(z_axis).cross(Vector3::from(x_axis)))?;
+    let (across, up) = (Vector3::from(x_axis), Vector3::from(y_axis));
+    let [along_x, along_y] = centre;
     let origin = Point3::new(
-        start[0] - cu * u.x - cv * v.x,
-        start[1] - cu * u.y - cv * v.y,
-        start[2] - cu * u.z - cv * v.z,
+        start[0] - along_x * across.x - along_y * up.x,
+        start[1] - along_x * across.y - along_y * up.y,
+        start[2] - along_x * across.z - along_y * up.z,
     );
     Some(FrameValue {
         origin: FinitePoint3::new(origin)?,
-        x_axis: x,
-        y_axis: y,
-        z_axis: z,
+        x_axis,
+        y_axis,
+        z_axis,
     })
 }
 
@@ -539,7 +539,7 @@ pub(super) fn apply(
             .map(|&point| scaled(point, scale))
             .collect::<Vec<_>>();
         let tangents = spline.end_tangents.map(|tangent| scaled(tangent, scale));
-        let Some(curve) = interpolation_spline_curve(ctx, &points, &spline.parameters, tangents)?
+        let Some(curve) = interpolation_nurbs_curve(ctx, &points, &spline.parameters, tangents)?
         else {
             continue;
         };

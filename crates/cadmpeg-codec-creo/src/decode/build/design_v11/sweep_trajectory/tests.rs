@@ -25,7 +25,7 @@ use super::super::operations::selections;
 use super::super::sketches::section_holder;
 use super::{place_section, section_circle, state_circle, state_path, trajectory, Trajectory};
 use crate::datum::act_entity::tests::chain_payload;
-use crate::decode::sweep::nurbs::interpolation_spline_curve;
+use crate::decode::sweep::nurbs::interpolation_nurbs_curve;
 use crate::feature::definitions::{
     DefinitionIdentity, FeatureCircleSegment, FeatureDefinition, FeatureSavedCircle,
     FeatureSavedEntity, FeatureSavedSection, FeatureSegmentTable,
@@ -263,7 +263,7 @@ fn model() -> CadIr {
 fn the_path_is_a_spatial_sketch_before_the_sweep() {
     let mut ir = model();
     let stated = crate::decode::with_service_context(|ctx| {
-        let curve = interpolation_spline_curve(
+        let curve = interpolation_nurbs_curve(
             ctx,
             &[[0.0; 3], [20.0, 0.0, 0.0]],
             &[0.0, 20.0],

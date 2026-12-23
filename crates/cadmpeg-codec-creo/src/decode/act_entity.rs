@@ -17,7 +17,7 @@ use crate::loss::CreoLossCode;
 use super::native::annotate;
 use super::operation::Operation;
 use super::source_carriers::SourceUnitCarriers;
-use super::sweep::nurbs::interpolation_spline_curve;
+use super::sweep::nurbs::interpolation_nurbs_curve;
 
 /// The `ActEntity` payload and its offset, when the file has exactly one.
 fn section<'a>(scan: &'a ContainerScan<'_>) -> Option<(usize, &'a [u8])> {
@@ -70,13 +70,10 @@ pub(super) fn transfer_datum_curve(
     let spline = match datum_curve(bytes) {
         Stored::Absent => return Ok(()),
         Stored::Unread => None,
-        Stored::Read(spline) => interpolation_spline_curve(
-            ctx,
-            &spline.points,
-            &spline.parameters,
-            spline.end_tangents,
-        )?
-        .map(|nurbs| (spline, nurbs)),
+        Stored::Read(spline) => {
+            interpolation_nurbs_curve(ctx, &spline.points, &spline.parameters, spline.end_tangents)?
+                .map(|nurbs| (spline, nurbs))
+        }
     };
     let Some((spline, nurbs)) = spline else {
         losses.push(CreoLossCode::DatumRecordUnresolved.note(

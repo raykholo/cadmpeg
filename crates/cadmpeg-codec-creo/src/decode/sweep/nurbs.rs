@@ -204,27 +204,6 @@ pub(in crate::decode) fn interpolation_nurbs_curve(
     Ok(NurbsCurve::from_lanes(3, system.knots, control_points, None, false).ok())
 }
 
-/// The clamped cubic curve through `points` at `parameters` with the given end
-/// derivatives, or `None` when the record admits no curve.
-pub(in super::super) fn interpolation_spline_curve(
-    ctx: &DecodeContext<'_>,
-    points: &[[f64; 3]],
-    parameters: &[f64],
-    end_tangents: [[f64; 3]; 2],
-) -> Result<Option<NurbsCurve>, CodecError> {
-    if interpolation_matrix_entries(points.len(), 1)
-        .is_none_or(|entries| entries > MAX_INTERPOLATION_MATRIX_ENTRIES)
-    {
-        return Ok(None);
-    }
-    let Some(InterpolationCurveData { knots, controls }) =
-        interpolation_curve_data(ctx, points, parameters, end_tangents)?
-    else {
-        return Ok(None);
-    };
-    let controls = controls.into_iter().map(Point3::from).collect::<Vec<_>>();
-    Ok(NurbsCurve::from_lanes(3, knots, controls, None, false).ok())
-}
 
 pub(in super::super) fn saved_spline_nurbs(
     ctx: &DecodeContext<'_>,
