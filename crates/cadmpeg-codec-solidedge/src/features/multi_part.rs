@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-//! Multi-part features (`docs/formats/solidedge.md` §9.18): a feature of an
+//! Multi-part features (`docs/formats/solidedge.md` §9.19): a feature of an
 //! assembly that cuts several occurrences.
 //!
 //! The object names the occurrences, its operands as keyed pairs, and the

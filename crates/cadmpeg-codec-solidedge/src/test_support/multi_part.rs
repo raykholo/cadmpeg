@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 //! Synthetic assemblies with a multi-part feature (`docs/formats/solidedge.md`
-//! §9.18).
+//! §9.19).
 
 use super::assembly::assembly_document_with_objects;
 use super::{

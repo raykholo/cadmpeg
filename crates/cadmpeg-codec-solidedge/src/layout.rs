@@ -2654,38 +2654,38 @@ pub(crate) mod assembly_copy_placement {
 
 /// Byte offsets for the `assembly_ref_plane_frame` record.
 ///
-/// Spec §9.17. Record length 80 B.
+/// Spec §9.18. Record length 80 B.
 pub(crate) mod assembly_ref_plane_frame {
-    /// Offset of `origin` (`f64[3]`, little-endian). Spec §9.17.
+    /// Offset of `origin` (`f64[3]`, little-endian). Spec §9.18.
     pub(crate) const ORIGIN: usize = 8;
-    /// Offset of `normal` (`f64[3]`, little-endian). Spec §9.17.
+    /// Offset of `normal` (`f64[3]`, little-endian). Spec §9.18.
     pub(crate) const NORMAL: usize = 32;
-    /// Offset of `x_axis` (`f64[3]`, little-endian). Spec §9.17.
+    /// Offset of `x_axis` (`f64[3]`, little-endian). Spec §9.18.
     pub(crate) const X_AXIS: usize = 56;
 }
 
 /// Byte offsets for the `multi_part_header` record.
 ///
-/// Spec §9.18. Record length 16 B.
+/// Spec §9.19. Record length 16 B.
 pub(crate) mod multi_part_header {
-    /// Offset of `item_count` (`u32`, little-endian). Spec §9.18.
+    /// Offset of `item_count` (`u32`, little-endian). Spec §9.19.
     pub(crate) const ITEM_COUNT: usize = 12;
 }
 
 /// Byte offsets for the `embedded_feature_key` record.
 ///
-/// Spec §9.18. Record length 8 B.
+/// Spec §9.19. Record length 8 B.
 pub(crate) mod embedded_feature_key {
-    /// Record length in bytes. Spec §9.18.
+    /// Record length in bytes. Spec §9.19.
     pub(crate) const LEN: usize = 8;
-    /// Offset of `feature` (`u32`, little-endian). Spec §9.18.
+    /// Offset of `feature` (`u32`, little-endian). Spec §9.19.
     pub(crate) const FEATURE: usize = 4;
 }
 
 /// Byte offsets for the `reference_engine` record.
 ///
-/// Spec §9.18. Record length 12 B.
+/// Spec §9.19. Record length 12 B.
 pub(crate) mod reference_engine {
-    /// Offset of `site` (`u32`, little-endian). Spec §9.18.
+    /// Offset of `site` (`u32`, little-endian). Spec §9.19.
     pub(crate) const SITE: usize = 8;
 }

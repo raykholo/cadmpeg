@@ -3361,7 +3361,7 @@ Unstated regions:
 
 ## `assembly_ref_plane_frame`
 
-Spec §9.17 · layout: byte offsets · size: 80 B
+Spec §9.18 · layout: byte offsets · size: 80 B
 
 Parsed by:
 - `crates/cadmpeg-codec-solidedge/src/features/assembly_copy.rs`
@@ -3374,11 +3374,11 @@ Parsed by:
 
 Unstated regions:
 
-- `0..8` (8 B): §9.17 states no field before the origin.
+- `0..8` (8 B): §9.18 states no field before the origin.
 
 ## `multi_part_header`
 
-Spec §9.18 · layout: byte offsets · size: 16 B
+Spec §9.19 · layout: byte offsets · size: 16 B
 
 Parsed by:
 - `crates/cadmpeg-codec-solidedge/src/features/multi_part.rs`
@@ -3393,7 +3393,7 @@ Unstated regions:
 
 ## `embedded_feature_key`
 
-Spec §9.18 · layout: byte offsets · size: 8 B
+Spec §9.19 · layout: byte offsets · size: 8 B
 
 Parsed by:
 - `crates/cadmpeg-codec-solidedge/src/features/multi_part.rs`
@@ -3408,7 +3408,7 @@ Unstated regions:
 
 ## `reference_engine`
 
-Spec §9.18 · layout: byte offsets · size: 12 B
+Spec §9.19 · layout: byte offsets · size: 12 B
 
 Parsed by:
 - `crates/cadmpeg-codec-solidedge/src/features/multi_part.rs`

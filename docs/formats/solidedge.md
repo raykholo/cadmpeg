@@ -2221,7 +2221,7 @@ offset 97 of the `CLSID_JAsmReference` object is `0x40` for a copy of kind
 `3`, `0x20` for a copy of kind `2`, and `0` for another occurrence.
 
 The object does not store the orientation of a copy. The decoder derives it.
-Let `M` be the reflection across the mirror plane (§9.17), and let `S` be a
+Let `M` be the reflection across the mirror plane (§9.18), and let `S` be a
 reversal of one axis of the source's own frame, or of all three axes. The
 plane carries a source into its copy when the copy's placement is `S`, then
 the source's placement, then `M`. A reversal of one axis can be through any
@@ -2258,7 +2258,7 @@ reference, the plane and the coordinate system. The decoder also charges
 `assembly.copy-operands-pending`. A copy of kind `2` whose plane link does not
 name a base plane stays native.
 
-### 9.17 Base planes of an assembly
+### 9.18 Base planes of an assembly
 
 A `JAsmRefPlane` object is a base plane of the assembly. It contains the
 assembly origin. A `u32` code-unit count `n` at offset 12 and the UTF-16LE
@@ -2274,7 +2274,7 @@ The frame at `N` is 80 bytes long:
 The decoder reads no plane whose three values at `N` + 8 are not zero or
 whose directions are not unit and perpendicular.
 
-### 9.18 Multi-part features
+### 9.19 Multi-part features
 
 A `CLSID_JAsmMultiPartFeature` object is a feature of the assembly that works
 on several occurrences. Its header has 16 bytes:

@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-//! Multi-part features of an assembly (`docs/formats/solidedge.md` §9.18).
+//! Multi-part features of an assembly (`docs/formats/solidedge.md` §9.19).
 #![allow(clippy::unwrap_used, clippy::panic)]
 
 use cadmpeg_ir::codec::DecodeResult;

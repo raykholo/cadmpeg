@@ -51,7 +51,7 @@ pub(crate) const PART_CLASS: &str = "CLSID_JMPart";
 /// The class of a stored number.
 pub(crate) const DOUBLE_CLASS: &str = "Double Value Object";
 /// The class of a stored number in an assembly and in its embedded document
-/// (§9.18).
+/// (§9.19).
 const DOUBLE_CLASS_ASSEMBLY: &str = "CLSID_JDoubleValue";
 /// The class of a stored dimension.
 pub(crate) const DIMENSION_CLASS: &str = "CLSID_JDim";
@@ -1117,7 +1117,7 @@ pub(crate) fn create_first_body(listed: &[Listed], ir: &mut CadIr) {
 }
 
 /// A cutout whose slots are in one document and whose profile is in another
-/// (§9.18).
+/// (§9.19).
 pub(crate) struct EmbeddedCutout<'c, 'a> {
     /// The document of the cutout.
     pub(crate) cluster: &'c Cluster<'a>,

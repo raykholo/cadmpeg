@@ -8026,14 +8026,14 @@ note = "Three zero bytes end the object."
 name = "assembly_ref_plane_frame"
 kind = "byte"
 parsed_by = "crates/cadmpeg-codec-solidedge/src/features/assembly_copy.rs"
-section = "9.17"
+section = "9.18"
 anchor = "The frame at `N` is 80 bytes long:"
 size = 80
 
 [[record.gap]]
 offset = 0
 size = 8
-note = "§9.17 states no field before the origin."
+note = "§9.18 states no field before the origin."
 
 [[record.field]]
 name = "origin"
@@ -8060,7 +8060,7 @@ anchor = "| 56 | three `f64`: the unit X direction |"
 name = "multi_part_header"
 kind = "byte"
 parsed_by = "crates/cadmpeg-codec-solidedge/src/features/multi_part.rs"
-section = "9.18"
+section = "9.19"
 anchor = "Its header has 16 bytes:"
 size = 16
 
@@ -8080,7 +8080,7 @@ anchor = "| 12 | `u32` item count `m` |"
 name = "embedded_feature_key"
 kind = "byte"
 parsed_by = "crates/cadmpeg-codec-solidedge/src/features/multi_part.rs"
-section = "9.18"
+section = "9.19"
 anchor = "has the 8-byte layout below."
 size = 8
 
@@ -8100,7 +8100,7 @@ anchor = "| 4 | `u32` identifier of the `CLSID_JMWeldFeature` object of the embe
 name = "reference_engine"
 kind = "byte"
 parsed_by = "crates/cadmpeg-codec-solidedge/src/features/multi_part.rs"
-section = "9.18"
+section = "9.19"
 anchor = "The `u32` at offset 8 of the `CLSID_JReferenceEngine` object is the identifier"
 size = 12
 
