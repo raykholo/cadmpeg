@@ -141,7 +141,7 @@ pub(crate) fn bind_scope_histories(
             insert_scope_history_binding(&mut resolved, &scope.id, &history.id);
             inferred_scopes.insert(scope.id.clone());
             losses.push(crate::loss::F3dLossCode::HistoricalEdgeRecipeHistoryInferred.note(format!(
-                "scope {}: its state pair occurs in several histories; it reads {}, whose BREP blob agrees with every qualified edge-recipe face candidate.",
+                "scope {}: its state pair occurs in several histories; it reads {}, whose BREP blob holds a face of every edge-recipe name of the scope, while no other candidate blob holds one.",
                 scope.id, history.id
             )));
         }

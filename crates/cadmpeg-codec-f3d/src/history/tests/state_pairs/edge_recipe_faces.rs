@@ -130,3 +130,135 @@ fn scope_binding_reads_the_blob_of_its_edge_recipe_faces() {
     assert!(!bind(&unqualified).contains_key(&scope.id));
     assert!(!bind(&[]).contains_key(&scope.id));
 }
+
+#[test]
+fn scope_binding_reads_the_one_candidate_blob_that_holds_every_edge_recipe_name() {
+    use crate::records::recipes::{ConstructionRecipe, ConstructionRecipeKind};
+    use crate::records::sketch_links::PersistentSubentityTag;
+    use crate::records::topology::edge_identity::DesignEdgeOperand;
+    use cadmpeg_ir::attributes::AttributeTarget;
+    use cadmpeg_ir::ids::FaceId;
+
+    let state = |history: &str, state_id: i64, previous_state_id: Option<i64>| {
+        (
+            AsmDeltaState {
+                id: format!("{history}:asm-delta-state#{state_id}"),
+                parent: history.into(),
+                byte_offset: 0,
+                state_id,
+                version_flag: 1,
+                state_flag: 0,
+                previous_ref: None,
+                next_ref: previous_state_id,
+                node_index: state_id,
+                partner_ref: None,
+                owner_ref: 0,
+                bulletin_boards: Vec::new(),
+                records: Vec::new(),
+                transition: None,
+            },
+            Some(AsmHistoricalTopology::default()),
+            Vec::new(),
+        )
+    };
+    let history = |source: &str| {
+        let id = format!("f3d:asset/Breps.BlobParts/BREP.{source}.smbh:asm-history#1");
+        crate::test_support::history::history(
+            id.clone(),
+            0,
+            None,
+            false,
+            vec![state(&id, 9, Some(2)), state(&id, 2, None)],
+        )
+    };
+    let histories = [history("first"), history("second")];
+    let stream = "f3d:Design/BulkStream.dat";
+    let mut scope = crate::records::feature::scope::DesignParameterScope::empty(
+        &format!("{stream}:design-parameter-scope#100"),
+        crate::records::feature::scope::DesignFeatureKind::Chamfer,
+        100,
+    );
+    scope
+        .try_edit(|draft| {
+            draft.history_state_id = Some(9);
+            draft.previous_history_state_id = Some(2);
+            draft.layout_fixture_tail();
+        })
+        .unwrap();
+    let scopes = vec![scope.clone()];
+    let recipe = ConstructionRecipe {
+        id: format!("{stream}:construction-recipe#1"),
+        byte_offset: 0,
+        kind: ConstructionRecipeKind::Edge,
+        design: None,
+        recipe_index: 0,
+        record_index: Some(crate::records::identity::RecordedValue {
+            value: 40,
+            offset: 0,
+        }),
+    };
+    let operand: DesignEdgeOperand = json::from_value(cadmpeg_core::json!({
+        "id": format!("{stream}:design-edge-operand#0"),
+        "scope_record_index": 100,
+        "scope_reference_ordinal": 0,
+        "record_index": 101,
+        "byte_offset": 0,
+        "class_tag": "297",
+        "paired_byte_offset": 16,
+        "paired_class_tag": "259",
+        "recipe_record_index": 104,
+        "recipe_record_byte_offset": 32,
+        "recipe_id": recipe.id,
+        "recipe_prefix_offset": 43,
+        "recipe_prefix_bytes": "",
+        "recipe_references": [{
+            "selector": 1,
+            "selector_offset": 0,
+            "token": "0",
+            "token_offset": 0,
+            "design_reference": 41,
+            "design_reference_offset": 0,
+            "operand_offset": 0,
+        }],
+        "recipe_program_offset": 0,
+        "recipe_program": [],
+        "next_record_index": 105,
+        "next_byte_offset": 160,
+    }))
+    .unwrap();
+    let tag = |ordinal: u32, reference: i64, face: &str| PersistentSubentityTag {
+        id: format!("{stream}:persistent-subentity-tag#{ordinal}"),
+        target: AttributeTarget::Face(FaceId::mint(face).unwrap()),
+        selector: 1,
+        token: cadmpeg_core::text::NonBlankString::new("0").unwrap(),
+        token_integer: 0,
+        design_references: vec![reference],
+        ordinal,
+    };
+    let bind = |tags: &[PersistentSubentityTag]| {
+        bind_scope_histories(
+            &scopes,
+            &[],
+            &[],
+            crate::history::edge_recipe_scope::Sources {
+                operands: std::slice::from_ref(&operand),
+                recipes: std::slice::from_ref(&recipe),
+                tags,
+            },
+            &histories,
+            &mut Vec::new(),
+        )
+    };
+    let record_name = tag(1, 40, "f3d:brep/second.smbh/brep:entity#4");
+    let reference_name = tag(2, 41, "f3d:brep/second.smbh/brep:entity#7");
+    // A copy of a name on a blob without the state pair takes no part.
+    let copy = tag(3, 41, "f3d:brep/third.smbh/brep:entity#7");
+    let bound = bind(&[record_name.clone(), reference_name, copy.clone()]);
+    assert_eq!(bound[&scope.id], histories[1].id);
+    // A second candidate blob that holds a name leaves the history open.
+    let rival = tag(4, 41, "f3d:brep/first.smbh/brep:entity#7");
+    let open = bind(&[record_name.clone(), copy.clone(), rival]);
+    assert!(!open.contains_key(&scope.id));
+    // So does a name that the one candidate blob does not hold.
+    assert!(!bind(&[record_name, copy]).contains_key(&scope.id));
+}

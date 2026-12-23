@@ -61,14 +61,27 @@ impl<'a> Index<'a> {
         index
     }
 
-    fn qualified_faces(&self, scope: &DesignParameterScope) -> Vec<&'a FaceId> {
-        let mut faces = Vec::new();
+    /// The faces of a BREP blob that each edge-recipe name of the scope is on.
+    /// Copied components repeat Design references, so one name can be on faces
+    /// of several blobs.
+    fn qualified_names(&self, scope: &DesignParameterScope) -> Vec<Vec<&'a FaceId>> {
+        let mut names = Vec::new();
         let key = (crate::ids::native_stream(&scope.id), scope.record_index);
         for operand in self.operands.get(&key).into_iter().flatten() {
             let member = crate::ids::member_key(&operand.id);
-            faces.extend(&operand.candidate_faces);
+            let mut faces: Vec<&'a FaceId> = operand.candidate_faces.iter().collect();
+            if let Some(&Some(reference)) = self.recipes.get(operand.recipe_id.as_str()) {
+                faces.extend(
+                    self.tags
+                        .get(&(member, reference))
+                        .into_iter()
+                        .flatten()
+                        .map(|&(_, face)| face),
+                );
+            }
+            names.push(faces);
             for reference in &operand.recipe_references {
-                faces.extend(&reference.candidate_faces);
+                let mut faces: Vec<&'a FaceId> = reference.candidate_faces.iter().collect();
                 faces.extend(
                     self.tags
                         .get(&(member, reference.design_reference))
@@ -80,37 +93,39 @@ impl<'a> Index<'a> {
                         })
                         .map(|&(_, face)| face),
                 );
-            }
-            if let Some(&Some(reference)) = self.recipes.get(operand.recipe_id.as_str()) {
-                faces.extend(
-                    self.tags
-                        .get(&(member, reference))
-                        .into_iter()
-                        .flatten()
-                        .map(|&(_, face)| face),
-                );
+                names.push(faces);
             }
         }
-        faces.retain(|face| face.as_str().starts_with("f3d:brep/"));
-        faces
+        for faces in &mut names {
+            faces.retain(|face| face.as_str().starts_with("f3d:brep/"));
+        }
+        names.retain(|faces| !faces.is_empty());
+        names
     }
 
+    /// The one candidate history whose blob holds a face of the scope's names,
+    /// where it holds a face of every name.
     pub(super) fn select<'h>(
         &self,
         scope: &DesignParameterScope,
         histories: &[&'h AsmHistory],
     ) -> Option<&'h AsmHistory> {
         scope.previous_history_state_id()?;
-        let faces = self.qualified_faces(scope);
-        faces.first()?;
-        let mut matches = histories.iter().copied().filter(|history| {
-            historical_brep_source(&history.id).is_some_and(|source| {
-                faces
-                    .iter()
-                    .all(|face| entity_in_brep_source(face.as_str(), source))
-            })
+        let names = self.qualified_names(scope);
+        names.first()?;
+        let on = |faces: &[&FaceId], source: &str| {
+            faces
+                .iter()
+                .any(|face| entity_in_brep_source(face.as_str(), source))
+        };
+        let mut matches = histories.iter().copied().filter_map(|history| {
+            let source = historical_brep_source(&history.id)?;
+            names
+                .iter()
+                .any(|faces| on(faces, source))
+                .then_some((history, source))
         });
-        let history = matches.next()?;
-        matches.next().is_none().then_some(history)
+        let (history, source) = matches.next()?;
+        (matches.next().is_none() && names.iter().all(|faces| on(faces, source))).then_some(history)
     }
 }
