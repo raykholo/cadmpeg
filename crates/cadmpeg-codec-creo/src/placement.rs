@@ -1511,12 +1511,63 @@ fn later_blend_section(
     })
 }
 
+/// Whether each read cap plane of a two-section blend holds one of its two
+/// sections. The caps are the class-`204` and class-`203` entries of the
+/// feature's generated-entity table. A mirrored copy keeps the sketch plane of
+/// its source, which the cap of the copy refutes.
+fn caps_hold_sections(
+    feature_id: u32,
+    sections: [&FeatureSectionTransform; 2],
+    entity_tables: &[FeatureEntityTable],
+    sources: &PlacementSources<'_>,
+    hidden_planes: &[PlaneLocalSystem],
+) -> bool {
+    let normal = sections[0].normal();
+    let stations = sections.map(|section| dot(normal, section.origin));
+    entity_tables
+        .iter()
+        .filter(|table| table.feature_id == feature_id)
+        .flat_map(|table| &table.entries)
+        .filter(|entry| matches!(entry.class_id(), 203 | 204))
+        .filter_map(|entry| {
+            plane_equation(
+                entry.entity_id,
+                sources.datums,
+                sources.model_planes,
+                sources.outline_planes,
+            )
+            .map(|plane| (plane.normal, plane.offset))
+            .or_else(|| {
+                let frame = exactly_one(
+                    hidden_planes
+                        .iter()
+                        .filter(|plane| plane.surface_id == entry.entity_id),
+                )?
+                .frame();
+                let normal: [f64; 3] = frame.normal()?;
+                Some((normal, dot(normal, frame.origin?)))
+            })
+        })
+        .all(|(cap_normal, offset)| {
+            let alignment = dot(normal, cap_normal);
+            // A cap that is not parallel to the sections states no station.
+            if (alignment.abs() - 1.0).abs() > EPS_PLACEMENT_EXACT_GEOMETRY {
+                return true;
+            }
+            let cap = offset * alignment.signum();
+            stations
+                .iter()
+                .any(|station| (station - cap).abs() <= EPS_PLACEMENT_GEOMETRY * cap.abs().max(1.0))
+        })
+}
+
 /// Place the unplaced sections of each blend that has one placed section.
 pub(crate) fn place_later_blend_sections(
     transforms: &mut Vec<FeatureSectionTransform>,
     definitions: &[FeatureDefinition],
     blend_features: &BTreeSet<u32>,
-    datums: &[DatumPlaneRecord],
+    entity_tables: &[FeatureEntityTable],
+    sources: &PlacementSources<'_>,
     sketch_planes: &[PlaneLocalSystem],
 ) {
     let placed = |transforms: &[FeatureSectionTransform], definition: &FeatureDefinition| {
@@ -1545,6 +1596,14 @@ pub(crate) fn place_later_blend_sections(
         })) else {
             continue;
         };
+        let two_sections = definitions
+            .iter()
+            .filter(|definition| {
+                definition.section_3d.is_some()
+                    && definition.identity.owner_feature_id() == Some(feature_id)
+            })
+            .count()
+            == 2;
         later.extend(
             definitions
                 .iter()
@@ -1553,7 +1612,23 @@ pub(crate) fn place_later_blend_sections(
                         && !placed(transforms, definition)
                 })
                 .filter_map(|definition| {
-                    later_blend_section(definition, first_definition, first, datums, sketch_planes)
+                    later_blend_section(
+                        definition,
+                        first_definition,
+                        first,
+                        sources.datums,
+                        sketch_planes,
+                    )
+                })
+                .filter(|section| {
+                    !two_sections
+                        || caps_hold_sections(
+                            feature_id,
+                            [first, section],
+                            entity_tables,
+                            sources,
+                            sketch_planes,
+                        )
                 }),
         );
     }

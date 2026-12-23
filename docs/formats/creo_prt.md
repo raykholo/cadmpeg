@@ -5287,7 +5287,10 @@ normal and offset. Such a section is placed when one section of the blend has a
 frame, both sections state the same two type-`5` reference planes with the same
 flips, both store the same section flip and reference flip, and both planes are
 datum planes that are normal to the sketch plane and
-hold the first origin. The origin is the meet of the three planes. The in-plane
+hold the first origin. Where the blend has two sections, each read plane that
+the generated-entity table names as a class-`203` or class-`204` cap, and that
+is parallel to them, holds one of the two; a mirrored copy keeps the sketch
+plane of its source. The origin is the meet of the three planes. The in-plane
 axes are those of the placed section, with the loss
 `feature.blend-section-axes-inferred`. The `plane_flip` of the two sections is
 not compared: a later section can store a set flip where the placed section

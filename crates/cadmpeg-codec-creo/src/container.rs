@@ -3463,7 +3463,8 @@ pub(crate) fn scan_bytes<'a>(
             &mut feature_section_transforms,
             &feature_definitions,
             &blend_features,
-            &datum_planes,
+            &feature_entity_tables,
+            &placement_sources,
             &nonvisible_planes,
         );
         let mut two_section_features = features_of_form(feature::rows::TRAJECTORY_SWEEP_FORM);
