@@ -747,7 +747,7 @@ Parsed by:
 | 12 | 4 | `operand_second` | `u32` | little | spec | \| 12 \| identifier of the second operand `CLSID_JAsmReference` object \| |
 | 16 | 4 | `pick_first` | `u32` | little | spec | \| 16 \| identifier of the `CLSID_JMembassy` pick object of the first operand \| |
 | 20 | 4 | `pick_second` | `u32` | little | spec | \| 20 \| identifier of the `CLSID_JMembassy` pick object of the second operand \| |
-| 32 | 8 | `offset` | `f64` | little | spec | \| 32 \| `f64` offset between the two planes, in metres \| |
+| 32 | 8 | `offset` | `f64` | little | spec | \| 32 \| `f64` signed distance from the first plane to the second along the placed first normal, in metres \| |
 | 40 | 4 | `one` | `u32` | little | spec | \| 40 \| `u32` relation state \| |
 | 44 | 4 | `flags` | `u32` | little | spec | \| 44 \| `u32` flags: bit `0x2` is set when the plane normals oppose and clear when they point the same way \| |
 | 48 | 4 | `dimension` | `u32` | little | spec | \| 48 \| `u32` identifier of the `CLSID_JDim` object of the offset \| |
@@ -909,19 +909,85 @@ Unstated regions:
 Spec §9.7 · layout: byte offsets · size: 71 B
 
 Parsed by:
-- `crates/cadmpeg-codec-solidedge/src/assembly/relations.rs`
+- `crates/cadmpeg-codec-solidedge/src/assembly/relations/connectors.rs`
 
 | Offset | Size | Field | Type | Endian | Src | Meaning |
 | -----: | ---: | ----- | ---- | ------ | --- | ------- |
-| 8 | 4 | `marker` | `u32` | little | spec | \| 8 \| `u32` plane pick marker `0x4B02280C` \| · value `1258432524` |
-| 22 | 1 | `tag` | `u8` | little | spec | \| 22 \| byte `14` \| · value `14` |
-| 23 | 24 | `point` | `f64[3]` | little | spec | \| 23 \| three `f64` coordinates of a point on the plane, in metres \| |
-| 47 | 24 | `normal` | `f64[3]` | little | spec | \| 47 \| three `f64` components of the outward unit normal \| |
+| 8 | 2 | `marker` | `u16` | little | spec | \| 8 \| `u16` pick marker `0x280C` \| · value `10252` |
+| 22 | 1 | `tag` | `u8` | little | spec | \| 22 \| byte `14` for a plane \| · value `14` |
+| 23 | 24 | `point` | `f64[3]` | little | spec | \| 23 \| three `f64` coordinates of a point on the plane or axis, in metres \| |
+| 47 | 24 | `normal` | `f64[3]` | little | spec | \| 47 \| three `f64` components of the outward unit normal or of the unit axis direction \| |
 
 Unstated regions:
 
 - `0..8` (8 B): Object frame.
-- `12..22` (10 B): Unspecified pick header fields.
+- `10..22` (12 B): Pick header fields that §9.7 does not state.
+
+## `assembly_old_pick`
+
+Spec §9.7 · layout: byte offsets · size: 75 B
+
+Parsed by:
+- `crates/cadmpeg-codec-solidedge/src/assembly/relations/connectors.rs`
+
+| Offset | Size | Field | Type | Endian | Src | Meaning |
+| -----: | ---: | ----- | ---- | ------ | --- | ------- |
+| 8 | 2 | `marker` | `u16` | little | spec | \| 8 \| `u16` pick marker `0x280C` \| · value `10252` |
+| 22 | 1 | `tag` | `u8` | little | spec | An older pick has byte `1` at offset 22 · value `1` |
+| 27 | 24 | `point` | `f64[3]` | little | spec | It holds the point at offset 27 and the direction at offset 51. |
+| 51 | 24 | `direction` | `f64[3]` | little | spec | It holds the point at offset 27 and the direction at offset 51. |
+
+Unstated regions:
+
+- `0..8` (8 B): Object frame.
+- `10..22` (12 B): Pick header fields that §9.7 does not state.
+- `23..27` (4 B): Pick header fields that §9.7 does not state.
+
+## `assembly_point_pick`
+
+Spec §9.7 · layout: byte offsets · size: 51 B
+
+Parsed by:
+- `crates/cadmpeg-codec-solidedge/src/assembly/relations/connectors.rs`
+
+| Offset | Size | Field | Type | Endian | Src | Meaning |
+| -----: | ---: | ----- | ---- | ------ | --- | ------- |
+| 8 | 2 | `marker` | `u16` | little | spec | \| 8 \| `u16` pick marker `0x280C` \| · value `10252` |
+| 22 | 24 | `point` | `f64[3]` | little | spec | It holds the three `f64` coordinates of the point at offset 22, in metres. |
+
+Unstated regions:
+
+- `0..8` (8 B): Object frame.
+- `10..22` (12 B): Pick header fields that §9.7 does not state.
+- `46..51` (5 B): Pick header fields that §9.7 does not state.
+
+## `assembly_ref_plane_head`
+
+Spec §9.7 · layout: byte offsets · size: 16 B
+
+Parsed by:
+- `crates/cadmpeg-codec-solidedge/src/assembly/relations/connectors.rs`
+
+| Offset | Size | Field | Type | Endian | Src | Meaning |
+| -----: | ---: | ----- | ---- | ------ | --- | ------- |
+| 12 | 4 | `name_count` | `u32` | little | spec | The `u32` at offset 12 is the count `n` of |
+
+Unstated regions:
+
+- `0..12` (12 B): Object frame and one word that §9.7 does not state.
+
+## `assembly_ref_plane_frame`
+
+Spec §9.7 · layout: byte offsets · size: 72 B
+
+Parsed by:
+- `crates/cadmpeg-codec-solidedge/src/assembly/relations/connectors.rs`
+
+| Offset | Size | Field | Type | Endian | Src | Meaning |
+| -----: | ---: | ----- | ---- | ------ | --- | ------- |
+| 0 | 24 | `origin` | `f64[3]` | little | spec | \| 0 \| three `f64` coordinates of the plane origin, in metres \| |
+| 24 | 24 | `normal` | `f64[3]` | little | spec | \| 24 \| three `f64` components of the unit normal \| |
+| 48 | 24 | `x_axis` | `f64[3]` | little | spec | \| 48 \| three `f64` components of the unit x axis in the plane \| |
 
 ## `assembly_point`
 
@@ -938,12 +1004,12 @@ Parsed by:
 | 17 | 4 | `operand_second` | `u32` | little | spec | An object of class `CLSID_JAsmPointConstraint` or `JAsmPointConstraint` is 62 bytes long. |
 | 21 | 4 | `pick_second` | `u32` | little | spec | An object of class `CLSID_JAsmPointConstraint` or `JAsmPointConstraint` is 62 bytes long. |
 | 25 | 1 | `selector_second` | `u8` | little | spec | An object of class `CLSID_JAsmPointConstraint` or `JAsmPointConstraint` is 62 bytes long. |
+| 26 | 4 | `state` | `u32` | little | spec | The `u32` at offset 26 holds the relation state |
 | 30 | 4 | `flags` | `u32` | little | spec | An object of class `CLSID_JAsmPointConstraint` or `JAsmPointConstraint` is 62 bytes long. |
 
 Unstated regions:
 
 - `0..8` (8 B): No field is stated in this range.
-- `26..30` (4 B): No field is stated in this range.
 - `34..62` (28 B): No field is stated in this range.
 
 ## `assembly_gear`
@@ -2035,11 +2101,13 @@ Parsed by:
 | 12 | 4 | `operand_second` | `u32` | little | spec | \| 12 \| identifier of the second operand `CLSID_JAsmReference` object \| |
 | 16 | 4 | `pick_first` | `u32` | little | spec | \| 16 \| identifier of the `CLSID_JMembassy` pick object of the first operand \| |
 | 20 | 4 | `pick_second` | `u32` | little | spec | \| 20 \| identifier of the `CLSID_JMembassy` pick object of the second operand \| |
+| 24 | 8 | `offset` | `f64` | little | spec | \| planar, 40 bytes \| `f64` at 24 \| `u32` at 32 \| `u32` at 36 \| |
+| 32 | 4 | `state` | `u32` | little | spec | \| planar, 40 bytes \| `f64` at 24 \| `u32` at 32 \| `u32` at 36 \| |
+| 36 | 4 | `flags` | `u32` | little | spec | \| planar, 40 bytes \| `f64` at 24 \| `u32` at 32 \| `u32` at 36 \| |
 
 Unstated regions:
 
 - `0..8` (8 B): Object header.
-- `24..40` (16 B): Control bytes kept without interpretation.
 
 ## `assembly_axial_short`
 
@@ -2054,11 +2122,12 @@ Parsed by:
 | 12 | 4 | `operand_second` | `u32` | little | spec | \| 12 \| identifier of the second operand `CLSID_JAsmReference` object \| |
 | 16 | 4 | `pick_first` | `u32` | little | spec | \| 16 \| identifier of the `CLSID_JMembassy` pick object of the first operand \| |
 | 20 | 4 | `pick_second` | `u32` | little | spec | \| 20 \| identifier of the `CLSID_JMembassy` pick object of the second operand \| |
+| 24 | 4 | `state` | `u32` | little | spec | \| axial, 32 bytes \| none \| `u32` at 24 \| `u32` at 28 \| |
+| 28 | 4 | `flags` | `u32` | little | spec | \| axial, 32 bytes \| none \| `u32` at 24 \| `u32` at 28 \| |
 
 Unstated regions:
 
 - `0..8` (8 B): Object header.
-- `24..32` (8 B): Control bytes kept without interpretation.
 
 ## `assembly_axial_intermediate`
 
@@ -2073,11 +2142,30 @@ Parsed by:
 | 12 | 4 | `operand_second` | `u32` | little | spec | \| 12 \| identifier of the second operand `CLSID_JAsmReference` object \| |
 | 16 | 4 | `pick_first` | `u32` | little | spec | \| 16 \| identifier of the `CLSID_JMembassy` pick object of the first operand \| |
 | 20 | 4 | `pick_second` | `u32` | little | spec | \| 20 \| identifier of the `CLSID_JMembassy` pick object of the second operand \| |
+| 32 | 4 | `state` | `u32` | little | spec | \| axial, 52 bytes \| not stated \| `u32` at 32 \| `u32` at 36 \| |
+| 36 | 4 | `flags` | `u32` | little | spec | \| axial, 52 bytes \| not stated \| `u32` at 32 \| `u32` at 36 \| |
 
 Unstated regions:
 
 - `0..8` (8 B): Object header.
-- `24..52` (28 B): Control bytes kept without interpretation.
+- `24..32` (8 B): §9.7 states no field in this range.
+- `40..52` (12 B): Control bytes kept without interpretation.
+
+## `empty_constraints_collection`
+
+Spec §9.5 · layout: byte offsets · size: 66 B
+
+Parsed by:
+- `crates/cadmpeg-codec-solidedge/src/assembly/relations.rs`
+
+| Offset | Size | Field | Type | Endian | Src | Meaning |
+| -----: | ---: | ----- | ---- | ------ | --- | ------- |
+| 15 | 1 | `form` | `u8` | little | spec | Form 2 is an empty list and the object is 66 bytes long. · value `2` |
+
+Unstated regions:
+
+- `0..15` (15 B): Collection header before the form byte.
+- `16..66` (50 B): The bytes that end the collection object.
 
 ## `old_constraints_collection`
 

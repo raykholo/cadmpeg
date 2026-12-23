@@ -9,7 +9,7 @@ use cadmpeg_ir::design::feature::{Feature, FeatureOperation};
 use cadmpeg_ir::design::ops::shared::{Joint, JointConnector, JointKind, JointMotion};
 use cadmpeg_ir::design::selection::{PickContext, Picks, StepRef};
 
-fn joints(result: &DecodeResult) -> Vec<&Feature> {
+pub(super) fn joints(result: &DecodeResult) -> Vec<&Feature> {
     result
         .ir()
         .design
@@ -19,7 +19,7 @@ fn joints(result: &DecodeResult) -> Vec<&Feature> {
         .collect()
 }
 
-fn typed_joint(feature: &Feature) -> &Joint {
+pub(super) fn typed_joint(feature: &Feature) -> &Joint {
     let FeatureOperation::Joint(joint) = &feature.definition.operation else {
         panic!("a joint")
     };
@@ -36,7 +36,7 @@ use serde_json::Value;
 
 use crate::test_support::{
     assembly_document_with_list, assembly_document_with_relations, relation_list_body,
-    OccurrenceSpec, RelationSpec, SiteSpec,
+    OccurrenceSpec, RelationSpec, SiteSpec, PICK_FORM, PROXY_FORM, REF_PLANE_FORM,
 };
 use crate::SolidEdgeCodec;
 
@@ -44,9 +44,9 @@ use crate::SolidEdgeCodec;
 const EPS_VALUE: f64 = 1e-9;
 
 /// The occurrence objects, the pick objects and the relation objects.
-const FIRST: u32 = 20;
-const SECOND: u32 = 21;
-const PICKS: [u32; 2] = [40, 41];
+pub(super) const FIRST: u32 = 20;
+pub(super) const SECOND: u32 = 21;
+pub(super) const PICKS: [u32; 2] = [40, 41];
 const IDENTITY: [f64; 9] = [1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0];
 
 fn sites() -> [SiteSpec<'static>; 2] {
@@ -84,14 +84,22 @@ fn ground_first() -> RelationSpec {
     }
 }
 
-fn decode_with(
+pub(super) fn decode_with(
     occurrences: &[OccurrenceSpec],
     relations: &[RelationSpec],
     picks: &[u32],
 ) -> DecodeResult {
     let listed: Vec<u32> = relations
         .iter()
-        .filter(|r| !matches!(r, RelationSpec::Raw { form: 16, .. }))
+        .filter(|r| {
+            !matches!(
+                r,
+                RelationSpec::Raw {
+                    form: PICK_FORM | REF_PLANE_FORM | PROXY_FORM,
+                    ..
+                }
+            )
+        })
         .map(RelationSpec::id)
         .collect();
     let bytes = assembly_document_with_relations(occurrences, &sites(), &listed, relations, picks);
@@ -122,7 +130,7 @@ fn decode(relations: &[RelationSpec]) -> DecodeResult {
     decode_with(&occurrences(), relations, &PICKS)
 }
 
-fn count(result: &DecodeResult, code: &str) -> usize {
+pub(super) fn count(result: &DecodeResult, code: &str) -> usize {
     result
         .report()
         .losses
@@ -132,7 +140,7 @@ fn count(result: &DecodeResult, code: &str) -> usize {
 }
 
 /// The records of the native arena of relations.
-fn records(result: &DecodeResult) -> Vec<serde_json::Map<String, Value>> {
+pub(super) fn records(result: &DecodeResult) -> Vec<serde_json::Map<String, Value>> {
     result
         .ir()
         .native
@@ -427,7 +435,7 @@ fn a_document_without_a_relation_list_leaves_its_grounded_occurrence_unrelated()
 }
 
 /// The messages of the losses with `code`.
-fn messages(result: &DecodeResult, code: &str) -> Vec<String> {
+pub(super) fn messages(result: &DecodeResult, code: &str) -> Vec<String> {
     result
         .report()
         .losses
@@ -447,7 +455,7 @@ fn frame_translation(result: &DecodeResult) -> [f64; 3] {
     [origin.x, origin.y, origin.z]
 }
 
-fn decode_document(bytes: Vec<u8>) -> DecodeResult {
+pub(super) fn decode_document(bytes: Vec<u8>) -> DecodeResult {
     SolidEdgeCodec
         .decode(&mut Cursor::new(bytes), &DecodeOptions::default())
         .unwrap()
@@ -657,11 +665,11 @@ fn plane_pick_keeps_local_point_and_outward_normal() {
 #[test]
 fn plane_pick_requires_its_form_and_finite_fields() {
     let mut bytes = crate::test_support::plane_pick_bytes([0.0; 3], [0.0, 0.0, -1.0]);
-    assert!(super::plane_pick(&bytes[..super::assembly_plane_pick::LEN - 1]).is_none());
-    bytes[super::assembly_plane_pick::TAG] = 0;
+    assert!(super::plane_pick(&bytes[..crate::layout::assembly_plane_pick::LEN - 1]).is_none());
+    bytes[crate::layout::assembly_plane_pick::TAG] = 0;
     assert!(super::plane_pick(&bytes).is_none());
-    bytes[super::assembly_plane_pick::TAG] = super::assembly_plane_pick::TAG_VALUE;
-    bytes[super::assembly_plane_pick::POINT..super::assembly_plane_pick::POINT + 8]
+    bytes[crate::layout::assembly_plane_pick::TAG] = crate::layout::assembly_plane_pick::TAG_VALUE;
+    bytes[crate::layout::assembly_plane_pick::POINT..crate::layout::assembly_plane_pick::POINT + 8]
         .copy_from_slice(&f64::NAN.to_le_bytes());
     assert!(super::plane_pick(&bytes).is_none());
 }
@@ -679,7 +687,7 @@ fn point_connect_keeps_operand_selectors() {
         },
     ]);
     let records = records(&result);
-    assert_eq!(count(&result, "assembly.relation-unread"), 1);
+    assert_eq!(count(&result, "assembly.relation-unread"), 0);
     assert_eq!(records[1]["kind"], "point");
     assert_eq!(records[1]["selectors"], cadmpeg_core::json!([7, 9]));
     assert_eq!(records[1]["operands"][0]["reference"], SECOND);
@@ -706,12 +714,10 @@ fn point_range_reads_the_high_flag_byte_under_a_loss() {
         let records = records(&result);
         assert_eq!(records[1]["range"], range);
         assert_eq!(records[1]["flags"], flags);
-        assert_eq!(count(&result, "assembly.relation-unread"), 1);
-        assert!(result
-            .report()
-            .losses
-            .iter()
-            .any(|loss| loss.message.contains("range switch")));
+        assert_eq!(
+            count(&result, "assembly.relation-unread"),
+            usize::from(range)
+        );
     }
 }
 
@@ -845,58 +851,84 @@ fn angular_operand_directions_are_independent() {
     }
 }
 
+/// The short form of `spec` with `len` bytes and `fields` from offset 24.
+pub(super) fn short(spec: RelationSpec, len: usize, fields: &[u8]) -> RelationSpec {
+    RelationSpec::Patched {
+        spec: Box::new(RelationSpec::Short {
+            spec: Box::new(spec),
+            len,
+        }),
+        at: 24,
+        bytes: fields.to_vec(),
+    }
+}
+
+pub(super) fn axial(flags: u32, offset: f64) -> RelationSpec {
+    RelationSpec::Axial {
+        id: 32,
+        operands: [SECOND, FIRST],
+        picks: PICKS,
+        flags,
+        offset,
+    }
+}
+
 #[test]
-fn short_relations_keep_operand_slots_and_control_bytes() {
-    for (spec, len, kind) in [
-        (planar(0x3002, 0.005), 40, "planar"),
+fn short_relations_read_their_offset_state_and_flags() {
+    let words = |words: [u32; 2]| words.map(u32::to_le_bytes).concat();
+    let mut planar_fields = 0.005_f64.to_le_bytes().to_vec();
+    planar_fields.extend(words([0x8000_0200, 0x3002]));
+    let mut middle_fields = vec![0; 8];
+    middle_fields.extend(words([1, 0x8000_3008]));
+    for (spec, kind, flags, suppressed, offset) in [
         (
-            RelationSpec::Axial {
-                id: 31,
-                operands: [SECOND, FIRST],
-                picks: PICKS,
-                flags: 0x3000,
-                offset: 0.0,
-            },
-            32,
-            "axial",
+            short(planar(0, 0.0), 40, &planar_fields),
+            "planar",
+            0x3002_u32,
+            true,
+            Some(5.0),
         ),
         (
-            RelationSpec::Axial {
-                id: 31,
-                operands: [SECOND, FIRST],
-                picks: PICKS,
-                flags: 0x3000,
-                offset: 0.0,
-            },
-            52,
+            short(axial(0, 0.0), 32, &words([1, 0x3000])),
             "axial",
+            0x3000,
+            false,
+            None,
+        ),
+        (
+            short(axial(0, 0.0), 52, &middle_fields),
+            "axial",
+            0x8000_3008,
+            false,
+            None,
         ),
     ] {
-        let result = decode(&[
-            ground_first(),
-            RelationSpec::Short {
-                spec: Box::new(RelationSpec::Patched {
-                    spec: Box::new(spec),
-                    at: 24,
-                    bytes: vec![0x5a; len - 24],
-                }),
-                len,
-            },
-        ]);
+        let result = decode(&[ground_first(), spec]);
         let rows = records(&result);
         let row = rows.iter().find(|r| r["kind"] == kind).unwrap();
         assert_eq!(row["operands"][0]["reference"], SECOND);
         assert_eq!(row["operands"][1]["reference"], FIRST);
         assert_eq!(row["operands"][0]["pick"], PICKS[0]);
         assert_eq!(row["operands"][1]["pick"], PICKS[1]);
-        assert_eq!(
-            row["unread_controls"],
-            cadmpeg_core::json!("5a".repeat(len - 24))
-        );
-        assert!(row.get("offset").is_none());
-        assert!(row.get("flags").is_none());
-        assert_eq!(count(&result, "assembly.old-relation-prefix-assumed"), 1);
+        assert_eq!(row["flags"], flags);
+        assert_eq!(row["suppressed"], suppressed);
+        assert_eq!(row.get("offset").and_then(Value::as_f64), offset);
+        assert!(row.get("unread_controls").is_none());
+        assert_eq!(count(&result, "assembly.old-relation-prefix-assumed"), 0);
+        assert_eq!(count(&result, "assembly.relation-unread"), 0);
     }
+}
+
+#[test]
+fn control_bytes_after_the_52_byte_axial_flags_are_kept_with_a_loss() {
+    let mut fields = vec![0; 8];
+    fields.extend([1_u32, 0x3000].map(u32::to_le_bytes).concat());
+    fields.extend([0x5a; 12]);
+    let result = decode(&[ground_first(), short(axial(0, 0.0), 52, &fields)]);
+    let rows = records(&result);
+    let row = rows.iter().find(|r| r["kind"] == "axial").unwrap();
+    assert_eq!(row["unread_controls"], cadmpeg_core::json!("5a".repeat(12)));
+    assert_eq!(count(&result, "assembly.old-relation-prefix-assumed"), 1);
 }
 
 #[test]
@@ -1168,7 +1200,7 @@ fn unknown_collection_form_is_read_as_form_3_with_a_loss() {
 }
 
 #[test]
-fn point_relation_with_a_zero_reference_is_not_transferred() {
+fn point_relation_with_a_zero_reference_and_a_plane_pick_is_kept() {
     let result = decode_with(
         &occurrences(),
         &[
@@ -1187,6 +1219,69 @@ fn point_relation_with_a_zero_reference_is_not_transferred() {
         ],
         &[PICKS[1]],
     );
+    let rows = records(&result);
+    assert_eq!(rows.len(), 1);
+    assert_eq!(rows[0]["operands"][0]["reference"], 0);
+    assert!(rows[0]["operands"][0].get("occurrence").is_none());
+    assert_eq!(count(&result, "assembly.relation-unread"), 0);
+    assert_eq!(count(&result, "assembly.ref-plane-pick-assumed"), 1);
+    assert_eq!(count(&result, "assembly.relation-not-typed"), 1);
+}
+
+#[test]
+fn an_empty_relation_list_adds_no_loss() {
+    let [mut first, second] = occurrences();
+    first.state = 4;
+    // The body starts after the 8-byte frame; no field of the list is a count.
+    let mut list = vec![0x5a_u8; 66 - 8];
+    list[15 - 8] = 2;
+    let result = decode_document(assembly_document_with_list(
+        &[first, second],
+        &sites(),
+        Some(list),
+        &[],
+        &[],
+    ));
     assert!(records(&result).is_empty());
-    assert_eq!(count(&result, "assembly.relation-unread"), 1);
+    assert_eq!(count(&result, "assembly.old-list-assumed"), 0);
+    assert_eq!(count(&result, "assembly.relation-unread"), 0);
+}
+
+#[test]
+fn an_angular_relation_to_a_reference_plane_is_kept_with_its_unread_fields() {
+    let spec = RelationSpec::Angular {
+        id: 34,
+        operands: [SECOND, 0],
+        picks: PICKS,
+        angle: std::f64::consts::FRAC_PI_4,
+        flags: 0x3600,
+        dimension: 52,
+    };
+    let mut group = vec![18];
+    group.extend(PICKS[1].to_le_bytes());
+    let result = decode_with(
+        &occurrences(),
+        &[
+            ground_first(),
+            RelationSpec::Raw {
+                id: PICKS[1],
+                form: REF_PLANE_FORM,
+                bytes: Vec::new(),
+            },
+            RelationSpec::Patched {
+                spec: Box::new(spec),
+                at: 29,
+                bytes: group,
+            },
+        ],
+        &[PICKS[0]],
+    );
+    let rows = records(&result);
+    let angular = rows.iter().find(|r| r["kind"] == "angular").unwrap();
+    assert_eq!(angular["operands"][0]["reversed"], false);
+    assert!(angular["operands"][1].get("occurrence").is_none());
+    assert!(angular["operands"][1].get("reversed").is_none());
+    assert_eq!(angular["operands"][1]["pick"], PICKS[1]);
+    assert_eq!(count(&result, "assembly.relation-unread"), 2);
+    assert_eq!(count(&result, "assembly.relation-not-typed"), 1);
 }

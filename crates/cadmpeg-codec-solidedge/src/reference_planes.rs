@@ -26,6 +26,18 @@ use std::collections::BTreeMap;
 const REAL: usize = 8;
 const EPS_NORMAL_UNIT: f64 = 1e-6;
 
+/// A unit vector perpendicular to `normal`, for a plane that stores no x axis.
+pub(crate) fn in_plane_axis(normal: Vector3) -> Option<UnitVector3> {
+    let basis = if normal.x.abs() <= normal.y.abs() && normal.x.abs() <= normal.z.abs() {
+        Vector3::new(1.0, 0.0, 0.0)
+    } else if normal.y.abs() <= normal.z.abs() {
+        Vector3::new(0.0, 1.0, 0.0)
+    } else {
+        Vector3::new(0.0, 0.0, 1.0)
+    };
+    UnitVector3::normalized(normal.cross(basis))
+}
+
 /// The plane of a `ReferencePlaneObject` as a construction, in millimetres.
 pub(crate) fn plane(object: &Object<'_>) -> Result<Construction<kinds::Plane>, String> {
     let at = |base: usize, slot: &str| -> Result<Vector3, String> {
@@ -43,13 +55,6 @@ pub(crate) fn plane(object: &Object<'_>) -> Result<Construction<kinds::Plane>, S
     if (normal.norm() - 1.0).abs() > EPS_NORMAL_UNIT {
         return Err("the reference-plane normal slot 37 is not a unit vector".to_owned());
     }
-    let basis = if normal.x.abs() <= normal.y.abs() && normal.x.abs() <= normal.z.abs() {
-        Vector3::new(1.0, 0.0, 0.0)
-    } else if normal.y.abs() <= normal.z.abs() {
-        Vector3::new(0.0, 1.0, 0.0)
-    } else {
-        Vector3::new(0.0, 0.0, 1.0)
-    };
     Ok(Construction::<kinds::Plane> {
         resolved: Some(PlaneValue {
             origin: finite_point(Vector3::new(
@@ -60,7 +65,7 @@ pub(crate) fn plane(object: &Object<'_>) -> Result<Construction<kinds::Plane>, S
             normal: UnitVector3::normalized(normal).ok_or_else(|| {
                 "the reference-plane normal slot 37 is not a unit vector".to_owned()
             })?,
-            x_axis: UnitVector3::normalized(normal.cross(basis))
+            x_axis: in_plane_axis(normal)
                 .ok_or_else(|| "the reference plane frame is degenerate".to_owned())?,
         }),
         ..construction::empty()

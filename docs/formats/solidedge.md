@@ -1592,14 +1592,19 @@ relation count `n`. The collection form byte selects the entry grammar.
 Form 3 stores `ceil(n / 8)` bitmap bytes after the count, then `n` entries of
 five bytes. An entry is a `u32` relation identifier and one zero byte. Form 1 uses a four-byte control after the count and eight-byte entries.
 Each eight-byte entry stores a relation identifier and an entry control word.
-The control word takes values 0 and 1. The decoder reads a list with another
+The control word takes values 0 and 1.
+Form 2 is an empty list and the object is 66 bytes long. It stores no count and
+no entry: the 50 bytes that follow the last entry of a form 3 list start at
+offset 16. The decoder reads a list with another
 form byte as form 3 and charges `assembly.old-list-assumed`.
 The old collection header stores a marker, a self reference, a document reference,
 a tag, a type word, and the form byte. See the old collection layout table.
-A `JAsmRefPlane` pick identifies an assembly reference plane. In a planar,
-axial, tangent or gear relation, a zero occurrence reference with this pick
-selects the assembly frame. The decoder retains the
-pick identifier and charges `assembly.ref-plane-pick-assumed`.
+A `JAsmRefPlane` pick identifies an assembly reference plane (§9.7). A zero
+occurrence reference with this pick selects the assembly frame: the plane is in
+assembly coordinates. Where the plane does not read, the decoder retains the
+pick identifier and charges `assembly.ref-plane-pick-assumed`. A zero occurrence
+reference can also come with a `JMTopologyProxy` pick, whose geometry is not
+stated here.
 
 Every relation object of the document has an entry. The class of a relation
 object selects its layout:
@@ -1644,41 +1649,65 @@ A planar, axial or tangent relation object starts with four `u32` values:
 | 20 | identifier of the `CLSID_JMembassy` pick object of the second operand |
 
 A short planar relation has length 40. A short axial relation has length 32 or 52.
-These forms use the four operand and pick slots above. The decoder assumes
-this shared prefix and keeps the remaining control bytes in `unread_controls`.
+These forms use the four operand and pick slots above. Their further fields are:
+
+| Form | Offset | Relation state | Flags |
+| --- | --- | --- | --- |
+| planar, 40 bytes | `f64` at 24 | `u32` at 32 | `u32` at 36 |
+| axial, 32 bytes | none | `u32` at 24 | `u32` at 28 |
+| axial, 52 bytes | not stated | `u32` at 32 | `u32` at 36 |
+
+The offset, state and flags have the meanings of the long forms below. The
+decoder keeps the last 12 bytes of the 52-byte form as control bytes. If one of
+them is not zero, it charges `assembly.old-relation-prefix-assumed`.
 
 A pick object selects the entity of the referenced document that the
 relation constrains on its operand.
 
-A plane pick uses the `CLSID_JMembassy` form with `u32` marker
-`0x4B02280C` at offset 8 and byte `14` at offset 22. Its plane prefix
-is 71 bytes long. All multi-byte fields are little-endian.
+A plane pick or an axis pick is a `CLSID_JMembassy` object with the marker
+below. The `u16` after the marker differs between objects and does not select
+the form. The plane and axis prefix is 71 bytes long. All multi-byte fields are
+little-endian.
 
 | Offset | Field |
 | ---: | --- |
-| 8 | `u32` plane pick marker `0x4B02280C` |
-| 22 | byte `14` |
-| 23 | three `f64` coordinates of a point on the plane, in metres |
-| 47 | three `f64` components of the outward unit normal |
+| 8 | `u16` pick marker `0x280C` |
+| 22 | byte `14` for a plane |
+| 23 | three `f64` coordinates of a point on the plane or axis, in metres |
+| 47 | three `f64` components of the outward unit normal or of the unit axis direction |
 
-The point and normal use the local coordinates of the referenced document.
+An axis pick has byte `3`, `23` or `30` at offset 22.
+
+An older pick has byte `1` at offset 22 for a plane and for an axis. The
+older prefix is 75 bytes long. It holds the point at offset 27 and the direction at offset 51.
+The class of the relation states whether the pick is a plane or an axis.
+
+A point pick is 51 bytes long and has the same marker. It has no form byte.
+It holds the three `f64` coordinates of the point at offset 22, in metres.
+
+The point and direction use the local coordinates of the referenced document.
 The occurrence placement transforms them into assembly coordinates. Each
-operand has its own plane pick. A change of the selected face changes that
+operand has its own pick. A change of the selected face changes that
 operand's point and normal. A change of occurrence placement preserves
-these local fields.
-
-An axis pick is a `CLSID_JMembassy` object with byte `3` or `23` at offset
-22. It holds three `f64` components of the unit axis direction at offset 47.
-With byte `23`, it also holds three `f64` coordinates of a point on the axis
-at offset 23, in metres. The point and direction use the local coordinates
-of the referenced document. The sign of the stored direction does not state
+these local fields. The sign of the stored axis direction does not state
 whether the two placed axes of a relation are aligned or opposed.
+
+A `JAsmRefPlane` object stores the name and the frame of an assembly reference
+plane. The `u32` at offset 12 is the count `n` of UTF-16LE code units of the
+name, which starts at offset 16. Eight bytes follow the name.
+The plane frame starts at offset 24 + 2·`n`. Its offsets count from that start:
+
+| Offset | Field |
+| ---: | --- |
+| 0 | three `f64` coordinates of the plane origin, in metres |
+| 24 | three `f64` components of the unit normal |
+| 48 | three `f64` components of the unit x axis in the plane |
 
 An object of class `CLSID_JAsmPlanarConstraint` or `JAsmPlanarConstraint` is 52 bytes long and continues:
 
 | Offset | Field |
 | ---: | --- |
-| 32 | `f64` offset between the two planes, in metres |
+| 32 | `f64` signed distance from the first plane to the second along the placed first normal, in metres |
 | 40 | `u32` relation state |
 | 44 | `u32` flags: bit `0x2` is set when the plane normals oppose and clear when they point the same way |
 | 48 | `u32` identifier of the `CLSID_JDim` object of the offset |
@@ -1704,11 +1733,31 @@ An object of class `CLSID_JAsmTangentConstraint` or `JAsmTangentConstraint` is 6
 The relation state is `1` for an active relation and `0x80000200` for a
 suppressed relation. A suppressed relation remains in the relation list.
 The planar flag bit `0x4` states a free offset when set and a fixed offset
-when clear. The axial flag bit `0x8` locks rotation when set. The tangent
+when clear. With a free offset, the relation fixes only the direction of the
+normals, and the stored offset can differ from the distance of the placed
+planes. The axial flag bit `0x8` locks rotation when set. The tangent
 flag bit `0x40` selects the positive half-space when set and the negative
 half-space when clear.
 
 The bytes of these objects that no table states are zero.
+
+The decoder states a planar, axial or point connect relation as a typed joint
+when both picks read and the placed connectors satisfy the relation:
+
+| Relation | Condition on the placed connectors | Joint |
+| --- | --- | --- |
+| planar, fixed offset | normals as flag bit `0x2` states, second plane at the stored offset | coincident, with the offset |
+| planar, free offset | normals as flag bit `0x2` states | parallel |
+| axial, zero offset | one common line | concentric |
+| point and plane | the point is on the plane | coincident |
+| point and axis | the point is on the axis | point on axis |
+| two points | the points coincide | coincident |
+
+The sense of a concentric joint is the sense of the placed axes. A suppressed
+relation does not constrain the placements, so the decoder states it, marked as
+suppressed, without the condition. An active relation whose placed connectors
+fail the condition, and each relation of another class, stays a native record
+with `assembly.relation-not-typed`.
 
 ### 9.8 Angular relation
 
@@ -1716,7 +1765,10 @@ An object of class `CLSID_JAsmAngularConstraint` or `JAsmAngularConstraint` is 5
 operand groups of 13 bytes, at offsets 8 and 21. A group is the `u32`
 identifier of an operand `CLSID_JAsmReference` object, the `u32` identifier of
 its `CLSID_JMembassy` pick object, a direction byte, and the operand identifier
-again. The direction byte is `2` for the original direction and `3` for
+again. A zero operand identifier with a `JAsmRefPlane` pick selects the assembly
+frame, as in §9.7. The direction byte and the last identifier of such a group
+can have other values, which are not stated here. The decoder keeps the relation
+and charges `assembly.relation-unread` for them. The direction byte is `2` for the original direction and `3` for
 the reversed direction. The groups are followed by:
 
 | Offset | Field |
@@ -1738,7 +1790,9 @@ An object of class `CLSID_JAsmPointConstraint` or `JAsmPointConstraint` is 62 by
 start at offsets 8 and 17. Each group holds a `u32` occurrence identifier,
 a `u32` pick identifier and one key-point selector byte. The selector belongs
 to the operand; a change of target geometry can retain its value. Point,
-plane and axis targets use this class. The `u32` at offset 30 holds flags.
+plane and axis targets use this class. The `u32` at offset 26 holds the relation state
+with the values of §9.7. The `u32` at offset 30 holds flags. §9.7 states the
+pick objects.
 A change of only the key point of the first operand, from the start point
 to the end point of an edge, changes only the selector byte at offset 16.
 
@@ -1752,7 +1806,10 @@ differ in byte 57.
 | Range on | byte 33 of the relation object; one `CLSID_JDim` object grows from 466 to 486 bytes, and in its first 466 bytes, bytes 105, 412, 414 and 426 through 434 change; bytes 49 through 64 of one `CLSID_JMembassy` object |
 | One range limit only | bytes 426 through 432 of the 486-byte `CLSID_JDim` object; no byte of the relation object |
 
-The bit of byte 33 and the encoding of the limit are not stated.
+Byte 33 is zero in a relation without a range limit. The decoder reads a
+nonzero byte 33 as a range limit and charges `assembly.relation-unread`. The bit
+of byte 33 and the encoding of the limit are not stated. A relation with a range
+limit stays a native record.
 
 ### 9.10 Gear relation
 

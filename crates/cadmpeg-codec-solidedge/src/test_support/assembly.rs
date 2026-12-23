@@ -8,7 +8,7 @@ use super::{
 };
 
 /// The class names of an assembly document, by form.
-const ASSEMBLY_CLASSES: [&str; 17] = [
+const ASSEMBLY_CLASSES: [&str; 18] = [
     "References Collection Object",
     "CLSID_JAsmReference",
     "CLSID_JSite",
@@ -26,6 +26,7 @@ const ASSEMBLY_CLASSES: [&str; 17] = [
     "CLSID_JAsmCoordinateSystemConstraint",
     "CLSID_SECenterPlaneConstraint",
     "CLSID_JAsmRefPlane",
+    "CLSID_JMTopologyProxy",
 ];
 const COLLECTION_FORM: u16 = 0;
 const REFERENCE_FORM: u16 = 1;
@@ -36,7 +37,11 @@ const PLANAR_FORM: u16 = 5;
 const AXIAL_FORM: u16 = 6;
 const TANGENT_FORM: u16 = 7;
 const ANGULAR_FORM: u16 = 8;
-const PICK_FORM: u16 = 9;
+pub(crate) const PICK_FORM: u16 = 9;
+/// The form of an assembly reference plane.
+pub(crate) const REF_PLANE_FORM: u16 = 16;
+/// The form of a topology proxy pick.
+pub(crate) const PROXY_FORM: u16 = 17;
 /// The object identifier of the relation list.
 pub(crate) const RELATIONS: u32 = 2;
 /// The object identifier of the references collection.
@@ -433,7 +438,7 @@ impl RelationSpec {
                     put_words(&mut body, 8 + i * 9, &[operands[i], picks[i]]);
                     body[8 + i * 9] = selectors[i];
                 }
-                put_words(&mut body, 30, &[*flags]);
+                put_words(&mut body, 26, &[1, *flags]);
                 (10, body)
             }
             Self::Gear {
@@ -1051,13 +1056,58 @@ pub(crate) fn assembly_document_with_visibility(
 
 pub(crate) fn plane_pick_bytes(point: [f64; 3], normal: [f64; 3]) -> Vec<u8> {
     use crate::layout::assembly_plane_pick as plane;
-    let mut bytes = vec![0; plane::LEN];
-    bytes[plane::MARKER..plane::MARKER + 4].copy_from_slice(&plane::MARKER_VALUE.to_le_bytes());
-    bytes[plane::TAG] = plane::TAG_VALUE;
-    for (at, values) in [(plane::POINT, point), (plane::NORMAL, normal)] {
+    pick_bytes(
+        plane::TAG_VALUE,
+        [plane::POINT, plane::NORMAL],
+        point,
+        normal,
+    )
+}
+
+/// An axis pick with the form byte `tag`, the frame included.
+pub(crate) fn axis_pick_bytes(tag: u8, point: [f64; 3], direction: [f64; 3]) -> Vec<u8> {
+    use crate::layout::assembly_plane_pick as axis;
+    pick_bytes(tag, [axis::POINT, axis::NORMAL], point, direction)
+}
+
+/// A pick of the older form, the frame included.
+pub(crate) fn old_pick_bytes(point: [f64; 3], direction: [f64; 3]) -> Vec<u8> {
+    use crate::layout::assembly_old_pick as old;
+    pick_bytes(
+        old::TAG_VALUE,
+        [old::POINT, old::DIRECTION],
+        point,
+        direction,
+    )
+}
+
+fn pick_bytes(tag: u8, at: [usize; 2], point: [f64; 3], direction: [f64; 3]) -> Vec<u8> {
+    let mut bytes = vec![0_u8; 90];
+    bytes[8..12].copy_from_slice(&[0x0c, 0x28, 0x5a, 0x4b]);
+    bytes[22] = tag;
+    for (at, values) in at.into_iter().zip([point, direction]) {
         for (index, value) in values.into_iter().enumerate() {
             bytes[at + index * 8..at + (index + 1) * 8].copy_from_slice(&value.to_le_bytes());
         }
     }
+    bytes
+}
+
+/// A point pick, the frame included.
+pub(crate) fn point_pick_bytes(point: [f64; 3]) -> Vec<u8> {
+    let mut bytes = pick_bytes(0, [22, 46], point, [0.0; 3]);
+    bytes.truncate(51);
+    bytes
+}
+
+/// An assembly reference plane with the name `name`, the frame included.
+pub(crate) fn ref_plane_bytes(name: &str, reals: [[f64; 3]; 3]) -> Vec<u8> {
+    let mut bytes = vec![0_u8; 12];
+    let units: Vec<u16> = name.encode_utf16().collect();
+    bytes.extend_from_slice(&u32::try_from(units.len()).unwrap().to_le_bytes());
+    bytes.extend(units.into_iter().flat_map(u16::to_le_bytes));
+    bytes.extend_from_slice(&[0x11; 8]);
+    bytes.extend(reals.into_iter().flatten().flat_map(f64::to_le_bytes));
+    bytes.extend_from_slice(&[0; 16]);
     bytes
 }
