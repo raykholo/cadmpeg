@@ -446,6 +446,22 @@ offset 8 is the member count `n`, and `n` `u32` member identifiers follow
 it.
 A member identifier `0xFFFFFFFF` names no object; the profile of a revolved
 protrusion lists one.
+A second member list can follow the last identifier. It has this sequence:
+
+1. the byte `01`;
+2. the 16 bytes `50 6D F6 44 D1 4D CE 11 BF 4E 08 00 36 01 C7 2A`;
+3. a `u32` count and that number of `u32` identifiers of curves and
+   constraints;
+4. a `u32` count and that number of `u32` identifiers of dimensions.
+
+The identifiers of items 3 and 4 in sequence repeat the first list, entry for
+entry. Where the first list names an object that the cluster does not hold, the
+second list can name a held object at the same position. That object is the
+member. The decoder applies the second list only when it has `n` identifiers,
+it agrees with each held entry of the first list, and the replacement is not in
+the first list. It does not replace an entry `0xFFFFFFFF`. The rules below
+apply to the entries that remain.
+
 The identifier `0xFFFFFFFD` is read as an empty entry too, because its
 cluster bits name no cluster of the document. The decoder charges
 `sketch.empty-member-assumed`.
@@ -880,9 +896,15 @@ The decoder reads hole extent kind `14` as `Limit::Next`, with
 in §6.2 to the hole slot at name-end + 208. It does not use the retained
 finite depth as a limit. Other unlisted extent kinds stay unresolved.
 
-The decoder reads hole side `3` as drilling against the profile normal,
-with `feature.hole-side-assumed`. This assumption is specific to holes;
-side `3` retains its two-sided meaning for extruded features (§6.2).
+The side values of a hole have the meanings of §6.2: side `3` drills to both
+sides of the profile plane. The extent kind applies to each side: with kind
+`16` the hole runs through all material on both sides. The decoder reads kind
+`14` as the next face on each side, under the extent assumption above. A CADIR hole has one drilling direction
+and one extent. For side `3`, the decoder states the direction against the
+profile normal, adds the native option `solidedge:hole-side` with the text
+`both`, marks the feature members unstated and charges
+`feature.hole-side-assumed`. How a finite depth divides between the two sides
+is not settled (DR-1281).
 
 Each `CLSID_JHole2d` member of the profile is one hole position. Its `f64`
 values at object offsets 8 and 16 are the position x and y in the profile

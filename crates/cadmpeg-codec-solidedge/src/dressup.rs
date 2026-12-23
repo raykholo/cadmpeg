@@ -21,6 +21,7 @@ use cadmpeg_ir::design::construction::{kinds, Construction, FrameValue};
 use cadmpeg_ir::design::dimension::Dimension;
 use cadmpeg_ir::design::feature::FeatureOperation;
 use cadmpeg_ir::design::ids::FeatureId;
+use cadmpeg_ir::design::names::CodecName;
 use cadmpeg_ir::design::ops::dressup::{
     Along, BlendControls, Bore, CenterSource, Chamfer, ChamferSet, ChamferSize, Cone, Fillet,
     FilletSection, FilletSet, FilletSize, Hole, HoleHead, HolePositions, HoleShape, ShellFeature,
@@ -28,7 +29,7 @@ use cadmpeg_ir::design::ops::dressup::{
 };
 use cadmpeg_ir::design::ops::shared::Limit;
 use cadmpeg_ir::design::ops::sketch::SketchPlane;
-use cadmpeg_ir::design::options::{Targets, Thickness, WallSide};
+use cadmpeg_ir::design::options::{NativeOption, Targets, Thickness, WallSide};
 use cadmpeg_ir::design::selection::{Anchor, MemberOrder, Picks, Selection};
 use cadmpeg_ir::document::CadIr;
 use cadmpeg_ir::math::Vector3;
@@ -40,7 +41,7 @@ use crate::construction;
 use crate::extents::{
     dimension_value, double_slot, is, measure_slot, named, profile_selection, real_at, slot,
     DIMENSION_CLASS, KIND_AFTER_NAME_HOLE, KIND_FINITE, KIND_THROUGH_ALL, KIND_THROUGH_NEXT,
-    MM_PER_M, PART_CLASS, SIDE_AFTER_NAME_HOLE, SIDE_AGAINST, SIDE_ALONG,
+    MM_PER_M, PART_CLASS, SIDE_AFTER_NAME_HOLE, SIDE_AGAINST, SIDE_ALONG, SIDE_BOTH,
 };
 use crate::features::{feature_id, function_span, Kind, Listed};
 use crate::layout::{
@@ -51,8 +52,10 @@ use crate::proxy::{edge_line, edge_selection, selects_several_edges, vertex_poin
 use crate::psm::{Cluster, Object, TypeTable};
 use crate::sketches::{profile_members, sketch_id, HOLE_2D_CLASS, PROFILE_AFTER_NAME_SHORT};
 
-/// The side value of a hole that is read as [`SIDE_AGAINST`] by assumption.
-const SIDE_ASSUMED_AGAINST: f64 = 3.0;
+/// The key and value of the native option of a hole that drills to both sides
+/// of its profile plane (§7.2).
+const HOLE_SIDE_KEY: &str = "hole-side";
+const HOLE_SIDE_BOTH: &str = "both";
 
 /// The class of the hole parameters.
 const PROP_DATA_CLASS: &str = "CLSID_JMHolePropData";
@@ -130,6 +133,8 @@ struct Read {
     thread_unread: bool,
     /// The feature states its stored thread depth as a blind length.
     thread_depth_assumed: bool,
+    /// The hole drills to both sides and the operation states one of them.
+    second_side_unstated: bool,
 }
 
 fn unread<O: MemberOrder>() -> Selection<O> {
@@ -432,12 +437,13 @@ fn positions(
 }
 
 /// The drilling direction of the side value: along the profile normal for
-/// side 2, against it for side 1 or the assumed side 3.
+/// side 2, against it for side 1. For side 3, which drills to both sides, it
+/// is the direction against the normal.
 fn direction(frame: &FrameValue, side: f64) -> Result<Construction<kinds::Direction>, String> {
     let normal = Vector3::from(frame.z_axis);
     let sign = if is(side, SIDE_ALONG) {
         1.0
-    } else if is(side, SIDE_AGAINST) || is(side, SIDE_ASSUMED_AGAINST) {
+    } else if is(side, SIDE_AGAINST) || is(side, SIDE_BOTH) {
         -1.0
     } else {
         return Err(format!("the side value {side} is not 1, 2 or 3"));
@@ -452,6 +458,17 @@ fn direction(frame: &FrameValue, side: f64) -> Result<Construction<kinds::Direct
         resolved: Some(resolved),
         ..construction::empty()
     })
+}
+
+/// The native option of a hole that drills to both sides.
+fn both_sides() -> Result<BTreeMap<CodecName, NativeOption>, String> {
+    let key = CodecName::new(&cadmpeg_ir::codec_id!("solidedge"), HOLE_SIDE_KEY)
+        .ok_or("invalid hole side key")?;
+    let text = NonBlankString::new(HOLE_SIDE_BOTH.to_owned()).ok_or("empty hole side")?;
+    Ok(BTreeMap::from([(
+        key,
+        NativeOption::Text(Dimension::Literal(text)),
+    )]))
 }
 
 /// The hole of a `JMHoleFunction` feature (§7.2).
@@ -542,6 +559,7 @@ fn hole(
         "extent kind",
     )?;
     let side = double_slot(cluster, types, object, end, SIDE_AFTER_NAME_HOLE, "side")?;
+    let both = is(side, SIDE_BOTH);
     let extent = if is(kind, KIND_THROUGH_ALL) {
         Limit::ThroughAll
     } else if is(kind, KIND_FINITE) {
@@ -591,12 +609,13 @@ fn hole(
                 native: None,
             })),
             series: Vec::new(),
-            native_options: BTreeMap::new(),
+            native_options: if both { both_sides()? } else { BTreeMap::new() },
             source_settings: BTreeMap::new(),
         })),
         selection_unread: false,
         thread_unread,
         thread_depth_assumed,
+        second_side_unstated: both,
     })
 }
 
@@ -680,6 +699,7 @@ fn round(
         selection_unread,
         thread_unread: false,
         thread_depth_assumed: false,
+        second_side_unstated: false,
     })
 }
 
@@ -746,6 +766,7 @@ fn chamfer(
         selection_unread: !stated || has_reference,
         thread_unread: false,
         thread_depth_assumed: false,
+        second_side_unstated: false,
     })
 }
 
@@ -797,6 +818,7 @@ fn thinwall(
         selection_unread: true,
         thread_unread: false,
         thread_depth_assumed: false,
+        second_side_unstated: false,
     })
 }
 
@@ -849,12 +871,9 @@ pub(crate) fn project(
         };
         match read {
             Ok(read) => {
-                if matches!(&read.operation, FeatureOperation::Hole(_))
-                    && double_slot(cluster, types, &object, end, SIDE_AFTER_NAME_HOLE, "side")
-                        .is_ok_and(|side| is(side, SIDE_ASSUMED_AGAINST))
-                {
+                if read.second_side_unstated {
                     losses.push(SolidEdgeLossCode::FeatureHoleSideAssumed.note(format!(
-                        "feature object {:#x}: hole side 3 is assumed to drill against the profile normal",
+                        "feature object {:#x}: hole side 3 is assumed to drill to both sides of the profile plane with the stored extent; the hole states the side against the profile normal, and the native option hole-side states both",
                         entry.object
                     )));
                 }
@@ -871,7 +890,7 @@ pub(crate) fn project(
                 }
                 if let Some(feature) = ir.design.features.iter_mut().find(|f| f.id == id) {
                     feature.definition.operation = read.operation;
-                    if read.thread_unread {
+                    if read.thread_unread || read.second_side_unstated {
                         feature.unstated = Some(cadmpeg_ir::topology::Unstated::Members);
                     }
                     selections += usize::from(read.selection_unread);

@@ -142,6 +142,12 @@ const NO_MEMBER: u32 = 0xFFFF_FFFF;
 const ASSUMED_EMPTY_MEMBER: u32 = 0xFFFF_FFFD;
 /// Bytes of one member identifier.
 const WORD: usize = 4;
+/// The marker between the member list of a profile and its second list (§5.1).
+const SECOND_LIST_MARKER: u8 = 1;
+/// The GUID before the second member list (§5.1).
+const SECOND_LIST_GUID: [u8; 16] = [
+    0x50, 0x6D, 0xF6, 0x44, 0xD1, 0x4D, 0xCE, 0x11, 0xBF, 0x4E, 0x08, 0x00, 0x36, 0x01, 0xC7, 0x2A,
+];
 /// Bytes from the last pole of a spline to its knot count (§5.2).
 const SPLINE_KNOT_COUNT: usize = 1;
 
@@ -473,7 +479,8 @@ fn read_profile(cluster: &Cluster<'_>, types: &TypeTable, id: u32) -> Result<Pro
     }
     let frame = frame(object.bytes).ok_or_else(|| "its frame does not read".to_owned())?;
     let (list, extended_members) = profile_list(cluster, types, &object)?;
-    let ids = member_ids(&list).ok_or_else(|| "its member list does not read".to_owned())?;
+    let ids =
+        member_ids(cluster, &list).ok_or_else(|| "its member list does not read".to_owned())?;
     let mut profile = Profile {
         frame,
         curves: Vec::new(),
@@ -537,17 +544,60 @@ pub(crate) fn profile_curves(
     Ok((curves, profile.unread > 0))
 }
 
-/// The member identifiers of a profile-2d object.
-fn member_ids(list: &Object<'_>) -> Option<Vec<u32>> {
-    let bytes = list.bytes;
-    let count = usize::try_from(View::u32_le_at(bytes, profile_2d::MEMBER_COUNT)?).ok()?;
-    if count > bytes.len().checked_sub(profile_2d::FIRST_MEMBER)? / WORD {
+/// The identifiers at `first`, as many as the count at `count_at` states, and
+/// the offset after them.
+fn counted_ids(bytes: &[u8], count_at: usize, first: usize) -> Option<(Vec<u32>, usize)> {
+    let count = usize::try_from(View::u32_le_at(bytes, count_at)?).ok()?;
+    let end = first.checked_add(count.checked_mul(WORD)?)?;
+    let ids = bytes
+        .get(first..end)?
+        .chunks_exact(WORD)
+        .map(|word| View::u32_le_at(word, 0))
+        .collect::<Option<Vec<_>>>()?;
+    Some((ids, end))
+}
+
+/// The second member list at `at`: the identifiers of its two counted lists,
+/// in order (§5.1).
+fn second_member_ids(bytes: &[u8], at: usize) -> Option<Vec<u32>> {
+    let guid = at.checked_add(1)?;
+    let lists = guid.checked_add(SECOND_LIST_GUID.len())?;
+    if bytes.get(at) != Some(&SECOND_LIST_MARKER)
+        || bytes.get(guid..lists) != Some(&SECOND_LIST_GUID[..])
+    {
         return None;
     }
-    let mut ids = Vec::new();
-    for index in 0..count {
-        let at = profile_2d::FIRST_MEMBER.checked_add(index.checked_mul(WORD)?)?;
-        ids.push(View::u32_le_at(bytes, at)?);
+    let (mut ids, end) = counted_ids(bytes, lists, lists.checked_add(WORD)?)?;
+    ids.extend(counted_ids(bytes, end, end.checked_add(WORD)?)?.0);
+    Some(ids)
+}
+
+/// The member identifiers of a profile-2d object. An entry whose object the
+/// cluster does not hold takes the identifier at its position in the second
+/// list, where that list agrees with every held entry of the first (§5.1).
+fn member_ids(cluster: &Cluster<'_>, list: &Object<'_>) -> Option<Vec<u32>> {
+    let (mut ids, end) = counted_ids(
+        list.bytes,
+        profile_2d::MEMBER_COUNT,
+        profile_2d::FIRST_MEMBER,
+    )?;
+    let held = |id: u32| cluster.object(id).is_some();
+    let Some(second) = second_member_ids(list.bytes, end) else {
+        return Some(ids);
+    };
+    if second.len() != ids.len()
+        || ids
+            .iter()
+            .zip(&second)
+            .any(|(first, second)| held(*first) && first != second)
+    {
+        return Some(ids);
+    }
+    let mut named = ids.iter().copied().collect::<BTreeSet<_>>();
+    for (id, current) in ids.iter_mut().zip(second) {
+        if *id != NO_MEMBER && !held(*id) && held(current) && named.insert(current) {
+            *id = current;
+        }
     }
     Some(ids)
 }
@@ -567,7 +617,7 @@ pub(crate) fn profile_members(
         return None;
     }
     let (list, _) = profile_list(cluster, types, &object).ok()?;
-    member_ids(&list)
+    member_ids(cluster, &list)
 }
 
 /// The frame of profile `id`, which is a profile or a pattern profile.

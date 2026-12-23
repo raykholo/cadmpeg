@@ -45,6 +45,19 @@ pub(crate) fn profile_2d_body(members: &[u32]) -> Vec<u8> {
     body
 }
 
+/// Append the second member list of a `CLSID_JProfile2d` object: the
+/// identifiers of its curves and constraints, then those of its dimensions.
+pub(crate) fn put_second_member_list(body: &mut Vec<u8>, members: &[u32], dimensions: &[u32]) {
+    body.push(1);
+    body.extend_from_slice(&[
+        0x50, 0x6D, 0xF6, 0x44, 0xD1, 0x4D, 0xCE, 0x11, 0xBF, 0x4E, 0x08, 0x00, 0x36, 0x01, 0xC7,
+        0x2A,
+    ]);
+    for list in [members, dimensions] {
+        body.extend_from_slice(&profile_2d_body(list));
+    }
+}
+
 /// The bytes after the frame of a `CLSID_JMPart` object whose function block
 /// stores `profile` at the offset after the function name that `after` gives.
 pub(crate) fn part_body_with_profile(function: &str, after: usize, profile: u32) -> Vec<u8> {

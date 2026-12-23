@@ -12,8 +12,8 @@ use cadmpeg_ir::math::{Point2, Vector3};
 use cadmpeg_ir::units::FinitePoint2;
 
 use crate::test_support::{
-    profile_body, profile_group, sketch_document, sketch_document_with_classes, Member2d,
-    ProfileFrame, SKETCH_CLASSES,
+    profile_2d_body, profile_body, profile_group, put_second_member_list, sketch_document,
+    sketch_document_with_classes, Member2d, ProfileFrame, SKETCH_CLASSES,
 };
 use crate::SolidEdgeCodec;
 
@@ -501,6 +501,69 @@ fn a_deleted_member_is_not_an_unread_curve() {
     assert!(messages(&result, "sketch.unread").is_empty());
     assert_eq!(messages(&result, "sketch.deleted-member-assumed").len(), 1);
     assert_eq!(result.ir().design.sketch_entities.len(), 1);
+}
+
+/// A profile of two lines and one `absent` entry. Its cluster also holds the
+/// arc `203`, which only the second member list can name.
+fn second_list_document(absent: Member2d, second: &[u32], dimensions: &[u32]) -> Vec<u8> {
+    let mut group = profile_group(
+        SET,
+        &XY,
+        1,
+        200,
+        &[
+            Member2d::Line([0.0, 0.0, 0.01, 0.0]),
+            absent,
+            Member2d::Line([0.0, 0.01, 0.0, 0.0]),
+            Member2d::Arc([0.0, 0.0, 0.01, 0.0, FRAC_PI_2]),
+        ],
+    );
+    let list = group
+        .iter_mut()
+        .find(|object| object.id == SET + 2)
+        .unwrap();
+    let ids = match absent {
+        Member2d::AssumedEmpty => [200, 0xFFFF_FFFD, 202],
+        _ => [200, 201, 202],
+    };
+    list.body = profile_2d_body(&ids);
+    put_second_member_list(&mut list.body, second, dimensions);
+    sketch_document(EXTRUDE, 72, SET + 1, vec![group])
+}
+
+#[test]
+fn the_second_member_list_names_the_curve_of_an_absent_member() {
+    for absent in [Member2d::Deleted, Member2d::AssumedEmpty] {
+        for (second, dimensions) in [(&[200, 203, 202][..], &[][..]), (&[200, 203], &[202])] {
+            let result = decode(second_list_document(absent, second, dimensions));
+            for code in [
+                "sketch.deleted-member-assumed",
+                "sketch.empty-member-assumed",
+                "sketch.unread",
+            ] {
+                assert!(messages(&result, code).is_empty(), "{code}");
+            }
+            assert_eq!(result.ir().design.sketch_entities.len(), 3);
+        }
+    }
+}
+
+#[test]
+fn a_second_member_list_that_does_not_agree_replaces_no_member() {
+    for second in [
+        // Another length.
+        &[200, 203][..],
+        // Another identifier for a held member.
+        &[203, 203, 202],
+        // An identifier that the first list already holds.
+        &[200, 202, 202],
+        // An identifier that the cluster does not hold.
+        &[200, 201, 202],
+    ] {
+        let result = decode(second_list_document(Member2d::Deleted, second, &[]));
+        assert_eq!(messages(&result, "sketch.deleted-member-assumed").len(), 1);
+        assert_eq!(result.ir().design.sketch_entities.len(), 2);
+    }
 }
 
 #[test]
