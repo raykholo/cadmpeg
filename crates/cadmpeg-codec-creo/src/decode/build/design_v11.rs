@@ -86,9 +86,9 @@ pub(super) fn project(
     project_scope(ctx, ir, definition, &timeline, &owners, &names)?;
     blend_edges::apply(scan, ir, &timeline, &owners, &names, losses);
     sweep_planes::apply(ctx, scan, carriers.length_scale_mm(), ir, &timeline)?;
+    sweep_trajectory::apply(ctx, scan, carriers.length_scale_mm(), ir, &timeline, losses)?;
     // After the passes that read the numbers.
     driven_values::apply(scan, ir);
-    sweep_trajectory::apply(ctx, scan, carriers.length_scale_mm(), ir, &timeline, losses)?;
     losses.extend(flange_loss_notes(
         timeline.iter().map(|record| &record.operation),
     ));
@@ -178,6 +178,17 @@ pub(super) fn project(
             )),
         );
     }
+    for record in timeline
+        .iter()
+        .filter(|record| states_inferred_sense(&record.operation))
+    {
+        losses.push(
+            crate::loss::CreoLossCode::FeatureRevolveSenseInferred.note(format!(
+                "Partial revolution axis and rotation sense follow the revolved surfaces and the end caps: {}",
+                record.id
+            )),
+        );
+    }
     for record in &timeline {
         let Operation::Sweep(sweep) = &record.operation else {
             continue;
@@ -193,6 +204,13 @@ pub(super) fn project(
         losses.push(
             crate::loss::CreoLossCode::FeatureSweepPathInferred
                 .note(format!("The sweep path is {named}: {}", record.id)),
+        );
+    }
+    for stated in &scan.features.released_section_owners {
+        losses.push(
+            crate::loss::CreoLossCode::FeatureSectionOwnerInferred.note(format!(
+                "The datum tables contradict the owner that a section record states; the section has the owner of its sketch plane datum: stated feature {stated}"
+            )),
         );
     }
     for transform in scan
@@ -218,24 +236,6 @@ pub(super) fn project(
             crate::loss::CreoLossCode::FeatureSectionPlaneInferred.note(format!(
                 "A section is on the start cap of its sweep and not on the stored sketch plane: FeatDefs offset {}",
                 transform.offset
-            )),
-        );
-    }
-    for record in timeline
-        .iter()
-        .filter(|record| states_inferred_sense(&record.operation))
-    {
-        losses.push(
-            crate::loss::CreoLossCode::FeatureRevolveSenseInferred.note(format!(
-                "Partial revolution axis and rotation sense follow the revolved surfaces and the end caps: {}",
-                record.id
-            )),
-        );
-    }
-    for stated in &scan.features.released_section_owners {
-        losses.push(
-            crate::loss::CreoLossCode::FeatureSectionOwnerInferred.note(format!(
-                "The datum tables contradict the owner that a section record states; the section has the owner of its sketch plane datum: stated feature {stated}"
             )),
         );
     }
@@ -289,8 +289,8 @@ fn states_inferred_sense(operation: &Operation) -> bool {
 }
 
 /// Marks what the projection infers: the axis of a partial revolve, the Boolean
-/// of a sweep whose effect the decoder infers, and the order of a timeline that
-/// lists a feature without a stored operation beside another feature.
+/// of a sweep whose effect the decoder infers, and the order of a timeline that lists a feature without a
+/// stored operation beside another feature.
 pub(super) fn mark_inferred(
     scan: &ContainerScan,
     carriers: &SourceUnitCarriers,

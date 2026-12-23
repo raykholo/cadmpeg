@@ -95,7 +95,7 @@ fn run(geometry: &Topology, sketches: &mut [Sketch], frame: FrameValue) {
         sketches,
         &[table(7, &[(204, 5), (203, 6)])],
         &[row(5, SurfaceKind::Plane, 7)],
-        &item::<FeatureId>(&json!("creo:model:feature#7")),
+        &item::<FeatureId>(json!("creo:model:feature#7")),
         frame,
     );
 }

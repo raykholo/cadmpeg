@@ -4189,8 +4189,6 @@ the inherited prototype without repeating its fields. That elided prototype
 contributes one entry to the declared count but does not create another segment
 entity. A positional segment table is complete when the elided prototype plus
 its complete replay rows equals the declared count.
-The section name before a positional `segtab` can be followed by
-`f7 <table-class>`. The array header then states the same table class.
 The prototype frame of a positional `segtab` can hold a row:
 `<table-class> fb e2 f7 <row-class> <row> ... f2 f7 <table-class> e2`. That row
 has the replay-row layout and is a segment of the section. It is the first
@@ -4202,6 +4200,8 @@ do not read as one row leaves the table incomplete. In
 frame. The 44-row section of that file has a named table and a positional
 replay: the frame row of the replay states the same field values as the named
 prototype row.
+The section name before a positional `segtab` can be followed by
+`f7 <table-class>`. The array header then states the same table class.
 Positional rows may insert the two-byte `c0 80` or `c1 00` wrapper before
 `type`. The wrapper does not change the following field layout. It states the
 row's construction class: a line, arc, or point row (types `2`, `3`, `5`) with
@@ -4771,8 +4771,8 @@ inference, with the loss `feature.section-owner-inferred`. It is made only when
 each feature that holds the sketch plane as a datum has a generated-entity table
 with class-`200` source entries, so it has a section of its own, and the named
 feature is not a blend or a trajectory sweep, which have two sections. A section
-on the datum of a datum plane feature keeps the named owner. This boundary ends
-the preceding labelled template or positional instance.
+on the datum of a datum plane feature keeps the named owner. This boundary ends the preceding
+labelled template or positional instance.
 
 An unlabeled positional definition begins at `e3 S2D<digits> 00`. The next
 such boundary ends the instance. A uniquely keyed `ent_tab` selects the unique
@@ -5194,8 +5194,8 @@ loss `feature.sweep-path-inferred`, when its reference list holds one curve
 chain of another feature and exactly one section definition that the sweep does
 not own has the `gsec_ptr` name that the chain entry states. When the feature of
 the chain owns a section definition, that one must be the named one, or the
-path is unread. The path is the section entities that draw the curves of the
-chain, in the order of their run.
+path is unread. The path is the
+section entities that draw the curves of the chain, in the order of their run.
 Where the segment row of a curve states no line or arc, such as a circle, the
 curves are not ordered and the path is the sketch. It is unread when a curve has
 no class-`533` entry or no segment row, when its row is a point, or when the

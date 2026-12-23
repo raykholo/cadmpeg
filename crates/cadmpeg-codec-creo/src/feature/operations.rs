@@ -1011,38 +1011,6 @@ mod tests {
     use std::borrow::Cow;
 
     #[test]
-    fn name_records_read_any_complete_recipe_name() {
-        use super::name_records;
-        let data = b"\xf7\x01\x04\x83\x95\xf6\x02Sweep 1\0\xf6\x00featvarswp\0";
-        let records = name_records(data);
-        let [record] = records.as_slice() else {
-            panic!("one name record: {records:?}");
-        };
-        assert_eq!(record.feature_id, 4);
-        assert_eq!(record.parent, 2);
-        assert_eq!(record.recipe_name, b"featvarswp");
-    }
-
-    #[test]
-    fn name_records_refuse_incomplete_and_unbounded_recipe_names() {
-        use super::name_records;
-        let prefix = b"\xf7\x01\x04\x83\x95\xf6\x02Sweep 1\0\xf6\x00".as_slice();
-        for tail in [
-            // No terminator.
-            b"featvarswp".to_vec(),
-            // Empty.
-            b"\0".to_vec(),
-            // A control byte.
-            b"feat\x01\0".to_vec(),
-            // Longer than the bound.
-            [vec![b'a'; super::RECIPE_NAME_MAX_BYTES + 1], vec![0]].concat(),
-        ] {
-            let data = [prefix, &tail].concat();
-            assert!(name_records(&data).is_empty(), "{data:02x?}");
-        }
-    }
-
-    #[test]
     fn audit_events_read_complete_creation_and_deletion_records() {
         use super::{audit_deleted_features, audit_events, FeatureAuditEvent};
         let created = b"\xe3\x94\xb8\xe2\x03\x83\x95\x28\xf6";
@@ -1108,6 +1076,38 @@ mod tests {
             b"\xe3\x94",
         ] {
             assert!(audit_events(data).is_empty(), "{data:02x?}");
+        }
+    }
+
+    #[test]
+    fn name_records_read_any_complete_recipe_name() {
+        use super::name_records;
+        let data = b"\xf7\x01\x04\x83\x95\xf6\x02Sweep 1\0\xf6\x00featvarswp\0";
+        let records = name_records(data);
+        let [record] = records.as_slice() else {
+            panic!("one name record: {records:?}");
+        };
+        assert_eq!(record.feature_id, 4);
+        assert_eq!(record.parent, 2);
+        assert_eq!(record.recipe_name, b"featvarswp");
+    }
+
+    #[test]
+    fn name_records_refuse_incomplete_and_unbounded_recipe_names() {
+        use super::name_records;
+        let prefix = b"\xf7\x01\x04\x83\x95\xf6\x02Sweep 1\0\xf6\x00".as_slice();
+        for tail in [
+            // No terminator.
+            b"featvarswp".to_vec(),
+            // Empty.
+            b"\0".to_vec(),
+            // A control byte.
+            b"feat\x01\0".to_vec(),
+            // Longer than the bound.
+            [vec![b'a'; super::RECIPE_NAME_MAX_BYTES + 1], vec![0]].concat(),
+        ] {
+            let data = [prefix, &tail].concat();
+            assert!(name_records(&data).is_empty(), "{data:02x?}");
         }
     }
 

@@ -22,6 +22,7 @@ fn element(dim_type: u32, value: f64) -> ModelDimension {
     ModelDimension {
         offset: 0,
         dim_type,
+        attribute: None,
         feature_id: Some(FEATURE),
         value: Some(value),
     }

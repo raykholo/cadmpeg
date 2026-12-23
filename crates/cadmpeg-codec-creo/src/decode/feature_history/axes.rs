@@ -331,7 +331,6 @@ mod partial_turn_carrier_tests {
     use super::{partial_turn_revolution_axis, same_axis_line};
     use crate::decode::operation::RevolutionAxis;
     use crate::decode::source_carriers::SourceUnitCarriers;
-    use crate::surface::SurfaceKind;
     use cadmpeg_ir::document::CadIr;
     use cadmpeg_ir::geometry::analytic::{CylinderSurface, PlaneSurface};
     use cadmpeg_ir::geometry::{SolvedSurfaceGeometry, Surface, SurfaceGeometry};
@@ -383,7 +382,7 @@ mod partial_turn_carrier_tests {
     fn add_face(
         fixture: &mut Fixture,
         id: u32,
-        kind: SurfaceKind,
+        kind: crate::surface::SurfaceKind,
         geometry: SolvedSurfaceGeometry,
         corners: &[[f64; 3]],
     ) {
@@ -508,6 +507,7 @@ mod partial_turn_carrier_tests {
             )
             .expect("section frame"),
         );
+        use crate::surface::SurfaceKind;
         add_face(
             &mut fixture,
             START_CAP,
@@ -591,6 +591,7 @@ mod partial_turn_carrier_tests {
             .push(crate::feature::dimensions::ModelDimension {
                 offset: 0,
                 dim_type: 21,
+                attribute: None,
                 feature_id: Some(7),
                 value: Some(270.0),
             });

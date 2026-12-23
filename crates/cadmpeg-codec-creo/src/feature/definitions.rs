@@ -8170,66 +8170,6 @@ pub(crate) fn bind_definition_owners(
     definitions
 }
 
-/// Give a sketch feature the section that draws its referenced curves. A
-/// reference list names the sketch and its curves, and the sketch's entity
-/// table names the section entity of each curve. The section is the one with
-/// that name and those entities. It replaces an owner read from a datum that
-/// the sketch holds.
-pub(crate) fn bind_curve_chain_owners(
-    mut definitions: Vec<FeatureDefinition>,
-    chains: &[CurveChainReference],
-    entity_tables: &[FeatureEntityTable],
-) -> Vec<FeatureDefinition> {
-    let mut assigned = BTreeSet::new();
-    for chain in chains
-        .iter()
-        .filter(|chain| chain.reference_type == CURVE_CHAIN_REFERENCE)
-    {
-        let Some(sources) =
-            sketch_curve_sources(entity_tables, chain.feature_id, &chain.member_ids)
-        else {
-            continue;
-        };
-        if definitions
-            .iter()
-            .any(|definition| definition.identity.owner_feature_id() == Some(chain.feature_id))
-        {
-            continue;
-        }
-        let mut matches = definitions
-            .iter_mut()
-            .enumerate()
-            .filter(|(_, definition)| {
-                definition.section_name() == Some(chain.name_bytes.as_slice())
-                    && definition.segments.as_ref().is_some_and(|segments| {
-                        sources
-                            .iter()
-                            .all(|&source| segments.unique_segment(source).is_some())
-                    })
-            });
-        let (Some((index, definition)), None) = (matches.next(), matches.next()) else {
-            continue;
-        };
-        // Another owner stands unless it is an entity of the sketch feature,
-        // such as the datum plane that the sketch holds.
-        let held = definition.identity.owner_feature_id().is_none_or(|owner| {
-            entity_tables
-                .iter()
-                .filter(|table| table.feature_id == chain.feature_id)
-                .flat_map(|table| &table.entries)
-                .any(|entry| entry.entity_id == owner)
-        });
-        if !held || !assigned.insert(index) {
-            continue;
-        }
-        definition.identity = DefinitionIdentity::Parsed {
-            schema_id: definition.identity.schema_id(),
-            owner_feature_id: Some(chain.feature_id),
-        };
-    }
-    definitions
-}
-
 /// Drop the owner that a `feat_id / ref_model_info` record states when the
 /// datum tables contradict it: the section's sketch plane is a datum of other
 /// features only, while a datum of the stated feature is the sketch plane of
@@ -8312,6 +8252,66 @@ pub(crate) fn release_contradicted_label_owners(
         }
     }
     (definitions, released)
+}
+
+/// Give a sketch feature the section that draws its referenced curves. A
+/// reference list names the sketch and its curves, and the sketch's entity
+/// table names the section entity of each curve. The section is the one with
+/// that name and those entities. It replaces an owner read from a datum that
+/// the sketch holds.
+pub(crate) fn bind_curve_chain_owners(
+    mut definitions: Vec<FeatureDefinition>,
+    chains: &[CurveChainReference],
+    entity_tables: &[FeatureEntityTable],
+) -> Vec<FeatureDefinition> {
+    let mut assigned = BTreeSet::new();
+    for chain in chains
+        .iter()
+        .filter(|chain| chain.reference_type == CURVE_CHAIN_REFERENCE)
+    {
+        let Some(sources) =
+            sketch_curve_sources(entity_tables, chain.feature_id, &chain.member_ids)
+        else {
+            continue;
+        };
+        if definitions
+            .iter()
+            .any(|definition| definition.identity.owner_feature_id() == Some(chain.feature_id))
+        {
+            continue;
+        }
+        let mut matches = definitions
+            .iter_mut()
+            .enumerate()
+            .filter(|(_, definition)| {
+                definition.section_name() == Some(chain.name_bytes.as_slice())
+                    && definition.segments.as_ref().is_some_and(|segments| {
+                        sources
+                            .iter()
+                            .all(|&source| segments.unique_segment(source).is_some())
+                    })
+            });
+        let (Some((index, definition)), None) = (matches.next(), matches.next()) else {
+            continue;
+        };
+        // Another owner stands unless it is an entity of the sketch feature,
+        // such as the datum plane that the sketch holds.
+        let held = definition.identity.owner_feature_id().is_none_or(|owner| {
+            entity_tables
+                .iter()
+                .filter(|table| table.feature_id == chain.feature_id)
+                .flat_map(|table| &table.entries)
+                .any(|entry| entry.entity_id == owner)
+        });
+        if !held || !assigned.insert(index) {
+            continue;
+        }
+        definition.identity = DefinitionIdentity::Parsed {
+            schema_id: definition.identity.schema_id(),
+            owner_feature_id: Some(chain.feature_id),
+        };
+    }
+    definitions
 }
 
 /// Bind instantiated saved sections through the exact set of trimmed section

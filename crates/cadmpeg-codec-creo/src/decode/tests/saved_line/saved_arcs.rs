@@ -131,6 +131,7 @@ fn saved_arc_joins_through_order_table() {
         oriented.segments = Some(crate::feature::definitions::FeatureSegmentTable {
             declared_count: 1,
             has_elided_prototype: false,
+            positional: false,
             entity_ref: None,
             rows: vec![crate::feature::segment_rows::SegmentRow::Ordinary(row)]
                 .into_iter()

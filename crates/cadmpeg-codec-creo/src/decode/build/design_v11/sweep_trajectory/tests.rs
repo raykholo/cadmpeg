@@ -372,12 +372,14 @@ fn circle_section(radius: f64) -> FeatureDefinition {
     let circle = SegmentRow::Circle(FeatureCircleSegment {
         center_id: 0,
         radius_ref: 0,
+        construction: false,
         external_id: 11,
         offset: 0,
     });
     section.segments = Some(FeatureSegmentTable {
         declared_count: 1,
         has_elided_prototype: false,
+        positional: false,
         entity_ref: None,
         rows: [circle].into_iter().collect(),
         offset: 0,

@@ -607,38 +607,6 @@ fn disagreeing_operation_states_do_not_fall_back_to_schema_operations() {
 }
 
 #[test]
-fn a_curve_chain_reference_binds_its_section_through_the_scan() {
-    // Feature 67 draws curve 71 from section entity 5.
-    let table = b"\xf8\x01\xf7\x51\xfb\xe3\x47\x82\x15\x05\xf6\xe3";
-    let mut definition =
-        b"feat_defs_40\0segtab_ptr\0\xf8\x02\xf7\x01\xfb\xe2schema\xf2\xf7\x01\xe2".to_vec();
-    definition.extend_from_slice(&[2, 0, 0, 0, 7, 8, 0xf6, 0, 0, 0xf6, 0xf6, 5, 0xe2, 0xe3]);
-    definition.extend_from_slice(&[2, 0, 0, 0, 8, 9, 0xf6, 0, 0, 0xf6, 0xf6, 6, 0xe2, 0xe3]);
-    definition.extend_from_slice(b"gsec_ptr\0\xe0\x0aname\0PATH\0");
-    for (reference_type, owner) in [(3, Some(67)), (0, None)] {
-        let mut list = b"\xe3\x07\xf6\xf8\x01\xf7\x20\xfb\xe3\xf7\x21\x05".to_vec();
-        list.push(reference_type);
-        list.extend_from_slice(b"\x43PATH\0\x05\x05\x00\xf8\x01\x47\xe3");
-        let scan = container::scan_bytes_ok(build_prt(
-            "c",
-            &[
-                ("MdlRefInfo", list),
-                ("AllFeatur", allfeatur_row(67, [0xeb, 0x04], 917, table)),
-                ("FeatDefs", definition.clone()),
-            ],
-        ));
-        let owners = scan
-            .features
-            .definitions
-            .iter()
-            .filter(|definition| definition.section_name() == Some(b"PATH"))
-            .map(|definition| definition.identity.owner_feature_id())
-            .collect::<Vec<_>>();
-        assert_eq!(owners, [owner]);
-    }
-}
-
-#[test]
 fn a_feature_with_a_surface_is_listed_when_its_operation_states_disagree() {
     let mut visible = visibgeom_payload(1, 0);
     visible.extend_from_slice(&[7, 0x22, 4, 0x01, 0, 0]);
@@ -737,6 +705,38 @@ fn a_datum_with_a_body_surface_is_listed_when_its_states_disagree() {
         design::feature(result.ir(), 1).definition.operation,
         cadmpeg_ir::design::feature::FeatureOperation::Datum(_)
     ));
+}
+
+#[test]
+fn a_curve_chain_reference_binds_its_section_through_the_scan() {
+    // Feature 67 draws curve 71 from section entity 5.
+    let table = b"\xf8\x01\xf7\x51\xfb\xe3\x47\x82\x15\x05\xf6\xe3";
+    let mut definition =
+        b"feat_defs_40\0segtab_ptr\0\xf8\x02\xf7\x01\xfb\xe2schema\xf2\xf7\x01\xe2".to_vec();
+    definition.extend_from_slice(&[2, 0, 0, 0, 7, 8, 0xf6, 0, 0, 0xf6, 0xf6, 5, 0xe2, 0xe3]);
+    definition.extend_from_slice(&[2, 0, 0, 0, 8, 9, 0xf6, 0, 0, 0xf6, 0xf6, 6, 0xe2, 0xe3]);
+    definition.extend_from_slice(b"gsec_ptr\0\xe0\x0aname\0PATH\0");
+    for (reference_type, owner) in [(3, Some(67)), (0, None)] {
+        let mut list = b"\xe3\x07\xf6\xf8\x01\xf7\x20\xfb\xe3\xf7\x21\x05".to_vec();
+        list.push(reference_type);
+        list.extend_from_slice(b"\x43PATH\0\x05\x05\x00\xf8\x01\x47\xe3");
+        let scan = container::scan_bytes_ok(build_prt(
+            "c",
+            &[
+                ("MdlRefInfo", list),
+                ("AllFeatur", allfeatur_row(67, [0xeb, 0x04], 917, table)),
+                ("FeatDefs", definition.clone()),
+            ],
+        ));
+        let owners = scan
+            .features
+            .definitions
+            .iter()
+            .filter(|definition| definition.section_name() == Some(b"PATH"))
+            .map(|definition| definition.identity.owner_feature_id())
+            .collect::<Vec<_>>();
+        assert_eq!(owners, [owner]);
+    }
 }
 
 #[test]

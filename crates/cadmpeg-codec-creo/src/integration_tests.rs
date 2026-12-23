@@ -639,11 +639,11 @@ mod principal_units;
 
 mod blend_steps;
 
-mod sweep_steps;
+mod mirror_steps;
 
 mod shell_chain;
 
-mod mirror_steps;
+mod sweep_steps;
 
 #[test]
 fn rotation_cylinder_pipeline_requires_the_stored_envelope_and_radius() {

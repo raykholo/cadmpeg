@@ -190,9 +190,9 @@ fn retained_circle_scan() -> crate::container::ContainerScan<'static> {
     };
     definition.saved_section = None;
     definition.segments = Some(crate::feature::definitions::FeatureSegmentTable {
+        positional: false,
         declared_count: 1,
         has_elided_prototype: false,
-        positional: false,
         entity_ref: None,
         rows: std::iter::once(crate::feature::segment_rows::SegmentRow::Circle(
             crate::feature::definitions::FeatureCircleSegment {
@@ -323,10 +323,10 @@ fn a_solved_retained_table_circle_is_the_profile() {
 fn save_circle(scan: &mut crate::container::ContainerScan<'_>) {
     let definition = &mut scan.features.definitions[0];
     definition.order_table = Some(crate::feature::definitions::FeatureOrderTable {
+        first_row: None,
         declared_count: 1,
         has_prototype: false,
         entity_ref: None,
-        first_row: None,
         rows: vec![crate::feature::definitions::FeatureOrderRow {
             external_id: 11,
             internal_id: 1,
@@ -400,9 +400,9 @@ fn a_row_without_a_read_class_leaves_its_points_unstated() {
     let mut scan = empty_section_scan();
     let definition = &mut scan.features.definitions[0];
     definition.segments = Some(crate::feature::definitions::FeatureSegmentTable {
+        positional: false,
         declared_count: 1,
         has_elided_prototype: false,
-        positional: false,
         entity_ref: None,
         rows: std::iter::once(crate::feature::segment_rows::SegmentRow::Opaque(
             crate::feature::definitions::FeatureOpaqueSegment {

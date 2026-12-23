@@ -15,21 +15,24 @@ use super::{
     FeatureSectionTransform, PlacementSources, SignedPlaneEquation, EPS_PLACEMENT_GEOMETRY,
 };
 use crate::datum::DatumPlaneRecord;
+use crate::feature::definitions::ReferencePlanes;
 use crate::feature::definitions::{
     BinaryFlag, FeatureDefinition, FeatureParameterFrameKind, FeatureParameterFrameOwner,
-    FeatureSegmentKind, ReferencePlanes,
+    FeatureSegmentKind,
 };
-use crate::feature::entity::{FeatureEntityTable, FeatureEntityTableEntry};
+use crate::feature::entity::FeatureEntityTable;
 use crate::feature::rows::{AffectedIdKind, FeatureAffectedIds, FeatureGeometryTable};
 use crate::surface::{
     OutlinePlane, PlaneEnvelope, PlaneEnvelopeRecord, PlaneLocalSystem, SurfaceKind, SurfaceRow,
 };
 use crate::vecmath::normalize;
 
+use crate::feature::definitions::FeatureVariableTable;
 use crate::feature::definitions::{
     FeatureParameterFrame, FeatureSection3d, FeatureSectionOrientation, FeatureSectionPoint,
-    FeatureSectionReferencePlane, FeatureSegment, FeatureSegmentTable, FeatureVariableTable,
+    FeatureSectionReferencePlane, FeatureSegment, FeatureSegmentTable,
 };
+use crate::feature::entity::FeatureEntityTableEntry;
 use crate::feature::rows::FeatureGeometryTableKind;
 use crate::surface::{PositionalCylinderFrame, SurfaceBodyBoundary, SurfaceParameterRecord};
 

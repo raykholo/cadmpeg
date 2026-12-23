@@ -1626,6 +1626,7 @@ fn equation_function_three_emits_parameterized_coordinate_distance() {
         crate::feature::segment_rows::SegmentRow::Ordinary(
             crate::feature::definitions::FeatureSegment {
                 kind: crate::feature::definitions::FeatureSegmentKind::Line(points),
+                construction: false,
                 directions: [None; 3],
                 center_id: None,
                 arc_orientation: None,
