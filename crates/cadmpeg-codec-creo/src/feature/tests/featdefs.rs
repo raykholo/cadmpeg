@@ -1115,8 +1115,8 @@ fn scan_decodes_extended_solver_incidences() {
 fn scan_decodes_featdefs_saved_line_prototype_and_replay() {
     let mut payload = b"feat_defs_40\0\xe0\x00gsec3d_ptr\0\
         \xe0\x00p_saved_result\0\xe3\
-        \xe0\x00entity(line)\0\xe3\xf7\x01\x00\xf7\x02\xe2\
-        \xf1\xf7\x03\x2a\xe2"
+        \xe0\x00entity(line)\0\xe3\xf7\x01\x2a\xf7\x02\xe2\
+        \xf1\xf7\x03"
         .to_vec();
     payload.extend_from_slice(&[0x0f, 0xe4, 0x2d, 0x08, 0, 0, 0, 0, 0, 0]);
     payload.extend_from_slice(&[0xe4, 0x0f, 0xe4, 0xe3]);
@@ -1136,7 +1136,7 @@ fn scan_decodes_featdefs_saved_line_prototype_and_replay() {
         panic!("saved line prototype");
     };
     assert_eq!(first.entity_id, 42);
-    assert_eq!(first.references, vec![3]);
+    assert_eq!(first.references, vec![1, 2, 3]);
     // Each mid-row `e4` repeats the preceding slot.
     assert_eq!(
         first.endpoints,
@@ -1533,14 +1533,17 @@ fn a_section_record_header_states_the_frame_before_its_close() {
 /// A compact `local_sys` array.
 const FRAME_ARRAY: &[u8] = b"\xf9\x04\x03\x0f\x18\xe6\x0f\x18\x10\x18\xe6";
 
+/// A compact `local_sys` array that is complete outside a section location.
+const PLAIN_FRAME_ARRAY: &[u8] = b"\xf9\x04\x03\x0f\x18\xe5\x0f\x18\xe5\x0f\x18\xe5";
+
 /// The one definition of a `FeatDefs` section holding these `local_sys`
 /// fields, each with its framing bytes and what follows its array.
-fn frames_definition(fields: &[(&[u8], &[u8])]) -> FeatureDefinition {
+fn frames_definition(array: &[u8], fields: &[(&[u8], &[u8])]) -> FeatureDefinition {
     let mut payload = b"feat_defs_40\0".to_vec();
     for &(framing, successor) in fields {
         payload.extend_from_slice(b"local_sys\0");
         payload.extend_from_slice(framing);
-        payload.extend_from_slice(FRAME_ARRAY);
+        payload.extend_from_slice(array);
         payload.extend_from_slice(successor);
     }
     let scan = container::scan_bytes_ok(build_prt("c", &[("FeatDefs", payload)]));
@@ -1551,7 +1554,10 @@ fn frames_definition(fields: &[(&[u8], &[u8])]) -> FeatureDefinition {
 fn a_framed_array_gives_no_complete_local_system_of_the_definition() {
     let other: &[u8] = b"\xe0\x00own_ref_id\0";
     let read = |fields: &[(&[u8], &[u8])]| {
-        crate::placement::unique_complete_local_system(&frames_definition(fields))
+        crate::placement::unique_complete_local_system(&frames_definition(
+            PLAIN_FRAME_ARRAY,
+            fields,
+        ))
     };
     let unframed = read(&[(b"", other)]);
     assert!(unframed.is_some());
@@ -1565,7 +1571,7 @@ fn a_framed_array_gives_no_complete_local_system_of_the_definition() {
 fn a_framed_array_before_rigid_data_places_no_section() {
     let rigid: &[u8] = b"\xe0\x00rigid_data\0";
     let place = |framing: &[u8]| {
-        let mut definition = frames_definition(&[(framing, rigid)]);
+        let mut definition = frames_definition(FRAME_ARRAY, &[(framing, rigid)]);
         definition.section_3d = Some(FeatureSection3d {
             sketch_plane_entity_id: Some(69),
             sketch_plane_flip: None,

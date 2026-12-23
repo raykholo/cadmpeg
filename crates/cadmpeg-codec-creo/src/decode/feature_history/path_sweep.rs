@@ -48,10 +48,7 @@ fn name_record_witness(
 }
 
 /// The sections that definitions owned by the feature state, in stored order.
-fn owned_sections<'a>(
-    definitions: &'a [FeatureDefinition],
-    feature_id: u32,
-) -> Vec<&'a FeatureDefinition> {
+fn owned_sections(definitions: &[FeatureDefinition], feature_id: u32) -> Vec<&FeatureDefinition> {
     let mut owned = definitions
         .iter()
         .filter(|definition| definition.identity.owner_feature_id() == Some(feature_id))

@@ -138,7 +138,7 @@ fn flange_keeps_missing_conflicting_and_unread_angles_unread() {
     for dimensions in [
         vec![],
         vec![(7, 10, &[0x48, 0, 0][..]), (7, 10, &[0x2f, 0x10, 0][..])],
-        vec![(7, 10, &[0x0e][..])],
+        vec![(7, 10, &[0x0d][..])],
     ] {
         assert!(matches!(
             operation(&scan(&[0], &dimensions)),

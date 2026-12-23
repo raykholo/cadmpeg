@@ -25,11 +25,11 @@ fn plane(origin: [f64; 3], normal: [f64; 3]) -> Surface {
     })
 }
 
-fn line(origin: [f64; 3], direction: [f64; 3]) -> Option<Line> {
-    Some(Line {
+fn line(origin: [f64; 3], direction: [f64; 3]) -> Line {
+    Line {
         origin,
         direction: normalize(direction).expect("direction"),
-    })
+    }
 }
 
 /// Records that two faces share an edge.
@@ -53,7 +53,7 @@ fn rounded() -> Solid {
             (
                 9,
                 Surface::Cylinder {
-                    axis: line([8.0, 13.0, 0.0], [0.0, 0.0, 1.0]).expect("axis"),
+                    axis: line([8.0, 13.0, 0.0], [0.0, 0.0, 1.0]),
                     radius: 2.0,
                 },
             ),
@@ -64,8 +64,18 @@ fn rounded() -> Solid {
         ]),
         neighbors: BTreeMap::new(),
     };
-    join(&mut solid, 9, 1, line([8.0, 15.0, 0.0], [0.0, 0.0, 1.0]));
-    join(&mut solid, 9, 2, line([10.0, 13.0, 0.0], [0.0, 0.0, 1.0]));
+    join(
+        &mut solid,
+        9,
+        1,
+        Some(line([8.0, 15.0, 0.0], [0.0, 0.0, 1.0])),
+    );
+    join(
+        &mut solid,
+        9,
+        2,
+        Some(line([10.0, 13.0, 0.0], [0.0, 0.0, 1.0])),
+    );
     join(&mut solid, 9, 3, None);
     join(&mut solid, 9, 4, None);
     solid
@@ -85,10 +95,30 @@ fn chamfered(top: f64, side: f64) -> Solid {
         ]),
         neighbors: BTreeMap::new(),
     };
-    join(&mut solid, 9, 1, line([0.0, y, 10.0], [1.0, 0.0, 0.0]));
-    join(&mut solid, 9, 2, line([0.0, 15.0, z], [1.0, 0.0, 0.0]));
-    join(&mut solid, 9, 3, line([10.0, y, 10.0], [0.0, top, -side]));
-    join(&mut solid, 9, 4, line([-10.0, y, 10.0], [0.0, top, -side]));
+    join(
+        &mut solid,
+        9,
+        1,
+        Some(line([0.0, y, 10.0], [1.0, 0.0, 0.0])),
+    );
+    join(
+        &mut solid,
+        9,
+        2,
+        Some(line([0.0, 15.0, z], [1.0, 0.0, 0.0])),
+    );
+    join(
+        &mut solid,
+        9,
+        3,
+        Some(line([10.0, y, 10.0], [0.0, top, -side])),
+    );
+    join(
+        &mut solid,
+        9,
+        4,
+        Some(line([-10.0, y, 10.0], [0.0, top, -side])),
+    );
     solid
 }
 
@@ -109,7 +139,12 @@ fn a_round_with_three_tangent_neighbors_names_no_edge() {
     solid
         .surfaces
         .insert(5, plane([6.0, 0.0, 0.0], [1.0, 0.0, 0.0]));
-    join(&mut solid, 9, 5, line([6.0, 13.0, 0.0], [0.0, 0.0, 1.0]));
+    join(
+        &mut solid,
+        9,
+        5,
+        Some(line([6.0, 13.0, 0.0], [0.0, 0.0, 1.0])),
+    );
     assert_eq!(faces(&solid, ROUND), None);
 }
 
@@ -170,15 +205,25 @@ fn every_blend_face_names_its_own_edge() {
     solid.surfaces.insert(
         8,
         Surface::Cylinder {
-            axis: line([-8.0, 13.0, 0.0], [0.0, 0.0, 1.0]).expect("axis"),
+            axis: line([-8.0, 13.0, 0.0], [0.0, 0.0, 1.0]),
             radius: 2.0,
         },
     );
     solid
         .surfaces
         .insert(5, plane([-10.0, 0.0, 0.0], [-1.0, 0.0, 0.0]));
-    join(&mut solid, 8, 1, line([-8.0, 15.0, 0.0], [0.0, 0.0, 1.0]));
-    join(&mut solid, 8, 5, line([-10.0, 13.0, 0.0], [0.0, 0.0, 1.0]));
+    join(
+        &mut solid,
+        8,
+        1,
+        Some(line([-8.0, 15.0, 0.0], [0.0, 0.0, 1.0])),
+    );
+    join(
+        &mut solid,
+        8,
+        5,
+        Some(line([-10.0, 13.0, 0.0], [0.0, 0.0, 1.0])),
+    );
     let edges = replaced_edges(&solid, &[8, 9], ROUND).expect("two edges");
     let pairs = edges.iter().map(|edge| edge.faces).collect::<Vec<_>>();
     assert_eq!(pairs, [[1, 5], [1, 2]]);
@@ -192,7 +237,12 @@ fn a_blend_face_that_is_not_in_the_body_leaves_every_edge_unread() {
 #[test]
 fn support_faces_that_still_share_an_edge_name_no_single_edge() {
     let mut solid = rounded();
-    join(&mut solid, 1, 2, line([10.0, 15.0, 0.0], [0.0, 0.0, 1.0]));
+    join(
+        &mut solid,
+        1,
+        2,
+        Some(line([10.0, 15.0, 0.0], [0.0, 0.0, 1.0])),
+    );
     assert_eq!(replaced_edges(&solid, &[9], ROUND), None);
 }
 
@@ -216,46 +266,47 @@ fn caps_are_the_two_planes_across_the_sweep() {
 
 #[test]
 fn the_body_states_which_faces_share_which_edges() {
-    fn item<T: serde::de::DeserializeOwned>(value: Value) -> T {
+    fn item<T: serde::de::DeserializeOwned>(value: &Value) -> T {
         serde_json::from_str(&value.to_string()).expect("topology record")
     }
     let mut geometry = Topology::default();
     for face in [1, 2] {
-        geometry.surfaces.push(item(json!({
+        geometry.surfaces.push(item(&json!({
             "id": format!("creo:visibgeom:surface#{face}"),
             "geometry": {"kind": "solved", "value": {"kind": "plane",
                 "origin": {"x": 0.0, "y": 0.0, "z": 0.0},
                 "normal": {"x": 1.0, "y": 0.0, "z": 0.0},
                 "u_axis": {"x": 0.0, "y": 1.0, "z": 0.0}}},
         })));
-        geometry.faces.push(item(json!({
+        geometry.faces.push(item(&json!({
             "id": format!("creo:visibgeom:face#{face}"),
             "surface": format!("creo:visibgeom:surface#{face}"),
             "shell": "creo:visibgeom:shell#1",
             "sense": "forward",
             "loops": {"kind": "classified", "outer": format!("creo:visibgeom:loop#{face}"), "inner": []},
         })));
-        geometry.loops.push(item(json!({
+        geometry.loops.push(item(&json!({
             "id": format!("creo:visibgeom:loop#{face}"),
             "face": format!("creo:visibgeom:face#{face}"),
             "boundary": {"kind": "ring", "vertex_uses": [],
                 "coedges": [format!("creo:visibgeom:coedge#3:{face}")]},
         })));
-        geometry.coedges.push(item(json!({
+        geometry.coedges.push(item(&json!({
             "id": format!("creo:visibgeom:coedge#3:{face}"),
             "edge": "creo:visibgeom:edge#3",
             "owner_loop": format!("creo:visibgeom:loop#{face}"),
             "radial_next": format!("creo:visibgeom:coedge#3:{}", 3 - face),
             "sense": "forward",
+            "pcurves": [],
         })));
     }
-    geometry.curves.push(item(json!({
+    geometry.curves.push(item(&json!({
         "id": "creo:visibgeom:curve#3",
         "geometry": {"kind": "solved", "value": {"kind": "line",
             "origin": {"x": 0.0, "y": 0.0, "z": 0.0},
             "direction": {"x": 0.0, "y": 0.0, "z": 1.0}}},
     })));
-    geometry.edges.push(item(json!({
+    geometry.edges.push(item(&json!({
         "id": "creo:visibgeom:edge#3",
         "carrier": {"curve": "creo:visibgeom:curve#3", "param_range": [0.0, 1.0]},
     })));
@@ -271,7 +322,7 @@ fn the_body_states_which_faces_share_which_edges() {
 
 /// The faces and edges of `solid`, whose planes and cylinder axes it states.
 fn topology(solid: &Solid) -> Topology {
-    fn item<T: serde::de::DeserializeOwned>(value: Value) -> T {
+    fn item<T: serde::de::DeserializeOwned>(value: &Value) -> T {
         serde_json::from_str(&value.to_string()).expect("topology record")
     }
     let xyz = |[x, y, z]: [f64; 3]| json!({"x": x, "y": y, "z": z});
@@ -294,7 +345,7 @@ fn topology(solid: &Solid) -> Topology {
                 "ref_direction": xyz(across(axis.direction)), "radius": radius}),
             Surface::Other => panic!("no carrier for this face"),
         };
-        geometry.surfaces.push(item(json!({
+        geometry.surfaces.push(item(&json!({
             "id": format!("creo:visibgeom:surface#{face}"),
             "geometry": {"kind": "solved", "value": value},
         })));
@@ -304,7 +355,7 @@ fn topology(solid: &Solid) -> Topology {
             coedges.push(format!("creo:visibgeom:coedge#{edge}:{face}"));
             edges.insert(edge, (face.min(other), face.max(other), shared[0]));
         }
-        geometry.faces.push(item(json!({
+        geometry.faces.push(item(&json!({
             "id": format!("creo:visibgeom:face#{face}"),
             "surface": format!("creo:visibgeom:surface#{face}"),
             "shell": "creo:visibgeom:shell#1",
@@ -312,7 +363,7 @@ fn topology(solid: &Solid) -> Topology {
             "loops": {"kind": "classified",
                 "outer": format!("creo:visibgeom:loop#{face}"), "inner": []},
         })));
-        geometry.loops.push(item(json!({
+        geometry.loops.push(item(&json!({
             "id": format!("creo:visibgeom:loop#{face}"),
             "face": format!("creo:visibgeom:face#{face}"),
             "boundary": {"kind": "ring", "vertex_uses": [], "coedges": coedges},
@@ -320,24 +371,25 @@ fn topology(solid: &Solid) -> Topology {
     }
     for (edge, (first, second, carrier)) in edges {
         for (face, other) in [(first, second), (second, first)] {
-            geometry.coedges.push(item(json!({
+            geometry.coedges.push(item(&json!({
                 "id": format!("creo:visibgeom:coedge#{edge}:{face}"),
                 "edge": format!("creo:visibgeom:edge#{edge}"),
                 "owner_loop": format!("creo:visibgeom:loop#{face}"),
                 "radial_next": format!("creo:visibgeom:coedge#{edge}:{other}"),
                 "sense": "forward",
+                "pcurves": [],
             })));
         }
         let line = carrier.unwrap_or(Line {
             origin: [0.0; 3],
             direction: [0.0, 0.0, 1.0],
         });
-        geometry.curves.push(item(json!({
+        geometry.curves.push(item(&json!({
             "id": format!("creo:visibgeom:curve#{edge}"),
             "geometry": {"kind": "solved", "value": {"kind": "line",
                 "origin": xyz(line.origin), "direction": xyz(line.direction)}},
         })));
-        geometry.edges.push(item(json!({
+        geometry.edges.push(item(&json!({
             "id": format!("creo:visibgeom:edge#{edge}"),
             "carrier": {"curve": format!("creo:visibgeom:curve#{edge}"),
                 "param_range": [0.0, 1.0]},
