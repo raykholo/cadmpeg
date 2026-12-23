@@ -30,6 +30,146 @@ fn tangent_propagation_follows_vertices_and_refuses_incomplete_chains() {
         .contains("endpoint tangents"));
 }
 
+/// A `CONE` with its section radius 2 mm at the origin and growing along +z, cut
+/// by the plane `y = 1 mm`, and the hyperbola that they share between z = 0 and
+/// z = 1 mm. A line leaves the far end in `direction`.
+fn hyperbola_state(kind: &str, direction: [f64; 3]) -> topology::State {
+    let half_angle = 0.5_f64;
+    let at = |z: f64| {
+        let radius = 0.002 + z * half_angle.tan();
+        [(radius * radius - 1e-6).sqrt(), 0.001, z]
+    };
+    let cone = json!({"id":"cone","surface":{"type":"CONE",
+        "origin":topology::point([0.0; 3]),"axis":topology::point([0.0, 0.0, 1.0]),
+        "radius":0.002,"halfAngle":half_angle},
+        "loops":[{"coedges":[{"edgeId":"seed"}]}]});
+    let cut = json!({"id":"cut","surface":{"type":"PLANE",
+        "origin":topology::point([0.0, 0.001, 0.0]),"normal":topology::point([0.0, 1.0, 0.0])},
+        "loops":[{"coedges":[{"edgeId":"seed"}]}]});
+    topology::State::testing_faces(
+        vec![cone, cut],
+        vec![
+            json!({"id":"seed","vertices":["a","b"],"curve":{"type":kind},
+                "geometry":{"startPoint":topology::point(at(0.0)),
+                "endPoint":topology::point(at(0.001))}}),
+            json!({"id":"next","vertices":["b","c"],"curve":{"type":"LINE"},
+                "geometry":{"startVector":topology::point(direction),
+                "endVector":topology::point(direction)}}),
+        ],
+    )
+}
+
+/// The tangent of the hyperbola of `hyperbola_state` at z = 1 mm, from
+/// `x² = (r + z·tan h)² - y²`.
+fn hyperbola_end_tangent() -> [f64; 3] {
+    let slope = 0.5_f64.tan();
+    let radius = 0.002 + 0.001 * slope;
+    [radius * slope / (radius * radius - 1e-6).sqrt(), 0.0, 1.0]
+}
+
+fn seed() -> topology::Picked {
+    topology::Picked {
+        ids: vec!["seed".to_owned()],
+    }
+}
+
+#[test]
+fn face_normals_give_a_missing_end_tangent_to_the_chain() {
+    let [x, y, z] = hyperbola_end_tangent();
+    for kind in ["ICURVE", "BCURVE", "OTHER"] {
+        let chain = |direction| hyperbola_state(kind, direction).tangent_chain(&seed());
+        assert_eq!(chain([-x, -y, -z]).unwrap().ids, ["next", "seed"]);
+        assert_eq!(chain([0.0, 1.0, 0.0]).unwrap().ids, ["seed"]);
+        let near = chain([x, 1e-5, z]).unwrap_err();
+        assert!(near.contains("too small to prove a corner"), "{near}");
+    }
+}
+
+#[test]
+fn a_missing_end_tangent_stays_refused_without_two_crossing_carriers() {
+    let refused = |change: &dyn Fn(&mut topology::State)| {
+        let mut state = hyperbola_state("ICURVE", hyperbola_end_tangent());
+        change(&mut state);
+        state.tangent_chain(&seed()).unwrap_err()
+    };
+    let surface = |state: &mut topology::State, id: &str, surface: Value| {
+        state.faces.get_mut(id).unwrap()["surface"] = surface;
+    };
+    let unstated = refused(&|state| surface(state, "cone", json!({"type":"OTHER"})));
+    assert!(unstated.contains("states no carrier"), "{unstated}");
+    let off =
+        refused(&|state| state.faces.get_mut("cone").unwrap()["surface"]["radius"] = json!(0.003));
+    assert!(off.contains("off the carrier"), "{off}");
+    let single = refused(&|state| {
+        state.faces.remove("cut");
+    });
+    assert!(single.contains("exactly two faces"), "{single}");
+    let parallel = refused(&|state| {
+        let cut = state.faces["cut"]["surface"].clone();
+        surface(state, "cone", cut);
+    });
+    assert!(parallel.contains("parallel"), "{parallel}");
+}
+
+#[test]
+fn a_torus_states_its_normal_and_its_distance() {
+    let face = json!({"surface":{"type":"TORUS","origin":topology::point([0.0; 3]),
+        "axis":topology::point([0.0, 0.0, 1.0]),"majorRadius":0.005,"minorRadius":0.001}});
+    let half = std::f64::consts::FRAC_1_SQRT_2;
+    let on = [0.0, 5.0 + half, half];
+    assert_close(
+        topology::carrier_normal(&face, on).unwrap(),
+        [0.0, half, half],
+    );
+    assert!(topology::carrier_gap(&face, on).unwrap() < 1e-9);
+    assert!((topology::carrier_gap(&face, [0.0, 7.0, 0.0]).unwrap() - 1.0).abs() < 1e-9);
+}
+
+#[test]
+fn an_edge_that_the_chain_does_not_meet_needs_no_end_tangent() {
+    let mut state = hyperbola_state("ICURVE", [0.0, 1.0, 0.0]);
+    state.edges.insert(
+        "far".to_owned(),
+        json!({"id":"far","vertices":["d","e"],"curve":{"type":"OTHER"}}),
+    );
+    assert_eq!(state.tangent_chain(&seed()).unwrap().ids, ["seed"]);
+}
+
+#[test]
+fn a_closed_edge_without_vertices_joins_no_tangent_chain() {
+    let chain = |end: [f64; 3], ids: &[&str]| {
+        let mut state = hyperbola_state("ICURVE", [0.0, 1.0, 0.0]);
+        state.edges.insert(
+            "ring".to_owned(),
+            json!({"id":"ring","vertices":[],"curve":{"type":"ELLIPSE"},
+                "geometry":{"startPoint":topology::point([0.02, 0.0, 0.0]),
+                "endPoint":topology::point(end)}}),
+        );
+        state.tangent_chain(&topology::Picked {
+            ids: ids.iter().map(|id| (*id).to_owned()).collect(),
+        })
+    };
+    assert_eq!(chain([0.02, 0.0, 0.0], &["seed"]).unwrap().ids, ["seed"]);
+    assert_eq!(chain([0.02, 0.0, 0.0], &["ring"]).unwrap().ids, ["ring"]);
+    let open = chain([0.02, 0.001, 0.0], &["seed"]).unwrap_err();
+    assert!(open.contains("complete input vertices"), "{open}");
+}
+
+#[test]
+fn an_intersection_edge_on_a_cone_takes_its_tangent_from_the_faces() {
+    let state = hyperbola_state("ICURVE", [0.0, 1.0, 0.0]);
+    let mut edge = state.edges["seed"].clone();
+    let slope = 0.5_f64.tan();
+    // At z = 0 the section radius is 2 mm.
+    edge["geometry"]["startVector"] = topology::point([0.002 * slope / 3e-6_f64.sqrt(), 0.0, 1.0]);
+    edge["geometry"]["midPoint"] = edge["geometry"]["endPoint"].clone();
+    let sample = topology::intersection_sample(&edge, &state.faces).unwrap();
+    assert_close(
+        sample.tangent,
+        topology::unit(hyperbola_end_tangent()).unwrap(),
+    );
+}
+
 fn cylinder_state(surface_type: &str) -> (topology::State, Value) {
     let circle = |name: &str, x: f64| json!({"id":name,"curve":{"type":"CIRCLE","origin":{"x":x,"y":0.0,"z":0.0}}});
     let face = json!({"id":"cyl",
