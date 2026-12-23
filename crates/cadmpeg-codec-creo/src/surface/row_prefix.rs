@@ -196,7 +196,7 @@ pub(super) fn packed_id_ending_at(
 /// Whether a packed `geom_id` can start at `offset`: at a frame start or
 /// after an `e3` byte.
 pub(super) fn packed_id_anchored(payload: &[u8], offset: usize, frame_starts: &[usize]) -> bool {
-    frame_starts.contains(&offset)
+    frame_starts.binary_search(&offset).is_ok()
         || offset.checked_sub(1).and_then(|before| payload.get(before)) == Some(&ROW_CLOSE)
 }
 

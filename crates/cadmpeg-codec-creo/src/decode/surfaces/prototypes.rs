@@ -18,6 +18,7 @@ use crate::surface::SurfaceParameterRecord;
 
 use super::super::native::annotate;
 use super::super::sweep::nurbs::interpolation_spline_surface;
+use super::super::uniqueness::UniqueById;
 use crate::vecmath::{dot, local_system_lanes};
 
 const EPS_PROTOTYPE_AGREEMENT: f64 = 1.0e-10;
@@ -521,6 +522,12 @@ pub(in super::super) fn first_instance_nonvisible_plane_frames(
         return Ok(frames);
     }
     let rows = &scan.surfaces.nonvisible_rows;
+    let unique_rows = UniqueById::new(rows, |row| row.id);
+    let mut rows_by_offset = BTreeMap::new();
+    for row in rows {
+        rows_by_offset.entry(row.offset).or_insert(row);
+    }
+    let mut counted_rows = BTreeMap::new();
     let mut bound = BTreeMap::<usize, Vec<&crate::surface::SurfacePrototypeRecord>>::new();
     for record in &scan.surfaces.nonvisible_prototype_records {
         if record.family != crate::surface::SurfacePrototypeFamily::Plane {
@@ -537,32 +544,35 @@ pub(in super::super) fn first_instance_nonvisible_plane_frames(
         let Some(payload) = scan.framing.data.get(section.offset()..section.end()) else {
             continue;
         };
-        let complete = crate::surface::counted_row_bounds(payload);
+        let complete = counted_rows
+            .entry((section.offset(), section.end()))
+            .or_insert_with(|| crate::surface::counted_row_bounds(payload));
         let Some(relative) = record.offset.checked_sub(section.offset()) else {
             continue;
         };
-        let mut owners = complete.iter().enumerate().filter(|(index, (row, end))| {
-            let next = complete
-                .get(index + 1)
-                .filter(|(_, next_end)| next_end == end)
-                .map_or(*end, |(next, _)| next.offset);
-            row.offset < relative && relative < next
-        });
-        let Some((_, (local_row, _))) = owners.next() else {
+        // The rows ascend and their frames are disjoint, so only the last row
+        // before the prototype can hold it.
+        let following = complete.partition_point(|(row, _)| row.offset < relative);
+        let Some((local_row, end)) = following
+            .checked_sub(1)
+            .and_then(|position| complete.get(position))
+        else {
             continue;
         };
-        if owners.next().is_some() {
+        let next = complete
+            .get(following)
+            .filter(|(_, next_end)| next_end == end)
+            .map_or(*end, |(next, _)| next.offset);
+        if relative >= next {
             continue;
         }
         let Some(offset) = section.offset().checked_add(local_row.offset) else {
             continue;
         };
-        let Some(row) = rows.iter().find(|row| row.offset == offset) else {
+        let Some(&row) = rows_by_offset.get(&offset) else {
             continue;
         };
-        if row.kind == crate::surface::SurfaceKind::Plane
-            && crate::surface::unique_surface_row(rows, row.id) == Some(row)
-        {
+        if row.kind == crate::surface::SurfaceKind::Plane && unique_rows.get(row.id) == Some(row) {
             bound.entry(row.offset).or_default().push(record);
         }
     }
@@ -570,7 +580,7 @@ pub(in super::super) fn first_instance_nonvisible_plane_frames(
         let [record] = records.as_slice() else {
             continue;
         };
-        let Some(row) = rows.iter().find(|row| row.offset == offset) else {
+        let Some(row) = rows_by_offset.get(&offset) else {
             continue;
         };
         if let Some(frame) = prototype_analytic_local_frame(ctx, record, row.id, losses)? {
