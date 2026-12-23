@@ -256,7 +256,7 @@ pub(crate) struct AttachedContour<'a> {
 pub(crate) fn attached_contour_document(spec: &AttachedContour<'_>) -> Vec<u8> {
     let mut body = part_body("JMContourFlangeFunction");
     let end = body.len();
-    body.resize(end + 744, 0);
+    body.resize(end + 888, 0);
     let mut set = |after: usize, id: u32| {
         body[end + after..end + after + 4].copy_from_slice(&id.to_le_bytes());
     };

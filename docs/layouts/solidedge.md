@@ -2490,7 +2490,7 @@ Unstated regions:
 
 ## `attached_contour_slots`
 
-Spec §15.8 · layout: byte offsets · size: 744 B
+Spec §15.8 · layout: byte offsets · size: 888 B
 
 Offsets are relative to the end of the function name.
 
@@ -2511,7 +2511,16 @@ Parsed by:
 | 348 | 4 | `relief_type` | `u32` | little | spec | \| 348 \| `Double Value Object` relief type \| |
 | 376 | 4 | `relief_width` | `u32` | little | spec | \| 376 \| `Double Value Object` relief width \| |
 | 404 | 4 | `relief_length` | `u32` | little | spec | \| 404 \| `Double Value Object` relief length \| |
+| 460 | 4 | `miter_position` | `u32` | little | spec | \| 460 \| `Double Value Object` miter position code \| |
+| 488 | 4 | `miter_type_1` | `u32` | little | spec | \| 488 \| `Double Value Object` first miter type code \| |
+| 516 | 4 | `miter_type_2` | `u32` | little | spec | \| 516 \| `Double Value Object` second miter type code \| |
+| 544 | 4 | `miter_side_1` | `u32` | little | spec | \| 544 \| `Double Value Object` first miter side code \| |
+| 572 | 4 | `miter_side_2` | `u32` | little | spec | \| 572 \| `Double Value Object` second miter side code \| |
+| 656 | 4 | `miter_angle_1` | `u32` | little | spec | \| 656 \| `Double Value Object` first miter angle \| |
+| 684 | 4 | `miter_angle_2` | `u32` | little | spec | \| 684 \| `Double Value Object` second miter angle \| |
 | 740 | 4 | `more_edges` | `u32` | little | spec | \| 740 \| the `CLSID_JMTopologyProxy` of the further edges (§7.6) \| |
+| 828 | 4 | `corner_treatment` | `u32` | little | spec | \| 828 \| `Double Value Object` corner treatment code \| |
+| 884 | 4 | `corner_gap` | `u32` | little | spec | \| 884 \| `Double Value Object` corner gap \| |
 
 Unstated regions:
 
@@ -2527,7 +2536,16 @@ Unstated regions:
 - `296..348` (52 B): Other feature fields.
 - `352..376` (24 B): Other feature fields.
 - `380..404` (24 B): Other feature fields.
-- `408..740` (332 B): Other feature fields.
+- `408..460` (52 B): Other feature fields.
+- `464..488` (24 B): Other feature fields.
+- `492..516` (24 B): Other feature fields.
+- `520..544` (24 B): Other feature fields.
+- `548..572` (24 B): Other feature fields.
+- `576..656` (80 B): Other feature fields.
+- `660..684` (24 B): Other feature fields.
+- `688..740` (52 B): Other feature fields.
+- `744..828` (84 B): Other feature fields.
+- `832..884` (52 B): Other feature fields.
 
 ## `unfold_slots`
 

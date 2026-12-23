@@ -1886,7 +1886,7 @@ pub(crate) mod contour_slots {
 
 /// Byte offsets for the `attached_contour_slots` record.
 ///
-/// Spec §15.8. Record length 744 B.
+/// Spec §15.8. Record length 888 B.
 ///
 /// ```text
 /// Offsets are relative to the end of the function name.
@@ -1916,8 +1916,26 @@ pub(crate) mod attached_contour_slots {
     pub(crate) const RELIEF_WIDTH: usize = 376;
     /// Offset of `relief_length` (`u32`, little-endian). Spec §15.8.
     pub(crate) const RELIEF_LENGTH: usize = 404;
+    /// Offset of `miter_position` (`u32`, little-endian). Spec §15.8.
+    pub(crate) const MITER_POSITION: usize = 460;
+    /// Offset of `miter_type_1` (`u32`, little-endian). Spec §15.8.
+    pub(crate) const MITER_TYPE_1: usize = 488;
+    /// Offset of `miter_type_2` (`u32`, little-endian). Spec §15.8.
+    pub(crate) const MITER_TYPE_2: usize = 516;
+    /// Offset of `miter_side_1` (`u32`, little-endian). Spec §15.8.
+    pub(crate) const MITER_SIDE_1: usize = 544;
+    /// Offset of `miter_side_2` (`u32`, little-endian). Spec §15.8.
+    pub(crate) const MITER_SIDE_2: usize = 572;
+    /// Offset of `miter_angle_1` (`u32`, little-endian). Spec §15.8.
+    pub(crate) const MITER_ANGLE_1: usize = 656;
+    /// Offset of `miter_angle_2` (`u32`, little-endian). Spec §15.8.
+    pub(crate) const MITER_ANGLE_2: usize = 684;
     /// Offset of `more_edges` (`u32`, little-endian). Spec §15.8.
     pub(crate) const MORE_EDGES: usize = 740;
+    /// Offset of `corner_treatment` (`u32`, little-endian). Spec §15.8.
+    pub(crate) const CORNER_TREATMENT: usize = 828;
+    /// Offset of `corner_gap` (`u32`, little-endian). Spec §15.8.
+    pub(crate) const CORNER_GAP: usize = 884;
 }
 
 /// Byte offsets for the `unfold_slots` record.

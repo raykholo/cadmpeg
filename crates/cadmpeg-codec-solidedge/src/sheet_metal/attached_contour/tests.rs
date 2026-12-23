@@ -65,7 +65,23 @@ fn slots() -> Vec<(usize, Slot)> {
         (348, Slot::Double(51.0)),
         (376, Slot::Double(0.004)),
         (404, Slot::Double(0.005)),
+        (460, Slot::Double(44.0)),
+        (828, Slot::Double(175.0)),
     ]
+}
+
+/// The native option `solidedge:{name}`.
+fn option<'a>(result: &'a DecodeResult, name: &str) -> Option<&'a NativeOption> {
+    let key = format!("solidedge:{name}");
+    sheet(result)
+        .native_options
+        .iter()
+        .find(|(k, _)| k.as_str() == key)
+        .map(|(_, value)| value)
+}
+
+fn integer(value: i64) -> NativeOption {
+    NativeOption::Integer(Dimension::Literal(value))
 }
 
 fn with(after: usize, slot: Slot) -> Vec<(usize, Slot)> {
@@ -416,4 +432,103 @@ fn a_flange_on_a_reference_plane_without_edges_or_distance_stays_unresolved() {
         }
     ));
     assert_eq!(count(&result, UNREAD), 1);
+}
+
+#[test]
+fn a_flange_without_miter_or_corner_treatment_states_only_those_two_codes() {
+    let result = decode_slots(&slots());
+    assert_eq!(option(&result, "miter_position"), Some(&integer(44)));
+    assert_eq!(option(&result, "corner_treatment"), Some(&integer(175)));
+    for name in [
+        "miter_type_1",
+        "miter_side_1",
+        "miter_angle_1",
+        "corner_gap",
+    ] {
+        assert_eq!(option(&result, name), None, "{name}");
+    }
+    assert_eq!(count(&result, UNREAD), 0);
+}
+
+#[test]
+fn a_miter_is_stated_as_native_options_and_marks_the_flange_incomplete() {
+    for position in [6, 29] {
+        let mut slots = with(460, Slot::Double(f64::from(position)));
+        slots.extend([
+            (488, Slot::Double(77.0)),
+            (516, Slot::Double(77.0)),
+            (544, Slot::Double(1.0)),
+            (572, Slot::Double(2.0)),
+            (656, Slot::Double(0.5)),
+            (684, Slot::Double(0.25)),
+        ]);
+        let result = decode_slots(&slots);
+        for (name, expected) in [
+            ("miter_position", i64::from(position)),
+            ("miter_type_1", 77),
+            ("miter_type_2", 77),
+            ("miter_side_1", 1),
+            ("miter_side_2", 2),
+        ] {
+            assert_eq!(option(&result, name), Some(&integer(expected)), "{name}");
+        }
+        for (name, expected) in [("miter_angle_1", 0.5), ("miter_angle_2", 0.25)] {
+            let Some(NativeOption::Angle(Dimension::Literal(angle))) = option(&result, name) else {
+                panic!("expected an angle for {name}");
+            };
+            assert!((angle.get() - expected).abs() <= EPS_VALUE, "{name}");
+        }
+        assert_eq!(count(&result, UNREAD), 1);
+        assert_eq!(
+            result.ir().design.features[0].unstated,
+            Some(Unstated::Members)
+        );
+    }
+}
+
+#[test]
+fn a_corner_treatment_states_its_gap_and_marks_the_flange_incomplete() {
+    for treatment in [176, 177] {
+        let mut slots = with(828, Slot::Double(f64::from(treatment)));
+        slots.push((884, Slot::Double(0.0015)));
+        let result = decode_slots(&slots);
+        assert_eq!(
+            option(&result, "corner_treatment"),
+            Some(&integer(i64::from(treatment)))
+        );
+        let Some(NativeOption::Length(Dimension::Literal(gap))) = option(&result, "corner_gap")
+        else {
+            panic!("expected a corner gap");
+        };
+        assert!((gap.get() - 1.5).abs() <= EPS_VALUE);
+        assert_eq!(count(&result, UNREAD), 1);
+        assert_eq!(
+            result.ir().design.features[0].unstated,
+            Some(Unstated::Members)
+        );
+    }
+}
+
+#[test]
+fn another_corner_treatment_code_states_no_gap() {
+    let mut slots = with(828, Slot::Double(178.0));
+    slots.push((884, Slot::Double(0.0015)));
+    let result = decode_slots(&slots);
+    assert_eq!(option(&result, "corner_gap"), None);
+    assert_eq!(count(&result, UNREAD), 1);
+}
+
+#[test]
+fn a_missing_miter_position_slot_is_unread() {
+    let result = decode_slots(&with(460, Slot::Empty));
+    assert_eq!(option(&result, "miter_position"), None);
+    assert_eq!((count(&result, UNREAD), count(&result, ASSUMED)), (1, 2));
+}
+
+#[test]
+fn a_flange_without_a_corner_treatment_slot_assumes_none() {
+    let result = decode_slots(&with(828, Slot::Empty));
+    assert_eq!(option(&result, "corner_treatment"), None);
+    assert_eq!((count(&result, UNREAD), count(&result, ASSUMED)), (0, 3));
+    assert_eq!(result.ir().design.features[0].unstated, None);
 }

@@ -3601,7 +3601,16 @@ after the end of its function name:
 | 348 | `Double Value Object` relief type |
 | 376 | `Double Value Object` relief width |
 | 404 | `Double Value Object` relief length |
+| 460 | `Double Value Object` miter position code |
+| 488 | `Double Value Object` first miter type code |
+| 516 | `Double Value Object` second miter type code |
+| 544 | `Double Value Object` first miter side code |
+| 572 | `Double Value Object` second miter side code |
+| 656 | `Double Value Object` first miter angle |
+| 684 | `Double Value Object` second miter angle |
 | 740 | the `CLSID_JMTopologyProxy` of the further edges, or of the edge chain (§7.6) |
+| 828 | `Double Value Object` corner treatment code |
+| 884 | `Double Value Object` corner gap |
 
 The slots at offsets 180 to 292 have the order of the slots at offsets 152 to
 264 of a base contour flange (§15.5). The relief types are those of §15.3.
@@ -3614,7 +3623,34 @@ zero where the flange stores no edge.
 
 The extent kind `14` runs the flange along the full length of each edge. The
 decoder states this width when an edge is parallel to the profile normal and
-has an end on the profile plane. The codes after offset 404 are not read.
+has an end on the profile plane.
+
+The miter position code is `44` for a flange without a miter, `6` for a miter
+at both ends and `29` for a miter at the start only. The type code `77` is a
+miter normal to the thickness. The type code `76` and the side code `5` occur
+with the position `44`; the decoder does not read the type, side and angle slots
+with that position. With a miter, the side code is `1` or `2`. The two sides give the same solid
+where a miter leans outward, and the direction that each code selects is not
+established. The angle is in radians. Offsets 488,
+544 and 656 and offsets 516, 572 and 684 are two sets of the same three
+fields, and both sets are filled for a miter at one end. With a 45 degree
+miter, a free end of the wall leans outward, past the end of the edge.
+
+The corner treatment code is `175` for no treatment, `176` for an open corner
+and `177` for a closed corner. The corner gap is in metres. It is zero with the
+code `175`. With the code `176` or `177`, each wall stops the gap before a
+corner of two edges. The open and the closed corner have different solids.
+
+With the code `175` and no miter, at right angle corners, the walls on the two
+end edges of an open chain of edges stop one inside bend radius of the feature
+before the corner, with square ends. A wall between two neighbouring walls runs
+to less than 0.003 mm before each corner. In a closed chain every wall is such
+a wall. The relief type does not change a corner where two edges meet.
+
+The slot at offset 828 of a feature can name no object. The decoder assumes
+that such a flange has no corner treatment.
+
+The codes at offsets 320, 432, 600, 628, 712 and 772 are not read.
 
 A flange that stores no edge has the extent kind `13`. It runs the distance at
 offset 236 from the profile plane, and the projection side at offset 208 gives
@@ -3636,7 +3672,12 @@ circle of diameter equal to the width beyond that depth (§15.3).
 
 `sheet-metal.contour-flange-attachment-assumed` reports the assumed width, the
 assumed side and the assumed projection sides. Other extent kinds and side
-codes leave the width or the side unstated. The codes stay native options. The neutral factor is also a native
+codes leave the width or the side unstated. The codes stay native options. CADIR
+states no miter and no corner treatment for a contour flange. The miter position
+and the corner treatment code are native options. For a miter, the type codes,
+side codes and angles are native options too, and for an open or closed corner
+the gap is. A miter or a corner treatment marks the feature incomplete and
+charges `sheet-metal.contour-flange-unread`. The neutral factor is also a native
 option. A field that does not read marks the feature incomplete and charges
 `sheet-metal.contour-flange-unread`. A profile, a first edge or the distance of
 a flange without an edge that does not read leaves the feature unresolved with

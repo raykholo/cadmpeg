@@ -3,7 +3,8 @@
 //! `JMContourFlangeFunction` feature sweeps an open profile along edges of an
 //! existing sheet, or from the profile plane by a distance. It states the
 //! profile, the edges or the extent, the sheet thickness, the inside bend
-//! radius and the bend relief.
+//! radius and the bend relief. `CadIr` has no miter or corner treatment for
+//! this operation, so both stay native options and mark the feature incomplete.
 //!
 //! A feature whose profile, first edge or distance does not read stays
 //! unresolved. A
@@ -28,7 +29,7 @@ use cadmpeg_ir::design::selection::OrderedSelection;
 use cadmpeg_ir::document::CadIr;
 use cadmpeg_ir::math::Vector3;
 use cadmpeg_ir::report::loss::LossNote;
-use cadmpeg_ir::scalar::{FiniteReal, Length, NonNegativeLength};
+use cadmpeg_ir::scalar::{Angle, FiniteReal, Length, NonNegativeLength};
 use cadmpeg_ir::topology::Unstated;
 
 use super::{code_of, features_of, millimetres, option_key, positive};
@@ -62,6 +63,12 @@ const BOTH_SIDES: i64 = 3;
 const RELIEF_SQUARE: f64 = 51.0;
 const RELIEF_ROUND: f64 = 52.0;
 const RELIEF_NONE: f64 = 53.0;
+/// The miter position of a flange without a miter (§15.8).
+const MITER_NONE: i64 = 44;
+/// The corner treatments (§15.8).
+const CORNER_NONE: i64 = 175;
+const CORNER_OPEN: i64 = 176;
+const CORNER_CLOSED: i64 = 177;
 
 /// Distance of a point from the profile plane or from the profile start at
 /// which the point lies on it, in millimetres.
@@ -234,6 +241,72 @@ impl<'a> Reader<'a, '_> {
         Ok((span, code))
     }
 
+    /// The miter codes and angles, as native options.
+    fn miter(&mut self, options: &mut NativeOptions) {
+        let position = self.code(
+            slots::MITER_POSITION,
+            "miter_position",
+            "miter position",
+            options,
+        );
+        if matches!(position, None | Some(MITER_NONE)) {
+            return;
+        }
+        for (after, name, what) in [
+            (slots::MITER_TYPE_1, "miter_type_1", "first miter type"),
+            (slots::MITER_TYPE_2, "miter_type_2", "second miter type"),
+            (slots::MITER_SIDE_1, "miter_side_1", "first miter side"),
+            (slots::MITER_SIDE_2, "miter_side_2", "second miter side"),
+        ] {
+            self.code(after, name, what, options);
+        }
+        for (after, name, what) in [
+            (slots::MITER_ANGLE_1, "miter_angle_1", "first miter angle"),
+            (slots::MITER_ANGLE_2, "miter_angle_2", "second miter angle"),
+        ] {
+            let angle = self.double(after, what).and_then(Angle::new);
+            if let (Some(key), Some(angle)) = (option_key(name), angle) {
+                options.insert(key, NativeOption::Angle(Dimension::Literal(angle)));
+            }
+        }
+        self.report("CadIr has no miter for a contour flange; it stays native options");
+    }
+
+    /// The corner treatment and its gap, as native options. `false` where the
+    /// slot of the treatment names no object.
+    fn corner(&mut self, options: &mut NativeOptions) -> bool {
+        let stored = slot(self.object, self.end, slots::CORNER_TREATMENT)
+            .and_then(|id| named(self.cluster, self.types, id, "corner treatment"))
+            .is_ok();
+        if !stored {
+            return false;
+        }
+        let treatment = self.code(
+            slots::CORNER_TREATMENT,
+            "corner_treatment",
+            "corner treatment",
+            options,
+        );
+        match treatment {
+            None | Some(CORNER_NONE) => {}
+            Some(CORNER_OPEN | CORNER_CLOSED) => {
+                let gap = self.double(slots::CORNER_GAP, "corner gap");
+                if let (Some(key), Some(gap)) =
+                    (option_key("corner_gap"), gap.and_then(millimetres))
+                {
+                    options.insert(key, NativeOption::Length(Dimension::Literal(gap)));
+                }
+                self.report(
+                    "CadIr has no corner treatment for a contour flange; it stays native options",
+                );
+            }
+            Some(code) => self.report(&format!(
+                "the corner treatment {code} is not 175, 176 or 177"
+            )),
+        }
+        true
+    }
+
     fn relief(&mut self) -> Option<Relief> {
         let code = self.double(slots::RELIEF_TYPE, "relief type")?;
         let shape = if is(code, RELIEF_NONE) {
@@ -333,8 +406,8 @@ fn flange(reader: &mut Reader<'_, '_>, ir: &CadIr) -> Result<(SheetMetal, Vec<Lo
         let to_end = kind == Some(KIND_TO_END);
         if to_end && run.is_some() {
             assume(
-                "the extent kind 14 is read as the full length of each edge; the codes after \
-                 the relief length are not read",
+                "the extent kind 14 is read as the full length of each edge; the codes at \
+                 offsets 320, 432, 600, 628, 712 and 772 are not read",
             );
             width = Some(FlangeWidth::Full);
         } else if to_end {
@@ -443,6 +516,10 @@ fn flange(reader: &mut Reader<'_, '_>, ir: &CadIr) -> Result<(SheetMetal, Vec<Lo
         native_options.insert(key, NativeOption::Real(Dimension::Literal(factor)));
     }
     let relief = reader.relief();
+    reader.miter(&mut native_options);
+    if !reader.corner(&mut native_options) {
+        assume("the feature stores no corner treatment and none is assumed");
+    }
     let operation = SheetMetal {
         kind: SheetMetalKind::ContourFlange {
             profile: profile_selection(&sketch)?,

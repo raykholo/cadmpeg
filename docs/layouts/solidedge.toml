@@ -5934,7 +5934,7 @@ kind = "byte"
 parsed_by = "crates/cadmpeg-codec-solidedge/src/sheet_metal/attached_contour.rs"
 section = "15.8"
 anchor = "`JMContourFlangeFunction`"
-size = 744
+size = 888
 note = "Offsets are relative to the end of the function name."
 
 [[record.gap]]
@@ -6083,7 +6083,91 @@ anchor = "| 404 | `Double Value Object` relief length |"
 
 [[record.gap]]
 offset = 408
-size = 332
+size = 52
+note = "Other feature fields."
+
+[[record.field]]
+name = "miter_position"
+offset = 460
+type = "u32"
+source = "spec"
+anchor = "| 460 | `Double Value Object` miter position code |"
+
+[[record.gap]]
+offset = 464
+size = 24
+note = "Other feature fields."
+
+[[record.field]]
+name = "miter_type_1"
+offset = 488
+type = "u32"
+source = "spec"
+anchor = "| 488 | `Double Value Object` first miter type code |"
+
+[[record.gap]]
+offset = 492
+size = 24
+note = "Other feature fields."
+
+[[record.field]]
+name = "miter_type_2"
+offset = 516
+type = "u32"
+source = "spec"
+anchor = "| 516 | `Double Value Object` second miter type code |"
+
+[[record.gap]]
+offset = 520
+size = 24
+note = "Other feature fields."
+
+[[record.field]]
+name = "miter_side_1"
+offset = 544
+type = "u32"
+source = "spec"
+anchor = "| 544 | `Double Value Object` first miter side code |"
+
+[[record.gap]]
+offset = 548
+size = 24
+note = "Other feature fields."
+
+[[record.field]]
+name = "miter_side_2"
+offset = 572
+type = "u32"
+source = "spec"
+anchor = "| 572 | `Double Value Object` second miter side code |"
+
+[[record.gap]]
+offset = 576
+size = 80
+note = "Other feature fields."
+
+[[record.field]]
+name = "miter_angle_1"
+offset = 656
+type = "u32"
+source = "spec"
+anchor = "| 656 | `Double Value Object` first miter angle |"
+
+[[record.gap]]
+offset = 660
+size = 24
+note = "Other feature fields."
+
+[[record.field]]
+name = "miter_angle_2"
+offset = 684
+type = "u32"
+source = "spec"
+anchor = "| 684 | `Double Value Object` second miter angle |"
+
+[[record.gap]]
+offset = 688
+size = 52
 note = "Other feature fields."
 
 [[record.field]]
@@ -6092,6 +6176,30 @@ offset = 740
 type = "u32"
 source = "spec"
 anchor = "| 740 | the `CLSID_JMTopologyProxy` of the further edges (§7.6) |"
+
+[[record.gap]]
+offset = 744
+size = 84
+note = "Other feature fields."
+
+[[record.field]]
+name = "corner_treatment"
+offset = 828
+type = "u32"
+source = "spec"
+anchor = "| 828 | `Double Value Object` corner treatment code |"
+
+[[record.gap]]
+offset = 832
+size = 52
+note = "Other feature fields."
+
+[[record.field]]
+name = "corner_gap"
+offset = 884
+type = "u32"
+source = "spec"
+anchor = "| 884 | `Double Value Object` corner gap |"
 
 [[record]]
 name = "unfold_slots"
