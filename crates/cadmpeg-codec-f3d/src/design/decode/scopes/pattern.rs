@@ -440,7 +440,8 @@ fn exact_pattern_direction_frame(
         displacement_offset: u64::try_from(start.checked_add(frame::DISPLACEMENT)?).ok()?,
         selection_identity: None,
     };
-    direction.direction().is_some().then_some(direction)
+    // The caller of a circular axis checks the displacement itself.
+    (circular_axis || direction.direction().is_some()).then_some(direction)
 }
 
 /// Spelling of a rectangular-pattern payload.
