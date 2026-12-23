@@ -33,13 +33,20 @@ pub(super) fn project(source: &Source<'_>, context: &Context<'_, '_>) -> Reading
             seed_only: None,
         })
     } else {
-        let axis = features::load(context.topology, source.ordinal, source.record)?
-            .axis(source.record, "axis")?;
-        source.usage.account(&["axis"]);
         let angle = source.quantity("angle", Angle::new)?;
         features::parameter(source.record, "equalSpace")
             .map_err(|_| super::Refusal::form("equalSpace is absent"))?;
         let equal = source.flag("equalSpace")?;
+        let full_turn =
+            equal && (angle.get().abs() - std::f64::consts::TAU).abs() <= FULL_TURN_TOLERANCE_RAD;
+        let state = features::load(context.topology, source.ordinal, source.record)?;
+        let axis = if full_turn {
+            state.full_turn_axis(source.record, "axis")?
+        } else {
+            state.axis(source.record, "axis")?
+        };
+        source.usage.account(&["axis"]);
+        source.usage.ignore_false(&["skipInstances"]);
         let count = count(source, "instanceCount")?;
         let centered = source.flag("isCentered")?;
         if centered {
@@ -47,9 +54,7 @@ pub(super) fn project(source: &Source<'_>, context: &Context<'_, '_>) -> Reading
                 "centered pattern count and extent are unresolved",
             ));
         }
-        let spacing = if equal
-            && (angle.get().abs() - std::f64::consts::TAU).abs() <= FULL_TURN_TOLERANCE_RAD
-        {
+        let spacing = if full_turn {
             Spacing::Fit {
                 count: Some(bound(context.owned(source, "Count"), count)),
             }

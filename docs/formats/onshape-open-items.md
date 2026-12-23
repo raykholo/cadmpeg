@@ -315,3 +315,15 @@ state after each feature, and compare the cap distance with `depth`.
 
 Note: Without a confirming state the decoder charges
 `history.symmetric-depth-assumed` once for the feature.
+
+## ONSHAPE-045 — Sense of an axis from a circular edge
+
+Question: Which sense does a pattern or revolve take from an `axis` query that selects a circular edge?
+
+Known: The rollback state stores the curve `origin` and `normal`. A full turn of equally spaced instances is the same for both senses.
+
+Need: Pattern one asymmetric body over a partial angle about a circular edge, with `oppositeDirection` false and true. Compare the copy positions with the stored body positions and the stored `normal`.
+
+Conflict: The wrong sense places the instances of a partial turn on the other side of the seed.
+
+Note: The decoder reads the edge on a full-turn circular pattern only.

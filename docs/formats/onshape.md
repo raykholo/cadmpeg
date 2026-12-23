@@ -1306,7 +1306,13 @@ endpoint. With `equalSpace` false, `angle` is the increment between instances.
 A pattern or revolve `axis` query that selects one cylindrical face takes the
 axis of that face's cylinder: the stored surface `origin` and `axis` in the
 rollback state before the feature. A revolve that takes its axis from a face
-depends on the rollback producer of that face. A linear or circular `PART` pattern with
+depends on the rollback producer of that face. A circular pattern that turns a
+full turn (`equalSpace` true and an `angle` of 360 degrees) can also select one
+circular edge: the axis passes through the stored curve `origin` along its
+`normal`. The sense of that axis does not change the turned positions. On a
+partial turn and on a revolve, a circular edge stays unresolved
+([ONSHAPE-045](onshape-open-items.md#onshape-045--sense-of-an-axis-from-a-circular-edge)).
+A linear or circular `PART` pattern with
 `operationType` `ADD`, a stored `defaultScope` row with the value false and an
 empty `booleanScope` merges into no body, so its instances stay new bodies, as
 with `NEW`. Without a stored `defaultScope` row, the default scope applies and

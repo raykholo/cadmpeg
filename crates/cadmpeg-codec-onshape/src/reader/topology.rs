@@ -1826,6 +1826,33 @@ impl State {
         })
     }
 
+    /// The axis of a full turn about `key`. A circular edge states it: its
+    /// sense does not change the set of turned positions.
+    pub(in crate::reader) fn full_turn_axis(&self, feature: &Value, key: &str) -> Reading<Axis> {
+        let circle = self
+            .selection(feature, key, OperandKind::Edge)
+            .ok()
+            .and_then(|selection| match selection.ids.as_slice() {
+                [edge] => self.edges.get(edge)?.get("curve"),
+                _ => None,
+            })
+            .filter(|curve| curve.get("type").and_then(Value::as_str) == Some("CIRCLE"));
+        let Some(circle) = circle else {
+            return self.axis(feature, key);
+        };
+        Ok(Axis {
+            origin: vector(
+                circle.get("origin").ok_or("axis origin is missing")?,
+                1000.0,
+            )?,
+            direction: unit(vector(
+                circle.get("normal").ok_or("axis direction is missing")?,
+                1.0,
+            )?)?,
+            line: None,
+        })
+    }
+
     pub(in crate::reader) fn axis(&self, feature: &Value, key: &str) -> Reading<Axis> {
         let selection = match self.selection(feature, key, OperandKind::Edge) {
             Ok(selection) => selection,
@@ -1841,8 +1868,17 @@ impl State {
         };
         let edge = self.edges.get(edge_id).ok_or("axis edge is missing")?;
         let curve = edge.get("curve").ok_or("axis curve is missing")?;
-        if text(curve, "type")? != "LINE" {
-            return Err("a curved revolve axis is not supported yet".into());
+        match text(curve, "type")? {
+            "LINE" => {}
+            "CIRCLE" => {
+                return Err(format!(
+                    "{key} selects a circular edge, and the sense of an axis from its normal is not established (ONSHAPE-045)"
+                )
+                .into())
+            }
+            _ => {
+                return Err(format!("{key} selects a curved edge that states no straight axis").into())
+            }
         }
         Ok(Axis {
             origin: vector(curve.get("origin").ok_or("axis origin is missing")?, 1000.0)?,
