@@ -13,6 +13,7 @@ use cadmpeg_ir::design::ops::dressup::{
 use cadmpeg_ir::design::ops::shared::{Limit, Span};
 use cadmpeg_ir::design::ops::sheet_metal::{BendAllowance, SheetMetalKind};
 use cadmpeg_ir::design::options::{NativeOption, Thickness};
+use cadmpeg_ir::design::units::Quantity;
 use cadmpeg_ir::document::CadIr;
 use cadmpeg_ir::scalar::{Angle, FiniteReal, Length, NonNegativeLength, PositiveLength};
 
@@ -26,13 +27,15 @@ const RULE_RELIEF_LENGTH: u32 = 3;
 const RULE_NEUTRAL_FACTOR: u32 = 4;
 
 /// The number a dimension holds, in its canonical unit.
-trait Held: Copy {
+pub(super) trait Held: Copy {
+    const QUANTITY: Quantity;
     fn held(self) -> f64;
 }
 
 macro_rules! held {
-    ($($name:ident),+) => {
+    ($quantity:ident: $($name:ident),+) => {
         $(impl Held for $name {
+            const QUANTITY: Quantity = Quantity::$quantity;
             fn held(self) -> f64 {
                 self.get()
             }
@@ -40,22 +43,25 @@ macro_rules! held {
     };
 }
 
-held!(Angle, FiniteReal, Length, NonNegativeLength, PositiveLength);
+held!(ANGLE: Angle);
+held!(LENGTH: Length, NonNegativeLength, PositiveLength);
+held!(REAL: FiniteReal);
 
 /// A variable with its value in canonical units.
 pub(super) struct Driver<'a> {
     pub(super) id: &'a ParameterId,
+    pub(super) quantity: Quantity,
     pub(super) value: f64,
 }
 
 impl Driver<'_> {
-    /// Let the variable drive `dimension`, when its literal holds the value of
-    /// the variable or the opposite value.
-    fn drive<T: Held>(&self, dimension: &mut Dimension<T>) {
-        let Dimension::Literal(literal) = dimension else {
-            return;
+    /// Let the variable drive `dimension`, when its literal holds the quantity
+    /// and the value of the variable, or the opposite value.
+    pub(super) fn drive<T: Held>(&self, dimension: &mut Dimension<T>) {
+        let literal = match dimension {
+            Dimension::Literal(literal) if T::QUANTITY == self.quantity => literal.held(),
+            _ => return,
         };
-        let literal = literal.held();
         if agrees(literal, self.value) {
             *dimension = Dimension::Parameter(self.id.clone());
         } else if agrees(-literal, self.value) {

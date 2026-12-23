@@ -405,51 +405,6 @@ Unstated regions:
 
 - `0..8` (8 B): The object frame (§3.1).
 
-## `relation_header`
-
-Spec §3.5 · layout: byte offsets · size: 74 B
-
-Parsed by:
-- `crates/cadmpeg-codec-solidedge/src/variables.rs`
-
-| Offset | Size | Field | Type | Endian | Src | Meaning |
-| -----: | ---: | ----- | ---- | ------ | --- | ------- |
-| 70 | 4 | `signature_length` | `u32` | little | spec | The `u32` at object offset 70 is the length `m` of the signature. |
-
-Unstated regions:
-
-- `0..70` (70 B): §3.5 states no field before the signature length.
-
-## `relation_list`
-
-Spec §3.5 · layout: byte offsets · size: 10 B
-
-Parsed by:
-- `crates/cadmpeg-codec-solidedge/src/variables.rs`
-
-| Offset | Size | Field | Type | Endian | Src | Meaning |
-| -----: | ---: | ----- | ---- | ------ | --- | ------- |
-| 0 | 4 | `group` | `u32` | little | spec | \| 0 \| `u32` constant `2` \| · value `2` |
-| 4 | 2 | `lead` | `u16` | little | spec | \| 4 \| `u16` constant `0x20` \| · value `32` |
-| 6 | 4 | `operand_count` | `u32` | little | spec | \| 6 \| `u32` operand count `n` \| |
-
-## `relation_operand`
-
-Spec §3.5 · layout: byte offsets · size: 28 B
-
-Parsed by:
-- `crates/cadmpeg-codec-solidedge/src/variables.rs`
-
-| Offset | Size | Field | Type | Endian | Src | Meaning |
-| -----: | ---: | ----- | ---- | ------ | --- | ------- |
-| 0 | 4 | `lead` | `u32` | little | spec | \| 0 \| `u32` constant `0x20` \| · value `32` |
-| 4 | 4 | `role` | `u32` | little | spec | \| 4 \| `u32` role: `0x40000000` for operand 0, `0x80000000` for the others \| · value `1073741824` |
-| 8 | 4 | `object` | `u32` | little | spec | \| 8 \| `u32` identifier of the value object \| |
-
-Unstated regions:
-
-- `12..28` (16 B): The GUID of the operand, which the decoder does not read.
-
 ## `elliptical_arc_2d`
 
 Spec §5.2 · layout: byte offsets · size: 67 B

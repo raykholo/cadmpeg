@@ -337,66 +337,18 @@ deduction and `20` bend allowance.
 The decoder states each named value as a design parameter. The feature that the
 first step names owns the parameter. A value of step kind 7 or of member code
 607 or 608 is a result of the geometry and is stated as driven. Where the path is
-one feature and one member, the operand of the feature that holds the same value
-refers to the parameter; a sheet-metal document variable does the same for the
-rule and for the walls of its thickness. An entry whose value object does not
-read adds `design.variable-unread`, and a table that does not read adds
+one feature and one member of code 3, 6, 12, 14, 34, 39, 40, 246 or 247, the
+operand of the feature that holds the same quantity and value refers to the
+parameter. Code 40 does so only as a distance. A sheet-metal document variable
+does the same for the rule and for the walls of its thickness. An entry whose
+value object does not read adds `design.variable-unread`, and a table that does not read adds
 `design.variable-table-unread`. A value of an unlisted unit type or an unlisted
 member code is stated as the stored number without a quantity and adds
 `design.variable-unit-unread`.
 
-### 3.5 Relations between values
-
 An `Assoc subsystem Standard Relation implementation` object sets one value from
-others with a formula. A user variable, a feature dimension and a sketch
-dimension that follow a formula are each operand 0 of such an object. The
-object holds a signature of its operands.
-The `u32` at object offset 70 is the length `m` of the signature.
-It is the ASCII text `%>i`, one `%<i` for each input and a zero byte.
-The signature follows at offset 74, and then the operand list:
-
-| List offset | Field |
-| ---: | --- |
-| 0 | `u32` constant `2` |
-| 4 | `u16` constant `0x20` |
-| 6 | `u32` operand count `n` |
-
-The `n` operands follow the list, 28 bytes each:
-
-| Operand offset | Field |
-| ---: | --- |
-| 0 | `u32` constant `0x20` |
-| 4 | `u32` role: `0x40000000` for operand 0, `0x80000000` for the others |
-| 8 | `u32` identifier of the value object |
-| 12 | 16-byte GUID |
-
-A `u32` length in UTF-16 code units, which counts a final zero unit, and the
-formula text follow the last operand. The text ends at the object end. Operand 0
-takes the result. The text is `0E`, an optional `=` and an expression in which
-`$k` is operand `k`. `0E$1` copies the value of operand 1.
-
-A formula does not count in the stored units. An angle counts in degrees,
-although the value object stores radians. `sin` takes radians. So
-`$1 * sin($2)` with an angle of 30 degrees as `$2` gives `$1` times the sine of
-30 radians, which is negative, and a formula for the sine of the angle is
-`$1 * sin($2 * 3.14159265358979 / 180)`. The name of a function has no case.
-
-The decoder reads numbers, `$k`, parentheses, the sign `-`, the operators `+`,
-`-`, `*` and `/`, and the functions `sin`, `cos` and `tan`. The expression that
-it states gives the value of the formula in the neutral units: the argument of a
-function that holds an angle is that angle divided by one degree, times one
-radian, and a number is times one radian. `cos` and `tan` are read with the
-convention of `sin`. A number that is added to a quantity, or subtracted from
-one, is in degrees for an angle. For a length it is in millimetres or in inches,
-and the decoder takes the unit with which the formula gives the stored value. A
-formula is stated only where it gives the stored value of operand 0. Any other
-formula stays source text beside the stored value and adds
-`design.variable-formula-unread`. The same loss names the relations that do not
-read and those that set a value without a name.
-
-A sketch dimension that follows a formula is a parameter with that formula. The
-decoder states no dimensional constraint for the sketch, so the parameter does
-not move the sketch geometry.
+others with a formula. The decoder does not read it. The variables keep their
+stored values, and `design.variable-formula-unread` gives the relation count.
 
 ## 4. Feature order
 
@@ -1356,10 +1308,6 @@ the 459-byte and 466-byte layouts and 144 in the 455-byte layout.
 Older layouts hold the same fields at an earlier offset: `p` is 128 in the
 434-byte layout, 124 in the 423-byte layout, and 116 in the 395-byte and
 402-byte layouts.
-
-A driving dimension of a sketch stores `0` at `p` + 50. The decoder reads such a
-value in the 466-byte layout, and only for a dimension that the name table
-(§3.4) names.
 
 The 325-byte dimension form stores marker `1` at offset 92, target `T`
 at 96, repeated target `T` at 138, and the `f64` value at 142.

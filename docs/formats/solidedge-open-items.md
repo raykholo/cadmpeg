@@ -535,21 +535,18 @@ surfaces in place of all their faces, and one whose intersection has two
 separate runs. Sweep a protrusion along one run and along part of a run.
 Compare the slots, the proxy records and the construction bodies.
 
-### DR-4391. Variable formulas and unit types
+### DR-4391. Variable formulas and dimension units
 
-**Question.** Where does a `CLSID_JDim` store whether it is a length or an angle?
-In which unit does a number in a formula count for a length? Which other
-functions does a formula have, and how does a relation store a link to a value of
-another document?
+**Question.** How does an `Assoc subsystem Standard Relation implementation`
+object store its operands and its formula? Where does a `CLSID_JDim` store whether
+it is a length or an angle?
 
-**Known.** §3.5 states the relation record, the formula text, the degrees of an
-angle and the radians of `sin`. Relations with one and two inputs, and with a
-feature dimension or a sketch dimension as the result, are confirmed. §3.4
-states the unit types and the member codes that select the quantity of a
-dimension. §7.1 states the sketch dimension of the 466-byte layout.
+**Known.** §3.4 states the variable names, the unit types of the stored numbers
+and the member codes that select the quantity of a dimension. The operands of a
+relation are identifiers of value objects, and the formula is UTF-16 text.
 
-**Need.** In a millimetre part and in an inch part, save a variable that is
-another variable plus a plain number. Save formulas with `cos`, `tan`, a square
-root, a power and a link to a variable of another part. Save one named angular
-and one named linear dimension in a sketch, and compare the two objects. Save a
-named sketch dimension in an older version.
+**Need.** Save a part with three user variables of one unit type. Save copies in
+which the third is a copy of the first, the sum of the others, a trigonometric
+function of an angle, and a copy of a variable of another part. Compare the
+relation objects. Save one named angular and one named linear dimension in a
+profile, and compare the two objects.
