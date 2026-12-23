@@ -2269,7 +2269,7 @@ fn emit_offset_support(
                 format,
                 ProceduralSurfaceId,
                 "procedural_surface",
-                brep_key!(i, ":support")
+                brep_key!(i, ":support:construction")
             );
             helix_support_geometry(out, support_id, construction_id, construction)
         }
@@ -4172,7 +4172,12 @@ fn emit_support_slot(
         SupportSlot::Absent | SupportSlot::DeclaredOnly => return None,
         SupportSlot::Surface(geometry) => geometry,
         SupportSlot::HelixLine(construction) => {
-            let construction_id = brep_id!(format, ProceduralSurfaceId, "procedural_curve", key);
+            let construction_id = brep_id!(
+                format,
+                ProceduralSurfaceId,
+                "procedural_curve",
+                brep_key!(key, ":construction")
+            );
             helix_support_geometry(out, &id, construction_id, construction)
         }
     };

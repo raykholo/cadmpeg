@@ -1716,6 +1716,15 @@ fn generated_revision_offset_over_an_uncached_helix_surface_round_trips() {
     let (distance, helix) = offset_over_helix(decoded.ir());
     assert!((distance - 0.2).abs() < 1e-12);
     assert_eq!(helix.angle_range().get(), [-0.5, 0.5]);
+    let validation = cadmpeg_ir::validate_neutral(decoded.ir()).unwrap();
+    assert!(
+        !validation.findings.iter().any(|finding| finding
+            .entity
+            .as_deref()
+            .is_some_and(|entity| entity.contains(":support"))),
+        "{:#?}",
+        validation.findings
+    );
 
     let (mut source_less, _, _) = decoded.into_parts();
     source_less.source = None;
