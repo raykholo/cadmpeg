@@ -4675,6 +4675,17 @@ candidate. Current operation semantics require independently owned
 current-model records and exact identity joins. Missing evidence leaves the
 operation unresolved.
 
+An `MdlStatus` audit record that creates or deletes a feature is
+`e3 <action> e2 03 <feature-type> <feature-id> f6`. The action, type, and
+identifier are compact integers, and the type can be `f6`. Action `0x14b8`
+creates the feature and action `0x14b7` deletes it. The `MdlStatus` operation
+names of a deleted feature remain stored. A feature is deleted when its last
+creation or deletion record in byte order deletes it and no `srf_array` row,
+`crv_array` row, `parent_feats` entry, feature row, datum plane, or owned
+feature definition names it. A deleted feature is not part of the model: it has
+no operation, and it does not start the body that a later sweep joins. Any of
+those current-model records keeps the feature.
+
 `MdlRefInfo` feature-reference entries encode
 `f7 0x71 <own-ref-id> <reference-type> <feature-id> <name> 00 <own-ref-id> <own-ref-id>`.
 The three identifiers before the name and the two closing identifiers are
