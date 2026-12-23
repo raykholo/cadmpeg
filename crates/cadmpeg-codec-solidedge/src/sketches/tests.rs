@@ -12,8 +12,8 @@ use cadmpeg_ir::math::{Point2, Vector3};
 use cadmpeg_ir::units::FinitePoint2;
 
 use crate::test_support::{
-    profile_body, profile_group, sketch_document, sketch_document_with_classes, Member2d,
-    ProfileFrame, SKETCH_CLASSES,
+    profile_2d_body, profile_body, profile_group, sketch_document, sketch_document_with_classes,
+    Member2d, ProfileFrame, SKETCH_CLASSES,
 };
 use crate::SolidEdgeCodec;
 
@@ -761,4 +761,113 @@ fn an_arc_runs_in_its_stored_direction() {
             assumed
         );
     }
+}
+
+/// The decoded profile whose member tables are `first` and `second`. The
+/// objects of `members` have the identifiers 200 and up.
+fn with_tables(members: &[Member2d], first: &[u32], second: &[u32]) -> DecodeResult {
+    with_marked_tables(members, first, second, 1)
+}
+
+fn with_marked_tables(
+    members: &[Member2d],
+    first: &[u32],
+    second: &[u32],
+    marker: u8,
+) -> DecodeResult {
+    let mut group = profile_group(SET, &XY, 1, 200, members);
+    let list = group
+        .iter_mut()
+        .find(|object| object.id == SET + 2)
+        .unwrap();
+    list.body = profile_2d_body(first);
+    list.body.push(marker);
+    // {44F66D50-4DD1-11CE-BF4E-08003601C72A}
+    list.body
+        .extend_from_slice(b"\x50\x6d\xf6\x44\xd1\x4d\xce\x11\xbf\x4e\x08\x00\x36\x01\xc7\x2a");
+    list.body.extend(profile_2d_body(second));
+    decode(sketch_document(EXTRUDE, 72, SET + 1, vec![group]))
+}
+
+/// Two sides of a triangle, its third side, and a deleted object: the
+/// identifiers 200 to 203.
+const TRIANGLE: [Member2d; 4] = [
+    Member2d::Line([0.0, 0.0, 0.01, 0.0]),
+    Member2d::Line([0.01, 0.0, 0.0, 0.01]),
+    Member2d::Line([0.0, 0.01, 0.0, 0.0]),
+    Member2d::Deleted,
+];
+const CURRENT: &str = "sketch.current-member-assumed";
+
+#[test]
+fn the_second_table_names_the_curve_of_an_entry_without_a_profile_item() {
+    // A deleted object, an identifier of no object, and the profile set.
+    for stale in [203, 999, SET] {
+        let result = with_tables(&TRIANGLE, &[200, stale, 202], &[200, 201, 202]);
+        assert_eq!(curves(&result).len(), 3);
+        assert_eq!(messages(&result, CURRENT).len(), 1);
+        for code in ["sketch.unread", "sketch.deleted-member-assumed"] {
+            assert!(messages(&result, code).is_empty());
+        }
+    }
+}
+
+#[test]
+fn an_arc_of_the_second_table_is_stated() {
+    let members = [
+        Member2d::Line([0.0, 0.0, 0.01, 0.0]),
+        Member2d::Arc([0.0, 0.0, 0.01, 0.0, FRAC_PI_2]),
+        Member2d::Line([0.0, 0.01, 0.0, 0.0]),
+    ];
+    let result = with_tables(&members, &[200, 999, 202], &[200, 201, 202]);
+    assert!(curves(&result)
+        .iter()
+        .any(|curve| matches!(curve, PlanarCurve::Arc { .. })));
+}
+
+#[test]
+fn a_null_entry_states_only_a_line_that_closes_the_profile() {
+    let closing = with_tables(&TRIANGLE, &[200, 201, u32::MAX], &[200, 201, 202]);
+    assert_eq!(curves(&closing).len(), 3);
+    assert_eq!(messages(&closing, CURRENT).len(), 1);
+
+    let mut apart = TRIANGLE;
+    apart[2] = Member2d::Line([-0.01, 0.01, -0.01, 0.0]);
+    let result = with_tables(&apart, &[200, 201, u32::MAX], &[200, 201, 202]);
+    assert_eq!(curves(&result).len(), 2);
+    assert!(messages(&result, CURRENT).is_empty());
+}
+
+#[test]
+fn an_assumed_empty_entry_does_not_take_the_curve_of_the_second_table() {
+    let result = with_tables(&TRIANGLE, &[200, 201, 0xFFFF_FFFD], &[200, 201, 202]);
+    assert_eq!(curves(&result).len(), 2);
+    assert!(messages(&result, CURRENT).is_empty());
+    assert_eq!(messages(&result, "sketch.empty-member-assumed").len(), 1);
+}
+
+#[test]
+fn a_held_curve_keeps_its_first_identifier() {
+    let mut members = TRIANGLE;
+    members[3] = members[2];
+    let result = with_tables(&members, &[200, 201, 202], &[200, 201, 203]);
+    assert_eq!(curves(&result).len(), 3);
+    assert!(messages(&result, CURRENT).is_empty());
+}
+
+#[test]
+fn a_second_table_that_does_not_pair_supplies_no_curve() {
+    let first = [200, 202, 203];
+    for (second, marker) in [
+        (&[200, 202, 201][..], 0),
+        (&[200, 202, 201, 201][..], 1),
+        (&[202, 200, 201][..], 1),
+    ] {
+        let result = with_marked_tables(&TRIANGLE, &first, second, marker);
+        assert_eq!(curves(&result).len(), 2);
+        assert!(messages(&result, CURRENT).is_empty());
+        assert_eq!(messages(&result, "sketch.deleted-member-assumed").len(), 1);
+    }
+    let shorter = with_tables(&TRIANGLE, &[200, 203, 202], &[200, 201]);
+    assert_eq!(curves(&shorter).len(), 3);
 }
