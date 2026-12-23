@@ -143,6 +143,13 @@ pub(in crate::reader::design) fn outside(external: &External) -> Mapping<Ordered
     selection(vec![picked])
 }
 
+/// The stored body edge `sample`, named by its Onshape id.
+pub(in crate::reader::design) fn body_edge(sample: &EdgeSample) -> Mapping<OrderedSelection> {
+    let mut picked = native(&sample.edge, None)?;
+    picked.witness = Some(witness(sample));
+    selection(vec![picked])
+}
+
 /// The remark of a query list whose ids are not all read.
 pub(super) const UNREADABLE: &str = "contains a query with no readable deterministic ids";
 

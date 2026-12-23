@@ -374,6 +374,18 @@ Conflict: A cap edge query must also select the start or the end cap. No settled
 
 Note: The decoder reads the two-curve `SWEPT_EDGE` form where exactly one edge matches and charges `history.swept-edge-assumed`. Each other form refuses and the loss names it.
 
+## ONSHAPE-049 — Region boundary on the edges of the sketched face
+
+Question: How does a region query name a region that edges of the sketched face close, and which face edges does the sketch take?
+
+Known: A sketch stores `disableImprinting`. A region query can list one untrimmed sketch edge that closes no loop with the other sketch curves. The rollback state before the sketch stores the loops of the sketched face with a carrier for each edge. No stored field links the query to those edges.
+
+Need: On one rectangular face, save a sketch with one line across the face, and extrude the region on each side, with `disableImprinting` false and true. Compare the query text and the final body with the stored face loops. Repeat with a face that has a hole in the selected region, and with a sketch loop that crosses the face boundary.
+
+Conflict: Without the face edges the query names no closed region. When the face edges divide a region that the sketch curves close, the query can name the whole region or a part of it.
+
+Note: The decoder uses the face edges when `disableImprinting` is `false` or absent and the sketch curves leave the region open, and charges `sketch.region-face-edge-assumed`. A region that the face edges divide keeps the feature native.
+
 ## ONSHAPE-4408 — Hem fold placement for the outer alignment
 
 Question: Where does the fold of a `sheetMetalHem` with `hemAlignment` `OUTER` lie relative to the selected edge?

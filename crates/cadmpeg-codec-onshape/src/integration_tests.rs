@@ -30,6 +30,7 @@ mod pipeline;
 mod plane_frames;
 mod projection;
 mod region_arrangement;
+mod region_closing;
 mod region_construction;
 mod regions;
 mod rereview;

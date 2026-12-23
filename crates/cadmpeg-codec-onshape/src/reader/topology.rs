@@ -1418,7 +1418,7 @@ fn intersection_sample(edge: &Value, faces: &BTreeMap<String, Value>) -> Option<
     Some(result)
 }
 
-fn sample(edge: &Value) -> Mapping<EdgeSample> {
+pub(in crate::reader) fn sample(edge: &Value) -> Mapping<EdgeSample> {
     let curve = edge
         .get("curve")
         .ok_or("the input edge has no analytic curve")?;
@@ -1918,6 +1918,30 @@ impl State {
     }
 
     /// The stored orientation of the face: `false` reverses its surface normal.
+    /// The stored edges of the loops of `face_id`, each once.
+    pub(in crate::reader) fn face_edges(&self, face_id: &str) -> Mapping<Vec<Value>> {
+        let face = self
+            .faces
+            .get(face_id)
+            .ok_or("the sketched face is missing from its input state")?;
+        let mut seen = BTreeSet::new();
+        let mut edges = Vec::new();
+        for lp in rows(face, "loops")? {
+            for coedge in rows(lp, "coedges")? {
+                let id = text(coedge, "edgeId")?;
+                if seen.insert(id) {
+                    edges.push(
+                        self.edges
+                            .get(id)
+                            .ok_or("a face loop refers to a missing input edge")?
+                            .clone(),
+                    );
+                }
+            }
+        }
+        Ok(edges)
+    }
+
     pub(crate) fn face_sense(&self, face_id: &str) -> Option<bool> {
         self.faces.get(face_id)?.get("orientation")?.as_bool()
     }
