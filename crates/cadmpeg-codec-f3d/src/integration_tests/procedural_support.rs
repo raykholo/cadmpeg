@@ -217,7 +217,7 @@ fn helix_support_writes_source_less() {
 }
 
 #[test]
-fn source_less_circular_helix_support_without_a_settled_chart_is_refused() {
+fn source_less_circular_helix_support_without_a_settled_chart_is_reduced() {
     let mut source_less = source_less(HelixProfile::Circle(CircularHelix::SETTLED), 0);
     let construction = *helix_support(&source_less, 0);
     let HelixSurfaceProfile::Circle(circle) = construction.profile() else {
@@ -239,14 +239,13 @@ fn source_less_circular_helix_support_without_a_settled_chart_is_refused() {
             }
         });
     }
-    let mut encoded = Vec::new();
-    let refusal = F3dCodec
-        .plan(EncodeInput::new(&source_less, None))
-        .and_then(|plan| plan.write_to(&mut encoded))
-        .expect_err("a support without a settled chart has no native form");
-    assert!(
-        refusal.to_string().contains("no solved geometry"),
-        "{refusal}"
+    crate::test_support::assert_written_with_loss(
+        &source_less,
+        None,
+        &crate::loss::F3dLossCode::WriterProceduralReduced
+            .kind()
+            .to_string(),
+        "no solved geometry",
     );
 }
 
