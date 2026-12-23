@@ -2924,7 +2924,7 @@ base style.
 - The decoder assumes that `PartStyle` is the style of each design body without a
   style of its own, and that `ConstructionStyle` is the style of each construction
   body without one. Each body of a construction partition (§10) is a construction
-  body. The two uses charge `appearance.part-style-assumed` (DR-NEW-A).
+  body. The two uses charge `appearance.part-style-assumed` (DR-4530).
 - A style word that names no surface style with a material charges
   `appearance.style-unresolved`.
 - `appearance.body-style-unread` states that no body record reads in the form with

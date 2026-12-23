@@ -471,7 +471,7 @@ fields. Use separate views with repeated geometry to compare ownership routes.
 
 **Need.** Save a part with one design body and one construction body, then save copies changing only the body's display name and only the colour of one face. Compare `PartsLiteData` and attribute streams to isolate the display-name field and the colour encoding of the face. Save an assembly with a style on one occurrence. In a document that writes the older body entry, save one copy with a design body hidden and one copy with a body renamed.
 
-### DR-NEW-A. Base style of a body without its own style
+### DR-4530. Base style of a body without its own style
 
 **Question.** Does a body whose record states the style word `0` have the base style of its role?
 
