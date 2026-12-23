@@ -213,10 +213,10 @@ fn dimension_identity_includes_its_feature_definition() {
     );
     assert_eq!(
         feature_dimension_parameter_layout(&[
-            (sketch_917.clone(), 3),
-            (sketch_1104.clone(), 3),
-            (sketch_1104.clone(), 4),
-            (sketch_1200, 3),
+            (917, sketch_917.clone(), 3),
+            (1104, sketch_1104.clone(), 3),
+            (1104, sketch_1104.clone(), 4),
+            (1200, sketch_1200, 3),
         ])
         .map(std::iter::Iterator::collect::<Vec<_>>),
         Some(vec![
@@ -227,11 +227,28 @@ fn dimension_identity_includes_its_feature_definition() {
         ])
     );
     assert_eq!(
-        feature_dimension_parameter_layout(&[(sketch_917.clone(), 3), (sketch_917.clone(), 3)])
-            .map(std::iter::Iterator::collect::<Vec<_>>),
+        feature_dimension_parameter_layout(&[
+            (917, sketch_917.clone(), 3),
+            (917, sketch_917.clone(), 3),
+        ])
+        .map(std::iter::Iterator::collect::<Vec<_>>),
         Some(vec![
             (0, "d917_3_1".to_string(), Some(0)),
             (1, "d917_3_2".to_string(), Some(1)),
+        ])
+    );
+    // Two sections of one feature each number their dimensions from zero.
+    assert_eq!(
+        feature_dimension_parameter_layout(&[
+            (115, sketch_917.clone(), 0),
+            (115, sketch_1104.clone(), 0),
+            (115, sketch_1104.clone(), 1),
+        ])
+        .map(std::iter::Iterator::collect::<Vec<_>>),
+        Some(vec![
+            (0, "d917_0".to_string(), None),
+            (0, "d1104_0".to_string(), None),
+            (1, "d1".to_string(), None),
         ])
     );
     assert_ne!(
