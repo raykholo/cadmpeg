@@ -48,6 +48,62 @@ fn property_set_walks_every_value_type() {
 }
 
 #[test]
+fn a_type_5_record_has_an_eight_byte_value() {
+    // §2.1: the words 4 and 0 are the value, and the next record starts
+    // after them.
+    let bytes = property_set(
+        2,
+        &[
+            ("DefaultDistancePrimary", RecordValue::Word(2, 61)),
+            ("Custom", RecordValue::Words(5, [4, 0])),
+            ("DefaultAnglePrimary", RecordValue::Word(2, 357)),
+        ],
+    );
+    let found = sets(&bytes);
+    assert_eq!(found.len(), 1);
+    assert_eq!(found[0].properties[1].value, Value::Unread);
+    let mut losses = Vec::new();
+    let system = unit_system(&found, &mut losses).expect("valid property set");
+    assert_eq!(
+        (system.length, system.angle),
+        (UnitSymbol::Mm, Some(UnitSymbol::Deg))
+    );
+    assert!(losses.is_empty());
+}
+
+#[test]
+fn a_type_5_record_with_another_value_yields_no_set() {
+    for words in [[0, 0], [4, 1], [6, 0], [8, 0]] {
+        let bytes = property_set(
+            2,
+            &[
+                ("DefaultDistancePrimary", RecordValue::Word(2, 61)),
+                ("Custom", RecordValue::Words(5, words)),
+            ],
+        );
+        let found = sets(&bytes);
+        assert!(found.is_empty());
+        let mut losses = Vec::new();
+        assert!(unit_system(&found, &mut losses).is_none());
+        assert_eq!(losses.len(), 1);
+        assert_eq!(losses[0].code.local_code(), "units.unread");
+    }
+}
+
+#[test]
+fn a_type_5_record_that_ends_early_yields_no_set() {
+    let bytes = property_set(
+        2,
+        &[
+            ("DefaultDistancePrimary", RecordValue::Word(2, 61)),
+            ("Custom", RecordValue::Words(5, [4, 0])),
+        ],
+    );
+    assert_eq!(sets(&bytes).len(), 1);
+    assert!(sets(&bytes[..bytes.len() - 1]).is_empty());
+}
+
+#[test]
 fn length_and_angle_codes_select_the_unit_system() {
     let lengths = [
         (59, UnitSymbol::M),

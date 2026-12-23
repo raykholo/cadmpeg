@@ -79,7 +79,11 @@ width:
 | 1 | `u32` |
 | 2 | `u32` |
 | 4 | IEEE 754 binary64 |
+| 5 | two `u32` words, `4` and `0` |
 | 6 | `u32`, `0` or `1` |
+
+The meaning of a type-5 value, and any other type-5 value, are open in
+[DR-4591](solidedge-open-items.md#dr-4591-value-of-a-type-5-property-record).
 
 The next record starts immediately after the value. The set ends after its
 `N`th record. The stream contains other object data between and after the

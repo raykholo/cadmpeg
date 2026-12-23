@@ -21,6 +21,9 @@ const MIN_RECORD_LEN: usize = 24;
 // resource-cap: MAX_NAME_BYTES = 1
 const MAX_NAME_BYTES: usize = 512;
 
+/// The one known value of a type-5 record: the `u32` words `4` and `0`.
+const UNREAD_VALUE: u64 = 4;
+
 /// The record naming the document length unit.
 const LENGTH_PROPERTY: &str = "DefaultDistancePrimary";
 /// The record naming the document angle unit.
@@ -35,6 +38,8 @@ pub(crate) enum Value {
     Word(u32),
     /// Type 4: a little-endian IEEE 754 binary64.
     Real(f64),
+    /// Type 5: the words `4` and `0`, whose meaning is open.
+    Unread,
 }
 
 /// One named property record.
@@ -58,7 +63,7 @@ impl PropertySet {
             .find(|property| property.name == name)
             .and_then(|property| match property.value {
                 Value::Word(word) => Some(word),
-                Value::Real(_) => None,
+                Value::Real(_) | Value::Unread => None,
             })
     }
 }
@@ -135,6 +140,7 @@ fn record(ctx: &DecodeContext<'_>, bytes: &[u8], at: usize) -> Option<(Property,
     let (value, width) = match kind {
         1 | 2 | 6 => (Value::Word(View::u32_le_at(bytes, value_at)?), 4),
         4 => (Value::Real(View::f64_le_at(bytes, value_at)?), 8),
+        5 if View::u64_le_at(bytes, value_at)? == UNREAD_VALUE => (Value::Unread, 8),
         _ => return None,
     };
     Some((Property { name, value }, value_at + width))

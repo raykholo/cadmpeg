@@ -555,3 +555,20 @@ with a draft angle. Save an intersection curve between selected faces of two
 surfaces in place of all their faces, and one whose intersection has two
 separate runs. Sweep a protrusion along one run and along part of a run.
 Compare the slots, the proxy records and the construction bodies.
+
+### DR-4591. Value of a type-5 property record
+
+**Question.** What does the value of a type-5 record in a property set state? Is
+its first word the byte count of the data that follows it?
+
+**Known.** The value has eight bytes: the `u32` words `4` and `0` (section 2.1 of
+[solidedge.md](solidedge.md)). The end of the set and the start of the next
+object settle this width. The value agrees with a byte count of `4` and an empty
+UTF-16LE text filled with NUL, and also with two separate words. The decoder
+reads the records around it and does not use the value. A set with another
+type-5 value is not read. If it is the set with index `2`, the decoder charges
+`units.unread`.
+
+**Need.** Save a document whose property set has a type-5 record with a value
+that is not empty, and a copy with a longer value. Compare the first word with
+the number of bytes before the next record.

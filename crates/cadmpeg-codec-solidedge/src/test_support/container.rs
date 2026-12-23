@@ -90,6 +90,7 @@ pub(crate) fn with_cluster(cluster: &[u8]) -> Vec<u8> {
 /// One property record value.
 pub(crate) enum RecordValue {
     Word(u32, u32),
+    Words(u32, [u32; 2]),
     Real(f64),
 }
 
@@ -120,6 +121,12 @@ pub(crate) fn property_set_of_form(
             RecordValue::Word(kind, word) => {
                 out.extend_from_slice(&kind.to_le_bytes());
                 out.extend_from_slice(&word.to_le_bytes());
+            }
+            RecordValue::Words(kind, words) => {
+                out.extend_from_slice(&kind.to_le_bytes());
+                for word in words {
+                    out.extend_from_slice(&word.to_le_bytes());
+                }
             }
             RecordValue::Real(real) => {
                 out.extend_from_slice(&4_u32.to_le_bytes());
