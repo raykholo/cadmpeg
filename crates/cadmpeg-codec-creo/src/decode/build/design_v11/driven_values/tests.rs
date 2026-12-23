@@ -3,7 +3,7 @@ use cadmpeg_ir::design::feature::Feature;
 use cadmpeg_ir::design::ids::FeatureId;
 use cadmpeg_ir::design::parameter::{DesignParameter, ParameterDefinition};
 use cadmpeg_ir::ids::ProductDefinitionId;
-use cadmpeg_ir::scalar::{FiniteReal, PositiveAngle, PositiveLength};
+use cadmpeg_ir::scalar::{FiniteReal, InteriorAngle, PositiveAngle, PositiveLength};
 use std::collections::BTreeMap;
 
 use super::super::names::Names;
@@ -65,6 +65,7 @@ fn chamfer() -> Operation {
         edges: Edges::Unread,
         distance: PositiveLength::new(2.0),
         distance_from_dimension: true,
+        pair: None,
     })
 }
 
@@ -94,12 +95,28 @@ fn bound(
     value: f64,
     angle_selected: bool,
 ) -> Feature {
+    let elements = elements
+        .iter()
+        .map(|element| (*element, value))
+        .collect::<Vec<_>>();
+    bound_with(operation, None, &elements, angle_selected)
+}
+
+/// The feature of `operation`, with `size` in place of the size of a chamfer,
+/// after `apply`, with a parameter for each of `elements` of the value beside
+/// it.
+fn bound_with(
+    operation: Operation,
+    size: Option<ChamferSize>,
+    elements: &[(ModelDimension, f64)],
+    angle_selected: bool,
+) -> Feature {
     let mut scan = crate::test_support::empty_container_scan();
     let mut ir = CadIr::empty();
     let mut relations = ModelRelations::default();
-    for (slot, element) in (5..).zip(elements) {
+    for (slot, (element, value)) in (5..).zip(elements) {
         relations.model_dimensions.push((slot, *element));
-        ir.design.parameters.push(parameter(slot, value));
+        ir.design.parameters.push(parameter(slot, *value));
     }
     scan.features.relations = Some(relations);
     if angle_selected {
@@ -116,8 +133,11 @@ fn bound(
     );
     let owners = Owners::new(&scan, &[&record], &[]).expect("owners");
     let names = Names::new(&scan, [&record.id]);
-    let projected =
+    let mut projected =
         operations::operation(&record, &Stated::new(&[], &owners, &names)).expect("operation");
+    if let (Some(size), FeatureOperation::Chamfer(chamfer)) = (size, &mut projected.operation) {
+        chamfer.sets[0].size = Some(size);
+    }
     ir.design.features.push(super::super::feature(
         record.id.clone(),
         projected.operation,
@@ -230,4 +250,53 @@ fn an_angle_binds_only_where_the_rows_select_it() {
     let turn = 360.0_f64.to_radians();
     let feature = bound(revolve(), &[element(21, 360.0)], turn, false);
     assert_eq!(binding(&feature), None);
+}
+
+/// The size of the one set of a chamfer.
+fn chamfer_size(feature: &Feature) -> &ChamferSize {
+    let FeatureOperation::Chamfer(chamfer) = &feature.definition.operation else {
+        panic!("chamfer");
+    };
+    chamfer.sets[0].size.as_ref().expect("size")
+}
+
+fn length(value: f64) -> Option<Dimension<PositiveLength>> {
+    PositiveLength::new(value).map(Dimension::Literal)
+}
+
+#[test]
+fn the_two_values_of_a_chamfer_bind_their_elements_in_order() {
+    let turn = 30.0_f64.to_radians();
+    let distances = ChamferSize::Distances {
+        first: length(1.0),
+        second: length(2.0),
+    };
+    let elements = [(element(9, 1.0), 1.0), (element(9, 2.0), 2.0)];
+    let feature = bound_with(chamfer(), Some(distances.clone()), &elements, false);
+    assert_eq!(
+        chamfer_size(&feature),
+        &ChamferSize::Distances {
+            first: Some(Dimension::Parameter(id(5))),
+            second: Some(Dimension::Parameter(id(6))),
+        }
+    );
+
+    let angled = ChamferSize::DistanceAngle {
+        distance: length(2.0),
+        angle: InteriorAngle::new(turn).map(Dimension::Literal),
+    };
+    let elements = [(element(9, 2.0), 2.0), (element(21, 30.0), turn)];
+    let feature = bound_with(chamfer(), Some(angled), &elements, false);
+    assert_eq!(
+        chamfer_size(&feature),
+        &ChamferSize::DistanceAngle {
+            distance: Some(Dimension::Parameter(id(5))),
+            angle: Some(Dimension::Parameter(id(6))),
+        }
+    );
+
+    // The smaller measured setback is not the first element.
+    let elements = [(element(9, 2.0), 2.0), (element(9, 1.0), 1.0)];
+    let feature = bound_with(chamfer(), Some(distances.clone()), &elements, false);
+    assert_eq!(chamfer_size(&feature), &distances);
 }

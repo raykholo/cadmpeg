@@ -273,6 +273,18 @@ pub(super) struct Chamfer {
     /// The distance is the feature's only dimension row, not a generated
     /// surface measurement.
     pub(super) distance_from_dimension: bool,
+    /// The two values that the dimension rows of the feature store.
+    pub(super) pair: Option<ChamferPair>,
+}
+
+/// The two stored values of a chamfer, in the order of their dimension rows.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub(super) enum ChamferPair {
+    Distances([PositiveLength; 2]),
+    DistanceAngle {
+        distance: PositiveLength,
+        angle: InteriorAngle,
+    },
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -528,10 +540,6 @@ impl Operation {
                 radius: Some(length),
                 ..
             })
-            | Self::Chamfer(Chamfer {
-                distance: Some(length),
-                ..
-            })
             | Self::Shell {
                 thickness: Some(length),
                 ..
@@ -540,6 +548,18 @@ impl Operation {
                 offset: Some((length, _)),
                 ..
             }) => scale_positive_length(length, scale)?,
+            Self::Chamfer(chamfer) => {
+                let pair: &mut [PositiveLength] = match &mut chamfer.pair {
+                    None => &mut [],
+                    Some(ChamferPair::Distances(distances)) => distances,
+                    Some(ChamferPair::DistanceAngle { distance, .. }) => {
+                        std::slice::from_mut(distance)
+                    }
+                };
+                for length in chamfer.distance.iter_mut().chain(pair) {
+                    scale_positive_length(length, scale)?;
+                }
+            }
             Self::Helix(helix) => match &mut helix.axis {
                 HelixAxis::Placed {
                     origin,
@@ -563,7 +583,6 @@ impl Operation {
             | Self::CoordinateSystem(None)
             | Self::StoredGeometry
             | Self::Round(_)
-            | Self::Chamfer(_)
             | Self::Draft { .. }
             | Self::Thicken(_)
             | Self::Shell { .. }
