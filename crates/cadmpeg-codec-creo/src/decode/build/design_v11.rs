@@ -77,6 +77,7 @@ pub(super) fn project(
     sketches::project(ctx, carriers.sections(), &timeline, &owners, &names, ir)?;
     parameters::omit_measured_display(ir);
     project_scope(ctx, ir, definition, &timeline, &owners, &names)?;
+    losses.extend(round_sweep_loss_notes(scan, ir, carriers, &timeline)?);
     losses.extend(flange_loss_notes(
         timeline.iter().map(|record| &record.operation),
     ));
@@ -511,6 +512,35 @@ fn project_feature(
 
 #[cfg(test)]
 mod tests;
+
+/// One note for each round in `timeline` whose stated radius rests on the
+/// quarter turn assumed for an edge chord.
+fn round_sweep_loss_notes(
+    scan: &ContainerScan,
+    ir: &CadIr,
+    carriers: &SourceUnitCarriers,
+    timeline: &[&FeatureRecord],
+) -> Result<Vec<LossNote>, CodecError> {
+    let mut notes = Vec::new();
+    for record in timeline {
+        if !matches!(&record.operation, Operation::Round(round) if round.radius.is_some()) {
+            continue;
+        }
+        let Some(key) = crate::identity::numbered_identity(record.id.as_str(), names::FEATURE)
+        else {
+            continue;
+        };
+        if crate::decode::feature_history::round::round_radius_rests_on_chord(
+            scan, ir, carriers, key,
+        )? {
+            notes.push(crate::loss::CreoLossCode::FeatureRoundSweepAssumed.note(format!(
+                "The round radius is read from an edge chord with equal components across the axis, which assumes a quarter turn: {}",
+                record.id
+            )));
+        }
+    }
+    Ok(notes)
+}
 
 /// The loss notes of the flange features among `operations`: every flange
 /// keeps its attachment and dimensional operands unread, and only a flange

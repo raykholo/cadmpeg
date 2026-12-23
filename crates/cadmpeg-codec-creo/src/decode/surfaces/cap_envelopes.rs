@@ -146,12 +146,19 @@ pub(in crate::decode) fn withhold_unresolved_cap_envelopes(
     let cross_section = owned(&scan.surfaces.cross_section_rows);
     drop(classes);
     let mut withheld_visible = BTreeSet::new();
-    for (parameters, ids, visible_namespace) in [
-        (&mut scan.surfaces.parameters, visible, true),
-        (&mut scan.surfaces.nonvisible_parameters, nonvisible, false),
+    // A cross-section row places no cylinder, so it takes no companion origin.
+    for (parameters, ids, visible_namespace, takes_frames) in [
+        (&mut scan.surfaces.parameters, visible, true, true),
+        (
+            &mut scan.surfaces.nonvisible_parameters,
+            nonvisible,
+            false,
+            true,
+        ),
         (
             &mut scan.surfaces.cross_section_parameters,
             cross_section,
+            false,
             false,
         ),
     ] {
@@ -159,7 +166,7 @@ pub(in crate::decode) fn withhold_unresolved_cap_envelopes(
             if !ids.contains(&record.surface_id) {
                 continue;
             }
-            if let Some(frame) = signed_companion_origin(record) {
+            if let Some(frame) = signed_companion_origin(record).filter(|_| takes_frames) {
                 record.carrier =
                     SurfaceParameterCarrier::Resolved(InlineSurfaceCarrier::Cylinder {
                         frame,
