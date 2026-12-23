@@ -2,6 +2,7 @@
 
 use crate::feature::definitions::placement_instruction_rows;
 use crate::feature::definitions::positional_saved_section;
+use crate::feature::definitions::saved_arc_parameter;
 use crate::feature::definitions::saved_arc_scalar;
 use crate::feature::definitions::saved_circular_entities;
 use crate::feature::definitions::saved_conic_entities;
@@ -1375,4 +1376,24 @@ fn named_saved_line_fields_stop_at_the_next_entity_label() {
     assert_eq!(line.entity_id, 5);
     assert_eq!(line.references, [42, 43]);
     assert_eq!(line.endpoints, [[Some(8.0); 3]; 2]);
+}
+
+#[test]
+fn saved_arc_parameters_read_angle_literals_and_dictionary_forms() {
+    use std::f64::consts::{FRAC_PI_2, FRAC_PI_6, TAU};
+    let cache = scalar::ScalarCache::default();
+    let read = |bytes: &[u8]| saved_arc_parameter(bytes, 0, bytes.len(), &cache);
+
+    assert_eq!(read(&[0x14]), (Some(3.0 * FRAC_PI_2), 1));
+    assert_eq!(read(&[0x13]), (Some(TAU), 1));
+    let mut replaced = (3.0 * FRAC_PI_2).to_be_bytes();
+    replaced[7] = 0xd4;
+    assert_eq!(
+        read(&[0x00, 0x14, 0xd4]),
+        (Some(f64::from_be_bytes(replaced)), 3)
+    );
+    let mut dictionary = vec![0x6b];
+    dictionary.extend_from_slice(&FRAC_PI_6.to_be_bytes()[2..]);
+    assert_eq!(read(&dictionary), (Some(FRAC_PI_6), 7));
+    assert_eq!(read(&[]), (None, 0));
 }

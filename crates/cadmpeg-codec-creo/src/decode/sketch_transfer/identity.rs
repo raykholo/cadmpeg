@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 //! External ids and saved-section entity identity.
 
-use super::super::sketch::geometry::saved_section_entity_geometry;
+use super::super::sketch::geometry::definition_saved_geometry;
 use super::super::sketch_ids::{sketch_entity_id, sketch_identity_scope, sketch_native_ref};
 use super::super::sweep::nurbs::saved_spline_sketch_geometry;
 use crate::decode::section::{SectionEntity, SectionGeometry};
@@ -308,7 +308,7 @@ pub(in super::super) fn materialized_saved_section_external_ids(
             crate::feature::definitions::FeatureSavedEntity::Spline(spline) => {
                 saved_spline_sketch_geometry(ctx, spline, refusal)?.is_some()
             }
-            _ => saved_section_entity_geometry(entity).is_some(),
+            _ => definition_saved_geometry(definition, entity).is_some(),
         };
         if !materializes {
             continue;

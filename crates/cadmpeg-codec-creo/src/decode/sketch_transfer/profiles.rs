@@ -131,22 +131,12 @@ pub(in super::super) fn resolved_profile_chains(
             if !row_reversed && row.vertices[0] != vertex {
                 break;
             }
-            let arc_orientation_reversed = definition
-                .segments
-                .as_ref()
-                .and_then(|table| table.segment(external_id))
-                .is_some_and(|segment| {
-                    matches!(
-                        segment.kind,
-                        crate::feature::definitions::FeatureSegmentKind::Arc(_)
-                    ) && segment.arc_orientation == Some(0)
-                });
             let Some(entity) = sketch_entity_id(sketch, external_id) else {
                 continue;
             };
             profile.push(SectionUse {
                 entity,
-                reversed: row_reversed ^ arc_orientation_reversed,
+                reversed: row_reversed,
             });
             vertex = if row_reversed {
                 row.vertices[0]
@@ -261,16 +251,12 @@ fn resolved_segment_profile_chains(
             if !traversal_reversed && segment.point_ids()[0] != point {
                 break;
             }
-            let analytic_reversed = matches!(
-                segment.kind,
-                crate::feature::definitions::FeatureSegmentKind::Arc(_)
-            ) && segment.arc_orientation == Some(0);
             let Some(entity) = sketch_entity_id(sketch, segment.external_id) else {
                 continue;
             };
             profile.push(SectionUse {
                 entity,
-                reversed: traversal_reversed ^ analytic_reversed,
+                reversed: traversal_reversed,
             });
             point = if traversal_reversed {
                 segment.point_ids()[0]
