@@ -262,7 +262,7 @@ impl Projection<'_, '_, '_> {
         let (mut node, powers, _) = self.node(&statement.value, index, &mut reads)?;
         if powers == REAL {
             // A plain number drives a dimension in the model's unit.
-            let (factor, unit) = self.model_unit(target.powers)?;
+            let (factor, unit) = self.model_unit(target.powers);
             node = product(
                 node,
                 MulOp::Multiply,
@@ -325,16 +325,16 @@ impl Projection<'_, '_, '_> {
     }
 
     /// The unit of one model unit of `powers`.
-    fn model_unit(&self, powers: Powers) -> Option<(f64, Unit)> {
+    fn model_unit(&self, powers: Powers) -> (f64, Unit) {
         if powers == ANGLE {
-            return Some((1.0, unit(UnitSymbol::Deg)));
+            return (1.0, unit(UnitSymbol::Deg));
         }
         let scale = self.length_scale();
-        Some(if canonical_factor(self.length_unit) == Some(scale) {
+        if canonical_factor(self.length_unit) == Some(scale) {
             (1.0, unit(self.length_unit))
         } else {
             (scale, unit(UnitSymbol::Mm))
-        })
+        }
     }
 
     /// The expression of `term`, which statement `before` reads, its quantity
@@ -619,7 +619,7 @@ impl Projection<'_, '_, '_> {
                 unit: None,
                 // The relation that drives it replaces this literal.
                 definition: ParameterDefinition::Expression(Expression::Neutral(Neutral(
-                    signed_literal(stored, self.model_unit(powers)?)?,
+                    signed_literal(stored, self.model_unit(powers))?,
                 ))),
                 value: FiniteReal::new(canonical).map(ParameterValue::Number),
                 display: None,
