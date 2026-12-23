@@ -1464,7 +1464,8 @@ The decoder reads `OUTER` as the outer face of the flange on the selected edge,
 so the material lies inside it, and `INNER` as the inner face there, so the
 flange adds its thickness outside the edge. `MIDDLE` places the bend tangent to
 the side face. The decoder reads `distance` from the intersection of the outer
-faces, along the flange. Where the outer faces are parallel, it states no height
+faces, along the flange. The outer faces meet where the bend turns by more than
+0° and less than 180° in either direction. For another angle, it states no height
 datum.
 Each of the `OUTER`, `INNER` and `distance` readings charges
 `sheet-metal.flange-placement-assumed` (ONSHAPE-4440).

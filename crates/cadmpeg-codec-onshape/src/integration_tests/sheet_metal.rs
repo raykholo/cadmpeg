@@ -185,6 +185,31 @@ fn a_flange_whose_outer_faces_meet_states_its_height_datum() {
 }
 
 #[test]
+fn a_flange_bent_past_a_half_turn_states_no_height_datum() {
+    for angle in ["270 deg", "-270 deg"] {
+        let mut rows = flange();
+        for row in &mut rows {
+            if row["parameterId"] == "bendAngle" {
+                row["expression"] = json!(angle);
+            }
+        }
+        let result = review::decode(&bundle("sheetMetalFlange", rows));
+        let operation = review::design_operation(result.ir(), "Corner round");
+        assert_eq!(operation["kind"], "sheet_metal", "{angle}");
+        assert_eq!(
+            operation["value"]["kind"]["value"]["height_datum"],
+            Value::Null,
+            "{angle}"
+        );
+        assert_eq!(
+            placement_losses(&result, "intersection of the outer faces"),
+            0,
+            "{angle}"
+        );
+    }
+}
+
+#[test]
 fn middle_flange_places_the_bend_tangent_to_the_side() {
     let result = review::decode(&bundle("sheetMetalFlange", flange()));
     let operation = review::design_operation(result.ir(), "Corner round");

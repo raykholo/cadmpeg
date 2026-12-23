@@ -197,8 +197,9 @@ pub(super) fn project<'a>(
             )?;
 
             let bend = source.quantity("bendAngle", Some)?;
-            let height_datum =
-                (bend.sin().abs() > PARALLEL_FACES_SINE).then_some(HeightDatum::OuterSharp);
+            let outer_faces_meet =
+                bend.abs() < std::f64::consts::PI && bend.sin().abs() > PARALLEL_FACES_SINE;
+            let height_datum = outer_faces_meet.then_some(HeightDatum::OuterSharp);
             let radius = if required_flag(source, "useDefaultRadius")? {
                 Some(bound(
                     context.owned(
