@@ -340,8 +340,6 @@ fn selected_parts(feature: &Value) -> Mapping<BTreeSet<&str>> {
     Ok(selected)
 }
 
-/// Read the referenced studio of a derived feature. Returns the decoded
-/// studio, its pinned identity, and host-to-reference body correspondences.
 /// The captured studio that a derived feature pins.
 struct Pinned<'a> {
     document: &'a str,
@@ -352,6 +350,8 @@ struct Pinned<'a> {
     by_microversion: bool,
 }
 
+/// Read the referenced studio of a derived feature. Returns the decoded
+/// studio, its pinned identity, and host-to-reference body correspondences.
 pub(super) fn map(
     session: &mut Session<'_, '_>,
     feature: &Value,
