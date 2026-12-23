@@ -1,6 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-//! The relations and dimensions of a profile (`docs/formats/solidedge.md`
-//! §5.5, §5.6).
+//! The relations of a profile (`docs/formats/solidedge.md` §5.5).
 //!
 //! A relation is stated only where each of its operands is a stated curve of
 //! the profile and the stored curves meet it.
@@ -9,69 +8,22 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use cadmpeg_core::decode::{DecodeContext, View};
 use cadmpeg_core::CodecError;
-use cadmpeg_ir::design::dimension::Dimension;
 use cadmpeg_ir::design::ids::{SketchConstraintId, SketchEntityId};
 use cadmpeg_ir::design::ops::sketch::{
-    DefiningRole, DistanceAxis, EntityRole, Operand, Planar, PlanarCurve, RadialMeasure,
-    SketchConstraint, SketchEntity, SketchRelation,
+    DefiningRole, EntityRole, Operand, Planar, PlanarCurve, SketchConstraint, SketchEntity,
+    SketchRelation,
 };
 use cadmpeg_ir::ids::IdentityKey;
 use cadmpeg_ir::math::Point2;
-use cadmpeg_ir::scalar::Length;
 use cadmpeg_ir::units::FinitePoint2;
 
 use super::current_members::curve_ends;
-use super::{clockwise_member, entity_id, free_entity, sketch_id, ListedCurve, MM_PER_M};
-use crate::layout::{
-    sketch_dimension, sketch_dimension_end, sketch_dimension_operand,
-    sketch_dimension_operand_older_289, sketch_dimension_operand_older_325,
-    sketch_dimension_operands_112, sketch_dimension_operands_120, sketch_dimension_operands_124,
-    sketch_dimension_operands_88, sketch_dimension_operands_92, sketch_point_alignment,
-    sketch_relation,
-};
+use super::{clockwise_member, entity_id, free_entity, sketch_id, ListedCurve};
+use crate::layout::{sketch_point_alignment, sketch_relation};
 use crate::psm::{Cluster, TypeTable};
 
 /// A stored curve meets a relation within this distance, in millimetres.
 const EPS_RELATION_MM: f64 = 1e-6;
-
-/// The dimension class.
-const DIMENSION_CLASS: &str = "CLSID_JDim";
-
-/// Dimension kinds (§5.6).
-const LINEAR: u8 = 1;
-const RADIUS: u8 = 2;
-const DIAMETER: u8 = 4;
-/// Bit of the direction byte that selects the local y axis.
-const ALONG_Y: u8 = 0x04;
-/// Bit of the measure byte that selects a distance along a local axis.
-const ALONG_AXIS: u8 = 0x01;
-
-/// The operand lists of a dimension: the offset of the operand count and the
-/// bytes of one operand.
-const OPERAND_LISTS: [(usize, usize); 5] = [
-    (
-        sketch_dimension_operands_124::COUNT,
-        sketch_dimension_operand::LEN,
-    ),
-    (
-        sketch_dimension_operands_120::COUNT,
-        sketch_dimension_operand::LEN,
-    ),
-    (
-        sketch_dimension_operands_112::COUNT,
-        sketch_dimension_operand::LEN,
-    ),
-    (
-        sketch_dimension_operands_92::COUNT,
-        sketch_dimension_operand_older_325::LEN,
-    ),
-    (
-        sketch_dimension_operands_88::COUNT,
-        sketch_dimension_operand_older_289::LEN,
-    ),
-];
-/// Bytes of one word.
-const WORD: usize = 4;
 
 /// The stated curves of a profile by member identifier.
 type Curves<'a> = BTreeMap<u32, &'a PlanarCurve>;
@@ -100,7 +52,7 @@ enum Index {
 }
 
 /// A relation between members of one profile.
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, Copy, PartialEq)]
 pub(crate) enum Relation {
     Coincident(PointOf, PointOf),
     Midpoint(PointOf, u32),
@@ -115,34 +67,16 @@ pub(crate) enum Relation {
     Collinear(u32, u32),
     Concentric(u32, u32),
     Tangent(u32, u32),
-    /// The distance between two points, with its axis. The coordinate of the
-    /// second point is not less than that of the first along the axis.
-    Distance(PointOf, PointOf, DistanceAxis<Planar>, Length),
-    /// The distance from a line to a point.
-    LineDistance(u32, PointOf, Length),
-    Radius(u32, Length),
 }
 
 impl Relation {
-    pub(super) fn is_dimension(&self) -> bool {
-        matches!(
-            self,
-            Self::Distance(..) | Self::LineDistance(..) | Self::Radius(..)
-        )
-    }
-
     /// The points the relation names.
     fn points(&self) -> Vec<PointOf> {
         match self {
-            Self::Coincident(a, b)
-            | Self::HorizontalPoints(a, b)
-            | Self::VerticalPoints(a, b)
-            | Self::Distance(a, b, ..) => vec![*a, *b],
-            Self::Midpoint(point, _)
-            | Self::PointOn(point, _)
-            | Self::LineDistance(_, point, _) => {
-                vec![*point]
+            Self::Coincident(a, b) | Self::HorizontalPoints(a, b) | Self::VerticalPoints(a, b) => {
+                vec![*a, *b]
             }
+            Self::Midpoint(point, _) | Self::PointOn(point, _) => vec![*point],
             _ => Vec::new(),
         }
     }
@@ -186,12 +120,7 @@ pub(super) fn read(
         curves,
         bytes: object.bytes,
     };
-    let found = if class == DIMENSION_CLASS {
-        member.dimension()
-    } else {
-        member.relation(class)
-    };
-    let Some(relation) = found else {
+    let Some(relation) = member.relation(class) else {
         return Reading::Unread;
     };
     match residual(curves, &relation) {
@@ -201,7 +130,7 @@ pub(super) fn read(
     }
 }
 
-/// The bytes of a relation or dimension object beside the curves it can name.
+/// The bytes of a relation object beside the curves it can name.
 struct Member<'a> {
     cluster: &'a Cluster<'a>,
     types: &'a TypeTable,
@@ -326,92 +255,6 @@ impl Member<'_> {
             }
             _ => return None,
         })
-    }
-
-    /// The one operand list whose count is `1` or `2` and whose operands are
-    /// stated curves: the offset of each operand, its size, and the offset
-    /// after the list.
-    fn operands(&self) -> Option<(Vec<usize>, usize, usize)> {
-        let mut found = None;
-        for (count_at, size) in OPERAND_LISTS {
-            let first = count_at + WORD;
-            let operands: Vec<usize> = match View::u32_le_at(self.bytes, count_at) {
-                Some(1) => vec![first],
-                Some(2) => vec![first, first + size],
-                _ => continue,
-            };
-            if !operands.iter().all(|at| self.curve(*at).is_some()) {
-                continue;
-            }
-            let end = first + size * operands.len();
-            if found.replace((operands, size, end)).is_some() {
-                return None;
-            }
-        }
-        found
-    }
-
-    /// The dimension (§5.6).
-    fn dimension(&self) -> Option<Relation> {
-        let kind = *self.bytes.get(sketch_dimension::KIND)?;
-        let (operands, size, end) = self.operands()?;
-        let value = View::f64_le_at(self.bytes, end + sketch_dimension_end::VALUE)?;
-        let value = Length::new(value * MM_PER_M)?;
-        let reference = View::u32_le_at(self.bytes, end + sketch_dimension_end::REFERENCE_LINE)?;
-        let (a, b) = match (kind, operands.as_slice()) {
-            (RADIUS | DIAMETER, [at]) => {
-                let curve = self.curve(*at)?;
-                return Some(Relation::Radius(curve, value));
-            }
-            (LINEAR, [at]) => {
-                let curve = self.curve(*at)?;
-                if !matches!(self.curves.get(&curve)?, PlanarCurve::Line { .. }) {
-                    return None;
-                }
-                let end_of = |place| PointOf {
-                    curve,
-                    place: Some(place),
-                };
-                (end_of(Place::Start), end_of(Place::End))
-            }
-            (LINEAR, [first, second]) if size == sketch_dimension_operand::LEN => {
-                let point = |at: usize| {
-                    self.point(
-                        at + sketch_dimension_operand::OBJECT,
-                        at + sketch_dimension_operand::POINT_INDEX,
-                    )
-                };
-                (point(*first)?, point(*second)?)
-            }
-            _ => return None,
-        };
-        if operands.len() == 2 && reference != 0 {
-            // The distance from the reference line, which passes through the
-            // point of the other operand.
-            let other = if reference == a.curve {
-                b
-            } else if reference == b.curve {
-                a
-            } else {
-                return None;
-            };
-            return Some(Relation::LineDistance(reference, other, value));
-        }
-        let axis = if self.bytes.get(sketch_dimension::MEASURE)? & ALONG_AXIS == 0 {
-            DistanceAxis::Aligned
-        } else if self.bytes.get(sketch_dimension::DIRECTION)? & ALONG_Y == 0 {
-            DistanceAxis::Horizontal
-        } else {
-            DistanceAxis::Vertical
-        };
-        let [dx, dy] = difference(position(self.curves, a)?, position(self.curves, b)?);
-        let exchanged = match axis {
-            DistanceAxis::Horizontal => dx < 0.0,
-            DistanceAxis::Vertical => dy < 0.0,
-            _ => false,
-        };
-        let (a, b) = if exchanged { (b, a) } else { (a, b) };
-        Some(Relation::Distance(a, b, axis, value))
     }
 }
 
@@ -541,19 +384,6 @@ fn residual(curves: &Curves<'_>, relation: &Relation) -> Option<f64> {
                 outside.abs().min(inside.abs())
             }
         },
-        Relation::Distance(a, b, axis, value) => {
-            let step = difference(at(a)?, at(b)?);
-            let measured = match axis {
-                DistanceAxis::Horizontal => step[0],
-                DistanceAxis::Vertical => step[1],
-                _ => length(step),
-            };
-            (measured - value.get()).abs()
-        }
-        Relation::LineDistance(id, point, value) => {
-            (from_line(line(id)?, at(point)?)? - value.get()).abs()
-        }
-        Relation::Radius(id, value) => (circle(id)?.1 - value.get()).abs(),
     })
 }
 
@@ -653,25 +483,6 @@ impl Names<'_> {
                 a: curve(a),
                 b: curve(b),
                 contact: None,
-            },
-            Relation::Distance(a, b, axis, value) => SketchRelation::Distance {
-                a: point(a),
-                b: point(b),
-                along: Some(axis),
-                doubled: None,
-                value: Dimension::Literal(value),
-            },
-            Relation::LineDistance(line, a, value) => SketchRelation::Distance {
-                a: curve(line),
-                b: point(a),
-                along: Some(DistanceAxis::Aligned),
-                doubled: None,
-                value: Dimension::Literal(value),
-            },
-            Relation::Radius(of, value) => SketchRelation::Radial {
-                of: self.curve(of),
-                measure: RadialMeasure::Radius,
-                value: Dimension::Literal(value),
             },
         }
     }

@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: Apache-2.0
 //! Sketches (`docs/formats/solidedge.md` §5): the profile a feature consumes,
 //! stated as one planar design sketch on the stored frame with its lines,
-//! circles, arcs, elliptical arcs and hole positions, and the relations and
-//! dimensions between them ([`relations`]).
+//! circles, arcs, elliptical arcs and hole positions, and the relations between
+//! them ([`relations`]). Dimensions are not read.
 //!
 //! A profile that does not read is a loss and the rest of the document still
 //! projects. Stored lengths are metres; the design states millimetres.
@@ -557,13 +557,12 @@ struct Profile {
     frame: FrameValue,
     /// The curves with the identifier of their member.
     curves: Vec<(u32, PlanarCurve)>,
-    /// The relations and dimensions between the curves, with the identifier of
-    /// their member.
+    /// The relations between the curves, with the identifier of their member.
     relations: Vec<(u32, Relation)>,
     /// Members that are keypoints, constraints, dimensions or other items that
     /// do not read.
     unstated: usize,
-    /// Relations and dimensions that the stored curves do not meet.
+    /// Relations that the stored curves do not meet.
     disagreeing: usize,
     /// Members that name a curve whose values do not read.
     unread: usize,
@@ -905,8 +904,8 @@ fn profile_words(
 }
 
 /// State the profile of each listed feature as a design sketch owned by that
-/// feature. A profile that does not read adds `sketch.unread`; the constraints
-/// and dimensions that do not read add one `sketch.relations-unread` note
+/// feature. A profile that does not read adds `sketch.unread`; the dimensions,
+/// and the constraints that do not read, add one `sketch.relations-unread` note
 /// naming their count.
 pub(crate) fn project(
     ctx: &DecodeContext<'_>,
@@ -1175,21 +1174,8 @@ pub(crate) fn project(
     }
     if disagreeing > 0 {
         losses.push(SolidEdgeLossCode::SketchRelationDisagrees.note(format!(
-            "{disagreeing} profile relation(s) or dimension(s) disagree with the stored curves; \
-             they are not stated"
+            "{disagreeing} profile relation(s) disagree with the stored curves; they are not stated"
         )));
-    }
-    let dimensions = relations
-        .iter()
-        .filter(|listed| listed.relation.is_dimension())
-        .count();
-    if dimensions > 0 {
-        losses.push(
-            SolidEdgeLossCode::SketchDimensionDrivingAssumed.note(format!(
-            "{dimensions} sketch dimension(s) are read as driving; the field that states a driven \
-             dimension is not known"
-        )),
-        );
     }
     sketches.sort_by(|a, b| a.id.cmp(&b.id));
     let shared_members = shared_curves(&curves);

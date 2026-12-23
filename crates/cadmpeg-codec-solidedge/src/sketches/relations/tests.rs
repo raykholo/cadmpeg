@@ -5,10 +5,8 @@ use std::f64::consts::{FRAC_PI_2, PI};
 use std::io::Cursor;
 
 use cadmpeg_ir::codec::{Codec, DecodeOptions, DecodeResult};
-use cadmpeg_ir::design::dimension::Dimension;
 use cadmpeg_ir::design::ops::sketch::{
-    DefiningRole, DistanceAxis, EntityDefinition, Operand, Planar, PlanarCurve, RadialMeasure,
-    SketchRelation,
+    DefiningRole, EntityDefinition, Operand, Planar, PlanarCurve, SketchRelation,
 };
 use cadmpeg_ir::validate::validate_neutral;
 
@@ -28,8 +26,6 @@ const XY: ProfileFrame = ProfileFrame {
 };
 const UNREAD: &str = "sketch.relations-unread";
 const DISAGREES: &str = "sketch.relation-disagrees";
-const DRIVING: &str = "sketch.dimension-driving-assumed";
-const DIMENSION: &str = "CLSID_JDim";
 
 /// A 40 mm by 20 mm rectangle from the origin, counterclockwise: the lines
 /// 200 to 203.
@@ -60,52 +56,6 @@ fn relation(words: [u32; 4]) -> Vec<u8> {
             (20, words[3]),
         ],
     )
-}
-
-/// A synthetic dimension.
-#[derive(Clone)]
-struct Dim {
-    kind: u8,
-    /// The bytes at offsets 11 and 17.
-    flags: [u8; 2],
-    /// The offset of the operand count and the bytes of one operand.
-    list: (usize, usize),
-    /// The operands with their point index.
-    operands: Vec<(u32, u32)>,
-    reference: u32,
-    value: f64,
-}
-
-impl Dim {
-    fn linear(flags: [u8; 2], operands: [(u32, u32); 2], value: f64) -> Self {
-        Self {
-            kind: 1,
-            flags,
-            list: (112, 38),
-            operands: operands.to_vec(),
-            reference: 0,
-            value,
-        }
-    }
-
-    fn body(&self) -> Vec<u8> {
-        let (count_at, size) = self.list;
-        let end = count_at + 4 + size * self.operands.len();
-        let mut bytes = vec![0_u8; end + 200];
-        bytes[8] = self.kind;
-        bytes[11] = self.flags[0];
-        bytes[17] = self.flags[1];
-        let mut put = |at: usize, word: u32| bytes[at..at + 4].copy_from_slice(&word.to_le_bytes());
-        put(count_at, u32::try_from(self.operands.len()).unwrap());
-        for (index, (object, point)) in self.operands.iter().enumerate() {
-            let at = count_at + 4 + size * index;
-            put(at, *object);
-            put(at + 18, *point);
-        }
-        put(end + 8, self.reference);
-        bytes[end + 16..end + 24].copy_from_slice(&self.value.to_le_bytes());
-        bytes.split_off(8)
-    }
 }
 
 /// The document of a profile with `curves` and then `items`, each with its
@@ -226,10 +176,7 @@ fn two_relations_at_one_point_state_one_point_entity() {
         &[
             ("CLSID_JKeyPoint2d", relation([200, 201, 1, 0])),
             ("CLSID_JKeyPoint2d", relation([201, 202, 1, 0])),
-            (
-                DIMENSION,
-                Dim::linear([0, 1], [(200, 0), (200, 1)], 0.04).body(),
-            ),
+            ("AlignHorizontal Constraint", relation([200, 200, 0, 1])),
         ],
     );
     assert_eq!(stated(&result).len(), 3);
@@ -410,17 +357,12 @@ fn a_relation_that_the_curves_do_not_meet_is_not_stated() {
         ("CLSID_JKeyPoint2d", relation([200, 201, 0, 0])),
         ("CLSID_JParallel2d", item(22, &[(8, 200), (12, 201)])),
         ("CLSID_JEqual2d", item(22, &[(8, 200), (12, 201)])),
-        (
-            DIMENSION,
-            Dim::linear([0, 1], [(200, 0), (200, 1)], 0.041).body(),
-        ),
     ] {
         let result = decode(&RECTANGLE, &[(class, body)]);
         assert!(stated(&result).is_empty(), "{class}");
         assert_eq!(result.ir().design.sketch_entities.len(), 4);
         assert!(losses(&result, DISAGREES)[0].starts_with("1 "), "{class}");
         assert!(losses(&result, UNREAD).is_empty());
-        assert!(losses(&result, DRIVING).is_empty());
     }
 }
 
@@ -433,149 +375,10 @@ fn a_relation_with_an_operand_outside_the_profile_is_unread() {
         ("CLSID_JKeyPoint2d", relation([200, 201, 3, 0])),
         // The object ends before its second operand.
         ("CLSID_JEqual2d", item(14, &[(8, 200)])),
-        (
-            DIMENSION,
-            Dim::linear([0, 1], [(200, 0), (1, 1)], 0.04).body(),
-        ),
     ] {
         let result = decode(&RECTANGLE, &[(class, body)]);
         assert!(stated(&result).is_empty(), "{class}");
         assert!(losses(&result, UNREAD)[0].starts_with("1 "), "{class}");
         assert!(losses(&result, DISAGREES).is_empty());
     }
-}
-
-/// The operands, the axis and the value in millimetres of a distance.
-fn measured(found: &SketchRelation<Planar>) -> ([String; 2], DistanceAxis<Planar>, f64) {
-    let SketchRelation::Distance {
-        a,
-        b,
-        along: Some(along),
-        doubled: None,
-        value: Dimension::Literal(value),
-    } = found
-    else {
-        panic!("{found:?}");
-    };
-    (keys(a, b), along.clone(), value.get())
-}
-
-#[test]
-fn the_flags_of_a_linear_dimension_select_its_axis() {
-    // A 3-4-5 triangle: the diagonal runs from (0, 0) to (30, 40) mm.
-    let curves = [Member2d::Line([0.0, 0.0, 0.03, 0.04])];
-    for (flags, value, axis) in [
-        ([0x01, 0x40], 0.05, DistanceAxis::Aligned),
-        ([0x08, 0x41], 0.03, DistanceAxis::Horizontal),
-        ([0x0c, 0x01], 0.04, DistanceAxis::Vertical),
-    ] {
-        for list in [(112, 38), (120, 38), (124, 38)] {
-            let dim = Dim {
-                list,
-                ..Dim::linear(flags, [(200, 0), (200, 1)], value)
-            };
-            let (operands, along, stored) = measured(&only(&curves, DIMENSION, dim.body()));
-            assert_eq!(operands, ["200-start", "200-end"]);
-            assert_eq!(along, axis);
-            assert!((stored - value * 1000.0).abs() <= EPS_MM);
-        }
-        // The shorter operands hold one line and no point index that reads.
-        for list in [(92, 30), (88, 22)] {
-            let dim = Dim {
-                list,
-                operands: vec![(200, 0)],
-                ..Dim::linear(flags, [(200, 0), (200, 1)], value)
-            };
-            assert_eq!(measured(&only(&curves, DIMENSION, dim.body())).1, axis);
-        }
-    }
-}
-
-#[test]
-fn a_distance_along_an_axis_runs_to_the_greater_coordinate() {
-    let dim = Dim::linear([0, 1], [(200, 1), (200, 0)], 0.04);
-    let (operands, along, _) = measured(&only(&RECTANGLE, DIMENSION, dim.body()));
-    assert_eq!(operands, ["200-start", "200-end"]);
-    assert_eq!(along, DistanceAxis::Horizontal);
-}
-
-#[test]
-fn a_dimension_with_a_reference_line_measures_from_the_line() {
-    for operands in [[(200, 1), (202, 1)], [(202, 1), (200, 1)]] {
-        let dim = Dim {
-            reference: 200,
-            ..Dim::linear([0, 0], operands, 0.02)
-        };
-        let (operands, along, value) = measured(&only(&RECTANGLE, DIMENSION, dim.body()));
-        assert_eq!(operands, ["200", "202-end"]);
-        assert_eq!(along, DistanceAxis::Aligned);
-        assert!((value - 20.0).abs() <= EPS_MM);
-    }
-    // A reference line that is no operand is not read.
-    let dim = Dim {
-        reference: 201,
-        ..Dim::linear([0, 0], [(200, 1), (202, 1)], 0.02)
-    };
-    let result = decode(&RECTANGLE, &[(DIMENSION, dim.body())]);
-    assert!(stated(&result).is_empty());
-    assert_eq!(losses(&result, UNREAD).len(), 1);
-}
-
-#[test]
-fn a_radius_and_a_diameter_dimension_store_the_radius() {
-    let curves = [
-        Member2d::Circle([0.0, 0.0, 0.0125]),
-        Member2d::Arc([0.05, 0.0, 0.0125, 0.0, PI]),
-    ];
-    for kind in [2, 4] {
-        for (operand, list) in [(200, (120, 38)), (201, (112, 38)), (201, (92, 30))] {
-            let dim = Dim {
-                kind,
-                list,
-                operands: vec![(operand, 0)],
-                ..Dim::linear([0, 0], [(0, 0); 2], 0.0125)
-            };
-            let found = only(&curves, DIMENSION, dim.body());
-            let SketchRelation::Radial {
-                of,
-                measure: RadialMeasure::Radius,
-                value: Dimension::Literal(value),
-            } = &found
-            else {
-                panic!("{found:?}");
-            };
-            assert!(of.as_str().ends_with(&format!("#{operand}")));
-            assert!((value.get() - 12.5).abs() <= EPS_MM);
-        }
-    }
-}
-
-#[test]
-fn a_dimension_of_another_kind_is_unread() {
-    let dim = Dim {
-        kind: 3,
-        operands: vec![(200, 0)],
-        ..Dim::linear([0, 0], [(0, 0); 2], FRAC_PI_2)
-    };
-    let result = decode(&RECTANGLE, &[(DIMENSION, dim.body())]);
-    assert!(stated(&result).is_empty());
-    assert_eq!(losses(&result, UNREAD).len(), 1);
-    assert!(losses(&result, DRIVING).is_empty());
-}
-
-#[test]
-fn stated_dimensions_charge_the_driving_assumption_once() {
-    let along_x = Dim::linear([0, 1], [(200, 0), (200, 1)], 0.04);
-    let along_y = Dim::linear([4, 1], [(201, 0), (201, 1)], 0.02);
-    let result = decode(
-        &RECTANGLE,
-        &[
-            (DIMENSION, along_x.body()),
-            (DIMENSION, along_y.body()),
-            ("CLSID_JHoriz2d", item(38, &[(8, 200)])),
-        ],
-    );
-    let found = losses(&result, DRIVING);
-    assert_eq!(found.len(), 1);
-    assert!(found[0].starts_with("2 sketch dimension(s)"), "{found:?}");
 }

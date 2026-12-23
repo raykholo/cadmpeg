@@ -536,7 +536,7 @@ the `CLSID_JProfile2d` object `S` + 2. A profile can be consumed by a feature or
 In some documents the `CLSID_JProfile2d` object has another identifier; the
 identifier at offset 127 of the `CLSID_JProfile` object names it.
 
-A navigator entry of class `CLSID_JProfile` names the profile directly. The decoder reads it as a standalone sketch with `sketch.standalone-assumed`. The profile owns the sketch once. A feature that uses the profile names this sketch and does not state a second one. A member list of another class leaves the operation unresolved. A curve member that does not read charges `sketch.unread`, and the sketch states its other curves. The stored frame supplies placement. `sketch.relations-unread` counts the constraints, dimensions and other members that are not transferred (§5.5, §5.6). Trailing profile fields are not read.
+A navigator entry of class `CLSID_JProfile` names the profile directly. The decoder reads it as a standalone sketch with `sketch.standalone-assumed`. The profile owns the sketch once. A feature that uses the profile names this sketch and does not state a second one. A member list of another class leaves the operation unresolved. A curve member that does not read charges `sketch.unread`, and the sketch states its other curves. The stored frame supplies placement. `sketch.relations-unread` counts the constraints, dimensions and other members that are not transferred (§5.5). Trailing profile fields are not read.
 
 A `CLSID_JProfile` object stores the sketch frame:
 
@@ -685,9 +685,9 @@ Unread constraints do not set this field.
 No weight field is known. Each readable spline is read as polynomial with
 `sketch.polynomial-assumed`.
 
-Members of other classes are relations (§5.5), dimensions (§5.6) and other
-profile items. No field of a curve object is known to mark construction
-geometry, so the decoder does not state that role (DR-4519).
+Members of other classes are relations (§5.5), dimensions and other profile
+items. Dimensions are not read (DR-4520). No field of a curve object is known to
+mark construction geometry, so the decoder does not state that role (DR-4519).
 
 ### 5.3 Feature profile
 
@@ -921,76 +921,12 @@ The stored start and end of an arc are the points at its start and end angles
 The decoder states a relation when each operand is a stated curve of the same
 profile. It compares the relation with the stored curves. A relation that
 the curves do not meet within 1e-6 mm is not stated and charges
-`sketch.relation-disagrees`. A tangency with a spline is not compared. That
-relation, a relation with an operand outside the profile, and a relation of
-another class count in `sketch.relations-unread`. A point of a curve that a
-relation or a dimension uses is a point entity with the start, end or centre
-role. The remaining fields of a relation object are not read.
-
-### 5.6 Profile dimensions
-
-A profile member of class `CLSID_JDim` is a dimension of the sketch. It has
-these fields after its frame:
-
-| Offset | Field |
-| ---: | --- |
-| 8 | `u8` dimension kind: `1` linear, `2` radius, `4` diameter |
-| 11 | `u8` direction flags; bit `0x04` selects the local y axis |
-| 17 | `u8` measure flags; bit `0x01` selects a distance along a local axis |
-
-A `u32` operand count, `1` or `2`, precedes the operand list. The operands
-follow the count without a gap. The offset of the count and the operand size
-differ between releases:
-
-| Count offset | Operand bytes |
-| ---: | ---: |
-| 124 | 38 |
-| 120 | 38 |
-| 112 | 38 |
-| 92 | 30 |
-| 88 | 22 |
-
-The decoder uses the row whose count is `1` or `2` and whose operands all name
-stated curves of the profile. If two rows meet this condition, the dimension
-is unread. A 38-byte operand has these fields:
-
-| Operand offset | Field |
-| ---: | --- |
-| 0 | `u32` identifier of the measured object |
-| 18 | `u32` point index on the measured object (§5.5) |
-
-The identifier has the same position in the shorter operands. Their point
-index is not known, so a dimension with two shorter operands is unread.
-
-These fields follow the last operand:
-
-| Offset after the operands | Field |
-| ---: | --- |
-| 8 | `u32` identifier of the reference line, or `0` |
-| 16 | `f64` value |
-
-The value of a dimension of kind `2` or `4` is the radius in metres of its
-one operand, a circle or an arc. A linear dimension with one operand measures
-from the start to the end of a line. A linear dimension with two operands
-measures between their points. Without a reference line, the measured quantity
-is:
-
-| Bit `0x01` at 17 | Bit `0x04` at 11 | Value |
-| ---: | ---: | --- |
-| 0 | not used | distance between the points |
-| 1 | 0 | distance along the local x axis |
-| 1 | 1 | distance along the local y axis |
-
-With a reference line, the value is the distance from that line to a point.
-The decoder reads this form when the reference line is one of the two operands,
-and measures to the point of the other operand.
-
-The decoder compares the value with the stored curves as in §5.5. No field
-that states a driven dimension is known (DR-4520). Each stated dimension is
-read as driving with a literal value, and the decoder charges
-`sketch.dimension-driving-assumed`. Dimensions of other kinds, dimensions of
-hole positions and dimensions with an operand outside the profile count in
-`sketch.relations-unread`.
+`sketch.relation-disagrees`. The decoder does not compare a tangency of two
+lines, or a relation that needs the shape of a spline or an elliptical arc. The
+point index of an elliptical arc is not read. These relations, a relation with
+an operand outside the profile, and a relation of another class count in
+`sketch.relations-unread`. A point of a curve that a relation uses is a point
+entity with the start, end or centre role. The remaining fields of a relation object are not read.
 
 ## 6. Feature extents
 

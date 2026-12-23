@@ -396,7 +396,7 @@ fields. Use separate views with repeated geometry to compare ownership routes.
 
 **Question.** Which field of a profile dimension states that it is driven, and how do the relations and dimensions with a proxy operand resolve to model geometry?
 
-**Known.** Sections 5.5 and 5.6 state the operands, the point indices and the values. No single bit of the fields before the operand list separates the dimensions that the other relations of a profile already determine. The decoder reads each dimension as driving with `sketch.dimension-driving-assumed`. The kinds `3` (angle) and `9`, the dimensions of hole positions, and the point index of the 22-byte and 30-byte operands are not read.
+**Known.** Section 5.5 states the operands and the point indices of a relation. An operand can be a proxy of model geometry outside the profile. The decoder does not read the dimensions of a profile, and it does not read a relation with a proxy operand. Both count in `sketch.relations-unread`.
 
 **Need.** Save a fully constrained sketch with one more dimension that Solid Edge makes driven. Save a copy with that dimension changed to driving and another dimension changed to driven. Save one angular dimension with two values. Save a dimension between a sketch line and a model edge, then move the edge. Compare the dimension objects and the proxies.
 
