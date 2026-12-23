@@ -273,3 +273,66 @@ fn an_unstated_distance_keeps_its_decoded_quantity() {
     );
     crate::test_support::review::validate(result);
 }
+
+#[test]
+fn a_mirror_about_a_sketch_line_is_symmetric() {
+    let line = |name: &str, x: f64, direction: f64| {
+        json!({"btType":"BTMSketchCurveSegment-155","entityId":name,
+            "startPointId":format!("{name}.start"),"endPointId":format!("{name}.end"),
+            "startParam":0.0,"endParam":0.01,
+            "geometry":{"btType":"BTCurveGeometryLine-117","pntX":x,"pntY":0.03,
+                "dirX":direction,"dirY":0.0}})
+    };
+    let mirror = |name: &str, first: &str, second: &str, about: &str| {
+        json!({"constraintType":"MIRROR","entityId":name,"parameters":[
+            {"parameterId":"localFirst","value":first},
+            {"parameterId":"localSecond","value":second},
+            {"parameterId":about,"value":"axis"}]})
+    };
+    let bytes = changed(|response| {
+        let sketch = &mut response["features"][0];
+        let entities = sketch["entities"].as_array_mut().unwrap();
+        entities.push(
+            json!({"btType":"BTMSketchCurveSegment-155","entityId":"axis",
+            "startPointId":"axis.start","endPointId":"axis.end","startParam":0.0,"endParam":0.01,
+            "isConstruction":true,"geometry":{"btType":"BTCurveGeometryLine-117","pntX":0.0,
+                "pntY":0.03,"dirX":0.0,"dirY":1.0}}),
+        );
+        entities.push(line("right", 0.005, 1.0));
+        entities.push(line("left", -0.005, -1.0));
+        sketch["constraints"] = json!([
+            mirror("curves", "right", "left", "localMirror"),
+            mirror("points", "right.end", "left.end", "localMirror"),
+            mirror("mixed", "right", "left.end", "localMirror"),
+            mirror("outside", "right", "left", "externalMirror"),
+        ]);
+    });
+    let result = crate::test_support::review::decode(&bytes);
+    let entity = |name: &str| json!({"kind":"entity","value":id("entity", &format!("drawn-profile/{name}"))});
+    for (name, a, b) in [
+        ("curves", "right", "left"),
+        ("points", "right.end", "left.end"),
+    ] {
+        assert_eq!(
+            constraint(&result, name)["relation"],
+            json!({"kind":"symmetric","value":{"a":entity(a),"b":entity(b),"about":entity("axis")}})
+        );
+    }
+    for name in ["mixed", "outside"] {
+        assert_eq!(constraint(&result, name)["relation"]["kind"], "native");
+    }
+    for reason in [
+        "a sketch mirror pairs two points or two curves of one kind",
+        "the mirror line lies outside the sketch",
+    ] {
+        assert!(
+            result
+                .report()
+                .losses
+                .iter()
+                .any(|loss| loss.message.contains(reason)),
+            "{reason}"
+        );
+    }
+    crate::test_support::review::validate(result);
+}

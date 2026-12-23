@@ -399,6 +399,12 @@ pub(in crate::reader) enum Relation {
         first: SketchEntityId,
         second: SketchEntityId,
     },
+    /// `first` and `second` are mirrored about the line `about`.
+    Symmetric {
+        first: Locus,
+        second: Locus,
+        about: SketchEntityId,
+    },
     Coincident {
         first: Locus,
         second: Locus,

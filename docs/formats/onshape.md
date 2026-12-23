@@ -502,7 +502,11 @@ of `localEntity1` and `localEntity2`. With two operands, `localEntity1` and
 `localEntity2` identify a point and a line. A `HORIZONTAL` or `VERTICAL`
 constraint states one line, two points, or one point and a sketch-origin
 operand in `externalSecond`. An external origin operand of a
-`COINCIDENT` constraint can occupy either operand position.
+`COINCIDENT` constraint can occupy either operand position. A `MIRROR`
+constraint states `localFirst` and `localSecond` symmetric about the sketch
+line `localMirror`; both operands are points or both are curves of one kind. A
+mirror line in `externalMirror` lies outside the sketch and the constraint stays
+native.
 `MAJOR_DIAMETER` and `MINOR_DIAMETER` store an ellipse diameter in `length`.
 
 A `BTMIndividualSketchRegionQuery-140` whose `queryString` is
@@ -553,10 +557,16 @@ states `center2d` and `radius`; an `skText` states `lowerLeftCornerPosition2d`,
 the decoder takes its angles from the solved points that `startPointId` and
 `endPointId` name. An `skEllipticalArc` states no radii, and an
 `skSplineSegment` states no control points. The decoder keeps the listed radii
-or control points when the solved end points agree with them. A solved entity
-that is missing, has another form, or does not agree keeps the geometry of
-`features.json` and charges `sketch.solution-unread`. A suppressed sketch
-without a solved row charges no loss.
+or control points when the solved end points agree with them. A solved
+`skEllipticalArc` can reach its end points only when its parameters count
+counterclockwise from the major axis, although `features.json` states
+`clockwise`; the decoder then reads the arc counterclockwise. A line segment or
+circular arc without a solved row keeps the geometry of `features.json` without
+a loss when the solved points of its ends, and of the centre of an arc, lie
+where that geometry puts them. A solved entity that is otherwise missing, has
+another form, or does not agree keeps the geometry of `features.json` and
+charges `sketch.solution-unread`. A suppressed sketch without a solved row
+charges no loss.
 
 The top-level `sketches` array in `sketches.json` contains sketch rows.
 Each row identifies its sketch through `featureId`.
