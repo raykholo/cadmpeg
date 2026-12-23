@@ -179,13 +179,22 @@ pub(super) fn sweep(
             path: value
                 .path
                 .as_ref()
-                .filter(|sketch| {
-                    stated.owners.owner(sketch).is_some_and(|owner| {
+                .filter(|path| {
+                    stated.owners.owner(&path.sketch).is_some_and(|owner| {
                         owner == holder || stated.names.precedes(owner, holder)
                     })
                 })
-                .and_then(|sketch| {
-                    selections::named(vec![selections::picked(PickTarget::Sketch(sketch.clone()))])
+                .and_then(|path| {
+                    let picks = match &path.curves {
+                        Some(curves) => curves
+                            .iter()
+                            .map(|curve| {
+                                selections::picked(PickTarget::SketchEntity(curve.clone()))
+                            })
+                            .collect(),
+                        None => vec![selections::picked(PickTarget::Sketch(path.sketch.clone()))],
+                    };
+                    selections::named(picks)
                 })
                 .unwrap_or_else(selections::unread),
             controls: SweepControls {
