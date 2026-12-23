@@ -1111,3 +1111,39 @@ fn schema_prefix_does_not_widen_unclassified_schema_admission() {
     payload[17..19].copy_from_slice(&[0x84, 0xd0]);
     assert!(rows(&payload, &BTreeSet::from([9877]), 0).is_empty());
 }
+
+fn hole_row(form: u8, choices: &[u8]) -> FeatureRow {
+    // e3 f6, class 911, e1, the form, then the parameter choices.
+    let mut body = vec![0xe3, 0xf6, 0x83, 0x8f, 0xe1, form, 0x00];
+    body.extend_from_slice(&[0x83, 0xdf, 0xf6, 0xe3]);
+    body.extend_from_slice(choices);
+    FeatureRow {
+        feature_id: 7,
+        root_schema_class: Some(crate::feature::schema::SchemaClass::Hole),
+        stream_offset: 0,
+        body: body.try_into().expect("row body"),
+        body_offset: 1,
+        offset: 0,
+    }
+}
+
+#[test]
+fn a_straight_hole_row_states_the_through_all_depth() {
+    let through = hole_row(1, &[0x00, 0xd0, 0x10, 0x00, 0x00]);
+    assert!(super::hole_through_all(std::slice::from_ref(&through), 7));
+    assert!(!super::hole_through_all(std::slice::from_ref(&through), 8));
+}
+
+#[test]
+fn a_hole_depth_is_not_through_all_without_the_exact_choice_of_every_row() {
+    let through = hole_row(1, &[0x00, 0xd0, 0x10, 0x00, 0x00]);
+    for other in [
+        hole_row(1, &[0x00, 0xc4, 0x10, 0x00, 0x00]),
+        hole_row(2, &[0x00, 0xd0, 0x10, 0x00, 0x00]),
+        hole_row(1, &[0x00, 0xd0, 0x10]),
+    ] {
+        assert!(!super::hole_through_all(std::slice::from_ref(&other), 7));
+        assert!(!super::hole_through_all(&[through.clone(), other], 7));
+    }
+    assert!(!super::hole_through_all(&[], 7));
+}

@@ -5321,6 +5321,18 @@ first plane row is the hole's native placement-face selection.
 When that surface is a transferred B-rep face, the surface identifier selects
 the face with the same native identifier.
 
+The `param_choice_ptr` body of a class-911 row begins after `83 df f6 e3` and
+stores `blend_choice` and then `depth_choice`. In a row with
+`feat_type_ptr.form` 1, `blend_choice` `00` and `depth_choice` `d0 10 00 00`
+select the through-all depth. Such a hole has no depth value and no bottom.
+The span between its generated entry and exit is geometry, not a design
+dimension. The hole selects this depth only when every class-911 row of the
+feature has form 1 and these bytes.
+
+For any other choice, a hole depth that a dimension table states is the depth
+of the hole. A depth that is measured on the generated planes, cylinders or
+envelopes records `feature.hole-depth-computed`.
+
 In a class-911 feature, `feat_type_ptr.form` identifies the broad construction form: `1` is straight or extruded and `2` is sketched or revolved. This field does not select a plain, counterbored, or countersunk entry. Counterbore and countersink additions have separate semantics. A counterbore entry joins the bore to a larger coaxial entry cylinder through a planar annular shoulder. A countersink entry joins the bore to a larger coaxial entry radius through a conical annulus. A conical drill point at the bottom does not establish an entry countersink. The profile and transition must belong to the same feature and entry; missing placement or topology leaves the detailed form unresolved.
 
 A class-911 simple-hole generated table has four entries in the order entry
@@ -5332,7 +5344,8 @@ midpoints. Both cylinder uses share this carrier. Layouts with additional
 entries do not use this simple-hole rule. The midpoint of the entry square is
 the neutral hole position, twice the square half-span is its diameter, and the
 four-entry form is a simple cylindrical hole.
-The termination plane is the flat blind bottom of that simple hole. The vector from the entry
+Unless the feature row selects the through-all depth, the termination plane is
+the flat blind bottom of that simple hole. The vector from the entry
 plane to the termination plane states the drilling sense. Design projection
 states one resolved direction when every placement has a drilling direction
 and all normalized directions agree. The direction of a compact simple hole is

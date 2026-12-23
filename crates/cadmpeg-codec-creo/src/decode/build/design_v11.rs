@@ -29,7 +29,7 @@ use cadmpeg_ir::{AnnotationBuilder, Exactness};
 
 use crate::container::ContainerScan;
 use crate::decode::feature_record::FeatureRecord;
-use crate::decode::operation::Operation;
+use crate::decode::operation::{HoleDepth, Operation};
 use crate::decode::source_carriers::SourceUnitCarriers;
 use crate::legacy::PrincipalUnitSystem;
 
@@ -227,6 +227,19 @@ pub(super) fn project(
         losses.push(crate::loss::CreoLossCode::FeatureShellDefinitionIncomplete.note(format!(
             "Shell wall dimension, direction, or removed-face selection is unread: {}", record.id
         )));
+    }
+    for record in timeline.iter().filter(|record| {
+        matches!(
+            &record.operation,
+            Operation::Hole(hole) if matches!(hole.depth, HoleDepth::Computed(_))
+        )
+    }) {
+        losses.push(
+            crate::loss::CreoLossCode::FeatureHoleDepthComputed.note(format!(
+                "The hole depth is measured on the hole geometry; the stored depth limit is unread: {}",
+                record.id
+            )),
+        );
     }
     ir.design.names = names.table(ctx, ir)?;
     Ok(())
