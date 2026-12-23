@@ -470,6 +470,14 @@ extrema.
 reproduce the same envelope. Those assignments need an independent chart
 witness to select a frame.
 
+### GS-40. Role of an unoriented plane slot
+
+**Question.** What does a plane slot with orientation `00` state about its feature?
+
+**Known.** The slot has the header `<geom_id> 22 <feat_id> 00 f6 00`, an envelope of ten zeros, a plane local system, and a null `list_id` and `list_type`. It occurs in the visible and in the nonvisible surface array and counts as one slot of either. Its `feat_id` is the feature that also owns the surface rows around it. In the visible array it follows a row with boundary `06`, and no curve row names its identifier as a face. In the nonvisible array it follows a row with boundary `06` or `f6`, and nonvisible curve rows name some of the slots as a face and not the others. The decoder counts the slot and does not state its plane.
+
+**Need.** Save a feature that builds such planes. Change only its angle, then only one of its offsets, and compare the local system of each slot to find the operand that each plane follows.
+
 ### GS-39. Curve-row extended linkage link values
 
 **Question.** What integer values do the extended curve-row `<compact-link>` forms `ea XX YY ZZ` (4 bytes) and `eb XX YY ZZ WW` (5 bytes) encode?
@@ -671,25 +679,21 @@ and `0x52` in `torus.local_sys`; `0x18`, `0x19`, and `0x32` in
 an independently known tangent, frame entry, or knot value, compared byte for
 byte against the admitted scalar lanes in `creo_prt.md` §3.
 
-### GS-4065A. Angular wall-frame, endpoint-literal, and rotation-cylinder envelope mismatches
+### GS-4065A. Angular wall-frame and rotation-cylinder envelope mismatches
 
 **Question.** Which complete scalar productions and sign rules resolve angular
-plane local systems, full-width subunit literals in angular endpoint bodies,
-and signed rotation-cylinder frames whose decoded frame conflicts with the
-stored envelope?
+plane local systems and signed rotation-cylinder frames whose decoded frame
+conflicts with the stored envelope?
 
-**Known.** Three angular-frame lanes leave source bytes native:
+**Known.** Two angular-frame lanes leave source bytes native:
 - Plane local systems selected for the angular rotation-field production fail
   complete field admission (`geometry.plane-angular-frame-unresolved`).
-- Angular endpoint bodies contain full-width subunit literals whose signed
-  ownership is unresolved (`geometry.angular-endpoint-literal-unresolved`).
 - Rotation-cylinder records carry a complete signed frame and radius that
   disagree with the stored bounded envelope
   (`geometry.cylinder-rotation-envelope-unresolved`).
 
-**Need.** Controlled saves varying only the plane orientation, endpoint angle,
-or cylinder axis sign and comparing the local-system slots, endpoint scalar
-bytes, and bounded envelope values.
+**Need.** Controlled saves varying only the plane orientation or cylinder axis
+sign and comparing the local-system slots and bounded envelope values.
 
 ### GS-4065B. Revolution carrier rotation fields and boundary circle intervals
 
@@ -1348,7 +1352,7 @@ table and their related identifiers with the class-210 links.
 
 **Question.** Which stored field states whether a flat sheet wall's material lies along, opposite, or symmetric about its section normal?
 
-**Known.** A class-`942` row with form `1024` is a flat sheet wall. Its owner-bound type-`9` dimension stores a signed thickness. A change of thickness magnitude alone establishes neither a reversed material side nor a symmetric wall.
+**Known.** A class-`942` row with form `1024` is a flat sheet wall. Its owner-bound type-`9` dimension stores a signed thickness. A change of thickness magnitude alone establishes neither a reversed material side nor a symmetric wall. The side is read from the wall's own caps where one cap is on the section plane and one is a thickness from it (`creo_prt.md` "Flat sheet wall form"). A wall whose caps do not have these positions, a symmetric wall among them, keeps its side unread.
 
 **Need.** Save one unchanged asymmetric profile with the material along, opposite, and symmetric about its normal, keeping the thickness fixed. Compare the form fields, the signed thickness dimension, the section transform, and the ownership of the generated caps.
 
@@ -1364,7 +1368,7 @@ A part-width flange stores one type-`9` element for each end of the wall that is
 
 The affected-geometry array states faces of the wall, among them the end face that the flange replaces and both broad faces. The affected-edge array states several edges and no element marks one of them. The curve row of the attached edge is absent when the bend consumes the edge, so no stored edge identifier is proved to name the attachment.
 
-**Need.** Save a flat wall with one flange. Change only its attachment edge to the other broad face of the same end, then to another end, and compare the two affected-identifier arrays and the feature production for the field that follows the edge. Save the flange with each height datum option in turn, keeping the height, to map each option to a type. Change only the flange's bend radius. Save a part-width flange set back at one end only, then the same value at the other end only, and compare the feature production and the dimension elements for the field that follows the end. Save a corner relief of each shape with the same size, then change only the size. Change only the bend position, then only the bend direction.
+**Need.** Save a flat wall with one flange. Change only its attachment edge to the other broad face of the same end, then to another end, and compare the two affected-identifier arrays and the feature production for the field that follows the edge. Save the flange with each height datum option in turn, keeping the height, to map each option to a type. Change only the flange's bend radius. Save a part-width flange set back at one end only, then the same value at the other end only, and compare the feature production and the dimension elements for the field that follows the end. Save a two-edge flange in which no two type-`9` values are equal, then change only the corner gap. Save a corner relief of each shape with the same size, then change only the size. Change only the bend position, then only the bend direction.
 
 ### SP-48. Sketch plane of a sweep that is not on its stored plane
 
