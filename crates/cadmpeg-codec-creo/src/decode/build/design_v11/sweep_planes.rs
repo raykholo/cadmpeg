@@ -28,12 +28,12 @@ use cadmpeg_ir::units::{FinitePoint3, UnitVector3};
 use crate::container::ContainerScan;
 use crate::datum::DatumPlaneRecord;
 use crate::decode::feature_record::FeatureRecord;
-use crate::decode::operation::{Operation, Sweep};
+use crate::decode::operation::{Operation, Sweep, SweepPath};
 use crate::decode::sketch_ids::model_sketch_id;
 use crate::decode::surfaces::prototypes::{
     first_instance_nonvisible_plane_frames, frame_places_plane, PrototypeLocalFrame,
 };
-use crate::decode::uniqueness::exactly_one;
+use crate::decode::uniqueness::{exactly_one, is_trajectory_chain};
 use crate::feature::definitions::{
     FeatureDefinition, FeatureParameterFrame, FeatureParameterFrameKind, FeatureParameterFrameOwner,
 };
@@ -122,7 +122,7 @@ fn lies_in(geometry: &Topology, surface: u32, frame: &FrameValue) -> bool {
 }
 
 /// Give an unplaced `sketch` the stored `frame`.
-fn resolve(sketch: &mut Sketch, frame: FrameValue) {
+pub(super) fn resolve(sketch: &mut Sketch, frame: FrameValue) {
     let SketchPlane::Placed(placement) = &mut sketch.plane else {
         return;
     };
@@ -179,7 +179,8 @@ fn apply_paths(
 ) -> Result<(), CodecError> {
     for record in timeline {
         let Operation::Sweep(Sweep {
-            path: Some(path), ..
+            path: Some(SweepPath { sketch: path, .. }),
+            ..
         }) = &record.operation
         else {
             continue;
@@ -205,10 +206,9 @@ fn apply_paths(
         let Some(frame) = path_frame(definition, &scan.planes.datums, &rows, length_scale) else {
             continue;
         };
-        for sketch in &mut ir.design.sketches {
-            if sketch.id == *path {
-                resolve(sketch, frame);
-            }
+        let mut sketches = ir.design.sketches.iter_mut();
+        if let Some(sketch) = sketches.find(|sketch| sketch.id == *path) {
+            resolve(sketch, frame);
         }
     }
     Ok(())
@@ -253,12 +253,9 @@ pub(super) fn apply(
         let Some(key) = numbered_identity(record.id.as_str(), FEATURE) else {
             continue;
         };
-        let Some(definition) = exactly_one(
-            scan.features
-                .definitions
-                .iter()
-                .filter(|definition| definition.identity.owner_feature_id() == Some(key)),
-        ) else {
+        let Some(definition) = exactly_one(scan.features.definitions.iter().filter(|definition| {
+            definition.identity.owner_feature_id() == Some(key) && !is_trajectory_chain(definition)
+        })) else {
             continue;
         };
         let Some(frame) = record_frame(definition, length_scale) else {

@@ -43,6 +43,7 @@ mod parameters;
 mod relations;
 mod sketches;
 mod sweep_planes;
+mod sweep_trajectory;
 
 const TIMELINE: IdentityNamespace = cadmpeg_ir::identity_namespace!("creo", "model", "timeline");
 const SECTIONS: IdentityNamespace = cadmpeg_ir::identity_namespace!("creo", "model", "sections");
@@ -87,6 +88,7 @@ pub(super) fn project(
     sweep_planes::apply(ctx, scan, carriers.length_scale_mm(), ir, &timeline)?;
     // After the passes that read the numbers.
     driven_values::apply(scan, ir);
+    sweep_trajectory::apply(ctx, scan, carriers.length_scale_mm(), ir, &timeline, losses)?;
     losses.extend(flange_loss_notes(
         timeline.iter().map(|record| &record.operation),
     ));
