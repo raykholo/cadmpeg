@@ -49,6 +49,7 @@ macro_rules! required {
     };
 }
 
+mod bend_wall;
 mod binder;
 mod body;
 pub(crate) mod cell_content;
@@ -101,6 +102,8 @@ pub(crate) struct DesignObjects<'a> {
     pub(crate) objects: &'a [ObjectRecord],
     pub(crate) extensions: &'a [crate::native::ExtensionRecord],
     pub(crate) products: &'a [crate::native::ProductNodeRecord],
+    /// The elements of the decoded shapes.
+    pub(crate) topology: &'a [crate::topology_transfer::TopologyOccurrence],
 }
 
 #[derive(Clone, Copy)]
@@ -145,6 +148,7 @@ pub(crate) fn transfer(
         objects,
         extensions,
         products,
+        topology,
     } = graph;
     let attachment_owners = extensions
         .iter()
@@ -422,6 +426,7 @@ pub(crate) fn transfer(
             );
         }
     }
+    bend_wall::settle(ir, properties, topology, &mut features);
     append_property_expression_parameters(&mut reads, objects, &properties_by_owner)?;
     offset_parameters::append(&mut reads, objects, &properties_by_owner)?;
     let read = FileParameters {
@@ -519,6 +524,9 @@ fn read_operation(
     } = *sources;
     let (id, kind) = (object.id().as_str(), object.type_name.as_str());
     Ok(match kind {
+        _ if bend_wall::is_bend_wall(object, owned) => {
+            Some(Read::BendWall(bend_wall::read(ctx, owned, links)?))
+        }
         kind if is_body(kind) => {
             body::read(id, owned, links.feature_ids, parent_map).map(Read::Body)
         }
@@ -1497,18 +1505,22 @@ fn append_operation_parameters(
         known.insert(property.name.clone());
         reads.push(parameter);
     }
-    if is_property_bag(object, properties) {
+    let is_bag = is_property_bag(object, properties);
+    let is_wall = bend_wall::is_bend_wall(object, properties);
+    if is_bag || is_wall {
         for property in properties.iter().copied().filter(|property| {
             matches!(
                 property.type_name.as_str(),
                 "App::PropertyLength" | "App::PropertyDistance" | "App::PropertyAngle"
-            ) && matches!(
-                property.body,
-                PropertyBody::Persisted {
-                    dynamic: Some(_),
-                    ..
-                }
-            )
+            ) && ((is_wall && bend_wall::DIMENSIONS.contains(&property.name.as_str()))
+                || (is_bag
+                    && matches!(
+                        property.body,
+                        PropertyBody::Persisted {
+                            dynamic: Some(_),
+                            ..
+                        }
+                    )))
         }) {
             if known.contains(&property.name) {
                 continue;

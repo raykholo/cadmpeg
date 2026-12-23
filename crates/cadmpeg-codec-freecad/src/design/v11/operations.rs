@@ -15,6 +15,7 @@ mod pipe;
 mod primitive;
 mod revolve;
 mod shape_copy;
+mod sheet_metal;
 mod surface;
 
 use std::cell::Cell;
@@ -275,6 +276,9 @@ pub(super) fn project(
         ReadOperation::Helix(read) => curve::helix(read, stating, losses),
         ReadOperation::Section(read) => curve::section(read, stating, losses),
         ReadOperation::Projection(read) => curve::projection(read, stating, losses),
+        ReadOperation::BendWall(read) => {
+            sheet_metal::wall(read.wall.as_ref().ok()?, stating, losses)
+        }
     };
     if stating.named_only.get() {
         stating.note(&["operand that no state holds"], losses);
