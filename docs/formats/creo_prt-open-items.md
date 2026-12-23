@@ -2347,7 +2347,7 @@ A positional instance can also lack its own `S2D<digits> 00` name. The `e3` byte
 
 **Question.** Which signs do eight-byte `2d` and `46` scalars take outside the model plane and cylinder productions that `creo_prt.md` §2.3 covers, and which extents do the type-24 round envelopes state?
 
-**Known.** `creo_prt.md` §2.3 reads `2d` as positive and `46` as negative in the chart bounds, outline corners and local-system origin of positional plane and cylinder rows, and the decoder's token walk over a model row does so. Some direct cylinder-frame readers and the marker-led plane-corner production decode their coordinates by their own rules. Cone, torus, sphere, spline and fillet rows have no envelope that was checked against their surface, and neither have `ActDatums` or cross-section rows. Some round-envelope readers take a chart `v` span as a diameter, which is also the axial length of a partial cylinder.
+**Known.** `creo_prt.md` §2.3 reads `2d` as positive and `46` as negative in the chart bounds, outline corners and local-system origin of positional plane and cylinder rows. The decoder's token walk and its direct cylinder-frame readers over a model row do so. The marker-led plane-corner production decodes its coordinates by its own rules. Cone, torus, sphere, spline and fillet rows have no envelope that was checked against their surface, and neither have `ActDatums` or cross-section rows. The decoder places no cylinder from a cross-section row, and its token values there follow the model reading without a check.
 
 **Need.** One part with a rounded edge, a cone and a torus whose outlines span both sides of the origin in each axis, saved at two positions that differ by a translation along all three axes, so that each stored coordinate changes by a known signed amount. The rounded edge should have a length that differs from its radius and from its diameter.
 
@@ -2358,3 +2358,20 @@ A positional instance can also lack its own `S2D<digits> 00` name. The `e3` byte
 **Known.** `creo_prt.md` §6 reads the through-all depth of a form-1 hole. A linear extrusion with a blind depth stores `depth_choice` `c4 10 00 00`. A form-2 hole, which has an entry profile or a drill point, also stores `c4 10 00 00`. A form-2 counterbore row with this value has a four-value dimension table whose last linear value is not used by the decoder and can exceed the thickness of the drilled solid. No record ties `c4 10 00 00` in a form-2 row to a blind or a through-all option.
 
 **Need.** Saves of one plate with one hole, each save changing only the depth control: a simple hole blind to a depth less than the thickness; the same hole blind to a depth equal to the thickness; through all; to next; to a selected face. The same five saves for a standard hole with a counterbore. Compare `depth_choice` and the dimension table of each save.
+
+### DE-4068. Type-24 cylinder bodies that place no cylinder
+
+**Question.** Which axis line does a bounded type-24 round envelope state, and which radius and axis do the other bounded type-24 bodies state?
+
+**Known.** `creo_prt.md` states the radius of a whole-body envelope that sweeps a quarter or a half turn. Its box fits more than one axis line. No example with an independently known cylinder has a full-turn envelope, an envelope opened by `4c b7`, `eb ba`, `19` or `32`, a three-frame body around `78 ac`, an XZ-axis body opened by `20 10 00`, or a body that states a centre and an edge sample. The decoder places no cylinder from these, and matches no two reference arcs against an envelope.
+
+No example with an independently known cylinder has any of these bodies, and the decoder places no cylinder from them: a radial envelope with a stored last coordinate or an `f7 19` trailer; a `15` or `17` symmetric-revolution body; a body with two seven-byte leading scalars, `18`, `0e` and `f7 19` around a radial sample; an `11 18 13` referenced planar envelope; an `11 18 13` or `11 <length> 13` axial and radial body; and a held-center body opened by `18`.
+
+A round-edge chord does not state its sweep. The decoder reads equal chord components across the proven axis as a quarter turn; a half turn that starts at 45 degrees to a model axis gives equal components too, with another radius.
+
+A box does not state that its axis is a model axis. The decoder takes a model axis only from two cap planes of the owning feature.
+
+**Need.** One part with a full round boss, a quarter-round edge and a half-round edge, each with a length different from its radius and its diameter, and one round feature whose axis is oblique to two model axes. Save it, with a section through the three rounds, at two positions that differ by a translation along all three axes.
+
+For each body above, the smallest save is one feature on a block, saved twice with a translation along all three axes that leaves no coordinate at zero:
+a radial envelope and a referenced planar envelope, a half-round boss pointing along Z and then along negative Z; a symmetric revolution, a revolved boss with its profile symmetric about the axis; a radial sample and an axial and radial body, a round hole of length different from its radius, once along X and once along Y; a held center, a round hole along X whose center has equal Y and Z. For the chord, add a half-round edge turned 45 degrees about its own axis.

@@ -1,5 +1,9 @@
 // SPDX-License-Identifier: Apache-2.0
 
+/// Largest off-axis component, relative to the on-axis one, of a direction
+/// that lies on a model axis.
+const EPS_MODEL_AXIS: f64 = 1.0e-9;
+
 /// A model-space coordinate axis.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Axis {
@@ -18,6 +22,18 @@ impl Axis {
             Self::Y => 1,
             Self::Z => 2,
         }
+    }
+    /// The model axis `direction` lies along, in either sense.
+    pub(crate) fn of_direction(direction: [f64; 3]) -> Option<Self> {
+        Self::ALL.into_iter().find(|axis| {
+            let along = direction[axis.index()].abs();
+            along.is_finite()
+                && along > 0.0
+                && axis
+                    .complement()
+                    .into_iter()
+                    .all(|other| direction[other.index()].abs() <= EPS_MODEL_AXIS * along)
+        })
     }
     /// The two perpendicular model axes.
     pub(crate) const fn complement(self) -> [Self; 2] {
