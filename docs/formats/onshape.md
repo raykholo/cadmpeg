@@ -1537,6 +1537,17 @@ outside does not refuse. The reader records
 `sketch.region-boundary-inferred` for the added boundary. A boundary that the
 walk cannot close keeps its precise refusal.
 
+An extrude with `startOffset` and `startOffsetBound` `ENTITY` starts at the
+entity under `startOffsetEntity`. A query of `EntityType.EDGE` names edges of
+the state before the extrude. The start is the plane through the edge normal
+to the extrude direction, stated as a point construction that lies on the edge.
+The dependency is the producer of the edge. The edge is a line, circle or
+ellipse on a plane parallel to the profile sketch. Another edge, a profile
+without one sketch plane, and a selection of edges together with other
+entities refuse. A query can resolve to several edges on different planes. The
+decoder assumes that the first stored id gives the start plane and records
+`extrude.start-edge-assumed`.
+
 A solid extrude can select planar faces of an earlier body. `makeQuery`
 scripts with `CAP_FACE`, `SWEPT_FACE`, or `SPLIT` select the stored
 `deterministicIds` in the rollback state before the extrude. Each face pick

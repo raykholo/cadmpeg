@@ -530,6 +530,27 @@ impl<'a> Inputs<'a> {
             .map(|state| Rc::new(state.input))
     }
 
+    /// Whether the input edge `id` lies on a line, circle or ellipse.
+    pub(in crate::reader) fn input_edge_is_analytic(
+        &self,
+        ordinal: usize,
+        feature: &Value,
+        id: &str,
+    ) -> bool {
+        // The state was loaded before; its sampling losses are charged once.
+        let charged = self.sampling_report.take();
+        let state = self.load(ordinal, feature);
+        self.sampling_report.replace(charged);
+        state.is_ok_and(|state| {
+            state
+                .edges
+                .get(id)
+                .and_then(|edge| edge.pointer("/curve/type"))
+                .and_then(Value::as_str)
+                .is_some_and(|kind| matches!(kind, "LINE" | "CIRCLE" | "ELLIPSE"))
+        })
+    }
+
     pub(crate) fn producer(
         &self,
         ordinal: usize,

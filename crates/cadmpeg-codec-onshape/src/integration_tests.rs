@@ -12,6 +12,7 @@ mod custom_features;
 mod derived;
 mod design_layer;
 mod ellipse_regions;
+mod extrude_start_edge;
 mod face_frames;
 mod face_sketch;
 mod loft;

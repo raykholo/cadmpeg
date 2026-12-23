@@ -844,6 +844,15 @@ pub(super) fn validate_dependencies(
                     "booleanScope",
                 )
                 | (Operation::Hole, "scope") => Some(topology::OperandKind::Body),
+                // An extrude can start on the plane of an edge.
+                (Operation::Extrude { .. }, "startOffsetEntity")
+                    if !named.is_empty()
+                        && named.iter().all(|leaf| {
+                            leaf.get("entityType").and_then(Value::as_str) == Some("EDGE")
+                        }) =>
+                {
+                    Some(topology::OperandKind::Edge)
+                }
                 (Operation::OffsetPlane, "entities")
                 | (Operation::Sketch, "sketchPlane")
                 | (Operation::Extrude { .. }, "endBoundEntityFace")

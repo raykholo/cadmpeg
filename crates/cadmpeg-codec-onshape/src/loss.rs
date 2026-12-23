@@ -9,6 +9,7 @@ pub(super) enum OnshapeLossCode {
     SheetMetalControlsAssumed,
     ExtrudeBodyFaceUnsupported,
     ExtrudeFaceOrientationAssumed,
+    ExtrudeStartEdgeAssumed,
     HistoryNotSupported,
     SketchFaceProducerUnresolved,
     HoleVersionUnsupported,
@@ -103,6 +104,7 @@ impl OnshapeLossCode {
         match self {
             Self::ExtrudeFaceOrientationAssumed => "extrude.face-orientation-assumed",
             Self::ExtrudeBodyFaceUnsupported => "extrude.body-face-unsupported",
+            Self::ExtrudeStartEdgeAssumed => "extrude.start-edge-assumed",
             Self::SheetMetalNative => "sheet-metal.form-native",
             Self::SheetMetalControlsAssumed => "sheet-metal.controls-assumed",
             Self::DraftFormUnsupported => "draft.form-unsupported",
@@ -258,6 +260,10 @@ mod tests {
         assert_eq!(
             OnshapeLossCode::ExtrudeFaceOrientationAssumed.code(),
             "extrude.face-orientation-assumed"
+        );
+        assert_eq!(
+            OnshapeLossCode::ExtrudeStartEdgeAssumed.code(),
+            "extrude.start-edge-assumed"
         );
         assert_eq!(
             OnshapeLossCode::ExtrudeBodyFaceUnsupported.code(),
