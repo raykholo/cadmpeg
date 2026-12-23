@@ -260,7 +260,9 @@ pub(super) fn unstated_axis(
 }
 
 /// The axis point and unit axis direction of a cylinder, cone or torus.
-fn axis_line(surface: &SolvedSurfaceGeometry) -> Option<(Point3, Vector3)> {
+pub(in crate::design_v11::ops) fn axis_line(
+    surface: &SolvedSurfaceGeometry,
+) -> Option<(Point3, Vector3)> {
     match surface {
         SolvedSurfaceGeometry::Cylinder(cylinder) => {
             Some((cylinder.origin().get(), *cylinder.frame().axis().as_raw()))

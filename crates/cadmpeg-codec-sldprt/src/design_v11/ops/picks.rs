@@ -248,6 +248,15 @@ pub(super) fn coincident<K: ConstructionKind>(reference: OrderedSelection) -> Co
     through(Some(role), reference)
 }
 
+/// The construction on the axis of the surface that `reference` picks.
+pub(super) fn axis_of<K: ConstructionKind>(reference: OrderedSelection) -> Construction<K> {
+    let role = InputRole {
+        subject: Subject::Whole,
+        relation: Relation::AxisOf,
+    };
+    through(Some(role), reference)
+}
+
 /// The distinct picks of `picks`, in order.
 pub(super) fn named<O: MemberOrder>(
     picks: impl Iterator<Item = Option<Picked>>,

@@ -2688,6 +2688,26 @@ Parsed by:
 | 10 | 2 | `line` | `u16` | little | spec | the u16 position of the axis line |
 | 12 | 4 | `marker` | `bytes[4]` | little | spec | and `ff ff ff ff` · value `[255, 255, 255, 255]` |
 
+## `reference_axis_component_cell`
+
+Spec §2 · layout: byte offsets · size: 34 B
+
+Offsets begin at the source identifier; the handle words follow at +34.
+
+Parsed by:
+- `crates/cadmpeg-codec-sldprt/src/resolved_features/axis_references.rs`
+
+| Offset | Size | Field | Type | Endian | Src | Meaning |
+| -----: | ---: | ----- | ---- | ------ | --- | ------- |
+| 0 | 4 | `source` | `u32` | little | spec | the u32 source identifier of one reference axis |
+| 4 | 4 | `stamp` | `u32` | little | spec | a nonzero u32 time stamp |
+| 8 | 10 | `words` | `bytes[10]` | little | spec | the bytes `00 00 01 00 00 00 00 00 00 00` · value `[0, 0, 1, 0, 0, 0, 0, 0, 0, 0]` |
+| 18 | 4 | `identifier` | `u32` | little | spec | an opaque u32 identifier |
+
+Unstated regions:
+
+- `22..34` (12 B): The specification assigns no meaning to these bytes.
+
 ## `revolution_line_reference_versioned_prefix`
 
 Spec §2 · layout: byte offsets · size: 32 B

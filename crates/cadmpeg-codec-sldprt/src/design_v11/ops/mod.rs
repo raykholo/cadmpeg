@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 //! The operation of a feature, stated from its record.
 
+mod axis;
 mod body;
 pub(super) mod datum;
 mod dressup;
@@ -85,6 +86,9 @@ pub(super) struct Out {
     contradicted_axes: Vec<FeatureId>,
     placed_axes: Vec<FeatureId>,
     unstated_axes: Vec<FeatureId>,
+    /// The axis references that give no pick, each with its class, its place
+    /// and why.
+    unread_axis_references: Vec<LossNote>,
     /// The scales whose center word `0` is read as the centroid.
     centroid_centers: Vec<FeatureId>,
     /// The scales whose center word `1` is read as the model origin.
@@ -122,6 +126,7 @@ impl Out {
         notes.extend(self.extrudes.notes());
         notes.extend(self.revolves.notes());
         notes.extend(self.lofts.notes());
+        notes.extend(self.unread_axis_references.iter().cloned());
         for feature in &self.unmeasured_hole_starts {
             notes.push(SldprtLossCode::DesignHoleStartAssumed.note(format!(
                 "{feature}: the decoder cannot measure the face that a face reference of the \

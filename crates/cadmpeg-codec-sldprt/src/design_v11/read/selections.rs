@@ -11,6 +11,7 @@ use crate::records::{
     self, FeatureInputComponentPathEntry, FeatureInputEdgeSelection, FeatureInputLane,
     FeatureInputSurfaceSelection,
 };
+use crate::resolved_features::axis_references::axis_face_markers;
 use crate::resolved_features::component_paths::{
     compact_edge_path_value, compact_edge_selection_set_value, component_path_terminal_feature,
 };
@@ -54,7 +55,10 @@ impl Hops {
         let mut tag_classes = LaneTagClasses::new();
         for lane in lanes {
             let known = exact_profiles.known_tags(&lane.id);
-            let extra_markers = collect_lane_sketch_plane_markers(lane, histories, known);
+            let mut extra_markers = collect_lane_sketch_plane_markers(lane, histories, known);
+            extra_markers.extend(axis_face_markers(lane, histories, known));
+            extra_markers.sort_unstable();
+            extra_markers.dedup();
             if lane.edge_selections.is_empty()
                 && lane.surface_selections.is_empty()
                 && extra_markers.is_empty()
@@ -150,6 +154,13 @@ pub(in crate::design_v11) struct Stored<'a> {
 }
 
 impl Read<'_> {
+    /// The hops of the face whose vector has its marker at `marker` in the
+    /// lane `lane`.
+    pub(in crate::design_v11) fn face_hops(&self, lane: &str, marker: u64) -> Option<&[Vec<u32>]> {
+        let hops = self.hops.by_offset.get(&(lane.to_owned(), marker))?;
+        Some(hops)
+    }
+
     /// The slot of the active configuration.
     pub(in crate::design_v11) fn active_slot(&self) -> Option<usize> {
         self.hops.active

@@ -1126,6 +1126,21 @@ fn copied_about(
     centre: [f64; 2],
     move_face: bool,
 ) -> (Pattern, Vec<cadmpeg_ir::report::loss::LossNote>) {
+    copied_with(centre, move_face, |_, _| {}, |_| {})
+}
+
+/// [`copied_about`], with what `solid` adds to the solid and its stored
+/// identities and what `object` adds to the lane, whose last object is the
+/// pattern's.
+pub(super) fn copied_with(
+    centre: [f64; 2],
+    move_face: bool,
+    solid: impl FnOnce(
+        &mut cadmpeg_ir::document::CadIr,
+        &mut Vec<crate::brep::attrib::NativeIdentity<cadmpeg_ir::ids::FaceId>>,
+    ),
+    object: impl FnOnce(&mut crate::records::FeatureInputLane),
+) -> (Pattern, Vec<cadmpeg_ir::report::loss::LossNote>) {
     use crate::brep::attrib::NativeIdentity;
     use cadmpeg_ir::geometry::analytic::CylinderSurface;
     use cadmpeg_ir::geometry::{SolvedSurfaceGeometry, Surface, SurfaceGeometry};
@@ -1200,12 +1215,14 @@ fn copied_about(
             values,
         });
     }
-    let native = crate::test_support::native::load_under(
+    solid(&mut ir, &mut identities);
+    let mut native = crate::test_support::native::load_under(
         ir.native.namespace("sldprt").unwrap(),
         cadmpeg_core::decode::ResourceLimits::default(),
         ir.tolerances.linear,
     )
     .unwrap();
+    object(&mut native.feature_input_lanes[0]);
     let list = SeedList {
         at: 40,
         pattern: Some("Pattern1".into()),

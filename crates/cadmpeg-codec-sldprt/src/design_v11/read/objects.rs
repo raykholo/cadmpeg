@@ -14,6 +14,7 @@ use crate::classification::{classify, FeatureClass};
 use crate::design_read::nodes::Node;
 use crate::records::{Feature, FeatureHistory, FeatureInputLane};
 use crate::resolved_features::axes::{revolution_inputs, RevolutionInputs};
+use crate::resolved_features::axis_references::{axis_references, AxisReference};
 use crate::resolved_features::component_paths::adjacent_extrusion_profiles;
 use crate::resolved_features::curves::{lane_sketch_plane_frames, SketchPlaneFrame};
 use crate::resolved_features::direct_edits::{move_body_translations, move_face_directions};
@@ -33,6 +34,8 @@ use crate::resolved_features::terminations::{
 };
 
 pub(in crate::design_v11) struct Objects<'a> {
+    /// The axis references of each circular pattern and each revolution.
+    pub(in crate::design_v11) axis_references: HashMap<String, Vec<AxisReference>>,
     pub(in crate::design_v11) hole_bodies: HashMap<String, Vec<u32>>,
     /// The translation of each body move.
     pub(in crate::design_v11) body_moves: BTreeMap<String, [Length; 3]>,
@@ -205,6 +208,7 @@ impl<'a> Objects<'a> {
             }
         }
         Ok(Self {
+            axis_references: axis_references(histories, lanes, part_version),
             hole_bodies,
             body_moves: move_body_translations(histories, lanes),
             combines: combine_selections(histories, lanes).0,

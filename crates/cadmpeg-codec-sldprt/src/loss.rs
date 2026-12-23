@@ -1003,6 +1003,9 @@ pub(crate) enum SldprtLossCode {
     /// Circular patterns whose stored copies contradict the axis that their
     /// objects state: the axis keeps its reference and no value.
     DesignPatternAxisContradicted,
+    /// Circular patterns and revolves whose stored axis reference gives no
+    /// pick: the axis keeps its value and no entity.
+    DesignAxisReferenceUnread,
     /// Circular patterns whose stored copies contradict the axis that their
     /// objects state and place a parallel axis: the axis runs through the
     /// centre about which the copies stand.
@@ -1528,6 +1531,7 @@ impl SldprtLossCode {
             Self::DesignPatternSeedsPartlyNamed => "design.pattern-seeds-partly-named",
             Self::DesignPatternSeedsFromCopyFaces => "design.pattern-seeds-from-copy-faces",
             Self::DesignPatternAxisContradicted => "design.pattern-axis-contradicted",
+            Self::DesignAxisReferenceUnread => "design.axis-reference-unread",
             Self::DesignPatternAxisFromCopies => "design.pattern-axis-from-copies",
             Self::DesignPlanarBoundaryDefiningPaths => "design.planar-boundary-defining-paths",
             Self::DesignScaleCenterAssumed => "design.scale-center-assumed",
@@ -1889,6 +1893,7 @@ impl SldprtLossCode {
             | Self::DesignPatternSeedsPartlyNamed
             | Self::DesignPatternSeedsFromCopyFaces
             | Self::DesignPatternAxisContradicted
+            | Self::DesignAxisReferenceUnread
             | Self::DesignPatternAxisFromCopies
             | Self::DesignPlanarBoundaryDefiningPaths
             | Self::DesignScaleCenterAssumed
@@ -2105,6 +2110,7 @@ impl SldprtLossCode {
             | Self::DesignPatternSeedsPartlyNamed
             | Self::DesignPatternSeedsFromCopyFaces
             | Self::DesignPatternAxisContradicted
+            | Self::DesignAxisReferenceUnread
             | Self::DesignPatternAxisFromCopies
             | Self::DesignPlanarBoundaryDefiningPaths
             | Self::DesignScaleCenterAssumed
@@ -2841,6 +2847,7 @@ mod tests {
                 "design.pattern-seeds-partly-named",
                 "design.pattern-seeds-from-copy-faces",
                 "design.pattern-axis-contradicted",
+                "design.axis-reference-unread",
                 "design.pattern-axis-from-copies",
                 "design.planar-boundary-defining-paths",
                 "design.scale-center-assumed",

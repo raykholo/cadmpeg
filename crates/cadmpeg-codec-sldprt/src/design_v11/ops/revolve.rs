@@ -430,6 +430,11 @@ impl<'a> Reader<'a> {
                 "definition.operation.value.axis"
             });
         }
+        let own = context.read.objects.revolutions.inputs.get(&self.record.id);
+        let own = own.and_then(|input| input.axis.as_ref());
+        let referenced = own
+            .filter(|_| picked.is_none())
+            .and_then(|own| self.referenced_axis(own, axis));
         let mut construction = match picked {
             Some(on) => {
                 let mut construction =
@@ -440,6 +445,7 @@ impl<'a> Reader<'a> {
                 construction
             }
             None if !stored => return None,
+            None if referenced.is_some() => return referenced,
             None => Construction {
                 inputs: Vec::new(),
                 after: Vec::new(),
@@ -573,6 +579,25 @@ fn line_record<'a>(
     }
     lines.sort_by_key(|((_, offset), _)| *offset);
     lines.get(usize::from(position)).map(|(_, entity)| *entity)
+}
+
+/// The construction of `axis` that coincides with the line of `sketch` at
+/// `position` among its line records, where that line lies on `axis`.
+pub(super) fn named_axis(
+    sketch: &SketchId,
+    position: u16,
+    axis: &AxisValue,
+    context: &Context<'_>,
+) -> Option<Construction<kinds::Axis>> {
+    let record = line_record(sketch, position, context)?;
+    let lines = on_axis(axis, sketch, context)?;
+    let on = lines.iter().find(|on| on.line.id == record.id)?;
+    let mut construction = coincident(Reader::picked(PickTarget::SketchEntity(record.id.clone())));
+    if let [input] = construction.inputs.as_mut_slice() {
+        input.reversed = (!on.along).then_some(true);
+    }
+    construction.resolved = Some(axis.clone());
+    Some(construction)
 }
 
 /// Whether `entity` is a line, where its curve is known. A block instance or

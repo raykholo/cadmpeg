@@ -283,7 +283,7 @@ fn mirror_plane_block(payload: &[u8]) -> Option<(u32, usize)> {
     Some((source, end))
 }
 
-fn has_unit_component_prefix(prefix: &[u8]) -> bool {
+pub(super) fn has_unit_component_prefix(prefix: &[u8]) -> bool {
     let is_zeros = |slice: Option<&[u8]>| slice.is_some_and(|bytes| bytes.iter().all(|&b| b == 0));
     let compact_or_v9 = prefix.len().checked_sub(43).is_some_and(|start| {
         prefix.get(start..start + 2) == Some(&[2, 0][..]) && is_zeros(prefix.get(start + 2..))

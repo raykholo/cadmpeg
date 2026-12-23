@@ -1031,11 +1031,30 @@ pub(super) fn temporary_axis_reference(
     object_start: usize,
     object_end: usize,
 ) -> Option<(cadmpeg_ir::units::FinitePoint3, UnitVector3)> {
+    let mut candidates = temporary_axes(payload, object_start, object_end)
+        .into_iter()
+        .map(|(_, axis)| axis);
+    let first = candidates.next()?;
+    candidates
+        .all(|candidate| candidate == first)
+        .then_some(first)
+}
+
+/// The declared `moTempAxisRef_w` records of an object interval, each by the
+/// offset of its declaration, with the point and the direction it stores.
+pub(super) fn temporary_axes(
+    payload: &[u8],
+    object_start: usize,
+    object_end: usize,
+) -> Vec<(usize, (cadmpeg_ir::units::FinitePoint3, UnitVector3))> {
     const NATIVE_TO_IR: f64 = 1000.0;
 
-    let end = super::DeclaredEnd::of(object_end, payload.len())?.get();
-    let last_declaration = end.checked_sub(temporary_axis::LEN)?;
-    let mut candidates = (object_start..=last_declaration).filter_map(|declaration| {
+    let last_declaration = super::DeclaredEnd::of(object_end, payload.len())
+        .and_then(|end| Some((end.get(), end.get().checked_sub(temporary_axis::LEN)?)));
+    let Some((end, last_declaration)) = last_declaration else {
+        return Vec::new();
+    };
+    let axes = (object_start..=last_declaration).filter_map(|declaration| {
         if payload.get(
             declaration + temporary_axis::CLASS_MARKER
                 ..declaration
@@ -1099,12 +1118,9 @@ pub(super) fn temporary_axis_reference(
             .then_some(())
         })()
         .is_some();
-        (compact != declared).then_some((origin, direction))
+        (compact != declared).then_some((declaration, (origin, direction)))
     });
-    let first = candidates.next()?;
-    candidates
-        .all(|candidate| candidate == first)
-        .then_some(first)
+    axes.collect()
 }
 
 /// What the objects of a revolution record state, where every lane that

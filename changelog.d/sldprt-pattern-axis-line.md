@@ -1,0 +1,1 @@
+SolidWorks: the axis of a circular pattern, and of a revolution with no profile line on its axis, picks the sketch line, the reference axis or the face that its stored axis reference names. `design.axis-reference-unread` states a reference that gives no pick.

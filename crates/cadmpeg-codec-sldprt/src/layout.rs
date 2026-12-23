@@ -2559,6 +2559,27 @@ pub(crate) mod revolution_line_reference_source_cell {
     pub(crate) const MARKER_VALUE: [u8; 4] = [0xff, 0xff, 0xff, 0xff];
 }
 
+/// Byte offsets for the `reference_axis_component_cell` record.
+///
+/// Spec §2. Record length 34 B.
+///
+/// ```text
+/// Offsets begin at the source identifier; the handle words follow at +34.
+/// ```
+pub(crate) mod reference_axis_component_cell {
+    /// Record length in bytes. Spec §2.
+    pub(crate) const LEN: usize = 34;
+    /// Offset of `source` (`u32`, little-endian). Spec §2.
+    pub(crate) const SOURCE: usize = 0;
+    /// Offset of `stamp` (`u32`, little-endian). Spec §2.
+    pub(crate) const STAMP: usize = 4;
+    /// Offset of `words` (`bytes[10]`). Spec §2.
+    pub(crate) const WORDS: usize = 8;
+    /// Stated value of `words` (`bytes[10]`). Spec §2.
+    pub(crate) const WORDS_VALUE: [u8; 10] =
+        [0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00];
+}
+
 /// Byte offsets for the `revolution_line_reference_versioned_prefix` record.
 ///
 /// Spec §2. Record length 32 B.

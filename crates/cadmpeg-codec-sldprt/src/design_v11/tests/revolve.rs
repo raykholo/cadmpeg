@@ -36,6 +36,8 @@ use crate::resolved_features::turn_sense::TurnSense;
 use crate::resolved_features::LEGACY_EXTENDED_SKETCH_MARKER;
 use cadmpeg_parasolid::xt::emitted::carrier::LINEAR_RESOLUTION_MM;
 
+mod axis_reference;
+
 const SKETCH: &str = "sldprt:model:sketch#spin";
 
 fn entity(key: &str) -> String {
@@ -139,6 +141,13 @@ fn axis_value((origin, direction): ([f64; 3], [f64; 3])) -> AxisValue {
     }
 }
 
+impl Turn {
+    /// The stored axis.
+    fn axis_value(&self) -> AxisValue {
+        axis_value(self.axis.unwrap())
+    }
+}
+
 /// A part whose history holds the built-in planes, the origin, a sketch
 /// `Sketch1` on the XY plane, and the revolves `Revolve1` and `Revolve2`.
 struct Part {
@@ -157,6 +166,18 @@ fn part(dimensions: &str, lines: &[Line], turns: Vec<Turn>) -> Part {
 /// [`part`], with `Sketch1` after the revolves where `sketch_first` is
 /// `false`.
 fn part_in_order(dimensions: &str, lines: &[Line], turns: Vec<Turn>, sketch_first: bool) -> Part {
+    part_of(dimensions, lines, turns, sketch_first, "moRevolution_c")
+}
+
+/// [`part_in_order`], whose features named `Revolve1` and `Revolve2` are of
+/// the class `class`.
+fn part_of(
+    dimensions: &str,
+    lines: &[Line],
+    turns: Vec<Turn>,
+    sketch_first: bool,
+    class: &str,
+) -> Part {
     use crate::design_read::nodes::Role;
     use crate::design_read::sketches::{
         Sketch, SketchEntity, SketchGeometry, SketchGeometryDefinition as Geometry,
@@ -165,10 +186,15 @@ fn part_in_order(dimensions: &str, lines: &[Line], turns: Vec<Turn>, sketch_firs
     use cadmpeg_ir::design::ids::{SketchEntityId, SketchId};
     use cadmpeg_ir::math::Point2;
     let revolves = &turns;
+    let (tag, end) = if class == "moRevolution_c" {
+        (r#"Revolve Type="Revolve""#, "Revolve")
+    } else {
+        ("Feature", "Feature")
+    };
     let revolve_records = (0..revolves.len())
         .map(|index| {
             format!(
-                r#"<Revolve Name="Revolve{}" Type="Revolve" id="{}">{dimensions}</Revolve>"#,
+                r#"<{tag} Name="Revolve{}" id="{}">{dimensions}</{end}>"#,
                 index + 1,
                 20 + index
             )
@@ -205,7 +231,7 @@ fn part_in_order(dimensions: &str, lines: &[Line], turns: Vec<Turn>, sketch_firs
         classes.push(("moProfileFeature_c", "Sketch1", 8));
     }
     for (index, name) in names.iter().take(revolves.len()).enumerate() {
-        classes.push(("moRevolution_c", *name, 20 + u32::try_from(index).unwrap()));
+        classes.push((class, *name, 20 + u32::try_from(index).unwrap()));
     }
     if !sketch_first {
         classes.push(("moProfileFeature_c", "Sketch1", 8));

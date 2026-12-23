@@ -10310,6 +10310,50 @@ anchor = "and `ff ff ff ff`"
 value = [0xff, 0xff, 0xff, 0xff]
 
 [[record]]
+name = "reference_axis_component_cell"
+parsed_by = "crates/cadmpeg-codec-sldprt/src/resolved_features/axis_references.rs"
+kind = "byte"
+section = "2"
+anchor = "one component cell of 34 bytes"
+size = 34
+endianness = "little"
+note = "Offsets begin at the source identifier; the handle words follow at +34."
+
+[[record.field]]
+name = "source"
+offset = 0
+type = "u32"
+source = "spec"
+anchor = "the u32 source identifier of one reference axis"
+
+[[record.field]]
+name = "stamp"
+offset = 4
+type = "u32"
+source = "spec"
+anchor = "a nonzero u32 time stamp"
+
+[[record.field]]
+name = "words"
+offset = 8
+type = "bytes[10]"
+source = "spec"
+anchor = "the bytes `00 00 01 00 00 00 00 00 00 00`"
+value = [0, 0, 1, 0, 0, 0, 0, 0, 0, 0]
+
+[[record.field]]
+name = "identifier"
+offset = 18
+type = "u32"
+source = "spec"
+anchor = "an opaque u32 identifier"
+
+[[record.gap]]
+offset = 22
+size = 12
+note = "The specification assigns no meaning to these bytes."
+
+[[record]]
 name = "revolution_line_reference_versioned_prefix"
 parsed_by = "crates/cadmpeg-codec-sldprt/src/resolved_features/axes.rs"
 kind = "byte"

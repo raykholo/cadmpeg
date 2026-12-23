@@ -69,6 +69,8 @@ pub(crate) mod assembly;
 
 pub(crate) mod axes;
 
+pub(crate) mod axis_references;
+
 pub(crate) mod base_flanges;
 
 pub(crate) mod bindings;

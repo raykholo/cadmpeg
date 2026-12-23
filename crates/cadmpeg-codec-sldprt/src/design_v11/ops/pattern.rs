@@ -34,7 +34,7 @@ use crate::records;
 use crate::resolved_features::patterns::PatternOperands;
 use crate::resolved_features::walked_patterns::{walked_circular, EPS_FULL_TURN_RAD};
 
-mod copies;
+pub(super) mod copies;
 
 /// Copy-hop codes and the number of words each hop stores after its
 /// four-word head (`docs/formats/sldprt.md` §5).
@@ -426,7 +426,13 @@ impl Reader<'_> {
             }
             axis => axis,
         };
-        let axis = if let Some(reference) = reference {
+        let stated = axis
+            .clone()
+            .and_then(|axis| self.referenced_axis(&axis, &axis));
+        let named = stated.is_some();
+        let axis = if let Some(stated) = stated {
+            stated
+        } else if let Some(reference) = reference {
             let reference = self.selection(reference);
             let mut construction = picks::coincident(reference);
             construction.resolved = axis;
@@ -437,7 +443,7 @@ impl Reader<'_> {
             }
             self.placed("the axis reference of a circular pattern", axis)
         };
-        let axis = match segment {
+        let axis = match segment.filter(|_| !named) {
             Some(segment) => on_segment(axis, Relation::Coincident, segment, Some(false)),
             None => axis,
         };
