@@ -410,7 +410,13 @@ fn a_region_that_needs_face_edges_gives_way_to_a_selection_of_the_whole_sketch()
         result.report().losses
     );
     assert!(projected(&result).is_empty());
-    assert!(!has(&result, OnshapeLossCode::RegionFaceEdgeAssumed));
+    for code in [
+        OnshapeLossCode::RegionFaceEdgeAssumed,
+        OnshapeLossCode::RegionBoundaryInferred,
+        OnshapeLossCode::RegionArrangementAssumed,
+    ] {
+        assert!(!has(&result, code), "{:?}", result.report().losses);
+    }
     let whole = review::design_operation(result.ir(), "whole");
     assert_eq!(whole["kind"], "extrude", "{:?}", result.report().losses);
 }

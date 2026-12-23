@@ -526,6 +526,10 @@ pub(super) fn profile(queries: &[Value], inputs: &topology::Inputs<'_>) -> Mappi
         }
         unread_alternates.push(pick.to_owned());
     }
+    drop(sketches);
+    if let Some(sketch) = &sketch {
+        state_face_edges(sketch, &regions, inputs)?;
+    }
     if !assumed_crossing_picks.is_empty()
         || !inferred_boundary_picks.is_empty()
         || !unread_alternates.is_empty()
@@ -574,8 +578,6 @@ pub(super) fn profile(queries: &[Value], inputs: &topology::Inputs<'_>) -> Mappi
         }
     }
     let sketch = sketch.ok_or("the sketch-region selection is empty")?;
-    drop(sketches);
-    state_face_edges(&sketch, &regions, inputs)?;
     Ok(Profile::Regions { sketch, regions })
 }
 
