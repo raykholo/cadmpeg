@@ -1224,6 +1224,8 @@ pub(crate) enum F3dLossCode {
     XrefPlacementUndecoded,
     XrefPlacementLeadingNullDiscriminatorAssumed,
     XrefPlacementLeadingTargetDiffersAssumed,
+    /// A compact legacy placement with the ordinal prefix `1` is read like one with `0`.
+    XrefPlacementOrdinalPrefixOneAssumed,
     /// A compact legacy carrier states only the insertion frame, which is taken as its pose.
     XrefPlacementPoseUnstated,
     /// An external reference has no admitted occurrence placement.
@@ -2345,6 +2347,9 @@ impl F3dLossCode {
             Self::XrefPlacementLeadingTargetDiffersAssumed => {
                 "xref.placement-leading-target-differs-assumed"
             }
+            Self::XrefPlacementOrdinalPrefixOneAssumed => {
+                "xref.placement-ordinal-prefix-one-assumed"
+            }
             Self::XrefPlacementUndecoded => "xref.placement-undecoded",
             Self::XrefPlacementPoseUnstated => "xref.placement-pose-unstated",
             Self::XrefOccurrenceUnplaced => "xref.occurrence-unplaced",
@@ -3110,6 +3115,7 @@ impl F3dLossCode {
             | Self::XrefArchiveIdentityDisagrees
             | Self::XrefPlacementLeadingNullDiscriminatorAssumed
             | Self::XrefPlacementLeadingTargetDiffersAssumed
+            | Self::XrefPlacementOrdinalPrefixOneAssumed
             | Self::XrefPlacementUndecoded
             | Self::XrefPlacementPoseUnstated
             | Self::XrefOccurrenceUnplaced
@@ -3353,6 +3359,7 @@ impl F3dLossCode {
             | Self::XrefMemberUndecoded
             | Self::XrefPlacementLeadingNullDiscriminatorAssumed
             | Self::XrefPlacementLeadingTargetDiffersAssumed
+            | Self::XrefPlacementOrdinalPrefixOneAssumed
             | Self::XrefPlacementUndecoded
             | Self::XrefPlacementPoseUnstated
             | Self::XrefOccurrenceUnplaced
@@ -4582,6 +4589,7 @@ mod tests {
                 "xref.placement-undecoded",
                 "xref.placement-leading-null-discriminator-assumed",
                 "xref.placement-leading-target-differs-assumed",
+                "xref.placement-ordinal-prefix-one-assumed",
                 "xref.placement-pose-unstated",
                 "xref.occurrence-unplaced",
                 "xref.placement-identity-assumed",
