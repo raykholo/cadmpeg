@@ -217,14 +217,77 @@ pub(crate) struct ManufacturingOperation {
     pub source: ManufacturingSource,
 }
 
-/// One `section` of a holder profile, with its value text in the tool's unit.
+/// One `section` of a holder profile, in millimeters.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct ManufacturingHolderSection {
-    /// Source `length` text; empty where the section states none.
-    pub length: String,
-    /// Source `diameter` text; empty where the section states none.
-    pub diameter: String,
+    /// The section's `length`.
+    pub length: f64,
+    /// The section's one `diameter`.
+    pub diameter: f64,
+}
+
+/// A tool's own speeds in revolutions per minute and feeds in millimeters per
+/// minute.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct ManufacturingToolTechnology {
+    /// Spindle speed.
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "deserialize_spindle_rpm"
+    )]
+    pub spindle_rpm: Option<f64>,
+    /// Spindle speed while ramping.
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "deserialize_ramp_spindle_rpm"
+    )]
+    pub ramp_spindle_rpm: Option<f64>,
+    /// Cutting feed.
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "deserialize_feed_cutting"
+    )]
+    pub feed_cutting: Option<f64>,
+    /// Plunge feed.
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "deserialize_feed_plunge"
+    )]
+    pub feed_plunge: Option<f64>,
+    /// Ramp feed.
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "deserialize_feed_ramp"
+    )]
+    pub feed_ramp: Option<f64>,
+    /// Entry feed.
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "deserialize_feed_entry"
+    )]
+    pub feed_entry: Option<f64>,
+    /// Exit feed.
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "deserialize_feed_exit"
+    )]
+    pub feed_exit: Option<f64>,
+    /// Retract feed.
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "deserialize_feed_retract"
+    )]
+    pub feed_retract: Option<f64>,
 }
 
 /// A source cutting tool and holder.
@@ -251,9 +314,52 @@ pub(crate) struct ManufacturingTool {
     pub parameters: Vec<ManufacturingParameter>,
     /// Holder geometry and source parameters.
     pub holder: Vec<ManufacturingParameter>,
-    /// Sections of the holder profile, in source order.
+    /// Sections of the holder profile, in source order. The end of the holder
+    /// at which the list starts is not stated.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub holder_sections: Vec<ManufacturingHolderSection>,
+    /// The holder's description.
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "deserialize_holder_description"
+    )]
+    pub holder_description: Option<String>,
+    /// The holder's vendor.
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "deserialize_holder_vendor"
+    )]
+    pub holder_vendor: Option<String>,
+    /// The holder's product identifier.
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "deserialize_holder_product_id"
+    )]
+    pub holder_product_id: Option<String>,
+    /// Shoulder length in millimeters.
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "deserialize_shoulder_length"
+    )]
+    pub shoulder_length: Option<f64>,
+    /// Body length in millimeters.
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "deserialize_body_length"
+    )]
+    pub body_length: Option<f64>,
+    /// The speeds and feeds of the tool's `motion` element.
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "deserialize_technology"
+    )]
+    pub technology: Option<ManufacturingToolTechnology>,
     /// Vendor text.
     #[serde(
         default,
@@ -282,3 +388,21 @@ cadmpeg_core::named_optional_field!(deserialize_number, String, "number");
 cadmpeg_core::named_optional_field!(deserialize_tool_type, String, "tool_type");
 cadmpeg_core::named_optional_field!(deserialize_vendor, String, "vendor");
 cadmpeg_core::named_optional_field!(deserialize_product, String, "product");
+cadmpeg_core::named_optional_field!(deserialize_holder_description, String, "holder_description");
+cadmpeg_core::named_optional_field!(deserialize_holder_vendor, String, "holder_vendor");
+cadmpeg_core::named_optional_field!(deserialize_holder_product_id, String, "holder_product_id");
+cadmpeg_core::named_optional_field!(deserialize_shoulder_length, f64, "shoulder_length");
+cadmpeg_core::named_optional_field!(deserialize_body_length, f64, "body_length");
+cadmpeg_core::named_optional_field!(
+    deserialize_technology,
+    ManufacturingToolTechnology,
+    "technology"
+);
+cadmpeg_core::named_optional_field!(deserialize_spindle_rpm, f64, "spindle_rpm");
+cadmpeg_core::named_optional_field!(deserialize_ramp_spindle_rpm, f64, "ramp_spindle_rpm");
+cadmpeg_core::named_optional_field!(deserialize_feed_cutting, f64, "feed_cutting");
+cadmpeg_core::named_optional_field!(deserialize_feed_plunge, f64, "feed_plunge");
+cadmpeg_core::named_optional_field!(deserialize_feed_ramp, f64, "feed_ramp");
+cadmpeg_core::named_optional_field!(deserialize_feed_entry, f64, "feed_entry");
+cadmpeg_core::named_optional_field!(deserialize_feed_exit, f64, "feed_exit");
+cadmpeg_core::named_optional_field!(deserialize_feed_retract, f64, "feed_retract");

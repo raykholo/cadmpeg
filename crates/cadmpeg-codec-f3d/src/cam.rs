@@ -21,6 +21,7 @@ use crate::loss::F3dLossCode;
 type XmlNode<'a> = Node<'a, 'a>;
 
 pub(crate) mod project;
+mod tool_values;
 mod tools;
 
 fn document_member(name: &str) -> bool {
@@ -131,7 +132,19 @@ fn unrecognised_form(node: XmlNode<'_>) -> bool {
     matches!(
         node.tag_name().name(),
         "section" | "operation" | "setup" | "job"
-    )
+    ) && !holder_section(node)
+}
+
+/// A `section` of a tool's `holder`, which is part of a profile and not a
+/// record.
+fn holder_section(node: XmlNode<'_>) -> bool {
+    node.tag_name().name() == "section"
+        && node.parent().is_some_and(|holder| {
+            holder.tag_name().name() == "holder"
+                && holder
+                    .parent()
+                    .is_some_and(|tool| tool.tag_name().name() == "tool")
+        })
 }
 
 /// Per-document classification facts, computed in one pass so no record
@@ -286,8 +299,21 @@ fn parameters<'a>(
     node: XmlNode<'a>,
     losses: &mut Vec<LossNote>,
 ) -> Result<Vec<ManufacturingParameter>, CodecError> {
+    parameters_where(ctx, index, node, losses, |_| true)
+}
+
+/// The `Parameter` elements below `node` that no nested record owns and that
+/// `own` admits.
+fn parameters_where<'a>(
+    ctx: &DecodeContext<'_>,
+    index: &Index<'a>,
+    node: XmlNode<'a>,
+    losses: &mut Vec<LossNote>,
+    own: impl Fn(XmlNode<'a>) -> bool,
+) -> Result<Vec<ManufacturingParameter>, CodecError> {
     let unread = index.local(node).iter().any(|child| {
         child.has_tag_name("Parameter")
+            && own(*child)
             && named_unit(child.attribute("name").unwrap_or("")).is_none()
             && child.attribute("expression").is_some_and(|text| {
                 literal_suffix(text).is_some() && expression_unit(text).is_none()
@@ -301,7 +327,7 @@ fn parameters<'a>(
     index
         .local(node)
         .iter()
-        .filter(|child| child.has_tag_name("Parameter"))
+        .filter(|child| child.has_tag_name("Parameter") && own(**child))
         .map(|parameter| {
             Ok(ManufacturingParameter {
                 name: owned(ctx, parameter.attribute("name").unwrap_or(""))?,
@@ -603,6 +629,8 @@ fn parse(
                 .or_default()
                 .push((node.range().start, id.clone()));
         }
+        let values =
+            tool_values::read(ctx, &id, &parameters, &tools::holder_sections(node), losses)?;
         target.tools.push(ManufacturingTool {
             id,
             number,
@@ -612,7 +640,13 @@ fn parse(
             vendor: stated(&parameters, ["tool_vendor", "tool.manufacturer"]).map(str::to_owned),
             product: stated(&parameters, ["tool_productId", "tool.product-id"]).map(str::to_owned),
             holder,
-            holder_sections: tools::holder_sections(ctx, node)?,
+            holder_sections: values.holder_sections,
+            holder_description: values.holder_description,
+            holder_vendor: values.holder_vendor,
+            holder_product_id: values.holder_product_id,
+            shoulder_length: values.shoulder_length,
+            body_length: values.body_length,
+            technology: values.technology,
             parameters,
             source: source(ctx, node, member, &document)?,
         });

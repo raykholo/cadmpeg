@@ -4220,6 +4220,7 @@ mod tests {
                 "cam.parameter-unit-unread",
                 "cam.tool-unit-assumed",
                 "cam.tool-unit-unread",
+                "cam.tool-element-unread",
                 "scene.override-refused",
                 "settings.up-axis-unrecognized",
                 "settings.up-axis-copy-assumed",

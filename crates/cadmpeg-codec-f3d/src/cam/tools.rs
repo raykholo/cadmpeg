@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 use super::{owned, xml, Index, XmlNode};
-use crate::records::cam::{ManufacturingHolderSection, ManufacturingParameter};
+use crate::records::cam::ManufacturingParameter;
 use cadmpeg_core::decode::DecodeContext;
 use cadmpeg_core::CodecError;
 use std::collections::BTreeSet;
@@ -32,6 +32,22 @@ fn start_tag(node: XmlNode<'_>) -> &str {
     text
 }
 
+/// Whether a `Parameter` element is the tool's or its holder's own: a child of
+/// either, or of its `Parameters`.
+fn own_parameter(tool: XmlNode<'_>, parameter: XmlNode<'_>) -> bool {
+    let above = |node: XmlNode<'_>, name: &str| node.tag_name().name() == name;
+    let Some(mut owner) = parameter.parent() else {
+        return false;
+    };
+    if above(owner, "Parameters") {
+        let Some(parent) = owner.parent() else {
+            return false;
+        };
+        owner = parent;
+    }
+    owner == tool || (above(owner, "holder") && owner.parent() == Some(tool))
+}
+
 /// The `Parameter` elements of a tool, then the attributes of the tool
 /// element and of its `nc`, `body`, `motion`, `holder`, `material`, and
 /// `coolant` elements, named `element.attribute`, then the text of its
@@ -43,12 +59,11 @@ pub(super) fn parameters<'a>(
     node: XmlNode<'a>,
     losses: &mut Vec<cadmpeg_ir::report::loss::LossNote>,
 ) -> Result<Vec<ManufacturingParameter>, CodecError> {
-    let mut parameters = super::parameters(ctx, index, node, losses)?;
-    let local = index.local(node);
-    let documented = local.iter().copied().filter(|child| {
+    let mut parameters =
+        super::parameters_where(ctx, index, node, losses, |child| own_parameter(node, child))?;
+    let documented = node.children().filter(|child| {
         let name = child.tag_name().name();
-        ATTRIBUTE_ELEMENTS.contains(&name)
-            || (CHILD_ATTRIBUTE_ELEMENTS.contains(&name) && child.parent() == Some(node))
+        ATTRIBUTE_ELEMENTS.contains(&name) || CHILD_ATTRIBUTE_ELEMENTS.contains(&name)
     });
     for child in std::iter::once(node).chain(documented) {
         for attribute in child.attributes() {
@@ -80,20 +95,18 @@ pub(super) fn parameters<'a>(
     Ok(parameters)
 }
 
-/// The `section` elements of a tool's `holder`, in source order.
-pub(super) fn holder_sections(
-    ctx: &DecodeContext<'_>,
-    node: XmlNode<'_>,
-) -> Result<Vec<ManufacturingHolderSection>, CodecError> {
+/// The `length` and `diameter` texts of the `section` elements of a tool's
+/// `holder`, in source order.
+pub(super) fn holder_sections<'a>(node: XmlNode<'a>) -> Vec<(&'a str, &'a str)> {
     node.children()
         .filter(|child| child.tag_name().name() == "holder")
         .flat_map(|holder| holder.children())
         .filter(|child| child.tag_name().name() == "section")
         .map(|section| {
-            Ok(ManufacturingHolderSection {
-                length: owned(ctx, section.attribute("length").unwrap_or(""))?,
-                diameter: owned(ctx, section.attribute("diameter").unwrap_or(""))?,
-            })
+            (
+                section.attribute("length").unwrap_or(""),
+                section.attribute("diameter").unwrap_or(""),
+            )
         })
         .collect()
 }

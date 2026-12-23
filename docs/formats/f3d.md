@@ -4970,12 +4970,13 @@ The tool table uses the `http://www.hsmworks.com/xml/2004/cnc/tool-library`
 namespace. A `tool` record's `id` is the operation's `toolId` reference.
 The tool's `type` identifies its cutter type. Its `unit` scales body attributes:
 `inches`, `inch`, and `in` select inches; `millimeters`, `millimeter`, and `mm`
-select millimeters. An absent `unit` selects an assumed millimeter reading
-for body dimensions, with `cam.tool-unit-assumed`. Named cutter dimensions
-with a stated length unit store canonical millimeters. Unitless named cutter
-dimensions also select an assumed millimeter reading, with
-`cam.tool-unit-assumed`. Any other tool `unit` leaves the cutter dimensions
-that state no length unit absent, with `cam.tool-unit-unread`. Source parameters remain available.
+select millimeters. An absent `unit` selects an assumed millimeter reading of
+body dimensions, feed rates, and holder sections, with `cam.tool-unit-assumed`.
+Named cutter dimensions with a stated length unit store canonical millimeters.
+Unitless named cutter dimensions also select an assumed millimeter reading,
+with `cam.tool-unit-assumed`. Any other tool `unit` leaves absent the body
+dimensions, feed rates, holder sections, and unitless named cutter dimensions,
+with `cam.tool-unit-unread`. Source parameters remain available.
 
 The elements of a `tool` record hold:
 
@@ -4994,19 +4995,33 @@ Each holder `section` has a `length` and a `diameter` in the tool unit.
 less than the one before. The end of the holder at which the list
 starts is not stated.
 
-`native.f3d.cam_tools` keeps the source pairs: each attribute as
-`element.attribute`, the text of the four text elements as `tool.element`, and
-the holder sections in `holder_sections`.
+An element counts only as a direct child of `tool`, a `section` only as a
+child of its `holder`, and a `Parameter` only as a child of `tool` or `holder`
+or of their `Parameters`. A child element that this section does not state, a
+feed rate under another `feed-mode`, a feed rate out of range, and a holder
+profile with a section that lacks a finite number are reported with
+`cam.tool-element-unread`. No preset element is read. `body` angle attributes
+(`taper-angle`, `thread-profile-angle`) have no stated convention across tool
+types and stay source pairs.
 
-`native.f3d.cam_tool_definitions` states the typed reading beside the source
-pairs in `cam_tools`: `unit`, `description`, `material`, `cutter`, `catalog`,
-`holder`, and `technology` from `motion`. Lengths are millimeters, spindle
-speeds radians per second, and feeds millimeters per second. A field that the
-record does not state is absent. `body` angle attributes (`taper-angle`,
-`thread-profile-angle`) have no stated convention across tool types and stay
-source pairs. No preset element is read. A child element that this section does
-not state, a feed rate under another `feed-mode`, and a holder profile with a
-non-numeric section are reported with `cam.tool-element-unread`.
+`native.f3d.cam_tools` keeps the source pairs, each attribute as
+`element.attribute` and the text of the four text elements as `tool.element`.
+Beside them it states `holder_description`, `holder_vendor`,
+`holder_product_id`, `holder_sections`, `shoulder_length`, `body_length`, and
+`technology`. Lengths are millimeters. `technology` holds `spindle_rpm` and
+`ramp_spindle_rpm`, and `feed_cutting`, `feed_plunge`, `feed_ramp`,
+`feed_entry`, `feed_exit`, and `feed_retract` in millimeters per minute.
+
+`native.f3d.cam_tool_definitions` states the rest in the form of the CADIR tool
+record: `name`, `unit`, `material`, `catalog`, and `cutter` with `diameter`,
+`corner_radius`, `tip_diameter`, `shank_diameter`, `flute_length`,
+`overall_length`, `thread_pitch`, and `flutes`. Lengths are millimeters and
+`unit` is the unit the tool is authored in. A field that the record does not
+state is absent. It states no `holder`: a CADIR holder section has a lower and
+an upper diameter, and a source section has one.
+
+A `tool_feedRetract` operation parameter binds a retract feed unless its
+element states `enabled="false"`.
 
 An operation object is an `object` with a `parent`, whose `strategy` is not
 `setup`, not `folder`, and not empty. A `toolpath` element inside an

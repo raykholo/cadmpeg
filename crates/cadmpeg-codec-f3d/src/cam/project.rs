@@ -201,8 +201,8 @@ fn scope_inner(
 }
 
 /// A native dimension or native value of a source parameter.
-type Dim = (i32, i32, i32);
-const LENGTH: Dim = (1, 0, 0);
+pub(super) type Dim = (i32, i32, i32);
+pub(super) const LENGTH: Dim = (1, 0, 0);
 const FEED: Dim = (1, 0, -1);
 const SPEED: Dim = (0, 1, -1);
 
@@ -219,7 +219,7 @@ fn unit_scale(unit: &str) -> Option<(f64, Dim)> {
 
 /// The finite value of a numeric parameter in CADIR units, with its
 /// quantity, where its `unit` names one.
-fn measure(parameter: &ManufacturingParameter) -> Option<(f64, Dim)> {
+pub(super) fn measure(parameter: &ManufacturingParameter) -> Option<(f64, Dim)> {
     let number = parameter.value.parse::<f64>().ok()?;
     let (scale, quantity) = unit_scale(parameter.unit.as_deref()?)?;
     let converted = number * scale;
@@ -303,6 +303,11 @@ impl Named<'_> {
         self.source.iter().find(|parameter| parameter.name == name)
     }
 
+    fn disabled(&self, name: &str) -> bool {
+        self.parameter(name)
+            .is_some_and(|parameter| parameter.native_xml.contains("enabled=\"false\""))
+    }
+
     fn text(&self, name: &str) -> Option<&str> {
         self.parameter(name)
             .map(|parameter| parameter.value.as_str())
@@ -335,8 +340,11 @@ fn technology(named: &Named<'_>) -> Value {
         ("tool_feedRamp", "ramp"),
         ("tool_feedEntry", "entry"),
         ("tool_feedExit", "exit"),
+        ("tool_feedRetract", "retract"),
     ]
     .into_iter()
+    // A disabled retract feed keeps a value that its expression does not state.
+    .filter(|(name, _)| *name != "tool_feedRetract" || !named.disabled(name))
     .filter_map(|(name, role)| {
         named
             .dimension(name, FEED)
