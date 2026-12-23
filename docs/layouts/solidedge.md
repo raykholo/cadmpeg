@@ -3408,18 +3408,84 @@ Unstated regions:
 
 ## `reference_engine`
 
-Spec §9.19 · layout: byte offsets · size: 12 B
+Spec §9.17 · layout: byte offsets · size: 12 B
 
 Parsed by:
-- `crates/cadmpeg-codec-solidedge/src/features/multi_part.rs`
+- `crates/cadmpeg-codec-solidedge/src/embedded.rs`
 
 | Offset | Size | Field | Type | Endian | Src | Meaning |
 | -----: | ---: | ----- | ---- | ------ | --- | ------- |
-| 8 | 4 | `site` | `u32` | little | spec | The `u32` at offset 8 of the `CLSID_JReferenceEngine` object is the identifier |
+| 8 | 4 | `site` | `u32` | little | spec | \| 8 \| `u32` identifier of the `CLSID_JSite` object of the embedded document \| |
 
 Unstated regions:
 
-- `0..8` (8 B): Object frame.
+- `0..8` (8 B): §9.17 states no field before `site` at these bytes.
+
+## `weld_part_tail`
+
+Spec §9.17 · layout: byte offsets · size: 44 B
+
+Parsed by:
+- `crates/cadmpeg-codec-solidedge/src/embedded.rs`
+
+| Offset | Size | Field | Type | Endian | Src | Meaning |
+| -----: | ---: | ----- | ---- | ------ | --- | ------- |
+| 40 | 4 | `reference` | `u32` | little | spec | \| 40 \| `u32` identifier of the `CLSID_JExtRefObject` object \| |
+
+Unstated regions:
+
+- `0..40` (40 B): §9.17 states no field before `reference` at these bytes.
+
+## `external_reference`
+
+Spec §9.17 · layout: byte offsets · size: 160 B
+
+Parsed by:
+- `crates/cadmpeg-codec-solidedge/src/embedded.rs`
+
+| Offset | Size | Field | Type | Endian | Src | Meaning |
+| -----: | ---: | ----- | ---- | ------ | --- | ------- |
+| 20 | 4 | `node` | `u32` | little | spec | \| 20 \| `u32` identifier of the `CLSID_JInterPartNode` object of the assembly \| |
+| 56 | 72 | `rotation` | `f64[9]` | little | spec | \| 56 \| nine `f64`: the rotation of the occurrence, row-major \| |
+| 128 | 24 | `translation` | `f64[3]` | little | spec | \| 128 \| three `f64`: the translation of the occurrence, in metres \| |
+| 152 | 8 | `unit` | `f64` | little | spec | \| 152 \| `f64` `1` \| · value `1.0` |
+
+Unstated regions:
+
+- `0..20` (20 B): §9.17 states no field before `node` at these bytes.
+- `24..56` (32 B): §9.17 states no field before `rotation` at these bytes.
+
+## `inter_part_node`
+
+Spec §9.17 · layout: byte offsets · size: 72 B
+
+Parsed by:
+- `crates/cadmpeg-codec-solidedge/src/embedded.rs`
+
+| Offset | Size | Field | Type | Endian | Src | Meaning |
+| -----: | ---: | ----- | ---- | ------ | --- | ------- |
+| 20 | 4 | `occurrence` | `u32` | little | spec | \| 20 \| `u32` identifier of the `CLSID_JAsmReference` object \| |
+| 24 | 4 | `reference` | `u32` | little | spec | \| 24 \| `u32` identifier of the `CLSID_JExtRefObject` object of the embedded document \| |
+| 68 | 4 | `occurrence_repeat` | `u32` | little | spec | \| 68 \| `u32` identifier of the `CLSID_JAsmReference` object again \| |
+
+Unstated regions:
+
+- `0..20` (20 B): §9.17 states no field before `occurrence` at these bytes.
+- `28..68` (40 B): §9.17 states no field before `occurrence_repeat` at these bytes.
+
+## `spline_edge`
+
+Spec §7.6 · layout: byte offsets · size: 5 B
+
+Offsets are relative to the kind byte. The poles follow the record.
+
+Parsed by:
+- `crates/cadmpeg-codec-solidedge/src/proxy.rs`
+
+| Offset | Size | Field | Type | Endian | Src | Meaning |
+| -----: | ---: | ----- | ---- | ------ | --- | ------- |
+| 0 | 1 | `kind` | `u8` | little | spec | \| 0 \| `u8` `27` \| · value `27` |
+| 1 | 4 | `pole_count` | `u32` | little | spec | \| 1 \| `u32` pole count `n` \| |
 
 ## Not tabulated
 

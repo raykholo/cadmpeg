@@ -136,6 +136,8 @@ pub(crate) enum SolidEdgeLossCode {
     AssemblyOccurrenceOrderAssumed,
     AssemblyCollectionFormAssumed,
     AssemblyReferenceUnread,
+    AssemblyInstanceBodyAssumed,
+    AssemblyEmbeddedBodyUnlinked,
     AssemblyVisibilityUnread,
     AssemblyVisibilityFormAssumed,
     AssemblyPatternUnread,
@@ -207,6 +209,7 @@ pub(crate) enum SolidEdgeLossCode {
     BodyDisplayUnread,
     BodyNameAssumed,
     BodyDisplayAssumed,
+    FeatureRoundRadiusAssumed,
 }
 }
 
@@ -594,6 +597,14 @@ impl SolidEdgeLossCode {
             Self::AssemblyReferenceUnread => {
                 ("assembly.reference-unread", LossTaxonomy::DecodeDiagnostic)
             }
+            Self::AssemblyInstanceBodyAssumed => (
+                "assembly.instance-body-assumed",
+                LossTaxonomy::DecodeDiagnostic,
+            ),
+            Self::AssemblyEmbeddedBodyUnlinked => (
+                "assembly.embedded-body-unlinked",
+                LossTaxonomy::RecordNotTyped,
+            ),
             Self::AssemblyVisibilityUnread => (
                 "assembly.visibility-unread",
                 LossTaxonomy::MetadataNotTransferred,
@@ -862,6 +873,10 @@ impl SolidEdgeLossCode {
                 ("feature.scale-factor-invalid", LossTaxonomy::RecordNotTyped)
             }
             Self::BodiesPending => ("body.decode-pending", LossTaxonomy::MissingGeometryStream),
+            Self::FeatureRoundRadiusAssumed => (
+                "feature.round-radius-assumed",
+                LossTaxonomy::DecodeDiagnostic,
+            ),
         };
         LossNote::new(
             NamespacedLossKind::new(NAMESPACE, code, taxonomy)

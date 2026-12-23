@@ -652,6 +652,10 @@ axis towards the local y axis. The byte at offset 34 is the direction in
 which the arc runs from the start angle to the end angle: `1` from the local
 x axis towards the local y axis, `0` in the opposite sense. Any other value is
 read as `1` with `sketch.arc-direction-assumed`.
+The design arc runs counterclockwise. An arc with direction `0` states the
+stored end angle as its start angle and the stored start angle as its end
+angle. When the end angle is then below the start angle, the start angle is
+less by whole turns, so that it is below the end angle.
 
 A member of class `Elliptical Arc Object` is an arc of an ellipse, in an
 object of 71 bytes. Lengths are in the profile frame:
@@ -671,7 +675,8 @@ and `b` is `a` turned by 90 degrees from the local x axis towards the local y
 axis. The end angle agrees with this rule. The decoder reads the start angle
 with the same rule and charges `sketch.elliptical-arc-assumed` (DR-3807). When
 the ratio is more than `1`, the sketch states the other radius as the major
-one and turns both angles by 90 degrees. A zero axis vector or a ratio that is
+one and turns both angles by 90 degrees. The two angles are in the order that
+an arc states them. A zero axis vector or a ratio that is
 not positive makes the member unread with `sketch.unread`.
 
 A member of class `CLSID_JBspCurve2d` is a spline curve.
@@ -1314,6 +1319,11 @@ Its object identifiers after the end of its function name are:
 72 bytes after the name. A round of the three edges that meet at one corner
 holds three sets of kind `1`, one for each edge, each with its own radius.
 
+A radius slot can name a `Double Value Object` in place of a `CLSID_JDim`. The
+decoder reads its value (§6.1) as the constant radius of the set in metres and
+charges `feature.round-radius-assumed`. A value that is not a positive length
+leaves the round unresolved.
+
 Set kind `2` is a variable radius. In a round of one set of kind `2`, the
 radius slot of the set holds `0`. The vertex proxies follow: `m` consecutive
 `CLSID_JMTopologyProxy` identifiers, 20 bytes apart, start 168 bytes after the
@@ -1360,6 +1370,15 @@ these object identifiers after the end of its function name:
 Type `4` hollows the body inward by the thickness, with the open faces
 removed.
 
+The proxy of the open faces holds one face record (§7.6) for each open face.
+Its stated record count is the number of open faces. A thin wall reads each
+record as one face pick with the stored surface, named by the object
+identifier of the proxy and the zero-based index of the record. As §7.6
+states, a face record that does not state a surface is a pick without a
+surface, and a record of an edge or a vertex leaves the selection unread. The
+selection is not complete if a record states no surface or the number of
+records differs from the stated count.
+
 ### 7.6 Topology proxies
 
 A `CLSID_JMTopologyProxy` object holds the geometry of the entity it selects,
@@ -1376,6 +1395,7 @@ bytes of the identifier give the geometry class:
 | `92 DA 66 66 16 3A` | circular edge | `u8` `15`, `f64` center (3), `f64` unit axis (3), `f64` start vector (3), `f64` `1`, `f64` `0` |
 | `BE DA BE 91 16 3A` | cylindrical face | `u8` `23`, `f64` point on the axis (3), `f64` unit axis (3), `f64` radius vector (3) |
 | `16 66 43 6B 16 3A` | circular arc | `u8` `16`, `f64` center (3), `f64` unit axis (3), `f64` start vector (3), `f64` `1`, `f64` `0`, `f64` end angle |
+| `2E 54 C8 71 16 3A` | spline edge | the spline edge record, which starts with `u8` `27` |
 | `A0 09 1D 96 16 3A` | face with another surface | `u8` `24`, then for a spline surface the spline record |
 
 A proxy starts with these fields:
@@ -1408,6 +1428,26 @@ repeated knot written out. The degree of a direction is its knot count less its
 pole count less one. A record with another flag, a non-finite value, a weight
 that is not positive, or knots that do not form a knot vector does not state a
 surface.
+
+The spline edge record holds a curve. Its offsets are relative to the kind
+byte:
+
+| Record offset | Field |
+| ---: | --- |
+| 0 | `u8` `27` |
+| 1 | `u32` pole count `n` |
+| 5 | `n` poles of three `f64` |
+
+The `u32` rational flag follows the poles and is `0`. The knot vector follows
+as a `u32` knot count and that number of `f64` knots, with every repeated knot
+written out. The degree is the knot count less `n` less one. The knots do not
+have to start at `0`: they keep the values of the part of the curve that the
+edge covers. The first and the last knot have the multiplicity of the degree
+plus one, so the edge starts at the first pole and ends at the last pole. The
+decoder does not read the 13 bytes after the last knot. A record with another
+flag, a non-finite value, or knots that do not form a knot vector does not
+state an edge. A curve without that end multiplicity, or with equal first and
+last poles, states no end points.
 
 A proxy that selects several faces holds one geometry class identifier and one
 geometry record for each face. Two records can state the same cylinder, because
@@ -2258,6 +2298,63 @@ reference, the plane and the coordinate system. The decoder also charges
 `assembly.copy-operands-pending`. A copy of kind `2` whose plane link does not
 name a base plane stays native.
 
+### 9.17 Embedded document of the assembly features
+
+An assembly can embed one more document in the storage of a site. The storage
+`JSite<N>` of that site holds the object store and the other streams of a
+document (`PSMroots`, `PSMcluster0`, `PSMtypetable`, `PARASOLID/STREAM<n>.P_B`
+and others), and no `\x01Ole` stream. No occurrence names the site. A
+`CLSID_JReferenceEngine` object of the assembly names it:
+
+| Offset | Field |
+| ---: | --- |
+| 8 | `u32` identifier of the `CLSID_JSite` object of the embedded document |
+
+The embedded document holds copies of the bodies of occurrences, on which the
+assembly features operate. It can hold no body; it then has no primary
+partition. Object identifiers of the assembly and of the embedded document are
+separate spaces.
+
+A `CLSID_JMPart` object of the embedded document with the counted ASCII
+function name `JMWeldMPartAssocFunction` creates one body copy. Its object
+identifier is the body identifier of the copy (§12.1). The count includes the
+terminal zero byte. The external reference is at this offset after the name:
+
+| Offset after name | Field |
+| ---: | --- |
+| 40 | `u32` identifier of the `CLSID_JExtRefObject` object |
+
+A `CLSID_JExtRefObject` object that such a part names stores:
+
+| Offset | Field |
+| ---: | --- |
+| 20 | `u32` identifier of the `CLSID_JInterPartNode` object of the assembly |
+| 56 | nine `f64`: the rotation of the occurrence, row-major |
+| 128 | three `f64`: the translation of the occurrence, in metres |
+| 152 | `f64` `1` |
+
+The rotation and translation have the convention of §9.2. The node object of
+the assembly stores:
+
+| Offset | Field |
+| ---: | --- |
+| 20 | `u32` identifier of the `CLSID_JAsmReference` object |
+| 24 | `u32` identifier of the `CLSID_JExtRefObject` object of the embedded document |
+| 68 | `u32` identifier of the `CLSID_JAsmReference` object again |
+
+The external reference and the node name each other. A body copy is in the
+coordinates of the assembly. The inverse of the placement in the external
+reference moves it to the coordinates of the referenced document.
+
+The decoder states a body copy as an instance body of its occurrence, with
+that inverse placement as the body transform. It assumes that the occurrence
+shows the copy in place of the body of the referenced document, and charges
+`assembly.instance-body-assumed` (DR-1286). A body of the embedded document
+whose links do not read, or whose occurrence is not transferred, belongs to
+an embedded definition that no occurrence places, and charges
+`assembly.embedded-body-unlinked`. The decoder does not read the features of
+the embedded document.
+
 ### 9.18 Base planes of an assembly
 
 A `JAsmRefPlane` object is a base plane of the assembly. It contains the
@@ -2362,6 +2459,7 @@ the profile. The decoder charges `assembly.feature-unread`. The same loss names
 a pair with another key, an item of another form, and an occurrence that the
 document does not state (DR-4491).
 
+
 ## 10. Kernel stream map
 
 The `PARASOLID` storage contains binary kernel streams. A primary partition
@@ -2385,10 +2483,16 @@ Other `.P_B` streams of the storage are partitions of another role:
 pattern. The decoder does not read them. It names them with
 `partition.other-unread`.
 
-A document without a primary partition and without a construction partition
-reports `body.decode-pending` and states that no saved body geometry is
-available. The absence of these streams does not prove that the design has no
-features.
+An assembly stores the bodies of its occurrences in the referenced documents
+(§9.3). Its own `PARASOLID` storage then holds no primary partition. An
+assembly that states an occurrence and has no primary partition thus reports
+no missing body. Another document without a primary partition and without a
+construction partition reports
+`body.decode-pending`, states that no saved body geometry is available, and
+names its other partition streams and the numbers of its body entries (§12.2)
+and document sites. The absence of these streams does not prove that the
+design has no features. The storage of a site can hold the partitions of an
+embedded document (§9.17).
 
 `JSitesList` also names document sites. Site storages use the name pattern
 `JSite<n>`. Assembly sites carry reference and physical-property streams,
@@ -2629,6 +2733,9 @@ characters of that KEY node are the definition name. A CHAR_VALUES node in the
 `fields` list of the ATTRIBUTE holds the role string. The role string is ASCII
 `SE `, a build number, one space, `Type`, and a decimal role number. Role
 number 86 marks a design body. Role number 96 marks a construction body.
+Role number 94 marks a copy of an occurrence body in an embedded document
+(§9.17). In another document the decoder reads this number as such a copy and
+charges `body.role-assumed`.
 
 The role number does not depend on the body type. A construction body is a
 solid body (type 1) when its faces enclose a volume, a sheet body (type 3)
@@ -2738,6 +2845,10 @@ the feature name, `32 + 2n`.
 | 80 | body name: `k` UTF-16LE code units, without a NUL code unit |
 
 The body name changes when the body is renamed; the feature name does not.
+
+An entry with the kind `4` states a copy of an occurrence body in an embedded
+document (§9.17). Its body identifier is at offset 20, and the fields after
+the feature name have other offsets. The decoder does not read it.
 
 The entry kind agrees with the role number of §12.1: kinds 1 and 15 for role
 number 86 and kind 2 for role number 96. A sheet-metal body is a design
