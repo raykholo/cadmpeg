@@ -821,8 +821,8 @@ bytes after that name, which includes its zero byte, names that construction
 object. The geometry records of the proxy (§7.6) hold the edges. When the
 object is an earlier intersection curve (§12.1), the decoder reads the trace as
 these edges in the result of that curve and charges
-`feature.sweep-curve-path-assumed`. A record that does not read charges
-`feature.selection-unread` and marks the feature as incomplete. A proxy that
+`feature.sweep-curve-path-assumed`. An edge selection that is not complete
+(§7.6) charges `feature.selection-unread` and marks the feature as incomplete. A proxy that
 does not name such a curve, or that holds no readable edge, leaves the sweep
 unresolved and charges `feature.extent-unread`.
 
@@ -1405,7 +1405,7 @@ A proxy starts with these fields:
 | Object offset | Field |
 | ---: | --- |
 | 16 | `u8` `0xC8` |
-| 17 | `u8` entity kind: `1` one face, `2` one edge, `6` vertex, `10` several faces, `15` whole body |
+| 17 | `u8` entity kind: `1` one face, `2` one edge, `6` vertex, `8` set of edges or set of faces, `10` several faces, `15` whole body |
 | 21 | `u32` body identifier (§12.1) for entity kind `15` |
 | 30 | `u32` count of named faces, `0` for entity kind `15` |
 
@@ -1465,9 +1465,15 @@ geometry record for each edge, one after the other. Each record is one selected
 edge. A record that repeats an earlier record states its edge once. When some
 records do not read, the decoder states the edges that read. Each other record
 is a pick without geometry, named by the object identifier of the proxy and the
-zero-based index of the record, and the feature charges
-`feature.selection-unread`. A flange or a hem charges
-`sheet-metal.flange-field-unread` or `sheet-metal.hem-field-unread` instead.
+zero-based index of the record.
+
+An edge selection is complete when every record states an edge and the number
+of records equals the stored count. The count includes a repeated record. A
+selection that is not complete keeps the edges that read, and the feature
+charges `feature.selection-unread`. A flange or a hem charges
+`sheet-metal.flange-field-unread` or `sheet-metal.hem-field-unread` instead. A
+variable-radius round stays unresolved when its proxy stores a count above the
+number of its records, because its stations apply to one edge.
 
 The fields at record offsets 1, 25 and 49 have the same positions as
 the center, normal and radius vector of the arc record in §15.6. The arc

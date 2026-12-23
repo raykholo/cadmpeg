@@ -982,6 +982,50 @@ fn round_of_a_straight_edge_states_the_edge_line() {
     assert!(!codes(&result).contains(&"feature.selection-unread".to_owned()));
 }
 
+/// A proxy that states two edges and holds the record of one.
+fn one_edge_of_two() -> Vec<u8> {
+    let mut record = vec![0x74, 0x0c, 0x54, 0x25, 0x15, 0x3a];
+    record.extend([0xce, 0x11, 0x9a, 0x5e, 0x08, 0x00, 0x36, 0x9b, 0x41, 0x02]);
+    record.push(3);
+    for value in EDGE_START
+        .into_iter()
+        .chain(EDGE_DIRECTION)
+        .chain([0.0, EDGE_LENGTH])
+    {
+        record.extend(value.to_le_bytes());
+    }
+    crate::test_support::topology_proxy(8, 0, 2, &record)
+}
+
+#[test]
+fn a_round_whose_proxy_lacks_a_stated_edge_charges_its_selection() {
+    let result = decode(dressup_document(
+        ROUND,
+        None,
+        &[
+            (72, Dress::Proxied(one_edge_of_two)),
+            (104, Dress::Value(Slot::Double(1.0))),
+            (136, Dress::Value(Slot::Dim(0.002))),
+        ],
+    ));
+    match &fillet(&result).sets[0] {
+        FilletSet::Edges { edges, .. } => assert_edge_pick(edges),
+        other => panic!("expected an edge set, found {other:?}"),
+    }
+    assert!(codes(&result).contains(&"feature.selection-unread".to_owned()));
+}
+
+#[test]
+fn a_variable_radius_round_that_lacks_a_stated_edge_stays_unresolved() {
+    let result = variable_round_on(
+        Dress::Proxied(one_edge_of_two),
+        [[0.010, 0.020, 0.030], [0.010, 0.020, 0.045]],
+        [0.002, 0.004],
+    );
+    assert!(unresolved(&result, OperationFamily::Fillet));
+    assert!(codes(&result).contains(&"feature.dressup-unread".to_owned()));
+}
+
 #[test]
 fn next_face_hole_states_extent_and_assumption() {
     let result = hole_with(props(0, 0.004), 14.0, 1.0, &[[0.0, 0.0]], &[]);

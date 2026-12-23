@@ -102,6 +102,11 @@ fn stated_records(bytes: &[u8]) -> Option<usize> {
     usize::try_from(View::u32_le_at(bytes, at)?).ok()
 }
 
+/// Whether a proxy holds as many geometry records as it states.
+fn holds_stated_records(bytes: &[u8]) -> bool {
+    stated_records(bytes) == Some(geometry_records(bytes).count())
+}
+
 /// The body identifier (§12.1) of the whole body that a proxy picks. `None`
 /// where the proxy picks another entity or names a face (§7.6).
 pub(crate) fn picked_body(bytes: &[u8]) -> Option<u32> {
@@ -120,10 +125,12 @@ pub(crate) fn has_several_records(bytes: &[u8]) -> bool {
 }
 
 /// Whether an edge proxy selects more than one edge. A repeated record selects
-/// its edge once.
+/// its edge once. A stated record that the proxy does not hold is another edge.
 pub(crate) fn selects_several_edges(proxy: &Object<'_>) -> bool {
     let (picks, unread) = edge_picks(proxy);
     picks.iter().chain(&unread).nth(1).is_some()
+        || stated_records(proxy.bytes)
+            .is_some_and(|stated| stated > geometry_records(proxy.bytes).count())
 }
 
 /// Three consecutive finite `f64` at `at`, in metres.
@@ -448,7 +455,7 @@ fn face_witness_at(bytes: &[u8], at: usize) -> Option<Witness> {
 /// unread.
 pub(crate) fn face_selection<O: MemberOrder>(proxy: &Object<'_>) -> (Selection<O>, bool) {
     let mut picks = Vec::new();
-    let mut complete = stated_records(proxy.bytes) == Some(geometry_records(proxy.bytes).count());
+    let mut complete = holds_stated_records(proxy.bytes);
     for (index, at) in (0_i64..).zip(geometry_records(proxy.bytes)) {
         if !FACE_CLASSES
             .iter()
@@ -471,20 +478,21 @@ fn record_name(proxy: &Object<'_>, index: i64) -> NativeName {
     }
 }
 
-/// The edges a proxy selects, and whether each of them reads. A selection is
-/// unread when none reads. When only some read, each other record is a pick
-/// named by its object and its index in the proxy.
+/// The edges a proxy selects, and whether each of them reads and their number
+/// is the stored one. A selection is unread when none reads. When only some
+/// read, each other record is a pick named by its object and its index in the
+/// proxy.
 pub(crate) fn edge_selection<O: MemberOrder>(proxy: &Object<'_>) -> (Selection<O>, bool) {
     let (mut picks, mut unread) = edge_picks(proxy);
-    let complete = unread.is_empty();
+    let complete = unread.is_empty() && holds_stated_records(proxy.bytes);
     if !picks.is_empty() {
         picks.append(&mut unread);
     }
     selection(picks, complete)
 }
 
-/// The edge selection of a flange or hem, and whether each record reads. A
-/// proxy without a readable record is an error.
+/// The edge selection of a flange or hem, and whether each stated record reads.
+/// A proxy without a readable record is an error.
 pub(crate) fn sheet_edges<O: MemberOrder>(
     proxy: &Object<'_>,
 ) -> Result<(Selection<O>, bool), String> {
@@ -496,9 +504,9 @@ pub(crate) fn sheet_edges<O: MemberOrder>(
     }
 }
 
-/// The reason that a flange or hem states for [`sheet_edges`] with an unread
-/// record.
-pub(crate) const UNREAD_EDGE_RECORD: &str = "a record of the edge object does not read";
+/// The reason that a feature states for an edge selection that is not complete.
+pub(crate) const UNREAD_EDGE_RECORD: &str =
+    "a record of the edge object does not read or its record count differs";
 
 /// The offset after the one occurrence of `name` in `bytes` that follows its
 /// own `u32` byte count. `name` includes its zero byte. `None` where the bytes
@@ -521,7 +529,8 @@ pub(crate) fn counted_name_end(bytes: &[u8], name: &[u8]) -> Option<usize> {
 }
 
 /// The edges of a curve that feature `owner` made, as a sweep path, and
-/// whether each record reads. A proxy without a readable record is an error.
+/// whether each stated record reads. A proxy without a readable record is an
+/// error.
 pub(crate) fn curve_path(
     proxy: &Object<'_>,
     owner: &FeatureId,
@@ -530,7 +539,7 @@ pub(crate) fn curve_path(
     if picks.is_empty() {
         return Err("the path curve does not store a readable edge".to_owned());
     }
-    let complete = unread.is_empty();
+    let complete = unread.is_empty() && holds_stated_records(proxy.bytes);
     picks.append(&mut unread);
     for pick in &mut picks {
         pick.target = PickTarget::Native {

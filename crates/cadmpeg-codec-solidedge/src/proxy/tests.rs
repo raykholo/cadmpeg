@@ -6,6 +6,11 @@ use super::{edge_line, vertex_point, EdgeLine};
 /// Agreement of a computed millimetre value with the hand-computed one.
 const EPS_MM: f64 = 1e-9;
 
+/// Store the record count 9 bytes before the class identifier at offset 104.
+fn state_records(bytes: &mut [u8], count: u32) {
+    bytes[95..99].copy_from_slice(&count.to_le_bytes());
+}
+
 /// A proxy of `len` bytes whose geometry record is a straight edge with the
 /// fields in metres. The geometry class identifier ends at offset 104 + 16.
 fn proxy(len: usize, start: [f64; 3], direction: [f64; 3], length: f64) -> Vec<u8> {
@@ -14,6 +19,7 @@ fn proxy(len: usize, start: [f64; 3], direction: [f64; 3], length: f64) -> Vec<u
     let mut bytes = vec![0_u8; len];
     bytes[IDENTIFIER_AT + 6..IDENTIFIER_AT + 16].copy_from_slice(&tail);
     bytes[IDENTIFIER_AT + 16] = 3;
+    state_records(&mut bytes, 1);
     let mut put = |at: usize, values: &[f64]| {
         for (index, value) in values.iter().enumerate() {
             let start = at + index * 8;
@@ -237,6 +243,7 @@ fn each_geometry_record_of_an_edge_proxy_is_one_pick() {
     let mut bytes = proxy(185, [0.0; 3], [1.0, 0.0, 0.0], 0.010);
     bytes.extend(&proxy(185, [0.010, 0.0, 0.0], [0.0, 1.0, 0.0], 0.020)[104..]);
     bytes.extend(analytic(16));
+    state_records(&mut bytes, 3);
     let (picks, read) = picks_of(&bytes);
     assert!(read);
     let ends: Vec<_> = picks
@@ -272,9 +279,50 @@ fn each_edge_record_that_does_not_read_is_a_named_pick() {
 #[test]
 fn a_repeated_edge_record_is_one_pick() {
     let record = proxy(185, [0.0; 3], [1.0, 0.0, 0.0], 0.010);
-    let (picks, read) = picks_of(&[record.clone(), record].concat());
+    let mut bytes = [record.clone(), record].concat();
+    state_records(&mut bytes, 2);
+    let (picks, read) = picks_of(&bytes);
     assert!(read);
     assert_eq!(picks.len(), 1);
+}
+
+#[test]
+fn the_two_long_edges_of_a_plate_are_two_picks() {
+    // A plate of 10 mm: the edges run along +X at z = 0 and at z = 10 mm.
+    let mut bytes = proxy(185, [0.0; 3], [1.0, 0.0, 0.0], 0.040);
+    bytes.extend(&proxy(185, [0.0, 0.0, 0.010], [1.0, 0.0, 0.0], 0.040)[104..]);
+    state_records(&mut bytes, 2);
+    let (picks, read) = picks_of(&bytes);
+    assert!(read);
+    let starts: Vec<_> = picks
+        .iter()
+        .map(|pick| pick.witness.as_ref().unwrap().endpoints.unwrap()[0].get())
+        .collect();
+    assert_eq!(starts.len(), 2);
+    assert!(starts[0].z.abs() < EPS_MM);
+    assert!((starts[1].z - 10.0).abs() < EPS_MM);
+}
+
+#[test]
+fn an_edge_proxy_that_does_not_hold_its_stated_records_is_not_complete() {
+    let mut bytes = proxy(185, [0.0; 3], [1.0, 0.0, 0.0], 0.010);
+    for (count, complete, several) in [(1, true, false), (2, false, true), (0, false, false)] {
+        state_records(&mut bytes, count);
+        let (picks, read) = picks_of(&bytes);
+        assert_eq!(picks.len(), 1, "{count}");
+        assert!(picks[0].witness.is_some(), "{count}");
+        assert_eq!(read, complete, "{count}");
+        let object = crate::psm::Object {
+            id: 1,
+            form: 0,
+            flags: 0,
+            bytes: &bytes,
+        };
+        assert_eq!(super::selects_several_edges(&object), several, "{count}");
+        let (_, sheet) =
+            super::sheet_edges::<cadmpeg_ir::design::selection::Ordered>(&object).unwrap();
+        assert_eq!(sheet, complete, "{count}");
+    }
 }
 
 /// A spline face of 3 by 2 poles, of degree 2 in u and 1 in v, with its
@@ -483,6 +531,7 @@ fn a_chain_of_a_line_and_two_spline_edges_is_three_picks() {
         &[[0.040, 0.0, 0.0], [0.040, 0.010, 0.0]],
         &[0.0, 0.0, 1.0, 1.0],
     ));
+    state_records(&mut bytes, 3);
     let (picks, read) = picks_of(&bytes);
     assert!(read);
     let ends: Vec<_> = picks

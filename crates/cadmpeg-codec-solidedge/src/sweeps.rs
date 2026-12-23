@@ -27,7 +27,7 @@ use cadmpeg_ir::scalar::FiniteReal;
 
 use crate::features::{feature_id, part_functions, Kind, Listed};
 use crate::loss::SolidEdgeLossCode;
-use crate::proxy::{counted_name_end, curve_path, PROXY_CLASS};
+use crate::proxy::{counted_name_end, curve_path, PROXY_CLASS, UNREAD_EDGE_RECORD};
 use crate::psm::{Cluster, Object, TypeTable};
 use crate::sketches::{stated_sketch, sweep_profiles, SWEEP_FUNCTION};
 
@@ -133,9 +133,10 @@ fn trace(
         )),
     ];
     if !stated {
-        losses.push(SolidEdgeLossCode::FeatureSelectionUnread.note(format!(
-            "the {what} of {owner}: a record of the edge object does not read"
-        )));
+        losses.push(
+            SolidEdgeLossCode::FeatureSelectionUnread
+                .note(format!("the {what} of {owner}: {UNREAD_EDGE_RECORD}")),
+        );
     }
     Ok(Trace {
         selection,

@@ -128,10 +128,13 @@ fn proxy_body(spec: &FlangeSpec) -> Vec<u8> {
     let mut body = vec![0_u8; spec.proxy_len - 8];
     let base = spec.proxy_len - 438;
     // The geometry class identifier ends at `base - 2` and the geometry kind
-    // byte of a straight edge precedes the start point (§7.6).
+    // byte of a straight edge precedes the start point. The record count is 9
+    // bytes before the identifier (§7.6).
     let tail = [0xce, 0x11, 0x9a, 0x5e, 0x08, 0x00, 0x36, 0x9b, 0x41, 0x02];
     body[base - 11 - 8..base - 1 - 8].copy_from_slice(&tail);
     body[base - 1 - 8] = 3;
+    let records = 1 + u32::try_from(spec.unread_edge_records).unwrap();
+    body[base - 26 - 8..base - 22 - 8].copy_from_slice(&records.to_le_bytes());
     put_reals(&mut body, base, &spec.edge_start);
     put_reals(&mut body, base + 24, &spec.edge_direction);
     put_reals(&mut body, base + 56, &[spec.edge_length]);

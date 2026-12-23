@@ -127,6 +127,8 @@ fn an_unreadable_edge_is_unread_and_the_hem_is_still_stated() {
 fn a_hem_keeps_its_readable_edge_beside_an_unread_record() {
     let tail = [0xce, 0x11, 0x9a, 0x5e, 0x08, 0x00, 0x36, 0x9b, 0x41, 0x02];
     let mut body = vec![0_u8; 16];
+    // Two records, stated 9 bytes before the first class identifier.
+    body[1] = 2;
     body.extend_from_slice(&tail);
     body.push(3);
     for value in [0.05, 0.06, 0.022, -1.0, 0.0, 0.0, 0.0, 0.05_f64] {

@@ -1507,10 +1507,12 @@ pub(crate) enum Dress {
     Proxied(fn() -> Vec<u8>),
 }
 
-/// The body of a synthetic topology proxy up to its geometry record: leading
-/// bytes and the end of the geometry class identifier.
-fn proxy_geometry_prefix() -> Vec<u8> {
+/// The body of a synthetic topology proxy of `records` geometry records up to
+/// its first record: leading bytes, the record count and the geometry class
+/// identifier, whose first six bytes are zero.
+fn proxy_geometry_prefix(records: u32) -> Vec<u8> {
     let mut bytes = vec![0_u8; 16];
+    bytes[1..5].copy_from_slice(&records.to_le_bytes());
     bytes.extend_from_slice(&[0xce, 0x11, 0x9a, 0x5e, 0x08, 0x00, 0x36, 0x9b, 0x41, 0x02]);
     bytes
 }
@@ -1569,7 +1571,7 @@ fn slotted_document(
                 direction,
                 length,
             } => {
-                let mut bytes = proxy_geometry_prefix();
+                let mut bytes = proxy_geometry_prefix(1);
                 bytes.push(3);
                 for value in start.iter().chain(direction.iter()) {
                     bytes.extend_from_slice(&value.to_le_bytes());
@@ -1587,7 +1589,7 @@ fn slotted_document(
             Dress::Edges(edges) => {
                 let mut bytes = Vec::new();
                 for (start, direction, length) in *edges {
-                    bytes.extend(proxy_geometry_prefix());
+                    bytes.extend(proxy_geometry_prefix(u32::try_from(edges.len()).unwrap()));
                     bytes.push(3);
                     for value in start.iter().chain(direction).chain(&[0.0, *length]) {
                         bytes.extend_from_slice(&value.to_le_bytes());
@@ -1604,10 +1606,10 @@ fn slotted_document(
                 id,
                 form: 19,
                 flags: 0,
-                body: spline_edge_record(0, poles, knots),
+                body: topology_proxy(2, 0, 1, &spline_edge_record(0, poles, knots)).split_off(8),
             }),
             Dress::Vertex(point) => {
-                let mut bytes = proxy_geometry_prefix();
+                let mut bytes = proxy_geometry_prefix(1);
                 for value in point {
                     bytes.extend_from_slice(&value.to_le_bytes());
                 }

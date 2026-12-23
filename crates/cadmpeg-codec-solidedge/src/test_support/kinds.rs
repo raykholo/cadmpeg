@@ -165,6 +165,7 @@ pub(crate) fn kind_document(
                 proxy[110 - 8..120 - 8]
                     .copy_from_slice(&[0xce, 0x11, 0x9a, 0x5e, 0x08, 0x00, 0x36, 0x9b, 0x41, 0x02]);
                 proxy[120 - 8] = 3;
+                put_words(&mut proxy, 95, &[1]);
                 put_reals(&mut proxy, 121, &edge.start);
                 put_reals(&mut proxy, 145, &edge.direction);
                 put_reals(&mut proxy, 177, &[edge.length]);

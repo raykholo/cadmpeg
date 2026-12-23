@@ -46,6 +46,8 @@ struct Parts {
     second_faces_of: u32,
     /// The feature that the path proxy names.
     path_of: u32,
+    /// The record count that the path proxy states. It holds one record.
+    path_records: u32,
 }
 
 impl Default for Parts {
@@ -57,6 +59,7 @@ impl Default for Parts {
             face_set_name: "JMGetAllFacesOfFeature",
             second_faces_of: SECOND_SURFACE,
             path_of: CURVE,
+            path_records: 1,
         }
     }
 }
@@ -77,14 +80,16 @@ fn construction(function: &str, slots: usize, words: &[(usize, u32)]) -> Vec<u8>
 }
 
 /// A proxy that holds the counted `name` and, `gap` bytes after it, `feature`,
-/// followed by `records`.
-fn named_proxy(name: &str, gap: usize, feature: u32, records: &[u8]) -> Vec<u8> {
+/// followed by the record count `count` and by `records` (§7.6).
+fn named_proxy(name: &str, gap: usize, feature: u32, count: u32, records: &[u8]) -> Vec<u8> {
     let mut proxy = vec![0_u8; 8];
     proxy.extend(u32::try_from(name.len() + 1).unwrap().to_le_bytes());
     proxy.extend(name.as_bytes());
     proxy.push(0);
     proxy.extend(vec![0; gap]);
     proxy.extend(feature.to_le_bytes());
+    proxy.extend(count.to_le_bytes());
+    proxy.extend([0; 5]);
     proxy.extend(records);
     proxy
 }
@@ -186,12 +191,12 @@ fn decoded(parts: &Parts) -> DecodeResult {
         object(
             40,
             PROXY_FORM,
-            named_proxy(parts.face_set_name, 22, FIRST_SURFACE, &[]),
+            named_proxy(parts.face_set_name, 22, FIRST_SURFACE, 0, &[]),
         ),
         object(
             41,
             PROXY_FORM,
-            named_proxy("JMGetAllFacesOfFeature", 22, parts.second_faces_of, &[]),
+            named_proxy("JMGetAllFacesOfFeature", 22, parts.second_faces_of, 0, &[]),
         ),
         object(400, DOUBLE_FORM, 13.0_f64.to_le_bytes().to_vec()),
         object(401, DOUBLE_FORM, 2.0_f64.to_le_bytes().to_vec()),
@@ -200,7 +205,13 @@ fn decoded(parts: &Parts) -> DecodeResult {
         object(
             500,
             PROXY_FORM,
-            named_proxy("JMGetSmoothEdgeSeq", 6, parts.path_of, &line_record()),
+            named_proxy(
+                "JMGetSmoothEdgeSeq",
+                6,
+                parts.path_of,
+                parts.path_records,
+                &line_record(),
+            ),
         ),
         object(
             5000,
@@ -321,6 +332,21 @@ fn the_three_steps_decode_and_check() {
         "{:?}",
         report.findings
     );
+}
+
+#[test]
+fn a_path_that_lacks_a_stated_edge_leaves_the_sweep_incomplete() {
+    let result = decoded(&Parts {
+        path_records: 2,
+        ..Parts::default()
+    });
+    let sweep = feature(&result, SWEEP);
+    let FeatureOperation::Sweep(operation) = &sweep.definition.operation else {
+        panic!("expected a sweep");
+    };
+    assert!(only_pick(&operation.path.picks).witness.is_some());
+    assert_eq!(sweep.unstated, Some(Unstated::Members));
+    assert!(charges(&result, "feature.selection-unread"));
 }
 
 #[test]
