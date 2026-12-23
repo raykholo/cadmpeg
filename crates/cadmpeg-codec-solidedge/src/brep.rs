@@ -1346,6 +1346,9 @@ pub(crate) fn project(
                             if let Some(fit) = &chart.fit {
                                 fit_tolerances.insert(owner.clone(), fit.fit_tolerance().get());
                             }
+                            let support_surfaces = chart
+                                .supports
+                                .map(|support| resolved_surface(&nodes, stream, support));
                             if let Some((departure, moved)) = crate::trace::conform(
                                 ctx,
                                 &nodes,
@@ -1357,6 +1360,7 @@ pub(crate) fn project(
                                     ])
                                 }),
                                 document_linear,
+                                (&ir, support_surfaces),
                             )? {
                                 if moved {
                                     // The curve holds the vertex positions, so the

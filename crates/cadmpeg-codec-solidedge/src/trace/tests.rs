@@ -1,8 +1,18 @@
-use super::{departure, refine, MAX_TRACE_POINTS};
+use super::{departure, model_supports, refine, MAX_TRACE_POINTS};
 use cadmpeg_core::decode::{DecodeArena, DecodeContext, DecodePolicy};
-use cadmpeg_ir::geometry::analytic::{CylinderSurface, PlaneSurface};
+use cadmpeg_ir::document::procedural::ProceduralAdmission;
+use cadmpeg_ir::document::CadIr;
+use cadmpeg_ir::geometry::analytic::{CircleCurve, CylinderSurface, LineCurve, PlaneSurface};
 use cadmpeg_ir::geometry::nurbs::NurbsCurve;
-use cadmpeg_ir::geometry::SolvedSurfaceGeometry;
+use cadmpeg_ir::geometry::procedural_surfaces::ProceduralSurfaceDefinition;
+use cadmpeg_ir::geometry::surface_payloads::{
+    LinearSweepSurfaceConstruction, OffsetSurfaceConstruction,
+};
+use cadmpeg_ir::geometry::{
+    Curve, CurveGeometry, ProceduralSurface, SolvedCurveGeometry, SolvedSurfaceGeometry, Surface,
+    SurfaceGeometry,
+};
+use cadmpeg_ir::ids::{CurveId, ProceduralSurfaceId, SurfaceId};
 use cadmpeg_ir::math::{Point3, Vector3};
 
 const EPS_ON_SURFACE_MM: f64 = 1.0e-7;
@@ -342,6 +352,169 @@ fn short_cubic_section_yields_to_chart_continuation() {
     assert!(
         crate::intersection::reaches_vertices(&ctx, &continued, Some(ends), TARGET_MM)
             .expect("admission")
+    );
+    ctx.finish_session().expect("session");
+}
+
+/// Radius of the circle that the offset wall sweeps.
+const SECTION_RADIUS_MM: f64 = 10.0;
+/// Offset of the swept circle wall, which makes its radius 12.
+const WALL_OFFSET_MM: f64 = 2.0;
+const SWEPT_TARGET_MM: f64 = 1.0e-4;
+
+fn surface_id(number: u64) -> SurfaceId {
+    SurfaceId::compose(
+        &cadmpeg_ir::identity_namespace!("solidedge", "brep", "surface"),
+        number,
+    )
+}
+
+fn push_surface(ir: &mut CadIr, number: u64, definition: ProceduralSurfaceDefinition) -> SurfaceId {
+    let owner = surface_id(number);
+    let construction = ProceduralSurfaceId::compose(
+        &cadmpeg_ir::identity_namespace!("solidedge", "brep", "surface-construction"),
+        number,
+    );
+    ir.geometry.surfaces.push(Surface {
+        id: owner.clone(),
+        geometry: SurfaceGeometry::Procedural {
+            construction: construction.clone(),
+            cache: None,
+        },
+        source_object: None,
+    });
+    ProceduralAdmission::new(&ir.geometry)
+        .add_surface(
+            &mut ir.geometry,
+            &owner,
+            ProceduralSurface::new(construction, definition, None),
+        )
+        .expect("evaluation")
+        .expect("admitted");
+    owner
+}
+
+fn push_sweep(
+    ir: &mut CadIr,
+    number: u64,
+    directrix: SolvedCurveGeometry,
+    direction: Vector3,
+) -> SurfaceId {
+    let curve = CurveId::compose(
+        &cadmpeg_ir::identity_namespace!("solidedge", "brep", "curve"),
+        number,
+    );
+    ir.geometry.curves.push(Curve {
+        id: curve.clone(),
+        geometry: CurveGeometry::Solved(directrix),
+        parameter_range: None,
+        source_object: None,
+    });
+    let definition =
+        LinearSweepSurfaceConstruction::try_new(curve, direction).expect("linear sweep");
+    push_surface(
+        ir,
+        number,
+        ProceduralSurfaceDefinition::LinearSweep(definition),
+    )
+}
+
+fn line(origin: Point3, direction: Vector3) -> SolvedCurveGeometry {
+    SolvedCurveGeometry::Line(LineCurve::try_new(origin, direction).expect("line"))
+}
+
+/// The circle of radius 10 about the z axis swept along z and offset outward by
+/// 2: the cylinder of radius 12.
+fn offset_swept_wall(ir: &mut CadIr) -> SurfaceId {
+    let circle = CircleCurve::try_new(
+        Point3::new(0.0, 0.0, 0.0),
+        Vector3::new(0.0, 0.0, 1.0),
+        Vector3::new(1.0, 0.0, 0.0),
+        SECTION_RADIUS_MM,
+    )
+    .expect("circle");
+    let sweep = push_sweep(
+        ir,
+        1,
+        SolvedCurveGeometry::Circle(circle),
+        Vector3::new(0.0, 0.0, 1.0),
+    );
+    let offset = OffsetSurfaceConstruction::neutral(
+        sweep,
+        cadmpeg_ir::scalar::FiniteReal::new(WALL_OFFSET_MM).expect("offset"),
+    );
+    push_surface(ir, 2, ProceduralSurfaceDefinition::Offset(offset))
+}
+
+/// Eight chords of three quarters of the curve in which the cylinder of radius
+/// 12 meets the plane `z = x`.
+fn swept_chart() -> NurbsCurve {
+    let radius = SECTION_RADIUS_MM + WALL_OFFSET_MM;
+    let points: Vec<Point3> = (0..=8_u32)
+        .map(|step| {
+            let angle = 0.75 * std::f64::consts::TAU * f64::from(step) / 8.0;
+            let x = radius * angle.cos();
+            Point3::new(x, radius * angle.sin(), x)
+        })
+        .collect();
+    let mut knots = vec![0.0];
+    knots.extend((0..=8_u32).map(f64::from));
+    knots.push(8.0);
+    NurbsCurve::from_lanes(1, knots, points, None, false).expect("chart")
+}
+
+#[test]
+fn chart_between_swept_walls_is_refined_onto_both() {
+    let arena = DecodeArena::new();
+    let ctx = context(&arena);
+    let mut ir = CadIr::empty();
+    let cylinder = offset_swept_wall(&mut ir);
+    // The line along (1, 0, 1) swept along y: the plane z = x.
+    let slope = std::f64::consts::FRAC_1_SQRT_2;
+    let plane = push_sweep(
+        &mut ir,
+        3,
+        line(Point3::new(0.0, 0.0, 0.0), Vector3::new(slope, 0.0, slope)),
+        Vector3::new(0.0, 1.0, 0.0),
+    );
+    let supports = model_supports(&ctx, &ir, &[cylinder, plane])
+        .expect("evaluation")
+        .expect("supports");
+    let traced = refine(&ctx, supports, &swept_chart(), None, SWEPT_TARGET_MM, 2.0)
+        .expect("evaluation")
+        .expect("refined");
+    let points = traced.curve.control_points();
+    assert!(points.len() > 100);
+    for point in points {
+        let point = point.get();
+        let radial = point.x.hypot(point.y);
+        assert!((radial - (SECTION_RADIUS_MM + WALL_OFFSET_MM)).abs() < EPS_ON_SURFACE_MM);
+        assert!((point.z - point.x).abs() < EPS_ON_SURFACE_MM);
+    }
+    assert!(traced.departure <= SWEPT_TARGET_MM);
+    ctx.finish_session().expect("session");
+}
+
+#[test]
+fn swept_walls_that_do_not_meet_keep_the_chart() {
+    let arena = DecodeArena::new();
+    let ctx = context(&arena);
+    let mut ir = CadIr::empty();
+    let cylinder = offset_swept_wall(&mut ir);
+    // The line along y at x = 30 swept along z: the plane x = 30.
+    let plane = push_sweep(
+        &mut ir,
+        3,
+        line(Point3::new(30.0, 0.0, 0.0), Vector3::new(0.0, 1.0, 0.0)),
+        Vector3::new(0.0, 0.0, 1.0),
+    );
+    let supports = model_supports(&ctx, &ir, &[cylinder, plane])
+        .expect("evaluation")
+        .expect("supports");
+    assert!(
+        refine(&ctx, supports, &swept_chart(), None, SWEPT_TARGET_MM, 2.0)
+            .expect("evaluation")
+            .is_none()
     );
     ctx.finish_session().expect("session");
 }
