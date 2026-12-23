@@ -637,6 +637,8 @@ mod recovery;
 
 mod principal_units;
 
+mod blend_steps;
+
 mod sweep_steps;
 
 mod shell_chain;
