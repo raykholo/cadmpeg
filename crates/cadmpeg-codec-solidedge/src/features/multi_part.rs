@@ -231,6 +231,16 @@ fn embedded<'a>(
         }))
 }
 
+/// The occurrence objects that the multi-part features of the assembly name.
+pub(crate) fn selected_occurrences(cluster: &Cluster<'_>, types: &TypeTable) -> BTreeSet<u32> {
+    cluster
+        .objects()
+        .filter(|object| types.class_name(object.form, object.flags) == Some(CLASS))
+        .filter_map(|object| read(object.bytes))
+        .flat_map(|stored| stored.occurrences)
+        .collect()
+}
+
 /// The site of the embedded document that the one embedded key names.
 fn embedded_site(source: &Source<'_, '_, '_>, key: EmbeddedKey) -> Result<u32, String> {
     let (engine, class) = named(source.cluster, source.types, key.engine, "reference engine")?;

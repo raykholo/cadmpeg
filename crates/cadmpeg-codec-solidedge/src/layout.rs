@@ -2737,3 +2737,45 @@ pub(crate) mod spline_edge {
     /// Offset of `pole_count` (`u32`, little-endian). Spec §7.6.
     pub(crate) const POLE_COUNT: usize = 1;
 }
+
+/// Byte offsets for the `embassy_placement` record.
+///
+/// Spec §9.17. Record length 130 B.
+pub(crate) mod embassy_placement {
+    /// Offset of `rotation` (`f64[9]`, little-endian). Spec §9.17.
+    pub(crate) const ROTATION: usize = 26;
+    /// Offset of `translation` (`f64[3]`, little-endian). Spec §9.17.
+    pub(crate) const TRANSLATION: usize = 98;
+    /// Offset of `unit` (`f64`, little-endian). Spec §9.17.
+    pub(crate) const UNIT: usize = 122;
+}
+
+/// Byte offsets for the `embassy_table_header` record.
+///
+/// Spec §9.17. Record length 19 B.
+pub(crate) mod embassy_table_header {
+    /// Record length in bytes. Spec §9.17.
+    pub(crate) const LEN: usize = 19;
+    /// Offset of `count` (`u32`, little-endian). Spec §9.17.
+    pub(crate) const COUNT: usize = 14;
+    /// Offset of `zero` (`u8`). Spec §9.17.
+    pub(crate) const ZERO: usize = 18;
+    /// Stated value of `zero` (`u8`). Spec §9.17.
+    pub(crate) const ZERO_VALUE: u8 = 0;
+}
+
+/// Byte offsets for the `embassy_table_entry` record.
+///
+/// Spec §9.17. Record length 9 B.
+pub(crate) mod embassy_table_entry {
+    /// Record length in bytes. Spec §9.17.
+    pub(crate) const LEN: usize = 9;
+    /// Offset of `embassy` (`u32`, little-endian). Spec §9.17.
+    pub(crate) const EMBASSY: usize = 0;
+    /// Offset of `mark` (`u8`). Spec §9.17.
+    pub(crate) const MARK: usize = 4;
+    /// Stated value of `mark` (`u8`). Spec §9.17.
+    pub(crate) const MARK_VALUE: u8 = 16;
+    /// Offset of `reference` (`u32`, little-endian). Spec §9.17.
+    pub(crate) const REFERENCE: usize = 5;
+}

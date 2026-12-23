@@ -3430,7 +3430,7 @@ Parsed by:
 
 | Offset | Size | Field | Type | Endian | Src | Meaning |
 | -----: | ---: | ----- | ---- | ------ | --- | ------- |
-| 40 | 4 | `reference` | `u32` | little | spec | \| 40 \| `u32` identifier of the `CLSID_JExtRefObject` object \| |
+| 40 | 4 | `reference` | `u32` | little | spec | \| 40 \| `u32` identifier of the `CLSID_JExtRefObject` or `CLSID_JMembassy` object \| |
 
 Unstated regions:
 
@@ -3486,6 +3486,52 @@ Parsed by:
 | -----: | ---: | ----- | ---- | ------ | --- | ------- |
 | 0 | 1 | `kind` | `u8` | little | spec | \| 0 \| `u8` `27` \| · value `27` |
 | 1 | 4 | `pole_count` | `u32` | little | spec | \| 1 \| `u32` pole count `n` \| |
+
+## `embassy_placement`
+
+Spec §9.17 · layout: byte offsets · size: 130 B
+
+Parsed by:
+- `crates/cadmpeg-codec-solidedge/src/embedded.rs`
+
+| Offset | Size | Field | Type | Endian | Src | Meaning |
+| -----: | ---: | ----- | ---- | ------ | --- | ------- |
+| 26 | 72 | `rotation` | `f64[9]` | little | spec | \| 26 \| nine `f64`: the rotation of the occurrence, row-major \| |
+| 98 | 24 | `translation` | `f64[3]` | little | spec | \| 98 \| three `f64`: the translation of the occurrence, in metres \| |
+| 122 | 8 | `unit` | `f64` | little | spec | \| 122 \| `f64` `1` \| |
+
+Unstated regions:
+
+- `0..26` (26 B): Object frame and fields that are not read.
+
+## `embassy_table_header`
+
+Spec §9.17 · layout: byte offsets · size: 19 B
+
+Parsed by:
+- `crates/cadmpeg-codec-solidedge/src/embedded.rs`
+
+| Offset | Size | Field | Type | Endian | Src | Meaning |
+| -----: | ---: | ----- | ---- | ------ | --- | ------- |
+| 14 | 4 | `count` | `u32` | little | spec | \| 14 \| `u32` entry count `n` \| |
+| 18 | 1 | `zero` | `u8` | little | spec | \| 18 \| `u8` `0` \| · value `0` |
+
+Unstated regions:
+
+- `0..14` (14 B): Object frame and fields that are not read.
+
+## `embassy_table_entry`
+
+Spec §9.17 · layout: byte offsets · size: 9 B
+
+Parsed by:
+- `crates/cadmpeg-codec-solidedge/src/embedded.rs`
+
+| Offset | Size | Field | Type | Endian | Src | Meaning |
+| -----: | ---: | ----- | ---- | ------ | --- | ------- |
+| 0 | 4 | `embassy` | `u32` | little | spec | \| 0 \| `u32` identifier of a `CLSID_JMembassy` object of the embedded document \| |
+| 4 | 1 | `mark` | `u8` | little | spec | \| 4 \| `u8` `0x10` \| · value `16` |
+| 5 | 4 | `reference` | `u32` | little | spec | \| 5 \| `u32` identifier of a `CLSID_JAsmReference` object of the assembly \| |
 
 ## Not tabulated
 

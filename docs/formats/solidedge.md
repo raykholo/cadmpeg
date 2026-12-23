@@ -2318,11 +2318,11 @@ separate spaces.
 A `CLSID_JMPart` object of the embedded document with the counted ASCII
 function name `JMWeldMPartAssocFunction` creates one body copy. Its object
 identifier is the body identifier of the copy (§12.1). The count includes the
-terminal zero byte. The external reference is at this offset after the name:
+terminal zero byte. The source of the copy is at this offset after the name:
 
 | Offset after name | Field |
 | ---: | --- |
-| 40 | `u32` identifier of the `CLSID_JExtRefObject` object |
+| 40 | `u32` identifier of the `CLSID_JExtRefObject` or `CLSID_JMembassy` object |
 
 A `CLSID_JExtRefObject` object that such a part names stores:
 
@@ -2342,14 +2342,43 @@ the assembly stores:
 | 24 | `u32` identifier of the `CLSID_JExtRefObject` object of the embedded document |
 | 68 | `u32` identifier of the `CLSID_JAsmReference` object again |
 
-The external reference and the node name each other. A body copy is in the
-coordinates of the assembly. The inverse of the placement in the external
-reference moves it to the coordinates of the referenced document.
+The external reference and the node name each other.
+
+A part can name a `CLSID_JMembassy` object in place of an external reference.
+The assembly then has no node for it. That object stores the placement of the
+occurrence:
+
+| Offset | Field |
+| ---: | --- |
+| 26 | nine `f64`: the rotation of the occurrence, row-major |
+| 98 | three `f64`: the translation of the occurrence, in metres |
+| 122 | `f64` `1` |
+
+Another `CLSID_JMembassy` object of the embedded document holds a table that
+pairs such objects with the occurrences:
+
+| Offset | Field |
+| ---: | --- |
+| 14 | `u32` entry count `n` |
+| 18 | `u8` `0` |
+
+`n` entries of 9 bytes follow. Other data follows the entries.
+
+| Offset | Field |
+| ---: | --- |
+| 0 | `u32` identifier of a `CLSID_JMembassy` object of the embedded document |
+| 4 | `u8` `0x10` |
+| 5 | `u32` identifier of a `CLSID_JAsmReference` object of the assembly |
+
+A body copy is in the coordinates of the assembly. The inverse of the placement
+in its source moves it to the coordinates of the referenced document.
 
 The decoder states a body copy as an instance body of its occurrence, with
-that inverse placement as the body transform. It assumes that the occurrence
-shows the copy in place of the body of the referenced document, and charges
-`assembly.instance-body-assumed` (DR-1286). A body of the embedded document
+that inverse placement as the body transform. An occurrence that a multi-part
+feature selects (§9.19) shows its copy in place of the body of the referenced
+document. For another copy, and for one of several copies of an occurrence, the
+decoder assumes this and charges `assembly.instance-body-assumed` (DR-1286). A
+body of the embedded document
 whose links do not read, or whose occurrence is not transferred, belongs to
 an embedded definition that no occurrence places, and charges
 `assembly.embedded-body-unlinked`. The decoder does not read the features of
@@ -2436,9 +2465,9 @@ The decoder reads the keys of the pairs by comparison with these slots:
 
 The decoder states the feature as a cut of the profile of key `2`, with the
 extent of the embedded cutout. The occurrences that the items name are its
-participants. The decoder assumes that the cut changes these instances and not
-the referenced documents. It charges `assembly.feature-operands-assumed` for
-this reading. The stored placements and the bodies of the referenced documents
+participants. The cut changes these instances and not the referenced documents.
+The decoder charges `assembly.feature-operands-assumed` for its reading of the
+operands. The stored placements and the bodies of the referenced documents
 do not change. The features of one assembly are in a group without an order.
 The decoder does not read their suppressed state and charges
 `feature.suppression-unread`.
@@ -2452,6 +2481,12 @@ The feature stays native in these conditions:
 - The extent kind is not `13`, `14` or `16`.
 - The embedded feature has another function, or the embedded document does not
   read.
+
+The items with the text `References` are the list of the occurrences that the
+user selects. Each selected occurrence has its own body in the assembly, as a
+body copy of the embedded document (§9.17). An occurrence that the list does not
+name shows the body of its referenced document. A cut does not change that
+document. No other field of the object states the selection.
 
 A native feature keeps its participants. Its native options hold the
 identifiers of the items, the keys and objects of the pairs, the function and

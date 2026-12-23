@@ -369,9 +369,9 @@ fields. Use separate views with repeated geometry to compare ownership routes.
 
 **Question.** Which bodies does an occurrence show after an assembly feature operates on it?
 
-**Known.** Section 9.17 states the embedded document, its body copies and the links from a copy to its occurrence. Each copy has a cutout feature after it in the embedded document. A saved copy can have the same vertices as the body of the referenced document. The decoder reads the copy as the body that the occurrence shows and charges `assembly.instance-body-assumed`. It does not read the assembly feature, its participants or its saved status.
+**Known.** Section 9.17 states the embedded document, its body copies and the two links from a copy to its occurrence. Each copy has a cutout feature after it in the embedded document. An occurrence that a cutout selects shows its copy, and one that it does not select shows the body of its document and has no copy (§9.19). A saved copy can have the same vertices as the body of the referenced document. The decoder reads every linked copy as a body that its occurrence shows, and charges `assembly.instance-body-assumed` for a copy that no multi-part feature selects and for one of several copies.
 
-**Need.** Save an assembly of two occurrences with one cutout through both parts, then a copy with the cutout suppressed and a copy with only one part selected. Save each again after one part file changes. Export each save, and compare the exported solids with the primary partition of the embedded document, its delta stream and the status fields of the assembly feature.
+**Need.** Save an assembly with one cutout through two parts, then a copy with the cutout suppressed. Save again after one part file changes. Cut one body of a part with two bodies and list the copies. Repeat with a second kind of assembly feature.
 
 ### DR-3806. Reference-plane parent constraints
 
@@ -552,6 +552,6 @@ Compare the slots, the proxy records and the construction bodies.
 
 **Question.** Which other operand keys and functions does a multi-part feature have, and where is its suppressed state?
 
-**Known.** §9.19 gives the items, the operand pairs and the link to the feature of the embedded document. Keys `2`, `4`, `5` and `17` name the profile, the extent kind, the side and the profile side of an extruded cutout through all material. The key of a finite depth, of a limit and of other options is not established. The function names and slots of an assembly hole and of a revolved cutout are not established. The first word of the fourth key part and the bytes after the feature name are open. The assumption that the cut changes the instances and not the referenced documents has no field that states it.
+**Known.** §9.19 gives the items, the operand pairs and the link to the feature of the embedded document. Keys `2`, `4`, `5` and `17` name the profile, the extent kind, the side and the profile side of an extruded cutout through all material. The key of a finite depth, of a limit and of other options is not established. The function names and slots of an assembly hole and of a revolved cutout are not established. The first word of the fourth key part and the bytes after the feature name are open. The `References` items are the selected occurrences (§9.19).
 
 **Need.** Save an assembly cutout through two parts with a finite depth. Change only its depth, then only its extent kind, then only its side, and compare the pairs with the slots of the embedded feature. Suppress the feature and compare the objects of both documents. Add a part that is in a subassembly and compare its item. Repeat with an assembly hole and an assembly revolved cutout.
