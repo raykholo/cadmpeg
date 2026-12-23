@@ -1621,6 +1621,7 @@ pub(crate) fn project<'a>(
             }
         }
     }
+    crate::body_names::project(&listed, &records.design, stored, ir, losses);
     let pending = ir
         .design
         .features

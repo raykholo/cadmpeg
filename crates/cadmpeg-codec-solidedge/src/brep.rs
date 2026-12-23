@@ -219,6 +219,8 @@ pub(crate) struct StoredBodies {
     pub(crate) sole: bool,
     /// The number of stored bodies without the construction role.
     pub(crate) design: usize,
+    /// The bodies whose stated role is the design role.
+    pub(crate) design_ids: Vec<BodyId>,
 }
 
 /// The role number of a body, and whether the kind of its older

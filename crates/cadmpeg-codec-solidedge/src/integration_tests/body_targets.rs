@@ -180,6 +180,7 @@ fn the_sole_body_record_states_the_target_of_a_listed_cut_between_patterns() {
         entry(3, Kind::Group),
     ];
     let record = |creator, features: &[u32]| DesignBody {
+        body: None,
         creator: Some(creator),
         features: features.iter().copied().collect(),
     };

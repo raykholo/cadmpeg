@@ -201,6 +201,8 @@ pub(crate) enum SolidEdgeLossCode {
     BodyDisplayUnread,
     BodyNameAssumed,
     BodyDisplayAssumed,
+    BodyCreatorUnread,
+    BodyCreatorAssumed,
 }
 }
 
@@ -832,6 +834,12 @@ impl SolidEdgeLossCode {
                 ("feature.scale-factor-invalid", LossTaxonomy::RecordNotTyped)
             }
             Self::BodiesPending => ("body.decode-pending", LossTaxonomy::MissingGeometryStream),
+            Self::BodyCreatorUnread => {
+                ("body.creator-unread", LossTaxonomy::MetadataNotTransferred)
+            }
+            Self::BodyCreatorAssumed => {
+                ("body.creator-assumed", LossTaxonomy::MetadataNotTransferred)
+            }
         };
         LossNote::new(
             NamespacedLossKind::new(NAMESPACE, code, taxonomy)

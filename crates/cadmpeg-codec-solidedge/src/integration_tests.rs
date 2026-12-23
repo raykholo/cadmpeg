@@ -1381,6 +1381,8 @@ fn geometry_depth_decode_states_no_design_records() {
 
 mod flange_options;
 
+mod body_names;
+
 #[test]
 fn shell_wire_members_keep_curves_and_millimetre_points() {
     let result = decode_partition(test_support::wire_members_partition(false));

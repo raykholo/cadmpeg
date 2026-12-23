@@ -13,6 +13,7 @@ fn design_of(bytes: &[u8]) -> Option<Vec<DesignBody>> {
 
 fn design(creator: u32, features: &[u32]) -> DesignBody {
     DesignBody {
+        body: Some(1),
         creator: Some(creator),
         features: features.iter().copied().collect(),
     }
@@ -130,6 +131,7 @@ fn a_design_record_with_a_named_creator_keeps_the_record_set() {
         ],
     );
     let named = DesignBody {
+        body: Some(11),
         creator: None,
         features: [12].into(),
     };

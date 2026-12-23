@@ -293,6 +293,7 @@ pub(crate) fn decode(
         }
         if let Ok(cluster) = cluster {
             if design {
+                stored_bodies.design_ids.clone_from(&design_bodies);
                 stored_bodies.sole = all_design_bodies_read
                     && ir.geometry.bodies.len() == 1
                     && ir.geometry.regions.len() == 1;

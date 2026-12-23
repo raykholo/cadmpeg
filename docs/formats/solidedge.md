@@ -2544,6 +2544,21 @@ The creator form 2 occurs in records of both kinds and with other markers. The
 decoder does not interpret its text. The record then states the features of the
 body but not the feature object that created it.
 
+The creator of a design body record is the feature that made the stored design
+body of the record. The decoder states this feature as the generated name of
+the body. The body identifier (§12.1) selects the stored body. In a document with
+two or more design bodies, each stored design body must have its own identifier.
+In a document with one design body record and one stored design body, the record
+or the stored body can have no identifier. The decoder then reads the record as
+the record of that body and charges `body.creator-assumed`. A stored design body
+stays unnamed and charges `body.creator-unread` in each of these conditions:
+
+- No record or more than one record has its body identifier.
+- The record has the creator form 2, or its creator is also the creator of
+  another design body record.
+- The creator is not a listed feature that is known to be active, or it is after
+  the rollback position (§4.1).
+
 The feature object identifiers name the features of the body. In a document
 with one design body, the list of that body holds its protrusions, cutouts,
 holes, rounds and chamfers. It does not hold a `CLSID_JMGroup` object.

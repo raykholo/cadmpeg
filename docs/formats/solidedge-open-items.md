@@ -67,7 +67,7 @@ walls. The part of a picked body that ends the extent is open; the decoder
 charges `feature.limit-body-assumed`. Save an extent that ends at a
 construction surface which the profile sweep meets twice, with both sides.
 The feature that supplies a picked body is not stated: the decoder does not
-read the creator of the body record in §12.3.
+relate the pick to the creator of a body record in §12.3.
 Need the persistent reference from the end-face proxy to its upstream face
 under parameter edits and feature suppression.
 Hole extent kind `14` uses the §6.2 next-face reading with

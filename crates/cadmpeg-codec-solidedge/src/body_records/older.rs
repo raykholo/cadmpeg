@@ -65,6 +65,7 @@ fn record_at(bytes: &[u8], at: usize) -> Option<(Option<DesignBody>, usize)> {
     let mut reader = Reader { bytes, at: next };
     let features = identifiers(reader.counted(4)?)?;
     let body = design.then_some(DesignBody {
+        body: None,
         creator: Some(creator),
         features,
     });

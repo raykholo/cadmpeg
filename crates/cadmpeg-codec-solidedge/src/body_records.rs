@@ -46,6 +46,8 @@ const ENTRIES_PER_BLOCK_BYTE: usize = 8;
 /// The feature objects of one design body record.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct DesignBody {
+    /// The body identifier (§12.1). `None` where an older record states none.
+    pub(crate) body: Option<u32>,
     /// The feature object that created the body. `None` where the record names
     /// the creator by text.
     pub(crate) creator: Option<u32>,
@@ -218,7 +220,11 @@ impl<'a> Reader<'a> {
         }
         let features = identifiers(list)?;
         match head.get(record::KIND) {
-            Some(&KIND_DESIGN) => bodies.design.push(DesignBody { creator, features }),
+            Some(&KIND_DESIGN) => bodies.design.push(DesignBody {
+                body: Some(body),
+                creator,
+                features,
+            }),
             Some(&KIND_CONSTRUCTION) => bodies.construction.push(ConstructionBody {
                 body,
                 creator,
