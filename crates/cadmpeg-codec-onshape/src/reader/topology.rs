@@ -1535,6 +1535,11 @@ impl State {
         self.vertices.contains(id).then_some("point")
     }
 
+    /// The stored orientation of the face: `false` reverses its surface normal.
+    pub(crate) fn face_sense(&self, face_id: &str) -> Option<bool> {
+        self.faces.get(face_id)?.get("orientation")?.as_bool()
+    }
+
     pub(crate) fn face_frame(&self, face_id: &str) -> Mapping<Value> {
         let face = self
             .faces

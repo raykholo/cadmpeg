@@ -287,9 +287,9 @@ not exhausted. A failed `sweep` mapping charges `sweep.not-supported` when its
 suppression and record are valid, the region recovery budget is not exhausted,
 and the refusal is not a path budget refusal. A `cPlane` whose `cplaneType` is
 outside `OFFSET`, `PLANE_POINT`, `LINE_POINT`, `CURVE_POINT`, `THREE_POINT`
-and `MID_PLANE`, whose `flipNormal` or `flipAlignment` is `true`
-(ONSHAPE-008), or whose form the decoder refuses, charges
-`plane.not-supported`. A `true` `oppositeDirection` negates the offset
+and `MID_PLANE`, whose `flipAlignment` is `true`, or whose `flipNormal` is
+`true` outside the proven face form of section 4 (ONSHAPE-008), or whose form
+the decoder refuses, charges `plane.not-supported`. A `true` `oppositeDirection` negates the offset
 distance. A valid `shell` record in a form that section 4 excludes
 charges `shell.not-supported`. When the region recovery budget is exhausted, a
 failed thin extrusion or sweep mapping charges `history.not-supported`. Other
@@ -579,6 +579,18 @@ plane. The decoder takes that x axis as the in-plane axis of the support and
 charges `plane.in-plane-axis-assumed` (ONSHAPE-009). When the signed offset
 along the stored normal differs, or no sketch on the plane stores an
 attachment, the feature stays Native with `plane.not-supported`.
+
+A `flipNormal` of `true` is read for one form: an `OFFSET` plane on a planar
+face with a zero offset and a stored sketch attachment on the plane. The
+attachment states the frame of the plane. Its normal must be opposite to the
+outward face normal, which is the surface normal for face `orientation` `true`
+and the reversed surface normal for `false` (ONSHAPE-040). The datum keeps the
+outward face normal on its support and states the offset input `reversed`. The
+in-plane axis is the stored sketch x axis, and the decoder charges
+`plane.in-plane-axis-assumed` with both assumptions. A non-zero offset, a
+default or created datum support, or an attachment normal that is not opposite
+to the outward face normal keeps the feature Native with
+`plane.not-supported`.
 
 Construction-plane parameter `cplaneType` also takes `PLANE_POINT`,
 `LINE_ANGLE`, `LINE_POINT`, `THREE_POINT`, `MID_PLANE`, `CURVE_POINT`,

@@ -478,7 +478,11 @@ fn read<'a>(
                     FeatureOperation::Datum(Box::new(datum)),
                     plane.axis_assumed.then_some((
                         OnshapeLossCode::PlaneAxisAssumed,
-                        crate::reader::planes::FACE_AXIS_ASSUMED,
+                        if plane.reversed {
+                            crate::reader::planes::FLIPPED_FACE_ASSUMED
+                        } else {
+                            crate::reader::planes::FACE_AXIS_ASSUMED
+                        },
                     )),
                 )
             })
@@ -1195,7 +1199,10 @@ fn axis_construction(axis: &Axis) -> Reading<Construction<kinds::Axis>> {
 /// An offset input on the resolved support plane (§6.2).
 fn offset_plane(
     OffsetPlane {
-        support, distance, ..
+        support,
+        distance,
+        reversed,
+        ..
     }: OffsetPlane,
     source: &Source<'_>,
 ) -> Reading<Datum> {
@@ -1222,6 +1229,15 @@ fn offset_plane(
         normal: support.normal,
         x_axis: support.x_axis,
     };
+    // A reversed plane is stated against its support, which keeps the face's outward normal.
+    let support = if reversed {
+        PlaneValue {
+            normal: support.normal.negated(),
+            ..support
+        }
+    } else {
+        support
+    };
     let support = Construction::<kinds::Plane> {
         inputs: picks::support(source, "entities")?,
         after: Vec::new(),
@@ -1241,7 +1257,7 @@ fn offset_plane(
                     support,
                 )))),
                 value: Some(ScalarDimension::Length(Dimension::Literal(distance))),
-                reversed: None,
+                reversed: reversed.then_some(true),
             }],
             after: Vec::new(),
             solution: None,

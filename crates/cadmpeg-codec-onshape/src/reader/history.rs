@@ -17,6 +17,9 @@ pub(super) struct OffsetPlane {
     pub(super) distance: Length,
     /// The in-plane axis is taken from a sketch on the plane, not from the support.
     pub(super) axis_assumed: bool,
+    /// The plane normal, which `support` holds, is opposite to the outward normal of the
+    /// support face.
+    pub(super) reversed: bool,
 }
 
 /// The bodies a feature makes, by the identities of the stored states.
