@@ -248,6 +248,103 @@ fn offset_from_planar_face_is_proved_by_the_stored_attachment_of_a_sketch_on_it(
     );
 }
 
+/// `face_datum_bundle` with a flipped plane on a face at 3 mm whose surface normal is +z.
+fn flipped_face_bundle(offset: &str, orientation: bool, stored: &Value) -> Vec<u8> {
+    changed(&face_datum_bundle(false, stored), |path, value| {
+        if path.ends_with("bodydetails/2.json") {
+            value["bodies"][0]["faces"][0]["orientation"] = json!(orientation);
+        }
+        if path.ends_with("features.json") {
+            let parameters = value["features"][2]["parameters"].as_array_mut().unwrap();
+            parameters[1]["expression"] = json!(offset);
+            parameters.push(json!({"parameterId":"flipNormal","value":true}));
+        }
+    })
+}
+
+fn attachment(height: f64, normal: f64) -> Value {
+    json!({"origin":{"x":0.0,"y":0.0,"z":height},
+        "normal":{"x":0.0,"y":0.0,"z":normal}, "x":{"x":1.0,"y":0.0,"z":0.0}})
+}
+
+#[test]
+fn flipped_plane_on_a_face_opposes_the_outward_face_normal() {
+    // Orientation `false` reverses the surface normal, so the outward normal is -z.
+    for (orientation, normal) in [(false, 1.0), (true, -1.0)] {
+        let bytes = flipped_face_bundle("0 mm", orientation, &attachment(0.003, normal));
+        let (model, report) = read(&bytes).unwrap();
+        assert_eq!(design_kinds(&model)[2..], ["datum", "sketch"]);
+        assert_axis_assumed_only(&report);
+        assert!(report
+            .losses()
+            .iter()
+            .any(|loss| loss.detail.contains("ONSHAPE-008")));
+        let datum = review::design_operation(&model.ir, "face-datum");
+        let plane = &datum["value"]["element"]["value"];
+        assert_eq!(plane["inputs"][0]["reversed"], true);
+        assert_eq!(plane["resolved"]["normal"]["z"], normal);
+        assert_eq!(
+            plane["inputs"][0]["reference"]["value"]["resolved"]["normal"]["z"],
+            -normal
+        );
+        let frame = sketch_frame_named(&model, "upper-sketch");
+        assert_eq!(frame["origin"]["z"], 3.0);
+        assert_eq!(frame["z_axis"]["z"], normal);
+    }
+}
+
+#[test]
+fn flipped_plane_on_a_face_without_proof_stays_native() {
+    for (offset, orientation, stored, reason) in [
+        // The attachment normal is the outward face normal.
+        (
+            "0 mm",
+            false,
+            attachment(0.003, -1.0),
+            "not opposite to the outward face normal",
+        ),
+        (
+            "0 mm",
+            true,
+            attachment(0.003, 1.0),
+            "not opposite to the outward face normal",
+        ),
+        ("7 mm", false, attachment(0.010, 1.0), "non-zero offset"),
+    ] {
+        let (model, report) = read(&flipped_face_bundle(offset, orientation, &stored)).unwrap();
+        assert_eq!(
+            review::design_operation(&model.ir, "face-datum")["kind"],
+            "unresolved"
+        );
+        assert!(
+            report.losses().iter().any(|loss| loss.code.as_deref()
+                == Some("onshape/plane.not-supported")
+                && loss.detail.contains(reason)),
+            "{reason}: {:?}",
+            report.losses()
+        );
+    }
+}
+
+#[test]
+fn flipped_plane_on_a_default_plane_stays_native() {
+    let bytes = changed(&offset_bundle(false, "OFFSET"), |path, value| {
+        if path.ends_with("features.json") {
+            let parameters = value["features"][0]["parameters"].as_array_mut().unwrap();
+            parameters[2]["expression"] = json!("0 mm");
+            parameters.push(json!({"parameterId":"flipNormal","value":true}));
+        }
+    });
+    let (model, report) = read(&bytes).unwrap();
+    assert_eq!(
+        review::design_operation(&model.ir, "raised-datum")["kind"],
+        "unresolved"
+    );
+    assert!(report.losses().iter().any(|loss| loss.code.as_deref()
+        == Some("onshape/plane.not-supported")
+        && loss.detail.contains("without a planar face support")));
+}
+
 /// The plane resolves, and its only ONSHAPE-009 charge names the assumed in-plane axis.
 fn assert_axis_assumed_only(report: &Report) {
     let charged = |code: &str| {

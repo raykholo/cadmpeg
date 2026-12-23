@@ -88,13 +88,13 @@ Note: The decoder maps the plain form to a sweep operation. Values of `profileCo
 
 Question: How do `flipNormal` and `flipAlignment` establish the offset plane frame?
 
-Known: An `OFFSET` `cPlane` stores its support query in `entities` and its length in `offset`. Its controls include Boolean `oppositeDirection`, `flipNormal` and `flipAlignment`. With these controls false, the plane contains `o + d * n` and retains support normal `n`. `flipNormal` reverses the constructed normal. `flipAlignment` changes in-plane alignment, which the IR stores as `u_axis`.
+Known: An `OFFSET` `cPlane` stores its support query in `entities` and its length in `offset`. Its controls include Boolean `oppositeDirection`, `flipNormal` and `flipAlignment`. With these controls false, the plane contains `o + d * n` and retains support normal `n`. On a planar face with a zero offset, a sketch on a `flipNormal` plane stores an attachment normal opposite to the outward face normal, with the outward normal read as in ONSHAPE-040. `flipAlignment` changes in-plane alignment, which the IR stores as `u_axis`. Not established: the offset side of a `flipNormal` plane with a non-zero offset and its relation to `oppositeDirection`, `flipNormal` on a default or created datum support, and the in-plane axis under either control.
 
 Need: Build an offset plane on a default plane, place an asymmetric sketch on it, and save with each control changed separately. Compare the cPlane parameters, sketch attachment matrix and final geometry.
 
 Conflict: Offset side, normal sense and in-plane alignment affect the placed sketch frame.
 
-Note: A true normal or alignment control retains the feature as Native with `plane.not-supported`.
+Note: The decoder reads `flipNormal` on a planar face with a zero offset from the stored sketch attachment and charges `plane.in-plane-axis-assumed`. Other `flipNormal` forms and a true `flipAlignment` retain the feature as Native with `plane.not-supported`.
 
 ## ONSHAPE-009 — Offset plane on a planar face
 
