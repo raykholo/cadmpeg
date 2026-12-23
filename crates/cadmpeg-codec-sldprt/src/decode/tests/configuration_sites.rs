@@ -1075,3 +1075,235 @@ fn imported_body_topology_preserves_wide_node_references() {
         assert!(cadmpeg_ir::validate_neutral(decoded.ir()).unwrap().is_ok());
     }
 }
+
+/// A `Config-<configuration>-FeatureBodies/LocalBodies` block whose entries state a body count
+/// (spec §3.3), with `(flag, stream)` for each body of each feature.
+fn counted_local_bodies_block(configuration: usize, features: &[Vec<(u32, Vec<u8>)>]) -> Vec<u8> {
+    let mut payload = u32::try_from(features.len())
+        .unwrap()
+        .to_le_bytes()
+        .to_vec();
+    for (index, bodies) in features.iter().enumerate() {
+        let name: Vec<u16> = format!("Imported{}", index + 1).encode_utf16().collect();
+        payload.extend([0xff, 0xfe, 0xff, u8::try_from(name.len()).unwrap()]);
+        payload.extend(name.iter().flat_map(|unit| unit.to_le_bytes()));
+        payload.extend(0u32.to_le_bytes());
+        payload.extend(u32::try_from(bodies.len()).unwrap().to_le_bytes());
+        for (flag, stream) in bodies {
+            payload.extend(local_body_group_bytes(*flag, &wrapped_stream(stream)));
+        }
+    }
+    make_block(
+        0x46,
+        &format!("Config-{configuration}-FeatureBodies/LocalBodies"),
+        &payload,
+    )
+}
+
+fn local_body_group_bytes(flag: u32, chain: &[u8]) -> Vec<u8> {
+    let chain_len = u32::try_from(chain.len()).unwrap();
+    let mut group = flag.to_le_bytes().to_vec();
+    group.push(0);
+    group.extend((chain_len + 5).to_le_bytes());
+    group.push(0);
+    group.extend(chain_len.to_le_bytes());
+    group.extend(chain);
+    group
+}
+
+fn wrapped_stream(stream: &[u8]) -> Vec<u8> {
+    use std::io::Write;
+    let mut encoder = flate2::write::ZlibEncoder::new(Vec::new(), flate2::Compression::default());
+    encoder.write_all(stream).unwrap();
+    let compressed = encoder.finish().unwrap();
+    let mut chain = crate::layout::zlb_wrapper_header::MAGIC_VALUE.to_vec();
+    chain.extend(u32::try_from(stream.len()).unwrap().to_le_bytes());
+    chain.extend(u32::try_from(compressed.len()).unwrap().to_le_bytes());
+    chain.extend(&compressed);
+    chain.extend([0; 8]);
+    chain
+}
+
+/// The [`triangle_body`] whose BODY stores the identity `atom` and whose FACE stores `face`.
+fn identified_body(atom: u32, face: u32) -> Vec<u8> {
+    use crate::test_support::parasolid::{int_list_attribute, triangle_nodes};
+    let mut nodes = triangle_nodes();
+    int_list_attribute(&mut nodes, "ATOM_ID_2001", &[9, 1], 1100, 900, &[atom]);
+    int_list_attribute(
+        &mut nodes,
+        "FACE_ID_2001",
+        &[9, 9, 1, 1],
+        1110,
+        10,
+        &[72, face, 1, 0, 3],
+    );
+    nodes.stream_body()
+}
+
+/// Decode a partition body beside imported bodies, each `(flag, atom, face)`.
+fn beside_identified(
+    partition: (u32, u32),
+    imported: &[(u32, u32, u32)],
+) -> cadmpeg_ir::codec::DecodeResult {
+    let mut source = sldprt_with_body(&identified_body(partition.0, partition.1));
+    let features = imported
+        .iter()
+        .map(|&(flag, atom, face)| {
+            vec![(flag, plain_imported_stream(&identified_body(atom, face)))]
+        })
+        .collect::<Vec<_>>();
+    source.extend(counted_local_bodies_block(0, &features));
+    decode(source)
+}
+
+const UNREAD_FLAG: &str = "carry an unrecognized entry flag or offset alongside a populated \
+                           partition and are not decoded.";
+const CONTRADICTED_FLAG: &str = "are flagged as untouched, but share a stored identity with a \
+                                 body of the partition and are not transferred.";
+
+fn assert_one_imported_loss(decoded: &cadmpeg_ir::codec::DecodeResult, count: usize, reason: &str) {
+    assert_eq!(
+        untaken_imported_bodies(decoded),
+        [(
+            "geometry.imported-bodies-not-transferred",
+            format!(
+                "configuration index 0: {count} imported body stream(s) of its \
+                 Config-0-FeatureBodies {reason}"
+            )
+            .as_str()
+        )]
+    );
+}
+
+#[test]
+fn entry_flags_follow_a_stored_body_count() {
+    use super::super::local_bodies_entry_flags;
+    let chain = [0xaa; 12];
+    let mut payload = 2u32.to_le_bytes().to_vec();
+    payload.extend([0xff, 0xfe, 0xff, 1, b'A', 0]);
+    payload.extend(0u32.to_le_bytes());
+    payload.extend(2u32.to_le_bytes());
+    let first = payload.len() + 10;
+    payload.extend(local_body_group_bytes(1, &chain));
+    let second = payload.len() + 10;
+    payload.extend(local_body_group_bytes(0, &chain));
+    payload.extend([0xff, 0xfe, 0xff, 1, b'B', 0]);
+    let third = payload.len() + 10;
+    payload.extend(local_body_group_bytes(0, &chain));
+
+    assert_eq!(
+        local_bodies_entry_flags(&payload),
+        Some(std::collections::BTreeMap::from([
+            (first, 1),
+            (second, 0),
+            (third, 0)
+        ]))
+    );
+}
+
+#[test]
+fn a_partition_merges_untouched_bodies_of_entries_with_a_body_count() {
+    let stream = || plain_imported_stream(&triangle_body());
+    let mut source = sldprt_with_body(&triangle_body());
+    source.extend(counted_local_bodies_block(
+        0,
+        &[
+            vec![(0, stream())],
+            vec![(1, stream())],
+            vec![(0, stream()), (1, stream()), (0, stream())],
+        ],
+    ));
+
+    let decoded = decode(source);
+
+    assert_eq!(decoded.ir().geometry.bodies.len(), 4);
+    assert!(untaken_imported_bodies(&decoded).is_empty());
+    assert!(cadmpeg_ir::validate_neutral(decoded.ir()).unwrap().is_ok());
+}
+
+#[test]
+fn entry_flags_that_agree_with_the_stored_identities_decide() {
+    let decoded = beside_identified((3, 10), &[(1, 1, 10), (0, 2, 20)]);
+
+    assert_eq!(decoded.ir().geometry.bodies.len(), 2);
+    assert!(untaken_imported_bodies(&decoded).is_empty());
+}
+
+#[test]
+fn a_stored_identity_settles_a_replaced_body_with_an_unknown_flag() {
+    for partition in [(1, 90), (3, 10)] {
+        let decoded = beside_identified(partition, &[(2, 1, 10)]);
+
+        assert_eq!(decoded.ir().geometry.bodies.len(), 1);
+        assert!(untaken_imported_bodies(&decoded).is_empty());
+    }
+}
+
+#[test]
+fn imported_bodies_that_nothing_settles_are_counted() {
+    for imported in [[(2, 1, 10), (2, 2, 10)], [(2, 1, 20), (2, 2, 30)]] {
+        let decoded = beside_identified((3, 10), &imported);
+
+        assert_eq!(decoded.ir().geometry.bodies.len(), 1);
+        assert_one_imported_loss(&decoded, 2, UNREAD_FLAG);
+    }
+}
+
+#[test]
+fn a_stored_identity_that_contradicts_the_flag_withholds_the_body() {
+    for partition in [(1, 90), (3, 10)] {
+        let decoded = beside_identified(partition, &[(0, 1, 10), (0, 2, 20)]);
+
+        assert_eq!(decoded.ir().geometry.bodies.len(), 2);
+        assert_one_imported_loss(&decoded, 1, CONTRADICTED_FLAG);
+    }
+}
+
+#[test]
+fn a_face_identity_of_two_imported_bodies_leaves_the_flag_to_decide() {
+    let decoded = beside_identified((3, 10), &[(1, 1, 10), (0, 2, 10)]);
+
+    assert_eq!(decoded.ir().geometry.bodies.len(), 2);
+    assert!(untaken_imported_bodies(&decoded).is_empty());
+}
+
+#[test]
+fn two_untouched_imports_of_the_same_body_both_stay() {
+    let decoded = beside_identified((3, 90), &[(0, 1, 10), (0, 1, 10)]);
+
+    assert_eq!(decoded.ir().geometry.bodies.len(), 3);
+    assert!(untaken_imported_bodies(&decoded).is_empty());
+}
+
+#[test]
+fn an_untouched_copy_of_a_replaced_body_stays() {
+    let decoded = beside_identified((1, 10), &[(1, 1, 10), (0, 1, 10)]);
+
+    assert_eq!(decoded.ir().geometry.bodies.len(), 2);
+    assert!(untaken_imported_bodies(&decoded).is_empty());
+}
+
+#[test]
+fn imported_bodies_in_an_unread_framing_are_counted() {
+    let mut source = sldprt_with_body(&triangle_body());
+    source.extend(local_bodies_block(0, &[triangle_body(), triangle_body()]));
+
+    let decoded = decode(source);
+
+    assert_eq!(decoded.ir().geometry.bodies.len(), 1);
+    assert_one_imported_loss(&decoded, 2, UNREAD_FLAG);
+}
+
+#[test]
+fn an_untouched_imported_stream_without_a_body_is_counted() {
+    let mut source = sldprt_with_body(&triangle_body());
+    source.extend(counted_local_bodies_block(
+        0,
+        &[vec![(0, plain_imported_stream(&[]))]],
+    ));
+
+    let decoded = decode(source);
+
+    assert_eq!(decoded.ir().geometry.bodies.len(), 1);
+    assert_one_imported_loss(&decoded, 1, "decode to no body.");
+}

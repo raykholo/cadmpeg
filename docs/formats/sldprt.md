@@ -3539,9 +3539,19 @@ names and either path separator.
 
 `Config-<N>-FeatureBodies/LocalBodies` holds the bodies an Imported feature owns. It starts with a
 `u32` LE entry count. Each entry holds an MFC `CString` name (`ff fe ff`, a `u8` UTF-16 code-unit
-count or `ff` followed by a `u16` LE count, then the UTF-16LE code units), a `u32` LE state flag,
-`u8 0`, `u32` LE `L`, `u8 0`, and a chained Parasolid section (§3) whose `chain_len` satisfies
-`L = chain_len + 5` and carries one plain transmit stream.
+count or `ff` followed by a `u16` LE count, then the UTF-16LE code units) and its bodies in one of
+two forms:
+
+| form | after the name |
+|---|---|
+| one body | one body group |
+| counted bodies | `u32 0`, `u32` LE body count, then one body group per body |
+
+A body group is a `u32` LE state flag, `u8 0`, `u32` LE `L`, `u8 0`, and a chained Parasolid
+section (§3) whose `chain_len` satisfies `L = chain_len + 5` and carries one plain transmit
+stream. An entry has the counted form when no body group follows its name directly. In the counted
+form the state flag of the first body is 8 bytes after the name; the `u32 0` at the name's end is
+not a state flag.
 
 A plain stream's description is `: TRANSMIT FILE created by modeller …`, naming neither
 partition nor deltas.
@@ -3553,9 +3563,32 @@ LocalBodies streams are present, the empty partition can stand without a
 
 **The bodies are independent.** Each stream reuses the same small attribute ids; each stream is its
 own site, never a partition with its deltas. When `Contents/Config-<N>-Partition` holds geometry,
-each entry's `u32` state flag tells whether the partition stores that imported body: flag `1`
+each body group's `u32` state flag tells whether the partition stores that imported body: flag `1`
 marks an import input whose result is in the partition, and flag `0` marks an untouched imported
 body that stays in `LocalBodies` beside the partition bodies.
+
+The stored identities (§5) relate an imported body to its result. A partition body is the result of
+an imported body when both store the same whole `ATOM_ID_2001` list. A later operation can change
+that list and keep the `FACE_ID_2001` lists of the faces it does not change, so a partition body is
+also the result of the one imported body of the configuration that shares a whole `FACE_ID_2001`
+list with it. Where more than one imported body shares a face list with the partition body, the
+face lists name no input.
+
+The decoder takes the state flag first. It does not transfer an untouched body whose stored
+identity names it as the input of a partition body, unless a body flagged as replaced has the same
+`ATOM_ID_2001` list. Two imports of the same file store the same lists, so two untouched bodies
+with equal lists are two bodies. A body whose flag has another value, or whose entry does not
+follow the framing, is not transferred; the stored identities can only settle that it is replaced.
+Each imported body that is not transferred and is not replaced is counted in
+`geometry.imported-bodies-not-transferred`, or in
+`config.state-imported-bodies-not-transferred` for a configuration that is not active.
+
+`SWIMPLICITBODYNAME_ID_U` on the body names the Imported feature that owns it.
+
+**Stored bodies.** A face-bearing BODY is identified by the BODY reference of its SHELL, or by that
+SHELL's REGION when the SHELL body reference is null; non-null SHELL and REGION body references
+must agree. Each such BODY of a decoded partition site that has no transferred body is counted in
+`geometry.bodies-not-transferred`.
 
 **Tolerance fields.** The FACE, EDGE and VERTEX `tolerance` fields hold the
 missing-tolerance sentinel of [`parasolid.md`](parasolid.md) §5.1 or a real
