@@ -13,6 +13,7 @@ mod helpers;
 pub(crate) mod operations;
 pub(crate) mod pmi_datums;
 pub(crate) mod pmi_framing;
+pub(crate) mod relations;
 pub(crate) mod rows;
 pub(crate) mod schema;
 pub(crate) mod segment_rows;

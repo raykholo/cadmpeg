@@ -292,6 +292,9 @@ pub(crate) enum CreoLossCode {
     DesignParameterReferenceAsText,
     /// Section dimensions whose stored type has no established quantity.
     DesignParameterKindUnresolved,
+    /// Model relations that drive a dimension and are not read or do not join
+    /// it.
+    DesignRelationUnresolved,
     /// Declared section segment rows did not decode.
     SectionSegmentMissing,
     /// Declared section relation rows did not decode.
@@ -508,6 +511,7 @@ impl CreoLossCode {
             Self::FeatureFlangeDimensionRolesAssumed => "feature.flange-dimension-roles-assumed",
             Self::DesignParameterReferenceAsText => "design.parameter-reference-as-text",
             Self::DesignParameterKindUnresolved => "design.parameter-kind-unresolved",
+            Self::DesignRelationUnresolved => "design.relation-unresolved",
             Self::SectionSegmentMissing => "section.segment-missing",
             Self::SectionRelationMissing => "section.relation-missing",
             Self::SectionRelationTableMalformed => "section.relation-table-malformed",
@@ -701,6 +705,7 @@ impl CreoLossCode {
             | Self::AssemblyConstraintsNotTransferred
             | Self::DesignParameterReferenceAsText
             | Self::DesignParameterKindUnresolved
+            | Self::DesignRelationUnresolved
             | Self::TopologyFaceBoundaryUnstated
             | Self::NonVisibleCarrierVisibilityNotStated
             | Self::GeneralToleranceUnresolved => Severity::Warning,
@@ -866,9 +871,9 @@ impl CreoLossCode {
             Self::AssemblyComponentsExternal | Self::AssemblyMemberReferenceUnresolved => {
                 LossTaxonomy::AssemblyComponentsExternal
             }
-            Self::DesignParameterReferenceAsText | Self::DesignParameterKindUnresolved => {
-                LossTaxonomy::ParametricRecordOmitted
-            }
+            Self::DesignParameterReferenceAsText
+            | Self::DesignParameterKindUnresolved
+            | Self::DesignRelationUnresolved => LossTaxonomy::ParametricRecordOmitted,
             Self::NonVisibleCarrierVisibilityNotStated | Self::GeneralToleranceUnresolved => {
                 LossTaxonomy::MetadataNotTransferred
             }
@@ -1069,6 +1074,7 @@ mod tests {
                 "feature.flange-dimension-roles-assumed",
                 "design.parameter-reference-as-text",
                 "design.parameter-kind-unresolved",
+                "design.relation-unresolved",
                 "section.segment-missing",
                 "section.relation-missing",
                 "section.relation-table-malformed",
