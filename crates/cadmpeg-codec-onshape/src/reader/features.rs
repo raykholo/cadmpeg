@@ -871,9 +871,7 @@ pub(super) fn validate_dependencies(
             }
             Operation::Hole => key == "scope" || key == hole_profile,
             Operation::PartMirror => {
-                key == "entities"
-                    || key == "mirrorPlane"
-                        && !datum_plane(source, key)?.is_some_and(|native| default_plane(&native))
+                key == "entities" || key == "mirrorPlane" && !mirrors_about_default_plane(source)?
             }
             Operation::StoredGeometry
             | Operation::Variable
@@ -1701,17 +1699,27 @@ fn part_mirror(feature: &Value, state: &topology::State, history: &History) -> R
     state
         .body_scope_key(feature, "entities")
         .map_err(|reason| Refusal::new(Cause::Parameter("entities".to_owned()), reason))?;
-    match datum_plane(feature, "mirrorPlane")? {
-        Some(native) if default_plane(&native) => {}
-        Some(native) => {
+    if !mirrors_about_default_plane(feature)? {
+        if let Some(native) = datum_plane(feature, "mirrorPlane")? {
             history.plane(&native)?;
-        }
-        None => {
+        } else {
             let face = state.selection(feature, "mirrorPlane", topology::OperandKind::Face)?;
             state.require_planar_face(&face)?;
         }
     }
     Ok(Operation::PartMirror)
+}
+
+/// Whether the mirror plane is a default plane, named by its plane operation or
+/// by a plain `qCreatedBy` query. Its deterministic id names no rollback face.
+fn mirrors_about_default_plane(feature: &Value) -> Reading<bool> {
+    if datum_plane(feature, "mirrorPlane")?.is_some_and(|native| default_plane(&native)) {
+        return Ok(true);
+    }
+    let [query] = queries(feature, "mirrorPlane")? else {
+        return Ok(false);
+    };
+    Ok(sketch::created_default_plane(query).is_some())
 }
 
 fn default_plane(native: &str) -> bool {

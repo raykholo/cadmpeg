@@ -1503,7 +1503,9 @@ copy. A `transformType` other than `TRANSLATION_3D` or `ROTATION` charges
 
 `mirror` stores `patternType` as `PART`, `FACE`, or `FEATURE`. The seed query is
 `entities` for parts and `faces` for faces. `mirrorPlane` selects the
-reflection plane. The reader resolves default planes, earlier active mapped
+reflection plane. A default plane is named by a `dummyQuery` of its `planeOp` or
+by a plain `qCreatedBy(makeId(name), EntityType.FACE)` query, whose
+deterministic id names no rollback face. The reader resolves default planes, earlier active mapped
 `cPlane` frames, and planar faces in rollback body details. Face origins use
 model millimetres. A `mirrorPlane` query that names a resolved `cPlane` is a
 pick of that plane's feature. An in-plane axis is selected perpendicular to the surface

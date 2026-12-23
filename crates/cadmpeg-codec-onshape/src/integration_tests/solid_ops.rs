@@ -570,7 +570,10 @@ fn a_new_body_part_mirror_is_read_with_its_seed_producer() {
     let default = json!({"queryType":"DUMMY","entityType":"FACE","historyType":"CREATION",
         "operationId":["Top.planeOp"],"deterministicIds":["top"]});
     let face = json!({"deterministicIds":["flat"]});
-    for plane in [default, face] {
+    // The id of a default plane names no face of the input state.
+    let plain = json!({"queryString":"query=qCreatedBy(makeId(\"Right\"), EntityType.FACE);",
+        "deterministicIds":["right"]});
+    for plane in [default, face, plain] {
         let result = review::decode(&part_mirror("body", &plane, "NEW"));
         assert!(!result.report().losses.iter().any(|loss| {
             loss.code.local_code() == "history.not-supported"
