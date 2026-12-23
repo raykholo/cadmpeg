@@ -1741,7 +1741,7 @@ Frame slots using cache-indexed scalar forms resolve against the scalar cache of
 the containing geometry section; the resolved values remain part of the
 surface parameter record.
 
-A `geom_type = 2a` positional body takes one of two forms after any leading
+A `geom_type = 2a` positional body takes one of three forms after any leading
 surface envelope and its `e3` close:
 
 1. **Linear extrusion (`tab_cyl` / directrix frame):** A sweep-direction frame
@@ -1752,11 +1752,15 @@ surface envelope and its `e3` close:
    curve records (`curve_1` and `curve_2`), with optional `e3` separators after
    the first curve and at the record boundary. Each curve is an `arc_z` or a
    `line`, and at least one is an `arc_z`.
+3. **`ruled_srf` between two splines:** A twelve-slot `local_sys` that is the
+   identity with a zero origin, a zero `height`, and two interpolation splines
+   (`curve_1` and `curve_2`). A named prototype and a positional row can both
+   have this form.
 
-The first `ruled_srf` row of a surface array stores the same fields in the same
-order under the labels `srf_prim_ptr(ruled_srf)`, `local_sys`, `height`,
-`curve_1(<family>)`, and `curve_2(<family>)`. The label of each curve names its
-family, `line` or `arc_z`.
+In the second form, the first `ruled_srf` row of a surface array stores the
+same fields in the same order under the labels `srf_prim_ptr(ruled_srf)`,
+`local_sys`, `height`, `curve_1(<family>)`, and `curve_2(<family>)`. The label
+of each curve names its family, `line` or `arc_z`.
 
 Each `line` record stores compact or referenced `id`, `gen_info`, signed `flip`,
 `end1` (3 scalars), and `end2` (3 scalars). It stores no `type`, so in a
@@ -1776,14 +1780,53 @@ When `flip` is negative (`f6`), curve traversal starts at `end2` around
 with its last IEEE byte replaced. Placing both rails into `local_sys` defines a
 ruled surface between the two rails.
 
-The native chart of a `ruled_srf` face has `u` from zero to one along both
-rails in their traversal order, and `v` from zero on `curve_1` to one on
-`curve_2`. On an `arc_z` rail `u` is the fraction of the angle from `t0` to
+The native chart of a `ruled_srf` face of the second form has `u` from zero to
+one along both rails in their traversal order, and `v` from zero on `curve_1` to
+one on `curve_2`. On an `arc_z` rail `u` is the fraction of the angle from `t0` to
 `t1`. On a `line` rail `u` is the fraction of the length. The surface joins
 the rail points of equal `u` with a straight line. An edge at constant `u` is
 thus a straight line, and an edge at `v = 0` or `v = 1` is the rail. No record
 states that for a `line` rail; it is an assumption, reported with
 `creo/geometry.ruled-line-rail-parameter-assumed`.
+
+In the third form the ten-slot envelope and an optional `f7` entity reference
+precede the `e3`. The body then stores, in this order:
+
+```text
+<local_sys: 12 slots> <height: 1 slot> e3
+<curve_1 spline> f1 [f7 <ref>] e3
+<curve_2 spline> f2 [f7 <ref>] e3
+```
+
+Each spline is `<id> 0c e2 <flip> <tan_cond>`, an optional point count
+`fc <n>`, `3*n` point slots, two end tangents of three slots each, an optional
+`f8 <n>`, and `n` parameters. A spline without a stored count has the count of
+the last spline before it in the array. The named prototype gives the first
+spline by the fields `id`, `type`, `gen_info`, `flip`, `tan_cond`,
+`i_pnts f9 <n> 03`, `end_tangts f9 02 03`, and `params f8 <n>`; its second
+spline is positional and has the `f7` reference after the `e3`. The scalars use
+the `fillet_srf` encoding of §3.3 with the six angular literals `11` to `16`.
+The form `00 <literal> <low-byte>` is that literal with its last byte replaced.
+
+The points and the tangents are in model coordinates. Each spline is the clamped
+cubic interpolant `C(u)` of its points at its parameters with its two end
+derivatives. Both splines have the same first and the same last parameter, and
+the surface is `S(u,v) = (1 - v) C1(u) + v C2(u)` with `v` in `[0, 1]`. Each
+spline is a cubic spline on the union of the stations of both, so the surface is
+exactly one nonrational surface of degree 3 by 1 on these stations.
+
+The carrier is admitted when the stored edges of the face confirm it. An edge
+between this face and a placed face stores samples in both charts. Both charts
+must give one model point for each sample, within `1e-6` of the largest
+coordinate, and at least one edge must have such samples. A sample that
+disagrees, or a face without such an edge, leaves the carrier unplaced and
+reports `creo/geometry.ruled-spline-unconfirmed`.
+
+The same samples give the edge curves of the face. An edge whose samples have
+one `u` is the line between its end samples. An edge whose samples have `v = 0`
+or `v = 1` is the clamped cubic interpolant of the sample points at their `u`
+values, with the end derivatives of the surface along `u`. An edge on another
+path states no curve.
 
 A repeated `tab_cyl` cubic-curve replay has this structure:
 
@@ -6502,8 +6545,43 @@ that radius. A feature with a cylinder of unread radius, or with none, leaves
 the radius unread. A read height or radius reports
 `creo/feature.flange-dimension-roles-assumed`. Both readings are assumptions.
 
-The attachment, width, relief, bend position, and direction remain unread and
-report `creo/feature.flange-operands-unresolved` (DE-49).
+The owner-bound type-`9` dimensions of a flange store its set-backs, its corner
+gap, and its corner relief size. Other settings of the flange are type-`9`
+dimensions too, and no field is known to name the role of an element (DE-49). The
+finished faces select the roles. Every plane and cylinder that the flange owns
+must be read; an unread face leaves these operands unread.
+
+The wall width needs a flange whose cylinders are one inner and one outer
+cylinder around one bend axis. Exactly one flat sheet wall must be attached: it
+has two parallel faces on one side of the bend axis, one at the inner and one at
+the outer radius. The planes of that wall that are normal to the bend axis give
+the two ends of its edge, and those planes of the flange give the two ends of
+the flange wall. Each must have exactly two stations. The set-back at an end is
+the distance between the two stations there. A flange without a set-back has the
+full width. Each set-back that is not zero must be the value of an owner-bound
+type-`9` dimension, and two equal set-backs need two such dimensions. A set-back
+that no value states, or that two different values fit, leaves the width unread.
+Because the attachment edge is unread, the two ends are ordered along the bend
+axis with its first nonzero component positive: the first set-back is at the end
+with the lower station. The native option `creo:setback_direction` states that
+direction. The reading reports `creo/feature.flange-width-inferred`.
+
+A corner needs a flange with two bends of one inner radius `ri` and one outer
+radius `ro` whose axes cross at a right angle. Beyond the crossing, each axis
+passes the end plane of its own wall at station `e` and then the two sides of
+the other wall at `ri` and `ro`. The corner gap is the distance between the
+inner edges of the two wall ends, `hypot(ri - e1, ri - e2)`. A round relief is a
+cylinder around the crossing, normal to both axes; its size is the diameter. A
+square relief is one plane before the crossing on each axis, at one distance `d`;
+its size is `2 d`. Each measured size must be the value of an owner-bound
+type-`9` dimension. A stored value alone states no relief, so a corner without
+relief faces states only its gap. Another cylinder, another plane station, or a
+size that no value states leaves the corner unread. The native options
+`creo:corner_gap`, `creo:corner_relief_diameter`, and `creo:corner_relief_width`
+state the sizes, and the reading reports `creo/feature.flange-corner-inferred`.
+
+The attachment, relief, bend position, and direction remain unread and report
+`creo/feature.flange-operands-unresolved` (DE-49).
 
 ### Datum points and datum curves
 

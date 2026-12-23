@@ -1,10 +1,11 @@
 // SPDX-License-Identifier: Apache-2.0
 use super::*;
+use crate::decode::operation::{FlangeCorner, FlangeCornerRelief, FlangeSpan};
 use crate::feature::rows::{FeatureRow, FeatureRowBody};
 use crate::feature::schema::SchemaClass;
 use crate::surface::{BoundaryType, SurfaceKind, SurfaceRow};
 use crate::test_support::{dim_array, DimSlot};
-use cadmpeg_ir::geometry::analytic::CylinderSurface;
+use cadmpeg_ir::geometry::analytic::{CylinderSurface, PlaneSurface};
 use cadmpeg_ir::geometry::{SolvedSurfaceGeometry, Surface, SurfaceGeometry};
 use cadmpeg_ir::ids::SurfaceId;
 use cadmpeg_ir::math::{Point3, Vector3};
@@ -231,4 +232,390 @@ fn flange_rejects_missing_other_and_conflicting_forms() {
     assert!(operation(&scan).is_none());
     scan.features.rows.clear();
     assert!(operation(&scan).is_none());
+}
+
+/// Place one surface of `feature` in the model with its row.
+fn place(scan: &mut ContainerScan, ir: &mut CadIr, feature: u32, geometry: SolvedSurfaceGeometry) {
+    let id = u32::try_from(scan.surfaces.rows.len()).expect("row count") + 1;
+    scan.surfaces.rows.push(SurfaceRow {
+        id,
+        kind: match geometry {
+            SolvedSurfaceGeometry::Cylinder(_) => SurfaceKind::Cylinder,
+            _ => SurfaceKind::Plane,
+        },
+        feature_id: feature,
+        reversed: false,
+        boundary_type: BoundaryType::Code00,
+        next_surface: 0,
+        offset: 0,
+    });
+    ir.geometry.surfaces.push(Surface {
+        id: SurfaceId::mint(format!("creo:visibgeom:surface#{id}")).expect("identity grammar"),
+        geometry: SurfaceGeometry::Solved(geometry),
+        source_object: None,
+    });
+}
+
+/// A unit direction perpendicular to a coordinate direction.
+fn beside(direction: [f64; 3]) -> Vector3 {
+    Vector3::new(direction[1], direction[2], direction[0])
+}
+
+fn plane(origin: [f64; 3], normal: [f64; 3]) -> SolvedSurfaceGeometry {
+    SolvedSurfaceGeometry::Plane(
+        PlaneSurface::try_new(Point3::from(origin), Vector3::from(normal), beside(normal))
+            .expect("plane fixture"),
+    )
+}
+
+fn cylinder(origin: [f64; 3], axis: [f64; 3], radius: f64) -> SolvedSurfaceGeometry {
+    SolvedSurfaceGeometry::Cylinder(
+        CylinderSurface::try_new(
+            Point3::from(origin),
+            Vector3::from(axis),
+            beside(axis),
+            radius,
+        )
+        .expect("cylinder fixture"),
+    )
+}
+
+const X: [f64; 3] = [1.0, 0.0, 0.0];
+const Y: [f64; 3] = [0.0, 1.0, 0.0];
+const Z: [f64; 3] = [0.0, 0.0, 1.0];
+const MINUS_X: [f64; 3] = [-1.0, 0.0, 0.0];
+
+/// Length dimensions of the flange with these values.
+fn lengths(values: &[f64]) -> ContainerScan<'static> {
+    dimensioned(
+        &values
+            .iter()
+            .map(|&value| (9, Some(0x101), Some(value)))
+            .collect::<Vec<_>>(),
+    )
+}
+
+/// Add the feature row of a flat wall.
+fn state_flat_wall(scan: &mut ContainerScan, feature: u32) {
+    scan.features.rows.push(FeatureRow {
+        feature_id: feature,
+        root_schema_class: Some(SchemaClass::Surface),
+        stream_offset: 0,
+        body: FeatureRowBody::try_from(vec![0xeb, 0x04, 0xe3, 0xf6, 0x83, 0xae, 0xe1, 0x84, 0x00])
+            .expect("row header"),
+        body_offset: 0,
+        offset: 0,
+    });
+}
+
+/// A flat wall of feature 9 between `y = 0` and `y = 2`, from `x = 0` to
+/// `x = 100`, and a flange of feature 7 whose bend of radii 1 and 3 runs along
+/// its edge at `z = -57` with one plane normal to `x` at each of `ends`.
+fn bent_part(stored: &[f64], ends: &[f64]) -> (ContainerScan<'static>, CadIr) {
+    let mut scan = lengths(stored);
+    let mut ir = CadIr::empty();
+    state_flat_wall(&mut scan, 9);
+    for (origin, normal) in [
+        ([0.0, 0.0, 0.0], Y),
+        ([0.0, 2.0, 0.0], Y),
+        ([0.0, 0.0, 0.0], X),
+        ([100.0, 0.0, 0.0], MINUS_X),
+        ([0.0, 0.0, 0.0], Z),
+    ] {
+        place(&mut scan, &mut ir, 9, plane(origin, normal));
+    }
+    for radius in [3.0, 1.0] {
+        let bend = cylinder([50.0, 3.0, -57.0], MINUS_X, radius);
+        place(&mut scan, &mut ir, 7, bend);
+    }
+    for station in [-60.0, -58.0] {
+        place(&mut scan, &mut ir, 7, plane([0.0, 3.0, station], Z));
+    }
+    for &end in ends {
+        place(&mut scan, &mut ir, 7, plane([end, 3.0, -58.0], MINUS_X));
+    }
+    (scan, ir)
+}
+
+fn span(scan: &ContainerScan, ir: &CadIr) -> Option<FlangeSpan> {
+    let Some(Operation::Flange { width, .. }) =
+        flange_operation(scan, ir, &SourceUnitCarriers::default(), 7)
+    else {
+        panic!("flange");
+    };
+    width
+}
+
+fn setbacks(first: f64, second: f64) -> Option<FlangeSpan> {
+    let length = |value| cadmpeg_ir::scalar::NonNegativeLength::new(value).expect("set-back");
+    Some(FlangeSpan::Setbacks {
+        first: length(first),
+        second: length(second),
+        direction: cadmpeg_ir::units::UnitVector3::new(Vector3::from(X)).expect("direction"),
+    })
+}
+
+#[test]
+fn flange_set_backs_go_to_the_ends_that_the_wall_leaves_free() {
+    for (stored, ends, expected) in [
+        (vec![2.0, 4.0, 20.0], [20.0, 100.0], setbacks(20.0, 0.0)),
+        (vec![2.0, 4.0, 20.0], [0.0, 80.0], setbacks(0.0, 20.0)),
+        (vec![10.0, 30.0], [10.0, 70.0], setbacks(10.0, 30.0)),
+        (vec![30.0, 10.0], [70.0, 10.0], setbacks(10.0, 30.0)),
+        // Two equal set-backs need no choice.
+        (vec![15.0, 15.0], [15.0, 85.0], setbacks(15.0, 15.0)),
+        (vec![2.0, 4.0], [0.0, 100.0], Some(FlangeSpan::Full)),
+    ] {
+        let (scan, ir) = bent_part(&stored, &ends);
+        assert_eq!(span(&scan, &ir), expected, "{stored:?} {ends:?}");
+    }
+}
+
+#[test]
+fn flange_width_stays_unread_without_one_assignment_of_the_stored_set_backs() {
+    for (stored, ends) in [
+        // No stored length fits one end.
+        (vec![2.0, 4.0], vec![20.0, 100.0]),
+        (vec![10.0], vec![10.0, 70.0]),
+        // Two stored lengths fit one end.
+        (vec![20.0, 20.000_01], vec![20.0, 100.0]),
+        // One stored length for two equal ends.
+        (vec![15.0], vec![15.0, 85.0]),
+        // The wall leaves the edge, has one end, or has a third station.
+        (vec![20.0], vec![-20.0, 100.0]),
+        (vec![20.0], vec![20.0]),
+        (vec![20.0], vec![20.0, 40.0, 100.0]),
+    ] {
+        let (scan, ir) = bent_part(&stored, &ends);
+        assert_eq!(span(&scan, &ir), None, "{stored:?} {ends:?}");
+    }
+}
+
+#[test]
+fn flange_width_needs_every_face_one_bend_and_one_tangent_flat_wall() {
+    let part = || bent_part(&[20.0], &[20.0, 100.0]);
+    let (scan, ir) = part();
+    assert_eq!(span(&scan, &ir), setbacks(20.0, 0.0));
+
+    // An unread face of the flange, of the flat wall, or of the bend.
+    for index in [0, 5, 9] {
+        let (scan, mut ir) = part();
+        ir.geometry.surfaces.remove(index);
+        assert_eq!(span(&scan, &ir), None, "surface {index}");
+    }
+
+    // A second bend axis.
+    let (mut scan, mut ir) = part();
+    let bend = cylinder([97.0, 3.0, 0.0], Z, 1.0);
+    place(&mut scan, &mut ir, 7, bend);
+    assert_eq!(span(&scan, &ir), None);
+
+    // No flat wall, or two that continue into the bend.
+    let (mut scan, ir) = part();
+    scan.features.rows.retain(|row| row.feature_id == 7);
+    assert_eq!(span(&scan, &ir), None);
+    let (mut scan, mut ir) = part();
+    state_flat_wall(&mut scan, 11);
+    for station in [0.0, 2.0] {
+        place(&mut scan, &mut ir, 11, plane([0.0, station, 0.0], Y));
+    }
+    assert_eq!(span(&scan, &ir), None);
+
+    // Another flat wall that does not touch the bend.
+    let (mut scan, mut ir) = part();
+    state_flat_wall(&mut scan, 11);
+    for station in [40.0, 42.0] {
+        place(&mut scan, &mut ir, 11, plane([0.0, station, 0.0], Y));
+    }
+    assert_eq!(span(&scan, &ir), setbacks(20.0, 0.0));
+}
+
+/// What a corner part holds beside its two bends and walls.
+#[derive(Clone, Copy)]
+enum Relief {
+    None,
+    Round(f64),
+    Square(f64),
+}
+
+/// A flange of feature 7 with walls on two edges that meet at a right angle.
+/// The bend axes cross at `(97, 3, -57)`, and each wall ends `end` beyond the
+/// crossing along its own axis.
+fn corner_part(stored: &[f64], end: f64, relief: Relief) -> (ContainerScan<'static>, CadIr) {
+    let mut scan = lengths(stored);
+    let mut ir = CadIr::empty();
+    for radius in [3.0, 1.0] {
+        for bend in [
+            cylinder([97.0, 3.0, 0.0], [0.0, 0.0, -1.0], radius),
+            cylinder([50.0, 3.0, -57.0], MINUS_X, radius),
+        ] {
+            place(&mut scan, &mut ir, 7, bend);
+        }
+    }
+    for station in [100.0, 98.0, 97.0 + end, 0.0] {
+        place(&mut scan, &mut ir, 7, plane([station, 3.0, -20.0], X));
+    }
+    for station in [-60.0, -58.0, -57.0 - end, 0.0] {
+        place(&mut scan, &mut ir, 7, plane([40.0, 3.0, station], Z));
+    }
+    match relief {
+        Relief::None => {}
+        Relief::Round(radius) => {
+            let hole = cylinder([97.0, 0.0, -57.0], [0.0, -1.0, 0.0], radius);
+            place(&mut scan, &mut ir, 7, hole);
+        }
+        Relief::Square(half) => {
+            place(&mut scan, &mut ir, 7, plane([97.0 - half, 1.0, -56.0], X));
+            place(&mut scan, &mut ir, 7, plane([96.0, 1.0, half - 57.0], Z));
+        }
+    }
+    (scan, ir)
+}
+
+fn sizes(scan: &ContainerScan, ir: &CadIr) -> Option<FlangeCorner> {
+    let Some(Operation::Flange { corner, width, .. }) =
+        flange_operation(scan, ir, &SourceUnitCarriers::default(), 7)
+    else {
+        panic!("flange");
+    };
+    assert_eq!(width, None);
+    corner
+}
+
+/// The end of a wall whose corner has this gap, for an inner radius of 1.
+fn end_for(gap: f64) -> f64 {
+    1.0 - gap / std::f64::consts::SQRT_2
+}
+
+#[test]
+fn flange_corner_sizes_come_from_the_wall_ends_and_the_relief_faces() {
+    let round = |diameter| FlangeCornerRelief::Round {
+        diameter: length(diameter),
+    };
+    let square = |width| FlangeCornerRelief::Square {
+        width: length(width),
+    };
+    for (stored, gap, relief, expected) in [
+        (
+            vec![8.0, 0.5, 4.0],
+            0.5,
+            Relief::Round(2.0),
+            Some(round(4.0)),
+        ),
+        (vec![0.8, 5.0], 0.8, Relief::Round(2.5), Some(round(5.0))),
+        (vec![4.0, 0.5], 0.5, Relief::Square(2.0), Some(square(4.0))),
+        // Without relief faces the stored relief size keeps no role.
+        (vec![0.5, 2.0], 0.5, Relief::None, None),
+        // One length for each of two equal sizes.
+        (vec![0.5, 0.5], 0.5, Relief::Round(0.25), Some(round(0.5))),
+    ] {
+        let (scan, ir) = corner_part(&stored, end_for(gap), relief);
+        assert_eq!(
+            sizes(&scan, &ir),
+            Some(FlangeCorner {
+                gap: length(gap),
+                relief: expected,
+            }),
+            "{stored:?}"
+        );
+    }
+}
+
+#[test]
+fn flange_corner_stays_unread_without_one_assignment_of_the_stored_sizes() {
+    for (stored, relief) in [
+        // No stored length fits the gap, or none fits the relief.
+        (vec![0.8, 4.0], Relief::Round(2.0)),
+        (vec![0.5, 5.0], Relief::Round(2.0)),
+        (vec![0.5, 2.0], Relief::Square(2.0)),
+        // Two stored lengths fit one size.
+        (vec![0.5, 0.500_01, 4.0], Relief::Round(2.0)),
+        (vec![0.5, 4.0, 4.000_01], Relief::Round(2.0)),
+        // One stored length for two equal sizes.
+        (vec![0.5], Relief::Round(0.25)),
+    ] {
+        let (scan, ir) = corner_part(&stored, end_for(0.5), relief);
+        assert_eq!(sizes(&scan, &ir), None, "{stored:?}");
+    }
+}
+
+#[test]
+fn flange_corner_needs_every_face_and_no_other_relief_shape() {
+    let part = |relief| corner_part(&[0.5, 4.0], end_for(0.5), relief);
+    // An unread bend cylinder, wall end, or relief face.
+    for index in [0, 6, 12] {
+        let (scan, mut ir) = part(Relief::Round(2.0));
+        ir.geometry.surfaces.remove(index);
+        assert_eq!(sizes(&scan, &ir), None, "surface {index}");
+    }
+    // A wall without its end.
+    let (mut scan, mut ir) = part(Relief::None);
+    scan.surfaces.rows.remove(6);
+    ir.geometry.surfaces.remove(6);
+    assert_eq!(sizes(&scan, &ir), None);
+
+    for extra in [
+        // A relief plane on one bend only.
+        vec![plane([95.0, 1.0, -56.0], X)],
+        // Relief planes at two distances.
+        vec![plane([95.0, 1.0, -56.0], X), plane([96.0, 1.0, -54.0], Z)],
+        // A cylinder beside the crossing, or parallel to a bend.
+        vec![cylinder([90.0, 0.0, -57.0], Y, 2.0)],
+        vec![cylinder([97.0, 9.0, -57.0], Z, 2.0)],
+        // A round and a square relief.
+        vec![
+            cylinder([97.0, 0.0, -57.0], Y, 2.0),
+            plane([95.0, 1.0, -56.0], X),
+            plane([96.0, 1.0, -55.0], Z),
+        ],
+    ] {
+        let (mut scan, mut ir) = part(Relief::None);
+        assert!(sizes(&scan, &ir).is_some());
+        for geometry in extra {
+            place(&mut scan, &mut ir, 7, geometry);
+        }
+        assert_eq!(sizes(&scan, &ir), None);
+    }
+}
+
+#[test]
+fn flange_lengths_are_stated_in_millimetres() {
+    let non_negative = |value| cadmpeg_ir::scalar::NonNegativeLength::new(value).expect("length");
+    let direction = cadmpeg_ir::units::UnitVector3::new(Vector3::from(X)).expect("direction");
+    let stored = Operation::Flange {
+        angle: None,
+        height: Some((length(1.0), HeightDatum::OuterSharp)),
+        radius: Some(length(2.0)),
+        width: Some(FlangeSpan::Setbacks {
+            first: non_negative(3.0),
+            second: non_negative(0.0),
+            direction,
+        }),
+        corner: Some(FlangeCorner {
+            gap: length(4.0),
+            relief: Some(FlangeCornerRelief::Round {
+                diameter: length(5.0),
+            }),
+        }),
+    };
+    let scale = cadmpeg_ir::scalar::PositiveReal::new(10.0).expect("scale");
+    assert_eq!(
+        Operation::read(stored, Some(scale)).expect("scaled flange"),
+        Operation::Flange {
+            angle: None,
+            height: Some((length(10.0), HeightDatum::OuterSharp)),
+            radius: Some(length(20.0)),
+            width: Some(FlangeSpan::Setbacks {
+                first: non_negative(30.0),
+                second: non_negative(0.0),
+                direction,
+            }),
+            corner: Some(FlangeCorner {
+                gap: length(40.0),
+                relief: Some(FlangeCornerRelief::Round {
+                    diameter: length(50.0),
+                }),
+            }),
+        }
+    );
 }

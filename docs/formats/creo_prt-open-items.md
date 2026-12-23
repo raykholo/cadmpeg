@@ -474,7 +474,7 @@ witness to select a frame.
 
 **Question.** What does a plane slot with orientation `00` state about its feature?
 
-**Known.** The slot has the header `<geom_id> 22 <feat_id> 00 f6 00`, an envelope of ten zeros, a plane local system, and a null `list_id` and `list_type`. It occurs in the visible and in the nonvisible surface array and counts as one slot of either. Its `feat_id` is the feature that also owns the surface rows around it. In the visible array it follows a row with boundary `06`, and no curve row names its identifier as a face. In the nonvisible array it follows a row with boundary `06` or `f6`, and nonvisible curve rows name some of the slots as a face and not the others. The decoder counts the slot and does not state its plane.
+**Known.** The slot has the header `<geom_id> 22 <feat_id> 00 f6 00`, an envelope of ten zeros, a plane local system, and a null `list_id` and `list_type`. It occurs in the visible and in the nonvisible surface array and counts as one slot of either. Its `feat_id` is the feature that also owns the surface rows around it. In the visible array it follows a row with boundary `06`, and no curve row names its identifier as a face. In the nonvisible array it follows a row with boundary `06` or `f6`, and nonvisible curve rows name some of the slots as a face and not the others. The decoder counts the slot and does not state its plane. Because the slot bounds no face, it is no evidence for the wall ends or the corner of the flange that owns it.
 
 **Need.** Save a feature that builds such planes. Change only its angle, then only one of its offsets, and compare the local system of each slot to find the operand that each plane follows.
 
@@ -564,7 +564,11 @@ frames (`00 0c 9a`) and labelled and positional `ruled_srf` rows carrying a
 twelve-slot `local_sys`, a finite `height`, and two rail records, of which one
 is an `arc_z` (`type = 15`) and the other an `arc_z` or a `line`
 (`crates/cadmpeg-codec-creo/src/surface/ruled_arc_z.rs`). A `ruled_srf` row
-with two `line` rails stores no parameter bounds and stays unread. Other
+with two `line` rails stores no parameter bounds and stays unread. §3.2 also
+admits `ruled_srf` rows with an identity `local_sys`, a zero `height`, and two
+interpolation splines in model coordinates
+(`crates/cadmpeg-codec-creo/src/surface/ruled_spline.rs`); a spline row with
+another `local_sys` or `height` is not observed. Other
 `0x2a` surface rows retain their family discriminator, feature owner,
 successor, and bounded positional body. Incident curve headers connect the
 side-face uses to placed planar caps and adjacent side-face uses. The cap
@@ -1386,9 +1390,9 @@ table and their related identifiers with the class-210 links.
 
 **Known.** Class `952` form `0` defines a flange wall. A type-`10` angle supplies the assumed bend sweep in degrees. Each `dim_array` element stores an attribute array between its owner identifier and its `dim_dat_ptr` compound; the wall angle and wall height have the first element `0x121` and the other dimensions of the flange a different one. The height type (`1` outer sharp corner, `2` inner sharp corner) and the type-`3` inside radius, confirmed by the inner bend cylinder, are assumed operands. Which height datum options other than these two store is not known. The decoder reports the angle with `creo/feature.flange-angle-assumed`, and the height and radius with `creo/feature.flange-dimension-roles-assumed`.
 
-A flange with two attachment edges stores its corner gap as one type-`9` element, and the end of a wall at the corner lies further back when that value is larger. It stores the size of its corner relief as another type-`9` element: a round relief appears in the body as a cylinder whose diameter is that value. No field of either element names its role, and elements of the same type and value state other settings of the flange. Which field states the relief shape is not known.
+A flange with two attachment edges stores its corner gap as one type-`9` element, and the end of a wall at the corner lies further back when that value is larger. It stores the size of its corner relief as another type-`9` element: a round relief appears in the body as a cylinder whose diameter is that value, and a square relief as two planes at half that value from the crossing of the bend axes. No field of either element names its role, and elements of the same type and value state other settings of the flange. The finished faces select the gap, the relief size, and the relief shape (`creo_prt.md` "Flange wall form"). A corner without relief faces keeps its stored relief size unread. Which field states the relief shape is not known.
 
-A part-width flange stores one type-`9` element for each end of the wall that is set back from the end of the edge, and the end face of the wall lies that value in from that end. No field of an element names its end, and with the attachment edge unread the ends have no order.
+A part-width flange stores one type-`9` element for each end of the wall that is set back from the end of the edge, and the end face of the wall lies that value in from that end. No field of an element names its end. The finished faces of the flange and of its flat wall select the end of each value, and the bend axis orders the ends, because the attachment edge is unread. The width of a flange with more than one bend is unread.
 
 The affected-geometry array states faces of the wall, among them the end face that the flange replaces and both broad faces. The affected-edge array states several edges and no element marks one of them. The curve row of the attached edge is absent when the bend consumes the edge, so no stored edge identifier is proved to name the attachment.
 

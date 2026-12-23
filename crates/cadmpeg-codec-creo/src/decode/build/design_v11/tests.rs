@@ -868,6 +868,8 @@ fn flange_angle_assumption_counts_only_flanges_with_a_read_angle() {
         angle: None,
         height: None,
         radius: None,
+        width: None,
+        corner: None,
     }]);
     assert_eq!(unread.len(), 1);
     assert_eq!(unread[0].0, "creo/feature.flange-operands-unresolved");
@@ -878,17 +880,44 @@ fn flange_angle_assumption_counts_only_flanges_with_a_read_angle() {
             angle: None,
             height: None,
             radius: None,
+            width: None,
+            corner: None,
         },
         Operation::Flange {
             angle: Some(angle),
             height: None,
             radius: None,
+            width: None,
+            corner: None,
         },
     ]);
     assert_eq!(mixed.len(), 2);
     assert!(mixed[0].1.starts_with("2 flange"));
     assert_eq!(mixed[1].0, "creo/feature.flange-angle-assumed");
     assert!(mixed[1].1.starts_with("1 flange"));
+
+    let inferred = codes(&[Operation::Flange {
+        angle: None,
+        height: None,
+        radius: None,
+        width: Some(crate::decode::operation::FlangeSpan::Full),
+        corner: Some(crate::decode::operation::FlangeCorner {
+            gap: cadmpeg_ir::scalar::PositiveLength::new(0.5).expect("gap"),
+            relief: None,
+        }),
+    }]);
+    let inferred = inferred
+        .iter()
+        .map(|(code, _)| code.as_str())
+        .collect::<Vec<_>>();
+    assert_eq!(
+        inferred,
+        [
+            "creo/feature.flange-operands-unresolved",
+            "creo/feature.flange-width-inferred",
+            "creo/feature.flange-corner-inferred",
+        ]
+    );
 
     assert!(codes(&[]).is_empty());
 }
