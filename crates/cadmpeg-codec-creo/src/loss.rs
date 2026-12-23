@@ -252,6 +252,9 @@ pub(crate) enum CreoLossCode {
     FeatureHoleDirectionAssumed,
     /// A sweep path is the sketch that its curve reference names.
     FeatureSweepPathInferred,
+    /// Of several stored copies of one section, the copy on the internal sketch
+    /// datum of a feature is taken as the section of that feature.
+    FeatureSectionOwnerInferred,
     /// Shell wall direction follows linked planar surface offsets.
     FeatureShellDirectionInferred,
     /// A section row or point is stated as construction from what meets it, not
@@ -485,6 +488,7 @@ impl CreoLossCode {
             Self::FeatureChamferDistanceAssumed => "feature.chamfer-distance-assumed",
             Self::FeatureHoleDirectionAssumed => "feature.hole-direction-assumed",
             Self::FeatureSweepPathInferred => "feature.sweep-path-inferred",
+            Self::FeatureSectionOwnerInferred => "feature.section-owner-inferred",
             Self::FeatureShellDirectionInferred => "feature.shell-direction-inferred",
             Self::FeatureSectionConstructionInferred => "feature.section-construction-inferred",
             Self::FeatureSweepProfileInferred => "feature.sweep-profile-inferred",
@@ -651,6 +655,7 @@ impl CreoLossCode {
             | Self::FeatureChamferDistanceAssumed
             | Self::FeatureHoleDirectionAssumed
             | Self::FeatureSweepPathInferred
+            | Self::FeatureSectionOwnerInferred
             | Self::FeatureShellDirectionInferred
             | Self::FeatureSectionConstructionInferred
             | Self::FeatureSweepProfileInferred
@@ -819,6 +824,7 @@ impl CreoLossCode {
             | Self::FeatureChamferDistanceAssumed
             | Self::FeatureHoleDirectionAssumed
             | Self::FeatureSweepPathInferred
+            | Self::FeatureSectionOwnerInferred
             | Self::FeatureShellDirectionInferred
             | Self::FeatureSectionConstructionInferred
             | Self::FeatureSweepProfileInferred
@@ -1040,6 +1046,7 @@ mod tests {
                 "feature.chamfer-distance-assumed",
                 "feature.hole-direction-assumed",
                 "feature.sweep-path-inferred",
+                "feature.section-owner-inferred",
                 "feature.shell-direction-inferred",
                 "feature.section-construction-inferred",
                 "feature.sweep-profile-inferred",

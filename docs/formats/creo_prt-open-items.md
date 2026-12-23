@@ -2269,6 +2269,14 @@ the assembly sections outside `NeuAsmSld.members`.
 
 **Need.** A model with one hole whose placement is edited: save the hole on a face, then the same hole moved by a known offset, then on a different face. Compare the stored section frame with the hole placement records. A frame that changes with the hole states the section placement; a frame that stays constant states hole-local coordinates, and the hole placement record then supplies the model transform.
 
+### DE-4070. Section of a feature among two stored copies
+
+**Question.** Which stored field states which of two copies of one section belongs to the feature that uses the section?
+
+**Known.** A model can store one section as two positional definitions with the same entity tables: one for the sketch feature and one for the feature `F` that uses the sketch. The section-entity identifiers of both copies join the generated-entity table of `F`. The `sketch_plane` identifier of one copy is `F + 2`, the datum of the internal sketch of `F`; the other copy names another plane. The decoder takes the copy on `F + 2` as the section of `F` when exactly one copy is on that datum, and reports `creo/feature.section-owner-inferred`. In every other case it binds neither copy.
+
+**Need.** Save one extrusion of a selected external sketch, then the same extrusion after the sketch link is broken so that the sketch is internal. Change nothing else. Compare the positional definitions, their `sketch_plane` identifiers and the feature row of the extrusion in the two saves.
+
 ### DE-56. Hole state rows that own no geometry
 
 **Question.** What construction does a `Hole` operation-state row describe when no generated-entity table, surface row, curve row, or dimension table of the model names its feature?

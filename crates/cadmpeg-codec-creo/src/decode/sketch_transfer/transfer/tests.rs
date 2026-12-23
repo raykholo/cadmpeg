@@ -192,6 +192,7 @@ fn retained_circle_scan() -> crate::container::ContainerScan<'static> {
     definition.segments = Some(crate::feature::definitions::FeatureSegmentTable {
         declared_count: 1,
         has_elided_prototype: false,
+        positional: false,
         entity_ref: None,
         rows: std::iter::once(crate::feature::segment_rows::SegmentRow::Circle(
             crate::feature::definitions::FeatureCircleSegment {
@@ -325,6 +326,7 @@ fn save_circle(scan: &mut crate::container::ContainerScan<'_>) {
         declared_count: 1,
         has_prototype: false,
         entity_ref: None,
+        first_row: None,
         rows: vec![crate::feature::definitions::FeatureOrderRow {
             external_id: 11,
             internal_id: 1,
@@ -400,6 +402,7 @@ fn a_row_without_a_read_class_leaves_its_points_unstated() {
     definition.segments = Some(crate::feature::definitions::FeatureSegmentTable {
         declared_count: 1,
         has_elided_prototype: false,
+        positional: false,
         entity_ref: None,
         rows: std::iter::once(crate::feature::segment_rows::SegmentRow::Opaque(
             crate::feature::definitions::FeatureOpaqueSegment {
@@ -465,6 +468,7 @@ fn a_row_stated_as_construction_without_a_stored_class_is_charged() {
             Some(crate::feature::definitions::FeatureSegmentTable {
                 declared_count: 2,
                 has_elided_prototype: false,
+                positional: false,
                 entity_ref: None,
                 rows: [line(5, [1, 2]), line(second_id, [2, 3])]
                     .into_iter()

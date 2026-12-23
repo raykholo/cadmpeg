@@ -4372,6 +4372,15 @@ the inherited prototype without repeating its fields. That elided prototype
 contributes one entry to the declared count but does not create another segment
 entity. A positional segment table is complete when the elided prototype plus
 its complete replay rows equals the declared count.
+The prototype frame of a positional `segtab` can hold a row:
+`<table-class> fb e2 f7 <row-class> <row> ... f2 f7 <table-class> e2`. That row
+has the replay-row layout and is a segment of the section. It is the first
+declared entry, so no entry is elided. The first entry is elided only when the
+frame holds nothing between `fb e2` and `f2 f7`. A frame that holds bytes which
+do not read as one row leaves the table incomplete. One row
+less than the declared count follows a frame that holds a row. Where a section
+has a named table and a positional replay, the frame row of the replay states
+the field values of the named prototype row.
 Positional rows may insert the two-byte `c0 80` or `c1 00` wrapper before
 `type`. The wrapper does not change the following field layout. It states the
 row's construction class: a line, arc, or point row (types `2`, `3`, `5`) with
@@ -4851,6 +4860,20 @@ feature must select exactly one unlabeled instance. Definitions without this
 reciprocal unique join have no owner. They remain section definitions and
 retain their complete bounded body. Replay order does not define feature
 identity.
+
+One section can be stored as two instances with the same entity tables: that
+of a sketch feature and that of the feature `F` that uses the sketch. Both
+join `F`. The instance whose `gsec3d_ptr.sketch_plane` entity is `F + 2`, on
+the internal sketch datum of `F`, is then the section of `F`. When not exactly
+one of the joined instances is on that datum, none is owned. No field
+of the two instances states this choice: it is an assumption, reported with
+`creo/feature.section-owner-inferred`.
+
+A positional definition takes its table classes from the labelled section
+before it. A labelled `feat_defs_<id>` record that holds no `gsec2d_ptr`
+section and no table of a class, such as a placement template, does not
+replace that class. Such a record can stand between a labelled section and its
+positional instances.
 
 A section definition, labelled or replayed, that the joins above leave without
 an owner and whose placement record states a sketch-plane identifier is owned
@@ -6410,8 +6433,9 @@ or sibling section records are not segment rows.
 
 In an instantiated positional definition, the `S2D<N>` name terminator is
 followed immediately by the unlabeled `segtab_ptr` array body. Its `f8` extent
-bounds the section-entry table. Its first declared entry is the inherited
-prototype closed by `f2 f7 <table-class> e2`; subsequent entries are replay
+bounds the section-entry table. Its first declared entry is the row in the
+prototype frame, or an inherited prototype where that frame holds no row. The
+frame closes with `f2 f7 <table-class> e2`; subsequent entries are replay
 rows. Decoded line, arc, and point rows are the entries with segment type `2`,
 `3`, and `5`. A positional replay row body begins with its optional `c1 00`
 type wrapper or its segment-type field and includes the terminal `e2` row
@@ -6547,7 +6571,7 @@ defines the section origin and axes. Coincident centers, nonparallel or
 oppositely directed cylinder axes, distance disagreement, or more than one
 rigid map leaves the frame unresolved.
 
-`order_table` entries are `ext_id`, `int_id`, and orientation-flag tuples. `ext_id` references a section entity and `int_id` is the section's internal ordering index. The declared count includes one structural prototype followed by exactly `count - 1` stored rows. Named tables encode the prototype as named `ext_id`, `int_id`, and `bitmask` fields; positional tables encode the same three fields positionally. One `ext_id` and `int_id` pair can occur on two stored rows that differ in `bitmask`; both rows count toward the declared count. A table that pairs one identifier with two partners, or states one row twice, is incomplete at that row. An incomplete table retains its complete row prefix but establishes no semantic joins. A semantic join requires that every row for the selected `ext_id` names one `int_id` and that every row for that `int_id` names the selected `ext_id`; conflicting keys do not select a first row. A class-200 feature-generated-table entry stores the same `ext_id` as its source identifier and stores the generated surface identifier as its leading entity identifier. This explicit equality joins line, arc, and spline section entities to their generated carriers; table position and family order do not define the join.
+`order_table` entries are `ext_id`, `int_id`, and orientation-flag tuples. `ext_id` references a section entity and `int_id` is the section's internal ordering index. The declared count is the number of entries: the first entry, in the prototype position, and `count - 1` rows after it. Named tables encode the prototype as named `ext_id`, `int_id`, and `bitmask` fields; positional tables encode the same three fields positionally. That first entry is a row of the table: it pairs an external and an internal identifier and takes part in joins like the rows after it. A first entry that lacks one of the three values states no pair. For example, a positional table that declares six entries stores `(4, 0, 2)` as its first entry, and the five rows after it pair external identifiers 5 to 9 with internal identifiers 1 to 5. One `ext_id` and `int_id` pair can occur on two stored rows that differ in `bitmask`; both rows count toward the declared count. A table that pairs one identifier with two partners, or states one row twice, is incomplete at that row. An incomplete table retains its complete row prefix but establishes no semantic joins. A semantic join requires that every row for the selected `ext_id` names one `int_id` and that every row for that `int_id` names the selected `ext_id`; conflicting keys do not select a first row. A class-200 feature-generated-table entry stores the same `ext_id` as its source identifier and stores the generated surface identifier as its leading entity identifier. This explicit equality joins line, arc, and spline section entities to their generated carriers; table position and family order do not define the join.
 
 A saved entity with a unique internal identifier takes the corresponding unique
 `order_table.ext_id` as its section-entity identity even when no `segtab` row
@@ -6674,7 +6698,10 @@ positional bodies in the first bucket. The `f4 04 f7 <table_class> e2` close
 ends that bucket. Bodies between these closes are entries of the first bucket.
 The named vertex entry stores its incident entity identifiers in `ent_ids` and
 its vertex identifier in `vertex_id`. Vertex identifier zero is an incidence
-identity.
+identity. A positional entry without an array count ends at a zero attribute
+byte, and vertex identifier zero is a zero byte before it. Two zero bytes after
+two entity identifiers are that identifier and the attribute byte. Two zero
+bytes after three or more values have two readings, so the entry is not read.
 
 `vert_tab` chains bind a solved trim-vertex identifier to its incident `segtab` external identifiers. This vertex namespace is the namespace used by `ent_tab.start_vtx` and `ent_tab.end_vtx`. A trim vertex with exactly two incident carriers can be solved as their intersection evaluated from `var_arr` or the joined saved-section geometry; its identifier differs from a `segtab` point identifier. A neutral sketch line uses its `ent_tab` start and end intersections, not the untrimmed carrier endpoints.
 Both intersections must lie on an independently solved line carrier. A neutral
@@ -6788,9 +6815,9 @@ by a named-record opener and is not dictionary index `e0`.
 
 A saved entity identifier is an `order_table.int_id`; joining through that row's `ext_id` binds its evaluated geometry to the corresponding `segtab` entity. A join requires a complete order table whose rows pair the internal and external identifiers one to one. The internal identifier must occur on exactly one saved entity before this join applies. Saved rows sharing an internal identifier remain independent construction entities identified by their row offsets. A saved line with two complete section-space XY endpoints supplies that entity's line geometry when its `var_arr` endpoints are relation-backed. The saved-entity and solved-`segtab` sets are one-to-one by entity family. After explicit `order_table` joins, exactly one unmatched saved entity and one unmatched solved entity of the same family bind as the unique remaining pair; multiple unmatched pairs remain unresolved.
 
-When both `segtab` and `order_table` declare an elided prototype, the saved
-record at the saved-result table origin is that prototype if a later saved row
-has the same internal identifier. The prototype does not participate in the
+In a positional replay of `segtab` with an `order_table`, the saved
+record at the saved-result table origin is a prototype copy if a later saved row
+has the same internal identifier. That record does not participate in the
 entity join. A table-origin row without a later same-identifier instance
 remains an ordinary saved entity.
 
