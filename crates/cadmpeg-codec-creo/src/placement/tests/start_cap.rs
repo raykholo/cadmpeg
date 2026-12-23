@@ -182,6 +182,19 @@ fn sketch_plane_between_the_caps_states_no_section_frame() {
 }
 
 #[test]
+fn sketch_plane_on_the_end_cap_states_no_section_frame() {
+    // Just past the end cap, within the station tolerance.
+    let mut fixture = fixture();
+    fixture.hidden_planes[1] = plane(
+        SKETCH,
+        [1.0, 0.0, 0.0],
+        [0.0, 0.0, -1.0],
+        [0.0, 0.0, -18.0 - 1.0e-12],
+    );
+    assert!(place(&fixture).is_empty());
+}
+
+#[test]
 fn start_cap_section_refuses_each_unproven_input() {
     let mut unread_sketch_plane = fixture();
     unread_sketch_plane.hidden_planes.truncate(1);

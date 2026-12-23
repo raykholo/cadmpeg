@@ -5317,7 +5317,8 @@ When the stored sketch plane holds the start cap, the section plane is read.
 When it is at another station outside the two caps, the section is placed on
 the start cap with the loss `feature.section-plane-inferred`. A sketch plane
 from the start cap to the end cap at a station other than the start cap, as of a
-sweep to two sides, states no frame.
+sweep to two sides, states no frame. Stations that differ by no more than the
+tolerance are one station.
 
 The rotational row's `param_choice_ptr` body begins after
 `83 df f6 e3` and stores the choices in the labelled prototype order. The

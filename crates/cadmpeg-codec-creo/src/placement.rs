@@ -1790,7 +1790,11 @@ fn start_cap_section(
     let plane_inferred = (sketch - start_station).abs() > tolerance;
     // A sketch plane from the start cap to the end cap is that of a sweep to
     // two sides or toward the start cap. The section is not on the start cap.
-    (!plane_inferred || (sketch - start_station) * (sketch - end_station) > 0.0).then_some(())?;
+    // A sketch plane on the end cap is one of these, within the same tolerance.
+    (!plane_inferred
+        || ((sketch - end_station).abs() > tolerance
+            && (sketch - start_station) * (sketch - end_station) > 0.0))
+        .then_some(())?;
     sides_hold_section_lines(definition, table, &frame, sources).then_some(
         FeatureSectionTransform {
             plane_inferred,
