@@ -200,6 +200,12 @@ fn plane_target(source: &Source<'_>, key: &str) -> Reading<Option<PickTarget>> {
     }))
 }
 
+/// Whether the one query under `key` names a default or construction plane, which has no
+/// boundary.
+pub(super) fn names_plane(source: &Source<'_>, key: &str) -> Reading<bool> {
+    Ok(plane_target(source, key)?.is_some())
+}
+
 /// The plane coincident with `target`.
 fn coincident_plane(target: PickTarget) -> Reading<Construction<kinds::Plane>> {
     Ok(Construction {
@@ -284,6 +290,23 @@ pub(super) fn selected_in<O: MemberOrder>(
         ));
     }
     Ok(selection(face_picks(source, key, &ids, state)?)?)
+}
+
+/// Whether every face that `key` selects is a plane in `state`.
+pub(super) fn planar(
+    source: &Source<'_>,
+    key: &'static str,
+    state: Option<&InputState>,
+) -> Reading<bool> {
+    let ids = ids(source, key)?;
+    Ok(state.is_some_and(|state| {
+        ids.iter().all(|id| {
+            state
+                .faces
+                .iter()
+                .any(|sample| sample.face == *id && sample.planar)
+        })
+    }))
 }
 
 pub(super) fn face_picks(

@@ -908,7 +908,14 @@ fn an_extrude_datum_bound_keeps_the_plane_feature_without_a_body_face() {
 }
 
 fn plane_bound_extrude(rows: &Value, bound: &str) -> Value {
-    let bytes = changed(&offset_bundle(false, "OFFSET"), |path, value| {
+    let bytes = plane_bound_bundle(rows, bound, "raised-datum");
+    let (model, _) = read(&bytes).unwrap();
+    review::validate(review::decode(&bytes));
+    review::design_operation(&model.ir, "bounded")
+}
+
+fn plane_bound_bundle(rows: &Value, bound: &str, plane: &str) -> Vec<u8> {
+    changed(&offset_bundle(false, "OFFSET"), |path, value| {
         if !path.ends_with("features.json") {
             return;
         }
@@ -920,13 +927,10 @@ fn plane_bound_extrude(rows: &Value, bound: &str) -> Value {
             parameters.push(row.clone());
         }
         parameters.push(json!({"parameterId":bound,"queries":[{
-            "queryString":"query=dummyQuery(id+\"raised-datum.planeOp\",EntityType.FACE);",
+            "queryString":format!("query=dummyQuery(id+\"{plane}.planeOp\",EntityType.FACE);"),
             "deterministicIds":["unlisted-plane-face"]
         }]}));
-    });
-    let (model, _) = read(&bytes).unwrap();
-    review::validate(review::decode(&bytes));
-    review::design_operation(&model.ir, "bounded")
+    })
 }
 
 #[test]
@@ -965,4 +969,41 @@ fn an_offset_from_a_datum_bound_keeps_the_offset_and_the_native_plane() {
     let target = end["value"]["target"].to_string();
     assert!(target.contains("raised-datum"), "{target}");
     assert!(target.contains(r#""kind":"native""#), "{target}");
+}
+
+#[test]
+fn an_offset_from_a_plane_without_a_boundary_assumes_no_face_extension() {
+    for plane in ["raised-datum", "Top"] {
+        let bytes = plane_bound_bundle(
+            &json!([
+                {"parameterId":"endBound","value":"UP_TO_SURFACE"},
+                {"parameterId":"hasOffset","value":true},
+                {"parameterId":"offsetDistance","expression":"1 mm"},
+                {"parameterId":"offsetOppositeDirection","value":false}
+            ]),
+            "endBoundEntityFace",
+            plane,
+        );
+        let result = review::decode(&bytes);
+        let operation = review::design_operation(result.ir(), "bounded");
+        let end = &operation["value"]["span"]["end"];
+        assert_eq!(end["kind"], "to_geometry", "{plane}: {operation}");
+        assert!(end["value"].get("extend").is_none(), "{plane}: {end}");
+        let codes: Vec<String> = result
+            .report()
+            .losses
+            .iter()
+            .map(|loss| loss.code.to_string())
+            .collect();
+        for code in [
+            "onshape/extrude.face-extension-assumed",
+            "onshape/extrude.first-intersection-assumed",
+        ] {
+            assert!(
+                !codes.iter().any(|found| found == code),
+                "{plane}: {codes:?}"
+            );
+        }
+        review::validate(result);
+    }
 }

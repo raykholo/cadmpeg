@@ -57,6 +57,8 @@ mod plain_queries;
 
 mod evaluations;
 
+mod terminating_face;
+
 mod symmetric_bound;
 
 mod parameter_values;
