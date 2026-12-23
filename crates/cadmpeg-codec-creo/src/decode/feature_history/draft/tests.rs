@@ -1297,15 +1297,15 @@ fn stated_travel_and_span(
     (travel, span)
 }
 
-fn blind_travel(length: f64) -> Option<(super::SweepTravel, bool)> {
+fn blind_travel(length: f64) -> (super::SweepTravel, bool) {
     let length = cadmpeg_ir::scalar::NonZeroLength::new(length).expect("length");
-    Some((
+    (
         (
             Some(crate::decode::operation::ExtrudeExtent::OneSided(length)),
             [0.0, 1.0, 0.0],
         ),
         true,
-    ))
+    )
 }
 
 #[test]
@@ -1313,7 +1313,7 @@ fn stored_caps_state_the_depth_of_a_sweep_with_a_shortened_side() {
     let scan = shortened_arc_side_scan();
     assert_eq!(
         stated_travel_and_span(&scan),
-        (blind_travel(5.0), Some([0.0, 5.0]))
+        (Some(blind_travel(5.0)), Some([0.0, 5.0]))
     );
 }
 
@@ -1323,7 +1323,7 @@ fn a_missing_end_cap_leaves_the_depth_to_the_arc_side() {
     scan.planes.envelopes.truncate(1);
     assert_eq!(
         stated_travel_and_span(&scan),
-        (blind_travel(2.0), Some([0.0, 2.0]))
+        (Some(blind_travel(2.0)), Some([0.0, 2.0]))
     );
 }
 
@@ -1334,6 +1334,6 @@ fn a_repeated_start_cap_envelope_leaves_the_depth_to_the_arc_side() {
     scan.planes.envelopes.push(repeated);
     assert_eq!(
         stated_travel_and_span(&scan),
-        (blind_travel(2.0), Some([0.0, 2.0]))
+        (Some(blind_travel(2.0)), Some([0.0, 2.0]))
     );
 }
