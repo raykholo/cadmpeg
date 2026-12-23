@@ -1020,7 +1020,7 @@ pub(crate) fn limit_plane_document(
 }
 
 /// The side and the end operands of [`limit_extent_document`]. `face` holds the
-/// bytes of the end-face topology proxy.
+/// end-face topology proxy object, frame included.
 #[derive(Clone, Copy)]
 pub(crate) struct EndLimits<'a> {
     pub(crate) side: f64,
@@ -1028,7 +1028,7 @@ pub(crate) struct EndLimits<'a> {
     pub(crate) face: Option<&'a [u8]>,
 }
 
-/// A topology proxy of `entity_kind` that states the body identifier `key`,
+/// A topology proxy object, frame included, of `entity_kind` that states the body identifier `key`,
 /// the geometry record count `count`, and the concatenated `records`, each a
 /// geometry class identifier and its record (§7.6).
 pub(crate) fn topology_proxy(entity_kind: u8, key: u32, count: u32, records: &[u8]) -> Vec<u8> {
@@ -1123,7 +1123,7 @@ pub(crate) fn limit_extent_document(
             id,
             form: 18,
             flags: 0,
-            body: face.to_vec(),
+            body: face.get(8..).unwrap_or_default().to_vec(),
         });
     }
     feature_with_groups(body, extra, &EXTENT_CLASSES)

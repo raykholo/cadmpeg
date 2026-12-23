@@ -283,7 +283,7 @@ pub(crate) mod arc_2d {
 
 /// Byte offsets for the `elliptical_arc_2d` record.
 ///
-/// Spec §5.2. Record length 67 B.
+/// Spec §5.2. Record length 71 B.
 pub(crate) mod elliptical_arc_2d {
     /// Offset of `center_x` (`f64`, little-endian). Spec §5.2.
     pub(crate) const CENTER_X: usize = 10;

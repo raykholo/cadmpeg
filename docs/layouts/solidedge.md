@@ -352,7 +352,7 @@ Unstated regions:
 
 ## `elliptical_arc_2d`
 
-Spec §5.2 · layout: byte offsets · size: 67 B
+Spec §5.2 · layout: byte offsets · size: 71 B
 
 Parsed by:
 - `crates/cadmpeg-codec-solidedge/src/sketches.rs`
@@ -371,6 +371,7 @@ Parsed by:
 Unstated regions:
 
 - `0..10` (10 B): §5.2 states no field before the centre x.
+- `67..71` (4 B): §5.2 states no field after the end angle.
 
 ## `double_value`
 

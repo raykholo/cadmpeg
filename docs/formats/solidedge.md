@@ -917,9 +917,10 @@ profile, leave the feature unresolved with `feature.extent-unread`.
 For an end face or an end body, there is no plane comparison. Side `2` keeps
 the start plane first; side `1` reverses the limits. An end face keeps a native
 pick with the proxy identifier and the surface of its first geometry record.
-When no record reads, or the proxy holds several records, the feature charges
-`feature.selection-unread`. An end body keeps a native pick with its body
-identifier and resolves to the stored body with that identifier. The decoder
+When that record does not state a surface, or the proxy holds several records,
+the feature charges `feature.selection-unread`. An end body keeps a native pick
+with its body identifier and resolves to the stored body with that identifier.
+The decoder
 assumes that the extent ends where the profile sweep meets the body and charges
 `feature.limit-body-assumed`. An identifier without a stored body charges
 `feature.selection-unread`. All forms charge
@@ -1381,9 +1382,8 @@ bytes of the identifier give the geometry class:
 | `72 C7 D4 1D 15 3A` | vertex | `f64` point (3) |
 | `92 DA 66 66 16 3A` | circular edge | `u8` `15`, `f64` center (3), `f64` unit axis (3), `f64` start vector (3), `f64` `1`, `f64` `0` |
 | `BE DA BE 91 16 3A` | cylindrical face | `u8` `23`, `f64` point on the axis (3), `f64` unit axis (3), `f64` radius vector (3) |
-| `A0 09 1D 96 16 3A` | face with another surface | `u8` `24`; the surface fields are not read |
+| `A0 09 1D 96 16 3A` | face with another surface | `u8` `24`, then for a spline surface the spline record |
 | `16 66 43 6B 16 3A` | circular arc | `u8` `16`, `f64` center (3), `f64` unit axis (3), `f64` start vector (3), `f64` `1`, `f64` `0`, `f64` end angle |
-| `A0 09 1D 96 16 3A` | spline face | `u8` `24`, then the spline record |
 
 A proxy starts with these fields:
 
@@ -1416,11 +1416,6 @@ pole count less one. A record with another flag, a non-finite value, a weight
 that is not positive, or knots that do not form a knot vector does not state a
 surface.
 
-A proxy that selects several faces holds one geometry class identifier and one
-geometry record for each face. A face selection is complete when every record
-reads and the number of records equals the stored count. Otherwise each record
-that does not read is a pick without geometry, named as for edges.
-
 A proxy that selects several edges holds one geometry class identifier and one
 geometry record for each edge, one after the other. Each record is one selected
 edge. A record that repeats an earlier record states its edge once. When some
@@ -1434,7 +1429,10 @@ A proxy that selects several faces holds one geometry class identifier and one
 geometry record for each face. Two records can state the same cylinder, because
 two faces can lie on one cylinder. The decoder states one pick for each record,
 named by the object identifier of the proxy and the zero-based index of the
-record. A record of an edge or a vertex leaves the face selection unread.
+record. A record that does not state a surface is a pick without geometry. A
+record of an edge or a vertex leaves the face selection unread. A face
+selection is complete when every record states a surface and the number of
+records equals the stored count.
 
 The fields at record offsets 1, 25 and 49 have the same positions as
 the center, normal and radius vector of the arc record in §15.6. The arc
