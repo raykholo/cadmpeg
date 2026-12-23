@@ -1856,14 +1856,18 @@ fn nist_ctc_01_closed_solid_volume_accounts_for_native_blind_cut(result: &Editab
             ..
         })
     ));
-    assert!(matches!(
-        &cut.profile.picks,
-        Picks::Named(picks)
-            if matches!(
-                &picks.as_slice()[0].target,
-                PickTarget::Sketch(sketch) if sketch.as_str() == "creo:model:sketch#3646"
-            )
-    ));
+    assert!(
+        matches!(
+            &cut.profile.picks,
+            Picks::Named(picks)
+                if matches!(
+                    &picks.as_slice()[0].target,
+                    PickTarget::Sketch(sketch) if sketch.as_str() == "creo:model:sketch#3646"
+                )
+        ),
+        "profile of feature 3646: {:#?}",
+        cut.profile
+    );
     let Some(Span::Between { start, end }) = &cut.span else {
         panic!("feature 3646 has a blind termination: {:#?}", cut.span);
     };

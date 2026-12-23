@@ -166,6 +166,13 @@ pub(super) fn project(
             )),
         );
     }
+    for owner in &scan.features.datum_chosen_section_owners {
+        losses.push(
+            crate::loss::CreoLossCode::FeatureSectionOwnerInferred.note(format!(
+                "Several section copies join one feature; the one on the internal sketch datum is taken as its section: feature {owner}"
+            )),
+        );
+    }
     for record in timeline.iter().filter(
         |record| matches!(&record.operation, Operation::Sweep(sweep) if sweep.path.is_some()),
     ) {

@@ -1004,6 +1004,7 @@ mod tests {
             segments: Some(FeatureSegmentTable {
                 declared_count: 3,
                 has_elided_prototype: false,
+                positional: false,
                 entity_ref: None,
                 rows: (vec![FeatureSegment {
                     kind: FeatureSegmentKind::Line([1, 2]),

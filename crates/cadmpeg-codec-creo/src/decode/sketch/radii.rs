@@ -724,6 +724,7 @@ mod tests {
         definition.segments = Some(FeatureSegmentTable {
             declared_count: 1,
             has_elided_prototype: false,
+            positional: false,
             entity_ref: None,
             rows: vec![crate::feature::segment_rows::SegmentRow::Circle(
                 FeatureCircleSegment {
@@ -882,6 +883,7 @@ mod tests {
             segments: Some(crate::feature::definitions::FeatureSegmentTable {
                 declared_count: 2,
                 has_elided_prototype: false,
+                positional: false,
                 entity_ref: None,
                 rows: (vec![line.clone()])
                     .into_iter()
@@ -1005,6 +1007,7 @@ mod tests {
             segments: Some(crate::feature::definitions::FeatureSegmentTable {
                 declared_count: 2,
                 has_elided_prototype: false,
+                positional: false,
                 entity_ref: None,
                 rows: (vec![crate::feature::definitions::FeatureSegment {
                     kind: crate::feature::definitions::FeatureSegmentKind::Arc([2, 3]),

@@ -133,6 +133,7 @@ fn section_solver_midpoints_preserve_saved_geometry_and_coordinate_constraints()
         declared_count: 1,
         has_prototype: false,
         entity_ref: None,
+        first_row: None,
         rows: vec![crate::feature::definitions::FeatureOrderRow {
             external_id: 99,
             internal_id: 20,

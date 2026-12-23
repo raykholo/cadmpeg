@@ -624,6 +624,9 @@ pub(crate) struct TopologyScan {
 
 /// Feature rows, definitions, operations, and the implicit entity graph.
 pub(crate) struct FeatureScan {
+    /// Owners whose section is chosen among several copies by the internal
+    /// sketch datum.
+    pub(crate) datum_chosen_section_owners: Vec<u32>,
     /// Feature IDs that own decoded geometry rows.
     pub(crate) ids: Vec<u32>,
     /// Byte-bounded `AllFeatur` rows for known geometry-owning features.
@@ -2418,7 +2421,7 @@ fn offset_feature_definition(definition: &mut FeatureDefinition, section_offset:
     }
     if let Some(order) = &mut definition.order_table {
         order.offset += section_offset;
-        for row in &mut order.rows {
+        for row in order.first_row.iter_mut().chain(&mut order.rows) {
             row.offset += section_offset;
         }
     }
@@ -3280,6 +3283,11 @@ pub(crate) fn scan_bytes<'a>(
         .as_mut_slice()
         .sort_by_key(|left| left.offset);
     let claimed_definition_owners = claimed_definition_owners(&feature_definitions);
+    let datum_chosen_section_owners = feature::definitions::owners_chosen_by_sketch_datum(
+        &raw_replay_definitions,
+        &feature_entity_tables,
+        &claimed_definition_owners,
+    );
     let replay_definitions = feature::definitions::bind_replay_definition_owners(
         raw_replay_definitions,
         &feature_entity_tables,
@@ -3454,6 +3462,7 @@ pub(crate) fn scan_bytes<'a>(
         },
         loop_arrays,
         features: FeatureScan {
+            datum_chosen_section_owners,
             ids: feature_ids,
             rows: feature_rows,
             round_replay_scalars: feature_round_replay_scalars,
