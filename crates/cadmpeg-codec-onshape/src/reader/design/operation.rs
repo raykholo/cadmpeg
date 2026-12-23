@@ -390,6 +390,19 @@ fn read<'a>(
                     .map_err(|refusal| unresolved(source, refusal));
             }
             Some("linearPattern" | "circularPattern") => Some(patterns::project(source, context)),
+            Some("curvePattern") => {
+                return patterns::curve(source, context)
+                    .map(|operation| {
+                        (
+                            operation,
+                            Some((
+                                OnshapeLossCode::PatternPathDirectionAssumed,
+                                patterns::PATH_DIRECTION,
+                            )),
+                        )
+                    })
+                    .map_err(|refusal| unresolved(source, refusal));
+            }
             Some("split" | "splitPart" | "deleteFace") => Some(split::project(source, context)),
             Some("extrude") => Some(extrude(source, context)),
             Some("revolve") => Some(revolve(source, context)),
@@ -567,7 +580,10 @@ fn refused(source: &Source<'_>, family: Option<OperationFamily>, refusal: Refusa
     } else if matches!(refusal.cause, Cause::Form) && refusal.reason.starts_with("centered pattern")
     {
         OnshapeLossCode::PatternCenteredUnresolved
-    } else if matches!(source.kind(), Some("linearPattern" | "circularPattern")) {
+    } else if matches!(
+        source.kind(),
+        Some("linearPattern" | "circularPattern" | "curvePattern")
+    ) {
         OnshapeLossCode::PatternNotSupported
     } else if matches!(source.kind(), Some("split" | "splitPart" | "deleteFace")) {
         OnshapeLossCode::SplitDeleteFaceNotSupported

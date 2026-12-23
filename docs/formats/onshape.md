@@ -1163,6 +1163,25 @@ empty `booleanScope` merges into no body, so its instances stay new bodies, as
 with `NEW`. Without a stored `defaultScope` row, the default scope applies and
 the pattern stays unresolved.
 
+A `curvePattern` uses the same `patternType` values and seed parameters. It
+stores the path in `edges`, then `spacingType`, `distance`, `instanceCount`,
+and `orientationType`. The path is either sketch curves, each query a creation
+query of a sketch entity, or edges named by deterministic id that the state
+before the feature stores. It does not mix the two. More than one curve or edge
+must form one open or closed chain by its end points. `spacingType: DISTANCE`
+makes `distance` the arc length between neighbouring instances.
+`orientationType: DEFAULT` turns each instance with the path tangent. No
+parameter states the direction of the run: the reader orders the path from the
+free end of the first selected curve, or along that curve on a closed path or a
+one-curve path, and charges `pattern.path-direction-assumed`.
+Each instance is the seed moved by the motion of the path frame from the start of
+the path to its arc length, also when the seed does not touch that start.
+`instanceCount` includes the seed. A `PART` curve pattern reads `ADD` with a
+stored `defaultScope` value of false and a `booleanScope` that names only its
+one seed body as a merge of each copy with its seed. Other merge scopes,
+`REMOVE`, `INTERSECT`, `skipInstances: true`, and other spacing and orientation
+types remain unresolved.
+
 Part patterns store `operationType` values `NEW`, `ADD`, `REMOVE`, and
 `INTERSECT`. `defaultScope` and `booleanScope` select the merge scope.
 
