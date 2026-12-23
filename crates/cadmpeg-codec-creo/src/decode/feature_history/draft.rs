@@ -38,8 +38,8 @@ use super::named::{
     extrude_operation, named_or_referenced_operation, reference_named_operation, revolve_operation,
 };
 use super::outputs::{
-    feature_reference_name, schema_operation_kind, section_definition_for_history_feature,
-    sweep_output_kind, sweep_solid, CommaList,
+    curve_chain_sketch_definition, feature_reference_name, schema_operation_kind,
+    section_definition_for_history_feature, sweep_output_kind, sweep_solid, CommaList,
 };
 use super::round::{chamfer_constant_distance, round_constant_radius};
 use super::selections::feature_edge_selection;
@@ -381,6 +381,11 @@ pub(in super::super) fn schema_operation(
                 .filter(|sketch| source_carriers.section(sketch).is_some()),
             None => None,
         };
+        return Ok(Operation::Sketch(sketch));
+    }
+    if let Some(definition) = curve_chain_sketch_definition(scan, feature_id) {
+        let sketch = model_sketch_id(scan, definition)
+            .filter(|sketch| source_carriers.section(sketch).is_some());
         return Ok(Operation::Sketch(sketch));
     }
     if schema_class == Some(SchemaClass::Hole) {
