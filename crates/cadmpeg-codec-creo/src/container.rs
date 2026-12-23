@@ -691,6 +691,8 @@ pub(crate) struct FeatureScan {
     pub(crate) affected_ids: Vec<FeatureAffectedIds>,
     /// Affected-ID runs from unlabeled positional replay feature rows.
     pub(crate) replay_affected_ids: Vec<FeatureReplayAffectedIds>,
+    /// Contours that rounds and chamfers remove from and insert in faces.
+    pub(crate) face_contours: Vec<feature::contours::FaceContours>,
     /// Affected geometry, edge, and quilt arrays from class-946 replay rows.
     pub(crate) surface_merge_replay_affected_ids:
         Vec<crate::feature::rows::FeatureSurfaceMergeAffectedIds>,
@@ -3263,6 +3265,9 @@ pub(crate) fn scan_bytes<'a>(
             ),
     );
     let mut feature_rows = feature_rows(sections, &candidate_feature_ids);
+    // A row that states no model feature can hold the labelled prototype or the
+    // edge count that a later row inherits.
+    let face_contours = feature::contours::face_contours(&feature_rows);
     feature_rows.retain(|row| {
         feature_row_has_model_identity(
             row,
@@ -3499,6 +3504,7 @@ pub(crate) fn scan_bytes<'a>(
             loop_history_entries: feature_loop_history_entries,
             affected_ids: feature_affected_ids,
             replay_affected_ids: feature_replay_affected_ids,
+            face_contours,
             surface_merge_replay_affected_ids,
             loop_restore_directions: feature_loop_restore_directions,
             revolution_extents: feature_revolution_extents,
