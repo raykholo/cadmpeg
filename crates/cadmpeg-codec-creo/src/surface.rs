@@ -2876,6 +2876,25 @@ struct SurfaceArrayFrame {
     count: usize,
 }
 
+impl SurfaceArrayFrame {
+    fn holds(&self, offset: usize) -> bool {
+        (self.start..self.end).contains(&offset)
+    }
+
+    /// The ascending offsets of the frame's slots, when its rows and its
+    /// unoriented plane slots together fill the declared count.
+    fn complete_slots(&self, payload: &[u8], rows: &[SurfaceRow]) -> Option<Vec<usize>> {
+        let mut slots = row_prefix::unoriented_plane_slots(payload, self.start, self.end);
+        slots.extend(
+            rows.iter()
+                .map(|row| row.offset)
+                .filter(|offset| self.holds(*offset)),
+        );
+        slots.sort_unstable();
+        (self.count != 0 && slots.len() == self.count).then_some(slots)
+    }
+}
+
 /// The first occurrence of one needle at or after an offset.
 ///
 /// A query at or after the previous one reuses the previous answer while that
@@ -2952,17 +2971,28 @@ fn surface_array_frames(payload: &[u8]) -> impl Iterator<Item = SurfaceArrayFram
 /// The scan anchors on the surface-kind byte and validates both adjacent
 /// compact-integer fields and the orientation/boundary discriminators. This
 /// retains only byte-backed rows; a link target never inherits a kind. A
-/// counted frame can contain unmaterialized slots, so validated rows are
-/// retained even when their count does not equal the frame count. Consumers
+/// counted frame can contain unoriented plane slots and unmaterialized slots,
+/// so validated rows are retained even when their count does not equal the
+/// frame count. Consumers
 /// that require a complete frame use [`counted_row_bounds`] or
 /// [`complete_surface_array_bounds`].
 pub(crate) fn rows(payload: &[u8]) -> Vec<SurfaceRow> {
     rows_with_boundaries(payload, BOUNDARY_TYPES)
 }
 
-/// Discover rows and their containing frame bounds from complete counted
-/// `srf_array` frames.
-pub(crate) fn counted_row_bounds(payload: &[u8]) -> Vec<(SurfaceRow, usize)> {
+/// One row of a complete counted `srf_array` frame.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct CountedSurfaceRow {
+    pub(crate) row: SurfaceRow,
+    /// Offset of the next slot of the frame, or the frame end.
+    pub(crate) end: usize,
+    /// End of the containing frame.
+    pub(crate) frame_end: usize,
+}
+
+/// Discover rows and their slot bounds from complete counted `srf_array`
+/// frames.
+pub(crate) fn counted_row_bounds(payload: &[u8]) -> Vec<CountedSurfaceRow> {
     let mut frames = surface_array_frames(payload).peekable();
     if frames.peek().is_none() {
         return Vec::new();
@@ -2970,20 +3000,21 @@ pub(crate) fn counted_row_bounds(payload: &[u8]) -> Vec<(SurfaceRow, usize)> {
     let candidates = rows(payload);
     let mut result = Vec::new();
     for frame in frames {
-        let selected_count = candidates
-            .iter()
-            .filter(|row| row.offset >= frame.start && row.offset < frame.end)
-            .count();
-        if selected_count == frame.count {
-            for row in candidates
-                .iter()
-                .filter(|row| row.offset >= frame.start && row.offset < frame.end)
-            {
-                result.push((row.clone(), frame.end));
-            }
+        let Some(slots) = frame.complete_slots(payload, &candidates) else {
+            continue;
+        };
+        for row in candidates.iter().filter(|row| frame.holds(row.offset)) {
+            let next = slots.partition_point(|slot| *slot <= row.offset);
+            result.push(CountedSurfaceRow {
+                row: row.clone(),
+                end: slots.get(next).copied().unwrap_or(frame.end),
+                frame_end: frame.end,
+            });
         }
     }
-    result.as_mut_slice().sort_by_key(|(left, _)| left.offset);
+    result
+        .as_mut_slice()
+        .sort_by_key(|counted| counted.row.offset);
     result
 }
 
@@ -3006,13 +3037,7 @@ fn complete_surface_array_bounds_for_rows(
     }
     let mut bounds = Vec::new();
     for frame in frames {
-        if frame.count != 0
-            && rows
-                .iter()
-                .filter(|row| row.offset >= frame.start && row.offset < frame.end)
-                .count()
-                == frame.count
-        {
+        if frame.complete_slots(payload, rows).is_some() {
             bounds.push((frame.start, frame.end));
         }
     }
