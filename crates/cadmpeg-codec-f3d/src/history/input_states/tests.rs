@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 
+use super::plain_edges::tests::{boss, prism, BLOCK};
 use super::*;
 use crate::history_records::{
     AsmDeltaState, AsmHistoricalCarrierBinding, AsmHistoricalEdge, AsmHistoricalFaceSample,
@@ -226,6 +227,33 @@ fn a_state_holds_the_geometry_of_the_entities_that_the_operands_select() {
 }
 
 /// The feature that makes the first solid reads an empty state.
+/// Edge 0 is a rim of the boss and a plain edge of the block.
+#[test]
+fn a_chamfer_edge_states_whether_it_is_plain_or_a_rim() {
+    let mut block = prism(&BLOCK);
+    block.edge_samples = vec![crate::test_support::history::edge_sample(
+        0,
+        Point3::new(0.0, 15.0, 0.0),
+        Some(Vector3::new(0.0, 1.0, 0.0)),
+    )]
+    .into();
+    for (mut topology, expected) in [(boss(), (false, true)), (block, (true, false))] {
+        topology.edges = vec![0];
+        let states = bound(
+            scope(DesignFeatureKind::Chamfer, Some(4)),
+            &[group(DesignGroupEntity::Edge, vec![Some(0)], vec![0])],
+            vec![history("f3d:one:history#0", topology)],
+            &HashMap::new(),
+        );
+        let found = states
+            .iter()
+            .flat_map(|state| &state.entities)
+            .map(|edge| (edge.plain_edge, edge.rim_edge))
+            .collect::<Vec<_>>();
+        assert_eq!(found, [expected]);
+    }
+}
+
 #[test]
 fn only_a_feature_that_makes_a_solid_reads_the_empty_state() {
     let bind = |kind, topology| {

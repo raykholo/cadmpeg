@@ -13,7 +13,7 @@ use cadmpeg_ir::geometry::nurbs::{NurbsPoleGrid, NurbsSurfaceAxis};
 /// plane, in the order that keeps the material on the left of a walk seen
 /// against +y, and its two end faces. Side face `i` runs from corner `i` to
 /// the next one, and edge `i` stands on corner `i`.
-fn prism(outline: &[[f64; 2]]) -> AsmHistoricalTopology {
+pub(in crate::history::input_states) fn prism(outline: &[[f64; 2]]) -> AsmHistoricalTopology {
     const DEPTH: f64 = 30.0;
     let count = outline.len();
     let id = |index: usize| i64::try_from(index).unwrap();
@@ -119,7 +119,8 @@ fn sample(face: i64, origin: Point3, outward: Vector3, reversed: bool) -> AsmHis
     }
 }
 
-const BLOCK: [[f64; 2]; 4] = [[0.0, 0.0], [40.0, 0.0], [40.0, 10.0], [0.0, 10.0]];
+pub(in crate::history::input_states) const BLOCK: [[f64; 2]; 4] =
+    [[0.0, 0.0], [40.0, 0.0], [40.0, 10.0], [0.0, 10.0]];
 
 /// The outline of an L whose inner corner is corner 3.
 const ANGLE: [[f64; 2]; 6] = [
@@ -534,7 +535,7 @@ const Z: Vector3 = Vector3 {
 
 /// A boss of radius 5 from height 0 to 10 on a disk of radius 20 from height -4
 /// to 0. Edge 1 is the concave circle at the foot of the boss.
-fn boss() -> AsmHistoricalTopology {
+pub(in crate::history::input_states) fn boss() -> AsmHistoricalTopology {
     turned(
         &[[5.0, 10.0], [5.0, 0.0], [20.0, 0.0], [20.0, -4.0]],
         &[
