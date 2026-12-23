@@ -34,6 +34,7 @@ use cadmpeg_ir::units::{FinitePoint3, UnitVector3};
 
 use crate::construction;
 use crate::extents::{model_point, named, real_at, slot, MM_PER_M, PART_CLASS};
+use crate::features::part_groups::{mirror_group as mirror_group_of, MirrorGroup};
 use crate::features::{feature_id, function_span, Kind, Listed, GROUP_CLASS};
 use crate::layout::{
     arc_2d, fast_mirror_slots, group_mirror_slots, line_2d, mirror_group, pattern_group,
@@ -752,6 +753,38 @@ fn read_mirror(
     Ok(pattern(seeds(&ids)?, layout))
 }
 
+/// The mirror of a group that stores its seeds and plane after its own
+/// function name (§4.2). A seed that is a folder stands for its members.
+fn read_own_mirror(
+    cluster: &Cluster<'_>,
+    types: &TypeTable,
+    listed: &[Listed],
+    group: &Object<'_>,
+    mirror: &MirrorGroup,
+) -> Result<FeatureOperation, String> {
+    let mut ids = Vec::new();
+    for &seed in &mirror.seeds {
+        let members = listed.iter().find_map(|entry| match &entry.kind {
+            Kind::Folder(Some(members)) if entry.object == seed => Some(members.as_slice()),
+            _ => None,
+        });
+        for &id in members.unwrap_or(&[seed]) {
+            ids.push(seed_of(cluster, types, listed, group.id, id)?);
+        }
+    }
+    let (plane, class) = named(cluster, types, mirror.plane, "mirror plane")?;
+    if class != PLANE_CLASS {
+        return Err(format!("the mirror plane object is of class {class}"));
+    }
+    Ok(pattern(
+        seeds(&ids)?,
+        PatternLayout::Mirror(MirrorLayout {
+            plane: crate::reference_planes::plane(&plane)?,
+            stitch_tolerance: None,
+        }),
+    ))
+}
+
 /// The fast-pattern or fast-mirror part of a group and the end of its name.
 fn group_function_part<'a>(
     cluster: &Cluster<'a>,
@@ -843,6 +876,10 @@ pub(crate) fn project(
         let Some(group) = cluster.object(entry.object) else {
             continue;
         };
+        let own_mirror = types
+            .has_legacy_feature_storage()
+            .then(|| mirror_group_of(group.bytes))
+            .flatten();
         let mut assumed = Vec::new();
         let (read, what) = if let Some(end) = counted_name_end(group.bytes, SMART_PATTERN_FUNCTION)
         {
@@ -865,10 +902,16 @@ pub(crate) fn project(
                     read_pattern(cluster, types, listed, &group, &part, end),
                     "pattern",
                 ),
-                None => (
-                    read_mirror(cluster, types, listed, &group, &mut assumed),
-                    "mirror",
-                ),
+                None => match &own_mirror {
+                    Some(mirror) => (
+                        read_own_mirror(cluster, types, listed, &group, mirror),
+                        "mirror",
+                    ),
+                    None => (
+                        read_mirror(cluster, types, listed, &group, &mut assumed),
+                        "mirror",
+                    ),
+                },
             }
         };
         match read {
@@ -877,6 +920,12 @@ pub(crate) fn project(
                 if what == "fast mirror" {
                     losses.push(SolidEdgeLossCode::FeatureMirrorLayoutAssumed.note(
                         "the fast-mirror seeds and function plane are read as a mirror pattern",
+                    ));
+                }
+                if what == "mirror" && own_mirror.is_some() {
+                    losses.push(SolidEdgeLossCode::FeatureMirrorLayoutAssumed.note(
+                        "the seeds and the plane after the function name of an older mirror group \
+                         are read as a mirror pattern",
                     ));
                 }
                 let id = feature_id(entry.object);
