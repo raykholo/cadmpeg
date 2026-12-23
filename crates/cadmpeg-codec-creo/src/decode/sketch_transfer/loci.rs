@@ -43,13 +43,68 @@ pub(super) fn section_point_locus(
     sketch: &SketchId,
     point_id: u32,
 ) -> Option<SectionLocus> {
+    let carrier =
+        crate::decode::uniqueness::exactly_one(section_point_carriers(definition, point_id)?)?;
+    point_carrier_locus(sketch, carrier)
+}
+
+/// The locus of a section point for a relation on its coordinates: the one
+/// carrier of the point, or an end of a line where only line ends carry it.
+/// Line ends that store one point ID are one point, so the lowest external ID
+/// names it.
+pub(super) fn section_shared_point_locus(
+    definition: &crate::feature::definitions::FeatureDefinition,
+    sketch: &SketchId,
+    point_id: u32,
+) -> Option<SectionLocus> {
     let segments = definition.segments.as_ref()?;
-    let unique_entities = |external_id| segments.rows.get(external_id).is_some();
+    let carriers = section_point_carriers(definition, point_id)?.collect::<Vec<_>>();
+    let line_end = |&(external_id, kind): &(u32, PointLocusKind)| {
+        matches!(kind, PointLocusKind::Start | PointLocusKind::End)
+            && matches!(
+                segments.rows.get(external_id),
+                Some(SegmentRow::Ordinary(segment))
+                    if matches!(
+                        segment.kind,
+                        crate::feature::definitions::FeatureSegmentKind::Line(_)
+                    )
+            )
+    };
+    let carrier = match carriers.as_slice() {
+        [carrier] => *carrier,
+        shared if shared.iter().all(line_end) => {
+            *shared.iter().min_by_key(|(external_id, _)| *external_id)?
+        }
+        _ => return None,
+    };
+    point_carrier_locus(sketch, carrier)
+}
+
+fn point_carrier_locus(
+    sketch: &SketchId,
+    (external_id, kind): (u32, PointLocusKind),
+) -> Option<SectionLocus> {
+    let entity = super::super::sketch_ids::sketch_entity_id(sketch, external_id)?;
+    Some(match kind {
+        PointLocusKind::Entity => SectionLocus::Entity(entity),
+        PointLocusKind::Start => SectionLocus::Start(entity),
+        PointLocusKind::End => SectionLocus::End(entity),
+        PointLocusKind::Center => SectionLocus::Center(entity),
+    })
+}
+
+/// Every segment that carries `point_id`, with the part of it that does.
+fn section_point_carriers(
+    definition: &crate::feature::definitions::FeatureDefinition,
+    point_id: u32,
+) -> Option<impl Iterator<Item = (u32, PointLocusKind)> + '_> {
+    let segments = definition.segments.as_ref()?;
+    let unique_entities = move |external_id| segments.rows.get(external_id).is_some();
     let candidates = segments
         .rows
         .ordinary()
-        .filter(|segment| unique_entities(segment.external_id))
-        .filter_map(|segment| {
+        .filter(move |segment| unique_entities(segment.external_id))
+        .filter_map(move |segment| {
             let kind = match segment.kind {
                 crate::feature::definitions::FeatureSegmentKind::Point(id) if id == point_id => {
                     PointLocusKind::Entity
@@ -82,7 +137,7 @@ pub(super) fn section_point_locus(
             segments
                 .rows
                 .ordinary()
-                .filter(|segment| {
+                .filter(move |segment| {
                     unique_entities(segment.external_id)
                         && matches!(
                             segment.kind,
@@ -96,7 +151,7 @@ pub(super) fn section_point_locus(
             segments
                 .rows
                 .circles()
-                .filter(|segment| {
+                .filter(move |segment| {
                     unique_entities(segment.external_id) && segment.center_id == point_id
                 })
                 .map(|segment| (segment.external_id, PointLocusKind::Center)),
@@ -105,7 +160,7 @@ pub(super) fn section_point_locus(
             segments
                 .rows
                 .points()
-                .filter(|segment| {
+                .filter(move |segment| {
                     segment.point_id == point_id && unique_entities(segment.external_id)
                 })
                 .map(|segment| (segment.external_id, PointLocusKind::Entity)),
@@ -114,8 +169,8 @@ pub(super) fn section_point_locus(
             segments
                 .rows
                 .centered_lines()
-                .filter(|segment| unique_entities(segment.external_id))
-                .flat_map(|segment| {
+                .filter(move |segment| unique_entities(segment.external_id))
+                .flat_map(move |segment| {
                     [
                         (0 == point_id).then_some((segment.external_id, PointLocusKind::Start)),
                         (1 == point_id).then_some((segment.external_id, PointLocusKind::End)),
@@ -128,8 +183,8 @@ pub(super) fn section_point_locus(
             segments
                 .rows
                 .reference_lines()
-                .filter(|segment| unique_entities(segment.external_id))
-                .flat_map(|segment| {
+                .filter(move |segment| unique_entities(segment.external_id))
+                .flat_map(move |segment| {
                     [
                         (segment.point_ids[0] == Some(point_id))
                             .then_some((segment.external_id, PointLocusKind::Start)),
@@ -144,8 +199,8 @@ pub(super) fn section_point_locus(
             segments
                 .rows
                 .bounded_curves()
-                .filter(|segment| unique_entities(segment.external_id))
-                .flat_map(|segment| {
+                .filter(move |segment| unique_entities(segment.external_id))
+                .flat_map(move |segment| {
                     [
                         (segment.point_ids[0] == point_id)
                             .then_some((segment.external_id, PointLocusKind::Start)),
@@ -156,14 +211,7 @@ pub(super) fn section_point_locus(
                     .flatten()
                 }),
         );
-    let (external_id, kind) = crate::decode::uniqueness::exactly_one(candidates)?;
-    let entity = super::super::sketch_ids::sketch_entity_id(sketch, external_id)?;
-    Some(match kind {
-        PointLocusKind::Entity => SectionLocus::Entity(entity),
-        PointLocusKind::Start => SectionLocus::Start(entity),
-        PointLocusKind::End => SectionLocus::End(entity),
-        PointLocusKind::Center => SectionLocus::Center(entity),
-    })
+    Some(candidates)
 }
 
 pub(in super::super) fn unique_circle_segment(
