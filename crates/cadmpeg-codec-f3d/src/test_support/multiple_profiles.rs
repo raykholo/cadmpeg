@@ -182,6 +182,20 @@ fn region_selection(
     loops: &[(u64, u64, bool)],
     operands: [u32; 3],
 ) {
+    let rings = loops
+        .iter()
+        .map(|&(primary, secondary, outer)| (vec![(primary, secondary, operands)], outer))
+        .collect::<Vec<_>>();
+    region_selection_of_rings(bytes, record, &rings);
+}
+
+/// The members of one stored loop, each with its identity pair and its three
+/// incidence words, and the exterior byte of the loop.
+pub(crate) type StoredRing = (Vec<(u64, u64, [u32; 3])>, bool);
+
+/// The records `N+1` to `N+3` of operand `record`, whose selection holds one
+/// region of `rings`.
+pub(crate) fn region_selection_of_rings(bytes: &mut Vec<u8>, record: u32, rings: &[StoredRing]) {
     indexed_header(bytes, *b"308", record + 1);
     bytes.extend_from_slice(&[0; 14]);
     bytes.extend_from_slice(&[1, 1, 1, 0, 0, 0]);
@@ -196,17 +210,19 @@ fn region_selection(
     bytes.extend_from_slice(&record.to_le_bytes());
     bytes.extend_from_slice(&[0; 6]);
     bytes.extend_from_slice(&1u32.to_le_bytes());
-    bytes.extend_from_slice(&u32::try_from(loops.len()).unwrap().to_le_bytes());
-    for &(primary, secondary, outer) in loops {
-        bytes.extend_from_slice(&1u32.to_le_bytes());
-        bytes.extend_from_slice(&3u32.to_le_bytes());
-        bytes.extend_from_slice(&primary.to_le_bytes());
-        bytes.extend_from_slice(&secondary.to_le_bytes());
-        for value in operands {
-            bytes.extend_from_slice(&value.to_le_bytes());
+    bytes.extend_from_slice(&u32::try_from(rings.len()).unwrap().to_le_bytes());
+    for (members, outer) in rings {
+        bytes.extend_from_slice(&u32::try_from(members.len()).unwrap().to_le_bytes());
+        for (primary, secondary, words) in members {
+            bytes.extend_from_slice(&3u32.to_le_bytes());
+            bytes.extend_from_slice(&primary.to_le_bytes());
+            bytes.extend_from_slice(&secondary.to_le_bytes());
+            for value in words {
+                bytes.extend_from_slice(&value.to_le_bytes());
+            }
+            bytes.extend_from_slice(&[0; 8]);
         }
-        bytes.extend_from_slice(&[0; 8]);
-        bytes.push(u8::from(outer));
+        bytes.push(u8::from(*outer));
     }
     bytes.extend_from_slice(&0u32.to_le_bytes());
     indexed_header(bytes, *b"263", record + 3);

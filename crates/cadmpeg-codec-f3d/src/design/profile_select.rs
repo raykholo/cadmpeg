@@ -7357,6 +7357,14 @@ pub(crate) fn bind_loft_and_revolve_sketch_selections(
                         resolve_profile_curve_arrangement_regions(group, &path_resolution, scoped)?;
                 }
                 if selected.is_none() {
+                    selected =
+                        own_rings::of_loft_section(group, None, sketch, &path_resolution, scoped)?
+                            .map(|own| {
+                                losses.push(loft_section_rings_assumed(&group.id));
+                                ProfileRef::Planar(own)
+                            });
+                }
+                if selected.is_none() {
                     selected = loft_open_sketch_curve_entities(
                         group,
                         stream,
@@ -7375,8 +7383,11 @@ pub(crate) fn bind_loft_and_revolve_sketch_selections(
                     None => {
                         losses.push(unresolved_section(
                             &group.id,
-                            &format!(
-                                "its curve selections bound no unique region of the curve arrangement of Sketch {sketch_id}"
+                            &unresolved_curves_reason(
+                                stream,
+                                selections,
+                                &sketch_id,
+                                resolution.curve_identities,
                             ),
                         ));
                         if let Ok(fallback) =
@@ -7393,8 +7404,20 @@ pub(crate) fn bind_loft_and_revolve_sketch_selections(
                 continue;
             };
             if profile.planar_region_selection().is_some() {
-                let selected =
+                let mut selected =
                     planar_selection_regions(stream, profile, sketch, resolution, scoped)?;
+                if selected.is_none() {
+                    selected = own_rings::of_loft_section(
+                        group,
+                        Some(profile),
+                        sketch,
+                        &path_resolution,
+                        scoped,
+                    )?;
+                    if selected.is_some() {
+                        losses.push(loft_section_rings_assumed(&group.id));
+                    }
+                }
                 let Some(selected) = selected else {
                     losses.push(unresolved_section(
                         &group.id,
@@ -7905,6 +7928,52 @@ fn unresolved_section(group: &str, reason: &str) -> cadmpeg_ir::report::loss::Lo
     crate::loss::F3dLossCode::FeatureProfileRegionUnresolved.note(format!(
         "Loft section group {group} keeps its profile as a native pick within its Sketch: {reason}."
     ))
+}
+
+/// The loss of a Loft section group `group` whose stored rings are read by the
+/// rule of the stored rings of an Extrude profile.
+fn loft_section_rings_assumed(group: &str) -> cadmpeg_ir::report::loss::LossNote {
+    crate::loss::F3dLossCode::FeatureLoftSectionRingsAssumed.note(format!(
+        "Loft section group {group} takes the area that its stored rings close, by the rule of an Extrude profile (DR-362)."
+    ))
+}
+
+/// Why the curve selections `selections` of a Loft section name no region of
+/// `sketch`.
+fn unresolved_curves_reason(
+    stream: &str,
+    selections: &[&crate::records::topology::entity_selection::DesignProfileCurveSelection],
+    sketch: &cadmpeg_ir::design::ids::SketchId,
+    curves: &[SketchCurveIdentity],
+) -> String {
+    let mut absent = Vec::new();
+    for selection in selections {
+        let Ok(owner) = selection.owner_text.parse::<u32>() else {
+            continue;
+        };
+        for entry in selection.regions().flatten().flat_map(|ring| &ring.entries) {
+            let held = curves.iter().any(|curve| {
+                native_stream(&curve.id) == Some(stream)
+                    && curve.owner_reference == Some(owner)
+                    && curve.primary_id.get() == entry.primary_id
+                    && (entry.secondary_id == 0 || curve.secondary_id == entry.secondary_id)
+            });
+            if !held {
+                absent.push((entry.primary_id, entry.secondary_id));
+            }
+        }
+    }
+    absent.sort_unstable();
+    absent.dedup();
+    if absent.is_empty() {
+        format!(
+            "its curve selections bound no unique region of the curve arrangement of Sketch {sketch}"
+        )
+    } else {
+        format!(
+            "its curve selections name the curve identity pairs {absent:?}, which Sketch {sketch} does not hold"
+        )
+    }
 }
 
 /// The regions that the planar region selection of `profile` names in

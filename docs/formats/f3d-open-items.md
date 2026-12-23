@@ -4239,17 +4239,17 @@ A compact Sketch-point termination of an Extrude is tracked in DR-480.
 
 **Note.** Within one name of a Fillet or Chamfer edge recipe whose first side names at least two reference ordinals, the decoder first uses the faces common to all Design references. It uses their union when no face is common or the common faces select no transition-deleted edge. The decoder uses the nonempty name intersection. For disjoint live name sets it retains their union and requires a unique transition-deleted common boundary edge for the fragment fallback. The inferred-selection loss records this assumption.
 
-### DR-362. Non-outer loops in Loft section selections
+### DR-362. Area of a Loft section's stored region selection
 
-**Question.** What do the non-outer loops of a Loft section's stored region selection select?
+**Question.** What do the non-outer loops of a Loft section's stored region selection select? Does a Loft section whose exterior ring closes by its own curves take the whole area of that ring when unlisted Sketch curves divide it?
 
 **Known.** A Loft scope can have two section groups on two Sketches. The first section group lists its Sketch's six-curve outer loop and its nested ten-curve non-outer loop. The second section group lists outer loop A and nested non-outer loop B of its Sketch. The stored body after the Loft has one lofted side face and two filled planar caps. Each cap has one loop. The lower cap follows the complete outer loop A of the second Sketch; the upper cap follows the six-curve outer loop of the first Sketch. Native section groups and counted spatial-profile member lists remain selection-coverage limits.
 
-**Need.** A Loft whose stored body has a hole in a section cap, or a Loft whose stored section lists only an outer loop while that loop contains another loop of the same Sketch. Compare the stored selection flags with the cap topology.
+**Need.** A Loft whose stored body has a hole in a section cap, or a Loft whose stored section lists only an outer loop while that loop contains another loop of the same Sketch. Compare the stored selection flags with the cap topology. A Loft from a section whose stored exterior ring encloses an unlisted Sketch curve, with the section cap of the stored body.
 
 **Conflict.** The Extrude reading of the same record form uses the exterior flag to select the exterior loop and the other loops to select holes. That reading selects rings for both sections of that Loft, while the stored caps have filled areas.
 
-**Note.** The Loft section binder retains selections with non-outer loops as native profiles and records `feature.design-operand-native`.
+**Note.** The Loft section binder retains selections with non-outer loops as native profiles and records `feature.design-operand-native`. It reads a planar section that no other reading resolves by its stored rings, as an Extrude profile, and records `feature.loft-section-rings-assumed`. This reading takes no section with a hole ring; such a section stays native with `feature.profile-region-unresolved`.
 
 ### DR-461. One-sided face-target Extrude direction and offset reference
 
