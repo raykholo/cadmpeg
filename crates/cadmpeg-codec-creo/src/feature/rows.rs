@@ -2071,6 +2071,22 @@ pub(crate) fn unanimous_form(rows: &[FeatureRow], feature_id: u32) -> Option<u32
     forms.all(|form| form == Some(first)).then_some(first)
 }
 
+/// The form of every feature that [`unanimous_form`] gives a form.
+pub(crate) fn unanimous_forms(rows: &[FeatureRow]) -> BTreeMap<u32, u32> {
+    let mut forms = BTreeMap::<u32, Option<u32>>::new();
+    for row in rows {
+        let form = row.feature_form();
+        let stated = forms.entry(row.feature_id).or_insert(form);
+        if *stated != form {
+            *stated = None;
+        }
+    }
+    forms
+        .into_iter()
+        .filter_map(|(feature_id, form)| Some((feature_id, form?)))
+        .collect()
+}
+
 /// The one-sided angle of a feature below a full turn, in degrees. Every row
 /// of the feature must select the same angle. The sense is not part of it.
 pub(crate) fn partial_revolution_degrees(

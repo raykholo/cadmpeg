@@ -113,8 +113,6 @@ pub(crate) enum CreoLossCode {
     /// it and a support-frame production both reproduce the plane envelope with
     /// different charts.
     PlaneAngularFrameUnresolved,
-    /// A bounded angular endpoint body has an unresolved signed literal.
-    AngularEndpointLiteralUnresolved,
     /// A complete rotation cylinder conflicts with its stored envelope.
     CylinderRotationEnvelopeUnresolved,
     ActiveBoundaryPlaneUnresolved,
@@ -275,8 +273,9 @@ pub(crate) enum CreoLossCode {
     /// A sweep profile circle is the only source of the sweep table that the
     /// section holds.
     FeatureSweepProfileInferred,
-    /// A round's or chamfer's edges, and a chamfer's unread setbacks, follow
-    /// the faces beside its blend face in the finished body.
+    /// A round's or chamfer's edges, and a chamfer's unread setbacks or the face
+    /// of its first stored size, follow the faces beside its blend face in the
+    /// finished body.
     FeatureBlendEdgeInferred,
     /// A shell wall dimension, direction, or removed-face selection is unread.
     FeatureShellDefinitionIncomplete,
@@ -288,6 +287,8 @@ pub(crate) enum CreoLossCode {
     FeatureConstructionUnresolved,
     /// Flat-wall material side or construction operands are unread.
     FeatureWallOperandsUnresolved,
+    /// The caps of a flat wall supply its material side.
+    FeatureWallSideInferred,
     /// Flange attachment and dimensional operands have unresolved reference roles.
     FeatureFlangeOperandsUnresolved,
     /// An owner-bound type-10 dimension supplies the assumed flange sweep.
@@ -420,9 +421,6 @@ impl CreoLossCode {
             Self::AngularPcurvePairUnresolved => "geometry.angular-pcurve-pair-unresolved",
             Self::PlaneCompactFrameUnresolved => "geometry.plane-compact-frame-unresolved",
             Self::PlaneAngularFrameUnresolved => "geometry.plane-angular-frame-unresolved",
-            Self::AngularEndpointLiteralUnresolved => {
-                "geometry.angular-endpoint-literal-unresolved"
-            }
             Self::CylinderRotationEnvelopeUnresolved => {
                 "geometry.cylinder-rotation-envelope-unresolved"
             }
@@ -523,6 +521,7 @@ impl CreoLossCode {
             Self::FeatureStateSelectionUnresolved => "feature.state-selection-unresolved",
             Self::FeatureConstructionUnresolved => "feature.construction-unresolved",
             Self::FeatureWallOperandsUnresolved => "feature.wall-operands-unresolved",
+            Self::FeatureWallSideInferred => "feature.wall-side-inferred",
             Self::FeatureFlangeOperandsUnresolved => "feature.flange-operands-unresolved",
             Self::FeatureFlangeAngleAssumed => "feature.flange-angle-assumed",
             Self::FeatureFlangeDimensionRolesAssumed => "feature.flange-dimension-roles-assumed",
@@ -637,7 +636,6 @@ impl CreoLossCode {
             | Self::AngularPcurvePairUnresolved
             | Self::PlaneCompactFrameUnresolved
             | Self::PlaneAngularFrameUnresolved
-            | Self::AngularEndpointLiteralUnresolved
             | Self::CylinderRotationEnvelopeUnresolved
             | Self::ActiveBoundaryPlaneUnresolved
             | Self::RevolutionCarrierUnresolved
@@ -697,6 +695,7 @@ impl CreoLossCode {
             | Self::FeatureNativeSemantics
             | Self::FeatureStateSelectionUnresolved
             | Self::FeatureWallOperandsUnresolved
+            | Self::FeatureWallSideInferred
             | Self::FeatureFlangeOperandsUnresolved
             | Self::FeatureFlangeAngleAssumed
             | Self::FeatureFlangeDimensionRolesAssumed
@@ -834,7 +833,6 @@ impl CreoLossCode {
             | Self::AngularPcurvePairUnresolved
             | Self::PlaneCompactFrameUnresolved
             | Self::PlaneAngularFrameUnresolved
-            | Self::AngularEndpointLiteralUnresolved
             | Self::CylinderRotationEnvelopeUnresolved
             | Self::ActiveBoundaryPlaneUnresolved
             | Self::RevolutionCarrierUnresolved
@@ -874,6 +872,7 @@ impl CreoLossCode {
             | Self::FeatureNativeSemantics
             | Self::FeatureStateSelectionUnresolved
             | Self::FeatureWallOperandsUnresolved
+            | Self::FeatureWallSideInferred
             | Self::FeatureFlangeOperandsUnresolved
             | Self::FeatureFlangeAngleAssumed
             | Self::FeatureFlangeDimensionRolesAssumed
@@ -1012,7 +1011,6 @@ mod tests {
                 "geometry.surface-prototype-field-retained",
                 "geometry.plane-compact-frame-unresolved",
                 "geometry.plane-angular-frame-unresolved",
-                "geometry.angular-endpoint-literal-unresolved",
                 "geometry.cylinder-rotation-envelope-unresolved",
                 "geometry.active-boundary-plane-unresolved",
                 "geometry.revolution-carrier-unresolved",
@@ -1103,6 +1101,7 @@ mod tests {
                 "feature.state-selection-unresolved",
                 "feature.construction-unresolved",
                 "feature.wall-operands-unresolved",
+                "feature.wall-side-inferred",
                 "feature.flange-operands-unresolved",
                 "feature.flange-angle-assumed",
                 "feature.flange-dimension-roles-assumed",

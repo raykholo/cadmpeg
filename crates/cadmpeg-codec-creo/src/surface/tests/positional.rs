@@ -1036,25 +1036,27 @@ fn decodes_positional_0x2a_ruled_srf_arc_z_pair_and_preserves_linear_extrusion()
     let ruled = record
         .ruled_arc_z_frame()
         .expect("positional 0x2a ruled_srf arc_z carrier");
+    let [ruled_first, ruled_second] =
+        [&ruled.first, &ruled.second].map(|rail| rail.arc_z().expect("arc_z rail"));
     assert_eq!(ruled.height, 10.0);
     assert_eq!(
-        ruled.first.center.get(),
+        ruled_first.center.get(),
         cadmpeg_ir::math::Point3::new(0.0, 0.0, 0.0)
     );
     assert_eq!(
-        ruled.second.center.get(),
+        ruled_second.center.get(),
         cadmpeg_ir::math::Point3::new(0.0, 0.0, 10.0)
     );
-    assert_eq!(ruled.first.radius.get(), 5.0);
-    assert_eq!(ruled.second.radius.get(), 5.0);
-    assert_eq!(ruled.first.t0, 0.0);
-    assert!((ruled.first.t1 - std::f64::consts::FRAC_PI_2).abs() < 1.0e-12);
+    assert_eq!(ruled_first.radius.get(), 5.0);
+    assert_eq!(ruled_second.radius.get(), 5.0);
+    assert_eq!(ruled_first.t0, 0.0);
+    assert!((ruled_first.t1 - std::f64::consts::FRAC_PI_2).abs() < 1.0e-12);
     assert_eq!(
-        *ruled.first.axis.as_raw(),
+        *ruled_first.axis.as_raw(),
         cadmpeg_ir::math::Vector3::new(0.0, 0.0, 1.0)
     );
     assert_eq!(
-        *ruled.first.ref_direction.as_raw(),
+        *ruled_first.ref_direction.as_raw(),
         cadmpeg_ir::math::Vector3::new(1.0, 0.0, 0.0)
     );
 
@@ -1104,16 +1106,18 @@ fn decodes_positional_0x2a_ruled_srf_arc_z_pair_and_preserves_linear_extrusion()
     let placed_frame = placed_records[0]
         .ruled_arc_z_frame()
         .expect("placed local_sys ruled_srf arc_z carrier");
+    let [placed_frame_first, placed_frame_second] = [&placed_frame.first, &placed_frame.second]
+        .map(|rail| rail.arc_z().expect("placed arc_z rail"));
     assert_eq!(
-        placed_frame.first.center.get(),
+        placed_frame_first.center.get(),
         cadmpeg_ir::math::Point3::new(1.0, 2.0, 3.0)
     );
     assert_eq!(
-        placed_frame.second.center.get(),
+        placed_frame_second.center.get(),
         cadmpeg_ir::math::Point3::new(1.0, 2.0, 13.0)
     );
     assert_eq!(
-        *placed_frame.first.ref_direction.as_raw(),
+        *placed_frame_first.ref_direction.as_raw(),
         cadmpeg_ir::math::Vector3::new(0.0, 1.0, 0.0)
     );
 
@@ -1132,4 +1136,138 @@ fn decodes_positional_0x2a_ruled_srf_arc_z_pair_and_preserves_linear_extrusion()
     };
     assert!(linear_record.ruled_arc_z_frame().is_none());
     assert!(linear_record.tabulated_cylinder_frame().is_some());
+}
+
+fn push_fixture_scalar(out: &mut Vec<u8>, value: f64) {
+    if value == 0.0 {
+        out.push(0x18);
+    } else {
+        out.push(0xed);
+        out.extend_from_slice(&value.to_be_bytes());
+    }
+}
+
+/// `id`, `gen_info`, and `flip` of a `line` record, then its two ends.
+fn push_line_record(out: &mut Vec<u8>, flip: u8, end1: [f64; 3], end2: [f64; 3]) {
+    out.extend_from_slice(&[0x07, 0xe2, flip]);
+    for value in end1.into_iter().chain(end2) {
+        push_fixture_scalar(out, value);
+    }
+}
+
+const IDENTITY_LOCAL_SYS: [u8; 9] = [0x0f, 0x18, 0xe5, 0x0f, 0x18, 0xe5, 0x0f, 0x18, 0xe5];
+
+/// A quarter circle of radius two about (0, 0, 6), from (2, 0, 6) to (0, 2, 6).
+/// Its upper bound stores pi/2 with a replaced last byte.
+fn quarter_arc() -> TestArcZ<'static> {
+    TestArcZ {
+        center: [0.0, 0.0, 6.0],
+        radius: 2.0,
+        end1: [2.0, 0.0, 6.0],
+        end2: [0.0, 2.0, 6.0],
+        t0: &[0x18],
+        t1: &[0x00, 0x12, 0x1a],
+        z_vec: &[0x18, 0x18, 0x0f],
+    }
+}
+
+fn assert_line_to_quarter_arc(records: &[crate::surface::SurfaceParameterRecord]) {
+    let [record] = records else {
+        panic!("expected one 0x2a parameter record");
+    };
+    let frame = record.ruled_arc_z_frame().expect("line to arc_z carrier");
+    let crate::surface::PositionalRuledRail::Line(line) = &frame.first else {
+        panic!("expected a line rail, got {:?}", frame.first);
+    };
+    assert_eq!(
+        line.start.get(),
+        cadmpeg_ir::math::Point3::new(4.0, 0.0, 0.0)
+    );
+    assert_eq!(line.end.get(), cadmpeg_ir::math::Point3::new(0.0, 4.0, 0.0));
+    let arc = frame.second.arc_z().expect("arc_z rail");
+    assert_eq!(arc.radius.get(), 2.0);
+    let [start, end] = frame.parameter_range().expect("chart bounds");
+    assert_eq!(start, 0.0);
+    assert!((end - std::f64::consts::FRAC_PI_2).abs() < 1.0e-12);
+}
+
+#[test]
+fn a_negative_flip_runs_a_ruled_line_rail_from_its_second_end() {
+    for (flip, end1, end2) in [
+        (0x01, [4.0, 0.0, 0.0], [0.0, 4.0, 0.0]),
+        (0xf6, [0.0, 4.0, 0.0], [4.0, 0.0, 0.0]),
+    ] {
+        let mut payload = vec![7, 0x2a, 4, 0x01, 0, 0];
+        payload.extend_from_slice(&IDENTITY_LOCAL_SYS);
+        payload.extend_from_slice(&[0x18, 0xe3]);
+        push_line_record(&mut payload, flip, end1, end2);
+        payload.push(0xe3);
+        push_arc_z_record(&mut payload, &quarter_arc());
+        payload.push(0xe3);
+        assert_line_to_quarter_arc(&parameter_records(&payload));
+    }
+}
+
+#[test]
+fn a_labelled_ruled_srf_row_states_the_same_rails_as_a_positional_row() {
+    let mut payload = vec![7, 0x2a, 4, 0x01, 0, 0];
+    payload.extend_from_slice(b"\xe0\x00srf_prim_ptr(ruled_srf)\x00\xe3");
+    payload.extend_from_slice(b"\xe0\x02local_sys\x00\xf9\x04\x03");
+    payload.extend_from_slice(&IDENTITY_LOCAL_SYS);
+    payload.extend_from_slice(b"\xe0\x02height\x00\x18");
+    payload.extend_from_slice(b"\xe0\x00curve_1(line)\x00\xe3");
+    payload.extend_from_slice(b"\xe0\x01id\x00\x07\xe0\x00gen_info\x00\xe2");
+    payload.extend_from_slice(b"\xe0\x01flip\x00\xf1\xf6");
+    for (label, point) in [
+        (&b"\xe0\x02end1\x00\xf8\x03"[..], [0.0, 4.0, 0.0]),
+        (&b"\xe0\x02end2\x00\xf8\x03"[..], [4.0, 0.0, 0.0]),
+    ] {
+        payload.extend_from_slice(label);
+        for value in point {
+            push_fixture_scalar(&mut payload, value);
+        }
+    }
+    let arc = quarter_arc();
+    payload.extend_from_slice(b"\xe0\x00curve_2(arc_z)\x00\xf1\xe3");
+    payload.extend_from_slice(b"\xe0\x01id\x00\x07\xe0\x01type\x00\x0f\xe0\x00gen_info\x00\xe2");
+    payload.extend_from_slice(b"\xe0\x01flip\x00\xf1\x01\xe0\x02center\x00\xf8\x03");
+    for value in arc.center {
+        push_fixture_scalar(&mut payload, value);
+    }
+    payload.extend_from_slice(b"\xe0\x02radius\x00");
+    push_fixture_scalar(&mut payload, arc.radius);
+    for (label, point) in [
+        (&b"\xe0\x02end1\x00\xf8\x03"[..], arc.end1),
+        (&b"\xe0\x02end2\x00\xf8\x03"[..], arc.end2),
+    ] {
+        payload.extend_from_slice(label);
+        for value in point {
+            push_fixture_scalar(&mut payload, value);
+        }
+    }
+    payload.extend_from_slice(b"\xe0\x02t0\x00");
+    payload.extend_from_slice(arc.t0);
+    payload.extend_from_slice(b"\xe0\x02t1\x00");
+    payload.extend_from_slice(arc.t1);
+    payload.extend_from_slice(b"\xe0\x02z_vec\x00\xf8\x03");
+    payload.extend_from_slice(arc.z_vec);
+    payload.push(0xe3);
+    let records = parameter_records(&payload);
+    assert_eq!(records[0].boundary, SurfaceBodyBoundary::NamedRecord);
+    assert_line_to_quarter_arc(&records);
+}
+
+#[test]
+fn a_ruled_srf_row_with_two_line_rails_stays_unread() {
+    let mut payload = vec![7, 0x2a, 4, 0x01, 0, 0];
+    payload.extend_from_slice(&IDENTITY_LOCAL_SYS);
+    payload.extend_from_slice(&[0x18, 0xe3]);
+    push_line_record(&mut payload, 0x01, [4.0, 0.0, 0.0], [0.0, 4.0, 0.0]);
+    payload.push(0xe3);
+    push_line_record(&mut payload, 0x01, [2.0, 0.0, 6.0], [0.0, 2.0, 6.0]);
+    payload.push(0xe3);
+    let records = parameter_records(&payload);
+    assert!(records
+        .iter()
+        .all(|record| record.ruled_arc_z_frame().is_none()));
 }

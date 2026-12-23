@@ -311,21 +311,21 @@ fn section_frame(
     radial: [f64; 3],
     centre: [f64; 2],
 ) -> Option<FrameValue> {
-    let z = UnitVector3::normalized(Vector3::from(tangent))?;
-    let x = UnitVector3::normalized(Vector3::from(radial))?;
-    let y = UnitVector3::normalized(Vector3::from(z).cross(Vector3::from(x)))?;
-    let (u, v) = (Vector3::from(x), Vector3::from(y));
-    let [cu, cv] = centre;
+    let z_axis = UnitVector3::normalized(Vector3::from(tangent))?;
+    let x_axis = UnitVector3::normalized(Vector3::from(radial))?;
+    let y_axis = UnitVector3::normalized(Vector3::from(z_axis).cross(Vector3::from(x_axis)))?;
+    let (across, up) = (Vector3::from(x_axis), Vector3::from(y_axis));
+    let [along_x, along_y] = centre;
     let origin = Point3::new(
-        start[0] - cu * u.x - cv * v.x,
-        start[1] - cu * u.y - cv * v.y,
-        start[2] - cu * u.z - cv * v.z,
+        start[0] - along_x * across.x - along_y * up.x,
+        start[1] - along_x * across.y - along_y * up.y,
+        start[2] - along_x * across.z - along_y * up.z,
     );
     Some(FrameValue {
         origin: FinitePoint3::new(origin)?,
-        x_axis: x,
-        y_axis: y,
-        z_axis: z,
+        x_axis,
+        y_axis,
+        z_axis,
     })
 }
 

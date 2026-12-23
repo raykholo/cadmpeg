@@ -3487,11 +3487,12 @@ pub(crate) fn scan_bytes<'a>(
         &placement_sources,
         &feature_entity_tables,
     );
+    let feature_forms = feature::rows::unanimous_forms(&feature_rows);
     let features_of_form = |form| {
-        feature_rows
+        feature_forms
             .iter()
-            .map(|row| row.feature_id)
-            .filter(|&id| feature::rows::unanimous_form(&feature_rows, id) == Some(form))
+            .filter(|(_, stated)| **stated == form)
+            .map(|(id, _)| *id)
             .collect::<BTreeSet<_>>()
     };
     let blend_features = features_of_form(feature::rows::BLEND_FORM);

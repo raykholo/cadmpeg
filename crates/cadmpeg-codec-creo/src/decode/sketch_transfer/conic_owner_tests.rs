@@ -2,6 +2,7 @@
 //! Independently authored owner/admission and incidence-fallback fixtures.
 
 use super::entities::{transfer_section_entities, SectionEntityTransfer};
+use crate::decode::feature_history::link::SectionFaceIndex;
 use crate::decode::section::relation::{SectionRelation, SectionRelationKind};
 use crate::decode::section::{SectionEntity, SectionGeometry};
 use crate::feature::definitions::*;
@@ -128,7 +129,7 @@ fn emit(definition: &FeatureDefinition) -> Vec<SectionEntity> {
         transfer_section_entities(
             ctx,
             SectionEntityTransfer {
-                scan: &scan,
+                faces: &SectionFaceIndex::of_scan(&scan),
                 ir: &mut ir,
                 annotations: &mut annotations,
                 definition,
@@ -195,7 +196,7 @@ fn line_row_entity(
         transfer_section_entities(
             ctx,
             SectionEntityTransfer {
-                scan: &scan,
+                faces: &SectionFaceIndex::of_scan(&scan),
                 ir: &mut ir,
                 annotations: &mut cadmpeg_ir::AnnotationBuilder::new(),
                 definition: &definition,
@@ -302,7 +303,7 @@ fn unplaced_section_keeps_local_line_and_reports_missing_model_curve() {
         transfer_section_entities(
             ctx,
             SectionEntityTransfer {
-                scan: &scan,
+                faces: &SectionFaceIndex::of_scan(&scan),
                 ir: &mut ir,
                 annotations: &mut cadmpeg_ir::AnnotationBuilder::new(),
                 definition: &definition,

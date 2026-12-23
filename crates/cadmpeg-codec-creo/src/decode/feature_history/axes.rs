@@ -3,7 +3,7 @@
 
 use super::super::sketch::coordinates::resolved_section_points;
 use super::super::sketch::intersect::section_point_in_model;
-use super::super::uniqueness::{exactly_one, unique_feature_profile_definition};
+use super::super::uniqueness::{exactly_one, unique_feature_profile_definition, UniqueById};
 use crate::container::ContainerScan;
 use crate::decode::operation::{Profile, RevolutionAxis};
 use crate::decode::source_carriers::SourceUnitCarriers;
@@ -470,6 +470,8 @@ mod partial_turn_carrier_tests {
     /// A ring sector about model z: the start cap holds the profile on +x and
     /// the end cap holds it on -y, three quarters of a turn about +z.
     fn fixture() -> Fixture {
+        use crate::surface::SurfaceKind;
+
         let mut fixture = Fixture {
             scan: crate::test_support::empty_container_scan(),
             ir: CadIr::empty(),
@@ -507,7 +509,6 @@ mod partial_turn_carrier_tests {
             )
             .expect("section frame"),
         );
-        use crate::surface::SurfaceKind;
         add_face(
             &mut fixture,
             START_CAP,
@@ -675,6 +676,31 @@ mod partial_turn_carrier_tests {
             plane([1.0, 0.0, 2.0], [1.0, 0.0, 0.0], [0.0, 1.0, 0.0]),
         );
         assert!(resolve(&fixture, 270.0).is_none());
+    }
+
+    #[test]
+    fn partial_turn_refuses_an_identity_that_is_not_unique() {
+        let refused = |change: fn(&mut cadmpeg_ir::document::Topology)| {
+            let mut fixture = fixture();
+            change(&mut fixture.ir.geometry);
+            resolve(&fixture, 270.0).is_none()
+        };
+        assert!(refused(|model| model.faces.push(model.faces[0].clone())));
+        assert!(refused(|model| model
+            .surfaces
+            .push(model.surfaces[0].clone())));
+        assert!(refused(|model| model.loops.push(model.loops[0].clone())));
+        assert!(refused(|model| model
+            .coedges
+            .push(model.coedges[0].clone())));
+        assert!(refused(|model| model.edges.push(model.edges[0].clone())));
+        assert!(refused(|model| model
+            .vertices
+            .push(model.vertices[0].clone())));
+        assert!(refused(|model| model.points.push(model.points[0].clone())));
+        assert!(refused(|model| {
+            model.points.remove(0);
+        }));
     }
 
     #[test]
@@ -851,6 +877,23 @@ fn on_axis_line(
     parallel(direction, point_direction) && dot(radial, radial).sqrt() <= EPS_AXIS_OFFSET * scale
 }
 
+/// The items with the wanted identities, read in one pass, or `None` when an
+/// identity names no item or several.
+fn items_with_ids<'a, T, K: Ord>(
+    items: &'a [T],
+    id: impl Fn(&'a T) -> &'a K,
+    wanted: impl IntoIterator<Item = &'a K>,
+) -> Option<BTreeMap<&'a K, &'a T>> {
+    let wanted = wanted.into_iter().collect::<BTreeSet<_>>();
+    let mut found = BTreeMap::new();
+    for item in items {
+        if wanted.contains(id(item)) && found.insert(id(item), item).is_some() {
+            return None;
+        }
+    }
+    (found.len() == wanted.len()).then_some(found)
+}
+
 /// The source-unit positions of every vertex of a face whose boundary is stated
 /// in full.
 fn face_vertex_positions(
@@ -859,44 +902,48 @@ fn face_vertex_positions(
     length_scale: f64,
 ) -> Option<Vec<[f64; 3]>> {
     let geometry = &ir.geometry;
-    let mut positions = Vec::new();
-    for loop_id in face.loops.boundary()?.iter() {
-        let boundary = exactly_one(geometry.loops.iter().filter(|entry| entry.id == *loop_id))?;
+    let loop_ids = face.loops.boundary()?.iter().collect::<Vec<_>>();
+    let loops = items_with_ids(&geometry.loops, |entry| &entry.id, loop_ids.iter().copied())?;
+    let mut coedge_ids = Vec::<&cadmpeg_ir::ids::CoedgeId>::new();
+    for loop_id in loop_ids {
+        let boundary = loops.get(loop_id)?;
         if boundary.coedges().is_empty() {
             return None;
         }
-        for coedge_id in boundary.coedges() {
-            let coedge = exactly_one(
-                geometry
-                    .coedges
-                    .iter()
-                    .filter(|entry| entry.id == *coedge_id),
-            )?;
-            let edge = exactly_one(
-                geometry
-                    .edges
-                    .iter()
-                    .filter(|entry| entry.id == coedge.edge),
-            )?;
-            let ends = edge.ends.as_ref()?;
-            for vertex_id in [&ends.start, &ends.end] {
-                let vertex = exactly_one(
-                    geometry
-                        .vertices
-                        .iter()
-                        .filter(|entry| entry.id == *vertex_id),
-                )?;
-                let point = exactly_one(
-                    geometry
-                        .points
-                        .iter()
-                        .filter(|entry| entry.id == vertex.point),
-                )?;
-                let position = point.position().get();
-                positions
-                    .push([position.x, position.y, position.z].map(|value| value / length_scale));
-            }
-        }
+        coedge_ids.extend(boundary.coedges());
+    }
+    let coedges = items_with_ids(
+        &geometry.coedges,
+        |entry| &entry.id,
+        coedge_ids.iter().copied(),
+    )?;
+    let edges = items_with_ids(
+        &geometry.edges,
+        |entry| &entry.id,
+        coedges.values().map(|coedge| &coedge.edge),
+    )?;
+    let mut vertex_ids = Vec::<&cadmpeg_ir::ids::VertexId>::new();
+    for coedge_id in coedge_ids {
+        let ends = edges.get(&coedges.get(coedge_id)?.edge)?.ends.as_ref()?;
+        vertex_ids.extend([&ends.start, &ends.end]);
+    }
+    let vertices = items_with_ids(
+        &geometry.vertices,
+        |entry| &entry.id,
+        vertex_ids.iter().copied(),
+    )?;
+    let points = items_with_ids(
+        &geometry.points,
+        |entry| &entry.id,
+        vertices.values().map(|vertex| &vertex.point),
+    )?;
+    let mut positions = Vec::new();
+    for vertex_id in vertex_ids {
+        let position = points
+            .get(&vertices.get(vertex_id)?.point)?
+            .position()
+            .get();
+        positions.push([position.x, position.y, position.z].map(|value| value / length_scale));
     }
     Some(positions)
 }
@@ -942,10 +989,12 @@ pub(in super::super) fn partial_turn_revolution_axis(
             .iter()
             .filter(|table| table.feature_id == feature_id && table.table_class_id == 29),
     )?;
+    let unique_rows = UniqueById::new(&scan.surfaces.rows, |row| row.id);
     let cap = |class_id| {
         exactly_one(table.entries.iter().filter(|entry| {
             entry.class_id() == class_id
-                && crate::surface::unique_surface_row(&scan.surfaces.rows, entry.entity_id)
+                && unique_rows
+                    .get(entry.entity_id)
                     .is_some_and(|row| row.feature_id == feature_id)
         }))
         .map(|entry| entry.entity_id)
@@ -958,30 +1007,40 @@ pub(in super::super) fn partial_turn_revolution_axis(
             .filter(|transform| transform.feature_id == Some(feature_id)),
     )?;
 
-    let mut revolved = Vec::new();
-    let mut planes = Vec::new();
-    let mut caps = [None, None];
+    let mut owned = Vec::new();
     for row in scan
         .surfaces
         .rows
         .iter()
         .filter(|row| row.feature_id == feature_id)
     {
-        crate::surface::unique_surface_row(&scan.surfaces.rows, row.id)?;
-        let face = exactly_one(ir.geometry.faces.iter().filter(|face| {
-            crate::identity::matches_numbered_identity(
-                face.id.as_str(),
-                "creo:visibgeom:face#",
-                row.id,
-            )
-        }))?;
-        let surface = exactly_one(
-            ir.geometry
-                .surfaces
-                .iter()
-                .filter(|surface| surface.id == face.surface),
-        )?;
-        let cap_index = [start_id, end_id].iter().position(|id| *id == row.id);
+        owned.push(unique_rows.get(row.id)?.id);
+    }
+    let owned_ids = owned.iter().copied().collect::<BTreeSet<_>>();
+    let mut faces = BTreeMap::new();
+    for face in &ir.geometry.faces {
+        let Some(id) = crate::identity::numbered_identity(face.id.as_str(), "creo:visibgeom:face#")
+            .filter(|id| owned_ids.contains(id))
+        else {
+            continue;
+        };
+        if faces.insert(id, face).is_some() {
+            return None;
+        }
+    }
+    let surfaces = items_with_ids(
+        &ir.geometry.surfaces,
+        |surface| &surface.id,
+        faces.values().map(|face| &face.surface),
+    )?;
+
+    let mut revolved = Vec::new();
+    let mut planes = Vec::new();
+    let mut caps = [None, None];
+    for row_id in owned {
+        let face = *faces.get(&row_id)?;
+        let surface = *surfaces.get(&face.surface)?;
+        let cap_index = [start_id, end_id].iter().position(|id| *id == row_id);
         match source_carriers.surface_geometry(surface) {
             SurfaceGeometry::Solved(SolvedSurfaceGeometry::Plane(plane)) => {
                 let origin = plane.origin().get();

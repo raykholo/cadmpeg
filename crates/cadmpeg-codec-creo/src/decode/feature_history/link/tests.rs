@@ -7,7 +7,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use super::super::link::{
     link_feature_sketch_history, ordered_family_surface_bindings_for_feature, profile_segment_ids,
     retained_table_circle_profile_source, retained_table_circle_source,
-    section_entity_generates_path_face, section_entity_is_generated_profile,
+    section_entity_is_generated_profile, SectionFaceIndex,
 };
 
 fn section_scan() -> crate::container::ContainerScan<'static> {
@@ -575,6 +575,60 @@ fn retained_table_circle_reads_the_complete_owned_section() {
 }
 
 #[test]
+fn a_source_that_several_entries_name_is_no_generated_profile() {
+    use crate::surface::SurfaceKind;
+    let entry = |entity_id, class_id, source| crate::feature::entity::FeatureEntityTableEntry {
+        payload: crate::feature::entity::entry_payload(class_id, source, None, None),
+        entity_id,
+        prefixed: false,
+        offset: 0,
+        end_offset: 0,
+    };
+    let table = |sides: Vec<crate::feature::entity::FeatureEntityTableEntry>| {
+        let mut entries = vec![entry(29, 204, None), entry(30, 203, None)];
+        entries.extend(sides);
+        crate::feature::entity::FeatureEntityTable::new(7, 29, entries, &BTreeSet::new(), 0)
+            .with_surface_ids([32, 33, 34])
+    };
+    let rows = [32, 33, 34].map(|id| crate::surface::SurfaceRow {
+        id,
+        kind: SurfaceKind::Plane,
+        feature_id: if id == 34 { 8 } else { 7 },
+        reversed: false,
+        boundary_type: crate::surface::BoundaryType::Code00,
+        next_surface: 0,
+        offset: 0,
+    });
+    let admitted = |tables: &[_], source, kind| {
+        section_entity_is_generated_profile(true, Some(7), source, &[kind], tables, &rows)
+    };
+
+    let sides = table(vec![
+        entry(31, 200, Some(11)),
+        entry(32, 200, Some(12)),
+        entry(33, 200, Some(13)),
+        entry(35, 200, Some(13)),
+        entry(36, 200, Some(14)),
+        entry(37, 200, Some(14)),
+        entry(34, 200, Some(15)),
+    ]);
+    let one = std::slice::from_ref(&sides);
+    assert!(admitted(one, 11, SurfaceKind::Plane));
+    assert!(!admitted(one, 11, SurfaceKind::Cylinder));
+    assert!(admitted(one, 12, SurfaceKind::Plane));
+    // One of the two entries of source 13 has a surface.
+    assert!(admitted(one, 13, SurfaceKind::Plane));
+    // Two entries without a surface name source 14.
+    assert!(!admitted(one, 14, SurfaceKind::Plane));
+    // Another feature owns the surface of source 15.
+    assert!(!admitted(one, 15, SurfaceKind::Plane));
+    // Two tables name each source.
+    let two = [sides.clone(), sides];
+    assert!(!admitted(&two, 11, SurfaceKind::Plane));
+    assert!(!admitted(&two, 12, SurfaceKind::Plane));
+}
+
+#[test]
 fn a_path_feature_face_marks_its_source_entity_as_profile() {
     let table = crate::feature::entity::FeatureEntityTable::new(
         7,
@@ -617,13 +671,8 @@ fn a_path_feature_face_marks_its_source_entity_as_profile() {
         }
     };
     let marked = |form, source| {
-        section_entity_generates_path_face(
-            &[row(form)],
-            Some(7),
-            source,
-            std::slice::from_ref(&table),
-            &surfaces,
-        )
+        SectionFaceIndex::new(&[row(form)], std::slice::from_ref(&table), &surfaces)
+            .generates_path_face(Some(7), source)
     };
     assert!(marked(4, 11));
     assert!(marked(8, 11));
