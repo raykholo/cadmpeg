@@ -215,7 +215,7 @@ authoring_app = "FreeCAD"
 authoring_app_version = "26.3.0"
 generator = "freecad_fcstd/author_techdraw_angle_fixture.py"
 license = "CC0-1.0"
-sha256 = "657ac23b71161de8537f135ccedab6689a0e1d042fe9919b1265550f5b5b5952"
+sha256 = "2830fab1355d9cba6680806f8e8c1460c44615e3fb1e9b554c2dfc99749646a9"
 notes = "Original two-line and three-point angle dimensions, one of them inverted, radius and diameter dimensions of arcs, and one angle that two segments state either way, in blank-document views of a triangle, two pairs of segments, two extruded sectors, a square turned 90 degrees, and a sector turned 30 degrees. The embedded SVG is an empty page."
 
 [[file]]

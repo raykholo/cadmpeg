@@ -1,0 +1,656 @@
+{
+  "container_kind": "zip",
+  "entries": [
+    {
+      "attributes": {
+        "central_header_offset": "17037",
+        "crc32": "c768e474",
+        "data_offset": "42",
+        "header_offset": "0"
+      },
+      "expanded": 161436,
+      "kind": "deflate",
+      "name": "Document.xml",
+      "role": "document",
+      "stored": 5935
+    },
+    {
+      "attributes": {
+        "central_header_offset": "17095",
+        "crc32": "c7caaf0c",
+        "data_offset": "6028",
+        "header_offset": "5977"
+      },
+      "expanded": 92,
+      "kind": "deflate",
+      "name": "techdraw-template.svg",
+      "role": "auxiliary",
+      "stored": 84
+    },
+    {
+      "attributes": {
+        "central_header_offset": "17162",
+        "crc32": "55176399",
+        "data_offset": "6160",
+        "header_offset": "6112"
+      },
+      "expanded": 1341,
+      "kind": "deflate",
+      "name": "Triangle.Shape.brp",
+      "role": "brep",
+      "stored": 350
+    },
+    {
+      "attributes": {
+        "central_header_offset": "17226",
+        "crc32": "0577fbe1",
+        "data_offset": "6550",
+        "header_offset": "6510"
+      },
+      "expanded": 52,
+      "kind": "deflate",
+      "name": "BoxCorners",
+      "role": "auxiliary",
+      "stored": 21
+    },
+    {
+      "attributes": {
+        "central_header_offset": "17282",
+        "crc32": "6e6cd441",
+        "data_offset": "6629",
+        "header_offset": "6571"
+      },
+      "expanded": 784,
+      "kind": "deflate",
+      "name": "TwoLines.SavedGeometry.0.brp",
+      "role": "brep",
+      "stored": 222
+    },
+    {
+      "attributes": {
+        "central_header_offset": "17356",
+        "crc32": "57a3d2f9",
+        "data_offset": "6909",
+        "header_offset": "6851"
+      },
+      "expanded": 786,
+      "kind": "deflate",
+      "name": "TwoLines.SavedGeometry.1.brp",
+      "role": "brep",
+      "stored": 266
+    },
+    {
+      "attributes": {
+        "central_header_offset": "17430",
+        "crc32": "0577fbe1",
+        "data_offset": "7216",
+        "header_offset": "7175"
+      },
+      "expanded": 52,
+      "kind": "deflate",
+      "name": "BoxCorners1",
+      "role": "auxiliary",
+      "stored": 21
+    },
+    {
+      "attributes": {
+        "central_header_offset": "17487",
+        "crc32": "5902dce3",
+        "data_offset": "7298",
+        "header_offset": "7237"
+      },
+      "expanded": 470,
+      "kind": "deflate",
+      "name": "ThreePoints.SavedGeometry.0.brp",
+      "role": "brep",
+      "stored": 167
+    },
+    {
+      "attributes": {
+        "central_header_offset": "17564",
+        "crc32": "a53b80b0",
+        "data_offset": "7526",
+        "header_offset": "7465"
+      },
+      "expanded": 471,
+      "kind": "deflate",
+      "name": "ThreePoints.SavedGeometry.1.brp",
+      "role": "brep",
+      "stored": 167
+    },
+    {
+      "attributes": {
+        "central_header_offset": "17641",
+        "crc32": "4376a400",
+        "data_offset": "7754",
+        "header_offset": "7693"
+      },
+      "expanded": 473,
+      "kind": "deflate",
+      "name": "ThreePoints.SavedGeometry.2.brp",
+      "role": "brep",
+      "stored": 164
+    },
+    {
+      "attributes": {
+        "central_header_offset": "17718",
+        "crc32": "0577fbe1",
+        "data_offset": "7959",
+        "header_offset": "7918"
+      },
+      "expanded": 52,
+      "kind": "deflate",
+      "name": "BoxCorners2",
+      "role": "auxiliary",
+      "stored": 21
+    },
+    {
+      "attributes": {
+        "central_header_offset": "17775",
+        "crc32": "5902dce3",
+        "data_offset": "8034",
+        "header_offset": "7980"
+      },
+      "expanded": 470,
+      "kind": "deflate",
+      "name": "Rest.SavedGeometry.0.brp",
+      "role": "brep",
+      "stored": 167
+    },
+    {
+      "attributes": {
+        "central_header_offset": "17845",
+        "crc32": "a53b80b0",
+        "data_offset": "8255",
+        "header_offset": "8201"
+      },
+      "expanded": 471,
+      "kind": "deflate",
+      "name": "Rest.SavedGeometry.1.brp",
+      "role": "brep",
+      "stored": 167
+    },
+    {
+      "attributes": {
+        "central_header_offset": "17915",
+        "crc32": "4376a400",
+        "data_offset": "8476",
+        "header_offset": "8422"
+      },
+      "expanded": 473,
+      "kind": "deflate",
+      "name": "Rest.SavedGeometry.2.brp",
+      "role": "brep",
+      "stored": 164
+    },
+    {
+      "attributes": {
+        "central_header_offset": "17985",
+        "crc32": "8bff4969",
+        "data_offset": "8685",
+        "header_offset": "8640"
+      },
+      "expanded": 1204,
+      "kind": "deflate",
+      "name": "Apart.Shape.brp",
+      "role": "brep",
+      "stored": 287
+    },
+    {
+      "attributes": {
+        "central_header_offset": "18046",
+        "crc32": "973e2d39",
+        "data_offset": "9021",
+        "header_offset": "8972"
+      },
+      "expanded": 266,
+      "kind": "deflate",
+      "name": "Apart.Shape.Map.txt",
+      "role": "auxiliary",
+      "stored": 146
+    },
+    {
+      "attributes": {
+        "central_header_offset": "18111",
+        "crc32": "9cb7409c",
+        "data_offset": "9208",
+        "header_offset": "9167"
+      },
+      "expanded": 52,
+      "kind": "deflate",
+      "name": "BoxCorners3",
+      "role": "auxiliary",
+      "stored": 22
+    },
+    {
+      "attributes": {
+        "central_header_offset": "18168",
+        "crc32": "be053955",
+        "data_offset": "9288",
+        "header_offset": "9230"
+      },
+      "expanded": 784,
+      "kind": "deflate",
+      "name": "Apart135.SavedGeometry.0.brp",
+      "role": "brep",
+      "stored": 223
+    },
+    {
+      "attributes": {
+        "central_header_offset": "18242",
+        "crc32": "9f7de994",
+        "data_offset": "9569",
+        "header_offset": "9511"
+      },
+      "expanded": 781,
+      "kind": "deflate",
+      "name": "Apart135.SavedGeometry.1.brp",
+      "role": "brep",
+      "stored": 252
+    },
+    {
+      "attributes": {
+        "central_header_offset": "18316",
+        "crc32": "19fd47f0",
+        "data_offset": "9864",
+        "header_offset": "9821"
+      },
+      "expanded": 1204,
+      "kind": "deflate",
+      "name": "Tee.Shape.brp",
+      "role": "brep",
+      "stored": 283
+    },
+    {
+      "attributes": {
+        "central_header_offset": "18375",
+        "crc32": "3c5277b0",
+        "data_offset": "10194",
+        "header_offset": "10147"
+      },
+      "expanded": 266,
+      "kind": "deflate",
+      "name": "Tee.Shape.Map.txt",
+      "role": "auxiliary",
+      "stored": 146
+    },
+    {
+      "attributes": {
+        "central_header_offset": "18438",
+        "crc32": "a52982e8",
+        "data_offset": "10381",
+        "header_offset": "10340"
+      },
+      "expanded": 52,
+      "kind": "deflate",
+      "name": "BoxCorners4",
+      "role": "auxiliary",
+      "stored": 21
+    },
+    {
+      "attributes": {
+        "central_header_offset": "18495",
+        "crc32": "863d1d72",
+        "data_offset": "10460",
+        "header_offset": "10402"
+      },
+      "expanded": 784,
+      "kind": "deflate",
+      "name": "TeeAngle.SavedGeometry.0.brp",
+      "role": "brep",
+      "stored": 220
+    },
+    {
+      "attributes": {
+        "central_header_offset": "18569",
+        "crc32": "4a53d830",
+        "data_offset": "10738",
+        "header_offset": "10680"
+      },
+      "expanded": 780,
+      "kind": "deflate",
+      "name": "TeeAngle.SavedGeometry.1.brp",
+      "role": "brep",
+      "stored": 247
+    },
+    {
+      "attributes": {
+        "central_header_offset": "18643",
+        "crc32": "daea0ca0",
+        "data_offset": "11031",
+        "header_offset": "10985"
+      },
+      "expanded": 4251,
+      "kind": "deflate",
+      "name": "Sector.Shape.brp",
+      "role": "brep",
+      "stored": 666
+    },
+    {
+      "attributes": {
+        "central_header_offset": "18705",
+        "crc32": "a425dae1",
+        "data_offset": "11738",
+        "header_offset": "11697"
+      },
+      "expanded": 52,
+      "kind": "deflate",
+      "name": "BoxCorners5",
+      "role": "auxiliary",
+      "stored": 27
+    },
+    {
+      "attributes": {
+        "central_header_offset": "18762",
+        "crc32": "e50999b4",
+        "data_offset": "11824",
+        "header_offset": "11765"
+      },
+      "expanded": 925,
+      "kind": "deflate",
+      "name": "ArcRadius.SavedGeometry.0.brp",
+      "role": "brep",
+      "stored": 285
+    },
+    {
+      "attributes": {
+        "central_header_offset": "18837",
+        "crc32": "a425dae1",
+        "data_offset": "12150",
+        "header_offset": "12109"
+      },
+      "expanded": 52,
+      "kind": "deflate",
+      "name": "BoxCorners6",
+      "role": "auxiliary",
+      "stored": 27
+    },
+    {
+      "attributes": {
+        "central_header_offset": "18894",
+        "crc32": "e50999b4",
+        "data_offset": "12238",
+        "header_offset": "12177"
+      },
+      "expanded": 925,
+      "kind": "deflate",
+      "name": "ArcDiameter.SavedGeometry.0.brp",
+      "role": "brep",
+      "stored": 285
+    },
+    {
+      "attributes": {
+        "central_header_offset": "18971",
+        "crc32": "80880d21",
+        "data_offset": "12569",
+        "header_offset": "12523"
+      },
+      "expanded": 4252,
+      "kind": "deflate",
+      "name": "Turned.Shape.brp",
+      "role": "brep",
+      "stored": 635
+    },
+    {
+      "attributes": {
+        "central_header_offset": "19033",
+        "crc32": "02056432",
+        "data_offset": "13245",
+        "header_offset": "13204"
+      },
+      "expanded": 52,
+      "kind": "deflate",
+      "name": "BoxCorners7",
+      "role": "auxiliary",
+      "stored": 30
+    },
+    {
+      "attributes": {
+        "central_header_offset": "19090",
+        "crc32": "161bd54c",
+        "data_offset": "13337",
+        "header_offset": "13275"
+      },
+      "expanded": 924,
+      "kind": "deflate",
+      "name": "TurnedRadius.SavedGeometry.0.brp",
+      "role": "brep",
+      "stored": 289
+    },
+    {
+      "attributes": {
+        "central_header_offset": "19168",
+        "crc32": "73b3d976",
+        "data_offset": "13672",
+        "header_offset": "13626"
+      },
+      "expanded": 1655,
+      "kind": "deflate",
+      "name": "Square.Shape.brp",
+      "role": "brep",
+      "stored": 291
+    },
+    {
+      "attributes": {
+        "central_header_offset": "19230",
+        "crc32": "0553224b",
+        "data_offset": "14004",
+        "header_offset": "13963"
+      },
+      "expanded": 52,
+      "kind": "deflate",
+      "name": "BoxCorners8",
+      "role": "auxiliary",
+      "stored": 22
+    },
+    {
+      "attributes": {
+        "central_header_offset": "19287",
+        "crc32": "a9fb3b37",
+        "data_offset": "14088",
+        "header_offset": "14026"
+      },
+      "expanded": 792,
+      "kind": "deflate",
+      "name": "QuarterSides.SavedGeometry.0.brp",
+      "role": "brep",
+      "stored": 236
+    },
+    {
+      "attributes": {
+        "central_header_offset": "19365",
+        "crc32": "e62ba202",
+        "data_offset": "14386",
+        "header_offset": "14324"
+      },
+      "expanded": 792,
+      "kind": "deflate",
+      "name": "QuarterSides.SavedGeometry.1.brp",
+      "role": "brep",
+      "stored": 242
+    },
+    {
+      "attributes": {
+        "central_header_offset": "19443",
+        "crc32": "0553224b",
+        "data_offset": "14669",
+        "header_offset": "14628"
+      },
+      "expanded": 52,
+      "kind": "deflate",
+      "name": "BoxCorners9",
+      "role": "auxiliary",
+      "stored": 22
+    },
+    {
+      "attributes": {
+        "central_header_offset": "19500",
+        "crc32": "f0f2231b",
+        "data_offset": "14754",
+        "header_offset": "14691"
+      },
+      "expanded": 248,
+      "kind": "deflate",
+      "name": "QuarterCorner.SavedGeometry.0.brp",
+      "role": "brep",
+      "stored": 147
+    },
+    {
+      "attributes": {
+        "central_header_offset": "19579",
+        "crc32": "fb1b8a6b",
+        "data_offset": "14964",
+        "header_offset": "14901"
+      },
+      "expanded": 249,
+      "kind": "deflate",
+      "name": "QuarterCorner.SavedGeometry.1.brp",
+      "role": "brep",
+      "stored": 145
+    },
+    {
+      "attributes": {
+        "central_header_offset": "19658",
+        "crc32": "c316e66f",
+        "data_offset": "15172",
+        "header_offset": "15109"
+      },
+      "expanded": 249,
+      "kind": "deflate",
+      "name": "QuarterCorner.SavedGeometry.2.brp",
+      "role": "brep",
+      "stored": 146
+    },
+    {
+      "attributes": {
+        "central_header_offset": "19737",
+        "crc32": "0553224b",
+        "data_offset": "15360",
+        "header_offset": "15318"
+      },
+      "expanded": 52,
+      "kind": "deflate",
+      "name": "BoxCorners10",
+      "role": "auxiliary",
+      "stored": 22
+    },
+    {
+      "attributes": {
+        "central_header_offset": "19795",
+        "crc32": "a9fb3b37",
+        "data_offset": "15444",
+        "header_offset": "15382"
+      },
+      "expanded": 792,
+      "kind": "deflate",
+      "name": "QuarterWidth.SavedGeometry.0.brp",
+      "role": "brep",
+      "stored": 236
+    },
+    {
+      "attributes": {
+        "central_header_offset": "19873",
+        "crc32": "0553224b",
+        "data_offset": "15722",
+        "header_offset": "15680"
+      },
+      "expanded": 52,
+      "kind": "deflate",
+      "name": "BoxCorners11",
+      "role": "auxiliary",
+      "stored": 22
+    },
+    {
+      "attributes": {
+        "central_header_offset": "19931",
+        "crc32": "e62ba202",
+        "data_offset": "15807",
+        "header_offset": "15744"
+      },
+      "expanded": 792,
+      "kind": "deflate",
+      "name": "QuarterLength.SavedGeometry.0.brp",
+      "role": "brep",
+      "stored": 242
+    },
+    {
+      "attributes": {
+        "central_header_offset": "20010",
+        "crc32": "7bca7765",
+        "data_offset": "16091",
+        "header_offset": "16049"
+      },
+      "expanded": 52,
+      "kind": "deflate",
+      "name": "BoxCorners12",
+      "role": "auxiliary",
+      "stored": 44
+    },
+    {
+      "attributes": {
+        "central_header_offset": "20068",
+        "crc32": "1d261a79",
+        "data_offset": "16197",
+        "header_offset": "16135"
+      },
+      "expanded": 1174,
+      "kind": "deflate",
+      "name": "TiltedRadius.SavedGeometry.0.brp",
+      "role": "brep",
+      "stored": 345
+    },
+    {
+      "attributes": {
+        "central_header_offset": "20146",
+        "crc32": "7bca7765",
+        "data_offset": "16584",
+        "header_offset": "16542"
+      },
+      "expanded": 52,
+      "kind": "deflate",
+      "name": "BoxCorners13",
+      "role": "auxiliary",
+      "stored": 44
+    },
+    {
+      "attributes": {
+        "central_header_offset": "20204",
+        "crc32": "1d261a79",
+        "data_offset": "16692",
+        "header_offset": "16628"
+      },
+      "expanded": 1174,
+      "kind": "deflate",
+      "name": "TiltedDiameter.SavedGeometry.0.brp",
+      "role": "brep",
+      "stored": 345
+    }
+  ],
+  "identity": {
+    "dialects": {
+      "extra": [],
+      "primary": {
+        "admission": {
+          "kind": "admitted"
+        },
+        "declared": {
+          "file_version": "1",
+          "program_version": "26.3R49480 (Git)",
+          "schema_version": "4"
+        },
+        "dialect": "fcstd:schema-4"
+      }
+    },
+    "kind": "classified"
+  },
+  "losses": [],
+  "notes": [
+    "SchemaVersion=4",
+    "FileVersion=1",
+    "document root=Document",
+    "document kind=drawing",
+    "object count=29",
+    "physical ledger spans=337 coverage=exact",
+    "ProgramVersion=26.3R49480 (Git)"
+  ]
+}

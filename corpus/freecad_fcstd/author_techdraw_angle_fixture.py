@@ -89,7 +89,7 @@ tee = view("TeeView", feature("Tee", Part.Compound([
     Part.makeLine(V(-10, 0, 0), V(10, 0, 0)),
     Part.makeLine(V(0, 0, 0), V(8, 8, 0)),
 ])), 150, 270)
-dimension("Tee", "Angle", tee, ("Edge0", "Edge1"), 45)
+dimension("TeeAngle", "Angle", tee, ("Edge0", "Edge1"), 45)
 
 
 def sector(name, axis, first, last, x):

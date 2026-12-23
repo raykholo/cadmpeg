@@ -1,0 +1,343 @@
+{
+  "entries": [
+    {
+      "name": "Document.xml",
+      "payload_len": 161436,
+      "payload_sha256": "493eba77f2c2e5f4b53166a219f7b6e6a4e4d066e45377c123eb018a52eb6415"
+    },
+    {
+      "name": "techdraw-template.svg",
+      "payload_len": 92,
+      "payload_sha256": "6b86d2f25193a6f6ea6ed69bc1c9a4c4678c952555a2894ae26baf30f0ea4518"
+    },
+    {
+      "name": "Triangle.Shape.brp",
+      "payload_len": 1341,
+      "payload_sha256": "4215713a9e038f0243660488942b7ffe60a3c94cfc641fb71bad125038b2de90"
+    },
+    {
+      "name": "BoxCorners",
+      "payload_len": 52,
+      "payload_sha256": "24bd5a91432cfd362ae0fe4b4b75df1df922ed406902279a0664e95938895009"
+    },
+    {
+      "name": "TwoLines.SavedGeometry.0.brp",
+      "payload_len": 784,
+      "payload_sha256": "97ac8550a94f91853bbf96041615072bbb6c4b504d63a94dc020bff8fcec92aa"
+    },
+    {
+      "name": "TwoLines.SavedGeometry.1.brp",
+      "payload_len": 786,
+      "payload_sha256": "627807b99bc9c56d0768a9134b169444fd7d57303c107b6ba34fe622ec0d8ec2"
+    },
+    {
+      "name": "BoxCorners1",
+      "payload_len": 52,
+      "payload_sha256": "24bd5a91432cfd362ae0fe4b4b75df1df922ed406902279a0664e95938895009"
+    },
+    {
+      "name": "ThreePoints.SavedGeometry.0.brp",
+      "payload_len": 470,
+      "payload_sha256": "0159d621fcdc020547bfc65d2cc23ce64a15a5f9921e4d86bd08e4526ff25c92"
+    },
+    {
+      "name": "ThreePoints.SavedGeometry.1.brp",
+      "payload_len": 471,
+      "payload_sha256": "070a5141e128bede98664a224ad5b9ad7abd0b8e131242041c59583b5002aed9"
+    },
+    {
+      "name": "ThreePoints.SavedGeometry.2.brp",
+      "payload_len": 473,
+      "payload_sha256": "344fd3256ea45685afbba629be82fcb2d51ba27e41dc5637577b587333326de1"
+    },
+    {
+      "name": "BoxCorners2",
+      "payload_len": 52,
+      "payload_sha256": "24bd5a91432cfd362ae0fe4b4b75df1df922ed406902279a0664e95938895009"
+    },
+    {
+      "name": "Rest.SavedGeometry.0.brp",
+      "payload_len": 470,
+      "payload_sha256": "0159d621fcdc020547bfc65d2cc23ce64a15a5f9921e4d86bd08e4526ff25c92"
+    },
+    {
+      "name": "Rest.SavedGeometry.1.brp",
+      "payload_len": 471,
+      "payload_sha256": "070a5141e128bede98664a224ad5b9ad7abd0b8e131242041c59583b5002aed9"
+    },
+    {
+      "name": "Rest.SavedGeometry.2.brp",
+      "payload_len": 473,
+      "payload_sha256": "344fd3256ea45685afbba629be82fcb2d51ba27e41dc5637577b587333326de1"
+    },
+    {
+      "name": "Apart.Shape.brp",
+      "payload_len": 1204,
+      "payload_sha256": "4f247bfedc93797102e30f020c5bdff1433bba6dc8767db8a6e67da9673b5f05"
+    },
+    {
+      "name": "Apart.Shape.Map.txt",
+      "payload_len": 266,
+      "payload_sha256": "b6d6e91b540e0cea25f8024df386146aec02b364589d57845266a88f5977168b"
+    },
+    {
+      "name": "BoxCorners3",
+      "payload_len": 52,
+      "payload_sha256": "277165b8df5b08a689411c3dec3c603a185a26df1ea650f5e2073fccc67b4348"
+    },
+    {
+      "name": "Apart135.SavedGeometry.0.brp",
+      "payload_len": 784,
+      "payload_sha256": "0c5e21632b2103a00d91ec0ca371c507341a2a8a3c3e0f3dd7baeac5dfb2dae5"
+    },
+    {
+      "name": "Apart135.SavedGeometry.1.brp",
+      "payload_len": 781,
+      "payload_sha256": "d5a3bec157d8a6f7b85d89794c46b69c0b5a6beef6cd1134f997c16c38b092d1"
+    },
+    {
+      "name": "Tee.Shape.brp",
+      "payload_len": 1204,
+      "payload_sha256": "ab4bbc267639ad594939835a22808ac11875bb266d94681e658d5da7963a7d4e"
+    },
+    {
+      "name": "Tee.Shape.Map.txt",
+      "payload_len": 266,
+      "payload_sha256": "a60cd722dff3e749367f4bf95ad3ea7b3a04c1e8314daaea4c2b8ce1e596c628"
+    },
+    {
+      "name": "BoxCorners4",
+      "payload_len": 52,
+      "payload_sha256": "2a234bb6f1f331b9b86b9b1bd694f7d7038369eb1282cdaeecc21cc7efc849e7"
+    },
+    {
+      "name": "TeeAngle.SavedGeometry.0.brp",
+      "payload_len": 784,
+      "payload_sha256": "07bccba036226d2ced3eee9e34857b034e8e45c5ab3c837ecb55fdbffe3abc1b"
+    },
+    {
+      "name": "TeeAngle.SavedGeometry.1.brp",
+      "payload_len": 780,
+      "payload_sha256": "cef78a8c820264774b0b83efd49c9039cf8fc67f0ff8e8b8ba2f989a8d3af62e"
+    },
+    {
+      "name": "Sector.Shape.brp",
+      "payload_len": 4251,
+      "payload_sha256": "d40979e4de34028dcda76488696dbce0a15b9436c8104b02f296a4a362adca6d"
+    },
+    {
+      "name": "BoxCorners5",
+      "payload_len": 52,
+      "payload_sha256": "69c7eff7bacbe239eab333b597fb4f0645bfb6cbe39d57c26edd471c21b55468"
+    },
+    {
+      "name": "ArcRadius.SavedGeometry.0.brp",
+      "payload_len": 925,
+      "payload_sha256": "266853b57e664e5b78b9d5ae13f9f22adb83b83be63168fe19747964dd903816"
+    },
+    {
+      "name": "BoxCorners6",
+      "payload_len": 52,
+      "payload_sha256": "69c7eff7bacbe239eab333b597fb4f0645bfb6cbe39d57c26edd471c21b55468"
+    },
+    {
+      "name": "ArcDiameter.SavedGeometry.0.brp",
+      "payload_len": 925,
+      "payload_sha256": "266853b57e664e5b78b9d5ae13f9f22adb83b83be63168fe19747964dd903816"
+    },
+    {
+      "name": "Turned.Shape.brp",
+      "payload_len": 4252,
+      "payload_sha256": "210efedf73aff172ccb6505741505a74b150f765514dd0c5b95b2c04e33c02ac"
+    },
+    {
+      "name": "BoxCorners7",
+      "payload_len": 52,
+      "payload_sha256": "9b36f2284c07bfc6c51397fb576ebc4a4fe62ce9e01378566a371f32e75ac4e3"
+    },
+    {
+      "name": "TurnedRadius.SavedGeometry.0.brp",
+      "payload_len": 924,
+      "payload_sha256": "531d9b6cef51707d6f3924923c0fa869f4996fe383fa6319c2bb64dfd8f22f81"
+    },
+    {
+      "name": "Square.Shape.brp",
+      "payload_len": 1655,
+      "payload_sha256": "10f7852fc280b59bec53010c434732892cfcd47a721736564d9b81cc1c361455"
+    },
+    {
+      "name": "BoxCorners8",
+      "payload_len": 52,
+      "payload_sha256": "bb6daedff87cd0b55ad60421e7d8502ab2269c90af07a97cdeab4e470172155f"
+    },
+    {
+      "name": "QuarterSides.SavedGeometry.0.brp",
+      "payload_len": 792,
+      "payload_sha256": "4dbe92fa5933385c428ba3e33851abcf79283eebdd7f45e79eebf8c0e2e7f69b"
+    },
+    {
+      "name": "QuarterSides.SavedGeometry.1.brp",
+      "payload_len": 792,
+      "payload_sha256": "17d087175d6492f75065d3dd7c89a0c7933ebe713bb3cfba9b77c203c2eef869"
+    },
+    {
+      "name": "BoxCorners9",
+      "payload_len": 52,
+      "payload_sha256": "bb6daedff87cd0b55ad60421e7d8502ab2269c90af07a97cdeab4e470172155f"
+    },
+    {
+      "name": "QuarterCorner.SavedGeometry.0.brp",
+      "payload_len": 248,
+      "payload_sha256": "673b37d28de33d3fa500fff56440e6799a5a6b6485bdd5b4d52dd4e5bc634165"
+    },
+    {
+      "name": "QuarterCorner.SavedGeometry.1.brp",
+      "payload_len": 249,
+      "payload_sha256": "9a8e7d17251f24daa06fc1542e79da7ed99d8a3d0ecab20520216684b87a53ea"
+    },
+    {
+      "name": "QuarterCorner.SavedGeometry.2.brp",
+      "payload_len": 249,
+      "payload_sha256": "136eb4c71175bf9ef50829373394d374e1aa43fe3bec186ca3dc65f557207fa2"
+    },
+    {
+      "name": "BoxCorners10",
+      "payload_len": 52,
+      "payload_sha256": "bb6daedff87cd0b55ad60421e7d8502ab2269c90af07a97cdeab4e470172155f"
+    },
+    {
+      "name": "QuarterWidth.SavedGeometry.0.brp",
+      "payload_len": 792,
+      "payload_sha256": "4dbe92fa5933385c428ba3e33851abcf79283eebdd7f45e79eebf8c0e2e7f69b"
+    },
+    {
+      "name": "BoxCorners11",
+      "payload_len": 52,
+      "payload_sha256": "bb6daedff87cd0b55ad60421e7d8502ab2269c90af07a97cdeab4e470172155f"
+    },
+    {
+      "name": "QuarterLength.SavedGeometry.0.brp",
+      "payload_len": 792,
+      "payload_sha256": "17d087175d6492f75065d3dd7c89a0c7933ebe713bb3cfba9b77c203c2eef869"
+    },
+    {
+      "name": "BoxCorners12",
+      "payload_len": 52,
+      "payload_sha256": "9ece385cc8653aee1ff591cce1c463cba5a53c147fc7a62ceb2f7b80adfad68a"
+    },
+    {
+      "name": "TiltedRadius.SavedGeometry.0.brp",
+      "payload_len": 1174,
+      "payload_sha256": "9082a458c18f8734aef1a6868c42e8ba47dfa5591bfbe4fc44076a7da12d0580"
+    },
+    {
+      "name": "BoxCorners13",
+      "payload_len": 52,
+      "payload_sha256": "9ece385cc8653aee1ff591cce1c463cba5a53c147fc7a62ceb2f7b80adfad68a"
+    },
+    {
+      "name": "TiltedDiameter.SavedGeometry.0.brp",
+      "payload_len": 1174,
+      "payload_sha256": "9082a458c18f8734aef1a6868c42e8ba47dfa5591bfbe4fc44076a7da12d0580"
+    }
+  ],
+  "report": {
+    "census": {
+      "basis": "ir_arenas",
+      "counts": {
+        "appearance_bindings": 0,
+        "appearances": 0,
+        "articulations": 0,
+        "assets": 1,
+        "attributes": 0,
+        "bodies": 6,
+        "coedges": 36,
+        "colliders": 0,
+        "curves": 29,
+        "declared_measures": 0,
+        "design.arrangements": 0,
+        "design.configurations": 0,
+        "design.containers": 1,
+        "design.evaluations": 0,
+        "design.features": 6,
+        "design.parameters": 0,
+        "design.programs": 0,
+        "design.publications": 0,
+        "design.scopes": 1,
+        "design.sheet_metal_rules": 0,
+        "design.sketch_constraints": 0,
+        "design.sketch_entities": 0,
+        "design.sketches": 0,
+        "design.spatial_sketch_constraints": 0,
+        "design.spatial_sketch_entities": 0,
+        "design.spatial_sketches": 0,
+        "design.spreadsheets": 0,
+        "drawings": 9,
+        "edges": 29,
+        "faces": 10,
+        "loops": 10,
+        "mass_properties": 0,
+        "native.fcstd.annotations": 14,
+        "native.fcstd.applications": 29,
+        "native.fcstd.attachments": 6,
+        "native.fcstd.byte_coverage": 1,
+        "native.fcstd.document": 1,
+        "native.fcstd.drawings": 23,
+        "native.fcstd.element_maps": 2,
+        "native.fcstd.entries": 48,
+        "native.fcstd.extensions": 7,
+        "native.fcstd.logical_ledger": 1722,
+        "native.fcstd.objects": 29,
+        "native.fcstd.physical_ledger": 337,
+        "native.fcstd.properties": 837,
+        "native.fcstd.string_tables": 1,
+        "occurrences": 0,
+        "pcurves": 8,
+        "physical_materials": 0,
+        "physics_scenes": 0,
+        "pmi": 28,
+        "point_clouds": 0,
+        "points": 27,
+        "presentation_layers": 0,
+        "procedural_curves": 0,
+        "procedural_surfaces": 0,
+        "process.features": 0,
+        "process.groups": 0,
+        "process.machines": 0,
+        "process.operations": 0,
+        "process.parameters": 0,
+        "process.presets": 0,
+        "process.programs": 0,
+        "process.setups": 0,
+        "process.states": 0,
+        "process.toolpaths": 0,
+        "process.tools": 0,
+        "product_definitions": 1,
+        "regions": 8,
+        "rigid_bodies": 0,
+        "shells": 8,
+        "solver_settings": 0,
+        "subds": 0,
+        "surfaces": 10,
+        "surfaces_unknown_geometry": 0,
+        "tessellations": 0,
+        "vertices": 27
+      }
+    },
+    "identity": {
+      "kind": "native",
+      "target": "fcstd:schema-4"
+    },
+    "losses": [],
+    "notes": [
+      "semantic FCStd archive written for fcstd:schema-4 (SchemaVersion=4 FileVersion=1)",
+      "unsupported retained entries and unedited XML records were preserved"
+    ],
+    "write_path": {
+      "fidelity": {
+        "kind": "not_consumed"
+      },
+      "kind": "patched"
+    }
+  }
+}

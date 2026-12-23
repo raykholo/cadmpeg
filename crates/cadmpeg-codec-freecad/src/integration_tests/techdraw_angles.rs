@@ -213,14 +213,15 @@ fn a_turned_view_states_its_dimensions_before_the_turn() {
 fn a_segment_from_the_middle_of_another_states_no_angle_and_says_why() {
     let result = decode(FIXTURE.to_vec());
     assert_valid_document(result.ir());
-    assert_eq!(value_and_anchors(result.ir(), "Tee"), (None, Vec::new()));
-    assert_eq!(apex(result.ir(), "Tee"), None);
+    assert_eq!(
+        value_and_anchors(result.ir(), "TeeAngle"),
+        (None, Vec::new())
+    );
+    assert_eq!(apex(result.ir(), "TeeAngle"), None);
     assert!(
-        result
-            .report()
-            .losses
-            .iter()
-            .any(|loss| { loss.message.contains("#Tee:") && loss.message.contains("equally far") }),
+        result.report().losses.iter().any(|loss| {
+            loss.message.contains("#TeeAngle:") && loss.message.contains("equally far")
+        }),
         "{:?}",
         result.report().losses
     );
