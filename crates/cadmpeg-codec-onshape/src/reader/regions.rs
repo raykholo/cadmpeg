@@ -2200,6 +2200,7 @@ pub(super) fn curve_endpoints(entity: &SolvedEntity) -> Mapping<[[f64; 2]; 2]> {
     Ok([edge.a, edge.b])
 }
 
+#[derive(Clone)]
 struct Edge {
     id: SketchEntityId,
     a: [f64; 2],
