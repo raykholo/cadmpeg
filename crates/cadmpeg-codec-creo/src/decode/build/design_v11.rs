@@ -24,6 +24,7 @@ use cadmpeg_ir::ids::{BodyId, IdentityNamespace, ProductDefinitionId};
 use cadmpeg_ir::native::native_record_id;
 use cadmpeg_ir::products::{ExternalDocument, ProductDefinition, ProductDefinitionKind};
 use cadmpeg_ir::report::loss::LossNote;
+use cadmpeg_ir::scalar::PositiveAngle;
 use cadmpeg_ir::topology::Unstated;
 use cadmpeg_ir::{AnnotationBuilder, Exactness};
 
@@ -222,6 +223,17 @@ pub(super) fn project(
     }
     for record in timeline
         .iter()
+        .filter(|record| states_inferred_sense(&record.operation))
+    {
+        losses.push(
+            crate::loss::CreoLossCode::FeatureRevolveSenseInferred.note(format!(
+                "Partial revolution axis and rotation sense follow the revolved surfaces and the end caps: {}",
+                record.id
+            )),
+        );
+    }
+    for record in timeline
+        .iter()
         .filter(|record| matches!(record.operation, Operation::Shell { side: Some(_), .. }))
     {
         losses.push(
@@ -274,9 +286,20 @@ pub(super) fn project(
     Ok(())
 }
 
-/// Marks what the projection infers: the Boolean of a sweep whose effect the
-/// decoder infers, and the order of a timeline that lists a feature without a
-/// stored operation beside another feature.
+/// Whether a revolve states a partial angle beside an axis. No record stores the
+/// sense of that axis, so the generated faces are its only source.
+fn states_inferred_sense(operation: &Operation) -> bool {
+    matches!(
+        operation,
+        Operation::Revolve(revolve)
+            if revolve.axis.is_some()
+                && revolve.angle.is_some_and(|angle| angle != PositiveAngle::FULL_TURN)
+    )
+}
+
+/// Marks what the projection infers: the axis of a partial revolve, the Boolean
+/// of a sweep whose effect the decoder infers, and the order of a timeline that
+/// lists a feature without a stored operation beside another feature.
 pub(super) fn mark_inferred(
     scan: &ContainerScan,
     carriers: &SourceUnitCarriers,
@@ -285,6 +308,7 @@ pub(super) fn mark_inferred(
 ) -> Result<(), CodecError> {
     const BOOLEAN: &str = "definition.operation.value.output.boolean";
     const ORDER: &str = "value.members";
+    const AXIS: &str = "definition.operation.value.axis";
 
     let inferred = carriers
         .features()
@@ -298,9 +322,18 @@ pub(super) fn mark_inferred(
         })
         .map(|record| &record.id)
         .collect::<BTreeSet<_>>();
+    let inferred_axes = carriers
+        .features()
+        .iter()
+        .filter(|record| states_inferred_sense(&record.operation))
+        .map(|record| &record.id)
+        .collect::<BTreeSet<_>>();
     for feature in &ir.design.features {
         if inferred.contains(&feature.id) {
             annotations.field_exactness(&feature.id, BOOLEAN, Exactness::Inferred)?;
+        }
+        if inferred_axes.contains(&feature.id) {
+            annotations.field_exactness(&feature.id, AXIS, Exactness::Inferred)?;
         }
     }
     let operations = scan

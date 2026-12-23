@@ -261,6 +261,8 @@ pub(crate) enum CreoLossCode {
     FeatureSectionOwnerInferred,
     /// A section is on the start cap of its sweep, not on its stored sketch plane.
     FeatureSectionPlaneInferred,
+    /// A partial revolve's axis and rotation sense follow its generated faces.
+    FeatureRevolveSenseInferred,
     /// Shell wall direction follows linked planar surface offsets.
     FeatureShellDirectionInferred,
     /// A sweep profile circle is the only source of the sweep table that the
@@ -506,6 +508,7 @@ impl CreoLossCode {
             Self::FeatureBlendSectionAxesInferred => "feature.blend-section-axes-inferred",
             Self::FeatureSectionOwnerInferred => "feature.section-owner-inferred",
             Self::FeatureSectionPlaneInferred => "feature.section-plane-inferred",
+            Self::FeatureRevolveSenseInferred => "feature.revolve-sense-inferred",
             Self::FeatureShellDirectionInferred => "feature.shell-direction-inferred",
             Self::FeatureSweepProfileInferred => "feature.sweep-profile-inferred",
             Self::FeatureShellRemovedFaceAssumed => "feature.shell-removed-face-assumed",
@@ -679,6 +682,7 @@ impl CreoLossCode {
             | Self::FeatureBlendSectionAxesInferred
             | Self::FeatureSectionOwnerInferred
             | Self::FeatureSectionPlaneInferred
+            | Self::FeatureRevolveSenseInferred
             | Self::FeatureShellDirectionInferred
             | Self::FeatureSweepProfileInferred
             | Self::FeatureShellRemovedFaceAssumed
@@ -854,6 +858,7 @@ impl CreoLossCode {
             | Self::FeatureBlendSectionAxesInferred
             | Self::FeatureSectionOwnerInferred
             | Self::FeatureSectionPlaneInferred
+            | Self::FeatureRevolveSenseInferred
             | Self::FeatureShellDirectionInferred
             | Self::FeatureSweepProfileInferred
             | Self::FeatureShellRemovedFaceAssumed
@@ -1081,6 +1086,7 @@ mod tests {
                 "feature.blend-section-axes-inferred",
                 "feature.section-owner-inferred",
                 "feature.section-plane-inferred",
+                "feature.revolve-sense-inferred",
                 "feature.shell-direction-inferred",
                 "feature.sweep-profile-inferred",
                 "feature.shell-removed-face-assumed",
@@ -1192,6 +1198,14 @@ mod tests {
         assert_eq!(
             super::CreoLossCode::FeatureBlendSectionAxesInferred.code(),
             "feature.blend-section-axes-inferred"
+        );
+    }
+
+    #[test]
+    fn revolve_sense_loss_has_a_stable_code() {
+        assert_eq!(
+            super::CreoLossCode::FeatureRevolveSenseInferred.code(),
+            "feature.revolve-sense-inferred"
         );
     }
 
