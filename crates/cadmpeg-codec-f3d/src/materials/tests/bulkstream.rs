@@ -109,9 +109,15 @@ fn single_pass_bulkstream_matches_legacy_binding() {
         let ctx = cadmpeg_core::decode::test_support::service_decode_context();
         let assets = crate::materials::decode_assets(&ctx, scan).unwrap();
         let assignments = crate::materials::decode_design_assignments(scan).unwrap();
-        let split =
-            crate::materials::bind_with_body_bindings(&ctx, scan, assets, &assignments, &bindings)
-                .unwrap();
+        let split = crate::materials::bind_with_body_bindings(
+            &ctx,
+            scan,
+            assets,
+            &assignments,
+            &bindings,
+            &[],
+        )
+        .unwrap();
         let combined = crate::materials::decode_with_body_bindings(&ctx, scan, &bindings).unwrap();
         assert_eq!(split.appearances, combined.appearances);
         assert_eq!(split.bindings, combined.bindings);

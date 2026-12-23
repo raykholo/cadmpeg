@@ -2335,12 +2335,20 @@ impl<'a> F3dDecodeSession<'a> {
                     Some(assets) => assets,
                     None => materials::decode_assets(self.ctx, scan)?,
                 };
+                let model_bodies = self
+                    .ir
+                    .geometry
+                    .bodies
+                    .iter()
+                    .map(|body| body.id.clone())
+                    .collect::<Vec<_>>();
                 let materials = materials::bind_with_body_bindings(
                     self.ctx,
                     scan,
                     material_assets,
                     &prereqs.design_material_assignments,
                     &prereqs.design_body_bindings,
+                    &model_bodies,
                 )?;
                 if materials.untyped_distance_properties != 0 {
                     self.untyped.insert(cadmpeg_core::decode::ArenaClass::Model);
@@ -2396,6 +2404,7 @@ impl<'a> F3dDecodeSession<'a> {
                         scan,
                         assets,
                         &prereqs.design_material_assignments,
+                        &[],
                         &[],
                     )?,
                     None => materials::decode(self.ctx, scan)?,

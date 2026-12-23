@@ -1128,6 +1128,8 @@ fn duplicate_face_assignments_reject_conflicting_colors() {
 
 mod generated_appearance;
 
+mod presentation_losses;
+
 /// The head of the `record.unreadable` loss that gives up the first Protein
 /// asset entry of a generated archive.
 const PROTEIN_ENTRY_HEAD: &str =
@@ -1893,7 +1895,8 @@ fn split_decode_assets_and_bind_match_monolithic_decode() {
         let combined = super::decode_with_body_bindings(&ctx, scan, &[]).unwrap();
         let assets = super::decode_assets(&ctx, scan).unwrap();
         let assignments = super::decode_design_assignments(scan).unwrap();
-        let split = super::bind_with_body_bindings(&ctx, scan, assets, &assignments, &[]).unwrap();
+        let split =
+            super::bind_with_body_bindings(&ctx, scan, assets, &assignments, &[], &[]).unwrap();
         assert_eq!(split.appearances, combined.appearances);
         assert_eq!(split.bindings, combined.bindings);
         assert_eq!(split.face_assignments, combined.face_assignments);

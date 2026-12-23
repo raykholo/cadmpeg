@@ -2259,6 +2259,67 @@ mod tests {
     }
 
     #[test]
+    fn rgba_prefixed_presentation_accepts_an_unrelated_scene_node() {
+        let entity = 24u64;
+        let scene_node = entity + 10;
+        let mut bytes = Vec::new();
+        lp_ascii(&mut bytes, "256");
+        bytes.extend_from_slice(&entity.to_le_bytes());
+        bytes.extend_from_slice(&[0; 6]);
+        lp_utf16(&mut bytes, &format!("0_{entity}"));
+        for channel in [0.25_f32, 0.5_f32, 0.75_f32, 1.0_f32] {
+            bytes.extend_from_slice(&channel.to_le_bytes());
+        }
+        bytes.extend_from_slice(&SCENE_NODE_TAIL);
+        lp_utf16(&mut bytes, "99999999-8888-8777-A666-555555555555");
+        lp_utf16(&mut bytes, PHYSICAL_MATERIAL_LIBRARY_ID);
+        lp_utf16(&mut bytes, "PrismMaterial-018");
+        push_reference_u64(&mut bytes, 7);
+        bytes.push(0);
+        push_reference_u64(&mut bytes, scene_node);
+        lp_utf16(&mut bytes, "Chassis");
+        bytes.extend_from_slice(&1.0f32.to_le_bytes());
+        bytes.extend_from_slice(&SCENE_NODE_TAIL);
+        bytes.push(0);
+        lp_utf16(&mut bytes, "AAAAAAAA-BBBB-CCCC-DDDD-EEEEEEEEEEEE");
+        lp_utf16(&mut bytes, APPEARANCE_LIBRARY_ID);
+
+        let meta = crate::metastream::MetaStream {
+            types: vec![
+                design_type(
+                    BODY_PRESENTATION_TYPE_GUID,
+                    Some(BODY_PRESENTATION_BASE_TYPE_GUID),
+                    BODY_PRESENTATION_TYPE_VERSION,
+                    DESIGN_MODULE_BODY,
+                    vec![entity],
+                ),
+                design_type(
+                    BREP_CONTAINER_TYPE_GUID,
+                    None,
+                    BREP_CONTAINER_TYPE_VERSION,
+                    "",
+                    vec![7],
+                ),
+                design_type(
+                    BODY_SCENE_NODE_TYPE_GUID,
+                    None,
+                    BODY_SCENE_NODE_TYPE_VERSION,
+                    "",
+                    vec![scene_node],
+                ),
+            ],
+            records: vec![primary_record(entity, 0)],
+            secondary_records: Vec::new(),
+        };
+        let presentations = body_presentations(&bytes, &meta).expect("RGBA named presentation");
+        assert_eq!(presentations[0].name.as_deref(), Some("Chassis"));
+        assert!(presentations[0]
+            .material
+            .as_ref()
+            .is_some_and(|material| material.rgba.is_some()));
+    }
+
+    #[test]
     fn rgba_prefixed_bare_presentation_extracts_material() {
         let entity = 26u64;
         let physical_guid = "99999999-8888-8777-A666-555555555556";

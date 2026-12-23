@@ -1059,6 +1059,7 @@ pub(crate) fn bind_with_body_bindings<'a>(
     assets: DecodedMaterialAssets,
     assignments: &[DesignMaterialAssignment],
     body_bindings: &[DesignBodyBinding],
+    model_bodies: &[BodyId],
 ) -> Result<DecodedMaterials, CodecError> {
     let DecodedMaterialAssets {
         mut appearances,
@@ -1131,6 +1132,7 @@ pub(crate) fn bind_with_body_bindings<'a>(
         &bulkstreams,
         &body_maps,
         &body_index,
+        model_bodies,
         &phys_defs,
         &mut losses,
     )?;
@@ -1333,7 +1335,7 @@ pub(crate) fn decode_with_body_bindings<'a>(
 ) -> Result<DecodedMaterials, CodecError> {
     let assets = decode_assets(ctx, scan)?;
     let assignments = assets.design_assignments()?;
-    bind_with_body_bindings(ctx, scan, assets, &assignments, body_bindings)
+    bind_with_body_bindings(ctx, scan, assets, &assignments, body_bindings, &[])
 }
 
 fn appearances_from_schema_records(
@@ -1612,9 +1614,6 @@ fn decode_body_appearance_overrides(
             let Some(material) = &presentation.material else {
                 continue;
             };
-            if presentation.browser_node.is_none() && material.rgba.is_none() {
-                continue;
-            }
             appearances.push((presentation.entity_suffix, material.visual_guid.clone()));
         }
         for (entity_suffix, visual_guid) in appearances {
@@ -2989,13 +2988,48 @@ fn physical_density_for_aspects(
         })
 }
 
+/// Whether each model body has a body presentation. A presentation whose entity
+/// suffix no body-map pair stores then presents no body that lacks one. An empty
+/// `model_bodies` leaves this unknown.
+fn every_model_body_presented(
+    bulkstreams: &[ScannedDesignBulkStream],
+    body_maps: &[FastMap<u64, BodyMapEntry<'_>>],
+    body_index: &FastMap<(&str, u64, u64, u64, u64), ResolvedBodyEntry<'_>>,
+    model_bodies: &[BodyId],
+) -> Result<bool, CodecError> {
+    let mut presented = BTreeSet::new();
+    for (stream, body_map) in bulkstreams.iter().zip(body_maps) {
+        for presentation in &stream.presentations {
+            if presentation.material.is_none() {
+                continue;
+            }
+            let Some(BodyMapEntry::Unique(map_pair)) = body_map.get(&presentation.entity_suffix)
+            else {
+                continue;
+            };
+            presented.extend(resolved_body_for_map_pair_indexed(
+                body_index,
+                &crate::ids::native_design_body_binding_id(&stream.stream, map_pair.asm_key_offset),
+                map_pair.asm_key,
+                u64_from_index(map_pair.asm_key_offset),
+                map_pair.entity_suffix,
+                u64_from_index(map_pair.entity_suffix_offset()),
+            )?);
+        }
+    }
+    Ok(!model_bodies.is_empty() && model_bodies.iter().all(|body| presented.contains(body)))
+}
+
 fn resolve_body_physical_materials(
     bulkstreams: &[ScannedDesignBulkStream],
     body_maps: &[FastMap<u64, BodyMapEntry<'_>>],
     body_index: &FastMap<(&str, u64, u64, u64, u64), ResolvedBodyEntry<'_>>,
+    model_bodies: &[BodyId],
     phys_defs: &BTreeMap<String, DecodedPhysicalMaterial>,
     losses: &mut Vec<LossNote>,
 ) -> Result<(Vec<PhysicalMaterial>, Vec<MassProperties>), CodecError> {
+    let every_model_body_presented =
+        every_model_body_presented(bulkstreams, body_maps, body_index, model_bodies)?;
     let mut materials_by_id =
         BTreeMap::<cadmpeg_ir::ids::PhysicalMaterialId, PhysicalMaterial>::new();
     let mut mass_by_body = BTreeMap::<BodyId, MassProperties>::new();
@@ -3006,13 +3040,11 @@ fn resolve_body_physical_materials(
             };
             let owner_kind = match &presentation.owner {
                 BodyPresentationOwner::Named { .. } => "material assignment",
-                BodyPresentationOwner::Bare => {
-                    if presentation.browser_node.is_none() && material.rgba.is_none() {
-                        continue;
-                    }
-                    "browser body appearance"
-                }
+                BodyPresentationOwner::Bare => "browser body appearance",
             };
+            if every_model_body_presented && !body_map.contains_key(&presentation.entity_suffix) {
+                continue;
+            }
             let Some(map_pair) =
                 unique_body_map_pair_indexed(body_map, presentation.entity_suffix, owner_kind)?
             else {

@@ -354,7 +354,7 @@ fn push_protein_lp(out: &mut Vec<u8>, value: &str) {
     out.extend_from_slice(value.as_bytes());
 }
 
-fn synthetic_rgba_protein_zip(
+pub(super) fn synthetic_rgba_protein_zip(
     appearances: &[(&str, &str, [f64; 4])],
     materials: &[(&str, &str, &str, &str, f64)],
 ) -> Vec<u8> {
