@@ -2590,6 +2590,8 @@ pub(crate) mod assembly_copy_definition {
     pub(crate) const LEN: usize = 36;
     /// Offset of `kind` (`u32`, little-endian). Spec §9.16.
     pub(crate) const KIND: usize = 0;
+    /// Offset of `coordinate_system` (`u32`, little-endian). Spec §9.16.
+    pub(crate) const COORDINATE_SYSTEM: usize = 12;
     /// Offset of `count` (`u32`, little-endian). Spec §9.16.
     pub(crate) const COUNT: usize = 32;
 }

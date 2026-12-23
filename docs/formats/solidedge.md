@@ -2222,9 +2222,24 @@ not name it.
 The first two readings charge `assembly.copy-orientation-assumed`.
 
 The stored placement of every copy stays its placement. A mirror copy of
-which the plane carries no pair stays native. A copy of kind `2` also stays
-native, because this document does not hold its sources. Both charge
+which the plane carries no pair stays native and charges
 `assembly.copy-operands-pending`.
+
+A copy of kind `2` can name a mirror plane. The decoder reads such a copy as a
+mirror of the occurrences of the other document across that plane. In this
+reading the stored placement of a copy is `S`, then the placement of its source
+in the other document, then `M`, as for kind `3`. The decoder does not open the
+other document and does not compare the placements. It does not apply the
+coordinate system to the plane. It charges
+`assembly.copy-document-mirror-assumed` for these assumptions (DR-NEW-A).
+
+The results of this mirror are the copies in item order, each with a native
+orientation. A source identifier has no meaning in this document, also when an
+occurrence of this document has the same identifier. The sources are thus
+unread. The native options hold the source and copy identifiers, the copy
+reference, the plane and the coordinate system. The decoder also charges
+`assembly.copy-operands-pending`. A copy of kind `2` whose plane link does not
+name a base plane stays native.
 
 ### 9.17 Base planes of an assembly
 

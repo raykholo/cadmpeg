@@ -7870,8 +7870,20 @@ anchor = "| 0 | `u32` kind: `3` for a mirror copy of occurrences of this documen
 
 [[record.gap]]
 offset = 4
-size = 28
-note = "The links at 4 and 8 have the record `assembly_copy_links`; §9.16 states no other field before the count."
+size = 8
+note = "The links at 4 and 8 have the record `assembly_copy_links`."
+
+[[record.field]]
+name = "coordinate_system"
+offset = 12
+type = "u32"
+source = "spec"
+anchor = "| 12 | `u32` identifier of a `CLSID_JMCoordinateSystem` object, `0` for kind `3` |"
+
+[[record.gap]]
+offset = 16
+size = 16
+note = "§9.16 states no field between the coordinate system and the count."
 
 [[record.field]]
 name = "count"
