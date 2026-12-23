@@ -21,6 +21,8 @@ use crate::decode::sketch_transfer::identity::{
 };
 use crate::decode::sketch_transfer::loci::section_saved_entity;
 
+/// Largest angle between a stored arc parameter and its endpoint.
+const EPS_ARC_PARAMETER_ANGLE: f64 = 1.0e-6;
 const EPS_POINT_NONZERO: f64 = 1.0e-12;
 const EPS_RADIUS_AGREEMENT: f64 = 1.0e-9;
 const EPS_DENOMINATOR_NONZERO: f64 = 1.0e-12;
@@ -92,8 +94,8 @@ pub(in crate::decode) fn section_arc_geometry(
     {
         return None;
     }
-    let start = second_offset[1].atan2(second_offset[0]);
-    let mut end = first_offset[1].atan2(first_offset[0]);
+    let start = first_offset[1].atan2(first_offset[0]);
+    let mut end = second_offset[1].atan2(second_offset[0]);
     while end <= start {
         end += std::f64::consts::TAU;
     }
@@ -402,6 +404,21 @@ pub(in crate::decode) fn saved_section_arc_carrier(
     SectionArcCarrier::new([center_u, center_v], radius)
 }
 
+/// Whether the stored parameters of a saved arc are the angles of its
+/// endpoints, `t0` at `end1` and `t1` at `end2`. An absent parameter states
+/// nothing. A disagreement leaves the sense unread.
+fn saved_arc_parameters_agree(parameters: [Option<f64>; 2], angles: [f64; 2]) -> bool {
+    parameters
+        .into_iter()
+        .zip(angles)
+        .all(|(parameter, angle)| {
+            parameter.is_none_or(|parameter| {
+                let turn = (parameter - angle).rem_euclid(std::f64::consts::TAU);
+                turn.min(std::f64::consts::TAU - turn) <= EPS_ARC_PARAMETER_ANGLE
+            })
+        })
+}
+
 /// The arc facts recovered from a saved-section row.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub(in crate::decode) struct SavedSectionArc {
@@ -446,11 +463,12 @@ pub(in crate::decode) fn saved_section_arc(
     {
         return None;
     }
-    let start = second[1].atan2(second[0]);
-    let mut end = first[1].atan2(first[0]);
+    let start = first[1].atan2(first[0]);
+    let mut end = second[1].atan2(second[0]);
     while end <= start {
         end += std::f64::consts::TAU;
     }
+    saved_arc_parameters_agree(arc.parameters, [start, end]).then_some(())?;
     Some(SavedSectionArc {
         center: carrier.center,
         radius: carrier.radius,
@@ -506,6 +524,58 @@ pub(in crate::decode) fn saved_section_circle_values(
     Some(([center.u, center.v], radius.get()))
 }
 
+/// The geometry a saved entity states in its section. A saved arc whose segment
+/// states an orientation other than `0` is unread, because only that
+/// orientation has a read sense.
+pub(in crate::decode) fn definition_saved_geometry(
+    definition: &crate::feature::definitions::FeatureDefinition,
+    entity: &crate::feature::definitions::FeatureSavedEntity,
+) -> Option<(u32, SectionGeometry, usize)> {
+    if let crate::feature::definitions::FeatureSavedEntity::Arc(arc) = entity {
+        let other_sense = definition
+            .order_table
+            .as_ref()
+            .and_then(|order| order.external_id(arc.entity_id))
+            .and_then(|external_id| definition.segments.as_ref()?.unique_segment(external_id))
+            .filter(|segment| {
+                matches!(
+                    segment.kind,
+                    crate::feature::definitions::FeatureSegmentKind::Arc(_)
+                )
+            })
+            .is_some_and(|segment| segment.arc_orientation.is_some_and(|sense| sense != 0));
+        if other_sense {
+            return None;
+        }
+    }
+    saved_section_entity_geometry(entity)
+}
+
+/// Whether a saved arc is left out of the sketch only because its stored
+/// parameters disagree with its endpoints, and no segment row counts it.
+pub(in crate::decode) fn saved_arc_dropped_for_parameters(
+    definition: &crate::feature::definitions::FeatureDefinition,
+    entity: &crate::feature::definitions::FeatureSavedEntity,
+) -> bool {
+    let crate::feature::definitions::FeatureSavedEntity::Arc(arc) = entity else {
+        return false;
+    };
+    let has_segment = definition
+        .order_table
+        .as_ref()
+        .and_then(|order| order.external_id(arc.entity_id))
+        .and_then(|external_id| definition.segments.as_ref()?.unique_segment(external_id))
+        .is_some();
+    let mut without_parameters = arc.clone();
+    without_parameters.parameters = [None; 2];
+    !has_segment
+        && saved_section_entity_geometry(entity).is_none()
+        && saved_section_entity_geometry(&crate::feature::definitions::FeatureSavedEntity::Arc(
+            without_parameters,
+        ))
+        .is_some()
+}
+
 pub(in crate::decode) fn saved_section_entity_geometry(
     entity: &crate::feature::definitions::FeatureSavedEntity,
 ) -> Option<(u32, SectionGeometry, usize)> {
@@ -547,11 +617,12 @@ pub(in crate::decode) fn saved_section_entity_geometry(
             {
                 return None;
             }
-            let start_angle = second[1].atan2(second[0]);
-            let mut end_angle = first[1].atan2(first[0]);
+            let start_angle = first[1].atan2(first[0]);
+            let mut end_angle = second[1].atan2(second[0]);
             while end_angle <= start_angle {
                 end_angle += std::f64::consts::TAU;
             }
+            saved_arc_parameters_agree(arc.parameters, [start_angle, end_angle]).then_some(())?;
             Some((
                 arc.entity_id,
                 SectionGeometry::arc(

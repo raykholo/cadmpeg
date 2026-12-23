@@ -6448,6 +6448,52 @@ fn saved_arc_scalar(
     decoded
 }
 
+/// Read a saved-arc parameter, an angle in radians. The single-byte literals
+/// are `11` pi, `12` pi/2, `13` 2 pi, `14` 3 pi/2, `15` -pi and `16` -pi/2;
+/// `<n> <literal>` replaces the last `n + 1` bytes of one.
+fn saved_arc_parameter(
+    payload: &[u8],
+    offset: usize,
+    end: usize,
+    cache: &scalar::ScalarCache,
+) -> (Option<f64>, usize) {
+    use std::f64::consts::{FRAC_PI_2, PI, TAU};
+    let literal = |tag: u8| match tag {
+        0x11 => Some(PI),
+        0x12 => Some(FRAC_PI_2),
+        0x13 => Some(TAU),
+        0x14 => Some(3.0 * FRAC_PI_2),
+        0x15 => Some(-PI),
+        0x16 => Some(-FRAC_PI_2),
+        _ => None,
+    };
+    let Some(window) = payload.get(offset..end) else {
+        return (None, offset);
+    };
+    match window {
+        [0x18, ..] => return (Some(0.0), offset + 1),
+        [tag, ..] if literal(*tag).is_some() => return (literal(*tag), offset + 1),
+        [count @ 0x00..=0x02, tag, rest @ ..] => {
+            let length = usize::from(*count) + 1;
+            if let (Some(base), Some(tail)) = (literal(*tag), rest.get(..length)) {
+                let mut raw = base.to_be_bytes();
+                if let Some(target) = raw.get_mut(8 - length..) {
+                    target.copy_from_slice(tail);
+                    // endian-exception: reconstructed-scalar
+                    return (Some(f64::from_be_bytes(raw)), offset + 2 + length);
+                }
+            }
+        }
+        _ => {}
+    }
+    if let Some((value, next)) =
+        scalar::decode_positive_dict(payload, offset).filter(|&(_, next)| next <= end)
+    {
+        return (Some(value), next);
+    }
+    saved_section_scalar(payload, offset, end, cache)
+}
+
 /// Start the scalar body only after a complete supported saved-row header.
 /// Local validation does not establish the enclosing candidate boundary.
 fn saved_generated_scalar_start(payload: &[u8], start: usize, end: usize) -> Option<usize> {
@@ -6573,7 +6619,15 @@ fn saved_positional_generated_entities(
                 cursor += 1;
                 continue;
             }
-            let (value, next) = saved_arc_scalar(payload, cursor, row_end, cache);
+            let arc_row = matches!(segment.kind, FeatureSegmentKind::Arc(_));
+            let (value, next) = if arc_row && filled >= 10 {
+                saved_arc_parameter(payload, cursor, row_end, cache)
+            } else if arc_row && matches!(filled, 2 | 6 | 9) && payload.get(cursor) == Some(&0x18) {
+                // The third coordinate of a section point is zero.
+                (Some(0.0), cursor + 1)
+            } else {
+                saved_arc_scalar(payload, cursor, row_end, cache)
+            };
             if next <= cursor {
                 break;
             }
@@ -6705,12 +6759,18 @@ fn saved_circular_entities(
                 let second =
                     saved_named_scalars::<3>(payload, b"end2", body_start, body_end, cache)
                         .unwrap_or([None; 3]);
-                let start_parameter =
-                    saved_named_scalars::<1>(payload, b"t0", body_start, body_end, cache)
-                        .unwrap_or([None])[0];
-                let end_parameter =
-                    saved_named_scalars::<1>(payload, b"t1", body_start, body_end, cache)
-                        .unwrap_or([None])[0];
+                let parameter = |name| {
+                    saved_named_scalars_in::<1>(
+                        payload,
+                        name,
+                        (body_start, body_end),
+                        cache,
+                        saved_arc_parameter,
+                    )
+                    .unwrap_or([None])[0]
+                };
+                let start_parameter = parameter(b"t0".as_slice());
+                let end_parameter = parameter(b"t1".as_slice());
                 let body = payload[body_start..named_body_end].to_vec();
                 entities.push(FeatureSavedEntity::Arc(FeatureSavedArc {
                     entity_id,
