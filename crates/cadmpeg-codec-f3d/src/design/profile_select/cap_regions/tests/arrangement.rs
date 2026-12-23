@@ -465,3 +465,141 @@ fn fused_after_state_selection_matches_two_pass_fallback() {
     .unwrap();
     assert!(fused_ambig.is_none());
 }
+
+/// The pick that `faces` prove for a selection with the stored `loops`, when
+/// the Sketch gained the `later` curves after the selection was stored.
+fn stored_loop_selection(
+    entities: &[SketchEntity],
+    faces: &[PlaneFace],
+    offsets: &[f64],
+    loops: &[&[usize]],
+    later: &[usize],
+) -> Option<Vec<SketchProfileRegion>> {
+    let ids = |indices: &[usize]| {
+        indices
+            .iter()
+            .map(|index| entities[*index].id().clone())
+            .collect::<std::collections::HashSet<_>>()
+    };
+    let stored = cap::StoredLoops {
+        named: loops.iter().map(|ring| ids(ring)).collect(),
+        later: ids(later),
+    };
+    let required = ids(&loops.concat());
+    let history = cut_history(AsmHistoricalTopology::default(), plane_faces(faces));
+    let ctx = cadmpeg_core::decode::test_support::service_decode_context();
+    let work = ProfileGeometryWork::new();
+    let select = |stored| {
+        cap::after_state_selection_with_loops(
+            &xy_sketch(),
+            ScopedExtrudeProfileResolution {
+                entities,
+                spatial_entities: &[],
+                histories: std::slice::from_ref(&history),
+                linear_tolerance: TOLERANCE,
+                angular_tolerance: 1e-9,
+                profile_work: &work,
+                ctx: &ctx,
+            },
+            2,
+            offsets,
+            &required,
+            true,
+            stored,
+        )
+        .unwrap()
+    };
+    assert!(select(None).is_none());
+    let (selection, stale) = select(Some(&stored))?;
+    assert!(stale);
+    let ResolvedProfileSelection::Regions(regions) = selection else {
+        panic!("regions required");
+    };
+    Some(regions)
+}
+
+fn hole_counts(regions: &[SketchProfileRegion]) -> Vec<usize> {
+    regions
+        .iter()
+        .map(|region| match region {
+            SketchProfileRegion::Trimmed {
+                hole_boundaries, ..
+            } => hole_boundaries.len(),
+            SketchProfileRegion::Loops { .. } => panic!("trimmed region required"),
+        })
+        .collect()
+}
+
+/// Two rectangles that do not touch: curves 0 to 3 and curves 4 to 7.
+fn separate_rectangles() -> (Vec<SketchEntity>, [Vec<(f64, f64)>; 2]) {
+    let left = vec![(0.0, 0.0), (4.0, 0.0), (4.0, 4.0), (0.0, 4.0)];
+    let right = vec![(6.0, 0.0), (10.0, 0.0), (10.0, 4.0), (6.0, 4.0)];
+    let mut entities = polygon("left", &left);
+    entities.extend(polygon("right", &right));
+    (entities, [left, right])
+}
+
+#[test]
+fn separate_caps_of_one_plane_together_select_the_stored_loops() {
+    let (entities, [left, right]) = separate_rectangles();
+    let regions = stored_loop_selection(
+        &entities,
+        &[
+            (1, 0.0, vec![left.clone()]),
+            (2, 0.0, vec![right.clone()]),
+            (3, 3.0, vec![left]),
+            (4, 3.0, vec![right]),
+        ],
+        &[0.0, 3.0],
+        &[&[0, 1, 2, 3], &[4, 5, 6, 7]],
+        &[],
+    )
+    .expect("both rectangles");
+    assert_eq!(hole_counts(&regions), [0, 0]);
+}
+
+#[test]
+fn a_cap_selects_the_region_that_a_later_curve_closes_around_a_hole() {
+    let outline = vec![(0.0, 0.0), (10.0, 0.0), (10.0, 4.0), (0.0, 4.0)];
+    let hole = vec![(4.0, 1.0), (6.0, 1.0), (6.0, 3.0), (4.0, 3.0)];
+    let mut entities = polygon("outline", &outline);
+    entities.extend(polygon("hole", &hole));
+    let faces = [(1, 0.0, vec![outline, hole])];
+    let named: [&[usize]; 2] = [&[0, 1, 2], &[4, 5, 6, 7]];
+    let regions = stored_loop_selection(&entities, &faces, &[0.0], &named, &[3])
+        .expect("the outline around the hole");
+    assert_eq!(hole_counts(&regions), [1]);
+
+    assert!(
+        stored_loop_selection(&entities, &faces, &[0.0], &named, &[]).is_none(),
+        "the outline holds a curve that is neither named nor later"
+    );
+}
+
+#[test]
+fn caps_that_do_not_settle_the_stored_loops_select_no_region() {
+    let (entities, [left, right]) = separate_rectangles();
+    let all: &[usize] = &[0, 1, 2, 3, 4, 5, 6, 7];
+    assert!(
+        stored_loop_selection(
+            &entities,
+            &[(1, 0.0, vec![left.clone()]), (2, 3.0, vec![right])],
+            &[0.0, 3.0],
+            &[all],
+            &[],
+        )
+        .is_none(),
+        "the two travel planes show different regions"
+    );
+    assert!(
+        stored_loop_selection(
+            &entities,
+            &[(1, 0.0, vec![left])],
+            &[0.0],
+            &[&all[..4], &all[4..]],
+            &[],
+        )
+        .is_none(),
+        "no cap shows the second loop"
+    );
+}

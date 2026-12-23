@@ -4950,6 +4950,15 @@ Use the stored state after the Extrude as the cap oracle. The head historical st
 
 Decoded curve members constrain the chosen outline. Admit a region set only when its union boundary agrees with a cap at the linear tolerance. Region membership uses line and circle carriers. A cap carrier read from edge samples also requires sampled agreement on both boundaries. Distinct matching region sets leave the pick native.
 
+The loops of a counted `Extrude` selection can stop bounding a region of the `Sketch` after an edit, or can bound several separate regions. When no single cap holds every named curve, the caps at the decoded travel planes select the regions together. The conditions are:
+
+- Each cap has only proven carriers, and the outline of the regions inside it equals its boundary exactly. An enclosed island is a hole of its region.
+- Each outline curve is a named curve, or a curve whose persistent identity is above every named identity. At least one outline curve is named.
+- Each stored loop has a curve on the outlines of the caps of one plane. A plane without this property gives no selection.
+- All planes that give a selection give the same regions.
+
+Other outcomes leave the pick native. The reading adds `feature.profile-region-identities-stale` to the codes of the fallback.
+
 The fallback records `feature.profile-arrangement-region-assumed` and `feature.profile-after-state-cap-assumed`. Sampled cap carriers also record `feature.profile-cap-carrier-assumed` and `feature.profile-cap-outline-assumed`. Stored selection resolution runs first. A pick whose stored rings close with their stored pieces keeps their area, also when a cap has another one. The cap checks apply to native picks with a known Sketch owner. When the transition or the selection group of an `Extrude` shows regions that are no reading of the selection by "The transition of an `Extrude` shows the parts of the profile", the pick stays native without a cap check: the faces around the picked area can have the same boundary curves as the picked area. Transition regions that no neutral region can state take the cap check too. The regions of a cap that replaces them carry the losses of the fallback in place of `feature.profile-transition-region-assumed`. A resolved selection keeps its regions. Native records remain available.
 
 A profile selection of an `Extrude`, a `Loft` profile section, or a `Face` source pair that selects no region of its `Sketch` stays a native pick within that `Sketch`. The decoder records `feature.profile-region-unresolved` with one of these causes:

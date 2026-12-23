@@ -1616,15 +1616,28 @@ fn bind_one_extrude_profile_selection_indexed(
                         )
                     })
                     .unwrap_or_default();
-                let proven = cap_regions::after_state_selection_with_fallback(
+                let stored = scope
+                    .extrude_profile()
+                    .zip(native_stream(&scope.id))
+                    .and_then(|(operand, stream)| {
+                        region_members::stored_loops(
+                            stream,
+                            operand,
+                            sketch,
+                            curve_resolution.curve_identities,
+                            curve_resolution.sketch_entities,
+                        )
+                    });
+                let proven = cap_regions::after_state_selection_with_loops(
                     sketch,
                     resolution.scoped(histories),
                     state,
                     &offsets,
                     &required,
                     true,
+                    stored.as_ref(),
                 )?;
-                if let Some(ResolvedProfileSelection::Regions(regions)) = proven {
+                if let Some((ResolvedProfileSelection::Regions(regions), stale)) = proven {
                     if let Ok(selected) =
                         PlanarProfileRef::sketch_regions(sketch.id.clone(), regions)
                     {
@@ -1637,6 +1650,11 @@ fn bind_one_extrude_profile_selection_indexed(
                         losses.push(crate::loss::F3dLossCode::FeatureProfileAfterStateCapAssumed.note(
                             format!("Feature {feature_id} selects the unique arrangement region set whose boundary equals its after-state travel cap.")
                         ));
+                        if stale {
+                            losses.push(crate::loss::F3dLossCode::FeatureProfileRegionIdentitiesStale.note(
+                                format!("Feature {feature_id} takes the regions under its stored caps, because the loops of its region selection no longer bound a region of its Sketch.")
+                            ));
+                        }
                     }
                 }
             }

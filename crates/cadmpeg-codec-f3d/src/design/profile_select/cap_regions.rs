@@ -987,6 +987,16 @@ fn has_required_entities(
     if required.is_empty() {
         return true;
     }
+    let outline = outline_entities(sampled, selected);
+    required.iter().all(|entity| outline.contains(entity))
+}
+
+/// The curves on the outline of the `selected` regions. An edge that two of
+/// the regions share is not on the outline.
+fn outline_entities<'a>(
+    sampled: &[Sampled<'a>],
+    selected: &[usize],
+) -> HashSet<&'a cadmpeg_ir::design::ids::SketchEntityId> {
     let mut uses = HashMap::new();
     for ring in selected
         .iter()
@@ -999,11 +1009,10 @@ fn has_required_entities(
                 .or_insert(0usize) += 1;
         }
     }
-    !required.iter().any(|entity| {
-        !uses
-            .iter()
-            .any(|((used, _, _), count)| *used == entity && count % 2 == 1)
-    })
+    uses.into_iter()
+        .filter(|(_, count)| count % 2 == 1)
+        .map(|((entity, _, _), _)| entity)
+        .collect()
 }
 
 /// Resolve an unreadable stored pick from unambiguous caps on undrafted travel boundaries.
@@ -1036,6 +1045,38 @@ pub(super) fn after_state_selection_with_fallback(
     required: &HashSet<cadmpeg_ir::design::ids::SketchEntityId>,
     fallback_other_parallel: bool,
 ) -> Result<Option<ResolvedProfileSelection>, CodecError> {
+    let selected = after_state_selection_with_loops(
+        sketch,
+        resolution,
+        state_id,
+        offsets,
+        required,
+        fallback_other_parallel,
+        None,
+    )?;
+    Ok(selected.map(|(selection, _)| selection))
+}
+
+/// The curves that each stored boundary loop of a region selection names.
+pub(super) struct StoredLoops {
+    /// The curves of each loop that the Sketch still holds.
+    pub(super) named: Vec<HashSet<cadmpeg_ir::design::ids::SketchEntityId>>,
+    /// The curves that the Sketch gained after the selection was stored.
+    pub(super) later: HashSet<cadmpeg_ir::design::ids::SketchEntityId>,
+}
+
+/// The selection of [`after_state_selection_with_fallback`], or else the one
+/// that [`stored_loop_caps`] reads for `stored`. The flag is set for the
+/// second reading.
+pub(super) fn after_state_selection_with_loops(
+    sketch: &crate::design::sketches::Sketch,
+    resolution: super::ScopedExtrudeProfileResolution<'_>,
+    state_id: i64,
+    offsets: &[f64],
+    required: &HashSet<cadmpeg_ir::design::ids::SketchEntityId>,
+    fallback_other_parallel: bool,
+    stored: Option<&StoredLoops>,
+) -> Result<Option<(ResolvedProfileSelection, bool)>, CodecError> {
     let Some((topology, _)) = unique_state(resolution.histories, state_id) else {
         return Ok(None);
     };
@@ -1207,6 +1248,30 @@ pub(super) fn after_state_selection_with_fallback(
     if eval.chosen.is_none() && !eval.ambiguous && fallback_other_parallel && !offsets.is_empty() {
         eval = evaluate_faces(&other_parallel)?;
     }
+    if eval.chosen.is_none() && !eval.ambiguous {
+        let Some(stored) = stored else {
+            return Ok(None);
+        };
+        let selected = stored_loop_caps(
+            &frame,
+            &index,
+            &at_offsets,
+            offsets,
+            &sampled,
+            stored,
+            resolution,
+        )?;
+        let island_absence_assumed = selected
+            .iter()
+            .flatten()
+            .any(|index| sampled[*index].region.island_absence_assumed);
+        let result =
+            selected.and_then(|selected| trimmed_selection(&sampled, &selected, tolerance));
+        if result.is_some() && island_absence_assumed {
+            resolution.profile_work.note_island_absence_assumed();
+        }
+        return Ok(result.map(|selection| (selection, true)));
+    }
     let CapEval {
         chosen,
         carrier_assumed,
@@ -1228,7 +1293,113 @@ pub(super) fn after_state_selection_with_fallback(
     if result.is_some() && outline_assumed {
         resolution.profile_work.note_cap_outline_assumed();
     }
-    Ok(result)
+    Ok(result.map(|selection| (selection, false)))
+}
+
+/// The regions that the caps on one travel plane cover, when the loops of
+/// `stored` no longer bound a region of the Sketch.
+///
+/// A cap counts when its carriers are proven, the outline of the regions
+/// inside it equals its boundary, and that outline holds only named and later
+/// curves. The caps of one plane together show the selection when every
+/// stored loop has a curve on their outlines. Planes that show different
+/// selections, or no plane that shows every loop, give `None`.
+fn stored_loop_caps(
+    frame: &PlaneFrame,
+    index: &HistoricalTopologyIndex<'_>,
+    faces: &[i64],
+    offsets: &[f64],
+    sampled: &[Sampled<'_>],
+    stored: &StoredLoops,
+    resolution: super::ScopedExtrudeProfileResolution<'_>,
+) -> Result<Option<Vec<usize>>, CodecError> {
+    let tolerance = resolution.linear_tolerance;
+    if stored.named.is_empty() || stored.named.iter().any(HashSet::is_empty) {
+        return Ok(None);
+    }
+    let names = |entity: &cadmpeg_ir::design::ids::SketchEntityId| {
+        stored.named.iter().any(|ring| ring.contains(entity))
+    };
+    let mut chosen: Option<Vec<usize>> = None;
+    for offset in offsets {
+        let mut plane = std::collections::BTreeSet::new();
+        let mut on_outline = HashSet::new();
+        for &face in faces {
+            let ParallelPlane::At(origin) = parallel_plane_indexed(index, face, frame.normal)
+            else {
+                continue;
+            };
+            if (frame.height(origin) - offset).abs() > tolerance {
+                continue;
+            }
+            let Some(cap) = face_cap_reading_indexed(frame, index, face, tolerance)
+                .filter(|cap| !cap.assumed())
+            else {
+                continue;
+            };
+            let selected = sampled
+                .iter()
+                .enumerate()
+                .filter(|(_, region)| cap.contains_carriers(region.point, tolerance))
+                .map(|(index, _)| index)
+                .collect::<Vec<_>>();
+            if selected
+                .iter()
+                .any(|index| nested_regions_share_an_edge(sampled, *index))
+            {
+                continue;
+            }
+            let outline = outline_entities(sampled, &selected);
+            if !outline.iter().any(|entity| names(entity))
+                || !outline
+                    .iter()
+                    .all(|entity| names(entity) || stored.later.contains(*entity))
+            {
+                continue;
+            }
+            let agreement = outlines_agree_indexed(
+                &cap,
+                sampled,
+                &selected,
+                resolution.entities,
+                Some(resolution.profile_work),
+                tolerance,
+                resolution.ctx,
+            )?;
+            if agreement != Agreement::Exact {
+                continue;
+            }
+            plane.extend(selected);
+            on_outline.extend(outline);
+        }
+        if !stored
+            .named
+            .iter()
+            .all(|ring| ring.iter().any(|entity| on_outline.contains(entity)))
+        {
+            continue;
+        }
+        let plane = plane.into_iter().collect::<Vec<_>>();
+        if chosen.as_ref().is_some_and(|previous| *previous != plane) {
+            return Ok(None);
+        }
+        chosen = Some(plane);
+    }
+    Ok(chosen)
+}
+
+/// Whether two regions nested in `outer` have a common edge, so that their
+/// boundaries are not the holes of `outer`.
+fn nested_regions_share_an_edge(sampled: &[Sampled<'_>], outer: usize) -> bool {
+    let mut edges = HashSet::new();
+    sampled[outer]
+        .nested
+        .iter()
+        .flat_map(|nested| &sampled[*nested].region.boundary)
+        .any(|usage| {
+            let [a, b] = usage.parameter_range.endpoints();
+            !edges.insert((&usage.entity, a.min(b).to_bits(), a.max(b).to_bits()))
+        })
 }
 
 /// The material a transition leaves on one plane parallel to the sketch:

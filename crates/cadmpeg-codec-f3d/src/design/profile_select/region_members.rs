@@ -82,6 +82,36 @@ pub(super) fn absent_members(
     absent
 }
 
+/// The curves that each stored boundary loop of `profile` names, and the
+/// curves that `sketch` gained after the selection was stored.
+pub(super) fn stored_loops(
+    stream: &str,
+    profile: &DesignSketchProfileOperand,
+    sketch: &Sketch,
+    curves: &[SketchCurveIdentity],
+    entities: &[SketchEntity],
+) -> Option<super::cap_regions::StoredLoops> {
+    let owner = u32::try_from(profile.entity_id.suffix()).ok()?;
+    let selection = profile.planar_region_selection()?;
+    let named = selection
+        .regions
+        .iter()
+        .map(|ring| {
+            ring.members
+                .iter()
+                .filter_map(|member| {
+                    sketch_profile_member_entity(stream, owner, member, sketch, curves, entities)
+                        .cloned()
+                })
+                .collect()
+        })
+        .collect();
+    Some(super::cap_regions::StoredLoops {
+        named,
+        later: later_curves(stream, owner, profile, curves, sketch, entities),
+    })
+}
+
 fn resolve_with_bridge(
     stream: &str,
     profile: &DesignSketchProfileOperand,
