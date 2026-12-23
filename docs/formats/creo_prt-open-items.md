@@ -1323,7 +1323,12 @@ thickness and removed-face references stay equal. Compare the class-928
 body, feature-row attributes, placement instructions, dimension row, and
 linked source/result surfaces. Repeat with a curved wall to bind the control
 independently of planar offset reconstruction and to establish which source
-face sense belongs to the state before the shell.
+face sense belongs to the state before the shell. The smallest set is a
+rectangular block with one rounded vertical edge and a shell that removes the
+top face: one save with the wall inside and one with the wall outside. The two
+linked cylinders then have the round radius decreased or increased by the wall
+thickness. Repeat with one through hole in place of the round, where the radius
+changes in the opposite direction.
 
 **Known (removed faces).** A class-928 row can store no `geoms_affected`
 roster. The shell's feature entity table then holds class-210 links from each

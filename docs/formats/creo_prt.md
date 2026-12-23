@@ -6284,15 +6284,17 @@ that surface. A feature that stores no affected-geometry array states its
 removed face only in this entry. The entry selects the face when the table
 holds one such entry and at least one class-210 link, every link resolves to a
 preceding surface, and the named surface is the only result surface without a
-link among the producers of the named and the linked surfaces. Otherwise the selection is unread (DE-45). The `geoms_affected` identifiers take
-precedence.
+link among the producers of the named and the linked surfaces. Otherwise the
+selection is unread (DE-45). The `geoms_affected` identifiers take precedence.
 
 When every such link joins unique planar surfaces with opposite face senses,
 the carrier frame and stored face sense define each preceding outward
 normal. The signed separation along these outward normals gives the wall
 side: negative selects inside and positive selects outside. All magnitudes
 agree with the wall dimension. A missing, conflicting, or nonplanar link
-leaves direction unread.
+leaves direction unread. A shell that offsets the face of a round or a hole has
+such a nonplanar link: its removed faces and wall thickness stay read, and its
+direction is unread (DE-45).
 
 ### Flat sheet wall form
 
