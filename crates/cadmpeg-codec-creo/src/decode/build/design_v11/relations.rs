@@ -686,16 +686,18 @@ fn signed_literal(value: f64, (factor, unit): (f64, Unit)) -> Option<Node<Parame
 }
 
 /// `left` times or over `right`, as one left-to-right run.
-fn product(left: Node<ParameterRef>, op: MulOp, right: Node<ParameterRef>) -> Node<ParameterRef> {
-    match left {
-        Node::Product { first, mut rest } => {
-            rest.push((op, right));
-            Node::Product { first, rest }
-        }
-        first => Node::Product {
-            first: Box::new(first),
-            rest: vec![(op, right)],
-        },
+fn product(
+    mut left: Node<ParameterRef>,
+    op: MulOp,
+    right: Node<ParameterRef>,
+) -> Node<ParameterRef> {
+    if let Node::Product { rest, .. } = &mut left {
+        rest.push((op, right));
+        return left;
+    }
+    Node::Product {
+        first: Box::new(left),
+        rest: vec![(op, right)],
     }
 }
 
