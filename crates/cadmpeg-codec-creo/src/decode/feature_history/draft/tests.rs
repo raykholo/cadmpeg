@@ -844,6 +844,57 @@ fn datum_whose_nonvisible_plane_row_has_no_prototype_stays_unplaced() {
     assert_eq!(datum_operation(&scan, 4), Operation::DatumPlane(None));
 }
 
+/// A positional `NovisGeom` plane row whose local system follows the compound
+/// close of its two scalar slots.
+fn positional_nonvisible_plane_scan(chunk: &[u8]) -> crate::container::ContainerScan<'static> {
+    let mut payload = b"srf_array\0\xf8\x01".to_vec();
+    payload.extend_from_slice(&[7, 0x22, 4, 0x01, 0xf6, 0x00]);
+    payload.extend_from_slice(&[0x18, 0xe6, 0x18, 0xe7, 0x05, 0xe3]);
+    payload.extend_from_slice(chunk);
+    payload.extend_from_slice(&[0xe1, 0xe3]);
+    payload.extend_from_slice(b"crv_array\0\xf3\xf8\0");
+    crate::container::scan_bytes_ok(crate::test_support::build_prt(
+        "c",
+        &[("ND:0:NovisGeom:0", payload)],
+    ))
+}
+
+#[test]
+fn datum_places_its_owned_nonvisible_plane_from_the_positional_local_system() {
+    let scan = positional_nonvisible_plane_scan(&[
+        0x0f, 0x18, 0xe5, 0x10, 0x18, 0xe5, 0x10, 0x18, 0xe4, 0x48, 0x2e, 0x00,
+    ]);
+    assert_eq!(
+        datum_operation(&scan, 4),
+        Operation::DatumPlane(PlaneFrame::new(
+            Point3::new(0.0, 0.0, -15.0),
+            Vector3::new(0.0, 0.0, -1.0),
+            Vector3::new(1.0, 0.0, 0.0),
+        ))
+    );
+}
+
+#[test]
+fn datum_places_a_positional_local_system_with_a_counted_zero_tail() {
+    let scan = positional_nonvisible_plane_scan(&[
+        0x18, 0xe4, 0x0f, 0x18, 0x0f, 0x18, 0x10, 0x18, 0xe7, 0x04,
+    ]);
+    assert_eq!(
+        datum_operation(&scan, 4),
+        Operation::DatumPlane(PlaneFrame::new(
+            Point3::new(0.0, 0.0, 0.0),
+            Vector3::new(1.0, 0.0, 0.0),
+            Vector3::new(0.0, 0.0, -1.0),
+        ))
+    );
+}
+
+#[test]
+fn datum_with_an_unread_positional_local_system_stays_unplaced() {
+    let scan = positional_nonvisible_plane_scan(&[0x0f, 0x18]);
+    assert_eq!(datum_operation(&scan, 4), Operation::DatumPlane(None));
+}
+
 #[test]
 fn datum_whose_counted_surface_frame_is_incomplete_stays_unplaced() {
     let mut payload = b"srf_array\0\xf8\x02".to_vec();
