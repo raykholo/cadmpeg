@@ -44,16 +44,21 @@ pub(in crate::history::input_states) fn prism(outline: &[[f64; 2]]) -> AsmHistor
         faces.push((end..end + id(count)).collect());
         surfaces.push((points[first], Vector3::new(0.0, y, 0.0)));
     }
-    let coedges = faces.iter().enumerate().flat_map(|(face, own)| {
-        own.iter().map(move |edge| AsmHistoricalCoedge {
-            coedge: 0,
+    edges.sort_by_key(|edge| edge.edge);
+    let uses = faces
+        .iter()
+        .enumerate()
+        .flat_map(|(face, own)| own.iter().map(move |edge| (face, *edge)));
+    let coedges = uses
+        .enumerate()
+        .map(|(coedge, (face, edge))| AsmHistoricalCoedge {
+            coedge: id(coedge),
             owner_loop: id(face),
-            edge: *edge,
+            edge,
             next: 0,
             previous: 0,
             radial_next: 0,
-        })
-    });
+        });
     let relation = |owner_ref, member_refs| AsmHistoricalRelation {
         owner_ref,
         member_refs,
@@ -431,7 +436,7 @@ fn turned(
         for edge in *edges {
             let owner_loop = id(coedges.len());
             coedges.push(AsmHistoricalCoedge {
-                coedge: 0,
+                coedge: owner_loop,
                 owner_loop,
                 edge: *edge,
                 next: 0,
