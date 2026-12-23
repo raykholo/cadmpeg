@@ -1404,6 +1404,34 @@ the profile normal `A` (§5.1).
 
 All values are in profile coordinates, metres and radians.
 
+A counted object list has a 12-byte header: the `u32` `0x80000010`, the `u32`
+entry count `n`, and the `u32` `0x80000000`. `n` entries of 20 bytes follow
+it. An entry is a `u32` object identifier and a 16-byte class identifier.
+
+A pattern group can store the function `JMSmartPatternFunction` in its own
+object. The name follows its `u32` byte count, which includes the zero byte.
+The offset of the name in the object is not fixed. The group stores
+these fields after the end of the name:
+
+| Bytes after the name | Field |
+| ---: | --- |
+| 68 | `u32` identifier of the `CLSID_JProfile` object |
+| 116 | counted object list of the seed features |
+
+The profile has one `CLSID_JPattern2d` member with the parameters above. The
+first count includes the seed. The decoder states all occurrences, because the
+group fields after the seed list are not read, and charges
+`feature.pattern-occurrences-assumed`. The group also stores occurrence counts,
+seeds and copy lists as §8.3 states.
+
+A group with the function `JMUserDefinedPatternFunction` stores the counted
+object list of its member features 32 bytes after the end of its function name.
+A seed entry that names such a group stands for its members in list order. When
+the navigator lists the group but not each of its members, the entry stands for
+the group. Each of these entries charges `feature.pattern-seed-group-assumed`. A
+feature that several entries give is one seed. A list that stores one identifier
+twice leaves the pattern unresolved.
+
 ### 8.2 Mirror features
 
 A mirror is a `CLSID_JMGroup` entry of the navigator whose group object
@@ -1416,27 +1444,57 @@ stores:
 | 106 + 4·`c` | `u32` identifier of the copy list |
 | 325 + 4·`c` | `u32` identifier of the mirror plane |
 
+A mirror adds one occurrence to its seeds, so these lists are the lists of
+§8.3 with two occurrences.
+
+A mirror group can store the function name `JMMirrorCopyFunction` in its own
+object, in the form of §8.1. It then stores what the user selected:
+
+| Bytes after the name | Field |
+| ---: | --- |
+| 88 | counted object list (§8.1) of the picked features |
+
+A picked feature that is also a seed selects that feature. A picked group that
+is not a seed selects copies that the group made.
+
 A fast-mirror group stores its `JMFastMirrorFunction` part identifier at
 object offset 106 and its seed feature identifier at offset 337. The part
 stores the `ReferencePlaneObject` identifier 68 bytes after the end of its
 function name, including its zero byte. The reader assumes these operands
 state one mirror of the seed and reports `feature.mirror-layout-assumed`.
-An unread seed or plane slot leaves the group unresolved.
+An unread plane slot leaves the group unresolved.
 
-The copy list is a `CLSID_JMGroup` object that the navigator does not list. It
-names `c` `CLSID_JMPart` objects, one for each seed. Each part is the copy of
-one seed that the mirror made, has the function of that seed, and is not in
-the navigator. The offsets of the copy identifiers are not fixed. The reader
-takes each `u32` of the object that names an unlisted `CLSID_JMPart` as a copy
-identifier. When the number of different copies is not `c`, the copy list does
-not read.
+A group whose slot at offset 337 names no listed feature can carry the
+seeds in its mirror part. The
+mirror part stores a counted object list (§8.1) of its seeds 88 bytes after
+the end of its function name. The reader uses this list under the same
+assumption. When neither the slot nor the list gives a seed, the group stays
+unresolved. A user-defined pattern group in the seed array of a mirror group or in
+the seed list of a mirror part is read as in §8.1.
 
-A seed must name a listed feature or a copy that an earlier listed mirror made.
-A copy stands for the mirror that made it, because the navigator lists no
-feature for the copy. All copies of one mirror give one seed. When only some
-copies of a mirror are seeds, the later mirror stays unresolved. Any other seed
-outside the feature list leaves the mirror unresolved, and the loss names the
-class of the seed. Links to several parts do not establish which part result
+A seed names a listed feature, or a copy that an earlier listed mirror or smart
+pattern made (§8.3). A copy stands for the group that made it, because the
+navigator lists no feature for the copy. When all copies of one group are seeds,
+they give that group as one seed.
+
+When a seed is an unlisted `CLSID_JMPart` and the seeds do not read as above,
+the reader takes the picked features as the seeds under these conditions:
+
+- each picked feature is a readable feature that the navigator lists before the
+  mirror;
+- the picked features include each listed seed;
+- each other picked feature is a group, there is at least one, and there are no
+  more of them than copied seeds;
+- no copy list gives a copied seed to a group that is not picked, or to two
+  groups.
+
+`feature.pattern-seed-assumed` states this reading. It names the occurrence that
+holds each copied seed, or states that the source of the seed does not read. The
+statement can repeat more copies than the seeds name. When a condition fails,
+the mirror stays unresolved. A seed that is the `JMFastPatternFunction` part of
+a fast pattern is no copy and leaves the mirror unresolved. Any other seed
+outside the feature list also leaves the mirror unresolved, and the loss names
+the class of the seed. Links to several parts do not establish which part result
 the mirror uses.
 
 The mirror plane is a `ReferencePlaneObject`, the plane about which the seed
@@ -1464,7 +1522,40 @@ outside the object, or a selector object with no finite value, keeps the
 datum and adds `feature.plane-unread` that names each unread slot. Mirrors use
 the same placement reader.
 
-### 8.3 Results of a group
+### 8.3 Occurrences, copy lists and results of a group
+
+A group that stores `JMSmartPatternFunction` or `JMMirrorCopyFunction` in its
+own object starts with its occurrences:
+
+| Offset | Field |
+| ---: | --- |
+| 40 | `u32` first occurrence count |
+| 44 | `u32` second occurrence count |
+| 48 | `n` occurrence records of 20 bytes |
+
+The number of records `n` is the product of the two counts and includes the
+seed occurrence, which is the first record. A mirror has two. A record is a
+`u32` flag, which is `0` in the first record, and one counted label: the `u32`
+`1`, the `u32` `8` and 8 bytes of text.
+
+The seed list and the copy-list identifiers follow the records. Each record
+after the second moves them by 20 bytes. With `c` seeds and `s` = 20·(`n` − 2):
+
+| Offset | Field |
+| ---: | --- |
+| 92 + `s` | `u32` seed count `c` |
+| 96 + `s` | `c` `u32` seed identifiers |
+| 101 + 4·`c` + `s` | `u32` copy-list count, at most `n` − 1 |
+| 106 + 4·`c` + `s` | `u32` copy-list identifiers, 13 bytes apart |
+
+The group has one copy list for each occurrence that it adds. A copy list is a
+`CLSID_JMGroup` object that the navigator does not list. It names `c`
+`CLSID_JMPart` objects, one for each seed. Each part is the copy of one seed,
+has the function of that seed, and is not in the navigator. The offsets of the
+copy identifiers are not fixed. The reader takes each `u32` of the object that
+names an unlisted `CLSID_JMPart` as a copy identifier. When the number of
+different copies is not `c`, the copy list does not read. The reader takes the
+one copy list of a mirror at `n` = 2.
 
 A mirror group (§8.2) stores its function name in its own object. With `c`
 seeds, it stores after them:
@@ -1474,9 +1565,9 @@ seeds, it stores after them:
 | 232 + 4·`c` | `u32` `21`, the byte count of the function name with its zero byte |
 | 236 + 4·`c` | the function name `JMMirrorCopyFunction` |
 
-A pattern group (§8.1) and a fast-mirror group (§8.2) do not store this name.
-They store other fields at these offsets and at offset 92, so the decoder reads
-no copy list from them.
+A user-defined pattern group (§8.1) and a fast-mirror group (§8.2) do not store
+this name. They store other fields at these offsets and at offset 92, so the
+decoder reads no copy list from them.
 
 The copy list of a mirror (§8.2) is not in a navigator section. Each copy is
 a result of the mirror. Its predecessor slot (§4.2) names the last seed or

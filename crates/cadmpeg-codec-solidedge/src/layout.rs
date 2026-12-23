@@ -437,6 +437,32 @@ pub(crate) mod pattern_group {
     pub(crate) const SEED: usize = 337;
 }
 
+/// Byte offsets for the `smart_pattern_slots` record.
+///
+/// Spec §8.1. Record length 120 B.
+///
+/// ```text
+/// Offsets start after the function name, including its zero byte.
+/// ```
+pub(crate) mod smart_pattern_slots {
+    /// Offset of `profile` (`u32`, little-endian). Spec §8.1.
+    pub(crate) const PROFILE: usize = 68;
+    /// Offset of `seeds` (`u32`, little-endian). Spec §8.1.
+    pub(crate) const SEEDS: usize = 116;
+}
+
+/// Byte offsets for the `user_pattern_slots` record.
+///
+/// Spec §8.1. Record length 36 B.
+///
+/// ```text
+/// Offsets start after the function name, including its zero byte.
+/// ```
+pub(crate) mod user_pattern_slots {
+    /// Offset of `members` (`u32`, little-endian). Spec §8.1.
+    pub(crate) const MEMBERS: usize = 32;
+}
+
 /// Byte offsets for the `mirror_group` record.
 ///
 /// Spec §8.2. Record length 329 B.
@@ -445,6 +471,28 @@ pub(crate) mod mirror_group {
     pub(crate) const SEED_COUNT: usize = 92;
     /// Offset of `first_seed` (`u32`, little-endian). Spec §8.2.
     pub(crate) const FIRST_SEED: usize = 96;
+}
+
+/// Byte offsets for the `group_occurrences` record.
+///
+/// Spec §8.3. Record length 52 B.
+pub(crate) mod group_occurrences {
+    /// Offset of `first_count` (`u32`, little-endian). Spec §8.3.
+    pub(crate) const FIRST_COUNT: usize = 40;
+    /// Offset of `second_count` (`u32`, little-endian). Spec §8.3.
+    pub(crate) const SECOND_COUNT: usize = 44;
+}
+
+/// Byte offsets for the `group_mirror_slots` record.
+///
+/// Spec §8.2. Record length 92 B.
+///
+/// ```text
+/// Offsets start after the function name, including its zero byte.
+/// ```
+pub(crate) mod group_mirror_slots {
+    /// Offset of `tag` (`u32`, little-endian). Spec §8.2.
+    pub(crate) const TAG: usize = 88;
 }
 
 /// Byte offsets for the `reference_plane` record.
@@ -1375,7 +1423,7 @@ pub(crate) mod part_reference {
 
 /// Byte offsets for the `fast_mirror_slots` record.
 ///
-/// Spec §8.2. Record length 72 B.
+/// Spec §8.2. Record length 92 B.
 ///
 /// ```text
 /// Offsets start after the function name, including its zero byte.
@@ -1383,6 +1431,8 @@ pub(crate) mod part_reference {
 pub(crate) mod fast_mirror_slots {
     /// Offset of `plane` (`u32`, little-endian). Spec §8.2.
     pub(crate) const PLANE: usize = 68;
+    /// Offset of `seeds` (`u32`, little-endian). Spec §8.2.
+    pub(crate) const SEEDS: usize = 88;
 }
 
 /// Byte offsets for the `construction_extrude_slots` record.

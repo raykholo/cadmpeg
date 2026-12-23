@@ -32,16 +32,14 @@ use cadmpeg_ir::scalar::Length;
 use cadmpeg_ir::topology::Unstated;
 use std::collections::BTreeMap;
 
+/// The function name of a surface offset, with its zero byte.
+const OFFSET_FUNCTION: &[u8] = b"JMOffsetSurfaceAssocFunc\0";
 /// The function of an extruded construction surface.
 pub(crate) const EXTRUDE_FUNCTION: &str = "JMExtrudedSurfaceAssocFunc";
 /// The function of the curve where the faces of two features meet.
 pub(crate) const INTERSECTION_FUNCTION: &str = "JMIntersectionCurveAssocFunc";
 /// The counted name of a proxy that selects each face of one feature.
 const ALL_FACES_NAME: &[u8] = b"JMGetAllFacesOfFeature\0";
-
-fn function_end(bytes: &[u8]) -> Option<usize> {
-    counted_name_end(bytes, b"JMOffsetSurfaceAssocFunc\0")
-}
 
 fn read_offset(
     cluster: &Cluster<'_>,
@@ -300,7 +298,7 @@ pub(crate) fn project(
         let Some(object) = cluster.object(entry.object) else {
             continue;
         };
-        let Some(end) = function_end(object.bytes) else {
+        let Some(end) = counted_name_end(object.bytes, OFFSET_FUNCTION) else {
             continue;
         };
         let Some(feature) = ir
@@ -438,11 +436,11 @@ mod tests {
         let name = b"JMOffsetSurfaceAssocFunc\0";
         let mut bytes = 25_u32.to_le_bytes().to_vec();
         bytes.extend_from_slice(name);
-        assert_eq!(function_end(&bytes), Some(bytes.len()));
+        assert_eq!(counted_name_end(&bytes, OFFSET_FUNCTION), Some(bytes.len()));
         bytes[0] = 0;
-        assert_eq!(function_end(&bytes), None);
+        assert_eq!(counted_name_end(&bytes, OFFSET_FUNCTION), None);
         bytes[0] = 25;
         bytes.extend_from_within(..);
-        assert_eq!(function_end(&bytes), None);
+        assert_eq!(counted_name_end(&bytes, OFFSET_FUNCTION), None);
     }
 }

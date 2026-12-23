@@ -550,6 +550,42 @@ Unstated regions:
 - `0..106` (106 B): §8.1 states no field before the fast-pattern part identifier.
 - `110..337` (227 B): §8.1 states no field between the fast-pattern part identifier and the seed.
 
+## `smart_pattern_slots`
+
+Spec §8.1 · layout: byte offsets · size: 120 B
+
+Offsets start after the function name, including its zero byte.
+
+Parsed by:
+- `crates/cadmpeg-codec-solidedge/src/patterns.rs`
+
+| Offset | Size | Field | Type | Endian | Src | Meaning |
+| -----: | ---: | ----- | ---- | ------ | --- | ------- |
+| 68 | 4 | `profile` | `u32` | little | spec | \| 68 \| `u32` identifier of the `CLSID_JProfile` object \| |
+| 116 | 4 | `seeds` | `u32` | little | spec | \| 116 \| counted object list of the seed features \| |
+
+Unstated regions:
+
+- `0..68` (68 B): Other feature fields.
+- `72..116` (44 B): Other feature fields.
+
+## `user_pattern_slots`
+
+Spec §8.1 · layout: byte offsets · size: 36 B
+
+Offsets start after the function name, including its zero byte.
+
+Parsed by:
+- `crates/cadmpeg-codec-solidedge/src/patterns.rs`
+
+| Offset | Size | Field | Type | Endian | Src | Meaning |
+| -----: | ---: | ----- | ---- | ------ | --- | ------- |
+| 32 | 4 | `members` | `u32` | little | spec | object list of its member features 32 bytes after the end of its function name. |
+
+Unstated regions:
+
+- `0..32` (32 B): Other feature fields.
+
 ## `mirror_group`
 
 Spec §8.2 · layout: byte offsets · size: 329 B
@@ -566,6 +602,40 @@ Unstated regions:
 
 - `0..92` (92 B): §8.2 states no field before the seed count.
 - `100..329` (229 B): Offsets after the seed list move with the seed count c. §8.2 states the copy list identifier at 106 + 4·c and the mirror plane identifier at 325 + 4·c. §8.3 states the function name length at 232 + 4·c.
+
+## `group_occurrences`
+
+Spec §8.3 · layout: byte offsets · size: 52 B
+
+Parsed by:
+- `crates/cadmpeg-codec-solidedge/src/patterns/group_operands.rs`
+
+| Offset | Size | Field | Type | Endian | Src | Meaning |
+| -----: | ---: | ----- | ---- | ------ | --- | ------- |
+| 40 | 4 | `first_count` | `u32` | little | spec | \| 40 \| `u32` first occurrence count \| |
+| 44 | 4 | `second_count` | `u32` | little | spec | \| 44 \| `u32` second occurrence count \| |
+
+Unstated regions:
+
+- `0..40` (40 B): §8.3 states no field before the occurrence counts.
+- `48..52` (4 B): The start of the first occurrence record.
+
+## `group_mirror_slots`
+
+Spec §8.2 · layout: byte offsets · size: 92 B
+
+Offsets start after the function name, including its zero byte.
+
+Parsed by:
+- `crates/cadmpeg-codec-solidedge/src/patterns.rs`
+
+| Offset | Size | Field | Type | Endian | Src | Meaning |
+| -----: | ---: | ----- | ---- | ------ | --- | ------- |
+| 88 | 4 | `tag` | `u32` | little | spec | \| 88 \| counted object list (§8.1) of the picked features \| |
+
+Unstated regions:
+
+- `0..88` (88 B): Other feature fields.
 
 ## `reference_plane`
 
@@ -1763,7 +1833,7 @@ Unstated regions:
 
 ## `fast_mirror_slots`
 
-Spec §8.2 · layout: byte offsets · size: 72 B
+Spec §8.2 · layout: byte offsets · size: 92 B
 
 Offsets start after the function name, including its zero byte.
 
@@ -1773,10 +1843,12 @@ Parsed by:
 | Offset | Size | Field | Type | Endian | Src | Meaning |
 | -----: | ---: | ----- | ---- | ------ | --- | ------- |
 | 68 | 4 | `plane` | `u32` | little | spec | stores the `ReferencePlaneObject` identifier 68 bytes after the end of its |
+| 88 | 4 | `seeds` | `u32` | little | spec | mirror part stores a counted object list (§8.1) of its seeds 88 bytes after |
 
 Unstated regions:
 
 - `0..68` (68 B): Other function slots are not read.
+- `72..88` (16 B): Other function slots are not read.
 
 ## `construction_extrude_slots`
 

@@ -15,8 +15,9 @@ use cadmpeg_ir::design::selection::{PickTarget, Picks};
 
 use crate::features::feature_id;
 use crate::test_support::{
-    mirror_document, mirror_document_listing, mirror_of_mirror_document, pattern_document,
-    Member2d, MirrorSpec, PatternSpec, ProfileFrame, FIRST_COPY, SECOND_MIRROR,
+    copied_seed_document, mirror_document, mirror_document_listing, mirror_of_mirror_document,
+    pattern_document, CopiedSeedSpec, CopySource, Member2d, MirrorSpec, PatternSpec, ProfileFrame,
+    FIRST_COPY, SECOND_MIRROR, SOURCES,
 };
 use crate::SolidEdgeCodec;
 
@@ -410,6 +411,7 @@ fn fast_mirror_reads_the_group_seed_and_function_plane() {
         &cluster.object(1).unwrap(),
         &part,
         end,
+        &mut Vec::new(),
     )
     .unwrap();
     let FeatureOperation::Pattern(pattern) = operation else {
@@ -555,6 +557,127 @@ fn an_unlisted_seed_is_refused_with_its_class() {
     assert!(super::seed_of(&cluster, &types, &listed, 9, 3).is_err());
 }
 
+/// The features that the seeds of the group name, in stored order.
+fn seed_features(result: &DecodeResult) -> Vec<cadmpeg_ir::design::ids::FeatureId> {
+    let PatternSeeds::Features { features, .. } = &pattern(result).seeds else {
+        panic!("expected feature seeds");
+    };
+    let Picks::Named(picks) = &features.picks else {
+        panic!("expected named seeds");
+    };
+    picks
+        .as_slice()
+        .iter()
+        .map(|pick| match &pick.target {
+            PickTarget::FeatureResult(id) => id.clone(),
+            other => panic!("expected a feature result, found {other:?}"),
+        })
+        .collect()
+}
+
+/// The code of a user-defined pattern group that is read as a seed.
+const SEED_GROUP: &str = "feature.pattern-seed-group-assumed";
+
+fn count_of(result: &DecodeResult, code: &str) -> usize {
+    codes(result).iter().filter(|found| *found == code).count()
+}
+
+fn smart_circular(seeds: &[u32]) -> DecodeResult {
+    decode(crate::test_support::smart_pattern_document(
+        &PatternSpec {
+            frame: &XY,
+            seed: 0,
+            kind: 2,
+            counts: [3, 1],
+            steps: [FRAC_PI_3, 0.0],
+            geometry: &[Member2d::Arc([0.01, 0.02, 0.01, 0.0, TAU])],
+            guid: true,
+        },
+        seeds,
+    ))
+}
+
+#[test]
+fn a_smart_pattern_reads_its_seed_list_and_its_profile() {
+    for seeds in [&[10][..], &[10, 13][..]] {
+        let result = smart_circular(seeds);
+        let expected: Vec<_> = seeds.iter().map(|id| feature_id(*id)).collect();
+        assert_eq!(seed_features(&result), expected);
+        let PatternLayout::Circular(layout) = &pattern(&result).layout else {
+            panic!("expected a circular pattern");
+        };
+        let Spacing::Pitch {
+            count: Some(Dimension::Literal(count)),
+            pitch: Some(Dimension::Literal(step)),
+        } = &layout.angular.spacing
+        else {
+            panic!("expected a literal pitch");
+        };
+        assert_eq!(*count, 3);
+        assert!(near(step.get(), FRAC_PI_3));
+        let axis = layout.axis.resolved.as_ref().unwrap();
+        assert!(near(axis.origin.get().x, 10.0) && near(axis.origin.get().y, 20.0));
+        assert!(!codes(&result).contains(&"feature.pattern-unread".to_owned()));
+        assert_eq!(count_of(&result, "feature.pattern-occurrences-assumed"), 1);
+        assert_eq!(count_of(&result, SEED_GROUP), 0);
+        let mut ir = result.ir().clone();
+        ir.source = None;
+        assert!(cadmpeg_ir::validate::validate_neutral(&ir).unwrap().is_ok());
+    }
+}
+
+#[test]
+fn a_smart_pattern_without_readable_seeds_stays_unresolved() {
+    for seeds in [&[][..], &[999][..], &[10, 10][..], &[10, 999][..]] {
+        let result = smart_circular(seeds);
+        assert!(unresolved(&result), "{seeds:?}");
+        assert_eq!(count_of(&result, "feature.pattern-occurrences-assumed"), 0);
+        assert!(codes(&result).contains(&"feature.pattern-unread".to_owned()));
+    }
+}
+
+#[test]
+fn a_fast_mirror_reads_the_members_of_a_listed_user_defined_pattern() {
+    let result = decode(crate::test_support::listed_fast_mirror_document(&[10, 13]));
+    assert_eq!(seed_features(&result), [feature_id(10), feature_id(13)]);
+    assert!(matches!(pattern(&result).layout, PatternLayout::Mirror(_)));
+    assert!(codes(&result).contains(&"feature.mirror-layout-assumed".to_owned()));
+    assert_eq!(count_of(&result, SEED_GROUP), 1);
+}
+
+#[test]
+fn a_fast_mirror_with_an_unlisted_member_stays_unresolved() {
+    let result = decode(crate::test_support::listed_fast_mirror_document(&[10, 999]));
+    assert!(unresolved(&result));
+    assert!(result
+        .report()
+        .losses
+        .iter()
+        .any(|loss| loss.message.contains("function seed list")));
+    assert_eq!(count_of(&result, SEED_GROUP), 0);
+}
+
+#[test]
+fn a_listed_user_defined_pattern_with_an_unlisted_member_is_the_seed_itself() {
+    use crate::test_support::{mirror_of_user_pattern_document, USER_GROUP};
+
+    let result = decode(mirror_of_user_pattern_document(&[USER_GROUP], &[10, 999]));
+    assert_eq!(seed_features(&result), [feature_id(USER_GROUP)]);
+    assert_eq!(count_of(&result, SEED_GROUP), 1);
+    assert!(matches!(pattern(&result).layout, PatternLayout::Mirror(_)));
+}
+
+#[test]
+fn a_seed_that_is_also_a_member_of_a_seed_group_is_one_seed() {
+    use crate::test_support::{mirror_of_user_pattern_document, USER_GROUP};
+
+    for seeds in [[10, USER_GROUP], [USER_GROUP, 10]] {
+        let result = decode(mirror_of_user_pattern_document(&seeds, &[10, 13]));
+        assert_eq!(seed_features(&result), [feature_id(10), feature_id(13)]);
+        assert_eq!(count_of(&result, SEED_GROUP), 1);
+    }
+}
+
 /// The features that the second mirror of a two-mirror document repeats, or
 /// `None` when that mirror stays unresolved.
 fn second_mirror_seeds(result: &DecodeResult) -> Option<Vec<PickTarget>> {
@@ -644,4 +767,158 @@ fn a_copy_of_a_later_mirror_or_of_another_list_class_is_unread() {
         ));
         assert_eq!(second_mirror_seeds(&result), None);
     }
+}
+
+/// The message of the loss `code` that names the mirror group, object 11.
+fn group_loss(result: &DecodeResult, code: &str) -> Option<String> {
+    result
+        .report()
+        .losses
+        .iter()
+        .find(|loss| loss.code.local_code() == code && loss.message.contains("object 0xb"))
+        .map(|loss| loss.message.clone())
+}
+
+const SEED_ASSUMED: &str = "feature.pattern-seed-assumed";
+
+fn copied_seed(seeds: &[u32], picks: &[u32], sources: &[CopySource<'_>]) -> DecodeResult {
+    decode(copied_seed_document(&CopiedSeedSpec {
+        seeds,
+        picks,
+        sources,
+        copy_function: "JMProtrusionFunction",
+    }))
+}
+
+/// The copy lists of a smart pattern of one seed with `added` occurrences: the
+/// copy of occurrence `k` is the part `FIRST_COPY` + `k`.
+fn one_seed_copies(added: u32) -> Vec<Vec<u32>> {
+    (0..added).map(|index| vec![FIRST_COPY + index]).collect()
+}
+
+#[test]
+fn a_mirror_of_every_copy_of_a_smart_pattern_repeats_the_pattern() {
+    let [source, _] = SOURCES;
+    for grid in [[2, 1], [3, 1], [3, 4]] {
+        let copies = one_seed_copies(grid[0] * grid[1] - 1);
+        let lists: Vec<_> = copies.iter().map(Vec::as_slice).collect();
+        let mut seeds: Vec<_> = copies.concat();
+        seeds.push(10);
+        let result = copied_seed(
+            &seeds,
+            &[source, 10],
+            &[CopySource {
+                grid,
+                seeds: 1,
+                copies: &lists,
+            }],
+        );
+        assert_eq!(
+            seed_features(&result),
+            [feature_id(source), feature_id(10)],
+            "{grid:?}"
+        );
+        assert!(matches!(pattern(&result).layout, PatternLayout::Mirror(_)));
+        assert_eq!(group_loss(&result, SEED_ASSUMED), None);
+    }
+}
+
+#[test]
+fn a_mirror_of_one_copy_of_a_smart_pattern_repeats_its_picked_features() {
+    let [source, _] = SOURCES;
+    for (grid, position) in [([3, 1], 2), ([3, 4], 11)] {
+        let copies = one_seed_copies(grid[0] * grid[1] - 1);
+        let lists: Vec<_> = copies.iter().map(Vec::as_slice).collect();
+        let result = copied_seed(
+            &[FIRST_COPY + position - 1],
+            &[source],
+            &[CopySource {
+                grid,
+                seeds: 1,
+                copies: &lists,
+            }],
+        );
+        assert_eq!(seed_features(&result), [feature_id(source)]);
+        let note = group_loss(&result, SEED_ASSUMED).unwrap();
+        assert!(
+            note.contains(&format!("copy {position} of the group 0xe")),
+            "{note}"
+        );
+    }
+}
+
+#[test]
+fn a_mirror_of_one_part_of_a_copy_list_repeats_its_picked_features() {
+    let [source, _] = SOURCES;
+    let parts = [FIRST_COPY, FIRST_COPY + 1];
+    // A source of one seed does not read a list of two parts.
+    for (stored, expected) in [(2, "copy 1 of the group 0xe"), (1, "does not read")] {
+        let result = copied_seed(
+            &[FIRST_COPY],
+            &[source],
+            &[CopySource {
+                grid: [2, 1],
+                seeds: stored,
+                copies: &[&parts],
+            }],
+        );
+        assert_eq!(seed_features(&result), [feature_id(source)]);
+        let note = group_loss(&result, SEED_ASSUMED).unwrap();
+        assert!(note.contains(expected), "{note}");
+    }
+}
+
+/// A smart pattern of one seed and three occurrences with the copy lists
+/// `copies`.
+fn made<'a>(copies: &'a [&'a [u32]]) -> CopySource<'a> {
+    CopySource {
+        grid: [3, 1],
+        seeds: 1,
+        copies,
+    }
+}
+
+#[test]
+fn a_mirror_of_a_copy_without_one_source_stays_unresolved() {
+    let [source, other] = SOURCES;
+    // Only the first of the two copies is a seed, so the group is not.
+    let copy: &[&[u32]] = &[&[FIRST_COPY], &[FIRST_COPY + 1]];
+    let none: &[&[u32]] = &[];
+    for (seeds, picks, sources) in [
+        // Two picked groups for one copy.
+        (
+            &[FIRST_COPY][..],
+            &[source, other][..],
+            [made(copy), made(none)],
+        ),
+        // The picks name no group.
+        (&[FIRST_COPY], &[10], [made(copy), made(none)]),
+        (&[10, FIRST_COPY], &[10], [made(copy), made(none)]),
+        (&[FIRST_COPY], &[], [made(copy), made(none)]),
+        // The picks leave out a listed seed.
+        (&[10, FIRST_COPY], &[other], [made(none), made(none)]),
+        // The copy lists and the picks name different groups.
+        (&[FIRST_COPY], &[source], [made(none), made(copy)]),
+        // Two groups made the copy.
+        (&[FIRST_COPY], &[source], [made(copy), made(copy)]),
+    ] {
+        let result = copied_seed(seeds, picks, &sources);
+        assert!(
+            group_loss(&result, "feature.pattern-unread").is_some(),
+            "{seeds:?} {picks:?}"
+        );
+        assert_eq!(group_loss(&result, SEED_ASSUMED), None);
+    }
+}
+
+#[test]
+fn a_mirror_of_a_fast_pattern_function_part_stays_unresolved() {
+    let result = decode(copied_seed_document(&CopiedSeedSpec {
+        seeds: &[FIRST_COPY],
+        picks: &[SOURCES[0]],
+        sources: &[made(&[])],
+        copy_function: "JMFastPatternFunction",
+    }));
+    let reason = group_loss(&result, "feature.pattern-unread").unwrap();
+    assert!(reason.contains("fast pattern"), "{reason}");
 }
