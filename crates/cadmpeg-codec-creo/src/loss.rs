@@ -1091,6 +1091,7 @@ mod tests {
                 "feature.section-owner-inferred",
                 "feature.section-plane-inferred",
                 "feature.sweep-section-frame-inferred",
+                "feature.sweep-solid-inferred",
                 "feature.hole-direction-assumed",
                 "feature.shell-direction-inferred",
                 "feature.hole-depth-computed",
