@@ -504,3 +504,15 @@ Need: Extrude texts that hold characters with counters, separate dots, nested ou
 Conflict: A font that draws an outline inside a counter, such as a dotted zero, gives a face that the filtered query excludes and a whole-text profile includes.
 
 Note: The decoder selects the whole text when the region ids count the outer outlines of its characters (`onshape.md`, sketch-region queries), and charges `sketch.region-text-outlines-assumed`.
+
+## ONSHAPE-064 — Face query that names a later feature
+
+Question: Why can the query of a sketch face name an operation of a feature that comes after the sketch, and which face does Onshape keep for it?
+
+Known: Such a query is a disambiguated face query. The state before the sketch holds the stored deterministic id of the face, and the stored sketch attachment lies on that face.
+
+Need: Make a sketch on a face, then split or sweep that face with a feature before the sketch and drag the feature after the sketch. Save, and compare the stored query, the deterministic id and the sketch plane.
+
+Conflict: A query that Onshape resolves to another face moves the sketch.
+
+Note: The decoder keeps the stored face id and the rollback producer and charges `history.producer-assumed`.

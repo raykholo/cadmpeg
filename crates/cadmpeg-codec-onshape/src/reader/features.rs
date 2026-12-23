@@ -784,6 +784,7 @@ pub(super) fn validate_dependencies(
     let source_feature = source;
     let mut superseded = 0usize;
     let mut stored_sketch_plane = false;
+    let mut later_names = false;
     let mut dependencies =
         std::collections::BTreeMap::<String, std::collections::BTreeMap<String, String>>::new();
     let mut identities = super::design::DependencyIdentities::default();
@@ -1074,6 +1075,23 @@ pub(super) fn validate_dependencies(
                 if leaf_ids.is_empty() {
                     return Err("feature dependency selection is empty".into());
                 }
+                // A later feature made nothing that this sketch selects. Where the query of
+                // its face names only later features, the stored face id and the stored
+                // sketch plane, which the sketch mapping checks against that face, decide.
+                if matches!((operation, key), (Operation::Sketch, "sketchPlane"))
+                    && !explicit.is_empty()
+                    && explicit.iter().all(|named| {
+                        inputs
+                            .feature_record(named)
+                            .is_some_and(|(at, _)| at > ordinal)
+                    })
+                    && inputs
+                        .sketch_plane(text(source_feature, "featureId")?)?
+                        .is_some()
+                {
+                    explicit.clear();
+                    later_names = true;
+                }
                 let face_axis = matches!((operation, key), (Operation::Revolve, "axis"));
                 for selected in leaf_ids {
                     let producer = match inputs.producer(ordinal, selected, kind) {
@@ -1174,6 +1192,13 @@ pub(super) fn validate_dependencies(
             name,
             crate::loss::OnshapeLossCode::SketchFaceProducerUnresolved,
             "the sketch face's producing feature is not resolved; kept the stored sketch plane; placement does not follow edits of that face",
+        );
+    }
+    if later_names {
+        report.push_coded(
+            name,
+            crate::loss::OnshapeLossCode::ProducerAssumed,
+            "the sketch face query names only later features; kept the stored face id and the earlier feature that the rollback states prove produced it",
         );
     }
     if body_faces {

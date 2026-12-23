@@ -1377,3 +1377,24 @@ fn tied_loops_with_an_arc_refuse_two_faces_another_curve_kind_and_a_crossing() {
     let crossed = tied_outline(&crossing).unwrap_err();
     assert!(crossed.contains("intersect"), "{crossed}");
 }
+
+#[test]
+fn a_tangent_line_is_judged_at_the_roundoff_of_its_coordinates() {
+    let round = circle("round", [500.0, 700.0], 0.25);
+    let tangent = |height: f64| {
+        edge(
+            "tangent",
+            json!({"kind":"line","start":{"u":490.0,"v":height},"end":{"u":510.0,"v":height}}),
+        )
+    };
+    // Four units in the last place of the coordinate, about 2e-12 of the radius.
+    let point = tangent_contact(&tangent(700.25 + 4.5e-13), &round)
+        .unwrap()
+        .unwrap();
+    assert!(distance(point, [500.0, 700.25]) < 1e-9, "{point:?}");
+    for gap in [1e-9, -1e-9] {
+        assert!(tangent_contact(&tangent(700.25 + gap), &round)
+            .unwrap_err()
+            .contains("contradicts"));
+    }
+}
