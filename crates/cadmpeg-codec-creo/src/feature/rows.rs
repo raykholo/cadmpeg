@@ -1891,5 +1891,18 @@ pub(crate) fn revolution_extents(
     result
 }
 
+/// The feature form of a trajectory sweep.
+pub(crate) const TRAJECTORY_SWEEP_FORM: u32 = 4;
+
+/// The feature form that every row of the feature states.
+pub(crate) fn unanimous_form(rows: &[FeatureRow], feature_id: u32) -> Option<u32> {
+    let mut forms = rows
+        .iter()
+        .filter(|row| row.feature_id == feature_id)
+        .map(FeatureRow::feature_form);
+    let first = forms.next()??;
+    forms.all(|form| form == Some(first)).then_some(first)
+}
+
 #[cfg(test)]
 mod tests;

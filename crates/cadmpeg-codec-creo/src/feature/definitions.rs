@@ -1445,6 +1445,17 @@ pub(crate) struct DefinitionBodyPosition<'a> {
 pub(crate) struct SourcePosition(usize);
 
 impl FeatureDefinition {
+    /// The name that the `gsec_ptr` record of a labelled section states.
+    pub(crate) fn section_name(&self) -> Option<&[u8]> {
+        const NAME: &[u8] = b"\xe0\x0aname\0";
+        let end = self.body.len();
+        let section = find_bytes(&self.body, b"gsec_ptr\0", 0, end)?;
+        let start = find_bytes(&self.body, NAME, section, end)? + NAME.len();
+        let name = self.body.get(start..)?;
+        let length = name.iter().position(|&byte| byte == 0)?;
+        name.get(..length).filter(|name| !name.is_empty())
+    }
+
     pub(crate) fn body_position(
         &self,
         relative: usize,
