@@ -235,13 +235,18 @@ fn a_line_row_states_its_stored_class_with_or_without_a_carrier() {
 }
 
 #[test]
-fn an_unbounded_reference_line_is_construction() {
+fn an_unbounded_line_row_states_its_stored_class() {
     let axis = SectionGeometry::reference_line(
         cadmpeg_ir::math::Point2::new(0.0, 0.0),
         cadmpeg_ir::math::Point2::new(1.0, 0.0),
     )
     .expect("valid reference line");
-    assert!(line_row_entity(false, Some(axis)).construction);
+    for class in [false, true] {
+        assert_eq!(
+            line_row_entity(class, Some(axis.clone())).construction,
+            class
+        );
+    }
 }
 
 #[test]

@@ -4193,15 +4193,15 @@ Positional rows may insert the two-byte `c0 80` or `c1 00` wrapper before
 `type`. The wrapper does not change the following field layout. It states the
 row's construction class: a line, arc, or point row (types `2`, `3`, `5`) with
 either wrapper is construction, and a row with a plain `type` is real geometry.
-The class is independent of `ent_tab` membership, solved coordinates, and
-generated-profile membership. A compact
+The class is independent of `ent_tab` membership, solved coordinates,
+generated-profile membership, and whether the row resolves to a bounded or an
+unbounded line. A compact
 `ext_id` value of zero is an identifier; the `f6` control sentinel represents
 an absent value.
 The `c0 80` wrapper may also precede the named row's scalar `type`, with the
 same meaning. A section point is construction when at least one segment ends at
 it and every segment that ends at it is construction; otherwise its class is
-unstated. A type-`5` row that resolves to an unbounded reference line is
-construction. Segment
+unstated. Segment
 layouts outside the defined families retain the same fields and count
 toward table completeness, but do not define neutral geometry.
 `ext_id` is the neutral section-entity identity when exactly one `segtab` row

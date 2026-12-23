@@ -191,9 +191,6 @@ pub(super) fn transfer_section_entities(
                 Exactness::Derived
             },
         )?;
-        // An unbounded reference line cannot bound a profile.
-        let construction =
-            segment.construction || matches!(geometry, SectionGeometry::ReferenceLine { .. });
         let point_ids = segment.point_ids();
         let reverse = [point_ids[1], point_ids[0]];
         let endpoints = match (&geometry, segment.kind) {
@@ -217,7 +214,7 @@ pub(super) fn transfer_section_entities(
             SectionEntity {
                 id,
                 geometry,
-                construction,
+                construction: segment.construction,
                 endpoint_refs,
                 native_ref: Some(native_ref),
             },
