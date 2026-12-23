@@ -14,6 +14,7 @@ mod boundary_fill;
 pub(crate) mod chamfer_set;
 mod coil;
 mod combine;
+pub(in crate::design::decode) use combine::selection_body_node;
 mod component_constructions;
 mod contour;
 mod copy_paste_bodies;

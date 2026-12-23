@@ -25,6 +25,9 @@ pub(super) struct TailSlot {
     /// Whether the slot is the one body that the creating transition
     /// inserts, with no stored number to confirm it.
     pub(super) assumed: bool,
+    /// Whether a whole-body recipe operand names the node. Its recipe then
+    /// decides the body where it selects one.
+    pub(super) operand: bool,
     /// The feature after which the body is read. `None` reads the entering
     /// state of the consuming feature.
     pub(super) after: Option<FeatureId>,
@@ -80,14 +83,37 @@ impl<'a> TailBodies<'a> {
                     })
                     .flat_map(DesignConstructionOperandGroup::members);
                 let mut nodes = Vec::new();
+                let mut operands = Vec::new();
                 for member in members {
                     let mut named = tails.iter().filter(|tail| {
                         native_stream(&tail.tail_id) == Some(stream)
                             && tail.tail_record_index == u64::from(member.value)
                     });
                     if let (Some(tail), None) = (named.next(), named.next()) {
-                        nodes.extend(tail.nodes.iter());
+                        if tail.is_operand() {
+                            operands.extend(tail.nodes.iter().map(|node| (member.value, *node)));
+                        } else {
+                            nodes.extend(tail.nodes.iter());
+                        }
                     }
+                }
+                let operand_slots = operands.iter().filter_map(|(record, node)| {
+                    let mut slot = node_slot(
+                        records,
+                        body_slots,
+                        scope_histories,
+                        prefix,
+                        head_consumed,
+                        (scope, stream),
+                        node,
+                    )?;
+                    slot.operand = true;
+                    Some((*record, slot))
+                });
+                for (record, slot) in operand_slots {
+                    bound
+                        .slots
+                        .insert((stream, scope.record_index, record), slot);
                 }
                 let slots = nodes
                     .iter()
@@ -125,7 +151,7 @@ impl<'a> TailBodies<'a> {
             let OperandTailNodes { single, multi } =
                 operand_tail_nodes(records, scope, stream, tails);
             for (record, node) in single {
-                if let Some(slot) = node_slot(
+                if let Some(mut slot) = node_slot(
                     records,
                     body_slots,
                     scope_histories,
@@ -134,6 +160,11 @@ impl<'a> TailBodies<'a> {
                     (scope, stream),
                     &node,
                 ) {
+                    slot.operand = tails.iter().any(|tail| {
+                        tail.is_operand()
+                            && native_stream(&tail.tail_id) == Some(stream)
+                            && tail.tail_record_index == u64::from(record)
+                    });
                     bound
                         .slots
                         .insert((stream, scope.record_index, record), slot);
@@ -176,6 +207,7 @@ impl<'a> TailBodies<'a> {
     pub(super) fn names_nodes(&self, stream: &str, scope_record_index: u32) -> bool {
         self.nodes
             .iter()
+            .chain(self.slots.keys())
             .any(|(held, scope, _)| *held == stream && *scope == scope_record_index)
     }
 }
@@ -441,6 +473,7 @@ fn node_slot(
     Some(TailSlot {
         slot,
         assumed: assumed || fallback,
+        operand: false,
         after,
         history: history.id.clone(),
     })

@@ -31,7 +31,8 @@ pub(crate) struct DecodedTails {
 
 /// The body browser nodes that the second reference run of one body-reference
 /// tail names, in run order. Node `n` is the record that the `n`th second
-/// reference of the tail targets.
+/// reference of the tail targets. A whole-body recipe operand names one node,
+/// which stands for the operand and leaves its pick as the operand record.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct TailBodyNodes {
     /// Identity of the tail record.
@@ -39,6 +40,13 @@ pub(crate) struct TailBodyNodes {
     /// Record index of the tail.
     pub(crate) tail_record_index: u64,
     pub(crate) nodes: Vec<DesignCombineBodyNode>,
+}
+
+impl TailBodyNodes {
+    /// Whether the record is a whole-body recipe operand.
+    pub(crate) fn is_operand(&self) -> bool {
+        self.tail_id.contains(":design-body-recipe-operand#")
+    }
 }
 
 fn reference(view: &mut View<'_>) -> Option<()> {

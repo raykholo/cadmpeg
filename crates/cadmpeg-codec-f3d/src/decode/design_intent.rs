@@ -1874,8 +1874,16 @@ pub(super) fn decode(inputs: &DesignInputs<'_>) -> Result<DesignOutputs, CodecEr
         .design_record_headers
         .retain(|header| !phase_one_headers.contains(header.id.as_str()));
     design.scope_histories = scope_histories;
+    let mut tail_nodes = tails.nodes;
+    let operand_nodes = crate::design::decode::operands::body_recipes::body_operand_nodes(
+        scan,
+        &design.design_parameter_scopes,
+        &design.design_body_recipe_operands,
+        &tail_nodes,
+    )?;
+    tail_nodes.extend(operand_nodes);
     Ok(DesignOutputs {
-        tail_nodes: Some(tails.nodes),
+        tail_nodes: Some(tail_nodes),
         native: design,
         assets,
         sketches,

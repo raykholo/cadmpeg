@@ -1188,7 +1188,8 @@ impl<'a> Read<'a> {
                 let tails = body_tails
                     .iter()
                     .filter(|tail| {
-                        crate::ids::native_stream(&tail.tail_id) == stream
+                        !tail.is_operand()
+                            && crate::ids::native_stream(&tail.tail_id) == stream
                             && tail.tail_record_index == u64::from(member.value)
                     })
                     .collect::<Vec<_>>();

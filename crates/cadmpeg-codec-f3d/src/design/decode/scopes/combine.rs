@@ -825,7 +825,7 @@ fn companion_body_nodes(
     Some(removed)
 }
 
-fn selection_body_node(
+pub(in crate::design::decode) fn selection_body_node(
     bytes: &[u8],
     records: &IndexedRecordOffsets,
     start: usize,

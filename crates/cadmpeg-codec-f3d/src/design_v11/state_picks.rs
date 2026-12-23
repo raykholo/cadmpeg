@@ -4068,7 +4068,13 @@ impl FeatureWalker<'_, '_> {
                 }
             })
         };
-        if let Some(tail) = tail.filter(|tail| !tail.assumed || slot_resolution.is_none()) {
+        if let Some(tail) = tail.filter(|tail| {
+            if tail.operand {
+                slot_resolution.is_none()
+            } else {
+                !tail.assumed || slot_resolution.is_none()
+            }
+        }) {
             if let Some(found) = self.resolve_tail(stored, tail) {
                 if tail.assumed {
                     self.assumed_tail.set(true);

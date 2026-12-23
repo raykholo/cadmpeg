@@ -3,6 +3,8 @@
 
 use crate::bytes::{is_guid_relaxed, lp_utf16_bounded};
 use crate::container::ContainerScan;
+use crate::design::decode::body_reference_tails::TailBodyNodes;
+use crate::design::decode::scopes::selection_body_node;
 use crate::design::decode::text::design_record_id;
 use crate::ids::native_stream;
 use crate::layout::{
@@ -11,7 +13,7 @@ use crate::layout::{
 };
 use crate::metastream::{next_indexed_record_offset, IndexedRecordOffsets};
 use crate::records::decal::DesignRecordHeader;
-use crate::records::feature::scope::DesignParameterScope;
+use crate::records::feature::scope::{DesignFeatureKind, DesignParameterScope};
 use crate::records::recipes::{ConstructionRecipe, ConstructionRecipeKind};
 use crate::records::sketch_links::PersistentSubentityTag;
 use crate::records::topology::body_recipe::{
@@ -231,6 +233,69 @@ pub(crate) fn decode_body_recipe_operands(
         }
     }
     out.retain(|operand| owner_counts.get(&operand.id) == Some(&1));
+    Ok(out)
+}
+
+/// The body browser node that each whole-body operand of a body-consuming
+/// scope names. A record that `tails` already names keeps those nodes.
+pub(crate) fn body_operand_nodes(
+    scan: &ContainerScan,
+    scopes: &[DesignParameterScope],
+    operands: &[DesignBodyRecipeOperand],
+    tails: &[TailBodyNodes],
+) -> Result<Vec<TailBodyNodes>, CodecError> {
+    let consumers: std::collections::HashSet<_> = scopes
+        .iter()
+        .filter(|scope| {
+            matches!(
+                scope.kind(),
+                DesignFeatureKind::Combine
+                    | DesignFeatureKind::Split
+                    | DesignFeatureKind::Move
+                    | DesignFeatureKind::RemoveBody
+                    | DesignFeatureKind::Mirror
+                    | DesignFeatureKind::CPattern
+                    | DesignFeatureKind::CircularPattern
+                    | DesignFeatureKind::RPattern
+                    | DesignFeatureKind::RectangularPattern
+                    | DesignFeatureKind::PathPattern
+            )
+        })
+        .map(|scope| (native_stream(&scope.id), scope.record_index))
+        .collect();
+    let named: std::collections::HashSet<_> = tails
+        .iter()
+        .map(|tail| (native_stream(&tail.tail_id), tail.tail_record_index))
+        .collect();
+    let mut out = Vec::new();
+    for operand in operands {
+        let stream = native_stream(&operand.id);
+        if !consumers.contains(&(stream, operand.scope_record_index))
+            || named.contains(&(stream, u64::from(operand.record_index())))
+        {
+            continue;
+        }
+        let Some(entry) = stream.and_then(|stream| {
+            scan.design_stream_entry_for_scope(ContainerRole::Bulkstream, stream)
+        }) else {
+            continue;
+        };
+        let bytes = scan.entry_bytes(&entry.name)?;
+        let records = scan.design_record_offsets(&entry.name)?;
+        let (Ok(start), Ok(end)) = (
+            usize::try_from(operand.byte_offset()),
+            usize::try_from(operand.next_byte_offset()),
+        ) else {
+            continue;
+        };
+        if let Some(node) = selection_body_node(bytes, &records, start, end) {
+            out.push(TailBodyNodes {
+                tail_id: operand.id.clone(),
+                tail_record_index: u64::from(operand.record_index()),
+                nodes: vec![node],
+            });
+        }
+    }
     Ok(out)
 }
 
