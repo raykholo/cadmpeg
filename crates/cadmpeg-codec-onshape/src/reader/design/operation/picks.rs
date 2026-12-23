@@ -186,7 +186,10 @@ pub(super) fn ids<'a>(source: &'a Source<'_>, key: &'static str) -> Reading<Vec<
 
 /// The native references the query list states: its explicit ids, and for a
 /// suppressed feature also the text of each query that stores no id.
-pub(super) fn references<'a>(source: &Source<'a>, key: &'static str) -> Reading<Vec<&'a str>> {
+pub(super) fn references<'a>(
+    source: &'a Source<'_>,
+    key: &'static str,
+) -> Reading<Vec<&'a str>> {
     let mut references = ids(source, key)?;
     if source.suppressed == Some(true) {
         for query in rows(features::parameter(source.record, key)?, "queries").unwrap_or_default() {
