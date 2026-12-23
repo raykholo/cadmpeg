@@ -3171,11 +3171,18 @@ fn trim_vertex_entry_bounds(
     let mut value_count = 0usize;
     let mut vertex_id = None;
     // The row ends at a zero attribute byte. A zero before that byte, after
-    // two entity identifiers, is vertex identifier zero.
-    while cursor < end
-        && (payload.get(cursor) != Some(&0)
-            || (value_count >= 2 && cursor + 1 < end && payload.get(cursor + 1) == Some(&0)))
-    {
+    // two entity identifiers, is vertex identifier zero. After three or more
+    // values the two zeros could also end a row whose vertex identifier is
+    // the last value, so such a row is not read.
+    while cursor < end {
+        if payload.get(cursor) == Some(&0) {
+            if cursor + 1 >= end || payload.get(cursor + 1) != Some(&0) || value_count < 2 {
+                break;
+            }
+            if value_count > 2 {
+                return None;
+            }
+        }
         let (value, next) = segment_int(payload, cursor);
         vertex_id = Some(value?);
         (next <= end).then_some(())?;
@@ -8843,6 +8850,10 @@ mod tests {
             assert_eq!(super::trim_vertex_entry(short, 0, short.len()), None);
         }
         assert_eq!(super::trim_vertex_entry(&row, 0, 3), None);
+        // Vertex 5 and a zero after the attribute byte, or three entities that
+        // meet at vertex 0: the bytes do not say which.
+        let either = [6, 9, 5, 0, 0, 0xe2];
+        assert_eq!(super::trim_vertex_entry(&either, 0, either.len()), None);
     }
 
     #[test]
