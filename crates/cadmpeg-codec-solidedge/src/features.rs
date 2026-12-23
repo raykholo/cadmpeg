@@ -24,7 +24,7 @@ use cadmpeg_ir::document::CadIr;
 use cadmpeg_ir::ids::ProductDefinitionId;
 use cadmpeg_ir::report::loss::LossNote;
 
-use crate::construction_features::OFFSET_FUNCTION;
+use crate::construction_features::{EXTRUDE_FUNCTION, INTERSECTION_FUNCTION, OFFSET_FUNCTION};
 use crate::layout::{
     construction_object, folder_object, function_object, group_feature_object, navigator_prefix,
     part_owner_bodies,
@@ -158,8 +158,8 @@ pub(crate) enum Kind {
     /// A part function and its function name; `None` where the stored block
     /// does not read.
     Function(Option<String>),
-    /// A construction and its function name; `None` where the stored block
-    /// does not read.
+    /// A construction object and its function name; `None` where the object
+    /// does not hold exactly one.
     Construction(Option<String>),
     /// A mirror copy or pattern.
     Group,
@@ -319,9 +319,9 @@ fn follow_constructions(
     }
 }
 
-/// The predecessor of a construction object: the slot after its only counted
-/// `JM` function name (§4.2).
-fn construction_predecessor(bytes: &[u8]) -> Option<u32> {
+/// The function name of a construction object and the offset after it,
+/// including the zero byte: its only counted `JM` name (§4.2).
+pub(crate) fn construction_function(bytes: &[u8]) -> Option<(String, usize)> {
     let mut ends = bytes
         .windows(2)
         .enumerate()
@@ -330,12 +330,19 @@ fn construction_predecessor(bytes: &[u8]) -> Option<u32> {
             let count = View::u32_le_at(bytes, start.checked_sub(4)?)?;
             let end = start.checked_add(usize::try_from(count).ok()?)?;
             let (terminator, name) = bytes.get(start..end)?.split_last()?;
-            (*terminator == 0 && name.iter().all(u8::is_ascii_alphanumeric)).then_some(end)
+            (*terminator == 0 && name.iter().all(u8::is_ascii_alphanumeric)).then_some((name, end))
         });
-    let end = ends.next()?;
+    let (name, end) = ends.next()?;
     if ends.next().is_some() {
         return None;
     }
+    Some((String::from_utf8(name.to_vec()).ok()?, end))
+}
+
+/// The predecessor of a construction object: the slot after its function name
+/// (§4.2).
+fn construction_predecessor(bytes: &[u8]) -> Option<u32> {
+    let (_, end) = construction_function(bytes)?;
     View::u32_le_at(
         bytes,
         end.checked_add(crate::layout::feature_predecessor::PREVIOUS)?,
@@ -730,7 +737,7 @@ fn listed(cluster: &Cluster<'_>, types: &TypeTable, entries: &[u32]) -> Option<V
         let kind = match class {
             PART_CLASS => Kind::Function(function_name(&object)),
             CONSTRUCTION_CLASS => {
-                Kind::Construction(construction_span(&object).map(|(name, _)| name))
+                Kind::Construction(construction_function(object.bytes).map(|(name, _)| name))
             }
             GROUP_CLASS => Kind::Group,
             FOLDER_CLASS => Kind::Folder(folder_members(&object)),
@@ -786,20 +793,11 @@ fn function_name(object: &Object<'_>) -> Option<String> {
 /// The function name of a `CLSID_JMPart` object and the object offset after
 /// its counted name, including the zero byte (§4.2).
 pub(crate) fn function_span(object: &Object<'_>) -> Option<(String, usize)> {
-    name_after_block(object.bytes, function_object::BLOCK_COUNT)
-}
-
-/// The function name of a `CLSID_JMConstruction` object and the object offset
-/// after its counted name, including the zero byte (§12.1).
-pub(crate) fn construction_span(object: &Object<'_>) -> Option<(String, usize)> {
-    name_after_block(object.bytes, construction_object::BLOCK_COUNT)
-}
-
-/// The counted name after the counted block at `block_at`, and the offset
-/// after its zero byte.
-fn name_after_block(bytes: &[u8], block_at: usize) -> Option<(String, usize)> {
-    let block = usize::try_from(View::u32_le_at(bytes, block_at)?).ok()?;
-    let count_at = block_at.checked_add(4)?.checked_add(block)?;
+    let bytes = object.bytes;
+    let block = usize::try_from(View::u32_le_at(bytes, function_object::BLOCK_COUNT)?).ok()?;
+    let count_at = function_object::BLOCK_COUNT
+        .checked_add(4)?
+        .checked_add(block)?;
     let count = usize::try_from(View::u32_le_at(bytes, count_at)?).ok()?;
     let start = count_at.checked_add(4)?;
     let end = start.checked_add(count)?;
@@ -868,6 +866,12 @@ fn operation(kind: &Kind) -> Option<(FeatureOperation, Option<String>)> {
         Kind::Construction(Some(function)) if function == OFFSET_FUNCTION => {
             Some(OperationFamily::Offset)
         }
+        Kind::Construction(Some(function)) if function == EXTRUDE_FUNCTION => {
+            Some(OperationFamily::Extrude)
+        }
+        Kind::Construction(Some(function)) if function == INTERSECTION_FUNCTION => {
+            Some(OperationFamily::Curve)
+        }
         Kind::Function(None) | Kind::Construction(_) | Kind::Other(_) => None,
         Kind::Folder(_) | Kind::Unreadable => return None,
     };
@@ -877,7 +881,7 @@ fn operation(kind: &Kind) -> Option<(FeatureOperation, Option<String>)> {
     let name = match kind {
         Kind::Function(Some(function)) | Kind::Construction(Some(function)) => function.as_str(),
         Kind::Function(None) => PART_CLASS,
-        Kind::Construction(None) => CONSTRUCTION_CLASS,
+        Kind::Construction(_) => CONSTRUCTION_CLASS,
         Kind::Other(class) => class.as_str(),
         Kind::Group | Kind::Folder(_) | Kind::Unreadable => return None,
     };

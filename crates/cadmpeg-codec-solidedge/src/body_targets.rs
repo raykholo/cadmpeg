@@ -231,4 +231,32 @@ mod tests {
         listed[1].suppressed = None;
         assert_eq!(super::proofs(&listed), [false, true, true, true]);
     }
+
+    #[test]
+    fn construction_surfaces_and_curves_add_no_design_body() {
+        let entry = |object, kind| crate::features::Listed {
+            object,
+            kind,
+            suppressed: Some(false),
+        };
+        let construction = |object, name: &str| {
+            entry(
+                object,
+                crate::features::Kind::Construction(Some(name.to_owned())),
+            )
+        };
+        let function = |object, name: &str| {
+            entry(
+                object,
+                crate::features::Kind::Function(Some(name.to_owned())),
+            )
+        };
+        let listed = [
+            construction(1, "JMExtrudedSurfaceAssocFunc"),
+            construction(2, "JMIntersectionCurveAssocFunc"),
+            function(3, "JMProtrusionFunction"),
+            function(4, "JMCutoutFunction"),
+        ];
+        assert_eq!(super::proofs(&listed), [false, false, false, true]);
+    }
 }
