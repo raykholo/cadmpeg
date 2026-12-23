@@ -9182,14 +9182,25 @@ fn topology_suffix_with_face_ids(
         _ => {}
     }
     legacy
-        .or_else(|| topology_suffix_by_endpoint_frame(row, &candidates, &cache))
+        .or_else(|| {
+            let face_exists = |id: u32| {
+                [materialized_face_ids, known_face_ids]
+                    .into_iter()
+                    .flatten()
+                    .any(|ids| ids.contains(&id))
+            };
+            topology_suffix_by_endpoint_frame(row, &candidates, face_exists, &cache)
+        })
         .map(|candidate| (candidate, false))
 }
 
-/// The one competing suffix whose preceding body is a complete endpoint frame.
+/// The one competing suffix whose preceding body is a complete endpoint frame,
+/// when its faces exist and the only other starts are at the low byte of its
+/// two-byte first reference.
 fn topology_suffix_by_endpoint_frame(
     row: &[u8],
     candidates: &[Option<TopologySuffixCandidate>],
+    face_exists: impl Fn(u32) -> bool,
     cache: &scalar::ScalarCache,
 ) -> Option<TopologySuffixCandidate> {
     let mut complete = candidates.iter().flatten().copied().filter(|candidate| {
@@ -9200,7 +9211,20 @@ fn topology_suffix_by_endpoint_frame(
         })
     });
     let candidate = complete.next()?;
-    complete.next().is_none().then_some(candidate)
+    if complete.next().is_some() {
+        return None;
+    }
+    let two_bytes = matches!(row.get(candidate.start), Some(0x80..=0xbf));
+    let only_low_byte_starts = candidates
+        .iter()
+        .flatten()
+        .all(|other| *other == candidate || (two_bytes && other.start == candidate.start + 1));
+    let faces_exist = candidate
+        .faces
+        .iter()
+        .flatten()
+        .all(|id| face_exists(id.get()));
+    (only_low_byte_starts && faces_exist).then_some(candidate)
 }
 
 fn topology_suffix_by_face_ids(

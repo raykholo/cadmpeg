@@ -40,3 +40,14 @@ fn aliased_face_reference_without_an_endpoint_frame_stays_unread() {
 
     assert!(topology_rows_with_face_ids(&payload, Some(&face_ids)).is_empty());
 }
+
+#[test]
+fn an_endpoint_frame_does_not_pick_a_suffix_with_an_absent_face() {
+    let body = [
+        0x11, 0x18, 0x11, 0x18, 0x11, 0x2f, 0x14, 0x00, 0x11, 0x2f, 0x14, 0x00,
+    ];
+    let payload = aliased_seam_row(&body);
+    let face_ids = BTreeSet::from([42, 298]);
+
+    assert!(topology_rows_with_face_ids(&payload, Some(&face_ids)).is_empty());
+}
