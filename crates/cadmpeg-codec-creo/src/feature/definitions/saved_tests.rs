@@ -275,6 +275,18 @@ fn saved_line_refuses_a_row_of_another_type() {
 }
 
 #[test]
+fn saved_line_reads_no_row_head_inside_another_row() {
+    // `04 e2` follows a byte that closes no row. `06 e2` follows an `e3`.
+    let payload = b"\xe0\0entity(line)\0\xe2\x04\xe2\x18\xe5\x2f\x59\0\x18\xe4\xe3\
+            \x06\xe2\x18\xe5\x2f\x59\0\x18\xe4\xe3";
+    let entities = saved_line_entities(payload, 0, payload.len(), &scalar::ScalarCache::default());
+    let [FeatureSavedEntity::Line(line)] = entities.as_slice() else {
+        panic!("expected one saved line");
+    };
+    assert_eq!(line.entity_id, 6);
+}
+
+#[test]
 fn saved_line_expands_zero_runs() {
     let payload = b"\xe0\0entity(line)\0\x05\xe2\x18\xe5\x2f\x20\0\x18\xe4\xe3";
     let entities = saved_line_entities(payload, 0, payload.len(), &scalar::ScalarCache::default());

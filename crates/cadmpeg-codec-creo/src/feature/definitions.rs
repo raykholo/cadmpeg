@@ -6145,6 +6145,7 @@ fn saved_line_block(
             .position(|byte| *byte == 0xe3)
             .map_or(segment_end, |relative| cursor + relative + 1);
     }
+    let table_start = cursor;
     let mut entities = Vec::new();
     while cursor < segment_end {
         if payload.get(cursor) == Some(&0xe3) {
@@ -6175,6 +6176,16 @@ fn saved_line_block(
             break;
         }
         let record_offset = cursor;
+        // A row opens the table or follows the `e3` that closes the one
+        // before it. Bytes read from another place can pass as a row head.
+        let after_close = record_offset
+            .checked_sub(1)
+            .and_then(|previous| payload.get(previous))
+            == Some(&0xe3);
+        if record_offset != table_start && !after_close {
+            cursor += 1;
+            continue;
+        }
         let mut references = Vec::new();
         let mut attributes = Vec::new();
         loop {

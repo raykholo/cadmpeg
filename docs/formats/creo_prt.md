@@ -6868,9 +6868,10 @@ and coordinate fields. A replayed `save_entity_ptr(line)` row stores its
 coordinate slot.
 A positional saved row opens as
 `<id> [f7 <class>] [[c0 80 | c1 00] <type>] e2`. `id` is the saved-section
-identifier. `type` has the values of the `segtab` type field, and the wrapper
-states the construction class. A row that states a type other than `2` is not a
-line. A saved line retains its identity, references,
+identifier. A head is read only where a row opens: at the start of the table or
+after the `e3` that closes the row before. `type` has the values of the `segtab`
+type field, and the wrapper states the construction class. A row that states a
+type other than `2` is not a line. A saved line retains its identity, references,
 attributes, and ordered coordinate prefix when a structural boundary occurs
 before all six endpoint-coordinate slots.
 The saved line body begins at the row's first reference, attribute, or entity
