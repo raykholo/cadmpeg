@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 
+use crate::feature::definitions::bind_curve_chain_owners;
 use crate::feature::definitions::bind_definition_owners;
 use crate::feature::definitions::bind_replay_definition_owners;
 use crate::feature::definitions::bind_section_owners;
@@ -8,6 +9,7 @@ use crate::feature::definitions::definitions;
 use crate::feature::definitions::name_definitions_by_owner;
 use crate::feature::definitions::positional_replay_definitions;
 use crate::feature::definitions::positional_segment_table;
+use crate::feature::definitions::release_contradicted_label_owners;
 use crate::feature::definitions::segment_table;
 use crate::feature::definitions::segment_table_body;
 use crate::feature::definitions::DefinitionIdentity;
@@ -21,18 +23,24 @@ use crate::feature::definitions::FeatureOrderTable;
 use crate::feature::definitions::FeaturePointSegment;
 use crate::feature::definitions::FeatureSection3d;
 use crate::feature::definitions::FeatureSectionOrientation;
+use crate::feature::definitions::FeatureSegment;
 use crate::feature::definitions::FeatureSegmentKind;
+use crate::feature::definitions::FeatureSegmentTable;
 use crate::feature::definitions::FeatureTrimEntity;
 use crate::feature::definitions::FeatureTrimEntityTable;
 use crate::feature::definitions::TrimEntityKind;
 use crate::feature::entity::FeatureEntityTable;
 use crate::feature::entity::FeatureEntityTableEntry;
+use crate::feature::operations::CurveChainReference;
 use crate::feature::operations::FeatureOperation;
 use crate::feature::operations::FeatureRecipe;
 use crate::feature::operations::OperationKind;
 use crate::feature::operations::OperationName;
 use crate::feature::rows::FeatureGeometryTable;
 use crate::feature::rows::FeatureGeometryTableKind;
+use crate::feature::rows::{FeatureRow, FeatureRowBody};
+use crate::feature::schema::SchemaClass;
+use crate::feature::segment_rows::SegmentRow;
 use std::collections::BTreeSet;
 
 #[test]
@@ -1368,4 +1376,235 @@ fn positional_segment_table_is_elided_only_for_an_empty_prototype_frame() {
         assert!(!segments.is_complete());
         assert_eq!(segments.rows.ordinary().count(), 2);
     }
+}
+
+fn section_on_plane(plane: u32, label_owner: Option<u32>) -> FeatureDefinition {
+    let mut definition = pending_replay(&[]);
+    definition.section_3d = Some(FeatureSection3d {
+        sketch_plane_entity_id: Some(plane),
+        sketch_plane_flip: None,
+        reference_planes: crate::feature::definitions::ReferencePlanes::Named(Vec::new()),
+        reference_plane_datum_geometry_id: None,
+        orientation: FeatureSectionOrientation::default(),
+        dimension_ids: Vec::new(),
+        offset: 1,
+    });
+    if let Some(owner) = label_owner {
+        definition.identity = DefinitionIdentity::Parsed {
+            schema_id: std::num::NonZeroU32::new(owner),
+            owner_feature_id: Some(owner),
+        };
+        definition.body = b"\xe0\x01feat_id\0".to_vec();
+    }
+    definition
+}
+
+fn datum_table(feature_id: u32, datum: u32) -> FeatureGeometryTable {
+    FeatureGeometryTable {
+        feature_id,
+        kind: FeatureGeometryTableKind::DatumIds(Some(vec![datum])),
+        count: 1,
+        entity_class: 87,
+        offset: 2,
+    }
+}
+
+/// A row of feature 10 with this feature form.
+fn formed_row(form: u8) -> FeatureRow {
+    FeatureRow {
+        feature_id: 10,
+        root_schema_class: Some(SchemaClass::Protrusion),
+        stream_offset: 0,
+        body: FeatureRowBody::try_from(vec![0xeb, 0x04, 0xe3, 0xf6, 0x83, 0x95, 0xe1, form])
+            .expect("row header"),
+        body_offset: 0,
+        offset: 0,
+    }
+}
+
+#[test]
+fn a_stated_owner_that_the_datum_tables_contradict_is_read_from_them() {
+    // The record states feature 10. Its section lies on a datum of feature 20,
+    // a section feature, and the datum of feature 10 carries the other section.
+    let tables = [datum_table(10, 11), datum_table(20, 21)];
+    let other = [section_on_plane(11, None)];
+
+    let (released, stated) = release_contradicted_label_owners(
+        vec![section_on_plane(21, Some(10))],
+        &other,
+        &tables,
+        &[generated_entity_table(20, &[1])],
+        &[formed_row(1)],
+    );
+    assert_eq!(stated, [10]);
+    assert_eq!(released[0].identity.owner_feature_id(), None);
+    assert_eq!(released[0].identity.schema_id(), None);
+    let bound = bind_definition_owners(released, &tables);
+    assert_eq!(bound[0].identity.owner_feature_id(), Some(20));
+}
+
+#[test]
+fn a_stated_owner_stays_without_a_contradiction() {
+    let tables = [datum_table(10, 11), datum_table(20, 21)];
+    let other = [section_on_plane(11, None)];
+    let entities = [generated_entity_table(20, &[1])];
+    let owner = |plane: u32,
+                 other: &[FeatureDefinition],
+                 entities: &[FeatureEntityTable],
+                 rows: &[FeatureRow]| {
+        let (kept, released) = release_contradicted_label_owners(
+            vec![section_on_plane(plane, Some(10))],
+            other,
+            &tables,
+            entities,
+            rows,
+        );
+        assert!(released.is_empty());
+        kept[0].identity.owner_feature_id()
+    };
+
+    // The section lies on the datum of the stated feature.
+    assert_eq!(owner(11, &other, &entities, &[]), Some(10));
+    // No other section lies on a datum of the stated feature, so a sketch on
+    // the datum of another feature is possible.
+    assert_eq!(owner(21, &[], &entities, &[]), Some(10));
+    // A datum plane feature has no section of its own.
+    assert_eq!(owner(21, &other, &[], &[]), Some(10));
+    // A trajectory sweep and a blend have two sections.
+    for form in [4, 8] {
+        assert_eq!(owner(21, &other, &entities, &[formed_row(form)]), Some(10));
+    }
+}
+
+fn path_sketch(owner: u32, name: &str) -> FeatureDefinition {
+    let mut definition = pending_replay(&[]);
+    definition.identity = DefinitionIdentity::Parsed {
+        schema_id: None,
+        owner_feature_id: Some(owner),
+    };
+    definition.body = [b"gsec_ptr\0\xe0\x0aname\0", name.as_bytes(), b"\0"].concat();
+    definition.segments = Some(FeatureSegmentTable {
+        declared_count: 1,
+        has_elided_prototype: false,
+        entity_ref: None,
+        rows: [SegmentRow::Ordinary(FeatureSegment {
+            kind: FeatureSegmentKind::Line([1, 2]),
+            directions: [None; 3],
+            center_id: None,
+            arc_orientation: None,
+            vertical_horizontal: None,
+            radius_ref: None,
+            radius2_ref: None,
+            external_id: 5,
+            body: Vec::new(),
+            offset: 0,
+        })]
+        .into_iter()
+        .collect(),
+        offset: 0,
+    });
+    definition
+}
+
+fn curve_table(feature_id: u32) -> FeatureEntityTable {
+    FeatureEntityTable::new(
+        feature_id,
+        81,
+        vec![FeatureEntityTableEntry {
+            entity_id: 71,
+            payload: crate::feature::entity::EntryPayload::SketchCurve { source: 5 },
+            prefixed: true,
+            offset: 0,
+            end_offset: 1,
+        }],
+        &std::collections::BTreeSet::new(),
+        0,
+    )
+}
+
+#[test]
+fn a_curve_chain_gives_the_sketch_feature_the_section_that_draws_its_curves() {
+    let chains = [CurveChainReference {
+        referencing_feature_id: 74,
+        feature_id: 67,
+        reference_type: 3,
+        name_bytes: b"PATH".to_vec(),
+        member_ids: vec![71],
+        offset: 0,
+    }];
+    let owner_of = |definitions: Vec<FeatureDefinition>, tables: &[FeatureEntityTable]| {
+        bind_curve_chain_owners(definitions, &chains, tables)
+            .iter()
+            .map(|definition| definition.identity.owner_feature_id())
+            .collect::<Vec<_>>()
+    };
+    // The sketch feature holds entity 68, the datum plane of its section.
+    let holding = |feature_id, held| {
+        let curves = curve_table(feature_id);
+        let mut entries = curves.entries.clone();
+        entries.push(FeatureEntityTableEntry {
+            entity_id: held,
+            payload: crate::feature::entity::EntryPayload::Source { entity: None },
+            prefixed: false,
+            offset: 1,
+            end_offset: 2,
+        });
+        FeatureEntityTable::new(
+            feature_id,
+            81,
+            entries,
+            &std::collections::BTreeSet::new(),
+            0,
+        )
+    };
+    let tables = [holding(67, 68)];
+
+    assert_eq!(owner_of(vec![path_sketch(68, "PATH")], &tables), [Some(67)]);
+    // An owner that the sketch feature does not hold stands.
+    assert_eq!(owner_of(vec![path_sketch(75, "PATH")], &tables), [Some(75)]);
+    // Only a type 3 entry is a curve chain.
+    let other_type = [CurveChainReference {
+        reference_type: 0,
+        ..chains[0].clone()
+    }];
+    let kept = bind_curve_chain_owners(vec![path_sketch(68, "PATH")], &other_type, &tables);
+    assert_eq!(kept[0].identity.owner_feature_id(), Some(68));
+    // A section that one chain assigned is not taken by the next.
+    let both = [
+        chains[0].clone(),
+        CurveChainReference {
+            feature_id: 69,
+            ..chains[0].clone()
+        },
+    ];
+    let bound = bind_curve_chain_owners(
+        vec![path_sketch(68, "PATH")],
+        &both,
+        &[holding(67, 68), holding(69, 67)],
+    );
+    assert_eq!(bound[0].identity.owner_feature_id(), Some(67));
+    // Another name, a second section of that name, a section that already
+    // has the owner, and a table of another feature each leave the owners.
+    assert_eq!(
+        owner_of(vec![path_sketch(68, "OTHER")], &tables),
+        [Some(68)]
+    );
+    assert_eq!(
+        owner_of(
+            vec![path_sketch(68, "PATH"), path_sketch(75, "PATH")],
+            &tables
+        ),
+        [Some(68), Some(75)]
+    );
+    assert_eq!(
+        owner_of(
+            vec![path_sketch(68, "PATH"), path_sketch(67, "OTHER")],
+            &tables
+        ),
+        [Some(68), Some(67)]
+    );
+    assert_eq!(
+        owner_of(vec![path_sketch(68, "PATH")], &[curve_table(68)]),
+        [Some(68)]
+    );
 }

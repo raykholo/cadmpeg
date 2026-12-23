@@ -43,7 +43,7 @@ use super::names::Names;
 use super::options;
 use crate::container::ContainerScan;
 use crate::decode::feature_record::FeatureRecord;
-use crate::decode::operation::{Extrude, FillBoundary, Operation, Profile, Revolve};
+use crate::decode::operation::{Extrude, FillBoundary, Operation, Profile, Revolve, Sweep};
 use crate::decode::section::relation::{SectionLocus, SectionRelationKind};
 use crate::decode::section::{Section, SectionCurve, SectionGeometry};
 use crate::decode::sketch::axis::SectionAxis;
@@ -214,6 +214,11 @@ fn profile<'a>(operation: &Operation, sections: &'a [Section]) -> Option<&'a Sec
             Profile::Unread => return None,
         },
         Operation::Fill(FillBoundary::Sketch(sketch)) => (Some(sketch), None),
+        // A sweep without a solved profile keeps its section unnamed.
+        Operation::Sweep(Sweep {
+            profile: Profile::Sketch(sketch),
+            ..
+        }) => (Some(sketch), None),
         _ => return None,
     };
     exactly_one(sections.iter().filter(|section| match (sketch, native) {

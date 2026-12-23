@@ -785,7 +785,10 @@ reference do not supply that plane ID. Several independently bounded residual
 sections can join one typed nonvisible model-plane row despite zero or four
 complete generated-datum tables. Their incomplete plane parameters and absent
 saved location leave placement unresolved. A same-integer non-plane row and
-multiple typed-plane candidates do not define a unique binding.
+multiple typed-plane candidates do not define a unique binding. Where the
+datum tables contradict the owner that a section record states, the decoder
+gives the section the owner of its sketch plane datum and reports
+`creo/feature.section-owner-inferred`.
 
 **Need.** Establish complete inline and class-qualified pointer ownership before
 reading their outer fields. Preserve a unique typed model-item identity in an
@@ -1156,7 +1159,12 @@ placement instructions of type `7360` whose first geometry operand is the path
 sketch feature or one of its curves; no read states which end of the path they
 select. The decoder infers the path from that reference and reports
 `creo/feature.sweep-path-inferred`. A sweep or blend that only the feature
-form states reports `creo/feature.sweep-blend-form-only`.
+form states reports `creo/feature.sweep-blend-form-only`. No stored field is
+known to mark a section-record frame as the frame of another feature's
+section, as a mirrored copy keeps it. A sweep whose section cap face has no
+solved plane therefore has no section plane. A protrusion or cut with a cap
+face at both ends is stated as a solid, with
+`creo/feature.sweep-solid-inferred`.
 
 Save one trajectory sweep whose path starts away from the model origin with a
 first segment that is parallel to no model axis, with a circle section offset
@@ -1367,6 +1375,14 @@ The affected-geometry array states faces of the wall, among them the end face th
 
 **Need.** Save a flat wall with one flange. Change only its attachment edge to the other broad face of the same end, then to another end, and compare the two affected-identifier arrays and the feature production for the field that follows the edge. Save the flange with each height datum option in turn, keeping the height, to map each option to a type. Change only the flange's bend radius. Save a part-width flange set back at one end only, then the same value at the other end only, and compare the feature production and the dimension elements for the field that follows the end. Save a two-edge flange in which no two type-`9` values are equal, then change only the corner gap. Save a corner relief of each shape with the same size, then change only the size. Change only the bend position, then only the bend direction.
 
+### SP-48. Sketch plane of a sweep that is not on its stored plane
+
+**Question.** Which record states the current sketch plane of a linear sweep whose `gsec3d.plane_id` names a plane parallel to the start cap at another station?
+
+**Known.** `creo_prt.md` §6 places such a section on the class-`204` start cap, which the generated-entity table names by identifier, and reports `feature.section-plane-inferred`. The stored datum does not hold the cap. A datum plane that a mirror copies keeps the plane-row chunk of its source, so the stored row of the copy states the source plane while the cap rows of the copied sweep hold the mirrored plane. The reader takes no plane from such a row and states the copied sweep as a mirror where `creo_prt.md` §6 admits it. For other sweeps, whether the feature states an offset start from that datum, or the datum is stale, is not read. A two-sided sweep whose stored plane is between the caps is not placed.
+
+**Need.** One plate with one square boss that starts on a datum plane, saved; then that datum plane moved without a change to the boss, and saved. Compare `gsec3d.plane_id`, the datum rows that it names, and the cap rows.
+
 ### SP-4065. Extrusion travel direction and profile-relative start offset
 
 **Question.** Which stored fields state the travel direction and the
@@ -1421,6 +1437,14 @@ The decoder assumes construction for these and reports
 **Need.** Save one section with a construction centerline, a construction
 line, a real line that shares an end with it, and a free construction point,
 then toggle the class of each and compare the rows.
+
+### SP-4066. Pattern layout and mirror plane of a copy
+
+**Question.** Which records state the direction, spacing and count of a pattern, the mirror plane of a copy when that plane is not a datum plane, and the plane of a copied datum?
+
+**Known.** `creo_prt.md` §6 reads the header and the copies of a mirror or pattern group, and the source and datum plane of a mirrored copy whose feature record names them. The reader takes the group information of such a record only in its labelled form. The form without labels, which a second copy in the same file can use, is not read, so that copy stays independent. No pattern direction, spacing or count is read, so each pattern copy stays an independent feature. A copy whose record names no datum plane for the mirror also stays independent. The stored plane row of a copied datum keeps the chunk of its source, and the reader states no plane for that datum. No record orders a copy before its source; the decoder lists a feature behind the features its operands name and reports `creo/feature.timeline-order-inferred`.
+
+**Need.** One plate with one hole, patterned three times at a known spacing along one edge, saved; then saved again at a second spacing. One plate with one boss mirrored about a planar model face, saved. One plate with two bosses, each mirrored about a datum plane in its own mirror feature, saved.
 
 ## 4. Topology and appearance
 
@@ -2308,11 +2332,11 @@ the assembly sections outside `NeuAsmSld.members`.
 
 ### DE-50. Placement of a class-923 datum plane without a prototype
 
-**Question.** Which bytes place a class-923 datum plane whose `NovisGeom` plane row states no prototype or a prototype `local_sys` that the plane-frame rule does not admit, or whose feature owns no plane row?
+**Question.** Which bytes place a class-923 datum plane whose `NovisGeom` plane row states no complete prototype or positional `local_sys`, or whose feature owns no plane row?
 
-**Known.** `creo_prt.md` §6 places a class-923 datum from an owned plane row, a complete definition `local_sys`, or the prototype `local_sys` of its `NovisGeom` plane row. A later `NovisGeom` plane row of a datum feature can hold two scalar slots and no prototype. Some datum features own no plane row at all. A parent table can identify more than one resolved plane with different normals. Two zero scalar slots do not select a normal or identify a signed distance constraint. A body plane through the origin does not supply that reference selector. A prototype outside a complete counted row bound has no unique row association; a bound prototype still requires an admitted `local_sys` frame.
+**Known.** `creo_prt.md` §6 places a class-923 datum from an owned plane row, a complete definition `local_sys`, or the prototype or positional `local_sys` of its `NovisGeom` plane row. Some datum features own no plane row at all. A parent table can identify more than one resolved plane with different normals. The two scalar slots of a later `NovisGeom` plane row do not select a normal or identify a signed distance constraint. A prototype outside a complete counted row bound has no unique row association; a bound prototype still requires an admitted `local_sys` frame.
 
-**Need.** Separate controlled saves for an absent owned plane row, a two-slot `NovisGeom` row without a prototype, and a prototype frame outside the admitted plane-frame grammar. Build one datum parallel to one resolved parent plane. Save at zero offset and at two distinct signed offsets with the parent fixed. Then translate only the parent and save again. Compare the datum definition, dimension owner, parent-reference table, counted plane-row bounds, prototype frame, and body-face plane equations. Repeat with the datum normal reversed and with a second parent constraint. These changes must distinguish an absolute plane coordinate from a signed parent-relative distance and identify the reference that selects the parent and its orientation.
+**Need.** Separate controlled saves for an absent owned plane row, a `NovisGeom` row without an admitted positional chunk, and a prototype frame outside the admitted plane-frame grammar. Build one datum parallel to one resolved parent plane. Save at zero offset and at two distinct signed offsets with the parent fixed. Then translate only the parent and save again. Compare the datum definition, dimension owner, parent-reference table, counted plane-row bounds, prototype frame, and body-face plane equations. Repeat with the datum normal reversed and with a second parent constraint. These changes must distinguish an absolute plane coordinate from a signed parent-relative distance and identify the reference that selects the parent and its orientation.
 
 ### DE-52. Depth, direction and end condition of a protrusion that has only an operation state
 
@@ -2378,11 +2402,11 @@ the assembly sections outside `NeuAsmSld.members`.
 
 **Need.** Two saves of one part along the same path with the same start section: one constant-section sweep and one variable-section sweep whose only change is one section dimension driven by a `trajpar` relation. Compare the feature rows, the choice fields, the owned section definitions and their relation tables, and the name records. A third save that varies the section with a second trajectory and no relation shows whether the two methods share a field.
 
-### DE-62. Section order, later frame, and body form of a blend
+### DE-62. Section order and later frame of a blend, and body form of a blend or sweep
 
 **Question.** Which stored fields state the order of the two sections of a form-`8` blend, the in-plane axes of its later section, its section correspondence and end conditions, and whether its result is a solid or a sheet?
 
-**Known.** `creo_prt.md` §6 reads feature form `8` as a blend and states it as a loft of the two sections that the feature owns. No read field states the order of the sections; the decoder takes the order of the stored definitions and reports `creo/feature.blend-section-order-assumed`. The first section stores a section-location frame. The later section stores a sketch-plane identifier, two type-`5` reference planes and their flips, and no frame. The decoder places it where the three planes meet, with the in-plane axes of the first section, and reports `creo/feature.blend-section-axes-inferred`. No read field states the body form. The decoder states a blend with a class-`204` and a class-`203` entry in its one generated-entity table as a solid and reports `creo/feature.sweep-solid-inferred`. The start points and the end conditions stay unread, which `creo/feature.sweep-incomplete` reports.
+**Known.** `creo_prt.md` §6 reads feature form `8` as a blend and states it as a loft of the two sections that the feature owns. No read field states the order of the sections; the decoder takes the order of the stored definitions and reports `creo/feature.blend-section-order-assumed`. The first section stores a section-location frame. The later section stores a sketch-plane identifier, two type-`5` reference planes and their flips, and no frame. The decoder places it where the three planes meet, with the in-plane axes of the first section, and reports `creo/feature.blend-section-axes-inferred`. No read field states the body form. The decoder states a blend or trajectory sweep with a class-`204` and a class-`203` entry in its one generated-entity table as a solid and reports `creo/feature.sweep-solid-inferred`. The start points and the end conditions stay unread, which `creo/feature.sweep-incomplete` reports.
 
 **Need.** One parallel blend of two different rectangles, saved again after each single change: the start point of one section moved to the next corner; the orientation reference of the second section turned by 90 degrees; the two sections exchanged; one end changed from free to tangent; and the solid changed to a surface with capped ends. Compare the feature row and its choice fields, the owned section definitions, the `NovisGeom` plane rows, and the generated-entity table of each save.
 

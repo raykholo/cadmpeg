@@ -527,6 +527,8 @@ pub(crate) struct PlaneScan {
     pub(crate) local_systems: Vec<PlaneLocalSystem>,
     /// Plane support frames from the DEPDB cross-section namespace.
     pub(crate) cross_section_local_systems: Vec<PlaneLocalSystem>,
+    /// Positional plane support frames in the nonvisible surface namespace.
+    pub(crate) nonvisible_local_systems: Vec<PlaneLocalSystem>,
     /// Plane-specific standard and compact positional envelopes.
     pub(crate) envelopes: Vec<PlaneEnvelopeRecord>,
     /// Plane envelopes retained in the nonvisible surface namespace.
@@ -712,6 +714,9 @@ pub(crate) struct FeatureScan {
     pub(crate) revolution_extents: Vec<FeatureRevolutionExtent>,
     /// Byte-bounded `FeatDefs` records and definition-space parameter frames.
     pub(crate) definitions: Vec<FeatureDefinition>,
+    /// Owners that a `FeatDefs` record states and the datum tables contradict.
+    /// Their sections have the owner of the sketch plane datum instead.
+    pub(crate) released_section_owners: Vec<u32>,
     /// Section-to-model frames resolved from perpendicular active datums.
     pub(crate) section_transforms: Vec<FeatureSectionTransform>,
     /// Every stored feature-operation state from `MdlStatus` and `DEPDB_DATA`, in byte order.
@@ -724,6 +729,10 @@ pub(crate) struct FeatureScan {
     /// Features with a stored operation that the audit trail deletes and no
     /// current-model record names. They have no entry in `operations`.
     pub(crate) deleted_feature_ids: Vec<u32>,
+    /// Mirror and pattern groups of the `MdlStatus` creation events.
+    pub(crate) copy_groups: Vec<feature::groups::CopyGroup>,
+    /// `FeatDefs` records of the features that a copy group made.
+    pub(crate) copy_records: Vec<feature::groups::CopyRecord>,
     /// Feature names joined to model feature identifiers by reference data.
     pub(crate) reference_names: Vec<FeatureReferenceName>,
     /// Curve chains in the reference lists of features, from reference data.
@@ -3415,7 +3424,8 @@ pub(crate) fn scan_bytes<'a>(
                 feature_reference_names
                     .iter()
                     .map(|reference| reference.feature_id),
-            ),
+            )
+            .chain(curve_chain_references.iter().map(|chain| chain.feature_id)),
     );
     let unlisted_feature_rows = rows_of_streams(
         sections,
@@ -3427,12 +3437,15 @@ pub(crate) fn scan_bytes<'a>(
     // edge count that a later row inherits.
     let face_contours = feature::contours::face_contours(&feature_rows);
     feature_rows.retain(|row| {
-        feature_row_has_model_identity(
-            row,
-            &structural_feature_ids,
-            &feature_operations,
-            &feature_reference_names,
-        )
+        curve_chain_references
+            .iter()
+            .any(|chain| chain.feature_id == row.feature_id)
+            || feature_row_has_model_identity(
+                row,
+                &structural_feature_ids,
+                &feature_operations,
+                &feature_reference_names,
+            )
     });
     let feature_ids = complete_feature_ids(
         structural_feature_ids,
@@ -3466,6 +3479,14 @@ pub(crate) fn scan_bytes<'a>(
         |_| true,
     )?;
     let (feature_definitions, raw_replay_definitions) = feature_definitions_and_replays(sections)?;
+    let (feature_definitions, released_section_owners) =
+        feature::definitions::release_contradicted_label_owners(
+            feature_definitions,
+            &raw_replay_definitions,
+            &feature_geometry_tables,
+            &feature_entity_tables,
+            &feature_rows,
+        );
     let feature_definitions =
         feature::definitions::bind_definition_owners(feature_definitions, &feature_geometry_tables);
     let mut feature_definitions = feature::definitions::bind_trimmed_definition_owners(
@@ -3507,12 +3528,17 @@ pub(crate) fn scan_bytes<'a>(
         .sort_by_key(|left| left.offset);
     let mut section_owner_ranges = section_owner_ranges(sections, &feature_rows)?;
     section_owner_ranges.extend(feature_row_ranges(&unlisted_feature_rows)?);
-    let feature_definitions =
-        feature::definitions::name_definitions_by_owner(feature::definitions::bind_section_owners(
-            feature_definitions,
-            &feature_operations,
-            &section_owner_ranges,
-        ));
+    let feature_definitions = feature::definitions::name_definitions_by_owner(
+        feature::definitions::bind_curve_chain_owners(
+            feature::definitions::bind_section_owners(
+                feature_definitions,
+                &feature_operations,
+                &section_owner_ranges,
+            ),
+            &curve_chain_references,
+            &feature_entity_tables,
+        ),
+    );
     let mut relation_dimension_symbols = ExternalRelationSymbols::default();
     for dimension in feature_definitions
         .iter()
@@ -3562,29 +3588,41 @@ pub(crate) fn scan_bytes<'a>(
         &placement_sources,
         &feature_entity_tables,
     );
-    let blend_features = feature_rows
-        .iter()
-        .filter(|row| row.feature_form() == Some(feature::rows::BLEND_FORM))
-        .map(|row| row.feature_id)
-        .filter(|&id| {
-            feature::rows::unanimous_form(&feature_rows, id) == Some(feature::rows::BLEND_FORM)
-        })
-        .collect::<BTreeSet<_>>();
-    if !blend_features.is_empty() {
-        let sketch_planes = plane_local_systems_for_section_data(
-            ctx,
-            nonvisible_geometry_sections.iter(),
-            &nonvisible_rows_per_section,
-            &nonvisible_params_per_section,
-            &mut local_work_cap_losses,
-        )?;
+    let features_of_form = |form| {
+        feature_rows
+            .iter()
+            .filter(|row| row.feature_form() == Some(form))
+            .map(|row| row.feature_id)
+            .filter(|&id| feature::rows::unanimous_form(&feature_rows, id) == Some(form))
+            .collect::<BTreeSet<_>>()
+    };
+    let blend_features = features_of_form(feature::rows::BLEND_FORM);
+    let nonvisible_planes = plane_local_systems_for_section_data(
+        ctx,
+        nonvisible_geometry_sections.iter(),
+        &nonvisible_rows_per_section,
+        &nonvisible_params_per_section,
+        &mut local_work_cap_losses,
+    )?;
+    if !blend_features.is_empty() || !nonvisible_surface_rows.is_empty() {
         placement::place_later_blend_sections(
             &mut feature_section_transforms,
             &feature_definitions,
             &blend_features,
             &feature_entity_tables,
             &placement_sources,
-            &sketch_planes,
+            &nonvisible_planes,
+        );
+        let mut two_section_features = features_of_form(feature::rows::TRAJECTORY_SWEEP_FORM);
+        two_section_features.extend(&blend_features);
+        placement::place_sections_on_start_caps(
+            &mut feature_section_transforms,
+            &feature_definitions,
+            &two_section_features,
+            &feature_entity_tables,
+            &placement_sources,
+            &nonvisible_surface_rows,
+            &nonvisible_planes,
         );
     }
     let (feature_entities, feature_entity_references) = feature_entity_graph(sections)?;
@@ -3605,6 +3643,18 @@ pub(crate) fn scan_bytes<'a>(
 
     // This reads the borrowed regions, so it comes before the move below.
     let relations = model_relations(sections);
+
+    // These read the borrowed regions, so they come before the move below.
+    let copy_groups = sections
+        .iter()
+        .filter(|section| section.section.name() == "MdlStatus")
+        .flat_map(|section| feature::groups::copy_groups(section.region))
+        .collect();
+    let copy_records = sections
+        .iter()
+        .filter(|section| section.section.name() == "FeatDefs")
+        .flat_map(|section| feature::groups::copy_records(section.region))
+        .collect();
 
     // The `Cow` takes the bytes here, so the scan's borrowed regions end and
     // the framing keeps the owned sections.
@@ -3667,6 +3717,7 @@ pub(crate) fn scan_bytes<'a>(
             local_systems: plane_local_systems,
             cross_section_local_systems: cross_section_plane_local_systems,
             envelopes: plane_envelopes,
+            nonvisible_local_systems: nonvisible_planes,
             nonvisible_envelopes: nonvisible_plane_envelopes,
             cross_section_envelopes: cross_section_plane_envelopes,
             outlines: outline_planes,
@@ -3727,6 +3778,9 @@ pub(crate) fn scan_bytes<'a>(
             loop_restore_directions: feature_loop_restore_directions,
             revolution_extents: feature_revolution_extents,
             definitions: feature_definitions,
+            released_section_owners,
+            copy_groups,
+            copy_records,
             section_transforms: feature_section_transforms,
             operation_states: feature_operation_states,
             name_records: feature_name_records,

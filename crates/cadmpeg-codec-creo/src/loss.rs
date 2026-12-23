@@ -264,8 +264,9 @@ pub(crate) enum CreoLossCode {
     FeatureHoleDirectionAssumed,
     /// A sweep path is the sketch that its curve reference names.
     FeatureSweepPathInferred,
-    /// Of several stored copies of one section, the copy on the internal sketch
-    /// datum of a feature is taken as the section of that feature.
+    /// A section owner is inferred from a sketch plane datum: one of several
+    /// stored copies of one section is taken as the section of a feature, or a
+    /// section takes the owner of its datum against its record.
     FeatureSectionOwnerInferred,
     /// A later blend section has the in-plane axes of the placed section.
     FeatureBlendSectionAxesInferred,
@@ -275,6 +276,8 @@ pub(crate) enum CreoLossCode {
     FeatureSweepSolidInferred,
     /// A partial revolve's axis and rotation sense follow its generated faces.
     FeatureRevolveSenseInferred,
+    /// A section is on the start cap of its sweep, not on its stored sketch plane.
+    FeatureSectionPlaneInferred,
     /// Shell wall direction follows linked planar surface offsets.
     FeatureShellDirectionInferred,
     /// A section row or point is stated as construction from what meets it, not
@@ -304,6 +307,9 @@ pub(crate) enum CreoLossCode {
     FeatureBlendEdgesUnnamed,
     /// A feature value binds a dimension parameter that no stored field names.
     FeatureDimensionBindingInferred,
+    /// A timeline step is listed after the features its operands name, against the
+    /// order of the records.
+    FeatureTimelineOrderInferred,
     /// A shell wall dimension, direction, or removed-face selection is unread.
     FeatureShellDefinitionIncomplete,
     /// History feature definitions retain only source-native semantics.
@@ -547,6 +553,7 @@ impl CreoLossCode {
             Self::FeatureBlendSectionOrderAssumed => "feature.blend-section-order-assumed",
             Self::FeatureSweepSolidInferred => "feature.sweep-solid-inferred",
             Self::FeatureRevolveSenseInferred => "feature.revolve-sense-inferred",
+            Self::FeatureSectionPlaneInferred => "feature.section-plane-inferred",
             Self::FeatureShellDirectionInferred => "feature.shell-direction-inferred",
             Self::FeatureSectionConstructionInferred => "feature.section-construction-inferred",
             Self::FeatureSweepProfileInferred => "feature.sweep-profile-inferred",
@@ -558,6 +565,7 @@ impl CreoLossCode {
             Self::FeatureBlendEdgesContradicted => "feature.blend-edges-contradicted",
             Self::FeatureBlendEdgesUnnamed => "feature.blend-edges-unnamed",
             Self::FeatureDimensionBindingInferred => "feature.dimension-binding-inferred",
+            Self::FeatureTimelineOrderInferred => "feature.timeline-order-inferred",
             Self::FeatureShellDefinitionIncomplete => "feature.shell-definition-incomplete",
             Self::FeatureNativeSemantics => "feature.native-semantics",
             Self::FeatureStateSelectionUnresolved => "feature.state-selection-unresolved",
@@ -734,6 +742,7 @@ impl CreoLossCode {
             | Self::FeatureBlendSectionOrderAssumed
             | Self::FeatureSweepSolidInferred
             | Self::FeatureRevolveSenseInferred
+            | Self::FeatureSectionPlaneInferred
             | Self::FeatureShellDirectionInferred
             | Self::FeatureSectionConstructionInferred
             | Self::FeatureSweepProfileInferred
@@ -745,6 +754,7 @@ impl CreoLossCode {
             | Self::FeatureBlendEdgesContradicted
             | Self::FeatureBlendEdgesUnnamed
             | Self::FeatureDimensionBindingInferred
+            | Self::FeatureTimelineOrderInferred
             | Self::FeatureShellDefinitionIncomplete
             | Self::FeatureNativeSemantics
             | Self::FeatureStateSelectionUnresolved
@@ -923,6 +933,7 @@ impl CreoLossCode {
             | Self::FeatureBlendSectionOrderAssumed
             | Self::FeatureSweepSolidInferred
             | Self::FeatureRevolveSenseInferred
+            | Self::FeatureSectionPlaneInferred
             | Self::FeatureShellDirectionInferred
             | Self::FeatureSectionConstructionInferred
             | Self::FeatureSweepProfileInferred
@@ -934,6 +945,7 @@ impl CreoLossCode {
             | Self::FeatureBlendEdgesContradicted
             | Self::FeatureBlendEdgesUnnamed
             | Self::FeatureDimensionBindingInferred
+            | Self::FeatureTimelineOrderInferred
             | Self::FeatureShellDefinitionIncomplete
             | Self::FeatureNativeSemantics
             | Self::FeatureStateSelectionUnresolved
@@ -1164,6 +1176,7 @@ mod tests {
                 "feature.blend-section-order-assumed",
                 "feature.sweep-solid-inferred",
                 "feature.revolve-sense-inferred",
+                "feature.section-plane-inferred",
                 "feature.shell-direction-inferred",
                 "feature.section-construction-inferred",
                 "feature.sweep-profile-inferred",
@@ -1175,6 +1188,7 @@ mod tests {
                 "feature.blend-edges-contradicted",
                 "feature.blend-edges-unnamed",
                 "feature.dimension-binding-inferred",
+                "feature.timeline-order-inferred",
                 "feature.shell-definition-incomplete",
                 "feature.native-semantics",
                 "feature.state-selection-unresolved",

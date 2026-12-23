@@ -422,6 +422,9 @@ fn reference_list_head(payload: &[u8], marker: usize) -> Option<ReferenceListHea
     })
 }
 
+/// The reference type of a feature reference to a curve chain.
+pub(crate) const CURVE_CHAIN_REFERENCE: u32 = 3;
+
 /// Decode the reference-list entries that carry a curve chain: a name entry, one
 /// attribute byte, then `f8 <count>` and the curve identifiers. A list ends at
 /// the next list head, or after its declared number of name entries.

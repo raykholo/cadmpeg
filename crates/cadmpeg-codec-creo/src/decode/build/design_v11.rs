@@ -7,7 +7,7 @@
 //! design records: whether its bodies belong to members minted for them is
 //! under review (interim, errata A1).
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::{BTreeMap, BTreeSet, VecDeque};
 
 use cadmpeg_core::decode::DecodeContext;
 use cadmpeg_core::CodecError;
@@ -42,6 +42,7 @@ mod options;
 mod parameters;
 mod relations;
 mod sketches;
+mod sweep_planes;
 
 const TIMELINE: IdentityNamespace = cadmpeg_ir::identity_namespace!("creo", "model", "timeline");
 const SECTIONS: IdentityNamespace = cadmpeg_ir::identity_namespace!("creo", "model", "sections");
@@ -57,7 +58,8 @@ pub(super) fn project(
     definition: &ProductDefinitionId,
     losses: &mut Vec<LossNote>,
 ) -> Result<(), CodecError> {
-    let timeline = carriers.features().iter().collect::<Vec<_>>();
+    let timeline = regeneration_order(carriers.features());
+    losses.extend(timeline_order_loss_note(&timeline, carriers.features()));
     if timeline.is_empty() && carriers.sections().is_empty() {
         return Ok(());
     }
@@ -91,7 +93,7 @@ pub(super) fn project(
     parameters::omit_measured_display(ir);
     project_scope(ctx, ir, definition, &timeline, &owners, &names)?;
     blend_edges::apply(scan, ir, &timeline, &owners, &names, losses);
-    losses.extend(round_sweep_loss_notes(scan, ir, carriers, &timeline)?);
+    sweep_planes::apply(ctx, scan, carriers.length_scale_mm(), ir, &timeline)?;
     // After the passes that read the numbers.
     for id in driven_values::apply(scan, ir) {
         losses.push(
@@ -100,6 +102,7 @@ pub(super) fn project(
             )),
         );
     }
+    losses.extend(round_sweep_loss_notes(scan, ir, carriers, &timeline)?);
     losses.extend(flange_loss_notes(
         timeline.iter().map(|record| &record.operation),
     ));
@@ -185,13 +188,22 @@ pub(super) fn project(
             )),
         );
     }
-    for record in timeline.iter().filter(
-        |record| matches!(&record.operation, Operation::Sweep(sweep) if sweep.path.is_some()),
-    ) {
-        losses.push(crate::loss::CreoLossCode::FeatureSweepPathInferred.note(format!(
-            "The sweep path is the sketch that the one curve reference of the feature names; its role is not stored: {}",
-            record.id
-        )));
+    for record in &timeline {
+        let Operation::Sweep(sweep) = &record.operation else {
+            continue;
+        };
+        let Some(path) = &sweep.path else {
+            continue;
+        };
+        let named = if path.curves.is_some() {
+            "the curves that the one curve reference of the feature names; their role is not stored"
+        } else {
+            "the sketch that the one curve reference of the feature names, because a curve of the reference states no end points; its role is not stored"
+        };
+        losses.push(
+            crate::loss::CreoLossCode::FeatureSweepPathInferred
+                .note(format!("The sweep path is {named}: {}", record.id)),
+        );
     }
     for transform in scan
         .features
@@ -202,6 +214,26 @@ pub(super) fn project(
         losses.push(
             crate::loss::CreoLossCode::FeatureBlendSectionAxesInferred.note(format!(
                 "The later section of a blend is placed where its stored sketch plane meets the two shared reference planes, with the in-plane axes of the placed section; no read record states that frame: FeatDefs offset {}",
+                transform.offset
+            )),
+        );
+    }
+    for stated in &scan.features.released_section_owners {
+        losses.push(
+            crate::loss::CreoLossCode::FeatureSectionOwnerInferred.note(format!(
+                "The datum tables contradict the owner that a section record states; the section has the owner of its sketch plane datum: stated feature {stated}"
+            )),
+        );
+    }
+    for transform in scan
+        .features
+        .section_transforms
+        .iter()
+        .filter(|transform| transform.plane_inferred)
+    {
+        losses.push(
+            crate::loss::CreoLossCode::FeatureSectionPlaneInferred.note(format!(
+                "A section is on the start cap of its sweep and not on the stored sketch plane: FeatDefs offset {}",
                 transform.offset
             )),
         );
@@ -295,9 +327,57 @@ fn states_inferred_sense(operation: &Operation) -> bool {
     )
 }
 
+/// The note for a timeline that moved a step behind its operands: one for the
+/// timeline, whatever the number of moved steps.
+fn timeline_order_loss_note(
+    timeline: &[&FeatureRecord],
+    features: &[FeatureRecord],
+) -> Option<LossNote> {
+    timeline
+        .iter()
+        .zip(features)
+        .any(|(placed, record)| placed.id != record.id)
+        .then(|| {
+            crate::loss::CreoLossCode::FeatureTimelineOrderInferred.note(
+                "The timeline lists a feature behind the features its operands name, against the order of the records; that order is assumed.",
+            )
+        })
+}
+
+/// The features in timeline order: the order of the records, except that a
+/// feature waits for every feature that its operands name. Features whose
+/// operands form a cycle come last.
+fn regeneration_order(features: &[FeatureRecord]) -> Vec<&FeatureRecord> {
+    let listed = features
+        .iter()
+        .map(|record| &record.id)
+        .collect::<BTreeSet<_>>();
+    let mut placed = BTreeSet::new();
+    let mut held = BTreeMap::<&FeatureId, Vec<&FeatureRecord>>::new();
+    let mut order = Vec::with_capacity(features.len());
+    for record in features {
+        let mut next = VecDeque::from([record]);
+        while let Some(record) = next.pop_front() {
+            let missing = record.operation.producers().into_iter().find(|producer| {
+                **producer != record.id && listed.contains(producer) && !placed.contains(producer)
+            });
+            if let Some(producer) = missing {
+                held.entry(producer).or_default().push(record);
+                continue;
+            }
+            order.push(record);
+            placed.insert(&record.id);
+            next.extend(held.remove(&record.id).into_iter().flatten());
+        }
+    }
+    order.extend(held.into_values().flatten());
+    order
+}
+
 /// Marks what the projection infers: the axis of a partial revolve, the Boolean
 /// of a sweep whose effect the decoder infers, and the order of a timeline that
-/// lists a feature without a stored operation beside another feature.
+/// lists a feature without a stored operation beside another feature, or a
+/// feature after one that its operands name against the order of the records.
 pub(super) fn mark_inferred(
     scan: &ContainerScan,
     carriers: &SourceUnitCarriers,
@@ -347,11 +427,15 @@ pub(super) fn mark_inferred(
         }
         Member::Container(_) => false,
     };
+    let moved = regeneration_order(carriers.features())
+        .iter()
+        .zip(carriers.features())
+        .any(|(placed, record)| placed.id != record.id);
     for container in &ir.design.containers {
         let Container::Ordered { id, members, .. } = container else {
             continue;
         };
-        if members.len() > 1 && !members.iter().all(stored) {
+        if members.len() > 1 && (moved || !members.iter().all(stored)) {
             annotations.field_exactness(id, ORDER, Exactness::Inferred)?;
         }
     }
@@ -578,6 +662,7 @@ fn project_feature(
             FeatureOperation::Patch(value) => Some(&mut value.source_settings),
             FeatureOperation::SheetMetal(value) => Some(&mut value.source_settings),
             FeatureOperation::Curve(value) => Some(&mut value.source_settings),
+            FeatureOperation::Pattern(value) => Some(&mut value.source_settings),
             FeatureOperation::Native {
                 source_settings, ..
             }
@@ -631,6 +716,7 @@ fn path_sweep_loss_notes<'a>(
             crate::decode::operation::Operation::Sweep(sweep) => {
                 sweeps += 1;
                 unwitnessed += usize::from(!sweep.witnessed);
+                capped += usize::from(sweep.solid == Some(true));
             }
             crate::decode::operation::Operation::Blend(blend) => {
                 blends += 1;
@@ -661,7 +747,7 @@ fn path_sweep_loss_notes<'a>(
     }
     if capped != 0 {
         notes.push(crate::loss::CreoLossCode::FeatureSweepSolidInferred.note(format!(
-            "{capped} blend feature(s) are stated as solids because each has a cap face at both ends; no read record states the body form."
+            "{capped} trajectory sweep or blend feature(s) are stated as solids because each has a cap face at both ends; no read record states the body form."
         )));
     }
     notes

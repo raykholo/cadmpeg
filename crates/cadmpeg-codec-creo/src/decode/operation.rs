@@ -10,7 +10,7 @@ use cadmpeg_core::text::NonBlankString;
 use cadmpeg_core::CodecError;
 use cadmpeg_ir::design::construction::{FrameValue, PlaneValue};
 use cadmpeg_ir::design::ids::FeatureId;
-use cadmpeg_ir::design::ids::SketchId;
+use cadmpeg_ir::design::ids::{SketchEntityId, SketchId};
 use cadmpeg_ir::design::ops::sheet_metal::{HeightDatum, NormalSide};
 use cadmpeg_ir::ids::{EdgeId, FaceId};
 use cadmpeg_ir::math::{Point3, Vector3};
@@ -172,13 +172,22 @@ pub(super) struct Revolve {
     pub(super) solid: Option<bool>,
 }
 
+/// The path of a sweep in a sketch.
+#[derive(Debug, Clone, PartialEq)]
+pub(super) struct SweepPath {
+    pub(super) sketch: SketchId,
+    /// The curves of one connected run, in its order. `None` where a curve
+    /// states no end points, so the path is the sketch.
+    pub(super) curves: Option<Vec<SketchEntityId>>,
+}
+
 /// A section moved along one path.
 #[derive(Debug, Clone, PartialEq)]
 pub(super) struct Sweep {
     /// The record of the section the feature owns.
     pub(super) profile: Profile,
-    /// The section that the sweep's curve reference names, inferred as the path.
-    pub(super) path: Option<SketchId>,
+    /// The curves that the sweep's curve reference names, inferred as the path.
+    pub(super) path: Option<SweepPath>,
     pub(super) effect: Effect,
     /// Whether the result is a solid or a sheet.
     pub(super) solid: Option<bool>,
@@ -474,6 +483,13 @@ pub(super) enum Operation {
     /// The curves where two sets of surfaces meet.
     Intersect,
     Mirror,
+    /// A feature that a mirror made from `source` about the datum plane that
+    /// `plane_feature` owns.
+    MirrorCopy {
+        source: FeatureId,
+        plane_feature: FeatureId,
+        plane: PlaneFrame,
+    },
     TreeNode(TreeNode),
     Helix(Helix),
     /// A curve relation that states no curve of a known kind.
@@ -497,7 +513,9 @@ impl Operation {
             return Ok(stored);
         };
         match &mut stored {
-            Self::DatumPlane(Some(frame)) => scale_finite_point3(&mut frame.origin, scale)?,
+            Self::DatumPlane(Some(frame)) | Self::MirrorCopy { plane: frame, .. } => {
+                scale_finite_point3(&mut frame.origin, scale)?;
+            }
             Self::DatumPoints(points) => {
                 for point in points {
                     scale_finite_point3(point, scale)?;
@@ -644,6 +662,11 @@ impl Operation {
             Self::Round(Round { edges, .. }) | Self::Chamfer(Chamfer { edges, .. }) => {
                 Box::new(edges.producers())
             }
+            Self::MirrorCopy {
+                source,
+                plane_feature,
+                ..
+            } => Box::new([source, plane_feature].into_iter()),
             _ => Box::new(std::iter::empty()),
         };
         for feature in named {
