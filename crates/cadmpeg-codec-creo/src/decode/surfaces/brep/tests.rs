@@ -30,6 +30,7 @@ mod component_topology;
 mod disjoint_regions;
 mod eligible_index;
 mod face_references;
+mod half_tube;
 mod loop_ring;
 mod pcurve_emission;
 mod semicircle;
