@@ -5,7 +5,7 @@
 use cadmpeg_ir::design::dimension::Dimension;
 use cadmpeg_ir::design::feature::FeatureOperation;
 use cadmpeg_ir::design::names::{NameKind, NativeNameValue, TopoName};
-use cadmpeg_ir::design::ops::dressup::ShellFeature;
+use cadmpeg_ir::design::ops::dressup::{ChamferSize, ShellFeature};
 use cadmpeg_ir::design::ops::shared::{Limit, Span};
 use cadmpeg_ir::design::ops::swept::ExtrudeDirection;
 use cadmpeg_ir::design::options::{Thickness, WallSide};
@@ -488,4 +488,45 @@ fn a_shell_that_offsets_a_cylinder_leaves_the_side_unread() {
         &result,
         CreoLossCode::FeatureShellDefinitionIncomplete
     ));
+}
+
+#[test]
+fn a_chamfer_first_created_as_a_shell_is_stated_between_the_extrude_and_the_shell() {
+    let result = Part {
+        chamfer: true,
+        ..Part::new(Removed::References(&[END_CAP]))
+    }
+    .decode();
+    let operation = &design::feature(result.ir(), u32::from(CHAMFER))
+        .definition
+        .operation;
+    let FeatureOperation::Chamfer(chamfer) = operation else {
+        panic!("a chamfer: {operation:#?}");
+    };
+    let [set] = chamfer.sets.as_slice() else {
+        panic!("one chamfer set: {:#?}", chamfer.sets);
+    };
+    let Some(ChamferSize::Distance(Dimension::Literal(distance))) = &set.size else {
+        panic!("one distance: {:#?}", set.size);
+    };
+    assert!((distance.get() - 3.0).abs() <= TOLERANCE);
+    assert!(charged(
+        &result,
+        CreoLossCode::FeatureChamferDistanceAssumed
+    ));
+    // No body states which faces lie beside the chamfer.
+    assert!(matches!(set.edges.picks, Picks::Unread));
+
+    assert_wall(&result, 2.0, Some(WallSide::Inside));
+    assert_eq!(removed(&result), Some(vec![face(EXTRUDE, END_CAP)]));
+}
+
+#[test]
+fn a_shell_names_a_removed_face_that_the_chamfer_before_it_made() {
+    let result = Part {
+        chamfer: true,
+        ..Part::new(Removed::Roster(&[CHAMFER_FACE]))
+    }
+    .decode();
+    assert_eq!(removed(&result), Some(vec![face(CHAMFER, CHAMFER_FACE)]));
 }
