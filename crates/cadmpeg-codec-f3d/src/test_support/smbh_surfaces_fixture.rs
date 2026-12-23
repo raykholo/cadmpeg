@@ -1,5 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
+use cadmpeg_asm::asm_header;
+
 use crate::test_support::smbh_blocks_fixture::{
     generated_curve_block, generated_pcurve_block, generated_rational_surface_block,
     generated_surface_block,
@@ -9,8 +11,8 @@ use crate::test_support::smbh_geometry_fixture::{
 };
 use crate::test_support::smbh_records::{push_entity_head, push_generated_plane, solved_records};
 use crate::test_support::tokens_fixture::{
-    push_native_enum, push_tagged_i64, push_u8_string, t_dbl, t_end, t_ident, t_long, t_pos,
-    t_u16_string, t_vec,
+    push_native_enum, push_tagged_i64, push_u8_string, t_dbl, t_end, t_ident, t_long, t_pos, t_ref,
+    t_subident, t_u16_string, t_vec,
 };
 
 pub(crate) fn synthetic_cyl_spl_sur_smbh() -> Vec<u8> {
