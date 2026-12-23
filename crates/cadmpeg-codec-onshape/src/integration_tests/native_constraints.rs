@@ -409,7 +409,7 @@ fn a_centerline_dimension_of_another_form_stays_native() {
             .report()
             .losses
             .iter()
-            .any(|loss| loss.detail.contains(reason)));
+            .any(|loss| loss.message.contains(reason)));
         crate::test_support::review::validate(result);
     }
 }
@@ -443,7 +443,7 @@ fn a_dimension_to_an_operand_outside_the_sketch_says_so() {
             .report()
             .losses
             .iter()
-            .any(|loss| loss.detail.contains(reason)));
+            .any(|loss| loss.message.contains(reason)));
         crate::test_support::review::validate(result);
     }
 }
