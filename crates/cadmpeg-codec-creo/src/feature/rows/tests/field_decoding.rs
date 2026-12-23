@@ -76,7 +76,7 @@ fn named_datum_row() -> FeatureRow {
 fn named_datum_row_decodes_one_geometry_table() {
     let row = named_datum_row();
     assert_eq!(
-        super::super::geometry_tables(std::slice::from_ref(&row))
+        super::super::geometry_tables(std::slice::from_ref(&row), &[])
             .expect("named datum table decodes")
             .len(),
         1

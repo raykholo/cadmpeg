@@ -2300,3 +2300,11 @@ the assembly sections outside `NeuAsmSld.members`.
 **Known.** `creo_prt.md` §2.3 reads `2d` as positive and `46` as negative in the chart bounds, outline corners and local-system origin of positional plane and cylinder rows. The decoder's token walk over a positional surface row still reads `2d` as negative and `46` as positive, and some round-envelope frames take their corners from those tokens. Cone, torus, sphere, spline and fillet rows have no envelope that was checked against their surface.
 
 **Need.** One part with a rounded edge, a cone and a torus whose outlines span both sides of the origin in each axis, saved at two positions that differ by a translation along all three axes, so that each stored coordinate changes by a known signed amount.
+
+### DE-4071. Section location frames with a field that is not null
+
+**Question.** How does an unlabelled section-location record store a `rigid_data`, `p_dg_data`, `p_cosm_data` or `draft_setup_ptr` field that is not null?
+
+**Known.** After a `07 NONAME 00` placement header, an unlabelled section-location record stores an `f7` class reference, a compact rotation with an origin, an optional `f7` class reference with entity identifiers, and four `e1`, one for each of these fields when it is null. A record with any other byte at one of these four positions states no frame.
+
+**Need.** One extrusion with an internal sketch, saved, and saved again after one draft setup is defined in the sketch and nothing else changes. Compare the bytes after the section-location frame.

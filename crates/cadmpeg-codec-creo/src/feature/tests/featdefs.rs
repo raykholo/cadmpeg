@@ -1487,3 +1487,104 @@ fn unlabelled_frame_requires_complete_numeric_section_name() {
         );
     }
 }
+
+/// A compact body with the axes X, Y and Z and the origin `(0, 0, -100)`.
+const NULL_CLOSED_BODY: &[u8] = b"\x0f\x18\xe5\x0f\x18\xe5\x0f\x18\xe4\x48\x59\x00";
+
+/// The frame of a nameless placement followed by `body` and `close`.
+fn null_closed_frame(body: &[u8], close: &[u8]) -> Option<[f64; 12]> {
+    let mut payload = NAMELESS_PLACEMENT.to_vec();
+    payload.extend_from_slice(b"\xf7\x80\xd9");
+    payload.extend_from_slice(body);
+    payload.extend_from_slice(close);
+    let cache = crate::scalar::ScalarCache::from_section_checked(&payload);
+    let frame = crate::feature::definitions::unlabelled_section_location_frame(
+        &payload,
+        0,
+        payload.len(),
+        &cache,
+    )?;
+    assert_eq!(
+        frame.kind,
+        crate::feature::definitions::FeatureParameterFrameKind::LocalSystem
+    );
+    assert_eq!(frame.offset, NAMELESS_PLACEMENT.len());
+    assert_eq!(frame.body, body);
+    frame
+        .decoded_values
+        .map(cadmpeg_ir::units::FiniteVector::get)
+}
+
+#[test]
+fn four_null_fields_close_the_section_location_frame() {
+    let lowered = [
+        1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, -100.0,
+    ];
+    let mut level = lowered;
+    level[11] = 0.0;
+    // Section x is model y, section y is model z, and the origin is (400, 0, 0).
+    let turned = [0.0, 1.0, 0.0, 0.0, 0.0, 1.0, 1.0, 0.0, 0.0, 400.0, 0.0, 0.0];
+    let turned_body: &[u8] = b"\x18\xe4\x0f\xe4\x18\xe5\x0f\x18\x2f\x79\x00\x18\xe4";
+    for (body, close, expected) in [
+        (NULL_CLOSED_BODY, &b"\xe1\xe1\xe1\xe1\xf3"[..], lowered),
+        (turned_body, b"\xe1\xe1\xe1\xe1", turned),
+        // An empty array of hidden entities, and one that names two.
+        (
+            b"\x0f\x18\xe5\x0f\x18\xe5\x0f\x18\xe5",
+            b"\xf7\x80\xdb\xe1\xe1\xe1\xe1",
+            level,
+        ),
+        (
+            NULL_CLOSED_BODY,
+            b"\xf7\x80\xda\x79\x80\x85\xe1\xe1\xe1\xe1",
+            lowered,
+        ),
+    ] {
+        assert_eq!(
+            null_closed_frame(body, close),
+            Some(expected),
+            "{close:02x?}"
+        );
+    }
+}
+
+#[test]
+fn an_incomplete_null_close_states_no_section_location_frame() {
+    for close in [
+        // A field after the frame is not null.
+        &b"\xe1\xe1\xe1\xe0"[..],
+        b"\xe1\xe1\xe1",
+        // Another byte stands before the null fields.
+        b"\x00\xe1\xe1\xe1\xe1",
+        // A second frame closes the same way.
+        b"\xe1\xe1\xe1\xe1\xf7\x80\xd9\x0f\x18\xe5\x0f\x18\xe5\x0f\x18\xe5\xe1\xe1\xe1\xe1",
+    ] {
+        assert_eq!(
+            null_closed_frame(NULL_CLOSED_BODY, close),
+            None,
+            "{close:02x?}"
+        );
+    }
+    // The rotation is left-handed.
+    assert_eq!(
+        null_closed_frame(b"\x0f\x18\xe5\x0f\x18\xe5\x10\x18\xe5", b"\xe1\xe1\xe1\xe1"),
+        None
+    );
+}
+
+#[test]
+fn the_null_close_needs_a_placement_record() {
+    let mut payload = b"\xe3S2D0003\0\xf7\x80\xd9".to_vec();
+    payload.extend_from_slice(NULL_CLOSED_BODY);
+    payload.extend_from_slice(b"\xe1\xe1\xe1\xe1");
+    let cache = crate::scalar::ScalarCache::from_section_checked(&payload);
+    assert!(
+        crate::feature::definitions::unlabelled_section_location_frame(
+            &payload,
+            0,
+            payload.len(),
+            &cache,
+        )
+        .is_none()
+    );
+}

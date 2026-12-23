@@ -7122,6 +7122,11 @@ fn compact_section_location_frame(
     let supports = scalar::decode_compact_plane_rotation(body, cache)?
         .ok()?
         .get();
+    section_axes_and_origin(supports)
+}
+
+/// The section x axis, y axis, normal, and origin of two support directions.
+fn section_axes_and_origin(supports: [f64; 12]) -> Option<cadmpeg_ir::units::FiniteVector<12>> {
     let u_axis = [supports[0], supports[1], supports[2]];
     let v_axis = [supports[6], supports[7], supports[8]];
     let normal = <[f64; 3]>::from(
@@ -7174,15 +7179,14 @@ fn section_location_values(
 /// at an `e3 S2D<digits> 00` definition boundary. The frame is read only when
 /// exactly one such class reference and body, whose bytes decode completely
 /// as a compact rotation with an origin, lies between that start and the end
-/// of the definition.
+/// of the definition. After a `NONAME` header without that close, four null
+/// fields can close the frame.
 pub(crate) fn unlabelled_section_location_frame(
     payload: &[u8],
     start: usize,
     end: usize,
     cache: &scalar::ScalarCache,
 ) -> Option<FeatureParameterFrame> {
-    const CLOSE: &[u8] = b"\xe1\xe3\xe1\xe3";
-    const BODY_WINDOW: usize = 48;
     let header = find_bytes(payload, NAMELESS_PLACEMENT_HEADER, start, end).or_else(|| {
         find_bytes(payload, b"\x07S2D", start, end)
             .is_none()
@@ -7192,6 +7196,83 @@ pub(crate) fn unlabelled_section_location_frame(
         let length = name.iter().position(|byte| *byte == 0)?;
         (length > 0 && name.get(..length)?.iter().all(u8::is_ascii_digit)).then_some(start)
     })?;
+    if let Some((class_offset, body)) = compact_frame_before_close(payload, header, end, cache) {
+        return Some(FeatureParameterFrame {
+            kind: FeatureParameterFrameKind::LocalSystem,
+            owner: FeatureParameterFrameOwner::SectionLocation,
+            decoded_values: section_location_values(body, cache),
+            body: body.to_vec(),
+            offset: class_offset,
+        });
+    }
+    // A definition without a placement record states no plane that the frame
+    // can place, so only the placed form reads the null-field close.
+    payload
+        .get(header..end)?
+        .starts_with(NAMELESS_PLACEMENT_HEADER)
+        .then_some(())?;
+    let (class_offset, body, values) =
+        compact_frame_before_null_fields(payload, header, end, cache)?;
+    Some(FeatureParameterFrame {
+        kind: FeatureParameterFrameKind::LocalSystem,
+        owner: FeatureParameterFrameOwner::SectionLocation,
+        decoded_values: Some(values),
+        body: body.to_vec(),
+        offset: class_offset,
+    })
+}
+
+/// The one class reference and compact rotation body between `header` and `end`
+/// that the null successor fields of the section location close.
+///
+/// The labelled record stores `local_sys`, an optional `entities_to_hide`
+/// array, and then `rigid_data`, `p_dg_data`, `p_cosm_data` and
+/// `draft_setup_ptr`. Four `e1` are those four fields, each null.
+fn compact_frame_before_null_fields<'a>(
+    payload: &'a [u8],
+    header: usize,
+    end: usize,
+    cache: &scalar::ScalarCache,
+) -> Option<(usize, &'a [u8], cadmpeg_ir::units::FiniteVector<12>)> {
+    const NULL_FIELDS: &[u8] = &[0xe1; 4];
+    let region = payload.get(..end)?;
+    let mut found = (header..end).filter_map(|class_offset| {
+        (region.get(class_offset) == Some(&psb::token::ENTITY_REF)).then_some(())?;
+        let (_, body_start) = psb::reference_id(region, class_offset + 1).ok()?;
+        let tail = region.get(body_start..)?;
+        let (supports, length) = scalar::decode_compact_plane_rotation_prefix(tail, cache)?;
+        let body = tail.get(..length)?;
+        let close = after_hidden_entities(tail, length)?;
+        tail.get(close..)?.starts_with(NULL_FIELDS).then_some(())?;
+        Some((class_offset, body, section_axes_and_origin(supports.get())?))
+    });
+    let frame = found.next()?;
+    found.next().is_none().then_some(frame)
+}
+
+/// The offset after an optional positional `entities_to_hide` array: its class
+/// reference and the entity identifiers.
+fn after_hidden_entities(bytes: &[u8], offset: usize) -> Option<usize> {
+    if bytes.get(offset) != Some(&psb::token::ENTITY_REF) {
+        return Some(offset);
+    }
+    let (_, mut cursor) = psb::reference_id(bytes, offset + 1).ok()?;
+    while let Ok((_, next)) = psb::reference_id(bytes, cursor) {
+        cursor = next;
+    }
+    Some(cursor)
+}
+
+/// The one class reference and compact rotation body before an `e1 e3 e1 e3`
+/// close between `header` and `end`.
+fn compact_frame_before_close<'a>(
+    payload: &'a [u8],
+    header: usize,
+    end: usize,
+    cache: &scalar::ScalarCache,
+) -> Option<(usize, &'a [u8])> {
+    const CLOSE: &[u8] = b"\xe1\xe3\xe1\xe3";
+    const BODY_WINDOW: usize = 48;
     let mut found = Vec::new();
     for close in cadmpeg_core::bytes::find_iter(&payload[header..end], CLOSE) {
         let close = header + close;
@@ -7217,13 +7298,7 @@ pub(crate) fn unlabelled_section_location_frame(
     let [(class_offset, body)] = found.as_slice() else {
         return None;
     };
-    Some(FeatureParameterFrame {
-        kind: FeatureParameterFrameKind::LocalSystem,
-        owner: FeatureParameterFrameOwner::SectionLocation,
-        decoded_values: section_location_values(body, cache),
-        body: body.to_vec(),
-        offset: *class_offset,
-    })
+    Some((*class_offset, *body))
 }
 
 fn definitions_in_ranges(

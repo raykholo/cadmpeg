@@ -359,6 +359,30 @@ pub(in super::super) fn start_cap_lies_on_section(
         && (station - origin).abs() <= EPS_GEOMETRY_AGREEMENT * station.abs().max(1.0)
 }
 
+/// The extent between the ordered caps of an extrusion whose start cap lies on
+/// its section plane.
+///
+/// Another feature can shorten the side faces of the sweep. The stations of the
+/// two stored caps stay the ends of the sweep, so a caller reads them before the
+/// bounds of the sides.
+pub(in super::super) fn section_cap_extent(
+    scan: &ContainerScan,
+    ir: &CadIr,
+    source_carriers: &crate::decode::source_carriers::SourceUnitCarriers,
+    feature_id: u32,
+    transform: &crate::placement::FeatureSectionTransform,
+) -> Result<Option<(ExtrudeExtent, [f64; 3])>, CodecError> {
+    let Some((Some(extent), direction)) =
+        generated_cap_plane_extent(scan, ir, source_carriers, feature_id)?
+    else {
+        return Ok(None);
+    };
+    Ok(
+        start_cap_lies_on_section(scan, feature_id, transform, direction)
+            .then_some((extent, direction)),
+    )
+}
+
 pub(in super::super) fn generated_cap_plane_extent(
     scan: &ContainerScan,
     ir: &CadIr,

@@ -403,7 +403,36 @@ const CHOICE_LABELS: &[&[u8]] = &[
     b"misc_choice",
 ];
 
+/// The lowest root schema class of a feature row.
+const LOWEST_ROW_SCHEMA_CLASS: u32 = 911;
+
+/// Feature identifier of a row head for a feature outside the listed
+/// namespace. The head is stricter than that of a listed feature, because no
+/// other record confirms the identifier: the attribute bytes before the schema
+/// marker hold no other compound close, and the class is a row class.
+fn unlisted_row_head(payload: &[u8], offset: usize) -> Option<u32> {
+    let (id, body_start) = psb::reference_id(payload, offset).ok()?;
+    let body = payload.get(body_start..)?;
+    let attributes = body
+        .iter()
+        .take(15)
+        .position(|&byte| byte == psb::token::COMPOUND_CLOSE)
+        .filter(|&length| length >= 2)?;
+    (id != 0 && body.get(attributes + 1) == Some(&0xf6)).then_some(())?;
+    let (class, after) = psb::complete_compact_int(body, attributes + 2)?;
+    (class >= LOWEST_ROW_SCHEMA_CLASS && body.get(after) == Some(&0xe1)).then_some(id)
+}
+
+/// The rows of the listed features. A row ends at the next row head, also when
+/// that row belongs to a feature outside `feature_ids`.
 pub(super) fn row_spans(payload: &[u8], feature_ids: &BTreeSet<u32>) -> Vec<(usize, usize, u32)> {
+    split_row_spans(payload, feature_ids).0
+}
+
+type RowSpans = Vec<(usize, usize, u32)>;
+
+/// The rows of the listed features, and the rows of the other features.
+fn split_row_spans(payload: &[u8], feature_ids: &BTreeSet<u32>) -> (RowSpans, RowSpans) {
     // The raw section header is present when the caller passes the complete
     // section extent instead of the payload after `#<name>\n`.
     let section_header_end = if payload.first() == Some(&b'#') {
@@ -415,6 +444,7 @@ pub(super) fn row_spans(payload: &[u8], feature_ids: &BTreeSet<u32>) -> Vec<(usi
         None
     };
     let mut starts = Vec::new();
+    let mut unlisted_starts = Vec::new();
     for offset in 0..payload.len() {
         let Ok((id, after)) = psb::reference_id(payload, offset) else {
             continue;
@@ -441,6 +471,9 @@ pub(super) fn row_spans(payload: &[u8], feature_ids: &BTreeSet<u32>) -> Vec<(usi
                 starts.push((offset, id, schema_class == SchemaClass::Hole));
             }
         }
+        if starts_at_row_boundary && !feature_ids.contains(&id) {
+            unlisted_starts.extend(unlisted_row_head(payload, offset).map(|id| (offset, id)));
+        }
     }
     starts.sort_unstable_by(Ord::cmp);
     // One stream can expose the same feature identifier under conflicting
@@ -463,14 +496,25 @@ pub(super) fn row_spans(payload: &[u8], feature_ids: &BTreeSet<u32>) -> Vec<(usi
             retained_starts.push((start, id));
         }
     }
-    let mut spans = Vec::new();
-    for (index, &(start, id)) in retained_starts.iter().enumerate() {
-        let end = retained_starts
-            .get(index + 1)
-            .map_or(payload.len(), |&(next, _)| next);
-        spans.push((start, end, id));
-    }
-    spans
+    let boundaries = retained_starts
+        .iter()
+        .chain(&unlisted_starts)
+        .map(|&(start, _)| start)
+        .collect::<BTreeSet<_>>();
+    let spans = |starts: &[(usize, u32)]| -> RowSpans {
+        starts
+            .iter()
+            .map(|&(start, id)| {
+                let end = boundaries
+                    .range(start + 1..)
+                    .next()
+                    .copied()
+                    .unwrap_or(payload.len());
+                (start, end, id)
+            })
+            .collect()
+    };
+    (spans(&retained_starts), spans(&unlisted_starts))
 }
 
 /// Read the fixed-prefix root schema class from one candidate row span.
@@ -496,8 +540,26 @@ pub(crate) fn rows(
     feature_ids: &BTreeSet<u32>,
     stream_offset: usize,
 ) -> Vec<FeatureRow> {
+    rows_in_spans(payload, row_spans(payload, feature_ids), stream_offset)
+}
+
+/// Decode the rows of the features outside `feature_ids`. They state no
+/// feature. Their bytes still hold saved sections of the stream.
+pub(crate) fn unlisted_rows(
+    payload: &[u8],
+    feature_ids: &BTreeSet<u32>,
+    stream_offset: usize,
+) -> Vec<FeatureRow> {
+    rows_in_spans(
+        payload,
+        split_row_spans(payload, feature_ids).1,
+        stream_offset,
+    )
+}
+
+fn rows_in_spans(payload: &[u8], spans: RowSpans, stream_offset: usize) -> Vec<FeatureRow> {
     let mut decoded = Vec::new();
-    for (start, end, feature_id) in row_spans(payload, feature_ids) {
+    for (start, end, feature_id) in spans {
         let Ok((_, body_start)) = psb::reference_id(payload, start) else {
             continue;
         };
@@ -781,9 +843,54 @@ pub(crate) fn choice_fields(
     Ok(fields)
 }
 
+const DATUM_TABLE_LABEL: &[u8] = b"dtm_id_tab";
+
+/// One labelled `dtm_id_tab` header. It declares the table class of the
+/// positional datum tables after it in the stream.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct DatumTableDeclaration {
+    /// Absolute offset of the containing `AllFeatur` section.
+    pub(crate) stream_offset: usize,
+    /// Absolute offset of the label.
+    pub(crate) offset: usize,
+    /// Declared table class.
+    pub(crate) entity_class: u32,
+}
+
+/// Read every labelled `dtm_id_tab` header of one stream, whichever row holds
+/// it.
+pub(crate) fn datum_table_declarations(
+    payload: &[u8],
+    stream_offset: usize,
+) -> Result<Vec<DatumTableDeclaration>, CodecError> {
+    let mut declarations = Vec::new();
+    for offset in cadmpeg_core::bytes::find_iter(payload, DATUM_TABLE_LABEL) {
+        let label_end = offset + DATUM_TABLE_LABEL.len();
+        if payload.get(label_end) != Some(&0) {
+            continue;
+        }
+        let Some(decoded) = geometry_table_at(
+            payload,
+            label_end + 1,
+            FeatureGeometryTableKind::DatumIds(None),
+        ) else {
+            continue;
+        };
+        declarations.push(DatumTableDeclaration {
+            stream_offset,
+            offset: stream_offset + offset,
+            entity_class: decoded?.1,
+        });
+    }
+    Ok(declarations)
+}
+
 /// Decode generated-geometry table headers from known feature rows.
+/// `declarations` are the labelled datum tables of the streams, in the order of
+/// their offsets.
 pub(crate) fn geometry_tables(
     rows: &[FeatureRow],
+    declarations: &[DatumTableDeclaration],
 ) -> Result<Vec<FeatureGeometryTable>, CodecError> {
     const FIELDS: &[(&[u8], FeatureGeometryTableKind)] = &[
         (b"edg_id_tab_ptr", FeatureGeometryTableKind::EdgeIds),
@@ -791,11 +898,17 @@ pub(crate) fn geometry_tables(
         (b"bnd_type", FeatureGeometryTableKind::Boundaries),
         (b"used_bodies", FeatureGeometryTableKind::UsedBodies),
         (b"geom_lists", FeatureGeometryTableKind::GeometryLists),
-        (b"dtm_id_tab", FeatureGeometryTableKind::DatumIds(None)),
+        (DATUM_TABLE_LABEL, FeatureGeometryTableKind::DatumIds(None)),
     ];
     let mut tables = Vec::new();
     let mut datum_class_by_stream = BTreeMap::<usize, u32>::new();
     for row in rows {
+        // The declaring row can belong to a feature that is not listed.
+        if let Some(declaration) = declarations.iter().rev().find(|declaration| {
+            declaration.stream_offset == row.stream_offset && declaration.offset < row.body_offset
+        }) {
+            datum_class_by_stream.insert(row.stream_offset, declaration.entity_class);
+        }
         for (label, kind) in FIELDS {
             let mut from = 0;
             while let Some(offset) = find_from(&row.body, label, from) {
