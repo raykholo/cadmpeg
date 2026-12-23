@@ -1,0 +1,191 @@
+// SPDX-License-Identifier: Apache-2.0
+//! Trajectory sweeps, which the feature form of a section-sweep row selects
+//! and the recipe name of a feature name record confirms.
+
+use super::super::operation::{Operation, Sweep};
+use super::super::sketch_ids::model_sketch_id;
+use super::super::sketch_transfer::recipe::feature_section_sweep_semantics_conflict;
+use super::super::source_carriers::SourceUnitCarriers;
+use super::super::uniqueness::{exactly_one, unique_feature_profile_ref};
+use super::draft::section_sweep_boolean_operation;
+use crate::container::ContainerScan;
+use crate::feature::definitions::FeatureDefinition;
+use crate::feature::operations::{CurveChainReference, FeatureNameRecord};
+use crate::feature::rows::{unanimous_form, TRAJECTORY_SWEEP_FORM};
+use crate::feature::schema::SchemaClass;
+
+/// The recipe name of a trajectory sweep protrusion or cut.
+const TRAJECTORY_SWEEP_RECIPE: &[u8] = b"featvarswp";
+
+/// The reference type of a curve chain in a model reference list.
+const CURVE_CHAIN_REFERENCE: u32 = 3;
+
+/// Whether the name records of the feature state its form: `Some(true)` when
+/// every record states `recipe` under the class of the rows, `Some(false)` when
+/// the feature has no record, and `None` when a record states another recipe or
+/// class.
+fn name_record_witness(
+    records: &[FeatureNameRecord],
+    feature_id: u32,
+    class: SchemaClass,
+    recipe: &[u8],
+) -> Option<bool> {
+    let mut witnessed = false;
+    for record in records
+        .iter()
+        .filter(|record| record.feature_id == feature_id)
+    {
+        if record.schema != class || record.recipe_name.as_slice() != recipe {
+            return None;
+        }
+        witnessed = true;
+    }
+    Some(witnessed)
+}
+
+/// The section that the one curve chain of the sweep's reference list names.
+///
+/// The list states the curves that the sweep refers to and the name of their
+/// sketch. It does not state their role, so the caller reports an inference.
+fn path_section<'a>(
+    references: &[CurveChainReference],
+    definitions: &'a [FeatureDefinition],
+    feature_id: u32,
+) -> Option<&'a FeatureDefinition> {
+    let chain = exactly_one(references.iter().filter(|chain| {
+        chain.referencing_feature_id == feature_id
+            && chain.feature_id != feature_id
+            && chain.reference_type == CURVE_CHAIN_REFERENCE
+    }))?;
+    exactly_one(definitions.iter().filter(|definition| {
+        definition.identity.owner_feature_id() != Some(feature_id)
+            && definition.section_name() == Some(chain.name_bytes.as_slice())
+    }))
+}
+
+/// The sweep of a protrusion or cut whose rows state its form.
+pub(super) fn path_sweep_operation(
+    scan: &ContainerScan,
+    source_carriers: &SourceUnitCarriers,
+    feature_id: u32,
+    schema_class: Option<SchemaClass>,
+) -> Option<Operation> {
+    let class = schema_class?;
+    let kind = match class {
+        SchemaClass::Protrusion => "Protrusion",
+        SchemaClass::Cut => "Cut",
+        _ => return None,
+    };
+    if feature_section_sweep_semantics_conflict(scan, feature_id) {
+        return None;
+    }
+    let records = &scan.features.name_records;
+    let effect = section_sweep_boolean_operation(None, kind, false, source_carriers.prior_body());
+    match unanimous_form(&scan.features.rows, feature_id)? {
+        TRAJECTORY_SWEEP_FORM => Some(Operation::Sweep(Sweep {
+            profile: unique_feature_profile_ref(scan, source_carriers, feature_id),
+            path: path_section(
+                &scan.features.curve_chain_references,
+                &scan.features.definitions,
+                feature_id,
+            )
+            .and_then(|definition| model_sketch_id(scan, definition))
+            .filter(|sketch| source_carriers.section(sketch).is_some()),
+            effect,
+            solid: None,
+            witnessed: name_record_witness(records, feature_id, class, TRAJECTORY_SWEEP_RECIPE)?,
+        })),
+        _ => None,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{name_record_witness, path_section};
+    use crate::feature::definitions::{DefinitionIdentity, FeatureDefinition};
+    use crate::feature::operations::{CurveChainReference, FeatureNameRecord};
+    use crate::feature::schema::SchemaClass;
+
+    fn definition(id: u32, owner: u32, name: &str) -> FeatureDefinition {
+        let mut body = b"gsec_ptr\0\xe0\x0aname\0".to_vec();
+        body.extend_from_slice(name.as_bytes());
+        body.push(0);
+        FeatureDefinition {
+            identity: DefinitionIdentity::Parsed {
+                schema_id: std::num::NonZeroU32::new(id),
+                owner_feature_id: Some(owner),
+            },
+            body,
+            parameter_frames: Vec::new(),
+            outlines: Vec::new(),
+            variables: None,
+            segments: None,
+            trim_entities: None,
+            trim_vertices: None,
+            order_table: None,
+            section_3d: None,
+            dimensions: None,
+            relations: None,
+            saved_section: None,
+            offset: 0,
+        }
+    }
+
+    fn chain(referencing_feature_id: u32, name: &str) -> CurveChainReference {
+        CurveChainReference {
+            referencing_feature_id,
+            feature_id: 3,
+            reference_type: 3,
+            name_bytes: name.as_bytes().to_vec(),
+            member_ids: vec![11, 12],
+            offset: 0,
+        }
+    }
+
+    fn record(schema: SchemaClass, recipe: &[u8]) -> FeatureNameRecord {
+        FeatureNameRecord {
+            feature_id: 7,
+            schema,
+            parent: 1,
+            recipe_name: recipe.to_vec(),
+            offset: 0,
+        }
+    }
+
+    #[test]
+    fn a_name_record_witnesses_refuses_or_is_absent() {
+        let sweep = record(SchemaClass::Protrusion, b"featvarswp");
+        let witness = |records: &[FeatureNameRecord]| {
+            name_record_witness(records, 7, SchemaClass::Protrusion, b"featvarswp")
+        };
+        assert_eq!(witness(&[]), Some(false));
+        assert_eq!(witness(&[sweep.clone(), sweep.clone()]), Some(true));
+        for other in [
+            record(SchemaClass::Protrusion, b"protblend"),
+            record(SchemaClass::Protrusion, b"protextrude"),
+            record(SchemaClass::Protrusion, b"unknownrecipe"),
+            record(SchemaClass::Cut, b"featvarswp"),
+        ] {
+            assert_eq!(witness(std::slice::from_ref(&other)), None, "{other:?}");
+            assert_eq!(witness(&[sweep.clone(), other]), None);
+        }
+    }
+
+    #[test]
+    fn one_chain_names_the_path_section() {
+        let definitions = [definition(1, 3, "Path"), definition(2, 7, "Profile")];
+        let path = path_section(&[chain(7, "Path")], &definitions, 7).expect("path");
+        assert_eq!(path.identity.id(), 1);
+    }
+
+    #[test]
+    fn a_path_needs_one_chain_and_one_section_of_its_name() {
+        let definitions = [definition(1, 3, "Path")];
+        assert!(path_section(&[], &definitions, 7).is_none());
+        assert!(path_section(&[chain(8, "Path")], &definitions, 7).is_none());
+        assert!(path_section(&[chain(7, "Path"), chain(7, "Path")], &definitions, 7).is_none());
+        assert!(path_section(&[chain(7, "Other")], &definitions, 7).is_none());
+        let repeated = [definition(1, 3, "Path"), definition(2, 4, "Path")];
+        assert!(path_section(&[chain(7, "Path")], &repeated, 7).is_none());
+    }
+}
