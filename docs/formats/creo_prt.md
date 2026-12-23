@@ -5161,20 +5161,21 @@ body for subsequent Boolean classification.
 
 In a class-916 or class-917 positional feature row, feature form `1` selects a
 linear section sweep and feature form `2` selects a rotational section sweep.
-Feature form `4` selects a trajectory sweep, when every row of the feature
-states that form and no linear or rotational recipe is stored. A linear or
-rotational recipe beside form `4` is a disagreement, and the operation stays
-native. Feature form `8` selects a blend, which stays native.
+Feature form `4` selects a trajectory sweep and feature form `8` selects a
+blend, when every row of the feature states that form and no linear or
+rotational recipe is stored. A linear or rotational recipe beside form `4` or
+`8` is a disagreement, and the operation stays native.
 
 The feature name record
 `f7 <record-ref> <feature-id> <schema-class> f6 <parent-id> <display-name> 00 f6 00 <recipe> 00`
-is a second witness of a trajectory sweep. The recipe name `featvarswp` states a
-trajectory sweep of either class. The record confirms the form only when every
-name record of the feature states that recipe under the class of the rows.
-Another recipe name, another class, or records that differ leave the operation
-native. A feature with no name record is read from the form alone and is
-reported with `creo/feature.sweep-blend-form-only`. A name record without a row
-of the feature does not state a feature.
+is a second witness of these two forms. The recipe name `featvarswp` states a
+trajectory sweep of either class, and `protblend` states an additive blend. The
+record confirms the form only when every name record of the feature states that
+recipe under the class of the rows. Another recipe name, another class, or
+records that differ leave the operation native. A feature with no name record
+is read from the form alone and is reported with
+`creo/feature.sweep-blend-form-only`. A name record without a row of the
+feature does not state a feature.
 
 A trajectory sweep transfers as a sweep of one constant section. The constant
 section is assumed, not read: `featvarswp` does not distinguish it from a
@@ -5183,9 +5184,29 @@ variable section (`DE-57`), and every such sweep is reported with
 loss `feature.sweep-path-inferred`, when its reference list holds one curve
 chain of another feature and exactly one section definition that the sweep does
 not own has the `gsec_ptr` name that the chain entry states. Otherwise the path
-is unread. A section entity of a trajectory sweep is a profile entity when a
-generated-table entry of the feature names it as source and resolves to a
-surface row of the feature.
+is unread. A section entity of a trajectory sweep or a blend is a profile
+entity when a generated-table entry of the feature names it as source and
+resolves to a surface row of the feature. A blend transfers as a loft when the
+feature owns exactly two section definitions; their sketches are the loft
+sections and the feature owns them. The order of two sections does not change
+the solid. A blend with another number of owned sections stays native. No
+record read here states a section correspondence or an end condition.
+
+The sketch plane of a later blend section can be a `NovisGeom` plane row whose
+positional `local_sys` chunk follows the compound close of the row. That chunk
+has the layout of a visible positional plane local system and supplies the
+normal and offset. Such a section is placed when one section of the blend has a
+frame, both sections state the same two type-`5` reference planes with the same
+flips, both store the same section flip and reference flip, and both planes are
+datum planes that are normal to the sketch plane and hold the first origin.
+Where the blend has two sections, each read plane that the generated-entity
+table names as a class-`203` or class-`204` cap, and that is parallel to them,
+holds one of the two; a mirrored copy keeps the sketch plane of its source. The
+origin is the meet of the three planes. The in-plane
+axes are those of the placed section, with the loss
+`feature.blend-section-axes-inferred`. The `plane_flip` of the two sections is
+not compared: a later section can store a set flip where the placed section
+stores `f6`.
 The rotational row's `param_choice_ptr` body begins after
 `83 df f6 e3` and stores the choices in the labelled prototype order. The
 `angle_choice` lane contains a termination-mode bit mask. For this lane,
@@ -5688,8 +5709,9 @@ A binding requires a complete counted frame and exactly one prototype in the row
 `local_sys` of the bound prototype supplies the datum origin, normal, and
 in-plane reference direction by the same rule as a visible first-instance
 plane row; a local system that this rule does not admit states no plane. A
-`NovisGeom` plane row without a prototype states only two scalar slots and no
-frame; the feature then states no plane. A `parent_table` of the feature, with
+`NovisGeom` plane row without a prototype states only two scalar slots before
+its compound close; this rule reads no frame from such a row, and the feature
+then states no plane. A `parent_table` of the feature, with
 its `creo:parents` option, names the parent features. It does not state how the plane depends on
 them, so the picks of the datum input stay unread.
 A class-923 feature that states no plane by these rules carries the loss
@@ -6769,8 +6791,8 @@ axis generates a sphere and an offset circular section generates a torus.
 It is a profile entity when a class-200 entry with the same `ext_id` binds it to
 a same-feature generated plane or cylinder of the corresponding family. Without
 that generated-carrier binding, the evaluated geometry remains a construction
-entity and does not establish solved trim membership. For a trajectory sweep, a
-surface row of any family is such a carrier.
+entity and does not establish solved trim membership. For a trajectory sweep or
+a blend, a surface row of any family is such a carrier.
 A generated saved circle is a closed one-entity profile. Its traversal uses the
 stored increasing full-turn parameterization.
 Generated saved lines and arcs use their evaluated section-space endpoints as
