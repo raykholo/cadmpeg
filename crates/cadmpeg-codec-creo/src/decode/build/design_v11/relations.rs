@@ -592,7 +592,13 @@ impl Projection<'_, '_, '_> {
         }
         let name = format!("d{id}");
         if self.carriers.parameters().iter().any(|parameter| {
-            self.owners.stated(&parameter.owner) == feature && parameter.name == name
+            // Sections that share an identifier have names other than `d<id>`.
+            let same_dimension = matches!(
+                &parameter.source,
+                ParameterSource::Dimension { dimension, .. } if dimension.external_id == id
+            );
+            self.owners.stated(&parameter.owner) == feature
+                && (same_dimension || parameter.name == name)
         }) {
             return None;
         }
