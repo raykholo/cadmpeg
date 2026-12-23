@@ -2248,7 +2248,7 @@ reading the stored placement of a copy is `S`, then the placement of its source
 in the other document, then `M`, as for kind `3`. The decoder does not open the
 other document and does not compare the placements. It does not apply the
 coordinate system to the plane. It charges
-`assembly.copy-document-mirror-assumed` for these assumptions (DR-NEW-A).
+`assembly.copy-document-mirror-assumed` for these assumptions (DR-4521).
 
 The results of this mirror are the copies in item order, each with a native
 orientation. A source identifier has no meaning in this document, also when an
