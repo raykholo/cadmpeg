@@ -1061,6 +1061,11 @@ pub(crate) fn project(
         &mut features,
         histories,
         &crate::resolved_features::bend_children::owners(histories, lanes),
+        &crate::resolved_features::bend_children::flattened(
+            histories,
+            lanes,
+            sheet_native::is_flattened,
+        ),
     );
     sheet_native::project(&mut features, histories, losses);
     native_values::project(

@@ -8,18 +8,14 @@ use cadmpeg_ir::report::loss::LossNote;
 
 use crate::loss::SldprtLossCode;
 use crate::records::{self, FeatureHistory};
+use crate::resolved_features::sheet_classes::{FLATTEN_CLASS, FLAT_PATTERN_CLASSES};
 
 /// The class of a body's sheet-metal record.
 const BODY_CLASS: &str = "moSheetMetal_c";
-/// The class of a flat pattern's flattened bend.
-const FLATTEN_CLASS: &str = "moUiBend_c";
 /// The class of a base flange.
 const BASE_FLANGE_CLASS: &str = "moSMBaseFlange_c";
 /// The type token of a base flange that the source adds to an existing sheet.
 const TAB_TOKEN: &str = "Tab";
-
-/// The classes of a flat pattern: a body's and the template's.
-const FLAT_PATTERN_CLASSES: [&str; 2] = ["moFlatPattern_c", "moTemplateFlatPattern_c"];
 
 /// The source kind name of a sheet-metal class whose operands no stored file settles.
 fn class_kind(class: &str) -> Option<&'static str> {
@@ -96,6 +92,11 @@ pub(super) fn is_flat_record(record: &records::Feature, history: &[records::Feat
         .as_deref()
         .is_some_and(|class| FLAT_PATTERN_CLASSES.contains(&class))
         || (record.input_class.is_none() && kind_of(record, history) == Some("flat_pattern"))
+}
+
+/// Whether `record` is a bend that a flat pattern flattens.
+pub(super) fn is_flattened(record: &records::Feature, history: &[records::Feature]) -> bool {
+    kind_of(record, history) == Some("flatten_bend")
 }
 
 /// States each sheet-metal feature that keeps its native operation as a sheet-metal operation of

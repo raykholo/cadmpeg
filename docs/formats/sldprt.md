@@ -2863,6 +2863,21 @@ where the lanes name different owners, where two records share one of the two
 object identifiers, where the source suppresses one of the two alone, or where
 the owner is typed as a flat wall, which states no bend.
 
+A `moUiBend_c` flattens one bend in the flat state and does not change the
+folded body; the source stores no body state for it. The `Keywords` type token
+of the record holds the name of the bend between its first `<` and its last
+`>`, and the bend trailer of the object holds the object identifier of the
+same bend (a `moOneBend_c` or a `moSketchBend_c`). The name of the record
+plays no part, since it can hold an earlier name of the bend. An older file
+can write no such trailer, and the token alone then names the bend. The
+operation is `Native` of the kind `sldprt:flatten_bend` with the marker
+`BendRecord`; the source setting `sldprt:flattened_bend` names the bend's
+feature, and `sldprt:flat_pattern` the flat pattern's, where the flat pattern
+is the nearest object before the record that is no flattened bend, no profile
+feature, and no `moFoldUpDownSketchFolder_c`. A record keeps its source kind
+where its token and its trailer name different records, where neither names one
+bend, or where its history holds no flat pattern.
+
 A base flange consumes the `moProfileFeature_c` object that is the nearest
 object before it in the object stream. Objects are ordered by the offset of the
 first name marker that holds their object identifier. Only a
@@ -3038,7 +3053,7 @@ The block ends the stream when no further sheet-metal body follows. A part with 
 
 A `moSheetMetal_c` has the layout of `moTemplateSheetMetal_c`, except that in files of `swVersion` 16000 and 19000 it can write one group after its four `CString` values in place of two: 52 bytes and a display object, which the next object follows at once.
 
-The block of a `moFlatPattern_c` of a part with sheet-metal bends holds one `moUiBend_c` child for each bend, after the bend-lines sketch features and before the `moFoldUpDownSketchFolder_c`, and the block's child count includes them. A `moUiBend_c` writes the feature, whose block has no children, and a 130-byte bend trailer: 34 zero bytes, u32 `1`, 16 zero bytes, u32 `1`, six zero bytes, a u32 word that is zero in most files (open item DR-1175), 54 zero bytes, the u32 identifier of an earlier feature, and u32 `0`. A `moBendSketchLineData_c` object follows the trailer, or four zero bytes when the bend has no line data; the next child of the block follows either. A `moBendSketchLineData_c` writes a u32 value, i32 `-1`, in files of `swVersion` 18000 and above u32 `1`, a u16 count, and that many `moBendSketchLineData_c` objects of the nested form. A nested object writes a u32 value, i32 `-1` and, in files of `swVersion` 18000 and above, u32 `1`, and no count.
+The block of a `moFlatPattern_c` of a part with sheet-metal bends holds one `moUiBend_c` child for each bend, after the bend-lines sketch features and before the `moFoldUpDownSketchFolder_c`, and the block's child count includes them. A `moUiBend_c` writes the feature, whose block has no children, and a 130-byte bend trailer: 34 zero bytes, u32 `1`, 16 zero bytes, u32 `1`, six zero bytes, a u32 word that is zero in most files (open item DR-1175), 54 zero bytes, the u32 identifier of an earlier feature (the bend that the object flattens), and u32 `0`. A `moBendSketchLineData_c` object follows the trailer, or four zero bytes when the bend has no line data; the next child of the block follows either. A `moBendSketchLineData_c` writes a u32 value, i32 `-1`, in files of `swVersion` 18000 and above u32 `1`, a u16 count, and that many `moBendSketchLineData_c` objects of the nested form. A nested object writes a u32 value, i32 `-1` and, in files of `swVersion` 18000 and above, u32 `1`, and no count.
 
 A `moFlatPattern_c`, a `moTemplateFlatPattern_c`, or a classless record identified by the shared-token rule derives a flat state. Its CADIR operation is `SheetMetal::FlatPattern` in a second root Timeline of the product definition. The folded Timeline holds the current body state. Both classes have `FlatPattern { fixed: None }` operations and are absent from the folded Timeline; all other steps keep their order. An unresolved fixed-face selection has an absent `fixed` field and a `design.flat-pattern-fixed-unread` loss. A display folder that spans both timelines has a `design.flat-pattern-folder-split` loss; its grouping is absent.
 

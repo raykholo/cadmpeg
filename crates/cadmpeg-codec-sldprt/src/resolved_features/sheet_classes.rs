@@ -17,6 +17,10 @@ pub(crate) const BEND_CLASS: &str = "moOneBend_c";
 /// A bend that a base flange or a mitered flange makes at a corner of its
 /// profile.
 pub(crate) const SKETCH_BEND_CLASS: &str = "moSketchBend_c";
+/// A bend that a flat pattern flattens.
+pub(crate) const FLATTEN_CLASS: &str = "moUiBend_c";
+/// The classes of a flat pattern: a body's and the template's.
+pub(crate) const FLAT_PATTERN_CLASSES: [&str; 2] = ["moFlatPattern_c", "moTemplateFlatPattern_c"];
 /// The folder of the transformed sketches of a flat pattern, an unfold, a fold
 /// or a sketched bend.
 pub(crate) const SKETCH_FOLDER_CLASS: &str = "moFoldUpDownSketchFolder_c";

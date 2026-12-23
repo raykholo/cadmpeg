@@ -4,7 +4,7 @@
 //!
 //! The owner of a bend makes the bend: the states that the source stores lie
 //! before the owner and after its last bend, and the bends between them add
-//! no geometry of their own.
+//! no geometry of their own. A flattened bend acts on the flat state alone.
 
 use std::collections::{BTreeMap, HashMap};
 
@@ -16,7 +16,7 @@ use cadmpeg_ir::design::ops::sheet_metal::SheetMetalKind;
 use cadmpeg_ir::design::options::NativeOption;
 use cadmpeg_ir::ids::Identity;
 
-use super::sheet_native::kind_of;
+use super::sheet_native::{is_flattened, kind_of};
 use crate::records::{Feature as Record, FeatureHistory};
 
 /// States each bend child whose owner `owners` names as a record of a bend,
@@ -25,10 +25,16 @@ use crate::records::{Feature as Record, FeatureHistory};
 /// A bend keeps its native kind where its owner is no feature of the
 /// timeline, where the source suppresses one of the two alone, or where the
 /// owner's operation is a flat wall, which states no bend.
+///
+/// A flattened bend is a record of the bend that `flattened` names, with that
+/// bend's feature in the source setting `sldprt:flattened_bend` and, where
+/// `owners` names its flat pattern, that feature in `sldprt:flat_pattern`. One
+/// with no such bend keeps its native kind.
 pub(super) fn project(
     features: &mut [Feature],
     histories: &[FeatureHistory],
     owners: &BTreeMap<String, String>,
+    flattened: &BTreeMap<String, String>,
 ) {
     let positions = positions(features);
     let records = histories
@@ -38,10 +44,26 @@ pub(super) fn project(
         .collect::<HashMap<_, _>>();
     for history in histories {
         for record in &history.features {
+            let held = |id: &str| positions.get(id).copied().flatten();
+            if is_flattened(record, &history.features) {
+                let id =
+                    |record: &String| Some(features[held(record.as_str())?].id.as_str().to_owned());
+                let (Some(at), Some(bend)) =
+                    (held(&record.id), flattened.get(&record.id).and_then(id))
+                else {
+                    continue;
+                };
+                let mut settings = vec![(cadmpeg_ir::codec_name!("sldprt:flattened_bend"), bend)];
+                if let Some(flat) = owners.get(&record.id).and_then(id) {
+                    settings.push((cadmpeg_ir::codec_name!("sldprt:flat_pattern"), flat));
+                }
+                let operation = &mut features[at].definition.operation;
+                state(operation, record, history, &settings);
+                continue;
+            }
             let Some(owner) = owners.get(&record.id) else {
                 continue;
             };
-            let held = |id: &str| positions.get(id).copied().flatten();
             let (Some(at), Some(owner_at)) = (held(&record.id), held(owner)) else {
                 continue;
             };

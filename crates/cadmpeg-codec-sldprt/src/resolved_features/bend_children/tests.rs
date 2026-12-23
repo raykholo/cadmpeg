@@ -174,3 +174,92 @@ fn a_profile_flange_owns_the_corner_bends_after_it_and_no_other_class_does() {
         [("a", "base"), ("b", "base"), ("c", "miter")]
     );
 }
+
+const FLAT_CLASS: &str = "moFlatPattern_c";
+/// The bytes between two objects of a lane that [`flat_lane`] writes.
+const OBJECT_STEP: usize = 400;
+/// The start of a trailer in the bytes of its object.
+const TRAILER_AT: usize = 200;
+
+/// A flat pattern, the bends `One` and `Two` of a base flange, and a flattened
+/// bend of the type token `token`.
+fn flat_history(token: &str) -> FeatureHistory {
+    let mut history = history(&[
+        ("base", 1, Some("moSMBaseFlange_c")),
+        ("One", 2, Some(SKETCH_BEND_CLASS)),
+        ("Two", 3, Some(BEND_CLASS)),
+        ("flat", 4, Some(FLAT_CLASS)),
+        ("flattened", 5, Some(FLATTEN_CLASS)),
+    ]);
+    history.features[4].kind = token.into();
+    history
+}
+
+/// A lane of the objects of [`flat_history`], the last with one trailer for
+/// each of `references`.
+fn flat_lane(references: &[u32]) -> FeatureInputLane {
+    let mut lane = lane(&[1, 2, 3, 4, 5]);
+    for (at, name) in (0_u64..).zip(&mut lane.names) {
+        name.offset = at * u64::try_from(OBJECT_STEP).unwrap();
+    }
+    let mut payload = vec![7; 4 * OBJECT_STEP + TRAILER_AT];
+    for reference in references {
+        let mut trailer = vec![0; ui_trailer::LEN];
+        for (at, value) in [
+            (ui_trailer::FIRST_ONE, 1),
+            (ui_trailer::SECOND_ONE, 1),
+            (ui_trailer::WORD, 9),
+            (ui_trailer::REFERENCE, *reference),
+        ] {
+            trailer[at..at + 4].copy_from_slice(&value.to_le_bytes());
+        }
+        payload.extend(trailer);
+        payload.extend([7; 8]);
+    }
+    lane.native_payload = payload.into();
+    lane
+}
+
+fn flattens(token: &str, lanes: &[FeatureInputLane]) -> Option<String> {
+    flattened(&[flat_history(token)], lanes, |feature, _| {
+        feature.input_class.as_deref() == Some(FLATTEN_CLASS)
+    })
+    .remove("flattened")
+}
+
+#[test]
+fn a_flattened_bend_names_its_bend_by_its_token_and_its_trailer() {
+    let one = Some("One".to_owned());
+    assert_eq!(flattens("Label-<One>", &[flat_lane(&[2])]), one);
+    assert_eq!(flattens("Label-<One>", &[flat_lane(&[])]), one);
+    assert_eq!(flattens("Label-<One>", &[]), one);
+    assert_eq!(flattens("Label", &[flat_lane(&[2])]), one);
+    assert_eq!(flattens("Label-<One>", &[flat_lane(&[2, 3])]), one);
+}
+
+#[test]
+fn a_flattened_bend_with_no_or_two_bends_binds_nothing() {
+    assert_eq!(flattens("Label", &[flat_lane(&[])]), None);
+    assert_eq!(flattens("Label-<Other>", &[flat_lane(&[])]), None);
+    assert_eq!(flattens("Label-<base>", &[flat_lane(&[])]), None);
+    assert_eq!(flattens("Label-<One>", &[flat_lane(&[3])]), None);
+    assert_eq!(flattens("Label-<One>", &[flat_lane(&[1])]), None);
+    assert_eq!(
+        flattens("Label-<One>", &[flat_lane(&[2]), flat_lane(&[3])]),
+        None
+    );
+    let mut twins = flat_history("Label-<One>");
+    twins.features[2].name = "One".into();
+    let is_flattened =
+        |feature: &Feature, _: &[Feature]| feature.input_class.as_deref() == Some(FLATTEN_CLASS);
+    assert!(flattened(&[twins], &[], is_flattened).is_empty());
+    let mut folded = flat_history("Label-<One>");
+    folded.features.remove(3);
+    assert!(flattened(&[folded], &[], is_flattened).is_empty());
+}
+
+#[test]
+fn a_flat_pattern_owns_the_flattened_bends_after_it() {
+    let found = owners(&[flat_history("Label-<One>")], &[flat_lane(&[2])]);
+    assert_eq!(found.get("flattened").map(String::as_str), Some("flat"));
+}

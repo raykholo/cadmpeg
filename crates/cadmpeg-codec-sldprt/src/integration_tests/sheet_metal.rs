@@ -857,3 +857,34 @@ fn a_corner_bend_of_a_base_flange_records_the_bend_of_the_flange() {
     assert_eq!(native_step(ir, "Loose", BEND_OWNER), None);
     crate::design_v11::tests::assert_no_design_findings(ir);
 }
+
+#[test]
+fn a_flattened_bend_records_its_bend_and_its_flat_pattern() {
+    let decoded = super::decode(sldprt_with_keyword_classes(
+        br#"<Keywords><Feature Name="Edge" Type="Label A" id="31"/><Feature Name="Bend" Type="Label B" id="32"/><Feature Name="Flat" Type="Label C" id="33"/><Feature Name="Step" Type="Label D-&lt;Bend&gt;" id="34"/><Feature Name="Loose" Type="Label D-&lt;Gone&gt;" id="35"/></Keywords>"#,
+        &[
+            ("moEdgeFlange_c", "Edge", 31),
+            ("moOneBend_c", "Bend", 32),
+            ("moFlatPattern_c", "Flat", 33),
+            ("moUiBend_c", "Step", 34),
+            ("moUiBend_c", "Loose", 35),
+        ],
+    ));
+    let ir = decoded.ir();
+    for (key, feature) in [
+        ("sldprt:flattened_bend", "Bend"),
+        ("sldprt:flat_pattern", "Flat"),
+    ] {
+        assert_eq!(
+            native_step(ir, "Step", key),
+            Some((
+                "sldprt:flatten_bend",
+                Some(TimelineMarker::BendRecord),
+                Some(id_of(ir, feature))
+            )),
+            "{key}"
+        );
+    }
+    assert_eq!(native_step(ir, "Loose", "sldprt:flattened_bend"), None);
+    crate::design_v11::tests::assert_no_design_findings(ir);
+}
