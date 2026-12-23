@@ -6497,11 +6497,15 @@ IEEE-754 value `<bytes8>`.
 Their `19 <bytes7>` and `32 <bytes7>` forms encode the big-endian IEEE-754 value
 `3f <bytes7>`.
 In the saved-section scalar lane, `dd` maps to IEEE prefix `40 0c`; its six
-payload bytes are the remaining IEEE bytes.
+payload bytes are the remaining IEEE bytes. In the `end1` and `end2`
+coordinates of a saved arc, `dd` maps to `c0 0c`: the stored `t0` and `t1`
+angles of the arc fix the sign of each endpoint.
+In the same lane, `97` maps to `40 0c` with the same six-byte tail.
 In the same lane, `b3`, `cb`, and `d6` map to IEEE prefixes `bf e0`, `bf f8`,
 and `c0 04`, respectively; their six payload bytes are the remaining IEEE
 bytes.
-In the `radius` field of a named saved arc or circle, the prefixes `5b..a3`
+In the `radius` field of a named saved arc or circle, and in the radius slot
+of a positional saved arc row, the prefixes `5b..a3`
 and `b7` use the positive DICT head rule of §2.3. This rule takes precedence
 over the other saved-section forms of those prefixes.
 The positional `var_arr` scalar lane maps `64`, `69`, `9c`, `9d`, `9f`, `a0`,
