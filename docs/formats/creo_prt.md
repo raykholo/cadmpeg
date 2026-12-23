@@ -4902,7 +4902,7 @@ compact integer. `feat_id` is a compact integer or `f6`, the null feature
 identifier. Each attribute is a compact integer, `c0..df XX YY`, or `eb`
 followed by four big-endian bytes; `f5` is a one-byte attribute prefix, and
 `e4` repeats the preceding attribute. `value` uses the frame-slot scalar lane
-of §9.1. `dim_type` `3` is a radius and `21` is an angle in degrees. The
+of §9.1, and in this field `0e` is also positive one half. `dim_type` `3` is a radius and `21` is an angle in degrees. The
 `dim_array` holds the section dimensions of each sketched feature and its
 feature-level dimensions. A dimension element with `dim_type` 3 and `feat_id`
 equal to a round feature id states a design radius of that round. The legacy

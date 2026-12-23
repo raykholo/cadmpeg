@@ -69,7 +69,7 @@ fn flat_wall_keeps_missing_conflicting_zero_and_unread_thickness_unread() {
         vec![],
         vec![(7, 9, &[0x48, 0, 0][..]), (7, 9, &[0x2f, 0x10, 0][..])],
         vec![(7, 9, &[0x18][..])],
-        vec![(7, 9, &[0x0e][..])],
+        vec![(7, 9, &[0x0d][..])],
     ] {
         let scan = scan(&[0x84, 0], &dimensions);
         assert!(matches!(
