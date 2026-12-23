@@ -283,9 +283,23 @@ fn collection_entries_state_the_occurrence_names_and_order() {
             &specs,
             &[site()],
         ));
-        let found: Vec<_> = occurrences(&result)
+        let root = result
+            .ir()
+            .model
+            .product_definitions
             .iter()
-            .map(|occurrence| (occurrence.id.clone(), occurrence.name.as_deref()))
+            .find(|definition| definition.is_root())
+            .unwrap();
+        let found: Vec<_> = root
+            .occurrences
+            .iter()
+            .map(|id| {
+                let occurrence = occurrences(&result)
+                    .iter()
+                    .find(|occurrence| occurrence.id == *id)
+                    .unwrap();
+                (id.clone(), occurrence.name.as_deref())
+            })
             .collect();
         assert_eq!(
             found,
