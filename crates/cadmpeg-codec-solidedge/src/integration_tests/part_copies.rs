@@ -19,6 +19,7 @@ fn part_copy_linked_stored_and_wrong_class() {
             valid_source,
             linked,
             suppressed: false,
+            older_classes: false,
         }]);
         let result = SolidEdgeCodec
             .decode(&mut Cursor::new(bytes), &DecodeOptions::default())
@@ -78,6 +79,7 @@ fn part_copy_result_body_needs_one_design_body_and_no_other_body_feature() {
         valid_source: true,
         linked,
         suppressed,
+        older_classes: false,
     };
     let copy_state = |suppressed| copy_from(false, suppressed);
     let copy = || copy_state(false);
@@ -210,6 +212,7 @@ fn part_copy_placement_follows_the_mirror_slot() {
             valid_source: true,
             linked: true,
             suppressed: false,
+            older_classes: false,
         }]);
         let result = SolidEdgeCodec
             .decode(&mut Cursor::new(bytes), &DecodeOptions::default())
@@ -256,5 +259,52 @@ fn part_copy_placement_follows_the_mirror_slot() {
             assumed.contains("keep the source coordinates"),
             expected == Some(identity)
         );
+    }
+}
+
+#[test]
+fn part_copy_document_reads_under_both_class_names_and_needs_a_whole_link() {
+    use cadmpeg_ir::design::feature::{FeatureOperation, StoredOrigin};
+    let whole = test_support::link_stream(["source.par", "source.par"], [None, None]);
+    let header = crate::layout::link_stream_header::LEN;
+    for older_classes in [false, true] {
+        for (stream, stated) in [
+            (whole.clone(), true),
+            (whole[..header + 4].to_vec(), false),
+            (Vec::new(), false),
+        ] {
+            let features = [test_support::Feature::PartCopy {
+                plane: test_support::CopyPlane::Slot(0),
+                scale: 1.0,
+                valid_source: true,
+                linked: true,
+                suppressed: false,
+                older_classes,
+            }];
+            let bytes = test_support::feature_document_streams(
+                &features,
+                None,
+                &[],
+                &[("JSite4000/\u{1}Ole", stream)],
+            );
+            let result = SolidEdgeCodec
+                .decode(&mut Cursor::new(bytes), &DecodeOptions::default())
+                .unwrap();
+            let FeatureOperation::Stored {
+                origin: StoredOrigin::Linked(link),
+                ..
+            } = &result.ir().design.features[0].definition.operation
+            else {
+                panic!("expected linked stored body")
+            };
+            assert_eq!(link.document.is_some(), stated, "{older_classes}");
+            assert_eq!(
+                result.report().losses.iter().any(|loss| {
+                    loss.code.local_code() == "feature.part-copy-unread"
+                        && loss.message.contains("external document")
+                }),
+                !stated
+            );
+        }
     }
 }
