@@ -11,6 +11,8 @@ use cadmpeg_core::CodecError;
 use cadmpeg_ir::design::ops::sketch::PlanarCurve;
 use cadmpeg_ir::math::Point2;
 
+pub(super) mod removed_curves;
+
 pub(super) fn resolve(
     stream: &str,
     profile: &DesignSketchProfileOperand,
