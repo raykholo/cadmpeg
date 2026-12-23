@@ -1017,7 +1017,13 @@ fn construction_plane_constraints_resolve_stored_entity_kinds() {
             assert_eq!(input["role"]["relation"]["kind"], relation);
             assert_eq!(input["reference"]["kind"], "picks");
         }
-        assert!(plane.get("resolved").is_none());
+        // The vertices store no position, so only the mid plane has a value.
+        assert_eq!(plane.get("resolved").is_some(), kind == "MID_PLANE");
+        let unresolved = report
+            .losses()
+            .iter()
+            .any(|loss| loss.code.as_deref() == Some("onshape/plane.frame-unresolved"));
+        assert_eq!(unresolved, kind != "MID_PLANE");
         assert!(operation["value"]["source_settings"]
             .to_string()
             .contains("123 mm"));

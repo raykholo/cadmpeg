@@ -26,6 +26,7 @@ mod native_constraints;
 mod native_operation;
 mod permissive;
 mod pipeline;
+mod plane_frames;
 mod projection;
 mod region_arrangement;
 mod region_construction;

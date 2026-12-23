@@ -1298,7 +1298,7 @@ pub(super) fn map(
     };
     match text(feature, "featureType")? {
         "cPlane" => {
-            let operation = super::planes::map(feature, ordinal, inputs, history, staged)?;
+            let operation = super::planes::map(feature, ordinal, inputs, history, staged, report)?;
             usage.account(&[
                 "cplaneType",
                 "entities",
@@ -1748,6 +1748,14 @@ pub(super) fn sketch_vertex(
     let [leaf] = leaves.as_slice() else {
         return Err("a limiting vertex needs one query".into());
     };
+    sketch_vertex_leaf(leaf, sketches)
+}
+
+/// The sketch vertex that one query leaf names.
+pub(super) fn sketch_vertex_leaf(
+    leaf: &Value,
+    sketches: &[sketch::SolvedSketch],
+) -> Reading<SketchVertex> {
     if leaf.get("queryType").and_then(Value::as_str) != Some("SKETCH_ENTITY")
         || leaf.get("entityType").and_then(Value::as_str) != Some("VERTEX")
     {

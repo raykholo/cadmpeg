@@ -51,7 +51,7 @@ pub(super) fn on_face(
 }
 
 /// The direction perpendicular to `axis` that the face's zero angle takes.
-fn reference(axis: [f64; 3]) -> Reading<[f64; 3]> {
+pub(super) fn reference(axis: [f64; 3]) -> Reading<[f64; 3]> {
     let mut lowest = 0;
     for i in 1..3 {
         if axis[i].abs() < axis[lowest].abs() {

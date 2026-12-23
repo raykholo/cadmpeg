@@ -206,6 +206,11 @@ pub(super) fn plane_feature(sketch: &Value) -> Option<String> {
     let [query] = queries(sketch, "sketchPlane").ok()? else {
         return None;
     };
+    named_plane(query)
+}
+
+/// The feature that a plane `query` names, when it names one.
+pub(super) fn named_plane(query: &Value) -> Option<String> {
     let text = query.get("queryString").and_then(Value::as_str);
     if text.is_some_and(|s| s.contains("qCompressed(")) {
         let resolved = compressed::resolved(query).ok()?;
@@ -935,7 +940,7 @@ fn locus_position(locus: &Locus, entities: &[SolvedEntity]) -> Mapping<Point2> {
     };
     entity.geometry.at(key)
 }
-fn names_origin(query: &Value) -> bool {
+pub(super) fn names_origin(query: &Value) -> bool {
     let source = query
         .get("queryString")
         .and_then(Value::as_str)

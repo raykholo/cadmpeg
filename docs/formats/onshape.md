@@ -711,7 +711,43 @@ with the analytic tangent within a cosine deficit of `1e-6` and the origin lies
 in the plane within `1e-3` mm. The in-plane axis is the stored sketch x axis.
 The stored attachment does not prove that axis is the datum plane's own
 in-plane axis, so the decoder charges `onshape/plane.in-plane-axis-assumed`.
-Otherwise the datum has no resolved plane value. `angle` is an angle quantity; its default is zero degrees.
+Otherwise the datum has no resolved plane value.
+
+The other forms of these five types take the plane from the stored data. A
+reference is a default plane, an earlier construction plane, the model origin, a
+point, curve end or curve of an earlier sketch, or a face, edge or vertex of the
+rollback state before the feature. A face gives its outward normal (ONSHAPE-040).
+A vertex without a stored `point` takes the end point of an edge that lists it.
+The references determine the plane as follows:
+
+| `cplaneType` | Plane |
+|---|---|
+| `PLANE_POINT` | Through the point, normal along the normal of the plane |
+| `LINE_POINT` | Through the point, normal along the line |
+| `CURVE_POINT` | Through the point, normal along the line or the stored curve tangent at the end that the point lies on |
+| `THREE_POINT` | Through the points `a`, `b`, `c`, normal along `(b - a) x (c - a)` |
+| `MID_PLANE`, parallel planes | Halfway between the planes, normal along the first normal |
+| `MID_PLANE`, inclined planes | One of the two planes through the intersection line that bisect the angle between the planes |
+
+When a sketch on the plane stores an attachment frame that is coplanar with this
+plane, the plane value is that frame. The frame decides the normal sense and the
+bisector of two inclined planes. The decoder charges
+`plane.in-plane-axis-assumed`, because the in-plane origin and axis belong to the
+sketch (ONSHAPE-009). The stored frame alone states the plane when the stored
+data does not give the geometry of a reference. Without a stored frame, the
+position and the normal line follow from the references. The decoder then assumes
+the normal sense and the in-plane origin and axis and charges
+`plane.frame-assumed` (ONSHAPE-046). An `OFFSET` plane with a non-zero offset
+from such a plane needs a stored sketch frame that proves its side; without it
+the feature stays Native with `plane.not-supported`. A split that keeps one side
+of such a plane is refused.
+
+The datum keeps its references without a plane value and charges
+`plane.frame-unresolved`, which names the missing fact, for three points on one
+line, two inclined planes without a stored sketch frame, a stored sketch frame
+off the determined plane, and a reference without stored geometry.
+
+`angle` is an angle quantity; its default is zero degrees.
 `flipNormal` and `flipAlignment` default to false.
 `width`, `height` and `size` are display length quantities; `width` and `height`
 default to 0.15 metres. They size the displayed plane and do not change its
