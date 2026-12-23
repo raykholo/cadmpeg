@@ -9342,6 +9342,22 @@ impl CatiaNative {
                     catalog,
                 )?;
             }
+            if let Some(catalog) = catalog {
+                for key in feature_tree::profile_tag_keys(bytes, &graph.records, catalog) {
+                    let selections =
+                        definition_schema_selections(ctx, &[key.selector], Some(catalog))?;
+                    graph.records[key.record]
+                        .field_keys
+                        .extend(
+                            selections
+                                .into_iter()
+                                .map(|selection| CatiaPayloadFieldKey {
+                                    selection,
+                                    target_entity_id: key.target,
+                                }),
+                        );
+                }
+            }
             let incidences = EntityIncidenceIndex::new(&graph.records, &graph.id);
             for &index in entities_by_graph.get(&graph.id).into_iter().flatten() {
                 let entity = &mut entity_records[index];

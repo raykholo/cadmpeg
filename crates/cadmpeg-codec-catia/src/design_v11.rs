@@ -26,7 +26,7 @@ mod datums;
 mod history;
 mod operations;
 mod parameters;
-mod profiles;
+pub(crate) mod profiles;
 mod selections;
 mod sketches;
 mod tree;

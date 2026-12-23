@@ -2072,7 +2072,7 @@ The class of a member whose payload is not read states its operation, with each 
 
 A solid feature is a body's first material where the body stores no `ListOfImports` segment, every listed member has its first placement in the body, and each earlier member is a sketch, a datum, a curve, a surface feature other than a loft, or a nested set. A loft counts as material: `GSMLoft` does not tell a solid from a surface. The file stores no Boolean for a solid feature, so a stated `NewBody` is inferred. The classes of the families `Sketch`, `Loft`, `Pattern`, `TemplateInstance`, and `TransformBodies`, and every `SheetMetal` class except `CATSmd_Wall`, store the form of the operation in their payload. Where that payload is not read the operation is unresolved in its family.
 
-A `Pad` or a `Pocket` stores its profile sketch in the object graph, through field keys:
+A `Pad` or a `Pocket` stores its profile sketch in the object graph, through field keys. Each key is a tag byte or a wide field, under the field-form rule above, and the two records can use different forms. A tag byte `BE` selects one-based key 139 in the same way as `32 8B000000`. A tag byte is the `Profile` key only where the integer token after it selects a `Profile` entity that the feature entity owns:
 
 | Step | Record | Content |
 |---|---|---|

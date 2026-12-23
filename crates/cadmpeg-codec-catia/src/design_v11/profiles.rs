@@ -12,10 +12,10 @@ use crate::operation::{Operation, Record as OperationRecord};
 use crate::sketch::record::SketchRecord;
 
 /// The field key of an operation and the class of the record it selects.
-const PROFILE: &str = "Profile";
+pub(crate) const PROFILE: &str = "Profile";
 
 /// The field key of a `Profile` record for its profile sources.
-const PROFILE_LIST: &str = "ProfileList";
+pub(crate) const PROFILE_LIST: &str = "ProfileList";
 
 /// The profile sketch of each operation entity that has a proven one.
 pub(super) type Profiles<'a> = HashMap<u32, &'a SketchRecord>;
@@ -150,11 +150,13 @@ fn only_source(profile: &CatiaObjectRecord) -> Option<u32> {
     if key.selection.name.as_deref() != Some(PROFILE_LIST) {
         return None;
     }
+    // The key is a wide field or one tag byte.
     let [PayloadField::Scalar {
         tag: 0x32,
         offset: 0,
         ..
-    }, PayloadField::Atom { value: 2, .. }, PayloadField::Reference { value, .. }, rest @ ..] =
+    }
+    | PayloadField::Atom { offset: 0, .. }, PayloadField::Atom { value: 2, .. }, PayloadField::Reference { value, .. }, rest @ ..] =
         profile.payload.fields.as_slice()
     else {
         return None;

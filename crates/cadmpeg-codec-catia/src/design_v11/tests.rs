@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: Apache-2.0
 //! The v11 design layer of decoded CATIA parts.
 
+mod tag_byte_profile_keys;
+
 use std::io::Cursor;
 
 use cadmpeg_ir::codec::write::{CadirEncoder, EncodeInput, Encoder};

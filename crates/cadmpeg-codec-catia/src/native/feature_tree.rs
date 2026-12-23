@@ -4,8 +4,12 @@
 
 use super::entity_record::CatiaEntityRecord;
 use super::paired_records::PairedRecords;
-use super::{CatiaCatalog, CatiaCatalogEntry, CatiaDesignClass, CatiaObjectGraph};
-use crate::object_graph::int_token;
+use super::{
+    CatiaCatalog, CatiaCatalogEntry, CatiaDesignClass, CatiaObjectGraph, CatiaObjectRecord,
+};
+use crate::design_v11::profiles::{PROFILE, PROFILE_LIST};
+use crate::entity_table::DefinitionSchemaSelector;
+use crate::object_graph::{int_token, PayloadField};
 use cadmpeg_core::decode::{u64_from_index, DecodeContext, View};
 use cadmpeg_core::CodecError;
 use serde::{Deserialize, Serialize};
@@ -383,6 +387,91 @@ fn counted_list(payload: &[u8], start: usize, count: u32) -> Option<(Vec<ListIte
     Some((items, at))
 }
 
+/// One field key that a tag byte stores.
+pub(super) struct TagKey {
+    /// Index of the record that holds the key.
+    pub(super) record: usize,
+    /// One-based catalog ordinal of the key, and its payload offset.
+    pub(super) selector: DefinitionSchemaSelector,
+    /// The entity that the reference after the key selects.
+    pub(super) target: u32,
+}
+
+/// Read the profile keys that tag bytes store: the `Profile` key of a record
+/// to a `Profile` record that it owns, and the `ProfileList` key of a
+/// `Profile` record whose complete payload is that key and one list member.
+pub(super) fn profile_tag_keys(
+    bytes: &[u8],
+    records: &[CatiaObjectRecord],
+    catalog: &CatiaCatalog,
+) -> Vec<TagKey> {
+    let named = |tag: u8, name: &str| {
+        token_entry(catalog, CatiaFieldToken::Tag(tag)).is_some_and(|entry| entry.value == name)
+    };
+    let selector = |tag: u8, offset: usize| DefinitionSchemaSelector {
+        value: u32::from(tag) - u32::from(COMPACT_TAG_BASE) + 1,
+        offset,
+    };
+    let profiles = records
+        .iter()
+        .filter(|record| record.class_name() == Some(PROFILE))
+        .filter_map(|record| Some((record.entity_id()?, record.owner_entity_id()?)))
+        .collect::<HashMap<_, _>>();
+    let mut keys = Vec::new();
+    if profiles.is_empty() {
+        return keys;
+    }
+    for (index, record) in records.iter().enumerate() {
+        let (Some(entity), Some(payload)) = (record.entity_id(), object_payload(bytes, record))
+        else {
+            continue;
+        };
+        for field in &record.payload.fields {
+            let offset = match *field {
+                PayloadField::Atom { offset, .. } => offset,
+                // The byte `81` is also a complete value before the next key.
+                PayloadField::Reference { offset, .. } if payload.get(offset) == Some(&0x81) => {
+                    offset + 1
+                }
+                _ => continue,
+            };
+            let Some(&tag) = payload.get(offset) else {
+                continue;
+            };
+            if !named(tag, PROFILE) {
+                continue;
+            }
+            let Some((target, _)) = int_token(payload, offset + 1) else {
+                continue;
+            };
+            if profiles.get(&target) == Some(&entity) {
+                keys.push(TagKey {
+                    record: index,
+                    selector: selector(tag, offset),
+                    target,
+                });
+            }
+        }
+        if !profiles.contains_key(&entity) {
+            continue;
+        }
+        let walk = segment(payload, catalog);
+        let ([only], None) = (walk.segments.as_slice(), walk.unsegmented) else {
+            continue;
+        };
+        if let (CatiaFieldToken::Tag(tag), SegmentValue::List(members)) = (only.tag, &only.value) {
+            if let ([member], true) = (members.as_slice(), named(tag, PROFILE_LIST)) {
+                keys.push(TagKey {
+                    record: index,
+                    selector: selector(tag, only.offset),
+                    target: member.entity_id,
+                });
+            }
+        }
+    }
+    keys
+}
+
 /// Derive every part root, body, geometrical set, and Boolean feature of the
 /// graphs.
 pub(crate) fn derive(
@@ -516,7 +605,7 @@ fn design_class(class: &CatiaCompactClass) -> CatiaDesignClass {
 
 /// The `7C0A` payload bytes of a nested object record: the record's last
 /// `payload.size` bytes.
-fn object_payload<'b>(bytes: &'b [u8], object: &super::CatiaObjectRecord) -> Option<&'b [u8]> {
+fn object_payload<'b>(bytes: &'b [u8], object: &CatiaObjectRecord) -> Option<&'b [u8]> {
     if object.inline_body.is_some() || object.payload.size == 0 {
         return None;
     }
