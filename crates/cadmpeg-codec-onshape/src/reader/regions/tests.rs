@@ -1125,3 +1125,102 @@ fn an_arc_between_two_points_of_the_listed_edge_decides_by_its_side() {
         assert_eq!(edges.len(), if closes { 4 } else { 1 });
     }
 }
+
+#[test]
+fn a_tied_net_whose_outline_is_refused_charges_no_assumption() {
+    let bytes = crate::test_support::fixture("plate-fillet");
+    let arena = cadmpeg_core::decode::DecodeArena::new();
+    let (ctx, view) = cadmpeg_core::decode::DecodeContext::from_root_bytes(
+        &bytes,
+        &arena,
+        &cadmpeg_core::decode::DecodePolicy::default(),
+    )
+    .unwrap();
+    let bundle = crate::archive::Bundle::open(&ctx, view).unwrap();
+    // Two squares that share the corner at (1, 1).
+    let curves = [
+        ("lower0", line([0.0, 0.0], [1.0, 0.0])),
+        ("lower1", line([1.0, 0.0], [1.0, 1.0])),
+        ("lower2", line([1.0, 1.0], [0.0, 1.0])),
+        ("lower3", line([0.0, 1.0], [0.0, 0.0])),
+        ("upper0", line([1.0, 1.0], [2.0, 1.0])),
+        ("upper1", line([2.0, 1.0], [2.0, 2.0])),
+        ("upper2", line([2.0, 2.0], [1.0, 2.0])),
+        ("upper3", line([1.0, 2.0], [1.0, 1.0])),
+    ];
+    for (output, charges) in [(8, 1), (7, 0)] {
+        let inputs = topology::Inputs::new(
+            &bundle,
+            "partstudios/studio",
+            "synthetic-microversion",
+            &[],
+            &mut super::super::Report::default(),
+        );
+        let sketch = trim_sketch(&curves);
+        let id = sketch.id.clone();
+        inputs.sketches.replace(vec![sketch]);
+        inputs.regions.borrow_mut().budget.output = output;
+        match filtered_profile(&id, 2, &inputs) {
+            Ok(Profile::Regions { regions, .. }) => {
+                assert_eq!(charges, 1);
+                assert_eq!(regions.len(), 2);
+            }
+            Ok(other) => panic!("{other:?}"),
+            Err(reason) => {
+                assert_eq!(charges, 0);
+                assert_eq!(reason, BUDGET_LOSS);
+            }
+        }
+        assert_eq!(inputs.sampling_report.borrow().notes.len(), charges);
+    }
+}
+
+fn tied_outline(curves: &[(&str, Value)]) -> Vec<Vec<(String, [f64; 2], bool)>> {
+    let sketch = trim_sketch(curves);
+    let id = sketch.id.clone();
+    let mut budget = Recovery::default().budget;
+    let net = tied_line_net(id.as_str(), &[sketch], &mut budget).unwrap();
+    net.outline(&mut budget)
+        .unwrap()
+        .into_iter()
+        .map(|region| {
+            assert!(region.holes.is_empty());
+            region
+                .outer
+                .into_iter()
+                .map(|usage| {
+                    let name = usage.entity.as_str().rsplit('/').next().unwrap();
+                    (name.to_owned(), usage.interval, usage.reversed)
+                })
+                .collect()
+        })
+        .collect()
+}
+
+#[test]
+fn a_tied_outline_takes_reversed_lines_and_the_earlier_of_two_equal_lines() {
+    // The bottom is drawn twice, against the walk and then along it, and the divider ends on
+    // the bottom and the top.
+    let rings = tied_outline(&[
+        ("bottom", line([4.0, 0.0], [0.0, 0.0])),
+        ("repeat", line([0.0, 0.0], [4.0, 0.0])),
+        ("right", line([4.0, 0.0], [4.0, 2.0])),
+        ("top0", line([4.0, 2.0], [1.0, 2.0])),
+        ("top1", line([0.0, 2.0], [1.0, 2.0])),
+        ("left", line([0.0, 2.0], [0.0, 0.0])),
+        ("divider", line([1.0, 0.0], [1.0, 2.0])),
+    ]);
+    let whole = [0.0, 1.0];
+    assert_eq!(
+        rings,
+        [[
+            ("bottom", true),
+            ("right", false),
+            ("top0", false),
+            ("top1", true),
+            ("left", false),
+        ]
+        .map(|(name, reversed)| (name.to_owned(), whole, reversed))
+        .to_vec()]
+    );
+}

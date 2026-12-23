@@ -583,6 +583,7 @@ pub(super) fn filtered_profile(
                     .into(),
             );
         }
+        let regions = net.outline(budget)?;
         inputs.sampling_report.borrow_mut().push_coded(
             sketch.as_str(),
             crate::loss::OnshapeLossCode::RegionTiedLoopsAssumed,
@@ -590,7 +591,7 @@ pub(super) fn filtered_profile(
         );
         return Ok(Profile::Regions {
             sketch: sketch.clone(),
-            regions: net.outline(budget)?,
+            regions,
             every_curve: true,
         });
     }
