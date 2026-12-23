@@ -4127,12 +4127,12 @@ fn order_table(payload: &[u8], start: usize, end: usize) -> Option<FeatureOrderT
             *value = read;
             field = next;
         }
-        match view.child(field, close)?.window() {
-            [] => Some(()),
-            b"\xe0\x01rg_ref_id\0\xf6" => Some(()),
-            _ => None,
-        }?;
-        Some(order_row(values, row_offset?))
+        let null_reference = match view.child(field, close)?.window() {
+            [] => false,
+            b"\xe0\x01rg_ref_id\0\xf6" => true,
+            _ => return None,
+        };
+        Some((order_row(values, row_offset?), null_reference))
     })();
     let Ok((_, next)) = psb::reference_id(payload, close + 2) else {
         return None;
@@ -4143,9 +4143,10 @@ fn order_table(payload: &[u8], start: usize, end: usize) -> Option<FeatureOrderT
     }
     let mut rows = Vec::new();
     let mut pairs = OrderPairs::default();
+    let null_reference = matches!(prototype, Some((_, true)));
     let first_row = prototype
-        .clone()
-        .flatten()
+        .as_ref()
+        .and_then(|(row, _)| row.clone())
         .filter(|row| pairs.admit(row.external_id, row.internal_id, row.bitmask));
     // A decoded prototype row is one of the declared rows. A declared count of
     // zero with the prototype row present states a body-row count the table
@@ -4176,7 +4177,7 @@ fn order_table(payload: &[u8], start: usize, end: usize) -> Option<FeatureOrderT
             break;
         };
         let mut tail = view.child(next, end)?;
-        if prototype == Some(true) && tail.u8() != Some(0xf6) {
+        if null_reference && tail.u8() != Some(0xf6) {
             break;
         }
         let next = tail.position();

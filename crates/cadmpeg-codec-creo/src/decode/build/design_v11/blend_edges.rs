@@ -465,7 +465,7 @@ fn treatment(operation: &FeatureOperation) -> Option<Treatment> {
 /// The names of the faces of one extrude: a side face by the profile entity
 /// that swept it, a cap by its end of the sweep.
 struct Sweep<'a> {
-    scan: &'a ContainerScan,
+    scan: &'a ContainerScan<'a>,
     ir: &'a CadIr,
     solid: &'a Solid,
     stated: &'a Stated<'a>,
@@ -570,7 +570,7 @@ impl Sweep<'_> {
 }
 
 /// The features that list `face` as affected geometry.
-fn touching(scan: &ContainerScan, face: u32) -> impl Iterator<Item = u32> + '_ {
+fn touching<'a>(scan: &'a ContainerScan<'_>, face: u32) -> impl Iterator<Item = u32> + 'a {
     let stored = scan
         .features
         .affected_ids
