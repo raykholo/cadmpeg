@@ -16,7 +16,9 @@ use cadmpeg_ir::design::ops::shared::Limit;
 use cadmpeg_ir::design::options::{NativeOption, NativeOptions, Targets, Thickness, WallSide};
 use cadmpeg_ir::design::selection::Anchor;
 
-use crate::decode::operation::{self, Faces, HoleForm, HolePlacement, Round, ThickenSide};
+use crate::decode::operation::{
+    self, Faces, HoleDepth, HoleForm, HolePlacement, Round, ThickenSide,
+};
 
 use super::super::options;
 use super::{selections, swept, Projected, Stated};
@@ -104,6 +106,7 @@ fn head(form: HoleForm) -> Option<HoleHead> {
 
 fn bottom(value: &operation::Hole) -> Option<HoleBottom> {
     match (value.form, value.flat_bottom) {
+        _ if value.depth == HoleDepth::ThroughAll => None,
         (HoleForm::Drilled { point_angle }, false) => Some(HoleBottom::DrillPoint {
             angle: Some(Dimension::Literal(point_angle)),
             depth_to: None,
@@ -173,7 +176,13 @@ pub(super) fn hole(
                 neck_chamfer: None,
                 far_chamfer: None,
             }),
-            extent: value.depth.and_then(swept::amount).map(Limit::Amount),
+            extent: match value.depth {
+                HoleDepth::Stored(depth) | HoleDepth::Computed(depth) => {
+                    swept::amount(depth).map(Limit::Amount)
+                }
+                HoleDepth::ThroughAll => Some(Limit::ThroughAll),
+                HoleDepth::Unread => None,
+            },
             standard: None,
             thread: None,
             targets: Some(Targets::unread(Anchor::Input)),

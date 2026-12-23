@@ -2243,3 +2243,11 @@ the assembly sections outside `NeuAsmSld.members`.
 **Known.** The decoder reads a `Hole` feature with its stored name, and its diameter, depth, head, bottom, and axis stay unread. The body holds no surface, edge, or datum cylinder that the feature owns. A hole feature of the same model that owns geometry reads fully.
 
 **Need.** A model with one hole, saved once as made, once with the hole feature suppressed, and once with the hole feature failed by deleting its placement reference, so that the changed bytes show which state the row stores.
+
+### DE-58. Hole depth choices other than through all
+
+**Question.** Which depth option does a class-911 `depth_choice` state when the row is not a form-1 row with `d0 10 00 00`, and where is its depth value?
+
+**Known.** `creo_prt.md` §6 reads the through-all depth of a form-1 hole. A linear extrusion with a blind depth stores `depth_choice` `c4 10 00 00`. A form-2 hole, which has an entry profile or a drill point, also stores `c4 10 00 00`. A form-2 counterbore row with this value has a four-value dimension table whose last linear value is not used by the decoder and can exceed the thickness of the drilled solid. No record ties `c4 10 00 00` in a form-2 row to a blind or a through-all option. A depth that the decoder measures on the generated geometry is reported with `creo/feature.hole-depth-computed`.
+
+**Need.** Saves of one plate with one hole, each save changing only the depth control: a simple hole blind to a depth less than the thickness; the same hole blind to a depth equal to the thickness; through all; to next; to a selected face. The same five saves for a standard hole with a counterbore. Compare `depth_choice` and the dimension table of each save.
