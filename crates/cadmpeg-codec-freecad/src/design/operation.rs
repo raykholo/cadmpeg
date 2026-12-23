@@ -7,6 +7,7 @@ use cadmpeg_core::text::NonBlankString;
 use cadmpeg_ir::design::ids::FeatureId;
 use cadmpeg_ir::design::ids::SketchId;
 
+use super::bend_wall::ReadBendWall;
 use super::binder::ReadBinder;
 use super::body::{ReadBody, ReadImport};
 use super::combine::ReadCombine;
@@ -66,9 +67,20 @@ pub(crate) enum ReadOperation {
     Helix(ReadHelix),
     Section(ReadSection),
     Projection(ReadProjection),
+    /// A sheet-metal wall.
+    BendWall(ReadBendWall),
 }
 
 impl ReadOperation {
+    /// The scalar properties of an object whose operation is not read.
+    pub(super) fn native_parameters(&self) -> Option<&BTreeMap<NonBlankString, String>> {
+        match self {
+            Self::Native(parameters) => Some(parameters),
+            Self::BendWall(read) if read.wall.is_err() => Some(&read.parameters),
+            _ => None,
+        }
+    }
+
     /// The selections that the current model can hold.
     pub(super) fn selections(&mut self) -> Vec<Resolvable<'_>> {
         match self {
