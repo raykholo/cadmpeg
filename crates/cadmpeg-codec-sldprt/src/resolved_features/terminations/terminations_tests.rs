@@ -1,6 +1,7 @@
 //! Tests for the `terminations` module.
 
 mod body_path_boundary;
+mod draft_words;
 mod vertex_positions;
 
 use super::super::selections::COMPACT_EDGE_VECTOR_MARKER;

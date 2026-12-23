@@ -5599,6 +5599,34 @@ pub(crate) mod extrusion_start_block {
     pub(crate) const TRAILING_ZEROS: usize = 68;
 }
 
+/// Byte offsets for the `extrusion_draft_words` record.
+///
+/// Spec §Extrusion feature objects. Record length 38 B.
+///
+/// ```text
+/// Offsets count from +4 of the 76-byte block. An end at a face writes its face identifiers before the lead.
+/// ```
+pub(crate) mod extrusion_draft_words {
+    /// Record length in bytes. Spec §Extrusion feature objects.
+    pub(crate) const LEN: usize = 38;
+    /// Stated value of `lead` (`bytes[4]`). Spec §Extrusion feature objects.
+    pub(crate) const LEAD_VALUE: [u8; 4] = [0x00, 0x01, 0x00, 0x00];
+    /// Offset of `surface_offset` (`f64`, little-endian). Spec §Extrusion feature objects.
+    pub(crate) const SURFACE_OFFSET: usize = 4;
+    /// Offset of `first_draft` (`u32`, little-endian). Spec §Extrusion feature objects.
+    pub(crate) const FIRST_DRAFT: usize = 12;
+    /// Offset of `second_draft` (`u32`, little-endian). Spec §Extrusion feature objects.
+    pub(crate) const SECOND_DRAFT: usize = 16;
+    /// Offset of `first_outward` (`u32`, little-endian). Spec §Extrusion feature objects.
+    pub(crate) const FIRST_OUTWARD: usize = 20;
+    /// Offset of `second_outward` (`u32`, little-endian). Spec §Extrusion feature objects.
+    pub(crate) const SECOND_OUTWARD: usize = 24;
+    /// Offset of `zeros` (`bytes[8]`). Spec §Extrusion feature objects.
+    pub(crate) const ZEROS: usize = 28;
+    /// Offset of `pointer_slot` (`u16`, little-endian). Spec §Extrusion feature objects.
+    pub(crate) const POINTER_SLOT: usize = 36;
+}
+
 /// Byte offsets for the `extrusion_vertex_block_head` record.
 ///
 /// Spec §Extrusion feature objects. Record length 26 B.

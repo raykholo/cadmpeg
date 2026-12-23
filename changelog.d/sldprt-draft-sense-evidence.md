@@ -1,1 +1,1 @@
-Test draft angle bindings for SolidWorks bosses and cuts while taper sense remains unresolved. State the side-face check needed to identify the sense field in EV-43.
+State the inward draft of a SolidWorks extrusion with one direction as a typed draft, for bosses, cuts and cuts of the outside of the profile. An outward draft, a draft of an extrusion with two directions, and a draft in an unknown form keep their angle as a native option with the `design.extrude-draft-sense-unread` loss.

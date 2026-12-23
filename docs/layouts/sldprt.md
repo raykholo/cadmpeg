@@ -5889,6 +5889,26 @@ Unstated regions:
 
 - `0..2` (2 B): Zero in the plain block; an up-to-surface end writes a nonzero byte at +1. The 74-byte block lacks these bytes.
 
+## `extrusion_draft_words`
+
+Spec §Extrusion feature objects · layout: byte offsets · size: 38 B
+
+Offsets count from +4 of the 76-byte block. An end at a face writes its face identifiers before the lead.
+
+Parsed by:
+- `crates/cadmpeg-codec-sldprt/src/resolved_features/extrusion_draft.rs`
+
+| Offset | Size | Field | Type | Endian | Src | Meaning |
+| -----: | ---: | ----- | ---- | ------ | --- | ------- |
+| 0 | 4 | `lead` | `bytes[4]` | little | spec | the block bytes `00 01 00 00` at +4 · value `[0, 1, 0, 0]` |
+| 4 | 8 | `surface_offset` | `f64` | little | spec | the f64 at +8 |
+| 12 | 4 | `first_draft` | `u32` | little | spec | the little-endian u32 words at +16 and +20 are `1` where the first and the second direction have a draft |
+| 16 | 4 | `second_draft` | `u32` | little | spec | the little-endian u32 words at +16 and +20 are `1` where the first and the second direction have a draft |
+| 20 | 4 | `first_outward` | `u32` | little | spec | the words at +24 and +28 are `1` where the draft of that direction is outward |
+| 24 | 4 | `second_outward` | `u32` | little | spec | the words at +24 and +28 are `1` where the draft of that direction is outward |
+| 28 | 8 | `zeros` | `bytes[8]` | little | spec | the bytes from +32 to +40 stay zero |
+| 36 | 2 | `pointer_slot` | `u16` | little | spec | the pointer slot at +40 holds the display dimension of the draft angle |
+
 ## `extrusion_vertex_block_head`
 
 Spec §Extrusion feature objects · layout: byte offsets · size: 26 B

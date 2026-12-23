@@ -9,7 +9,9 @@ use cadmpeg_ir::design::ids::{FeatureId, ParameterId};
 use cadmpeg_ir::design::ids::{SketchEntityId, SketchId};
 use cadmpeg_ir::design::ops::shared::{Limit, Span};
 use cadmpeg_ir::design::ops::sketch::{EntityDefinition, Planar, PlanarCurve, SketchEntity};
-use cadmpeg_ir::design::ops::swept::{Extrude, ExtrudeDirection, ExtrudeOrigin};
+use cadmpeg_ir::design::ops::swept::{
+    DraftNeutral, Extrude, ExtrudeDirection, ExtrudeDraft, ExtrudeOrigin,
+};
 use cadmpeg_ir::design::options::{
     Boolean, BooleanOp, NativeOption, NativeOptions, SolidOutput, SymmetricMeasure,
 };
@@ -31,6 +33,7 @@ use crate::history::classify::{is_legacy_history_extrusion, source_depth};
 use crate::history::extrude_direction::{label, points, Curve, Reach, Swept};
 use crate::history::literals::{parse_vector3, valid_direction};
 use crate::loss::SldprtLossCode;
+use crate::resolved_features::extrusion_draft::ExtrusionDraft;
 use crate::resolved_features::extrusion_start::StartCondition;
 use crate::resolved_features::terminations::{
     EndSpec, FaceCondition, SecondDirection, Termination,
@@ -315,17 +318,38 @@ pub(super) fn extrude(mut reader: Reader<'_>) -> FeatureOperation {
         Some((feature, _)) if *feature == reader.feature.id);
     let walled = record.parameters.contains_key("D5") && !depth_is_sole;
     let solid = !sheet && !walled && !reader.thin();
-    if record.parameters.contains_key("D3") && !depth_is_sole {
-        reader.unread("the draft of an extrude");
-    }
-    if let Some(value) = reader.named_size("D3", &ANGLE, Angle::new) {
-        native_options.insert(
-            cadmpeg_ir::codec_name!("sldprt:draft_angle"),
-            NativeOption::Angle(value),
-        );
-        let feature = reader.feature.id.clone();
-        reader.out.extrudes.draft_sense.push(feature);
-    }
+    let cuts_outside =
+        spec.is_some_and(|spec| spec.outside) && matches!(op, Some(BooleanOp::Cut)) && !sheet;
+    let side = spec
+        .filter(|_| solid)
+        .and_then(|spec| draft_taper(record, spec, op.as_ref(), cuts_outside, &span));
+    let angle = reader.named_size("D3", &ANGLE, Angle::new);
+    let typed = angle
+        .clone()
+        .zip(side)
+        .and_then(|(angle, side)| taper(angle, side));
+    let draft = match (angle, typed) {
+        (Some(_), Some(end)) => Some(ExtrudeDraft {
+            end: Some(end),
+            start: None,
+            neutral: Some(DraftNeutral::Origin),
+            holes: None,
+        }),
+        (angle, _) => {
+            if record.parameters.contains_key("D3") && !depth_is_sole {
+                reader.unread("the draft of an extrude");
+            }
+            if let Some(angle) = angle {
+                native_options.insert(
+                    cadmpeg_ir::codec_name!("sldprt:draft_angle"),
+                    NativeOption::Angle(angle),
+                );
+                let feature = reader.feature.id.clone();
+                reader.out.extrudes.draft_sense.push(feature);
+            }
+            None
+        }
+    };
     let sketch = reader.profile_sketch();
     let stored = spec
         .and_then(|spec| spec.travel)
@@ -365,8 +389,6 @@ pub(super) fn extrude(mut reader: Reader<'_>) -> FeatureOperation {
     {
         reader.unread("the side of a reversed cut");
     }
-    let cuts_outside =
-        spec.is_some_and(|spec| spec.outside) && matches!(op, Some(BooleanOp::Cut)) && !sheet;
     let reversed =
         spec.is_some_and(|spec| spec.reversed == Some(true)) && matches!(op, Some(BooleanOp::Join));
     let direction = if let Some(value) = record.properties.get("Direction") {
@@ -448,7 +470,7 @@ pub(super) fn extrude(mut reader: Reader<'_>) -> FeatureOperation {
         direction,
         origin,
         span: Some(span),
-        draft: None,
+        draft,
         fit: None,
         outside: cuts_outside.then_some(Dimension::Literal(true)),
         sheet_cut: None,
@@ -456,6 +478,59 @@ pub(super) fn extrude(mut reader: Reader<'_>) -> FeatureOperation {
         native_options,
         source_settings: NativeOptions::new(),
     }))
+}
+
+/// How a drafted side changes the section away from the profile plane.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Taper {
+    Narrows,
+    Widens,
+}
+
+/// `angle` in the sense of [`ExtrudeDraft`], where a positive angle narrows
+/// the profile.
+fn taper(angle: Dimension<Angle>, side: Taper) -> Option<Dimension<Angle>> {
+    Some(match (side, angle) {
+        (Taper::Narrows, angle) => angle,
+        (Taper::Widens, Dimension::Parameter(parameter)) => Dimension::Negated(parameter),
+        (Taper::Widens, Dimension::Negated(parameter)) => Dimension::Parameter(parameter),
+        (Taper::Widens, Dimension::Literal(angle)) => Dimension::Literal(Angle::new(-angle.get())?),
+    })
+}
+
+/// The taper of a solid extrude that runs from its profile plane over `span` to
+/// one side, and whose block states an inward draft of its first direction
+/// alone. The profile bounds the material that a cut of its outside keeps,
+/// which an inward draft widens. An end spec without a termination does not
+/// state which side a cut removes. A record owns a second draft angle where
+/// its block states a second draft.
+fn draft_taper(
+    record: &crate::records::Feature,
+    spec: &EndSpec,
+    op: Option<&BooleanOp>,
+    cuts_outside: bool,
+    span: &Span<Length>,
+) -> Option<Taper> {
+    let inward = ExtrusionDraft {
+        first: Some(false),
+        second: None,
+    };
+    let from_profile = matches!(spec.start, None | Some(StartCondition::ProfilePlane))
+        && matches!(span, Span::Between { start, .. } if matches!(**start, Limit::AtOrigin));
+    let known = match op? {
+        BooleanOp::Join => true,
+        BooleanOp::Cut => spec.termination.is_some(),
+        _ => false,
+    };
+    let established = spec.draft == Some(inward)
+        && from_profile
+        && known
+        && !record.parameters.contains_key("D4");
+    established.then_some(if cuts_outside {
+        Taper::Widens
+    } else {
+        Taper::Narrows
+    })
 }
 
 /// The largest departure from `1` of the cosine between a stored travel and

@@ -19957,6 +19957,73 @@ source = "spec"
 anchor = "eight zero bytes end the block"
 
 [[record]]
+name = "extrusion_draft_words"
+parsed_by = "crates/cadmpeg-codec-sldprt/src/resolved_features/extrusion_draft.rs"
+kind = "byte"
+section = "Extrusion feature objects"
+anchor = "The draft words of a drafted block"
+size = 38
+endianness = "little"
+note = "Offsets count from +4 of the 76-byte block. An end at a face writes its face identifiers before the lead."
+
+[[record.field]]
+name = "lead"
+offset = 0
+type = "bytes[4]"
+source = "spec"
+anchor = "the block bytes `00 01 00 00` at +4"
+value = [0x00, 0x01, 0x00, 0x00]
+
+[[record.field]]
+name = "surface_offset"
+offset = 4
+type = "f64"
+source = "spec"
+anchor = "the f64 at +8"
+
+[[record.field]]
+name = "first_draft"
+offset = 12
+type = "u32"
+source = "spec"
+anchor = "the little-endian u32 words at +16 and +20 are `1` where the first and the second direction have a draft"
+
+[[record.field]]
+name = "second_draft"
+offset = 16
+type = "u32"
+source = "spec"
+anchor = "the little-endian u32 words at +16 and +20 are `1` where the first and the second direction have a draft"
+
+[[record.field]]
+name = "first_outward"
+offset = 20
+type = "u32"
+source = "spec"
+anchor = "the words at +24 and +28 are `1` where the draft of that direction is outward"
+
+[[record.field]]
+name = "second_outward"
+offset = 24
+type = "u32"
+source = "spec"
+anchor = "the words at +24 and +28 are `1` where the draft of that direction is outward"
+
+[[record.field]]
+name = "zeros"
+offset = 28
+type = "bytes[8]"
+source = "spec"
+anchor = "the bytes from +32 to +40 stay zero"
+
+[[record.field]]
+name = "pointer_slot"
+offset = 36
+type = "u16"
+source = "spec"
+anchor = "the pointer slot at +40 holds the display dimension of the draft angle"
+
+[[record]]
 name = "extrusion_vertex_block_head"
 parsed_by = "crates/cadmpeg-codec-sldprt/src/resolved_features/extrusion_start.rs"
 kind = "byte"

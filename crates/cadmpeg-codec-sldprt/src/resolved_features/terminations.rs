@@ -4,6 +4,7 @@ use super::component_paths::{
     component_feature_precedes, component_path_features, component_path_terminal_feature,
     is_dissected_profile_feature, is_profile_feature_object,
 };
+use super::extrusion_draft::ExtrusionDraft;
 use super::extrusion_start::WalkedStartTags;
 use super::is_class_token;
 use super::parameters::value_only_scalar_offset;
@@ -238,6 +239,7 @@ struct EndSpecs {
     travels: HashMap<String, Vec<Option<[f64; 3]>>>,
     start_conditions: HashMap<String, Vec<super::extrusion_start::StartCondition>>,
     start_offsets: HashMap<String, Vec<StartOffset>>,
+    drafts: HashMap<String, Vec<ExtrusionDraft>>,
 }
 
 /// The dimension of a start offset from the profile plane: its name, and the
@@ -290,6 +292,9 @@ pub(crate) struct EndSpec {
     /// names the same dimension; its span where every lane that writes one
     /// puts it on the same side.
     pub(crate) start_offset: Option<StartOffset>,
+    /// The draft of the block, where every lane that states one states the
+    /// same.
+    pub(crate) draft: Option<ExtrusionDraft>,
 }
 
 impl EndSpec {
@@ -298,6 +303,7 @@ impl EndSpec {
     /// unread.
     pub(crate) fn inherit(&mut self, base: &Self) -> bool {
         self.start = self.start.or(base.start);
+        self.draft = self.draft.or(base.draft);
         if self.start_offset.is_none() {
             self.start_offset.clone_from(&base.start_offset);
         }
@@ -326,6 +332,7 @@ pub(crate) fn extrusion_end_specs(
         travels,
         start_conditions,
         mut start_offsets,
+        drafts,
     } = end_specs(ctx, histories, lanes, walked)?;
     Ok(terminations
         .into_iter()
@@ -364,6 +371,10 @@ pub(crate) fn extrusion_end_specs(
                 .remove(&record)
                 .filter(|_| start == Some(super::extrusion_start::StartCondition::Offset))
                 .and_then(|offsets| common_start_offset(&offsets));
+            let draft = drafts.get(&record).and_then(|drafts| {
+                let (first, rest) = drafts.split_first()?;
+                rest.iter().all(|draft| draft == first).then_some(*first)
+            });
             let spec = EndSpec {
                 start,
                 termination,
@@ -371,6 +382,7 @@ pub(crate) fn extrusion_end_specs(
                 outside,
                 travel,
                 start_offset,
+                draft,
             };
             (record, spec)
         })
@@ -394,6 +406,7 @@ fn end_specs(
     let mut start_conditions =
         HashMap::<String, Vec<super::extrusion_start::StartCondition>>::new();
     let mut start_offsets = HashMap::<String, Vec<StartOffset>>::new();
+    let mut drafts = HashMap::<String, Vec<ExtrusionDraft>>::new();
     for (lane_index, lane) in lanes.iter().enumerate() {
         let padded = super::scalars::padded_header(&lane.native_payload, &lane.names);
         let mut names_by_id = HashMap::new();
@@ -533,6 +546,11 @@ fn end_specs(
                     .entry(feature_id.clone())
                     .or_default()
                     .push(condition);
+            }
+            if let Some(draft) =
+                super::extrusion_draft::extrusion_draft(&lane.native_payload, start..end)
+            {
+                drafts.entry(feature_id.clone()).or_default().push(draft);
             }
             for (body, kind) in super::extrusion_start::object_starts(
                 &lane.native_payload,
@@ -778,6 +796,7 @@ fn end_specs(
         travels,
         start_conditions,
         start_offsets,
+        drafts,
     })
 }
 

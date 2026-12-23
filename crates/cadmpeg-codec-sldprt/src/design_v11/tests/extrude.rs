@@ -13,7 +13,9 @@ use cadmpeg_ir::design::feature::FeatureOperation;
 use cadmpeg_ir::design::ids::SketchEntityId;
 use cadmpeg_ir::design::ids::{ConfigurationId, ParameterId};
 use cadmpeg_ir::design::ops::shared::{Limit, Span};
-use cadmpeg_ir::design::ops::swept::{Extrude, ExtrudeDirection, ExtrudeOrigin};
+use cadmpeg_ir::design::ops::swept::{
+    DraftNeutral, Extrude, ExtrudeDirection, ExtrudeDraft, ExtrudeOrigin,
+};
 use cadmpeg_ir::design::options::{BodyForm, BooleanOp, NativeOption, SymmetricMeasure};
 use cadmpeg_ir::design::selection::{PickTarget, Picks};
 use cadmpeg_ir::design::units::{Quantity, ValueKind};
@@ -35,6 +37,7 @@ use crate::design_v11::tree::timeline;
 use crate::design_v11::typed;
 use crate::loss::SldprtLossCode;
 use crate::resolved_features::datums::Datums;
+use crate::resolved_features::extrusion_draft::ExtrusionDraft;
 use crate::resolved_features::extrusion_start::StartCondition;
 use crate::resolved_features::terminations::StartOffset;
 use crate::resolved_features::terminations::{
@@ -270,6 +273,7 @@ fn ended(dimensions: &[(&'static str, &str)], termination: Option<Termination>) 
                 reversed: Some(false),
                 travel: None,
                 start_offset: None,
+                draft: None,
             },
         );
     })
@@ -360,6 +364,7 @@ fn an_extrude_that_starts_off_its_profile_plane_states_no_origin() {
                     reversed: Some(false),
                     travel: None,
                     start_offset: None,
+                    draft: None,
                 },
             );
         });
@@ -386,6 +391,7 @@ fn an_offset_start_takes_the_side_of_its_dimension_span() {
                         dimension: "D19".to_owned(),
                         span: Some(span),
                     }),
+                    draft: None,
                 },
             );
         });
@@ -417,6 +423,7 @@ fn an_offset_start_without_a_span_states_no_origin() {
                     dimension: "D19".to_owned(),
                     span: None,
                 }),
+                draft: None,
             },
         );
     });
@@ -625,7 +632,7 @@ fn drafted_bosses_and_cuts_keep_the_angle_binding_without_a_sense() {
                 &[("Depth", "10mm"), ("D3", angle)],
                 None,
                 |objects, record| {
-                    objects.operations.insert(record.to_owned(), op);
+                    objects.operations.insert(record.to_owned(), op.clone());
                 },
             );
             assert!(matches!(
@@ -639,6 +646,183 @@ fn drafted_bosses_and_cuts_keep_the_angle_binding_without_a_sense() {
             assert!(result.noted(SldprtLossCode::DesignExtrudeDraftSenseUnread));
             assert!(result.unread("the draft of an extrude"));
         }
+    }
+}
+
+/// `Boss` with `dimensions` and the operation `op`, whose end spec states
+/// `termination`, `draft` and what `change` makes of it.
+fn drafted(
+    dimensions: &[(&'static str, &str)],
+    op: BooleanOp,
+    termination: Termination,
+    draft: ExtrusionDraft,
+    change: impl FnOnce(&mut EndSpec),
+) -> Boss {
+    boss(dimensions, None, |objects, record| {
+        objects.operations.insert(record.to_owned(), op);
+        let mut spec = EndSpec {
+            outside: false,
+            start: Some(StartCondition::ProfilePlane),
+            termination: Some(termination),
+            reversed: Some(false),
+            travel: None,
+            start_offset: None,
+            draft: Some(draft),
+        };
+        change(&mut spec);
+        objects.end_specs.insert(record.to_owned(), spec);
+    })
+}
+
+const BLIND: Termination = Termination::Blind { depth_m: None };
+
+fn one_draft(outward: bool) -> ExtrusionDraft {
+    ExtrusionDraft {
+        first: Some(outward),
+        second: None,
+    }
+}
+
+#[test]
+fn an_inward_draft_narrows_a_boss_and_what_a_cut_removes() {
+    let dimensions = [("Depth", "10mm"), ("D3", "5deg")];
+    for op in [BooleanOp::Join, BooleanOp::Cut] {
+        for termination in [BLIND, Termination::ThroughAll] {
+            let boss = drafted(
+                &dimensions,
+                op.clone(),
+                termination,
+                one_draft(false),
+                |_| {},
+            );
+            assert_eq!(
+                boss.extrude.draft,
+                Some(ExtrudeDraft {
+                    end: Some(Dimension::Parameter(boss.dimensions["D3"].clone())),
+                    start: None,
+                    neutral: Some(DraftNeutral::Origin),
+                    holes: None,
+                })
+            );
+            assert!(boss.extrude.native_options.is_empty());
+            assert!(!boss.noted(SldprtLossCode::DesignExtrudeDraftSenseUnread));
+            assert!(!boss.unread("the draft of an extrude"));
+        }
+    }
+}
+
+#[test]
+fn an_inward_draft_of_a_cut_outside_its_profile_widens_what_it_keeps() {
+    let boss = drafted(
+        &[("Depth", "10mm"), ("D3", "5deg")],
+        BooleanOp::Cut,
+        BLIND,
+        one_draft(false),
+        |spec| spec.outside = true,
+    );
+    assert_eq!(
+        boss.extrude
+            .draft
+            .as_ref()
+            .and_then(|draft| draft.end.clone()),
+        Some(Dimension::Negated(boss.dimensions["D3"].clone()))
+    );
+    assert!(!boss.noted(SldprtLossCode::DesignExtrudeDraftSenseUnread));
+}
+
+/// The taper of an outward draft, and of a draft of an extrude in two
+/// directions, is not established.
+#[test]
+fn an_outward_or_a_two_direction_draft_keeps_its_angle_and_its_loss() {
+    let one = [("Depth", "10mm"), ("D3", "5deg")];
+    let sides = [("D1", "10"), ("D2", "5"), ("D3", "5deg")];
+    let two = [("D1", "10"), ("D2", "5"), ("D3", "5deg"), ("D4", "7deg")];
+    let both = Termination::BlindTwoDirections {
+        depth_m: None,
+        second: SecondDirection::Blind { depth_m: None },
+    };
+    let second = |outward| ExtrusionDraft {
+        first: Some(false),
+        second: Some(outward),
+    };
+    for op in [BooleanOp::Join, BooleanOp::Cut] {
+        for (dimensions, termination, draft) in [
+            (&one[..], BLIND, one_draft(true)),
+            (&sides[..], both.clone(), one_draft(false)),
+            (&two[..], both.clone(), second(false)),
+            (&two[..], both.clone(), second(true)),
+        ] {
+            let boss = drafted(dimensions, op.clone(), termination, draft, |_| {});
+            assert_eq!(boss.extrude.draft, None);
+            assert!(boss.noted(SldprtLossCode::DesignExtrudeDraftSenseUnread));
+            assert!(boss.unread("the draft of an extrude"));
+        }
+    }
+}
+
+#[test]
+fn a_draft_without_an_established_reading_keeps_its_angle_and_its_loss() {
+    let dimensions = [("Depth", "10mm"), ("D3", "5deg")];
+    let second = ExtrusionDraft {
+        first: Some(false),
+        second: Some(false),
+    };
+    for boss in [
+        drafted(
+            &dimensions,
+            BooleanOp::Join,
+            Termination::Symmetric,
+            one_draft(false),
+            |_| {},
+        ),
+        drafted(
+            &dimensions,
+            BooleanOp::Join,
+            BLIND,
+            one_draft(false),
+            |spec| {
+                spec.start = Some(StartCondition::Unresolved);
+            },
+        ),
+        // The taper of a cut through all on both sides can lie on either side.
+        drafted(
+            &dimensions,
+            BooleanOp::Cut,
+            Termination::ThroughAllBoth,
+            one_draft(false),
+            |_| {},
+        ),
+        // The record owns no second draft angle.
+        drafted(&dimensions, BooleanOp::Join, BLIND, second, |_| {}),
+        drafted(
+            &dimensions,
+            BooleanOp::Join,
+            BLIND,
+            one_draft(false),
+            |spec| {
+                spec.draft = None;
+            },
+        ),
+        // No end spec states which side of the profile the cut removes.
+        drafted(
+            &dimensions,
+            BooleanOp::Cut,
+            BLIND,
+            one_draft(false),
+            |spec| {
+                spec.termination = None;
+            },
+        ),
+    ] {
+        assert_eq!(boss.extrude.draft, None);
+        assert!(matches!(
+            boss.extrude
+                .native_options
+                .get(&cadmpeg_ir::codec_name!("sldprt:draft_angle")),
+            Some(NativeOption::Angle(angle)) if boss.is(angle, "D3")
+        ));
+        assert!(boss.noted(SldprtLossCode::DesignExtrudeDraftSenseUnread));
+        assert!(boss.unread("the draft of an extrude"));
     }
 }
 
@@ -743,6 +927,7 @@ fn an_extrude_travels_as_its_record_and_its_solid_state() {
                     reversed: Some(reversal),
                     travel: None,
                     start_offset: None,
+                    draft: None,
                 },
             );
         });
@@ -788,6 +973,7 @@ fn the_flag_sets_the_first_side_of_a_two_direction_cut() {
                     reversed: Some(reversal),
                     travel: None,
                     start_offset: None,
+                    draft: None,
                 },
             );
         });
@@ -827,6 +1013,7 @@ fn a_cut_with_no_side_reads_no_side() {
                         reversed,
                         travel: None,
                         start_offset: None,
+                        draft: None,
                     },
                 );
             });
@@ -861,6 +1048,7 @@ fn the_stored_travel_sets_the_side_of_a_cut() {
                         reversed: Some(reversed),
                         travel: Some(travel),
                         start_offset: None,
+                        draft: None,
                     },
                 );
             },
@@ -1006,6 +1194,7 @@ fn a_cut_travels_by_its_face_its_caps_its_travel_and_its_flag() {
                         reversed,
                         travel,
                         start_offset: None,
+                        draft: None,
                     },
                 );
             },
@@ -1054,6 +1243,7 @@ fn the_flag_of_a_cut_on_an_inward_sketch_states_the_other_side() {
                         reversed: Some(reversed),
                         travel: None,
                         start_offset: None,
+                        draft: None,
                     },
                 );
                 assert!(!stated.sketches.is_empty());
@@ -1097,6 +1287,7 @@ fn the_end_spec_states_a_cut_of_the_outside() {
                         reversed: Some(false),
                         travel: None,
                         start_offset: None,
+                        draft: None,
                     },
                 );
             },
@@ -1136,6 +1327,7 @@ fn the_stored_travel_sets_the_first_side_of_a_two_direction_extrude() {
                         reversed: Some(true),
                         travel: Some(travel),
                         start_offset: None,
+                        draft: None,
                     },
                 );
             },
@@ -1205,6 +1397,7 @@ fn the_solid_still_contradicts_the_stored_travel_of_a_one_direction_join() {
                         reversed: Some(reversal),
                         travel: Some(travel),
                         start_offset: None,
+                        draft: None,
                     },
                 );
             },
@@ -1259,6 +1452,7 @@ fn the_caps_still_confirm_the_first_side_over_a_stored_travel() {
                     reversed: Some(true),
                     travel: Some([0.0, 0.0, 1.0]),
                     start_offset: None,
+                    draft: None,
                 },
             );
         },
@@ -1302,6 +1496,7 @@ fn the_solid_settles_no_direction_of_a_configuration() {
                 reversed: Some(reversed),
                 travel: None,
                 start_offset: None,
+                draft: None,
             },
         );
         Read::new(
