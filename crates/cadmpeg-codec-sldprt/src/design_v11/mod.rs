@@ -16,6 +16,7 @@
 //! and no configuration has a stated state.
 
 mod base_flange;
+mod body_targets;
 mod break_corner;
 mod configurations;
 mod convert;
@@ -117,6 +118,9 @@ pub(crate) struct Part<'a> {
     /// The bodies of the current geometry: those of the active
     /// configuration.
     pub(crate) bodies: Vec<BodyId>,
+    /// The number of solids among `bodies`, where the decode read each body
+    /// that the file saves for the active configuration.
+    pub(crate) saved_solids: Option<usize>,
     /// The persistent ids of every decoded face and body.
     pub(crate) persistent: Persistent<'a>,
     /// The source id of the last feature that modified each body.
@@ -292,6 +296,7 @@ pub(crate) fn project(
         configuration_maps,
         sheet_allowances,
         mut bodies,
+        saved_solids,
         persistent,
         body_modifiers,
         length,
@@ -764,6 +769,37 @@ pub(crate) fn project(
         suppression.project(&mut configurations, members);
     }
     losses.extend(suppression.notes());
+    let stale = configurations
+        .records
+        .iter()
+        .find(|configuration| Some(&configuration.id) == configurations.active.as_ref())
+        .and_then(|configuration| configuration.native_ref.as_ref())
+        .and_then(|id| of_record(&read.configurations, id.as_str()))
+        .is_some_and(|native| native.needs_update(ir.source.as_ref()));
+    let built = match stated(&timeline.features, rollback.clone()) {
+        Ok((built, None)) => Some(built),
+        Ok((_, Some(_))) | Err(_) => None,
+    };
+    // An unread rollback position, a stale state, or a last state that is
+    // earlier than the last built feature fixes no end of the program.
+    let ends_at = built.filter(|built| {
+        !stale
+            && !timeline.features[..*built]
+                .iter()
+                .rfind(|feature| !sheet_metal::is_flat(feature))
+                .is_some_and(|last| {
+                    joins
+                        .as_ref()
+                        .is_some_and(|joined| joined.earlier(&last.id))
+                })
+    });
+    let steps = built.unwrap_or(timeline.features.len());
+    body_targets::project(
+        &mut timeline.features[..steps],
+        ends_at.and(saved_solids),
+        &sketches.records,
+        &sketches.entities,
+    );
     let (mut containers, current, unproduced, table, states, between) = if listed {
         let id = container_id(cadmpeg_ir::identity_key!("timeline"));
         let members = sheet_metal::folded_members(&timeline);
@@ -787,13 +823,6 @@ pub(crate) fn project(
                 at = Position::After(Member::Container(id.clone()));
             }
         }
-        let stale = configurations
-            .records
-            .iter()
-            .find(|configuration| Some(&configuration.id) == configurations.active.as_ref())
-            .and_then(|configuration| configuration.native_ref.as_ref())
-            .and_then(|id| of_record(&read.configurations, id.as_str()))
-            .is_some_and(|native| native.needs_update(ir.source.as_ref()));
         let current = (!bodies.is_empty())
             .then(|| current_state(at.clone(), bodies.clone(), stale))
             .into_iter()
@@ -1057,7 +1086,20 @@ pub(crate) fn project(
             && matches!(&entity.definition, cadmpeg_ir::design::ops::sketch::EntityDefinition::Defined { form, .. }
                 if matches!(form.as_ref(), cadmpeg_ir::design::ops::sketch::EntityForm::BlockInstance(block) if block.angle.is_some() && block.scale.is_some()))
     }).filter_map(|entity| entity.native_ref.as_ref().map(cadmpeg_ir::ids::Identity::as_str)).collect();
-    imported::project(&mut features, histories, losses);
+    let local_sites = scan.map_or_else(Vec::new, |scan| {
+        crate::decode::all_local_body_streams(scan)
+            .into_iter()
+            .map(|(site, _)| format!("@{site}"))
+            .collect::<Vec<_>>()
+    });
+    imported::project(
+        &mut features,
+        histories,
+        &local_sites,
+        &bodies,
+        &ir.model.attributes,
+        losses,
+    );
     mirrored::project(&mut features, histories, losses);
     let mut corners_unproven = typed.corner_breaks.missing;
     for feature in typed.corner_breaks.operations.into_keys() {

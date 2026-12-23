@@ -1075,3 +1075,75 @@ fn imported_body_topology_preserves_wide_node_references() {
         assert!(cadmpeg_ir::validate_neutral(decoded.ir()).unwrap().is_ok());
     }
 }
+
+#[test]
+fn nonempty_partition_does_not_hide_unresolved_local_bodies() {
+    let mut source = sldprt_with_body(&triangle_body());
+    source.extend(local_bodies_block(0, &[triangle_body(), triangle_body()]));
+    source.extend(local_bodies_block(1, &[triangle_body()]));
+
+    let decoded = decode(source);
+
+    assert_eq!(decoded.ir().geometry.bodies.len(), 1);
+    let losses = untaken_imported_bodies(&decoded);
+    assert_eq!(losses.len(), 2);
+    assert!(losses.iter().any(|(_, message)| {
+        *message == "configuration index 0: its partition holds bodies but does not settle local-body survival, and the 2 imported body stream(s) of its Config-0-FeatureBodies are not decoded."
+    }));
+    assert!(losses.iter().any(|(_, message)| {
+        *message == "configuration index 1: the file stores no partition of it, and the 1 imported body stream(s) of its Config-1-FeatureBodies are not decoded."
+    }));
+}
+
+fn identified_local_body(atom: u32, face: u32) -> Vec<u8> {
+    use crate::test_support::parasolid::{int_list_attribute, triangle_nodes};
+    let mut nodes = triangle_nodes();
+    int_list_attribute(&mut nodes, "ATOM_ID_2001", &[9, 1], 1100, 900, &[atom]);
+    int_list_attribute(
+        &mut nodes,
+        "FACE_ID_2001",
+        &[9, 9, 1, 1],
+        1110,
+        10,
+        &[72, face, 1, 0, 3],
+    );
+    nodes.stream_body()
+}
+
+#[test]
+fn local_bodies_with_stored_identity_add_only_final_active_bodies() {
+    for current in [identified_local_body(1, 10), identified_local_body(3, 10)] {
+        let mut source = sldprt_with_body(&current);
+        source.extend(local_bodies_block(
+            0,
+            &[identified_local_body(1, 10), identified_local_body(2, 20)],
+        ));
+        source.extend(local_bodies_block(1, &[identified_local_body(4, 40)]));
+        let decoded = decode(source);
+        assert_eq!(decoded.ir().geometry.bodies.len(), 2);
+        assert_eq!(decoded.ir().geometry.faces.len(), 2);
+        assert_eq!(untaken_imported_bodies(&decoded).len(), 1);
+    }
+}
+
+#[test]
+fn local_bodies_with_ambiguous_face_ids_keep_the_diagnostic() {
+    let mut source = sldprt_with_body(&identified_local_body(3, 10));
+    source.extend(local_bodies_block(
+        0,
+        &[identified_local_body(1, 10), identified_local_body(2, 10)],
+    ));
+    let decoded = decode(source);
+    assert_eq!(decoded.ir().geometry.bodies.len(), 1);
+    assert_eq!(untaken_imported_bodies(&decoded).len(), 2);
+}
+
+#[test]
+fn local_bodies_already_in_the_partition_are_not_added() {
+    let body = identified_local_body(1, 10);
+    let mut source = sldprt_with_body(&body);
+    source.extend(local_bodies_block(0, &[body]));
+    let decoded = decode(source);
+    assert_eq!(decoded.ir().geometry.bodies.len(), 1);
+    assert!(untaken_imported_bodies(&decoded).is_empty());
+}

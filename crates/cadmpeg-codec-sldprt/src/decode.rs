@@ -41,6 +41,7 @@ use cadmpeg_ir::unknown::UnknownRecord;
 use cadmpeg_ir::{AnnotationBuilder, Exactness};
 
 mod digest_partition;
+mod local_bodies;
 pub(crate) mod replayed_states;
 mod retention;
 pub(crate) mod retired_states;
@@ -67,6 +68,8 @@ struct DecodedBrep {
     configuration_bodies: Vec<(usize, Vec<cadmpeg_ir::ids::BodyId>)>,
     /// The configurations whose partition the decode gave up.
     given_up_partitions: BTreeSet<usize>,
+    /// Whether the decode read each body that the sites store.
+    bodies_complete: bool,
     /// The solves of the active site's decode, which the replay of the saved
     /// states continues.
     solves: ReplaySolves,
@@ -1516,20 +1519,20 @@ fn untouched_local_body_streams<'a>(
 }
 
 /// Decode each imported-feature body stream in `streams` as its own qualified
-/// site and merge it into `decoded`.
-fn merge_local_stream_list(
+/// site. A stream that does not decode is given up.
+fn decode_local_streams(
     ctx: &DecodeContext<'_>,
     streams: &[(String, ActiveParasolidSite<'_>)],
-    decoded: &mut Brep,
     given_up: &mut Vec<GivenUpPart>,
-) -> Result<(), CodecError> {
+) -> Result<Vec<Brep>, CodecError> {
     if streams.is_empty() {
-        return Ok(());
+        return Ok(Vec::new());
     }
     ctx.charge_entities(
         u64_from_index(streams.len()),
         "admit SLDPRT imported body streams",
     )?;
+    let mut decoded = Vec::new();
     for (site, stream) in streams {
         match ctx
             .run_part(|| decode_bodies(ctx, &[stream.body_stream()], stream.source_stream()))?
@@ -1537,7 +1540,7 @@ fn merge_local_stream_list(
             Ok(mut bodies) => {
                 bodies.qualify_ids(ctx, site)?;
                 bind_opaque_geometry(&mut bodies, &stream.section.native_id());
-                merge_brep(decoded, bodies)?;
+                decoded.push(bodies);
             }
             Err(error) => {
                 let part = Part::at(
@@ -1558,7 +1561,39 @@ fn merge_local_stream_list(
             }
         }
     }
+    Ok(decoded)
+}
+
+/// Decode each imported-feature body stream in `streams` and merge it into
+/// `decoded`.
+fn merge_local_stream_list(
+    ctx: &DecodeContext<'_>,
+    streams: &[(String, ActiveParasolidSite<'_>)],
+    decoded: &mut Brep,
+    given_up: &mut Vec<GivenUpPart>,
+) -> Result<(), CodecError> {
+    for bodies in decode_local_streams(ctx, streams, given_up)? {
+        merge_brep(decoded, bodies)?;
+    }
     Ok(())
+}
+
+/// Whether each `LocalBodies` section of `configuration` that holds body
+/// streams states the stored flag of its entries (spec §3.3).
+fn states_local_body_flags(scan: &ContainerScan<'_>, configuration: usize) -> bool {
+    scan.sections()
+        .iter()
+        .filter(|section| {
+            let name = section.name().unwrap_or("");
+            is_local_bodies_section(name) && configuration_index(name) == Some(configuration)
+        })
+        .filter(|section| {
+            section
+                .ps_streams()
+                .iter()
+                .any(|stream| !crate::parasolid::is_body_stream(&stream.header))
+        })
+        .all(|section| local_bodies_entry_flags(section.payload()).is_some())
 }
 
 /// Add the untouched imported-feature bodies (stored flag `0`) of
@@ -1616,34 +1651,106 @@ pub(crate) fn all_local_body_streams<'a>(
     streams
 }
 
-/// Add the imported-feature bodies of `configuration` to an empty
-/// partition/deltas model (spec §3.3). Each stream is its own site. Without
-/// a configuration, no bodies are added.
+/// Add final imported-feature bodies of the selected configuration (§3.3).
 fn merge_local_bodies(
     ctx: &DecodeContext<'_>,
     scan: &ContainerScan<'_>,
     configuration: Option<usize>,
     decoded: &mut Brep,
     given_up: &mut Vec<GivenUpPart>,
-) -> Result<(), CodecError> {
+    resolve_membership: bool,
+) -> Result<bool, CodecError> {
     let Some(configuration) = configuration else {
-        return Ok(());
+        return Ok(false);
     };
+    if resolve_membership
+        && !decoded
+            .bodies
+            .iter()
+            .any(|body| local_bodies::Identity::of(decoded, &body.id).has_signals())
+    {
+        return Ok(false);
+    }
     let streams = local_body_streams(scan, configuration);
-    merge_local_stream_list(ctx, &streams, decoded, given_up)
+    let candidates = decode_local_streams(ctx, &streams, given_up)?;
+    if resolve_membership {
+        let partition = decoded
+            .bodies
+            .iter()
+            .map(|body| local_bodies::Identity::of(decoded, &body.id))
+            .collect::<Vec<_>>();
+        let identities = candidates
+            .iter()
+            .map(|brep| {
+                (brep.bodies.len() == 1)
+                    .then(|| local_bodies::Identity::of(brep, &brep.bodies[0].id))
+            })
+            .collect::<Vec<_>>();
+        if identities.iter().any(Option::is_none) {
+            decoded.losses.push(
+                SldprtLossCode::GeometryImportedBodiesNotTransferred
+                    .note("local-body membership requires one body per transmission"),
+            );
+            return Ok(false);
+        }
+        let identities = identities.into_iter().flatten().collect::<Vec<_>>();
+        let states = local_bodies::membership(&partition, &identities);
+        let mut annotations = Annotations::default();
+        let mut losses = Vec::new();
+        let mut history_given_up = Vec::new();
+        let mut histories = crate::history::histories(
+            ctx,
+            scan,
+            &mut annotations,
+            &mut losses,
+            &mut history_given_up,
+        )?;
+        let (lanes, ..) = crate::resolved_features::assembly::lanes(
+            ctx,
+            scan,
+            &mut annotations,
+            &mut losses,
+            &mut histories,
+        )?;
+        for ((bodies, identity), state) in candidates.into_iter().zip(identities).zip(states) {
+            let consumed = local_bodies::consumed(&identity, &histories, &lanes, configuration);
+            match state {
+                local_bodies::Membership::Final if !consumed => merge_brep(decoded, bodies)?,
+                local_bodies::Membership::Superseded => {}
+                _ => decoded.losses.push(SldprtLossCode::GeometryImportedBodiesNotTransferred.note(
+                    format!("local body {} has unresolved final membership or is named by a later body selection", bodies.bodies[0].id))),
+            }
+        }
+    } else {
+        let identities = candidates
+            .iter()
+            .map(|brep| {
+                brep.bodies
+                    .first()
+                    .map(|body| local_bodies::Identity::of(brep, &body.id))
+                    .unwrap_or_default()
+            })
+            .collect::<Vec<_>>();
+        let states = local_bodies::membership(&[], &identities);
+        for (bodies, state) in candidates.into_iter().zip(states) {
+            if state == local_bodies::Membership::Final {
+                merge_brep(decoded, bodies)?;
+            } else {
+                decoded.losses.push(
+                    SldprtLossCode::GeometryImportedBodiesNotTransferred
+                        .note("local bodies repeat a stored identity"),
+                );
+            }
+        }
+    }
+    Ok(true)
 }
 
 /// The part an imported-feature body stream is: one stream of a
 /// `Config-N-FeatureBodies` section, decoded alone.
 const IMPORTED_BODY_PART: &str = "imported-body-stream";
 
-/// One loss for each configuration whose partition holds no body, or that
-/// has no partition, and whose `Config-N-FeatureBodies` streams the decode
-/// does not take. Only the selected partition's empty model takes its
-/// configuration's imported bodies (spec §3.3); what those streams state for
-/// any other configuration is open (DI-84). The loss is a warning for a
-/// configuration that is not active, and an error for the active one, whose
-/// bodies the model would then lack.
+/// Report imported streams whose final-state membership is unresolved.
 fn untaken_local_bodies_losses(
     scan: &ContainerScan<'_>,
     taken: Option<usize>,
@@ -1668,7 +1775,10 @@ fn untaken_local_bodies_losses(
     }
     streams
         .into_iter()
-        .filter(|(index, _)| Some(*index) != taken && !held.contains(index))
+        .filter(|(index, _)| {
+            Some(*index) != taken
+                && !(held.contains(index) && states_local_body_flags(scan, *index))
+        })
         .map(|(index, count)| {
             let code = if Some(index) == active {
                 SldprtLossCode::GeometryImportedBodiesNotTransferred
@@ -1677,6 +1787,8 @@ fn untaken_local_bodies_losses(
             };
             let partition = if given_up_partitions.contains(&index) {
                 "its partition is given up"
+            } else if held.contains(&index) {
+                "its partition holds bodies but does not settle local-body survival"
             } else if partitioned.contains(&index) {
                 "its partition holds no body"
             } else {
@@ -1697,6 +1809,24 @@ fn states_content(decoded: &Brep) -> bool {
         || !decoded.surfaces.is_empty()
         || !decoded.points.is_empty()
         || !decoded.bodies.is_empty()
+}
+
+/// Whether each body and each body boundary of `decoded` comes from a stored
+/// body record, with no body left out.
+fn states_each_body(decoded: &Brep) -> bool {
+    let left_out = [
+        SldprtLossCode::TopologyOwnershipWithheld,
+        SldprtLossCode::GeometryImportedBodiesNotTransferred,
+        SldprtLossCode::GeometryBodiesNotTransferred,
+        SldprtLossCode::ConfigActivePartitionUnread,
+    ]
+    .map(SldprtLossCode::kind);
+    !decoded.stats.synthetic_body_grouping
+        && decoded.stats.unclaimed_faces == 0
+        && !decoded
+            .losses
+            .iter()
+            .any(|loss| left_out.contains(&loss.code))
 }
 
 /// Gives up the Parasolid site `part` whose entity records frame and state
@@ -1770,7 +1900,14 @@ fn try_decode_brep(
             )
         };
         match ctx.run_part(decode)? {
-            Ok(decoded) => decoded_sites.push((site.clone(), first, decoded)),
+            Ok(mut decoded) => {
+                let bodies = indices
+                    .iter()
+                    .map(|&index| streams[index].body_stream())
+                    .collect::<Vec<_>>();
+                append_missing_body_loss(&bodies, &mut decoded)?;
+                decoded_sites.push((site.clone(), first, decoded));
+            }
             Err(error) => {
                 let cause = cadmpeg_ir::unknown::part::Cause::Unreadable.of(&error);
                 given_up.push(ctx.give_up_part(site_part(streams, indices), cause, error)?);
@@ -1799,6 +1936,7 @@ fn try_decode_brep(
                 brep: decoded,
                 configuration_bodies: Vec::new(),
                 given_up_partitions,
+                bodies_complete: false,
                 solves,
             },
             report,
@@ -1910,9 +2048,24 @@ fn try_decode_brep(
                 .then_some(active_config)
                 .flatten()
         });
-    let taken = takes_local_bodies.then_some(selected_config).flatten();
-    if takes_local_bodies {
-        merge_local_bodies(ctx, scan, taken, &mut decoded, given_up)?;
+    // A stored entry flag settles which imported bodies a populated partition
+    // holds. Without one, only stored body identities can settle it.
+    let resolves_membership = !takes_local_bodies
+        && resolved_active_site.is_some()
+        && selected_has_geometry
+        && selected_config.is_some_and(|index| !states_local_body_flags(scan, index));
+    let mut taken = None;
+    if takes_local_bodies || resolves_membership {
+        if merge_local_bodies(
+            ctx,
+            scan,
+            selected_config,
+            &mut decoded,
+            given_up,
+            resolves_membership,
+        )? {
+            taken = selected_config;
+        }
     } else if selected_has_geometry {
         if let Some(index) = selected_config {
             let is_active = resolved_active_site.is_some() || Some(index) == active_config;
@@ -1953,6 +2106,7 @@ fn try_decode_brep(
     ));
     merge_virtual_component_bodies(ctx, scan, placed_virtual, &mut decoded, given_up)?;
     given_up.append(&mut decoded.given_up);
+    let bodies_complete = given_up.is_empty() && states_each_body(&decoded);
     let report = build_geometry_report(
         ctx,
         scan,
@@ -1966,10 +2120,31 @@ fn try_decode_brep(
             brep: decoded,
             configuration_bodies,
             given_up_partitions,
+            bodies_complete,
             solves,
         },
         report,
     )))
+}
+
+fn append_missing_body_loss(
+    streams: &[crate::brep::xt_host::BodyStream<'_>],
+    decoded: &mut Brep,
+) -> Result<(), CodecError> {
+    let expected = crate::brep::xt_host::stored_face_bodies(streams)?;
+    let emitted: BTreeSet<_> = decoded.bodies.iter().map(|body| &body.id).collect();
+    let missing = expected
+        .iter()
+        .filter(|body| !emitted.contains(body))
+        .count();
+    if missing != 0 {
+        let loss = SldprtLossCode::GeometryBodiesNotTransferred.note(format!(
+            "{missing} stored face-bearing body/bodies have no transferred body; \
+             their BODY and SHELL/REGION ownership records are retained."
+        ));
+        decoded.losses.push(loss);
+    }
+    Ok(())
 }
 
 /// The part a Parasolid site is: its streams decoded together.
@@ -3129,6 +3304,7 @@ fn build_ir(
         mut brep,
         configuration_bodies,
         given_up_partitions,
+        bodies_complete,
         solves,
     } = decoded.unwrap_or_else(|| DecodedBrep {
         given_up_partitions: partitions_given_up(scan, given_up),
@@ -3717,6 +3893,9 @@ fn build_ir(
         .is_some_and(|index| given_up_partitions.contains(&index));
     let (current_bodies, stored_bodies) =
         configuration_body_roles(&ir, &configuration_bodies, active_given_up);
+    let saved_solids = bodies_complete
+        .then(|| saved_solids(&ir, &configuration_bodies, &current_bodies))
+        .flatten();
     let stored_partitions = stored_body_partitions(&configuration_bodies, &stored_bodies);
     if solid {
         assign_configuration_bodies(
@@ -4152,6 +4331,7 @@ fn build_ir(
                 configuration_maps: &configuration_maps,
                 sheet_allowances: &sheet_allowances,
                 bodies: current_bodies,
+                saved_solids,
                 persistent: crate::design_v11::Persistent {
                     faces: &brep.native_face_identities,
                     wrapped: &wrapped,
@@ -4678,6 +4858,47 @@ fn active_partition_bodies(
     };
     let held = partition_bodies(configuration_bodies, |index| index == active);
     decoded.filter(|body| held.contains(body)).collect()
+}
+
+/// The number of solids that the partition of the active configuration holds.
+/// `None` where the partition is not established, where `current` holds other
+/// bodies than the partition, or where a body has no single kind or is not
+/// stated in full.
+fn saved_solids(
+    ir: &CadIr,
+    configuration_bodies: &[(usize, Vec<cadmpeg_ir::ids::BodyId>)],
+    current: &[cadmpeg_ir::ids::BodyId],
+) -> Option<usize> {
+    let section = ir
+        .source
+        .as_ref()?
+        .attributes
+        .get("active_parasolid_block")?;
+    let active = crate::container::configuration_index(section)?;
+    let mut partitions = configuration_bodies
+        .iter()
+        .filter(|(index, _)| *index == active);
+    let (Some((_, held)), None) = (partitions.next(), partitions.next()) else {
+        return None;
+    };
+    if held.is_empty()
+        || held.iter().collect::<HashSet<_>>() != current.iter().collect::<HashSet<_>>()
+    {
+        return None;
+    }
+    let mut solids = 0;
+    for id in current {
+        let body = ir.geometry.bodies.iter().find(|body| body.id == *id)?;
+        if body.unstated.is_some() {
+            return None;
+        }
+        match body.kind {
+            cadmpeg_ir::topology::BodyKind::Solid => solids += 1,
+            cadmpeg_ir::topology::BodyKind::Sheet | cadmpeg_ir::topology::BodyKind::Wire => {}
+            cadmpeg_ir::topology::BodyKind::General => return None,
+        }
+    }
+    Some(solids)
 }
 
 /// The bodies that only the partitions of configurations that are not active
