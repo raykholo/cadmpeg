@@ -1435,6 +1435,26 @@ pub(crate) mod construction_extrude_slots {
     pub(crate) const DEPTH: usize = 156;
 }
 
+/// Byte offsets for the `construction_loft_slots` record.
+///
+/// Spec §12.1. Record length 420 B.
+///
+/// ```text
+/// Offsets are relative to the end of the function name, plus 20 bytes for each section.
+/// ```
+pub(crate) mod construction_loft_slots {
+    /// Offset of `first_end` (`u32`, little-endian). Spec §12.1.
+    pub(crate) const FIRST_END: usize = 112;
+    /// Offset of `last_end` (`u32`, little-endian). Spec §12.1.
+    pub(crate) const LAST_END: usize = 140;
+    /// Offset of `first_value` (`u32`, little-endian). Spec §12.1.
+    pub(crate) const FIRST_VALUE: usize = 168;
+    /// Offset of `last_value` (`u32`, little-endian). Spec §12.1.
+    pub(crate) const LAST_VALUE: usize = 236;
+    /// Offset of `part` (`u32`, little-endian). Spec §12.1.
+    pub(crate) const PART: usize = 416;
+}
+
 /// Byte offsets for the `construction_intersection_slots` record.
 ///
 /// Spec §12.1. Record length 100 B.

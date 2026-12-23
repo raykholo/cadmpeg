@@ -396,6 +396,16 @@ construction objects together. A construction object that does not have
 exactly one such name, or that ends before the slot, starts the chain. The
 decoder names these assumptions in the text of `feature.chain-assumed`. Two
 features with one construction object as predecessor are a branch.
+A document that holds construction objects and no part has a chain of
+construction objects only, with the same rules.
+
+A lofted construction surface can have the predecessor `0` although a part also
+starts a chain. When its part slot (§12.1) names the last feature of the chain,
+the decoder assumes that the surface stands directly after that feature. The
+decoder names this assumption in the text of `feature.chain-assumed`. When two
+surfaces name that feature, or when the slot names another object, the surface
+has no place in the chain.
+
 Groups and construction objects that have no place in the chain are not
 stated; the loss text gives their number.
 
@@ -515,7 +525,9 @@ after that entry are rolled back. The `CLSID_JMPartOwner` object
 stores the same position: after the ASCII text
 `JMTransmigrateAssocFunction` and its zero byte, the `u32` values at offsets
 60, 64 and 68 are `16`, `0x80000000` and the identifier of the last built
-feature, or `0` when no feature is rolled back.
+feature, or `0` when no feature is rolled back. A document can hold more than
+one such object. The decoder reads the position when all of them store the same
+identifier.
 
 A `CLSID_JMFeatureGroup` object lists the features of one folder. The `u32`
 at object offset 8 is the member count `c`. `c` pairs follow it, each the
@@ -1481,6 +1493,13 @@ offset 107, and not offset 106, names the pattern part (§4.2):
 | ---: | --- |
 | 107 | `u32` identifier of the pattern part |
 | 339 | `u32` identifier of the seed feature |
+
+In both forms the group can store the function name
+`JMGroupDummyFastPatternFunction` in its own object, as a `u32` byte count and
+the ASCII name with one zero byte. The identifier of the pattern part is also 40
+bytes after the end of that name. The seed identifier of the two tables is 68
+bytes after it. A fast-mirror group (§8.2) can store the same name. The name does
+not state the kind of the group: the function of the part does.
 
 The profile of the `JMFastPatternFunction` object (§5.3) has one
 `CLSID_JPattern2d` member.
@@ -2497,8 +2516,42 @@ steps before the curve. A proxy that does not state this leaves the operation
 unresolved, marks the feature members unstated and charges
 `feature.construction-intersection-unread`.
 
-An extruded surface and an intersection curve add no design body and change
-none.
+A construction object with the counted ASCII function name
+`JMLoftedSurfaceAssocFunc` stores a lofted surface. Its section list has the
+form of a lofted protrusion (§5.3): the section count `n` is the `u32` 64 bytes
+after the end of the function name, and the first profile identifier is 72
+bytes after it. The operand slots and lists after the sections have the older
+form of §5.3, and a list with one vertex map identifier comes first. These
+slots hold object identifiers:
+
+| Offset after name | Field |
+| ---: | --- |
+| 112 + 20·`n` | end kind at the first section, a `Double Value Object` |
+| 140 + 20·`n` | end kind at the last section, a `Double Value Object` |
+| 168 + 20·`n` | value for the first section, a `Double Value Object` |
+| 236 + 20·`n` | value for the last section, a `Double Value Object` |
+| 416 + 20·`n` | a `CLSID_JMPart` object, or `0` |
+
+After the slot of each of the two values, there is an operand list and then a
+list with one entry. The first of them is empty where its count is `0`. The
+entry names another `Double Value Object`. The first entry is 208 + 20·`n` bytes
+and the second entry is 276 + 20·`n` bytes after the end of the function name,
+when the lists before them are empty.
+
+The decoder reads the operation as a loft through the section sketches, in
+stored order, into a sheet body of its own. The section sketches can belong to
+an earlier feature. The decoder assumes that the two end kinds have the values
+of a lofted protrusion: `44` states an open loft and `47` a closed loft. The two
+values are the native options `solidedge:loft_first_end_value` and
+`solidedge:loft_last_end_value`. The meaning of these values and of the
+lists after them is not known (DR-NEW-A). These readings charge
+`feature.construction-loft-assumed`. End kinds that hold another value or that
+disagree, and a value that does not read, mark the feature members unstated and
+charge `feature.construction-loft-unread`. A surface with fewer than two
+sections that are stated sketches stays unresolved with the same code.
+
+An extruded surface, a lofted surface and an intersection curve add no design
+body and change none.
 
 ### 12.2 Body entries of PartsLiteData
 

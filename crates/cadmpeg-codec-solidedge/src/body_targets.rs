@@ -8,7 +8,9 @@ use cadmpeg_ir::document::CadIr;
 use cadmpeg_ir::report::loss::LossNote;
 
 use crate::body_records::DesignBody;
-use crate::construction_features::{EXTRUDE_FUNCTION, INTERSECTION_FUNCTION};
+use crate::construction_features::{
+    EXTRUDE_FUNCTION, INTERSECTION_FUNCTION, LOFT_SURFACE_FUNCTION,
+};
 use crate::features::{feature_id, Kind, Listed};
 use crate::loss::SolidEdgeLossCode;
 
@@ -132,7 +134,10 @@ fn effect(entry: &Listed) -> BodyEffect {
         Kind::Folder(_) => BodyEffect::None,
         // A construction surface or curve is not a design body.
         Kind::Construction(Some(name))
-            if matches!(name.as_str(), EXTRUDE_FUNCTION | INTERSECTION_FUNCTION) =>
+            if matches!(
+                name.as_str(),
+                EXTRUDE_FUNCTION | INTERSECTION_FUNCTION | LOFT_SURFACE_FUNCTION
+            ) =>
         {
             BodyEffect::None
         }
@@ -228,9 +233,10 @@ mod tests {
         let listed = [
             construction(1, "JMExtrudedSurfaceAssocFunc"),
             construction(2, "JMIntersectionCurveAssocFunc"),
+            construction(5, "JMLoftedSurfaceAssocFunc"),
             function(3, "JMProtrusionFunction"),
             function(4, "JMCutoutFunction"),
         ];
-        assert_eq!(super::proofs(&listed), [false, false, false, true]);
+        assert_eq!(super::proofs(&listed), [false, false, false, false, true]);
     }
 }

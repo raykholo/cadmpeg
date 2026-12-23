@@ -212,13 +212,22 @@ pub(crate) fn pattern_document(spec: &PatternSpec<'_>) -> Vec<u8> {
     assemble(group, extra)
 }
 
-/// As [`pattern_document`], in the older group form with its later slots. The
-/// pattern object has the class `class` and stores its parameters 8 bytes
-/// earlier (§8.1).
+/// As [`pattern_document`], in the older group form with its later slots and the
+/// function name of the group. The pattern object has the class `class` and
+/// stores its parameters 8 bytes earlier (§8.1).
 pub(crate) fn older_pattern_document(spec: &PatternSpec<'_>, class: &str) -> Vec<u8> {
     let mut group = vec![0_u8; 343 - 8];
     put_words(&mut group, 107, &[FAST_PART]);
     put_words(&mut group, 339, &[spec.seed]);
+    // The two slots are 40 and 68 bytes after the end of the name.
+    let name = b"JMGroupDummyFastPatternFunction\0";
+    let name_at = 271 - name.len();
+    put_words(
+        &mut group,
+        name_at - 4,
+        &[u32::try_from(name.len()).unwrap()],
+    );
+    group[name_at - 8..271 - 8].copy_from_slice(name);
     let mut extra = pattern_profile_objects(spec);
     for object in &mut extra {
         if object.id == PATTERN_2D_OBJECT {

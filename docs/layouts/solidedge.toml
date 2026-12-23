@@ -4411,6 +4411,75 @@ source = "spec"
 anchor = "| 156 | surface depth dimension |"
 
 [[record]]
+name = "construction_loft_slots"
+kind = "byte"
+parsed_by = "crates/cadmpeg-codec-solidedge/src/construction_features.rs"
+section = "12.1"
+anchor = "`JMLoftedSurfaceAssocFunc` stores a lofted surface."
+size = 420
+note = "Offsets are relative to the end of the function name, plus 20 bytes for each section."
+
+[[record.gap]]
+offset = 0
+size = 112
+note = "Other feature fields."
+
+[[record.field]]
+name = "first_end"
+offset = 112
+type = "u32"
+source = "spec"
+anchor = "| 112 + 20·`n` | end kind at the first section, a `Double Value Object` |"
+
+[[record.gap]]
+offset = 116
+size = 24
+note = "Other feature fields."
+
+[[record.field]]
+name = "last_end"
+offset = 140
+type = "u32"
+source = "spec"
+anchor = "| 140 + 20·`n` | end kind at the last section, a `Double Value Object` |"
+
+[[record.gap]]
+offset = 144
+size = 24
+note = "Other feature fields."
+
+[[record.field]]
+name = "first_value"
+offset = 168
+type = "u32"
+source = "spec"
+anchor = "| 168 + 20·`n` | value for the first section, a `Double Value Object` |"
+
+[[record.gap]]
+offset = 172
+size = 64
+note = "Other feature fields."
+
+[[record.field]]
+name = "last_value"
+offset = 236
+type = "u32"
+source = "spec"
+anchor = "| 236 + 20·`n` | value for the last section, a `Double Value Object` |"
+
+[[record.gap]]
+offset = 240
+size = 176
+note = "Other feature fields."
+
+[[record.field]]
+name = "part"
+offset = 416
+type = "u32"
+source = "spec"
+anchor = "| 416 + 20·`n` | a `CLSID_JMPart` object, or `0` |"
+
+[[record]]
 name = "construction_intersection_slots"
 kind = "byte"
 parsed_by = "crates/cadmpeg-codec-solidedge/src/construction_features.rs"

@@ -470,9 +470,9 @@ fields. Use separate views with repeated geometry to compare ownership routes.
 
 **Question.** Which slot of a lofted flange (§15.8) holds the thickness and which holds the inside bend radius, which side of a section profile does each side value select, and what does the option code select?
 
-**Known.** The five slots after the section list hold two positive lengths with a side value between them, a value between 0 and 1, and a whole-number code. The decoder reads them as thickness, side, inside bend radius, neutral factor and option code, in the order in which a base contour flange stores the same fields (§15.5). It charges `sheet-metal.lofted-flange-assumed`. A construction object with function `JMLoftedSurfaceAssocFunc` stores its section profiles in the same list form; its other operands are not read, and it stays a native operation.
+**Known.** The five slots after the section list hold two positive lengths with a side value between them, a value between 0 and 1, and a whole-number code. The decoder reads them as thickness, side, inside bend radius, neutral factor and option code, in the order in which a base contour flange stores the same fields (§15.5). It charges `sheet-metal.lofted-flange-assumed`.
 
-**Need.** Save a lofted flange between two open profiles of two lines with a bend radius that differs from the thickness. Save one copy for each change: the thickness, the bend radius, the material side, the neutral factor, the bend method and the relief. Save one lofted surface with an exported body.
+**Need.** Save a lofted flange between two open profiles of two lines with a bend radius that differs from the thickness. Save one copy for each change: the thickness, the bend radius, the material side, the neutral factor, the bend method and the relief.
 
 ### DR-4065E. Unread secondary and tertiary unit settings
 
@@ -532,3 +532,11 @@ with a draft angle. Save an intersection curve between selected faces of two
 surfaces in place of all their faces, and one whose intersection has two
 separate runs. Sweep a protrusion along one run and along part of a run.
 Compare the slots, the proxy records and the construction bodies.
+
+### DR-NEW-A. Lofted construction surface operands
+
+**Question.** What do the end kinds, the end values and the two value lists of a lofted construction surface (§12.1) state, and what does its part slot name?
+
+**Known.** The slots and lists after the sections are at the positions in §12.1. The two end kind slots hold `44` for a surface without an end condition. Each end value is a real number, and each list names one more value. The part slot is empty in a document without a part. It can name a part whose section list has the same first profiles. The decoder reads the end kinds with the values of a lofted protrusion (§5.3) and charges `feature.construction-loft-assumed`. It uses the part slot only for the position of the surface in the predecessor chain (§4.2).
+
+**Need.** Save a lofted surface through three open sections. Save one copy for each change: the tangency at the first section, the tangency at the last section, each tangency length, a guide curve, and the closed option. Save a lofted flange and then a lofted surface through its sections in one document. Compare the slots, the lists, the predecessor slots and the construction bodies.

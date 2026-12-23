@@ -1841,6 +1841,31 @@ Unstated regions:
 - `104..128` (24 B): Other fields.
 - `132..156` (24 B): Other fields.
 
+## `construction_loft_slots`
+
+Spec §12.1 · layout: byte offsets · size: 420 B
+
+Offsets are relative to the end of the function name, plus 20 bytes for each section.
+
+Parsed by:
+- `crates/cadmpeg-codec-solidedge/src/construction_features.rs`
+
+| Offset | Size | Field | Type | Endian | Src | Meaning |
+| -----: | ---: | ----- | ---- | ------ | --- | ------- |
+| 112 | 4 | `first_end` | `u32` | little | spec | \| 112 + 20·`n` \| end kind at the first section, a `Double Value Object` \| |
+| 140 | 4 | `last_end` | `u32` | little | spec | \| 140 + 20·`n` \| end kind at the last section, a `Double Value Object` \| |
+| 168 | 4 | `first_value` | `u32` | little | spec | \| 168 + 20·`n` \| value for the first section, a `Double Value Object` \| |
+| 236 | 4 | `last_value` | `u32` | little | spec | \| 236 + 20·`n` \| value for the last section, a `Double Value Object` \| |
+| 416 | 4 | `part` | `u32` | little | spec | \| 416 + 20·`n` \| a `CLSID_JMPart` object, or `0` \| |
+
+Unstated regions:
+
+- `0..112` (112 B): Other feature fields.
+- `116..140` (24 B): Other feature fields.
+- `144..168` (24 B): Other feature fields.
+- `172..236` (64 B): Other feature fields.
+- `240..416` (176 B): Other feature fields.
+
 ## `construction_intersection_slots`
 
 Spec §12.1 · layout: byte offsets · size: 100 B

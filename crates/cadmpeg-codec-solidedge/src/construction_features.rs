@@ -8,32 +8,38 @@ use crate::extents::{
 use crate::features::{construction_function, feature_id, Kind, Listed};
 use crate::layout::{
     all_faces_proxy, construction_extrude_slots, construction_intersection_slots,
-    construction_offset_slots,
+    construction_loft_slots, construction_offset_slots, feature_predecessor, sweep_list_header,
+    sweep_profile_lists,
 };
+use crate::lofts;
 use crate::loss::SolidEdgeLossCode;
 use crate::proxy::{counted_name_end, PROXY_CLASS};
 use crate::psm::{Cluster, Object, TypeTable};
-use crate::sketches::stated_sketch;
+use crate::sketches::{stated_sketch, LOFT_SECTION_STRIDE};
 use cadmpeg_core::decode::View;
 use cadmpeg_ir::design::dimension::Dimension;
 use cadmpeg_ir::design::feature::FeatureOperation;
-use cadmpeg_ir::design::names::{NativeName, NativeNameValue};
+use cadmpeg_ir::design::names::{CodecName, NativeName, NativeNameValue};
 use cadmpeg_ir::design::ops::dressup::{Offset, OffsetResult, OffsetSet};
 use cadmpeg_ir::design::ops::shared::{Limit, Span};
 use cadmpeg_ir::design::ops::surface::{CurveDefinition, CurveFeature};
 use cadmpeg_ir::design::ops::swept::{Extrude, ExtrudeDirection, ExtrudeOrigin};
-use cadmpeg_ir::design::options::{BodyForm, Boolean, SheetOutput, SolidOutput, SymmetricMeasure};
+use cadmpeg_ir::design::options::{
+    BodyForm, Boolean, NativeOption, NativeOptions, SheetOutput, SolidOutput, SymmetricMeasure,
+};
 use cadmpeg_ir::design::selection::{
     Anchor, Members, NativeSelections, PickTarget, Picked, Picks, Selection, SetSelection,
 };
 use cadmpeg_ir::document::CadIr;
 use cadmpeg_ir::report::loss::LossNote;
-use cadmpeg_ir::scalar::Length;
+use cadmpeg_ir::scalar::{FiniteReal, Length};
 use cadmpeg_ir::topology::Unstated;
 use std::collections::BTreeMap;
 
 /// The function of an extruded construction surface.
 pub(crate) const EXTRUDE_FUNCTION: &str = "JMExtrudedSurfaceAssocFunc";
+/// The function of a lofted construction surface.
+pub(crate) const LOFT_SURFACE_FUNCTION: &str = "JMLoftedSurfaceAssocFunc";
 /// The function of the curve where the faces of two features meet.
 pub(crate) const INTERSECTION_FUNCTION: &str = "JMIntersectionCurveAssocFunc";
 /// The counted name of a proxy that selects each face of one feature.
@@ -160,6 +166,93 @@ fn read_extrude(
     })))
 }
 
+/// The operation of a construction object, and the reason for each field that it
+/// does not state.
+type Read = Result<(FeatureOperation, Vec<String>), String>;
+
+/// The loft through the sections of a construction surface into a sheet body of
+/// its own (§12.1). A section can be a sketch of one of the `earlier` features.
+fn read_loft(
+    cluster: &Cluster<'_>,
+    types: &TypeTable,
+    earlier: &[Listed],
+    object: &Object<'_>,
+    end: usize,
+    ir: &CadIr,
+    losses: &mut Vec<LossNote>,
+) -> Read {
+    let own = feature_id(object.id);
+    let stated = |profile, what: &str| {
+        stated_sketch(ir, &own, profile, what).or_else(|reason| {
+            earlier
+                .iter()
+                .find_map(|entry| stated_sketch(ir, &feature_id(entry.object), profile, what).ok())
+                .ok_or(reason)
+        })
+    };
+    let operands = lofts::operands(cluster, types, object, end, stated, losses)?;
+    let sections = operands.sections.len();
+    let ends = [
+        construction_loft_slots::FIRST_END,
+        construction_loft_slots::LAST_END,
+    ];
+    let mut unread = Vec::new();
+    let closed = lofts::closed(cluster, types, object, end, sections, ends);
+    if closed.is_none() {
+        unread.push("the end kinds of the loft state neither an open nor a closed loft".to_owned());
+    }
+    let mut native_options = NativeOptions::new();
+    for (name, base) in [
+        ("loft_first_end_value", construction_loft_slots::FIRST_VALUE),
+        ("loft_last_end_value", construction_loft_slots::LAST_VALUE),
+    ] {
+        let value = sections
+            .checked_mul(LOFT_SECTION_STRIDE)
+            .and_then(|span| span.checked_add(base))
+            .ok_or_else(|| "the end value offset overflows".to_owned())
+            .and_then(|after| double_slot(cluster, types, object, end, after, "end value"))
+            .and_then(|value| {
+                FiniteReal::new(value).ok_or_else(|| "the end value is not finite".to_owned())
+            });
+        match value {
+            Ok(value) => {
+                if let Some(key) = CodecName::new(&cadmpeg_ir::codec_id!("solidedge"), name) {
+                    native_options.insert(key, NativeOption::Real(Dimension::Literal(value)));
+                }
+            }
+            Err(reason) => unread.push(reason),
+        }
+    }
+    let output = SolidOutput {
+        body: Some(BodyForm::Sheet),
+        boolean: Some(Boolean::NewBody),
+    };
+    Ok((
+        lofts::operation(operands, closed, output, native_options),
+        unread,
+    ))
+}
+
+/// The part that the lofted construction surface `bytes` names after its
+/// section operands. `None` where the object is no lofted surface, or where it
+/// names a predecessor (§4.2, §12.1).
+pub(crate) fn loft_surface_part(bytes: &[u8]) -> Option<u32> {
+    let (function, end) = construction_function(bytes)?;
+    if function != LOFT_SURFACE_FUNCTION {
+        return None;
+    }
+    let word = |after: usize| View::u32_le_at(bytes, end.checked_add(after)?);
+    if word(feature_predecessor::PREVIOUS)? != 0 {
+        return None;
+    }
+    let count = sweep_profile_lists::FIRST_HEADER.checked_add(sweep_list_header::COUNT)?;
+    let sections = usize::try_from(word(count)?).ok()?;
+    let part = sections
+        .checked_mul(LOFT_SECTION_STRIDE)?
+        .checked_add(construction_loft_slots::PART)?;
+    word(part).filter(|part| *part != 0)
+}
+
 /// The selection of the result of the feature whose faces the proxy named at
 /// `after` selects, and that feature's object. The feature is one of `earlier`
 /// (§12.1).
@@ -230,7 +323,7 @@ fn read_intersection(
     })))
 }
 
-/// State the extruded surface or the intersection curve of the construction
+/// State the extruded surface, the lofted surface or the intersection curve of the construction
 /// `entry`, which follows the `earlier` features.
 fn project_construction(
     cluster: &Cluster<'_>,
@@ -249,15 +342,24 @@ fn project_construction(
     let Some((_, end)) = construction_function(object.bytes) else {
         return;
     };
+    let whole = |operation| (operation, Vec::new());
     let (read, assumed, unread, assumption) = match function.as_str() {
         EXTRUDE_FUNCTION => (
-            read_extrude(cluster, types, &object, end, ir),
+            read_extrude(cluster, types, &object, end, ir).map(whole),
             SolidEdgeLossCode::FeatureConstructionExtrudeAssumed,
             SolidEdgeLossCode::FeatureConstructionExtrudeUnread,
             "the extrusion is read as a sheet in a construction body of its own",
         ),
+        LOFT_SURFACE_FUNCTION => (
+            read_loft(cluster, types, earlier, &object, end, ir, losses),
+            SolidEdgeLossCode::FeatureConstructionLoftAssumed,
+            SolidEdgeLossCode::FeatureConstructionLoftUnread,
+            "the surface is read as a loft through its sections, as a sheet in a construction \
+             body of its own; its end kinds are read with the values of a lofted protrusion, and \
+             the value of each end is a native option with no established meaning",
+        ),
         INTERSECTION_FUNCTION => (
-            read_intersection(cluster, types, earlier, &object, end),
+            read_intersection(cluster, types, earlier, &object, end).map(whole),
             SolidEdgeLossCode::FeatureConstructionIntersectionAssumed,
             SolidEdgeLossCode::FeatureConstructionIntersectionUnread,
             "the curve is read as the whole intersection of the faces of the two features",
@@ -273,9 +375,15 @@ fn project_construction(
         return;
     };
     match read {
-        Ok(operation) => {
+        Ok((operation, missing)) => {
             feature.definition.operation = operation;
             losses.push(assumed.note(format!("feature object {:#x}: {assumption}", entry.object)));
+            if !missing.is_empty() {
+                feature.unstated = Some(Unstated::Members);
+            }
+            for reason in missing {
+                losses.push(unread.note(format!("feature object {:#x}: {reason}", entry.object)));
+            }
         }
         Err(reason) => {
             feature.unstated = Some(Unstated::Members);
