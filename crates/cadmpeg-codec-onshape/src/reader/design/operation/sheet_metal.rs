@@ -12,8 +12,8 @@ use cadmpeg_ir::design::ops::sheet_metal::{
 };
 use cadmpeg_ir::scalar::{Angle, FiniteReal, Length, NonNegativeLength, PositiveLength};
 
-/// How far (rad) a bend may lie from a right angle and still state the outer-sharp datum.
-const RIGHT_ANGLE_TOLERANCE: f64 = 1e-9;
+/// The sine of a bend angle at or below which the outer faces are parallel and do not meet.
+const PARALLEL_FACES_SINE: f64 = 1e-9;
 
 fn owned(source: &Source<'_>, role: &str) -> Option<ParameterId> {
     source.parameters.iter().find_map(|parameter| {
@@ -94,8 +94,8 @@ pub(in crate::reader::design) fn flange_placement_assumed(
     let datum = flange
         .is_some_and(|flange| flange.height_datum.is_some())
         .then_some(
-            "the distance of a right-angle flange is read from the intersection of the outer faces (ONSHAPE-4440)",
-        );
+        "the distance of a flange is read from the intersection of the outer faces (ONSHAPE-4440)",
+    );
     face.into_iter().chain(datum)
 }
 
@@ -197,9 +197,8 @@ pub(super) fn project<'a>(
             )?;
 
             let bend = source.quantity("bendAngle", Some)?;
-            let height_datum = ((bend - std::f64::consts::FRAC_PI_2).abs()
-                <= RIGHT_ANGLE_TOLERANCE)
-                .then_some(HeightDatum::OuterSharp);
+            let height_datum =
+                (bend.sin().abs() > PARALLEL_FACES_SINE).then_some(HeightDatum::OuterSharp);
             let radius = if required_flag(source, "useDefaultRadius")? {
                 Some(bound(
                     context.owned(

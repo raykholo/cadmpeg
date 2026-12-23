@@ -160,8 +160,13 @@ fn placement_losses(result: &cadmpeg_ir::codec::DecodeResult, reading: &str) -> 
 }
 
 #[test]
-fn only_a_right_angle_flange_states_its_height_datum() {
-    for (angle, datum) in [("90 deg", json!("outer_sharp")), ("60 deg", Value::Null)] {
+fn a_flange_whose_outer_faces_meet_states_its_height_datum() {
+    for (angle, datum) in [
+        ("90 deg", json!("outer_sharp")),
+        ("60 deg", json!("outer_sharp")),
+        ("120 deg", json!("outer_sharp")),
+        ("180 deg", Value::Null),
+    ] {
         let mut rows = flange();
         for row in &mut rows {
             if row["parameterId"] == "bendAngle" {
