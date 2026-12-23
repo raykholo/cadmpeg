@@ -75,18 +75,6 @@ fn controls() -> BlendControls {
     }
 }
 
-/// Refuse an edge selection that repeats an id.
-fn stored_edges(ids: &[&str]) -> Reading<()> {
-    let mut distinct = BTreeSet::new();
-    if !ids.iter().all(|id| distinct.insert(*id)) {
-        return Err(Refusal::new(
-            Cause::Parameter("entities".into()),
-            "a deterministic selection repeats an id",
-        ));
-    }
-    Ok(())
-}
-
 fn fillet_controls(source: &Source<'_>) -> Reading<BlendControls> {
     let mut result = controls();
     let allow = if features::parameter(source.record, "allowEdgeOverflow").is_ok() {
@@ -169,8 +157,7 @@ pub(super) fn fillet(
     }
     let controls = fillet_controls(source)?;
     let input = context.state(source);
-    let ids = picks::references(source, "entities")?;
-    stored_edges(&ids)?;
+    let ids = picks::set_references(source, "entities")?;
     let seeds = picks::edge_picks(source, "entities", &ids, input.as_deref())?;
     if seeds.is_empty() {
         return Err(Refusal::new(
@@ -242,7 +229,28 @@ pub(super) fn fillet(
         }
     };
     let tangent = source.flag("tangentPropagation")?;
-    let edges = if features::parameter(source.record, "tangentPropagation").is_ok() {
+    let stated = features::parameter(source.record, "tangentPropagation").is_ok();
+    let face_ids: Vec<&str> = ids
+        .iter()
+        .copied()
+        .filter(|id| {
+            input
+                .as_deref()
+                .is_some_and(|state| state.face_ids.contains(*id))
+        })
+        .collect();
+    let edges = if !face_ids.is_empty() {
+        let edge_ids: Vec<&str> = ids
+            .iter()
+            .copied()
+            .filter(|id| !face_ids.contains(id))
+            .collect();
+        picks::face_blend(
+            picks::edge_picks(source, "entities", &edge_ids, input.as_deref())?,
+            picks::face_picks(source, "entities", &face_ids, input.as_deref())?,
+            stated.then_some(tangent),
+        )?
+    } else if stated {
         picks::blend(seeds, tangent, Vec::new())?
     } else {
         picks::selection(seeds)?
@@ -570,18 +578,17 @@ pub(super) fn chamfer(
         }
     };
     let input = context.state(source);
-    let ids = picks::references(source, "entities")?;
+    let ids = picks::set_references(source, "entities")?;
     if ids.is_empty() {
         return Err(Refusal::new(
             Cause::Parameter("entities".into()),
             "entities names no edges",
         ));
     }
-    stored_edges(&ids)?;
     let tangent = source.flag("tangentPropagation")?;
     let flip = sided && source.flag("oppositeDirection")?;
     let overridden = if sided && features::parameter(source.record, "directionOverrides").is_ok() {
-        picks::ids(source, "directionOverrides")?
+        picks::distinct(picks::ids(source, "directionOverrides")?)
     } else {
         Vec::new()
     };
@@ -660,14 +667,14 @@ pub(super) fn shell(source: &Source<'_>, context: &Context<'_, '_>) -> Reading<F
     let (bodies, removed) = if hollow {
         source.usage.account(&["entities"]);
         (
-            Some(picks::selected(source, "parts")?),
+            Some(picks::set_selected(source, "parts")?),
             picks::selection(Vec::new())?,
         )
     } else {
         source.usage.account(&["parts"]);
         (
             None,
-            picks::selected_in(source, "entities", context.state(source).as_deref())?,
+            picks::set_selected_in(source, "entities", context.state(source).as_deref())?,
         )
     };
     Ok(FeatureOperation::Shell(Box::new(ShellFeature {
@@ -895,7 +902,7 @@ pub(super) fn hole(
         _ => return Err("endStyle is outside the blind and through hole forms".into()),
     };
     let targets = if let Ok(scope) = features::parameter(source.record, "scope") {
-        let ids = picks::references(source, "scope")?;
+        let ids = picks::set_references(source, "scope")?;
         if ids.is_empty() {
             if crate::reader::query::has_unresolved_ids(scope) {
                 source.usage.remark("scope", picks::UNREADABLE);
@@ -1231,26 +1238,5 @@ fn standard(
             ))
         }
         _ => Err("the hole standard is outside the clearance and tapped forms".into()),
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn a_repeated_id_is_refused_on_the_entities_parameter() {
-        assert_eq!(
-            stored_edges(&["upright", "upright"]).unwrap_err(),
-            Refusal::new(
-                Cause::Parameter("entities".into()),
-                "a deterministic selection repeats an id",
-            )
-        );
-    }
-
-    #[test]
-    fn every_distinct_edge_is_admitted() {
-        assert_eq!(stored_edges(&["upright", "other"]), Ok(()));
     }
 }

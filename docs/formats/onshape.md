@@ -887,10 +887,10 @@ the vertex are not read.
 A present `booleanScope` or `scope` parameter has a `queries` array. A nonempty
 scope list identifies target bodies at the consuming rollback. An empty
 list retains the implicit scope. A scope that names several bodies is typed when
-every deterministic id is distinct and names a body of the bodydetails state at
-the feature's rollback index. The decoder projects the bodies as
+every deterministic id names a body of the bodydetails state at the feature's
+rollback index. The decoder projects the bodies as
 `targets.selected` picks and the producing features as dependencies. A scope
-that is empty, repeats an id, or names an id absent from that state refuses the
+that is empty or names an id absent from that state refuses the
 feature to the history loss `onshape/history.not-supported`. `endStyle` selects
 the bore termination. `isTappedThrough` selects thread termination: `true` uses the bore depth;
 `false` uses the finite `tappedDepth` quantity.
@@ -1613,12 +1613,25 @@ it changes sign where the two sides travel the same way.
 
 ### Solid feature parameter forms
 
+A query list resolves to the union of its queries. Where the operation takes a
+set (the edges of a fillet or chamfer, the faces that a shell removes, the
+bodies of a body deletion, a `scope` or a `booleanScope`), an id that two
+queries store, or that one query stores twice, selects its entity once. The
+stored ids state the entities, so the reading assumes nothing and charges no
+loss. Mirror seeds keep the refusal for a repeated id.
+
 `fillet` stores its edge query in `entities`, with `filletType` `EDGE`,
 `crossSection` `CIRCULAR`, `blendControlType` `RADIUS` or `WIDTH`, and the
 default `radius`. With `isVariable` false, `radius` is the constant radius of
 the edge set. A constant-radius fillet that states no `crossSection` takes
 `CIRCULAR`, the default of the enumeration, and charges
 `history.fillet-cross-section-assumed`; a variable fillet states it.
+
+The edge query of a fillet can select a face. The face stands for the edges
+that its loops state in the input state. History replay rounds those edges and
+applies tangent propagation to them. In the design, a constant fillet keeps the
+face as the seed of an `of` rule for edges, beside the explicit edges. A face
+selection on a chamfer is not read.
 
 With `isVariable` true, `vertexSettings` is an array whose items state
 `vertex` (a query that names one edge end vertex) and `vertexRadius`, and can
