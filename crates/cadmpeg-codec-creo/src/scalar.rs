@@ -296,9 +296,21 @@ pub(crate) struct ScalarCache {
     /// Unique leading payload byte for each paired-form tail. `None` marks a
     /// tail shared by distinct cache images.
     paired_byte_1_by_tail: BTreeMap<[u8; 6], Option<u8>>,
+    /// The section's surface rows belong to the `ActDatums` namespace.
+    active_datum_rows: bool,
 }
 
 impl ScalarCache {
+    /// Read the section's surface rows as `ActDatums` rows.
+    pub(crate) fn for_active_datum_rows(mut self) -> Self {
+        self.active_datum_rows = true;
+        self
+    }
+
+    pub(crate) fn reads_active_datum_rows(&self) -> bool {
+        self.active_datum_rows
+    }
+
     /// Build the dictionary in first-appearance order from every complete
     /// eight-byte sequence beginning with `0x46` in one section.
     #[cfg(test)]
@@ -335,6 +347,7 @@ impl ScalarCache {
         Self {
             entries,
             paired_byte_1_by_tail,
+            active_datum_rows: false,
         }
     }
 
@@ -377,6 +390,7 @@ impl ScalarCache {
         Self {
             entries,
             paired_byte_1_by_tail,
+            active_datum_rows: false,
         }
     }
 

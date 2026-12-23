@@ -1016,7 +1016,7 @@ pub(in super::super) fn transfer_positional_cylinders(
             summary.round_edge_complete_envelopes += 1;
         }
         let round_support_frame = if feature_class == Some(SchemaClass::Round) {
-            match record.type24_scalar_frame_round_envelope() {
+            match record.type24_round_envelope() {
                 Some(envelope) => round_support_envelope_cylinder(
                     scan,
                     ir,
@@ -1111,12 +1111,11 @@ pub(in super::super) fn transfer_positional_cylinders(
             }
         }
         // Section-cut rows can use the same type-24 selector and scalar-frame
-        // shape as a repeated-diameter round. The row body alone does not
-        // establish a cylinder carrier in that feature context; section
-        // geometry transfer owns the interpretation.
-        // The same type-24 shape is only a neutral cylinder for class 913
-        // when its complete generated set proves one constant radius or this
-        // row has an independent cap/support-envelope cylinder proof.
+        // shape as a round. The row body alone does not establish a cylinder
+        // carrier in that feature context; section geometry transfer owns the
+        // interpretation. For class 913 the neutral cylinder needs one
+        // constant radius across the generated set or an independent
+        // support-envelope proof for this row.
         let bounded_rotation = record
             .positional_cylinder_frame()
             .filter(|frame| frame.parameter_bounds().is_some());
@@ -1172,11 +1171,7 @@ pub(in super::super) fn transfer_positional_cylinders(
                     return Ok(Some((frame, CylinderFrameMechanism::ReferenceCirclePair)));
                 }
             }
-            let Some(envelope) = record.type24_scalar_frame_round_envelope() else {
-                return Ok(None);
-            };
-            Ok(reference_cap_bound_round_frame(envelope, &circles)
-                .map(|frame| (frame, CylinderFrameMechanism::RoundReferenceCap)))
+            Ok(None)
         };
         let (frame, mechanism) = if let Some(frame) = bounded_rotation {
             (frame, CylinderFrameMechanism::InlinePositionalSurfaceRow)
@@ -1316,7 +1311,6 @@ pub(in super::super) fn transfer_positional_cylinders(
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum CylinderFrameMechanism {
     ReferenceCirclePair,
-    RoundReferenceCap,
     SelectorCornerInterval,
     RoundEdgeEndpoint,
     SupportTangent,
@@ -1330,7 +1324,6 @@ impl CylinderFrameMechanism {
     const fn label(self) -> &'static str {
         match self {
             Self::ReferenceCirclePair => "reference_circle_pair_cylinder_frame",
-            Self::RoundReferenceCap => "round_reference_cap_cylinder_frame",
             Self::SelectorCornerInterval => "selector_corner_interval_cylinder",
             Self::RoundEdgeEndpoint => "round_edge_endpoint_cylinder",
             Self::SupportTangent => "support_tangent_cylinder",
@@ -1401,93 +1394,6 @@ pub(in super::super) fn reference_circle_pair_cylinder_frame(
         radius,
         Some(length),
     )
-}
-
-pub(in super::super) fn reference_cap_bound_round_frame(
-    envelope: crate::surface::Type24RoundEnvelope,
-    circles: &[&crate::reference::ReferenceCircle],
-) -> Option<crate::surface::PositionalCylinderFrame> {
-    let [_, _] = circles else {
-        return None;
-    };
-    let [first, second] = envelope.extent_endpoints;
-    let scale = first
-        .iter()
-        .chain(&second)
-        .copied()
-        .map(f64::abs)
-        .fold(envelope.diameter.max(1.0), f64::max);
-    let tolerance = EPS_CYLINDER_GEOMETRY * scale;
-    let point_matches = |actual: [f64; 3], expected: [f64; 3]| {
-        actual
-            .iter()
-            .zip(expected)
-            .all(|(actual, expected)| (actual - expected).abs() <= tolerance)
-    };
-    let mut candidate = None;
-    for axis_index in 0..3 {
-        let mut radial = (0..3).filter(|index| *index != axis_index);
-        let radial_indices = [radial.next()?, radial.next()?];
-        if radial_indices.iter().any(|index| {
-            ((second[*index] - first[*index]).abs() - envelope.diameter).abs() > tolerance
-        }) || (second[axis_index] - first[axis_index]).abs() <= tolerance
-        {
-            continue;
-        }
-        let cap_pair = |coordinate: f64, crossed: bool| {
-            let mut first_corner = first;
-            let mut second_corner = second;
-            first_corner[axis_index] = coordinate;
-            second_corner[axis_index] = coordinate;
-            if crossed {
-                first_corner[radial_indices[1]] = second[radial_indices[1]];
-                second_corner[radial_indices[1]] = first[radial_indices[1]];
-            }
-            circles.iter().any(|circle| {
-                <[f64; 3]>::from(*circle.axis().as_raw())
-                    .iter()
-                    .enumerate()
-                    .all(|(index, component)| {
-                        if index == axis_index {
-                            (component.abs() - 1.0).abs() <= EPS_CYLINDER_GEOMETRY
-                        } else {
-                            component.abs() <= EPS_CYLINDER_GEOMETRY
-                        }
-                    })
-                    && ((point_matches(circle.start().get().into(), first_corner)
-                        && point_matches(circle.end().get().into(), second_corner))
-                        || (point_matches(circle.end().get().into(), first_corner)
-                            && point_matches(circle.start().get().into(), second_corner)))
-            })
-        };
-        if ![false, true].into_iter().any(|crossed| {
-            cap_pair(first[axis_index], crossed) && cap_pair(second[axis_index], crossed)
-        }) {
-            continue;
-        }
-        let mut origin = first;
-        for index in &radial_indices {
-            origin[*index] = first[*index].midpoint(second[*index]);
-        }
-        let mut axis = [0.0; 3];
-        axis[axis_index] = (second[axis_index] - first[axis_index]).signum();
-        let mut ref_direction = [0.0; 3];
-        let reference_index = radial_indices[0];
-        ref_direction[reference_index] =
-            (second[reference_index] - first[reference_index]).signum();
-        let frame = crate::surface::PositionalCylinderFrame::new(
-            origin,
-            axis,
-            ref_direction,
-            envelope.diameter / 2.0,
-            Some((second[axis_index] - first[axis_index]).abs()),
-        )?;
-        if candidate.is_some() {
-            return None;
-        }
-        candidate = Some(frame);
-    }
-    candidate
 }
 
 pub(in super::super) fn transfer_positional_cones(

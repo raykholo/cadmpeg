@@ -1024,3 +1024,121 @@ fn a_blend_is_charged_for_what_it_leaves_unread_and_for_what_it_assumes() {
         assert_eq!(counts, charged);
     }
 }
+
+/// A round, feature 5, whose one cylinder row states its radius only through
+/// an edge chord with equal components across Z, between two cap planes.
+fn chord_round_fixture() -> (crate::container::ContainerScan<'static>, CadIr) {
+    use cadmpeg_ir::geometry::{SolvedSurfaceGeometry, Surface, SurfaceGeometry};
+
+    let mut scan = crate::test_support::empty_container_scan();
+    scan.features
+        .affected_ids
+        .push(crate::feature::rows::FeatureAffectedIds {
+            feature_id: 5,
+            kind: crate::feature::rows::AffectedIdKind::Geometry,
+            ids: vec![1, 2, 3, 4],
+            offset: 0,
+        });
+    scan.surfaces.rows.push(crate::surface::SurfaceRow {
+        id: 7,
+        kind: crate::surface::SurfaceKind::Cylinder,
+        feature_id: 5,
+        reversed: false,
+        boundary_type: crate::surface::BoundaryType::Code00,
+        next_surface: 0,
+        offset: 7,
+    });
+    // Edge vertices (0, 1, 2) and (-1, 2, 0).
+    let mut body = vec![0x34, 0xe0, 0x00];
+    body.extend_from_slice(&[0x56, 0, 0, 0, 0, 0, 0]);
+    body.extend_from_slice(&[0x00, 0x12, 0x68]);
+    body.extend_from_slice(&[0x6b, 0, 0, 0, 0, 0, 0]);
+    body.extend_from_slice(&[0x0f, 0xe4, 0x2f, 0x00, 0x00]);
+    body.extend_from_slice(&[0x0d, 0x2f, 0x00, 0x00, 0x0f]);
+    body.extend_from_slice(&[0xf7, 0x17]);
+    scan.surfaces
+        .parameters
+        .push(crate::surface::SurfaceParameterRecord {
+            surface_id: 7,
+            body,
+            scalar_tokens: Vec::new(),
+            opaque_spans: Vec::new(),
+            scalar_frames: Vec::new(),
+            carrier: crate::surface::SurfaceParameterCarrier::Unresolved(
+                crate::surface::SurfaceKind::Cylinder,
+            ),
+            boundary: crate::surface::SurfaceBodyBoundary::CompoundClose,
+            offset: 7,
+            type26_minor_radius: crate::surface::InlineType26MinorRadius::Absent,
+            body_offset: 7,
+        });
+    let mut ir = CadIr::empty();
+    for (id, origin, normal, across) in [
+        (1, [0.0, 0.0, 0.0], [0.0, 0.0, 1.0], [1.0, 0.0, 0.0]),
+        (2, [0.0, 0.0, 5.0], [0.0, 0.0, 1.0], [1.0, 0.0, 0.0]),
+        (3, [0.0, 0.0, 0.0], [1.0, 0.0, 0.0], [0.0, 0.0, 1.0]),
+        (4, [1.0, 0.0, 0.0], [1.0, 0.0, 0.0], [0.0, 0.0, 1.0]),
+    ] {
+        ir.geometry.surfaces.push(Surface {
+            id: cadmpeg_ir::ids::SurfaceId::mint(format!("creo:visibgeom:surface#{id}"))
+                .expect("identity grammar"),
+            geometry: SurfaceGeometry::Solved(SolvedSurfaceGeometry::Plane(
+                cadmpeg_ir::geometry::analytic::PlaneSurface::try_new(
+                    cadmpeg_ir::math::Point3::from(origin),
+                    cadmpeg_ir::math::Vector3::from(normal),
+                    cadmpeg_ir::math::Vector3::from(across),
+                )
+                .expect("plane"),
+            )),
+            source_object: None,
+        });
+    }
+    (scan, ir)
+}
+
+#[test]
+fn a_chord_round_radius_is_charged_and_a_dimensioned_one_is_not() {
+    use crate::decode::operation::{Operand, Round};
+    let round = record(
+        5,
+        Operation::Round(Round {
+            edges: Operand::Unread,
+            radius: cadmpeg_ir::scalar::PositiveLength::new(1.0),
+        }),
+    );
+    let notes = |scan: &crate::container::ContainerScan<'_>, ir: &CadIr| {
+        super::round_sweep_loss_notes(
+            scan,
+            ir,
+            &crate::decode::source_carriers::SourceUnitCarriers::default(),
+            &[&round],
+        )
+        .expect("round notes")
+        .into_iter()
+        .map(|note| (note.code, note.message))
+        .collect::<Vec<_>>()
+    };
+
+    let (mut scan, ir) = chord_round_fixture();
+    let charged = notes(&scan, &ir);
+    let [(code, message)] = charged.as_slice() else {
+        panic!("one note: {charged:?}");
+    };
+    assert_eq!(
+        *code,
+        crate::loss::CreoLossCode::FeatureRoundSweepAssumed.kind()
+    );
+    assert!(message.ends_with("creo:model:feature#5"));
+
+    scan.features
+        .legacy_rounds
+        .push(crate::legacy_feature::LegacyRoundFeature {
+            feature_id: 5,
+            radius: crate::feature::dimensions::RoundDimensionRadius::Constant(
+                cadmpeg_ir::scalar::PositiveReal::new(1.0).expect("positive radius"),
+            ),
+            edge_ids: None,
+            offset: 0,
+        });
+    assert!(notes(&scan, &ir).is_empty());
+}
