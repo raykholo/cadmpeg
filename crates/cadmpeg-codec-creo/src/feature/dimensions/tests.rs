@@ -43,18 +43,21 @@ fn prototype_and_positional_rows_share_field_order() {
             ModelDimension {
                 offset: starts[2] + 1,
                 dim_type: 3,
+                attribute: None,
                 feature_id: Some(0x59),
                 value: Some(3.0),
             },
             ModelDimension {
                 offset: starts[3] + 1,
                 dim_type: 62,
+                attribute: Some(0x181),
                 feature_id: Some(0x64),
                 value: Some(15.0),
             },
             ModelDimension {
                 offset: starts[4] + 1,
                 dim_type: 3,
+                attribute: Some(0x20),
                 feature_id: Some(0x8c5),
                 value: Some(2.0),
             },
@@ -200,6 +203,7 @@ fn round_radius_requires_bit_identical_positive_values() {
     let row = |feature_id, dim_type, value| ModelDimension {
         offset: 0,
         dim_type,
+        attribute: None,
         feature_id: Some(feature_id),
         value,
     };
@@ -247,18 +251,21 @@ fn bare_elements_open_with_an_optional_class_reference() {
             ModelDimension {
                 offset: starts[1] + 1,
                 dim_type: ANGULAR_DIMENSION_TYPE,
+                attribute: Some(0x181),
                 feature_id: Some(667),
                 value: Some(360.0),
             },
             ModelDimension {
                 offset: starts[2] + 1,
                 dim_type: 2,
+                attribute: None,
                 feature_id: Some(247),
                 value: Some(67.0),
             },
             ModelDimension {
                 offset: starts[3] + 3,
                 dim_type: 10,
+                attribute: Some(0x121),
                 feature_id: Some(2751),
                 value: Some(31.0),
             },
@@ -341,6 +348,7 @@ fn row(dim_type: u32, feature_id: Option<u32>, value: Option<f64>) -> ModelDimen
     ModelDimension {
         offset: 0,
         dim_type,
+        attribute: None,
         feature_id,
         value,
     }
