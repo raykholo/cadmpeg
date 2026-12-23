@@ -2,6 +2,7 @@
 
 use super::super::{combine_path, COMPACT_EDGE_VECTOR_MARKER};
 use super::{Feature, FeatureHistory, FeatureInputLane, FeatureSource};
+use crate::resolved_features::feature_sources::FeatureIndex;
 use std::collections::BTreeMap;
 
 #[test]
@@ -67,11 +68,12 @@ fn combine_projection_binds_generated_target_and_tool_bodies() {
         references: Vec::new(),
         sketch_entities: Vec::new(),
     };
+    let features = FeatureIndex::new(&history.features);
     let consumer = &history.features[2];
     let target = combine_path(
         "sldprt:feature-input:body-path:7:12",
         consumer,
-        std::slice::from_ref(&history),
+        &features,
         std::slice::from_ref(&lane),
     )
     .unwrap();
@@ -81,7 +83,7 @@ fn combine_projection_binds_generated_target_and_tool_bodies() {
     let tools = combine_path(
         "sldprt:feature-input:body-path:7:112",
         consumer,
-        std::slice::from_ref(&history),
+        &features,
         std::slice::from_ref(&lane),
     )
     .unwrap();
@@ -92,44 +94,54 @@ fn combine_projection_binds_generated_target_and_tool_bodies() {
     assert!(combine_path(
         "sldprt:feature-input:edge-path:7:12",
         consumer,
-        std::slice::from_ref(&history),
+        &features,
         std::slice::from_ref(&lane),
     )
     .is_none());
     let mut duplicate_lane = lane.clone();
     duplicate_lane.id = "other-lane#7".into();
+    assert!(combine_path(path, consumer, &features, &[lane.clone(), duplicate_lane],).is_none());
+    let mut unrelated = feature("other-target", 42);
+    unrelated.parent = "other-history".into();
+    let mut foreign = history.clone();
+    foreign.features[0] = unrelated;
     assert!(combine_path(
         path,
         consumer,
-        std::slice::from_ref(&history),
-        &[lane.clone(), duplicate_lane],
-    )
-    .is_none());
-    let mut unrelated = history.clone();
-    unrelated.id = "other-history".into();
-    for record in &mut unrelated.features {
-        record.parent = unrelated.id.clone();
-    }
-    let resolved = combine_path(
-        path,
-        consumer,
-        &[history.clone(), unrelated],
+        &FeatureIndex::new(&foreign.features),
         std::slice::from_ref(&lane),
     )
-    .unwrap();
-    assert_eq!(resolved.producer, "target");
+    .is_none());
 
     let mut ambiguous = history.clone();
     ambiguous.features.push(feature("second-target", 42));
-    assert!(combine_path(path, consumer, &[ambiguous], std::slice::from_ref(&lane)).is_none());
+    assert!(combine_path(
+        path,
+        consumer,
+        &FeatureIndex::new(&ambiguous.features),
+        std::slice::from_ref(&lane),
+    )
+    .is_none());
 
     let mut missing = history.clone();
     missing.features.remove(0);
-    assert!(combine_path(path, consumer, &[missing], std::slice::from_ref(&lane)).is_none());
+    assert!(combine_path(
+        path,
+        consumer,
+        &FeatureIndex::new(&missing.features),
+        std::slice::from_ref(&lane),
+    )
+    .is_none());
 
     let mut suppressed = history.clone();
     suppressed.features[0].suppressed = true;
-    assert!(combine_path(path, consumer, &[suppressed], std::slice::from_ref(&lane)).is_none());
+    assert!(combine_path(
+        path,
+        consumer,
+        &FeatureIndex::new(&suppressed.features),
+        std::slice::from_ref(&lane),
+    )
+    .is_none());
 
     for source in [44u32, 45] {
         let mut invalid_lane = lane.clone();
@@ -139,7 +151,7 @@ fn combine_projection_binds_generated_target_and_tool_bodies() {
         assert!(combine_path(
             "sldprt:feature-input:body-path:7:12",
             &invalid_history.features[2],
-            &[invalid_history.clone()],
+            &FeatureIndex::new(&invalid_history.features),
             &[invalid_lane]
         )
         .is_none());
