@@ -517,3 +517,15 @@ Need: Save a sketch with constraints on several curves and points of an earlier 
 Conflict: An operand that is read from the solved geometry alone can name another curve that lies on the same line.
 
 Note: The decoder keeps the constraint native with `sketch.constraint-not-supported`.
+
+## ONSHAPE-062 — Offset of a curve outside its sketch
+
+Question: Which stored data give the geometry of a curve that an offset starts from, where the record names it by a deterministic id of no edge or vertex in the body details?
+
+Known: An `OFFSET` record names such a curve in `externalMaster` or `externalSecond` with an empty `queryString`. Its group dimension names the same id in `externalFirst`.
+
+Need: Offset a curve of an earlier sketch and an edge of a body, save, and find the id in the members of the bundle. Or export the entities of the earlier sketch with their deterministic ids.
+
+Conflict: Without the source curve the solved offset curve has no checked distance or side, and CADIR `Offset` pairs curves of one sketch.
+
+Note: The design states the record native and charges `sketch.constraint-not-supported`.

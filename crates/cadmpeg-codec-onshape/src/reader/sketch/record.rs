@@ -483,6 +483,14 @@ pub(in crate::reader) enum Relation {
         value: ParameterId,
     },
     UnsupportedDistance,
+    /// `result` lies at `value` from `source` along the left normal of
+    /// `source`, or along its right normal where `negated`.
+    Offset {
+        source: SketchEntityId,
+        result: SketchEntityId,
+        value: ParameterId,
+        negated: bool,
+    },
     Distance {
         first: Reference,
         axis: Option<bool>,

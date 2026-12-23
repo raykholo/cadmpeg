@@ -611,6 +611,33 @@ a circle, arc or ellipse that stores no `centerId`, names that point by its
 clockwise arc follow the rule of the stored ids. A stored id with the same
 spelling takes precedence.
 
+The offset tool stores one `OFFSET` record for each offset curve after the
+first one. `localOffset` names the first offset curve and `localMaster` the
+curve that it starts from. `localSecondOffset` and `localSecond` name the pair
+of the record. A curve outside the sketch is named by `externalMaster` or
+`externalSecond`. `halfSpace2` is the side of `localSecond`, in its own sense,
+on which `localSecondOffset` lies; `halfSpace0` is that side for the first
+pair. A clockwise arc states the side against the counterclockwise sense. The
+group stores one distance in a `DISTANCE` constraint with `sketchToolType`
+`OFFSET`, whose `localSecond` is the first offset curve.
+
+The design states the pair of a record, and the pair of the group dimension
+between two sketch curves, as `Offset` with the dimension parameter. The
+parameter binds negated where the offset curve lies to the right of its source.
+The solved curves must be two parallel lines, or two concentric circles or arcs,
+at the stated distance to 1e-6 mm, on the stored side. A record with a curve
+outside the sketch, a record of one curve, a group without one distance
+dimension, a curve of another kind and a solved sketch that does not agree
+leave a native relation and charge `sketch.constraint-not-supported`. CADIR
+`Offset` pairs curves of one sketch ([ONSHAPE-062](onshape-open-items.md#onshape-062--offset-of-a-curve-outside-its-sketch)).
+
+A `DISTANCE` constraint with a `halfSpace0` or `halfSpace1` side and a circle,
+arc or ellipse operand projects as `Distance` where the solved sketch measures
+the stated value as the minimum distance between a point and a circle, a point
+and an arc whose nearest point lies on the arc, or two circles. Every other such
+constraint stays native. The start and end of an elliptical arc are points of
+the design.
+
 A `CENTERLINE_DIMENSION` constraint stores its quantity in `length`. The
 quantity is twice the distance from a point operand to a line operand, or twice
 the distance between two parallel line operands, and projects as a doubled
