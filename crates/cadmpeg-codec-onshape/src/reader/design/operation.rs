@@ -138,6 +138,8 @@ pub(super) struct Context<'c, 'a> {
     /// The sketch arrangements built so far.
     pub(super) arrangements: &'c cadmpeg_ir::design::regions::Arrangements,
     pub(super) topology: &'c crate::reader::topology::Inputs<'a>,
+    /// The construction planes of the history.
+    pub(super) history: &'c crate::reader::history::History,
 }
 
 impl Context<'_, '_> {

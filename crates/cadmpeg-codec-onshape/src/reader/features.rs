@@ -538,7 +538,7 @@ fn second_bound(feature: &Value) -> Option<&str> {
     .flatten()
 }
 
-/// The construction planes that bound an extrude or reflect a mirror, by the parameter that names
+/// The construction planes that bound an extrude or a partial flange, or reflect a mirror, by the parameter that names
 /// them.
 pub(super) fn plane_bounds(
     feature: &Value,
@@ -550,7 +550,13 @@ pub(super) fn plane_bounds(
     let start = extrude
         && enabled(feature, "startOffset").unwrap_or(false)
         && value(feature, "startOffsetBound") == Some("ENTITY");
+    let partial_flange =
+        kind == Some("sheetMetalFlange") && enabled(feature, "isPartialFlange") == Ok(true);
+    let flange_bound =
+        |bound_type| partial_flange && value(feature, bound_type) == Some("UP_TO_ENTITY");
     for (key, active) in [
+        ("firstBoundingEntity", flange_bound("firstBoundType")),
+        ("secondBoundingEntity", flange_bound("secondBoundType")),
         (
             "endBoundEntityFace",
             extrude && value(feature, "endBound") == Some("UP_TO_SURFACE"),
