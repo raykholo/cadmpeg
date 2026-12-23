@@ -5,3 +5,6 @@
   transfers as a spatial sketch before the sweep
   (`feature.sweep-path-inferred`). A circular section of such a sweep is placed
   at the path start (`feature.sweep-section-frame-inferred`).
+- Creo: a labelled datum table with a positional second entry is read, so the
+  sections on its planes have their feature. The trajectory chain definition of
+  a sweep is not counted as a section of it.

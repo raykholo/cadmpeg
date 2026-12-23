@@ -33,7 +33,7 @@ use crate::decode::sketch_ids::model_sketch_id;
 use crate::decode::surfaces::prototypes::{
     first_instance_nonvisible_plane_frames, frame_places_plane, PrototypeLocalFrame,
 };
-use crate::decode::uniqueness::exactly_one;
+use crate::decode::uniqueness::{exactly_one, is_trajectory_chain};
 use crate::feature::definitions::{
     FeatureDefinition, FeatureParameterFrame, FeatureParameterFrameKind, FeatureParameterFrameOwner,
 };
@@ -253,12 +253,9 @@ pub(super) fn apply(
         let Some(key) = numbered_identity(record.id.as_str(), FEATURE) else {
             continue;
         };
-        let Some(definition) = exactly_one(
-            scan.features
-                .definitions
-                .iter()
-                .filter(|definition| definition.identity.owner_feature_id() == Some(key)),
-        ) else {
+        let Some(definition) = exactly_one(scan.features.definitions.iter().filter(|definition| {
+            definition.identity.owner_feature_id() == Some(key) && !is_trajectory_chain(definition)
+        })) else {
             continue;
         };
         let Some(frame) = record_frame(definition, length_scale) else {
