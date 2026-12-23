@@ -293,13 +293,35 @@ fn read_pattern(
 
 /// The offset `E` of the parameters of a part pattern's pattern-2d object: the
 /// offset after the last occurrence of the parameter GUID (§8.1).
-fn parameter_base(object: &Object<'_>) -> Result<usize, String> {
+pub(crate) fn parameter_base(object: &Object<'_>) -> Result<usize, String> {
     object
         .bytes
         .windows(PATTERN_GUID.len())
         .rposition(|window| window == PATTERN_GUID)
         .and_then(|at| at.checked_add(PATTERN_GUID.len()))
         .ok_or_else(|| "the pattern object holds no parameter GUID".to_owned())
+}
+
+/// The counts and steps of the first and the second run in the pattern-2d
+/// object `object`, whose parameters stand at the offset `base` (§8.1).
+pub(crate) fn pattern_parameters(
+    object: &Object<'_>,
+    base: usize,
+) -> Result<([u32; 2], [f64; 2]), String> {
+    let after = |offset: usize| {
+        base.checked_add(offset)
+            .ok_or_else(|| "an offset overflows".to_owned())
+    };
+    Ok((
+        [
+            word(object, after(FIRST_COUNT_AFTER_GUID)?, "first count")?,
+            word(object, after(SECOND_COUNT_AFTER_GUID)?, "second count")?,
+        ],
+        [
+            real_at(object, after(FIRST_STEP_AFTER_GUID)?, "first spacing")?,
+            real_at(object, after(SECOND_STEP_AFTER_GUID)?, "second spacing")?,
+        ],
+    ))
 }
 
 /// The layout of the pattern-2d object `object` in the profile frame `frame`,
@@ -311,15 +333,12 @@ pub(crate) fn sketch_layout(
     object: &Object<'_>,
     base: usize,
 ) -> Result<PatternLayout, String> {
-    let after = |offset: usize| {
-        base.checked_add(offset)
-            .ok_or_else(|| "an offset overflows".to_owned())
-    };
-    let kind = word(object, after(KIND_AFTER_GUID)?, "pattern kind")?;
-    let first_count = word(object, after(FIRST_COUNT_AFTER_GUID)?, "first count")?;
-    let second_count = word(object, after(SECOND_COUNT_AFTER_GUID)?, "second count")?;
-    let first_step = real_at(object, after(FIRST_STEP_AFTER_GUID)?, "first spacing")?;
-    let second_step = real_at(object, after(SECOND_STEP_AFTER_GUID)?, "second spacing")?;
+    let kind_at = base
+        .checked_add(KIND_AFTER_GUID)
+        .ok_or_else(|| "an offset overflows".to_owned())?;
+    let kind = word(object, kind_at, "pattern kind")?;
+    let ([first_count, second_count], [first_step, second_step]) =
+        pattern_parameters(object, base)?;
     match kind {
         KIND_RECTANGULAR => {
             let lines = referenced(cluster, types, object, LINE_CLASS);

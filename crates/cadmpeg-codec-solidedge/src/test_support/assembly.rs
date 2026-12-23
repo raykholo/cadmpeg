@@ -988,16 +988,90 @@ pub(crate) const PATTERN_OBJECT: u32 = 30;
 const FIRST_COPY_OBJECT: u32 = 40;
 pub(crate) const PATTERN_SITE: u32 = 6;
 
-fn pattern_object_body(spec: &AssemblyPatternSpec<'_>) -> Vec<u8> {
-    let mut body = vec![0_u8; 20 - 8 + 48];
-    put_words(&mut body, 16, &[spec.references[0].id]);
-    put_words(&mut body, 20, &[spec.layout.unwrap_or(PATTERN_2D_OBJECT)]);
+/// A placement relative to a seed: a row-major rotation and a translation in
+/// metres.
+pub(crate) type MemberPlacement = ([f64; 9], [f64; 3]);
+
+/// The parts of a pattern object that differ between its forms (§9.14).
+pub(crate) struct AssemblyPatternForm<'a> {
+    /// The number of `references` that are seeds. The copy of seed `k` is the
+    /// reference `k` after the one that the copy names.
+    pub(crate) seeds: usize,
+    /// The index of the seed along the first run.
+    pub(crate) seed_index: u32,
+    /// The counts of the pattern object, or those of the layout.
+    pub(crate) counts: Option<[u32; 2]>,
+    pub(crate) members: &'a [MemberPlacement],
+    /// The byte after each identifier of the copy list.
+    pub(crate) mark: u8,
+    /// Whether the pattern-2d object has the form without the anchor text.
+    pub(crate) older_layout: bool,
+}
+
+impl Default for AssemblyPatternForm<'_> {
+    fn default() -> Self {
+        Self {
+            seeds: 1,
+            seed_index: 0,
+            counts: None,
+            members: &[],
+            mark: 0x10,
+            older_layout: false,
+        }
+    }
+}
+
+/// The object of a linked layout.
+pub(crate) const PATTERN_LINK: u32 = 90;
+
+fn placement_bytes(rotation: &[f64; 9], translation: &[f64; 3]) -> Vec<u8> {
+    let mut bytes: Vec<u8> = rotation
+        .iter()
+        .chain(translation)
+        .chain(&[1.0])
+        .flat_map(|value| value.to_le_bytes())
+        .collect();
+    bytes.extend_from_slice(&[0; 3]);
+    bytes
+}
+
+fn pattern_object_body(spec: &AssemblyPatternSpec<'_>, form: &AssemblyPatternForm<'_>) -> Vec<u8> {
+    let seeds = &spec.references[..form.seeds];
+    let mut body = vec![0_u8; 4];
+    body.extend_from_slice(&u32::try_from(seeds.len()).unwrap().to_le_bytes());
+    for seed in seeds {
+        body.extend_from_slice(&seed.id.to_le_bytes());
+    }
+    let [first, second] = form.counts.unwrap_or(spec.pattern.counts);
+    body.extend(words_bytes(&[
+        spec.layout.unwrap_or(PATTERN_2D_OBJECT),
+        44,
+        second,
+        first,
+    ]));
+    for step in spec.pattern.steps {
+        body.extend_from_slice(&step.to_le_bytes());
+    }
+    body.extend(words_bytes(&[0, form.seed_index]));
+    body.extend_from_slice(&[0; 10]);
+    body.extend(words_bytes(&[2]));
+    body.extend_from_slice(&[b'P', 0, b'1', 0]);
+    // One item of three words after the name.
+    body.extend(words_bytes(&[1, 0, 0, 0]));
+    for seed in seeds {
+        body.extend(placement_bytes(&seed.rotation, &seed.translation));
+    }
+    body.extend_from_slice(&u32::try_from(form.members.len()).unwrap().to_le_bytes());
+    for (rotation, translation) in form.members {
+        body.extend(placement_bytes(rotation, translation));
+    }
+    body.extend_from_slice(&[0; 4]);
     body.extend_from_slice(&u32::try_from(spec.copies.len()).unwrap().to_le_bytes());
     body.push(0);
     for copy in 0..spec.copies.len() {
         let id = FIRST_COPY_OBJECT + u32::try_from(copy).unwrap();
         body.extend_from_slice(&id.to_le_bytes());
-        body.push(0x10);
+        body.push(form.mark);
         body.extend_from_slice(id.to_string().as_bytes());
         body.push(0);
     }
@@ -1005,11 +1079,19 @@ fn pattern_object_body(spec: &AssemblyPatternSpec<'_>) -> Vec<u8> {
     body
 }
 
-fn copy_object_body(spec: &AssemblyPatternSpec<'_>, copy: CopySpec) -> Vec<u8> {
-    let mut body = vec![0_u8; 40 - 8];
+/// A copy object. Its entries run from the last seed to the first.
+fn copy_object_body(
+    spec: &AssemblyPatternSpec<'_>,
+    form: &AssemblyPatternForm<'_>,
+    copy: CopySpec,
+) -> Vec<u8> {
+    let mut body = vec![0_u8; 24 - 8];
     put_words(&mut body, 12, &[copy.1, copy.0]);
-    put_words(&mut body, 24, &[spec.references[0].id]);
-    put_words(&mut body, 36, &[copy.2]);
+    put_words(&mut body, 20, &[u32::try_from(form.seeds).unwrap()]);
+    for (index, seed) in spec.references[..form.seeds].iter().enumerate().rev() {
+        let reference = copy.2 + u32::try_from(index).unwrap();
+        body.extend(words_bytes(&[seed.id, 1, 0, reference]));
+    }
     body
 }
 
@@ -1039,12 +1121,21 @@ fn layout_object_body(pattern: &PatternSpec<'_>) -> Vec<u8> {
 /// the references collection listing every reference, the references, one
 /// site, the pattern object and its copy objects.
 pub(crate) fn assembly_pattern_document(spec: &AssemblyPatternSpec<'_>) -> Vec<u8> {
-    assembly_pattern_document_named(spec, |name| name)
+    assembly_pattern_document_formed(spec, &AssemblyPatternForm::default(), |name| name)
 }
 
 /// [`assembly_pattern_document`] whose type table renames each class.
 pub(crate) fn assembly_pattern_document_named(
     spec: &AssemblyPatternSpec<'_>,
+    rename: fn(&'static str) -> &'static str,
+) -> Vec<u8> {
+    assembly_pattern_document_formed(spec, &AssemblyPatternForm::default(), rename)
+}
+
+/// [`assembly_pattern_document_named`] whose pattern object has the form `form`.
+pub(crate) fn assembly_pattern_document_formed(
+    spec: &AssemblyPatternSpec<'_>,
+    form_spec: &AssemblyPatternForm<'_>,
     rename: fn(&'static str) -> &'static str,
 ) -> Vec<u8> {
     let first = u32::try_from(pattern_class_names().len()).unwrap();
@@ -1056,6 +1147,7 @@ pub(crate) fn assembly_pattern_document_named(
         "CLSID_JSite",
         "CLSID_JAsmPattern",
         "CLSID_JAsmPatternOcc",
+        "CLSID_JMembassy",
     ]);
     let names: Vec<&str> = names.into_iter().map(rename).collect();
     let listed: Vec<u32> = spec
@@ -1070,7 +1162,7 @@ pub(crate) fn assembly_pattern_document_named(
     }
     let mut objects = pattern_profile_objects(spec.pattern);
     for object in &mut objects {
-        if object.id == PATTERN_2D_OBJECT {
+        if object.id == PATTERN_2D_OBJECT && !form_spec.older_layout {
             object.body = layout_object_body(spec.pattern);
         }
     }
@@ -1098,16 +1190,22 @@ pub(crate) fn assembly_pattern_document_named(
         id: PATTERN_OBJECT,
         form: form(3),
         flags: 0,
-        body: pattern_object_body(spec),
+        body: pattern_object_body(spec, form_spec),
     });
     for (index, copy) in spec.copies.iter().enumerate() {
         objects.push(Object {
             id: FIRST_COPY_OBJECT + u32::try_from(index).unwrap(),
             form: form(4),
             flags: 0,
-            body: copy_object_body(spec, *copy),
+            body: copy_object_body(spec, form_spec, *copy),
         });
     }
+    objects.push(Object {
+        id: PATTERN_LINK,
+        form: form(5),
+        flags: 0,
+        body: vec![0; 19],
+    });
     objects.sort_by_key(|object| object.id);
     let (cluster, map) = cluster_and_map(&objects);
     document(&[

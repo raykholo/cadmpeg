@@ -1022,12 +1022,48 @@ pub(crate) mod occurrence_structure_property {
 
 /// Byte offsets for the `asm_pattern` record.
 ///
-/// Spec §9.14. Record length 24 B.
+/// Spec §9.14. Record length 20 B.
 pub(crate) mod asm_pattern {
-    /// Offset of `seed` (`u32`, little-endian). Spec §9.14.
-    pub(crate) const SEED: usize = 16;
+    /// Offset of `seed_count` (`u32`, little-endian). Spec §9.14.
+    pub(crate) const SEED_COUNT: usize = 12;
+    /// Offset of `first_seed` (`u32`, little-endian). Spec §9.14.
+    pub(crate) const FIRST_SEED: usize = 16;
+}
+
+/// Byte offsets for the `asm_pattern_layout` record.
+///
+/// Spec §9.14. Record length 50 B.
+pub(crate) mod asm_pattern_layout {
+    /// Record length in bytes. Spec §9.14.
+    pub(crate) const LEN: usize = 50;
     /// Offset of `layout` (`u32`, little-endian). Spec §9.14.
-    pub(crate) const LAYOUT: usize = 20;
+    pub(crate) const LAYOUT: usize = 0;
+    /// Offset of `second_count` (`u32`, little-endian). Spec §9.14.
+    pub(crate) const SECOND_COUNT: usize = 8;
+    /// Offset of `first_count` (`u32`, little-endian). Spec §9.14.
+    pub(crate) const FIRST_COUNT: usize = 12;
+    /// Offset of `first_step` (`f64`, little-endian). Spec §9.14.
+    pub(crate) const FIRST_STEP: usize = 16;
+    /// Offset of `second_step` (`f64`, little-endian). Spec §9.14.
+    pub(crate) const SECOND_STEP: usize = 24;
+    /// Offset of `second_seed_index` (`u32`, little-endian). Spec §9.14.
+    pub(crate) const SECOND_SEED_INDEX: usize = 32;
+    /// Offset of `first_seed_index` (`u32`, little-endian). Spec §9.14.
+    pub(crate) const FIRST_SEED_INDEX: usize = 36;
+}
+
+/// Byte offsets for the `asm_pattern_placement` record.
+///
+/// Spec §9.14. Record length 107 B.
+pub(crate) mod asm_pattern_placement {
+    /// Record length in bytes. Spec §9.14.
+    pub(crate) const LEN: usize = 107;
+    /// Offset of `rotation` (`f64[9]`, little-endian). Spec §9.14.
+    pub(crate) const ROTATION: usize = 0;
+    /// Offset of `translation` (`f64[3]`, little-endian). Spec §9.14.
+    pub(crate) const TRANSLATION: usize = 72;
+    /// Offset of `unit` (`f64`, little-endian). Spec §9.14.
+    pub(crate) const UNIT: usize = 96;
 }
 
 /// Byte offsets for the `asm_pattern_occurrence` record.
@@ -1038,8 +1074,22 @@ pub(crate) mod asm_pattern_occurrence {
     pub(crate) const SECOND_INDEX: usize = 12;
     /// Offset of `first_index` (`u32`, little-endian). Spec §9.14.
     pub(crate) const FIRST_INDEX: usize = 16;
+    /// Offset of `seed_count` (`u32`, little-endian). Spec §9.14.
+    pub(crate) const SEED_COUNT: usize = 20;
+    /// Offset of `seed` (`u32`, little-endian). Spec §9.14.
+    pub(crate) const SEED: usize = 24;
     /// Offset of `reference` (`u32`, little-endian). Spec §9.14.
     pub(crate) const REFERENCE: usize = 36;
+}
+
+/// Byte offsets for the `asm_pattern_occurrence_seed` record.
+///
+/// Spec §9.14. Record length 16 B.
+pub(crate) mod asm_pattern_occurrence_seed {
+    /// Record length in bytes. Spec §9.14.
+    pub(crate) const LEN: usize = 16;
+    /// Offset of `reference` (`u32`, little-endian). Spec §9.14.
+    pub(crate) const REFERENCE: usize = 12;
 }
 
 /// Byte offsets for the `assembly_copy_header` record.

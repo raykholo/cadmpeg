@@ -1318,19 +1318,59 @@ Parsed by:
 
 ## `asm_pattern`
 
-Spec §9.14 · layout: byte offsets · size: 24 B
+Spec §9.14 · layout: byte offsets · size: 20 B
 
 Parsed by:
-- `crates/cadmpeg-codec-solidedge/src/assembly/pattern.rs`
+- `crates/cadmpeg-codec-solidedge/src/assembly/pattern/object.rs`
 
 | Offset | Size | Field | Type | Endian | Src | Meaning |
 | -----: | ---: | ----- | ---- | ------ | --- | ------- |
-| 16 | 4 | `seed` | `u32` | little | spec | \| 16 \| `u32` identifier of the seed `CLSID_JAsmReference` object \| |
-| 20 | 4 | `layout` | `u32` | little | spec | \| 20 \| `u32` identifier of the `CLSID_JPattern2d` object of the layout sketch \| |
+| 12 | 4 | `seed_count` | `u32` | little | spec | \| 12 \| `u32` seed count `s` \| |
+| 16 | 4 | `first_seed` | `u32` | little | spec | \| 16 \| `s` `u32` identifiers of the seed `CLSID_JAsmReference` objects \| |
 
 Unstated regions:
 
-- `0..16` (16 B): §9.14 states no field before the seed.
+- `0..12` (12 B): §9.14 states no field before the seed count.
+
+## `asm_pattern_layout`
+
+Spec §9.14 · layout: byte offsets · size: 50 B
+
+Parsed by:
+- `crates/cadmpeg-codec-solidedge/src/assembly/pattern/object.rs`
+
+| Offset | Size | Field | Type | Endian | Src | Meaning |
+| -----: | ---: | ----- | ---- | ------ | --- | ------- |
+| 0 | 4 | `layout` | `u32` | little | spec | \| 0 \| `u32` identifier of the layout object \| |
+| 4 | 4 | `form` | `u32` | little | spec | \| 4 \| `u32`: `44` in an object with a layout sketch, `61` in an object with a linked layout \| |
+| 8 | 4 | `second_count` | `u32` | little | spec | \| 8 \| `u32` second count \| |
+| 12 | 4 | `first_count` | `u32` | little | spec | \| 12 \| `u32` first count \| |
+| 16 | 8 | `first_step` | `f64` | little | spec | \| 16 \| `f64` first spacing, or the angle between instances \| |
+| 24 | 8 | `second_step` | `f64` | little | spec | \| 24 \| `f64` second spacing, `0` for a circular pattern \| |
+| 32 | 4 | `second_seed_index` | `u32` | little | spec | \| 32 \| `u32` index of the seed along the second run \| |
+| 36 | 4 | `first_seed_index` | `u32` | little | spec | \| 36 \| `u32` index of the seed along the first run \| |
+
+Unstated regions:
+
+- `40..50` (10 B): §9.14 states no field between the seed index and the name.
+
+## `asm_pattern_placement`
+
+Spec §9.14 · layout: byte offsets · size: 107 B
+
+Parsed by:
+- `crates/cadmpeg-codec-solidedge/src/assembly/pattern/object.rs`
+
+| Offset | Size | Field | Type | Endian | Src | Meaning |
+| -----: | ---: | ----- | ---- | ------ | --- | ------- |
+| 0 | 72 | `rotation` | `f64[9]` | little | spec | \| 0 \| nine `f64`: a rotation, row-major \| |
+| 72 | 24 | `translation` | `f64[3]` | little | spec | \| 72 \| three `f64`: a translation, in metres \| |
+| 96 | 8 | `unit` | `f64` | little | spec | \| 96 \| `f64` `1` \| |
+| 104 | 1 | `rotated` | `u8` | little | spec | \| 104 \| `u8` `1` where the rotation is not the identity, `0` otherwise; 2 zero bytes follow \| |
+
+Unstated regions:
+
+- `105..107` (2 B): Two zero bytes end a placement.
 
 ## `asm_pattern_occurrence`
 
@@ -1343,14 +1383,30 @@ Parsed by:
 | -----: | ---: | ----- | ---- | ------ | --- | ------- |
 | 12 | 4 | `second_index` | `u32` | little | spec | \| 12 \| `u32` index of the copy along the second run \| |
 | 16 | 4 | `first_index` | `u32` | little | spec | \| 16 \| `u32` index of the copy along the first run; for a circular pattern, the index of the copy \| |
+| 20 | 4 | `seed_count` | `u32` | little | spec | \| 20 \| `u32` seed count `s` \| |
 | 24 | 4 | `seed` | `u32` | little | spec | \| 24 \| `u32` identifier of the seed `CLSID_JAsmReference` object \| |
 | 36 | 4 | `reference` | `u32` | little | spec | \| 36 \| `u32` identifier of the `CLSID_JAsmReference` object of the copy \| |
 
 Unstated regions:
 
 - `0..12` (12 B): §9.14 states no field before the second index.
-- `20..24` (4 B): §9.14 states no field between the first index and the seed.
 - `28..36` (8 B): §9.14 states no field between the seed and the copy.
+
+## `asm_pattern_occurrence_seed`
+
+Spec §9.14 · layout: byte offsets · size: 16 B
+
+Parsed by:
+- `crates/cadmpeg-codec-solidedge/src/assembly/pattern.rs`
+
+| Offset | Size | Field | Type | Endian | Src | Meaning |
+| -----: | ---: | ----- | ---- | ------ | --- | ------- |
+| 0 | 4 | `seed` | `u32` | little | spec | \| 0 \| `u32` identifier of a seed \| |
+| 12 | 4 | `reference` | `u32` | little | spec | \| 12 \| `u32` identifier of the copy of that seed \| |
+
+Unstated regions:
+
+- `4..12` (8 B): §9.14 states no field between the seed and the copy of an entry.
 
 ## `assembly_copy_header`
 

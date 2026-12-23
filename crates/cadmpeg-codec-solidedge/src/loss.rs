@@ -135,6 +135,7 @@ pub(crate) enum SolidEdgeLossCode {
     AssemblyVisibilityUnread,
     AssemblyVisibilityFormAssumed,
     AssemblyPatternUnread,
+    AssemblyPatternSourceUnread,
     SheetMetalRuleUnread,
     SheetMetalBendMethodUnread,
     SheetMetalBendValueUnstated,
@@ -601,6 +602,10 @@ impl SolidEdgeLossCode {
             Self::AssemblyPatternUnread => {
                 ("assembly.pattern-unread", LossTaxonomy::RecordNotTyped)
             }
+            Self::AssemblyPatternSourceUnread => (
+                "assembly.pattern-source-unread",
+                LossTaxonomy::MetadataNotTransferred,
+            ),
             Self::SheetMetalRuleUnread => ("sheet-metal.rule-unread", LossTaxonomy::RecordNotTyped),
             Self::SheetMetalBendMethodUnread => (
                 "sheet-metal.bend-method-unread",

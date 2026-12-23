@@ -1,13 +1,14 @@
 // SPDX-License-Identifier: Apache-2.0
-//! Assembly patterns (`docs/formats/solidedge.md` §9.14): the pattern of an
-//! occurrence along a layout sketch, stated as a component pattern of the
-//! assembly's design.
+//! Assembly patterns (`docs/formats/solidedge.md` §9.14): the pattern of one
+//! or more occurrences, stated as a component pattern of the assembly's design.
 //!
-//! A `CLSID_JAsmPattern` object names its seed occurrence and the pattern-2d
-//! object of the layout sketch, and lists its copies. The layout comes from
-//! the pattern-2d object as for a part pattern (`crate::patterns`). A
-//! circular pattern states its count and step as native options, and its
-//! layout as native. An instance whose index repeats an earlier one, or is the
+//! A `CLSID_JAsmPattern` object names its seed occurrences and the object of
+//! the layout, and lists its copies. The layout comes from the pattern-2d
+//! object of a layout sketch as for a part pattern (`crate::patterns`). A
+//! linked layout comes from the placements that the pattern object stores; the
+//! link adds `assembly.pattern-source-unread`. A circular pattern states its count and
+//! step as native options, and its layout as native. The instance indices
+//! count from the seed. An instance whose index repeats an earlier one, or is the
 //! seed's, is left out of the pattern and adds `assembly.pattern-unread`; the
 //! occurrence of that copy stays an occurrence. A pattern that does not read
 //! adds `assembly.pattern-unread`.
@@ -33,14 +34,20 @@ use cadmpeg_ir::design::selection::{
 use cadmpeg_ir::document::CadIr;
 use cadmpeg_ir::ids::{OccurrenceId, ProductDefinitionId};
 use cadmpeg_ir::report::loss::LossNote;
+use cadmpeg_ir::scalar::Angle;
 use cadmpeg_ir::topology::Unstated;
+use cadmpeg_ir::transform::Transform;
 
 use crate::features::{charge_legacy_operands, feature_id, holds_assumed_class};
-use crate::layout::{asm_pattern, asm_pattern_occurrence, assembly_reference};
+use crate::layout::{asm_pattern_occurrence, asm_pattern_occurrence_seed, assembly_reference};
 use crate::loss::SolidEdgeLossCode;
-use crate::patterns::sketch_layout;
+use crate::patterns::{pattern_parameters, sketch_layout};
 use crate::psm::{Cluster, Object, TypeTable};
 use crate::sketches::{profile_frame, profile_members};
+
+use object::{agrees, word, PatternObject, Turns};
+
+mod object;
 
 /// The class of an assembly pattern.
 const PATTERN_CLASS: &str = "CLSID_JAsmPattern";
@@ -53,17 +60,19 @@ const PARAMETER_ANCHOR: &[u8] = b"JPattern2dGeomsFunction\0";
 const PARAMETER_BASE_AFTER_ANCHOR: usize = 84;
 /// The class of the pattern parameters of a layout sketch.
 const PATTERN_2D_CLASS: &str = "CLSID_JPattern2d";
+/// The classes of a linked layout.
+const LINK_CLASSES: [&str; 2] = ["CLSID_JMembassy", "JMembassy"];
 /// The classes of a layout sketch's profile.
 const PROFILE_CLASS: &str = "CLSID_JProfile";
 /// Bytes of one item of a pattern's copy list (§9.14) besides the identifier's
-/// decimal digits: the identifier, the byte `0x10` and a zero byte.
+/// decimal digits: the identifier, the mark and a zero byte.
 const LIST_ITEM_FIXED: usize = 6;
 /// Bytes after the copy list.
 const LIST_TRAILER_LEN: usize = 12;
 /// Bytes between the list count and the first item.
 const LIST_GAP_LEN: usize = 1;
-/// The byte after each identifier in a copy list.
-const LIST_ITEM_MARK: u8 = 0x10;
+/// The bytes that can follow an identifier in a copy list.
+const LIST_ITEM_MARKS: [u8; 2] = [0x10, 0x14];
 
 fn note(message: String) -> LossNote {
     SolidEdgeLossCode::AssemblyPatternUnread.note(message)
@@ -86,7 +95,7 @@ fn copy_list_at(bytes: &[u8], at: usize) -> Option<Vec<u32>> {
         let mark = next.checked_add(4)?;
         let text_at = mark.checked_add(1)?;
         let text_end = text_at.checked_add(text.len())?;
-        if *bytes.get(mark)? != LIST_ITEM_MARK
+        if !LIST_ITEM_MARKS.contains(bytes.get(mark)?)
             || bytes.get(text_at..text_end)? != text.as_bytes()
             || *bytes.get(text_end)? != 0
         {
@@ -116,23 +125,26 @@ fn copy_list(bytes: &[u8]) -> Option<Vec<u32>> {
     found
 }
 
-fn seed_selection(seed: &OccurrenceId) -> Result<OrderedSelection, String> {
-    let pick = Picked {
-        target: PickTarget::Component,
-        context: Some(PickContext::Occurrence(OccurrencePath(vec![PathStep {
-            occurrence: StepRef::Occurrence(seed.clone()),
-            configuration: None,
-        }]))),
-        native: None,
-        domain: None,
-        witness: None,
-        resolved: None,
-        resolution: None,
-    };
+fn seed_selection(seeds: &[OccurrenceId]) -> Result<OrderedSelection, String> {
+    let picks = seeds
+        .iter()
+        .map(|seed| Picked {
+            target: PickTarget::Component,
+            context: Some(PickContext::Occurrence(OccurrencePath(vec![PathStep {
+                occurrence: StepRef::Occurrence(seed.clone()),
+                configuration: None,
+            }]))),
+            native: None,
+            domain: None,
+            witness: None,
+            resolved: None,
+            resolution: None,
+        })
+        .collect();
     Ok(Selection {
         at: Anchor::Input,
         picks: Picks::Named(
-            Members::new(vec![pick]).map_err(|_| "the seed selection is invalid".to_owned())?,
+            Members::new(picks).map_err(|_| "the seed selection is invalid".to_owned())?,
         ),
         native: None,
     })
@@ -149,20 +161,25 @@ fn layout_profile(cluster: &Cluster<'_>, types: &TypeTable, id: u32) -> Option<u
         })
 }
 
-/// The offset `E` of the parameters of a layout's pattern-2d object.
-fn parameter_base(object: &Object<'_>) -> Result<usize, String> {
-    object
+/// The offset `E` of the parameters of a layout's pattern-2d object. An object
+/// without the anchor text takes the offset of a part pattern (§8.1), and its
+/// counts and steps must be those of `pattern`.
+fn parameter_base(object: &Object<'_>, pattern: &PatternObject) -> Result<usize, String> {
+    if let Some(base) = object
         .bytes
         .windows(PARAMETER_ANCHOR.len())
         .position(|window| window == PARAMETER_ANCHOR)
         .and_then(|at| at.checked_add(PARAMETER_ANCHOR.len()))
         .and_then(|end| end.checked_add(PARAMETER_BASE_AFTER_ANCHOR))
-        .ok_or_else(|| "the pattern object holds no parameter anchor".to_owned())
-}
-
-fn word(object: &Object<'_>, at: usize, what: &str) -> Result<u32, String> {
-    View::u32_le_at(object.bytes, at)
-        .ok_or_else(|| format!("the object is too short for the {what}"))
+    {
+        return Ok(base);
+    }
+    let base = crate::patterns::parameter_base(object)?;
+    let (counts, steps) = pattern_parameters(object, base)?;
+    if counts != pattern.counts || steps.map(f64::to_bits) != pattern.steps.map(f64::to_bits) {
+        return Err("the layout parameters are not those of the pattern object".to_owned());
+    }
+    Ok(base)
 }
 
 fn native_key(name: &str) -> Result<CodecName, String> {
@@ -170,52 +187,207 @@ fn native_key(name: &str) -> Result<CodecName, String> {
         .ok_or_else(|| format!("the option name {name} is invalid"))
 }
 
-/// The layout of the pattern object `object` (§9.14).
+/// The layout of an assembly pattern.
+enum Layout {
+    /// The layout of a sketch of this document.
+    Sketch(PatternLayout),
+    /// A circular layout behind a link.
+    Linked(Turns),
+}
+
+impl Layout {
+    fn is_circular(&self) -> bool {
+        matches!(
+            self,
+            Self::Linked(_) | Self::Sketch(PatternLayout::Circular(_))
+        )
+    }
+}
+
+/// The class of the object `id`.
+fn class_of<'t>(cluster: &Cluster<'_>, types: &'t TypeTable, id: u32) -> &'t str {
+    cluster
+        .object(id)
+        .and_then(|object| types.class_name(object.form, object.flags))
+        .unwrap_or("unknown")
+}
+
+/// Why the pattern with the linked layout object `id` does not read.
+fn linked_reason(cluster: &Cluster<'_>, types: &TypeTable, id: u32, reason: &str) -> String {
+    format!(
+        "the layout object {id:#x} is a link of class {}, and {reason}",
+        class_of(cluster, types, id)
+    )
+}
+
+/// The layout of the pattern object `object` (§9.14), whose fields are
+/// `pattern`.
 fn pattern_layout(
     cluster: &Cluster<'_>,
     types: &TypeTable,
     object: &Object<'_>,
-) -> Result<PatternLayout, String> {
-    let parameters = word(object, asm_pattern::LAYOUT, "layout")?;
+    pattern: &PatternObject,
+) -> Result<Layout, String> {
+    let id = pattern.layout;
     let parameters = cluster
-        .object(parameters)
-        .filter(|found| types.class_name(found.form, found.flags) == Some(PATTERN_2D_CLASS))
-        .ok_or_else(|| format!("the layout object {parameters:#x} is not a {PATTERN_2D_CLASS}"))?;
+        .object(id)
+        .ok_or_else(|| format!("the layout object {id:#x} is not in the cluster"))?;
+    match types.class_name(parameters.form, parameters.flags) {
+        Some(PATTERN_2D_CLASS) => {}
+        Some(class) if LINK_CLASSES.contains(&class) => {
+            return pattern
+                .turns(object)
+                .map(Layout::Linked)
+                .map_err(|reason| linked_reason(cluster, types, id, &reason));
+        }
+        class => {
+            return Err(format!(
+                "the layout object {id:#x} of class {} states no known layout",
+                class.unwrap_or("unknown")
+            ));
+        }
+    }
     let profile = layout_profile(cluster, types, parameters.id)
         .ok_or_else(|| "no layout profile holds the pattern parameters".to_owned())?;
     let frame = profile_frame(cluster, types, profile)
         .ok_or_else(|| "the layout profile frame does not read".to_owned())?;
-    let layout = sketch_layout(
-        cluster,
-        types,
-        &frame,
-        &parameters,
-        parameter_base(&parameters)?,
-    )?;
-    Ok(layout)
+    let base = parameter_base(&parameters, pattern)?;
+    sketch_layout(cluster, types, &frame, &parameters, base).map(Layout::Sketch)
 }
 
-/// The occurrence a copy object names and the copy's instance index.
+/// The copy references that the copy object `copy` names, in the order of
+/// `seeds`.
+fn copy_references(copy: &Object<'_>, seeds: &[u32]) -> Result<Vec<u32>, String> {
+    if seeds.len() == 1 {
+        return Ok(vec![word(
+            copy,
+            asm_pattern_occurrence::REFERENCE,
+            "reference",
+        )?]);
+    }
+    let count = word(copy, asm_pattern_occurrence::SEED_COUNT, "seed count")?;
+    if usize::try_from(count) != Ok(seeds.len()) {
+        return Err("its seed count is not that of the pattern".to_owned());
+    }
+    let mut copies = BTreeMap::new();
+    for index in 0..seeds.len() {
+        let at = index
+            .checked_mul(asm_pattern_occurrence_seed::LEN)
+            .and_then(|bytes| bytes.checked_add(asm_pattern_occurrence::SEED))
+            .ok_or_else(|| "an offset overflows".to_owned())?;
+        let reference = at
+            .checked_add(asm_pattern_occurrence_seed::REFERENCE)
+            .ok_or_else(|| "an offset overflows".to_owned())?;
+        copies.insert(word(copy, at, "seed")?, word(copy, reference, "reference")?);
+    }
+    seeds
+        .iter()
+        .map(|seed| {
+            copies
+                .get(seed)
+                .copied()
+                .ok_or_else(|| format!("it names no copy of the seed {seed:#x}"))
+        })
+        .collect()
+}
+
+/// One copy of a pattern.
+struct PatternCopy {
+    /// The copy of each seed.
+    references: Vec<u32>,
+    /// The stored index along the first run.
+    first: u32,
+    /// The instance coordinates, which count from the seed.
+    coordinates: Vec<i32>,
+}
+
+/// `index` counted from the seed's index `seed`.
+fn from_seed(index: u32, seed: u32, what: &str) -> Result<i32, String> {
+    i64::from(index)
+        .checked_sub(i64::from(seed))
+        .and_then(|offset| i32::try_from(offset).ok())
+        .ok_or_else(|| format!("the {what} index is too large"))
+}
+
+/// The copy that the object `id` states.
 fn read_copy(
     cluster: &Cluster<'_>,
     types: &TypeTable,
     id: u32,
+    pattern: &PatternObject,
     circular: bool,
-) -> Result<(u32, Vec<i32>), String> {
+) -> Result<PatternCopy, String> {
     let copy = cluster
         .object(id)
         .filter(|found| types.class_name(found.form, found.flags) == Some(COPY_CLASS))
         .ok_or_else(|| format!("the copy {id:#x} is not a {COPY_CLASS}"))?;
-    let reference = word(&copy, asm_pattern_occurrence::REFERENCE, "reference")?;
+    let references = copy_references(&copy, &pattern.seeds)?;
     let first = word(&copy, asm_pattern_occurrence::FIRST_INDEX, "first index")?;
     let second = word(&copy, asm_pattern_occurrence::SECOND_INDEX, "second index")?;
-    let mut coordinates =
-        vec![i32::try_from(first).map_err(|_| "the first index is too large".to_owned())?];
+    let [first_seed, second_seed] = pattern.seed_index;
+    let mut coordinates = vec![from_seed(first, first_seed, "first")?];
     if !circular {
-        coordinates
-            .push(i32::try_from(second).map_err(|_| "the second index is too large".to_owned())?);
+        coordinates.push(from_seed(second, second_seed, "second")?);
     }
-    Ok((reference, coordinates))
+    Ok(PatternCopy {
+        references,
+        first,
+        coordinates,
+    })
+}
+
+/// The stored placement of the reference object `id`.
+fn reference_placement(
+    cluster: &Cluster<'_>,
+    types: &TypeTable,
+    id: u32,
+) -> Result<Transform, String> {
+    super::read_occurrence(cluster, types, id)?.transform
+}
+
+/// Check that each reference of `copy` stands at its seed turned by the member
+/// placement of the copy's index.
+fn check_turn(
+    cluster: &Cluster<'_>,
+    types: &TypeTable,
+    pattern: &PatternObject,
+    turns: &Turns,
+    copy: &PatternCopy,
+) -> Result<(), String> {
+    let member = turns
+        .member(copy.first, pattern.seed_index[0])
+        .ok_or_else(|| format!("the pattern stores no placement for index {}", copy.first))?;
+    for (&seed, &reference) in pattern.seeds.iter().zip(&copy.references) {
+        let expected = member
+            .compose(reference_placement(cluster, types, seed)?)
+            .map_err(|_| "a placement is not finite".to_owned())?;
+        if !agrees(&reference_placement(cluster, types, reference)?, &expected) {
+            return Err(format!(
+                "the copy {reference:#x} does not stand at its place in the pattern"
+            ));
+        }
+    }
+    Ok(())
+}
+
+/// The native layout of a circular pattern of `count` members `step` apart.
+fn circular_layout(
+    count: u32,
+    step: Angle,
+    native_options: &mut NativeOptions,
+) -> Result<PatternLayout, String> {
+    native_options.insert(
+        native_key("count")?,
+        NativeOption::Integer(Dimension::Literal(i64::from(count))),
+    );
+    native_options.insert(
+        native_key("step")?,
+        NativeOption::Angle(Dimension::Literal(step)),
+    );
+    Ok(PatternLayout::Native(
+        NonBlankString::new("circular".to_owned())
+            .ok_or_else(|| "the layout name is blank".to_owned())?,
+    ))
 }
 
 /// The component pattern of the pattern object `object`.
@@ -226,42 +398,59 @@ fn read_pattern(
     occurrences: &BTreeMap<u32, OccurrenceId>,
     losses: &mut Vec<LossNote>,
 ) -> Result<Feature, String> {
-    let seed_object = word(object, asm_pattern::SEED, "seed")?;
-    let seed = occurrences
-        .get(&seed_object)
-        .ok_or_else(|| format!("the seed {seed_object:#x} is not a stated occurrence"))?;
-    let layout = pattern_layout(cluster, types, object)?;
-    let circular = matches!(layout, PatternLayout::Circular(_));
-    let mut native_options = NativeOptions::new();
-    let layout = if let PatternLayout::Circular(circle) = layout {
-        let Spacing::Pitch {
-            count: Some(Dimension::Literal(count)),
-            pitch: Some(Dimension::Literal(step)),
-        } = circle.angular.spacing
-        else {
-            return Err("the circular layout states no literal count and step".to_owned());
-        };
-        native_options.insert(
-            native_key("count")?,
-            NativeOption::Integer(Dimension::Literal(i64::from(count))),
-        );
-        native_options.insert(
-            native_key("step")?,
-            NativeOption::Angle(Dimension::Literal(step)),
-        );
-        PatternLayout::Native(
-            NonBlankString::new("circular".to_owned())
-                .ok_or_else(|| "the layout name is blank".to_owned())?,
-        )
-    } else {
-        layout
-    };
+    let pattern = PatternObject::read(object)?;
+    let seeds = pattern
+        .seeds
+        .iter()
+        .map(|seed| {
+            occurrences
+                .get(seed)
+                .cloned()
+                .ok_or_else(|| format!("the seed {seed:#x} is not a stated occurrence"))
+        })
+        .collect::<Result<Vec<_>, _>>()?;
+    let layout = pattern_layout(cluster, types, object, &pattern)?;
+    let circular = layout.is_circular();
+    let linked = matches!(layout, Layout::Linked(_));
     let listed = copy_list(object.bytes).ok_or_else(|| "the copy list does not read".to_owned())?;
+    let copies: Vec<_> = listed
+        .into_iter()
+        .map(|id| (id, read_copy(cluster, types, id, &pattern, circular)))
+        .collect();
+    let mut native_options = NativeOptions::new();
+    let layout = match layout {
+        Layout::Sketch(PatternLayout::Circular(circle)) => {
+            let Spacing::Pitch {
+                count: Some(Dimension::Literal(count)),
+                pitch: Some(Dimension::Literal(step)),
+            } = circle.angular.spacing
+            else {
+                return Err("the circular layout states no literal count and step".to_owned());
+            };
+            circular_layout(count, step, &mut native_options)?
+        }
+        Layout::Sketch(layout) => layout,
+        Layout::Linked(turns) => {
+            for copy in copies.iter().filter_map(|(_, copy)| copy.as_ref().ok()) {
+                check_turn(cluster, types, &pattern, &turns, copy)
+                    .map_err(|reason| linked_reason(cluster, types, pattern.layout, &reason))?;
+            }
+            native_options.insert(
+                native_key("seed_index")?,
+                NativeOption::Integer(Dimension::Literal(i64::from(pattern.seed_index[0]))),
+            );
+            circular_layout(turns.count, turns.step, &mut native_options)?
+        }
+    };
     let mut instances = Vec::new();
     let mut indices = BTreeSet::new();
     let mut unstated = None;
-    for id in listed {
-        let (reference, coordinates) = match read_copy(cluster, types, id, circular) {
+    for (id, copy) in copies {
+        let PatternCopy {
+            references,
+            coordinates,
+            ..
+        } = match copy {
             Ok(copy) => copy,
             Err(reason) => {
                 losses.push(note(format!(
@@ -280,18 +469,35 @@ fn read_pattern(
             )));
             continue;
         }
-        let Some(occurrence) = occurrences.get(&reference) else {
-            losses.push(note(format!(
-                "the copy {id:#x} names occurrence {reference:#x}, which is not stated; the copy \
-                 is left out of the pattern"
-            )));
-            unstated = Some(Unstated::Members);
-            continue;
+        let stated: Result<Vec<_>, u32> = references
+            .iter()
+            .map(|reference| occurrences.get(reference).cloned().ok_or(*reference))
+            .collect();
+        let stated = match stated {
+            Ok(stated) => stated,
+            Err(reference) => {
+                losses.push(note(format!(
+                    "the copy {id:#x} names occurrence {reference:#x}, which is not stated; the \
+                     copy is left out of the pattern"
+                )));
+                unstated = Some(Unstated::Members);
+                continue;
+            }
         };
         instances.push(ComponentInstance {
             index: InstanceIndex(coordinates),
-            occurrences: vec![occurrence.clone()],
+            occurrences: stated,
         });
+    }
+    let seeds = seed_selection(&seeds)?;
+    if linked {
+        losses.push(SolidEdgeLossCode::AssemblyPatternSourceUnread.note(format!(
+            "pattern object {:#x} takes its layout through the link object {:#x} of class {}, \
+             whose source is not read; its count, step and copies are transferred",
+            object.id,
+            pattern.layout,
+            class_of(cluster, types, pattern.layout)
+        )));
     }
     Ok(Feature {
         id: feature_id(object.id),
@@ -299,7 +505,7 @@ fn read_pattern(
         suppressed: None,
         definition: FeatureDefinition {
             operation: FeatureOperation::ComponentPattern(Box::new(ComponentPattern {
-                seeds: seed_selection(seed)?,
+                seeds,
                 layout,
                 instances,
                 native_options,
@@ -335,17 +541,18 @@ pub(super) fn stale_references(cluster: &Cluster<'_>, types: &TypeTable) -> BTre
         .objects()
         .filter(|object| types.class_name(object.form, object.flags) == Some(PATTERN_CLASS))
     {
-        let Some(list) = copy_list(pattern.bytes) else {
+        let (Some(list), Ok(fields)) = (copy_list(pattern.bytes), PatternObject::read(&pattern))
+        else {
             complete = false;
             continue;
         };
         // A circular pattern keys its copies by the first index alone, as
         // `read_pattern` does; a pattern whose layout does not read keys them
         // by both.
-        let circular = matches!(
-            pattern_layout(cluster, types, &pattern),
-            Ok(PatternLayout::Circular(_))
-        );
+        let circular = pattern_layout(cluster, types, &pattern, &fields)
+            .is_ok_and(|layout| layout.is_circular());
+        let [first_seed, second_seed] = fields.seed_index;
+        let seed_key = (first_seed, if circular { 0 } else { second_seed });
         let mut seen = BTreeSet::new();
         for id in list {
             let Some(copy) = cluster
@@ -355,8 +562,8 @@ pub(super) fn stale_references(cluster: &Cluster<'_>, types: &TypeTable) -> BTre
                 complete = false;
                 continue;
             };
-            let (Ok(reference), Ok(first), Ok(second)) = (
-                word(&copy, asm_pattern_occurrence::REFERENCE, "reference"),
+            let (Ok(references), Ok(first), Ok(second)) = (
+                copy_references(&copy, &fields.seeds),
                 word(&copy, asm_pattern_occurrence::FIRST_INDEX, "first index"),
                 word(&copy, asm_pattern_occurrence::SECOND_INDEX, "second index"),
             ) else {
@@ -364,10 +571,10 @@ pub(super) fn stale_references(cluster: &Cluster<'_>, types: &TypeTable) -> BTre
                 continue;
             };
             let key = (first, if circular { 0 } else { second });
-            if key != (0, 0) && seen.insert(key) {
-                live.insert(reference);
+            if key != seed_key && seen.insert(key) {
+                live.extend(references);
             } else {
-                repeated.insert(reference);
+                repeated.extend(references);
             }
         }
     }

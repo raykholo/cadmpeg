@@ -3130,29 +3130,139 @@ anchor = "The second value of a pair is `0`."
 [[record]]
 name = "asm_pattern"
 kind = "byte"
-parsed_by = "crates/cadmpeg-codec-solidedge/src/assembly/pattern.rs"
+parsed_by = "crates/cadmpeg-codec-solidedge/src/assembly/pattern/object.rs"
 section = "9.14"
 anchor = "A pattern object stores:"
-size = 24
+size = 20
 
 [[record.gap]]
 offset = 0
-size = 16
-note = "§9.14 states no field before the seed."
+size = 12
+note = "§9.14 states no field before the seed count."
 
 [[record.field]]
-name = "seed"
+name = "seed_count"
+offset = 12
+type = "u32"
+source = "spec"
+anchor = "| 12 | `u32` seed count `s` |"
+
+[[record.field]]
+name = "first_seed"
 offset = 16
 type = "u32"
 source = "spec"
-anchor = "| 16 | `u32` identifier of the seed `CLSID_JAsmReference` object |"
+anchor = "| 16 | `s` `u32` identifiers of the seed `CLSID_JAsmReference` objects |"
+
+[[record]]
+name = "asm_pattern_layout"
+kind = "byte"
+parsed_by = "crates/cadmpeg-codec-solidedge/src/assembly/pattern/object.rs"
+section = "9.14"
+anchor = "The layout fields at `L` are 50 bytes long:"
+size = 50
 
 [[record.field]]
 name = "layout"
-offset = 20
+offset = 0
 type = "u32"
 source = "spec"
-anchor = "| 20 | `u32` identifier of the `CLSID_JPattern2d` object of the layout sketch |"
+anchor = "| 0 | `u32` identifier of the layout object |"
+
+[[record.field]]
+name = "form"
+offset = 4
+type = "u32"
+source = "spec"
+anchor = "| 4 | `u32`: `44` in an object with a layout sketch, `61` in an object with a linked layout |"
+
+[[record.field]]
+name = "second_count"
+offset = 8
+type = "u32"
+source = "spec"
+anchor = "| 8 | `u32` second count |"
+
+[[record.field]]
+name = "first_count"
+offset = 12
+type = "u32"
+source = "spec"
+anchor = "| 12 | `u32` first count |"
+
+[[record.field]]
+name = "first_step"
+offset = 16
+type = "f64"
+source = "spec"
+anchor = "| 16 | `f64` first spacing, or the angle between instances |"
+
+[[record.field]]
+name = "second_step"
+offset = 24
+type = "f64"
+source = "spec"
+anchor = "| 24 | `f64` second spacing, `0` for a circular pattern |"
+
+[[record.field]]
+name = "second_seed_index"
+offset = 32
+type = "u32"
+source = "spec"
+anchor = "| 32 | `u32` index of the seed along the second run |"
+
+[[record.field]]
+name = "first_seed_index"
+offset = 36
+type = "u32"
+source = "spec"
+anchor = "| 36 | `u32` index of the seed along the first run |"
+
+[[record.gap]]
+offset = 40
+size = 10
+note = "§9.14 states no field between the seed index and the name."
+
+[[record]]
+name = "asm_pattern_placement"
+kind = "byte"
+parsed_by = "crates/cadmpeg-codec-solidedge/src/assembly/pattern/object.rs"
+section = "9.14"
+anchor = "A placement is 107 bytes long:"
+size = 107
+
+[[record.field]]
+name = "rotation"
+offset = 0
+type = "f64[9]"
+source = "spec"
+anchor = "| 0 | nine `f64`: a rotation, row-major |"
+
+[[record.field]]
+name = "translation"
+offset = 72
+type = "f64[3]"
+source = "spec"
+anchor = "| 72 | three `f64`: a translation, in metres |"
+
+[[record.field]]
+name = "unit"
+offset = 96
+type = "f64"
+source = "spec"
+anchor = "| 96 | `f64` `1` |"
+
+[[record.field]]
+name = "rotated"
+offset = 104
+type = "u8"
+source = "spec"
+anchor = "| 104 | `u8` `1` where the rotation is not the identity, `0` otherwise; 2 zero bytes follow |"
+
+[[record.gap]]
+offset = 105
+size = 2
+note = "Two zero bytes end a placement."
 
 [[record]]
 name = "asm_pattern_occurrence"
@@ -3181,10 +3291,12 @@ type = "u32"
 source = "spec"
 anchor = "| 16 | `u32` index of the copy along the first run; for a circular pattern, the index of the copy |"
 
-[[record.gap]]
+[[record.field]]
+name = "seed_count"
 offset = 20
-size = 4
-note = "§9.14 states no field between the first index and the seed."
+type = "u32"
+source = "spec"
+anchor = "| 20 | `u32` seed count `s` |"
 
 [[record.field]]
 name = "seed"
@@ -3204,6 +3316,33 @@ offset = 36
 type = "u32"
 source = "spec"
 anchor = "| 36 | `u32` identifier of the `CLSID_JAsmReference` object of the copy |"
+
+[[record]]
+name = "asm_pattern_occurrence_seed"
+kind = "byte"
+parsed_by = "crates/cadmpeg-codec-solidedge/src/assembly/pattern.rs"
+section = "9.14"
+anchor = "An entry has this layout:"
+size = 16
+
+[[record.field]]
+name = "seed"
+offset = 0
+type = "u32"
+source = "spec"
+anchor = "| 0 | `u32` identifier of a seed |"
+
+[[record.gap]]
+offset = 4
+size = 8
+note = "§9.14 states no field between the seed and the copy of an entry."
+
+[[record.field]]
+name = "reference"
+offset = 12
+type = "u32"
+source = "spec"
+anchor = "| 12 | `u32` identifier of the copy of that seed |"
 
 [[record]]
 name = "assembly_copy_header"

@@ -2026,23 +2026,77 @@ the record and the storage list, and reports each other occurrence with
 
 ### 9.14 Assembly patterns
 
-A pattern of an occurrence along a layout sketch is a `CLSID_JAsmPattern`
-object. Its copies are `CLSID_JAsmReference` objects of the same document
-(§9.2) that the references collection (§9.1) lists with the seed. A pattern
-object stores:
+A pattern of one or more occurrences is a `CLSID_JAsmPattern` object. Its
+copies are `CLSID_JAsmReference` objects of the same document (§9.2) that the
+references collection (§9.1) lists with the seeds. A pattern object stores:
 
 | Offset | Field |
 | ---: | --- |
-| 16 | `u32` identifier of the seed `CLSID_JAsmReference` object |
-| 20 | `u32` identifier of the `CLSID_JPattern2d` object of the layout sketch |
+| 12 | `u32` seed count `s` |
+| 16 | `s` `u32` identifiers of the seed `CLSID_JAsmReference` objects |
 
-The `CLSID_JPattern2d` object states the counts, the spacings and the sketch
-geometry as for a part pattern (§8.1), with `E` the offset 84 bytes after the
-zero byte that ends the ASCII text `JPattern2dGeomsFunction` in the object.
-The profile that lists the object as a member states the layout frame. The pattern object ends with the copy list:
-a `u32` count `m`, one byte, `m` items and 12 bytes. An item is the `u32`
-identifier of a `CLSID_JAsmPatternOcc` object, the byte `0x10`, the
-identifier in decimal ASCII and a zero byte.
+Let `L` = 16 + 4 × `s`. The layout fields at `L` are 50 bytes long:
+
+| Offset | Field |
+| ---: | --- |
+| 0 | `u32` identifier of the layout object |
+| 4 | `u32`: `44` in an object with a layout sketch, `61` in an object with a linked layout |
+| 8 | `u32` second count |
+| 12 | `u32` first count |
+| 16 | `f64` first spacing, or the angle between instances |
+| 24 | `f64` second spacing, `0` for a circular pattern |
+| 32 | `u32` index of the seed along the second run |
+| 36 | `u32` index of the seed along the first run |
+
+These fields follow from `L` + 50:
+
+| Field | Content |
+| --- | --- |
+| name | `u32` code-unit count and the UTF-16LE name of the pattern |
+| items | `u32` count and items of 12 bytes. Their meaning is open (DR-NEW-A). |
+| seed placements | `s` placements, the placement (§9.2) of each seed |
+| members | `u32` count and one placement for each member |
+| gap | 4 bytes |
+| copy list | the list below, to the object end |
+
+A placement is 107 bytes long:
+
+| Offset | Field |
+| ---: | --- |
+| 0 | nine `f64`: a rotation, row-major |
+| 72 | three `f64`: a translation, in metres |
+| 96 | `f64` `1` |
+| 104 | `u8` `1` where the rotation is not the identity, `0` otherwise; 2 zero bytes follow |
+
+The member count is the product of the two counts. The first member is the
+seed and has the identity. For a pattern with its seed at index `0`, the
+member of the first index `i` and the second index `j` is number
+`i` × second count + `j`. A copy stands at the placement of its seed followed
+by the placement of its member:
+`p` `Rs` `Rm` + `ts` `Rm` + `tm` for a point `p` as a row vector (§9.2).
+
+A layout sketch is a `CLSID_JPattern2d` object. It states the counts, the
+spacings and the sketch geometry as for a part pattern (§8.1). Where the
+object holds the ASCII text `JPattern2dGeomsFunction`, `E` is the offset 84
+bytes after the zero byte that ends the text. In the older form without this
+text, `E` is the offset of a part pattern (§8.1). The decoder reads the older
+form only when its counts and spacings are those of the pattern object.
+The profile that lists the object as a member states the layout frame.
+
+A linked layout is a `CLSID_JMembassy` object. It states no count, no spacing
+and no sketch geometry. The pattern that it names is open (DR-NEW-A). The
+decoder reads a circular run from the pattern object when the second count is `1` and each
+member placement is the one before it turned by the stored angle about one
+axis. It takes the member of the copy with index `i` as number `i` minus the
+seed index, modulo the count. Each copy must stand at the place that this
+member states. The decoder selects this form by the class of the layout
+object. It then states the count, the angle and the copies and charges
+`assembly.pattern-source-unread` for the link. Another linked layout does not
+read, and its copies stay occurrences.
+
+The copy list is a `u32` count `m`, one byte, `m` items and 12 bytes. An item
+is the `u32` identifier of a `CLSID_JAsmPatternOcc` object, a byte `0x10` or
+`0x14`, the identifier in decimal ASCII and a zero byte.
 
 A `CLSID_JAsmPatternOcc` object stores:
 
@@ -2050,17 +2104,30 @@ A `CLSID_JAsmPatternOcc` object stores:
 | ---: | --- |
 | 12 | `u32` index of the copy along the second run |
 | 16 | `u32` index of the copy along the first run; for a circular pattern, the index of the copy |
+| 20 | `u32` seed count `s` |
 | 24 | `u32` identifier of the seed `CLSID_JAsmReference` object |
 | 36 | `u32` identifier of the `CLSID_JAsmReference` object of the copy |
 
+`s` entries of 16 bytes start at offset 24, one for each seed. The fields at
+offsets 24 and 36 are the fields of the first entry. An entry has this layout:
+
+| Offset | Field |
+| ---: | --- |
+| 0 | `u32` identifier of a seed |
+| 12 | `u32` identifier of the copy of that seed |
+
+The order of the entries can differ from the order of the seeds in the
+pattern object.
+
 The copy object stores the placement of the copy as an occurrence does
-(§9.2). The seed has index `0` in every run. A pattern can list a copy whose
+(§9.2). The seed has the index that the pattern object states, and the
+instance indices of the design count from it. A pattern can list a copy whose
 indices repeat those of an earlier copy of the pattern, and the document can
 hold a `CLSID_JAsmReference` object with role `0x40` that no
 `CLSID_JAsmPatternOcc` object of a pattern names. The references collection
 (§9.1) and the structure list (§9.4) list these objects too. Such an object
 and the reference of a repeated copy are not occurrences. The occurrences of
-a pattern are its seed and the references of its copies that are the first of
+a pattern are its seeds and the references of its copies that are the first of
 their index. Where a copy list or a listed copy does not read, the decoder
 excludes only the references of repeated copies.
 

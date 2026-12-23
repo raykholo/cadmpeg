@@ -14,8 +14,9 @@ use cadmpeg_ir::design::selection::{PickContext, PickTarget, Picks, StepRef};
 use super::super::occurrence_id;
 use crate::features::feature_id;
 use crate::test_support::{
-    assembly_pattern_document, assembly_pattern_document_named, AssemblyPatternSpec, Member2d,
-    OccurrenceSpec, PatternSpec, ProfileFrame, PATTERN_OBJECT, PATTERN_SITE,
+    assembly_pattern_document, assembly_pattern_document_formed, assembly_pattern_document_named,
+    AssemblyPatternForm, AssemblyPatternSpec, Member2d, MemberPlacement, OccurrenceSpec,
+    PatternSpec, ProfileFrame, PATTERN_LINK, PATTERN_OBJECT, PATTERN_SITE,
 };
 use crate::SolidEdgeCodec;
 
@@ -464,4 +465,210 @@ fn a_pattern_layout_of_an_older_class_reports_its_assumed_layout() {
     assert_eq!(count(&older, "feature.legacy-operands-assumed"), 1);
     let current = decode(assembly_pattern_document(&spec));
     assert_eq!(count(&current, "feature.legacy-operands-assumed"), 0);
+}
+
+fn seed_occurrences(pattern: &ComponentPattern) -> Vec<StepRef> {
+    let Picks::Named(members) = &pattern.seeds.picks else {
+        panic!("named picks")
+    };
+    members
+        .as_slice()
+        .iter()
+        .map(|pick| match &pick.context {
+            Some(PickContext::Occurrence(path)) => path.0[0].occurrence.clone(),
+            other => panic!("expected an occurrence context, found {other:?}"),
+        })
+        .collect()
+}
+
+#[test]
+fn older_layout_and_list_mark_read_as_the_current_form() {
+    let pattern = linear_spec([3, 1]);
+    let references = references(&[0.0, 0.04, 0.08]);
+    let spec = AssemblyPatternSpec {
+        pattern: &pattern,
+        references: &references,
+        copies: &[(1, 0, 21), (2, 0, 22)],
+        layout: None,
+    };
+    let older = AssemblyPatternForm {
+        mark: 0x14,
+        older_layout: true,
+        ..AssemblyPatternForm::default()
+    };
+    let result = decode(assembly_pattern_document_formed(&spec, &older, |name| name));
+    assert_eq!(count(&result, "assembly.pattern-unread"), 0);
+    let current = decode(assembly_pattern_document(&spec));
+    assert_eq!(component_pattern(&result), component_pattern(&current));
+}
+
+#[test]
+fn older_layout_that_disagrees_with_the_pattern_states_nothing() {
+    let pattern = linear_spec([3, 1]);
+    let references = references(&[0.0, 0.04, 0.08]);
+    let spec = AssemblyPatternSpec {
+        pattern: &pattern,
+        references: &references,
+        copies: &[(1, 0, 21), (2, 0, 22)],
+        layout: None,
+    };
+    let form = AssemblyPatternForm {
+        counts: Some([4, 1]),
+        older_layout: true,
+        ..AssemblyPatternForm::default()
+    };
+    let result = decode(assembly_pattern_document_formed(&spec, &form, |name| name));
+    assert_eq!(count(&result, "assembly.pattern-unread"), 1);
+    assert!(result.ir().design.features.is_empty());
+    assert_eq!(result.ir().model.occurrences.len(), 3);
+}
+
+#[test]
+fn a_pattern_of_two_seeds_states_the_copy_of_each_seed_in_seed_order() {
+    let pattern = linear_spec([3, 1]);
+    // Seeds 20 and 21, then their copies 22, 23 and 24, 25.
+    let mut references = references(&[0.0, 0.01, 0.04, 0.05, 0.08, 0.09]);
+    for spec in references.iter_mut().skip(2) {
+        spec.role = 0x40;
+    }
+    let spec = AssemblyPatternSpec {
+        pattern: &pattern,
+        references: &references,
+        copies: &[(1, 0, 22), (2, 0, 24)],
+        layout: None,
+    };
+    let form = AssemblyPatternForm {
+        seeds: 2,
+        ..AssemblyPatternForm::default()
+    };
+    let result = decode(assembly_pattern_document_formed(&spec, &form, |name| name));
+    assert_eq!(count(&result, "assembly.pattern-unread"), 0);
+    assert_eq!(result.ir().model.occurrences.len(), 6);
+    let component = component_pattern(&result);
+    assert_eq!(
+        seed_occurrences(component),
+        vec![
+            StepRef::Occurrence(occurrence_id(20)),
+            StepRef::Occurrence(occurrence_id(21)),
+        ]
+    );
+    let copies: Vec<_> = component
+        .instances
+        .iter()
+        .map(|instance| (instance.index.0.clone(), instance.occurrences.clone()))
+        .collect();
+    assert_eq!(
+        copies,
+        vec![
+            (vec![1, 0], vec![occurrence_id(22), occurrence_id(23)]),
+            (vec![2, 0], vec![occurrence_id(24), occurrence_id(25)]),
+        ]
+    );
+}
+
+/// The rotation by `angle` about Z that maps a row vector.
+fn turn(angle: f64) -> [f64; 9] {
+    let (sin, cos) = angle.sin_cos();
+    [cos, sin, 0.0, -sin, cos, 0.0, 0.0, 0.0, 1.0]
+}
+
+/// The seed 20 at 0.1 m along X and its copies 21 and 22, one step before and
+/// one step after it about Z, with the copy role.
+fn turned_references() -> Vec<OccurrenceSpec> {
+    let mut references = references(&[0.1, 0.0, 0.0]);
+    for (spec, angle) in references.iter_mut().skip(1).zip([-TAU / 3.0, TAU / 3.0]) {
+        spec.role = 0x40;
+        spec.rotation = turn(angle);
+        spec.translation = [0.1 * angle.cos(), 0.1 * angle.sin(), 0.0];
+    }
+    references
+}
+
+/// The document of a linked pattern whose seed has index 1 of three.
+fn linked(references: &[OccurrenceSpec], members: &[MemberPlacement]) -> DecodeResult {
+    let pattern = PatternSpec {
+        frame: &XY,
+        seed: 0,
+        kind: 2,
+        counts: [3, 1],
+        steps: [TAU / 3.0, 0.0],
+        geometry: &[Member2d::Arc([0.0, 0.0, 0.01, 0.0, TAU])],
+        guid: true,
+    };
+    let spec = AssemblyPatternSpec {
+        pattern: &pattern,
+        references,
+        copies: &[(0, 0, 21), (2, 0, 22)],
+        layout: Some(PATTERN_LINK),
+    };
+    let form = AssemblyPatternForm {
+        seed_index: 1,
+        members,
+        ..AssemblyPatternForm::default()
+    };
+    decode(assembly_pattern_document_formed(&spec, &form, |name| name))
+}
+
+fn turned_members() -> Vec<MemberPlacement> {
+    [0.0, 1.0, 2.0]
+        .iter()
+        .map(|index| (turn(index * TAU / 3.0), [0.0; 3]))
+        .collect()
+}
+
+/// Whether the one unread pattern names the class of its layout object.
+fn names_link_class(result: &DecodeResult) -> bool {
+    result.report().losses.iter().any(|loss| {
+        loss.code.local_code() == "assembly.pattern-unread"
+            && loss.message.contains("CLSID_JMembassy")
+    })
+}
+
+#[test]
+fn a_linked_circular_pattern_reads_from_its_stored_placements() {
+    let result = linked(&turned_references(), &turned_members());
+    assert_eq!(count(&result, "assembly.pattern-unread"), 0);
+    assert_eq!(count(&result, "assembly.pattern-source-unread"), 1);
+    // The copy of index 0 is not the seed, so it stays an occurrence.
+    assert_eq!(result.ir().model.occurrences.len(), 3);
+    let component = component_pattern(&result);
+    assert!(matches!(component.layout, PatternLayout::Native(_)));
+    assert_eq!(component.native_options.len(), 3);
+    let copies: Vec<_> = component
+        .instances
+        .iter()
+        .map(|instance| (instance.index.0.clone(), instance.occurrences.clone()))
+        .collect();
+    assert_eq!(
+        copies,
+        vec![
+            (vec![-1], vec![occurrence_id(21)]),
+            (vec![1], vec![occurrence_id(22)]),
+        ]
+    );
+}
+
+#[test]
+fn a_linked_pattern_whose_copy_stands_elsewhere_keeps_its_occurrences() {
+    let mut references = turned_references();
+    references[2].translation[2] = 0.02;
+    let result = linked(&references, &turned_members());
+    assert_eq!(count(&result, "assembly.pattern-unread"), 1);
+    assert!(names_link_class(&result));
+    assert!(result.ir().design.features.is_empty());
+    assert_eq!(result.ir().model.occurrences.len(), 3);
+}
+
+#[test]
+fn a_linked_pattern_that_does_not_turn_about_an_axis_names_the_layout_class() {
+    // A run of translations, then turns that also move along the axis.
+    let moved = [0.0, 0.04, 0.08].map(|x| (turn(0.0), [x, 0.0, 0.0]));
+    let screw = [0.0, 1.0, 2.0].map(|index| (turn(index * TAU / 3.0), [0.0, 0.0, 0.01 * index]));
+    for members in [moved, screw] {
+        let result = linked(&turned_references(), &members);
+        assert_eq!(count(&result, "assembly.pattern-unread"), 1);
+        assert!(names_link_class(&result));
+        assert!(result.ir().design.features.is_empty());
+        assert_eq!(result.ir().model.occurrences.len(), 3);
+    }
 }

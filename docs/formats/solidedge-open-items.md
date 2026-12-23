@@ -532,3 +532,11 @@ Compare the slots, the proxy records and the construction bodies.
 **Known.** §9.18 gives the items, which name the occurrences, and the keyed list of values and profiles. A kind `4` item names an object of the embedded occurrence manager, and its key is longer than one identifier. The keys of the pairs identify values and the profile of the feature. Their meaning is not established.
 
 **Need.** Save an assembly cutout through two parts. Change only its depth, then only its extent kind, then only its side, and compare the pairs. Add a part that is in a subassembly and compare the kind `4` item. Repeat with an assembly hole and an assembly revolved cutout.
+
+### DR-NEW-A. Items and linked layouts of an assembly pattern
+
+**Question.** What do the 12-byte items after the name of an assembly pattern state, and which pattern does a linked layout name?
+
+**Known.** §9.14 gives the position of the items. An item holds three `u32` values. A linked layout is a `CLSID_JMembassy` object with layout form `61`. The pattern object states the counts, the angle, the index of the seed and the placement of each member, so the copies of a circular run do not depend on the link. The seed of a linked pattern can have an index other than `0`. The member order of a rectangular layout whose seed has another index is not established.
+
+**Need.** Save an assembly pattern of three copies, then save it with one copy suppressed, with one copy deleted and with one copy moved, and compare the items. Make a part with a circular pattern of holes and a part with a rectangular pattern of holes. In an assembly, pattern a bolt along each of them, with the bolt first in the first hole and then in a middle hole. Change the count in the part and compare the pattern object and the link object.
