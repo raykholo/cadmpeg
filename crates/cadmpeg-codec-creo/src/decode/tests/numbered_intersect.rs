@@ -139,6 +139,7 @@ fn signed_distance_without_a_spanning_line_requires_equal_endpoint_coordinate() 
         segments: Some(crate::feature::definitions::FeatureSegmentTable {
             declared_count: 2,
             has_elided_prototype: false,
+            positional: false,
             entity_ref: None,
             rows: (vec![line(10, [1, 3]), line(11, [2, 4])])
                 .into_iter()

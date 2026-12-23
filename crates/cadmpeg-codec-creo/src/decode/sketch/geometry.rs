@@ -262,13 +262,13 @@ pub(in crate::decode) fn saved_section_line_geometry(
                     matches!(candidate.kind, crate::feature::definitions::FeatureSegmentKind::Line(_))
                         && trimmed.rows.iter().filter_map(|row| trim_segment_id(definition, row))
                             .any(|id| id == candidate.external_id)
-                        && !order_table.rows.iter().any(|row| row.external_id == candidate.external_id)
+                        && !order_table.stored_rows().any(|row| row.external_id == candidate.external_id)
                 })
                 .map(|candidate| candidate.external_id))?;
             let internal_id = crate::decode::uniqueness::exactly_one(semantic_saved_section_entities(definition)
                 .filter_map(|entity| match entity {
                     crate::feature::definitions::FeatureSavedEntity::Line(line)
-                        if !order_table.rows.iter().any(|row| row.internal_id == line.entity_id) =>
+                        if !order_table.stored_rows().any(|row| row.internal_id == line.entity_id) =>
                     {
                         Some(line.entity_id)
                     }
@@ -798,13 +798,13 @@ pub(in crate::decode) fn saved_section_missing_line_geometry(
         let Some(geometry) = saved_section_entity_geometry(entity) else {
             continue;
         };
-        if order.rows.iter().any(|row| row.internal_id == geometry.0) {
+        if order.stored_rows().any(|row| row.internal_id == geometry.0) {
             geometries.push(geometry);
         }
     }
     let mut ordered_ids = BTreeSet::new();
     let mut ordered_pairs = BTreeSet::new();
-    for row in &order.rows {
+    for row in order.stored_rows() {
         ordered_ids.insert(row.internal_id);
         ordered_pairs.insert((row.external_id, row.internal_id));
     }

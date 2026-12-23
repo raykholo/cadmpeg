@@ -234,7 +234,7 @@ fn decoded_offsets(definition: &FeatureDefinition) -> BTreeSet<usize> {
     }
     if let Some(table) = &definition.order_table {
         kept.insert(table.offset);
-        kept.extend(table.rows.iter().map(|row| row.offset));
+        kept.extend(table.stored_rows().map(|row| row.offset));
     }
     if let Some(table) = &definition.section_3d {
         kept.insert(table.offset);

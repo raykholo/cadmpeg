@@ -2479,7 +2479,7 @@ fn offset_feature_definition(definition: &mut FeatureDefinition, section_offset:
     }
     if let Some(order) = &mut definition.order_table {
         order.offset += section_offset;
-        for row in &mut order.rows {
+        for row in order.first_row.iter_mut().chain(&mut order.rows) {
             row.offset += section_offset;
         }
     }

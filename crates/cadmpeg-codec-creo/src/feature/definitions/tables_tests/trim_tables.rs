@@ -254,6 +254,7 @@ fn trim_vertex_uses_unique_shared_point_for_mixed_curves() {
     let segments = FeatureSegmentTable {
         declared_count: 2,
         has_elided_prototype: false,
+        positional: false,
         entity_ref: None,
         rows: (vec![
             segment(FeatureSegmentKind::Line([1, 2]), 9),
@@ -360,6 +361,7 @@ fn trim_intersection_resolves_the_shared_point() {
     let segments = FeatureSegmentTable {
         declared_count: 2,
         has_elided_prototype: false,
+        positional: false,
         entity_ref: None,
         rows: vec![segment(9, [1, 2]), segment(10, [2, 3])]
             .into_iter()
@@ -405,6 +407,7 @@ fn trim_vertex_intersection_resolves_settled_carrier_pairs() {
     let segment_table = |rows: Vec<FeatureSegment>| FeatureSegmentTable {
         declared_count: u32::try_from(rows.len()).expect("fixture value fits u32"),
         has_elided_prototype: false,
+        positional: false,
         entity_ref: None,
         rows: (rows)
             .into_iter()
@@ -570,6 +573,7 @@ fn trim_vertex_intersection_requires_complete_pairwise_junctions() {
     let segments = FeatureSegmentTable {
         declared_count: 3,
         has_elided_prototype: false,
+        positional: false,
         entity_ref: None,
         rows: (vec![segment([1, 2], 9), segment([3, 4], 10), segment([5, 6], 11)])
             .into_iter()
@@ -957,6 +961,7 @@ fn named_trim_vertex_resolves_a_shared_point_only_with_unique_segments() {
         let segments = FeatureSegmentTable {
             declared_count: u32::try_from(rows.len()).expect("fixture count fits"),
             has_elided_prototype: false,
+            positional: false,
             entity_ref: None,
             rows: rows
                 .into_iter()
@@ -980,4 +985,39 @@ fn named_trim_vertex_resolves_a_shared_point_only_with_unique_segments() {
             expected
         );
     }
+}
+
+#[test]
+fn order_tables_read_the_first_declared_row() {
+    let rows = b"\x0a\x02\x01\xe2\x0b\x03\x00";
+    let named = b"order_table\0\xf8\x03\xf7\x42\xfb\xe2\
+        \xe0\x01ext_id\0\x09\xe0\x01int_id\0\x01\xe0\x01bitmask\0\x00\xf1\xf7\x42\xe2";
+    let mut named = named.to_vec();
+    named.extend_from_slice(rows);
+    let positional = b"prefix\xf8\x03\xf7\x42\xfb\xe2\xf7\x43\x09\x01\x00\xf1\xf7\x42\xe2";
+    let mut positional = positional.to_vec();
+    positional.extend_from_slice(rows);
+    for table in [
+        order_table(&named, 0, named.len()).expect("named order table"),
+        positional_order_table(&positional, 0, positional.len(), 66)
+            .expect("positional order table"),
+    ] {
+        assert!(table.is_complete());
+        assert_eq!(table.rows.len(), 2);
+        assert_eq!(table.stored_rows().count(), 3);
+        assert_eq!(table.external_id(1), Some(9));
+        assert_eq!(table.internal_id(9), Some(1));
+    }
+}
+
+#[test]
+fn a_following_row_that_contradicts_the_first_row_refuses_the_join() {
+    // The second row pairs external identifier 9 with internal identifier 2.
+    let payload = b"prefix\xf8\x03\xf7\x42\xfb\xe2\xf7\x43\x09\x01\x00\xf1\xf7\x42\xe2\
+        \x09\x02\x01\xe2\x0b\x03\x00";
+    let table = positional_order_table(payload, 0, payload.len(), 66).expect("order table");
+
+    assert!(!table.is_complete());
+    assert!(table.rows.is_empty());
+    assert_eq!(table.external_id(1), None);
 }

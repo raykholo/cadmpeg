@@ -759,6 +759,7 @@ fn resolves_oblique_reference_from_an_earlier_extruded_line() {
         segments: Some(FeatureSegmentTable {
             declared_count: 1,
             has_elided_prototype: false,
+            positional: false,
             entity_ref: None,
             rows: (vec![FeatureSegment {
                 offset: 20,
@@ -1213,6 +1214,7 @@ fn resolves_section_frame_from_two_generated_arc_cylinders() {
         segments: Some(FeatureSegmentTable {
             declared_count: 2,
             has_elided_prototype: false,
+            positional: false,
             entity_ref: None,
             rows: (vec![segment(252, 1), segment(255, 2)])
                 .into_iter()
@@ -1422,6 +1424,7 @@ fn resolves_section_frame_from_complete_generated_planar_prism() {
         segments: Some(FeatureSegmentTable {
             declared_count: 4,
             has_elided_prototype: false,
+            positional: false,
             entity_ref: None,
             rows: (vec![
                 line(4, [1, 2]),

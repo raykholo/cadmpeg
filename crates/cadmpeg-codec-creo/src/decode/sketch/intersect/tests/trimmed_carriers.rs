@@ -93,6 +93,7 @@ fn trimmed_line_reconciles_carrier_and_solver_orientation() {
         segments: Some(crate::feature::definitions::FeatureSegmentTable {
             declared_count: 2,
             has_elided_prototype: false,
+            positional: false,
             entity_ref: None,
             rows: (vec![anchor, segment.clone()])
                 .into_iter()
@@ -262,6 +263,7 @@ fn arc_carriers_use_trim_vertices() {
             declared_count: 1,
             has_prototype: false,
             entity_ref: None,
+            first_row: None,
             rows: vec![crate::feature::definitions::FeatureOrderRow {
                 external_id: 42,
                 internal_id: 3,
@@ -319,6 +321,7 @@ fn arc_carriers_use_trim_vertices() {
         scaled.segments = Some(crate::feature::definitions::FeatureSegmentTable {
             declared_count: 1,
             has_elided_prototype: false,
+            positional: false,
             entity_ref: None,
             rows: vec![crate::feature::segment_rows::SegmentRow::Ordinary(
                 segment.clone(),
@@ -390,6 +393,7 @@ fn arc_carriers_use_trim_vertices() {
     var_arc.segments = Some(crate::feature::definitions::FeatureSegmentTable {
         declared_count: 1,
         has_elided_prototype: false,
+        positional: false,
         entity_ref: None,
         rows: (vec![var_segment.clone()])
             .into_iter()
