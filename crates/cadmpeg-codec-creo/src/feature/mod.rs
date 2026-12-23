@@ -9,6 +9,7 @@
 pub(crate) mod contours;
 pub(crate) mod definitions;
 pub(crate) mod dimensions;
+pub(crate) mod edge_refs;
 pub(crate) mod entity;
 mod helpers;
 pub(crate) mod operations;

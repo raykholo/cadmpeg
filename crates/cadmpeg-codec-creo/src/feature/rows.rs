@@ -1492,7 +1492,7 @@ fn affected_lists_end(body: &[u8], offset: usize) -> bool {
 }
 
 /// The value of `sld_bodies_affected`, the member after the affected lists.
-const AFFECTED_BODIES: &[u8] = &[0xf5, 0x96, 0x92];
+pub(super) const AFFECTED_BODIES: &[u8] = &[0xf5, 0x96, 0x92];
 
 /// One affected list, with the source of its count.
 type AffectedList = (Vec<u32>, ReplayExtentSource);

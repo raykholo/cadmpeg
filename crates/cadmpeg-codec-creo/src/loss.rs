@@ -261,9 +261,12 @@ pub(crate) enum CreoLossCode {
     /// chamfer's unread setbacks, follow the faces beside its blend face in the
     /// finished body.
     FeatureBlendEdgeInferred,
-    /// The contour changes and the affected edges of a round or chamfer
-    /// contradict each other.
+    /// Two stored edge lists of a round or chamfer contradict each other: its
+    /// contour changes, and its affected edges or its edge references.
     FeatureBlendEdgesContradicted,
+    /// A round or chamfer refers to edges that are stated by their stored
+    /// identifiers only.
+    FeatureBlendEdgesUnnamed,
     /// A shell wall dimension, direction, or removed-face selection is unread.
     FeatureShellDefinitionIncomplete,
     /// History feature definitions retain only source-native semantics.
@@ -486,6 +489,7 @@ impl CreoLossCode {
             Self::FeatureShellRemovedFaceAssumed => "feature.shell-removed-face-assumed",
             Self::FeatureBlendEdgeInferred => "feature.blend-edge-inferred",
             Self::FeatureBlendEdgesContradicted => "feature.blend-edges-contradicted",
+            Self::FeatureBlendEdgesUnnamed => "feature.blend-edges-unnamed",
             Self::FeatureShellDefinitionIncomplete => "feature.shell-definition-incomplete",
             Self::FeatureNativeSemantics => "feature.native-semantics",
             Self::FeatureStateSelectionUnresolved => "feature.state-selection-unresolved",
@@ -650,6 +654,7 @@ impl CreoLossCode {
             | Self::FeatureShellRemovedFaceAssumed
             | Self::FeatureBlendEdgeInferred
             | Self::FeatureBlendEdgesContradicted
+            | Self::FeatureBlendEdgesUnnamed
             | Self::FeatureShellDefinitionIncomplete
             | Self::FeatureNativeSemantics
             | Self::FeatureStateSelectionUnresolved
@@ -816,6 +821,7 @@ impl CreoLossCode {
             | Self::FeatureShellRemovedFaceAssumed
             | Self::FeatureBlendEdgeInferred
             | Self::FeatureBlendEdgesContradicted
+            | Self::FeatureBlendEdgesUnnamed
             | Self::FeatureShellDefinitionIncomplete
             | Self::FeatureNativeSemantics
             | Self::FeatureStateSelectionUnresolved
@@ -1035,6 +1041,7 @@ mod tests {
                 "feature.shell-removed-face-assumed",
                 "feature.blend-edge-inferred",
                 "feature.blend-edges-contradicted",
+                "feature.blend-edges-unnamed",
                 "feature.shell-definition-incomplete",
                 "feature.native-semantics",
                 "feature.state-selection-unresolved",
