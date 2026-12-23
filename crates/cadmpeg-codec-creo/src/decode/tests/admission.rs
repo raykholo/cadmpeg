@@ -799,3 +799,58 @@ fn display_metadata_retention_does_not_select_other_metadata_names() {
         .all(|record| !record.id.as_str().starts_with("creo:NeuPrtSld:")));
     assert!(result.ir().model.appearances.is_empty());
 }
+
+/// `Protrusion id 40` followed by audit records on feature 40, one for each
+/// action.
+fn audited_status(actions: &[u16]) -> Vec<u8> {
+    let mut status = b"\xe3Protrusion id 40\0".to_vec();
+    for action in actions {
+        status.push(0xe3);
+        status.extend_from_slice(&action.to_be_bytes());
+        status.extend_from_slice(&[0xe2, 0x03, 0x83, 0x95, 0x28, 0xf6]);
+    }
+    status
+}
+
+#[test]
+fn a_feature_the_audit_trail_deletes_is_not_stated() {
+    let data = build_prt("c", &[("MdlStatus", audited_status(&[0x94b8, 0x94b7]))]);
+    let result = CreoCodec
+        .decode(&mut Cursor::new(data), &DecodeOptions::default())
+        .expect("decode");
+
+    assert!(design::find_feature(result.ir(), 40).is_none());
+    let loss = result
+        .report()
+        .losses
+        .iter()
+        .find(|loss| loss.code == crate::loss::CreoLossCode::FeatureDeletedRecordOmitted.kind())
+        .expect("the omitted record is charged");
+    assert!(loss.message.contains("feature 40"));
+}
+
+#[test]
+fn a_feature_created_after_its_deletion_is_stated() {
+    let data = build_prt("c", &[("MdlStatus", audited_status(&[0x94b7, 0x94b8]))]);
+    let result = CreoCodec
+        .decode(&mut Cursor::new(data), &DecodeOptions::default())
+        .expect("decode");
+
+    assert!(design::find_feature(result.ir(), 40).is_some());
+}
+
+#[test]
+fn a_current_feature_row_keeps_a_feature_with_a_deletion_record() {
+    let data = build_prt(
+        "c",
+        &[
+            ("MdlStatus", audited_status(&[0x94b7])),
+            ("AllFeatur", allfeatur_row(40, [0xeb, 0x04], 917, &[])),
+        ],
+    );
+    let result = CreoCodec
+        .decode(&mut Cursor::new(data), &DecodeOptions::default())
+        .expect("decode");
+
+    assert!(design::find_feature(result.ir(), 40).is_some());
+}
