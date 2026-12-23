@@ -1482,6 +1482,13 @@ offset 107, and not offset 106, names the pattern part (§4.2):
 The profile of the `JMFastPatternFunction` object (§5.3) has one
 `CLSID_JPattern2d` member.
 
+The `JMFastPatternFunction` object stores the counted object list of its
+seeds 116 bytes after the end of its function name. The list includes the seed
+that the group names, and can hold more seeds. A pattern of a feature and its
+mirror lists both, and both repeat in the same direction. The reader takes the
+list, with the rules for a mirror seed list (§8.2). When the object holds no
+list, the reader takes the seed that the group names.
+
 A `CLSID_JPattern2d` object holds the pattern parameters after the last
 occurrence of the GUID `{0145EEC0-1602-11CE-B7EE-08003601E53B}` in it. With
 `E` the offset after that GUID:
@@ -1493,6 +1500,7 @@ occurrence of the GUID `{0145EEC0-1602-11CE-B7EE-08003601E53B}` in it. With
 | `E` + 30 | `u32` second count |
 | `E` + 34 | `f64` first spacing, or the angle between instances |
 | `E` + 42 | `f64` second spacing |
+| `E` + 106 | `u32`, `0` when no occurrence is suppressed |
 
 An older object of class `Rectangular Pattern Object` can store each of these
 fields 8 bytes earlier: the kind at `E` + 6, the counts at `E` + 18 and
@@ -1516,6 +1524,11 @@ the number of instances, and the angle between instances is the
 the profile normal `A` (§5.1).
 
 All values are in profile coordinates, metres and radians.
+
+The words at `E` + 106 and `E` + 110 are `1` in a pattern with one suppressed
+occurrence and `0` in the same pattern without it. Which word states the
+position of the occurrence is not known. A pattern whose word at `E` + 106 is
+not zero stays unresolved.
 
 A counted object list has a 12-byte header: the `u32` `0x80000010`, the `u32`
 entry count `n`, and the `u32` `0x80000000`. `n` entries of 20 bytes follow
@@ -1588,7 +1601,21 @@ the seed list of a mirror part is read as in §8.1.
 A seed names a listed feature, or a copy that an earlier listed mirror or smart
 pattern made (§8.3). A copy stands for the group that made it, because the
 navigator lists no feature for the copy. When all copies of one group are seeds,
-they give that group as one seed.
+they give that group as one seed. The `JMFastPatternFunction` part of an earlier
+listed fast pattern stands for that pattern.
+
+A mirror of a pattern and of all its seeds is a true mirror: each occurrence of
+the pattern is reflected, and a suppressed occurrence stays out of the mirror.
+A mirror of a mirror feature is a true mirror of its copy.
+
+A mirror of only a pattern, without its seeds, does not reflect the copies. It
+repeats the seeds by the steps of the pattern, turned over by the mirror plane:
+a linear direction is reflected in the plane. The reader states this mirror as a
+pattern of the same seeds with the turned steps. For a circular pattern it
+assumes that the axis is reflected and the sense of rotation reversed. It makes
+the same assumption for a smart pattern, and both charge
+`feature.mirror-layout-assumed`. A mirror that selects a pattern with only some
+of its seeds, or without them beside other features, stays unresolved.
 
 When a seed is an unlisted `CLSID_JMPart` and the seeds do not read as above,
 the reader takes the picked features as the seeds under these conditions:
@@ -1605,7 +1632,7 @@ the reader takes the picked features as the seeds under these conditions:
 holds each copied seed, or states that the source of the seed does not read. The
 statement can repeat more copies than the seeds name. When a condition fails,
 the mirror stays unresolved. A seed that is the `JMFastPatternFunction` part of
-a fast pattern is no copy and leaves the mirror unresolved. Any other seed
+a fast pattern is no copy, and this reading does not apply to it. Any other seed
 outside the feature list also leaves the mirror unresolved, and the loss names
 the class of the seed. Links to several parts do not establish which part result
 the mirror uses.

@@ -572,6 +572,23 @@ Unstated regions:
 - `0..106` (106 B): §8.1 states no field before the fast-pattern part identifier.
 - `110..337` (227 B): §8.1 states no field between the fast-pattern part identifier and the seed.
 
+## `fast_pattern_slots`
+
+Spec §8.1 · layout: byte offsets · size: 120 B
+
+Offsets start after the function name, including its zero byte.
+
+Parsed by:
+- `crates/cadmpeg-codec-solidedge/src/patterns.rs`
+
+| Offset | Size | Field | Type | Endian | Src | Meaning |
+| -----: | ---: | ----- | ---- | ------ | --- | ------- |
+| 116 | 4 | `seeds` | `u32` | little | spec | seeds 116 bytes after the end of its function name. |
+
+Unstated regions:
+
+- `0..116` (116 B): Other feature fields.
+
 ## `smart_pattern_slots`
 
 Spec §8.1 · layout: byte offsets · size: 120 B

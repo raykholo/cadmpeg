@@ -1340,6 +1340,27 @@ source = "spec"
 anchor = "| 337 | `u32` identifier of the seed feature |"
 
 [[record]]
+name = "fast_pattern_slots"
+kind = "byte"
+parsed_by = "crates/cadmpeg-codec-solidedge/src/patterns.rs"
+section = "8.1"
+anchor = "The `JMFastPatternFunction` object stores the counted object list of its"
+size = 120
+note = "Offsets start after the function name, including its zero byte."
+
+[[record.gap]]
+offset = 0
+size = 116
+note = "Other feature fields."
+
+[[record.field]]
+name = "seeds"
+offset = 116
+type = "u32"
+source = "spec"
+anchor = "seeds 116 bytes after the end of its function name."
+
+[[record]]
 name = "smart_pattern_slots"
 kind = "byte"
 parsed_by = "crates/cadmpeg-codec-solidedge/src/patterns.rs"

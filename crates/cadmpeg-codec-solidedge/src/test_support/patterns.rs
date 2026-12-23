@@ -494,6 +494,79 @@ pub(crate) fn mirror_of_mirror_document(
     assemble_listed(mirror_body(first_seeds, COPY_LIST), extra, listed)
 }
 
+/// The fast-pattern group of [`mirrored_pattern_document`].
+pub(crate) const FAST_GROUP: u32 = 14;
+
+/// A document with a fast pattern, group [`FAST_GROUP`], whose part lists
+/// `pattern_seeds`, and a mirror of `mirror_seeds` about the plane x = 20 mm.
+/// The fast-pattern part is object 12. `suppressed` is the word of the pattern
+/// object that states a suppressed occurrence. The navigator lists the features
+/// 10 and 13, the pattern group and the mirror group 11.
+pub(crate) fn mirrored_pattern_document(
+    spec: &PatternSpec<'_>,
+    pattern_seeds: &[u32],
+    mirror_seeds: &[u32],
+    suppressed: u32,
+) -> Vec<u8> {
+    let mut group = group_body();
+    put_words(&mut group, 106, &[FAST_PART]);
+    put_words(&mut group, 337, &[spec.seed]);
+    let mut part = part_body_with_profile("JMFastPatternFunction", 68, PATTERN_SET + 1);
+    let name = b"JMFastPatternFunction\0";
+    let end = part
+        .windows(name.len())
+        .position(|window| window == name)
+        .unwrap()
+        + name.len()
+        + 8;
+    let words = list_words(pattern_seeds);
+    part.resize(part.len().max(end + 116 + 4 * words.len() - 8), 0);
+    put_words(&mut part, end + 116, &words);
+    let mut extra = pattern_profile_objects(spec);
+    for object in &mut extra {
+        if object.id == FIRST_MEMBER {
+            // The 8 frame bytes precede the body.
+            let at = object
+                .body
+                .windows(PATTERN_GUID.len())
+                .rposition(|window| window == PATTERN_GUID)
+                .unwrap()
+                + PATTERN_GUID.len()
+                + 8;
+            object.body.resize(at + 110 - 8, 0);
+            put_words(&mut object.body, at + 106, &[suppressed]);
+        }
+    }
+    let mut plane = vec![0; 61 - 8];
+    put_reals(&mut plane, 13, &[0.02, 0.0, 0.0]);
+    put_reals(&mut plane, 37, &[1.0, 0.0, 0.0]);
+    extra.extend([
+        Object {
+            id: FAST_PART,
+            form: 1,
+            flags: 0,
+            body: part,
+        },
+        Object {
+            id: FAST_GROUP,
+            form: 2,
+            flags: 0,
+            body: group,
+        },
+        Object {
+            id: PLANE,
+            form: 0,
+            flags: 0,
+            body: plane,
+        },
+    ]);
+    assemble_listed(
+        mirror_body(mirror_seeds, 0),
+        extra,
+        &[SEED, SECOND_SEED, FAST_GROUP, GROUP],
+    )
+}
+
 /// The first listed group that a [`copied_seed_document`] states. The second
 /// is the next one that the slice gives.
 pub(crate) const SOURCES: [u32; 2] = [14, 17];

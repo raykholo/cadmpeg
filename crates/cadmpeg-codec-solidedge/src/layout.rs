@@ -455,6 +455,18 @@ pub(crate) mod pattern_group {
     pub(crate) const SEED: usize = 337;
 }
 
+/// Byte offsets for the `fast_pattern_slots` record.
+///
+/// Spec §8.1. Record length 120 B.
+///
+/// ```text
+/// Offsets start after the function name, including its zero byte.
+/// ```
+pub(crate) mod fast_pattern_slots {
+    /// Offset of `seeds` (`u32`, little-endian). Spec §8.1.
+    pub(crate) const SEEDS: usize = 116;
+}
+
 /// Byte offsets for the `smart_pattern_slots` record.
 ///
 /// Spec §8.1. Record length 120 B.

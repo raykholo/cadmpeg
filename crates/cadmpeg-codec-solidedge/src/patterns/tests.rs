@@ -973,3 +973,103 @@ fn a_mirror_of_a_fast_pattern_function_part_stays_unresolved() {
     let reason = group_loss(&result, "feature.pattern-unread").unwrap();
     assert!(reason.contains("fast pattern"), "{reason}");
 }
+
+/// A pattern of three occurrences with a pitch of 12 mm along +x, over
+/// `pattern_seeds`, and a mirror of `mirror_seeds` about x = 20 mm.
+fn mirrored_pattern(pattern_seeds: &[u32], mirror_seeds: &[u32], suppressed: u32) -> DecodeResult {
+    decode(crate::test_support::mirrored_pattern_document(
+        &PatternSpec {
+            frame: &XY,
+            seed: 10,
+            kind: 1,
+            counts: [3, 1],
+            steps: [0.012, 0.012],
+            geometry: &[
+                Member2d::Line([0.0, 0.0, 0.024, 0.0]),
+                Member2d::Line([0.024, 0.0, 0.024, 0.01]),
+            ],
+            guid: true,
+        },
+        pattern_seeds,
+        mirror_seeds,
+        suppressed,
+    ))
+}
+
+/// The pattern part of [`mirrored_pattern`].
+const PATTERN_PART: u32 = 12;
+
+#[test]
+fn a_mirror_of_only_a_pattern_turns_its_steps_over() {
+    let result = mirrored_pattern(&[10], &[PATTERN_PART], 0);
+    assert_eq!(seed_features(&result), [feature_id(10)]);
+    let PatternLayout::Linear(LinearLayout { first, .. }) = &pattern(&result).layout else {
+        panic!(
+            "expected a linear pattern, found {:?}",
+            pattern(&result).layout
+        );
+    };
+    assert!(near3(direction(&first.direction), [-1.0, 0.0, 0.0]));
+    let (count, pitch) = length_run(&first.run);
+    assert_eq!(count, 3);
+    assert!(near(pitch, 12.0));
+    assert_eq!(count_of(&result, "feature.mirror-layout-assumed"), 0);
+    let mut ir = result.ir().clone();
+    ir.source = None;
+    assert!(cadmpeg_ir::validate::validate_neutral(&ir).unwrap().is_ok());
+}
+
+#[test]
+fn a_mirror_of_a_pattern_and_its_seed_is_a_true_mirror() {
+    let result = mirrored_pattern(&[10], &[10, PATTERN_PART], 0);
+    assert_eq!(
+        seed_features(&result),
+        [10, crate::test_support::FAST_GROUP].map(feature_id)
+    );
+    assert!(matches!(pattern(&result).layout, PatternLayout::Mirror(_)));
+}
+
+#[test]
+fn a_fast_pattern_takes_the_seed_list_of_its_part() {
+    let result = mirrored_pattern(&[10, 13], &[10], 0);
+    let id = feature_id(crate::test_support::FAST_GROUP);
+    let feature = result
+        .ir()
+        .design
+        .features
+        .iter()
+        .find(|feature| feature.id == id)
+        .unwrap();
+    let FeatureOperation::Pattern(repeated) = &feature.definition.operation else {
+        panic!("expected a pattern");
+    };
+    let PatternSeeds::Features { features, .. } = &repeated.seeds else {
+        panic!("expected feature seeds");
+    };
+    let Picks::Named(picks) = &features.picks else {
+        panic!("expected named seeds");
+    };
+    let targets: Vec<_> = picks.as_slice().iter().map(|pick| &pick.target).collect();
+    assert_eq!(
+        targets,
+        [10, 13]
+            .map(|id| PickTarget::FeatureResult(feature_id(id)))
+            .each_ref()
+    );
+}
+
+#[test]
+fn a_mirror_of_a_pattern_with_some_of_its_seeds_stays_unresolved() {
+    let result = mirrored_pattern(&[10, 13], &[10, PATTERN_PART], 0);
+    assert!(unresolved(&result));
+    let reason = group_loss(&result, "feature.pattern-unread").unwrap();
+    assert!(reason.contains("1 of its 2 seeds"), "{reason}");
+}
+
+#[test]
+fn a_pattern_with_a_suppressed_occurrence_is_not_turned_over() {
+    let result = mirrored_pattern(&[10], &[PATTERN_PART], 1);
+    assert!(unresolved(&result));
+    let reason = group_loss(&result, "feature.pattern-unread").unwrap();
+    assert!(reason.contains("suppressed occurrence"), "{reason}");
+}
