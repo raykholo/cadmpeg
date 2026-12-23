@@ -2220,8 +2220,8 @@ the assembly sections outside `NeuAsmSld.members`.
 
 ### DE-4067. World-coordinate signs in the other positional surface-row productions
 
-**Question.** Do the token walk of positional surface-row bodies and the round-envelope frames give eight-byte `2d` and `46` scalars the signs that `creo_prt.md` §2.3 states for plane and cylinder envelopes?
+**Question.** Which signs do eight-byte `2d` and `46` scalars take outside the model plane and cylinder productions that `creo_prt.md` §2.3 covers, and which extents do the type-24 round envelopes state?
 
-**Known.** `creo_prt.md` §2.3 reads `2d` as positive and `46` as negative in the chart bounds, outline corners and local-system origin of positional plane and cylinder rows. The decoder's token walk over a positional surface row still reads `2d` as negative and `46` as positive, and some round-envelope frames take their corners from those tokens. Cone, torus, sphere, spline and fillet rows have no envelope that was checked against their surface.
+**Known.** `creo_prt.md` §2.3 reads `2d` as positive and `46` as negative in the chart bounds, outline corners and local-system origin of positional plane and cylinder rows, and the decoder's token walk over a model row does so. Some direct cylinder-frame readers and the marker-led plane-corner production decode their coordinates by their own rules. Cone, torus, sphere, spline and fillet rows have no envelope that was checked against their surface, and neither have `ActDatums` or cross-section rows. Some round-envelope readers take a chart `v` span as a diameter, which is also the axial length of a partial cylinder.
 
-**Need.** One part with a rounded edge, a cone and a torus whose outlines span both sides of the origin in each axis, saved at two positions that differ by a translation along all three axes, so that each stored coordinate changes by a known signed amount.
+**Need.** One part with a rounded edge, a cone and a torus whose outlines span both sides of the origin in each axis, saved at two positions that differ by a translation along all three axes, so that each stored coordinate changes by a known signed amount. The rounded edge should have a length that differs from its radius and from its diameter.
