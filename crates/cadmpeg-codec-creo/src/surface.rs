@@ -1032,7 +1032,7 @@ impl PositionalTorusFrame {
     }
 }
 
-/// One circular `arc_z` rail decoded from a positional `ruled_srf` (`0x2a`) row
+/// One circular `arc_z` rail decoded from a `ruled_srf` (`0x2a`) row
 /// and placed in model space.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub(crate) struct PositionalRuledArcZRail {
@@ -1044,13 +1044,54 @@ pub(crate) struct PositionalRuledArcZRail {
     pub(crate) t1: f64,
 }
 
-/// Complete model-space carrier decoded from a positional `0x2a` `ruled_srf` row
-/// whose two rails are `arc_z` curves.
+/// One straight `line` rail of a `ruled_srf` (`0x2a`) row, placed in model space.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub(crate) struct PositionalRuledLineRail {
+    /// The end the surface chart meets at its lower `u` bound.
+    pub(crate) start: FinitePoint3,
+    /// The end the surface chart meets at its upper `u` bound.
+    pub(crate) end: FinitePoint3,
+}
+
+/// One rail of a `ruled_srf` (`0x2a`) row.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub(crate) enum PositionalRuledRail {
+    ArcZ(PositionalRuledArcZRail),
+    Line(PositionalRuledLineRail),
+}
+
+impl PositionalRuledRail {
+    pub(crate) fn arc_z(&self) -> Option<&PositionalRuledArcZRail> {
+        match self {
+            Self::ArcZ(rail) => Some(rail),
+            Self::Line(_) => None,
+        }
+    }
+}
+
+/// Complete model-space carrier decoded from a `0x2a` `ruled_srf` row with at
+/// least one `arc_z` rail.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub(crate) struct PositionalRuledArcZFrame {
     pub(crate) height: f64,
-    pub(crate) first: PositionalRuledArcZRail,
-    pub(crate) second: PositionalRuledArcZRail,
+    pub(crate) first: PositionalRuledRail,
+    pub(crate) second: PositionalRuledRail,
+}
+
+impl PositionalRuledArcZFrame {
+    /// The `u` interval both rails share, when their `arc_z` records agree on one.
+    pub(crate) fn parameter_range(&self) -> Option<[f64; 2]> {
+        let range = |rail: &PositionalRuledRail| rail.arc_z().map(|arc| [arc.t0, arc.t1]);
+        match (range(&self.first), range(&self.second)) {
+            (Some(first), Some(second)) => first
+                .iter()
+                .zip(second)
+                .all(|(first, second)| first.total_cmp(&second).is_eq())
+                .then_some(first),
+            (Some(range), None) | (None, Some(range)) => Some(range),
+            (None, None) => None,
+        }
+    }
 }
 
 /// Six finite outline coordinates in a positional torus-or-sphere body.
@@ -1464,7 +1505,7 @@ impl SurfaceParameterRecord {
         }
     }
 
-    /// Returns the decoded positional `ruled_srf` `arc_z` rail pair when present.
+    /// Returns the decoded `ruled_srf` rail pair when present.
     pub(crate) fn ruled_arc_z_frame(&self) -> Option<PositionalRuledArcZFrame> {
         match &self.carrier {
             SurfaceParameterCarrier::Resolved(InlineSurfaceCarrier::RuledArcZ(frame)) => {
