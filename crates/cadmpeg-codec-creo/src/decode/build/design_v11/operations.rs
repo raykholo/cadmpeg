@@ -151,7 +151,11 @@ pub(super) fn operation(
         Operation::Wall { profile, thickness } => {
             surfacing::wall(profile, *thickness, &record.id, stated, options)?
         }
-        Operation::Flange { angle } => surfacing::flange(*angle, options),
+        Operation::Flange {
+            angle,
+            height,
+            radius,
+        } => surfacing::flange(*angle, *height, *radius, options),
         Operation::BoundaryBlend => unresolved(OperationFamily::Loft, options),
         Operation::Intersect => curves::intersection(options),
         Operation::Mirror => unresolved(OperationFamily::Pattern, options),
