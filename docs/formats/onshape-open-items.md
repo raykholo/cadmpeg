@@ -298,3 +298,15 @@ Need: Save an extrude toward a cylinder that the complete profile meets twice, w
 Conflict: The two intersections of one surface give different lengths.
 
 Note: The decoder reads the face as extended and charges `extrude.face-extension-assumed`. It reads the first intersection and charges `extrude.first-intersection-assumed` where the face is not a stored plane.
+
+## ONSHAPE-044 — Legacy symmetric extrusion cap evidence
+
+Known: The decoder reads the `depth` of an `endBound` SYMMETRIC extrude as the
+total distance between the caps. For `operationType` NEW, exactly two stored
+planes parallel to the sketch plane confirm or refuse this reading.
+
+Need: Save a part with a SYMMETRIC cut and a SYMMETRIC join, with the rollback
+state after each feature, and compare the cap distance with `depth`.
+
+Note: Without a confirming state the decoder charges
+`history.symmetric-depth-assumed` once for the feature.

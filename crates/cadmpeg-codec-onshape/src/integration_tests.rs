@@ -62,5 +62,7 @@ mod evaluations;
 
 mod terminating_face;
 
+mod symmetric_bound;
+
 mod parameter_values;
 mod solved_sketch;

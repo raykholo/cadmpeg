@@ -12,6 +12,7 @@ pub(super) enum OnshapeLossCode {
     ExtrudeFaceExtensionAssumed,
     ExtrudeFirstIntersectionAssumed,
     ExtrudeStartEdgeAssumed,
+    SymmetricDepthAssumed,
     HistoryNotSupported,
     SketchFaceProducerUnresolved,
     HoleVersionUnsupported,
@@ -110,6 +111,7 @@ impl OnshapeLossCode {
         match self {
             Self::ExtrudeFaceExtensionAssumed => "extrude.face-extension-assumed",
             Self::ExtrudeFirstIntersectionAssumed => "extrude.first-intersection-assumed",
+            Self::SymmetricDepthAssumed => "history.symmetric-depth-assumed",
             Self::ExtrudeFaceOrientationAssumed => "extrude.face-orientation-assumed",
             Self::ExtrudeBodyFaceUnsupported => "extrude.body-face-unsupported",
             Self::ExtrudeStartEdgeAssumed => "extrude.start-edge-assumed",
