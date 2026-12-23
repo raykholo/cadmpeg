@@ -13,7 +13,7 @@ use super::draft::section_sweep_boolean_operation;
 use crate::container::ContainerScan;
 use crate::feature::definitions::{FeatureDefinition, FeatureSegmentKind};
 use crate::feature::entity::sketch_curve_sources;
-use crate::feature::operations::{CurveChainReference, FeatureNameRecord};
+use crate::feature::operations::{CurveChainReference, FeatureNameRecord, CURVE_CHAIN_REFERENCE};
 use crate::feature::rows::{unanimous_form, BLEND_FORM, TRAJECTORY_SWEEP_FORM};
 use crate::feature::schema::SchemaClass;
 
@@ -24,9 +24,6 @@ const BLEND_PROTRUSION_RECIPE: &[u8] = b"protblend";
 
 /// The sections of a blend whose stored order does not change its solid.
 const BLEND_SECTIONS: usize = 2;
-
-/// The reference type of a curve chain in a model reference list.
-const CURVE_CHAIN_REFERENCE: u32 = 3;
 
 /// Whether the name records of the feature state its form: `Some(true)` when
 /// every record states `recipe` under the class of the rows, `Some(false)` when

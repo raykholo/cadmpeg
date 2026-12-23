@@ -1475,7 +1475,7 @@ fn a_curve_chain_gives_the_sketch_feature_the_section_that_draws_its_curves() {
     let chains = [CurveChainReference {
         referencing_feature_id: 74,
         feature_id: 67,
-        reference_type: 0,
+        reference_type: 3,
         name_bytes: b"PATH".to_vec(),
         member_ids: vec![71],
         offset: 0,
@@ -1486,9 +1486,51 @@ fn a_curve_chain_gives_the_sketch_feature_the_section_that_draws_its_curves() {
             .map(|definition| definition.identity.owner_feature_id())
             .collect::<Vec<_>>()
     };
-    let tables = [curve_table(67)];
+    // The sketch feature holds entity 68, the datum plane of its section.
+    let holding = |feature_id, held| {
+        let curves = curve_table(feature_id);
+        let mut entries = curves.entries.clone();
+        entries.push(FeatureEntityTableEntry {
+            entity_id: held,
+            payload: crate::feature::entity::EntryPayload::Source { entity: None },
+            prefixed: false,
+            offset: 1,
+            end_offset: 2,
+        });
+        FeatureEntityTable::new(
+            feature_id,
+            81,
+            entries,
+            &std::collections::BTreeSet::new(),
+            0,
+        )
+    };
+    let tables = [holding(67, 68)];
 
     assert_eq!(owner_of(vec![path_sketch(68, "PATH")], &tables), [Some(67)]);
+    // An owner that the sketch feature does not hold stands.
+    assert_eq!(owner_of(vec![path_sketch(75, "PATH")], &tables), [Some(75)]);
+    // Only a type 3 entry is a curve chain.
+    let other_type = [CurveChainReference {
+        reference_type: 0,
+        ..chains[0].clone()
+    }];
+    let kept = bind_curve_chain_owners(vec![path_sketch(68, "PATH")], &other_type, &tables);
+    assert_eq!(kept[0].identity.owner_feature_id(), Some(68));
+    // A section that one chain assigned is not taken by the next.
+    let both = [
+        chains[0].clone(),
+        CurveChainReference {
+            feature_id: 69,
+            ..chains[0].clone()
+        },
+    ];
+    let bound = bind_curve_chain_owners(
+        vec![path_sketch(68, "PATH")],
+        &both,
+        &[holding(67, 68), holding(69, 67)],
+    );
+    assert_eq!(bound[0].identity.owner_feature_id(), Some(67));
     // Another name, a second section of that name, a section that already
     // has the owner, and a table of another feature each leave the owners.
     assert_eq!(

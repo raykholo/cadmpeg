@@ -14,7 +14,7 @@ use super::entity::{
     generated_class_200_source_entity_ids, sketch_curve_sources, FeatureEntityTable,
 };
 use super::helpers::find_bytes;
-use super::operations::{CurveChainReference, FeatureOperation};
+use super::operations::{CurveChainReference, FeatureOperation, CURVE_CHAIN_REFERENCE};
 use super::rows::{
     unanimous_form, FeatureGeometryTable, FeatureRow, BLEND_FORM, TRAJECTORY_SWEEP_FORM,
 };
@@ -8143,7 +8143,11 @@ pub(crate) fn bind_curve_chain_owners(
     chains: &[CurveChainReference],
     entity_tables: &[FeatureEntityTable],
 ) -> Vec<FeatureDefinition> {
-    for chain in chains {
+    let mut assigned = BTreeSet::new();
+    for chain in chains
+        .iter()
+        .filter(|chain| chain.reference_type == CURVE_CHAIN_REFERENCE)
+    {
         let Some(sources) =
             sketch_curve_sources(entity_tables, chain.feature_id, &chain.member_ids)
         else {
@@ -8155,17 +8159,32 @@ pub(crate) fn bind_curve_chain_owners(
         {
             continue;
         }
-        let mut matches = definitions.iter_mut().filter(|definition| {
-            definition.section_name() == Some(chain.name_bytes.as_slice())
-                && definition.segments.as_ref().is_some_and(|segments| {
-                    sources
-                        .iter()
-                        .all(|&source| segments.unique_segment(source).is_some())
-                })
-        });
-        let (Some(definition), None) = (matches.next(), matches.next()) else {
+        let mut matches = definitions
+            .iter_mut()
+            .enumerate()
+            .filter(|(_, definition)| {
+                definition.section_name() == Some(chain.name_bytes.as_slice())
+                    && definition.segments.as_ref().is_some_and(|segments| {
+                        sources
+                            .iter()
+                            .all(|&source| segments.unique_segment(source).is_some())
+                    })
+            });
+        let (Some((index, definition)), None) = (matches.next(), matches.next()) else {
             continue;
         };
+        // Another owner stands unless it is an entity of the sketch feature,
+        // such as the datum plane that the sketch holds.
+        let held = definition.identity.owner_feature_id().is_none_or(|owner| {
+            entity_tables
+                .iter()
+                .filter(|table| table.feature_id == chain.feature_id)
+                .flat_map(|table| &table.entries)
+                .any(|entry| entry.entity_id == owner)
+        });
+        if !held || !assigned.insert(index) {
+            continue;
+        }
         definition.identity = DefinitionIdentity::Parsed {
             schema_id: definition.identity.schema_id(),
             owner_feature_id: Some(chain.feature_id),

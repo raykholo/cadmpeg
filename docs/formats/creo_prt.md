@@ -4781,6 +4781,9 @@ The section of a curve chain is the one section definition that has the
 `gsec_ptr` name of the chain entry and the section entities of all its curves.
 The sketch feature of the chain owns it. A datum table of the sketch feature can
 hold the sketch plane; the datum in that table does not own the section.
+An owner that the record of the section already states is replaced only where
+it is an entry of the entity table of the sketch feature. A section that one
+chain gives to its sketch feature is not given to another.
 
 Multiple names for one feature define a
 display name only when their bytes agree.
