@@ -99,6 +99,8 @@ pub(crate) enum CreoLossCode {
     BrepCompactFrameBoundaryUnresolved,
     /// A saved section spline cannot form a NURBS curve.
     SectionSplineUnresolved,
+    /// An `ActEntity` datum point or datum curve record does not match the read layout.
+    DatumRecordUnresolved,
     /// A named surface-prototype field's bounded scalar body states no slots
     /// and is retained opaque.
     SurfacePrototypeFieldRetained,
@@ -220,8 +222,10 @@ pub(crate) enum CreoLossCode {
     CarrierTorusParameterRetention,
     /// Remaining topology components lack complete face, curve, or vertex data.
     TopologyIncompleteComponents,
-    /// A face component whose faces have no visible surface row stays native.
+    /// A face component whose faces have no visible surface row or non-body row stays native.
     TopologyUnownedComponent,
+    /// A face component whose faces name a quilt or only non-visible/active-datum rows stays native.
+    TopologyNonBodyComponent,
     /// A visible face row with a null body and quilt owner stays native.
     TopologyExplicitUnownedSurface,
     /// A half-edge orbit is past the stated topological vertex identifier width.
@@ -382,6 +386,7 @@ impl CreoLossCode {
                 "geometry.brep-compact-frame-boundary-unresolved"
             }
             Self::SectionSplineUnresolved => "geometry.section-spline-unresolved",
+            Self::DatumRecordUnresolved => "geometry.datum-record-unresolved",
             Self::SurfacePrototypeFieldRetained => "geometry.surface-prototype-field-retained",
             Self::SweepEnvelopeReplayUnresolved => "geometry.sweep-envelope-replay-unresolved",
             Self::PcurveSampleCoordinatesDropped => "geometry.pcurve-sample-coordinates-dropped",
@@ -462,6 +467,7 @@ impl CreoLossCode {
             Self::CarrierTorusParameterRetention => "carrier.torus-parameter-retention",
             Self::TopologyIncompleteComponents => "topology.incomplete-components",
             Self::TopologyUnownedComponent => "topology.unowned-component",
+            Self::TopologyNonBodyComponent => "topology.non-body-component",
             Self::TopologyExplicitUnownedSurface => "topology.explicit-unowned-surface",
             Self::TopologyVertexIdentifierUnstatable => "topology.vertex-identifier-unstatable",
             Self::TopologyFaceBoundaryUnstated => "topology.face-boundary-unstated",
@@ -559,6 +565,7 @@ impl CreoLossCode {
             | Self::GeometryInstanceCarriersGated
             | Self::TopologyIncompleteComponents
             | Self::TopologyUnownedComponent
+            | Self::TopologyNonBodyComponent
             | Self::TopologyExplicitUnownedSurface
             | Self::TopologyVertexIdentifierUnstatable
             | Self::ExtrusionBodyRejected => Severity::Blocking,
@@ -583,6 +590,7 @@ impl CreoLossCode {
             | Self::PmiAngularUnitAssumed
             | Self::PmiDimensionLimitFormAssumed
             | Self::SectionSplineUnresolved
+            | Self::DatumRecordUnresolved
             | Self::CompressedSectionUnexpanded
             | Self::PhysicalGeometryOwnerUnresolved
             | Self::SurfaceRowRepeated
@@ -772,6 +780,7 @@ impl CreoLossCode {
             | Self::VisibGeomCurveAmbiguous
             | Self::SectionSegmentGeometryUnresolved
             | Self::SectionSplineUnresolved
+            | Self::DatumRecordUnresolved
             | Self::SurfacePrototypeFieldRetained
             | Self::SweepEnvelopeReplayUnresolved
             | Self::PcurveSampleCoordinatesDropped
@@ -789,6 +798,7 @@ impl CreoLossCode {
             }
             Self::TopologyIncompleteComponents
             | Self::TopologyUnownedComponent
+            | Self::TopologyNonBodyComponent
             | Self::TopologyExplicitUnownedSurface
             | Self::TopologyVertexIdentifierUnstatable
             | Self::TopologyFaceBoundaryUnstated
@@ -942,6 +952,7 @@ mod tests {
                 "geometry.brep-compact-frame-component-unresolved",
                 "geometry.brep-compact-frame-boundary-unresolved",
                 "geometry.section-spline-unresolved",
+                "geometry.datum-record-unresolved",
                 "geometry.surface-prototype-field-retained",
                 "geometry.plane-compact-frame-unresolved",
                 "geometry.plane-angular-frame-unresolved",
@@ -1008,6 +1019,7 @@ mod tests {
                 "carrier.torus-parameter-retention",
                 "topology.incomplete-components",
                 "topology.unowned-component",
+                "topology.non-body-component",
                 "topology.explicit-unowned-surface",
                 "topology.vertex-identifier-unstatable",
                 "topology.face-boundary-unstated",
