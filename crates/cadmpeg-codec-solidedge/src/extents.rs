@@ -610,6 +610,7 @@ struct ProfileRun<'a> {
     geometry: &'a [Profile],
     stored: usize,
     keys: &'a BTreeMap<u32, BodyId>,
+    cut: bool,
 }
 
 /// The operation of a protrusion or cutout, whether its profile side is
@@ -625,13 +626,13 @@ fn extrude(
     types: &TypeTable,
     object: &Object<'_>,
     end: usize,
-    cut: bool,
     run: &ProfileRun<'_>,
 ) -> Result<ReadExtrude, String> {
     let ProfileRun {
         sketches: profiles,
         geometry: profile_geometry,
         stored,
+        cut,
         ..
     } = *run;
     let shift = stored
@@ -1164,21 +1165,28 @@ pub(crate) fn project(
                     geometry: &geometry,
                     stored: profiles.len(),
                     keys,
+                    cut,
                 };
                 let ReadExtrude {
                     mut operation,
                     profile_side_unread,
                     limit_note,
-                } = extrude(cluster, types, &object, end, cut, &run)?;
+                } = extrude(cluster, types, &object, end, &run)?;
                 losses.extend(limit_note);
                 combined = combined::read(ir, &id, &profiles, &sketches);
                 let open_side = if combined.is_some() {
-                    Ok((BTreeMap::new(), false))
+                    Ok((BTreeMap::new(), open_side::Assumed::default()))
                 } else {
                     open_side::read(ir, cluster, types, &object, end, &profiles, &run)
                 };
                 if let FeatureOperation::Extrude(extrude) = &mut operation {
-                    open_side::state(open_side, object.id, &mut extrude.native_options, losses);
+                    open_side::state(
+                        open_side,
+                        object.id,
+                        cut,
+                        &mut extrude.native_options,
+                        losses,
+                    );
                 }
                 if profile_side_unread {
                     losses.push(SolidEdgeLossCode::FeatureExtentUnread.note(format!(
@@ -1283,11 +1291,18 @@ pub(crate) fn project(
                             geometry: std::slice::from_ref(&profile),
                             stored: 1,
                             keys,
+                            cut,
                         };
                         let profiles = stored.as_slice();
                         let side =
                             open_side::read(ir, cluster, types, &object, end, profiles, &run);
-                        open_side::state(side, object.id, &mut definition.native_options, losses);
+                        open_side::state(
+                            side,
+                            object.id,
+                            false,
+                            &mut definition.native_options,
+                            losses,
+                        );
                     }
                     operation
                 })

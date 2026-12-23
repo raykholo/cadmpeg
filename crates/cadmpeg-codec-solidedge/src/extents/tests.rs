@@ -1349,7 +1349,8 @@ fn open_profile_side_survives_on_the_typed_extrusion() {
         Member2d::Line([0., 0.01, 0.01, 0.01]),
     ];
     for function in [CUTOUT, EXTRUDE] {
-        for (members, losses) in [(&line, 1), (&ell, 1), (&two, 2)] {
+        let several = usize::from(function == EXTRUDE);
+        for (members, losses) in [(&line, 0), (&ell, 0), (&two, several)] {
             for (value, token) in [(1., "left"), (2., "right")] {
                 let result = decode(crate::test_support::extent_document_with_profile_side(
                     function,
@@ -1467,7 +1468,7 @@ fn the_first_listed_member_sets_the_side_of_an_open_chain() {
     let reordered = open_cut(999, &[second, first], Slot::Double(1.));
     assert_eq!(open_side_of(&reordered).as_deref(), Some("right"));
     for result in [ordered, reordered] {
-        assert_eq!(side_losses(&result), ["feature.open-profile-side-assumed"]);
+        assert!(side_losses(&result).is_empty());
     }
 }
 
@@ -1486,6 +1487,18 @@ fn the_side_is_stated_along_the_curve_that_the_sketch_states_first() {
 }
 
 #[test]
+fn a_first_listed_member_inside_the_chain_is_an_assumption() {
+    let members = [
+        Member2d::Line([0.01, 0., 0.01, 0.01]),
+        Member2d::Line([0., 0., 0.01, 0.]),
+        Member2d::Line([0.01, 0.01, 0.02, 0.01]),
+    ];
+    let result = open_cut(200, &members, Slot::Double(1.));
+    assert_eq!(open_side_of(&result).as_deref(), Some("right"));
+    assert_eq!(side_losses(&result), ["feature.open-profile-side-assumed"]);
+}
+
+#[test]
 fn object_identifiers_do_not_change_the_removed_side_of_an_open_chain() {
     // Two lines from (0, 0) to (0.01, 0) and on to (0.01, 0.01). The second
     // line is listed first and is joined at its start, so the walk ends at
@@ -1499,7 +1512,7 @@ fn object_identifiers_do_not_change_the_removed_side_of_an_open_chain() {
         for (value, side) in [(1., "right"), (2., "left")] {
             let result = open_cut(200, &members, Slot::Double(value));
             assert_eq!(open_side_of(&result).as_deref(), Some(side));
-            assert_eq!(side_losses(&result), ["feature.open-profile-side-assumed"]);
+            assert!(side_losses(&result).is_empty());
         }
     }
 }
@@ -1557,7 +1570,7 @@ fn a_curve_in_an_open_chain_follows_its_stored_travel() {
     ] {
         let result = open_cut(200, &members, Slot::Double(1.));
         assert_eq!(open_side_of(&result).as_deref(), Some(side));
-        assert_eq!(side_losses(&result), ["feature.open-profile-side-assumed"]);
+        assert!(side_losses(&result).is_empty());
     }
     let unclamped = Member2d::Spline(&RISE, &UNCLAMPED);
     let result = open_cut(200, &[line, unclamped], Slot::Double(1.));
@@ -1566,17 +1579,51 @@ fn a_curve_in_an_open_chain_follows_its_stored_travel() {
 }
 
 #[test]
-fn several_open_chains_state_one_side_as_an_assumption() {
+fn several_open_chains_of_one_cutout_profile_select_the_stored_side() {
     let chains = [
         Member2d::Line([0., 0., 0.01, 0.]),
         Member2d::Line([0., 0.02, 0.01, 0.02]),
     ];
-    let result = open_cut(200, &chains, Slot::Double(1.));
-    assert_eq!(open_side_of(&result).as_deref(), Some("left"));
-    assert_eq!(
-        side_losses(&result),
-        ["feature.open-profile-side-assumed"; 2]
-    );
+    for (value, side) in [(1., "left"), (2., "right")] {
+        let result = open_cut(200, &chains, Slot::Double(value));
+        assert_eq!(open_side_of(&result).as_deref(), Some(side));
+        assert!(side_losses(&result).is_empty());
+    }
+}
+
+#[test]
+fn several_open_profiles_of_a_cutout_select_their_left_for_both_values() {
+    let same = |x| Member2d::Line([x, 0., x, 0.01]);
+    let opposite = |x: f64| {
+        if x > 0. {
+            Member2d::Line([x, 0.01, x, 0.])
+        } else {
+            Member2d::Line([x, 0., x, 0.01])
+        }
+    };
+    let members: [fn(f64) -> Member2d; 2] = [same, opposite];
+    for member in members {
+        for (function, value, side, losses) in [
+            (CUTOUT, 1., "left", 0),
+            (CUTOUT, 2., "left", 0),
+            (EXTRUDE, 1., "left", 1),
+            (EXTRUDE, 2., "right", 1),
+        ] {
+            let result = decode(crate::test_support::multi_profile_document_of(
+                function,
+                2,
+                false,
+                None,
+                [Slot::Double(value), Slot::Dim(0.007)],
+                member,
+            ));
+            assert_eq!(open_side_of(&result).as_deref(), Some(side));
+            assert_eq!(
+                side_losses(&result),
+                vec!["feature.open-profile-side-assumed"; losses]
+            );
+        }
+    }
 }
 
 fn side_losses(result: &DecodeResult) -> Vec<String> {
@@ -1753,10 +1800,14 @@ fn an_open_revolved_profile_states_its_side_and_stays_open() {
         for (value, side) in [(1.0, "left"), (2.0, "right")] {
             let result = open_revolution(function, &bar(), Slot::Double(value));
             assert_eq!(revolve_side(&result).as_deref(), Some(side));
-            assert_eq!(side_losses(&result), ["feature.open-profile-side-assumed"]);
+            assert!(side_losses(&result).is_empty());
             assert_eq!(result.ir().design.sketch_entities.len(), 1);
             assert!(design_errors(&result).is_empty());
         }
+        let mut two = bar();
+        two.push(Member2d::Line([0.02, 0.0, 0.02, 0.01]));
+        let several = open_revolution(function, &two, Slot::Double(1.0));
+        assert_eq!(side_losses(&several), ["feature.open-profile-side-assumed"]);
         let missing = open_revolution(function, &bar(), Slot::Empty);
         assert_eq!(revolve_side(&missing), None);
         assert_eq!(side_losses(&missing), ["feature.open-profile-side-unread"]);
