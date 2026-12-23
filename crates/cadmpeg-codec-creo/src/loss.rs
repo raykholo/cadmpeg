@@ -99,6 +99,8 @@ pub(crate) enum CreoLossCode {
     BrepCompactFrameBoundaryUnresolved,
     /// A saved section spline cannot form a NURBS curve.
     SectionSplineUnresolved,
+    /// An `ActEntity` datum point or datum curve record does not match the read layout.
+    DatumRecordUnresolved,
     /// A named surface-prototype field's bounded scalar body states no slots
     /// and is retained opaque.
     SurfacePrototypeFieldRetained,
@@ -252,8 +254,15 @@ pub(crate) enum CreoLossCode {
     FeatureHoleDirectionAssumed,
     /// A sweep path is the sketch that its curve reference names.
     FeatureSweepPathInferred,
+    /// A section owner is inferred from a sketch plane datum: one of several
+    /// stored copies of one section is taken as the section of a feature, or a
+    /// section takes the owner of its datum against its record.
+    FeatureSectionOwnerInferred,
     /// Shell wall direction follows linked planar surface offsets.
     FeatureShellDirectionInferred,
+    /// A section row or point is stated as construction from what meets it, not
+    /// from a stored construction class.
+    FeatureSectionConstructionInferred,
     /// A sweep profile circle is the only source of the sweep table that the
     /// section holds.
     FeatureSweepProfileInferred,
@@ -391,6 +400,7 @@ impl CreoLossCode {
                 "geometry.brep-compact-frame-boundary-unresolved"
             }
             Self::SectionSplineUnresolved => "geometry.section-spline-unresolved",
+            Self::DatumRecordUnresolved => "geometry.datum-record-unresolved",
             Self::SurfacePrototypeFieldRetained => "geometry.surface-prototype-field-retained",
             Self::SweepEnvelopeReplayUnresolved => "geometry.sweep-envelope-replay-unresolved",
             Self::PcurveSampleCoordinatesDropped => "geometry.pcurve-sample-coordinates-dropped",
@@ -486,7 +496,9 @@ impl CreoLossCode {
             Self::FeatureChamferDistanceAssumed => "feature.chamfer-distance-assumed",
             Self::FeatureHoleDirectionAssumed => "feature.hole-direction-assumed",
             Self::FeatureSweepPathInferred => "feature.sweep-path-inferred",
+            Self::FeatureSectionOwnerInferred => "feature.section-owner-inferred",
             Self::FeatureShellDirectionInferred => "feature.shell-direction-inferred",
+            Self::FeatureSectionConstructionInferred => "feature.section-construction-inferred",
             Self::FeatureSweepProfileInferred => "feature.sweep-profile-inferred",
             Self::FeatureShellRemovedFaceAssumed => "feature.shell-removed-face-assumed",
             Self::FeatureBlendEdgeInferred => "feature.blend-edge-inferred",
@@ -596,6 +608,7 @@ impl CreoLossCode {
             | Self::PmiAngularUnitAssumed
             | Self::PmiDimensionLimitFormAssumed
             | Self::SectionSplineUnresolved
+            | Self::DatumRecordUnresolved
             | Self::CompressedSectionUnexpanded
             | Self::PhysicalGeometryOwnerUnresolved
             | Self::SurfaceRowRepeated
@@ -652,7 +665,9 @@ impl CreoLossCode {
             | Self::FeatureChamferDistanceAssumed
             | Self::FeatureHoleDirectionAssumed
             | Self::FeatureSweepPathInferred
+            | Self::FeatureSectionOwnerInferred
             | Self::FeatureShellDirectionInferred
+            | Self::FeatureSectionConstructionInferred
             | Self::FeatureSweepProfileInferred
             | Self::FeatureShellRemovedFaceAssumed
             | Self::FeatureBlendEdgeInferred
@@ -787,6 +802,7 @@ impl CreoLossCode {
             | Self::VisibGeomCurveAmbiguous
             | Self::SectionSegmentGeometryUnresolved
             | Self::SectionSplineUnresolved
+            | Self::DatumRecordUnresolved
             | Self::SurfacePrototypeFieldRetained
             | Self::SweepEnvelopeReplayUnresolved
             | Self::PcurveSampleCoordinatesDropped
@@ -820,7 +836,9 @@ impl CreoLossCode {
             | Self::FeatureChamferDistanceAssumed
             | Self::FeatureHoleDirectionAssumed
             | Self::FeatureSweepPathInferred
+            | Self::FeatureSectionOwnerInferred
             | Self::FeatureShellDirectionInferred
+            | Self::FeatureSectionConstructionInferred
             | Self::FeatureSweepProfileInferred
             | Self::FeatureShellRemovedFaceAssumed
             | Self::FeatureBlendEdgeInferred
@@ -954,6 +972,7 @@ mod tests {
                 "geometry.brep-compact-frame-component-unresolved",
                 "geometry.brep-compact-frame-boundary-unresolved",
                 "geometry.section-spline-unresolved",
+                "geometry.datum-record-unresolved",
                 "geometry.surface-prototype-field-retained",
                 "geometry.plane-compact-frame-unresolved",
                 "geometry.plane-angular-frame-unresolved",
@@ -1035,7 +1054,9 @@ mod tests {
                 "feature.chamfer-distance-assumed",
                 "feature.hole-direction-assumed",
                 "feature.sweep-path-inferred",
+                "feature.section-owner-inferred",
                 "feature.shell-direction-inferred",
+                "feature.section-construction-inferred",
                 "feature.sweep-profile-inferred",
                 "feature.shell-removed-face-assumed",
                 "feature.blend-edge-inferred",

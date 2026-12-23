@@ -237,6 +237,7 @@ pub(crate) fn segment_table(segments: Vec<FeatureSegment>) -> FeatureSegmentTabl
     FeatureSegmentTable {
         declared_count: u32::try_from(segments.len()).expect("segment count"),
         has_elided_prototype: false,
+        positional: false,
         entity_ref: None,
         rows: segments.into_iter().map(SegmentRow::Ordinary).collect(),
         offset: 0,
@@ -249,6 +250,7 @@ pub(crate) fn order_table(rows: Vec<FeatureOrderRow>) -> FeatureOrderTable {
         declared_count: u32::try_from(rows.len()).expect("order row count"),
         has_prototype: false,
         entity_ref: None,
+        first_row: None,
         rows,
         offset: 0,
     }
@@ -495,6 +497,7 @@ pub(crate) fn feature_segment(
         vertical_horizontal: None,
         radius_ref: None,
         radius2_ref: None,
+        construction: false,
         external_id,
         body: Vec::new(),
         offset,
@@ -613,6 +616,7 @@ pub(crate) fn trimmed_line_definition(
         segments: Some(FeatureSegmentTable {
             declared_count: 2,
             has_elided_prototype: false,
+            positional: false,
             entity_ref: None,
             rows: std::iter::once(SegmentRow::Ordinary(segment.clone())).collect(),
             offset: 0,

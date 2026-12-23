@@ -998,6 +998,7 @@ mod tests {
             segments: Some(FeatureSegmentTable {
                 declared_count: 3,
                 has_elided_prototype: false,
+                positional: false,
                 entity_ref: None,
                 rows: (vec![FeatureSegment {
                     kind: FeatureSegmentKind::Line([1, 2]),
@@ -1007,6 +1008,7 @@ mod tests {
                     vertical_horizontal: None,
                     radius_ref: None,
                     radius2_ref: None,
+                    construction: false,
                     external_id: 7,
                     body: Vec::new(),
                     offset: 0,
@@ -1269,6 +1271,7 @@ mod tests {
                 *rows = vec![FeatureCircleSegment {
                     center_id: 3,
                     radius_ref: 0,
+                    construction: false,
                     external_id: 9,
                     offset: 2,
                 }];

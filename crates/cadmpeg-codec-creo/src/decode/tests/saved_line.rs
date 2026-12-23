@@ -50,6 +50,7 @@ fn saved_line_joins_through_order_table() {
         vertical_horizontal: None,
         radius_ref: None,
         radius2_ref: None,
+        construction: false,
         external_id: 42,
         body: Vec::new(),
         offset: 40,
@@ -278,6 +279,7 @@ fn saved_line_joins_through_order_table() {
     constrained.segments = Some(crate::feature::definitions::FeatureSegmentTable {
         declared_count: 0,
         has_elided_prototype: false,
+        positional: false,
         entity_ref: None,
         rows: crate::feature::segment_rows::SegmentRows::default(),
         offset: 0,
@@ -1204,6 +1206,7 @@ fn saved_circle_defines_full_section_geometry_with_incomplete_segment_table() {
     let circle = crate::feature::definitions::FeatureCircleSegment {
         center_id: 11,
         radius_ref: 12,
+        construction: false,
         external_id: 13,
         offset: 20,
     };
@@ -1232,6 +1235,7 @@ fn saved_circle_defines_full_section_geometry_with_incomplete_segment_table() {
         segments: Some(crate::feature::definitions::FeatureSegmentTable {
             declared_count: 2,
             has_elided_prototype: false,
+            positional: false,
             entity_ref: None,
             rows: (vec![circle.clone()])
                 .into_iter()
@@ -1401,6 +1405,7 @@ fn placed_extrusion_line_defines_plane() {
         vertical_horizontal: None,
         radius_ref: None,
         radius2_ref: None,
+        construction: false,
         external_id: 3,
         body: Vec::new(),
         offset: 9,

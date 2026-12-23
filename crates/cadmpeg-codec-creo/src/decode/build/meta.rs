@@ -756,7 +756,7 @@ pub(super) fn source_meta(
             .definitions
             .iter()
             .filter_map(|definition| definition.order_table.as_ref())
-            .map(|order| order.rows.len())
+            .map(|order| order.stored_rows().count())
             .sum::<usize>(),
     );
     coverage.record(

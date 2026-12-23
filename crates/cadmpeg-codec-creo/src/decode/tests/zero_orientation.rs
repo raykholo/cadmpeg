@@ -91,7 +91,7 @@ fn ordered_face_loops_keep_a_single_unbound_loop() {
 }
 
 #[test]
-fn zero_orientation_arc_runs_clockwise_from_first_endpoint() {
+fn zero_orientation_arc_runs_counterclockwise_from_first_endpoint() {
     let segment = crate::feature::definitions::FeatureSegment {
         kind: crate::feature::definitions::FeatureSegmentKind::Arc([1, 2]),
         directions: [None; 3],
@@ -100,11 +100,12 @@ fn zero_orientation_arc_runs_clockwise_from_first_endpoint() {
         vertical_horizontal: None,
         radius_ref: Some(4),
         radius2_ref: None,
+        construction: false,
         external_id: 12,
         body: Vec::new(),
         offset: 40,
     };
-    let points = BTreeMap::from([(1, [0.0, -2.0]), (2, [0.0, 2.0]), (3, [0.0, 0.0])]);
+    let points = BTreeMap::from([(1, [0.0, 2.0]), (2, [0.0, -2.0]), (3, [0.0, 0.0])]);
     let Some(SectionGeometry::Arc {
         center,
         radius,
@@ -225,6 +226,7 @@ fn profile_chain_follows_trim_vertex_incidence() {
     incomplete_trim_graph.segments = Some(crate::feature::definitions::FeatureSegmentTable {
         declared_count: 4,
         has_elided_prototype: false,
+        positional: false,
         entity_ref: None,
         rows: ([(10, [1, 2]), (11, [2, 3]), (12, [3, 4]), (13, [4, 1])]
             .into_iter()
@@ -237,6 +239,7 @@ fn profile_chain_follows_trim_vertex_incidence() {
                     vertical_horizontal: None,
                     radius_ref: None,
                     radius2_ref: None,
+                    construction: false,
                     external_id,
                     body: Vec::new(),
                     offset: usize::try_from(external_id).expect("fixture index fits usize"),
@@ -290,6 +293,7 @@ fn profile_chain_follows_trim_vertex_incidence() {
     arcs.segments = Some(crate::feature::definitions::FeatureSegmentTable {
         declared_count: 2,
         has_elided_prototype: false,
+        positional: false,
         entity_ref: None,
         rows: ([10, 11]
             .into_iter()
@@ -301,6 +305,7 @@ fn profile_chain_follows_trim_vertex_incidence() {
                 vertical_horizontal: None,
                 radius_ref: None,
                 radius2_ref: None,
+                construction: false,
                 external_id,
                 body: Vec::new(),
                 offset: usize::try_from(external_id).expect("fixture index fits usize"),
@@ -321,13 +326,14 @@ fn profile_chain_follows_trim_vertex_incidence() {
     })
     .expect("compute the resolved profile chains");
     assert_eq!(arc_profile.len(), 1);
-    assert!(arc_profile[0].iter().all(|entity| entity.reversed));
+    assert!(arc_profile[0].iter().all(|entity| !entity.reversed));
 
     let mut segment_graph = definition;
     segment_graph.trim_entities = None;
     segment_graph.segments = Some(crate::feature::definitions::FeatureSegmentTable {
         declared_count: 5,
         has_elided_prototype: false,
+        positional: false,
         entity_ref: None,
         rows: ([
             (10, [1, 2]),
@@ -346,6 +352,7 @@ fn profile_chain_follows_trim_vertex_incidence() {
                 vertical_horizontal: None,
                 radius_ref: None,
                 radius2_ref: None,
+                construction: false,
                 external_id,
                 body: Vec::new(),
                 offset: usize::try_from(external_id).expect("fixture index fits usize"),
@@ -441,6 +448,7 @@ fn revolution_axis_uses_the_unique_complete_section_centerline() {
                     vertical_horizontal: Some(0),
                     radius_ref: None,
                     radius2_ref: None,
+                    construction: false,
                     external_id: 1,
                     body: Vec::new(),
                     offset: 2,
@@ -757,6 +765,7 @@ fn named_revolve_transfers_profile_axis() {
                 vertical_horizontal: None,
                 radius_ref: None,
                 radius2_ref: None,
+                construction: false,
                 external_id: 1,
                 body: Vec::new(),
                 offset: 0,
@@ -1043,6 +1052,7 @@ fn saved_spline_collocation_interpolates_points_and_endpoint_derivatives() {
         segments: Some(crate::feature::definitions::FeatureSegmentTable {
             declared_count: 1,
             has_elided_prototype: false,
+            positional: false,
             entity_ref: None,
             rows: (vec![crate::feature::definitions::FeatureOpaqueSegment {
                 kind: 25,
@@ -1053,6 +1063,7 @@ fn saved_spline_collocation_interpolates_points_and_endpoint_derivatives() {
                 vertical_horizontal: None,
                 radius_ref: None,
                 radius2_ref: None,
+                construction: false,
                 external_id: 42,
                 body: Vec::new(),
                 offset: 20,

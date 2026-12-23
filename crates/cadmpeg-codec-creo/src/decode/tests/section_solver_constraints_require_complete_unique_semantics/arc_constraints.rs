@@ -118,6 +118,7 @@ fn section_solver_projected_arc_and_mixed_constraints() {
         *rows = vec![crate::feature::definitions::FeatureCircleSegment {
             center_id: 8,
             radius_ref: 101,
+            construction: false,
             external_id: 21,
             offset: 95,
         }];
@@ -682,7 +683,7 @@ fn section_solver_projected_arc_and_mixed_constraints() {
         .0
         .kind,
         SectionRelationKind::TangentLoci {
-            first: SectionLocus::End(
+            first: SectionLocus::Start(
                 SketchEntityId::mint("creo:featdefs:sketch_entity#917:13".to_string())
                     .expect("valid test fixture")
             ),
@@ -714,7 +715,7 @@ fn section_solver_projected_arc_and_mixed_constraints() {
                 SketchEntityId::mint("creo:featdefs:sketch_entity#917:12".to_string())
                     .expect("valid test fixture")
             ),
-            second: SectionLocus::End(
+            second: SectionLocus::Start(
                 SketchEntityId::mint("creo:featdefs:sketch_entity#917:13".to_string())
                     .expect("valid test fixture")
             ),

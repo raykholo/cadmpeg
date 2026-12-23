@@ -117,6 +117,7 @@ pub(super) fn operation(
         Operation::DatumPlane(frame) => datums::plane(frame.as_ref(), options),
         Operation::CoordinateSystem(frame) => datums::frame(frame.as_ref(), options),
         Operation::StoredGeometry => native("stored_geometry", options)?,
+        Operation::DatumPoints(points) => datums::points(points, options),
         Operation::Extrude(extrude) => swept::extrude(extrude, &record.id, stated, options),
         Operation::Revolve(revolve) => swept::revolve(revolve, &record.id, stated, options),
         Operation::Sweep(sweep) => swept::sweep(sweep, &record.id, stated, options),

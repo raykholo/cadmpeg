@@ -672,6 +672,9 @@ pub(crate) struct TopologyScan {
 
 /// Feature rows, definitions, operations, and the implicit entity graph.
 pub(crate) struct FeatureScan {
+    /// Owners whose section is chosen among several copies by the internal
+    /// sketch datum.
+    pub(crate) datum_chosen_section_owners: Vec<u32>,
     /// Feature IDs that own decoded geometry rows.
     pub(crate) ids: Vec<u32>,
     /// Byte-bounded `AllFeatur` rows for known geometry-owning features.
@@ -703,6 +706,9 @@ pub(crate) struct FeatureScan {
     pub(crate) revolution_extents: Vec<FeatureRevolutionExtent>,
     /// Byte-bounded `FeatDefs` records and definition-space parameter frames.
     pub(crate) definitions: Vec<FeatureDefinition>,
+    /// Owners that a `FeatDefs` record states and the datum tables contradict.
+    /// Their sections have the owner of the sketch plane datum instead.
+    pub(crate) released_section_owners: Vec<u32>,
     /// Section-to-model frames resolved from perpendicular active datums.
     pub(crate) section_transforms: Vec<FeatureSectionTransform>,
     /// Every stored feature-operation state from `MdlStatus` and `DEPDB_DATA`, in byte order.
@@ -2406,13 +2412,21 @@ fn feature_entity_tables(
 }
 
 fn feature_rows(sections: &[ScannedSection<'_>], feature_ids: &BTreeSet<u32>) -> Vec<FeatureRow> {
+    rows_of_streams(sections, feature_ids, feature::rows::rows)
+}
+
+fn rows_of_streams(
+    sections: &[ScannedSection<'_>],
+    feature_ids: &BTreeSet<u32>,
+    decode: impl Fn(&[u8], &BTreeSet<u32>, usize) -> Vec<FeatureRow>,
+) -> Vec<FeatureRow> {
     let mut rows = Vec::new();
     for section in sections
         .iter()
         .filter(|section| section.section.name() == "AllFeatur")
     {
         let section_bytes = section.region;
-        let decoded = feature::rows::rows(section_bytes, feature_ids, section.section.offset());
+        let decoded = decode(section_bytes, feature_ids, section.section.offset());
         rows.extend(decoded);
     }
     rows.as_mut_slice().sort_by_key(|left| left.offset);
@@ -2477,7 +2491,7 @@ fn offset_feature_definition(definition: &mut FeatureDefinition, section_offset:
     }
     if let Some(order) = &mut definition.order_table {
         order.offset += section_offset;
-        for row in &mut order.rows {
+        for row in order.first_row.iter_mut().chain(&mut order.rows) {
             row.offset += section_offset;
         }
     }
@@ -2633,11 +2647,22 @@ fn claimed_definition_owners(definitions: &[FeatureDefinition]) -> BTreeSet<u32>
 }
 
 fn feature_geometry_tables(
+    sections: &[ScannedSection<'_>],
     rows: &[FeatureRow],
     depdb_rows: &[FeatureRow],
 ) -> Result<Vec<FeatureGeometryTable>, CodecError> {
-    let mut tables = feature::rows::geometry_tables(rows)?;
-    let depdb_tables = feature::rows::geometry_tables(depdb_rows)?;
+    let mut declarations = Vec::new();
+    for section in sections
+        .iter()
+        .filter(|section| section.section.name() == "AllFeatur")
+    {
+        declarations.extend(feature::rows::datum_table_declarations(
+            section.region,
+            section.section.offset(),
+        )?);
+    }
+    let mut tables = feature::rows::geometry_tables(rows, &declarations)?;
+    let depdb_tables = feature::rows::geometry_tables(depdb_rows, &[])?;
     tables.extend(depdb_tables);
     tables.as_mut_slice().sort_by_key(|left| left.offset);
     Ok(tables)
@@ -2666,14 +2691,20 @@ fn section_owner_ranges(
             .filter(|section| section.section.name() == "DEPDB_DATA")
             .map(|section| (section.section.offset(), section.section.end())),
     );
-    for row in feature_rows {
-        let end = row
-            .body_offset
-            .checked_add(row.body.len())
-            .ok_or_else(|| CodecError::malformed("feature owner range end exceeds usize"))?;
-        ranges.push((row.body_offset, end));
-    }
+    ranges.extend(feature_row_ranges(feature_rows)?);
     Ok(ranges)
+}
+
+fn feature_row_ranges(rows: &[FeatureRow]) -> Result<Vec<(usize, usize)>, CodecError> {
+    rows.iter()
+        .map(|row| {
+            let end = row
+                .body_offset
+                .checked_add(row.body.len())
+                .ok_or_else(|| CodecError::malformed("feature owner range end exceeds usize"))?;
+            Ok((row.body_offset, end))
+        })
+        .collect()
 }
 
 fn feature_reference_names(sections: &[ScannedSection<'_>]) -> Vec<FeatureReferenceName> {
@@ -3302,6 +3333,11 @@ pub(crate) fn scan_bytes<'a>(
                     .map(|reference| reference.feature_id),
             ),
     );
+    let unlisted_feature_rows = rows_of_streams(
+        sections,
+        &candidate_feature_ids,
+        feature::rows::unlisted_rows,
+    );
     let mut feature_rows = feature_rows(sections, &candidate_feature_ids);
     // A row that states no model feature can hold the labelled prototype or the
     // edge count that a later row inherits.
@@ -3322,7 +3358,8 @@ pub(crate) fn scan_bytes<'a>(
     let feature_choices = feature::rows::choices(&feature_rows)?;
     let feature_choice_fields = feature::rows::choice_fields(&feature_choices)?;
     let depdb_recipe_rows = depdb_recipe_rows(sections)?;
-    let feature_geometry_tables = feature_geometry_tables(&feature_rows, &depdb_recipe_rows)?;
+    let feature_geometry_tables =
+        feature_geometry_tables(sections, &feature_rows, &depdb_recipe_rows)?;
     let feature_loop_history_entries =
         feature::rows::loop_history_entries(&feature_rows, &feature_geometry_tables)?;
     let feature_entity_tables = feature_entity_tables(sections, &feature_ids, &surface_rows)?;
@@ -3342,6 +3379,14 @@ pub(crate) fn scan_bytes<'a>(
         |_| true,
     )?;
     let (feature_definitions, raw_replay_definitions) = feature_definitions_and_replays(sections)?;
+    let (feature_definitions, released_section_owners) =
+        feature::definitions::release_contradicted_label_owners(
+            feature_definitions,
+            &raw_replay_definitions,
+            &feature_geometry_tables,
+            &feature_entity_tables,
+            &feature_rows,
+        );
     let feature_definitions =
         feature::definitions::bind_definition_owners(feature_definitions, &feature_geometry_tables);
     let mut feature_definitions = feature::definitions::bind_trimmed_definition_owners(
@@ -3352,10 +3397,19 @@ pub(crate) fn scan_bytes<'a>(
         &mut feature_definitions,
         feature_row_definitions(&feature_rows)?,
     );
+    append_feature_definitions(
+        &mut feature_definitions,
+        feature_row_definitions(&unlisted_feature_rows)?,
+    );
     feature_definitions
         .as_mut_slice()
         .sort_by_key(|left| left.offset);
     let claimed_definition_owners = claimed_definition_owners(&feature_definitions);
+    let datum_chosen_section_owners = feature::definitions::owners_chosen_by_sketch_datum(
+        &raw_replay_definitions,
+        &feature_entity_tables,
+        &claimed_definition_owners,
+    );
     let replay_definitions = feature::definitions::bind_replay_definition_owners(
         raw_replay_definitions,
         &feature_entity_tables,
@@ -3367,7 +3421,8 @@ pub(crate) fn scan_bytes<'a>(
     feature_definitions
         .as_mut_slice()
         .sort_by_key(|left| left.offset);
-    let section_owner_ranges = section_owner_ranges(sections, &feature_rows)?;
+    let mut section_owner_ranges = section_owner_ranges(sections, &feature_rows)?;
+    section_owner_ranges.extend(feature_row_ranges(&unlisted_feature_rows)?);
     let feature_definitions =
         feature::definitions::name_definitions_by_owner(feature::definitions::bind_section_owners(
             feature_definitions,
@@ -3532,6 +3587,7 @@ pub(crate) fn scan_bytes<'a>(
         },
         loop_arrays,
         features: FeatureScan {
+            datum_chosen_section_owners,
             ids: feature_ids,
             rows: feature_rows,
             round_replay_scalars: feature_round_replay_scalars,
@@ -3547,6 +3603,7 @@ pub(crate) fn scan_bytes<'a>(
             loop_restore_directions: feature_loop_restore_directions,
             revolution_extents: feature_revolution_extents,
             definitions: feature_definitions,
+            released_section_owners,
             section_transforms: feature_section_transforms,
             operation_states: feature_operation_states,
             name_records: feature_name_records,

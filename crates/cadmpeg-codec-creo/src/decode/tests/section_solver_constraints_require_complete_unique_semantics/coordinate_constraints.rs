@@ -201,6 +201,7 @@ fn section_solver_same_coordinates_and_point_coincidence_preserve_semantics() {
                 vertical_horizontal: None,
                 radius_ref: None,
                 radius2_ref: None,
+                construction: false,
                 external_id: 17,
                 body: Vec::new(),
                 offset: 45,

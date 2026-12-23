@@ -35,6 +35,7 @@ use cadmpeg_ir::ids::IdentityNamespace;
 use cadmpeg_ir::math::portable::Portable;
 use cadmpeg_ir::math::{Point2, Vector3};
 use cadmpeg_ir::native::native_record_id;
+use cadmpeg_ir::report::loss::LossNote;
 use cadmpeg_ir::scalar::{Angle, Length};
 use cadmpeg_ir::units::{FinitePoint2, UnitVector2, UnitVector3};
 
@@ -250,6 +251,7 @@ pub(super) fn project(
     owners: &Owners<'_>,
     names: &Names,
     ir: &mut CadIr,
+    losses: &mut Vec<LossNote>,
 ) -> Result<(), CodecError> {
     let kinds = ir
         .design
@@ -300,6 +302,7 @@ pub(super) fn project(
                 native_ref: section.native_ref.clone().and_then(native_record_id),
             });
         }
+        losses.extend(points.construction_note(&section.id));
         ctx.charge_entities(
             cadmpeg_core::decode::u64_from_index(points.minted.len()),
             "project Creo v11 sketch point",
@@ -603,7 +606,41 @@ impl Points {
                 points.ends.insert((entity.id.clone(), index), point);
             }
         }
+        // Whether every curve that references a point is construction.
+        let mut classes = BTreeMap::<&SketchEntityId, bool>::new();
+        for curve in &section.curves {
+            for reference in &curve.stored.endpoint_refs {
+                if let Some((point, _)) = records.get(reference) {
+                    *classes.entry(point).or_insert(true) &= curve.stored.construction;
+                }
+            }
+        }
+        for reference in &section.unstated_points {
+            if let Some((point, _)) = records.get(reference) {
+                classes.insert(point, false);
+            }
+        }
+        for (point, entity) in &mut points.minted {
+            entity.construction = (classes.get(point) == Some(&true)).then_some(true);
+        }
         Ok(points)
+    }
+
+    /// The note that names the points stated as construction, which no
+    /// stored class states.
+    fn construction_note(&self, sketch: &SketchId) -> Option<LossNote> {
+        let count = self
+            .minted
+            .values()
+            .filter(|entity| entity.construction == Some(true))
+            .count();
+        (count != 0).then(|| {
+            crate::loss::CreoLossCode::FeatureSectionConstructionInferred.note(format!(
+                "{count} section point(s) of {} are stated as construction because only \
+                 construction curves end at them",
+                sketch.as_str()
+            ))
+        })
     }
 
     fn mint(&mut self, id: SketchEntityId, position: Option<FinitePoint2>) {

@@ -8,6 +8,7 @@ use crate::feature::definitions::definitions;
 use crate::feature::definitions::name_definitions_by_owner;
 use crate::feature::definitions::positional_replay_definitions;
 use crate::feature::definitions::positional_segment_table;
+use crate::feature::definitions::release_contradicted_label_owners;
 use crate::feature::definitions::segment_table;
 use crate::feature::definitions::segment_table_body;
 use crate::feature::definitions::DefinitionIdentity;
@@ -35,6 +36,8 @@ use crate::feature::operations::OperationKind;
 use crate::feature::operations::OperationName;
 use crate::feature::rows::FeatureGeometryTable;
 use crate::feature::rows::FeatureGeometryTableKind;
+use crate::feature::rows::{FeatureRow, FeatureRowBody};
+use crate::feature::schema::SchemaClass;
 use crate::test_support::feature_entity_table;
 use std::collections::BTreeSet;
 
@@ -105,6 +108,7 @@ fn pending_replay(external_ids: &[u32]) -> FeatureDefinition {
             declared_count: u32::try_from(external_ids.len()).expect("fixture value fits u32"),
             has_prototype: false,
             entity_ref: Some(1),
+            first_row: None,
             rows: external_ids
                 .iter()
                 .enumerate()
@@ -336,6 +340,47 @@ fn withholds_saved_section_owner_for_partial_reused_or_duplicate_entity_sets() {
     let duplicate =
         { bind_trimmed_definition_owners(duplicate.into(), &[generated_entity_table(667, &[9])]) };
     assert_eq!(duplicate[0].identity.owner_feature_id(), None);
+}
+
+#[test]
+fn two_copies_of_a_section_bind_the_one_on_the_internal_sketch_datum() {
+    let copy = |plane| {
+        let mut definition = pending_trimmed_definition(&[9, 10]);
+        definition.section_3d = Some(FeatureSection3d {
+            sketch_plane_entity_id: Some(plane),
+            sketch_plane_flip: None,
+            reference_planes: crate::feature::definitions::ReferencePlanes::Named(Vec::new()),
+            reference_plane_datum_geometry_id: None,
+            orientation: FeatureSectionOrientation::default(),
+            dimension_ids: Vec::new(),
+            offset: 0,
+        });
+        definition
+    };
+    let chosen = |planes: [u32; 2]| {
+        crate::feature::definitions::owners_chosen_by_sketch_datum(
+            &planes.map(copy),
+            &[generated_entity_table(42, &[9, 10])],
+            &BTreeSet::new(),
+        )
+    };
+    assert_eq!(chosen([44, 90]), [42]);
+    assert!(chosen([90, 91]).is_empty());
+    assert!(chosen([44, 44]).is_empty());
+    let owners = |planes: [u32; 2]| {
+        bind_replay_definition_owners(
+            planes.map(copy).into(),
+            &[generated_entity_table(42, &[9, 10])],
+            &BTreeSet::new(),
+        )
+        .iter()
+        .map(|definition| definition.identity.owner_feature_id())
+        .collect::<Vec<_>>()
+    };
+
+    assert_eq!(owners([30, 44]), [None, Some(42)]);
+    assert_eq!(owners([30, 31]), [None, None]);
+    assert_eq!(owners([44, 44]), [None, None]);
 }
 
 #[test]
@@ -648,6 +693,27 @@ fn positional_saved_section_replays_its_segment_table() {
 }
 
 #[test]
+fn positional_segment_table_follows_a_leading_table_class() {
+    let table = |leading: u8| {
+        let mut payload = b"\xe3S2D0004\0\xf7".to_vec();
+        payload.push(leading);
+        payload.extend_from_slice(b"\xf8\x02\xf7\x01\xfb\xe2\xf2\xf7\x01\xe2");
+        payload.extend_from_slice(&[2, 0, 0, 0, 7, 8, 0xf6, 0, 0, 0xf6, 0xf6, 42, 0xe2]);
+        positional_segment_table(&payload, 0, payload.len())
+    };
+
+    assert_eq!(
+        table(1)
+            .expect("segment table admitted")
+            .rows
+            .ordinary()
+            .count(),
+        1
+    );
+    assert!(table(2).is_none());
+}
+
+#[test]
 fn positional_segment_table_stops_at_the_next_s2d_record() {
     let mut payload = b"\xe3S2D0004\0\xf8\x03\xf7\x01\xfb\xe2\xf2\xf7\x01\xe2".to_vec();
     payload.extend_from_slice(&[2, 0, 0, 0, 7, 8, 0xf6, 0, 0, 0xf6, 0xf6, 42, 0xe2, 0xe3]);
@@ -830,6 +896,7 @@ fn segment_tables_type_complete_circle_rows() {
         vec![FeatureCircleSegment {
             center_id: 2,
             radius_ref: 1,
+            construction: false,
             external_id: 22,
             offset: 10,
         }]
@@ -979,6 +1046,58 @@ fn segment_rows_expand_compact_slots_and_accept_the_c1_type_wrapper() {
 }
 
 #[test]
+fn segment_rows_state_the_stored_construction_class() {
+    for (named_wrapper, named_class) in [(&b""[..], false), (&b"\xc0\x80"[..], true)] {
+        let mut payload = b"segtab_ptr\0\xf8\x04\xf7\x01\xfb\xe2type\0".to_vec();
+        payload.extend_from_slice(named_wrapper);
+        payload.extend_from_slice(
+            b"\x02dir\0\xf8\x03\x00\xe5\xe4pointid\0\xf8\x02\x01\x02cntrid\0\xf6\
+              arcorient\0\x00verhor\0\x00radius\0\xf6radius2\0\xf6ext_id\0\x01\
+              \xf2\xf7\x01\xe2",
+        );
+        for (wrapper, external_id) in [(&[][..], 2), (&[0xc0, 0x80], 3), (&[0xc1, 0x00], 4)] {
+            payload.extend_from_slice(wrapper);
+            payload.extend_from_slice(&[2, 0xe5, 0xe4, 9, 11, 0xf6, 0, 0, 0xf6, 0xf6]);
+            payload.extend_from_slice(&[external_id, 0xe2]);
+        }
+
+        let segments = segment_table(&payload, 0, payload.len()).expect("segment table");
+
+        let classes = segments
+            .rows
+            .ordinary()
+            .map(|row| (row.external_id, row.construction))
+            .collect::<Vec<_>>();
+        assert_eq!(
+            classes,
+            [(1, named_class), (2, false), (3, true), (4, true)]
+        );
+    }
+}
+
+#[test]
+fn circle_rows_state_the_stored_construction_class() {
+    let mut payload = b"segtab_ptr\0\xf8\x03\xf7\x01\xfb\xe2type\0\x02dir\0\xf8\x03\x00\xe5\xe4\
+        pointid\0\xf8\x02\x01\x02cntrid\0\xf6arcorient\0\x00verhor\0\x00radius\0\xf6\
+        radius2\0\xf6ext_id\0\x01\xf2\xf7\x01\xe2"
+        .to_vec();
+    for (wrapper, external_id) in [(&[0xc0, 0x80][..], 2), (&[][..], 3)] {
+        payload.extend_from_slice(wrapper);
+        payload.extend_from_slice(&[0x0a, 0x00, 0xe5, 0xf6, 0xe4, 9, 0, 0, 4, 0xf6]);
+        payload.extend_from_slice(&[external_id, 0xe2]);
+    }
+
+    let segments = segment_table(&payload, 0, payload.len()).expect("segment table");
+
+    let classes = segments
+        .rows
+        .circles()
+        .map(|row| (row.external_id, row.construction))
+        .collect::<Vec<_>>();
+    assert_eq!(classes, [(2, true), (3, false)]);
+}
+
+#[test]
 fn an_owner_names_a_definition_without_an_identifier_only_when_no_other_definition_has_it() {
     let with = |schema_id: Option<u32>, owner_feature_id: Option<u32>| FeatureDefinition {
         identity: DefinitionIdentity::Parsed {
@@ -1029,4 +1148,163 @@ fn an_owner_names_a_definition_without_an_identifier_only_when_no_other_definiti
         ..pending_replay(&[])
     };
     assert_eq!(ids(vec![with(None, Some(247)), bound]), [0, 247]);
+}
+
+#[test]
+fn positional_segment_table_reads_the_row_in_the_prototype_position() {
+    let mut payload = b"\xe3S2D0004\0\xf8\x03\xf7\x01\xfb\xe2\xf7\x02".to_vec();
+    payload.extend_from_slice(&[2, 0, 0, 0, 5, 6, 0xf6, 0, 0, 0xf6, 0xf6, 41, 0xe2]);
+    payload.extend_from_slice(b"\xf2\xf7\x01\xe2");
+    payload.extend_from_slice(&[2, 0, 0, 0, 7, 8, 0xf6, 0, 0, 0xf6, 0xf6, 42, 0xe2, 0xe3]);
+    payload.extend_from_slice(&[2, 0, 0, 0, 8, 9, 0xf6, 0, 0, 0xf6, 0xf6, 43, 0xe2]);
+
+    let segments =
+        { positional_segment_table(&payload, 0, payload.len()) }.expect("segment table admitted");
+
+    assert!(!segments.has_elided_prototype);
+    assert!(segments.is_complete());
+    assert_eq!(
+        segments
+            .rows
+            .ordinary()
+            .map(|row| row.external_id)
+            .collect::<Vec<_>>(),
+        [41, 42, 43]
+    );
+}
+
+/// A positional segment table that declares `count` rows, holds `position` in
+/// its prototype frame and two rows after it.
+fn positional_table_with_position(count: u8, position: &[u8]) -> Vec<u8> {
+    let mut payload = b"\xe3S2D0004\0\xf8".to_vec();
+    payload.push(count);
+    payload.extend_from_slice(b"\xf7\x01\xfb\xe2");
+    payload.extend_from_slice(position);
+    payload.extend_from_slice(b"\xf2\xf7\x01\xe2");
+    payload.extend_from_slice(&[2, 0, 0, 0, 7, 8, 0xf6, 0, 0, 0xf6, 0xf6, 42, 0xe2, 0xe3]);
+    payload.extend_from_slice(&[2, 0, 0, 0, 8, 9, 0xf6, 0, 0, 0xf6, 0xf6, 43, 0xe2]);
+    payload
+}
+
+#[test]
+fn positional_segment_table_is_elided_only_for_an_empty_prototype_frame() {
+    // Three rows are declared and two follow the frame.
+    let empty = positional_table_with_position(3, &[]);
+    let segments =
+        positional_segment_table(&empty, 0, empty.len()).expect("segment table admitted");
+    assert!(segments.has_elided_prototype);
+    assert!(segments.is_complete());
+
+    for position in [
+        // A partial row.
+        &[0xf7, 0x02, 2, 0, 0, 0, 5, 6, 0xf6, 0, 0, 0xf6, 0xf6, 41][..],
+        // Bytes that are not a row.
+        &[0x07][..],
+    ] {
+        let payload = positional_table_with_position(3, position);
+        let segments =
+            positional_segment_table(&payload, 0, payload.len()).expect("segment table admitted");
+
+        assert!(!segments.has_elided_prototype);
+        assert!(!segments.is_complete());
+        assert_eq!(segments.rows.ordinary().count(), 2);
+    }
+}
+
+fn section_on_plane(plane: u32, label_owner: Option<u32>) -> FeatureDefinition {
+    let mut definition = pending_replay(&[]);
+    definition.section_3d = Some(FeatureSection3d {
+        sketch_plane_entity_id: Some(plane),
+        sketch_plane_flip: None,
+        reference_planes: crate::feature::definitions::ReferencePlanes::Named(Vec::new()),
+        reference_plane_datum_geometry_id: None,
+        orientation: FeatureSectionOrientation::default(),
+        dimension_ids: Vec::new(),
+        offset: 1,
+    });
+    if let Some(owner) = label_owner {
+        definition.identity = DefinitionIdentity::Parsed {
+            schema_id: std::num::NonZeroU32::new(owner),
+            owner_feature_id: Some(owner),
+        };
+        definition.body = b"\xe0\x01feat_id\0".to_vec();
+    }
+    definition
+}
+
+fn datum_table(feature_id: u32, datum: u32) -> FeatureGeometryTable {
+    FeatureGeometryTable {
+        feature_id,
+        kind: FeatureGeometryTableKind::DatumIds(Some(vec![datum])),
+        count: 1,
+        entity_class: 87,
+        offset: 2,
+    }
+}
+
+/// A row of feature 10 with this feature form.
+fn formed_row(form: u8) -> FeatureRow {
+    FeatureRow {
+        feature_id: 10,
+        root_schema_class: Some(SchemaClass::Protrusion),
+        stream_offset: 0,
+        body: FeatureRowBody::try_from(vec![0xeb, 0x04, 0xe3, 0xf6, 0x83, 0x95, 0xe1, form])
+            .expect("row header"),
+        body_offset: 0,
+        offset: 0,
+    }
+}
+
+#[test]
+fn a_stated_owner_that_the_datum_tables_contradict_is_read_from_them() {
+    // The record states feature 10. Its section lies on a datum of feature 20,
+    // a section feature, and the datum of feature 10 carries the other section.
+    let tables = [datum_table(10, 11), datum_table(20, 21)];
+    let other = [section_on_plane(11, None)];
+
+    let (released, stated) = release_contradicted_label_owners(
+        vec![section_on_plane(21, Some(10))],
+        &other,
+        &tables,
+        &[generated_entity_table(20, &[1])],
+        &[formed_row(1)],
+    );
+    assert_eq!(stated, [10]);
+    assert_eq!(released[0].identity.owner_feature_id(), None);
+    assert_eq!(released[0].identity.schema_id(), None);
+    let bound = bind_definition_owners(released, &tables);
+    assert_eq!(bound[0].identity.owner_feature_id(), Some(20));
+}
+
+#[test]
+fn a_stated_owner_stays_without_a_contradiction() {
+    let tables = [datum_table(10, 11), datum_table(20, 21)];
+    let other = [section_on_plane(11, None)];
+    let entities = [generated_entity_table(20, &[1])];
+    let owner = |plane: u32,
+                 other: &[FeatureDefinition],
+                 entities: &[FeatureEntityTable],
+                 rows: &[FeatureRow]| {
+        let (kept, released) = release_contradicted_label_owners(
+            vec![section_on_plane(plane, Some(10))],
+            other,
+            &tables,
+            entities,
+            rows,
+        );
+        assert!(released.is_empty());
+        kept[0].identity.owner_feature_id()
+    };
+
+    // The section lies on the datum of the stated feature.
+    assert_eq!(owner(11, &other, &entities, &[]), Some(10));
+    // No other section lies on a datum of the stated feature, so a sketch on
+    // the datum of another feature is possible.
+    assert_eq!(owner(21, &[], &entities, &[]), Some(10));
+    // A datum plane feature has no section of its own.
+    assert_eq!(owner(21, &other, &[], &[]), Some(10));
+    // A trajectory sweep and a blend have two sections.
+    for form in [4, 8] {
+        assert_eq!(owner(21, &other, &entities, &[formed_row(form)]), Some(10));
+    }
 }

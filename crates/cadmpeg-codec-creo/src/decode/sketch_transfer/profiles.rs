@@ -84,7 +84,13 @@ pub(in super::super) fn resolved_profile_chains(
     }
     let mut rows = Vec::new();
     for row in &table.rows {
-        if let Some(id) = trim_segment_id(definition, row) {
+        // A construction segment joins no profile chain.
+        if let Some(id) = trim_segment_id(definition, row).filter(|id| {
+            !definition
+                .segments
+                .as_ref()
+                .is_some_and(|table| table.rows.is_construction(*id))
+        }) {
             rows.push((row, id));
         }
     }
@@ -163,22 +169,12 @@ pub(in super::super) fn resolved_profile_chains(
             let Some((row_reversed, next_vertex)) = traverse_row(row.vertices, vertex) else {
                 break;
             };
-            let arc_orientation_reversed = definition
-                .segments
-                .as_ref()
-                .and_then(|table| table.segment(external_id))
-                .is_some_and(|segment| {
-                    matches!(
-                        segment.kind,
-                        crate::feature::definitions::FeatureSegmentKind::Arc(_)
-                    ) && segment.arc_orientation == Some(0)
-                });
             let Some(entity) = sketch_entity_id(sketch, external_id) else {
                 continue;
             };
             profile.push(SectionUse {
                 entity,
-                reversed: row_reversed ^ arc_orientation_reversed,
+                reversed: row_reversed,
             });
             vertex = next_vertex;
             unused.remove(&index);
@@ -210,7 +206,8 @@ fn resolved_segment_profile_chains(
     };
     let mut rows = Vec::new();
     for segment in table.rows.ordinary().filter(|segment| {
-        emitted.contains(&segment.external_id)
+        !segment.construction
+            && emitted.contains(&segment.external_id)
             && matches!(
                 segment.kind,
                 crate::feature::definitions::FeatureSegmentKind::Line(_)
@@ -274,16 +271,12 @@ fn resolved_segment_profile_chains(
             else {
                 break;
             };
-            let analytic_reversed = matches!(
-                segment.kind,
-                crate::feature::definitions::FeatureSegmentKind::Arc(_)
-            ) && segment.arc_orientation == Some(0);
             let Some(entity) = sketch_entity_id(sketch, segment.external_id) else {
                 continue;
             };
             profile.push(SectionUse {
                 entity,
-                reversed: traversal_reversed ^ analytic_reversed,
+                reversed: traversal_reversed,
             });
             point = next_point;
             unused.remove(&index);
@@ -813,6 +806,7 @@ mod tests {
             vertical_horizontal: None,
             radius_ref: None,
             radius2_ref: None,
+            construction: false,
             external_id,
             body: Vec::new(),
             offset: usize::try_from(external_id).expect("fixture index fits usize"),
@@ -834,6 +828,77 @@ mod tests {
             profiles[0][0].entity.as_str(),
             "creo:featdefs:sketch_entity#917:10"
         );
+    }
+
+    #[test]
+    fn construction_diagonals_join_neither_profile_path() {
+        let mut definition = definition(201, false);
+        let segment =
+            |external_id, ends, construction| crate::feature::definitions::FeatureSegment {
+                kind: crate::feature::definitions::FeatureSegmentKind::Line(ends),
+                directions: [None; 3],
+                center_id: None,
+                arc_orientation: None,
+                vertical_horizontal: None,
+                radius_ref: None,
+                radius2_ref: None,
+                construction,
+                external_id,
+                body: Vec::new(),
+                offset: usize::try_from(external_id).expect("fixture index fits usize"),
+            };
+        let segments = [
+            segment(4, [1, 2], false),
+            segment(5, [2, 3], false),
+            segment(6, [3, 4], false),
+            segment(7, [4, 1], false),
+            segment(8, [1, 3], true),
+            segment(9, [2, 4], true),
+        ];
+        let trim_rows = segments
+            .iter()
+            .map(|segment| crate::feature::definitions::FeatureTrimEntity {
+                external_id: segment.external_id,
+                mode: None,
+                vertices: segment.point_ids(),
+                kind: crate::feature::definitions::TrimEntityKind::Line,
+                offset: segment.offset,
+            })
+            .collect::<Vec<_>>();
+        definition.segments = Some(crate::feature::definitions::FeatureSegmentTable {
+            declared_count: 6,
+            has_elided_prototype: false,
+            positional: false,
+            entity_ref: None,
+            rows: segments
+                .into_iter()
+                .map(crate::feature::segment_rows::SegmentRow::Ordinary)
+                .collect(),
+            offset: 0,
+        });
+        let sketch =
+            cadmpeg_ir::design::ids::SketchId::mint("creo:model:sketch#917").expect("sketch ID");
+        let emitted = (4..10).collect::<std::collections::BTreeSet<_>>();
+        let lengths = |definition: &crate::feature::definitions::FeatureDefinition| {
+            crate::decode::with_service_context(|ctx| {
+                resolved_profile_chains(ctx, definition, &sketch, &emitted)
+            })
+            .expect("resolve the profile chains")
+            .iter()
+            .map(Vec::len)
+            .collect::<Vec<_>>()
+        };
+        assert_eq!(lengths(&definition), [4]);
+        definition.trim_entities = Some(crate::feature::definitions::FeatureTrimEntityTable {
+            declared_count: None,
+            entity_ref: None,
+            entry_ref: None,
+            buckets: Vec::new(),
+            solved_external_ids: (4..10).collect(),
+            rows: trim_rows,
+            offset: 0,
+        });
+        assert_eq!(lengths(&definition), [4]);
     }
 
     #[test]
@@ -889,6 +954,7 @@ mod tests {
                 declared_count: u32::try_from(opaque_rows.len() + point_rows.len())
                     .expect("segment count"),
                 has_elided_prototype: false,
+                positional: false,
                 entity_ref: None,
                 rows: (point_rows)
                     .into_iter()
@@ -1125,6 +1191,7 @@ mod tests {
                 crate::feature::definitions::FeatureCircleSegment {
                     center_id: 0,
                     radius_ref: 1,
+                    construction: false,
                     external_id: 22,
                     offset: 22,
                 },

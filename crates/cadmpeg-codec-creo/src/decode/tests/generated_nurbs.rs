@@ -909,6 +909,7 @@ fn section_axis_line_carrier_uses_equal_decoded_ordinates() {
             vertical_horizontal: None,
             radius_ref: None,
             radius2_ref: None,
+            construction: false,
             external_id: 12,
             body: Vec::new(),
             offset: 40,

@@ -75,7 +75,15 @@ pub(super) fn project(
         definition,
         losses,
     )?;
-    sketches::project(ctx, carriers.sections(), &timeline, &owners, &names, ir)?;
+    sketches::project(
+        ctx,
+        carriers.sections(),
+        &timeline,
+        &owners,
+        &names,
+        ir,
+        losses,
+    )?;
     parameters::omit_measured_display(ir);
     project_scope(ctx, ir, definition, &timeline, &owners, &names)?;
     blend_edges::apply(scan, ir, &timeline, &owners, &names, losses);
@@ -168,6 +176,13 @@ pub(super) fn project(
             )),
         );
     }
+    for owner in &scan.features.datum_chosen_section_owners {
+        losses.push(
+            crate::loss::CreoLossCode::FeatureSectionOwnerInferred.note(format!(
+                "Several section copies join one feature; the one on the internal sketch datum is taken as its section: feature {owner}"
+            )),
+        );
+    }
     for record in timeline.iter().filter(
         |record| matches!(&record.operation, Operation::Sweep(sweep) if sweep.path.is_some()),
     ) {
@@ -175,6 +190,13 @@ pub(super) fn project(
             "The sweep path is the sketch that the one curve reference of the feature names; its role is not stored: {}",
             record.id
         )));
+    }
+    for stated in &scan.features.released_section_owners {
+        losses.push(
+            crate::loss::CreoLossCode::FeatureSectionOwnerInferred.note(format!(
+                "The datum tables contradict the owner that a section record states; the section has the owner of its sketch plane datum: stated feature {stated}"
+            )),
+        );
     }
     for record in timeline
         .iter()

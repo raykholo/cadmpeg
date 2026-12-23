@@ -458,3 +458,52 @@ fn a_section_curve_states_its_millimetre_geometry() {
         })
     );
 }
+
+#[test]
+fn a_minted_end_is_construction_only_when_no_real_curve_ends_at_it() {
+    let line = |key, construction, ends| SectionEntity {
+        construction,
+        ..curve(
+            key,
+            SectionGeometry::Native {
+                native_kind: NonBlankString::new("line").expect("kind"),
+            },
+            ends,
+        )
+    };
+    let mut section = section_of(vec![
+        line("axis", true, &[1, 2]),
+        line("diagonal", true, &[2, 3]),
+        line("side", false, &[3, 4]),
+    ]);
+    let classes = |section: &Section| {
+        let points = Points::new(section).expect("points");
+        [1, 2, 3, 4].map(|point| points.minted[&minted(point)].construction)
+    };
+    assert_eq!(classes(&section), [Some(true), Some(true), None, None]);
+    section.unstated_points.insert(format!("{RECORD}:point#2"));
+    assert_eq!(classes(&section), [Some(true), None, None, None]);
+}
+
+#[test]
+fn points_stated_as_construction_from_their_curves_are_charged() {
+    let kind = crate::loss::CreoLossCode::FeatureSectionConstructionInferred.kind();
+    for construction in [false, true] {
+        let section = section_of(vec![SectionEntity {
+            construction,
+            ..curve(
+                "axis",
+                SectionGeometry::Native {
+                    native_kind: NonBlankString::new("line").expect("kind"),
+                },
+                &[1, 2],
+            )
+        }]);
+        let points = Points::new(&section).expect("points");
+        let note = points.construction_note(&section.id);
+        assert_eq!(
+            note.map(|note| note.code),
+            construction.then(|| kind.clone())
+        );
+    }
+}

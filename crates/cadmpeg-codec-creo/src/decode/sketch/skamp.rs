@@ -585,6 +585,7 @@ mod tests {
             segments: Some(crate::feature::definitions::FeatureSegmentTable {
                 declared_count,
                 has_elided_prototype: false,
+                positional: false,
                 entity_ref: None,
                 rows: (rows)
                     .into_iter()
@@ -620,6 +621,7 @@ mod tests {
             vertical_horizontal,
             radius_ref: None,
             radius2_ref: None,
+            construction: false,
             external_id,
             body: Vec::new(),
             offset: usize::try_from(external_id).expect("fixture index fits usize"),
@@ -790,6 +792,7 @@ mod tests {
             vertical_horizontal: None,
             radius_ref: None,
             radius2_ref: None,
+            construction: false,
             external_id,
             body: Vec::new(),
             offset: usize::try_from(external_id).expect("fixture index fits usize"),
@@ -860,6 +863,7 @@ mod tests {
             vertical_horizontal: None,
             radius_ref: None,
             radius2_ref: None,
+            construction: false,
             external_id,
             body: Vec::new(),
             offset: usize::try_from(external_id).expect("fixture index fits usize"),
@@ -1035,6 +1039,7 @@ mod tests {
                 vertical_horizontal,
                 radius_ref: None,
                 radius2_ref: None,
+                construction: false,
                 external_id,
                 body: Vec::new(),
                 offset: usize::try_from(external_id).expect("fixture index fits usize"),
@@ -1179,6 +1184,7 @@ mod tests {
             vertical_horizontal: None,
             radius_ref: None,
             radius2_ref: None,
+            construction: false,
             external_id,
             body: Vec::new(),
             offset: usize::try_from(external_id).expect("fixture index fits usize"),
@@ -1215,6 +1221,7 @@ mod tests {
                 crate::feature::definitions::FeatureCircleSegment {
                     center_id: 1,
                     radius_ref: 2,
+                    construction: false,
                     external_id: 7,
                     offset: 1,
                 },

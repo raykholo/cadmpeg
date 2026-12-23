@@ -5,6 +5,7 @@ use super::super::holes::placement::ExtrusionSpan;
 use super::super::holes::sweep::{extrusion_extent_and_direction, extrusion_span};
 use super::planes::{
     feature_plane_equations, generated_arc_cylinder_extent, generated_cap_plane_extent,
+    section_cap_extent,
 };
 use crate::container::ContainerScan;
 use crate::decode::analytic::equations::PlaneEquation;
@@ -1060,10 +1061,15 @@ pub(in super::super) fn resolved_feature_extrusion_span(
     let Some(feature_id) = feature_id_for_section_transform(definition, transform) else {
         return Ok(None);
     };
-    let mut span = generated_arc_cylinder_extent(scan, ir, source_carriers, definition, transform)
-        .and_then(|(extent, direction)| {
-            derived_blind_extrusion_span(transform, &extent, direction)
-        });
+    let mut span = section_cap_extent(scan, ir, source_carriers, feature_id, transform)?.and_then(
+        |(extent, direction)| derived_blind_extrusion_span(transform, &extent, direction),
+    );
+    if span.is_none() {
+        span = generated_arc_cylinder_extent(scan, ir, source_carriers, definition, transform)
+            .and_then(|(extent, direction)| {
+                derived_blind_extrusion_span(transform, &extent, direction)
+            });
+    }
     if span.is_none() {
         span = feature_plane_equations(scan, ir, source_carriers, feature_id).and_then(|planes| {
             extrusion_span(

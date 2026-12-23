@@ -286,6 +286,7 @@ fn ordered_binding_fixture() -> (
         declared_count: 1,
         has_prototype: false,
         entity_ref: Some(3),
+        first_row: None,
         rows: vec![crate::feature::definitions::FeatureOrderRow {
             external_id: 9,
             internal_id: 1,
@@ -329,6 +330,7 @@ fn profile_segment_ids_match_profile_entities() {
         vertical_horizontal: None,
         radius_ref: None,
         radius2_ref: None,
+        construction: false,
         external_id: 9,
         body: Vec::new(),
         offset: 0,
@@ -502,11 +504,13 @@ fn circle_section_definition(
         segments: Some(crate::feature::definitions::FeatureSegmentTable {
             declared_count,
             has_elided_prototype: false,
+            positional: false,
             entity_ref: None,
             rows: std::iter::once(crate::feature::segment_rows::SegmentRow::Circle(
                 crate::feature::definitions::FeatureCircleSegment {
                     center_id: 0,
                     radius_ref: 0,
+                    construction: false,
                     external_id: 11,
                     offset: 0,
                 },
@@ -541,4 +545,34 @@ fn retained_table_circle_reads_the_complete_owned_section() {
     assert_eq!(admitted(false, Some(7)), None);
     assert_eq!(admitted(true, None), None);
     assert_eq!(admitted(true, Some(8)), None);
+}
+
+#[test]
+fn retained_table_circle_reads_a_source_from_the_first_order_row() {
+    let (table, rows) = retained_circle_fixture();
+    // Only the first declared row of the order table holds the circle.
+    let mut definition = circle_section_definition(Some(7), 1);
+    definition.segments = None;
+    definition.order_table = Some(crate::feature::definitions::FeatureOrderTable {
+        declared_count: 1,
+        has_prototype: false,
+        entity_ref: None,
+        first_row: Some(crate::feature::definitions::FeatureOrderRow {
+            external_id: 11,
+            internal_id: 1,
+            bitmask: 0,
+            offset: 0,
+        }),
+        rows: Vec::new(),
+        offset: 0,
+    });
+    assert_eq!(
+        retained_table_circle_profile_source(
+            true,
+            &definition,
+            std::slice::from_ref(&table),
+            &rows
+        ),
+        Some(11)
+    );
 }
