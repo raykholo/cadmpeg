@@ -321,6 +321,33 @@ fn text_field<'a>(entity: &'a Value, key: &str) -> Mapping<&'a str> {
     text(parameter(entity, key)?, "value")
 }
 
+/// Whether the design text of `entity` states its parameter row `row`. A false
+/// mirror flag leaves the text as it is.
+pub(super) fn text_stated(entity: &Value, row: &Value) -> bool {
+    match row["parameterId"].as_str() {
+        Some(key @ ("text" | "fontName")) => entity
+            .get(key)
+            .is_none_or(|direct| row.get("value") == Some(direct)),
+        Some("mirrorHorizontal" | "mirrorVertical") => row["value"] == Value::Bool(false),
+        _ => false,
+    }
+}
+
+/// Whether the design text of `entity` states all of its controls.
+fn text_controls_stated(entity: &Value) -> bool {
+    let rows = match optional_rows(entity, "parameters") {
+        Ok(rows) => rows.iter().all(|row| text_stated(entity, row)),
+        Err(_) => entity["parameters"].is_null(),
+    };
+    let unmirrored = ["mirrorHorizontal", "mirrorVertical"].iter().all(|key| {
+        entity
+            .get(key)
+            .is_none_or(|value| value == &Value::Bool(false))
+    });
+    let boxes = &entity["controlBoxIds"];
+    rows && unmirrored && (boxes.is_null() || boxes.as_array().is_some_and(Vec::is_empty))
+}
+
 pub(super) fn geometry(entity: &Value) -> Mapping<SolvedGeometry> {
     if entity.get("btType").and_then(Value::as_str) == Some("BTMSketchPoint-158") {
         return Ok(SolvedGeometry::Point {
@@ -366,6 +393,7 @@ pub(super) fn geometry(entity: &Value) -> Mapping<SolvedGeometry> {
             None
         };
         return Ok(SolvedGeometry::Text {
+            controls_stated: text_controls_stated(entity),
             anchor: point(
                 coordinate(entity, "baselineStartX")? * 1000.0,
                 coordinate(entity, "baselineStartY")? * 1000.0,

@@ -14,6 +14,7 @@ use super::{id, query, rows, text, topology, Mapping};
 
 mod closing;
 mod construction;
+mod glyphs;
 mod missing;
 const WORK_LIMIT: usize = 1_000_000;
 const OUTPUT_LIMIT: usize = 20_000;
@@ -702,6 +703,15 @@ pub(super) fn filtered_profile(
         .try_borrow_mut()
         .map_err(|_| "the sketch-region recovery state is already in use")?;
     let Recovery { budget, loops } = &mut *recovery;
+    if let Some(admitted) = self::glyphs::whole_text(sketch.as_str(), stored, &sketches) {
+        admitted?;
+        inputs.sampling_report.borrow_mut().push_coded(
+            sketch.as_str(),
+            crate::loss::OnshapeLossCode::RegionTextOutlinesAssumed,
+            "the filtered sketch-region query lists one id for each outer outline of the text characters; it is read as the whole text, with the outlines of the target font and the loops inside each character as holes",
+        );
+        return Ok(Profile::Sketch(sketch.clone()));
+    }
     let cached = loops
         .entry(sketch.as_str().to_owned())
         .or_insert_with(|| source_loops(sketch.as_str(), &sketches, budget));

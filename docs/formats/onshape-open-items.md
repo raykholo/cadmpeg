@@ -492,3 +492,15 @@ Need: Delete and draw again one curve of a selected region, save, and compare th
 Conflict: A region that Onshape resolves differently gives a different profile.
 
 Note: The decoder takes the one region that borders every other listed curve on its side and has at most one curve that is not listed, and charges `sketch.region-missing-entity-assumed`.
+
+## ONSHAPE-055 — Regions of a sketch text
+
+Question: Which faces does a filtered sketch-region query select on a sketch text, and which outlines does Onshape draw for a stored `fontName`?
+
+Known: `BTMSketchTextEntity-1761` stores the string, the font name, the baseline and the ascent. No glyph curve is stored. A filtered region query of such a sketch stores one deterministic id for each selected face.
+
+Need: Extrude texts that hold characters with counters, separate dots, nested outlines and overlapping characters, and compare the faces of the final bodies with the outlines of the named font.
+
+Conflict: A font that draws an outline inside a counter, such as a dotted zero, gives a face that the filtered query excludes and a whole-text profile includes.
+
+Note: The decoder selects the whole text when the region ids count the outer outlines of its characters (`onshape.md`, sketch-region queries), and charges `sketch.region-text-outlines-assumed`.
