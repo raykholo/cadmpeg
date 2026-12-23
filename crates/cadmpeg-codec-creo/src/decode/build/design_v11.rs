@@ -7,7 +7,7 @@
 //! design records: whether its bodies belong to members minted for them is
 //! under review (interim, errata A1).
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::{BTreeMap, BTreeSet, VecDeque};
 
 use cadmpeg_core::decode::DecodeContext;
 use cadmpeg_core::CodecError;
@@ -53,7 +53,8 @@ pub(super) fn project(
     definition: &ProductDefinitionId,
     losses: &mut Vec<LossNote>,
 ) -> Result<(), CodecError> {
-    let timeline = carriers.features().iter().collect::<Vec<_>>();
+    let timeline = regeneration_order(carriers.features());
+    losses.extend(timeline_order_loss_note(&timeline, carriers.features()));
     if timeline.is_empty() && carriers.sections().is_empty() {
         return Ok(());
     }
@@ -241,9 +242,57 @@ pub(super) fn project(
     Ok(())
 }
 
+/// The note for a timeline that moved a step behind its operands: one for the
+/// timeline, whatever the number of moved steps.
+fn timeline_order_loss_note(
+    timeline: &[&FeatureRecord],
+    features: &[FeatureRecord],
+) -> Option<LossNote> {
+    timeline
+        .iter()
+        .zip(features)
+        .any(|(placed, record)| placed.id != record.id)
+        .then(|| {
+            crate::loss::CreoLossCode::FeatureTimelineOrderInferred.note(
+                "The timeline lists a feature behind the features its operands name, against the order of the records; that order is assumed.",
+            )
+        })
+}
+
+/// The features in timeline order: the order of the records, except that a
+/// feature waits for every feature that its operands name. Features whose
+/// operands form a cycle come last.
+fn regeneration_order(features: &[FeatureRecord]) -> Vec<&FeatureRecord> {
+    let listed = features
+        .iter()
+        .map(|record| &record.id)
+        .collect::<BTreeSet<_>>();
+    let mut placed = BTreeSet::new();
+    let mut held = BTreeMap::<&FeatureId, Vec<&FeatureRecord>>::new();
+    let mut order = Vec::with_capacity(features.len());
+    for record in features {
+        let mut next = VecDeque::from([record]);
+        while let Some(record) = next.pop_front() {
+            let missing = record.operation.producers().into_iter().find(|producer| {
+                **producer != record.id && listed.contains(producer) && !placed.contains(producer)
+            });
+            if let Some(producer) = missing {
+                held.entry(producer).or_default().push(record);
+                continue;
+            }
+            order.push(record);
+            placed.insert(&record.id);
+            next.extend(held.remove(&record.id).into_iter().flatten());
+        }
+    }
+    order.extend(held.into_values().flatten());
+    order
+}
+
 /// Marks what the projection infers: the Boolean of a sweep whose effect the
 /// decoder infers, and the order of a timeline that lists a feature without a
-/// stored operation beside another feature.
+/// stored operation beside another feature, or a feature after one that its
+/// operands name against the order of the records.
 pub(super) fn mark_inferred(
     scan: &ContainerScan,
     carriers: &SourceUnitCarriers,
@@ -283,11 +332,15 @@ pub(super) fn mark_inferred(
         }
         Member::Container(_) => false,
     };
+    let moved = regeneration_order(carriers.features())
+        .iter()
+        .zip(carriers.features())
+        .any(|(placed, record)| placed.id != record.id);
     for container in &ir.design.containers {
         let Container::Ordered { id, members, .. } = container else {
             continue;
         };
-        if members.len() > 1 && !members.iter().all(stored) {
+        if members.len() > 1 && (moved || !members.iter().all(stored)) {
             annotations.field_exactness(id, ORDER, Exactness::Inferred)?;
         }
     }
@@ -514,6 +567,7 @@ fn project_feature(
             FeatureOperation::Patch(value) => Some(&mut value.source_settings),
             FeatureOperation::SheetMetal(value) => Some(&mut value.source_settings),
             FeatureOperation::Curve(value) => Some(&mut value.source_settings),
+            FeatureOperation::Pattern(value) => Some(&mut value.source_settings),
             FeatureOperation::Native {
                 source_settings, ..
             }

@@ -329,6 +329,11 @@ pub(in super::super) fn schema_operation(
     schema_class: Option<SchemaClass>,
     kind: &str,
 ) -> Result<Operation, cadmpeg_core::CodecError> {
+    if let Some(copy) = super::mirror::mirrored_copy(scan, feature_id) {
+        if let Some(operation) = super::mirror::mirror_operation(&copy)? {
+            return Ok(operation);
+        }
+    }
     if numbered_feature_name_has_family(kind, "Fill") {
         return Ok(fill_operation(scan, source_carriers, feature_id));
     }
@@ -877,7 +882,9 @@ pub(in super::super) fn schema_operation(
 /// nonvisible surface namespace, from the complete local system of that row's
 /// prototype, or of the positional chunk that follows the row. Several owned
 /// plane rows, a duplicate row identifier, or a row without one complete local
-/// system state no plane.
+/// system state no plane. The row of a mirrored or patterned copy, and a chunk
+/// that repeats the chunk of an earlier datum row, keep the frame of the source
+/// and state no plane.
 fn nonvisible_datum_plane_frame(
     ctx: &cadmpeg_core::decode::DecodeContext<'_>,
     scan: &ContainerScan,
@@ -888,7 +895,13 @@ fn nonvisible_datum_plane_frame(
     })) else {
         return Ok(None);
     };
-    if crate::surface::unique_surface_row(&scan.surfaces.nonvisible_rows, row.id) != Some(row) {
+    if crate::surface::unique_surface_row(&scan.surfaces.nonvisible_rows, row.id) != Some(row)
+        || scan
+            .features
+            .copy_groups
+            .iter()
+            .any(|group| group.copy_ids.contains(&feature_id))
+    {
         return Ok(None);
     }
     let mut unreported = Vec::new();
@@ -903,9 +916,12 @@ fn nonvisible_datum_plane_frame(
                 .nonvisible_local_systems
                 .iter()
                 .filter(|system| system.surface_id == row.id && system.row_offset == row.offset),
-        )?
-        .frame();
-        Some((system.origin?, system.normal()?, system.u_axis()?))
+        )?;
+        if repeats_an_earlier_datum_frame(scan, system) {
+            return None;
+        }
+        let frame = system.frame();
+        Some((frame.origin?, frame.normal()?, frame.u_axis()?))
     });
     Ok(frame.and_then(|(origin, normal, reference)| {
         PlaneFrame::new(
@@ -914,6 +930,43 @@ fn nonvisible_datum_plane_frame(
             Vector3::from(reference),
         )
     }))
+}
+
+/// The bytes of a positional local system without its `e1` terminator and
+/// without the class reference that the last row of an array puts after it.
+fn frame_bytes(body: &[u8]) -> &[u8] {
+    let terminator = body.iter().rposition(|&byte| byte == 0xe1);
+    let Some(end) = terminator else {
+        return body;
+    };
+    let tail_is_reference = |start: usize| {
+        body.get(start) == Some(&crate::psb::token::ENTITY_REF)
+            && crate::psb::complete_compact_int(body, start + 1)
+                .is_some_and(|(_, next)| next == body.len())
+    };
+    if end + 1 == body.len() || tail_is_reference(end + 1) {
+        body.get(..end).unwrap_or(body)
+    } else {
+        body
+    }
+}
+
+/// Whether an earlier `NovisGeom` row of a datum plane feature stores the same
+/// local-system bytes.
+fn repeats_an_earlier_datum_frame(
+    scan: &ContainerScan,
+    system: &crate::surface::PlaneLocalSystem,
+) -> bool {
+    let classes = FeatureSchemaClasses::new(scan);
+    let own = frame_bytes(&system.body);
+    scan.planes.nonvisible_local_systems.iter().any(|earlier| {
+        earlier.row_offset < system.row_offset
+            && frame_bytes(&earlier.body) == own
+            && scan.surfaces.nonvisible_rows.iter().any(|row| {
+                row.offset == earlier.row_offset
+                    && classes.get(row.feature_id) == Some(SchemaClass::DatumPlane)
+            })
+    })
 }
 
 pub(in super::super) fn datum_plane_operation(datum: &crate::datum::DatumPlane) -> Operation {
