@@ -1374,3 +1374,100 @@ fn arc_bounded_fillet_and_chamfer_picks_bind_side_generator_and_witness() {
         )));
     }
 }
+
+/// A cube whose body and its copies carry the identifiers `labels`.
+fn labelled_bodies(labels: &[u32]) -> HeldState {
+    use cadmpeg_ir::ids::BodyId;
+    let mut state = cube(&FACES);
+    let body = state.records.bodies[0].clone();
+    state.records.bodies.clear();
+    for (index, label) in labels.iter().enumerate() {
+        let mut body = body.clone();
+        body.id = BodyId::mint(format!("synthetic:combine:body#{index}")).unwrap();
+        state.names.insert(
+            EntityRef::Body(body.id.clone()),
+            NameEntry {
+                name: None,
+                native: Some(native(&[*label])),
+            },
+        );
+        state.records.bodies.push(body);
+    }
+    state
+}
+
+/// A combine whose picks store the identifier lists `target` and `tools`.
+fn combine(target: &[u32], tools: &[&[u32]]) -> FeatureOperation {
+    let pick = |values: &[u32]| {
+        json!({
+            "target": {"kind": "native", "value": {}},
+            "native": {"codec": "sldprt", "value": {"kind": "integers", "value": values}}
+        })
+    };
+    let tools = tools.iter().map(|tool| pick(tool)).collect::<Vec<_>>();
+    operation(
+        "combine",
+        json!({
+            "target": {"at": {"kind": "input"},
+                "picks": {"kind": "named", "value": [pick(target)]}},
+            "tools": {"at": {"kind": "input"}, "picks": {"kind": "named", "value": tools}}
+        }),
+    )
+}
+
+/// The indices of the bodies that the target and the tools resolve to.
+fn combined(operation: &FeatureOperation, state: &HeldState) -> Option<Vec<usize>> {
+    use cadmpeg_ir::design::selection::Picks;
+    let (FeatureOperation::Combine(combine), _) = resolved(operation, state)? else {
+        panic!("combine");
+    };
+    let Picks::Named(target) = &combine.target.as_ref()?.picks else {
+        panic!("target");
+    };
+    let Picks::Named(tools) = &combine.tools.picks else {
+        panic!("tools");
+    };
+    target
+        .as_slice()
+        .iter()
+        .chain(tools.as_slice())
+        .map(|pick| {
+            let [EntityRef::Body(id)] = pick.resolved.as_deref()? else {
+                panic!("one body");
+            };
+            state.records.bodies.iter().position(|body| body.id == *id)
+        })
+        .collect()
+}
+
+#[test]
+fn the_operands_of_a_combine_are_the_bodies_that_carry_their_identifiers() {
+    let state = labelled_bodies(&[90, 107, 106, 105]);
+    assert_eq!(
+        combined(&combine(&[107], &[&[106]]), &state),
+        Some(vec![1, 2])
+    );
+    assert_eq!(
+        combined(&combine(&[105], &[&[107], &[106]]), &state),
+        Some(vec![3, 1, 2])
+    );
+}
+
+#[test]
+fn a_combine_with_an_operand_that_names_no_single_body_stays_unresolved() {
+    let state = labelled_bodies(&[107, 106]);
+    let missing_target = combine(&[99], &[&[106]]);
+    assert_eq!(combined(&missing_target, &state), None);
+    let missing_tool = combine(&[107], &[&[106], &[99]]);
+    assert_eq!(combined(&missing_tool, &state), None);
+    let own_tool = combine(&[107], &[&[107]]);
+    assert_eq!(combined(&own_tool, &state), None);
+    let two_candidates = labelled_bodies(&[107, 106, 106]);
+    assert_eq!(combined(&combine(&[107], &[&[106]]), &two_candidates), None);
+}
+
+#[test]
+fn a_combine_operand_that_stores_a_longer_list_stays_unresolved() {
+    let state = labelled_bodies(&[107, 106]);
+    assert_eq!(combined(&combine(&[107, 1], &[&[106]]), &state), None);
+}

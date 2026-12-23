@@ -2625,6 +2625,30 @@ Parsed by:
 | 19 | 28 | `zeros` | `bytes[28]` | little | spec | 28 zero bytes · value `[0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]` |
 | 47 | 16 | `sentinel` | `bytes[16]` | little | spec | sixteen `ff` bytes · value `[255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255]` |
 
+## `combine_tool_tail`
+
+Spec §2 · layout: byte offsets · size: 76 B
+
+The bytes between the identifier list of a combine tool and the next tool pointer or the closing word of the combine.
+
+Parsed by:
+- `crates/cadmpeg-codec-sldprt/src/resolved_features/combine_bodies.rs`
+
+| Offset | Size | Field | Type | Endian | Src | Meaning |
+| -----: | ---: | ----- | ---- | ------ | --- | ------- |
+| 0 | 4 | `word` | `u32` | little | spec | a u32 (i32 `-1`, `0` or an identifier) |
+| 4 | 16 | `zeros` | `bytes[16]` | little | spec | sixteen zero bytes · value `[0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]` |
+| 20 | 4 | `handle` | `u32` | little | spec | a u32 handle word |
+| 24 | 4 | `handle_zero` | `u32` | little | spec | a u32 handle word, u32 `0` · value `0` |
+| 28 | 4 | `none` | `u32` | little | spec | i32 `-1`, a second u32 `0` · value `4294967295` |
+| 32 | 4 | `none_zero` | `u32` | little | spec | a second u32 `0` · value `0` |
+| 36 | 12 | `sentinel` | `bytes[12]` | little | spec | three i32 `-12345` · value `[199, 207, 255, 255, 199, 207, 255, 255, 199, 207, 255, 255]` |
+| 48 | 4 | `run_zero` | `u32` | little | spec | a third u32 `0` · value `0` |
+| 52 | 4 | `version` | `u32` | little | spec | a u32 version |
+| 56 | 12 | `version_zeros` | `bytes[12]` | little | spec | twelve zero bytes · value `[0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]` |
+| 68 | 4 | `identifier` | `u32` | little | spec | a u32 identifier and a closing u32 `0` |
+| 72 | 4 | `close` | `u32` | little | spec | a closing u32 `0` · value `0` |
+
 ## `weldment_feature_own_bytes`
 
 Spec §2.3 · layout: byte offsets · size: 8 B

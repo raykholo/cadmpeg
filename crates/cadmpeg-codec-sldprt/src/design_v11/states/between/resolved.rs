@@ -5,7 +5,7 @@
 //! merged faces is named by each of its lists.
 
 use std::cell::OnceCell;
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeSet, HashMap, HashSet};
 
 use cadmpeg_core::decode::ResourceLimit;
 use cadmpeg_ir::annotations::FieldName;
@@ -13,7 +13,7 @@ use cadmpeg_ir::design::construction::{Construction, ConstructionKind, InputRefe
 use cadmpeg_ir::design::evaluation::HeldState;
 use cadmpeg_ir::design::feature::FeatureOperation;
 use cadmpeg_ir::design::names::NativeNameValue;
-use cadmpeg_ir::design::ops::body::{SplitMode, SplitTool};
+use cadmpeg_ir::design::ops::body::{Combine, SplitMode, SplitTool};
 use cadmpeg_ir::design::ops::dressup::{FilletSet, RoundSide};
 use cadmpeg_ir::design::ops::shared::{Limit, PatternLayout, Span};
 use cadmpeg_ir::design::ops::sheet_metal::SheetMetalKind;
@@ -491,6 +491,65 @@ impl Resolve<'_> {
         Ok(())
     }
 
+    /// Resolves the operand bodies of a combine where each one names a body of
+    /// the state and no two name the same one.
+    fn combine(&mut self, combine: &mut Combine) {
+        let Some(target) = &mut combine.target else {
+            return;
+        };
+        let (Some(targets), Some(tools)) = (
+            self.bodies(&target.picks),
+            self.bodies(&combine.tools.picks),
+        ) else {
+            return;
+        };
+        let distinct = targets
+            .iter()
+            .chain(&tools)
+            .filter_map(|pick| pick.resolved.as_deref())
+            .flatten()
+            .collect::<BTreeSet<_>>();
+        if targets.len() != 1 || distinct.len() != 1 + tools.len() {
+            return;
+        }
+        if let (Ok(targets), Ok(tools)) = (Members::new(targets), Members::new(tools)) {
+            target.picks = Picks::Named(targets);
+            combine.tools.picks = Picks::Named(tools);
+            self.stated = true;
+        }
+    }
+
+    /// The picks with the one body of the state that carries the identifier
+    /// each pick stores.
+    fn bodies<O: MemberOrder>(&self, picks: &Picks<O>) -> Option<Vec<Picked>> {
+        let Picks::Named(members) = picks else {
+            return None;
+        };
+        members
+            .as_slice()
+            .iter()
+            .map(|pick| {
+                if !matches!(pick.target, PickTarget::Native { .. }) {
+                    return None;
+                }
+                let native = pick.native.as_ref()?;
+                if !matches!(&native.value, NativeNameValue::Integers(values) if values.len() == 1)
+                {
+                    return None;
+                }
+                let body = one(self.state.records.bodies.iter().filter(|body| {
+                    self.state
+                        .names
+                        .get(&EntityRef::Body(body.id.clone()))
+                        .is_some_and(|entry| entry.native.as_ref() == Some(native))
+                }))?;
+                let mut pick = pick.clone();
+                pick.resolved = Some(vec![EntityRef::Body(body.id.clone())]);
+                Some(pick)
+            })
+            .collect()
+    }
+
     fn construction<K: ConstructionKind>(
         &mut self,
         at: &str,
@@ -508,6 +567,7 @@ impl Resolve<'_> {
     /// edges.
     fn operation(&mut self, operation: &mut FeatureOperation) -> Result<(), ResourceLimit> {
         match operation {
+            FeatureOperation::Combine(combine) => self.combine(combine),
             FeatureOperation::Extrude(extrude) => {
                 if let Some(Span::Between { start, end }) = &mut extrude.span {
                     for (name, limit) in [("start", start), ("end", end)] {

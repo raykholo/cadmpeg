@@ -368,6 +368,12 @@ pub(crate) enum SldprtLossCode {
     /// a class map and a name stream, so the scale tails it holds stay unread.
     FeatureScaleConfigUnread,
     FeatureArchiveLayoutAssumed,
+    /// A combine holds body references whose target, count or tools do not
+    /// follow each other as one operand list.
+    FeatureCombineBodiesUnread,
+    /// A combine without a Keywords `Operation` attribute takes its operation
+    /// from the closing word of its object.
+    FeatureCombineOperationAssumed,
     /// A fillet or chamfer states edge picks that do not name the sketch
     /// entities generating their faces: a pick that keeps its native
     /// component path, a side face with no unique sketch generator, or a face
@@ -1254,6 +1260,8 @@ impl SldprtLossCode {
             Self::FeatureInputSolidBodyRetained => "feature.input-solid-body-retained",
             Self::FeatureInputSupportFaceRetained => "feature.input-support-face-retained",
             Self::FeatureBoundingBoxBodyListNative => "feature.bounding-box-body-list-native",
+            Self::FeatureCombineBodiesUnread => "feature.combine-bodies-unread",
+            Self::FeatureCombineOperationAssumed => "feature.combine-operation-assumed",
             Self::FeatureArchiveLayoutAssumed => "feature.archive-layout-assumed",
             Self::FeatureScaleBodiesUnread => "feature.scale-bodies-unread",
             Self::FeatureScaleBodiesAssumed => "feature.scale-bodies-assumed",
@@ -1708,6 +1716,8 @@ impl SldprtLossCode {
             | Self::FeatureInputSupportFaceRetained
             | Self::FeatureInputObjectUnbound
             | Self::FeatureBoundingBoxBodyListNative
+            | Self::FeatureCombineBodiesUnread
+            | Self::FeatureCombineOperationAssumed
             | Self::FeatureArchiveLayoutAssumed
             | Self::FeatureScaleBodiesUnread
             | Self::FeatureScaleBodiesAssumed
@@ -2278,6 +2288,8 @@ impl SldprtLossCode {
             | Self::FeatureInputSupportFaceRetained
             | Self::FeatureInputObjectUnbound
             | Self::FeatureBoundingBoxBodyListNative
+            | Self::FeatureCombineBodiesUnread
+            | Self::FeatureCombineOperationAssumed
             | Self::FeatureArchiveLayoutAssumed
             | Self::FeatureScaleBodiesUnread
             | Self::FeatureScaleBodiesAssumed
@@ -2611,6 +2623,8 @@ mod tests {
                 "feature.scale-interval-ambiguous",
                 "feature.scale-config-unread",
                 "feature.archive-layout-assumed",
+                "feature.combine-bodies-unread",
+                "feature.combine-operation-assumed",
                 "feature.blend-edge-generator-unstated",
                 "feature.surface-class-cell-assumed",
                 "feature.sweep-path-retained",

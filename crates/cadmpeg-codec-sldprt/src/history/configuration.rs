@@ -125,6 +125,10 @@ pub(crate) fn enrich_history_semantic(
         )));
     }
     losses.extend(
+        crate::resolved_features::combine_bodies::CombineRoster::read(histories, lanes)
+            .losses(histories),
+    );
+    losses.extend(
         crate::resolved_features::axes::enrich_history_revolution_inputs(
             histories,
             lanes,

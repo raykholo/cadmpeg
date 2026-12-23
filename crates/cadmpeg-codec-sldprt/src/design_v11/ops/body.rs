@@ -29,8 +29,30 @@ use crate::carchive::reader::ScaleCenter;
 use crate::classification::{classify, FeatureClass};
 use crate::history::project::modify::body_retention_mode;
 use crate::records::{self, BodyRetention, FeatureInputBodySelection};
+use crate::resolved_features::combine_bodies::{CombineBodies, CombineBody};
 
 impl Reader<'_> {
+    /// The operand bodies `bodies` of a combine, each by its identifier in the
+    /// input state.
+    fn combine_operands<'b, O: MemberOrder>(
+        &mut self,
+        lane: &str,
+        bodies: impl Iterator<Item = &'b CombineBody> + Clone,
+    ) -> Option<Selection<O>> {
+        let picks = named(bodies.clone().map(|body| {
+            let mut picked = pick(PickTarget::Native { within: None });
+            picked.native = Some(super::super::names::native(&[body.label]));
+            Some(picked)
+        }))?;
+        let mut selection = self.selection(picks);
+        selection.native = bodies
+            .map(|body| format!("sldprt:feature-input:combine-body:{lane}:{}", body.offset))
+            .collect::<Vec<_>>()
+            .try_into()
+            .ok();
+        Some(selection)
+    }
+
     /// The body that the body path `path` names.
     fn body<O: MemberOrder>(&mut self, path: &str) -> Option<Selection<O>> {
         let resolved = crate::resolved_features::terminations::combine_path(
@@ -105,17 +127,30 @@ impl Reader<'_> {
 
 pub(super) fn combine(mut reader: Reader<'_>) -> FeatureOperation {
     let stored = reader.context.read.objects.combines.get(&reader.record.id);
+    let listed = reader
+        .context
+        .read
+        .objects
+        .combine_bodies
+        .get(&reader.record.id);
     let target = Some(
-        stored
-            .and_then(|stored| reader.body(&stored.target))
+        listed
+            .and_then(|listed| {
+                reader.combine_operands(&listed.lane, std::iter::once(&listed.target))
+            })
+            .or_else(|| stored.and_then(|stored| reader.body(&stored.target)))
             .unwrap_or_else(|| reader.unread_picks("the target body of a combine")),
     );
-    let tools = stored
-        .and_then(|stored| reader.body(&stored.tools))
+    let tools = listed
+        .and_then(|listed| reader.combine_operands(&listed.lane, listed.tools.iter()))
+        .or_else(|| stored.and_then(|stored| reader.body(&stored.tools)))
         .unwrap_or_else(|| reader.unread_picks("the tool bodies of a combine"));
     let op = match super::swept::source_boolean(reader.record) {
         Some(super::swept::SourceBoolean::Apply(op)) => Some(op),
-        _ => None,
+        Some(super::swept::SourceBoolean::NewBody) => None,
+        None => listed
+            .filter(|_| !reader.record.properties.contains_key("Operation"))
+            .and_then(CombineBodies::operation),
     };
     if op.is_none() {
         reader.unread("the combination of a combine");

@@ -2475,6 +2475,52 @@ pub(crate) mod scale_body_reference {
     ];
 }
 
+/// Byte offsets for the `combine_tool_tail` record.
+///
+/// Spec §2. Record length 76 B.
+///
+/// ```text
+/// The bytes between the identifier list of a combine tool and the next tool pointer or the closing word of the combine.
+/// ```
+pub(crate) mod combine_tool_tail {
+    /// Record length in bytes. Spec §2.
+    pub(crate) const LEN: usize = 76;
+    /// Offset of `zeros` (`bytes[16]`). Spec §2.
+    pub(crate) const ZEROS: usize = 4;
+    /// Offset of `handle` (`u32`, little-endian). Spec §2.
+    pub(crate) const HANDLE: usize = 20;
+    /// Offset of `handle_zero` (`u32`, little-endian). Spec §2.
+    pub(crate) const HANDLE_ZERO: usize = 24;
+    /// Stated value of `handle_zero` (`u32`). Spec §2.
+    pub(crate) const HANDLE_ZERO_VALUE: u32 = 0x0000_0000;
+    /// Offset of `none` (`u32`, little-endian). Spec §2.
+    pub(crate) const NONE: usize = 28;
+    /// Stated value of `none` (`u32`). Spec §2.
+    pub(crate) const NONE_VALUE: u32 = 0xffff_ffff;
+    /// Offset of `none_zero` (`u32`, little-endian). Spec §2.
+    pub(crate) const NONE_ZERO: usize = 32;
+    /// Stated value of `none_zero` (`u32`). Spec §2.
+    pub(crate) const NONE_ZERO_VALUE: u32 = 0x0000_0000;
+    /// Offset of `sentinel` (`bytes[12]`). Spec §2.
+    pub(crate) const SENTINEL: usize = 36;
+    /// Stated value of `sentinel` (`bytes[12]`). Spec §2.
+    pub(crate) const SENTINEL_VALUE: [u8; 12] = [
+        0xc7, 0xcf, 0xff, 0xff, 0xc7, 0xcf, 0xff, 0xff, 0xc7, 0xcf, 0xff, 0xff,
+    ];
+    /// Offset of `run_zero` (`u32`, little-endian). Spec §2.
+    pub(crate) const RUN_ZERO: usize = 48;
+    /// Stated value of `run_zero` (`u32`). Spec §2.
+    pub(crate) const RUN_ZERO_VALUE: u32 = 0x0000_0000;
+    /// Offset of `version_zeros` (`bytes[12]`). Spec §2.
+    pub(crate) const VERSION_ZEROS: usize = 56;
+    /// Offset of `identifier` (`u32`, little-endian). Spec §2.
+    pub(crate) const IDENTIFIER: usize = 68;
+    /// Offset of `close` (`u32`, little-endian). Spec §2.
+    pub(crate) const CLOSE: usize = 72;
+    /// Stated value of `close` (`u32`). Spec §2.
+    pub(crate) const CLOSE_VALUE: u32 = 0x0000_0000;
+}
+
 /// Byte offsets for the `weldment_feature_own_bytes` record.
 ///
 /// Spec §2.3. Record length 8 B.

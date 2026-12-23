@@ -77,6 +77,8 @@ pub(crate) mod classes;
 
 pub(crate) mod compact_reference_planes;
 
+pub(crate) mod combine_bodies;
+
 pub(crate) mod component_paths;
 
 pub(crate) mod conversions;

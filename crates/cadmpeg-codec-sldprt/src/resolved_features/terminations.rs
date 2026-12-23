@@ -1512,7 +1512,7 @@ fn sweep_source_feature<'a>(
     Some(producer)
 }
 
-fn history_object_offsets(
+pub(super) fn history_object_offsets(
     histories: &[crate::records::FeatureHistory],
     lane: &FeatureInputLane,
 ) -> Vec<(u64, String)> {
@@ -1558,19 +1558,24 @@ pub(crate) fn combine_path(
     histories: &[crate::records::FeatureHistory],
     lanes: &[FeatureInputLane],
 ) -> Option<CombinePath> {
-    let (prefix, offset) = path.rsplit_once(':')?;
+    let path = path.strip_prefix("sldprt:feature-input:body-path:")?;
+    let (lane_key, offset) = path.rsplit_once(':')?;
     let offset = offset.parse::<usize>().ok()?;
-    let (_, lane_key) = prefix.rsplit_once(':')?;
-    let lane = lanes.iter().find(|lane| {
+    let mut matching_lanes = lanes.iter().filter(|lane| {
         lane.id
             .rsplit_once('#')
             .map_or(lane.id.as_str(), |(_, key)| key)
             == lane_key
-    })?;
+    });
+    let lane = matching_lanes.next()?;
+    if matching_lanes.next().is_some() {
+        return None;
+    }
     let components = compact_body_component_path_at(&lane.native_payload, offset)?;
     let records = histories
         .iter()
         .flat_map(|history| &history.features)
+        .filter(|record| record.parent == consumer.parent)
         .collect::<Vec<_>>();
     let producer = component_path_terminal_feature(&components, records.iter().copied())?;
     let precedes = |native: &str| {
@@ -1578,7 +1583,9 @@ pub(crate) fn combine_path(
             .iter()
             .copied()
             .find(|record| record.id == native)
-            .is_some_and(|record| component_feature_precedes(record.into(), consumer.into()))
+            .is_some_and(|record| {
+                !record.suppressed && component_feature_precedes(record.into(), consumer.into())
+            })
     };
     if !precedes(&producer) {
         return None;

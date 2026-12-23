@@ -88,6 +88,49 @@ fn combine_projection_binds_generated_target_and_tool_bodies() {
     assert_eq!(tools.producer, "tools");
     assert_eq!(tools.dependencies, ["tools"]);
     assert_eq!(tools.local_ids, "7");
+    let path = "sldprt:feature-input:body-path:7:12";
+    assert!(combine_path(
+        "sldprt:feature-input:edge-path:7:12",
+        consumer,
+        std::slice::from_ref(&history),
+        std::slice::from_ref(&lane),
+    )
+    .is_none());
+    let mut duplicate_lane = lane.clone();
+    duplicate_lane.id = "other-lane#7".into();
+    assert!(combine_path(
+        path,
+        consumer,
+        std::slice::from_ref(&history),
+        &[lane.clone(), duplicate_lane],
+    )
+    .is_none());
+    let mut unrelated = history.clone();
+    unrelated.id = "other-history".into();
+    for record in &mut unrelated.features {
+        record.parent = unrelated.id.clone();
+    }
+    let resolved = combine_path(
+        path,
+        consumer,
+        &[history.clone(), unrelated],
+        std::slice::from_ref(&lane),
+    )
+    .unwrap();
+    assert_eq!(resolved.producer, "target");
+
+    let mut ambiguous = history.clone();
+    ambiguous.features.push(feature("second-target", 42));
+    assert!(combine_path(path, consumer, &[ambiguous], std::slice::from_ref(&lane)).is_none());
+
+    let mut missing = history.clone();
+    missing.features.remove(0);
+    assert!(combine_path(path, consumer, &[missing], std::slice::from_ref(&lane)).is_none());
+
+    let mut suppressed = history.clone();
+    suppressed.features[0].suppressed = true;
+    assert!(combine_path(path, consumer, &[suppressed], std::slice::from_ref(&lane)).is_none());
+
     for source in [44u32, 45] {
         let mut invalid_lane = lane.clone();
         invalid_lane.native_payload[38..42].copy_from_slice(&source.to_le_bytes());

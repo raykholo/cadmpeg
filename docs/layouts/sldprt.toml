@@ -10159,6 +10159,108 @@ anchor = "sixteen `ff` bytes"
 value = [0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff]
 
 [[record]]
+name = "combine_tool_tail"
+parsed_by = "crates/cadmpeg-codec-sldprt/src/resolved_features/combine_bodies.rs"
+kind = "byte"
+section = "2"
+anchor = "A combine tool tail is a u32"
+size = 76
+endianness = "little"
+note = "The bytes between the identifier list of a combine tool and the next tool pointer or the closing word of the combine."
+
+[[record.field]]
+name = "word"
+offset = 0
+type = "u32"
+source = "spec"
+anchor = "a u32 (i32 `-1`, `0` or an identifier)"
+
+[[record.field]]
+name = "zeros"
+offset = 4
+type = "bytes[16]"
+source = "spec"
+anchor = "sixteen zero bytes"
+value = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
+
+[[record.field]]
+name = "handle"
+offset = 20
+type = "u32"
+source = "spec"
+anchor = "a u32 handle word"
+
+[[record.field]]
+name = "handle_zero"
+offset = 24
+type = "u32"
+source = "spec"
+anchor = "a u32 handle word, u32 `0`"
+value = 0
+
+[[record.field]]
+name = "none"
+offset = 28
+type = "u32"
+source = "spec"
+anchor = "i32 `-1`, a second u32 `0`"
+value = 4294967295
+
+[[record.field]]
+name = "none_zero"
+offset = 32
+type = "u32"
+source = "spec"
+anchor = "a second u32 `0`"
+value = 0
+
+[[record.field]]
+name = "sentinel"
+offset = 36
+type = "bytes[12]"
+source = "spec"
+anchor = "three i32 `-12345`"
+value = [0xc7, 0xcf, 0xff, 0xff, 0xc7, 0xcf, 0xff, 0xff, 0xc7, 0xcf, 0xff, 0xff]
+
+[[record.field]]
+name = "run_zero"
+offset = 48
+type = "u32"
+source = "spec"
+anchor = "a third u32 `0`"
+value = 0
+
+[[record.field]]
+name = "version"
+offset = 52
+type = "u32"
+source = "spec"
+anchor = "a u32 version"
+
+[[record.field]]
+name = "version_zeros"
+offset = 56
+type = "bytes[12]"
+source = "spec"
+anchor = "twelve zero bytes"
+value = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
+
+[[record.field]]
+name = "identifier"
+offset = 68
+type = "u32"
+source = "spec"
+anchor = "a u32 identifier and a closing u32 `0`"
+
+[[record.field]]
+name = "close"
+offset = 72
+type = "u32"
+source = "spec"
+anchor = "a closing u32 `0`"
+value = 0
+
+[[record]]
 
 name = "weldment_feature_own_bytes"
 parsed_by = "crates/cadmpeg-codec-sldprt/src/carchive/rules/feature.rs"
