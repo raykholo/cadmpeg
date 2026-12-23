@@ -656,3 +656,35 @@ fn an_unknown_or_offset_limiting_vertex_stays_unread() {
         review::validate(result);
     }
 }
+
+#[test]
+fn a_mirror_on_a_construction_plane_picks_the_plane_feature() {
+    let bytes = review::edit(&fixture("plate-fillet"), |path, value| {
+        if !path.ends_with("features.json") {
+            return;
+        }
+        value["features"][1] = json!({"btType":"BTMFeature-134","featureId":"offset","name":"Offset",
+            "featureType":"cPlane","parameters":[
+            {"parameterId":"cplaneType","value":"OFFSET"},
+            {"parameterId":"entities","queries":[{"featureId":"Top"}]},
+            {"parameterId":"offset","expression":"7 mm"},
+            {"parameterId":"oppositeDirection","value":false}]});
+        value["features"][2]["featureType"] = json!("mirror");
+        value["features"][2]["parameters"] = json!([
+            selected("entities"), {"parameterId":"patternType","value":"PART"},
+            {"parameterId":"operationType","value":"NEW"},
+            {"parameterId":"mirrorPlane","queries":[{
+                "queryString":"query=dummyQuery(id+\"offset.planeOp\",EntityType.FACE);",
+                "deterministicIds":["synthetic-plane"]}]}
+        ]);
+    });
+    let result = review::decode(&bytes);
+    let op = review::design_operation(result.ir(), "Corner round");
+    let inputs = op["value"]["layout"]["value"]["plane"]["inputs"].to_string();
+    assert!(
+        inputs.contains(&crate::reader::id("feature", "offset")),
+        "{inputs}"
+    );
+    assert!(!inputs.contains("synthetic-plane"), "{inputs}");
+    review::validate(result);
+}
