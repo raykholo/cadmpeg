@@ -73,6 +73,11 @@ pub(super) fn project(source: &Source<'_>, context: &Context<'_, '_>) -> Reading
             axis: {
                 let mut construction = axis_construction(&axis)?;
                 construction.inputs = inputs(source, "axis", "oppositeDirection")?;
+                if source.flag("oppositeDirection")? {
+                    if let Some(axis) = &mut construction.resolved {
+                        axis.direction = axis.direction.negated();
+                    }
+                }
                 construction
             },
             angular: run(spacing, centered),
@@ -364,7 +369,12 @@ fn linear(source: &Source<'_>, context: &Context<'_, '_>, second: bool) -> Readi
             "isCentered",
         )
     };
-    let resolved = linear_direction(source, context, direction)?;
+    let reference = linear_direction(source, context, direction)?;
+    let resolved = if source.flag(opposite)? {
+        reference.negated()
+    } else {
+        reference
+    };
     source.usage.account(&[direction]);
     // `picks::selected` does not read a plain `qCreatedBy` query as its default plane.
     let inputs = match created_plane(source, direction)? {
