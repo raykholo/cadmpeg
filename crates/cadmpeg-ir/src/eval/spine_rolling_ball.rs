@@ -270,17 +270,23 @@ impl<'surface, 'ctx, 'arena> Support<'surface, 'ctx, 'arena> {
 
     fn closest_foot(&mut self, point: Point3) -> Result<Option<Point3>, EvaluationFailure<Point3>> {
         if let Some((curve, direction, distance)) = self.sweep {
-            let Some((foot, normal, parameter)) = sweep_foot(
+            let within = sweep_foot(
                 self.admission,
                 curve,
                 direction,
                 point,
                 self.parameters.map(|uv| uv[0]),
-            )?
-            else {
+            )?;
+            let continued = within.is_none();
+            let found = match within {
+                Some(found) => Some(found),
+                None => sweep_continuation_foot(self.admission, curve, direction, point)?,
+            };
+            let Some((foot, normal, parameter)) = found else {
                 return Ok(None);
             };
-            if distance != 0.0 {
+            // The continuation is a plane, which an offset cannot collapse.
+            if distance != 0.0 && !continued {
                 let tangent = super::curve_tangent_solved(self.admission, curve, parameter)
                     .map_err(|failure| failure.map(|()| UNREACHED_POINT))?
                     .get();
@@ -948,6 +954,51 @@ fn sweep_foot(
             parameter,
         )
     }))
+}
+
+/// The foot of `point` where an open swept section continues past one of its
+/// ends along its end tangent, with the unit normal there and the parameter of
+/// that end.
+fn sweep_continuation_foot(
+    admission: admission::EvaluationAdmission<'_, '_>,
+    curve: &SolvedCurveGeometry,
+    direction: Vector3,
+    point: Point3,
+) -> Result<Option<(Point3, Vector3, f64)>, EvaluationFailure<Point3>> {
+    let SolvedCurveGeometry::Nurbs(nurbs) = curve else {
+        return Ok(None);
+    };
+    if nurbs.periodic() || nurbs_closes_on_itself(nurbs) {
+        return Ok(None);
+    }
+    let Some(direction) = unit(direction) else {
+        return Ok(None);
+    };
+    let [start, end] = super::nurbs_curve_parameter_domain(nurbs)
+        .ok_or(EvaluationFailure::NoValue)?
+        .endpoints();
+    let mut nearest: Option<(Point3, Vector3, f64, f64)> = None;
+    for (parameter, outward) in [(start, -1.0), (end, 1.0)] {
+        let p = super::decode::curve_point_solved(admission, curve, parameter)?.get();
+        let tangent = super::curve_tangent_solved(admission, curve, parameter)
+            .map_err(|failure| failure.map(|()| UNREACHED_POINT))?
+            .get();
+        let transverse = tangent - super::scale_vector(direction, tangent.dot(direction));
+        let Some(normal) = unit(tangent.cross(direction)) else {
+            continue;
+        };
+        let arm = difference(point, p);
+        let along = arm.dot(transverse) / transverse.dot(transverse);
+        if !along.is_finite() || along * outward <= 0.0 {
+            continue;
+        }
+        let foot = offset(p, &[(along, transverse), (arm.dot(direction), direction)]);
+        let miss = difference(point, foot).norm();
+        if nearest.is_none_or(|(.., best)| miss < best) {
+            nearest = Some((foot, normal, parameter, miss));
+        }
+    }
+    Ok(nearest.map(|(foot, normal, parameter, _)| (foot, normal, parameter)))
 }
 
 /// The parameter of a local minimum of the distance from `point` to the
@@ -1789,6 +1840,43 @@ mod tests {
         .unwrap()
         .get();
         assert!(distance(point, Point3::new(-1.8, 1.6, 0.0)) < 1e-9);
+    }
+
+    #[test]
+    fn a_rolling_ball_touches_an_open_sweep_past_the_end_of_its_section() {
+        use super::{supported_section, SectionSupport};
+        // The sections lie in y = 0 and x = 0 and start 2 from the shared corner.
+        let segment = |from, to| {
+            SolvedCurveGeometry::Nurbs(
+                NurbsCurve::from_lanes(1, vec![0.0, 0.0, 1.0, 1.0], vec![from, to], None, false)
+                    .unwrap(),
+            )
+        };
+        let first = segment(Point3::new(2.0, 0.0, 0.0), Point3::new(5.0, 0.0, 0.0));
+        let second = segment(Point3::new(0.0, 2.0, 0.0), Point3::new(0.0, 5.0, 0.0));
+        let carriers = plane_and_nurbs_wall();
+        // The normals are -y and +x, so these offsets move both walls inward.
+        for (inset, distances) in [(0.0, [0.0, 0.0]), (0.5, [-0.5, 0.5])] {
+            let sweep = |side: usize, curve| SectionSupport::Sweep {
+                geometry: &carriers[side],
+                curve,
+                direction: Vector3::new(0.0, 0.0, 1.0),
+                distance: distances[side],
+            };
+            let section = supported_section(
+                EvaluationAdmission::Standard,
+                [sweep(0, &first), sweep(1, &second)],
+                Point3::new(1.2 + inset, 0.9 + inset, 0.5),
+                Vector3::new(0.0, 0.0, 1.0),
+                1.0,
+            )
+            .unwrap()
+            .unwrap();
+            let center = Point3::new(1.0 + inset, 1.0 + inset, 0.5);
+            assert!(distance(section.center, center) < 1e-9);
+            assert!(distance(section.contacts[0], Point3::new(center.x, inset, 0.5)) < 1e-9);
+            assert!(distance(section.contacts[1], Point3::new(inset, center.y, 0.5)) < 1e-9);
+        }
     }
 
     #[test]
