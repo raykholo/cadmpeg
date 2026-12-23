@@ -121,6 +121,12 @@ pub(crate) fn rebind_joint_descent(
         member_roots,
         Some(children.clone()),
     );
+    let shared_children = shared_joint_children(
+        &ir.model.product_definitions,
+        &ir.model.occurrences,
+        carriers.iter().chain(&external),
+        member_roots,
+    );
     let root_keys = ir
         .model
         .occurrences
@@ -156,7 +162,7 @@ pub(crate) fn rebind_joint_descent(
             joints,
         },
         &children,
-        &complete_children,
+        (&complete_children, &shared_children),
         &complete_scopes.ids,
         mode,
         losses,
@@ -304,6 +310,74 @@ fn joint_children<'o>(
     children
 }
 
+/// Map each `(placement, lowercased key)` to the child that `keys` names in a
+/// definition that several occurrences place. Such a child sits in no one
+/// placement, so [`joint_children`] does not list it, and the path to it keeps
+/// the placement. A key that two children of one definition share maps to
+/// `None`.
+pub(crate) fn shared_joint_children<'o, 'k>(
+    definitions: &'o [cadmpeg_ir::products::ProductDefinition],
+    occurrences: &'o [cadmpeg_ir::products::Occurrence],
+    keys: impl IntoIterator<Item = (&'k String, &'k String)>,
+    member_roots: &std::collections::BTreeMap<
+        cadmpeg_ir::ids::OccurrenceId,
+        cadmpeg_ir::ids::OccurrenceId,
+    >,
+) -> JointChildren<'o> {
+    let keys = keys
+        .into_iter()
+        .collect::<std::collections::BTreeMap<_, _>>();
+    let parents = crate::tree::parent_ids(definitions, occurrences);
+    let by_id = occurrences
+        .iter()
+        .map(|occurrence| (&occurrence.id, occurrence))
+        .collect::<std::collections::BTreeMap<_, _>>();
+    let mut placements = std::collections::BTreeMap::<_, Vec<_>>::new();
+    for occurrence in occurrences {
+        placements
+            .entry(&occurrence.prototype)
+            .or_default()
+            .push(&occurrence.id);
+    }
+    let mut children = JointChildren::new();
+    for definition in definitions
+        .iter()
+        .filter(|definition| !definition.is_root())
+    {
+        let Some(placed) = placements.get(&definition.id) else {
+            continue;
+        };
+        for child in definition
+            .occurrences
+            .iter()
+            .filter(|child| !parents.contains_key(*child))
+            .filter_map(|child| by_id.get(child).copied())
+        {
+            let Some(key) = child
+                .native_ref
+                .as_ref()
+                .and_then(|id| keys.get(&id.as_str().to_owned()))
+            else {
+                continue;
+            };
+            for placement in placed {
+                let mut parent = *placement;
+                for _ in 0..=member_roots.len() {
+                    children
+                        .entry((parent.clone(), key.to_ascii_lowercase()))
+                        .and_modify(|selected| *selected = None)
+                        .or_insert(Some(&child.id));
+                    let Some(outer) = member_roots.get(parent) else {
+                        break;
+                    };
+                    parent = outer;
+                }
+            }
+        }
+    }
+    children
+}
+
 /// The rows that joint rebinding reads and rewrites.
 pub(crate) struct JointRows<'a> {
     pub(crate) occurrences: &'a [cadmpeg_ir::products::Occurrence],
@@ -313,7 +387,7 @@ pub(crate) struct JointRows<'a> {
 pub(crate) fn rebind_joints(
     model: &mut JointRows<'_>,
     children: &JointChildren<'_>,
-    complete_children: &JointChildren<'_>,
+    (complete_children, shared_children): (&JointChildren<'_>, &JointChildren<'_>),
     complete_scopes: &std::collections::BTreeSet<String>,
     mode: JointRebind,
     losses: &mut Vec<cadmpeg_ir::report::loss::LossNote>,
@@ -327,7 +401,13 @@ pub(crate) fn rebind_joints(
     for joint in model.joints.iter_mut() {
         let joint_id = joint.id.clone();
         if complete_scopes.contains(&joint.scope) {
-            if !retain_complete_joint(joint, complete_children, &instances, mode, losses) {
+            if !retain_complete_joint(
+                joint,
+                (complete_children, shared_children),
+                &instances,
+                mode,
+                losses,
+            ) {
                 refused.insert(joint_id.clone());
             }
             continue;
@@ -413,13 +493,13 @@ pub(crate) type JointChildren<'a> = std::collections::BTreeMap<
 
 pub(crate) fn retain_complete_joint(
     joint: &mut ScopeJoint,
-    children: &JointChildren<'_>,
+    (children, shared_children): (&JointChildren<'_>, &JointChildren<'_>),
     instances: &std::collections::BTreeSet<&cadmpeg_ir::ids::OccurrenceId>,
     mode: JointRebind,
     losses: &mut Vec<cadmpeg_ir::report::loss::LossNote>,
 ) -> bool {
     let mut descended = joint.clone();
-    if complete_joint_descent(&mut descended, children, instances) {
+    if complete_joint_descent(&mut descended, (children, shared_children), instances) {
         *joint = descended;
         return true;
     }
@@ -517,7 +597,7 @@ fn nest_residual_descent(
 
 fn complete_joint_descent(
     joint: &mut ScopeJoint,
-    children: &JointChildren<'_>,
+    (children, shared_children): (&JointChildren<'_>, &JointChildren<'_>),
     instances: &std::collections::BTreeSet<&cadmpeg_ir::ids::OccurrenceId>,
 ) -> bool {
     for connector in &mut joint.connectors {
@@ -538,16 +618,27 @@ fn complete_joint_descent(
             return false;
         }
         let mut selected = occurrence;
-        for key in &operand.subelements {
-            let Some(Some(child)) = children.get(&(selected.clone(), key.to_ascii_lowercase()))
-            else {
-                return false;
+        // The last occurrence before the first child of a shared definition,
+        // and the number of keys that reach it.
+        let mut shared = None;
+        for (ordinal, key) in operand.subelements.iter().enumerate() {
+            let step = (selected.clone(), key.to_ascii_lowercase());
+            selected = match (children.get(&step), shared_children.get(&step)) {
+                (Some(Some(child)), None) => child,
+                (None, Some(Some(child))) => {
+                    shared.get_or_insert((selected, ordinal));
+                    child
+                }
+                _ => return false,
             };
-            selected = child;
         }
+        let (occurrence, occurrence_path) = match shared {
+            Some((placement, consumed)) => (placement, operand.subelements.split_off(consumed)),
+            None => (selected, Vec::new()),
+        };
         operand.container = OperandContainer::Occurrence {
-            occurrence: selected.clone(),
-            occurrence_path: Vec::new(),
+            occurrence: occurrence.clone(),
+            occurrence_path,
         };
         operand.subelements.clear();
     }

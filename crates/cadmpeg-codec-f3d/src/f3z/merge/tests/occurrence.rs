@@ -1271,7 +1271,7 @@ fn standalone_joint_of_a_complete_scope_keeps_its_joint() {
             joints: &mut joints,
         },
         &children,
-        &children,
+        (&children, &std::collections::BTreeMap::new()),
         &complete,
         crate::decode::joint_descent::JointRebind::CompleteScopes,
         &mut losses,
@@ -1297,7 +1297,7 @@ fn standalone_joint_inside_an_unmerged_document_keeps_a_nested_occurrence_path()
             joints: &mut joints,
         },
         &children,
-        &children,
+        (&children, &std::collections::BTreeMap::new()),
         &complete,
         crate::decode::joint_descent::JointRebind::CompleteScopes,
         &mut losses,
@@ -1337,7 +1337,7 @@ fn standalone_joint_with_an_unknown_merged_child_key_keeps_its_decoded_operand()
             joints: &mut joints,
         },
         &children,
-        &children,
+        (&children, &std::collections::BTreeMap::new()),
         &complete,
         crate::decode::joint_descent::JointRebind::CompleteScopes,
         &mut losses,
@@ -1385,7 +1385,7 @@ fn complete_joint_descent_consumes_occurrence_keys_in_each_insertion() {
         let mut losses = Vec::new();
         assert!(crate::decode::joint_descent::retain_complete_joint(
             &mut joint,
-            &children,
+            (&children, &std::collections::BTreeMap::new()),
             &instances,
             crate::decode::joint_descent::JointRebind::All,
             &mut losses
@@ -1409,7 +1409,7 @@ fn complete_joint_descent_consumes_occurrence_keys_in_each_insertion() {
         let mut losses = Vec::new();
         assert!(!crate::decode::joint_descent::retain_complete_joint(
             &mut external,
-            &children,
+            (&children, &std::collections::BTreeMap::new()),
             &instances,
             crate::decode::joint_descent::JointRebind::All,
             &mut losses
@@ -1433,7 +1433,7 @@ fn complete_joint_descent_consumes_occurrence_keys_in_each_insertion() {
         let mut losses = Vec::new();
         assert!(!crate::decode::joint_descent::retain_complete_joint(
             &mut absent,
-            &children,
+            (&children, &std::collections::BTreeMap::new()),
             &instances,
             crate::decode::joint_descent::JointRebind::All,
             &mut losses
@@ -1454,7 +1454,7 @@ fn complete_joint_descent_consumes_occurrence_keys_in_each_insertion() {
             let mut losses = Vec::new();
             assert!(!crate::decode::joint_descent::retain_complete_joint(
                 &mut invalid,
-                &missing,
+                (&missing, &std::collections::BTreeMap::new()),
                 &instances,
                 crate::decode::joint_descent::JointRebind::All,
                 &mut losses
@@ -1496,7 +1496,7 @@ fn qualified_external_joint_binds_without_changing_source_operands() {
                 joints: &mut joints,
             },
             &children,
-            &children,
+            (&children, &std::collections::BTreeMap::new()),
             &complete,
             mode,
             &mut losses,
@@ -1508,4 +1508,154 @@ fn qualified_external_joint_binds_without_changing_source_operands() {
             crate::loss::F3dLossCode::AssemblyJointSourceBindingAssumed.kind()
         );
     }
+}
+
+/// A child of a definition that several occurrences place binds under each
+/// placement, and the joint keeps the placement it names with the key.
+#[test]
+fn complete_joint_descent_keeps_the_placement_of_a_shared_definition() {
+    use cadmpeg_ir::ids::{OccurrenceId, ProductDefinitionId};
+    use cadmpeg_ir::products::{Occurrence, ProductDefinition, Storage};
+    const KEY: &str = "aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee";
+    let id = |key: &str| OccurrenceId::mint(format!("f3d:model:occurrence#{key}")).unwrap();
+    let definition = |key: &str| {
+        ProductDefinition::new(
+            ProductDefinitionId::mint(format!("f3d:model:product-definition#{key}")).unwrap(),
+            Storage::Embedded,
+        )
+    };
+    let mut assembly = definition("assembly");
+    assembly.occurrences = vec![id("child")];
+    let part = definition("part");
+    let occurrence = |key: &str, of: &ProductDefinition| {
+        Occurrence::new(id(key), of.id.clone(), Some(Transform::identity()))
+    };
+    let occurrences = vec![
+        occurrence("first", &assembly),
+        occurrence("second", &assembly),
+        {
+            let mut child = occurrence("child", &part);
+            child.native_ref = cadmpeg_ir::native::native_record_id("f3d:xref:reference#child");
+            child
+        },
+    ];
+    let definitions = vec![assembly, part];
+    let keys = std::collections::BTreeMap::from([(
+        "f3d:xref:reference#child".to_owned(),
+        KEY.to_ascii_uppercase(),
+    )]);
+    let outer = id("outer");
+    let member_roots = std::collections::BTreeMap::from([(id("second"), outer.clone())]);
+    let shared = crate::decode::joint_descent::shared_joint_children(
+        &definitions,
+        &occurrences,
+        &keys,
+        &member_roots,
+    );
+    let child = id("child");
+    assert_eq!(
+        shared,
+        std::collections::BTreeMap::from([
+            ((id("first"), KEY.to_owned()), Some(&child)),
+            ((id("second"), KEY.to_owned()), Some(&child)),
+            ((outer, KEY.to_owned()), Some(&child)),
+        ])
+    );
+    let instances = occurrences
+        .iter()
+        .map(|occurrence| &occurrence.id)
+        .collect::<std::collections::BTreeSet<_>>();
+    let joint = || {
+        ScopeJoint::fixed(
+            "f3d:model:joint#shared",
+            "f3d:scope#shared",
+            [
+                Operand::occurrence(id("second"), "root-key".to_owned(), vec![KEY.to_owned()]),
+                Operand::root("root".to_owned(), Vec::new()),
+            ],
+        )
+    };
+    let direct = std::collections::BTreeMap::new();
+    let mut bound = joint();
+    let mut losses = Vec::new();
+    assert!(crate::decode::joint_descent::retain_complete_joint(
+        &mut bound,
+        (&direct, &shared),
+        &instances,
+        crate::decode::joint_descent::JointRebind::All,
+        &mut losses
+    ));
+    assert!(losses.is_empty(), "{losses:?}");
+    let operand = &bound.connectors[0].operand;
+    assert_eq!(
+        operand.container,
+        OperandContainer::Occurrence {
+            occurrence: id("second"),
+            occurrence_path: vec![KEY.to_owned()],
+        }
+    );
+    assert!(operand.subelements.is_empty());
+
+    // A key that a child of the placement and a shared child both carry
+    // names neither.
+    let both = std::collections::BTreeMap::from([((id("second"), KEY.to_owned()), Some(&child))]);
+    let mut refused = joint();
+    let mut losses = Vec::new();
+    assert!(!crate::decode::joint_descent::retain_complete_joint(
+        &mut refused,
+        (&both, &shared),
+        &instances,
+        crate::decode::joint_descent::JointRebind::All,
+        &mut losses
+    ));
+    assert_eq!(
+        losses[0].code,
+        crate::loss::F3dLossCode::AssemblyOperandDescentUnresolved.kind()
+    );
+}
+
+#[test]
+fn shared_joint_children_leave_a_repeated_key_and_an_unkeyed_child_unbound() {
+    use cadmpeg_ir::ids::{OccurrenceId, ProductDefinitionId};
+    use cadmpeg_ir::products::{Occurrence, ProductDefinition, Storage};
+    let id = |key: &str| OccurrenceId::mint(format!("f3d:model:occurrence#{key}")).unwrap();
+    let definition = |key: &str| {
+        ProductDefinition::new(
+            ProductDefinitionId::mint(format!("f3d:model:product-definition#{key}")).unwrap(),
+            Storage::Embedded,
+        )
+    };
+    let mut assembly = definition("assembly");
+    assembly.occurrences = vec![id("one"), id("two"), id("unkeyed")];
+    let part = definition("part");
+    let occurrence = |key: &str, of: &ProductDefinition| {
+        let mut occurrence = Occurrence::new(id(key), of.id.clone(), Some(Transform::identity()));
+        occurrence.native_ref =
+            cadmpeg_ir::native::native_record_id(format!("f3d:xref:reference#{key}"));
+        occurrence
+    };
+    let occurrences = vec![
+        occurrence("first", &assembly),
+        occurrence("second", &assembly),
+        occurrence("one", &part),
+        occurrence("two", &part),
+        occurrence("unkeyed", &part),
+    ];
+    let definitions = vec![assembly, part];
+    let keys = std::collections::BTreeMap::from(
+        ["one", "two"].map(|key| (format!("f3d:xref:reference#{key}"), "same".to_owned())),
+    );
+    let shared = crate::decode::joint_descent::shared_joint_children(
+        &definitions,
+        &occurrences,
+        &keys,
+        &std::collections::BTreeMap::new(),
+    );
+    assert_eq!(
+        shared,
+        std::collections::BTreeMap::from([
+            ((id("first"), "same".to_owned()), None),
+            ((id("second"), "same".to_owned()), None),
+        ])
+    );
 }

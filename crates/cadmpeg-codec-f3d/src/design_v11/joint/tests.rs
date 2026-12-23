@@ -1695,3 +1695,123 @@ fn a_group_root_member_names_the_owning_definition() {
     assert_eq!(group.members, [path(&[]), path(&["c"])].into());
     assert_eq!(features[0].component, Some(definition("part-a")));
 }
+
+/// A descent key below a definition that several occurrences place names an
+/// occurrence of that definition, inside the placement the path starts at.
+#[test]
+fn a_key_below_a_shared_definition_picks_the_child_inside_the_named_placement() {
+    let mut model = Model::new();
+    let second = occurrence("a-second");
+    model.definitions[0].occurrences.push(second.clone());
+    model
+        .occurrences
+        .push(Occurrence::new(second, definition("part-a"), None));
+    let through = joint(
+        "shared",
+        90,
+        fixed(),
+        [
+            connector(on("b"), STORED),
+            connector(
+                Operand::occurrence(
+                    occurrence("a-second"),
+                    "c-origin".to_owned(),
+                    vec![CARRIED.to_owned(), "deeper-key".to_owned()],
+                ),
+                STORED,
+            ),
+        ],
+    );
+    let mut features = [unresolved("shared", &through)];
+    let joints = [through];
+    let carriers = [carrier()];
+    let inputs = Inputs::new(
+        &joints,
+        HashMap::new(),
+        Places::new(
+            &model.definitions,
+            &model.occurrences,
+            OperandKeys::new(&carriers, &[], &[]),
+        ),
+    );
+    let mut losses = Vec::new();
+    project(&mut features, &definition("root"), &inputs, &mut losses);
+    assert!(losses.is_empty(), "{losses:?}");
+    let mut expected = path(&["a-second", "c"]);
+    expected.0.push(PathStep {
+        occurrence: StepRef::Native(native_name(["deeper-key"]).unwrap()),
+        configuration: None,
+    });
+    assert_eq!(
+        only_pick(construction(&the_joint(&features[0]).connectors[1])).context,
+        Some(PickContext::Occurrence(expected))
+    );
+}
+
+#[test]
+fn a_group_below_a_design_the_file_does_not_hold_says_so() {
+    let mut model = Model::new();
+    let missing = crate::xref::document_definition_id("missing.f3d");
+    model.definitions.push(ProductDefinition::new(
+        missing.clone(),
+        Storage::External(ExternalDocument::default()),
+    ));
+    model.definitions[0].occurrences.push(occurrence("x"));
+    model
+        .occurrences
+        .push(Occurrence::new(occurrence("x"), missing, None));
+    let inside = |key: &str| {
+        Operand::occurrence(occurrence("x"), "x-origin".to_owned(), vec![key.to_owned()])
+    };
+    let restate_group = |first: Operand, second: Operand| {
+        let group = joint(
+            "unheld",
+            91,
+            fixed(),
+            [connector(first, STORED), connector(second, STORED)],
+        );
+        let mut features = [unresolved("unheld", &group)];
+        let joints = [group];
+        let source = Source {
+            group: true,
+            ..Source::default()
+        };
+        let group_scope = scope(91);
+        let inputs = Inputs::new(
+            &joints,
+            HashMap::from([(group_scope.as_str(), source)]),
+            Places::new(
+                &model.definitions,
+                &model.occurrences,
+                OperandKeys::new(&[], &[], &[]),
+            ),
+        );
+        let mut losses = Vec::new();
+        project(&mut features, &definition("root"), &inputs, &mut losses);
+        assert_eq!(
+            features[0].definition.operation,
+            FeatureOperation::unresolved(OperationFamily::Joint)
+        );
+        let [loss] = losses.as_slice() else {
+            panic!("one loss: {losses:?}")
+        };
+        loss.message.clone()
+    };
+    let one = restate_group(on("x"), inside("child"));
+    assert!(
+        one.contains("only one distinct rigid-group member resolves"),
+        "{one}"
+    );
+    assert!(
+        one.contains("1 member(s) lie in a referenced design that the file does not hold"),
+        "{one}"
+    );
+    let none = restate_group(inside("first"), inside("second"));
+    assert!(none.contains("no rigid-group members resolve"), "{none}");
+    assert!(
+        none.contains("2 member(s) lie in a referenced design that the file does not hold"),
+        "{none}"
+    );
+    let other = restate_group(on("x"), Operand::root("unlisted".to_owned(), Vec::new()));
+    assert!(!other.contains("does not hold"), "{other}");
+}
