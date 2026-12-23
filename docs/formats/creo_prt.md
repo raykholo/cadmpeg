@@ -4967,17 +4967,42 @@ or extent fields.
 
 Named procedural-choice fields belong to their containing feature row. Complete compact integers, compact-integer arrays, entity references, empty alternatives, and fully decoded `f9` scalar arrays are operation parameters qualified by choice and field name. A repeated qualified field name denotes ordered occurrences of the same parameter slot. Incomplete scalar wrappers and undefined field bodies remain opaque.
 
-Classes 913 and 914 store `geoms_affected` and `edgs_affected` as the first and second
-affected-array schema positions. Each position has independent extent state
-within one `AllFeatur` stream and schema class. `f8 <count>` replaces that position's current
-extent; omission of `f8` reuses its preceding extent. Exactly that many compact
-identifiers belong to the position before the next position begins. The first
-row can carry the field labels; positional rows omit them without changing the
-two positions. The positional pair begins after `f1 f7 42 <variant> 80 01 e3`,
-where `<variant>` is `c8` or `d8`. Before an explicit second-position `f8`,
-`f7 <canonical-reference>` identifies the replayed schema position and does
-not belong to either identifier array. An omitted second-position extent also
-omits that reference. The unanchored positional form ends the pair immediately
+An `AllFeatur` row holds the consecutive fields `attributes`, `objs_affected`,
+`SpecTopolRefs` and `ActiveTopolRefs` near its end. A null record is `e1`. A record
+`objs_affected` opens with `e3` and holds `geoms_affected`, `edgs_affected`,
+`qlts_affected` and `sld_bodies_affected`, in this order. A positional row stores
+
+```text
+f1 f7 <attributes-class> <attributes> e3
+[f7 <reference>] [f8 <count>] <face ids>
+[f7 <reference>] [f8 <count>] <edge ids>
+[f7 <reference>] f5 96 92
+```
+
+`<attributes-class>` differs between files. The first row of a stream that has a
+member of `objs_affected` carries the label of the member directly after `e3`,
+so the class before it is the class of the stream: `f1 f7 <class> <attributes> e3 e0 01
+<member> 00`. The order of the labels does not give the number. A stream whose
+labelled rows state no class, or two classes, has no positional pair of this
+form.
+
+`<attributes>` is a mask word: a packed integer, or `ea` or `eb` with three or
+four mask bytes. Its value does not change the two lists. Words that differ in
+bit 6, `c8 80 01` and `c8 80 41`, precede lists of one form. Bit 6 is set where
+`SpecTopolRefs` is not null, and it can be set where `SpecTopolRefs` is null.
+
+`<count>` is stated where it differs from the count of the same list in the last
+row of the stream that has the list, whatever the schema class of that row. An
+omitted `f8 <count>` takes that count, so a chamfer can take both counts from a
+round. `f7 <reference>` names a list out of the inherited order and stands only before `f8`.
+A hole row can have the faces and no edges; the bodies then follow the faces, and
+the edge count does not change. The identifiers use canonical reference-id
+encoding. With an inherited count, the pair is read only where the bodies, or
+`f0 f7 <reference>` of the quilts, follow the last edge identifier. A row that departs
+from this form states no pair, and the next inherited counts are then unknown.
+
+Classes 913 and 914 also have an unanchored positional form. It takes an omitted
+extent from the last pair of the same schema class. It ends the pair immediately
 before `e1 e1 <row-id> e3 <suffix> <selector> <row-id> 00 e1 00 <tail>`.
 `<suffix>` is either `e3` or `f7 <canonical-reference> e3`. The repeated compact
 `row-id` values must agree. `<tail>` is either the `e3` compound close or an
@@ -5032,7 +5057,7 @@ A picked edge with a decoded carrier holds
 that carrier in `Picked.witness.curves`. A picked face of the transferred body
 holds its decoded carrier in `Picked.witness.surface`. Carrier geometry alone
 does not establish input-state trim limits, points, or endpoints.
-The roster lists affected edges and is not proven to contain the edge that a round or chamfer replaces. The `contours` array of the row states that edge.
+The roster of a round or chamfer does not hold the edges that the feature replaces. The `contours` array of the row states those edges.
 
 The `contours` array of a class-913 or class-914 row holds one record for each
 face whose boundary the feature changes. A record stores `p_srf`, `srf_id`, the
@@ -5067,6 +5092,14 @@ that the blend took lies in the removed contours of two faces whose inserted
 contours have no common edge. The faces at its two ends are the other faces of
 the array that have, in their removed contours, an edge of each of the two
 contours that hold it.
+
+The affected faces of the row are the faces of the `contours` array. Every
+affected edge is an edge of a removed contour, and no affected edge is a taken
+edge. An edge of a removed contour that no inserted contour has is a taken edge
+or an affected edge. An affected edge can keep its identifier in the inserted
+contours. An edge that departs from these rules is a contradiction between the
+two lists: `feature.blend-edges-contradicted` names it, and the taken edges stay
+the selection where the test below accepts them.
 
 The taken edges are the selection of the blend where they agree with the finished
 body: every surface row of the feature is a face of the body and is beside both

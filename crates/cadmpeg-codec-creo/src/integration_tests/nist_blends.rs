@@ -160,5 +160,41 @@ pub(super) fn nist_ctc_01_blends_name_the_edges_they_round(result: &EditableDeco
         .report()
         .losses
         .iter()
-        .any(|loss| loss.message.contains("blended edge")));
+        .any(|loss| loss.message.contains("blended edge")
+            || loss.code == crate::loss::CreoLossCode::FeatureBlendEdgesContradicted.kind()));
+    affected_lists_of_the_blends(result);
+}
+
+/// The counts, and the first and last identifier of each list, as the rows of
+/// the part state them. The chamfer inherits both counts from round 2282.
+fn affected_lists_of_the_blends(result: &EditableDecodeResult) {
+    let native = result.ir().native.namespace_any("creo").expect("native");
+    let records = &native.arenas()["feature_replay_affected_ids"];
+    let ends = |ids: &Value| {
+        let ids = ids.as_array().expect("identifiers");
+        let id = |id: Option<&Value>| id.and_then(Value::as_u64).expect("identifier");
+        (ids.len(), id(ids.first()), id(ids.last()))
+    };
+    for (feature_id, faces, edges, extent) in [
+        (857, (12, 106, 282), (35, 115, 1917), ["explicit"; 2]),
+        (
+            1042,
+            (12, 106, 637),
+            (40, 118, 2055),
+            ["inherited", "explicit"],
+        ),
+        (1216, (24, 106, 1058), (62, 134, 2059), ["explicit"; 2]),
+        (2282, (7, 106, 2260), (12, 2244, 2273), ["explicit"; 2]),
+        (2456, (7, 2243, 2260), (12, 2428, 2444), ["inherited"; 2]),
+    ] {
+        let fields = records
+            .iter()
+            .map(|record| record.fields().expect("fields"))
+            .find(|fields| fields["owner_feature_id"] == feature_id)
+            .unwrap_or_else(|| panic!("affected lists of feature {feature_id}"));
+        assert_eq!(ends(&fields["geometry_ids"]), faces, "{feature_id}");
+        assert_eq!(ends(&fields["edge_ids"]), edges, "{feature_id}");
+        assert_eq!(fields["geometry_extent"], extent[0], "{feature_id}");
+        assert_eq!(fields["edge_extent"], extent[1], "{feature_id}");
+    }
 }

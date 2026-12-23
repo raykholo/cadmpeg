@@ -291,6 +291,9 @@ pub(crate) enum CreoLossCode {
     /// chamfer's unread setbacks or the face of its first stored size, follow
     /// the faces beside its blend face in the finished body.
     FeatureBlendEdgeInferred,
+    /// The contour changes and the affected edges of a round or chamfer
+    /// contradict each other.
+    FeatureBlendEdgesContradicted,
     /// A hole depth is measured on the hole geometry.
     FeatureHoleDepthComputed,
     /// A feature value binds a dimension parameter that no stored field names.
@@ -553,6 +556,7 @@ impl CreoLossCode {
             Self::FeatureSweepProfileInferred => "feature.sweep-profile-inferred",
             Self::FeatureShellRemovedFaceAssumed => "feature.shell-removed-face-assumed",
             Self::FeatureBlendEdgeInferred => "feature.blend-edge-inferred",
+            Self::FeatureBlendEdgesContradicted => "feature.blend-edges-contradicted",
             Self::FeatureHoleDepthComputed => "feature.hole-depth-computed",
             Self::FeatureDimensionBindingInferred => "feature.dimension-binding-inferred",
             Self::FeatureRoundSweepAssumed => "feature.round-sweep-assumed",
@@ -741,6 +745,7 @@ impl CreoLossCode {
             | Self::FeatureSweepProfileInferred
             | Self::FeatureShellRemovedFaceAssumed
             | Self::FeatureBlendEdgeInferred
+            | Self::FeatureBlendEdgesContradicted
             | Self::FeatureHoleDepthComputed
             | Self::FeatureDimensionBindingInferred
             | Self::FeatureRoundSweepAssumed
@@ -929,6 +934,7 @@ impl CreoLossCode {
             | Self::FeatureSweepProfileInferred
             | Self::FeatureShellRemovedFaceAssumed
             | Self::FeatureBlendEdgeInferred
+            | Self::FeatureBlendEdgesContradicted
             | Self::FeatureHoleDepthComputed
             | Self::FeatureDimensionBindingInferred
             | Self::FeatureRoundSweepAssumed
@@ -1169,6 +1175,7 @@ mod tests {
                 "feature.sweep-profile-inferred",
                 "feature.shell-removed-face-assumed",
                 "feature.blend-edge-inferred",
+                "feature.blend-edges-contradicted",
                 "feature.hole-depth-computed",
                 "feature.dimension-binding-inferred",
                 "feature.round-sweep-assumed",

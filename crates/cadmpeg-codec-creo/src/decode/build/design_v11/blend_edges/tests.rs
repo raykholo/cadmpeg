@@ -17,7 +17,9 @@ use crate::decode::section::SectionGeometry;
 use crate::decode::sketch_ids::sketch_entity_id;
 use crate::decode::source_carriers::SourceUnitCarriers;
 use crate::feature::entity::{EntryPayload, FeatureEntityTable, FeatureEntityTableEntry};
-use crate::feature::rows::{AffectedIdKind, FeatureAffectedIds};
+use crate::feature::rows::{
+    AffectedIdKind, FeatureAffectedIds, FeatureReplayAffectedIds, ReplayExtentSource,
+};
 use crate::feature::schema::SchemaClass;
 use crate::test_support::{dim_array, DimSlot};
 
@@ -473,7 +475,10 @@ fn taken_edges(changes: &[FaceContours]) -> Option<Taken> {
 fn the_contours_state_the_edge_a_blend_took_and_not_the_edges_it_trimmed() {
     assert_eq!(
         taken_edges(&corner()),
-        Some(Taken::from([([1, 2], vec![BTreeSet::from([3, 4])])]))
+        Some(Taken::from([(
+            [1, 2],
+            BTreeMap::from([(12, BTreeSet::from([3, 4]))])
+        )]))
     );
 }
 
@@ -484,8 +489,70 @@ fn a_face_with_two_contour_records_states_no_taken_edge() {
     assert_eq!(taken_edges(&changes), None);
 }
 
+/// The affected-edge list of [`corner`].
+const TRIMMED: [u32; 4] = [13, 14, 23, 24];
+
+#[test]
+fn the_affected_edges_are_those_the_blend_trimmed_and_not_the_one_it_took() {
+    let changes = corner();
+    let changes = changes.iter().collect::<Vec<_>>();
+    let against = |affected: &[u32]| {
+        contradicted(&changes, &taken(&changes).expect("taken edges"), affected)
+            .into_iter()
+            .collect::<Vec<_>>()
+    };
+    assert!(against(&TRIMMED).is_empty());
+    // The taken edge, an edge of no removed contour, and a missing edge.
+    assert_eq!(against(&[12, 13, 14, 23, 24]), [12]);
+    assert_eq!(against(&[13, 14, 23, 24, 99]), [99]);
+    assert_eq!(against(&[13, 14, 23]), [24]);
+}
+
+#[test]
+fn an_affected_edge_that_keeps_its_identifier_is_no_contradiction() {
+    // Edge 31 stays in both contours of face 1, and is affected or not.
+    let mut changes = corner();
+    changes[0] = change(1, &[&[12, 13, 14, 31]], &[&[19, 113, 114, 31]]);
+    let changes = changes.iter().collect::<Vec<_>>();
+    let taken = taken(&changes).expect("taken edges");
+    assert!(contradicted(&changes, &taken, &TRIMMED).is_empty());
+    assert!(contradicted(&changes, &taken, &[13, 14, 23, 24, 31]).is_empty());
+}
+
+#[test]
+fn lists_that_contradict_each_other_are_noted() {
+    let record = FeatureRecord::new(
+        FeatureId::mint("creo:model:feature#50").expect("feature id"),
+        stored_blend(SchemaClass::Round, &[RADIUS_2]),
+    );
+    let mut scan = crate::test_support::empty_container_scan();
+    scan.features.face_contours = corner();
+    assert!(contradiction(&scan, &record).is_none());
+    let list = |edge_ids: &[u32]| FeatureReplayAffectedIds {
+        feature_id: 50,
+        geometry_ids: vec![1, 2, 3, 4],
+        edge_ids: edge_ids.to_vec(),
+        geometry_extent: ReplayExtentSource::Explicit,
+        edge_extent: ReplayExtentSource::Explicit,
+        offset: 0,
+    };
+    scan.features.replay_affected_ids = vec![list(&TRIMMED)];
+    assert!(contradiction(&scan, &record).is_none());
+    scan.features.replay_affected_ids = vec![list(&[12, 13, 14, 23, 24])];
+    let note = contradiction(&scan, &record).expect("a contradiction");
+    assert_eq!(
+        note.code,
+        crate::loss::CreoLossCode::FeatureBlendEdgesContradicted.kind()
+    );
+    assert!(
+        note.message.contains("stored edges 12;"),
+        "{}",
+        note.message
+    );
+}
+
 fn one_taken_edge() -> Taken {
-    Taken::from([([1, 2], vec![BTreeSet::from([3, 4])])])
+    Taken::from([([1, 2], BTreeMap::from([(12, BTreeSet::from([3, 4]))]))])
 }
 
 #[test]
@@ -519,7 +586,7 @@ fn a_taken_edge_that_the_blend_face_fits_is_the_selection() {
 fn taken_edges_that_do_not_match_the_blend_faces_are_unread() {
     let with = |pair: [u32; 2]| {
         let mut taken = one_taken_edge();
-        taken.insert(pair, vec![BTreeSet::new()]);
+        taken.insert(pair, BTreeMap::from([(12, BTreeSet::new())]));
         taken
     };
     let mut no_support = rounded();
@@ -541,7 +608,7 @@ fn taken_edges_that_do_not_match_the_blend_faces_are_unread() {
             rounded(),
             &[9][..],
             ROUND,
-            Taken::from([([1, 5], vec![BTreeSet::new()])]),
+            Taken::from([([1, 5], BTreeMap::from([(12, BTreeSet::new())]))]),
         ),
         (
             "two pairs are beside the blend face",
@@ -606,7 +673,7 @@ fn taken_edges_that_do_not_match_the_blend_faces_are_unread() {
             rounded(),
             &[9][..],
             ROUND,
-            Taken::from([([1, 3], vec![BTreeSet::new()])]),
+            Taken::from([([1, 3], BTreeMap::from([(12, BTreeSet::new())]))]),
         ),
     ] {
         assert!(
@@ -644,7 +711,7 @@ fn two_edges_between_the_same_faces_are_told_apart_by_their_ends() {
     let solid = rounded_twice();
     let taken = |ends: [&[u32]; 2]| {
         let ends = ends.map(|faces| faces.iter().copied().collect::<BTreeSet<_>>());
-        Taken::from([([1, 2], ends.to_vec())])
+        Taken::from([([1, 2], [12, 13].into_iter().zip(ends).collect())])
     };
     let (edges, picks) =
         stored_edges(&solid, &[8, 9], ROUND, &taken([&[3, 4], &[5, 6]])).expect("two edges");
