@@ -2490,7 +2490,7 @@ Unstated regions:
 
 ## `contour_slots`
 
-Spec §15.5 · layout: byte offsets · size: 268 B
+Spec §15.5 · layout: byte offsets · size: 688 B
 
 Offsets are relative to the end of the function name.
 
@@ -2507,6 +2507,9 @@ Parsed by:
 | 208 | 4 | `width` | `u32` | little | spec | \| 208 \| `CLSID_JDim` extent distance along the profile normal \| |
 | 236 | 4 | `radius` | `u32` | little | spec | \| 236 \| `Double Value Object` inside bend radius \| |
 | 264 | 4 | `neutral_factor` | `u32` | little | spec | \| 264 \| `Double Value Object` neutral factor \| |
+| 628 | 4 | `bend_method` | `u32` | little | spec | \| 628 \| `Double Value Object` bend method, the document variable of §15.1 index 13 \| |
+| 656 | 4 | `bend_deduction` | `u32` | little | spec | \| 656 \| `Double Value Object` bend deduction, the document variable of §15.1 index 11 \| |
+| 684 | 4 | `bend_allowance` | `u32` | little | spec | \| 684 \| `Double Value Object` bend allowance, the document variable of §15.1 index 12 \| |
 
 Unstated regions:
 
@@ -2518,6 +2521,9 @@ Unstated regions:
 - `184..208` (24 B): Other feature fields.
 - `212..236` (24 B): Other feature fields.
 - `240..264` (24 B): Other feature fields.
+- `268..628` (360 B): Other feature fields.
+- `632..656` (24 B): Other feature fields.
+- `660..684` (24 B): Other feature fields.
 
 ## `unfold_slots`
 

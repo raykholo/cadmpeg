@@ -238,10 +238,19 @@ fn rule(
             )));
             None
         }
+        (None, Some(factor))
+            if values[BEND_DEDUCTION].is_none() && values[BEND_ALLOWANCE].is_none() =>
+        {
+            losses.push(SolidEdgeLossCode::SheetMetalBendMethodAssumed.note(
+                "the document states no bend method, no bend deduction and no bend allowance; the \
+                 neutral factor of the table is assumed to set the bend allowance of the rule",
+            ));
+            FiniteReal::new(factor).map(|factor| BendAllowance::KFactor(Dimension::Literal(factor)))
+        }
         (None, _) => {
             losses.push(
                 SolidEdgeLossCode::SheetMetalBendMethodUnread
-                    .note("the table lists no bend method; the rule states no bend allowance"),
+                    .note("the document states no bend method; the rule states no bend allowance"),
             );
             None
         }
@@ -440,6 +449,7 @@ fn code_of(value: f64) -> Option<i64> {
         .map(i64::from)
 }
 
+mod bend_method;
 pub(crate) mod contour;
 pub(crate) mod corner;
 pub(crate) mod flange;

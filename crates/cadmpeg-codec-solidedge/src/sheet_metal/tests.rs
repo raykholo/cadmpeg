@@ -250,6 +250,37 @@ fn bend_method_outside_the_table_is_unread() {
 }
 
 #[test]
+fn a_table_without_bend_method_variables_takes_the_neutral_factor_as_an_assumption() {
+    // Indices 2 to 10: no bend deduction, bend allowance or bend method.
+    let result = base_tab(0.002, 2.0, Some(variable_table(9, &records(0.0)[..9])));
+    assert_eq!(errors(&result), Vec::<String>::new());
+    let rule = &result.ir().design.sheet_metal_rules[0];
+    let Some(BendAllowance::KFactor(Dimension::Literal(factor))) = &rule.allowance else {
+        panic!("expected a K-factor allowance");
+    };
+    assert!((factor.get() - 0.4).abs() <= EPS_VALUE);
+    assert!(rule.source_settings.is_empty());
+    let codes = codes(&result);
+    assert!(codes.contains(&"sheet-metal.bend-method-assumed".to_owned()));
+    assert!(!codes.contains(&"sheet-metal.bend-method-unread".to_owned()));
+}
+
+#[test]
+fn a_table_with_a_bend_value_and_no_bend_method_states_no_allowance() {
+    // Indices 2 to 11, then 2 to 10 and 12.
+    let all = records(0.0);
+    let mut allowance = all[..9].to_vec();
+    allowance.push(all[10]);
+    for table in [all[..10].to_vec(), allowance] {
+        let result = base_tab(0.002, 2.0, Some(variable_table(10, &table)));
+        assert!(result.ir().design.sheet_metal_rules[0].allowance.is_none());
+        let codes = codes(&result);
+        assert!(codes.contains(&"sheet-metal.bend-method-unread".to_owned()));
+        assert!(!codes.contains(&"sheet-metal.bend-method-assumed".to_owned()));
+    }
+}
+
+#[test]
 fn part_table_states_no_rule() {
     let result = base_tab(
         0.002,

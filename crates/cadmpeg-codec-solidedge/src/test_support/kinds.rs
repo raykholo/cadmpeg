@@ -2,6 +2,7 @@
 //! Synthetic hem, contour flange, unfold, refold and close-corner documents
 //! (`docs/formats/solidedge.md` §15.4 to §15.7).
 
+use super::flange::relation_body;
 use super::{
     feature_with_streams, number_profile_classes, part_body, profile_2d_body, profile_group,
     put_reals, put_words, slot_object, Member2d, Object, ProfileFrame, Slot, EXTENT_CLASSES,
@@ -9,7 +10,7 @@ use super::{
 };
 
 /// The class names of a kind document, by form.
-const KIND_CLASSES: [&str; 18] = [
+const KIND_CLASSES: [&str; 19] = [
     EXTENT_CLASSES[0],
     EXTENT_CLASSES[1],
     EXTENT_CLASSES[2],
@@ -28,11 +29,15 @@ const KIND_CLASSES: [&str; 18] = [
     EXTENT_CLASSES[15],
     EXTENT_CLASSES[16],
     "CLSID_JMTopologyProxy",
+    "Assoc subsystem Standard Relation implementation",
 ];
 const PROXY_FORM: u16 = 17;
+const RELATION_FORM: u16 = 18;
 /// The first slot object and the edge proxy of a kind document.
 const SLOT_OBJECT: u32 = 400;
 const PROXY_OBJECT: u32 = 380;
+/// The distance from a slot object's identifier to its relation's.
+const RELATION_OFFSET: u32 = 1000;
 /// Bytes of the slot area after the function name.
 const AREA: usize = 324;
 /// Bytes after the function name of the edge and profile slots.
@@ -149,9 +154,22 @@ pub(crate) fn kind_document(
     slots: &[(usize, Slot)],
     streams: &[(&str, Vec<u8>)],
 ) -> Vec<u8> {
+    kind_document_with_relations(function, operand, slots, &[], streams)
+}
+
+/// As [`kind_document`], with one relation for each entry of `bound`: a slot,
+/// by its bytes after the name, and the variable object that it follows.
+pub(crate) fn kind_document_with_relations(
+    function: &str,
+    operand: &Operand<'_>,
+    slots: &[(usize, Slot)],
+    bound: &[(usize, u32)],
+    streams: &[(&str, Vec<u8>)],
+) -> Vec<u8> {
     let mut body = part_body(function);
     let end = body.len();
-    body.resize(end + AREA + 4, 0);
+    let area = slots.iter().map(|(after, _)| *after).fold(AREA, usize::max);
+    body.resize(end + area + 4, 0);
     let mut extra = Vec::new();
     let mut classes = KIND_CLASSES.to_vec();
     match operand {
@@ -209,6 +227,14 @@ pub(crate) fn kind_document(
         if let Some(object) = slot_object(id, *slot) {
             body[end + after..end + after + 4].copy_from_slice(&id.to_le_bytes());
             extra.push(object);
+        }
+        for (_, variable) in bound.iter().filter(|(bound, _)| bound == after) {
+            extra.push(Object {
+                id: id + RELATION_OFFSET,
+                form: RELATION_FORM,
+                flags: 0,
+                body: relation_body(id, *variable),
+            });
         }
     }
     feature_with_streams(body, extra, &classes, streams)

@@ -475,9 +475,9 @@ fields. Use separate views with repeated geometry to compare ownership routes.
 
 **Question.** Which stored fields carry the unread sheet-metal rule parameters, bend methods, relief controls, and secondary flange/hem/contour-flange/corner operands?
 
-**Known.** `crates/cadmpeg-codec-solidedge/src/loss.rs` defines ten `sheet-metal.*` loss codes covering undecoded or unstated fields in sheet-metal documents: `rule-unread`, `bend-method-unread`, `bend-operand-unread`, `bend-value-unstated`, `relief-unstated`, `base-tab-unread`, `flange-field-unread`, `hem-field-unread`, `contour-flange-unread`, and `corner-field-unread`.
+**Known.** `crates/cadmpeg-codec-solidedge/src/loss.rs` defines twelve `sheet-metal.*` loss codes covering undecoded, unstated or assumed fields in sheet-metal documents: `rule-unread`, `bend-method-unread`, `bend-method-assumed`, `bend-operand-unread`, `bend-value-unstated`, `relief-unstated`, `base-tab-unread`, `flange-field-unread`, `hem-field-unread`, `contour-flange-unread`, `contour-thickness-assumed`, and `corner-field-unread`. The bend method, its value and their relation to the document variables are stated for the document (§15.1), the flange (§15.3) and the base contour flange (§15.5). A document whose variable table ends at index 10 stores no bend method. That its neutral factor sets the flat length is an assumption.
 
-**Need.** Save a baseline sheet-metal part with one base tab, flange, hem, contour flange, and corner treatment, then save one variant per changed rule or feature option (bend method, bend allowance/deduction, relief type, flange width/offset, hem style, corner break). Compare the changed slots in the sheet-metal rule and function objects.
+**Need.** Save a baseline sheet-metal part with one base tab, flange, hem, contour flange, and corner treatment, then save one variant per changed rule or feature option (relief type, flange width/offset, hem style, hem bend method, corner break). Compare the changed slots in the sheet-metal rule and function objects. For the assumed bend method, save a document whose variable table ends at index 10 with one bend and its flat pattern, then a copy with only the neutral factor changed, and compare the flat lengths.
 
 ### DR-4065E. Unread secondary and tertiary unit settings
 

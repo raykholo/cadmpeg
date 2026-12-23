@@ -3284,8 +3284,8 @@ version `1`. `n` records of 24 bytes follow:
 
 The key is `(i - 1) << 24 | 2` for index `i` 2 or 3, and `i << 24` for the
 other indices. A part document (`.par`) lists indices 2 and 3. A sheet-metal
-document (`.psm`) lists indices 2 to 13. An assembly document lists no
-record. The indices are:
+document (`.psm`) lists indices 2 to 13 or indices 2 to 10. An assembly
+document lists no record. The indices are:
 
 | Index | Variable |
 | ---: | --- |
@@ -3318,6 +3318,15 @@ the bend allowance. The three variables keep their values under every
 method. The bend method and the three values do not depend on a flange angle
 or the material thickness. The referenced object of the bend method stores the
 UTF-16 text `0=Neutral Factor; 1=Bend Deduction; 2=Bend Allowance`.
+
+A table that ends at index 10 has no variable for the bend method, the bend
+deduction or the bend allowance, and the cluster holds no object with the
+UTF-16 text of the bend method. The neutral factor is then the only stored
+variable that can set the flat length. The decoder assumes that it does, states
+it as the bend allowance of the rule and charges
+`sheet-metal.bend-method-assumed`. A table that lists a bend deduction or a bend
+allowance and no bend method states no bend allowance and charges
+`sheet-metal.bend-method-unread`.
 
 A bend of inside radius `r` in material of thickness `t` and bend sweep
 angle `theta` (radians) has the outside setback `ossb = (r + t) * tan(theta / 2)`.
@@ -3468,7 +3477,12 @@ method (neutral factor, bend deduction or bend allowance); the relation
 objects of its other variables remain. Its variable of the selected method
 holds the value of the flange, and the document variable keeps its own value.
 The decoder states that method and value as native options of the flange and
-reports `sheet-metal.bend-value-unstated`.
+reports `sheet-metal.bend-value-unstated`. A flange whose bend method and
+selected value both follow the document variables states neither, and the rule
+that it names governs. Where the method slot does not read, the decoder states
+the neutral factor of the flange without a method. It then charges
+`sheet-metal.flange-field-unread`, unless the document has a rule and no
+bend-method variable (§15.1).
 
 A `JMBendTable` object stores 362 bytes and one 93-byte record per bend. In
 record `k`, the `f64` at object offset 374 + 93`k` is the inside bend radius
@@ -3536,6 +3550,9 @@ these object identifiers after the end of its function name:
 | 208 | `CLSID_JDim` extent distance along the profile normal |
 | 236 | `Double Value Object` inside bend radius |
 | 264 | `Double Value Object` neutral factor |
+| 628 | `Double Value Object` bend method, the document variable of §15.1 index 13 |
+| 656 | `Double Value Object` bend deduction, the document variable of §15.1 index 11 |
+| 684 | `Double Value Object` bend allowance, the document variable of §15.1 index 12 |
 
 The projection side at offset 180 is the side value of §6.2: `1` extends the
 flange against the profile normal, `2` along it, and `3` to both sides of the
@@ -3577,9 +3594,17 @@ A closed or branched profile, separate chains, an unread member or a curve that
 is not a line, an arc or an elliptical arc leaves the side unstated with
 `sheet-metal.contour-flange-unread`.
 
-The stored scalar fields also remain native options. Neutral
-factor, relief and width semantics remain incomplete and retain
-`sheet-metal.contour-flange-unread`. A field that does not read adds the same
+The neutral factor at offset 264 and the slots at offsets 628, 656 and 684 are
+variable objects of the contour flange. They follow the document variables by
+the relation objects of §15.3, and the bend method selects the value in the same
+way. The decoder states a bend method or value that the contour flange sets as
+native options with `sheet-metal.bend-value-unstated`. Where both follow the
+document, the contour flange names the rule and states neither. A contour flange
+of a document without a bend-method variable (§15.1) has no object of that kind
+at offset 628, and its neutral factor remains a native option.
+
+The other stored scalar fields also remain native options. Relief and width
+semantics remain incomplete and retain `sheet-metal.contour-flange-unread`. A field that does not read adds the same
 loss code and names the field.
 
 ### 15.6 Unfold and refold

@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 //! Base contour flanges (`docs/formats/solidedge.md` §15.5): a
 //! `JMBaseContourFlangeFunction` feature states its open profile, its inside
-//! bend radius, its neutral factor, its thickness, its projection side
+//! bend radius, its bend method, its thickness, its projection side
 //! and its finite extent as a typed contour flange with native controls.
 //!
 //! A feature whose profile is not a stated sketch stays unresolved and adds
@@ -18,8 +18,9 @@ use cadmpeg_ir::design::options::SymmetricMeasure;
 use cadmpeg_ir::design::options::{NativeOption, NativeOptions, Thickness};
 use cadmpeg_ir::document::CadIr;
 use cadmpeg_ir::report::loss::LossNote;
-use cadmpeg_ir::scalar::{FiniteReal, NonNegativeLength, PositiveLength};
+use cadmpeg_ir::scalar::{NonNegativeLength, PositiveLength};
 
+use super::bend_method::{self, bound_objects, Governing, MethodSlots, Slots};
 use super::millimetres;
 use super::option_key;
 use super::positive;
@@ -75,6 +76,7 @@ pub(crate) fn project(
         .enumerate()
         .map(|(i, row)| (row.id.clone(), i))
         .collect::<std::collections::BTreeMap<_, _>>();
+    let bound = bound_objects(cluster, types);
     for (entry, _, object, end) in part_functions(cluster, types, listed, |name| name == FUNCTION) {
         let loss_start = losses.len();
         let id = feature_id(entry);
@@ -133,24 +135,6 @@ pub(crate) fn project(
                 ),
             },
             Err(reason) => unread(losses, entry, &reason),
-        }
-        match double_slot(
-            cluster,
-            types,
-            &object,
-            end,
-            contour_slots::NEUTRAL_FACTOR,
-            "neutral factor",
-        ) {
-            Ok(stored) => match FiniteReal::new(stored) {
-                Some(factor) => {
-                    if let Some(key) = option_key("neutral_factor") {
-                        native_options.insert(key, NativeOption::Real(Dimension::Literal(factor)));
-                    }
-                }
-                None => unread(losses, entry, "the neutral factor is not finite"),
-            },
-            Err(reason) => unread(losses, entry, &format!("the neutral factor: {reason}")),
         }
         for (name, after, what, allowed) in [
             (
@@ -220,6 +204,44 @@ pub(crate) fn project(
         let typed =
             has_profile && radius_value.is_some() && distance.is_some() && projection.is_some();
         let mut assumed = Vec::new();
+        let governing = Governing {
+            rule: ir.design.sheet_metal_rules.first(),
+            named: typed,
+        };
+        let mut method = bend_method::read(
+            &Slots {
+                cluster,
+                types,
+                object: &object,
+                end,
+            },
+            &MethodSlots {
+                method: contour_slots::BEND_METHOD,
+                neutral_factor: contour_slots::NEUTRAL_FACTOR,
+                bend_deduction: contour_slots::BEND_DEDUCTION,
+                bend_allowance: contour_slots::BEND_ALLOWANCE,
+            },
+            entry,
+            &bound,
+            governing,
+        );
+        native_options.append(&mut method.options);
+        assumed.extend(method.native);
+        let no_method = method.no_method.is_some();
+        let listed = governing.rule.is_some() && !governing.lacks_method();
+        for reason in method
+            .no_method
+            .filter(|_| listed)
+            .iter()
+            .chain(&method.unread)
+        {
+            unread(losses, entry, reason);
+        }
+        let rule = ir
+            .design
+            .sheet_metal_rules
+            .first()
+            .map(|rule| rule.id.clone());
         let thickness = match double_slot(
             cluster,
             types,
@@ -240,8 +262,8 @@ pub(crate) fn project(
                 Some(thickness)
             }
             Err(reason) => {
-                let rule = rule_thickness(ir).filter(|_| typed);
-                if rule.is_some() {
+                let rule_value = rule_thickness(ir).filter(|_| typed);
+                if rule_value.is_some() {
                     assumed.push(SolidEdgeLossCode::SheetMetalContourThicknessAssumed.note(
                         format!(
                             "the contour flange of feature object {entry:#x} does not state its \
@@ -252,7 +274,7 @@ pub(crate) fn project(
                 } else {
                     unread(losses, entry, &reason);
                 }
-                rule
+                rule_value
             }
         };
         let wall_side = thickness_side
@@ -301,10 +323,15 @@ pub(crate) fn project(
             }
             continue;
         }
+        let method_note = if no_method {
+            "it states no bend method; "
+        } else {
+            ""
+        };
         losses.push(
             SolidEdgeLossCode::SheetMetalContourFlangeUnread.note(format!(
                 "the contour flange of feature object {entry:#x} states its profile, bend radius and extent; \
-                 its native neutral factor is retained; its reliefs and width are not stated"
+                 {method_note}its reliefs and width are not stated"
             )),
         );
         if let Some(feature) = feature_indices
@@ -348,7 +375,7 @@ pub(crate) fn project(
                             relief: None,
                         },
                         vertex_bends: Vec::new(),
-                        rule: None,
+                        rule,
                     },
                     native_options,
                     source_settings: NativeOptions::new(),

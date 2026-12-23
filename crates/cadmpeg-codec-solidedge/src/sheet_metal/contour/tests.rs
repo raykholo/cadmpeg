@@ -7,7 +7,10 @@ use cadmpeg_ir::design::feature::{FeatureOperation, OperationFamily};
 use cadmpeg_ir::design::ops::sheet_metal::SheetMetalKind;
 use cadmpeg_ir::design::options::{NativeOption, NativeOptions, Thickness, WallSide};
 
-use crate::test_support::{kind_document, variable_table, Member2d, Operand, ProfileFrame, Slot};
+use crate::test_support::{
+    kind_document, kind_document_with_relations, variable_table, Member2d, Operand, ProfileFrame,
+    Slot,
+};
 
 /// Agreement of a computed millimetre value with the hand-computed one.
 const EPS_VALUE: f64 = 1e-9;
@@ -505,29 +508,157 @@ fn a_walk_without_a_free_first_end_states_a_side() {
     }
 }
 
+/// The variables of a document with thickness 3 mm, neutral factor 0.33, bend
+/// deduction 1.1 mm, bend allowance 2.2 mm and the neutral factor method.
+const RECORDS: [(u32, f64); 12] = [
+    (2, 7800.0),
+    (3, 0.001),
+    (4, 0.003),
+    (5, 0.001),
+    (6, 0.001),
+    (7, 0.001),
+    (8, 0.33),
+    (9, 0.005),
+    (10, 0.0001),
+    (11, 0.0011),
+    (12, 0.0022),
+    (13, 0.0),
+];
+
+/// A flange beside a table of the first `count` variables. Each entry of
+/// `bound` names a slot and the variable object that it follows.
+fn decode_with_rule(slots: &[(usize, Slot)], bound: &[(usize, u32)], count: usize) -> DecodeResult {
+    let table = variable_table(u32::try_from(count).unwrap(), &RECORDS[..count]);
+    let members = open_profile();
+    crate::test_support::decode(kind_document_with_relations(
+        "JMBaseContourFlangeFunction",
+        &Operand::Profile(&XZ, &members),
+        slots,
+        bound,
+        &[("CustomPropertyVariableInfo", table)],
+    ))
+}
+
+/// The slots of a flange with bend method `method`, neutral factor 0.44, bend
+/// deduction 3.5 mm and bend allowance 6 mm.
+fn method_slots(method: f64) -> Vec<(usize, Slot)> {
+    let mut slots = without(264);
+    slots.extend([
+        (264, Slot::Double(0.44)),
+        (628, Slot::Double(method)),
+        (656, Slot::Double(0.0035)),
+        (684, Slot::Double(0.006)),
+    ]);
+    slots
+}
+
+fn real(options: &NativeOptions, name: &str) -> Option<f64> {
+    let key = format!("solidedge:{name}");
+    let (_, option) = options.iter().find(|(k, _)| k.as_str() == key)?;
+    let NativeOption::Real(Dimension::Literal(value)) = option else {
+        panic!("expected a literal real");
+    };
+    Some(value.get())
+}
+
+fn names_the_rule(result: &DecodeResult) -> bool {
+    let design = &result.ir().design;
+    let FeatureOperation::SheetMetal(sheet) = &design.features[0].definition.operation else {
+        panic!("expected a contour flange");
+    };
+    let SheetMetalKind::ContourFlange { rule, .. } = &sheet.kind else {
+        panic!("expected a contour flange");
+    };
+    rule.as_ref() == Some(&design.sheet_metal_rules[0].id)
+}
+
+const NATIVE: &str = "sheet-metal.bend-value-unstated";
+
+#[test]
+fn an_own_bend_method_is_stated_with_the_value_it_selects() {
+    for (method, factor, deduction, allowance) in [
+        (0, Some(0.44), None, None),
+        (1, None, Some(3.5), None),
+        (2, None, None, Some(6.0)),
+    ] {
+        let result = decode_with_rule(&method_slots(f64::from(method)), &[], 12);
+        let options = options(&result);
+        assert_eq!(integer(options, "bend_method"), Some(i64::from(method)));
+        for (found, expected) in [
+            (real(options, "neutral_factor"), factor),
+            (length(options, "bend_deduction"), deduction),
+            (length(options, "bend_allowance"), allowance),
+        ] {
+            assert_eq!(found.is_some(), expected.is_some(), "method {method}");
+            if let (Some(found), Some(expected)) = (found, expected) {
+                assert!((found - expected).abs() <= EPS_VALUE);
+            }
+        }
+        assert!(names_the_rule(&result));
+        assert_eq!(codes(&result), [NATIVE, ASSUMED, UNREAD]);
+        assert!(result.ir().design.features[0].unstated.is_none());
+    }
+}
+
+#[test]
+fn a_bend_method_and_value_that_follow_the_document_leave_the_rule_to_govern() {
+    let result = decode_with_rule(&method_slots(0.0), &[(264, 1008), (628, 1013)], 12);
+    let stated = options(&result);
+    assert!(integer(stated, "bend_method").is_none());
+    assert!(real(stated, "neutral_factor").is_none());
+    assert!(names_the_rule(&result));
+    assert_eq!(codes(&result), [ASSUMED, UNREAD]);
+
+    // The method follows the document and the factor does not.
+    let result = decode_with_rule(&method_slots(0.0), &[(628, 1013)], 12);
+    let stated = options(&result);
+    assert_eq!(integer(stated, "bend_method"), Some(0));
+    assert!((real(stated, "neutral_factor").unwrap() - 0.44).abs() <= EPS_VALUE);
+    assert_eq!(codes(&result), [NATIVE, ASSUMED, UNREAD]);
+}
+
+#[test]
+fn a_document_without_a_bend_method_leaves_the_neutral_factor_on_the_flange() {
+    let result = decode_with_rule(&full_slots(), &[(264, 1008)], 9);
+    let stated = options(&result);
+    assert!(integer(stated, "bend_method").is_none());
+    assert!((real(stated, "neutral_factor").unwrap() - 0.33).abs() <= EPS_VALUE);
+    assert!(names_the_rule(&result));
+    assert_eq!(
+        codes(&result),
+        ["sheet-metal.bend-method-assumed", ASSUMED, UNREAD]
+    );
+    assert!(result.ir().design.features[0].unstated.is_none());
+    assert!(result
+        .report()
+        .losses
+        .iter()
+        .any(|loss| loss.message.contains("it states no bend method")));
+}
+
+#[test]
+fn a_bend_method_that_does_not_read_keeps_the_neutral_factor_and_a_loss() {
+    let unlisted = method_slots(7.0);
+    let mut missing = method_slots(0.0);
+    missing.retain(|(after, _)| *after != 628);
+    for slots in [unlisted, missing] {
+        let result = decode_with_rule(&slots, &[(264, 1008)], 12);
+        let stated = options(&result);
+        assert!(integer(stated, "bend_method").is_none());
+        assert!((real(stated, "neutral_factor").unwrap() - 0.44).abs() <= EPS_VALUE);
+        assert_eq!(codes(&result), [UNREAD, ASSUMED, UNREAD]);
+        assert_eq!(
+            result.ir().design.features[0].unstated,
+            Some(cadmpeg_ir::topology::Unstated::Members)
+        );
+    }
+}
+
 #[test]
 fn an_unread_thickness_takes_the_sheet_metal_rule_as_an_assumption() {
-    let records = [
-        (2, 7800.0),
-        (3, 0.001),
-        (4, 0.003),
-        (5, 0.001),
-        (6, 0.001),
-        (7, 0.001),
-        (8, 0.33),
-        (9, 0.005),
-        (10, 0.0001),
-        (11, 0.0),
-        (12, 0.0),
-        (13, 0.0),
-    ];
-    let table = variable_table(12, &records);
-    let members = open_profile();
-    let result = decode_with(
-        &Operand::Profile(&XZ, &members),
-        &without(96),
-        &[("CustomPropertyVariableInfo", table)],
-    );
+    let mut slots = without(96);
+    slots.push((628, Slot::Double(0.0)));
+    let result = decode_with_rule(&slots, &[(264, 1008), (628, 1013)], 12);
     let (value, side) = thickness(&result);
     assert!((value.unwrap() - 3.0).abs() <= EPS_VALUE);
     assert_eq!(side, Some(WallSide::Left));
