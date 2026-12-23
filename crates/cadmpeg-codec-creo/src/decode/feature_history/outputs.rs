@@ -725,9 +725,10 @@ pub(in super::super) fn feature_reference_name<'a>(
         .then_some(record.name_bytes.as_slice())
 }
 
-/// Whether the file stores states of the feature and they agree on no
-/// operation.
-pub(in super::super) fn has_rejected_state(scan: &ContainerScan, feature_id: u32) -> bool {
+/// Whether the model leaves the feature out for its stored states: they agree
+/// on no operation, and no surface of the body names the feature. A feature
+/// with a `VisibGeom` surface is part of the model whatever its states say.
+pub(in super::super) fn left_out_for_states(scan: &ContainerScan, feature_id: u32) -> bool {
     let features = &scan.features;
     features
         .operation_states
@@ -737,6 +738,11 @@ pub(in super::super) fn has_rejected_state(scan: &ContainerScan, feature_id: u32
             .operations
             .iter()
             .any(|operation| operation.feature_id == feature_id)
+        && !scan
+            .surfaces
+            .rows
+            .iter()
+            .any(|row| row.feature_id == feature_id)
 }
 
 pub(in super::super) fn owned_section_feature_id(
