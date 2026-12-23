@@ -3571,7 +3571,7 @@ the thickness on the convex side.
 
 The decoder assumes that the walk of each section profile starts as the walk of
 a base contour flange does (§15.5). It charges
-`sheet-metal.lofted-flange-assumed` for each stated side (DR-4390).
+`sheet-metal.lofted-flange-assumed` for each stated side (DR-4517).
 
 The side is relative to the first curve of each section sketch. The decoder
 states no side when these curves give different sides, when the sketch normals

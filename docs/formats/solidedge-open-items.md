@@ -466,7 +466,7 @@ fields. Use separate views with repeated geometry to compare ownership routes.
 
 **Need.** Save a baseline sheet-metal part with one base tab, flange, hem, contour flange, and corner treatment, then save one variant per changed rule or feature option (bend method, bend allowance/deduction, relief type, flange width/offset, hem style, corner break). Compare the changed slots in the sheet-metal rule and function objects.
 
-### DR-4390. Lofted flange walk, sketch normals and option code
+### DR-4517. Lofted flange walk, sketch normals and option code
 
 **Question.** Where does the walk that the thickness side of a lofted flange (§15.8) uses start? Which normal does the side value use when two section sketches have opposite normals? What does the option code select?
 
