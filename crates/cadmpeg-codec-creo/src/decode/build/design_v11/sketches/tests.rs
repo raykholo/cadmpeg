@@ -484,3 +484,25 @@ fn a_minted_end_is_construction_only_when_no_real_curve_ends_at_it() {
     section.unstated_points.insert(format!("{RECORD}:point#2"));
     assert_eq!(classes(&section), [Some(true), None, None, None]);
 }
+
+#[test]
+fn a_sweep_names_the_solved_section_it_owns() {
+    let sections = [section()];
+    let sweep = |profile| {
+        Operation::Sweep(Sweep {
+            profile,
+            path: None,
+            effect: crate::decode::operation::Effect::NewBody,
+            solid: None,
+            witnessed: true,
+        })
+    };
+    let solved = sweep(Profile::Sketch(sections[0].id.clone()));
+    assert_eq!(
+        profile(&solved, &sections).map(|section| &section.id),
+        Some(&sections[0].id)
+    );
+    for unsolved in [Profile::Native(RECORD.to_owned()), Profile::Unread] {
+        assert!(profile(&sweep(unsolved), &sections).is_none());
+    }
+}
