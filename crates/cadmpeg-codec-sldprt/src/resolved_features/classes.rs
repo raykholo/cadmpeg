@@ -391,6 +391,25 @@ pub(crate) fn history_classes<'a, L: Borrow<FeatureInputLane>>(
         }
     }
 
+    for (feature, bound) in features.iter().zip(&mut bound) {
+        if bound.is_some() || feature.kind != FILLET_TYPE {
+            continue;
+        }
+        let mut candidates = name_tokens
+            .of(feature, &history_name_counts)
+            .iter()
+            .filter_map(|&(id, token)| {
+                let lane = lanes.iter().copied().find(|lane| lane.id == id)?;
+                fillet_class_of_token(lane, token, &classes_by_token)
+            })
+            .collect::<Vec<_>>();
+        candidates.sort_by(Ord::cmp);
+        candidates.dedup();
+        if let [class] = candidates.as_slice() {
+            *bound = Some(*class);
+        }
+    }
+
     let legacy_hole_bindings = legacy_repeated_hole_wizard_classes(histories, &bound, lanes);
     for (feature, bound) in features.iter().zip(&mut bound) {
         if bound.is_none() {
@@ -406,6 +425,52 @@ pub(crate) fn history_classes<'a, L: Borrow<FeatureInputLane>>(
         }
     }
     bound
+}
+
+/// The `Type` that a history record states for a fillet.
+const FILLET_TYPE: &str = "Fillet";
+
+/// The fillet class that the class tag `token` of `lane` names: the one that
+/// the lane declares for a named object, where the lane declares exactly one,
+/// no other tag has it, and its place among the declarations agrees with the
+/// place of `token` among the tags whose classes `held` gives by lane and tag.
+/// A tag below the map count that the lane states names no class that the lane
+/// declares.
+fn fillet_class_of_token<'a>(
+    lane: &'a FeatureInputLane,
+    token: u16,
+    held: &HashMap<(&str, u16), Vec<&str>>,
+) -> Option<&'a str> {
+    let index = Some(token).filter(|&token| is_class_token(token))? & 0x7fff;
+    let count = crate::archive::resolved_count(&lane.native_payload)?;
+    if u32::from(index) < count {
+        return None;
+    }
+    let mut fillets = declared_objects(&lane.classes, &lane.names)
+        .into_iter()
+        .map(|(_, class)| class)
+        .filter(|class| native_object_class(class) == NativeClassKind::Fillet)
+        .collect::<Vec<_>>();
+    fillets.sort_unstable_by(Ord::cmp);
+    fillets.dedup();
+    let &[fillet] = fillets.as_slice() else {
+        return None;
+    };
+    let declared_at = |name: &str| {
+        let declared = lane.classes.iter().filter(|class| class.name == name);
+        declared.map(|class| class.offset).min()
+    };
+    let at = declared_at(fillet)?;
+    let agrees = held
+        .iter()
+        .filter(|((id, _), _)| *id == lane.id)
+        .all(|(&(_, other), classes)| match *classes.as_slice() {
+            [class] if class == fillet => false,
+            [class] if is_class_token(other) => declared_at(class)
+                .is_none_or(|declared| (declared < at) == ((other & 0x7fff) < index)),
+            _ => true,
+        });
+    agrees.then_some(fillet)
 }
 
 /// The `(lane id, repeated class token)` of every lane name that is not a
@@ -1347,6 +1412,131 @@ mod idless_history_binding_tests {
             .features
             .iter()
             .all(|feature| feature.input_class.as_deref() == Some("moHoleWzd_c")));
+    }
+
+    /// The classes of the features of a part whose lane states the map count
+    /// `count`, declares `declared` for the objects 1, 2, ... in order, and
+    /// names the objects after them by the tags `tagged`, each with its
+    /// `Type`.
+    fn classes_by_tag(
+        count: u32,
+        declared: &[(&str, &str)],
+        tagged: &[(u16, &str)],
+    ) -> Vec<Option<String>> {
+        let mut payload = count.to_le_bytes().to_vec();
+        let (mut classes, mut names, mut features) = (Vec::new(), Vec::new(), Vec::new());
+        let mut name = |offset: usize, features: &mut Vec<Feature>, kind: &str| {
+            let object = u32::try_from(features.len()).unwrap() + 1;
+            let mut record = feature(object, kind);
+            record.source_id = crate::records::FeatureSource::from_value(object);
+            names.push(FeatureInputName {
+                id: format!("name-{object}"),
+                parent: "lane".into(),
+                ordinal: object,
+                offset: u64_from_index(offset),
+                object_id: ObjectId::from_value(object),
+                value: record.name.clone(),
+            });
+            features.push(record);
+        };
+        for (class, kind) in declared {
+            classes.push(FeatureInputClass {
+                id: format!("class-{class}"),
+                parent: "lane".into(),
+                ordinal: u32::try_from(classes.len()).unwrap(),
+                offset: u64_from_index(payload.len()),
+                name: (*class).into(),
+            });
+            payload.resize(payload.len() + 6 + class.len(), 0);
+            name(payload.len(), &mut features, kind);
+            payload.resize(payload.len() + 8, 0);
+        }
+        for (tag, kind) in tagged {
+            payload.extend(tag.to_le_bytes());
+            name(payload.len(), &mut features, kind);
+            payload.resize(payload.len() + 8, 0);
+        }
+        let mut histories = [FeatureHistory {
+            id: "history".into(),
+            part_name: None,
+            properties: BTreeMap::new(),
+            content: Vec::new(),
+            configurations: Vec::new(),
+            features,
+        }];
+        let lane = FeatureInputLane {
+            id: "lane".into(),
+            configuration: None,
+            native_payload: payload.into(),
+            classes,
+            names,
+            scalars: Vec::new(),
+            relation_bindings: Vec::new(),
+            relation_instances: Vec::new(),
+            body_selections: Vec::new(),
+            edge_selections: Vec::new(),
+            surface_selections: Vec::new(),
+            generated_surface_identities: Vec::new(),
+            references: Vec::new(),
+            sketch_entities: Vec::new(),
+        };
+        bind_history_classes(&mut histories, &[lane]);
+        let [history] = histories;
+        let features = history.features.into_iter();
+        features.map(|feature| feature.input_class).collect()
+    }
+
+    /// The declarations of a plane, of a fillet whose `Type` is that of a
+    /// chamfer, and of a chamfer.
+    const ROUNDED: [(&str, &str); 3] = [
+        ("moRefPlane_c", "Plane"),
+        ("Fillet_c", "Chamfer"),
+        ("Chamfer_c", "Chamfer"),
+    ];
+
+    #[test]
+    fn a_fillet_named_by_a_tag_takes_the_fillet_class_of_its_lane() {
+        let tagged = [
+            (0x8110, "Plane"),
+            (0x8140, "Fillet"),
+            (0x8140, "Fillet"),
+            (0x8180, "Chamfer"),
+        ];
+        let classes = classes_by_tag(0x100, &ROUNDED, &tagged);
+        let fillet = Some("Fillet_c".to_owned());
+        assert_eq!(classes[4..6], [fillet.clone(), fillet]);
+        // The chamfer whose `Type` two classes share keeps no class.
+        assert_eq!(classes[6], None);
+        assert_eq!(
+            classes[..3],
+            ROUNDED.map(|(class, _)| Some(class.to_owned()))
+        );
+    }
+
+    #[test]
+    fn a_fillet_tag_that_the_lane_does_not_settle_names_no_class() {
+        let last = |count: u32, declared: &[(&str, &str)], tag: u16| {
+            let tagged = [(0x8110, "Plane"), (tag, "Fillet")];
+            classes_by_tag(count, declared, &tagged).pop().unwrap()
+        };
+        assert_eq!(last(0x100, &ROUNDED, 0x8140).as_deref(), Some("Fillet_c"));
+        // The tag precedes that of the plane, which is declared first.
+        assert_eq!(last(0x100, &ROUNDED, 0x8108), None);
+        // The tag names a class of the stream before the lane.
+        assert_eq!(last(0x141, &ROUNDED, 0x8140), None);
+        // The lane declares no fillet class.
+        assert_eq!(last(0x100, &[ROUNDED[0], ROUNDED[2]], 0x8140), None);
+    }
+
+    #[test]
+    fn a_fillet_class_that_another_tag_has_is_not_the_class_of_a_fillet_tag() {
+        // The two objects of the type that only the fillet class has give
+        // their tag that class.
+        let declared = [("moRefPlane_c", "Plane"), ("Fillet_c", "Round")];
+        let tagged = [(0x8140, "Round"), (0x8150, "Fillet")];
+        let classes = classes_by_tag(0x100, &declared, &tagged);
+        assert_eq!(classes[2].as_deref(), Some("Fillet_c"));
+        assert_eq!(classes[3], None);
     }
 
     fn scanned_name_tokens<'a>(

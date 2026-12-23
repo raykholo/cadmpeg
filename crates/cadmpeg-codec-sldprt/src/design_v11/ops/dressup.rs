@@ -72,16 +72,20 @@ pub(super) fn fillet(mut reader: Reader<'_>) -> FeatureOperation {
     }))
 }
 
-/// The one set of a face fillet, whose two face sets the decoder does not
-/// read.
+/// The one set of a face fillet, between the two face sets of its item pairs.
 fn face_set(reader: &mut Reader<'_>) -> FilletSet {
-    let mut side = || {
-        Box::new(FaceSide {
-            faces: reader.unread_picks("a face set of a face fillet"),
-            hold: None,
-        })
+    let [first, second] = reader
+        .context
+        .read
+        .face_fillet_sets(reader.record)
+        .map_or([None, None], |sets| sets.map(Some));
+    let mut side = |lists: Option<Vec<Vec<u32>>>| FaceSide {
+        faces: lists
+            .and_then(|lists| reader.listed_faces(&lists))
+            .unwrap_or_else(|| reader.unread_picks("a face set of a face fillet")),
+        hold: None,
     };
-    let (first, second) = (side(), side());
+    let (first, second) = (side(first), Box::new(side(second)));
     let (radius, ratio) = fillet_dimensions(reader);
     let size = radius_size(reader, radius);
     let profile = ratio.and_then(|name| conic_profile(reader, name));

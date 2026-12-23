@@ -14,6 +14,7 @@ use crate::records::{
 use crate::resolved_features::component_paths::{
     compact_edge_path_value, compact_edge_selection_set_value, component_path_terminal_feature,
 };
+use crate::resolved_features::fillet_settings::face_items;
 use crate::resolved_features::hops::selection_hops_with;
 use crate::resolved_features::names::payload_classes;
 use crate::resolved_features::projections::{
@@ -54,7 +55,8 @@ impl Hops {
         let mut tag_classes = LaneTagClasses::new();
         for lane in lanes {
             let known = exact_profiles.known_tags(&lane.id);
-            let extra_markers = collect_lane_sketch_plane_markers(lane, histories, known);
+            let mut extra_markers = collect_lane_sketch_plane_markers(lane, histories, known);
+            extra_markers.extend(face_items(lane).into_iter().flatten().flatten());
             if lane.edge_selections.is_empty()
                 && lane.surface_selections.is_empty()
                 && extra_markers.is_empty()
@@ -76,6 +78,7 @@ impl Hops {
             let faces = persistent
                 .faces
                 .iter()
+                .chain(persistent.wrapped)
                 .map(|identity| identity.values.as_slice());
             let read = selection_hops_with(lane, declared, faces, &extra_markers);
             let (mut hops, contradicted) = (read.hops, read.contradicted);
@@ -91,6 +94,11 @@ impl Hops {
                     "Lane {} uses declaration-order classes for tags {contradicted:?} that contradict the face-list join.", lane.id
                 )));
             }
+            for offset in extra_markers {
+                if let Some(hops) = hops.get(&offset) {
+                    by_offset.insert((lane.id.clone(), offset), hops.clone());
+                }
+            }
             for vector in &lane.edge_selections {
                 if let Some(hops) = hops.remove(&vector.offset) {
                     by_vector.insert(vector.id.clone(), hops);
@@ -99,11 +107,6 @@ impl Hops {
             for vector in &lane.surface_selections {
                 if let Some(hops) = hops.remove(&vector.offset) {
                     by_vector.insert(vector.id.clone(), hops);
-                }
-            }
-            for offset in extra_markers {
-                if let Some(hops) = hops.remove(&offset) {
-                    by_offset.insert((lane.id.clone(), offset), hops);
                 }
             }
         }
@@ -242,6 +245,30 @@ impl Read<'_> {
     ) -> Option<StoredEdges<'_>> {
         let (lane, owned) = self.owned_edges(record)?;
         Some(self.stored_edges(record, lane, operand_selections(&owned)))
+    }
+
+    /// The `FACE_ID_2001` lists of the faces of the two sets of the face
+    /// fillet `record`, where each is read and no face is in both sets.
+    pub(in crate::design_v11) fn face_fillet_sets(
+        &self,
+        record: &records::Feature,
+    ) -> Option<[Vec<Vec<u32>>; 2]> {
+        let items = &self.objects.fillet_settings.face_items;
+        let key = |lane: &FeatureInputLane| (record.id.clone(), lane.id.clone());
+        let lane = self.lane(|lane| items.contains_key(&key(lane)))?;
+        let lists = |markers: &[u64]| {
+            let markers = markers.iter();
+            markers
+                .map(|&marker| {
+                    let hops = self.hops.by_offset.get(&(lane.id.clone(), marker))?;
+                    hops.first().cloned()
+                })
+                .collect::<Option<Vec<_>>>()
+        };
+        let [first, second] = items.get(&key(lane))?;
+        let (first, second) = (lists(first)?, lists(second)?);
+        let apart = first.iter().all(|list| !second.contains(list));
+        apart.then_some([first, second])
     }
 
     /// The edges that the chamfer `record` stores, and whether they are the

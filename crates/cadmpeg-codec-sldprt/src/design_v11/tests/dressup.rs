@@ -22,7 +22,7 @@ use crate::records::{
     FeatureInputSurfaceSelectionKind,
 };
 use crate::test_support::hops::Class::Declared;
-use crate::test_support::hops::{EdgeLane, Hop};
+use crate::test_support::hops::{EdgeLane, Hop, ItemFace, ITEM_PAIR};
 
 const SIDE: &str = "moFromSktEntSurfIdRep_c";
 const END: &str = "moEndFaceSurfIdRep_c";
@@ -1119,8 +1119,9 @@ fn propagation_bytes(word: u32) -> Vec<u8> {
 }
 
 /// A part with `Fillet1` and `Fillet2`, one edge each, whose objects hold
-/// `objects`. The object of `Fillet1` also declares the class `declared`.
-fn two_fillets(objects: [&[u8]; 2], declared: Option<&str>) -> super::super::tree::Timeline {
+/// `objects`. The object of `Fillet1` also declares the classes `declared`,
+/// each at its offset there.
+fn two_fillets(objects: [&[u8]; 2], declared: &[(&str, u64)]) -> super::super::tree::Timeline {
     let ir = part_with_history(
         br#"<Keywords Name="Part"><Extrusion Name="Boss1" id="5"/><Fillet Name="Fillet1" id="9"><Dimension Name="D1">2mm</Dimension></Fillet><Fillet Name="Fillet2" id="10"><Dimension Name="D1">1mm</Dimension></Fillet><Extrusion Name="Boss2" id="12"/></Keywords>"#,
         &[
@@ -1176,13 +1177,13 @@ fn two_fillets(objects: [&[u8]; 2], declared: Option<&str>) -> super::super::tre
     start("Fillet2", objects[1]);
     start("Boss2", &[]);
     lane.native_payload = payload.into();
-    if let Some(name) = declared {
+    for (name, offset) in declared {
         lane.classes.push(crate::records::FeatureInputClass {
-            id: "class:declared".into(),
+            id: format!("class:declared:{offset}"),
             parent: lane.id.clone(),
             ordinal: u32::try_from(lane.classes.len()).unwrap(),
-            offset: first_start,
-            name: name.into(),
+            offset: first_start + offset,
+            name: (*name).into(),
         });
     }
     native.feature_input_lanes = vec![lane];
@@ -1207,7 +1208,7 @@ fn edge_picks<'a>(
 #[test]
 fn a_fillet_whose_word_is_off_blends_only_its_listed_edges() {
     let (off, on) = (propagation_bytes(0), propagation_bytes(1));
-    let timeline = two_fillets([&off, &on], None);
+    let timeline = two_fillets([&off, &on], &[]);
     let Picks::Rule {
         terms, excluded, ..
     } = edge_picks(&timeline, "Fillet1")
@@ -1227,7 +1228,7 @@ fn a_fillet_whose_word_is_off_blends_only_its_listed_edges() {
 fn a_fillet_without_one_word_states_no_propagation() {
     let off = propagation_bytes(0);
     let two = [off.clone(), off].concat();
-    let timeline = two_fillets([&two, &[0x55; 32]], None);
+    let timeline = two_fillets([&two, &[0x55; 32]], &[]);
     assert!(matches!(edge_picks(&timeline, "Fillet1"), Picks::Named(_)));
     assert!(matches!(edge_picks(&timeline, "Fillet2"), Picks::Named(_)));
 }
@@ -1235,7 +1236,7 @@ fn a_fillet_without_one_word_states_no_propagation() {
 #[test]
 fn a_fillet_that_declares_item_pairs_is_a_face_fillet() {
     let on = propagation_bytes(1);
-    let timeline = two_fillets([&on, &on], Some("moFaceBlendItemPair_c"));
+    let timeline = two_fillets([&on, &on], &[("moFaceBlendItemPair_c", 0)]);
     let FeatureOperation::Fillet(fillet) =
         &timeline_feature(&timeline, "Fillet1").definition.operation
     else {
@@ -1247,4 +1248,61 @@ fn a_fillet_that_declares_item_pairs_is_a_face_fillet() {
     assert!(matches!(first.faces.picks, Picks::Unread));
     assert!(matches!(second.faces.picks, Picks::Unread));
     assert!(matches!(edge_picks(&timeline, "Fillet2"), Picks::Named(_)));
+}
+
+/// The picks of the two face sets of `Fillet1`, whose object holds `count`
+/// item pairs of the faces `items`.
+fn face_sets(
+    count: u16,
+    items: &[ItemFace<'_>],
+) -> [Picks<cadmpeg_ir::design::selection::Unordered>; 2] {
+    let mut pairs = EdgeLane::new();
+    pairs.item_pairs(count, 10_000, items);
+    let pairs = pairs.lane();
+    let declared = pairs
+        .classes
+        .iter()
+        .map(|class| (class.name.as_str(), class.offset))
+        .collect::<Vec<_>>();
+    let on = propagation_bytes(1);
+    let timeline = two_fillets([&pairs.native_payload, &on], &declared);
+    let FeatureOperation::Fillet(fillet) =
+        &timeline_feature(&timeline, "Fillet1").definition.operation
+    else {
+        panic!("expected fillet")
+    };
+    let [FilletSet::Faces { first, second, .. }] = fillet.sets.as_slice() else {
+        panic!("expected a face fillet")
+    };
+    [first.faces.picks.clone(), second.faces.picks.clone()]
+}
+
+#[test]
+fn the_item_pairs_of_a_face_fillet_are_its_two_face_sets() {
+    let items = [
+        ItemFace::New((Declared(SIDE), [5, 100], &[12])),
+        ItemFace::New((Declared(SIDE), [5, 100], &[13])),
+        ItemFace::Held(ITEM_PAIR + 4),
+        ItemFace::New((Declared(SIDE), [5, 100], &[14])),
+    ];
+    let sets = face_sets(2, &items).map(|picks| {
+        let Picks::Named(picks) = picks else {
+            panic!("expected named faces")
+        };
+        let faces = picks.as_slice().iter().map(|pick| {
+            assert!(matches!(pick.target, PickTarget::Entity(_)));
+            pick.native.as_ref().unwrap().value.clone()
+        });
+        faces.collect::<Vec<_>>()
+    });
+    let list = |local| NativeNameValue::Integers(vec![74, 5, 100, 0, local]);
+    assert_eq!(sets, [vec![list(12)], vec![list(13), list(14)]]);
+}
+
+#[test]
+fn a_face_on_both_sides_of_a_face_fillet_leaves_the_sets_unread() {
+    let face = ItemFace::New((Declared(SIDE), [5, 100], &[12]));
+    for picks in face_sets(1, &[face, face]) {
+        assert!(matches!(picks, Picks::Unread));
+    }
 }

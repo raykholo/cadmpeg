@@ -675,6 +675,15 @@ impl Held<'_> {
         }
     }
 
+    /// The stored lists of the faces of the state that wrap the list of
+    /// another face. A stored evaluation keeps none.
+    fn wrapped<'n>(&self, names: &Names<'n>) -> &'n [NativeIdentity<FaceId>] {
+        match self {
+            Self::Current { .. } => names.wrapped(),
+            Self::Evaluation { .. } | Self::Empty => &[],
+        }
+    }
+
     fn has_bodies(&self) -> bool {
         match self {
             Self::Current { bodies, .. } => !bodies.is_empty(),
@@ -736,6 +745,36 @@ fn state_identities(
         .collect::<Vec<_>>();
     identities.extend(state);
     identities
+}
+
+/// The lists that wrap the list of another face, of a state whose own decode
+/// states the lists `faces` and the wrapping lists `state`, given those of
+/// the state it rests on. A face to which the decode gives a list of either
+/// form carries the decode's lists.
+fn state_wrapped(
+    base: &[NativeIdentity<FaceId>],
+    faces: &[NativeIdentity<FaceId>],
+    state: Vec<NativeIdentity<FaceId>>,
+) -> Vec<NativeIdentity<FaceId>> {
+    let stated = faces
+        .iter()
+        .map(|identity| &identity.target)
+        .collect::<HashSet<_>>();
+    let base = base
+        .iter()
+        .filter(|identity| !stated.contains(&identity.target))
+        .cloned()
+        .collect::<Vec<_>>();
+    state_identities(&base, state)
+}
+
+/// The stored `FACE_ID_2001` lists of the faces of a state.
+#[derive(Clone, Copy)]
+struct StateLists<'a> {
+    /// The lists that wrap no other.
+    faces: &'a [NativeIdentity<FaceId>],
+    /// The lists that wrap the list of another face.
+    wrapped: &'a [NativeIdentity<FaceId>],
 }
 
 struct Output<'a> {
@@ -948,6 +987,7 @@ impl Reader<'_, '_> {
         let mut depth = u64::from(matches!(end.base, StateBase::Evaluation(_)));
         let mut chain = None;
         let mut identities = Cow::Borrowed(&[][..]);
+        let mut wrapped = Cow::Borrowed(&[][..]);
         let mut generated = None;
         for (index, delta) in line.deltas().iter().enumerate() {
             if joined.states.is_empty() {
@@ -1026,10 +1066,12 @@ impl Reader<'_, '_> {
                     Some(chain) => chain,
                     None => {
                         identities = end.held.identities(self.names);
+                        wrapped = Cow::Borrowed(end.held.wrapped(self.names));
                         chain.insert(ChainBack::new(end.base.clone(), end.held.state(self.ctx)?))
                     }
                 };
                 let content = chain.push(id.clone(), state.held);
+                wrapped = Cow::Owned(state_wrapped(&wrapped, &state.faces, state.wrapped));
                 identities = Cow::Owned(state_identities(&identities, state.faces));
                 annotate_losses(&id, mark, state.losses, output.losses)?;
                 changed = false;
@@ -1041,6 +1083,7 @@ impl Reader<'_, '_> {
                     Some(chain) => chain,
                     None => {
                         identities = end.held.identities(self.names);
+                        wrapped = Cow::Borrowed(end.held.wrapped(self.names));
                         chain.insert(ChainBack::new(end.base.clone(), end.held.state(self.ctx)?))
                     }
                 };
@@ -1060,8 +1103,15 @@ impl Reader<'_, '_> {
             };
 
             if let Some(chain) = &chain {
-                let (resolved, unavailable, start_carriers) =
-                    self.resolve_state(end, &feature, chain.state(), &identities)?;
+                let (resolved, unavailable, start_carriers) = self.resolve_state(
+                    end,
+                    &feature,
+                    chain.state(),
+                    StateLists {
+                        faces: &identities,
+                        wrapped: &wrapped,
+                    },
+                )?;
                 if end.status == EvaluationStatus::Current {
                     let held = self.features.iter().find(|held| held.id == feature);
                     if let Some((caps, held)) = self.caps.zip(held) {
@@ -1119,22 +1169,24 @@ impl Reader<'_, '_> {
         state: &HeldState,
         identities: &[NativeIdentity<FaceId>],
     ) -> Vec<Resolved> {
-        self.resolve_state(end, feature, state, identities)
-            .unwrap()
-            .0
+        let lists = StateLists {
+            faces: identities,
+            wrapped: &[],
+        };
+        self.resolve_state(end, feature, state, lists).unwrap().0
     }
 
     /// The features after `feature` up to and including the first that is not
     /// stateless (§5.4), each where it reads `state`, the active
     /// configuration's, and a pick of it resolves there. A stateless feature
     /// in between, a suppressed one among them, reads the same state, whose
-    /// faces carry the stored lists `identities`.
+    /// faces carry the stored lists `lists`.
     fn resolve_state(
         &self,
         end: &End<'_>,
         feature: &FeatureId,
         state: &HeldState,
-        identities: &[NativeIdentity<FaceId>],
+        lists: StateLists<'_>,
     ) -> Result<ResolvedFromState, CodecError> {
         if end.status != EvaluationStatus::Current || matches!(end.base, StateBase::Evaluation(_)) {
             return Ok((Vec::new(), Vec::new(), Vec::new()));
@@ -1147,16 +1199,15 @@ impl Reader<'_, '_> {
         let mut start_carriers = Vec::new();
         let at = Evaluated::State(Position::After(Member::Feature(feature.clone())));
         for next in self.features.iter().skip(index).skip(1) {
-            let resolution =
-                resolved::resolve_operation(&next.definition.operation, state, identities)
-                    .map_err(CodecError::ResourceLimit)?;
+            let resolution = resolved::resolve_operation(&next.definition.operation, state, lists)
+                .map_err(CodecError::ResourceLimit)?;
             let recorded = {
                 let operation = resolution
                     .resolved
                     .as_ref()
                     .map_or(&next.definition.operation, |(operation, _)| operation);
                 if let FeatureOperation::Hole(hole) = operation {
-                    hole_start::start_carriers(hole, identities, &state.records.faces)
+                    hole_start::start_carriers(hole, lists.faces, &state.records.faces)
                 } else {
                     None
                 }
@@ -1241,6 +1292,8 @@ struct Read {
     held: HeldState,
     /// The stored lists of the faces of `held`.
     faces: Vec<NativeIdentity<FaceId>>,
+    /// Those that wrap the list of another face.
+    wrapped: Vec<NativeIdentity<FaceId>>,
     annotations: Annotations,
     losses: Vec<LossNote>,
 }
@@ -1289,6 +1342,7 @@ fn read_state_written(
     Ok(Ok(Ok(Read {
         held: HeldState { records, names },
         faces: decoded.faces,
+        wrapped: decoded.wrapped,
         annotations: decoded.annotations,
         losses: decoded.losses,
     })))

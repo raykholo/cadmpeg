@@ -13,6 +13,8 @@ use crate::layout::{identity_hop_body as body, identity_reference_header as head
 use crate::records::FeatureInputLane;
 
 const IDENTITY_CLASS_SUFFIX: &str = "IdRep_c";
+/// The ending of the second form of an identity class. Every such class wraps a hop.
+const SECOND_IDENTITY_CLASS_SUFFIX: &str = "IdRep2_c";
 
 // resource-cap: MAX_VECTOR_HOPS = 1
 const MAX_VECTOR_HOPS: u32 = 64;
@@ -24,6 +26,18 @@ const MAX_HOP_GAP: usize = 20;
 
 /// The zero bytes that follow the entries of a vector in every form.
 const VECTOR_TRAILER: [u8; 4] = [0; 4];
+
+/// The zero bytes that follow a last entry that wraps a hop. They tell the words that the entry
+/// leaves out from the trailer.
+const WRAPPING_TRAILER: [u8; 8] = [0; 8];
+
+/// The most hops that wrap one another in one entry.
+// resource-cap: MAX_WRAPS = 1
+const MAX_WRAPS: usize = 4;
+
+/// The most readings of the entries of one vector that are followed at a time.
+// resource-cap: MAX_READINGS = 1
+const MAX_READINGS: usize = 16;
 
 /// The classes of a hop that wraps no other: the class, its code in a
 /// `FACE_ID_2001` list (§5), and its own words.
@@ -139,12 +153,14 @@ pub(crate) fn face_id_list(
 /// The hops of each edge selection of `lane` and the first hop of each surface
 /// selection, by the offset of the vector's marker, each hop as the
 /// `FACE_ID_2001` list of the face it names. The first hop of a face's vector
-/// is the face, and the hops after it are the faces beside it. A null entry, a
-/// wrapping hop and a hop whose class is not established have no list, and the
-/// vector that needs it is not listed.
+/// is the face, and the hops after it are the faces beside it. In the vector
+/// of an edge, the list of a wrapping hop holds the list of the hop it wraps.
+/// A null entry, the wrapping hop of a face's vector and a hop whose class is
+/// not established have no list, and the vector that needs it is not listed.
 ///
 /// `declared` are the identity classes that the lane's `Config-N` declares,
-/// in stream order, and `faces` the `FACE_ID_2001` lists of the part.
+/// in stream order, and `faces` the `FACE_ID_2001` lists of the part, those
+/// that wrap a list among them.
 #[cfg(test)]
 pub(crate) fn selection_hops<'a>(
     lane: &'a FeatureInputLane,
@@ -217,6 +233,33 @@ pub(crate) fn face_list_prefix(mut values: &[i64]) -> Vec<&[i64]> {
     lists
 }
 
+/// The `FACE_ID_2001` lists that `values` holds end to end, each with the list
+/// it wraps.
+pub(crate) fn nested_face_lists(mut values: &[i64]) -> Option<Vec<&[i64]>> {
+    let mut lists = Vec::new();
+    while !values.is_empty() {
+        let (list, rest) = values.split_at_checked(nested_list_len(values)?)?;
+        lists.push(list);
+        values = rest;
+    }
+    Some(lists)
+}
+
+/// The words of the first list of `values`, with those of the list it wraps.
+fn nested_list_len(values: &[i64]) -> Option<usize> {
+    let mut len = 0_usize;
+    loop {
+        let &[code, _, _, 0, ..] = values.get(len..)? else {
+            return None;
+        };
+        let code = u32::try_from(code).ok()?;
+        if let Some(&(_, _, words)) = CLASSES.iter().find(|(_, class, _)| *class == code) {
+            return len.checked_add(4)?.checked_add(words);
+        }
+        len = len.checked_add(4)?.checked_add(wrapper_words(code)?)?;
+    }
+}
+
 /// The most own words that a hop of each tag can hold: the words before the
 /// next hop that starts after it.
 fn room(hops: &BTreeMap<usize, Hop<'_>>) -> HashMap<u16, usize> {
@@ -256,6 +299,24 @@ struct Hop<'a> {
     timestamp: u32,
     /// The offset of the class's own words.
     own: usize,
+}
+
+/// The hops of the reference vectors of a lane.
+struct VectorHops<'a> {
+    /// The hops, by their offset.
+    by_offset: BTreeMap<usize, Hop<'a>>,
+    /// The tags whose hops the entry counts of the vectors prove to wrap a
+    /// hop.
+    wrapping: BTreeSet<u16>,
+}
+
+/// One reading of an entry of a vector.
+struct Reading {
+    list: Vec<u32>,
+    /// Where the entry ends.
+    end: usize,
+    /// Whether the hop of the entry wraps another.
+    wraps: bool,
 }
 
 struct Vectors<'a> {
@@ -370,23 +431,64 @@ impl<'a> Vectors<'a> {
             .filter(|count| (1..=MAX_VECTOR_HOPS).contains(count))
     }
 
-    /// The hops of every reference vector of the lane, by their offset.
-    fn hops(&self) -> BTreeMap<usize, Hop<'a>> {
-        let mut hops = BTreeMap::new();
+    /// The hop within [`MAX_HOP_GAP`] bytes of the end of the head of `hop`.
+    fn next_hop(&self, hop: &Hop<'a>) -> Option<usize> {
+        (0..=MAX_HOP_GAP)
+            .step_by(2)
+            .filter_map(|gap| hop.own.checked_add(gap))
+            .find(|&at| self.hop(at).is_some())
+    }
+
+    /// The hops of every reference vector of the lane.
+    ///
+    /// A vector counts its entries, and a wrapped hop is no entry. Where the
+    /// hops that follow one another exceed the count by the number of hops
+    /// that start at the end of the head before them, each of these is the
+    /// hop that the one before it wraps.
+    fn hops(&self) -> VectorHops<'a> {
+        let mut by_offset = BTreeMap::new();
+        let mut wrapping = BTreeSet::new();
+        let mut plain = BTreeSet::new();
         for marker in memchr::memmem::find_iter(&self.lane.native_payload, &header::MARKER_VALUE) {
+            let Some(count) = self
+                .count(marker)
+                .and_then(|count| usize::try_from(count).ok())
+            else {
+                continue;
+            };
+            let Some(most) = count.checked_mul(MAX_WRAPS + 1) else {
+                continue;
+            };
+            let mut run = Vec::new();
             let mut next = entries(marker);
-            for _ in 0..self.count(marker).unwrap_or(0) {
-                let Some((at, hop)) = next.and_then(|at| Some((at, self.hop(at)?))) else {
-                    break;
-                };
-                hops.insert(at, hop);
-                next = (0..=MAX_HOP_GAP)
-                    .step_by(2)
-                    .filter_map(|gap| hop.own.checked_add(gap))
-                    .find(|&at| self.hop(at).is_some());
+            while let Some((at, hop)) = next.and_then(|at| Some((at, self.hop(at)?))) {
+                run.push((at, hop));
+                next = (run.len() < most).then(|| self.next_hop(&hop)).flatten();
             }
+            let touching = run
+                .windows(2)
+                .filter(|pair| pair[0].1.own == pair[1].0)
+                .map(|pair| match pair[0].1.class {
+                    HopClass::Tag(tag) => Some(tag),
+                    HopClass::Declared(_) => None,
+                })
+                .collect::<Vec<_>>();
+            let tags = touching.iter().copied().flatten();
+            if run.len() > count && run.len() - count == touching.len() {
+                wrapping.extend(tags);
+            } else {
+                if run.len() <= count {
+                    plain.extend(tags);
+                }
+                run.truncate(count);
+            }
+            by_offset.extend(run);
         }
-        hops
+        wrapping.retain(|tag| !plain.contains(tag));
+        VectorHops {
+            by_offset,
+            wrapping,
+        }
     }
 
     /// The class of each hop tag. Map indices rise in declaration order
@@ -395,7 +497,9 @@ impl<'a> Vectors<'a> {
     /// with a face names takes that class. A tag to which every such
     /// assignment gives one class has that class; any other has the class of
     /// its join, where it has one. If no assignment exists, only singleton
-    /// joins constrain the declaration-order assignment.
+    /// joins constrain the declaration-order assignment. A tag whose hops
+    /// wrap a hop names no class that wraps none, and only such a tag names a
+    /// class of the second form.
     fn classes<'c>(
         &self,
         declared: impl Iterator<Item = &'c str>,
@@ -404,7 +508,10 @@ impl<'a> Vectors<'a> {
     where
         'a: 'c,
     {
-        let hops = self.hops();
+        let VectorHops {
+            by_offset: hops,
+            mut wrapping,
+        } = self.hops();
         let mut first_use = BTreeMap::<u16, usize>::new();
         for (&at, hop) in &hops {
             if let HopClass::Tag(tag) = hop.class {
@@ -420,14 +527,31 @@ impl<'a> Vectors<'a> {
                     .iter()
                     .map(|(&at, &(name, _))| (Some(at), name)),
             )
-            .filter(|(_, name)| name.ends_with(IDENTITY_CLASS_SUFFIX))
+            .filter(|(_, name)| {
+                name.ends_with(IDENTITY_CLASS_SUFFIX)
+                    || name.ends_with(SECOND_IDENTITY_CLASS_SUFFIX)
+            })
             .filter(|(_, name)| seen.insert(*name))
             .collect::<Vec<_>>();
         let joined = self.joined(&hops, faces);
+        wrapping.extend(
+            joined
+                .iter()
+                .filter(|(_, names)| names.iter().any(|name| own_words(name).is_none()))
+                .map(|(&tag, _)| tag),
+        );
+        let admits = |tag: u16, name: &str| {
+            if wrapping.contains(&tag) {
+                own_words(name).is_none()
+            } else {
+                !name.ends_with(SECOND_IDENTITY_CLASS_SUFFIX)
+            }
+        };
         let fits = |token: usize, declaration: usize, singleton: bool| {
             let (tag, first_use) = tokens[token];
             let (at, name) = declarations[declaration];
-            at.is_none_or(|at| at < first_use)
+            admits(tag, name)
+                && at.is_none_or(|at| at < first_use)
                 && joined
                     .get(&tag)
                     .is_none_or(|joined| (singleton && joined.len() != 1) || joined.contains(name))
@@ -460,13 +584,15 @@ impl<'a> Vectors<'a> {
     /// joins a `FACE_ID_2001` list of its producer and time stamp whose
     /// fields are the hop's own words. A tag's classes are those of the lists
     /// that every one of its joining hops joins; a tag whose hops share no
-    /// list has none.
+    /// list has none. A hop that wraps another joins the lists that
+    /// [`Self::wrapper_joins`] gives.
     fn joined<'f>(
         &self,
         hops: &BTreeMap<usize, Hop<'a>>,
         faces: impl Iterator<Item = &'f [u32]>,
     ) -> HashMap<u16, BTreeSet<&'static str>> {
         let mut by_stamp = HashMap::<(u32, u32), Vec<(&'static str, &[u32])>>::new();
+        let mut wrapped = HashMap::<(u32, u32), Vec<&[u32]>>::new();
         for list in faces {
             let &[code, producer, timestamp, 0, ref fields @ ..] = list else {
                 continue;
@@ -479,6 +605,8 @@ impl<'a> Vectors<'a> {
                     .entry((producer, timestamp))
                     .or_default()
                     .push((name, fields));
+            } else if !CLASSES.iter().any(|&(_, class, _)| class == code) {
+                wrapped.entry((producer, timestamp)).or_default().push(list);
             }
         }
         let room = room(hops);
@@ -503,6 +631,7 @@ impl<'a> Vectors<'a> {
             }
         }
         votes.retain(|_, names| !names.is_empty());
+        votes.extend(self.wrapper_joins(hops, &wrapped));
         let mut takers = HashMap::<&'static str, usize>::new();
         for names in votes.values() {
             if let [name] = names.iter().collect::<Vec<_>>().as_slice() {
@@ -513,6 +642,68 @@ impl<'a> Vectors<'a> {
         // contradict one another, and the declarations pair them instead.
         votes.retain(|_, names| names.len() != 1 || names.iter().all(|name| takers[name] == 1));
         votes
+    }
+
+    /// The class of each tag whose hops wrap a hop, by the lists `wrapped`, by
+    /// producer and time stamp. A hop joins such a list where the list holds
+    /// the producer, the time stamp and the own words of the hop it wraps, and
+    /// its own words are those that follow in the lane. A tag has a class
+    /// where every list that its hops join is of that class.
+    fn wrapper_joins(
+        &self,
+        hops: &BTreeMap<usize, Hop<'a>>,
+        wrapped: &HashMap<(u32, u32), Vec<&[u32]>>,
+    ) -> HashMap<u16, BTreeSet<&'static str>> {
+        let mut joins = HashMap::<u16, BTreeSet<u32>>::new();
+        for hop in hops.values() {
+            let HopClass::Tag(tag) = hop.class else {
+                continue;
+            };
+            let Some(lists) = wrapped.get(&(hop.producer, hop.timestamp)) else {
+                continue;
+            };
+            let Some(inner) = self.hop(hop.own) else {
+                continue;
+            };
+            let codes = lists
+                .iter()
+                .filter_map(|list| self.wrapper_code(&inner, list));
+            joins.entry(tag).or_default().extend(codes);
+        }
+        joins
+            .into_iter()
+            .filter_map(|(tag, codes)| {
+                let mut codes = codes.into_iter();
+                let code = codes.next()?;
+                let (name, _, _) = WRAPPING_CLASSES
+                    .iter()
+                    .find(|(_, known, _)| *known == code)?;
+                codes
+                    .next()
+                    .is_none()
+                    .then(|| (tag, BTreeSet::from([*name])))
+            })
+            .collect()
+    }
+
+    /// The code of `list` where it wraps the list of the hop `inner` and its
+    /// own words follow that hop. A code of no known class has no own words.
+    fn wrapper_code(&self, inner: &Hop<'a>, list: &[u32]) -> Option<u32> {
+        let (&[code, _, _, 0], rest) = list.split_first_chunk::<4>()? else {
+            return None;
+        };
+        let (own, of) = rest.split_at_checked(wrapper_words(code).unwrap_or(0))?;
+        let (&[of, producer, timestamp, 0], fields) = of.split_first_chunk::<4>()? else {
+            return None;
+        };
+        let known = CLASSES
+            .iter()
+            .any(|&(_, known, words)| known == of && words == fields.len());
+        if !known || [producer, timestamp] != [inner.producer, inner.timestamp] {
+            return None;
+        }
+        let written = self.words(inner.own, fields.len().checked_add(own.len())?)?;
+        (written == [fields, own].concat()).then_some(code)
     }
 
     fn words(&self, at: usize, count: usize) -> Option<Vec<u32>> {
@@ -534,21 +725,100 @@ impl<'a> Vectors<'a> {
         Some((list, hop.own.checked_add(words.checked_mul(4)?)?))
     }
 
-    /// The hop lists of the vector whose marker is at `marker`.
-    fn lists(&self, marker: usize, classes: &HashMap<u16, &str>) -> Option<Vec<Vec<u32>>> {
-        let mut at = entries(marker)?;
-        let mut lists = Vec::new();
-        for _ in 0..self.count(marker)? {
-            let (list, end) = self.list(at, classes)?;
-            lists.push(list);
-            at = end;
+    /// The readings of the entry at `at`, one for each count of own words that
+    /// its wrapping hops can write. `wraps` is the number of hops that can
+    /// still wrap another.
+    fn readings(&self, at: usize, classes: &HashMap<u16, &str>, wraps: usize) -> Vec<Reading> {
+        if let Some((list, end)) = self.list(at, classes) {
+            return vec![Reading {
+                list,
+                end,
+                wraps: false,
+            }];
         }
-        (self
-            .lane
-            .native_payload
-            .get(at..at.checked_add(VECTOR_TRAILER.len())?)?
-            == VECTOR_TRAILER)
-            .then_some(lists)
+        let Some((hop, wraps)) = self.hop(at).zip(wraps.checked_sub(1)) else {
+            return Vec::new();
+        };
+        let class = match hop.class {
+            HopClass::Declared(name) => Some(name),
+            HopClass::Tag(tag) => classes.get(&tag).copied(),
+        };
+        let class =
+            class.and_then(|class| WRAPPING_CLASSES.iter().find(|(name, _, _)| *name == class));
+        let Some(&(class, _, own)) = class else {
+            return Vec::new();
+        };
+        let mut readings = Vec::new();
+        for inner in self.readings(hop.own, classes, wraps) {
+            readings.extend((0..=own).filter_map(|written| {
+                let words = self.words(inner.end, written)?;
+                Some(Reading {
+                    list: wrapper_list(class, hop.producer, hop.timestamp, &words, &inner.list)?,
+                    end: inner.end.checked_add(written.checked_mul(4)?)?,
+                    wraps: true,
+                })
+            }));
+        }
+        readings
+    }
+
+    /// Where the entry after `reading` starts: at its end, or after the u16
+    /// `0` that a wrapping hop can write there.
+    fn entry_after(&self, reading: &Reading) -> Option<usize> {
+        if self.hop(reading.end).is_some() || !reading.wraps {
+            return Some(reading.end);
+        }
+        let after = reading.end.checked_add(2)?;
+        (self.u16_at(reading.end)? == 0 && self.hop(after).is_some()).then_some(after)
+    }
+
+    /// Whether the zero bytes that end a vector follow `reading`.
+    fn ends_vector(&self, reading: &Reading) -> bool {
+        let trailer: &[u8] = if reading.wraps {
+            &WRAPPING_TRAILER
+        } else {
+            &VECTOR_TRAILER
+        };
+        let end = reading.end.checked_add(trailer.len());
+        end.and_then(|end| self.lane.native_payload.get(reading.end..end)) == Some(trailer)
+    }
+
+    /// The hop lists of the vector whose marker is at `marker`, where its
+    /// entries have one reading that fills it.
+    fn lists(&self, marker: usize, classes: &HashMap<u16, &str>) -> Option<Vec<Vec<u32>>> {
+        let count = self.count(marker)?;
+        let mut open = vec![(Vec::new(), entries(marker)?)];
+        for _ in 1..count {
+            let mut next = Vec::new();
+            for (lists, at) in &open {
+                for reading in self.readings(*at, classes, MAX_WRAPS) {
+                    let Some(start) = self.entry_after(&reading) else {
+                        continue;
+                    };
+                    let mut lists: Vec<Vec<u32>> = lists.clone();
+                    lists.push(reading.list);
+                    if !next.contains(&(lists.clone(), start)) {
+                        next.push((lists, start));
+                    }
+                }
+            }
+            if next.is_empty() || next.len() > MAX_READINGS {
+                return None;
+            }
+            open = next;
+        }
+        let mut whole = BTreeSet::new();
+        for (lists, at) in open {
+            for reading in self.readings(at, classes, MAX_WRAPS) {
+                if self.ends_vector(&reading) {
+                    let mut lists = lists.clone();
+                    lists.push(reading.list);
+                    whole.insert(lists);
+                }
+            }
+        }
+        let one = whole.pop_first()?;
+        whole.is_empty().then_some(one)
     }
 }
 

@@ -2,6 +2,7 @@
 //! Host attribute binding tests: `SolidWorks` family selection, feature identity, and payload bindings.
 
 use super::{Records, FACE_ID, LAST_BODY_MODIFIER};
+use crate::test_support::parasolid::sequence::F;
 use crate::test_support::parasolid::{
     attribute_definition, attribute_name, int_attribute, int_value,
 };
@@ -513,33 +514,40 @@ fn face_key_family_is_named_by_identifier_not_by_the_next_definition() {
     assert!(scan_face_keys(&face_key_dictionary(&[9, 1], 0x4173_00a6)).is_empty());
 }
 
+/// The fields of an `ATTRIB_DEF` node.
+fn definition_node(identifier: u16, fields: &[u8]) -> Vec<F> {
+    use F::{Bytes, B, I, L, P};
+    let mut out = vec![P(1), P(identifier), I(7)];
+    out.extend((0..8).map(|_| B(0)));
+    out.push(P(1));
+    out.extend((0..14).map(|_| L(false)));
+    out.push(Bytes(fields.to_vec()));
+    out
+}
+
+/// The fields of an `ATTRIBUTE` node.
+fn attribute_node(node_id: u32, definition: u16, owner: u16, fields: Vec<u16>) -> Vec<F> {
+    use F::{Pointers, I, P};
+    vec![
+        I(node_id),
+        P(definition),
+        P(owner),
+        P(1),
+        P(1),
+        P(1),
+        P(1),
+        Pointers(fields),
+    ]
+}
+
 #[test]
 fn attribute_nodes_give_face_identities_and_definition_names() {
     use crate::test_support::parasolid::sequence::{
         sequence_of,
-        F::{Bytes, Ints, Pointers, B, I, L, P},
+        F::{Bytes, Ints},
     };
     use cadmpeg_parasolid::xt::emitted::topology::nodes::sequence;
-    let definition = |identifier, fields: &[u8]| {
-        let mut out = vec![P(1), P(identifier), I(7)];
-        out.extend((0..8).map(|_| B(0)));
-        out.push(P(1));
-        out.extend((0..14).map(|_| L(false)));
-        out.push(Bytes(fields.to_vec()));
-        out
-    };
-    let attribute = |node_id, definition, owner, fields: Vec<u16>| {
-        vec![
-            I(node_id),
-            P(definition),
-            P(owner),
-            P(1),
-            P(1),
-            P(1),
-            P(1),
-            Pointers(fields),
-        ]
-    };
+    let (definition, attribute) = (definition_node, attribute_node);
     let (payload, _) = sequence_of(&[
         (79, 3, vec![Bytes(FACE_ID.as_bytes().to_vec())]),
         (80, 4, definition(3, &[9, 9, 1, 1])),
@@ -634,4 +642,38 @@ fn wrapped_face_lists_keep_the_face_lists_longer_than_a_native_list() {
         identity.values,
         copy.map(|value| u32::try_from(value).unwrap())
     );
+}
+
+#[test]
+fn wrapped_face_payloads_are_the_lists_longer_than_a_native_list() {
+    use crate::test_support::parasolid::sequence::{sequence_of, F::Bytes, F::Ints};
+    use cadmpeg_parasolid::xt::emitted::topology::nodes::sequence;
+
+    let copy = [52, 30, 200, 0, 1, 74, 8, 100, 0, 1];
+    let side = [74, 8, 100, 0, 1];
+    // The lists of the faces of a stream whose face 20 carries both lists.
+    let read = |copy: [u32; 10]| {
+        let (payload, _) = sequence_of(&[
+            (79, 3, vec![Bytes(FACE_ID.as_bytes().to_vec())]),
+            (80, 4, definition_node(3, &[9, 9, 1, 1])),
+            (81, 6, attribute_node(9, 4, 20, vec![1, 1, 7, 1])),
+            (82, 7, vec![Ints(copy.to_vec())]),
+            (81, 8, attribute_node(10, 4, 20, vec![1, 1, 9, 1])),
+            (82, 9, vec![Ints(side.to_vec())]),
+        ]);
+        let records = sequence(&payload).unwrap();
+        let attributes = Records::from_nodes(&records).unwrap();
+        (
+            super::wrapped_face_payloads(&attributes),
+            super::face_payloads(&attributes),
+        )
+    };
+    let (copies, sides) = (vec![(20, copy.to_vec())], vec![(20, side.to_vec())]);
+    assert_eq!(read(copy), (copies, sides.clone()));
+    // A first hop of no producer, of no time stamp, and with a guard word.
+    for (at, value) in [(1, 0), (2, 0), (2, u32::MAX), (3, 1)] {
+        let mut other = copy;
+        other[at] = value;
+        assert_eq!(read(other), (Vec::new(), sides.clone()));
+    }
 }

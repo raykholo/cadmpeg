@@ -245,7 +245,8 @@ pub(crate) fn definition_candidates(buf: &[u8]) -> HashMap<u32, Option<NamedDefi
 pub struct Records {
     /// Stream-local definition records by node id.
     pub definitions: HashMap<u32, Option<NamedDefinition>>,
-    /// Integer payload lists by node id.
+    /// Integer payload lists by node id: one value, or at least as many as a
+    /// native face identity has. A scan keeps no list longer than one.
     pub(crate) lists: HashMap<u32, Vec<u32>>,
     /// Attribute instances in stream order.
     pub instances: Vec<Instance>,
@@ -296,7 +297,7 @@ impl Records {
                 }
                 INT_VALUES => {
                     let values = node.integers("values")?;
-                    if values.len() == 1 || NATIVE_FACE_ID_WIDTHS.contains(&values.len()) {
+                    if values.len() == 1 || values.len() >= *NATIVE_FACE_ID_WIDTHS.start() {
                         lists.insert(node.index(), values);
                     }
                 }

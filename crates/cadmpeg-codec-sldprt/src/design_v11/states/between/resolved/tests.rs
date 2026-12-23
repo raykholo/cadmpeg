@@ -19,11 +19,11 @@ use cadmpeg_ir::ids::{FaceId, ProductDefinitionId};
 use cadmpeg_ir::Exactness;
 use serde_json::Value;
 
-use super::super::{Between, BlendUnavailable, End, Held, Reader, Resolved};
+use super::super::{Between, BlendUnavailable, End, Held, Reader, Resolved, StateLists};
 use super::{has_source_geometry, Resolution};
 
 fn resolve_operation(operation: &FeatureOperation, state: &HeldState) -> Resolution {
-    super::resolve_operation(operation, state, &identities(state)).unwrap()
+    super::resolve_operation(operation, state, plain(&identities(state))).unwrap()
 }
 
 /// `operation` with the records of `state` that its picks resolve to, and the
@@ -112,7 +112,12 @@ const FACES: [(&str, u32); 6] = [
 
 /// A selection of one pick, whose native name is the lists of `locals`.
 fn picks(locals: &[u32]) -> Value {
-    let values = locals.iter().copied().flat_map(list).collect::<Vec<_>>();
+    listed(&locals.iter().copied().map(list).collect::<Vec<_>>())
+}
+
+/// A selection of one pick, whose native name is `lists` end to end.
+fn listed(lists: &[Vec<u32>]) -> Value {
+    let values = lists.concat();
     json!({"at": {"kind": "input"}, "picks": {"kind": "named", "value": [{
         "target": {"kind": "native", "value": {}},
         "native": {"codec": "sldprt", "value": {"kind": "integers", "value": values}}
@@ -152,7 +157,24 @@ fn stored_one(
     state: &HeldState,
     identities: &[NativeIdentity<FaceId>],
 ) -> Option<(String, Vec<String>)> {
-    let (operation, derived) = super::resolve_operation(operation, state, identities)
+    listed_one(operation, state, plain(identities))
+}
+
+/// The stored lists `identities`, none of which wraps another.
+fn plain(identities: &[NativeIdentity<FaceId>]) -> StateLists<'_> {
+    StateLists {
+        faces: identities,
+        wrapped: &[],
+    }
+}
+
+/// [`one`] in `state`, whose faces carry the stored lists `lists`.
+fn listed_one(
+    operation: &FeatureOperation,
+    state: &HeldState,
+    lists: StateLists<'_>,
+) -> Option<(String, Vec<String>)> {
+    let (operation, derived) = super::resolve_operation(operation, state, lists)
         .unwrap()
         .resolved?;
     let value = json::to_value(operation).unwrap();
@@ -575,6 +597,13 @@ fn every_operand_resolves_and_its_path_names_it() {
                  "second": {"kind": "faces", "at": one()["at"], "picks": one()["picks"]}}
             ], "controls": controls()}),
             4,
+        ),
+        (
+            "fillet",
+            json!({"sets": [
+                {"kind": "faces", "first": {"faces": one()}, "second": {"faces": one()}, "section": {}}
+            ], "controls": controls()}),
+            2,
         ),
         (
             "chamfer",
@@ -1467,4 +1496,94 @@ fn arc_bounded_fillet_and_chamfer_picks_bind_side_generator_and_witness() {
             } if id == &arc_id
         )));
     }
+}
+
+/// The list of the copy at the index `instance` of the side face `local`.
+fn copied(instance: u32, local: u32) -> Vec<u32> {
+    [&[52, 30, 200, 0, instance][..], &list(local)].concat()
+}
+
+/// The stored lists of the cube whose front face is the copy `front`: those
+/// that wrap no other, and those that do.
+fn copied_front(front: &[Vec<u32>]) -> (HeldState, [Vec<NativeIdentity<FaceId>>; 2]) {
+    let faces = FACES.map(|(face, local)| match face {
+        "front" => (face, front.to_vec()),
+        _ => (face, vec![list(local)]),
+    });
+    let (state, identities) = merged_cube(&faces);
+    let (faces, wrapped) = identities
+        .into_iter()
+        .partition(|identity| identity.values.len() == 5);
+    (state, [faces, wrapped])
+}
+
+#[test]
+fn an_edge_beside_a_copied_face_resolves_by_the_list_of_the_copy() {
+    let (state, [faces, wrapped]) = copied_front(&[copied(2, 3)]);
+    let lists = StateLists {
+        faces: &faces,
+        wrapped: &wrapped,
+    };
+    let edge = |lists: &[Vec<u32>]| {
+        operation(
+            "chamfer",
+            json!({"sets": [{"edges": listed(lists)}], "controls": controls()}),
+        )
+    };
+    let ends = [list(2), list(4), list(6)];
+    let pick = |front: Vec<u32>| edge(&[&[front][..], &ends].concat());
+    let (entity, _) = listed_one(&pick(copied(2, 3)), &state, lists).unwrap();
+    assert_eq!(entity, "edge 4");
+    // Another copy of the face, the copied face, and a state whose stored
+    // lists hold no copy.
+    assert_eq!(listed_one(&pick(copied(1, 3)), &state, lists), None);
+    assert_eq!(listed_one(&pick(list(3)), &state, lists), None);
+    assert_eq!(stored_one(&pick(copied(2, 3)), &state, &faces), None);
+}
+
+#[test]
+fn a_copy_list_that_two_faces_carry_names_neither() {
+    let (state, [faces, mut wrapped]) = copied_front(&[copied(2, 3)]);
+    let top = faces
+        .iter()
+        .find(|identity| identity.values == list(2))
+        .unwrap();
+    let face = operation("dome", json!({"faces": listed(&[copied(2, 3)])}));
+    let one = |wrapped: &[NativeIdentity<FaceId>]| {
+        let lists = StateLists {
+            faces: &faces,
+            wrapped,
+        };
+        listed_one(&face, &state, lists).map(|(entity, _)| entity)
+    };
+    assert_eq!(one(&wrapped).as_deref(), Some("face front"));
+    wrapped.push(NativeIdentity {
+        target: top.target.clone(),
+        values: copied(2, 3),
+    });
+    assert_eq!(one(&wrapped), None);
+}
+
+/// A face that a state's own decode gives a list keeps no copy list of the
+/// state it rests on.
+#[test]
+fn a_state_keeps_the_copy_lists_of_the_faces_that_its_decode_does_not_state() {
+    let face = |name: &str| FaceId::mint(format!("sldprt:brep:face#{name}")).unwrap();
+    let copy = |name: &str, instance: u32| NativeIdentity {
+        target: face(name),
+        values: copied(instance, 1),
+    };
+    let base = [copy("a", 1), copy("b", 2), copy("c", 3)];
+    let plain = [NativeIdentity {
+        target: face("b"),
+        values: list(1),
+    }];
+    let lists = super::super::state_wrapped(&base, &plain, vec![copy("c", 4)])
+        .into_iter()
+        .map(|identity| (identity.target, identity.values))
+        .collect::<Vec<_>>();
+    assert_eq!(
+        lists,
+        [(face("a"), copied(1, 1)), (face("c"), copied(4, 1))]
+    );
 }

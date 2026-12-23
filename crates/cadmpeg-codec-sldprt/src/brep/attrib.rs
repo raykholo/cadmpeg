@@ -257,6 +257,22 @@ fn identity_payloads(
 /// The `FACE_ID_2001` lists of the faces, each one identity hop, in stream
 /// order. A face of merged faces carries one list for each of them.
 pub(super) fn face_payloads(records: &Records) -> Vec<(u32, Vec<u32>)> {
+    face_lists_where(records, |values| {
+        NATIVE_FACE_ID_WIDTHS.contains(&values.len()) && (values.len() != 4 || values[0] == 36)
+    })
+}
+
+/// The `FACE_ID_2001` lists of the faces whose first hop wraps the list of
+/// another face (§5), in stream order.
+pub(super) fn wrapped_face_payloads(records: &Records) -> Vec<(u32, Vec<u32>)> {
+    face_lists_where(records, |values| {
+        values.len() > *NATIVE_FACE_ID_WIDTHS.end()
+    })
+}
+
+/// The `FACE_ID_2001` lists of the faces that `admits` admits and whose first
+/// hop has a producer and a time stamp, in stream order.
+fn face_lists_where(records: &Records, admits: impl Fn(&[u32]) -> bool) -> Vec<(u32, Vec<u32>)> {
     let supported = supported_definitions(records);
     let mut out = Vec::new();
     for instance in records.instances_of(&supported, FACE_ID) {
@@ -265,9 +281,8 @@ pub(super) fn face_payloads(records: &Records) -> Vec<(u32, Vec<u32>)> {
             continue;
         }
         if let Some(values) = records.payload(instance, FACE_FIELDS).filter(|values| {
-            NATIVE_FACE_ID_WIDTHS.contains(&values.len())
+            admits(values)
                 && values.get(FACE_ID_GUARD) == Some(&0)
-                && (values.len() != 4 || values[0] == 36)
                 && FeatureSourceId::try_from(values[FACE_ID_FEATURE]).is_ok()
                 && values[2] != 0
                 && values[2] != u32::MAX

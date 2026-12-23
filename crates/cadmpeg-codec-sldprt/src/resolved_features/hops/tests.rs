@@ -1,11 +1,11 @@
 // SPDX-License-Identifier: Apache-2.0
 
-use super::selection_hops;
+use super::{nested_face_lists, selection_hops};
 use crate::records::{
     FeatureInputLane, FeatureInputSurfaceSelection, FeatureInputSurfaceSelectionKind,
 };
 use crate::test_support::hops::Class::{Declared, Tag};
-use crate::test_support::hops::{EdgeLane, Hop};
+use crate::test_support::hops::{EdgeLane, Entry, Hop};
 
 const SIDE: &str = "moFromSktEntSurfIdRep_c";
 const END: &str = "moEndFaceSurfIdRep_c";
@@ -365,4 +365,149 @@ fn a_face_list_prefix_ends_at_a_class_whose_own_words_the_table_does_not_hold() 
     assert_eq!(super::face_list_prefix(&known), vec![side, end]);
     assert_eq!(super::face_lists(&known), Some(vec![side, end]));
     assert_eq!(super::face_lists(&with_wrapping), None);
+}
+
+const CIRCULAR: &str = "moCirPatternSurfIdRep_c";
+const CIRCULAR_2: &str = "moCirPatternSurfIdRep2_c";
+const LINEAR: &str = "moLPatternSurfIdRep_c";
+const MIRROR: &str = "moMirPatternSurfIdRep_c";
+const SHELL: &str = "moShellSurfIdRep_c";
+
+/// The lane of one vector of the entries `entries`.
+fn wrapped_lane(entries: &[Entry<'_>]) -> FeatureInputLane {
+    EdgeLane::new()
+        .entries("record", None, &[1], entries)
+        .lane()
+}
+
+/// The edge between the copy, by a hop of the tag `0x130` with the own words
+/// `own`, of a side face, and an end face.
+fn copied_edge(own: &[u32]) -> FeatureInputLane {
+    wrapped_lane(&[
+        &[(Tag(0x130), [30, 200], own), (Tag(0x140), [9, 100], &[4])],
+        &[(Tag(0x150), [9, 100], &[1, 0])],
+    ])
+}
+
+const SIDE_LIST: &[u32] = &[74, 9, 100, 0, 4];
+const END_LIST: &[u32] = &[40, 9, 100, 0, 1, 0];
+
+#[test]
+fn a_hop_that_wraps_a_hop_is_the_list_of_the_copied_face() {
+    let end: Entry<'_> = &[(Declared(END), [9, 100], &[1, 0])];
+    let side: Hop<'_> = (Declared(SIDE), [9, 100], &[4]);
+    let copies: [(Entry<'_>, &[u32]); 4] = [
+        (
+            &[(Declared(CIRCULAR), [30, 200], &[2]), side],
+            &[52, 30, 200, 0, 2],
+        ),
+        (
+            &[(Declared(LINEAR), [30, 200], &[2, 1]), side],
+            &[57, 30, 200, 0, 2, 1],
+        ),
+        (
+            &[(Declared(MIRROR), [30, 200], &[]), side],
+            &[59, 30, 200, 0],
+        ),
+        // The mirror of a copy.
+        (
+            &[
+                (Declared(MIRROR), [40, 300], &[]),
+                (Declared(LINEAR), [30, 200], &[1, 0]),
+                side,
+            ],
+            &[59, 40, 300, 0, 57, 30, 200, 0, 1, 0],
+        ),
+    ];
+    for (copy, words) in copies {
+        let list = [words, SIDE_LIST].concat();
+        assert_eq!(
+            hops(&wrapped_lane(&[copy, end]), &[], &[]),
+            [Some(vec![list.clone(), END_LIST.to_vec()])]
+        );
+        assert_eq!(
+            hops(&wrapped_lane(&[end, copy]), &[], &[]),
+            [Some(vec![END_LIST.to_vec(), list])]
+        );
+    }
+}
+
+#[test]
+fn a_word_that_a_wrapping_hop_leaves_out_is_zero() {
+    let entries: [Entry<'_>; 2] = [
+        &[
+            (Declared(LINEAR), [30, 200], &[2]),
+            (Declared(SIDE), [9, 100], &[4]),
+        ],
+        &[(Declared(END), [9, 100], &[1, 0])],
+    ];
+    let list = [&[57, 30, 200, 0, 2, 0][..], SIDE_LIST].concat();
+    assert_eq!(
+        hops(&wrapped_lane(&entries), &[], &[]),
+        [Some(vec![list, END_LIST.to_vec()])]
+    );
+}
+
+#[test]
+fn the_count_of_a_vector_tells_the_tag_of_a_wrapping_hop() {
+    let list = [&[52, 30, 200, 0, 2][..], SIDE_LIST].concat();
+    let read = Some(vec![list.clone(), END_LIST.to_vec()]);
+    let lane = copied_edge(&[2]);
+    assert_eq!(hops(&lane, &[CIRCULAR, SIDE, END], &[]), [read.clone()]);
+    // Two wrapping classes can be that of the tag, until a face of the part
+    // carries the list.
+    let declared = [CIRCULAR, MIRROR, SIDE, END];
+    let plain = [SIDE_LIST, END_LIST];
+    assert_eq!(hops(&lane, &declared, &plain), [None]);
+    assert_eq!(
+        hops(&lane, &declared, &[SIDE_LIST, END_LIST, &list]),
+        [read]
+    );
+    // No declared class wraps a hop.
+    assert_eq!(hops(&lane, &[FILLET, SIDE, END], &plain), [None]);
+}
+
+#[test]
+fn a_list_of_an_unknown_wrapping_class_leaves_a_tag_unsettled() {
+    let lane = copied_edge(&[]);
+    let declared = [SHELL, MIRROR, SIDE, END];
+    let shell = [&[65, 30, 200, 0][..], SIDE_LIST].concat();
+    let unknown = [&[55, 30, 200, 0][..], SIDE_LIST].concat();
+    assert_eq!(
+        hops(&lane, &declared, &[SIDE_LIST, END_LIST, &shell]),
+        [Some(vec![shell.clone(), END_LIST.to_vec()])]
+    );
+    assert_eq!(
+        hops(&lane, &declared, &[SIDE_LIST, END_LIST, &shell, &unknown]),
+        [None]
+    );
+}
+
+#[test]
+fn a_class_of_the_second_form_belongs_to_a_wrapping_tag_only() {
+    let copy: Entry<'_> = &[(Tag(0x160), [30, 200], &[2]), (Tag(0x140), [9, 100], &[4])];
+    let end: Entry<'_> = &[(Tag(0x150), [9, 100], &[1, 0])];
+    let list = [&[124, 30, 200, 0, 2, 0][..], SIDE_LIST].concat();
+    assert_eq!(
+        hops(&wrapped_lane(&[copy, end]), &[SIDE, END, CIRCULAR_2], &[]),
+        [Some(vec![list, END_LIST.to_vec()])]
+    );
+    let side: Entry<'_> = &copy[1..];
+    assert_eq!(
+        hops(&wrapped_lane(&[side, end]), &[SIDE, CIRCULAR_2, END], &[]),
+        [Some(vec![SIDE_LIST.to_vec(), END_LIST.to_vec()])]
+    );
+}
+
+#[test]
+fn a_nested_list_holds_the_list_it_wraps() {
+    let copy: &[i64] = &[59, 40, 300, 0, 57, 30, 200, 0, 1, 0, 74, 9, 100, 0, 4];
+    let side: &[i64] = &copy[10..];
+    let values = [copy, side].concat();
+    assert_eq!(nested_face_lists(&values), Some(vec![copy, side]));
+    assert_eq!(nested_face_lists(side), Some(vec![side]));
+    // A wrapped list that ends early, and a class of no known own words.
+    assert_eq!(nested_face_lists(&copy[..14]), None);
+    assert_eq!(nested_face_lists(&copy[..10]), None);
+    assert_eq!(nested_face_lists(&[55, 40, 300, 0, 74, 9, 100, 0, 4]), None);
 }

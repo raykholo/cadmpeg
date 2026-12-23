@@ -264,6 +264,7 @@ fn try_replayed_on(
             assert!(transmit.is_terminated());
             read_marks.lock().unwrap().push(mark);
             Ok(Ok(Read {
+                wrapped: Vec::new(),
                 held: HeldState {
                     records: Topology::default(),
                     names: named(&mark.to_string()),
@@ -995,6 +996,7 @@ fn a_state_resolves_through_the_lists_of_the_state_it_rests_on() {
          -> Result<Result<Read, String>, CodecError> {
             assert!(transmit.is_terminated());
             Ok(Ok(Read {
+                wrapped: Vec::new(),
                 held: HeldState {
                     records: unit_cube().expect("the example cube").geometry,
                     names: BTreeMap::new(),
@@ -1197,6 +1199,7 @@ fn ahead_decoupled_in_flight_does_not_stall_on_slow_head_state() {
                 cvar.notify_all();
             }
             Ok(Ok(Read {
+                wrapped: Vec::new(),
                 faces: Vec::new(),
                 held: HeldState {
                     records: Topology::default(),
@@ -1402,6 +1405,7 @@ fn ahead_refills_past_old_done_cap_and_matches_serial() {
                 cvar.notify_all();
             }
             Ok(Ok(Read {
+                wrapped: Vec::new(),
                 faces: Vec::new(),
                 held: HeldState {
                     records: Topology::default(),

@@ -72,6 +72,23 @@ impl Reader<'_> {
         Some(self.selection(picks))
     }
 
+    /// The picks of the faces of the lists `lists`: each by its name, else by
+    /// its list alone.
+    pub(super) fn listed_faces<O: MemberOrder>(
+        &mut self,
+        lists: &[Vec<u32>],
+    ) -> Option<Selection<O>> {
+        let picks = lists.iter().map(|list| {
+            self.named_face(list).or_else(|| {
+                let mut picked = pick(PickTarget::Native { within: None });
+                picked.native = Some(native(list));
+                Some(picked)
+            })
+        });
+        let picks = named(picks)?;
+        Some(self.selection(picks))
+    }
+
     /// The pick of the vertex where the faces of the lists `faces` meet: by
     /// their names, else by their lists alone.
     pub(super) fn meeting<O: MemberOrder>(&mut self, faces: &[Vec<u32>]) -> Option<Selection<O>> {

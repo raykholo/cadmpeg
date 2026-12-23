@@ -31,8 +31,8 @@ use cadmpeg_ir::math::{Point3, Vector3};
 use cadmpeg_ir::topology::{Edge, EdgeCarrier, EdgeEnds, Vertex};
 use cadmpeg_ir::units::{FinitePoint3, UnitVector3};
 
-use crate::brep::attrib::NativeIdentity;
-use crate::resolved_features::hops::face_lists;
+use super::StateLists;
+use crate::resolved_features::hops::nested_face_lists;
 
 /// The faces and edges of a state, by the lists of its faces.
 struct Records<'a> {
@@ -51,9 +51,9 @@ struct Records<'a> {
 }
 
 impl<'a> Records<'a> {
-    /// `identities` are the `FACE_ID_2001` lists that the partition of
-    /// `state` stores, one entry for each list of a face.
-    fn new(state: &'a HeldState, identities: &'a [NativeIdentity<FaceId>]) -> Self {
+    /// `lists` are the `FACE_ID_2001` lists that the partition of `state`
+    /// stores, one entry for each list of a face.
+    fn new(state: &'a HeldState, lists: StateLists<'a>) -> Self {
         let held = state
             .records
             .faces
@@ -61,7 +61,7 @@ impl<'a> Records<'a> {
             .map(|face| &face.id)
             .collect::<HashSet<_>>();
         let mut faces = HashMap::<_, Vec<_>>::new();
-        for identity in identities {
+        for identity in lists.faces.iter().chain(lists.wrapped) {
             if !held.contains(&identity.target) {
                 continue;
             }
@@ -350,16 +350,16 @@ pub(super) struct Resolution {
 
 /// `operation` with the records of `state`, the state it reads, that its picks
 /// resolve to, and the paths of the `resolved` fields that are derived.
-/// `identities` are the `FACE_ID_2001` lists of the faces of `state`.
+/// `lists` are the `FACE_ID_2001` lists of the faces of `state`.
 pub(super) fn resolve_operation(
     operation: &FeatureOperation,
     state: &HeldState,
-    identities: &[NativeIdentity<FaceId>],
+    lists: StateLists<'_>,
 ) -> Result<Resolution, ResourceLimit> {
     let mut operation = operation.clone();
     let mut resolve = Resolve {
         state,
-        identities,
+        lists,
         records: OnceCell::new(),
         stated: false,
         derived: Vec::new(),
@@ -374,7 +374,7 @@ pub(super) fn resolve_operation(
 
 struct Resolve<'a> {
     state: &'a HeldState,
-    identities: &'a [NativeIdentity<FaceId>],
+    lists: StateLists<'a>,
     records: OnceCell<Records<'a>>,
     stated: bool,
     derived: Vec<FieldName>,
@@ -391,12 +391,12 @@ impl Resolve<'_> {
         else {
             return Ok(None);
         };
-        let Some(lists) = face_lists(values) else {
+        let Some(lists) = nested_face_lists(values) else {
             return Ok(None);
         };
         let records = self
             .records
-            .get_or_init(|| Records::new(self.state, self.identities));
+            .get_or_init(|| Records::new(self.state, self.lists));
         let Some(entity) = records.entity(&lists) else {
             return Ok(None);
         };
@@ -413,7 +413,7 @@ impl Resolve<'_> {
         else {
             return "the pick carries no face-list identity";
         };
-        let Some(lists) = face_lists(values) else {
+        let Some(lists) = nested_face_lists(values) else {
             return "the pick carries no face-list identity";
         };
         let [first, second, ends @ ..] = lists.as_slice() else {
@@ -421,7 +421,7 @@ impl Resolve<'_> {
         };
         let records = self
             .records
-            .get_or_init(|| Records::new(self.state, self.identities));
+            .get_or_init(|| Records::new(self.state, self.lists));
         let (first_faces, second_faces) = (records.faces(first), records.faces(second));
         if first_faces.is_empty() || second_faces.is_empty() {
             return "a bounding face is not in the stored input state";
@@ -439,7 +439,7 @@ impl Resolve<'_> {
     fn diagnose_edge_witness(&self, edge_id: &EdgeId) -> &'static str {
         let records = self
             .records
-            .get_or_init(|| Records::new(self.state, self.identities));
+            .get_or_init(|| Records::new(self.state, self.lists));
         let Some(edge) = records.edge_by_id.get(edge_id) else {
             return "the resolved edge is not in the stored input state";
         };
@@ -546,8 +546,9 @@ impl Resolve<'_> {
         };
         let records = self
             .records
-            .get_or_init(|| Records::new(self.state, self.identities));
-        let Some(vertex) = face_lists(values).and_then(|lists| records.vertex(&lists)) else {
+            .get_or_init(|| Records::new(self.state, self.lists));
+        let Some(vertex) = nested_face_lists(values).and_then(|lists| records.vertex(&lists))
+        else {
             return;
         };
         let mut pick = pick.clone();
@@ -612,7 +613,12 @@ impl Resolve<'_> {
                                 }
                             }
                         }
-                        FilletSet::Faces { .. } => {}
+                        FilletSet::Faces { first, second, .. } => {
+                            for (name, side) in [("first", first), ("second", &mut **second)] {
+                                let at = format!("sets.{index}.{name}.faces");
+                                self.picks(&at, &mut side.faces)?;
+                            }
+                        }
                     }
                 }
             }

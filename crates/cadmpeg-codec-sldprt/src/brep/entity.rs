@@ -44,6 +44,9 @@ pub(crate) struct Facts {
     /// Per-face producing-feature identities carried by Parasolid attributes.
     pub(super) face_atoms: Vec<super::attrib::RawFaceAtom>,
     pub(super) face_payloads: Vec<(u32, Vec<u32>)>,
+    /// The lists of the faces of a stored state that wrap the list of another
+    /// face. The attributes of the current state carry its own.
+    pub(super) wrapped_face_payloads: Vec<(u32, Vec<u32>)>,
     pub(super) body_payloads: Vec<(u32, Vec<u32>)>,
     /// Per-face `DisplayLists` table keys carried by Parasolid attributes.
     pub(super) face_keys: Vec<(u32, Vec<u32>)>,
@@ -147,6 +150,7 @@ pub(crate) fn metadata(
         face_colors,
         face_atoms: super::attrib::face_atoms(attributes),
         face_payloads: super::attrib::face_payloads(attributes),
+        wrapped_face_payloads: Vec::new(),
         body_payloads: super::attrib::body_payloads(attributes),
         face_keys: super::attrib::face_keys(attributes),
         body_modifiers: super::attrib::body_modifiers(attributes),

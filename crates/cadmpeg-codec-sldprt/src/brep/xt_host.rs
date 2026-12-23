@@ -1071,6 +1071,7 @@ fn stream_identity_facts(
         .unwrap_or_else(|| attrib::Records::scan(body));
     entity::Facts {
         face_payloads: attrib::face_payloads(&attributes),
+        wrapped_face_payloads: attrib::wrapped_face_payloads(&attributes),
         body_payloads: attrib::body_payloads(&attributes),
         ..entity::Facts::default()
     }

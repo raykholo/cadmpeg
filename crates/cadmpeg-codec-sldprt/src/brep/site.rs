@@ -189,6 +189,9 @@ pub(crate) fn append_entity_facts(target: &mut entity::Facts, mut source: entity
         .append(&mut source.face_color_versions);
     target.face_atoms.append(&mut source.face_atoms);
     target.face_payloads.append(&mut source.face_payloads);
+    target
+        .wrapped_face_payloads
+        .append(&mut source.wrapped_face_payloads);
     target.body_payloads.append(&mut source.body_payloads);
     target.face_keys.append(&mut source.face_keys);
     target.body_modifiers.append(&mut source.body_modifiers);
@@ -308,6 +311,18 @@ pub(crate) fn bind_face_facts(
             });
         }
     }
+    for (owner, values) in
+        attrib::distinct_payloads(std::mem::take(&mut entity_facts.wrapped_face_payloads))
+    {
+        if let Some(face) = emitted_faces.get(id_face(owner).as_str()) {
+            extras
+                .state_wrapped_identities
+                .push(attrib::NativeIdentity {
+                    target: (*face).clone(),
+                    values,
+                });
+        }
+    }
     for (owner, values) in attrib::unique_payloads(std::mem::take(&mut entity_facts.face_keys)) {
         if let (Some(face), [key]) = (
             emitted_faces.get(id_face(owner).as_str()),
@@ -386,6 +401,9 @@ pub(crate) struct HostExtras {
     pub(crate) face_colors: Vec<OwnedFaceColor>,
     pub(crate) face_atoms: Vec<attrib::FaceAtom>,
     pub(crate) native_face_identities: Vec<attrib::NativeIdentity<FaceId>>,
+    /// The lists of the faces of a stored state that wrap the list of another
+    /// face.
+    pub(crate) state_wrapped_identities: Vec<attrib::NativeIdentity<FaceId>>,
     pub(crate) face_keys: Vec<(FaceId, u32)>,
     pub(crate) native_body_identities: Vec<attrib::NativeIdentity<BodyId>>,
     pub(crate) face_bridge_sequences: Vec<(u32, u32)>,
@@ -428,6 +446,9 @@ pub(crate) struct Brep {
     pub(crate) face_colors: Vec<OwnedFaceColor>,
     pub(crate) face_atoms: Vec<attrib::FaceAtom>,
     pub(crate) native_face_identities: Vec<attrib::NativeIdentity<FaceId>>,
+    /// The lists of the faces of a stored state that wrap the list of another
+    /// face.
+    pub(crate) state_wrapped_identities: Vec<attrib::NativeIdentity<FaceId>>,
     pub(crate) face_keys: Vec<(FaceId, u32)>,
     pub(crate) native_body_identities: Vec<attrib::NativeIdentity<BodyId>>,
     /// The linear precision of each decoded site whose bodies state one: the
@@ -484,6 +505,7 @@ impl Brep {
             face_colors: extras.face_colors,
             face_atoms: extras.face_atoms,
             native_face_identities: extras.native_face_identities,
+            state_wrapped_identities: extras.state_wrapped_identities,
             face_keys: extras.face_keys,
             native_body_identities: extras.native_body_identities,
             body_linear_precisions: body_linear_precision.into_iter().collect(),
@@ -822,7 +844,11 @@ impl Brep {
         for atom in &mut self.face_atoms {
             atom.face = qualified(&atom.face, &tail);
         }
-        for identity in &mut self.native_face_identities {
+        for identity in self
+            .native_face_identities
+            .iter_mut()
+            .chain(&mut self.state_wrapped_identities)
+        {
             identity.target = qualified(&identity.target, &tail);
         }
         for (face, _) in &mut self.face_keys {

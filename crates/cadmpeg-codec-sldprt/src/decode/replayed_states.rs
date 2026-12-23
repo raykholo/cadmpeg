@@ -25,6 +25,8 @@ pub(crate) struct DecodedState {
     pub(crate) geometry: Topology,
     pub(crate) bodies: Vec<BodyId>,
     pub(crate) faces: Vec<NativeIdentity<FaceId>>,
+    /// The lists of the faces that wrap the list of another face.
+    pub(crate) wrapped: Vec<NativeIdentity<FaceId>>,
     pub(crate) body_identities: Vec<NativeIdentity<BodyId>>,
     /// The exactness of the records. A replayed transmit is no file
     /// location, so the records have no provenance.
@@ -95,6 +97,7 @@ fn state_records(mut brep: Brep) -> Result<DecodedState, String> {
     Ok(DecodedState {
         bodies: brep.bodies.iter().map(|body| body.id.clone()).collect(),
         faces: std::mem::take(&mut brep.native_face_identities),
+        wrapped: std::mem::take(&mut brep.state_wrapped_identities),
         body_identities: std::mem::take(&mut brep.native_body_identities),
         annotations,
         losses,

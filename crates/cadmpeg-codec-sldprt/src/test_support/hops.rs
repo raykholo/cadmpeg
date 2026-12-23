@@ -30,6 +30,21 @@ pub(crate) enum Class<'a> {
 /// A hop: its class, its producer and time stamp, and its own words.
 pub(crate) type Hop<'a> = (Class<'a>, [u32; 2], &'a [u32]);
 
+/// An entry of a vector: a hop, after the hops that wrap it, the outermost
+/// first. A null entry holds none.
+pub(crate) type Entry<'a> = &'a [Hop<'a>];
+
+/// The face of an item of a face fillet: a reference of one hop, or the map
+/// index of a reference that the lane holds.
+#[derive(Clone, Copy)]
+pub(crate) enum ItemFace<'a> {
+    New(Hop<'a>),
+    Held(u16),
+}
+
+/// The class index of the item pairs that [`EdgeLane::item_pairs`] writes.
+pub(crate) const ITEM_PAIR: u16 = 0x36aa;
+
 /// The lane under construction.
 pub(crate) struct EdgeLane(FeatureInputLane);
 
@@ -148,26 +163,30 @@ impl EdgeLane {
         locals: &[u32],
         hops: &[Option<Hop<'_>>],
     ) -> &mut Self {
-        self.words(&[1, 0, u32::try_from(hops.len()).unwrap(), 0x0204, 7]);
+        let entries = hops
+            .iter()
+            .map(|hop| hop.as_ref().map_or(&[][..], std::slice::from_ref))
+            .collect::<Vec<_>>();
+        self.entries(record, owner, locals, &entries)
+    }
+
+    /// [`Self::vector`] whose entries are `entries`, some of which wrap a hop.
+    pub(crate) fn entries(
+        &mut self,
+        record: &str,
+        owner: Option<&str>,
+        locals: &[u32],
+        entries: &[Entry<'_>],
+    ) -> &mut Self {
+        self.words(&[1, 0, u32::try_from(entries.len()).unwrap(), 0x0204, 7]);
         let offset = self.0.native_payload.len();
         self.0.native_payload.extend(MARKER_VALUE);
         self.0.native_payload.extend([0; 2]);
-        for hop in hops {
-            let Some((class, [producer, timestamp], own)) = hop else {
+        for entry in entries {
+            if entry.is_empty() {
                 self.0.native_payload.extend([0; 2]);
-                continue;
-            };
-            match class {
-                Class::Declared(name) => {
-                    self.declare(name);
-                }
-                Class::Tag(index) => self.0.native_payload.extend((0x8000 | index).to_le_bytes()),
             }
-            for half in [0, RECORD_TAG, DOCUMENT] {
-                self.0.native_payload.extend(half.to_le_bytes());
-            }
-            self.words(&[*producer, *timestamp]);
-            self.words(own);
+            self.entry(entry);
         }
         self.words(&[0, 0]);
         self.0.edge_selections.push(FeatureInputEdgeSelection {
@@ -185,6 +204,69 @@ impl EdgeLane {
             mark_reference: false,
         });
         self
+    }
+
+    /// Write the heads of the hops of `entry`, then their own words, those of
+    /// the wrapped hop first.
+    fn entry(&mut self, entry: Entry<'_>) {
+        for (class, [producer, timestamp], _) in entry {
+            match class {
+                Class::Declared(name) => {
+                    self.declare(name);
+                }
+                Class::Tag(index) => self.tag(*index),
+            }
+            for half in [0, RECORD_TAG, DOCUMENT] {
+                self.0.native_payload.extend(half.to_le_bytes());
+            }
+            self.words(&[*producer, *timestamp]);
+        }
+        for (_, _, own) in entry.iter().rev() {
+            self.words(own);
+        }
+    }
+
+    fn tag(&mut self, index: u16) {
+        self.0.native_payload.extend((0x8000 | index).to_le_bytes());
+    }
+
+    /// Write a face fillet's count `count` of item pairs and the items
+    /// `items`, whose references write the version number `version`. The
+    /// result is the offset of the marker of each reference.
+    pub(crate) fn item_pairs(
+        &mut self,
+        count: u16,
+        version: u32,
+        items: &[ItemFace<'_>],
+    ) -> Vec<u64> {
+        self.0.native_payload.extend(count.to_le_bytes());
+        let mut markers = Vec::new();
+        for (index, face) in items.iter().enumerate() {
+            if index == 0 {
+                self.declare("moFaceBlendItemPair_c");
+                self.declare("moFaceBlendItem_c");
+            } else {
+                if index % 2 == 0 {
+                    self.tag(ITEM_PAIR);
+                }
+                self.tag(ITEM_PAIR + 2);
+            }
+            match face {
+                ItemFace::New(hop) => {
+                    self.tag(0x15e3);
+                    self.words(&[1, 0, 1, FACE_REF_SELECTOR, 7]);
+                    markers.push(u64::try_from(self.stream_len()).unwrap());
+                    self.0.native_payload.extend(MARKER_VALUE);
+                    self.0.native_payload.extend([0; 2]);
+                    self.entry(std::slice::from_ref(hop));
+                    self.0.native_payload.extend([0; 10]);
+                    self.words(&[version, 0, 0]);
+                }
+                ItemFace::Held(index) => self.0.native_payload.extend(index.to_le_bytes()),
+            }
+            self.0.native_payload.extend([0; 3]);
+        }
+        markers
     }
 
     pub(crate) fn lane(&self) -> FeatureInputLane {
