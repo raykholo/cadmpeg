@@ -124,3 +124,109 @@ fn single_pass_bulkstream_matches_legacy_binding() {
         assert_eq!(split.losses, combined.losses);
     });
 }
+
+/// A record states nothing without its material envelope when it has the
+/// envelope version or a later one, or stores no appearance.
+#[test]
+fn body_records_that_need_their_envelope_are_listed() {
+    use crate::records::presentation::{
+        APPEARANCE_LIBRARY_ID, BODY_PRESENTATION_BASE_TYPE_GUID, BODY_PRESENTATION_TYPE_GUID,
+        PHYSICAL_MATERIAL_LIBRARY_ID,
+    };
+    let appearance = [
+        PHYSICAL_MATERIAL_LIBRARY_ID,
+        "PrismMaterial-018",
+        "11111111-2222-3333-4444-555555555555",
+        APPEARANCE_LIBRARY_ID,
+    ];
+    for (guid, version, strings, listed) in [
+        (BODY_PRESENTATION_TYPE_GUID, 18, &appearance[..], false),
+        (BODY_PRESENTATION_TYPE_GUID, 18, &[][..], true),
+        (BODY_PRESENTATION_TYPE_GUID, 19, &appearance[..], true),
+        (BODY_PRESENTATION_TYPE_GUID, 20, &appearance[..], true),
+        (
+            "99999999-0000-0000-0000-000000000000",
+            19,
+            &appearance[..],
+            false,
+        ),
+    ] {
+        let mut bytes = Vec::new();
+        crate::test_support::lp_ascii(&mut bytes, "256");
+        for value in strings {
+            crate::test_support::lp_utf16(&mut bytes, value);
+        }
+        let metadata = crate::metastream::parse(
+            &crate::test_support::streams_fixture::design_metastream_with_records(
+                &[(
+                    guid,
+                    BODY_PRESENTATION_BASE_TYPE_GUID,
+                    version,
+                    "Body",
+                    &[11],
+                )],
+                &[(11, 0)],
+            ),
+            "Design/MetaStream.dat",
+        )
+        .unwrap();
+        let records = crate::materials::collect_body_appearances(&bytes, &metadata)
+            .unwrap()
+            .envelope_records;
+        let expected = if listed {
+            vec![(11, version)]
+        } else {
+            Vec::new()
+        };
+        assert_eq!(records, expected, "{guid} version {version}");
+    }
+}
+
+/// An unread record charges a loss only for a model body. A consumed body, a
+/// suffix without a body-map pair, and a suffix with two pairs name none.
+#[test]
+fn an_unread_body_record_charges_a_loss_only_for_a_model_body() {
+    const STREAM: &str = "Design/BulkStream.dat";
+    let model = resolved_body_binding(STREAM, 100, 11, "BREP.0.smbh", "f3d:model:body#1");
+    let mut consumed = model.clone();
+    consumed.body = None;
+    consumed.history_only = true;
+    for (binding, pairs, unread_suffix, charged) in [
+        (&model, &[100][..], 11, true),
+        (&consumed, &[100][..], 11, false),
+        (&model, &[100][..], 12, false),
+        (&model, &[100, 200][..], 11, false),
+    ] {
+        let mut body_appearances = crate::materials::BodyAppearances::default();
+        body_appearances.envelope_records.push((unread_suffix, 20));
+        let streams = [crate::materials::ScannedDesignBulkStream {
+            stream: STREAM.into(),
+            body_map: pairs
+                .iter()
+                .map(|offset| raw_body_map_pair(*offset, 11))
+                .collect(),
+            body_appearances,
+            presentations: Vec::new(),
+        }];
+        let body_maps = [crate::materials::index_body_map(&streams[0].body_map)];
+        let body_index = crate::materials::index_body_bindings(std::slice::from_ref(binding));
+        let mut losses = Vec::new();
+        crate::materials::report_unread_body_presentations(
+            &streams,
+            &body_maps,
+            &body_index,
+            &mut losses,
+        )
+        .unwrap();
+        let codes = losses
+            .iter()
+            .map(|loss| loss.code.local_code())
+            .collect::<Vec<_>>();
+        let expected: &[&str] = if charged {
+            &["material.body-presentation-record-unread"]
+        } else {
+            &[]
+        };
+        assert_eq!(codes, expected, "{unread_suffix} {pairs:?}");
+    }
+}

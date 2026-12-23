@@ -43,7 +43,8 @@ use crate::bytes::{
 use crate::container::ContainerScan;
 use crate::loss::F3dLossCode;
 use crate::records::presentation::{
-    APPEARANCE_LIBRARY_ID, GUID_LEN, MODERN_APPEARANCE_LIBRARY_IDS as APPEARANCE_LIBRARY_ID_PAIR,
+    APPEARANCE_LIBRARY_ID, BODY_PRESENTATION_TYPE_VERSION, GUID_LEN,
+    MODERN_APPEARANCE_LIBRARY_IDS as APPEARANCE_LIBRARY_ID_PAIR,
 };
 use cadmpeg_ir::report::loss::LossNote;
 use cadmpeg_ir::unknown::part::{Cause, DecodeParts, GivenUpPart, Part};
@@ -1134,6 +1135,7 @@ pub(crate) fn bind_with_body_bindings<'a>(
         &phys_defs,
         &mut losses,
     )?;
+    report_unread_body_presentations(&bulkstreams, &body_maps, &body_index, &mut losses)?;
     let mut body_presentation_names = BTreeMap::<(String, u64), Option<String>>::new();
     for stream in &bulkstreams {
         crate::design::decode::presentation::collect_body_presentation_names(
@@ -1664,6 +1666,72 @@ fn appearance_body(
     )
 }
 
+/// The model body that `entity_suffix` names in the body map of `stream`. A
+/// suffix that several pairs store names no body.
+fn mapped_body(
+    stream: &ScannedDesignBulkStream,
+    body_map: &FastMap<u64, BodyMapEntry<'_>>,
+    body_index: &FastMap<(&str, u64, u64, u64, u64), ResolvedBodyEntry<'_>>,
+    entity_suffix: u64,
+) -> Result<Option<BodyId>, CodecError> {
+    match body_map.get(&entity_suffix) {
+        Some(BodyMapEntry::Unique(_)) => {
+            appearance_body(stream, body_map, body_index, entity_suffix)
+        }
+        Some(BodyMapEntry::Ambiguous) | None => Ok(None),
+    }
+}
+
+/// Charge, per Design `BulkStream`, the model bodies whose body-presentation
+/// record is not read and that no other record presents. A pair whose body is
+/// consumed or history-only names no model body.
+fn report_unread_body_presentations(
+    bulkstreams: &[ScannedDesignBulkStream],
+    body_maps: &[FastMap<u64, BodyMapEntry<'_>>],
+    body_index: &FastMap<(&str, u64, u64, u64, u64), ResolvedBodyEntry<'_>>,
+    losses: &mut Vec<LossNote>,
+) -> Result<(), CodecError> {
+    let mut presented = BTreeSet::new();
+    for (stream, body_map) in bulkstreams.iter().zip(body_maps) {
+        for presentation in &stream.presentations {
+            if presentation.material.is_some() {
+                presented.extend(mapped_body(
+                    stream,
+                    body_map,
+                    body_index,
+                    presentation.entity_suffix,
+                )?);
+            }
+        }
+    }
+    for (stream, body_map) in bulkstreams.iter().zip(body_maps) {
+        let mut bodies = BTreeSet::new();
+        let mut versions = BTreeSet::new();
+        for &(entity_suffix, version) in &stream.body_appearances.envelope_records {
+            let Some(body) = mapped_body(stream, body_map, body_index, entity_suffix)? else {
+                continue;
+            };
+            if !presented.contains(&body) {
+                bodies.insert(body);
+                versions.insert(version);
+            }
+        }
+        if !bodies.is_empty() {
+            let versions = versions
+                .iter()
+                .map(u32::to_string)
+                .collect::<Vec<_>>()
+                .join(", ");
+            losses.push(F3dLossCode::BodyPresentationRecordUnread.note(format!(
+                "{} model body or bodies of {} have a body-presentation record of type version {versions} that is not read; the display name and physical material that it states stay unbound, and its appearance can stay unbound.",
+                bodies.len(),
+                stream.stream
+            )));
+        }
+    }
+    Ok(())
+}
+
 /// One per-face appearance assignment from a Design `BulkStream`.
 ///
 /// The face GUID joins the BREP face that carries the same GUID in its
@@ -2013,6 +2081,11 @@ struct BodyAppearances {
     material: Vec<(u64, DesignVisualToken)>,
     /// The bodies whose record stores a visual token.
     stored: Vec<u64>,
+    /// The entity suffix and type version of each body-presentation record that
+    /// states nothing unless its material envelope is read: a record of the
+    /// envelope version or a later one, and an earlier record that stores no
+    /// appearance.
+    envelope_records: Vec<(u64, u32)>,
     /// The members of `set` and `material` from a record of a type version
     /// without a settled meaning.
     version_assumed: Vec<(u64, DesignVisualToken)>,
@@ -2081,9 +2154,16 @@ fn collect_body_appearances(
                     out.owner_assumed.push(given.clone());
                 }
             }
+            let visual = stored_appearance(&record);
+            let unread_token = visual.is_none() && stores_unread_token(&record, &nodes);
+            if *version >= BODY_PRESENTATION_TYPE_VERSION
+                || (set.is_empty() && visual.is_none() && !unread_token)
+            {
+                out.envelope_records.push((frame.entity_id, *version));
+            }
             out.set.extend(set);
-            let Some((visual, library)) = stored_appearance(&record) else {
-                if stores_unread_token(&record, &nodes) {
+            let Some((visual, library)) = visual else {
+                if unread_token {
                     out.stored.push(frame.entity_id);
                 }
                 continue;
