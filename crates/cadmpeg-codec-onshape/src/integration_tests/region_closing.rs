@@ -218,12 +218,25 @@ enum OnFace {
     Traced,
     /// `Divider` in a sketch that does not take the face edges.
     NotImprinted,
-    /// `Divider`, with a later extrude of the whole sketch.
-    AlsoWhole,
+    /// `Divider`, with a later feature of the whole sketch.
+    AlsoWhole(Whole),
     /// A half disk inside the face, whose straight side is part of a longer line.
     Inside,
     /// `Inside`, where the upper face edge is a curve that is not a line or a circle.
     InsideUnread,
+}
+
+/// How a later feature names the whole sketch.
+#[derive(Clone, Copy, PartialEq)]
+enum Whole {
+    /// An extrude with a sketch-region query.
+    Region,
+    /// An extrude with a query string that calls `qSketchRegion`.
+    Text,
+    /// An extrude with a unique-vertices query.
+    Vertices,
+    /// A loft whose sections hold a sketch-region query each.
+    LoftSection,
 }
 
 /// A half circle of radius `radius` about `center`, above it.
@@ -271,11 +284,31 @@ fn on_face(form: OnFace, side_of_line: i64) -> DecodeResult {
         let mut whole = boss.clone();
         whole["featureId"] = json!("whole");
         whole["name"] = json!("whole");
-        whole["parameters"][2]["queries"] = json!([{
-            "btType":"BTMIndividualSketchRegionQuery-140","featureId":"side-sketch"}]);
+        if let OnFace::AlsoWhole(named) = form {
+            let query = match named {
+                Whole::Region | Whole::LoftSection => json!({
+                    "btType":"BTMIndividualSketchRegionQuery-140","featureId":"side-sketch"}),
+                Whole::Text => json!({"btType":"BTMIndividualQuery-138",
+                    "queryString":"query = qSketchRegion(id + \"side-sketch\", false);"}),
+                Whole::Vertices => json!({
+                    "btType":"BTMIndividualSketchUniqueVerticesQuery-1472",
+                    "featureId":"side-sketch"}),
+            };
+            if named == Whole::LoftSection {
+                let section = json!({"parameters":[
+                    {"parameterId":"sheetProfileEntities","queries":[query]}]});
+                whole["featureType"] = json!("loft");
+                whole["parameters"] = json!([
+                    {"parameterId":"bodyType","value":"SOLID"},
+                    {"parameterId":"operationType","value":"NEW"},
+                    {"parameterId":"sheetProfilesArray","items":[section.clone(), section]}]);
+            } else {
+                whole["parameters"][2]["queries"] = json!([query]);
+            }
+        }
         let features = value["features"].as_array_mut().unwrap();
         features.extend([sketch, boss]);
-        if form == OnFace::AlsoWhole {
+        if matches!(form, OnFace::AlsoWhole(_)) {
             features.push(whole);
         }
     });
@@ -403,22 +436,29 @@ fn a_sketch_that_does_not_take_the_face_edges_keeps_the_region_refused() {
 // the region comes first in the history.
 #[test]
 fn a_region_that_needs_face_edges_gives_way_to_a_selection_of_the_whole_sketch() {
-    let result = on_face(OnFace::AlsoWhole, 1);
-    assert!(
-        refused(&result, "the whole sketch would gain those edges"),
-        "{:?}",
-        result.report().losses
-    );
-    assert!(projected(&result).is_empty());
-    for code in [
-        OnshapeLossCode::RegionFaceEdgeAssumed,
-        OnshapeLossCode::RegionBoundaryInferred,
-        OnshapeLossCode::RegionArrangementAssumed,
+    for (named, kind) in [
+        (Whole::Region, "extrude"),
+        (Whole::Text, "extrude"),
+        (Whole::Vertices, "extrude"),
+        (Whole::LoftSection, "loft"),
     ] {
-        assert!(!has(&result, code), "{:?}", result.report().losses);
+        let result = on_face(OnFace::AlsoWhole(named), 1);
+        assert!(
+            refused(&result, "the whole sketch would gain those edges"),
+            "{:?}",
+            result.report().losses
+        );
+        assert!(projected(&result).is_empty());
+        for code in [
+            OnshapeLossCode::RegionFaceEdgeAssumed,
+            OnshapeLossCode::RegionBoundaryInferred,
+            OnshapeLossCode::RegionArrangementAssumed,
+        ] {
+            assert!(!has(&result, code), "{:?}", result.report().losses);
+        }
+        let whole = review::design_operation(result.ir(), "whole");
+        assert_eq!(whole["kind"], kind, "{:?}", result.report().losses);
     }
-    let whole = review::design_operation(result.ir(), "whole");
-    assert_eq!(whole["kind"], "extrude", "{:?}", result.report().losses);
 }
 
 // The half disk lies inside the face, so the face edges do not change it. Where one of them is

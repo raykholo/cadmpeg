@@ -323,19 +323,7 @@ impl<'a> Inputs<'a> {
     pub(super) fn selects_whole_sketch(&self, sketch: &str) -> bool {
         self.features
             .iter()
-            .filter_map(|feature| feature.get("parameters").and_then(Value::as_array))
-            .flatten()
-            .filter_map(|parameter| parameter.get("queries").and_then(Value::as_array))
-            .flatten()
-            .any(|query| {
-                matches!(
-                    query.get("btType").and_then(Value::as_str),
-                    Some("BTMIndividualSketchRegionQuery-140" | "BTMIndividualCreatedByQuery-137")
-                ) && query
-                    .get("featureId")
-                    .and_then(Value::as_str)
-                    .is_some_and(|native| super::id("sketch", native) == sketch)
-            })
+            .any(|feature| parameters_select_whole_sketch(feature, sketch))
     }
 
     pub(crate) fn sketch_plane(&self, native: &str) -> Mapping<Option<Value>> {
@@ -1179,6 +1167,34 @@ fn face_sample(id: &str, face: &Value) -> Option<FaceSample> {
 
 fn sample_with_faces(edge: &Value, faces: &BTreeMap<String, Value>) -> Mapping<EdgeSample> {
     sample(edge).or_else(|reason| intersection_sample(edge, faces).ok_or(reason))
+}
+
+/// Whether a query of the parameters of `owner`, a feature or an item of an array parameter, names
+/// the whole of the sketch with the id `sketch`.
+fn parameters_select_whole_sketch(owner: &Value, sketch: &str) -> bool {
+    fn rows<'a>(of: &'a Value, key: &str) -> &'a [Value] {
+        of.get(key)
+            .and_then(Value::as_array)
+            .map_or(&[], Vec::as_slice)
+    }
+    rows(owner, "parameters").iter().any(|parameter| {
+        rows(parameter, "queries").iter().any(|query| {
+            let query = super::features::region_query(query);
+            matches!(
+                query.get("btType").and_then(Value::as_str),
+                Some(
+                    "BTMIndividualSketchRegionQuery-140"
+                        | "BTMIndividualSketchUniqueVerticesQuery-1472"
+                        | "BTMIndividualCreatedByQuery-137"
+                )
+            ) && query
+                .get("featureId")
+                .and_then(Value::as_str)
+                .is_some_and(|native| super::id("sketch", native) == sketch)
+        }) || rows(parameter, "items")
+            .iter()
+            .any(|item| parameters_select_whole_sketch(item, sketch))
+    })
 }
 
 fn intersection_sample(edge: &Value, faces: &BTreeMap<String, Value>) -> Option<EdgeSample> {

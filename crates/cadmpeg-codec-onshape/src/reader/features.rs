@@ -360,7 +360,7 @@ fn single_region_subset(query: &Value, inputs: &topology::Inputs<'_>) -> Reading
 
 /// A plain `BTMIndividualQuery-138` whose string is `qSketchRegion(id + "<sketch>", <flag>)` as the
 /// `BTMIndividualSketchRegionQuery-140` that states the same sketch and flag.
-fn region_query(query: &Value) -> Cow<'_, Value> {
+pub(super) fn region_query(query: &Value) -> Cow<'_, Value> {
     let parsed = (query.get("btType").and_then(Value::as_str) == Some("BTMIndividualQuery-138"))
         .then(|| query.get("queryString").and_then(Value::as_str))
         .flatten()
