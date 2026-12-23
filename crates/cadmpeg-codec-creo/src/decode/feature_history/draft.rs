@@ -875,8 +875,9 @@ pub(in super::super) fn schema_operation(
 
 /// The placed plane of a datum feature that owns exactly one plane row of the
 /// nonvisible surface namespace, from the complete local system of that row's
-/// prototype. Several owned plane rows, a duplicate row identifier, a row
-/// without a unique prototype, or an incomplete local system state no plane.
+/// prototype, or of the positional chunk that follows the row. Several owned
+/// plane rows, a duplicate row identifier, or a row without one complete local
+/// system state no plane.
 fn nonvisible_datum_plane_frame(
     ctx: &cadmpeg_core::decode::DecodeContext<'_>,
     scan: &ContainerScan,
@@ -896,11 +897,21 @@ fn nonvisible_datum_plane_frame(
         scan,
         &mut unreported,
     )?;
-    Ok(frames.get(&row.id).and_then(|(origin, normal, reference)| {
+    let frame = frames.get(&row.id).copied().or_else(|| {
+        let system = exactly_one(
+            scan.planes
+                .nonvisible_local_systems
+                .iter()
+                .filter(|system| system.surface_id == row.id && system.row_offset == row.offset),
+        )?
+        .frame();
+        Some((system.origin?, system.normal()?, system.u_axis()?))
+    });
+    Ok(frame.and_then(|(origin, normal, reference)| {
         PlaneFrame::new(
-            Point3::from(*origin),
-            Vector3::from(*normal),
-            Vector3::from(*reference),
+            Point3::from(origin),
+            Vector3::from(normal),
+            Vector3::from(reference),
         )
     }))
 }
