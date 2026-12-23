@@ -328,3 +328,15 @@ Need: Save an extrude toward a cylinder that the complete profile meets twice, w
 Conflict: The two intersections of one surface give different lengths.
 
 Note: The decoder reads the face as extended and charges `extrude.face-extension-assumed`. It reads the first intersection and charges `extrude.first-intersection-assumed` where the face is not a stored plane.
+
+## ONSHAPE-4550 — Part records without a name
+
+Question: Which stored field links a part record that omits `name` to a final body of the exported STEP file?
+
+Known: A part record states `partId`. A final body in STEP states a name and no part id. An instance states the part name and an instance number, as in `Lid <2>` (`onshape.md`, `Part identity and final geometry`).
+
+Need: Save an assembly with two parts of one Part Studio, rename one instance in the assembly to the name of the other part, and compare the instance names, the part records, and the STEP product names.
+
+Conflict: A renamed instance can state a name that is not the name of its part.
+
+Note: The decoder takes the part name from the instances when all instances of the part agree and the name is unique among the parts and the final bodies, and charges `assembly.part-name-assumed`.
