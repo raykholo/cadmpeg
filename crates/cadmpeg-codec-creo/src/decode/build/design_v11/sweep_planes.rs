@@ -206,10 +206,9 @@ fn apply_paths(
         let Some(frame) = path_frame(definition, &scan.planes.datums, &rows, length_scale) else {
             continue;
         };
-        for sketch in &mut ir.design.sketches {
-            if sketch.id == *path {
-                resolve(sketch, frame);
-            }
+        let mut sketches = ir.design.sketches.iter_mut();
+        if let Some(sketch) = sketches.find(|sketch| sketch.id == *path) {
+            resolve(sketch, frame);
         }
     }
     Ok(())

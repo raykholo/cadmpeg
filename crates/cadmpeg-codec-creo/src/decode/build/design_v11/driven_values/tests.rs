@@ -12,6 +12,7 @@ use super::super::sketches::Owners;
 use super::*;
 use crate::decode::feature_record::FeatureRecord;
 use crate::decode::operation::{Chamfer, Edges, Effect, Faces, Operation, Profile, Revolve, Round};
+use crate::feature::dimensions::ModelDimension;
 use crate::feature::relations::ModelRelations;
 use crate::feature::rows::FeatureRevolutionExtent;
 
