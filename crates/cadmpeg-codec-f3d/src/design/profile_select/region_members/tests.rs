@@ -643,7 +643,6 @@ fn an_island_of_opposed_coincident_lines_stays_unread() {
     });
     assert!(selected.is_none());
 }
-||||||| parent of a5b9302f8c8 (f3d: resolve planar profiles with whole-curve aliases)
 
 fn whole_alias_fixture(
     copies: usize,
