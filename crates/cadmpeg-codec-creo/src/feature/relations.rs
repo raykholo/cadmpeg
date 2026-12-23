@@ -37,9 +37,13 @@ const DIVIDE: (u32, &[u8], u8) = (0x03, b"/", 2);
 const NEGATE: (u32, &[u8], u8) = (0x3f9, b"-", 2);
 
 /// Terms of one statement. It bounds the depth of the expression.
+// resource-cap: MAX_TERMS = 2
 const MAX_TERMS: usize = 64;
-/// Bytes of one real constant's scalar and of its source text.
+/// Bytes of one real constant's scalar.
+// resource-cap: MAX_SCALAR = 1
 const MAX_SCALAR: usize = 16;
+/// Bytes of one real constant's source text.
+// resource-cap: MAX_TEXT = 1
 const MAX_TEXT: usize = 32;
 
 /// A user parameter of the model symbol set.

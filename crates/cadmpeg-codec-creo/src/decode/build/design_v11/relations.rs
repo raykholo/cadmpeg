@@ -21,7 +21,7 @@ use cadmpeg_ir::design::units::{Quantity, Unit, UnitFactor, UnitSymbol, ValueKin
 use cadmpeg_ir::document::CadIr;
 use cadmpeg_ir::ids::ProductDefinitionId;
 use cadmpeg_ir::report::loss::LossNote;
-use cadmpeg_ir::scalar::{FiniteReal, NonNegativeReal};
+use cadmpeg_ir::scalar::{FiniteReal, NonNegativeReal, PositiveReal};
 
 use super::parameters::{canonical_factor, FIRST_POWER};
 use super::sketches::Owners;
@@ -41,6 +41,7 @@ const VALUE_AGREEMENT: f64 = 1e-9;
 const LENGTH_DIMENSION_TYPES: [u32; 5] = [1, 3, 9, 62, 209];
 
 /// Model parameter statements one expression reads through.
+// resource-cap: MAX_CHAIN = 2
 const MAX_CHAIN: usize = 64;
 
 /// The quantity of a dimension or of an expression.
@@ -270,7 +271,7 @@ impl Projection<'_, '_, '_> {
         let scale = self
             .carriers
             .length_scale_mm()
-            .map_or(1.0, |scale| scale.get());
+            .map_or(1.0, PositiveReal::get);
         Some(if canonical_factor(self.length_unit) == Some(scale) {
             (1.0, unit(self.length_unit))
         } else {
@@ -486,7 +487,7 @@ impl Projection<'_, '_, '_> {
             let scale = self
                 .carriers
                 .length_scale_mm()
-                .map_or(1.0, |scale| scale.get());
+                .map_or(1.0, PositiveReal::get);
             (LENGTH, Quantity::LENGTH, stored * scale)
         } else {
             return None;

@@ -3,11 +3,12 @@
 
 use std::collections::BTreeSet;
 
+use cadmpeg_core::json;
 use cadmpeg_ir::design::construction::FrameValue;
 use cadmpeg_ir::design::ids::FeatureId;
 use cadmpeg_ir::design::ops::sketch::{Sketch, SketchOrigin, SketchPlane};
 use cadmpeg_ir::document::Topology;
-use serde_json::{json, Value};
+use serde_json::Value;
 
 use super::{place, record_frame, section_cap};
 use crate::feature::definitions::{

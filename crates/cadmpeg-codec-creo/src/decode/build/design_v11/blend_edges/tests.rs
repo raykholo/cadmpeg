@@ -1,9 +1,10 @@
 // SPDX-License-Identifier: Apache-2.0
+use cadmpeg_core::json;
 use cadmpeg_ir::design::ids::SketchId;
 use cadmpeg_ir::math::Point2;
 use cadmpeg_ir::products::ProductDefinitionKind;
 use cadmpeg_ir::scalar::NonZeroLength;
-use serde_json::{json, Value};
+use serde_json::Value;
 
 use super::super::{project, root_definition};
 use super::*;
@@ -327,7 +328,7 @@ fn topology(solid: &Solid) -> Topology {
                 "sense": "forward",
             })));
         }
-        let line = carrier.unwrap_or_else(|| Line {
+        let line = carrier.unwrap_or(Line {
             origin: [0.0; 3],
             direction: [0.0, 0.0, 1.0],
         });
