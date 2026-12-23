@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 //! Typed design operations projected from decoded `FreeCAD` features.
 
+mod bend_wall;
 mod combine;
 mod copy;
 mod curve;
@@ -15,6 +16,7 @@ mod pipe;
 mod primitive;
 mod revolve;
 mod shape_copy;
+mod sheet_metal;
 mod surface;
 
 use std::cell::Cell;
@@ -47,6 +49,7 @@ use cadmpeg_ir::design::selection::{
     Anchor, DatumPart, MemberOrder, Members, NativeOwner, OrderedSelection, PickTarget, Picked,
     Picks, PrincipalEntity, RuleTerm, Selection, SelectionRule,
 };
+use cadmpeg_ir::document::Topology;
 use cadmpeg_ir::math::Vector3;
 use cadmpeg_ir::report::loss::LossNote;
 use cadmpeg_ir::scalar::{Angle, Length};
@@ -205,6 +208,9 @@ pub(super) struct Context<'a> {
     pub(super) bodies: &'a BTreeMap<FeatureId, ContainerId>,
     pub(super) scope: &'a super::sketches::Scope<'a>,
     pub(super) targets: &'a super::sketches::Targets,
+    pub(super) texts: &'a super::text_outlines::TextOutlines,
+    /// The current geometry, which holds the body that a feature stores.
+    pub(super) geometry: &'a Topology,
 }
 
 impl Context<'_> {
@@ -274,6 +280,11 @@ pub(super) fn project(
         ReadOperation::Helix(read) => curve::helix(read, stating, losses),
         ReadOperation::Section(read) => curve::section(read, stating, losses),
         ReadOperation::Projection(read) => curve::projection(read, stating, losses),
+        ReadOperation::BendWall(read) => {
+            bend_wall::wall(read.wall.as_ref().ok()?, stating, losses)
+        }
+        ReadOperation::BaseWall(read) => sheet_metal::base_wall(read, stating, losses)?,
+        ReadOperation::Fold(read) => sheet_metal::fold(read, stating, losses)?,
     };
     if stating.named_only.get() {
         stating.note(&["operand that no state holds"], losses);
@@ -356,6 +367,12 @@ impl Stating<'_> {
     /// The picks of a profile link, and whether the design holds no sketch
     /// the link names.
     fn profile(&self, profile: &ReadProfile) -> (OrderedSelection, bool) {
+        if let Some(regions) = self.context.texts.profile(self.feature) {
+            let picks = regions.iter().map(|region| pick(region.clone(), None));
+            let mut selection = unread(None, &self.anchor);
+            selection.picks = Picks::Named(Members::new(picks.collect()).unwrap_or_default());
+            return (selection, false);
+        }
         match profile {
             ReadProfile::Sketch(id) if self.context.sketches.contains_key(id.as_str()) => {
                 (picked(PickTarget::Sketch(id.clone()), &self.anchor), false)
@@ -570,17 +587,25 @@ impl Stating<'_> {
                 feature: feature.clone(),
                 part: None,
             },
-            ReadTarget::Feature(_) => result,
+            ReadTarget::Feature(feature) => self
+                .context
+                .texts
+                .sketch(feature)
+                .map_or(result, |sketch| PickTarget::Sketch(sketch.clone())),
         })
     }
 
     /// A sub-element pick on `target`, typing sketch frame axes and datum frame
     /// parts where `FreeCAD` names them explicitly.
     fn subelement_pick(&self, link: &ReadLink, target: &ReadTarget, name: &str) -> Option<Picked> {
-        match target {
-            ReadTarget::Sketch { sketch, .. }
-                if self.context.sketches.contains_key(sketch.as_str()) =>
-            {
+        let sketch = match target {
+            ReadTarget::Sketch { sketch, .. } => Some(sketch),
+            ReadTarget::Feature(feature) => self.context.texts.sketch(feature),
+            ReadTarget::Datum(_) => None,
+        }
+        .filter(|sketch| self.context.sketches.contains_key(sketch.as_str()));
+        match (sketch, target) {
+            (Some(sketch), _) => {
                 let entity = match name {
                     "H_Axis" => Some(PrincipalEntity::XAxis),
                     "V_Axis" => Some(PrincipalEntity::YAxis),
@@ -597,7 +622,7 @@ impl Stating<'_> {
                     ));
                 }
             }
-            ReadTarget::Datum(feature) if self.context.is_frame(feature) => {
+            (None, ReadTarget::Datum(feature)) if self.context.is_frame(feature) => {
                 let entity = match name {
                     "X_Axis" | "XAxis" | "X" => Some(PrincipalEntity::XAxis),
                     "Y_Axis" | "YAxis" | "Y" => Some(PrincipalEntity::YAxis),
