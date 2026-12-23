@@ -298,6 +298,23 @@ pub fn refine_intersection_charts(
                     continue;
                 };
                 let [first, second] = &chart.supports;
+                for id in &chart.supports {
+                    let found = rolling_index
+                        .surfaces
+                        .get(id)
+                        .map(|geometry| match geometry {
+                            SurfaceGeometry::Solved(_) => "solved".to_owned(),
+                            SurfaceGeometry::Procedural { construction, .. } => format!(
+                                "procedural {construction:?}, blend radius {:?}",
+                                rolling_index
+                                    .blends
+                                    .get(construction)
+                                    .map(|blend| blend.radius())
+                            ),
+                            _ => "other".to_owned(),
+                        });
+                    eprintln!("DIAG {:?} support {id:?} in surfaces: {found:?}", curve.id);
+                }
                 let (Some(first), Some(second)) = (side_of(first), side_of(second)) else {
                     continue;
                 };
@@ -425,6 +442,10 @@ pub fn refine_intersection_charts(
                         [first, second],
                     )?;
                 if on_sup {
+                    eprintln!(
+                        "DIAG {:?} stored already on supports",
+                        brep.curves[chart.0].id
+                    );
                     return Ok(None);
                 }
                 for blend in memo.borrow().values().flatten() {
@@ -438,6 +459,11 @@ pub fn refine_intersection_charts(
                     first_feet,
                 )?
                 .map(std::sync::Arc::new) else {
+                    eprintln!(
+                        "DIAG {:?} refine returned none: {}",
+                        brep.curves[chart.0].id,
+                        super::super::chart_refine::DIAG_WHY.get()
+                    );
                     return Ok(None);
                 };
                 let reaches = match (ends(chart.1), ends(&solved.curve)) {

@@ -70,6 +70,18 @@ const CHECK_FRACTIONS: [f64; 7] = [0.125, 0.25, 0.375, 0.5, 0.625, 0.75, 0.875];
 /// Interior check fractions excluding the midpoint (evaluated first for early bailout).
 const NON_MIDPOINT_CHECK_FRACTIONS: [f64; 6] = [0.125, 0.25, 0.375, 0.625, 0.75, 0.875];
 
+thread_local! {
+    pub(crate) static DIAG_WHY: std::cell::Cell<&'static str> =
+        const { std::cell::Cell::new("unnamed exit") };
+}
+
+fn diag<T>(value: Option<T>, why: &'static str) -> Option<T> {
+    if value.is_none() {
+        DIAG_WHY.set(why);
+    }
+    value
+}
+
 /// A refined chart and the largest departure of a checked interior point
 /// from the intersection.
 #[derive(Clone)]
@@ -319,10 +331,21 @@ fn refine_with(
         }
         let (point, tangent) = match projected {
             Some((point, tangent)) => (point, Some(tangent)),
-            None if point_within_supports(refiner, point.get(), REFINED_CHORD_TOLERANCE_MM)? => {
+            None if diag(
+                point_within_supports(refiner, point.get(), REFINED_CHORD_TOLERANCE_MM),
+                "stored point: no projection and no support foot",
+            )? =>
+            {
                 (point.get(), None)
             }
-            None => return None,
+            None => {
+                eprintln!(
+                    "DIAG  no projection: stored point {index}/{} of chart at {:?}",
+                    points.len(),
+                    points.first()
+                );
+                return diag(None, "stored point: no projection and off the supports");
+            }
         };
         stored.push((parameter, point, tangent));
         stored_seeds.push(*refiner.seeds.borrow());
@@ -339,13 +362,13 @@ fn refine_with(
         let toward = match (next, previous) {
             (Some(next), _) => next.1.vector_from(point),
             (None, Some(previous)) => point.vector_from(previous.1),
-            (None, None) => return None,
+            (None, None) => return diag(None, "one node"),
         };
         let tangent = match tangent {
             Some(tangent) => tangent,
             None => {
                 let neighbour = next.or(previous)?;
-                arc_tangent(point, neighbour.1, neighbour.2)?
+                diag(arc_tangent(point, neighbour.1, neighbour.2), "arc tangent")?
             }
         };
         let sign = if tangent.dot(toward) < 0.0 { -1.0 } else { 1.0 };
@@ -409,15 +432,16 @@ fn refine_with(
                     },
                     &mut refined,
                     &mut chord_error_mm,
-                )?;
+                )
+                .or_else(|| diag(None, "split failed"))?;
                 from += 1;
             }
         }
         if refined.len() > MAX_REFINED_PIECES {
-            return None;
+            return diag(None, "too many pieces");
         }
     }
-    let curve = hermite_curve(&refined)?;
+    let curve = diag(hermite_curve(&refined), "hermite curve")?;
     Some(RefinedChart {
         curve,
         chord_error_mm,
