@@ -467,7 +467,10 @@ fn a_trajectory_sweep_states_what_it_assumes_about_its_path_section_and_form() {
     let sweep = |path: Option<SketchId>, witnessed| {
         Operation::Sweep(Sweep {
             profile: Profile::Unread,
-            path,
+            path: path.map(|sketch| crate::decode::operation::SweepPath {
+                sketch,
+                curves: None,
+            }),
             effect: Effect::Unread,
             solid: None,
             witnessed,
@@ -510,6 +513,34 @@ fn a_section_chosen_by_its_internal_sketch_datum_is_charged() {
         .expect("projection");
         let charged = losses.iter().filter(|loss| loss.code == kind).count();
         assert_eq!(charged, owners.len());
+    }
+}
+
+#[test]
+fn a_blend_section_that_takes_the_axes_of_another_is_charged() {
+    let kind = crate::loss::CreoLossCode::FeatureBlendSectionAxesInferred.kind();
+    for axes_inferred in [false, true] {
+        let mut scan = crate::test_support::empty_container_scan();
+        let mut transform = crate::placement::FeatureSectionTransform::new(
+            7,
+            Some(7),
+            [0.0, 0.0, 0.0],
+            [1.0, 0.0, 0.0],
+            [0.0, 0.0, -1.0],
+            0,
+        )
+        .expect("section frame");
+        transform.axes_inferred = axes_inferred;
+        scan.features.section_transforms.push(transform);
+        let carriers = &feature_carriers(vec![record(50, unread())]);
+        let (mut ir, definition) = part(&["1"]);
+        let mut losses = Vec::new();
+        crate::decode::with_service_context(|ctx| {
+            project(ctx, &scan, carriers, &mut ir, &definition, &mut losses)
+        })
+        .expect("projection");
+        let charged = losses.iter().filter(|loss| loss.code == kind).count();
+        assert_eq!(charged, usize::from(axes_inferred));
     }
 }
 

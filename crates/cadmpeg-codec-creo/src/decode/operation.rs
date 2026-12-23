@@ -10,7 +10,7 @@ use cadmpeg_core::text::NonBlankString;
 use cadmpeg_core::CodecError;
 use cadmpeg_ir::design::construction::{FrameValue, PlaneValue};
 use cadmpeg_ir::design::ids::FeatureId;
-use cadmpeg_ir::design::ids::SketchId;
+use cadmpeg_ir::design::ids::{SketchEntityId, SketchId};
 use cadmpeg_ir::ids::{EdgeId, FaceId};
 use cadmpeg_ir::math::{Point3, Vector3};
 use cadmpeg_ir::scalar::{
@@ -169,17 +169,38 @@ pub(super) struct Revolve {
     pub(super) solid: Option<bool>,
 }
 
+/// The path of a sweep in a sketch.
+#[derive(Debug, Clone, PartialEq)]
+pub(super) struct SweepPath {
+    pub(super) sketch: SketchId,
+    /// The curves of one connected run, in its order. `None` where a curve
+    /// states no end points, so the path is the sketch.
+    pub(super) curves: Option<Vec<SketchEntityId>>,
+}
+
 /// A section moved along one path.
 #[derive(Debug, Clone, PartialEq)]
 pub(super) struct Sweep {
     /// The record of the section the feature owns.
     pub(super) profile: Profile,
-    /// The section that the sweep's curve reference names, inferred as the path.
-    pub(super) path: Option<SketchId>,
+    /// The curves that the sweep's curve reference names, inferred as the path.
+    pub(super) path: Option<SweepPath>,
     pub(super) effect: Effect,
     /// Whether the result is a solid or a sheet.
     pub(super) solid: Option<bool>,
     /// Whether a feature name record states the sweep beside the feature form.
+    pub(super) witnessed: bool,
+}
+
+/// Sections joined into one solid or sheet.
+#[derive(Debug, Clone, PartialEq)]
+pub(super) struct Blend {
+    /// The sections the feature owns, in stored order.
+    pub(super) sections: Vec<SketchId>,
+    pub(super) effect: Effect,
+    /// Whether the result is a solid or a sheet.
+    pub(super) solid: Option<bool>,
+    /// Whether a feature name record states the blend beside the feature form.
     pub(super) witnessed: bool,
 }
 
@@ -372,6 +393,7 @@ pub(super) enum Operation {
     Extrude(Extrude),
     Revolve(Revolve),
     Sweep(Sweep),
+    Blend(Blend),
     Hole(Hole),
     Round(Round),
     Chamfer(Chamfer),
@@ -503,6 +525,7 @@ impl Operation {
             },
             Self::Sketch(_)
             | Self::Sweep(_)
+            | Self::Blend(_)
             | Self::DatumPlane(None)
             | Self::CoordinateSystem(None)
             | Self::StoredGeometry

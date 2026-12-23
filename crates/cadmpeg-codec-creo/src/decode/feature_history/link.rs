@@ -365,9 +365,9 @@ fn generated_profile_table_shape(table: &crate::feature::entity::FeatureEntityTa
     })
 }
 
-/// Whether a trajectory sweep states a face generated from the section entity.
-/// Such a face can have any surface family, and one entity of a sweep generates
-/// one face per path curve.
+/// Whether a trajectory sweep or a blend states a face generated from the
+/// section entity. Such a face can have any surface family, and one entity of a
+/// sweep generates one face per path curve.
 pub(in super::super) fn section_entity_generates_path_face(
     feature_rows: &[crate::feature::rows::FeatureRow],
     feature_id: Option<u32>,
@@ -378,17 +378,18 @@ pub(in super::super) fn section_entity_generates_path_face(
     let Some(feature_id) = feature_id else {
         return false;
     };
-    crate::feature::rows::unanimous_form(feature_rows, feature_id)
-        == Some(crate::feature::rows::TRAJECTORY_SWEEP_FORM)
-        && tables
-            .iter()
-            .filter(|table| table.feature_id == feature_id)
-            .flat_map(|table| &table.entries)
-            .any(|entry| {
-                entry.source_entity_id() == Some(source_entity_id)
-                    && crate::surface::unique_surface_row(rows, entry.entity_id)
-                        .is_some_and(|row| row.feature_id == feature_id)
-            })
+    matches!(
+        crate::feature::rows::unanimous_form(feature_rows, feature_id),
+        Some(crate::feature::rows::TRAJECTORY_SWEEP_FORM | crate::feature::rows::BLEND_FORM)
+    ) && tables
+        .iter()
+        .filter(|table| table.feature_id == feature_id)
+        .flat_map(|table| &table.entries)
+        .any(|entry| {
+            entry.source_entity_id() == Some(source_entity_id)
+                && crate::surface::unique_surface_row(rows, entry.entity_id)
+                    .is_some_and(|row| row.feature_id == feature_id)
+        })
 }
 
 pub(in super::super) fn section_generated_profile_surface_kinds(
