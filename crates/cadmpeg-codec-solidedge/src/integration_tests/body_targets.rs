@@ -120,8 +120,23 @@ fn the_sole_body_record_states_the_target_of_a_listed_cut_between_patterns() {
         creator,
         features: features.iter().copied().collect(),
     };
+    let created_by = |name: &str| {
+        let mut listed = listed.to_vec();
+        listed[0] = entry(0, function(name));
+        listed
+    };
+    let tab = created_by("JMBaseTabFunction");
+    let second_tab = [&tab[..], &[entry(4, function("JMBaseTabFunction"))]].concat();
     for (record, listed, stated) in [
         (Some(record(0, &[0, 2])), listed.to_vec(), true),
+        (Some(record(0, &[0, 2])), tab.clone(), true),
+        (
+            Some(record(0, &[0, 2])),
+            created_by("JMBaseContourFlangeFunction"),
+            true,
+        ),
+        (Some(record(1, &[0, 2])), tab, false),
+        (Some(record(0, &[0, 2])), second_tab, false),
         (None, listed.to_vec(), false),
         (Some(record(0, &[0])), listed.to_vec(), false),
         (Some(record(1, &[0, 2])), listed.to_vec(), false),
@@ -161,13 +176,12 @@ fn the_sole_body_record_states_the_target_of_a_listed_cut_between_patterns() {
     }
 }
 
+type Applied = (Vec<Option<Vec<u32>>>, Vec<Option<Boolean>>, Vec<String>);
+
 /// The Boolean that each listed feature states, and the loss codes, after the
 /// records of `bodies` apply. A target reads as the objects that created the
 /// target bodies. `None` is a target that stays unread.
-fn recorded(
-    names: &[&str],
-    bodies: &[(u32, &[u32])],
-) -> (Vec<Option<Vec<u32>>>, Vec<Option<Boolean>>, Vec<String>) {
+fn recorded(names: &[&str], bodies: &[(u32, &[u32])]) -> Applied {
     let bytes = extent_document(
         "JMCutoutFunction",
         &ProfileFrame {
@@ -319,4 +333,13 @@ fn a_protrusion_that_created_a_body_makes_a_new_body_before_an_unread_effect() {
         &[(0, &[0, 2]), (1, &[1])],
     );
     assert_eq!(booleans[1], Some(Boolean::NewBody));
+}
+
+#[test]
+fn a_base_tab_that_created_a_recorded_body_has_a_known_effect() {
+    const TAB: &str = "JMBaseTabFunction";
+    let (targets, _, _) = recorded(&[TAB, JOIN, CUT], &[(0, &[0, 2]), (1, &[1, 2])]);
+    assert_eq!(targets[2], Some(vec![0, 1]));
+    let (targets, _, _) = recorded(&[JOIN, TAB, CUT], &[(0, &[0, 2])]);
+    assert_eq!(targets[2], None);
 }

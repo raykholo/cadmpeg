@@ -2863,10 +2863,10 @@ Parsed by:
 
 | Offset | Size | Field | Type | Endian | Src | Meaning |
 | -----: | ---: | ----- | ---- | ------ | --- | ------- |
-
-Unstated regions:
-
-- `0..16` (16 B): The decoder skips the block.
+| 0 | 4 | `feature_object` | `u32` | little | spec | is an entry: a feature object identifier |
+| 4 | 4 | `marker` | `bytes[4]` | little | spec | are `2c 04 04 01` for a `CLSID_JMGroup` object |
+| 8 | 4 | `owner_object` | `u32` | little | spec | four bytes, the owner object |
+| 12 | 4 | `feature_object_repeat` | `u32` | little | spec | feature object identifier again |
 
 ## `part_owner_body_count`
 
@@ -2917,10 +2917,7 @@ Parsed by:
 
 | Offset | Size | Field | Type | Endian | Src | Meaning |
 | -----: | ---: | ----- | ---- | ------ | --- | ------- |
-
-Unstated regions:
-
-- `0..8` (8 B): Zero bytes of the long record form.
+| 0 | 8 | `zeros` | `bytes[8]` | little | spec | 8 zero bytes follow the form |
 
 ## `part_owner_body_tail`
 

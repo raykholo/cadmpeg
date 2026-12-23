@@ -2050,9 +2050,9 @@ feature object identifier, the bytes `44 04 02 02`, the `u32` 10 and the ASCII
 text `DesignBase`. The base entry ends at offset `E`. For `N` greater than 0,
 `E` is `60 + floor((N - 1) / 8)`.
 
-From offset `E`, `N` blocks of 16 bytes follow. The first `N - 1` blocks are the
-other entries. Each entry holds a feature object identifier, four bytes, the
-owner object identifier, and the feature object identifier again. The four bytes
+From offset `E`, `N` blocks of 16 bytes follow. Each of the first `N - 1`
+blocks is an entry: a feature object identifier, four bytes, the owner object
+identifier, and the feature object identifier again. The four bytes
 are `2c 04 04 01` for a `CLSID_JMGroup` object and `2c 04 02 01` for another
 object. The last block is the GUID `{92DD9660-37B4-11CE-AB4F-08003601C6EB}`. The
 `u32` body record count `c` is at offset `E + 16N + 399`, and the first body
