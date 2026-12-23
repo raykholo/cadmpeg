@@ -998,16 +998,34 @@ fn extrude(
             Some("ENTITY") => {
                 source.usage.account(&["startOffsetDistance"]);
                 source.usage.account(&["startOffsetOppositeDirection"]);
-                match picks::datum_construction(source, "startOffsetEntity")? {
-                    Some(plane) => ExtrudeOrigin::Plane(plane),
-                    None => ExtrudeOrigin::Faces {
+                if let Some(plane) = picks::datum_construction(source, "startOffsetEntity")? {
+                    ExtrudeOrigin::Plane(plane)
+                } else if let Some(start) = picks::edge_start(
+                    source,
+                    if matches!(body, BodyForm::Sheet) {
+                        "surfaceEntities"
+                    } else {
+                        "entities"
+                    },
+                    context,
+                )? {
+                    if start.other_planes {
+                        context.topology.sampling_report.borrow_mut().push_coded(
+                            &source.name,
+                            OnshapeLossCode::ExtrudeStartEdgeAssumed,
+                            "the extrude start names several edges on different planes; the first stored edge gives the start plane",
+                        );
+                    }
+                    ExtrudeOrigin::Point(start.point)
+                } else {
+                    ExtrudeOrigin::Faces {
                         faces: picks::selected_in(
                             source,
                             "startOffsetEntity",
                             context.state(source).as_deref(),
                         )?,
                         offset: None,
-                    },
+                    }
                 }
             }
             _ => return Err("startOffsetBound does not name an admitted start".into()),

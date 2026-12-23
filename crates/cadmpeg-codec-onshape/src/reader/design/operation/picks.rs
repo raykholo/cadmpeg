@@ -146,6 +146,107 @@ pub(super) fn edge_picks(
         .collect()
 }
 
+/// The start that edges under `startOffsetEntity` name.
+pub(super) struct EdgeStart {
+    pub(super) point: Construction<kinds::Point>,
+    /// Another stored edge lies on a different plane than the one read.
+    pub(super) other_planes: bool,
+}
+
+/// The start of an extrude set to edges of the input state: the plane through
+/// the first stored edge normal to the extrude direction. `None` when no id
+/// names an input edge.
+pub(super) fn edge_start(
+    source: &Source<'_>,
+    profile: &'static str,
+    context: &Context<'_, '_>,
+) -> Reading<Option<EdgeStart>> {
+    const KEY: &str = "startOffsetEntity";
+    let Some(state) = context.state(source) else {
+        return Ok(None);
+    };
+    let edge = |id: &str| state.samples.iter().find(|sample| sample.edge == id);
+    let ids = ids(source, KEY)?;
+    let samples: Vec<&EdgeSample> = ids.iter().filter_map(|id| edge(id)).collect();
+    let (Some(&first), Some(&id)) = (samples.first(), ids.first()) else {
+        return Ok(None);
+    };
+    let refuse = |reason: &str| Refusal::new(Cause::Parameter(KEY.to_owned()), reason);
+    if samples.len() != ids.len() {
+        return Err(refuse("the start names edges together with other entities"));
+    }
+    let normal = profile_normal(source, profile, context)
+        .ok_or_else(|| refuse("an edge start needs the profile of one sketch plane"))?;
+    let height = |point: [f64; 3]| dot(point, normal);
+    let level = |sample: &EdgeSample| {
+        let start = height(sample.start);
+        (dot(sample.tangent, normal).abs() <= EDGE_PARALLEL
+            && [sample.interior, sample.end]
+                .into_iter()
+                .all(|point| (height(point) - start).abs() <= EDGE_LEVEL_MM))
+        .then_some(start)
+    };
+    // Three samples fix the plane of a line or a conic, not of another curve.
+    if !context
+        .topology
+        .input_edge_is_analytic(source.ordinal, source.record, id)
+    {
+        return Err(refuse("the start edge is not a line, circle or ellipse"));
+    }
+    let start = level(first)
+        .ok_or_else(|| refuse("the start edge does not lie on a plane parallel to the profile"))?;
+    let other_planes = samples
+        .iter()
+        .any(|sample| level(sample).is_none_or(|other| (other - start).abs() > EDGE_LEVEL_MM));
+    let picked = edge_picks(source, KEY, &[id], Some(&state))?;
+    source.usage.account(&[KEY]);
+    Ok(Some(EdgeStart {
+        point: Construction {
+            inputs: vec![ConstructionInput {
+                role: Some(InputRole {
+                    subject: Subject::Whole,
+                    relation: Relation::Coincident,
+                }),
+                reference: Some(InputReference::Picks(selection(picked)?)),
+                value: None,
+                reversed: None,
+            }],
+            after: Vec::new(),
+            solution: None,
+            mode: None,
+            resolved: None,
+            resolved_in: std::collections::BTreeMap::new(),
+        },
+        other_planes,
+    }))
+}
+
+/// How far the sampled points of one edge can differ in height, in millimetres.
+const EDGE_LEVEL_MM: f64 = 1e-6;
+/// How far a unit tangent can leave the profile plane.
+const EDGE_PARALLEL: f64 = 1e-9;
+
+fn dot(left: [f64; 3], right: [f64; 3]) -> f64 {
+    left[0] * right[0] + left[1] * right[1] + left[2] * right[2]
+}
+
+/// The normal of the sketch that the profile query under `key` depends on.
+fn profile_normal(source: &Source<'_>, key: &str, context: &Context<'_, '_>) -> Option<[f64; 3]> {
+    let producers = source.dependencies.get(key)?;
+    let sketches = context.topology.sketches.borrow();
+    let mut normals = producers.values().filter_map(|producer| {
+        let id = crate::reader::id("sketch", producer);
+        sketches
+            .iter()
+            .find(|sketch| sketch.id.as_str() == id)
+            .map(|sketch| sketch.frame.normal)
+    });
+    let first = normals.next()?;
+    normals
+        .all(|other| dot(first, other).abs() >= 1.0 - EDGE_PARALLEL)
+        .then_some(first)
+}
+
 /// The construction-plane feature that the one query under `key` names.
 fn datum(source: &Source<'_>, key: &str) -> Reading<Option<cadmpeg_ir::design::ids::FeatureId>> {
     let Some(native) = features::datum_plane(source.record, key)? else {

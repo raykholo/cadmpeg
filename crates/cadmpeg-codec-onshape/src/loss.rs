@@ -11,6 +11,7 @@ pub(super) enum OnshapeLossCode {
     ExtrudeFaceOrientationAssumed,
     ExtrudeFaceExtensionAssumed,
     ExtrudeFirstIntersectionAssumed,
+    ExtrudeStartEdgeAssumed,
     HistoryNotSupported,
     SketchFaceProducerUnresolved,
     HoleVersionUnsupported,
@@ -109,6 +110,7 @@ impl OnshapeLossCode {
             Self::ExtrudeFirstIntersectionAssumed => "extrude.first-intersection-assumed",
             Self::ExtrudeFaceOrientationAssumed => "extrude.face-orientation-assumed",
             Self::ExtrudeBodyFaceUnsupported => "extrude.body-face-unsupported",
+            Self::ExtrudeStartEdgeAssumed => "extrude.start-edge-assumed",
             Self::SheetMetalNative => "sheet-metal.form-native",
             Self::SheetMetalControlsAssumed => "sheet-metal.controls-assumed",
             Self::DraftFormUnsupported => "draft.form-unsupported",
@@ -274,6 +276,10 @@ mod tests {
         assert_eq!(
             OnshapeLossCode::ExtrudeFirstIntersectionAssumed.code(),
             "extrude.first-intersection-assumed"
+        );
+        assert_eq!(
+            OnshapeLossCode::ExtrudeStartEdgeAssumed.code(),
+            "extrude.start-edge-assumed"
         );
         assert_eq!(
             OnshapeLossCode::ExtrudeBodyFaceUnsupported.code(),
