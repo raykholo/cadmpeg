@@ -222,7 +222,7 @@ fn attribute_values<'a>(nodes: &Nodes<'a>, name: &[u8]) -> BTreeMap<u32, Vec<Nod
 pub(crate) struct StoredBodies {
     /// Body role identifiers mapped to their partition-scoped IR identities.
     pub(crate) keys: BTreeMap<u32, BodyId>,
-    /// The document stores one body, in one region, and it is not a
+    /// The primary partitions store one body, in one region, and it is not a
     /// construction body.
     pub(crate) sole: bool,
     /// The number of stored bodies without the construction role.
