@@ -6930,9 +6930,10 @@ pub(crate) struct BoundSketchSelections {
     /// The planar profile of each resolved sketch-profile operand, by stream
     /// and operand record index.
     pub(crate) profiles: HashMap<(String, u32), crate::design::profiles::PlanarProfileRef>,
-    /// The profile resolved for each Loft section group, by stream, scope
-    /// record index, and group record index.
-    pub(crate) loft_sections: HashMap<(String, u32, u32), crate::design::profiles::ProfileRef>,
+    /// The profile resolved for each Loft section group and each Sweep profile
+    /// group in a spatial Sketch, by stream, scope record index, and group
+    /// record index.
+    pub(crate) section_profiles: HashMap<(String, u32, u32), crate::design::profiles::ProfileRef>,
 }
 
 /// Bind stored profile selections through Sketch curve identities and retain
@@ -7338,7 +7339,7 @@ pub(crate) fn bind_loft_and_revolve_sketch_selections(
             .find(|sketch| sketch.id == spatial_sketch_id)
         {
             let id = spatial_sketch_id.clone();
-            match loft_spatial_section(
+            match spatial_section(
                 stream,
                 group,
                 placement,
@@ -7349,7 +7350,11 @@ pub(crate) fn bind_loft_and_revolve_sketch_selections(
             ) {
                 Ok(resolved) => resolved,
                 Err(reason) => {
-                    losses.push(unresolved_spatial_section(&group.id, &id, &reason));
+                    losses.push(unresolved_spatial_section(
+                        &format!("Loft section group {}", group.id),
+                        &id,
+                        &reason,
+                    ));
                     ProfileRef::spatial_sketch_selection(id, vec![group.id.clone()]).unwrap_or_else(
                         |_| ProfileRef::Planar(PlanarProfileRef::Native(group.id.clone())),
                     )
@@ -7569,7 +7574,7 @@ pub(crate) fn bind_loft_and_revolve_sketch_selections(
         }
     }
     let mut profiles = HashMap::new();
-    let mut loft_sections = HashMap::new();
+    let mut section_profiles = HashMap::new();
     for group in groups {
         let resolved = match resolved_profiles.remove(&group.id) {
             Some((resolved_ref, profile)) => {
@@ -7579,7 +7584,7 @@ pub(crate) fn bind_loft_and_revolve_sketch_selections(
                 );
                 if let Some(stream) = native_stream(&group.id) {
                     if requested_loft_profiles.contains(&(Some(stream), group.scope_record_index)) {
-                        loft_sections.insert(
+                        section_profiles.insert(
                             (
                                 stream.to_owned(),
                                 group.scope_record_index,
@@ -7617,7 +7622,7 @@ pub(crate) fn bind_loft_and_revolve_sketch_selections(
     Ok(BoundSketchSelections {
         losses,
         profiles,
-        loft_sections,
+        section_profiles,
     })
 }
 
@@ -7654,9 +7659,10 @@ fn loft_curve_selections<'a>(
     Some(selections)
 }
 
-/// Resolve a Loft spatial-sketch section to a single unambiguous profile loop or
-/// ordered boundary curve list, or return a concrete reason why it stays native.
-fn loft_spatial_section(
+/// Resolve the spatial-sketch section of a Loft or a Sweep to a single
+/// unambiguous profile loop or ordered boundary curve list, or return a
+/// concrete reason why it stays native.
+fn spatial_section(
     stream: &str,
     group: &DesignConstructionOperandGroup,
     placement: &DesignSketchPlacement,
@@ -7944,12 +7950,12 @@ fn sketch_curve_endpoints(geometry: &SketchGeometry) -> Option<[cadmpeg_ir::math
 }
 
 fn unresolved_spatial_section(
-    group: &str,
+    owner: &str,
     sketch: &cadmpeg_ir::design::ids::SpatialSketchId,
     reason: &str,
 ) -> cadmpeg_ir::report::loss::LossNote {
     crate::loss::F3dLossCode::FeatureProfileRegionUnresolved.note(format!(
-        "Loft section group {group} keeps its profile as a native pick within spatial Sketch {sketch}: {reason}."
+        "{owner} keeps its profile as a native pick within spatial Sketch {sketch}: {reason}."
     ))
 }
 
@@ -8107,7 +8113,7 @@ fn bind_planar_selection_operands<'a>(
     let mut bound = BoundSketchSelections {
         losses: Vec::new(),
         profiles: HashMap::new(),
-        loft_sections: HashMap::new(),
+        section_profiles: HashMap::new(),
     };
     let workers = cadmpeg_core::parallelism().min(items.len());
     let mut done = 0usize;
@@ -8127,7 +8133,7 @@ fn bind_planar_selection_operands<'a>(
                 let mut item_bound = BoundSketchSelections {
                     losses: Vec::new(),
                     profiles: HashMap::new(),
-                    loft_sections: HashMap::new(),
+                    section_profiles: HashMap::new(),
                 };
                 bind_planar_selection_operand(
                     stream,
@@ -8148,7 +8154,7 @@ fn bind_planar_selection_operands<'a>(
                 profile_work.merge(&used);
                 bound.losses.extend(item_bound.losses);
                 bound.profiles.extend(item_bound.profiles);
-                bound.loft_sections.extend(item_bound.loft_sections);
+                bound.section_profiles.extend(item_bound.section_profiles);
                 done += 1;
             }
         }
@@ -8255,8 +8261,8 @@ pub(crate) fn bind_sheet_metal_sketch_profiles(
     )
 }
 
-/// Bind the planar sketch-profile selections owned by each `Sweep` scope (or
-/// its `PROFILE` construction group).
+/// Bind the sketch-profile selections owned by each `Sweep` scope (or its
+/// `PROFILE` construction group), in a planar or a spatial Sketch.
 pub(crate) fn bind_sweep_sketch_profiles(
     ctx: &DecodeContext<'_>,
     profile_work: &ProfileGeometryWork,
@@ -8266,7 +8272,7 @@ pub(crate) fn bind_sweep_sketch_profiles(
 ) -> Result<BoundSketchSelections, CodecError> {
     use crate::records::feature::scope::DesignFeatureKind;
 
-    bind_scope_sketch_profiles(
+    let mut bound = bind_scope_sketch_profiles(
         ctx,
         profile_work,
         (scopes, groups),
@@ -8274,7 +8280,105 @@ pub(crate) fn bind_sweep_sketch_profiles(
         |scope| scope.kind() == DesignFeatureKind::Sweep,
         DesignParameterScope::sweep_profile,
         "Sweep profile",
-    )
+    )?;
+    for scope in scopes
+        .iter()
+        .filter(|scope| scope.kind() == DesignFeatureKind::Sweep)
+    {
+        bind_spatial_sweep_profiles(scope, groups, resolution, &mut bound);
+    }
+    Ok(bound)
+}
+
+/// Bind each `PROFILE` group of the Sweep `scope` whose one member is a
+/// sketch-profile operand in a spatial Sketch.
+fn bind_spatial_sweep_profiles(
+    scope: &DesignParameterScope,
+    groups: &[DesignConstructionOperandGroup],
+    resolution: &SketchProfileResolution<'_>,
+    bound: &mut BoundSketchSelections,
+) {
+    let Some(stream) = native_stream(&scope.id) else {
+        return;
+    };
+    let owned = groups
+        .iter()
+        .filter(|group| {
+            native_stream(&group.id) == Some(stream)
+                && group.scope_record_index == scope.record_index
+        })
+        .collect::<Vec<_>>();
+    // The profile of a guide-surface Sweep is the group beside the one that
+    // carries the sketch-profile record.
+    if owned
+        .iter()
+        .any(|group| group.role() == DesignOperandRole::FACES)
+    {
+        return;
+    }
+    for group in owned
+        .into_iter()
+        .filter(|group| group.role() == DesignOperandRole::PROFILE)
+    {
+        let [member] = group.members() else {
+            continue;
+        };
+        let Some(operand) = scope
+            .sweep_profile()
+            .into_iter()
+            .chain(group.sketch_profile.as_ref())
+            .find(|operand| operand.record_index == member.value)
+        else {
+            continue;
+        };
+        let mut placements = resolution.placements.iter().filter(|placement| {
+            native_stream(&placement.id) == Some(stream) && placement.entity_id == operand.entity_id
+        });
+        let (Some(placement), None) = (placements.next(), placements.next()) else {
+            continue;
+        };
+        let id = crate::record_ids::neutral_spatial_sketch_id(placement);
+        let Some(sketch) = resolution
+            .spatial_sketches
+            .iter()
+            .find(|sketch| sketch.id == id)
+        else {
+            continue;
+        };
+        let selected = match spatial_section(
+            stream,
+            group,
+            placement,
+            Some(operand),
+            None,
+            sketch,
+            resolution,
+        ) {
+            Ok(selected) => selected,
+            Err(reason) => {
+                bound.losses.push(unresolved_spatial_section(
+                    &format!("Sweep profile group {}", group.id),
+                    &id,
+                    &reason,
+                ));
+                let native = vec![group.id.clone()];
+                let Ok(selected) =
+                    crate::design::profiles::ProfileRef::spatial_sketch_selection(id, native)
+                else {
+                    continue;
+                };
+                selected
+            }
+        };
+        bound.section_profiles.insert(
+            (
+                stream.to_owned(),
+                group.scope_record_index,
+                group.record_index,
+            ),
+            selected,
+        );
+    }
 }
 
 #[cfg(test)]

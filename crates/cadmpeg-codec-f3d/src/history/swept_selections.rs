@@ -321,9 +321,10 @@ pub(crate) struct OperandSources<'a> {
     /// The profile that the profile binder resolved for each Loft section and
     /// Face source operand, by stream and operand record index.
     pub(crate) profiles: &'a HashMap<(String, u32), PlanarProfileRef>,
-    /// The profile resolved for each Loft section group, by stream, scope
-    /// record index, and group record index.
-    pub(crate) loft_sections: &'a HashMap<(String, u32, u32), ProfileRef>,
+    /// The profile resolved for each Loft section group and each Sweep profile
+    /// group in a spatial Sketch, by stream, scope record index, and group
+    /// record index.
+    pub(crate) section_profiles: &'a HashMap<(String, u32, u32), ProfileRef>,
     pub(crate) placements: &'a [DesignSketchPlacement],
     pub(crate) curves: &'a [SketchCurveIdentity],
     pub(crate) sketches: &'a [Sketch],
@@ -532,7 +533,7 @@ pub(crate) fn bind_operand_regions(
                     group.scope_record_index,
                     group.record_index,
                 );
-                let Some(profile_ref) = sources.loft_sections.get(&key) else {
+                let Some(profile_ref) = sources.section_profiles.get(&key) else {
                     continue;
                 };
                 let Some(selected) = sources.loft_section_profile(profile_ref) else {

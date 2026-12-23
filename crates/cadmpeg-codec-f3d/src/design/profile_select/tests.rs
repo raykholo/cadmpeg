@@ -47,6 +47,7 @@ mod loft_sketch_profile_binding;
 mod native_profile_picks;
 mod resolution_rules;
 mod revolve_axis;
+mod spatial_sweep_profile;
 mod spatial_transition;
 mod sweep_paths;
 mod typed_regions;

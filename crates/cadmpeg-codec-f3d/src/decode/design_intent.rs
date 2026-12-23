@@ -1595,7 +1595,7 @@ pub(super) fn decode(inputs: &DesignInputs<'_>) -> Result<DesignOutputs, CodecEr
         angular_tolerance: geometry.tolerances.angular.get(),
     };
     let mut bound_profiles = HashMap::new();
-    let mut bound_loft_sections = HashMap::new();
+    let mut bound_section_profiles = HashMap::new();
     for bound in [
         crate::design::profile_select::bind_loft_and_revolve_sketch_selections(
             ctx,
@@ -1629,7 +1629,7 @@ pub(super) fn decode(inputs: &DesignInputs<'_>) -> Result<DesignOutputs, CodecEr
     ] {
         losses.extend(bound.losses);
         bound_profiles.extend(bound.profiles);
-        bound_loft_sections.extend(bound.loft_sections);
+        bound_section_profiles.extend(bound.section_profiles);
     }
     crate::design::revolutions::bind_face_profiles(
         &mut revolutions,
@@ -1807,7 +1807,7 @@ pub(super) fn decode(inputs: &DesignInputs<'_>) -> Result<DesignOutputs, CodecEr
             groups: &design.design_construction_operand_groups,
             faces: &design.design_face_source_groups,
             profiles: &bound_profiles,
-            loft_sections: &bound_loft_sections,
+            section_profiles: &bound_section_profiles,
             placements: &design.design_sketch_placements,
             curves: &design.sketch_curve_identities,
             sketches: &sketches.planar,
