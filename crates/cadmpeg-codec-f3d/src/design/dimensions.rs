@@ -4363,7 +4363,10 @@ fn annotation_ellipse_radius_definition(
 ///
 /// Fusion stores this form without a generic sketch-relation record. The
 /// explicit form returns both curves; the single-source form returns the
-/// source and requires a unique generated result. A frame with one curve
+/// source and requires a unique generated result. Where several results are at
+/// the offset and no locus group of the parameter projects as an offset, the
+/// anchors of the measurement select the result
+/// ([`anchored_offset_result`]). A frame with one curve
 /// operand of role `1`, `2`, or `6` and no null locus is read as the
 /// single-source form when no locus group of its parameter projects as an
 /// offset, no length, chord, or radius of the source equals the parameter,
@@ -4482,7 +4485,7 @@ fn annotation_offset_dimension_definition(
         if result_curve.secondary_id == 0 {
             return None;
         }
-        let result = projected.get(&(scope, result_record_index))?;
+        let result = projected.get(&(scope, result_record_index)).copied()?;
         let distance = sketch_curve_offset(&source.geometry, &result.geometry)?;
         let tolerance = linear_tolerance.max(
             EPS_DIMENSIONS_ANNOTATION_OFFSET_DIMENSION_DEFINITION_E9
@@ -4505,11 +4508,11 @@ fn annotation_offset_dimension_definition(
         {
             return None;
         }
-        let mut matches = curves
+        let matches = curves
             .iter()
             .filter(|curve| is_candidate(curve))
             .filter_map(|curve| {
-                let result = projected.get(&(scope, curve.record_index))?;
+                let result = projected.get(&(scope, curve.record_index)).copied()?;
                 let distance = sketch_curve_offset(&source.geometry, &result.geometry)?;
                 let tolerance = linear_tolerance.max(
                     EPS_DIMENSIONS_ANNOTATION_OFFSET_DIMENSION_DEFINITION_E9
@@ -4518,12 +4521,15 @@ fn annotation_offset_dimension_definition(
                 (distance.abs() > EPS_DIMENSIONS_ANNOTATION_OFFSET_DIMENSION_DEFINITION_E9
                     && (distance.abs() - expected.abs()).abs() <= tolerance)
                     .then_some((result, distance))
-            });
-        let result = matches.next()?;
-        if matches.next().is_some() {
-            return None;
+            })
+            .collect::<Vec<_>>();
+        match matches.as_slice() {
+            [result] => *result,
+            candidates if !one_operand && !governed_by_offset_group => {
+                anchored_offset_result(frame, source, expected, candidates, linear_tolerance)?
+            }
+            _ => return None,
         }
-        result
     };
     let parameter_factor = offset_parameter_factor(distance.abs(), expected)?;
     Some(Definition::Offset {
@@ -4538,6 +4544,46 @@ fn annotation_offset_dimension_definition(
             negated: parameter_factor.is_sign_negative(),
         }),
     })
+}
+
+/// The one of `candidates` that the measurement of an offset frame reaches: its
+/// first anchor is on `source`, its second anchor is on the result, and the
+/// anchors are the measured value apart (f3d.md §3.1, Sketch dimensions).
+fn anchored_offset_result<'a>(
+    frame: &DesignDimensionAnnotationFrame,
+    source: &crate::design::sketches::SketchEntity,
+    expected_mm: f64,
+    candidates: &[(&'a crate::design::sketches::SketchEntity, f64)],
+    linear_tolerance: f64,
+) -> Option<(&'a crate::design::sketches::SketchEntity, f64)> {
+    let bytes = frame.annotation_bytes();
+    if frame.kind_mask() != Some(OFFSET_KIND)
+        || bytes.get(linear_measurement::OFFSET_FLAG) != Some(&1)
+    {
+        return None;
+    }
+    let anchor = |at| {
+        let [u, v, _] = crate::bytes::finite_reals_at::<3>(bytes, at)?;
+        Some(Point2::new(u.get() * MM_PER_CM, v.get() * MM_PER_CM))
+    };
+    let first = anchor(linear_measurement::FIRST_ANCHOR)?;
+    let second = anchor(linear_measurement::SECOND_ANCHOR)?;
+    let value = View::f64_le_at(bytes, linear_measurement::VALUE)? * MM_PER_CM;
+    if !linear_measurement_matches(value, expected_mm, linear_tolerance)
+        || !linear_measurement_matches(
+            (first.u - second.u).hypot(first.v - second.v),
+            value,
+            linear_tolerance,
+        )
+        || !point_lies_on_sketch_geometry(first, &source.geometry)
+    {
+        return None;
+    }
+    let mut reached = candidates
+        .iter()
+        .filter(|(result, _)| point_lies_on_sketch_geometry(second, &result.geometry));
+    let result = reached.next()?;
+    reached.next().is_none().then_some(*result)
 }
 
 const ONE_OPERAND_OFFSET_ROLES: [u32; 3] = [1, 2, 6];
@@ -6379,6 +6425,8 @@ fn circular_entity_contains_point(
 
 /// The kind mask of a linear diameter (f3d.md §3.1, Sketch dimensions).
 const LINEAR_DIAMETER_KIND: u64 = 0x2_0000_0000;
+/// The kind mask of the offset of one curve (f3d.md §3.1, Sketch dimensions).
+const OFFSET_KIND: u64 = 0x10_0000_0000;
 const ELLIPSE_MAJOR_RADIUS_KIND: u64 = 0x100_0000;
 const ELLIPSE_MINOR_RADIUS_KIND: u64 = 0x200_0000;
 
