@@ -1025,6 +1025,15 @@ fn parse_sketch_placement_candidates(
         if !matches!(frame_length, 201 | 213 | 305 | 325 | 329 | 341) {
             continue;
         }
+        // A sketch's own entity record can have the length of a placement
+        // frame. Its placement is on the member-run head record.
+        let entity_record = &bytes[..paired_at];
+        if parse_settled_entity_header(entity_record, start)
+            .or_else(|| parse_genesis_entity_header(entity_record, start))
+            .is_some()
+        {
+            continue;
+        }
         let Some((class_tag, after_tag)) =
             lp_ascii_filtered_view(bytes, start, 0..=2000, u8::is_ascii_graphic)
         else {

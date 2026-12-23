@@ -485,6 +485,57 @@ fn null_compact_sketch_head_supplies_identity_placement() {
 }
 
 #[test]
+fn a_sketch_entity_record_of_compact_frame_length_is_not_a_placement_frame() {
+    let entity = member_run_test_entity();
+    let mut bytes = Vec::new();
+    crate::test_support::indexed_header(&mut bytes, *b"280", 173);
+    // The high half of the u64 entity suffix, five zero bytes, an absent
+    // property block, and the UTF-16LE entity id.
+    bytes.extend_from_slice(&[0; 10]);
+    let id = "0_173";
+    bytes.extend_from_slice(&u32::try_from(id.len()).unwrap().to_le_bytes());
+    bytes.extend(id.encode_utf16().flat_map(u16::to_le_bytes));
+    bytes.resize(201, 0);
+    crate::test_support::indexed_header(&mut bytes, *b"281", 173);
+    bytes.extend_from_slice(&[0; 8]);
+    push_marked_reference(&mut bytes, 200);
+    crate::test_support::indexed_header(&mut bytes, *b"282", 200);
+    bytes.extend_from_slice(&[0; 11]);
+    let transform = [
+        [0.0f64, 0.0, 1.0, 1.5],
+        [1.0, 0.0, 0.0, 0.0],
+        [0.0, 1.0, 0.0, 0.0],
+        [0.0, 0.0, 0.0, 1.0],
+    ];
+    for value in transform.into_iter().flatten() {
+        bytes.extend_from_slice(&value.to_le_bytes());
+    }
+    bytes.push(0);
+    push_marked_reference(&mut bytes, 7);
+
+    assert!(candidates(&bytes, 177, "0_173", 173).is_empty());
+    let mut frame = Vec::new();
+    push_marked_reference(&mut frame, 173);
+    let records = crate::design::test_support::indexed_record_offsets_for_test(&bytes);
+    assert!(super::super::parse_scope_sketch_placement(
+        &bytes,
+        &frame,
+        177,
+        &entity.entity_id,
+        &records
+    )
+    .is_none());
+    let placement = crate::design::decode::sketch::parse_member_run_head_placement(
+        &bytes,
+        0,
+        &entity.entity_id,
+        &records,
+    )
+    .expect("member-run head placement");
+    assert_eq!(*placement.transform(), transform);
+}
+
+#[test]
 fn legacy_sketch_pair_decodes_its_complete_member_run() {
     let mut bytes = Vec::new();
     bytes.extend_from_slice(&3u32.to_le_bytes());
