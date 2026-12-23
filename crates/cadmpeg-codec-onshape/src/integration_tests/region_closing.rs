@@ -393,3 +393,23 @@ fn the_whole_of_a_sketch_that_states_face_edges_is_refused() {
         result.report().losses
     );
 }
+
+/// A circle of radius 2 about (10, 5), inside the 20 by 10 region of `bay` on the base.
+fn bore(name: &str) -> Value {
+    json!({"btType":"BTMSketchCurve-4","entityId":name,"geometry":{
+        "btType":"BTCurveGeometryCircle-115","xCenter":0.01,"yCenter":0.005,"radius":0.002,
+        "xDir":1.0,"yDir":0.0}})
+}
+
+#[test]
+fn a_circle_drawn_twice_inside_the_arranged_region_is_refused() {
+    let mut entities = bay(0.0, false);
+    let curves = entities.as_array_mut().unwrap();
+    curves.extend([bore("bore"), bore("again")]);
+    let result = picked(&entities, &listed("drawn-profile", "base", &[]), 1);
+    assert!(
+        refused(&result, "two sketch curves lie on one another"),
+        "{:?}",
+        result.report().losses
+    );
+}
