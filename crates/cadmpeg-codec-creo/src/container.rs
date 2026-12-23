@@ -525,6 +525,8 @@ pub(crate) struct PlaneScan {
     pub(crate) local_systems: Vec<PlaneLocalSystem>,
     /// Plane support frames from the DEPDB cross-section namespace.
     pub(crate) cross_section_local_systems: Vec<PlaneLocalSystem>,
+    /// Positional plane support frames in the nonvisible surface namespace.
+    pub(crate) nonvisible_local_systems: Vec<PlaneLocalSystem>,
     /// Plane-specific standard and compact positional envelopes.
     pub(crate) envelopes: Vec<PlaneEnvelopeRecord>,
     /// Plane envelopes retained in the nonvisible surface namespace.
@@ -669,6 +671,8 @@ pub(crate) struct FeatureScan {
     pub(crate) name_records: Vec<FeatureNameRecord>,
     /// Unambiguous or consensus feature-operation projection for each identifier.
     pub(crate) operations: Vec<FeatureOperation>,
+    /// Mirror and pattern groups of the `MdlStatus` creation events.
+    pub(crate) copy_groups: Vec<feature::groups::CopyGroup>,
     /// Features with a stored operation that the audit trail deletes and no
     /// current-model record names. They have no entry in `operations`.
     pub(crate) deleted_feature_ids: Vec<u32>,
@@ -3451,14 +3455,14 @@ pub(crate) fn scan_bytes<'a>(
             .collect::<BTreeSet<_>>()
     };
     let blend_features = features_of_form(feature::rows::BLEND_FORM);
+    let nonvisible_planes = plane_local_systems_for_section_data(
+        ctx,
+        nonvisible_geometry_sections.iter(),
+        &nonvisible_rows_per_section,
+        &nonvisible_params_per_section,
+        &mut local_work_cap_losses,
+    )?;
     if !blend_features.is_empty() || !nonvisible_surface_rows.is_empty() {
-        let nonvisible_planes = plane_local_systems_for_section_data(
-            ctx,
-            nonvisible_geometry_sections.iter(),
-            &nonvisible_rows_per_section,
-            &nonvisible_params_per_section,
-            &mut local_work_cap_losses,
-        )?;
         placement::place_later_blend_sections(
             &mut feature_section_transforms,
             &feature_definitions,
@@ -3555,6 +3559,7 @@ pub(crate) fn scan_bytes<'a>(
             local_systems: plane_local_systems,
             cross_section_local_systems: cross_section_plane_local_systems,
             envelopes: plane_envelopes,
+            nonvisible_local_systems: nonvisible_planes,
             nonvisible_envelopes: nonvisible_plane_envelopes,
             cross_section_envelopes: cross_section_plane_envelopes,
             outlines: outline_planes,
@@ -3611,6 +3616,11 @@ pub(crate) fn scan_bytes<'a>(
             loop_restore_directions: feature_loop_restore_directions,
             revolution_extents: feature_revolution_extents,
             definitions: feature_definitions,
+            copy_groups: sections
+                .iter()
+                .filter(|section| section.section.name() == "MdlStatus")
+                .flat_map(|section| feature::groups::copy_groups(section.region))
+                .collect(),
             released_section_owners,
             section_transforms: feature_section_transforms,
             operation_states: feature_operation_states,

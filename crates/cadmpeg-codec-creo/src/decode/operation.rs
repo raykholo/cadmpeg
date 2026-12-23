@@ -440,6 +440,13 @@ pub(super) enum Operation {
     /// The curves where two sets of surfaces meet.
     Intersect,
     Mirror,
+    /// A feature that a mirror made from `source` about the datum plane that
+    /// `plane_feature` owns.
+    MirrorCopy {
+        source: FeatureId,
+        plane_feature: FeatureId,
+        plane: PlaneFrame,
+    },
     TreeNode(TreeNode),
     Helix(Helix),
     /// A curve relation that states no curve of a known kind.
@@ -463,7 +470,9 @@ impl Operation {
             return Ok(stored);
         };
         match &mut stored {
-            Self::DatumPlane(Some(frame)) => scale_finite_point3(&mut frame.origin, scale)?,
+            Self::DatumPlane(Some(frame)) | Self::MirrorCopy { plane: frame, .. } => {
+                scale_finite_point3(&mut frame.origin, scale)?;
+            }
             Self::CoordinateSystem(Some(frame)) | Self::CurveEquation { frame: Some(frame) } => {
                 scale_finite_point3(&mut frame.origin, scale)?;
             }
@@ -577,6 +586,11 @@ impl Operation {
             Self::Round(Round { edges, .. }) | Self::Chamfer(Chamfer { edges, .. }) => {
                 Box::new(edges.producers())
             }
+            Self::MirrorCopy {
+                source,
+                plane_feature,
+                ..
+            } => Box::new([source, plane_feature].into_iter()),
             _ => Box::new(std::iter::empty()),
         };
         for feature in named {

@@ -439,6 +439,11 @@ fn tally_feature(tally: &mut Tally, scan: &ContainerScan, record: &FeatureRecord
             tally.count(key::TRANSFERRED_SECTION_SHAPE_FEATURE_COUNT);
             tally.count(key::TRANSFERRED_INCOMPLETE_SECTION_SHAPE_FEATURE_COUNT);
         }
+        Operation::MirrorCopy { .. } => tally.operation(
+            key::TRANSFERRED_PATTERN_FEATURE_COUNT,
+            key::TRANSFERRED_INCOMPLETE_PATTERN_FEATURE_COUNT,
+            &[],
+        ),
         Operation::Mirror => tally.operation(
             key::TRANSFERRED_PATTERN_FEATURE_COUNT,
             key::TRANSFERRED_INCOMPLETE_PATTERN_FEATURE_COUNT,
