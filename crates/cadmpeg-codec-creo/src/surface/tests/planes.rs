@@ -27,6 +27,7 @@ use crate::surface::OutlinePlane;
 use crate::surface::PlaneEnvelope;
 use crate::surface::PlaneEnvelopeRecord;
 use crate::surface::PlaneLocalSystem;
+use crate::surface::ScalarBodyRefusal;
 use crate::surface::SurfaceBodyBoundary;
 use crate::surface::SurfaceKind;
 use crate::surface::SurfaceNamedValue;
@@ -1835,14 +1836,24 @@ fn a_counted_parameter_body_admits_three_slots_per_remaining_byte() {
     // The bound is the density `counted_parameter_scalar_slots` reaches over
     // those same bytes.
     let cache = scalar::ScalarCache::default();
-    let slots = counted_parameter_scalar_slots(&body[VALUES_START..], SLOTS, &cache);
+    let slots = counted_parameter_scalar_slots(
+        &body[VALUES_START..],
+        SLOTS,
+        &cache,
+        &mut ScalarBodyRefusal::default(),
+    );
     assert_eq!(
         slots.as_ref().map(std::vec::Vec::len),
         Some(SLOTS),
         "three run tokens state nine slots"
     );
     assert_eq!(
-        counted_parameter_scalar_slots(&body[VALUES_START..], SLOTS + 1, &cache),
+        counted_parameter_scalar_slots(
+            &body[VALUES_START..],
+            SLOTS + 1,
+            &cache,
+            &mut ScalarBodyRefusal::default()
+        ),
         None
     );
 }
