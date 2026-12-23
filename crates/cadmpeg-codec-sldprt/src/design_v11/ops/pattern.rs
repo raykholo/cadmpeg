@@ -24,6 +24,7 @@ use cadmpeg_ir::design::units::ValueKind;
 use cadmpeg_ir::scalar::{Angle, Length, PositiveLength};
 use cadmpeg_ir::units::{FinitePoint3, FiniteVector3};
 
+use self::copies::{Spaced, Turned};
 use super::super::sketch::pick;
 use super::sizes::{ANGLE, LENGTH};
 use super::{datum, picks, Reader};
@@ -388,10 +389,10 @@ impl Reader<'_> {
     }
 
     /// An angle of a full turn spreads the count over the turn, and a `D2`
-    /// angle is the step between neighbours. The stored files do not settle
-    /// what another angle spaces (`sldprt-open-items.md` EV-39), so its
-    /// spacing is native, with the angle and the count kept as native options
-    /// under their dimension names.
+    /// angle is the step between neighbours. Another angle spaces what the
+    /// stored copies show ([`copies::spaced`]). Where they do not settle it
+    /// (`sldprt-open-items.md` EV-39), its spacing is native, with the angle
+    /// and the count kept as native options under their dimension names.
     fn circular(
         &mut self,
         operands: &PatternOperands<'_>,
@@ -501,6 +502,21 @@ impl Reader<'_> {
                 count: self.count(count),
                 pitch: angle.and_then(|name| self.named_size(name, &ANGLE, Angle::new)),
             }
+        } else if let Some(spaced) = axis
+            .resolved
+            .as_ref()
+            .zip(turn)
+            .and_then(|(axis, turn)| self.copies_spaced(axis, turn, count))
+        {
+            let count = self.count(count);
+            let angle = angle.and_then(|name| self.named_size(name, &ANGLE, Angle::new));
+            match spaced {
+                Spaced::Neighbours => Spacing::Pitch {
+                    count,
+                    pitch: angle,
+                },
+                Spaced::Ends => Spacing::Span { count, span: angle },
+            }
         } else {
             let count = self
                 .named_size(count, &ValueKind::Integer, |value| {
@@ -557,6 +573,22 @@ impl Reader<'_> {
         copies::placed_axis(
             axis,
             source,
+            self.context.names.wrapped(),
+            self.context.names.identities(),
+            self.context.faces,
+            self.context.surfaces,
+        )
+    }
+
+    /// What the angle `turn` of the pattern, whose count the dimension
+    /// `instances` holds, spaces about `axis` (`copies::spaced`).
+    fn copies_spaced(&self, axis: &AxisValue, turn: Angle, instances: &str) -> Option<Spaced> {
+        let angle = Some(turn.get()).filter(|angle| *angle > 0.0 && *angle < TAU)?;
+        let instances = self.value(instances, &ValueKind::Integer, count)?.0?;
+        copies::spaced(
+            axis,
+            Turned { angle, instances },
+            self.record.source_value()?,
             self.context.names.wrapped(),
             self.context.names.identities(),
             self.context.faces,
@@ -636,6 +668,13 @@ impl Reader<'_> {
         let faces = self.context.read.faces(self.record);
         let face = match &faces[..] {
             [face] if datum.is_none() || frame.is_none() => self.faces([face]),
+            [_, _, ..]
+                if datum.is_none()
+                    && self.record.input_class.as_deref() == Some("moMirrorSolid_c") =>
+            {
+                let plane = self.context.read.mirror_face(self.record);
+                plane.and_then(|face| self.faces([&face]))
+            }
             _ => None,
         };
         let plane = match (datum, face) {

@@ -5,13 +5,17 @@ use std::collections::BTreeMap;
 use cadmpeg_ir::math::{Point3, Vector3};
 use cadmpeg_ir::units::{FinitePoint3, UnitVector3};
 
-use super::{mirror_plane_tail_end, pattern_operands, PatternDirection, PatternOperands};
+use super::{
+    face_plane_tail_follows, mirror_plane_tail_end, pattern_operands, PatternDirection,
+    PatternOperands,
+};
 use crate::records::{
     Feature, FeatureHistory, FeatureInputClass, FeatureInputComponentPathEntry,
     FeatureInputGeneratedSurfaceIdentity, FeatureInputLane, FeatureInputName, FeatureSource,
     ObjectId,
 };
 use crate::resolved_features::reference_geometry::explicit_reference_plane_frame;
+use crate::resolved_features::selections::COMPACT_EDGE_VECTOR_MARKER;
 
 const PATTERN: u32 = 10;
 /// Where the pattern's object starts and where the next object starts.
@@ -45,6 +49,8 @@ fn feature(source: u32, class: &str) -> Feature {
 /// of source 40 follows in the history.
 struct Part {
     class: &'static str,
+    /// The class of the feature of source 5.
+    first: &'static str,
     payload: Vec<u8>,
     classes: Vec<FeatureInputClass>,
     identities: Vec<FeatureInputGeneratedSurfaceIdentity>,
@@ -54,6 +60,7 @@ impl Part {
     fn new(class: &'static str) -> Self {
         Self {
             class,
+            first: "moExtrusion_c",
             payload: vec![FILLER; 1000],
             classes: Vec::new(),
             identities: Vec::new(),
@@ -79,12 +86,17 @@ impl Part {
     }
 
     fn operands(self, check: impl FnOnce(&PatternOperands<'_>, &[u8])) {
+        let mut pattern = feature(PATTERN, self.class);
+        if self.class.is_empty() {
+            pattern.input_class = None;
+            pattern.kind = "Mirror".into();
+        }
         let features = vec![
-            feature(5, "moExtrusion_c"),
+            feature(5, self.first),
             feature(6, "moExtrusion_c"),
             feature(7, "moExtrusion_c"),
             feature(8, "moLPattern_c"),
-            feature(PATTERN, self.class),
+            pattern,
             feature(30, "moExtrusion_c"),
             feature(40, "moExtrusion_c"),
         ];
@@ -138,7 +150,8 @@ impl Part {
             None,
         )
         .unwrap();
-        check(&operands["feature-10"], &self.payload);
+        let none = PatternOperands::default();
+        check(operands.get("feature-10").unwrap_or(&none), &self.payload);
     }
 
     fn directions(self) -> Vec<PatternDirection> {
@@ -533,4 +546,62 @@ fn a_mirror_plane_block_ends_after_its_closing_zero_bytes() {
     assert_eq!(mirror_plane_tail_end(&tail), Some(end));
     tail[end - 1] = 1;
     assert_eq!(mirror_plane_tail_end(&tail), None);
+}
+
+#[test]
+fn a_mirror_that_names_no_class_reads_its_plane_block() {
+    let block = plane_block();
+    let part = |bytes: &[u8]| {
+        let mut part = Part::new("").at(300, bytes);
+        part.first = "moRefPlane_c";
+        part
+    };
+    part(&block).operands(|operands, _| {
+        assert_eq!(seed_sources(&operands.plane_sources), [5]);
+        assert_eq!(
+            operands.planes,
+            [(
+                Point3::new(0.0, 0.0, 0.0),
+                Vector3::new(0.0, 0.0, 1.0),
+                Vector3::new(1.0, 0.0, 0.0)
+            )]
+        );
+    });
+    // A frame outside a plane block names no plane.
+    part(&other_frame()).operands(|operands, _| {
+        assert!(operands.plane_sources.is_empty());
+        assert!(operands.planes.is_empty());
+    });
+    // The block of a feature that is no reference plane names none.
+    let mut solid = part(&block);
+    solid.first = "moExtrusion_c";
+    solid.operands(|operands, _| assert!(operands.plane_sources.is_empty()));
+}
+
+/// A component vector's marker, filler in place of its components, and
+/// `tail`.
+fn vector(tail: &[u8]) -> Vec<u8> {
+    let mut bytes = COMPACT_EDGE_VECTOR_MARKER.to_vec();
+    bytes.extend([FILLER; 40]);
+    bytes.extend(tail);
+    bytes
+}
+
+#[test]
+fn a_face_plane_tail_belongs_to_the_vector_before_it() {
+    let tail = crate::test_support::history::face_plane_tail(11000);
+    let plane = vector(&tail);
+    assert!(face_plane_tail_follows(&plane, 0));
+    let body = vector(&[]);
+    assert!(!face_plane_tail_follows(&body, 0));
+    let both = [body.as_slice(), &plane].concat();
+    assert!(!face_plane_tail_follows(&both, 0));
+    assert!(face_plane_tail_follows(&both, body.len()));
+    assert!(!face_plane_tail_follows(&plane[..plane.len() - 1], 0));
+    let unversioned = vector(&crate::test_support::history::face_plane_tail(0));
+    assert!(!face_plane_tail_follows(&unversioned, 0));
+    let mut boxed = plane;
+    let last = boxed.len() - 1;
+    boxed[last] = 0x3f;
+    assert!(!face_plane_tail_follows(&boxed, 0));
 }

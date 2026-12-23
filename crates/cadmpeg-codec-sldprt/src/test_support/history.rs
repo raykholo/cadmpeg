@@ -460,3 +460,17 @@ pub(crate) fn sldprt_with_nested_nurbs_sketches(body: &[u8]) -> Vec<u8> {
     ));
     file
 }
+
+/// The tail that follows the component vector of a body mirror's plane face
+/// (sldprt.md §2.3), of a part of version `version`.
+pub(crate) fn face_plane_tail(version: u32) -> Vec<u8> {
+    use crate::layout::mirror_face_plane_tail as tail;
+    let mut bytes = vec![0; tail::LEN];
+    bytes[..tail::HANDLES_VALUE.len()].copy_from_slice(&tail::HANDLES_VALUE);
+    bytes[tail::VERSION..tail::VERSION + 4].copy_from_slice(&version.to_le_bytes());
+    for (index, bound) in [-1.0_f64, 1.0, 1.0, -1.0].into_iter().enumerate() {
+        let at = tail::PARAMETER_BOX + index * 8;
+        bytes[at..at + 8].copy_from_slice(&bound.to_le_bytes());
+    }
+    bytes
+}

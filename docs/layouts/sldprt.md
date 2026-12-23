@@ -6020,6 +6020,21 @@ Parsed by:
 | 231 | 8 | `scale` | `f64` | little | spec | A compact mirror-plane tail |
 | 239 | 21 | `trailer` | `bytes[21]` | little | spec | A compact mirror-plane tail |
 
+## `mirror_face_plane_tail`
+
+Spec §Extrusion feature objects · layout: byte offsets · size: 64 B
+
+Parsed by:
+- `crates/cadmpeg-codec-sldprt/src/resolved_features/patterns.rs`
+
+| Offset | Size | Field | Type | Endian | Src | Meaning |
+| -----: | ---: | ----- | ---- | ------ | --- | ------- |
+| 0 | 12 | `handles` | `bytes[12]` | little | spec | three i32 `-12345` at +0 · value `[199, 207, 255, 255, 199, 207, 255, 255, 199, 207, 255, 255]` |
+| 12 | 4 | `zero` | `u32` | little | spec | u32 `0` at +12 · value `0` |
+| 16 | 4 | `version` | `u32` | little | spec | the nonzero version at +16 |
+| 20 | 12 | `zeros` | `bytes[12]` | little | spec | twelve zero bytes at +20 · value `[0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]` |
+| 32 | 32 | `parameter_box` | `f64[4]` | little | spec | the parameter box `-1`, `1`, `1`, `-1` (four f64) at +32 |
+
 ## `favourite_view_string_tail`
 
 Spec §Dimension display objects · layout: byte offsets · size: 12 B

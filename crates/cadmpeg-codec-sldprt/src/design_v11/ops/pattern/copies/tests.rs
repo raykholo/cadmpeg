@@ -3,14 +3,16 @@
 use std::f64::consts::TAU;
 
 use cadmpeg_ir::design::construction::AxisValue;
-use cadmpeg_ir::geometry::analytic::{CylinderSurface, PlaneSurface};
+use cadmpeg_ir::geometry::analytic::{
+    ConeSurface, CylinderSurface, PlaneSurface, SphereSurface, TorusSurface,
+};
 use cadmpeg_ir::geometry::{SolvedSurfaceGeometry, Surface, SurfaceGeometry};
 use cadmpeg_ir::ids::{FaceId, ShellId, SurfaceId};
 use cadmpeg_ir::math::{Point3, Vector3};
 use cadmpeg_ir::topology::{Face, FaceLoops, Sense};
 use cadmpeg_ir::units::{FinitePoint3, UnitVector3};
 
-use super::{contradicted, placed_axis, unstated_axis};
+use super::{contradicted, placed_axis, spaced, unstated_axis, Spaced, Turned};
 use crate::brep::attrib::NativeIdentity;
 
 /// The source id of the pattern.
@@ -64,6 +66,21 @@ impl Solid {
         let (wrapped, native) = self.lists();
         contradicted(
             &z_axis(centre),
+            PATTERN,
+            &wrapped,
+            &native,
+            &self.faces,
+            &self.surfaces,
+        )
+    }
+
+    /// What the angle `angle` of the pattern of `instances` instances spaces
+    /// about the line through (2, 3) along z.
+    fn spaced(&self, angle: f64, instances: u32) -> Option<Spaced> {
+        let (wrapped, native) = self.lists();
+        spaced(
+            &z_axis([2.0, 3.0, 0.0]),
+            Turned { angle, instances },
             PATTERN,
             &wrapped,
             &native,
@@ -313,4 +330,134 @@ fn copies_of_unparallel_axes_state_no_axis() {
         copy(52, 4),
     );
     assert_eq!(solid.state(), None);
+}
+
+/// The surface that `at` gives at the angles 0, `step`, `2 step` and so on:
+/// the seed's list first, then `copies` copies.
+fn turned(step: f64, copies: u32, at: impl Fn(f64) -> SolvedSurfaceGeometry) -> Solid {
+    let mut solid = Solid::default();
+    for instance in 0..=copies {
+        let list = if instance == 0 {
+            SEED.to_vec()
+        } else {
+            copy(52, instance)
+        };
+        solid.face(at(step * f64::from(instance)), list);
+    }
+    solid
+}
+
+/// A hole 10 from the line through (2, 3) along z.
+fn hole_at(turn: f64) -> SolvedSurfaceGeometry {
+    hole(2.0 + 10.0 * turn.cos(), 3.0 + 10.0 * turn.sin())
+}
+
+#[test]
+fn copies_an_angle_apart_make_it_the_step() {
+    let step = TAU / 5.0;
+    assert_eq!(
+        turned(step, 2, hole_at).spaced(step, 3),
+        Some(Spaced::Neighbours)
+    );
+    // A pattern can run against the axis.
+    assert_eq!(
+        turned(-step, 2, hole_at).spaced(step, 3),
+        Some(Spaced::Neighbours)
+    );
+}
+
+#[test]
+fn copies_that_share_an_angle_out_make_it_the_whole() {
+    let step = TAU / 4.0;
+    assert_eq!(
+        turned(step, 2, hole_at).spaced(TAU / 2.0, 3),
+        Some(Spaced::Ends)
+    );
+    assert_eq!(
+        turned(-step, 2, hole_at).spaced(TAU / 2.0, 3),
+        Some(Spaced::Ends)
+    );
+}
+
+#[test]
+fn every_kind_of_surface_that_a_turn_moves_tests_the_angle() {
+    let step = TAU / 4.0;
+    let along = Vector3::new(0.0, 0.0, 1.0);
+    let radial = |turn: f64| Vector3::new(turn.cos(), turn.sin(), 0.0);
+    let point = |turn: f64| Point3::new(2.0, 3.0, 0.0).translated(radial(turn), 10.0);
+    let plane = |turn: f64| {
+        SolvedSurfaceGeometry::Plane(
+            PlaneSurface::try_new(point(turn), radial(turn), along).unwrap(),
+        )
+    };
+    let cylinder = |turn: f64| {
+        SolvedSurfaceGeometry::Cylinder(
+            CylinderSurface::try_new(point(turn), radial(turn), along, 1.0).unwrap(),
+        )
+    };
+    let cone = |turn: f64| {
+        SolvedSurfaceGeometry::Cone(
+            ConeSurface::try_new(point(turn), radial(turn), along, 1.0, 1.0, 0.5).unwrap(),
+        )
+    };
+    let sphere = |turn: f64| {
+        SolvedSurfaceGeometry::Sphere(
+            SphereSurface::try_new(point(turn), along, Vector3::new(1.0, 0.0, 0.0), 1.0).unwrap(),
+        )
+    };
+    let torus = |turn: f64| {
+        SolvedSurfaceGeometry::Torus(
+            TorusSurface::try_new(point(turn), radial(turn), along, 2.0, 1.0).unwrap(),
+        )
+    };
+    let kinds: [&dyn Fn(f64) -> SolvedSurfaceGeometry; 5] =
+        [&plane, &cylinder, &cone, &sphere, &torus];
+    for kind in kinds {
+        let solid = turned(step, 2, kind);
+        assert_eq!(solid.spaced(TAU / 2.0, 3), Some(Spaced::Ends));
+        assert_eq!(solid.spaced(step, 3), Some(Spaced::Neighbours));
+        assert_eq!(solid.spaced(TAU / 3.0, 3), None);
+    }
+}
+
+#[test]
+fn copies_that_fit_both_readings_or_neither_settle_no_angle() {
+    // A turn about the axis does not move a face about that axis.
+    let coaxial = turned(1.0, 2, |_| hole(2.0, 3.0));
+    assert_eq!(coaxial.spaced(1.0, 3), None);
+    // The copies stand on both sides of the seed.
+    let mut sides = turned(1.0, 1, hole_at);
+    sides.face(hole_at(-2.0), copy(52, 2));
+    assert_eq!(sides.spaced(1.0, 3), None);
+    // One copy stands elsewhere.
+    let mut moved = turned(1.0, 2, hole_at);
+    moved.face(hole_at(2.5), copy(52, 3));
+    assert_eq!(moved.spaced(1.0, 4), None);
+}
+
+#[test]
+fn copies_with_no_one_seed_or_beyond_the_count_settle_no_angle() {
+    let turned = || turned(1.0, 2, hole_at);
+    assert_eq!(turned().spaced(1.0, 3), Some(Spaced::Neighbours));
+    assert_eq!(turned().spaced(1.0, 2), None);
+    assert_eq!(turned().spaced(1.0, 1), None);
+    assert_eq!(Solid::default().spaced(1.0, 3), None);
+    let mut two = turned();
+    two.face(hole_at(0.5), SEED.to_vec());
+    assert_eq!(two.spaced(1.0, 3), None);
+    let mut none = Solid::default();
+    none.face(hole_at(1.0), copy(52, 1));
+    none.face(hole_at(2.0), copy(52, 2));
+    assert_eq!(none.spaced(1.0, 3), None);
+}
+
+#[test]
+fn the_copies_of_a_body_find_their_seed_in_another_shell() {
+    let mut bodies = Solid::default();
+    bodies.face_in(0, hole_at(0.0), SEED.to_vec());
+    bodies.face_in(1, hole_at(1.0), copy(52, 1));
+    bodies.face_in(2, hole_at(2.0), copy(52, 2));
+    assert_eq!(bodies.spaced(1.0, 3), Some(Spaced::Neighbours));
+    bodies.face_in(3, hole_at(0.0), SEED.to_vec());
+    assert_eq!(bodies.spaced(1.0, 3), None);
 }

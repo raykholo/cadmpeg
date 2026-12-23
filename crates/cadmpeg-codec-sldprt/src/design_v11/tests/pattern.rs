@@ -7,12 +7,12 @@ use cadmpeg_ir::design::construction::{
 use cadmpeg_ir::design::dimension::Dimension;
 use cadmpeg_ir::design::feature::FeatureOperation;
 use cadmpeg_ir::design::ids::{FeatureId, ParameterId};
-use cadmpeg_ir::design::names::CodecName;
+use cadmpeg_ir::design::names::{CodecName, NativeNameValue};
 use cadmpeg_ir::design::ops::body::{Pattern, PatternInstances, PatternSeeds};
 use cadmpeg_ir::design::ops::shared::{LinearRun, PatternLayout, RunSides, Spacing};
 use cadmpeg_ir::design::options::{NativeOption, NativeOptions};
 use cadmpeg_ir::design::parameter::ParameterValue;
-use cadmpeg_ir::design::selection::{OrderedSelection, PickTarget, Picks};
+use cadmpeg_ir::design::selection::{Ordered, OrderedSelection, PickTarget, Picks};
 use cadmpeg_ir::design::units::ValueKind;
 use cadmpeg_ir::math::{Point3, Vector3};
 use cadmpeg_ir::scalar::PositiveLength;
@@ -61,8 +61,33 @@ struct Stored<'a> {
     axis_reference: Option<usize>,
     /// One face the pattern's object stores.
     face: bool,
+    /// Two faces the pattern's object stores, each with whether a face plane
+    /// tail follows it.
+    mirror_faces: Option<[bool; 2]>,
     /// The reverse flags that the walk reads.
     reverse: Option<[bool; 2]>,
+}
+
+/// The stored selection of face `local` of no known feature, whose component
+/// vector has its marker at `offset`.
+fn face_selection(local: u32, offset: usize, feature_ref: &str) -> FeatureInputSurfaceSelection {
+    FeatureInputSurfaceSelection {
+        id: format!("face:{local}"),
+        parent: "lane".into(),
+        ordinal: local,
+        offset: u64::try_from(offset).unwrap(),
+        selector: 0,
+        kind: FeatureInputSurfaceSelectionKind::Component,
+        object_name_ref: "name".into(),
+        feature_ref: feature_ref.into(),
+        producer_feature_refs: Vec::new(),
+        terminal_feature_ref: None,
+        components: vec![FeatureInputComponentPathEntry {
+            instance: Some(1),
+            type_signature: [0; 12].into(),
+            local_id: Some(local),
+        }],
+    }
 }
 
 /// The pattern of a part whose sketch `Sketch1` precedes it, with the
@@ -112,27 +137,24 @@ fn pattern(
     .unwrap();
     let face = stored.face;
     let mut native = native;
+    let feature_ref = native.feature_histories[0].features[1].id.clone();
+    let lane = &mut native.feature_input_lanes[0];
     if face {
-        let feature_ref = native.feature_histories[0].features[1].id.clone();
-        native.feature_input_lanes[0]
-            .surface_selections
-            .push(FeatureInputSurfaceSelection {
-                id: "face:1".into(),
-                parent: "lane".into(),
-                ordinal: 1,
-                offset: 1,
-                selector: 0,
-                kind: FeatureInputSurfaceSelectionKind::Component,
-                object_name_ref: "name".into(),
-                feature_ref,
-                producer_feature_refs: Vec::new(),
-                terminal_feature_ref: None,
-                components: vec![FeatureInputComponentPathEntry {
-                    instance: Some(1),
-                    type_signature: [0; 12].into(),
-                    local_id: Some(1),
-                }],
-            });
+        lane.surface_selections
+            .push(face_selection(1, 1, &feature_ref));
+    }
+    if let Some(tails) = stored.mirror_faces {
+        let mut payload = lane.native_payload.to_vec();
+        for (local, tail) in (1..).zip(tails) {
+            lane.surface_selections
+                .push(face_selection(local, payload.len(), &feature_ref));
+            payload.extend(crate::resolved_features::selections::COMPACT_EDGE_VECTOR_MARKER);
+            payload.extend([0x11; 40]);
+            if tail {
+                payload.extend(crate::test_support::history::face_plane_tail(11000));
+            }
+        }
+        lane.native_payload = payload.into();
     }
     let list = SeedList {
         at: 40,
@@ -209,7 +231,10 @@ fn pattern(
         if matches!(&features.picks, Picks::Named(picks)
             if picks.as_slice().iter().any(|pick| pick.target == PickTarget::Native { within: None })))
         || stored.body_sources.is_some()
-        || stored.axis_reference.is_some();
+        || stored.axis_reference.is_some()
+        || matches!(stored.mirror_faces, Some([true, false] | [false, true]))
+            && !stored.plane_source
+            && class == "moMirrorSolid_c";
     // A stored face the pattern's object names by its native local identity
     // is one more pick named natively.
     assert_eq!(
@@ -946,6 +971,73 @@ fn a_mirror_plane_on_a_face_keeps_its_resolved_frame() {
     });
 }
 
+/// The mirror plane of a `class` object that stores two faces, each with
+/// whether a face plane tail follows it, and of a reference plane where
+/// `datum` holds.
+fn plane_of_two_faces(class: &str, tails: [bool; 2], datum: bool) -> Picks<Ordered> {
+    let stored = Stored {
+        mirror_faces: Some(tails),
+        plane_source: datum,
+        ..Stored::default()
+    };
+    let mut found = None;
+    pattern(class, &[], stored, |pattern, _, _| {
+        let PatternLayout::Mirror(layout) = &pattern.layout else {
+            panic!("the layout is a mirror");
+        };
+        let [input] = layout.plane.inputs.as_slice() else {
+            panic!("the plane has one input");
+        };
+        let Some(InputReference::Picks(selection)) = &input.reference else {
+            panic!("the plane is a pick");
+        };
+        found = Some(selection.picks.clone());
+    });
+    found.expect("the plane is stated")
+}
+
+#[test]
+fn a_body_mirror_picks_the_face_that_a_plane_tail_follows() {
+    for (tails, local) in [([false, true], 2), ([true, false], 1)] {
+        let Picks::Named(picks) = plane_of_two_faces("moMirrorSolid_c", tails, false) else {
+            panic!("the plane is named");
+        };
+        let [plane] = picks.as_slice() else {
+            panic!("the plane is one face");
+        };
+        let Some(NativeNameValue::Text(name)) = plane.native.as_ref().map(|name| &name.value)
+        else {
+            panic!("the face keeps its stored path");
+        };
+        assert!(name.as_str().ends_with(&format!(":{local}")));
+    }
+}
+
+#[test]
+fn a_body_mirror_with_no_one_plane_face_keeps_its_plane_unread() {
+    for tails in [[false, false], [true, true]] {
+        assert_eq!(
+            plane_of_two_faces("moMirrorSolid_c", tails, false),
+            Picks::Unread
+        );
+    }
+}
+
+#[test]
+fn a_plane_face_changes_neither_a_datum_plane_nor_a_feature_mirror() {
+    let Picks::Named(picks) = plane_of_two_faces("moMirrorSolid_c", [false, true], true) else {
+        panic!("the plane is named");
+    };
+    assert!(matches!(
+        picks.as_slice()[0].target,
+        PickTarget::FeatureResult(_)
+    ));
+    assert_eq!(
+        plane_of_two_faces("moMirrorPattern_c", [false, true], false),
+        Picks::Unread
+    );
+}
+
 #[test]
 fn a_reverse_flag_turns_the_run_against_its_line() {
     let direction = |reversed| PatternDirection {
@@ -1130,6 +1222,17 @@ fn copied_about(
     centre: [f64; 2],
     move_face: bool,
 ) -> (Pattern, Vec<cadmpeg_ir::report::loss::LossNote>) {
+    copied_spaced(centre, move_face, "360°", std::f64::consts::FRAC_PI_2)
+}
+
+/// [`copied_about`], with the angle `angle` in the dimension `D3` and the
+/// instances `step` apart.
+fn copied_spaced(
+    centre: [f64; 2],
+    move_face: bool,
+    angle: &str,
+    step: f64,
+) -> (Pattern, Vec<cadmpeg_ir::report::loss::LossNote>) {
     use crate::brep::attrib::NativeIdentity;
     use cadmpeg_ir::geometry::analytic::CylinderSurface;
     use cadmpeg_ir::geometry::{SolvedSurfaceGeometry, Surface, SurfaceGeometry};
@@ -1140,8 +1243,9 @@ fn copied_about(
         concat!(
             r#"<Keywords Name="Part"><Sketch Name="Sketch1" id="8"/>{face}"#,
             r#"<Feature Name="Pattern1" id="30"><Dimension Name="D1">4</Dimension>"#,
-            r#"<Dimension Name="D3">360°</Dimension></Feature></Keywords>"#,
+            r#"<Dimension Name="D3">{angle}</Dimension></Feature></Keywords>"#,
         ),
+        angle = angle,
         face = if move_face {
             r#"<MoveFace Name="Move1" Type="Move Face" id="40"/>"#
         } else {
@@ -1164,7 +1268,7 @@ fn copied_about(
     let seed = [74, 8, 100, 0, 1];
     let mut identities = Vec::new();
     for instance in 0..4u32 {
-        let turn = std::f64::consts::TAU * f64::from(instance) / 4.0;
+        let turn = step * f64::from(instance);
         let surface = SurfaceId::mint(format!("sldprt:test:surface#hole{instance}")).unwrap();
         let face = FaceId::mint(format!("sldprt:test:face#hole{instance}")).unwrap();
         ir.geometry.surfaces.push(Surface {
@@ -1280,6 +1384,46 @@ fn copies_that_stand_about_the_walked_axis_keep_it() {
     built_line(&layout.axis);
     assert!(stored_axis_point(&pattern).is_none());
     assert!(super::noted(&notes, SldprtLossCode::DesignPatternAxisContradicted).is_none());
+}
+
+#[test]
+fn the_copies_settle_what_a_partial_angle_spaces() {
+    let step = 60_f64.to_radians();
+    let spacing = |angle: &str| {
+        let (pattern, notes) = copied_spaced([0.0, 5.0], false, angle, step);
+        let PatternLayout::Circular(layout) = pattern.layout else {
+            panic!("the layout is circular");
+        };
+        let native = super::noted(&notes, SldprtLossCode::DesignPatternSpacingNative).is_some();
+        (
+            layout.angular.spacing,
+            pattern.native_options.is_empty(),
+            native,
+        )
+    };
+    assert!(matches!(
+        spacing("180°"),
+        (
+            Spacing::Span {
+                count: Some(Dimension::Parameter(_)),
+                span: Some(Dimension::Parameter(_)),
+            },
+            true,
+            false
+        )
+    ));
+    assert!(matches!(
+        spacing("60°"),
+        (
+            Spacing::Pitch {
+                count: Some(Dimension::Parameter(_)),
+                pitch: Some(Dimension::Parameter(_)),
+            },
+            true,
+            false
+        )
+    ));
+    assert!(matches!(spacing("100°"), (Spacing::Native(_), false, true)));
 }
 
 #[test]

@@ -19,12 +19,14 @@ use super::curves::lane_sketch_plane_frames;
 use super::datums::PlaneFrame;
 use super::reference_geometry::explicit_reference_plane_frame;
 use super::scalars::FeatureObjectNames;
-use super::selections::generated_surface_identities;
+use super::selections::{generated_surface_identities, COMPACT_EDGE_VECTOR_MARKER};
 use super::{is_class_token, CLASS_MARKER};
 use crate::classification::{classify, native_object_class, FeatureClass, NativeClassKind};
 use crate::design_read::nodes::Node;
 use crate::history::literals::parse_positive_dimension_length_mm;
+use crate::history::project::pattern::{pattern_form, NativePatternClass};
 use crate::layout::linear_pattern_reverse_flags as reverse_flags;
+use crate::layout::mirror_face_plane_tail as face_plane;
 use crate::records::{
     Feature, FeatureHistory, FeatureInputGeneratedSurfaceIdentity, FeatureInputLane,
 };
@@ -34,6 +36,13 @@ const EPS_PATTERN_PARALLEL: f64 = 1e-12;
 
 /// How far the norm of a mirror-plane `moCompRefPlane_c` unit normal may lie from one.
 const EPS_MIRROR_PLANE_NORMAL: f64 = 1e-9;
+
+/// The parameter box that the plane tail of a body mirror's face states.
+const FACE_PLANE_BOX: [f64; 4] = [-1.0, 1.0, 1.0, -1.0];
+
+/// How far after the marker of its component vector the plane tail of a body
+/// mirror's face can end.
+const FACE_PLANE_REACH: usize = 2048;
 
 /// The u16 before the u32 class index of an instance token in a class map
 /// whose indices reach `0x7fff` (sldprt.md §2.2).
@@ -131,9 +140,16 @@ pub(crate) fn pattern_operands<'a>(
                 end,
                 part_version,
             };
-            if native_object_class(class) == NativeClassKind::MirrorPattern {
+            // A mirror whose object names no class is read only by the plane
+            // block that a mirror's object ends with.
+            let unclassed =
+                class.is_empty() && pattern_form(record) == Some(NativePatternClass::Mirror);
+            if unclassed || native_object_class(class) == NativeClassKind::MirrorPattern {
                 let slice = &lane.native_payload[start..end];
                 let embedded = mirror_plane_block(slice);
+                if unclassed && embedded.is_none() {
+                    continue;
+                }
                 let frame_end = embedded.map_or(slice.len(), |(_, block_end)| block_end);
                 let frame = explicit_reference_plane_frame(&slice[..frame_end]);
                 let pattern = patterns.entry(record.id.clone()).or_default();
@@ -281,6 +297,37 @@ fn mirror_plane_block(payload: &[u8]) -> Option<(u32, usize)> {
     }
     let end = blocks.iter().map(|(_, end)| *end).max()?;
     Some((source, end))
+}
+
+/// Whether the face whose component vector has its marker at `marker` is the
+/// mirror plane of a body mirror: a face plane tail follows the vector before
+/// the next vector's marker (sldprt.md §2.3).
+pub(crate) fn face_plane_tail_follows(payload: &[u8], marker: usize) -> bool {
+    let after = marker
+        .checked_add(COMPACT_EDGE_VECTOR_MARKER.len())
+        .and_then(|from| payload.get(from..));
+    let Some(after) = after else {
+        return false;
+    };
+    let after = &after[..after.len().min(FACE_PLANE_REACH)];
+    let end = memchr::memmem::find(after, &COMPACT_EDGE_VECTOR_MARKER).unwrap_or(after.len());
+    let after = &after[..end];
+    memchr::memmem::find_iter(after, &face_plane::HANDLES_VALUE)
+        .filter_map(|at| after.get(at..at.checked_add(face_plane::LEN)?))
+        .any(is_face_plane_tail)
+}
+
+/// Whether `tail`, which starts with the three handles of a face plane tail,
+/// holds its other fields.
+fn is_face_plane_tail(tail: &[u8]) -> bool {
+    let zeros = face_plane::ZEROS..face_plane::ZEROS + face_plane::ZEROS_VALUE.len();
+    View::u32_le_at(tail, face_plane::ZERO) == Some(face_plane::ZERO_VALUE)
+        && View::u32_le_at(tail, face_plane::VERSION).is_some_and(|version| version != 0)
+        && tail.get(zeros) == Some(face_plane::ZEROS_VALUE.as_slice())
+        && FACE_PLANE_BOX.iter().enumerate().all(|(index, bound)| {
+            View::f64_le_at(tail, face_plane::PARAMETER_BOX + index * 8)
+                .is_some_and(|value| value.to_bits() == bound.to_bits())
+        })
 }
 
 fn has_unit_component_prefix(prefix: &[u8]) -> bool {

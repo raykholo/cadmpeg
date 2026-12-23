@@ -20344,6 +20344,53 @@ source = "spec"
 anchor = "A compact mirror-plane tail"
 
 [[record]]
+name = "mirror_face_plane_tail"
+kind = "byte"
+section = "Extrusion feature objects"
+anchor = "A face plane tail is 64 bytes"
+size = 64
+endianness = "little"
+parsed_by = "crates/cadmpeg-codec-sldprt/src/resolved_features/patterns.rs"
+
+[[record.field]]
+name = "handles"
+offset = 0
+type = "bytes[12]"
+source = "spec"
+anchor = "three i32 `-12345` at +0"
+value = [0xc7, 0xcf, 0xff, 0xff, 0xc7, 0xcf, 0xff, 0xff, 0xc7, 0xcf, 0xff, 0xff]
+
+[[record.field]]
+name = "zero"
+offset = 12
+type = "u32"
+source = "spec"
+anchor = "u32 `0` at +12"
+value = 0
+
+[[record.field]]
+name = "version"
+offset = 16
+type = "u32"
+source = "spec"
+anchor = "the nonzero version at +16"
+
+[[record.field]]
+name = "zeros"
+offset = 20
+type = "bytes[12]"
+source = "spec"
+anchor = "twelve zero bytes at +20"
+value = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
+
+[[record.field]]
+name = "parameter_box"
+offset = 32
+type = "f64[4]"
+source = "spec"
+anchor = "the parameter box `-1`, `1`, `1`, `-1` (four f64) at +32"
+
+[[record]]
 name = "favourite_view_string_tail"
 kind = "byte"
 section = "Dimension display objects"

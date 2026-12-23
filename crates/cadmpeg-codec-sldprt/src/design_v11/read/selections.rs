@@ -16,6 +16,7 @@ use crate::resolved_features::component_paths::{
 };
 use crate::resolved_features::hops::selection_hops_with;
 use crate::resolved_features::names::payload_classes;
+use crate::resolved_features::patterns::face_plane_tail_follows;
 use crate::resolved_features::projections::{
     chamfer_record_edges, operand_selections, variable_fillet_radius_groups, RadiusStation,
 };
@@ -414,6 +415,27 @@ impl Read<'_> {
             .into_iter()
             .map(|vector| self.stored(vector))
             .collect()
+    }
+
+    /// The one face that the body mirror `record` stores as its mirror
+    /// plane. A body mirror can also store a face of each body it mirrors,
+    /// which no face plane tail follows.
+    pub(in crate::design_v11) fn mirror_face(
+        &self,
+        record: &records::Feature,
+    ) -> Option<Stored<'_>> {
+        let owns = |vector: &&FeatureInputSurfaceSelection| vector.feature_ref == record.id;
+        let lane = self.lane(|lane| lane.surface_selections.iter().any(|vector| owns(&vector)))?;
+        let mut planes = lane
+            .surface_selections
+            .iter()
+            .filter(owns)
+            .filter(|vector| {
+                usize::try_from(vector.offset)
+                    .is_ok_and(|marker| face_plane_tail_follows(&lane.native_payload, marker))
+            });
+        let plane = planes.next()?;
+        planes.next().is_none().then(|| self.stored(plane))
     }
 
     pub(in crate::design_v11) fn hole_start_on_sketch(

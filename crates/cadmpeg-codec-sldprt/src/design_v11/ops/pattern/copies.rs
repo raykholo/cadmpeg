@@ -1,10 +1,11 @@
 // SPDX-License-Identifier: Apache-2.0
-//! What the stored copies of a circular pattern show of its axis
-//! (`docs/formats/sldprt.md` §2, §5).
+//! What the stored copies of a circular pattern show of its axis and of its
+//! spacing (`docs/formats/sldprt.md` §2, §5).
 
 use std::collections::HashMap;
 
 use cadmpeg_ir::design::construction::AxisValue;
+use cadmpeg_ir::geometry::analytic::ConeSurface;
 use cadmpeg_ir::geometry::{SolvedSurfaceGeometry, Surface, SurfaceGeometry};
 use cadmpeg_ir::ids::{FaceId, ShellId};
 use cadmpeg_ir::math::{Point3, Vector3};
@@ -38,6 +39,24 @@ const EPS_PARALLEL_SINE: f64 = 1e-6;
 /// about the axis moves the plane.
 const MIN_PLANE_SINE: f64 = 1e-3;
 
+/// The solved surface of each of `faces` that has one.
+fn solved_surfaces<'a>(
+    faces: &'a [Face],
+    surfaces: &'a [Surface],
+) -> HashMap<&'a FaceId, &'a SolvedSurfaceGeometry> {
+    let geometry = surfaces
+        .iter()
+        .filter_map(|surface| match &surface.geometry {
+            SurfaceGeometry::Solved(solved) => Some((&surface.id, solved)),
+            SurfaceGeometry::Procedural { cache, .. } => Some((&surface.id, cache.as_ref()?)),
+        })
+        .collect::<HashMap<_, _>>();
+    faces
+        .iter()
+        .filter_map(|face| Some((&face.id, *geometry.get(&face.surface)?)))
+        .collect()
+}
+
 /// The groups of copies of the circular pattern whose source id is `source`,
 /// each with its seed face, and the solved surface of each face. A copy is a
 /// face whose list in `wrapped` starts with a copy hop of the pattern; the
@@ -59,17 +78,7 @@ impl<'a> Groups<'a> {
         faces: &'a [Face],
         surfaces: &'a [Surface],
     ) -> Self {
-        let geometry = surfaces
-            .iter()
-            .filter_map(|surface| match &surface.geometry {
-                SurfaceGeometry::Solved(solved) => Some((&surface.id, solved)),
-                SurfaceGeometry::Procedural { cache, .. } => Some((&surface.id, cache.as_ref()?)),
-            })
-            .collect::<HashMap<_, _>>();
-        let surface_of = faces
-            .iter()
-            .filter_map(|face| Some((&face.id, *geometry.get(&face.surface)?)))
-            .collect::<HashMap<_, _>>();
+        let surface_of = solved_surfaces(faces, surfaces);
         let shell_of = faces
             .iter()
             .map(|face| (&face.id, &face.shell))
@@ -257,6 +266,180 @@ pub(super) fn unstated_axis(
         direction: UnitVector3::normalized(direction)?,
     };
     (!contradicted(&axis, source, wrapped, identities, faces, surfaces)).then_some(axis)
+}
+
+/// What the angle of a circular pattern spaces.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum Spaced {
+    /// Two neighbouring instances.
+    Neighbours,
+    /// The first and the last instance.
+    Ends,
+}
+
+/// The angle in radians and the instance count of a circular pattern.
+#[derive(Debug, Clone, Copy)]
+pub(super) struct Turned {
+    pub(super) angle: f64,
+    pub(super) instances: u32,
+}
+
+/// What the angle of the circular pattern `turned` whose source id is
+/// `source` spaces, where its stored copies settle it. Copy `n` stands `n`
+/// steps from its seed face, all copies on one side of it. The step is the
+/// angle, or the angle divided by one less than the instance count. The reading
+/// holds where the turn about `axis` carries the surface of each seed face
+/// to the surface of each of its copies, and exactly one reading holds. The
+/// seed face of a copy is the one face in its shell with the copy's list
+/// after the hop, or, where its shell has none, the one such face of all
+/// shells.
+pub(super) fn spaced(
+    axis: &AxisValue,
+    turned: Turned,
+    source: u32,
+    wrapped: &[NativeIdentity<FaceId>],
+    identities: &[NativeIdentity<FaceId>],
+    faces: &[Face],
+    surfaces: &[Surface],
+) -> Option<Spaced> {
+    let last = turned.instances.checked_sub(1).filter(|last| *last > 0)?;
+    let copies = wrapped
+        .iter()
+        .filter_map(|identity| {
+            let seed = copied(&identity.values, source)?;
+            Some((seed, identity.values[HOP_HEAD], &identity.target))
+        })
+        .collect::<Vec<_>>();
+    if copies.is_empty() || copies.iter().any(|(_, instance, _)| *instance > last) {
+        return None;
+    }
+    let mut seeds = copies
+        .iter()
+        .map(|(seed, _, _)| (*seed, Vec::new()))
+        .collect::<HashMap<&[u32], Vec<&FaceId>>>();
+    for identity in identities.iter().chain(wrapped) {
+        if let Some(found) = seeds.get_mut(identity.values.as_slice()) {
+            if !found.contains(&&identity.target) {
+                found.push(&identity.target);
+            }
+        }
+    }
+    let surface_of = solved_surfaces(faces, surfaces);
+    let shell_of = faces
+        .iter()
+        .map(|face| (&face.id, &face.shell))
+        .collect::<HashMap<_, _>>();
+    let readings = [
+        (Spaced::Neighbours, turned.angle),
+        (Spaced::Ends, turned.angle / f64::from(last)),
+    ];
+    let mut candidates = readings
+        .into_iter()
+        .flat_map(|(reading, step)| [(reading, step), (reading, -step)])
+        .collect::<Vec<_>>();
+    for (list, instance, copy) in copies {
+        let shell = shell_of.get(copy);
+        let found = &seeds[list];
+        let near = found
+            .iter()
+            .copied()
+            .filter(|seed| shell.is_some() && shell_of.get(seed) == shell)
+            .collect::<Vec<_>>();
+        let seed = match (near.as_slice(), found.as_slice()) {
+            ([seed], _) | ([], [seed]) => *seed,
+            _ => continue,
+        };
+        let (Some(from), Some(to)) = (surface_of.get(seed), surface_of.get(copy)) else {
+            continue;
+        };
+        candidates.retain(|(_, step)| {
+            Turn::new(axis, step * f64::from(instance)).carries(from, to) != Some(false)
+        });
+    }
+    let (reading, _) = *candidates.first()?;
+    candidates
+        .iter()
+        .all(|(other, _)| *other == reading)
+        .then_some(reading)
+}
+
+/// A turn about a line.
+struct Turn {
+    point: Point3,
+    direction: Vector3,
+    sine: f64,
+    cosine: f64,
+}
+
+impl Turn {
+    /// The right-hand turn by `angle` about `axis`.
+    fn new(axis: &AxisValue, angle: f64) -> Self {
+        let (sine, cosine) = angle.sin_cos();
+        Self {
+            point: axis.origin.get(),
+            direction: *axis.direction.as_raw(),
+            sine,
+            cosine,
+        }
+    }
+
+    fn vector(&self, vector: Vector3) -> Vector3 {
+        let along = self.direction.scale(self.direction.dot(vector));
+        along + (vector - along).scale(self.cosine) + self.direction.cross(vector).scale(self.sine)
+    }
+
+    fn point(&self, point: Point3) -> Point3 {
+        self.point
+            .translated(self.vector(point.vector_from(self.point)), 1.0)
+    }
+
+    /// Whether the turn carries the surface `from` to the surface `to`,
+    /// where both are of one kind that the turn can be tested on. Cones
+    /// compare by their axis lines and apexes.
+    fn carries(&self, from: &SolvedSurfaceGeometry, to: &SolvedSurfaceGeometry) -> Option<bool> {
+        let parallel =
+            |from: Vector3, to: Vector3| self.vector(from).cross(to).norm() < EPS_PARALLEL_SINE;
+        let meets =
+            |from: Point3, to: Point3| self.point(from).distance(to) <= LINEAR_RESOLUTION_MM;
+        Some(match (from, to) {
+            (SolvedSurfaceGeometry::Plane(from), SolvedSurfaceGeometry::Plane(to)) => {
+                let normal = *to.frame().axis().as_raw();
+                let offset = self
+                    .point(from.origin().get())
+                    .vector_from(to.origin().get());
+                parallel(*from.frame().axis().as_raw(), normal)
+                    && normal.dot(offset).abs() <= LINEAR_RESOLUTION_MM
+            }
+            (SolvedSurfaceGeometry::Cylinder(from), SolvedSurfaceGeometry::Cylinder(to)) => {
+                let axis = *to.frame().axis().as_raw();
+                let origin = self.point(from.origin().get());
+                parallel(*from.frame().axis().as_raw(), axis)
+                    && point_distance(to.origin().get(), axis, origin) <= LINEAR_RESOLUTION_MM
+            }
+            (SolvedSurfaceGeometry::Cone(from), SolvedSurfaceGeometry::Cone(to)) => {
+                parallel(*from.frame().axis().as_raw(), *to.frame().axis().as_raw())
+                    && meets(apex(from)?, apex(to)?)
+            }
+            (SolvedSurfaceGeometry::Sphere(from), SolvedSurfaceGeometry::Sphere(to)) => {
+                meets(from.center().get(), to.center().get())
+            }
+            (SolvedSurfaceGeometry::Torus(from), SolvedSurfaceGeometry::Torus(to)) => {
+                parallel(*from.frame().axis().as_raw(), *to.frame().axis().as_raw())
+                    && meets(from.center().get(), to.center().get())
+            }
+            _ => return None,
+        })
+    }
+}
+
+/// The apex of `cone`.
+fn apex(cone: &ConeSurface) -> Option<Point3> {
+    let height = cone.radius().get() / cone.half_angle().get().tan();
+    height.is_finite().then(|| {
+        cone.origin()
+            .get()
+            .translated(*cone.frame().axis().as_raw(), -height)
+    })
 }
 
 /// The axis point and unit axis direction of a cylinder, cone or torus.

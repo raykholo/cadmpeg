@@ -5730,6 +5730,32 @@ pub(crate) mod compact_mirror_plane_tail {
     pub(crate) const TRAILER: usize = 239;
 }
 
+/// Byte offsets for the `mirror_face_plane_tail` record.
+///
+/// Spec §Extrusion feature objects. Record length 64 B.
+pub(crate) mod mirror_face_plane_tail {
+    /// Record length in bytes. Spec §Extrusion feature objects.
+    pub(crate) const LEN: usize = 64;
+    /// Stated value of `handles` (`bytes[12]`). Spec §Extrusion feature objects.
+    pub(crate) const HANDLES_VALUE: [u8; 12] = [
+        0xc7, 0xcf, 0xff, 0xff, 0xc7, 0xcf, 0xff, 0xff, 0xc7, 0xcf, 0xff, 0xff,
+    ];
+    /// Offset of `zero` (`u32`, little-endian). Spec §Extrusion feature objects.
+    pub(crate) const ZERO: usize = 12;
+    /// Stated value of `zero` (`u32`). Spec §Extrusion feature objects.
+    pub(crate) const ZERO_VALUE: u32 = 0x0000_0000;
+    /// Offset of `version` (`u32`, little-endian). Spec §Extrusion feature objects.
+    pub(crate) const VERSION: usize = 16;
+    /// Offset of `zeros` (`bytes[12]`). Spec §Extrusion feature objects.
+    pub(crate) const ZEROS: usize = 20;
+    /// Stated value of `zeros` (`bytes[12]`). Spec §Extrusion feature objects.
+    pub(crate) const ZEROS_VALUE: [u8; 12] = [
+        0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+    ];
+    /// Offset of `parameter_box` (`f64[4]`, little-endian). Spec §Extrusion feature objects.
+    pub(crate) const PARAMETER_BOX: usize = 32;
+}
+
 /// Byte offsets for the `favourite_view_string_tail` record.
 ///
 /// Spec §Dimension display objects. Record length 12 B.
