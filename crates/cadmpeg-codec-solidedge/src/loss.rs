@@ -206,6 +206,7 @@ pub(crate) enum SolidEdgeLossCode {
     BodyDisplayUnread,
     BodyNameAssumed,
     BodyDisplayAssumed,
+    FeatureRoundRadiusAssumed,
 }
 }
 
@@ -858,6 +859,10 @@ impl SolidEdgeLossCode {
                 ("feature.scale-factor-invalid", LossTaxonomy::RecordNotTyped)
             }
             Self::BodiesPending => ("body.decode-pending", LossTaxonomy::MissingGeometryStream),
+            Self::FeatureRoundRadiusAssumed => (
+                "feature.round-radius-assumed",
+                LossTaxonomy::DecodeDiagnostic,
+            ),
         };
         LossNote::new(
             NamespacedLossKind::new(NAMESPACE, code, taxonomy)
