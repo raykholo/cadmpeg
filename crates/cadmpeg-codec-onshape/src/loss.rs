@@ -6,8 +6,11 @@ cadmpeg_ir::loss_codes! {
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub(super) enum OnshapeLossCode {
     SheetMetalNative,
+    SheetMetalControlsAssumed,
+    SheetMetalFlangePlacementAssumed,
     ExtrudeBodyFaceUnsupported,
     ExtrudeFaceOrientationAssumed,
+    SymmetricDepthAssumed,
     HistoryNotSupported,
     SketchFaceProducerUnresolved,
     HoleVersionUnsupported,
@@ -29,6 +32,7 @@ pub(super) enum OnshapeLossCode {
     PlaneNotSupported,
     PlaneAxisAssumed,
     SketchPlaneAssumed,
+    SketchSolutionUnread,
     SketchTextAssumed,
     SketchTextBaselineUnlinked,
     RegionCrossingOrderAssumed,
@@ -61,6 +65,7 @@ pub(super) enum OnshapeLossCode {
     FilletInterpolationAssumed,
     FilletCrossSectionAssumed,
     SplitSideAssumed,
+    SplitToolStateAssumed,
     HelixFaceFrameAssumed,
     ParameterExpressionText,
     EmptyMember,
@@ -73,6 +78,7 @@ pub(super) enum OnshapeLossCode {
     EvaluationVertexUnowned,
     EvaluationBoundaryPartial,
     EvaluationFaceSenseAssumed,
+    EvaluationCoedgeSenseAssumed,
     EvaluationReferenceDirectionAssumed,
     EvaluationCylinderAxisAssumed,
     MemberUnreadable,
@@ -92,6 +98,7 @@ pub(super) enum OnshapeLossCode {
     MateLimitsUnresolved,
     AssemblyFeatureUnsupported,
     MateFrameAssumed,
+    MateLimitsAssumed,
     MateFrameUnresolved,
     MateWorkLimited,
     MateDiagnosticsAggregated,
@@ -100,9 +107,12 @@ pub(super) enum OnshapeLossCode {
 impl OnshapeLossCode {
     const fn code(self) -> &'static str {
         match self {
+            Self::SymmetricDepthAssumed => "history.symmetric-depth-assumed",
             Self::ExtrudeFaceOrientationAssumed => "extrude.face-orientation-assumed",
             Self::ExtrudeBodyFaceUnsupported => "extrude.body-face-unsupported",
             Self::SheetMetalNative => "sheet-metal.form-native",
+            Self::SheetMetalControlsAssumed => "sheet-metal.controls-assumed",
+            Self::SheetMetalFlangePlacementAssumed => "sheet-metal.flange-placement-assumed",
             Self::DraftFormUnsupported => "draft.form-unsupported",
             Self::RibFormUnsupported => "rib.form-unsupported",
             Self::EncloseCellsUnresolved => "enclose.cells-unresolved",
@@ -114,6 +124,7 @@ impl OnshapeLossCode {
             Self::SketchTextBaselineUnlinked => "sketch.text-baseline-unlinked",
             Self::SketchTextAssumed => "sketch.text-assumed",
             Self::SketchPlaneAssumed => "sketch.plane-assumed",
+            Self::SketchSolutionUnread => "sketch.solution-unread",
             Self::RegionCrossingOrderAssumed => "sketch.region-crossing-order-assumed",
             Self::RegionArrangementAssumed => "sketch.region-arrangement-assumed",
             Self::RegionBoundaryInferred => "sketch.region-boundary-inferred",
@@ -156,6 +167,7 @@ impl OnshapeLossCode {
             Self::FilletEndRadiusAssumed => "history.fillet-end-radius-assumed",
             Self::FilletCrossSectionAssumed => "history.fillet-cross-section-assumed",
             Self::SplitSideAssumed => "history.split-side-assumed",
+            Self::SplitToolStateAssumed => "history.split-tool-state-assumed",
             Self::HelixFaceFrameAssumed => "history.helix-face-frame-assumed",
             Self::ParameterExpressionText => "parameter.expression-text",
             Self::EmptyMember => "container.empty-member",
@@ -166,6 +178,7 @@ impl OnshapeLossCode {
             Self::EvaluationVertexUnowned => "history.evaluation-vertex-unowned",
             Self::EvaluationUnresolved => "history.evaluation-unresolved",
             Self::EvaluationBoundaryPartial => "history.evaluation-boundary-partial",
+            Self::EvaluationCoedgeSenseAssumed => "history.evaluation-coedge-sense-assumed",
             Self::EvaluationFaceSenseAssumed => "history.evaluation-face-sense-assumed",
             Self::EvaluationReferenceDirectionAssumed => {
                 "history.evaluation-reference-direction-assumed"
@@ -188,6 +201,7 @@ impl OnshapeLossCode {
             Self::MateUnsupported => "assembly.mate-unsupported",
             Self::MateLimitsUnresolved => "assembly.mate-limits-unresolved",
             Self::AssemblyFeatureUnsupported => "assembly.feature-unsupported",
+            Self::MateLimitsAssumed => "assembly.mate-limits-assumed",
             Self::MateFrameAssumed => "assembly.mate-frame-assumed",
             Self::MateFrameUnresolved => "assembly.mate-frame-unresolved",
             Self::MateWorkLimited => "assembly.mate-work-limited",

@@ -22,6 +22,7 @@ mod regions;
 mod selection;
 pub(in crate::reader) mod sketch;
 mod snapshot;
+pub(super) mod solved;
 mod sweep;
 mod thin;
 pub(super) mod topology;
@@ -35,6 +36,7 @@ use crate::loss::OnshapeLossCode;
 use archive::Bundle;
 use cadmpeg_core::decode::{DecodeContext, View};
 use cadmpeg_ir::codec::Decoded;
+use cadmpeg_ir::native::NativeToken;
 use cadmpeg_ir::unknown::part::{record_given_up, Cause, GivenUpPart};
 
 type Mapping<T> = Result<T, String>;
@@ -485,6 +487,7 @@ fn admit_history(ctx: &DecodeContext<'_>, feature: &Value) -> Result<(), Error> 
 
 pub(super) fn read(
     ctx: &DecodeContext<'_>,
+    token: NativeToken,
     root: View<'_>,
     step_decoder: crate::StepDecoder,
     report: &mut Report,
@@ -521,12 +524,14 @@ pub(super) fn read(
     }
     bundle.admit_microversions(ctx, &mid, report)?;
     bundle.admit_topology(ctx, report)?;
+    bundle.apply_solved_sketches(report);
     let manifest = bundle.json("manifest.json")?;
     let elements = rows(manifest, "elements").map_err(Error::Decode)?;
     let studio = studio_root(manifest, elements)?;
     let mut model = if studio.is_some() {
         let mut session = Session {
             ctx,
+            token,
             bundle: &bundle,
             root,
             step_decoder,
@@ -534,7 +539,7 @@ pub(super) fn read(
         };
         read_studio(&mut session, manifest, "", 0, report)?
     } else {
-        assembly::read(ctx, root, step_decoder, report, &bundle, &mid, manifest)?
+        assembly::read(ctx, token, step_decoder, report, &bundle, &mid, manifest)?
     };
     report
         .notes
@@ -563,6 +568,7 @@ pub(super) fn read(
 /// The shared state of one decode across a host studio and its referenced studios.
 struct Session<'s, 'a> {
     ctx: &'s DecodeContext<'a>,
+    token: NativeToken,
     bundle: &'s Bundle<'a>,
     root: View<'a>,
     step_decoder: crate::StepDecoder,
@@ -921,13 +927,6 @@ fn studio_in(
             } else {
                 Vec::new()
             };
-        if suppressed.as_ref().is_ok_and(|s| !s) {
-            for name in &bindings {
-                if history.variables().any(|p| p.name == *name) {
-                    history.unresolved.insert((*name).to_owned());
-                }
-            }
-        }
         admit_history(ctx, feature)?;
         let usage = parameter_usage::ParameterUsage::new(feature);
         let mut staged = history::Staged::default();
@@ -1049,6 +1048,7 @@ fn studio_in(
             let operation = match feature.get("featureType").and_then(Value::as_str) {
                 Some("sweep") if sweep::validate_record(feature).is_ok() => Some(Operation::Sweep),
                 Some("shell") if features::shell_record_valid(feature) => Some(Operation::Shell),
+                Some("split" | "splitPart") => Some(Operation::Sweep),
                 _ => None,
             };
             if let Some(operation) = operation {
@@ -1066,6 +1066,13 @@ fn studio_in(
                     report.notes.append(&mut charged.notes);
                 }
             }
+        }
+        let assigned_value_read = staged
+            .parameters
+            .iter()
+            .any(|parameter| parameter.is_active_variable() && parameter.value.is_some());
+        if dependencies.producers.is_empty() {
+            dependencies.producers = features::plane_bounds(feature, &history);
         }
         if mapped.is_ok() {
             plane = staged.commit(&mut history, &inputs);
@@ -1106,7 +1113,11 @@ fn studio_in(
                                 | "ruledSurface"
                         )
                     ) {
-                        legacy = note.map(|note| design::Legacy { note, cause });
+                        legacy = note.map(|note| design::Legacy {
+                            note,
+                            reason,
+                            cause,
+                        });
                     }
                 }
             }
@@ -1119,7 +1130,11 @@ fn studio_in(
                 read = design::Read::Frozen(snapshot);
             }
         }
-        if matches!(read, design::Read::Refused) && suppressed != Ok(true) {
+        let assignment =
+            feature.get("featureType").and_then(Value::as_str) == Some("assignVariable");
+        if suppressed != Ok(true)
+            && (matches!(read, design::Read::Refused) || assignment && !assigned_value_read)
+        {
             if bindings.is_empty()
                 && feature.get("featureType").and_then(Value::as_str) == Some("assignVariable")
             {
@@ -1129,7 +1144,10 @@ fn studio_in(
                 history.unresolved.insert((*name).to_owned());
             }
         }
-        if suppressed == Ok(false) && matches!(read, design::Read::Variable) {
+        if suppressed == Ok(false)
+            && matches!(read, design::Read::Variable)
+            && (!assignment || assigned_value_read)
+        {
             for name in &bindings {
                 history.unresolved.remove(*name);
             }
@@ -1238,7 +1256,7 @@ fn studio_in(
         .extend(inputs.sampling_report.into_inner().notes);
     annotate(&mut model, features, &history, &assumed_sides)?;
     if !model.ir.design.features.is_empty() {
-        retain_derived_studios(ctx, &mut model, &sources)?;
+        retain_derived_studios(ctx, session.token, &mut model, &sources)?;
     }
     if depth > 0 {
         model.ir.finalize();
@@ -1248,6 +1266,7 @@ fn studio_in(
 
 fn retain_derived_studios(
     ctx: &DecodeContext<'_>,
+    token: NativeToken,
     model: &mut Model,
     sources: &design::Sources<'_>,
 ) -> Result<(), Error> {
@@ -1274,7 +1293,12 @@ fn retain_derived_studios(
         annotations
             .map_ids(rescope)?
             .map_err(|e| Error::Decode(e.to_string()))?;
-        assembly::strip_existing_components(&mut ir, &mut annotations, &existing_definitions);
+        assembly::strip_existing_components(
+            token,
+            &mut ir,
+            &mut annotations,
+            &existing_definitions,
+        );
         for definition in &mut ir.model.product_definitions {
             if definition.id == captured.definition {
                 let source_meta = ir

@@ -157,6 +157,7 @@ fn empty_model_body_ownership_is_final_without_sketch_wire_ownership() {
                 count: 0,
                 unjoined: 0,
             },
+            occurrence_losses: Vec::new(),
         });
         let bodies = path.component_bodies(&decoded.ir().geometry.bodies, false);
         if model_body_maps_empty {
@@ -577,6 +578,7 @@ fn bodyless_finalization_reports_the_body_history_tails() {
             ctx,
             &scan,
             DecodeSessionState {
+                token: cadmpeg_ir::codec::Codec::native_token(&crate::F3dCodec),
                 admitted_entities: 0,
                 report_scope: crate::report::ReportScope::Standalone,
                 model_body_count: None,
@@ -603,6 +605,7 @@ fn bodyless_finalization_reports_the_body_history_tails() {
                     model_body_maps_explicitly_empty,
                     has_appearance: false,
                     mesh_projection,
+                    occurrence_losses: Vec::new(),
                 }),
                 prereqs,
                 DesignState::Projected(Box::new(design)),

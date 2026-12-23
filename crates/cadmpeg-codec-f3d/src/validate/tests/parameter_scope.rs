@@ -27,7 +27,12 @@ fn invalid_parameter_scope_preserves_finding() {
     crate::test_support::with_decode_context(|service_ctx| {
         let ir = cadmpeg_ir::examples::unit_cube().unwrap();
         let native = native();
-        let ctx = super::super::Ctx::new(&ir, &native, service_ctx);
+        let ctx = super::super::Ctx::new(
+            &ir,
+            &native,
+            service_ctx,
+            cadmpeg_ir::codec::Codec::native_token(&crate::F3dCodec),
+        );
         let mut findings = Vec::new();
         super::super::parameter_scopes::validate_parameter_scopes(&ctx, &mut findings).unwrap();
         assert_eq!(findings.len(), 1);
@@ -226,7 +231,12 @@ fn assembly_datum_envelope_accepts_a_registered_joint_origin_carrier() {
     crate::test_support::with_decode_context(|decode| {
         let ir = cadmpeg_ir::examples::unit_cube().unwrap();
         let findings = |native: &F3dNative| {
-            let ctx = super::super::Ctx::new(&ir, native, decode);
+            let ctx = super::super::Ctx::new(
+                &ir,
+                native,
+                decode,
+                cadmpeg_ir::codec::Codec::native_token(&crate::F3dCodec),
+            );
             let mut findings = Vec::new();
             super::super::parameter_scopes::validate_parameter_scopes(&ctx, &mut findings).unwrap();
             findings
@@ -259,6 +269,16 @@ fn assembly_datum_envelope_accepts_a_registered_joint_origin_carrier() {
                     && finding.entity.as_deref() == Some(assembly_id.as_str())
             }));
         };
+        // The kind code belongs to a rigid `As-built` scope.
+        let mut invalid = native.clone();
+        invalid.design_parameter_scopes[0]
+            .assembly_alignment_mut()
+            .unwrap()
+            .joint_code = Some(Located {
+            value: 0,
+            offset: 90,
+        });
+        assert_invalid(&invalid);
         for prefix_index in [0, 34, 35, 47] {
             let mut invalid = native.clone();
             carrier_evidence(&mut invalid.design_parameter_scopes[1]).prefix[prefix_index] ^= 1;
@@ -302,6 +322,38 @@ fn assembly_datum_envelope_accepts_a_registered_joint_origin_carrier() {
             carrier_evidence(&mut invalid.design_parameter_scopes[1]).frame_length = frame_length;
             assert_invalid(&invalid);
         }
+        let mut identity = counted.clone();
+        set_frame(&mut identity, carrier_start + 68, carrier_start + 50);
+        carrier_evidence(&mut identity.design_parameter_scopes[1]).prefix[57] = 1;
+        for frame_length in [260, 271, 282, 293] {
+            carrier_evidence(&mut identity.design_parameter_scopes[1]).frame_length = frame_length;
+            let valid = findings(&identity);
+            assert!(valid.is_empty(), "{frame_length}: {valid:?}");
+        }
+        for frame_length in [249, 259, 304, 388] {
+            let mut invalid = identity.clone();
+            carrier_evidence(&mut invalid.design_parameter_scopes[1]).frame_length = frame_length;
+            assert_invalid(&invalid);
+        }
+        for (at, value) in [(57, 0), (57, 2), (56, 2)] {
+            let mut invalid = identity.clone();
+            carrier_evidence(&mut invalid.design_parameter_scopes[1]).prefix[at] = value;
+            assert_invalid(&invalid);
+        }
+        let mut flipped = identity.clone();
+        carrier_evidence(&mut flipped.design_parameter_scopes[1]).prefix[56] = 1;
+        assert!(findings(&flipped).is_empty());
+        let mut invalid = identity.clone();
+        set_frame(&mut invalid, carrier_start + 69, carrier_start + 50);
+        assert_invalid(&invalid);
+        let mut invalid = identity;
+        let mut moved = <[[f64; 4]; 4]>::from(SketchPlacementMatrix::IDENTITY);
+        moved[0][3] = 1.0;
+        invalid.design_parameter_scopes[1]
+            .joint_origin_frame_mut()
+            .unwrap()
+            .joint_origin_transform = moved.try_into().unwrap();
+        assert_invalid(&invalid);
         native.design_record_headers.last_mut().unwrap().byte_offset += 1;
         assert_invalid(&native);
 
@@ -460,7 +512,12 @@ fn offset_faces_counted_member_runs_validate() {
             let findings = |native: &crate::native::F3dNative| {
                 crate::test_support::with_decode_context(|service_ctx| {
                     let ir = cadmpeg_ir::examples::unit_cube().unwrap();
-                    let ctx = super::super::Ctx::new(&ir, native, service_ctx);
+                    let ctx = super::super::Ctx::new(
+                        &ir,
+                        native,
+                        service_ctx,
+                        cadmpeg_ir::codec::Codec::native_token(&crate::F3dCodec),
+                    );
                     let mut findings = Vec::new();
                     super::super::parameter_scopes::validate_parameter_scopes(&ctx, &mut findings)
                         .unwrap();
@@ -568,7 +625,12 @@ fn operand_list_combine_requires_its_own_offsets() {
         native.design_parameter_scopes.push(scope);
         crate::test_support::with_decode_context(|service_ctx| {
             let ir = cadmpeg_ir::examples::unit_cube().unwrap();
-            let ctx = super::super::Ctx::new(&ir, &native, service_ctx);
+            let ctx = super::super::Ctx::new(
+                &ir,
+                &native,
+                service_ctx,
+                cadmpeg_ir::codec::Codec::native_token(&crate::F3dCodec),
+            );
             let mut findings = Vec::new();
             super::super::parameter_scopes::validate_parameter_scopes(&ctx, &mut findings).unwrap();
             findings.len()
@@ -690,7 +752,7 @@ fn corner_flange_scope_round_trip_and_layout_validation() {
         "aggregate_operand_record_indices":[104,108], "height_owner_record_index":81,
         "angle_owner_record_index":91, "width_mode":"full_edge",
         "width_distance_owner_record_indices":[], "settings_record_index":141,
-        "bend_radius":0.35, "bend_radius_offset":scope.byte_offset() + cadmpeg_core::decode::u64_from_index(layout::INSIDE_BEND_RADIUS),
+        "thickness_copy":0.35, "thickness_copy_offset":scope.byte_offset() + cadmpeg_core::decode::u64_from_index(layout::THICKNESS_COPY),
         "reference_side_code":4, "height_datum":"outer_faces", "bend_position":"inside"
     })).unwrap();
     if let DesignScopePayloadMut::EdgeFlange(slot) = scope.payload_mut() {
@@ -725,7 +787,12 @@ fn corner_flange_scope_round_trip_and_layout_validation() {
                 design_record_headers: headers,
                 ..Default::default()
             };
-            let ctx = super::super::Ctx::new(&ir, &native, service_ctx);
+            let ctx = super::super::Ctx::new(
+                &ir,
+                &native,
+                service_ctx,
+                cadmpeg_ir::codec::Codec::native_token(&crate::F3dCodec),
+            );
             let mut findings = Vec::new();
             super::super::parameter_scopes::validate_parameter_scopes(&ctx, &mut findings).unwrap();
             findings
@@ -737,7 +804,7 @@ fn corner_flange_scope_round_trip_and_layout_validation() {
         crate::records::feature::sheet_metal::edge::DesignEdgeFlangeScope::Legacy(operation),
     ) = invalid.payload_mut()
     {
-        operation.bend_radius_offset += 1;
+        operation.thickness_copy_offset += 1;
     }
     assert!(!findings(invalid).is_empty());
     let mut invalid = scope.clone();
@@ -806,7 +873,12 @@ fn scope_admits_only_its_deleted_absent_members() {
         let findings = |native: &crate::native::F3dNative| {
             crate::test_support::with_decode_context(|service_ctx| {
                 let ir = cadmpeg_ir::examples::unit_cube().unwrap();
-                let ctx = super::super::Ctx::new(&ir, native, service_ctx);
+                let ctx = super::super::Ctx::new(
+                    &ir,
+                    native,
+                    service_ctx,
+                    cadmpeg_ir::codec::Codec::native_token(&crate::F3dCodec),
+                );
                 let mut findings = Vec::new();
                 super::super::parameter_scopes::validate_parameter_scopes(&ctx, &mut findings)
                     .unwrap();
@@ -981,7 +1053,12 @@ fn joint_origin_inline_frame_is_hosted_by_a_reference_member() {
     crate::test_support::with_decode_context(|decode| {
         let ir = cadmpeg_ir::examples::unit_cube().unwrap();
         let findings = |native: crate::native::F3dNative| {
-            let ctx = super::super::Ctx::new(&ir, &native, decode);
+            let ctx = super::super::Ctx::new(
+                &ir,
+                &native,
+                decode,
+                cadmpeg_ir::codec::Codec::native_token(&crate::F3dCodec),
+            );
             let mut findings = Vec::new();
             super::super::parameter_scopes::validate_parameter_scopes(&ctx, &mut findings).unwrap();
             findings
@@ -1110,7 +1187,12 @@ fn combine_compact_and_extended_reference_validate_localized_and_non_387_tags() 
 
     crate::test_support::with_decode_context(|service_ctx| {
         let ir = cadmpeg_ir::examples::unit_cube().unwrap();
-        let ctx = super::super::Ctx::new(&ir, &native, service_ctx);
+        let ctx = super::super::Ctx::new(
+            &ir,
+            &native,
+            service_ctx,
+            cadmpeg_ir::codec::Codec::native_token(&crate::F3dCodec),
+        );
         let mut findings = Vec::new();
         super::super::parameter_scopes::validate_parameter_scopes(&ctx, &mut findings).unwrap();
         assert!(findings.is_empty(), "{findings:?}");

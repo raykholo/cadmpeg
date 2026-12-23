@@ -10,6 +10,7 @@ use cadmpeg_core::decode::{ArenaClass, DecodeContext, DecodeDepth, Product};
 use cadmpeg_core::CodecError;
 use cadmpeg_ir::codec::{DecodeBody, Decoded};
 use cadmpeg_ir::hash::digest::Sha256Digest;
+use cadmpeg_ir::native::NativeToken;
 use cadmpeg_ir::ContainerSummary;
 
 use crate::container::ContainerScan;
@@ -27,6 +28,7 @@ pub use session::{F3zDecodedMember, F3zMember, F3zMemberKind, F3zSession};
 /// Decodes an F3D or F3Z reader.
 pub(crate) fn decode_input<'a>(
     ctx: &DecodeContext<'a>,
+    token: NativeToken,
     root: cadmpeg_core::decode::View<'a>,
 ) -> Result<Decoded, CodecError> {
     let design = cadmpeg_core::decode::DecodeArena::new();
@@ -45,13 +47,13 @@ pub(crate) fn decode_input<'a>(
         scan.kind,
         crate::container::F3dContainerKind::MultiDocument { .. }
     ) {
-        return decode(ctx, &scan);
+        return decode(ctx, token, &scan);
     }
-    let prepared = crate::decode::start_standalone(ctx, &scan, &mut buffers)?;
+    let prepared = crate::decode::start_standalone(ctx, token, &scan, &mut buffers)?;
     drop(scan);
     drop(buffers);
     drop(design);
-    let decoded = crate::decode::finish_standalone(ctx, root.window(), prepared)?;
+    let decoded = crate::decode::finish_standalone(ctx, token, root.window(), prepared)?;
     drop(scan_arena);
     Ok(decoded)
 }
@@ -59,15 +61,16 @@ pub(crate) fn decode_input<'a>(
 /// Decodes an already-scanned F3D or F3Z container.
 pub(crate) fn decode_scanned(
     ctx: &DecodeContext<'_>,
+    token: NativeToken,
     scan: &ContainerScan<'_>,
 ) -> Result<Decoded, CodecError> {
     if matches!(
         scan.kind,
         crate::container::F3dContainerKind::MultiDocument { .. }
     ) {
-        return decode_full(ctx, scan);
+        return decode_full(ctx, token, scan);
     }
-    crate::decode::decode_scanned_single(ctx, scan)
+    crate::decode::decode_scanned_single(ctx, token, scan)
 }
 
 fn push_loss(losses: &mut Vec<LossNote>, code: F3dLossCode, args: std::fmt::Arguments<'_>) {
@@ -108,24 +111,27 @@ pub(crate) fn inspect<'a>(
 /// Decodes a scanned `.f3z` archive into one occurrence-scoped document.
 pub(crate) fn decode<'a>(
     ctx: &DecodeContext<'a>,
+    token: NativeToken,
     scan: &ContainerScan<'a>,
 ) -> Result<Decoded, CodecError> {
-    decode_with_compact(ctx, scan, false)
+    decode_with_compact(ctx, token, scan, false)
 }
 
 pub(crate) fn decode_full<'a>(
     ctx: &DecodeContext<'a>,
+    token: NativeToken,
     scan: &ContainerScan<'a>,
 ) -> Result<Decoded, CodecError> {
-    decode_with_compact(ctx, scan, true)
+    decode_with_compact(ctx, token, scan, true)
 }
 
 fn decode_with_compact<'a>(
     ctx: &DecodeContext<'a>,
+    token: NativeToken,
     scan: &ContainerScan<'a>,
     full_native: bool,
 ) -> Result<Decoded, CodecError> {
-    let mut session = F3zSession::open_scanned(ctx, scan.fork())?;
+    let mut session = F3zSession::open_scanned(ctx, token, scan.fork())?;
     session.full_native = full_native;
     let mut members = if ctx.container_only() {
         std::collections::BTreeMap::new()
@@ -223,6 +229,7 @@ fn compose_with_workers(
             fidelity,
             merge::Stated::default(),
             FinalizeReads {
+                token: session.token,
                 followed: &derives::Followed::default(),
                 root: None,
                 workers,
@@ -253,6 +260,7 @@ fn compose_with_workers(
     ));
     crate::scene::bind(
         ctx,
+        session.token,
         &mut ir,
         &scene_sources,
         &stated.instance_scopes,
@@ -267,6 +275,7 @@ fn compose_with_workers(
         fidelity,
         stated,
         FinalizeReads {
+            token: session.token,
             followed: &followed,
             root: Some((session, &walk)),
             workers,
@@ -327,6 +336,7 @@ fn inline_given_up_parts(
 /// of the stored states of the root member.
 #[derive(Clone, Copy)]
 struct FinalizeReads<'a, 's> {
+    token: NativeToken,
     followed: &'a derives::Followed,
     root: Option<(&'a F3zSession<'s>, &'a session::RootWalk)>,
     workers: usize,
@@ -343,6 +353,7 @@ fn finalize_result(
     reads: FinalizeReads<'_, '_>,
 ) -> Result<Decoded, CodecError> {
     let FinalizeReads {
+        token,
         followed,
         root,
         workers,
@@ -355,19 +366,26 @@ fn finalize_result(
         linear_tolerances,
     } = stated;
     let members = member_keys::MemberKeys::new(&ir.model, &instance_scopes);
-    let mut scopes = match ir.native.namespace("f3d") {
+    let mut scopes = match ir.native.own(token) {
         Some(namespace) => namespace.arena_as_for_decode(ctx, "design_parameter_scopes")?,
         None => Vec::new(),
     };
-    let crate::tree::Owned { losses, folded } =
-        crate::tree::own_once(ctx, &mut ir, &mut joints, &mut scopes, &instance_scopes)?;
+    let crate::tree::Owned { losses, folded } = crate::tree::own_once(
+        ctx,
+        token,
+        &mut ir,
+        &mut joints,
+        &mut scopes,
+        &instance_scopes,
+    )?;
     body.losses.extend(losses);
     body.losses
         .extend(merge::charge_placement_bound_joints(&ir.model, &joints));
     body.losses
-        .extend(crate::tree::state_root_definition(ctx, &mut ir)?);
+        .extend(crate::tree::state_root_definition(ctx, token, &mut ir)?);
     members.apply(
         ctx,
+        token,
         &mut ir,
         &mut joints,
         &mut source_fidelity,
@@ -404,11 +422,12 @@ fn finalize_result(
             |ir, losses| {
                 projected = crate::design_v11::project_with_states(
                     ctx,
+                    token,
                     ir,
                     depth,
-                    &joints,
                     &linear_tolerances,
                     crate::design_v11::Reads {
+                        scope_joints: &joints,
                         document: None,
                         walk,
                         retain_member_scopes: true,
@@ -416,6 +435,8 @@ fn finalize_result(
                         root_body_slots: root.map(|(_, walk)| &walk.body_slots),
                         root_body_tails: root
                             .map_or(&[][..], |(_, walk)| walk.body_tails.as_slice()),
+                        pre_compact: None,
+                        pre_compact_annotations: None,
                     },
                     losses,
                 )?;
@@ -426,10 +447,11 @@ fn finalize_result(
     let walked = root
         .filter(|_| depth == DecodeDepth::Design && ctx.wants(Product::StoredStates))
         .map(|(session, root)| {
-            session.archive.with_charged_member_scan(
+            session.archive.with_charged_member_history_scan(
                 ctx,
                 &session.scan,
                 &session.model_root,
+                workers,
                 |local, scan| {
                     Ok(project(
                         local,
@@ -469,16 +491,23 @@ fn finalize_result(
             owners: std::collections::HashMap<String, crate::design::components::HistoryPairOwner>,
             body_tails: Vec<crate::design::decode::body_reference_tails::TailBodyNodes>,
         }
-        let mut records = ir
-            .native
-            .namespace("f3d")
-            .map(|namespace| crate::design_v11::records::Records::load(ctx, namespace))
-            .transpose()?
-            .unwrap_or_default();
+        let reused_records = projected.loaded_records.take();
+        let reused = reused_records.is_some();
+        let mut records = match reused_records {
+            Some(loaded) => loaded,
+            None => ir
+                .native
+                .own(token)
+                .map(|namespace| crate::design_v11::records::Records::load(ctx, namespace))
+                .transpose()?
+                .unwrap_or_default(),
+        };
         records.body_states.clone_from(&root.body_states);
-        records
-            .body_slots
-            .merge_mapped(&root.body_slots, str::to_owned);
+        if !reused {
+            records
+                .body_slots
+                .merge_mapped(&root.body_slots, str::to_owned);
+        }
         for (prefix, scope) in &projected.member_scopes {
             if !histories
                 .keys()
@@ -570,16 +599,18 @@ fn finalize_result(
                 }
             }
         }
-        let shared_ids = crate::design_v11::states::SharedDocumentIds::default();
+        let shared_ids = crate::design_v11::states::SharedDocumentIds::new(session.token);
         let tails_index = crate::design_v11::StateTailsIndex::new(&records);
         let run_job = |run_ctx: &DecodeContext<'_>,
                        ir_ref: &cadmpeg_ir::CadIr,
                        job: &MemberHistoryJob,
                        inner_workers: usize| {
             let (_, scope) = &projected.member_scopes[job.scope_index];
-            session
-                .archive
-                .with_member_scan(&session.scan, &job.path, |scan| {
+            session.archive.with_member_history_scan(
+                &session.scan,
+                &job.path,
+                inner_workers,
+                |scan| {
                     let walk = crate::design_v11::Walk {
                         histories: crate::design_v11::states::HistorySource::Member(scan),
                         scope_histories: &job.scopes,
@@ -596,7 +627,8 @@ fn finalize_result(
                         &tails,
                         (inner_workers, &shared_ids),
                     )
-                })
+                },
+            )
         };
         let mut pending_picks: Vec<CommittedMember> = Vec::with_capacity(jobs.len());
         let mut commit_one = |ir_mut: &mut cadmpeg_ir::CadIr,
@@ -673,7 +705,7 @@ fn finalize_result(
                     }
                 })
                 .collect();
-            let max_light_wave = workers.min(4);
+            let max_light_wave = workers.min(8);
             while committed < jobs.len() {
                 if job_weights[committed] >= HEAVY_MEMBER_WORKING_BYTES {
                     let inner_workers = workers.min(8);
@@ -762,31 +794,95 @@ fn finalize_result(
         let shared_picks_base = (!pending_picks.is_empty())
             .then(|| crate::design_v11::state_picks::SharedBaseGeometry::new(&ir.geometry));
         let mut cleared = std::collections::BTreeSet::new();
-        for mut member in pending_picks {
-            let job = &jobs[member.job_index];
-            let (_, scope) = &projected.member_scopes[job.scope_index];
-            body.losses.extend(member.losses);
-            projected.marks.extend(member.marks);
-            if !member.ok {
-                continue;
+        if let Some(base) = shared_picks_base.as_ref() {
+            let active_indices: Vec<usize> = pending_picks
+                .iter()
+                .enumerate()
+                .filter_map(|(idx, member)| member.ok.then_some(idx))
+                .collect();
+            let requests: Vec<_> = active_indices
+                .iter()
+                .map(|&idx| {
+                    let member = &pending_picks[idx];
+                    let job = &jobs[member.job_index];
+                    let (_, scope) = &projected.member_scopes[job.scope_index];
+                    crate::design_v11::state_picks::ScopePickRequest {
+                        scope_definition: &scope.definition,
+                        inputs: crate::design_v11::state_picks::Inputs {
+                            scope_histories: &job.scopes,
+                            body_tails: &job.body_tails,
+                            bound_move_faces: &projected.bound_move_faces,
+                        },
+                        head_consumed: &member.head_consumed,
+                    }
+                })
+                .collect();
+            let walked = crate::design_v11::state_picks::walk_batch_with_base(
+                &mut ir, base, &records, &requests,
+            )?;
+            let mut outcomes: std::collections::HashMap<usize, _> = walked
+                .map(|list| active_indices.into_iter().zip(list).collect())
+                .unwrap_or_default();
+            for (idx, mut member) in pending_picks.into_iter().enumerate() {
+                let job = &jobs[member.job_index];
+                let (_, scope) = &projected.member_scopes[job.scope_index];
+                body.losses.extend(member.losses);
+                projected.marks.extend(member.marks);
+                if !member.ok {
+                    continue;
+                }
+                let pick_inputs = crate::design_v11::state_picks::Inputs {
+                    scope_histories: &job.scopes,
+                    body_tails: &job.body_tails,
+                    bound_move_faces: &projected.bound_move_faces,
+                };
+                let resolved = if let Some(outcome) = outcomes.remove(&idx) {
+                    let request = crate::design_v11::state_picks::ScopePickRequest {
+                        scope_definition: &scope.definition,
+                        inputs: pick_inputs,
+                        head_consumed: &member.head_consumed,
+                    };
+                    crate::design_v11::state_picks::apply_scope_outcome(
+                        &mut ir,
+                        base,
+                        &records,
+                        &request,
+                        outcome,
+                        &mut projected.marks,
+                        &mut body.losses,
+                    )
+                } else {
+                    crate::design_v11::state_picks::resolve_with_base_and_head_consumed(
+                        &mut ir,
+                        base,
+                        &records,
+                        &scope.definition,
+                        (&pick_inputs, &member.head_consumed),
+                        &mut projected.marks,
+                        &mut body.losses,
+                    )?
+                };
+                member
+                    .restated
+                    .note(&mut body.losses, &mut projected.incomplete, &mut cleared);
+                member.head_consumed.clear();
+                cleared.extend(resolved);
             }
-            let pick_inputs = crate::design_v11::state_picks::Inputs {
-                scope_histories: &job.scopes,
-                body_tails: &job.body_tails,
-                bound_move_faces: &projected.bound_move_faces,
-            };
-            let resolved = if let Some(base) = shared_picks_base.as_ref() {
-                crate::design_v11::state_picks::resolve_with_base_and_head_consumed(
-                    &mut ir,
-                    base,
-                    &records,
-                    &scope.definition,
-                    (&pick_inputs, &member.head_consumed),
-                    &mut projected.marks,
-                    &mut body.losses,
-                )?
-            } else {
-                crate::design_v11::state_picks::resolve_with_head_consumed(
+        } else {
+            for mut member in pending_picks {
+                let job = &jobs[member.job_index];
+                let (_, scope) = &projected.member_scopes[job.scope_index];
+                body.losses.extend(member.losses);
+                projected.marks.extend(member.marks);
+                if !member.ok {
+                    continue;
+                }
+                let pick_inputs = crate::design_v11::state_picks::Inputs {
+                    scope_histories: &job.scopes,
+                    body_tails: &job.body_tails,
+                    bound_move_faces: &projected.bound_move_faces,
+                };
+                let resolved = crate::design_v11::state_picks::resolve_with_head_consumed(
                     &mut ir,
                     &records,
                     &scope.definition,
@@ -794,13 +890,13 @@ fn finalize_result(
                     &member.head_consumed,
                     &mut projected.marks,
                     &mut body.losses,
-                )?
-            };
-            member
-                .restated
-                .note(&mut body.losses, &mut projected.incomplete, &mut cleared);
-            member.head_consumed.clear();
-            cleared.extend(resolved);
+                )?;
+                member
+                    .restated
+                    .note(&mut body.losses, &mut projected.incomplete, &mut cleared);
+                member.head_consumed.clear();
+                cleared.extend(resolved);
+            }
         }
         crate::design_v11::restate_incomplete(
             &records,
@@ -822,10 +918,17 @@ fn finalize_result(
     crate::geometry_admission::record_projected(&mut body.coverage, projected.line_endpoints);
     source_fidelity.attach_native_unknown_records(&mut ir, "f3d", projected.carried, ctx)?;
     crate::design_v11::exactness::annotate(&ir, &mut source_fidelity.annotations, projected.marks)?;
-    derives::apply(ctx, &mut ir, followed, &mut body.losses, &mut body.notes)?;
-    crate::decode::release_projection_inputs(ctx, &mut ir);
+    derives::apply(
+        ctx,
+        token,
+        &mut ir,
+        followed,
+        &mut body.losses,
+        &mut body.notes,
+    )?;
+    crate::decode::release_projection_inputs(ctx, token, &mut ir);
     if compact {
-        crate::decode::compact_source_backed_native(&mut ir, &mut source_fidelity);
+        crate::decode::compact_source_backed_native(token, &mut ir, &mut source_fidelity);
     }
     ir.finalize();
     ir.source = Some(source);
