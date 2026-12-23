@@ -1485,7 +1485,12 @@ centre. The natural normal points away from the ball centre, and the FACE
 sense is stated against that normal. A spine that is a chart (§6.3) of the
 centre locus approximates the locus. The exact centre at a chart point is the
 point of the chart's normal plane at the ball radius from both supports.
-Where the two contacts are one point, the section is that point. A SWEPT_SURF
+Where the two contacts are one point, the section is that point.
+A rolling ball can touch a SWEPT_SURF support, or an offset of one, past an end
+of an open section B-curve. The support continues there along the end tangent
+of the section: the stored vertices of the blend FACE lie on the sections of
+this continuation, and not on those of a polynomial continuation.
+A SWEPT_SURF
 or SPUN_SURF support states its extent through the FACE that it carries. A
 SWEPT_SURF support that no FACE carries is bounded along its ruling by the
 vertices and edge points of the blend FACE, one ball diameter past each end of
