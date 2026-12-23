@@ -2,79 +2,51 @@
 //! The relations and dimensions of a profile (`docs/formats/solidedge.md`
 //! §5.5, §5.6).
 //!
-//! A relation is stated only where each of its operands is a stated curve of
-//! the profile and the stored curves meet it.
+//! A relation is stated only where one of its operands is a stated curve of
+//! the profile, its other operands are stated curves or model curves, and the
+//! stored curves meet it.
 
 use std::collections::{BTreeMap, BTreeSet};
+use std::f64::consts::{FRAC_PI_2, PI, TAU};
 
-use cadmpeg_core::decode::{DecodeContext, View};
+use cadmpeg_core::decode::{bounded_len, DecodeContext, View};
 use cadmpeg_core::CodecError;
 use cadmpeg_ir::design::dimension::Dimension;
-use cadmpeg_ir::design::ids::{SketchConstraintId, SketchEntityId};
+use cadmpeg_ir::design::ids::{FeatureId, ParameterId, SketchConstraintId, SketchEntityId};
 use cadmpeg_ir::design::ops::sketch::{
-    DefiningRole, DistanceAxis, EntityRole, Operand, Planar, PlanarCurve, RadialMeasure,
-    SketchConstraint, SketchEntity, SketchRelation,
+    AngleOperands, AngleSector, DefiningRole, DistanceAxis, EntityRole, Operand, Planar,
+    PlanarCurve, RadialMeasure, SketchConstraint, SketchEntity, SketchOffset, SketchRelation,
 };
-use cadmpeg_ir::ids::IdentityKey;
+use cadmpeg_ir::design::parameter::{
+    DesignParameter, ParameterDefinition, ParameterOwner, ParameterValue,
+};
+use cadmpeg_ir::design::selection::PrincipalEntity;
+use cadmpeg_ir::design::units::{Quantity, ValueKind};
+use cadmpeg_ir::ids::{IdentityKey, ProductDefinitionId};
 use cadmpeg_ir::math::Point2;
-use cadmpeg_ir::scalar::Length;
+use cadmpeg_ir::scalar::{Angle, FiniteReal, Length};
 use cadmpeg_ir::units::FinitePoint2;
 
 use super::current_members::curve_ends;
-use super::{clockwise_member, entity_id, free_entity, sketch_id, ListedCurve, MM_PER_M};
+use super::{entity_id, free_entity, sketch_id, ListedCurve, MM_PER_M};
 use crate::layout::{
-    sketch_dimension, sketch_dimension_end, sketch_dimension_operand,
-    sketch_dimension_operand_older_289, sketch_dimension_operand_older_325,
-    sketch_dimension_operands_112, sketch_dimension_operands_120, sketch_dimension_operands_124,
-    sketch_dimension_operands_88, sketch_dimension_operands_92, sketch_point_alignment,
-    sketch_relation,
+    sketch_fixed, sketch_offset, sketch_offset_pair, sketch_point_alignment, sketch_relation,
 };
-use crate::psm::{Cluster, TypeTable};
+use crate::proxy::model_operand;
+use operands::{Index, Scope, Unread};
+
+mod dimension;
+pub(super) mod operands;
 
 /// A stored curve meets a relation within this distance, in millimetres.
 const EPS_RELATION_MM: f64 = 1e-6;
 
 /// The dimension class.
 const DIMENSION_CLASS: &str = "CLSID_JDim";
-
-/// Dimension kinds (§5.6).
-const LINEAR: u8 = 1;
-const RADIUS: u8 = 2;
-const DIAMETER: u8 = 4;
-/// Bit of the direction byte that selects the local y axis.
-const ALONG_Y: u8 = 0x04;
-/// Bit of the measure byte that selects a distance along a local axis.
-const ALONG_AXIS: u8 = 0x01;
-
-/// The operand lists of a dimension: the offset of the operand count and the
-/// bytes of one operand.
-const OPERAND_LISTS: [(usize, usize); 5] = [
-    (
-        sketch_dimension_operands_124::COUNT,
-        sketch_dimension_operand::LEN,
-    ),
-    (
-        sketch_dimension_operands_120::COUNT,
-        sketch_dimension_operand::LEN,
-    ),
-    (
-        sketch_dimension_operands_112::COUNT,
-        sketch_dimension_operand::LEN,
-    ),
-    (
-        sketch_dimension_operands_92::COUNT,
-        sketch_dimension_operand_older_325::LEN,
-    ),
-    (
-        sketch_dimension_operands_88::COUNT,
-        sketch_dimension_operand_older_289::LEN,
-    ),
-];
+/// The point index of a fixed relation that holds the complete curve.
+const WHOLE_CURVE: u32 = 0xFFFF_FFFF;
 /// Bytes of one word.
 const WORD: usize = 4;
-
-/// The stated curves of a profile by member identifier.
-type Curves<'a> = BTreeMap<u32, &'a PlanarCurve>;
 
 /// A characteristic point of a curve, in the direction of the stated curve.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
@@ -90,13 +62,8 @@ pub(crate) enum Place {
 pub(crate) struct PointOf {
     curve: u32,
     place: Option<Place>,
-}
-
-/// What a stored point index names on its curve (§5.5).
-enum Index {
-    Point(PointOf),
-    /// The middle of a line.
-    Middle(u32),
+    /// The stored point index.
+    index: u32,
 }
 
 /// A relation between members of one profile.
@@ -121,14 +88,68 @@ pub(crate) enum Relation {
     /// The distance from a line to a point.
     LineDistance(u32, PointOf, Length),
     Radius(u32, Length),
+    Diameter(u32, Length),
+    /// The angle between a local axis and a line.
+    Angle {
+        line: u32,
+        along_y: bool,
+        sector: Option<AngleSector>,
+        value: Angle,
+    },
+    Fixed(u32),
+    FixedPoint(PointOf),
+    /// Pairs of a source and its result at one signed distance.
+    Offset(Vec<[u32; 2]>, Length),
 }
 
 impl Relation {
-    pub(super) fn is_dimension(&self) -> bool {
-        matches!(
-            self,
-            Self::Distance(..) | Self::LineDistance(..) | Self::Radius(..)
-        )
+    /// The value of a dimension, in millimetres or radians.
+    fn measured(&self) -> Option<(Quantity, f64)> {
+        match self {
+            Self::Distance(.., value)
+            | Self::LineDistance(.., value)
+            | Self::Radius(_, value)
+            | Self::Diameter(_, value) => Some((Quantity::LENGTH, value.get())),
+            Self::Angle { value, .. } => Some((Quantity::ANGLE, value.get())),
+            _ => None,
+        }
+    }
+
+    /// The curves the relation names.
+    fn operands(&self) -> Vec<u32> {
+        match self {
+            Self::Coincident(a, b)
+            | Self::HorizontalPoints(a, b)
+            | Self::VerticalPoints(a, b)
+            | Self::Distance(a, b, ..) => vec![a.curve, b.curve],
+            Self::Midpoint(point, curve)
+            | Self::PointOn(point, curve)
+            | Self::LineDistance(curve, point, _) => vec![point.curve, *curve],
+            Self::Equal(a, b)
+            | Self::Parallel(a, b)
+            | Self::Perpendicular(a, b)
+            | Self::Collinear(a, b)
+            | Self::Concentric(a, b)
+            | Self::Tangent(a, b) => vec![*a, *b],
+            Self::FixedPoint(point) => vec![point.curve],
+            Self::HorizontalLine(id)
+            | Self::VerticalLine(id)
+            | Self::Radius(id, _)
+            | Self::Diameter(id, _)
+            | Self::Angle { line: id, .. }
+            | Self::Fixed(id) => vec![*id],
+            Self::Offset(pairs, _) => pairs.iter().flatten().copied().collect(),
+        }
+    }
+
+    /// Whether the relation holds a curve of the profile, and each operand that
+    /// can only be a sketch entity is such a curve.
+    fn holds_own(&self, scope: &Scope<'_>) -> bool {
+        match self {
+            Self::Midpoint(point, _) => scope.own(point.curve),
+            Self::Offset(pairs, _) => pairs.iter().flatten().all(|id| scope.own(*id)),
+            _ => self.operands().into_iter().any(|id| scope.own(id)),
+        }
     }
 
     /// The points the relation names.
@@ -140,6 +161,7 @@ impl Relation {
             | Self::Distance(a, b, ..) => vec![*a, *b],
             Self::Midpoint(point, _)
             | Self::PointOn(point, _)
+            | Self::FixedPoint(point)
             | Self::LineDistance(_, point, _) => {
                 vec![*point]
             }
@@ -150,13 +172,15 @@ impl Relation {
 
 /// The result of reading a profile member that is no curve.
 pub(crate) enum Reading {
-    Agrees(Relation),
+    /// A relation that the curves meet, and whether it is a dimension whose
+    /// value the geometry determines.
+    Agrees(Relation, bool),
     /// The stored curves do not meet the relation.
     Disagrees,
-    Unread,
+    Unread(Unread),
 }
 
-/// A relation that a stated sketch lists.
+/// A relation that a sketch states.
 pub(crate) struct ListedRelation {
     /// The profile object of the sketch.
     pub(super) profile: u32,
@@ -165,91 +189,75 @@ pub(crate) struct ListedRelation {
     /// Whether the profile is a pattern profile (§5.4).
     pub(super) pattern: bool,
     pub(super) relation: Relation,
+    /// Whether the geometry determines the value of the dimension.
+    pub(super) driven: bool,
 }
 
-/// Read member `id` of a profile whose stated curves are `curves`.
-pub(super) fn read(
-    cluster: &Cluster<'_>,
-    types: &TypeTable,
-    curves: &Curves<'_>,
-    id: u32,
-) -> Reading {
-    let Some(object) = cluster.object(id) else {
-        return Reading::Unread;
+/// Read the member `id` as a relation between the curves of `scope`.
+pub(super) fn read(scope: &Scope<'_>, id: u32) -> Reading {
+    let Some(object) = scope.cluster.object(id) else {
+        return Reading::Unread(Unread::Other);
     };
-    let Some(class) = types.class_name(object.form, object.flags) else {
-        return Reading::Unread;
+    let Some(class) = scope.class(id) else {
+        return Reading::Unread(Unread::Other);
     };
     let member = Member {
-        cluster,
-        curves,
+        scope: *scope,
         bytes: object.bytes,
     };
-    let found = if class == DIMENSION_CLASS {
+    let is_dimension = class == DIMENSION_CLASS;
+    let found = if is_dimension {
         member.dimension()
     } else {
         member.relation(class)
     };
-    let Some(relation) = found else {
-        return Reading::Unread;
+    let relation = match found {
+        Ok(relation) if relation.holds_own(scope) => relation,
+        Ok(_) => return Reading::Unread(Unread::Model),
+        Err(reason) => return Reading::Unread(reason),
     };
-    match residual(curves, &relation) {
-        Some(residual) if residual <= EPS_RELATION_MM => Reading::Agrees(relation),
+    match residual(scope, &relation) {
+        Some(residual) if residual <= EPS_RELATION_MM => {
+            Reading::Agrees(relation, is_dimension && dimension::is_driven(object.bytes))
+        }
         Some(_) => Reading::Disagrees,
-        None => Reading::Unread,
+        None => Reading::Unread(Unread::Other),
     }
 }
 
 /// The bytes of a relation or dimension object beside the curves it can name.
 struct Member<'a> {
-    cluster: &'a Cluster<'a>,
-    curves: &'a Curves<'a>,
+    scope: Scope<'a>,
     bytes: &'a [u8],
 }
 
 impl Member<'_> {
-    /// The identifier at `at`, where it names a stated curve.
-    fn curve(&self, at: usize) -> Option<u32> {
-        View::u32_le_at(self.bytes, at).filter(|id| self.curves.contains_key(id))
+    fn word(&self, at: usize) -> Result<u32, Unread> {
+        View::u32_le_at(self.bytes, at).ok_or(Unread::Other)
+    }
+
+    /// The curve that the identifier at `at` names.
+    fn curve(&self, at: usize) -> Result<u32, Unread> {
+        self.scope.resolve(self.word(at)?)
     }
 
     /// The point that the index at `index_at` names on the curve at `at`.
-    fn index(&self, at: usize, index_at: usize) -> Option<Index> {
-        let curve = self.curve(at)?;
-        let place = match (
-            self.curves.get(&curve)?,
-            View::u32_le_at(self.bytes, index_at)?,
-        ) {
-            (PlanarCurve::Point(_), 0) => None,
-            (PlanarCurve::Line { .. }, 2) => return Some(Index::Middle(curve)),
-            (PlanarCurve::Line { .. } | PlanarCurve::Nurbs(_), 0) => Some(Place::Start),
-            (PlanarCurve::Line { .. } | PlanarCurve::Nurbs(_), 1) => Some(Place::End),
-            (PlanarCurve::Circle { .. } | PlanarCurve::Arc { .. }, 0) => Some(Place::Center),
-            // A clockwise arc states its two ends in exchanged order.
-            (PlanarCurve::Arc { .. }, stored @ (1 | 2)) => {
-                if (stored == 1) == clockwise_member(self.cluster, curve) {
-                    Some(Place::End)
-                } else {
-                    Some(Place::Start)
-                }
-            }
-            _ => return None,
-        };
-        Some(Index::Point(PointOf { curve, place }))
+    fn index(&self, at: usize, index_at: usize) -> Result<Index, Unread> {
+        self.scope.index(self.curve(at)?, self.word(index_at)?)
     }
 
-    fn point(&self, at: usize, index_at: usize) -> Option<PointOf> {
+    fn point(&self, at: usize, index_at: usize) -> Result<PointOf, Unread> {
         match self.index(at, index_at)? {
-            Index::Point(point) => Some(point),
-            Index::Middle(_) => None,
+            Index::Point(point) => Ok(point),
+            Index::Middle(_) => Err(Unread::Other),
         }
     }
 
     /// The relation of class `class` (§5.5).
-    fn relation(&self, class: &str) -> Option<Relation> {
+    fn relation(&self, class: &str) -> Result<Relation, Unread> {
         let first = || self.curve(sketch_relation::FIRST);
-        let pair = || Some((first()?, self.curve(sketch_relation::SECOND)?));
-        let aligned = || {
+        let pair = || -> Result<_, Unread> { Ok((first()?, self.curve(sketch_relation::SECOND)?)) };
+        let aligned = || -> Result<_, Unread> {
             let a = self.point(
                 sketch_point_alignment::FIRST,
                 sketch_point_alignment::FIRST_INDEX,
@@ -258,23 +266,23 @@ impl Member<'_> {
                 sketch_point_alignment::SECOND,
                 sketch_point_alignment::SECOND_INDEX,
             )?;
-            Some((a, b))
+            Ok((a, b))
         };
-        let points = || {
+        let points = || -> Result<_, Unread> {
             let a = self.index(sketch_relation::FIRST, sketch_relation::FIRST_INDEX)?;
             let b = self.index(sketch_relation::SECOND, sketch_relation::SECOND_INDEX)?;
-            Some((a, b))
+            Ok((a, b))
         };
         let older_aligned = || match points()? {
-            (Index::Point(a), Index::Point(b)) => Some((a, b)),
-            _ => None,
+            (Index::Point(a), Index::Point(b)) => Ok((a, b)),
+            _ => Err(Unread::Other),
         };
-        Some(match class {
+        Ok(match class {
             "CLSID_JKeyPoint2d" | "KeyPoint Constraint" => match points()? {
                 (Index::Point(a), Index::Point(b)) => Relation::Coincident(a, b),
                 (Index::Point(point), Index::Middle(of))
                 | (Index::Middle(of), Index::Point(point)) => Relation::Midpoint(point, of),
-                (Index::Middle(_), Index::Middle(_)) => return None,
+                (Index::Middle(_), Index::Middle(_)) => return Err(Unread::Other),
             },
             "CLSID_JPointOn2d" | "OnElement Constraint" => Relation::PointOn(
                 self.point(sketch_relation::FIRST, sketch_relation::FIRST_INDEX)?,
@@ -322,94 +330,124 @@ impl Member<'_> {
                 let (a, b) = pair()?;
                 Relation::Collinear(a, b)
             }
-            _ => return None,
+            "CLSID_JFix2d" => match self.word(sketch_fixed::POINT_INDEX)? {
+                WHOLE_CURVE => Relation::Fixed(self.curve(sketch_fixed::OPERAND)?),
+                _ => Relation::FixedPoint(
+                    self.point(sketch_fixed::OPERAND, sketch_fixed::POINT_INDEX)?,
+                ),
+            },
+            "CLSID_JOffsetCns2d" => return self.offset(),
+            _ => return Err(Unread::Other),
         })
     }
 
-    /// The one operand list whose count is `1` or `2` and whose operands are
-    /// stated curves: the offset of each operand, its size, and the offset
-    /// after the list.
-    fn operands(&self) -> Option<(Vec<usize>, usize, usize)> {
-        let mut found = None;
-        for (count_at, size) in OPERAND_LISTS {
-            let first = count_at + WORD;
-            let operands: Vec<usize> = match View::u32_le_at(self.bytes, count_at) {
-                Some(1) => vec![first],
-                Some(2) => vec![first, first + size],
-                _ => continue,
-            };
-            if !operands.iter().all(|at| self.curve(*at).is_some()) {
-                continue;
-            }
-            let end = first + size * operands.len();
-            if found.replace((operands, size, end)).is_some() {
-                return None;
+    /// The offset of one or more curves (§5.5).
+    fn offset(&self) -> Result<Relation, Unread> {
+        let count = self
+            .bytes
+            .len()
+            .checked_sub(sketch_offset::LEN)
+            .and_then(|space| {
+                let count = View::u32_le_at(self.bytes, sketch_offset::COUNT)?;
+                bounded_len(u64::from(count), sketch_offset_pair::LEN, space)
+            })
+            .filter(|count| *count > 0)
+            .ok_or(Unread::Other)?;
+        let distance = View::f64_le_at(self.bytes, sketch_offset::DISTANCE)
+            .and_then(|value| Length::new(value * MM_PER_M))
+            .ok_or(Unread::Other)?;
+        let pairs = (0..count)
+            .map(|index| {
+                let at = sketch_offset::LEN + sketch_offset_pair::LEN * index;
+                Ok([
+                    self.curve(at + sketch_offset_pair::SOURCE)?,
+                    self.curve(at + sketch_offset_pair::RESULT)?,
+                ])
+            })
+            .collect::<Result<Vec<_>, Unread>>()?;
+        if let [[source, result]] = pairs.as_slice() {
+            // A model line at no distance is the line of its projection.
+            let lines =
+                segment(&self.scope, *source).is_some() && segment(&self.scope, *result).is_some();
+            if !self.scope.own(*source) && distance.get().abs() <= EPS_RELATION_MM && lines {
+                return Ok(Relation::Collinear(*result, *source));
             }
         }
-        found
+        if !pairs.iter().flatten().all(|id| self.scope.own(*id)) {
+            return Err(Unread::Model);
+        }
+        // The stored distance has no sign; the curves give the side.
+        let side = pairs
+            .first()
+            .and_then(|pair| offset_between(&self.scope, *pair))
+            .ok_or(Unread::Other)?
+            .0;
+        let signed = Length::new(distance.get().copysign(side)).ok_or(Unread::Other)?;
+        Ok(Relation::Offset(pairs, signed))
     }
+}
 
-    /// The dimension (§5.6).
-    fn dimension(&self) -> Option<Relation> {
-        let kind = *self.bytes.get(sketch_dimension::KIND)?;
-        let (operands, size, end) = self.operands()?;
-        let value = View::f64_le_at(self.bytes, end + sketch_dimension_end::VALUE)?;
-        let value = Length::new(value * MM_PER_M)?;
-        let reference = View::u32_le_at(self.bytes, end + sketch_dimension_end::REFERENCE_LINE)?;
-        let (a, b) = match (kind, operands.as_slice()) {
-            (RADIUS | DIAMETER, [at]) => {
-                let curve = self.curve(*at)?;
-                return Some(Relation::Radius(curve, value));
-            }
-            (LINEAR, [at]) => {
-                let curve = self.curve(*at)?;
-                if !matches!(self.curves.get(&curve)?, PlanarCurve::Line { .. }) {
-                    return None;
-                }
-                let end_of = |place| PointOf {
-                    curve,
-                    place: Some(place),
-                };
-                (end_of(Place::Start), end_of(Place::End))
-            }
-            (LINEAR, [first, second]) if size == sketch_dimension_operand::LEN => {
-                let point = |at: usize| {
-                    self.point(
-                        at + sketch_dimension_operand::OBJECT,
-                        at + sketch_dimension_operand::POINT_INDEX,
-                    )
-                };
-                (point(*first)?, point(*second)?)
-            }
-            _ => return None,
-        };
-        if operands.len() == 2 && reference != 0 {
-            // The distance from the reference line, which passes through the
-            // point of the other operand.
-            let other = if reference == a.curve {
-                b
-            } else if reference == b.curve {
-                a
-            } else {
-                return None;
-            };
-            return Some(Relation::LineDistance(reference, other, value));
+/// The distance along the left normal of the source at which the result of
+/// `pair` lies, and how far the result departs from a parallel curve.
+fn offset_between(scope: &Scope<'_>, [source, result]: [u32; 2]) -> Option<(f64, f64)> {
+    if let (Some(line), Some((start, along))) = (segment(scope, source), segment(scope, result)) {
+        let size = length(line.1);
+        if size <= 0.0 {
+            return None;
         }
-        let axis = if self.bytes.get(sketch_dimension::MEASURE)? & ALONG_AXIS == 0 {
-            DistanceAxis::Aligned
-        } else if self.bytes.get(sketch_dimension::DIRECTION)? & ALONG_Y == 0 {
-            DistanceAxis::Horizontal
-        } else {
-            DistanceAxis::Vertical
-        };
-        let [dx, dy] = difference(position(self.curves, a)?, position(self.curves, b)?);
-        let exchanged = match axis {
-            DistanceAxis::Horizontal => dx < 0.0,
-            DistanceAxis::Vertical => dy < 0.0,
-            _ => false,
-        };
-        let (a, b) = if exchanged { (b, a) } else { (a, b) };
-        Some(Relation::Distance(a, b, axis, value))
+        let from = |point| cross(line.1, difference(line.0, point)) / size;
+        let first = from(start);
+        let last = from([start[0] + along[0], start[1] + along[1]]);
+        return Some((first, (last - first).abs()));
+    }
+    // A stated arc or circle runs counterclockwise, so its left normal points
+    // to its centre.
+    let ((center, radius), (other, other_radius)) = (round(scope, source)?, round(scope, result)?);
+    Some((radius - other_radius, distance(center, other)))
+}
+
+/// The sectors of an angle from a local axis to `line`, with the value that
+/// the line gives each of them.
+fn sectors(scope: &Scope<'_>, line: u32, along_y: bool) -> Option<[(AngleSector, f64); 4]> {
+    let [dx, dy] = segment(scope, line)?.1;
+    let axis = if along_y { FRAC_PI_2 } else { 0.0 };
+    let turn = dy.atan2(dx) - axis;
+    Some(
+        [(false, false), (true, false), (true, true), (false, true)].map(
+            |(second_reversed, clockwise)| {
+                let turn = if second_reversed { turn + PI } else { turn };
+                let turn = if clockwise { -turn } else { turn };
+                (
+                    AngleSector::Directed {
+                        second_reversed,
+                        clockwise,
+                    },
+                    turn,
+                )
+            },
+        ),
+    )
+}
+
+/// How far the end of a line of length `size` moves between two angles.
+fn swing(size: f64, a: f64, b: f64) -> f64 {
+    let turn = (a - b).rem_euclid(TAU);
+    size * turn.min(TAU - turn)
+}
+
+/// The one sector whose angle is `value`. `None` where no sector or more than
+/// one has it.
+fn angle_sector(scope: &Scope<'_>, line: u32, along_y: bool, value: f64) -> Option<AngleSector> {
+    let size = length(segment(scope, line)?.1);
+    let mut met = sectors(scope, line, along_y)?
+        .into_iter()
+        .filter(|(_, turn)| swing(size, *turn, value) <= EPS_RELATION_MM)
+        .map(|(sector, _)| sector);
+    let found = met.next();
+    if met.next().is_some() {
+        None
+    } else {
+        found
     }
 }
 
@@ -426,13 +464,16 @@ fn distance(a: [f64; 2], b: [f64; 2]) -> f64 {
 }
 
 /// The position of a characteristic point.
-fn position(curves: &Curves<'_>, point: PointOf) -> Option<[f64; 2]> {
-    let curve = curves.get(&point.curve)?;
+fn position(scope: &Scope<'_>, point: PointOf) -> Option<[f64; 2]> {
+    place_on(scope.curve(point.curve)?.as_ref(), point.place)
+}
+
+fn place_on(curve: &PlanarCurve, place: Option<Place>) -> Option<[f64; 2]> {
     let coordinates = |at: &FinitePoint2| {
         let at = at.get();
         [at.u, at.v]
     };
-    match (curve, point.place) {
+    match (curve, place) {
         (PlanarCurve::Point(at), None) => Some(coordinates(at)),
         (
             PlanarCurve::Circle { center, .. } | PlanarCurve::Arc { center, .. },
@@ -448,8 +489,9 @@ fn position(curves: &Curves<'_>, point: PointOf) -> Option<[f64; 2]> {
 }
 
 /// The start and the direction with length of a line.
-fn segment(curves: &Curves<'_>, id: u32) -> Option<([f64; 2], [f64; 2])> {
-    let PlanarCurve::Line { start, end } = curves.get(&id)? else {
+fn segment(scope: &Scope<'_>, id: u32) -> Option<([f64; 2], [f64; 2])> {
+    let curve = scope.curve(id)?;
+    let PlanarCurve::Line { start, end } = curve.as_ref() else {
         return None;
     };
     let (start, end) = (start.get(), end.get());
@@ -457,8 +499,8 @@ fn segment(curves: &Curves<'_>, id: u32) -> Option<([f64; 2], [f64; 2])> {
 }
 
 /// The centre and the radius of a circle or an arc.
-fn round(curves: &Curves<'_>, id: u32) -> Option<([f64; 2], f64)> {
-    match curves.get(&id)? {
+fn round(scope: &Scope<'_>, id: u32) -> Option<([f64; 2], f64)> {
+    match scope.curve(id)?.as_ref() {
         PlanarCurve::Circle { center, radius } | PlanarCurve::Arc { center, radius, .. } => {
             let at = center.get();
             Some(([at.u, at.v], radius.get()))
@@ -487,10 +529,10 @@ fn departure(product: f64, a: [f64; 2], b: [f64; 2]) -> Option<f64> {
 
 /// The distance by which the stored curves miss `relation`, in millimetres.
 /// `None` where this module does not measure the relation on these curves.
-fn residual(curves: &Curves<'_>, relation: &Relation) -> Option<f64> {
-    let at = |point: &PointOf| position(curves, *point);
-    let line = |id: &u32| segment(curves, *id);
-    let circle = |id: &u32| round(curves, *id);
+fn residual(scope: &Scope<'_>, relation: &Relation) -> Option<f64> {
+    let at = |point: &PointOf| position(scope, *point);
+    let line = |id: &u32| segment(scope, *id);
+    let circle = |id: &u32| round(scope, *id);
     Some(match relation {
         Relation::Coincident(a, b) => distance(at(a)?, at(b)?),
         Relation::Midpoint(point, of) => {
@@ -552,6 +594,29 @@ fn residual(curves: &Curves<'_>, relation: &Relation) -> Option<f64> {
             (from_line(line(id)?, at(point)?)? - value.get()).abs()
         }
         Relation::Radius(id, value) => (circle(id)?.1 - value.get()).abs(),
+        Relation::Diameter(id, value) => (2.0 * circle(id)?.1 - value.get()).abs(),
+        Relation::Angle {
+            line: id,
+            along_y,
+            value,
+            ..
+        } => {
+            let size = length(line(id)?.1);
+            sectors(scope, *id, *along_y)?
+                .into_iter()
+                .map(|(_, turn)| swing(size, turn, value.get()))
+                .fold(f64::INFINITY, f64::min)
+        }
+        Relation::Fixed(_) => 0.0,
+        Relation::FixedPoint(point) => at(point).map(|_| 0.0)?,
+        Relation::Offset(pairs, value) => {
+            let mut worst = 0.0_f64;
+            for pair in pairs {
+                let (apart, departs) = offset_between(scope, *pair)?;
+                worst = worst.max((apart - value.get()).abs() + departs);
+            }
+            worst
+        }
     })
 }
 
@@ -564,6 +629,14 @@ struct Names<'a> {
     profile: u32,
     pattern: bool,
     shared: &'a BTreeSet<u32>,
+    /// The curves that the sketch states.
+    curves: &'a BTreeMap<u32, &'a PlanarCurve>,
+}
+
+/// The value of a dimension, which `parameter` holds where the geometry
+/// determines it.
+fn dimension_value<T>(value: T, parameter: Option<ParameterId>) -> Dimension<T> {
+    parameter.map_or(Dimension::Literal(value), Dimension::Parameter)
 }
 
 impl Names<'_> {
@@ -596,9 +669,25 @@ impl Names<'_> {
         )
     }
 
-    fn relation(&self, relation: Relation) -> SketchRelation<Planar> {
-        let curve = |member| Operand::Entity(self.curve(member));
-        let point = |point| Operand::Entity(self.point(point));
+    fn relation(
+        &self,
+        relation: Relation,
+        parameter: Option<ParameterId>,
+    ) -> SketchRelation<Planar> {
+        let curve = |member| {
+            if self.curves.contains_key(&member) {
+                Operand::Entity(self.curve(member))
+            } else {
+                Operand::Model(Box::new(model_operand(member, None)))
+            }
+        };
+        let point = |point: PointOf| {
+            if self.curves.contains_key(&point.curve) {
+                Operand::Entity(self.point(point))
+            } else {
+                Operand::Model(Box::new(model_operand(point.curve, Some(point.index))))
+            }
+        };
         match relation {
             Relation::Coincident(a, b) => SketchRelation::Coincident {
                 a: point(a),
@@ -657,43 +746,90 @@ impl Names<'_> {
                 b: point(b),
                 along: Some(axis),
                 doubled: None,
-                value: Dimension::Literal(value),
+                value: dimension_value(value, parameter),
             },
             Relation::LineDistance(line, a, value) => SketchRelation::Distance {
                 a: curve(line),
                 b: point(a),
                 along: Some(DistanceAxis::Aligned),
                 doubled: None,
-                value: Dimension::Literal(value),
+                value: dimension_value(value, parameter),
             },
             Relation::Radius(of, value) => SketchRelation::Radial {
                 of: self.curve(of),
                 measure: RadialMeasure::Radius,
-                value: Dimension::Literal(value),
+                value: dimension_value(value, parameter),
             },
+            Relation::Diameter(of, value) => SketchRelation::Radial {
+                of: self.curve(of),
+                measure: RadialMeasure::Diameter,
+                value: dimension_value(value, parameter),
+            },
+            Relation::Angle {
+                line,
+                along_y,
+                sector,
+                value,
+            } => SketchRelation::Angle {
+                between: AngleOperands::Between([
+                    Operand::Frame(if along_y {
+                        PrincipalEntity::YAxis
+                    } else {
+                        PrincipalEntity::XAxis
+                    }),
+                    curve(line),
+                ]),
+                sector,
+                value: dimension_value(value, parameter),
+            },
+            Relation::Fixed(of) => SketchRelation::Fixed { of: curve(of) },
+            Relation::FixedPoint(of) => SketchRelation::Fixed { of: point(of) },
+            Relation::Offset(pairs, distance) => SketchRelation::Offset(SketchOffset {
+                pairs: pairs
+                    .into_iter()
+                    .map(|pair| pair.map(|member| self.curve(member)))
+                    .collect(),
+                distance: Dimension::Literal(distance),
+            }),
         }
     }
 }
 
-/// The point entities and the constraints of the stated sketches.
-type Projected = (Vec<SketchEntity<Planar>>, Vec<SketchConstraint<Planar>>);
+/// What the relations of the stated sketches add to the design.
+pub(super) struct Projected {
+    pub(super) points: Vec<SketchEntity<Planar>>,
+    pub(super) constraints: Vec<SketchConstraint<Planar>>,
+    /// The parameters of the driven dimensions.
+    pub(super) parameters: Vec<DesignParameter>,
+    /// The constraints with an operand of the model.
+    pub(super) with_model: usize,
+}
 
-/// The point entities that `relations` name and the constraints they state.
-/// `curves` are the curves of all stated sketches, and `shared` the curve
-/// objects that several of them list.
-pub(super) fn project(
-    ctx: &DecodeContext<'_>,
-    curves: &[ListedCurve],
-    shared: &BTreeSet<u32>,
-    relations: Vec<ListedRelation>,
-) -> Result<Projected, CodecError> {
-    let mut by_profile: BTreeMap<u32, Curves<'_>> = BTreeMap::new();
+/// The curves of each stated sketch by profile object and member identifier.
+pub(super) fn by_profile(curves: &[ListedCurve]) -> BTreeMap<u32, BTreeMap<u32, &PlanarCurve>> {
+    let mut found: BTreeMap<u32, BTreeMap<u32, &PlanarCurve>> = BTreeMap::new();
     for listed in curves {
-        by_profile
+        found
             .entry(listed.profile)
             .or_default()
             .insert(listed.member, &listed.curve);
     }
+    found
+}
+
+/// The point entities that `relations` name and the constraints they state.
+/// `by_profile` are the curves of the stated sketches, `shared` the curve
+/// objects that several of them list, and `owners` the features of the
+/// sketches by profile object.
+pub(super) fn project(
+    ctx: &DecodeContext<'_>,
+    definition: &ProductDefinitionId,
+    by_profile: &BTreeMap<u32, BTreeMap<u32, &PlanarCurve>>,
+    shared: &BTreeSet<u32>,
+    owners: &BTreeMap<u32, FeatureId>,
+    relations: Vec<ListedRelation>,
+) -> Result<Projected, CodecError> {
+    let unstated = || CodecError::malformed("a sketch relation names no stated sketch");
     let mut seen = BTreeSet::new();
     let repeated: BTreeSet<u32> = relations
         .iter()
@@ -704,22 +840,24 @@ pub(super) fn project(
     let mut stated = BTreeSet::new();
     let mut points = Vec::new();
     let mut constraints = Vec::new();
+    let mut parameters = Vec::new();
+    let mut with_model = 0_usize;
     for listed in relations {
+        let curves = by_profile.get(&listed.profile).ok_or_else(unstated)?;
         let names = Names {
             profile: listed.profile,
             pattern: listed.pattern,
             shared,
+            curves,
         };
         for point in listed.relation.points() {
-            let Some(place) = point.place else {
+            let (Some(place), Some(curve)) = (point.place, curves.get(&point.curve)) else {
                 continue;
             };
             if !stated.insert((listed.profile, point)) {
                 continue;
             }
-            let at = by_profile
-                .get(&listed.profile)
-                .and_then(|curves| position(curves, point))
+            let at = place_on(curve, point.place)
                 .and_then(|[u, v]| FinitePoint2::new(Point2 { u, v }))
                 .ok_or_else(|| CodecError::malformed("a sketch relation names no stated point"))?;
             ctx.charge_entities(1, "project Solid Edge sketch point")?;
@@ -742,10 +880,48 @@ pub(super) fn project(
         } else {
             IdentityKey::from(listed.member)
         };
+        let parameter = match listed.relation.measured().filter(|_| listed.driven) {
+            Some((quantity, value)) => {
+                ctx.charge_entities(1, "project Solid Edge driven dimension")?;
+                let id = ParameterId::compose(
+                    &cadmpeg_ir::identity_namespace!("solidedge", "model", "parameter"),
+                    key.clone(),
+                );
+                parameters.push(DesignParameter {
+                    id: id.clone(),
+                    scope: definition.clone(),
+                    owner: Some(ParameterOwner::Feature(
+                        owners.get(&listed.profile).ok_or_else(unstated)?.clone(),
+                    )),
+                    position: None,
+                    name: None,
+                    kind: Some(ValueKind::Quantity(quantity)),
+                    unit: None,
+                    definition: ParameterDefinition::Driven,
+                    value: FiniteReal::new(value).map(ParameterValue::Number),
+                    display: None,
+                    tolerance: None,
+                    decimals: None,
+                    comment: None,
+                    native_options: BTreeMap::new(),
+                    source_settings: BTreeMap::new(),
+                    native_ref: None,
+                });
+                Some(id)
+            }
+            None => None,
+        };
+        with_model += usize::from(
+            listed
+                .relation
+                .operands()
+                .iter()
+                .any(|id| !curves.contains_key(id)),
+        );
         constraints.push(SketchConstraint {
             id: SketchConstraintId::compose(&namespace, key),
             sketch: sketch_id(listed.profile),
-            relation: names.relation(listed.relation),
+            relation: names.relation(listed.relation, parameter),
             name: None,
             active: None,
             native_options: BTreeMap::new(),
@@ -754,7 +930,13 @@ pub(super) fn project(
         });
     }
     constraints.sort_by(|a, b| a.id.cmp(&b.id));
-    Ok((points, constraints))
+    parameters.sort_by(|a, b| a.id.cmp(&b.id));
+    Ok(Projected {
+        points,
+        constraints,
+        parameters,
+        with_model,
+    })
 }
 
 #[cfg(test)]

@@ -79,7 +79,8 @@ pub(crate) enum SolidEdgeLossCode {
     SketchStandaloneAssumed,
     SketchRelationsUnread,
     SketchRelationDisagrees,
-    SketchDimensionDrivingAssumed,
+    SketchModelOperandUnresolved,
+    SketchCombinedRelationNotTransferred,
     SketchEmptyMemberAssumed,
     SketchPolynomialAssumed,
     SketchArcDirectionAssumed,
@@ -420,9 +421,13 @@ impl SolidEdgeLossCode {
             Self::SketchRelationDisagrees => {
                 ("sketch.relation-disagrees", LossTaxonomy::DecodeDiagnostic)
             }
-            Self::SketchDimensionDrivingAssumed => (
-                "sketch.dimension-driving-assumed",
-                LossTaxonomy::DecodeDiagnostic,
+            Self::SketchModelOperandUnresolved => (
+                "sketch.model-operand-unresolved",
+                LossTaxonomy::FeatureHistoryRetained,
+            ),
+            Self::SketchCombinedRelationNotTransferred => (
+                "sketch.combined-relation-not-transferred",
+                LossTaxonomy::FeatureHistoryRetained,
             ),
             Self::FeatureFolderNameUnread => (
                 "feature.folder-name-unread",

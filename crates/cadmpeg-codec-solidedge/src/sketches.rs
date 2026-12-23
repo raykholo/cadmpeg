@@ -25,7 +25,7 @@ use cadmpeg_ir::design::ops::sketch::{
 use cadmpeg_ir::design::options::{NativeOption, NativeOptions};
 use cadmpeg_ir::document::CadIr;
 use cadmpeg_ir::geometry::pcurve::PcurveNurbs;
-use cadmpeg_ir::ids::IdentityKey;
+use cadmpeg_ir::ids::{IdentityKey, ProductDefinitionId};
 use cadmpeg_ir::math::{Point2, Point3, Vector3};
 use cadmpeg_ir::report::loss::LossNote;
 use cadmpeg_ir::scalar::{Angle, PositiveLength};
@@ -43,6 +43,8 @@ use crate::layout::{
 use crate::loss::SolidEdgeLossCode;
 use crate::proxy::PROXY_CLASS;
 use crate::psm::{Cluster, Object, TypeTable};
+use current_members::Pairs;
+use relations::operands::{Scope, Unread};
 use relations::{ListedRelation, Reading, Relation};
 
 pub(crate) mod current_members;
@@ -150,8 +152,9 @@ const EPS_AXIS_ORTHO: f64 = 1e-6;
 const REAL: usize = 8;
 /// A member identifier that names no object (§5.1).
 const NO_MEMBER: u32 = 0xFFFF_FFFF;
-/// A member identifier that is read as an empty entry (§5.1).
-const ASSUMED_EMPTY_MEMBER: u32 = 0xFFFF_FFFD;
+/// A member identifier of a construction curve, which the second member table
+/// names. Without such a curve it is read as an empty entry (§5.1).
+const CONSTRUCTION_MEMBER: u32 = 0xFFFF_FFFD;
 /// Bytes of one member identifier.
 const WORD: usize = 4;
 /// Bytes from the last pole of a spline to its knot count (§5.2).
@@ -251,6 +254,8 @@ struct ListedCurve {
     member: u32,
     /// Whether the profile is a pattern profile (§5.4).
     pattern: bool,
+    /// Whether the curve is construction geometry, where the profile states it.
+    construction: Option<bool>,
     curve: PlanarCurve,
 }
 
@@ -280,8 +285,9 @@ fn shared_curves(curves: &[ListedCurve]) -> BTreeSet<u32> {
 fn sketch_entities(curves: &[ListedCurve], shared: &BTreeSet<u32>) -> Vec<SketchEntity<Planar>> {
     curves
         .iter()
-        .map(|listed| {
-            free_entity(
+        .map(|listed| SketchEntity {
+            construction: listed.construction,
+            ..free_entity(
                 entity_id(
                     listed.profile,
                     listed.member,
@@ -555,19 +561,28 @@ fn member(cluster: &Cluster<'_>, types: &TypeTable, id: u32) -> Member {
 /// A profile read from the cluster.
 struct Profile {
     frame: FrameValue,
-    /// The curves with the identifier of their member.
+    /// The curves with the identifier of their member, construction curves
+    /// excepted.
     curves: Vec<(u32, PlanarCurve)>,
+    /// The construction curves with the identifier of their member.
+    construction: Vec<(u32, PlanarCurve)>,
+    /// The members of `curves` that both member tables name, which are no
+    /// construction geometry.
+    ordinary: BTreeSet<u32>,
     /// The relations and dimensions between the curves, with the identifier of
-    /// their member.
-    relations: Vec<(u32, Relation)>,
+    /// their member and whether the geometry determines the value.
+    relations: Vec<(u32, Relation, bool)>,
     /// Members that are keypoints, constraints, dimensions or other items that
-    /// do not read.
-    unstated: usize,
+    /// do not read, with the reason.
+    unstated: Vec<(u32, Unread)>,
+    /// The stated identifier of a curve by its other identifier.
+    aliases: BTreeMap<u32, u32>,
     /// Relations and dimensions that the stored curves do not meet.
     disagreeing: usize,
     /// Members that name a curve whose values do not read.
     unread: usize,
-    /// Entries that hold [`ASSUMED_EMPTY_MEMBER`].
+    /// Entries that hold [`CONSTRUCTION_MEMBER`] and have no curve in the second
+    /// member table.
     assumed_empty: usize,
     /// Entries that name a deleted object.
     deleted: usize,
@@ -581,6 +596,26 @@ struct Profile {
     plane_reference: Option<u32>,
     /// For a pattern profile, the profiles that list a member of it.
     pattern_sources: Option<Vec<u32>>,
+}
+
+impl Profile {
+    /// Count what the decoder assumes about the curve `id`.
+    fn count_assumptions(
+        &mut self,
+        cluster: &Cluster<'_>,
+        types: &TypeTable,
+        id: u32,
+        curve: &PlanarCurve,
+    ) {
+        match curve {
+            PlanarCurve::Nurbs(_) => self.polynomial_assumed += 1,
+            PlanarCurve::Ellipse { .. } => self.elliptical_assumed += 1,
+            _ => {}
+        }
+        if direction_assumed(cluster, types, id) {
+            self.direction_assumed += 1;
+        }
+    }
 }
 
 fn profile_list<'a>(
@@ -619,10 +654,10 @@ fn read_profile(cluster: &Cluster<'_>, types: &TypeTable, id: u32) -> Result<Pro
         .object(id)
         .ok_or_else(|| "the cluster holds no such object".to_owned())?;
     let inline = pattern_profile::members(types, &object);
-    let (frame, ids, extended_members, pattern_sources, replacements) = if let Some(ids) = inline {
+    let (frame, ids, extended_members, pattern_sources, pairs) = if let Some(ids) = inline {
         let frame = pattern_profile::frame(&object, ids.len())?;
         let sources = pattern_profile::source_profiles(cluster, types, &ids);
-        (frame, ids, false, Some(sources), BTreeMap::new())
+        (frame, ids, false, Some(sources), Pairs::default())
     } else {
         match types.class_name(object.form, object.flags) {
             Some(PROFILE_CLASS) => {}
@@ -632,14 +667,17 @@ fn read_profile(cluster: &Cluster<'_>, types: &TypeTable, id: u32) -> Result<Pro
         let frame = frame(object.bytes).ok_or_else(|| "its frame does not read".to_owned())?;
         let (list, extended) = profile_list(cluster, types, &object)?;
         let ids = member_ids(&list).ok_or_else(|| "its member list does not read".to_owned())?;
-        let replacements = current_members::replacements(cluster, types, &list, &ids);
-        (frame, ids, extended, None, replacements)
+        let pairs = current_members::pairs(cluster, types, &list, &ids);
+        (frame, ids, extended, None, pairs)
     };
     let mut profile = Profile {
         frame,
         curves: Vec::new(),
+        construction: Vec::new(),
+        ordinary: BTreeSet::new(),
         relations: Vec::new(),
-        unstated: 0,
+        unstated: Vec::new(),
+        aliases: pairs.aliases,
         disagreeing: 0,
         unread: 0,
         assumed_empty: 0,
@@ -656,18 +694,22 @@ fn read_profile(cluster: &Cluster<'_>, types: &TypeTable, id: u32) -> Result<Pro
     };
     let mut seen = BTreeSet::new();
     let mut null_entries = Vec::new();
+    let mut construction_entries = Vec::new();
     let mut others = Vec::new();
     for (index, stored) in ids.into_iter().enumerate() {
-        let replacement = replacements.get(&index).copied();
+        let replacement = pairs.replaced.get(&index).copied();
         if stored == NO_MEMBER {
             null_entries.extend(replacement);
             continue;
         }
-        let member_id = replacement.unwrap_or(stored);
-        if member_id == ASSUMED_EMPTY_MEMBER {
-            profile.assumed_empty += 1;
+        if stored == CONSTRUCTION_MEMBER {
+            match pairs.construction.get(&index) {
+                Some(member_id) => construction_entries.push(*member_id),
+                None => profile.assumed_empty += 1,
+            }
             continue;
         }
+        let member_id = replacement.unwrap_or(stored);
         if !seen.insert(member_id) {
             // A member listed twice states its curve once.
             profile.unread += 1;
@@ -679,22 +721,27 @@ fn read_profile(cluster: &Cluster<'_>, types: &TypeTable, id: u32) -> Result<Pro
         }
         match member(cluster, types, member_id) {
             Member::Curve(curve) => {
-                if matches!(&curve, PlanarCurve::Nurbs(_)) {
-                    profile.polynomial_assumed += 1;
-                }
-                if matches!(&curve, PlanarCurve::Ellipse { .. }) {
-                    profile.elliptical_assumed += 1;
-                }
-                if direction_assumed(cluster, types, member_id) {
-                    profile.direction_assumed += 1;
-                }
+                profile.count_assumptions(cluster, types, member_id, &curve);
                 if replacement.is_some() {
                     profile.current.insert(member_id);
+                } else if pairs.kept.contains(&index) {
+                    profile.ordinary.insert(member_id);
                 }
                 profile.curves.push((member_id, curve));
             }
             Member::Other => others.push(member_id),
             Member::Unread => profile.unread += 1,
+        }
+    }
+    for member_id in construction_entries {
+        if !seen.insert(member_id) {
+            continue;
+        }
+        if let Member::Curve(curve) = member(cluster, types, member_id) {
+            profile.count_assumptions(cluster, types, member_id, &curve);
+            profile.construction.push((member_id, curve));
+        } else {
+            profile.unread += 1;
         }
     }
     for member_id in null_entries {
@@ -710,19 +757,28 @@ fn read_profile(cluster: &Cluster<'_>, types: &TypeTable, id: u32) -> Result<Pro
                 profile.current.insert(member_id);
                 profile.curves.push((member_id, curve));
             }
-            _ => profile.unstated += 1,
+            _ => profile.unstated.push((member_id, Unread::Other)),
         }
     }
     let curves: BTreeMap<u32, &PlanarCurve> = profile
         .curves
         .iter()
+        .chain(&profile.construction)
         .map(|(member_id, curve)| (*member_id, curve))
         .collect();
+    let scope = Scope {
+        cluster,
+        types,
+        curves: &curves,
+        aliases: &profile.aliases,
+    };
     for member_id in others {
-        match relations::read(cluster, types, &curves, member_id) {
-            Reading::Agrees(relation) => profile.relations.push((member_id, relation)),
+        match relations::read(&scope, member_id) {
+            Reading::Agrees(relation, driven) => {
+                profile.relations.push((member_id, relation, driven));
+            }
             Reading::Disagrees => profile.disagreeing += 1,
-            Reading::Unread => profile.unstated += 1,
+            Reading::Unread(reason) => profile.unstated.push((member_id, reason)),
         }
     }
     Ok(profile)
@@ -904,12 +960,122 @@ fn profile_words(
         .collect()
 }
 
+/// The members that no sketch states, by reason.
+#[derive(Default)]
+struct UnreadCount {
+    /// The curves are not all in one stated sketch.
+    spread: usize,
+    model: usize,
+    hole_size: usize,
+    other: usize,
+}
+
+impl UnreadCount {
+    fn add(&mut self, reason: Unread) {
+        *match reason {
+            Unread::Outside(_) => &mut self.spread,
+            Unread::Model => &mut self.model,
+            Unread::HoleSize => &mut self.hole_size,
+            Unread::Other => &mut self.other,
+        } += 1;
+    }
+
+    fn note(&self) -> Option<LossNote> {
+        let total = self.spread + self.model + self.hole_size + self.other;
+        if total == 0 {
+            return None;
+        }
+        let parts = [
+            (self.spread, "name curves that no one stated sketch holds"),
+            (
+                self.model,
+                "name model geometry in a form that is not stated",
+            ),
+            (self.hole_size, "give the size of a hole position"),
+            (self.other, "are other items or do not read"),
+        ]
+        .into_iter()
+        .filter(|(count, _)| *count > 0)
+        .map(|(count, reason)| format!("{count} {reason}"))
+        .collect::<Vec<_>>()
+        .join(", ");
+        Some(SolidEdgeLossCode::SketchRelationsUnread.note(format!(
+            "{total} profile member(s) are keypoints, constraints, dimensions or other items that \
+             the sketches do not state: {parts}"
+        )))
+    }
+}
+
+/// A member that its own profile does not state.
+struct Pending {
+    member: u32,
+    reason: Unread,
+}
+
+/// State each member of `pending` whose curves are in another stated sketch in
+/// that sketch, and count the others.
+fn state_in_other_sketches(
+    cluster: &Cluster<'_>,
+    types: &TypeTable,
+    curves: &[ListedCurve],
+    by_profile: &BTreeMap<u32, BTreeMap<u32, &PlanarCurve>>,
+    aliases: &BTreeMap<u32, u32>,
+    pending: Vec<Pending>,
+    relations: &mut Vec<ListedRelation>,
+) -> UnreadCount {
+    let mut profiles_of: BTreeMap<u32, BTreeSet<u32>> = BTreeMap::new();
+    for listed in curves.iter().filter(|listed| !listed.pattern) {
+        profiles_of
+            .entry(listed.member)
+            .or_default()
+            .insert(listed.profile);
+    }
+    let mut stated: BTreeSet<u32> = relations.iter().map(|listed| listed.member).collect();
+    let mut unread = UnreadCount::default();
+    for Pending { member, reason } in pending {
+        if stated.contains(&member) {
+            continue;
+        }
+        let candidates = match reason {
+            Unread::Outside(curve) => profiles_of.get(&curve),
+            _ => None,
+        };
+        let found = candidates.into_iter().flatten().find_map(|profile| {
+            let scope = Scope {
+                cluster,
+                types,
+                curves: by_profile.get(profile)?,
+                aliases,
+            };
+            match relations::read(&scope, member) {
+                Reading::Agrees(relation, driven) => Some(ListedRelation {
+                    profile: *profile,
+                    member,
+                    pattern: false,
+                    relation,
+                    driven,
+                }),
+                _ => None,
+            }
+        });
+        match found {
+            Some(listed) => {
+                stated.insert(member);
+                relations.push(listed);
+            }
+            None => unread.add(reason),
+        }
+    }
+    unread
+}
+
 /// State the profile of each listed feature as a design sketch owned by that
 /// feature. A profile that does not read adds `sketch.unread`; the constraints
 /// and dimensions that do not read add one `sketch.relations-unread` note
 /// naming their count.
 pub(crate) fn project(
     ctx: &DecodeContext<'_>,
+    definition: &ProductDefinitionId,
     cluster: &Cluster<'_>,
     types: &TypeTable,
     listed: &[Listed],
@@ -927,7 +1093,9 @@ pub(crate) fn project(
     let mut sketches = Vec::new();
     let mut curves = Vec::new();
     let mut relations = Vec::new();
-    let mut unstated = 0_usize;
+    let mut pending = Vec::new();
+    let mut aliases = BTreeMap::new();
+    let mut owners = BTreeMap::new();
     let mut disagreeing = 0_usize;
     let standalone =
         |entry: &&Listed| matches!(&entry.kind, Kind::Other(class) if class == PROFILE_CLASS);
@@ -1096,13 +1264,17 @@ pub(crate) fn project(
             if profile.assumed_empty > 0 {
                 losses.push(SolidEdgeLossCode::SketchEmptyMemberAssumed.note(format!(
                     "profile object {profile_id:#x} has {} member entries with identifier \
-                     {ASSUMED_EMPTY_MEMBER:#x}; they are read as empty",
+                     {CONSTRUCTION_MEMBER:#x} and no curve in the second member table; \
+                     they are read as empty",
                     profile.assumed_empty
                 )));
             }
-            unstated = unstated
-                .checked_add(profile.unstated)
-                .ok_or_else(|| CodecError::malformed("sketch member count overflows"))?;
+            for (member, reason) in profile.unstated {
+                ctx.charge_entities(1, "read Solid Edge sketch relation")?;
+                pending.push(Pending { member, reason });
+            }
+            aliases.extend(profile.aliases);
+            owners.insert(profile_id, feature_id(entry.object));
             disagreeing = disagreeing
                 .checked_add(profile.disagreeing)
                 .ok_or_else(|| CodecError::malformed("sketch member count overflows"))?;
@@ -1147,56 +1319,75 @@ pub(crate) fn project(
                 source_settings: BTreeMap::new(),
                 native_ref: None,
             });
-            for (member_id, curve) in profile.curves {
+            let ordinary = profile.curves.into_iter().map(|(member_id, curve)| {
+                let known = profile.ordinary.contains(&member_id);
+                (member_id, curve, known.then_some(false))
+            });
+            let construction = profile
+                .construction
+                .into_iter()
+                .map(|(member_id, curve)| (member_id, curve, Some(true)));
+            for (member_id, curve, construction) in ordinary.chain(construction) {
                 ctx.charge_entities(1, "project Solid Edge sketch entity")?;
                 curves.push(ListedCurve {
                     profile: profile_id,
                     member: member_id,
                     pattern: profile.pattern_sources.is_some(),
+                    construction,
                     curve,
                 });
             }
-            for (member_id, relation) in profile.relations {
+            for (member_id, relation, driven) in profile.relations {
                 ctx.charge_entities(1, "project Solid Edge sketch relation")?;
                 relations.push(ListedRelation {
                     profile: profile_id,
                     member: member_id,
                     pattern: profile.pattern_sources.is_some(),
                     relation,
+                    driven,
                 });
             }
         }
     }
-    if unstated > 0 {
-        losses.push(SolidEdgeLossCode::SketchRelationsUnread.note(format!(
-            "{unstated} profile member(s) are keypoints, constraints, dimensions or other items that are \
-             not read; the sketches do not state them"
-        )));
-    }
+    let by_profile = relations::by_profile(&curves);
+    let unread = state_in_other_sketches(
+        cluster,
+        types,
+        &curves,
+        &by_profile,
+        &aliases,
+        pending,
+        &mut relations,
+    );
+    losses.extend(unread.note());
     if disagreeing > 0 {
         losses.push(SolidEdgeLossCode::SketchRelationDisagrees.note(format!(
             "{disagreeing} profile relation(s) or dimension(s) disagree with the stored curves; \
              they are not stated"
         )));
     }
-    let dimensions = relations
-        .iter()
-        .filter(|listed| listed.relation.is_dimension())
-        .count();
-    if dimensions > 0 {
-        losses.push(
-            SolidEdgeLossCode::SketchDimensionDrivingAssumed.note(format!(
-            "{dimensions} sketch dimension(s) are read as driving; the field that states a driven \
-             dimension is not known"
-        )),
-        );
-    }
     sketches.sort_by(|a, b| a.id.cmp(&b.id));
     let shared_members = shared_curves(&curves);
     let shared = shared_members.len();
     let mut entities = sketch_entities(&curves, &shared_members);
-    let (points, constraints) = relations::project(ctx, &curves, &shared_members, relations)?;
-    entities.extend(points);
+    let projected = relations::project(
+        ctx,
+        definition,
+        &by_profile,
+        &shared_members,
+        &owners,
+        relations,
+    )?;
+    entities.extend(projected.points);
+    if projected.with_model > 0 {
+        losses.push(
+            SolidEdgeLossCode::SketchModelOperandUnresolved.note(format!(
+            "{} sketch relation(s) or dimension(s) name a model curve by its proxy object; the \
+             edge that the proxy selects is not resolved",
+            projected.with_model
+        )),
+        );
+    }
     if shared > 0 {
         losses.push(
             SolidEdgeLossCode::SketchSharedCurveLinkNotTransferred.note(format!(
@@ -1208,7 +1399,8 @@ pub(crate) fn project(
     entities.sort_by(|a, b| a.id.cmp(&b.id));
     ir.design.sketches.extend(sketches);
     ir.design.sketch_entities.extend(entities);
-    ir.design.sketch_constraints.extend(constraints);
+    ir.design.sketch_constraints.extend(projected.constraints);
+    ir.design.parameters.extend(projected.parameters);
     Ok(())
 }
 

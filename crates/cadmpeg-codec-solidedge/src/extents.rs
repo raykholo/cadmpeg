@@ -982,7 +982,7 @@ fn profile_geometry(ir: &CadIr, id: &SketchId, frame: FrameValue) -> Profile {
         .design
         .sketch_entities
         .iter()
-        .filter(|entity| &entity.sketch == id)
+        .filter(|entity| &entity.sketch == id && entity.construction != Some(true))
     {
         let EntityDefinition::Free(curve) = &entity.definition else {
             continue;
@@ -1301,7 +1301,7 @@ pub(crate) fn project(
         match read {
             Ok(operation) => {
                 if let Some(combined) = combined {
-                    combined.state(ir);
+                    combined.state(ir, losses);
                 }
                 if let Some(feature) = feature_indices
                     .get(&id)

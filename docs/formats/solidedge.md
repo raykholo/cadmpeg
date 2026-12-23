@@ -571,9 +571,9 @@ offset 8 is the member count `n`, and `n` `u32` member identifiers follow
 it.
 A member identifier `0xFFFFFFFF` names no object; the profile of a revolved
 protrusion lists one.
-The identifier `0xFFFFFFFD` is read as an empty entry too, because its
-cluster bits name no cluster of the document. The decoder charges
-`sketch.empty-member-assumed`.
+The identifier `0xFFFFFFFD` is the entry of a construction curve, which the
+second member table names. Without a paired curve in that table, the decoder
+reads the entry as empty and charges `sketch.empty-member-assumed`.
 An identifier with the same cluster number as the first held item, that the
 cluster does not hold, and whose serial is in the free list of the space map
 (§3.1) names an object that the document deleted. The
@@ -595,7 +595,8 @@ more than `n`, or the entries do not fit in the object. The entries of the two
 tables pair by index up to the first entry of the second table that repeats a
 different entry of the first one. When both entries of a pair name a curve, the two
 curves have the same ends, and the decoder states the curve of the first
-table.
+table. A relation or a dimension can name such a curve by either identifier when
+the two curve objects are equal.
 
 An entry of the first table can name no profile item: its object is deleted
 or absent, or the identifier now belongs to an object of another kind. A
@@ -611,8 +612,13 @@ line and each of its ends meets one curve end that meets no other curve end. It
 does not state a line that has the same two ends as a line of the profile. A
 paired curve of `0xFFFFFFFF` that is not stated counts as another member in
 `sketch.relations-unread`.
-A paired curve of the identifier `0xFFFFFFFD` is not a boundary curve of the
-profile. It is not stated.
+A paired curve of the identifier `0xFFFFFFFD` is construction geometry. A
+change of a line or a circle to construction geometry replaces its entry in the
+first table with this identifier and keeps its entry in the second table. The
+decoder states the curve as a construction entity. It bounds no region of the
+profile. A curve that both tables name is stated as no construction geometry. A
+curve of a profile without a second table, and a curve that only the second
+table names at another entry, have no stated construction role.
 
 Several profiles can list the same curve object. A feature that takes its
 profile from a sketch of the navigator can have its own `CLSID_JProfile`
@@ -686,8 +692,8 @@ No weight field is known. Each readable spline is read as polynomial with
 `sketch.polynomial-assumed`.
 
 Members of other classes are relations (§5.5), dimensions (§5.6) and other
-profile items. No field of a curve object is known to mark construction
-geometry, so the decoder does not state that role (DR-NEW-A).
+profile items. The member tables state which curves are construction geometry
+(§5.1).
 
 ### 5.3 Feature profile
 
@@ -918,14 +924,72 @@ The point index selects a point of the operand curve:
 The stored start and end of an arc are the points at its start and end angles
 (§5.2). A clockwise arc states these ends in exchanged order.
 
-The decoder states a relation when each operand is a stated curve of the same
-profile. It compares the relation with the stored curves. A relation that
-the curves do not meet within 1e-6 mm is not stated and charges
-`sketch.relation-disagrees`. A tangency with a spline is not compared. That
-relation, a relation with an operand outside the profile, and a relation of
-another class count in `sketch.relations-unread`. A point of a curve that a
-relation or a dimension uses is a point entity with the start, end or centre
-role. The remaining fields of a relation object are not read.
+A `CLSID_JFix2d` object holds one operand in place:
+
+| Offset | Field |
+| ---: | --- |
+| 8 | `u32` identifier of the fixed operand |
+| 12 | `u32` point index of the fixed point, or `0xFFFFFFFF` |
+
+The value `0xFFFFFFFF` fixes the complete curve.
+
+A `CLSID_JOffsetCns2d` object states one distance for pairs of curves:
+
+| Offset | Field |
+| ---: | --- |
+| 8 | `u32` pair count |
+| 12 | `f64` offset distance |
+
+The pairs start at offset 40. A 12-byte pair has these fields:
+
+| Pair offset | Field |
+| ---: | --- |
+| 0 | `u32` identifier of the source curve |
+| 4 | `u32` identifier of the result curve |
+
+The distance has no sign. The decoder takes the side from the stored curves: the
+sign is positive when the first result is on the left of its source, where an arc
+runs counterclockwise. All pairs must have that side. When the one source is a
+model line and the distance is zero, the result is on the line of its
+projection, and the decoder states the two lines as collinear.
+
+An operand of class `CLSID_JMTopologyProxy` is a curve of the model. The proxy
+stores the projection of that curve into the sketch plane. A 16-byte class
+identifier selects the kind of the projection, and two bytes follow it. Then come
+the fields that the curve object of that kind has from offset 10 (§5.2), in the
+profile frame:
+
+| Class identifier | Projection |
+| --- | --- |
+| `{2D4E13C0-D3D1-11CD-8AEA-08003601B44A}` | line |
+| `{902AD280-D3E1-11CD-8AEA-08003601B44A}` | circle |
+| `{9D650A00-D3E1-11CD-8AEA-08003601B44A}` | arc |
+
+The decoder uses a proxy whose bytes hold one identifier with the last eight
+bytes of these identifiers. It compares the relation with the projection. The
+operand is a native pick whose name is the proxy identifier, and the point index
+for a point. The proxy does not state which edge it selects, so the pick has no
+geometry and the decoder charges `sketch.model-operand-unresolved`.
+
+The decoder states a relation when one operand is a stated curve of the profile
+and the others are stated curves or model curves. The point of a midpoint
+relation and the curves of an offset must be sketch entities. The decoder compares
+the relation with the stored curves. A relation that the curves do not meet
+within 1e-6 mm is not stated and charges `sketch.relation-disagrees`. A tangency
+with a spline is not compared.
+
+A profile can list a relation whose curves are in another profile. The decoder
+states that relation in the first stated sketch, by profile identifier, that
+holds its operands. `sketch.relations-unread` counts the members that are not
+stated by reason: the curves are not in one sketch, the relation names model
+geometry in another form, the value is the size of a hole position (§5.6), or
+the member is another item. A point of a curve that a relation or a dimension
+uses is a point entity with the start, end or centre role. The remaining fields
+of a relation object are not read.
+
+A combined sketch (§5.3) holds the relations of all its profiles. The relations
+along the local axes of a profile whose axes are turned from those of the first
+profile are not stated, with `sketch.combined-relation-not-transferred`.
 
 ### 5.6 Profile dimensions
 
@@ -934,9 +998,18 @@ these fields after its frame:
 
 | Offset | Field |
 | ---: | --- |
-| 8 | `u8` dimension kind: `1` linear, `2` radius, `4` diameter |
+| 8 | `u8` dimension kind |
 | 11 | `u8` direction flags; bit `0x04` selects the local y axis |
+| 15 | `u8` state flags; bit `0x01` is set on a driving dimension |
 | 17 | `u8` measure flags; bit `0x01` selects a distance along a local axis |
+
+| Kind | Dimension | Value |
+| ---: | --- | --- |
+| 1 | linear | distance in metres |
+| 2 | radius | radius in metres |
+| 3 | angle | angle in radians |
+| 4 | diameter | radius in metres |
+| 5 | diameter | diameter in metres |
 
 A `u32` operand count, `1` or `2`, precedes the operand list. The operands
 follow the count without a gap. The offset of the count and the operand size
@@ -944,6 +1017,8 @@ differ between releases:
 
 | Count offset | Operand bytes |
 | ---: | ---: |
+| 144 | 38 |
+| 140 | 38 |
 | 124 | 38 |
 | 120 | 38 |
 | 112 | 38 |
@@ -951,7 +1026,7 @@ differ between releases:
 | 88 | 22 |
 
 The decoder uses the row whose count is `1` or `2` and whose operands all name
-stated curves of the profile. If two rows meet this condition, the dimension
+curves or model geometry. If two rows meet this condition, the dimension
 is unread. A 38-byte operand has these fields:
 
 | Operand offset | Field |
@@ -969,8 +1044,9 @@ These fields follow the last operand:
 | 8 | `u32` identifier of the reference line, or `0` |
 | 16 | `f64` value |
 
-The value of a dimension of kind `2` or `4` is the radius in metres of its
-one operand, a circle or an arc. A linear dimension with one operand measures
+A dimension of kind `2`, `4` or `5` has one operand, a circle or an arc. A
+dimension of kind `4` can also name a hole position. Its value is then a size
+of the hole, which the sketch does not state. A linear dimension with one operand measures
 from the start to the end of a line. A linear dimension with two operands
 measures between their points. Without a reference line, the measured quantity
 is:
@@ -985,12 +1061,23 @@ With a reference line, the value is the distance from that line to a point.
 The decoder reads this form when the reference line is one of the two operands,
 and measures to the point of the other operand.
 
-The decoder compares the value with the stored curves as in §5.5. No field
-that states a driven dimension is known (DR-NEW-B). Each stated dimension is
-read as driving with a literal value, and the decoder charges
-`sketch.dimension-driving-assumed`. Dimensions of other kinds, dimensions of
-hole positions and dimensions with an operand outside the profile count in
-`sketch.relations-unread`.
+A dimension of kind `3` with one line and no reference line is an angle between
+that line and a local axis. Bit `0x04` at offset 11 selects the y axis;
+otherwise the axis is the x axis. The value is the angle from the axis to the
+line, in either sense, with the line in either direction. The decoder states the
+sense and the direction when only one combination has the value. Otherwise it
+leaves the sector unstated.
+
+Bit `0x01` at offset 15 is set on a driving dimension and clear on a driven one.
+A driving dimension fixes its value. The geometry determines the value of a
+driven dimension. The decoder states a driving dimension with a literal value and
+a driven dimension with a driven parameter that has no name. The other bits of
+this byte are not read.
+
+The decoder compares the value with the stored curves as in §5.5. A dimension
+between two concentric curves without a reference line can measure the gap
+between them. That form, dimensions of other kinds and dimensions of the size of
+a hole position count in `sketch.relations-unread` (DR-NEW-A).
 
 ## 6. Feature extents
 

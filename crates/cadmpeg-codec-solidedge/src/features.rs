@@ -1636,7 +1636,7 @@ pub(crate) fn project<'a>(
     );
     ir.design.containers.push(container);
     ir.design.features.extend(features);
-    crate::sketches::project(ctx, &cluster, &types, &listed, ir, losses)?;
+    crate::sketches::project(ctx, definition, &cluster, &types, &listed, ir, losses)?;
     part_copy::project(ctx, snapshot, &cluster, &types, &listed, ir, losses)?;
     crate::extents::project(&cluster, &types, &listed, &stored.keys, ir, losses);
     crate::sweeps::project(&cluster, &types, &listed, ir, losses);

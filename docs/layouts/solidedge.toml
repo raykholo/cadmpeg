@@ -7937,9 +7937,96 @@ source = "spec"
 anchor = "| 24 | `u32` point index on the second aligned operand |"
 
 [[record]]
-name = "sketch_dimension"
+name = "sketch_fixed"
 kind = "byte"
 parsed_by = "crates/cadmpeg-codec-solidedge/src/sketches/relations.rs"
+section = "5.5"
+anchor = "A `CLSID_JFix2d` object holds one operand in place:"
+size = 16
+
+[[record.gap]]
+offset = 0
+size = 8
+note = "Not read."
+
+[[record.field]]
+name = "operand"
+offset = 8
+type = "u32"
+source = "spec"
+anchor = "| 8 | `u32` identifier of the fixed operand |"
+
+[[record.field]]
+name = "point_index"
+offset = 12
+type = "u32"
+source = "spec"
+anchor = "| 12 | `u32` point index of the fixed point, or `0xFFFFFFFF` |"
+
+[[record]]
+name = "sketch_offset"
+note = "The pairs of `sketch_offset_pair` follow."
+kind = "byte"
+parsed_by = "crates/cadmpeg-codec-solidedge/src/sketches/relations.rs"
+section = "5.5"
+anchor = "A `CLSID_JOffsetCns2d` object states one distance for pairs of curves:"
+size = 40
+
+[[record.gap]]
+offset = 0
+size = 8
+note = "Not read."
+
+[[record.field]]
+name = "count"
+offset = 8
+type = "u32"
+source = "spec"
+anchor = "| 8 | `u32` pair count |"
+
+[[record.field]]
+name = "distance"
+offset = 12
+type = "f64"
+source = "spec"
+anchor = "| 12 | `f64` offset distance |"
+
+[[record.gap]]
+offset = 20
+size = 20
+note = "Not read."
+
+[[record]]
+name = "sketch_offset_pair"
+kind = "byte"
+parsed_by = "crates/cadmpeg-codec-solidedge/src/sketches/relations.rs"
+section = "5.5"
+anchor = "A 12-byte pair has these fields:"
+size = 12
+
+[[record.field]]
+name = "source"
+offset = 0
+type = "u32"
+source = "spec"
+anchor = "| 0 | `u32` identifier of the source curve |"
+
+[[record.field]]
+name = "result"
+offset = 4
+type = "u32"
+source = "spec"
+anchor = "| 4 | `u32` identifier of the result curve |"
+
+[[record.gap]]
+offset = 8
+size = 4
+note = "Not read."
+
+[[record]]
+name = "sketch_dimension"
+kind = "byte"
+parsed_by = "crates/cadmpeg-codec-solidedge/src/sketches/relations/dimension.rs"
 section = "5.6"
 anchor = "A profile member of class `CLSID_JDim` is a dimension of the sketch."
 size = 18
@@ -7954,7 +8041,7 @@ name = "kind"
 offset = 8
 type = "u8"
 source = "spec"
-anchor = "| 8 | `u8` dimension kind: `1` linear, `2` radius, `4` diameter |"
+anchor = "| 8 | `u8` dimension kind |"
 
 [[record.gap]]
 offset = 9
@@ -7970,7 +8057,19 @@ anchor = "| 11 | `u8` direction flags; bit `0x04` selects the local y axis |"
 
 [[record.gap]]
 offset = 12
-size = 5
+size = 3
+note = "Not read."
+
+[[record.field]]
+name = "state"
+offset = 15
+type = "u8"
+source = "spec"
+anchor = "| 15 | `u8` state flags; bit `0x01` is set on a driving dimension |"
+
+[[record.gap]]
+offset = 16
+size = 1
 note = "Not read."
 
 [[record.field]]
@@ -7981,9 +8080,49 @@ source = "spec"
 anchor = "| 17 | `u8` measure flags; bit `0x01` selects a distance along a local axis |"
 
 [[record]]
+name = "sketch_dimension_operands_140"
+kind = "byte"
+parsed_by = "crates/cadmpeg-codec-solidedge/src/sketches/relations/dimension.rs"
+section = "5.6"
+anchor = "A `u32` operand count, `1` or `2`, precedes the operand list."
+size = 144
+
+[[record.gap]]
+offset = 0
+size = 140
+note = "Not read."
+
+[[record.field]]
+name = "count"
+offset = 140
+type = "u32"
+source = "spec"
+anchor = "| 140 | 38 |"
+
+[[record]]
+name = "sketch_dimension_operands_144"
+kind = "byte"
+parsed_by = "crates/cadmpeg-codec-solidedge/src/sketches/relations/dimension.rs"
+section = "5.6"
+anchor = "A `u32` operand count, `1` or `2`, precedes the operand list."
+size = 148
+
+[[record.gap]]
+offset = 0
+size = 144
+note = "Not read."
+
+[[record.field]]
+name = "count"
+offset = 144
+type = "u32"
+source = "spec"
+anchor = "| 144 | 38 |"
+
+[[record]]
 name = "sketch_dimension_operands_124"
 kind = "byte"
-parsed_by = "crates/cadmpeg-codec-solidedge/src/sketches/relations.rs"
+parsed_by = "crates/cadmpeg-codec-solidedge/src/sketches/relations/dimension.rs"
 section = "5.6"
 anchor = "A `u32` operand count, `1` or `2`, precedes the operand list."
 size = 128
@@ -8003,7 +8142,7 @@ anchor = "| 124 | 38 |"
 [[record]]
 name = "sketch_dimension_operands_120"
 kind = "byte"
-parsed_by = "crates/cadmpeg-codec-solidedge/src/sketches/relations.rs"
+parsed_by = "crates/cadmpeg-codec-solidedge/src/sketches/relations/dimension.rs"
 section = "5.6"
 anchor = "A `u32` operand count, `1` or `2`, precedes the operand list."
 size = 124
@@ -8023,7 +8162,7 @@ anchor = "| 120 | 38 |"
 [[record]]
 name = "sketch_dimension_operands_112"
 kind = "byte"
-parsed_by = "crates/cadmpeg-codec-solidedge/src/sketches/relations.rs"
+parsed_by = "crates/cadmpeg-codec-solidedge/src/sketches/relations/dimension.rs"
 section = "5.6"
 anchor = "A `u32` operand count, `1` or `2`, precedes the operand list."
 size = 116
@@ -8043,7 +8182,7 @@ anchor = "| 112 | 38 |"
 [[record]]
 name = "sketch_dimension_operands_92"
 kind = "byte"
-parsed_by = "crates/cadmpeg-codec-solidedge/src/sketches/relations.rs"
+parsed_by = "crates/cadmpeg-codec-solidedge/src/sketches/relations/dimension.rs"
 section = "5.6"
 anchor = "A `u32` operand count, `1` or `2`, precedes the operand list."
 size = 96
@@ -8063,7 +8202,7 @@ anchor = "| 92 | 30 |"
 [[record]]
 name = "sketch_dimension_operands_88"
 kind = "byte"
-parsed_by = "crates/cadmpeg-codec-solidedge/src/sketches/relations.rs"
+parsed_by = "crates/cadmpeg-codec-solidedge/src/sketches/relations/dimension.rs"
 section = "5.6"
 anchor = "A `u32` operand count, `1` or `2`, precedes the operand list."
 size = 92
@@ -8083,7 +8222,7 @@ anchor = "| 88 | 22 |"
 [[record]]
 name = "sketch_dimension_operand"
 kind = "byte"
-parsed_by = "crates/cadmpeg-codec-solidedge/src/sketches/relations.rs"
+parsed_by = "crates/cadmpeg-codec-solidedge/src/sketches/relations/dimension.rs"
 section = "5.6"
 anchor = "A 38-byte operand has these fields:"
 size = 38
@@ -8116,7 +8255,7 @@ note = "Not read."
 name = "sketch_dimension_operand_older_325"
 note = "The operand that follows the count at offset 92."
 kind = "byte"
-parsed_by = "crates/cadmpeg-codec-solidedge/src/sketches/relations.rs"
+parsed_by = "crates/cadmpeg-codec-solidedge/src/sketches/relations/dimension.rs"
 section = "5.6"
 anchor = "The identifier has the same position in the shorter operands."
 size = 30
@@ -8137,7 +8276,7 @@ note = "Not read."
 name = "sketch_dimension_operand_older_289"
 note = "The operand that follows the count at offset 88."
 kind = "byte"
-parsed_by = "crates/cadmpeg-codec-solidedge/src/sketches/relations.rs"
+parsed_by = "crates/cadmpeg-codec-solidedge/src/sketches/relations/dimension.rs"
 section = "5.6"
 anchor = "The identifier has the same position in the shorter operands."
 size = 22
@@ -8158,7 +8297,7 @@ note = "Not read."
 name = "sketch_dimension_end"
 note = "Offsets are relative to the end of the operand list."
 kind = "byte"
-parsed_by = "crates/cadmpeg-codec-solidedge/src/sketches/relations.rs"
+parsed_by = "crates/cadmpeg-codec-solidedge/src/sketches/relations/dimension.rs"
 section = "5.6"
 anchor = "These fields follow the last operand:"
 size = 24

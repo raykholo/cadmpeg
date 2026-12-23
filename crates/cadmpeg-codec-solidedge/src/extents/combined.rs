@@ -6,19 +6,22 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use cadmpeg_ir::design::construction::FrameValue;
 use cadmpeg_ir::design::dimension::Dimension;
-use cadmpeg_ir::design::ids::{FeatureId, SketchEntityId, SketchId};
+use cadmpeg_ir::design::ids::{FeatureId, ParameterId, SketchEntityId, SketchId};
 use cadmpeg_ir::design::names::CodecName;
 use cadmpeg_ir::design::ops::sketch::{
-    EntityDefinition, Planar, PlanarCurve, Sketch, SketchEntity,
+    AngleOperands, DistanceAxis, EntityDefinition, Operand, Planar, PlanarCurve, Sketch,
+    SketchEntity, SketchRelation,
 };
 use cadmpeg_ir::design::options::{NativeOption, NativeOptions};
 use cadmpeg_ir::design::regions::Arrangement;
 use cadmpeg_ir::document::CadIr;
 use cadmpeg_ir::math::{Point2, Vector3};
+use cadmpeg_ir::report::loss::LossNote;
 use cadmpeg_ir::scalar::{Angle, PositiveLength};
 use cadmpeg_ir::units::FinitePoint2;
 
 use super::{model_point, sketch_frame};
+use crate::loss::SolidEdgeLossCode;
 
 /// The native option that lists the profile objects of a combined sketch.
 const PROFILES_KEY: &str = "combined-profiles";
@@ -36,6 +39,8 @@ pub(super) struct Combined {
     others: BTreeSet<SketchId>,
     /// The curves of all profiles in the frame of the first.
     entities: BTreeMap<SketchEntityId, SketchEntity<Planar>>,
+    /// The sketches whose local axes differ from those of the first.
+    turned: BTreeSet<SketchId>,
     native_options: NativeOptions,
 }
 
@@ -72,10 +77,19 @@ pub(super) fn read(
     let base = sketch_frame(ir, sketch)?;
     let mut entities = Vec::new();
     let mut profile_of = BTreeMap::new();
+    let mut turned = BTreeSet::new();
     for (index, id) in sketches.iter().enumerate() {
         let frame = sketch_frame(ir, id)?;
         if !same_plane(&base, &frame) {
             return None;
+        }
+        if Vector3::from(base.x_axis)
+            .dot(Vector3::from(frame.y_axis))
+            .abs()
+            > EPS_PARALLEL_SINE
+            || Vector3::from(base.x_axis).dot(Vector3::from(frame.x_axis)) < 0.0
+        {
+            turned.insert(id.clone());
         }
         for entity in ir
             .design
@@ -86,10 +100,15 @@ pub(super) fn read(
             let EntityDefinition::Free(curve) = &entity.definition else {
                 return None;
             };
+            // A construction curve decides no region, so its kind does not
+            // matter where it keeps its coordinates.
+            let moved = in_frame(curve, &frame, &base).or_else(|| {
+                (entity.construction == Some(true) && frame == base).then(|| curve.clone())
+            })?;
             profile_of.insert(entity.id.clone(), index);
             entities.push(SketchEntity {
                 sketch: sketch.clone(),
-                definition: EntityDefinition::Free(in_frame(curve, &frame, &base)?),
+                definition: EntityDefinition::Free(moved),
                 ..entity.clone()
             });
         }
@@ -104,16 +123,45 @@ pub(super) fn read(
             .into_iter()
             .map(|entity| (entity.id.clone(), entity))
             .collect(),
+        turned,
         native_options: native_options(profiles, &records)?,
     })
 }
 
 impl Combined {
-    /// Replace the sketches of the profiles with the combined sketch.
-    pub(super) fn state(mut self, ir: &mut CadIr) {
+    /// Replace the sketches of the profiles with the combined sketch. A relation
+    /// along the axes of a turned profile has no form in the first frame.
+    pub(super) fn state(mut self, ir: &mut CadIr, losses: &mut Vec<LossNote>) {
         for entity in &mut ir.design.sketch_entities {
             if let Some(moved) = self.entities.remove(&entity.id) {
                 *entity = moved;
+            }
+        }
+        let before = ir.design.sketch_constraints.len();
+        let mut dropped = BTreeSet::new();
+        ir.design.sketch_constraints.retain(|constraint| {
+            let keep =
+                !self.turned.contains(&constraint.sketch) || !follows_axes(&constraint.relation);
+            if !keep {
+                dropped.extend(bound_parameter(&constraint.relation).cloned());
+            }
+            keep
+        });
+        ir.design
+            .parameters
+            .retain(|parameter| !dropped.contains(&parameter.id));
+        let count = before - ir.design.sketch_constraints.len();
+        if count > 0 {
+            losses.push(
+                SolidEdgeLossCode::SketchCombinedRelationNotTransferred.note(format!(
+                    "{count} relation(s) follow the axes of a profile that is turned in its \
+                     combined sketch; the sketch does not state them"
+                )),
+            );
+        }
+        for constraint in &mut ir.design.sketch_constraints {
+            if self.others.contains(&constraint.sketch) {
+                constraint.sketch = self.sketch.clone();
             }
         }
         ir.design
@@ -127,6 +175,39 @@ impl Combined {
         {
             sketch.native_options = self.native_options;
         }
+    }
+}
+
+/// Whether a relation depends on the direction of the sketch axes.
+fn follows_axes(relation: &SketchRelation<Planar>) -> bool {
+    match relation {
+        SketchRelation::Horizontal { .. } | SketchRelation::Vertical { .. } => true,
+        SketchRelation::Distance { along, .. } => matches!(
+            along,
+            Some(DistanceAxis::Horizontal | DistanceAxis::Vertical)
+        ),
+        SketchRelation::Angle {
+            between: AngleOperands::Between(operands),
+            ..
+        } => operands
+            .iter()
+            .any(|operand| matches!(operand, Operand::Frame(_))),
+        _ => false,
+    }
+}
+
+/// The parameter that a dimension along the axes binds.
+fn bound_parameter(relation: &SketchRelation<Planar>) -> Option<&ParameterId> {
+    match relation {
+        SketchRelation::Distance {
+            value: Dimension::Parameter(id),
+            ..
+        }
+        | SketchRelation::Angle {
+            value: Dimension::Parameter(id),
+            ..
+        } => Some(id),
+        _ => None,
     }
 }
 
@@ -294,10 +375,11 @@ fn loops(
     let mut curves = entities
         .iter()
         .filter(|entity| {
-            !matches!(
-                entity.definition,
-                EntityDefinition::Free(PlanarCurve::Point(_))
-            )
+            entity.construction != Some(true)
+                && !matches!(
+                    entity.definition,
+                    EntityDefinition::Free(PlanarCurve::Point(_))
+                )
         })
         .cloned()
         .collect::<Vec<_>>();

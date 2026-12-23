@@ -7,7 +7,10 @@ use std::collections::{BTreeMap, BTreeSet};
 use cadmpeg_core::decode::View;
 use cadmpeg_ir::design::ops::sketch::PlanarCurve;
 
-use super::{ARC_CLASS, ASSUMED_EMPTY_MEMBER, CIRCLE_CLASS, LINE_CLASS, SPLINE_CLASS, WORD};
+use super::{
+    curve_direction, member, Member, ARC_CLASS, CIRCLE_CLASS, CONSTRUCTION_MEMBER,
+    ELLIPTICAL_ARC_CLASS, LINE_CLASS, SPLINE_CLASS, WORD,
+};
 use crate::extents::DIMENSION_CLASS;
 use crate::layout::{profile_2d, profile_2d_current_members as current};
 use crate::psm::{Cluster, Object, TypeTable};
@@ -42,15 +45,39 @@ fn table(list: &Object<'_>, first: usize) -> Option<Vec<u32>> {
     Some(ids)
 }
 
-/// The curve identifiers of the second table at the entries of `first` that
-/// name no profile item, by entry index. The tables pair by index up to the
-/// first entry of the second one that repeats another entry of the first.
-pub(super) fn replacements(
+/// What the second table states about the entries of the first one, by entry
+/// index. The tables pair by index up to the first entry of the second one that
+/// repeats another entry of the first.
+#[derive(Default)]
+pub(super) struct Pairs {
+    /// The curves at the entries that name no profile item.
+    pub(super) replaced: BTreeMap<usize, u32>,
+    /// The construction curves: those at the entries [`CONSTRUCTION_MEMBER`].
+    pub(super) construction: BTreeMap<usize, u32>,
+    /// The entries that are equal in both tables.
+    pub(super) kept: BTreeSet<usize>,
+    /// The stated identifier of a curve by the identifier that the second table
+    /// gives to an equal curve.
+    pub(super) aliases: BTreeMap<u32, u32>,
+}
+
+/// Whether two curve objects state one curve in one direction.
+fn same_curve(cluster: &Cluster<'_>, types: &TypeTable, a: u32, b: u32) -> bool {
+    match (member(cluster, types, a), member(cluster, types, b)) {
+        (Member::Curve(first), Member::Curve(second)) => {
+            first == second
+                && curve_direction(cluster, types, a) == curve_direction(cluster, types, b)
+        }
+        _ => false,
+    }
+}
+
+pub(super) fn pairs(
     cluster: &Cluster<'_>,
     types: &TypeTable,
     list: &Object<'_>,
     first: &[u32],
-) -> BTreeMap<usize, u32> {
+) -> Pairs {
     let class_of = |id: u32| {
         cluster
             .object(id)
@@ -58,9 +85,10 @@ pub(super) fn replacements(
     };
     let second = table(list, first.len()).unwrap_or_default();
     let listed: BTreeSet<u32> = first.iter().copied().collect();
-    let mut found = BTreeMap::new();
+    let mut found = Pairs::default();
     for (index, (&old, &new)) in first.iter().zip(&second).enumerate() {
         if old == new {
+            found.kept.insert(index);
             continue;
         }
         if listed.contains(&new) {
@@ -68,12 +96,19 @@ pub(super) fn replacements(
         }
         let names_item = class_of(old)
             .is_some_and(|class| class == DIMENSION_CLASS || class.ends_with(PROFILE_ITEM_SUFFIX));
+        let class = class_of(new);
         let names_curve = matches!(
-            class_of(new),
+            class,
             Some(LINE_CLASS | CIRCLE_CLASS | ARC_CLASS | SPLINE_CLASS)
         );
-        if old != ASSUMED_EMPTY_MEMBER && !names_item && names_curve {
-            found.insert(index, new);
+        if old == CONSTRUCTION_MEMBER {
+            if names_curve || class == Some(ELLIPTICAL_ARC_CLASS) {
+                found.construction.insert(index, new);
+            }
+        } else if !names_item && names_curve {
+            found.replaced.insert(index, new);
+        } else if names_curve && same_curve(cluster, types, old, new) {
+            found.aliases.insert(new, old);
         }
     }
     found

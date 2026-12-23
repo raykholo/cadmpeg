@@ -2614,6 +2614,44 @@ pub(crate) mod sketch_point_alignment {
     pub(crate) const SECOND_INDEX: usize = 24;
 }
 
+/// Byte offsets for the `sketch_fixed` record.
+///
+/// Spec §5.5. Record length 16 B.
+pub(crate) mod sketch_fixed {
+    /// Offset of `operand` (`u32`, little-endian). Spec §5.5.
+    pub(crate) const OPERAND: usize = 8;
+    /// Offset of `point_index` (`u32`, little-endian). Spec §5.5.
+    pub(crate) const POINT_INDEX: usize = 12;
+}
+
+/// Byte offsets for the `sketch_offset` record.
+///
+/// Spec §5.5. Record length 40 B.
+///
+/// ```text
+/// The pairs of `sketch_offset_pair` follow.
+/// ```
+pub(crate) mod sketch_offset {
+    /// Record length in bytes. Spec §5.5.
+    pub(crate) const LEN: usize = 40;
+    /// Offset of `count` (`u32`, little-endian). Spec §5.5.
+    pub(crate) const COUNT: usize = 8;
+    /// Offset of `distance` (`f64`, little-endian). Spec §5.5.
+    pub(crate) const DISTANCE: usize = 12;
+}
+
+/// Byte offsets for the `sketch_offset_pair` record.
+///
+/// Spec §5.5. Record length 12 B.
+pub(crate) mod sketch_offset_pair {
+    /// Record length in bytes. Spec §5.5.
+    pub(crate) const LEN: usize = 12;
+    /// Offset of `source` (`u32`, little-endian). Spec §5.5.
+    pub(crate) const SOURCE: usize = 0;
+    /// Offset of `result` (`u32`, little-endian). Spec §5.5.
+    pub(crate) const RESULT: usize = 4;
+}
+
 /// Byte offsets for the `sketch_dimension` record.
 ///
 /// Spec §5.6. Record length 18 B.
@@ -2622,8 +2660,26 @@ pub(crate) mod sketch_dimension {
     pub(crate) const KIND: usize = 8;
     /// Offset of `direction` (`u8`). Spec §5.6.
     pub(crate) const DIRECTION: usize = 11;
+    /// Offset of `state` (`u8`). Spec §5.6.
+    pub(crate) const STATE: usize = 15;
     /// Offset of `measure` (`u8`). Spec §5.6.
     pub(crate) const MEASURE: usize = 17;
+}
+
+/// Byte offsets for the `sketch_dimension_operands_140` record.
+///
+/// Spec §5.6. Record length 144 B.
+pub(crate) mod sketch_dimension_operands_140 {
+    /// Offset of `count` (`u32`, little-endian). Spec §5.6.
+    pub(crate) const COUNT: usize = 140;
+}
+
+/// Byte offsets for the `sketch_dimension_operands_144` record.
+///
+/// Spec §5.6. Record length 148 B.
+pub(crate) mod sketch_dimension_operands_144 {
+    /// Offset of `count` (`u32`, little-endian). Spec §5.6.
+    pub(crate) const COUNT: usize = 144;
 }
 
 /// Byte offsets for the `sketch_dimension_operands_124` record.

@@ -6,14 +6,18 @@ use std::io::Cursor;
 
 use cadmpeg_ir::codec::{Codec, DecodeOptions, DecodeResult};
 use cadmpeg_ir::design::dimension::Dimension;
+use cadmpeg_ir::design::names::NativeNameValue;
 use cadmpeg_ir::design::ops::sketch::{
-    DefiningRole, DistanceAxis, EntityDefinition, Operand, Planar, PlanarCurve, RadialMeasure,
-    SketchRelation,
+    AngleOperands, AngleSector, DefiningRole, DistanceAxis, EntityDefinition, Operand, Planar,
+    PlanarCurve, RadialMeasure, SketchRelation,
 };
+use cadmpeg_ir::design::parameter::{ParameterDefinition, ParameterValue};
+use cadmpeg_ir::design::selection::{Picks, PrincipalEntity};
+use cadmpeg_ir::design::units::{Quantity, ValueKind};
 use cadmpeg_ir::validate::validate_neutral;
 
 use crate::test_support::{
-    profile_group, sketch_document_with_classes, Member2d, ProfileFrame, SKETCH_CLASSES,
+    profile_group, sketch_document_with_classes, Member2d, Object, ProfileFrame, SKETCH_CLASSES,
 };
 use crate::SolidEdgeCodec;
 
@@ -28,7 +32,7 @@ const XY: ProfileFrame = ProfileFrame {
 };
 const UNREAD: &str = "sketch.relations-unread";
 const DISAGREES: &str = "sketch.relation-disagrees";
-const DRIVING: &str = "sketch.dimension-driving-assumed";
+const MODEL: &str = "sketch.model-operand-unresolved";
 const DIMENSION: &str = "CLSID_JDim";
 
 /// A 40 mm by 20 mm rectangle from the origin, counterclockwise: the lines
@@ -68,6 +72,8 @@ struct Dim {
     kind: u8,
     /// The bytes at offsets 11 and 17.
     flags: [u8; 2],
+    /// The byte at offset 15.
+    state: u8,
     /// The offset of the operand count and the bytes of one operand.
     list: (usize, usize),
     /// The operands with their point index.
@@ -81,6 +87,7 @@ impl Dim {
         Self {
             kind: 1,
             flags,
+            state: 0x81,
             list: (112, 38),
             operands: operands.to_vec(),
             reference: 0,
@@ -94,6 +101,7 @@ impl Dim {
         let mut bytes = vec![0_u8; end + 200];
         bytes[8] = self.kind;
         bytes[11] = self.flags[0];
+        bytes[15] = self.state;
         bytes[17] = self.flags[1];
         let mut put = |at: usize, word: u32| bytes[at..at + 4].copy_from_slice(&word.to_le_bytes());
         put(count_at, u32::try_from(self.operands.len()).unwrap());
@@ -111,6 +119,16 @@ impl Dim {
 /// The document of a profile with `curves` and then `items`, each with its
 /// class and its bytes after the frame.
 fn decode(curves: &[Member2d], items: &[(&'static str, Vec<u8>)]) -> DecodeResult {
+    decode_beside(curves, items, &[])
+}
+
+/// The same document with the objects `beside`, which the profile does not
+/// list. Their identifiers follow those of `items`.
+fn decode_beside(
+    curves: &[Member2d],
+    items: &[(&'static str, Vec<u8>)],
+    beside: &[(&'static str, Vec<u8>)],
+) -> DecodeResult {
     let mut members = curves.to_vec();
     members.extend(items.iter().map(|_| Member2d::Constraint));
     let mut group = profile_group(SET, &XY, 1, FIRST, &members);
@@ -122,6 +140,15 @@ fn decode(curves: &[Member2d], items: &[(&'static str, Vec<u8>)]) -> DecodeResul
         let object = group.iter_mut().find(|object| object.id == id).unwrap();
         object.form = u16::try_from(classes.len()).unwrap();
         object.body.clone_from(body);
+        classes.push(class);
+    }
+    for (index, (class, body)) in beside.iter().enumerate() {
+        group.push(Object {
+            id: FIRST + u32::try_from(members.len() + index).unwrap(),
+            form: u16::try_from(classes.len()).unwrap(),
+            flags: 0,
+            body: body.clone(),
+        });
         classes.push(class);
     }
     let bytes =
@@ -420,7 +447,6 @@ fn a_relation_that_the_curves_do_not_meet_is_not_stated() {
         assert_eq!(result.ir().design.sketch_entities.len(), 4);
         assert!(losses(&result, DISAGREES)[0].starts_with("1 "), "{class}");
         assert!(losses(&result, UNREAD).is_empty());
-        assert!(losses(&result, DRIVING).is_empty());
     }
 }
 
@@ -469,7 +495,7 @@ fn the_flags_of_a_linear_dimension_select_its_axis() {
         ([0x08, 0x41], 0.03, DistanceAxis::Horizontal),
         ([0x0c, 0x01], 0.04, DistanceAxis::Vertical),
     ] {
-        for list in [(112, 38), (120, 38), (124, 38)] {
+        for list in [(112, 38), (120, 38), (124, 38), (140, 38), (144, 38)] {
             let dim = Dim {
                 list,
                 ..Dim::linear(flags, [(200, 0), (200, 1)], value)
@@ -553,29 +579,407 @@ fn a_radius_and_a_diameter_dimension_store_the_radius() {
 #[test]
 fn a_dimension_of_another_kind_is_unread() {
     let dim = Dim {
-        kind: 3,
+        kind: 9,
         operands: vec![(200, 0)],
         ..Dim::linear([0, 0], [(0, 0); 2], FRAC_PI_2)
     };
     let result = decode(&RECTANGLE, &[(DIMENSION, dim.body())]);
     assert!(stated(&result).is_empty());
     assert_eq!(losses(&result, UNREAD).len(), 1);
-    assert!(losses(&result, DRIVING).is_empty());
 }
 
 #[test]
-fn stated_dimensions_charge_the_driving_assumption_once() {
-    let along_x = Dim::linear([0, 1], [(200, 0), (200, 1)], 0.04);
-    let along_y = Dim::linear([4, 1], [(201, 0), (201, 1)], 0.02);
-    let result = decode(
-        &RECTANGLE,
-        &[
-            (DIMENSION, along_x.body()),
-            (DIMENSION, along_y.body()),
-            ("CLSID_JHoriz2d", item(38, &[(8, 200)])),
-        ],
+fn kind_5_stores_the_full_diameter() {
+    let curves = [Member2d::Circle([0.0, 0.0, 0.0125])];
+    let dim = Dim {
+        kind: 5,
+        operands: vec![(200, 0)],
+        ..Dim::linear([0, 0], [(0, 0); 2], 0.025)
+    };
+    let found = only(&curves, DIMENSION, dim.body());
+    let SketchRelation::Radial {
+        measure: RadialMeasure::Diameter,
+        value: Dimension::Literal(value),
+        ..
+    } = &found
+    else {
+        panic!("{found:?}");
+    };
+    assert!((value.get() - 25.0).abs() <= EPS_MM);
+}
+
+#[test]
+fn a_dimension_with_the_driving_bit_clear_binds_a_driven_parameter() {
+    let dim = Dim::linear([0, 1], [(200, 0), (200, 1)], 0.04);
+    for state in [0x01, 0x81] {
+        let result = decode(
+            &RECTANGLE,
+            &[(
+                DIMENSION,
+                Dim {
+                    state,
+                    ..dim.clone()
+                }
+                .body(),
+            )],
+        );
+        measured(&stated(&result)[0]);
+        assert!(result.ir().design.parameters.is_empty());
+    }
+    for state in [0x00, 0x80] {
+        let result = decode(
+            &RECTANGLE,
+            &[(
+                DIMENSION,
+                Dim {
+                    state,
+                    ..dim.clone()
+                }
+                .body(),
+            )],
+        );
+        let found = stated(&result);
+        let [SketchRelation::Distance {
+            value: Dimension::Parameter(id),
+            ..
+        }] = found.as_slice()
+        else {
+            panic!("{found:?}");
+        };
+        let [parameter] = result.ir().design.parameters.as_slice() else {
+            panic!("one parameter");
+        };
+        assert_eq!(&parameter.id, id);
+        assert_eq!(parameter.definition, ParameterDefinition::Driven);
+        assert_eq!(parameter.kind, Some(ValueKind::Quantity(Quantity::LENGTH)));
+        let Some(ParameterValue::Number(value)) = parameter.value else {
+            panic!("{:?}", parameter.value);
+        };
+        assert!((value.get() - 40.0).abs() <= EPS_MM);
+        let findings = validate_neutral(result.ir()).unwrap().findings;
+        assert!(
+            !format!("{findings:?}").contains("parameter"),
+            "{findings:?}"
+        );
+        assert_no_sketch_findings(&result);
+    }
+}
+
+/// The axis, the sector and the value in radians of an angle to line 200.
+fn angle(found: &SketchRelation<Planar>) -> (PrincipalEntity, Option<AngleSector>, f64) {
+    let SketchRelation::Angle {
+        between: AngleOperands::Between([Operand::Frame(axis), line]),
+        sector,
+        value: Dimension::Literal(value),
+    } = found
+    else {
+        panic!("{found:?}");
+    };
+    assert_eq!(key(line), "200");
+    (*axis, sector.clone(), value.get())
+}
+
+#[test]
+fn an_angle_runs_from_a_local_axis_to_the_line() {
+    // The line runs at 30 degrees to the local x axis.
+    let third = 3.0_f64.sqrt() / 2.0;
+    let curves = [Member2d::Line([0.0, 0.0, 0.02 * third, 0.01])];
+    let directed = |second_reversed, clockwise| {
+        Some(AngleSector::Directed {
+            second_reversed,
+            clockwise,
+        })
+    };
+    for (direction, value, axis, sector) in [
+        (
+            0x00,
+            PI / 6.0,
+            PrincipalEntity::XAxis,
+            directed(false, false),
+        ),
+        (
+            0x00,
+            7.0 * PI / 6.0,
+            PrincipalEntity::XAxis,
+            directed(true, false),
+        ),
+        (
+            0x00,
+            5.0 * PI / 6.0,
+            PrincipalEntity::XAxis,
+            directed(true, true),
+        ),
+        (
+            0x04,
+            PI / 3.0,
+            PrincipalEntity::YAxis,
+            directed(false, true),
+        ),
+    ] {
+        let dim = Dim {
+            kind: 3,
+            operands: vec![(200, 0)],
+            ..Dim::linear([direction, 0], [(0, 0); 2], value)
+        };
+        let (found_axis, found_sector, found) = angle(&only(&curves, DIMENSION, dim.body()));
+        assert_eq!(found_axis, axis);
+        assert_eq!(found_sector, sector);
+        assert!((found - value).abs() <= EPS_MM);
+    }
+    // At a right angle, two sectors have the value.
+    let dim = Dim {
+        kind: 3,
+        operands: vec![(200, 0)],
+        ..Dim::linear([0x04, 0], [(0, 0); 2], FRAC_PI_2)
+    };
+    assert_eq!(angle(&only(&RECTANGLE, DIMENSION, dim.body())).1, None);
+    let wrong = Dim { value: 1.0, ..dim };
+    let result = decode(&RECTANGLE, &[(DIMENSION, wrong.body())]);
+    assert!(stated(&result).is_empty());
+    assert_eq!(losses(&result, DISAGREES).len(), 1);
+}
+
+#[test]
+fn the_size_of_a_hole_position_is_unread() {
+    let dim = Dim {
+        kind: 4,
+        operands: vec![(200, 0)],
+        ..Dim::linear([0, 0], [(0, 0); 2], 0.003)
+    };
+    let result = decode(&[Member2d::Hole([0.01, 0.01])], &[(DIMENSION, dim.body())]);
+    assert!(stated(&result).is_empty());
+    assert!(losses(&result, UNREAD)[0].ends_with("1 give the size of a hole position"));
+}
+
+#[test]
+fn the_gap_between_concentric_curves_is_unread() {
+    let curves = [
+        Member2d::Circle([0.0, 0.0, 0.01]),
+        Member2d::Circle([0.0, 0.0, 0.015]),
+    ];
+    let dim = Dim::linear([0x80, 0], [(200, 0), (201, 0)], 0.005);
+    let result = decode(&curves, &[(DIMENSION, dim.body())]);
+    assert!(stated(&result).is_empty());
+    assert_eq!(losses(&result, UNREAD).len(), 1);
+    assert!(losses(&result, DISAGREES).is_empty());
+}
+
+#[test]
+fn a_fixed_relation_holds_a_curve_or_a_point_of_it() {
+    for (index, expected) in [(0xFFFF_FFFF, "200"), (0, "200-start"), (1, "200-end")] {
+        let found = only(
+            &RECTANGLE,
+            "CLSID_JFix2d",
+            item(38, &[(8, 200), (12, index)]),
+        );
+        let SketchRelation::Fixed { of } = &found else {
+            panic!("{found:?}");
+        };
+        assert_eq!(key(of), expected);
+    }
+}
+
+/// An offset of `distance` metres with (source, result) pairs.
+fn offset(distance: f64, pairs: &[[u32; 2]]) -> Vec<u8> {
+    let mut words = vec![(8, u32::try_from(pairs.len()).unwrap())];
+    for (index, [source, result]) in pairs.iter().enumerate() {
+        words.push((40 + 12 * index, *source));
+        words.push((44 + 12 * index, *result));
+    }
+    let mut body = item(42 + 12 * pairs.len(), &words);
+    body[4..12].copy_from_slice(&distance.to_le_bytes());
+    body
+}
+
+#[test]
+fn an_offset_takes_its_side_from_the_curves() {
+    let curves = [
+        Member2d::Line([0.0, 0.0, 0.04, 0.0]),
+        Member2d::Line([0.0, 0.005, 0.04, 0.005]),
+        Member2d::Line([0.04, -0.005, 0.0, -0.005]),
+        Member2d::Arc([0.0, 0.0, 0.01, 0.0, PI]),
+        Member2d::Arc([0.0, 0.0, 0.015, 0.0, PI]),
+        Member2d::Line([0.0, 0.001, 0.04, 0.005]),
+    ];
+    for (pairs, distance) in [
+        (&[[200, 201]][..], 5.0),
+        (&[[200, 202], [203, 204]][..], -5.0),
+        (&[[204, 203]][..], 5.0),
+    ] {
+        let found = only(&curves, "CLSID_JOffsetCns2d", offset(0.005, pairs));
+        let SketchRelation::Offset(found) = &found else {
+            panic!("{found:?}");
+        };
+        assert_eq!(found.pairs.len(), pairs.len());
+        assert!(found.pairs[0][0]
+            .as_str()
+            .ends_with(&format!("#{}", pairs[0][0])));
+        let Dimension::Literal(value) = found.distance else {
+            panic!("{:?}", found.distance);
+        };
+        assert!((value.get() - distance).abs() <= EPS_MM);
+    }
+    // Two sides, another distance, and a result that is not parallel.
+    for (pairs, distance) in [
+        (&[[200, 201], [200, 202]][..], 0.005),
+        (&[[200, 201]][..], 0.004),
+        (&[[200, 205]][..], 0.001),
+    ] {
+        let result = decode(&curves, &[("CLSID_JOffsetCns2d", offset(distance, pairs))]);
+        assert!(stated(&result).is_empty());
+        assert_eq!(losses(&result, DISAGREES).len(), 1);
+    }
+    // The count is more than the object holds.
+    let mut short = offset(0.005, &[[200, 201]]);
+    short[0] = 9;
+    let result = decode(&curves, &[("CLSID_JOffsetCns2d", short)]);
+    assert_eq!(losses(&result, UNREAD).len(), 1);
+}
+
+const PROXY: &str = "CLSID_JMTopologyProxy";
+const LINE_ID: [u8; 16] = [
+    0xc0, 0x13, 0x4e, 0x2d, 0xd1, 0xd3, 0xcd, 0x11, 0x8a, 0xea, 0x08, 0x00, 0x36, 0x01, 0xb4, 0x4a,
+];
+const ARC_ID: [u8; 16] = [
+    0x00, 0x0a, 0x65, 0x9d, 0xe1, 0xd3, 0xcd, 0x11, 0x8a, 0xea, 0x08, 0x00, 0x36, 0x01, 0xb4, 0x4a,
+];
+
+/// A proxy whose projected curve has the class `id` and the bytes `fields`.
+fn proxy(id: [u8; 16], fields: &[u8]) -> Vec<u8> {
+    let mut body = vec![0_u8; 40];
+    body.extend(id);
+    body.extend([0; 2]);
+    body.extend(fields);
+    body.extend([0; 12]);
+    body
+}
+
+fn reals(values: &[f64]) -> Vec<u8> {
+    values
+        .iter()
+        .flat_map(|value| value.to_le_bytes())
+        .collect()
+}
+
+fn model_line(ends: [f64; 4]) -> Vec<u8> {
+    proxy(LINE_ID, &reals(&ends))
+}
+
+/// The integers of the native name of a model operand.
+fn model_name(operand: &Operand<Planar>) -> Vec<i64> {
+    let Operand::Model(selection) = operand else {
+        panic!("{operand:?} is no model operand");
+    };
+    let Picks::Named(picks) = &selection.picks else {
+        panic!("{:?}", selection.picks);
+    };
+    let [pick] = picks.as_slice() else {
+        panic!("{picks:?}");
+    };
+    assert!(pick.witness.is_none());
+    match &pick.native.as_ref().unwrap().value {
+        NativeNameValue::Integers(name) => name.clone(),
+        other => panic!("{other:?}"),
+    }
+}
+
+/// The one relation of `class` between the rectangle and the proxy 205.
+fn with_proxy(class: &'static str, body: Vec<u8>, proxy: Vec<u8>) -> SketchRelation<Planar> {
+    let result = decode_beside(&RECTANGLE, &[(class, body)], &[(PROXY, proxy)]);
+    assert!(losses(&result, UNREAD).is_empty(), "{class}");
+    assert!(losses(&result, DISAGREES).is_empty(), "{class}");
+    assert_eq!(losses(&result, MODEL).len(), 1);
+    assert_no_sketch_findings(&result);
+    let mut found = stated(&result);
+    assert_eq!(found.len(), 1, "{class}");
+    found.remove(0)
+}
+
+#[test]
+fn a_model_curve_is_named_by_its_proxy() {
+    let line = model_line([0.04, 0.0, 0.06, 0.0]);
+    let found = with_proxy(
+        "CLSID_JKeyPoint2d",
+        relation([200, 205, 1, 0]),
+        line.clone(),
     );
-    let found = losses(&result, DRIVING);
-    assert_eq!(found.len(), 1);
-    assert!(found[0].starts_with("2 sketch dimension(s)"), "{found:?}");
+    let SketchRelation::Coincident { a, b } = &found else {
+        panic!("{found:?}");
+    };
+    assert_eq!(key(a), "200-end");
+    assert_eq!(model_name(b), [205, 0]);
+
+    let found = with_proxy(
+        "CLSID_JColinear2d",
+        item(22, &[(8, 200), (12, 205)]),
+        line.clone(),
+    );
+    let SketchRelation::Collinear { b, .. } = &found else {
+        panic!("{found:?}");
+    };
+    assert_eq!(model_name(b), [205]);
+
+    let dim = Dim {
+        reference: 205,
+        ..Dim::linear([0, 0], [(205, 0), (202, 0)], 0.02)
+    };
+    let found = with_proxy(DIMENSION, dim.body(), line);
+    let SketchRelation::Distance { a, b, .. } = &found else {
+        panic!("{found:?}");
+    };
+    assert_eq!(model_name(a), [205]);
+    assert_eq!(key(b), "202-start");
+}
+
+#[test]
+fn a_clockwise_model_arc_keeps_its_stored_ends() {
+    // The stored start, at angle 0, is at (40, 0) mm.
+    for direction in [0, 1] {
+        let mut fields = reals(&[0.03, 0.0, 0.01]);
+        fields.push(direction);
+        fields.extend(reals(&[0.0, FRAC_PI_2]));
+        let found = with_proxy(
+            "CLSID_JKeyPoint2d",
+            relation([200, 205, 1, 1]),
+            proxy(ARC_ID, &fields),
+        );
+        let SketchRelation::Coincident { b, .. } = &found else {
+            panic!("{found:?}");
+        };
+        assert_eq!(model_name(b), [205, 1]);
+    }
+}
+
+#[test]
+fn a_model_line_at_no_distance_is_collinear_with_its_projection() {
+    let found = with_proxy(
+        "CLSID_JOffsetCns2d",
+        offset(0.0, &[[205, 200]]),
+        model_line([-0.01, 0.0, 0.06, 0.0]),
+    );
+    let SketchRelation::Collinear { a, b } = &found else {
+        panic!("{found:?}");
+    };
+    assert_eq!(key(a), "200");
+    assert_eq!(model_name(b), [205]);
+}
+
+#[test]
+fn a_model_operand_without_one_readable_projection_is_unread() {
+    let mut double = model_line([0.04, 0.0, 0.06, 0.0]);
+    double.extend(LINE_ID);
+    for (class, body) in [
+        (PROXY, vec![0; 80]),
+        (PROXY, double),
+        ("CLSID_JExtRefObject", model_line([0.04, 0.0, 0.06, 0.0])),
+    ] {
+        let result = decode_beside(
+            &RECTANGLE,
+            &[("CLSID_JKeyPoint2d", relation([200, 205, 1, 0]))],
+            &[(class, body)],
+        );
+        assert!(stated(&result).is_empty());
+        assert!(losses(&result, UNREAD)[0].contains("1 name model geometry"));
+        assert!(losses(&result, MODEL).is_empty());
+    }
 }

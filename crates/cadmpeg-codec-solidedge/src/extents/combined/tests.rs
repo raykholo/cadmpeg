@@ -9,7 +9,7 @@ use cadmpeg_ir::codec::{Codec, DecodeOptions, DecodeResult};
 use cadmpeg_ir::design::dimension::Dimension;
 use cadmpeg_ir::design::feature::FeatureOperation;
 use cadmpeg_ir::design::names::CodecName;
-use cadmpeg_ir::design::ops::sketch::{EntityDefinition, PlanarCurve};
+use cadmpeg_ir::design::ops::sketch::{EntityDefinition, PlanarCurve, SketchRelation};
 use cadmpeg_ir::design::ops::swept::Extrude;
 use cadmpeg_ir::design::options::NativeOption;
 use cadmpeg_ir::design::regions::{Arrangement, Face};
@@ -358,5 +358,59 @@ fn the_native_options_of_a_later_profile_keep_its_position() {
             (key("profile-plane-object"), value(7)),
             (key("profile-plane-object-2"), value(8)),
         ])
+    );
+}
+
+#[test]
+fn a_combined_sketch_keeps_the_relations_that_have_a_form_in_its_frame() {
+    let up = ProfileFrame {
+        x_axis: [0.0, 1.0, 0.0],
+        ..XY
+    };
+    // The point (10, y) mm of the first frame is (y, -10) mm here.
+    let closing = |frame, [first, second]: [[f64; 4]; 2]| {
+        let result = decode(
+            EXTRUDE,
+            &[
+                (XY, three_sides()),
+                (
+                    frame,
+                    vec![
+                        Member2d::Line(first),
+                        Member2d::Line(second),
+                        Member2d::Joint([1200, 1201, 1, 0]),
+                        Member2d::Horizontal(1200),
+                    ],
+                ),
+            ],
+        );
+        assert_eq!(result.ir().design.sketches.len(), 1);
+        assert_valid(&result);
+        result
+    };
+    let turned = closing(
+        up,
+        [[0.0, -0.01, 0.005, -0.01], [0.005, -0.01, 0.01, -0.01]],
+    );
+    let [constraint] = turned.ir().design.sketch_constraints.as_slice() else {
+        panic!("one constraint");
+    };
+    assert_eq!(constraint.sketch, turned.ir().design.sketches[0].id);
+    assert!(matches!(
+        constraint.relation,
+        SketchRelation::Coincident { .. }
+    ));
+    assert_eq!(
+        count(&turned, "sketch.combined-relation-not-transferred"),
+        1
+    );
+
+    // In one frame the closing side is vertical, and the relation disagrees.
+    let straight = closing(XY, [[0.01, 0.0, 0.01, 0.005], [0.01, 0.005, 0.01, 0.01]]);
+    assert_eq!(straight.ir().design.sketch_constraints.len(), 1);
+    assert_eq!(count(&straight, "sketch.relation-disagrees"), 1);
+    assert_eq!(
+        count(&straight, "sketch.combined-relation-not-transferred"),
+        0
     );
 }

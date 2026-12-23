@@ -893,11 +893,83 @@ fn a_curve_of_the_second_table_that_another_sketch_states_is_a_copy() {
 }
 
 #[test]
-fn an_assumed_empty_entry_does_not_take_the_curve_of_the_second_table() {
-    let result = with_tables(&TRIANGLE, &[200, 201, 0xFFFF_FFFD], &[200, 201, 202]);
+fn a_curve_of_the_second_table_at_a_construction_entry_is_construction_geometry() {
+    let mut members = TRIANGLE.to_vec();
+    members[2] = Member2d::Circle([0.0, 0.0, 0.004]);
+    for (member, key) in [(201, 201_u32), (202, 202)] {
+        let mut first = vec![200, 201, 202];
+        let at = first.iter().position(|id| *id == member).unwrap();
+        first[at] = 0xFFFF_FFFD;
+        let result = with_tables(&members, &first, &[200, 201, 202]);
+        let entities = &result.ir().design.sketch_entities;
+        assert_eq!(entities.len(), 3);
+        for entity in entities {
+            let construction = entity.id.as_str().ends_with(&format!("#{key}"));
+            assert_eq!(entity.construction, Some(construction));
+        }
+        assert!(messages(&result, CURRENT).is_empty());
+        assert!(messages(&result, "sketch.empty-member-assumed").is_empty());
+    }
+}
+
+#[test]
+fn a_construction_entry_without_a_curve_is_read_as_empty() {
+    let result = with_tables(&TRIANGLE, &[200, 201, 0xFFFF_FFFD], &[200, 201, 203]);
     assert_eq!(curves(&result).len(), 2);
-    assert!(messages(&result, CURRENT).is_empty());
     assert_eq!(messages(&result, "sketch.empty-member-assumed").len(), 1);
+}
+
+#[test]
+fn a_relation_can_name_the_second_identifier_of_a_curve() {
+    let members = [
+        TRIANGLE[0],
+        TRIANGLE[1],
+        TRIANGLE[1],
+        Member2d::Joint([200, 202, 1, 0]),
+    ];
+    let result = with_tables(&members, &[200, 201, 203], &[200, 202, 203]);
+    assert_eq!(result.ir().design.sketch_constraints.len(), 1);
+    assert!(messages(&result, RELATIONS).is_empty());
+    assert!(result
+        .ir()
+        .design
+        .sketch_entities
+        .iter()
+        .any(|entity| entity.id.as_str().ends_with("#201-start")));
+}
+
+#[test]
+fn a_relation_is_stated_in_the_sketch_that_holds_its_curves() {
+    let joint = |second| {
+        decode(protrusion_of_profiles(
+            None,
+            &[SET + 1, 111],
+            vec![
+                profile_group(
+                    SET,
+                    &XY,
+                    1,
+                    200,
+                    &[
+                        Member2d::Circle([0.1, 0.0, 0.001]),
+                        Member2d::Joint([210, second, 1, 0]),
+                    ],
+                ),
+                second_group(&TRIANGLE[..2]),
+            ],
+            &SKETCH_CLASSES,
+        ))
+    };
+    let result = joint(211);
+    let [constraint] = result.ir().design.sketch_constraints.as_slice() else {
+        panic!("one constraint");
+    };
+    assert!(constraint.sketch.as_str().ends_with("#111"));
+    assert!(messages(&result, RELATIONS).is_empty());
+    // The curves are in two sketches.
+    let result = joint(200);
+    assert!(result.ir().design.sketch_constraints.is_empty());
+    assert!(messages(&result, RELATIONS)[0].contains("1 name curves that no one stated sketch"));
 }
 
 #[test]

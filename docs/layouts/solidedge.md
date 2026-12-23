@@ -3337,31 +3337,114 @@ Unstated regions:
 
 - `0..12` (12 B): Not read.
 
-## `sketch_dimension`
+## `sketch_fixed`
 
-Spec §5.6 · layout: byte offsets · size: 18 B
+Spec §5.5 · layout: byte offsets · size: 16 B
 
 Parsed by:
 - `crates/cadmpeg-codec-solidedge/src/sketches/relations.rs`
 
 | Offset | Size | Field | Type | Endian | Src | Meaning |
 | -----: | ---: | ----- | ---- | ------ | --- | ------- |
-| 8 | 1 | `kind` | `u8` | little | spec | \| 8 \| `u8` dimension kind: `1` linear, `2` radius, `4` diameter \| |
+| 8 | 4 | `operand` | `u32` | little | spec | \| 8 \| `u32` identifier of the fixed operand \| |
+| 12 | 4 | `point_index` | `u32` | little | spec | \| 12 \| `u32` point index of the fixed point, or `0xFFFFFFFF` \| |
+
+Unstated regions:
+
+- `0..8` (8 B): Not read.
+
+## `sketch_offset`
+
+Spec §5.5 · layout: byte offsets · size: 40 B
+
+The pairs of `sketch_offset_pair` follow.
+
+Parsed by:
+- `crates/cadmpeg-codec-solidedge/src/sketches/relations.rs`
+
+| Offset | Size | Field | Type | Endian | Src | Meaning |
+| -----: | ---: | ----- | ---- | ------ | --- | ------- |
+| 8 | 4 | `count` | `u32` | little | spec | \| 8 \| `u32` pair count \| |
+| 12 | 8 | `distance` | `f64` | little | spec | \| 12 \| `f64` offset distance \| |
+
+Unstated regions:
+
+- `0..8` (8 B): Not read.
+- `20..40` (20 B): Not read.
+
+## `sketch_offset_pair`
+
+Spec §5.5 · layout: byte offsets · size: 12 B
+
+Parsed by:
+- `crates/cadmpeg-codec-solidedge/src/sketches/relations.rs`
+
+| Offset | Size | Field | Type | Endian | Src | Meaning |
+| -----: | ---: | ----- | ---- | ------ | --- | ------- |
+| 0 | 4 | `source` | `u32` | little | spec | \| 0 \| `u32` identifier of the source curve \| |
+| 4 | 4 | `result` | `u32` | little | spec | \| 4 \| `u32` identifier of the result curve \| |
+
+Unstated regions:
+
+- `8..12` (4 B): Not read.
+
+## `sketch_dimension`
+
+Spec §5.6 · layout: byte offsets · size: 18 B
+
+Parsed by:
+- `crates/cadmpeg-codec-solidedge/src/sketches/relations/dimension.rs`
+
+| Offset | Size | Field | Type | Endian | Src | Meaning |
+| -----: | ---: | ----- | ---- | ------ | --- | ------- |
+| 8 | 1 | `kind` | `u8` | little | spec | \| 8 \| `u8` dimension kind \| |
 | 11 | 1 | `direction` | `u8` | little | spec | \| 11 \| `u8` direction flags; bit `0x04` selects the local y axis \| |
+| 15 | 1 | `state` | `u8` | little | spec | \| 15 \| `u8` state flags; bit `0x01` is set on a driving dimension \| |
 | 17 | 1 | `measure` | `u8` | little | spec | \| 17 \| `u8` measure flags; bit `0x01` selects a distance along a local axis \| |
 
 Unstated regions:
 
 - `0..8` (8 B): Not read.
 - `9..11` (2 B): Not read.
-- `12..17` (5 B): Not read.
+- `12..15` (3 B): Not read.
+- `16..17` (1 B): Not read.
+
+## `sketch_dimension_operands_140`
+
+Spec §5.6 · layout: byte offsets · size: 144 B
+
+Parsed by:
+- `crates/cadmpeg-codec-solidedge/src/sketches/relations/dimension.rs`
+
+| Offset | Size | Field | Type | Endian | Src | Meaning |
+| -----: | ---: | ----- | ---- | ------ | --- | ------- |
+| 140 | 4 | `count` | `u32` | little | spec | \| 140 \| 38 \| |
+
+Unstated regions:
+
+- `0..140` (140 B): Not read.
+
+## `sketch_dimension_operands_144`
+
+Spec §5.6 · layout: byte offsets · size: 148 B
+
+Parsed by:
+- `crates/cadmpeg-codec-solidedge/src/sketches/relations/dimension.rs`
+
+| Offset | Size | Field | Type | Endian | Src | Meaning |
+| -----: | ---: | ----- | ---- | ------ | --- | ------- |
+| 144 | 4 | `count` | `u32` | little | spec | \| 144 \| 38 \| |
+
+Unstated regions:
+
+- `0..144` (144 B): Not read.
 
 ## `sketch_dimension_operands_124`
 
 Spec §5.6 · layout: byte offsets · size: 128 B
 
 Parsed by:
-- `crates/cadmpeg-codec-solidedge/src/sketches/relations.rs`
+- `crates/cadmpeg-codec-solidedge/src/sketches/relations/dimension.rs`
 
 | Offset | Size | Field | Type | Endian | Src | Meaning |
 | -----: | ---: | ----- | ---- | ------ | --- | ------- |
@@ -3376,7 +3459,7 @@ Unstated regions:
 Spec §5.6 · layout: byte offsets · size: 124 B
 
 Parsed by:
-- `crates/cadmpeg-codec-solidedge/src/sketches/relations.rs`
+- `crates/cadmpeg-codec-solidedge/src/sketches/relations/dimension.rs`
 
 | Offset | Size | Field | Type | Endian | Src | Meaning |
 | -----: | ---: | ----- | ---- | ------ | --- | ------- |
@@ -3391,7 +3474,7 @@ Unstated regions:
 Spec §5.6 · layout: byte offsets · size: 116 B
 
 Parsed by:
-- `crates/cadmpeg-codec-solidedge/src/sketches/relations.rs`
+- `crates/cadmpeg-codec-solidedge/src/sketches/relations/dimension.rs`
 
 | Offset | Size | Field | Type | Endian | Src | Meaning |
 | -----: | ---: | ----- | ---- | ------ | --- | ------- |
@@ -3406,7 +3489,7 @@ Unstated regions:
 Spec §5.6 · layout: byte offsets · size: 96 B
 
 Parsed by:
-- `crates/cadmpeg-codec-solidedge/src/sketches/relations.rs`
+- `crates/cadmpeg-codec-solidedge/src/sketches/relations/dimension.rs`
 
 | Offset | Size | Field | Type | Endian | Src | Meaning |
 | -----: | ---: | ----- | ---- | ------ | --- | ------- |
@@ -3421,7 +3504,7 @@ Unstated regions:
 Spec §5.6 · layout: byte offsets · size: 92 B
 
 Parsed by:
-- `crates/cadmpeg-codec-solidedge/src/sketches/relations.rs`
+- `crates/cadmpeg-codec-solidedge/src/sketches/relations/dimension.rs`
 
 | Offset | Size | Field | Type | Endian | Src | Meaning |
 | -----: | ---: | ----- | ---- | ------ | --- | ------- |
@@ -3436,7 +3519,7 @@ Unstated regions:
 Spec §5.6 · layout: byte offsets · size: 38 B
 
 Parsed by:
-- `crates/cadmpeg-codec-solidedge/src/sketches/relations.rs`
+- `crates/cadmpeg-codec-solidedge/src/sketches/relations/dimension.rs`
 
 | Offset | Size | Field | Type | Endian | Src | Meaning |
 | -----: | ---: | ----- | ---- | ------ | --- | ------- |
@@ -3455,7 +3538,7 @@ Spec §5.6 · layout: byte offsets · size: 30 B
 The operand that follows the count at offset 92.
 
 Parsed by:
-- `crates/cadmpeg-codec-solidedge/src/sketches/relations.rs`
+- `crates/cadmpeg-codec-solidedge/src/sketches/relations/dimension.rs`
 
 | Offset | Size | Field | Type | Endian | Src | Meaning |
 | -----: | ---: | ----- | ---- | ------ | --- | ------- |
@@ -3472,7 +3555,7 @@ Spec §5.6 · layout: byte offsets · size: 22 B
 The operand that follows the count at offset 88.
 
 Parsed by:
-- `crates/cadmpeg-codec-solidedge/src/sketches/relations.rs`
+- `crates/cadmpeg-codec-solidedge/src/sketches/relations/dimension.rs`
 
 | Offset | Size | Field | Type | Endian | Src | Meaning |
 | -----: | ---: | ----- | ---- | ------ | --- | ------- |
@@ -3489,7 +3572,7 @@ Spec §5.6 · layout: byte offsets · size: 24 B
 Offsets are relative to the end of the operand list.
 
 Parsed by:
-- `crates/cadmpeg-codec-solidedge/src/sketches/relations.rs`
+- `crates/cadmpeg-codec-solidedge/src/sketches/relations/dimension.rs`
 
 | Offset | Size | Field | Type | Endian | Src | Meaning |
 | -----: | ---: | ----- | ---- | ------ | --- | ------- |

@@ -509,6 +509,16 @@ fn edge_picks(proxy: &Object<'_>) -> (Vec<Picked>, Vec<Picked>) {
     (picks, unread)
 }
 
+/// The model curve that the proxy `id` names, or the point `index` of it.
+pub(crate) fn model_operand(id: u32, index: Option<u32>) -> OrderedSelection {
+    let name = std::iter::once(id).chain(index).map(i64::from).collect();
+    let native = NativeName {
+        codec: cadmpeg_ir::codec_id!("solidedge"),
+        value: NativeNameValue::Integers(name),
+    };
+    selection(vec![native_pick(Some(native), None)], true).0
+}
+
 fn native_pick(native: Option<NativeName>, witness: Option<Witness>) -> Picked {
     Picked {
         target: PickTarget::Native { within: None },

@@ -600,6 +600,8 @@ pub(crate) enum Member2d {
     Joint([u32; 4]),
     /// A constraint.
     Constraint,
+    /// A horizontal relation on a line, in documents of [`EXTENT_CLASSES`].
+    Horizontal(u32),
     /// The identifier `0xFFFFFFFF`, which names no object.
     None,
     /// The identifier `0xFFFFFFFD`.
@@ -681,6 +683,7 @@ pub(crate) fn profile_group(
             Member2d::Joint(words) => (11, words.iter().flat_map(|w| w.to_le_bytes()).collect()),
             Member2d::Deleted => (DELETED_FORM, Vec::new()),
             Member2d::Constraint => (12, vec![0; 8]),
+            Member2d::Horizontal(line) => (20, line.to_le_bytes().to_vec()),
             Member2d::Hole(values) => {
                 let mut bytes = vec![0_u8; 24 - 8];
                 put_reals(&mut bytes, 8, &values[..]);
@@ -853,7 +856,7 @@ fn feature_with_streams(
 }
 
 /// The class names of [`extent_document`], by form.
-pub(crate) const EXTENT_CLASSES: [&str; 20] = [
+pub(crate) const EXTENT_CLASSES: [&str; 21] = [
     "ReferencePlaneObject",
     "CLSID_JMPart",
     "CLSID_JMGroup",
@@ -874,6 +877,7 @@ pub(crate) const EXTENT_CLASSES: [&str; 20] = [
     "CLSID_JMKeyPointExtent",
     "CLSID_JMTopologyProxy",
     "CLSID_JExtRefObject",
+    "CLSID_JHoriz2d",
 ];
 
 /// An object a feature's parameter slot names.

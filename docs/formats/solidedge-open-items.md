@@ -176,11 +176,11 @@ of that slot requires an independent check before the decoder can read it.
 
 **Note.** The construction API rejected the boss extrusion with a type mismatch. Later retries failed at the shared part save. Cylinder and edge relations were not saved.
 
-### DR-1099. Axial normal sense and driven dimensions
+### DR-1099. Axial normal sense and driven assembly dimensions
 
-**Question.** Which field states axial normal sense, and which dimension field states driving or driven status?
+**Question.** Which field states axial normal sense, and which field states the driving or driven status of an assembly dimension?
 
-**Known.** The axial flags include `0x80003000`. Bit `0x8` locks rotation. Placement relation state `0x80000200` states suppression. Planar flag bit `0x4` states a free offset. Angular operand direction bytes are `2` and `3` for original and reversed directions. The placed directions of the two axis picks of a solved axial relation (§9.7) are aligned or opposed. In the 52-byte axial form, the `u32` at offset 36 holds `0x3000`, `0x80003000` or `0x80003008`. With bit `0x80000000` clear, the two axes can be parallel and not coincident. No flag bit of the relation gives the solved sense. No bit at one position in the axis picks with byte `23` at offset 22 gives it.
+**Known.** Section 5.6 states the driving bit of a profile dimension. The axial flags include `0x80003000`. Bit `0x8` locks rotation. Placement relation state `0x80000200` states suppression. Planar flag bit `0x4` states a free offset. Angular operand direction bytes are `2` and `3` for original and reversed directions. The placed directions of the two axis picks of a solved axial relation (§9.7) are aligned or opposed. In the 52-byte axial form, the `u32` at offset 36 holds `0x3000`, `0x80003000` or `0x80003008`. With bit `0x80000000` clear, the two axes can be parallel and not coincident. No flag bit of the relation gives the solved sense. No bit at one position in the axis picks with byte `23` at offset 22 gives it.
 
 **Need.** Save a dimension with each constraint state, reopen it, and read its constraint state. Save one axial relation with aligned axes and again with opposed axes, with no other change, in the 52-byte and 64-byte forms. Compare the relation objects, the pick objects and the other objects that change.
 
@@ -380,25 +380,17 @@ fields. Use separate views with repeated geometry to compare ownership routes.
 
 **Question.** Which absent profile member identifiers state an empty entry, what do the spline fields outside the poles and knots state, and does the start angle of an elliptical arc follow the rule of its end angle?
 
-**Known.** Section 5.2 states the poles and knots of `CLSID_JBspCurve2d`. A `u32` at offset 10, the `u32` at offset 14 and the bytes after the last knot are not read. No field that states weights is known, so each spline is read as polynomial with `sketch.polynomial-assumed`. A direction byte of `CLSID_JArc2d` other than `0` or `1` is read as `1` with `sketch.arc-direction-assumed`. Section 5.2 states the fields of an `Elliptical Arc Object`; its start angle is read with the rule of its end angle, and the four bytes after the end angle are not read. The identifier `0xFFFFFFFD` is read as an empty entry with `sketch.empty-member-assumed`. An identifier that the cluster does not hold and whose serial is in the free list of the space map is read as a deleted member with `sketch.deleted-member-assumed`. Another identifier that the cluster does not hold is an unread curve with `sketch.unread`. The second member table (§5.1) names a curve at some of these entries. The curve replaces an entry that names no profile item, with `sketch.current-member-assumed`; at an entry `0xFFFFFFFF` it does so only when it closes the profile. At an entry `0xFFFFFFFD` it is not a boundary curve and is not stated. The state that the two identifiers record, and the role that they give to the curve of the second table, are not proven.
+**Known.** Section 5.2 states the poles and knots of `CLSID_JBspCurve2d`. A `u32` at offset 10, the `u32` at offset 14 and the bytes after the last knot are not read. No field that states weights is known, so each spline is read as polynomial with `sketch.polynomial-assumed`. A direction byte of `CLSID_JArc2d` other than `0` or `1` is read as `1` with `sketch.arc-direction-assumed`. Section 5.2 states the fields of an `Elliptical Arc Object`; its start angle is read with the rule of its end angle, and the four bytes after the end angle are not read. The identifier `0xFFFFFFFD` is the entry of a construction curve (§5.1). Without a curve in the second member table it is read as an empty entry with `sketch.empty-member-assumed`. An identifier that the cluster does not hold and whose serial is in the free list of the space map is read as a deleted member with `sketch.deleted-member-assumed`. Another identifier that the cluster does not hold is an unread curve with `sketch.unread`. The second member table (§5.1) names a curve at some of these entries. The curve replaces an entry that names no profile item, with `sketch.current-member-assumed`; at an entry `0xFFFFFFFF` it does so only when it closes the profile. The state that the identifier `0xFFFFFFFF` records, and the role that it gives to the curve of the second table, are not proven.
 
-**Need.** Save a sketch with one spline and a closing line. Save one variant per change: the pole count, the closure, one fit point, and a curve projected from a model edge. Save a sketch with a line that joins both ends of an elliptical arc, and a copy with the arc in the opposite direction. Save the same sketch with one curve deleted, with that curve restored, and with that curve changed to construction geometry. Reopen each save and compare the member list, the spline bytes and the STEP region.
+**Need.** Save a sketch with one spline and a closing line. Save one variant per change: the pole count, the closure, one fit point, and a curve projected from a model edge. Save a sketch with a line that joins both ends of an elliptical arc, and a copy with the arc in the opposite direction. Save the same sketch with one curve deleted, and with that curve restored. Reopen each save and compare the member list, the spline bytes and the STEP region.
 
-### DR-NEW-A. Construction geometry of a profile
+### DR-NEW-A. Remaining profile dimensions and model operands
 
-**Question.** Which field marks a profile curve as construction geometry?
+**Question.** Which model edge does the proxy of a profile relation select, and what do the remaining dimension forms and relation classes state?
 
-**Known.** A `CLSID_JLine2d`, `CLSID_JCircle2d` or `CLSID_JArc2d` object ends with a `u32` whose high bit is set or clear. Bit 31 is clear on curves that bound a closed region and on curves that do not, so it does not state the construction role. The profile member list names both kinds of curves in the same way. The decoder leaves the construction flag of each sketch entity unstated.
+**Known.** Section 5.5 states the projection that a proxy stores and Section 5.6 states the dimension fields. The proxy of a profile relation holds no geometry record of Section 7.6, so the decoder names the proxy and does not resolve an edge. The point index of the 22-byte and 30-byte operands, the dimension kind `9`, a dimension between two concentric curves without a reference line, and the point index `7` on an arc are not read. The classes `CLSID_JSymmetric2d`, `CLSID_JFilletCns2d`, `CLSID_JPattern2d`, `CLSID_JPatternCns2d`, `CLSID_JLinkCns2d` and `CLSID_JIntersect2d` are not read.
 
-**Need.** Save a sketch with a closed region and one more line. Save a copy with only that line changed to construction geometry, and a second unchanged save of the first file. Compare the curve object, its space-map item, the profile objects and the layer object.
-
-### DR-NEW-B. Driven dimensions and relations to model geometry
-
-**Question.** Which field of a profile dimension states that it is driven, and how do the relations and dimensions with a proxy operand resolve to model geometry?
-
-**Known.** Sections 5.5 and 5.6 state the operands, the point indices and the values. No single bit of the fields before the operand list separates the dimensions that the other relations of a profile already determine. The decoder reads each dimension as driving with `sketch.dimension-driving-assumed`. The kinds `3` (angle) and `9`, the dimensions of hole positions, and the point index of the 22-byte and 30-byte operands are not read.
-
-**Need.** Save a fully constrained sketch with one more dimension that Solid Edge makes driven. Save a copy with that dimension changed to driving and another dimension changed to driven. Save one angular dimension with two values. Save a dimension between a sketch line and a model edge, then move the edge. Compare the dimension objects and the proxies.
+**Need.** Save a dimension between a sketch line and a model edge, then move the edge, and then select another edge. Save a dimension between two concentric circles. Save a mirrored pair of lines, a sketch fillet and a sketch pattern, each with a copy that has only that relation removed. Compare the relation objects and the proxies.
 
 ### DR-3808. Construction offset direction and face membership
 

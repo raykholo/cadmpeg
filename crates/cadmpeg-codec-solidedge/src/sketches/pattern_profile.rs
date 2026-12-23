@@ -95,7 +95,8 @@ pub(super) fn source_profiles(
                 .and_then(|(list, _)| member_ids(&list).map(|listed| (list, listed)))
                 .is_some_and(|(list, listed)| {
                     members.iter().any(|id| listed.contains(id))
-                        || (current_members::replacements(cluster, types, &list, &listed)
+                        || (current_members::pairs(cluster, types, &list, &listed)
+                            .replaced
                             .values()
                             .any(|id| members.contains(id))
                             && states_current(cluster, types, object.id, members))
