@@ -467,8 +467,8 @@ fn split_row_spans(payload: &[u8], feature_ids: &BTreeSet<u32>) -> (RowSpans, Ro
                 row_root_schema_class(payload, offset, payload.len())
                     .filter(|schema| *schema == SchemaClass::Hole)
             });
-            if let Some(schema_class) = schema_class {
-                starts.push((offset, id, schema_class == SchemaClass::Hole));
+            if schema_class.is_some() {
+                starts.push((offset, id));
             }
         }
         if starts_at_row_boundary && !feature_ids.contains(&id) {
@@ -478,21 +478,25 @@ fn split_row_spans(payload: &[u8], feature_ids: &BTreeSet<u32>) -> (RowSpans, Ro
     starts.sort_unstable_by(Ord::cmp);
     // One stream can expose the same feature identifier under conflicting
     // schema classes, but one identifier/class pair is one row.
-    let mut seen_ids = BTreeSet::new();
     let mut seen_schema_classes = BTreeSet::new();
     let mut retained_starts = Vec::new();
-    for (index, &(start, id, hole)) in starts.iter().enumerate() {
-        let candidate_end = starts
-            .get(index + 1)
-            .map_or(payload.len(), |&(next, _, _)| next);
-        let schema_class = row_root_schema_class(payload, start, candidate_end);
-        if hole && schema_class != Some(SchemaClass::Hole) {
+    for (index, &(start, id)) in starts.iter().enumerate() {
+        // A candidate holds its schema prefix before the next row head of any
+        // feature. The close of a row can look like a head, and its prefix is
+        // then that of the row after it.
+        let next_listed = starts.get(index + 1).map(|&(next, _)| next);
+        let next_unlisted = unlisted_starts
+            .get(unlisted_starts.partition_point(|&(next, _)| next <= start))
+            .map(|&(next, _)| next);
+        let candidate_end = next_listed
+            .into_iter()
+            .chain(next_unlisted)
+            .min()
+            .unwrap_or(payload.len());
+        let Some(schema_class) = row_root_schema_class(payload, start, candidate_end) else {
             continue;
-        }
-        let first_for_id = seen_ids.insert(id);
-        let has_new_schema_class =
-            schema_class.is_some_and(|schema_class| seen_schema_classes.insert((id, schema_class)));
-        if first_for_id || has_new_schema_class {
+        };
+        if seen_schema_classes.insert((id, schema_class)) {
             retained_starts.push((start, id));
         }
     }

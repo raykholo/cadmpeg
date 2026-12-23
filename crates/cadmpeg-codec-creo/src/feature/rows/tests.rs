@@ -246,6 +246,24 @@ fn a_row_does_not_end_at_bytes_that_only_look_like_an_unlisted_row_head() {
 }
 
 #[test]
+fn the_close_of_a_row_is_not_the_head_of_a_listed_feature() {
+    // `01 f6 00 e1 00 e3` closes row 7. Its identifier 1 is also a listed
+    // feature, and the schema prefix after it is that of the next row, listed
+    // (9) or not (8).
+    for next in [9, 8] {
+        let payload = row_then(&[
+            1, 0xf6, 0x00, 0xe1, 0x00, 0xe3, next, 0x90, 0x01, 0xe3, 0xf6, 0x83, 0x94, 0xe1, 0xbb,
+        ]);
+
+        let decoded = rows(&payload, &BTreeSet::from([1, 7, 9]), 0);
+
+        assert!(decoded.iter().all(|row| row.feature_id != 1), "{decoded:?}");
+        assert_eq!(decoded[0].feature_id, 7);
+        assert_eq!(*decoded[0].body, payload[1..16]);
+    }
+}
+
+#[test]
 fn class_913_round_replay_scalars_use_bounded_short_form_lane() {
     const EPS_ROUND_REPLAY_TEST: f64 = 1e-12;
     let mut body = vec![0x29, 0xdf, 0xff];

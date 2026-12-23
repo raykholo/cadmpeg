@@ -5335,7 +5335,10 @@ The complete following `<compact-class> e1` can extend beyond this search
 window but must finish within the actual row. The compact integer is the root `FeatDefs`
 schema class for that feature. A candidate without this complete prefix is
 not a row. A candidate cannot borrow its schema marker or class field from
-the next row. A row ends immediately before the next candidate satisfying the
+the next row, whether or not the next row's feature is listed. A row can close
+with `<compact> <compact-or-f6> 00 e1 00 e3`; its first integer can equal a
+feature identifier, such as that of a default datum plane, and is not a row
+head. A row ends immediately before the next candidate satisfying the
 same boundary and prefix rules with a different feature-identifier/schema-
 class pair, or at the section end. Within one stream, a feature identifier
 and root schema class pair identifies one row; a later candidate with the
