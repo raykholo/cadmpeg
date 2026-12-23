@@ -261,14 +261,14 @@ pub(crate) fn decode(
                     |_| Ok(Ok::<_, CodecError>(())),
                 )??;
                 let keys = brep::body_keys(&records, stream);
-                let (design, construction) = brep::body_roles(&records);
+                let (design, construction) = brep::body_roles(&records, &displays);
                 if primary {
                     primary_bodies += stored.0;
                     primary_regions += stored.1;
                     stored_bodies.keys.extend(keys);
                     all_design_bodies_read &= records.is_terminated() && construction == 0;
                     stored_bodies.design += design;
-                    design_bodies.extend(brep::design_bodies(&records, stream));
+                    design_bodies.extend(brep::design_bodies(&records, stream, &displays));
                 } else {
                     for (key, body) in keys {
                         stored_bodies.keys.entry(key).or_insert(body);
