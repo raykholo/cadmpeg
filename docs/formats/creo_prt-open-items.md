@@ -1099,14 +1099,17 @@ angle value differs only in the `dim_type` `21` dimension. A partial angle also
 leaves the internal-centerline axis path unresolved when the section holds no
 unique `u=0` line, and the full-turn carrier axis rule does not apply to it.
 
-A one-sided partial angle transfers its magnitude with an unread axis. The end
-cap of the generated solid fixes the rotation sense geometrically; no rule
-reads that sense yet.
+A one-sided partial angle below 360 degrees takes its axis and sense from the
+generated faces as an inference, with the loss
+`feature.revolve-sense-inferred`. Where the faces do not settle the sense, the
+magnitude transfers with an unread axis. No stored field is known to state the
+sense, and no field states whether the result is solid, thin, or a surface.
 
 **Need.** Identify the direction state and the side-value and reference
 owners before constructing a directed partial angular interval. Save one
 270-degree revolve, flip its direction, and save it again; compare the two
-feature rows. Missing values do not
+feature rows. For the result form, save the same revolve as a solid, as a thin
+solid, and as a surface, and compare the three feature rows. Missing values do not
 imply zero, a partial turn, or a full turn. Preserve the complete raw choice
 vectors.
 
