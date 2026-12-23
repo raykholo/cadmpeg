@@ -723,19 +723,29 @@ fn boolean_scopes_keep_every_selected_body_when_the_rollback_state_has_several()
 }
 
 #[test]
-fn a_boolean_scope_that_repeats_or_misses_a_body_stays_refused() {
-    for scope in [vec!["body", "body"], vec!["body", "elsewhere"]] {
-        let bytes = two_body_scope("REMOVE", &scope);
-        let (_, report) = read(&bytes).unwrap();
-        assert!(
-            report.losses().iter().any(|loss| {
-                loss.code.as_deref() == Some("onshape/history.not-supported")
-                    && (loss.detail.contains("Boolean scope"))
-            }),
-            "{scope:?}: {:?}",
-            report.losses()
-        );
-    }
+fn a_boolean_scope_that_misses_a_body_stays_refused() {
+    let bytes = two_body_scope("REMOVE", &["body", "elsewhere"]);
+    let (_, report) = read(&bytes).unwrap();
+    assert!(
+        report.losses().iter().any(|loss| {
+            loss.code.as_deref() == Some("onshape/history.not-supported")
+                && loss.detail.contains("Boolean scope")
+        }),
+        "{:?}",
+        report.losses()
+    );
+}
+
+#[test]
+fn a_boolean_scope_reads_a_repeated_body_once() {
+    let bytes = two_body_scope("REMOVE", &["body", "body"]);
+    let (model, report) = read(&bytes).unwrap();
+    let mut losses = report.losses().iter();
+    assert!(!losses.any(|loss| loss.detail.contains("Boolean scope")));
+    let feature = review::design_operation(&model.ir, "scoped");
+    let boolean = &feature["value"]["output"]["boolean"];
+    let picks = boolean["targets"]["picks"]["value"].as_array().unwrap();
+    assert_eq!(picks.len(), 1, "{boolean}");
 }
 
 #[test]
