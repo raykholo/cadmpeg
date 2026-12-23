@@ -328,6 +328,18 @@ Conflict: The wrong sense places the instances of a partial turn on the other si
 
 Note: The decoder reads the edge on a full-turn circular pattern only.
 
+## ONSHAPE-4408 — Hem fold placement for the outer alignment
+
+Question: Where does the fold of a `sheetMetalHem` with `hemAlignment` `OUTER` lie relative to the selected edge?
+
+Known: `sheetMetalHem` selects `edges` and stores `hemAlignment` with the value `OUTER` or `IN_PLACE`. No parameter of the feature states a fold offset from the selected edge.
+
+Need: Save one hem on the same edge with `hemAlignment` `OUTER` and `IN_PLACE` for each `hemType`. Compare the fold faces and the part extent in the final shape with the selected edge in the rollback state before the hem.
+
+Conflict: A placement at the selected edge can disagree with the final shape that Onshape stores.
+
+Note: The decoder reads the fold as starting at the selected edge and charges `sheet-metal.hem-placement-assumed`.
+
 ## ONSHAPE-4440 — Flange alignment face and height datum
 
 Question: Which face of a `sheetMetalFlange` does `flangeAlignment` `OUTER` or `INNER` keep on the selected edge, and from which point does `distance` run?
