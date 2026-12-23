@@ -396,3 +396,46 @@ fn a_version_16_carrier_without_a_matrix_has_the_identity_frame() {
         }
     }
 }
+
+#[test]
+fn a_joint_origin_reads_its_carrier_without_scalar_owners() {
+    const VALUE_COUNT: usize = 237;
+    const INPUT_COUNT: usize = 241;
+    let scope = placed_scope(DesignFeatureKind::JointOrigin);
+    for (inputs, length) in [(1, 344), (2, 355), (3, 366), (4, 377)] {
+        let bytes = counted_carrier(INPUT_COUNT, inputs);
+        assert_eq!(
+            read(&bytes, &scope, JOINT_ORIGIN, 16),
+            Some((MATRIX, length))
+        );
+        assert_eq!(read(&bytes, &scope, JOINT_ORIGIN, 8), None);
+        for (at, value) in [
+            (VALUE_COUNT, 4),
+            (INPUT_COUNT, inputs - 1),
+            (INPUT_COUNT, inputs + 1),
+        ] {
+            let mut other = bytes.clone();
+            other[CARRIER_START + at..CARRIER_START + at + 4].copy_from_slice(&value.to_le_bytes());
+            assert_eq!(read(&other, &scope, JOINT_ORIGIN, 16), None);
+        }
+        let mut unmarked = bytes.clone();
+        unmarked[CARRIER_START + INPUT_COUNT + 4] = 0;
+        assert_eq!(read(&unmarked, &scope, JOINT_ORIGIN, 16), None);
+
+        let identity = without_matrix(bytes);
+        assert_eq!(
+            read(&identity, &scope, JOINT_ORIGIN, 16),
+            Some((
+                crate::records::sketch_placement::SketchPlacementMatrix::IDENTITY.rows(),
+                length - 128
+            ))
+        );
+        let mut valued = identity;
+        valued[CARRIER_START + VALUE_COUNT - 128] = 4;
+        assert_eq!(read(&valued, &scope, JOINT_ORIGIN, 16), None);
+    }
+    for inputs in [0, 5] {
+        let bytes = counted_carrier(INPUT_COUNT, inputs);
+        assert_eq!(read(&bytes, &scope, JOINT_ORIGIN, 16), None);
+    }
+}

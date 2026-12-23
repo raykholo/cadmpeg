@@ -11,6 +11,7 @@ use crate::layout::{
     coordinate_system_direct_carrier_v16 as coordinate_system,
     joint_origin_direct_carrier_369 as short, joint_origin_direct_carrier_391 as long,
     joint_origin_direct_carrier_412 as extended, joint_origin_direct_carrier_v16 as counted,
+    joint_origin_direct_carrier_v16_without_values as valueless,
     joint_origin_scope_carrier_separation,
 };
 use crate::records::feature::scope::{
@@ -64,6 +65,9 @@ pub(crate) struct DirectJointOriginCarrier {
     inputs: Option<u32>,
     /// The offset of the input count. The first input reference follows it.
     input_count: usize,
+    /// The offset of the scalar-owner count of a form that stores no scalar
+    /// owner; `None` for a form that stores its owners.
+    empty_value_count: Option<usize>,
     scope_type: (&'static str, u32),
     version: u32,
 }
@@ -85,8 +89,12 @@ impl DirectJointOriginCarrier {
                 forms
                     .into_iter()
                     .chain(Self::counted(scope, length))
+                    .chain(Self::without_values(scope, length))
                     .chain(Self::without_matrix(length, |full| {
                         Self::counted(scope, full)
+                    }))
+                    .chain(Self::without_matrix(length, |full| {
+                        Self::without_values(scope, full)
                     }))
                     .filter(|carrier| carrier.length == length)
                     .collect()
@@ -128,6 +136,7 @@ impl DirectJointOriginCarrier {
             prefix_marker: None,
             inputs: None,
             input_count: counted::INPUT_COUNT,
+            empty_value_count: None,
             scope_type: JOINT_ORIGIN_TYPE,
             version: 6,
         };
@@ -150,6 +159,7 @@ impl DirectJointOriginCarrier {
             prefix_marker: None,
             inputs: None,
             input_count: counted::INPUT_COUNT,
+            empty_value_count: None,
             scope_type: JOINT_ORIGIN_TYPE,
             version: 8,
         };
@@ -181,8 +191,25 @@ impl DirectJointOriginCarrier {
             prefix_marker: Some(counted::PREFIX_MARKER),
             inputs: (!LENGTH_SELECTED_COUNTS.contains(&inputs)).then_some(inputs),
             input_count: counted::INPUT_COUNT,
+            empty_value_count: None,
             scope_type: JOINT_ORIGIN_TYPE,
             version: 16,
+        })
+    }
+
+    /// The version-16 carrier of `length` bytes that stores no scalar owner:
+    /// the counted form without the owner references before the input count.
+    fn without_values(scope: &DesignParameterScope, length: usize) -> Option<Self> {
+        let shift = counted::INPUT_COUNT - valueless::INPUT_COUNT;
+        let carrier = Self::counted(scope, length.checked_add(shift)?)?;
+        let extra = length.checked_sub(valueless::LEN)?;
+        Some(Self {
+            length,
+            scope_backlink: length.checked_sub(INPUT_REFERENCE_LEN)?,
+            inputs: u32::try_from(extra / INPUT_REFERENCE_LEN + 1).ok(),
+            input_count: valueless::INPUT_COUNT,
+            empty_value_count: Some(valueless::VALUE_COUNT),
+            ..carrier
         })
     }
 
@@ -218,6 +245,10 @@ impl DirectJointOriginCarrier {
             identity: true,
             scope_backlink,
             input_count,
+            empty_value_count: match carrier.empty_value_count {
+                Some(at) => Some(at.checked_sub(MATRIX_LEN)?),
+                None => None,
+            },
             inputs: Some(u32::try_from(run / INPUT_REFERENCE_LEN).ok()?),
             ..carrier
         })
@@ -232,8 +263,15 @@ impl DirectJointOriginCarrier {
 
     /// Whether `frame` stores the input count that the length of this form
     /// implies, followed by that many marked references to records, for a
-    /// form whose input run is checked.
+    /// form whose input run is checked, and a zero scalar-owner count for a
+    /// form without scalar owners.
     pub(crate) fn admits_inputs(&self, frame: &[u8]) -> bool {
+        if self
+            .empty_value_count
+            .is_some_and(|at| cadmpeg_core::decode::View::u32_le_at(frame, at) != Some(0))
+        {
+            return false;
+        }
         self.inputs.is_none_or(|inputs| {
             cadmpeg_core::decode::View::u32_le_at(frame, self.input_count) == Some(inputs)
                 && (0..inputs).all(|input| {
