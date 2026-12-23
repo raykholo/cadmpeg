@@ -1233,11 +1233,7 @@ fn native_procedural_surface_definition(
                         bytes.push(0x0f);
                         native_ident(bytes, "off_spl_sur")?;
                         native_i64(bytes, form.revision.get());
-                        native_embedded_surface_with_bounds(
-                            bytes,
-                            &support.geometry,
-                            &form.support_bounds,
-                        )?;
+                        native_offset_support(bytes, target, support, &form.support_bounds)?;
                         native_f64(bytes, distance.get() / LEN_TO_MM);
                         // Leading sense pair, then the two-boolean ASM extension prefix.
                         for flag in form.flags {
@@ -6122,8 +6118,19 @@ fn native_helix_surface_subtype(
     Ok(())
 }
 
-/// The construction of `surface` when it is a `helix_spl_line`, a support that
-/// only the cache-first curve context holds: it has no cache.
+/// Write a `helix_spl_line` support field: `spline`, the forward sense, and the
+/// subtype. The field's optional bounds follow it.
+fn native_helix_line_support_field(
+    bytes: &mut Vec<u8>,
+    construction: &HelixSurfaceConstruction,
+) -> Result<(), CodecError> {
+    native_ident(bytes, "spline")?;
+    bytes.push(native_bool(false));
+    native_helix_surface_subtype(bytes, construction)
+}
+
+/// The construction of `surface` when it is a `helix_spl_line`. It has no cache,
+/// so it is written as its subtype.
 fn helix_line_support<'a>(
     target: &'a CadIr,
     surface: &cadmpeg_ir::geometry::Surface,
@@ -6776,6 +6783,24 @@ fn native_optional_f64(bytes: &mut Vec<u8>, value: Option<f64>) {
     }
 }
 
+/// The support field of a revision-gated offset with its bounds. A support
+/// that is a linear helix construction is written as its `helix_spl_line`.
+fn native_offset_support(
+    bytes: &mut Vec<u8>,
+    target: &CadIr,
+    support: &cadmpeg_ir::geometry::Surface,
+    bounds: &[Option<f64>; 4],
+) -> Result<(), CodecError> {
+    let Some(construction) = helix_line_support(target, support) else {
+        return native_embedded_surface_with_bounds(bytes, &support.geometry, bounds);
+    };
+    native_helix_line_support_field(bytes, construction)?;
+    for bound in bounds {
+        native_optional_f64(bytes, *bound);
+    }
+    Ok(())
+}
+
 /// Emit an embedded support surface followed by its four optional U/V bound
 /// fields when the surface kind carries them.
 fn native_embedded_surface_with_bounds(
@@ -7117,8 +7142,7 @@ fn native_cache_first_curve_context(
                     ))
                 })?;
             let spline = if let Some(construction) = helix_line_support(target, surface) {
-                native_ident(bytes, "spline")?;
-                native_helix_surface_subtype(bytes, construction)?;
+                native_helix_line_support_field(bytes, construction)?;
                 true
             } else {
                 native_embedded_surface(bytes, &surface.geometry)?;
