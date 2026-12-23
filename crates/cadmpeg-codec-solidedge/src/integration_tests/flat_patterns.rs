@@ -10,13 +10,15 @@ use cadmpeg_ir::design::refs::{Evaluated, Member, Position};
 use super::decode;
 use crate::flat_pattern::{container_id, feature_id};
 use crate::test_support::{
-    cube_partition, feature_document_streams, role_partition, wire_members_partition, Feature,
+    cube_partition, feature_document_streams, role_partition, swept_ring_partition,
+    wire_members_partition, Feature,
 };
 
 const FOLDED: &str = "PARASOLID/STREAM0.P_B";
 const FLAT: &str = "PARASOLID/STREAM0FLAT1.P_B";
 const OTHER_UNREAD: &str = "partition.other-unread";
 const FLAT_ASSUMED: &str = "partition.flat-assumed";
+const ROLE_ASSUMED: &str = "body.role-assumed";
 
 fn folded() -> (&'static str, Vec<u8>) {
     let partition = role_partition("MONIKER/BODY_ID_ATTRIB", "SE 7.0.0.1 Type86");
@@ -113,6 +115,35 @@ fn a_flat_pattern_adds_no_body_to_the_design() {
         let flat = ir.design.evaluations[0].content.as_ref().expect("content");
         assert_ne!(flat.delta.records.bodies[0].id, *body);
     }
+}
+
+#[test]
+fn the_role_of_a_flat_body_is_no_assumption() {
+    for (number, expected) in [
+        (87, &[][..]),
+        (86, &["body role 86 is read as a flat pattern"][..]),
+    ] {
+        let role = format!("SE 7.0.0.1 Type{number}");
+        let flat = role_partition("MONIKER/BODY_ID_ATTRIB", &role);
+        let result = part(TAB, &[folded(), (FLAT, flat)]);
+        assert_eq!(messages(&result, FLAT_ASSUMED).len(), 1);
+        assert_eq!(messages(&result, ROLE_ASSUMED), expected);
+    }
+}
+
+#[test]
+fn a_flat_body_keeps_its_procedural_surfaces() {
+    const NULL_REAL: f64 = -3.14158e13;
+    let result = part(TAB, &[folded(), (FLAT, swept_ring_partition(NULL_REAL))]);
+    let ir = result.ir();
+    let [evaluation] = ir.design.evaluations.as_slice() else {
+        panic!("{:?}", messages(&result, OTHER_UNREAD));
+    };
+    let content = evaluation.content.as_ref().expect("the flat body");
+    assert_eq!(content.delta.records.procedural_surfaces.len(), 1);
+    assert!(ir.geometry.procedural_surfaces.is_empty());
+    let report = cadmpeg_ir::validate::validate_neutral(ir).unwrap();
+    assert!(report.is_ok(), "{:?}", report.findings);
 }
 
 #[test]

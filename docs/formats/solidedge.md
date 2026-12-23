@@ -2111,15 +2111,23 @@ that §12.2 uses.
 
 Other `.P_B` streams of the storage are partitions of another role:
 `SKETCH.P_B` holds sketch geometry, and `STREAM<n>FLAT<m>.P_B` holds a flat
-pattern, where `<n>` and `<m>` are one or more ASCII decimal digits. The decoder
+pattern, where `<n>` and `<m>` are one or more ASCII decimal digits. The bodies
+of `SKETCH.P_B` are wire bodies and general bodies without faces. The decoder
 does not read `SKETCH.P_B` and names it with `partition.other-unread`.
+
+A flat-pattern partition holds the flat body itself, one solid body with role
+number 87 (§12.1). All vertices of the body lie on two parallel planes, the two
+sides of the flat sheet. The paired delta stream `STREAM<n>FLAT<m>.D_B` holds
+earlier states of the partition ([`parasolid.md`](parasolid.md) §4.2). The body
+does not need it.
 
 The decoder reads a flat-pattern partition with the envelope and node grammar
 of a primary partition. The flat body is not a body of the design. The decoder
 states a second root timeline that holds one flat-pattern operation, and the
 flat body as the stored state after that operation. The flat body does not
 enter the product bodies, the count of design bodies of §12.2, or the document
-tolerances. A `PartsLiteData` entry does not apply to it.
+tolerances. A `PartsLiteData` entry does not apply to it. A flat body with
+another role number than 87 charges `body.role-assumed`.
 
 The decoder does this when all of these conditions hold:
 
@@ -2377,7 +2385,8 @@ The `identifier` pointer of the ATTRIB_DEF node names a KEY node, and the
 characters of that KEY node are the definition name. A CHAR_VALUES node in the
 `fields` list of the ATTRIBUTE holds the role string. The role string is ASCII
 `SE `, a build number, one space, `Type`, and a decimal role number. Role
-number 86 marks a design body. Role number 96 marks a construction body.
+number 86 marks a design body. Role number 87 marks the body of a flat pattern
+(§10). Role number 96 marks a construction body.
 
 The role number does not depend on the body type. A construction body is a
 solid body (type 1) when its faces enclose a volume, a sheet body (type 3)

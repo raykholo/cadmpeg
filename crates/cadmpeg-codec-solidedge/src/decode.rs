@@ -215,6 +215,7 @@ pub(crate) fn decode(
                     stream,
                     &origin,
                     &displays,
+                    brep::ROLE_DESIGN,
                     &mut partition_losses,
                 )?;
                 // Past the projection, the decoder cannot tell a source defect

@@ -130,6 +130,7 @@ fn body<'a>(
         ordinal,
         &origin,
         &BTreeMap::new(),
+        brep::ROLE_FLAT,
         &mut losses,
     )?;
     decode::validate_partition(ctx, &mut candidate)?;

@@ -161,7 +161,9 @@ fn ptr(node: Node<'_>, field: &str) -> Option<u32> {
 /// The key of the attribute definition that holds the role string of a body.
 const ROLE_DEFINITION: &[u8] = b"MONIKER/BODY_ID_ATTRIB";
 /// The role number of a design body.
-const ROLE_DESIGN: u32 = 86;
+pub(crate) const ROLE_DESIGN: u32 = 86;
+/// The role number of the body of a flat pattern.
+pub(crate) const ROLE_FLAT: u32 = 87;
 /// The role number of a construction body.
 const ROLE_CONSTRUCTION: u32 = 96;
 
@@ -686,13 +688,15 @@ struct FaceRead {
 /// The document of one partition, and the `res_linear` (metres) that each of
 /// its bodies stores. `displays` maps a body identifier to its body entry
 /// (§12.2); a body whose identifier it does not name has no stated display
-/// state or name.
+/// state or name. `expected` is the role number of a body of this partition
+/// that is not a construction body.
 pub(crate) fn project(
     ctx: &DecodeContext<'_>,
     records: &PrimaryRecords<'_>,
     stream: u32,
     origin: &Origin,
     displays: &BTreeMap<u32, crate::parts_lite::Entry>,
+    expected: u32,
     losses: &mut Vec<LossNote>,
 ) -> Result<(CadIr, BTreeMap<BodyId, Option<f64>>), CodecError> {
     let mut nodes = BTreeMap::new();
@@ -755,11 +759,16 @@ pub(crate) fn project(
         }
         let role = stated.map(|(number, _)| number);
         if let Some(number) =
-            role.filter(|number| *number != ROLE_DESIGN && *number != ROLE_CONSTRUCTION)
+            role.filter(|number| *number != expected && *number != ROLE_CONSTRUCTION)
         {
+            let reading = if expected == ROLE_FLAT {
+                "a flat pattern"
+            } else {
+                "design geometry"
+            };
             losses.push(
                 SolidEdgeLossCode::BodyRoleAssumed
-                    .note(format!("body role {number} is read as design geometry")),
+                    .note(format!("body role {number} is read as {reading}")),
             );
         }
         if role == Some(ROLE_CONSTRUCTION) {
