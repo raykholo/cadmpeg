@@ -6393,3 +6393,31 @@ pub(crate) mod macro_curve_component_tail {
     /// Offset of `zeros` (`bytes[6]`). Spec §2.3.
     pub(crate) const ZEROS: usize = 9;
 }
+
+/// Byte offsets for the `move_body_transform` record.
+///
+/// Spec §2. Record length 204 B.
+///
+/// ```text
+/// Offsets from the first rotation value, which follows the identifiers of the last body by three u32.
+/// ```
+pub(crate) mod move_body_transform {
+    /// Record length in bytes. Spec §2.
+    pub(crate) const LEN: usize = 204;
+    /// Offset of `rotation` (`f64[9]`, little-endian). Spec §2.
+    pub(crate) const ROTATION: usize = 0;
+    /// Offset of `no_rotation` (`u64`, little-endian). Spec §2.
+    pub(crate) const NO_ROTATION: usize = 72;
+    /// Offset of `shift` (`f64[3]`, little-endian). Spec §2.
+    pub(crate) const SHIFT: usize = 80;
+    /// Offset of `scale` (`f64`, little-endian). Spec §2.
+    pub(crate) const SCALE: usize = 104;
+    /// Offset of `zero` (`u64`, little-endian). Spec §2.
+    pub(crate) const ZERO: usize = 112;
+    /// Offset of `zero_word` (`u32`, little-endian). Spec §2.
+    pub(crate) const ZERO_WORD: usize = 144;
+    /// Offset of `copy` (`u32`, little-endian). Spec §2.
+    pub(crate) const COPY: usize = 196;
+    /// Offset of `copy_count` (`u32`, little-endian). Spec §2.
+    pub(crate) const COPY_COUNT: usize = 200;
+}

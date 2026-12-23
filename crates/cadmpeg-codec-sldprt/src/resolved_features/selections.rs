@@ -125,7 +125,7 @@ pub(super) fn compact_body_selections(
                     && (u64_from_index(start)..u64_from_index(end)).contains(&class.offset)
             });
             match (data_classes.next(), data_classes.next()) {
-                (Some(class), None) => super::direct_edits::move_body_translation_record(
+                (Some(class), None) => super::direct_edits::move_body_selection_record(
                     &lane.native_payload,
                     start,
                     end,

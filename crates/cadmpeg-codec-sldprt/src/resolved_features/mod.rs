@@ -73,6 +73,8 @@ pub(crate) mod base_flanges;
 
 pub(crate) mod bindings;
 
+pub(crate) mod body_moves;
+
 pub(crate) mod classes;
 
 pub(crate) mod compact_reference_planes;

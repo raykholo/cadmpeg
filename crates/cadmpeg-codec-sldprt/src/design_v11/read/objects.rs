@@ -6,7 +6,6 @@ use std::collections::{BTreeMap, HashMap, HashSet};
 use cadmpeg_core::decode::DecodeContext;
 use cadmpeg_core::CodecError;
 use cadmpeg_ir::design::options::BooleanOp;
-use cadmpeg_ir::scalar::Length;
 use cadmpeg_ir::units::UnitVector3;
 
 use super::super::Witnessed;
@@ -14,9 +13,10 @@ use crate::classification::{classify, FeatureClass};
 use crate::design_read::nodes::Node;
 use crate::records::{Feature, FeatureHistory, FeatureInputLane};
 use crate::resolved_features::axes::{revolution_inputs, RevolutionInputs};
+use crate::resolved_features::body_moves::{body_moves, BodyMove};
 use crate::resolved_features::component_paths::adjacent_extrusion_profiles;
 use crate::resolved_features::curves::{lane_sketch_plane_frames, SketchPlaneFrame};
-use crate::resolved_features::direct_edits::{move_body_translations, move_face_directions};
+use crate::resolved_features::direct_edits::move_face_directions;
 use crate::resolved_features::drafts::{draft_operands_of, DraftOperands};
 use crate::resolved_features::holes::{self, HolePositionSketches};
 use crate::resolved_features::lofts::{self, LoftOperands};
@@ -34,8 +34,8 @@ use crate::resolved_features::terminations::{
 
 pub(in crate::design_v11) struct Objects<'a> {
     pub(in crate::design_v11) hole_bodies: HashMap<String, Vec<u32>>,
-    /// The translation of each body move.
-    pub(in crate::design_v11) body_moves: BTreeMap<String, [Length; 3]>,
+    /// The motion and the copy mode of each body move.
+    pub(in crate::design_v11) body_moves: BTreeMap<String, BodyMove>,
     pub(in crate::design_v11) combines: HashMap<String, CombineSelection>,
     pub(in crate::design_v11) drafts: HashMap<String, DraftOperands>,
     /// The direction of each face move.
@@ -206,7 +206,7 @@ impl<'a> Objects<'a> {
         }
         Ok(Self {
             hole_bodies,
-            body_moves: move_body_translations(histories, lanes),
+            body_moves: body_moves(histories, lanes),
             combines: combine_selections(histories, lanes).0,
             drafts: draft_operands_of(histories, lanes)?,
             face_moves: move_face_directions(histories, lanes),

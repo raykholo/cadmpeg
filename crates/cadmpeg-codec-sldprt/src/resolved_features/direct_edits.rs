@@ -8,30 +8,27 @@ use crate::classification::{classify, FeatureClass};
 use crate::records::FeatureInputLane;
 use cadmpeg_core::decode::u64_from_index;
 use cadmpeg_core::decode::View;
-use cadmpeg_ir::scalar::{FiniteReal, Length};
-use cadmpeg_ir::units::FiniteVector3;
+use cadmpeg_ir::scalar::FiniteReal;
 use cadmpeg_ir::units::UnitVector3;
 use std::collections::BTreeMap;
 
-const EPS_DIRECT_EDITS_MOVE_BODY_TRANSLATION_RECORD_E9: f64 = 1.0e-9;
-const EPS_DIRECT_EDITS_MOVE_BODY_TRANSLATION_RECORD_E12: f64 = 1.0e-12;
+const EPS_DIRECT_EDITS_MOVE_BODY_SELECTION_RECORD_E9: f64 = 1.0e-9;
 const EPS_DIRECT_EDITS_ENRICH_HISTORY_MOVE_FACE_TRANSLATIONS_E12: f64 = 1.0e-12;
 
 #[derive(Debug, Clone, PartialEq)]
-pub(super) struct MoveBodyTranslationRecord {
+pub(super) struct MoveBodySelectionRecord {
     pub(super) selection_offset: usize,
     pub(super) local_body_ids: Vec<u32>,
-    translation_m: FiniteVector3,
 }
 
-pub(super) fn move_body_translation_record(
+pub(super) fn move_body_selection_record(
     payload: &[u8],
     object_start: usize,
     object_end: usize,
     data_class_offset: u64,
-) -> Option<MoveBodyTranslationRecord> {
+) -> Option<MoveBodySelectionRecord> {
     const TRAILER_OFFSET: usize = 200;
-    const NON_COPY_TRAILER: [u8; 8] = [1, 0, 0, 0, 0, 0, 1, 0];
+    const TRAILER: [u8; 8] = [1, 0, 0, 0, 0, 0, 1, 0];
     let (Ok(data_class_offset), Some(end)) = (
         usize::try_from(data_class_offset),
         super::DeclaredEnd::of(object_end, payload.len()),
@@ -73,7 +70,7 @@ pub(super) fn move_body_translation_record(
             || payload.get(ids_end..ids_end + 4) != Some(u32::MAX.to_le_bytes().as_slice())
             || payload.get(ids_end + 4..matrix_offset) != Some([0; 8].as_slice())
             || payload.get(matrix_offset + TRAILER_OFFSET..matrix_offset + TRAILER_OFFSET + 8)
-                != Some(NON_COPY_TRAILER.as_slice())
+                != Some(TRAILER.as_slice())
         {
             continue;
         }
@@ -91,33 +88,20 @@ pub(super) fn move_body_translation_record(
             .iter()
             .zip([1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0])
             .any(|(actual, expected)| {
-                (actual.get() - expected).abs() > EPS_DIRECT_EDITS_MOVE_BODY_TRANSLATION_RECORD_E9
+                (actual.get() - expected).abs() > EPS_DIRECT_EDITS_MOVE_BODY_SELECTION_RECORD_E9
             })
             || payload.get(matrix_offset + 72..matrix_offset + 80)
                 != Some(1u64.to_le_bytes().as_slice())
             || (0..3).any(|index| scalar(matrix_offset + 80 + index * 8).is_none())
             || scalar(matrix_offset + 104).is_none_or(|value| {
-                (value.get() - 1.0).abs() > EPS_DIRECT_EDITS_MOVE_BODY_TRANSLATION_RECORD_E9
+                (value.get() - 1.0).abs() > EPS_DIRECT_EDITS_MOVE_BODY_SELECTION_RECORD_E9
             })
         {
             continue;
         }
-        let (Some(x), Some(y), Some(z)) = (
-            scalar(matrix_offset + 112),
-            scalar(matrix_offset + 120),
-            scalar(matrix_offset + 128),
-        ) else {
+        if (0..3).any(|index| scalar(matrix_offset + 112 + index * 8).is_none()) {
             continue;
-        };
-        let canonical = |component: FiniteReal| {
-            if component.get().abs() <= EPS_DIRECT_EDITS_MOVE_BODY_TRANSLATION_RECORD_E12 {
-                FiniteReal::ZERO
-            } else {
-                component
-            }
-        };
-        let translation_m =
-            FiniteVector3::from_components(canonical(x), canonical(y), canonical(z));
+        }
         let Some(ids) = payload.get(ids_start..ids_end) else {
             continue;
         };
@@ -128,17 +112,16 @@ pub(super) fn move_body_translation_record(
         if candidate.is_some() {
             return None;
         }
-        candidate = Some(MoveBodyTranslationRecord {
+        candidate = Some(MoveBodySelectionRecord {
             selection_offset,
             local_body_ids,
-            translation_m,
         });
     }
     candidate
 }
 
 pub(super) fn move_body_selection_at(payload: &[u8], offset: usize) -> Option<Vec<u32>> {
-    move_body_translation_record(payload, offset, payload.len(), u64_from_index(offset))
+    move_body_selection_record(payload, offset, payload.len(), u64_from_index(offset))
         .filter(|record| record.selection_offset == offset)
         .map(|record| record.local_body_ids)
 }
@@ -289,108 +272,10 @@ pub(crate) fn move_face_directions(
     directions
 }
 
-/// Add non-copy translations carried by Move/Copy Body data children.
-pub(crate) fn enrich_history_move_body_translations(
-    histories: &mut [crate::records::FeatureHistory],
-    lanes: &[FeatureInputLane],
-) {
-    let translations = move_body_translations(histories, lanes);
-    for feature in histories
-        .iter_mut()
-        .flat_map(|history| &mut history.features)
-    {
-        let Some(translation) = translations.get(&feature.id) else {
-            continue;
-        };
-        if feature.properties.contains_key("Translation") {
-            continue;
-        }
-        let [x, y, z] = translation.map(Length::get);
-        feature.properties.insert(
-            cadmpeg_core::nonblank_literal!("Translation"),
-            format!("{x}mm,{y}mm,{z}mm"),
-        );
-    }
-}
-
-/// The translation of each Move/Copy Body that moves without a copy, by its
-/// history record.
-pub(crate) fn move_body_translations(
-    histories: &[crate::records::FeatureHistory],
-    lanes: &[FeatureInputLane],
-) -> BTreeMap<String, [Length; 3]> {
-    let mut candidates = BTreeMap::<(usize, usize), Vec<Option<FiniteVector3>>>::new();
-    for lane in lanes {
-        let names = FeatureObjectNames::new(&lane.names);
-        let mut starts = Vec::new();
-        for (history_index, history) in histories.iter().enumerate() {
-            for (feature_index, feature) in history.features.iter().enumerate() {
-                if let Some(name) = names.of(feature) {
-                    starts.push((name.offset, history_index, feature_index));
-                }
-            }
-        }
-        starts.sort_unstable_by_key(|left| left.0);
-        for (index, &(start, history_index, feature_index)) in starts.iter().enumerate() {
-            let feature = &histories[history_index].features[feature_index];
-            if classify(feature) != Some(FeatureClass::MoveBody) {
-                continue;
-            }
-            let Some(end) = super::DeclaredEnd::of(
-                starts
-                    .get(index + 1)
-                    .and_then(|entry| usize::try_from(entry.0).ok())
-                    .unwrap_or(lane.native_payload.len()),
-                lane.native_payload.len(),
-            )
-            .map(super::DeclaredEnd::get) else {
-                continue;
-            };
-            let Some(start) = usize::try_from(start).ok().filter(|start| *start < end) else {
-                continue;
-            };
-            let mut data_classes = lane.classes.iter().filter(|class| {
-                class.name == "moMoveCopyBodyData_c"
-                    && (u64_from_index(start)..u64_from_index(end)).contains(&class.offset)
-            });
-            let candidate = match (data_classes.next(), data_classes.next()) {
-                (Some(class), None) => {
-                    move_body_translation_record(&lane.native_payload, start, end, class.offset)
-                        .map(|record| record.translation_m)
-                }
-                _ => None,
-            };
-            candidates
-                .entry((history_index, feature_index))
-                .or_default()
-                .push(candidate);
-        }
-    }
-    let mut translations = BTreeMap::new();
-    for ((history_index, feature_index), candidates) in candidates {
-        let Some((&Some(first), rest)) = candidates.split_first() else {
-            continue;
-        };
-        if rest.iter().any(|candidate| *candidate != Some(first)) {
-            continue;
-        }
-        let first = first.get();
-        let component = |metres: f64| Length::new(metres * 1000.0);
-        if let (Some(x), Some(y), Some(z)) =
-            (component(first.x), component(first.y), component(first.z))
-        {
-            let feature = &histories[history_index].features[feature_index];
-            translations.insert(feature.id.clone(), [x, y, z]);
-        }
-    }
-    translations
-}
-
 #[cfg(test)]
 mod tests {
     use super::{
-        enrich_history_move_body_translations, enrich_history_move_face_translations,
-        move_body_translation_record, MoveBodyTranslationRecord,
+        enrich_history_move_face_translations, move_body_selection_record, MoveBodySelectionRecord,
     };
     use crate::records::FeatureInputLane;
     use crate::records::FeatureSource;
@@ -402,8 +287,6 @@ mod tests {
 
     use cadmpeg_core::decode::u64_from_index;
     use cadmpeg_ir::math::Vector3;
-    use cadmpeg_ir::scalar::FiniteReal;
-    use cadmpeg_ir::units::FiniteVector3;
     use std::collections::BTreeMap;
 
     fn enrich_history_move_face_translations_test(
@@ -438,57 +321,6 @@ mod tests {
                 content: Vec::new(),
             }],
         }
-    }
-
-    fn move_body_enrichment_input() -> (Vec<FeatureHistory>, FeatureInputLane) {
-        let mut histories = vec![move_face_history()];
-        let feature = &mut histories[0].features[0];
-        feature.name = "Move Body".into();
-        feature.kind = "Body-Move/Copy".into();
-        feature.input_class = Some("moMoveCopyBody_c".into());
-        let mut lane = line_reference_lane(&[], 0);
-        lane.names[0].value = "Move Body".into();
-        (histories, lane)
-    }
-
-    #[test]
-    fn move_body_enrichment_writes_translation() {
-        let (mut histories, mut lane) = move_body_enrichment_input();
-        let selection_offset = 64;
-        let payload = &mut lane.native_payload;
-        payload[selection_offset..selection_offset + 4].copy_from_slice(&2u32.to_le_bytes());
-        payload[selection_offset + 4..selection_offset + 8].copy_from_slice(&17u32.to_le_bytes());
-        payload[selection_offset + 8..selection_offset + 12].copy_from_slice(&23u32.to_le_bytes());
-        payload[selection_offset + 12..selection_offset + 16]
-            .copy_from_slice(&u32::MAX.to_le_bytes());
-        let matrix_offset = selection_offset + 24;
-        for (index, value) in [1.0f64, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0]
-            .into_iter()
-            .enumerate()
-        {
-            payload[matrix_offset + index * 8..matrix_offset + index * 8 + 8]
-                .copy_from_slice(&value.to_le_bytes());
-        }
-        payload[matrix_offset + 72..matrix_offset + 80].copy_from_slice(&1u64.to_le_bytes());
-        payload[matrix_offset + 104..matrix_offset + 112].copy_from_slice(&1.0f64.to_le_bytes());
-        for (index, value) in [0.01f64, -0.02, 0.03].into_iter().enumerate() {
-            payload[matrix_offset + 112 + index * 8..matrix_offset + 120 + index * 8]
-                .copy_from_slice(&value.to_le_bytes());
-        }
-        payload[matrix_offset + 200..matrix_offset + 208]
-            .copy_from_slice(&[1, 0, 0, 0, 0, 0, 1, 0]);
-        lane.classes.push(FeatureInputClass {
-            id: "move-body-data".into(),
-            parent: "lane".into(),
-            ordinal: 1,
-            offset: u64_from_index(selection_offset),
-            name: "moMoveCopyBodyData_c".into(),
-        });
-
-        enrich_history_move_body_translations(&mut histories, std::slice::from_ref(&lane));
-        assert!(histories[0].features[0]
-            .properties
-            .contains_key("Translation"));
     }
 
     fn line_reference_lane(directions: &[Vector3], direction_specs: usize) -> FeatureInputLane {
@@ -614,7 +446,7 @@ mod tests {
     }
 
     #[test]
-    fn move_body_translation_requires_fixed_identity_and_non_copy_trailer() {
+    fn move_body_selection_requires_fixed_identity_and_trailer() {
         let selection_offset = 64;
         let mut payload = vec![0; 384];
         payload[selection_offset..selection_offset + 4].copy_from_slice(&2u32.to_le_bytes());
@@ -640,26 +472,21 @@ mod tests {
             .copy_from_slice(&[1, 0, 0, 0, 0, 0, 1, 0]);
 
         assert_eq!(
-            move_body_translation_record(&payload, 0, payload.len(), 0),
-            Some(MoveBodyTranslationRecord {
+            move_body_selection_record(&payload, 0, payload.len(), 0),
+            Some(MoveBodySelectionRecord {
                 selection_offset,
                 local_body_ids: vec![17, 23],
-                translation_m: FiniteVector3::from_components(
-                    FiniteReal::new(0.01).expect("finite x"),
-                    FiniteReal::new(-0.02).expect("finite y"),
-                    FiniteReal::new(0.03).expect("finite z"),
-                ),
             })
         );
         let mut rotated = payload.clone();
         rotated[matrix_offset..matrix_offset + 8].copy_from_slice(&0.0f64.to_le_bytes());
         assert_eq!(
-            move_body_translation_record(&rotated, 0, rotated.len(), 0),
+            move_body_selection_record(&rotated, 0, rotated.len(), 0),
             None
         );
         payload[matrix_offset + 200] = 0;
         assert_eq!(
-            move_body_translation_record(&payload, 0, payload.len(), 0),
+            move_body_selection_record(&payload, 0, payload.len(), 0),
             None
         );
     }

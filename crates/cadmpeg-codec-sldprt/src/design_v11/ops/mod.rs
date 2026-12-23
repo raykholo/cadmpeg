@@ -89,6 +89,8 @@ pub(super) struct Out {
     centroid_centers: Vec<FeatureId>,
     /// The scales whose center word `1` is read as the model origin.
     origin_centers: Vec<FeatureId>,
+    /// The body moves whose motion is the placement stored for their mates.
+    mate_placements: Vec<FeatureId>,
     /// The fields whose value no record of their feature stores.
     pub(super) inferred: Vec<(FeatureId, &'static str)>,
     /// The planar surfaces whose boundary the two defining component paths of
@@ -235,6 +237,15 @@ impl Out {
                 "{} scales store center word 1, which is read as the model origin; the reading \
                  is assumed until stored parts settle it (EV-249): {}",
                 self.origin_centers.len(),
+                listed(features.map(|feature| feature.as_str().to_owned()))
+            )));
+        }
+        if !self.mate_placements.is_empty() {
+            let features = self.mate_placements.iter();
+            notes.push(SldprtLossCode::DesignBodyMovePlacementAssumed.note(format!(
+                "{} body moves are placed by mates that the decoder does not read; the stored \
+                 placement is read as their motion and does not follow the mated geometry: {}",
+                self.mate_placements.len(),
                 listed(features.map(|feature| feature.as_str().to_owned()))
             )));
         }

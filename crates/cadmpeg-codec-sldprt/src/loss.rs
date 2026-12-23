@@ -1008,6 +1008,9 @@ pub(crate) enum SldprtLossCode {
     /// Scales whose center word the decoder reads as the centroid or the
     /// model origin. Both readings are assumed.
     DesignScaleCenterAssumed,
+    /// Body moves that mates place and that state the stored placement as
+    /// their motion. The decoder does not read the mates.
+    DesignBodyMovePlacementAssumed,
     /// Typed extrudes whose sketch holds no profile curve, so their `Sketch`
     /// pick takes no region.
     DesignExtrudeSketchEmpty,
@@ -1523,6 +1526,7 @@ impl SldprtLossCode {
             Self::DesignPatternAxisFromCopies => "design.pattern-axis-from-copies",
             Self::DesignPlanarBoundaryDefiningPaths => "design.planar-boundary-defining-paths",
             Self::DesignScaleCenterAssumed => "design.scale-center-assumed",
+            Self::DesignBodyMovePlacementAssumed => "design.body-move-placement-assumed",
             Self::DesignExtrudeSketchEmpty => "design.extrude-sketch-empty",
             Self::DesignExtrudeProfileUnchecked => "design.extrude-profile-unchecked",
             Self::DesignRevolveAxisLineInferred => "design.revolve-axis-line-inferred",
@@ -1882,6 +1886,7 @@ impl SldprtLossCode {
             | Self::DesignPatternAxisFromCopies
             | Self::DesignPlanarBoundaryDefiningPaths
             | Self::DesignScaleCenterAssumed
+            | Self::DesignBodyMovePlacementAssumed
             | Self::DesignFeatureUnresolved
             | Self::DesignNativeValueOmitted
             | Self::DesignDatumUnresolved
@@ -2098,6 +2103,7 @@ impl SldprtLossCode {
             | Self::DesignPatternAxisFromCopies
             | Self::DesignPlanarBoundaryDefiningPaths
             | Self::DesignScaleCenterAssumed
+            | Self::DesignBodyMovePlacementAssumed
             | Self::DesignExtrudeSketchEmpty
             | Self::DesignExtrudeProfileUnchecked
             | Self::DesignSketchDimensionCircle
@@ -2829,6 +2835,7 @@ mod tests {
                 "design.pattern-axis-from-copies",
                 "design.planar-boundary-defining-paths",
                 "design.scale-center-assumed",
+                "design.body-move-placement-assumed",
                 "design.extrude-sketch-empty",
                 "design.extrude-profile-unchecked",
                 "design.sketch-dimension-circle",
