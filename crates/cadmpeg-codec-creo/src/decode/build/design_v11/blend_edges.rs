@@ -21,7 +21,7 @@ use cadmpeg_ir::design::ids::{FeatureId, SketchEntityId};
 use cadmpeg_ir::design::names::{GenerationRole, Generator, NameKind, TopoName};
 use cadmpeg_ir::design::ops::dressup::{ChamferSize, FilletSet, FilletSize};
 use cadmpeg_ir::design::ops::shared::{Limit, Span};
-use cadmpeg_ir::design::ops::swept::ExtrudeDirection;
+use cadmpeg_ir::design::ops::swept::{ExtrudeDirection, ExtrudeOrigin};
 use cadmpeg_ir::design::selection::{MemberOrder, PickTarget, Selection};
 use cadmpeg_ir::document::{CadIr, Topology};
 use cadmpeg_ir::geometry::{SolvedCurveGeometry, SolvedSurfaceGeometry};
@@ -851,6 +851,9 @@ impl Sweep<'_> {
             .filter(|&other| self.source(number, other).is_none())
             .collect::<Vec<_>>();
         if sides == [face] {
+            if extrude.origin != Some(ExtrudeOrigin::ProfilePlane) {
+                return None;
+            }
             let Some(Span::Between { start, end }) = &extrude.span else {
                 return None;
             };
