@@ -290,10 +290,10 @@ fn wall(result: &EditableDecodeResult) -> (f64, Option<WallSide>) {
     (value.get(), side.clone())
 }
 
-fn assert_wall(result: &EditableDecodeResult, thickness: f64, side: Option<WallSide>) {
+fn assert_wall(result: &EditableDecodeResult, thickness: f64, side: Option<&WallSide>) {
     let (stated, stated_side) = wall(result);
     assert!((stated - thickness).abs() <= TOLERANCE, "{stated}");
-    assert_eq!(stated_side, side);
+    assert_eq!(stated_side.as_ref(), side);
     assert_eq!(
         charged(result, CreoLossCode::FeatureShellDirectionInferred),
         side.is_some()
@@ -306,7 +306,7 @@ fn removed(result: &EditableDecodeResult) -> Option<Vec<(String, i64)>> {
     let picks = match &shell(result).removed.picks {
         Picks::Unread => return None,
         Picks::Named(picks) => picks,
-        picks => panic!("named faces: {picks:#?}"),
+        picks @ Picks::Rule { .. } => panic!("named faces: {picks:#?}"),
     };
     Some(
         picks
@@ -379,7 +379,7 @@ fn assert_extrude(result: &EditableDecodeResult, length: f64) {
 fn an_extrude_and_a_shell_with_a_face_roster_are_stated_complete() {
     let result = Part::new(Removed::Roster(&[END_CAP])).decode();
     assert_extrude(&result, 4.0);
-    assert_wall(&result, 2.0, Some(WallSide::Inside));
+    assert_wall(&result, 2.0, Some(&WallSide::Inside));
     assert_eq!(removed(&result), Some(vec![face(EXTRUDE, END_CAP)]));
     assert!(!charged(
         &result,
@@ -390,7 +390,7 @@ fn an_extrude_and_a_shell_with_a_face_roster_are_stated_complete() {
 #[test]
 fn a_shell_without_a_roster_removes_the_one_face_its_table_references() {
     let result = Part::new(Removed::References(&[END_CAP])).decode();
-    assert_wall(&result, 2.0, Some(WallSide::Inside));
+    assert_wall(&result, 2.0, Some(&WallSide::Inside));
     assert_eq!(removed(&result), Some(vec![face(EXTRUDE, END_CAP)]));
     assert!(!charged(
         &result,
@@ -401,7 +401,7 @@ fn a_shell_without_a_roster_removes_the_one_face_its_table_references() {
 #[test]
 fn a_roster_states_every_removed_face() {
     let result = Part::new(Removed::Roster(&[SIDE, END_CAP])).decode();
-    assert_wall(&result, 2.0, Some(WallSide::Inside));
+    assert_wall(&result, 2.0, Some(&WallSide::Inside));
     assert_eq!(
         removed(&result),
         Some(vec![face(EXTRUDE, SIDE), face(EXTRUDE, END_CAP)])
@@ -411,7 +411,7 @@ fn a_roster_states_every_removed_face() {
 #[test]
 fn two_referenced_faces_without_a_roster_leave_the_removed_faces_unread() {
     let result = Part::new(Removed::References(&[SIDE, END_CAP])).decode();
-    assert_wall(&result, 2.0, Some(WallSide::Inside));
+    assert_wall(&result, 2.0, Some(&WallSide::Inside));
     assert_eq!(removed(&result), None);
     assert!(charged(
         &result,
@@ -426,7 +426,7 @@ fn a_shell_that_offsets_away_from_the_material_is_outside() {
         ..Part::new(Removed::Roster(&[END_CAP]))
     }
     .decode();
-    assert_wall(&result, 2.0, Some(WallSide::Outside));
+    assert_wall(&result, 2.0, Some(&WallSide::Outside));
 }
 
 #[test]
@@ -437,7 +437,7 @@ fn an_inch_part_states_its_lengths_in_millimeters() {
     }
     .decode();
     assert_extrude(&result, 101.6);
-    assert_wall(&result, 50.8, Some(WallSide::Inside));
+    assert_wall(&result, 50.8, Some(&WallSide::Inside));
     assert_eq!(removed(&result), Some(vec![face(EXTRUDE, END_CAP)]));
 }
 
@@ -497,7 +497,7 @@ fn a_chamfer_first_created_as_a_shell_is_stated_between_the_extrude_and_the_shel
     // No body states which faces lie beside the chamfer.
     assert!(matches!(set.edges.picks, Picks::Unread));
 
-    assert_wall(&result, 2.0, Some(WallSide::Inside));
+    assert_wall(&result, 2.0, Some(&WallSide::Inside));
     assert_eq!(removed(&result), Some(vec![face(EXTRUDE, END_CAP)]));
 }
 
