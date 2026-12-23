@@ -495,3 +495,46 @@ fn a_row_stated_as_construction_without_a_stored_class_is_charged() {
         );
     }
 }
+
+#[test]
+fn a_saved_arc_dropped_for_its_parameters_is_charged() {
+    use std::f64::consts::PI;
+    let kind = crate::loss::CreoLossCode::SectionSegmentGeometryUnresolved.kind();
+    for (parameters, charged) in [([None; 2], 0), ([Some(PI), Some(PI)], 1)] {
+        let mut scan = empty_section_scan();
+        scan.features.definitions[0].saved_section =
+            Some(crate::feature::definitions::FeatureSavedSection {
+                entities: vec![crate::feature::definitions::FeatureSavedEntity::Arc(
+                    crate::feature::definitions::FeatureSavedArc {
+                        entity_id: 30,
+                        center: [Some(0.0); 3],
+                        radius: Some(2.0),
+                        endpoints: [
+                            [Some(0.0), Some(-2.0), Some(0.0)],
+                            [Some(-2.0), Some(0.0), Some(0.0)],
+                        ],
+                        parameters,
+                        body: Vec::new(),
+                        offset: 0,
+                    },
+                )],
+                offset: 0,
+            });
+        let mut losses = Vec::new();
+        crate::decode::with_service_context(|ctx| {
+            super::transfer_sketches(
+                ctx,
+                &scan,
+                &mut cadmpeg_ir::document::CadIr::empty(),
+                &mut cadmpeg_ir::AnnotationBuilder::new(),
+                &mut losses,
+                &mut crate::decode::source_carriers::SourceUnitCarriers::default(),
+            )
+        })
+        .expect("transfer the sketches");
+        assert_eq!(
+            losses.iter().filter(|loss| loss.code == kind).count(),
+            charged
+        );
+    }
+}
