@@ -54,6 +54,7 @@ use crate::decode::analytic::vertices::{
 
 use super::{fc05_cap_pair_model_frame, fc05_model_frame, NativeSurfaceNamespaces};
 
+mod arc_loop;
 mod cone_generator;
 mod cylinder_intersection;
 mod fillet_intersection;
@@ -2730,6 +2731,33 @@ fn native_parameter_loop_polygons(
                 polygon: chord_arc.inscribed,
                 conservative: Some(chord_arc.circumscribed),
             }));
+        }
+        if let [first, second] = lp.half_edges() {
+            let arcs = [first, second].map(|half_edge| {
+                curve_evidence
+                    .model_curve(half_edge.curve_id)
+                    .and_then(|curve| {
+                        curve_evidence
+                            .source_carriers
+                            .curve_geometry(curve)
+                            .solved()
+                    })
+            });
+            if let ([Some(first_arc), Some(second_arc)], true) =
+                (arcs, first.curve_id != second.curve_id)
+            {
+                if let Some(arc_pair) = arc_loop::proved_nurbs_arc_pair_loop(
+                    ctx,
+                    [first_arc, second_arc],
+                    surface,
+                    &world_segments,
+                )? {
+                    return Ok(Some(NativeParameterLoopPolygon {
+                        polygon: arc_pair.inscribed,
+                        conservative: Some(arc_pair.circumscribed),
+                    }));
+                }
+            }
         }
     }
     if segments.len() < 3
