@@ -1915,8 +1915,7 @@ fn body_bounds_admit_only_ordered_finite_cache_frames() {
     assert_eq!(json_wire::to_value(&record).unwrap(), wire);
     for (field, value) in [
         ("entity_suffix", cadmpeg_core::json!(u64::MAX)),
-        ("entity_suffix", cadmpeg_core::json!(u32::MAX)),
-        ("record_indices", cadmpeg_core::json!([11, 12, 14])),
+        ("record_indices", cadmpeg_core::json!([11, 12, 11])),
         ("record_byte_offsets", cadmpeg_core::json!([20, 20, 60])),
         ("value_byte_offsets", cadmpeg_core::json!([20, 41, 61])),
         (
@@ -1935,6 +1934,10 @@ fn body_bounds_admit_only_ordered_finite_cache_frames() {
             "{field}"
         );
     }
+    let mut scattered = wire.clone();
+    scattered["record_indices"] = cadmpeg_core::json!([25, 26, 41]);
+    let stored: super::bodies::DesignBodyBounds = json_wire::from_value(scattered.clone()).unwrap();
+    assert_eq!(json_wire::to_value(&stored).unwrap(), scattered);
     for value in [f64::NAN, f64::INFINITY, f64::NEG_INFINITY] {
         let mut invalid = super::bodies::DesignBodyBoundsWire::from(record.clone());
         invalid.maximum.x = value;

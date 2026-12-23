@@ -141,6 +141,8 @@ pub(crate) struct DesignBodyBounds {
     entity_suffix: u32,
     /// Byte offset of the owning Design entity header.
     entity_byte_offset: u64,
+    /// Scene node, Scene state, and Scene auxiliary record identities.
+    record_indices: [u32; 3],
     /// Indexed-header byte offsets parallel to `record_indices`.
     record_byte_offsets: [u64; 3],
     /// First f64 byte of each repeated sextuple.
@@ -164,6 +166,7 @@ impl Clone for DesignBodyBounds {
             id: self.id.clone(),
             entity_suffix: self.entity_suffix,
             entity_byte_offset: self.entity_byte_offset,
+            record_indices: self.record_indices,
             record_byte_offsets: self.record_byte_offsets,
             value_byte_offsets: self.value_byte_offsets,
             body_binding_ids: self.body_binding_ids.clone(),
@@ -195,7 +198,7 @@ impl Serialize for DesignBodyBounds {
             id: self.id.text(),
             entity_suffix: self.entity_suffix(),
             entity_byte_offset: self.entity_byte_offset,
-            record_indices: self.record_indices(),
+            record_indices: self.record_indices,
             record_byte_offsets: self.record_byte_offsets,
             value_byte_offsets: self.value_byte_offsets,
             body_binding_ids: &self.body_binding_ids,
@@ -215,7 +218,7 @@ pub(crate) struct DesignBodyBoundsWire<P = Point3> {
     pub(crate) entity_suffix: u64,
     /// Byte offset of the owning Design entity header.
     pub(crate) entity_byte_offset: u64,
-    /// Three consecutive indexed record identities carrying the cache.
+    /// Scene node, Scene state, and Scene auxiliary record identities.
     pub(crate) record_indices: [u32; 3],
     /// Indexed-header byte offsets parallel to `record_indices`.
     pub(crate) record_byte_offsets: [u64; 3],
@@ -256,11 +259,9 @@ impl DesignBodyBounds {
     fn validate_layout<P>(wire: &DesignBodyBoundsWire<P>) -> Result<u32, String> {
         let entity_suffix = u32::try_from(wire.entity_suffix)
             .map_err(|_| "entity_suffix exceeds indexed record range")?;
-        let last = entity_suffix
-            .checked_add(3)
-            .ok_or("entity_suffix leaves no room for three cache records")?;
-        if wire.record_indices != [last - 2, last - 1, last] {
-            return Err("record_indices must follow entity_suffix consecutively".into());
+        let [node, state, auxiliary] = wire.record_indices;
+        if node == state || node == auxiliary || state == auxiliary {
+            return Err("record_indices must name three records".into());
         }
         if !wire
             .record_byte_offsets
@@ -294,6 +295,7 @@ impl DesignBodyBounds {
             )?,
             entity_suffix,
             entity_byte_offset: wire.entity_byte_offset,
+            record_indices: wire.record_indices,
             record_byte_offsets: wire.record_byte_offsets,
             value_byte_offsets: wire.value_byte_offsets,
             body_binding_ids: wire.body_binding_ids,
@@ -319,13 +321,6 @@ impl DesignBodyBounds {
     }
     pub(crate) fn entity_suffix(&self) -> u64 {
         u64::from(self.entity_suffix)
-    }
-    fn record_indices(&self) -> [u32; 3] {
-        [
-            self.entity_suffix + 1,
-            self.entity_suffix + 2,
-            self.entity_suffix + 3,
-        ]
     }
 }
 

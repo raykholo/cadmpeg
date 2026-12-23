@@ -6,16 +6,22 @@ use cadmpeg_core::container::ContainerRole;
 
 use crate::bytes::take_reference;
 use crate::container::ContainerScan;
+use crate::design::decode::meta::DesignPrimaryFrame;
 use crate::design::decode::text::design_record_id;
 use crate::design::RECIPES;
 use crate::ids::native_stream;
+use crate::layout::base_feature_scene_auxiliary as scene_auxiliary;
+use crate::layout::base_feature_scene_box as scene_state;
+use crate::layout::base_feature_scene_node as scene_node;
 use crate::layout::indexed_design_record_header;
 use crate::layout::snapshot_body_map_plain_prefix as snapshot_prefix;
 use crate::layout::snapshot_body_map_plain_tail as snapshot_tail;
-use crate::metastream::next_indexed_record_offset;
 use crate::records::{
     bodies::{DesignBodyBinding, DesignBodyBounds, DesignBodyMember},
     entity_header::{DesignEntityHeader, DESIGN_MODULE_BODY},
+    presentation::{
+        BODY_PRESENTATION_TYPE_GUID, BODY_SCENE_NODE_TYPE_GUID, BODY_SCENE_NODE_TYPE_VERSION,
+    },
     recipes::{ConstructionRecipe, ConstructionRecipeKind, ConstructionRecipeSelector},
 };
 use cadmpeg_asm::brep::records::BodyNativeKey;
@@ -25,7 +31,15 @@ use cadmpeg_core::CodecError;
 use cadmpeg_ir::math::Point3;
 use cadmpeg_ir::scalar::FiniteReal;
 use cadmpeg_ir::units::FinitePoint3;
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
+
+/// The type GUIDs of the Scene state records that a Scene node refers to.
+const SCENE_STATE_TYPE_GUIDS: [&str; 2] = [
+    "A9DCF6C1-617C-4F65-8302-C6F3A9EBBC4C",
+    "F85F2E62-7627-4922-A16D-53E1275D2AAC",
+];
+/// The type GUID of the Scene auxiliary record that a Scene node refers to.
+const SCENE_AUXILIARY_TYPE_GUID: &str = "2343B7AB-A2E0-4C66-8B74-99A05E4C670B";
 
 /// Decode the `BodiesRoot` member list following the doubled `BodiesRoot`
 /// marker in each design `BulkStream` entry in `scan`: each member's entity
@@ -102,141 +116,204 @@ pub(crate) fn decode_body_members(
     Ok(out)
 }
 
-/// Decode the three consecutive indexed records that cache each Design body's
-/// axis-aligned model-space bounds.
+/// Decode each Design body's stored axis-aligned model-space bounds.
+///
+/// The body record refers to one Scene node, and the node refers to a Scene
+/// state and a Scene auxiliary record. The three records store the same box.
 pub(crate) fn decode_body_bounds(
     scan: &ContainerScan,
     entities: &[DesignEntityHeader],
     given_up: &mut Vec<super::record::GivenUpFrame>,
 ) -> Result<Vec<DesignBodyBounds>, CodecError> {
-    let mut out = Vec::new();
+    let mut by_stream = BTreeMap::<&str, Vec<&DesignEntityHeader>>::new();
     for entity in entities
         .iter()
         .filter(|entity| entity.module() == Some(DESIGN_MODULE_BODY))
     {
-        let Some(stream) = native_stream(&entity.id) else {
-            continue;
-        };
+        if let Some(stream) = native_stream(&entity.id) {
+            by_stream.entry(stream).or_default().push(entity);
+        }
+    }
+    let mut out = Vec::new();
+    for (stream, bodies) in by_stream {
         let Some(entry) = scan.design_stream_entry_for_scope(ContainerRole::Bulkstream, stream)
         else {
             continue;
         };
+        let Some(meta) = super::meta::metadata_for_bulk_stream(scan, &entry.name)? else {
+            continue;
+        };
         let bytes = scan.entry_bytes(&entry.name)?;
-        let Some(start) = usize::try_from(entity.byte_offset).ok() else {
-            continue;
-        };
-        let end = entities
-            .iter()
-            .filter(|candidate| {
-                native_stream(&candidate.id) == Some(stream)
-                    && candidate.byte_offset > entity.byte_offset
-            })
-            .filter_map(|candidate| usize::try_from(candidate.byte_offset).ok())
-            .min()
-            .unwrap_or(bytes.len());
-        let Ok(record_index) = u32::try_from(entity.entity_id.suffix()) else {
-            continue;
-        };
-        let Some(record_indices) = record_index
-            .checked_add(1)
-            .zip(record_index.checked_add(2))
-            .zip(record_index.checked_add(3))
-            .map(|((first, second), third)| [first, second, third])
-        else {
-            continue;
-        };
-        let mut record_offsets = [0; 3];
-        let mut unique = true;
-        for (ordinal, wanted) in record_indices.into_iter().enumerate() {
-            let mut matches = indexed_headers_in(bytes, start, end)
-                .filter(|(_, record_index)| *record_index == wanted)
-                .map(|(offset, _)| offset);
-            match (matches.next(), matches.next()) {
-                (Some(offset), None) => record_offsets[ordinal] = offset,
-                _ => {
-                    unique = false;
-                    break;
-                }
-            }
+        let frames = super::meta::scan_design_primary_frames(scan, &entry.name, &meta)?
+            .into_iter()
+            .map(|frame| (frame.entity_id, frame))
+            .collect::<HashMap<_, _>>();
+        for entity in bodies {
+            let Some(scene) = body_scene_box(bytes, &frames, entity.entity_id.suffix()) else {
+                continue;
+            };
+            let span = super::record::RecordFrame::new(&entry.name, scene.start, scene.end);
+            let Some(record) = super::record::recover_frame(
+                body_bounds_record(&entry.name, entity, &scene),
+                given_up,
+                cadmpeg_ir::unknown::part::Cause::Undecoded,
+                span,
+                format_args!(
+                    "Body bounds for Design entity {}",
+                    entity.entity_id.suffix()
+                ),
+            )?
+            else {
+                continue;
+            };
+            out.push(record);
         }
-        if !unique {
-            continue;
-        }
-        let [first, second, third] = record_offsets;
-        if !(first < second && second < third) {
-            continue;
-        }
-        let Some(search_at) = third.checked_add(11) else {
-            continue;
-        };
-        let third_end = next_indexed_record_offset(bytes, search_at)
-            .filter(|offset| *offset <= end)
-            .unwrap_or(end);
-        let intervals = [(first, second), (second, third), (third, third_end)];
-        let mut repeated = body_bound_candidates(bytes, intervals[0].0, intervals[0].1).filter_map(
-            |(marker_offset, values)| {
-                let frame = bytes.get(marker_offset..marker_offset + 49)?;
-                let mut value_offsets = [marker_offset + 1, 0, 0];
-                for (ordinal, (record_start, record_end)) in
-                    intervals.iter().copied().enumerate().skip(1)
-                {
-                    let mut matches = body_bound_candidates(bytes, record_start, record_end)
-                        .filter(|(offset, _)| {
-                            offset
-                                .checked_add(49)
-                                .and_then(|end| bytes.get(*offset..end))
-                                == Some(frame)
-                        })
-                        .map(|(offset, _)| offset + 1);
-                    value_offsets[ordinal] = match (matches.next(), matches.next()) {
-                        (Some(offset), None) => offset,
-                        _ => return None,
-                    };
-                }
-                Some((values, value_offsets))
-            },
-        );
-        let Some((values, value_offsets)) = repeated.next() else {
-            continue;
-        };
-        if repeated.any(|candidate| candidate.0 != values || candidate.1 != value_offsets) {
-            continue;
-        }
-        let Some(record) = super::record::recover_frame(
-            body_bounds_record(
-                &entry.name,
-                entity,
-                record_indices,
-                [first, second, third],
-                values,
-                value_offsets,
-            ),
-            given_up,
-            cadmpeg_ir::unknown::part::Cause::Undecoded,
-            super::record::RecordFrame::new(&entry.name, first, third_end),
-            format_args!(
-                "Body bounds for Design entity {}",
-                entity.entity_id.suffix()
-            ),
-        )?
-        else {
-            continue;
-        };
-        out.push(record);
     }
     out.sort_by(|a, b| a.id().cmp(b.id()));
     Ok(out)
 }
 
-/// The bounds record the three repeated frames of one body entity state.
+/// The box that the Scene records of one body store.
+struct SceneBox {
+    /// Scene node, Scene state, and Scene auxiliary record identities.
+    record_indices: [u32; 3],
+    record_offsets: [usize; 3],
+    /// First f64 byte of each copy of the box.
+    value_offsets: [usize; 3],
+    values: [FiniteReal; 6],
+    /// Byte extent that covers the three records.
+    start: usize,
+    end: usize,
+}
+
+/// Follow the stored references from body record `body` to its box.
+///
+/// Only the compact Scene node states a model-space box: the box of the placed
+/// form is in the local frame of the node's transform.
+fn body_scene_box(
+    bytes: &[u8],
+    frames: &HashMap<u64, DesignPrimaryFrame<'_>>,
+    body: u64,
+) -> Option<SceneBox> {
+    let body = frames
+        .get(&body)
+        .filter(|frame| frame_has_type(frame, BODY_PRESENTATION_TYPE_GUID))?;
+    let node = body_scene_node(bytes.get(body.start..body.end)?, frames)?;
+    let node_bytes = bytes.get(node.start..node.end)?;
+    let state = scene_slot(node_bytes, scene_node::BOX_RECORD, frames).filter(|frame| {
+        SCENE_STATE_TYPE_GUIDS
+            .iter()
+            .any(|guid| frame_has_type(frame, guid))
+    })?;
+    let auxiliary = scene_slot(node_bytes, scene_node::AUXILIARY, frames)
+        .filter(|frame| frame_has_type(frame, SCENE_AUXILIARY_TYPE_GUID))?;
+    let records = [
+        (node, scene_node::TEMPLATE.len(), scene_node::BOX),
+        (state, scene_state::TEMPLATE.len(), scene_state::BOX),
+        (
+            auxiliary,
+            scene_auxiliary::TEMPLATE.len(),
+            scene_auxiliary::BOX,
+        ),
+    ];
+    let mut record_indices = [0; 3];
+    let mut record_offsets = [0; 3];
+    let mut value_offsets = [0; 3];
+    let mut copies = [[0; 50]; 3];
+    for (ordinal, (frame, length, box_at)) in records.into_iter().enumerate() {
+        let record = bytes.get(frame.start..frame.end)?;
+        if record.len() != length {
+            return None;
+        }
+        // The marker, the six values, and the closing marker.
+        copies[ordinal] = record.get(box_at - 1..box_at + 49)?.try_into().ok()?;
+        record_indices[ordinal] = u32::try_from(frame.entity_id).ok()?;
+        record_offsets[ordinal] = frame.start;
+        value_offsets[ordinal] = frame.start + box_at;
+    }
+    let [copy, second, third] = copies;
+    if copy != second || copy != third || copy[0] != 1 || copy[49] != 1 {
+        return None;
+    }
+    Some(SceneBox {
+        record_indices,
+        record_offsets,
+        value_offsets,
+        values: scene_box_values(&copy[1..49])?,
+        start: record_offsets.into_iter().min()?,
+        end: node.end.max(state.end).max(auxiliary.end),
+    })
+}
+
+/// The one Scene node that body record `record` refers to.
+fn body_scene_node<'f, 'a>(
+    record: &[u8],
+    frames: &'f HashMap<u64, DesignPrimaryFrame<'a>>,
+) -> Option<&'f DesignPrimaryFrame<'a>> {
+    let mut found: Option<&DesignPrimaryFrame<'a>> = None;
+    for at in indexed_design_record_header::LEN..record.len() {
+        let Some(node) = scene_slot(record, at, frames).filter(|frame| {
+            frame_has_type(frame, BODY_SCENE_NODE_TYPE_GUID)
+                && frame.design_type.version == BODY_SCENE_NODE_TYPE_VERSION
+        }) else {
+            continue;
+        };
+        if found.is_some_and(|first| first.entity_id != node.entity_id) {
+            return None;
+        }
+        found = Some(node);
+    }
+    found
+}
+
+/// The record that the same-segment reference at `at` names.
+fn scene_slot<'f, 'a>(
+    record: &[u8],
+    at: usize,
+    frames: &'f HashMap<u64, DesignPrimaryFrame<'a>>,
+) -> Option<&'f DesignPrimaryFrame<'a>> {
+    if record.get(at) != Some(&1) {
+        return None;
+    }
+    let mut end = at;
+    let (target, inline_type_guid) = take_reference(record, &mut end)?.into_local()?;
+    frames
+        .get(&target)
+        .filter(|frame| inline_type_guid.is_none_or(|guid| frame_has_type(frame, guid)))
+}
+
+fn frame_has_type(frame: &DesignPrimaryFrame<'_>, type_guid: &str) -> bool {
+    frame
+        .design_type
+        .type_guid
+        .as_str()
+        .eq_ignore_ascii_case(type_guid)
+}
+
+/// The six values of one stored box, ordered maximum then minimum. An empty box
+/// or a box with no extent is not a body's bounds.
+fn scene_box_values(payload: &[u8]) -> Option<[FiniteReal; 6]> {
+    let value = |ordinal: usize| FiniteReal::new(View::f64_le_at(payload, ordinal * 8)?);
+    let values = [
+        value(0)?,
+        value(1)?,
+        value(2)?,
+        value(3)?,
+        value(4)?,
+        value(5)?,
+    ];
+    ((0..3).all(|axis| values[axis] >= values[axis + 3])
+        && (0..3).any(|axis| values[axis] > values[axis + 3]))
+    .then_some(values)
+}
+
+/// The bounds record of one body entity and its Scene records.
 fn body_bounds_record(
     entry_name: &str,
     entity: &DesignEntityHeader,
-    record_indices: [u32; 3],
-    record_offsets: [usize; 3],
-    values: [FiniteReal; 6],
-    value_offsets: [usize; 3],
+    scene: &SceneBox,
 ) -> Result<DesignBodyBounds, CodecError> {
+    let values = scene.values;
     let corner = |start: usize| {
         FinitePoint3::new(Point3::new(
             values[start].get() * 10.0,
@@ -252,67 +329,14 @@ fn body_bounds_record(
         id,
         entity_suffix: entity.entity_id.suffix(),
         entity_byte_offset: entity.byte_offset,
-        record_indices,
-        record_byte_offsets: record_offsets.map(u64_from_index),
-        value_byte_offsets: value_offsets.map(u64_from_index),
+        record_indices: scene.record_indices,
+        record_byte_offsets: scene.record_offsets.map(u64_from_index),
+        value_byte_offsets: scene.value_offsets.map(u64_from_index),
         body_binding_ids: Vec::new(),
         maximum: corner(0)?,
         minimum: corner(3)?,
     })
     .map_err(CodecError::Malformed)
-}
-
-fn indexed_headers_in(
-    bytes: &[u8],
-    mut position: usize,
-    end: usize,
-) -> impl Iterator<Item = (usize, u32)> + '_ {
-    std::iter::from_fn(move || {
-        while position + 11 <= end {
-            let at = position;
-            position += 1;
-            if View::u32_le_at(bytes, at) != Some(3) {
-                continue;
-            }
-            let Some(class_tag) = bytes.get(at + 4..at + 7) else {
-                continue;
-            };
-            if !class_tag.iter().all(u8::is_ascii_digit) {
-                continue;
-            }
-            let Some(record_index) = View::u32_le_at(bytes, at + 7) else {
-                continue;
-            };
-            return Some((at, record_index));
-        }
-        None
-    })
-}
-
-fn body_bound_candidates(
-    bytes: &[u8],
-    start: usize,
-    end: usize,
-) -> impl Iterator<Item = (usize, [FiniteReal; 6])> + '_ {
-    end.checked_sub(48)
-        .into_iter()
-        .flat_map(move |last| start..last)
-        .filter_map(move |offset| {
-            if bytes.get(offset) != Some(&1) {
-                return None;
-            }
-            let values = [
-                FiniteReal::new(View::f64_le_at(bytes, offset + 1)?)?,
-                FiniteReal::new(View::f64_le_at(bytes, offset + 9)?)?,
-                FiniteReal::new(View::f64_le_at(bytes, offset + 17)?)?,
-                FiniteReal::new(View::f64_le_at(bytes, offset + 25)?)?,
-                FiniteReal::new(View::f64_le_at(bytes, offset + 33)?)?,
-                FiniteReal::new(View::f64_le_at(bytes, offset + 41)?)?,
-            ];
-            ((0..3).all(|axis| values[axis] >= values[axis + 3])
-                && (0..3).any(|axis| values[axis] > values[axis + 3]))
-            .then_some((offset, values))
-        })
 }
 
 pub(super) fn decode_stream(
@@ -1619,13 +1643,16 @@ mod tests {
     use zip::CompressionMethod;
 
     use super::{
-        body_bindings, body_bound_candidates, parse_body_map_frame,
-        select_flagged_snapshot_records, snapshot_body_map_records,
-        typed_browser_node_hidden_flags, BodyBinding, BodyMapRecord,
+        body_bindings, parse_body_map_frame, select_flagged_snapshot_records,
+        snapshot_body_map_records, typed_browser_node_hidden_flags, BodyBinding, BodyMapRecord,
     };
     use crate::bytes::lp_utf16_bytes;
     use crate::bytes::take_reference;
     use crate::design::test_support::{design_type, primary_record};
+    use crate::layout::base_feature_scene_auxiliary as scene_auxiliary;
+    use crate::layout::base_feature_scene_box as scene_state;
+    use crate::layout::base_feature_scene_node as scene_node;
+    use crate::records::entity_header::DesignEntityHeader;
     use crate::records::entity_header::DESIGN_MODULE_BODY;
     use crate::records::entity_header::DESIGN_MODULE_FUSION;
     use crate::records::presentation::{
@@ -1637,6 +1664,7 @@ mod tests {
     use crate::test_support::indexed_header;
     use crate::test_support::manifest_fixture::write_synthetic_manifests;
     use crate::test_support::push_reference_u64;
+    use crate::test_support::streams_fixture::design_metastream_with_records;
     use crate::test_support::zip_fixture::with_scan;
     use std::collections::HashSet;
 
@@ -2906,25 +2934,25 @@ mod tests {
     }
 
     #[test]
-    fn body_bound_candidate_has_one_marker_and_six_ordered_f64_values() {
-        let values: [f64; 6] = [4.0, 6.0, 1.5, -1.0, 0.0, -0.25];
-        let mut bytes = vec![1];
-        for value in values {
-            bytes.extend_from_slice(&value.to_le_bytes());
-        }
-        let candidates = body_bound_candidates(&bytes, 0, bytes.len()).collect::<Vec<_>>();
+    fn scene_box_values_need_ordered_corners_with_extent() {
+        let payload = |values: [f64; 6]| values.map(f64::to_le_bytes).concat();
+        let ordered = [4.0, 6.0, 1.5, -1.0, 0.0, -0.25];
         assert_eq!(
-            candidates
-                .into_iter()
-                .map(|(offset, values)| (offset, values.map(cadmpeg_ir::scalar::FiniteReal::get)))
-                .collect::<Vec<_>>(),
-            [(0, values)]
+            super::scene_box_values(&payload(ordered))
+                .map(|values| values.map(cadmpeg_ir::scalar::FiniteReal::get)),
+            Some(ordered)
         );
-
-        bytes[0] = 0;
-        assert!(body_bound_candidates(&bytes, 0, bytes.len())
-            .next()
-            .is_none());
+        let empty = [
+            -f64::MAX,
+            -f64::MAX,
+            -f64::MAX,
+            f64::MAX,
+            f64::MAX,
+            f64::MAX,
+        ];
+        for rejected in [empty, [0.0; 6], [f64::NAN, 6.0, 1.5, -1.0, 0.0, -0.25]] {
+            assert!(super::scene_box_values(&payload(rejected)).is_none());
+        }
     }
 
     #[test]
@@ -2974,24 +3002,140 @@ mod tests {
         );
     }
 
-    #[test]
-    fn decoded_body_bounds_read_one_entity() {
-        const ENTRY: &str = "FusionAssetName[Active]/Design1/BulkStream.dat";
-        let mut bulk = Vec::new();
-        indexed_header(&mut bulk, *b"256", 7);
-        bulk.extend_from_slice(&[0; 5]);
-        for record_index in [8, 9, 10] {
-            indexed_header(&mut bulk, *b"257", record_index);
-            bulk.push(1);
-            for value in [4.0_f64, 6.0, 1.5, -1.0, 0.0, -0.25] {
-                bulk.extend_from_slice(&value.to_le_bytes());
+    const BOUNDS_ENTRY: &str = "FusionAssetName[Active]/Design1/BulkStream.dat";
+    const BOX: [f64; 6] = [4.0, 6.0, 1.5, -1.0, 0.0, -0.25];
+
+    /// One body record and the Scene records that it reaches.
+    struct SceneBody {
+        /// Body, Scene node, Scene state, and Scene auxiliary identities.
+        ids: [u64; 4],
+        /// The boxes of the node, the state, and the auxiliary record.
+        boxes: [[f64; 6]; 3],
+        node_version: u32,
+        node_length: usize,
+        state_type: &'static str,
+        /// A second Scene node that the body record refers to.
+        second_node: Option<u64>,
+        refers_to_node: bool,
+    }
+
+    impl Default for SceneBody {
+        fn default() -> Self {
+            Self {
+                ids: [7, 40, 41, 52],
+                boxes: [BOX; 3],
+                node_version: BODY_SCENE_NODE_TYPE_VERSION,
+                node_length: scene_node::TEMPLATE.len(),
+                state_type: super::SCENE_STATE_TYPE_GUIDS[0],
+                second_node: None,
+                refers_to_node: true,
             }
         }
-        let entity = crate::records::entity_header::DesignEntityHeader {
-            id: format!("{}:design-entity-header#0", crate::ids::native_scope(ENTRY)),
-            byte_offset: 0,
-            entity_id: crate::records::identity::DesignEntityId::try_from("0_7".to_owned())
-                .unwrap(),
+    }
+
+    /// A record of `template` with the header of type row `row` and entity `id`.
+    fn scene_record(template: &[u8], row: u32, id: u64) -> Vec<u8> {
+        let mut header = Vec::new();
+        indexed_header(
+            &mut header,
+            (256 + row).to_string().as_bytes().try_into().unwrap(),
+            u32::try_from(id).unwrap(),
+        );
+        let mut record = template.to_vec();
+        record[..header.len()].copy_from_slice(&header);
+        record
+    }
+
+    fn put_box(record: &mut [u8], at: usize, values: [f64; 6]) {
+        record[at..at + 48].copy_from_slice(&values.map(f64::to_le_bytes).concat());
+    }
+
+    fn put_reference(record: &mut [u8], at: usize, target: u64) {
+        let mut reference = Vec::new();
+        push_reference_u64(&mut reference, target);
+        record[at..at + reference.len()].copy_from_slice(&reference);
+    }
+
+    /// The archive of one Design stream that holds `bodies`, and the entity
+    /// header of each body.
+    fn scene_archive(bodies: &[SceneBody]) -> (Vec<u8>, Vec<DesignEntityHeader>) {
+        let mut bulk = Vec::new();
+        let mut records = Vec::new();
+        let mut types = Vec::new();
+        let mut entities = Vec::new();
+        for body in bodies {
+            let [body_id, node_id, state_id, auxiliary_id] = body.ids;
+            let row = u32::try_from(types.len()).unwrap();
+            types.extend([
+                (BODY_PRESENTATION_TYPE_GUID, 19, "Body", vec![body_id]),
+                (
+                    BODY_SCENE_NODE_TYPE_GUID,
+                    body.node_version,
+                    "Scene",
+                    std::iter::once(node_id).chain(body.second_node).collect(),
+                ),
+                (body.state_type, 0, "Scene", vec![state_id]),
+                (
+                    super::SCENE_AUXILIARY_TYPE_GUID,
+                    1,
+                    "Scene",
+                    vec![auxiliary_id],
+                ),
+            ]);
+
+            let mut head = scene_record(&[0; 16], row, body_id);
+            if body.refers_to_node {
+                for target in std::iter::once(node_id).chain(body.second_node) {
+                    push_reference_u64(&mut head, target);
+                }
+            }
+            let mut node = scene_record(&scene_node::TEMPLATE, row + 1, node_id);
+            put_reference(&mut node, scene_node::BOX_RECORD, state_id);
+            put_reference(&mut node, scene_node::AUXILIARY, auxiliary_id);
+            put_box(&mut node, scene_node::BOX, body.boxes[0]);
+            node.resize(body.node_length, 0);
+            let mut state = scene_record(&scene_state::TEMPLATE, row + 2, state_id);
+            put_box(&mut state, scene_state::BOX, body.boxes[1]);
+            let mut auxiliary = scene_record(&scene_auxiliary::TEMPLATE, row + 3, auxiliary_id);
+            put_box(&mut auxiliary, scene_auxiliary::BOX, body.boxes[2]);
+
+            entities.push(body_entity_header(body_id, bulk.len()));
+            let mut ordered = vec![(body_id, head), (node_id, node)];
+            if let Some(second) = body.second_node {
+                let record = scene_record(&scene_node::TEMPLATE, row + 1, second);
+                ordered.push((second, record));
+            }
+            ordered.extend([(state_id, state), (auxiliary_id, auxiliary)]);
+            for (id, record) in ordered {
+                records.push((id, u64_from_index(bulk.len())));
+                bulk.extend(record);
+            }
+        }
+        let rows = types
+            .iter()
+            .map(|(guid, version, module, ids)| (*guid, "", *version, *module, ids.as_slice()))
+            .collect::<Vec<_>>();
+        let meta = design_metastream_with_records(&rows, &records);
+
+        let mut zip = zip::ZipWriter::new(Cursor::new(Vec::new()));
+        let stored = crate::zip_write::file_options(CompressionMethod::Stored);
+        write_synthetic_manifests(&mut zip, stored);
+        zip.start_file(BOUNDS_ENTRY, stored).unwrap();
+        zip.write_all(&bulk).unwrap();
+        zip.start_file("FusionAssetName[Active]/Design1/MetaStream.dat", stored)
+            .unwrap();
+        zip.write_all(&meta).unwrap();
+        (zip.finish().unwrap().into_inner(), entities)
+    }
+
+    fn body_entity_header(suffix: u64, offset: usize) -> DesignEntityHeader {
+        DesignEntityHeader {
+            id: format!(
+                "{}:design-entity-header#{offset}",
+                crate::ids::native_scope(BOUNDS_ENTRY)
+            ),
+            byte_offset: u64_from_index(offset),
+            entity_id: format!("0_{suffix}").try_into().unwrap(),
             class_tag: crate::records::references::DesignClassTag::try_from("256".to_owned())
                 .unwrap(),
             optional_slot_present: false,
@@ -3001,93 +3145,119 @@ mod tests {
                 crate::records::identity::ReferenceRun::unlocated(Vec::new()),
             )
             .unwrap(),
-        };
-        let mut zip = zip::ZipWriter::new(Cursor::new(Vec::new()));
-        let stored = crate::zip_write::file_options(CompressionMethod::Stored);
-        write_synthetic_manifests(&mut zip, stored);
-        zip.start_file(ENTRY, stored).unwrap();
-        zip.write_all(&bulk).unwrap();
-        let archive = zip.finish().unwrap().into_inner();
+        }
+    }
+
+    fn decoded_bounds(
+        bodies: &[SceneBody],
+    ) -> (
+        Vec<crate::records::bodies::DesignBodyBounds>,
+        Vec<crate::design::decode::record::GivenUpFrame>,
+    ) {
+        let (archive, entities) = scene_archive(bodies);
         with_scan(&archive, |scan| {
-            let bounds =
-                super::decode_body_bounds(scan, std::slice::from_ref(&entity), &mut Vec::new())
-                    .unwrap();
-            assert_eq!(bounds.len(), 1);
-            assert_eq!(bounds[0].entity_suffix(), 7);
-        });
+            let mut given_up = Vec::new();
+            let bounds = super::decode_body_bounds(scan, &entities, &mut given_up).unwrap();
+            (bounds, given_up)
+        })
+    }
+
+    #[test]
+    fn body_bounds_follow_the_stored_scene_references() {
+        let (bounds, given_up) = decoded_bounds(&[SceneBody::default()]);
+        assert!(given_up.is_empty());
+        let [bounds] = bounds.as_slice() else {
+            panic!("one bounds record: {}", bounds.len());
+        };
+        let wire = crate::records::bodies::DesignBodyBoundsWire::from(bounds.clone());
+        assert_eq!(wire.entity_suffix, 7);
+        assert_eq!(wire.record_indices, [40, 41, 52]);
+        assert_eq!(
+            wire.maximum,
+            cadmpeg_ir::math::Point3::new(40.0, 60.0, 15.0)
+        );
+        assert_eq!(
+            wire.minimum,
+            cadmpeg_ir::math::Point3::new(-10.0, 0.0, -2.5)
+        );
+    }
+
+    #[test]
+    fn body_bounds_read_both_scene_state_types() {
+        for state_type in super::SCENE_STATE_TYPE_GUIDS {
+            let (bounds, _) = decoded_bounds(&[SceneBody {
+                state_type,
+                ..SceneBody::default()
+            }]);
+            assert_eq!(bounds.len(), 1, "{state_type}");
+        }
+    }
+
+    #[test]
+    fn body_bounds_need_one_compact_scene_node_and_equal_boxes() {
+        let mut other = BOX;
+        other[0] = 5.0;
+        let refused = [
+            SceneBody {
+                refers_to_node: false,
+                ..SceneBody::default()
+            },
+            SceneBody {
+                second_node: Some(60),
+                ..SceneBody::default()
+            },
+            SceneBody {
+                node_version: BODY_SCENE_NODE_TYPE_VERSION + 1,
+                ..SceneBody::default()
+            },
+            SceneBody {
+                node_length: 261,
+                ..SceneBody::default()
+            },
+            SceneBody {
+                state_type: BODY_PRESENTATION_TYPE_GUID,
+                ..SceneBody::default()
+            },
+            SceneBody {
+                boxes: [BOX, other, BOX],
+                ..SceneBody::default()
+            },
+            SceneBody {
+                boxes: [BOX, BOX, other],
+                ..SceneBody::default()
+            },
+        ];
+        for body in refused {
+            let (bounds, given_up) = decoded_bounds(&[body]);
+            assert!(bounds.is_empty());
+            assert!(given_up.is_empty());
+        }
     }
 
     #[test]
     fn unreadable_body_bounds_keep_the_sibling_entity() {
-        const ENTRY: &str = "FusionAssetName[Active]/Design1/BulkStream.dat";
-        let mut bulk = Vec::new();
-        indexed_header(&mut bulk, *b"256", 7);
-        bulk.extend_from_slice(&[0; 5]);
-        for record_index in [8, 9, 10] {
-            indexed_header(&mut bulk, *b"257", record_index);
-            bulk.push(1);
-            for value in [4.0_f64, 6.0, 1.5, -1.0, 0.0, -0.25] {
-                bulk.extend_from_slice(&value.to_le_bytes());
-            }
-        }
-        let mut invalid = bulk.clone();
-        for record_index in [8, 9, 10] {
-            let offset = super::indexed_headers_in(&invalid, 0, invalid.len())
-                .find(|(_, index)| *index == record_index)
-                .unwrap()
-                .0
-                + 12;
-            invalid[offset..offset + 8].copy_from_slice(&f64::MAX.to_le_bytes());
-        }
-        let sibling_offset = invalid.len();
-        for (offset, index) in super::indexed_headers_in(&bulk, 0, bulk.len()).collect::<Vec<_>>() {
-            bulk[offset + 7..offset + 11].copy_from_slice(&(index + 100).to_le_bytes());
-        }
-        invalid.extend_from_slice(&bulk);
-        let bulk = invalid;
-        let entity = crate::records::entity_header::DesignEntityHeader {
-            id: format!("{}:design-entity-header#0", crate::ids::native_scope(ENTRY)),
-            byte_offset: 0,
-            entity_id: crate::records::identity::DesignEntityId::try_from("0_7".to_owned())
-                .unwrap(),
-            class_tag: crate::records::references::DesignClassTag::try_from("256".to_owned())
-                .unwrap(),
-            optional_slot_present: false,
-            registration: crate::records::entity_header::DesignEntityRegistration::new(
-                Some(DESIGN_MODULE_BODY.to_owned()),
-                None,
-                crate::records::identity::ReferenceRun::unlocated(Vec::new()),
-            )
-            .unwrap(),
+        let mut unreadable = BOX;
+        unreadable[0] = f64::MAX;
+        let (bounds, given_up) = decoded_bounds(&[
+            SceneBody {
+                boxes: [unreadable; 3],
+                ..SceneBody::default()
+            },
+            SceneBody {
+                ids: [107, 140, 141, 152],
+                ..SceneBody::default()
+            },
+        ]);
+        let [frame] = given_up.as_slice() else {
+            panic!("one given-up bounds frame: {given_up:?}");
         };
-        let mut sibling = entity.clone();
-        sibling.byte_offset = u64_from_index(sibling_offset);
-        sibling.entity_id = "0_107".to_owned().try_into().unwrap();
-        sibling.id = format!(
-            "{}:design-entity-header#{sibling_offset}",
-            crate::ids::native_scope(ENTRY)
+        assert_eq!(frame.span().0, BOUNDS_ENTRY);
+        assert_eq!(
+            frame.reason().0,
+            cadmpeg_ir::unknown::part::Cause::Undecoded
         );
-        let mut zip = zip::ZipWriter::new(Cursor::new(Vec::new()));
-        let stored = crate::zip_write::file_options(CompressionMethod::Stored);
-        write_synthetic_manifests(&mut zip, stored);
-        zip.start_file(ENTRY, stored).unwrap();
-        zip.write_all(&bulk).unwrap();
-        let archive = zip.finish().unwrap().into_inner();
-        with_scan(&archive, |scan| {
-            let mut given_up = Vec::new();
-            let bounds =
-                super::decode_body_bounds(scan, &[entity, sibling], &mut given_up).unwrap();
-            let [frame] = given_up.as_slice() else {
-                panic!("one given-up bounds frame: {given_up:?}");
-            };
-            assert_eq!(frame.span().0, ENTRY);
-            assert_eq!(
-                frame.reason().0,
-                cadmpeg_ir::unknown::part::Cause::Undecoded
-            );
-            assert_eq!(bounds.len(), 1);
-            assert_eq!(bounds[0].entity_suffix(), 107);
-        });
+        assert_eq!(bounds.len(), 1);
+        assert_eq!(bounds[0].entity_suffix(), 107);
     }
 
     #[test]
