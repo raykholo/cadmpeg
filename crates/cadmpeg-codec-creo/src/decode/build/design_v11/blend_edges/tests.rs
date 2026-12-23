@@ -420,6 +420,270 @@ fn the_body_states_which_faces_share_which_edges() {
     assert_eq!(solid.surfaces.len(), 2);
 }
 
+#[test]
+fn a_face_in_several_regions_is_one_face_of_the_body() {
+    let mut geometry = topology(&rounded());
+    let region = "creo:visibgeom:face#3:region:1";
+    for face in &mut geometry.faces {
+        if face.id.as_str() == "creo:visibgeom:face#3" {
+            face.id = serde_json::from_str(&json!(region).to_string()).expect("face id");
+        }
+    }
+    for item in &mut geometry.loops {
+        if item.face.as_str() == "creo:visibgeom:face#3" {
+            item.face = serde_json::from_str(&json!(region).to_string()).expect("face id");
+        }
+    }
+    let solid = solid(&geometry);
+    assert!(solid.surfaces.contains_key(&3));
+    assert!(solid
+        .neighbors
+        .get(&9)
+        .is_some_and(|beside| beside.contains_key(&3)));
+}
+
+/// The contours that blend 50 changes on `surface_id`.
+fn change(surface_id: u32, removed: &[&[u32]], inserted: &[&[u32]]) -> FaceContours {
+    let owned = |contours: &[&[u32]]| contours.iter().map(|edges| edges.to_vec()).collect();
+    FaceContours {
+        feature_id: 50,
+        surface_id,
+        removed: owned(removed),
+        inserted: owned(inserted),
+    }
+}
+
+/// The contours that a blend of the edge 12 between faces 1 and 2 changes. The
+/// edge ends on faces 3 and 4, and face 9 takes its place. The edges from 113
+/// on are what is left of the edges 13 to 24.
+fn corner() -> Vec<FaceContours> {
+    vec![
+        change(1, &[&[12, 13, 14]], &[&[19, 113, 114]]),
+        change(2, &[&[12, 23, 24]], &[&[29, 123, 124]]),
+        change(3, &[&[13, 23]], &[&[39, 113, 123]]),
+        change(4, &[&[14, 24]], &[&[49, 114, 124]]),
+    ]
+}
+
+fn taken_edges(changes: &[FaceContours]) -> Option<Taken> {
+    taken(&changes.iter().collect::<Vec<_>>())
+}
+
+#[test]
+fn the_contours_state_the_edge_a_blend_took_and_not_the_edges_it_trimmed() {
+    assert_eq!(
+        taken_edges(&corner()),
+        Some(Taken::from([([1, 2], vec![BTreeSet::from([3, 4])])]))
+    );
+}
+
+#[test]
+fn a_face_with_two_contour_records_states_no_taken_edge() {
+    let mut changes = corner();
+    changes.push(change(2, &[&[12]], &[&[29]]));
+    assert_eq!(taken_edges(&changes), None);
+}
+
+fn one_taken_edge() -> Taken {
+    Taken::from([([1, 2], vec![BTreeSet::from([3, 4])])])
+}
+
+#[test]
+fn a_taken_edge_that_the_blend_face_fits_is_the_selection() {
+    // A curved face at the end of the edge does not decide the supports.
+    let mut curved_end = rounded();
+    curved_end.surfaces.insert(3, Surface::Other);
+    let distance = Treatment::Chamfer {
+        distance: Some(1.0),
+    };
+    for (solid, treatment) in [
+        (rounded(), ROUND),
+        (curved_end, ROUND),
+        (chamfered(1.0, 1.0), distance),
+    ] {
+        let (edges, picks) =
+            stored_edges(&solid, &[9], treatment, &one_taken_edge()).expect("one edge");
+        assert_eq!(edges.len(), 1);
+        assert_eq!(edges[0].faces, [1, 2]);
+        assert_eq!(
+            picks,
+            [Pick {
+                faces: [1, 2],
+                ends: BTreeSet::new(),
+            }]
+        );
+    }
+}
+
+#[test]
+fn taken_edges_that_do_not_match_the_blend_faces_are_unread() {
+    let with = |pair: [u32; 2]| {
+        let mut taken = one_taken_edge();
+        taken.insert(pair, vec![BTreeSet::new()]);
+        taken
+    };
+    let mut no_support = rounded();
+    no_support.surfaces.remove(&2);
+    let mut curved_support = rounded();
+    curved_support.surfaces.insert(2, Surface::Other);
+    let mut joined = rounded();
+    join(
+        &mut joined,
+        1,
+        2,
+        Some(line([10.0, 15.0, 0.0], [0.0, 0.0, 1.0])),
+    );
+    let one = one_taken_edge;
+    for (case, solid, made, treatment, taken) in [
+        ("no edge is taken", rounded(), &[9][..], ROUND, Taken::new()),
+        (
+            "no taken edge has both supports beside the blend face",
+            rounded(),
+            &[9][..],
+            ROUND,
+            Taken::from([([1, 5], vec![BTreeSet::new()])]),
+        ),
+        (
+            "two pairs are beside the blend face",
+            rounded(),
+            &[9][..],
+            ROUND,
+            with([1, 3]),
+        ),
+        (
+            "a taken edge has no blend face",
+            rounded(),
+            &[9][..],
+            ROUND,
+            with([5, 6]),
+        ),
+        (
+            "a blend face is not in the body",
+            rounded(),
+            &[9, 7][..],
+            ROUND,
+            one(),
+        ),
+        (
+            "a support face is missing",
+            no_support,
+            &[9][..],
+            ROUND,
+            one(),
+        ),
+        (
+            "a support face is not a plane",
+            curved_support,
+            &[9][..],
+            ROUND,
+            one(),
+        ),
+        (
+            "the supports still share an edge",
+            joined,
+            &[9][..],
+            ROUND,
+            one(),
+        ),
+        (
+            "the radius does not fit",
+            rounded(),
+            &[9][..],
+            Treatment::Round { radius: 3.0 },
+            one(),
+        ),
+        (
+            "the setback does not fit",
+            chamfered(1.0, 1.0),
+            &[9][..],
+            Treatment::Chamfer {
+                distance: Some(1.5),
+            },
+            one(),
+        ),
+        (
+            "the supports are not tangent to the blend face",
+            rounded(),
+            &[9][..],
+            ROUND,
+            Taken::from([([1, 3], vec![BTreeSet::new()])]),
+        ),
+    ] {
+        assert!(
+            stored_edges(&solid, made, treatment, &taken).is_none(),
+            "{case}"
+        );
+    }
+}
+
+/// `rounded()` with a second blend face 8 on the same two walls, between caps
+/// 5 and 6.
+fn rounded_twice() -> Solid {
+    let mut solid = rounded();
+    solid.surfaces.extend([
+        (
+            8,
+            Surface::Cylinder {
+                axis: line([8.0, 13.0, 20.0], [0.0, 0.0, 1.0]),
+                radius: 2.0,
+            },
+        ),
+        (5, plane([0.0, 0.0, 20.0], [0.0, 0.0, 1.0])),
+        (6, plane([0.0, 0.0, 30.0], [0.0, 0.0, 1.0])),
+    ]);
+    for (wall, start) in [(1, [8.0, 15.0, 20.0]), (2, [10.0, 13.0, 20.0])] {
+        join(&mut solid, 8, wall, Some(line(start, [0.0, 0.0, 1.0])));
+    }
+    join(&mut solid, 8, 5, None);
+    join(&mut solid, 8, 6, None);
+    solid
+}
+
+#[test]
+fn two_edges_between_the_same_faces_are_told_apart_by_their_ends() {
+    let solid = rounded_twice();
+    let taken = |ends: [&[u32]; 2]| {
+        let ends = ends.map(|faces| faces.iter().copied().collect::<BTreeSet<_>>());
+        Taken::from([([1, 2], ends.to_vec())])
+    };
+    let (edges, picks) =
+        stored_edges(&solid, &[8, 9], ROUND, &taken([&[3, 4], &[5, 6]])).expect("two edges");
+    assert_eq!(edges.len(), 2);
+    assert_eq!(
+        picks,
+        [[3, 4], [5, 6]].map(|ends| Pick {
+            faces: [1, 2],
+            ends: BTreeSet::from(ends),
+        })
+    );
+    // The same ends, one end, and one blend face for the two edges.
+    assert_eq!(
+        stored_edges(&solid, &[8, 9], ROUND, &taken([&[3, 4], &[3, 4]])),
+        None
+    );
+    assert_eq!(
+        stored_edges(&solid, &[8, 9], ROUND, &taken([&[3, 4], &[5]])),
+        None
+    );
+    assert_eq!(
+        stored_edges(&solid, &[9], ROUND, &taken([&[3, 4], &[5, 6]])),
+        None
+    );
+}
+
+#[test]
+fn an_only_cap_is_the_end_of_the_sweep_it_stands_at() {
+    let solid = rounded();
+    let up = [0.0, 0.0, 1.0];
+    let cap = |face, z, depth| lone_cap(&solid, face, [3.0, 4.0, z], up, depth);
+    assert_eq!(cap(4, 0.0, 10.0), Some(GenerationRole::End));
+    assert_eq!(cap(4, 10.0, 10.0), Some(GenerationRole::Start));
+    assert_eq!(cap(4, 0.0, 20.0), None);
+    // A wall, and a face that is not in the body.
+    assert_eq!(cap(1, 0.0, 10.0), None);
+    assert_eq!(cap(7, 0.0, 10.0), None);
+}
+
 /// The faces and edges of `solid`, whose planes and cylinder axes it states.
 fn topology(solid: &Solid) -> Topology {
     fn item<T: serde::de::DeserializeOwned>(value: &Value) -> T {
@@ -501,6 +765,16 @@ fn topology(solid: &Solid) -> Topology {
 /// The design of extrusion 10, which made faces 1 to 4 of `solid`, and blend
 /// 50, which made face 9 and lists `listed`; and the losses of its projection.
 fn decoded(solid: &Solid, blend: Operation, listed: &[u32]) -> (CadIr, Vec<LossNote>) {
+    decoded_with_contours(solid, blend, listed, Vec::new())
+}
+
+/// [`decoded`] where blend 50 stores the contour changes `contours`.
+fn decoded_with_contours(
+    solid: &Solid,
+    blend: Operation,
+    listed: &[u32],
+    contours: Vec<FaceContours>,
+) -> (CadIr, Vec<LossNote>) {
     let feature =
         |key: u32| FeatureId::mint(format!("creo:model:feature#{key}")).expect("feature id");
     let sketch = SketchId::mint("creo:model:sketch#10").expect("sketch id");
@@ -572,6 +846,7 @@ fn decoded(solid: &Solid, blend: Operation, listed: &[u32]) -> (CadIr, Vec<LossN
         ids: listed.to_vec(),
         offset: 0,
     }];
+    scan.features.face_contours = contours;
 
     let mut ir = CadIr::empty();
     ir.geometry = topology(solid);
@@ -652,6 +927,12 @@ fn stored_blend(class: SchemaClass, elements: &[&[u8]]) -> Operation {
 /// the note on its edge.
 fn stated(solid: &Solid, blend: Operation) -> (Value, String) {
     let (ir, losses) = decoded(solid, blend, &[1, 2, 3, 4]);
+    let note = inferred(&losses).expect("inferred edge").to_owned();
+    (blend_wire(&ir), note)
+}
+
+/// The wire form of blend 50.
+fn blend_wire(ir: &CadIr) -> Value {
     let feature = ir
         .design
         .features
@@ -659,8 +940,7 @@ fn stated(solid: &Solid, blend: Operation) -> (Value, String) {
         .find(|feature| feature.id.as_str() == "creo:model:feature#50")
         .expect("blend feature");
     let wire = serde_json::to_string(&feature.definition.operation).expect("operation");
-    let note = inferred(&losses).expect("inferred edge").to_owned();
-    (serde_json::from_str(&wire).expect("wire form"), note)
+    serde_json::from_str(&wire).expect("wire form")
 }
 
 /// Asserts that the set selects the one edge between the walls of section
@@ -787,4 +1067,49 @@ fn a_chamfer_with_no_stored_pair_states_its_setbacks_and_the_face_of_the_smaller
         assert_eq!(note.contains("the smaller first"), unequal, "{note}");
         assert_eq!(note.contains("creo:visibgeom:face#1"), unequal, "{note}");
     }
+}
+
+#[test]
+fn a_stored_edge_is_stated_without_an_inferred_edge_note() {
+    let round = || stored_blend(SchemaClass::Round, &[RADIUS_2]);
+    // Face 7 is beside no blend face, so the body alone settles no edge.
+    let listed = [1, 2, 3, 4, 7];
+    let (_, losses) = decoded(&rounded(), round(), &listed);
+    assert_eq!(inferred(&losses), None);
+
+    let (ir, losses) = decoded_with_contours(&rounded(), round(), &listed, corner());
+    assert_eq!(inferred(&losses), None);
+    assert_edge_between_the_walls(&blend_wire(&ir)["value"]["sets"][0]);
+}
+
+#[test]
+fn contours_that_contradict_the_body_leave_the_edge_inferred() {
+    let contours = vec![change(1, &[&[13]], &[&[19]]), change(3, &[&[13]], &[&[39]])];
+    let (ir, losses) = decoded_with_contours(
+        &rounded(),
+        stored_blend(SchemaClass::Round, &[RADIUS_2]),
+        &[1, 2, 3, 4],
+        contours,
+    );
+    let note = inferred(&losses).expect("inferred edge");
+    assert!(note.starts_with("Each blended edge is inferred"), "{note}");
+    assert_edge_between_the_walls(&blend_wire(&ir)["value"]["sets"][0]);
+}
+
+#[test]
+fn a_stored_chamfer_edge_notes_only_the_size_read_from_the_body() {
+    let chamfer = Operation::Chamfer(Chamfer {
+        edges: Operand::Unread,
+        distance: None,
+        distance_from_dimension: false,
+        pair: None,
+    });
+    let (ir, losses) =
+        decoded_with_contours(&chamfered(1.0, 1.0), chamfer, &[1, 2, 3, 4], corner());
+    let note = inferred(&losses).expect("measured size");
+    assert!(note.starts_with("The chamfer setbacks are read"), "{note}");
+    let wire = blend_wire(&ir);
+    let set = &wire["value"]["sets"][0];
+    assert_eq!(set["size"]["kind"], "distance");
+    assert_edge_between_the_walls(set);
 }

@@ -4883,10 +4883,68 @@ A picked edge with a decoded carrier holds
 that carrier in `Picked.witness.curves`. A picked face of the transferred body
 holds its decoded carrier in `Picked.witness.surface`. Carrier geometry alone
 does not establish input-state trim limits, points, or endpoints.
-The roster lists affected edges and is not proven to contain the edge that a round or chamfer replaces (DE-53). No stored field is known to name that edge.
+The roster lists affected edges and is not proven to contain the edge that a round or chamfer replaces. The `contours` array of the row states that edge.
 
-A round's or chamfer's replaced edge is inferred from the finished body where
-each surface row of the feature admits exactly one pair of support faces. The
+The `contours` array of a class-913 or class-914 row holds one record for each
+face whose boundary the feature changes. A record stores `p_srf`, `srf_id`, the
+array `removed` and the array `inserted`: the contours of the face before and
+after the feature. A contour stores the array `edges`, `first_edge_id`, `trv`,
+`prev_cntr_id` and `envlp`. Edge identifiers are those of `crv_array` and use
+canonical reference-id encoding, also for an edge that the finished body no
+longer has. The first row that holds the array in an `AllFeatur` stream carries
+the labels, and its three array headers name the classes. In a later row the
+array is
+
+```text
+f8 <face-count> f7 <contours-class> fb e2 f7 <record-class> <face>
+<face>     = <srf_id> <srf_id> [f7 <removed-class>] <removed> .. f2 f7 <inserted-class> <inserted>
+<removed>  = f8 <count> f7 <removed-class> fb e2 f7 <contour-class> <contour>
+<inserted> = f8 <count> f7 <inserted-class> fb e2 f7 <contour-class> <contour>
+<contour>  = [f8 <edge-count>] <edge ids> <first_edge_id>
+```
+
+A later contour of one array follows `e2`, and a later face follows
+`f3 f7 <contours-class> e2`. The fields after `first_edge_id`, at most 40 bytes,
+stand before each of them and are not read. A contour without `f8 <edge-count>`
+has the edge count of the contour before it in the stream, also where that
+contour is in the row of an earlier feature. `first_edge_id` is one of the edges
+of its contour, and the two face identifiers are equal. A row that departs from
+this form, or that holds two such arrays, states no contours, and the next
+inherited edge count is then unknown. Arrays of rows of another class are not
+read and have the same effect.
+
+A blend that shortens an edge gives its two faces a new common edge. An edge
+that the blend took lies in the removed contours of two faces whose inserted
+contours have no common edge. The faces at its two ends are the other faces of
+the array that have, in their removed contours, an edge of each of the two
+contours that hold it.
+
+The taken edges are the selection of the blend where they agree with the finished
+body: every surface row of the feature is a face of the body and is beside both
+faces of exactly one taken pair, each pair has as many blend faces as taken
+edges, and the two faces of a pair are planes that share no edge in the body. The
+blend face fits both. For a round it is a cylinder of the stated radius that is
+tangent to each along every edge they share. For a chamfer it is a plane whose
+edges with each face run parallel to the line in which the two faces meet, at the
+stated distance from it where the feature states one. The selection then holds
+one bounded edge name for each taken edge. It is a stored reading and has no loss
+note. Where two faces have more than one taken edge, each name also holds the two
+faces at its ends, and the pairs of ends must differ. An unread chamfer size is
+taken from the body as below, and `feature.blend-edge-inferred` then marks the
+size only.
+
+In `corpus/nist-pmi/creo/nist_ctc_01_asme1_rd_cr10030.prt.5` the labelled array
+stands in the row of feature 2233. The rounds 857, 1042, 1216 and 2282 took 7, 4,
+16 and 6 edges, and the chamfer 2456 took 6, one for each face they made. Faces
+626 and 633 have two taken edges, 1196 and 1197, which end on faces 254 and 260
+and on faces 226 and 280. Faces 626 and 637 have two, 1198 and 1199, which end on
+faces 226 and 230 and on faces 250 and 254.
+
+A face with several regions in the finished body has one face record for each
+region. All of them are one face in these comparisons.
+
+Where the contours give no selection, a round's or chamfer's replaced edge is
+inferred from the finished body where each surface row of the feature admits exactly one pair of support faces. The
 selection then holds one bounded edge name per blend face, the two support faces
 beside it, in place of the roster picks, and carries
 `feature.blend-edge-inferred`. Every neighbor of the blend face is a plane. For a
@@ -4909,7 +4967,9 @@ other in the finished body, and is listed as affected by no feature that follows
 the blend. A side face is named by the section entity that the extrude's
 generated-entity table joins to its surface. A cap is named by its end of the
 sweep where exactly two faces without such a join lie across the sweep
-direction. Any face that fails a condition, or a listed face beside no blend
+direction. A cap that is the only face without such a join is the start where it
+lies on the profile plane, and the end where it lies at the stated depth. Any
+face that fails a condition, or a listed face beside no blend
 face, leaves the whole selection as the roster gives it.
 The bodies containing those selected edges are the feature's modified outputs.
 In the legacy ASCII feature graph, the unique Sld_Features root owns direct

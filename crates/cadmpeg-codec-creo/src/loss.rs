@@ -273,9 +273,9 @@ pub(crate) enum CreoLossCode {
     /// A sweep profile circle is the only source of the sweep table that the
     /// section holds.
     FeatureSweepProfileInferred,
-    /// A round's or chamfer's edges, and a chamfer's unread setbacks or the face
-    /// of its first stored size, follow the faces beside its blend face in the
-    /// finished body.
+    /// A round's or chamfer's edges that no contour record states, and a
+    /// chamfer's unread setbacks or the face of its first stored size, follow
+    /// the faces beside its blend face in the finished body.
     FeatureBlendEdgeInferred,
     /// A shell wall dimension, direction, or removed-face selection is unread.
     FeatureShellDefinitionIncomplete,

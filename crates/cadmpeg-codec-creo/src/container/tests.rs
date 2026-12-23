@@ -520,7 +520,8 @@ fn a_scan_places_the_later_section_of_a_blend() {
 
 /// A part whose extrusion 42 lists datum 11 in a positional table, with the
 /// saved section of plane 11 and its frame at `z = 20`. `sketch_row` stands
-/// before the row of 42.
+/// before the row of 42. The section is a positional replay, so an `e3 S2D`
+/// name opens it before its nameless placement.
 fn part_with_a_nameless_section(
     sketch_row: &[u8],
     null_fields: &[u8],
@@ -528,7 +529,8 @@ fn part_with_a_nameless_section(
     let mut allfeatur = sketch_row.to_vec();
     allfeatur.extend_from_slice(&[42, 0xeb, 0x04, 0xe3, 0xf6, 0x83, 0x95, 0xe1, 0x01]);
     allfeatur.extend_from_slice(b"\xf8\x01\xf7\x57\xfb\xe2\xf7\x58\x0b\xf6\xe3");
-    let mut featdefs = b"feat_defs_917\0template\0\x07NONAME\0\0\xf6\xe1\xf6\x0b\0".to_vec();
+    let mut featdefs = b"feat_defs_917\0template\0\xe3S2D0001\0".to_vec();
+    featdefs.extend_from_slice(b"\x07NONAME\0\0\xf6\xe1\xf6\x0b\0");
     featdefs.extend_from_slice(b"\xf7\x80\x93\x0f\x18\xe5\x0f\x18\xe5\x0f\x18\xe4\x2f\x34\x00");
     featdefs.extend_from_slice(null_fields);
     super::scan_bytes_ok(crate::test_support::build_prt(
