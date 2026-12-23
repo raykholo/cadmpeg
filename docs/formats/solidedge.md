@@ -470,6 +470,35 @@ decoder reads it as a member that no longer exists and charges
 `sketch.deleted-member-assumed`. Any other identifier that the cluster does
 not hold is an unread curve with `sketch.unread`.
 
+A second member table follows. The second member table starts at the end of the first one:
+
+| Offset | Field |
+| ---: | --- |
+| 0 | `u8` `1` |
+| 1 | the class identifier `{44F66D50-4DD1-11CE-BF4E-08003601C72A}` |
+| 17 | `u32` entry count `c` |
+| 21 | `c` `u32` member identifiers |
+
+The count `c` is not more than `n`. The entries of the two tables pair by
+index up to the first entry of the second table that repeats a different
+entry of the first one. When both entries of a pair name a curve, the two
+curves have the same ends, and the decoder states the curve of the first
+table.
+
+An entry of the first table can name no profile item: its object is deleted
+or absent, or the identifier now belongs to an object of another kind. A
+profile item is a dimension or an object whose class name ends in `2d`. When
+the paired entry of the second table names a line, circle, arc or spline, the
+decoder reads that curve as the member and charges
+`sketch.current-member-assumed`. The deleted and unread readings above do not
+apply to that entry.
+
+A paired curve of the identifier `0xFFFFFFFF` can be the axis line of a
+revolved profile. The decoder states it, with the same loss, only when it is a
+line and each of its ends meets one curve end that meets no other curve end.
+A paired curve of the identifier `0xFFFFFFFD` is not a boundary curve of the
+profile. It is not stated.
+
 ### 5.2 Profile curves
 
 A member of class `CLSID_JLine2d` is a line segment. The four `f64` at
