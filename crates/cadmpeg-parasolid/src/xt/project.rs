@@ -150,6 +150,9 @@ pub(crate) struct TopologyStream<'inputs> {
     /// XMT identities of emitted curve carriers whose record sense is negative
     /// and whose node the topology graph does not hold.
     pub(crate) reversed_curves: &'inputs BTreeSet<u32>,
+    /// The `SPUN_SURF` records emitted as spheres, and whether the record
+    /// normal of each points to the sphere centre.
+    pub(crate) spun_spheres: &'inputs BTreeMap<u32, bool>,
     /// Emitted parameter-space curves by XMT identity.
     pub(crate) pcurves: &'inputs BTreeMap<u32, PcurveId>,
     /// Surface support of each parameter-space curve, by XMT identity.
@@ -308,6 +311,7 @@ pub(crate) fn emit_topology(
         framed,
         curves,
         reversed_curves,
+        spun_spheres,
         pcurves,
         pcurve_supports,
         trim_ranges,
@@ -1767,7 +1771,7 @@ pub(crate) fn emit_topology(
                 face: id.clone(),
             });
         }
-        let sense = face_sense(graph, &fields);
+        let sense = face_sense(graph, spun_spheres, &fields);
         if sense != fields.sense {
             annotations.derived(&id, "sense")?;
         }
@@ -3696,10 +3700,14 @@ fn sphere_pole_of_pcurve(surface: &SurfaceGeometry, pcurve: &PcurveGeometry) -> 
 ///
 /// A NURBS carrier records its sense as `normal_reversed`, which the face
 /// measurement applies itself.
-pub(crate) fn face_sense(graph: &Graph, fields: &FaceFields) -> cadmpeg_ir::topology::Sense {
+pub(crate) fn face_sense(
+    graph: &Graph,
+    spun_spheres: &BTreeMap<u32, bool>,
+    fields: &FaceFields,
+) -> cadmpeg_ir::topology::Sense {
     let reverse = fields
         .surface
-        .is_some_and(|target| model_normal_reversed(graph, u32::from(target)));
+        .is_some_and(|target| model_normal_reversed(graph, spun_spheres, u32::from(target)));
     if reverse {
         reversed(fields.sense)
     } else {
@@ -3713,8 +3721,10 @@ pub(crate) fn face_sense(graph: &Graph, fields: &FaceFields) -> cadmpeg_ir::topo
 /// An analytic, swept, spun, or offset carrier states its sense only in the
 /// record header. A spun carrier's model parameters transpose its serialized
 /// parameters, and an offset carrier inherits the parameters of its
-/// recursive support, so both reverse once more over a `SPUN_SURF`.
-fn model_normal_reversed(graph: &Graph, xmt: u32) -> bool {
+/// recursive support, so both reverse once more over a `SPUN_SURF`. A
+/// `SPUN_SURF` that `spun_spheres` holds is a sphere, whose model normal
+/// points away from its centre.
+fn model_normal_reversed(graph: &Graph, spun_spheres: &BTreeMap<u32, bool>, xmt: u32) -> bool {
     let header_reversed = |node: &Node| {
         node.common_header()
             .is_some_and(|(sense, _)| sense == cadmpeg_ir::topology::Sense::Reversed)
@@ -3733,7 +3743,10 @@ fn model_normal_reversed(graph: &Graph, xmt: u32) -> bool {
         return header_reversed(node);
     }
     if let Some(node) = graph.get(NodeKind::SpunSurface, xmt) {
-        return !header_reversed(node);
+        return match spun_spheres.get(&xmt) {
+            Some(&inward) => header_reversed(node) != inward,
+            None => !header_reversed(node),
+        };
     }
     graph.get(NodeKind::OffsetSurface, xmt).is_some_and(|node| {
         header_reversed(node) != crate::xt::carrier::offset::spun_offset_lineage(graph, node)

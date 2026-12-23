@@ -101,7 +101,7 @@ use crate::xt::topology::{CompositeCurve, Graph, Node, OffsetSurface};
 use crate::xt::transfer::coedge_curve::{attach_coedge_curves, stream_coedge_curves};
 use crate::xt::transfer::extras::extras_from_records;
 use crate::xt::transfer::wire::{attach_wire_topology, stream_wire};
-use crate::xt::{project, XtDecode, XtKind, XtRefused, XtStream};
+use crate::xt::{project, spun_sphere, XtDecode, XtKind, XtRefused, XtStream};
 
 /// The sentinel a Parasolid record states for an absent tolerance.
 ///
@@ -602,6 +602,9 @@ struct StreamCarriers {
     surfaces_by_xmt: BTreeMap<u32, SurfaceId>,
     curves_by_xmt: BTreeMap<u32, CurveId>,
     reversed_curves: BTreeSet<u32>,
+    /// The `SPUN_SURF` records emitted as spheres, and whether the record
+    /// normal of each points to the sphere centre.
+    spun_spheres: BTreeMap<u32, bool>,
     pcurves_by_xmt: BTreeMap<u32, PcurveId>,
     pcurve_supports_by_xmt: BTreeMap<u32, SurfaceId>,
     trim_ranges: BTreeMap<u32, [f64; 2]>,
@@ -2561,6 +2564,7 @@ fn emit_swept_and_spun_surfaces(
     let StreamCarriers {
         surfaces_by_xmt,
         curves_by_xmt,
+        spun_spheres,
         ..
     } = carriers;
     for (wi, swept) in view.swept_surfaces.iter().enumerate() {
@@ -2650,6 +2654,7 @@ fn emit_swept_and_spun_surfaces(
         surfaces_by_xmt.insert(swept.xmt, surface_id);
         counts.swept_surfaces += 1;
     }
+    let spheres = spun_sphere::spun_spheres(&view.graph, &view.spun_surfaces, curves_by_xmt, ir);
     for (ri, spun) in view.spun_surfaces.iter().enumerate() {
         if surfaces_by_xmt.contains_key(&spun.xmt) {
             continue;
@@ -2691,11 +2696,17 @@ fn emit_swept_and_spun_surfaces(
             XtProjectionSite::SpunSurface,
             &surface_id,
         )?;
+        let sphere = spheres.get(&spun.xmt);
         ir.geometry.surfaces.push(Surface {
             id: surface_id.clone(),
-            geometry: SurfaceGeometry::Procedural {
-                construction: procedural_id.clone(),
-                cache: None,
+            geometry: match sphere {
+                Some(sphere) => {
+                    SurfaceGeometry::Solved(SolvedSurfaceGeometry::Sphere(sphere.surface))
+                }
+                None => SurfaceGeometry::Procedural {
+                    construction: procedural_id.clone(),
+                    cache: None,
+                },
             },
             source_object: Some(SourceObjectAssociation {
                 geometry_role: None,
@@ -2709,6 +2720,12 @@ fn emit_swept_and_spun_surfaces(
                 instance_path: Vec::new(),
             }),
         });
+        if let Some(sphere) = sphere {
+            spun_spheres.insert(spun.xmt, sphere.inward);
+            surfaces_by_xmt.insert(spun.xmt, surface_id);
+            counts.spun_surfaces += 1;
+            continue;
+        }
         annotations.note(
             &procedural_id,
             source_stream,
@@ -2974,6 +2991,7 @@ fn project_stream_topology(
     let graph = &view.graph;
     let source_stream = &pass.source_stream;
     let StreamCarriers {
+        spun_spheres,
         points_by_xmt,
         surfaces_by_xmt,
         curves_by_xmt,
@@ -3030,6 +3048,7 @@ fn project_stream_topology(
             framed: &framed,
             curves: curves_by_xmt,
             reversed_curves,
+            spun_spheres,
             pcurves: pcurves_by_xmt,
             pcurve_supports: pcurve_supports_by_xmt,
             trim_ranges,

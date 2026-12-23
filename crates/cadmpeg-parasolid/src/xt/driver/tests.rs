@@ -169,6 +169,7 @@ fn a_full_revolution_spun_surface_charges_no_assumption() {
         base: [0.0; 3],
         axis: SumSquaresUnitVector3::new(Vector3::new(0.0, 0.0, 1.0)).expect("unit axis"),
         full_revolution: true,
+        degeneracies: None,
         pos: 7,
     };
     assert!(super::spun_frame_assumption(&spun, 0).is_none());

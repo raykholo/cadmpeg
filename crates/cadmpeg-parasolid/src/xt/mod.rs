@@ -54,6 +54,7 @@ pub mod node_kind;
 pub mod policy;
 pub mod project;
 pub mod record;
+pub(crate) mod spun_sphere;
 pub mod stream;
 pub mod topology;
 pub mod transfer;

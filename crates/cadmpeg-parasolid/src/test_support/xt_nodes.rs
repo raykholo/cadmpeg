@@ -599,6 +599,30 @@ impl XtNodes {
         )
     }
 
+    /// The [`Self::spun_surface`] that states its two degeneracies, `start`
+    /// at profile parameter `0` and `end` at profile parameter `π`.
+    pub fn spun_surface_with_poles(
+        &mut self,
+        xmt: u16,
+        profile: u16,
+        base: [f64; 3],
+        axis: [f64; 3],
+        [start, end]: [[f64; 3]; 2],
+    ) -> &mut Self {
+        self.push(
+            &Record::geometry(68, 165, xmt, true)
+                .reference(19, profile)
+                .vector(21, base)
+                .vector(45, axis)
+                .vector(69, start)
+                .vector(93, end)
+                .real(117, 0.0)
+                .real(125, std::f64::consts::PI)
+                .vector(133, [1.0, 0.0, 0.0])
+                .real(157, MISSING_TOLERANCE),
+        )
+    }
+
     /// A counted record: type, count, identity, then the values.
     fn counted(&mut self, tag: u8, xmt: u16, count: usize, values: &[u8]) -> &mut Self {
         let mut bytes = vec![0, tag];

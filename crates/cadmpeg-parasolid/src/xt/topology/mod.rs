@@ -973,6 +973,9 @@ pub struct SpunSurface {
     pub axis: SumSquaresUnitVector3,
     /// Whether the angular limit fields are all null.
     pub full_revolution: bool,
+    /// The two stated degeneracies of the profile in metres, in increasing
+    /// profile parameter, where both are stated.
+    pub(crate) degeneracies: Option<[[f64; 3]; 2]>,
     /// Record type-tag offset in the inflated stream.
     pub(crate) pos: usize,
 }
@@ -1213,12 +1216,25 @@ impl Graph {
                 ];
                 let axis = SumSquaresUnitVector3::new(Vector3::new(axis[0], axis[1], axis[2]))?;
                 (profile > 1 && base.iter().all(|value| value.is_finite())).then_some(())?;
+                let stated = |values: &[f64]| {
+                    values
+                        .iter()
+                        .all(|value| value.is_finite() && value.to_bits() != null)
+                };
+                let start = vec3_be_at(&node.bytes, at + 48)?;
+                let end = vec3_be_at(&node.bytes, at + 72)?;
+                let degeneracies = (stated(&start)
+                    && stated(&end)
+                    && stated(&limits[2..])
+                    && limits[2] < limits[3])
+                    .then_some([start, end]);
                 Some(SpunSurface {
                     xmt: node.xmt(),
                     profile,
                     base,
                     axis,
                     full_revolution: limits.iter().all(|value| value.to_bits() == null),
+                    degeneracies,
                     pos: node.pos(),
                 })
             })
@@ -1814,6 +1830,35 @@ impl Graph {
 
     fn has_vertex_target(&self, target: Option<XmtTarget>) -> bool {
         target.is_some_and(|xmt| self.vertex_xmts.contains(&u32::from(xmt)))
+    }
+
+    /// Whether every LOOP of the FACE record `face` is a vertex loop, so the
+    /// face has no edge. A face without a LOOP is one.
+    pub(crate) fn face_has_no_edge(&self, face: &Node) -> bool {
+        let Some(fields) = face.face_fields() else {
+            return false;
+        };
+        let mut next = fields.loop_xmt;
+        let mut seen = BTreeSet::new();
+        while let Some(target) = next {
+            let xmt = u32::from(target);
+            let Some(loop_fields) = self
+                .get(NodeKind::Loop, xmt)
+                .filter(|_| seen.insert(xmt))
+                .and_then(Node::loop_fields)
+            else {
+                return false;
+            };
+            if loop_fields
+                .fin
+                .and_then(|fin| self.vertex_loop_fin_fields_of(u32::from(fin)))
+                .is_none()
+            {
+                return false;
+            }
+            next = loop_fields.next_loop;
+        }
+        true
     }
 
     /// Look up a node by record type and XMT identifier.

@@ -7,6 +7,8 @@ use std::io::Cursor;
 use cadmpeg_core::decode::InspectOptions;
 use cadmpeg_core::CodecError;
 use cadmpeg_ir::codec::{Codec, DecodeFailure, DecodeOptions, DecodeResult};
+use cadmpeg_ir::geometry::{SolvedSurfaceGeometry, SurfaceGeometry};
+use cadmpeg_ir::topology::Sense;
 
 use crate::dialect::registry_ids::{XT_TRANSMIT_BINARY, XT_TRANSMIT_TEXT};
 use crate::loss::XtLossCode;
@@ -15,6 +17,7 @@ use crate::test_support::{
 };
 use crate::XtCodec;
 use cadmpeg_parasolid::test_support::transmit::TRANSFERABLE_WIRE_TEXT;
+use cadmpeg_parasolid::test_support::xt_nodes::XtNodes;
 
 fn decode(bytes: &[u8]) -> Result<DecodeResult, DecodeFailure> {
     XtCodec.decode(&mut Cursor::new(bytes), &DecodeOptions::default())
@@ -507,3 +510,80 @@ fn written_support_lanes_decode_as_the_intersection_pcurves() {
 
 mod mesh_body;
 mod writer;
+
+/// A solid ball of radius 2 mm: one face, bounded by a vertex loop at each
+/// pole, on a `SPUN_SURF` of a meridian circle that states `poles`.
+fn ball_file(poles: Option<[[f64; 3]; 2]>) -> Vec<u8> {
+    let (base, axis, radius) = ([0.0; 3], [0.0, 0.0, 1.0], 0.002);
+    let (south, north) = ([0.0, 0.0, -radius], [0.0, 0.0, radius]);
+    let mut nodes = XtNodes::new();
+    nodes
+        .body(2, 1, 4, 3)
+        .region(3, 2, 4, (1, 1), b'S')
+        .shell(4, 2, 3, 5)
+        .face(5, 4, 6, 20, true, (1, 1), 1)
+        .loop_(6, 8, 5, 7)
+        .loop_(7, 9, 5, 1)
+        .fin(8, 6, 8, 8, 10, 1, 1, true)
+        .byte_at(22, b'?')
+        .fin(9, 7, 9, 9, 11, 1, 1, true)
+        .byte_at(22, b'?')
+        .vertex(10, 8, 12)
+        .vertex(11, 9, 13)
+        .point(12, north)
+        .point(13, south)
+        .circle(21, base, [0.0, -1.0, 0.0], axis, radius);
+    match poles {
+        Some(poles) => nodes.spun_surface_with_poles(20, 21, base, axis, poles),
+        None => nodes.spun_surface(20, 21, base, axis),
+    };
+    let mut stream = b"PS".to_vec();
+    for field in [
+        &b": TRANSMIT FILE (partition) ball"[..],
+        &b"SCH_999_999_13006"[..],
+    ] {
+        stream.extend(u32::try_from(field.len()).unwrap().to_be_bytes());
+        stream.extend(field);
+    }
+    stream.extend(nodes.stream_body());
+    transmit_file("binary", "\n", &stream)
+}
+
+#[test]
+fn a_spun_meridian_circle_between_its_poles_is_a_sphere() {
+    let (south, north) = ([0.0, 0.0, -0.002], [0.0, 0.0, 0.002]);
+    // The order of the poles selects the half circle, and so the side of the
+    // record normal the FACE sense is read against.
+    for (poles, sense) in [
+        ([north, south], Sense::Forward),
+        ([south, north], Sense::Reversed),
+    ] {
+        let decoded = decode(&ball_file(Some(poles))).unwrap();
+        let model = &decoded.ir().geometry;
+        let [face] = model.faces.as_slice() else {
+            panic!("the ball has one face");
+        };
+        assert_eq!(face.sense, sense);
+        let [surface] = model.surfaces.as_slice() else {
+            panic!("the ball has one surface");
+        };
+        let SurfaceGeometry::Solved(SolvedSurfaceGeometry::Sphere(sphere)) = &surface.geometry
+        else {
+            panic!("the surface is {:?}", surface.geometry);
+        };
+        assert!((sphere.radius().get() - 2.0).abs() < 1.0e-12);
+        assert!(model.procedural_surfaces.is_empty());
+        assert_eq!(model.loops.len(), 2);
+    }
+}
+
+#[test]
+fn a_spun_circle_without_stated_poles_stays_a_revolution() {
+    let decoded = decode(&ball_file(None)).unwrap();
+    let model = &decoded.ir().geometry;
+    assert!(matches!(
+        model.surfaces[0].geometry,
+        SurfaceGeometry::Procedural { .. }
+    ));
+    assert_eq!(model.procedural_surfaces.len(), 1);
+}
