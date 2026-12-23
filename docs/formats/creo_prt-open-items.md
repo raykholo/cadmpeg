@@ -2215,11 +2215,11 @@ the assembly sections outside `NeuAsmSld.members`.
 
 ### DE-53. Edges that a round or chamfer replaces
 
-**Question.** Which stored field names the edges that a class-913 round or a class-914 chamfer replaces, given that the `edgs_affected` roster can omit them?
+**Question.** Which edges does a class-913 round or a class-914 chamfer replace where its `contours` array does not read or does not agree with the finished body?
 
-**Known.** `creo_prt.md` §6 reads an agreed `edgs_affected` roster as the edge selection of the feature. The roster lists edges of the faces named in `geoms_affected`. The generated blend face and its `crv_array` rows state the faces that the blend meets. The edge that joins two of those faces in the feature's input body is the edge that the blend replaces, and a feature-local topology row can state that edge although the roster does not list its identifier. A round blend's tangent edges can carry type byte `8`; a chamfer face has no such marker. The decoder keeps the roster as the selection and does not choose an edge by face adjacency or by order.
+**Known.** `creo_prt.md` §6 reads the taken edges from the `contours` array of the row and accepts them where each blend face of the finished body fits one of them. The check needs plane support faces, one stated radius or one chamfer size, and every blend face in the body. Where the check fails, `creo_prt.md` §6 infers the edge from the two support faces that the finished body admits for each blend face, and reports that assumption with `creo/feature.blend-edge-inferred`. The same code marks chamfer setbacks taken from the finished body. The order of two unequal setbacks across the two faces is not known. Where the body does not settle the edge, the `edgs_affected` roster stays the selection, and the roster can omit the replaced edge. The first row of a stream that holds the array carries it with labels; the decoder takes the classes from it and does not read its contours. A blend that follows a row of another class with a `contours` array has no known inherited edge count until a contour states one.
 
-**Need.** Save a box with one edge rounded, then with a different single edge rounded, then with two edges, and again for a chamfer of one edge. Compare the stored arrays of each save. The save in which the roster changes with the edge, or a second array that changes with it, names the selection field. A roster that is the same for different edges states that the field is elsewhere.
+**Need.** Save a cylinder boss on a block with its base edge rounded, and a block with one variable-radius edge. For each, replace the single pick with another edge of the same kind and save again, with all other settings fixed. Compare the taken edges with the picks. One part whose first feature with a `contours` array is a round tests the labelled row.
 
 ### DE-55. Placement of a positional section without a section placement record
 

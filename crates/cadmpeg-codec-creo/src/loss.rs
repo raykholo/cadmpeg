@@ -254,6 +254,10 @@ pub(crate) enum CreoLossCode {
     FeatureShellDirectionInferred,
     /// The face a shell removes is the one its entity table references without an offset.
     FeatureShellRemovedFaceAssumed,
+    /// A round's or chamfer's edges that no contour record states, and a
+    /// chamfer's unread setbacks, follow the faces beside its blend face in the
+    /// finished body.
+    FeatureBlendEdgeInferred,
     /// A shell wall dimension, direction, or removed-face selection is unread.
     FeatureShellDefinitionIncomplete,
     /// History feature definitions retain only source-native semantics.
@@ -473,6 +477,7 @@ impl CreoLossCode {
             Self::FeatureHoleDirectionAssumed => "feature.hole-direction-assumed",
             Self::FeatureShellDirectionInferred => "feature.shell-direction-inferred",
             Self::FeatureShellRemovedFaceAssumed => "feature.shell-removed-face-assumed",
+            Self::FeatureBlendEdgeInferred => "feature.blend-edge-inferred",
             Self::FeatureShellDefinitionIncomplete => "feature.shell-definition-incomplete",
             Self::FeatureNativeSemantics => "feature.native-semantics",
             Self::FeatureStateSelectionUnresolved => "feature.state-selection-unresolved",
@@ -634,6 +639,7 @@ impl CreoLossCode {
             | Self::FeatureHoleDirectionAssumed
             | Self::FeatureShellDirectionInferred
             | Self::FeatureShellRemovedFaceAssumed
+            | Self::FeatureBlendEdgeInferred
             | Self::FeatureShellDefinitionIncomplete
             | Self::FeatureNativeSemantics
             | Self::FeatureStateSelectionUnresolved
@@ -797,6 +803,7 @@ impl CreoLossCode {
             | Self::FeatureHoleDirectionAssumed
             | Self::FeatureShellDirectionInferred
             | Self::FeatureShellRemovedFaceAssumed
+            | Self::FeatureBlendEdgeInferred
             | Self::FeatureShellDefinitionIncomplete
             | Self::FeatureNativeSemantics
             | Self::FeatureStateSelectionUnresolved
@@ -1013,6 +1020,7 @@ mod tests {
                 "feature.hole-direction-assumed",
                 "feature.shell-direction-inferred",
                 "feature.shell-removed-face-assumed",
+                "feature.blend-edge-inferred",
                 "feature.shell-definition-incomplete",
                 "feature.native-semantics",
                 "feature.state-selection-unresolved",
