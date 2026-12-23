@@ -34,6 +34,7 @@ use crate::feature::rows::FeatureGeometryTableKind;
 use crate::surface::{PositionalCylinderFrame, SurfaceBodyBoundary, SurfaceParameterRecord};
 
 mod blend;
+mod start_cap;
 
 #[test]
 fn generated_planar_table_shape_rejects_duplicate_entity_ids() {

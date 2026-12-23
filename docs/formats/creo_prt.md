@@ -5336,6 +5336,31 @@ axes are those of the placed section, with the loss
 `feature.blend-section-axes-inferred`. The `plane_flip` of the two sections is
 not compared: a later section can store a set flip where the placed section
 stores `f6`.
+
+A linear section sweep that joins a body can have no start cap in `VisibGeom`.
+The generated-entity table of the feature still names the cap: its
+class-`204` entry is the identifier of a `NovisGeom` plane row of the same
+feature, and the positional `local_sys` chunk of that row states the cap plane.
+An unplaced section of the feature takes the origin, normal and u axis of that
+local system, with v = normal x u. The frame is admitted only when:
+
+- the table has the ordered cap form (`204`, `203`, class-`200` sides), the
+  feature owns one section definition and is not a blend or a trajectory sweep;
+- the class-`203` cap has a `VisibGeom` plane that is parallel to the start cap
+  and at another station along the normal;
+- the sketch plane that `gsec3d.plane_id` names has a read plane, a `NovisGeom`
+  positional local system or an `ActDatums` datum, parallel to the start cap;
+- each class-`200` side that has a read plane, and whose source identifier joins
+  a saved line through the order table, holds both ends of that line in the
+  frame, and two of these lines are not parallel.
+
+When the stored sketch plane holds the start cap, the section plane is read.
+When it is at another station outside the two caps, the section is placed on
+the start cap with the loss `feature.section-plane-inferred`. A sketch plane
+from the start cap to the end cap at a station other than the start cap, as of a
+sweep to two sides, states no frame. Stations that differ by no more than the
+tolerance are one station.
+
 The rotational row's `param_choice_ptr` body begins after
 `83 df f6 e3` and stores the choices in the labelled prototype order. The
 `angle_choice` lane contains a termination-mode bit mask. For this lane,

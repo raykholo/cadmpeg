@@ -259,6 +259,8 @@ pub(crate) enum CreoLossCode {
     FeatureBlendSectionAxesInferred,
     /// A section takes the owner of its sketch plane datum against its record.
     FeatureSectionOwnerInferred,
+    /// A section is on the start cap of its sweep, not on its stored sketch plane.
+    FeatureSectionPlaneInferred,
     /// Shell wall direction follows linked planar surface offsets.
     FeatureShellDirectionInferred,
     /// A sweep profile circle is the only source of the sweep table that the
@@ -503,6 +505,7 @@ impl CreoLossCode {
             Self::FeatureSweepPathInferred => "feature.sweep-path-inferred",
             Self::FeatureBlendSectionAxesInferred => "feature.blend-section-axes-inferred",
             Self::FeatureSectionOwnerInferred => "feature.section-owner-inferred",
+            Self::FeatureSectionPlaneInferred => "feature.section-plane-inferred",
             Self::FeatureShellDirectionInferred => "feature.shell-direction-inferred",
             Self::FeatureSweepProfileInferred => "feature.sweep-profile-inferred",
             Self::FeatureShellRemovedFaceAssumed => "feature.shell-removed-face-assumed",
@@ -675,6 +678,7 @@ impl CreoLossCode {
             | Self::FeatureSweepPathInferred
             | Self::FeatureBlendSectionAxesInferred
             | Self::FeatureSectionOwnerInferred
+            | Self::FeatureSectionPlaneInferred
             | Self::FeatureShellDirectionInferred
             | Self::FeatureSweepProfileInferred
             | Self::FeatureShellRemovedFaceAssumed
@@ -849,6 +853,7 @@ impl CreoLossCode {
             | Self::FeatureSweepPathInferred
             | Self::FeatureBlendSectionAxesInferred
             | Self::FeatureSectionOwnerInferred
+            | Self::FeatureSectionPlaneInferred
             | Self::FeatureShellDirectionInferred
             | Self::FeatureSweepProfileInferred
             | Self::FeatureShellRemovedFaceAssumed
@@ -1075,6 +1080,7 @@ mod tests {
                 "feature.sweep-path-inferred",
                 "feature.blend-section-axes-inferred",
                 "feature.section-owner-inferred",
+                "feature.section-plane-inferred",
                 "feature.shell-direction-inferred",
                 "feature.sweep-profile-inferred",
                 "feature.shell-removed-face-assumed",

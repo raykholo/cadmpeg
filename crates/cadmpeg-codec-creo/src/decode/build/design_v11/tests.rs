@@ -575,6 +575,34 @@ fn a_section_chosen_by_its_internal_sketch_datum_is_charged() {
 }
 
 #[test]
+fn a_section_placed_on_the_start_cap_is_charged() {
+    let kind = crate::loss::CreoLossCode::FeatureSectionPlaneInferred.kind();
+    for stated in [false, true] {
+        let mut scan = crate::test_support::empty_container_scan();
+        let mut transform = crate::placement::FeatureSectionTransform::new(
+            7,
+            Some(7),
+            [0.0, 0.0, 0.0],
+            [1.0, 0.0, 0.0],
+            [0.0, 0.0, -1.0],
+            0,
+        )
+        .expect("section frame");
+        transform.plane_inferred = stated;
+        scan.features.section_transforms.push(transform);
+        let carriers = &feature_carriers(vec![record(50, unread())]);
+        let (mut ir, definition) = part(&["1"]);
+        let mut losses = Vec::new();
+        crate::decode::with_service_context(|ctx| {
+            project(ctx, &scan, carriers, &mut ir, &definition, &mut losses)
+        })
+        .expect("projection");
+        let charged = losses.iter().filter(|loss| loss.code == kind).count();
+        assert_eq!(charged, usize::from(stated));
+    }
+}
+
+#[test]
 fn unread_extrusion_direction_names_its_feature_in_a_loss() {
     use crate::decode::operation::{Effect, Extrude, Profile, Travel};
     let extrude = Operation::Extrude(Extrude {
