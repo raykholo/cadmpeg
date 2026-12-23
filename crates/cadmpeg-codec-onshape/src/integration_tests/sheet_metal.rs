@@ -165,6 +165,8 @@ fn a_flange_whose_outer_faces_meet_states_its_height_datum() {
         ("90 deg", json!("outer_sharp")),
         ("60 deg", json!("outer_sharp")),
         ("120 deg", json!("outer_sharp")),
+        ("-60 deg", json!("outer_sharp")),
+        ("0 deg", Value::Null),
         ("180 deg", Value::Null),
     ] {
         let mut rows = flange();
