@@ -17,7 +17,7 @@ use cadmpeg_ir::document::CadIr;
 
 use crate::container::ContainerScan;
 use crate::feature::dimensions::{
-    ModelDimension, ANGULAR_DIMENSION_TYPE, CHAMFER_DISTANCE_DIMENSION_KIND, ROUND_DIMENSION_KIND,
+    ANGULAR_DIMENSION_TYPE, CHAMFER_DISTANCE_DIMENSION_KIND, ROUND_DIMENSION_KIND,
     SHELL_WALL_DIMENSION_KIND,
 };
 

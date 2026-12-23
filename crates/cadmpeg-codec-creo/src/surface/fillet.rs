@@ -151,11 +151,7 @@ fn decode_scalar_run(
 }
 
 /// Read `count` scalars of a spline stream from `offset`, with the end offset.
-pub(crate) fn read_scalars(
-    body: &[u8],
-    offset: usize,
-    count: usize,
-) -> Option<(Vec<f64>, usize)> {
+pub(crate) fn read_scalars(body: &[u8], offset: usize, count: usize) -> Option<(Vec<f64>, usize)> {
     let mut values = Vec::with_capacity(count.min(MAX_FILLET_SPLINE_POINTS * 3));
     let mut cursor = offset;
     let mut previous = None;
