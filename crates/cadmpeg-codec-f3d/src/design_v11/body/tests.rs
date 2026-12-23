@@ -1650,6 +1650,7 @@ fn face_at(slot: i64, z: f64) -> DesignInputEntity {
         },
         reversed: false,
         plain_edge: false,
+        rim_edge: false,
     }
 }
 
@@ -1770,6 +1771,7 @@ pub(in crate::design_v11) fn edge_at(slot: i64, interior: FinitePoint3) -> Desig
         },
         reversed: false,
         plain_edge: false,
+        rim_edge: false,
     }
 }
 

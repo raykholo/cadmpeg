@@ -547,15 +547,17 @@ fn bevel_set(set: BevelSet<'_>, source: &mut Source<'_>) -> ChamferSet {
         }
         Bevel::Distance(_) | Bevel::Unread => false,
     };
-    let settled = named
-        && !shared
-        && entry_count == Some(1)
-        && reversed.is_some()
-        && group.is_some_and(|group| Read::one_plain_edge(source.scope, group));
+    // A rim shows the side of two distances, not of a distance and an angle.
+    let shows_side = group
+        .and_then(|group| Read::one_edge(source.scope, group))
+        .is_some_and(|edge| {
+            edge.plain_edge || (edge.rim_edge && matches!(bevel, Bevel::Distances(_)))
+        });
+    let settled = named && !shared && entry_count == Some(1) && reversed.is_some() && shows_side;
     if sided && !settled {
         source.assume(
             F3dLossCode::ChamferReferenceFaceAssumed,
-            "the first size of a set that is not known to treat one convex edge between two unsplit plane faces, or whose parameters do not have the current names, is read as the size on its reference face (DR-341)",
+            "the first size of a set that is not known to treat one convex edge between two unsplit plane faces, or two distances on one convex full circle between a plane face and a cylinder face, or whose parameters do not have the current names, is read as the size on its reference face (DR-341)",
         );
     }
     if matches!(size, Some(ChamferSize::DistanceAngle { .. })) && !settled {

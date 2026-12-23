@@ -34,6 +34,11 @@ pub(crate) struct DesignInputEntity {
     /// its plane.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub(crate) plain_edge: bool,
+    /// Whether an edge that a Chamfer treats is a convex full circle of a closed
+    /// shell between a plane face, the only face in its plane, and a cylinder
+    /// face whose axis is normal to that plane.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub(crate) rim_edge: bool,
 }
 
 rewrite_native_scalar!(DesignInputState);

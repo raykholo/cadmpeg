@@ -191,7 +191,8 @@ pub(crate) fn bind(
                                 ])
                             });
                             let is_plain = plain.is_some_and(|plain| plain.contains(slot));
-                            edge(edge_rows.get(&slot)?, ends, is_plain)
+                            let is_rim = plain.is_some_and(|plain| plain.contains_rim(slot));
+                            edge(edge_rows.get(&slot)?, ends, is_plain, is_rim)
                         }
                         DesignGroupEntity::Face => Some(face(face_rows.get(&slot)?)),
                     })
@@ -554,6 +555,7 @@ fn face(sample: &AsmHistoricalFaceSample) -> DesignInputEntity {
         },
         reversed: sample.reversed,
         plain_edge: false,
+        rim_edge: false,
     }
 }
 
@@ -561,6 +563,7 @@ fn edge(
     sample: &AsmHistoricalEdgeSample,
     endpoints: Option<[FinitePoint3; 2]>,
     plain_edge: bool,
+    rim_edge: bool,
 ) -> Option<DesignInputEntity> {
     Some(DesignInputEntity {
         entity: DesignGroupEntity::Edge,
@@ -573,6 +576,7 @@ fn edge(
         },
         reversed: false,
         plain_edge,
+        rim_edge,
     })
 }
 
