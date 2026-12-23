@@ -159,17 +159,30 @@ pub(super) fn frame(
 
 /// The default plane that a plain `qCreatedBy(makeId(name),EntityType.FACE)` query names.
 pub(super) fn created_default_plane(query: &Value) -> Option<&'static str> {
-    let compact = query
+    let producer = created_by(query, "FACE")?;
+    ["Top", "Front", "Right"]
+        .into_iter()
+        .find(|name| *name == producer)
+}
+
+pub(super) fn created_by(query: &Value, entity: &str) -> Option<String> {
+    // Spaces inside the quoted feature id belong to it.
+    let mut quoted = false;
+    let compact: String = query
         .get("queryString")?
         .as_str()?
         .chars()
-        .filter(|c| !c.is_whitespace())
-        .collect::<String>();
-    let body = compact.trim_end_matches(';');
-    let body = body.strip_prefix("query=").unwrap_or(body);
-    ["Top", "Front", "Right"]
-        .into_iter()
-        .find(|name| body == format!("qCreatedBy(makeId(\"{name}\"),EntityType.FACE)"))
+        .filter(|&c| {
+            quoted ^= c == '"';
+            quoted || !c.is_whitespace()
+        })
+        .collect();
+    let native = compact
+        .trim_end_matches(';')
+        .trim_start_matches("query=")
+        .strip_prefix("qCreatedBy(makeId(\"")?
+        .strip_suffix(&format!("\"),EntityType.{entity})"))?;
+    (!native.is_empty() && !native.contains('"')).then(|| native.to_owned())
 }
 
 /// The plane feature named by `dummyQuery(id+"<feature>.planeOp",EntityType.FACE)`.
@@ -209,6 +222,7 @@ pub(super) fn plane_feature(sketch: &Value) -> Option<String> {
         .and_then(Value::as_str)
         .map(str::to_owned)
         .or_else(|| text.and_then(dummy_plane_operation))
+        .or_else(|| created_by(query, "FACE"))
 }
 
 pub(super) fn stored_attachment(plane: &Value) -> Mapping<Value> {
@@ -518,6 +532,43 @@ pub(super) fn map(
     if feature.get("btType").and_then(Value::as_str) != Some("BTMSketch-151") {
         return Err("only planar sketches are supported yet".into());
     }
+    let mut normalized = feature.clone();
+    if let [query] = queries(feature, "sketchPlane")? {
+        if let Some(producer) = created_by(query, "FACE") {
+            if !matches!(producer.as_str(), "Top" | "Front" | "Right") {
+                let (position, source) = inputs
+                    .feature_record(&producer)
+                    .ok_or("the sketch plane query names an unknown feature")?;
+                if position >= ordinal || super::suppression(source)? {
+                    return Err("the created-by plane is later or suppressed".into());
+                }
+            }
+            let replacement = if matches!(producer.as_str(), "Top" | "Front" | "Right")
+                || history.plane(&producer).is_ok()
+            {
+                json!({"featureId": producer})
+            } else {
+                let state = inputs.load(ordinal, feature)?;
+                let face = inputs.unique_created(
+                    &state,
+                    ordinal,
+                    &producer,
+                    topology::OperandKind::Face,
+                )?;
+                json!({"deterministicIds": [face]})
+            };
+            for parameter in normalized
+                .get_mut("parameters")
+                .and_then(Value::as_array_mut)
+                .ok_or("sketch parameters are missing")?
+            {
+                if parameter.get("parameterId").and_then(Value::as_str) == Some("sketchPlane") {
+                    parameter["queries"] = json!([replacement]);
+                }
+            }
+        }
+    }
+    let feature = &normalized;
     let native = text(feature, "featureId")?;
     let sketch_id = record::mint_sketch(native)?;
     let created_plane = std::cell::Cell::new(false);

@@ -1981,3 +1981,5 @@ fn schema_version_1_spellings_decode_to_the_same_document() {
         decoded(&neutral, "onshape-bundle/1"),
     );
 }
+
+mod created_by;

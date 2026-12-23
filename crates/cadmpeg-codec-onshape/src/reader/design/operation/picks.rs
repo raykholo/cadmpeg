@@ -104,11 +104,23 @@ pub(super) fn native(id: &str, within: Option<NativeOwner>) -> Mapping<Picked> {
 pub(super) const UNREADABLE: &str = "contains a query with no readable deterministic ids";
 
 /// The explicit ids in the query list, in source order.
-pub(super) fn ids<'a>(source: &Source<'a>, key: &'static str) -> Reading<Vec<&'a str>> {
+pub(super) fn ids<'a>(source: &'a Source<'_>, key: &'static str) -> Reading<Vec<&'a str>> {
     let mut ids = Vec::new();
     let mut partial = false;
     let refuse = |reason: String| Refusal::new(Cause::Parameter(key.to_owned()), reason);
     for query in rows(features::parameter(source.record, key)?, "queries").map_err(refuse)? {
+        let producer = matches!(key, "booleanScope" | "scope")
+            .then(|| crate::reader::sketch::created_by(query, "BODY"))
+            .flatten();
+        if let Some(producer) = producer {
+            let (body, _) = source
+                .dependencies
+                .get(key)
+                .and_then(|owners| owners.iter().find(|(_, owner)| **owner == producer))
+                .ok_or("the created-by scope has no proven body")?;
+            ids.push(body.as_str());
+            continue;
+        }
         if query::needs_deterministic_ids(query) {
             partial = true;
             continue;

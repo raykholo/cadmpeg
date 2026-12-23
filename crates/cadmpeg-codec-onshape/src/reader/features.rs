@@ -818,6 +818,38 @@ pub(super) fn validate_dependencies(
             continue;
         }
         'queries: for source in rows(parameter, "queries")? {
+            if let Some(producer) = sketch::created_by(
+                source,
+                if key == "booleanScope" || key == "scope" {
+                    "BODY"
+                } else {
+                    "FACE"
+                },
+            )
+            .filter(|_| matches!(key, "booleanScope" | "scope" | "sketchPlane"))
+            {
+                reference(&producer)?;
+                let selected = if key == "sketchPlane" && history.plane(&producer).is_ok() {
+                    producer.clone()
+                } else {
+                    let state = inputs.load(ordinal, source_feature)?;
+                    inputs.unique_created(
+                        &state,
+                        ordinal,
+                        &producer,
+                        if key == "sketchPlane" {
+                            topology::OperandKind::Face
+                        } else {
+                            topology::OperandKind::Body
+                        },
+                    )?
+                };
+                dependencies
+                    .entry(key.to_owned())
+                    .or_default()
+                    .insert(selected, producer);
+                continue;
+            }
             let named = super::query::resolved_leaves(&region_query(source))?;
             let mut explicit = Vec::new();
             for operand in &named {
@@ -1160,7 +1192,7 @@ pub(super) fn map(
     }
     let scoped = if present_scope(feature, "booleanScope")? {
         let state = load(inputs, ordinal, feature)?;
-        state.body_scope(feature)?;
+        inputs.body_scope_key(&state, ordinal, feature, "booleanScope")?;
         Some(state)
     } else {
         None
@@ -1648,7 +1680,8 @@ fn hole(
         inputs,
     )?;
     if present_scope(feature, "scope")? {
-        load(inputs, ordinal, feature)?.body_scope_key(feature, "scope")?;
+        let state = load(inputs, ordinal, feature)?;
+        inputs.body_scope_key(&state, ordinal, feature, "scope")?;
     }
     match value(feature, "style") {
         Some("SIMPLE") => {}
