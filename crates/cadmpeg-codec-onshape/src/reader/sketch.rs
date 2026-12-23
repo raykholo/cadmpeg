@@ -158,11 +158,16 @@ pub(super) fn frame(
 }
 
 pub(super) fn created_by(query: &Value, entity: &str) -> Option<String> {
+    // Spaces inside the quoted feature id belong to it.
+    let mut quoted = false;
     let compact: String = query
         .get("queryString")?
         .as_str()?
         .chars()
-        .filter(|c| !c.is_whitespace())
+        .filter(|&c| {
+            quoted ^= c == '"';
+            quoted || !c.is_whitespace()
+        })
         .collect();
     let native = compact
         .trim_end_matches(';')
@@ -525,7 +530,7 @@ pub(super) fn map(
             if !matches!(producer.as_str(), "Top" | "Front" | "Right") {
                 let (position, source) = inputs
                     .feature_record(&producer)
-                    .ok_or("the created-by feature is unknown")?;
+                    .ok_or("the sketch plane query names an unknown feature")?;
                 if position >= ordinal || super::suppression(source)? {
                     return Err("the created-by plane is later or suppressed".into());
                 }

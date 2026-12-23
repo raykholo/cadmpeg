@@ -366,7 +366,10 @@ fn plain_created_plane_matches_dummy_and_follows_offset() {
             report.losses()
         );
         assert_eq!(sketch_frame(&plain), sketch_frame(&dummy));
-        assert_eq!(sketch_frame(&plain)["origin"]["z"], json!(height as f64));
+        assert_eq!(
+            sketch_frame(&plain)["origin"]["z"],
+            json!(f64::from(height))
+        );
     }
 }
 

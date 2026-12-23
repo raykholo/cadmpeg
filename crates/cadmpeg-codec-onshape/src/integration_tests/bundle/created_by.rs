@@ -67,14 +67,17 @@ fn plain_created_face_requires_one_proven_face() {
                 value["features"][2] = sketch;
             }
             if path.ends_with("bodydetails/2.json") {
-                let faces = value["bodies"][0]["faces"].as_array_mut().unwrap();
-                if !ambiguous {
-                    faces.truncate(1);
+                let face = |id: &str, z: f64| {
+                    json!({"id":id, "loops":[], "surface":{
+                        "type":"PLANE", "origin":{"x":0.0,"y":0.0,"z":z},
+                        "normal":{"x":0.0,"y":0.0,"z":1.0}
+                    }})
+                };
+                let mut faces = vec![face("bottom", 0.0)];
+                if ambiguous {
+                    faces.push(face("top", 0.002));
                 }
-                faces[0]["surface"] = json!({
-                    "type":"PLANE", "origin":{"x":0.0,"y":0.0,"z":0.0},
-                    "normal":{"x":0.0,"y":0.0,"z":1.0}
-                });
+                value["bodies"][0]["faces"] = json!(faces);
             }
         });
         let (model, report) = read(&bytes).unwrap();
