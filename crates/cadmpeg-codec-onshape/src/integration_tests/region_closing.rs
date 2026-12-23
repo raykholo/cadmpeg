@@ -280,7 +280,7 @@ fn on_face(form: OnFace, side_of_line: i64) -> DecodeResult {
         }
     });
     let point = |[x, y]: [f64; 2]| json!({"x":x / 1000.0,"y":y / 1000.0,"z":0.005});
-    let corners = [[0.0, 0.0], [20.0, 0.0], [20.0, 10.0], [0.0, 10.0]];
+    let corners: [[f64; 2]; 4] = [[0.0, 0.0], [20.0, 0.0], [20.0, 10.0], [0.0, 10.0]];
     let mut edges: Vec<_> = (0..4)
         .map(|i| {
             let ([a, b], [c, d]) = (corners[i], corners[(i + 1) % 4]);
