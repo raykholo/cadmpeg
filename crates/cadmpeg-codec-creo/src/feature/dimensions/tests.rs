@@ -84,12 +84,26 @@ fn value_outside_the_frame_lane_has_no_value() {
         b"",
         &[
             DimSlot::Prototype(PROTOTYPE),
-            DimSlot::Later(b"\xe3\xe2\xe2\xe1\x08\x03\x40\x02\x02\x02\xe3\x0e\x0e"),
+            DimSlot::Later(b"\xe3\xe2\xe2\xe1\x08\x03\x40\x02\x02\x02\xe3\x0d\x0d"),
         ],
     );
     let rows = dimensions(&bytes);
     assert_eq!(rows[1].feature_id, Some(0x40));
     assert_eq!(rows[1].value, None);
+}
+
+#[test]
+fn the_half_token_is_a_dimension_value_of_one_half() {
+    let (bytes, _) = dim_array(
+        b"",
+        &[
+            DimSlot::Prototype(PROTOTYPE),
+            DimSlot::Later(b"\xe3\xe2\xe2\xe1\x08\x09\x40\x02\x02\x02\xe3\x0e\x0e"),
+        ],
+    );
+    let rows = dimensions(&bytes);
+    assert_eq!(rows[1].dim_type, 9);
+    assert_eq!(rows[1].value, Some(0.5));
 }
 
 #[test]
