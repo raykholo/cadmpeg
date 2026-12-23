@@ -64,27 +64,35 @@ pub(super) fn wall(
     })
 }
 
-/// Project the flange sweep with unread attachment and dimensional roles.
+/// Project the flange's read dimensions with an unread attachment.
 pub(super) fn flange(
     angle: Option<cadmpeg_ir::scalar::Angle>,
+    height: Option<(
+        cadmpeg_ir::scalar::PositiveLength,
+        cadmpeg_ir::design::ops::sheet_metal::HeightDatum,
+    )>,
+    radius: Option<cadmpeg_ir::scalar::PositiveLength>,
     native_options: NativeOptions,
 ) -> Projected {
     use cadmpeg_ir::design::dimension::Dimension;
-    use cadmpeg_ir::design::ops::sheet_metal::{BendSpec, Flange, SheetMetal, SheetMetalKind};
+    use cadmpeg_ir::design::ops::sheet_metal::{
+        BendSpec, Flange, FlangeHeight, RadiusSide, SheetMetal, SheetMetalKind,
+    };
+    let radius = radius.map(|value| Dimension::Literal(value.into()));
     Projected {
         operation: FeatureOperation::SheetMetal(Box::new(SheetMetal {
             kind: SheetMetalKind::Flange(Flange {
                 edges: selections::unread(),
-                height: None,
+                height: height.map(|(value, _)| FlangeHeight::Distance(Dimension::Literal(value))),
                 angle: angle.map(Dimension::Literal),
                 width: None,
                 bend: BendSpec {
-                    radius: None,
-                    radius_side: None,
+                    radius_side: radius.is_some().then_some(RadiusSide::Inside),
+                    radius,
                     relief: None,
                 },
                 rule: None,
-                height_datum: None,
+                height_datum: height.map(|(_, datum)| datum),
                 position: None,
                 outline: None,
             }),
