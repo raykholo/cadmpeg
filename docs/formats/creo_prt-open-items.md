@@ -1148,7 +1148,9 @@ later blend section from the placed section and reports
 `creo/feature.blend-section-axes-inferred`. No stored field is
 known to mark a section-record frame as the frame of another feature's section,
 as a mirrored copy keeps it. A sweep whose section cap face has no solved plane
-therefore has no section plane.
+therefore has no section plane. A protrusion or cut with a cap
+face at both ends is stated as a solid, with
+`creo/feature.sweep-solid-inferred`.
 
 Save one trajectory sweep whose path starts away from the model origin with a
 first segment that is parallel to no model axis, with a circle section offset

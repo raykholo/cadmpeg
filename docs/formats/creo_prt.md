@@ -5242,6 +5242,14 @@ sections and the feature owns them. The order of two sections does not change
 the solid. A blend with another number of owned sections stays native. No
 record read here states a section correspondence or an end condition.
 
+No record read here states whether a trajectory sweep or blend makes a solid or
+a sheet. A protrusion or cut whose one generated-entity table has both a
+class-`204` and a class-`203` entry has a cap face at both ends and is stated as
+a solid, with the loss `feature.sweep-solid-inferred`. With one cap or none, or
+with two tables, the body form stays unstated. A surface feature can have caps at
+both ends too; its root schema class is `942`, not `916` or `917`, so this rule
+does not read it.
+
 The sketch plane of a later blend section can be a `NovisGeom` plane row whose
 positional `local_sys` chunk follows the compound close of the row. That chunk
 has the layout of a visible positional plane local system and supplies the
