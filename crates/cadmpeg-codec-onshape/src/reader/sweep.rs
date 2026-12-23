@@ -228,6 +228,10 @@ fn endpoints(entity: &SolvedEntity) -> Mapping<[[f64; 2]; 2]> {
     if entity.construction {
         return Err("the sweep path contains a construction curve".into());
     }
+    span_ends(entity)
+}
+
+fn span_ends(entity: &SolvedEntity) -> Mapping<[[f64; 2]; 2]> {
     if let SolvedGeometry::Nurbs {
         degree,
         knots,
@@ -241,7 +245,7 @@ fn endpoints(entity: &SolvedEntity) -> Mapping<[[f64; 2]; 2]> {
             curve.knots(),
             points.len(),
         )
-        .ok_or("the sweep path spline has no parameter domain")?
+        .ok_or("the path spline has no parameter domain")?
         .endpoints();
         let degree = cadmpeg_core::decode::index_from_u32(curve.degree());
         if curve.knots().iter().take(degree + 1).any(|k| *k != from)
@@ -252,18 +256,38 @@ fn endpoints(entity: &SolvedEntity) -> Mapping<[[f64; 2]; 2]> {
                 .take(degree + 1)
                 .any(|k| *k != to)
         {
-            return Err("the sweep path spline needs resolved clamped endpoints".into());
+            return Err("the path spline needs resolved clamped endpoints".into());
         }
-        let first = points.first().ok_or("the sweep path spline has no poles")?;
-        let last = points.last().ok_or("the sweep path spline has no poles")?;
+        let first = points.first().ok_or("the path spline has no poles")?;
+        let last = points.last().ok_or("the path spline has no poles")?;
         return Ok([[first.u, first.v], [last.u, last.v]]);
     }
     regions::curve_endpoints(entity)
 }
 
+/// The sketch curves of a pattern path in path order. A path of one curve
+/// needs no end points, so it can be closed.
+pub(super) fn pattern_path(
+    entities: &[SketchEntityId],
+    sketches: &[SolvedSketch],
+) -> Reading<Vec<SketchEntityId>> {
+    if entities.len() == 1 {
+        return Ok(entities.to_vec());
+    }
+    order_curves(entities, sketches, span_ends)
+}
+
 fn order_path(
     entities: &[SketchEntityId],
     sketches: &[SolvedSketch],
+) -> Reading<Vec<SketchEntityId>> {
+    order_curves(entities, sketches, endpoints)
+}
+
+fn order_curves(
+    entities: &[SketchEntityId],
+    sketches: &[SolvedSketch],
+    ends_of: fn(&SolvedEntity) -> Mapping<[[f64; 2]; 2]>,
 ) -> Reading<Vec<SketchEntityId>> {
     if entities
         .len()
@@ -278,13 +302,13 @@ fn order_path(
     let ends = entities
         .iter()
         .map(|id| {
-            let entity = sketch::find_entity(sketches, id.as_str())
-                .ok_or("the sweep path curve is missing")?;
+            let entity =
+                sketch::find_entity(sketches, id.as_str()).ok_or("the path curve is missing")?;
             let owner = sketches
                 .iter()
                 .find(|sketch| sketch.entity(id.as_str()).is_some())
-                .ok_or("the sweep path sketch is missing")?;
-            endpoints(entity).map(|ends| {
+                .ok_or("the path sketch is missing")?;
+            ends_of(entity).map(|ends| {
                 ends.map(|[u, v]| {
                     let frame = owner.frame;
                     let y = topology::cross(frame.normal, frame.u_axis);
@@ -295,6 +319,27 @@ fn order_path(
             })
         })
         .collect::<Mapping<Vec<_>>>()?;
+    Ok(chain_order(&ends)?
+        .ok_or("the path curves do not form one open or closed chain")?
+        .into_iter()
+        .map(|at| entities[at].clone())
+        .collect())
+}
+
+/// The order of the spans with the end points `ends` along one open or closed
+/// chain, from the free end of the earliest span that has one. `None` where
+/// the spans are not one chain.
+pub(super) fn chain_order(ends: &[[[f64; 3]; 2]]) -> Reading<Option<Vec<usize>>> {
+    if ends
+        .len()
+        .checked_mul(ends.len())
+        .is_none_or(|n| n > PATH_CONNECTION_WORK_LIMIT)
+    {
+        return Err(Refusal::new(
+            Cause::PathBudget,
+            "the path connectivity work budget is exhausted",
+        ));
+    }
     let tolerance = PATH_CONNECTION_ROUNDOFF_FACTOR
         * f64::EPSILON
         * ends
@@ -309,7 +354,7 @@ fn order_path(
     let mut vertices: Vec<[f64; 3]> = Vec::new();
     let mut edges = Vec::new();
     let mut degree = Vec::new();
-    for pair in ends {
+    for pair in ends.iter().copied() {
         let mut edge = [0; 2];
         for (side, point) in pair.into_iter().enumerate() {
             let vertex = vertices
@@ -332,26 +377,30 @@ fn order_path(
         .map(|(i, _)| i)
         .collect();
     if degree.iter().any(|d| *d > 2) || !matches!(terminals.len(), 0 | 2) {
-        return Err("the sweep path curves do not form one open or closed chain".into());
+        return Ok(None);
     }
-    let mut vertex = terminals
+    let Some(mut vertex) = terminals
         .first()
         .copied()
         .or_else(|| edges.first().map(|e| e[0]))
-        .ok_or("the sweep path is empty")?;
+    else {
+        return Ok(None);
+    };
     let mut used = BTreeSet::new();
     let mut ordered = Vec::new();
     for _ in 0..edges.len() {
-        let (index, edge) = edges
+        let Some((index, edge)) = edges
             .iter()
             .enumerate()
             .find(|(i, e)| !used.contains(i) && e.contains(&vertex))
-            .ok_or("the sweep path curves do not form one open or closed chain")?;
+        else {
+            return Ok(None);
+        };
         used.insert(index);
-        ordered.push(entities[index].clone());
+        ordered.push(index);
         vertex = if edge[0] == vertex { edge[1] } else { edge[0] };
     }
-    Ok(ordered)
+    Ok(Some(ordered))
 }
 
 #[cfg(test)]

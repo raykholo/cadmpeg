@@ -279,3 +279,72 @@ fn a_response_without_a_solution_charges_each_active_sketch() {
         assert_eq!(charged(&report), 2, "{response}");
     }
 }
+
+#[test]
+fn solved_ends_give_the_sense_of_an_elliptical_arc() {
+    // A quarter from the major axis, counterclockwise or clockwise.
+    for (listed_clockwise, end_y, stated) in [
+        (true, 0.022, false),
+        (true, 0.018, true),
+        (false, 0.022, false),
+    ] {
+        let listed = listed_segment(
+            0.0,
+            1.0,
+            &json!({"btType":"BTCurveGeometryEllipse-1189","clockwise":listed_clockwise,
+                "radius":0.004,"minorRadius":0.002,"xCenter":0.0,"yCenter":0.0,"xDir":1.0,
+                "yDir":0.0}),
+        );
+        let solved = [
+            point("curve.start", 0.014, 0.02),
+            point("curve.end", 0.01, end_y),
+            segment(
+                "skEllipticalArc",
+                0.0,
+                FRAC_PI_2,
+                &json!({"center2d":{"x":0.01,"y":0.02},"majorAxis2d":{"x":1.0,"y":0.0}}),
+            ),
+        ];
+        let (entity, report) = applied(&listed, &solved, false);
+        assert_eq!(entity["geometry"]["clockwise"], stated);
+        assert!(close(&entity["geometry"]["xCenter"], 0.01));
+        assert_eq!(charged(&report), 0);
+    }
+}
+
+#[test]
+fn a_curve_without_a_solved_row_keeps_its_geometry_while_its_solved_points_agree() {
+    let line = listed_segment(
+        0.0,
+        0.02,
+        &json!({"btType":"BTCurveGeometryLine-117","pntX":0.0,"pntY":0.0,"dirX":1.0,"dirY":0.0}),
+    );
+    let mut arc = listed_segment(
+        0.0,
+        FRAC_PI_2,
+        &json!({"btType":"BTCurveGeometryCircle-115","clockwise":true,"radius":0.02,
+            "xCenter":0.0,"yCenter":0.0,"xDir":1.0,"yDir":0.0}),
+    );
+    arc["centerId"] = json!("curve.center");
+    for (listed, end, center, agrees) in [
+        (&line, [0.02, 0.0], [0.0, 0.0], true),
+        (&line, [0.03, 0.0], [0.0, 0.0], false),
+        (&arc, [0.0, -0.02], [0.0, 0.0], true),
+        (&arc, [0.0, 0.02], [0.0, 0.0], false),
+        (&arc, [0.0, -0.02], [0.001, 0.0], false),
+    ] {
+        let start = if listed == &line {
+            [0.0, 0.0]
+        } else {
+            [0.02, 0.0]
+        };
+        let solved = [
+            point("curve.start", start[0], start[1]),
+            point("curve.end", end[0], end[1]),
+            point("curve.center", center[0], center[1]),
+        ];
+        let (entity, report) = applied(listed, &solved, false);
+        assert_eq!(&entity, listed);
+        assert_eq!(charged(&report), usize::from(!agrees), "{listed} {end:?}");
+    }
+}

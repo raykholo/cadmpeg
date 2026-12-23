@@ -124,7 +124,12 @@ pub(super) fn fillet(
         "isPartial",
         "smoothCorners",
         "smoothTransition",
+        "useTrimmedFirstBound",
+        "useTrimmedSecondBound",
     ]);
+    source
+        .usage
+        .ignore_empty_queries(&["side1Face", "side2Face", "centerFaces"]);
     source
         .usage
         .account(&["defaultsChanged", "nonCircularRadius", "rho", "magnitude"]);

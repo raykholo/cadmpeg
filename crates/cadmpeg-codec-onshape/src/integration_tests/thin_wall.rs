@@ -161,7 +161,7 @@ fn equal_evaluated_setbacks_keep_a_multicurve_thin_wall() {
     );
     assert!(result.report().losses.iter().any(|loss| {
         loss.code.local_code() == "history.parameter-not-projected"
-            && loss.message.starts_with("parameter thickness1 ")
+            && crate::test_support::review::names_parameter(&loss.message, "thickness1")
     }));
     validate(result);
 }

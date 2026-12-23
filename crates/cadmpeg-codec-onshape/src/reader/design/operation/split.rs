@@ -4,7 +4,7 @@ use super::{
     Value,
 };
 use cadmpeg_ir::design::ops::body::{
-    DeleteFaces, Heal, Kept, Split, SplitMethod, SplitMode, SplitTool, ToolExtension,
+    DeleteFaces, Heal, Kept, PieceForm, Split, SplitMethod, SplitMode, SplitTool, ToolExtension,
 };
 
 fn controls(source: &Source<'_>, allowed: &[&str]) -> Reading<()> {
@@ -20,7 +20,7 @@ fn controls(source: &Source<'_>, allowed: &[&str]) -> Reading<()> {
                 );
             }
         }
-        if !allowed.contains(&key) {
+        if key != crate::reader::design::VERSION && !allowed.contains(&key) {
             if row.get("value") == Some(&Value::Bool(false)) {
                 source.usage.remark(key, "stores an inactive control");
                 continue;
@@ -274,6 +274,15 @@ pub(super) fn project(
             {
                 let front = crate::reader::features::parameter(source.record, "keepFront").is_ok()
                     && source.flag("keepFront")?;
+                if plane.as_ref().is_some_and(|native| {
+                    let id = crate::reader::id("feature", native);
+                    context.sources.features.iter().any(|candidate| {
+                        candidate.id == id
+                            && matches!(&candidate.read, super::Read::Plane(plane) if plane.sense_assumed())
+                    })
+                }) {
+                    return Err("keepFront: the normal sense of the tool plane is assumed (ONSHAPE-046)".into());
+                }
                 // The Onshape Front plane has the normal -Y, and `XzPlane` has +Y.
                 let opposite = plane.as_deref() == Some("Front");
                 Kept::Side {
@@ -281,7 +290,13 @@ pub(super) fn project(
                 }
             } else {
                 source.usage.ignore_false(&["keepFront"]);
-                Kept::All { form: None }
+                Kept::All {
+                    form: Some(if face {
+                        PieceForm::Faces
+                    } else {
+                        PieceForm::Bodies
+                    }),
+                }
             };
             let method = if face && plane.is_some() {
                 source.usage.account(&[

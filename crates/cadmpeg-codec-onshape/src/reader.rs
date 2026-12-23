@@ -727,6 +727,10 @@ fn studio_in(
             (&[][..], RollbackBar::default())
         }
     };
+    let resolved_records: Vec<std::cell::OnceCell<Value>> = features
+        .iter()
+        .map(|_| std::cell::OnceCell::new())
+        .collect();
     let inputs = topology::Inputs::new(bundle, &prefix, mid, features, report);
     let step_path = format!("{prefix}/export.step");
     let step = if bundle.contains(&step_path) {
@@ -916,6 +920,22 @@ fn studio_in(
         let feature_id = id("feature", native);
         let name = text(feature, "name").unwrap_or(native);
         let suppressed = suppression(feature);
+        let feature = match (
+            inputs.resolve_swept_edges(ordinal, feature),
+            resolved_records.get(ordinal),
+        ) {
+            (Some(resolved), Some(slot)) => {
+                for key in &resolved.keys {
+                    report.push_coded(
+                        name,
+                        OnshapeLossCode::SweptEdgeAssumed,
+                        format!("{key} names an edge by the two sketch curves it was swept from and stores no edge id; the reader takes the one stored edge that the common end of the curves sweeps to"),
+                    );
+                }
+                slot.get_or_init(|| resolved.record)
+            }
+            _ => feature,
+        };
         let bindings: Vec<_> =
             if feature.get("featureType").and_then(Value::as_str) == Some("assignVariable") {
                 optional_rows(feature, "parameters")

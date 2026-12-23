@@ -36,6 +36,7 @@ fn sketch_selections_sort_entities_and_sweep_selections_keep_source_order() {
         carriers: Vec::new(),
         relations: Vec::new(),
         unread: false,
+        face: Ok(Vec::new()),
     }];
     let ids = |selected: &Entities| -> Vec<String> {
         selected
@@ -116,6 +117,7 @@ fn a_mirrored_sketch_line_is_a_revolve_axis_whether_or_not_it_is_construction() 
         carriers: Vec::new(),
         relations: Vec::new(),
         unread: false,
+        face: Ok(Vec::new()),
     }];
     for (name, direction) in [
         ("ruler", [0.0, 1.0, 0.0]),

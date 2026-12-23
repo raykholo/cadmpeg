@@ -75,6 +75,39 @@ const IDENTITY: [f64; 16] = [
     1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.005, 0.0, 0.0, 0.0, 1.0,
 ];
 
+#[test]
+fn a_sketch_states_the_input_face_that_supports_it() {
+    let bytes = with_sketch_matrix(face_sketch_bundle([0.0, 0.0, 1.0], true), &json!(IDENTITY));
+    let bytes = crate::test_support::review::edit(&bytes, |path, value| {
+        if path.ends_with("/features.json") {
+            value["features"].as_array_mut().unwrap().push(json!({
+                "featureId": "Later", "featureType": "deleteBodies", "name": "Later",
+                "parameters": [
+                    {"parameterId": "entities", "queries": [{"deterministicIds": ["body"]}]},
+                    {"parameterId": "compositePartOption", "value": "DELETE"},
+                    {"parameterId": "nonCompositeEntities", "queries": []}
+                ]
+            }));
+            value["rollbackIndex"] = json!(4);
+        }
+    });
+    let (model, _) = read(&bytes).unwrap();
+    let sketch = model
+        .ir
+        .design
+        .sketches
+        .iter()
+        .find(|sketch| sketch.id.as_str() == id("sketch", "side-sketch"))
+        .unwrap();
+    let sketch = json::to_value(sketch).unwrap();
+    let pick = &sketch["plane"]["inputs"][0]["reference"]["value"]["picks"]["value"][0];
+    assert_eq!(pick["native"]["value"]["value"], "side", "{sketch}");
+    assert_eq!(
+        pick["resolved"],
+        json!([{"kind": "face", "value": id("face", "side")}])
+    );
+}
+
 fn with_sketches_bytes(bytes: Vec<u8>, member: &[u8]) -> Vec<u8> {
     let mut zip = zip::ZipWriter::new_append(Cursor::new(bytes)).unwrap();
     zip.start_file(

@@ -39,6 +39,13 @@ fn query(key: &str, id: &str) -> Value {
     json!({"parameterId":key,"queries":[{"btType":"BTMIndividualQuery-138","deterministicIds":[id]}]})
 }
 
+/// The direction in which a run along `picked` copies.
+fn run_along(picked: &Value, reversed: bool) -> Value {
+    let sign = if reversed { -1.0 } else { 1.0 };
+    let along = |axis: &str| picked[axis].as_f64().unwrap() * sign + 0.0;
+    json!({"x":along("x"),"y":along("y"),"z":along("z")})
+}
+
 #[test]
 fn delete_face_maps_gap_closure_and_validates() {
     for (mode, heal) in [("HEAL", "extend"), ("LEAVE_OPEN", "open"), ("CAP", "fill")] {
@@ -70,6 +77,10 @@ fn split_maps_retained_intersection_tool_and_validates() {
         assert_eq!(operation["kind"], "split");
         assert_eq!(operation["value"]["mode"]["kind"], "by_tools");
         assert_eq!(operation["value"]["mode"]["kept"]["kind"], "all");
+        assert_eq!(
+            operation["value"]["mode"]["kept"]["value"]["form"],
+            "bodies"
+        );
         review::validate(result);
     }
 }
@@ -837,6 +848,53 @@ fn circular_feature_patterns_account_for_whole_feature_selection() {
 }
 
 #[test]
+fn a_full_turn_pattern_takes_its_axis_from_a_circular_edge() {
+    for (angle, read) in [("360 deg", true), ("120 deg", false)] {
+        let bytes = review::edit(&fixture("plate-fillet"), |path, value| {
+            if path.ends_with("/bodydetails/2.json") {
+                value["bodies"][0]["edges"].as_array_mut().unwrap().push(
+                    json!({"id":"rim","vertices":[],"curve":{"type":"CIRCLE",
+                        "origin":{"x":0.003,"y":0.004,"z":0.0},
+                        "normal":{"x":0.0,"y":0.0,"z":1.0},"radius":0.002}}),
+                );
+            }
+            if !path.ends_with("/features.json") {
+                return;
+            }
+            let seed = value["features"][1]["featureId"].clone();
+            value["features"][2]["featureType"] = json!("circularPattern");
+            value["features"][2]["parameters"] = json!([
+                {"parameterId":"patternType","value":"FEATURE"},
+                {"parameterId":"instanceFunction","featureIds":[seed]},
+                query("axis", "rim"),
+                {"parameterId":"angle","expression":angle},
+                {"parameterId":"instanceCount","expression":"4"},
+                {"parameterId":"equalSpace","value":true},
+                {"parameterId":"isCentered","value":false},
+                {"parameterId":"oppositeDirection","value":false},
+                {"parameterId":"skipInstances","value":false}
+            ]);
+        });
+        let result = review::decode(&bytes);
+        let op = review::design_operation(result.ir(), "Corner round");
+        if read {
+            assert_eq!(op["kind"], "pattern");
+            let axis = &op["value"]["layout"]["value"]["axis"]["resolved"];
+            assert_eq!(axis["origin"], json!({"x":3.0,"y":4.0,"z":0.0}));
+            assert_eq!(axis["direction"], json!({"x":0.0,"y":0.0,"z":1.0}));
+        } else {
+            assert_eq!(op["kind"], "unresolved");
+            assert!(result
+                .report()
+                .losses
+                .iter()
+                .any(|loss| loss.message.contains("ONSHAPE-045")));
+        }
+        review::validate(result);
+    }
+}
+
+#[test]
 fn circular_feature_pattern_refusals_preserve_native_parameters() {
     for mode in ["later", "missing", "reapply", "centered", "malformed"] {
         let bytes = review::edit(&fixture("plate-fillet"), |path, value| {
@@ -954,7 +1012,7 @@ fn linear_feature_pattern_directions_and_refusals() {
             );
             assert_eq!(
                 layout["first"]["direction"]["resolved"],
-                json!({"x":0.0,"y":0.0,"z":1.0})
+                json!({"x":0.0,"y":0.0,"z":if reversed { -1.0 } else { 1.0 }})
             );
             assert_eq!(!layout["second"].is_null(), second);
         }
@@ -1060,6 +1118,59 @@ fn a_revolve_axis_on_a_cylindrical_face_keeps_its_dependency_and_no_fallback_los
 }
 
 #[test]
+fn linear_patterns_read_a_created_default_plane_that_stores_a_deterministic_id() {
+    use cadmpeg_ir::design::selection::PrincipalEntity;
+    for (plane, expected, entity) in [
+        (
+            "Top",
+            json!({"x":0.0,"y":0.0,"z":1.0}),
+            PrincipalEntity::XyPlane,
+        ),
+        (
+            "Front",
+            json!({"x":0.0,"y":-1.0,"z":0.0}),
+            PrincipalEntity::XzPlane,
+        ),
+        (
+            "Right",
+            json!({"x":1.0,"y":0.0,"z":0.0}),
+            PrincipalEntity::YzPlane,
+        ),
+    ] {
+        for reversed in [false, true] {
+            let mut parameters = pattern();
+            set(&mut parameters, "hasSecondDir", &json!(false));
+            set(&mut parameters, "oppositeDirection", &json!(reversed));
+            parameters.as_array_mut().unwrap().extend([
+                json!({"parameterId":"directionOne","queries":[{
+                "deterministicIds":["synthetic-plane"],
+                "queryString":format!(
+                    "query=qCreatedBy(makeId(\"{plane}\"), EntityType.FACE);"
+                )}]}),
+                json!({"parameterId":"instanceFunction","featureIds":["Plate"]}),
+            ]);
+            let result = review::decode(&bundle("linearPattern", &parameters));
+            let op = review::design_operation(result.ir(), "Corner round");
+            assert_eq!(op["kind"], "pattern", "{:?}", result.report().losses);
+            let direction = &op["value"]["layout"]["value"]["first"]["direction"];
+            assert_eq!(direction["resolved"], run_along(&expected, reversed));
+            assert_eq!(direction["inputs"][0]["reversed"], reversed);
+            assert_eq!(
+                direction["inputs"][0]["reference"]["value"]["picks"]["value"][0]["target"],
+                cadmpeg_core::serde_erase::json::to_value(
+                    &cadmpeg_ir::design::selection::PickTarget::Principal {
+                        entity,
+                        container: None,
+                    }
+                )
+                .unwrap()
+            );
+            review::validate(result);
+        }
+    }
+}
+
+#[test]
 fn linear_patterns_use_default_plane_normals_for_each_seed_form() {
     for kind in ["PART", "FEATURE", "FACE"] {
         for (plane, expected) in [
@@ -1097,7 +1208,7 @@ fn linear_patterns_use_default_plane_normals_for_each_seed_form() {
                 .any(|loss| loss.message.contains("fullFeaturePattern")));
             for run in ["first", "second"] {
                 let direction = &op["value"]["layout"]["value"][run]["direction"];
-                assert_eq!(direction["resolved"], expected);
+                assert_eq!(direction["resolved"], run_along(&expected, run == "second"));
                 assert_eq!(direction["inputs"][0]["reversed"], run == "second");
             }
             review::validate(result);
@@ -1240,6 +1351,7 @@ fn split_plane_face_intersects_with_stored_projection_controls() {
             assert_eq!(op["kind"], "split");
             assert_eq!(op["value"]["mode"]["method"]["kind"], "intersect");
             assert_eq!(op["value"]["mode"]["tools"]["kind"], "plane");
+            assert_eq!(op["value"]["mode"]["kept"]["value"]["form"], "faces");
             review::validate(result);
         }
     }
@@ -1325,4 +1437,23 @@ fn split_face_tracks_an_earlier_offset_plane_and_refuses_inactive_planes() {
             review::validate(result);
         }
     }
+}
+
+#[test]
+fn a_split_with_a_feature_script_version_stays_typed() {
+    let parameters = json!([
+        query("targets", "target"),
+        query("tool", "cutter"),
+        {"parameterId":"splitType","value":"PART"},
+        {"parameterId":"keepTools","value":true},
+        {"parameterId":"asVersion","value":"V608_MERGE_FROM_TOOLS"}
+    ]);
+    let result = review::decode(&bundle("splitPart", &parameters));
+    let operation = review::design_operation(result.ir(), "Corner round");
+    assert_eq!(operation["kind"], "split");
+    assert_eq!(
+        operation["value"]["source_settings"]["onshape:asVersion"]["value"]["value"],
+        "V608_MERGE_FROM_TOOLS"
+    );
+    review::validate(result);
 }

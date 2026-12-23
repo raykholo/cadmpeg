@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 use cadmpeg_ir::design::ids::FeatureId;
-use cadmpeg_ir::design::selection::NativeOwner;
+use cadmpeg_ir::design::selection::{NativeOwner, PickTarget, Picked};
 use cadmpeg_ir::units::{FinitePoint3, FiniteVector3, UnitVector3};
 use serde_json::Value;
 
@@ -9,6 +9,7 @@ use super::{
     FeatureOperation, InputReference, InputRole, NativeOptions, PlaneValue, Read, Reading, Refusal,
     Relation, Source, Subject,
 };
+use crate::reader::planes::Target;
 
 /// The `cPlane` parameters that size the display of the plane.
 const DISPLAY_EXTENT: [&str; 3] = ["size", "width", "height"];
@@ -128,20 +129,7 @@ fn helix_point(
         input(&edge, Relation::Perpendicular)?,
         input(&vertex, Relation::Coincident)?,
     ];
-    let axis = |axis: [f64; 3]| {
-        FiniteVector3::new(axis.into())
-            .and_then(UnitVector3::normalized_nonzero)
-            .ok_or("the plane frame is degenerate")
-    };
-    let resolved = match &source.read {
-        Read::Plane(plane) => Some(PlaneValue {
-            origin: FinitePoint3::new(plane.support.origin.into())
-                .ok_or("the plane frame is degenerate")?,
-            normal: axis(plane.support.normal)?,
-            x_axis: axis(plane.support.u_axis)?,
-        }),
-        _ => None,
-    };
+    let resolved = plane_value(source)?;
     source
         .usage
         .account(&["cplaneType", "entities", "flipNormal", "flipAlignment"]);
@@ -170,34 +158,31 @@ fn construction(
             return Err(format!("{flag} needs an oriented construction frame").into());
         }
     }
-    let ids = picks::ids(source, "entities")?;
-    let state = context.topology.load(source.ordinal, source.record)?;
-    let mut operands = Vec::new();
-    for id in &ids {
-        operands.push(
-            state
-                .plane_operand(id)
-                .ok_or("the selected entity kind is unresolved")?,
-        );
-    }
-    let roles = roles(kind, &operands)?;
+    let references = context
+        .topology
+        .plane_references
+        .borrow()
+        .get(&source.ordinal)
+        .cloned()
+        .ok_or("the construction needs a source orientation or solution selector")??;
+    let operands: Vec<_> = references.iter().map(|reference| reference.kind).collect();
     let mut inputs = Vec::new();
-    for (indices, relation) in roles {
-        let selection = picks::owned_ids(
-            source,
-            "entities",
-            indices.iter().map(|i| ids[*i]).collect(),
-        )?;
+    for (indices, relation) in roles(kind, &operands)? {
+        let picked = indices
+            .into_iter()
+            .map(|index| target(source, context, &references[index].target))
+            .collect::<picks::Mapping<Vec<_>>>()?;
         inputs.push(ConstructionInput {
             role: Some(InputRole {
                 subject: Subject::Whole,
                 relation,
             }),
-            reference: Some(InputReference::Picks(selection)),
+            reference: Some(InputReference::Picks(picks::selection(picked)?)),
             value: None,
             reversed: None,
         });
     }
+    let resolved = plane_value(source)?;
     source
         .usage
         .account(&["cplaneType", "entities", "flipNormal", "flipAlignment"]);
@@ -207,13 +192,71 @@ fn construction(
             after: Vec::new(),
             solution: None,
             mode: None,
-            resolved: None,
+            resolved,
             resolved_in: BTreeMap::new(),
         }),
         link: None,
         native_options: NativeOptions::new(),
         source_settings: display_settings(source),
     })))
+}
+
+/// The plane that the history states for the feature.
+fn plane_value(source: &Source<'_>) -> Reading<Option<PlaneValue>> {
+    let Read::Plane(plane) = &source.read else {
+        return Ok(None);
+    };
+    let axis = |axis: [f64; 3]| {
+        FiniteVector3::new(axis.into())
+            .and_then(UnitVector3::normalized_nonzero)
+            .ok_or("the plane frame is degenerate")
+    };
+    Ok(Some(PlaneValue {
+        origin: FinitePoint3::new(plane.support.origin.into())
+            .ok_or("the plane frame is degenerate")?,
+        normal: axis(plane.support.normal)?,
+        x_axis: axis(plane.support.u_axis)?,
+    }))
+}
+
+/// The pick of one selected reference.
+fn target(
+    source: &Source<'_>,
+    context: &Context<'_, '_>,
+    target: &Target,
+) -> picks::Mapping<Picked> {
+    match target {
+        Target::Principal(entity) => Ok(picks::pick(PickTarget::Principal {
+            entity: *entity,
+            container: None,
+        })),
+        Target::Datum(feature) => {
+            if !context.seeds.contains(feature) {
+                return Err("a selected construction plane is not an earlier active feature");
+            }
+            Ok(picks::pick(PickTarget::Datum {
+                feature: FeatureId::mint(feature).map_err(|_| "invalid datum plane feature")?,
+                part: None,
+            }))
+        }
+        Target::Sketch {
+            sketch,
+            entity,
+            native,
+        } => {
+            picks::stated_before(sketch.as_str(), context)?;
+            match entity {
+                Some(entity) if context.entities.contains_key(entity.as_str()) => {
+                    Ok(picks::pick(PickTarget::SketchEntity(entity.clone())))
+                }
+                _ => picks::native(native, Some(NativeOwner::Sketch(sketch.clone()))),
+            }
+        }
+        Target::Stored(id) => picks::native(
+            id,
+            source.producer("entities", id).map(NativeOwner::Feature),
+        ),
+    }
 }
 
 fn roles(kind: &str, operands: &[&str]) -> Reading<Vec<(Vec<usize>, Relation)>> {

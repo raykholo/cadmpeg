@@ -11,6 +11,9 @@ pub(super) enum OnshapeLossCode {
     SheetMetalFlangePlacementAssumed,
     ExtrudeBodyFaceUnsupported,
     ExtrudeFaceOrientationAssumed,
+    ExtrudeFaceExtensionAssumed,
+    ExtrudeFirstIntersectionAssumed,
+    ExtrudeStartEdgeAssumed,
     SymmetricDepthAssumed,
     HistoryNotSupported,
     SketchFaceProducerUnresolved,
@@ -20,6 +23,7 @@ pub(super) enum OnshapeLossCode {
     PatternNotSupported,
     PatternCenteredUnresolved,
     PatternDefaultMissing,
+    PatternPathDirectionAssumed,
     SplitDeleteFaceNotSupported,
     SplitConsumedToolRetained,
     DraftFormUnsupported,
@@ -32,13 +36,17 @@ pub(super) enum OnshapeLossCode {
     ThickenFormUnsupported,
     PlaneNotSupported,
     PlaneAxisAssumed,
+    PlaneFrameAssumed,
+    PlaneFrameUnresolved,
     SketchPlaneAssumed,
     SketchSolutionUnread,
     SketchTextAssumed,
     SketchTextBaselineUnlinked,
     RegionCrossingOrderAssumed,
     RegionBoundaryInferred,
+    RegionFaceEdgeAssumed,
     RegionArrangementAssumed,
+    RegionConstructionAssumed,
     RegionTiedLoopsAssumed,
     RegionAlternateUnread,
     RegionQueryEmpty,
@@ -62,11 +70,14 @@ pub(super) enum OnshapeLossCode {
     ChamferSideAssumed,
     HoleDefaultAssumed,
     ProducerAssumed,
+    SweptEdgeAssumed,
     FilletEndRadiusAssumed,
     FilletCrossSectionAssumed,
     SplitSideAssumed,
     SplitToolStateAssumed,
     HelixFaceFrameAssumed,
+    HelixStartFrameAssumed,
+    HelixEndPointAssumed,
     ParameterExpressionText,
     EmptyMember,
     SketchGeometryNotSupported,
@@ -91,6 +102,7 @@ pub(super) enum OnshapeLossCode {
     ExternalMemberMissing,
     ExternalReferenceMismatch,
     AssemblyReferenceUnresolved,
+    AssemblyPartNameAssumed,
     AssemblyRecordUnsupported,
     AssemblyRecordRepeated,
     AssemblyInstancesMissing,
@@ -107,9 +119,12 @@ pub(super) enum OnshapeLossCode {
 impl OnshapeLossCode {
     const fn code(self) -> &'static str {
         match self {
+            Self::ExtrudeFaceExtensionAssumed => "extrude.face-extension-assumed",
+            Self::ExtrudeFirstIntersectionAssumed => "extrude.first-intersection-assumed",
             Self::SymmetricDepthAssumed => "history.symmetric-depth-assumed",
             Self::ExtrudeFaceOrientationAssumed => "extrude.face-orientation-assumed",
             Self::ExtrudeBodyFaceUnsupported => "extrude.body-face-unsupported",
+            Self::ExtrudeStartEdgeAssumed => "extrude.start-edge-assumed",
             Self::SheetMetalNative => "sheet-metal.form-native",
             Self::SheetMetalControlsAssumed => "sheet-metal.controls-assumed",
             Self::HemPlacementAssumed => "sheet-metal.hem-placement-assumed",
@@ -128,15 +143,20 @@ impl OnshapeLossCode {
             Self::SketchSolutionUnread => "sketch.solution-unread",
             Self::RegionCrossingOrderAssumed => "sketch.region-crossing-order-assumed",
             Self::RegionArrangementAssumed => "sketch.region-arrangement-assumed",
+            Self::RegionConstructionAssumed => "sketch.region-construction-assumed",
             Self::RegionBoundaryInferred => "sketch.region-boundary-inferred",
+            Self::RegionFaceEdgeAssumed => "sketch.region-face-edge-assumed",
             Self::RegionTiedLoopsAssumed => "sketch.region-tied-loops-assumed",
             Self::RegionAlternateUnread => "sketch.region-alternate-unread",
             Self::RegionQueryEmpty => "sketch.region-query-empty",
             Self::PlaneNotSupported => "plane.not-supported",
             Self::PlaneAxisAssumed => "plane.in-plane-axis-assumed",
+            Self::PlaneFrameAssumed => "plane.frame-assumed",
+            Self::PlaneFrameUnresolved => "plane.frame-unresolved",
             Self::MoveFaceNative => "move-face.native",
             Self::ModifyFilletNative => "modify-fillet.native",
             Self::PatternDefaultMissing => "pattern.default-missing",
+            Self::PatternPathDirectionAssumed => "pattern.path-direction-assumed",
             Self::PatternCenteredUnresolved => "pattern.centered-unresolved",
             Self::PatternNotSupported => "pattern.not-supported",
             Self::SplitConsumedToolRetained => "split.consumed-tool-retained",
@@ -164,11 +184,14 @@ impl OnshapeLossCode {
             Self::ChamferSideAssumed => "history.chamfer-side-assumed",
             Self::HoleDefaultAssumed => "history.hole-default-assumed",
             Self::ProducerAssumed => "history.producer-assumed",
+            Self::SweptEdgeAssumed => "history.swept-edge-assumed",
             Self::FilletEndRadiusAssumed => "history.fillet-end-radius-assumed",
             Self::FilletCrossSectionAssumed => "history.fillet-cross-section-assumed",
             Self::SplitSideAssumed => "history.split-side-assumed",
             Self::SplitToolStateAssumed => "history.split-tool-state-assumed",
             Self::HelixFaceFrameAssumed => "history.helix-face-frame-assumed",
+            Self::HelixStartFrameAssumed => "history.helix-start-frame-assumed",
+            Self::HelixEndPointAssumed => "history.helix-end-point-assumed",
             Self::ParameterExpressionText => "parameter.expression-text",
             Self::EmptyMember => "container.empty-member",
             Self::SketchGeometryNotSupported => "sketch.geometry-not-supported",
@@ -195,6 +218,7 @@ impl OnshapeLossCode {
             Self::ExternalMemberMissing => "external.member-missing",
             Self::ExternalReferenceMismatch => "external.reference-mismatch",
             Self::AssemblyReferenceUnresolved => "assembly.reference-unresolved",
+            Self::AssemblyPartNameAssumed => "assembly.part-name-assumed",
             Self::AssemblyRecordUnsupported => "assembly.record-unsupported",
             Self::AssemblyRecordRepeated => "assembly.record-repeated",
             Self::AssemblyInstancesMissing => "assembly.instances-missing",
@@ -244,6 +268,10 @@ mod tests {
     #[test]
     fn external_loss_codes_are_pinned() {
         assert_eq!(
+            OnshapeLossCode::AssemblyPartNameAssumed.code(),
+            "assembly.part-name-assumed"
+        );
+        assert_eq!(
             OnshapeLossCode::SketchFaceProducerUnresolved.code(),
             "history.sketch-face-producer-unresolved"
         );
@@ -272,6 +300,18 @@ mod tests {
             "extrude.face-orientation-assumed"
         );
         assert_eq!(
+            OnshapeLossCode::ExtrudeFaceExtensionAssumed.code(),
+            "extrude.face-extension-assumed"
+        );
+        assert_eq!(
+            OnshapeLossCode::ExtrudeFirstIntersectionAssumed.code(),
+            "extrude.first-intersection-assumed"
+        );
+        assert_eq!(
+            OnshapeLossCode::ExtrudeStartEdgeAssumed.code(),
+            "extrude.start-edge-assumed"
+        );
+        assert_eq!(
             OnshapeLossCode::ExtrudeBodyFaceUnsupported.code(),
             "extrude.body-face-unsupported"
         );
@@ -294,6 +334,14 @@ mod tests {
         assert_eq!(
             OnshapeLossCode::HelixFaceFrameAssumed.code(),
             "history.helix-face-frame-assumed"
+        );
+        assert_eq!(
+            OnshapeLossCode::HelixStartFrameAssumed.code(),
+            "history.helix-start-frame-assumed"
+        );
+        assert_eq!(
+            OnshapeLossCode::HelixEndPointAssumed.code(),
+            "history.helix-end-point-assumed"
         );
     }
 }

@@ -25,8 +25,9 @@ use cadmpeg_ir::math::Point2;
 use cadmpeg_ir::units::FinitePoint2;
 
 use super::super::sketch::{
-    self, Aligned, Locus, LocusKind, Relation, SolvedRelation, SolvedSketch,
+    self, External, Locus, LocusKind, Reference, Relation, SolvedRelation, SolvedSketch,
 };
+use super::operation::picks;
 use super::options;
 
 /// The design constraints of one sketch, with the point entities they mint.
@@ -128,6 +129,13 @@ impl Points<'_> {
         self.entity(locus).map(Operand::Entity)
     }
 
+    fn reference(&mut self, reference: &Reference) -> Result<Operand<Planar>, &'static str> {
+        match reference {
+            Reference::Locus(locus) => self.operand(locus),
+            Reference::External(external) => outside(external),
+        }
+    }
+
     fn entity(&mut self, locus: &Locus) -> Result<SketchEntityId, &'static str> {
         let curve = locus.entity.as_str();
         let (role, suffix) = match locus.kind {
@@ -210,7 +218,7 @@ impl Points<'_> {
                     )
                 }),
             Operand::Frame(PrincipalEntity::Origin) => true,
-            _ => false,
+            Operand::Frame(_) | Operand::Model(_) => false,
         }
     }
 
@@ -222,6 +230,15 @@ impl Points<'_> {
             )
         })
     }
+}
+
+/// The operand outside the sketch. The model origin is the sketch's own origin
+/// where both are one point (§6.1, Operands).
+fn outside(external: &External) -> Result<Operand<Planar>, &'static str> {
+    if *external == External::Origin([0.0; 2]) {
+        return Ok(Operand::Frame(PrincipalEntity::Origin));
+    }
+    picks::outside(external).map(|selection| Operand::Model(Box::new(selection)))
 }
 
 /// The point at `role` of a free curve.
@@ -273,7 +290,7 @@ fn position(curve: &SketchEntity<Planar>, role: &DefiningRole) -> Option<FiniteP
 fn aligned(
     points: &mut Points<'_>,
     of: &Locus,
-    with: Option<&Aligned>,
+    with: Option<&Reference>,
 ) -> Result<(Operand<Planar>, Option<Operand<Planar>>), &'static str> {
     let first = points.operand(of)?;
     let Some(with) = with else {
@@ -284,10 +301,12 @@ fn aligned(
         };
     };
     let second = match with {
-        Aligned::Locus(locus) => points.operand(locus)?,
-        Aligned::Origin => Operand::Frame(PrincipalEntity::Origin),
+        Reference::Locus(locus) => points.operand(locus)?,
+        Reference::External(external) => outside(external)?,
     };
-    if points.is_point_operand(&first) && points.is_point_operand(&second) {
+    let point = matches!(with, Reference::External(External::Origin(_)))
+        || points.is_point_operand(&second);
+    if points.is_point_operand(&first) && point {
         Ok((first, Some(second)))
     } else {
         Err("a horizontal or vertical constraint on two entities needs two points")
@@ -326,25 +345,29 @@ fn relation(
             contact: None,
         },
         Relation::Equal { first, second } => SketchRelation::Equal {
-            members: vec![entity(points, first)?, entity(points, second)?],
+            members: vec![entity(points, first)?, points.reference(second)?],
         },
         Relation::Concentric { first, second } => SketchRelation::Concentric {
             a: entity(points, first)?,
-            b: entity(points, second)?,
+            b: points.reference(second)?,
+        },
+        Relation::Symmetric {
+            first,
+            second,
+            about,
+        } => SketchRelation::Symmetric {
+            a: points.operand(first)?,
+            b: points.operand(second)?,
+            about: points.reference(about)?,
         },
         Relation::Coincident { first, second } => SketchRelation::Coincident {
             a: points.operand(first)?,
-            b: points.operand(second)?,
+            b: points.reference(second)?,
         },
-        Relation::OnOrigin { point, origin } => {
-            if *origin != [0.0; 2] {
-                return Err("the point lies off the sketch origin");
-            }
-            SketchRelation::Coincident {
-                a: points.operand(point)?,
-                b: Operand::Frame(PrincipalEntity::Origin),
-            }
-        }
+        Relation::Collinear { first, second } => SketchRelation::Collinear {
+            a: entity(points, first)?,
+            b: outside(second)?,
+        },
         Relation::Midpoint { point, carrier } => SketchRelation::Midpoint {
             point: points.entity(point)?,
             of: entity(points, carrier)?,
@@ -380,8 +403,8 @@ fn relation(
             second,
             value,
         } => SketchRelation::Distance {
-            a: points.operand(first)?,
-            b: points.operand(second)?,
+            a: points.reference(first)?,
+            b: points.reference(second)?,
             along: axis.map(|horizontal| {
                 if horizontal {
                     DistanceAxis::Horizontal
@@ -392,12 +415,23 @@ fn relation(
             doubled: None,
             value: Dimension::Parameter(value.clone()),
         },
+        Relation::DistanceAcross {
+            point,
+            centerline,
+            value,
+        } => SketchRelation::Distance {
+            a: points.reference(point)?,
+            b: points.reference(centerline)?,
+            along: None,
+            doubled: Some(true),
+            value: Dimension::Parameter(value.clone()),
+        },
         Relation::Angle {
             first,
             second,
             value,
         } => SketchRelation::Angle {
-            between: AngleOperands::Between([entity(points, first)?, entity(points, second)?]),
+            between: AngleOperands::Between([points.reference(first)?, points.reference(second)?]),
             sector: None,
             value: Dimension::Parameter(value.clone()),
         },

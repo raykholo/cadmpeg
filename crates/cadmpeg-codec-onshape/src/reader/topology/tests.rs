@@ -291,3 +291,33 @@ fn absent_edge_without_captured_state_is_classified() {
         "no captured state"
     );
 }
+
+#[test]
+fn a_circular_edge_states_the_axis_of_a_full_turn_only() {
+    let state = topology::State::testing(vec![json!({"id":"rim","curve":{"type":"CIRCLE",
+        "origin":topology::point([0.003, 0.004, 0.0]),
+        "normal":topology::point([0.0, 0.0, 1.0]),"radius":0.002}})]);
+    let feature = json!({"parameters":[{"parameterId":"axis",
+        "queries":[{"deterministicIds":["rim"]}]}]});
+    let axis = state.full_turn_axis(&feature, "axis").unwrap();
+    assert_eq!(axis.origin, [3.0, 4.0, 0.0]);
+    assert_eq!(axis.direction, [0.0, 0.0, 1.0]);
+    let Err(refusal) = state.axis(&feature, "axis") else {
+        panic!("the sense of a circle normal is not established");
+    };
+    assert!(refusal.reason.contains("ONSHAPE-045"));
+}
+
+#[test]
+fn a_query_without_a_deterministic_id_names_its_parameter_and_suppression() {
+    let state = topology::State::testing(Vec::new());
+    let feature = json!({"suppressed":true,"parameters":[{"parameterId":"entities",
+        "queries":[{"queryString":"query=unevaluated;","deterministicIds":[]}]}]});
+    let Err(refusal) = state.selection(&feature, "entities", topology::OperandKind::Edge) else {
+        panic!("no id names an edge");
+    };
+    assert!(refusal
+        .reason
+        .contains("a query of entities states no deterministic id"));
+    assert!(refusal.reason.ends_with("the feature is suppressed"));
+}
