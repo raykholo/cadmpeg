@@ -137,6 +137,7 @@ fn function_names_map_to_families() {
         ("JMFlangeFunction", OperationFamily::SheetMetal),
         ("JMMultiFlangeFunction", OperationFamily::SheetMetal),
         ("JMBaseContourFlangeFunction", OperationFamily::SheetMetal),
+        ("JMContourFlangeFunction", OperationFamily::SheetMetal),
         ("JMHemAssocFunction", OperationFamily::SheetMetal),
         ("JMUnfoldFunction", OperationFamily::SheetMetal),
         ("JMRefoldFunction", OperationFamily::SheetMetal),

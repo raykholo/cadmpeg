@@ -102,6 +102,8 @@ pub(crate) enum SolidEdgeLossCode {
     FeatureConstructionOffsetAssumed,
     FeatureConstructionOffsetUnread,
     FeatureMirrorLayoutAssumed,
+    FeaturePatternOccurrencesAssumed,
+    FeaturePatternSeedGroupAssumed,
     FamilyMemberUnread,
     FamilyReplacementAssumed,
     FamilyOccurrenceMismatch,
@@ -122,6 +124,7 @@ pub(crate) enum SolidEdgeLossCode {
     SheetMetalFlangeFieldUnread,
     SheetMetalHemFieldUnread,
     SheetMetalContourFlangeUnread,
+    SheetMetalContourFlangeAttachmentAssumed,
     SheetMetalBendOperandUnread,
     SheetMetalCornerFieldUnread,
     AssemblyRelationUnread,
@@ -452,6 +455,14 @@ impl SolidEdgeLossCode {
                 "feature.mirror-layout-assumed",
                 LossTaxonomy::DecodeDiagnostic,
             ),
+            Self::FeaturePatternOccurrencesAssumed => (
+                "feature.pattern-occurrences-assumed",
+                LossTaxonomy::DecodeDiagnostic,
+            ),
+            Self::FeaturePatternSeedGroupAssumed => (
+                "feature.pattern-seed-group-assumed",
+                LossTaxonomy::DecodeDiagnostic,
+            ),
             Self::FeaturePlaneConstructionAssumed => (
                 "feature.plane-construction-assumed",
                 LossTaxonomy::DecodeDiagnostic,
@@ -533,6 +544,10 @@ impl SolidEdgeLossCode {
             Self::SheetMetalContourFlangeUnread => (
                 "sheet-metal.contour-flange-unread",
                 LossTaxonomy::RecordNotTyped,
+            ),
+            Self::SheetMetalContourFlangeAttachmentAssumed => (
+                "sheet-metal.contour-flange-attachment-assumed",
+                LossTaxonomy::DecodeDiagnostic,
             ),
             Self::SheetMetalCornerFieldUnread => (
                 "sheet-metal.corner-field-unread",

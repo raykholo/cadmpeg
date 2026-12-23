@@ -202,6 +202,134 @@ pub(crate) fn pattern_document(spec: &PatternSpec<'_>) -> Vec<u8> {
     assemble(group, extra)
 }
 
+/// The words of a counted object list: the header and one 20-byte entry for
+/// each identifier.
+fn list_words(ids: &[u32]) -> Vec<u32> {
+    let mut words = vec![0x8000_0010, u32::try_from(ids.len()).unwrap(), 0x8000_0000];
+    for id in ids {
+        words.extend_from_slice(&[*id, 0, 0, 0, 0]);
+    }
+    words
+}
+
+/// A group that stores `function` in its own object. The group starts with one
+/// counted label. Each slot is an offset after the function name and the words
+/// at it.
+fn function_group_body(function: &str, slots: &[(usize, &[u32])]) -> Vec<u8> {
+    let mut group = vec![0_u8; 265 - 8];
+    // A counted label: the count of labels, the byte count and the text.
+    put_words(&mut group, 92, &[1, 8]);
+    group[100 - 8..108 - 8].copy_from_slice(b"(aBcD01\0");
+    group.extend_from_slice(&u32::try_from(function.len() + 1).unwrap().to_le_bytes());
+    group.extend_from_slice(function.as_bytes());
+    group.push(0);
+    let end = group.len() + 8;
+    group.resize(group.len() + 400, 0);
+    for (after, words) in slots {
+        put_words(&mut group, end + after, words);
+    }
+    group
+}
+
+/// A document with a smart-pattern group over the features `seeds`. Object 13
+/// is a listed feature as well as object 10.
+pub(crate) fn smart_pattern_document(spec: &PatternSpec<'_>, seeds: &[u32]) -> Vec<u8> {
+    let group = function_group_body(
+        "JMSmartPatternFunction",
+        &[
+            (68, [PATTERN_SET + 1].as_slice()),
+            (116, list_words(seeds).as_slice()),
+        ],
+    );
+    assemble_listed(
+        group,
+        pattern_profile_objects(spec),
+        &[SEED, SECOND_SEED, GROUP],
+    )
+}
+
+/// The user-defined pattern group of [`user_group`].
+pub(crate) const USER_GROUP: u32 = 14;
+
+/// A user-defined pattern group whose members are `members`.
+fn user_group(members: &[u32]) -> Object {
+    Object {
+        id: USER_GROUP,
+        form: 2,
+        flags: 0,
+        body: function_group_body(
+            "JMUserDefinedPatternFunction",
+            &[(32, list_words(members).as_slice())],
+        ),
+    }
+}
+
+/// The body of a mirror group with `seeds` about [`PLANE`].
+fn mirror_body(seeds: &[u32]) -> Vec<u8> {
+    let mut group = group_body();
+    let shift = 4 * seeds.len();
+    put_words(&mut group, 92, &[u32::try_from(seeds.len()).unwrap()]);
+    put_words(&mut group, 96, seeds);
+    put_words(&mut group, 325 + shift, &[PLANE]);
+    group
+}
+
+/// A document with a mirror of `seeds` and the user-defined pattern group
+/// [`USER_GROUP`] of `members`. The navigator lists both groups and the
+/// features 10 and 13.
+pub(crate) fn mirror_of_user_pattern_document(seeds: &[u32], members: &[u32]) -> Vec<u8> {
+    let mut plane = vec![0; 61 - 8];
+    put_reals(&mut plane, 13, &[0.02, 0.0, 0.0]);
+    put_reals(&mut plane, 37, &[1.0, 0.0, 0.0]);
+    assemble_listed(
+        mirror_body(seeds),
+        vec![
+            user_group(members),
+            Object {
+                id: PLANE,
+                form: 0,
+                flags: 0,
+                body: plane,
+            },
+        ],
+        &[SEED, SECOND_SEED, USER_GROUP, GROUP],
+    )
+}
+
+/// A document with a fast mirror whose group stores no seed at offset 337. The
+/// mirror part lists one user-defined pattern group, whose members are
+/// `members`.
+pub(crate) fn listed_fast_mirror_document(members: &[u32]) -> Vec<u8> {
+    let mut group = vec![0_u8; 277 - 8];
+    put_words(&mut group, 125, &[FAST_PART]);
+    let mut part = part_body_with_profile("JMFastMirrorFunction", 68, PLANE);
+    let end = part_body("JMFastMirrorFunction").len() + 8;
+    part.resize(part.len() + 100, 0);
+    put_words(&mut part, end + 88, &list_words(&[USER_GROUP]));
+    let mut plane = vec![0; 61 - 8];
+    put_reals(&mut plane, 13, &[0.02, 0.0, 0.0]);
+    put_reals(&mut plane, 37, &[1.0, 0.0, 0.0]);
+    assemble_listed(
+        group,
+        vec![
+            Object {
+                id: FAST_PART,
+                form: 1,
+                flags: 0,
+                body: part,
+            },
+            user_group(members),
+            Object {
+                id: PLANE,
+                form: 0,
+                flags: 0,
+                body: plane,
+            },
+        ],
+        &[SEED, SECOND_SEED, GROUP],
+    )
+}
+
 /// A mirror group.
 pub(crate) struct MirrorSpec<'a> {
     /// The seed count the group stores.
