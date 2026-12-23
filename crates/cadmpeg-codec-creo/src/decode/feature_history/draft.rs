@@ -49,13 +49,15 @@ use crate::decode::analytic::planes::{
 };
 use crate::decode::feature_record::FeatureRecord;
 use crate::decode::operation::{
-    Blend, Chamfer, CoordinateFrame, Edges, Effect, Extrude, Faces, Hole, HoleDepth, HoleForm,
-    HolePlacement, Operation, PlaneFrame, Profile, Revolve, Round, Sweep, SweepTravel, Thicken,
+    Blend, Chamfer, ChamferPair, CoordinateFrame, Edges, Effect, Extrude, Faces, Hole, HoleDepth,
+    HoleForm, HolePlacement, Operation, PlaneFrame, Profile, Revolve, Round, Sweep, SweepTravel,
+    Thicken,
 };
 use crate::decode::sketch_transfer::recipe::{
     feature_recipe, feature_recipe_effect, feature_section_sweep_semantics_conflict,
     FeatureSchemaClasses,
 };
+use crate::feature::dimensions::ChamferRowPair;
 use crate::feature::schema::SchemaClass;
 use crate::vecmath::dot;
 use crate::vecmath::normalize;
@@ -664,6 +666,8 @@ pub(in super::super) fn schema_operation(
             edges: feature_edge_selection(scan, ir, feature_id)?.unwrap_or(Edges::Unread),
             distance_from_dimension,
             distance,
+            pair: crate::feature::dimensions::chamfer_pair(&scan.features.dimensions, feature_id)
+                .and_then(chamfer_pair),
         }));
     }
     if schema_class == Some(SchemaClass::Draft) {
@@ -863,7 +867,7 @@ pub(in super::super) fn schema_operation(
         return Ok(flange);
     }
     if schema_class == Some(SchemaClass::Surface) {
-        if let Some(wall) = super::wall::wall_operation(scan, source_carriers, feature_id) {
+        if let Some(wall) = super::wall::wall_operation(scan, ir, source_carriers, feature_id) {
             return Ok(wall);
         }
     }
@@ -1088,6 +1092,20 @@ pub(in super::super) fn feature_is_sheet_extrusion_with(
         && feature_reference_name(scan, feature_id)
             .and_then(|name| std::str::from_utf8(name).ok())
             .is_some_and(|name| numbered_feature_name_has_family(name, "Extrude"))
+}
+
+/// The two stored values of a chamfer as a length and a length or an angle.
+fn chamfer_pair(rows: ChamferRowPair) -> Option<ChamferPair> {
+    Some(match rows {
+        ChamferRowPair::Distances([first, second]) => ChamferPair::Distances([
+            PositiveLength::new(first.get())?,
+            PositiveLength::new(second.get())?,
+        ]),
+        ChamferRowPair::DistanceAngle { distance, degrees } => ChamferPair::DistanceAngle {
+            distance: PositiveLength::new(distance.get())?,
+            angle: InteriorAngle::new(degrees.get().to_radians())?,
+        },
+    })
 }
 
 /// A chamfer's setback and whether it comes from the dimension table: the

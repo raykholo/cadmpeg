@@ -1733,6 +1733,7 @@ fn only_body_evidence_or_a_new_body_sweep_establishes_prior_material() {
         edges: Operand::Unread,
         distance: None,
         distance_from_dimension: false,
+        pair: None,
     }));
     assert!(!preceding_features_establish_body(std::slice::from_ref(
         &chamfer

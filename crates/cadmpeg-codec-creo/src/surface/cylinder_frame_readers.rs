@@ -181,29 +181,41 @@ pub(crate) fn bounded_rotation_parameter_bounds(
     Some([[bounds[0], bounds[2]], [bounds[1], bounds[3]]])
 }
 
-pub(crate) fn counted_rotation_parameter_bounds(
-    payload: &[u8],
-    identity: (u32, u32, usize),
-    frame: PositionalCylinderFrame,
-) -> Option<[[f64; 2]; 2]> {
-    let (id, owner, offset) = identity;
-    let rows = super::counted_row_bounds(payload);
-    let (row, frame_end) =
-        crate::decode::uniqueness::exactly_one(rows.iter().filter(|(row, _)| {
-            row.id == id
-                && row.feature_id == owner
-                && row.offset == offset
-                && row.kind == SurfaceKind::Cylinder
-        }))?;
-    let end = rows
-        .iter()
-        .filter(|(next, _)| next.offset > row.offset && next.offset < *frame_end)
-        .map(|(next, _)| next.offset)
-        .min()
-        .unwrap_or(*frame_end);
-    let start = super::row_prefix::positional_body_start(payload, row)?;
-    let cache = scalar::ScalarCache::from_section_checked(payload);
-    bounded_rotation_parameter_bounds(payload.get(start..end)?, frame, &cache)
+/// The rows of the complete counted frames of one payload.
+pub(crate) struct CountedRotationRows<'a> {
+    payload: &'a [u8],
+    /// The rows with their slot bounds, in ascending order of offset.
+    rows: Vec<super::CountedSurfaceRow>,
+    cache: scalar::ScalarCache,
+}
+
+impl<'a> CountedRotationRows<'a> {
+    pub(crate) fn new(payload: &'a [u8]) -> Self {
+        Self {
+            payload,
+            rows: super::counted_row_bounds(payload),
+            cache: scalar::ScalarCache::from_section_checked(payload),
+        }
+    }
+
+    /// The parameter bounds of the cylinder row with this identifier, feature,
+    /// and offset, when its envelope agrees with `frame`.
+    pub(crate) fn parameter_bounds(
+        &self,
+        (id, owner, offset): (u32, u32, usize),
+        frame: PositionalCylinderFrame,
+    ) -> Option<[[f64; 2]; 2]> {
+        let position = self
+            .rows
+            .binary_search_by_key(&offset, |counted| counted.row.offset)
+            .ok()?;
+        let counted = self.rows.get(position)?;
+        let row = &counted.row;
+        (row.id == id && row.feature_id == owner && row.kind == super::SurfaceKind::Cylinder)
+            .then_some(())?;
+        let start = super::row_prefix::positional_body_start(self.payload, row)?;
+        bounded_rotation_parameter_bounds(self.payload.get(start..counted.end)?, frame, &self.cache)
+    }
 }
 
 fn rotation_cylinder_body_prefix(
@@ -254,39 +266,20 @@ pub(super) fn compact_rotation_cylinder_body(
 pub(crate) fn named_rotation_cylinder_frame(
     row: &super::SurfaceRow,
     parameter: &super::SurfaceParameterRecord,
-    rows: &[super::SurfaceRow],
-    prototypes: &[crate::surface::SurfacePrototypeRecord],
-    frame_bounds: &[(usize, usize)],
+    frames: &super::frame_index::FrameIndex<'_>,
     cache: &scalar::ScalarCache,
 ) -> Option<CylinderRotationFrame> {
-    let (frame_start, frame_end) = *frame_bounds
-        .iter()
-        .find(|(start, end)| row.offset >= *start && row.offset < *end)?;
-    let row_end = rows
-        .iter()
-        .filter(|candidate| candidate.offset > row.offset && candidate.offset < frame_end)
-        .map(|candidate| candidate.offset)
-        .min()
-        .unwrap_or(frame_end);
-    (row.offset >= frame_start).then_some(())?;
-    let mut candidates = prototypes.iter().filter(|prototype| {
-        matches!(
-            prototype.family,
-            crate::surface::SurfacePrototypeFamily::Cylinder
-        ) && prototype.offset > row.offset
-            && prototype.offset < row_end
-    });
-    if let Some(prototype) = candidates.next() {
-        candidates.next().is_none().then_some(())?;
-        return named_rotation_cylinder_parameter_frame(parameter, prototype, cache);
+    let (frame_start, row_end) = frames.row_extent(row.offset)?;
+    match frames.cylinders(row.offset.checked_add(1)?, row_end) {
+        [] => {}
+        [prototype] => {
+            return named_rotation_cylinder_parameter_frame(parameter, prototype, cache);
+        }
+        _ => return None,
     }
-    let mut candidates = prototypes.iter().filter(|prototype| {
-        prototype.family == super::SurfacePrototypeFamily::Cylinder
-            && prototype.offset >= frame_start
-            && prototype.offset < row.offset
-    });
-    let prototype = candidates.next()?;
-    candidates.next().is_none().then_some(())?;
+    let [prototype] = frames.cylinders(frame_start, row.offset) else {
+        return None;
+    };
     let (_, complete, _) = named_rotation_cylinder_slots(prototype, cache)?;
     complete.then_some(())?;
     named_cylinder_radius(prototype)?;

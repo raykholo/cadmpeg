@@ -640,9 +640,23 @@ start a sibling surface row. The count is the frame's slot extent; a slot may
 have no materialized fixed-prefix row header. Every unique validated row inside
 the frame is retained when the validated-row count does not exceed the stored
 count. More validated headers than slots makes the frame invalid and withholds
-all rows from it. A frame is complete only when its number of unique validated
-rows equals the stored count. Datum and prototype joins require a complete
-frame and do not use rows from an incomplete frame.
+all rows from it. A frame is complete only when its unique validated rows and
+its unoriented plane slots together equal the stored count. Datum and prototype
+joins require a complete frame and do not use rows from an incomplete frame.
+
+An unoriented plane slot follows a row close `e3` and has this header and
+envelope:
+
+```
+<geom_id_ci> 22 <feat_id_ci> 00 f6 00 18 e6 18 e7 05 [f7 <reference_ci>] e3
+```
+
+Its `orient` is `00`, its `boundary_type` is null, its `next_geom_ptr` is `0`,
+and its ten envelope values are zero. A plane local system follows. The slot
+fills one place of the count and ends the row before it. It is not a surface
+row: it has no face side. A header with orientation `00` and any other boundary
+byte, next pointer, type, or envelope is not such a slot. The role of the plane
+is open (GS-40).
 
 A positional surface parameter body ends at its compound close, the next validated surface-row header, or a named-record header. A named-record boundary has `e0`, a field-type byte in `00..24`, a nonempty ASCII identifier beginning with a letter, and a null terminator. An `e0` byte inside an opaque numeric or pointer token is not a boundary.
 
@@ -2162,6 +2176,20 @@ unit length and is perpendicular to the radius vector over the domain.
 The `shrsrf_data` field identifies a separate serialization form; its name
 alone does not define an inline spline triplet or a shared-object target.
 
+A fillet carrier's boundaries give edge curves where the topology states
+which one an edge runs along. An edge whose one `crv_array` row alone joins a
+fillet face and a plane face takes the single carrier boundary that lies in the
+plane, with every other control point strictly on one side. An edge between two
+fillet faces takes the angular (`u`) boundary at the angle that its two-chart
+UV samples hold on each face; every sample must hold that angle, one end of
+each carrier's `u` domain must equal it, and the two boundaries must coincide.
+Two half tubes coincide on both angular boundaries, so coincidence alone does
+not select a seam. Otherwise the curve stays untransferred.
+
+A face loop of two NURBS arcs in one plane is closed and simple when each arc
+runs between the two vertices with every interior pole on its own side of the
+chord, advancing along it, and the two control polygons together are convex.
+
 Surface contours define trims independently of the carrier equation. Each
 contour has an external or internal traversal role and an ordered boundary
 cycle. Feature affected-geometry, affected-edge, contour-ID and generated-entity
@@ -2936,7 +2964,8 @@ A positional eight-slot endpoint body with a token-boundary `1a` literal or
 `00 04 <low>` replacement uses the angular scalar stream in §4.1.1. A
 complete standard stateful endpoint body has precedence. The angular body
 contains exactly eight finite slots and consumes its complete boundary.
-Its full-width literal openers are `19`, `28`, `2d`, `32`, and `46`.
+Its full-width literal openers are `19`, `28`, `2d`, `32`, `41`, and `46`.
+`41 <tail7>` is the negative value `bf <tail7>`, as in §4.1.1.
 The exact wrapper `d7 e8 03 <scalar> 1e` selects the held-scalar production at
 a token boundary. It occupies one held scalar slot and retains the row-lane
 literal grammar; wrapper bytes are not parameter values. A payload byte sequence
@@ -4866,10 +4895,14 @@ exactly two neighbors are tangent to it along every edge they share with it. For
 a chamfer the blend face is a plane, and exactly one pair of neighbors meets in a
 line that every edge either neighbor shares with the blend face runs parallel to,
 each neighbor's edges at one distance from that line; a stated chamfer distance
-equals both distances. A chamfer that states no distance takes its setbacks from
-those two distances: one distance where they are equal, otherwise two, the
-smaller first, with no reference face. The order of two unequal distances across
-the two faces is not known. Every face that `geoms_affected` lists for the blend
+equals both distances. A chamfer whose dimension rows state a pair of values
+takes that pair as its size where, on every edge, one of the two faces shows it:
+the first value is the distance on that face, and the second is the distance on
+the other face or the angle from that face to the blend face. Any other chamfer
+that states no distance takes its setbacks from those two distances: one distance
+where they are equal, otherwise two, the smaller first. The loss note names the
+face of the first value where only one face shows it. The size states no
+reference face. Every face that `geoms_affected` lists for the blend
 is a neighbor of a blend face. Each support face is listed in
 `geoms_affected`, is made by an extrude before the blend, shares no edge with the
 other in the finished body, and is listed as affected by no feature that follows
@@ -4932,9 +4965,13 @@ constant-radius rule applies to the set of these elements.
 `value`. Whether that distance is the setback depends on the chamfer's
 dimension scheme, which the decoder does not read (DE-40). The decoder reads
 the single distance as the setback on both faces and charges
-`feature.chamfer-distance-assumed`. A chamfer with another `dim_type` among its
-elements, with more than one element, or with a non-positive or unreadable
-`value` states no distance the decoder reads. The distance `value` is in the
+`feature.chamfer-distance-assumed`. A chamfer whose elements are exactly two
+states a pair of values in slot order: two elements with `dim_type` 9 are two
+distances, and an element with `dim_type` 9 before one with `dim_type` 21 is a
+distance and an angle in degrees. Both values are positive. No element names the
+face of a value; the finished body gives it, as above, and a pair that no face
+shows is not stated. A chamfer with other elements, or with a non-positive or
+unreadable `value`, states no size the decoder reads. The distance `value` is in the
 model length unit, like the round radius, and scales to millimetres with the
 rest of the feature's lengths. The generated cone measurement of an
 equal-distance chamfer takes precedence over this dimension; the decoder does
@@ -6289,15 +6326,17 @@ that surface. A feature that stores no affected-geometry array states its
 removed face only in this entry. The entry selects the face when the table
 holds one such entry and at least one class-210 link, every link resolves to a
 preceding surface, and the named surface is the only result surface without a
-link among the producers of the named and the linked surfaces. Otherwise the selection is unread (DE-45). The `geoms_affected` identifiers take
-precedence.
+link among the producers of the named and the linked surfaces. Otherwise the
+selection is unread (DE-45). The `geoms_affected` identifiers take precedence.
 
 When every such link joins unique planar surfaces with opposite face senses,
 the carrier frame and stored face sense define each preceding outward
 normal. The signed separation along these outward normals gives the wall
 side: negative selects inside and positive selects outside. All magnitudes
 agree with the wall dimension. A missing, conflicting, or nonplanar link
-leaves direction unread.
+leaves direction unread. A shell that offsets the face of a round or a hole has
+such a nonplanar link: its removed faces and wall thickness stay read, and its
+direction is unread (DE-45).
 
 ### Flat sheet wall form
 
@@ -6310,7 +6349,16 @@ wall thickness; its absolute value is the thickness in model length units.
 Repeated thickness dimensions must agree in signed value. An unread, zero,
 or conflicting value leaves thickness unread. Other owners and dimension
 types do not supply wall thickness. The signed value is retained separately
-from the positive IR thickness, and the material side remains unread (DE-46).
+from the positive IR thickness.
+
+No field is known to name the material side (DE-46). The wall's own caps supply
+it. The caps are the plane rows that the wall owns and that are parallel to its
+section. When one cap is on the section plane and one is a thickness from it
+along the section normal, the material is along the normal; when that cap is a
+thickness against the normal, the material is against it. The reading reports
+`creo/feature.wall-side-inferred`. An unread plane row of the wall, a missing
+cap, caps on both sides, or a parallel plane at another distance leaves the side
+unread and reports `creo/feature.wall-operands-unresolved`.
 
 ### Flange wall form
 
@@ -7896,7 +7944,8 @@ reports each dimension relation that is not stated.
 names the feature and its `dim_type` the value. A round radius is the only
 `dim_type` `3` element of the feature. A chamfer distance with `dim_type` `9`
 and a shell thickness with `dim_type` `209` are the only element of the
-feature. A revolve angle is the only `dim_type` `21` element of the feature,
+feature. The two values of a chamfer pair are its two elements in slot order. A
+revolve angle is the only `dim_type` `21` element of the feature,
 where its rows select `FROM_NONE | TO_ANGLE`. The value and the parameter
 must agree. No other feature value binds a parameter (DE-60).
 

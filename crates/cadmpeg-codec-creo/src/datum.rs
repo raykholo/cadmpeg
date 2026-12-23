@@ -8,6 +8,7 @@ use cadmpeg_core::bytes::find_from as find;
 use cadmpeg_core::decode::DecodeContext;
 use cadmpeg_core::CodecError;
 
+use crate::decode::uniqueness::UniqueById;
 use crate::scalar;
 use crate::surface::cylinder_frame_readers::positional_cylinder_frames_agree;
 use crate::surface::row_prefix::named_row_identifier;
@@ -147,16 +148,13 @@ pub(crate) fn planes(payload: &[u8]) -> Vec<DatumPlaneRecord> {
     let rows = crate::surface::counted_row_bounds(payload);
     let cache = scalar::ScalarCache::from_section_checked(payload);
     let mut planes = Vec::new();
-    for (index, (row, frame_end)) in rows.iter().enumerate().filter(|(_, (row, _))| {
-        row.id != 0
-            && row.kind == SurfaceKind::Plane
-            && row.boundary_type == crate::surface::BoundaryType::Code01
-            && row.next_surface == 0
+    for counted in rows.iter().filter(|counted| {
+        counted.row.id != 0
+            && counted.row.kind == SurfaceKind::Plane
+            && counted.row.boundary_type == crate::surface::BoundaryType::Code01
+            && counted.row.next_surface == 0
     }) {
-        let row_end = rows
-            .get(index + 1)
-            .map_or(*frame_end, |(next, _)| (*frame_end).min(next.offset));
-        if let Some(plane) = positional_plane(payload, row, row_end, &cache) {
+        if let Some(plane) = positional_plane(payload, &counted.row, counted.end, &cache) {
             planes.push(plane);
         }
     }
@@ -183,24 +181,21 @@ pub(crate) fn cylinders(
         losses.push(crate::loss::CreoLossCode::SurfacePrototypeFieldRetained.note(refusal));
     }
     let frame_bounds = crate::surface::complete_surface_array_bounds(payload);
+    let frames = crate::surface::frame_index::FrameIndex::new(&frame_bounds, &rows, &prototypes);
+    let unique_parameters = UniqueById::new(&parameters, |record| record.surface_id);
     let mut cylinders = Vec::new();
     for row in rows
         .iter()
         .filter(|row| row.id != 0 && row.kind == SurfaceKind::Cylinder)
     {
-        let Some(parameter) = crate::surface::unique_surface_parameter(&parameters, row.id) else {
+        let Some(parameter) = unique_parameters.get(row.id) else {
             continue;
         };
         if parameter.offset != row.offset || parameter.rotation_cylinder_refused() {
             continue;
         }
         let named = crate::surface::cylinder_frame_readers::named_rotation_cylinder_frame(
-            row,
-            parameter,
-            &rows,
-            &prototypes,
-            &frame_bounds,
-            &cache,
+            row, parameter, &frames, &cache,
         );
         let frame = parameter
             .positional_cylinder_frame()

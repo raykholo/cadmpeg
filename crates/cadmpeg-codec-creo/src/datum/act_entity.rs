@@ -12,6 +12,7 @@ const POINT_CLASS_LABEL: &[u8] = b"\xe0\x00entity(point)\x00";
 const CURVE_LABEL: &[u8] = b"\xe0\x00entity_ptr(compcrv)\x00";
 const SPLINE_LABEL: &[u8] = b"\xe0\x00entity(spline)\x00";
 const COMPONENT_REFS_LABEL: &[u8] = b"\xe0\x00comprefs\x00";
+/// Opens the curve chain that a feature definition stores.
 const CHAIN_LABEL: &[u8] = b"data(subft_crvedge_chn)\x00";
 
 const POINT_TYPE: u32 = 1;
