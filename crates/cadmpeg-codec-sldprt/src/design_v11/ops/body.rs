@@ -84,8 +84,12 @@ impl Reader<'_> {
         selections.next().is_none().then_some(selection)
     }
 
-    /// The bodies of `selection`, each by its feature-local identifier.
+    /// The bodies that the step picks: those its data object lists, else those
+    /// of `selection`, each by its feature-local identifier.
     fn bodies(&mut self, selection: Option<&FeatureInputBodySelection>) -> SetSelection {
+        if let Some(selection) = self.listed_bodies() {
+            return selection;
+        }
         let picks = selection.map(|selection| {
             selection
                 .local_body_ids

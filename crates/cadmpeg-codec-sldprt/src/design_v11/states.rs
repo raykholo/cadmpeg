@@ -396,7 +396,7 @@ fn resolved_stateless(
 /// `CadIr::is_stateless` in a configuration that overrides nothing (§5.4):
 /// the feature is suppressed, or its operation cannot change a state; an
 /// `Unresolved` operation is judged by its family.
-fn stateless(feature: &Feature) -> bool {
+pub(super) fn stateless(feature: &Feature) -> bool {
     if matches!(feature.suppressed, Some(Dimension::Literal(true))) {
         return true;
     }

@@ -4,6 +4,8 @@
 //! that the partition stores on a face of the state names that face; a face of
 //! merged faces is named by each of its lists.
 
+mod bodies;
+
 use std::cell::OnceCell;
 use std::collections::{HashMap, HashSet};
 
@@ -658,6 +660,8 @@ impl Resolve<'_> {
                     }
                 }
             }
+            FeatureOperation::DeleteBodies(delete) => self.picked_bodies(&mut delete.bodies),
+            FeatureOperation::TransformBodies(moved) => self.picked_bodies(&mut moved.bodies),
             FeatureOperation::DeleteFaces(delete) => self.picks("faces", &mut delete.faces)?,
             FeatureOperation::MoveFaces(moved) => self.picks("faces", &mut moved.faces)?,
             FeatureOperation::Pattern(pattern) => {

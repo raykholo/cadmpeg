@@ -77,6 +77,8 @@ pub(super) struct Typed<'a> {
     pub(super) named: Vec<(FeatureId, FeatureId)>,
     /// The fields of features whose value no record stores.
     pub(super) inferred: Vec<(FeatureId, &'static str)>,
+    /// The steps whose picked bodies each state the one feature that made them.
+    pub(super) body_makers: Vec<ops::picked_bodies::BodyMakers>,
     /// The assemblies that picks of other documents run through.
     pub(super) external: Vec<ProductDefinition>,
 }
@@ -426,6 +428,7 @@ pub(super) fn project<'a>(
         active,
         named,
         inferred: operations.inferred,
+        body_makers: operations.body_makers,
         external: external.into_values().collect(),
     })
 }

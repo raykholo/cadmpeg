@@ -867,6 +867,14 @@ pub(crate) fn project(
                     feature.definition.operation = resolved.operation;
                 }
             }
+            if !typed.body_makers.is_empty() {
+                ops::picked_bodies::name_by_makers(
+                    &mut timeline.features,
+                    &typed.body_makers,
+                    (&between.evaluations, configurations.active.as_ref()),
+                    (&ir.geometry.faces, &names.makers(&ir.geometry.faces)),
+                );
+            }
             for regions in between.regions.drain(..) {
                 let feature = timeline
                     .features

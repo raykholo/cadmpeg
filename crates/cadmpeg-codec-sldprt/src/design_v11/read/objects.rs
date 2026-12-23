@@ -25,6 +25,7 @@ use crate::resolved_features::operations::{
     revolution_operation_of, split_line_projections, sweep_joins,
 };
 use crate::resolved_features::patterns::{pattern_operands, PatternOperands};
+use crate::resolved_features::picked_bodies::{picked_bodies, PickedBody};
 use crate::resolved_features::scalars::FeatureObjectNames;
 use crate::resolved_features::sweeps::{self, SweepOperands};
 use crate::resolved_features::terminations::{
@@ -37,6 +38,9 @@ pub(in crate::design_v11) struct Objects<'a> {
     /// The translation of each body move.
     pub(in crate::design_v11) body_moves: BTreeMap<String, [Length; 3]>,
     pub(in crate::design_v11) combines: HashMap<String, CombineSelection>,
+    /// The bodies that each Move/Copy Body and each Delete Body picks. `None`
+    /// where the lanes hold body references that state no one list.
+    pub(in crate::design_v11) picked_bodies: HashMap<String, Option<Vec<PickedBody>>>,
     pub(in crate::design_v11) drafts: HashMap<String, DraftOperands>,
     /// The direction of each face move.
     pub(in crate::design_v11) face_moves: BTreeMap<String, UnitVector3>,
@@ -208,6 +212,7 @@ impl<'a> Objects<'a> {
             hole_bodies,
             body_moves: move_body_translations(histories, lanes),
             combines: combine_selections(histories, lanes).0,
+            picked_bodies: picked_bodies(histories, lanes),
             drafts: draft_operands_of(histories, lanes)?,
             face_moves: move_face_directions(histories, lanes),
             hole_positions,
@@ -278,7 +283,8 @@ impl<'a> Objects<'a> {
         }
     }
 
-    /// State the active lane's extrusions, revolutions, and combines.
+    /// State the active lane's extrusions, revolutions, combines, and picked
+    /// bodies.
     pub(in crate::design_v11) fn restate(&mut self, other: &Self) {
         self.end_specs.clone_from(&other.end_specs);
         self.operations.clone_from(&other.operations);
@@ -288,6 +294,7 @@ impl<'a> Objects<'a> {
             .clone_from(&other.assumed_operations);
         self.profiles.clone_from(&other.profiles);
         self.combines.clone_from(&other.combines);
+        self.picked_bodies.clone_from(&other.picked_bodies);
         let inputs = &mut self.revolutions.inputs;
         inputs.clone_from(&other.revolutions.inputs);
     }

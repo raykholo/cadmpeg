@@ -7,6 +7,7 @@ mod dressup;
 mod extrude;
 mod hole;
 mod pattern;
+pub(super) mod picked_bodies;
 mod picks;
 pub(super) mod revolve;
 mod sizes;
@@ -113,6 +114,8 @@ pub(super) struct Out {
     /// The planar surfaces whose boundary the two defining component paths of
     /// their interval supply.
     planar_boundaries: Vec<FeatureId>,
+    /// The steps whose picked bodies each state the one feature that made them.
+    pub(super) body_makers: Vec<picked_bodies::BodyMakers>,
 }
 
 impl Out {
