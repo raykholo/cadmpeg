@@ -287,9 +287,9 @@ pub(crate) enum CreoLossCode {
     FeatureSweepProfileInferred,
     /// The face a shell removes is the one its entity table references without an offset.
     FeatureShellRemovedFaceAssumed,
-    /// A round's or chamfer's edges, and a chamfer's unread setbacks or the face
-    /// of its first stored size, follow the faces beside its blend face in the
-    /// finished body.
+    /// A round's or chamfer's edges that no contour record states, and a
+    /// chamfer's unread setbacks or the face of its first stored size, follow
+    /// the faces beside its blend face in the finished body.
     FeatureBlendEdgeInferred,
     /// A hole depth is measured on the hole geometry.
     FeatureHoleDepthComputed,

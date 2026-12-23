@@ -5032,10 +5032,68 @@ A picked edge with a decoded carrier holds
 that carrier in `Picked.witness.curves`. A picked face of the transferred body
 holds its decoded carrier in `Picked.witness.surface`. Carrier geometry alone
 does not establish input-state trim limits, points, or endpoints.
-The roster lists affected edges and is not proven to contain the edge that a round or chamfer replaces (DE-53). No stored field is known to name that edge.
+The roster lists affected edges and is not proven to contain the edge that a round or chamfer replaces. The `contours` array of the row states that edge.
 
-A round's or chamfer's replaced edge is inferred from the finished body where
-each surface row of the feature admits exactly one pair of support faces. The
+The `contours` array of a class-913 or class-914 row holds one record for each
+face whose boundary the feature changes. A record stores `p_srf`, `srf_id`, the
+array `removed` and the array `inserted`: the contours of the face before and
+after the feature. A contour stores the array `edges`, `first_edge_id`, `trv`,
+`prev_cntr_id` and `envlp`. Edge identifiers are those of `crv_array` and use
+canonical reference-id encoding, also for an edge that the finished body no
+longer has. The first row that holds the array in an `AllFeatur` stream carries
+the labels, and its three array headers name the classes. In a later row the
+array is
+
+```text
+f8 <face-count> f7 <contours-class> fb e2 f7 <record-class> <face>
+<face>     = <srf_id> <srf_id> [f7 <removed-class>] <removed> .. f2 f7 <inserted-class> <inserted>
+<removed>  = f8 <count> f7 <removed-class> fb e2 f7 <contour-class> <contour>
+<inserted> = f8 <count> f7 <inserted-class> fb e2 f7 <contour-class> <contour>
+<contour>  = [f8 <edge-count>] <edge ids> <first_edge_id>
+```
+
+A later contour of one array follows `e2`, and a later face follows
+`f3 f7 <contours-class> e2`. The fields after `first_edge_id`, at most 40 bytes,
+stand before each of them and are not read. A contour without `f8 <edge-count>`
+has the edge count of the contour before it in the stream, also where that
+contour is in the row of an earlier feature. `first_edge_id` is one of the edges
+of its contour, and the two face identifiers are equal. A row that departs from
+this form, or that holds two such arrays, states no contours, and the next
+inherited edge count is then unknown. Arrays of rows of another class are not
+read and have the same effect.
+
+A blend that shortens an edge gives its two faces a new common edge. An edge
+that the blend took lies in the removed contours of two faces whose inserted
+contours have no common edge. The faces at its two ends are the other faces of
+the array that have, in their removed contours, an edge of each of the two
+contours that hold it.
+
+The taken edges are the selection of the blend where they agree with the finished
+body: every surface row of the feature is a face of the body and is beside both
+faces of exactly one taken pair, each pair has as many blend faces as taken
+edges, and the two faces of a pair are planes that share no edge in the body. The
+blend face fits both. For a round it is a cylinder of the stated radius that is
+tangent to each along every edge they share. For a chamfer it is a plane whose
+edges with each face run parallel to the line in which the two faces meet, at the
+stated distance from it where the feature states one. The selection then holds
+one bounded edge name for each taken edge. It is a stored reading and has no loss
+note. Where two faces have more than one taken edge, each name also holds the two
+faces at its ends, and the pairs of ends must differ. An unread chamfer size is
+taken from the body as below, and `feature.blend-edge-inferred` then marks the
+size only.
+
+In `corpus/nist-pmi/creo/nist_ctc_01_asme1_rd_cr10030.prt.5` the labelled array
+stands in the row of feature 2233. The rounds 857, 1042, 1216 and 2282 took 7, 4,
+16 and 6 edges, and the chamfer 2456 took 6, one for each face they made. Faces
+626 and 633 have two taken edges, 1196 and 1197, which end on faces 254 and 260
+and on faces 226 and 280. Faces 626 and 637 have two, 1198 and 1199, which end on
+faces 226 and 230 and on faces 250 and 254.
+
+A face with several regions in the finished body has one face record for each
+region. All of them are one face in these comparisons.
+
+Where the contours give no selection, a round's or chamfer's replaced edge is
+inferred from the finished body where each surface row of the feature admits exactly one pair of support faces. The
 selection then holds one bounded edge name per blend face, the two support faces
 beside it, in place of the roster picks, and carries
 `feature.blend-edge-inferred`. Every neighbor of the blend face is a plane. For a
@@ -5058,7 +5116,9 @@ other in the finished body, and is listed as affected by no feature that follows
 the blend. A side face is named by the section entity that the extrude's
 generated-entity table joins to its surface. A cap is named by its end of the
 sweep where exactly two faces without such a join lie across the sweep
-direction. Any face that fails a condition, or a listed face beside no blend
+direction. A cap that is the only face without such a join is the start where it
+lies on the profile plane, and the end where it lies at the stated depth. Any
+face that fails a condition, or a listed face beside no blend
 face, leaves the whole selection as the roster gives it.
 The bodies containing those selected edges are the feature's modified outputs.
 In the legacy ASCII feature graph, the unique Sld_Features root owns direct
@@ -5196,6 +5256,14 @@ class pair, or at the section end. Within one stream, a feature identifier
 and root schema class pair identifies one row; a later candidate with the
 same pair does not create a separate boundary. A feature identifier and
 row-shaped bytes inside an existing row do not create a boundary.
+
+A feature that the model-feature namespaces do not list, such as the internal
+sketch of another feature, has a row in the same stream. Its head also ends the
+row before it: after an `e3` compound close stand a nonzero feature identifier,
+two or more bytes, the first `e3` within fifteen bytes of the identifier, `f6`,
+a complete compact class of 911 or more, and `e1`. Such a row states no
+feature. It can hold a saved section and the labelled header of a geometry
+table.
 
 The root schema class dispatches the row to its operation-definition grammar.
 Class 916 is a subtractive section-sweep definition and class 917 is an
@@ -6402,6 +6470,12 @@ class for following positional feature rows. A positional table begins
 use canonical reference-id encoding; `f6` is a null dimension identifier.
 Exactly `count` datum identifiers belong to the owning positional feature row.
 Table-class state does not cross an `AllFeatur` stream boundary.
+The named `dtm_id_tab` declares the class also when it stands in the row of a
+feature that the model-feature namespaces do not list. In
+`corpus/nist-pmi/creo/nist_ctc_01_asme1_rd_cr10030.prt.5` the one label stands
+at offset 195377, in the row of feature 41, and the positional tables of the
+rows after it list datum 105 for feature 103, 2235 for 2233, 620 for 618 and
+3648 for 3646.
 
 In `DEPDB_DATA`, section-level `dtm_id_tab` and `parent_table` records belong
 to the unique procedural recipe feature stored in the same section.
@@ -6870,6 +6944,20 @@ this unique complete frame when the placement header is absent. The search
 then starts at the definition boundary. A labelled section-location frame
 supplies the section location in preference to the unlabelled form.
 
+The labelled section-location record stores `local_sys`, an optional
+`entities_to_hide` array, and then the fields `rigid_data`, `p_dg_data`,
+`p_cosm_data` and `draft_setup_ptr`. A definition with a `07 NONAME 00`
+placement record can store the same record without labels: an `f7` class
+reference, the compact rotation body, optionally an `f7` class reference and
+entity identifiers, and four `e1`, one for each of the four fields that is
+null. The frame is read only when exactly one class reference after the
+`NONAME` header begins a compact rotation with an origin that is closed in this
+way, and no `e1 e3 e1 e3` form exists. In
+`corpus/nist-pmi/creo/nist_ctc_01_asme1_rd_cr10030.prt.5` the frame at offset
+406671 has its origin at zero, the one at 422384 at `z = -100`, on the lower
+face of the plate, and the one at 434814 has the normal `+x` and its origin at
+`x = 400`.
+
 A definition with a `07 S2D<N> 00` placement header closes the same compact body
 in the same way: an `f7` class reference, the body, and `e1 e3 e1 e3`, with
 exactly one such body after the header. Its columns are the two in-plane
@@ -6937,6 +7025,13 @@ has the same directed axis parallel to the section normal, and stores the same
 positive finite length. The stored cylinder length takes precedence over
 unbound same-feature plane offsets. A missing length or disagreement in start
 plane, direction, or length leaves the extent unresolved.
+
+Another feature can shorten the side faces of a sweep. When the two ordered
+cap planes state an extent and the start cap lies on the section plane, that
+extent is read before the lengths of the arc cylinders. In
+`corpus/nist-pmi/creo/nist_ctc_01_asme1_rd_cr10030.prt.5` the caps of feature
+103 stand at `z = 0` and `z = -100`, and the four cylinders of its profile arcs
+have a length of 50.
 
 The complete set of same-feature generated planes and positional cylinders
 defines a blind linear sweep when every cylinder row transfers uniquely, has

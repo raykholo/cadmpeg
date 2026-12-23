@@ -1126,3 +1126,214 @@ fn a_cap_extrusion_starts_on_the_section_plane_only_at_its_start_cap() {
         [0.0, 1.0, 0.0]
     ));
 }
+
+/// A class-29 extrusion along +y with its caps at `15` and `20`. The section
+/// arc sweeps the cylinder `33`, which starts at `15` and has the length `2`.
+fn shortened_arc_side_scan() -> crate::container::ContainerScan<'static> {
+    use crate::feature::definitions::{
+        DefinitionIdentity, FeatureDefinition, FeatureSection3d, FeatureSectionOrientation,
+        FeatureSegment, FeatureSegmentKind, FeatureSegmentTable, ReferencePlanes,
+    };
+    use crate::feature::entity::{entry_payload, FeatureEntityTable, FeatureEntityTableEntry};
+    use crate::surface::{
+        BoundaryType, InlineSurfaceCarrier, InlineType26MinorRadius, PlaneEnvelope,
+        PlaneEnvelopeRecord, PositionalCylinderFrame, SurfaceBodyBoundary, SurfaceKind,
+        SurfaceParameterCarrier, SurfaceParameterRecord, SurfaceRow,
+    };
+
+    let entry = |id, class_id, source| FeatureEntityTableEntry {
+        entity_id: id,
+        payload: entry_payload(class_id, source, None, None),
+        prefixed: false,
+        offset: 0,
+        end_offset: 0,
+    };
+    let row = |id, kind| SurfaceRow {
+        id,
+        kind,
+        feature_id: 7,
+        reversed: false,
+        boundary_type: BoundaryType::Code00,
+        next_surface: 0,
+        offset: 0,
+    };
+    let mut scan = crate::test_support::empty_container_scan();
+    scan.features.entity_tables.push(
+        FeatureEntityTable::new(
+            7,
+            29,
+            vec![
+                entry(31, 204, None),
+                entry(32, 203, None),
+                entry(33, 200, Some(11)),
+            ],
+            &std::collections::BTreeSet::new(),
+            0,
+        )
+        .with_surface_ids([31, 32, 33]),
+    );
+    for (id, station) in [(31, 15.0), (32, 20.0)] {
+        scan.surfaces.rows.push(row(id, SurfaceKind::Plane));
+        scan.planes.envelopes.push(PlaneEnvelopeRecord {
+            surface_id: id,
+            body: Vec::new(),
+            envelope: PlaneEnvelope::Standard {
+                bounds_2d: [[None, None], [None, None]],
+                corners_3d: [
+                    [Some(-1.0), Some(station), Some(-1.0)],
+                    [Some(1.0), Some(station), Some(1.0)],
+                ],
+            },
+            corner_coordinate_equal: [Some(false), Some(true), Some(false)],
+            scalar_tokens: Vec::new(),
+            row_offset: 0,
+            offset: 0,
+        });
+    }
+    scan.surfaces.rows.push(row(33, SurfaceKind::Cylinder));
+    scan.surfaces.parameters.push(SurfaceParameterRecord {
+        surface_id: 33,
+        body: Vec::new(),
+        scalar_tokens: Vec::new(),
+        opaque_spans: Vec::new(),
+        scalar_frames: Vec::new(),
+        carrier: SurfaceParameterCarrier::Resolved(InlineSurfaceCarrier::Cylinder {
+            frame: PositionalCylinderFrame::new(
+                [0.0, 15.0, 0.0],
+                [0.0, 1.0, 0.0],
+                [1.0, 0.0, 0.0],
+                0.75,
+                Some(2.0),
+            )
+            .expect("cylinder frame"),
+            split_bounds: None,
+        }),
+        boundary: SurfaceBodyBoundary::CompoundClose,
+        offset: 0,
+        type26_minor_radius: InlineType26MinorRadius::Absent,
+        body_offset: 0,
+    });
+    scan.features.definitions.push(FeatureDefinition {
+        identity: DefinitionIdentity::Parsed {
+            schema_id: std::num::NonZeroU32::new(917),
+            owner_feature_id: Some(7),
+        },
+        body: Vec::new(),
+        parameter_frames: Vec::new(),
+        outlines: Vec::new(),
+        variables: None,
+        segments: Some(FeatureSegmentTable {
+            declared_count: 1,
+            has_elided_prototype: false,
+            positional: false,
+            entity_ref: None,
+            rows: [FeatureSegment {
+                kind: FeatureSegmentKind::Arc([1, 2]),
+                directions: [None; 3],
+                center_id: Some(3),
+                arc_orientation: Some(0),
+                vertical_horizontal: None,
+                radius_ref: Some(4),
+                radius2_ref: None,
+                construction: false,
+                external_id: 11,
+                body: Vec::new(),
+                offset: 0,
+            }]
+            .into_iter()
+            .map(crate::feature::segment_rows::SegmentRow::Ordinary)
+            .collect(),
+            offset: 0,
+        }),
+        trim_entities: None,
+        trim_vertices: None,
+        order_table: None,
+        section_3d: Some(FeatureSection3d {
+            sketch_plane_entity_id: None,
+            sketch_plane_flip: None,
+            reference_planes: ReferencePlanes::Named(Vec::new()),
+            reference_plane_datum_geometry_id: None,
+            orientation: FeatureSectionOrientation::default(),
+            dimension_ids: Vec::new(),
+            offset: 0,
+        }),
+        dimensions: None,
+        relations: None,
+        saved_section: None,
+        offset: 0,
+    });
+    scan.features.section_transforms.push(
+        crate::placement::FeatureSectionTransform::new(
+            917,
+            Some(7),
+            [0.0, 15.0, 0.0],
+            [1.0, 0.0, 0.0],
+            [0.0, 0.0, -1.0],
+            0,
+        )
+        .expect("section frame"),
+    );
+    scan
+}
+
+/// The travel and the section span that the two extent readers state for the
+/// feature of [`shortened_arc_side_scan`].
+fn stated_travel_and_span(
+    scan: &crate::container::ContainerScan<'_>,
+) -> (Option<(super::SweepTravel, bool)>, Option<[f64; 2]>) {
+    let ir = CadIr::empty();
+    let sources = crate::decode::source_carriers::SourceUnitCarriers::default();
+    let travel = super::linear_extrusion_extent_and_direction(scan, &ir, &sources, 7)
+        .expect("admitted travel");
+    let span = crate::decode::sweep::extent::resolved_feature_extrusion_span(
+        scan,
+        &ir,
+        &sources,
+        &scan.features.definitions[0],
+        &scan.features.section_transforms[0],
+    )
+    .expect("admitted span")
+    .map(|span| [span.lower(), span.upper()]);
+    (travel, span)
+}
+
+fn blind_travel(length: f64) -> Option<(super::SweepTravel, bool)> {
+    let length = cadmpeg_ir::scalar::NonZeroLength::new(length).expect("length");
+    Some((
+        (
+            Some(crate::decode::operation::ExtrudeExtent::OneSided(length)),
+            [0.0, 1.0, 0.0],
+        ),
+        true,
+    ))
+}
+
+#[test]
+fn stored_caps_state_the_depth_of_a_sweep_with_a_shortened_side() {
+    let scan = shortened_arc_side_scan();
+    assert_eq!(
+        stated_travel_and_span(&scan),
+        (blind_travel(5.0), Some([0.0, 5.0]))
+    );
+}
+
+#[test]
+fn a_missing_end_cap_leaves_the_depth_to_the_arc_side() {
+    let mut scan = shortened_arc_side_scan();
+    scan.planes.envelopes.truncate(1);
+    assert_eq!(
+        stated_travel_and_span(&scan),
+        (blind_travel(2.0), Some([0.0, 2.0]))
+    );
+}
+
+#[test]
+fn a_repeated_start_cap_envelope_leaves_the_depth_to_the_arc_side() {
+    let mut scan = shortened_arc_side_scan();
+    let repeated = scan.planes.envelopes[0].clone();
+    scan.planes.envelopes.push(repeated);
+    assert_eq!(
+        stated_travel_and_span(&scan),
+        (blind_travel(2.0), Some([0.0, 2.0]))
+    );
+}

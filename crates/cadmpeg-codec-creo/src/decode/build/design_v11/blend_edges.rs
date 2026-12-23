@@ -1,11 +1,17 @@
 // SPDX-License-Identifier: Apache-2.0
 //! The edge a round or chamfer replaced, named by the two faces beside it.
 //!
-//! No stored list states the picked edge alone. The finished body holds the
-//! face the blend made, and the two faces the replaced edge lay between are
-//! neighbors of that face. A selection is stated only where every face of the
-//! blend admits exactly one pair of neighbors; otherwise the selection stays as
-//! the stored lists give it. The reading is inferred and carries a loss code.
+//! The contour changes of the blend state the edges it took. Each lies in the
+//! removed contours of two faces that share no edge in the inserted contours.
+//! These edges are the selection where they agree one to one with the faces the
+//! blend made in the finished body.
+//!
+//! A blend without such a record can have its edges inferred. The finished body
+//! holds the face the blend made, and the two faces the replaced edge lay
+//! between are neighbors of that face. A selection is inferred only where every
+//! face of the blend admits exactly one pair of neighbors; otherwise the
+//! selection stays as the stored lists give it. An inferred reading carries a
+//! loss code.
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -14,6 +20,7 @@ use cadmpeg_ir::design::feature::FeatureOperation;
 use cadmpeg_ir::design::ids::{FeatureId, SketchEntityId};
 use cadmpeg_ir::design::names::{GenerationRole, Generator, NameKind, TopoName};
 use cadmpeg_ir::design::ops::dressup::{ChamferSize, FilletSet, FilletSize};
+use cadmpeg_ir::design::ops::shared::{Limit, Span};
 use cadmpeg_ir::design::ops::swept::ExtrudeDirection;
 use cadmpeg_ir::design::selection::{MemberOrder, PickTarget, Selection};
 use cadmpeg_ir::document::{CadIr, Topology};
@@ -26,6 +33,7 @@ use crate::container::ContainerScan;
 use crate::decode::feature_history::selections::agreed_feature_geometry_ids;
 use crate::decode::feature_record::FeatureRecord;
 use crate::decode::operation::{ChamferPair, Operation};
+use crate::feature::contours::FaceContours;
 use crate::identity::numbered_identity;
 use crate::vecmath::{cross, dot, normalize, scale, sub, unit_length};
 
@@ -151,14 +159,19 @@ fn solid(geometry: &Topology) -> Solid {
             (&edge.id, line)
         })
         .collect::<BTreeMap<_, _>>();
-    // A face of the body carries its surface's id.
+    // A face of the body carries its surface's id. A face in several regions
+    // has one record for each, whose id continues that of the face.
     let faces = geometry
         .faces
         .iter()
         .filter_map(|face| {
-            let id = numbered_identity(face.id.as_str(), FACE)?;
-            (numbered_identity(face.surface.as_str(), SURFACE) == Some(id))
-                .then_some((&face.id, id))
+            let id = numbered_identity(face.surface.as_str(), SURFACE)?;
+            let region = face
+                .id
+                .as_str()
+                .strip_prefix(FACE)?
+                .strip_prefix(&id.to_string())?;
+            (region.is_empty() || region.starts_with(":region:")).then_some((&face.id, id))
         })
         .collect::<BTreeMap<_, _>>();
     let loops = geometry
@@ -292,6 +305,48 @@ fn offset(corner: Line, support: Plane, blend: Plane, edges: &[Option<Line>]) ->
     found
 }
 
+/// A plane beside a blend face, with the edges they share.
+type Beside<'a> = (u32, Plane, &'a [Option<Line>]);
+
+/// The edge that `first` and `second` had in place of the blend face `made`,
+/// where the blend face fits both.
+fn between(
+    made: &Surface,
+    first: Beside<'_>,
+    second: Beside<'_>,
+    treatment: Treatment,
+) -> Option<Replaced> {
+    let corner = meet(first.1, second.1)?;
+    let faces = [first.0, second.0];
+    match (treatment, made) {
+        (Treatment::Round { radius }, &Surface::Cylinder { axis, radius: own }) => {
+            ((own - radius).abs() <= LINEAR
+                && [first, second]
+                    .iter()
+                    .all(|(_, plane, edges)| tangent_support(*plane, axis, radius, edges)))
+            .then_some(Replaced {
+                faces,
+                offsets: None,
+            })
+        }
+        (Treatment::Chamfer { distance }, &Surface::Plane(blend)) => {
+            let near = offset(corner, first.1, blend, first.2)?;
+            let far = offset(corner, second.1, blend, second.2)?;
+            distance
+                .is_none_or(|stated| {
+                    [near, far]
+                        .iter()
+                        .all(|across| (length(*across) - stated).abs() <= LINEAR)
+                })
+                .then_some(Replaced {
+                    faces,
+                    offsets: Some([near, far]),
+                })
+        }
+        _ => None,
+    }
+}
+
 /// The one pair of neighbors of `face` that the blend face admits as the faces
 /// its replaced edge lay between. Every neighbor must be a plane, so that each
 /// is decided.
@@ -305,53 +360,25 @@ fn supports(solid: &Solid, face: u32, treatment: Treatment) -> Option<Replaced> 
             _ => None,
         })
         .collect::<Option<Vec<_>>>()?;
-    match (treatment, solid.surfaces.get(&face)?) {
-        (Treatment::Round { radius }, &Surface::Cylinder { axis, radius: own }) => {
-            if (own - radius).abs() > LINEAR {
-                return None;
-            }
+    let made = solid.surfaces.get(&face)?;
+    match (treatment, made) {
+        (Treatment::Round { radius }, &Surface::Cylinder { axis, .. }) => {
             let mut tangent = neighbors
                 .iter()
                 .filter(|(_, plane, edges)| tangent_support(*plane, axis, radius, edges));
             let (first, second) = (tangent.next()?, tangent.next()?);
-            if tangent.next().is_some() || meet(first.1, second.1).is_none() {
-                return None;
-            }
-            Some(Replaced {
-                faces: [first.0, second.0],
-                offsets: None,
-            })
+            tangent.next().is_none().then_some(())?;
+            between(made, *first, *second, treatment)
         }
-        (Treatment::Chamfer { distance }, &Surface::Plane(blend)) => {
-            let mut found = None;
-            for (index, &(first, first_plane, first_edges)) in neighbors.iter().enumerate() {
-                for &(second, second_plane, second_edges) in neighbors.iter().skip(index + 1) {
-                    let Some(corner) = meet(first_plane, second_plane) else {
-                        continue;
-                    };
-                    let (Some(near), Some(far)) = (
-                        offset(corner, first_plane, blend, first_edges),
-                        offset(corner, second_plane, blend, second_edges),
-                    ) else {
-                        continue;
-                    };
-                    if distance.is_some_and(|stated| {
-                        [near, far]
-                            .iter()
-                            .any(|across| (length(*across) - stated).abs() > LINEAR)
-                    }) {
-                        continue;
-                    }
-                    if found.is_some() {
-                        return None;
-                    }
-                    found = Some(Replaced {
-                        faces: [first, second],
-                        offsets: Some([near, far]),
-                    });
-                }
-            }
-            found
+        (Treatment::Chamfer { .. }, Surface::Plane(_)) => {
+            let mut found = neighbors.iter().enumerate().flat_map(|(index, first)| {
+                neighbors
+                    .iter()
+                    .skip(index + 1)
+                    .filter_map(move |second| between(made, *first, *second, treatment))
+            });
+            let edge = found.next()?;
+            found.next().is_none().then_some(edge)
         }
         _ => None,
     }
@@ -379,6 +406,125 @@ fn replaced_edges(solid: &Solid, made: &[u32], treatment: Treatment) -> Option<V
         })
         .collect::<Option<Vec<_>>>()?;
     (!edges.is_empty()).then_some(edges)
+}
+
+/// The edges a blend took from its input, by the two faces beside each, the
+/// lower id first. An edge has the faces at its ends.
+type Taken = BTreeMap<[u32; 2], Vec<BTreeSet<u32>>>;
+
+/// The edges in the removed contours of two faces that share no edge in their
+/// inserted contours. A blend that only trims an edge leaves its two faces with
+/// a shorter one. `None` where a face has two records.
+fn taken(changes: &[&FaceContours]) -> Option<Taken> {
+    let edges = |contours: &[Vec<u32>]| contours.iter().flatten().copied().collect::<BTreeSet<_>>();
+    let mut faces = BTreeMap::new();
+    for change in changes {
+        let sides = (edges(&change.removed), edges(&change.inserted));
+        if faces.insert(change.surface_id, (*change, sides)).is_some() {
+            return None;
+        }
+    }
+    let mut taken = Taken::new();
+    for (&first, (change, (removed, inserted))) in &faces {
+        for (&second, (other, (removed_there, inserted_there))) in faces.range(first..).skip(1) {
+            if !inserted.is_disjoint(inserted_there) {
+                continue;
+            }
+            for edge in removed.intersection(removed_there) {
+                // A face at an end of the edge has an edge in the contour that
+                // holds it on either side.
+                let around = |change: &FaceContours| {
+                    change
+                        .removed
+                        .iter()
+                        .filter(|contour| contour.contains(edge))
+                        .flatten()
+                        .copied()
+                        .collect::<BTreeSet<_>>()
+                };
+                let (here, there) = (around(change), around(other));
+                let ends = faces
+                    .iter()
+                    .filter(|(&face, (_, (removed, _)))| {
+                        face != first
+                            && face != second
+                            && !removed.is_disjoint(&here)
+                            && !removed.is_disjoint(&there)
+                    })
+                    .map(|(&face, _)| face)
+                    .collect();
+                taken.entry([first, second]).or_default().push(ends);
+            }
+        }
+    }
+    Some(taken)
+}
+
+/// One edge of a blend's selection: the two faces beside it and, where the two
+/// faces share several, the two at its ends.
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct Pick {
+    faces: [u32; 2],
+    ends: BTreeSet<u32>,
+}
+
+/// The edges of `taken` as the selection of a blend that made the faces `made`,
+/// with what each blend face replaced. `None` unless every blend face lies
+/// between the faces of exactly one taken edge and fits both, every taken edge
+/// has its blend face, and the finished body holds no other edge between two
+/// supports.
+fn stored_edges(
+    solid: &Solid,
+    made: &[u32],
+    treatment: Treatment,
+    taken: &Taken,
+) -> Option<(Vec<Replaced>, Vec<Pick>)> {
+    let mut blended = BTreeMap::<[u32; 2], usize>::new();
+    let edges = made
+        .iter()
+        .map(|face| {
+            let neighbors = solid.neighbors.get(face)?;
+            let mut pairs = taken
+                .keys()
+                .filter(|pair| pair.iter().all(|side| neighbors.contains_key(side)));
+            let pair = *pairs.next()?;
+            pairs.next().is_none().then_some(())?;
+            let [first, second] = pair.map(|side| match solid.surfaces.get(&side)? {
+                Surface::Plane(plane) => Some((side, *plane, neighbors.get(&side)?.as_slice())),
+                _ => None,
+            });
+            *blended.entry(pair).or_default() += 1;
+            between(solid.surfaces.get(face)?, first?, second?, treatment)
+        })
+        .collect::<Option<Vec<_>>>()?;
+    let mut picks = Vec::new();
+    for (&faces, shared) in taken {
+        let [first, second] = faces;
+        let joined = solid
+            .neighbors
+            .get(&first)
+            .is_some_and(|beside| beside.contains_key(&second));
+        if joined || blended.get(&faces) != Some(&shared.len()) {
+            return None;
+        }
+        if let [_] = shared.as_slice() {
+            picks.push(Pick {
+                faces,
+                ends: BTreeSet::new(),
+            });
+            continue;
+        }
+        for (index, ends) in shared.iter().enumerate() {
+            if ends.len() != 2 || shared.iter().skip(index + 1).any(|other| other == ends) {
+                return None;
+            }
+            picks.push(Pick {
+                faces,
+                ends: ends.clone(),
+            });
+        }
+    }
+    (!picks.is_empty()).then_some((edges, picks))
 }
 
 /// Whether a support face is one the blend can name: the stored geometry list
@@ -419,6 +565,28 @@ fn caps(solid: &Solid, made: &[u32], direction: [f64; 3]) -> Option<[u32; 2]> {
     })
 }
 
+/// The end of a sweep that its only cap `face` is, by the distance of the cap
+/// from the profile plane through `origin`. A boss or a cut leaves one cap where
+/// the other end lies on the body or outside it.
+fn lone_cap(
+    solid: &Solid,
+    face: u32,
+    origin: [f64; 3],
+    direction: [f64; 3],
+    depth: f64,
+) -> Option<GenerationRole> {
+    let Surface::Plane(plane) = solid.surfaces.get(&face)? else {
+        return None;
+    };
+    parallel(plane.normal, direction).then_some(())?;
+    let distance = dot(sub(plane.origin, origin), direction);
+    match (distance.abs() <= LINEAR, (distance - depth).abs() <= LINEAR) {
+        (true, false) => Some(GenerationRole::Start),
+        (false, true) => Some(GenerationRole::End),
+        _ => None,
+    }
+}
+
 /// Whether every listed face is beside a face the blend made. A blend lists
 /// its support faces and the faces at the ends of its edges, so another listed
 /// face shows that a face of the blend is gone and the edges are not all here.
@@ -437,6 +605,15 @@ impl SizedChamfer {
             (_, true) => " and the face of the first of its two stored sizes",
             (ChamferSize::Distances { .. }, false) => " and its two setbacks, the smaller first,",
             _ => " and its setbacks",
+        }
+    }
+
+    /// What the note on a stored edge says of the size.
+    fn stored_edge_note(&self) -> &'static str {
+        if self.stored {
+            "The face of the first of the two stored chamfer sizes is"
+        } else {
+            "The chamfer setbacks are"
         }
     }
 
@@ -665,13 +842,31 @@ impl Sweep<'_> {
         else {
             return None;
         };
-        let normal = unit_length(self.stated.profile_frame(producer)?.z_axis);
+        let frame = self.stated.profile_frame(producer)?;
+        let normal = unit_length(frame.z_axis);
         let direction = scale(normal, if reversed { -1.0 } else { 1.0 });
         let sides = self
             .made(number)
             .into_iter()
             .filter(|&other| self.source(number, other).is_none())
             .collect::<Vec<_>>();
+        if sides == [face] {
+            let Some(Span::Between { start, end }) = &extrude.span else {
+                return None;
+            };
+            let (Limit::AtOrigin, Limit::Amount(Dimension::Literal(depth))) = (&**start, &**end)
+            else {
+                return None;
+            };
+            let origin = frame.origin.as_raw();
+            return lone_cap(
+                self.solid,
+                face,
+                [origin.x, origin.y, origin.z],
+                direction,
+                depth.get(),
+            );
+        }
         let [start, end] = caps(self.solid, &sides, direction)?;
         if face == start {
             Some(GenerationRole::Start)
@@ -706,6 +901,46 @@ struct Inference {
     picks: Vec<TopoName>,
     size: Option<SizedChamfer>,
     choices: bool,
+    /// The feature stores the edges.
+    stored: bool,
+}
+
+/// The names of `edges` as picks of the feature `blend`. `None` where a face
+/// has no name or its producer does not come before the blend.
+fn stored_picks(
+    edges: &[Pick],
+    blend: &FeatureId,
+    sweep: &Sweep<'_>,
+    names: &Names,
+) -> Option<Vec<TopoName>> {
+    let named = |face: u32| {
+        let producer = names.producer(NameKind::Face, face)?;
+        names
+            .precedes(&producer, blend)
+            .then(|| sweep.name(&producer, face))
+            .flatten()
+    };
+    edges
+        .iter()
+        .map(|edge| {
+            let faces = edge
+                .faces
+                .into_iter()
+                .map(named)
+                .collect::<Option<BTreeSet<_>>>()?;
+            let ends = edge
+                .ends
+                .iter()
+                .copied()
+                .map(named)
+                .collect::<Option<BTreeSet<_>>>()?;
+            (faces.len() == 2 && ends.len() == edge.ends.len()).then_some(TopoName::Bounded {
+                faces,
+                ends,
+                index: None,
+            })
+        })
+        .collect()
 }
 
 fn inference(
@@ -730,6 +965,34 @@ fn inference(
         .filter(|row| row.feature_id == blend)
         .map(|row| row.id)
         .collect::<Vec<_>>();
+    let pair = match &record.operation {
+        Operation::Chamfer(chamfer) => chamfer.pair,
+        _ => None,
+    };
+    let sized = |edges: &[Replaced]| match treatment {
+        Treatment::Chamfer { distance: None } => chamfer_size(edges, pair).map(Some),
+        _ => Some(None),
+    };
+    let changes = scan
+        .features
+        .face_contours
+        .iter()
+        .filter(|change| change.feature_id == blend)
+        .collect::<Vec<_>>();
+    let stored = taken(&changes)
+        .and_then(|taken| stored_edges(solid, &made, treatment, &taken))
+        .and_then(|(edges, picks)| {
+            Some(Inference {
+                feature: record.id.clone(),
+                picks: stored_picks(&picks, &record.id, sweep, names)?,
+                size: sized(&edges)?,
+                choices: record.choices,
+                stored: true,
+            })
+        });
+    if stored.is_some() {
+        return stored;
+    }
     let edges = replaced_edges(solid, &made, treatment)?;
     let listed = agreed_feature_geometry_ids(
         &scan.features.affected_ids,
@@ -742,10 +1005,6 @@ fn inference(
     let precedes = |number: u32| {
         FeatureId::mint(format!("{}{number}", super::names::FEATURE))
             .is_ok_and(|other| names.precedes(&other, &record.id))
-    };
-    let pair = match &record.operation {
-        Operation::Chamfer(chamfer) => chamfer.pair,
-        _ => None,
     };
     let mut picks = Vec::new();
     for edge in &edges {
@@ -773,15 +1032,12 @@ fn inference(
             index: None,
         });
     }
-    let size = match treatment {
-        Treatment::Chamfer { distance: None } => Some(chamfer_size(&edges, pair)?),
-        _ => None,
-    };
     Some(Inference {
         feature: record.id.clone(),
         picks,
-        size,
+        size: sized(&edges)?,
         choices: record.choices,
+        stored: false,
     })
 }
 
@@ -797,7 +1053,8 @@ fn selection<O: MemberOrder>(names: Vec<TopoName>) -> Option<Selection<O>> {
 }
 
 /// Replaces the edge selection of each round and chamfer whose replaced edges
-/// the finished body settles, and notes each as inferred.
+/// its contour changes state or the finished body settles, and notes what is
+/// inferred.
 pub(super) fn apply(
     scan: &ContainerScan,
     ir: &mut CadIr,
@@ -842,10 +1099,24 @@ pub(super) fn apply(
         else {
             continue;
         };
-        let (size, first) = inference
-            .size
-            .as_ref()
-            .map_or(("", String::new()), |sized| (sized.note(), sized.sides()));
+        let note = match (&inference.size, inference.stored) {
+            (None, true) => None,
+            (Some(size), true) => Some(format!(
+                "{} read from the finished body: {}{}",
+                size.stored_edge_note(),
+                feature.id,
+                size.sides()
+            )),
+            (size, false) => {
+                let (note, sides) = size
+                    .as_ref()
+                    .map_or(("", String::new()), |size| (size.note(), size.sides()));
+                Some(format!(
+                    "Each blended edge{note} is inferred from the faces beside the blend face in the finished body; no stored list names the picked edge: {}{sides}",
+                    feature.id
+                ))
+            }
+        };
         let sized = inference.size.is_some();
         match &mut feature.definition.operation {
             FeatureOperation::Fillet(fillet) => {
@@ -872,11 +1143,8 @@ pub(super) fn apply(
         if sized {
             feature.unstated = inference.choices.then_some(Unstated::Members);
         }
-        losses.push(
-            crate::loss::CreoLossCode::FeatureBlendEdgeInferred.note(format!(
-                "Each blended edge{size} is inferred from the faces beside the blend face in the finished body; no stored list names the picked edge: {}{first}",
-                feature.id
-            )),
+        losses.extend(
+            note.map(|note| crate::loss::CreoLossCode::FeatureBlendEdgeInferred.note(note)),
         );
     }
 }

@@ -2388,11 +2388,19 @@ the assembly sections outside `NeuAsmSld.members`.
 
 ### DE-53. Edges that a round or chamfer replaces
 
-**Question.** Which stored field names the edges that a class-913 round or a class-914 chamfer replaces, given that the `edgs_affected` roster can omit them?
+**Question.** Which edges does a class-913 round or a class-914 chamfer replace where its `contours` array does not read or does not agree with the finished body?
 
-**Known.** `creo_prt.md` §6 reads an agreed `edgs_affected` roster as the edge selection of the feature. The roster lists edges of the faces named in `geoms_affected`. The generated blend face and its `crv_array` rows state the faces that the blend meets. The edge that joins two of those faces in the feature's input body is the edge that the blend replaces, and a feature-local topology row can state that edge although the roster does not list its identifier. A round blend's tangent edges can carry type byte `8`; a chamfer face has no such marker. Where the finished body admits one pair of support faces for each blend face, `creo_prt.md` §6 infers the edge from them and marks it as inferred; otherwise the decoder keeps the roster as the selection. Neither reading is a stored field. The decoder reports the inferred one with `creo/feature.blend-edge-inferred`.
+**Known.** `creo_prt.md` §6 reads the taken edges from the `contours` array of the row and accepts them where each blend face of the finished body fits one of them. The check needs plane support faces, one stated radius and every blend face in the body. A blend that fails it keeps the edge inferred from the body, or the `edgs_affected` roster, which can omit the replaced edge. The first row of a stream that holds the array carries it with labels; the decoder takes the classes from it and does not read its contours. A blend that follows a row of another class with a `contours` array has no known inherited edge count until a contour states one.
 
-**Need.** Save a box with one vertical edge rounded. Replace that single pick with the opposite vertical edge, keeping the radius, feature identity, dimensions and all other settings fixed. Save both states. Repeat for a single-edge chamfer: replace its top-edge pick with the parallel bottom edge, keeping its distance and mode fixed. Compare `edgs_affected`, `geoms_affected`, `contours`, generated-entity arrays, parent arrays and loop-restoration fields against the input edge identifiers and the blend support faces. A radius or distance edit tests size dependence. Adding a second edge tests membership but does not isolate a replacement pick. Suppress the treatment and save its input state to establish the selected input edge and its incident face pair. A field must identify the replaced edge in both single-pick states before it can define the selection.
+**Need.** Save a cylinder boss on a block with its base edge rounded, and a block with one variable-radius edge. For each, replace the single pick with another edge of the same kind and save again, with all other settings fixed. Compare the taken edges with the picks. One part whose first feature with a `contours` array is a round tests the labelled row.
+
+### DE-61. Anchor of positional affected arrays
+
+**Question.** Which bytes identify the `geoms_affected` and `edgs_affected` pair in a positional class-913 or class-914 row?
+
+**Known.** `creo_prt.md` §6 reads the pair after `f1 f7 42 <variant> 80 01 e3`. The rounds of `corpus/nist-pmi/creo/nist_ctc_01_asme1_rd_cr10030.prt.5` store the same arrays after `f1 f7 3f c8 80 01 e3`, and features 2282 and 2456 store `80 41` in place of `80 01`. The class reference can thus differ between files. The chamfer 2456 omits extents that only the class-913 row before it states, although §6 scopes the extents to one schema class. The decoder reads no affected arrays from these rows.
+
+**Need.** One block with a round and then a chamfer, and the same block with one more feature before them. Save both. The labelled row of each stream gives the class of `geoms_affected`. Compare it with the reference in the anchor of the later rows, and compare the extents that the chamfer omits with those of the round.
 
 ### DE-55. Placement of a positional section without a section placement record
 
@@ -2452,3 +2460,11 @@ A box does not state that its axis is a model axis. The decoder takes a model ax
 
 For each body above, the smallest save is one feature on a block, saved twice with a translation along all three axes that leaves no coordinate at zero:
 a radial envelope and a referenced planar envelope, a half-round boss pointing along Z and then along negative Z; a symmetric revolution, a revolved boss with its profile symmetric about the axis; a radial sample and an axial and radial body, a round hole of length different from its radius, once along X and once along Y; a held center, a round hole along X whose center has equal Y and Z. For the chord, add a half-round edge turned 45 degrees about its own axis.
+
+### DE-4069. Section location frames with a field that is not null
+
+**Question.** How does an unlabelled section-location record store a `rigid_data`, `p_dg_data`, `p_cosm_data` or `draft_setup_ptr` field that is not null?
+
+**Known.** `creo_prt.md` states the frame of a `07 NONAME 00` placement that four `e1` close, one for each null field. The five such records of `corpus/nist-pmi/creo/nist_ctc_01_asme1_rd_cr10030.prt.5` have all four fields null. A record with any other byte at one of these positions states no frame.
+
+**Need.** One extrusion with an internal sketch, saved, and saved again after one draft setup is defined in the sketch and nothing else changes. Compare the bytes after the section-location frame.

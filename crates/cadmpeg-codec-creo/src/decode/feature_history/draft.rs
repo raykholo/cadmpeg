@@ -23,7 +23,7 @@ use super::super::sweep::extent::{
 };
 use super::super::sweep::planes::{
     feature_outline_planes, feature_plane_equations, generated_arc_cylinder_extent,
-    generated_cap_plane_extent, start_cap_lies_on_section,
+    generated_cap_plane_extent, section_cap_extent, start_cap_lies_on_section,
 };
 use super::super::uniqueness::{
     exactly_one, unique_feature_datum_plane, unique_feature_definition_for_transform,
@@ -208,8 +208,11 @@ pub(super) fn linear_extrusion_extent_and_direction(
     };
     let section = definition.and_then(|definition| definition.section_3d.as_ref());
     if let (Some(Some(transform)), Some(definition)) = (unique_transform, definition) {
-        let mut extent =
-            generated_arc_cylinder_extent(scan, ir, source_carriers, definition, transform);
+        let mut extent = section_cap_extent(scan, ir, source_carriers, feature_id, transform)?;
+        if extent.is_none() {
+            extent =
+                generated_arc_cylinder_extent(scan, ir, source_carriers, definition, transform);
+        }
         if extent.is_none() {
             extent =
                 feature_plane_equations(scan, ir, source_carriers, feature_id).and_then(|planes| {

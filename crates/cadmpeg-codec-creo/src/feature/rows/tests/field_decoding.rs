@@ -76,7 +76,7 @@ fn named_datum_row() -> FeatureRow {
 fn named_datum_row_decodes_one_geometry_table() {
     let row = named_datum_row();
     assert_eq!(
-        super::super::geometry_tables(std::slice::from_ref(&row))
+        super::super::geometry_tables(std::slice::from_ref(&row), &[])
             .expect("named datum table decodes")
             .len(),
         1
@@ -92,7 +92,7 @@ fn datum_ids_of(entries: &[u8]) -> Option<Vec<u32>> {
     .concat()
     .try_into()
     .expect("datum row");
-    let tables = super::super::geometry_tables(std::slice::from_ref(&row))
+    let tables = super::super::geometry_tables(std::slice::from_ref(&row), &[])
         .expect("labelled datum table decodes");
     tables[0].kind.datum_ids().map(<[u32]>::to_vec)
 }
