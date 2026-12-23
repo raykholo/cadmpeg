@@ -1423,7 +1423,7 @@ fn project_assembly_joint(
         Some(crate::records::feature::assembly::DesignAssemblyAlignmentForm::Qualified(
             operands,
         )) => {
-            let projected = project_qualified_operands(
+            let mut projected = project_qualified_operands(
                 operands.each_ref().map(|operand| &operand.qualifier),
                 operands.each_ref().map(null_construction_operand),
                 stream,
@@ -1437,6 +1437,13 @@ fn project_assembly_joint(
                     "assembly joint operand names no projected occurrence or origin".into(),
                 )
             })?;
+            if scope.kind() == crate::records::feature::scope::DesignFeatureKind::Assemble {
+                for (projected, operand) in projected.iter_mut().zip(operands.iter()) {
+                    if let Some(origin) = root_path_joint_origin(operand, stream, scopes) {
+                        *projected = origin;
+                    }
+                }
+            }
             (
                 operands.each_ref().map(|operand| operand.frame.clone()),
                 projected,
@@ -1841,6 +1848,20 @@ fn project_qualified_operands(
     ])
 }
 
+/// The `JointOrigin` that the connector reference of `operand` names, where
+/// the operand's path names the document root.
+fn root_path_joint_origin(
+    operand: &crate::records::feature::assembly::DesignQualifiedAssemblyOperand,
+    stream: &str,
+    scopes: &[DesignParameterScope],
+) -> Option<Operand> {
+    operand
+        .qualifier
+        .occurrence_path()
+        .filter(|path| path.is_root())?;
+    project_joint_origin_operand(operand.frame.reference_record_index, stream, scopes)
+}
+
 /// The current-document-root operand named by a `JointOrigin` scope whose
 /// solved frame projects.
 fn project_joint_origin_operand(
@@ -1888,6 +1909,7 @@ mod tests {
 
     mod lane_kinds;
     mod placement_owner_run;
+    mod root_path_joint_origin;
 
     /// A linear limit owner stores centimetres and an angular one radians
     /// (f3d.md, the 421-byte `As-built` generation map).
