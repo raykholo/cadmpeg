@@ -291,3 +291,17 @@ fn absent_edge_without_captured_state_is_classified() {
         "no captured state"
     );
 }
+
+#[test]
+fn a_query_without_a_deterministic_id_names_its_parameter_and_suppression() {
+    let state = topology::State::testing(Vec::new());
+    let feature = json!({"suppressed":true,"parameters":[{"parameterId":"entities",
+        "queries":[{"queryString":"query=unevaluated;","deterministicIds":[]}]}]});
+    let Err(refusal) = state.selection(&feature, "entities", topology::OperandKind::Edge) else {
+        panic!("no id names an edge");
+    };
+    assert!(refusal
+        .reason
+        .contains("a query of entities states no deterministic id"));
+    assert!(refusal.reason.ends_with("the feature is suppressed"));
+}

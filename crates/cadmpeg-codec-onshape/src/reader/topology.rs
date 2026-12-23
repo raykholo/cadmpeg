@@ -1490,9 +1490,14 @@ impl State {
         for query in queries(feature, key)? {
             let ids = rows(query, "deterministicIds").map_err(refuse)?;
             if ids.is_empty() {
-                return Err(refuse(
-                    "query strings without deterministic ids are not supported yet".into(),
-                ));
+                let suppressed = if matches!(super::suppression(feature), Ok(true)) {
+                    "; the feature is suppressed"
+                } else {
+                    ""
+                };
+                return Err(refuse(format!(
+                    "a query of {key} states no deterministic id, and its query string is not evaluated against the input {kind}{suppressed}"
+                )));
             }
             for entry in ids {
                 let native = entry
