@@ -10,6 +10,7 @@ mod ellipse_radius;
 mod ellipse_relations;
 mod linear;
 mod offset;
+mod offset_anchor;
 mod offset_binding;
 mod offset_group_frame;
 mod owner_scoped;
