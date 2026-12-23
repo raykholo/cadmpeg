@@ -1917,7 +1917,6 @@ impl State {
         self.edges.get(id).map(edge_carrier)
     }
 
-    /// The stored orientation of the face: `false` reverses its surface normal.
     /// The stored edges of the loops of `face_id`, each once.
     pub(in crate::reader) fn face_edges(&self, face_id: &str) -> Mapping<Vec<Value>> {
         let face = self
@@ -1942,6 +1941,7 @@ impl State {
         Ok(edges)
     }
 
+    /// The stored orientation of the face: `false` reverses its surface normal.
     pub(crate) fn face_sense(&self, face_id: &str) -> Option<bool> {
         self.faces.get(face_id)?.get("orientation")?.as_bool()
     }
