@@ -221,9 +221,10 @@ fn face_picks_of(bytes: &[u8]) -> (Vec<cadmpeg_ir::design::selection::Picked>, b
 #[test]
 fn each_geometry_record_of_a_face_proxy_is_one_pick() {
     // Two faces on one cylinder stay two picks.
-    let mut bytes = analytic(23);
-    bytes.extend(analytic(23));
-    let (picks, read) = face_picks_of(&bytes);
+    let mut records = analytic(23);
+    records.extend(analytic(23));
+    let proxy = |count, records: &[u8]| crate::test_support::topology_proxy(10, 1, count, records);
+    let (picks, read) = face_picks_of(&proxy(2, &records));
     assert_eq!(picks.len(), 2);
     assert!(read);
     assert!(picks
@@ -233,8 +234,8 @@ fn each_geometry_record_of_a_face_proxy_is_one_pick() {
     // A face without a decoded carrier is a pick without geometry.
     let mut other = analytic(24);
     other[..6].copy_from_slice(&super::OTHER_FACE_CLASS);
-    bytes.extend(other);
-    let (picks, read) = face_picks_of(&bytes);
+    records.extend(other);
+    let (picks, read) = face_picks_of(&proxy(3, &records));
     assert_eq!(picks.len(), 3);
     assert!(!read);
     assert_eq!(
