@@ -845,6 +845,8 @@ pub(crate) enum Slot {
     KeyPoint([f64; 3]),
     /// An external reference with an optional stored vertex point.
     ExternalKeyPoint(Option<[f64; 3]>),
+    /// As `ExternalKeyPoint` with a point, then the three names of [`LINK_NAMES`].
+    LinkedKeyPoint([f64; 3]),
     /// The slot holds `0`.
     Empty,
     /// A `Double Value Object` with this value.
@@ -874,6 +876,10 @@ pub(crate) enum Slot {
     },
 }
 
+/// The names of the external vertex of [`Slot::LinkedKeyPoint`] (§6.2): the
+/// source document, its occurrence and the occurrence of the part itself.
+pub(crate) const LINK_NAMES: [&str; 3] = ["C:\\source\\plate.par", "plate.par:1", "bracket.par:2"];
+
 /// The four parameter slots of a feature (§6.1).
 #[derive(Clone, Copy)]
 pub(crate) struct Slots {
@@ -901,7 +907,7 @@ fn dim_body(p: usize, target: u32, repeat: u32, value: f64) -> Vec<u8> {
 
 fn slot_object(id: u32, slot: Slot) -> Option<Object> {
     let (form, body) = match slot {
-        Slot::KeyPoint(_) | Slot::ExternalKeyPoint(_) => {
+        Slot::KeyPoint(_) | Slot::ExternalKeyPoint(_) | Slot::LinkedKeyPoint(_) => {
             let mut body = vec![0_u8; 360 - 8];
             put_words(&mut body, 200, &[id + 1000]);
             (17, body)
@@ -1152,9 +1158,14 @@ fn extent_document_in_form(
             let at = end + after;
             body[at..at + 4].copy_from_slice(&id.to_le_bytes());
             extra.push(object);
-            if matches!(slot, Slot::KeyPoint(_) | Slot::ExternalKeyPoint(_)) {
+            if matches!(
+                slot,
+                Slot::KeyPoint(_) | Slot::ExternalKeyPoint(_) | Slot::LinkedKeyPoint(_)
+            ) {
                 let point = match slot {
-                    Slot::KeyPoint(point) | Slot::ExternalKeyPoint(Some(point)) => Some(point),
+                    Slot::KeyPoint(point)
+                    | Slot::ExternalKeyPoint(Some(point))
+                    | Slot::LinkedKeyPoint(point) => Some(point),
                     _ => None,
                 };
                 let mut proxy = vec![0_u8; 16];
@@ -1166,9 +1177,18 @@ fn extent_document_in_form(
                         proxy.extend_from_slice(&value.to_le_bytes());
                     }
                 }
+                if matches!(slot, Slot::LinkedKeyPoint(_)) {
+                    proxy.extend_from_slice(&[0; 8]);
+                    for name in LINK_NAMES {
+                        proxy.extend_from_slice(&[0; 4]);
+                        let units = u32::try_from(name.encode_utf16().count()).unwrap();
+                        proxy.extend_from_slice(&units.to_le_bytes());
+                        proxy.extend(name.encode_utf16().flat_map(u16::to_le_bytes));
+                    }
+                }
                 extra.push(Object {
                     id: id + 1000,
-                    form: if matches!(slot, Slot::ExternalKeyPoint(_)) {
+                    form: if matches!(slot, Slot::ExternalKeyPoint(_) | Slot::LinkedKeyPoint(_)) {
                         19
                     } else {
                         18
@@ -1494,6 +1514,7 @@ pub(crate) mod pattern_profile;
 pub(crate) mod sweep;
 
 pub(crate) mod loft;
+pub(crate) mod lofted_flange;
 
 mod container;
 use container::name;

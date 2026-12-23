@@ -375,6 +375,7 @@ byte. The function names are:
 | `JMMultiSweepProtrusionFunction` | swept protrusion |
 | `JMHelixProtrusionFunction` | helical protrusion |
 | `JMLoftedProtrusionFunction` | lofted protrusion |
+| `JMLoftedFlangeAssocFunc` | sheet-metal lofted flange (§15.8) |
 | `JMHoleFunction` | hole |
 | `JMRoundFunction` | round |
 | `JMChamferFunction` | chamfer |
@@ -748,6 +749,42 @@ Extent kind `72` ends at a key point. Its slot at name-end + 184 names a
 The limiting object can also have class `CLSID_JExtRefObject` with the
 vertex geometry class of §7.6. The same point record applies. A link without
 that geometry record does not state a point.
+
+A `CLSID_JExtRefObject` object is a link to an object of another document. The
+`u32` at object offset 16 names a `CLSID_JReverseSite` object, which stores the
+path of the assembly in which the link was made. The point of the vertex record
+is in the frame of the part that holds the link, not in the frame of the source
+document. The geometry record has this form:
+
+| Offset | Field |
+| ---: | --- |
+| 0 | three `f64` point components in metres |
+| 24 | 8 bytes |
+
+Three text entries follow the record and end at the object end. An entry is:
+
+| Offset | Field |
+| ---: | --- |
+| 0 | `u32` |
+| 4 | `u32` count of UTF-16LE code units |
+| 8 | the code units, without a zero unit |
+
+The first text is the path of the source document. The second is the occurrence
+name of the source document in the assembly, and the third is the occurrence
+name of the part that holds the link. An occurrence name is a file name, a
+colon and a number. The object does not state which vertex of the source
+document it names in a form that the decoder reads.
+
+The decoder states the stored point as the limit and charges
+`feature.external-vertex-assumed`: the stored point is assumed to be the
+position of the vertex, and an edit of the source document does not move the
+limit. The three texts are the native options `key-point-source-document`,
+`key-point-source-occurrence` and `key-point-own-occurrence`. Texts that do not
+fit the object give no option, and the loss says so.
+
+The finite depth of a key-point extent is the distance from the profile plane
+to the point, also where the side value is `3`. The direction runs from the
+profile plane to the point.
 
 The topology proxy has the vertex geometry class of §7.6. Its geometry
 record stores the model point in metres. The key-point object does not
@@ -2966,3 +3003,54 @@ as native options. Each one that does not read adds
 `sheet-metal.corner-field-unread`.
 
 Lengths are metres.
+
+### 15.8 Lofted flange
+
+A `CLSID_JMPart` feature with function `JMLoftedFlangeAssocFunc` is a sheet
+between two open profiles. It stores these fields after the end of its
+function name:
+
+| Bytes after the name | Field |
+| ---: | --- |
+| 60 | `u32` `0x80000010` |
+| 64 | `u32` section count `2` |
+| 68 | `u32` `0x80000000` |
+| 72 | the `CLSID_JProfile` first section (§5.3) |
+| 92 | the `CLSID_JProfile` second section |
+| 124 | the vertex map object |
+| 152 | `Double Value Object` material thickness, a document variable |
+| 180 | `Double Value Object` side code of the thickness |
+| 208 | `Double Value Object` inside bend radius |
+| 236 | `Double Value Object` neutral factor |
+| 264 | `Double Value Object` option code |
+
+The section list has the form of the section list of a lofted protrusion
+(§5.3). The sheet starts on the plane of the first section and ends on the
+plane of the second section. The sections are sharp where two lines meet. The
+sheet has a bend there, and the inside radius of the bend is the value at
+offset 208. The thickness lies on one side of both sections. Side code `2` is
+the right side of a section in its stored direction, with the profile normal
+towards the viewer. Side code `1` is read as the left side, as in §6.2.
+
+The values at offsets 208, 236 and 264 follow document values of the same kind
+through the relation objects of §15.3. The option code `57` is stored; its
+meaning is open (DR-4065D).
+
+The decoder states a loft through the two section sketches. The body of the
+loft is a thin wall with the thickness on the stated side, and the corners of
+the wall are round with the inside radius. It charges
+`sheet-metal.lofted-flange-assumed` for this reading. Left and right name one
+side of the sheet only where each section is an open chain of lines stored head
+to tail, the first line has the lowest object key, and both sections have the
+same normal sense and the same direction. With that key order the walk of §6.2
+has the stored direction. For other sections the side code and the radius stay
+the native options `thickness_side` and `inside_bend_radius`, with
+`sheet-metal.lofted-flange-not-transferred`, and the feature is incomplete. A
+loft has no field for the neutral factor and the option code. They are the
+native options `neutral_factor` and `option_code`, with the same code. The
+decoder does not read the vertex map; a nonzero identifier at offset 124 adds
+the same code, and the loft states no correspondence of its sections. A field
+that does not read adds `sheet-metal.lofted-flange-unread` and marks the
+feature incomplete. A feature without two readable sections or without a
+positive thickness stays an unresolved loft with
+`sheet-metal.lofted-flange-unread`.

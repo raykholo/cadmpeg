@@ -107,6 +107,7 @@ fn creates_body(entry: &Listed) -> bool {
                 | "JMLoftedProtrusionFunction"
                 | "JMBaseTabFunction"
                 | "JMBaseContourFlangeFunction"
+                | "JMLoftedFlangeAssocFunc"
         ))
 }
 
@@ -178,6 +179,10 @@ mod tests {
         let mut joins = listed.clone();
         joins[2].kind = joins[1].kind.clone();
         assert_eq!(super::proofs(&joins), [false, true, false, true]);
+        let mut flange = cuts.clone();
+        flange[0].kind =
+            crate::features::Kind::Function(Some("JMLoftedFlangeAssocFunc".to_owned()));
+        assert_eq!(super::proofs(&flange), [false, true, true, true]);
         let mut cut_between = listed.clone();
         cut_between.swap(1, 2);
         assert_eq!(super::proofs(&cut_between), [false, true, true, true]);

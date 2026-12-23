@@ -51,7 +51,9 @@ reference from that proxy to the upstream vertex under parameter edits
 and feature suppression, and the role of the plane reference.
 The limiting-object slot can name `CLSID_JExtRefObject` instead of a
 topology proxy. That object can carry the same vertex record, which gives the
-point limit. Its target and reference scope are unresolved. Without the record,
+point limit, and the names of its source document and occurrences (§6.2). The
+decoder charges `feature.external-vertex-assumed`. The vertex of the source
+document that the object selects is unresolved. Without the record,
 the decoder keeps `feature.extent-unread`. Save a key-point extent to a local
 vertex and a separate copy to an external vertex. Change the referenced vertex,
 then suppress its owner. Compare the external-reference objects and the rebuilt
@@ -449,9 +451,9 @@ fields. Use separate views with repeated geometry to compare ownership routes.
 
 **Question.** Which stored fields carry the unread sheet-metal rule parameters, bend methods, relief controls, and secondary flange/hem/contour-flange/corner operands?
 
-**Known.** `crates/cadmpeg-codec-solidedge/src/loss.rs` defines ten `sheet-metal.*` loss codes covering undecoded or unstated fields in sheet-metal documents: `rule-unread`, `bend-method-unread`, `bend-operand-unread`, `bend-value-unstated`, `relief-unstated`, `base-tab-unread`, `flange-field-unread`, `hem-field-unread`, `contour-flange-unread`, and `corner-field-unread`.
+**Known.** `crates/cadmpeg-codec-solidedge/src/loss.rs` defines thirteen `sheet-metal.*` loss codes covering undecoded or unstated fields in sheet-metal documents: `rule-unread`, `bend-method-unread`, `bend-operand-unread`, `bend-value-unstated`, `relief-unstated`, `base-tab-unread`, `flange-field-unread`, `hem-field-unread`, `contour-flange-unread`, `corner-field-unread`, `lofted-flange-assumed`, `lofted-flange-not-transferred`, and `lofted-flange-unread`. The option code `57` of a lofted flange (§15.8) has no known meaning, and side code `1` is read as the left side by analogy with §6.2.
 
-**Need.** Save a baseline sheet-metal part with one base tab, flange, hem, contour flange, and corner treatment, then save one variant per changed rule or feature option (bend method, bend allowance/deduction, relief type, flange width/offset, hem style, corner break). Compare the changed slots in the sheet-metal rule and function objects.
+**Need.** Save a baseline sheet-metal part with one base tab, flange, hem, contour flange, and corner treatment, then save one variant per changed rule or feature option (bend method, bend allowance/deduction, relief type, flange width/offset, hem style, corner break). Save a lofted flange with each thickness side and with each option of its bend construction. Compare the changed slots in the sheet-metal rule and function objects.
 
 ### DR-4065E. Unread secondary and tertiary unit settings
 

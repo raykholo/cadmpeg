@@ -7,6 +7,7 @@
 //! does not state, stays unresolved and adds `feature.extent-unread`. Stored
 //! lengths are metres; the design states millimetres.
 
+mod external_vertex;
 mod open_side;
 
 use std::collections::BTreeMap;
@@ -318,12 +319,19 @@ fn key_point_limit(
     }
     let proxy_id = slot(&extent, 0, key_point_extent::VERTEX)?;
     let (proxy, class) = named(cluster, types, proxy_id, "limiting vertex")?;
-    if !matches!(class, "CLSID_JMTopologyProxy" | "CLSID_JExtRefObject") {
+    if !matches!(class, "CLSID_JMTopologyProxy" | external_vertex::CLASS) {
         return Err(format!("the limiting vertex object is of class {class}"));
     }
     let point = crate::proxy::key_point(proxy.bytes)
         .and_then(|p| FinitePoint3::new(Point3::new(p.x, p.y, p.z)))
-        .ok_or("the limiting vertex has no finite point of the vertex class")?;
+        .ok_or_else(|| {
+            let reason = "the limiting vertex has no finite point of the vertex class";
+            if class == external_vertex::CLASS {
+                format!("{reason}; the object is a link to another document without a position")
+            } else {
+                reason.to_owned()
+            }
+        })?;
     let pick = Picked {
         target: PickTarget::Native { within: None },
         context: None,
@@ -1093,6 +1101,12 @@ pub(crate) fn project(
                     losses.push(SolidEdgeLossCode::FeatureKeyPointPickAssumed.note(
                         format!("feature object {:#x}: the key point limit uses the topology proxy identifier as a native vertex pick; its portable persistent topology reference is not resolved", entry.object)
                     ));
+                    let link = external_vertex::read(cluster, types, &object, end, profiles.len());
+                    if let (Some(link), FeatureOperation::Extrude(extrude)) = (link, &mut operation)
+                    {
+                        losses.push(link.loss(entry.object));
+                        extrude.native_options.extend(link.options());
+                    }
                 }
                 if sketches.len() > 1 {
                     losses.push(SolidEdgeLossCode::FeatureProfileCombinationAssumed.note(
