@@ -132,13 +132,10 @@ fn a_fillet_reads_a_repeated_edge_once() {
     validate(result);
 }
 
-#[test]
-fn a_fillet_of_a_face_names_the_edges_around_it() {
-    let bytes = edit(&fixture("plate-fillet"), |path, response| {
-        if path.ends_with("features.json") {
-            response["features"][2]["parameters"][0]["queries"][0]["deterministicIds"] =
-                json!(["side"]);
-        }
+/// The blend feature of the plate fixture as `kind` with a query that names the
+/// face `side`, which has the loops `loops` in the state before the feature.
+fn blend_of_side(kind: &str, loops: &Value) -> Vec<u8> {
+    edit(&blend(kind, &json!(["side"])), |path, response| {
         if path.ends_with("bodydetails/2.json") {
             response["bodies"][0]["faces"] = json!([{
                 "id": "side",
@@ -148,11 +145,16 @@ fn a_fillet_of_a_face_names_the_edges_around_it() {
                     "origin": {"x": 0.0, "y": 0.0, "z": 0.0},
                     "normal": {"x": 1.0, "y": 0.0, "z": 0.0}
                 },
-                "loops": [{"type": "OUTER", "coedges": [{"edgeId": "upright"}]}]
+                "loops": loops.clone()
             }]);
         }
-    });
-    let result = decode(&bytes);
+    })
+}
+
+#[test]
+fn a_fillet_of_a_face_names_the_edges_around_it() {
+    let loops = json!([{"type": "OUTER", "coedges": [{"edgeId": "upright"}]}]);
+    let result = decode(&blend_of_side("fillet", &loops));
     assert!(
         !result.report().losses.iter().any(|loss| {
             loss.code.to_string() == "onshape/history.not-supported"
@@ -166,6 +168,34 @@ fn a_fillet_of_a_face_names_the_edges_around_it() {
     let term = &operation["value"]["sets"][0]["edges"]["picks"]["value"]["terms"][0];
     assert_eq!(term["rule"], json!({"kind":"of","value":{"kind":"edge"}}));
     assert_eq!(term["seeds"][0]["native"]["value"]["value"], "side");
+    validate(result);
+}
+
+#[test]
+fn a_fillet_of_a_face_without_a_boundary_edge_is_refused() {
+    let result = decode(&blend_of_side("fillet", &json!([])));
+    assert_eq!(
+        refusals(&result, "the selected face side states no boundary edge"),
+        1,
+        "{:?}",
+        result.report().losses
+    );
+    validate(result);
+}
+
+#[test]
+fn a_chamfer_does_not_read_a_face_as_its_edges() {
+    let loops = json!([{"type": "OUTER", "coedges": [{"edgeId": "upright"}]}]);
+    let result = decode(&blend_of_side("chamfer", &loops));
+    assert_eq!(
+        refusals(
+            &result,
+            "deterministic edges id side is absent at this feature's rollback index"
+        ),
+        1,
+        "{:?}",
+        result.report().losses
+    );
     validate(result);
 }
 
