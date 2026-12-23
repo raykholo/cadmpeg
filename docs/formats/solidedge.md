@@ -299,13 +299,15 @@ The link word is `0` for a feature-tree item. The link word `1` marks the
 of another section as its input. It is not a feature-tree item. In a
 document with one section, each link word is `0`.
 
-The build order is the synchronous section, then the ordered section. The
+No two sections have the same kind. The build order is the synchronous
+section, then the ordered section. The
 stored order of the sections does not state the build order. The first three
 entries in build order are the three base reference planes, of class
 `ReferencePlaneObject`. The other entries with the link word `0` are the
 feature-tree items in order. The rollback position is the last feature of the
 ordered section, or of the synchronous section when the ordered section
-states `0`.
+states `0`. When that identifier names an entry that is not a feature-tree
+item, the items before that entry in build order are built.
 
 The flat-pattern section holds the features of the flat pattern. The decoder
 does not state them and charges `feature.flat-section-unread`.

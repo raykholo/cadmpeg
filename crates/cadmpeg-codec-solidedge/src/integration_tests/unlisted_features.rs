@@ -372,11 +372,32 @@ fn the_ordered_section_states_the_rollback_position() {
 }
 
 #[test]
-fn an_unknown_section_kind_leaves_the_navigator_unread() {
+fn a_rollback_at_a_section_object_that_is_not_an_item_keeps_its_position() {
+    use cadmpeg_ir::design::container::Rollback;
+    // The ordered section states no last feature, so the synchronous section
+    // states the omitted direct-edit feature. The other ordered section states
+    // its link entry.
+    for last in [0, 13] {
+        let ordered = NavigatorSection { last, ..ORDERED };
+        let result = decode(sectioned(&[ordered, SYNCHRONOUS, FLAT], 0));
+        let (_, rollback) = timeline(&result);
+        assert_eq!(rollback, Some(&Rollback::Before(feature(10))), "{last}");
+        assert!(messages(&result, "feature.rollback-unread").is_empty());
+    }
+}
+
+#[test]
+fn an_unknown_or_repeated_section_kind_leaves_the_navigator_unread() {
     let unknown = NavigatorSection { kind: 3, ..ORDERED };
-    let result = decode(sectioned(&[unknown, SYNCHRONOUS, FLAT], 0));
-    assert!(result.ir().design.features.is_empty());
-    assert_eq!(messages(&result, "feature.storage-unread").len(), 1);
+    let repeated = NavigatorSection { kind: 1, ..FLAT };
+    for sections in [
+        [unknown, SYNCHRONOUS, FLAT],
+        [ORDERED, SYNCHRONOUS, repeated],
+    ] {
+        let result = decode(sectioned(&sections, 0));
+        assert!(result.ir().design.features.is_empty());
+        assert_eq!(messages(&result, "feature.storage-unread").len(), 1);
+    }
 }
 
 #[test]
