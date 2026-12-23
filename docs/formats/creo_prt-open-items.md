@@ -2282,11 +2282,12 @@ rows after it do not transfer.
 
 ### AS-03. Family-table instance rows
 
-**Question.** Which model file and instance does a component row reference
-when `family_name` differs from `name`?
+**Question.** Which model file does a component row reference when
+`family_name` differs from `name`?
 
 **Known.** `creo_prt.md` §9 defines the referenced file when `family_name`
-equals `name`.
+equals `name`, and reads `name` as the instance and `family_name` as the
+generic when they differ.
 
 **Need.** Such a row transfers with an unresolved prototype.
 
@@ -2308,6 +2309,17 @@ use, and what does it reference?
 part.
 
 **Need.** A row with another type transfers with an unresolved prototype.
+
+### AS-06. Save number of a component reference
+
+**Question.** Which record of an assembly stores the save number of a
+referenced model file?
+
+**Known.** `creo_prt.md` §9 reads a save number only from the file ending of a
+stored name. The `members` row has no field for it.
+
+**Need.** Save an assembly twice with one component at two known save numbers
+and compare the sections.
 
 ### AS-4065. Assembly component table outside `NeuAsmSld`
 

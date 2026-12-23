@@ -702,3 +702,274 @@ fn a_table_whose_next_row_would_start_at_the_section_end_gives_up_nothing() {
     );
     assert!(charges(&result).is_empty(), "{:#?}", charges(&result));
 }
+
+/// The messages of the losses that name `component <number>`.
+fn component_notes(result: &EditableDecodeResult, number: u32) -> Vec<String> {
+    result
+        .report()
+        .losses
+        .iter()
+        .filter(|loss| loss.message.contains(&format!("component {number} (")))
+        .map(|loss| loss.message.clone())
+        .collect()
+}
+
+/// The component table with the names of the second row replaced by `names`,
+/// each with its NUL.
+fn table_with_second_names(names: &[u8]) -> Vec<u8> {
+    let mut table = members_table();
+    replace_bytes(
+        &mut table,
+        b"\x8a\x0f\x02BRACKET\0BRACKET\0",
+        &[b"\x8a\x0f\x02".as_slice(), names].concat(),
+    );
+    table
+}
+
+/// The external document and name of the occurrence `member-<number>`.
+fn reference(
+    result: &EditableDecodeResult,
+    number: u32,
+) -> (Option<String>, Option<String>, Option<String>) {
+    let model = &result.ir().model;
+    let id = format!("creo:model:occurrence#member-{number}");
+    let occurrence = model
+        .occurrences
+        .iter()
+        .find(|occurrence| occurrence.id.as_str() == id)
+        .expect("placed occurrence");
+    let prototype = model
+        .product_definitions
+        .iter()
+        .find(|definition| definition.id == occurrence.prototype)
+        .expect("prototype");
+    let Storage::External(document) = &prototype.storage else {
+        panic!("external prototype: {:?}", prototype.storage);
+    };
+    (
+        occurrence.name.clone(),
+        document
+            .object
+            .as_ref()
+            .map(|name| name.as_str().to_owned()),
+        document
+            .version
+            .as_ref()
+            .map(|version| version.as_str().to_owned()),
+    )
+}
+
+#[test]
+fn a_refused_placement_names_its_component() {
+    let mut table = table_with_second_names(b"PLATE\0PLATE\0");
+    replace_once(&mut table, b"\x18\x10\x18\x2d", b"\x18\x0f\x18\x2d");
+    let notes = component_notes(&decode(build_asm_with(table)), 2575);
+    assert_eq!(notes.len(), 1, "{notes:#?}");
+    assert!(
+        notes[0].contains(
+            "given up: component 2575 (\"PLATE\") stores a frame that is not a proper rigid \
+             placement; the occurrence does not transfer"
+        ),
+        "{}",
+        notes[0]
+    );
+}
+
+#[test]
+fn a_family_instance_names_the_instance_and_its_generic() {
+    let result = decode(build_asm_with(table_with_second_names(b"BOLT_M6\0BOLT\0")));
+    assert_eq!(
+        loss_messages(&result, CreoLossCode::AssemblyMemberReferenceUnresolved),
+        [
+            "component 2575 (instance \"BOLT_M6\", generic \"BOLT\") is an instance of a family \
+             table; its occurrence has an unresolved prototype"
+        ]
+    );
+}
+
+#[test]
+fn a_component_of_another_type_states_the_type() {
+    let mut table = members_table();
+    replace_once(&mut table, b"\x8a\x0f\x02BRACKET", b"\x8a\x0f\x03BRACKET");
+    assert_eq!(
+        loss_messages(
+            &decode(build_asm_with(table)),
+            CreoLossCode::AssemblyMemberReferenceUnresolved
+        ),
+        [
+            "component 2575 (\"BRACKET\") has the unrecognized type 3; its occurrence has an \
+             unresolved prototype"
+        ]
+    );
+}
+
+#[test]
+fn unread_rows_state_the_declared_and_read_counts_and_the_component() {
+    let message = given_up_rows(
+        |table, row| table[row + THA_REF] = 0xe2,
+        &record_undecoded_kind(),
+    );
+    assert!(message.contains(" declares 3 row(s); 1 row(s) read before offset "));
+    assert!(
+        message.contains(
+            "; 2 declared row(s) not read; the row at that offset is component 2575 (\"BRACKET\")"
+        ),
+        "{message}"
+    );
+}
+
+#[test]
+fn an_unread_row_without_a_name_states_that_none_is_stored() {
+    let cases: [(&[u8], &str); 3] = [
+        (b"\0BRACKET\0", "(no name stored)"),
+        (b"A\x07B\0BRACKET\0", "(the stored name does not read)"),
+        (b"BRACKET\0\0", "(\"BRACKET\")"),
+    ];
+    for (names, text) in cases {
+        let result = decode(build_asm_with(table_with_second_names(names)));
+        assert_eq!(result.ir().model.occurrences.len(), 1);
+        let notes = component_notes(&result, 2575);
+        assert_eq!(notes.len(), 1, "{notes:#?}");
+        assert!(
+            notes[0].contains(&format!(
+                "2 declared row(s) not read; the row at that offset is component 2575 {text}"
+            )),
+            "{}",
+            notes[0]
+        );
+    }
+}
+
+#[test]
+fn a_table_with_another_row_count_states_the_difference() {
+    for (declared, difference) in [
+        (0x05, "; 2 declared row(s) not read"),
+        (0x02, "; 1 row(s) more than declared"),
+    ] {
+        let mut table = members_table();
+        table[b"\xe0\x00members\0\xf1\xf8".len()] = declared;
+        let notes = loss_messages(
+            &decode(build_asm_with(table)),
+            CreoLossCode::AssemblyMemberTableIncomplete,
+        );
+        assert_eq!(notes.len(), 1, "{notes:#?}");
+        assert!(
+            notes[0].contains(&format!(
+                " declares {declared} row(s); 3 row(s) read before offset "
+            )),
+            "{}",
+            notes[0]
+        );
+        assert!(notes[0].ends_with(difference), "{}", notes[0]);
+    }
+}
+
+#[test]
+fn a_table_that_does_not_transfer_states_its_declared_rows() {
+    let mut twice = members_table();
+    twice.extend(members_table());
+    for (table, text) in [
+        (twice, ": 6 row(s) declared, 0 row(s) read: "),
+        (
+            unframed_table(),
+            ": the declared row count does not read, 0 row(s) read: ",
+        ),
+    ] {
+        let charges = charges(&decode(build_asm_with(table)));
+        assert_eq!(charges.len(), 1, "{charges:#?}");
+        assert!(charges[0].contains(text), "{}", charges[0]);
+    }
+}
+
+#[test]
+fn a_stated_save_number_is_the_version_of_the_reference() {
+    let plate = Some("PLATE".to_owned());
+    for names in [
+        b"PLATE.PRT.12\0PLATE.PRT.12\0".as_slice(),
+        b"PLATE.prt.12\0PLATE\0",
+        b"PLATE\0PLATE.prt.12\0",
+    ] {
+        let result = decode(build_asm_with(table_with_second_names(names)));
+        assert_eq!(
+            reference(&result, 2575),
+            (plate.clone(), plate.clone(), Some("12".to_owned()))
+        );
+        assert!(loss_messages(&result, CreoLossCode::AssemblyMemberReferenceUnresolved).is_empty());
+        let notes = loss_messages(&result, CreoLossCode::AssemblyMemberSaveNumberInferred);
+        assert_eq!(notes.len(), 1, "{notes:#?}");
+        assert!(
+            notes[0].starts_with(
+                "component 2575 (\"PLATE\"): the file ending of the stored name \"PLATE."
+            ) && notes[0].ends_with(".12\" is read as save number 12"),
+            "{}",
+            notes[0]
+        );
+    }
+}
+
+#[test]
+fn a_reference_without_a_save_number_states_no_version() {
+    let result = decode(build_asm());
+    let bracket = Some("BRACKET".to_owned());
+    assert_eq!(reference(&result, 2575), (bracket.clone(), bracket, None));
+    assert!(loss_messages(&result, CreoLossCode::AssemblyMemberSaveNumberInferred).is_empty());
+    // No positive number, no number in range, no model name, and the file
+    // extension of another type.
+    for name in [
+        "PLATE.PRT",
+        "PLATE.PRT.",
+        "PLATE.PRT.0",
+        "PLATE.PRT.012",
+        "PLATE.PRT.+1",
+        "PLATE.PRT.4294967296",
+        "PLATE.12",
+        ".PRT.12",
+        "PLATE.ASM.12",
+    ] {
+        let names = format!("{name}\0{name}\0");
+        let result = decode(build_asm_with(table_with_second_names(names.as_bytes())));
+        let stored = Some(name.to_owned());
+        assert_eq!(reference(&result, 2575), (stored.clone(), stored, None));
+        assert!(loss_messages(&result, CreoLossCode::AssemblyMemberSaveNumberInferred).is_empty());
+    }
+}
+
+#[test]
+fn names_with_different_save_numbers_stay_as_stored() {
+    let result = decode(build_asm_with(table_with_second_names(
+        b"PLATE.PRT.1\0PLATE.PRT.2\0",
+    )));
+    let stored = Some("PLATE.PRT.1".to_owned());
+    assert_eq!(reference(&result, 2575), (stored.clone(), stored, None));
+}
+
+#[test]
+fn references_to_two_saves_of_a_model_have_two_definitions() {
+    let mut table = table_with_second_names(b"PLATE.PRT.1\0PLATE.PRT.1\0");
+    replace_bytes(
+        &mut table,
+        b"\x8a\x10\x02BRACKET\0BRACKET\0",
+        b"\x8a\x10\x02PLATE.PRT.2\0PLATE.PRT.2\0",
+    );
+    let result = decode(build_asm_with(table));
+    assert_eq!(reference(&result, 2575).2.as_deref(), Some("1"));
+    assert_eq!(reference(&result, 2576).2.as_deref(), Some("2"));
+    assert_eq!(result.ir().model.product_definitions.len(), 4);
+}
+
+#[test]
+fn a_long_component_name_is_cut_in_the_note() {
+    let name = "N".repeat(400);
+    let names = format!("{name}\0G\0");
+    let result = decode(build_asm_with(table_with_second_names(names.as_bytes())));
+    let notes = loss_messages(&result, CreoLossCode::AssemblyMemberReferenceUnresolved);
+    assert_eq!(notes.len(), 1, "{notes:#?}");
+    assert!(
+        notes[0].starts_with(&format!(
+            "component 2575 (instance \"{}\", cut from 400 characters, generic \"G\") ",
+            "N".repeat(128)
+        )),
+        "{}",
+        notes[0]
+    );
+}

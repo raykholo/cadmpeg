@@ -8412,6 +8412,24 @@ The `e1` null reference may be omitted, as saved assemblies do.
 When `family_name` equals `name`, the row references the child model file
 `<name>.asm` for type `01` or `<name>.prt` for type `02`.
 
+When `family_name` differs from `name`, the row places an instance of a family
+table: `name` is the instance name and `family_name` is the name of the
+generic. The occurrence transfers with an unresolved prototype, and
+`assembly.member-reference-unresolved` names the component by its `id`, the
+instance, and the generic. A row whose `type` is not `01` or `02` gives the same
+loss with its type.
+
+The table has no field for the save number of a child model file. A stored
+`name` or `family_name` can state it in a file ending
+`<model>.<extension>.<number>`. The `extension` is `asm` for type `01` or `prt`
+for type `02`, in either case. The `number` is a positive ASCII decimal
+integer without leading zeros that fits in 32 bits. The reader takes `model` as the
+name and `number` as the save number, which is the `version` of the external
+document (CADIR §8.1). `assembly.member-save-number-inferred` states the stored
+name, because the row does not mark the ending as a save number. When the two
+names state different numbers, both names stay as stored. A name without this
+ending stays as stored, and the reference states no `version`.
+
 `e1`, `e2`, and `e3` are the child x, y, and z axes in assembly coordinates.
 They form a right-handed orthonormal frame. `origin` is the child origin in
 assembly coordinates and uses the assembly length unit. The placement maps a
@@ -8423,13 +8441,22 @@ The key of the occurrence that a row places holds the row's `id`. When an
 earlier row stores the same `id`, the key also holds the offset of the row.
 
 A row whose frame is not a proper rigid placement is given up by the id of
-the occurrence that it places. When a row does not match the row grammar, the
+the occurrence that it places. The entry names the component by its `id` and
+stored model name. When a row does not match the row grammar, the
 reader gives up the bytes from that row to the end of the section as a
 `component-rows` part (§10). When a `NeuAsmSld` section holds a `members`
 field whose table the reader does not transfer, the reader gives up the bytes
 from that field to the end of the section as a `component-table` part (§10).
 This covers a field that opens no table array, a section with more than one
 `members` field, and a table in each of two or more `NeuAsmSld` sections.
+
+The entry for a table that stops states `count`, the number of rows read, and
+the number of declared rows not read, or the number of rows over `count`. For
+a row that does not read, the entry also names the component by the `id` and
+`name` that precede the fault. It states when the row stores an empty name or a
+name that does not read. The entry for a table that does not transfer states
+the sum of `count` over the `members` fields of the section, or that a count
+does not read.
 
 ### 9.1 Frame slots
 
