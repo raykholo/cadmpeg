@@ -309,6 +309,7 @@ fn scope_with<'a>(
         records: Box::leak(Box::new(super::Records::new(
             model,
             Box::leak(Box::new(stated())),
+            &[],
         ))),
         incidence,
         linear: 1.0e-6,
@@ -369,6 +370,88 @@ fn one_text_frame_is_a_layout_but_ambiguous_frames_and_driven_content_stay_nativ
         if matches!(form.as_ref(), EntityForm::Native(kind) if kind.as_str() == "f3d:text")));
 }
 
+/// The sketch of a model whose text names the parameter owner record `named`
+/// for its height, with one frame relation, restated beside the parameter
+/// record 43, which the owner record 41 holds.
+fn framed_text_with_height_owner(named: u32) -> (super::Sketches, Vec<LossNote>) {
+    let mut model = model();
+    let SketchGeometry::Text(stored) = &mut model.entities[4].geometry else {
+        panic!("unexpected branch")
+    };
+    let SketchTextLayout::TextexTag {
+        first_reference, ..
+    } = &mut stored.layout
+    else {
+        panic!("unexpected branch")
+    };
+    *first_reference = Some(named);
+    let id = crate::ids::neutral_parameter_id_of(&stored.id, 43);
+    let owners = [crate::test_support::configuration_table::owner(
+        crate::ids::native_stream(&stored.id).unwrap(),
+        41,
+        43,
+    )];
+    let stated = [Parameter {
+        id: id.clone(),
+        ..length("height", 10.0)
+    }];
+    let definitions = BTreeMap::from([(String::new(), crate::tree::file_root_id())]);
+    let parameters = super::super::parameters::project(
+        &stated,
+        &HashMap::new(),
+        &definitions,
+        &BTreeSet::new(),
+        &BTreeSet::from([OWNER]),
+        &mut Vec::new(),
+    );
+    let in_scope = parameters.iter().collect::<Vec<_>>();
+    model.constraints = vec![related(
+        "frame",
+        SketchConstraintDefinition::TextFrame {
+            text: eid("text"),
+            frame: vec![eid("line")],
+        },
+    )];
+    let unordered = BTreeSet::new();
+    let mut scope = scope(&model, &unordered, &in_scope);
+    scope.records = Box::leak(Box::new(super::Records::new(
+        &model,
+        Box::leak(Box::new(stated)),
+        Box::leak(Box::new(owners)),
+    )));
+    let mut features = [unresolved_sketch(OWNER)];
+    let mut out = super::Sketches::default();
+    let mut losses = Vec::new();
+    super::project(&scope, &mut features, &mut out, &mut losses)
+        .expect("the session admits the evaluation");
+    (out, losses)
+}
+
+#[test]
+fn a_text_height_binds_the_parameter_that_the_named_owner_record_holds() {
+    let (out, losses) = framed_text_with_height_owner(41);
+    assert!(out.constraints.is_empty());
+    assert!(!names(
+        &losses,
+        F3dLossCode::DesignSketchEntityNative,
+        &entity("text")
+    ));
+    let stored = crate::test_support::sketch_text::neutral_text_record();
+    let height = Dimension::Parameter(crate::ids::neutral_parameter_id_of(&stored.id, 43));
+    assert!(out.entities.iter().any(|entity| matches!(&entity.definition,
+        EntityDefinition::Defined { form, solved: None }
+        if matches!(form.as_ref(), EntityForm::Text(label) if label.text.height == Some(height.clone())))));
+
+    // 43 is the parameter record itself, which is no owner record.
+    let (out, losses) = framed_text_with_height_owner(43);
+    assert_eq!(out.constraints.len(), 1);
+    assert!(names(
+        &losses,
+        F3dLossCode::DesignSketchEntityNative,
+        &entity("text")
+    ));
+}
+
 #[test]
 fn path_text_keeps_a_non_cap_size_as_a_typed_native_option() {
     let mut model = model();
@@ -418,6 +501,49 @@ fn path_text_keeps_a_non_cap_size_as_a_typed_native_option() {
         F3dLossCode::SketchTextStyleUnprojected,
         entity.id.as_str()
     ));
+}
+
+#[test]
+fn a_coradial_relation_is_a_concentric_and_an_equal_relation() {
+    let mut model = model();
+    model.entities.push(drawn(
+        "other",
+        SketchGeometry::circle(Point2::new(15.0, 10.0), Length::new(5.0).unwrap()),
+    ));
+    model.constraints = vec![related(
+        "coradial",
+        SketchConstraintDefinition::Coradial {
+            first: eid("circle"),
+            second: eid("other"),
+        },
+    )];
+    let (out, losses) = restated(&model, &NO_INCIDENCE);
+    assert!(!names(
+        &losses,
+        F3dLossCode::DesignSketchRelationNative,
+        &constraint("coradial")
+    ));
+    let [concentric, equal] = out.constraints.as_slice() else {
+        panic!("{:#?}", out.constraints)
+    };
+    assert_eq!(concentric.id.as_str(), constraint("coradial"));
+    assert_eq!(
+        concentric.relation,
+        SketchRelation::Concentric {
+            a: Operand::Entity(eid("circle")),
+            b: Operand::Entity(eid("other")),
+        }
+    );
+    assert_ne!(equal.id, concentric.id);
+    assert_eq!(
+        equal.relation,
+        SketchRelation::Equal {
+            members: vec![
+                Operand::Entity(eid("circle")),
+                Operand::Entity(eid("other")),
+            ],
+        }
+    );
 }
 
 #[test]

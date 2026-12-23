@@ -21,6 +21,7 @@
 
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 
+use cadmpeg_core::collections::unique_values;
 use cadmpeg_core::decode::{DecodeContext, ResourceLimit};
 use cadmpeg_core::text::NonBlankString;
 use cadmpeg_core::CodecError;
@@ -60,6 +61,7 @@ use crate::design::parameters::Parameter;
 use crate::design::sketches;
 use crate::loss::F3dLossCode;
 use crate::records::feature::scope::DesignParameterScope;
+use crate::records::parameters::DesignParameterOwner;
 use crate::records::sketch_geometry::{SketchDerivation, SketchPointClosure};
 use crate::records::sketch_placement::DesignSketchPlacement;
 
@@ -422,10 +424,17 @@ pub(super) struct Records<'a> {
     planar: HashMap<&'a SketchId, PlanarRecords<'a>>,
     spatial: HashMap<&'a SpatialSketchId, SpatialRecords<'a>>,
     parameters: HashMap<&'a ParameterId, &'a Parameter>,
+    /// The index of the parameter record that each parameter owner record
+    /// holds, by stream and owner record index.
+    owned: HashMap<(&'a str, u32), Option<u32>>,
 }
 
 impl<'a> Records<'a> {
-    pub(super) fn new(sketches: &'a sketches::Sketches, parameters: &'a [Parameter]) -> Self {
+    pub(super) fn new(
+        sketches: &'a sketches::Sketches,
+        parameters: &'a [Parameter],
+        owners: &'a [DesignParameterOwner],
+    ) -> Self {
         let mut planar = sketches
             .planar
             .iter()
@@ -463,7 +472,21 @@ impl<'a> Records<'a> {
                 .iter()
                 .map(|parameter| (&parameter.id, parameter))
                 .collect(),
+            owned: unique_values(owners.iter().filter_map(|owner| {
+                Some((
+                    (crate::ids::native_stream(owner.id())?, owner.record_index()),
+                    owner.parameter_record_index(),
+                ))
+            })),
         }
+    }
+
+    /// The parameter that the parameter owner record `owner` of the stream of
+    /// the record `record` holds.
+    fn owned_parameter(&self, record: &str, owner: u32) -> Option<ParameterId> {
+        let stream = crate::ids::native_stream(record)?;
+        let index = (*self.owned.get(&(stream, owner))?)?;
+        Some(crate::ids::neutral_parameter_id_of(record, index))
     }
 
     /// The quantity of the value that the record of `parameter` stores.
@@ -924,10 +947,14 @@ fn restate(
         let companion = relations::offset_companion(&constraint.definition, &relation)
             .map(|relation| ("/opposite-offset", relation))
             .or_else(|| {
-                matches!(relation, SketchRelation::Radial { .. })
-                    .then(|| relations::companion(&constraint.definition, &points))
-                    .flatten()
-                    .map(|relation| ("/equal", relation))
+                (matches!(relation, SketchRelation::Radial { .. })
+                    || matches!(
+                        constraint.definition,
+                        sketches::SketchConstraintDefinition::Coradial { .. }
+                    ))
+                .then(|| relations::companion(&constraint.definition, &points))
+                .flatten()
+                .map(|relation| ("/equal", relation))
             });
         out.constraints.push(SketchConstraint {
             id: constraint.id.clone(),
