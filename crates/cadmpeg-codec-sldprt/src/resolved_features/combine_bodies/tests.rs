@@ -143,6 +143,16 @@ fn a_truncated_or_altered_record_is_refused() {
 }
 
 #[test]
+fn a_tail_without_an_identifier_puts_a_zero_word_before_the_closing_word() {
+    let mut bytes = record((107, &[107]), 1, &[106], 1);
+    let closing = bytes.len() - 10;
+    bytes[closing - 8..closing - 4].copy_from_slice(&u32::MAX.to_le_bytes());
+    assert!(read(&bytes).unwrap().is_err());
+    bytes.splice(closing..closing, [0; 4]);
+    assert_eq!(read(&bytes), Some(Ok((107, vec![106], 1))));
+}
+
+#[test]
 fn an_object_without_a_body_reference_lists_nothing() {
     assert_eq!(read(&[0; 400]), None);
 }
@@ -242,11 +252,12 @@ fn a_keywords_operation_leaves_nothing_to_assume() {
 }
 
 #[test]
-fn a_refused_operand_list_is_a_loss() {
+fn a_refused_operand_list_keeps_its_reason() {
     let own = record((107, &[107]), 2, &[106], 1);
     let (roster, codes) = roster(None, &[lane("7", &own)]);
     assert!(roster.bodies.is_empty());
-    assert_eq!(codes, ["feature.combine-bodies-unread"]);
+    assert_eq!(roster.refusals["combine"].len(), 1);
+    assert!(codes.is_empty(), "{codes:?}");
 }
 
 #[test]
@@ -257,7 +268,10 @@ fn lanes_that_disagree_state_no_operands() {
     assert_eq!(same.bodies["combine"].lane, "7");
     let (silent, _) = roster(None, &[lane("7", &own), lane("8", &[0; 400])]);
     assert_eq!(silent.bodies.len(), 1);
-    let (differs, codes) = roster(None, &[lane("7", &own), lane("8", &other)]);
+    let (differs, _) = roster(None, &[lane("7", &own), lane("8", &other)]);
     assert!(differs.bodies.is_empty());
-    assert_eq!(codes, ["feature.combine-bodies-unread"]);
+    assert_eq!(
+        differs.refusals["combine"][0].1.reason,
+        "another lane states other operands"
+    );
 }

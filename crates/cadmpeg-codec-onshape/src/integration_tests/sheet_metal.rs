@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 //! Sheet-metal owned quantities and refusal paths.
+use crate::loss::OnshapeLossCode;
 use crate::test_support::{fixture, review};
 use cadmpeg_core::json;
 use cadmpeg_core::serde_erase::json;
@@ -127,6 +128,55 @@ fn reversed_flange_encodes_the_angle_once() {
         operation["value"]["kind"]["value"]["angle"]["kind"],
         "negated"
     );
+}
+
+#[test]
+fn flange_alignment_names_the_face_that_stays_on_the_edge() {
+    for (alignment, position) in [("OUTER", "material_inside"), ("INNER", "material_outside")] {
+        let mut rows = flange();
+        for row in &mut rows {
+            if row["parameterId"] == "flangeAlignment" {
+                row["value"] = json!(alignment);
+            }
+        }
+        let result = review::decode(&bundle("sheetMetalFlange", rows));
+        let operation = review::design_operation(result.ir(), "Corner round");
+        assert_eq!(operation["value"]["kind"]["value"]["position"], position);
+        assert_eq!(placement_losses(&result, alignment), 1, "{alignment}");
+    }
+}
+
+/// The placement losses of `result` that name `reading`.
+fn placement_losses(result: &cadmpeg_ir::codec::DecodeResult, reading: &str) -> usize {
+    result
+        .report()
+        .losses
+        .iter()
+        .filter(|loss| {
+            loss.code.to_string() == "onshape/sheet-metal.flange-placement-assumed"
+                && loss.message.contains(reading)
+        })
+        .count()
+}
+
+#[test]
+fn only_a_right_angle_flange_states_its_height_datum() {
+    for (angle, datum) in [("90 deg", json!("outer_sharp")), ("60 deg", Value::Null)] {
+        let mut rows = flange();
+        for row in &mut rows {
+            if row["parameterId"] == "bendAngle" {
+                row["expression"] = json!(angle);
+            }
+        }
+        let result = review::decode(&bundle("sheetMetalFlange", rows));
+        let operation = review::design_operation(result.ir(), "Corner round");
+        assert_eq!(operation["value"]["kind"]["value"]["height_datum"], datum);
+        assert_eq!(
+            placement_losses(&result, "intersection of the outer faces"),
+            usize::from(!datum.is_null()),
+            "{angle}"
+        );
+    }
 }
 
 #[test]
@@ -263,6 +313,27 @@ fn hem_alignment_states_the_fold_placement() {
             operation["value"]["kind"]["value"]["position"], position,
             "{alignment}"
         );
+    }
+}
+
+#[test]
+fn outer_hem_alignment_charges_the_placement_assumption_once() {
+    for (alignment, position, count) in
+        [("OUTER", "at_edge", 1), ("IN_PLACE", "tangent_to_side", 0)]
+    {
+        let result = review::decode(&bundle("sheetMetalHem", rolled_hem(Some(alignment))));
+        let operation = review::design_operation(result.ir(), "Corner round");
+        assert_eq!(
+            operation["value"]["kind"]["value"]["position"], position,
+            "{alignment}"
+        );
+        let charged = result
+            .report()
+            .losses
+            .iter()
+            .filter(|loss| OnshapeLossCode::HemPlacementAssumed.matches(loss))
+            .count();
+        assert_eq!(charged, count, "{alignment}");
     }
 }
 

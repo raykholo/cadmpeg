@@ -571,6 +571,8 @@ pub(crate) enum SldprtLossCode {
     TopologyLoopChainCut,
     /// Current typed ownership nodes are absent from the decoded topology.
     TopologyOwnershipWithheld,
+    /// A body stream holds FACE records, and no face of it is emitted.
+    TopologyFacesNotEmitted,
     /// Invalid FACE sense uses the forward reading.
     TopologyFaceSenseInvalid,
     /// The region has both proven and unresolved shell roles.
@@ -929,6 +931,12 @@ pub(crate) enum SldprtLossCode {
     DesignExtrudeDraftSenseUnread,
     /// Extrude face offsets whose sense is not established (open item DI-130).
     DesignExtrudeOffsetSenseUnread,
+    /// Features whose object names their bodies and stores feature-local body
+    /// identifiers or body paths beside them, read as naming the same bodies.
+    DesignBodySelectionAssumed,
+    /// Extrudes of two directions whose second direction is blind and has no
+    /// dimension, read as ending on the start plane.
+    DesignExtrudeSecondDepthAssumed,
     /// Extrudes whose depth dimension stores a first-direction travel that
     /// states the side opposite to their reversal flag.
     DesignExtrudeReversalTravelDiffers,
@@ -1142,6 +1150,9 @@ pub(crate) enum SldprtLossCode {
     /// u-axis of their angular frame; offset planes on them can store
     /// another u-axis for it (open item DI-82).
     DesignDatumPlaneAxisAngled,
+    /// Offset reference planes whose support is the face that their object
+    /// names, where the solid holds no face of that list to confirm it.
+    DesignDatumSupportAssumed,
     /// Fillet or chamfer edges selected by generated identity that carry no
     /// source curve or midpoint geometry.
     DesignBlendEdgeGeometryUnavailable,
@@ -1361,6 +1372,7 @@ impl SldprtLossCode {
             Self::TessellationDisplayWithoutGeometry => "tessellation.display-without-geometry",
             Self::TopologyBodyHierarchyDerived => "topology.body-hierarchy-derived",
             Self::TopologyOwnershipWithheld => "topology.ownership-withheld",
+            Self::TopologyFacesNotEmitted => "topology.faces-not-emitted",
             Self::TopologyFaceSenseInvalid => "topology.face-sense-invalid",
             Self::TopologyShellRoleUnstated => "topology.shell-role-unstated",
             Self::TopologyShellEdgeUnpaired => "topology.shell-edge-unpaired",
@@ -1520,6 +1532,8 @@ impl SldprtLossCode {
             Self::DesignExtrudeProfileDiffers => "design.extrude-profile-differs",
             Self::DesignExtrudeDraftSenseUnread => "design.extrude-draft-sense-unread",
             Self::DesignExtrudeOffsetSenseUnread => "design.extrude-offset-sense-unread",
+            Self::DesignBodySelectionAssumed => "design.body-selection-assumed",
+            Self::DesignExtrudeSecondDepthAssumed => "design.extrude-second-depth-assumed",
             Self::DesignExtrudeReversalTravelDiffers => "design.extrude-reversal-travel-differs",
             Self::DesignExtrudeTerminationUnread => "design.extrude-termination-unread",
             Self::DesignOperandUnread => "design.operand-unread",
@@ -1560,6 +1574,7 @@ impl SldprtLossCode {
             Self::DesignRevolveSenseAssumed => "design.revolve-sense-assumed",
             Self::DesignDatumPlaneAxisConstructed => "design.datum-plane-axis-constructed",
             Self::DesignDatumPlaneAxisAngled => "design.datum-plane-axis-angled",
+            Self::DesignDatumSupportAssumed => "design.datum-support-assumed",
             Self::DesignBlendEdgeGeometryUnavailable => "design.blend-edge-geometry-unavailable",
             Self::DesignSketchDimensionCircle => "design.sketch-dimension-circle",
             Self::DesignSketchLocusUnplaced => "design.sketch-locus-unplaced",
@@ -1639,6 +1654,7 @@ impl SldprtLossCode {
             | Self::TopologyGraphNotTransferred
             | Self::SourcePreservedImageUnavailable => Severity::Blocking,
             Self::ContainerNoParasolidStream
+            | Self::TopologyFacesNotEmitted
             | Self::GeometryMeshBodyNotTransferred
             | Self::GeometryImportedBodiesNotTransferred => Severity::Error,
             Self::HistoryConstructionOrderAssumed
@@ -1887,6 +1903,8 @@ impl SldprtLossCode {
             | Self::DesignExtrudeProfileDiffers
             | Self::DesignExtrudeDraftSenseUnread
             | Self::DesignExtrudeOffsetSenseUnread
+            | Self::DesignBodySelectionAssumed
+            | Self::DesignExtrudeSecondDepthAssumed
             | Self::DesignExtrudeReversalTravelDiffers
             | Self::DesignExtrudeTerminationUnread
             | Self::DesignOperandUnread
@@ -1942,6 +1960,7 @@ impl SldprtLossCode {
             | Self::DesignRevolveSenseAssumed
             | Self::DesignDatumPlaneAxisConstructed
             | Self::DesignDatumPlaneAxisAngled
+            | Self::DesignDatumSupportAssumed
             | Self::DesignBlendEdgeGeometryUnavailable
             | Self::AssemblyFlexiblePlacementsNotTransferred => Severity::Warning,
             Self::AssemblyStructureNotTransferred => Severity::Blocking,
@@ -2106,6 +2125,8 @@ impl SldprtLossCode {
             | Self::DesignExtrudeProfileDiffers
             | Self::DesignExtrudeDraftSenseUnread
             | Self::DesignExtrudeOffsetSenseUnread
+            | Self::DesignBodySelectionAssumed
+            | Self::DesignExtrudeSecondDepthAssumed
             | Self::DesignExtrudeReversalTravelDiffers
             | Self::DesignExtrudeTerminationUnread
             | Self::DesignOperandUnread
@@ -2161,12 +2182,14 @@ impl SldprtLossCode {
             | Self::DesignRevolveSenseAssumed
             | Self::DesignDatumPlaneAxisConstructed
             | Self::DesignDatumPlaneAxisAngled
+            | Self::DesignDatumSupportAssumed
             | Self::DesignBlendEdgeGeometryUnavailable
             | Self::TopologyFaceSenseInvalid => LossTaxonomy::DecodeDiagnostic,
             Self::TopologyBodyHierarchyDerived | Self::TopologyFinLinkUnpairedAssumed => {
                 LossTaxonomy::TopologyGaugeSubstituted
             }
             Self::TopologyOwnershipWithheld
+            | Self::TopologyFacesNotEmitted
             | Self::TopologyShellRoleUnstated
             | Self::TopologyLoopChainCut
             | Self::TopologyFinRecordAmbiguous
@@ -2723,6 +2746,7 @@ mod tests {
                 "topology.body-hierarchy-derived",
                 "topology.loop-chain-cut",
                 "topology.ownership-withheld",
+                "topology.faces-not-emitted",
                 "topology.face-sense-invalid",
                 "topology.shell-role-unstated",
                 "topology.shell-edge-unpaired",
@@ -2849,6 +2873,8 @@ mod tests {
                 "design.extrude-profile-differs",
                 "design.extrude-draft-sense-unread",
                 "design.extrude-offset-sense-unread",
+                "design.body-selection-assumed",
+                "design.extrude-second-depth-assumed",
                 "design.extrude-reversal-travel-differs",
                 "design.extrude-termination-unread",
                 "design.operand-unread",
@@ -2904,6 +2930,7 @@ mod tests {
                 "design.revolve-sense-assumed",
                 "design.datum-plane-axis-constructed",
                 "design.datum-plane-axis-angled",
+                "design.datum-support-assumed",
                 "design.blend-edge-geometry-unavailable",
             ]
         );

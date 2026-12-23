@@ -14,7 +14,7 @@ use crate::classification::{classify, FeatureClass};
 use crate::design_read::nodes::Node;
 use crate::records::{Feature, FeatureHistory, FeatureInputLane};
 use crate::resolved_features::axes::{revolution_inputs, RevolutionInputs};
-use crate::resolved_features::combine_bodies::{CombineBodies, CombineRoster};
+use crate::resolved_features::combine_bodies::{CombineBodies, CombineRoster, Refusal};
 use crate::resolved_features::component_paths::adjacent_extrusion_profiles;
 use crate::resolved_features::curves::{lane_sketch_plane_frames, SketchPlaneFrame};
 use crate::resolved_features::direct_edits::{move_body_translations, move_face_directions};
@@ -40,6 +40,8 @@ pub(in crate::design_v11) struct Objects<'a> {
     pub(in crate::design_v11) combines: HashMap<String, CombineSelection>,
     /// The operand bodies of each combine that lists them.
     pub(in crate::design_v11) combine_bodies: HashMap<String, CombineBodies>,
+    /// Why each lane that refuses the operand list of a combine does so.
+    pub(in crate::design_v11) combine_refusals: BTreeMap<String, Vec<(String, Refusal)>>,
     pub(in crate::design_v11) drafts: HashMap<String, DraftOperands>,
     /// The direction of each face move.
     pub(in crate::design_v11) face_moves: BTreeMap<String, UnitVector3>,
@@ -207,11 +209,16 @@ impl<'a> Objects<'a> {
                 hole_bodies.insert(record.id.clone(), ids.to_vec());
             }
         }
+        let CombineRoster {
+            bodies: combine_bodies,
+            refusals: combine_refusals,
+        } = CombineRoster::read(histories, lanes);
         Ok(Self {
             hole_bodies,
             body_moves: move_body_translations(histories, lanes),
             combines: combine_selections(histories, lanes).0,
-            combine_bodies: CombineRoster::read(histories, lanes).bodies,
+            combine_bodies,
+            combine_refusals,
             drafts: draft_operands_of(histories, lanes)?,
             face_moves: move_face_directions(histories, lanes),
             hole_positions,
@@ -293,6 +300,7 @@ impl<'a> Objects<'a> {
         self.profiles.clone_from(&other.profiles);
         self.combines.clone_from(&other.combines);
         self.combine_bodies.clone_from(&other.combine_bodies);
+        self.combine_refusals.clone_from(&other.combine_refusals);
         let inputs = &mut self.revolutions.inputs;
         inputs.clone_from(&other.revolutions.inputs);
     }

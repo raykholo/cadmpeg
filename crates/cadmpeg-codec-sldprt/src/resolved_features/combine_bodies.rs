@@ -1,12 +1,12 @@
 // SPDX-License-Identifier: Apache-2.0
 //! The operand bodies and the closing word of a `moCombineBodies_c` object
-//! (sldprt.md §2).
+//! (sldprt.md §2.3).
 //!
 //! The reader works on the object's own interval, so it also reads an object
 //! behind the point where the archive walk stops. Each part of the record
 //! starts where the part before it ends.
 
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, HashMap, HashSet};
 
 use cadmpeg_core::decode::View;
 use cadmpeg_ir::design::options::BooleanOp;
@@ -80,7 +80,9 @@ pub(crate) struct Refusal {
 #[derive(Debug, Default)]
 pub(crate) struct CombineRoster {
     pub(crate) bodies: HashMap<String, CombineBodies>,
-    refusals: Vec<(String, String, Refusal)>,
+    /// Why each lane that refuses the operand list of a combine does so, by
+    /// history record.
+    pub(crate) refusals: BTreeMap<String, Vec<(String, Refusal)>>,
 }
 
 impl CombineRoster {
@@ -91,8 +93,8 @@ impl CombineRoster {
             .iter()
             .flat_map(|history| &history.features)
             .filter(|feature| is_combine(feature))
-            .map(|feature| (feature.id.as_str(), feature))
-            .collect::<HashMap<_, _>>();
+            .map(|feature| feature.id.as_str())
+            .collect::<HashSet<_>>();
         let mut roster = Self::default();
         if features.is_empty() {
             return roster;
@@ -105,9 +107,9 @@ impl CombineRoster {
                 .map_or(lane.id.as_str(), |(_, key)| key);
             let objects = history_object_offsets(histories, lane);
             for (index, (start, id)) in objects.iter().enumerate() {
-                let Some(feature) = features.get(id.as_str()) else {
+                if !features.contains(id.as_str()) {
                     continue;
-                };
+                }
                 let Ok(start) = usize::try_from(*start) else {
                     continue;
                 };
@@ -121,7 +123,9 @@ impl CombineRoster {
                     Some(Err(refusal)) => {
                         roster
                             .refusals
-                            .push((feature.name.clone(), key.to_owned(), refusal));
+                            .entry(id.clone())
+                            .or_default()
+                            .push((key.to_owned(), refusal));
                         None
                     }
                 };
@@ -140,11 +144,11 @@ impl CombineRoster {
                     offset: other.target.offset,
                     reason: "another lane states other operands",
                 };
-                let name = features
-                    .get(id.as_str())
-                    .map(|feature| feature.name.clone())
-                    .unwrap_or_default();
-                roster.refusals.push((name, other.lane.clone(), refusal));
+                roster
+                    .refusals
+                    .entry(id)
+                    .or_default()
+                    .push((other.lane.clone(), refusal));
             } else {
                 roster.bodies.insert(id, first.clone());
             }
@@ -152,19 +156,9 @@ impl CombineRoster {
         roster
     }
 
-    /// The notes of the unread operand lists and of the operations that the
-    /// closing word alone states.
+    /// The notes of the operations that the closing word alone states.
     pub(crate) fn losses(&self, histories: &[FeatureHistory]) -> Vec<LossNote> {
-        let mut losses = self
-            .refusals
-            .iter()
-            .map(|(name, lane, refusal)| {
-                SldprtLossCode::FeatureCombineBodiesUnread.note(format!(
-                    "Combine {name:?}: the operand list stays unread, because {} (moCombineBodies_c in lane {lane}, byte {}).",
-                    refusal.reason, refusal.offset,
-                ))
-            })
-            .collect::<Vec<_>>();
+        let mut losses = Vec::new();
         for feature in histories.iter().flat_map(|history| &history.features) {
             let Some(bodies) = self.bodies.get(&feature.id) else {
                 continue;
@@ -254,9 +248,7 @@ fn operands(
                     "more tool bodies follow than the tool count states",
                 ));
             }
-            let closing = View::u32_le_at(payload, close)
-                .filter(|_| close + 4 <= end)
-                .ok_or_else(|| refuse(close, "no closing word follows the last tool"))?;
+            let closing = closing_word(payload, close, end)?;
             return Ok(CombineBodies {
                 lane: lane.to_owned(),
                 target: CombineBody {
@@ -280,6 +272,27 @@ fn operands(
         at = close + 2;
         tool = next;
     }
+}
+
+/// The closing word after the last tool, whose tail ends at `close`. A tail
+/// whose identifier slot holds i32 `-1` has one more zero word before it.
+fn closing_word(payload: &[u8], close: usize, end: usize) -> Result<u32, Refusal> {
+    let refuse = |reason| Refusal {
+        offset: close,
+        reason,
+    };
+    let identifier = View::u32_le_at(payload, close - tail::LEN + tail::IDENTIFIER);
+    let at = if identifier == Some(u32::MAX) {
+        if View::u32_le_at(payload, close) != Some(0) {
+            return Err(refuse("no zero word follows a tail without an identifier"));
+        }
+        close + 4
+    } else {
+        close
+    };
+    View::u32_le_at(payload, at)
+        .filter(|_| at + 4 <= end)
+        .ok_or_else(|| refuse("no closing word follows the last tool"))
 }
 
 /// The head of a body object.

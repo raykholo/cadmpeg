@@ -20,6 +20,7 @@ use cadmpeg_ir::design::selection::{
 use cadmpeg_ir::scalar::{Angle, Length, NonZeroReal};
 use cadmpeg_ir::units::UnitVector3;
 
+use super::super::names::body_copies;
 use super::super::operation::principal;
 use super::super::sketch::pick;
 use super::picks::{named, text};
@@ -51,6 +52,27 @@ impl Reader<'_> {
             .try_into()
             .ok();
         Some(selection)
+    }
+
+    /// Keep why the operand list of the record's object is unread, for a
+    /// combine whose operands nothing else gives.
+    fn refused_operands(&mut self) {
+        let refused = self
+            .context
+            .read
+            .objects
+            .combine_refusals
+            .get(&self.record.id);
+        for (lane, refusal) in refused.into_iter().flatten() {
+            let note = format!(
+                "{}: the operand list stays unread, because {} (moCombineBodies_c in lane {lane}, \
+                 byte {})",
+                self.feature.id, refusal.reason, refusal.offset,
+            );
+            if !self.out.refused_combines.contains(&note) {
+                self.out.refused_combines.push(note);
+            }
+        }
     }
 
     /// The body that the body path `path` names.
@@ -92,6 +114,23 @@ impl Reader<'_> {
         Some(selection)
     }
 
+    /// `bodies`, which the object of the record names, with the text `stored`
+    /// of the bodies that the record also stores as its native text.
+    fn beside<O: MemberOrder>(
+        &mut self,
+        mut bodies: Selection<O>,
+        stored: Option<String>,
+    ) -> Selection<O> {
+        if let Some(stored) = stored {
+            bodies.native = vec![stored].try_into().ok();
+            let feature = &self.feature.id;
+            if self.out.named_bodies.last() != Some(feature) {
+                self.out.named_bodies.push(feature.clone());
+            }
+        }
+        bodies
+    }
+
     /// The body selection the record stores, where its lanes hold one.
     fn body_selection(&self) -> Option<&FeatureInputBodySelection> {
         let mut selections = self
@@ -118,6 +157,16 @@ impl Reader<'_> {
                 })
                 .collect()
         });
+        if let Some(bodies) = self.walked_bodies() {
+            let ids = selection.map(|selection| {
+                let ids = selection.local_body_ids.iter().map(u32::to_string);
+                format!(
+                    "sldprt:feature-input:local-body-ids:{}",
+                    ids.collect::<Vec<_>>().join(",")
+                )
+            });
+            return self.beside(bodies, ids);
+        }
         match picks.map(Members::new) {
             Some(Ok(picks)) => self.selection(Picks::Named(picks)),
             _ => self.unread_picks("the bodies"),
@@ -133,18 +182,34 @@ pub(super) fn combine(mut reader: Reader<'_>) -> FeatureOperation {
         .objects
         .combine_bodies
         .get(&reader.record.id);
-    let target = Some(
-        listed
-            .and_then(|listed| {
-                reader.combine_operands(&listed.lane, std::iter::once(&listed.target))
-            })
-            .or_else(|| stored.and_then(|stored| reader.body(&stored.target)))
-            .unwrap_or_else(|| reader.unread_picks("the target body of a combine")),
-    );
-    let tools = listed
-        .and_then(|listed| reader.combine_operands(&listed.lane, listed.tools.iter()))
-        .or_else(|| stored.and_then(|stored| reader.body(&stored.tools)))
-        .unwrap_or_else(|| reader.unread_picks("the tool bodies of a combine"));
+    let (target, tools) = reader
+        .walked_combine()
+        .map_or((None, None), |(target, tools)| {
+            let paths = stored.map(|stored| (stored.target.clone(), stored.tools.clone()));
+            let (first, others) = paths.unzip();
+            (
+                Some(reader.beside(target, first)),
+                tools.map(|tools| reader.beside(tools, others)),
+            )
+        });
+    let target = target
+        .or_else(|| {
+            let listed = listed?;
+            reader.combine_operands(&listed.lane, std::iter::once(&listed.target))
+        })
+        .or_else(|| reader.body(&stored?.target));
+    let tools = tools
+        .or_else(|| {
+            let listed = listed?;
+            reader.combine_operands(&listed.lane, listed.tools.iter())
+        })
+        .or_else(|| reader.body(&stored?.tools));
+    if target.is_none() || tools.is_none() {
+        reader.refused_operands();
+    }
+    let target =
+        Some(target.unwrap_or_else(|| reader.unread_picks("the target body of a combine")));
+    let tools = tools.unwrap_or_else(|| reader.unread_picks("the tool bodies of a combine"));
     let op = match super::swept::source_boolean(reader.record) {
         Some(super::swept::SourceBoolean::Apply(op)) => Some(op),
         Some(super::swept::SourceBoolean::NewBody) => None,
@@ -386,9 +451,16 @@ fn scale_center(record: &records::Feature) -> Option<Locus> {
 }
 
 pub(super) fn transform(mut reader: Reader<'_>) -> FeatureOperation {
-    let mode = match reader.record.properties.get("Copies") {
-        Some(value) if value.trim().parse::<u32>() == Ok(0) => Some(TransformMode::Move),
-        Some(_) => {
+    let mode = match body_copies(reader.record) {
+        Some(0) => Some(TransformMode::Move),
+        Some(count) => {
+            reader.unread("how the motion of a body move is divided over its copies");
+            Some(TransformMode::Copy {
+                count: Some(Dimension::Literal(count)),
+                divisions: None,
+            })
+        }
+        None if reader.record.properties.contains_key("Copies") => {
             reader.unread("the copies of a body move");
             None
         }

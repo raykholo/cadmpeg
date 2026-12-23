@@ -12,6 +12,7 @@ pub(super) mod revolve;
 mod sizes;
 pub(super) mod source;
 mod surface;
+mod sweep_witness;
 mod swept;
 mod thread;
 
@@ -95,6 +96,12 @@ pub(super) struct Out {
     /// The linear and mirror patterns whose seeds no copy face names, so the
     /// copy identities name them.
     copied_seeds: Vec<FeatureId>,
+    /// The features whose object names their bodies beside the stored
+    /// identifiers or paths of bodies.
+    named_bodies: Vec<FeatureId>,
+    /// The notes of the combines whose operand list is refused and whose
+    /// operands nothing else gives.
+    refused_combines: Vec<String>,
     /// The patterns whose copy faces name a producer that no single earlier
     /// history record carries, so the roster omits that entry.
     partly_named_seeds: Vec<FeatureId>,
@@ -200,6 +207,16 @@ impl Out {
                 "{feature}: no copy face names a seed, so the copy identities name the seeds; \
                  the roster can lack seeds and can name features that are not seeds (DI-41)"
             )));
+        }
+        for feature in &self.named_bodies {
+            notes.push(SldprtLossCode::DesignBodySelectionAssumed.note(format!(
+                "{feature}: the object names the bodies by faces of them, and these are stated; the \
+                 feature-local body identifiers or paths that it also stores are taken to name the \
+                 same bodies, and are kept as the native text of the selection"
+            )));
+        }
+        for note in &self.refused_combines {
+            notes.push(SldprtLossCode::FeatureCombineBodiesUnread.note(note.clone()));
         }
         for feature in &self.partly_named_seeds {
             notes.push(SldprtLossCode::DesignPatternSeedsPartlyNamed.note(format!(
