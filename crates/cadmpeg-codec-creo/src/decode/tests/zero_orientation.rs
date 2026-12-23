@@ -90,7 +90,7 @@ fn ordered_face_loops_keep_a_single_unbound_loop() {
 }
 
 #[test]
-fn zero_orientation_arc_runs_clockwise_from_first_endpoint() {
+fn zero_orientation_arc_runs_counterclockwise_from_first_endpoint() {
     let segment = crate::feature::definitions::FeatureSegment {
         kind: crate::feature::definitions::FeatureSegmentKind::Arc([1, 2]),
         directions: [None; 3],
@@ -103,7 +103,7 @@ fn zero_orientation_arc_runs_clockwise_from_first_endpoint() {
         body: Vec::new(),
         offset: 40,
     };
-    let points = BTreeMap::from([(1, [0.0, -2.0]), (2, [0.0, 2.0]), (3, [0.0, 0.0])]);
+    let points = BTreeMap::from([(1, [0.0, 2.0]), (2, [0.0, -2.0]), (3, [0.0, 0.0])]);
     let Some(SectionGeometry::Arc {
         center,
         radius,
@@ -320,7 +320,7 @@ fn profile_chain_follows_trim_vertex_incidence() {
     })
     .expect("compute the resolved profile chains");
     assert_eq!(arc_profile.len(), 1);
-    assert!(arc_profile[0].iter().all(|entity| entity.reversed));
+    assert!(arc_profile[0].iter().all(|entity| !entity.reversed));
 
     let mut segment_graph = definition;
     segment_graph.trim_entities = None;

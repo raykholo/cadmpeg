@@ -140,7 +140,7 @@ fn section_solver_entity_identity_and_loci_require_unique_semantics() {
                 SketchEntityId::mint("creo:featdefs:sketch_entity#917:12".to_string())
                     .expect("valid test fixture")
             ),
-            second: SectionLocus::Start(
+            second: SectionLocus::End(
                 SketchEntityId::mint("creo:featdefs:sketch_entity#917:13".to_string())
                     .expect("valid test fixture")
             ),
