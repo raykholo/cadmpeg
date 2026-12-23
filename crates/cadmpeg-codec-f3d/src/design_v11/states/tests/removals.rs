@@ -3,7 +3,7 @@
 
 use cadmpeg_core::serde_erase::json;
 use cadmpeg_ir::design::ops::body::{DeleteBodies, Retention};
-use cadmpeg_ir::design::selection::{Members, PickTarget};
+use cadmpeg_ir::design::selection::PickTarget;
 
 use crate::design_v11::read::named;
 use crate::records::bodies::DesignBodyBinding;
@@ -39,11 +39,7 @@ fn removal(bodies: i64, retain: Retention) -> FeatureOperation {
         .map(|record| named(PickTarget::Native { within: None }, record))
         .collect::<Vec<_>>();
     FeatureOperation::DeleteBodies(Box::new(DeleteBodies {
-        bodies: Selection {
-            at: Anchor::Input,
-            picks: Picks::Named(Members::try_from(picks).expect("distinct picks")),
-            native: None,
-        },
+        bodies: Selection::named(Anchor::Input, picks).expect("distinct picks"),
         retain: Some(retain),
         native_options: BTreeMap::new(),
         source_settings: BTreeMap::new(),
@@ -253,6 +249,7 @@ fn a_built_removal_is_identified_from_the_body_maps() {
         previous: None,
         flags: None,
         history: None,
+        linked: &[],
     };
     let tails = Tails::from([((DESIGN, 11), tail)]);
     let fidelity = no_fidelity();
