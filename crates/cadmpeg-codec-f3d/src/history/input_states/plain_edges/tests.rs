@@ -526,7 +526,11 @@ fn round(radius: f64, axis: Vector3) -> HistoricalFaceSurface {
     )
 }
 
-const Z: Vector3 = Vector3::new(0.0, 0.0, 1.0);
+const Z: Vector3 = Vector3 {
+    x: 0.0,
+    y: 0.0,
+    z: 1.0,
+};
 
 /// A boss of radius 5 from height 0 to 10 on a disk of radius 20 from height -4
 /// to 0. Edge 1 is the concave circle at the foot of the boss.
