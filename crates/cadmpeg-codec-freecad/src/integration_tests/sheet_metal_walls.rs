@@ -65,6 +65,7 @@ fn number<T>(ir: &CadIr, dimension: &Dimension<T>, literal: impl Fn(&T) -> f64) 
 
 struct Expected {
     height: f64,
+    degrees: f64,
     datum: HeightDatum,
     position: BendPosition,
     gaps: Option<[f64; 2]>,
@@ -73,6 +74,7 @@ struct Expected {
 
 const WALL: Expected = Expected {
     height: 20.0,
+    degrees: 90.0,
     datum: HeightDatum::OuterSharp,
     position: BendPosition::MaterialInside,
     gaps: None,
@@ -111,6 +113,14 @@ fn a_wall_states_the_flange_that_its_stored_shape_has() {
             },
         ),
         (
+            "1.1.4-S02c",
+            Expected {
+                degrees: 60.0,
+                position: BendPosition::OuterRadiusInside,
+                ..WALL
+            },
+        ),
+        (
             "1.1.4-S02d",
             Expected {
                 datum: HeightDatum::InnerSharp,
@@ -143,7 +153,10 @@ fn a_wall_states_the_flange_that_its_stored_shape_has() {
             "{file}"
         );
         let angle = number(ir, flange.angle.as_ref().expect("angle"), |v| v.get());
-        assert!((angle - std::f64::consts::FRAC_PI_2).abs() < EPS, "{file}");
+        assert!(
+            (angle - expected.degrees.to_radians()).abs() < EPS,
+            "{file}"
+        );
         let radius = number(ir, flange.bend.radius.as_ref().expect("radius"), |v| {
             v.get()
         });
@@ -225,7 +238,6 @@ fn a_wall_keeps_its_relief_and_what_the_flange_does_not_state() {
 #[test]
 fn a_wall_that_the_flange_cannot_state_stays_native_and_says_why() {
     for (file, reason) in [
-        ("1.1.4-S02c", "at an angle below 90 degrees"),
         ("1.1.4-S09a", "its sketch is a section across the edge"),
         ("1.1.4-S11a", "it is stored in its unfolded state"),
     ] {

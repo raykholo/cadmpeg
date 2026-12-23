@@ -68,6 +68,27 @@ fn an_inner_sharp_length_runs_from_the_inner_face_of_the_plate() {
 }
 
 #[test]
+fn an_acute_bend_inside_the_edge_starts_one_outer_radius_from_it() {
+    let half_root = 0.5 * 3.0_f64.sqrt();
+    let tip = [3.0f64.sqrt() - 3.0 + 10.0, 20.0 * half_root - 2.0];
+    assert_corners(
+        &wall(
+            60.0,
+            HeightDatum::OuterSharp,
+            BendPosition::OuterRadiusInside,
+        ),
+        [
+            [-3.0, 0.0],
+            [-3.0, -2.0],
+            [half_root - 3.0, 0.5],
+            [3.0 * half_root - 3.0, -0.5],
+            [tip[0] - 2.0 * half_root, tip[1] + 1.0],
+            tip,
+        ],
+    );
+}
+
+#[test]
 fn a_bend_that_takes_the_whole_length_has_no_section() {
     let mut short = wall(90.0, HeightDatum::OuterSharp, BendPosition::AtEdge);
     short.length = PositiveLength::new(3.0).expect("length");

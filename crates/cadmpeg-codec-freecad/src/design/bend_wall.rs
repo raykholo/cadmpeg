@@ -247,11 +247,7 @@ fn read_wall(
         (Some("Material Outside"), _) => BendPosition::AtEdge,
         (Some("Material Inside"), std::cmp::Ordering::Equal) => BendPosition::MaterialInside,
         (Some("Material Inside"), std::cmp::Ordering::Greater) => BendPosition::TangentToSide,
-        (Some("Material Inside"), std::cmp::Ordering::Less) => {
-            return Ok(Err(
-                "its bend starts one radius and one thickness inside the edge at an angle below 90 degrees",
-            ));
-        }
+        (Some("Material Inside"), std::cmp::Ordering::Less) => BendPosition::OuterRadiusInside,
         (Some("Thickness Outside"), std::cmp::Ordering::Equal) => BendPosition::MaterialOutside,
         (Some("Thickness Outside"), _) => {
             return Ok(Err(
@@ -467,7 +463,9 @@ fn section(wall: &ReadWall, thickness: f64) -> Option<Section> {
     let setback = match wall.position {
         BendPosition::AtEdge => 0.0,
         BendPosition::MaterialOutside => radius,
-        BendPosition::MaterialInside | BendPosition::TangentToSide => outer,
+        BendPosition::MaterialInside
+        | BendPosition::TangentToSide
+        | BendPosition::OuterRadiusInside => outer,
     };
     let (sin, cos) = wall.angle.get().sin_cos();
     let run = (0.5 * wall.angle.get()).tan();

@@ -792,7 +792,7 @@ line on which the bend starts.
 | `angle` | the angle the wall turns through from the plane of the plate | `angle` |
 | `radius` | inside bend radius | `bend.radius`, side `Inside` |
 | `BendType` = `Material Outside` | `s = 0` | `position` `AtEdge` |
-| `BendType` = `Material Inside` | `s = r + t`, at each angle | `position` `MaterialInside` at 90 degrees, `TangentToSide` above |
+| `BendType` = `Material Inside` | `s = r + t`, at each angle | `position` `MaterialInside` at 90 degrees, `TangentToSide` above, `OuterRadiusInside` below |
 | `BendType` = `Thickness Outside` | `s = r` | `position` `MaterialOutside` at 90 degrees |
 | `gap1`, `gap2` | setbacks of the wall from the two ends of the edge | `width` `FromEnds`; `Full` where both are zero |
 | `reliefType` | `Rectangle` or `Round` | `bend.relief.shape`, native `fcstd:Rectangle` or `fcstd:Round` |

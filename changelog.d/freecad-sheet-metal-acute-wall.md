@@ -1,0 +1,1 @@
+Formats: a FreeCAD sheet metal wall with Material Inside and a bend angle below 90 degrees decodes as a flange. CADIR has a new bend position for it, `outer_radius_inside`: the bend starts one inside radius plus one thickness inside the edge.

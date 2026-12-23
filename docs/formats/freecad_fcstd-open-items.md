@@ -150,18 +150,6 @@ that identify the side of the travel.
 
 **Note.** These walls remain native and emit `fcstd/feature.sheet-metal-wall-not-transferred`.
 
-## SM-02. Material Inside at an angle below 90 degrees
-
-**Question.** Which neutral bend position states a bend that starts one inside radius and one thickness inside the edge at an angle below 90 degrees?
-
-**Known.** `BendType` `Material Inside` puts the start line of the bend at `radius` plus thickness from the edge, at 60 degrees as at 90 degrees. At 90 degrees this is `MaterialInside`. Below 90 degrees the outer face of the wall then ends inside the side face of the plate, and no `BendPosition` value states that start line.
-
-**Need.** A neutral bend position that states the setback of the start line.
-
-**Conflict.** None.
-
-**Note.** Such a wall remains native.
-
 ## SM-03. Walls with a contour sketch
 
 **Question.** Which lengths of the wall does the sketch that `Sketch` links give, and on which side and towards which end does the wall apply them?
