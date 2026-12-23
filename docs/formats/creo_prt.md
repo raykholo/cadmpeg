@@ -877,6 +877,12 @@ same non-rational, non-periodic clamped bicubic interpolation constructor as
 the first instance. It does not by itself bind a pcurve, trim, face, or neutral
 B-rep component.
 
+A plane prototype `local_sys` can store nine direction scalars in the frame-slot
+lane of §9.1 followed by `18 e5`. The nine scalars are a row-major matrix whose
+columns are the two parameter directions and the normal, and the columns form a
+right-handed orthonormal frame. The terminal `18 e5` is zero followed by two
+repeats of zero, so the plane origin is the model origin.
+
 In the ND layout, a complete plane, cylinder, or torus prototype `local_sys` and family parameters define the first instance carrier. In the sequential support-triple production, slots 0 through 2 contain the first support direction. Slots 6 through 8 contain the second support direction. A torus prototype also admits slots 3 through 5 as a candidate second support direction. Exactly one admitted candidate has the same scale as the first direction and is orthogonal to it. Slots 9 through 11 contain the origin. The bounded scalar body encodes its declared slots sequentially; no byte may be skipped between slot encodings. Origin scalar literals outside the compact-image and rotation-matrix productions use their row-lane form when the prefix defines one. Other slot-9 prefixes use the signed first-coordinate lane defined for tabulated-cylinder directrix points; other slot-10 and slot-11 prefixes use the corresponding second-coordinate lane. The first-coordinate lane's `4a` form stores a negative coordinate in seven bytes: `c0` is the implicit first IEEE-754 byte, the six bytes after `4a` are bytes one through six, and the low byte is zero. The normalized cross product of the two orthogonal, equal-scale support directions is the analytic axis. A bare terminal `18` in the bounded `local_sys` body occupies one zero slot. Terminal `00 0c 98` in a positional plane support frame also occupies one zero origin slot. The same byte triple separates the two bound pairs in a cylinder outline; its meaning is fixed by the enclosing record grammar. A plane passes through the local-system origin, uses the analytic axis as its normal, and uses the first support direction as its parameter-space reference direction. A cylinder uses that axis and reference direction and requires one positive finite `radius`. A zero torus `radius1` and positive `radius2` define a sphere centered at the local-system origin. Positive `radius1` and `radius2` define a torus with respective major and minor radii centered at that origin. A complete tagged radius trailer on the first associated type-26 row overrides the prototype `radius1` and `radius2` for that instance; the prototype local system remains the placement source, and an overridden `radius1 = 0` selects a sphere.
 For a generic positional plane support body, the slot-position coordinate lanes
 are the primary interpretation. If that 12-slot parse does not satisfy the
@@ -2330,6 +2336,8 @@ parameters. Scalar tokens inside `fillet_srf` streams use the full `0x00..=0xdf`
 DICT prefix `0xa4` mapped to IEEE high bytes `0xbfc0`. The grouped lattice
 prefixes `0x19..=0x4a` use the five forms of §9.1, including form 3 as
 `lead x y z 00 00 00 00`.
+In these streams the single-byte literal `11` is positive pi and `13` is
+positive 2*pi.
 A complete placed carrier requires all three evaluable splines,
 their parameter domain, and a unique instance chart. The axis tangent has
 unit length and is perpendicular to the radius vector over the domain.

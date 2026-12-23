@@ -126,6 +126,9 @@ fn decode_scalar_run(
         0x04 | 0x05 | 0x0d | 0x0e | 0x0f | 0x10 | 0x18 => {
             raw = constant_bits(head)?.to_be_bytes();
         }
+        // Angular literals: single-byte forms only, not `00..=02` selectors.
+        0x11 => raw = std::f64::consts::PI.to_bits().to_be_bytes(),
+        0x13 => raw = std::f64::consts::TAU.to_bits().to_be_bytes(),
         0x19..=0x4a => decode_grouped_ieee(head, &mut view, &mut raw)?,
         0x4b..=0xdf => {
             raw[..2].copy_from_slice(&fillet_dict_head(head)?.to_be_bytes());
@@ -481,7 +484,7 @@ pub(crate) fn decode_named_fillet_prototype_body(body: &[u8]) -> Option<FilletSu
 
 #[cfg(test)]
 mod tests {
-    use super::decode_scalar_run;
+    use super::{decode_scalar_run, read_scalars};
 
     #[test]
     fn fillet_grouped_ieee_form_three_consumes_three_tail_bytes() {
@@ -490,5 +493,19 @@ mod tests {
             decode_scalar_run(&raw, 0, None).expect("grouped IEEE form three");
         let expected = f64::from_be_bytes([0x3c, 0x08, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00]);
         assert_eq!((value.to_bits(), repeat, end), (expected.to_bits(), 1, 4));
+    }
+
+    #[test]
+    fn fillet_scalar_stream_reads_the_pi_and_two_pi_literals() {
+        let body = [0x11, 0x18, 0x13, 0x0f];
+        let (values, end) = read_scalars(&body, 0, 4).expect("complete envelope bounds");
+        assert_eq!(end, body.len());
+        assert_eq!(
+            values,
+            [std::f64::consts::PI, 0.0, std::f64::consts::TAU, 1.0]
+        );
+        for selector_form in [[0x00, 0x11, 0x42], [0x00, 0x13, 0x42]] {
+            assert_eq!(read_scalars(&selector_form, 0, 1), None);
+        }
     }
 }
