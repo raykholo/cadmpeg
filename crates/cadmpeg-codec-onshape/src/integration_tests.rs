@@ -55,5 +55,7 @@ mod plain_queries;
 
 mod evaluations;
 
+mod terminating_face;
+
 mod parameter_values;
 mod solved_sketch;
