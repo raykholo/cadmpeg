@@ -461,6 +461,7 @@ fn a_through_all_hole_states_no_amount_and_no_bottom() {
     let projected = project(Operation::Hole(Hole {
         entry: None,
         placements: Vec::new(),
+        direction_from_axis: false,
         form: HoleForm::Simple,
         diameter: Some(positive(5.0)),
         depth: HoleDepth::ThroughAll,
@@ -855,7 +856,7 @@ fn hole_direction_requires_agreement_of_all_placements() {
             direction_from_axis: false,
             form: HoleForm::Simple,
             diameter: Some(positive(5.0)),
-            depth: Some(depth(10.0)),
+            depth: HoleDepth::Stored(depth(10.0)),
             flat_bottom: true,
         }));
         assert!(projected.partial);
