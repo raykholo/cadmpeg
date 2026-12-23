@@ -5,6 +5,7 @@ use crate::curve::CurveExpressionLine;
 use crate::curve::ExternalRelationSymbols;
 
 mod affine;
+mod angular_endpoints;
 mod cross_section_terminal;
 mod dimensions;
 mod dump;

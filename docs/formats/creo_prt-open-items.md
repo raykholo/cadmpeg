@@ -683,25 +683,21 @@ and `0x52` in `torus.local_sys`; `0x18`, `0x19`, and `0x32` in
 an independently known tangent, frame entry, or knot value, compared byte for
 byte against the admitted scalar lanes in `creo_prt.md` §3.
 
-### GS-4065A. Angular wall-frame, endpoint-literal, and rotation-cylinder envelope mismatches
+### GS-4065A. Angular wall-frame and rotation-cylinder envelope mismatches
 
 **Question.** Which complete scalar productions and sign rules resolve angular
-plane local systems, full-width subunit literals in angular endpoint bodies,
-and signed rotation-cylinder frames whose decoded frame conflicts with the
-stored envelope?
+plane local systems and signed rotation-cylinder frames whose decoded frame
+conflicts with the stored envelope?
 
-**Known.** Three angular-frame lanes leave source bytes native:
+**Known.** Two angular-frame lanes leave source bytes native:
 - Plane local systems selected for the angular rotation-field production fail
   complete field admission (`geometry.plane-angular-frame-unresolved`).
-- Angular endpoint bodies contain full-width subunit literals whose signed
-  ownership is unresolved (`geometry.angular-endpoint-literal-unresolved`).
 - Rotation-cylinder records carry a complete signed frame and radius that
   disagree with the stored bounded envelope
   (`geometry.cylinder-rotation-envelope-unresolved`).
 
-**Need.** Controlled saves varying only the plane orientation, endpoint angle,
-or cylinder axis sign and comparing the local-system slots, endpoint scalar
-bytes, and bounded envelope values.
+**Need.** Controlled saves varying only the plane orientation or cylinder axis
+sign and comparing the local-system slots and bounded envelope values.
 
 ### GS-4065B. Revolution carrier rotation fields and boundary circle intervals
 
