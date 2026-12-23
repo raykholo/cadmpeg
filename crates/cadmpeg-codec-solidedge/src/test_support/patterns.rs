@@ -197,19 +197,131 @@ pub(super) const fn pattern_class_names() -> [&'static str; 21] {
 /// The identifier of the `CLSID_JPattern2d` object of [`pattern_profile_objects`].
 pub(super) const PATTERN_2D_OBJECT: u32 = FIRST_MEMBER;
 
-/// A document with a pattern group over the seed feature.
+/// A document with a pattern group over the seed feature. Every occurrence is
+/// active.
 pub(crate) fn pattern_document(spec: &PatternSpec<'_>) -> Vec<u8> {
+    fast_pattern_document(&FastPatternSpec {
+        pattern: spec,
+        part_seeds: &[spec.seed],
+        occurrences: occurrences(spec, &[]),
+        mirror: None,
+    })
+}
+
+/// The occurrence entries of `spec`: both indices and both state words. The
+/// occurrences `suppressed` have the state `1`.
+pub(crate) fn occurrences(spec: &PatternSpec<'_>, suppressed: &[[u16; 2]]) -> Vec<Occurrence> {
+    let rows = if spec.kind == 1 { spec.counts[1] } else { 1 };
+    let mut entries = Vec::new();
+    for first in 0..u16::try_from(spec.counts[0]).unwrap() {
+        for second in 0..u16::try_from(rows).unwrap() {
+            let state = u32::from(suppressed.contains(&[first, second]));
+            entries.push(([first, second], [state, state]));
+        }
+    }
+    entries
+}
+
+/// The indices and the state words of one occurrence entry.
+pub(crate) type Occurrence = ([u16; 2], [u32; 2]);
+
+/// A fast-pattern group with the seed list of its part, its occurrence table
+/// and an optional mirror of the pattern. The group is object 11 and its part
+/// is object 12.
+pub(crate) struct FastPatternSpec<'a> {
+    pub(crate) pattern: &'a PatternSpec<'a>,
+    /// The seed list of the pattern part. Object 13 is a listed feature as
+    /// well as object 10.
+    pub(crate) part_seeds: &'a [u32],
+    pub(crate) occurrences: Vec<Occurrence>,
+    pub(crate) mirror: Option<PatternMirror<'a>>,
+}
+
+/// The mirror group 14, which can have the pattern part 12 as a seed.
+#[derive(Clone, Copy)]
+pub(crate) struct PatternMirror<'a> {
+    pub(crate) seeds: &'a [u32],
+    /// The seed list of the copy of the pattern part. The copy of seed `k` of
+    /// the mirror is object [`FIRST_COPY`] + `k`.
+    pub(crate) copy_seeds: &'a [u32],
+    /// The class form of the copy list.
+    pub(crate) list_form: u16,
+    /// The point in metres and the normal of the mirror plane.
+    pub(crate) plane: ([f64; 3], [f64; 3]),
+}
+
+/// The bytes after the frame of a fast-pattern part with the seed list `seeds`.
+fn fast_part_body(seeds: &[u32]) -> Vec<u8> {
+    let end = part_body("JMFastPatternFunction").len();
+    let mut body = part_body_with_profile("JMFastPatternFunction", 68, PATTERN_SET + 1);
+    body.resize(end + 128 + 20 * seeds.len(), 0);
+    // `put_words` takes offsets that include the 8-byte frame.
+    let end = end + 8;
+    put_words(
+        &mut body,
+        end + 120,
+        &[u32::try_from(seeds.len()).unwrap(), 0x8000_0000],
+    );
+    for (index, &seed) in seeds.iter().enumerate() {
+        put_words(&mut body, end + 128 + 20 * index, &[seed]);
+    }
+    body
+}
+
+/// The document of a fast pattern and its mirror.
+pub(crate) fn fast_pattern_document(spec: &FastPatternSpec<'_>) -> Vec<u8> {
     let mut group = group_body();
     put_words(&mut group, 106, &[FAST_PART]);
-    put_words(&mut group, 337, &[spec.seed]);
-    let mut extra = pattern_profile_objects(spec);
-    extra.push(Object {
-        id: FAST_PART,
-        form: 1,
+    put_words(&mut group, 337, &[spec.pattern.seed]);
+    let mut extra = pattern_profile_objects(spec.pattern);
+    for object in &mut extra {
+        if object.id == PATTERN_2D_OBJECT {
+            // The last 50 bytes start after the GUID; the table starts at 74.
+            object.body.extend_from_slice(&[0; 24]);
+            let count = u32::try_from(spec.occurrences.len()).unwrap();
+            object.body.extend_from_slice(&count.to_le_bytes());
+            for (indices, states) in &spec.occurrences {
+                for index in indices {
+                    object.body.extend_from_slice(&index.to_le_bytes());
+                }
+                for state in states {
+                    object.body.extend_from_slice(&state.to_le_bytes());
+                }
+            }
+        }
+    }
+    let part = |id, form, body| Object {
+        id,
+        form,
         flags: 0,
-        body: part_body_with_profile("JMFastPatternFunction", 68, PATTERN_SET + 1),
-    });
-    assemble(group, extra)
+        body,
+    };
+    extra.push(part(FAST_PART, 1, fast_part_body(spec.part_seeds)));
+    let mut listed = vec![SEED];
+    let mirrored = spec.mirror.map_or(&[][..], |mirror| mirror.seeds);
+    if spec.part_seeds.contains(&SECOND_SEED) || mirrored.contains(&SECOND_SEED) {
+        listed.push(SECOND_SEED);
+    }
+    listed.push(GROUP);
+    if let Some(mirror) = &spec.mirror {
+        listed.push(SECOND_MIRROR);
+        extra.push(part(SECOND_MIRROR, 2, mirror_body(mirror.seeds, COPY_LIST)));
+        let copies = (FIRST_COPY..).take(mirror.seeds.len()).collect::<Vec<_>>();
+        extra.push(part(COPY_LIST, mirror.list_form, copy_list_body(&copies)));
+        for (&id, &seed) in copies.iter().zip(mirror.seeds) {
+            let body = if seed == FAST_PART {
+                fast_part_body(mirror.copy_seeds)
+            } else {
+                part_body("JMCutoutFunction")
+            };
+            extra.push(part(id, 1, body));
+        }
+        let mut plane = vec![0; 61 - 8];
+        put_reals(&mut plane, 13, &mirror.plane.0);
+        put_reals(&mut plane, 37, &mirror.plane.1);
+        extra.push(part(PLANE, 0, plane));
+    }
+    assemble_listed(group, extra, &listed)
 }
 
 /// As [`pattern_document`], in the older group form with its later slots. The
@@ -329,6 +441,15 @@ fn mirror_body(seeds: &[u32], copies: u32) -> Vec<u8> {
     group
 }
 
+/// The body of a copy list that names `copies`.
+fn copy_list_body(copies: &[u32]) -> Vec<u8> {
+    let mut list = vec![0_u8; 164 + 37 * copies.len() - 8];
+    for (index, &copy) in copies.iter().enumerate() {
+        put_words(&mut list, 58 + 22 * copies.len() + 15 * index, &[copy]);
+    }
+    list
+}
+
 /// A document with two mirror groups. Object 11 mirrors `first_seeds` and
 /// names a copy list of class form `list_form` that names one unlisted part
 /// for each seed. Object 14 mirrors `second_seeds`. The navigator lists
@@ -340,10 +461,7 @@ pub(crate) fn mirror_of_mirror_document(
     listed: &[u32],
 ) -> Vec<u8> {
     let copies = (FIRST_COPY..).take(first_seeds.len()).collect::<Vec<_>>();
-    let mut list = vec![0_u8; 164 + 37 * copies.len() - 8];
-    for (index, &copy) in copies.iter().enumerate() {
-        put_words(&mut list, 58 + 22 * copies.len() + 15 * index, &[copy]);
-    }
+    let list = copy_list_body(&copies);
     let mut plane = vec![0; 61 - 8];
     put_reals(&mut plane, 13, &[0.02, 0.0, 0.0]);
     put_reals(&mut plane, 37, &[1.0, 0.0, 0.0]);

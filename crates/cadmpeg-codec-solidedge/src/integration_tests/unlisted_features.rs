@@ -1,5 +1,10 @@
 // SPDX-License-Identifier: Apache-2.0
 
+use cadmpeg_ir::design::feature::FeatureOperation;
+use cadmpeg_ir::design::ops::body::PatternSeeds;
+use cadmpeg_ir::design::ops::shared::PatternLayout;
+use cadmpeg_ir::design::selection::{PickTarget, Picks};
+
 use super::decode;
 use crate::test_support::{
     cluster_and_map, document, feature_document_streams, navigator_body, navigator_body_sections,
@@ -84,6 +89,12 @@ fn group_results(seeds: u32, results: &[(usize, u32)]) -> Vec<u8> {
     named_group_results(b"JMMirrorCopyFunction\0", seeds, seeds, results)
 }
 
+/// Write `value` at the object offset `at`. The frame takes the first 8 bytes
+/// of each object.
+fn put(body: &mut [u8], at: usize, value: u32) {
+    body[at - 8..at - 4].copy_from_slice(&value.to_le_bytes());
+}
+
 /// [`group_results`] for a group that stores the function name `function` and
 /// the word `count` at offset 92.
 fn named_group_results(
@@ -97,10 +108,6 @@ fn named_group_results(
         form,
         flags: 0,
         body,
-    };
-    // The frame takes the first 8 bytes of each object.
-    let put = |body: &mut Vec<u8>, at: usize, value: u32| {
-        body[at - 8..at - 4].copy_from_slice(&value.to_le_bytes());
     };
     let mut objects: Vec<_> = (1..=3).map(|id| object(id, 0, vec![0; 8])).collect();
     let mut listed: Vec<u32> = (10..10 + seeds).collect();
@@ -202,6 +209,29 @@ fn named_list(entries: &[(u32, &str)]) -> Vec<u8> {
 /// 10. The part `100 + k` of the result group `200 + k` follows the object
 /// `previous[k]`. The listed hole 11 follows the last part.
 fn smart_pattern(function: &[u8], previous: &[u32]) -> Vec<u8> {
+    smart_pattern_of(&SmartPattern {
+        function,
+        counts: [u32::try_from(previous.len()).unwrap() + 1, 1],
+        features: &[10],
+        seeds: &[10],
+        previous,
+        mirror: &[],
+    })
+}
+
+struct SmartPattern<'a> {
+    function: &'a [u8],
+    counts: [u32; 2],
+    /// The cutouts that the navigator lists before the pattern.
+    features: &'a [u32],
+    seeds: &'a [u32],
+    /// The predecessors of the copies, one for each seed in each result group.
+    previous: &'a [u32],
+    /// The seeds of the listed mirror group 21 about the plane 4.
+    mirror: &'a [u32],
+}
+
+fn smart_pattern_of(spec: &SmartPattern<'_>) -> Vec<u8> {
     let object = |id, form, body| Object {
         id,
         form,
@@ -212,36 +242,74 @@ fn smart_pattern(function: &[u8], previous: &[u32]) -> Vec<u8> {
         body.extend_from_slice(&u32::try_from(name.len()).unwrap().to_le_bytes());
         body.extend_from_slice(name);
     };
-    let names: Vec<String> = (0..=previous.len()).map(|k| format!("OccR{k}C0")).collect();
+    let names: Vec<String> = (0..spec.counts[0])
+        .flat_map(|row| (0..spec.counts[1]).map(move |column| format!("OccR{row}C{column}")))
+        .collect();
     let mut objects: Vec<_> = (1..=3).map(|id| object(id, 0, vec![0; 8])).collect();
-    objects.push(object(10, 1, chained("JMCutoutFunction", 0)));
     // The frame takes the first 8 bytes of each object.
     let mut group = vec![0; 48];
-    group[32..36].copy_from_slice(&u32::try_from(names.len()).unwrap().to_le_bytes());
+    group[32..36].copy_from_slice(&spec.counts[0].to_le_bytes());
+    group[36..40].copy_from_slice(&spec.counts[1].to_le_bytes());
     for name in &names {
         counted(&mut group, format!("{name}\0").as_bytes());
         group.extend_from_slice(&[0; 8]);
     }
-    group.extend_from_slice(&10_u32.to_le_bytes());
+    // The last word of the last entry is the seed count.
+    let seed_count = group.len() - 4;
+    group[seed_count..].copy_from_slice(&u32::try_from(spec.seeds.len()).unwrap().to_le_bytes());
+    for seed in spec.seeds {
+        group.extend_from_slice(&seed.to_le_bytes());
+    }
+    let mut before = 0;
+    for &feature in spec.features {
+        objects.push(object(feature, 1, chained("JMCutoutFunction", before)));
+        before = feature;
+    }
     group.extend_from_slice(&1_u32.to_le_bytes());
+    let made = spec.previous.len() / spec.seeds.len();
     let results: Vec<(u32, &str)> = (200..)
         .zip(names.iter().skip(1).map(String::as_str))
+        .take(made)
         .collect();
     group.extend_from_slice(&named_list(&results));
     group.extend_from_slice(&[0; 40]);
-    counted(&mut group, function);
+    counted(&mut group, spec.function);
     objects.push(object(20, 2, group));
-    for (part, &before) in (100_u32..).zip(previous) {
-        objects.push(object(part, 1, chained("JMCutoutFunction", before)));
+    let parts: Vec<(u32, u32)> = (100..).zip(spec.previous.iter().copied()).collect();
+    for (id, parts) in (200..).zip(parts.chunks(spec.seeds.len())) {
+        for &(part, before) in parts {
+            objects.push(object(part, 1, chained("JMCutoutFunction", before)));
+        }
         let mut result = vec![0; 48];
-        counted(&mut result, b"Result 1\0");
+        for _ in 1..spec.seeds.len() {
+            counted(&mut result, b"Result 1\0");
+            result.extend_from_slice(&[0; 8]);
+        }
+        counted(&mut result, b"Result 12\0");
         result.extend_from_slice(&1_u32.to_le_bytes());
-        result.extend_from_slice(&named_list(&[(part, "")]));
-        objects.push(object(part + 100, 2, result));
+        let parts: Vec<_> = parts.iter().map(|&(part, _)| (part, "")).collect();
+        result.extend_from_slice(&named_list(&parts));
+        objects.push(object(id, 2, result));
     }
-    let last = 99 + u32::try_from(previous.len()).unwrap();
+    let last = 99 + u32::try_from(spec.previous.len()).unwrap();
     objects.push(object(11, 1, chained("JMHoleFunction", last)));
-    objects.push(object(5000, 3, navigator_body([1, 2, 3], &[10, 20, 11])));
+    let mut listed = spec.features.to_vec();
+    listed.extend([20, 11]);
+    if !spec.mirror.is_empty() {
+        let mut plane = vec![0; 61 - 8];
+        plane[37 - 8..37].copy_from_slice(&1.0_f64.to_le_bytes());
+        objects.push(object(4, 0, plane));
+        let shift = 4 * spec.mirror.len();
+        let mut group = vec![0; 345 - 8 + shift];
+        put(&mut group, 92, u32::try_from(spec.mirror.len()).unwrap());
+        for (index, &seed) in spec.mirror.iter().enumerate() {
+            put(&mut group, 96 + 4 * index, seed);
+        }
+        put(&mut group, 325 + shift, 4);
+        objects.push(object(21, 2, group));
+        listed.push(21);
+    }
+    objects.push(object(5000, 3, navigator_body([1, 2, 3], &listed)));
     objects.sort_by_key(|object| object.id);
     let (cluster, map) = cluster_and_map(&objects);
     let classes = [
@@ -271,6 +339,70 @@ fn the_copies_of_a_smart_pattern_are_not_omitted_features() {
             "{previous:?}"
         );
     }
+}
+
+#[test]
+fn a_smart_pattern_of_two_directions_and_two_seeds_states_its_copies() {
+    // Five copies of the seed 10 follow the cutout 12, which is not a seed.
+    // Then three pairs of copies of two seeds. The third pattern has a
+    // suppressed occurrence with no result group.
+    let cases: [(&[u32], [u32; 2], &[u32]); 3] = [
+        (&[10], [3, 2], &[12, 100, 101, 102, 103]),
+        (&[10, 12], [2, 2], &[12, 100, 101, 102, 103, 104]),
+        (&[10, 12], [2, 2], &[12, 100, 101, 102]),
+    ];
+    for (seeds, counts, previous) in cases {
+        let result = decode(smart_pattern_of(&SmartPattern {
+            function: SMART,
+            counts,
+            features: &[10, 12],
+            seeds,
+            previous,
+            mirror: &[],
+        }));
+        assert_eq!(result.ir().design.features.len(), 4);
+        assert!(
+            messages(&result, "feature.unlisted").is_empty(),
+            "{counts:?} of {seeds:?}"
+        );
+    }
+}
+
+#[test]
+fn the_copies_of_a_smart_pattern_are_the_seed_of_a_mirror_image() {
+    let mirror = |seeds: &[u32]| {
+        let result = decode(smart_pattern_of(&SmartPattern {
+            function: SMART,
+            counts: [3, 1],
+            features: &[10],
+            seeds: &[10],
+            previous: &[10, 100],
+            mirror: seeds,
+        }));
+        let id = crate::features::feature_id(21);
+        let features = &result.ir().design.features;
+        let feature = features.iter().find(|feature| feature.id == id).unwrap();
+        match &feature.definition.operation {
+            FeatureOperation::Pattern(pattern) => Some(pattern.clone()),
+            _ => None,
+        }
+    };
+    let pattern = mirror(&[100, 101]).unwrap();
+    assert!(matches!(pattern.layout, PatternLayout::Mirror(_)));
+    let PatternSeeds::Features { features, .. } = &pattern.seeds else {
+        panic!("expected feature seeds");
+    };
+    let Picks::Named(members) = &features.picks else {
+        panic!("expected named picks");
+    };
+    let picks = members.as_slice();
+    assert_eq!(picks.len(), 1);
+    assert_eq!(
+        picks[0].target,
+        PickTarget::FeatureResult(crate::features::feature_id(20))
+    );
+    // One of the two copies does not stand for the pattern.
+    assert!(mirror(&[100]).is_none());
 }
 
 #[test]

@@ -5,7 +5,7 @@
 
 pub(crate) mod part_copy;
 pub(crate) mod part_groups;
-mod unlisted;
+pub(crate) mod unlisted;
 
 use std::collections::{BTreeMap, BTreeSet};
 

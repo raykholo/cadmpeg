@@ -589,6 +589,39 @@ Unstated regions:
 - `0..107` (107 B): §8.1 states no field before the pattern part identifier.
 - `111..339` (228 B): §8.1 states no field between the pattern part identifier and the seed.
 
+## `fast_pattern_seeds`
+
+Spec §8.1 · layout: byte offsets · size: 132 B
+
+Offsets start after the function name, including its zero byte. The next seed identifier is 20 bytes later.
+
+Parsed by:
+- `crates/cadmpeg-codec-solidedge/src/patterns.rs`
+
+| Offset | Size | Field | Type | Endian | Src | Meaning |
+| -----: | ---: | ----- | ---- | ------ | --- | ------- |
+| 120 | 4 | `seed_count` | `u32` | little | spec | \| 120 \| `u32` seed count `s` of the pattern, at least `1` \| |
+| 124 | 4 | `mark` | `u32` | little | spec | \| 124 \| `u32` `0x80000000` before the pattern seeds \| · value `2147483648` |
+| 128 | 4 | `first_seed` | `u32` | little | spec | \| 128 + 20·`k` \| `u32` identifier of pattern seed `k`, from 0 to `s` − 1 \| |
+
+Unstated regions:
+
+- `0..120` (120 B): The profile identifier at 68 is stated in §5.3. Other function slots are not read.
+
+## `pattern_occurrence`
+
+Spec §8.1 · layout: byte offsets · size: 12 B
+
+Parsed by:
+- `crates/cadmpeg-codec-solidedge/src/patterns.rs`
+
+| Offset | Size | Field | Type | Endian | Src | Meaning |
+| -----: | ---: | ----- | ---- | ------ | --- | ------- |
+| 0 | 2 | `first_index` | `u16` | little | spec | \| 0 \| `u16` instance index along the first direction, or about the axis \| |
+| 2 | 2 | `second_index` | `u16` | little | spec | \| 2 \| `u16` instance index along the second direction \| |
+| 4 | 4 | `suppressed` | `u32` | little | spec | \| 4 \| `u32` suppression state: `0` active, `1` suppressed \| |
+| 8 | 4 | `suppressed_repeat` | `u32` | little | spec | \| 8 \| `u32` suppression state, repeated \| |
+
 ## `mirror_group`
 
 Spec §8.2 · layout: byte offsets · size: 329 B
@@ -615,12 +648,13 @@ Parsed by:
 
 | Offset | Size | Field | Type | Endian | Src | Meaning |
 | -----: | ---: | ----- | ---- | ------ | --- | ------- |
-| 40 | 4 | `occurrence_count` | `u32` | little | spec | \| 40 \| `u32` occurrence count `n` \| |
+| 40 | 4 | `first_count` | `u32` | little | spec | \| 40 \| `u32` first count of the smart pattern \| |
+| 44 | 4 | `second_count` | `u32` | little | spec | \| 44 \| `u32` second count of the smart pattern, `1` for a circular pattern \| |
 
 Unstated regions:
 
-- `0..40` (40 B): §8.3 states no field before the occurrence count.
-- `44..56` (12 B): §8.3 states no field between the occurrence count and the first occurrence entry.
+- `0..40` (40 B): §8.3 states no field before the first count.
+- `48..56` (8 B): §8.3 states no field between the second count and the first occurrence entry.
 
 ## `pattern_result_group`
 
@@ -631,7 +665,7 @@ Parsed by:
 
 | Offset | Size | Field | Type | Endian | Src | Meaning |
 | -----: | ---: | ----- | ---- | ------ | --- | ------- |
-| 56 | 4 | `name_length` | `u32` | little | spec | \| 56 \| `u32` byte count `L` of the name of the result group, with its zero byte \| |
+| 56 | 4 | `name_length` | `u32` | little | spec | \| 56 \| `u32` byte count `L` of the first name of the result group, with its zero byte \| |
 
 Unstated regions:
 

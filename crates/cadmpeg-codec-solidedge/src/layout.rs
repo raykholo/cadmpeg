@@ -465,6 +465,40 @@ pub(crate) mod pattern_group_older {
     pub(crate) const SEED: usize = 339;
 }
 
+/// Byte offsets for the `fast_pattern_seeds` record.
+///
+/// Spec §8.1. Record length 132 B.
+///
+/// ```text
+/// Offsets start after the function name, including its zero byte. The next seed identifier is 20 bytes later.
+/// ```
+pub(crate) mod fast_pattern_seeds {
+    /// Offset of `seed_count` (`u32`, little-endian). Spec §8.1.
+    pub(crate) const SEED_COUNT: usize = 120;
+    /// Offset of `mark` (`u32`, little-endian). Spec §8.1.
+    pub(crate) const MARK: usize = 124;
+    /// Stated value of `mark` (`u32`). Spec §8.1.
+    pub(crate) const MARK_VALUE: u32 = 0x8000_0000;
+    /// Offset of `first_seed` (`u32`, little-endian). Spec §8.1.
+    pub(crate) const FIRST_SEED: usize = 128;
+}
+
+/// Byte offsets for the `pattern_occurrence` record.
+///
+/// Spec §8.1. Record length 12 B.
+pub(crate) mod pattern_occurrence {
+    /// Record length in bytes. Spec §8.1.
+    pub(crate) const LEN: usize = 12;
+    /// Offset of `first_index` (`u16`, little-endian). Spec §8.1.
+    pub(crate) const FIRST_INDEX: usize = 0;
+    /// Offset of `second_index` (`u16`, little-endian). Spec §8.1.
+    pub(crate) const SECOND_INDEX: usize = 2;
+    /// Offset of `suppressed` (`u32`, little-endian). Spec §8.1.
+    pub(crate) const SUPPRESSED: usize = 4;
+    /// Offset of `suppressed_repeat` (`u32`, little-endian). Spec §8.1.
+    pub(crate) const SUPPRESSED_REPEAT: usize = 8;
+}
+
 /// Byte offsets for the `mirror_group` record.
 ///
 /// Spec §8.2. Record length 329 B.
@@ -481,8 +515,10 @@ pub(crate) mod mirror_group {
 pub(crate) mod smart_pattern_group {
     /// Record length in bytes. Spec §8.3.
     pub(crate) const LEN: usize = 56;
-    /// Offset of `occurrence_count` (`u32`, little-endian). Spec §8.3.
-    pub(crate) const OCCURRENCE_COUNT: usize = 40;
+    /// Offset of `first_count` (`u32`, little-endian). Spec §8.3.
+    pub(crate) const FIRST_COUNT: usize = 40;
+    /// Offset of `second_count` (`u32`, little-endian). Spec §8.3.
+    pub(crate) const SECOND_COUNT: usize = 44;
 }
 
 /// Byte offsets for the `pattern_result_group` record.

@@ -1540,6 +1540,20 @@ offset 107, and not offset 106, names the pattern part (§4.2):
 | 107 | `u32` identifier of the pattern part |
 | 339 | `u32` identifier of the seed feature |
 
+The `JMFastPatternFunction` part lists every seed of the pattern. Offsets start
+after its function name, including its zero byte:
+
+| Offset | Field |
+| ---: | --- |
+| 120 | `u32` seed count `s` of the pattern, at least `1` |
+| 124 | `u32` `0x80000000` before the pattern seeds |
+| 128 + 20·`k` | `u32` identifier of pattern seed `k`, from 0 to `s` − 1 |
+
+The group names one of these seeds. A list that does not name the seed of the
+group, a count of zero, or a list that does not fit the part leaves the pattern
+unresolved. When the word at 124 has another value, the
+decoder takes the seed of the group as the only seed.
+
 The profile of the `JMFastPatternFunction` object (§5.3) has one
 `CLSID_JPattern2d` member.
 
@@ -1554,6 +1568,26 @@ occurrence of the GUID `{0145EEC0-1602-11CE-B7EE-08003601E53B}` in it. With
 | `E` + 30 | `u32` second count |
 | `E` + 34 | `f64` first spacing, or the angle between instances |
 | `E` + 42 | `f64` second spacing |
+| `E` + 74 | `u32` occurrence count `n` |
+| `E` + 78 | `n` occurrence entries |
+
+An occurrence entry has 12 bytes:
+
+| Offset | Field |
+| ---: | --- |
+| 0 | `u16` instance index along the first direction, or about the axis |
+| 2 | `u16` instance index along the second direction |
+| 4 | `u32` suppression state: `0` active, `1` suppressed |
+| 8 | `u32` suppression state, repeated |
+
+The table has one entry for each instance, the seed at index (0, 0) included. A
+rectangular pattern has first count times second count entries, and a circular
+pattern has first count entries with the second index `0`. A suppressed
+occurrence adds no geometry, and the other occurrences keep their positions. The
+decoder states it as a skipped instance. When the table does not agree with the
+counts, repeats an index, marks the seed, or holds another state, the decoder
+states every occurrence as active and charges
+`feature.pattern-occurrences-unread`.
 
 An older object of class `Rectangular Pattern Object` can store each of these
 fields 8 bytes earlier: the kind at `E` + 6, the counts at `E` + 18 and
@@ -1607,13 +1641,43 @@ takes each `u32` of the object that names an unlisted `CLSID_JMPart` as a copy
 identifier. When the number of different copies is not `c`, the copy list does
 not read.
 
-A seed must name a listed feature or a copy that an earlier listed mirror made.
-A copy stands for the mirror that made it, because the navigator lists no
-feature for the copy. All copies of one mirror give one seed. When only some
-copies of a mirror are seeds, the later mirror stays unresolved. Any other seed
+A seed must name a listed feature, a copy that an earlier listed mirror or smart
+pattern made, or the part of an earlier listed fast pattern (§8.1). A copy
+stands for the group that made it, because the navigator lists no feature for
+the copy. All copies of one group give one seed. When only some copies of a
+group are seeds, the later mirror stays unresolved. Any other seed
 outside the feature list leaves the mirror unresolved, and the loss names the
 class of the seed. Links to several parts do not establish which part result
 the mirror uses.
+
+The type of a pattern decides what a mirror of the pattern feature makes:
+
+- A smart pattern (§8.3) gives its copies as seeds, without its own seed. The
+  mirror makes the mirror image of each copy. The seed of the pattern gets no
+  image.
+- A fast pattern gives its `JMFastPatternFunction` part as the seed. The copy
+  that the mirror makes is a part with the same function, and its seed list
+  (§8.1) states where the copied pattern starts.
+
+A seed list that names only copies in the copy list of the mirror states a
+mirror image. This is the case when the seeds of the pattern are also seeds of
+the mirror. A seed list equal to that of the copied pattern states a second
+pattern of the same seeds and not a mirror image. The second pattern has these
+operands:
+
+- Each direction of a rectangular pattern is mirrored about the plane. The
+  counts and spacings stay.
+- A circular pattern keeps its axis, and its angle between instances changes
+  sign.
+- An occurrence that is suppressed in the copied pattern is suppressed at the
+  same index.
+
+The decoder states the second pattern as a pattern of the original seeds. It
+does so only when the mirror plane contains the normal of the pattern profile
+and, for a circular pattern, the pattern axis. For another plane, for an unread
+copy list, or for a mirror with other seeds, the group stays unresolved. A
+mirror image of a circular fast pattern, or about a plane that does not contain
+the normal of the pattern profile, reports `feature.mirror-layout-assumed`.
 
 The mirror plane is a `ReferencePlaneObject`, the plane about which the seed
 is mirrored. Its object stores three `f64` at offset 13, a point on the plane,
@@ -1661,38 +1725,45 @@ predecessor. The results are not feature-tree items.
 
 A smart pattern group is a `CLSID_JMGroup` entry of the navigator. It stores the
 counted function name `JMSmartPatternFunction` in its own object, and it names
-no carrier part. It stores the number of its occurrences, the seed included, and
-then one entry for each occurrence:
+no carrier part. It stores its two instance counts and then one entry for each
+occurrence, the seed included:
 
 | Offset | Field |
 | ---: | --- |
-| 40 | `u32` occurrence count `n` |
-| 56 | `n` occurrence entries |
+| 40 | `u32` first count of the smart pattern |
+| 44 | `u32` second count of the smart pattern, `1` for a circular pattern |
+| 56 | occurrence entries, first count times second count |
 
 An occurrence entry is a `u32` byte count, an ASCII name of that byte count with
-its terminal zero byte, and two `u32` that the decoder does not read. With `P`
-the offset after the last entry:
+its terminal zero byte, and two `u32`. The decoder reads only the last of these
+words, which is the seed count. With `P` the offset after the last entry:
 
 | Offset | Field |
 | ---: | --- |
-| `P` | `u32` identifier of the seed |
-| `P` + 8 | result list |
+| `P` − 4 | `u32` seed count `s`, at least `1` |
+| `P` | `s` `u32` seed identifiers |
+| `P` + 4 + 4·`s` | result list |
 
 The result list has the grammar of form 3 in §9.1: the form byte `3`, the `u32`
 count, the bitmap bytes, then the entries. Each entry names one `CLSID_JMGroup`
 object that the navigator does not list, and has the name of its occurrence. That
-result group lists the parts of one occurrence:
+result group lists the parts of one occurrence. It stores one name entry for
+each seed and then the part list:
 
 | Offset | Field |
 | ---: | --- |
-| 56 | `u32` byte count `L` of the name of the result group, with its zero byte |
-| 60 | the name |
-| 64 + `L` | part list, with the same grammar as the result list |
+| 56 | `u32` byte count `L` of the first name of the result group, with its zero byte |
+| 60 | the first name |
+
+The next name entry starts 8 bytes after the end of a name. The part list starts
+4 bytes after the end of the last name. It has the same grammar as the result
+list and names one part for each seed.
 
 Each listed part is a copy that the pattern made. The predecessor slot of the
-first copy names the seed, and that of each other copy names another copy. The
-next listed feature names the last copy. When a list does not read, or when a
-copy does not follow the seed or another copy, the decoder does not take the
+first copy names the last feature before the pattern, which is not always a
+seed. That of each other copy names another copy. The next listed feature names
+the last copy. When a list does not read, or when a copy does not follow a
+listed feature before the pattern or another copy, the decoder does not take the
 objects as results and charges `feature.unlisted` for them.
 
 ## 9. Assembly occurrences

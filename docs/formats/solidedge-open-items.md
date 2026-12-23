@@ -401,7 +401,7 @@ fields. Use separate views with repeated geometry to compare ownership routes.
 
 **Question.** Which relation identifies a listed feature or body for a mirror seed outside the feature list?
 
-**Known.** Mirror seed slots can name `CLSID_JMPart`, `JDocStore` or `NameServer` objects. An unlisted part that the copy list of an earlier mirror names is a copy that this mirror made (§8.2). The decoder states the earlier mirror as the seed when all of its copies are seeds. CADIR has no pick for one copy of an implicit mirror with several seeds, so a seed list with only some of the copies stays unresolved. Another unlisted part can reference more than one part. These links do not establish a unique feature result. The decoder keeps such a mirror unresolved and names the seed class in its loss. It does not search arbitrary links for a substitute seed.
+**Known.** Mirror seed slots can name `CLSID_JMPart`, `JDocStore` or `NameServer` objects. An unlisted part that the copy list of an earlier mirror names is a copy that this mirror made (§8.2). The decoder states the earlier mirror as the seed when all of its copies are seeds. The same rule applies to the copies that an earlier smart pattern made. An unlisted part with the function `JMFastPatternFunction` that an earlier listed group names is that fast pattern (§8.2). CADIR has no pick for one copy of an implicit mirror with several seeds, so a seed list with only some of the copies stays unresolved. Another unlisted part can reference more than one part. These links do not establish a unique feature result. The decoder keeps such a mirror unresolved and names the seed class in its loss. It does not search arbitrary links for a substitute seed.
 
 **Need.** Save a base document with two listed protrusions. Save a mirror of only the first feature, then a copy with only its seed changed to the second feature. Save a separate copy with only the seed selection changed to the body. Repeat with fast mirror. Compare the seed class, direct links and feature-list membership after each edit.
 
@@ -417,9 +417,17 @@ fields. Use separate views with repeated geometry to compare ownership routes.
 
 **Question.** How does a smart pattern group store more than one seed, what do the two words after each occurrence name state, and which fields hold the counts, the spacing and the directions?
 
-**Known.** Section 8.3 states the occurrence entries, the seed and the result list of a group with one seed. The decoder uses them only to find the copies that the group made. The group itself stays unresolved with `feature.pattern-unread`.
+**Known.** Section 8.3 states the two counts, the occurrence entries, the seed list and the result list. A group of two seeds stores both identifiers, and each result group lists two parts. The first of the two words after an occurrence name is `0` when the next occurrence is suppressed or when no occurrence follows, and `1` in the other cases. The second word is `1` before another entry and the seed count after the last entry. A suppressed occurrence has an entry and no result group. The fields that hold the spacing and the directions are not settled. The decoder uses the group only to find the copies that it made. The group itself stays unresolved with `feature.pattern-unread`.
 
 **Need.** A smart rectangular pattern of one cutout, then a copy with a second cutout in the pattern, a copy with one suppressed occurrence, and copies with only a count or only a spacing changed. Compare the group objects and their result groups.
+
+### DR-4568. Mirror of a fast pattern about other planes
+
+**Question.** What does a mirror of only a fast pattern make when the mirror plane does not contain the normal of the pattern profile or the axis of a circular pattern, and is a mirror of a circular fast pattern with its seed a mirror image?
+
+**Known.** Section 8.2 states the seed lists that separate a mirror image from a second pattern of the original seeds. For a plane that contains the profile normal, the second pattern has mirrored directions. For a plane that also contains the axis of a circular pattern, it turns the other way about the same axis. Such a plane maps the axis to itself, so the axis of the second pattern for a plane beside the axis is not known. The decoder leaves these mirrors unresolved with `feature.pattern-unread`. A mirror of a linear fast pattern with its seed is a mirror image. The decoder reads a circular one in the same way, and each one about a plane that does not contain the profile normal, with `feature.mirror-layout-assumed`.
+
+**Need.** Save a fast circular pattern of one cutout and a mirror of only the pattern about a plane parallel to its axis and at a distance from it. Save a copy with the seed also in the mirror. Save a fast rectangular pattern and a mirror of only the pattern about a plane that is oblique to the profile. Save a STEP export of each document. Compare the places of the copies with the mirrored directions, the original axis and the mirrored axis.
 
 ### DR-4389B. Parts of an owner that no navigator section names
 

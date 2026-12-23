@@ -29,12 +29,13 @@ const MIRROR_FUNCTION: &[u8] = b"JMMirrorCopyFunction\0";
 
 /// The function name that a smart pattern group stores in its own object.
 const SMART_PATTERN_FUNCTION: &[u8] = b"JMSmartPatternFunction";
-/// The bytes after the name of an occurrence in a smart pattern group (§8.3).
-const OCCURRENCE_TAIL: usize = 8;
-/// The bytes from the seed identifier of a smart pattern group to the form byte
-/// of its result list (§8.3).
-const RESULTS_AFTER_SEED: usize = 8;
-/// The bytes from the end of the name of a pattern result group to the form
+/// The bytes from the end of a name to the next name in a smart pattern group
+/// and in a result group (§8.3).
+const NAME_TAIL: usize = 8;
+/// The bytes from the end of the seed list of a smart pattern group to the form
+/// byte of its result list (§8.3).
+const RESULTS_AFTER_SEEDS: usize = 4;
+/// The bytes from the end of the last name of a pattern result group to the form
 /// byte of its part list (§8.3).
 const PARTS_AFTER_NAME: usize = 4;
 
@@ -125,54 +126,98 @@ fn after_name(bytes: &[u8], at: usize) -> Option<usize> {
     (bytes.get(at.checked_add(4)?..end)?.last() == Some(&0)).then_some(end)
 }
 
-/// The seed identifier of the smart pattern group `group` and the identifiers
-/// of its result groups. `None` for a group of another form (§8.3).
-fn smart_pattern_operands(group: &Object<'_>) -> Option<(u32, Vec<u32>)> {
+/// The seed count of the smart pattern group `group` and the identifiers of its
+/// result groups. `None` for a group of another form (§8.3).
+fn smart_pattern_operands(group: &Object<'_>) -> Option<(usize, Vec<u32>)> {
     if !counted_names(group.bytes).any(|(name, _)| name == SMART_PATTERN_FUNCTION) {
         return None;
     }
-    let count = View::u32_le_at(group.bytes, smart_pattern_group::OCCURRENCE_COUNT)?;
+    let first = View::u32_le_at(group.bytes, smart_pattern_group::FIRST_COUNT)?;
+    let second = View::u32_le_at(group.bytes, smart_pattern_group::SECOND_COUNT)?;
     let mut at = smart_pattern_group::LEN;
-    for _ in 0..count {
-        at = after_name(group.bytes, at)?.checked_add(OCCURRENCE_TAIL)?;
+    for _ in 0..first.checked_mul(second)? {
+        at = after_name(group.bytes, at)?.checked_add(NAME_TAIL)?;
     }
-    let seed = View::u32_le_at(group.bytes, at)?;
-    let results = flagged_objects(group.bytes, at.checked_add(RESULTS_AFTER_SEED)?)?;
-    Some((seed, results))
+    let seeds = usize::try_from(View::u32_le_at(group.bytes, at.checked_sub(SEED_LEN)?)?).ok()?;
+    if seeds == 0 {
+        return None;
+    }
+    let end = at.checked_add(seeds.checked_mul(SEED_LEN)?)?;
+    let results = flagged_objects(group.bytes, end.checked_add(RESULTS_AFTER_SEEDS)?)?;
+    Some((seeds, results))
 }
 
-/// The objects that hold the results of the listed smart pattern group `group`
-/// (§8.3): its result groups and the parts that they list. `None` where one of
-/// the parts does not follow the seed or another result in the predecessor
-/// chain.
-fn smart_pattern_results(
+/// The parts that the result group `result` lists for `seeds` seeds (§8.3).
+fn result_parts(result: &Object<'_>, seeds: usize) -> Option<Vec<u32>> {
+    let mut at = pattern_result_group::NAME_LENGTH;
+    for _ in 1..seeds {
+        at = after_name(result.bytes, at)?.checked_add(NAME_TAIL)?;
+    }
+    let parts_at = after_name(result.bytes, at)?.checked_add(PARTS_AFTER_NAME)?;
+    flagged_objects(result.bytes, parts_at).filter(|parts| parts.len() == seeds)
+}
+
+/// The parts that the listed smart pattern group `group` made (§8.3), and its
+/// result groups. `None` where one of the parts does not follow a feature that
+/// is listed before the group or another result in the predecessor chain.
+fn smart_pattern_parts(
     cluster: &Cluster<'_>,
     types: &TypeTable,
+    listed: &[Listed],
     group: &Object<'_>,
-) -> Option<BTreeSet<u32>> {
-    let (seed, results) = smart_pattern_operands(group)?;
+) -> Option<(BTreeSet<u32>, Vec<u32>)> {
+    let (seeds, results) = smart_pattern_operands(group)?;
     let mut named = BTreeMap::new();
     for &id in &results {
         let result = of_class(cluster, types, id, GROUP_CLASS)?;
-        let parts_at = after_name(result.bytes, pattern_result_group::NAME_LENGTH)?
-            .checked_add(PARTS_AFTER_NAME)?;
-        for part in flagged_objects(result.bytes, parts_at)? {
+        for part in result_parts(&result, seeds)? {
             let part = of_class(cluster, types, part, PART_CLASS)?;
             named.insert(part.id, predecessor(&part)?);
         }
     }
     let count = named.len();
-    let mut found = following(named, BTreeSet::from([seed]));
-    if found.len() != count {
-        return None;
-    }
+    let before = listed
+        .iter()
+        .map(|entry| entry.object)
+        .take_while(|&object| object != group.id)
+        .collect();
+    let found = following(named, before);
+    (found.len() == count).then_some((found, results))
+}
+
+/// The feature copies that the listed smart pattern group `group` made of its
+/// seeds (§8.3).
+pub(crate) fn smart_pattern_copies(
+    cluster: &Cluster<'_>,
+    types: &TypeTable,
+    listed: &[Listed],
+    group: &Object<'_>,
+) -> Option<BTreeSet<u32>> {
+    smart_pattern_parts(cluster, types, listed, group).map(|(parts, _)| parts)
+}
+
+/// The objects that hold the results of the listed smart pattern group `group`
+/// (§8.3): its result groups and the parts that they list.
+fn smart_pattern_results(
+    cluster: &Cluster<'_>,
+    types: &TypeTable,
+    listed: &[Listed],
+    group: &Object<'_>,
+) -> Option<BTreeSet<u32>> {
+    let (mut found, results) = smart_pattern_parts(cluster, types, listed, group)?;
     found.extend(results);
     Some(found)
 }
 
 /// The objects that hold the results of the listed group `group` (§8.3).
-fn results(cluster: &Cluster<'_>, types: &TypeTable, group: &Object<'_>) -> Option<BTreeSet<u32>> {
-    mirror_results(cluster, types, group).or_else(|| smart_pattern_results(cluster, types, group))
+fn results(
+    cluster: &Cluster<'_>,
+    types: &TypeTable,
+    listed: &[Listed],
+    group: &Object<'_>,
+) -> Option<BTreeSet<u32>> {
+    mirror_results(cluster, types, group)
+        .or_else(|| smart_pattern_results(cluster, types, listed, group))
 }
 
 /// The parts that a section view owner holds (§4.1). `None` where `owner` is
@@ -221,7 +266,7 @@ fn unlisted(
         }
         if let Some(group) = cluster.object(entry.object) {
             known.extend(carrier_candidates(cluster, types, &group));
-            known.extend(results(cluster, types, &group).unwrap_or_default());
+            known.extend(results(cluster, types, listed, &group).unwrap_or_default());
         }
     }
     let mut kinds = BTreeMap::new();

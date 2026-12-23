@@ -20,6 +20,8 @@ use crate::test_support::{
 };
 use crate::SolidEdgeCodec;
 
+mod mirrored_patterns;
+
 /// Agreement of a computed millimetre or radian value with the hand-computed
 /// one.
 const EPS_VALUE: f64 = 1e-9;
@@ -618,6 +620,8 @@ fn an_older_group_and_pattern_object_store_a_circular_pattern() {
     assert_eq!(*count, 4);
     assert!(near(step.get(), FRAC_PI_6));
     assert!(codes(&result).contains(&"feature.legacy-operands-assumed".to_owned()));
+    // The older object of this document stores no occurrence table.
+    assert!(codes(&result).contains(&"feature.pattern-occurrences-unread".to_owned()));
 }
 
 #[test]
