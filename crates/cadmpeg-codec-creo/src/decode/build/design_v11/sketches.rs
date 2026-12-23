@@ -50,7 +50,8 @@ use crate::decode::sketch_ids::{
     feature_definition_has_sketch_design, model_sketch_id, section_owner_feature_id,
     sketch_feature_id,
 };
-use crate::decode::uniqueness::exactly_one;
+use crate::decode::uniqueness::{exactly_one, is_trajectory_chain};
+use crate::feature::definitions::FeatureDefinition;
 
 const SKETCH_POINT: IdentityNamespace =
     cadmpeg_ir::identity_namespace!("creo", "model", "sketch_point");
@@ -247,14 +248,21 @@ fn joins(scan: &ContainerScan) -> Result<BTreeMap<SketchId, Join>, CodecError> {
         let Some(row) = section_owner_feature_id(scan, definition.identity.id(), &sketch) else {
             continue;
         };
-        let definition = definition
-            .identity
-            .owner_feature_id()
+        let definition = section_holder(definition)
             .map(|id| crate::identity::compose_checked(&crate::identity::MODEL_FEATURE, id))
             .transpose()?;
         joins.entry(sketch).or_insert(Join { row, definition });
     }
     Ok(joins)
+}
+
+/// The feature that can hold the section of `definition`. A trajectory chain
+/// is a path, never the section of its feature.
+pub(super) fn section_holder(definition: &FeatureDefinition) -> Option<u32> {
+    definition
+        .identity
+        .owner_feature_id()
+        .filter(|_| !is_trajectory_chain(definition))
 }
 
 /// States every section.

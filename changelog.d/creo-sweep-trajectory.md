@@ -8,3 +8,6 @@
 - Creo: a labelled datum table with a positional second entry is read, so the
   sections on its planes have their feature. The trajectory chain definition of
   a sweep is not counted as a section of it.
+- Creo: a trajectory sweep or blend with a cap face at both ends is stated as a
+  solid (`feature.sweep-solid-inferred`). A sweep whose circular section is
+  placed at the path start names that sketch as its profile.

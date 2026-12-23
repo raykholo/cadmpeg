@@ -10,7 +10,7 @@ use super::super::uniqueness::{exactly_one, unique_feature_profile_ref};
 use super::draft::section_sweep_boolean_operation;
 use crate::container::ContainerScan;
 use crate::feature::definitions::{FeatureDefinition, FeatureSegmentKind};
-use crate::feature::entity::sketch_curve_sources;
+use crate::feature::entity::{sketch_curve_sources, FeatureEntityTable};
 use crate::feature::operations::{CurveChainReference, FeatureNameRecord, CURVE_CHAIN_REFERENCE};
 use crate::feature::rows::{unanimous_form, BLEND_FORM, TRAJECTORY_SWEEP_FORM};
 use crate::feature::schema::SchemaClass;
@@ -184,6 +184,22 @@ fn path_section<'a>(
     (of_chain(definition) || !definitions.iter().any(of_chain)).then_some((chain, definition))
 }
 
+/// The generated-table class of the cap face at the start of a sweep or blend.
+const START_CAP_CLASS: u32 = 204;
+/// The generated-table class of the cap face at its end.
+const END_CAP_CLASS: u32 = 203;
+
+/// `Some(true)` where the one generated-entity table of `feature` names a cap
+/// face at both ends. A protrusion or cut with both caps closes a volume; one
+/// cap or none does not say what the result is. A surface sweep or blend can be
+/// capped too, but its root class is not a protrusion or cut, so it does not
+/// reach this rule.
+fn capped_solid(tables: &[FeatureEntityTable], feature: u32) -> Option<bool> {
+    let table = exactly_one(tables.iter().filter(|table| table.feature_id == feature))?;
+    let has = |class| table.entries.iter().any(|entry| entry.class_id() == class);
+    (has(START_CAP_CLASS) && has(END_CAP_CLASS)).then_some(true)
+}
+
 /// The sweep or blend of a protrusion or cut whose rows state its form.
 pub(super) fn path_sweep_operation(
     scan: &ContainerScan,
@@ -202,12 +218,13 @@ pub(super) fn path_sweep_operation(
     }
     let records = &scan.features.name_records;
     let effect = section_sweep_boolean_operation(None, kind, false, source_carriers.prior_body());
+    let solid = capped_solid(&scan.features.entity_tables, feature_id);
     match unanimous_form(&scan.features.rows, feature_id)? {
         TRAJECTORY_SWEEP_FORM => Some(Operation::Sweep(Sweep {
             profile: unique_feature_profile_ref(scan, source_carriers, feature_id),
             path: sweep_path(scan, source_carriers, feature_id),
             effect,
-            solid: None,
+            solid,
             witnessed: name_record_witness(
                 records,
                 feature_id,
@@ -225,7 +242,7 @@ pub(super) fn path_sweep_operation(
             Some(Operation::Blend(Blend {
                 sections,
                 effect,
-                solid: None,
+                solid,
                 witnessed,
             }))
         }
@@ -235,15 +252,19 @@ pub(super) fn path_sweep_operation(
 
 #[cfg(test)]
 mod tests {
+    use std::collections::BTreeSet;
+
     use super::{
-        blend_sections, connected_run, model_sketch_id, name_record_witness, path_section,
-        sweep_path,
+        blend_sections, capped_solid, connected_run, model_sketch_id, name_record_witness,
+        path_section, sweep_path,
     };
     use crate::feature::definitions::{
         DefinitionIdentity, FeatureCircleSegment, FeatureDefinition, FeatureSegment,
         FeatureSegmentKind, FeatureSegmentTable,
     };
-    use crate::feature::entity::{EntryPayload, FeatureEntityTable, FeatureEntityTableEntry};
+    use crate::feature::entity::{
+        EntryPayload, FeatureEntityTable, FeatureEntityTableEntry, PlainClass,
+    };
     use crate::feature::operations::{CurveChainReference, FeatureNameRecord};
     use crate::feature::schema::SchemaClass;
     use crate::feature::segment_rows::SegmentRow;
@@ -292,6 +313,35 @@ mod tests {
             recipe_name: recipe.to_vec(),
             offset: 0,
         }
+    }
+
+    fn caps(feature: u32, classes: &[u32]) -> FeatureEntityTable {
+        let entries = classes
+            .iter()
+            .zip(1..)
+            .map(|(&class, entity_id)| FeatureEntityTableEntry {
+                entity_id,
+                payload: PlainClass::new(class)
+                    .map_or(EntryPayload::Source { entity: None }, |class| {
+                        EntryPayload::Plain { class }
+                    }),
+                prefixed: false,
+                offset: 0,
+                end_offset: 0,
+            })
+            .collect();
+        FeatureEntityTable::new(feature, 29, entries, &BTreeSet::new(), 0)
+    }
+
+    #[test]
+    fn a_cap_at_both_ends_states_a_solid() {
+        assert_eq!(capped_solid(&[caps(7, &[204, 200, 203])], 7), Some(true));
+        for classes in [&[204, 200][..], &[203, 200], &[200, 200], &[]] {
+            assert_eq!(capped_solid(&[caps(7, classes)], 7), None);
+        }
+        assert_eq!(capped_solid(&[caps(8, &[204, 203])], 7), None);
+        assert_eq!(capped_solid(&[caps(7, &[204]), caps(8, &[203])], 7), None);
+        assert_eq!(capped_solid(&[], 7), None);
     }
 
     #[test]

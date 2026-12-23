@@ -22,6 +22,7 @@ use cadmpeg_ir::units::FinitePoint2;
 use serde_json::Value;
 
 use super::super::operations::selections;
+use super::super::sketches::section_holder;
 use super::{place_section, section_circle, state_circle, state_path, trajectory, Trajectory};
 use crate::datum::act_entity::tests::chain_payload;
 use crate::decode::sweep::nurbs::interpolation_spline_curve;
@@ -326,9 +327,21 @@ fn placed(ir: &mut CadIr) -> bool {
 
 #[test]
 fn the_circle_of_the_tube_radius_is_centred_on_the_path_start() {
-    let mut ir = CadIr::empty();
+    let mut ir = model();
     circle_sketch(&mut ir, 1.0);
     assert!(placed(&mut ir));
+    let Some(FeatureOperation::Sweep(sweep)) = ir
+        .design
+        .features
+        .first()
+        .map(|feature| &feature.definition.operation)
+    else {
+        panic!("sweep");
+    };
+    let SweepSection::Profile(section) = &sweep.section else {
+        panic!("profile section");
+    };
+    assert!(matches!(section.picks, Picks::Named(_)));
     let Some(SketchPlane::Placed(placement)) = ir.design.sketches.first().map(|s| &s.plane) else {
         panic!("placed sketch");
     };
@@ -341,16 +354,16 @@ fn the_circle_of_the_tube_radius_is_centred_on_the_path_start() {
 
 #[test]
 fn another_section_is_not_placed() {
-    let mut other_radius = CadIr::empty();
+    let mut other_radius = model();
     circle_sketch(&mut other_radius, 2.0);
     assert!(!placed(&mut other_radius));
-    let mut two_curves = CadIr::empty();
+    let mut two_curves = model();
     circle_sketch(&mut two_curves, 1.0);
     let mut second = two_curves.design.sketch_entities[0].clone();
     second.id = item(json!("creo:model:sketch_entity#2"));
     two_curves.design.sketch_entities.push(second);
     assert!(!placed(&mut two_curves));
-    assert!(!placed(&mut CadIr::empty()));
+    assert!(!placed(&mut model()));
 }
 
 /// A section of one circle segment 11 and one saved circle of `radius`.
@@ -409,4 +422,13 @@ fn a_solved_sketch_entity_keeps_its_geometry() {
         [0.0; 2],
         2.0
     ));
+}
+
+#[test]
+fn a_trajectory_chain_holds_no_section_of_its_feature() {
+    assert_eq!(section_holder(&definition(7, chain_payload())), None);
+    assert_eq!(
+        section_holder(&definition(7, b"no chain".to_vec())),
+        Some(7)
+    );
 }

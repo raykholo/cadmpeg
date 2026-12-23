@@ -264,6 +264,8 @@ pub(crate) enum CreoLossCode {
     /// A sweep section takes its plane from the start of the swept faces and in-plane axes that
     /// no record states.
     FeatureSweepSectionFrameInferred,
+    /// A sweep or blend is stated as a solid because its feature has a cap face at both ends.
+    FeatureSweepSolidInferred,
     /// The stored axis sign of a compact simple hole is read as its drilling direction.
     FeatureHoleDirectionAssumed,
     /// Shell wall direction follows linked planar surface offsets.
@@ -510,6 +512,7 @@ impl CreoLossCode {
             Self::FeatureSectionOwnerInferred => "feature.section-owner-inferred",
             Self::FeatureSectionPlaneInferred => "feature.section-plane-inferred",
             Self::FeatureSweepSectionFrameInferred => "feature.sweep-section-frame-inferred",
+            Self::FeatureSweepSolidInferred => "feature.sweep-solid-inferred",
             Self::FeatureHoleDirectionAssumed => "feature.hole-direction-assumed",
             Self::FeatureShellDirectionInferred => "feature.shell-direction-inferred",
             Self::FeatureHoleDepthComputed => "feature.hole-depth-computed",
@@ -684,6 +687,7 @@ impl CreoLossCode {
             | Self::FeatureSectionOwnerInferred
             | Self::FeatureSectionPlaneInferred
             | Self::FeatureSweepSectionFrameInferred
+            | Self::FeatureSweepSolidInferred
             | Self::FeatureHoleDirectionAssumed
             | Self::FeatureShellDirectionInferred
             | Self::FeatureHoleDepthComputed
@@ -860,6 +864,7 @@ impl CreoLossCode {
             | Self::FeatureSectionOwnerInferred
             | Self::FeatureSectionPlaneInferred
             | Self::FeatureSweepSectionFrameInferred
+            | Self::FeatureSweepSolidInferred
             | Self::FeatureHoleDirectionAssumed
             | Self::FeatureShellDirectionInferred
             | Self::FeatureHoleDepthComputed
@@ -1199,6 +1204,10 @@ mod tests {
         assert_eq!(
             super::CreoLossCode::FeatureSweepPathInferred.code(),
             "feature.sweep-path-inferred"
+        );
+        assert_eq!(
+            super::CreoLossCode::FeatureSweepSolidInferred.code(),
+            "feature.sweep-solid-inferred"
         );
         assert_eq!(
             super::CreoLossCode::FeatureBlendSectionAxesInferred.code(),
