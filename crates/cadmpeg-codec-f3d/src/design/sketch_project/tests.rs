@@ -1777,3 +1777,81 @@ fn point_repeating_an_earlier_point_tag_takes_the_record_index_key() {
         .collect::<Vec<_>>();
     assert_eq!(ids, expected);
 }
+
+#[test]
+fn a_sketch_within_the_linear_tolerance_of_its_plane_stays_planar() {
+    let placement = DesignSketchPlacement {
+        frame: crate::records::sketch_placement::DesignSketchFrame::new(
+            0,
+            crate::records::sketch_placement::DesignSketchFrameForm::ScopeCompact,
+        )
+        .unwrap(),
+        id: "f3d:Design/BulkStream.dat:placement#100".into(),
+        scope_record_index: None,
+        entity_id: crate::records::identity::DesignEntityId::try_from("Sketch_42".to_owned())
+            .expect("valid entity ID"),
+        visibility: None,
+        display_name: None,
+        class_tag: crate::records::references::DesignClassTag::try_from("300".to_owned()).unwrap(),
+        record_index: 100,
+        paired_class_tag: crate::records::references::DesignClassTag::try_from("259".to_owned())
+            .unwrap(),
+    };
+    let line = |w: f64| SketchCurveIdentity {
+        planar_z_noise: None,
+        tail_marker: None,
+        construction: None,
+        id: "f3d:Design/BulkStream.dat:curve#101".to_owned(),
+        record_index: 101,
+        owner_reference: Some(42),
+        geometry_group: None,
+        class_tag: crate::records::references::DesignClassTag::try_from("308".to_owned()).unwrap(),
+        byte_offset: 101,
+        geometry_offset: 133,
+        entity_genesis: None,
+        primary_id: std::num::NonZeroU64::new(5).unwrap(),
+        secondary_id: 0,
+        geometry: Some(
+            SketchCurveGeometry::line(
+                Point3::new(0.0, 0.0, w),
+                Point3::new(4.0, 0.0, w),
+                Vector3::new(1.0, 0.0, 0.0),
+                Vector3::new(0.0, 0.0, 1.0),
+            )
+            .unwrap(),
+        ),
+        fixed: None,
+    };
+    for (w, planar) in [(EPS_POINT_PROJECTION / 2.0, true), (1.0, false)] {
+        let curves = [line(w)];
+        let (sketches, entities) = crate::test_support::with_decode_context(|ctx| {
+            project_sketch_design(
+                ctx,
+                &SketchProjectInputs::new(std::slice::from_ref(&placement), &[], &curves, &[], &[]),
+                EPS_POINT_PROJECTION,
+            )
+        })
+        .expect("planar projection");
+        let spatial = crate::test_support::with_decode_context(|ctx| {
+            project_spatial_sketch_design(
+                ctx,
+                (
+                    std::slice::from_ref(&placement),
+                    &std::collections::BTreeSet::new(),
+                ),
+                &[],
+                &curves,
+                &[],
+                &[],
+                SpatialProfileSearch {
+                    linear_tolerance: EPS_POINT_PROJECTION,
+                    work: SPATIAL_PROFILE_SEARCH_WORK,
+                },
+            )
+        })
+        .expect("spatial projection");
+        assert_eq!(sketches.len(), usize::from(planar));
+        assert_eq!(entities.len(), usize::from(planar));
+        assert_eq!(spatial.sketches.len(), usize::from(!planar));
+    }
+}

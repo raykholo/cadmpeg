@@ -2096,7 +2096,8 @@ fn placement_origin_scale(placement: &DesignSketchPlacement) -> f64 {
     }
 }
 
-pub(super) fn sketch_curve_is_spatial(curve: &SketchCurveIdentity) -> bool {
+pub(super) fn sketch_curve_is_spatial(curve: &SketchCurveIdentity, linear_tolerance: f64) -> bool {
+    let planar_point = |point: &Point3| planar_point(point, linear_tolerance);
     match curve.geometry.as_ref() {
         Some(SketchCurveGeometry::Line { start, end, .. }) => {
             !(planar_point(start.as_raw()) && planar_point(end.as_raw()))

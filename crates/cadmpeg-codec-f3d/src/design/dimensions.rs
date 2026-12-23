@@ -129,7 +129,6 @@ const EPS_DIMENSIONS_PARALLEL_LINE_OFFSET_E12: f64 = 1.0e-12;
 const EPS_DIMENSIONS_PARALLEL_LINE_OFFSET_E9: f64 = 1.0e-9;
 const EPS_DIMENSIONS_REFLECTED_GEOMETRY_MATCHES_E9: f64 = 1.0e-9;
 const EPS_DIMENSIONS_SKETCH_POINTS_CLOSE_E9: f64 = 1.0e-9;
-const EPS_DIMENSIONS_PLANAR_POINT_E9: f64 = 1.0e-9;
 const EPS_DIMENSIONS_SKETCH_NORMAL_SIGN_E9: f64 = 1.0e-9;
 
 const PRESENTATION_MIN_LINE_LENGTH: f64 = 1.0e-12;
@@ -7097,8 +7096,8 @@ pub(super) fn relation_kind_name(relation: &SketchRelation) -> String {
     Names(names).to_string()
 }
 
-pub(super) fn planar_point(point: &Point3) -> bool {
-    point.is_finite() && point.z.abs() <= EPS_DIMENSIONS_PLANAR_POINT_E9
+pub(super) fn planar_point(point: &Point3, linear_tolerance: f64) -> bool {
+    point.is_finite() && point.z.abs() <= linear_tolerance
 }
 
 pub(super) fn sketch_normal_sign(normal: &Vector3) -> Option<f64> {
