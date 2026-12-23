@@ -24,7 +24,7 @@ fn partial_connector_operands_survive_standalone_and_archive_rebinding() {
                 joints: &mut joints,
             },
             &children,
-            &children,
+            (&children, &std::collections::BTreeMap::new()),
             &std::collections::BTreeSet::new(),
             mode,
             &mut losses,

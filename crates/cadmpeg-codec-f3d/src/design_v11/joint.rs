@@ -202,50 +202,65 @@ impl<'a> Places<'a> {
         Some((occurrence, keys))
     }
 
+    /// The one occurrence that `key` names among those of the definition
+    /// that `at` places.
+    fn child(&self, at: &Occurrence, key: &str) -> Option<&'a Occurrence> {
+        let mut named = self
+            .children
+            .get(&at.prototype)?
+            .iter()
+            .filter(|child| self.keys.names(child, key));
+        match (named.next(), named.next()) {
+            (Some(child), None) => Some(*child),
+            _ => None,
+        }
+    }
+
     /// The path from `owner` to the occurrence that a rigid-group connector
     /// names; empty where it names the root of `owner`. The walk goes down
     /// through the definition each occurrence places, so the stored keys pick
-    /// the placement of a definition that several occurrences place. `None`
-    /// where a key names no single child.
+    /// the placement of a definition that several occurrences place.
     fn member_path(
         &self,
         connector: &Connector,
         owner: &ProductDefinitionId,
-    ) -> Option<OccurrencePath> {
+    ) -> Result<OccurrencePath, MemberMiss> {
         let operand = &connector.operand;
         let (start, below) = match &operand.container {
             OperandContainer::Root => {
                 return (operand.object == ZERO_GUID && operand.subelements.is_empty())
-                    .then(|| OccurrencePath(Vec::new()));
+                    .then(|| OccurrencePath(Vec::new()))
+                    .ok_or(MemberMiss::Unnamed);
             }
             OperandContainer::Occurrence {
                 occurrence,
                 occurrence_path,
             } => (occurrence, occurrence_path),
-            OperandContainer::External { .. } => return None,
+            OperandContainer::External { .. } => return Err(MemberMiss::Unnamed),
         };
         let mut keys = below.iter().chain(&operand.subelements).peekable();
         if connector.member_root.as_ref() == Some(owner)
             && operand.object == ZERO_GUID
             && keys.peek().is_none()
         {
-            return Some(OccurrencePath(Vec::new()));
+            return Ok(OccurrencePath(Vec::new()));
         }
         let mut at = self
             .occurrences
             .iter()
-            .find(|occurrence| occurrence.id == *start)?;
+            .find(|occurrence| occurrence.id == *start)
+            .ok_or(MemberMiss::Unnamed)?;
         let mut chain = vec![at];
         for key in keys {
-            let mut named = self
-                .children
-                .get(&at.prototype)?
-                .iter()
-                .filter(|child| self.keys.names(child, key));
-            let (Some(child), None) = (named.next(), named.next()) else {
-                return None;
-            };
-            at = *child;
+            // A document definition stands for a referenced design that the
+            // file does not hold, so it lists none of that design's children.
+            at = self.child(at, key).ok_or_else(|| {
+                if crate::xref::is_document_definition(&at.prototype) {
+                    MemberMiss::Unheld
+                } else {
+                    MemberMiss::Unnamed
+                }
+            })?;
             chain.push(at);
         }
         let listed = chain
@@ -253,7 +268,7 @@ impl<'a> Places<'a> {
             .rposition(|occurrence| self.owners.get(&occurrence.id) == Some(&owner));
         let mut path = match listed {
             Some(_) => OccurrencePath(Vec::new()),
-            None => self.path(start, owner)?,
+            None => self.path(start, owner).ok_or(MemberMiss::Unnamed)?,
         };
         let walked = listed.unwrap_or(1);
         path.0
@@ -261,7 +276,27 @@ impl<'a> Places<'a> {
                 occurrence: StepRef::Occurrence(occurrence.id.clone()),
                 configuration: None,
             }));
-        Some(path)
+        Ok(path)
+    }
+}
+
+/// Why a rigid-group member has no occurrence path.
+enum MemberMiss {
+    /// Its keys continue into a referenced design that the file does not hold.
+    Unheld,
+    /// Its keys name no single occurrence.
+    Unnamed,
+}
+
+/// The reason a rigid group that `resolved` states, with `unheld` members in
+/// referenced designs that the file does not hold.
+fn unresolved_group(resolved: &'static str, unheld: usize) -> Cow<'static, str> {
+    if unheld == 0 {
+        Cow::Borrowed(resolved)
+    } else {
+        Cow::Owned(format!(
+            "{resolved}; {unheld} member(s) lie in a referenced design that the file does not hold"
+        ))
     }
 }
 
@@ -676,15 +711,25 @@ impl<'a> Site<'_, 'a> {
         connectors
     }
 
-    /// The context of a pick in `occurrence`, or below it in the occurrences
-    /// the native keys `below` name and the document does not hold: the path
-    /// from `owner`, through `owner` where the feature's definition is
-    /// another.
+    /// The context of a pick in `occurrence`, or below it where the native
+    /// keys `below` name: the path from `owner`, through `owner` where the
+    /// feature's definition is another. A key that names one child of the
+    /// definition the step before places is that occurrence; from the first
+    /// key that does not, the steps are native.
     fn context(&self, occurrence: &OccurrenceId, below: &[String]) -> Option<PickContext> {
-        let mut path = self.inputs.places.path(occurrence, self.owner)?;
+        let places = &self.inputs.places;
+        let mut path = places.path(occurrence, self.owner)?;
+        let mut at = places
+            .occurrences
+            .iter()
+            .find(|candidate| candidate.id == *occurrence);
         for key in below {
+            at = at.and_then(|at| places.child(at, key));
             path.0.push(PathStep {
-                occurrence: StepRef::Native(native_name([key.as_str()])?),
+                occurrence: match at {
+                    Some(child) => StepRef::Occurrence(child.id.clone()),
+                    None => StepRef::Native(native_name([key.as_str()])?),
+                },
                 configuration: None,
             });
         }
@@ -764,8 +809,7 @@ impl<'a> Site<'_, 'a> {
         if source.group {
             return self
                 .rigid_group(joint)
-                .map(|group| FeatureOperation::RigidGroup(Box::new(group)))
-                .map_err(Cow::Borrowed);
+                .map(|group| FeatureOperation::RigidGroup(Box::new(group)));
         }
         let form = &joint.form;
         let (kind, unturn, mut native_options, source_settings) = match form {
@@ -964,12 +1008,13 @@ impl<'a> Site<'_, 'a> {
     /// The rigid group of the as-built scope `joint` names: the occurrences
     /// its joints connect, with each member's locator frame and each
     /// unresolved member as native options.
-    fn rigid_group(&self, joint: &ScopeJoint) -> Result<RigidGroup, &'static str> {
+    fn rigid_group(&self, joint: &ScopeJoint) -> Result<RigidGroup, Cow<'static, str>> {
         let connectors = self.placed(joint);
         let mut members = BTreeSet::new();
         let mut native_options = NativeOptions::new();
         let additional = self.inputs.source(joint).additional_members;
         let mut seen = BTreeSet::new();
+        let mut unheld = 0;
         for (index, (member_joint, connector)) in connectors.into_iter().enumerate() {
             let ordinal = if index < 2 || additional.is_empty() {
                 index
@@ -984,8 +1029,9 @@ impl<'a> Site<'_, 'a> {
             };
             let member = self.inputs.places.member_path(connector, self.owner);
             let named = match &member {
-                Some(path) => steps(path),
-                None => {
+                Ok(path) => steps(path),
+                Err(miss) => {
+                    unheld += usize::from(matches!(miss, MemberMiss::Unheld));
                     let listing = stored_parts(&connector.operand).join("/");
                     insert_text(
                         &mut native_options,
@@ -1000,17 +1046,21 @@ impl<'a> Site<'_, 'a> {
                 &format!("locator.{ordinal}"),
                 format!("{named}: {}", rows(&connector.frame)),
             );
-            if let Some(member) = member {
+            if let Ok(member) = member {
                 members.insert(member);
             }
         }
         if members.len() == 1 {
-            return Err(
+            return Err(unresolved_group(
                 "only one distinct rigid-group member resolves; remaining locators stay native",
-            );
+                unheld,
+            ));
         }
         if members.is_empty() {
-            return Err("no rigid-group members resolve; locators stay native");
+            return Err(unresolved_group(
+                "no rigid-group members resolve; locators stay native",
+                unheld,
+            ));
         }
         for (index, locator) in additional.iter().enumerate() {
             let ordinal = index + 2;
