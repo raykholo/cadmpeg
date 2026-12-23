@@ -1,10 +1,13 @@
 // SPDX-License-Identifier: Apache-2.0
 //! Flange feature forms and owner-bound angle, height, and radius dimensions.
 
+use super::round::round_placed_cylinder_radii;
 use crate::container::ContainerScan;
 use crate::decode::operation::Operation;
+use crate::decode::source_carriers::SourceUnitCarriers;
 use crate::feature::dimensions::ModelDimension;
 use cadmpeg_ir::design::ops::sheet_metal::HeightDatum;
+use cadmpeg_ir::document::CadIr;
 use cadmpeg_ir::scalar::{Angle, PositiveLength};
 
 /// First `attr_arr` element of the dimensions that state the wall's own height
@@ -16,10 +19,14 @@ const OUTER_HEIGHT_DIMENSION_TYPE: u32 = 1;
 const INNER_HEIGHT_DIMENSION_TYPE: u32 = 2;
 /// `dim_type` of a radius dimension.
 const RADIUS_DIMENSION_TYPE: u32 = 3;
+/// Relative difference within which a cylinder has the dimensioned radius.
+const EPS_BEND_RADIUS: f64 = 1.0e-6;
 
 /// Read an agreed flange form and its consensus owner-bound dimensions.
 pub(in super::super) fn flange_operation(
     scan: &ContainerScan,
+    ir: &CadIr,
+    source_carriers: &SourceUnitCarriers,
     feature_id: u32,
 ) -> Option<Operation> {
     let mut rows = scan
@@ -55,7 +62,7 @@ pub(in super::super) fn flange_operation(
     Some(Operation::Flange {
         angle,
         height: height(&scan.features.dimensions, feature_id),
-        radius: radius(&scan.features.dimensions, feature_id),
+        radius: radius(scan, ir, source_carriers, feature_id),
     })
 }
 
@@ -84,17 +91,39 @@ fn height(dimensions: &[ModelDimension], feature_id: u32) -> Option<(PositiveLen
     )
 }
 
-/// The inside bend radius: every owner-bound radius dimension must state one
-/// positive value.
-fn radius(dimensions: &[ModelDimension], feature_id: u32) -> Option<PositiveLength> {
-    agreed(
-        dimensions
-            .iter()
-            .filter(|row| {
-                row.feature_id == Some(feature_id) && row.dim_type == RADIUS_DIMENSION_TYPE
-            })
-            .map(|row| row.value.and_then(PositiveLength::new)),
-    )
+/// The inside bend radius: the flange owns exactly one radius dimension, and
+/// the smallest of its own cylinders has that radius. A dimension can also
+/// state an outside radius or an arc of the wall profile, so without the body
+/// its role is not known.
+fn radius(
+    scan: &ContainerScan,
+    ir: &CadIr,
+    source_carriers: &SourceUnitCarriers,
+    feature_id: u32,
+) -> Option<PositiveLength> {
+    let mut dimensions =
+        scan.features.dimensions.iter().filter(|row| {
+            row.feature_id == Some(feature_id) && row.dim_type == RADIUS_DIMENSION_TYPE
+        });
+    let (Some(dimension), None) = (dimensions.next(), dimensions.next()) else {
+        return None;
+    };
+    let radius = dimension.value.and_then(PositiveLength::new)?;
+    let cylinders = scan
+        .surfaces
+        .rows
+        .iter()
+        .filter(|row| {
+            row.feature_id == feature_id && row.kind == crate::surface::SurfaceKind::Cylinder
+        })
+        .count();
+    let placed = round_placed_cylinder_radii(scan, ir, source_carriers, feature_id);
+    // A cylinder without a radius could be the inner one.
+    if placed.len() != cylinders {
+        return None;
+    }
+    let inner = placed.into_iter().reduce(f64::min)?;
+    ((inner - radius.get()).abs() <= EPS_BEND_RADIUS * radius.get().max(1.0)).then_some(radius)
 }
 
 /// The value every candidate states, or `None` when there is no candidate, one

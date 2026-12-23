@@ -1325,7 +1325,7 @@ table and their related identifiers with the class-210 links.
 
 **Question.** Which fields name a flange wall's attachment edge, its relief, and its bend position?
 
-**Known.** Class `952` form `0` defines a flange wall. A type-`10` angle supplies the assumed bend sweep in degrees. Each `dim_array` element stores an attribute array between its owner identifier and its `dim_dat_ptr` compound; the wall angle and wall height have the first element `0x121` and the other dimensions of the flange a different one. The height type (`1` outer sharp corner, `2` inner sharp corner) and the type-`3` inside radius are assumed operands. Which height datum options other than these two store is not known.
+**Known.** Class `952` form `0` defines a flange wall. A type-`10` angle supplies the assumed bend sweep in degrees. Each `dim_array` element stores an attribute array between its owner identifier and its `dim_dat_ptr` compound; the wall angle and wall height have the first element `0x121` and the other dimensions of the flange a different one. The height type (`1` outer sharp corner, `2` inner sharp corner) and the type-`3` inside radius, confirmed by the inner bend cylinder, are assumed operands. Which height datum options other than these two store is not known.
 
 A corner relief of a flange with two attachment edges stores its size as one type-`9` element. Its value changes when only the relief size changes. A change of only the corner gap adds one type-`9` element that holds the gap. The decoded body of these saves does not show the relief, so the body cannot confirm either element.
 

@@ -6325,10 +6325,13 @@ The first `attr_arr` element of a `dim_array` dimension separates the wall's
 own dimensions from the other dimensions that the flange owns. The wall
 dimensions have the element `0x121`. An owner-bound length dimension with that
 element states the wall height: type `1` measures it from the outer sharp
-corner and type `2` from the inner sharp corner. The owner-bound type-`3`
-dimension states the inside bend radius. All candidates for one operand must
-state one positive value, and all height candidates one type; otherwise the
-operand is unread. A read height or radius reports
+corner and type `2` from the inner sharp corner. All height candidates must
+state one positive value and one type; otherwise the height is unread. A
+type-`3` dimension can also state an outside radius or an arc of the wall
+profile. It states the inside bend radius only when the feature owns exactly one
+such dimension and the smallest of the cylinders that the feature owns has that
+radius. A feature with a cylinder of unread radius, or with none, leaves the
+radius unread. A read height or radius reports
 `creo/feature.flange-dimension-roles-assumed`.
 
 The attachment, width, relief, bend position, and direction remain unread and
