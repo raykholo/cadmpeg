@@ -49,8 +49,8 @@ use crate::decode::analytic::planes::{
 };
 use crate::decode::feature_record::FeatureRecord;
 use crate::decode::operation::{
-    Chamfer, CoordinateFrame, Edges, Effect, Extrude, Faces, Hole, HoleForm, HolePlacement,
-    Operation, PlaneFrame, Profile, Revolve, Round, SweepTravel, Thicken,
+    Chamfer, CoordinateFrame, Edges, Effect, Extrude, Faces, Hole, HoleDepth, HoleForm,
+    HolePlacement, Operation, PlaneFrame, Profile, Revolve, Round, SweepTravel, Thicken,
 };
 use crate::decode::sketch_transfer::recipe::{
     feature_recipe, feature_recipe_effect, feature_section_sweep_semantics_conflict,
@@ -615,14 +615,26 @@ pub(in super::super) fn schema_operation(
             .or_else(|| drilled_dimensions.and_then(|(diameter, _, _)| Length::new(diameter)))
             .or_else(|| stepped_dimensions.and_then(|(diameter, _, _)| Length::new(diameter)))
             .and_then(|diameter| PositiveLength::try_from(diameter).ok());
+        // The boundary reading measures its depth; a dimension table states it.
+        let stated = drilled_dimensions.is_some() && boundary_drilled.is_none();
+        let depth = depth
+            .or_else(|| drilled_dimensions.and_then(|(_, _, depth)| NonZeroLength::new(depth)));
+        let depth = if crate::feature::rows::hole_through_all(&scan.features.rows, feature_id) {
+            HoleDepth::ThroughAll
+        } else {
+            match depth {
+                Some(depth) if stated => HoleDepth::Stored(depth),
+                Some(depth) => HoleDepth::Computed(depth),
+                None => HoleDepth::Unread,
+            }
+        };
         return Ok(Operation::Hole(Hole {
             entry,
             placements,
             direction_from_axis,
             form,
             diameter,
-            depth: depth
-                .or_else(|| drilled_dimensions.and_then(|(_, _, depth)| NonZeroLength::new(depth))),
+            depth,
             flat_bottom,
         }));
     }
