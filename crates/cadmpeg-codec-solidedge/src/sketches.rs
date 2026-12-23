@@ -265,25 +265,27 @@ fn entity_id(profile: u32, member: u32, per_profile: bool) -> SketchEntityId {
     }
 }
 
-/// Put the curves of `profile` in the order in which its sketch states them,
-/// which is the order of the entity identities.
-pub(crate) fn order_as_stated(ir: &CadIr, profile: u32, curves: &mut [(u32, PlanarCurve)]) {
+/// The curves of `members` that the sketch of `profile` states, in the order
+/// of their identities, which is the order of the document.
+pub(crate) fn written_members(
+    ir: &CadIr,
+    profile: u32,
+    members: impl Iterator<Item = u32>,
+) -> Vec<u32> {
+    let keys = members
+        .flat_map(|member| {
+            [false, true].map(|per_profile| (entity_id(profile, member, per_profile), member))
+        })
+        .collect::<BTreeMap<_, _>>();
     let sketch = sketch_id(profile);
-    let stated: BTreeSet<&SketchEntityId> = ir
+    let written = ir
         .design
         .sketch_entities
         .iter()
         .filter(|entity| entity.sketch == sketch)
-        .map(|entity| &entity.id)
-        .collect();
-    curves.sort_by_cached_key(|(member, _)| {
-        let own = entity_id(profile, *member, true);
-        if stated.contains(&own) {
-            own
-        } else {
-            entity_id(profile, *member, false)
-        }
-    });
+        .filter_map(|entity| keys.get_key_value(&entity.id))
+        .collect::<BTreeMap<_, _>>();
+    written.into_values().copied().collect()
 }
 
 /// The entities of `curves`, and the number of curves that several sketches
