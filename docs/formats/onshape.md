@@ -1149,6 +1149,9 @@ When both parameters are present, `directionOne` selects the first direction.
 A first or second direction that selects a default plane uses its normal.
 The normals of `Top`, `Front`, and `Right` are +Z, -Y, and +X.
 The direction retains its selection and reversal flag.
+A default plane query can be a `dummyQuery` of its `planeOp`, or a plain
+`qCreatedBy(makeId(name), EntityType.FACE)` query. A direction that selects a
+construction plane feature is not read (ONSHAPE-008).
 A circular pattern stores `axis`, `angle`, and `instanceCount`.
 `equalSpace: true` makes `angle` the total angular extent;
 a full turn distributes the instances around the axis without a repeated

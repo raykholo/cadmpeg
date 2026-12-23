@@ -183,7 +183,11 @@ fn linear(source: &Source<'_>, context: &Context<'_, '_>, second: bool) -> Readi
     };
     let resolved = linear_direction(source, context, direction)?;
     source.usage.account(&[direction]);
-    let inputs = inputs(source, direction, opposite)?;
+    // `picks::selected` does not read a plain `qCreatedBy` query as its default plane.
+    let inputs = match created_plane(source, direction)? {
+        Some(name) => vec![picks::principal_plane_input(name, source.flag(opposite)?)?],
+        None => inputs(source, direction, opposite)?,
+    };
     if source.flag(centered)? {
         return Err(super::Refusal::form(
             "centered pattern count and extent are unresolved",
@@ -217,13 +221,25 @@ fn linear(source: &Source<'_>, context: &Context<'_, '_>, second: bool) -> Readi
     })
 }
 
+/// The default plane that the one plain `qCreatedBy` query under `key` names.
+fn created_plane(source: &Source<'_>, key: &str) -> Reading<Option<&'static str>> {
+    let [query] = features::queries(source.record, key)? else {
+        return Ok(None);
+    };
+    Ok(crate::reader::sketch::created_default_plane(query))
+}
+
 fn linear_direction(
     source: &Source<'_>,
     context: &Context<'_, '_>,
     key: &'static str,
 ) -> Reading<UnitVector3> {
+    let queries = match created_plane(source, key)? {
+        Some(name) => cadmpeg_core::json!([{"featureId":name}]),
+        None => features::queries(source.record, key)?.into(),
+    };
     let support = cadmpeg_core::json!({"parameters":[{
-        "parameterId":"sketchPlane", "queries":features::queries(source.record, key)?
+        "parameterId":"sketchPlane", "queries":queries
     }]});
     let plane = crate::reader::sketch::frame(
         &support,

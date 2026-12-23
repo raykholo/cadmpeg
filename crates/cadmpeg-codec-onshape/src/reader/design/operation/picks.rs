@@ -165,18 +165,39 @@ fn datum(source: &Source<'_>, key: &str) -> Reading<Option<cadmpeg_ir::design::i
     ))
 }
 
+/// The construction input of the default plane `name`.
+pub(super) fn principal_plane_input(name: &str, reversed: bool) -> Reading<ConstructionInput> {
+    let entity = principal_entity(name).ok_or("the default plane name is unknown")?;
+    Ok(ConstructionInput {
+        role: None,
+        reference: Some(InputReference::Picks(selection(vec![pick(
+            PickTarget::Principal {
+                entity,
+                container: None,
+            },
+        )])?)),
+        value: None,
+        reversed: Some(reversed),
+    })
+}
+
+fn principal_entity(name: &str) -> Option<PrincipalEntity> {
+    match name {
+        "Top" => Some(PrincipalEntity::XyPlane),
+        "Front" => Some(PrincipalEntity::XzPlane),
+        "Right" => Some(PrincipalEntity::YzPlane),
+        _ => None,
+    }
+}
+
 /// The default plane, or the construction-plane feature, that the one query under `key` names.
 fn plane_target(source: &Source<'_>, key: &str) -> Reading<Option<PickTarget>> {
-    let entity = match features::datum_plane(source.record, key)?.as_deref() {
-        Some("Top") => PrincipalEntity::XyPlane,
-        Some("Front") => PrincipalEntity::XzPlane,
-        Some("Right") => PrincipalEntity::YzPlane,
-        _ => {
-            return Ok(datum(source, key)?.map(|feature| PickTarget::Datum {
-                feature,
-                part: None,
-            }))
-        }
+    let name = features::datum_plane(source.record, key)?;
+    let Some(entity) = name.as_deref().and_then(principal_entity) else {
+        return Ok(datum(source, key)?.map(|feature| PickTarget::Datum {
+            feature,
+            part: None,
+        }));
     };
     Ok(Some(PickTarget::Principal {
         entity,

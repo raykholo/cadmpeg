@@ -157,6 +157,21 @@ pub(super) fn frame(
     }
 }
 
+/// The default plane that a plain `qCreatedBy(makeId(name),EntityType.FACE)` query names.
+pub(super) fn created_default_plane(query: &Value) -> Option<&'static str> {
+    let compact = query
+        .get("queryString")?
+        .as_str()?
+        .chars()
+        .filter(|c| !c.is_whitespace())
+        .collect::<String>();
+    let body = compact.trim_end_matches(';');
+    let body = body.strip_prefix("query=").unwrap_or(body);
+    ["Top", "Front", "Right"]
+        .into_iter()
+        .find(|name| body == format!("qCreatedBy(makeId(\"{name}\"),EntityType.FACE)"))
+}
+
 /// The plane feature named by `dummyQuery(id+"<feature>.planeOp",EntityType.FACE)`.
 pub(super) fn dummy_plane_operation(query: &str) -> Option<String> {
     let compact = query
