@@ -1596,12 +1596,19 @@ entity, defined as the projection of the stored body edge, with its solved
 curve; the region names it as it names a drawn curve. Other face edges are not
 stated. The stored query does not name the face edges, so the reader records
 `sketch.region-face-edge-assumed` (ONSHAPE-046). The query refuses when the sketch
-curves alone close a region that the face edges divide, or when the face has an
-edge that the reading needs and cannot state. When the face edges are unread and
-the sketch curves alone close the region, the reader takes that region and
-records the same code with the reason. When a feature selects the whole sketch,
-the region that needs face edges refuses, because the whole sketch would gain
-those edges.
+curves alone close an arranged region that the face edges divide. One face edge
+that is not a line or a circle, or that is missing, makes the face edges unread.
+Then a region that the sketch curves leave open refuses, also where that edge is
+not on its boundary. When the sketch curves alone close the region, the reader
+takes that region and records the same code with the reason. When a feature
+selects the whole sketch, the region that needs face edges refuses, because the
+whole sketch would gain those edges. A loft section that needs face edges
+refuses, because the reader states the sketch before it reads the section.
+
+A region that a source loop or the listed edges close is read without the face
+edges. One trimmed part of a full circle whose directed side is outside the
+circle selects the region outside the circle by the source loops, not by the
+arrangement.
 
 A region query that stores no deterministic id, and resolves to one face
 description, selected no face when the bundle was captured. It adds no region,

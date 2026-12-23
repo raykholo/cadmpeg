@@ -314,7 +314,7 @@ Need: On one rectangular face, save a sketch with one line across the face, and 
 
 Conflict: Without the face edges the query names no closed region. When the face edges divide a region that the sketch curves close, the query can name the whole region or a part of it.
 
-Note: The decoder uses the face edges when `disableImprinting` is `false` or absent and the sketch curves leave the region open, and charges `sketch.region-face-edge-assumed`. A region that the face edges divide keeps the feature native. Where the face edges are unread, a region that the sketch curves close is read as whole, with the same loss.
+Note: The decoder uses the face edges when `disableImprinting` is `false` or absent and the sketch curves leave the region open, and charges `sketch.region-face-edge-assumed`. An arranged region that the face edges divide keeps the feature native. Where the face edges are unread, an arranged region that the sketch curves close is read as whole, with the same loss. A region that a source loop or the listed edges close is read as whole without a test against the face edges.
 
 ## ONSHAPE-4440 — Flange alignment face and height datum
 
