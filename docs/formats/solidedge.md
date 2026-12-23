@@ -687,7 +687,7 @@ No weight field is known. Each readable spline is read as polynomial with
 
 Members of other classes are relations (§5.5), dimensions (§5.6) and other
 profile items. No field of a curve object is known to mark construction
-geometry, so the decoder does not state that role (DR-NEW-A).
+geometry, so the decoder does not state that role (DR-4519).
 
 ### 5.3 Feature profile
 
@@ -986,7 +986,7 @@ The decoder reads this form when the reference line is one of the two operands,
 and measures to the point of the other operand.
 
 The decoder compares the value with the stored curves as in §5.5. No field
-that states a driven dimension is known (DR-NEW-B). Each stated dimension is
+that states a driven dimension is known (DR-4520). Each stated dimension is
 read as driving with a literal value, and the decoder charges
 `sketch.dimension-driving-assumed`. Dimensions of other kinds, dimensions of
 hole positions and dimensions with an operand outside the profile count in

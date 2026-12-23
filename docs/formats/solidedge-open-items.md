@@ -384,7 +384,7 @@ fields. Use separate views with repeated geometry to compare ownership routes.
 
 **Need.** Save a sketch with one spline and a closing line. Save one variant per change: the pole count, the closure, one fit point, and a curve projected from a model edge. Save a sketch with a line that joins both ends of an elliptical arc, and a copy with the arc in the opposite direction. Save the same sketch with one curve deleted, with that curve restored, and with that curve changed to construction geometry. Reopen each save and compare the member list, the spline bytes and the STEP region.
 
-### DR-NEW-A. Construction geometry of a profile
+### DR-4519. Construction geometry of a profile
 
 **Question.** Which field marks a profile curve as construction geometry?
 
@@ -392,7 +392,7 @@ fields. Use separate views with repeated geometry to compare ownership routes.
 
 **Need.** Save a sketch with a closed region and one more line. Save a copy with only that line changed to construction geometry, and a second unchanged save of the first file. Compare the curve object, its space-map item, the profile objects and the layer object.
 
-### DR-NEW-B. Driven dimensions and relations to model geometry
+### DR-4520. Driven dimensions and relations to model geometry
 
 **Question.** Which field of a profile dimension states that it is driven, and how do the relations and dimensions with a proxy operand resolve to model geometry?
 
