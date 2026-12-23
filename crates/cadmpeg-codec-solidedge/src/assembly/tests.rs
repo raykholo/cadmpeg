@@ -1028,6 +1028,9 @@ fn sites_without_declared_occurrences_charge_a_warning() {
     assert_eq!(losses.len(), 1);
     assert_eq!(losses[0].severity, cadmpeg_ir::report::Severity::Warning);
     assert!(losses[0].message.contains("1 site object(s)"));
+    assert!(losses[0]
+        .message
+        .contains("the entry count of the references collection is 0"));
 }
 
 #[test]

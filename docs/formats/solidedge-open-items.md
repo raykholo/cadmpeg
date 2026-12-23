@@ -555,3 +555,11 @@ with a draft angle. Save an intersection curve between selected faces of two
 surfaces in place of all their faces, and one whose intersection has two
 separate runs. Sweep a protrusion along one run and along part of a run.
 Compare the slots, the proxy records and the construction bodies.
+
+### DR-4591. Picture in a sketch
+
+**Question.** Which fields of an image frame state the position, the size, the rotation and the visibility of a picture in a sketch?
+
+**Known.** Section 9.3 states the image site, the stream that holds the image file, and the field of a `CLSID_JImageFrame2d` object that names the site. The other fields of the image frame are not read. The decoder charges `sketch.image-unread` and transfers no picture.
+
+**Need.** One part with one picture in a sketch, saved two times without a change. Then copies with only the position, only the width, only the rotation angle, or only the visibility changed. Compare the image frame objects.

@@ -20,8 +20,11 @@
 //! occurrence is grounded, so it states no suppression; the relations of the
 //! document (`relations`) state the grounded joints and agree with it. A value
 //! that §9.2 does not give adds `assembly.grounding-unread`. A space map or
-//! type table stream that does not open adds `assembly.storage-unread`. A
-//! document with no references collection adds nothing.
+//! type table stream that does not open adds `assembly.storage-unread`.
+//!
+//! A site can also belong to the source of a part copy (§6.6) or to a picture
+//! of a sketch (§9.3). Neither is an occurrence. Any other site of a document
+//! whose collection states no occurrence adds `assembly.occurrence-unread`.
 //!
 //! Stored lengths are metres and CADIR states millimetres. The stored rotation
 //! `R` maps a row vector `p` to `p R + t`; CADIR applies a transform to a
@@ -62,6 +65,8 @@ const COLLECTION_CLASS: &str = "References Collection Object";
 pub(crate) const REFERENCE_CLASSES: [&str; 2] = ["CLSID_JAsmReference", "JAsmReference"];
 /// The class of a referenced document's site.
 pub(crate) const SITE_CLASSES: [&str; 2] = ["CLSID_JSite", "JSite"];
+/// The class of the site of a picture (§9.3).
+const IMAGE_SITE_CLASS: &str = "CLSID_JImageSite";
 /// The up-level counts of the absolute and the relative moniker (§9.3).
 const ABSOLUTE_UP_LEVEL: u16 = 0;
 const RELATIVE_UP_LEVEL: u16 = 1;
@@ -509,6 +514,70 @@ pub(crate) fn site_stream(site: u32) -> String {
     format!("JSite{site}/\u{1}Ole")
 }
 
+/// The stream that holds the picture of the image site `site` (§9.3).
+fn image_stream(site: u32) -> String {
+    format!("JSite{site}/JImageData")
+}
+
+/// Charge the pictures, and the sites that neither a part copy nor a picture
+/// explains where `listing` states no occurrence.
+fn charge_sites(
+    snapshot: &DocStreams<'_, '_>,
+    cluster: &Cluster<'_>,
+    types: &TypeTable,
+    listing: Option<&collection::Listing<'_>>,
+    losses: &mut Vec<LossNote>,
+) {
+    let of_class = |classes: &[&str]| -> BTreeSet<u32> {
+        cluster
+            .objects()
+            .filter(|object| {
+                types
+                    .class_name(object.form, object.flags)
+                    .is_some_and(|name| classes.contains(&name))
+            })
+            .map(|object| object.id)
+            .collect()
+    };
+    let sites = of_class(&SITE_CLASSES);
+    let image_sites = of_class(&[IMAGE_SITE_CLASS]);
+    let (mut images, mut unnamed) = (0_usize, 0_usize);
+    for number in snapshot.site_numbers() {
+        match number {
+            Some(id) if sites.contains(&id) => {}
+            Some(id)
+                if image_sites.contains(&id) && snapshot.stream(&image_stream(id)).is_some() =>
+            {
+                images += 1;
+            }
+            _ => unnamed += 1,
+        }
+    }
+    if images > 0 {
+        losses.push(SolidEdgeLossCode::SketchImageUnread.note(format!(
+            "{images} picture(s) of the sketches are not transferred"
+        )));
+    }
+    let state = match listing {
+        Some(listing) if listing.declared > 0 => return,
+        Some(listing) if listing.count_missing => {
+            "the references collection ends before its entry count"
+        }
+        Some(_) => "the entry count of the references collection is 0",
+        None => "the document has no references collection",
+    };
+    let copied = crate::features::part_copy::source_sites(cluster, types);
+    let unexplained = sites.difference(&copied).count();
+    if unexplained > 0 || unnamed > 0 {
+        let references = of_class(&REFERENCE_CLASSES).len();
+        losses.push(SolidEdgeLossCode::AssemblyOccurrenceUnread.note(format!(
+            "the cluster holds {unexplained} site object(s) that no part copy names, {unnamed} \
+             JSite storage(s) have no site object, and {references} reference object(s) are \
+             stored, but {state}; no occurrences are transferred"
+        )));
+    }
+}
+
 /// Charge the occurrences of an assembly whose cluster does not open.
 pub(crate) fn cluster_unread(
     snapshot: &DocStreams<'_, '_>,
@@ -533,7 +602,6 @@ pub(crate) fn project<'a>(
     ir: &mut CadIr,
     losses: &mut Vec<LossNote>,
 ) -> Result<(), CodecError> {
-    let storage_sites = snapshot.site_storages();
     let unread =
         |losses: &mut Vec<LossNote>, reason: &str| cluster_unread(snapshot, reason, losses);
     let Some(map) = snapshot.stream(SPACE_MAP_STREAM) else {
@@ -567,23 +635,8 @@ pub(crate) fn project<'a>(
         unread(losses, "the cluster does not parse");
         return Ok(());
     };
-    let sites = cluster
-        .objects()
-        .filter(|object| {
-            types
-                .class_name(object.form, object.flags)
-                .is_some_and(|name| SITE_CLASSES.contains(&name))
-        })
-        .count();
     let listing = listing(&cluster, &types);
-    if (sites > 0 || storage_sites > 0)
-        && listing.as_ref().is_none_or(|listing| listing.declared == 0)
-    {
-        losses.push(SolidEdgeLossCode::AssemblyOccurrenceUnread.note(format!(
-            "the cluster holds {sites} site object(s), but the references collection states no \
-             occurrences or does not read; no occurrences are transferred"
-        )));
-    }
+    charge_sites(snapshot, &cluster, &types, listing.as_ref(), losses);
     let Some(listing) = listing else {
         snapshot.charge_mismatch(&[], losses);
         return Ok(());

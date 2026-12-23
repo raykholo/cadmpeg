@@ -258,25 +258,22 @@ impl<'s, 'a> DocStreams<'s, 'a> {
     }
 
     /// The number of `JSite<N>` storages, each the site of a referenced
-    /// document.
+    /// document or of a picture.
     pub(crate) fn site_storages(&self) -> usize {
-        let Some(prefix) = self.prefix.as_deref() else {
-            return 0;
-        };
-        self.snapshot
-            .entries()
-            .iter()
-            .filter(|entry| {
-                matches!(entry, CompoundEntry::Storage(_))
-                    && entry
-                        .path()
-                        .strip_prefix(prefix)
-                        .and_then(|path| path.strip_prefix("JSite"))
-                        .is_some_and(|suffix| {
-                            !suffix.is_empty() && suffix.bytes().all(|byte| byte.is_ascii_digit())
-                        })
-            })
-            .count()
+        self.site_numbers().count()
+    }
+
+    /// The number `N` of each `JSite<N>` storage, or `None` for a number that
+    /// is no object identifier.
+    pub(crate) fn site_numbers(&self) -> impl Iterator<Item = Option<u32>> + '_ {
+        self.snapshot.entries().iter().filter_map(|entry| {
+            let CompoundEntry::Storage(_) = entry else {
+                return None;
+            };
+            let digits = self.relative(entry.path())?.strip_prefix("JSite")?;
+            (!digits.is_empty() && digits.bytes().all(|byte| byte.is_ascii_digit()))
+                .then(|| digits.parse().ok())
+        })
     }
 
     /// Open a stream of the snapshot.

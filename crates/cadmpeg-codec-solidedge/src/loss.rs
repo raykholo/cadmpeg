@@ -78,6 +78,7 @@ pub(crate) enum SolidEdgeLossCode {
     SketchUnread,
     SketchStandaloneAssumed,
     SketchRelationsUnread,
+    SketchImageUnread,
     SketchEmptyMemberAssumed,
     SketchPolynomialAssumed,
     SketchArcDirectionAssumed,
@@ -418,6 +419,7 @@ impl SolidEdgeLossCode {
             Self::SketchRelationsUnread => {
                 ("sketch.relations-unread", LossTaxonomy::RecordNotTyped)
             }
+            Self::SketchImageUnread => ("sketch.image-unread", LossTaxonomy::RecordNotTyped),
             Self::FeatureFolderNameUnread => (
                 "feature.folder-name-unread",
                 LossTaxonomy::MetadataNotTransferred,

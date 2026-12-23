@@ -1794,6 +1794,29 @@ A second file moniker of the same layout follows in the stream. Its up-level
 count is `1` and its path is relative to the folder of the assembly
 document. It carries the Unicode extension by the same rule.
 
+A `JSite<N>` storage is not always the site of an occurrence:
+
+- The site of the document that a part copy copies. The first or the second
+  source slot of the part copy names a `CLSID_JMPartReference`, and that object
+  names the site (§6.6). The part copy states the document.
+- The site of a picture in a sketch. Object `N` has the class
+  `CLSID_JImageSite` and stores its frame only. The storage has no
+  `\x01Ole` stream. Its stream `JImageData` stores a `u32` byte count and then
+  the image file in that number of bytes. The `u32` at offset 350 of a
+  `CLSID_JImageFrame2d` object is `N`. The member list of a
+  `CLSID_JProfile2d` object names the image frame.
+
+A part document has these sites and no `References Collection Object`. The
+decoder does not transfer a picture. It charges `sketch.image-unread` once,
+with the number of pictures.
+
+When the document has no references collection, the collection ends before its
+entry count, or the entry count is `0`, the decoder examines the other sites. A
+site-class object that no part copy names, or a storage that is not the storage
+of a site-class object or a picture, charges `assembly.occurrence-unread`. The
+loss states the numbers of these sites, the number of reference-class objects
+and the state of the collection.
+
 ### 9.4 Occurrence structure list
 
 The stream `Preview/Structure/IOT` lists the occurrences that take part in
@@ -2338,7 +2361,9 @@ and document sites. The absence of these streams does not prove that the
 design has no features. The storage of a site can hold the partitions of an
 embedded document (§9.17).
 
-`JSitesList` also names document sites. Site storages use the name pattern
+`JSitesList` names the sites of the document. The stream stores the ASCII bytes
+`OLEM`, a `u32` count, and that number of `u32` object identifiers. Each
+identifier is the number of a site storage. Site storages use the name pattern
 `JSite<n>`. Assembly sites carry reference and physical-property streams,
 including `JAsmRefAttr` and `JAsmPhysicalPropertiesAttr`.
 

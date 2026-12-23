@@ -2,7 +2,7 @@
 //! Part-copy features (`docs/formats/solidedge.md` §6.6), projected as stored
 //! bodies that link to an external document.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use cadmpeg_core::decode::{DecodeContext, View};
 use cadmpeg_core::CodecError;
@@ -18,9 +18,47 @@ use cadmpeg_ir::products::{ExternalDocument, ProductDefinition, Storage};
 use cadmpeg_ir::report::loss::LossNote;
 use cadmpeg_ir::scalar::FiniteReal;
 
-use super::{feature_id, function_span, Kind, Listed};
+use super::{feature_id, function_span, Kind, Listed, PART_CLASS};
 use crate::loss::SolidEdgeLossCode;
 use crate::psm::{Cluster, TypeTable};
+
+/// The function name of a part copy (§6.6).
+const FUNCTION: &str = "JMPartCopyFunction";
+
+/// The site objects of the documents that the part copies of `cluster` copy.
+pub(crate) fn source_sites(cluster: &Cluster<'_>, types: &TypeTable) -> BTreeSet<u32> {
+    let of_class = |id: u32, classes: &[&str]| {
+        cluster.object(id).filter(|object| {
+            types
+                .class_name(object.form, object.flags)
+                .is_some_and(|name| classes.contains(&name))
+        })
+    };
+    let mut sites = BTreeSet::new();
+    for object in cluster.objects() {
+        if types.class_name(object.form, object.flags) != Some(PART_CLASS) {
+            continue;
+        }
+        let Some((_, end)) = function_span(&object).filter(|(name, _)| name == FUNCTION) else {
+            continue;
+        };
+        for slot in [
+            crate::layout::part_copy::SOURCE,
+            crate::layout::part_copy::SECOND_SOURCE,
+        ] {
+            let site = end
+                .checked_add(slot)
+                .and_then(|at| View::u32_le_at(object.bytes, at))
+                .and_then(|id| of_class(id, &["CLSID_JMPartReference"]))
+                .and_then(|source| {
+                    View::u32_le_at(source.bytes, crate::layout::part_reference::SITE)
+                })
+                .filter(|id| of_class(*id, &crate::assembly::SITE_CLASSES).is_some());
+            sites.extend(site);
+        }
+    }
+    sites
+}
 
 pub(super) fn project(
     ctx: &DecodeContext<'_>,
@@ -39,7 +77,7 @@ pub(super) fn project(
         .map(|(i, row)| (row.id.clone(), i))
         .collect::<std::collections::BTreeMap<_, _>>();
     for entry in listed {
-        if entry.kind != Kind::Function(Some("JMPartCopyFunction".to_owned())) {
+        if entry.kind != Kind::Function(Some(FUNCTION.to_owned())) {
             continue;
         }
         let Some(object) = cluster.object(entry.object) else {
@@ -162,7 +200,7 @@ pub(super) fn project(
         );
     }
     for entry in listed {
-        if entry.kind != Kind::Function(Some("JMPartCopyFunction".to_owned())) {
+        if entry.kind != Kind::Function(Some(FUNCTION.to_owned())) {
             continue;
         }
         if let Some(feature) = feature_indices

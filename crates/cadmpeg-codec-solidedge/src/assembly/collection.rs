@@ -32,6 +32,8 @@ pub(super) struct Entry<'a> {
 #[derive(Debug, PartialEq, Eq)]
 pub(super) struct Listing<'a> {
     pub(super) declared: usize,
+    /// Whether the object ends before its count.
+    pub(super) count_missing: bool,
     /// The entries before the first one that does not fit in the object.
     pub(super) entries: Vec<Entry<'a>>,
     /// The form byte of a collection with entries, where the grammar of form 3
@@ -42,7 +44,8 @@ pub(super) struct Listing<'a> {
 /// The listing of the collection object `bytes`. A count that does not read is
 /// zero.
 pub(super) fn listing(bytes: &[u8]) -> Listing<'_> {
-    let declared = View::u32_le_at(bytes, header::COUNT)
+    let count = View::u32_le_at(bytes, header::COUNT);
+    let declared = count
         .and_then(|count| usize::try_from(count).ok())
         .unwrap_or(0);
     let form = bytes.get(header::FORM).copied();
@@ -53,6 +56,7 @@ pub(super) fn listing(bytes: &[u8]) -> Listing<'_> {
     };
     Listing {
         declared,
+        count_missing: count.is_none(),
         entries,
         assumed_form: form
             .filter(|form| declared > 0 && ![FORM_COUNTED, FORM_FLAGGED].contains(form)),
@@ -231,5 +235,7 @@ mod tests {
         counted.extend_from_slice(&30_u32.to_le_bytes());
         assert!(listing(&counted).entries.is_empty());
         assert_eq!(listing(&[]).declared, 0);
+        assert!(listing(&[]).count_missing);
+        assert!(!listing(&head(3, 0)).count_missing);
     }
 }

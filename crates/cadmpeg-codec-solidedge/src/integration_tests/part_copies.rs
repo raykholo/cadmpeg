@@ -218,3 +218,67 @@ fn part_copy_result_body_reads_the_design_role_of_an_older_entry() {
         assert_eq!(*bodies, expected, "{kind}");
     }
 }
+
+/// The messages of the losses of `bytes` with the code `code`.
+fn messages(bytes: Vec<u8>, code: &str) -> Vec<String> {
+    test_support::decode(bytes)
+        .report()
+        .losses
+        .iter()
+        .filter(|loss| loss.code.local_code() == code)
+        .map(|loss| loss.message.clone())
+        .collect()
+}
+
+#[test]
+fn the_source_of_a_part_copy_is_no_unread_occurrence() {
+    for older_classes in [false, true] {
+        // A source slot that names no part reference leaves the site
+        // unexplained.
+        for (valid_source, unread) in [(true, 0), (false, 1)] {
+            let found = messages(
+                test_support::feature_document(&[test_support::Feature::PartCopy {
+                    plane: false,
+                    valid_source,
+                    linked: true,
+                    suppressed: false,
+                    older_classes,
+                }]),
+                "assembly.occurrence-unread",
+            );
+            assert_eq!(found.len(), unread, "{found:?}");
+            assert!(found.iter().all(|message| {
+                message.contains("1 site object(s)")
+                    && message.contains("the document has no references collection")
+            }));
+        }
+    }
+}
+
+#[test]
+fn the_site_of_a_picture_is_no_unread_occurrence() {
+    // The first feature object has the identifier 10.
+    for (class, stream, pictures) in [
+        ("CLSID_JImageSite", "JSite10/JImageData", 1),
+        ("CLSID_JImageSite", "JSite10/JProperties", 0),
+        ("CLSID_JImageSite", "JSite11/JImageData", 0),
+        ("OtherObject", "JSite10/JImageData", 0),
+    ] {
+        let bytes = test_support::feature_document_streams(
+            &[test_support::Feature::Other(class)],
+            None,
+            &[],
+            &[(stream, vec![2, 0, 0, 0, 0xFF, 0xD8])],
+        );
+        let images = messages(bytes.clone(), "sketch.image-unread");
+        assert_eq!(images.len(), pictures, "{class} {stream}");
+        assert!(images
+            .iter()
+            .all(|message| message.starts_with("1 picture(s)")));
+        let unread = messages(bytes, "assembly.occurrence-unread");
+        assert_eq!(unread.len(), 1 - pictures, "{class} {stream}");
+        assert!(unread
+            .iter()
+            .all(|message| message.contains("1 JSite storage(s) have no site object")));
+    }
+}
