@@ -9,8 +9,8 @@ use cadmpeg_ir::design::dimension::Dimension;
 use cadmpeg_ir::design::feature::{FeatureOperation, OperationFamily};
 use cadmpeg_ir::design::ops::dressup::ShellFeature;
 use cadmpeg_ir::design::ops::dressup::{
-    CenterSource, Chamfer, ChamferSize, Fillet, FilletSet, FilletSize, Hole, HoleHead,
-    HolePositions, HoleShape, StationAt, ThreadLength,
+    Chamfer, ChamferSize, Fillet, FilletSet, FilletSize, Hole, HoleHead, HolePositions, HoleShape,
+    StationAt, ThreadLength,
 };
 use cadmpeg_ir::design::ops::shared::Limit;
 use cadmpeg_ir::design::ops::sketch::{EntityDefinition, PlanarCurve};
@@ -147,31 +147,26 @@ fn blind_mm(hole: &Hole) -> f64 {
     }
 }
 
-/// The positions of the hole: the points of the sketch that the hole names as
-/// a whole, on the XY profile plane, as `[u, v, 0]` in millimetres.
+/// The positions of the hole: the sketch points that the hole names, on the XY
+/// profile plane, as `[u, v, 0]` in millimetres.
 fn points(result: &DecodeResult, hole: &Hole) -> Vec<[f64; 3]> {
     let HolePositions::Points { points, centers } = &hole.positions else {
         panic!("expected sketch positions, found {:?}", hole.positions);
     };
-    assert_eq!(
-        centers.as_ref().unwrap().iter().collect::<Vec<_>>(),
-        [&CenterSource::Points]
-    );
+    assert!(centers.is_none());
     let Picks::Named(picks) = &points.picks else {
         panic!("expected a named pick");
     };
-    let [pick] = picks.as_slice() else {
-        panic!("expected one pick");
-    };
-    let PickTarget::Sketch(sketch) = &pick.target else {
-        panic!("expected a whole-sketch pick");
-    };
-    result
-        .ir()
-        .design
-        .sketch_entities
+    let entities = &result.ir().design.sketch_entities;
+    picks
+        .as_slice()
         .iter()
-        .filter(|entity| &entity.sketch == sketch)
+        .map(|pick| {
+            let PickTarget::SketchEntity(id) = &pick.target else {
+                panic!("expected a sketch entity, found {:?}", pick.target);
+            };
+            entities.iter().find(|entity| &entity.id == id).unwrap()
+        })
         .map(|entity| match &entity.definition {
             EntityDefinition::Free(PlanarCurve::Point(point)) => {
                 let at = point.get();
@@ -349,6 +344,28 @@ fn two_positions_state_two_points_in_profile_order() {
     assert_eq!(at.len(), 2);
     assert!(near(at[0][0], 10.0) && near(at[0][1], 20.0));
     assert!(near(at[1][0], 30.0) && near(at[1][1], 40.0));
+}
+
+#[test]
+fn the_end_point_of_a_curve_in_the_hole_profile_is_no_position() {
+    let members = [
+        Member2d::Line([0.0, 0.0, 0.04, 0.0]),
+        Member2d::Hole([0.04, 0.0]),
+        Member2d::Hole([0.01, 0.02]),
+        Member2d::Joint([200, 201, 1, 0]),
+    ];
+    let slots = [
+        (96, Dress::Props(props(0, 0.004))),
+        (208, Dress::Value(Slot::Double(16.0))),
+        (236, Dress::Value(Slot::Double(1.0))),
+    ];
+    let result = decode(dressup_document(HOLE, Some((&XY, &members)), &slots));
+    assert_eq!(result.ir().design.sketch_constraints.len(), 1);
+    assert_eq!(result.ir().design.sketch_entities.len(), 4);
+    let at = points(&result, hole(&result));
+    assert_eq!(at.len(), 2);
+    assert!(near(at[0][0], 40.0) && near(at[0][1], 0.0));
+    assert!(near(at[1][0], 10.0) && near(at[1][1], 20.0));
 }
 
 #[test]

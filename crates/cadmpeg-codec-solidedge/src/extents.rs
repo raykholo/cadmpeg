@@ -276,10 +276,16 @@ pub(crate) fn profile_selection(sketch: &SketchId) -> Result<OrderedSelection, S
 }
 
 fn profiles_selection(sketches: &[SketchId]) -> Result<OrderedSelection, String> {
-    let picks = sketches
-        .iter()
-        .map(|sketch| Picked {
-            target: PickTarget::Sketch(sketch.clone()),
+    selection_of(sketches.iter().cloned().map(PickTarget::Sketch))
+}
+
+/// The selection that names each of `targets`.
+pub(crate) fn selection_of(
+    targets: impl Iterator<Item = PickTarget>,
+) -> Result<OrderedSelection, String> {
+    let picks = targets
+        .map(|target| Picked {
+            target,
             context: None,
             native: None,
             domain: None,

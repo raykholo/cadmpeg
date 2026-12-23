@@ -379,6 +379,22 @@ fields. Use separate views with repeated geometry to compare ownership routes.
 
 **Need.** Save a sketch with one spline and a closing line. Save one variant per change: the pole count, the closure, one fit point, and a curve projected from a model edge. Save the same sketch with one curve deleted, with that curve restored, and with that curve changed to construction geometry. Reopen each save and compare the member list, the spline bytes and the STEP region.
 
+### DR-NEW-A. Construction geometry of a profile
+
+**Question.** Which field marks a profile curve as construction geometry?
+
+**Known.** A `CLSID_JLine2d`, `CLSID_JCircle2d` or `CLSID_JArc2d` object ends with a `u32` whose high bit is set or clear. Bit 31 is clear on curves that bound a closed region and on curves that do not, so it does not state the construction role. The profile member list names both kinds of curves in the same way. The decoder leaves the construction flag of each sketch entity unstated.
+
+**Need.** Save a sketch with a closed region and one more line. Save a copy with only that line changed to construction geometry, and a second unchanged save of the first file. Compare the curve object, its space-map item, the profile objects and the layer object.
+
+### DR-NEW-B. Driven dimensions and relations to model geometry
+
+**Question.** Which field of a profile dimension states that it is driven, and how do the relations and dimensions with a proxy operand resolve to model geometry?
+
+**Known.** Sections 5.5 and 5.6 state the operands, the point indices and the values. No single bit of the fields before the operand list separates the dimensions that the other relations of a profile already determine. The decoder reads each dimension as driving with `sketch.dimension-driving-assumed`. The kinds `3` (angle) and `9`, the dimensions of hole positions, and the point index of the 22-byte and 30-byte operands are not read.
+
+**Need.** Save a fully constrained sketch with one more dimension that Solid Edge makes driven. Save a copy with that dimension changed to driving and another dimension changed to driven. Save one angular dimension with two values. Save a dimension between a sketch line and a model edge, then move the edge. Compare the dimension objects and the proxies.
+
 ### DR-3808. Construction offset direction and face membership
 
 **Question.** Which fields select offset direction, face membership and output closure?

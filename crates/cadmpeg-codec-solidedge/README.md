@@ -43,7 +43,7 @@ Inspect `decoded.report().losses` before consuming geometry.
 
 Solid Edge files use Microsoft Compound File Binary storage. The codec identifies part, sheet-metal, and assembly documents from their compound streams and decodes primary Parasolid partitions in `.par` and `.psm` files through the shared `cadmpeg-parasolid` driver, converting Parasolid lengths from metres to millimetres.
 
-Profile curves decode into design sketch entities, while keypoints, constraints, dimensions, and other unread profile items report `sketch.relations-unread` (with keypoints noted in the loss message). Unreadable partitions and unresolved carriers produce machine-readable losses; feature history, display attributes, and assembly placements remain unimplemented.
+Profile curves decode into design sketch entities, and the relations and dimensions between them into sketch constraints. Keypoints, constraints, dimensions, and other profile items that do not read, such as those with an operand outside the profile, report `sketch.relations-unread`. Dimensions are read as driving (`sketch.dimension-driving-assumed`). Unreadable partitions and unresolved carriers produce machine-readable losses; feature history, display attributes, and assembly placements remain unimplemented.
 
 ## Documentation
 

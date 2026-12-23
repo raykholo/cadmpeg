@@ -13,7 +13,7 @@
 //! radians; the design states millimetres, except the thread diameters, which
 //! are stored in millimetres.
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeMap;
 
 use cadmpeg_core::decode::View;
 use cadmpeg_core::text::NonBlankString;
@@ -22,14 +22,14 @@ use cadmpeg_ir::design::dimension::Dimension;
 use cadmpeg_ir::design::feature::FeatureOperation;
 use cadmpeg_ir::design::ids::FeatureId;
 use cadmpeg_ir::design::ops::dressup::{
-    Along, BlendControls, Bore, CenterSource, Chamfer, ChamferSet, ChamferSize, Cone, Fillet,
-    FilletSection, FilletSet, FilletSize, Hole, HoleHead, HolePositions, HoleShape, ShellFeature,
-    StandardSize, StationAt, Stations, ThreadLength, ThreadSpec, ValueStation,
+    Along, BlendControls, Bore, Chamfer, ChamferSet, ChamferSize, Cone, Fillet, FilletSection,
+    FilletSet, FilletSize, Hole, HoleHead, HolePositions, HoleShape, ShellFeature, StandardSize,
+    StationAt, Stations, ThreadLength, ThreadSpec, ValueStation,
 };
 use cadmpeg_ir::design::ops::shared::Limit;
-use cadmpeg_ir::design::ops::sketch::SketchPlane;
+use cadmpeg_ir::design::ops::sketch::{EntityDefinition, PlanarCurve, SketchPlane};
 use cadmpeg_ir::design::options::{NativeOption, NativeOptions, Targets, Thickness, WallSide};
-use cadmpeg_ir::design::selection::{Anchor, MemberOrder, Picks, Selection};
+use cadmpeg_ir::design::selection::{Anchor, MemberOrder, PickTarget, Picks, Selection};
 use cadmpeg_ir::document::CadIr;
 use cadmpeg_ir::math::Vector3;
 use cadmpeg_ir::report::loss::LossNote;
@@ -38,7 +38,7 @@ use cadmpeg_ir::units::UnitVector3;
 
 use crate::construction;
 use crate::extents::{
-    dimension_value, double_slot, is, measure_slot, named, profile_selection, real_at, slot,
+    dimension_value, double_slot, is, measure_slot, named, real_at, selection_of, slot,
     DIMENSION_CLASS, KIND_AFTER_NAME_HOLE, KIND_FINITE, KIND_THROUGH_ALL, KIND_THROUGH_NEXT,
     MM_PER_M, PART_CLASS, SIDE_AFTER_NAME_HOLE, SIDE_AGAINST, SIDE_ALONG, SIDE_BOTH,
 };
@@ -397,10 +397,12 @@ fn frame_of(ir: &CadIr, owner: &FeatureId, object: &Object<'_>, end: usize) -> O
 }
 
 /// The hole positions of the profile the feature names: the points of its
-/// sketch, which states one point per stored hole position (§7.2).
+/// sketch that state a stored hole position (§7.2). A point that states an end
+/// or a centre of a curve has a role and is no position.
 fn positions(
     cluster: &Cluster<'_>,
     types: &TypeTable,
+    ir: &CadIr,
     object: &Object<'_>,
     end: usize,
 ) -> Result<HolePositions, String> {
@@ -426,9 +428,26 @@ fn positions(
     if count == 0 {
         return Err("its profile holds no hole position".to_owned());
     }
+    let sketch = sketch_id(profile);
+    let points: Vec<_> = ir
+        .design
+        .sketch_entities
+        .iter()
+        .filter(|entity| entity.sketch == sketch && entity.roles.is_empty())
+        .filter(|entity| {
+            matches!(
+                entity.definition,
+                EntityDefinition::Free(PlanarCurve::Point(_))
+            )
+        })
+        .map(|entity| PickTarget::SketchEntity(entity.id.clone()))
+        .collect();
+    if points.is_empty() {
+        return Err("its sketch states no hole position".to_owned());
+    }
     Ok(HolePositions::Points {
-        points: profile_selection(&sketch_id(profile))?,
-        centers: Some(BTreeSet::from([CenterSource::Points])),
+        points: selection_of(points.into_iter())?,
+        centers: None,
     })
 }
 
@@ -472,11 +491,12 @@ fn side_options(side: f64) -> NativeOptions {
 fn hole(
     cluster: &Cluster<'_>,
     types: &TypeTable,
+    ir: &CadIr,
     object: &Object<'_>,
     end: usize,
     frame: &FrameValue,
 ) -> Result<Read, String> {
-    let positions = positions(cluster, types, object, end)?;
+    let positions = positions(cluster, types, ir, object, end)?;
     let (prop, class) = named(
         cluster,
         types,
@@ -856,7 +876,7 @@ pub(crate) fn project(
         let read = match function.as_str() {
             "JMHoleFunction" => frame_of(ir, &id, &object, end)
                 .ok_or_else(|| "its profile is not a stated sketch".to_owned())
-                .and_then(|frame| hole(cluster, types, &object, end, &frame)),
+                .and_then(|frame| hole(cluster, types, ir, &object, end, &frame)),
             "JMRoundFunction" => round(cluster, types, &object, end),
             "JMChamferFunction" => chamfer(cluster, types, &object, end),
             _ => thinwall(cluster, types, &object, end),

@@ -591,8 +591,10 @@ pub(crate) enum Member2d {
     Arc([f64; 5]),
     /// An arc with its direction byte.
     DirectedArc([f64; 5], u8),
-    /// A keypoint.
+    /// A keypoint that names no curve.
     Keypoint,
+    /// A keypoint by its two operands and their point indices.
+    Joint([u32; 4]),
     /// A constraint.
     Constraint,
     /// The identifier `0xFFFFFFFF`, which names no object.
@@ -670,6 +672,7 @@ pub(crate) fn profile_group(
             Member2d::Arc(values) => (10, arc_body(values, 1)),
             Member2d::DirectedArc(values, direction) => (10, arc_body(values, *direction)),
             Member2d::Keypoint => (11, vec![0; 8]),
+            Member2d::Joint(words) => (11, words.iter().flat_map(|w| w.to_le_bytes()).collect()),
             Member2d::Deleted => (DELETED_FORM, Vec::new()),
             Member2d::Constraint => (12, vec![0; 8]),
             Member2d::Hole(values) => {
