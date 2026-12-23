@@ -7,11 +7,12 @@
 //! than two stated sections stays unresolved and adds
 //! `feature.extent-unread`.
 
+use std::collections::BTreeMap;
+
 use cadmpeg_ir::design::dimension::Dimension;
 use cadmpeg_ir::design::feature::FeatureOperation;
-use cadmpeg_ir::design::ids::SketchId;
+use cadmpeg_ir::design::ids::FeatureId;
 use cadmpeg_ir::design::ops::swept::{Guide, Loft, LoftShape, Section, SectionForm};
-use cadmpeg_ir::design::options::{NativeOptions, SolidOutput};
 use cadmpeg_ir::document::CadIr;
 use cadmpeg_ir::report::loss::LossNote;
 
@@ -45,16 +46,13 @@ fn names_extent(object: &Object<'_>, end: usize, sections: usize) -> bool {
 }
 
 /// Whether the two extent slots of a loft with `sections` sections state a
-/// closed loft; `None` where a slot is empty or the slots disagree. `bases`
-/// holds the offsets of the slots after the function name of a loft with no
-/// section.
-pub(crate) fn closed(
+/// closed loft; `None` where a slot is empty or the slots disagree.
+fn closed(
     cluster: &Cluster<'_>,
     types: &TypeTable,
     object: &Object<'_>,
     end: usize,
     sections: usize,
-    bases: [usize; 2],
 ) -> Option<bool> {
     let span = sections.checked_mul(LOFT_SECTION_STRIDE)?;
     let value = |base: usize| {
@@ -68,8 +66,8 @@ pub(crate) fn closed(
         )
         .ok()
     };
-    let [first, second] = bases;
-    let (first, second) = (value(first)?, value(second)?);
+    let first = value(FIRST_EXTENT_AFTER_NAME_BASE)?;
+    let second = value(SECOND_EXTENT_AFTER_NAME_BASE)?;
     if is(first, EXTENT_CLOSED) && is(second, EXTENT_CLOSED) {
         Some(true)
     } else if is(first, EXTENT_OPEN) && is(second, EXTENT_OPEN) {
@@ -79,27 +77,19 @@ pub(crate) fn closed(
     }
 }
 
-/// The sections and the guide curves of a lofted feature.
-pub(crate) struct Operands {
-    pub(crate) sections: Vec<Section>,
-    guides: Vec<Guide>,
-}
-
-/// The sections and the guide curves of the feature `object`, whose function
-/// name ends at `end` (§5.3). `stated` gives the sketch of a profile and its
-/// use in the loft.
-pub(crate) fn operands(
+fn loft(
     cluster: &Cluster<'_>,
     types: &TypeTable,
+    ir: &CadIr,
+    owner: &FeatureId,
     object: &Object<'_>,
     end: usize,
-    stated: impl Fn(u32, &str) -> Result<SketchId, String>,
     losses: &mut Vec<LossNote>,
-) -> Result<Operands, String> {
+) -> Result<FeatureOperation, String> {
     let mut sections = Vec::new();
     for word in loft_section_words(cluster, types, object, end) {
         let profile = word.map_err(|()| "the feature block holds no section slot".to_owned())?;
-        let sketch = stated(profile, "section")?;
+        let sketch = stated_sketch(ir, owner, profile, "section")?;
         sections.push(Section {
             form: SectionForm::Profile(profile_selection(&sketch)?),
             flip: None,
@@ -119,7 +109,7 @@ pub(crate) fn operands(
     let stored = loft_guides(cluster, types, object, end, sections.len());
     for word in stored.words {
         let profile = word.map_err(|()| "the guide list does not read".to_owned())?;
-        let sketch = stated(profile, "guide")?;
+        let sketch = stated_sketch(ir, owner, profile, "guide")?;
         guides.push(Guide {
             path: profile_selection(&sketch)?,
             tangency: None,
@@ -132,39 +122,30 @@ pub(crate) fn operands(
             object.id
         )));
     }
-    Ok(Operands { sections, guides })
-}
-
-/// The loft through `operands`.
-pub(crate) fn operation(
-    operands: Operands,
-    closed: Option<bool>,
-    output: SolidOutput,
-    native_options: NativeOptions,
-) -> FeatureOperation {
-    FeatureOperation::Loft(Box::new(Loft {
+    let closed = closed(cluster, types, object, end, sections.len()).map(Dimension::Literal);
+    Ok(FeatureOperation::Loft(Box::new(Loft {
         start: None,
-        sections: operands.sections,
+        sections,
         end: None,
         cross: Vec::new(),
         spine: None,
-        guides: operands.guides,
+        guides,
         correspondence: None,
         shape: LoftShape {
             style: None,
             max_degree: None,
             rebuild: None,
             ruled: None,
-            closed: closed.map(Dimension::Literal),
+            closed,
             relimit: None,
             merge_tangent_faces: None,
             smoothing: None,
             section_law: None,
         },
-        output,
-        native_options,
-        source_settings: NativeOptions::new(),
-    }))
+        output: output(false),
+        native_options: BTreeMap::new(),
+        source_settings: BTreeMap::new(),
+    })))
 }
 
 /// State the loft of each lofted protrusion whose sections are stated
@@ -194,18 +175,8 @@ pub(crate) fn project(
             continue;
         };
         let id = feature_id(entry.object);
-        let stated = |profile, what: &str| stated_sketch(ir, &id, profile, what);
-        match operands(cluster, types, &object, end, stated, losses) {
-            Ok(operands) => {
-                let closed = closed(
-                    cluster,
-                    types,
-                    &object,
-                    end,
-                    operands.sections.len(),
-                    [FIRST_EXTENT_AFTER_NAME_BASE, SECOND_EXTENT_AFTER_NAME_BASE],
-                );
-                let operation = operation(operands, closed, output(false), NativeOptions::new());
+        match loft(cluster, types, ir, &id, &object, end, losses) {
+            Ok(operation) => {
                 let extent_unread = matches!(&operation, FeatureOperation::Loft(loft)
                     if loft.shape.closed.is_none()
                         && names_extent(&object, end, loft.sections.len()));

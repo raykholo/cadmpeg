@@ -25,9 +25,7 @@ use cadmpeg_ir::document::CadIr;
 use cadmpeg_ir::ids::ProductDefinitionId;
 use cadmpeg_ir::report::loss::LossNote;
 
-use crate::construction_features::{
-    loft_surface_part, EXTRUDE_FUNCTION, INTERSECTION_FUNCTION, LOFT_SURFACE_FUNCTION,
-};
+use crate::construction_features::{EXTRUDE_FUNCTION, INTERSECTION_FUNCTION};
 use crate::layout::{
     folder_object, function_object, group_feature_object, navigator_prefix, part_owner_bodies,
 };
@@ -230,8 +228,8 @@ pub(crate) fn navigator(cluster: &Cluster<'_>, types: &TypeTable) -> Navigator {
     }
 }
 
-/// The last built feature that each part owner states, or 0 where no feature is
-/// rolled back (§4.3). `None` where no owner states it or two owners differ.
+/// The last built feature that the part owner states, or 0 where no feature is
+/// rolled back (§4.3).
 fn owner_last_feature(cluster: &Cluster<'_>, types: &TypeTable) -> Option<u32> {
     use crate::layout::part_owner_rollback;
     const NAME: &[u8] = b"JMTransmigrateAssocFunction\0";
@@ -254,7 +252,7 @@ fn owner_last_feature(cluster: &Cluster<'_>, types: &TypeTable) -> Option<u32> {
                 .then(|| word(part_owner_rollback::LAST_FEATURE))?
         });
     let last = stated.next()?;
-    stated.all(|other| other == last).then_some(last)
+    stated.next().is_none().then_some(last)
 }
 
 /// The features of a predecessor chain: a folder entry for each pattern group
@@ -316,47 +314,13 @@ fn chain_order(cluster: &Cluster<'_>, types: &TypeTable) -> Result<Vec<u32>, &'s
         .ok_or("a part has no predecessor slot")?;
         predecessors.insert(object.id, previous);
     }
-    if predecessors.is_empty() {
-        // Without a part, the construction objects are the whole chain.
-        predecessors.extend(constructions(cluster, types).map(|object| {
-            (
-                object.id,
-                construction_predecessor(object.bytes).unwrap_or(0),
-            )
-        }));
-    }
     follow_constructions(cluster, types, &mut predecessors);
     for previous in predecessors.values_mut() {
         if let Some((&carrier, _)) = carriers.iter().find(|(_, group)| **group == *previous) {
             *previous = carrier;
         }
     }
-    let mut order = placed_chain(&predecessors, &carriers)?;
-    order.extend(surface_after(cluster, types, &order));
-    Ok(order)
-}
-
-/// The construction objects of `cluster`.
-fn constructions<'c, 'a>(
-    cluster: &'c Cluster<'a>,
-    types: &'c TypeTable,
-) -> impl Iterator<Item = Object<'a>> + 'c {
-    cluster.objects().filter(move |object| {
-        types.class_name(object.form, object.flags) == Some(CONSTRUCTION_CLASS)
-    })
-}
-
-/// The lofted surface that follows the last feature of `order`: the only one
-/// outside the chain that has no predecessor and names that feature as its part
-/// (§4.2).
-fn surface_after(cluster: &Cluster<'_>, types: &TypeTable, order: &[u32]) -> Option<u32> {
-    let last = order.last()?;
-    let mut surfaces = constructions(cluster, types)
-        .filter(|object| !order.contains(&object.id))
-        .filter(|object| loft_surface_part(object.bytes) == Some(*last))
-        .map(|object| object.id);
-    let surface = surfaces.next()?;
-    surfaces.next().is_none().then_some(surface)
+    placed_chain(&predecessors, &carriers)
 }
 
 /// Add each construction object that a predecessor link reaches to
@@ -430,20 +394,6 @@ fn chain_assumption(cluster: &Cluster<'_>, types: &TypeTable, listed: &[Listed])
         text.push_str(
             "; the chain passes through construction objects, whose predecessor is read after \
              their function name; one with no readable predecessor starts the chain",
-        );
-    }
-    if listed
-        .iter()
-        .skip(1)
-        .filter_map(|entry| cluster.object(entry.object))
-        .any(|object| {
-            types.class_name(object.form, object.flags) == Some(CONSTRUCTION_CLASS)
-                && loft_surface_part(object.bytes).is_some()
-        })
-    {
-        text.push_str(
-            "; a lofted construction surface with no predecessor stands after the last feature of \
-             the chain, which it names",
         );
     }
     let grouped = listed
@@ -980,9 +930,6 @@ fn operation(kind: &Kind) -> Option<(FeatureOperation, Option<String>)> {
         Kind::Other(class) if class == "ReferencePlaneObject" => Some(OperationFamily::Datum),
         Kind::Construction(Some(function)) if function == EXTRUDE_FUNCTION => {
             Some(OperationFamily::Extrude)
-        }
-        Kind::Construction(Some(function)) if function == LOFT_SURFACE_FUNCTION => {
-            Some(OperationFamily::Loft)
         }
         Kind::Construction(Some(function)) if function == INTERSECTION_FUNCTION => {
             Some(OperationFamily::Curve)

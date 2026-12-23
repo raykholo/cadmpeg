@@ -31,7 +31,7 @@ use cadmpeg_ir::scalar::{Angle, PositiveLength};
 use cadmpeg_ir::units::{FinitePoint2, FinitePoint3, UnitVector2, UnitVector3};
 
 use crate::construction;
-use crate::construction_features::{EXTRUDE_FUNCTION, LOFT_SURFACE_FUNCTION};
+use crate::construction_features::EXTRUDE_FUNCTION;
 use crate::extents::profile_selection;
 use crate::features::{construction_function, feature_id, function_span, Kind, Listed};
 use crate::layout::{
@@ -804,42 +804,6 @@ pub(crate) fn loft_section_words(
     words
 }
 
-/// The section and guide profile identifiers of a lofted feature whose function
-/// name ends at `end` (§5.3).
-fn loft_words(
-    cluster: &Cluster<'_>,
-    types: &TypeTable,
-    object: &Object<'_>,
-    end: usize,
-) -> Vec<Result<u32, ()>> {
-    let mut words = loft_section_words(cluster, types, object, end);
-    let sections = words.iter().filter(|word| word.is_ok()).count();
-    if sections >= 2 {
-        words.extend(loft_guides::loft_guides(cluster, types, object, end, sections).words);
-    }
-    words
-}
-
-/// The profile identifiers of the construction surface `object` of `function`
-/// (§12.1).
-fn surface_words(
-    cluster: &Cluster<'_>,
-    types: &TypeTable,
-    object: &Object<'_>,
-    function: &str,
-) -> Vec<Result<u32, ()>> {
-    let Some((_, end)) = construction_function(object.bytes) else {
-        return vec![Err(())];
-    };
-    if function == LOFT_SURFACE_FUNCTION {
-        return loft_words(cluster, types, object, end);
-    }
-    vec![end
-        .checked_add(construction_extrude_slots::PROFILE)
-        .and_then(|at| View::u32_le_at(object.bytes, at))
-        .ok_or(())]
-}
-
 /// The profile identifiers a feature object stores, in offset order. An
 /// error stands for a stored block that is too short to hold one. Empty where
 /// the object's function stores no profile.
@@ -885,7 +849,12 @@ fn profile_words(
         return loft_section_words(cluster, types, object, end);
     }
     if function == LOFT_FUNCTION {
-        return loft_words(cluster, types, object, end);
+        let mut words = loft_section_words(cluster, types, object, end);
+        let sections = words.iter().filter(|word| word.is_ok()).count();
+        if sections >= 2 {
+            words.extend(loft_guides::loft_guides(cluster, types, object, end, sections).words);
+        }
+        return words;
     }
     let offsets = if function == "JMBaseTabFunction" && types.has_legacy_feature_storage() {
         &[PROFILE_AFTER_NAME_SHORT][..]
@@ -937,30 +906,26 @@ pub(crate) fn project(
         .chain(listed.iter().filter(|entry| !standalone(entry)))
     {
         let direct = matches!(&entry.kind, Kind::Other(class) if class == PROFILE_CLASS);
-        let surface = match &entry.kind {
-            Kind::Construction(Some(name))
-                if matches!(name.as_str(), EXTRUDE_FUNCTION | LOFT_SURFACE_FUNCTION) =>
-            {
-                Some(name.as_str())
-            }
-            _ => None,
-        };
-        if !direct && surface.is_none() && !matches!(&entry.kind, Kind::Function(Some(_))) {
+        let surface = matches!(
+            &entry.kind,
+            Kind::Construction(Some(name)) if name == EXTRUDE_FUNCTION
+        );
+        if !direct && !surface && !matches!(&entry.kind, Kind::Function(Some(_))) {
             continue;
         }
         let Some(object) = cluster.object(entry.object) else {
             continue;
         };
-        if !direct
-            && surface.is_none()
-            && types.class_name(object.form, object.flags) != Some(PART_CLASS)
-        {
+        if !direct && !surface && types.class_name(object.form, object.flags) != Some(PART_CLASS) {
             continue;
         }
         let words = if direct {
             vec![Ok(entry.object)]
-        } else if let Some(function) = surface {
-            surface_words(cluster, types, &object, function)
+        } else if surface {
+            vec![construction_function(object.bytes)
+                .and_then(|(_, end)| end.checked_add(construction_extrude_slots::PROFILE))
+                .and_then(|at| View::u32_le_at(object.bytes, at))
+                .ok_or(())]
         } else {
             profile_words(cluster, types, &object)
         };
@@ -973,10 +938,6 @@ pub(crate) fn project(
                 continue;
             };
             if !direct && loose.contains(&profile_id) {
-                continue;
-            }
-            // A lofted surface can go through the sketches of an earlier feature.
-            if surface == Some(LOFT_SURFACE_FUNCTION) && claimed.contains(&profile_id) {
                 continue;
             }
             if !claimed.insert(profile_id) {

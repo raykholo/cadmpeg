@@ -2,7 +2,6 @@
 
 mod construction_curves;
 mod construction_offsets;
-mod lofted_surfaces;
 mod part_copies;
 mod reference_planes;
 mod standalone_profiles;
