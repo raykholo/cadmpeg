@@ -636,6 +636,33 @@ a circle, arc or ellipse that stores no `centerId`, names that point by its
 clockwise arc follow the rule of the stored ids. A stored id with the same
 spelling takes precedence.
 
+The offset tool stores one `OFFSET` record for each offset curve after the
+first one. `localOffset` names the first offset curve and `localMaster` the
+curve that it starts from. `localSecondOffset` and `localSecond` name the pair
+of the record. A curve outside the sketch is named by `externalMaster` or
+`externalSecond`. `halfSpace2` is the side of `localSecond`, in its own sense,
+on which `localSecondOffset` lies; `halfSpace0` is that side for the first
+pair. A clockwise arc states the side against the counterclockwise sense. The
+group stores one distance in a `DISTANCE` constraint with `sketchToolType`
+`OFFSET`, whose `localSecond` is the first offset curve.
+
+The design states the pair of a record, and the pair of the group dimension
+between two sketch curves, as `Offset` with the dimension parameter. The
+parameter binds negated where the offset curve lies to the right of its source.
+The solved curves must be two parallel lines, or two concentric circles or arcs,
+at the stated distance to 1e-6 mm, on the stored side. A record with a curve
+outside the sketch, a record of one curve, a group without one distance
+dimension, a curve of another kind and a solved sketch that does not agree
+leave a native relation and charge `sketch.constraint-not-supported`. CADIR
+`Offset` pairs curves of one sketch ([ONSHAPE-062](onshape-open-items.md#onshape-062--offset-of-a-curve-outside-its-sketch)).
+
+A `DISTANCE` constraint with a `halfSpace0` or `halfSpace1` side and a circle,
+arc or ellipse operand projects as `Distance` where the solved sketch measures
+the stated value as the minimum distance between a point and a circle, a point
+and an arc whose nearest point lies on the arc, or two circles. Every other such
+constraint stays native. The start and end of an elliptical arc are points of
+the design.
+
 A `CENTERLINE_DIMENSION` constraint stores its quantity in `length`. The
 quantity is twice the distance from a point operand to a line operand, or twice
 the distance between two parallel line operands, and projects as a doubled
@@ -656,12 +683,24 @@ decoder reads these operands:
 | Default plane | `deterministicIds` `JDC` (`Top`), `JCC` (`Front`) or `JEC` (`Right`), the plane's creation query, or its `planeOp` `dummyQuery` | The line in which the plane cuts the sketch |
 | Vertex | Its id in the body details of the state before the sketch | The projected `point` |
 | Edge on a line or circle | Its id in the same body details | The projected line; a line normal to the sketch gives a point; a circle must be parallel to the sketch |
+| Planar face | Its id in the same body details | The line in which the face plane cuts the sketch; the face plane must be normal to the sketch |
+| Construction plane | An id that a stored query of the studio names as the `.planeOp` of a `cPlane` feature before the sketch | The line in which the plane cuts the sketch; the plane must be normal to the sketch |
+| Sketch curve or point | An id that a stored query of the studio names as a `SKETCH_ENTITY` of the `.wireOp` of a sketch before this one | The projected point, line or circle of the solved entity; a circle must be parallel to the sketch |
 
 A query with an empty `queryString` and one deterministic id selects by that id.
+The body details hold no construction plane and no sketch wire. A deterministic
+id names one entity of the studio, so a query that stores the same single id with
+a creation text identifies it: a `DUMMY` face of a `.planeOp`, or a
+`SKETCH_ENTITY` edge or vertex with its `sketchEntityId`. The query can belong to
+any feature. Two such queries that name the id differently identify nothing. An
+id that the body details do not hold and no such query names stays unread
+(ONSHAPE-063).
 The projection is along the sketch normal. The solved sketch must meet the trace
 to 1e-6 mm, or 1e-6 rad for an angle; otherwise the constraint stays native. A
-default plane parallel to the sketch, an edge on another curve, an absent id and
-more than one query also leave a native constraint. Each case charges
+default plane parallel to the sketch, a face or construction plane that is not
+normal to the sketch, a face that is not planar, an edge or sketch curve on
+another carrier, an unread id and more than one query also leave a native
+constraint. Each case charges
 `sketch.constraint-not-supported` with the name of the operand.
 
 A `TANGENT`, `EQUAL` or `CONCENTRIC` constraint can have one external operand,
@@ -674,9 +713,12 @@ curves only. Two outside lines and every other pair also stay native.
 
 The design states the model origin as the sketch's own origin where both are one
 point, and else as a pick of the principal origin. It states a default plane as a
-pick of the principal plane, and an edge or vertex as a native pick by its id with
-its stored geometry as the witness. An edge pick also names the producing feature
-where the stored states prove one. A sketch line that a `COINCIDENT` constraint
+pick of the principal plane, a construction plane as a pick of its feature, and a
+sketch curve or point entity as a pick of that entity. It states a face, edge or
+vertex, and an end or center of a sketch curve, as a native pick by its id with
+its stored geometry as the witness; the witness of a face is the origin and
+normal of its plane. A face or edge pick also names the producing feature where
+the stored states prove one, and the pick of a curve end names its sketch. A sketch line that a `COINCIDENT` constraint
 puts on an outside line is `Collinear` with it.
 
 A `DISTANCE`, `CENTERLINE_DIMENSION` or `ANGLE` constraint can have one external
@@ -714,6 +756,14 @@ another count, for any other character, for a sketch that joins the text with
 other curves or a second text, for a text without `fontName`, `ascent` or a
 baseline direction, and for a text with a true mirror flag, a nonempty
 `controlBoxIds` or another parameter row that the design text does not state.
+
+A solid extrude or revolve of every region of such a sketch
+(`filterInnerLoops` equal to `false`) takes the same checks, and fills the
+counters that a text profile leaves as holes. The reader selects the whole
+sketch only when no character has a counter: none of `A`, `B`, `D`, `O`, `P`,
+`Q`, `R`, `a`, `b`, `d`, `e`, `g`, `o`, `p`, `q`, `0`, `4`, `6`, `8`, `9` and
+`&`. Such a query can store no deterministic id. A surface or a thin wall
+takes the curves and is not checked.
 
 A `BTMIndividualQuery-138` whose `queryString` is exactly
 `query = qSketchRegion(id + "<featureId>", <true or false>);` selects as the
@@ -1389,8 +1439,10 @@ its final bodies. A Part Studio with one part and one final body establishes
 a binding independently of the name. A part record can omit its name. The part
 then takes the name of its instances without the trailing instance number: an
 instance `Lid <2>` names the part `Lid`. All instances of the part must state the
-same part name, and the uniqueness rule applies to it. The decoder charges
-`assembly.part-name-assumed` (ONSHAPE-050). A microversion equal to the pinned
+same part name, and the uniqueness rule applies to it. Where this name selects
+the final body, also in a Part Studio with one part, the decoder charges
+`assembly.part-name-assumed` (ONSHAPE-4550). A name that selects no body is not
+the label of the part. A microversion equal to the pinned
 document microversion names the same reference as an omitted or empty
 microversion, a `default` configuration names the same reference as an omitted
 or empty configuration, and an omitted `documentId` names the same reference

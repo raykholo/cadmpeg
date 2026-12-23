@@ -321,16 +321,20 @@ fn decode_profile(feature: &Value, key: &str, inputs: &topology::Inputs<'_>) -> 
     }
     let sketch = solved.id.clone();
     drop(sketches);
+    let stored = query
+        .get("deterministicIds")
+        .and_then(Value::as_array)
+        .map_or(0, Vec::len);
     if super::boolean_field(query, "filterInnerLoops")? {
         if query.get("btType").and_then(Value::as_str) != Some("BTMIndividualSketchRegionQuery-140")
         {
             return Err("filtered inner sketch regions are not supported yet".into());
         }
-        let stored = query
-            .get("deterministicIds")
-            .and_then(Value::as_array)
-            .map_or(0, Vec::len);
         return Ok(super::regions::filtered_profile(&sketch, stored, inputs)?);
+    }
+    // A surface or a thin wall takes the curves, so no counter is filled.
+    if key != "surfaceEntities" && !matches!(value(feature, "bodyType"), Some("SURFACE" | "THIN")) {
+        super::regions::admit_every_region(&sketch, stored, inputs)?;
     }
     Ok(Profile::Sketch(sketch))
 }
@@ -515,6 +519,11 @@ pub(super) fn datum_plane(feature: &Value, key: &str) -> Reading<Option<String>>
     let [leaf] = leaves.as_slice() else {
         return Ok(None);
     };
+    datum_leaf(leaf)
+}
+
+/// The plane feature whose plane the resolved query `leaf` names.
+pub(super) fn datum_leaf(leaf: &Value) -> Reading<Option<String>> {
     if leaf.get("queryType").and_then(Value::as_str) != Some("DUMMY")
         || leaf.get("entityType").and_then(Value::as_str) != Some("FACE")
         || leaf.get("historyType").and_then(Value::as_str) != Some("CREATION")

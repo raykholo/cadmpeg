@@ -95,3 +95,70 @@ fn a_text_without_a_font_keeps_the_extrude_native() {
 fn a_text_with_a_character_of_unknown_outline_count_keeps_the_extrude_native() {
     assert_refused("1@", 2, "count of outer outlines is not known", |_| {});
 }
+
+/// The extrude of every region of a sketch of `content`, with `regions` stored ids.
+fn every_region(content: &str, regions: usize, edit: impl Fn(&mut Value)) -> (Model, Report) {
+    let bytes = filtered_region_bytes(|value| {
+        let entities = value["features"][0]["entities"].as_array_mut().unwrap();
+        entities.clear();
+        entities.push(label("label", content));
+        let ids: Vec<_> = (0..regions).map(|i| format!("region{i}")).collect();
+        let query = &mut value["features"][1]["parameters"][2]["queries"][0];
+        query["deterministicIds"] = json!(ids);
+        query["filterInnerLoops"] = json!(false);
+        query["queryString"] = json!("query = qSketchRegion(id + \"drawn-profile\", false);");
+        edit(value);
+    });
+    read(&bytes).unwrap()
+}
+
+#[test]
+fn every_region_of_a_text_without_counters_selects_the_whole_sketch() {
+    // A whole selection may store no id.
+    for regions in [2, 0] {
+        let (model, report) = every_region("17", regions, |_| {});
+        let operation = review::design_operation(&model.ir, "raised-plate");
+        assert_eq!(operation["kind"], "extrude", "{:?}", report.losses());
+        assert_eq!(
+            operation["value"]["profile"]["picks"]["value"][0]["target"]["kind"],
+            "sketch"
+        );
+        assert!(assumed(&report), "{:?}", report.losses());
+    }
+}
+
+#[test]
+fn every_region_of_a_text_with_counters_keeps_the_extrude_native() {
+    // The ids count the outline of the zero and its counter.
+    let (_, report) = every_region("10", 3, |_| {});
+    assert!(
+        filtered_refusal(&report, "fills the counters"),
+        "{:?}",
+        report.losses()
+    );
+    assert!(!assumed(&report), "{:?}", report.losses());
+}
+
+#[test]
+fn every_region_of_a_mirrored_text_keeps_the_extrude_native() {
+    let (_, report) = every_region("17", 2, |value| {
+        value["features"][0]["entities"][0]["parameters"][2]["value"] = json!(true);
+    });
+    assert!(
+        filtered_refusal(&report, "does not state"),
+        "{:?}",
+        report.losses()
+    );
+}
+
+#[test]
+fn a_thin_wall_on_a_text_with_counters_fills_none_of_them() {
+    let (_, report) = every_region("10", 3, |value| {
+        value["features"][1]["parameters"][0]["value"] = json!("THIN");
+    });
+    assert!(
+        !filtered_refusal(&report, "fills the counters"),
+        "{:?}",
+        report.losses()
+    );
+}

@@ -435,7 +435,7 @@ Conflict: An off value that changes the final shape needs a loss. A wrong scale 
 Note: The decoder reads false, an empty query list and a literal zero length as off values without a loss. It keeps every other value as a native option and charges `history.parameter-not-projected`.
 
 
-## ONSHAPE-050 — Part records without a name
+## ONSHAPE-4550 — Part records without a name
 
 Question: Which stored field links a part record that omits `name` to a final body of the exported STEP file?
 
@@ -503,7 +503,32 @@ Need: Extrude texts that hold characters with counters, separate dots, nested ou
 
 Conflict: A font that draws an outline inside a counter, such as a dotted zero, gives a face that the filtered query excludes and a whole-text profile includes.
 
+Note: The decoder selects the whole text when the region ids count the outer outlines of its characters, and for a selection of every region only when no character has a counter (`onshape.md`, sketch-region queries). It charges `sketch.region-text-outlines-assumed`.
 Note: The decoder selects the whole text when the region ids count the outer outlines of its characters (`onshape.md`, sketch-region queries), and charges `sketch.region-text-outlines-assumed`.
+
+## ONSHAPE-063 — Ids of sketch curves that no stored query names
+
+Question: Which entity does a deterministic id of a constraint operand name when no body details file holds the id and no stored query names it?
+
+Known: The body details hold no sketch wire and no construction plane. A query that stores the same id with a creation text identifies the entity (`onshape.md`, external operands). The response of the sketch geometry endpoint states sketch entity ids and no deterministic id.
+
+Need: Save a sketch with constraints on several curves and points of an earlier sketch, on a mate connector, and on the body of a derived studio. Capture the deterministic id of each with its creation query, and compare the order and form of the ids with the stored entities.
+
+Conflict: An operand that is read from the solved geometry alone can name another curve that lies on the same line.
+
+Note: The decoder keeps the constraint native with `sketch.constraint-not-supported`.
+
+## ONSHAPE-062 — Offset of a curve outside its sketch
+
+Question: Which stored data give the geometry of a curve that an offset starts from, where the record names it by a deterministic id of no edge or vertex in the body details?
+
+Known: An `OFFSET` record names such a curve in `externalMaster` or `externalSecond` with an empty `queryString`. Its group dimension names the same id in `externalFirst`.
+
+Need: Offset a curve of an earlier sketch and an edge of a body, save, and find the id in the members of the bundle. Or export the entities of the earlier sketch with their deterministic ids.
+
+Conflict: Without the source curve the solved offset curve has no checked distance or side, and CADIR `Offset` pairs curves of one sketch.
+
+Note: The design states the record native and charges `sketch.constraint-not-supported`.
 
 ## ONSHAPE-065 — Sketch pattern forms without a stored sample
 

@@ -6,7 +6,7 @@ use cadmpeg_ir::codec::DecodeResult;
 use serde_json::Value;
 
 use crate::reader::id;
-use crate::test_support::projection::base_fixture;
+use crate::test_support::projection::{base_fixture, with_variables};
 use crate::test_support::review::{decode, edit, validate, wire};
 
 /// Decodes the fixture with `entities` added to its sketch, `constraints` as its
@@ -711,5 +711,235 @@ fn a_model_origin_away_from_the_sketch_origin_is_a_pick_of_the_principal_origin(
         assert_eq!(*target(&relation["value"]["b"]), principal("origin"));
     }
     refused(&result, "away", "not at the origin");
+    validate(result);
+}
+
+#[test]
+fn a_planar_face_normal_to_the_sketch_is_the_line_it_shows() {
+    let bytes = edit(&base_fixture(), |path, value| {
+        if path.ends_with("features.json") {
+            value["features"][0]["constraints"] = json!([
+                row(
+                    "COINCIDENT",
+                    "on-wall",
+                    &[
+                        outside("externalFirst", "wall"),
+                        local("localSecond", "outline.side2")
+                    ]
+                ),
+                dimension(
+                    "DISTANCE",
+                    "from-wall",
+                    [
+                        outside("externalFirst", "wall"),
+                        local("localSecond", "outline.side0")
+                    ],
+                    "length",
+                    "10 mm"
+                ),
+                row(
+                    "COINCIDENT",
+                    "off-wall",
+                    &[
+                        outside("externalFirst", "wall"),
+                        local("localSecond", "outline.side0")
+                    ]
+                ),
+                row(
+                    "COINCIDENT",
+                    "on-lid",
+                    &[
+                        outside("externalFirst", "lid"),
+                        local("localSecond", "outline.side2")
+                    ]
+                ),
+                row(
+                    "COINCIDENT",
+                    "on-slope",
+                    &[
+                        outside("externalFirst", "slope"),
+                        local("localSecond", "outline.side2")
+                    ]
+                ),
+                row(
+                    "COINCIDENT",
+                    "on-barrel",
+                    &[
+                        outside("externalFirst", "barrel"),
+                        local("localSecond", "outline.side2")
+                    ]
+                ),
+            ]);
+        } else if path.ends_with("bodydetails/0.json") {
+            let plane = |name: &str, x: f64, y: f64, z: f64| {
+                json!({"id":name,"loops":[],"surface":{"type":"PLANE",
+                    "origin":{"x":0.0,"y":0.01,"z":0.005},"normal":{"x":x,"y":y,"z":z}}})
+            };
+            value["bodies"] = json!([{"id":"block","type":"SOLID","edges":[],"vertices":[],"faces":[
+                plane("wall", 0.0, 1.0, 0.0),
+                plane("lid", 0.0, 0.0, 1.0),
+                plane("slope", 0.0, 0.6, 0.8),
+                {"id":"barrel","loops":[],"surface":{"type":"CYLINDER","radius":0.002,
+                    "origin":{"x":0.0,"y":0.01,"z":0.0},"axis":{"x":1.0,"y":0.0,"z":0.0}}}
+            ]}]);
+        }
+    });
+    let result = decode(&bytes);
+    let on = relation(&result, "on-wall");
+    assert_eq!(on["kind"], "collinear");
+    names(&on["value"]["b"], "wall");
+    let witness = &on["value"]["b"]["value"]["picks"]["value"][0]["witness"];
+    for (axis, at, normal) in [("x", 0.0, 0.0), ("y", 10.0, 1.0), ("z", 5.0, 0.0)] {
+        assert!((witness["point"][axis].as_f64().unwrap() - at).abs() < 1e-9);
+        assert!((witness["direction"][axis].as_f64().unwrap() - normal).abs() < 1e-9);
+    }
+    let from = relation(&result, "from-wall");
+    assert_eq!(from["kind"], "distance");
+    names(&from["value"]["a"], "wall");
+    for (name, reason) in [
+        ("off-wall", "not at external reference wall"),
+        ("on-lid", "lid: the plane is not normal to the sketch"),
+        ("on-slope", "slope: the plane is not normal to the sketch"),
+        ("on-barrel", "barrel: the face is not planar"),
+    ] {
+        refused(&result, name, reason);
+    }
+    validate(result);
+}
+
+/// A query that stores `native` and the text of the creation it selects.
+fn creation(native: &str, compressed: &str) -> Value {
+    json!({"btType":"BTMIndividualQuery-138","deterministicIds":[native],
+        "queryString":format!("query=qCompressed(1.0,\"{compressed}\",id);")})
+}
+
+fn plane_creation(native: &str, plane: &str) -> Value {
+    let length = plane.len();
+    creation(
+        native,
+        &format!("%B5$QueryM4Sa$entityTypeBa$EntityTypeS4$FACESb$historyTypeS8$CREATIONSb$operationIdB2$IdA1S{length:x}.7${plane}planeOpS9$queryTypeS5$DUMMY"),
+    )
+}
+
+/// `entity` is the length list and the characters of the sketch entity id.
+fn wire_creation(native: &str, kind: &str, sketch: &str, entity: &str) -> Value {
+    let length = sketch.len();
+    creation(
+        native,
+        &format!("%B5$QueryM5Sa$entityTypeBa$EntityTypeS{:x}${kind}Sb$historyTypeS8$CREATIONSb$operationIdB2$IdA1S{length:x}.6${sketch}wireOpS9$queryTypeSd$SKETCH_ENTITYSe$sketchEntityIdS{entity}", kind.len()),
+    )
+}
+
+#[test]
+fn an_id_that_a_stored_query_names_is_a_construction_plane_or_a_sketch_entity() {
+    let held = |name: &str, native: &str, on: &str| {
+        row(
+            "COINCIDENT",
+            name,
+            &[outside("externalFirst", native), local("localSecond", on)],
+        )
+    };
+    // A plane at x = 20, a plane above the sketch, and a sketch on the Top
+    // plane with a line from (30, 10) to (50, 10).
+    let offset = |name: &str, from: &str, distance: &str| {
+        json!({"featureId":name,"name":name,"featureType":"cPlane","parameters":[
+            {"parameterId":"cplaneType","value":"OFFSET"},
+            {"parameterId":"entities","queries":[{
+                "btType":"BTMIndividualCreatedByQuery-137","featureId":from}]},
+            {"parameterId":"offset","expression":distance}]})
+    };
+    let mut guides = Value::Null;
+    let base = edit(&base_fixture(), |path, value| {
+        if path.ends_with("features.json") {
+            guides = value["features"][0].clone();
+            let sketch = &mut value["features"][0];
+            sketch["entities"]
+                .as_array_mut()
+                .unwrap()
+                .push(json!({"btType":"BTMSketchPoint-158","entityId":"mark","x":0.03,"y":0.01}));
+            sketch["constraints"] = json!([
+                held("on-side", "side-id", "outline.side1"),
+                dimension(
+                    "DISTANCE",
+                    "from-side",
+                    [
+                        outside("externalFirst", "side-id"),
+                        local("localSecond", "outline.side3")
+                    ],
+                    "length",
+                    "20 mm"
+                ),
+                held("on-rail", "rail-id", "outline.side2"),
+                held("at-end", "end-id", "mark"),
+                held("on-roof", "roof-id", "outline.side2"),
+                held("torn", "torn-id", "outline.side2"),
+                held("early", "early-id", "outline.side2"),
+                held("unnamed", "unnamed-id", "outline.side2"),
+            ]);
+            value["features"][1]["parameters"]
+                .as_array_mut()
+                .unwrap()
+                .push(json!({"parameterId":"named","queries":[
+                    plane_creation("side-id", "side"),
+                    plane_creation("roof-id", "roof"),
+                    plane_creation("torn-id", "side"),
+                    plane_creation("torn-id", "roof"),
+                    wire_creation("rail-id", "EDGE", "guides", "4$rail"),
+                    wire_creation("end-id", "VERTEX", "guides", "4.5$railstart"),
+                    wire_creation("early-id", "EDGE", "absent", "4$rail")
+                ]}));
+        }
+    });
+    guides["featureId"] = json!("guides");
+    guides["name"] = json!("guides");
+    guides["entities"] = json!([segment("rail", 0.03, 0.01, 1.0, 0.0)]);
+    guides["entities"][0]["endParam"] = json!(0.02);
+    guides["entities"][0]["startPointId"] = json!("rail.start");
+    guides["entities"][0]["endPointId"] = json!("rail.end");
+    // Each feature before the sketch moves its rollback state down by one.
+    let bytes = with_variables(
+        &base,
+        &[
+            offset("side", "Right", "20 mm"),
+            offset("roof", "Top", "20 mm"),
+            guides,
+        ],
+        |_| {},
+    );
+    let result = decode(&bytes);
+    for (name, side) in [("on-side", "b"), ("from-side", "a")] {
+        let relation = relation(&result, name);
+        assert_eq!(
+            target(&relation["value"][side])["kind"],
+            "feature",
+            "{name}"
+        );
+        assert_eq!(
+            target(&relation["value"][side])["value"],
+            id("feature", "side")
+        );
+    }
+    let rail = relation(&result, "on-rail");
+    assert_eq!(rail["kind"], "collinear");
+    assert_eq!(target(&rail["value"]["b"])["kind"], "sketch_entity");
+    assert_eq!(
+        target(&rail["value"]["b"])["value"],
+        id("entity", "guides/rail")
+    );
+    let end = relation(&result, "at-end");
+    assert_eq!(end["kind"], "coincident");
+    names(&end["value"]["b"], "end-id");
+    let point = &end["value"]["b"]["value"]["picks"]["value"][0]["witness"]["point"];
+    for (axis, expected) in [("x", 30.0), ("y", 10.0), ("z", 0.0)] {
+        assert!((point[axis].as_f64().unwrap() - expected).abs() < 1e-9);
+    }
+    for (name, reason) in [
+        ("on-roof", "the plane is not normal to the sketch"),
+        ("torn", "name external reference torn-id in two ways"),
+        ("early", "has no solved geometry before this sketch"),
+        ("unnamed", "no stored query names it"),
+    ] {
+        refused(&result, name, reason);
+    }
     validate(result);
 }

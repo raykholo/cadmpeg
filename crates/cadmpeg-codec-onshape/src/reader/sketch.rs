@@ -2,7 +2,7 @@
 const SPLINE_DOMAIN_TOLERANCE: f64 = 1e-9;
 const EPS_FRAME_X_IN_PLANE: f64 = 64.0 * f64::EPSILON;
 const EPS_FRAME_ROUNDOFF: f64 = 64.0 * f64::EPSILON;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use cadmpeg_core::json;
 use cadmpeg_ir::design::ids::{SketchConstraintId, SketchEntityId};
@@ -23,9 +23,11 @@ use super::{
 };
 
 mod face;
+mod offset;
 mod outside;
 mod pattern;
 mod record;
+mod round;
 pub(in crate::reader) use face::FaceEdge;
 use outside::{Outside, Trace};
 pub(in crate::reader) use record::{
@@ -654,6 +656,7 @@ pub(super) fn map(
     frame.value()?;
     let mut loci = BTreeMap::new();
     let mut entities = Vec::new();
+    let mut clockwise_curves = BTreeSet::new();
     // A curve that stores no id for a point is named by its own id with
     // `.start`, `.end`, or `.center`. A stored id of that spelling wins.
     let mut unnamed_points = Vec::new();
@@ -809,6 +812,9 @@ pub(super) fn map(
                 });
             }
         }
+        if clockwise {
+            clockwise_curves.insert(entity_id.clone());
+        }
         entities.push(SolvedEntity {
             id: entity_id,
             construction: super::boolean_field(entity, "isConstruction")?,
@@ -843,7 +849,12 @@ pub(super) fn map(
         constraints: optional_rows(feature, "constraints")?,
     };
     let outside = Outside::new(inputs, history, ordinal, feature, frame);
-    for (index, constraint) in optional_rows(feature, "constraints")?.iter().enumerate() {
+    let constraints = optional_rows(feature, "constraints")?;
+    for (index, constraint) in constraints.iter().enumerate() {
+        // An offset record reads the dimension of its group, which can follow it.
+        if offset::is_offset(constraint) {
+            continue;
+        }
         let stated = constraint_row(
             (constraint, index),
             &scope,
@@ -885,24 +896,39 @@ pub(super) fn map(
                 sketch.carriers.extend(stated.carrier);
                 sketch.relations.extend(stated.relations);
             }
-            Err(reason) => {
-                match native_row(constraint, native, &loci, &sketch) {
-                    Ok(relation) => sketch.relations.push(relation),
-                    Err(_) => sketch.unread = true,
-                }
-                let kind = constraint
-                    .get("constraintType")
-                    .and_then(Value::as_str)
-                    .unwrap_or("Unknown");
-                report.push_coded(
-                    feature
-                        .get("name")
-                        .and_then(Value::as_str)
-                        .unwrap_or(native),
-                    crate::loss::OnshapeLossCode::ConstraintNotSupported,
-                    format!("{kind} sketch constraint is not supported yet: {reason}; kept the solved sketch geometry"),
-                );
+            Err(reason) => keep_native(constraint, &reason, feature, &loci, &mut sketch, report)?,
+        }
+    }
+    let offsets = offset::Offsets {
+        native,
+        constraints,
+        loci: &loci,
+        entities: &sketch.entities,
+        clockwise: &clockwise_curves,
+        parameters: &staged.parameters,
+    };
+    let stated: Vec<_> = constraints
+        .iter()
+        .filter(|constraint| offset::is_offset(constraint))
+        .map(|constraint| (constraint, offsets.relation(constraint)))
+        .collect();
+    offsets.state_dimensions(&mut sketch.relations);
+    for (constraint, relation) in stated {
+        let relation = relation.and_then(|relation| {
+            let id = record::mint_constraint(native, text(constraint, "entityId")?)?;
+            if sketch.relations.iter().any(|known| known.id == id) {
+                return Err("sketch constraint ids repeat".into());
             }
+            Ok(SolvedRelation {
+                id,
+                constraint_type: "OFFSET".to_owned(),
+                relation,
+                operands: operands(constraint, &loci, None)?,
+            })
+        });
+        match relation {
+            Ok(relation) => sketch.relations.push(relation),
+            Err(reason) => keep_native(constraint, &reason, feature, &loci, &mut sketch, report)?,
         }
     }
     staged.sketch = Some(sketch);
@@ -923,6 +949,36 @@ struct DimensionScope<'a> {
     history: &'a History,
     /// The constraints it stores.
     constraints: &'a [Value],
+}
+
+/// Keeps `constraint`, which the reader does not read for `reason`, as a native
+/// relation of `sketch`.
+fn keep_native(
+    constraint: &Value,
+    reason: &str,
+    feature: &Value,
+    loci: &BTreeMap<String, Locus>,
+    sketch: &mut SolvedSketch,
+    report: &mut Report,
+) -> Mapping<()> {
+    let native = text(feature, "featureId")?;
+    match native_row(constraint, native, loci, sketch) {
+        Ok(relation) => sketch.relations.push(relation),
+        Err(_) => sketch.unread = true,
+    }
+    let kind = constraint
+        .get("constraintType")
+        .and_then(Value::as_str)
+        .unwrap_or("Unknown");
+    report.push_coded(
+        feature
+            .get("name")
+            .and_then(Value::as_str)
+            .unwrap_or(native),
+        crate::loss::OnshapeLossCode::ConstraintNotSupported,
+        format!("{kind} sketch constraint is not supported yet: {reason}; kept the solved sketch geometry"),
+    );
+    Ok(())
 }
 
 /// The relation of a constraint the reader does not read.
@@ -1026,9 +1082,8 @@ pub(super) fn constraint_output(constraint: &Value) -> Mapping<ConstraintOutput>
         // A projected circle holds its centre and its radius.
         "PROJECTED" => (0, 2, 0),
         "HORIZONTAL" | "VERTICAL" | "FIX" | "PARALLEL" | "PERPENDICULAR" | "TANGENT" | "EQUAL"
-        | "CONCENTRIC" | "COINCIDENT" | "MIRROR" | "CIRCULAR_PATTERN" | "LINEAR_PATTERN" => {
-            (0, 1, 0)
-        }
+        | "CONCENTRIC" | "COINCIDENT" | "MIRROR" | "OFFSET" | "CIRCULAR_PATTERN"
+        | "LINEAR_PATTERN" => (0, 1, 0),
         kind => return Err(format!("{kind} sketch constraints are not supported yet")),
     };
     Ok(ConstraintOutput {
@@ -1490,6 +1545,7 @@ fn constraint_row(
                             if operand.kind == LocusKind::Entity
                                 && (parameter(constraint, "halfSpace0").is_ok()
                                     || parameter(constraint, "halfSpace1").is_ok())
+                                && !round::measures(&first, &second, measured, entities)
                                 && entities.iter().any(|e| {
                                     e.id == operand.entity
                                         && matches!(
