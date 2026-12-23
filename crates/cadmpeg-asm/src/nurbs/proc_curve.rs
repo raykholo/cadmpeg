@@ -23,9 +23,7 @@ use crate::nurbs::reader::{
 use crate::nurbs::subtypes::{
     find_owned_intcurve_subtype, find_owned_subtype_marker, subtype_span,
 };
-use crate::nurbs::support_chart::{
-    cone_axis_reversed, cone_is_circular_cylinder, helix_chart_is_settled, SupportChart,
-};
+use crate::nurbs::support_chart::{cone_axis_reversed, cone_is_circular_cylinder, SupportChart};
 use crate::nurbs::toks::{Cur, SubtypeTable};
 use crate::sab::Token;
 use cadmpeg_ir::eval::nurbs_domain_knots;
@@ -3665,7 +3663,7 @@ impl EmbeddedSurfaceWithBounds {
 fn cacheless_support(decoded: DecodedProceduralSurface) -> SupportSlot {
     match decoded.into_parts().0 {
         DecodedProceduralSurfaceDefinition::Helix(construction)
-            if helix_chart_is_settled(&construction) =>
+            if construction.chart_is_settled() =>
         {
             SupportSlot::Helix(construction)
         }

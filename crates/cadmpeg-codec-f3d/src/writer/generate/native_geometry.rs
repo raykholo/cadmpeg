@@ -6127,9 +6127,7 @@ fn helix_support<'a>(
         .iter()
         .find(|procedural| procedural.id == *id)?;
     match procedural.definition() {
-        ProceduralSurfaceDefinition::Helix { construction }
-            if cadmpeg_asm::nurbs::support_chart::helix_chart_is_settled(construction) =>
-        {
+        ProceduralSurfaceDefinition::Helix { construction } if construction.chart_is_settled() => {
             Some(construction)
         }
         _ => None,
