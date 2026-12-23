@@ -2382,7 +2382,9 @@ order. These readings charge `onshape/history.evaluation-coedge-sense-assumed`.
 Plane, cylinder, cone and torus surfaces and line, circle and ellipse curves
 retain their analytic carriers in millimetres. A `CONE` stores `origin`, `axis`,
 `radius` at the origin, and `halfAngle`; its section radius grows along `axis`,
-and `radius` is zero where the origin is the tip. A `TORUS` stores `origin`,
+and `radius` is zero where the origin is the tip. `halfAngle` is in radians. A
+`halfAngle` that is not between zero and a right angle leaves the surface
+unknown and charges `onshape/history.evaluation-unresolved`. A `TORUS` stores `origin`,
 `axis`, `majorRadius` and `minorRadius`. Three readings are assumed. Each one charges its loss once per
 decode, with the subject `Part Studio rollback states`, when a state uses it:
 
