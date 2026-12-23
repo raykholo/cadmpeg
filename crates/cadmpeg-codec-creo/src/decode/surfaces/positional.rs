@@ -680,8 +680,7 @@ fn admit_ruled_arc_z_rail(
     source_carriers: &mut SourceUnitCarriers,
     record: &crate::surface::SurfaceParameterRecord,
     rail_index: usize,
-    rail: &crate::surface::PositionalRuledRail,
-    range: [f64; 2],
+    (rail, range): (&crate::surface::PositionalRuledRail, [f64; 2]),
 ) -> Result<CurveId, cadmpeg_core::CodecError> {
     let surface_id = record.surface_id;
     let body_offset = record.body_offset;
@@ -781,8 +780,7 @@ pub(in super::super) fn transfer_positional_ruled_arc_z_surfaces(
             source_carriers,
             record,
             1,
-            &frame.first,
-            first_range,
+            (&frame.first, first_range),
         )?;
         let second_id = admit_ruled_arc_z_rail(
             ctx,
@@ -791,8 +789,7 @@ pub(in super::super) fn transfer_positional_ruled_arc_z_surfaces(
             source_carriers,
             record,
             2,
-            &frame.second,
-            second_range,
+            (&frame.second, second_range),
         )?;
         let procedural_id = crate::identity::compose_checked::<ProceduralSurfaceId>(
             &crate::identity::VISIBGEOM_RULED_SURFACE,
