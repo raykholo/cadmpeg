@@ -646,3 +646,68 @@ fn positional_0x2a_ruled_srf_arc_z_decodes_and_evaluates_as_ruled_surface() {
     assert!((p_mid.y - expected_xy).abs() < 1.0e-12);
     assert!((p_mid.z - 5.0).abs() < 1.0e-12);
 }
+
+#[test]
+fn a_line_ruled_to_an_arc_pairs_equal_fractions_of_both_rails() {
+    use cadmpeg_ir::eval::admission::EvaluationAdmission;
+    use cadmpeg_ir::eval::model_surface_point_by_id;
+    use cadmpeg_ir::ids::SurfaceId;
+    use cadmpeg_ir::index::ModelIndex;
+
+    let mut payload = b"srf_array\0\xf8\x01".to_vec();
+    payload.extend_from_slice(&[7, 0x2a, 4, 0x01, 0, 0]);
+    payload.extend_from_slice(&[0x0f, 0x18, 0xe5, 0x0f, 0x18, 0xe5, 0x0f, 0x18, 0xe5]);
+    payload.extend_from_slice(&[0x18, 0xe3]);
+    // A line from (8, 0, 0) to (0, 8, 0), stored from its second end.
+    payload.extend_from_slice(&[0x07, 0xe2, 0xf6]);
+    for value in [0.0_f64, 8.0, 0.0, 8.0, 0.0, 0.0] {
+        if value == 0.0 {
+            payload.push(0x18);
+        } else {
+            payload.push(0xed);
+            payload.extend_from_slice(&value.to_be_bytes());
+        }
+    }
+    payload.push(0xe3);
+    append_arc_z_rail_bytes(
+        &mut payload,
+        [0.0, 0.0, 10.0],
+        5.0,
+        [5.0, 0.0, 10.0],
+        [0.0, 5.0, 10.0],
+    );
+    payload.push(0xe3);
+    payload.extend_from_slice(b"crv_array\0\xf3\xf8\0");
+
+    let prt = build_prt("c", &[("VisibGeom", payload)]);
+    let decoded = CreoCodec
+        .decode(&mut Cursor::new(&prt), &DecodeOptions::default())
+        .expect("decode synthetic line to arc ruled_srf part");
+    let surface = SurfaceId::mint("creo:visibgeom:surface#7").expect("valid surface id");
+    let index = ModelIndex::build(decoded.ir());
+    for fraction in [0.0, 0.25, 0.5, 1.0] {
+        let angle = fraction * std::f64::consts::FRAC_PI_2;
+        for (v, expected) in [
+            (0.0, [8.0 * (1.0 - fraction), 8.0 * fraction, 0.0]),
+            (1.0, [5.0 * angle.cos(), 5.0 * angle.sin(), 10.0]),
+        ] {
+            let point: [f64; 3] = model_surface_point_by_id(
+                EvaluationAdmission::Standard,
+                &index,
+                &surface,
+                angle,
+                v,
+            )
+            .expect("evaluate a rail point")
+            .get()
+            .into();
+            assert!(
+                point
+                    .iter()
+                    .zip(expected)
+                    .all(|(stated, expected)| (stated - expected).abs() < 1.0e-12),
+                "{point:?} is not {expected:?}"
+            );
+        }
+    }
+}

@@ -1,9 +1,10 @@
 // SPDX-License-Identifier: Apache-2.0
 //! Bounded cylinders with complete rotation frames.
 
+use super::frame_index::FrameIndex;
 use super::{
     InlineSurfaceBody, InlineSurfaceCarrier, PositionalCylinderFrame, SurfaceParameterRecord,
-    SurfacePrototypeFamily, SurfacePrototypeRecord, SurfaceRow, EPS_INLINE_WITNESS,
+    SurfacePrototypeRecord, SurfaceRow, EPS_INLINE_WITNESS,
 };
 use crate::scalar::revolution_frames;
 use crate::{psb, scalar};
@@ -454,31 +455,15 @@ fn bounded_cone_frame(
 pub(super) fn named_frame(
     row: &SurfaceRow,
     parameter: &SurfaceParameterRecord,
-    rows: &[SurfaceRow],
-    prototypes: &[SurfacePrototypeRecord],
-    bounds: &[(usize, usize)],
+    frames: &FrameIndex<'_>,
     cache: &scalar::ScalarCache,
 ) -> Option<(Admission, bool)> {
     let envelope = envelope(&parameter.body, cache)?;
     (envelope.end == parameter.body.len()).then_some(())?;
-    let (frame_start, frame_end) = crate::decode::uniqueness::exactly_one(
-        bounds
-            .iter()
-            .copied()
-            .filter(|(start, end)| row.offset >= *start && row.offset < *end),
-    )?;
-    let next_row = rows
-        .iter()
-        .filter(|next| next.offset > row.offset && next.offset < frame_end)
-        .map(|next| next.offset)
-        .min()
-        .unwrap_or(frame_end);
-    let prototype = crate::decode::uniqueness::exactly_one(prototypes.iter().filter(|p| {
-        p.family == SurfacePrototypeFamily::Cylinder
-            && p.offset > row.offset
-            && p.offset < next_row
-            && p.offset >= frame_start
-    }))?;
+    let (_, row_end) = frames.row_extent(row.offset)?;
+    let [prototype] = frames.cylinders(row.offset.checked_add(1)?, row_end) else {
+        return None;
+    };
     let field = prototype.field("local_sys")?;
     let body = field.body.strip_prefix(&[psb::token::SCALAR_BODY, 4, 3])?;
     let floating = revolution_frames::cylinder_rotation_prefix(body, cache).is_some();

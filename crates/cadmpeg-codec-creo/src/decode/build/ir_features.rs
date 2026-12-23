@@ -14,19 +14,22 @@ use crate::feature::operations::{FeatureOperation, OperationKind};
 use crate::feature::rows::FeatureRow;
 use crate::feature::schema::SchemaClass;
 
+use super::super::act_entity::datum_point_operation;
 use super::super::curve_expressions::transfer_curve_expression_features;
 use super::super::feature_history::axes::geometry_generator_features;
 use super::super::feature_history::dependencies::{
-    reconcile_feature_links, surface_prototype_feature_dependencies,
+    add_surface_prototype_feature_dependencies, reconcile_feature_links,
+    surface_prototype_feature_dependencies,
 };
 use super::super::feature_history::dimensions::transfer_feature_dimensions;
 use super::super::feature_history::draft::{
     datum_plane_operation, schema_operation, unbounded_feature_plane_operation,
 };
 use super::super::feature_history::link::link_feature_sketch_history;
+use super::super::feature_history::mirror::mirrored_copy;
 use super::super::feature_history::named::{named_operation_with, named_or_referenced_operation};
 use super::super::feature_history::outputs::{
-    feature_parameters, feature_reference_name, has_rejected_state, schema_operation_kind,
+    feature_parameters, feature_reference_name, left_out_for_states, schema_operation_kind,
     FeatureOutputIndex,
 };
 use super::super::feature_record::FeatureRecord;
@@ -40,7 +43,9 @@ use crate::decode::sketch_transfer::recipe::{
     FeatureSchemaClasses,
 };
 
-fn compose_feature_id(feature_id: u32) -> Result<IrFeatureId, cadmpeg_core::CodecError> {
+pub(in crate::decode) fn compose_feature_id(
+    feature_id: u32,
+) -> Result<IrFeatureId, cadmpeg_core::CodecError> {
     let namespace = &crate::identity::MODEL_FEATURE;
     let text = format!(
         "{}:{}:{}#{feature_id}",
@@ -140,7 +145,7 @@ pub(super) fn emit_model_features(
         carriers.features().iter().any(|feature| feature.id == *id)
     };
     for datum in &scan.planes.datums {
-        if listed_ids.contains(&datum.feature_id) || has_rejected_state(scan, datum.feature_id) {
+        if listed_ids.contains(&datum.feature_id) || left_out_for_states(scan, datum.feature_id) {
             continue;
         }
         let id = compose_feature_id(datum.feature_id)?;
@@ -221,7 +226,7 @@ pub(super) fn emit_model_features(
                 operation,
                 &schema_classes,
             )?,
-            Listing::Row(row) if !has_rejected_state(scan, row.feature_id) => emit_row_feature(
+            Listing::Row(row) if !left_out_for_states(scan, row.feature_id) => emit_row_feature(
                 ctx,
                 scan,
                 ir,
@@ -415,6 +420,9 @@ fn stated_operation(
             return Ok(read);
         }
     }
+    if let Some(points) = datum_point_operation(scan, feature_id) {
+        return Ok(points);
+    }
     Ok(
         unbounded_feature_plane_operation(scan, ir, source_carriers, feature_id)?.unwrap_or_else(
             || Operation::Native {
@@ -458,6 +466,9 @@ fn row_operation(
     )? {
         return Ok(read);
     }
+    if let Some(points) = datum_point_operation(scan, feature_id) {
+        return Ok(points);
+    }
     Ok(
         unbounded_feature_plane_operation(scan, ir, source_carriers, feature_id)?.unwrap_or_else(
             || Operation::Native {
@@ -475,7 +486,23 @@ pub(super) fn finish_feature_transfers(
     coverage: &mut cadmpeg_ir::report::decode::Coverage,
     source_carriers: &mut SourceUnitCarriers,
 ) -> Result<(), cadmpeg_core::CodecError> {
-    let prototype_feature_dependencies = surface_prototype_feature_dependencies(scan)?;
+    let mut prototype_feature_dependencies = surface_prototype_feature_dependencies(scan)?;
+    for &copy_id in scan
+        .features
+        .copy_groups
+        .iter()
+        .flat_map(|group| &group.copy_ids)
+    {
+        if let Some(copy) = mirrored_copy(scan, copy_id) {
+            for producer in [copy.source_id, copy.plane_feature_id] {
+                add_surface_prototype_feature_dependencies(
+                    &mut prototype_feature_dependencies,
+                    producer,
+                    &[copy_id],
+                );
+            }
+        }
+    }
     let feature_ids = source_carriers.feature_ids();
     link_feature_sketch_history(scan, &feature_ids, source_carriers.features_mut())?;
     reconcile_feature_links(

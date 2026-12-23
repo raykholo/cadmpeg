@@ -38,7 +38,7 @@ use crate::decode::sketch_transfer::identity::{
     section_segment_identity_suffix, unique_section_segment_external_ids,
 };
 use crate::decode::sketch_transfer::loci::{
-    section_point_locus, section_skamp_active, section_skamp_locus,
+    section_point_locus, section_shared_point_locus, section_skamp_active, section_skamp_locus,
 };
 use cadmpeg_ir::design::ids::{SketchEntityId, SketchId};
 use cadmpeg_ir::scalar::FiniteReal;
@@ -1105,10 +1105,12 @@ pub(in super::super) fn section_equation_same_coordinate_constraints(
         rows.into_iter()
             .filter(|equation| matches!(equation.function_id, 2 | 10 | 13))
             .map(|equation| {
-                let Some(first) = section_point_locus(definition, sketch, equation.first) else {
+                let Some(first) = section_shared_point_locus(definition, sketch, equation.first)
+                else {
                     return Ok(None);
                 };
-                let Some(second) = section_point_locus(definition, sketch, equation.second) else {
+                let Some(second) = section_shared_point_locus(definition, sketch, equation.second)
+                else {
                     return Ok(None);
                 };
                 let Ok(relation) = SameCoordinate::try_new(first, second, equation.axis) else {
@@ -1304,10 +1306,12 @@ pub(in super::super) fn section_equation_unsigned_distance_constraints(
         section_equation_unsigned_coordinate_distance_rows(definition, &ambiguous_point_ids)
             .into_iter()
             .map(|equation| {
-                let Some(first) = section_point_locus(definition, sketch, equation.first) else {
+                let Some(first) = section_shared_point_locus(definition, sketch, equation.first)
+                else {
                     return Ok(None);
                 };
-                let Some(second) = section_point_locus(definition, sketch, equation.second) else {
+                let Some(second) = section_shared_point_locus(definition, sketch, equation.second)
+                else {
                     return Ok(None);
                 };
                 let Ok(ordinal) = usize::try_from(equation.scalar.1) else {
@@ -2217,6 +2221,7 @@ mod tests {
             declared_count: 1,
             has_prototype: false,
             entity_ref: None,
+            first_row: None,
             rows: vec![FeatureOrderRow {
                 internal_id: 7,
                 external_id: 42,
@@ -2239,6 +2244,7 @@ mod tests {
         definition.segments = Some(FeatureSegmentTable {
             declared_count: 1,
             has_elided_prototype: false,
+            positional: false,
             entity_ref: None,
             rows: [crate::feature::segment_rows::SegmentRow::Ordinary(
                 FeatureSegment {
@@ -2249,6 +2255,7 @@ mod tests {
                     vertical_horizontal: None,
                     radius_ref: None,
                     radius2_ref: None,
+                    construction: false,
                     external_id: 42,
                     body: vec![],
                     offset: 0,
@@ -2411,6 +2418,7 @@ mod tests {
             vertical_horizontal: None,
             radius_ref: Some(2),
             radius2_ref: None,
+            construction: false,
             external_id: 42,
             body: Vec::new(),
             offset: 40,
@@ -2427,6 +2435,7 @@ mod tests {
             segments: Some(crate::feature::definitions::FeatureSegmentTable {
                 declared_count: 1,
                 has_elided_prototype: false,
+                positional: false,
                 entity_ref: None,
                 rows: [crate::feature::segment_rows::SegmentRow::Ordinary(segment)]
                     .into_iter()
@@ -2480,6 +2489,7 @@ mod tests {
             segments: Some(crate::feature::definitions::FeatureSegmentTable {
                 declared_count: 1,
                 has_elided_prototype: false,
+                positional: false,
                 entity_ref: None,
                 rows: [crate::feature::segment_rows::SegmentRow::Ordinary(
                     crate::feature::definitions::FeatureSegment {
@@ -2490,6 +2500,7 @@ mod tests {
                         vertical_horizontal: None,
                         radius_ref: Some(0),
                         radius2_ref: None,
+                        construction: false,
                         external_id: 7,
                         body: Vec::new(),
                         offset: 0,

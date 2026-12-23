@@ -323,6 +323,10 @@ pub(crate) const TRANSFERRED_INCOMPLETE_KNIT_SURFACE_FEATURE_COUNT: CoverageKey 
     CoverageKey::new("transferred_incomplete_knit_surface_feature_count");
 pub(crate) const TRANSFERRED_INCOMPLETE_OTHER_CONSTRUCTION_FEATURE_COUNT: CoverageKey =
     CoverageKey::new("transferred_incomplete_other_construction_feature_count");
+pub(crate) const TRANSFERRED_INCOMPLETE_BLEND_FEATURE_COUNT: CoverageKey =
+    CoverageKey::new("transferred_incomplete_blend_feature_count");
+pub(crate) const TRANSFERRED_INCOMPLETE_PATH_SWEEP_FEATURE_COUNT: CoverageKey =
+    CoverageKey::new("transferred_incomplete_path_sweep_feature_count");
 pub(crate) const TRANSFERRED_INCOMPLETE_PATTERN_FEATURE_COUNT: CoverageKey =
     CoverageKey::new("transferred_incomplete_pattern_feature_count");
 pub(crate) const TRANSFERRED_INCOMPLETE_REVOLVE_EXTENT_FEATURE_COUNT: CoverageKey =
@@ -855,6 +859,8 @@ pub(crate) const TRANSFERRED_TOPOLOGICAL_POINT_COUNT: CoverageKey =
     CoverageKey::new("transferred_topological_point_count");
 pub(crate) const TRANSFERRED_TOPOLOGY_BOUND_PLANE_SURFACE_COUNT: CoverageKey =
     CoverageKey::new("transferred_topology_bound_plane_surface_count");
+pub(crate) const TRANSFERRED_TOPOLOGY_BOUND_CYLINDER_SURFACE_COUNT: CoverageKey =
+    CoverageKey::new("transferred_topology_bound_cylinder_surface_count");
 pub(crate) const TRANSFERRED_TYPED_FEATURE_EQUATION_CONSTRAINT_COUNT: CoverageKey =
     CoverageKey::new("transferred_typed_feature_equation_constraint_count");
 pub(crate) const TRANSFERRED_TYPED_FEATURE_RELATION_CONSTRAINT_COUNT: CoverageKey =
@@ -1403,6 +1409,7 @@ const ALL: &[CoverageKey] = &[
     TRANSFERRED_TABULATED_CYLINDER_SPLINE_EXTRUSION_COUNT,
     TRANSFERRED_TOPOLOGICAL_POINT_COUNT,
     TRANSFERRED_TOPOLOGY_BOUND_PLANE_SURFACE_COUNT,
+    TRANSFERRED_TOPOLOGY_BOUND_CYLINDER_SURFACE_COUNT,
     TRANSFERRED_TYPED_FEATURE_EQUATION_CONSTRAINT_COUNT,
     TRANSFERRED_TYPED_FEATURE_RELATION_CONSTRAINT_COUNT,
     TRANSFERRED_TYPED_FEATURE_SKAMP_CONSTRAINT_COUNT,
@@ -1486,6 +1493,8 @@ const ALL: &[CoverageKey] = &[
     TRANSFERRED_INCOMPLETE_HOLE_FEATURE_COUNT,
     TRANSFERRED_INCOMPLETE_KNIT_SURFACE_FEATURE_COUNT,
     TRANSFERRED_INCOMPLETE_OTHER_CONSTRUCTION_FEATURE_COUNT,
+    TRANSFERRED_INCOMPLETE_BLEND_FEATURE_COUNT,
+    TRANSFERRED_INCOMPLETE_PATH_SWEEP_FEATURE_COUNT,
     TRANSFERRED_INCOMPLETE_PATTERN_FEATURE_COUNT,
     TRANSFERRED_INCOMPLETE_REVOLVE_EXTENT_FEATURE_COUNT,
     TRANSFERRED_INCOMPLETE_REVOLVE_FEATURE_COUNT,

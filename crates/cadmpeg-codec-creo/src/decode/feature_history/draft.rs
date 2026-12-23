@@ -22,7 +22,7 @@ use super::super::sweep::extent::{
 };
 use super::super::sweep::planes::{
     feature_outline_planes, feature_plane_equations, generated_arc_cylinder_extent,
-    generated_cap_plane_extent,
+    generated_cap_plane_extent, start_cap_lies_on_section,
 };
 use super::super::uniqueness::{
     exactly_one, unique_feature_datum_plane, unique_feature_definition_for_transform,
@@ -38,8 +38,8 @@ use super::named::{
     extrude_operation, named_or_referenced_operation, reference_named_operation, revolve_operation,
 };
 use super::outputs::{
-    feature_reference_name, schema_operation_kind, section_definition_for_history_feature,
-    sweep_output_kind, sweep_solid, CommaList,
+    curve_chain_sketch_definition, feature_reference_name, schema_operation_kind,
+    section_definition_for_history_feature, sweep_output_kind, sweep_solid, CommaList,
 };
 use super::round::{chamfer_constant_distance, round_constant_radius};
 use super::selections::feature_edge_selection;
@@ -49,13 +49,15 @@ use crate::decode::analytic::planes::{
 };
 use crate::decode::feature_record::FeatureRecord;
 use crate::decode::operation::{
-    Chamfer, CoordinateFrame, Edges, Effect, Extrude, Faces, Hole, HoleForm, HolePlacement,
-    Operation, PlaneFrame, Profile, Revolve, Round, SweepTravel, Thicken,
+    Blend, Chamfer, ChamferPair, CoordinateFrame, Edges, Effect, Extrude, Faces, Hole, HoleDepth,
+    HoleForm, HolePlacement, Operation, PlaneFrame, Profile, Revolve, Round, Sweep, SweepTravel,
+    Thicken,
 };
 use crate::decode::sketch_transfer::recipe::{
     feature_recipe, feature_recipe_effect, feature_section_sweep_semantics_conflict,
     FeatureSchemaClasses,
 };
+use crate::feature::dimensions::ChamferRowPair;
 use crate::feature::schema::SchemaClass;
 use crate::vecmath::dot;
 use crate::vecmath::normalize;
@@ -223,7 +225,12 @@ pub(super) fn linear_extrusion_extent_and_direction(
     }
     let cap = generated_cap_plane_extent(scan, ir, source_carriers, feature_id)?;
     let mut extent = cap.and_then(|(extent, direction)| extent.map(|extent| (extent, direction)));
-    let mut measured_from_section = false;
+    let mut measured_from_section = match (extent, unique_transform) {
+        (Some((_, direction)), Some(Some(transform))) => {
+            start_cap_lies_on_section(scan, feature_id, transform, direction)
+        }
+        _ => false,
+    };
     if extent.is_none() {
         if let Some(transform) = unique_transform {
             extent = generated_bounded_cylinder_extent(
@@ -324,6 +331,11 @@ pub(in super::super) fn schema_operation(
     schema_class: Option<SchemaClass>,
     kind: &str,
 ) -> Result<Operation, cadmpeg_core::CodecError> {
+    if let Some(copy) = super::mirror::mirrored_copy(scan, feature_id) {
+        if let Some(operation) = super::mirror::mirror_operation(&copy)? {
+            return Ok(operation);
+        }
+    }
     if numbered_feature_name_has_family(kind, "Fill") {
         return Ok(fill_operation(scan, source_carriers, feature_id));
     }
@@ -342,7 +354,7 @@ pub(in super::super) fn schema_operation(
                 .and_then(|value| PositiveLength::new(value.get()));
         let side = super::shell::wall_side(scan, feature_id, ir, source_carriers, thickness);
         return Ok(Operation::Shell {
-            removed: super::selections::feature_face_selection(scan, feature_id)?,
+            removed: super::shell::removed_faces(scan, feature_id)?,
             thickness,
             side,
         });
@@ -369,6 +381,11 @@ pub(in super::super) fn schema_operation(
                 .filter(|sketch| source_carriers.section(sketch).is_some()),
             None => None,
         };
+        return Ok(Operation::Sketch(sketch));
+    }
+    if let Some(definition) = curve_chain_sketch_definition(scan, feature_id) {
+        let sketch = model_sketch_id(scan, definition)
+            .filter(|sketch| source_carriers.section(sketch).is_some());
         return Ok(Operation::Sketch(sketch));
     }
     if schema_class == Some(SchemaClass::Hole) {
@@ -444,9 +461,11 @@ pub(in super::super) fn schema_operation(
             &scan.surfaces.rows,
         );
         let mut solved = simple_hole_geometry(scan, feature_id);
-        if solved.is_none() {
+        let direction_from_axis = solved.is_none();
+        if direction_from_axis {
             solved = compact_simple_hole_geometry(scan, feature_id);
         }
+        let direction_from_axis = direction_from_axis && solved.is_some();
         let simple_form = solved.is_some() || compact_cylinder_id.is_some();
         let boundary_drilled = if drilled_dimensions.is_none()
             && drilled_placement.is_none()
@@ -606,13 +625,26 @@ pub(in super::super) fn schema_operation(
             .or_else(|| drilled_dimensions.and_then(|(diameter, _, _)| Length::new(diameter)))
             .or_else(|| stepped_dimensions.and_then(|(diameter, _, _)| Length::new(diameter)))
             .and_then(|diameter| PositiveLength::try_from(diameter).ok());
+        // The boundary reading measures its depth; a dimension table states it.
+        let stated = drilled_dimensions.is_some() && boundary_drilled.is_none();
+        let depth = depth
+            .or_else(|| drilled_dimensions.and_then(|(_, _, depth)| NonZeroLength::new(depth)));
+        let depth = if crate::feature::rows::hole_through_all(&scan.features.rows, feature_id) {
+            HoleDepth::ThroughAll
+        } else {
+            match depth {
+                Some(depth) if stated => HoleDepth::Stored(depth),
+                Some(depth) => HoleDepth::Computed(depth),
+                None => HoleDepth::Unread,
+            }
+        };
         return Ok(Operation::Hole(Hole {
             entry,
             placements,
+            direction_from_axis,
             form,
             diameter,
-            depth: depth
-                .or_else(|| drilled_dimensions.and_then(|(_, _, depth)| NonZeroLength::new(depth))),
+            depth,
             flat_bottom,
         }));
     }
@@ -634,6 +666,8 @@ pub(in super::super) fn schema_operation(
             edges: feature_edge_selection(scan, ir, feature_id)?.unwrap_or(Edges::Unread),
             distance_from_dimension,
             distance,
+            pair: crate::feature::dimensions::chamfer_pair(&scan.features.dimensions, feature_id)
+                .and_then(chamfer_pair),
         }));
     }
     if schema_class == Some(SchemaClass::Draft) {
@@ -642,6 +676,13 @@ pub(in super::super) fn schema_operation(
         });
     }
     let recipe = feature_recipe(scan, feature_id);
+    if recipe.is_none() {
+        if let Some(operation) =
+            super::path_sweep::path_sweep_operation(scan, source_carriers, feature_id, schema_class)
+        {
+            return Ok(operation);
+        }
+    }
     let generic_sweep_without_recipe = matches!(kind, "Protrusion" | "Cut") && recipe.is_none();
     if schema_class == Some(SchemaClass::Protrusion)
         && !generic_sweep_without_recipe
@@ -822,11 +863,11 @@ pub(in super::super) fn schema_operation(
         );
         return extrude_operation(scan, ir, source_carriers, feature_id, effect);
     }
-    if let Some(flange) = super::flange::flange_operation(scan, feature_id) {
+    if let Some(flange) = super::flange::flange_operation(scan, ir, source_carriers, feature_id) {
         return Ok(flange);
     }
     if schema_class == Some(SchemaClass::Surface) {
-        if let Some(wall) = super::wall::wall_operation(scan, source_carriers, feature_id) {
+        if let Some(wall) = super::wall::wall_operation(scan, ir, source_carriers, feature_id) {
             return Ok(wall);
         }
     }
@@ -858,8 +899,11 @@ pub(in super::super) fn schema_operation(
 
 /// The placed plane of a datum feature that owns exactly one plane row of the
 /// nonvisible surface namespace, from the complete local system of that row's
-/// prototype. Several owned plane rows, a duplicate row identifier, a row
-/// without a unique prototype, or an incomplete local system state no plane.
+/// prototype, or of the positional chunk that follows the row. Several owned
+/// plane rows, a duplicate row identifier, or a row without one complete local
+/// system state no plane. The row of a mirrored or patterned copy, and a chunk
+/// that repeats the chunk of an earlier datum row, keep the frame of the source
+/// and state no plane.
 fn nonvisible_datum_plane_frame(
     ctx: &cadmpeg_core::decode::DecodeContext<'_>,
     scan: &ContainerScan,
@@ -870,7 +914,13 @@ fn nonvisible_datum_plane_frame(
     })) else {
         return Ok(None);
     };
-    if crate::surface::unique_surface_row(&scan.surfaces.nonvisible_rows, row.id) != Some(row) {
+    if crate::surface::unique_surface_row(&scan.surfaces.nonvisible_rows, row.id) != Some(row)
+        || scan
+            .features
+            .copy_groups
+            .iter()
+            .any(|group| group.copy_ids.contains(&feature_id))
+    {
         return Ok(None);
     }
     let mut unreported = Vec::new();
@@ -879,13 +929,63 @@ fn nonvisible_datum_plane_frame(
         scan,
         &mut unreported,
     )?;
-    Ok(frames.get(&row.id).and_then(|(origin, normal, reference)| {
+    let frame = frames.get(&row.id).copied().or_else(|| {
+        let system = exactly_one(
+            scan.planes
+                .nonvisible_local_systems
+                .iter()
+                .filter(|system| system.surface_id == row.id && system.row_offset == row.offset),
+        )?;
+        if repeats_an_earlier_datum_frame(scan, system) {
+            return None;
+        }
+        let frame = system.frame();
+        Some((frame.origin?, frame.normal()?, frame.u_axis()?))
+    });
+    Ok(frame.and_then(|(origin, normal, reference)| {
         PlaneFrame::new(
-            Point3::from(*origin),
-            Vector3::from(*normal),
-            Vector3::from(*reference),
+            Point3::from(origin),
+            Vector3::from(normal),
+            Vector3::from(reference),
         )
     }))
+}
+
+/// The bytes of a positional local system without its `e1` terminator and
+/// without the class reference that the last row of an array puts after it.
+fn frame_bytes(body: &[u8]) -> &[u8] {
+    let terminator = body.iter().rposition(|&byte| byte == 0xe1);
+    let Some(end) = terminator else {
+        return body;
+    };
+    let tail_is_reference = |start: usize| {
+        body.get(start) == Some(&crate::psb::token::ENTITY_REF)
+            && crate::psb::complete_compact_int(body, start + 1)
+                .is_some_and(|(_, next)| next == body.len())
+    };
+    if end + 1 == body.len() || tail_is_reference(end + 1) {
+        body.get(..end).unwrap_or(body)
+    } else {
+        body
+    }
+}
+
+/// Whether an earlier `NovisGeom` row of a datum plane feature stores the same
+/// local-system bytes.
+fn repeats_an_earlier_datum_frame(
+    scan: &ContainerScan,
+    system: &crate::surface::PlaneLocalSystem,
+) -> bool {
+    let classes = FeatureSchemaClasses::new(scan);
+    let own = frame_bytes(&system.body);
+    scan.planes.nonvisible_local_systems.iter().any(|earlier| {
+        earlier.row_offset < system.row_offset
+            && frame_bytes(&earlier.body) == own
+            && scan.surfaces.nonvisible_rows.iter().any(|row| {
+                row.offset == earlier.row_offset
+                    && classes.get(row.feature_id) == Some(SchemaClass::DatumPlane)
+            })
+    })
 }
 
 pub(in super::super) fn datum_plane_operation(datum: &crate::datum::DatumPlane) -> Operation {
@@ -994,6 +1094,20 @@ pub(in super::super) fn feature_is_sheet_extrusion_with(
             .is_some_and(|name| numbered_feature_name_has_family(name, "Extrude"))
 }
 
+/// The two stored values of a chamfer as a length and a length or an angle.
+fn chamfer_pair(rows: ChamferRowPair) -> Option<ChamferPair> {
+    Some(match rows {
+        ChamferRowPair::Distances([first, second]) => ChamferPair::Distances([
+            PositiveLength::new(first.get())?,
+            PositiveLength::new(second.get())?,
+        ]),
+        ChamferRowPair::DistanceAngle { distance, degrees } => ChamferPair::DistanceAngle {
+            distance: PositiveLength::new(distance.get())?,
+            angle: InteriorAngle::new(degrees.get().to_radians())?,
+        },
+    })
+}
+
 /// A chamfer's setback and whether it comes from the dimension table: the
 /// generated cone measurement takes precedence, and the stated distance is
 /// read only when there is no measurement.
@@ -1072,6 +1186,12 @@ pub(in super::super) fn preceding_features_establish_body(features: &[FeatureRec
                     effect: Effect::NewBody,
                     ..
                 }) | Operation::Revolve(Revolve {
+                    effect: Effect::NewBody,
+                    ..
+                }) | Operation::Sweep(Sweep {
+                    effect: Effect::NewBody,
+                    ..
+                }) | Operation::Blend(Blend {
                     effect: Effect::NewBody,
                     ..
                 })

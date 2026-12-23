@@ -30,6 +30,7 @@ fn section_solver_point_coordinates_merge_compatible_and_reject_conflicting_inci
                 vertical_horizontal: None,
                 radius_ref: None,
                 radius2_ref: None,
+                construction: false,
                 external_id: 17,
                 body: Vec::new(),
                 offset: 87,

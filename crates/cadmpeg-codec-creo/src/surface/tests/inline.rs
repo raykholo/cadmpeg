@@ -46,6 +46,17 @@ fn push_inline_test_scalar(bytes: &mut Vec<u8>, value: f64) {
     }
 }
 
+/// A model cylinder row's chart bound or outline corner: `2d` is `40` and
+/// `46` is `c0`, so -3 (`c0 08 ..`) is stored as `46 08 ..`.
+fn push_inline_test_cylinder_row_scalar(bytes: &mut Vec<u8>, value: f64) {
+    if (-4.0..=-2.0).contains(&value) {
+        bytes.push(0x46);
+        bytes.extend_from_slice(&value.to_be_bytes()[1..]);
+    } else {
+        push_inline_test_scalar(bytes, value);
+    }
+}
+
 fn push_inline_test_subunit(bytes: &mut Vec<u8>, prefix: u8, value: f64) {
     let raw = value.to_be_bytes();
     assert_eq!(raw[0], 0x3f, "test subunit must be in the positive range");
@@ -144,14 +155,19 @@ fn inline_non_plane_row(
     local_system: &[u8],
     suffix: &[u8],
 ) -> Vec<u8> {
+    let push = if type_byte == 0x24 {
+        push_inline_test_cylinder_row_scalar
+    } else {
+        push_inline_test_scalar
+    };
     let mut payload = vec![7, type_byte, 4, 0x01, 0, 0];
-    push_inline_test_scalar(&mut payload, 0.0);
-    push_inline_test_scalar(&mut payload, axial[0]);
+    push(&mut payload, 0.0);
+    push(&mut payload, axial[0]);
     payload.push(0x12);
-    push_inline_test_scalar(&mut payload, axial[1]);
+    push(&mut payload, axial[1]);
     for corner in corners {
         for value in corner {
-            push_inline_test_scalar(&mut payload, value);
+            push(&mut payload, value);
         }
     }
     payload.push(0xe3);
@@ -196,10 +212,10 @@ fn push_inline_test_negative_coordinate(bytes: &mut Vec<u8>, value: f64) {
 
 fn inline_11_10_13_cylinder_row(first_bound: f64, center: f64, second_bound: f64) -> Vec<u8> {
     let mut payload = vec![7, 0x24, 4, 0x01, 0, 0, 0x11, 0x10, 0x13, 0x18];
-    push_inline_test_negative_coordinate(&mut payload, first_bound);
+    push_inline_test_signed_first_directrix(&mut payload, first_bound);
     payload.push(0x10);
-    push_inline_test_negative_coordinate(&mut payload, center);
-    push_inline_test_negative_coordinate(&mut payload, second_bound);
+    push_inline_test_signed_first_directrix(&mut payload, center);
+    push_inline_test_signed_first_directrix(&mut payload, second_bound);
     payload.extend_from_slice(&[0x19, 0, 0, 0, 0, 0, 0, 0, 0x0e, 0xf7, 0x17, 0xe3]);
     payload.extend_from_slice(&[0x10, 0x18, 0xe5, 0x0f, 0x18, 0xe5, 0x10]);
     push_inline_test_signed_first_directrix(&mut payload, -4.0);
@@ -442,7 +458,7 @@ fn selector_envelope_decodes_bare_zero_and_oblique_outline() {
     .expect("bare-zero selector envelope") else {
         panic!("selector envelope resolves a cylinder");
     };
-    assert_eq!(frame.frame().origin(), [-3.0, -3.0, 0.0]);
+    assert_eq!(frame.frame().origin(), [3.0, 3.0, 0.0]);
     assert_eq!(frame.frame().axis(), [0.0, 0.0, 1.0]);
     assert_eq!(frame.frame().ref_direction(), [1.0, 0.0, 0.0]);
     assert_eq!(frame.radius.get(), 2.0);
@@ -479,7 +495,7 @@ fn selector_placeholder_resolves_from_one_radial_extreme() {
     .expect("radius-witnessed selector placeholder") else {
         panic!("selector placeholder resolves a cylinder");
     };
-    assert_eq!(frame.frame().origin(), [-4.0, -4.0, 0.0]);
+    assert_eq!(frame.frame().origin(), [4.0, 4.0, 0.0]);
     assert_eq!(frame.frame().axis(), [0.0, 0.0, 1.0]);
     assert_eq!(frame.radius.get(), 2.0);
     assert_eq!(frame.length.map(PositiveLength::get), Some(4.0));
@@ -556,7 +572,7 @@ fn four_bound_inline_envelope_accepts_an_endpoint_anchored_oblique_trim() {
     push_inline_test_scalar(&mut payload, 1.0);
     push_inline_test_first_directrix(&mut payload, 6.0);
     for value in [-3.0, 1.0, 4.0, 2.0, 3.0, 6.0] {
-        push_inline_test_scalar(&mut payload, value);
+        push_inline_test_cylinder_row_scalar(&mut payload, value);
     }
     payload.extend_from_slice(&[0xf7, 0x17]);
     payload.push(0xe3);
@@ -631,8 +647,8 @@ fn four_bound_inline_envelope_decodes_directrix_dict_outline() {
     .expect("directrix-DICT outline and compact frame resolve one carrier") else {
         panic!("inline body resolves a cylinder carrier");
     };
-    assert_eq!(frame.frame().origin(), [-4.75, -4.0, -5.0]);
-    assert_eq!(frame.frame().axis(), [0.0, 0.0, 1.0]);
+    assert_eq!(frame.frame().origin(), [4.75, 4.0, 5.0]);
+    assert_eq!(frame.frame().axis(), [0.0, 0.0, -1.0]);
     assert_eq!(frame.frame().ref_direction(), [1.0, 0.0, 0.0]);
     assert_eq!(frame.radius.get(), 1.0);
     assert_eq!(frame.length.map(PositiveLength::get), Some(3.0));
@@ -646,7 +662,7 @@ fn inline_envelope_rejects_lane_aliases_by_geometry() {
     push_inline_test_scalar(&mut payload, 1.0);
     push_inline_test_first_directrix(&mut payload, 6.0);
     for value in [-3.0, 1.0, 2.0, 2.0, 3.0, 2.0] {
-        push_inline_test_scalar(&mut payload, value);
+        push_inline_test_cylinder_row_scalar(&mut payload, value);
     }
     payload.push(0xe3);
     payload.extend_from_slice(&[0x18, 0xe4, 0x0f, 0x18, 0x0f, 0x18, 0x10, 0x18, 0xe4]);
@@ -725,6 +741,19 @@ fn decodes_local_system_suffix_frames_without_an_axial_envelope() {
         |ctx| cylinder.has_inline_non_plane_local_system_suffix(ctx)
     )
     .expect("check that the surface has an inline non-plane local system suffix"));
+
+    let compact_rotation = [
+        0x18, 0x0f, 0x18, 0xe5, 0x10, 0xe4, 0x18, 0xe4, 0x18, 0x2f, 0x10, 0x00, 0x2f, 0x14, 0x00,
+    ];
+    let cone =
+        parameter_records(&local_system_suffix_row(0x25, &compact_rotation, &[0x0f])).remove(0);
+    let cone_frame = cone
+        .positional_cone_frame()
+        .expect("compact rotation local-system suffix cone");
+    assert_eq!(cone_frame.frame().origin(), [0.0, 4.0, 5.0]);
+    assert_eq!(cone_frame.frame().axis(), [0.0, -1.0, 0.0]);
+    assert_eq!(cone_frame.frame().ref_direction(), [0.0, 0.0, -1.0]);
+    assert_eq!(cone_frame.half_angle.get().get(), 1.0);
 }
 
 #[test]

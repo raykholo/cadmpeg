@@ -607,6 +607,191 @@ fn disagreeing_operation_states_do_not_fall_back_to_schema_operations() {
 }
 
 #[test]
+fn a_feature_with_a_surface_is_listed_when_its_operation_states_disagree() {
+    let mut visible = visibgeom_payload(1, 0);
+    visible.extend_from_slice(&[7, 0x22, 4, 0x01, 0, 0]);
+    let data = build_prt(
+        "c",
+        &[
+            ("VisibGeom", visible),
+            ("MdlStatus", b"\xe3Shell id 4\0\xe3Chamfer id 4\0".to_vec()),
+            ("AllFeatur", allfeatur_row(4, [0xeb, 0x04], 914, &[])),
+        ],
+    );
+    let result = CreoCodec
+        .decode(&mut Cursor::new(data), &DecodeOptions::default())
+        .expect("decode");
+
+    let feature = design::feature(result.ir(), 4);
+    assert!(matches!(
+        feature.definition.operation,
+        cadmpeg_ir::design::feature::FeatureOperation::Chamfer(_)
+    ));
+    assert_eq!(feature.name, None);
+    assert!(
+        result
+            .report()
+            .losses
+            .iter()
+            .any(|loss| loss.code
+                == crate::loss::CreoLossCode::FeatureStateSelectionUnresolved.kind())
+    );
+}
+
+#[test]
+fn a_row_class_that_a_later_creation_replaced_states_no_operation() {
+    // Feature 4 is created as a shell (928), then as a chamfer (914).
+    let trail = b"\xe3Shell id 4\0\xe3Chamfer id 4\0\
+        \xe3\x94\xb8\xe2\x03\x83\xa0\x04\xf6\
+        \xe3\x94\xb8\xe2\x03\x83\x92\x04\xf6";
+    for (class, chamfer) in [(914, true), (928, false)] {
+        let mut visible = visibgeom_payload(1, 0);
+        visible.extend_from_slice(&[7, 0x22, 4, 0x01, 0, 0]);
+        let data = build_prt(
+            "c",
+            &[
+                ("VisibGeom", visible),
+                ("MdlStatus", trail.to_vec()),
+                ("AllFeatur", allfeatur_row(4, [0xeb, 0x04], class, &[])),
+            ],
+        );
+        let result = CreoCodec
+            .decode(&mut Cursor::new(data), &DecodeOptions::default())
+            .expect("decode");
+        let operation = &design::feature(result.ir(), 4).definition.operation;
+        assert_eq!(
+            matches!(
+                operation,
+                cadmpeg_ir::design::feature::FeatureOperation::Chamfer(_)
+            ),
+            chamfer
+        );
+        assert!(!matches!(
+            operation,
+            cadmpeg_ir::design::feature::FeatureOperation::Shell(_)
+        ));
+    }
+}
+
+#[test]
+fn a_datum_with_a_body_surface_is_listed_when_its_states_disagree() {
+    let mut datum = b"srf_array\0\xf8\x01".to_vec();
+    datum.extend([4, 0x22, 1, 1, 1, 0]);
+    datum.extend([0x0f; 4]);
+    for value in [2.0_f64, 0.0, 3.0, -2.0, 0.0, -3.0] {
+        if value == 0.0 {
+            datum.push(0x0f);
+        } else {
+            let mut bytes = value.to_be_bytes();
+            bytes[0] = if value.is_sign_negative() { 0x2d } else { 0x46 };
+            datum.extend(bytes);
+        }
+    }
+    let mut visible = visibgeom_payload(1, 0);
+    visible.extend_from_slice(&[7, 0x22, 1, 0x01, 0, 0]);
+    let data = build_prt(
+        "c",
+        &[
+            ("VisibGeom", visible),
+            ("ActDatums", datum),
+            ("MdlStatus", b"\xe3Shell id 1\0\xe3Chamfer id 1\0".to_vec()),
+        ],
+    );
+    let result = CreoCodec
+        .decode(&mut Cursor::new(data), &DecodeOptions::default())
+        .expect("decode");
+
+    assert!(matches!(
+        design::feature(result.ir(), 1).definition.operation,
+        cadmpeg_ir::design::feature::FeatureOperation::Datum(_)
+    ));
+}
+
+#[test]
+fn a_curve_chain_reference_binds_its_section_through_the_scan() {
+    // Feature 67 draws curve 71 from section entity 5.
+    let table = b"\xf8\x01\xf7\x51\xfb\xe3\x47\x82\x15\x05\xf6\xe3";
+    let mut definition =
+        b"feat_defs_40\0segtab_ptr\0\xf8\x02\xf7\x01\xfb\xe2schema\xf2\xf7\x01\xe2".to_vec();
+    definition.extend_from_slice(&[2, 0, 0, 0, 7, 8, 0xf6, 0, 0, 0xf6, 0xf6, 5, 0xe2, 0xe3]);
+    definition.extend_from_slice(&[2, 0, 0, 0, 8, 9, 0xf6, 0, 0, 0xf6, 0xf6, 6, 0xe2, 0xe3]);
+    definition.extend_from_slice(b"gsec_ptr\0\xe0\x0aname\0PATH\0");
+    for (reference_type, owner) in [(3, Some(67)), (0, None)] {
+        let mut list = b"\xe3\x07\xf6\xf8\x01\xf7\x20\xfb\xe3\xf7\x21\x05".to_vec();
+        list.push(reference_type);
+        list.extend_from_slice(b"\x43PATH\0\x05\x05\x00\xf8\x01\x47\xe3");
+        let scan = container::scan_bytes_ok(build_prt(
+            "c",
+            &[
+                ("MdlRefInfo", list),
+                ("AllFeatur", allfeatur_row(67, [0xeb, 0x04], 917, table)),
+                ("FeatDefs", definition.clone()),
+            ],
+        ));
+        let owners = scan
+            .features
+            .definitions
+            .iter()
+            .filter(|definition| definition.section_name() == Some(b"PATH"))
+            .map(|definition| definition.identity.owner_feature_id())
+            .collect::<Vec<_>>();
+        assert_eq!(owners, [owner]);
+    }
+}
+
+#[test]
+fn a_class_949_feature_named_by_a_curve_chain_is_the_sketch_of_its_section() {
+    use crate::decode::feature_history::outputs::curve_chain_sketch_definition;
+    use crate::decode::sketch_ids::listed_section_feature_id;
+    use cadmpeg_ir::design::feature::FeatureOperation;
+
+    // Feature 67 draws curve 71 from section entity 5.
+    let table = b"\xf8\x01\xf7\x51\xfb\xe3\x47\x82\x15\x05\xf6\xe3";
+    let mut definition =
+        b"feat_defs_40\0segtab_ptr\0\xf8\x02\xf7\x01\xfb\xe2schema\xf2\xf7\x01\xe2".to_vec();
+    definition.extend_from_slice(&[2, 0, 0, 0, 7, 8, 0xf6, 0, 0, 0xf6, 0xf6, 5, 0xe2, 0xe3]);
+    definition.extend_from_slice(&[2, 0, 0, 0, 8, 9, 0xf6, 0, 0, 0xf6, 0xf6, 6, 0xe2, 0xe3]);
+    definition.extend_from_slice(b"gsec_ptr\0\xe0\x0aname\0PATH\0");
+    let prt = |class: u32, reference_type: u8, curve: u8| {
+        let mut list = b"\xe3\x07\xf6\xf8\x01\xf7\x20\xfb\xe3\xf7\x21\x05".to_vec();
+        list.push(reference_type);
+        list.extend_from_slice(b"\x43PATH\0\x05\x05\x00\xf8\x01");
+        list.extend_from_slice(&[curve, 0xe3]);
+        build_prt(
+            "c",
+            &[
+                ("MdlRefInfo", list),
+                ("AllFeatur", allfeatur_row(67, [0xeb, 0x04], class, table)),
+                ("FeatDefs", definition.clone()),
+            ],
+        )
+    };
+
+    let data = prt(949, 3, 0x47);
+    let scan = container::scan_bytes_ok(data.clone());
+    let section = curve_chain_sketch_definition(&scan, 67).expect("sketch feature section");
+    assert_eq!(section.section_name(), Some(b"PATH".as_slice()));
+    assert_eq!(
+        listed_section_feature_id(&scan, section.identity.id()),
+        Some(67)
+    );
+    let decoded = CreoCodec
+        .decode(&mut Cursor::new(data), &DecodeOptions::default())
+        .expect("decode");
+    assert!(!matches!(
+        design::feature(decoded.ir(), 67).definition.operation,
+        FeatureOperation::Native { .. }
+    ));
+
+    // Another class, another reference type and a curve that the feature's
+    // entity table does not hold state no sketch.
+    for (class, reference_type, curve) in [(917, 3, 0x47), (949, 0, 0x47), (949, 3, 0x48)] {
+        let scan = container::scan_bytes_ok(prt(class, reference_type, curve));
+        assert!(curve_chain_sketch_definition(&scan, 67).is_none());
+    }
+}
+
+#[test]
 fn decode_preserves_stored_feature_identifier_keyword() {
     let data = build_prt("c", &[("MdlStatus", b"Surface ID 45\0".to_vec())]);
 
@@ -798,4 +983,59 @@ fn display_metadata_retention_does_not_select_other_metadata_names() {
         .iter()
         .all(|record| !record.id.as_str().starts_with("creo:NeuPrtSld:")));
     assert!(result.ir().model.appearances.is_empty());
+}
+
+/// `Protrusion id 40` followed by audit records on feature 40, one for each
+/// action.
+fn audited_status(actions: &[u16]) -> Vec<u8> {
+    let mut status = b"\xe3Protrusion id 40\0".to_vec();
+    for action in actions {
+        status.push(0xe3);
+        status.extend_from_slice(&action.to_be_bytes());
+        status.extend_from_slice(&[0xe2, 0x03, 0x83, 0x95, 0x28, 0xf6]);
+    }
+    status
+}
+
+#[test]
+fn a_feature_the_audit_trail_deletes_is_not_stated() {
+    let data = build_prt("c", &[("MdlStatus", audited_status(&[0x94b8, 0x94b7]))]);
+    let result = CreoCodec
+        .decode(&mut Cursor::new(data), &DecodeOptions::default())
+        .expect("decode");
+
+    assert!(design::find_feature(result.ir(), 40).is_none());
+    let loss = result
+        .report()
+        .losses
+        .iter()
+        .find(|loss| loss.code == crate::loss::CreoLossCode::FeatureDeletedRecordOmitted.kind())
+        .expect("the omitted record is charged");
+    assert!(loss.message.contains("feature 40"));
+}
+
+#[test]
+fn a_feature_created_after_its_deletion_is_stated() {
+    let data = build_prt("c", &[("MdlStatus", audited_status(&[0x94b7, 0x94b8]))]);
+    let result = CreoCodec
+        .decode(&mut Cursor::new(data), &DecodeOptions::default())
+        .expect("decode");
+
+    assert!(design::find_feature(result.ir(), 40).is_some());
+}
+
+#[test]
+fn a_current_feature_row_keeps_a_feature_with_a_deletion_record() {
+    let data = build_prt(
+        "c",
+        &[
+            ("MdlStatus", audited_status(&[0x94b7])),
+            ("AllFeatur", allfeatur_row(40, [0xeb, 0x04], 917, &[])),
+        ],
+    );
+    let result = CreoCodec
+        .decode(&mut Cursor::new(data), &DecodeOptions::default())
+        .expect("decode");
+
+    assert!(design::find_feature(result.ir(), 40).is_some());
 }

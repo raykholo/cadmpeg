@@ -194,14 +194,19 @@
             "id": "creo:visibgeom:surface_parameter#7",
             "opaque_spans": [
               {
-                "length": 14,
+                "length": 4,
                 "offset": 7,
-                "raw": "6d5f7074722863796c696e646572"
+                "raw": "6d5f7074"
               },
               {
-                "length": 7,
-                "offset": 24,
-                "raw": "026c6f63616c5f"
+                "length": 2,
+                "offset": 18,
+                "raw": "6465"
+              },
+              {
+                "length": 4,
+                "offset": 27,
+                "raw": "63616c5f"
               },
               {
                 "length": 1,
@@ -227,13 +232,24 @@
                 ]
               },
               {
-                "offset": 21,
+                "offset": 11,
                 "slots": [
                   {
-                    "length": 3,
-                    "offset": 21,
-                    "raw": "2900e0",
-                    "value": 0.000032193053002450974
+                    "length": 7,
+                    "offset": 11,
+                    "raw": "722863796c696e",
+                    "value": 0.7236802455475251
+                  }
+                ]
+              },
+              {
+                "offset": 20,
+                "slots": [
+                  {
+                    "length": 7,
+                    "offset": 20,
+                    "raw": "722900e0026c6f",
+                    "value": 0.7237553000626472
                   }
                 ]
               },
@@ -323,10 +339,16 @@
                 "value": 0.7639648307845849
               },
               {
-                "length": 3,
-                "offset": 21,
-                "raw": "2900e0",
-                "value": 0.000032193053002450974
+                "length": 7,
+                "offset": 11,
+                "raw": "722863796c696e",
+                "value": 0.7236802455475251
+              },
+              {
+                "length": 7,
+                "offset": 20,
+                "raw": "722900e0026c6f",
+                "value": 0.7237553000626472
               },
               {
                 "length": 7,
@@ -765,6 +787,7 @@
       "transferred_geometry_generator_feature_count": 1,
       "transferred_hole_cylinder_count": 0,
       "transferred_hole_feature_count": 0,
+      "transferred_incomplete_blend_feature_count": 0,
       "transferred_incomplete_chamfer_feature_count": 0,
       "transferred_incomplete_draft_feature_count": 0,
       "transferred_incomplete_extrude_feature_count": 0,
@@ -776,6 +799,7 @@
       "transferred_incomplete_hole_termination_feature_count": 0,
       "transferred_incomplete_knit_surface_feature_count": 0,
       "transferred_incomplete_other_construction_feature_count": 0,
+      "transferred_incomplete_path_sweep_feature_count": 0,
       "transferred_incomplete_pattern_feature_count": 0,
       "transferred_incomplete_recognized_feature_count": 0,
       "transferred_incomplete_revolve_extent_feature_count": 0,
@@ -817,6 +841,7 @@
       "transferred_tabulated_cylinder_spline_extrusion_count": 0,
       "transferred_thicken_feature_count": 0,
       "transferred_topological_point_count": 0,
+      "transferred_topology_bound_cylinder_surface_count": 0,
       "transferred_topology_bound_plane_surface_count": 0,
       "transferred_typed_feature_count": 1,
       "transferred_typed_feature_relation_constraint_count": 0,

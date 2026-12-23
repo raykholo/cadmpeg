@@ -38,7 +38,7 @@ use crate::decode::parameter::{Parameter, ParameterReading, ParameterSource};
 use crate::feature::definitions::DimensionUnit;
 use crate::loss::{CreoLossCode, NAMED_INSTANCES_PER_NOTE};
 
-const FIRST_POWER: NonZeroI8 = match NonZeroI8::new(1) {
+pub(super) const FIRST_POWER: NonZeroI8 = match NonZeroI8::new(1) {
     Some(power) => power,
     None => NonZeroI8::MAX,
 };
@@ -429,7 +429,7 @@ fn quantity(unit: &Unit) -> Option<Quantity> {
 }
 
 /// The canonical value of one unit of a length or angle symbol.
-fn canonical_factor(symbol: UnitSymbol) -> Option<f64> {
+pub(super) fn canonical_factor(symbol: UnitSymbol) -> Option<f64> {
     Some(match symbol {
         UnitSymbol::Nm => MILLIMETRES_PER_NANOMETRE,
         UnitSymbol::Um => 1e-3,

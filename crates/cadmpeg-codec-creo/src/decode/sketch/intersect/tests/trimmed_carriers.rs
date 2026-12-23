@@ -41,6 +41,7 @@ fn trimmed_line_reconciles_carrier_and_solver_orientation() {
         vertical_horizontal: None,
         radius_ref: None,
         radius2_ref: None,
+        construction: false,
         external_id: 42,
         body: Vec::new(),
         offset: 40,
@@ -92,6 +93,7 @@ fn trimmed_line_reconciles_carrier_and_solver_orientation() {
         segments: Some(crate::feature::definitions::FeatureSegmentTable {
             declared_count: 2,
             has_elided_prototype: false,
+            positional: false,
             entity_ref: None,
             rows: (vec![anchor, segment.clone()])
                 .into_iter()
@@ -226,6 +228,7 @@ fn arc_carriers_use_trim_vertices() {
         vertical_horizontal: None,
         radius_ref: None,
         radius2_ref: None,
+        construction: false,
         external_id: 42,
         body: Vec::new(),
         offset: 40,
@@ -260,6 +263,7 @@ fn arc_carriers_use_trim_vertices() {
             declared_count: 1,
             has_prototype: false,
             entity_ref: None,
+            first_row: None,
             rows: vec![crate::feature::definitions::FeatureOrderRow {
                 external_id: 42,
                 internal_id: 3,
@@ -290,14 +294,23 @@ fn arc_carriers_use_trim_vertices() {
     let trim_vertices = BTreeMap::from([(1, [-2.0, 0.0]), (2, [0.0, -2.0])]);
     let points = BTreeMap::from([(7, [2.0, 0.0]), (8, [0.0, 0.0]), (9, [0.0, 2.0])]);
 
+    // Only orientation 0 has a read sense.
+    for arc_orientation in [None, Some(1)] {
+        let mut other = segment.clone();
+        other.arc_orientation = arc_orientation;
+        assert_eq!(
+            trimmed_section_segment_geometry(&definition, &points, &trim_vertices, &other),
+            None
+        );
+    }
     assert_eq!(
         trimmed_section_segment_geometry(&definition, &points, &trim_vertices, &segment),
         Some(
             SectionGeometry::arc(
                 cadmpeg_ir::math::Point2::new(0.0, 0.0),
                 Length::new(2.0).expect("finite length fixture"),
-                Angle::new(-std::f64::consts::FRAC_PI_2).expect("finite angle fixture"),
-                Angle::new(std::f64::consts::PI).expect("finite angle fixture")
+                Angle::new(std::f64::consts::PI).expect("finite angle fixture"),
+                Angle::new(3.0 * std::f64::consts::FRAC_PI_2).expect("finite angle fixture")
             )
             .expect("valid test fixture")
         )
@@ -308,6 +321,7 @@ fn arc_carriers_use_trim_vertices() {
         scaled.segments = Some(crate::feature::definitions::FeatureSegmentTable {
             declared_count: 1,
             has_elided_prototype: false,
+            positional: false,
             entity_ref: None,
             rows: vec![crate::feature::segment_rows::SegmentRow::Ordinary(
                 segment.clone(),
@@ -379,6 +393,7 @@ fn arc_carriers_use_trim_vertices() {
     var_arc.segments = Some(crate::feature::definitions::FeatureSegmentTable {
         declared_count: 1,
         has_elided_prototype: false,
+        positional: false,
         entity_ref: None,
         rows: (vec![var_segment.clone()])
             .into_iter()
@@ -400,8 +415,8 @@ fn arc_carriers_use_trim_vertices() {
             SectionGeometry::arc(
                 cadmpeg_ir::math::Point2::new(0.0, 0.0),
                 Length::new(2.0).expect("finite length fixture"),
-                Angle::new(-std::f64::consts::FRAC_PI_2).expect("finite angle fixture"),
-                Angle::new(std::f64::consts::PI).expect("finite angle fixture")
+                Angle::new(std::f64::consts::PI).expect("finite angle fixture"),
+                Angle::new(3.0 * std::f64::consts::FRAC_PI_2).expect("finite angle fixture")
             )
             .expect("valid test fixture")
         )

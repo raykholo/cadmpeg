@@ -7,10 +7,11 @@ use cadmpeg_core::decode::View;
 use cadmpeg_ir::scalar::PositiveReal;
 
 /// `dim_type` of a round's radius dimension.
-const ROUND_DIMENSION_KIND: u32 = 3;
+pub(crate) const ROUND_DIMENSION_KIND: u32 = 3;
 /// `dim_type` of a chamfer's distance dimension.
-const CHAMFER_DISTANCE_DIMENSION_KIND: u32 = 9;
-const SHELL_WALL_DIMENSION_KIND: u32 = 209;
+pub(crate) const CHAMFER_DISTANCE_DIMENSION_KIND: u32 = 9;
+/// `dim_type` of a shell's wall thickness dimension.
+pub(crate) const SHELL_WALL_DIMENSION_KIND: u32 = 209;
 /// `dim_type` of an angular dimension. Its value is in degrees.
 pub(crate) const ANGULAR_DIMENSION_TYPE: u32 = 21;
 
@@ -28,6 +29,8 @@ const NULL_NAME: u8 = 0xe1;
 const COMPOUND_OPEN: u8 = 0xe3;
 const CLASS_REFERENCE: u8 = 0xf7;
 const DIMENSION_TYPE: u8 = 0x08;
+/// One half in a `dim_dat_ptr` value, a token the frame-slot lane does not hold.
+const HALF_VALUE: u8 = 0x0e;
 /// Null `feat_id`: the dimension has no owning feature.
 const NULL_FEATURE: u8 = 0xf6;
 /// Prototype framing byte before a value; it is not part of the value.
@@ -92,6 +95,9 @@ pub(crate) struct ModelDimension {
     pub(crate) offset: usize,
     /// Stored `dim_type`.
     pub(crate) dim_type: u32,
+    /// First `attr_arr` element, or `None` when the array is empty or the
+    /// element is not a compact integer.
+    pub(crate) attribute: Option<u32>,
     /// Owning feature, or `None` for the null `feat_id`.
     pub(crate) feature_id: Option<u32>,
     /// `dim_dat_ptr.value` in the frame-slot scalar lane, or `None` when its
@@ -115,6 +121,19 @@ pub(crate) struct ElementSpan {
 pub(crate) fn dimensions(payload: &[u8]) -> Vec<ModelDimension> {
     array_elements(payload)
         .map(|elements| elements.into_iter().filter_map(|(_, row)| row).collect())
+        .unwrap_or_default()
+}
+
+/// Every dimension element of the unique `dim_array` in `payload` with its
+/// slot, the dimension identifier.
+pub(crate) fn numbered_dimensions(payload: &[u8]) -> Vec<(u32, ModelDimension)> {
+    array_elements(payload)
+        .map(|elements| {
+            elements
+                .into_iter()
+                .filter_map(|(span, row)| Some((u32::try_from(span.slot).ok()?, row?)))
+                .collect()
+        })
         .unwrap_or_default()
 }
 
@@ -160,6 +179,42 @@ pub(crate) fn chamfer_distance(
         return None;
     }
     PositiveReal::new(row.value?)
+}
+
+/// The two values that the dimension rows of a chamfer state, in row order.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub(crate) enum ChamferRowPair {
+    Distances([PositiveReal; 2]),
+    DistanceAngle {
+        distance: PositiveReal,
+        degrees: PositiveReal,
+    },
+}
+
+/// The two values that the dimension rows state for chamfer `feature_id`: its
+/// only rows are two distance rows, or a distance row and then an angular row,
+/// each with a positive value.
+pub(crate) fn chamfer_pair(
+    dimensions: &[ModelDimension],
+    feature_id: u32,
+) -> Option<ChamferRowPair> {
+    let mut owned = dimensions
+        .iter()
+        .filter(|row| row.feature_id == Some(feature_id));
+    let (first, second) = (owned.next()?, owned.next()?);
+    if owned.next().is_some() || first.dim_type != CHAMFER_DISTANCE_DIMENSION_KIND {
+        return None;
+    }
+    let distance = PositiveReal::new(first.value?)?;
+    let other = PositiveReal::new(second.value?)?;
+    match second.dim_type {
+        CHAMFER_DISTANCE_DIMENSION_KIND => Some(ChamferRowPair::Distances([distance, other])),
+        ANGULAR_DIMENSION_TYPE => Some(ChamferRowPair::DistanceAngle {
+            distance,
+            degrees: other,
+        }),
+        _ => None,
+    }
 }
 
 /// Read the unique feature-owned shell wall dimension of kind 209.
@@ -284,7 +339,7 @@ fn prototype_fields(view: &mut View<'_>) -> Option<(ModelDimension, Layout)> {
     framing(view)?;
     expect(view, &[0xf8])?;
     let attributes = view.counted(u64::from(compact(view)?), 1)?.get();
-    attribute_values(view, attributes)?;
+    let attribute = attribute_values(view, attributes)?.first;
     expect(view, b"\xe0\x00dim_dat_ptr\x00")?;
     labeled_byte(view, COMPOUND_OPEN)?;
     expect(view, b"\xe0\x02value\x00")?;
@@ -292,6 +347,7 @@ fn prototype_fields(view: &mut View<'_>) -> Option<(ModelDimension, Layout)> {
     let row = ModelDimension {
         offset,
         dim_type,
+        attribute,
         feature_id,
         value: value(view),
     };
@@ -355,27 +411,38 @@ fn positional_fields(view: &mut View<'_>, layout: Layout) -> Option<ModelDimensi
     } else {
         Some(compact(view)?)
     };
-    attribute_values(view, layout.attributes)?;
+    let attribute = attribute_values(view, layout.attributes)?.first;
     expect(view, &[COMPOUND_OPEN])?;
     Some(ModelDimension {
         offset,
         dim_type,
+        attribute,
         feature_id,
         value: value(view),
     })
 }
 
+/// The elements of an `attr_arr` that the reader keeps.
+struct Attributes {
+    /// The first element, where it is a compact integer.
+    first: Option<u32>,
+}
+
 /// Read `count` integer elements of `attr_arr`: compact integers,
 /// `c0..df XX YY`, `eb` with four bytes, and `e4` repeats, each after any
-/// `f5` prefixes.
-fn attribute_values(view: &mut View<'_>, count: usize) -> Option<()> {
-    for _ in 0..count {
+/// `f5` prefixes. `None` is a token outside this grammar.
+fn attribute_values(view: &mut View<'_>, count: usize) -> Option<Attributes> {
+    let mut first = None;
+    for index in 0..count {
         while view.unread().first() == Some(&ATTRIBUTE_PREFIX) {
             view.skip(1)?;
         }
         match view.unread().first()? {
             0x00..=0xbf => {
-                compact(view)?;
+                let element = compact(view)?;
+                if index == 0 {
+                    first = Some(element);
+                }
             }
             0xc0..=0xdf => view.skip(3)?,
             0xeb => view.skip(5)?,
@@ -383,7 +450,7 @@ fn attribute_values(view: &mut View<'_>, count: usize) -> Option<()> {
             _ => return None,
         }
     }
-    Some(())
+    Some(Attributes { first })
 }
 
 /// Skip the optional `f1`, `f3`, or `f4 04` token.
@@ -396,8 +463,10 @@ fn optional_token(view: &mut View<'_>) -> Option<()> {
 }
 
 fn value(view: &mut View<'_>) -> Option<f64> {
-    let head = view.u8()?;
-    crate::assembly::frame_scalar(head, view)
+    match view.u8()? {
+        HALF_VALUE => Some(0.5),
+        head => crate::assembly::frame_scalar(head, view),
+    }
 }
 
 /// Consume the null `feat_id` when it comes next.

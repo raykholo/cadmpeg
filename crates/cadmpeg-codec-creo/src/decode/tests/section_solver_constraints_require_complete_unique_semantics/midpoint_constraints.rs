@@ -133,6 +133,7 @@ fn section_solver_midpoints_preserve_saved_geometry_and_coordinate_constraints()
         declared_count: 1,
         has_prototype: false,
         entity_ref: None,
+        first_row: None,
         rows: vec![crate::feature::definitions::FeatureOrderRow {
             external_id: 99,
             internal_id: 20,
@@ -254,7 +255,7 @@ fn section_solver_midpoints_preserve_saved_geometry_and_coordinate_constraints()
         .expect("test section solve")
         .get(&8)
         .is_some_and(|[u, v]| {
-            let expected = -std::f64::consts::FRAC_1_SQRT_2;
+            let expected = std::f64::consts::FRAC_1_SQRT_2;
             (u - expected).abs() <= EPS_ARC_MIDPOINT && (v - expected).abs() <= EPS_ARC_MIDPOINT
         })
     );
@@ -498,7 +499,7 @@ fn section_solver_midpoints_preserve_saved_geometry_and_coordinate_constraints()
         .0
         .kind,
         SectionRelationKind::Midpoint {
-            point: SectionLocus::End(
+            point: SectionLocus::Start(
                 SketchEntityId::mint("creo:featdefs:sketch_entity#917:13".to_string())
                     .expect("valid test fixture")
             ),

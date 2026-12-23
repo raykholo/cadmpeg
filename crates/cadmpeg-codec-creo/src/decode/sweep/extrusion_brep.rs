@@ -4,12 +4,12 @@
 #[cfg(test)]
 use super::super::feature_history::draft::feature_allows_additive_linear_extrusion;
 use super::super::feature_history::draft::feature_allows_additive_linear_extrusion_with;
-use super::super::feature_history::link::generated_profile_entry_is_admissible;
+use super::super::feature_history::link::GeneratedProfileTable;
 use super::super::native::annotate;
 use super::super::sketch::intersect::section_point_in_model;
 use super::super::sketch_ids::model_sketch_id;
 use super::super::uniqueness::{
-    unique_feature_definition_for_transform, unique_feature_section_transform,
+    unique_feature_definition_for_transform, unique_feature_section_transform, UniqueById,
 };
 use super::extent::resolved_feature_extrusion_span;
 use super::nurbs::{
@@ -115,6 +115,7 @@ fn sketch_profiles_cover_generated_extrusion_sides(
         let id = entity_use.entity.as_str();
         profile_entity_set.insert(id);
     }
+    let unique_rows = UniqueById::new(&scan.surfaces.rows, |row| row.id);
     let mut expected_entity_set = BTreeSet::<&str>::new();
     let mut expected_count = 0;
     for table in scan
@@ -123,6 +124,7 @@ fn sketch_profiles_cover_generated_extrusion_sides(
         .iter()
         .filter(|table| table.feature_id == feature_id)
     {
+        let profile_table = GeneratedProfileTable::new(table, &unique_rows);
         for entry in &table.entries {
             let Some(external_id) = entry.source_entity_id() else {
                 continue;
@@ -134,13 +136,7 @@ fn sketch_profiles_cover_generated_extrusion_sides(
             let Some(matched) = profile_entity_set.get(entity.as_str()) else {
                 continue;
             };
-            if !generated_profile_entry_is_admissible(
-                feature_id,
-                table,
-                entry,
-                GENERATED_EXTRUSION_SIDE_KINDS,
-                &scan.surfaces.rows,
-            ) {
+            if !profile_table.admits(entry, GENERATED_EXTRUSION_SIDE_KINDS) {
                 continue;
             }
             expected_count += 1;
