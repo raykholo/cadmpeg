@@ -245,6 +245,13 @@ state. Result and later states take precedence over earlier states. A sketch
 entity match requires the exact stored entity ID. These cases do not prove
 an input edge identity; the native selection remains stored. Synthetic unit
 tests in `reader/topology/tests.rs` cover the five classifications.
+
+An absent face ID gets the same classification against the face lists of the
+captured states, without the stored sketch entity case. When the query of the
+pick is one `DUMMY` face query of a `planeOp` operation, the note also names that
+construction plane, which has no body face. These notes do not resolve the pick.
+An extrude bound or start that names a resolved datum plane does not use the
+face ID, in the plain-text or the compressed query form.
 A plain `sketchEntityQuery(makeId(...), EntityType.EDGE, ...)` names the
 sketch feature and entity directly. The decoder resolves that line in the
 solved sketch, even when its deterministic ID is absent from body topology.
