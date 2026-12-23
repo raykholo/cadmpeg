@@ -32,6 +32,9 @@ pub(crate) enum CreoLossCode {
     PhysicalGeometryOwnerUnresolved,
     /// A surface row restates the id of an earlier row and is not stated.
     SurfaceRowRepeated,
+    /// A stored operation belongs to a feature that was deleted and is not
+    /// stated.
+    FeatureDeletedRecordOmitted,
     /// A positional ellipse flip is not a complete compact integer.
     ReferenceConicPrefixUnresolved,
     /// No persistence-layout discriminant matched, so no layout-specific
@@ -350,6 +353,7 @@ impl CreoLossCode {
             Self::CompressedSectionUnexpanded => "container.compressed-section-unexpanded",
             Self::PhysicalGeometryOwnerUnresolved => "container.physical-geometry-owner-unresolved",
             Self::SurfaceRowRepeated => "container.surface-row-repeated",
+            Self::FeatureDeletedRecordOmitted => "feature.deleted-record-omitted",
             Self::ReferenceConicPrefixUnresolved => "reference.conic-prefix-unresolved",
             Self::SourceDialectUnverified => "source.dialect-unverified",
             Self::LegacyByteStringEncodingRetained => "legacy.byte-string-encoding-retained",
@@ -532,6 +536,7 @@ impl CreoLossCode {
     const fn severity(self) -> Severity {
         match self {
             Self::ContainerCensus
+            | Self::FeatureDeletedRecordOmitted
             | Self::VisibGeomSurfaceAmbiguous
             | Self::SurfaceRowPackedReading
             | Self::SurfaceRowCompactReading
@@ -740,7 +745,8 @@ impl CreoLossCode {
             | Self::PmiDimensionKindInferred
             | Self::PmiAngularUnitAssumed
             | Self::SurfaceRowPackedReading
-            | Self::SurfaceRowCompactReading => LossTaxonomy::DecodeDiagnostic,
+            | Self::SurfaceRowCompactReading
+            | Self::FeatureDeletedRecordOmitted => LossTaxonomy::DecodeDiagnostic,
             Self::CompressedSectionUnexpanded
             | Self::PhysicalGeometryOwnerUnresolved
             | Self::SurfaceRowRepeated
@@ -920,6 +926,7 @@ mod tests {
                 "container.compressed-section-unexpanded",
                 "container.physical-geometry-owner-unresolved",
                 "container.surface-row-repeated",
+                "feature.deleted-record-omitted",
                 "reference.conic-prefix-unresolved",
                 "source.dialect-unverified",
                 "legacy.byte-string-encoding-retained",
