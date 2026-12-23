@@ -217,6 +217,16 @@ pub(crate) struct ManufacturingOperation {
     pub source: ManufacturingSource,
 }
 
+/// One `section` of a holder profile, with its value text in the tool's unit.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct ManufacturingHolderSection {
+    /// Source `length` text; empty where the section states none.
+    pub length: String,
+    /// Source `diameter` text; empty where the section states none.
+    pub diameter: String,
+}
+
 /// A source cutting tool and holder.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -241,6 +251,9 @@ pub(crate) struct ManufacturingTool {
     pub parameters: Vec<ManufacturingParameter>,
     /// Holder geometry and source parameters.
     pub holder: Vec<ManufacturingParameter>,
+    /// Sections of the holder profile, in source order.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub holder_sections: Vec<ManufacturingHolderSection>,
     /// Vendor text.
     #[serde(
         default,

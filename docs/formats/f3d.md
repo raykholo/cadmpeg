@@ -4942,12 +4942,17 @@ chain identifies its setup. `displayName` holds the record name.
 holds the evaluated value text. `expression` holds the source expression;
 its spelling can differ from the evaluated value text. An `expression` that
 is a numeric literal followed by a unit suffix states the unit the user typed:
-`mm`, `cm`, or `in` for a length; `mmpm`, `cmpm`, or `inpm` for a feed; `rpm`
-for a spindle speed. `value` does not depend on the suffix: it is the number
+`mm`, `cm`, or `in` for a length; `mmpm`, `cmpm`, `inpm`, or `in/min` for a
+feed; `rpm` for a spindle speed. A space can separate the literal and the
+suffix. `value` does not depend on the suffix: it is the number
 in millimeters, millimeters per minute, or revolutions per minute (`0.2cm`
 stores `value="2"`; `39.37007874inpm` stores `value="1000"`, up to
-floating-point rounding). An `expression` of any other form states no
-unit, and `value` is then a number with no stated unit.
+floating-point rounding). The names `tool_feedCutting`, `tool_feedEntry`,
+`tool_feedExit`, `tool_feedPlunge`, `tool_feedRamp`, and `tool_feedRetract`
+state millimeters per minute, and `tool_spindleSpeed` and
+`tool_rampSpindleSpeed` state revolutions per minute, whatever the
+`expression` holds. For every other name, an `expression` of any other form
+states no unit, and `value` is then a number with no stated unit.
 
 Setup parameters use the `job_` prefix. Stock parameters use `job_stock`;
 WCS orientation and origin parameters use `wcs_orientation_` and
@@ -4971,10 +4976,37 @@ with a stated length unit store canonical millimeters. Unitless named cutter
 dimensions also select an assumed millimeter reading, with
 `cam.tool-unit-assumed`. Any other tool `unit` leaves the cutter dimensions
 that state no length unit absent, with `cam.tool-unit-unread`. Source parameters remain available.
-`nc` attributes hold the tool number and post settings. `body` attributes
-hold cutter dimensions and flute count; `overall-length` is the cutter's
-overall length and `body-length` is a separate dimension. `motion` attributes hold feed and
-spindle settings. `holder` attributes hold holder dimensions.
+
+The elements of a `tool` record hold:
+
+| Element | Content |
+|---|---|
+| `description`, `manufacturer`, `product-id`, `product-link` | Text: the tool name, maker, maker's part number, and web address |
+| `material` | `name`: the cutting material |
+| `coolant` | `mode` |
+| `nc` | Tool number and post settings |
+| `body` | Cutter dimensions in the tool unit: `diameter`, `corner-radius`, `tip-diameter`, `shaft-diameter`, `flute-length`, `shoulder-length`, `body-length`, `overall-length` (separate from `body-length`), and `thread-pitch`, which is `0` on a tool with no thread. `number-of-flutes` is a count. |
+| `motion` | `spindle-rpm` and `ramp-spindle-rpm` in revolutions per minute. With `feed-mode="per-minute"`, `cutting-feedrate`, `plunge-feedrate`, `ramp-feedrate`, `entry-feedrate`, `exit-feedrate`, and `retract-feedrate` are tool units per minute. |
+| `holder` | `description`, `vendor`, and `product-id` attributes, and one `section` child per part of the profile |
+
+Each holder `section` has a `length` and a `diameter` in the tool unit.
+`length` is the section's own value, not a running position: it can be `0` or
+less than the one before. The end of the holder at which the list
+starts is not stated.
+
+`native.f3d.cam_tools` keeps the source pairs: each attribute as
+`element.attribute`, the text of the four text elements as `tool.element`, and
+the holder sections in `holder_sections`.
+
+`native.f3d.cam_tool_definitions` states the typed reading beside the source
+pairs in `cam_tools`: `unit`, `description`, `material`, `cutter`, `catalog`,
+`holder`, and `technology` from `motion`. Lengths are millimeters, spindle
+speeds radians per second, and feeds millimeters per second. A field that the
+record does not state is absent. `body` angle attributes (`taper-angle`,
+`thread-profile-angle`) have no stated convention across tool types and stay
+source pairs. No preset element is read. A child element that this section does
+not state, a feed rate under another `feed-mode`, and a holder profile with a
+non-numeric section are reported with `cam.tool-element-unread`.
 
 An operation object is an `object` with a `parent`, whose `strategy` is not
 `setup`, not `folder`, and not empty. A `toolpath` element inside an

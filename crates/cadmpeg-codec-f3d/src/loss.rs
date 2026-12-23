@@ -41,6 +41,7 @@ pub(crate) enum F3dLossCode {
     CamParameterUnitUnread,
     CamToolUnitAssumed,
     CamToolUnitUnread,
+    CamToolElementUnread,
     /// A counted display override candidate fails its local grammar.
     SceneOverrideRefused,
     /// Neither `AssetSettings` direction pair is a recognised up-axis form.
@@ -1604,6 +1605,7 @@ impl F3dLossCode {
             Self::CamParameterUnitUnread => "cam.parameter-unit-unread",
             Self::CamToolUnitAssumed => "cam.tool-unit-assumed",
             Self::CamToolUnitUnread => "cam.tool-unit-unread",
+            Self::CamToolElementUnread => "cam.tool-element-unread",
             Self::SceneOverrideRefused => "scene.override-refused",
             Self::SettingsUpAxisCopyAssumed => "settings.up-axis-copy-assumed",
             Self::SettingsUpAxisUnrecognized => "settings.up-axis-unrecognized",
@@ -2637,6 +2639,7 @@ impl F3dLossCode {
             Self::CamParameterUnitUnread => Severity::Warning,
             Self::CamToolUnitAssumed => Severity::Warning,
             Self::CamToolUnitUnread => Severity::Warning,
+            Self::CamToolElementUnread => Severity::Warning,
             Self::SettingsUpAxisCopyAssumed => Severity::Warning,
             Self::SceneOverrideRefused
             | Self::SettingsUpAxisUnrecognized
@@ -3383,6 +3386,7 @@ impl F3dLossCode {
             Self::CamParameterUnitUnread => LossTaxonomy::ObjectRecordsUntransferred,
             Self::CamToolUnitAssumed => LossTaxonomy::DecodeDiagnostic,
             Self::CamToolUnitUnread => LossTaxonomy::ObjectRecordsUntransferred,
+            Self::CamToolElementUnread => LossTaxonomy::ObjectRecordsUntransferred,
             Self::SettingsUpAxisCopyAssumed => LossTaxonomy::DecodeDiagnostic,
             Self::SceneOverrideRefused
             | Self::SettingsUpAxisUnrecognized

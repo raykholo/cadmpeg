@@ -232,14 +232,26 @@ impl<'a> Index<'a> {
 }
 
 /// The numeric literal and unit suffix of an `expression` of the form
-/// `2mm`, `0.2cm`, `1000mmpm`, `10000rpm`.
+/// `2mm`, `0.2cm`, `1000mmpm`, `75in/min`, `30000 rpm`.
 fn literal_suffix(expression: &str) -> Option<&str> {
     let expression = expression.trim();
     let split = expression
-        .trim_end_matches(|c: char| c.is_ascii_alphabetic())
+        .trim_end_matches(|c: char| c.is_ascii_alphabetic() || c == '/')
         .len();
-    expression[..split].replace(',', ".").parse::<f64>().ok()?;
+    let number = expression[..split].trim_end();
+    number.replace(',', ".").parse::<f64>().ok()?;
     (!expression[split..].is_empty()).then_some(&expression[split..])
+}
+
+/// The unit of the `value` of a tool speed or feed parameter, which its name
+/// states whatever its `expression` holds.
+fn named_unit(name: &str) -> Option<&'static str> {
+    match name {
+        "tool_spindleSpeed" | "tool_rampSpindleSpeed" => Some("rpm"),
+        "tool_feedCutting" | "tool_feedEntry" | "tool_feedExit" | "tool_feedPlunge"
+        | "tool_feedRamp" | "tool_feedRetract" => Some("mm/min"),
+        _ => None,
+    }
 }
 
 /// The unit of a parameter's `value`, from the unit suffix of its `expression`
@@ -249,7 +261,7 @@ fn literal_suffix(expression: &str) -> Option<&str> {
 fn expression_unit(expression: &str) -> Option<&'static str> {
     match literal_suffix(expression)? {
         "mm" | "cm" | "in" => Some("mm"),
-        "mmpm" | "cmpm" | "inpm" => Some("mm/min"),
+        "mmpm" | "cmpm" | "inpm" | "in/min" => Some("mm/min"),
         "rpm" => Some("rpm"),
         _ => None,
     }
@@ -276,6 +288,7 @@ fn parameters<'a>(
 ) -> Result<Vec<ManufacturingParameter>, CodecError> {
     let unread = index.local(node).iter().any(|child| {
         child.has_tag_name("Parameter")
+            && named_unit(child.attribute("name").unwrap_or("")).is_none()
             && child.attribute("expression").is_some_and(|text| {
                 literal_suffix(text).is_some() && expression_unit(text).is_none()
             })
@@ -293,9 +306,8 @@ fn parameters<'a>(
             Ok(ManufacturingParameter {
                 name: owned(ctx, parameter.attribute("name").unwrap_or(""))?,
                 value: owned(ctx, parameter_value(*parameter))?,
-                unit: parameter
-                    .attribute("expression")
-                    .and_then(expression_unit)
+                unit: named_unit(parameter.attribute("name").unwrap_or(""))
+                    .or_else(|| parameter.attribute("expression").and_then(expression_unit))
                     .map(|text| owned(ctx, text))
                     .transpose()?,
                 kind: parameter
@@ -353,6 +365,17 @@ fn value<'a>(parameters: &'a [ManufacturingParameter], name: &str) -> Option<&'a
         .iter()
         .find(|parameter| parameter.name == name)
         .map(|parameter| parameter.value.as_str())
+}
+
+/// The first value that is not blank among the parameters `names`, in order.
+fn stated<'a, const N: usize>(
+    parameters: &'a [ManufacturingParameter],
+    names: [&str; N],
+) -> Option<&'a str> {
+    names
+        .into_iter()
+        .filter_map(|name| value(parameters, name))
+        .find(|text| !text.trim().is_empty())
 }
 
 fn stock(parameters: &[ManufacturingParameter]) -> ManufacturingStock {
@@ -563,6 +586,13 @@ fn parse(
                     .cloned(),
             )
             .collect();
+        let unread = tools::unread_elements(node);
+        if !unread.is_empty() {
+            let names = unread.into_iter().collect::<Vec<_>>().join(", ");
+            losses.push(F3dLossCode::CamToolElementUnread.note(format!(
+                "CAM tool {id} holds elements that are not read ({names}); they stay in its source XML"
+            )));
+        }
         let number = value(&parameters, "tool_number")
             .or_else(|| value(&parameters, "nc.number"))
             .or_else(|| node.attribute("number"))
@@ -579,9 +609,10 @@ fn parse(
             tool_type: value(&parameters, "tool_type")
                 .or_else(|| node.attribute("type"))
                 .map(str::to_owned),
-            vendor: value(&parameters, "tool_vendor").map(str::to_owned),
-            product: value(&parameters, "tool_productId").map(str::to_owned),
+            vendor: stated(&parameters, ["tool_vendor", "tool.manufacturer"]).map(str::to_owned),
+            product: stated(&parameters, ["tool_productId", "tool.product-id"]).map(str::to_owned),
             holder,
+            holder_sections: tools::holder_sections(ctx, node)?,
             parameters,
             source: source(ctx, node, member, &document)?,
         });

@@ -16,6 +16,8 @@ use serde_json::Value;
 
 use crate::records::cam::{Manufacturing, ManufacturingParameter};
 
+mod tool;
+
 fn native_error(error: NativeConvertError) -> CodecError {
     CodecError::from(error)
 }
@@ -452,93 +454,7 @@ fn project(
         ir.setups.push(record);
     }
     for tool in &cam.tools {
-        let mut record = json!({"id":definition_id(tool.id.as_str()),"class":"unclassified","native_kind":native_name(tool.tool_type.as_deref().unwrap_or("unknown")),"nc":{},"cutter":{},"native_ref":tool.id});
-        if let Some(number) = tool
-            .number
-            .as_ref()
-            .and_then(|number| number.parse::<u32>().ok())
-        {
-            record["nc"]["number"] = json!({"kind":"literal","value":number});
-        }
-        let class = match tool.tool_type.as_deref() {
-            Some("flat end mill") => "flat_endmill",
-            Some("ball end mill") => "ball_endmill",
-            Some("face mill") => "face_mill",
-            Some("drill") => "drill",
-            _ => "unclassified",
-        };
-        record["class"] = json!(class);
-        let tool_unit = tool
-            .parameters
-            .iter()
-            .find(|parameter| parameter.name == "tool.unit");
-        let tool_scale = match tool_unit.map(|parameter| parameter.value.as_str()) {
-            Some("inches" | "inch" | "in") => Some(25.4),
-            Some("millimeters" | "millimeter" | "mm") | None => Some(1.0),
-            Some(_) => None,
-        };
-        for (names, field) in [
-            (["tool_diameter", "body.diameter"], "diameter"),
-            (["tool_cornerRadius", "body.corner-radius"], "corner_radius"),
-            (["tool_fluteLength", "body.flute-length"], "flute_length"),
-            (
-                ["tool_overallLength", "body.overall-length"],
-                "overall_length",
-            ),
-        ] {
-            if let Some(converted) = names.iter().find_map(|name| {
-                let parameter = tool
-                    .parameters
-                    .iter()
-                    .find(|parameter| parameter.name == *name)?;
-                if parameter.unit.is_some() {
-                    return measure(parameter)
-                        .filter(|(_, quantity)| *quantity == LENGTH)
-                        .map(|(value, _)| value);
-                }
-                let Some(tool_scale) = tool_scale else {
-                    losses.push(F3dLossCode::CamToolUnitUnread.note(format!(
-                        "Tool {} cutter {field}: unit {}",
-                        tool.id,
-                        tool_unit.map_or("", |parameter| parameter.value.as_str())
-                    )));
-                    return None;
-                };
-                let value = parameter.value.parse::<f64>().ok()?;
-                let body = name.starts_with("body.");
-                let converted = value * if body { tool_scale } else { 1.0 };
-                if !value.is_finite() || !converted.is_finite() {
-                    return None;
-                }
-                if !body || tool_unit.is_none() {
-                    losses.push(F3dLossCode::CamToolUnitAssumed.note(format!(
-                        "Tool {} cutter {field}: {name} assumes millimeters",
-                        tool.id
-                    )));
-                }
-                Some(converted)
-            }) {
-                record["cutter"][field] = literal(converted);
-            }
-        }
-        let mut catalog = json!({});
-        if let Some(vendor) = &tool.vendor {
-            if !vendor.trim().is_empty() {
-                catalog["vendor"] = json!(vendor);
-            }
-        }
-        if let Some(product) = &tool.product {
-            if !product.trim().is_empty() {
-                catalog["product_id"] = json!(product);
-            }
-        }
-        if catalog
-            .as_object()
-            .is_some_and(|catalog| !catalog.is_empty())
-        {
-            record["catalog"] = catalog;
-        }
-        ir.tools.push(record);
+        ir.tools.push(tool::record(tool, losses));
         parameters(
             ctx,
             ir,

@@ -304,7 +304,7 @@ fn exponent_literals_keep_canonical_quantities_and_bindings() {
             ("stepover", &["mm", "cm", "in"][..], 1.0),
             (
                 "tool_feedCutting",
-                &["mmpm", "cmpm", "inpm"][..],
+                &["mmpm", "cmpm", "inpm", "in/min", " in/min"][..],
                 1.0 / 60.0,
             ),
             (
@@ -337,4 +337,160 @@ fn exponent_literals_keep_canonical_quantities_and_bindings() {
             }
         }
     }
+}
+
+/// A tool record with each element the typed reading takes, in `unit`, with
+/// dimensions and feeds given in that unit.
+fn element_tool(unit: &str) -> String {
+    format!(
+        r#"<document><tool id="t" unit="{unit}" type="chamfer mill"><description>Synthetic &amp; cutter</description><manufacturer>Example maker</manufacturer><product-id>P-1</product-id><product-link>https://example.invalid/p-1</product-link><nc number="3"/><coolant mode="mist"/><material name="carbide"/><body diameter="2" tip-diameter="0.5" shaft-diameter="3" flute-length="4" shoulder-length="5" body-length="6" overall-length="7" number-of-flutes="3" thread-pitch="0.25" taper-angle="30"/><motion feed-mode="per-minute" spindle-rpm="6000" ramp-spindle-rpm="3000" cutting-feedrate="60" plunge-feedrate="30" ramp-feedrate="12" entry-feedrate="18" exit-feedrate="24" retract-feedrate="36"/><holder description="Example holder" product-id="H-1" vendor="Example holders"><section diameter="10" length="0"/><section diameter="12" length="1.5"/></holder></tool></document>"#
+    )
+}
+
+#[test]
+fn tool_elements_are_typed_in_millimeters_from_the_tool_unit() {
+    for (unit, name, scale) in [("millimeters", "millimeter", 1.0), ("inches", "inch", 25.4)] {
+        let (ir, losses) = decode(&element_tool(unit));
+        let tool = json(&projection(&ir).tools[0]);
+        assert_eq!(tool["unit"], name);
+        assert_eq!(tool["description"], "Synthetic & cutter");
+        assert_eq!(tool["material"], "carbide");
+        assert_eq!(
+            tool["catalog"],
+            cadmpeg_core::json!({"vendor":"Example maker","product_id":"P-1","product_link":"https://example.invalid/p-1"})
+        );
+        for (field, value) in [
+            ("diameter", 2.0),
+            ("tip_diameter", 0.5),
+            ("shaft_diameter", 3.0),
+            ("flute_length", 4.0),
+            ("shoulder_length", 5.0),
+            ("body_length", 6.0),
+            ("overall_length", 7.0),
+            ("thread_pitch", 0.25),
+        ] {
+            assert_eq!(tool["cutter"][field]["value"], value * scale, "{field}");
+        }
+        assert_eq!(tool["cutter"]["flute_count"]["value"], 3);
+        assert!(tool["cutter"].get("taper_angle").is_none());
+        assert_eq!(tool["holder"]["description"], "Example holder");
+        assert_eq!(tool["holder"]["vendor"], "Example holders");
+        assert_eq!(tool["holder"]["product_id"], "H-1");
+        assert_eq!(
+            tool["holder"]["sections"],
+            cadmpeg_core::json!([
+                {"length":literal(0.0), "diameter":literal(10.0 * scale)},
+                {"length":literal(1.5 * scale), "diameter":literal(12.0 * scale)}])
+        );
+        let technology = &tool["technology"];
+        for (field, rpm) in [("spindle", 6000.0), ("ramp_spindle", 3000.0)] {
+            assert_eq!(
+                technology[field]["value"]["value"],
+                rpm * std::f64::consts::TAU / 60.0
+            );
+        }
+        let feeds: Vec<_> = technology["feeds"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|feed| {
+                (
+                    feed[0]["kind"].as_str().unwrap().to_owned(),
+                    feed[1]["value"]["value"].as_f64().unwrap(),
+                )
+            })
+            .collect();
+        let expected = [
+            ("cutting", 60.0),
+            ("plunge", 30.0),
+            ("ramp", 12.0),
+            ("entry", 18.0),
+            ("exit", 24.0),
+            ("retract", 36.0),
+        ];
+        assert_eq!(feeds.len(), expected.len());
+        for ((role, value), (expected_role, rate)) in feeds.iter().zip(expected) {
+            assert_eq!(role, expected_role);
+            assert!((value - rate * scale / 60.0).abs() < 1e-9, "{role}");
+        }
+        for code in [
+            F3dLossCode::CamToolElementUnread,
+            F3dLossCode::CamToolUnitAssumed,
+            F3dLossCode::CamToolUnitUnread,
+        ] {
+            assert!(!has_loss(&losses, code));
+        }
+    }
+}
+
+#[test]
+fn tool_without_the_elements_has_no_typed_fields_and_no_loss() {
+    let (ir, losses) = decode(r#"<document><tool id="t" type="drill"/></document>"#);
+    let tool = json(&projection(&ir).tools[0]);
+    for field in [
+        "unit",
+        "description",
+        "material",
+        "technology",
+        "holder",
+        "catalog",
+    ] {
+        assert!(tool.get(field).is_none(), "{field}");
+    }
+    assert_eq!(tool["cutter"], cadmpeg_core::json!({}));
+    assert!(!has_loss(&losses, F3dLossCode::CamToolElementUnread));
+}
+
+#[test]
+fn unread_tool_elements_are_named_in_a_loss() {
+    let (_, losses) = decode(
+        r#"<document><tool id="t" type="drill" unit="millimeters"><presets><preset><motion/></preset></presets><holder><profile/></holder><body><edge/></body></tool></document>"#,
+    );
+    let notes: Vec<_> = losses
+        .iter()
+        .filter(|loss| loss.code == F3dLossCode::CamToolElementUnread.kind())
+        .collect();
+    assert_eq!(notes.len(), 1);
+    assert!(
+        notes[0].message.contains("(edge, presets, profile)"),
+        "{}",
+        notes[0].message
+    );
+}
+
+#[test]
+fn tool_values_that_cannot_be_typed_are_losses() {
+    let (ir, losses) = decode(
+        r#"<document><tool id="t" type="drill" unit="millimeters"><motion feed-mode="per-revolution" cutting-feedrate="0.1"/><holder><section diameter="10" length="1"/><section diameter="12"/></holder></tool></document>"#,
+    );
+    let tool = json(&projection(&ir).tools[0]);
+    assert!(tool.get("technology").is_none());
+    assert!(tool.get("holder").is_none());
+    let count = losses
+        .iter()
+        .filter(|loss| loss.code == F3dLossCode::CamToolElementUnread.kind())
+        .count();
+    assert_eq!(count, 2);
+}
+
+#[test]
+fn tool_speeds_and_feeds_take_their_unit_from_their_name() {
+    let (ir, operation, losses) = operation_with(
+        r#"<Parameter name="tool_feedCutting" value="1905" expression="75in/min"/><Parameter name="tool_feedPlunge" value="600" expression="tool_feedCutting/2"/><Parameter name="tool_spindleSpeed" value="9000" expression="9000."/><Parameter name="stepover" value="4.5" expression="4.5 mm"/>"#,
+    );
+    let technology = &operation["technology"];
+    let (_, cutting) = parameter(&ir, "operation", "tool_feedCutting");
+    assert!((cutting - 1905.0 / 60.0).abs() < 1e-9);
+    let (_, plunge) = parameter(&ir, "operation", "tool_feedPlunge");
+    assert!((plunge - 10.0).abs() < 1e-9);
+    assert_eq!(technology["feeds"].as_array().unwrap().len(), 2);
+    let (speed, value) = parameter(&ir, "operation", "tool_spindleSpeed");
+    assert!((value - 9000.0 * std::f64::consts::TAU / 60.0).abs() < 1e-9);
+    assert_eq!(
+        technology["spindle"],
+        cadmpeg_core::json!({"kind":"rotation","value":bound(&speed)})
+    );
+    let (stepover, _) = parameter(&ir, "operation", "stepover");
+    assert_eq!(technology["stepover"], bound(&stepover));
+    assert!(!has_loss(&losses, F3dLossCode::CamParameterUnitUnread));
 }
