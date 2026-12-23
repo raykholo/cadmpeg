@@ -3,6 +3,7 @@
 
 use super::super::holes::counterbore::{
     counterbore_axis_placement, counterbore_dimensions, counterbore_directed_placement,
+    counterbore_section_length,
 };
 use super::super::holes::drilled::body::drilled_hole_from_boundaries;
 use super::super::holes::drilled::{
@@ -624,7 +625,12 @@ pub(in super::super) fn schema_operation(
             .or_else(|| stepped_dimensions.and_then(|(diameter, _, _)| Length::new(diameter)))
             .and_then(|diameter| PositiveLength::try_from(diameter).ok());
         // The boundary reading measures its depth; a dimension table states it.
-        let stated = drilled_dimensions.is_some() && boundary_drilled.is_none();
+        let section_length = depth
+            .filter(|_| counterbore)
+            .and_then(|measured| counterbore_section_length(scan, feature_id, measured));
+        let stated = section_length.is_some()
+            || (drilled_dimensions.is_some() && boundary_drilled.is_none());
+        let depth = section_length.or(depth);
         let depth = depth
             .or_else(|| drilled_dimensions.and_then(|(_, _, depth)| NonZeroLength::new(depth)));
         let depth = if crate::feature::rows::hole_through_all(&scan.features.rows, feature_id) {
