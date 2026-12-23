@@ -1112,8 +1112,8 @@ fn scan_decodes_extended_solver_incidences() {
 fn scan_decodes_featdefs_saved_line_prototype_and_replay() {
     let mut payload = b"feat_defs_40\0\xe0\x00gsec3d_ptr\0\
         \xe0\x00p_saved_result\0\xe3\
-        \xe0\x00entity(line)\0\xe3\xf7\x01\x00\xf7\x02\xe2\
-        \xf1\xf7\x03\x2a\xe2"
+        \xe0\x00entity(line)\0\xe3\xf7\x01\x2a\xf7\x02\xe2\
+        \xf1\xf7\x03"
         .to_vec();
     payload.extend_from_slice(&[0x0f, 0xe4, 0x2d, 0x08, 0, 0, 0, 0, 0, 0]);
     payload.extend_from_slice(&[0xe4, 0x0f, 0xe4, 0xe3]);
@@ -1133,7 +1133,7 @@ fn scan_decodes_featdefs_saved_line_prototype_and_replay() {
         panic!("saved line prototype");
     };
     assert_eq!(first.entity_id, 42);
-    assert_eq!(first.references, vec![3]);
+    assert_eq!(first.references, vec![1, 2, 3]);
     // Each mid-row `e4` repeats the preceding slot.
     assert_eq!(
         first.endpoints,
