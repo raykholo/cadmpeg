@@ -13,13 +13,14 @@ use cadmpeg_ir::design::ops::swept::{Extrude, ExtrudeDirection, ExtrudeOrigin};
 use cadmpeg_ir::design::options::{
     Boolean, BooleanOp, NativeOption, NativeOptions, SolidOutput, SymmetricMeasure,
 };
-use cadmpeg_ir::design::selection::SetSelection;
+use cadmpeg_ir::design::selection::{OrderedSelection, SetSelection};
 use cadmpeg_ir::math::Point3;
 use cadmpeg_ir::report::loss::LossNote;
 use cadmpeg_ir::scalar::{Angle, Length, PositiveLength};
 use cadmpeg_ir::units::{FinitePoint3, UnitVector3};
 
 use super::super::profile_check::Unchecked;
+use super::super::read::selections::Stored;
 use super::super::swept::suppressed;
 use super::super::typed::{listed, profile_unchecked, sketch_empty};
 use super::picks::{coincident, named, text};
@@ -64,6 +65,9 @@ pub(super) struct Losses {
     /// The extrudes that start on their profile plane with no start object
     /// in their lane object.
     start_assumed: Vec<FeatureId>,
+    start_unread: Vec<String>,
+    /// The face arrays that store the profile of an extrude and are not read.
+    profile_unread: Vec<String>,
     /// The `moICE_c` extrudes read as cuts though no token, trailer, or form
     /// code states their operation.
     cut_assumed: Vec<FeatureId>,
@@ -156,6 +160,12 @@ impl Losses {
                 self.operation_assumed.len(),
                 listed(self.operation_assumed.iter().map(|id| id.as_str().to_owned())),
             )));
+        }
+        for detail in &self.start_unread {
+            notes.push(SldprtLossCode::DesignExtrudeStartUnread.note(detail.clone()));
+        }
+        for detail in &self.profile_unread {
+            notes.push(SldprtLossCode::DesignExtrudeProfileUnresolved.note(detail.clone()));
         }
         if !self.start_assumed.is_empty() {
             notes.push(SldprtLossCode::DesignExtrudeStartAssumed.note(format!(
@@ -425,9 +435,12 @@ pub(super) fn extrude(mut reader: Reader<'_>) -> FeatureOperation {
             Some(ExtrudeOrigin::ProfilePlane)
         }
     };
+    if origin.is_none() {
+        reader.record_unread_start();
+    }
     let profile = sketch
         .and_then(|sketch| reader.profile(&sketch, solid, |out| &mut out.extrudes.profiles))
-        .or_else(|| reader.profile_feature());
+        .or_else(|| reader.stored_profile());
     let mut output = if new_body && !sheet {
         SolidOutput {
             body: reader.form(false),
@@ -466,6 +479,74 @@ const EPS_STORED_TRAVEL_ALIGNMENT: f64 = 1.0e-9;
 const DEPTHS: [[&str; 2]; 2] = [["Depth", "D1"], ["Depth2", "D2"]];
 
 impl Reader<'_> {
+    /// The pick of the face that the record's `moOrderedFaceArray_c` stores
+    /// as the profile, or of the sketch feature where the record stores no
+    /// array. An array that is not read is charged.
+    fn stored_profile(&mut self) -> Option<OrderedSelection> {
+        let read = self.context.read;
+        let Some((lane, array)) = read.profile_faces(self.record) else {
+            return self.profile_feature();
+        };
+        let picks = array.face.as_ref().and_then(|face| {
+            let owner = face
+                .get(1)
+                .and_then(|&producer| read.record_of_source(producer));
+            let stored = Stored {
+                hops: std::slice::from_ref(face),
+                path: String::new(),
+                owner: owner.map(|record| record.id.as_str()),
+                producers: &[],
+            };
+            self.faces([&stored])
+        });
+        if picks.is_none() {
+            self.out.extrudes.profile_unread.push(format!(
+                "{}: moOrderedFaceArray_c of {} entries at {}+{} is not read",
+                self.feature.id.as_str(),
+                array.count,
+                lane.id,
+                array.offset
+            ));
+        }
+        picks
+    }
+
+    fn record_unread_start(&mut self) {
+        use crate::resolved_features::extrusion_start::{object_starts, start_tokens};
+        use crate::resolved_features::scalars::{FeatureObjectNames, FeatureObjectStarts};
+
+        let read = self.context.read;
+        let exact = read.objects.witnessed.exact_profiles;
+        let walked = crate::resolved_features::extrusion_start::WalkedStartTags::of(exact);
+        let mut details = Vec::new();
+        for lane in read.lanes {
+            let names = FeatureObjectNames::new(&lane.names);
+            let Some(name) = names.of(self.record) else {
+                continue;
+            };
+            let Ok(start) = usize::try_from(name.offset) else {
+                continue;
+            };
+            let end = FeatureObjectStarts::new(read.histories, &names)
+                .end(name.offset, lane.native_payload.len());
+            let tokens = start_tokens(&lane.native_payload, walked.lane(&lane.id));
+            for (body, kind) in object_starts(&lane.native_payload, start..end, &tokens) {
+                details.push(format!(
+                    "{}: moFromEndSpec_c type {kind} at {}+{body}",
+                    self.feature.id.as_str(),
+                    lane.id
+                ));
+            }
+        }
+        if details.is_empty() {
+            details.push(format!(
+                "{}: moFromEndSpec_c start target or offset is unread",
+                self.feature.id.as_str()
+            ));
+        }
+        self.out.extrudes.start_unread.extend(details);
+    }
+
     /// The plane where an extrude of the profile `sketch` with `direction`
     /// starts, offset from the profile plane by the dimension that `spec`
     /// names, on the side of the profile plane that the dimension's span
@@ -1059,6 +1140,20 @@ fn length(value: f64) -> Option<Length> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn unread_start_keeps_its_class_type_and_offset_in_a_specific_loss() {
+        let mut losses = Losses::default();
+        let detail = "synthetic:feature#extrude: moFromEndSpec_c type 1 at synthetic:lane#0+100";
+        losses.start_unread.push(detail.to_owned());
+        let notes = losses.notes();
+        assert_eq!(notes.len(), 1);
+        assert_eq!(
+            notes[0].code,
+            SldprtLossCode::DesignExtrudeStartUnread.kind()
+        );
+        assert_eq!(notes[0].message, detail);
+    }
 
     #[test]
     fn unread_termination_has_a_specific_loss() {

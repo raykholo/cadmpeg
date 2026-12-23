@@ -18,6 +18,7 @@ use cadmpeg_ir::design::ops::dressup::{FilletSet, RoundSide};
 use cadmpeg_ir::design::ops::shared::{Limit, PatternLayout, Span};
 use cadmpeg_ir::design::ops::sheet_metal::SheetMetalKind;
 use cadmpeg_ir::design::ops::surface::PatchBounds;
+use cadmpeg_ir::design::ops::swept::ExtrudeOrigin;
 use cadmpeg_ir::design::refs::EntityRef;
 use cadmpeg_ir::design::selection::{
     MemberOrder, Members, PickTarget, Picked, Picks, Selection, Witness,
@@ -452,12 +453,25 @@ impl Resolve<'_> {
         selection: &mut Selection<O>,
         blend: bool,
     ) -> Result<(), ResourceLimit> {
+        self.pick_operands(at, selection, blend, false)
+    }
+
+    fn pick_operands<O: MemberOrder>(
+        &mut self,
+        at: &str,
+        selection: &mut Selection<O>,
+        blend: bool,
+        missing_only: bool,
+    ) -> Result<(), ResourceLimit> {
         let Picks::Named(members) = &mut selection.picks else {
             return Ok(());
         };
         let mut picks = members.as_slice().to_vec();
         let mut derived = Vec::new();
         for (index, pick) in picks.iter_mut().enumerate() {
+            if missing_only && pick.resolved.is_some() {
+                continue;
+            }
             let generated = matches!(pick.target, PickTarget::Entity(_));
             let Some((entity, witness)) = self.resolved_entity(pick)? else {
                 if blend && generated {
@@ -504,11 +518,41 @@ impl Resolve<'_> {
         Ok(())
     }
 
+    fn extrude_origin<K: ConstructionKind>(
+        &mut self,
+        construction: &mut Construction<K>,
+    ) -> Result<(), ResourceLimit> {
+        for (index, input) in construction.inputs.iter_mut().enumerate() {
+            if let Some(InputReference::Picks(picks)) = &mut input.reference {
+                self.pick_operands(
+                    &format!("origin.value.inputs.{index}.reference.value"),
+                    picks,
+                    false,
+                    true,
+                )?;
+            }
+        }
+        Ok(())
+    }
+
     /// The operands of an operation that the codec states as stored faces or
     /// edges.
     fn operation(&mut self, operation: &mut FeatureOperation) -> Result<(), ResourceLimit> {
         match operation {
             FeatureOperation::Extrude(extrude) => {
+                self.pick_operands("profile", &mut extrude.profile, false, true)?;
+                match &mut extrude.origin {
+                    Some(ExtrudeOrigin::Faces { faces, .. }) => {
+                        self.pick_operands("origin.value.faces", faces, false, true)?;
+                    }
+                    Some(ExtrudeOrigin::Plane(plane)) => {
+                        self.extrude_origin(plane)?;
+                    }
+                    Some(ExtrudeOrigin::Point(point)) => {
+                        self.extrude_origin(point)?;
+                    }
+                    _ => {}
+                }
                 if let Some(Span::Between { start, end }) = &mut extrude.span {
                     for (name, limit) in [("start", start), ("end", end)] {
                         if let Limit::ToGeometry { target, .. } = &mut **limit {

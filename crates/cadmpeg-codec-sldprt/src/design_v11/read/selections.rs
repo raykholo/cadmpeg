@@ -14,6 +14,8 @@ use crate::records::{
 use crate::resolved_features::component_paths::{
     compact_edge_path_value, compact_edge_selection_set_value, component_path_terminal_feature,
 };
+use crate::resolved_features::extrusion_start::{start_tokens, WalkedStartTags};
+use crate::resolved_features::face_arrays::{declared_at, profile_pointer, FaceArray};
 use crate::resolved_features::hops::selection_hops_with;
 use crate::resolved_features::names::payload_classes;
 use crate::resolved_features::projections::{
@@ -331,11 +333,33 @@ impl Read<'_> {
             .collect()
     }
 
+    /// The face array that the extrusion `record` declares as its profile,
+    /// and the lane that holds it.
+    pub(in crate::design_v11) fn profile_faces(
+        &self,
+        record: &records::Feature,
+    ) -> Option<(&FeatureInputLane, FaceArray)> {
+        let (lane, start, end) = self.object_span(record)?;
+        let declares = lane.classes.iter().any(|class| {
+            class.name == "moOrderedFaceArray_c"
+                && usize::try_from(class.offset).is_ok_and(|at| (start..end).contains(&at))
+        });
+        if !declares {
+            return None;
+        }
+        let walked = WalkedStartTags::of(self.objects.witnessed.exact_profiles);
+        let tokens = start_tokens(&lane.native_payload, walked.lane(&lane.id));
+        let pointer = profile_pointer(&lane.native_payload, start..end, &tokens)?;
+        let no_classes = HashMap::new();
+        let classes = self.hops.tag_classes.get(&lane.id).unwrap_or(&no_classes);
+        Some((lane, declared_at(lane, pointer, classes)?))
+    }
+
     pub(in crate::design_v11) fn hole_start_on_sketch(
         &self,
         position: &records::Feature,
     ) -> Option<HoleStartCandidate> {
-        let (lane, start, end) = self.placement_sketch_span(position)?;
+        let (lane, start, end) = self.object_span(position)?;
         let exact = self.objects.witnessed.exact_profiles;
         // A stop inside this object has not finished its face references.
         // The walked face below still supplies the start when its hop list
@@ -407,21 +431,19 @@ impl Read<'_> {
         &self,
         position: &records::Feature,
     ) -> Option<HoleStartCandidate> {
-        let (lane, start, end) = self.placement_sketch_span(position)?;
+        let (lane, start, end) = self.object_span(position)?;
         self.plane_face_marker_start(position, lane, start, end)
     }
 
-    fn placement_sketch_span(
-        &self,
-        position: &records::Feature,
-    ) -> Option<(&FeatureInputLane, usize, usize)> {
+    /// The lane that holds the object of `record`, and where the object lies.
+    fn object_span(&self, record: &records::Feature) -> Option<(&FeatureInputLane, usize, usize)> {
         let lane = self.lane(|lane| {
             crate::resolved_features::scalars::FeatureObjectNames::new(&lane.names)
-                .of(position)
+                .of(record)
                 .is_some()
         })?;
         let names = crate::resolved_features::scalars::FeatureObjectNames::new(&lane.names);
-        let name = names.of(position)?;
+        let name = names.of(record)?;
         let start = usize::try_from(name.offset).ok()?;
         let starts =
             crate::resolved_features::scalars::FeatureObjectStarts::new(self.histories, &names);

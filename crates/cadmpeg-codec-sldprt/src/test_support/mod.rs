@@ -385,6 +385,7 @@ pub(crate) mod cadir;
 pub(crate) mod carchive;
 pub(crate) mod container;
 pub(crate) mod datums;
+pub(crate) mod face_arrays;
 pub(crate) mod history;
 pub(crate) mod hops;
 pub(crate) mod ir;

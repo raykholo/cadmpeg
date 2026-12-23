@@ -1,4 +1,6 @@
 //! Component path resolution and selection value encoding.
+use super::extrusion_start::start_tokens;
+use super::face_arrays::null_profile_pointer;
 use super::feature_sources::{FeatureSources, SourcedFeature};
 use super::operations::feature_inline_operation_fields;
 use super::scalars::FeatureObjectNames;
@@ -154,7 +156,9 @@ pub(crate) fn component_path_terminal_feature<'a>(
 }
 
 /// The record of the profile of each extrusion that every lane places beside
-/// the same profile, by record id.
+/// the same profile, by record id. A surface extrusion takes the sketch before
+/// it, across feature folders, where the profile pointer after its start
+/// object is null, and only the lanes that hold its start object place it.
 pub(crate) fn adjacent_extrusion_profiles<'a>(
     histories: &'a [crate::records::FeatureHistory],
     lanes: &[FeatureInputLane],
@@ -210,8 +214,29 @@ pub(crate) fn adjacent_extrusion_profiles<'a>(
             feature.properties.contains_key("DissectableChildren")
                 || feature.properties.get("Dissectable").map(String::as_str) == Some("true")
         };
-        for (_, (name, feature)) in &objects {
-            if object_kind(name, feature) == NativeClassKind::Extrusion {
+        let mut tokens = None;
+        let takes_sketch = objects
+            .iter()
+            .enumerate()
+            .map(
+                |(index, (_, (name, feature)))| match object_kind(name, feature) {
+                    NativeClassKind::Extrusion => Some(true),
+                    NativeClassKind::SurfaceExtrusion => {
+                        let start = usize::try_from(name.offset).ok()?;
+                        let end = objects
+                            .get(index + 1)
+                            .and_then(|(_, (next, _))| usize::try_from(next.offset).ok())
+                            .unwrap_or(lane.native_payload.len());
+                        let tokens =
+                            tokens.get_or_insert_with(|| start_tokens(&lane.native_payload, &[]));
+                        null_profile_pointer(&lane.native_payload, start..end, tokens)
+                    }
+                    _ => None,
+                },
+            )
+            .collect::<Vec<_>>();
+        for ((_, (_, feature)), takes_sketch) in objects.iter().zip(&takes_sketch) {
+            if takes_sketch.is_some() {
                 profiles
                     .entry(feature.id.as_str())
                     .or_default()
@@ -219,14 +244,14 @@ pub(crate) fn adjacent_extrusion_profiles<'a>(
             }
         }
         let mut associations = Vec::new();
-        for pair in objects.windows(2) {
+        for (index, pair) in objects.windows(2).enumerate() {
             let [(_, (first_name, first)), (_, (second_name, second))] = pair else {
                 continue;
             };
             let first_kind = object_kind(first_name, first);
             let second_kind = object_kind(second_name, second);
             let association = match (first_kind, second_kind) {
-                (NativeClassKind::ProfileFeature, NativeClassKind::Extrusion) => {
+                (NativeClassKind::ProfileFeature, _) if takes_sketch[index + 1] == Some(true) => {
                     Some((*first, *second, 0))
                 }
                 (NativeClassKind::Extrusion, NativeClassKind::ProfileFeature)
@@ -240,9 +265,25 @@ pub(crate) fn adjacent_extrusion_profiles<'a>(
                 associations.push(association);
             }
         }
+        for (index, (_, (name, feature))) in objects.iter().enumerate() {
+            if takes_sketch[index] != Some(true)
+                || object_kind(name, feature) != NativeClassKind::SurfaceExtrusion
+            {
+                continue;
+            }
+            let before = objects[..index]
+                .iter()
+                .rev()
+                .find(|(_, (_, before))| before.input_class.as_deref() != Some("moFtrFolder_c"));
+            if let Some((_, (name, profile))) = before {
+                if object_kind(name, profile) == NativeClassKind::ProfileFeature {
+                    associations.push((*profile, *feature, 0));
+                }
+            }
+        }
         for extrusion_index in 1..objects.len() {
-            let (_, (extrusion_name, extrusion)) = objects[extrusion_index];
-            if object_kind(extrusion_name, extrusion) != NativeClassKind::Extrusion {
+            let (_, (_, extrusion)) = objects[extrusion_index];
+            if takes_sketch[extrusion_index] != Some(true) {
                 continue;
             }
             let mut selected = None;

@@ -5886,6 +5886,80 @@ pub(crate) mod extrusion_drafted_compact_tail {
     pub(crate) const TRAILING_ZEROS: usize = 24;
 }
 
+/// Byte offsets for the `ordered_face_component` record.
+///
+/// Spec §Extrusion feature objects. Record length 82 B.
+///
+/// ```text
+/// The component of a face in a `moOrderedFaceArray_c`, after its `moCompFace_c` class.
+/// ```
+pub(crate) mod ordered_face_component {
+    /// Record length in bytes. Spec §Extrusion feature objects.
+    pub(crate) const LEN: usize = 82;
+    /// Offset of `class` (`u16`, little-endian). Spec §Extrusion feature objects.
+    pub(crate) const CLASS: usize = 0;
+    /// Offset of `owner` (`u32`, little-endian). Spec §Extrusion feature objects.
+    pub(crate) const OWNER: usize = 9;
+    /// Offset of `owner_copy` (`u32`, little-endian). Spec §Extrusion feature objects.
+    pub(crate) const OWNER_COPY: usize = 13;
+    /// Offset of `zeros` (`bytes[28]`). Spec §Extrusion feature objects.
+    pub(crate) const ZEROS: usize = 17;
+    /// Offset of `unset` (`bytes[16]`). Spec §Extrusion feature objects.
+    pub(crate) const UNSET: usize = 45;
+    /// Offset of `trailing_zeros` (`bytes[21]`). Spec §Extrusion feature objects.
+    pub(crate) const TRAILING_ZEROS: usize = 61;
+}
+
+/// Byte offsets for the `ordered_face_tail` record.
+///
+/// Spec §Extrusion feature objects. Record length 118 B.
+///
+/// ```text
+/// The end of an entry of a `moOrderedFaceArray_c`, after the version of its identity vector.
+/// ```
+pub(crate) mod ordered_face_tail {
+    /// Offset of `leading_zeros` (`bytes[18]`). Spec §Extrusion feature objects.
+    pub(crate) const LEADING_ZEROS: usize = 0;
+    /// Offset of `identifier` (`u32`, little-endian). Spec §Extrusion feature objects.
+    pub(crate) const IDENTIFIER: usize = 18;
+    /// Offset of `first_zero` (`u32`, little-endian). Spec §Extrusion feature objects.
+    pub(crate) const FIRST_ZERO: usize = 22;
+    /// Stated value of `first_zero` (`u32`). Spec §Extrusion feature objects.
+    pub(crate) const FIRST_ZERO_VALUE: u32 = 0x0000_0000;
+    /// Offset of `unset` (`u32`, little-endian). Spec §Extrusion feature objects.
+    pub(crate) const UNSET: usize = 26;
+    /// Stated value of `unset` (`u32`). Spec §Extrusion feature objects.
+    pub(crate) const UNSET_VALUE: u32 = 0xffff_ffff;
+    /// Offset of `second_zero` (`u32`, little-endian). Spec §Extrusion feature objects.
+    pub(crate) const SECOND_ZERO: usize = 30;
+    /// Stated value of `second_zero` (`u32`). Spec §Extrusion feature objects.
+    pub(crate) const SECOND_ZERO_VALUE: u32 = 0x0000_0000;
+    /// Offset of `run` (`bytes[12]`). Spec §Extrusion feature objects.
+    pub(crate) const RUN: usize = 34;
+    /// Offset of `third_zero` (`u32`, little-endian). Spec §Extrusion feature objects.
+    pub(crate) const THIRD_ZERO: usize = 46;
+    /// Stated value of `third_zero` (`u32`). Spec §Extrusion feature objects.
+    pub(crate) const THIRD_ZERO_VALUE: u32 = 0x0000_0000;
+    /// Offset of `version` (`u32`, little-endian). Spec §Extrusion feature objects.
+    pub(crate) const VERSION: usize = 50;
+    /// Offset of `middle_zeros` (`bytes[12]`). Spec §Extrusion feature objects.
+    pub(crate) const MIDDLE_ZEROS: usize = 54;
+    /// Offset of `box` (`f64[4]`, little-endian). Spec §Extrusion feature objects.
+    pub(crate) const BOX: usize = 66;
+    /// Offset of `fourth_zero` (`u32`, little-endian). Spec §Extrusion feature objects.
+    pub(crate) const FOURTH_ZERO: usize = 98;
+    /// Stated value of `fourth_zero` (`u32`). Spec §Extrusion feature objects.
+    pub(crate) const FOURTH_ZERO_VALUE: u32 = 0x0000_0000;
+    /// Offset of `one` (`u32`, little-endian). Spec §Extrusion feature objects.
+    pub(crate) const ONE: usize = 110;
+    /// Stated value of `one` (`u32`). Spec §Extrusion feature objects.
+    pub(crate) const ONE_VALUE: u32 = 0x0000_0001;
+    /// Offset of `last_zero` (`u32`, little-endian). Spec §Extrusion feature objects.
+    pub(crate) const LAST_ZERO: usize = 114;
+    /// Stated value of `last_zero` (`u32`). Spec §Extrusion feature objects.
+    pub(crate) const LAST_ZERO_VALUE: u32 = 0x0000_0000;
+}
+
 /// Byte offsets for the `sheet_metal_convert_parameters_head` record.
 ///
 /// Spec §Extrusion feature objects. Record length 121 B.

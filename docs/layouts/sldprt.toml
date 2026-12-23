@@ -21136,6 +21136,185 @@ source = "spec"
 anchor = "20 zero bytes, a little-endian u32 flag `1`, and eight zero bytes"
 
 [[record]]
+name = "ordered_face_component"
+parsed_by = "crates/cadmpeg-codec-sldprt/src/resolved_features/face_arrays.rs"
+kind = "byte"
+section = "Extrusion feature objects"
+anchor = "The component record has 82 bytes"
+size = 82
+endianness = "little"
+note = "The component of a face in a `moOrderedFaceArray_c`, after its `moCompFace_c` class."
+
+[[record.field]]
+name = "class"
+offset = 0
+type = "u16"
+source = "spec"
+anchor = "a u16 class token"
+
+[[record.gap]]
+offset = 2
+size = 7
+note = "Seven bytes whose meaning the spec does not state."
+
+[[record.field]]
+name = "owner"
+offset = 9
+type = "u32"
+source = "spec"
+anchor = "two equal little-endian u32 owner identifiers at +9 and +13"
+
+[[record.field]]
+name = "owner_copy"
+offset = 13
+type = "u32"
+source = "spec"
+anchor = "two equal little-endian u32 owner identifiers at +9 and +13"
+
+[[record.field]]
+name = "zeros"
+offset = 17
+type = "bytes[28]"
+source = "spec"
+anchor = "28 zero bytes, sixteen `ff` bytes and 21 zero bytes"
+
+[[record.field]]
+name = "unset"
+offset = 45
+type = "bytes[16]"
+source = "spec"
+anchor = "28 zero bytes, sixteen `ff` bytes and 21 zero bytes"
+
+[[record.field]]
+name = "trailing_zeros"
+offset = 61
+type = "bytes[21]"
+source = "spec"
+anchor = "28 zero bytes, sixteen `ff` bytes and 21 zero bytes"
+
+[[record]]
+name = "ordered_face_tail"
+parsed_by = "crates/cadmpeg-codec-sldprt/src/resolved_features/face_arrays.rs"
+kind = "byte"
+section = "Extrusion feature objects"
+anchor = "The entry tail has 118 bytes"
+size = 118
+endianness = "little"
+note = "The end of an entry of a `moOrderedFaceArray_c`, after the version of its identity vector."
+
+[[record.field]]
+name = "leading_zeros"
+offset = 0
+type = "bytes[18]"
+source = "spec"
+anchor = "18 zero bytes, a little-endian u32 identifier"
+
+[[record.field]]
+name = "identifier"
+offset = 18
+type = "u32"
+source = "spec"
+anchor = "18 zero bytes, a little-endian u32 identifier"
+
+[[record.field]]
+name = "first_zero"
+offset = 22
+type = "u32"
+source = "spec"
+anchor = "u32 `0`, i32 `-1`, u32 `0`, three i32 `-12345`"
+value = 0
+
+[[record.field]]
+name = "unset"
+offset = 26
+type = "u32"
+source = "spec"
+anchor = "u32 `0`, i32 `-1`, u32 `0`, three i32 `-12345`"
+value = 4294967295
+
+[[record.field]]
+name = "second_zero"
+offset = 30
+type = "u32"
+source = "spec"
+anchor = "u32 `0`, i32 `-1`, u32 `0`, three i32 `-12345`"
+value = 0
+
+[[record.field]]
+name = "run"
+offset = 34
+type = "bytes[12]"
+source = "spec"
+anchor = "u32 `0`, i32 `-1`, u32 `0`, three i32 `-12345`"
+
+[[record.field]]
+name = "third_zero"
+offset = 46
+type = "u32"
+source = "spec"
+anchor = "u32 `0`, the version again, twelve zero bytes, four f64"
+value = 0
+
+[[record.field]]
+name = "version"
+offset = 50
+type = "u32"
+source = "spec"
+anchor = "u32 `0`, the version again, twelve zero bytes, four f64"
+
+[[record.field]]
+name = "middle_zeros"
+offset = 54
+type = "bytes[12]"
+source = "spec"
+anchor = "u32 `0`, the version again, twelve zero bytes, four f64"
+
+[[record.field]]
+name = "box"
+offset = 66
+type = "f64[4]"
+source = "spec"
+anchor = "u32 `0`, the version again, twelve zero bytes, four f64"
+
+[[record.field]]
+name = "fourth_zero"
+offset = 98
+type = "u32"
+source = "spec"
+anchor = "u32 `0`, two little-endian u32 identifiers, u32 `1` and u32 `0`"
+value = 0
+
+[[record.field]]
+name = "first_identifier"
+offset = 102
+type = "u32"
+source = "spec"
+anchor = "u32 `0`, two little-endian u32 identifiers, u32 `1` and u32 `0`"
+
+[[record.field]]
+name = "second_identifier"
+offset = 106
+type = "u32"
+source = "spec"
+anchor = "u32 `0`, two little-endian u32 identifiers, u32 `1` and u32 `0`"
+
+[[record.field]]
+name = "one"
+offset = 110
+type = "u32"
+source = "spec"
+anchor = "u32 `0`, two little-endian u32 identifiers, u32 `1` and u32 `0`"
+value = 1
+
+[[record.field]]
+name = "last_zero"
+offset = 114
+type = "u32"
+source = "spec"
+anchor = "u32 `0`, two little-endian u32 identifiers, u32 `1` and u32 `0`"
+value = 0
+
+[[record]]
 name = "circular_identity_short_tail"
 parsed_by = "crates/cadmpeg-codec-sldprt/src/carchive/rules/idrep.rs"
 kind = "byte"

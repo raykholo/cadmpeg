@@ -6324,6 +6324,55 @@ Parsed by:
 | 20 | 4 | `flag` | `u32` | little | spec | 20 zero bytes, a little-endian u32 flag `1`, and eight zero bytes · value `1` |
 | 24 | 8 | `trailing_zeros` | `bytes[8]` | little | spec | 20 zero bytes, a little-endian u32 flag `1`, and eight zero bytes |
 
+## `ordered_face_component`
+
+Spec §Extrusion feature objects · layout: byte offsets · size: 82 B
+
+The component of a face in a `moOrderedFaceArray_c`, after its `moCompFace_c` class.
+
+Parsed by:
+- `crates/cadmpeg-codec-sldprt/src/resolved_features/face_arrays.rs`
+
+| Offset | Size | Field | Type | Endian | Src | Meaning |
+| -----: | ---: | ----- | ---- | ------ | --- | ------- |
+| 0 | 2 | `class` | `u16` | little | spec | a u16 class token |
+| 9 | 4 | `owner` | `u32` | little | spec | two equal little-endian u32 owner identifiers at +9 and +13 |
+| 13 | 4 | `owner_copy` | `u32` | little | spec | two equal little-endian u32 owner identifiers at +9 and +13 |
+| 17 | 28 | `zeros` | `bytes[28]` | little | spec | 28 zero bytes, sixteen `ff` bytes and 21 zero bytes |
+| 45 | 16 | `unset` | `bytes[16]` | little | spec | 28 zero bytes, sixteen `ff` bytes and 21 zero bytes |
+| 61 | 21 | `trailing_zeros` | `bytes[21]` | little | spec | 28 zero bytes, sixteen `ff` bytes and 21 zero bytes |
+
+Unstated regions:
+
+- `2..9` (7 B): Seven bytes whose meaning the spec does not state.
+
+## `ordered_face_tail`
+
+Spec §Extrusion feature objects · layout: byte offsets · size: 118 B
+
+The end of an entry of a `moOrderedFaceArray_c`, after the version of its identity vector.
+
+Parsed by:
+- `crates/cadmpeg-codec-sldprt/src/resolved_features/face_arrays.rs`
+
+| Offset | Size | Field | Type | Endian | Src | Meaning |
+| -----: | ---: | ----- | ---- | ------ | --- | ------- |
+| 0 | 18 | `leading_zeros` | `bytes[18]` | little | spec | 18 zero bytes, a little-endian u32 identifier |
+| 18 | 4 | `identifier` | `u32` | little | spec | 18 zero bytes, a little-endian u32 identifier |
+| 22 | 4 | `first_zero` | `u32` | little | spec | u32 `0`, i32 `-1`, u32 `0`, three i32 `-12345` · value `0` |
+| 26 | 4 | `unset` | `u32` | little | spec | u32 `0`, i32 `-1`, u32 `0`, three i32 `-12345` · value `4294967295` |
+| 30 | 4 | `second_zero` | `u32` | little | spec | u32 `0`, i32 `-1`, u32 `0`, three i32 `-12345` · value `0` |
+| 34 | 12 | `run` | `bytes[12]` | little | spec | u32 `0`, i32 `-1`, u32 `0`, three i32 `-12345` |
+| 46 | 4 | `third_zero` | `u32` | little | spec | u32 `0`, the version again, twelve zero bytes, four f64 · value `0` |
+| 50 | 4 | `version` | `u32` | little | spec | u32 `0`, the version again, twelve zero bytes, four f64 |
+| 54 | 12 | `middle_zeros` | `bytes[12]` | little | spec | u32 `0`, the version again, twelve zero bytes, four f64 |
+| 66 | 32 | `box` | `f64[4]` | little | spec | u32 `0`, the version again, twelve zero bytes, four f64 |
+| 98 | 4 | `fourth_zero` | `u32` | little | spec | u32 `0`, two little-endian u32 identifiers, u32 `1` and u32 `0` · value `0` |
+| 102 | 4 | `first_identifier` | `u32` | little | spec | u32 `0`, two little-endian u32 identifiers, u32 `1` and u32 `0` |
+| 106 | 4 | `second_identifier` | `u32` | little | spec | u32 `0`, two little-endian u32 identifiers, u32 `1` and u32 `0` |
+| 110 | 4 | `one` | `u32` | little | spec | u32 `0`, two little-endian u32 identifiers, u32 `1` and u32 `0` · value `1` |
+| 114 | 4 | `last_zero` | `u32` | little | spec | u32 `0`, two little-endian u32 identifiers, u32 `1` and u32 `0` · value `0` |
+
 ## `circular_identity_short_tail`
 
 Spec §2.3 · layout: byte offsets · size: 6 B

@@ -652,6 +652,8 @@ mod idless_history_binding_tests {
     use crate::records::FeatureSource;
     use crate::records::ObjectId;
     use crate::records::{Feature, FeatureContent, FeatureHistory, FeatureInputName};
+    use crate::test_support::face_arrays::{start, write, Array};
+    use crate::test_support::hops::EdgeLane;
     use cadmpeg_core::decode::u64_from_index;
     use std::collections::{BTreeMap, HashMap, HashSet};
 
@@ -867,6 +869,66 @@ mod idless_history_binding_tests {
         let histories = [history];
         let profiles = adjacent_extrusion_profiles(&histories, &[lane]);
         assert_eq!(profiles.get("extrusion-native"), Some(&"profile-native"));
+    }
+
+    /// The profile that [`adjacent_extrusion_profiles`] gives a surface
+    /// extrusion after a sketch, whose object holds `object`.
+    fn surface_extrusion_profile(object: &EdgeLane) -> Option<String> {
+        surface_extrusion_profile_across("moAttribute_c", object)
+    }
+
+    /// [`surface_extrusion_profile`] with an object of the class `between`
+    /// after the sketch.
+    fn surface_extrusion_profile_across(between: &str, object: &EdgeLane) -> Option<String> {
+        let (mut history, mut lane) = extrusion_profile_pair(false, 200);
+        history.features[1].input_class = Some(between.into());
+        history.features[2].input_class = Some("moExtruRefSurface_c".into());
+        let mut payload = vec![0; 200];
+        payload.extend_from_slice(&object.lane().native_payload);
+        lane.native_payload = payload.into();
+        let histories = [history];
+        let profiles = adjacent_extrusion_profiles(&histories, &[lane]);
+        profiles
+            .get("extrusion-native")
+            .map(|profile| (*profile).to_owned())
+    }
+
+    #[test]
+    fn a_surface_extrusion_with_a_null_profile_pointer_takes_the_sketch_before_it() {
+        let mut object = EdgeLane::new();
+        start(&mut object);
+        object.append_bytes(&[0; 12]);
+        assert_eq!(
+            surface_extrusion_profile(&object).as_deref(),
+            Some("profile-native")
+        );
+    }
+
+    #[test]
+    fn only_a_feature_folder_can_stand_between_a_surface_extrusion_and_its_sketch() {
+        let mut object = EdgeLane::new();
+        start(&mut object);
+        object.append_bytes(&[0; 12]);
+        let profile = |between| surface_extrusion_profile_across(between, &object);
+        assert_eq!(profile("moFtrFolder_c").as_deref(), Some("profile-native"));
+        for between in ["moRefPlane_c", "moICE_c", "moCombineBodies_c"] {
+            assert_eq!(profile(between), None, "{between}");
+        }
+    }
+
+    #[test]
+    fn a_surface_extrusion_that_stores_its_profile_does_not_take_the_sketch_before_it() {
+        let mut object = EdgeLane::new();
+        start(&mut object);
+        write(&mut object, Array::default());
+        assert_eq!(surface_extrusion_profile(&object), None);
+    }
+
+    #[test]
+    fn a_surface_extrusion_with_no_start_object_does_not_take_the_sketch_before_it() {
+        let mut object = EdgeLane::new();
+        object.append_bytes(&[0; 40]);
+        assert_eq!(surface_extrusion_profile(&object), None);
     }
 
     #[test]

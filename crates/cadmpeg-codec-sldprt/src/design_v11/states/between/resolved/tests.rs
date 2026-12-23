@@ -1374,3 +1374,83 @@ fn arc_bounded_fillet_and_chamfer_picks_bind_side_generator_and_witness() {
         )));
     }
 }
+
+fn face_extrude() -> FeatureOperation {
+    operation(
+        "extrude",
+        json!({
+            "profile": picks(&[4]),
+            "origin": {"kind": "faces", "value": {"faces": picks(&[4])}},
+            "output": {}
+        }),
+    )
+}
+
+#[test]
+fn extrude_profile_and_start_resolve_in_one_input_face() {
+    let state = cube(&[("top", 4)]);
+    let operation = face_extrude();
+    let (resolved, _) = super::resolve_operation(&operation, &state, &identities(&state))
+        .unwrap()
+        .resolved
+        .unwrap();
+    let value = json::to_value(&resolved).unwrap();
+    for selection in [
+        &value["value"]["profile"],
+        &value["value"]["origin"]["value"]["faces"],
+    ] {
+        assert_eq!(
+            selection["picks"]["value"][0]["resolved"],
+            json!([{"kind": "face", "value": "synthetic:cube:face#top"}])
+        );
+        assert_eq!(
+            selection["picks"]["value"][0]["native"],
+            picks(&[4])["picks"]["value"][0]["native"]
+        );
+    }
+}
+
+#[test]
+fn extrude_profile_and_start_refuse_two_input_faces() {
+    let state = cube(&[("top", 4), ("bottom", 4)]);
+    let resolution =
+        super::resolve_operation(&face_extrude(), &state, &identities(&state)).unwrap();
+    assert!(resolution.resolved.is_none());
+}
+
+#[test]
+fn extrude_profile_and_start_refuse_a_missing_input_face() {
+    let state = cube(&[("top", 3)]);
+    let resolution =
+        super::resolve_operation(&face_extrude(), &state, &identities(&state)).unwrap();
+    assert!(resolution.resolved.is_none());
+}
+
+#[test]
+fn sketch_extrude_profile_and_offset_start_do_not_change() {
+    let state = cube(&FACES);
+    let operation = operation(
+        "extrude",
+        json!({
+            "profile": {"at": {"kind": "input"}, "picks": {"kind": "named", "value": [{
+                "target": {"kind": "sketch", "value": "sldprt:model:sketch#profile"}
+            }]}},
+            "origin": {"kind": "offset", "value": {"kind": "literal", "value": 2.0}},
+            "output": {}
+        }),
+    );
+    let resolution = super::resolve_operation(&operation, &state, &identities(&state)).unwrap();
+    assert!(resolution.resolved.is_none());
+}
+
+#[test]
+fn resolved_extrude_profile_and_start_keep_their_targets() {
+    let state = cube(&[("top", 4)]);
+    let mut value = json::to_value(face_extrude()).unwrap();
+    let held = json!([{"kind": "face", "value": "synthetic:cube:face#bottom"}]);
+    value["value"]["profile"]["picks"]["value"][0]["resolved"] = held.clone();
+    value["value"]["origin"]["value"]["faces"]["picks"]["value"][0]["resolved"] = held;
+    let operation = json::from_value(value).unwrap();
+    let resolution = super::resolve_operation(&operation, &state, &identities(&state)).unwrap();
+    assert!(resolution.resolved.is_none());
+}

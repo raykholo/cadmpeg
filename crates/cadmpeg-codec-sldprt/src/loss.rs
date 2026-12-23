@@ -929,6 +929,8 @@ pub(crate) enum SldprtLossCode {
     /// Extrude end limits that no end condition, depth or compact end spec
     /// states.
     DesignExtrudeTerminationUnread,
+    /// Extrude starts whose stored target or offset is not resolved.
+    DesignExtrudeStartUnread,
     /// Operands that a feature's record states and the operation leaves
     /// unstated.
     DesignOperandUnread,
@@ -1506,6 +1508,7 @@ impl SldprtLossCode {
             Self::DesignExtrudeOffsetSenseUnread => "design.extrude-offset-sense-unread",
             Self::DesignExtrudeReversalTravelDiffers => "design.extrude-reversal-travel-differs",
             Self::DesignExtrudeTerminationUnread => "design.extrude-termination-unread",
+            Self::DesignExtrudeStartUnread => "design.extrude-start-unread",
             Self::DesignOperandUnread => "design.operand-unread",
             Self::DesignPatternSeedsUnread => "design.pattern-seeds-unread",
             Self::DesignPatternAxisUnread => "design.pattern-axis-unread",
@@ -1868,6 +1871,7 @@ impl SldprtLossCode {
             | Self::DesignExtrudeOffsetSenseUnread
             | Self::DesignExtrudeReversalTravelDiffers
             | Self::DesignExtrudeTerminationUnread
+            | Self::DesignExtrudeStartUnread
             | Self::DesignOperandUnread
             | Self::DesignPatternSeedsUnread
             | Self::DesignPatternAxisUnread
@@ -2084,6 +2088,7 @@ impl SldprtLossCode {
             | Self::DesignExtrudeOffsetSenseUnread
             | Self::DesignExtrudeReversalTravelDiffers
             | Self::DesignExtrudeTerminationUnread
+            | Self::DesignExtrudeStartUnread
             | Self::DesignOperandUnread
             | Self::DesignPatternSeedsUnread
             | Self::DesignPatternAxisUnread
@@ -2820,6 +2825,7 @@ mod tests {
                 "design.extrude-offset-sense-unread",
                 "design.extrude-reversal-travel-differs",
                 "design.extrude-termination-unread",
+                "design.extrude-start-unread",
                 "design.operand-unread",
                 "design.pattern-seeds-unread",
                 "design.pattern-axis-unread",

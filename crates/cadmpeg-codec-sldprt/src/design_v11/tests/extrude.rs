@@ -12,6 +12,7 @@ use cadmpeg_ir::design::dimension::Dimension;
 use cadmpeg_ir::design::feature::FeatureOperation;
 use cadmpeg_ir::design::ids::SketchEntityId;
 use cadmpeg_ir::design::ids::{ConfigurationId, ParameterId};
+use cadmpeg_ir::design::names::NativeNameValue;
 use cadmpeg_ir::design::ops::shared::{Limit, Span};
 use cadmpeg_ir::design::ops::swept::{Extrude, ExtrudeDirection, ExtrudeOrigin};
 use cadmpeg_ir::design::options::{BodyForm, BooleanOp, NativeOption, SymmetricMeasure};
@@ -40,6 +41,8 @@ use crate::resolved_features::terminations::StartOffset;
 use crate::resolved_features::terminations::{
     EndSpec, FaceCondition, FaceReference, SecondDirection, Termination,
 };
+use crate::test_support::face_arrays::{declare_hop_classes, start, write, Array};
+use crate::test_support::hops::EdgeLane;
 
 const EPS_VALUE: f64 = 1.0e-12;
 
@@ -1370,4 +1373,92 @@ fn a_picture_before_a_base_extrude_does_not_supply_a_boolean_target() {
         extrude.output.boolean,
         Some(cadmpeg_ir::design::options::Boolean::NewBody)
     );
+}
+
+/// `Boss` after the loft of source `8`, with no sketch before it, whose
+/// object stores the profile `array`, and its notes.
+fn boss_of_face(array: Array) -> (Extrude, Vec<LossNote>) {
+    let keywords = br#"<Keywords Name="Block"><Feature Name="Loft" Type="BlendRefSurface" id="8"/><Extrusion Name="Boss" Type="BossExtrude" id="7"><Dimension Name="D1">5</Dimension></Extrusion></Keywords>"#;
+    let ir = part_with_history(
+        keywords,
+        &[
+            ("moBlendRefSurface_c", "Loft", 8),
+            ("moExtrusion_c", "Boss", 7),
+        ],
+    );
+    let mut native = crate::test_support::native::load_under(
+        ir.native.namespace("sldprt").unwrap(),
+        cadmpeg_core::decode::ResourceLimits::default(),
+        ir.tolerances.linear,
+    )
+    .unwrap();
+    let mut stored = EdgeLane::new();
+    declare_hop_classes(&mut stored);
+    start(&mut stored);
+    write(&mut stored, array);
+    let stored = stored.lane();
+    let lane = native
+        .feature_input_lanes
+        .iter_mut()
+        .find(|lane| lane.names.iter().any(|name| name.value == "Boss"))
+        .unwrap();
+    let base = lane.native_payload.len();
+    let mut payload = lane.native_payload.to_vec();
+    payload.extend_from_slice(&stored.native_payload);
+    lane.native_payload = payload.into();
+    lane.classes
+        .extend(stored.classes.into_iter().map(|mut class| {
+            class.offset += u64::try_from(base).unwrap();
+            class
+        }));
+    let objects = objects(&native.feature_histories, &native.feature_input_lanes);
+    let (timeline, _, typed) =
+        typed_timeline_with_read(&ir, &native, None, objects, &DesignRead::default());
+    let feature = timeline_feature(&timeline, "Boss");
+    let FeatureOperation::Extrude(extrude) = &feature.definition.operation else {
+        panic!("expected typed extrude");
+    };
+    (extrude.as_ref().clone(), typed.operations)
+}
+
+#[test]
+fn a_stored_profile_face_is_the_pick_of_its_identity_list() {
+    let (extrude, notes) = boss_of_face(Array::default());
+    let Picks::Named(picks) = &extrude.profile.picks else {
+        panic!("expected a named profile");
+    };
+    let [pick] = picks.as_slice() else {
+        panic!("expected one profile face");
+    };
+    assert!(matches!(pick.target, PickTarget::Entity(_)));
+    assert_eq!(
+        pick.native.as_ref().map(|native| &native.value),
+        Some(&NativeNameValue::Integers(vec![74, 8, 100, 0, 4]))
+    );
+    assert!(noted(&notes, SldprtLossCode::DesignExtrudeProfileUnresolved).is_none());
+}
+
+#[test]
+fn two_stored_profile_faces_stay_unread_with_their_class_and_count() {
+    let (extrude, notes) = boss_of_face(Array {
+        count: 2,
+        ..Array::default()
+    });
+    assert!(matches!(extrude.profile.picks, Picks::Unread));
+    assert!(notes.iter().any(|note| {
+        note.code == SldprtLossCode::DesignExtrudeProfileUnresolved.kind()
+            && note
+                .message
+                .contains("moOrderedFaceArray_c of 2 entries at ")
+    }));
+}
+
+#[test]
+fn a_stored_profile_face_of_an_unknown_producer_stays_unread() {
+    let (extrude, notes) = boss_of_face(Array {
+        producer: 77,
+        ..Array::default()
+    });
+    assert!(matches!(extrude.profile.picks, Picks::Unread));
+    assert!(noted(&notes, SldprtLossCode::DesignExtrudeProfileUnresolved).is_some());
 }
