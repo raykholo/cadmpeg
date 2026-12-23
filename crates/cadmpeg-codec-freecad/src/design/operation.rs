@@ -24,6 +24,7 @@ use super::pipe::{ReadOrientation, ReadPipe};
 use super::primitive::{ReadPlane, ReadPrimitive};
 use super::revolve::ReadRevolve;
 use super::shape_copy::{ReadMirror, ReadOffset, ReadScale};
+use super::sheet_metal::{ReadBaseWall, ReadFold};
 use super::surface::{ReadFace, ReadRuled};
 
 /// The operation of one design object, with its operands in their roles.
@@ -69,14 +70,18 @@ pub(crate) enum ReadOperation {
     Projection(ReadProjection),
     /// A sheet-metal wall.
     BendWall(ReadBendWall),
+    BaseWall(ReadBaseWall),
+    Fold(ReadFold),
 }
 
 impl ReadOperation {
-    /// The scalar properties of an object whose operation is not read.
+    /// The scalar properties of an object whose operation is not read or stays native.
     pub(super) fn native_parameters(&self) -> Option<&BTreeMap<NonBlankString, String>> {
         match self {
             Self::Native(parameters) => Some(parameters),
             Self::BendWall(read) if read.wall.is_err() => Some(&read.parameters),
+            Self::BaseWall(read) => Some(&read.native),
+            Self::Fold(read) => Some(&read.native),
             _ => None,
         }
     }
