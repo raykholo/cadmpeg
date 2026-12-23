@@ -498,6 +498,7 @@ fn project_feature(
             FeatureOperation::Patch(value) => Some(&mut value.source_settings),
             FeatureOperation::SheetMetal(value) => Some(&mut value.source_settings),
             FeatureOperation::Curve(value) => Some(&mut value.source_settings),
+            FeatureOperation::Pattern(value) => Some(&mut value.source_settings),
             FeatureOperation::Native {
                 source_settings, ..
             }

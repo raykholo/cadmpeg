@@ -24,6 +24,7 @@ use super::sketches::Owners;
 mod curves;
 mod datums;
 mod dressup;
+mod mirrors;
 pub(super) mod selections;
 mod surfacing;
 mod swept;
@@ -154,6 +155,11 @@ pub(super) fn operation(
         Operation::BoundaryBlend => unresolved(OperationFamily::Loft, options),
         Operation::Intersect => curves::intersection(options),
         Operation::Mirror => unresolved(OperationFamily::Pattern, options),
+        Operation::MirrorCopy {
+            source,
+            plane_feature,
+            plane,
+        } => mirrors::copy(source, plane_feature, plane, options),
         Operation::TreeNode(node) => native(
             match node {
                 TreeNode::Annotations => "annotations",
