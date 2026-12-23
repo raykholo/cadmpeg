@@ -344,7 +344,7 @@ fn spline_surface(bytes: &[u8], at: usize) -> Option<NurbsSurface> {
 fn face_witness_at(bytes: &[u8], at: usize) -> Option<Witness> {
     let kind = *bytes.get(at)?;
     if kind == spline_face::KIND_VALUE {
-        geometry_class(bytes, at, [0xa0, 0x09, 0x1d, 0x96, 0x16, 0x3a])?;
+        geometry_class(bytes, at, OTHER_FACE_CLASS)?;
         return Some(Witness {
             surface: Some(InlineSurface::Nurbs(spline_surface(bytes, at)?)),
             ..empty_witness()
@@ -387,12 +387,10 @@ fn face_witness_at(bytes: &[u8], at: usize) -> Option<Witness> {
 }
 
 /// The faces a proxy selects, one pick for each geometry record, and whether
-/// each of them states its carrier. Two faces can share one carrier, so each
-/// pick is named by its object and its index in the proxy. A record of another
-/// geometry class leaves the selection unread.
-/// The faces a proxy selects, and whether the proxy states each of them. A
-/// selection is unread when no record reads. When only some read, each other
-/// record is a pick named by its object and its index in the proxy.
+/// each of them states its carrier and their number is the stored one. Two
+/// faces can share one carrier, so each pick is named by its object and its
+/// index in the proxy. A record of another geometry class leaves the selection
+/// unread.
 pub(crate) fn face_selection<O: MemberOrder>(proxy: &Object<'_>) -> (Selection<O>, bool) {
     let mut picks = Vec::new();
     let mut complete = stated_records(proxy.bytes) == Some(geometry_records(proxy.bytes).count());
@@ -474,19 +472,10 @@ pub(crate) const UNREAD_EDGE_RECORD: &str = "a record of the edge object does no
 /// The distinct edges of the records that read, and one named pick for each
 /// other record.
 fn edge_picks(proxy: &Object<'_>) -> (Vec<Picked>, Vec<Picked>) {
-    record_picks(proxy, edge_witness)
-}
-
-/// The distinct picks of the records that `witness` reads, and one named pick
-/// for each other record.
-fn record_picks(
-    proxy: &Object<'_>,
-    witness: impl Fn(&[u8], usize) -> Option<Witness>,
-) -> (Vec<Picked>, Vec<Picked>) {
     let mut picks: Vec<Picked> = Vec::new();
     let mut unread: Vec<Picked> = Vec::new();
     for (index, at) in (0_i64..).zip(geometry_records(proxy.bytes)) {
-        match witness(proxy.bytes, at) {
+        match edge_witness(proxy.bytes, at) {
             Some(witness) => {
                 let pick = native_pick(None, Some(witness));
                 if !picks.contains(&pick) {

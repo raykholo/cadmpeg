@@ -821,7 +821,7 @@ kind = "byte"
 parsed_by = "crates/cadmpeg-codec-solidedge/src/sketches.rs"
 section = "5.2"
 anchor = "A member of class `Elliptical Arc Object` is an arc of an ellipse"
-size = 67
+size = 71
 
 [[record.gap]]
 offset = 0
@@ -883,6 +883,11 @@ offset = 59
 type = "f64"
 source = "spec"
 anchor = "| 59 | `f64` end angle |"
+
+[[record.gap]]
+offset = 67
+size = 4
+note = "§5.2 states no field after the end angle."
 
 [[record]]
 name = "double_value"

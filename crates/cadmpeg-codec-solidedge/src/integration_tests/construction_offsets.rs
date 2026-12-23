@@ -27,7 +27,8 @@ fn decoded(function: &str, state: u32, slots: usize) -> cadmpeg_ir::codec::Decod
     dimension[174..182].copy_from_slice(&0.025_f64.to_le_bytes());
     // One cylindrical face of radius 5 mm about the z axis (§7.6).
     let proxy =
-        test_support::topology_proxy(10, 1, 1, &test_support::face_record(23, [0.0; 3], 0.005));
+        test_support::topology_proxy(10, 1, 1, &test_support::face_record(23, [0.0; 3], 0.005))
+            .split_off(8);
     let mut objects = Vec::new();
     for id in 1..=3 {
         objects.push(Object {
@@ -176,7 +177,7 @@ fn offset_of_faces(proxy: Vec<u8>) -> cadmpeg_ir::codec::DecodeResult {
         (3, 0, vec![0; 8]),
         (10, 1, offset),
         (11, 2, part_body("JMProtrusionFunction")),
-        (12, 3, proxy),
+        (12, 3, proxy[8..].to_vec()),
         (13, 4, dimension),
         (5000, 5, navigator_body([1, 2, 3], &[11, 10])),
     ]
