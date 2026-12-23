@@ -281,6 +281,7 @@ fn an_edge_treatment_counts_the_operands_its_rows_do_not_give() {
             edges: Operand::Unread,
             distance: None,
             distance_from_dimension: false,
+            pair: None,
         })),
         set(&[
             "chamfer",

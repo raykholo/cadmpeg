@@ -4861,10 +4861,14 @@ exactly two neighbors are tangent to it along every edge they share with it. For
 a chamfer the blend face is a plane, and exactly one pair of neighbors meets in a
 line that every edge either neighbor shares with the blend face runs parallel to,
 each neighbor's edges at one distance from that line; a stated chamfer distance
-equals both distances. A chamfer that states no distance takes its setbacks from
-those two distances: one distance where they are equal, otherwise two, the
-smaller first, with no reference face. The order of two unequal distances across
-the two faces is not known. Every face that `geoms_affected` lists for the blend
+equals both distances. A chamfer whose dimension rows state a pair of values
+takes that pair as its size where, on every edge, one of the two faces shows it:
+the first value is the distance on that face, and the second is the distance on
+the other face or the angle from that face to the blend face. Any other chamfer
+that states no distance takes its setbacks from those two distances: one distance
+where they are equal, otherwise two, the smaller first. The loss note names the
+face of the first value where only one face shows it. The size states no
+reference face. Every face that `geoms_affected` lists for the blend
 is a neighbor of a blend face. Each support face is listed in
 `geoms_affected`, is made by an extrude before the blend, shares no edge with the
 other in the finished body, and is listed as affected by no feature that follows
@@ -4927,9 +4931,13 @@ constant-radius rule applies to the set of these elements.
 `value`. Whether that distance is the setback depends on the chamfer's
 dimension scheme, which the decoder does not read (DE-40). The decoder reads
 the single distance as the setback on both faces and charges
-`feature.chamfer-distance-assumed`. A chamfer with another `dim_type` among its
-elements, with more than one element, or with a non-positive or unreadable
-`value` states no distance the decoder reads. The distance `value` is in the
+`feature.chamfer-distance-assumed`. A chamfer whose elements are exactly two
+states a pair of values in slot order: two elements with `dim_type` 9 are two
+distances, and an element with `dim_type` 9 before one with `dim_type` 21 is a
+distance and an angle in degrees. Both values are positive. No element names the
+face of a value; the finished body gives it, as above, and a pair that no face
+shows is not stated. A chamfer with other elements, or with a non-positive or
+unreadable `value`, states no size the decoder reads. The distance `value` is in the
 model length unit, like the round radius, and scales to millimetres with the
 rest of the feature's lengths. The generated cone measurement of an
 equal-distance chamfer takes precedence over this dimension; the decoder does
@@ -7893,7 +7901,8 @@ reports each dimension relation that is not stated.
 names the feature and its `dim_type` the value. A round radius is the only
 `dim_type` `3` element of the feature. A chamfer distance with `dim_type` `9`
 and a shell thickness with `dim_type` `209` are the only element of the
-feature. A revolve angle is the only `dim_type` `21` element of the feature,
+feature. The two values of a chamfer pair are its two elements in slot order. A
+revolve angle is the only `dim_type` `21` element of the feature,
 where its rows select `FROM_NONE | TO_ANGLE`. The value and the parameter
 must agree. No other feature value binds a parameter (DE-60).
 
