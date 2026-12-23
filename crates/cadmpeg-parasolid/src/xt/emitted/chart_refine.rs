@@ -31,7 +31,7 @@ use crate::xt::emitted::evaluate;
 use std::cell::RefCell;
 
 use cadmpeg_core::CodecError;
-use cadmpeg_ir::geometry::nurbs::{NurbsCurve, NurbsPoles3};
+use cadmpeg_ir::geometry::nurbs::{NurbsCurve, NurbsPoles3, SurfaceParameterAxis};
 use cadmpeg_ir::geometry::{
     CurveGeometry, SolvedCurveGeometry, SolvedSurfaceGeometry, SurfaceGeometry,
 };
@@ -137,7 +137,8 @@ pub(crate) fn refine_with_feet(
         span_hints: RefCell::new([None, None]),
         refusal: RefCell::new(None),
     };
-    let refined = refine_with(&refiner, chart, first_feet);
+    let refined =
+        refine_with(&refiner, chart, first_feet).or_else(|| refine_on_boundary(&refiner, chart));
     finish(refiner, refined)
 }
 
@@ -418,6 +419,251 @@ fn refine_with(
         curve,
         chord_error_mm,
     })
+}
+
+/// A domain boundary of a B-spline support, as a curve.
+struct BoundaryLine {
+    curve: NurbsCurve,
+    geometry: CurveGeometry,
+}
+
+/// The chart refined along a domain boundary of a B-spline support. A blend
+/// meets the face it blends into along such a boundary with parallel normals,
+/// where the steps of [`project`] find no curve. A boundary serves only when
+/// every stored point lies on it, in order, and every node and checked point
+/// of the refined curve lies on it and on both supports, each within
+/// [`REFINED_CHORD_TOLERANCE_MM`].
+fn refine_on_boundary(refiner: &Refiner<'_, '_>, chart: &CurveGeometry) -> Option<RefinedChart> {
+    let CurveGeometry::Solved(SolvedCurveGeometry::Nurbs(nurbs)) = chart else {
+        return None;
+    };
+    if nurbs.degree() != 1 || nurbs.periodic() {
+        return None;
+    }
+    let NurbsPoles3::Polynomial { points } = nurbs.pole_rows() else {
+        return None;
+    };
+    let knots = nurbs.knots().as_slice();
+    if knots.len() != points.len() + 2 || points.len() < 2 {
+        return None;
+    }
+    let parameters = knots.get(1..=points.len())?;
+    refiner.supports.into_iter().find_map(|support| {
+        let Support::Analytic(SurfaceGeometry::Solved(SolvedSurfaceGeometry::Nurbs(surface))) =
+            support
+        else {
+            return None;
+        };
+        let axes = [
+            (
+                SurfaceParameterAxis::U,
+                surface.u_periodic(),
+                surface.u_knots(),
+                surface.u_degree(),
+                surface.u_count(),
+            ),
+            (
+                SurfaceParameterAxis::V,
+                surface.v_periodic(),
+                surface.v_knots(),
+                surface.v_degree(),
+                surface.v_count(),
+            ),
+        ];
+        axes.into_iter()
+            .filter(|&(_, periodic, ..)| !periodic)
+            .find_map(|(axis, _, fixed, degree, count)| {
+                let fixed = fixed.as_slice();
+                let ends = [
+                    *fixed.get(usize::try_from(degree).ok()?)?,
+                    *fixed.get(count)?,
+                ];
+                ends.into_iter().find_map(|at| {
+                    let curve = match cadmpeg_ir::eval::nurbs_surface_isocurve(
+                        refiner.ctx,
+                        surface,
+                        axis,
+                        at,
+                    ) {
+                        Ok(curve) => curve?,
+                        Err(limit) => {
+                            refiner
+                                .refusal
+                                .borrow_mut()
+                                .get_or_insert_with(|| limit.into());
+                            return None;
+                        }
+                    };
+                    let geometry = CurveGeometry::Solved(SolvedCurveGeometry::Nurbs(curve.clone()));
+                    refine_on_line(
+                        refiner,
+                        &BoundaryLine { curve, geometry },
+                        parameters,
+                        points.iter().map(|point| point.get()),
+                    )
+                })
+            })
+    })
+}
+
+/// The chart through `points` at `parameters` refined along `line`.
+fn refine_on_line(
+    refiner: &Refiner<'_, '_>,
+    line: &BoundaryLine,
+    parameters: &[f64],
+    points: impl Iterator<Item = Point3>,
+) -> Option<RefinedChart> {
+    let [low, high] = cadmpeg_ir::eval::nurbs_curve_parameter_domain(&line.curve)?.endpoints();
+    let mut places = Vec::with_capacity(parameters.len());
+    let mut seed = low.midpoint(high);
+    for point in points {
+        seed = place_on_line(refiner, line, point, seed)?;
+        places.push(seed);
+    }
+    // The stored points run one way along the line.
+    let forward = places.last()? > places.first()?;
+    if places
+        .windows(2)
+        .any(|pair| pair[0] == pair[1] || (pair[1] > pair[0]) != forward)
+    {
+        return None;
+    }
+    let mut nodes = Vec::with_capacity(places.len());
+    for (&parameter, &at) in parameters.iter().zip(&places) {
+        nodes.push((line_node(refiner, line, parameter, at, forward)?, at));
+    }
+    let mut refined = vec![nodes.first()?.0];
+    let mut chord_error_mm: f64 = 0.0;
+    for pair in nodes.windows(2) {
+        split_on_line(
+            refiner,
+            line,
+            [pair[0], pair[1]],
+            0,
+            &mut refined,
+            &mut chord_error_mm,
+        )?;
+        if refined.len() > MAX_REFINED_PIECES {
+            return None;
+        }
+    }
+    Some(RefinedChart {
+        curve: hermite_curve(&refined)?,
+        chord_error_mm,
+    })
+}
+
+/// A parameter of `line` whose point lies within
+/// [`REFINED_CHORD_TOLERANCE_MM`] of `point`.
+fn place_on_line(
+    refiner: &Refiner<'_, '_>,
+    line: &BoundaryLine,
+    point: Point3,
+    seed: f64,
+) -> Option<f64> {
+    match cadmpeg_ir::eval::nurbs_curve_parameter_near_point(
+        refiner.ctx,
+        &line.curve,
+        point,
+        REFINED_CHORD_TOLERANCE_MM,
+        seed,
+    ) {
+        Ok(found) => found.map(cadmpeg_ir::scalar::FiniteReal::get),
+        Err(error) => {
+            refiner.refusal.borrow_mut().get_or_insert(error);
+            None
+        }
+    }
+}
+
+/// The node at `at` of `line`, or `None` when that point of the line lies off a
+/// support.
+fn line_node(
+    refiner: &Refiner<'_, '_>,
+    line: &BoundaryLine,
+    parameter: f64,
+    at: f64,
+    forward: bool,
+) -> Option<Node> {
+    let refuse = |error| {
+        refiner.refusal.borrow_mut().get_or_insert(error);
+    };
+    let point = evaluate::curve_point(refiner.ctx, &line.geometry, at)
+        .map_err(refuse)
+        .ok()??
+        .get();
+    seed_on_supports(refiner, point);
+    if !point_within_supports(refiner, point, REFINED_CHORD_TOLERANCE_MM)? {
+        return None;
+    }
+    let along = evaluate::curve_tangent(refiner.ctx, &line.geometry, at)
+        .map_err(refuse)
+        .ok()??
+        .get();
+    let length = along.norm();
+    if !(length > 0.0 && length.is_finite()) {
+        return None;
+    }
+    let scale = if forward { length } else { -length };
+    Some(Node {
+        parameter,
+        point,
+        tangent: Vector3::new(along.x / scale, along.y / scale, along.z / scale),
+    })
+}
+
+/// Append the nodes after the first of `span` up to and including its second,
+/// each with its parameter on `line`.
+fn split_on_line(
+    refiner: &Refiner<'_, '_>,
+    line: &BoundaryLine,
+    span: [(Node, f64); 2],
+    depth: usize,
+    out: &mut Vec<Node>,
+    chord_error_mm: &mut f64,
+) -> Option<()> {
+    let [(start, from), (end, to)] = span;
+    let control = piece(start, end)?;
+    let mut departure: f64 = 0.0;
+    let within = CHECK_FRACTIONS.into_iter().all(|fraction| {
+        let sample = bezier(&control, fraction);
+        let seed = from + (to - from) * fraction;
+        if place_on_line(refiner, line, sample, seed).is_none() {
+            return false;
+        }
+        seed_on_supports(refiner, sample);
+        on_supports(refiner, sample).is_some_and(|off| {
+            departure = departure.max(off);
+            off <= REFINED_CHORD_TOLERANCE_MM
+        })
+    });
+    if within {
+        *chord_error_mm = chord_error_mm.max(departure);
+        out.push(end);
+        return Some(());
+    }
+    if depth >= MAX_SUBDIVISION_DEPTH || out.len() >= MAX_REFINED_PIECES {
+        return None;
+    }
+    let at = from.midpoint(to);
+    let parameter = start.parameter.midpoint(end.parameter);
+    let middle = (line_node(refiner, line, parameter, at, to > from)?, at);
+    split_on_line(
+        refiner,
+        line,
+        [(start, from), middle],
+        depth + 1,
+        out,
+        chord_error_mm,
+    )?;
+    split_on_line(
+        refiner,
+        line,
+        [middle, (end, to)],
+        depth + 1,
+        out,
+        chord_error_mm,
+    )
 }
 
 /// The Bézier control points of the cubic Hermite piece between two nodes.

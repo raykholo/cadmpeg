@@ -638,3 +638,208 @@ fn a_ruling_far_along_a_wound_support_is_already_on_both() {
     .unwrap();
     assert!(on_supports);
 }
+
+/// A quarter ring fillet of radius 2 on a floor, about the z axis: `u` runs
+/// round its section and `v` a quarter turn. A section that starts at the
+/// bottom touches the floor along the boundary `u = 0`, on the circle of
+/// radius 10.
+mod fillet {
+    use super::{Point3, SolvedSurfaceGeometry, SurfaceGeometry, Vector3};
+    use crate::xt::emitted::chart_refine::Support;
+    use cadmpeg_core::decode::DecodeContext;
+    use cadmpeg_ir::geometry::analytic::PlaneSurface;
+    use cadmpeg_ir::geometry::nurbs::{
+        NurbsCurve, NurbsPoles3, NurbsSurface, NurbsSurfaceAxis, NurbsSurfaceLanes,
+    };
+    use cadmpeg_ir::geometry::{CurveGeometry, SolvedCurveGeometry};
+    use std::f64::consts::FRAC_1_SQRT_2;
+
+    pub(super) const RADIUS: f64 = 10.0;
+    pub(super) const ROUND: f64 = 2.0;
+
+    fn surface(section: [(f64, f64, f64); 3]) -> SurfaceGeometry {
+        let rows = section
+            .iter()
+            .map(|&(r, z, _)| {
+                vec![
+                    Point3::new(r, 0.0, z),
+                    Point3::new(r, r, z),
+                    Point3::new(0.0, r, z),
+                ]
+            })
+            .collect();
+        let weights = section
+            .iter()
+            .map(|&(_, _, w)| vec![w, w * FRAC_1_SQRT_2, w])
+            .collect();
+        let knots = vec![0.0, 0.0, 0.0, 1.0, 1.0, 1.0];
+        SurfaceGeometry::Solved(SolvedSurfaceGeometry::Nurbs(
+            NurbsSurface::from_lanes(
+                NurbsSurfaceAxis::new(2, knots.clone(), false),
+                NurbsSurfaceAxis::new(2, knots, false),
+                NurbsSurfaceLanes::new(rows, Some(weights)),
+                false,
+            )
+            .unwrap(),
+        ))
+    }
+
+    /// The fillet from the floor up to the wall.
+    pub(super) fn from_the_floor() -> SurfaceGeometry {
+        surface([
+            (RADIUS, 0.0, 1.0),
+            (RADIUS + ROUND, 0.0, FRAC_1_SQRT_2),
+            (RADIUS + ROUND, ROUND, 1.0),
+        ])
+    }
+
+    /// The same ring with its section turned by 45 degrees, so that it touches
+    /// the floor inside its domain.
+    pub(super) fn through_the_floor() -> SurfaceGeometry {
+        let side = ROUND * FRAC_1_SQRT_2;
+        surface([
+            (RADIUS - side, ROUND - side, 1.0),
+            (RADIUS, ROUND - ROUND / FRAC_1_SQRT_2, FRAC_1_SQRT_2),
+            (RADIUS + side, ROUND - side, 1.0),
+        ])
+    }
+
+    pub(super) fn plane(origin: Point3, normal: Vector3, along: Vector3) -> SurfaceGeometry {
+        SurfaceGeometry::Solved(SolvedSurfaceGeometry::Plane(
+            PlaneSurface::try_new(origin, normal, along).unwrap(),
+        ))
+    }
+
+    pub(super) fn floor(height: f64) -> SurfaceGeometry {
+        plane(
+            Point3::new(0.0, 0.0, height),
+            Vector3::new(0.0, 0.0, 1.0),
+            Vector3::new(1.0, 0.0, 0.0),
+        )
+    }
+
+    pub(super) fn on_circle(radius: f64, angle: f64, height: f64) -> Point3 {
+        Point3::new(radius * angle.cos(), radius * angle.sin(), height)
+    }
+
+    /// A polyline chart through the circle at `angles`, at arc lengths.
+    pub(super) fn chart(radius: f64, height: f64, angles: &[f64]) -> CurveGeometry {
+        let mut knots = vec![angles[0] * radius];
+        knots.extend(angles.iter().map(|angle| angle * radius));
+        knots.push(angles[angles.len() - 1] * radius);
+        let points = angles
+            .iter()
+            .map(|&angle| on_circle(radius, angle, height))
+            .collect();
+        CurveGeometry::Solved(SolvedCurveGeometry::Nurbs(
+            NurbsCurve::new(1, knots, NurbsPoles3::Polynomial { points }, false).unwrap(),
+        ))
+    }
+
+    pub(super) const ANGLES: [f64; 5] = [0.2, 0.5, 0.8, 1.1, 1.4];
+
+    /// Whether the boundary of a support refines `chart`.
+    pub(super) fn follows_a_boundary(
+        ctx: &DecodeContext<'_>,
+        chart: &CurveGeometry,
+        first: &SurfaceGeometry,
+        second: &SurfaceGeometry,
+    ) -> bool {
+        let supports = [Support::Analytic(first), Support::Analytic(second)];
+        let refiner = crate::xt::emitted::chart_refine::Refiner {
+            ctx,
+            supports,
+            hoisted_feet: crate::xt::emitted::chart_refine::hoist_feet(supports),
+            seeds: std::cell::RefCell::new([None, None]),
+            span_hints: std::cell::RefCell::new([None, None]),
+            refusal: std::cell::RefCell::new(None),
+        };
+        crate::xt::emitted::chart_refine::refine_on_boundary(&refiner, chart).is_some()
+    }
+}
+
+/// Refine `chart` and check that the result follows the circle of `radius` at
+/// `height` over the parameters of `angles`.
+fn refines_onto_circle(
+    chart: &CurveGeometry,
+    supports: [&SurfaceGeometry; 2],
+    radius: f64,
+    height: f64,
+) {
+    let arena = DecodeArena::new();
+    let policy = DecodePolicy::service();
+    let (ctx, _) = DecodeContext::from_root_bytes(&[], &arena, &policy).unwrap();
+    let refined = super::refine(
+        &ctx,
+        chart,
+        [
+            Support::Analytic(supports[0]),
+            Support::Analytic(supports[1]),
+        ],
+    )
+    .unwrap()
+    .unwrap();
+    assert!(refined.chord_error_mm <= super::REFINED_CHORD_TOLERANCE_MM);
+    let curve = CurveGeometry::Solved(SolvedCurveGeometry::Nurbs(refined.curve));
+    let [from, to] = [fillet::ANGLES[0], fillet::ANGLES[4]].map(|angle| angle * radius);
+    for sample in 0..=200 {
+        let at = from + (to - from) * f64::from(sample) / 200.0;
+        let point = evaluate::curve_point(&ctx, &curve, at)
+            .unwrap()
+            .unwrap()
+            .get();
+        assert!(
+            (point.x.hypot(point.y) - radius).abs() <= 3.0 * super::REFINED_CHORD_TOLERANCE_MM
+                && (point.z - height).abs() <= 3.0 * super::REFINED_CHORD_TOLERANCE_MM,
+            "{at}: {point:?}"
+        );
+    }
+}
+
+#[test]
+fn a_chart_where_a_fillet_touches_its_floor_follows_the_fillet_boundary() {
+    let chart = fillet::chart(fillet::RADIUS, 0.0, &fillet::ANGLES);
+    let (floor, round) = (fillet::floor(0.0), fillet::from_the_floor());
+    refines_onto_circle(&chart, [&floor, &round], fillet::RADIUS, 0.0);
+}
+
+#[test]
+fn a_tangent_contact_inside_a_support_follows_no_boundary() {
+    let chart = fillet::chart(fillet::RADIUS, 0.0, &fillet::ANGLES);
+    let (floor, round) = (fillet::floor(0.0), fillet::through_the_floor());
+    let arena = DecodeArena::new();
+    let policy = DecodePolicy::service();
+    let (ctx, _) = DecodeContext::from_root_bytes(&[], &arena, &policy).unwrap();
+    assert!(!fillet::follows_a_boundary(&ctx, &chart, &floor, &round));
+}
+
+#[test]
+fn a_boundary_that_leaves_the_other_support_is_not_followed() {
+    // Both stored points lie on the fillet boundary and on the wall through
+    // them; the boundary between them does not lie on the wall.
+    let ends = [0.3, 1.1];
+    let chart = fillet::chart(fillet::RADIUS, 0.0, &ends);
+    let [a, b] = ends.map(|angle| fillet::on_circle(fillet::RADIUS, angle, 0.0));
+    let along = Vector3::new(b.x - a.x, b.y - a.y, 0.0);
+    let length = along.x.hypot(along.y);
+    let along = Vector3::new(along.x / length, along.y / length, 0.0);
+    let wall = fillet::plane(a, Vector3::new(along.y, -along.x, 0.0), along);
+    let round = fillet::from_the_floor();
+    let arena = DecodeArena::new();
+    let policy = DecodePolicy::service();
+    let (ctx, _) = DecodeContext::from_root_bytes(&[], &arena, &policy).unwrap();
+    assert!(!fillet::follows_a_boundary(&ctx, &chart, &wall, &round));
+}
+
+#[test]
+fn a_chart_across_a_fillet_refines_as_before() {
+    let height = fillet::ROUND / 2.0;
+    let radius = fillet::RADIUS + fillet::ROUND * 3.0_f64.sqrt() / 2.0;
+    let chart = fillet::chart(radius, height, &fillet::ANGLES);
+    let (cut, round) = (fillet::floor(height), fillet::from_the_floor());
+    let arena = DecodeArena::new();
+    let policy = DecodePolicy::service();
+    let (ctx, _) = DecodeContext::from_root_bytes(&[], &arena, &policy).unwrap();
+    assert!(!fillet::follows_a_boundary(&ctx, &chart, &cut, &round));
+    refines_onto_circle(&chart, [&cut, &round], radius, height);
+}
