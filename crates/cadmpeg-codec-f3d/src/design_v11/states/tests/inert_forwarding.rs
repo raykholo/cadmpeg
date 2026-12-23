@@ -166,6 +166,32 @@ fn consecutive_ground_canvas_motion_link_forward_in_descending_order() {
 }
 
 #[test]
+fn a_component_mirror_between_stored_states_holds_the_preceding_state() {
+    let mut design = design(&["a", "mirror", "b"], "b", Vec::new());
+    set_op(
+        &mut design,
+        "mirror",
+        FeatureOperation::unresolved(OperationFamily::MirrorComponents),
+    );
+    let (stored, reads) = two_state_fixture();
+    let outcome = run(
+        &design,
+        vec![bound(0, 1, None), Kind::NoState, bound(0, 2, Some(1))],
+        &stored,
+        &reads,
+        &[Consumed::default()],
+        &no_fidelity(),
+    );
+    let mirror = outcome
+        .evaluations
+        .iter()
+        .find(|evaluation| evaluation.of == after("mirror"))
+        .expect("the state after the mirror");
+    assert_eq!(content(mirror).1.records.points, vec![point("p", 1.0)]);
+    assert!(mirror.native_ref.is_none());
+}
+
+#[test]
 fn suppressed_decal_and_leading_inert_items_emit_no_evaluation() {
     let mut design = design(
         &["group_lead", "a", "group_sup", "decal", "b"],

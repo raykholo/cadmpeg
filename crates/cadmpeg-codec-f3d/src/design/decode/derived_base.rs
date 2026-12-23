@@ -19,7 +19,8 @@ use std::collections::HashSet;
 
 use super::meta::{metadata_for_bulk_stream, scan_design_primary_frames, DesignPrimaryFrame};
 
-const MIRROR_COMPONENT: &str = "71BBEDD5-81F8-4585-816B-05908C207204";
+/// The type GUID of a `MirrorComponent` timeline item.
+pub(crate) const MIRROR_COMPONENT: &str = "71BBEDD5-81F8-4585-816B-05908C207204";
 const PRESENTATION: &str = "6CCF41D5-40BE-48ED-A834-18F3EAED6C57";
 
 /// Record the owner of each `Derived Base Feature` scope whose frame names it.

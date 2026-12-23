@@ -4,6 +4,7 @@
 
 use cadmpeg_ir::design::feature::{OperationFamily, TimelineMarker};
 
+use crate::design::decode::derived_base::MIRROR_COMPONENT;
 use crate::records::feature::scope::DesignFeatureKind as Kind;
 
 /// The family that a source kind establishes, or the native kind of one whose
@@ -43,6 +44,9 @@ const ITEM_TYPES: &[(&str, &str, Option<TimelineMarker>)] = &[
 /// GUID: the family of the feature kind the type stores, or the native kind
 /// the type names.
 pub(super) fn type_family(guid: &str) -> Family {
+    if guid.eq_ignore_ascii_case(MIRROR_COMPONENT) {
+        return Family::Typed(OperationFamily::MirrorComponents);
+    }
     let Some(kind) = crate::design::decode::scopes::parameter_scope::family::from_type_guid(guid)
     else {
         let (name, marker) = ITEM_TYPES
@@ -122,6 +126,7 @@ pub(super) fn family(kind: &Kind) -> Family {
                 Some(TimelineMarker::ReferenceImage),
             )
         }
+        Kind::Native(_) if kind.as_str() == "MirrorComponent" => OperationFamily::MirrorComponents,
         Kind::Native(_) if kind.as_str() == "Position" => {
             return Family::Native(
                 kind.as_str().to_owned(),
@@ -160,6 +165,20 @@ mod tests {
                 Some(TimelineMarker::ComponentCreation)
             )
         );
+    }
+
+    #[test]
+    fn a_mirror_component_item_has_the_family_of_component_mirrors() {
+        let mirror = Family::Typed(OperationFamily::MirrorComponents);
+        assert_eq!(type_family("71BBEDD5-81F8-4585-816B-05908C207204"), mirror);
+        assert_eq!(type_family("71bbedd5-81f8-4585-816b-05908c207204"), mirror);
+        assert_eq!(family(&Kind::native("MirrorComponent")), mirror);
+        assert_eq!(
+            family(&Kind::Mirror),
+            Family::Typed(OperationFamily::Pattern)
+        );
+        let other = "71BBEDD5-81F8-4585-816B-05908C207205";
+        assert_eq!(type_family(other), Family::Native(other.to_owned(), None));
     }
 
     #[test]
