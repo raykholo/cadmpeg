@@ -428,11 +428,18 @@ fn carrier(
         }
         (true, "CONE") => {
             let axis = direction("axis")?;
+            let half_angle = crate::reader::number(row, "halfAngle")?;
+            if half_angle <= 0.0 || half_angle >= std::f64::consts::FRAC_PI_2 {
+                return Err(
+                    "rollback cone halfAngle is not between zero and a right angle in radians; the exporter must store that angle"
+                        .to_owned(),
+                );
+            }
             validated_surface(
                 json!({"kind":"cone","origin":xyz(point("origin")?),"axis":xyz(axis),
                 "ref_direction":xyz(reference(axis)?),
                 "radius":crate::reader::number(row,"radius")?*1000.0,"ratio":1.0,
-                "half_angle":crate::reader::number(row,"halfAngle")?}),
+                "half_angle":half_angle}),
             )?
         }
         (true, "TORUS") => {
@@ -653,6 +660,21 @@ mod tests {
         let mut invalid = row;
         invalid["radius"] = json!(-0.001);
         assert!(carrier(&invalid, true, &mut BTreeSet::new()).is_err());
+    }
+
+    #[test]
+    fn cone_half_angle_outside_an_acute_angle_leaves_the_carrier_unknown() {
+        for half_angle in [-0.5, 0.0, std::f64::consts::FRAC_PI_2, 30.0] {
+            let row = json!({"type":"CONE","origin":{"x":0.0,"y":0.0,"z":0.0},
+                "axis":{"x":0.0,"y":0.0,"z":1.0},"radius":0.001,"halfAngle":half_angle});
+            let mut report = crate::reader::Report::default();
+            let mut assumed = BTreeSet::new();
+            let result = retained_carrier(&row, "taper", true, &mut report, &mut assumed);
+            assert_eq!(result["value"]["kind"], "unknown", "{half_angle}");
+            assert!(assumed.is_empty());
+            assert_eq!(report.notes.len(), 1);
+            assert!(OnshapeLossCode::EvaluationUnresolved.matches(&report.notes[0]));
+        }
     }
 
     #[test]
