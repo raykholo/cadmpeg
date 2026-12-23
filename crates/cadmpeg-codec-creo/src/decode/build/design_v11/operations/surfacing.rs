@@ -29,10 +29,12 @@ pub(super) fn fill(
     })))
 }
 
-/// Project the flat-wall profile and thickness; retain its signed source value.
+/// Project the flat-wall profile, thickness and side; retain the signed source
+/// value of the thickness.
 pub(super) fn wall(
     profile: &Profile,
     thickness: Option<cadmpeg_ir::scalar::NonZeroLength>,
+    side: Option<cadmpeg_ir::design::ops::sheet_metal::NormalSide>,
     holder: &FeatureId,
     stated: &Stated<'_>,
     mut native_options: NativeOptions,
@@ -54,7 +56,7 @@ pub(super) fn wall(
                 thickness: thickness
                     .and_then(|value| PositiveLength::new(value.get().abs()))
                     .map(Dimension::Literal),
-                side: None,
+                side,
                 rule: None,
             },
             native_options,
