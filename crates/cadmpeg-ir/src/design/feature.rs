@@ -376,6 +376,8 @@ pub enum TimelineMarker {
     Weldment,
     /// Writes bodies to files of their own and changes none of them.
     BodyExport,
+    /// Records one sheet-metal bend that another feature makes or flattens.
+    BendRecord,
 }
 
 impl FeatureOperation {

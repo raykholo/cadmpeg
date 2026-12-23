@@ -415,7 +415,8 @@ fn is_omitted_timeline_marker(
             let present = match marker {
                 TimelineMarker::ReferenceImage
                 | TimelineMarker::Weldment
-                | TimelineMarker::BodyExport => return Ok(true),
+                | TimelineMarker::BodyExport
+                | TimelineMarker::BendRecord => return Ok(true),
                 TimelineMarker::ComponentCreation => !assembly.component_records.is_empty(),
                 TimelineMarker::Grounding => assembly.has_grounded_occurrence,
                 TimelineMarker::PositionCapture => {
@@ -474,6 +475,9 @@ fn omit_marker(item: &LoweredFeature, lineage: &mut super::lower::Lineage) {
             )),
             TimelineMarker::BodyExport => SolidcraftLossCode::WriterProductMarkerOmitted.note(format!(
                 "The writer omits feature {id} ({kind}). It writes bodies to files of their own and changes none of them."
+            )),
+            TimelineMarker::BendRecord => SolidcraftLossCode::WriterProductMarkerOmitted.note(format!(
+                "The writer omits feature {id} ({kind}). It records a bend that another feature makes or flattens."
             )),
         },
         _ => return,

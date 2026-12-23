@@ -573,7 +573,7 @@ fn post_cut_canvas_keeps_feature_outcomes_counts_exact() {
 }
 
 #[test]
-fn weldment_and_body_export_markers_are_omitted_with_a_loss() {
+fn weldment_body_export_and_bend_record_markers_are_omitted_with_a_loss() {
     use cadmpeg_ir::design::feature::TimelineMarker;
 
     for (marker, kind) in [
@@ -584,6 +584,10 @@ fn weldment_and_body_export_markers_are_omitted_with_a_loss() {
         (
             TimelineMarker::BodyExport,
             cadmpeg_ir::codec_name!("sldprt:Save Bodies"),
+        ),
+        (
+            TimelineMarker::BendRecord,
+            cadmpeg_ir::codec_name!("sldprt:bend"),
         ),
     ] {
         let mut ir = rectangle(10.0);
