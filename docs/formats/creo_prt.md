@@ -4307,10 +4307,12 @@ segment states another value, or none, gets no carrier from its trim vertices,
 and a saved arc whose segment states another value draws no arc, also when it
 has no `t0` and `t1`.
 
-A saved arc states the same interval in `t0` and `t1`, the angles of `end1` and
-`end2` in radians, on the named record and on each positional row. `t1` can
-exceed a full turn. A pair that disagrees with the endpoint angles in that order
-leaves the arc unread.
+A saved arc states the same interval in `t0` and `t1`, the angles of `end1`
+and `end2` in radians, on the named record and on each positional row. `t1`
+can exceed a full turn. A pair that disagrees with the endpoint angles in that
+order leaves the arc unread. An arc left unread this way is reported with
+`creo/section.segment-geometry-unresolved`, as a native segment where the
+segment table lists it and as a note on the sketch where it does not.
 
 The two parameters read the single-byte literals `11` positive pi, `12` pi/2,
 `13` 2 pi, `14` 3 pi/2, `15` negative pi, and `16` negative pi/2; the form

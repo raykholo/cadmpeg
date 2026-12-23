@@ -311,3 +311,33 @@ fn saved_arc_overflowing_endpoint_radius_is_not_geometry() {
     arc.endpoints[1] = [Some(0.0), Some(2.0), Some(0.0)];
     assert!(saved_section_arc(&definition, &segment).is_none());
 }
+
+#[test]
+fn only_an_arc_dropped_for_its_parameters_without_a_segment_row_is_unread() {
+    use crate::feature::definitions::{FeatureSavedArc, FeatureSavedEntity};
+    use std::f64::consts::PI;
+    let (definition, _) = saved_arc_carrier_definition([Some(0.0); 3], Some(2.0));
+    let arc = |entity_id, parameters| {
+        FeatureSavedEntity::Arc(FeatureSavedArc {
+            entity_id,
+            center: [Some(0.0); 3],
+            radius: Some(2.0),
+            endpoints: [
+                [Some(0.0), Some(-2.0), Some(0.0)],
+                [Some(-2.0), Some(0.0), Some(0.0)],
+            ],
+            parameters,
+            body: Vec::new(),
+            offset: 0,
+        })
+    };
+    let wrong = [Some(PI), Some(PI)];
+    assert!(super::saved_arc_dropped_for_parameters(
+        &definition,
+        &arc(30, wrong)
+    ));
+    assert!(!super::saved_arc_dropped_for_parameters(
+        &definition,
+        &arc(30, [None; 2])
+    ));
+}
