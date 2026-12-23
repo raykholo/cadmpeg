@@ -156,11 +156,11 @@ fn is_native(feature: &Feature) -> bool {
     )
 }
 
-fn seed_axis(reversed: MirrorReversal) -> Option<MirrorOrientation> {
-    Some(MirrorOrientation::SeedAxes {
+fn seed_axis(reversed: MirrorReversal) -> MirrorOrientation {
+    MirrorOrientation::SeedAxes {
         reversed,
         about: None,
-    })
+    }
 }
 
 #[test]
@@ -185,7 +185,10 @@ fn mirror_copy_states_its_sources_plane_and_copies() {
         UnitVector3::normalized(cadmpeg_ir::math::Vector3::new(0.0, -1.0, 0.0)).unwrap()
     );
     assert_eq!(mirror.results[0].occurrence, occurrence_id(21));
-    assert_eq!(mirror.results[0].orientation, seed_axis(MirrorReversal::Y));
+    assert_eq!(
+        mirror.results[0].orientation,
+        Some(seed_axis(MirrorReversal::Y))
+    );
     assert_eq!(ir.model.occurrences, before);
     assert_eq!(count(&losses, PENDING), 0);
     assert_eq!(count(&losses, ASSUMED), 1);
@@ -205,7 +208,7 @@ fn reversal_is_an_axis_of_the_source_frame() {
     );
     assert_eq!(
         mirror(&ir.design.features[0]).results[0].orientation,
-        seed_axis(MirrorReversal::X)
+        Some(seed_axis(MirrorReversal::X))
     );
 }
 
@@ -223,7 +226,7 @@ fn reversal_through_another_point_moves_the_copy_along_its_axis() {
     );
     assert_eq!(
         mirror(&ir.design.features[0]).results[0].orientation,
-        seed_axis(MirrorReversal::Y)
+        Some(seed_axis(MirrorReversal::Y))
     );
     assert_eq!(count(&losses, PENDING), 0);
 }
@@ -276,7 +279,7 @@ fn pair_the_plane_does_not_carry_keeps_the_loss() {
         placed,
     );
     let results = &mirror(&ir.design.features[0]).results;
-    assert_eq!(results[0].orientation, seed_axis(MirrorReversal::Y));
+    assert_eq!(results[0].orientation, Some(seed_axis(MirrorReversal::Y)));
     assert!(matches!(
         results[1].orientation,
         Some(MirrorOrientation::Native(_))

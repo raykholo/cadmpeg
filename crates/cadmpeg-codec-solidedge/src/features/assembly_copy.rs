@@ -147,7 +147,7 @@ fn is_identity(bytes: &[u8], at: usize) -> Option<bool> {
     let rotation: [f64; 9] = reals(bytes, at.checked_add(placement::ROTATION)?)?;
     let translation: [f64; 3] = reals(bytes, at.checked_add(placement::TRANSLATION)?)?;
     let [unit] = reals::<1>(bytes, at.checked_add(placement::UNIT)?)?;
-    let diagonal = |index: usize| if index % 4 == 0 { 1.0 } else { 0.0 };
+    let diagonal = |index: usize| if index.is_multiple_of(4) { 1.0 } else { 0.0 };
     Some(
         rotation
             .iter()
