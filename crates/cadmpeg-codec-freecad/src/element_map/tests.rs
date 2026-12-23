@@ -1049,23 +1049,29 @@ fn topology_binds_each_map_to_its_own_property_occurrences_in_order() {
         property: property.into(),
         indexed_name: "Edge",
         source_index: 1,
-        topology_id: id.into(),
+        topology_id: cadmpeg_ir::ids::Identity::new(id).unwrap(),
     };
     let mut maps = vec![map("a"), map("b"), map("a"), map("unplaced")];
     super::bind_topology(
         &mut maps,
         &[
-            occurrence("a", "a-first"),
-            occurrence("b", "b-only"),
-            occurrence("other", "other-only"),
-            occurrence("a", "a-second"),
+            occurrence("a", "fcstd:model:edge#a-first"),
+            occurrence("b", "fcstd:model:edge#b-only"),
+            occurrence("other", "fcstd:model:edge#other-only"),
+            occurrence("a", "fcstd:model:edge#a-second"),
         ],
     );
     let ids = |map: &ElementMapRecord| map.maps.root().groups[0].names[1][0].topology_ids.clone();
 
-    assert_eq!(ids(&maps[0]), ["a-first", "a-second"]);
-    assert_eq!(ids(&maps[1]), ["b-only"]);
-    assert_eq!(ids(&maps[2]), ["a-first", "a-second"]);
+    assert_eq!(
+        ids(&maps[0]),
+        ["fcstd:model:edge#a-first", "fcstd:model:edge#a-second"]
+    );
+    assert_eq!(ids(&maps[1]), ["fcstd:model:edge#b-only"]);
+    assert_eq!(
+        ids(&maps[2]),
+        ["fcstd:model:edge#a-first", "fcstd:model:edge#a-second"]
+    );
     assert!(ids(&maps[3]).is_empty());
 }
 

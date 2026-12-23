@@ -18,10 +18,11 @@ const EPS_PARAMETER_VALUE: f64 = 1.0e-12;
 fn indexed_edges_resolve_only_one_topology_identity() {
     use crate::topology_transfer::TopologyOccurrence;
     let occurrence = |property: &str, index, topology_id: &str| TopologyOccurrence {
-        property: property.to_owned(),
+        property: property.into(),
         indexed_name: "Edge",
         source_index: index,
-        topology_id: topology_id.to_owned(),
+        topology_id: cadmpeg_ir::ids::Identity::new(format!("fcstd:model:edge#{topology_id}"))
+            .unwrap(),
     };
     let mut occurrences = vec![
         occurrence("base", 1, "first"),
@@ -32,11 +33,11 @@ fn indexed_edges_resolve_only_one_topology_identity() {
     let index = super::super::resolve::index_occurrences(&occurrences);
     assert_eq!(
         index.get(&("base", "Edge", 1)).copied().flatten(),
-        Some("first")
+        Some("fcstd:model:edge#first")
     );
     assert_eq!(
         index.get(&("base", "Edge", 2)).copied().flatten(),
-        Some("second")
+        Some("fcstd:model:edge#second")
     );
     assert_eq!(index.get(&("base", "Edge", 3)).copied().flatten(), None);
     occurrences.push(occurrence("base", 1, "ambiguous"));

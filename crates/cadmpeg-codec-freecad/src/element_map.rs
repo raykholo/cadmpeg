@@ -444,7 +444,7 @@ pub(crate) fn bind_topology<'a>(
     let mut by_property = HashMap::<&str, Vec<&TopologyOccurrence>>::new();
     for occurrence in occurrences {
         by_property
-            .entry(occurrence.property.as_str())
+            .entry(&*occurrence.property)
             .or_default()
             .push(occurrence);
     }
@@ -453,7 +453,7 @@ pub(crate) fn bind_topology<'a>(
             map.maps.bind_root_topology(
                 occurrence.indexed_name,
                 occurrence.source_index,
-                &occurrence.topology_id,
+                occurrence.topology_id.as_str(),
             );
         }
     }

@@ -98,7 +98,7 @@ fn authored_core_operations_keep_feature_operands_and_parameters() {
         occurrences
             .iter()
             .find(|item| {
-                item.property == property(owner, "Shape").id
+                *item.property == *property(owner, "Shape").id
                     && item.indexed_name == kind
                     && item.source_index == index
             })
@@ -467,12 +467,12 @@ fn auxiliary_sweep_path_resolves_selected_native_edges() {
             let id = occurrences
                 .iter()
                 .find(|occurrence| {
-                    occurrence.property == shape_id
+                    *occurrence.property == *shape_id
                         && occurrence.indexed_name == "Edge"
                         && occurrence.source_index == index
                 })
                 .expect("authored spine edge topology");
-            cadmpeg_ir::ids::EdgeId::mint(id.topology_id.clone()).unwrap()
+            cadmpeg_ir::ids::EdgeId::mint(id.topology_id.as_str()).unwrap()
         })
         .collect::<Vec<_>>();
     let sweep = decoded

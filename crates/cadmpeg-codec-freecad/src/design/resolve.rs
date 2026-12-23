@@ -295,7 +295,7 @@ fn occurrences_by_key<S: std::hash::BuildHasher + Default>(
     let mut index = HashMap::with_capacity_and_hasher(occurrences.len(), S::default());
     for occurrence in occurrences {
         let key = (
-            occurrence.property.as_str(),
+            &*occurrence.property,
             occurrence.indexed_name,
             occurrence.source_index,
         );

@@ -535,6 +535,30 @@ fn a_geometry_decode_builds_no_shape_that_no_definition_lists() {
     }
 }
 
+/// Every drained payload is held until its state is stated.
+#[test]
+fn a_drained_payload_holds_no_room_beyond_its_records() {
+    let keys = ["Pad:Shape:A.brp", "Pocket:Shape:B.brp"];
+    let mut geometry = Topology::default();
+    for (key, count) in keys.into_iter().zip([3, 5]) {
+        let children = (0..count).map(|n| n.to_string()).collect::<Vec<_>>();
+        let points = children
+            .iter()
+            .map(|child| (child.as_str(), 0.0))
+            .collect::<Vec<_>>();
+        let payload = state(key, &points);
+        geometry.bodies.extend(payload.bodies);
+        geometry.points.extend(payload.points);
+    }
+    let drained = super::drain(&mut geometry, &keys.into_iter().collect());
+    assert!(geometry.points.is_empty());
+    for (key, count) in keys.into_iter().zip([3, 5]) {
+        assert_eq!(drained[key].points.len(), count);
+        assert_eq!(drained[key].points.capacity(), count);
+        assert_eq!(drained[key].bodies.capacity(), 1);
+    }
+}
+
 #[test]
 fn current_and_drained_states_close_over_a_shared_point() {
     let arena = DecodeArena::new();

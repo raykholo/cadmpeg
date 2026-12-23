@@ -364,6 +364,15 @@ pub(crate) fn state(
     }
     let mut drained = drain(&mut ir.geometry, &moving);
     close_carriers(ctx, &mut ir.geometry, &mut drained)?;
+    // No later step reads the records of a native home, except the `Tip`'s
+    // repeat: its records give picks their ids in the current state.
+    drained.retain(|key, _| {
+        homes
+            .get(*key)
+            .is_some_and(|(home, _)| *home != Home::Native)
+            || tip_shapes.values().any(|(tip, _)| tip == key)
+    });
+    let named = named_entities(ir);
     populate_current_names(ir, element_maps, occurrences)?;
     let maps_by_property = element_maps
         .iter()
@@ -373,14 +382,14 @@ pub(crate) fn state(
         HashMap::<&str, Vec<&crate::topology_transfer::TopologyOccurrence>>::default();
     for occurrence in occurrences {
         occurrences_by_property
-            .entry(occurrence.property.as_str())
+            .entry(&*occurrence.property)
             .or_default()
             .push(occurrence);
     }
 
     let mut evaluations = Vec::new();
-    // Each body, face, edge, and vertex a state holds, by its id in the
-    // payload: its id in the state and the state.
+    // Each entity of `named` a state holds, by its id in the payload: its id
+    // in the state and the state.
     let mut rebound = HashMap::<String, (String, StateRef)>::default();
     // The payloads whose shapes are states.
     let mut payload_states = HashSet::<String>::default();
@@ -500,6 +509,7 @@ pub(crate) fn state(
                         .renamed
                         .into_iter()
                         .chain(snapshot.bound_ids)
+                        .filter(|(old, _)| named.contains(old))
                         .map(|(old, new)| (old, (new, state.clone()))),
                 );
                 payload_states.insert((*key).to_owned());
@@ -598,6 +608,7 @@ pub(crate) fn state(
                     .chain(topology.faces.iter().map(|record| record.id.as_str()))
                     .chain(topology.edges.iter().map(|record| record.id.as_str()))
                     .chain(topology.vertices.iter().map(|record| record.id.as_str()))
+                    .filter(|id| named.contains(*id))
                     .map(|id| (id.to_owned(), (id.to_owned(), state.clone()))),
             );
             payload_states.insert(key.clone());
@@ -772,7 +783,7 @@ fn populate_current_names(
         .collect::<HashMap<_, _>>();
     let mut entries = ir.design.names.entries().clone();
     for occurrence in occurrences {
-        let Some(map) = maps.get(occurrence.property.as_str()) else {
+        let Some(map) = maps.get(&*occurrence.property) else {
             continue;
         };
         let id = occurrence.topology_id.as_str();
@@ -919,6 +930,47 @@ fn evaluation_id(payload: &str) -> Result<EvaluationId, CodecError> {
     EvaluationId::mint(format!("fcstd:design:evaluation#{payload}")).map_err(CodecError::malformed)
 }
 
+/// The entity an appearance binding targets, where it is one of a shape.
+fn bound_entity(target: &AppearanceTarget) -> Option<&str> {
+    match target {
+        AppearanceTarget::Body(id) => Some(id.as_str()),
+        AppearanceTarget::Face(id) => Some(id.as_str()),
+        AppearanceTarget::Edge(id) => Some(id.as_str()),
+        AppearanceTarget::Vertex(id) => Some(id.as_str()),
+        AppearanceTarget::Surface(id) => Some(id.as_str()),
+        AppearanceTarget::Curve(id) => Some(id.as_str()),
+        AppearanceTarget::Point(id) => Some(id.as_str()),
+        AppearanceTarget::Tessellation(id)
+        | AppearanceTarget::TriangleGroup {
+            tessellation: id, ..
+        } => Some(id.as_str()),
+        _ => None,
+    }
+}
+
+/// The entities whose ids [`restate_references`] looks up: the targets of
+/// the appearance bindings and the bodies of the stored-geometry features.
+fn named_entities(ir: &CadIr) -> HashSet<String> {
+    let bound = ir
+        .model
+        .appearance_bindings
+        .iter()
+        .filter_map(|binding| bound_entity(&binding.target.entity));
+    let stored = ir
+        .design
+        .features
+        .iter()
+        .filter_map(|feature| match &feature.definition.operation {
+            FeatureOperation::Stored {
+                bodies: Some(bodies),
+                ..
+            } => Some(bodies.iter().map(BodyId::as_str)),
+            _ => None,
+        })
+        .flatten();
+    bound.chain(stored).map(str::to_owned).collect()
+}
+
 /// Take the records of the payloads `keys` out of `geometry`, by payload.
 fn drain<'a>(geometry: &mut Topology, keys: &HashSet<&'a str>) -> HashMap<&'a str, Topology> {
     let mut out = HashMap::<&str, Topology>::default();
@@ -933,7 +985,21 @@ fn drain<'a>(geometry: &mut Topology, keys: &HashSet<&'a str>) -> HashMap<&'a st
         )*};
     }
     with_arenas!(split);
+    // Every payload is held until its state is stated: keep no spare room.
+    for topology in out.values_mut() {
+        trim(topology);
+    }
     out
+}
+
+/// Give back the room `topology` holds beyond its records.
+fn trim(topology: &mut Topology) {
+    macro_rules! trim {
+        ($($arena:ident: $ty:ty => $variant:ident),*) => {$(
+            topology.$arena.shrink_to_fit();
+        )*};
+    }
+    with_arenas!(trim);
 }
 
 /// The number of records of `topology`.
@@ -1428,6 +1494,7 @@ fn snapshot(
     drop(owners);
     keys.invalidate(&stated, &removed, &base, &state);
     close(ctx, &state, &mut stated)?;
+    trim(&mut stated);
     let bodies = renamed.iter().map(|(_, id)| id.clone()).collect();
     Ok(Snapshot {
         records: stated,
@@ -2258,20 +2325,7 @@ fn restate_references(
     let before = ir.model.appearance_bindings.len();
     let mut restated = Vec::with_capacity(before);
     for mut binding in std::mem::take(&mut ir.model.appearance_bindings) {
-        let target = match &binding.target.entity {
-            AppearanceTarget::Body(id) => Some(id.as_str()),
-            AppearanceTarget::Face(id) => Some(id.as_str()),
-            AppearanceTarget::Edge(id) => Some(id.as_str()),
-            AppearanceTarget::Vertex(id) => Some(id.as_str()),
-            AppearanceTarget::Surface(id) => Some(id.as_str()),
-            AppearanceTarget::Curve(id) => Some(id.as_str()),
-            AppearanceTarget::Point(id) => Some(id.as_str()),
-            AppearanceTarget::Tessellation(id)
-            | AppearanceTarget::TriangleGroup {
-                tessellation: id, ..
-            } => Some(id.as_str()),
-            _ => None,
-        };
+        let target = bound_entity(&binding.target.entity);
         let Some(entity) = target.filter(|id| away(id)) else {
             restated.push(binding);
             continue;

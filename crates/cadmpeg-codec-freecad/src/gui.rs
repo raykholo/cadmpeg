@@ -3609,7 +3609,7 @@ impl<'s> ShapeIndex<'s> {
         for occurrence in occurrences {
             index
                 .occurrences
-                .entry((occurrence.property.as_str(), occurrence.indexed_name))
+                .entry((&*occurrence.property, occurrence.indexed_name))
                 .or_default()
                 .push(occurrence);
         }
@@ -3745,7 +3745,7 @@ fn displayed_shape_topology<'s>(
         indexed
             .entry(occurrence.source_index)
             .or_default()
-            .push(&occurrence.topology_id);
+            .push(occurrence.topology_id.as_str());
     }
     if indexed.keys().copied().ne(1..=indexed.len()) {
         return Ok(Vec::new());
@@ -4248,7 +4248,7 @@ mod shape_association_tests {
             property: "property".into(),
             indexed_name: "Face",
             source_index: index,
-            topology_id: id.into(),
+            topology_id: cadmpeg_ir::ids::Identity::new(format!("fcstd:model:face#{id}")).unwrap(),
         };
         let occurrences = [
             occurrence(2, "second-face"),
@@ -4267,8 +4267,11 @@ mod shape_association_tests {
             )
             .unwrap(),
             vec![
-                vec!["first-face", "first-face-other-body"],
-                vec!["second-face"]
+                vec![
+                    "fcstd:model:face#first-face",
+                    "fcstd:model:face#first-face-other-body"
+                ],
+                vec!["fcstd:model:face#second-face"]
             ]
         );
         assert!(displayed_shape_topology(

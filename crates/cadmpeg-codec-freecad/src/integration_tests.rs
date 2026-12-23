@@ -17,6 +17,7 @@ mod free_vertex_incidence;
 mod geometry_depth;
 mod geometry_topology;
 mod gui_expand;
+mod many_states;
 mod measured_geometry;
 mod mesh_placement;
 mod metadata_recovery;

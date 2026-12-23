@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: Apache-2.0
 //! Occurrence-aware transfer of exact-shape topology into neutral CADIR.
 
+use std::sync::Arc;
+
 use cadmpeg_ir::disjoint_set;
 use cadmpeg_ir::index::FastBuildHasher;
 type HashMap<K, V> = std::collections::HashMap<K, V, FastBuildHasher>;
@@ -28,8 +30,8 @@ use cadmpeg_ir::geometry::{
 };
 use cadmpeg_ir::hash::sha256_hex;
 use cadmpeg_ir::ids::{
-    BodyId, CoedgeId, CurveId, EdgeId, FaceId, LoopId, PcurveId, PointId, ProceduralCurveId,
-    ProceduralSurfaceId, RegionId, ShellId, SurfaceId, VertexId,
+    BodyId, CoedgeId, CurveId, EdgeId, FaceId, Identity, LoopId, PcurveId, PointId,
+    ProceduralCurveId, ProceduralSurfaceId, RegionId, ShellId, SurfaceId, VertexId,
 };
 use cadmpeg_ir::math::Vector3;
 use cadmpeg_ir::scalar::{FiniteReal, NonZeroReal};
@@ -112,11 +114,13 @@ type FacePcurve = (PcurveId, Option<[FiniteReal; 2]>);
 /// of a pair.
 type PcurveRepresentation = (usize, usize, bool);
 
+/// One use of a stored element. The uses of a shape share its property, and
+/// each shares the text of its record's id.
 pub(crate) struct TopologyOccurrence {
-    pub(crate) property: String,
+    pub(crate) property: Arc<str>,
     pub(crate) indexed_name: &'static str,
     pub(crate) source_index: usize,
-    pub(crate) topology_id: String,
+    pub(crate) topology_id: Identity,
 }
 
 /// Transfer text or binary shape-set topology with placements applied once.
@@ -438,6 +442,8 @@ struct Builder<'a, 'c, 'r, 'p> {
     face_uses: HashMap<String, Vec<(ShellId, bool)>>,
     current_body: Option<BodyId>,
     source_object: cadmpeg_core::text::NonBlankString,
+    /// The payload's property, which its occurrences share.
+    property: Arc<str>,
     source_indices: HashMap<(TextShapeKind, SourceOccurrenceKey), usize>,
     occurrences: Vec<TopologyOccurrence>,
     losses: Vec<LossNote>,
@@ -471,6 +477,7 @@ impl<'a, 'c, 'r, 'p> Builder<'a, 'c, 'r, 'p> {
             face_uses: HashMap::default(),
             current_body: None,
             source_object,
+            property: Arc::from(payload.property.as_str()),
             source_indices,
             locations,
             occurrences: Vec::new(),
@@ -495,17 +502,17 @@ impl<'a, 'c, 'r, 'p> Builder<'a, 'c, 'r, 'p> {
         kind: TextShapeKind,
         shape: usize,
         local: Located,
-        topology_id: &str,
+        topology_id: &Identity,
     ) -> Result<(), CodecError> {
         let key = SourceOccurrenceKey::new(shape, self.compose(self.body_scope, local)?);
         let Some(source_index) = self.source_indices.get(&(kind, key)).copied() else {
             return Ok(());
         };
         self.occurrences.push(TopologyOccurrence {
-            property: self.payload.property.clone(),
+            property: Arc::clone(&self.property),
             indexed_name: indexed_name(kind),
             source_index,
-            topology_id: topology_id.to_owned(),
+            topology_id: topology_id.clone(),
         });
         Ok(())
     }
@@ -726,7 +733,7 @@ impl<'a, 'c, 'r, 'p> Builder<'a, 'c, 'r, 'p> {
             root_kind,
             TextShapeKind::Compound | TextShapeKind::CompSolid
         ) {
-            self.bind_topology(root_kind, root.shape, Located::identity(), body_id.as_str())?;
+            self.bind_topology(root_kind, root.shape, Located::identity(), body_id.as_ref())?;
         }
         Ok(())
     }
@@ -792,7 +799,7 @@ impl<'a, 'c, 'r, 'p> Builder<'a, 'c, 'r, 'p> {
                     TextShapeKind::Solid,
                     shape_index,
                     transform,
-                    region_id.as_str(),
+                    region_id.as_ref(),
                 )?;
             }
             output.push(region_id);
@@ -880,7 +887,7 @@ impl<'a, 'c, 'r, 'p> Builder<'a, 'c, 'r, 'p> {
                     TextShapeKind::Shell,
                     shape_index,
                     transform,
-                    component_id.as_str(),
+                    component_id.as_ref(),
                 )?;
                 shell_ids.push(component_id);
             }
@@ -957,7 +964,7 @@ impl<'a, 'c, 'r, 'p> Builder<'a, 'c, 'r, 'p> {
             Vec::new(),
         ));
         if shape.kind() == TextShapeKind::Wire {
-            self.bind_topology(shape.kind(), shape_index, transform, shell_id.as_str())?;
+            self.bind_topology(shape.kind(), shape_index, transform, shell_id.as_ref())?;
         }
         Ok(vec![shell_id])
     }
@@ -1088,12 +1095,10 @@ impl<'a, 'c, 'r, 'p> Builder<'a, 'c, 'r, 'p> {
                 .map_err(CodecError::malformed)?;
             let new_surface = !self.emitted_surfaces.contains(&id);
             if new_surface {
-                self.emitted_surfaces.insert(
-                    SurfaceId::mint(id.as_str().to_owned()).map_err(CodecError::malformed)?,
-                );
+                self.emitted_surfaces.insert(id.clone());
 
                 ir.geometry.surfaces.push(Surface {
-                    id: SurfaceId::mint(id.as_str().to_owned()).map_err(CodecError::malformed)?,
+                    id: id.clone(),
                     geometry: SurfaceGeometry::Solved(SolvedSurfaceGeometry::Polygonal(
                         PolygonalSurface::from_admitted_scaled_deflection(
                             vertices.clone(),
@@ -1115,8 +1120,7 @@ impl<'a, 'c, 'r, 'p> Builder<'a, 'c, 'r, 'p> {
         {
             self.emitted_triangulations.insert(index);
             let tessellation_key = format!("{index}@{face_key}");
-            let faces =
-                vec![FaceId::mint(face_id.as_str().to_owned()).map_err(CodecError::malformed)?];
+            let faces = vec![face_id.clone()];
             // An unshaded mesh is stated by absence, not by an empty lane.
             let normals = if let Some(native_normals) = triangulation.normals() {
                 let mut normals = Vec::new();
@@ -1145,7 +1149,7 @@ impl<'a, 'c, 'r, 'p> Builder<'a, 'c, 'r, 'p> {
                 })?
                 .with_of(match self.current_body.as_ref() {
                     Some(body) => Meshed::Body {
-                        body: BodyId::mint(body.as_str().to_owned()).map_err(CodecError::malformed)?,
+                        body: body.clone(),
                         faces,
                     },
                     None => Meshed::Unresolved,
@@ -1274,7 +1278,7 @@ impl<'a, 'c, 'r, 'p> Builder<'a, 'c, 'r, 'p> {
                     TextShapeKind::Wire,
                     wire_use.shape,
                     wire_transform,
-                    loop_id.as_str(),
+                    loop_id.as_ref(),
                 )?;
             }
             loops.push(loop_id);
@@ -1317,7 +1321,7 @@ impl<'a, 'c, 'r, 'p> Builder<'a, 'c, 'r, 'p> {
                 TextShapeKind::Face,
                 face_use.shape,
                 face_transform,
-                face_id.as_str(),
+                face_id.as_ref(),
             )?;
         }
         Ok(Some(face_id))
@@ -1367,7 +1371,7 @@ impl<'a, 'c, 'r, 'p> Builder<'a, 'c, 'r, 'p> {
                 TextShapeKind::Edge,
                 edge_use.shape,
                 transform,
-                placed.id.as_str(),
+                placed.id.as_ref(),
             )?;
             return Ok(placed);
         }
@@ -1456,7 +1460,7 @@ impl<'a, 'c, 'r, 'p> Builder<'a, 'c, 'r, 'p> {
             ends: Some(cadmpeg_ir::topology::EdgeEnds::new(start, end)),
             tolerance: PositiveLength::from_assigned_real(tolerance),
         });
-        self.bind_topology(TextShapeKind::Edge, edge_use.shape, transform, id.as_str())?;
+        self.bind_topology(TextShapeKind::Edge, edge_use.shape, transform, id.as_ref())?;
         self.edges.insert(key, placed.clone());
         Ok(placed)
     }
@@ -1504,7 +1508,7 @@ impl<'a, 'c, 'r, 'p> Builder<'a, 'c, 'r, 'p> {
         let id = Self::polygon_curve_id(edge, ordinal, false)?;
         ir.geometry.curves.push(Curve {
             parameter_range: None,
-            id: CurveId::mint(id.as_str().to_owned()).map_err(CodecError::malformed)?,
+            id: id.clone(),
             geometry: CurveGeometry::Solved(SolvedCurveGeometry::Polyline({
                 place_polyline_samples(&mut samples, carrier_transform)?;
                 PolylineCurve::from_scaled_deflection(samples, deflection, scale)
@@ -1604,7 +1608,7 @@ impl<'a, 'c, 'r, 'p> Builder<'a, 'c, 'r, 'p> {
                 TextShapeKind::Vertex,
                 vertex_use.shape,
                 transform,
-                id.as_str(),
+                id.as_ref(),
             )?;
             return Ok(id);
         }
@@ -1647,11 +1651,9 @@ impl<'a, 'c, 'r, 'p> Builder<'a, 'c, 'r, 'p> {
             TextShapeKind::Vertex,
             vertex_use.shape,
             transform,
-            vertex_id.as_str(),
+            vertex_id.as_ref(),
         )?;
-        let cached_id =
-            VertexId::mint(vertex_id.as_str().to_owned()).map_err(CodecError::malformed)?;
-        self.vertices.insert(key, cached_id);
+        self.vertices.insert(key, vertex_id.clone());
         Ok(vertex_id)
     }
 
@@ -1674,8 +1676,7 @@ impl<'a, 'c, 'r, 'p> Builder<'a, 'c, 'r, 'p> {
         let key = format!("{}@{}", source, transform_digest(transform));
         let id = CurveId::mint(crate::native::model_id("curve", &self.payload.id, &key))
             .map_err(CodecError::malformed)?;
-        let cached_id = CurveId::mint(id.as_str().to_owned()).map_err(CodecError::malformed)?;
-        if self.emitted_curves.insert(cached_id) {
+        if self.emitted_curves.insert(id.clone()) {
             let base = self.positions.curve(ir, &base_id).ok_or_else(|| {
                 CodecError::malformed(format_args!("missing curve table entry {source}"))
             })?;
@@ -1763,8 +1764,7 @@ impl<'a, 'c, 'r, 'p> Builder<'a, 'c, 'r, 'p> {
         let key = format!("{}@{}", base_key, transform_digest(transform));
         let id = SurfaceId::mint(crate::native::model_id("surface", &self.payload.id, &key))
             .map_err(CodecError::malformed)?;
-        let cached_id = SurfaceId::mint(id.as_str().to_owned()).map_err(CodecError::malformed)?;
-        if self.emitted_surfaces.insert(cached_id) {
+        if self.emitted_surfaces.insert(id.clone()) {
             let base = self.positions.surface(ir, &base_id).ok_or_else(|| {
                 CodecError::malformed(format_args!("missing surface table entry {source}"))
             })?;
