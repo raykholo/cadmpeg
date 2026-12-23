@@ -5190,7 +5190,7 @@ of the feature does not state a feature.
 
 A trajectory sweep transfers as a sweep of one constant section. The constant
 section is assumed, not read: `featvarswp` does not distinguish it from a
-variable section (`DE-57`), and every such sweep is reported with
+variable section (`DE-4495`), and every such sweep is reported with
 `creo/feature.sweep-section-constant-assumed`. Its path is inferred, with the
 loss `feature.sweep-path-inferred`, when its reference list holds one curve
 chain of another feature and exactly one section definition that the sweep does

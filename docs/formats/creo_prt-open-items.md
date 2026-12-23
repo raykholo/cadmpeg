@@ -2251,7 +2251,7 @@ the assembly sections outside `NeuAsmSld.members`.
 
 **Need.** A model with one hole, saved once as made, once with the hole feature suppressed, and once with the hole feature failed by deleting its placement reference, so that the changed bytes show which state the row stores.
 
-### DE-57. Constant and variable section of a trajectory sweep
+### DE-4495. Constant and variable section of a trajectory sweep
 
 **Question.** Which stored field states that the section of a form-`4` sweep stays constant along its path, or changes?
 
