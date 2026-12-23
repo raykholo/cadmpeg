@@ -2931,11 +2931,12 @@ fn placement_outline_planes(
 ) -> Vec<surface::OutlinePlane> {
     let mut result = Vec::new();
     result.extend(outline_planes.iter().cloned());
+    let outlined = outline_planes
+        .iter()
+        .map(|outline| outline.surface_id)
+        .collect::<BTreeSet<_>>();
     for plane in positional_frame_planes {
-        if !outline_planes
-            .iter()
-            .any(|outline| outline.surface_id == plane.surface_id)
-        {
+        if !outlined.contains(&plane.surface_id) {
             result.push(plane.clone());
         }
     }

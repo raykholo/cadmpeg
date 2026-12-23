@@ -22,6 +22,7 @@ use cadmpeg_ir::scalar::{NonNegativeLength, PositiveAngle, PositiveLength};
 use cadmpeg_ir::units::FinitePoint3;
 use cadmpeg_ir::units::{OrthonormalFrame3, UnitVector3};
 
+use crate::decode::uniqueness::UniqueById;
 use crate::layout::type24_first_coordinate_bounded_round as type24_round;
 use crate::layout::type24_segmented_first_coordinate_bounded_round as type24_seg;
 use crate::psb::{self, compact_int};
@@ -2831,11 +2832,14 @@ pub(crate) fn positional_frame_planes(
     parameters: &[SurfaceParameterRecord],
     rows: &[SurfaceRow],
 ) -> Vec<OutlinePlane> {
+    let unique_parameters = UniqueById::new(parameters, |record| record.surface_id);
+    let unique_rows = UniqueById::new(rows, |row| row.id);
     let mut result = Vec::new();
     for record in parameters {
         if record.boundary != SurfaceBodyBoundary::CompoundClose
-            || unique_surface_parameter(parameters, record.surface_id) != Some(record)
-            || unique_surface_row(rows, record.surface_id)
+            || unique_parameters.get(record.surface_id) != Some(record)
+            || unique_rows
+                .get(record.surface_id)
                 .is_none_or(|row| row.kind != SurfaceKind::Plane)
         {
             continue;
