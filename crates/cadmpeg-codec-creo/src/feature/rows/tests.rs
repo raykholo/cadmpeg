@@ -384,6 +384,23 @@ fn choice_fields_ignore_overlapping_headers() {
 }
 
 #[test]
+fn choice_field_names_end_at_their_first_non_graphic_byte() {
+    let choices = [FeatureChoice {
+        feature_id: 7,
+        label: "choice".into(),
+        type_byte: None,
+        payload: b"\xe0\x01a b\0\xe0\x02cd\0\x05\xe0\x03ef".to_vec(),
+        payload_offset: 100,
+        offset: 90,
+    }];
+
+    let fields = choice_fields(&choices);
+    assert_eq!(fields.len(), 1);
+    assert_eq!(fields[0].name, "cd");
+    assert_eq!(fields[0].offset, 106);
+}
+
+#[test]
 fn final_procedural_choice_ends_before_post_choice_fields() {
     let body = b"\xe0\x01blend_choice\0\x00\
                      \xe0\x01misc_choice\0\xf8\x05\x00\
