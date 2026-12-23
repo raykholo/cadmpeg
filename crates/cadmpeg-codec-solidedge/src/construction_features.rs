@@ -336,7 +336,8 @@ fn project_construction(
     };
     match read {
         Ok(operation) => {
-            charge_key_point(&operation, entry.object, losses);
+            // A surface to both sides reaches its key point distance on each side.
+            charge_key_point(&operation, entry.object, true, losses);
             feature.definition.operation = operation;
             losses.push(assumed.note(format!("feature object {:#x}: {assumption}", entry.object)));
         }

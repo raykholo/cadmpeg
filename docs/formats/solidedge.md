@@ -2611,8 +2611,9 @@ The decoder reads the operation as an extrusion of the profile into a sheet
 body of its own, with no draft and with open ends, and charges
 `feature.construction-extrude-assumed` for the draft and the ends. A key
 point charges `feature.key-point-pick-assumed`. With side `3` and a key point,
-the decoder reads a symmetric extent whose limit is that point and charges
-`feature.key-point-sides-assumed`. The decoder does not read an extent through
+the decoder reads a symmetric extent whose limit is that point: the distance to
+the point counts to each side, unlike a symmetric depth, which is the total of
+both sides. The decoder does not read an extent through
 all, to the next face, or between planes. Such an operand, a partly stored
 second direction, sides of two directions that are not opposite, or another
 unread operand leaves the operation unresolved, marks the feature members

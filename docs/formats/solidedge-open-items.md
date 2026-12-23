@@ -536,9 +536,8 @@ states the construction identifier of a smooth edge sequence proxy. A sweep
 path is read as the edges that the proxy holds. Whether the sequence always
 covers the whole curve is not established.
 
-**Need.** Save an extruded surface to a key point with a symmetric extent.
-Save one with a draft angle and one from a closed profile with closed ends.
-Save an intersection curve between selected faces of two surfaces in place of
+**Need.** Save an extruded surface with a draft angle and one from a closed
+profile with closed ends. Save an intersection curve between selected faces of two surfaces in place of
 all their faces, and one whose intersection has two separate runs. Sweep a
 protrusion along one run and along part of a run. Compare the slots, the proxy
 records and the construction bodies.

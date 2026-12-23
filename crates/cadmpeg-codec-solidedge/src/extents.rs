@@ -308,10 +308,13 @@ fn length(metres: f64) -> Result<Dimension<Length>, String> {
         .ok_or_else(|| "a stored length is not finite".to_owned())
 }
 
-/// The charges of an extrusion that ends at a key point (§6.2).
+/// The charges of an extrusion that ends at a key point (§6.2). `sides_proved`
+/// states that a limit to both sides is known to reach the same distance on
+/// each side.
 pub(crate) fn charge_key_point(
     operation: &FeatureOperation,
     object: u32,
+    sides_proved: bool,
     losses: &mut Vec<LossNote>,
 ) {
     let FeatureOperation::Extrude(extrude) = operation else {
@@ -325,7 +328,7 @@ pub(crate) fn charge_key_point(
         }) => (at_point(limit), true),
         _ => (false, false),
     };
-    if key_point && both {
+    if key_point && both && !sides_proved {
         losses.push(SolidEdgeLossCode::FeatureKeyPointSidesAssumed.note(format!(
             "feature object {object:#x}: the extent to both sides is assumed to reach the key point on one side and the same distance on the other"
         )));
@@ -1248,7 +1251,7 @@ pub(crate) fn project(
                         entry.object
                     )));
                 }
-                charge_key_point(&operation, entry.object, losses);
+                charge_key_point(&operation, entry.object, false, losses);
                 if let (Some(combined), FeatureOperation::Extrude(extrude)) =
                     (&combined, &mut operation)
                 {

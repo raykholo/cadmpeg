@@ -479,7 +479,7 @@ fn a_surface_ends_at_the_key_point_of_each_direction() {
 }
 
 #[test]
-fn a_symmetric_surface_to_a_key_point_charges_the_sides() {
+fn a_symmetric_surface_to_a_key_point_reaches_it_on_each_side() {
     let result = decoded(&Parts {
         slots: &[(100, 407), (128, 404), (156, 501)],
         ..Parts::default()
@@ -492,7 +492,7 @@ fn a_symmetric_surface_to_a_key_point_charges_the_sides() {
     };
     assert_eq!(point_of(limit), [-50.0, -30.0, 0.0]);
     assert!(charges(&result, "feature.key-point-pick-assumed"));
-    assert!(charges(&result, "feature.key-point-sides-assumed"));
+    assert!(!charges(&result, "feature.key-point-sides-assumed"));
 }
 
 #[test]
