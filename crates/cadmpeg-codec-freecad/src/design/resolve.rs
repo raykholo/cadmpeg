@@ -544,6 +544,7 @@ impl StatePickContext<'_> {
         use cadmpeg_ir::design::ops::shared::{
             CompositeStage, Limit, LinearLayout, Locus, PatternLayout, Span,
         };
+        use cadmpeg_ir::design::ops::sheet_metal::SheetMetalKind;
         use cadmpeg_ir::design::ops::surface::{CurveDefinition, PatchBounds};
         use cadmpeg_ir::design::ops::swept::{
             ExtrudeDirection, HelicalSection, SectionForm, Spine, SweepOrientation, SweepSection,
@@ -582,6 +583,11 @@ impl StatePickContext<'_> {
             }
             FeatureOperation::Shell(shell) => {
                 self.resolve_selection(&mut shell.removed, entering)?;
+            }
+            FeatureOperation::SheetMetal(sheet_metal) => {
+                if let SheetMetalKind::Flange(flange) = &mut sheet_metal.kind {
+                    self.resolve_selection(&mut flange.edges, entering)?;
+                }
             }
             FeatureOperation::Offset(offset) => {
                 for set in &mut offset.sets {
@@ -921,6 +927,7 @@ fn visit_design_picks_ref(ir: &CadIr, mut f: impl FnMut(&cadmpeg_ir::design::sel
     use cadmpeg_ir::design::ops::shared::{
         CompositeStage, Limit, LinearLayout, Locus, PatternLayout, Span,
     };
+    use cadmpeg_ir::design::ops::sheet_metal::SheetMetalKind;
     use cadmpeg_ir::design::ops::sketch::SketchPlane;
     use cadmpeg_ir::design::ops::surface::{CurveDefinition, PatchBounds};
     use cadmpeg_ir::design::ops::swept::{
@@ -995,6 +1002,11 @@ fn visit_design_picks_ref(ir: &CadIr, mut f: impl FnMut(&cadmpeg_ir::design::sel
                 }
             }
             FeatureOperation::Shell(shell) => visit_selection(&shell.removed, &mut f),
+            FeatureOperation::SheetMetal(sheet_metal) => {
+                if let SheetMetalKind::Flange(flange) = &sheet_metal.kind {
+                    visit_selection(&flange.edges, &mut f);
+                }
+            }
             FeatureOperation::Offset(offset) => {
                 for set in &offset.sets {
                     visit_selection(&set.faces, &mut f);
