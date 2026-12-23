@@ -618,6 +618,7 @@ struct ProfileRun<'a> {
     sketches: &'a [SketchId],
     geometry: &'a [Profile],
     stored: usize,
+    cut: bool,
     keys: &'a BTreeMap<u32, BodyId>,
 }
 
@@ -634,13 +635,13 @@ fn extrude(
     types: &TypeTable,
     object: &Object<'_>,
     end: usize,
-    cut: bool,
     run: &ProfileRun<'_>,
 ) -> Result<ReadExtrude, String> {
     let ProfileRun {
         sketches: profiles,
         geometry: profile_geometry,
         stored,
+        cut,
         ..
     } = *run;
     let shift = stored
@@ -1115,35 +1116,6 @@ pub(crate) fn create_first_body(listed: &[Listed], ir: &mut CadIr) {
     }
 }
 
-/// State the side of an open profile on `extrude`, the operation of feature
-/// object `feature`, and charge its reading.
-fn state_open_side(
-    feature: u32,
-    side: Result<open_side::Side, String>,
-    extrude: &mut Extrude,
-    losses: &mut Vec<LossNote>,
-) {
-    match side {
-        Ok((options, several)) => {
-            if !options.is_empty() {
-                losses.push(SolidEdgeLossCode::FeatureOpenProfileSideAssumed.note(format!(
-                    "feature object {feature:#x}: the side of the open profile is assumed to follow the walk that the first listed member sets, with the profile normal towards the viewer"
-                )));
-            }
-            if several {
-                losses.push(SolidEdgeLossCode::FeatureOpenProfileSideAssumed.note(format!(
-                    "feature object {feature:#x}: the profile has several open chains; its side is assumed to select the material of each chain"
-                )));
-            }
-            extrude.native_options.extend(options);
-        }
-        Err(reason) => losses.push(
-            SolidEdgeLossCode::FeatureOpenProfileSideUnread
-                .note(format!("feature object {feature:#x}: {reason}")),
-        ),
-    }
-}
-
 /// A cutout whose slots are in one document and whose profile is in another
 /// (§9.18).
 pub(crate) struct EmbeddedCutout<'c, 'a> {
@@ -1217,7 +1189,7 @@ pub(crate) fn embedded_cutout(
             )
         },
     );
-    state_open_side(feature, side, &mut extrude, losses);
+    open_side::state(side, feature, false, &mut extrude.native_options, losses);
     Ok(FeatureOperation::Extrude(extrude))
 }
 
@@ -1278,22 +1250,24 @@ pub(crate) fn project(
                     sketches: &sketches,
                     geometry: &geometry,
                     stored: profiles.len(),
+                    cut,
                     keys,
                 };
                 let ReadExtrude {
                     mut operation,
                     profile_side_unread,
                     limit_note,
-                } = extrude(cluster, types, &object, end, cut, &run)?;
+                } = extrude(cluster, types, &object, end, &run)?;
                 losses.extend(limit_note);
                 combined = combined::read(ir, &id, &profiles, &sketches);
                 let side = if combined.is_some() {
-                    Ok((BTreeMap::new(), false))
+                    Ok((BTreeMap::new(), open_side::Assumed::default()))
                 } else {
                     open_side::read(ir, cluster, types, &object, end, &profiles, &run)
                 };
                 if let FeatureOperation::Extrude(extrude) = &mut operation {
-                    state_open_side(object.id, side, extrude, losses);
+                    let target = &mut extrude.native_options;
+                    open_side::state(side, object.id, !cut, target, losses);
                 }
                 if profile_side_unread {
                     losses.push(SolidEdgeLossCode::FeatureExtentUnread.note(format!(
@@ -1369,9 +1343,10 @@ pub(crate) fn project(
                 Ok(operation)
             })(),
             Shape::Revolve { cut } => {
-                let sketch = end
+                let stored = end
                     .checked_add(crate::sketches::PROFILE_AFTER_NAME)
-                    .and_then(|at| View::u32_le_at(object.bytes, at))
+                    .and_then(|at| View::u32_le_at(object.bytes, at));
+                let sketch = stored
                     .and_then(|profile| {
                         crate::sketches::stated_sketch(ir, &id, profile, "revolution").ok()
                     })
@@ -1386,6 +1361,19 @@ pub(crate) fn project(
                 revolve(cluster, types, &object, end, &profile, losses).map(|mut operation| {
                     if let FeatureOperation::Revolve(ref mut definition) = operation {
                         definition.output = output(cut);
+                        let run = ProfileRun {
+                            sketches: std::slice::from_ref(&profile.id),
+                            geometry: std::slice::from_ref(&profile),
+                            stored: 1,
+                            cut,
+                            keys,
+                        };
+                        let profiles = stored.as_slice();
+                        let side =
+                            open_side::read(ir, cluster, types, &object, end, profiles, &run);
+                        let target = &mut definition.native_options;
+                        // Several chains are settled for extruded cutouts only.
+                        open_side::state(side, object.id, true, target, losses);
                     }
                     operation
                 })

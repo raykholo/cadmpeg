@@ -3,13 +3,15 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use cadmpeg_core::text::NonBlankString;
 use cadmpeg_ir::design::names::CodecName;
-use cadmpeg_ir::design::options::NativeOption;
+use cadmpeg_ir::design::options::{NativeOption, NativeOptions};
 use cadmpeg_ir::document::CadIr;
+use cadmpeg_ir::report::loss::LossNote;
 
 use super::{
     double_slot, is, multi_profile_slots, Cluster, Dimension, Object, PlanarCurve, ProfileRun,
     TypeTable,
 };
+use crate::loss::SolidEdgeLossCode;
 use crate::sketches::current_members::{curve_ends, EPS_ENDPOINT};
 
 const KEY: &str = "open-profile-side";
@@ -21,8 +23,18 @@ const RIGHT: &str = "right";
 struct OpenSide {
     /// Whether the side is stated against the first sketch curve of a chain.
     reverse: bool,
-    /// The number of open chains.
-    chains: usize,
+    assumed: Assumed,
+}
+
+/// The parts of an open-profile side that the document does not settle.
+#[derive(Debug, Clone, Copy, Default, PartialEq)]
+pub(super) struct Assumed {
+    /// The walk of a chain.
+    pub(super) walk: bool,
+    /// The material that several chains of one profile select together.
+    pub(super) shared: bool,
+    /// The material that the chains of several profiles select together.
+    pub(super) separate: bool,
 }
 
 impl OpenSide {
@@ -33,7 +45,11 @@ impl OpenSide {
         };
         (other.reverse == self.reverse).then_some(Self {
             reverse: self.reverse,
-            chains: self.chains + other.chains,
+            assumed: Assumed {
+                walk: self.assumed.walk || other.assumed.walk,
+                shared: self.assumed.shared || other.assumed.shared,
+                separate: self.assumed.separate || other.assumed.separate,
+            },
         })
     }
 }
@@ -139,9 +155,23 @@ fn chain_side(
         }
         let side = reversed[first].ok_or("chain direction does not read")?
             ^ clockwise.contains(&edges[first].0);
+        let settled = component.iter().all(|i| {
+            curves.iter().any(|(key, curve)| {
+                *key == edges[*i].0
+                    && matches!(
+                        curve,
+                        PlanarCurve::Line { .. } | PlanarCurve::Arc { .. } | PlanarCurve::Nurbs(_)
+                    )
+            })
+        });
+        let free_end = edges[anchor].1.iter().any(|n| degree[*n] == 1);
         let side = OpenSide {
             reverse: side,
-            chains: 1,
+            assumed: Assumed {
+                walk: !settled || !free_end,
+                shared: result.is_some(),
+                separate: false,
+            },
         };
         result = Some(
             side.join(result)
@@ -173,7 +203,8 @@ fn open_chain(
             .collect();
         let keys = curves.iter().map(|(key, _)| *key);
         let written = crate::sketches::written_members(ir, *profile, keys);
-        if let Some(side) = chain_side(&curves, unread, &clockwise, &written)? {
+        if let Some(mut side) = chain_side(&curves, unread, &clockwise, &written)? {
+            side.assumed.separate = result.is_some();
             result = Some(
                 side.join(result)
                     .ok_or("open profiles select different sides")?,
@@ -184,35 +215,93 @@ fn open_chain(
 }
 
 /// The side of an open profile as a native option, empty for a closed profile,
-/// and whether several open chains share it.
-pub(super) type Side = (BTreeMap<CodecName, NativeOption>, bool);
+/// and the parts of it that are assumed.
+pub(super) type Side = (BTreeMap<CodecName, NativeOption>, Assumed);
 
-/// The side that the stored profile-side `value` selects on `open`.
-fn selected(open: OpenSide, value: f64) -> Result<Side, String> {
-    let side = if is(value, 1.0) {
-        LEFT
-    } else if is(value, 2.0) {
-        RIGHT
-    } else {
-        return Err("the open-profile side value is not 1 or 2".into());
-    };
-    let side = if open.reverse {
-        if side == LEFT {
-            RIGHT
-        } else {
-            LEFT
+/// State the side that [`read`] gives on the native options `target` of a
+/// feature, and charge its assumptions or its absence (§6.2). `charge_chains`
+/// says that the material of several chains is an assumption for the feature.
+pub(super) fn state(
+    side: Result<Side, String>,
+    object: u32,
+    charge_chains: bool,
+    target: &mut NativeOptions,
+    losses: &mut Vec<LossNote>,
+) {
+    let (options, assumed) = match side {
+        Ok(read) => read,
+        Err(reason) => {
+            losses.push(
+                SolidEdgeLossCode::FeatureOpenProfileSideUnread
+                    .note(format!("feature object {object:#x}: {reason}")),
+            );
+            return;
         }
-    } else {
-        side
     };
+    if assumed.walk && !options.is_empty() {
+        losses.push(SolidEdgeLossCode::FeatureOpenProfileSideAssumed.note(format!(
+            "feature object {object:#x}: other members join both ends of the first listed member of the open profile; the walk of the side is assumed to go towards the stored start of that member"
+        )));
+    }
+    if charge_chains && (assumed.shared || assumed.separate) {
+        losses.push(SolidEdgeLossCode::FeatureOpenProfileSideAssumed.note(format!(
+            "feature object {object:#x}: the feature has several open chains; its side is assumed to select the material of each chain"
+        )));
+    }
+    target.extend(options);
+}
+
+/// The side of an open profile, and the parts of it that are assumed.
+pub(super) fn read(
+    ir: &CadIr,
+    cluster: &Cluster<'_>,
+    types: &TypeTable,
+    object: &Object<'_>,
+    end: usize,
+    profiles: &[u32],
+    run: &ProfileRun<'_>,
+) -> Result<Side, String> {
+    let Some(open) = open_chain(ir, cluster, types, profiles)? else {
+        return Ok((BTreeMap::new(), Assumed::default()));
+    };
+    if run.stored != run.sketches.len() {
+        return Err("not every profile reads".into());
+    }
+    let shift = run
+        .stored
+        .checked_sub(1)
+        .and_then(|n| n.checked_mul(crate::sketches::LOFT_SECTION_STRIDE))
+        .and_then(|n| end.checked_add(n))
+        .ok_or("profile-side offset overflows")?;
+    let value = double_slot(
+        cluster,
+        types,
+        object,
+        shift,
+        multi_profile_slots::PROFILE_SIDE,
+        "open-profile side",
+    )?;
+    selected(open, value, run.cut)
+}
+
+/// The side that the stored profile-side `value` selects on `open`. `cut` says
+/// that the feature removes material.
+fn selected(open: OpenSide, value: f64, cut: bool) -> Result<Side, String> {
+    let stored_right = is(value, 2.0);
+    if !stored_right && !is(value, 1.0) {
+        return Err("the open-profile side value is not 1 or 2".into());
+    }
+    // Several open profiles of a cutout remove their left for both values (§6.2).
+    let right = stored_right && !(cut && open.assumed.separate);
+    let side = if right == open.reverse { LEFT } else { RIGHT };
     let key = CodecName::new(&cadmpeg_ir::codec_id!("solidedge"), KEY)
         .ok_or("invalid open-profile side key")?;
     let text = NonBlankString::new(side.to_owned()).ok_or("empty open-profile side token")?;
     let options = BTreeMap::from([(key, NativeOption::Text(Dimension::Literal(text)))]);
-    Ok((options, open.chains > 1))
+    Ok((options, open.assumed))
 }
 
-/// The side of `profile`, whose stored profile side is `value`.
+/// The side of `profile` in a cutout whose stored profile side is `value`.
 pub(super) fn read_value(
     ir: &CadIr,
     cluster: &Cluster<'_>,
@@ -221,8 +310,8 @@ pub(super) fn read_value(
     value: impl FnOnce() -> Result<f64, String>,
 ) -> Result<Side, String> {
     match open_chain(ir, cluster, types, &[profile])? {
-        Some(open) => selected(open, value()?),
-        None => Ok((BTreeMap::new(), false)),
+        Some(open) => selected(open, value()?, true),
+        None => Ok((BTreeMap::new(), Assumed::default())),
     }
 }
 
@@ -266,7 +355,10 @@ mod tests {
     use cadmpeg_ir::units::FinitePoint2;
 
     fn one(reverse: bool) -> OpenSide {
-        OpenSide { reverse, chains: 1 }
+        OpenSide {
+            reverse,
+            assumed: Assumed::default(),
+        }
     }
 
     /// The side of `curves` in a sketch that states them in key order.
@@ -307,11 +399,21 @@ mod tests {
             (vec![line(2, c, b), line(1, b, a)], false),
             (vec![line(2, c, b), line(1, a, b)], true),
             (vec![line(3, c, d), line(2, b, c), line(1, a, b)], true),
-            (vec![line(2, b, c), line(3, c, d), line(1, a, b)], true),
-            (vec![line(1, b, c), line(2, a, b), line(3, c, d)], true),
             (vec![line(3, a, b), line(1, b, c), line(2, c, d)], false),
         ] {
             assert_eq!(side_of(&curves, false, &[]), Ok(Some(one(expected))));
+        }
+    }
+
+    #[test]
+    fn a_first_member_inside_the_chain_has_an_assumed_walk() {
+        let [a, b, c, d] = [[0., 0.], [1., 0.], [2., 1.], [3., 1.]];
+        for curves in [
+            [line(2, b, c), line(3, c, d), line(1, a, b)],
+            [line(1, b, c), line(2, a, b), line(3, c, d)],
+        ] {
+            let side = side_of(&curves, false, &[]).unwrap().unwrap();
+            assert!(side.reverse && side.assumed.walk);
         }
     }
 
