@@ -33,6 +33,14 @@ fn is_attribute_definition(feature: &Feature) -> bool {
         && !feature.name.is_empty()
 }
 
+/// Whether objects of `class` are document metadata and no step of the history.
+pub(crate) fn is_metadata_class(class: &str) -> bool {
+    matches!(
+        class,
+        "moAlignGroup_c" | "moAttribute_c" | "moConfigCommentsFolder_c"
+    )
+}
+
 /// Recognizes the metadata records of one history. A classless reserved
 /// record is metadata when one of the history's attributes is named after it.
 pub(crate) struct HistoryMetadata<'a> {
@@ -54,10 +62,10 @@ impl<'a> HistoryMetadata<'a> {
         if is_custom_property(feature)
             || is_note(feature)
             || is_attribute_definition(feature)
-            || matches!(
-                feature.input_class.as_deref(),
-                Some("moAlignGroup_c" | "moAttribute_c" | "moConfigCommentsFolder_c")
-            )
+            || feature
+                .input_class
+                .as_deref()
+                .is_some_and(is_metadata_class)
         {
             return true;
         }

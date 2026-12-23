@@ -574,6 +574,17 @@ impl<T: Clone> SharedMap<T> {
     }
 }
 
+/// The header of a named object and the extent of the feature-object block that follows it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct NamedObject {
+    pub(crate) class: String,
+    pub(crate) name: String,
+    /// The object identifier of the header.
+    pub(crate) id: u32,
+    /// The position after the feature-object block, for an object whose block the walk read.
+    pub(crate) block_end: Option<usize>,
+}
+
 /// The reader over one stream.
 pub(crate) struct Reader<'b> {
     /// The stream (`r.b`).
@@ -628,7 +639,8 @@ pub(crate) struct Reader<'b> {
     active_face_refs: Vec<(usize, usize, Vec<WalkedFaceHop>)>,
     /// The name each named object's header gave, by the object's tag position.
     pub(crate) names: SharedMap<HashMap<usize, String>>,
-    pub(crate) named_objects: SharedMap<HashMap<usize, (String, String, u32)>>,
+    /// The header of each named object read, by the object's tag position.
+    pub(crate) named_objects: SharedMap<HashMap<usize, NamedObject>>,
     /// The `moPMarkRecord_c` objects read, in stream order.
     pub(crate) marks: Vec<MarkOwner>,
     /// Whether a rule moved the read position over bytes it did not read, so
@@ -799,7 +811,7 @@ pub(crate) struct Snapshot {
     fr_ids: SharedMap<HashMap<usize, (u32, u32)>>,
     active_face_refs: Vec<(usize, usize, Vec<WalkedFaceHop>)>,
     names: SharedMap<HashMap<usize, String>>,
-    named_objects: SharedMap<HashMap<usize, (String, String, u32)>>,
+    named_objects: SharedMap<HashMap<usize, NamedObject>>,
     marks: usize,
     jumped: bool,
     native_body_lists: SharedMap<Vec<V>>,

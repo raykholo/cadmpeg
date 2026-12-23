@@ -1255,7 +1255,9 @@ pub(crate) fn split_item(r: &mut Reader<'_>) -> Res<V> {
 #[cfg(test)]
 mod tests;
 
-use super::super::reader::{bad, MarkOwner, ParameterRecord, Ptr, Reader, Res, Stop, V};
+use super::super::reader::{
+    bad, MarkOwner, NamedObject, ParameterRecord, Ptr, Reader, Res, Stop, V,
+};
 use super::endspec::{
     up_to_body_handle, uptoface, uptoface_at, UPTOFACE_LEAD, UP_TO_BODY_SHORT_ZEROS,
 };
@@ -1430,7 +1432,13 @@ pub(crate) fn named(r: &mut Reader<'_>) -> Res<V> {
     if let (V::Str(text), Some(&(_, at))) = (&name, r.open.last()) {
         r.names.insert(at, text.clone());
         if let Some((class, _)) = r.open.last() {
-            r.named_objects.insert(at, (class.to_string(), text.clone(), oid));
+            let object = NamedObject {
+                class: class.to_string(),
+                name: text.clone(),
+                id: oid,
+                block_end: None,
+            };
+            r.named_objects.insert(at, object);
         }
     }
     Ok(V::map([
@@ -2041,6 +2049,12 @@ pub(crate) fn feature(r: &mut Reader<'_>, c: &str) -> Res<V> {
     r.st.part.block_flag = None;
     let kids = block(r, c, et)?;
     n.set("kids", kids);
+    if let Some(at) = r.open.last().map(|(_, at)| *at) {
+        let end = r.p;
+        if let Some(object) = r.named_objects.get_mut(&at) {
+            object.block_end = Some(end);
+        }
+    }
     if let (Some(at), Some(oid)) = (
         r.st.part.block_flag.take(),
         n.get("oid")

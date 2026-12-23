@@ -51,8 +51,11 @@ fn a_mark_record_is_noted_with_the_feature_that_holds_it() {
     let walk = walk_with_known(&bytes, &known, 17000);
     assert_eq!(walk.status, Status::End);
     assert_eq!(
-        walk.named_objects.values().find(|(_, name, _)| name == "Base-Extrude1"),
-        Some(&("moBaseBody_c".to_owned(), "Base-Extrude1".to_owned(), 42))
+        walk.named_objects
+            .values()
+            .find(|object| object.name == "Base-Extrude1")
+            .map(|object| (object.class.as_str(), object.id, object.block_end.is_some())),
+        Some(("moBaseBody_c", 42, true))
     );
     assert_eq!(
         walk.marks,

@@ -1,7 +1,189 @@
 // SPDX-License-Identifier: Apache-2.0
 
 use std::collections::BTreeMap;
+use std::io::Cursor;
 use std::path::{Path, PathBuf};
+
+use cadmpeg_ir::codec::write::{EncodeInput, Encoder};
+use cadmpeg_ir::codec::{Codec, DecodeOptions, DecodeResult};
+use cadmpeg_ir::design::feature::{FeatureOperation, StoredOrigin};
+
+use crate::loss::SldprtLossCode;
+use crate::records::FeatureHistory;
+use crate::test_support::container::{make_block, outer_header, scan};
+
+const RESOLVED: &str = "Contents/Config-0-ResolvedFeatures";
+
+/// A written part whose only step is the imported body `Imported1`.
+fn imported_part() -> Vec<u8> {
+    let ir = cadmpeg_ir::examples::unit_cube().expect("unit cube fixture is admitted");
+    let plan = crate::SldprtCodec
+        .plan(EncodeInput::new(&ir, None))
+        .expect("the cube plans");
+    let mut bytes = Vec::new();
+    plan.write_to(&mut bytes).expect("the cube writes");
+    bytes
+}
+
+/// `part` without its `KeyWords` section and with `edit` applied to its feature-input stream.
+fn without_keywords(part: &[u8], edit: impl Fn(&[u8]) -> Vec<u8>) -> Vec<u8> {
+    let mut bytes = outer_header();
+    for section in scan(part).sections() {
+        match section.name() {
+            Some("swXmlContents/KeyWords") | None => {}
+            Some(RESOLVED) => bytes.extend(make_block(0x44, RESOLVED, &edit(section.payload()))),
+            Some(name) => bytes.extend(make_block(0x44, name, section.payload())),
+        }
+    }
+    bytes
+}
+
+/// The history that the feature-input streams of `part` give, and whether it is stated as
+/// incomplete.
+fn archive_history(part: &[u8]) -> (Vec<FeatureHistory>, bool) {
+    let ctx = cadmpeg_core::decode::test_support::service_decode_context();
+    let mut histories = Vec::new();
+    let mut losses =
+        vec![SldprtLossCode::HistoryKeywordsPayloadAbsent.note("Keywords payload absent")];
+    crate::resolved_features::assembly::lanes(
+        &ctx,
+        &scan(part),
+        &mut cadmpeg_ir::annotations::Annotations::default(),
+        &mut losses,
+        &mut histories,
+    )
+    .expect("the lanes read");
+    let incomplete = losses
+        .iter()
+        .any(|loss| loss.code == SldprtLossCode::HistoryKeywordsPayloadAbsent.kind());
+    (histories, incomplete)
+}
+
+fn names(histories: &[FeatureHistory]) -> Vec<&str> {
+    histories
+        .iter()
+        .flat_map(|history| &history.features)
+        .map(|feature| feature.name.as_str())
+        .collect()
+}
+
+/// The offset of the first UTF-16 `text` in `stream`.
+fn text_at(stream: &[u8], text: &str) -> usize {
+    let text = text
+        .encode_utf16()
+        .flat_map(u16::to_le_bytes)
+        .collect::<Vec<_>>();
+    stream
+        .windows(text.len())
+        .position(|window| window == text)
+        .expect("the stream holds the text")
+}
+
+#[test]
+fn an_imported_body_history_without_keywords_equals_the_keywords_history() {
+    let part = imported_part();
+    let decode = |bytes: Vec<u8>| -> DecodeResult {
+        crate::SldprtCodec
+            .decode(&mut Cursor::new(bytes), &DecodeOptions::default())
+            .expect("the part decodes")
+    };
+    let archive = decode(without_keywords(&part, <[u8]>::to_vec));
+    let keywords = decode(part);
+    let steps = |decoded: &DecodeResult| {
+        decoded
+            .ir()
+            .design
+            .features
+            .iter()
+            .map(|feature| {
+                let datum = match &feature.definition.operation {
+                    FeatureOperation::Datum(datum) => Some(datum.element.clone()),
+                    _ => None,
+                };
+                (
+                    feature.name.clone(),
+                    std::mem::discriminant(&feature.definition.operation),
+                    datum,
+                )
+            })
+            .collect::<Vec<_>>()
+    };
+    let mut expected = steps(&keywords);
+    let mut found = steps(&archive);
+    expected.sort_by(|left, right| left.0.cmp(&right.0));
+    found.sort_by(|left, right| left.0.cmp(&right.0));
+    assert_eq!(found, expected);
+    assert_eq!(found.len(), 5);
+    let imported = archive
+        .ir()
+        .design
+        .features
+        .iter()
+        .find(|feature| feature.name.as_deref() == Some("Imported1"))
+        .expect("the imported body decodes");
+    assert!(matches!(
+        imported.definition.operation,
+        FeatureOperation::Stored {
+            origin: StoredOrigin::Imported {},
+            ..
+        }
+    ));
+    assert!(archive
+        .report()
+        .losses
+        .iter()
+        .all(|loss| loss.code != SldprtLossCode::HistoryKeywordsPayloadAbsent.kind()));
+}
+
+#[test]
+fn a_complete_archive_list_ends_with_its_imported_body() {
+    let (histories, incomplete) =
+        archive_history(&without_keywords(&imported_part(), <[u8]>::to_vec));
+    assert_eq!(
+        names(&histories),
+        [
+            "Front Plane",
+            "Top Plane",
+            "Right Plane",
+            "Origin",
+            "Imported1"
+        ]
+    );
+    assert!(!incomplete);
+}
+
+#[test]
+fn a_truncated_archive_list_is_not_stated_as_complete() {
+    let part = without_keywords(&imported_part(), |stream| {
+        stream[..text_at(stream, "Imported1")].to_vec()
+    });
+    let (histories, incomplete) = archive_history(&part);
+    assert_eq!(
+        names(&histories),
+        ["Front Plane", "Top Plane", "Right Plane", "Origin"]
+    );
+    assert!(incomplete);
+}
+
+#[test]
+fn an_archive_list_with_an_unknown_class_is_not_stated_as_complete() {
+    const CLASS: &[u8] = b"moBaseBody_c";
+    let part = without_keywords(&imported_part(), |stream| {
+        let at = stream
+            .windows(CLASS.len())
+            .position(|window| window == CLASS)
+            .expect("the class is declared");
+        let mut stream = stream.to_vec();
+        stream[at..at + CLASS.len()].copy_from_slice(b"moOtherBod_c");
+        stream
+    });
+    let (histories, incomplete) = archive_history(&part);
+    assert_eq!(
+        names(&histories),
+        ["Front Plane", "Top Plane", "Right Plane", "Origin"]
+    );
+    assert!(incomplete);
+}
 
 fn corpus_parts(path: &Path, files: &mut Vec<PathBuf>) {
     for entry in std::fs::read_dir(path).expect("corpus directory") {
@@ -44,7 +226,7 @@ fn corpus_archive_headers_compare_with_keywords() {
         let histories = crate::history::histories(
             &ctx,
             &scan,
-            &mut Default::default(),
+            &mut cadmpeg_ir::annotations::Annotations::default(),
             &mut Vec::new(),
             &mut Vec::new(),
         )

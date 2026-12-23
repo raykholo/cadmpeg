@@ -74,7 +74,7 @@ fn configuration_names_strip_the_resolved_features_suffix() {
 /// A walk that read `parameters` and `marks` and ended.
 fn walk_of(parameters: Vec<ParameterRecord>, marks: Vec<MarkOwner>) -> Walk {
     Walk {
-        named_objects: Default::default(),
+        named_objects: std::collections::HashMap::default(),
         status: Status::End,
         sketch_profiles: Vec::new(),
         sketch_planes: Vec::new(),
@@ -582,19 +582,156 @@ fn a_mark_record_in_the_object_a_walk_stopped_in_spans_nothing() {
     assert_eq!(marks[1].owner.as_deref(), Some("Chamfer1"));
 }
 
+/// A named object of `class` whose header a feature-object block follows.
+fn named(class: &str, name: &str, id: u32) -> crate::carchive::reader::NamedObject {
+    crate::carchive::reader::NamedObject {
+        class: class.into(),
+        name: name.into(),
+        id,
+        block_end: Some(0),
+    }
+}
+
+/// The names of the steps that `objects` give, in order.
+fn step_names(
+    objects: &std::collections::HashMap<usize, crate::carchive::reader::NamedObject>,
+) -> Vec<String> {
+    super::super::archive_history::project("lane", &std::collections::BTreeMap::default(), objects)
+        .expect("projection")
+        .into_iter()
+        .flat_map(|history| history.features)
+        .map(|feature| feature.name)
+        .collect()
+}
+
+/// The default planes and the origin, in the order that a part stores them.
+fn default_tree() -> std::collections::HashMap<usize, crate::carchive::reader::NamedObject> {
+    [
+        (10, named("moDetailCabinet_c", "Annotations", 1)),
+        (20, named("moRefPlane_c", "Front", 2)),
+        (30, named("moRefPlane_c", "Top", 3)),
+        (40, named("moRefPlane_c", "Right", 4)),
+        (50, named("moOriginProfileFeature_c", "Origin", 5)),
+        (60, named("moHistoryFolder_c", "History", 23)),
+    ]
+    .into()
+}
+
+#[test]
+fn archive_history_holds_the_default_datums_and_each_imported_body() {
+    let mut objects = default_tree();
+    assert_eq!(step_names(&objects), ["Front", "Top", "Right", "Origin"]);
+    objects.insert(70, named("moBaseBody_c", "First", 30));
+    assert_eq!(
+        step_names(&objects),
+        ["Front", "Top", "Right", "Origin", "First"]
+    );
+    objects.insert(90, named("moBaseBody_c", "Second", 31));
+    assert_eq!(
+        step_names(&objects),
+        ["Front", "Top", "Right", "Origin", "First", "Second"]
+    );
+    assert!(super::super::archive_history::unknown_classes(&objects).is_empty());
+}
+
+#[test]
+fn archive_history_names_an_unknown_class_that_holds_a_feature_block() {
+    let mut objects = default_tree();
+    objects.insert(70, named("moSyntheticStep_c", "Odd", 30));
+    let mut other = named("moSyntheticValue_c", "Value", 31);
+    other.block_end = None;
+    objects.insert(80, other);
+    objects.insert(90, named("moAttribute_c", "Tag", 32));
+    assert_eq!(
+        step_names(&objects),
+        ["Front", "Top", "Right", "Origin", "Odd"]
+    );
+    assert_eq!(
+        super::super::archive_history::unknown_classes(&objects)
+            .into_iter()
+            .collect::<Vec<_>>(),
+        ["moSyntheticStep_c"]
+    );
+}
+
+#[test]
+fn archive_history_places_the_sketches_of_a_hole_block_before_the_hole() {
+    let mut objects = default_tree();
+    let mut hole = named("moHoleWzd_c", "Hole", 30);
+    hole.block_end = Some(100);
+    objects.insert(70, hole);
+    objects.insert(80, named("moProfileFeature_c", "Position", 31));
+    objects.insert(90, named("moProfileFeature_c", "Profile", 32));
+    objects.insert(110, named("moProfileFeature_c", "Next", 33));
+    assert_eq!(
+        step_names(&objects)[4..],
+        ["Position", "Profile", "Hole", "Next"]
+    );
+}
+
+#[test]
+fn archive_history_keeps_the_sketches_of_another_block_after_its_owner() {
+    let mut objects = default_tree();
+    let mut pattern = named("moTemplateFlatPattern_c", "Flat-Pattern", 30);
+    pattern.block_end = Some(100);
+    objects.insert(70, pattern);
+    objects.insert(80, named("moProfileFeature_c", "Bend-Lines", 31));
+    assert_eq!(step_names(&objects)[4..], ["Flat-Pattern", "Bend-Lines"]);
+}
+
+#[test]
+fn archive_history_reads_an_object_with_two_headers_as_one_step() {
+    let mut objects = default_tree();
+    objects.insert(70, named("moProfileFeature_c", "Box", 30));
+    objects.insert(80, named("moProfileFeature_c", "Box", 30));
+    objects.insert(90, named("moProfileFeature_c", "Box", 31));
+    assert_eq!(step_names(&objects)[4..], ["Box", "Box"]);
+}
+
+#[test]
+fn archive_planes_with_the_reserved_identifiers_are_the_principal_planes() {
+    use crate::classification::{principal_plane_with_siblings, PrincipalPlane};
+    let mut objects = default_tree();
+    objects.insert(70, named("moRefPlane_c", "Plane1", 40));
+    let history = super::super::archive_history::project(
+        "lane",
+        &std::collections::BTreeMap::default(),
+        &objects,
+    )
+    .expect("projection")
+    .expect("history");
+    assert_eq!(
+        history
+            .features
+            .iter()
+            .map(|feature| principal_plane_with_siblings(feature, &history.features))
+            .collect::<Vec<_>>(),
+        [
+            Some(PrincipalPlane::Front),
+            Some(PrincipalPlane::Top),
+            Some(PrincipalPlane::Right),
+            None,
+            None
+        ]
+    );
+}
+
 #[test]
 fn archive_history_keeps_stored_order_and_identifiers() {
     let mut walk = walk_of(Vec::new(), Vec::new());
     walk.named_objects
-        .insert(80, ("moExtrusion_c".into(), "Second".into(), 42));
+        .insert(80, named("moExtrusion_c", "Second", 42));
     walk.named_objects
-        .insert(20, ("moProfileFeature_c".into(), "First".into(), 41));
+        .insert(20, named("moProfileFeature_c", "First", 41));
     walk.named_objects
-        .insert(30, ("moLengthParameter_c".into(), "D1".into(), 43));
-    let history =
-        super::super::archive_history::project("lane", &Default::default(), &walk.named_objects)
-            .expect("projection")
-            .expect("history");
+        .insert(30, named("moLengthParameter_c", "D1", 43));
+    let history = super::super::archive_history::project(
+        "lane",
+        &std::collections::BTreeMap::default(),
+        &walk.named_objects,
+    )
+    .expect("projection")
+    .expect("history");
     assert_eq!(
         history
             .features
@@ -619,7 +756,7 @@ fn archive_history_keeps_stored_order_and_identifiers() {
 #[test]
 fn archive_history_suppression_requires_a_block_flag() {
     use super::super::suppression::Flag;
-    let objects = [(20, ("moExtrusion_c".into(), "Boss".into(), 41))].into();
+    let objects = [(20, named("moExtrusion_c", "Boss", 41))].into();
     for (flag, expected) in [
         (Flag::Built, Some(false)),
         (Flag::Suppressed, Some(true)),
@@ -635,12 +772,16 @@ fn archive_history_suppression_requires_a_block_flag() {
 
 #[test]
 fn configuration_archive_lists_share_feature_identities() {
-    let objects = [(20, ("moExtrusion_c".into(), "Boss".into(), 41))].into();
+    let objects = [(20, named("moExtrusion_c", "Boss", 41))].into();
     let mut histories = Vec::new();
     for lane in ["lane:0", "lane:1"] {
-        let history = super::super::archive_history::project(lane, &Default::default(), &objects)
-            .unwrap()
-            .unwrap();
+        let history = super::super::archive_history::project(
+            lane,
+            &std::collections::BTreeMap::default(),
+            &objects,
+        )
+        .unwrap()
+        .unwrap();
         super::super::archive_history::merge(&mut histories, history).unwrap();
     }
     assert_eq!(histories.len(), 1);
@@ -650,7 +791,7 @@ fn configuration_archive_lists_share_feature_identities() {
 #[test]
 fn differing_configuration_flags_leave_base_suppression_unknown() {
     use super::super::suppression::Flag;
-    let objects = [(20, ("moExtrusion_c".into(), "Boss".into(), 41))].into();
+    let objects = [(20, named("moExtrusion_c", "Boss", 41))].into();
     let mut histories = Vec::new();
     for (lane, flag) in [("lane:0", Flag::Built), ("lane:1", Flag::Suppressed)] {
         let history = super::super::archive_history::project(lane, &[(41, flag)].into(), &objects)

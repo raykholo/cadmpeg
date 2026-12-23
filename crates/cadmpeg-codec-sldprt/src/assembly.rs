@@ -813,8 +813,7 @@ fn walk_mate_list(
     else {
         return Ok(None);
     };
-    let Some(version) =
-        crate::carchive::walk_version(crate::container::part_version(scan), config)
+    let Some(version) = crate::carchive::walk_version(crate::container::part_version(scan), config)
     else {
         return Ok(None);
     };

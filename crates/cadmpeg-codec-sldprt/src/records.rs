@@ -459,13 +459,20 @@ pub(crate) struct Feature {
     pub(crate) content: Vec<FeatureContent>,
 }
 
+/// The property that holds the suppression an archive feature list states. It is no source
+/// property.
+pub(crate) const ARCHIVE_SUPPRESSION: &str = "archive.suppression";
+
 impl Feature {
+    /// Whether the source states no property of the feature.
+    pub(crate) fn states_no_property(&self) -> bool {
+        self.properties
+            .keys()
+            .all(|key| key.as_str() == ARCHIVE_SUPPRESSION)
+    }
+
     pub(crate) fn suppression_state(&self) -> Option<bool> {
-        match self
-            .properties
-            .get("archive.suppression")
-            .map(String::as_str)
-        {
+        match self.properties.get(ARCHIVE_SUPPRESSION).map(String::as_str) {
             Some("unknown") => None,
             Some("built") => Some(false),
             Some("suppressed") => Some(true),

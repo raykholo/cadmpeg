@@ -77,7 +77,9 @@ impl Suppression {
                     Record {
                         object: feature.source_id.and_then(FeatureSource::value),
                         suppressed: feature.suppressed
-                            && !feature.properties.contains_key("archive.suppression"),
+                            && !feature
+                                .properties
+                                .contains_key(crate::records::ARCHIVE_SUPPRESSION),
                     },
                 )
             })

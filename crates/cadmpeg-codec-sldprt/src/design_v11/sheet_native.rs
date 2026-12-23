@@ -22,7 +22,7 @@ const TAB_TOKEN: &str = "Tab";
 const FLAT_PATTERN_CLASSES: [&str; 2] = ["moFlatPattern_c", "moTemplateFlatPattern_c"];
 
 /// The source kind name of a sheet-metal class whose operands no stored file settles.
-fn class_kind(class: &str) -> Option<&'static str> {
+pub(super) fn class_kind(class: &str) -> Option<&'static str> {
     Some(match class {
         BODY_CLASS | "moTemplateSheetMetal_c" => "sheet_metal",
         FLATTEN_CLASS => "flatten_bend",

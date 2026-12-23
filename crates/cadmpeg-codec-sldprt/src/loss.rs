@@ -2538,6 +2538,8 @@ mod tests {
                 "history.construction-order-assumed",
                 "history.source-id-tag-scoped",
                 "history.rollback-unread",
+                "history.keywords-payload-absent",
+                "history.archive-feature-list",
                 "history.states-unread",
                 "history.rollback-mark-class-inferred",
                 "history.application-not-transferred",

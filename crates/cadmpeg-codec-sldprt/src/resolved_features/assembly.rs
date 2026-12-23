@@ -55,7 +55,7 @@ type ArchiveReadings = (
 struct ArchiveTails {
     cabinets: Vec<crate::carchive::reader::CabinetTail>,
     scales: Vec<crate::carchive::reader::ScaleTail>,
-    named_objects: HashMap<usize, (String, String, u32)>,
+    named_objects: HashMap<usize, crate::carchive::reader::NamedObject>,
 }
 
 pub(crate) fn is_supplemental_config_lane(lane: &FeatureInputLane) -> bool {
@@ -220,11 +220,20 @@ pub(crate) fn lanes(
                 let flags = super::suppression::flags(&lane, exact.flag_fields.get(&lane.id));
                 let history =
                     super::archive_history::project(&lane.id, &flags, &tails.named_objects)?;
-                archive_lists_complete &= history.is_some() && read_to_end_unmoved;
+                let unknown = super::archive_history::unknown_classes(&tails.named_objects);
+                archive_lists_complete &=
+                    history.is_some() && read_to_end_unmoved && unknown.is_empty();
                 if let Some(history) = history {
                     losses.push(SldprtLossCode::HistoryArchiveFeatureList.note(
                         "Object tag positions give archive storage order; construction order is unverified. Names, identifiers and classes come from named headers. Keywords tree structure and XML-only properties are unavailable. Suppression is unknown where the feature block flag is unread or configuration flags disagree. Configuration lists share feature identities; their tree order is unverified.",
                     ));
+                    if !unknown.is_empty() {
+                        losses.push(SldprtLossCode::HistoryArchiveFeatureList.note(format!(
+                            "{section}: the feature list holds steps whose class is not known, so \
+                             it is not stated as complete: {}",
+                            unknown.into_iter().collect::<Vec<_>>().join(", ")
+                        )));
+                    }
                     super::archive_history::merge(histories, history)?;
                 }
             }

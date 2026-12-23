@@ -596,3 +596,44 @@ fn a_stored_body_ends_with_its_name() {
     assert_eq!(tag & 0x8000, 0x8000, "a class tag follows the name");
     assert_eq!(last_cstring_end(resolved, "Imported2"), resolved.len());
 }
+
+/// Without its `KeyWords`, a part states its default datums and each stored body, in archive order.
+#[test]
+fn stored_bodies_are_the_archive_history_in_their_stored_order() {
+    use crate::loss::SldprtLossCode;
+    use crate::test_support::container::{make_block, outer_header, scan};
+    for bodies in [1, 2, 3] {
+        let mut part = outer_header();
+        for (name, payload) in streams(bodies) {
+            if name != "swXmlContents/KeyWords" {
+                part.extend(make_block(0x44, &name, &payload));
+            }
+        }
+        let ctx = cadmpeg_core::decode::test_support::service_decode_context();
+        let mut histories = Vec::new();
+        let mut losses =
+            vec![SldprtLossCode::HistoryKeywordsPayloadAbsent.note("Keywords payload absent")];
+        crate::resolved_features::assembly::lanes(
+            &ctx,
+            &scan(&part),
+            &mut cadmpeg_ir::annotations::Annotations::default(),
+            &mut losses,
+            &mut histories,
+        )
+        .expect("the lanes read");
+        let names = histories
+            .iter()
+            .flat_map(|history| &history.features)
+            .map(|feature| feature.name.clone())
+            .collect::<Vec<_>>();
+        let expected = ["Front Plane", "Top Plane", "Right Plane", "Origin"]
+            .map(str::to_owned)
+            .into_iter()
+            .chain((1..=bodies).map(|index| format!("Imported{index}")))
+            .collect::<Vec<_>>();
+        assert_eq!(names, expected);
+        assert!(losses
+            .iter()
+            .all(|loss| loss.code != SldprtLossCode::HistoryKeywordsPayloadAbsent.kind()));
+    }
+}

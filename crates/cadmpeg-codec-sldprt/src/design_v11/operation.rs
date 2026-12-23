@@ -17,9 +17,11 @@ use cadmpeg_ir::design::selection::{
     Anchor, Members, PickTarget, Picked, Picks, PrincipalEntity, Selection,
 };
 
-use crate::classification::{classify, principal_plane_with_siblings, FeatureClass};
+use crate::classification::{
+    classify, native_object_class, principal_plane_with_siblings, FeatureClass,
+};
 use crate::history::classify::principal_plane_in_history;
-use crate::records::{Feature, FeatureSource};
+use crate::records::{Feature, FeatureInputClassRole, FeatureSource};
 
 use super::ops::source::SourceForm;
 
@@ -33,6 +35,23 @@ pub(super) const PLANAR_SURFACE_CLASS: &str = "moPlanarSurface_c";
 /// The class of a body split, which cuts bodies into pieces.
 pub(super) const BODY_SPLIT_CLASS: &str = "moSplit_c";
 
+/// The class of the flat pattern of a sheet-metal body.
+const FLAT_PATTERN_CLASS: &str = "moFlatPattern_c";
+
+/// Whether `class` alone establishes that its object is a step of the history, and which
+/// operation the step is.
+pub(crate) fn is_step_class(class: &str) -> bool {
+    let kind = native_object_class(class);
+    matches!(
+        kind.role(),
+        FeatureInputClassRole::Feature | FeatureInputClassRole::Sketch
+    ) || kind.feature().is_some()
+        || matches!(class, BODY_SPLIT_CLASS | FLAT_PATTERN_CLASS)
+        || super::imported::is_import_feature(Some(class))
+        || super::sheet_native::class_kind(class).is_some()
+        || SourceForm::of_class(class).is_some()
+}
+
 /// The operation of `feature`, a node of `history` that is a feature.
 ///
 /// A family whose operands this unit does not read is `Unresolved`. Base
@@ -44,7 +63,7 @@ pub(super) fn operation(
     history: &[Feature],
     by_source: &HashMap<FeatureSource, &Feature>,
 ) -> FeatureOperation {
-    if feature.input_class.as_deref() == Some("moFlatPattern_c") {
+    if feature.input_class.as_deref() == Some(FLAT_PATTERN_CLASS) {
         return FeatureOperation::SheetMetal(Box::new(SheetMetal {
             kind: SheetMetalKind::FlatPattern { fixed: None },
             native_options: NativeOptions::new(),

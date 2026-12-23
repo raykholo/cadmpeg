@@ -506,6 +506,18 @@
         "code": {
           "kind": "namespaced",
           "value": {
+            "code": "history.keywords-payload-absent",
+            "kind": "feature_history_retained",
+            "namespace": "sldprt"
+          }
+        },
+        "message": "Admitted ResolvedFeatures sections have no accompanying Keywords payload. Construction history from feature-input archives alone is unread; section-index names do not supply XML payloads.",
+        "severity": "warning"
+      },
+      {
+        "code": {
+          "kind": "namespaced",
+          "value": {
             "code": "config.inferred-without-native",
             "kind": "feature_history_retained",
             "namespace": "sldprt"

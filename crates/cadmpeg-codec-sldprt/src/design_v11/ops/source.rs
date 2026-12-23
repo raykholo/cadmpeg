@@ -50,12 +50,6 @@ impl SourceForm {
     /// only a lip or only a groove has, and the type tokens of the mesh add-in, tell them apart.
     pub(in crate::design_v11) fn of(record: &Feature) -> Option<Self> {
         Some(match record.input_class.as_deref()? {
-            "moWeldBeadFeat_c" => Self::WeldBead,
-            "moMoldPartingLine_c" => Self::PartingLine,
-            "moMoldPartingGeom_c" => Self::PartingSurface,
-            "moMoldCoreCavitySolids_c" => Self::ToolingSplit,
-            "moRefCurve_c" => Self::ReferenceCurve,
-            "moPPGordonFeature_c" => Self::Freeform,
             MACRO_CLASS => {
                 let has = |name| record.parameters.contains_key(name);
                 match (has("LipHeight"), has("GrooveHeight"), record.kind.as_str()) {
@@ -67,6 +61,19 @@ impl SourceForm {
                     _ => return None,
                 }
             }
+            class => return Self::of_class(class),
+        })
+    }
+
+    /// The form that `class` alone establishes.
+    pub(in crate::design_v11) fn of_class(class: &str) -> Option<Self> {
+        Some(match class {
+            "moWeldBeadFeat_c" => Self::WeldBead,
+            "moMoldPartingLine_c" => Self::PartingLine,
+            "moMoldPartingGeom_c" => Self::PartingSurface,
+            "moMoldCoreCavitySolids_c" => Self::ToolingSplit,
+            "moRefCurve_c" => Self::ReferenceCurve,
+            "moPPGordonFeature_c" => Self::Freeform,
             _ => return None,
         })
     }

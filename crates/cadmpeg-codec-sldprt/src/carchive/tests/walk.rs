@@ -134,7 +134,10 @@ fn walk_version_prefers_the_stored_version_then_the_offset_without_a_default() {
     assert_eq!(super::super::walk_version(None, &config), Some(12_000));
     config[22..26].copy_from_slice(&5_000_u32.to_le_bytes());
     assert_eq!(super::super::walk_version(None, &config), None);
-    assert_eq!(super::super::walk_version(Some(5_300), &config), Some(5_300));
+    assert_eq!(
+        super::super::walk_version(Some(5_300), &config),
+        Some(5_300)
+    );
 }
 
 #[test]

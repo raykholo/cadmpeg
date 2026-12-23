@@ -25,7 +25,7 @@ mod imported;
 mod mirrored;
 mod names;
 mod native_values;
-mod operation;
+pub(crate) mod operation;
 mod ops;
 mod order;
 pub(crate) mod parameters;
@@ -1044,7 +1044,22 @@ pub(crate) fn project(
             && matches!(&entity.definition, cadmpeg_ir::design::ops::sketch::EntityDefinition::Defined { form, .. }
                 if matches!(form.as_ref(), cadmpeg_ir::design::ops::sketch::EntityForm::BlockInstance(block) if block.angle.is_some() && block.scale.is_some()))
     }).filter_map(|entity| entity.native_ref.as_ref().map(cadmpeg_ir::ids::Identity::as_str)).collect();
-    imported::project(&mut features, histories, losses);
+    imported::project(
+        &mut features,
+        histories,
+        &imported::SolidBodies {
+            current: &bodies,
+            identities: persistent.bodies,
+            modifiers: body_modifiers,
+            evaluations: states
+                .evaluations
+                .iter()
+                .chain(&between.evaluations)
+                .map(|evaluation| &evaluation.of)
+                .collect(),
+        },
+        losses,
+    );
     mirrored::project(&mut features, histories, losses);
     sheet_native::project(&mut features, histories, losses);
     native_values::project(

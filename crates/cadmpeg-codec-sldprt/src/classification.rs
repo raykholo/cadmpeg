@@ -445,7 +445,7 @@ pub(crate) fn classify(feature: &Feature) -> Option<FeatureClass> {
 pub(crate) fn principal_plane(feature: &Feature) -> Option<PrincipalPlane> {
     if native_object_class(feature.input_class.as_deref()?) != NativeClassKind::ReferencePlane
         || !feature.parameters.is_empty()
-        || !feature.properties.is_empty()
+        || !feature.states_no_property()
     {
         return None;
     }
@@ -465,7 +465,7 @@ pub(crate) fn principal_plane_with_siblings(
     let is_builtin_plane = |candidate: &Feature| {
         classify(candidate) == Some(FeatureClass::ReferencePlane)
             && candidate.parameters.is_empty()
-            && candidate.properties.is_empty()
+            && candidate.states_no_property()
     };
     let complete_triplet = |start: u32| {
         (start..start + 3).all(|source| {

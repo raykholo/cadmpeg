@@ -954,7 +954,7 @@ fn archive_history_merges_configuration_lanes_and_keeps_unread_loss() {
         crate::resolved_features::assembly::lanes(
             &ctx,
             &scan,
-            &mut Default::default(),
+            &mut cadmpeg_ir::annotations::Annotations::default(),
             &mut losses,
             &mut histories,
         )
