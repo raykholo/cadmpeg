@@ -653,6 +653,14 @@ pub(super) fn report_evaluated_variables(
     Ok(())
 }
 
+/// The feature that an operation id names: its first component. The later components name
+/// suboperations of that feature.
+fn operation_feature(operation: &str) -> &str {
+    operation
+        .split_once('.')
+        .map_or(operation, |(feature, _)| feature)
+}
+
 pub(super) struct ValidatedDependencies {
     pub(super) producers:
         std::collections::BTreeMap<String, std::collections::BTreeMap<String, String>>,
@@ -825,16 +833,13 @@ pub(super) fn validate_dependencies(
                             .as_str()
                             .ok_or("feature dependency operation is unresolved")?;
                         push_unique(&mut identities.operation_ids, full);
-                        let native = if operand.get("queryType").and_then(Value::as_str)
-                            == Some("SKETCH_ENTITY")
+                        if !full.contains('.')
+                            && operand.get("queryType").and_then(Value::as_str)
+                                != Some("SKETCH_ENTITY")
                         {
-                            full.strip_suffix(".wireOp").unwrap_or(full)
-                        } else {
-                            full.rsplit_once('.')
-                                .ok_or("feature dependency operation is unresolved")?
-                                .0
-                        };
-                        push_unique(&mut explicit, native);
+                            return Err("feature dependency operation is unresolved".into());
+                        }
+                        push_unique(&mut explicit, operation_feature(full));
                     }
                 }
             }
@@ -1043,8 +1048,8 @@ fn same_id_producers(parameter: &Value, ids: &[&str]) -> Reading<Vec<String>> {
                 continue;
             };
             for full in operations.iter().filter_map(Value::as_str) {
-                if let Some((native, _)) = full.rsplit_once('.') {
-                    push_unique(&mut producers, native);
+                if full.contains('.') {
+                    push_unique(&mut producers, operation_feature(full));
                 }
             }
         }

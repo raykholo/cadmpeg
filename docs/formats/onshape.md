@@ -730,6 +730,12 @@ needs leaves the operation unresolved with `history.not-supported`.
 A V3 marker with V2 rows uses the V2 dimensions. A V3 dimension row leaves the
 operation unresolved with `hole.version-unsupported`.
 
+An `operationId` is a path of components joined by `.`. Its first component is
+the id of the feature that ran the operation, and the later components name
+suboperations of that feature. A query for a body, face or edge that a derived
+feature inserted can have an `operationId` such as
+`<featureId>.*.opPattern`, and it names that derived feature.
+
 With `historyType: "CREATION"`, explicit feature and operation provenance
 refers to the creating feature. A later body feature can produce the selected
 geometry revision. The operand depends on both features. Other history
