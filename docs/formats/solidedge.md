@@ -539,17 +539,21 @@ all material. For kind `15`, slot +268 names the start
 `ReferencePlaneObject` (§8.2); this can be the profile plane. Slot +296 names
 an end reference plane, which can be tilted to the profile plane. Otherwise,
 +296 is zero and +240 names an end-face `CLSID_JMTopologyProxy`. Slot +128 holds
-side `1` or `2`. All these
+side `1` or `2`, or names no object. All these
 offsets count from the function-name end, before the multiple-profile shift.
 
 A missing slot, a zero start reference, a reference outside the cluster, or
 a limiting plane or end face of another class leaves the feature unresolved
 with `feature.extent-unread`. The decoder requires exactly one end operand. For two planes, it compares
-intersection heights along the profile normal over the sketch curves. A
-perpendicular plane, coincident limits, or an order change inside the profile
-leaves the feature unresolved with `feature.extent-unread`. Otherwise the
-lower plane starts the span. For an end face without a plane comparison,
-side `2` keeps the start plane first; side `1` reverses the limits. The face
+intersection heights along the profile normal over the sketch curves. The
+lower plane starts the span. An exchange of the two plane identifiers does not
+change the body. Two planes can meet on the profile boundary. When the
+planes cross inside the profile, side `2` keeps the start plane first, side `1`
+reverses the limits, and `feature.limit-planes-assumed` states that order. A
+perpendicular plane, coincident limits, or planes that cross with an empty side
+slot leave the feature unresolved with `feature.extent-unread`. For an end face
+without a plane comparison, side `2` keeps the start plane first and side `1`
+reverses the limits; an empty side slot leaves the feature unresolved. The face
 limit keeps a native pick with the proxy identifier. Both forms charge
 `feature.limit-planes-assumed` for the limit reading and native face pick.
 
@@ -998,16 +1002,30 @@ the profile normal `A` (§5.1).
 
 All values are in profile coordinates, metres and radians.
 
+A smart pattern is a `CLSID_JMGroup` entry with function `JMSmartPatternFunction`.
+Its group object stores its seeds as §8.3 states and these operands after the
+end of its function name:
+
+| Bytes after the name | Field |
+| ---: | --- |
+| 68 | `u32` identifier of the pattern profile |
+| 120 | `u32` count of picked features |
+| 128 | `u32` picked-feature identifiers, 20 bytes apart |
+
+The profile has the form that this section states for the
+`JMFastPatternFunction` object.
+
 ### 8.2 Mirror features
 
 A mirror is a `CLSID_JMGroup` entry of the navigator whose group object
-stores:
+has the function `JMMirrorCopyFunction`. It stores its seeds as §8.3 states
+and these operands after the end of its function name:
 
-| Offset | Field |
+| Bytes after the name | Field |
 | ---: | --- |
-| 92 | `u32` seed count `c` |
-| 96 | `c` `u32` seed feature identifiers |
-| 325 + 4·`c` | `u32` identifier of the mirror plane |
+| 68 | `u32` identifier of the mirror plane |
+| 92 | `u32` count of picked features |
+| 100 | `u32` picked-feature identifiers, 20 bytes apart |
 
 A fast-mirror group stores its `JMFastMirrorFunction` part identifier at
 object offset 106 and its seed feature identifier at offset 337. The part
@@ -1015,10 +1033,6 @@ stores the `ReferencePlaneObject` identifier 68 bytes after the end of its
 function name, including its zero byte. The reader assumes these operands
 state one mirror of the seed and reports `feature.mirror-layout-assumed`.
 An unread seed or plane slot leaves the group unresolved.
-
-A seed must name a listed feature. A seed outside the feature list leaves
-the mirror unresolved, and the loss names the class of the seed. Links to several parts
-do not establish which part result the mirror uses.
 
 The mirror plane is a `ReferencePlaneObject`, the plane about which the seed
 is mirrored. Its object stores three `f64` at offset 13, a point on the plane,
@@ -1044,6 +1058,53 @@ the diagnostic names the unread slot. A selector or parent slot that lies
 outside the object, or a selector object with no finite value, keeps the
 datum and adds `feature.plane-unread` that names each unread slot. Mirrors use
 the same placement reader.
+
+### 8.3 Group operand lists
+
+A mirror or smart pattern group stores its lists in this order:
+
+| Offset | Field |
+| ---: | --- |
+| 68 | `n` occurrence words `1`, 20 bytes apart |
+| 68 + 20·`n` | `u32` `0`, the end of the occurrence words |
+| 72 + 20·`n` | `u32` seed count `c` |
+| 76 + 20·`n` | `c` `u32` seed identifiers |
+
+With `S` the offset after the last seed identifier, `n` copy-set identifiers
+stand at `S` + 10, 13 bytes apart. A counted block stands at `S` + 94 + 13·`n`:
+a `u32` byte count and that number of bytes. A `u32` count and the ASCII
+function name with its zero byte follow the block.
+
+`n` is the number of occurrences that the group adds to its seeds. A mirror
+adds one.
+
+A copy set is a `CLSID_JMGroup` object outside the feature list.
+Its `u32` at object offset 40 is the count of copied parts.
+When that count is `1`, the `u32` at object offset 80 identifies the copied part.
+The member positions of a larger set are not known.
+
+A seed names a listed feature or a copied part outside the feature list. The
+picked features name what the user selected. A picked feature that is also a
+seed selects that feature. A picked group that is not a seed selects the parts
+that the group copies, and does not select the seeds of that group.
+
+When each seed names a readable feature that the navigator lists before the
+group, the group repeats those features. Otherwise a seed must be a
+`CLSID_JMPart` object outside the feature list. The group then repeats its
+picked features under these conditions:
+
+- each picked feature is a readable feature that the navigator lists before
+  the group;
+- the picked features include each listed seed;
+- each other picked feature is a group, and there are no more of them than
+  copied seeds;
+- no copy set gives a copied seed to a group that is not picked, or to two groups.
+
+`feature.pattern-seed-assumed` states that the group repeats the result of the
+picked group and names the copy that the source repeats, or that its position
+does not read. When a condition fails, the group stays unresolved. A seed that
+is the `JMFastPatternFunction` part of a fast pattern names no copy and leaves
+the group unresolved.
 
 ## 9. Assembly occurrences
 

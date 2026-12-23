@@ -45,6 +45,11 @@ const FAST_PART: u32 = 12;
 /// The profile group of the fast-pattern part, and its first member.
 const PATTERN_SET: u32 = 100;
 const FIRST_MEMBER: u32 = 200;
+/// Two groups listed before the mirror of a copy, the copied part and the
+/// copy sets of the two groups.
+pub(crate) const SOURCES: [u32; 2] = [14, 17];
+pub(crate) const COPY: u32 = 15;
+const COPY_SETS: [u32; 2] = [16, 18];
 /// The mirror plane object.
 const PLANE: u32 = 20;
 /// The form of `CLSID_JPattern2d` in [`PATTERN_CLASSES`].
@@ -92,6 +97,84 @@ fn pattern_2d_body(spec: &PatternSpec<'_>) -> Vec<u8> {
 
 fn group_body() -> Vec<u8> {
     vec![0_u8; GROUP_LEN - 8]
+}
+
+/// The stored lists of a mirror or smart pattern group (§8.3).
+struct GroupLists<'a> {
+    function: &'a str,
+    /// The copy set of each occurrence.
+    copy_sets: &'a [u32],
+    count: u32,
+    seeds: &'a [u32],
+    /// The object the slot 68 bytes past the function name holds.
+    operand: u32,
+    /// Bytes from the function name to the pick count and to the first pick.
+    pick_slots: [usize; 2],
+    picks: &'a [u32],
+}
+
+/// The bytes after the frame of the group `lists` states.
+fn listing_group_body(lists: &GroupLists<'_>) -> Vec<u8> {
+    let mut object = vec![0_u8; 68];
+    for _ in lists.copy_sets {
+        object.extend_from_slice(&1_u32.to_le_bytes());
+        object.extend_from_slice(&[0; 16]);
+    }
+    for value in [0, lists.count].iter().chain(lists.seeds) {
+        object.extend_from_slice(&value.to_le_bytes());
+    }
+    let after_seeds = object.len();
+    object.resize(after_seeds + 13 * lists.copy_sets.len() + 94, 0);
+    for (index, set) in lists.copy_sets.iter().enumerate() {
+        let at = after_seeds + 10 + 13 * index;
+        object[at..at + 4].copy_from_slice(&set.to_le_bytes());
+    }
+    object.extend_from_slice(&6_u32.to_le_bytes());
+    object.extend_from_slice(&[0xee; 6]);
+    object.extend_from_slice(
+        &u32::try_from(lists.function.len() + 1)
+            .unwrap()
+            .to_le_bytes(),
+    );
+    object.extend_from_slice(lists.function.as_bytes());
+    object.push(0);
+    let end = object.len();
+    let [count_after, first_after] = lists.pick_slots;
+    object.resize(end + first_after + 20 * lists.picks.len(), 0);
+    let mut put = |at: usize, value: u32| {
+        object[at..at + 4].copy_from_slice(&value.to_le_bytes());
+    };
+    put(end + 68, lists.operand);
+    put(end + count_after, u32::try_from(lists.picks.len()).unwrap());
+    for (index, pick) in lists.picks.iter().enumerate() {
+        put(end + first_after + 20 * index, *pick);
+    }
+    object.split_off(8)
+}
+
+/// A mirror group over `seeds` about the plane object [`PLANE`].
+fn mirror_group_body(count: u32, seeds: &[u32], picks: &[u32], plane: u32, set: u32) -> Vec<u8> {
+    listing_group_body(&GroupLists {
+        function: "JMMirrorCopyFunction",
+        copy_sets: &[set],
+        count,
+        seeds,
+        operand: plane,
+        pick_slots: [92, 100],
+        picks,
+    })
+}
+
+fn plane_object(point: [f64; 3], normal: [f64; 3]) -> Object {
+    let mut body = vec![0_u8; 61 - 8];
+    put_reals(&mut body, 13, &point);
+    put_reals(&mut body, 37, &normal);
+    Object {
+        id: PLANE,
+        form: 0,
+        flags: 0,
+        body,
+    }
 }
 
 /// The document of `objects` plus the seed feature, the group `group` and the
@@ -201,6 +284,69 @@ pub(crate) fn pattern_document(spec: &PatternSpec<'_>) -> Vec<u8> {
     assemble(group, extra)
 }
 
+/// A document with a smart pattern group over the seed feature, with
+/// `occurrences` copies.
+pub(crate) fn smart_pattern_document(spec: &PatternSpec<'_>, occurrences: usize) -> Vec<u8> {
+    let group = listing_group_body(&GroupLists {
+        function: "JMSmartPatternFunction",
+        copy_sets: &vec![0; occurrences],
+        count: 1,
+        seeds: &[spec.seed],
+        operand: PATTERN_SET + 1,
+        pick_slots: [120, 128],
+        picks: &[spec.seed],
+    });
+    assemble(group, pattern_profile_objects(spec))
+}
+
+/// A mirror group whose seeds can name the part [`COPY`], which is outside
+/// the feature list.
+pub(crate) struct CopiedSeedSpec<'a> {
+    pub(crate) seeds: &'a [u32],
+    pub(crate) picks: &'a [u32],
+    /// The member of the copy set of each group of [`SOURCES`].
+    pub(crate) members: [u32; 2],
+    /// The function of the part [`COPY`].
+    pub(crate) copy_function: &'a str,
+}
+
+/// A document that lists the seed feature, the groups [`SOURCES`] and the
+/// mirror group `spec` states.
+pub(crate) fn copied_seed_document(spec: &CopiedSeedSpec<'_>) -> Vec<u8> {
+    let count = u32::try_from(spec.seeds.len()).unwrap();
+    let mut extra = vec![
+        plane_object([0.02, 0.0, 0.0], [1.0, 0.0, 0.0]),
+        Object {
+            id: COPY,
+            form: 1,
+            flags: 0,
+            body: part_body(spec.copy_function),
+        },
+    ];
+    for ((source, copy_set), member) in SOURCES.into_iter().zip(COPY_SETS).zip(spec.members) {
+        extra.push(Object {
+            id: source,
+            form: 2,
+            flags: 0,
+            body: mirror_group_body(1, &[SEED], &[SEED], PLANE, copy_set),
+        });
+        let mut set = vec![0_u8; 84 - 8];
+        put_words(&mut set, 40, &[1]);
+        put_words(&mut set, 80, &[member]);
+        extra.push(Object {
+            id: copy_set,
+            form: 2,
+            flags: 0,
+            body: set,
+        });
+    }
+    assemble_listed(
+        mirror_group_body(count, spec.seeds, spec.picks, PLANE, 0),
+        extra,
+        &[SEED, SOURCES[0], SOURCES[1], GROUP],
+    )
+}
+
 /// A mirror group.
 pub(crate) struct MirrorSpec<'a> {
     /// The seed count the group stores.
@@ -225,23 +371,13 @@ pub(crate) fn mirror_document(spec: &MirrorSpec<'_>) -> Vec<u8> {
 
 /// As [`mirror_document`], with a navigator that lists `listed`.
 pub(crate) fn mirror_document_listing(spec: &MirrorSpec<'_>, listed: &[u32]) -> Vec<u8> {
-    let mut group = group_body();
-    put_words(&mut group, 92, &[spec.count]);
-    put_words(&mut group, 96, spec.seeds);
-    let mut extra = Vec::new();
-    if let Some((point, normal)) = spec.plane {
-        let at = 325 + 4 * usize::try_from(spec.count).unwrap();
-        put_words(&mut group, at, &[PLANE]);
-        let mut body = vec![0_u8; 61 - 8];
-        put_reals(&mut body, 13, &point);
-        put_reals(&mut body, 37, &normal);
-        extra.push(Object {
-            id: PLANE,
-            form: 0,
-            flags: 0,
-            body,
-        });
-    }
+    let plane = spec.plane.map_or(0, |_| PLANE);
+    let group = mirror_group_body(spec.count, spec.seeds, spec.seeds, plane, 0);
+    let extra = spec
+        .plane
+        .map(|(point, normal)| plane_object(point, normal))
+        .into_iter()
+        .collect();
     assemble_listed(group, extra, listed)
 }
 

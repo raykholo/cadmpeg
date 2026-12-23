@@ -95,6 +95,7 @@ pub(crate) enum SolidEdgeLossCode {
     FeatureConstructionOffsetAssumed,
     FeatureConstructionOffsetUnread,
     FeatureMirrorLayoutAssumed,
+    FeaturePatternSeedAssumed,
     FamilyMemberUnread,
     FamilyReplacementAssumed,
     FamilyOccurrenceMismatch,
@@ -430,6 +431,10 @@ impl SolidEdgeLossCode {
             }
             Self::FeatureMirrorLayoutAssumed => (
                 "feature.mirror-layout-assumed",
+                LossTaxonomy::DecodeDiagnostic,
+            ),
+            Self::FeaturePatternSeedAssumed => (
+                "feature.pattern-seed-assumed",
                 LossTaxonomy::DecodeDiagnostic,
             ),
             Self::FeaturePlaneConstructionAssumed => (

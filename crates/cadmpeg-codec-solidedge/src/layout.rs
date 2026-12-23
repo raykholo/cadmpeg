@@ -374,14 +374,54 @@ pub(crate) mod pattern_group {
     pub(crate) const SEED: usize = 337;
 }
 
-/// Byte offsets for the `mirror_group` record.
+/// Byte offsets for the `group_operand_lists` record.
 ///
-/// Spec §8.2. Record length 329 B.
-pub(crate) mod mirror_group {
-    /// Offset of `seed_count` (`u32`, little-endian). Spec §8.2.
-    pub(crate) const SEED_COUNT: usize = 92;
-    /// Offset of `first_seed` (`u32`, little-endian). Spec §8.2.
-    pub(crate) const FIRST_SEED: usize = 96;
+/// Spec §8.3. Record length 72 B.
+pub(crate) mod group_operand_lists {
+    /// Offset of `first_occurrence` (`u32`, little-endian). Spec §8.3.
+    pub(crate) const FIRST_OCCURRENCE: usize = 68;
+}
+
+/// Byte offsets for the `group_copy_set` record.
+///
+/// Spec §8.3. Record length 84 B.
+pub(crate) mod group_copy_set {
+    /// Offset of `member_count` (`u32`, little-endian). Spec §8.3.
+    pub(crate) const MEMBER_COUNT: usize = 40;
+    /// Offset of `member` (`u32`, little-endian). Spec §8.3.
+    pub(crate) const MEMBER: usize = 80;
+}
+
+/// Byte offsets for the `mirror_slots` record.
+///
+/// Spec §8.2. Record length 104 B.
+///
+/// ```text
+/// Offsets start after the function name, including its zero byte.
+/// ```
+pub(crate) mod mirror_slots {
+    /// Offset of `plane` (`u32`, little-endian). Spec §8.2.
+    pub(crate) const PLANE: usize = 68;
+    /// Offset of `pick_count` (`u32`, little-endian). Spec §8.2.
+    pub(crate) const PICK_COUNT: usize = 92;
+    /// Offset of `first_pick` (`u32`, little-endian). Spec §8.2.
+    pub(crate) const FIRST_PICK: usize = 100;
+}
+
+/// Byte offsets for the `smart_pattern_slots` record.
+///
+/// Spec §8.1. Record length 132 B.
+///
+/// ```text
+/// Offsets start after the function name, including its zero byte.
+/// ```
+pub(crate) mod smart_pattern_slots {
+    /// Offset of `profile` (`u32`, little-endian). Spec §8.1.
+    pub(crate) const PROFILE: usize = 68;
+    /// Offset of `pick_count` (`u32`, little-endian). Spec §8.1.
+    pub(crate) const PICK_COUNT: usize = 120;
+    /// Offset of `first_pick` (`u32`, little-endian). Spec §8.1.
+    pub(crate) const FIRST_PICK: usize = 128;
 }
 
 /// Byte offsets for the `reference_plane` record.

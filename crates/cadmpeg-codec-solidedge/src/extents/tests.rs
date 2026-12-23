@@ -771,7 +771,7 @@ fn tilted_limits_faces_and_shifted_profiles() {
                 &square(),
                 [root, tilted],
                 EndLimits {
-                    side,
+                    side: Some(side),
                     plane: false,
                     face: true,
                 },
@@ -802,7 +802,7 @@ fn tilted_limits_faces_and_shifted_profiles() {
                 &square(),
                 [root, tilted],
                 EndLimits {
-                    side: 2.0,
+                    side: Some(2.0),
                     plane,
                     face,
                 },
@@ -811,8 +811,100 @@ fn tilted_limits_faces_and_shifted_profiles() {
             assert!(codes(&result).contains(&"feature.extent-unread".to_owned()));
         }
     }
+}
+
+#[test]
+fn limiting_planes_that_cross_in_the_profile_take_their_order_from_the_side() {
+    let root = ([0.0; 3], [0.0, 0.0, 1.0]);
     let crossing = ([0.0, 0.0, 0.004], [0.6, 0.0, 0.8]);
-    assert!(codes(&between([root, crossing])).contains(&"feature.extent-unread".to_owned()));
+    let document = |side| {
+        decode(crate::test_support::limit_extent_document(
+            CUTOUT,
+            &XY,
+            &square(),
+            [root, crossing],
+            EndLimits {
+                side,
+                plane: true,
+                face: false,
+            },
+            1,
+        ))
+    };
+    for (side, normals) in [(2.0, [0.0, 0.6]), (1.0, [0.6, 0.0])] {
+        let result = document(Some(side));
+        let Some(Span::Between { start, end }) = &extrude_of(&result).span else {
+            panic!("expected limits")
+        };
+        for (limit, expected) in [(start, normals[0]), (end, normals[1])] {
+            let Limit::ToPlane(plane) = limit.as_ref() else {
+                panic!("expected a plane")
+            };
+            let normal = Vector3::from(plane.resolved.as_ref().unwrap().normal);
+            assert!((normal.x - expected).abs() < EPS_VALUE);
+        }
+        assert!(result.report().losses.iter().any(|loss| {
+            loss.code.local_code() == "feature.limit-planes-assumed"
+                && loss.message.contains("cross inside the profile")
+        }));
+        assert!(!codes(&result).contains(&"feature.extent-unread".to_owned()));
+    }
+    assert!(codes(&document(None)).contains(&"feature.extent-unread".to_owned()));
+}
+
+#[test]
+fn limiting_planes_that_meet_on_the_profile_boundary_keep_the_lower_one_first() {
+    // The planes meet along the edge of the square on the y axis.
+    let root = ([0.0; 3], [0.0, 0.0, 1.0]);
+    let wedge = ([0.0; 3], [-0.6, 0.0, 0.8]);
+    for planes in [[root, wedge], [wedge, root]] {
+        let result = between(planes);
+        let Some(Span::Between { start, .. }) = &extrude_of(&result).span else {
+            panic!("expected limits")
+        };
+        let Limit::ToPlane(plane) = start.as_ref() else {
+            panic!("expected a plane")
+        };
+        let normal = Vector3::from(plane.resolved.as_ref().unwrap().normal);
+        assert!((normal.x - root.1[0]).abs() < EPS_VALUE);
+        assert!(!codes(&result).contains(&"feature.extent-unread".to_owned()));
+    }
+}
+
+#[test]
+fn an_empty_side_slot_leaves_the_order_to_two_planes_and_refuses_an_end_face() {
+    let low = ([0.0, 0.0, 0.005], [0.0, 0.0, 1.0]);
+    let high = ([0.0, 0.0, 0.015], [0.0, 0.0, 1.0]);
+    let document = |planes, plane| {
+        decode(crate::test_support::limit_extent_document(
+            CUTOUT,
+            &XY,
+            &square(),
+            planes,
+            EndLimits {
+                side: None,
+                plane,
+                face: !plane,
+            },
+            1,
+        ))
+    };
+    for planes in [[low, high], [high, low]] {
+        let result = document(planes, true);
+        let Some(Span::Between { start, end }) = &extrude_of(&result).span else {
+            panic!("expected limits")
+        };
+        for (limit, height) in [(start, 5.0), (end, 15.0)] {
+            let Limit::ToPlane(plane) = limit.as_ref() else {
+                panic!("expected a plane")
+            };
+            let origin = plane.resolved.as_ref().unwrap().origin.get();
+            assert!((origin.z - height).abs() < EPS_VALUE);
+        }
+        assert!(codes(&result).contains(&"feature.limit-planes-assumed".to_owned()));
+        assert!(!codes(&result).contains(&"feature.extent-unread".to_owned()));
+    }
+    assert!(codes(&document([low, high], false)).contains(&"feature.extent-unread".to_owned()));
 }
 
 #[test]
@@ -823,7 +915,7 @@ fn missing_end_limits_leave_the_plane_extent_unresolved() {
         &square(),
         [([0.0; 3], [0.0, 0.0, 1.0]); 2],
         EndLimits {
-            side: 2.0,
+            side: Some(2.0),
             plane: false,
             face: false,
         },

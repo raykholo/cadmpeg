@@ -912,14 +912,15 @@ pub(crate) fn limit_plane_document(
 /// The side and the end operands of [`limit_extent_document`].
 #[derive(Clone, Copy)]
 pub(crate) struct EndLimits {
-    pub(crate) side: f64,
+    /// The side value, or `None` for an empty side slot.
+    pub(crate) side: Option<f64>,
     pub(crate) plane: bool,
     pub(crate) face: bool,
 }
 
 impl EndLimits {
     pub(crate) const PLANE: Self = Self {
-        side: 2.0,
+        side: Some(2.0),
         plane: true,
         face: false,
     };
@@ -945,9 +946,10 @@ pub(crate) fn limit_extent_document(
         extra.extend(profile_group(set, frame, 1, set + 100, members));
     }
     for (after, id, value) in [
-        (100, SLOT_OBJECT, 15.0),
+        (100, SLOT_OBJECT, Some(15.0)),
         (128, SLOT_OBJECT + 3, limits.side),
     ] {
+        let Some(value) = value else { continue };
         body[end + after..end + after + 4].copy_from_slice(&id.to_le_bytes());
         extra.extend(slot_object(id, Slot::Double(value)));
     }
@@ -1342,8 +1344,9 @@ use profiles::{put_reals, put_words};
 
 mod patterns;
 pub(crate) use patterns::{
-    fast_mirror_document, mirror_document, mirror_document_listing, pattern_document, MirrorSpec,
-    PatternSpec,
+    copied_seed_document, fast_mirror_document, mirror_document, mirror_document_listing,
+    pattern_document, smart_pattern_document, CopiedSeedSpec, MirrorSpec, PatternSpec, COPY,
+    SOURCES,
 };
 
 mod assembly;

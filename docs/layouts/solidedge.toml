@@ -1127,36 +1127,146 @@ source = "spec"
 anchor = "| 337 | `u32` identifier of the seed feature |"
 
 [[record]]
-name = "mirror_group"
+name = "group_operand_lists"
+kind = "byte"
+parsed_by = "crates/cadmpeg-codec-solidedge/src/patterns.rs"
+section = "8.3"
+anchor = "A mirror or smart pattern group stores its lists in this order:"
+size = 72
+
+[[record.gap]]
+offset = 0
+size = 68
+note = "§8.3 states no field before the occurrence words."
+
+[[record.field]]
+name = "first_occurrence"
+offset = 68
+type = "u32"
+source = "spec"
+anchor = "| 68 | `n` occurrence words `1`, 20 bytes apart |"
+
+[[record]]
+name = "group_copy_set"
+kind = "byte"
+parsed_by = "crates/cadmpeg-codec-solidedge/src/patterns.rs"
+section = "8.3"
+anchor = "A copy set is a `CLSID_JMGroup` object outside the feature list."
+size = 84
+
+[[record.gap]]
+offset = 0
+size = 40
+note = "§8.3 states no field before the member count."
+
+[[record.field]]
+name = "member_count"
+offset = 40
+type = "u32"
+source = "spec"
+anchor = "Its `u32` at object offset 40 is the count of copied parts."
+
+[[record.gap]]
+offset = 44
+size = 36
+note = "§8.3 states no field between the member count and the member."
+
+[[record.field]]
+name = "member"
+offset = 80
+type = "u32"
+source = "spec"
+anchor = "the `u32` at object offset 80 identifies the copied part."
+
+[[record]]
+name = "mirror_slots"
 kind = "byte"
 parsed_by = "crates/cadmpeg-codec-solidedge/src/patterns.rs"
 section = "8.2"
 anchor = "A mirror is a `CLSID_JMGroup` entry of the navigator whose group object"
-size = 329
+size = 104
+note = "Offsets start after the function name, including its zero byte."
 
 [[record.gap]]
 offset = 0
-size = 92
-note = "§8.2 states no field before the seed count."
+size = 68
+note = "Other function slots are not read."
 
 [[record.field]]
-name = "seed_count"
+name = "plane"
+offset = 68
+type = "u32"
+source = "spec"
+anchor = "| 68 | `u32` identifier of the mirror plane |"
+
+[[record.gap]]
+offset = 72
+size = 20
+note = "Parameter slot framing."
+
+[[record.field]]
+name = "pick_count"
 offset = 92
 type = "u32"
 source = "spec"
-anchor = "| 92 | `u32` seed count `c` |"
-
-[[record.field]]
-name = "first_seed"
-offset = 96
-type = "u32"
-source = "spec"
-anchor = "| 96 | `c` `u32` seed feature identifiers |"
+anchor = "| 92 | `u32` count of picked features |"
 
 [[record.gap]]
+offset = 96
+size = 4
+note = "Parameter slot framing."
+
+[[record.field]]
+name = "first_pick"
 offset = 100
-size = 229
-note = "§8.2 states the mirror plane identifier at 325 + 4·c, after the seed list, and no other field."
+type = "u32"
+source = "spec"
+anchor = "| 100 | `u32` picked-feature identifiers, 20 bytes apart |"
+
+[[record]]
+name = "smart_pattern_slots"
+kind = "byte"
+parsed_by = "crates/cadmpeg-codec-solidedge/src/patterns.rs"
+section = "8.1"
+anchor = "A smart pattern is a `CLSID_JMGroup` entry with function `JMSmartPatternFunction`."
+size = 132
+note = "Offsets start after the function name, including its zero byte."
+
+[[record.gap]]
+offset = 0
+size = 68
+note = "Other function slots are not read."
+
+[[record.field]]
+name = "profile"
+offset = 68
+type = "u32"
+source = "spec"
+anchor = "| 68 | `u32` identifier of the pattern profile |"
+
+[[record.gap]]
+offset = 72
+size = 48
+note = "Parameter slot framing."
+
+[[record.field]]
+name = "pick_count"
+offset = 120
+type = "u32"
+source = "spec"
+anchor = "| 120 | `u32` count of picked features |"
+
+[[record.gap]]
+offset = 124
+size = 4
+note = "Parameter slot framing."
+
+[[record.field]]
+name = "first_pick"
+offset = 128
+type = "u32"
+source = "spec"
+anchor = "| 128 | `u32` picked-feature identifiers, 20 bytes apart |"
 
 [[record]]
 name = "reference_plane"

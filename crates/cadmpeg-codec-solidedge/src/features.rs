@@ -353,11 +353,14 @@ fn function_name(object: &Object<'_>) -> Option<String> {
 /// The function name of a `CLSID_JMPart` object and the object offset after
 /// its counted name, including the zero byte (§4.2).
 pub(crate) fn function_span(object: &Object<'_>) -> Option<(String, usize)> {
-    let bytes = object.bytes;
-    let block = usize::try_from(View::u32_le_at(bytes, function_object::BLOCK_COUNT)?).ok()?;
-    let count_at = function_object::BLOCK_COUNT
-        .checked_add(4)?
-        .checked_add(block)?;
+    counted_name(object.bytes, function_object::BLOCK_COUNT)
+}
+
+/// The counted ASCII name after the counted block at `block_at`, and the
+/// offset after the name, including its zero byte (§4.2, §8.3).
+pub(crate) fn counted_name(bytes: &[u8], block_at: usize) -> Option<(String, usize)> {
+    let block = usize::try_from(View::u32_le_at(bytes, block_at)?).ok()?;
+    let count_at = block_at.checked_add(4)?.checked_add(block)?;
     let count = usize::try_from(View::u32_le_at(bytes, count_at)?).ok()?;
     let start = count_at.checked_add(4)?;
     let end = start.checked_add(count)?;

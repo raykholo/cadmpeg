@@ -57,8 +57,9 @@ suppress its owner. Compare the external-reference objects and the rebuilt
 limits.
 Extent kind `15` uses a start reference plane at +268 and an end reference
 plane at +296, or zero at +296 and an end-face topology proxy at +240.
-The side slot holds `1` or `2`. The end reference plane
-can be tilted. The decoder charges `feature.limit-planes-assumed` (§6.2).
+The side slot holds `1` or `2` or names no object. The end reference plane
+can be tilted. It can cross the start plane inside the profile; the decoder then
+assumes the order that the side states. Need the body of such an extent. The decoder charges `feature.limit-planes-assumed` (§6.2).
 Need the persistent reference from the end-face proxy to its upstream face
 under parameter edits and feature suppression.
 Hole extent kind `14` uses the §6.2 next-face reading with
@@ -391,11 +392,11 @@ fields. Use separate views with repeated geometry to compare ownership routes.
 
 ### DR-3810. Mirror seed objects outside the feature list
 
-**Question.** Which relation identifies a listed feature or body for a mirror seed outside the feature list?
+**Question.** Where does a copy set with several members store them, and which object does a mirror of a body name as its seed?
 
-**Known.** Mirror seed slots can name `CLSID_JMPart`, `JDocStore` or `NameServer` objects. An unlisted part can reference more than one part. These links do not establish a unique feature result. The decoder keeps such a mirror unresolved and names the seed class in its loss. It does not search arbitrary links for a substitute seed.
+**Known.** A mirror seed outside the feature list is a `CLSID_JMPart` that an earlier group copies. The picked features name that group, and a copy set with one member identifies the copy (§8.3). The decoder repeats the result of the picked group and charges `feature.pattern-seed-assumed`. A mirror that picks a fast pattern names the function part of that pattern as its seed; the decoder keeps such a mirror unresolved. CADIR has no pick for one copy of a group, so the statement can repeat more than the named copy when the group makes several.
 
-**Need.** Save a base document with two listed protrusions. Save a mirror of only the first feature, then a copy with only its seed changed to the second feature. Save a separate copy with only the seed selection changed to the body. Repeat with fast mirror. Compare the seed class, direct links and feature-list membership after each edit.
+**Need.** Save a base document with two protrusions and a mirror of both. Save a mirror of that mirror, then a copy with only one of its picks removed. Compare the copy sets. Save a mirror of the body, then a copy with only the body selection changed.
 
 ### DR-3811. Empty profile-side selection with several profiles
 

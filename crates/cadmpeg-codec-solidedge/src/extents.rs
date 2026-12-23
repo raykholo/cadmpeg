@@ -364,7 +364,8 @@ fn key_point_limit(
 }
 
 /// The span of extent kind `15` from its start plane to its end plane or end
-/// face (§6.2).
+/// face, and whether two limiting planes cross inside the profile, where the
+/// stored side gives their order (§6.2).
 fn between_planes(
     cluster: &Cluster<'_>,
     types: &TypeTable,
@@ -372,8 +373,8 @@ fn between_planes(
     end: usize,
     frame: &FrameValue,
     profiles: &[Profile],
-    against: bool,
-) -> Result<Span<Length>, String> {
+    against: Option<bool>,
+) -> Result<(Span<Length>, bool), String> {
     let plane_id = slot(object, end, between_planes_slots::END_PLANE)?;
     let face_id = slot(object, end, between_planes_slots::END_FACE)?;
     if (plane_id == 0) == (face_id == 0) {
@@ -407,6 +408,7 @@ fn between_planes(
     };
     let first = height(&start)?;
     let mut start = Limit::ToPlane(start);
+    let mut crossed = false;
     let (mut stop, swap) = if plane_id != 0 {
         let plane = read_plane(plane_id)?;
         let second = height(&plane)?;
@@ -440,15 +442,21 @@ fn between_planes(
                 }
             }
         }
-        if !low.is_finite()
-            || !high.is_finite()
-            || (low <= EPS_LIMIT_DISTANCE && high >= -EPS_LIMIT_DISTANCE)
-        {
-            return Err(
-                "the limiting planes meet in the profile or have no established order".to_owned(),
-            );
+        if !low.is_finite() || !high.is_finite() {
+            return Err("the profile has no curve that orders the limiting planes".to_owned());
         }
-        (Limit::ToPlane(plane), high < 0.0)
+        let swap = match (low < -EPS_LIMIT_DISTANCE, high > EPS_LIMIT_DISTANCE) {
+            (false, true) => false,
+            (true, false) => true,
+            (false, false) => return Err("the limiting planes coincide in the profile".to_owned()),
+            (true, true) => {
+                crossed = true;
+                against.ok_or(
+                    "the limiting planes cross inside the profile and the side slot names no object",
+                )?
+            }
+        };
+        (Limit::ToPlane(plane), swap)
     } else {
         let (_, class) = named(cluster, types, face_id, "end face")?;
         if class != "CLSID_JMTopologyProxy" {
@@ -482,16 +490,19 @@ fn between_planes(
                 extend: None,
                 far: None,
             },
-            against,
+            against.ok_or("the side slot of an extent to an end face names no object")?,
         )
     };
     if swap {
         std::mem::swap(&mut start, &mut stop);
     }
-    Ok(Span::Between {
-        start: Box::new(start),
-        end: Box::new(stop),
-    })
+    Ok((
+        Span::Between {
+            start: Box::new(start),
+            end: Box::new(stop),
+        },
+        crossed,
+    ))
 }
 
 /// The frame of the placed sketch `id`.
@@ -512,6 +523,14 @@ struct ProfileRun<'a> {
     stored: usize,
 }
 
+/// A read extrusion and what its diagnostics name.
+struct Extruded {
+    operation: FeatureOperation,
+    profile_side_unread: bool,
+    /// Two limiting planes cross inside the profile.
+    limits_cross: bool,
+}
+
 fn extrude(
     cluster: &Cluster<'_>,
     types: &TypeTable,
@@ -519,7 +538,7 @@ fn extrude(
     end: usize,
     cut: bool,
     run: &ProfileRun<'_>,
-) -> Result<(FeatureOperation, bool), String> {
+) -> Result<Extruded, String> {
     let ProfileRun {
         sketches: profiles,
         geometry: profile_geometry,
@@ -548,11 +567,11 @@ fn extrude(
     .is_err();
     let kind = double_slot(cluster, types, object, end, KIND_AFTER_NAME, "extent kind")?;
     if is(kind, KIND_FROM_TO) {
-        let side = double_slot(cluster, types, object, end, SIDE_AFTER_NAME, "side")?;
-        if !is(side, SIDE_ALONG) && !is(side, SIDE_AGAINST) {
+        let side = optional_double_slot(cluster, types, object, end, SIDE_AFTER_NAME, "side")?;
+        if side.is_some_and(|side| !is(side, SIDE_ALONG) && !is(side, SIDE_AGAINST)) {
             return Err("the side of extent kind 15 is not 1 or 2".to_owned());
         }
-        let span = profile_geometry
+        let (span, limits_cross) = profile_geometry
             .first()
             .filter(|_| profile_geometry.len() == profiles.len())
             .map(|profile| &profile.frame)
@@ -565,13 +584,17 @@ fn extrude(
                     end,
                     frame,
                     profile_geometry,
-                    is(side, SIDE_AGAINST),
+                    side.map(|side| is(side, SIDE_AGAINST)),
                 )
             })
             .map_err(|reason| {
                 format!("the limiting planes of extent kind 15 do not read: {reason}")
             })?;
-        return Ok((extrusion(profiles, span, false, cut)?, profile_side_unread));
+        return Ok(Extruded {
+            operation: extrusion(profiles, span, false, cut)?,
+            profile_side_unread,
+            limits_cross,
+        });
     }
     let side = double_slot(cluster, types, object, end, SIDE_AFTER_NAME, "side")?;
     let through = is(kind, KIND_THROUGH_ALL) || is(kind, KIND_THROUGH_NEXT);
@@ -628,10 +651,11 @@ fn extrude(
     } else {
         return Err(format!("the extent kind {kind} is not 13, 14, 16 or 72"));
     };
-    Ok((
-        extrusion(profiles, span, against, cut)?,
+    Ok(Extruded {
+        operation: extrusion(profiles, span, against, cut)?,
         profile_side_unread,
-    ))
+        limits_cross: false,
+    })
 }
 
 fn extrusion(
@@ -1004,8 +1028,11 @@ pub(crate) fn project(
                     geometry: &geometry,
                     stored: profiles.len(),
                 };
-                let (operation, profile_side_unread) =
-                    extrude(cluster, types, &object, end, cut, &run)?;
+                let Extruded {
+                    operation,
+                    profile_side_unread,
+                    limits_cross,
+                } = extrude(cluster, types, &object, end, cut, &run)?;
                 if profile_side_unread {
                     losses.push(SolidEdgeLossCode::FeatureExtentUnread.note(format!(
                         "feature object {:#x}: the profile side does not read; the feature keeps its profiles and extent and leaves its members unstated",
@@ -1038,6 +1065,12 @@ pub(crate) fn project(
                 {
                     losses.push(SolidEdgeLossCode::FeatureLimitPlanesAssumed.note(format!(
                         "feature object {:#x}: the start reference plane and end reference plane or topology proxy are assumed to limit the extent; an end face uses the proxy identifier as a native face pick",
+                        entry.object
+                    )));
+                }
+                if limits_cross {
+                    losses.push(SolidEdgeLossCode::FeatureLimitPlanesAssumed.note(format!(
+                        "feature object {:#x}: the limiting planes cross inside the profile; the stored side is assumed to give their order",
                         entry.object
                     )));
                 }

@@ -15,8 +15,9 @@ use cadmpeg_ir::design::selection::{PickTarget, Picks};
 
 use crate::features::feature_id;
 use crate::test_support::{
-    mirror_document, mirror_document_listing, pattern_document, Member2d, MirrorSpec, PatternSpec,
-    ProfileFrame,
+    copied_seed_document, mirror_document, mirror_document_listing, pattern_document,
+    smart_pattern_document, CopiedSeedSpec, Member2d, MirrorSpec, PatternSpec, ProfileFrame, COPY,
+    SOURCES,
 };
 use crate::SolidEdgeCodec;
 
@@ -319,7 +320,7 @@ fn mirror_about_y_15_with_negative_normal() {
 }
 
 #[test]
-fn mirror_of_two_seeds_reads_the_plane_at_333() {
+fn mirror_of_two_seeds_reads_the_plane_after_the_function_name() {
     let result = decode(mirror_document(&MirrorSpec {
         count: 2,
         seeds: &[10, 13],
@@ -553,4 +554,130 @@ fn an_unlisted_seed_is_refused_with_its_class() {
         .unwrap_err()
         .contains("ReferencePlaneObject"));
     assert!(super::seed_of(&cluster, &types, &listed, 9, 3).is_err());
+}
+
+#[test]
+fn smart_pattern_reads_its_seed_after_any_occurrence_count() {
+    for occurrences in [1, 2, 4] {
+        let copies = u32::try_from(occurrences).unwrap();
+        let result = decode(smart_pattern_document(
+            &PatternSpec {
+                frame: &XY,
+                seed: 10,
+                kind: 1,
+                counts: [copies + 1, 1],
+                steps: [0.005, 0.004],
+                geometry: &[
+                    Member2d::Line([0.0, 0.0, 0.01, 0.0]),
+                    Member2d::Line([0.01, 0.0, 0.01, 0.01]),
+                ],
+                guid: true,
+            },
+            occurrences,
+        ));
+        assert_seed(pattern(&result));
+        let PatternLayout::Linear(LinearLayout { first, .. }) = &pattern(&result).layout else {
+            panic!("expected a linear layout");
+        };
+        let (count, pitch) = length_run(&first.run);
+        assert_eq!(count, copies + 1);
+        assert!(near(pitch, 5.0));
+        assert!(!codes(&result).contains(&"feature.pattern-unread".to_owned()));
+        assert!(!codes(&result).contains(&"feature.pattern-seed-assumed".to_owned()));
+    }
+}
+
+fn copied_seed(seeds: &[u32], picks: &[u32], members: [u32; 2]) -> DecodeResult {
+    decode(copied_seed_document(&CopiedSeedSpec {
+        seeds,
+        picks,
+        members,
+        copy_function: "JMProtrusionFunction",
+    }))
+}
+
+#[test]
+fn mirror_of_a_copy_repeats_the_group_that_makes_it() {
+    let [source, _] = SOURCES;
+    for (seeds, picks) in [
+        (vec![COPY], vec![source]),
+        (vec![10, COPY], vec![source, 10]),
+    ] {
+        let result = copied_seed(&seeds, &picks, [COPY, 0]);
+        let PatternSeeds::Features { features, .. } = &pattern(&result).seeds else {
+            panic!("expected feature seeds");
+        };
+        let Picks::Named(members) = &features.picks else {
+            panic!("expected named picks");
+        };
+        let targets: Vec<_> = members
+            .as_slice()
+            .iter()
+            .map(|pick| pick.target.clone())
+            .collect();
+        let expected: Vec<_> = picks
+            .iter()
+            .map(|&id| PickTarget::FeatureResult(feature_id(id)))
+            .collect();
+        assert_eq!(targets, expected);
+        let (origin, _) = plane_of(&result);
+        assert!(near3(origin, [20.0, 0.0, 0.0]));
+        let note = result
+            .report()
+            .losses
+            .iter()
+            .find(|loss| loss.code.local_code() == "feature.pattern-seed-assumed")
+            .unwrap();
+        assert!(
+            note.message.contains("copy 1 of group 0xe"),
+            "{}",
+            note.message
+        );
+        assert!(!codes(&result).contains(&"feature.pattern-unread".to_owned()));
+    }
+}
+
+#[test]
+fn mirror_of_a_copy_without_a_readable_copy_set_names_the_unread_position() {
+    let result = copied_seed(&[COPY], &[SOURCES[0]], [0, 0]);
+    assert!(matches!(pattern(&result).layout, PatternLayout::Mirror(_)));
+    assert!(result.report().losses.iter().any(|loss| {
+        loss.code.local_code() == "feature.pattern-seed-assumed"
+            && loss.message.contains("copy position")
+    }));
+}
+
+#[test]
+fn mirror_of_a_copy_without_one_source_group_stays_unresolved() {
+    let [first, second] = SOURCES;
+    for (seeds, picks, members) in [
+        // Two picked groups for one copy.
+        (vec![COPY], vec![first, second], [COPY, 0]),
+        // The picks name no group.
+        (vec![COPY], vec![10], [COPY, 0]),
+        (vec![10, COPY], vec![10], [COPY, 0]),
+        // The picks leave out a listed seed.
+        (vec![10, COPY], vec![first], [COPY, 0]),
+        // The copy set and the picks name different groups.
+        (vec![COPY], vec![first], [0, COPY]),
+        // Two copy sets hold the copy.
+        (vec![COPY], vec![first], [COPY, COPY]),
+    ] {
+        let result = copied_seed(&seeds, &picks, members);
+        assert!(unresolved(&result), "{seeds:?} {picks:?} {members:?}");
+        assert!(codes(&result).contains(&"feature.pattern-unread".to_owned()));
+        assert!(!codes(&result).contains(&"feature.pattern-seed-assumed".to_owned()));
+    }
+}
+
+#[test]
+fn mirror_of_a_fast_pattern_function_part_stays_unresolved() {
+    let result = decode(copied_seed_document(&CopiedSeedSpec {
+        seeds: &[COPY],
+        picks: &[SOURCES[0]],
+        members: [0, 0],
+        copy_function: "JMFastPatternFunction",
+    }));
+    assert!(unresolved(&result));
+    assert!(codes(&result).contains(&"feature.pattern-unread".to_owned()));
 }
