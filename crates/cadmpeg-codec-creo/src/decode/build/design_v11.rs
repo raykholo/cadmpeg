@@ -95,20 +95,9 @@ pub(super) fn project(
     losses.extend(path_sweep_loss_notes(
         timeline.iter().map(|record| &record.operation),
     ));
-    let walls = timeline
-        .iter()
-        .filter(|record| {
-            matches!(
-                record.operation,
-                crate::decode::operation::Operation::Wall { .. }
-            )
-        })
-        .count();
-    if walls != 0 {
-        losses.push(crate::loss::CreoLossCode::FeatureWallOperandsUnresolved.note(format!(
-            "{walls} flat-wall feature(s) retain an unread material side; unresolved profile and thickness operands remain unread."
-        )));
-    }
+    losses.extend(wall_loss_notes(
+        timeline.iter().map(|record| &record.operation),
+    ));
     let unread_directions = ir
         .design
         .features
@@ -639,6 +628,35 @@ fn path_sweep_loss_notes<'a>(
     if unwitnessed != 0 {
         notes.push(crate::loss::CreoLossCode::FeatureSweepBlendFormOnly.note(format!(
             "{unwitnessed} trajectory sweep or blend feature(s) are read from the feature form alone, without a feature name record."
+        )));
+    }
+    notes
+}
+
+/// The loss notes of the flat walls among `operations`: a wall states its
+/// material side from its own caps, or retains it unread.
+fn wall_loss_notes<'a>(
+    operations: impl IntoIterator<Item = &'a crate::decode::operation::Operation>,
+) -> Vec<cadmpeg_ir::report::loss::LossNote> {
+    let (mut unread, mut sided) = (0_usize, 0_usize);
+    for operation in operations {
+        if let crate::decode::operation::Operation::Wall { side, .. } = operation {
+            if side.is_some() {
+                sided += 1;
+            } else {
+                unread += 1;
+            }
+        }
+    }
+    let mut notes = Vec::new();
+    if unread != 0 {
+        notes.push(crate::loss::CreoLossCode::FeatureWallOperandsUnresolved.note(format!(
+            "{unread} flat-wall feature(s) retain an unread material side; unresolved profile and thickness operands remain unread."
+        )));
+    }
+    if sided != 0 {
+        notes.push(crate::loss::CreoLossCode::FeatureWallSideInferred.note(format!(
+            "{sided} flat-wall feature(s) take the material side from their own caps, one on the section plane and one a thickness from it; no stored field names the side."
         )));
     }
     notes

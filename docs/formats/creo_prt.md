@@ -640,9 +640,23 @@ start a sibling surface row. The count is the frame's slot extent; a slot may
 have no materialized fixed-prefix row header. Every unique validated row inside
 the frame is retained when the validated-row count does not exceed the stored
 count. More validated headers than slots makes the frame invalid and withholds
-all rows from it. A frame is complete only when its number of unique validated
-rows equals the stored count. Datum and prototype joins require a complete
-frame and do not use rows from an incomplete frame.
+all rows from it. A frame is complete only when its unique validated rows and
+its unoriented plane slots together equal the stored count. Datum and prototype
+joins require a complete frame and do not use rows from an incomplete frame.
+
+An unoriented plane slot follows a row close `e3` and has this header and
+envelope:
+
+```
+<geom_id_ci> 22 <feat_id_ci> 00 f6 00 18 e6 18 e7 05 [f7 <reference_ci>] e3
+```
+
+Its `orient` is `00`, its `boundary_type` is null, its `next_geom_ptr` is `0`,
+and its ten envelope values are zero. A plane local system follows. The slot
+fills one place of the count and ends the row before it. It is not a surface
+row: it has no face side. A header with orientation `00` and any other boundary
+byte, next pointer, type, or envelope is not such a slot. The role of the plane
+is open (GS-40).
 
 A positional surface parameter body ends at its compound close, the next validated surface-row header, or a named-record header. A named-record boundary has `e0`, a field-type byte in `00..24`, a nonempty ASCII identifier beginning with a letter, and a null terminator. An `e0` byte inside an opaque numeric or pointer token is not a boundary.
 
@@ -2917,7 +2931,8 @@ A positional eight-slot endpoint body with a token-boundary `1a` literal or
 `00 04 <low>` replacement uses the angular scalar stream in §4.1.1. A
 complete standard stateful endpoint body has precedence. The angular body
 contains exactly eight finite slots and consumes its complete boundary.
-Its full-width literal openers are `19`, `28`, `2d`, `32`, and `46`.
+Its full-width literal openers are `19`, `28`, `2d`, `32`, `41`, and `46`.
+`41 <tail7>` is the negative value `bf <tail7>`, as in §4.1.1.
 The exact wrapper `d7 e8 03 <scalar> 1e` selects the held-scalar production at
 a token boundary. It occupies one held scalar slot and retains the row-lane
 literal grammar; wrapper bytes are not parameter values. A payload byte sequence
@@ -6276,7 +6291,16 @@ wall thickness; its absolute value is the thickness in model length units.
 Repeated thickness dimensions must agree in signed value. An unread, zero,
 or conflicting value leaves thickness unread. Other owners and dimension
 types do not supply wall thickness. The signed value is retained separately
-from the positive IR thickness, and the material side remains unread (DE-46).
+from the positive IR thickness.
+
+No field is known to name the material side (DE-46). The wall's own caps supply
+it. The caps are the plane rows that the wall owns and that are parallel to its
+section. When one cap is on the section plane and one is a thickness from it
+along the section normal, the material is along the normal; when that cap is a
+thickness against the normal, the material is against it. The reading reports
+`creo/feature.wall-side-inferred`. An unread plane row of the wall, a missing
+cap, caps on both sides, or a parallel plane at another distance leaves the side
+unread and reports `creo/feature.wall-operands-unresolved`.
 
 ### Flange wall form
 
