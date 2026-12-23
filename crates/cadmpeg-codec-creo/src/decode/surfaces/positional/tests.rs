@@ -549,6 +549,9 @@ fn positional_0x2a_ruled_srf_arc_z_decodes_and_evaluates_as_ruled_surface() {
         .decode(&mut Cursor::new(&prt), &DecodeOptions::default())
         .expect("decode synthetic 0x2a ruled_srf part");
 
+    let kind = crate::loss::CreoLossCode::GeometryRuledLineRailAssumed.kind();
+    assert!(decoded.report().losses.iter().all(|loss| loss.code != kind));
+
     assert!(!decoded
         .ir()
         .geometry
@@ -683,6 +686,8 @@ fn a_line_ruled_to_an_arc_pairs_equal_fractions_of_both_rails() {
     let decoded = CreoCodec
         .decode(&mut Cursor::new(&prt), &DecodeOptions::default())
         .expect("decode synthetic line to arc ruled_srf part");
+    let kind = crate::loss::CreoLossCode::GeometryRuledLineRailAssumed.kind();
+    assert!(decoded.report().losses.iter().any(|loss| loss.code == kind));
     let surface = SurfaceId::mint("creo:visibgeom:surface#7").expect("valid surface id");
     let index = ModelIndex::build(decoded.ir());
     for fraction in [0.0, 0.25, 0.5, 1.0] {
