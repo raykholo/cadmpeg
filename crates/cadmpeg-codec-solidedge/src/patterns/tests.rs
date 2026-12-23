@@ -746,7 +746,7 @@ fn a_seed_that_is_also_a_member_of_a_seed_group_is_one_seed() {
 }
 
 /// The older form of a pattern of `kind` with four instances at 30 degrees.
-fn older(kind: u32, class: &str) -> DecodeResult {
+fn older(kind: u32, class: &str, suppressed: &[usize]) -> DecodeResult {
     decode(older_pattern_document(
         &PatternSpec {
             frame: &XY,
@@ -758,12 +758,13 @@ fn older(kind: u32, class: &str) -> DecodeResult {
             guid: true,
         },
         class,
+        suppressed,
     ))
 }
 
 #[test]
 fn an_older_group_and_pattern_object_store_a_circular_pattern() {
-    let result = older(2, "Rectangular Pattern Object");
+    let result = older(2, "Rectangular Pattern Object", &[]);
     let pattern = pattern(&result);
     assert_seed(pattern);
     let PatternLayout::Circular(CircularLayout { axis, angular, .. }) = &pattern.layout else {
@@ -781,6 +782,28 @@ fn an_older_group_and_pattern_object_store_a_circular_pattern() {
     assert_eq!(*count, 4);
     assert!(near(step.get(), FRAC_PI_6));
     assert!(codes(&result).contains(&"feature.legacy-operands-assumed".to_owned()));
+    assert_eq!(pattern.instances, skipped(&[]));
+    assert_eq!(count_of(&result, "feature.pattern-occurrences-assumed"), 1);
+}
+
+#[test]
+fn an_older_occurrence_table_states_its_suppressed_occurrences() {
+    let result = older(2, "Rectangular Pattern Object", &[1, 3]);
+    assert_eq!(pattern(&result).instances, skipped(&[&[1], &[3]]));
+    let reason = group_loss(&result, "feature.pattern-occurrences-assumed").unwrap();
+    assert!(
+        reason.contains("assumed to state its suppression"),
+        "{reason}"
+    );
+    assert!(valid(&result));
+}
+
+#[test]
+fn an_older_table_that_suppresses_the_seed_does_not_read() {
+    let result = older(2, "Rectangular Pattern Object", &[0, 1]);
+    assert_eq!(pattern(&result).instances, skipped(&[]));
+    let reason = group_loss(&result, "feature.pattern-occurrences-assumed").unwrap();
+    assert!(reason.contains("holds no occurrence table"), "{reason}");
 }
 
 #[test]
@@ -790,7 +813,7 @@ fn earlier_pattern_parameters_need_the_older_class_and_the_circular_kind() {
         (1, "Rectangular Pattern Object"),
         (3, "Rectangular Pattern Object"),
     ] {
-        let result = older(kind, class);
+        let result = older(kind, class, &[]);
         assert!(unresolved(&result), "{class} {kind}");
         assert!(codes(&result).contains(&"feature.pattern-unread".to_owned()));
     }

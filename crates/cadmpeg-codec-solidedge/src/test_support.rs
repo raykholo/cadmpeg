@@ -1656,11 +1656,12 @@ use profiles::{put_reals, put_words};
 
 mod patterns;
 pub(crate) use patterns::{
-    copied_seed_document, fast_mirror_document, listed_fast_mirror_document, mirror_document,
-    mirror_document_listing, mirror_of_mirror_document, mirror_of_user_pattern_document,
-    mirrored_pattern_document, older_pattern_document, pattern_document,
-    recorded_smart_pattern_document, smart_pattern_document, CopiedSeedSpec, CopySource,
-    MirrorSpec, PatternSpec, FAST_GROUP, FIRST_COPY, SECOND_MIRROR, SOURCES, USER_GROUP,
+    chained_pattern_classes, chained_smart_pattern, copied_seed_document, fast_mirror_document,
+    listed_fast_mirror_document, mirror_document, mirror_document_listing,
+    mirror_of_mirror_document, mirror_of_user_pattern_document, mirrored_pattern_document,
+    older_pattern_document, pattern_document, recorded_smart_pattern_document,
+    smart_pattern_document, ChainedPattern, CopiedSeedSpec, CopySource, MirrorSpec, PatternSpec,
+    CHAINED_GROUP, FAST_GROUP, FIRST_COPY, SECOND_MIRROR, SOURCES, USER_GROUP,
 };
 
 mod assembly;

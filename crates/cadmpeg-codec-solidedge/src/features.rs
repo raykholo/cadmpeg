@@ -140,7 +140,7 @@ struct Entries {
 pub(crate) struct SectionList {
     last: u32,
     objects: Vec<u32>,
-    /// The section objects that are not items of the feature list.
+    /// The objects that the list accounts for and that are not its items.
     apart: Vec<u32>,
     /// The number of entries of the flat-pattern section.
     flat: usize,
@@ -216,7 +216,10 @@ pub(crate) fn navigator(cluster: &Cluster<'_>, types: &TypeTable) -> Navigator {
             return Navigator::Features {
                 last,
                 listed,
-                sections: SectionList::default(),
+                sections: SectionList {
+                    apart: groups.apart(),
+                    ..SectionList::default()
+                },
                 opaque_tail: false,
             };
         }
@@ -256,8 +259,8 @@ fn owner_last_feature(cluster: &Cluster<'_>, types: &TypeTable) -> Option<u32> {
 }
 
 /// The features of a predecessor chain: a folder entry for each pattern group
-/// of `groups` immediately before its first member, and each mirror group in
-/// place of the parts that it created (§4.2).
+/// of `groups` immediately before its first member, and each mirror and smart
+/// pattern group in place of the parts that it created (§4.2).
 fn listed_chain(
     cluster: &Cluster<'_>,
     types: &TypeTable,
@@ -383,8 +386,14 @@ fn construction_predecessor(bytes: &[u8]) -> Option<u32> {
     )
 }
 
-/// The assumptions of a feature order read from the predecessor chain.
-fn chain_assumption(cluster: &Cluster<'_>, types: &TypeTable, listed: &[Listed]) -> String {
+/// The assumptions of a feature order read from the predecessor chain. `apart`
+/// holds the objects that a listed group stands for.
+fn chain_assumption(
+    cluster: &Cluster<'_>,
+    types: &TypeTable,
+    listed: &[Listed],
+    apart: &[u32],
+) -> String {
     let mut text =
         "feature order uses the predecessor chain and unique mirror or pattern carriers".to_owned();
     if listed
@@ -408,27 +417,23 @@ fn chain_assumption(cluster: &Cluster<'_>, types: &TypeTable, listed: &[Listed])
         text.push_str(&note);
     }
     let mut placed: BTreeSet<u32> = listed.iter().map(|entry| entry.object).collect();
-    let mirrors: Vec<Object<'_>> = listed
+    let (mirrors, patterns): (Vec<Object<'_>>, Vec<Object<'_>>) = listed
         .iter()
         .filter(|entry| entry.kind == Kind::Group)
         .filter_map(|entry| cluster.object(entry.object))
-        .filter(|group| {
-            group_carrier(cluster, types, group).is_none()
-                && part_groups::mirror_group(group.bytes).is_some()
-        })
-        .collect();
-    if !mirrors.is_empty() {
-        let note = format!(
-            "; {} mirror group(s) with no carrier stand in place of the parts that they created",
-            mirrors.len()
-        );
-        text.push_str(&note);
+        .filter(|group| group_carrier(cluster, types, group).is_none())
+        .partition(|group| part_groups::mirror_group(group.bytes).is_some());
+    for (groups, what) in [(mirrors, "mirror"), (patterns, "smart pattern")] {
+        if !groups.is_empty() {
+            let note = format!(
+                "; {} {what} group(s) with no carrier stand in place of the parts that they \
+                 created",
+                groups.len()
+            );
+            text.push_str(&note);
+        }
     }
-    placed.extend(
-        mirrors
-            .iter()
-            .filter_map(|group| part_groups::result_group(cluster, types, group)),
-    );
+    placed.extend(apart);
     let unplaced = cluster
         .objects()
         .filter(|object| {
@@ -1500,7 +1505,7 @@ pub(crate) fn project<'a>(
     {
         losses.push(
             SolidEdgeLossCode::FeatureChainAssumed
-                .note(chain_assumption(&cluster, &types, &listed)),
+                .note(chain_assumption(&cluster, &types, &listed, &apart)),
         );
     }
     if types.has_legacy_feature_storage() || holds_assumed_class(&cluster, &types, |_| true) {

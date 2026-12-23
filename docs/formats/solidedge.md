@@ -449,6 +449,12 @@ end of its function name:
 | 96 | `u32` `0x80000000` |
 | 100 + 20·`k` | `u32` identifier of seed `k`, from 0 to `s` − 1 |
 
+A smart pattern group stores the function name `JMSmartPatternFunction` in its
+own object (§8.1). It names no carrier. The profile and the seed list have the
+offsets of §8.1, and the occurrence records have the offsets of §8.3. The `u32`
+40 bytes after the end of its function name is the part before the first
+created part.
+
 A seed is a part or a group. A pattern group as a seed stands for its members.
 The mirror group lists its results before the function name: one part, or one
 group that stores no function name. That second group lists the created parts
@@ -457,15 +463,30 @@ identifiers. In one form the first identifier is 5 bytes after the start of the
 count and the identifiers are 13 bytes apart. In the other form both distances
 are 16 bytes. The position of the list in the object varies.
 
+A smart pattern group has a result list of the same form before its function
+name. It lists one result group for each occurrence that it adds, in the order
+of the occurrence records. A suppressed occurrence has no result group. A smart
+pattern of one seed can list one part for each occurrence. Each result group
+lists one part for each seed.
+
 The created parts are one run of the chain, directly after the part that the
-mirror group names at 40. The list order can differ from the chain order. The
-mirror group replaces the created parts in the feature order and reads as a
-mirror of its seeds (§8.2) under `feature.mirror-layout-assumed`. A mirror
-group does not get a place when its plane does not read, when no result list
-or more than one run agrees with the chain, when another mirror group lists one
-of its parts, or when a seed is not in the feature order before it. Its created
-parts then stay in the order. A rollback position that names a created part of a
-placed mirror group is the position of that group. DR-4389 lists the fields of
+mirror or smart pattern group names at 40. The list order can differ from the
+chain order inside one result group. The parts of the result groups of a smart
+pattern follow one another in list order. The group replaces the created parts
+in the feature order. A mirror group reads as a mirror of its seeds (§8.2) under
+`feature.mirror-layout-assumed`. A smart pattern group reads as in §8.1. The
+decoder names the place of these groups in the text of `feature.chain-assumed`.
+The created parts and the result groups belong to the group, so
+`feature.unlisted` does not count them.
+
+A mirror or smart pattern group does not get a place when its plane or its
+pattern profile does not read, when no result list or more than one run agrees
+with the chain, when another of these groups lists one of its parts, or when a
+seed is not in the feature order before it. A smart pattern group also gets no
+place when its occurrence records do not read or do not agree with its pattern
+object, or when the number of its results does not agree with its occurrences
+and seeds. The created parts then stay in the order. A rollback position that
+names a created part of a placed group is the position of that group. DR-4389 lists the fields of
 these groups that are not read.
 
 A `JMPartCopyFunction` reads as a linked stored body under the assumption in §6.6. Unread operands mark the feature unstated. See DR-1017.
@@ -1603,8 +1624,26 @@ indices zero is the seed. The two suppression words are `1` for a suppressed
 occurrence and `0` for each other occurrence. For a circular pattern, the
 first index is the number of angle steps from the seed. A table with another
 count, another order of indices or other suppression words leaves the pattern
-unresolved. An older pattern object can hold no table that reads. The decoder
-then states all occurrences and charges `feature.pattern-occurrences-assumed`.
+unresolved.
+
+An older pattern object stores its occurrence table in another form. With `F`
+the offset of the older fields, 8 bytes before `E`, the entries start at
+`F` + 70 and are in the same order. The object states no entry count: the
+number of entries is the product of the two counts.
+An entry of the older occurrence table has 8 bytes:
+
+| Offset | Field |
+| ---: | --- |
+| 0 | `u16` older index along the first direction |
+| 2 | `u16` older index along the second direction |
+| 4 | `u32` older suppression word |
+
+The word is `0` for each occurrence that the pattern makes. The decoder reads
+`1` as a suppressed occurrence and charges
+`feature.pattern-occurrences-assumed` for a table that it reads in this form.
+When the older table does not read, the decoder states all occurrences and
+charges the same code. The occurrence records of a smart pattern settle the
+occurrences of its table without this loss.
 
 The design states each suppressed occurrence as a skipped instance. A
 linear pattern of two runs names it by both indices, and a circular pattern or

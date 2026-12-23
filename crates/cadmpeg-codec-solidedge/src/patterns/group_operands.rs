@@ -6,7 +6,7 @@ use std::collections::BTreeSet;
 
 use cadmpeg_core::decode::View;
 
-use super::{MIRROR_COPIES_BASE, SMART_PATTERN_FUNCTION, USER_PATTERN_FUNCTION};
+use super::{Occurrences, MIRROR_COPIES_BASE, SMART_PATTERN_FUNCTION, USER_PATTERN_FUNCTION};
 use crate::extents::PART_CLASS;
 use crate::features::{Listed, GROUP_CLASS};
 use crate::layout::{group_occurrence, group_occurrences, mirror_group};
@@ -37,6 +37,15 @@ pub(super) struct Records {
     pub(super) made: Vec<bool>,
     /// Bytes of all the records.
     len: usize,
+}
+
+impl Records {
+    /// Whether the records and the occurrences of the pattern object state the
+    /// same grid and the same suppressed occurrences.
+    pub(super) fn agree(&self, occurrences: &Occurrences) -> bool {
+        self.counts == occurrences.counts
+            && self.made.iter().copied().skip(1).eq(occurrences.made())
+    }
 }
 
 /// The occurrence records of `group`. `None` where a record does not have the

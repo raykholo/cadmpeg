@@ -687,6 +687,19 @@ Parsed by:
 | 4 | 4 | `first_flag` | `u32` | little | spec | \| 4 \| `u32` first suppression word \| |
 | 8 | 4 | `second_flag` | `u32` | little | spec | \| 8 \| `u32` second suppression word \| |
 
+## `pattern_occurrence_older`
+
+Spec §8.1 · layout: byte offsets · size: 8 B
+
+Parsed by:
+- `crates/cadmpeg-codec-solidedge/src/patterns.rs`
+
+| Offset | Size | Field | Type | Endian | Src | Meaning |
+| -----: | ---: | ----- | ---- | ------ | --- | ------- |
+| 0 | 2 | `first_index` | `u16` | little | spec | \| 0 \| `u16` older index along the first direction \| |
+| 2 | 2 | `second_index` | `u16` | little | spec | \| 2 \| `u16` older index along the second direction \| |
+| 4 | 4 | `flag` | `u32` | little | spec | \| 4 \| `u32` older suppression word \| |
+
 ## `group_occurrences`
 
 Spec §8.3 · layout: byte offsets · size: 52 B

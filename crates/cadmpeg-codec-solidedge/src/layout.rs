@@ -541,6 +541,18 @@ pub(crate) mod pattern_occurrence {
     pub(crate) const SECOND_FLAG: usize = 8;
 }
 
+/// Byte offsets for the `pattern_occurrence_older` record.
+///
+/// Spec §8.1. Record length 8 B.
+pub(crate) mod pattern_occurrence_older {
+    /// Offset of `first_index` (`u16`, little-endian). Spec §8.1.
+    pub(crate) const FIRST_INDEX: usize = 0;
+    /// Offset of `second_index` (`u16`, little-endian). Spec §8.1.
+    pub(crate) const SECOND_INDEX: usize = 2;
+    /// Offset of `flag` (`u32`, little-endian). Spec §8.1.
+    pub(crate) const FLAG: usize = 4;
+}
+
 /// Byte offsets for the `group_occurrences` record.
 ///
 /// Spec §8.3. Record length 52 B.

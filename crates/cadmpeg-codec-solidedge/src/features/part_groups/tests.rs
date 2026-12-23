@@ -6,7 +6,10 @@ use crate::layout::{
     feature_predecessor, group_member_slots as slots, group_mirror_slots as mirror, reference_plane,
 };
 use crate::psm::{Cluster, SpaceMap, TypeTable};
-use crate::test_support::{cluster_and_map, part_body, type_table, Object};
+use crate::test_support::{
+    chained_pattern_classes, chained_smart_pattern, cluster_and_map, part_body, type_table,
+    ChainedPattern, Member2d, Object, PatternSpec, ProfileFrame, CHAINED_GROUP,
+};
 
 const CLASSES: [&str; 4] = [
     "PartObject",
@@ -146,10 +149,18 @@ fn owner(last: u32) -> Object {
 }
 
 fn read<T>(objects: &[Object], with: impl Fn(&Cluster<'_>, &TypeTable) -> T) -> T {
+    read_as(&CLASSES, objects, with)
+}
+
+fn read_as<T>(
+    classes: &[&str],
+    objects: &[Object],
+    with: impl Fn(&Cluster<'_>, &TypeTable) -> T,
+) -> T {
     let (bytes, map) = cluster_and_map(objects);
     let map = SpaceMap::parse(&map).unwrap();
     let cluster = Cluster::parse(&bytes, &map).unwrap();
-    let types = TypeTable::parse(&type_table(&CLASSES, &[])).unwrap();
+    let types = TypeTable::parse(&type_table(classes, &[])).unwrap();
     with(&cluster, &types)
 }
 
@@ -159,7 +170,11 @@ type Order = Vec<(u32, Option<Vec<u32>>)>;
 /// The objects in the feature order, each with the members of a folder, and
 /// the last built feature.
 fn order(objects: &[Object]) -> (Order, u32) {
-    let Navigator::Features { listed, last, .. } = read(objects, navigator) else {
+    order_as(&CLASSES, objects)
+}
+
+fn order_as(classes: &[&str], objects: &[Object]) -> (Order, u32) {
+    let Navigator::Features { listed, last, .. } = read_as(classes, objects, navigator) else {
         panic!("expected chain order");
     };
     let entries = listed
@@ -435,4 +450,236 @@ fn two_groups_that_name_one_carrier_leave_the_order_unread() {
         read(&objects, chain_order),
         Err("two groups name the same carrier")
     );
+}
+
+/// The chain of a feature, two seeds, the parts of two added occurrences and a
+/// later feature.
+const PATTERN_CHAIN: [(u32, u32); 8] = [
+    (90, 0),
+    (30, 90),
+    (31, 30),
+    (40, 31),
+    (41, 40),
+    (42, 41),
+    (43, 42),
+    (50, 43),
+];
+/// The order of [`PATTERN_CHAIN`].
+const CHAIN_ORDER: [u32; 8] = [90, 30, 31, 40, 41, 42, 43, 50];
+
+/// A pattern of two seeds with two added occurrences.
+fn two_seeds() -> ChainedPattern<'static> {
+    ChainedPattern {
+        chain: &PATTERN_CHAIN,
+        previous: 31,
+        seeds: &[30, 31],
+        made: &[0, 1, 1],
+        suppressed: &[],
+        results: &[60, 61],
+        holders: &[(60, &[41, 40]), (61, &[42, 43])],
+    }
+}
+
+/// The objects of a circular pattern of three occurrences over `group`.
+fn smart_pattern(group: &ChainedPattern<'_>) -> Vec<Object> {
+    let occurrences = u32::try_from(group.made.len()).unwrap();
+    chained_smart_pattern(
+        &PatternSpec {
+            frame: &ProfileFrame {
+                origin: [0.0, 0.0, 0.0],
+                normal: [0.0, 0.0, 1.0],
+                x_axis: [1.0, 0.0, 0.0],
+            },
+            seed: 0,
+            kind: 2,
+            counts: [occurrences, 1],
+            steps: [std::f64::consts::FRAC_PI_3, 0.0],
+            geometry: &[Member2d::Arc([
+                0.01,
+                0.02,
+                0.01,
+                0.0,
+                std::f64::consts::TAU,
+            ])],
+            guid: true,
+        },
+        group,
+    )
+}
+
+fn smart_pattern_order(group: &ChainedPattern<'_>) -> Vec<u32> {
+    order_as(&chained_pattern_classes(), &smart_pattern(group))
+        .0
+        .into_iter()
+        .map(|(id, _)| id)
+        .collect()
+}
+
+#[test]
+fn a_smart_pattern_group_replaces_the_parts_of_its_result_groups() {
+    let mut objects = smart_pattern(&two_seeds());
+    let classes = chained_pattern_classes();
+    let placed: Vec<u32> = order_as(&classes, &objects)
+        .0
+        .into_iter()
+        .map(|(id, _)| id)
+        .collect();
+    assert_eq!(placed, [90, 30, 31, CHAINED_GROUP, 50]);
+    let mut owner = owner(42);
+    owner.form = 3;
+    objects.push(owner);
+    assert_eq!(order_as(&classes, &objects).1, CHAINED_GROUP);
+}
+
+#[test]
+fn a_smart_pattern_group_of_one_seed_can_list_its_parts() {
+    let group = ChainedPattern {
+        previous: 31,
+        seeds: &[31],
+        results: &[40, 41],
+        holders: &[],
+        ..two_seeds()
+    };
+    assert_eq!(
+        smart_pattern_order(&group),
+        [90, 30, 31, CHAINED_GROUP, 42, 43, 50]
+    );
+}
+
+#[test]
+fn a_suppressed_occurrence_of_a_smart_pattern_group_has_no_result() {
+    let group = ChainedPattern {
+        made: &[0, 1, 0],
+        suppressed: &[2],
+        results: &[60],
+        holders: &[(60, &[40, 41])],
+        ..two_seeds()
+    };
+    assert_eq!(
+        smart_pattern_order(&group),
+        [90, 30, 31, CHAINED_GROUP, 42, 43, 50]
+    );
+}
+
+#[test]
+fn a_smart_pattern_group_that_contradicts_the_chain_leaves_its_parts_in_the_order() {
+    for (case, group) in [
+        (
+            "another predecessor",
+            ChainedPattern {
+                previous: 30,
+                ..two_seeds()
+            },
+        ),
+        (
+            "fewer results than occurrences",
+            ChainedPattern {
+                results: &[60],
+                ..two_seeds()
+            },
+        ),
+        (
+            "result groups in another order",
+            ChainedPattern {
+                results: &[61, 60],
+                ..two_seeds()
+            },
+        ),
+        (
+            "fewer parts than seeds",
+            ChainedPattern {
+                holders: &[(60, &[40]), (61, &[41])],
+                ..two_seeds()
+            },
+        ),
+        (
+            "a seed after the results",
+            ChainedPattern {
+                seeds: &[30, 50],
+                ..two_seeds()
+            },
+        ),
+        (
+            "records and table that disagree",
+            ChainedPattern {
+                suppressed: &[1],
+                ..two_seeds()
+            },
+        ),
+    ] {
+        assert_eq!(smart_pattern_order(&group), CHAIN_ORDER, "{case}");
+    }
+}
+
+/// The report of a document with `objects` of the classes `classes`.
+fn decode(classes: &[&str], objects: &[Object]) -> cadmpeg_ir::codec::DecodeResult {
+    use cadmpeg_ir::codec::{Codec, DecodeOptions};
+    let (cluster, map) = cluster_and_map(objects);
+    let file = crate::test_support::document(&[
+        ("PSMcluster0", cluster),
+        ("PSMspacemap/0x00000000", map),
+        ("PSMtypetable", type_table(classes, &[])),
+    ]);
+    crate::SolidEdgeCodec
+        .decode(&mut std::io::Cursor::new(file), &DecodeOptions::default())
+        .unwrap()
+}
+
+fn messages(result: &cadmpeg_ir::codec::DecodeResult, code: &str) -> Vec<String> {
+    result
+        .report()
+        .losses
+        .iter()
+        .filter(|loss| loss.code.local_code() == code)
+        .map(|loss| loss.message.clone())
+        .collect()
+}
+
+#[test]
+fn a_placed_smart_pattern_group_accounts_for_the_parts_that_it_created() {
+    use cadmpeg_ir::design::feature::FeatureOperation;
+    use cadmpeg_ir::design::ops::shared::PatternLayout;
+
+    let classes = chained_pattern_classes();
+    let result = decode(&classes, &smart_pattern(&two_seeds()));
+    let feature = result
+        .ir()
+        .design
+        .features
+        .iter()
+        .find(|feature| feature.id == feature_id(CHAINED_GROUP))
+        .unwrap();
+    let FeatureOperation::Pattern(pattern) = &feature.definition.operation else {
+        panic!("expected a pattern");
+    };
+    assert!(matches!(pattern.layout, PatternLayout::Circular(_)));
+    assert!(messages(&result, "feature.pattern-occurrences-assumed").is_empty());
+    assert!(messages(&result, "feature.unlisted").is_empty());
+    let assumed = messages(&result, "feature.chain-assumed");
+    assert!(assumed[0].contains("1 smart pattern group(s) with no carrier"));
+    assert!(!assumed[0].contains("have no place"));
+
+    let unplaced = ChainedPattern {
+        previous: 30,
+        ..two_seeds()
+    };
+    let result = decode(&classes, &smart_pattern(&unplaced));
+    assert_eq!(messages(&result, "feature.unlisted").len(), 1);
+    assert!(messages(&result, "feature.chain-assumed")[0].contains("3 group or construction"));
+}
+
+#[test]
+fn a_placed_mirror_group_accounts_for_the_parts_that_it_created() {
+    let mut objects = holes();
+    objects.push(plane());
+    objects.push(result_group(410, (5, 13), &[20, 10]));
+    objects.push(mirror_group(
+        400,
+        result_list(85, (5, 13), &[410]),
+        &[40],
+        40,
+    ));
+    let result = decode(&CLASSES, &objects);
+    assert!(messages(&result, "feature.unlisted").is_empty());
+    assert!(!messages(&result, "feature.chain-assumed")[0].contains("have no place"));
 }

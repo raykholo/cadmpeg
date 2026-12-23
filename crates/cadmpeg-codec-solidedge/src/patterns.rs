@@ -41,8 +41,8 @@ use crate::features::part_groups::{mirror_group as mirror_group_of, MirrorGroup}
 use crate::features::{feature_id, function_span, Kind, Listed, GROUP_CLASS};
 use crate::layout::{
     arc_2d, fast_mirror_slots, fast_pattern_slots, group_mirror_slots, line_2d, mirror_group,
-    pattern_group, pattern_group_older, pattern_occurrence, smart_pattern_slots,
-    user_pattern_slots,
+    pattern_group, pattern_group_older, pattern_occurrence, pattern_occurrence_older,
+    smart_pattern_slots, user_pattern_slots,
 };
 use crate::loss::SolidEdgeLossCode;
 use crate::proxy::counted_name_end;
@@ -95,6 +95,10 @@ const TABLE_COUNT_AFTER_GUID: usize = 74;
 const TABLE_AFTER_GUID: usize = 78;
 /// Bytes of one entry of the occurrence table.
 const TABLE_ENTRY_LEN: usize = 12;
+/// Bytes from the parameter offset of the older pattern object to its occurrence
+/// table, and of one entry of that table.
+const OLDER_TABLE_AFTER_BASE: usize = 70;
+const OLDER_TABLE_ENTRY_LEN: usize = 8;
 /// Bytes by which the parameters of the older pattern object come earlier (§8.1).
 const OLDER_PARAMETER_SHIFT: usize = 8;
 /// The pattern kinds (§8.1).
@@ -250,8 +254,19 @@ struct Occurrences {
     counts: [usize; 2],
     /// The grid position of each suppressed occurrence.
     suppressed: Vec<[usize; 2]>,
-    /// Whether the table reads. An older pattern object can hold none.
-    stated: bool,
+    source: OccurrenceSource,
+}
+
+/// What states the suppressed occurrences of a pattern object (§8.1).
+#[derive(Clone, Copy)]
+enum OccurrenceSource {
+    /// The occurrence table.
+    Table,
+    /// The occurrence table of an older object, whose suppression word is an
+    /// assumption.
+    OlderTable,
+    /// No table reads. All occurrences are made by assumption.
+    Unread,
 }
 
 impl Occurrences {
@@ -337,8 +352,44 @@ fn occurrence_table(object: &Object<'_>, base: usize) -> Result<Occurrences, Str
     Ok(Occurrences {
         counts,
         suppressed,
-        stated: true,
+        source: OccurrenceSource::Table,
     })
+}
+
+/// The suppressed occurrences that the table of an older pattern object states
+/// (§8.1). `None` where the entries do not run over the grid of `counts` or a
+/// suppression word is not 0 or 1.
+fn older_suppressed(
+    object: &Object<'_>,
+    base: usize,
+    counts: [usize; 2],
+) -> Option<Vec<[usize; 2]>> {
+    let mut suppressed = Vec::new();
+    let mut entry = base.checked_add(OLDER_TABLE_AFTER_BASE)?;
+    let total = counts[0].checked_mul(counts[1])?;
+    if total == 0 {
+        return None;
+    }
+    for index in 0..total {
+        let half = |offset: usize| {
+            View::u16_le_at(object.bytes, entry.checked_add(offset)?).map(usize::from)
+        };
+        let position = [
+            half(pattern_occurrence_older::FIRST_INDEX)?,
+            half(pattern_occurrence_older::SECOND_INDEX)?,
+        ];
+        if position != [index / counts[1], index % counts[1]] {
+            return None;
+        }
+        let flag = entry.checked_add(pattern_occurrence_older::FLAG)?;
+        match View::u32_le_at(object.bytes, flag)? {
+            0 => {}
+            1 if index != 0 => suppressed.push(position),
+            _ => return None,
+        }
+        entry = entry.checked_add(OLDER_TABLE_ENTRY_LEN)?;
+    }
+    Some(suppressed)
 }
 
 fn pattern(
@@ -603,11 +654,20 @@ fn read_pattern(
     let source = PatternGroup::Fast(*group, *part, end);
     let ids = source.seeds(cluster, types, listed, assumed)?;
     let (layout, occurrences) = source.layout(cluster, types)?;
-    if !occurrences.stated {
+    let reading = match occurrences.source {
+        OccurrenceSource::Table => None,
+        OccurrenceSource::OlderTable => Some(
+            "the occurrences of its older pattern object; the word after the indices of an \
+             occurrence is assumed to state its suppression",
+        ),
+        OccurrenceSource::Unread => Some(
+            "all its occurrences; its older pattern object holds no occurrence table that reads",
+        ),
+    };
+    if let Some(reading) = reading {
         assumed.push(
             SolidEdgeLossCode::FeaturePatternOccurrencesAssumed.note(format!(
-                "the pattern of feature object {:#x} is read with all its occurrences; its \
-                 older pattern object holds no occurrence table that reads",
+                "the pattern of feature object {:#x} is read with {reading}",
                 group.id
             )),
         );
@@ -647,18 +707,59 @@ fn profile_layout(
                 usize::try_from(word(&object, at, what)?)
                     .map_err(|_| format!("the {what} is too large"))
             };
+            let counts = [
+                count(FIRST_COUNT_AFTER_GUID, "first count")?,
+                count(SECOND_COUNT_AFTER_GUID, "second count")?,
+            ];
+            let table = older_suppressed(&object, base, counts);
             Occurrences {
-                counts: [
-                    count(FIRST_COUNT_AFTER_GUID, "first count")?,
-                    count(SECOND_COUNT_AFTER_GUID, "second count")?,
-                ],
-                suppressed: Vec::new(),
-                stated: false,
+                counts,
+                source: if table.is_some() {
+                    OccurrenceSource::OlderTable
+                } else {
+                    OccurrenceSource::Unread
+                },
+                suppressed: table.unwrap_or_default(),
             }
         }
         read => read?,
     };
     Ok((layout, occurrences))
+}
+
+/// The operands of a smart pattern group that give its place in a predecessor
+/// chain (§4.2).
+pub(crate) struct SmartGroup {
+    /// The offset after the function name.
+    pub(crate) name_end: usize,
+    /// The repeated parts and groups, in stored order.
+    pub(crate) seeds: Vec<u32>,
+    /// The occurrences that the group adds to its seeds.
+    pub(crate) added: usize,
+}
+
+/// Read the group `group` as a smart pattern. `None` where its layout, its seed
+/// list or its occurrence records do not read, or its records and its pattern
+/// object disagree.
+pub(crate) fn smart_group(
+    cluster: &Cluster<'_>,
+    types: &TypeTable,
+    group: &Object<'_>,
+) -> Option<SmartGroup> {
+    let name_end = counted_name_end(group.bytes, SMART_PATTERN_FUNCTION)?;
+    let (_, occurrences) = PatternGroup::Smart(*group, name_end)
+        .layout(cluster, types)
+        .ok()?;
+    let records = group_operands::occurrences(group)?;
+    if !records.agree(&occurrences) {
+        return None;
+    }
+    let list = name_end.checked_add(smart_pattern_slots::SEEDS)?;
+    Some(SmartGroup {
+        name_end,
+        seeds: object_list(group, list, "seed").ok()?,
+        added: records.made.iter().filter(|made| **made).count(),
+    })
 }
 
 /// The pattern of a group that stores `JMSmartPatternFunction` in its own
@@ -676,9 +777,7 @@ fn read_smart_pattern(
     let (layout, occurrences) = source.layout(cluster, types)?;
     match group_operands::occurrences(group) {
         Some(records) => {
-            if records.counts != occurrences.counts
-                || !records.made.iter().copied().skip(1).eq(occurrences.made())
-            {
+            if !records.agree(&occurrences) {
                 return Err(
                     "the occurrence records of the group and the table of the pattern object \
                      disagree"

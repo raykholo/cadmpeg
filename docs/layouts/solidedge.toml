@@ -1552,6 +1552,35 @@ source = "spec"
 anchor = "| 8 | `u32` second suppression word |"
 
 [[record]]
+name = "pattern_occurrence_older"
+kind = "byte"
+parsed_by = "crates/cadmpeg-codec-solidedge/src/patterns.rs"
+section = "8.1"
+anchor = "An entry of the older occurrence table has 8 bytes:"
+size = 8
+
+[[record.field]]
+name = "first_index"
+offset = 0
+type = "u16"
+source = "spec"
+anchor = "| 0 | `u16` older index along the first direction |"
+
+[[record.field]]
+name = "second_index"
+offset = 2
+type = "u16"
+source = "spec"
+anchor = "| 2 | `u16` older index along the second direction |"
+
+[[record.field]]
+name = "flag"
+offset = 4
+type = "u32"
+source = "spec"
+anchor = "| 4 | `u32` older suppression word |"
+
+[[record]]
 name = "group_occurrences"
 kind = "byte"
 parsed_by = "crates/cadmpeg-codec-solidedge/src/patterns/group_operands.rs"

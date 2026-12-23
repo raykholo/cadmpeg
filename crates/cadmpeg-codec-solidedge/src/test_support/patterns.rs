@@ -117,6 +117,28 @@ pub(crate) fn recorded_smart_pattern_document(
     made: &[u32],
     suppressed: &[usize],
 ) -> Vec<u8> {
+    let mut extra = pattern_profile_objects(spec);
+    for object in &mut extra {
+        if object.id == FIRST_MEMBER {
+            let at = parameters_start(&object.body) + 8;
+            suppress(&mut object.body, at, suppressed);
+        }
+    }
+    let listed = [SEED, SECOND_SEED, GROUP];
+    assemble_listed(recorded_group(spec, seeds, made, &[]), extra, &listed)
+}
+
+/// The offset after the parameter GUID in the body of a pattern object.
+fn parameters_start(body: &[u8]) -> usize {
+    body.windows(PATTERN_GUID.len())
+        .rposition(|window| window == PATTERN_GUID)
+        .unwrap()
+        + PATTERN_GUID.len()
+}
+
+/// The body of a smart-pattern group over `seeds` with the occurrence flags
+/// `made`. A result list of `results` follows the records unless it is empty.
+fn recorded_group(spec: &PatternSpec<'_>, seeds: &[u32], made: &[u32], results: &[u32]) -> Vec<u8> {
     let [first, second] = spec.counts;
     let mut records = vec![0_u8; 48 - 8];
     put_words(&mut records, 40, &spec.counts);
@@ -126,6 +148,18 @@ pub(crate) fn recorded_smart_pattern_document(
             records.extend_from_slice(&word.to_le_bytes());
         }
         records.extend_from_slice(label.as_bytes());
+    }
+    if !results.is_empty() {
+        let list = records.len() + 8;
+        records.resize(records.len() + 10 + 13 * results.len(), 0);
+        put_words(
+            &mut records,
+            list + 5,
+            &[u32::try_from(results.len()).unwrap()],
+        );
+        for (index, &id) in results.iter().enumerate() {
+            put_words(&mut records, list + 10 + 13 * index, &[id]);
+        }
     }
     let words = list_words(seeds);
     // The name follows the records; its object offset is not fixed.
@@ -137,21 +171,110 @@ pub(crate) fn recorded_smart_pattern_document(
     records.resize(end + 116 + 4 * words.len() - 8, 0);
     put_words(&mut records, end + 68, &[PATTERN_SET + 1]);
     put_words(&mut records, end + 116, &words);
-    let mut extra = pattern_profile_objects(spec);
-    for object in &mut extra {
-        if object.id == FIRST_MEMBER {
-            let at = object
-                .body
-                .windows(PATTERN_GUID.len())
-                .rposition(|window| window == PATTERN_GUID)
-                .unwrap()
-                + PATTERN_GUID.len()
-                + 8;
-            suppress(&mut object.body, at, suppressed);
+    records
+}
+
+/// The smart-pattern group of [`chained_smart_pattern`].
+pub(crate) const CHAINED_GROUP: u32 = GROUP;
+
+/// A smart pattern in a predecessor chain (§4.2).
+pub(crate) struct ChainedPattern<'a> {
+    /// Each part of the chain and the part before it.
+    pub(crate) chain: &'a [(u32, u32)],
+    /// The part before the first created part, as the group states it.
+    pub(crate) previous: u32,
+    pub(crate) seeds: &'a [u32],
+    /// The flag of each occurrence record.
+    pub(crate) made: &'a [u32],
+    /// The suppressed entries of the older occurrence table.
+    pub(crate) suppressed: &'a [usize],
+    /// The result list of the group.
+    pub(crate) results: &'a [u32],
+    /// Each result group and the parts that it lists.
+    pub(crate) holders: &'a [(u32, &'a [u32])],
+}
+
+/// The objects of a document with older class names and no navigator, whose
+/// smart pattern is `group` with the layout of `spec`.
+pub(crate) fn chained_smart_pattern(
+    spec: &PatternSpec<'_>,
+    group: &ChainedPattern<'_>,
+) -> Vec<Object> {
+    let mut body = recorded_group(spec, group.seeds, group.made, group.results);
+    let name = b"JMSmartPatternFunction\0";
+    let end = body
+        .windows(name.len())
+        .position(|window| window == name)
+        .unwrap()
+        + name.len()
+        + 8;
+    put_words(&mut body, end + 40, &[group.previous]);
+    let mut objects = vec![Object {
+        id: GROUP,
+        form: 2,
+        flags: 0,
+        body,
+    }];
+    for &(id, previous) in group.chain {
+        let mut body = part_body("JMCutoutFunction");
+        let slot = body.len() + 40;
+        body.resize(slot + 4, 0);
+        put_words(&mut body, slot + 8, &[previous]);
+        objects.push(Object {
+            id,
+            form: 1,
+            flags: 0,
+            body,
+        });
+    }
+    for &(id, parts) in group.holders {
+        let mut body = vec![0; 90 + 13 * parts.len()];
+        put_words(&mut body, 93, &[u32::try_from(parts.len()).unwrap()]);
+        for (index, &part) in parts.iter().enumerate() {
+            put_words(&mut body, 98 + 13 * index, &[part]);
+        }
+        objects.push(Object {
+            id,
+            form: 2,
+            flags: 0,
+            body,
+        });
+    }
+    let mut profile = pattern_profile_objects(spec);
+    for object in &mut profile {
+        if object.id == PATTERN_2D_OBJECT {
+            older_parameters(&mut object.body, spec.counts, group.suppressed);
         }
     }
-    let listed = [SEED, SECOND_SEED, GROUP];
-    assemble_listed(records, extra, &listed)
+    objects.append(&mut profile);
+    objects
+}
+
+/// The class names of [`chained_smart_pattern`], by form.
+pub(crate) fn chained_pattern_classes() -> Vec<&'static str> {
+    let mut classes = super::legacy::classes(&PATTERN_CLASSES);
+    classes[usize::from(PATTERN_2D_FORM)] = "Rectangular Pattern Object";
+    classes
+}
+
+/// Change the parameters in the body of a pattern object to the older form: each
+/// field stands 8 bytes earlier, and the occurrence table has 8-byte entries
+/// (§8.1). The entries `suppressed` state a suppressed occurrence.
+fn older_parameters(body: &mut Vec<u8>, counts: [u32; 2], suppressed: &[usize]) {
+    let start = parameters_start(body);
+    // The first 8 bytes of the parameters are unstated.
+    body.drain(start..start + 8);
+    body.truncate(start + 54);
+    // The two words before the entries have no known meaning.
+    for word in [1_u32, 1] {
+        body.extend_from_slice(&word.to_le_bytes());
+    }
+    for (entry, k) in (0..counts[0] * counts[1]).enumerate() {
+        for index in [k / counts[1], k % counts[1]] {
+            body.extend_from_slice(&u16::try_from(index).unwrap().to_le_bytes());
+        }
+        body.extend_from_slice(&u32::from(suppressed.contains(&entry)).to_le_bytes());
+    }
 }
 
 fn group_body() -> Vec<u8> {
@@ -395,24 +518,20 @@ pub(crate) fn listed_fast_mirror_document(members: &[u32]) -> Vec<u8> {
 }
 
 /// As [`pattern_document`], in the older group form with its later slots. The
-/// pattern object has the class `class` and stores its parameters 8 bytes
-/// earlier (§8.1).
-pub(crate) fn older_pattern_document(spec: &PatternSpec<'_>, class: &str) -> Vec<u8> {
+/// pattern object has the class `class` and the older parameters (§8.1), whose
+/// entries `suppressed` state a suppressed occurrence.
+pub(crate) fn older_pattern_document(
+    spec: &PatternSpec<'_>,
+    class: &str,
+    suppressed: &[usize],
+) -> Vec<u8> {
     let mut group = vec![0_u8; 343 - 8];
     put_words(&mut group, 107, &[FAST_PART]);
     put_words(&mut group, 339, &[spec.seed]);
     let mut extra = pattern_profile_objects(spec);
     for object in &mut extra {
         if object.id == PATTERN_2D_OBJECT {
-            // The first 8 bytes of the parameters are unstated.
-            let start = object
-                .body
-                .windows(PATTERN_GUID.len())
-                .rposition(|window| window == PATTERN_GUID)
-                .unwrap()
-                + PATTERN_GUID.len();
-            object.body.drain(start..start + 8);
-            object.body.extend_from_slice(&[0; 8]);
+            older_parameters(&mut object.body, spec.counts, suppressed);
         }
     }
     extra.push(Object {
