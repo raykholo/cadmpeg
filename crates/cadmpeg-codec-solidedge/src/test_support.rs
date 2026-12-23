@@ -1134,6 +1134,8 @@ struct ExtentForm<'a> {
     profile_side: Slot,
     classes: &'a [&'a str],
     profile: legacy::ProfileForm,
+    /// The bytes after the frame of the name table (§3.4).
+    names: Option<Vec<u8>>,
 }
 
 pub(crate) fn extent_document_with_profile_side(
@@ -1150,6 +1152,7 @@ pub(crate) fn extent_document_with_profile_side(
         profile_side,
         classes: &EXTENT_CLASSES,
         profile: legacy::ProfileForm::Current,
+        names: None,
     };
     extent_document_in_form(function, frame, members, slots, streams, &form)
 }
@@ -1168,6 +1171,7 @@ fn extent_document_with_classes(
         profile_side: Slot::Empty,
         classes,
         profile,
+        names: None,
     };
     extent_document_in_form(function, frame, members, slots, streams, &form)
 }
@@ -1246,7 +1250,40 @@ fn extent_document_in_form(
             }
         }
     }
+    if let Some(names) = &form.names {
+        extra.push(Object {
+            id: NAME_TABLE,
+            form: u16::try_from(classes.len()).unwrap(),
+            flags: 0,
+            body: names.clone(),
+        });
+        classes.push("Name Manager object");
+    }
     feature_with_streams(body, extra, &classes, streams)
+}
+
+/// The feature object of [`extent_document`].
+pub(crate) const EXTENT_FEATURE: u32 = 10;
+/// The name table object of [`extent_document_named`].
+const NAME_TABLE: u32 = 600;
+
+/// [`extent_document`] with a name table whose bytes after the frame are
+/// `names`.
+pub(crate) fn extent_document_named(
+    function: &str,
+    frame: &ProfileFrame,
+    members: &[Member2d],
+    slots: Slots,
+    names: Vec<u8>,
+) -> Vec<u8> {
+    let form = ExtentForm {
+        first_member: 200,
+        profile_side: Slot::Empty,
+        classes: &EXTENT_CLASSES,
+        profile: legacy::ProfileForm::Current,
+        names: Some(names),
+    };
+    extent_document_in_form(function, frame, members, slots, &[], &form)
 }
 
 /// A feature of `count` profiles. Profile `broken` has a frame without a

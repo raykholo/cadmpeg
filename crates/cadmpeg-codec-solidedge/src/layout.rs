@@ -281,6 +281,50 @@ pub(crate) mod arc_2d {
     pub(crate) const END_ANGLE: usize = 43;
 }
 
+/// Byte offsets for the `name_table_header` record.
+///
+/// Spec §3.4. Record length 12 B.
+pub(crate) mod name_table_header {
+    /// Record length in bytes. Spec §3.4.
+    pub(crate) const LEN: usize = 12;
+    /// Offset of `count` (`u32`, little-endian). Spec §3.4.
+    pub(crate) const COUNT: usize = 8;
+}
+
+/// Byte offsets for the `name_entry` record.
+///
+/// Spec §3.4. Record length 8 B.
+pub(crate) mod name_entry {
+    /// Record length in bytes. Spec §3.4.
+    pub(crate) const LEN: usize = 8;
+    /// Offset of `object` (`u32`, little-endian). Spec §3.4.
+    pub(crate) const OBJECT: usize = 0;
+    /// Offset of `units` (`u32`, little-endian). Spec §3.4.
+    pub(crate) const UNITS: usize = 4;
+}
+
+/// Byte offsets for the `member_step` record.
+///
+/// Spec §3.4. Record length 8 B.
+pub(crate) mod member_step {
+    /// Record length in bytes. Spec §3.4.
+    pub(crate) const LEN: usize = 8;
+    /// Offset of `kind` (`u32`, little-endian). Spec §3.4.
+    pub(crate) const KIND: usize = 0;
+    /// Offset of `code` (`u32`, little-endian). Spec §3.4.
+    pub(crate) const CODE: usize = 4;
+}
+
+/// Byte offsets for the `variable_value` record.
+///
+/// Spec §3.4. Record length 18 B.
+pub(crate) mod variable_value {
+    /// Offset of `value` (`f64`, little-endian). Spec §3.4.
+    pub(crate) const VALUE: usize = 8;
+    /// Offset of `unit` (`u16`, little-endian). Spec §3.4.
+    pub(crate) const UNIT: usize = 16;
+}
+
 /// Byte offsets for the `double_value` record.
 ///
 /// Spec §6.1. Record length 16 B.

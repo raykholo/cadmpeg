@@ -816,6 +816,97 @@ source = "spec"
 anchor = "offsets 35 and 43 are the start and end angles, measured from the local x"
 
 [[record]]
+name = "name_table_header"
+kind = "byte"
+parsed_by = "crates/cadmpeg-codec-solidedge/src/variables.rs"
+section = "3.4"
+anchor = "The `u32` at object offset 8 is"
+size = 12
+
+[[record.gap]]
+offset = 0
+size = 8
+note = "The object frame (§3.1)."
+
+[[record.field]]
+name = "count"
+offset = 8
+type = "u32"
+source = "spec"
+anchor = "The `u32` at object offset 8 is"
+
+[[record]]
+name = "name_entry"
+kind = "byte"
+parsed_by = "crates/cadmpeg-codec-solidedge/src/variables.rs"
+section = "3.4"
+anchor = "entry starts with this layout:"
+size = 8
+
+[[record.field]]
+name = "object"
+offset = 0
+type = "u32"
+source = "spec"
+anchor = "| 0 | `u32` identifier of the value object |"
+
+[[record.field]]
+name = "units"
+offset = 4
+type = "u32"
+source = "spec"
+anchor = "| 4 | `u32` name length in UTF-16 code units |"
+
+[[record]]
+name = "member_step"
+kind = "byte"
+parsed_by = "crates/cadmpeg-codec-solidedge/src/variables.rs"
+section = "3.4"
+anchor = "A step is 8 bytes:"
+size = 8
+
+[[record.field]]
+name = "kind"
+offset = 0
+type = "u32"
+source = "spec"
+anchor = "| 0 | `u32` step kind |"
+
+[[record.field]]
+name = "code"
+offset = 4
+type = "u32"
+source = "spec"
+anchor = "| 4 | `u32` step code |"
+
+[[record]]
+name = "variable_value"
+kind = "byte"
+parsed_by = "crates/cadmpeg-codec-solidedge/src/variables.rs"
+section = "3.4"
+anchor = "first two store the value at object offset 8 and a unit type as the `u16` at"
+size = 18
+
+[[record.gap]]
+offset = 0
+size = 8
+note = "The object frame (§3.1)."
+
+[[record.field]]
+name = "value"
+offset = 8
+type = "f64"
+source = "spec"
+anchor = "first two store the value at object offset 8 and a unit type as the `u16` at"
+
+[[record.field]]
+name = "unit"
+offset = 16
+type = "u16"
+source = "spec"
+anchor = "object offset 16:"
+
+[[record]]
 name = "double_value"
 kind = "byte"
 parsed_by = "crates/cadmpeg-codec-solidedge/src/extents.rs"

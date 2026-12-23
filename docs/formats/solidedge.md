@@ -256,6 +256,97 @@ and `Q` the flags of its space-map item. The class is declaration `f` when
 The legacy class names `PartObject` and `JMPartOwner` identify feature
 storage. `Feature Navigator View` identifies the legacy navigator view.
 
+### 3.4 Document variables
+
+A `Name Manager object` of a part or sheet-metal document, or a
+`CLSID_JNameMgr` object, is the name table of the document. It gives a name to
+the value objects that a user can edit or read. The `u32` at object offset 8 is
+the entry count. The entries follow at offset 12 and end at the object end. An
+entry starts with this layout:
+
+| Entry offset | Field |
+| ---: | --- |
+| 0 | `u32` identifier of the value object |
+| 4 | `u32` name length in UTF-16 code units |
+
+The name follows without a terminator. In an older table the entry ends
+there. In the other tables a `u32` step count, the steps of the member path and
+one byte follow. A step is 8 bytes:
+
+| Step offset | Field |
+| ---: | --- |
+| 0 | `u32` step kind |
+| 4 | `u32` step code |
+
+The table does not state which form it has. The form is the one whose entries
+end at the object end.
+
+| Step kind | Step code |
+| ---: | --- |
+| 1 | identifier of the object that owns the value, for example a feature |
+| 2 | member code of the value |
+| 3 | document property: `0` density, `1` accuracy |
+| 4 | sheet-metal document variable, see below |
+| 6 | one-based index in the member before it |
+| 7 | calculated physical property |
+
+An entry with no step names a variable that no feature owns. The value object
+is a `Double Value Object`, a `CLSID_JDoubleValue` or a `CLSID_JDim` (§7.1). The
+first two store the value at object offset 8 and a unit type as the `u16` at
+object offset 16:
+
+| Unit type | Quantity |
+| ---: | --- |
+| 1 | length in metres |
+| 2 | angle in radians |
+| 3 | mass in kilograms |
+| 13 | area in square metres |
+| 16 | density in kilograms per cubic metre |
+| 43 | moment of inertia in kilogram square metres |
+| 56 | volume in cubic metres |
+| 58 | unitless |
+
+A `CLSID_JDim` stores no unit type at a known offset. The member code selects its
+quantity:
+
+| Member code | Value |
+| ---: | --- |
+| 3 | finite depth |
+| 6 | wall thickness |
+| 12 | finite angle |
+| 14, 247 | counterbore depth, counterbore diameter |
+| 34 | radius of the edge set that the index step names |
+| 39, 40 | first setback, second setback of a chamfer |
+| 79 | flange angle |
+| 123 | distance of a parallel plane or surface |
+| 149 | radius at the vertex that the index step names |
+| 220 | flange offset |
+| 246 | hole diameter |
+| 333 | fraction of a curve |
+| 356 | gap of a closed corner |
+| 607, 608 | size of the flat pattern in x and in y |
+| 690 | flange height |
+
+The codes of step kind 4 that the sheet-metal rule (§15.1) states are `0`
+material thickness, `1` bend radius, `2` relief width, `3` relief length, `4`
+neutral factor, `13` minimum arc length, `14` deviational tolerance, `19` bend
+deduction and `20` bend allowance.
+
+The decoder states each named value as a design parameter. The feature that the
+first step names owns the parameter. A value of step kind 7 or of member code
+607 or 608 is a result of the geometry and is stated as driven. Where the path is
+one feature and one member, the operand of the feature that holds the same value
+refers to the parameter; a sheet-metal document variable does the same for the
+rule and for the walls of its thickness. An entry whose value object does not
+read adds `design.variable-unread`, and a table that does not read adds
+`design.variable-table-unread`. A value of an unlisted unit type or an unlisted
+member code is stated as the stored number without a quantity and adds
+`design.variable-unit-unread`.
+
+An `Assoc subsystem Standard Relation implementation` object sets one value from
+others with a formula. The decoder does not read it. The variables keep their
+stored values, and `design.variable-formula-unread` gives the relation count.
+
 ## 4. Feature order
 
 ### 4.1 Feature navigator object

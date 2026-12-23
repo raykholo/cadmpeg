@@ -15,7 +15,7 @@ use cadmpeg_ir::{CadIr, SourceFidelity};
 
 use crate::{
     assembly, brep, container, dialect, features, loss::SolidEdgeLossCode, partition, parts_lite,
-    settings, sheet_metal,
+    settings, sheet_metal, variables,
 };
 use cadmpeg_container::compound::CompoundEntry;
 use cadmpeg_parasolid::precision;
@@ -315,6 +315,7 @@ pub(crate) fn decode(
                 ),
             );
         }
+        let value_cluster = cluster.as_ref().ok().copied();
         if let Ok(cluster) = cluster {
             if design {
                 stored_bodies.sole =
@@ -329,6 +330,17 @@ pub(crate) fn decode(
                     &mut body.losses,
                 )?;
             }
+        }
+        if let (Some(cluster), true) = (value_cluster, design) {
+            variables::project(
+                ctx,
+                &member,
+                cluster,
+                &definition,
+                &mut ir,
+                &mut body.losses,
+            )?;
+            sheet_metal::complete_scope(&mut ir);
         }
         let mut layers = dialect::layers();
         for message in cadmpeg_parasolid::push_extras(

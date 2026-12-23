@@ -524,3 +524,19 @@ with a draft angle. Save an intersection curve between selected faces of two
 surfaces in place of all their faces, and one whose intersection has two
 separate runs. Sweep a protrusion along one run and along part of a run.
 Compare the slots, the proxy records and the construction bodies.
+
+### DR-4391. Variable formulas and dimension units
+
+**Question.** How does an `Assoc subsystem Standard Relation implementation`
+object store its operands and its formula? Where does a `CLSID_JDim` store whether
+it is a length or an angle?
+
+**Known.** §3.4 states the variable names, the unit types of the stored numbers
+and the member codes that select the quantity of a dimension. The operands of a
+relation are identifiers of value objects, and the formula is UTF-16 text.
+
+**Need.** Save a part with three user variables of one unit type. Save copies in
+which the third is a copy of the first, the sum of the others, a trigonometric
+function of an angle, and a copy of a variable of another part. Compare the
+relation objects. Save one named angular and one named linear dimension in a
+profile, and compare the two objects.

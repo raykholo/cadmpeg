@@ -350,6 +350,61 @@ Unstated regions:
 
 - `0..10` (10 B): §5.2 states no field before the centre x.
 
+## `name_table_header`
+
+Spec §3.4 · layout: byte offsets · size: 12 B
+
+Parsed by:
+- `crates/cadmpeg-codec-solidedge/src/variables.rs`
+
+| Offset | Size | Field | Type | Endian | Src | Meaning |
+| -----: | ---: | ----- | ---- | ------ | --- | ------- |
+| 8 | 4 | `count` | `u32` | little | spec | The `u32` at object offset 8 is |
+
+Unstated regions:
+
+- `0..8` (8 B): The object frame (§3.1).
+
+## `name_entry`
+
+Spec §3.4 · layout: byte offsets · size: 8 B
+
+Parsed by:
+- `crates/cadmpeg-codec-solidedge/src/variables.rs`
+
+| Offset | Size | Field | Type | Endian | Src | Meaning |
+| -----: | ---: | ----- | ---- | ------ | --- | ------- |
+| 0 | 4 | `object` | `u32` | little | spec | \| 0 \| `u32` identifier of the value object \| |
+| 4 | 4 | `units` | `u32` | little | spec | \| 4 \| `u32` name length in UTF-16 code units \| |
+
+## `member_step`
+
+Spec §3.4 · layout: byte offsets · size: 8 B
+
+Parsed by:
+- `crates/cadmpeg-codec-solidedge/src/variables.rs`
+
+| Offset | Size | Field | Type | Endian | Src | Meaning |
+| -----: | ---: | ----- | ---- | ------ | --- | ------- |
+| 0 | 4 | `kind` | `u32` | little | spec | \| 0 \| `u32` step kind \| |
+| 4 | 4 | `code` | `u32` | little | spec | \| 4 \| `u32` step code \| |
+
+## `variable_value`
+
+Spec §3.4 · layout: byte offsets · size: 18 B
+
+Parsed by:
+- `crates/cadmpeg-codec-solidedge/src/variables.rs`
+
+| Offset | Size | Field | Type | Endian | Src | Meaning |
+| -----: | ---: | ----- | ---- | ------ | --- | ------- |
+| 8 | 8 | `value` | `f64` | little | spec | first two store the value at object offset 8 and a unit type as the `u16` at |
+| 16 | 2 | `unit` | `u16` | little | spec | object offset 16: |
+
+Unstated regions:
+
+- `0..8` (8 B): The object frame (§3.1).
+
 ## `double_value`
 
 Spec §6.1 · layout: byte offsets · size: 16 B

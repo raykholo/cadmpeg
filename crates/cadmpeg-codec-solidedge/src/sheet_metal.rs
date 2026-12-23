@@ -326,18 +326,20 @@ pub(crate) fn project_rule<'a>(
     Ok(())
 }
 
-/// State the design scope that a sheet-metal rule names, when no feature
-/// timeline states it.
+/// State the design scope that a sheet-metal rule or a document variable names,
+/// when no feature timeline states it.
 pub(crate) fn complete_scope(ir: &mut CadIr) {
     let design = &mut ir.design;
-    for rule in &design.sheet_metal_rules {
+    let rules = design.sheet_metal_rules.iter().map(|rule| &rule.scope);
+    let variables = design.parameters.iter().map(|variable| &variable.scope);
+    for definition in rules.chain(variables) {
         if design
             .scopes
             .iter()
-            .all(|scope| scope.definition != rule.scope)
+            .all(|scope| scope.definition != *definition)
         {
             design.scopes.push(DesignScope {
-                definition: rule.scope.clone(),
+                definition: definition.clone(),
                 roots: Vec::new(),
                 active_configuration: None,
                 active_arrangements: BTreeSet::new(),
