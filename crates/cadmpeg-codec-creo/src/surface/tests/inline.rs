@@ -46,6 +46,17 @@ fn push_inline_test_scalar(bytes: &mut Vec<u8>, value: f64) {
     }
 }
 
+/// A model cylinder row's chart bound or outline corner: `2d` is `40` and
+/// `46` is `c0`, so -3 (`c0 08 ..`) is stored as `46 08 ..`.
+fn push_inline_test_cylinder_row_scalar(bytes: &mut Vec<u8>, value: f64) {
+    if (-4.0..=-2.0).contains(&value) {
+        bytes.push(0x46);
+        bytes.extend_from_slice(&value.to_be_bytes()[1..]);
+    } else {
+        push_inline_test_scalar(bytes, value);
+    }
+}
+
 fn push_inline_test_subunit(bytes: &mut Vec<u8>, prefix: u8, value: f64) {
     let raw = value.to_be_bytes();
     assert_eq!(raw[0], 0x3f, "test subunit must be in the positive range");
@@ -144,14 +155,19 @@ fn inline_non_plane_row(
     local_system: &[u8],
     suffix: &[u8],
 ) -> Vec<u8> {
+    let push = if type_byte == 0x24 {
+        push_inline_test_cylinder_row_scalar
+    } else {
+        push_inline_test_scalar
+    };
     let mut payload = vec![7, type_byte, 4, 0x01, 0, 0];
-    push_inline_test_scalar(&mut payload, 0.0);
-    push_inline_test_scalar(&mut payload, axial[0]);
+    push(&mut payload, 0.0);
+    push(&mut payload, axial[0]);
     payload.push(0x12);
-    push_inline_test_scalar(&mut payload, axial[1]);
+    push(&mut payload, axial[1]);
     for corner in corners {
         for value in corner {
-            push_inline_test_scalar(&mut payload, value);
+            push(&mut payload, value);
         }
     }
     payload.push(0xe3);
@@ -556,7 +572,7 @@ fn four_bound_inline_envelope_accepts_an_endpoint_anchored_oblique_trim() {
     push_inline_test_scalar(&mut payload, 1.0);
     push_inline_test_first_directrix(&mut payload, 6.0);
     for value in [-3.0, 1.0, 4.0, 2.0, 3.0, 6.0] {
-        push_inline_test_scalar(&mut payload, value);
+        push_inline_test_cylinder_row_scalar(&mut payload, value);
     }
     payload.extend_from_slice(&[0xf7, 0x17]);
     payload.push(0xe3);
@@ -646,7 +662,7 @@ fn inline_envelope_rejects_lane_aliases_by_geometry() {
     push_inline_test_scalar(&mut payload, 1.0);
     push_inline_test_first_directrix(&mut payload, 6.0);
     for value in [-3.0, 1.0, 2.0, 2.0, 3.0, 2.0] {
-        push_inline_test_scalar(&mut payload, value);
+        push_inline_test_cylinder_row_scalar(&mut payload, value);
     }
     payload.push(0xe3);
     payload.extend_from_slice(&[0x18, 0xe4, 0x0f, 0x18, 0x0f, 0x18, 0x10, 0x18, 0xe4]);
