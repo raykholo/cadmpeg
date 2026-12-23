@@ -407,8 +407,8 @@ use offset 107 for a fast pattern and offset 125 for a fast mirror.
 Other part references occur at 98, 111, 261, 289, 349 and 377, or at
 104, 120, 288, 320, 340 and 368. These references do not select a carrier. A slot
 must name a part with a mirror or pattern function:
-`JMMirrorCopyFunction`, `JMUserDefinedPatternFunction`, `JMFastPatternFunction`,
-`JMSmartPatternFunction`, `JMFastMirrorFunction` or
+`JMMirrorCopyFunction`, `JMBodyPatternFunction`, `JMUserDefinedPatternFunction`,
+`JMFastPatternFunction`, `JMSmartPatternFunction`, `JMFastMirrorFunction` or
 `JMGroupDummyFastPatternFunction`. The decoder assumes the unique matching
 carrier under `feature.chain-assumed`. Conflicting carriers leave the chain
 unread. References to groups in predecessor slots resolve through their carriers.
@@ -1655,9 +1655,20 @@ They store other fields at these offsets and at offset 92, so the decoder reads
 no copy list from them.
 
 The copy list of a mirror (§8.2) is not in a navigator section. Each copy is
-a result of the mirror. Its predecessor slot (§4.2) names the last seed or
-another result. The next listed feature names the last result as its
-predecessor. The results are not feature-tree items.
+a result of the mirror. The mirror group stores the `u32` identifier of the part
+before the first copy 40 bytes after the end of its function name, including the
+zero byte (§4.2). The predecessor slot of the first copy names that part, and
+that of each other copy names another copy. The part is the last seed when no
+feature is between the last seed and the mirror. Otherwise it is the last of
+those features, which is not a seed. The next listed feature names the last
+result as its predecessor. The results are not feature-tree items. A named part
+that follows no seed, no such part and no other copy is not a result, and the
+decoder charges `feature.unlisted` for it.
+
+A group can have a carrier part with the function `JMBodyPatternFunction` at
+offset 106. The navigator lists the group and not the part. The part is not an
+omitted feature. The operands of the group are not read: the group stays
+unresolved with `feature.pattern-unread`.
 
 A smart pattern group is a `CLSID_JMGroup` entry of the navigator. It stores the
 counted function name `JMSmartPatternFunction` in its own object, and it names
@@ -2815,7 +2826,9 @@ start of the tail.
 
 The feature object identifiers name the features of the body. In a document
 with one design body, the list of that body holds its protrusions, cutouts,
-holes, rounds and chamfers. It does not hold a `CLSID_JMGroup` object.
+holes, rounds and chamfers. It also holds the copies that a mirror made and the
+part with the function `JMBodyPatternFunction` of a group (§8.3). It does not hold
+a `CLSID_JMGroup` object.
 
 The low byte of the record form is `0x0c` for the first design body and for a
 closed construction body, `0x0d` for a design body added after the first,

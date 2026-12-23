@@ -47,25 +47,32 @@ fn predecessor(part: &Object<'_>) -> Option<u32> {
     View::u32_le_at(part.bytes, end.checked_add(feature_predecessor::PREVIOUS)?)
 }
 
-/// The seed identifiers of the mirror group `group` and the identifier of its
-/// copy list. `None` for a group of another form (§8.3).
+/// The objects that a copy of the mirror group `group` can follow, which are its
+/// seeds and the part that it states before its first copy, and the identifier
+/// of its copy list. `None` for a group of another form (§8.3).
 fn mirror_operands(group: &Object<'_>) -> Option<(BTreeSet<u32>, u32)> {
     let count = usize::try_from(View::u32_le_at(group.bytes, mirror_group::SEED_COUNT)?).ok()?;
     let seeds_size = count.checked_mul(SEED_LEN)?;
     let length_at = FUNCTION_LENGTH_BASE.checked_add(seeds_size)?;
     let name_at = length_at.checked_add(4)?;
     let length = usize::try_from(View::u32_le_at(group.bytes, length_at)?).ok()?;
-    if group.bytes.get(name_at..name_at.checked_add(length)?)? != MIRROR_FUNCTION {
+    let name_end = name_at.checked_add(length)?;
+    if group.bytes.get(name_at..name_end)? != MIRROR_FUNCTION {
         return None;
     }
-    let seeds = group
+    let mut before: BTreeSet<u32> = group
         .bytes
         .get(mirror_group::FIRST_SEED..mirror_group::FIRST_SEED.checked_add(seeds_size)?)?
         .chunks_exact(SEED_LEN)
         .filter_map(|seed| View::u32_le_at(seed, 0))
         .collect();
+    let previous = View::u32_le_at(
+        group.bytes,
+        name_end.checked_add(feature_predecessor::PREVIOUS)?,
+    );
+    before.extend(previous.filter(|&id| id != 0));
     let result = View::u32_le_at(group.bytes, MIRROR_COPIES_BASE.checked_add(seeds_size)?)?;
-    Some((seeds, result))
+    Some((before, result))
 }
 
 /// The object `id` where it is of the class `class`.
@@ -98,13 +105,14 @@ fn following(mut named: BTreeMap<u32, u32>, mut chain: BTreeSet<u32>) -> BTreeSe
 
 /// The objects that hold the results of the listed mirror group `group`
 /// (§8.3): its copy list, and each part that the copy list names and
-/// that follows a seed or another result in the predecessor chain.
+/// that follows a seed, the part stated before the first copy, or another result
+/// in the predecessor chain.
 fn mirror_results(
     cluster: &Cluster<'_>,
     types: &TypeTable,
     group: &Object<'_>,
 ) -> Option<BTreeSet<u32>> {
-    let (seeds, result) = mirror_operands(group)?;
+    let (before, result) = mirror_operands(group)?;
     let result = of_class(cluster, types, result, GROUP_CLASS)?;
     let named = (0..result.bytes.len())
         .filter_map(|at| {
@@ -113,7 +121,7 @@ fn mirror_results(
             Some((part.id, predecessor(&part)?))
         })
         .collect();
-    let mut found = following(named, seeds);
+    let mut found = following(named, before);
     found.insert(result.id);
     Some(found)
 }

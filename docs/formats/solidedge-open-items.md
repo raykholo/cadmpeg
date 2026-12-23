@@ -421,6 +421,14 @@ fields. Use separate views with repeated geometry to compare ownership routes.
 
 **Need.** A smart rectangular pattern of one cutout, then a copy with a second cutout in the pattern, a copy with one suppressed occurrence, and copies with only a count or only a spacing changed. Compare the group objects and their result groups.
 
+### DR-4591. Groups with a body pattern part
+
+**Question.** Which slots of a part with the function `JMBodyPatternFunction`, and of the group that names it, hold the copied body, the plane and the counts?
+
+**Known.** The group names the part at offset 106 and can store the function name `JMGroupDummyFastPatternFunction` in its own object. Its slot at 337 names the feature before the group. The slots of the part name that feature, a `ReferencePlaneObject`, a `CLSID_JMTopologyProxy` and a `Double Value Object`. The part is the carrier of the group (§8.3). The group stays unresolved with `feature.pattern-unread`.
+
+**Need.** A part with one body and a mirror of that body, a copy with only the mirror plane changed, and a rectangular and a circular pattern of the body with only a count changed. Compare the groups and their parts.
+
 ### DR-4389B. Parts of an owner that no navigator section names
 
 **Question.** Is a part that a `CLSID_JMPartOwner` object with the name `PROCEDURE` holds a feature?

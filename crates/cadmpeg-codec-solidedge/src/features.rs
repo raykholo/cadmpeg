@@ -482,6 +482,7 @@ fn carrier_candidates(
             matches!(
                 function.as_str(),
                 "JMMirrorCopyFunction"
+                    | "JMBodyPatternFunction"
                     | "JMUserDefinedPatternFunction"
                     | "JMFastPatternFunction"
                     | "JMSmartPatternFunction"

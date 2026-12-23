@@ -11,9 +11,15 @@ const ROLE: &str = "MONIKER/BODY_ID_ATTRIB";
 const DESIGN: &str = "SE 7.0.0.1 Type86";
 const CONSTRUCTION: &str = "SE 7.0.0.1 Type96";
 
-/// A document that stores one part function, one group and one mirror carrier
-/// that the group names, with a navigator that lists `listed`.
+/// [`stored_carrier`] with a mirror carrier.
 fn stored_parts(listed: &[u32]) -> Vec<u8> {
+    stored_carrier("JMMirrorCopyFunction", listed)
+}
+
+/// A document that stores one part function, one group and one part of the
+/// function `carrier` that the group names, with a navigator that lists
+/// `listed`.
+fn stored_carrier(carrier: &str, listed: &[u32]) -> Vec<u8> {
     let classes = [
         "ReferencePlaneObject",
         "CLSID_JMPart",
@@ -32,7 +38,7 @@ fn stored_parts(listed: &[u32]) -> Vec<u8> {
     let mut objects: Vec<_> = (1..=3).map(|id| object(id, 0, vec![0; 8])).collect();
     objects.push(object(10, 1, part_body("JMProtrusionFunction")));
     objects.push(object(11, 2, group));
-    objects.push(object(12, 1, part_body("JMMirrorCopyFunction")));
+    objects.push(object(12, 1, part_body(carrier)));
     objects.push(object(5000, 3, navigator_body([1, 2, 3], listed)));
     let (cluster, map) = cluster_and_map(&objects);
     document(&[
@@ -60,6 +66,18 @@ fn feature_objects_outside_the_list_are_charged() {
     assert!(messages(&complete, "feature.unlisted").is_empty());
 }
 
+#[test]
+fn the_body_pattern_part_of_a_listed_group_is_not_an_omitted_feature() {
+    let result = decode(stored_carrier("JMBodyPatternFunction", &[10, 11]));
+    assert_eq!(result.ir().design.features.len(), 2);
+    assert!(messages(&result, "feature.unlisted").is_empty());
+
+    let result = decode(stored_carrier("JMRevolvedCutoutFunction", &[10, 11]));
+    let found = messages(&result, "feature.unlisted");
+    assert_eq!(found.len(), 1);
+    assert!(found[0].contains("(1 JMRevolvedCutoutFunction)"));
+}
+
 /// A part of `function` whose predecessor slot names `previous`.
 fn chained(function: &str, previous: u32) -> Vec<u8> {
     let mut body = part_body(function);
@@ -72,15 +90,17 @@ fn chained(function: &str, previous: u32) -> Vec<u8> {
 /// group. The copy list names one part for each entry of `results`: the
 /// object offset of the identifier and the predecessor of the part.
 fn group_results(seeds: u32, results: &[(usize, u32)]) -> Vec<u8> {
-    named_group_results(b"JMMirrorCopyFunction\0", seeds, seeds, results)
+    named_group_results(b"JMMirrorCopyFunction\0", seeds, seeds, 0, results)
 }
 
-/// [`group_results`] for a group that stores the function name `function` and
-/// the word `count` at offset 92.
+/// [`group_results`] for a group that stores the function name `function`, the
+/// word `count` at offset 92 and the identifier `previous` 40 bytes after the
+/// function name. The listed round 19 stands between the last seed and the group.
 fn named_group_results(
     function: &[u8],
     count: u32,
     seeds: u32,
+    previous: u32,
     results: &[(usize, u32)],
 ) -> Vec<u8> {
     let object = |id, form, body| Object {
@@ -95,11 +115,11 @@ fn named_group_results(
     };
     let mut objects: Vec<_> = (1..=3).map(|id| object(id, 0, vec![0; 8])).collect();
     let mut listed: Vec<u32> = (10..10 + seeds).collect();
-    let mut group = vec![0; 300];
+    let mut group = vec![0; 340];
     put(&mut group, 92, count);
     for (index, &id) in listed.iter().enumerate() {
-        let previous = if index == 0 { 0 } else { id - 1 };
-        objects.push(object(id, 1, chained("JMCutoutFunction", previous)));
+        let before = if index == 0 { 0 } else { id - 1 };
+        objects.push(object(id, 1, chained("JMCutoutFunction", before)));
         put(&mut group, 96 + 4 * index, id);
     }
     let shift = 4 * usize::try_from(count).unwrap();
@@ -110,8 +130,10 @@ fn named_group_results(
         u32::try_from(function.len()).unwrap(),
     );
     group[228 + shift..228 + shift + function.len()].copy_from_slice(function);
+    put(&mut group, 236 + shift + function.len() + 40, previous);
+    objects.push(object(19, 1, chained("JMRoundFunction", 9 + seeds)));
     objects.push(object(20, 2, group));
-    listed.push(20);
+    listed.extend([19, 20]);
     let mut named = vec![0; 260];
     for (id, &(at, previous)) in (30..).zip(results) {
         put(&mut named, at, id);
@@ -144,7 +166,7 @@ fn the_results_of_a_listed_group_are_not_omitted_features() {
         let result = decode(group_results(seeds, results));
         assert_eq!(
             result.ir().design.features.len(),
-            usize::try_from(seeds).unwrap() + 1
+            usize::try_from(seeds).unwrap() + 2
         );
         assert!(
             messages(&result, "feature.unlisted").is_empty(),
@@ -159,6 +181,24 @@ fn the_results_of_a_listed_group_are_not_omitted_features() {
 }
 
 #[test]
+fn the_results_of_a_mirror_can_follow_a_feature_that_is_not_a_seed() {
+    let mirror = b"JMMirrorCopyFunction\0";
+    let cases: [(u32, &[(usize, u32)]); 2] = [(1, &[(80, 19)]), (2, &[(102, 19), (117, 30)])];
+    for (seeds, results) in cases {
+        let stated = decode(named_group_results(mirror, seeds, seeds, 19, results));
+        assert!(
+            messages(&stated, "feature.unlisted").is_empty(),
+            "{seeds} seeds"
+        );
+        // Without the stated part, no copy follows a seed.
+        let unstated = decode(named_group_results(mirror, seeds, seeds, 0, results));
+        let found = messages(&unstated, "feature.unlisted");
+        assert_eq!(found.len(), 1);
+        assert!(found[0].contains(&format!("({seeds} JMCutoutFunction)")));
+    }
+}
+
+#[test]
 fn a_group_of_another_form_states_no_result_group() {
     let results = [(80, 10)];
     for count in [0, 1] {
@@ -167,7 +207,7 @@ fn a_group_of_another_form_states_no_result_group() {
             b"JMFastMirrorFunction\0",
             b"",
         ] {
-            let result = decode(named_group_results(function, count, 1, &results));
+            let result = decode(named_group_results(function, count, 1, 0, &results));
             let found = messages(&result, "feature.unlisted");
             assert_eq!(found.len(), 1, "word {count} at offset 92");
             assert!(found[0].contains("1 CLSID_JMGroup, 1 JMCutoutFunction"));
