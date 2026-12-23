@@ -15,13 +15,15 @@ use cadmpeg_ir::design::ops::sheet_metal::{HeightDatum, NormalSide};
 use cadmpeg_ir::ids::{EdgeId, FaceId};
 use cadmpeg_ir::math::{Point3, Vector3};
 use cadmpeg_ir::scalar::{
-    Angle, InteriorAngle, Length, NonZeroLength, PositiveAngle, PositiveLength, PositiveReal,
+    Angle, InteriorAngle, Length, NonNegativeLength, NonZeroLength, PositiveAngle, PositiveLength,
+    PositiveReal,
 };
 use cadmpeg_ir::units::{FinitePoint3, NonzeroVector3};
 use cadmpeg_ir::units::{Tolerances, UnitVector3};
 
 use super::build::units::{
-    scale_finite_point3, scale_length, scale_nonzero_length, scale_positive_length,
+    scale_finite_point3, scale_length, scale_nonnegative_length, scale_nonzero_length,
+    scale_positive_length,
 };
 
 /// The section a sweep consumes.
@@ -348,6 +350,34 @@ pub(super) enum TreeNode {
     SurfaceBodies,
 }
 
+/// The part of its attached edge that a flange wall spans.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub(super) enum FlangeSpan {
+    Full,
+    /// The wall starts `first` from the end that `direction` leaves and stops
+    /// `second` before the end that it reaches.
+    Setbacks {
+        first: NonNegativeLength,
+        second: NonNegativeLength,
+        direction: UnitVector3,
+    },
+}
+
+/// The sizes of the corner between two walls of one flange.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub(super) struct FlangeCorner {
+    /// The distance between the inner edges of the two wall ends.
+    pub(super) gap: PositiveLength,
+    pub(super) relief: Option<FlangeCornerRelief>,
+}
+
+/// The relief at the crossing of the inner bend tangent lines of a corner.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub(super) enum FlangeCornerRelief {
+    Round { diameter: PositiveLength },
+    Square { width: PositiveLength },
+}
+
 /// The operation of a feature.
 #[derive(Debug, Clone, PartialEq)]
 pub(super) enum Operation {
@@ -391,6 +421,10 @@ pub(super) enum Operation {
         height: Option<(PositiveLength, HeightDatum)>,
         /// The inside bend radius.
         radius: Option<PositiveLength>,
+        /// The part of the attached edge that the wall spans.
+        width: Option<FlangeSpan>,
+        /// The sizes of the corner between two walls of the flange.
+        corner: Option<FlangeCorner>,
     },
     BoundaryBlend,
     /// The curves where two sets of surfaces meet.
@@ -436,6 +470,32 @@ impl Operation {
             Self::Wall { thickness, .. } => {
                 if let Some(thickness) = thickness {
                     scale_nonzero_length(thickness, scale)?;
+                }
+            }
+            Self::Flange {
+                height,
+                radius,
+                width,
+                corner,
+                ..
+            } => {
+                let height = height.as_mut().map(|(value, _)| value);
+                for length in height.into_iter().chain(radius) {
+                    scale_positive_length(length, scale)?;
+                }
+                if let Some(FlangeSpan::Setbacks { first, second, .. }) = width {
+                    scale_nonnegative_length(first, scale)?;
+                    scale_nonnegative_length(second, scale)?;
+                }
+                if let Some(FlangeCorner { gap, relief }) = corner {
+                    scale_positive_length(gap, scale)?;
+                    if let Some(
+                        FlangeCornerRelief::Round { diameter: size }
+                        | FlangeCornerRelief::Square { width: size },
+                    ) = relief
+                    {
+                        scale_positive_length(size, scale)?;
+                    }
                 }
             }
             Self::Revolve(revolve) => {
@@ -507,7 +567,6 @@ impl Operation {
             | Self::Shell { .. }
             | Self::Merge { .. }
             | Self::Fill(_)
-            | Self::Flange { .. }
             | Self::BoundaryBlend
             | Self::Intersect
             | Self::Mirror

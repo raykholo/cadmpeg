@@ -14,6 +14,7 @@ use crate::surface::{SurfaceParameterRecord, Type24RoundEnvelope};
 use crate::vecmath::dot;
 use crate::vecmath::normalize;
 use cadmpeg_ir::document::CadIr;
+use cadmpeg_ir::geometry::analytic::CylinderSurface;
 use cadmpeg_ir::geometry::{SolvedSurfaceGeometry, SurfaceGeometry};
 use cadmpeg_ir::scalar::{PositiveLength, PositiveReal};
 use std::collections::BTreeSet;
@@ -943,6 +944,15 @@ fn round_placed_cylinder_radius(
     row: &crate::surface::SurfaceRow,
     source_carriers: &crate::decode::source_carriers::SourceUnitCarriers,
 ) -> Option<f64> {
+    placed_cylinder(ir, row, source_carriers).map(|cylinder| cylinder.radius().get())
+}
+
+/// The one placed cylinder that carries the surface row.
+pub(super) fn placed_cylinder<'a>(
+    ir: &'a CadIr,
+    row: &crate::surface::SurfaceRow,
+    source_carriers: &'a crate::decode::source_carriers::SourceUnitCarriers,
+) -> Option<&'a CylinderSurface> {
     exactly_one(ir.geometry.surfaces.iter().filter(|surface| {
         crate::identity::matches_numbered_identity(
             surface.id.as_str(),
@@ -951,10 +961,7 @@ fn round_placed_cylinder_radius(
         )
     }))
     .and_then(|surface| match source_carriers.surface_geometry(surface) {
-        SurfaceGeometry::Solved(SolvedSurfaceGeometry::Cylinder(cylinder_surface)) => {
-            let radius = cylinder_surface.radius().get();
-            Some(radius)
-        }
+        SurfaceGeometry::Solved(SolvedSurfaceGeometry::Cylinder(cylinder)) => Some(cylinder),
         _ => None,
     })
 }

@@ -533,27 +533,33 @@ fn wall_loss_notes<'a>(
 /// The loss notes of the flange features among `operations`: every flange
 /// keeps its attachment unread. A flange whose bend angle was read from a
 /// type-10 dimension carries the angle assumption, and one whose height or
-/// radius was read carries the dimension-role assumption.
+/// radius was read carries the dimension-role assumption. A width or corner
+/// sizes that the finished faces select carry their inference.
 fn flange_loss_notes<'a>(
     operations: impl IntoIterator<Item = &'a crate::decode::operation::Operation>,
 ) -> Vec<cadmpeg_ir::report::loss::LossNote> {
     let (mut flanges, mut angled, mut dimensioned) = (0_usize, 0_usize, 0_usize);
+    let (mut spanned, mut cornered) = (0_usize, 0_usize);
     for operation in operations {
         if let crate::decode::operation::Operation::Flange {
             angle,
             height,
             radius,
+            width,
+            corner,
         } = operation
         {
             flanges += 1;
             angled += usize::from(angle.is_some());
             dimensioned += usize::from(height.is_some() || radius.is_some());
+            spanned += usize::from(width.is_some());
+            cornered += usize::from(corner.is_some());
         }
     }
     let mut notes = Vec::new();
     if flanges != 0 {
         notes.push(crate::loss::CreoLossCode::FeatureFlangeOperandsUnresolved.note(format!(
-            "{flanges} flange feature(s) retain unread attachment, width, relief, position, and direction operands, and any height or radius without one agreed dimension."
+            "{flanges} flange feature(s) retain unread attachment, relief, position, and direction operands, any height or radius without one agreed dimension, and any width that the finished faces do not select."
         )));
     }
     if angled != 0 {
@@ -564,6 +570,16 @@ fn flange_loss_notes<'a>(
     if dimensioned != 0 {
         notes.push(crate::loss::CreoLossCode::FeatureFlangeDimensionRolesAssumed.note(format!(
             "{dimensioned} flange feature(s) read the wall height and its sharp corner from a type-1 or type-2 dimension, or the inside bend radius from a type-3 dimension."
+        )));
+    }
+    if spanned != 0 {
+        notes.push(crate::loss::CreoLossCode::FeatureFlangeWidthInferred.note(format!(
+            "{spanned} flange feature(s) take the wall width from the ends of the wall and of its attached edge in the finished faces; no stored field names the end of a set-back."
+        )));
+    }
+    if cornered != 0 {
+        notes.push(crate::loss::CreoLossCode::FeatureFlangeCornerInferred.note(format!(
+            "{cornered} flange feature(s) take the corner gap, and the relief size where relief faces exist, from the finished faces; the sizes are native options, because the flange operation has no corner field."
         )));
     }
     notes

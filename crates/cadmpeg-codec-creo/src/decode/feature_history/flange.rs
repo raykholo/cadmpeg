@@ -1,7 +1,14 @@
 // SPDX-License-Identifier: Apache-2.0
-//! Flange feature forms and owner-bound angle, height, and radius dimensions.
+//! Flange feature forms, owner-bound angle, height, and radius dimensions, and
+//! the wall width and corner sizes that the finished faces select.
+
+mod body;
+mod corner;
+mod width;
 
 use super::round::round_placed_cylinder_radii;
+use body::FlangeBody;
+
 use crate::container::ContainerScan;
 use crate::decode::operation::Operation;
 use crate::decode::source_carriers::SourceUnitCarriers;
@@ -59,10 +66,15 @@ pub(in super::super) fn flange_operation(
         }
         value
     })();
+    let body = FlangeBody::read(scan, ir, source_carriers, feature_id);
     Some(Operation::Flange {
         angle,
         height: height(&scan.features.dimensions, feature_id),
         radius: radius(scan, ir, source_carriers, feature_id),
+        width: body
+            .as_ref()
+            .and_then(|body| width::width(scan, ir, source_carriers, body)),
+        corner: body.as_ref().and_then(corner::corner),
     })
 }
 
