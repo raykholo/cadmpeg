@@ -512,6 +512,49 @@ fn path_text_keeps_a_non_cap_size_as_a_typed_native_option() {
 }
 
 #[test]
+fn a_coradial_relation_is_a_concentric_and_an_equal_relation() {
+    let mut model = model();
+    model.entities.push(drawn(
+        "other",
+        SketchGeometry::circle(Point2::new(15.0, 10.0), Length::new(5.0).unwrap()),
+    ));
+    model.constraints = vec![related(
+        "coradial",
+        SketchConstraintDefinition::Coradial {
+            first: eid("circle"),
+            second: eid("other"),
+        },
+    )];
+    let (out, losses) = restated(&model, &NO_INCIDENCE);
+    assert!(!names(
+        &losses,
+        F3dLossCode::DesignSketchRelationNative,
+        &constraint("coradial")
+    ));
+    let [concentric, equal] = out.constraints.as_slice() else {
+        panic!("{:#?}", out.constraints)
+    };
+    assert_eq!(concentric.id.as_str(), constraint("coradial"));
+    assert_eq!(
+        concentric.relation,
+        SketchRelation::Concentric {
+            a: Operand::Entity(eid("circle")),
+            b: Operand::Entity(eid("other")),
+        }
+    );
+    assert_ne!(equal.id, concentric.id);
+    assert_eq!(
+        equal.relation,
+        SketchRelation::Equal {
+            members: vec![
+                Operand::Entity(eid("circle")),
+                Operand::Entity(eid("other")),
+            ],
+        }
+    );
+}
+
+#[test]
 fn coincidence_groups_chain_points_and_anchor_curves_with_the_source_record() {
     let mut model = model();
     model.entities.push(point("p2", 1.0));

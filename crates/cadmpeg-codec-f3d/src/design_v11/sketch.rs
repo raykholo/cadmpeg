@@ -902,10 +902,14 @@ fn restate(
         let companion = relations::offset_companion(&constraint.definition, &relation)
             .map(|relation| ("/opposite-offset", relation))
             .or_else(|| {
-                matches!(relation, SketchRelation::Radial { .. })
-                    .then(|| relations::companion(&constraint.definition, &points))
-                    .flatten()
-                    .map(|relation| ("/equal", relation))
+                (matches!(relation, SketchRelation::Radial { .. })
+                    || matches!(
+                        constraint.definition,
+                        sketches::SketchConstraintDefinition::Coradial { .. }
+                    ))
+                .then(|| relations::companion(&constraint.definition, &points))
+                .flatten()
+                .map(|relation| ("/equal", relation))
             });
         out.constraints.push(SketchConstraint {
             id: constraint.id.clone(),
