@@ -4,30 +4,28 @@
 //! assembly's design.
 //!
 //! A mirror copy pairs each source occurrence with its copy and names a base
-//! plane. The sources are occurrences of this document, or of the document
-//! that the copy reference names. Each pair has an external reference object:
-//! its form states whether the copy is the opposite hand of its source, and
-//! it holds the placement of the source at the last update. The reversed axis
-//! of a copy is not stored: the decoder derives it from that placement and
-//! the copy's placement and charges `assembly.copy-orientation-assumed`. A
-//! pair whose placements the plane does not carry into each other keeps a
-//! native orientation and charges `assembly.copy-operands-pending`.
+//! plane. The sources are occurrences of this document. Each pair has an
+//! external reference object: its form states whether the copy is the document
+//! of its source, and it holds the placement of the source at the last update.
+//! The reversed axis of a copy is not stored: the decoder derives it from that
+//! placement and the copy's placement and charges
+//! `assembly.copy-orientation-assumed`. A pair whose placements the plane does
+//! not carry into each other, or whose copy is another document, keeps a native
+//! orientation and charges `assembly.copy-operands-pending`.
 
 use std::collections::{BTreeMap, BTreeSet};
 
 use cadmpeg_core::decode::View;
 use cadmpeg_core::text::NonBlankString;
 use cadmpeg_ir::design::construction::{kinds, Construction, PlaneValue};
-use cadmpeg_ir::design::dimension::Dimension;
 use cadmpeg_ir::design::feature::FeatureOperation;
-use cadmpeg_ir::design::names::{CodecName, NativeName, NativeNameValue};
 use cadmpeg_ir::design::ops::assembly::{
     MirrorComponents, MirrorOrientation, MirrorResult, MirrorReversal,
 };
-use cadmpeg_ir::design::options::{NativeOption, NativeOptions};
+use cadmpeg_ir::design::options::NativeOptions;
 use cadmpeg_ir::design::selection::{
-    Anchor, DefinitionRef, Members, OccurrencePath, PathStep, PickContext, PickTarget, Picked,
-    Picks, Selection, StepRef,
+    Anchor, Members, OccurrencePath, PathStep, PickContext, PickTarget, Picked, Picks, Selection,
+    StepRef,
 };
 use cadmpeg_ir::document::CadIr;
 use cadmpeg_ir::ids::OccurrenceId;
@@ -37,11 +35,11 @@ use cadmpeg_ir::report::loss::LossNote;
 use cadmpeg_ir::transform::Transform;
 use cadmpeg_ir::units::{FinitePoint3, UnitVector3};
 
-use crate::assembly::{occurrence_id, placement, site_definition, SITE_CLASSES};
+use crate::assembly::{occurrence_id, placement};
 use crate::layout::{
     assembly_copy_definition as definition, assembly_copy_header as header,
     assembly_copy_item as item, assembly_copy_links as links, assembly_copy_placement as closing,
-    assembly_copy_reference, assembly_ref_plane_frame as plane_frame, external_reference,
+    assembly_ref_plane_frame as plane_frame, external_reference,
 };
 use crate::loss::SolidEdgeLossCode;
 use crate::psm::{Cluster, Object, TypeTable};
@@ -50,13 +48,8 @@ use crate::psm::{Cluster, Object, TypeTable};
 const KIND_MIRROR: u32 = 3;
 /// The kind word of a copy of the occurrences of another document.
 const KIND_DOCUMENT: u32 = 2;
-/// The reference form of a pair whose copy is the opposite hand of its source.
-const FORM_OPPOSITE_HAND: u32 = 1;
 /// The reference forms of a pair whose copy is the document of its source.
 const FORMS_SAME_DOCUMENT: [u32; 2] = [5, 7];
-/// The class of the object that names the document of the sources.
-const COPY_REFERENCE_CLASSES: [&str; 2] =
-    ["CLSID_JAssemblyCopyReference", "JAssemblyCopyReference"];
 /// The class of the external reference object of a pair.
 const EXTERNAL_CLASSES: [&str; 2] = ["CLSID_JExtRefObject", "JExtRefObject"];
 /// The class of a base plane of an assembly.
@@ -93,7 +86,6 @@ struct Definition {
     kind: u32,
     reference: u32,
     plane: u32,
-    system: u32,
     pairs: Vec<Pair>,
 }
 
@@ -101,8 +93,6 @@ struct Definition {
 pub(super) struct Read {
     pub(super) mirror: MirrorComponents,
     pub(super) losses: Vec<LossNote>,
-    /// The site object of the document of the sources, where it is not this one.
-    pub(super) source_site: Option<u32>,
 }
 
 fn word(bytes: &[u8], base: usize, offset: usize) -> Option<u32> {
@@ -183,7 +173,6 @@ fn read(bytes: &[u8]) -> Result<Definition, &'static str> {
     let kind = word(bytes, base, definition::KIND).ok_or(SHORT)?;
     let reference = word(bytes, base, links::REFERENCE).ok_or(SHORT)?;
     let plane = word(bytes, base, links::PLANE).ok_or(SHORT)?;
-    let system = word(bytes, base, definition::COORDINATE_SYSTEM).ok_or(SHORT)?;
     let count = word(bytes, base, definition::COUNT)
         .and_then(|count| usize::try_from(count).ok())
         .ok_or(SHORT)?;
@@ -207,56 +196,8 @@ fn read(bytes: &[u8]) -> Result<Definition, &'static str> {
         kind,
         reference,
         plane,
-        system,
         pairs,
     })
-}
-
-/// State `value` under `name` in `options`.
-fn state(options: &mut NativeOptions, name: &str, value: NativeOption) {
-    if let Some(key) = CodecName::new(&cadmpeg_ir::codec_id!("solidedge"), name) {
-        options.insert(key, value);
-    }
-}
-
-fn integer(value: u32) -> NativeOption {
-    NativeOption::Integer(Dimension::Literal(i64::from(value)))
-}
-
-/// State the coordinate system object of `definition`, where it names one.
-fn state_system(options: &mut NativeOptions, definition: &Definition) {
-    if definition.system != 0 {
-        state(
-            options,
-            "copy-coordinate-system-object",
-            integer(definition.system),
-        );
-    }
-}
-
-/// The source and copy identifiers of a copy that stays native, in item order.
-pub(super) fn pair_options(bytes: &[u8]) -> NativeOptions {
-    let mut options = NativeOptions::new();
-    let Ok(definition) = read(bytes) else {
-        return options;
-    };
-    let list = |select: fn(&Pair) -> u32| {
-        NativeOption::List(
-            definition
-                .pairs
-                .iter()
-                .map(|pair| integer(select(pair)))
-                .collect(),
-        )
-    };
-    for (name, value) in [
-        ("copy-source-objects", list(|pair| pair.source)),
-        ("copy-result-objects", list(|pair| pair.copy)),
-    ] {
-        state(&mut options, name, value);
-    }
-    state_system(&mut options, &definition);
-    options
 }
 
 /// The base plane `object`, which contains the assembly origin.
@@ -304,14 +245,8 @@ fn parts(transform: Transform) -> (Matrix, [f64; 3]) {
 /// The reversal of the source's own axes under which the reflection of
 /// `source` across the plane through the origin with `normal` is `copy`, or
 /// `None` where none is. A reversal of one axis can be through any point of
-/// that axis; `through_origin` asks for the source's origin. A reversal of the
-/// three axes is through the source's origin.
-fn reversal(
-    normal: UnitVector3,
-    source: Transform,
-    copy: Transform,
-    through_origin: bool,
-) -> Option<MirrorReversal> {
+/// that axis. A reversal of the three axes is through the source's origin.
+fn reversal(normal: UnitVector3, source: Transform, copy: Transform) -> Option<MirrorReversal> {
     let normal = Vector3::from(normal);
     let n = [normal.x, normal.y, normal.z];
     let mirror: Matrix = std::array::from_fn(|row| {
@@ -349,9 +284,7 @@ fn reversal(
     offset
         .iter()
         .enumerate()
-        .all(|(axis, value)| {
-            (!through_origin && free == Some(axis)) || value.abs() <= EPS_POSITION_MM
-        })
+        .all(|(axis, value)| free == Some(axis) || value.abs() <= EPS_POSITION_MM)
         .then_some(reversal)
 }
 
@@ -407,39 +340,6 @@ fn of_class<'a>(
     })
 }
 
-/// The site object of the document that the copy reference `id` names.
-fn source_site(cluster: &Cluster<'_>, types: &TypeTable, id: u32) -> Option<u32> {
-    let reference = of_class(cluster, types, id, &COPY_REFERENCE_CLASSES)?;
-    let site = word(reference.bytes, 0, assembly_copy_reference::SITE)?;
-    of_class(cluster, types, site, &SITE_CLASSES).map(|site| site.id)
-}
-
-/// The pick of the source object `source` of the document of the site `site`.
-fn foreign_pick(source: u32, site: u32) -> Picked {
-    Picked {
-        target: PickTarget::Component,
-        context: Some(PickContext::InContext {
-            assembly: DefinitionRef {
-                definition: site_definition(site),
-                configuration: None,
-            },
-            own: None,
-            target: Some(OccurrencePath(vec![PathStep {
-                occurrence: StepRef::Native(NativeName {
-                    codec: cadmpeg_ir::codec_id!("solidedge"),
-                    value: NativeNameValue::Integers(vec![i64::from(source)]),
-                }),
-                configuration: None,
-            }])),
-        }),
-        native: None,
-        domain: None,
-        witness: None,
-        resolved: None,
-        resolution: None,
-    }
-}
-
 /// Whether two placements agree.
 fn same_placement(a: Transform, b: Transform) -> bool {
     a.affine_rows().iter().zip(b.affine_rows()).all(|(a, b)| {
@@ -465,17 +365,12 @@ pub(super) fn mirror(
     made: &mut BTreeSet<OccurrenceId>,
 ) -> Result<Read, &'static str> {
     let definition = read(bytes)?;
-    let source_site = match (definition.kind, definition.reference) {
-        (KIND_MIRROR, 0) => None,
-        (KIND_DOCUMENT, reference) if reference != 0 => Some(
-            source_site(cluster, types, reference)
-                .ok_or("the document of its sources does not resolve")?,
-        ),
-        (KIND_MIRROR | KIND_DOCUMENT, _) => {
-            return Err("its copy reference does not fit its kind word");
-        }
+    match (definition.kind, definition.reference) {
+        (KIND_MIRROR, 0) => {}
+        (KIND_MIRROR, _) => return Err("its copy reference does not fit its kind word"),
+        (KIND_DOCUMENT, _) => return Err("its sources are occurrences of another document"),
         _ => return Err("its kind word is not known"),
-    };
+    }
     if definition.pairs.is_empty() {
         return Err("it lists no occurrence");
     }
@@ -500,7 +395,6 @@ pub(super) fn mirror(
     let mut results = Vec::new();
     let mut losses = Vec::new();
     let mut oriented = 0_usize;
-    let mut opposed = 0_usize;
     let mut carried = false;
     let mut stale = 0_usize;
     for &Pair {
@@ -511,14 +405,8 @@ pub(super) fn mirror(
     {
         const UNSTATED: &str = "an occurrence of the pair list is not stated";
         let result = *occurrences.get(&occurrence_id(copy)).ok_or(UNSTATED)?;
-        // Source identifiers of another document are not ones of this document.
-        let seed = match source_site {
-            Some(_) => None,
-            None => Some(*occurrences.get(&occurrence_id(source)).ok_or(UNSTATED)?),
-        };
-        if (seed.is_some() && sources.contains(&copy))
-            || made.contains(&result.id)
-            || !copies.insert(result.id.clone())
+        let seed = *occurrences.get(&occurrence_id(source)).ok_or(UNSTATED)?;
+        if sources.contains(&copy) || made.contains(&result.id) || !copies.insert(result.id.clone())
         {
             return Err("a copy of the pair list is a source or belongs to another feature");
         }
@@ -533,26 +421,20 @@ pub(super) fn mirror(
             external_reference::UNIT,
         )
         .ok();
-        let opposite = form == FORM_OPPOSITE_HAND;
-        let fits = (opposite || FORMS_SAME_DOCUMENT.contains(&form))
-            && seed.is_none_or(|seed| opposite == (seed.prototype != result.prototype));
+        let fits = FORMS_SAME_DOCUMENT.contains(&form) && seed.prototype == result.prototype;
         let reversed = stored
             .zip(result.transform)
             .filter(|_| fits)
-            .and_then(|(stored, copy)| reversal(plane.normal, stored, copy, opposite));
+            .and_then(|(stored, copy)| reversal(plane.normal, stored, copy));
         carried |= reversed.is_some();
         let moved = seed
-            .and_then(|seed| seed.transform)
+            .transform
             .zip(stored)
             .is_some_and(|(seed, stored)| !same_placement(seed, stored));
         if reversed.is_some() && moved {
             stale += 1;
         }
         let orientation = match reversed {
-            Some(_) if opposite => {
-                opposed += 1;
-                None
-            }
             Some(reversed) => {
                 oriented += 1;
                 Some(MirrorOrientation::SeedAxes {
@@ -572,11 +454,7 @@ pub(super) fn mirror(
                 ))
             }
         };
-        picks.push(match (seed, source_site) {
-            (Some(seed), _) => component_pick(seed),
-            (None, Some(site)) => foreign_pick(source, site),
-            (None, None) => return Err(UNSTATED),
-        });
+        picks.push(component_pick(seed));
         results.push(MirrorResult {
             occurrence: result.id.clone(),
             orientation,
@@ -593,22 +471,12 @@ pub(super) fn mirror(
         )),
         );
     }
-    if opposed > 0 {
-        losses.push(
-            SolidEdgeLossCode::AssemblyCopyOrientationAssumed.note(format!(
-            "{opposed} mirrored occurrence(s) of another document are read as the opposite hand \
-             of their sources; the geometry of that document is not compared"
-        )),
-        );
-    }
     if stale > 0 {
         losses.push(SolidEdgeLossCode::AssemblyCopyOperandsPending.note(format!(
             "{stale} source occurrence(s) moved after the last update of the copy; each copy \
              keeps its stored placement"
         )));
     }
-    let mut native_options = NativeOptions::new();
-    state_system(&mut native_options, &definition);
     let picks = Members::new(picks).map_err(|_| "it lists a source occurrence twice")?;
     made.append(&mut copies);
     Ok(Read {
@@ -623,11 +491,10 @@ pub(super) fn mirror(
                 ..crate::construction::empty()
             },
             results,
-            native_options,
+            native_options: NativeOptions::new(),
             source_settings: NativeOptions::new(),
         },
         losses,
-        source_site,
     })
 }
 

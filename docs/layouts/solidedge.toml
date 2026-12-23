@@ -7772,17 +7772,10 @@ offset = 4
 size = 8
 note = "The links at 4 and 8 have the record `assembly_copy_links`."
 
-[[record.field]]
-name = "coordinate_system"
-offset = 12
-type = "u32"
-source = "spec"
-anchor = "| 12 | `u32` identifier of a `CLSID_JMCoordinateSystem` object, `0` for kind `3` |"
-
 [[record.gap]]
-offset = 16
-size = 16
-note = "§9.16 states no field between the coordinate system and the count."
+offset = 12
+size = 20
+note = "§9.16 states no field between the links and the count."
 
 [[record.field]]
 name = "count"
@@ -7922,26 +7915,6 @@ anchor = "| 96 | `f64` `1` |"
 offset = 104
 size = 3
 note = "Three zero bytes end the object."
-
-[[record]]
-name = "assembly_copy_reference"
-kind = "byte"
-parsed_by = "crates/cadmpeg-codec-solidedge/src/features/assembly_copy.rs"
-section = "9.16"
-anchor = "The `CLSID_JAssemblyCopyReference` object names the document of the sources."
-size = 15
-
-[[record.gap]]
-offset = 0
-size = 11
-note = "§9.16 states no field before the site."
-
-[[record.field]]
-name = "site"
-offset = 11
-type = "u32"
-source = "spec"
-anchor = "| 11 | `u32` identifier of the `CLSID_JSite` object (§9.3) of that document |"
 
 [[record]]
 name = "external_reference"

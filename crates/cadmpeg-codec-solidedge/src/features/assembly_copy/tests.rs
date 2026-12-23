@@ -2,9 +2,7 @@
 #![allow(clippy::unwrap_used, clippy::panic)]
 
 use cadmpeg_ir::design::feature::{Feature, FeatureOperation};
-use cadmpeg_ir::design::names::CodecName;
 use cadmpeg_ir::design::ops::assembly::{MirrorComponents, MirrorOrientation, MirrorReversal};
-use cadmpeg_ir::design::options::NativeOption;
 use cadmpeg_ir::design::selection::Picks;
 use cadmpeg_ir::document::CadIr;
 use cadmpeg_ir::ids::ProductDefinitionId;
@@ -20,7 +18,6 @@ use crate::test_support::{cluster_and_map, type_table, Object};
 const PLANE: u32 = 900;
 const COPY: u32 = 800;
 const REFERENCE: u32 = 700;
-const SITE: u32 = 701;
 /// The external reference of a pair is this plus the copy.
 const EXTERNAL: u32 = 1000;
 const PENDING: &str = "assembly.copy-operands-pending";
@@ -142,20 +139,12 @@ fn project_all(
     for copy in [21, 31] {
         let source = find(copy - 1);
         let default = occurrence(copy - 1, 10, IDENTITY, [5.0, 7.0, 9.0]);
-        let opposite = source
-            .zip(find(copy))
-            .is_some_and(|(source, copy)| source.prototype != copy.prototype);
         let (form, placed) = match &stored {
             Some((form, placed)) => (*form, placed),
-            None => (if opposite { 1 } else { 5 }, source.unwrap_or(&default)),
+            None => (5, source.unwrap_or(&default)),
         };
         objects.push(object(EXTERNAL + copy, 2, external_body(form, placed)));
     }
-    // The site word is at offset 11 of the object, after the 8-byte frame.
-    let mut reference = vec![0; 3];
-    reference.extend(words(&[SITE]));
-    objects.push(object(REFERENCE, 3, reference));
-    objects.push(object(SITE, 4, vec![0; 16]));
     let (bytes, map) = cluster_and_map(&objects);
     let map = SpaceMap::parse(&map).unwrap();
     let cluster = Cluster::parse(&bytes, &map).unwrap();
@@ -164,8 +153,6 @@ fn project_all(
             "CLSID_JAssemblyCopyFeature",
             "JAsmRefPlane",
             "CLSID_JExtRefObject",
-            "CLSID_JAssemblyCopyReference",
-            "CLSID_JSite",
         ],
         &[],
     ))
@@ -287,7 +274,6 @@ fn reversal_of_three_axes_is_through_the_source_origin() {
             normal,
             seed.transform.unwrap(),
             occurrence(21, 10, turned_about_y, at).transform.unwrap(),
-            false,
         )
     };
     assert_eq!(find([5.0, -7.0, 9.0]), Some(MirrorReversal::All));
@@ -295,7 +281,7 @@ fn reversal_of_three_axes_is_through_the_source_origin() {
 }
 
 #[test]
-fn copy_of_another_document_is_the_opposite_hand() {
+fn copy_of_another_document_states_no_orientation() {
     let (ir, losses) = project(
         copy_body(3, PLANE, &[[20, 21]]),
         y_plane(),
@@ -304,9 +290,9 @@ fn copy_of_another_document_is_the_opposite_hand() {
             occurrence(21, 11, IDENTITY, [5.0, -7.0, 9.0]),
         ],
     );
-    assert_eq!(mirror(&ir.design.features[0]).results[0].orientation, None);
-    assert_eq!(count(&losses, PENDING), 0);
-    assert_eq!(count(&losses, ASSUMED), 1);
+    assert!(is_native(&ir.design.features[0]));
+    assert_eq!(count(&losses, PENDING), 1);
+    assert_eq!(count(&losses, ASSUMED), 0);
 }
 
 #[test]
@@ -347,43 +333,6 @@ fn mirror_with_no_carried_pair_stays_native() {
     assert!(is_native(&ir.design.features[0]));
     assert_eq!(count(&losses, PENDING), 1);
     assert_eq!(count(&losses, ASSUMED), 0);
-}
-
-#[test]
-fn copy_of_another_documents_occurrences_names_them_in_that_document() {
-    let (ir, losses) = project(
-        copy_body(2, PLANE, &[[20, 21]]),
-        y_plane(),
-        vec![occurrence(21, 10, IDENTITY, [5.0, -7.0, 9.0])],
-    );
-    let mirror = mirror(&ir.design.features[0]);
-    let Picks::Named(seeds) = &mirror.seeds.picks else {
-        panic!("named seeds")
-    };
-    assert_eq!(seeds.as_slice()[0], super::foreign_pick(20, SITE));
-    assert_eq!(
-        mirror.results[0].orientation,
-        Some(seed_axis(MirrorReversal::Y))
-    );
-    assert_eq!(count(&losses, PENDING), 0);
-}
-
-#[test]
-fn copy_that_stays_native_keeps_its_identifiers() {
-    let (ir, losses) = project(copy_body(2, PLANE, &[[20, 21]]), y_plane(), vec![]);
-    let FeatureOperation::Native { native_options, .. } =
-        &ir.design.features[0].definition.operation
-    else {
-        panic!("a native copy")
-    };
-    for (name, id) in [("copy-source-objects", 20), ("copy-result-objects", 21)] {
-        let key = CodecName::new(&cadmpeg_ir::codec_id!("solidedge"), name).unwrap();
-        assert_eq!(
-            native_options.get(&key),
-            Some(&NativeOption::List(vec![super::integer(id)]))
-        );
-    }
-    assert_eq!(count(&losses, PENDING), 1);
 }
 
 #[test]
@@ -440,9 +389,10 @@ fn damaged_definition_stays_native() {
     let at = repeat.len() - 107 - 4;
     repeat[at] ^= 1;
     let unknown = copy_body(9, PLANE, &[[20, 21]]);
+    let foreign = copy_body(2, PLANE, &[[20, 21]]);
     let absent = copy_body(3, PLANE + 1, &[[20, 21]]);
     let unstated = copy_body(3, PLANE, &[[20, 22]]);
-    for body in [short, repeat, unknown, absent, unstated] {
+    for body in [short, repeat, unknown, foreign, absent, unstated] {
         let (ir, losses) = project(body, y_plane(), placed());
         assert!(is_native(&ir.design.features[0]));
         assert_eq!(count(&losses, PENDING), 1);

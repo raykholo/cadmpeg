@@ -24,7 +24,6 @@ use cadmpeg_ir::design::refs::{Member, Position};
 use cadmpeg_ir::design::scope::DesignScope;
 use cadmpeg_ir::document::CadIr;
 use cadmpeg_ir::ids::ProductDefinitionId;
-use cadmpeg_ir::products::{ExternalDocument, ProductDefinition, Storage};
 use cadmpeg_ir::report::loss::LossNote;
 
 use crate::construction_features::{EXTRUDE_FUNCTION, INTERSECTION_FUNCTION};
@@ -1273,15 +1272,13 @@ pub(crate) fn state_current_bodies(ir: &mut CadIr) {
 }
 
 /// Preserve assembly copy definitions independently of the part navigator.
-/// Returns the site objects of the documents whose occurrences a copy names.
 fn assembly_copies(
     cluster: &Cluster<'_>,
     types: &TypeTable,
     definition: &ProductDefinitionId,
     ir: &mut CadIr,
     losses: &mut Vec<LossNote>,
-) -> Vec<u32> {
-    let mut source_sites = Vec::new();
+) {
     let listed: Vec<_> = cluster
         .objects()
         .filter(|object| {
@@ -1294,10 +1291,10 @@ fn assembly_copies(
         })
         .collect();
     let Some(Timeline { mut features, .. }) = timeline(&listed, &BTreeMap::new(), losses) else {
-        return source_sites;
+        return;
     };
     if features.is_empty() {
-        return source_sites;
+        return;
     }
     let objects = listed
         .iter()
@@ -1323,7 +1320,6 @@ fn assembly_copies(
                 feature.definition.operation =
                     FeatureOperation::MirrorComponents(Box::new(read.mirror));
                 losses.extend(read.losses);
-                source_sites.extend(read.source_site);
                 continue;
             }
             Err(reason) => {
@@ -1334,7 +1330,6 @@ fn assembly_copies(
             }
         }
         if let FeatureOperation::Native { native_options, .. } = &mut feature.definition.operation {
-            native_options.extend(assembly_copy::pair_options(object.bytes));
             for (key, value) in [
                 ("copy-reference-object", reference),
                 ("mirror-plane-object", plane),
@@ -1381,7 +1376,6 @@ fn assembly_copies(
         });
     }
     ir.design.features.extend(features);
-    source_sites
 }
 
 fn copy_header(bytes: &[u8]) -> Option<(String, u32, u32)> {
@@ -1511,31 +1505,7 @@ pub(crate) fn project<'a>(
             (last, listed, sections.apart, sections.built)
         }
         Navigator::Absent => {
-            for site in assembly_copies(&cluster, &types, definition, ir, losses) {
-                let source = crate::assembly::site_definition(site);
-                let definitions = &mut ir.model.product_definitions;
-                if definitions.iter().any(|stated| stated.id == source) {
-                    continue;
-                }
-                ctx.charge_entities(1, "project Solid Edge referenced document")?;
-                let path = snapshot
-                    .stream(&crate::assembly::site_stream(site))
-                    .and_then(|entry| snapshot.open(ctx, entry).ok())
-                    .and_then(|view| crate::assembly::link_path(view.window()));
-                if path.is_none() {
-                    losses.push(SolidEdgeLossCode::AssemblyReferenceUnread.note(format!(
-                        "the link of site object {site:#x} does not read; the source document of \
-                         a copy is kept without a document path"
-                    )));
-                }
-                definitions.push(ProductDefinition::new(
-                    source,
-                    Storage::External(ExternalDocument {
-                        path,
-                        ..ExternalDocument::default()
-                    }),
-                ));
-            }
+            assembly_copies(&cluster, &types, definition, ir, losses);
             if has_feature_objects(&cluster, &types) {
                 losses.push(SolidEdgeLossCode::FeatureNavigatorAbsent.note(
                     "the document has feature objects and no part feature navigator; the feature \

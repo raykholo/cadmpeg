@@ -236,13 +236,13 @@ references to sheet rank and tab position. Compare the collection header
 across view-section counts. Change each sheet property separately to assign
 the opaque prefix and name-extension fields.
 
-### DR-1100. Assembly mirror orientation and copies of another document
+### DR-1100. Associative assembly mirror seed and reversal
 
-**Question.** Where does a document store the orientation that the user selects for a mirrored component, how does an associative assembly mirror store its seeds, and how does a copy of another document place its copies?
+**Question.** Where does a document store the orientation that the user selects for a mirrored component, and how does an associative assembly mirror store its seeds?
 
-**Known.** A mirrored occurrence stores a proper rotation and translation. Its group stores the copy identifier at offset 17 (§9.15). A `CLSID_JAssemblyCopyFeature` pairs each source with its copy and names its base plane (§9.16). The decoder derives the reversed axis from the source placement of the `CLSID_JExtRefObject` object and the copy's placement. A copy can also have a placement that no reversal of one axis gives. A copy of another document names source identifiers of that document, a mirror plane and a coordinate system. The other fields of `CLSID_JExtRefObject`, the frame of the coordinate system and the words at `T` + 20 and `T` + 24 are open.
+**Known.** A mirrored occurrence stores a proper rotation and translation. Its group stores the copy identifier at offset 17 (§9.15). A `CLSID_JAssemblyCopyFeature` pairs each source with its copy and names its base plane (§9.16). The decoder derives the reversed axis from the source placement of the `CLSID_JExtRefObject` object and the copy's placement. A copy can also have a placement that no reversal of one axis gives. The other fields of `CLSID_JExtRefObject` are open. The decoder does not read a mirrored component whose copy names another document than its source, or a copy definition of kind `2`.
 
-**Need.** Mirror one component four times and change only the selected orientation. Compare the definition and the `CLSID_JExtRefObject` objects. Then move one copy and compare again. Mirror across a user plane that is parallel to a base plane. Retain an assembly mirror feature through save and reopen and change only its seed selection. Save a copy of another document with and without a mirror plane, and at two coordinate systems.
+**Need.** Mirror one component four times and change only the selected orientation. Compare the definition and the `CLSID_JExtRefObject` objects. Then move one copy and compare again. Mirror across a user plane that is parallel to a base plane. Retain an assembly mirror feature through save and reopen and change only its seed selection.
 
 ### DR-1034. Flange constants and options
 
@@ -524,11 +524,3 @@ with a draft angle. Save an intersection curve between selected faces of two
 surfaces in place of all their faces, and one whose intersection has two
 separate runs. Sweep a protrusion along one run and along part of a run.
 Compare the slots, the proxy records and the construction bodies.
-
-### DR-4491. Multi-part feature operands
-
-**Question.** What do the pair keys and the key of a kind `4` item of a multi-part feature state?
-
-**Known.** §9.19 gives the items, which name the occurrences, and the keyed list of values and profiles. A kind `4` item names an object of the embedded occurrence manager, and its key is longer than one identifier. The keys of the pairs identify values and the profile of the feature. Their meaning is not established.
-
-**Need.** Save an assembly cutout through two parts. Change only its depth, then only its extent kind, then only its side, and compare the pairs. Add a part that is in a subassembly and compare the kind `4` item. Repeat with an assembly hole and an assembly revolved cutout.

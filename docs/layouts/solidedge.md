@@ -3270,13 +3270,12 @@ Parsed by:
 | Offset | Size | Field | Type | Endian | Src | Meaning |
 | -----: | ---: | ----- | ---- | ------ | --- | ------- |
 | 0 | 4 | `kind` | `u32` | little | spec | \| 0 \| `u32` kind: `3` for a mirror copy of occurrences of this document, `2` for a copy of the occurrences of another document \| |
-| 12 | 4 | `coordinate_system` | `u32` | little | spec | \| 12 \| `u32` identifier of a `CLSID_JMCoordinateSystem` object, `0` for kind `3` \| |
 | 32 | 4 | `count` | `u32` | little | spec | \| 32 \| `u32` number `m` of items \| |
 
 Unstated regions:
 
 - `4..12` (8 B): The links at 4 and 8 have the record `assembly_copy_links`.
-- `16..32` (16 B): §9.16 states no field between the coordinate system and the count.
+- `12..32` (20 B): §9.16 states no field between the links and the count.
 
 ## `assembly_copy_item`
 
@@ -3316,21 +3315,6 @@ Parsed by:
 Unstated regions:
 
 - `104..107` (3 B): Three zero bytes end the object.
-
-## `assembly_copy_reference`
-
-Spec §9.16 · layout: byte offsets · size: 15 B
-
-Parsed by:
-- `crates/cadmpeg-codec-solidedge/src/features/assembly_copy.rs`
-
-| Offset | Size | Field | Type | Endian | Src | Meaning |
-| -----: | ---: | ----- | ---- | ------ | --- | ------- |
-| 11 | 4 | `site` | `u32` | little | spec | \| 11 \| `u32` identifier of the `CLSID_JSite` object (§9.3) of that document \| |
-
-Unstated regions:
-
-- `0..11` (11 B): §9.16 states no field before the site.
 
 ## `external_reference`
 

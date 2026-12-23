@@ -2098,7 +2098,6 @@ The definition at `T` is 36 bytes long:
 | 0 | `u32` kind: `3` for a mirror copy of occurrences of this document, `2` for a copy of the occurrences of another document |
 | 4 | `u32` copy reference, `0` for kind `3` |
 | 8 | `u32` mirror plane |
-| 12 | `u32` identifier of a `CLSID_JMCoordinateSystem` object, `0` for kind `3` |
 | 32 | `u32` number `m` of items |
 
 The object continues with `m` items from `T` + 36 and one placement. An item
@@ -2134,11 +2133,8 @@ native.
 For kind `3` the source identifier names a `CLSID_JAsmReference` object of
 this document and the copy reference is `0`. For kind `2` it names an
 occurrence of the document that the copy reference names.
-The `CLSID_JAssemblyCopyReference` object names the document of the sources.
-
-| Offset | Field |
-| ---: | --- |
-| 11 | `u32` identifier of the `CLSID_JSite` object (§9.3) of that document |
+The decoder does not read a copy of kind `2`. That copy stays native and the
+decoder charges `assembly.copy-operands-pending`.
 
 The `CLSID_JExtRefObject` object of an item:
 
@@ -2170,19 +2166,16 @@ The source's placement here is the one in the `CLSID_JExtRefObject` object.
 
 - For form `5` or `7`, the copy is an instance of the same document with the
   reversed axis of `S`.
-- For form `1`, the decoder reads the document of the copy as the opposite
-  hand of the source. The reversal must then be through the origin of the
-  part.
 - When the form is another value or does not agree with the sites of a kind
   `3` pair, or no `S` agrees, the copy keeps its stored placement and a native
   orientation. The decoder charges `assembly.copy-operands-pending`.
 
-The first two readings charge `assembly.copy-orientation-assumed`.
+The first reading charges `assembly.copy-orientation-assumed`.
 
 The stored placement of every copy stays its placement. The decoder also
-charges `assembly.copy-operands-pending` where a source of this document moved
-after the last update. A copy of which the plane carries no pair stays native
-with the same loss.
+charges `assembly.copy-operands-pending` where a source moved after
+the last update. A copy of which the plane carries no pair stays native with
+the same loss.
 
 ### 9.18 Base planes of an assembly
 
@@ -2199,31 +2192,6 @@ The frame at `N` is 80 bytes long:
 
 The decoder reads no plane whose three values at `N` + 8 are not zero or
 whose directions are not unit and perpendicular.
-
-### 9.19 Multi-part features
-
-A `CLSID_JAsmMultiPartFeature` object names the occurrences that an assembly
-feature works on. The `u32` at offset 12 is the item count `m`. `m` items
-follow from offset 16:
-
-| Field | Content |
-| --- | --- |
-| object | `u32` object identifier |
-| zero | `u32` `0` |
-| kind | `u32`: `2` or `4` |
-| text | `u32` byte count and UTF-16LE text |
-| key | `u32` byte count and the key |
-
-An item of kind `2` has the text `References`. Its key is the 4-byte
-identifier of a `CLSID_JAsmReference` object and equals the object
-identifier. An item of kind `4` has the text `AsmEmbeddedOccurrencesManager`
-with a terminating zero unit. The meaning of its key is open (DR-4491).
-
-A `u32` count and that number of pairs follow the items. A pair is a `u32`
-key and a `u32` object identifier. Its object is a `CLSID_JDoubleValue`
-object or a `CLSID_JProfile` object. The counted UTF-16LE name of the feature
-follows the pairs. The object names occurrences and stores no placement of
-one. The decoder does not read this object.
 ## 10. Kernel stream map
 
 The `PARASOLID` storage contains binary kernel streams. A primary partition
