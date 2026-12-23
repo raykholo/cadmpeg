@@ -80,6 +80,9 @@ pub(super) fn project(
     losses.extend(flange_loss_notes(
         timeline.iter().map(|record| &record.operation),
     ));
+    losses.extend(path_sweep_loss_notes(
+        timeline.iter().map(|record| &record.operation),
+    ));
     let walls = timeline
         .iter()
         .filter(|record| {
@@ -163,6 +166,14 @@ pub(super) fn project(
             )),
         );
     }
+    for record in timeline.iter().filter(
+        |record| matches!(&record.operation, Operation::Sweep(sweep) if sweep.path.is_some()),
+    ) {
+        losses.push(crate::loss::CreoLossCode::FeatureSweepPathInferred.note(format!(
+            "The sweep path is the sketch that the one curve reference of the feature names; its role is not stored: {}",
+            record.id
+        )));
+    }
     for record in timeline
         .iter()
         .filter(|record| matches!(record.operation, Operation::Shell { side: Some(_), .. }))
@@ -206,6 +217,7 @@ pub(super) fn mark_inferred(
         .filter(|record| match &record.operation {
             Operation::Extrude(extrude) => extrude.effect.is_inferred(),
             Operation::Revolve(revolve) => revolve.effect.is_inferred(),
+            Operation::Sweep(sweep) => sweep.effect.is_inferred(),
             _ => false,
         })
         .map(|record| &record.id)
@@ -447,6 +459,7 @@ fn project_feature(
         let destination = match &mut projected.operation {
             FeatureOperation::Extrude(value) => Some(&mut value.source_settings),
             FeatureOperation::Revolve(value) => Some(&mut value.source_settings),
+            FeatureOperation::Sweep(value) => Some(&mut value.source_settings),
             FeatureOperation::Datum(value) => Some(&mut value.source_settings),
             FeatureOperation::Hole(value) => Some(&mut value.source_settings),
             FeatureOperation::Fillet(value) => Some(&mut value.source_settings),
@@ -495,6 +508,33 @@ fn project_feature(
 
 #[cfg(test)]
 mod tests;
+
+/// The loss notes of the trajectory sweeps among `operations`: every sweep
+/// assumes a constant section, and a sweep without a name record rests on its
+/// feature form alone.
+fn path_sweep_loss_notes<'a>(
+    operations: impl IntoIterator<Item = &'a crate::decode::operation::Operation>,
+) -> Vec<cadmpeg_ir::report::loss::LossNote> {
+    let (mut sweeps, mut unwitnessed) = (0_usize, 0_usize);
+    for operation in operations {
+        if let crate::decode::operation::Operation::Sweep(sweep) = operation {
+            sweeps += 1;
+            unwitnessed += usize::from(!sweep.witnessed);
+        }
+    }
+    let mut notes = Vec::new();
+    if sweeps != 0 {
+        notes.push(crate::loss::CreoLossCode::FeatureSweepSectionConstantAssumed.note(format!(
+            "{sweeps} trajectory sweep feature(s) are stated with a constant section; no read field separates a constant section from a variable one."
+        )));
+    }
+    if unwitnessed != 0 {
+        notes.push(crate::loss::CreoLossCode::FeatureSweepBlendFormOnly.note(format!(
+            "{unwitnessed} trajectory sweep feature(s) are read from the feature form alone, without a feature name record."
+        )));
+    }
+    notes
+}
 
 /// The loss notes of the flange features among `operations`: every flange
 /// keeps its attachment and dimensional operands unread, and only a flange

@@ -460,6 +460,40 @@ fn a_kind_with_no_typed_form_for_what_is_read_keeps_its_family() {
 }
 
 #[test]
+fn a_trajectory_sweep_states_what_it_assumes_about_its_path_section_and_form() {
+    use crate::decode::operation::{Effect, Profile, Sweep};
+    use crate::loss::CreoLossCode as Code;
+    let path = SketchId::mint("creo:model:sketch#917").expect("sketch id");
+    let sweep = |path: Option<SketchId>, witnessed| {
+        Operation::Sweep(Sweep {
+            profile: Profile::Unread,
+            path,
+            effect: Effect::Unread,
+            solid: None,
+            witnessed,
+        })
+    };
+    let charged = |operation, sections| {
+        let (_, losses) = project_model(vec![record(50, operation)], sections);
+        [
+            Code::FeatureSweepPathInferred,
+            Code::FeatureSweepSectionConstantAssumed,
+            Code::FeatureSweepBlendFormOnly,
+        ]
+        .map(|code| {
+            losses
+                .iter()
+                .filter(|loss| loss.code == code.kind())
+                .count()
+        })
+    };
+    assert_eq!(charged(unread(), Vec::new()), [0, 0, 0]);
+    assert_eq!(charged(sweep(None, true), Vec::new()), [0, 1, 0]);
+    let sections = vec![section(&path, Vec::new(), Vec::new())];
+    assert_eq!(charged(sweep(Some(path), false), sections), [1, 1, 1]);
+}
+
+#[test]
 fn unread_extrusion_direction_names_its_feature_in_a_loss() {
     use crate::decode::operation::{Effect, Extrude, Profile, Travel};
     let extrude = Operation::Extrude(Extrude {
