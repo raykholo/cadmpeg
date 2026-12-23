@@ -1904,7 +1904,7 @@ Parsed by:
 | Offset | Size | Field | Type | Endian | Src | Meaning |
 | -----: | ---: | ----- | ---- | ------ | --- | ------- |
 | 240 | 4 | `end_face` | `u32` | little | spec | +296 is zero and +240 names an end-face `CLSID_JMTopologyProxy`. |
-| 268 | 4 | `start_plane` | `u32` | little | spec | all material. For kind `15`, slot +268 names the start |
+| 268 | 4 | `start_plane` | `u32` | little | spec | For kind `15`, slot +268 names the start |
 | 296 | 4 | `end_plane` | `u32` | little | spec | `ReferencePlaneObject` (§8.2); this can be the profile plane. Slot +296 names |
 
 Unstated regions:
@@ -3053,20 +3053,23 @@ Unstated regions:
 
 - `0..106` (106 B): §8.2 states the seed count and the seed list; each seed moves the identifier by four bytes.
 
-## `part_owner_bodies`
+## `section_view_owner`
 
-Spec §12.3 · layout: byte offsets · size: 37 B
+Spec §4.1 · layout: byte offsets · size: 48 B
 
 Parsed by:
-- `crates/cadmpeg-codec-solidedge/src/features.rs`
+- `crates/cadmpeg-codec-solidedge/src/features/unlisted.rs`
 
 | Offset | Size | Field | Type | Endian | Src | Meaning |
 | -----: | ---: | ----- | ---- | ------ | --- | ------- |
-| 33 | 4 | `entry_count` | `u32` | little | spec | A `CLSID_JMPartOwner` object that owns bodies holds a `u32` count `N` at |
+| 12 | 4 | `name_length` | `u32` | little | spec | \| 12 \| `u32` `19`, the byte count of the name with its zero byte \| · value `19` |
+| 16 | 18 | `name` | `bytes[18]` | little | spec | \| 16 \| ASCII `SECTIONVIEWMANAGER` and one zero byte \| · value `"SECTIONVIEWMANAGER"` |
+| 44 | 4 | `entry_count` | `u32` | little | spec | \| 44 \| `u32` count `N` of section views \| |
 
 Unstated regions:
 
-- `0..33` (33 B): §12.3 states no field before the entry count.
+- `0..12` (12 B): Object frame and flag word.
+- `34..44` (10 B): The zero byte of the name, then bytes that §4.1 does not state.
 
 ## `part_owner_rollback`
 
@@ -3129,6 +3132,7 @@ Spec §12.3 · layout: byte offsets · size: 60 B
 
 Parsed by:
 - `crates/cadmpeg-codec-solidedge/src/body_records.rs`
+- `crates/cadmpeg-codec-solidedge/src/features.rs`
 
 | Offset | Size | Field | Type | Endian | Src | Meaning |
 | -----: | ---: | ----- | ---- | ------ | --- | ------- |
@@ -3145,6 +3149,7 @@ Spec §12.3 · layout: byte offsets · size: 16 B
 
 Parsed by:
 - `crates/cadmpeg-codec-solidedge/src/body_records.rs`
+- `crates/cadmpeg-codec-solidedge/src/features/unlisted.rs`
 
 | Offset | Size | Field | Type | Endian | Src | Meaning |
 | -----: | ---: | ----- | ---- | ------ | --- | ------- |

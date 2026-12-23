@@ -117,7 +117,7 @@ fn the_sole_body_record_states_the_target_of_a_listed_cut_between_patterns() {
         entry(3, Kind::Group),
     ];
     let record = |creator, features: &[u32]| DesignBody {
-        creator,
+        creator: Some(creator),
         features: features.iter().copied().collect(),
     };
     let created_by = |name: &str| {
@@ -182,6 +182,17 @@ type Applied = (Vec<Option<Vec<u32>>>, Vec<Option<Boolean>>, Vec<String>);
 /// records of `bodies` apply. A target reads as the objects that created the
 /// target bodies. `None` is a target that stays unread.
 fn recorded(names: &[&str], bodies: &[(u32, &[u32])]) -> Applied {
+    let bodies = bodies
+        .iter()
+        .map(|(creator, features)| (Some(*creator), *features))
+        .collect::<Vec<_>>();
+    applied(names, false, &bodies)
+}
+
+/// As [`recorded`], for bodies whose creator can be text. `one_design_body`
+/// states that the body entries prove one design body. A construction has no
+/// feature in the result.
+fn applied(names: &[&str], one_design_body: bool, bodies: &[(Option<u32>, &[u32])]) -> Applied {
     let bytes = extent_document(
         "JMCutoutFunction",
         &ProfileFrame {
@@ -210,6 +221,14 @@ fn recorded(names: &[&str], bodies: &[(u32, &[u32])]) -> Applied {
     ir.design.features.clear();
     let mut listed = Vec::new();
     for (object, name) in (0_u32..).zip(names) {
+        if *name == OFFSET {
+            listed.push(Listed {
+                object,
+                kind: Kind::Construction(Some((*name).to_owned())),
+                suppressed: Some(false),
+            });
+            continue;
+        }
         let mut feature = base.clone();
         feature.id = feature_id(object);
         let FeatureOperation::Extrude(op) = &mut feature.definition.operation else {
@@ -231,7 +250,7 @@ fn recorded(names: &[&str], bodies: &[(u32, &[u32])]) -> Applied {
         })
         .collect::<Vec<_>>();
     let mut losses = Vec::new();
-    crate::body_targets::project_recorded(&listed, &bodies, &mut ir, &mut losses);
+    crate::body_targets::state(&listed, one_design_body, &bodies, &mut ir, &mut losses);
     let booleans = ir
         .design
         .features
@@ -279,6 +298,7 @@ fn recorded(names: &[&str], bodies: &[(u32, &[u32])]) -> Applied {
 
 const JOIN: &str = "JMProtrusionFunction";
 const CUT: &str = "JMCutoutFunction";
+const OFFSET: &str = "JMOffsetSurfaceAssocFunc";
 const ASSUMED: &str = "feature.boolean-target-assumed";
 const UNREAD: &str = "feature.boolean-target-unread";
 
@@ -291,6 +311,40 @@ fn each_cut_takes_the_body_whose_record_lists_it() {
     assert_eq!(booleans[1], Some(Boolean::NewBody));
     assert_eq!(codes.len(), 1);
     assert!(codes[0].contains(ASSUMED));
+}
+
+#[test]
+fn one_design_body_keeps_its_proof_before_a_construction() {
+    let (targets, booleans, codes) =
+        applied(&[JOIN, CUT, OFFSET, CUT], true, &[(Some(0), &[0, 1, 3])]);
+    assert!(matches!(
+        booleans[1],
+        Some(Boolean::Apply {
+            targets: Some(Targets::All),
+            ..
+        })
+    ));
+    assert_eq!(targets[2], Some(vec![0]));
+    assert!(codes.iter().any(|code| code.contains(ASSUMED)));
+    assert!(!codes.iter().any(|code| code.contains(UNREAD)));
+}
+
+#[test]
+fn a_construction_keeps_the_targets_that_the_records_state() {
+    let (targets, _, codes) = recorded(&[JOIN, JOIN, OFFSET, CUT], &[(0, &[0, 3]), (1, &[1])]);
+    assert_eq!(targets, [None, None, Some(vec![0])]);
+    assert!(!codes.iter().any(|code| code.contains(UNREAD)));
+}
+
+#[test]
+fn a_body_with_a_named_creator_leaves_only_its_own_features_unread() {
+    let (targets, _, codes) = applied(
+        &[JOIN, JOIN, CUT, CUT],
+        false,
+        &[(Some(0), &[0, 2]), (Some(1), &[1]), (None, &[3])],
+    );
+    assert_eq!(targets, [None, None, Some(vec![0]), None]);
+    assert!(codes.iter().any(|code| code.contains(UNREAD)));
 }
 
 #[test]
@@ -398,7 +452,7 @@ fn a_target_after_an_active_construction_stays_unread() {
                 false,
             ),
         ];
-        crate::body_targets::project(&listed, &mut ir);
+        crate::body_targets::project(&listed, None, &mut ir, &mut Vec::new());
         let FeatureOperation::Extrude(op) = &ir.design.features[0].definition.operation else {
             panic!("expected extrusion");
         };

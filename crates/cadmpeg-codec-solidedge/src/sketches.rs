@@ -612,6 +612,18 @@ fn read_profile(cluster: &Cluster<'_>, types: &TypeTable, id: u32) -> Result<Pro
     Ok(profile)
 }
 
+/// The curves of profile `id` in stored member order, and whether a curve
+/// member does not read. The error is the reason the profile does not read.
+pub(crate) fn profile_curves(
+    cluster: &Cluster<'_>,
+    types: &TypeTable,
+    id: u32,
+) -> Result<(Vec<PlanarCurve>, bool), String> {
+    let profile = read_profile(cluster, types, id)?;
+    let curves = profile.curves.into_iter().map(|(_, curve)| curve).collect();
+    Ok((curves, profile.unread > 0))
+}
+
 pub(crate) fn clockwise_member(cluster: &Cluster<'_>, key: u32) -> bool {
     cluster
         .object(key)

@@ -149,6 +149,116 @@ fn the_results_of_a_listed_group_are_not_omitted_features() {
     assert!(found[0].contains("(1 JMCutoutFunction)"));
 }
 
+/// A document whose listed group stores the smart-pattern function and names
+/// one result group for each entry of `instances`: the part that the result
+/// group names and the predecessor of that part.
+fn smart_pattern_results(instances: &[(u32, u32)]) -> Vec<u8> {
+    const NAME: &[u8] = b"JMSmartPatternFunction\0";
+    let object = |id, form, body| Object {
+        id,
+        form,
+        flags: 0,
+        body,
+    };
+    let mut objects: Vec<_> = (1..=3).map(|id| object(id, 0, vec![0; 8])).collect();
+    objects.push(object(10, 1, chained("JMHoleFunction", 0)));
+    // A label count of one, then the identifiers of the result groups.
+    let mut group = vec![0; 200];
+    group[84..88].copy_from_slice(&1_u32.to_le_bytes());
+    for (index, (id, &(part, previous))) in (40..).zip(instances).enumerate() {
+        let at = 122 + 13 * index;
+        group[at..at + 4].copy_from_slice(&u32::to_le_bytes(id));
+        let mut result = vec![0; 221];
+        result[72..76].copy_from_slice(&part.to_le_bytes());
+        objects.push(object(id, 2, result));
+        objects.push(object(part, 1, chained("JMHoleFunction", previous)));
+    }
+    group.extend_from_slice(&u32::try_from(NAME.len()).unwrap().to_le_bytes());
+    group.extend_from_slice(NAME);
+    group.resize(group.len() + 160, 0);
+    objects.push(object(20, 2, group));
+    objects.push(object(5000, 3, navigator_body([1, 2, 3], &[10, 20])));
+    objects.sort_by_key(|object| object.id);
+    let (cluster, map) = cluster_and_map(&objects);
+    let classes = [
+        "ReferencePlaneObject",
+        "CLSID_JMPart",
+        "CLSID_JMGroup",
+        "FeatureNavigatorObject",
+    ];
+    document(&[
+        ("PSMcluster0", cluster),
+        ("PSMspacemap/0x00000000", map),
+        ("PSMtypetable", type_table(&classes, &[])),
+    ])
+}
+
+#[test]
+fn the_results_of_each_smart_pattern_instance_are_not_omitted_features() {
+    let result = decode(smart_pattern_results(&[(32, 31), (31, 10), (33, 32)]));
+    assert_eq!(result.ir().design.features.len(), 2);
+    assert!(messages(&result, "feature.unlisted").is_empty());
+
+    // A part that follows no listed feature or result stays an omitted feature.
+    let result = decode(smart_pattern_results(&[(31, 10), (32, 99)]));
+    let found = messages(&result, "feature.unlisted");
+    assert_eq!(found.len(), 1);
+    assert!(found[0].contains("(1 JMHoleFunction)"));
+}
+
+/// A document with one listed feature and a part owner of the name `name` that
+/// holds the parts `held`, which have no function name.
+fn named_owner(name: &[u8], held: &[u32]) -> Vec<u8> {
+    let object = |id, form, body| Object {
+        id,
+        form,
+        flags: 0,
+        body,
+    };
+    let mut objects: Vec<_> = (1..=3).map(|id| object(id, 0, vec![0; 8])).collect();
+    objects.push(object(10, 1, part_body("JMProtrusionFunction")));
+    // The frame takes the first 8 bytes of the object.
+    let mut owner = vec![0; 4];
+    owner.extend_from_slice(&u32::try_from(name.len() + 1).unwrap().to_le_bytes());
+    owner.extend_from_slice(name);
+    owner.extend_from_slice(&[0; 10]);
+    owner.extend_from_slice(&u32::try_from(held.len()).unwrap().to_le_bytes());
+    owner.resize(owner.len() + held.len().div_ceil(8), 0);
+    for id in held {
+        for word in [*id, 0x0102_042c, 50, *id] {
+            owner.extend_from_slice(&word.to_le_bytes());
+        }
+        objects.push(object(*id, 1, vec![0; 278]));
+    }
+    objects.push(object(50, 2, owner));
+    objects.push(object(5000, 3, navigator_body([1, 2, 3], &[10])));
+    let (cluster, map) = cluster_and_map(&objects);
+    let classes = [
+        "ReferencePlaneObject",
+        "CLSID_JMPart",
+        "CLSID_JMPartOwner",
+        "FeatureNavigatorObject",
+    ];
+    document(&[
+        ("PSMcluster0", cluster),
+        ("PSMspacemap/0x00000000", map),
+        ("PSMtypetable", type_table(&classes, &[])),
+    ])
+}
+
+#[test]
+fn a_section_view_is_not_an_omitted_feature() {
+    for held in [&[30][..], &[30, 31]] {
+        let result = decode(named_owner(b"SECTIONVIEWMANAGER", held));
+        assert_eq!(result.ir().design.features.len(), 1);
+        assert!(messages(&result, "feature.unlisted").is_empty());
+    }
+    let result = decode(named_owner(b"SECTIONVIEWMANAGES", &[30]));
+    let found = messages(&result, "feature.unlisted");
+    assert_eq!(found.len(), 1);
+    assert!(found[0].contains("(1 CLSID_JMPart)"));
+}
+
 /// A document with a solver navigator of `sections`, the owner of the
 /// synchronous section having `bodies` body entries.
 fn sectioned(sections: &[NavigatorSection<'_>], bodies: u32) -> Vec<u8> {

@@ -302,6 +302,21 @@ fn collection_entries_state_the_occurrence_names_and_order() {
 }
 
 #[test]
+fn an_object_listed_twice_keeps_the_name_of_its_first_entry() {
+    let result = decode(assembly_document_with_names(
+        3,
+        &[(20, Some(b"a.par:1")), (20, Some(b"a.par:2"))],
+        &[OccurrenceSpec::at_identity(20, SITE)],
+        &[site()],
+    ));
+    let [occurrence] = occurrences(&result) else {
+        panic!("one occurrence")
+    };
+    assert_eq!(occurrence.name.as_deref(), Some("a.par:1"));
+    assert_eq!(count(&result, "assembly.occurrence-unread"), 1);
+}
+
+#[test]
 fn a_name_that_is_not_ascii_keeps_the_occurrence_without_a_name() {
     let result = decode(assembly_document_with_names(
         3,

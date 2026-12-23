@@ -605,12 +605,9 @@ pub(crate) fn project<'a>(
         });
     let mut names = BTreeMap::new();
     let ids: Vec<u32> = if use_collection {
-        names.extend(
-            listing
-                .entries
-                .iter()
-                .map(|entry| (entry.object, entry.text)),
-        );
+        for entry in &listing.entries {
+            names.entry(entry.object).or_insert(entry.text);
+        }
         listing.entries.iter().map(|entry| entry.object).collect()
     } else {
         losses.push(SolidEdgeLossCode::AssemblyOccurrenceOrderAssumed.note(

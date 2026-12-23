@@ -1806,9 +1806,9 @@ pub(crate) fn combined_body_record(
     bytes
 }
 
-/// A construction body record that names its creator by text (§12.3).
-pub(crate) fn named_creator_body_record(feature: u32) -> Vec<u8> {
-    let mut bytes = vec![0, 0, 2, 0x9c];
+/// A body record that names its creator by text (§12.3).
+pub(crate) fn named_creator_body_record(kind: u8, feature: u32) -> Vec<u8> {
+    let mut bytes = vec![0, 0, kind, 0x9c];
     bytes.extend(0x14_u32.to_le_bytes());
     bytes.extend(11_u32.to_le_bytes());
     bytes.extend(0_u32.to_le_bytes());

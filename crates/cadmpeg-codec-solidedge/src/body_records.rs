@@ -42,8 +42,9 @@ const ENTRIES_PER_BLOCK_BYTE: usize = 8;
 /// The feature objects of one design body record.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct DesignBody {
-    /// The feature object that created the body.
-    pub(crate) creator: u32,
+    /// The feature object that created the body. `None` where the record names
+    /// the creator by text.
+    pub(crate) creator: Option<u32>,
     /// The feature objects that the record lists.
     pub(crate) features: BTreeSet<u32>,
 }
@@ -166,10 +167,7 @@ impl<'a> Reader<'a> {
         let features = (0..list.len() / 4)
             .map(|index| View::u32_le_at(list, index * 4))
             .collect::<Option<BTreeSet<_>>>()?;
-        design.push(DesignBody {
-            creator: creator?,
-            features,
-        });
+        design.push(DesignBody { creator, features });
         Some(())
     }
 }
