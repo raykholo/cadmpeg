@@ -327,3 +327,15 @@ Need: Pattern one asymmetric body over a partial angle about a circular edge, wi
 Conflict: The wrong sense places the instances of a partial turn on the other side of the seed.
 
 Note: The decoder reads the edge on a full-turn circular pattern only.
+
+## ONSHAPE-4440 — Flange alignment face and height datum
+
+Question: Which face of a `sheetMetalFlange` does `flangeAlignment` `OUTER` or `INNER` keep on the selected edge, and from which point does `distance` run?
+
+Known: `sheetMetalFlange` stores `flangeAlignment` as `INNER`, `OUTER`, `MIDDLE`, or `BEND`, and `distance`, `bendAngle`, and a bend radius (`onshape.md`, `Sheet-metal controls`). No stored field names the face or the height datum.
+
+Need: Save one sheet with a right-angle flange, change only `flangeAlignment` between saves, and compare the positions of the inner and outer flange faces with the selected edge. Repeat with an acute and an obtuse `bendAngle` and compare `distance` with the flange end face.
+
+Conflict: The opposite face reading moves the flange by one sheet thickness.
+
+Note: The decoder reads `OUTER` as the outer face on the edge, `INNER` as the inner face on the edge, and `distance` at a right angle from the intersection of the outer faces. Each reading charges `sheet-metal.flange-placement-assumed`. Another angle states no height datum.
