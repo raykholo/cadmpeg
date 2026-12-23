@@ -5373,7 +5373,7 @@ pub(crate) fn native_procedural_curve(
         native_ident(bytes, "int_int_cur")?;
         // The Fusion record always carries the boolean. An unstated ASM form is that record with false.
         let discontinuity_flag = asm.is_some_and(|form| form.discontinuity_flag);
-        if has_helix_line_support(target, context) {
+        if has_helix_support(target, context) {
             // A support without a cache reads only in the cache-first layout,
             // whose closing integer is the boolean.
             refuse_support_pcurve_intervals(context)?;
@@ -6079,9 +6079,10 @@ fn native_helix_surface_subtype(
     Ok(())
 }
 
-/// The construction of `surface` when it is a `helix_spl_line`, a support that
-/// only the cache-first curve context holds: it has no cache.
-fn helix_line_support<'a>(
+/// The construction of `surface` when it is a helix surface with a settled
+/// chart, a support that only the cache-first curve context holds: it has no
+/// cache.
+fn helix_support<'a>(
     target: &'a CadIr,
     surface: &cadmpeg_ir::geometry::Surface,
 ) -> Option<&'a HelixSurfaceConstruction> {
@@ -6093,7 +6094,7 @@ fn helix_line_support<'a>(
         .find(|procedural| procedural.id == *id)?;
     match procedural.definition() {
         ProceduralSurfaceDefinition::Helix { construction }
-            if matches!(construction.profile(), HelixSurfaceProfile::Line(_)) =>
+            if cadmpeg_asm::nurbs::support_chart::helix_chart_is_settled(construction) =>
         {
             Some(construction)
         }
@@ -6101,8 +6102,8 @@ fn helix_line_support<'a>(
     }
 }
 
-/// Whether a support of `context` is a `helix_spl_line`.
-fn has_helix_line_support(
+/// Whether a support of `context` is a helix surface with a settled chart.
+fn has_helix_support(
     target: &CadIr,
     context: &cadmpeg_ir::geometry::intersection_curves::IntcurveSupportContext,
 ) -> bool {
@@ -6116,7 +6117,7 @@ fn has_helix_line_support(
                 .surfaces
                 .iter()
                 .find(|surface| surface.id == *id)
-                .is_some_and(|surface| helix_line_support(target, surface).is_some())
+                .is_some_and(|surface| helix_support(target, surface).is_some())
         })
 }
 
@@ -7073,7 +7074,7 @@ fn native_cache_first_curve_context(
                         "cache-first intcurve references missing support {surface_id}"
                     ))
                 })?;
-            let spline = if let Some(construction) = helix_line_support(target, surface) {
+            let spline = if let Some(construction) = helix_support(target, surface) {
                 native_ident(bytes, "spline")?;
                 native_helix_surface_subtype(bytes, construction)?;
                 true
