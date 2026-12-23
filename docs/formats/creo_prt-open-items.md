@@ -1149,10 +1149,18 @@ from the start point by two different distances. Save it again with only the
 start point moved to the other end of the path. Compare the sketch-plane datum,
 the section frames, and the type-`7360` rows.
 
-`creo_prt.md` §6 "`ActEntity` stores datum points and composite datum curves" reads the datum point table and
+`creo_prt.md` §6 "`ActEntity` stores datum points, coordinate systems, and composite datum curves" reads the datum point table and
 a composite curve of one component. No read record ties that curve to a
 feature, and the positional forms of a second component and of a second
 composite are not read.
+
+`creo_prt.md` §6 reads the named `entity_ptr(coord_sys)` record of `ActEntity`.
+The positional form of a second coordinate system is not read. The NIST CTC-01
+file names a second coordinate system, `CS0`, and `ActEntity` holds no record of
+it. The observed `local_sys` matrices equal their transposes, so no observation
+separates axes in rows from axes in columns. The roles of `sys_type`,
+`ref_csys_type`, `radius`, and `length` are not known. Save one part with a
+second coordinate system that is moved and turned by 30 degrees about one axis.
 
 `creo_prt.md` §6 takes a sweep path from the spline copy that the sweep
 definition stores for its curve chain, where the side faces are centred on it.

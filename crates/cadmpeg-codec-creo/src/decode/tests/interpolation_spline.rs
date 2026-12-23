@@ -1616,6 +1616,77 @@ fn coordinate_system_feature_uses_its_unique_complete_local_system() {
 }
 
 #[test]
+fn coordinate_system_sources_that_disagree_or_repeat_state_no_frame() {
+    let values = [1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0];
+    let mut moved = values;
+    moved[9] = 5.0;
+    let definition = |values| crate::feature::definitions::FeatureDefinition {
+        identity: crate::feature::definitions::DefinitionIdentity::Parsed {
+            schema_id: std::num::NonZeroU32::new(7),
+            owner_feature_id: Some(7),
+        },
+        body: Vec::new(),
+        parameter_frames: vec![crate::feature::definitions::FeatureParameterFrame {
+            kind: crate::feature::definitions::FeatureParameterFrameKind::LocalSystem,
+            owner: crate::feature::definitions::FeatureParameterFrameOwner::PlacementRecord,
+            body: Vec::new(),
+            decoded_values: Some(finite_local_system(values)),
+            offset: 1,
+        }],
+        outlines: Vec::new(),
+        variables: None,
+        segments: None,
+        trim_entities: None,
+        trim_vertices: None,
+        order_table: None,
+        section_3d: None,
+        dimensions: None,
+        relations: None,
+        saved_section: None,
+        offset: 0,
+    };
+    for (definitions, stated) in [
+        (vec![definition(values)], true),
+        (vec![definition(moved)], false),
+        (vec![definition(values), definition(values)], false),
+    ] {
+        let payload = crate::datum::act_entity::tests::coordinate_system_payload(
+            7,
+            crate::datum::act_entity::tests::UNIT_FRAME,
+        );
+        let mut scan = crate::test_support::empty_container_scan();
+        let section = crate::container::Section::scan(
+            "ActEntity".to_string(),
+            0,
+            payload.len(),
+            None,
+            &payload,
+        )
+        .expect("section extent")
+        .section;
+        scan.framing.sections.push(section);
+        scan.framing.data = payload.into();
+        scan.features.definitions.extend(definitions);
+        let read = crate::decode::with_service_context(|ctx| {
+            schema_operation(
+                ctx,
+                &scan,
+                &CadIr::empty(),
+                &crate::decode::source_carriers::SourceUnitCarriers::default(),
+                7,
+                Some(SchemaClass::CoordinateSystem),
+                "CS0",
+            )
+        })
+        .expect("valid test fixture");
+        let Operation::CoordinateSystem(frame) = read else {
+            panic!("a coordinate system: {read:?}");
+        };
+        assert_eq!(frame.is_some(), stated);
+    }
+}
+
+#[test]
 fn coordinate_system_feature_rejects_a_reflected_local_system() {
     let mut scan = crate::test_support::empty_container_scan();
     scan.features

@@ -2,6 +2,7 @@
 //! End-to-end Creo decode contracts.
 
 mod general_tolerance;
+mod nist_datums;
 mod pmi;
 
 use cadmpeg_test_support::EditableDecodeResult;
@@ -66,6 +67,7 @@ fn nist_ctc_01_brep_agrees_with_its_step_twin() {
     nist_ctc_01_cut_caps_keep_disjoint_boundaries(&result);
     nist_ctc_01_disjoint_planar_regions_keep_their_bores(&result);
     nist_ctc_01_closed_solid_volume_accounts_for_native_blind_cut(&result);
+    nist_datums::nist_ctc_01_default_coordinate_system_is_a_placed_datum(result.ir());
     pmi::nist_ctc_01_transfers_geometric_tolerance_types_and_magnitudes(result.ir());
     nist_ctc_01_definition_states_its_general_tolerance(result.ir());
 }

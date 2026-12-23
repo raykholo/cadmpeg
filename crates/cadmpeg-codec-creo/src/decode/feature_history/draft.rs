@@ -44,6 +44,8 @@ use super::outputs::{
 use super::round::{chamfer_constant_distance, round_constant_radius};
 use super::selections::feature_edge_selection;
 use crate::container::ContainerScan;
+use crate::datum::act_entity::Stored;
+use crate::decode::act_entity::{names_coordinate_system, stored_coordinate_system};
 use crate::decode::analytic::planes::{
     placed_plane_surfaces, placed_planes, reconciled_model_plane,
 };
@@ -335,6 +337,13 @@ pub(in super::super) fn schema_operation(
         if let Some(operation) = super::mirror::mirror_operation(&copy)? {
             return Ok(operation);
         }
+    }
+    if schema_class == Some(SchemaClass::CoordinateSystem)
+        && (kind == "PRT_CSYS_DEF" || names_coordinate_system(scan, feature_id))
+    {
+        return Ok(Operation::CoordinateSystem(coordinate_system_frame(
+            scan, feature_id,
+        )));
     }
     if numbered_feature_name_has_family(kind, "Fill") {
         return Ok(fill_operation(scan, source_carriers, feature_id));
@@ -811,46 +820,6 @@ pub(in super::super) fn schema_operation(
     if schema_class == Some(SchemaClass::SurfaceMerge) {
         return merge_operation(scan, feature_id);
     }
-    if schema_class == Some(SchemaClass::CoordinateSystem) && kind == "PRT_CSYS_DEF" {
-        if let Some(definition) = exactly_one(
-            scan.features
-                .definitions
-                .iter()
-                .filter(|definition| definition.identity.owner_feature_id() == Some(feature_id)),
-        ) {
-            if let Some(values) = crate::placement::unique_complete_local_system(definition) {
-                let values = values.get();
-                let x_axis = normalize([values[0], values[1], values[2]]);
-                let y_axis = normalize([values[3], values[4], values[5]]);
-                let z_axis = normalize([values[6], values[7], values[8]]);
-                let origin = [values[9], values[10], values[11]];
-                if let (Some(x_axis), Some(y_axis), Some(z_axis)) = (x_axis, y_axis, z_axis) {
-                    let right_handed = dot(
-                        <[f64; 3]>::from(
-                            cadmpeg_ir::math::Vector3::from(x_axis)
-                                .cross(cadmpeg_ir::math::Vector3::from(y_axis)),
-                        ),
-                        z_axis,
-                    ) >= 1.0 - EPS_FEATURE_LOCAL_SYSTEM_ORTHOGONAL;
-                    let orthogonal = dot(x_axis, y_axis).abs()
-                        <= EPS_FEATURE_LOCAL_SYSTEM_ORTHOGONAL
-                        && dot(x_axis, z_axis).abs() <= EPS_FEATURE_LOCAL_SYSTEM_ORTHOGONAL
-                        && dot(y_axis, z_axis).abs() <= EPS_FEATURE_LOCAL_SYSTEM_ORTHOGONAL;
-                    if orthogonal && right_handed {
-                        if let Some(frame) = CoordinateFrame::new(
-                            Point3::from(origin),
-                            Vector3::from(x_axis),
-                            Vector3::from(y_axis),
-                            Vector3::from(z_axis),
-                        ) {
-                            return Ok(Operation::CoordinateSystem(Some(frame)));
-                        }
-                    }
-                }
-            }
-        }
-        return Ok(Operation::CoordinateSystem(None));
-    }
     if numbered_feature_name_has_family(kind, "Extrude")
         && !feature_is_sheet_extrusion(scan, feature_id)
     {
@@ -895,6 +864,56 @@ pub(in super::super) fn schema_operation(
     Ok(Operation::Native {
         kind: kind.to_owned(),
     })
+}
+
+/// The frame of a coordinate-system feature. The feature definition and the
+/// `ActEntity` record can each store it. Two definitions, two records, an
+/// incomplete record, unequal stored values, and axes that are not orthogonal
+/// and right-handed state no frame.
+fn coordinate_system_frame(scan: &ContainerScan, feature_id: u32) -> Option<CoordinateFrame> {
+    let mut definitions = scan
+        .features
+        .definitions
+        .iter()
+        .filter(|definition| definition.identity.owner_feature_id() == Some(feature_id));
+    let definition = definitions.next();
+    if definitions.next().is_some() {
+        return None;
+    }
+    let defined = definition.and_then(crate::placement::unique_complete_local_system);
+    let values = match stored_coordinate_system(scan, feature_id) {
+        Stored::Absent => defined?,
+        Stored::Unread => return None,
+        Stored::Read(stored) => {
+            if defined.is_some_and(|defined| defined != stored) {
+                return None;
+            }
+            stored
+        }
+    };
+    local_system_frame(values.get())
+}
+
+/// The frame of twelve `local_sys` values: the x, y and z axes and the origin.
+pub(in super::super) fn local_system_frame(values: [f64; 12]) -> Option<CoordinateFrame> {
+    let [x_axis, y_axis, z_axis, origin] = crate::vecmath::local_system_lanes(values);
+    let x_axis = normalize(x_axis)?;
+    let y_axis = normalize(y_axis)?;
+    let z_axis = normalize(z_axis)?;
+    let orthogonal = [(x_axis, y_axis), (x_axis, z_axis), (y_axis, z_axis)]
+        .into_iter()
+        .all(|(first, second)| dot(first, second).abs() <= EPS_FEATURE_LOCAL_SYSTEM_ORTHOGONAL);
+    let right_handed = dot(
+        <[f64; 3]>::from(Vector3::from(x_axis).cross(Vector3::from(y_axis))),
+        z_axis,
+    ) >= 1.0 - EPS_FEATURE_LOCAL_SYSTEM_ORTHOGONAL;
+    (orthogonal && right_handed).then_some(())?;
+    CoordinateFrame::new(
+        Point3::from(origin),
+        Vector3::from(x_axis),
+        Vector3::from(y_axis),
+        Vector3::from(z_axis),
+    )
 }
 
 /// The placed plane of a datum feature that owns exactly one plane row of the

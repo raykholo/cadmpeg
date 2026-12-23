@@ -301,6 +301,8 @@ pub(crate) enum CreoLossCode {
     /// A trajectory sweep or blend rests on the feature form, with no feature
     /// name record to confirm it.
     FeatureSweepBlendFormOnly,
+    /// The rows of an `ActEntity` coordinate-system matrix are read as its axes.
+    FeatureCoordinateSystemAxesAssumed,
     /// Parameters whose text names a parameter that closes a cycle of their
     /// relation, and that state no dependency on it.
     DesignParameterReferenceAsText,
@@ -527,6 +529,7 @@ impl CreoLossCode {
             Self::FeatureFlangeDimensionRolesAssumed => "feature.flange-dimension-roles-assumed",
             Self::FeatureSweepSectionConstantAssumed => "feature.sweep-section-constant-assumed",
             Self::FeatureSweepBlendFormOnly => "feature.sweep-blend-form-only",
+            Self::FeatureCoordinateSystemAxesAssumed => "feature.coordinate-system-axes-assumed",
             Self::DesignParameterReferenceAsText => "design.parameter-reference-as-text",
             Self::DesignParameterKindUnresolved => "design.parameter-kind-unresolved",
             Self::DesignRelationUnresolved => "design.relation-unresolved",
@@ -701,6 +704,7 @@ impl CreoLossCode {
             | Self::FeatureFlangeDimensionRolesAssumed
             | Self::FeatureSweepSectionConstantAssumed
             | Self::FeatureSweepBlendFormOnly
+            | Self::FeatureCoordinateSystemAxesAssumed
             | Self::FeatureConstructionUnresolved
             | Self::SectionSegmentMissing
             | Self::SectionRelationMissing
@@ -878,6 +882,7 @@ impl CreoLossCode {
             | Self::FeatureFlangeDimensionRolesAssumed
             | Self::FeatureSweepSectionConstantAssumed
             | Self::FeatureSweepBlendFormOnly
+            | Self::FeatureCoordinateSystemAxesAssumed
             | Self::FeatureConstructionUnresolved
             | Self::SectionSegmentMissing
             | Self::SectionRelationMissing
@@ -1108,6 +1113,7 @@ mod tests {
                 "feature.flange-dimension-roles-assumed",
                 "feature.sweep-section-constant-assumed",
                 "feature.sweep-blend-form-only",
+                "feature.coordinate-system-axes-assumed",
                 "design.parameter-reference-as-text",
                 "design.parameter-kind-unresolved",
                 "design.relation-unresolved",

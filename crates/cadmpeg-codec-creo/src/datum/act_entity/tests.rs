@@ -1,7 +1,9 @@
 // SPDX-License-Identifier: Apache-2.0
-//! Synthetic `ActEntity` datum point and datum curve records.
+//! Synthetic `ActEntity` datum point, coordinate-system and datum curve records.
 
-use super::{chain_spline, datum_curve, datum_points, DatumPointRecord, Stored};
+use super::{
+    chain_spline, coordinate_systems, datum_curve, datum_points, DatumPointRecord, Stored,
+};
 
 /// Compact scalar `20`.
 const TWENTY: &[u8] = b"\x2f\x34\x00";
@@ -21,6 +23,25 @@ pub(crate) fn point_payload() -> Vec<u8> {
         b"\x18\xe4\x00\x07\xe3\x21B\0",
         TAIL,
         b"\xf2",
+    ]
+    .concat()
+}
+
+/// The `local_sys` scalars of the unit axes at the origin.
+pub(crate) const UNIT_FRAME: &[u8] = b"\x0f\x18\xe5\x0f\x18\xe5\x0f\x18\xe5";
+
+/// A coordinate-system record named `CS0` with these `local_sys` scalars.
+pub(crate) fn coordinate_system_payload(feature_id: u8, scalars: &[u8]) -> Vec<u8> {
+    [
+        b"\xe0\x00entity_ptr(coord_sys)\0\xe3\xe0\x01id\0\x08\xe0\x01type\0\x12".as_slice(),
+        b"\xe0\x00gen_info\0\xe2\xe0\x01color\0\x18\xe0\x01sys_type\0\xf1\xf6",
+        b"\xe0\x01ref_csys_type\0\xf6\xe0\x02radius\0\x18",
+        b"\xe0\x02local_sys\0\xf9\x04\x03",
+        scalars,
+        b"\xe0\x02length\0\x10\xe0\x01disp_flags\0\x00\xe0\x01feat_id\0",
+        &[feature_id],
+        b"\xe0\x00entity(text)\0\xf1\xe3\xe0\x01text_type\0\x22",
+        b"\xe0\x0atext_value\0CS0\0",
     ]
     .concat()
 }
@@ -155,5 +176,75 @@ fn another_component_or_tangent_condition_leaves_the_curve_unread() {
         replace(b"\xf8\x01\xf7", b"\xf8\x02\xf7"),
     ] {
         assert_eq!(datum_curve(&payload), Stored::Unread);
+    }
+}
+
+#[test]
+fn a_coordinate_system_states_its_feature_name_and_local_system() {
+    let origin = [
+        b"\x0f\x18\xe5\x0f\x18\xe5\x0f".as_slice(),
+        TWENTY,
+        b"\x18\xe4",
+    ]
+    .concat();
+    for (scalars, x) in [(UNIT_FRAME, 0.0), (origin.as_slice(), 20.0)] {
+        let payload = coordinate_system_payload(7, scalars);
+        let read = coordinate_systems(&payload);
+        assert!(!read.unread);
+        let [record] = read.records.as_slice() else {
+            panic!("one record: {read:?}");
+        };
+        assert_eq!(record.feature_id, 7);
+        assert_eq!(record.name, Some(b"CS0".as_slice()));
+        assert_eq!(
+            record.local_system.expect("twelve scalars").get(),
+            [1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0, x, 0.0, 0.0]
+        );
+    }
+    assert_eq!(coordinate_systems(b"no records"), Default::default());
+}
+
+#[test]
+fn a_local_system_without_twelve_scalars_is_absent_from_its_record() {
+    for scalars in [
+        &UNIT_FRAME[..6],
+        b"",
+        b"\x0f\x18\xe5\x0f\x18\xe5\x0f\x18\xe5\x18",
+        b"\x0f\x18\xe5\x0f\x18\xe5\x0f\x18\xe6",
+    ] {
+        let payload = coordinate_system_payload(7, scalars);
+        let read = coordinate_systems(&payload);
+        assert!(!read.unread);
+        assert_eq!(read.records.len(), 1);
+        assert_eq!(read.records[0].feature_id, 7);
+        assert_eq!(read.records[0].local_system, None);
+    }
+}
+
+#[test]
+fn another_coordinate_system_layout_is_unread() {
+    let complete = coordinate_system_payload(7, UNIT_FRAME);
+    let replace = |from: &[u8], to: &[u8]| {
+        let mut payload = complete.clone();
+        let at = payload
+            .windows(from.len())
+            .position(|window| window == from)
+            .expect("field");
+        payload[at..at + to.len()].copy_from_slice(to);
+        payload
+    };
+    let feature = complete
+        .windows(8)
+        .position(|window| window == b"feat_id\0")
+        .expect("feature field");
+    for payload in [
+        replace(b"type\0\x12", b"type\0\x13"),
+        replace(b"feat_id", b"feat_ie"),
+        complete[..feature + 8].to_vec(),
+        b"\xe0\x00entity(coord_sys)\0\xf1\xe3".to_vec(),
+    ] {
+        let read = coordinate_systems(&payload);
+        assert!(read.unread);
+        assert!(read.records.is_empty());
     }
 }
