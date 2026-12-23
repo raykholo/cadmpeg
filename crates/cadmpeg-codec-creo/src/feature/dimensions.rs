@@ -123,6 +123,19 @@ pub(crate) fn dimensions(payload: &[u8]) -> Vec<ModelDimension> {
         .unwrap_or_default()
 }
 
+/// Every dimension element of the unique `dim_array` in `payload` with its
+/// slot, the dimension identifier.
+pub(crate) fn numbered_dimensions(payload: &[u8]) -> Vec<(u32, ModelDimension)> {
+    array_elements(payload)
+        .map(|elements| {
+            elements
+                .into_iter()
+                .filter_map(|(span, row)| Some((u32::try_from(span.slot).ok()?, row?)))
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
 /// The extent of every present element of the unique `dim_array` in
 /// `payload`, or `None` when a slot does not read.
 pub(crate) fn element_spans(payload: &[u8]) -> Option<Vec<ElementSpan>> {
