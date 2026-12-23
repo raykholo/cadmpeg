@@ -384,7 +384,7 @@ fields. Use separate views with repeated geometry to compare ownership routes.
 
 **Need.** Save a sketch with one spline and a closing line. Save one variant per change: the pole count, the closure, one fit point, and a curve projected from a model edge. Save the same sketch with one curve deleted, with that curve restored, and with that curve changed to construction geometry. Reopen each save and compare the member list, the spline bytes and the STEP region.
 
-### DR-3808. Construction offset direction and suppressed state
+### DR-3808. Construction offset direction and face membership
 
 **Question.** Does side `2` offset along the outward normals, does the side select the direction for every source surface, which field selects output closure, and which bit of a construction object states that it is suppressed?
 
