@@ -347,6 +347,7 @@ fn generated_arc_cylinder_extent_reconciles_transferred_carriers() {
                 vertical_horizontal: None,
                 radius_ref: Some(4),
                 radius2_ref: None,
+                construction: false,
                 external_id: 11,
                 body: Vec::new(),
                 offset: 0,
