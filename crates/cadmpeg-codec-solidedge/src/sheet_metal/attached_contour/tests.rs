@@ -270,6 +270,8 @@ fn a_missing_scalar_slot_is_unread_and_the_flange_is_still_stated() {
         let result = decode_slots(&with(after, Slot::Empty));
         assert_eq!(flange(&result).0, 1, "{after}");
         assert_eq!(count(&result, UNREAD), 1, "{after}");
+        let assumed = if after == 152 { 1 } else { 2 };
+        assert_eq!(count(&result, ASSUMED), assumed, "{after}");
     }
 }
 

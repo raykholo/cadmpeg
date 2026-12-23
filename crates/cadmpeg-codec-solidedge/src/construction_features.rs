@@ -29,6 +29,13 @@ pub(crate) fn active(listed: &[Listed]) -> impl Iterator<Item = &Listed> {
     })
 }
 
+/// Whether the body entries leave no construction body without a listed
+/// feature: no entry states a construction body, or each active construction
+/// has one entry.
+pub(crate) fn states_each_body(listed: &[Listed], entries: usize) -> bool {
+    entries == 0 || entries == active(listed).count()
+}
+
 /// An offset whose operands read, and what its losses state.
 struct ReadOffset {
     operation: FeatureOperation,
@@ -180,7 +187,7 @@ pub(crate) fn project(
         losses.push(
             SolidEdgeLossCode::FeatureConstructionOffsetAssumed.note(format!(
                 "feature object {:#x}: the offset is read as a copy of the selected faces into a \
-             construction body; {direction}",
+             construction body, which is a solid where the faces enclose a volume; {direction}",
                 entry.object
             )),
         );
@@ -294,6 +301,17 @@ mod tests {
             })
         );
         assert!(offset.sets[0].faces.native.is_some());
+    }
+
+    #[test]
+    fn an_entry_without_an_active_construction_is_not_accounted_for() {
+        let listed = [Some(false), None, Some(true)].map(|suppressed| Listed {
+            object: 1,
+            kind: Kind::Construction(None),
+            suppressed,
+        });
+        let accounted = [0, 1, 2, 3].map(|entries| states_each_body(&listed, entries));
+        assert_eq!(accounted, [true, false, true, false]);
     }
 
     #[test]

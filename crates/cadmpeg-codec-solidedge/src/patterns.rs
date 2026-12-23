@@ -154,13 +154,15 @@ fn user_pattern_members(
 
 /// The listed features that the seed identifiers `ids` of the group `group`
 /// name. A user-defined pattern group stands for its members, or for itself
-/// where the navigator lists it and not each member (§8.1).
+/// where the navigator lists it and not each member (§8.1). Each such reading
+/// adds a loss to `assumed`.
 fn listed_seeds(
     cluster: &Cluster<'_>,
     types: &TypeTable,
     listed: &[Listed],
     group: u32,
     ids: &[u32],
+    assumed: &mut Vec<LossNote>,
 ) -> Result<Vec<u32>, String> {
     let seed = |id: u32| seed_of(cluster, types, listed, group, id);
     let mut read = BTreeSet::new();
@@ -170,9 +172,22 @@ fn listed_seeds(
             return Err(format!("the seed {id:#x} is stored twice"));
         }
         let features = match user_pattern_members(cluster, types, id) {
-            Some(members) => members
-                .and_then(|members| members.into_iter().map(seed).collect::<Result<Vec<_>, _>>())
-                .or_else(|reason| seed(id).map(|id| vec![id]).map_err(|_| reason))?,
+            Some(members) => {
+                let members = members.and_then(|members| {
+                    members.into_iter().map(seed).collect::<Result<Vec<_>, _>>()
+                });
+                let (features, reading) = match members {
+                    Ok(members) => (members, "its members"),
+                    Err(reason) => (vec![seed(id).map_err(|_| reason)?], "the group itself"),
+                };
+                assumed.push(
+                    SolidEdgeLossCode::FeaturePatternSeedGroupAssumed.note(format!(
+                    "the user-defined pattern group {id:#x} in the seed list of feature object \
+                     {group:#x} is read as {reading}"
+                )),
+                );
+                features
+            }
             None => vec![seed(id)?],
         };
         for feature in features {
@@ -392,17 +407,25 @@ fn read_smart_pattern(
     listed: &[Listed],
     group: &Object<'_>,
     end: usize,
+    assumed: &mut Vec<LossNote>,
 ) -> Result<FeatureOperation, String> {
     let list = end
         .checked_add(smart_pattern_slots::SEEDS)
         .ok_or_else(|| "the seed list offset overflows".to_owned())?;
     let ids = object_list(group, list, "seed")?;
-    let ids = listed_seeds(cluster, types, listed, group.id, &ids)?;
+    let ids = listed_seeds(cluster, types, listed, group.id, &ids, assumed)?;
     let layout = profile_layout(
         cluster,
         types,
         slot(group, end, smart_pattern_slots::PROFILE)?,
     )?;
+    assumed.push(
+        SolidEdgeLossCode::FeaturePatternOccurrencesAssumed.note(format!(
+            "the smart pattern of feature object {:#x} is read with all its occurrences; the \
+             fields after its seed list are not read",
+            group.id
+        )),
+    );
     Ok(pattern(seeds(&ids)?, layout))
 }
 
@@ -542,6 +565,7 @@ fn stated_seeds(
     listed: &[Listed],
     group: u32,
     stored: &[u32],
+    assumed: &mut Vec<LossNote>,
 ) -> Result<Vec<u32>, String> {
     let distinct = stored.iter().copied().collect::<BTreeSet<_>>();
     let features = listed
@@ -574,7 +598,7 @@ fn stated_seeds(
             ids.push(seed);
         }
     }
-    listed_seeds(cluster, types, listed, group, &ids)
+    listed_seeds(cluster, types, listed, group, &ids, assumed)
 }
 
 /// The picked features of a mirror group whose function name ends at `end`,
@@ -665,12 +689,14 @@ fn picked_seeds(
     Ok((picks, stated.join(", ")))
 }
 
-/// The mirror of a group, and the assumption that states its seeds (§8.2).
+/// The mirror of a group, and the assumption that states its copied seeds
+/// (§8.2). Each other assumption adds a loss to `assumed`.
 fn read_mirror(
     cluster: &Cluster<'_>,
     types: &TypeTable,
     listed: &[Listed],
     group: &Object<'_>,
+    assumed: &mut Vec<LossNote>,
 ) -> Result<(FeatureOperation, Option<String>), String> {
     let stored = group_operands::read(group)?.seeds;
     if stored.is_empty() {
@@ -678,8 +704,13 @@ fn read_mirror(
     }
     let end = counted_name_end(group.bytes, MIRROR_FUNCTION)
         .ok_or_else(|| "the group stores no single mirror function name".to_owned())?;
-    let (ids, assumed) = match stated_seeds(cluster, types, listed, group.id, &stored) {
-        Ok(ids) => (ids, None),
+    let mut seed_groups = Vec::new();
+    let read = stated_seeds(cluster, types, listed, group.id, &stored, &mut seed_groups);
+    let (ids, copied) = match read {
+        Ok(ids) => {
+            assumed.append(&mut seed_groups);
+            (ids, None)
+        }
         Err(reason) => picked_seeds(cluster, types, listed, group, &stored, end)
             .map(|(ids, copies)| (ids, Some(copies)))
             .map_err(|picks| format!("{reason}; picked features: {picks}"))?,
@@ -697,7 +728,7 @@ fn read_mirror(
         plane: crate::reference_planes::plane(&plane)?,
         stitch_tolerance: None,
     });
-    Ok((pattern(seeds(&ids)?, layout), assumed))
+    Ok((pattern(seeds(&ids)?, layout), copied))
 }
 
 /// The mirror of a group that stores its seeds and plane after its own
@@ -761,6 +792,7 @@ fn fast_mirror_seeds(
     group: &Object<'_>,
     part: &Object<'_>,
     end: usize,
+    assumed: &mut Vec<LossNote>,
 ) -> Result<Vec<u32>, String> {
     word(group, pattern_group::SEED, "seed")
         .and_then(|id| seed_of(cluster, types, listed, group.id, id))
@@ -769,7 +801,7 @@ fn fast_mirror_seeds(
             end.checked_add(fast_mirror_slots::SEEDS)
                 .ok_or_else(|| "the seed list offset overflows".to_owned())
                 .and_then(|at| object_list(part, at, "seed"))
-                .and_then(|ids| listed_seeds(cluster, types, listed, group.id, &ids))
+                .and_then(|ids| listed_seeds(cluster, types, listed, group.id, &ids, assumed))
                 .map_err(|list| format!("seed slot at 337: {slot}; function seed list: {list}"))
         })
 }
@@ -781,8 +813,9 @@ fn read_fast_mirror(
     group: &Object<'_>,
     part: &Object<'_>,
     end: usize,
+    assumed: &mut Vec<LossNote>,
 ) -> Result<FeatureOperation, String> {
-    let ids = fast_mirror_seeds(cluster, types, listed, group, part, end)?;
+    let ids = fast_mirror_seeds(cluster, types, listed, group, part, end, assumed)?;
     let plane_id = slot(part, end, fast_mirror_slots::PLANE)
         .map_err(|reason| format!("plane slot at name end + 68: {reason}"))?;
     let (plane, class) = named(cluster, types, plane_id, "plane slot at name end + 68")?;
@@ -826,10 +859,11 @@ pub(crate) fn project(
             .then(|| mirror_group_of(group.bytes))
             .flatten();
         let mut copied_seeds = None;
+        let mut assumed = Vec::new();
         let (read, what) = if let Some(end) = counted_name_end(group.bytes, SMART_PATTERN_FUNCTION)
         {
             (
-                read_smart_pattern(cluster, types, listed, &group, end),
+                read_smart_pattern(cluster, types, listed, &group, end, &mut assumed),
                 "smart pattern",
             )
         } else {
@@ -839,7 +873,7 @@ pub(crate) fn project(
                         .is_some_and(|(function, _)| function == FAST_MIRROR_FUNCTION) =>
                 {
                     (
-                        read_fast_mirror(cluster, types, listed, &group, &part, end),
+                        read_fast_mirror(cluster, types, listed, &group, &part, end, &mut assumed),
                         "fast mirror",
                     )
                 }
@@ -853,10 +887,12 @@ pub(crate) fn project(
                         "mirror",
                     ),
                     None => (
-                        read_mirror(cluster, types, listed, &group).map(|(operation, copies)| {
-                            copied_seeds = copies;
-                            operation
-                        }),
+                        read_mirror(cluster, types, listed, &group, &mut assumed).map(
+                            |(operation, copies)| {
+                                copied_seeds = copies;
+                                operation
+                            },
+                        ),
                         "mirror",
                     ),
                 },
@@ -864,6 +900,7 @@ pub(crate) fn project(
         };
         match read {
             Ok(operation) => {
+                losses.append(&mut assumed);
                 if let Some(copies) = copied_seeds {
                     losses.push(SolidEdgeLossCode::FeaturePatternSeedAssumed.note(format!(
                         "the mirror feature object {:#x}: {copies}; the mirror is read as a \
@@ -874,7 +911,7 @@ pub(crate) fn project(
                 }
                 if what == "fast mirror" {
                     losses.push(SolidEdgeLossCode::FeatureMirrorLayoutAssumed.note(
-                        "the fast-mirror group seed and function plane are read as a mirror pattern",
+                        "the fast-mirror seeds and function plane are read as a mirror pattern",
                     ));
                 }
                 if what == "mirror" && own_mirror.is_some() {

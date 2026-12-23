@@ -797,6 +797,7 @@ const TRIANGLE: [Member2d; 4] = [
     Member2d::Deleted,
 ];
 const CURRENT: &str = "sketch.current-member-assumed";
+const RELATIONS: &str = "sketch.relations-unread";
 
 #[test]
 fn the_second_table_names_the_curve_of_an_entry_without_a_profile_item() {
@@ -829,12 +830,27 @@ fn a_null_entry_states_only_a_line_that_closes_the_profile() {
     let closing = with_tables(&TRIANGLE, &[200, 201, u32::MAX], &[200, 201, 202]);
     assert_eq!(curves(&closing).len(), 3);
     assert_eq!(messages(&closing, CURRENT).len(), 1);
+    assert!(messages(&closing, RELATIONS).is_empty());
 
     let mut apart = TRIANGLE;
     apart[2] = Member2d::Line([-0.01, 0.01, -0.01, 0.0]);
     let result = with_tables(&apart, &[200, 201, u32::MAX], &[200, 201, 202]);
     assert_eq!(curves(&result).len(), 2);
     assert!(messages(&result, CURRENT).is_empty());
+    assert!(messages(&result, RELATIONS)[0].starts_with("1 profile member(s)"));
+}
+
+#[test]
+fn a_null_entry_does_not_state_an_arc() {
+    let members = [
+        Member2d::Line([0.0, 0.0, 0.01, 0.0]),
+        Member2d::Line([0.0, 0.01, 0.0, 0.0]),
+        Member2d::Arc([0.0, 0.0, 0.01, 0.0, FRAC_PI_2]),
+    ];
+    let result = with_tables(&members, &[200, 201, u32::MAX], &[200, 201, 202]);
+    assert_eq!(curves(&result).len(), 2);
+    assert!(messages(&result, CURRENT).is_empty());
+    assert_eq!(messages(&result, RELATIONS).len(), 1);
 }
 
 #[test]
@@ -1003,6 +1019,39 @@ fn a_standalone_sketch_and_the_profile_that_takes_its_arc_both_state_it() {
         );
     }
     assert!(!codes(&result).contains(&"id.repeated".to_owned()));
+    let link = messages(&result, SHARED_LINK);
+    assert_eq!(link.len(), 1);
+    assert!(link[0].starts_with("1 curve object(s)"));
+}
+
+#[test]
+fn a_curve_of_the_second_table_that_another_sketch_states_is_a_copy() {
+    let mut first = profile_group(SET, &XY, 1, 200, &TRIANGLE[..1]);
+    let list = first
+        .iter_mut()
+        .find(|object| object.id == SET + 2)
+        .unwrap();
+    list.body = profile_2d_body(&[200, 999]);
+    list.body.extend(second_member_table(&[200, 210], 1));
+    let result = decode(protrusion_of_profiles(
+        None,
+        &[SET + 1, 111],
+        vec![first, second_group(&TRIANGLE[1..3])],
+        &SKETCH_CLASSES,
+    ));
+    assert_eq!(
+        pairs(&stated(&result)),
+        [
+            ("101-210", "101"),
+            ("111-210", "111"),
+            ("200", "101"),
+            ("211", "111"),
+        ]
+    );
+    assert_eq!(messages(&result, CURRENT).len(), 1);
+    let link = messages(&result, SHARED_LINK);
+    assert_eq!(link.len(), 1);
+    assert!(link[0].starts_with("1 curve object(s)"));
 }
 
 #[test]

@@ -1026,7 +1026,9 @@ fn timeline(
             continue;
         }
         let (operation, unmapped) = operation(&entry.kind)?;
-        if let Some(name) = unmapped.filter(|name| name != part_copy::FUNCTION) {
+        let part_copy =
+            matches!(&entry.kind, Kind::Function(Some(name)) if name == part_copy::FUNCTION);
+        if let Some(name) = unmapped.filter(|_| !part_copy) {
             losses.push(SolidEdgeLossCode::FeatureKindUnknown.note(format!(
                 "feature object {:#x} is of kind {name}, which has no operation family; it is \
                  stated as a native operation",
@@ -1663,7 +1665,7 @@ pub(crate) fn project<'a>(
     if targets_at_end {
         let one_design_body = match design_entries {
             DesignEntries::Sole { constructions } => {
-                constructions == crate::construction_features::active(&listed).count()
+                crate::construction_features::states_each_body(&listed, constructions)
             }
             DesignEntries::Absent => stored.sole,
             DesignEntries::Unproved => false,

@@ -583,7 +583,7 @@ decoder reads it as a member that no longer exists and charges
 `sketch.deleted-member-assumed`. Any other identifier that the cluster does
 not hold is an unread curve with `sketch.unread`.
 
-A second member table follows. The second member table starts at the end of the first one:
+A second member table can follow. The second member table starts at the end of the first one:
 
 | Offset | Field |
 | ---: | --- |
@@ -592,9 +592,11 @@ A second member table follows. The second member table starts at the end of the 
 | 17 | `u32` entry count `c` |
 | 21 | `c` `u32` member identifiers |
 
-The table has this form in older and newer documents. The count `c` is not more than `n`. The entries of the two tables pair by
-index up to the first entry of the second table that repeats a different
-entry of the first one. When both entries of a pair name a curve, the two
+The table has this form in older and newer documents. The decoder reads no
+second table when the first 17 bytes do not match, `c` is more than `n`, or the
+entries do not fit in the object. The entries of the two tables pair by index
+up to the first entry of the second table that repeats a different entry of the
+first one. When both entries of a pair name a curve, the two
 curves have the same ends, and the decoder states the curve of the first
 table.
 
@@ -610,7 +612,9 @@ apply to that entry.
 A paired curve of the identifier `0xFFFFFFFF` can be the axis line of a
 revolved profile. The decoder states it, with the same loss, only when it is a
 line and each of its ends meets one curve end that meets no other curve end. It
-does not state a line that has the same two ends as a line of the profile.
+does not state a line that has the same two ends as a line of the profile. A
+paired curve of `0xFFFFFFFF` that is not stated counts as another member in
+`sketch.relations-unread`.
 The paired object can also be a `CLSID_JMTopologyProxy` object, which is not a
 curve. The profile of the revolved feature is then open when its curves do not
 close it. The decoder states no closing line, and the profile side gives the
@@ -619,21 +623,25 @@ A paired curve of the identifier `0xFFFFFFFD` is not a boundary curve of the
 profile. It is not stated.
 
 Several profiles can list the same curve object. A feature that takes its
-profile from a sketch of the navigator has its own `CLSID_JProfile` object with
-the same frame. The member list of that object names the curves that the
-feature takes, which are some or all of the curves of the sketch, by their
-identifiers. One feature can take disjoint sets of curves through several
-profiles. Each profile is current: the sketch states all its curves, and the
+profile from a sketch of the navigator can have its own `CLSID_JProfile`
+object. The member list of that object then names some or all of the curves of
+the sketch by their identifiers. One feature can take different curves of a
+sketch through several profiles. Each profile is current: the sketch states all its curves, and the
 feature uses only the profiles that it names (§5.3). A curve object stores no
 reference to a profile.
 
 The decoder states a curve once in each stated sketch that lists it. The
-identity key of a curve that one stated sketch lists is the object identifier.
-The key of a curve that several stated sketches list is the identifier of the
-`CLSID_JProfile` object, `-` and the object identifier. Each sketch has a copy of
-the curve, and an edit of one sketch does not change the others. The decoder
-charges `sketch.shared-curve-link-not-transferred` with the number of these
-curves.
+identity key of a curve that one stated `CLSID_JProfile` object lists is the
+identifier of the curve object. The key of a curve that several stated
+`CLSID_JProfile` objects list is the identifier of the profile object, `-` and
+the identifier of the curve object. A curve that a profile takes from its second
+member table is a curve that it lists. A pattern profile (§5.4) does not count
+here, and its curves always have a key of the second form.
+
+Each sketch has a copy of a shared curve, and an edit of one sketch does not
+change the others. The decoder charges
+`sketch.shared-curve-link-not-transferred` once, with the number of curve
+objects that several stated `CLSID_JProfile` objects list.
 
 ### 5.2 Profile curves
 
@@ -827,9 +835,9 @@ of its own. A pattern profile with inline members starts with these fields:
 | 20 + 4·`n` | two bytes |
 
 The members are curve and hole-position objects (§5.2, §7.2). A
-`CLSID_JProfile` object lists the same objects, and more than one pattern
-profile can list them. `n` curve entries follow the two bytes, one for each
-member in member order. The first byte of an entry is its tag, and the tag
+`CLSID_JProfile` object lists the same objects, or takes them from its second
+member table (§5.1), and more than one pattern profile can list them. `n` curve
+entries follow the two bytes, one for each member in member order. The first byte of an entry is its tag, and the tag
 gives the entry size:
 
 | Tag | Member | Entry bytes, tag included |
@@ -1438,7 +1446,7 @@ geometry record for each face. Two records can state the same cylinder, because
 two faces can lie on one cylinder. The decoder states one pick for each record,
 named by the object identifier of the proxy and the zero-based index of the
 record. A record that does not state a surface is a pick without geometry. A
-record of an edge or a vertex leaves the face selection unread. A face
+record of a geometry class that is not a face leaves the face selection unread. A face
 selection is complete when every record states a surface and the number of
 records equals the stored count.
 
@@ -1567,13 +1575,17 @@ these fields after the end of the name:
 
 The profile has one `CLSID_JPattern2d` member with the parameters above. The
 first count includes the seed. The group also stores its seeds in the lists of
-§8.3.
+§8.3. The decoder states all occurrences, because the group fields after the
+counted seed list are not read, and charges
+`feature.pattern-occurrences-assumed`.
 
 A group with the function `JMUserDefinedPatternFunction` stores the counted
 object list of its member features 32 bytes after the end of its function name.
 A seed entry that names such a group stands for its members in list order. When
 the navigator lists the group but not each of its members, the entry stands for
-the group. A feature that several entries give is one seed.
+the group. Each of these entries charges `feature.pattern-seed-group-assumed`. A
+feature that several entries give is one seed. A counted seed list that stores
+one identifier twice leaves the pattern unresolved.
 
 ### 8.2 Mirror features
 
@@ -1588,14 +1600,15 @@ object offset 106 and its seed feature identifier at offset 337. The part
 stores the `ReferencePlaneObject` identifier 68 bytes after the end of its
 function name, including its zero byte. The reader assumes these operands
 state one mirror of the seed and reports `feature.mirror-layout-assumed`.
-An unread seed or plane slot leaves the group unresolved.
+An unread plane slot leaves the group unresolved.
 
 A group whose slot at offset 337 names no listed feature can carry the
 seeds in its mirror part. The
 mirror part stores a counted object list (§8.1) of its seeds 88 bytes after
 the end of its function name. The reader uses this list under the same
-assumption. A user-defined pattern group in a mirror seed list stands for its
-members (§8.1).
+assumption. When neither the slot nor the list gives a seed, the group stays
+unresolved. A user-defined pattern group in the seed list of a mirror group
+(§8.3) or of a mirror part is read as in §8.1.
 
 A seed names a listed feature, or a copy that an earlier listed mirror or
 pattern made (§8.3). A copy stands for the group that made it, because the
@@ -2536,6 +2549,9 @@ The decoder reads bit `0x10` of the state word as the suppressed state and
 charges `feature.construction-state-assumed`: the bit is the one of a
 `CLSID_JMPart` object (§4.3).
 
+The decoder states a construction with a function that it does not read as a
+native operation with the function name and charges `feature.kind-unknown`.
+
 A construction object with the counted ASCII function name
 `JMOffsetSurfaceAssocFunc` stores an offset surface. The count includes the
 terminal zero byte. The slot at 40 bytes after the name is the predecessor
@@ -2639,6 +2655,7 @@ target is all bodies in the input state when that state has one design body.
 The decoder states this target when no feature is rolled back and one of these
 conditions holds:
 
+- The stream has one body entry of kind 1 and no other body entry.
 - The stream has one body entry of kind 1, each other body entry has kind 2, and
   the number of entries of kind 2 is the number of construction features that
   are not suppressed.
@@ -3136,8 +3153,8 @@ views, charge `drawing.dimension-view-unread`.
 
 ### 14.6. View curve tables
 
-The view curve table stores a counted sequence of variable-size records in
-`CLSID_ViewTable`. The layout tables define the count and record fields.
+The view curve table stores a counted list of curve groups in
+`CLSID_ViewTable`. The layout tables define the counts and record fields.
 The prefix stores three model-box half-extents in model axes, then two
 three-component vectors in model axes: direction from the model toward the
 viewer and view X direction. Each vector has unit length and the vectors
@@ -3145,14 +3162,28 @@ are orthogonal. The decoder accepts length error and absolute dot product
 up to 1e-9. It transfers both vectors to the drawing view. An absent,
 truncated or invalid block charges `drawing.view-direction-unread` and
 `drawing.view-x-direction-unread`.
+
+After the vectors, 10 unresolved bytes precede the `u32` count of prefix entries.
+Each prefix entry has 33 bytes. Its fields remain unresolved.
+The curve group list follows the prefix entries: one unresolved byte and the
+`u32` group count. A part view has one group. An assembly view can have one
+group for each part occurrence.
+
+A curve group starts with an unresolved `u32` group reference, an all-ones
+`u32` marker and the `u32` primary record count. The primary records follow,
+then the `u32` secondary record count and the secondary records.
+Two zero words and a pair count follow, then eight bytes for each pair and one
+zero word. The next group starts at the next byte. The zero words and the pairs
+remain unresolved. A nonzero value in one of these words before the last group
+ends the readable sequence.
+
 Each primary record ends with its u32 model identifier.
 A line record has kind `0x67`, origin coordinates, unit direction, start and
 end parameters, one flag byte and a model identifier. Its endpoints are the
 origin plus the unit direction times each parameter. The unsegmented line record has a fixed length. A secondary counted
 sequence follows the primary sequence. Each secondary entry has a curve
 record and two selector bytes. These bytes can resemble extra line scalars
-when the count and entry boundaries are ignored. Secondary line flag 2
-selects hidden geometry. The model identifier can name a face for a silhouette.
+when the count and entry boundaries are ignored. The model identifier can name a face for a silhouette.
 
 Kind `0x73` stores an ellipse: centre, major radius, major-axis rotation in
 radians, minor/major ratio and flags. Ratio 1 selects a circle. Form 0 or 1
@@ -3164,41 +3195,64 @@ travel for zero and counterclockwise travel for one. An end parameter across
 the zero-angle boundary is unwrapped in that direction. The intermediate
 parameter selects the circular arc sweep.
 
-Kind `0x7f` stores a pole count, pairs of pole coordinates, an auxiliary word,
-a knot count and expanded double knots. The tail stores an auxiliary double,
+Kind `0x7f` stores a pole count, pairs of pole coordinates, a `u32` weight
+word, the weights, a knot count and expanded double knots. A zero weight word
+selects a polynomial spline without weights. Weight word 1 precedes one
+positive double weight for each pole. The decoder reads another nonzero word
+in the same way and charges `drawing.curve-assumed`. The tail stores an auxiliary double,
 flags, order, polynomial selector, closed selector and model identifier.
-Degree is order minus one. Polynomial selector 1 selects unweighted poles.
-Other weight forms remain unread. The closed selector selects the periodic
+Degree is order minus one. The tail selector `polynomial` is 1 in both weight
+forms. Another selector value remains unread. The closed selector selects the periodic
 NURBS admission route with an assumption loss.
 Coordinates and lengths use view-local metres before placement and scale.
 IR drawing curves use millimetres.
 
-A class-qualified direct reference from a drawing view can select a curve
-table. If that reference is absent and document counts match, the decoder
-pairs tables and drawing views in object-index order. This route charges
-`drawing.curve-owner-assumed`. A decoded view direction or X direction must
-equal the corresponding table vector before curves attach. Unequal counts
-or vectors leave the curves unattached and charge `drawing.curve-owner-unread`.
-The decoder charges an ownership assumption for the direct route. An unknown
-kind ends the readable sequence because its record length is unresolved.
+A `CLSID_JDraftTypedRelation` (§14.4) with a source of class
+`CLSID_ViewTable` and a target of class `CLSID_JDrawingView3d` selects the
+curve table of that view. When no unique relation names the view, a
+class-qualified direct reference from the drawing view can select the table,
+and the decoder charges an ownership assumption. If both are absent and
+document counts match, the decoder pairs tables and drawing views in
+object-index order. This route charges `drawing.curve-owner-assumed`. A decoded
+view direction or X direction must equal the corresponding table vector before
+curves attach. Unequal counts or vectors leave the curves unattached and charge
+`drawing.curve-owner-unread`.
+
+Curves attach also when the view position or scale is unread. The view fields
+charge their own loss codes.
+
+A record of unknown kind or invalid content does not state a usable length. The
+decoder skips it when
+an offset in the following 4096 bytes starts the other declared records of the
+group and the group then reads to its end. A record or a group header must
+follow the offset: a further record of the same list, a secondary record after
+the primary list, or the next group header with its marker and a primary count
+that fits the remaining bytes. Zero words alone are not sufficient.
+`drawing.curve-unread` counts the skipped records. When no such offset exists, that record ends the readable
+sequence.
 The remaining declared entries are counted as skipped. Auxiliary fields and selector semantics charge an assumption loss. Model edge identifiers have no IR drawing curve
 identity field and produce a separate loss.
 
-The final curve selector precedes the model identifier. Selector 6 replaces
-the identifier with a segment count, display bytes, internal parameter
-boundaries and the identifier. The count is at least two. Display byte zero
-selects a drawn interval. A line uses its
-stored start and end parameters. An arc uses its angular limits. A spline
-uses its active knot interval. Each interval retains its display state. For lines, arcs and splines,
-selector 4 retains the complete curve with an assumed undrawn state under
-`drawing.curve-assumed`.
+The final curve selector precedes the model identifier. It has the same values
+in primary and secondary records:
+
+| Selector | Display |
+|---:|---|
+| 1 | drawn, visible edge |
+| 2, 3 | drawn, hidden edge |
+| 4, 10, 11 | not drawn |
+| 6 | one selector for each interval |
+
+The difference between 2 and 3 and the reasons for 4, 10 and 11 remain
+unresolved. The decoder charges `drawing.curve-assumed`. Selector 6 replaces
+the identifier with a segment count, one display byte for each interval,
+internal parameter boundaries and the identifier. The count is at least two. A
+display byte has the values of the table, or zero for an interval that is not
+drawn. A line uses its stored start and end parameters. An arc uses its angular limits.
+A spline uses its active knot interval. An undrawn curve or interval keeps its
+geometry with an undrawn state.
 Spline intervals use knot insertion at both boundaries and retain their
 polynomial geometry.
-
-An extended prefix ends with a four-byte all-ones sentinel before the curve
-count. When the fixed count cannot fit the remaining bytes, the decoder uses
-the first following sentinel as the assumed count boundary and charges
-`drawing.curve-assumed`. The prefix contents remain unresolved.
 
 When display segments are unread and the base curve record is readable,
 the decoder retains that geometry and record boundary. This fallback charges
@@ -3710,7 +3764,7 @@ is zero where the flange has one edge.
 
 The extent kind `14` runs the flange along the full length of each edge. The
 decoder states this width when the first edge is parallel to the profile normal
-and has an end on the profile plane.
+and has an end on the profile plane. The codes after offset 404 are not read.
 
 The side codes `3` at offset 124 and `2` at offset 208 put the sheet thickness
 to the right of the profile, seen against the profile normal and
@@ -3718,7 +3772,8 @@ walked from the edge. The decoder states this side when the first written curve
 of the profile is a line that starts at the end of the first edge.
 
 `sheet-metal.contour-flange-attachment-assumed` reports the assumed width and
-the assumed side. Other extent kinds and side codes leave the width or the side
+the assumed side. A side is stated only together with a thickness, so a flange
+without a readable thickness charges no side assumption. Other extent kinds and side codes leave the width or the side
 unstated. The codes stay native options. The neutral factor is also a native
 option. A field that does not read marks the feature incomplete and charges
 `sheet-metal.contour-flange-unread`. A profile or a first edge that does not

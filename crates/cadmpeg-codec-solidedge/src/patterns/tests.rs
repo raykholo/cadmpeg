@@ -411,6 +411,7 @@ fn fast_mirror_reads_the_group_seed_and_function_plane() {
         &cluster.object(1).unwrap(),
         &part,
         end,
+        &mut Vec::new(),
     )
     .unwrap();
     let FeatureOperation::Pattern(pattern) = operation else {
@@ -665,6 +666,14 @@ fn seed_features(result: &DecodeResult) -> Vec<cadmpeg_ir::design::ids::FeatureI
         .collect()
 }
 
+/// The code of a user-defined pattern group that is read as a seed.
+const SEED_GROUP: &str = "feature.pattern-seed-group-assumed";
+const OCCURRENCES: &str = "feature.pattern-occurrences-assumed";
+
+fn count_of(result: &DecodeResult, code: &str) -> usize {
+    codes(result).iter().filter(|found| *found == code).count()
+}
+
 fn smart_circular(seeds: &[u32], grid: [u32; 2]) -> DecodeResult {
     decode(crate::test_support::smart_pattern_document(
         &PatternSpec {
@@ -702,6 +711,8 @@ fn a_smart_pattern_reads_its_seed_list_and_its_profile() {
         let axis = layout.axis.resolved.as_ref().unwrap();
         assert!(near(axis.origin.get().x, 10.0) && near(axis.origin.get().y, 20.0));
         assert!(!codes(&result).contains(&"feature.pattern-unread".to_owned()));
+        assert_eq!(count_of(&result, OCCURRENCES), 1);
+        assert_eq!(count_of(&result, SEED_GROUP), 0);
         let mut ir = result.ir().clone();
         ir.source = None;
         assert!(cadmpeg_ir::validate::validate_neutral(&ir).unwrap().is_ok());
@@ -713,6 +724,7 @@ fn a_smart_pattern_without_readable_seeds_stays_unresolved() {
     for seeds in [&[][..], &[999][..], &[10, 10][..], &[10, 999][..]] {
         let result = smart_circular(seeds, [3, 1]);
         assert!(unresolved(&result), "{seeds:?}");
+        assert_eq!(count_of(&result, OCCURRENCES), 0);
         assert!(codes(&result).contains(&"feature.pattern-unread".to_owned()));
     }
 }
@@ -723,6 +735,7 @@ fn a_fast_mirror_reads_the_members_of_a_listed_user_defined_pattern() {
     assert_eq!(seed_features(&result), [feature_id(10), feature_id(13)]);
     assert!(matches!(pattern(&result).layout, PatternLayout::Mirror(_)));
     assert!(codes(&result).contains(&"feature.mirror-layout-assumed".to_owned()));
+    assert_eq!(count_of(&result, SEED_GROUP), 1);
 }
 
 #[test]
@@ -734,6 +747,7 @@ fn a_fast_mirror_with_an_unlisted_member_stays_unresolved() {
         .losses
         .iter()
         .any(|loss| loss.message.contains("function seed list")));
+    assert_eq!(count_of(&result, SEED_GROUP), 0);
 }
 
 #[test]
@@ -742,6 +756,7 @@ fn a_listed_user_defined_pattern_with_an_unlisted_member_is_the_seed_itself() {
 
     let result = decode(mirror_of_user_pattern_document(&[USER_GROUP], &[10, 999]));
     assert_eq!(seed_features(&result), [feature_id(USER_GROUP)]);
+    assert_eq!(count_of(&result, SEED_GROUP), 1);
     assert!(matches!(pattern(&result).layout, PatternLayout::Mirror(_)));
 }
 
@@ -752,6 +767,7 @@ fn a_seed_that_is_also_a_member_of_a_seed_group_is_one_seed() {
     for seeds in [[10, USER_GROUP], [USER_GROUP, 10]] {
         let result = decode(mirror_of_user_pattern_document(&seeds, &[10, 13]));
         assert_eq!(seed_features(&result), [feature_id(10), feature_id(13)]);
+        assert_eq!(count_of(&result, SEED_GROUP), 1);
     }
 }
 
