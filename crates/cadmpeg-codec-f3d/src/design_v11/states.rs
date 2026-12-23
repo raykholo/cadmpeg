@@ -543,6 +543,8 @@ pub(super) enum Role {
     /// no state id although the history of the deleted bodies stores the
     /// state after it.
     Delete,
+    /// The geometry, by a copy of bodies, which adds bodies to a history.
+    Copy,
 }
 
 impl Role {
@@ -574,6 +576,7 @@ fn role(operation: &FeatureOperation) -> Role {
         | FeatureOperation::MirrorComponents(_) => Role::Assembly,
         FeatureOperation::TransformBodies(_) => Role::Move,
         FeatureOperation::DeleteBodies(_) => Role::Delete,
+        FeatureOperation::Extract(_) => Role::Copy,
         FeatureOperation::Unresolved { family, .. } => match family {
             OperationFamily::RigidGroup => Role::Inert,
             OperationFamily::Joint
@@ -642,6 +645,18 @@ pub(super) fn eligibility(
     Ok((stateless || role == Role::Inert, role))
 }
 
+/// The kind of an item that no state id places, with or without a scope tail.
+fn unplaced(role: Role, stores_tail: bool) -> Kind {
+    match role {
+        // A copy adds bodies, so it changes a history whose state its tail
+        // does not name.
+        Role::Copy => Kind::Tailless,
+        _ if stores_tail => Kind::NoState,
+        Role::Assembly | Role::Inert => Kind::NoState,
+        _ => Kind::Tailless,
+    }
+}
+
 /// A built timeline item of a feature of the root document.
 #[derive(Debug)]
 struct Entry<'a> {
@@ -663,6 +678,8 @@ struct Entry<'a> {
     /// The history whose bodies the item deletes, where its parameter scope
     /// binds one and the item stores no state id.
     deleted_in: Option<usize>,
+    /// The item has a scope tail.
+    stores_tail: bool,
     kind: Kind,
 }
 
@@ -980,7 +997,7 @@ fn resolve(
             match (at[history], open.as_slice(), later[history]) {
                 (Some(gap), [one], _) if gap > state => {
                     let stream = histories[history].blob.stream;
-                    let stores = if entries[*one].deletes() {
+                    let stores = if entries[*one].deletes() || entries[*one].stores_tail {
                         "a scope tail that stores no state id"
                     } else {
                         "no scope tail"
@@ -2359,9 +2376,8 @@ impl<'r> Reader<'r, '_> {
             _ if document_prefix(stream) != history_prefix(self.scope.definition.as_str()) => {
                 Kind::Unresolved("its timeline item lies in another document".to_owned())
             }
-            None if matches!(role, Role::Assembly | Role::Inert) => Kind::NoState,
-            None => Kind::Tailless,
-            Some((_, None)) => Kind::NoState,
+            None => unplaced(role, false),
+            Some((_, None)) => unplaced(role, true),
             Some((tail, Some(state))) if tail.flags.is_some_and(|flags| flags.no_result) => {
                 Kind::Unresolved(format!(
                     "its scope tail flags state {state} as holding no current result"
@@ -2379,6 +2395,7 @@ impl<'r> Reader<'r, '_> {
             role,
             current: false,
             deleted_in,
+            stores_tail: tail.is_some(),
             kind,
         }))
     }

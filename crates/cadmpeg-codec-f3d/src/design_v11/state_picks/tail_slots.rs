@@ -71,19 +71,29 @@ impl<'a> TailBodies<'a> {
                 continue;
             };
             if takes_body_tails(scope) {
-                let members = records
-                    .design_construction_operand_groups
-                    .iter()
-                    .filter(|group| {
-                        group.scope_record_index == scope.record_index
-                            && native_stream(&group.id) == Some(stream)
-                    })
-                    .flat_map(DesignConstructionOperandGroup::members);
+                // A body copy lists its operands in its own body group.
+                let members = match scope.copy_paste_bodies_operation() {
+                    Some(copy) => copy
+                        .bodies()
+                        .iter()
+                        .map(|body| body.operand.value)
+                        .collect::<Vec<_>>(),
+                    None => records
+                        .design_construction_operand_groups
+                        .iter()
+                        .filter(|group| {
+                            group.scope_record_index == scope.record_index
+                                && native_stream(&group.id) == Some(stream)
+                        })
+                        .flat_map(DesignConstructionOperandGroup::members)
+                        .map(|member| member.value)
+                        .collect(),
+                };
                 let mut nodes = Vec::new();
                 for member in members {
                     let mut named = tails.iter().filter(|tail| {
                         native_stream(&tail.tail_id) == Some(stream)
-                            && tail.tail_record_index == u64::from(member.value)
+                            && tail.tail_record_index == u64::from(member)
                     });
                     if let (Some(tail), None) = (named.next(), named.next()) {
                         nodes.extend(tail.nodes.iter());

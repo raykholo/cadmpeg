@@ -2,7 +2,9 @@
 //! Exact copy-paste bodies operation scopes.
 
 use super::shared_frames::marked_record_reference;
-use crate::bytes::lp_ascii_filtered_view;
+use crate::bytes::{
+    lp_ascii_filtered_view, typed_local_reference_target, TYPED_LOCAL_REFERENCE_LEN,
+};
 use crate::layout::copy_paste_bodies_scope_prefix as prefix;
 use crate::metastream::IndexedRecordOffsets;
 use crate::records::feature::body_ops;
@@ -13,6 +15,7 @@ use cadmpeg_core::decode::View;
 
 /// Body-group reference offset of a scope without the marker word at offset 21.
 const UNMARKED_BODY_GROUP_REFERENCE: usize = 29;
+const RELATION_SEPARATOR: usize = 4;
 
 pub(super) fn exact_copy_paste_bodies_operation(
     bytes: &[u8],
@@ -38,11 +41,22 @@ pub(super) fn exact_copy_paste_bodies_operation(
             } else {
                 start + UNMARKED_BODY_GROUP_REFERENCE
             };
-        let body_group_record_index = marked_record_reference(bytes, references_at)?;
-        let relation_record_index = marked_record_reference(
-            bytes,
-            references_at + (prefix::RELATION_REFERENCE - prefix::BODY_GROUP_REFERENCE),
-        )?;
+        // One scope uses one reference spelling for all of its records.
+        let typed = typed_local_reference_target(bytes, references_at).is_some();
+        let width = if typed {
+            TYPED_LOCAL_REFERENCE_LEN
+        } else {
+            prefix::RELATION_REFERENCE - prefix::BODY_GROUP_REFERENCE
+        };
+        let reference = |at: usize| {
+            if typed {
+                typed_local_reference_target(bytes, at)
+            } else {
+                marked_record_reference(bytes, at)
+            }
+        };
+        let body_group_record_index = reference(references_at)?;
+        let relation_record_index = reference(references_at + width)?;
         if *scope.reference_members().values().next()? != body_group_record_index {
             return None;
         }
@@ -64,7 +78,7 @@ pub(super) fn exact_copy_paste_bodies_operation(
         }
         let mut body_group_cursor = body_group_count_at.checked_add(4)?;
         for expected in scope.reference_members().values().skip(1) {
-            let actual = marked_record_reference(bytes, body_group_cursor)?;
+            let actual = reference(body_group_cursor)?;
             if actual != *expected {
                 return None;
             }
@@ -72,7 +86,7 @@ pub(super) fn exact_copy_paste_bodies_operation(
                 value: actual,
                 offset: u64::try_from(body_group_cursor + 1).ok()?,
             });
-            body_group_cursor = body_group_cursor.checked_add(11)?;
+            body_group_cursor = body_group_cursor.checked_add(width)?;
         }
         let relation_at = records.first_at_or_after(search_at, relation_record_index)?;
         let (relation_class_tag, after_tag) =
@@ -90,31 +104,32 @@ pub(super) fn exact_copy_paste_bodies_operation(
             return None;
         }
         let references_at = count_at.checked_add(5)?;
-        let body_reference = |at: usize, trailing_zeros: usize| {
-            if bytes.get(at) != Some(&1)
-                || !bytes
-                    .get(at + 5..at + 5 + trailing_zeros)?
-                    .iter()
-                    .all(|byte| *byte == 0)
-            {
+        // Each relation entry is one reference; four zero bytes separate it
+        // from the next one.
+        let entry = width.checked_add(RELATION_SEPARATOR)?;
+        let body_reference = |at: usize, separated: bool| {
+            let target = if typed {
+                typed_local_reference_target(bytes, at)?
+            } else {
+                (bytes.get(at) == Some(&1) && bytes.get(at + 5..at + width)? == [0; 6])
+                    .then(|| View::u32_le_at(bytes, at + 1))??
+            };
+            if separated && bytes.get(at + width..at + width + RELATION_SEPARATOR)? != [0; 4] {
                 return None;
             }
-            View::u32_le_at(bytes, at + 1)
+            Some(target)
         };
         for (ordinal, operand) in operands.into_iter().enumerate() {
-            let source_at = references_at.checked_add(ordinal.checked_mul(30)?)?;
-            let copied_at = source_at.checked_add(15)?;
+            let source_at = references_at.checked_add(ordinal.checked_mul(entry * 2)?)?;
+            let copied_at = source_at.checked_add(entry)?;
             bodies.push(body_ops::DesignCopiedBody {
                 operand,
                 source: crate::records::identity::Located {
-                    value: body_reference(source_at, 10)?,
+                    value: body_reference(source_at, true)?,
                     offset: u64::try_from(source_at + 1).ok()?,
                 },
                 copied: crate::records::identity::Located {
-                    value: body_reference(
-                        copied_at,
-                        if ordinal + 1 == body_count { 6 } else { 10 },
-                    )?,
+                    value: body_reference(copied_at, ordinal + 1 != body_count)?,
                     offset: u64::try_from(copied_at + 1).ok()?,
                 },
             });

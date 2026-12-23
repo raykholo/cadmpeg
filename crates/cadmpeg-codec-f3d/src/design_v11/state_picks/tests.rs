@@ -735,7 +735,7 @@ mod tail_bodies {
     };
     use crate::records::bodies::{DesignBodyBinding, DesignBodyBindingWire};
     use crate::records::feature::combine::DesignCombineBodyNode;
-    use crate::records::feature::scope::DesignParameterScope;
+    use crate::records::feature::scope::{DesignParameterScope, DesignScopePayloadMut};
     use crate::records::topology::extrude_selection::DesignOperandRole;
 
     pub(super) const HISTORY: &str = "f3d:asset/Breps.BlobParts/BREP.a.smbh:asm-history#1";
@@ -825,6 +825,21 @@ mod tail_bodies {
         .unwrap()
     }
 
+    /// A body copy whose one operand is record 21.
+    fn body_copy() -> DesignParameterScope {
+        let mut scope = scope_at(DesignFeatureKind::CopyPasteBodies, SCOPE);
+        let DesignScopePayloadMut::CopyPasteBodies(slot) = scope.payload_mut() else {
+            panic!("CopyPasteBodies payload");
+        };
+        *slot = Some(
+            serde_json::from_str(
+                r#"{"body_group_record_index":100,"body_group_class_tag":"264","body_group_byte_offset":100,"body_operand_record_indices":[21],"body_operand_record_offsets":[126],"relation_record_index":103,"relation_class_tag":"264","relation_byte_offset":200,"source_body_entity_suffixes":[41],"source_body_entity_suffix_offsets":[225],"copied_body_entity_suffixes":[51],"copied_body_entity_suffix_offsets":[240]}"#,
+            )
+            .unwrap(),
+        );
+        scope
+    }
+
     /// What a Remove Body that names the browser nodes `nodes`, each a
     /// body entity suffix with its creating scope, leaves in its picks.
     struct Case {
@@ -837,6 +852,9 @@ mod tail_bodies {
         /// An item with no stored state lies between the creating scope and
         /// the Remove Body.
         gap: bool,
+        /// A body copy whose one operand is the reference tail stands in the
+        /// place of the Remove Body.
+        copy: bool,
     }
 
     struct Outcome {
@@ -859,15 +877,19 @@ mod tail_bodies {
                 pairs: Vec::new(),
                 held: vec!["f3d:brep:entity#5", "f3d:brep:entity#6"],
                 gap: false,
+                copy: false,
             }
         }
 
         fn run(self) -> Outcome {
+            let consumer = if self.copy {
+                body_copy()
+            } else {
+                scope_at(DesignFeatureKind::RemoveBody, SCOPE)
+            };
             let consumer = match self.consumer_state {
-                Some(state) => {
-                    with_states(scope_at(DesignFeatureKind::RemoveBody, SCOPE), state, 1)
-                }
-                None => scope_at(DesignFeatureKind::RemoveBody, SCOPE),
+                Some(state) => with_states(consumer, state, 1),
+                None => consumer,
             };
             let creator = with_states(scope_at(DesignFeatureKind::Split, CREATOR), 1, 0);
             let members = self
@@ -949,15 +971,15 @@ mod tail_bodies {
                 &mut losses,
             )
             .unwrap();
-            let FeatureOperation::DeleteBodies(delete) =
-                &ir.design.features.last().unwrap().definition.operation
-            else {
-                panic!("expected DeleteBodies")
+            let bodies = match &ir.design.features.last().unwrap().definition.operation {
+                FeatureOperation::DeleteBodies(delete) => &delete.bodies,
+                FeatureOperation::Extract(extract) => &extract.source,
+                _ => panic!("expected DeleteBodies or Extract"),
             };
             Outcome {
-                at: delete.bodies.at.clone(),
+                at: bodies.at.clone(),
                 pick_errors: unstored::pick_errors(&ir),
-                resolved: picks(&delete.bodies)
+                resolved: picks(bodies)
                     .iter()
                     .map(|pick| pick.resolved.clone())
                     .collect(),
@@ -1043,6 +1065,34 @@ mod tail_bodies {
     fn a_solved_pair_that_disagrees_with_the_one_inserted_body_binds_nothing() {
         let mut case = Case::new(history(&[5], &[5, 6]));
         case.pairs = vec![pair(0, 7, Some("f3d:brep:entity#5"), false)];
+        let outcome = case.run();
+        assert_eq!(outcome.resolved, [None]);
+        assert_eq!(outcome.losses, [F3dLossCode::FeatureBodyTailUnbound]);
+    }
+
+    #[test]
+    fn a_body_copy_binds_the_body_that_its_operand_tail_names() {
+        let mut case = Case::new(history(&[5], &[5, 6]));
+        case.copy = true;
+        let outcome = case.run();
+        assert_eq!(outcome.resolved, [Some(body(6))]);
+        assert_eq!(outcome.losses, [F3dLossCode::FeatureBodyTailSlotAssumed]);
+    }
+
+    #[test]
+    fn a_body_copy_whose_tail_names_one_of_several_bodies_stays_native() {
+        let mut case = Case::new(history(&[], &[5, 6]));
+        case.copy = true;
+        let outcome = case.run();
+        assert_eq!(outcome.resolved, [None]);
+        assert_eq!(outcome.losses, [F3dLossCode::FeatureBodyTailUnbound]);
+    }
+
+    #[test]
+    fn a_body_copy_of_a_body_that_only_an_earlier_state_holds_stays_native() {
+        let mut case = Case::new(history(&[5], &[5, 6]));
+        case.copy = true;
+        case.held = vec!["f3d:brep:entity#5"];
         let outcome = case.run();
         assert_eq!(outcome.resolved, [None]);
         assert_eq!(outcome.losses, [F3dLossCode::FeatureBodyTailUnbound]);

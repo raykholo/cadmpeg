@@ -369,6 +369,11 @@ pub(super) fn validate_parameter_scopes(
                     && operation
                         .bodies()
                         .iter()
+                        // The typed spelling names a Body presentation owner
+                        // here, which neither table lists.
+                        .filter(|body| {
+                            body.copied.offset.checked_sub(body.source.offset) == Some(15)
+                        })
                         .map(|body| body.source.value)
                         .all(|suffix| {
                             native.design_body_bindings.iter().any(|binding| {

@@ -837,7 +837,7 @@ fn a_body_copy_extracts_the_bodies_that_its_relation_names() {
     let FeatureOperation::Extract(extract) = &stated.operation else {
         panic!("expected an extract")
     };
-    assert_eq!(names(&extract.source), [41, 42]);
+    assert_eq!(names(&extract.source), [101, 102]);
     let stated = Document::new([scope(DesignFeatureKind::CopyPasteBodies)]).stated();
     assert!(stated.lost("the copied bodies"));
 }

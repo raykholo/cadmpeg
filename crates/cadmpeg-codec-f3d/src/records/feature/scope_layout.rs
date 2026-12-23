@@ -97,8 +97,28 @@ pub(crate) fn named_reciprocal_hole_previous_history_offset(
     label_bytes.checked_add(relative)
 }
 
+/// The associated-reference count and closing-reference presence of a
+/// labelless `CopyPasteBodies` tail in the typed spelling that stores
+/// associated references.
+pub(crate) fn typed_associated_tail(kind: &str, tail_length: usize) -> Option<(usize, bool)> {
+    let width = crate::bytes::TYPED_LOCAL_REFERENCE_LEN;
+    let extra = tail_length.checked_sub(typed_tail::LEN)?;
+    // The closing reference replaces one of the two closing zero bytes.
+    let closing = match extra % width {
+        0 => false,
+        rest if rest == width - 1 => true,
+        _ => return None,
+    };
+    let associated = extra / width;
+    (kind == "CopyPasteBodies" && associated > 0).then_some((associated, closing))
+}
+
 pub(crate) fn typed_scope_previous_history_offset(kind: &str, tail_length: usize) -> Option<usize> {
-    if tail_length == typed_tail::LEN {
+    if let Some((associated, _)) = typed_associated_tail(kind, tail_length) {
+        associated
+            .checked_mul(crate::bytes::TYPED_LOCAL_REFERENCE_LEN)?
+            .checked_add(typed_tail::PREVIOUS_HISTORY_STATE_ID)
+    } else if tail_length == typed_tail::LEN {
         Some(typed_tail::PREVIOUS_HISTORY_STATE_ID)
     } else if kind == "Assemble"
         && tail_length == typed_tail::LEN + crate::bytes::TYPED_LOCAL_REFERENCE_LEN

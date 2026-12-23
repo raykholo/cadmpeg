@@ -1207,30 +1207,65 @@ impl<'a> Read<'a> {
                     }
                     return vec![pick];
                 };
-                tail.nodes
-                    .iter()
-                    .map(|node| {
-                        let creator = stream
-                            .and_then(|stream| {
-                                self.index
-                                    .scopes
-                                    .get(&(stream, node.creating_scope_record_index))
-                            })
-                            .and_then(|creator| *creator);
-                        let holder = crate::record_ids::neutral_feature_id(scope);
-                        let within = creator
-                            .map(crate::record_ids::neutral_feature_id)
-                            .filter(|feature| {
-                                self.features.contains(feature)
-                                    && self
-                                        .order
-                                        .as_ref()
-                                        .is_none_or(|order| order.precedes(feature, &holder))
-                            })
-                            .map(NativeOwner::Feature);
-                        named(PickTarget::Native { within }, node.record_index)
+                self.node_picks(scope, tail)
+            })
+            .collect()
+    }
+
+    /// The picks of the source bodies of the body copy `scope`, whose operands
+    /// are the records `operands`: the body browser nodes of an operand's
+    /// reference tail, else the operand record.
+    pub(super) fn copy_sources(
+        &self,
+        scope: &'a DesignParameterScope,
+        operands: impl IntoIterator<Item = u32>,
+    ) -> Vec<Picked> {
+        let stream = native_stream(&scope.id);
+        operands
+            .into_iter()
+            .flat_map(|record| {
+                let mut tails = self.index.body_tails.iter().filter(|tail| {
+                    crate::ids::native_stream(&tail.tail_id) == stream
+                        && tail.tail_record_index == u64::from(record)
+                });
+                match (tails.next(), tails.next()) {
+                    (Some(tail), None) => self.node_picks(scope, tail),
+                    _ => vec![self.pick(scope, record)],
+                }
+            })
+            .collect()
+    }
+
+    /// The picks of the browser nodes of `tail`, each in the feature that
+    /// made its body where that feature precedes `scope`.
+    fn node_picks(
+        &self,
+        scope: &'a DesignParameterScope,
+        tail: &crate::design::decode::body_reference_tails::TailBodyNodes,
+    ) -> Vec<Picked> {
+        let stream = native_stream(&scope.id);
+        tail.nodes
+            .iter()
+            .map(|node| {
+                let creator = stream
+                    .and_then(|stream| {
+                        self.index
+                            .scopes
+                            .get(&(stream, node.creating_scope_record_index))
                     })
-                    .collect::<Vec<_>>()
+                    .and_then(|creator| *creator);
+                let holder = crate::record_ids::neutral_feature_id(scope);
+                let within = creator
+                    .map(crate::record_ids::neutral_feature_id)
+                    .filter(|feature| {
+                        self.features.contains(feature)
+                            && self
+                                .order
+                                .as_ref()
+                                .is_none_or(|order| order.precedes(feature, &holder))
+                    })
+                    .map(NativeOwner::Feature);
+                named(PickTarget::Native { within }, node.record_index)
             })
             .collect()
     }
@@ -2426,8 +2461,8 @@ pub(super) fn record<O: MemberOrder>(name: impl Into<i64>) -> Selection<O> {
 }
 
 /// Whether the records of `scope` name whole bodies by whole-body reference
-/// tails: the body group of a `RemoveBody`, and the seed group of a Mirror or a
-/// body pattern.
+/// tails: the body group of a `RemoveBody` or a body copy, and the seed group
+/// of a Mirror or a body pattern.
 pub(super) fn takes_body_tails(scope: &DesignParameterScope) -> bool {
     matches!(
         scope.kind(),
@@ -2438,6 +2473,7 @@ pub(super) fn takes_body_tails(scope: &DesignParameterScope) -> bool {
             | DesignFeatureKind::RPattern
             | DesignFeatureKind::RectangularPattern
             | DesignFeatureKind::PathPattern
+            | DesignFeatureKind::CopyPasteBodies
     )
 }
 

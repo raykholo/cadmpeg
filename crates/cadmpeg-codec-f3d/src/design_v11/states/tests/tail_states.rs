@@ -149,3 +149,13 @@ fn a_history_head_whose_read_fails_stops_the_walk_at_the_last_item() {
         outcome.losses
     );
 }
+
+#[test]
+fn a_body_copy_that_no_state_id_places_takes_the_gap_rule() {
+    for stores_tail in [false, true] {
+        assert_eq!(unplaced(Role::Copy, stores_tail), Kind::Tailless);
+    }
+    assert_eq!(unplaced(Role::Geometry, true), Kind::NoState);
+    assert_eq!(unplaced(Role::Geometry, false), Kind::Tailless);
+    assert_eq!(unplaced(Role::Assembly, false), Kind::NoState);
+}

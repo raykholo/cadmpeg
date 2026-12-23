@@ -265,6 +265,8 @@ impl Clone for DesignCopyPasteBodiesOperation {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) struct DesignCopiedBody {
     pub(crate) operand: Located<u32>,
+    /// The Body presentation owner of the copy. The operand names the body
+    /// that is copied.
     pub(crate) source: Located<u32>,
     pub(crate) copied: Located<u32>,
 }
@@ -369,20 +371,34 @@ impl DesignCopyPasteBodiesOperation {
             return Err("bodies must not be empty".into());
         }
         let mut suffixes = std::collections::HashSet::new();
+        // The distance from a source to its copy shows the reference spelling.
+        let typed_entry =
+            cadmpeg_core::decode::u64_from_index(crate::bytes::TYPED_LOCAL_REFERENCE_LEN + 4);
+        let typed = bodies.first().is_some_and(|body| {
+            body.copied.offset.checked_sub(body.source.offset) == Some(typed_entry)
+        });
+        let (operand_width, entry) = if typed {
+            (
+                cadmpeg_core::decode::u64_from_index(crate::bytes::TYPED_LOCAL_REFERENCE_LEN),
+                typed_entry,
+            )
+        } else {
+            (11, 15)
+        };
         for (ordinal, body) in bodies.iter().enumerate() {
             let ordinal = cadmpeg_core::decode::u64_from_index(ordinal);
             let operand_offset = ordinal
-                .checked_mul(11)
+                .checked_mul(operand_width)
                 .and_then(|delta| body_group_byte_offset.checked_add(delta))
                 .and_then(|offset| offset.checked_add(26))
                 .ok_or("body operand offsets overflow")?;
             let source_offset = ordinal
-                .checked_mul(30)
+                .checked_mul(entry * 2)
                 .and_then(|delta| relation_byte_offset.checked_add(delta))
                 .and_then(|offset| offset.checked_add(25))
                 .ok_or("body source offsets overflow")?;
             let copied_offset = source_offset
-                .checked_add(15)
+                .checked_add(entry)
                 .ok_or("body copied offsets overflow")?;
             for suffix in [body.source.value, body.copied.value] {
                 if suffixes.contains(&suffix) {

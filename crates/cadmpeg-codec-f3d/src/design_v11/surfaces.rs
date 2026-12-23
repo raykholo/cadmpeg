@@ -578,21 +578,16 @@ pub(super) fn reverse_normal(
     }
 }
 
-/// A copy of the bodies whose entity ids end in the stored source suffixes.
+/// A copy of the bodies that the operands of the stored body group name.
 pub(super) fn copied_bodies(
     stored: Option<&DesignCopyPasteBodiesOperation>,
     source: &mut Source<'_>,
 ) -> FeatureOperation {
-    let picks = stored
+    let operands = stored
         .map_or(&[][..], DesignCopyPasteBodiesOperation::bodies)
         .iter()
-        .map(|body| {
-            read::named(
-                PickTarget::Native { within: None },
-                i64::from(body.source.value),
-            )
-        })
-        .collect();
+        .map(|body| body.operand.value);
+    let picks = source.read.copy_sources(source.scope, operands);
     extract(picks, source)
 }
 

@@ -94,8 +94,8 @@ use crate::layout::typed_reference_parameter_scope_tail as typed_tail;
 use crate::metastream::IndexedRecordOffsets;
 use crate::records::feature::scope_layout::{
     fixed_tail_previous_history_offset, parameter_scope_tail_length_is_valid, sole,
-    typed_scope_previous_history_offset, OptionalTailReference, OrdinaryRigidGroupTail,
-    RigidGroupLayout,
+    typed_associated_tail, typed_scope_previous_history_offset, OptionalTailReference,
+    OrdinaryRigidGroupTail, RigidGroupLayout,
 };
 use crate::records::feature::{assembly, coil, direct_face, scope, scope::DesignParameterScope};
 use cadmpeg_core::container::ContainerRole;
@@ -2250,6 +2250,49 @@ pub(super) struct TailStateAt {
     pub(super) flags: usize,
 }
 
+/// A typed tail that stores a count of associated references before its state
+/// bytes, and optionally a closing reference.
+fn typed_associated_scope_tail(
+    bytes: &[u8],
+    kind: &str,
+    kind_end: usize,
+    paired_at: usize,
+) -> Option<TailStateAt> {
+    use crate::bytes::typed_local_reference_target as target;
+    let tail = bytes.get(kind_end..paired_at)?;
+    let (associated, closing) = typed_associated_tail(kind, tail.len())?;
+    let width = crate::bytes::TYPED_LOCAL_REFERENCE_LEN;
+    let shift = associated.checked_mul(width)?;
+    let counted = View::u32_le_at(tail, 0)? != 0
+        && tail.get(typed_tail::ZERO_WORD..typed_tail::ZERO_COUNT)? == [0; 8]
+        && usize::try_from(View::u32_le_at(tail, typed_tail::ZERO_COUNT)?).ok()? == associated
+        && (0..associated)
+            .all(|index| target(tail, typed_tail::STATE_BYTES + index * width).is_some());
+    let state_at = typed_tail::STATE_BYTES + shift;
+    let state = tail.get(state_at..typed_tail::FIRST_REFERENCE + shift)?;
+    let flags = typed_tail::NO_RESULT_FLAG + shift;
+    let no_result = *tail.get(flags)?;
+    let rolled_back = *tail.get(typed_tail::ROLLED_BACK_FLAG + shift)?;
+    let zeros_at = typed_tail::THIRD_ZERO_RUN_2 + shift;
+    let closed = if closing {
+        target(tail, zeros_at).is_some() && tail.get(zeros_at + width..)? == [0]
+    } else {
+        tail.get(zeros_at..)? == [0; 2]
+    };
+    (counted
+        && closed
+        && no_result <= 1
+        && rolled_back <= 1
+        && (no_result == 1 || state == [0; 3])
+        && target(tail, typed_tail::FIRST_REFERENCE + shift).is_some()
+        && target(tail, typed_tail::SECOND_REFERENCE + shift).is_some()
+        && target(tail, typed_tail::THIRD_REFERENCE + shift).is_some())
+    .then_some(TailStateAt {
+        state: state_at,
+        flags,
+    })
+}
+
 /// The timeline state offsets of a typed-reference tail in the 196-byte form,
 /// or the Assemble form with one more typed reference.
 fn typed_scope_tail(
@@ -2412,7 +2455,14 @@ pub(in crate::design::decode) fn parse_parameter_scope_with_type_guid(
                 } else {
                     ScopeTailForm::TypedFixed
                 };
-                if typed_scope_tail(bytes, kind_end, paired_at, extended, label_units).is_some()
+                let state = if label_units == 0
+                    && typed_associated_tail(kind, unlabeled_length).is_some()
+                {
+                    typed_associated_scope_tail(bytes, kind, kind_end, paired_at)
+                } else {
+                    typed_scope_tail(bytes, kind_end, paired_at, extended, label_units)
+                };
+                if state.is_some()
                     && fixed_candidate
                         .replace((at, kind_end, tail_length, form, label_units))
                         .is_some()
@@ -2650,13 +2700,19 @@ pub(in crate::design::decode) fn parse_parameter_scope_with_type_guid(
         let tail_flags = match tail_form {
             _ if companion_history.is_some() => None,
             ScopeTailForm::Named => named.as_ref().map(|named| named.state),
-            ScopeTailForm::TypedFixed | ScopeTailForm::TypedExtended => typed_scope_tail(
-                bytes,
-                kind_end,
-                paired_at,
-                tail_form == ScopeTailForm::TypedExtended,
-                label_units,
-            ),
+            ScopeTailForm::TypedFixed | ScopeTailForm::TypedExtended => {
+                typed_associated_scope_tail(bytes, kind.as_str(), kind_end, paired_at)
+                    .filter(|_| label_units == 0)
+                    .or_else(|| {
+                        typed_scope_tail(
+                            bytes,
+                            kind_end,
+                            paired_at,
+                            tail_form == ScopeTailForm::TypedExtended,
+                            label_units,
+                        )
+                    })
+            }
             ScopeTailForm::Fixed
                 if kind == scope::DesignFeatureKind::AsBuilt && reference_members.is_empty() =>
             {

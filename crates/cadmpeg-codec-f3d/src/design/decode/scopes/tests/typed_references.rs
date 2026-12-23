@@ -254,3 +254,81 @@ fn typed_zero_body_base_feature_reads_its_typed_metadata_reference() {
             .is_none()
     );
 }
+
+/// A `CopyPasteBodies` scope of one body in the typed spelling, whose tail
+/// stores two associated references, a closing reference and no state id,
+/// with its body group and its source-to-copy relation.
+fn typed_body_copy() -> Vec<u8> {
+    fn header(out: &mut Vec<u8>, class_tag: &[u8; 3], record: u32) {
+        out.extend_from_slice(&3u32.to_le_bytes());
+        out.extend_from_slice(class_tag);
+        out.extend_from_slice(&record.to_le_bytes());
+    }
+    let mut bytes = Vec::new();
+    header(&mut bytes, b"301", 426);
+    bytes.extend_from_slice(&[0; 10]);
+    bytes.extend_from_slice(&1u32.to_le_bytes());
+    typed_reference(&mut bytes, 329);
+    typed_reference(&mut bytes, 323);
+    bytes.extend_from_slice(&[0; 10]);
+    bytes.extend_from_slice(&2u32.to_le_bytes());
+    typed_reference(&mut bytes, 329);
+    typed_reference(&mut bytes, 332);
+    bytes.extend_from_slice(&u32::MAX.to_le_bytes());
+    lp_utf16(&mut bytes, "CopyPasteBodies");
+    let tail = bytes.len();
+    bytes.extend_from_slice(&1u32.to_le_bytes());
+    bytes.extend_from_slice(&[0; 8]);
+    bytes.extend_from_slice(&2u32.to_le_bytes());
+    typed_reference(&mut bytes, 422);
+    typed_reference(&mut bytes, 323);
+    bytes.extend_from_slice(&[0; 3]);
+    typed_reference(&mut bytes, 438);
+    bytes.extend_from_slice(&u32::MAX.to_le_bytes());
+    bytes.extend_from_slice(&64u32.to_le_bytes());
+    bytes.extend_from_slice(&0.25f64.to_le_bytes());
+    bytes.extend_from_slice(&64u32.to_le_bytes());
+    typed_reference(&mut bytes, 437);
+    bytes.extend_from_slice(&[0; 2]);
+    typed_reference(&mut bytes, 436);
+    typed_reference(&mut bytes, 422);
+    bytes.push(0);
+    assert_eq!(bytes.len() - tail, 348);
+    header(&mut bytes, b"302", 426);
+    header(&mut bytes, b"303", 329);
+    bytes.extend_from_slice(&[0; 10]);
+    bytes.extend_from_slice(&1u32.to_le_bytes());
+    typed_reference(&mut bytes, 332);
+    header(&mut bytes, b"304", 323);
+    bytes.extend_from_slice(&[0; 8]);
+    bytes.push(1);
+    bytes.extend_from_slice(&2u32.to_le_bytes());
+    typed_reference(&mut bytes, 342);
+    bytes.extend_from_slice(&[0; 4]);
+    typed_reference(&mut bytes, 347);
+    header(&mut bytes, b"305", 332);
+    bytes
+}
+
+#[test]
+fn a_typed_body_copy_reads_its_associated_tail_and_its_relation() {
+    let bytes = typed_body_copy();
+    let scope = crate::design::test_support::parse_scope_record(&bytes, 426, "301", 0)
+        .expect("typed CopyPasteBodies scope");
+    assert_eq!(
+        scope.kind(),
+        crate::records::feature::scope::DesignFeatureKind::CopyPasteBodies
+    );
+    assert_eq!(scope.history_state_id(), None);
+    assert_eq!(scope.previous_history_state_id(), None);
+    let records = crate::design::test_support::indexed_record_offsets_for_test(&bytes);
+    let operation =
+        crate::design::decode::scopes::copy_paste_bodies::exact_copy_paste_bodies_operation(
+            &bytes, &records, &scope,
+        )
+        .expect("typed body copy");
+    let [body] = operation.bodies() else {
+        panic!("one body");
+    };
+    assert_eq!((body.source.value, body.copied.value), (342, 347));
+}

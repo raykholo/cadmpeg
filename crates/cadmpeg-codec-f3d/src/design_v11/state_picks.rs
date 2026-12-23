@@ -945,6 +945,7 @@ fn unbound_tail_nodes(
 ) -> usize {
     let selection = match operation {
         FeatureOperation::DeleteBodies(delete) => &delete.bodies,
+        FeatureOperation::Extract(extract) => &extract.source,
         FeatureOperation::Pattern(pattern) => match &pattern.seeds {
             PatternSeeds::Bodies { bodies, .. } => bodies,
             _ => return 0,
