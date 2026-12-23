@@ -3558,27 +3558,67 @@ these object identifiers after the end of its function name:
 | 180 | `Double Value Object` relief size |
 | 244 | `CLSID_JDim` corner gap |
 | 272 | `Double Value Object` overlap ratio |
-| 420 | `Double Value Object` that repeats the relief size |
+| 364 | `Double Value Object` relief offset |
+| 392 | `Double Value Object` cut angle |
+| 420 | `Double Value Object` square side |
 
-The overlap ratio at offset 272 is dimensionless. Closure `103` stores zero;
-closure `104` stores the overlap ratio.
+Lengths are metres and the angle is in radians. The slots at offsets 40 and 216
+name the feature object that made the walls of the corner.
 
-The closure code is `103` for closed faces and `104` for overlapped faces.
+The selection holds one straight edge record (§7.6). The edge is the edge of
+the flat sheet, through its thickness, where the bends of the two walls meet.
+The file does not name an edge of each wall.
+
+The closure code is `103` for closed faces and `104` for overlapped faces. The
+overlap ratio is dimensionless. Closure `103` stores zero and closure `104`
+stores the overlap ratio. With closure `103` at a right angle corner, the end
+face of each wall is at the corner gap from the plane of the inner face of the
+other wall.
+
 The treatment code is `105` for no treatment, `106` for intersect, `107` for
 a circular cutout, `220` for a U cutout, `221` for a V cutout, `222` for a
-square cutout and `232` for a miter. The slots at offsets 300, 336, 364 and
-392 hold `2`, `1`, `0` and pi / 4 in every close corner.
+square cutout and `232` for a miter.
 
-The parameter slots and their values are independent of the bend angles of
-the adjacent flanges. Equal acute bends and equal obtuse bends use the same
-close-corner parameter layout as right-angle bends. The selected topology
-states the corner geometry.
+A cutout is made in the flat sheet. The corner point is the point where the
+centre lines of the two bend zones meet in the flat sheet. At a right angle
+corner:
 
-The decoder states the codes, the relief size, the gap and the overlap ratio
-as native options. Each one that does not read adds
-`sheet-metal.corner-field-unread`.
+- With the code `106` nothing is cut out. The end of each bend is a slanted
+  plane from the stored edge to the end of the wall.
+- With the code `107` the cutout is a circle about the corner point. Its
+  diameter is the relief size.
+- With the code `222` the cutout is a square with sides parallel to the bend
+  lines. With a relief offset of zero its inner corner is on the corner point,
+  and the square extends from there along the two walls. The relief offset moves
+  the square along its diagonal towards the flat sheet, by the offset. The side
+  does not change. An offset of the side divided by the square root of two puts
+  the centre of the square on the corner point.
 
-Lengths are metres.
+The relief offset changes only the slot at offset 364. The parameter slots and
+their values are independent of the bend angles of the adjacent flanges. Equal
+acute bends and equal obtuse bends use the same close-corner parameter layout as
+right-angle bends.
+
+The lengths at offsets 180 and 420 are equal in every established close corner,
+also where the treatment is not a square. The decoder reads offset 180 as the
+diameter and offset 420 as the side of a square. The slot at offset 392 holds
+pi / 4 in every established close corner, and the decoder reads it as the cut
+angle. These readings are assumptions (DR-NEW-A). The slots at offsets 300 and
+336 hold `2` and `1`.
+
+The decoder states a `CornerSeam` with one corner. The two edges of the corner
+are unread, because the file names one edge only. The seam form is native,
+because the wall ends of closure `103` are neither a butt seam nor an overlap
+seam of CADIR. The relief is `Absent` for the code `105` and `Round` for the
+code `107`. It is `Square` for the code `222` where the relief offset puts the
+centre of the square on the corner point. Each other treatment is a native
+relief. The stored edge, the codes, the relief size, the relief offset, the
+square side, the cut angle, the gap and the overlap ratio are native options.
+
+`sheet-metal.corner-field-unread` reports the edges and forms that are not
+stated, and each field that does not read. A field that does not read marks the
+feature incomplete. `sheet-metal.corner-assumed` names the assumed readings of
+each close corner.
 
 ### 15.8 Attached contour flange
 

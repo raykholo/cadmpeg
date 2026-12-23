@@ -452,7 +452,7 @@ fields. Use separate views with repeated geometry to compare ownership routes.
 
 **Question.** Which stored fields carry the unread sheet-metal rule parameters, bend methods, relief controls, and secondary flange/hem/contour-flange/corner operands?
 
-**Known.** `crates/cadmpeg-codec-solidedge/src/loss.rs` defines eleven `sheet-metal.*` loss codes covering undecoded, unstated or assumed fields in sheet-metal documents: `rule-unread`, `bend-method-unread`, `bend-operand-unread`, `bend-value-unstated`, `relief-unstated`, `base-tab-unread`, `flange-field-unread`, `hem-field-unread`, `contour-flange-unread`, `contour-flange-attachment-assumed`, and `corner-field-unread`. Section 15.8 states the slots of an attached contour flange. The meaning of the separate side codes at offsets 124 and 208, the extent kinds other than `14`, and the codes at offsets 320, 432, 600, 628, 712 and 772 are not established. Offset 856 holds zero with the corner treatment `175` and 0.001 with `176` and `177`, and its meaning is not established. The direction that each miter side code selects, the end that each of the two miter field sets belongs to, and the miter types other than `77` are not established.
+**Known.** `crates/cadmpeg-codec-solidedge/src/loss.rs` defines thirteen `sheet-metal.*` loss codes covering undecoded, unstated or assumed fields in sheet-metal documents: `rule-unread`, `bend-method-unread`, `bend-operand-unread`, `bend-value-unstated`, `relief-unstated`, `base-tab-unread`, `flange-field-unread`, `hem-field-unread`, `contour-flange-unread`, `contour-flange-attachment-assumed`, `contour-thickness-assumed`, `corner-field-unread`, and `corner-assumed`. Section 15.8 states the slots of an attached contour flange. The meaning of the separate side codes at offsets 124 and 208, the extent kinds other than `14`, and the codes at offsets 320, 432, 600, 628, 712 and 772 are not established. Offset 856 holds zero with the corner treatment `175` and 0.001 with `176` and `177`, and its meaning is not established. The direction that each miter side code selects, the end that each of the two miter field sets belongs to, and the miter types other than `77` are not established.
 
 **Need.** Save a baseline sheet-metal part with one base tab, flange, hem, contour flange, and corner treatment, then save one variant per changed rule or feature option (bend method, bend allowance/deduction, relief type, flange width/offset, hem style, corner break). For an attached contour flange, change the material side, the extent and its direction, the miter type, the miter angle and side of one end only, the miter cut and the corner relief, one per copy, and repeat with the profile drawn towards the edge. Compare the changed slots in the sheet-metal rule and function objects.
 
@@ -535,3 +535,24 @@ with a draft angle. Save an intersection curve between selected faces of two
 surfaces in place of all their faces, and one whose intersection has two
 separate runs. Sweep a protrusion along one run and along part of a run.
 Compare the slots, the proxy records and the construction bodies.
+
+### DR-NEW-A. Close corner sizes, angle and seam
+
+**Question.** Which slot of a close corner states the diameter of a round
+relief, which states the side of a square relief, and what do the slots at
+offsets 300, 336 and 392 state? Which wall overlaps with closure `104`?
+
+**Known.** §15.7 states the slots. The treatment code and the relief offset each
+have saves that differ in that setting only. The slots at offsets 180 and 420
+hold the same length in every established close corner. The slots at offsets
+300, 336 and 392 hold `2`, `1` and pi / 4 in all of them. The corner gap agrees
+with the distance between the wall ends, and no two saves differ in the gap
+only. The positions of the round and the square relief are established at right
+angle corners.
+
+**Need.** Save one corner with a round relief and copies that change one
+setting: the diameter, the side of the square, the cut angle of a V cutout, the
+gap, and the closure with two overlap ratios. Save the overlap once for each
+edge that is selected first. Save a round and a square relief between flanges
+with unequal bend angles, and one with no treatment. Compare the slots and the
+wall ends.

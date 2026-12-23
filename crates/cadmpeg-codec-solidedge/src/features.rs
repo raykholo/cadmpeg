@@ -915,6 +915,7 @@ fn function_family(function: &str) -> Option<OperationFamily> {
         | "JMBaseContourFlangeFunction"
         | "JMContourFlangeFunction"
         | "JMHemAssocFunction"
+        | "JMCloseCornerAssocFunction"
         | "JMUnfoldFunction"
         | "JMRefoldFunction" => OperationFamily::SheetMetal,
         _ => return None,

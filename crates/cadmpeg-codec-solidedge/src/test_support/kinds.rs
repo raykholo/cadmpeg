@@ -151,7 +151,8 @@ pub(crate) fn kind_document(
 ) -> Vec<u8> {
     let mut body = part_body(function);
     let end = body.len();
-    body.resize(end + AREA + 4, 0);
+    let area = slots.iter().map(|(after, _)| *after).fold(AREA, usize::max);
+    body.resize(end + area + 4, 0);
     let mut extra = Vec::new();
     let mut classes = KIND_CLASSES.to_vec();
     match operand {

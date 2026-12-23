@@ -2032,12 +2032,14 @@ pub(crate) mod bend_arc {
 
 /// Byte offsets for the `corner_slots` record.
 ///
-/// Spec §15.7. Record length 276 B.
+/// Spec §15.7. Record length 424 B.
 ///
 /// ```text
 /// Offsets are relative to the end of the function name.
 /// ```
 pub(crate) mod corner_slots {
+    /// Offset of `edge` (`u32`, little-endian). Spec §15.7.
+    pub(crate) const EDGE: usize = 68;
     /// Offset of `closure` (`u32`, little-endian). Spec §15.7.
     pub(crate) const CLOSURE: usize = 124;
     /// Offset of `relief` (`u32`, little-endian). Spec §15.7.
@@ -2048,6 +2050,12 @@ pub(crate) mod corner_slots {
     pub(crate) const GAP: usize = 244;
     /// Offset of `overlap` (`u32`, little-endian). Spec §15.7.
     pub(crate) const OVERLAP: usize = 272;
+    /// Offset of `offset` (`u32`, little-endian). Spec §15.7.
+    pub(crate) const OFFSET: usize = 364;
+    /// Offset of `angle` (`u32`, little-endian). Spec §15.7.
+    pub(crate) const ANGLE: usize = 392;
+    /// Offset of `side` (`u32`, little-endian). Spec §15.7.
+    pub(crate) const SIDE: usize = 420;
 }
 
 /// Byte offsets for the `helix_options` record.
