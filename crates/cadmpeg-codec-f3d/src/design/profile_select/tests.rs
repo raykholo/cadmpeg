@@ -47,6 +47,7 @@ mod fast_index_and_lpt;
 mod later_curve_boundary;
 mod loft_sketch_profile_binding;
 mod native_profile_picks;
+mod only_profile;
 mod resolution_rules;
 mod revolve_axis;
 mod selection_fixtures;
@@ -331,6 +332,7 @@ fn spatial_extrude_profile_uses_persistent_curve_member_without_history() {
                 std::slice::from_ref(&member),
                 &sketch,
                 &[],
+                &[],
                 scoped_resolution,
                 None,
                 None,
@@ -364,6 +366,7 @@ fn spatial_extrude_profile_uses_persistent_curve_member_without_history() {
                 &[member.clone(), conflicting_member],
                 &sketch,
                 &[],
+                &[],
                 scoped_resolution,
                 None,
                 None,
@@ -378,6 +381,7 @@ fn spatial_extrude_profile_uses_persistent_curve_member_without_history() {
                 &group,
                 std::slice::from_ref(&member),
                 &sketch,
+                &[],
                 &[],
                 scoped_resolution,
                 None,
@@ -395,6 +399,7 @@ fn spatial_extrude_profile_uses_persistent_curve_member_without_history() {
                 &group,
                 &[member],
                 &single_profile,
+                &[],
                 &[],
                 scoped_resolution,
                 None,
