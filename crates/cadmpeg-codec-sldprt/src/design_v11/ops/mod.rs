@@ -15,6 +15,7 @@ mod surface;
 mod sweep_witness;
 mod swept;
 mod thread;
+mod wrap;
 
 use std::collections::BTreeMap;
 
@@ -578,7 +579,7 @@ fn read(family: OperationFamily, reader: Reader<'_>) -> Option<FeatureOperation>
         OperationFamily::Chamfer => Some(dressup::chamfer(reader)),
         OperationFamily::Dome => Some(dressup::dome(reader)),
         OperationFamily::Draft => Some(dressup::draft(reader)),
-        OperationFamily::Emboss => Some(dressup::wrap(reader)),
+        OperationFamily::Emboss => Some(wrap::wrap(reader)),
         OperationFamily::Fillet => Some(dressup::fillet(reader)),
         OperationFamily::Shell => Some(dressup::shell(reader)),
         OperationFamily::Hole => Some(hole::hole(reader)),

@@ -105,6 +105,8 @@ pub(crate) mod holes;
 
 pub(crate) mod hops;
 
+pub(crate) mod listed_operands;
+
 pub(crate) mod lane_cache;
 
 pub(crate) mod lofts;

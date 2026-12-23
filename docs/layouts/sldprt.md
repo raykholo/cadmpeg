@@ -6897,6 +6897,26 @@ Parsed by:
 | 1 | 8 | `minus_ones` | `bytes[8]` | little | spec | a flag byte, two i32 `-1` and six zero bytes · value `[255, 255, 255, 255, 255, 255, 255, 255]` |
 | 9 | 6 | `zeros` | `bytes[6]` | little | spec | a flag byte, two i32 `-1` and six zero bytes |
 
+## `operand_component`
+
+Spec §2.3 · layout: byte offsets · size: 79 B
+
+Head that every operand component of a wrap, a dome, or a thicken writes after the class tag of its `moUnitComponent_c` object.
+
+Parsed by:
+- `crates/cadmpeg-codec-sldprt/src/resolved_features/listed_operands.rs`
+
+| Offset | Size | Field | Type | Endian | Src | Meaning |
+| -----: | ---: | ----- | ---- | ------ | --- | ------- |
+| 0 | 2 | `version` | `u16` | little | spec | a u16 `2`, a zero byte, a u32 kind, two u32 component identifiers, 28 zero bytes, sixteen `ff` bytes, and twenty zero bytes · value `2` |
+| 2 | 1 | `zero` | `u8` | little | spec | a u16 `2`, a zero byte, a u32 kind, two u32 component identifiers, 28 zero bytes, sixteen `ff` bytes, and twenty zero bytes · value `0` |
+| 3 | 4 | `kind` | `u32` | little | spec | a u16 `2`, a zero byte, a u32 kind, two u32 component identifiers, 28 zero bytes, sixteen `ff` bytes, and twenty zero bytes |
+| 7 | 4 | `identifier` | `u32` | little | spec | a u16 `2`, a zero byte, a u32 kind, two u32 component identifiers, 28 zero bytes, sixteen `ff` bytes, and twenty zero bytes |
+| 11 | 4 | `identifier_again` | `u32` | little | spec | a u16 `2`, a zero byte, a u32 kind, two u32 component identifiers, 28 zero bytes, sixteen `ff` bytes, and twenty zero bytes |
+| 15 | 28 | `lead_zeros` | `bytes[28]` | little | spec | a u16 `2`, a zero byte, a u32 kind, two u32 component identifiers, 28 zero bytes, sixteen `ff` bytes, and twenty zero bytes |
+| 43 | 16 | `minus_ones` | `bytes[16]` | little | spec | a u16 `2`, a zero byte, a u32 kind, two u32 component identifiers, 28 zero bytes, sixteen `ff` bytes, and twenty zero bytes · value `[255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255]` |
+| 59 | 20 | `tail_zeros` | `bytes[20]` | little | spec | a u16 `2`, a zero byte, a u32 kind, two u32 component identifiers, 28 zero bytes, sixteen `ff` bytes, and twenty zero bytes |
+
 ## Not tabulated
 
 | Area | Spec | Reason |

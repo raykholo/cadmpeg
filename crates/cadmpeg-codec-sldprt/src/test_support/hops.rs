@@ -20,6 +20,16 @@ const FACE_REF_SELECTOR: u32 = 0x0000_0200;
 /// The map index of the one `moExtObject_c` object.
 const DOCUMENT: u16 = 0x0131;
 
+/// The map index of `moCompFace_c` in the lane.
+pub(crate) const COMP_FACE: u16 = 0x41;
+const UNIT_COMPONENT: u16 = 0x42;
+const FACE_REF: u16 = 0x43;
+const OPERAND_LIST: u16 = 0x44;
+/// The map index of the reference that holds a sheet of a thicken.
+const SURFACE_REF: u16 = 0x45;
+const COMP_SURFACE_BODY: u16 = 0x46;
+const COMP_REF_SURFACE: u16 = 0x47;
+
 /// How a hop writes its class: in place, or by its map index.
 #[derive(Clone, Copy)]
 pub(crate) enum Class<'a> {
@@ -138,18 +148,11 @@ impl EdgeLane {
         self.words(own);
     }
 
-    /// The vector of the record `record` whose entries are `hops`, a null
-    /// one where `None`, whose path holds `locals` and whose edge lies in the
-    /// result of the record `owner`.
-    pub(crate) fn vector(
-        &mut self,
-        record: &str,
-        owner: Option<&str>,
-        locals: &[u32],
-        hops: &[Option<Hop<'_>>],
-    ) -> &mut Self {
+    /// Write the header, the marker, and the entries `hops` of a reference vector, a null entry
+    /// where `None`; the offset of the marker.
+    fn reference(&mut self, hops: &[Option<Hop<'_>>]) -> u64 {
         self.words(&[1, 0, u32::try_from(hops.len()).unwrap(), 0x0204, 7]);
-        let offset = self.0.native_payload.len();
+        let marker = u64::try_from(self.stream_len()).unwrap();
         self.0.native_payload.extend(MARKER_VALUE);
         self.0.native_payload.extend([0; 2]);
         for hop in hops {
@@ -170,11 +173,73 @@ impl EdgeLane {
             self.words(own);
         }
         self.words(&[0, 0]);
+        marker
+    }
+
+    /// Write the class tag of the map index `index`.
+    fn tag(&mut self, index: u16) -> &mut Self {
+        self.append_bytes(&(0x8000 | index).to_le_bytes())
+    }
+
+    /// Write the `moUnitComponent_c` object of the kind `kind`.
+    fn component(&mut self, kind: u32) -> &mut Self {
+        const IDENTIFIER: u32 = 7;
+        self.tag(UNIT_COMPONENT)
+            .append_bytes(&[2, 0, 0])
+            .append_words(&[kind, IDENTIFIER, IDENTIFIER])
+            .append_bytes(&[0; 28])
+            .append_bytes(&[0xff; 16])
+            .append_bytes(&[0; 20])
+    }
+
+    /// Write the `suObList` head of a list of `count` operands.
+    pub(crate) fn operand_list(&mut self, count: u16) -> &mut Self {
+        self.tag(OPERAND_LIST).append_bytes(&count.to_le_bytes())
+    }
+
+    /// Write the operand of the face that `hops` name; the offset of its marker.
+    pub(crate) fn face_operand(&mut self, hops: &[Option<Hop<'_>>]) -> u64 {
+        self.tag(COMP_FACE)
+            .component(0x4000)
+            .append_bytes(&[0])
+            .tag(FACE_REF);
+        self.reference(hops)
+    }
+
+    /// Write the operand of the surface body whose face `hops` name; the offset of its marker.
+    pub(crate) fn surface_body_operand(&mut self, hops: &[Option<Hop<'_>>]) -> u64 {
+        self.tag(SURFACE_REF)
+            .tag(COMP_SURFACE_BODY)
+            .component(4)
+            .tag(FACE_REF);
+        self.reference(hops)
+    }
+
+    /// Write the operand of the body of the surface feature `source`.
+    pub(crate) fn surface_feature_operand(&mut self, source: u32) -> &mut Self {
+        self.tag(SURFACE_REF)
+            .tag(COMP_REF_SURFACE)
+            .component(0)
+            .append_words(&[source, 100])
+            .append_bytes(&[0; 12])
+    }
+
+    /// The vector of the record `record` whose entries are `hops`, a null
+    /// one where `None`, whose path holds `locals` and whose edge lies in the
+    /// result of the record `owner`.
+    pub(crate) fn vector(
+        &mut self,
+        record: &str,
+        owner: Option<&str>,
+        locals: &[u32],
+        hops: &[Option<Hop<'_>>],
+    ) -> &mut Self {
+        let offset = self.reference(hops);
         self.0.edge_selections.push(FeatureInputEdgeSelection {
             id: format!("vector:{offset}"),
             parent: "lane".into(),
             ordinal: u32::try_from(self.0.edge_selections.len()).unwrap(),
-            offset: u64::try_from(offset).unwrap(),
+            offset,
             object_name_ref: "name".into(),
             feature_ref: record.into(),
             local_edge_ids: locals.to_vec(),

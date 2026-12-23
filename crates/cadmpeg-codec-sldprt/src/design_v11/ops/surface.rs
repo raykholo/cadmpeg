@@ -39,7 +39,7 @@ const UNREAD_OUTPUT: SheetOutput = SheetOutput {
 pub(super) fn thicken(mut reader: Reader<'_>) -> FeatureOperation {
     reader.unread("the side and the boolean of a thicken");
     FeatureOperation::Thicken(Box::new(Thicken {
-        faces: reader.stored_faces("the thickened faces"),
+        faces: reader.operand_faces("the thickened faces"),
         thickness: Some(Thickness::OneSide {
             value: reader.size(&LENGTH, PositiveLength::new, "the thickness of a thicken"),
             side: None,

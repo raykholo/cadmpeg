@@ -24,6 +24,8 @@ use crate::records::{
 use crate::test_support::hops::Class::Declared;
 use crate::test_support::hops::{EdgeLane, Hop};
 
+mod listed_operands;
+
 const SIDE: &str = "moFromSktEntSurfIdRep_c";
 const END: &str = "moEndFaceSurfIdRep_c";
 

@@ -96,7 +96,8 @@ pub(crate) fn enrich(
             _ => SldprtLossCode::FeatureWrapInputsUnread,
         };
         losses.push(code.note(format!(
-            "feature {}: wrap effect, scalar meaning, units, and operands remain unresolved.",
+            "feature {}: the fields before the first object of the wrap are not read: the decoder \
+             takes the effect of the wrap from the stored solid, and does not state its method.",
             feature.id
         )));
     }

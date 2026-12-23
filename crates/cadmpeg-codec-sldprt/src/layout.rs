@@ -6397,3 +6397,34 @@ pub(crate) mod macro_curve_component_tail {
     /// Offset of `zeros` (`bytes[6]`). Spec §2.3.
     pub(crate) const ZEROS: usize = 9;
 }
+
+/// Byte offsets for the `operand_component` record.
+///
+/// Spec §2.3. Record length 79 B.
+///
+/// ```text
+/// Head that every operand component of a wrap, a dome, or a thicken writes after the class tag of its `moUnitComponent_c` object.
+/// ```
+pub(crate) mod operand_component {
+    /// Record length in bytes. Spec §2.3.
+    pub(crate) const LEN: usize = 79;
+    /// Offset of `version` (`u16`, little-endian). Spec §2.3.
+    pub(crate) const VERSION: usize = 0;
+    /// Stated value of `version` (`u16`). Spec §2.3.
+    pub(crate) const VERSION_VALUE: u16 = 0x0002;
+    /// Offset of `zero` (`u8`). Spec §2.3.
+    pub(crate) const ZERO: usize = 2;
+    /// Offset of `kind` (`u32`, little-endian). Spec §2.3.
+    pub(crate) const KIND: usize = 3;
+    /// Offset of `lead_zeros` (`bytes[28]`). Spec §2.3.
+    pub(crate) const LEAD_ZEROS: usize = 15;
+    /// Offset of `minus_ones` (`bytes[16]`). Spec §2.3.
+    pub(crate) const MINUS_ONES: usize = 43;
+    /// Stated value of `minus_ones` (`bytes[16]`). Spec §2.3.
+    pub(crate) const MINUS_ONES_VALUE: [u8; 16] = [
+        0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff,
+        0xff,
+    ];
+    /// Offset of `tail_zeros` (`bytes[20]`). Spec §2.3.
+    pub(crate) const TAIL_ZEROS: usize = 59;
+}

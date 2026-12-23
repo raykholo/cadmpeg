@@ -366,3 +366,80 @@ fn a_face_list_prefix_ends_at_a_class_whose_own_words_the_table_does_not_hold() 
     assert_eq!(super::face_lists(&known), Some(vec![side, end]));
     assert_eq!(super::face_lists(&with_wrapping), None);
 }
+
+/// What the reference vectors of `lane` at `markers` name in a file of `version`.
+fn operands(
+    lane: &EdgeLane,
+    markers: &[u64],
+    version: Option<u32>,
+) -> std::collections::HashMap<u64, super::OperandHops> {
+    super::operand_hops(
+        &lane.lane(),
+        std::iter::empty(),
+        std::iter::empty(),
+        markers,
+        version,
+    )
+}
+
+#[test]
+fn a_listed_operand_names_its_face_and_the_one_producer_of_its_hops() {
+    const OWN: &[u32] = &[4];
+    let hop = |producer| Some((Declared(SIDE), [producer, 100], OWN));
+    for (hops, producer) in [
+        (vec![hop(9)], Some(9)),
+        (vec![hop(9), hop(9)], Some(9)),
+        (vec![hop(9), None, None], Some(9)),
+        (vec![hop(9), hop(8)], None),
+    ] {
+        let mut lane = EdgeLane::new();
+        let marker = lane.face_operand(&hops);
+        let read = operands(&lane, &[marker], None);
+        let expected = super::OperandHops {
+            face: Some(vec![74, 9, 100, 0, 4]),
+            producer,
+        };
+        assert_eq!(read.get(&marker), Some(&expected));
+    }
+}
+
+/// The first reference of a stream to a document writes the document in place, and the bytes
+/// after its configuration name go by the version of the file.
+#[test]
+fn a_first_hop_can_write_its_document_in_place() {
+    use crate::layout::identity_reference_header::MARKER_VALUE;
+
+    fn text(lane: &mut EdgeLane, text: &str) {
+        lane.append_bytes(&[0xff, 0xfe, 0xff, u8::try_from(text.len()).unwrap()]);
+        for unit in text.encode_utf16() {
+            lane.append_bytes(&unit.to_le_bytes());
+        }
+    }
+    let read = |tail: usize, version| {
+        let mut lane = EdgeLane::new();
+        lane.append_words(&[1, 0, 1, 0x0204, 7]);
+        let marker = u64::try_from(lane.stream_len()).unwrap();
+        lane.append_bytes(&MARKER_VALUE)
+            .append_bytes(&[0; 2])
+            .declare(SIDE)
+            .append_bytes(&[0, 0, 0x23, 0x81]);
+        // The document: its class, two handles, the form, five bytes, and its texts.
+        lane.append_bytes(&[0x31, 0x81, 0x32, 0x81]);
+        text(&mut lane, "a");
+        lane.append_bytes(&[5, 0, 2, 0]).append_bytes(&[0; 5]);
+        text(&mut lane, "part");
+        lane.append_bytes(&[0; 17]);
+        text(&mut lane, "Default");
+        lane.append_bytes(&vec![0; tail])
+            .append_words(&[9, 100, 4, 0, 0]);
+        operands(&lane, &[marker], version).remove(&marker)
+    };
+    let expected = Some(super::OperandHops {
+        face: Some(vec![74, 9, 100, 0, 4]),
+        producer: Some(9),
+    });
+    assert_eq!(read(12, Some(16000)), expected);
+    assert_eq!(read(16, Some(18000)), expected);
+    assert_eq!(read(12, Some(8000)), None);
+    assert_eq!(read(12, None), None);
+}

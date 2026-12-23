@@ -9,7 +9,7 @@ use cadmpeg_ir::design::options::BooleanOp;
 
 use crate::classification::{classify, FeatureClass};
 use crate::history::classify::joins_by_default;
-use crate::records::{self, FeatureHistory, FeatureInputLane, HistoryFeatures};
+use crate::records::{self, FeatureContent, FeatureHistory, FeatureInputLane, HistoryFeatures};
 use crate::resolved_features::datums::Datums;
 use crate::resolved_features::feature_sources::FeatureIndex;
 use crate::resolved_features::projections::VariableFilletObjects;
@@ -33,6 +33,18 @@ pub(super) struct Read<'a> {
     pub(super) features: FeatureIndex<'a>,
     records: HistoryFeatures<'a>,
     fillets: VariableFilletObjects<'a>,
+}
+
+/// The names of the dimensions that `record` lists, in order.
+fn dimension_names(record: &records::Feature) -> Vec<&str> {
+    record
+        .content
+        .iter()
+        .filter_map(|content| match content {
+            FeatureContent::Dimension(name) => Some(name.as_str()),
+            FeatureContent::Feature(_) | FeatureContent::Text(_) => None,
+        })
+        .collect()
 }
 
 impl<'a> Read<'a> {
@@ -186,6 +198,36 @@ impl<'a> Read<'a> {
             .filter(|record| classify(record) == Some(FeatureClass::Sketch));
         let sketch = before.next()?;
         before.next().is_none().then_some(sketch)
+    }
+
+    /// The sketch of the wrap `wrap`: the record that its history lists before it, folders aside,
+    /// where the wrap repeats every dimension of that sketch and adds its own depth `D1`.
+    pub(super) fn wrap_sketch(&self, wrap: &records::Feature) -> Option<&'a records::Feature> {
+        const FOLDER: &str = "moFtrFolder_c";
+        const DEPTH: &str = "D1";
+        let before = self
+            .histories
+            .iter()
+            .filter(|history| history.id == wrap.parent)
+            .flat_map(|history| &history.features)
+            .filter(|record| record.ordinal < wrap.ordinal)
+            .filter(|record| record.input_class.as_deref() != Some(FOLDER));
+        let sketch = before.max_by_key(|record| record.ordinal)?;
+        if classify(sketch) != Some(FeatureClass::Sketch) {
+            return None;
+        }
+        let (own, repeated) = (dimension_names(wrap), dimension_names(sketch));
+        let listed = match own.split_first() {
+            Some((&DEPTH, rest)) if rest == repeated => true,
+            _ => own
+                .split_last()
+                .is_some_and(|(last, rest)| *last == DEPTH && rest == repeated),
+        };
+        let equal = repeated
+            .iter()
+            .filter(|name| **name != DEPTH)
+            .all(|name| wrap.parameters.get(*name) == sketch.parameters.get(*name));
+        (listed && equal && !repeated.is_empty()).then_some(sketch)
     }
 
     /// The one history record whose name is `name`.

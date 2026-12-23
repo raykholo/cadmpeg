@@ -1648,6 +1648,10 @@ A legacy-prefix 140-byte relation-display profile curve has native code `1`, pro
 
 The `moEmboss_c` object carries a named feature and a scalar record after the UTF-16 name. The scalar record starts with f64 `2`. Its compact form has a scalar at +55, a high-bit u16 class token at +63, u32 `30` at +65, and an empty Unicode CString at +69. Its expanded form has the scalar at +63, the token at +71, the marker at +73, and the empty text at +77. The scalar is finite.
 
+The depth of a wrap is the length dimension `D1` of its object, in metres. The caps of a wrap are the end faces that the wrap made (codes `40` and `81`, with the number of the wrap as producer). They are parallel to the picked face at the depth. A cap outside the material of the picked face is raised, and a cap inside it is sunk.
+
+The sketch of a wrap is the history record before the wrap, folder records aside. The wrap repeats the dimensions of that sketch, and adds its own `D1` before or after them. Where the sketch has a `D1` of its own, the history record of the wrap can hold the value of either.
+
 ### 2.1 SWIFT semantic PMI
 
 A `SWIFT/ConfigN-SchemaM` stream contains one GDT-analysis part object. The
@@ -2570,6 +2574,24 @@ A `moConstSurfRef_w` whose entry is a `moCompSurfaceBody_c` writes, after the en
 A `moContextUnitComponent_c` (a component in another configuration or document) stands where a `moUnitComponent_c` may. It writes little-endian u16 `2`, a little-endian u16, little-endian u32 `1`, the configuration name as a Unicode `CString`, 44 bytes, sixteen `ff` bytes, 20 bytes and the optional version number. A `moSolidRef_w` writes one object pointer (a `moCompSolidBody_c`). A `moSavedExtBody_c` saved body writes a feature, a feature body head, a `moPMarkRecord_c`, sixteen zero bytes, a `moSolidRef_w`, a little-endian u32 count and that many u32 identifiers, i32 `-1`, u32 `0`, four little-endian u32, a transform block, ten zero bytes, four little-endian u32, the optional version number, twelve zero bytes, i32 `-1`, u32 `0`, a little-endian u32 count and that many compressed bodies. Then come u16 `1`, an object pointer, a rotation (nine f64), u32 `1`, a translation (three f64), u32 `0`, f64 `1`, 55 zero bytes, the configuration name as a Unicode `CString` and u32 `0` (four more zero bytes when the stream ends there). A `moDerivedSurfIdRep_c` identity hop wraps one child hop and ends with a little-endian u32. A `moDerivedSurfIdRep2_c` identity hop wraps one child hop and ends with two little-endian u32.
 
 A `moMBimport_c` import feature writes a feature (whose inputs are the imported tree's folders, below), a feature body head, a `moPMarkRecord_c`, the import's name and source path as Unicode `CString` values, a little-endian u32 *b* (`1`; before `swVersion` 12000, *b* compressed bodies follow), a little-endian u32 body count *n* and *n* pairs of a little-endian u32 body identifier and a `mbBodyImportIDMaps_c` object; then a little-endian u32, u16 `4`, u16 `1`, u16 `0`, a FILETIME, the source format and schema as `CString` values (`STEP`, `AP214`), u32 `0` and two little-endian u32. A `mbBodyImportIDMaps_c` object writes a little-endian u32 count and that many entries of a `CString` (`MISSING_PERSISTENT_ID`), a little-endian u32 and a little-endian u32 count of further pairs, each a `CString` and a little-endian u32.
+
+#### Operand lists of a wrap, a dome, and a thicken
+
+The block of a `moEmboss_c`, a `moDome_c`, and a `moThicken_c` holds one list of operand components. A wrap writes a u32 count directly before its first component. A dome and a thicken write a `suObList` object, whose body is a u16 count, directly before their first component. The count is the number of operand components in the block.
+
+Each component is an object whose body is a `moUnitComponent_c` object. The body of the `moUnitComponent_c` object starts with a u16 `2`, a zero byte, a u32 kind, two u32 component identifiers, 28 zero bytes, sixteen `ff` bytes, and twenty zero bytes. The kind selects the component and what follows:
+
+| Kind     | Component             | After the twenty zero bytes                                              |
+| -------- | --------------------- | ------------------------------------------------------------------------ |
+| `0x4000` | `moCompFace_c`        | One zero byte and a `moFaceRef_c`                                        |
+| `4`      | `moCompSurfaceBody_c` | A `moFaceRef_c`                                                          |
+| `0`      | `moCompRefSurface_c`  | The u32 feature number, the u32 time stamp of the feature, 12 zero bytes |
+
+A wrap and a dome list `moCompFace_c` components. A thicken lists `moCompSurfaceBody_c` and `moCompRefSurface_c` components, each as the first object of a `moConstSurfRef_w` or a `moSingleFaceRef_w`.
+
+The first hop of the `moFaceRef_c` of a `moCompFace_c` is the picked face. The later hops are the faces beside it, and a null hop is an open boundary. The hops of the `moFaceRef_c` of a `moCompSurfaceBody_c` are faces of the sheet body. Where all of them name one producer, that producer is an imported surface (`moRefSurface_c`) or a surface loft (`moBlendRefSurface_c`), and each feature between it and the thicken leaves the sheet as it is, the operand is the result of that producer. A `moCompRefSurface_c` is the result of the feature whose number it states.
+
+A first hop can write its `moExtObject_c` in place, where it is the first reference of the stream to that document. In files of `swVersion` 9000 and later the object writes two string handles, a u16 `2`, five bytes, up to three document texts, 17 or 18 bytes, the configuration name, and 12 bytes, or 16 bytes from `swVersion` 17000 on. The producer and the time stamp of the hop follow it.
 
 #### Dimension display objects
 

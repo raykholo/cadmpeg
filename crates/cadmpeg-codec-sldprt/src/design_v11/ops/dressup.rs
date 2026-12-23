@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-//! Fillets, chamfers, shells, drafts, domes and wraps.
+//! Fillets, chamfers, shells, drafts, and domes.
 //!
 //! The dimensions of the record are the sizes: the radius of a fillet, and
 //! the setbacks or the setback and the angle of a chamfer, told apart by
@@ -11,8 +11,8 @@ use cadmpeg_ir::design::dimension::Dimension;
 use cadmpeg_ir::design::feature::FeatureOperation;
 use cadmpeg_ir::design::ops::dressup::{
     Along, BlendControls, Chamfer, ChamferSet, ChamferSize, ConicShape, Dome, Draft, DraftAngle,
-    DraftSet, Emboss, EmbossEffect, EmbossMapping, Fillet, FilletProfile, FilletSection, FilletSet,
-    FilletSize, RoundSide, ShellFeature, StationAt, Stations, ValueStation,
+    DraftSet, Fillet, FilletProfile, FilletSection, FilletSet, FilletSize, RoundSide, ShellFeature,
+    StationAt, Stations, ValueStation,
 };
 use cadmpeg_ir::design::options::Thickness;
 use cadmpeg_ir::design::selection::{MemberOrder, OrderedSelection, Selection, SetSelection};
@@ -312,26 +312,12 @@ pub(super) fn draft(mut reader: Reader<'_>) -> FeatureOperation {
 pub(super) fn dome(mut reader: Reader<'_>) -> FeatureOperation {
     reader.unread("the side and the form of a dome");
     FeatureOperation::Dome(Box::new(Dome {
-        faces: reader.stored_faces("the faces of a dome"),
+        faces: reader.operand_faces("the faces of a dome"),
         height: reader.size(&LENGTH, NonNegativeLength::new, "the height of a dome"),
         concave: None,
         shape: None,
         direction: None,
         points: None,
-        native_options: BTreeMap::new(),
-        source_settings: BTreeMap::new(),
-    }))
-}
-
-pub(super) fn wrap(mut reader: Reader<'_>) -> FeatureOperation {
-    reader.unread("the effect and the depth of a wrap");
-    FeatureOperation::Emboss(Box::new(Emboss {
-        profile: reader.unread_picks("the sketch of a wrap"),
-        effect: EmbossEffect::Native(cadmpeg_core::nonblank_literal!("sldprt:wrap")),
-        face: Some(reader.stored_faces("the face of a wrap")),
-        mapping: Some(EmbossMapping::Wrap),
-        direction: None,
-        targets: None,
         native_options: BTreeMap::new(),
         source_settings: BTreeMap::new(),
     }))

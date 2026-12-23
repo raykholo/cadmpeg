@@ -22,6 +22,16 @@ const MAX_VECTOR_HOPS: u32 = 64;
 // resource-cap: MAX_HOP_GAP = N
 const MAX_HOP_GAP: usize = 20;
 
+/// The most own words that a hop of a class in [`CLASSES`] holds.
+const LONGEST_OWN_WORDS: usize = 3;
+
+/// The first `swVersion` whose `moExtObject_c` objects write document texts.
+const TEXT_DOCUMENT_VERSION: u32 = 9000;
+
+/// The first `swVersion` whose `moExtObject_c` objects write sixteen bytes after the configuration
+/// name in place of twelve.
+const LONG_DOCUMENT_VERSION: u32 = 17000;
+
 /// The zero bytes that follow the entries of a vector in every form.
 const VECTOR_TRAILER: [u8; 4] = [0; 4];
 
@@ -186,6 +196,47 @@ pub(crate) fn selection_hops_with<'a>(
         contradicted,
         classes,
     }
+}
+
+/// What the reference vector of a listed operand names.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct OperandHops {
+    /// The `FACE_ID_2001` list of its first hop, where the class of the hop is established.
+    pub(crate) face: Option<Vec<u32>>,
+    /// The producer that all its hops share.
+    pub(crate) producer: Option<u32>,
+}
+
+/// The hops of the reference vectors of `lane` whose markers are at `markers`. A first hop can
+/// write its document in place, in the form of the file's `version`. `declared` and `faces` are
+/// those of [`selection_hops_with`].
+pub(crate) fn operand_hops<'a>(
+    lane: &'a FeatureInputLane,
+    declared: impl Iterator<Item = &'a str>,
+    faces: impl Iterator<Item = &'a [u32]>,
+    markers: &[u64],
+    version: Option<u32>,
+) -> HashMap<u64, OperandHops> {
+    let Some(vectors) = Vectors::new_with(lane, markers) else {
+        return HashMap::new();
+    };
+    let (mut classes, contradicted) = vectors.classes(declared, faces);
+    classes.retain(|tag, _| !contradicted.contains(tag));
+    markers
+        .iter()
+        .filter_map(|&offset| {
+            let marker = usize::try_from(offset).ok()?;
+            let count = usize::try_from(vectors.count(marker)?).ok()?;
+            let first = vectors.placed_hop(entries(marker)?, version)?;
+            Some((
+                offset,
+                OperandHops {
+                    face: vectors.hop_list(&first, &classes).map(|(list, _)| list),
+                    producer: vectors.producer(first, count, version),
+                },
+            ))
+        })
+        .collect()
 }
 
 /// The `FACE_ID_2001` lists that `values` holds end to end, each of a class
@@ -361,6 +412,114 @@ impl<'a> Vectors<'a> {
         })
     }
 
+    /// The hop at `at`, whose `moFR_c` object refers to a document or writes it in place, as the
+    /// first reference of a stream to that document does.
+    fn placed_hop(&self, at: usize, version: Option<u32>) -> Option<Hop<'a>> {
+        self.hop(at).or_else(|| {
+            let (class, start) = self.opening(at)?;
+            if self.u16_at(start.checked_add(body::ZERO)?)? != body::ZERO_VALUE
+                || self.record == 0
+                || self.u16_at(start.checked_add(body::RECORD_TAG)?)? != self.record
+            {
+                return None;
+            }
+            let end = self.document_end(start.checked_add(body::DOCUMENT)?, version?)?;
+            Some(Hop {
+                class,
+                producer: self.u32_at(end)?,
+                timestamp: self.u32_at(end.checked_add(4)?)?,
+                own: end.checked_add(8)?,
+            })
+        })
+    }
+
+    /// Where the `moExtObject_c` object written at `at` ends in a file of `version`.
+    fn document_end(&self, at: usize, version: u32) -> Option<usize> {
+        const FORM: u16 = 2;
+        const DOCUMENT_TEXTS: usize = 3;
+        const GAPS: [usize; 2] = [17, 18];
+        if version < TEXT_DOCUMENT_VERSION {
+            return None;
+        }
+        let (_, body) = self.opening(at)?;
+        let names = self.handle_end(self.handle_end(body)?)?;
+        if self.u16_at(names)? != FORM {
+            return None;
+        }
+        // After the form, a byte and a u32.
+        let mut end = self.text_end(names.checked_add(7)?)?;
+        for _ in 1..DOCUMENT_TEXTS {
+            end = self.text_end(end).unwrap_or(end);
+        }
+        let configuration = GAPS
+            .into_iter()
+            .find_map(|gap| self.text_end(end.checked_add(gap)?))?;
+        let tail = if version < LONG_DOCUMENT_VERSION {
+            12
+        } else {
+            16
+        };
+        configuration.checked_add(tail)
+    }
+
+    /// Where the pointer to a `moCStringHandle_c` object at `at` ends.
+    fn handle_end(&self, at: usize) -> Option<usize> {
+        if self.u16_at(at)? & 0x8000 == 0 {
+            return at.checked_add(2);
+        }
+        let (_, body) = self.opening(at)?;
+        self.text_end(body)
+    }
+
+    /// Where the Unicode `CString` at `at` ends, `None` where none stands there.
+    fn text_end(&self, at: usize) -> Option<usize> {
+        const MARK: [u8; 3] = [0xff, 0xfe, 0xff];
+        let length = at.checked_add(MARK.len())?;
+        if self.lane.native_payload.get(at..length)? != MARK {
+            return None;
+        }
+        let (units, start) = match *self.lane.native_payload.get(length)? {
+            u8::MAX => (
+                self.u16_at(length.checked_add(1)?)
+                    .filter(|&units| units != u16::MAX)?,
+                length.checked_add(3)?,
+            ),
+            units => (u16::from(units), length.checked_add(1)?),
+        };
+        let end = start.checked_add(usize::from(units).checked_mul(2)?)?;
+        (end <= self.lane.native_payload.len()).then_some(end)
+    }
+
+    /// The producer that all of the `count` hops from `first` on name, where each hop that is not
+    /// null is read.
+    fn producer(&self, first: Hop<'a>, count: usize, version: Option<u32>) -> Option<u32> {
+        let mut hop = first;
+        for read in 1..count {
+            let next = (0..=MAX_HOP_GAP)
+                .step_by(2)
+                .find_map(|gap| self.placed_hop(hop.own.checked_add(gap)?, version));
+            let Some(next) = next else {
+                // Null hops of two zero bytes and the trailer end the vector.
+                let zeros = (count - read) * 2 + VECTOR_TRAILER.len();
+                let ends = (0..=LONGEST_OWN_WORDS).any(|words| {
+                    hop.own
+                        .checked_add(words * 4)
+                        .and_then(|at| {
+                            let end = at.checked_add(zeros)?;
+                            self.lane.native_payload.get(at..end)
+                        })
+                        .is_some_and(|bytes| bytes.iter().all(|byte| *byte == 0))
+                });
+                return ends.then_some(first.producer);
+            };
+            if next.producer != first.producer {
+                return None;
+            }
+            hop = next;
+        }
+        Some(first.producer)
+    }
+
     /// The number of entries of the vector whose marker is at `marker`.
     fn count(&self, marker: usize) -> Option<u32> {
         let start = marker.checked_sub(header::MARKER)?;
@@ -523,7 +682,11 @@ impl<'a> Vectors<'a> {
 
     /// The list of the hop at `at`, and where its own words end.
     fn list(&self, at: usize, classes: &HashMap<u16, &str>) -> Option<(Vec<u32>, usize)> {
-        let hop = self.hop(at)?;
+        self.hop_list(&self.hop(at)?, classes)
+    }
+
+    /// The list of `hop`, and where its own words end.
+    fn hop_list(&self, hop: &Hop<'_>, classes: &HashMap<u16, &str>) -> Option<(Vec<u32>, usize)> {
         let class = match hop.class {
             HopClass::Declared(name) => name,
             HopClass::Tag(tag) => classes.get(&tag)?,

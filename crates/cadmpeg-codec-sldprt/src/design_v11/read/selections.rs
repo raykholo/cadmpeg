@@ -5,6 +5,7 @@ use std::collections::HashMap;
 
 use super::Read;
 use crate::carchive::PatternSeeds;
+use crate::classification::{classify, FeatureClass};
 use crate::container::{configuration_index, ContainerScan};
 use crate::loss::SldprtLossCode;
 use crate::records::{
@@ -14,8 +15,10 @@ use crate::records::{
 use crate::resolved_features::component_paths::{
     compact_edge_path_value, compact_edge_selection_set_value, component_path_terminal_feature,
 };
-use crate::resolved_features::hops::selection_hops_with;
+use crate::resolved_features::hops::{operand_hops, selection_hops_with};
+use crate::resolved_features::listed_operands::{listed_operands, ListedOperand};
 use crate::resolved_features::names::payload_classes;
+use crate::resolved_features::profiles::ExactProfiles;
 use crate::resolved_features::projections::{
     chamfer_record_edges, operand_selections, variable_fillet_radius_groups, RadiusStation,
 };
@@ -34,7 +37,20 @@ pub(in crate::design_v11) struct Hops {
     active: Option<usize>,
     by_vector: HashMap<String, Vec<Vec<u32>>>,
     by_offset: HashMap<(String, u64), Vec<Vec<u32>>>,
+    /// The operands that a wrap, a dome, or a thicken lists, by the lane and the record.
+    listed: HashMap<(String, String), Vec<StoredOperand>>,
     tag_classes: LaneTagClasses,
+}
+
+/// One operand that a wrap, a dome, or a thicken lists.
+pub(in crate::design_v11) enum StoredOperand {
+    /// A face, by its `FACE_ID_2001` list, where it is read.
+    Face(Option<Vec<u32>>),
+    /// A surface body, by the source id of the one feature that its reference names, where it
+    /// names one.
+    SurfaceBody(Option<u32>),
+    /// The body of a surface feature, by the source id of the feature.
+    SurfaceFeature(u32),
 }
 
 impl Hops {
@@ -61,23 +77,13 @@ impl Hops {
             {
                 continue;
             }
-            let slot = slot(lane);
-            let declared = scan
-                .filter(|_| slot.is_some())
-                .into_iter()
-                .flat_map(ContainerScan::sections)
-                .filter(|section| {
-                    section.name().is_some_and(|name| {
-                        is_configuration(name) && configuration_index(name) == slot
-                    })
-                })
-                .flat_map(|section| payload_classes(section.payload()))
-                .map(|(_, name)| name);
-            let faces = persistent
-                .faces
-                .iter()
-                .map(|identity| identity.values.as_slice());
-            let read = selection_hops_with(lane, declared, faces, &extra_markers);
+            let faces = face_lists(persistent);
+            let read = selection_hops_with(
+                lane,
+                configuration_classes(lane, scan).into_iter(),
+                faces,
+                &extra_markers,
+            );
             let (mut hops, contradicted) = (read.hops, read.contradicted);
             tag_classes.insert(
                 lane.id.clone(),
@@ -111,6 +117,7 @@ impl Hops {
             active,
             by_vector,
             by_offset,
+            listed: stored_operands(lanes, histories, exact_profiles, scan, persistent),
             tag_classes,
         }
     }
@@ -119,6 +126,113 @@ impl Hops {
     pub(in crate::design_v11) fn tag_classes(&self) -> &LaneTagClasses {
         &self.tag_classes
     }
+}
+
+/// The classes that the `Config-N` stream of `lane` declares, in stream order.
+fn configuration_classes<'s>(
+    lane: &FeatureInputLane,
+    scan: Option<&'s ContainerScan<'_>>,
+) -> Vec<&'s str> {
+    let slot = slot(lane);
+    scan.filter(|_| slot.is_some())
+        .into_iter()
+        .flat_map(ContainerScan::sections)
+        .filter(move |section| {
+            section
+                .name()
+                .is_some_and(|name| is_configuration(name) && configuration_index(name) == slot)
+        })
+        .flat_map(|section| payload_classes(section.payload()))
+        .map(|(_, name)| name)
+        .collect()
+}
+
+/// The `FACE_ID_2001` lists of the part.
+fn face_lists<'a>(persistent: Persistent<'a>) -> impl Iterator<Item = &'a [u32]> {
+    persistent
+        .faces
+        .iter()
+        .map(|identity| identity.values.as_slice())
+}
+
+/// The operands that each wrap, dome, and thicken of `histories` lists in each of `lanes`.
+fn stored_operands(
+    lanes: &[FeatureInputLane],
+    histories: &[records::FeatureHistory],
+    exact_profiles: &ExactProfiles,
+    scan: Option<&ContainerScan<'_>>,
+    persistent: Persistent<'_>,
+) -> HashMap<(String, String), Vec<StoredOperand>> {
+    let consumers = histories
+        .iter()
+        .flat_map(|history| &history.features)
+        .filter_map(|record| {
+            let class = classify(record)?;
+            matches!(
+                class,
+                FeatureClass::Wrap | FeatureClass::Dome | FeatureClass::Thicken
+            )
+            .then_some((record, class))
+        })
+        .collect::<Vec<_>>();
+    let mut stored = HashMap::new();
+    if consumers.is_empty() {
+        return stored;
+    }
+    let version = scan.and_then(crate::container::part_version);
+    for lane in lanes {
+        let names = crate::resolved_features::scalars::FeatureObjectNames::new(&lane.names);
+        let starts = crate::resolved_features::scalars::FeatureObjectStarts::new(histories, &names);
+        let known = exact_profiles.known_tags(&lane.id);
+        let listed = consumers
+            .iter()
+            .filter_map(|&(record, class)| {
+                let name = names.of(record)?;
+                let start = usize::try_from(name.offset).ok()?;
+                let end = starts.end(name.offset, lane.native_payload.len());
+                Some((record, listed_operands(lane, known, start..end, class)?))
+            })
+            .collect::<Vec<_>>();
+        let markers = listed
+            .iter()
+            .flat_map(|(_, operands)| operands)
+            .filter_map(|operand| match operand {
+                ListedOperand::Face(marker) | ListedOperand::SurfaceBody(marker) => Some(*marker),
+                ListedOperand::SurfaceFeature(_) => None,
+            })
+            .collect::<Vec<_>>();
+        let hops = if markers.is_empty() {
+            HashMap::new()
+        } else {
+            let declared = configuration_classes(lane, scan).into_iter();
+            operand_hops(lane, declared, face_lists(persistent), &markers, version)
+        };
+        let walked = |marker: u64| {
+            let reference = exact_profiles
+                .face_refs(&lane.id)
+                .iter()
+                .find(|reference| u64::try_from(reference.marker) == Ok(marker))?;
+            reference.hops.first()?.list()
+        };
+        for (record, operands) in listed {
+            let operands = operands
+                .into_iter()
+                .map(|operand| match operand {
+                    ListedOperand::Face(marker) => StoredOperand::Face(
+                        hops.get(&marker)
+                            .and_then(|hops| hops.face.clone())
+                            .or_else(|| walked(marker)),
+                    ),
+                    ListedOperand::SurfaceBody(marker) => {
+                        StoredOperand::SurfaceBody(hops.get(&marker).and_then(|hops| hops.producer))
+                    }
+                    ListedOperand::SurfaceFeature(source) => StoredOperand::SurfaceFeature(source),
+                })
+                .collect();
+            stored.insert((lane.id.clone(), record.id.clone()), operands);
+        }
+    }
+    stored
 }
 
 fn slot(lane: &FeatureInputLane) -> Option<usize> {
@@ -229,6 +343,42 @@ impl Read<'_> {
         let exact = self.objects.witnessed.exact_profiles;
         let lane = self.lane(|lane| exact.thread(&lane.id, &record.name).is_some())?;
         exact.thread(&lane.id, &record.name)
+    }
+
+    /// The operands that the wrap, the dome, or the thicken `record` lists.
+    pub(in crate::design_v11) fn operands(&self, record: &records::Feature) -> &[StoredOperand] {
+        let listed = |lane: &FeatureInputLane| {
+            let key = (lane.id.clone(), record.id.clone());
+            self.hops.listed.get(&key)
+        };
+        self.lane(|lane| listed(lane).is_some())
+            .and_then(listed)
+            .map_or(&[], Vec::as_slice)
+    }
+
+    /// The depth of the wrap `record` in millimetres: the one value that its lane states for the
+    /// dimension `D1` of its object.
+    pub(in crate::design_v11) fn wrap_depth(&self, record: &records::Feature) -> Option<f64> {
+        const NAME: &str = "D1";
+        let depths = |lane: &FeatureInputLane| {
+            lane.scalars
+                .iter()
+                .filter(|scalar| scalar.feature_ref.as_deref() == Some(record.id.as_str()))
+                .filter(|scalar| {
+                    lane.names
+                        .iter()
+                        .any(|name| name.id == scalar.name && name.value == NAME)
+                })
+                .filter_map(|scalar| Some(scalar.value?.get()))
+                .collect::<Vec<_>>()
+        };
+        let lane = self.lane(|lane| !depths(lane).is_empty())?;
+        let depths = depths(lane);
+        let first = *depths.first()?;
+        depths
+            .iter()
+            .all(|depth| *depth == first)
+            .then_some(first * 1000.0)
     }
 
     fn hops(&self, vector: &str) -> &[Vec<u32>] {

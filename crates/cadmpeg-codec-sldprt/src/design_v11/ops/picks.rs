@@ -7,7 +7,7 @@ use cadmpeg_core::text::NonBlankString;
 use cadmpeg_ir::design::construction::{
     Construction, ConstructionInput, ConstructionKind, InputReference, InputRole, Relation, Subject,
 };
-use cadmpeg_ir::design::ids::SketchId;
+use cadmpeg_ir::design::ids::{FeatureId, SketchId};
 use cadmpeg_ir::design::names::{NativeName, NativeNameValue, TopoName};
 use cadmpeg_ir::design::refs::ConfigurationRef;
 use cadmpeg_ir::design::selection::{
@@ -16,10 +16,12 @@ use cadmpeg_ir::design::selection::{
 };
 
 use super::super::names::native;
-use super::super::read::selections::Stored;
+use super::super::read::selections::{Stored, StoredOperand};
 use super::super::sketch::pick;
 use super::Reader;
 use crate::carchive::reader::{ComponentPath, ForeignEntity};
+use crate::classification::{classify, FeatureClass};
+use crate::records;
 
 impl Reader<'_> {
     /// The picks of `edges`: each by the names of the two faces beside it and
@@ -169,6 +171,89 @@ impl Reader<'_> {
             .unwrap_or_else(|| self.unread_picks(operand))
     }
 
+    /// The faces or the sheets that a wrap, a dome, or a thicken lists. The faces of the record's
+    /// one reference vector stand where each has a name, and where the list does not resolve;
+    /// without either, `operand` is unread.
+    pub(super) fn operand_faces<O: MemberOrder>(&mut self, operand: &'static str) -> Selection<O> {
+        let read = self.context.read;
+        let stored = read.faces(self.record);
+        let resolved = !stored.is_empty()
+            && stored
+                .iter()
+                .all(|face| matches!(face.hops, [list] if self.named_face(list).is_some()));
+        if !resolved {
+            let picks = read
+                .operands(self.record)
+                .iter()
+                .map(|listed| match listed {
+                    StoredOperand::Face(list) => {
+                        let list = list.as_deref()?;
+                        self.named_face(list)
+                            .or_else(|| stored.is_empty().then(|| self.unnamed_face(list)))
+                    }
+                    StoredOperand::SurfaceBody(source) => self.one_sheet((*source)?),
+                    StoredOperand::SurfaceFeature(source) => self.earlier_result(*source),
+                });
+            if let Some(picks) = named(picks) {
+                return self.selection(picks);
+            }
+        }
+        self.stored_faces(operand)
+    }
+
+    /// The pick of the face of `list`, which has no name, by the list.
+    fn unnamed_face(&self, list: &[u32]) -> Picked {
+        let within = list
+            .get(1)
+            .and_then(|&source| self.earlier(source))
+            .map(|(_, feature)| NativeOwner::Feature(feature.clone()));
+        let mut picked = pick(PickTarget::Native { within });
+        picked.native = Some(native(list));
+        picked
+    }
+
+    /// The one record whose source id is `source` and its feature, where it precedes this one.
+    fn earlier(&self, source: u32) -> Option<(&records::Feature, &FeatureId)> {
+        let context = self.context;
+        let record = context.read.record_of_source(source)?;
+        let feature = context.features.get(&record.id)?;
+        context
+            .precedes(feature, &self.feature.id)
+            .then_some((record, feature))
+    }
+
+    /// The whole result of the earlier feature whose source id is `source`.
+    fn earlier_result(&self, source: u32) -> Option<Picked> {
+        let (_, feature) = self.earlier(source)?;
+        Some(pick(PickTarget::FeatureResult(feature.clone())))
+    }
+
+    /// The result of the earlier feature whose source id is `source`, where that feature makes
+    /// one sheet body and no feature between it and this one can change the sheet.
+    fn one_sheet(&self, source: u32) -> Option<Picked> {
+        let context = self.context;
+        let (maker, feature) = self.earlier(source)?;
+        if !makes_one_sheet(maker) {
+            return None;
+        }
+        let place = |id: &FeatureId| context.order.get(id);
+        let (first, last) = (place(feature)?, place(&self.feature.id)?);
+        let between = context
+            .features
+            .iter()
+            .filter(|(_, id)| place(id).is_some_and(|place| (first + 1..*last).contains(place)));
+        for (record, _) in between {
+            let record = context.read.record_of_id(record)?;
+            let keeps = makes_one_sheet(record)
+                || classify(record)
+                    .is_some_and(|class| class == FeatureClass::Thicken || keeps_bodies(class));
+            if !keeps {
+                return None;
+            }
+        }
+        Some(pick(PickTarget::FeatureResult(feature.clone())))
+    }
+
     /// The one pick of `target`.
     pub(super) fn picked<O: MemberOrder>(target: PickTarget) -> Selection<O> {
         Selection {
@@ -275,6 +360,31 @@ impl Reader<'_> {
     }
 }
 
+/// Whether the feature of `record` makes one new sheet body: an imported surface, which holds one
+/// body, or a surface loft.
+fn makes_one_sheet(record: &records::Feature) -> bool {
+    matches!(
+        record.input_class.as_deref(),
+        Some("moRefSurface_c" | "moBlendRefSurface_c")
+    )
+}
+
+/// Whether a feature of `class` leaves each body as it is.
+fn keeps_bodies(class: FeatureClass) -> bool {
+    matches!(
+        class,
+        FeatureClass::Sketch
+            | FeatureClass::ReferencePlane
+            | FeatureClass::ReferenceAxis
+            | FeatureClass::ReferencePoint
+            | FeatureClass::CoordinateSystem
+            | FeatureClass::EquationCurve
+            | FeatureClass::ProjectedCurve
+            | FeatureClass::CompositeCurve
+            | FeatureClass::Helix
+    )
+}
+
 /// The pick whose native name is the text `name` in the result of `within`.
 pub(super) fn text(name: &str, within: Option<NativeOwner>) -> Option<Picked> {
     let mut picked = pick(PickTarget::Native { within });
@@ -361,7 +471,6 @@ fn bounded_edge(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use cadmpeg_ir::design::ids::FeatureId;
     use cadmpeg_ir::design::names::NameKind;
 
     fn name(list: &[u32]) -> Option<TopoName> {
