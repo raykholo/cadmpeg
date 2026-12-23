@@ -33,6 +33,7 @@ use crate::decode::operation::Operation;
 use crate::decode::source_carriers::SourceUnitCarriers;
 use crate::legacy::PrincipalUnitSystem;
 
+mod blend_edges;
 mod driven_values;
 pub(in crate::decode) mod names;
 mod operations;
@@ -88,6 +89,7 @@ pub(super) fn project(
             )),
         );
     }
+    blend_edges::apply(scan, ir, &timeline, &owners, &names, losses);
     losses.extend(flange_loss_notes(
         timeline.iter().map(|record| &record.operation),
     ));
