@@ -315,7 +315,8 @@ fn part_copy_result_body_reads_the_design_role_of_an_older_entry() {
     for (kind, resolved) in [(1, true), (2, false)] {
         let bytes = test_support::feature_document_streams(
             &[test_support::Feature::PartCopy {
-                plane: false,
+                plane: test_support::CopyPlane::Slot(0),
+                scale: 1.0,
                 valid_source: true,
                 linked: false,
                 suppressed: false,

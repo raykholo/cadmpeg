@@ -101,7 +101,6 @@ pub(crate) enum SolidEdgeLossCode {
     FeatureLimitPlanesAssumed,
     FeatureLimitOrderAssumed,
     FeatureLimitBodyAssumed,
-    FeaturePatternSeedAssumed,
     FeatureProfileCombinationAssumed,
     FeaturePlaneConstructionAssumed,
     FeaturePlaneUnread,
@@ -486,10 +485,6 @@ impl SolidEdgeLossCode {
             Self::FeatureLimitBodyAssumed => {
                 ("feature.limit-body-assumed", LossTaxonomy::DecodeDiagnostic)
             }
-            Self::FeaturePatternSeedAssumed => (
-                "feature.pattern-seed-assumed",
-                LossTaxonomy::DecodeDiagnostic,
-            ),
             Self::FeatureKeyPointPickAssumed => (
                 "feature.key-point-pick-assumed",
                 LossTaxonomy::DecodeDiagnostic,
