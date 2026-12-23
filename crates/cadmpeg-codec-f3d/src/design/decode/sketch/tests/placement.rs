@@ -448,6 +448,43 @@ fn feature_owned_sketch_placement_follows_member_run_head_reference() {
 }
 
 #[test]
+fn null_compact_sketch_head_supplies_identity_placement() {
+    let mut bytes = Vec::new();
+    crate::test_support::indexed_header(&mut bytes, *b"280", 100);
+    bytes.resize(40, 0);
+    let paired = bytes.len();
+    crate::test_support::indexed_header(&mut bytes, *b"281", 100);
+    bytes.extend_from_slice(&[0; 8]);
+    push_marked_reference(&mut bytes, 200);
+    let head = bytes.len();
+    crate::test_support::indexed_header(&mut bytes, *b"282", 200);
+    bytes.extend_from_slice(&[0; 10]);
+    bytes.extend_from_slice(&[1, 0, 0]);
+    crate::test_support::indexed_header(&mut bytes, *b"283", 201);
+    let entity = crate::records::identity::DesignEntityId::try_from("0_100".to_owned())
+        .expect("valid entity ID");
+    let parse = |bytes: &[u8]| {
+        let records = crate::design::test_support::indexed_record_offsets_for_test(bytes);
+        crate::design::decode::sketch::parse_member_run_head_placement(bytes, 0, &entity, &records)
+    };
+    let placement = parse(&bytes).expect("null compact head");
+    assert_eq!(placement.frame_length(), 24);
+    assert_eq!(placement.paired_byte_offset(), u64_from_index(paired));
+    assert_eq!(placement.byte_offset(), u64_from_index(head));
+    assert!(placement.member_run_head());
+    assert_eq!(placement.transform_offset(), None);
+    assert_eq!(
+        *placement.transform(),
+        crate::records::sketch_placement::SketchPlacementMatrix::IDENTITY.rows()
+    );
+    for at in [head + 21, head + 23] {
+        let mut invalid = bytes.clone();
+        invalid[at] ^= 1;
+        assert!(parse(&invalid).is_none());
+    }
+}
+
+#[test]
 fn legacy_sketch_pair_decodes_its_complete_member_run() {
     let mut bytes = Vec::new();
     bytes.extend_from_slice(&3u32.to_le_bytes());

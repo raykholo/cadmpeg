@@ -2038,7 +2038,8 @@ pub(crate) fn placement_origin_kind(
         <= EPS_ORIGIN_AT_FOOT_MM;
     let member = matches!(
         placement.frame.form(),
-        DesignSketchFrameForm::MemberCompact { .. }
+        DesignSketchFrameForm::MemberNullCompact { .. }
+            | DesignSketchFrameForm::MemberCompact { .. }
             | DesignSketchFrameForm::MemberTypedCompact { .. }
             | DesignSketchFrameForm::MemberNullExplicit { .. }
             | DesignSketchFrameForm::MemberExplicit { .. }
@@ -2086,6 +2087,7 @@ fn placement_origin_scale(placement: &DesignSketchPlacement) -> f64 {
         DesignSketchFrameForm::ScopeGenesisCompact
         | DesignSketchFrameForm::ScopeGenesisExplicit(_)
         | DesignSketchFrameForm::ScopeExplicit(_)
+        | DesignSketchFrameForm::MemberNullCompact { .. }
         | DesignSketchFrameForm::MemberCompact { .. }
         | DesignSketchFrameForm::MemberTypedCompact { .. }
         | DesignSketchFrameForm::MemberNullExplicit { .. }

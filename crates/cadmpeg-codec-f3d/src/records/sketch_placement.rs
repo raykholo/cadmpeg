@@ -245,6 +245,9 @@ pub(crate) enum DesignSketchFrameForm {
     ScopeLegacy325(SketchPlacementMatrix),
     ScopeExplicit(SketchPlacementMatrix),
     ScopeGenesisExplicit(SketchPlacementMatrix),
+    MemberNullCompact {
+        paired_byte_offset: u64,
+    },
     MemberCompact {
         paired_byte_offset: u64,
     },
@@ -290,6 +293,7 @@ impl DesignSketchFrame {
             DesignSketchFrameForm::ScopeLegacy325(_) => 325,
             DesignSketchFrameForm::ScopeExplicit(_) => 329,
             DesignSketchFrameForm::ScopeGenesisExplicit(_) => 341,
+            DesignSketchFrameForm::MemberNullCompact { .. } => 24,
             DesignSketchFrameForm::MemberCompact { .. } => 34,
             DesignSketchFrameForm::MemberTypedCompact { .. } => {
                 cadmpeg_core::decode::u64_from_index(typed_compact::LEN)
@@ -312,6 +316,7 @@ impl DesignSketchFrame {
         match &self.form {
             DesignSketchFrameForm::ScopeCompact
             | DesignSketchFrameForm::ScopeGenesisCompact
+            | DesignSketchFrameForm::MemberNullCompact { .. }
             | DesignSketchFrameForm::MemberCompact { .. }
             | DesignSketchFrameForm::MemberTypedCompact { .. } => &IDENTITY_MATRIX,
             DesignSketchFrameForm::ScopeLegacy305(matrix)
@@ -330,6 +335,7 @@ impl DesignSketchFrame {
         let relative = match self.form {
             DesignSketchFrameForm::ScopeCompact
             | DesignSketchFrameForm::ScopeGenesisCompact
+            | DesignSketchFrameForm::MemberNullCompact { .. }
             | DesignSketchFrameForm::MemberCompact { .. }
             | DesignSketchFrameForm::MemberTypedCompact { .. } => return None,
             DesignSketchFrameForm::ScopeLegacy305(_) | DesignSketchFrameForm::ScopeLegacy325(_) => {
@@ -352,7 +358,8 @@ impl DesignSketchFrame {
     }
     pub(super) fn paired_byte_offset(&self) -> u64 {
         match self.form {
-            DesignSketchFrameForm::MemberCompact { paired_byte_offset }
+            DesignSketchFrameForm::MemberNullCompact { paired_byte_offset }
+            | DesignSketchFrameForm::MemberCompact { paired_byte_offset }
             | DesignSketchFrameForm::MemberTypedCompact { paired_byte_offset }
             | DesignSketchFrameForm::MemberNullExplicit {
                 paired_byte_offset, ..
@@ -384,7 +391,8 @@ impl DesignSketchPlacement {
     pub(crate) fn member_run_head(&self) -> bool {
         matches!(
             self.frame.form,
-            DesignSketchFrameForm::MemberCompact { .. }
+            DesignSketchFrameForm::MemberNullCompact { .. }
+                | DesignSketchFrameForm::MemberCompact { .. }
                 | DesignSketchFrameForm::MemberTypedCompact { .. }
                 | DesignSketchFrameForm::MemberNullExplicit { .. }
                 | DesignSketchFrameForm::MemberExplicit { .. }
@@ -517,6 +525,9 @@ impl TryFrom<DesignSketchPlacementWire> for DesignSketchPlacement {
             (false, 325) => Form::ScopeLegacy325(wire.transform.try_into()?),
             (false, 329) => Form::ScopeExplicit(wire.transform.try_into()?),
             (false, 341) => Form::ScopeGenesisExplicit(wire.transform.try_into()?),
+            (true, 24) => Form::MemberNullCompact {
+                paired_byte_offset: wire.paired_byte_offset,
+            },
             (true, 34) => Form::MemberCompact {
                 paired_byte_offset: wire.paired_byte_offset,
             },

@@ -886,6 +886,13 @@ fn parse_member_run_head_placement(
                     paired_byte_offset: u64_from_index(paired_at),
                 }
             }
+            24 if bytes.get(head_at + 11..head_at + 21) == Some(&[0u8; 10][..])
+                && bytes.get(head_at + 21..head_at + 24) == Some(&[1, 0, 0][..]) =>
+            {
+                DesignSketchFrameForm::MemberNullCompact {
+                    paired_byte_offset: u64_from_index(paired_at),
+                }
+            }
             34 if bytes.get(head_at + 11..head_at + 21) == Some(&[0u8; 10][..])
                 && bytes.get(head_at + 21..head_at + 24) == Some(&[1, 0, 1][..])
                 && bytes.get(head_at + 28..head_at + 34) == Some(&[0u8; 6][..]) =>
