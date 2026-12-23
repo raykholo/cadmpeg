@@ -419,6 +419,7 @@ fn an_edge_treatment_whose_size_is_not_read_is_marked() {
             edges: generated(9),
             distance,
             distance_from_dimension: false,
+            pair: None,
         }))
         .partial
     };
