@@ -6529,11 +6529,11 @@ fn saved_arc_coordinate(
     end: usize,
     cache: &scalar::ScalarCache,
 ) -> (Option<f64>, usize) {
-    if let Some(&[0xdd, a, b, c, d, e, f]) = payload.get(offset..end).and_then(|rest| rest.get(..7))
-    {
-        let value = f64::from_be_bytes([0xc0, 0x0c, a, b, c, d, e, f]);
+    if let Some([0xdd, tail @ ..]) = payload.get(offset..end).and_then(|rest| rest.get(..7)) {
+        let mut raw = [0xc0, 0x0c, 0, 0, 0, 0, 0, 0];
+        raw[2..].copy_from_slice(tail);
         // endian-exception: reconstructed-scalar
-        return (Some(value), offset + 7);
+        return (Some(f64::from_be_bytes(raw)), offset + 7);
     }
     saved_section_scalar(payload, offset, end, cache)
 }
@@ -6712,7 +6712,10 @@ fn saved_positional_generated_entities(
             let arc_row = matches!(segment.kind, FeatureSegmentKind::Arc(_));
             let (value, next) = if arc_row && filled >= 10 {
                 saved_arc_parameter(payload, cursor, row_end, cache)
-            } else if arc_row && filled != 3 && payload.get(cursor) == Some(&0xdd) {
+            } else if arc_row
+                && matches!(filled, 4 | 5 | 7 | 8)
+                && payload.get(cursor) == Some(&0xdd)
+            {
                 saved_arc_coordinate(payload, cursor, row_end, cache)
             } else if arc_row && matches!(filled, 2 | 6 | 9) && payload.get(cursor) == Some(&0x18) {
                 // The third coordinate of a section point is zero.

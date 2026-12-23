@@ -858,6 +858,120 @@ fn saved_arc_replay_retains_a_structurally_terminated_scalar_prefix() {
 }
 
 #[test]
+fn saved_arc_replay_reads_each_slot_in_its_own_form() {
+    let dd = [0xdd, 0x48, 0xc6, 0x00, 0x1f, 0x0a, 0xbf];
+    let mut payload = vec![0xe3, 7, 0xe2];
+    // Center and radius.
+    payload.extend(dd);
+    payload.extend([0x0f, 0x18, 0x0f]);
+    // The two ends, each with a `18` third coordinate.
+    for _ in 0..2 {
+        payload.extend(dd);
+        payload.extend(dd);
+        payload.push(0x18);
+    }
+    // t0 and t1.
+    payload.extend([0x12, 0x13, 0xe3]);
+    let order = FeatureOrderTable {
+        declared_count: 1,
+        has_prototype: false,
+        entity_ref: None,
+        first_row: None,
+        rows: vec![FeatureOrderRow {
+            external_id: 42,
+            internal_id: 7,
+            bitmask: 0,
+            offset: 0,
+        }],
+        offset: 0,
+    };
+    let segments = FeatureSegmentTable {
+        declared_count: 1,
+        has_elided_prototype: false,
+        positional: false,
+        entity_ref: None,
+        rows: (vec![FeatureSegment {
+            kind: FeatureSegmentKind::Arc([1, 2]),
+            directions: [None; 3],
+            center_id: Some(3),
+            arc_orientation: Some(0),
+            vertical_horizontal: None,
+            radius_ref: None,
+            radius2_ref: None,
+            construction: false,
+            external_id: 42,
+            body: Vec::new(),
+            offset: 0,
+        }])
+        .into_iter()
+        .map(crate::feature::segment_rows::SegmentRow::Ordinary)
+        .collect(),
+        offset: 0,
+    };
+
+    let entities = saved_positional_generated_entities(
+        &payload,
+        0,
+        payload.len(),
+        &scalar::ScalarCache::default(),
+        Some(&order),
+        Some(&segments),
+    );
+
+    let [FeatureSavedEntity::Arc(arc)] = entities.as_slice() else {
+        panic!("expected saved arc");
+    };
+    // `dd` is negative only in an end coordinate.
+    let positive = f64::from_be_bytes([0x40, 0x0c, 0x48, 0xc6, 0x00, 0x1f, 0x0a, 0xbf]);
+    let end = [Some(-positive), Some(-positive), Some(0.0)];
+    assert_eq!(arc.center, [Some(positive), Some(0.0), Some(0.0)]);
+    assert_eq!(arc.endpoints, [end, end]);
+    assert_eq!(
+        arc.parameters,
+        [
+            Some(std::f64::consts::FRAC_PI_2),
+            Some(std::f64::consts::TAU)
+        ]
+    );
+}
+
+#[test]
+fn a_named_saved_arc_reads_its_end_coordinates_and_parameters() {
+    let payload = b"\xe0\x00entity(arc)\0\xe0\x01id\0\x09\
+            \xe0\x02end1\0\xf8\x03\xdd\x48\xc6\x00\x1f\x0a\xbf\x0f\x0f\
+            \xe0\x02end2\0\xf8\x03\x0f\xdd\x48\xc6\x00\x1f\x0a\xbf\x0f\
+            \xe0\x02t0\0\x12\xe0\x02t1\0\x13";
+
+    let entities = saved_circular_entities(
+        payload,
+        0,
+        payload.len(),
+        &scalar::ScalarCache::default(),
+        None,
+        None,
+    );
+
+    let [FeatureSavedEntity::Arc(arc)] = entities.as_slice() else {
+        panic!("one saved arc");
+    };
+    let negative = f64::from_be_bytes([0xc0, 0x0c, 0x48, 0xc6, 0x00, 0x1f, 0x0a, 0xbf]);
+    assert_eq!(
+        arc.endpoints,
+        [
+            [Some(negative), Some(0.0), Some(0.0)],
+            [Some(0.0), Some(negative), Some(0.0)],
+        ]
+    );
+    assert_eq!(
+        arc.parameters,
+        [
+            Some(std::f64::consts::FRAC_PI_2),
+            Some(std::f64::consts::TAU)
+        ]
+    );
+}
+
+#[test]
 fn saved_generated_line_requires_its_orientation_invariant() {
     // `2a f0 00` is the lattice image of 1.0.
     let payload = [
