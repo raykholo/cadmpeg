@@ -100,6 +100,7 @@ fn element(value: f64) -> ModelDimension {
     ModelDimension {
         offset: 0,
         dim_type: 62,
+        attribute: None,
         feature_id: Some(40),
         value: Some(value),
     }

@@ -864,9 +864,9 @@ mod tests {
             })
             .collect::<Vec<_>>();
         definition.segments = Some(crate::feature::definitions::FeatureSegmentTable {
+            positional: false,
             declared_count: 6,
             has_elided_prototype: false,
-            positional: false,
             entity_ref: None,
             rows: segments
                 .into_iter()

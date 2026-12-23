@@ -28,7 +28,7 @@ use cadmpeg_ir::units::{FinitePoint3, UnitVector3};
 use crate::container::ContainerScan;
 use crate::datum::DatumPlaneRecord;
 use crate::decode::feature_record::FeatureRecord;
-use crate::decode::operation::{Operation, Sweep};
+use crate::decode::operation::{Operation, Sweep, SweepPath};
 use crate::decode::sketch_ids::model_sketch_id;
 use crate::decode::surfaces::prototypes::{
     first_instance_nonvisible_plane_frames, frame_places_plane, PrototypeLocalFrame,
@@ -179,7 +179,8 @@ fn apply_paths(
 ) -> Result<(), CodecError> {
     for record in timeline {
         let Operation::Sweep(Sweep {
-            path: Some(path), ..
+            path: Some(SweepPath { sketch: path, .. }),
+            ..
         }) = &record.operation
         else {
             continue;
@@ -205,10 +206,9 @@ fn apply_paths(
         let Some(frame) = path_frame(definition, &scan.planes.datums, &rows, length_scale) else {
             continue;
         };
-        for sketch in &mut ir.design.sketches {
-            if sketch.id == *path {
-                resolve(sketch, frame);
-            }
+        let mut sketches = ir.design.sketches.iter_mut();
+        if let Some(sketch) = sketches.find(|sketch| sketch.id == *path) {
+            resolve(sketch, frame);
         }
     }
     Ok(())

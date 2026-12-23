@@ -5322,15 +5322,6 @@ axes are those of the placed section, with the loss
 not compared: a later section can store a set flip where the placed section
 stores `f6`.
 
-The profile of a trajectory sweep is the one section definition that the
-feature owns, when that section has a solved profile. Its sketch plane, in-plane
-axes and origin are the compact section-location frame of a definition with a
-`07 S2D<N> 00` header. A mirrored or patterned copy of a feature keeps the frame
-of its source, so the frame is stated only where the finished body confirms it:
-the feature's one generated-entity table names the section cap face with its one
-class-`204` entry, that face is a solved plane that the feature owns, and it
-lies in the plane of the frame. Without that face the sketch plane is unread.
-
 A linear section sweep that joins a body can have no start cap in `VisibGeom`.
 The generated-entity table of the feature still names the cap: its
 class-`204` entry is the identifier of a `NovisGeom` plane row of the same

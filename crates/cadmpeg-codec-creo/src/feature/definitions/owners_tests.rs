@@ -1388,9 +1388,11 @@ fn path_sketch(owner: u32, name: &str) -> FeatureDefinition {
     definition.segments = Some(FeatureSegmentTable {
         declared_count: 1,
         has_elided_prototype: false,
+        positional: false,
         entity_ref: None,
         rows: [SegmentRow::Ordinary(FeatureSegment {
             kind: FeatureSegmentKind::Line([1, 2]),
+            construction: false,
             directions: [None; 3],
             center_id: None,
             arc_orientation: None,

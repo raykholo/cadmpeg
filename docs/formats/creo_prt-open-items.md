@@ -1431,14 +1431,6 @@ incomplete (`feature.recognized-incomplete`).
 quilt, thickness, draft angle, neutral plane, or radius) and comparing the
 feature definition fields.
 
-### SP-49. Saved-section rows past the order table
-
-**Question.** Which stored field joins a `p_saved_result` row to its `segtab` row when `order_table` does not list the saved identifier?
-
-**Known.** `order_table` joins `segtab` external identifiers to saved-section identifiers. It can list only the profile rows, while `p_saved_result` also holds rows for centerlines and points of the same section. Those rows open as `<id> [f7 <class>] [[c0 80 | c1 00] <type>] e2`. The identifiers continue the sequence of the listed ones.
-
-**Need.** Save a revolved section with two centerlines and two sketch points, then save it again after the centerlines and points are drawn in another order. Compare the `segtab` row order, `order_table`, and the saved row identifiers.
-
 ### SP-4066. Pattern layout and mirror plane of a copy
 
 **Question.** Which records state the direction, spacing and count of a pattern, the mirror plane of a copy when that plane is not a datum plane, and the plane of a copied datum?
@@ -1446,6 +1438,14 @@ feature definition fields.
 **Known.** `creo_prt.md` §6 reads the header and the copies of a mirror or pattern group, and the source and datum plane of a mirrored copy whose definition names them. No pattern direction, spacing or count is read, so each pattern copy stays an independent feature. A copy whose definition names no datum plane for the mirror also stays independent. The stored plane row of a copied datum keeps the chunk of its source, and the reader states no plane for that datum.
 
 **Need.** One plate with one hole, patterned three times at a known spacing along one edge, saved; then saved again at a second spacing. One plate with one boss mirrored about a planar model face, saved.
+
+### SP-49. Saved-section rows past the order table
+
+**Question.** Which stored field joins a `p_saved_result` row to its `segtab` row when `order_table` does not list the saved identifier?
+
+**Known.** `order_table` joins `segtab` external identifiers to saved-section identifiers. It can list only the profile rows, while `p_saved_result` also holds rows for centerlines and points of the same section. Those rows open as `<id> [f7 <class>] [[c0 80 | c1 00] <type>] e2`. The identifiers continue the sequence of the listed ones.
+
+**Need.** Save a revolved section with two centerlines and two sketch points, then save it again after the centerlines and points are drawn in another order. Compare the `segtab` row order, `order_table`, and the saved row identifiers.
 
 ## 4. Topology and appearance
 
@@ -2376,22 +2376,6 @@ A positional instance can also lack its own `S2D<digits> 00` name. The `e3` byte
 **Known.** The decoder reads a `Hole` feature with its stored name, and its diameter, depth, head, bottom, and axis stay unread. The body holds no surface, edge, or datum cylinder that the feature owns. A hole feature of the same model that owns geometry reads fully.
 
 **Need.** A model with one hole, saved once as made, once with the hole feature suppressed, and once with the hole feature failed by deleting its placement reference, so that the changed bytes show which state the row stores.
-
-### DE-57. Constant and variable section of a trajectory sweep
-
-**Question.** Which stored field states that the section of a form-`4` sweep stays constant along its path, or changes?
-
-**Known.** `creo_prt.md` §6 reads feature form `4` with the recipe name `featvarswp` as a trajectory sweep and assumes a constant section. Neither the form nor the recipe name states which of the two it is. A variable section can follow additional trajectories or a `trajpar` section relation; their stored form in a sweep is not established, so their absence from the decoded records does not prove a constant section. The decoder reports `creo/feature.sweep-section-constant-assumed`.
-
-**Need.** Two saves of one part along the same path with the same start section: one constant-section sweep and one variable-section sweep whose only change is one section dimension driven by a `trajpar` relation. Compare the feature rows, the choice fields, the owned section definitions and their relation tables, and the name records. A third save that varies the section with a second trajectory and no relation shows whether the two methods share a field.
-
-### DE-4067. World-coordinate signs in the other positional surface-row productions
-
-**Question.** Which signs do eight-byte `2d` and `46` scalars take outside the model plane and cylinder productions that `creo_prt.md` §2.3 covers, and which extents do the type-24 round envelopes state?
-
-**Known.** `creo_prt.md` §2.3 reads `2d` as positive and `46` as negative in the chart bounds, outline corners and local-system origin of positional plane and cylinder rows. The decoder's token walk and its direct cylinder-frame readers over a model row do so. The marker-led plane-corner production decodes its coordinates by its own rules. Cone, torus, sphere, spline and fillet rows have no envelope that was checked against their surface, and neither have `ActDatums` or cross-section rows. The decoder places no cylinder from a cross-section row, and its token values there follow the model reading without a check.
-
-**Need.** One part with a rounded edge, a cone and a torus whose outlines span both sides of the origin in each axis, saved at two positions that differ by a translation along all three axes, so that each stored coordinate changes by a known signed amount. The rounded edge should have a length that differs from its radius and from its diameter.
 
 ### DE-58. Hole depth choices other than through all
 

@@ -592,6 +592,7 @@ mod partial_turn_carrier_tests {
             .push(crate::feature::dimensions::ModelDimension {
                 offset: 0,
                 dim_type: 21,
+                attribute: None,
                 feature_id: Some(7),
                 value: Some(270.0),
             });
