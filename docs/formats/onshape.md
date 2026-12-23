@@ -58,6 +58,12 @@ has another character, and the reason names `assembly.record-unsupported`. It
 gives up a Part Studio element that does not decode, and the reason names
 `assembly.reference-unresolved`; when the decode stops at a resource bound,
 the element charges `assembly.reference-unresolved` without a give-up.
+An empty external `versionId` is absent. Such an entry selects its stated
+microversion. An unresolved occurrence reports whether its Part Studio was
+captured and whether its requested part id is among the final bodies. A linked
+reference also names the identity fields that differ. A part table entry alone
+does not supply a final body.
+
 Each `external` entry stores `documentId`, `elementId`, optional
 `microversionId` and `versionId` for a reference into another document. One
 entry selects each distinct (document, element, version or microversion,
@@ -170,6 +176,20 @@ absent and a body feature at or after that index exists, the reader reads the
 input state as the final snapshot topology and charges
 `snapshot.input-state-assumed` once for that feature.
 
+### Legacy symmetric extrusion bound
+
+`endBound = SYMMETRIC` uses the same symmetric span as `BLIND` with
+`symmetric = true`. `depth` is the total distance between the two caps,
+half on each side of the sketch plane. Without confirming topology immediately
+after the feature, this reading charges `history.symmetric-depth-assumed`
+once per feature (ONSHAPE-044). For `operationType` NEW, exactly two stored planes parallel
+to the sketch plane are the caps: a separation equal to `depth` removes the
+assumption loss and another separation causes a named refusal. Other
+operations keep the loss, because the planes can belong to the input body. A
+surface extrude has no caps and keeps the loss for each operation. Active
+`hasSecondDirection` and `hasOffset` cause named refusals. Direction flags
+are read and accounted for; they have no effect on the symmetric span.
+
 ## 3. Features and consistency
 
 The feature response has a `features` array in timeline order and can have
@@ -218,9 +238,15 @@ traversal sense. The sense is positive when, from the stored start point, the
 parameter angle reaches the midpoint before the end point, and negative
 otherwise. The tangent therefore follows the stored edge traversal for either
 sign of `normal`. A closed ellipse edge, whose start and end points coincide,
-states no traversal and stays unsampled. An edge whose
+uses its stored `geometry.startVector` to select traversal when that vector
+is tangent to the ellipse at the start point. Without that vector it stays
+unsampled. A contradictory vector also leaves it unsampled. An edge whose
 geometry the decoder cannot sample charges `topology.edge-geometry-unsampled`,
-and the decoder omits that sample. The note names the missing field, or for a
+and the decoder omits that sample. An `ICURVE` edge can instead take its
+tangent from the cross product of the normals of its two adjacent faces.
+Both faces must state plane or cylinder carriers. The stored start tangent
+must agree with that intersection and selects its traversal sense.
+The note names the missing field, or for a
 curve type without a tangent rule lists the stored curve fields. When a
 Part Studio has more than one final body and at least one active `NEW` creator
 of type `extrude`, `revolve` or `sweep`, incomplete body bindings charge
@@ -232,9 +258,75 @@ the final rollback state and has no final body binding.
 
 Final STEP topology describes final geometry. Historical selections use
 the rollback response for their consuming feature. A deterministic ID must
-resolve uniquely in that response. Tangent chains follow the response's
+resolve uniquely in that response. For an absent edge ID, the unresolved
+operation note distinguishes an ID in the feature result, a later captured
+state, earlier captured states only, a stored sketch entity, or no captured
+state. Result and later states take precedence over earlier states. A sketch
+entity match requires the exact stored entity ID. These cases do not prove
+an input edge identity; the native selection remains stored. Synthetic unit
+tests in `reader/topology/tests.rs` cover the five classifications.
+
+An absent face ID gets the same classification against the face lists of the
+captured states, without the stored sketch entity case. When the query of the
+pick is one `DUMMY` face query of a `planeOp` operation, the note also names that
+construction plane, which has no body face. These notes do not resolve the pick.
+An extrude bound or start that names a resolved datum plane does not use the
+face ID, in the plain-text or the compressed query form.
+A plain `sketchEntityQuery(makeId(...), EntityType.EDGE, ...)` names the
+sketch feature and entity directly. The decoder resolves that line in the
+solved sketch, even when its deterministic ID is absent from body topology.
+The revolve axis keeps its sketch-entity input. A single `DUMMY` face query
+that names a resolved datum plane can supply an extrude bound or start
+reference. The design states that bound or start as a plane coincident with the
+whole `Datum`. An end bound with an offset keeps a native reference to the plane
+feature, because the bundle does not state the sign of the offset relative to the
+plane normal. Other operands pick the plane as a whole `Datum`. Neither route
+selects an arbitrary edge or face from a neighbouring state.
+A sole plain `qCreatedBy(makeId(X), EntityType.FACE)` sketch-plane
+query uses the frame of an earlier, unsuppressed, resolved construction
+plane or a default plane. For body faces it requires exactly one face
+whose stored input-state provenance names X. A plain
+`qCreatedBy(makeId(X), EntityType.BODY)` Boolean scope requires exactly
+one input body with that provenance. Unknown, later, suppressed, and
+ambiguous producers remain refused.
+An edge query can store no deterministic id and name its edge by origin. The
+`SWEPT_EDGE` form has `entityType` `EDGE`, `historyType` `CREATION`, one
+`operationId` `<extrude>.opExtrude`, and one `disambiguationData` record with
+`disambiguationType` `ORIGINAL_DEPENDENCY`. Its `originals` are two
+`SKETCH_ENTITY` edge queries of one sketch, `<sketch>.wireOp`. The two curves
+share an end. The extrude sweeps that end to one straight edge, normal to the
+sketch. The reader compares the line through the shared end with the line edges
+of the rollback state before the consuming feature. Exactly one edge must lie on
+it, and the stored states must prove that the named extrude made that edge. The
+selection then takes the id of the edge and charges
+`history.swept-edge-assumed`. A suppressed feature reads in the same way. No
+edge, several edges, curves without a shared end, curves other than lines and
+arcs, a field outside this form, and a missing rollback state refuse. The loss
+names the parameter and the reason. Other forms without a deterministic id,
+`CAP_EDGE` among them, refuse by their name (ONSHAPE-048).
+Tangent chains follow the response's
 vertex connectivity and edge tangents. A next-face termination requires a
 common first intersection across the complete selected profile.
+
+An `UP_TO_SURFACE` extrude ends on the face that `endBoundEntityFace` selects.
+The design states that face as the `ToGeometry` end of a `Between` span, by its
+reference in the rollback state before the extrude, whatever its surface is.
+The reference names the producing feature, so the target program finds the face
+again after an upstream edit. The decoder computes no end distance. A plane or
+a cylinder also gives the witness below. A face with another surface has no
+carrier: the reference stays and `history.not-supported` is charged. A face id
+that the rollback state does not hold keeps its stored reference without a
+witness and charges the same code. With `hasOffset`, `offsetDistance` is a
+translated offset of the end, and `offsetOppositeDirection` gives its sign.
+
+The parameters do not state whether the face extends beyond its boundary. The
+decoder reads it as extended (`extend` is true) and charges
+`extrude.face-extension-assumed`. They also do not state which intersection
+ends the extrude where the surface has more than one along the travel. The
+decoder reads the first and charges `extrude.first-intersection-assumed` for
+each terminating face that is not a stored plane. CADIR states `far` for body
+targets only, so the design carries no field for that choice. Both readings are
+open in ONSHAPE-4065F.
 
 A face selection that names a face of the consuming feature's rollback
 response carries the face surface as a witness. The surface `origin` in
@@ -264,9 +356,9 @@ not exhausted. A failed `sweep` mapping charges `sweep.not-supported` when its
 suppression and record are valid, the region recovery budget is not exhausted,
 and the refusal is not a path budget refusal. A `cPlane` whose `cplaneType` is
 outside `OFFSET`, `PLANE_POINT`, `LINE_POINT`, `CURVE_POINT`, `THREE_POINT`
-and `MID_PLANE`, whose `flipNormal` or `flipAlignment` is `true`
-(ONSHAPE-008), or whose form the decoder refuses, charges
-`plane.not-supported`. A `true` `oppositeDirection` negates the offset
+and `MID_PLANE`, whose `flipAlignment` is `true`, or whose `flipNormal` is
+`true` outside the proven face form of section 4 (ONSHAPE-008), or whose form
+the decoder refuses, charges `plane.not-supported`. A `true` `oppositeDirection` negates the offset
 distance. A valid `shell` record in a form that section 4 excludes
 charges `shell.not-supported`. When the region recovery budget is exhausted, a
 failed thin extrusion or sweep mapping charges `history.not-supported`. Other
@@ -375,14 +467,25 @@ section "Solid feature parameter forms" charges the code of that feature
 instead. A legacy refusal that covers the design refusal suppresses the design
 refusal code.
 
-For a projected noncustom feature or a noncustom variable assignment, each
-stored parameter that is not fully accounted for charges
-`history.parameter-not-projected`. A design parameter whose expression has no
+For a projected noncustom feature or a noncustom variable assignment, one
+`history.parameter-not-projected` loss names every stored parameter that the
+design does not state in full. A parameter with no design field and a stored
+value stays in the feature: in `native_options` for a sheet-metal operation, a
+face edit and a variable assignment, and in `source_settings` for every other
+typed operation and for a sketch. A design parameter whose expression has no
 neutral translation keeps the Onshape source text and charges
 `parameter.expression-text`. A `chamfer` with two setbacks, or with a setback
 and an angle, puts the first setback on the face whose loop runs along the
 edge direction; a `true` `oppositeDirection` exchanges the faces. This chamfer
 charges `history.chamfer-side-assumed` (ONSHAPE-013).
+
+Any feature can store `asVersion`, an enumeration
+`FeatureScriptVersionNumber`. It names the FeatureScript version that computes
+the feature. It is not a dimension, a selection or an option of the
+construction, so it charges no loss. The decoder keeps it in the
+`source_settings` of the operation or the sketch as `onshape:asVersion`. An
+operation that states all its stored parameters in `native_options` keeps it
+there.
 
 ## 4. Sketches, quantities and selections
 
@@ -405,8 +508,13 @@ the baseline start to an anchor point, and the baseline vector to rotation
 from the sketch x axis. It reads `ascent` in metres as cap height and charges
 `sketch.text-assumed` for the height, direction and font readings
 (ONSHAPE-043). `entityId` supplies the entity identity; `isConstruction`
-supplies its construction state. Nonempty `parameters` and `controlBoxIds`
-charge `history.parameter-not-projected`. Missing or blank `text` keeps a
+supplies its construction state. The `parameters` rows `mirrorHorizontal` and
+`mirrorVertical` are Boolean; false leaves the text unmirrored and charges no
+loss. A row that a direct field contradicts, a true mirror flag, and any other
+row stay in the `native_options` of the sketch entity. A nonempty
+`controlBoxIds` array stays in its `source_settings`. The
+`history.parameter-not-projected` loss of the sketch names these fields under
+the entity identity. Missing or blank `text` keeps a
 native entity with `sketch.geometry-not-supported`; other sketch entities
 remain decoded.
 
@@ -441,10 +549,14 @@ text holds `var` bindings and a last statement `query = <expression>;`, in
 braces or not. An expression is `sketchEntityQuery(id + "<operation>",
 EntityType.<type>, "<entity>")`, `makeQuery(id + "<operation>", "<query type>",
 EntityType.<type>, {<fields>})`, `topologyDisambiguation([[<query>, <side>],
-...])`, `dummyQuery(id + "<operation>", EntityType.<type>)`, a bound name, a string, a number or an array or map of these. The
+...])`, `dummyQuery(id + "<operation>", EntityType.<type>)` with an optional
+number as third argument, `makeId("<operation>")`, a bound name, a string, a
+number, `true`, `false`, or an array or map of these. `makeId("<operation>")`
+states the same operation id as `id + "<operation>"` and can stand in its
+place. The
 reader gives the plain form the same reading as the compressed form of that
 object, and a whole number such as `1.0` reads as the integer `1`. An unbound
-name, a call outside these four, a repeated field, a field that repeats one
+name, a call outside these calls, a repeated field, a field that repeats one
 that the call sets, or text after the last statement leaves the query unread.
 A plain query that the reader cannot state remains a selection by its
 deterministic ids. A feature parameter can hold several region queries of one
@@ -474,9 +586,62 @@ A `MIDPOINT` constraint with `localMidpoint` binds that point to the midpoint
 of `localEntity1` and `localEntity2`. With two operands, `localEntity1` and
 `localEntity2` identify a point and a line. A `HORIZONTAL` or `VERTICAL`
 constraint states one line, two points, or one point and a sketch-origin
-operand in `externalSecond`. An external origin operand of a
-`COINCIDENT` constraint can occupy either operand position.
+operand in `externalSecond`. An external operand of a
+`COINCIDENT` constraint can occupy either operand position. A `MIRROR`
+constraint states `localFirst` and `localSecond` symmetric about the sketch
+line `localMirror`, or about the line that `externalMirror` names outside the
+sketch; both operands are points or both are curves of one kind.
 `MAJOR_DIAMETER` and `MINOR_DIAMETER` store an ellipse diameter in `length`.
+
+A constraint operand names a point by its stored `startPointId`, `endPointId`
+or `centerId`. A line or arc that stores no `startPointId` or `endPointId`, and
+a circle, arc or ellipse that stores no `centerId`, names that point by its
+`entityId` followed by `.start`, `.end` or `.center`. The start and end of a
+clockwise arc follow the rule of the stored ids. A stored id with the same
+spelling takes precedence.
+
+A `CENTERLINE_DIMENSION` constraint stores its quantity in `length`. With one
+point operand and one line operand it is twice the distance from the point to
+the line, and projects as a doubled distance. Two line operands, or a
+`direction` other than `MINIMUM`, leave a native relation.
+
+An `external...` parameter names one operand outside the sketch by a query. The
+decoder reads these operands:
+
+| Operand | Query | Trace in the sketch |
+|---|---|---|
+| Model origin | `deterministicIds` `IB`, `qOrigin(EntityType.VERTEX)`, or the `Origin` feature | The projected point |
+| Default plane | `deterministicIds` `JDC` (`Top`), `JCC` (`Front`) or `JEC` (`Right`), the plane's creation query, or its `planeOp` `dummyQuery` | The line in which the plane cuts the sketch |
+| Vertex | Its id in the body details of the state before the sketch | The projected `point` |
+| Edge on a line or circle | Its id in the same body details | The projected line; a line normal to the sketch gives a point; a circle must be parallel to the sketch |
+
+A query with an empty `queryString` and one deterministic id selects by that id.
+The projection is along the sketch normal. The solved sketch must meet the trace
+to 1e-6 mm, or 1e-6 rad for an angle; otherwise the constraint stays native. A
+default plane parallel to the sketch, an edge on another curve, an absent id and
+more than one query also leave a native constraint. Each case charges
+`sketch.constraint-not-supported` with the name of the operand.
+
+The design states the model origin as the sketch's own origin where both are one
+point, and else as a pick of the principal origin. It states a default plane as a
+pick of the principal plane, and an edge or vertex as a native pick by its id with
+its stored geometry as the witness. An edge pick also names the producing feature
+where the stored states prove one. A sketch line that a `COINCIDENT` constraint
+puts on an outside line is `Collinear` with it.
+
+A `DISTANCE`, `CENTERLINE_DIMENSION` or `ANGLE` constraint can have one external
+operand, and the solved sketch must measure the stated value. A distance is
+between points, between a point and a line, or between parallel lines. A
+`HORIZONTAL` or `VERTICAL` distance needs two points. A `LENGTH`, `RADIUS` or
+`DIAMETER` constraint with an external operand stays native.
+
+A `PROJECTED` constraint holds a sketch entity on the projection of an edge or
+vertex. `projectionType` `USE` names the edge or vertex in `externalSecond`.
+`USE_END` names the vertex of a curve end in `externalVertex` and the projected
+edge in `externalVertexEdge`; a `USE` row of the same sketch must project that
+edge. A projected point is `Coincident` with the vertex, a line is `Collinear`
+with the edge, and a circle or arc is `Concentric` with the edge and `Equal` to
+it. Another `projectionType` leaves a native constraint (ONSHAPE-047).
 
 A `BTMIndividualSketchRegionQuery-140` whose `queryString` is
 `query = qSketchRegion(id + "<featureId>", <filterInnerLoops>);` selects
@@ -512,6 +677,31 @@ from its `sketchMatrix` row, which is coplanar with that datum plane.
 When that row is absent or does not give a frame on the datum plane, the decoder
 takes the in-plane frame of the datum plane and charges `sketch.plane-assumed`.
 A sketch feature that the decoder does not map does not keep this charge.
+`features.json` states the sketch geometry of the last edit of the sketch.
+A later change of a variable or of an earlier feature solves the sketch again
+and changes only `sketches.json`, so the two can state other positions, radii
+and angles. The decoder reads the geometry of the solved sketch. Entity ids,
+roles, constraints and construction state come from `features.json`.
+Each sketch row lists its solved `entities` by `sketchEntityId`, in metres and
+radians. An `skPoint` states `position2d`; an `skLineSegment` states
+`position2d`, `direction2d`, `startParameter` and `endParameter`; an `skCircle`
+states `center2d` and `radius`; an `skText` states `lowerLeftCornerPosition2d`,
+`baselineDirection2d` and `height`. An `skArc` states `center2d`, `radius` and
+`clockWise`; its parameters count from an axis that the row does not state, so
+the decoder takes its angles from the solved points that `startPointId` and
+`endPointId` name. An `skEllipticalArc` states no radii, and an
+`skSplineSegment` states no control points. The decoder keeps the listed radii
+or control points when the solved end points agree with them. A solved
+`skEllipticalArc` can reach its end points only when its parameters count
+counterclockwise from the major axis, although `features.json` states
+`clockwise`; the decoder then reads the arc counterclockwise. A line segment or
+circular arc without a solved row keeps the geometry of `features.json` without
+a loss when the solved points of its ends, and of the centre of an arc, lie
+where that geometry puts them. A solved entity that is otherwise missing, has
+another form, or does not agree keeps the geometry of `features.json` and
+charges `sketch.solution-unread`. A suppressed sketch without a solved row
+charges no loss.
+
 The top-level `sketches` array in `sketches.json` contains sketch rows.
 Each row identifies its sketch through `featureId`.
 Its `sketchMatrix` stores a row-major homogeneous 4 by 4 transform.
@@ -553,6 +743,18 @@ charges `plane.in-plane-axis-assumed` (ONSHAPE-009). When the signed offset
 along the stored normal differs, or no sketch on the plane stores an
 attachment, the feature stays Native with `plane.not-supported`.
 
+A `flipNormal` of `true` is read for one form: an `OFFSET` plane on a planar
+face with a zero offset and a stored sketch attachment on the plane. The
+attachment states the frame of the plane. Its normal must be opposite to the
+outward face normal, which is the surface normal for face `orientation` `true`
+and the reversed surface normal for `false` (ONSHAPE-040). The datum keeps the
+outward face normal on its support and states the offset input `reversed`. The
+in-plane axis is the stored sketch x axis, and the decoder charges
+`plane.in-plane-axis-assumed` with both assumptions. A non-zero offset, a
+default or created datum support, or an attachment normal that is not opposite
+to the outward face normal keeps the feature Native with
+`plane.not-supported`.
+
 Construction-plane parameter `cplaneType` also takes `PLANE_POINT`,
 `LINE_ANGLE`, `LINE_POINT`, `THREE_POINT`, `MID_PLANE`, `CURVE_POINT`,
 and `TANGENT_PLANE`. The common `entities` query list stores the
@@ -572,7 +774,43 @@ with the analytic tangent within a cosine deficit of `1e-6` and the origin lies
 in the plane within `1e-3` mm. The in-plane axis is the stored sketch x axis.
 The stored attachment does not prove that axis is the datum plane's own
 in-plane axis, so the decoder charges `onshape/plane.in-plane-axis-assumed`.
-Otherwise the datum has no resolved plane value. `angle` is an angle quantity; its default is zero degrees.
+Otherwise the datum has no resolved plane value.
+
+The other forms of these five types take the plane from the stored data. A
+reference is a default plane, an earlier construction plane, the model origin, a
+point, curve end or curve of an earlier sketch, or a face, edge or vertex of the
+rollback state before the feature. A face gives its outward normal (ONSHAPE-040).
+A vertex without a stored `point` takes the end point of an edge that lists it.
+The references determine the plane as follows:
+
+| `cplaneType` | Plane |
+|---|---|
+| `PLANE_POINT` | Through the point, normal along the normal of the plane |
+| `LINE_POINT` | Through the point, normal along the line |
+| `CURVE_POINT` | Through the point, normal along the line or the stored curve tangent at the end that the point lies on |
+| `THREE_POINT` | Through the points `a`, `b`, `c`, normal along `(b - a) x (c - a)` |
+| `MID_PLANE`, parallel planes | Halfway between the planes, normal along the first normal |
+| `MID_PLANE`, inclined planes | One of the two planes through the intersection line that bisect the angle between the planes |
+
+When a sketch on the plane stores an attachment frame that is coplanar with this
+plane, the plane value is that frame. The frame decides the normal sense and the
+bisector of two inclined planes. The decoder charges
+`plane.in-plane-axis-assumed`, because the in-plane origin and axis belong to the
+sketch (ONSHAPE-009). The stored frame alone states the plane when the stored
+data does not give the geometry of a reference. Without a stored frame, the
+position and the normal line follow from the references. The decoder then assumes
+the normal sense and the in-plane origin and axis and charges
+`plane.frame-assumed` (ONSHAPE-046). An `OFFSET` plane with a non-zero offset
+from such a plane needs a stored sketch frame that proves its side; without it
+the feature stays Native with `plane.not-supported`. A split that keeps one side
+of such a plane is refused.
+
+The datum keeps its references without a plane value and charges
+`plane.frame-unresolved`, which names the missing fact, for three points on one
+line, two inclined planes without a stored sketch frame, a stored sketch frame
+off the determined plane, and a reference without stored geometry.
+
+`angle` is an angle quantity; its default is zero degrees.
 `flipNormal` and `flipAlignment` default to false.
 `width`, `height` and `size` are display length quantities; `width` and `height`
 default to 0.15 metres. They size the displayed plane and do not change its
@@ -589,8 +827,7 @@ query lists. `hasTwist` and `hasScale` enable twist and scale controls.
 scale quantity. `trimEnds` stores a Boolean end-trim control.
 `pathOppositeDirection` reverses path travel; `extendToFullPath` extends
 travel to the full path. `keepProfileOrientation` stores a Boolean; `false`
-adds no control, and `true` retains the native form. `asVersion` names the
-FeatureScript version and has no geometric effect. A typed design sweep with a scale control states the
+adds no control, and `true` retains the native form. A typed design sweep with a scale control states the
 scale as a linear ramp from unity to the stored end scale, and charges
 `sweep.scale-interpolation-assumed`. A sketch-edge path query has `queryType:
 "SKETCH_ENTITY"`, `historyType: "CREATION"`, `entityType: "EDGE"`, one
@@ -639,6 +876,13 @@ face boundary does not matter. A plane parallel to the travel direction that
 crosses the profile prevents the target.
 
 A `UP_TO_NEXT` extrude with a nonempty `booleanScope` list has no settled target (ONSHAPE-003).
+
+`UP_TO_VERTEX` selects one vertex through `endBoundEntityVertex`. A sketch
+vertex is a point of a solved sketch, or the start or end of a sketch curve,
+that a `SKETCH_ENTITY` query of entity type `VERTEX` names by `sketchEntityId`.
+The end is a `to_point` limit coincident with the sketch point entity, or with
+the stored vertex id within its sketch. A vertex of a body and an offset from
+the vertex are not read.
 
 A present `booleanScope` or `scope` parameter has a `queries` array. A nonempty
 scope list identifies target bodies at the consuming rollback. An empty
@@ -703,6 +947,12 @@ needs leaves the operation unresolved with `history.not-supported`.
 A V3 marker with V2 rows uses the V2 dimensions. A V3 dimension row leaves the
 operation unresolved with `hole.version-unsupported`.
 
+An `operationId` is a path of components joined by `.`. Its first component is
+the id of the feature that ran the operation, and the later components name
+suboperations of that feature. A query for a body, face or edge that a derived
+feature inserted can have an `operationId` such as
+`<featureId>.*.opPattern`, and it names that derived feature.
+
 With `historyType: "CREATION"`, explicit feature and operation provenance
 refers to the creating feature. A later body feature can produce the selected
 geometry revision. The operand depends on both features. Other history
@@ -741,9 +991,9 @@ order. A dotted result also enters that dictionary, once, after its last
 fragment. Type names share the string dictionary. Admitted type
 names are `Query`, `QueryType`, `EntityType` and `Id`.
 
-Each completed scalar, array or map enters the value dictionary after its
-children. A reference reuses that stored value and charges its expanded
-size. Typed wrappers preserve the enclosed value. The complete stream
+Each completed string, integer, array or map enters the value dictionary after
+its children. A boolean does not enter it. A reference index counts from zero.
+A reference reuses that stored value and charges its expanded size. Typed wrappers preserve the enclosed value. The complete stream
 contains one value. Query text can omit the `query=` prefix and can end
 with semicolons.
 
@@ -776,6 +1026,14 @@ and stored surface witnesses. When the input rollback evaluation is decoded,
 each pick whose native name identifies one face in that state carries that
 face in `resolved`. A missing or unreadable rollback evaluation supplies no
 resolved face. The decoder does not use final topology to fill this cache.
+
+Extrude limit picks follow the same rule. When the input rollback evaluation is
+decoded, an `UP_TO_SURFACE` pick whose native name identifies one face in that
+state carries that face in `resolved`, and an `UP_TO_BODY` pick whose native
+name identifies one body carries that body.
+The same rule applies to every other typed operand that picks input faces,
+edges, vertices or bodies, with two exceptions that keep the native pick alone:
+the bends of a refold, and a pick whose input state is also the current state.
 
 An unresolved feature retains its operation family and its stored parameters
 as native options. Parameter `items` retain their stored order. Each item's
@@ -891,6 +1149,10 @@ Assembly Part Studio geometry uses the `partstudios/<id>/features.json`,
 members from section 2. A Part instance selects that prefix with its
 `elementId`; its `partId` selects a part within that studio.
 
+An assembly whose parts all belong to other documents has no `partstudios`
+member. `manifest.json` with an `assemblies/<id>/definition.json` member
+identifies it as an Onshape bundle.
+
 `rootAssembly.occurrences` stores placements. `path` is the ordered array of
 instance IDs from the root. `transform` holds 16 row-major coefficients. The
 matrix maps prototype coordinates to root assembly coordinates. Translation
@@ -919,6 +1181,7 @@ settings, so the solved connector frames carry those settings.
 | `SLIDER` | Slider |
 | `CYLINDRICAL` | Cylindrical |
 | `PLANAR` | Plane coincidence |
+| `PIN_SLOT` | Pin-slot |
 | `BALL` | Ball |
 
 The solved connector world frame is the occurrence transform multiplied by
@@ -976,11 +1239,45 @@ connector frame whose axes are not orthonormal within the document tolerance
 states no resolved frame and charges `assembly.mate-frame-unresolved`. A
 mapped mate whose connector path passes through a subassembly reads `matedCS`
 in the coordinates of the placed part and charges
-`assembly.mate-frame-assumed` (ONSHAPE-011). A mapped mate with parameter
-values that remain after classification keeps those values in its native
-response and charges `assembly.mate-limits-unresolved`. A mapped mate whose
-`parameters` value cannot be read as an array within the row bound charges
-`assembly.record-unsupported`.
+`assembly.mate-frame-assumed` (ONSHAPE-011). An empty `mateLimits` object
+states no limits. `mateConnectorsQuery` is a connector selection, not a
+quantity. Neither charges a limit loss.
+`limitsEnabled` controls all limit rows. When false, stored bounds have no
+effect. `mateOffsetEnabled` controls all offset rows in the same way. Nullable
+quantity rows use `isNull` for absent bounds, with `expression`, `value`, and
+`units` for quantities. Revolute mates read `limitAxialZMin/Max`; slider mates
+read `limitZMin/Max`; cylindrical mates read both. Planar mates read
+`limitXMin/Max`, `limitYMin/Max`, and `limitAxialZMin/Max`. Pin-slot mates read
+`limitXMin/Max` and `limitAxialZMin/Max`. Rows hidden for the mate type have no
+effect. Each bound binds a CADIR parameter with its stored expression and its
+stored number. A row with an expression and no number passes on the
+expression. A row with no expression passes on its number in its stored unit.
+An expression with a variable, a function, or no unit has no neutral
+translation: it stays Onshape source text and charges
+`parameter.expression-text`. An offset row whose expression is not blank states
+the expression, and a `value` of `0.0` beside it is a placeholder.
+The sign is interpreted from the first connector toward the second; this
+reading is unproven and charges `assembly.mate-limits-assumed` (ONSHAPE-011).
+
+A mapped mate with parameters that are not read keeps its native response and
+charges `assembly.mate-limits-unresolved` once. The loss names each parameter
+under its cause:
+
+- no `limitsEnabled` row states whether a visible bound applies;
+- the bound is a field and not a quantity row;
+- the bound states neither an expression nor a number with a unit;
+- the bound measures a length for an angle, or an angle for a length;
+- the lower bound is above the upper bound;
+- `limitEulerConeAngleMax` of a ball mate is a cone angle, which a CADIR joint
+  limit does not hold;
+- a nonempty evaluated `mateLimits` object has no known form;
+- an enabled nonzero offset, because the connector frames do not state whether
+  they include it (ONSHAPE-011);
+- a limit whose axis and side are not known;
+- a parameter whose meaning is not known.
+
+A mapped mate whose `parameters` value cannot be read as an array within the
+row bound charges `assembly.record-unsupported`.
 
 The mate diagnostics bounds of section 5 apply to notes sent through the mate
 diagnostic counter. The decoder counts the notes that the bounds omit and
@@ -998,7 +1295,11 @@ or empty names the bundle's own document, and is local. An empty
 `documentMicroversion` is an omitted one. Part and body names establish
 a binding when the name is unique in both the Part Studio's part list and
 its final bodies. A Part Studio with one part and one final body establishes
-a binding independently of the name. A microversion equal to the pinned
+a binding independently of the name. A part record can omit its name. The part
+then takes the name of its instances without the trailing instance number: an
+instance `Lid <2>` names the part `Lid`. All instances of the part must state the
+same part name, and the uniqueness rule applies to it. The decoder charges
+`assembly.part-name-assumed` (ONSHAPE-050). A microversion equal to the pinned
 document microversion names the same reference as an omitted or empty
 microversion, a `default` configuration names the same reference as an omitted
 or empty configuration, and an omitted `documentId` names the same reference
@@ -1009,7 +1310,9 @@ record with the same reference. External reference entries supply an omitted
 element identify one microversion.
 
 A part that binds no final body charges `assembly.reference-unresolved`, and
-its definition leaves its members unstated. An instance whose product
+its definition leaves its members unstated. For a part of the bundle's own
+document, the loss states whether a final body carries the name of the part
+record, and which condition of the binding failed. An instance whose product
 reference does not resolve, or a `Part` instance whose part record the decoder
 cannot read, charges `assembly.reference-unresolved`; the instance keeps the
 reference.
@@ -1037,8 +1340,13 @@ An `assignVariable` feature with `mode` `ASSIGNED` stores its identifier in
 `ANGLE`, `numberValue` for `NUMBER`, and `anyValue` for `ANY`. Each selected
 quantity stores an `expression`; a numeric cache uses `value` and `units`.
 `ANY` can state a scalar, a length, an angle, or a value of another type.
-A `#name` term reads the preceding assignment of that name. Arithmetic
+Each assignment keeps a separate design parameter. A `#name` term reads the
+last preceding assignment of that name, including in a reassignment expression. Arithmetic
 operators `+`, `-`, `*`, and `/` and parentheses compose quantity expressions.
+When `mode` is explicitly `ASSIGNED`, measurement selectors, operands, and
+results have no effect. They do not charge a parameter loss. A `value` row
+with the same expression, stored value, and units as the selected quantity
+is an alias of that quantity.
 
 ### Face edit controls
 
@@ -1096,7 +1404,7 @@ angle. `oppositeDirection` reverses the offset distance.
 `FEATURE`, and `FACE`. `entities` selects part seeds. Face seeds use
 `faces` or `entities`. `instanceFunction.featureIds` lists feature seeds in order.
 `reapplyFeatures` selects regeneration of feature instances.
-For circular feature patterns, `fullFeaturePattern: true` selects the whole
+For linear and circular feature patterns, `fullFeaturePattern: true` selects the whole
 feature. `fullFeaturePattern: false` selects only its new geometry; the reader
 decodes whole-feature copies and charges `history.parameter-not-projected` for
 the parameter. Feature seeds select results of preceding timeline features.
@@ -1110,19 +1418,52 @@ When both parameters are present, `directionOne` selects the first direction.
 `hasSecondDir` enables `directionTwo`, `distanceTwo`, and `instanceCountTwo`.
 `oppositeDirection` and `isCentered` control the first run.
 `oppositeDirectionTwo` and `isCenteredTwo` control the second run.
+A first or second direction that selects a default plane uses its normal.
+The normals of `Top`, `Front`, and `Right` are +Z, -Y, and +X.
+The direction retains its selection and reversal flag. Its resolved direction is
+the direction of the copies: a set flag negates the direction of the reference.
+A default plane query can be a `dummyQuery` of its `planeOp`, or a plain
+`qCreatedBy(makeId(name), EntityType.FACE)` query. A direction that selects a
+construction plane feature is not read (ONSHAPE-008).
 A circular pattern stores `axis`, `angle`, and `instanceCount`.
 `equalSpace: true` makes `angle` the total angular extent;
 a full turn distributes the instances around the axis without a repeated
 endpoint. With `equalSpace` false, `angle` is the increment between instances.
-`oppositeDirection` reverses the angular sense.
+`oppositeDirection` reverses the angular sense, so the resolved axis is the
+negated direction of the reference.
 A pattern or revolve `axis` query that selects one cylindrical face takes the
 axis of that face's cylinder: the stored surface `origin` and `axis` in the
 rollback state before the feature. A revolve that takes its axis from a face
-depends on the rollback producer of that face. A circular `PART` pattern with
+depends on the rollback producer of that face. A circular pattern that turns a
+full turn (`equalSpace` true and an `angle` of 360 degrees) can also select one
+circular edge: the axis passes through the stored curve `origin` along its
+`normal`. The sense of that axis does not change the turned positions. On a
+partial turn and on a revolve, a circular edge stays unresolved
+([ONSHAPE-045](onshape-open-items.md#onshape-045--sense-of-an-axis-from-a-circular-edge)).
+A linear or circular `PART` pattern with
 `operationType` `ADD`, a stored `defaultScope` row with the value false and an
 empty `booleanScope` merges into no body, so its instances stay new bodies, as
 with `NEW`. Without a stored `defaultScope` row, the default scope applies and
 the pattern stays unresolved.
+
+A `curvePattern` uses the same `patternType` values and seed parameters. It
+stores the path in `edges`, then `spacingType`, `distance`, `instanceCount`,
+and `orientationType`. The path is either sketch curves, each query a creation
+query of a sketch entity, or edges named by deterministic id that the state
+before the feature stores. It does not mix the two. More than one curve or edge
+must form one open or closed chain by its end points. `spacingType: DISTANCE`
+makes `distance` the arc length between neighbouring instances.
+`orientationType: DEFAULT` turns each instance with the path tangent. No
+parameter states the direction of the run: the reader orders the path from the
+free end of the first selected curve, or along that curve on a closed path or a
+one-curve path, and charges `pattern.path-direction-assumed`.
+Each instance is the seed moved by the motion of the path frame from the start of
+the path to its arc length, also when the seed does not touch that start.
+`instanceCount` includes the seed. A `PART` curve pattern reads `ADD` with a
+stored `defaultScope` value of false and a `booleanScope` that names only its
+one seed body as a merge of each copy with its seed. Other merge scopes,
+`REMOVE`, `INTERSECT`, `skipInstances: true`, and other spacing and orientation
+types remain unresolved.
 
 Part patterns store `operationType` values `NEW`, `ADD`, `REMOVE`, and
 `INTERSECT`. `defaultScope` and `booleanScope` select the merge scope.
@@ -1135,18 +1476,31 @@ by `targets` with the `tool` query. `keepTools` retains the tool, and
 `keepTools` means false. With false retention, sheet and wire body tools are
 consumed. Plane and sketch tools remain because they are construction entities.
 Face and edge tools select subentities; their owning bodies remain.
-Without a tool-class hint, the decoder accepts face tools only when every
-`tool` ID resolves to a face and every `targets` ID resolves to a body at the
-feature input. Other selections remain unresolved and name `tool` or `targets`.
-A solid tool, or an unclassified tool that is not a face, requires `keepTools`
-true. An absent `keepBothSides` keeps
+Without a tool-class hint, the decoder accepts two tool forms: every `tool` ID
+resolves to a face, or every `tool` query selects the `SWEPT_BODY` `BODY` of
+an earlier `NEW` surface extrude. Face IDs and every `targets` ID must resolve
+at the feature input. A sheet ID that no rollback state lists, also not the
+state directly after its surface extrude, does not show that the sheet was
+consumed: the decoder reads the sheet as present and charges
+`history.split-tool-state-assumed`. It does so only when that extrude is typed
+and not suppressed. A sheet that the state after its extrude lists and the
+feature input omits stays refused. Other selections remain unresolved and name
+`tool` or `targets`. A solid tool, or any other unclassified tool, requires
+`keepTools` true. An absent `keepBothSides` keeps
 both sides. `keepBothSides` false keeps the front side when `keepFront` is true
 and the opposite side when it is false; an absent `keepFront` is then read as
 false. The decoder reads the front side as the side the tool's oriented
 normal points to and charges `history.split-side-assumed` for each one-side
 split (ONSHAPE-042).
+A single construction-plane creation query names the plane feature as the tool.
+The plane must precede the split, be unsuppressed, and have a resolved frame.
+Default planes use the same rule. A plane tool for `PART` still requires every
+target body to resolve at the feature input.
 `FACE` cuts `faceTargets` with
-`faceTools`. `projectionType` selects `NORMAL_TO_TARGET` or `DIRECTION`.
+`faceTools`. A plane tool uses intersection. A stored `projectionType`,
+`directionQuery` or `useSketchPlaneDirection` has no effect on a plane tool.
+The front side of the default plane `Front` is the side of its normal `-Y`.
+Other tools with no `projectionType` remain unresolved. `projectionType` selects `NORMAL_TO_TARGET` or `DIRECTION`.
 `DIRECTION` uses the sketch normal when `useSketchPlaneDirection` is true;
 otherwise `directionQuery` supplies the direction. Active `useTrimmed` and
 `keepToolSurfaces` controls require an unresolved operation. Unread parameters
@@ -1190,6 +1544,46 @@ and vertex overrides have no admitted line-section form.
 Surface extrusion and revolution use `bodyType: SURFACE` and
 `surfaceEntities`. `surfaceOperationType` selects `NEW` or `ADD`;
 `defaultSurfaceScope` and `booleanSurfaceScope` state the merge scope.
+
+A surface extrusion takes `SKETCH_ENTITY` `EDGE` queries in `surfaceEntities`
+as its profile curves. The curves belong to one sketch and form an open chain or
+a closed curve. With `surfaceOperationType` `NEW`, the operation creates a sheet
+body from the selected sketch entities. With `ADD`, the sheet joins the bodies
+of the stored merge scope. A `BLIND` bound with `symmetric` true takes `depth`
+as the total distance, centered on the sketch plane; with `symmetric` false, the
+sheet starts at the sketch plane. A selected sketch point and a deterministic ID
+without a sketch query stay unresolved.
+
+### Extrude limits
+
+`endBound` states the limit along the extrude direction. With
+`hasSecondDirection` true and `symmetric` false, `secondDirectionBound` states
+the limit at the start of the span. `secondDirectionOppositeDirection` states
+the travel of the second side in the same sense as `oppositeDirection` states
+the travel of the first side. The two sides travel apart where the flags
+differ and travel the same way where they agree.
+An absent `secondDirectionOppositeDirection` reads as true, so the sides of
+an unreversed extrude travel apart. A `sheetMetalStart` extrusion reads the
+row in the same way.
+
+A `BLIND` second side states a start amount of `secondDirectionDepth`, which is
+positive where the two flags differ and negative where they agree.
+
+`UP_TO_SURFACE` selects faces and `UP_TO_BODY` selects bodies, through
+`endBoundEntityFace` and `endBoundEntityBody` for the first side and through
+`secondDirectionBoundEntityFace` and `secondDirectionBoundEntityBody` for the
+second. A construction plane selected without an offset is a plane limit. The
+selected ids resolve in the rollback state before the extrude, and their
+producers are dependencies of the feature. A target limit states no travel:
+the target fixes the position.
+
+`hasOffset` with `offsetDistance` and `offsetOppositeDirection`, and
+`hasSecondDirectionOffset` with `secondDirectionOffsetDistance` and
+`secondDirectionOffsetOppositeDirection`, move the target along the span. A
+true flag moves the limit past the target along the travel of its own side and
+a false flag stops it short. An offset is positive past the target of the end
+limit. An offset of the start limit is positive against the span direction, so
+it changes sign where the two sides travel the same way.
 
 ### Solid feature parameter forms
 
@@ -1237,15 +1631,23 @@ copy. A `transformType` other than `TRANSLATION_3D` or `ROTATION` charges
 
 `mirror` stores `patternType` as `PART`, `FACE`, or `FEATURE`. The seed query is
 `entities` for parts and `faces` for faces. `mirrorPlane` selects the
-reflection plane. The reader resolves default planes, earlier active mapped
+reflection plane. A default plane is named by a `dummyQuery` of its `planeOp` or
+by a plain `qCreatedBy(makeId(name), EntityType.FACE)` query, whose
+deterministic id names no rollback face. The reader resolves default planes, earlier active mapped
 `cPlane` frames, and planar faces in rollback body details. Face origins use
-model millimetres. An in-plane axis is selected perpendicular to the surface
+model millimetres. A `mirrorPlane` query that names a resolved `cPlane` is a
+pick of that plane's feature. An in-plane axis is selected perpendicular to the surface
 normal; rotation about this normal does not change the reflection. Queries
 with readable picks and no resolved frame retain the typed mirror
 and charge `mirror.plane-unresolved` with the query kind. A query with no
 source reference charges `mirror.form-unsupported`.
 A part mirror with `operationType=NEW` creates separate
-bodies. FEATURE mirrors select preceding typed, unsuppressed features through
+bodies. The history states such a mirror when each `entities` id names one
+body of the input state and `mirrorPlane` is a default plane, a resolved
+`cPlane` or a planar face of that state. Its dependencies are the producers
+that the rollback states prove for those bodies and that face, so that a later
+selection of a mirrored copy has a producer that is read. Every other mirror
+charges `history.not-supported`. FEATURE mirrors select preceding typed, unsuppressed features through
 `instanceFunction` and create one reflected instance about `mirrorPlane`.
 The feature seeds use the identical pattern method. `reapplyFeatures=true`
 requires an instance evaluation order and remains unresolved. A `patternType`
@@ -1301,8 +1703,39 @@ helix advances along its placement z axis.
 A following solid sweep can use this helix with its selected profile.
 The design IR stores the two driven quantities in the helical sweep law.
 A standalone `helix` feature is a curve feature with a helix definition.
-Surface and circle axis types, angle starts, endpoint limits, radius changes,
-and round-up flags retain native forms.
+Surface axis types, radius changes, and round-up flags retain native forms.
+
+`startType=START_ANGLE` starts the helix at `startAngle` with the radius
+`startRadius`. The helix starts at the stored origin of the axis line. The
+zero-angle direction is the cross product of the world axis with the lowest axis
+component (the first on a tie) and the stored axis direction, and
+`oppositeDirection` does not change it. The angle turns by the right-hand rule
+about the advance direction. The design keeps the angle and the radius as
+parameters where the record stores an expression. The decoder charges
+`history.helix-start-frame-assumed` (ONSHAPE-4065G).
+
+`axisType=CIRCLE` takes the axis and the radius from one selected circle: a
+sketch circle, a sketch arc, or a circular edge of the input state. The decoder
+takes the one query list of the record that selects a circle, other than
+`startPoint` and `endPoint`; two such lists retain the native form. The helix
+advances along the stored circle normal and starts at the circle center plane.
+Its start on the circle is the sketch x axis for a sketch circle, the
+counterclockwise start for a sketch arc, and the stored start point for an edge.
+Without an angle the design start is the selected circle. A nonzero `startAngle`
+turns the start as above, and the design then states the radius as a literal.
+With `startType=START_POINT` and a selected `startPoint`, the helix starts at
+the point, whose distance from the axis must equal the circle radius. The
+decoder charges `history.helix-start-frame-assumed` (ONSHAPE-4065G).
+
+`endType=END_POINT` takes the height from `endPoint`: the distance from the start
+to the point along the advance direction. A point that does not lie ahead of the
+start retains the native form. The design stores the height as a literal, and the
+decoder charges `history.helix-end-point-assumed` (ONSHAPE-4065H). `startPoint`
+and `endPoint` select a sketch point or a vertex of the input state.
+
+`START_ANGLE` and a selected `startPoint` contradict each other, and the record
+retains its native form. A nonzero `startAngle` and a selected `startPoint` on a
+cylindrical face do the same.
 
 A `helix` record with no `axisType` and an `entities` query list selects a
 cylindrical face as its axis. `helixType=TURNS` stores `revolutions`;
@@ -1311,13 +1744,16 @@ radius is the face radius, and its height is the axial extent of the face
 boundary edges. The helix starts at the end of that extent that lies lowest
 along the advance direction and advances along the stored face axis;
 `oppositeDirection` reverses the advance direction and moves the start to the
-other end. `startAngle` must equal zero; the zero-angle direction is the cross
+other end. The zero-angle direction is the cross
 product of the world axis with the lowest axis component (the first on a tie)
 and the stored face axis. `handedness` keeps the meaning that is stated above.
 The decoder stores the height as a literal and charges
 `history.helix-face-frame-assumed`, because the stored data does not state the
-advance direction or the zero-angle direction. Other `helixType` values and a
-`startAngle` other than zero retain native forms.
+advance direction or the zero-angle direction. A `startAngle` other than zero, or
+one that an expression states, turns the start by the right-hand rule about the
+advance direction. The design then stores the face radius as a literal and keeps
+the angle; the same loss names the sense of the angle. Other `helixType` values
+retain native forms.
 
 The path of a helix sweep is the helix edge. A path query
 `dummyQuery(id+"<helix>.opHelix",EntityType.EDGE)` selects it, as does the
@@ -1338,8 +1774,17 @@ select a minimal-gap control.
 `sheetMetalFlange` selects `edges`. `limitType = BLIND` uses `distance`.
 `angleControlType = BEND_ANGLE` uses `bendAngle` and `oppositeDirection`.
 `flangeAlignment` takes `INNER`, `OUTER`, `MIDDLE`, or `BEND`.
-`MIDDLE` places the bend tangent to the side face.
+The decoder reads `OUTER` as the outer face of the flange on the selected edge,
+so the material lies inside it, and `INNER` as the inner face there, so the
+flange adds its thickness outside the edge. `MIDDLE` places the bend tangent to
+the side face. At a right angle, the decoder reads `distance` from the
+intersection of the outer faces. It states no height datum for another angle.
+Each of the `OUTER`, `INNER` and right-angle readings charges
+`sheet-metal.flange-placement-assumed` (ONSHAPE-4440).
 `useDefaultRadius` selects the shared radius; otherwise `bendRadius` is active.
+An absent `isPartialFlange` is read as a full-edge flange and charges
+`sheet-metal.controls-assumed`. Partial flanges with bounding entities stay
+native because the flange width fields cannot state those bounds.
 
 `sheetMetalHem` selects `edges`. `hemType = STRAIGHT` uses `length` and
 `useMinimalGapForStraight`; an explicit inner radius gives half the gap.
@@ -1348,11 +1793,12 @@ select a minimal-gap control.
 `useMinimalGapForStraight` and `useMinimalGapForTipGap` select
 `minimalClearance` as the gap.
 `hemAlignment` places the fold: `OUTER` starts the fold at the selected edge,
-and `IN_PLACE` keeps the fold tangent to the edge's side face. The decoder
+and `IN_PLACE` keeps the fold tangent to the edge's side face. The reading of
+`OUTER` is assumed and charges `sheet-metal.hem-placement-assumed`. The decoder
 refuses a hem with no `hemAlignment` or another value as a native form.
 `oppositeDirection` controls the fold direction. A `sheetMetalStart` extrusion
-negates `secondDirectionDepth` when `secondDirectionOppositeDirection` differs
-from `oppositeExtrudeDirection`, as for an extrude.
+negates `secondDirectionDepth` when `secondDirectionOppositeDirection` agrees
+with `oppositeExtrudeDirection`, as for an extrude.
 
 `sheetMetalCornerBreak` selects corners with `entities`. `allowEdgeOverflow`
 must be false; `keepEdges` is then inactive. `blendType = FILLET` with
@@ -1362,7 +1808,27 @@ false breaks each corner with a round of `radius`. `blendType = CHAMFER` with
 corner with equal legs of `width`. The parameters of the other blend form are
 inactive. The decoder refuses conic or curvature sections, width control,
 asymmetric rounds, edge overflow, `TWO_OFFSETS`, `OFFSET_ANGLE`, and
-`APEX_RANGE` as native forms.
+`APEX_RANGE` as native forms. An absent `crossSection`, `blendControlType`,
+or `isAsymmetric` is read as a circular symmetric radius form and charges
+`sheet-metal.controls-assumed`.
+
+A `sheetMetalStart` also stores controls that have no CADIR field. The
+following values are off values and charge no loss: false for `bendsIncluded`,
+`flipDirectionUp` and `tangentPropagation`; an empty `bends` query list, which
+selects no edge; and a literal zero `clearance`, which states no gap
+(ONSHAPE-4441). Other values stay native options and are named in the
+`history.parameter-not-projected` loss. `defaultCornerStyle` and
+`defaultRoundReliefDiameter` state the corner relief,
+`defaultBendReliefScale` and `defaultBendReliefDepthScale` size the bend
+relief, and `kFactorRolled` is a second K-factor. The sheet-metal rule has no
+field for them, so they stay native options at every value.
+`minimalClearance` stays a native option of the operation and of the rule.
+
+Sheet-metal geometry replay is unresolved independently of design operation
+projection. Its report states that distinction. Shared `OBROUND` bend relief
+states its shape; scale controls stay native because their length basis is
+unresolved. Any other `defaultBendReliefStyle` stays a native option and
+charges `history.parameter-not-projected`.
 
 `sheetMetalUnfold` with `unfoldAll = true` flattens every bend about the face
 that `holdEntity` selects. The IR unfold has no part field, so `partToUnfold`
@@ -1386,6 +1852,12 @@ resolved at the consumer feature's input state. A later topology-changing
 feature never alters an earlier consumer's face selection or input evaluation
 anchor.
 
+### Fillet face controls
+
+On an edge fillet, false `useTrimmedFirstBound` and `useTrimmedSecondBound`
+select no trimmed bound, and empty `side1Face`, `side2Face` and `centerFaces`
+query lists select no face. These values charge no loss.
+
 ### Fillet overflow controls
 
 Circular edge fillets inspect `allowEdgeOverflow`. Omitted and `true` values
@@ -1399,12 +1871,26 @@ unprojected parameter loss. Explicit `false` emits
 Region recovery trims line, circle, arc, and ellipse boundary edges against
 solving line and conic intersections using scale-aware tolerances, tangency
 constraints, `INTERSECT` side tags, `clockwise` direction reversal, and
-circle angle-seam crossings. Construction curves are rejected as physical
-region boundaries and cannot supply trimming intersections; degenerate or
-ambiguous intersections and overlapping interiors are refused. Repeated region
+circle angle-seam crossings. Construction curves are not physical region
+boundaries and supply no trimming intersections; degenerate or ambiguous
+intersections and overlapping interiors are refused. Repeated region
 deterministic IDs deduplicate when their resolved boundary loops agree and
 refuse when they conflict. Canonical circle-angle `ORDER` crossing selection
 records `sketch.region-crossing-order-assumed`.
+
+A region query can name a curve that is construction geometry in the solved
+sketch, as a boundary or as a trimming partner: the curve was changed after the
+pick. Such a curve no longer cuts the sketch, so the stored boundary does not
+state a present face. The reader arranges the present non-construction lines,
+circles and arcs and drops the construction curves of the query. The pick names
+the one present region that borders, on the stated side, every other curve that
+the query lists as a boundary. Stored trim vertices are not used. The reader
+records `sketch.region-construction-assumed` once for the selection. The
+selection stays refused when a listed curve is missing, when no listed curve
+bounds a present region, when no region or more than one region borders all the
+listed curves on their sides, when the sketch has a curve of another kind, or
+when its curves lie on one another or meet closer than the reader can separate.
+Descriptions of one deterministic id that give one region select it once.
 
 An `INTERSECT` vertex of a line boundary edge can name more than two sketch
 curves, as at a point where a mirrored copy and its source meet. The edge
@@ -1431,6 +1917,36 @@ with the loops directly inside it as holes, and the reader records
 curve does not partition the face. A directed side outside the loop, loops
 nested more than one level, and an open curve that touches another curve
 refuse, except as the conic rule below states.
+
+A region query can list one edge that lies on no closed source loop, or one
+trimmed part of a conic whose source loop does not give the face. The reader
+then arranges the non-construction lines, circles and arcs of the sketch: each
+curve splits where another curve crosses it, ends on it or touches it. A piece
+with an end that no other piece meets bounds no region. The region is the one
+face that borders the listed edge on its stated side, with the loops inside it
+as holes. Each boundary use names its source curve and an interval of that
+curve. The reader records `sketch.region-boundary-inferred` and
+`sketch.region-arrangement-assumed`. The query refuses when more than one face
+borders the listed edge on that side, when no face does, when the sketch has a
+curve of another kind, or when two sketch curves lie on one another. Points
+within 1e-6 mm are one vertex. A wider gap refuses, and the loss states the gap
+between the open curve end and the nearest other curve in millimetres. Two
+vertices closer than 1e-3 mm also refuse, with their distance.
+
+A sketch on a body face takes the edges of that face when `disableImprinting`
+is `false` or absent. The edges are those of the loops of the face in the
+rollback state before the sketch. When the sketch curves leave the region of
+the paragraph above open, the line and circle edges of the face join the
+arrangement. A face edge that runs along a sketch curve gives way to that
+curve. Each face edge on the region boundary becomes a non-construction sketch
+entity, defined as the projection of the stored body edge, with its solved
+curve; the region names it as it names a drawn curve. Other face edges are not
+stated. The stored query does not name the face edges, so the reader records
+`sketch.region-face-edge-assumed` (ONSHAPE-049). The query refuses when the sketch
+curves alone close a region that the face edges divide, or when the face has an
+edge that the reading needs and cannot state. When another feature selects the
+whole sketch, the later of the two features refuses, because the whole sketch
+would gain the face edges.
 
 A region query that stores no deterministic id, and resolves to one face
 description, selected no face when the bundle was captured. It adds no region,
@@ -1480,6 +1996,17 @@ outside does not refuse. The reader records
 `sketch.region-boundary-inferred` for the added boundary. A boundary that the
 walk cannot close keeps its precise refusal.
 
+An extrude with `startOffset` and `startOffsetBound` `ENTITY` starts at the
+entity under `startOffsetEntity`. A query of `EntityType.EDGE` names edges of
+the state before the extrude. The start is the plane through the edge normal
+to the extrude direction, stated as a point construction that lies on the edge.
+The dependency is the producer of the edge. The edge is a line, circle or
+ellipse on a plane parallel to the profile sketch. Another edge, a profile
+without one sketch plane, and a selection of edges together with other
+entities refuse. A query can resolve to several edges on different planes. The
+decoder assumes that the first stored id gives the start plane and records
+`extrude.start-edge-assumed`.
+
 A solid extrude can select planar faces of an earlier body. `makeQuery`
 scripts with `CAP_FACE`, `SWEPT_FACE`, or `SPLIT` select the stored
 `deterministicIds` in the rollback state before the extrude. Each face pick
@@ -1504,13 +2031,22 @@ curves must be lines. Lines split where another line crosses, meets or overlaps
 them. The resulting net must be one connected piece, no line end may lie
 free, and each line piece must bound a face. A line piece that bounds no
 face can join an inner loop to an outer loop, and the filter then removes the
-face of the inner loop. The query selects the whole sketch when the
+face of the inner loop. The query selects every bounded face when the
 count of stored ids equals the count of bounded faces, `edges - vertices + 1`. A
 different count, a curve other than a line, a free line end, a line piece that
 bounds no face, several separate nets, or no stored ids keep the feature
 native. The count is the only check of
 the reading, so the decoder charges `sketch.region-tied-loops-assumed`. The
 decoder does not map a single id to a face.
+
+The selection is the union of the bounded faces. The decoder states it as the
+regions inside the walk around the outside of the net: one region without holes
+for each simple cycle of that walk. Two such cycles meet at most at a point.
+Each use is an interval of one source line. Where several lines run along one
+side, the decoder takes the fewest lines that cover the side, and at equal
+reach the earlier line of the sketch, so no two uses run along one stretch.
+A feature that takes the curves of the selection, such as a thin wall, takes
+every non-construction curve of the sketch.
 
 A revolve axis can be any solved sketch line, including a line a sketch mirror
 produced; a construction flag is not required.
@@ -1596,8 +2132,8 @@ A loss with the same subject and text in several states is reported once.
 Coedges take `orientation` false as reversed and true as forward relative to
 the edge carrier. Uses of each edge form a radial ring in stored occurrence
 order. These readings charge `onshape/history.evaluation-coedge-sense-assumed`.
-Plane and
-cylinder surfaces and line and circle curves retain their analytic carriers in
+Plane and cylinder surfaces and line, circle and ellipse curves retain their
+analytic carriers in
 millimetres. Three readings are assumed. Each one charges its loss once per
 decode, with the subject `Part Studio rollback states`, when a state uses it:
 
@@ -1613,3 +2149,26 @@ decode, with the subject `Part Studio rollback states`, when a state uses it:
 
 An unreadable state reports
 `onshape/history.evaluation-unresolved`. The existing response row limits apply.
+
+### Suppressed selections
+
+A suppressed feature keeps its typed operation, its parameters and its
+suppression flag. Its selections refer to the state before the feature, which
+is found as for an active feature: the rollback response at its index, or the
+final snapshot topology with `onshape/snapshot.input-state-assumed`.
+A deterministic id that names an entity of that state carries the witness of
+that entity. An id that names none stays a native pick without a witness.
+
+In the selections of a fillet, chamfer, shell, sheet-metal feature or surface
+feature, in the `scope` of a hole and in the `booleanScope` of a Boolean, a
+query with an expression and no deterministic id is a native pick named by the
+stored query text; the decoder does not select an entity for it. Another
+selection with such a query is unresolved, as it is for an active feature: a
+split, a face deletion and a construction plane stay native operations.
+
+A suppressed feature makes no result, so a control or a selection that the
+history replay cannot resolve is not a failed step. Where the operation is
+typed, the loss is `onshape/history.parameter-not-projected`, and it names the
+unresolved id or the parameter. A parameter that the operation needs and the
+feature does not store charges the same loss. Later features read the body without a change
+from the suppressed feature, and no entity has it as its producer.

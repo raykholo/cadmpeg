@@ -1404,9 +1404,9 @@ impl Structure<'_, '_> {
         let mut product = ProductDefinition::new(pid.clone(), Storage::Embedded);
         product.kind = Some(ProductDefinitionKind::Part);
         let part = self.index.parts.get(&reference).copied();
-        let name = part
-            .and_then(|part| part.get("name"))
-            .and_then(Value::as_str);
+        let (name, placed_name) = part
+            .and_then(|part| self.index.part_name(part))
+            .map_or((None, false), |(name, placed)| (Some(name), placed));
         let (document, element) = self.index.studio_key(instance);
         let unique_name = name.is_some_and(|name| {
             self.index
@@ -1454,6 +1454,13 @@ impl Structure<'_, '_> {
             eid
         };
         if let Some(body) = matched {
+            if placed_name && external_body.is_none() && !single_part {
+                self.report.push_coded(
+                    &native,
+                    OnshapeLossCode::AssemblyPartNameAssumed,
+                    "the part record states no name; the part takes the final body that carries the name of its instances without their number",
+                );
+            }
             // Spellings of one part reference that bind the same final body
             // place the definition that lists it first.
             if let Some((owner, representation)) = self.claimed.get(body) {
@@ -1513,12 +1520,63 @@ impl Structure<'_, '_> {
             }) {
                 self.report.push_coded(&native, OnshapeLossCode::ExternalReferenceMismatch, "fetched reference version, configuration or final part identity does not match");
             }
+            let diagnostic_key = if local_document {
+                eid
+            } else {
+                fetched
+                    .or_else(|| {
+                        super::external::entries(self.index.manifest).find_map(|(entry, prefix)| {
+                            (entry.get("documentId") == instance.get("documentId")
+                                && entry.get("elementId") == instance.get("elementId"))
+                            .then_some(prefix)
+                        })
+                    })
+                    .unwrap_or(eid)
+            };
+            // A local final body is keyed by the name of its part record, a fetched one by part id.
+            let bound = if local_document {
+                name.and_then(|name| self.bodies.get(&(eid.to_owned(), name.to_owned())))
+            } else {
+                self.bodies
+                    .get(&(diagnostic_key.to_owned(), part_id.to_owned()))
+            };
+            let local_reason = if !pinned {
+                "the local reference names another microversion of the document"
+            } else if !default_configuration {
+                "the local reference names a configuration whose final bodies the bundle does not hold"
+            } else if part.is_none() {
+                "the local reference has no part record"
+            } else if name.is_none() {
+                "the part record of the local reference states no name"
+            } else if !unique_name {
+                "several part records of the Part Studio share the name of the local reference"
+            } else if bound.is_some() {
+                "several final bodies share the name of the local reference"
+            } else {
+                "no final body carries the name of the local reference"
+            };
             self.report.push_coded(
                 &native,
                 OnshapeLossCode::AssemblyReferenceUnresolved,
                 format!(
-                    "part identity remains unbound at the pinned default configuration; {}",
-                    index::description(instance)
+                    "Part remains unresolved; the Part Studio {}; the requested part id {}; {}.",
+                    if self.studio_infos.contains_key(diagnostic_key) {
+                        "was captured"
+                    } else {
+                        "was not captured"
+                    },
+                    if bound.is_some() {
+                        "is among its final bodies"
+                    } else if local_document && name.is_none() {
+                        "has no named part record"
+                    } else {
+                        "is not among its final bodies"
+                    },
+                    if local_document {
+                        local_reason.to_owned()
+                    } else {
+                        super::external::unresolved(self.index.manifest, instance)
+                    }
                 ),
             );
             product.unstated = Some(cadmpeg_ir::topology::Unstated::Members);

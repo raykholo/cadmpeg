@@ -18,7 +18,9 @@ use cadmpeg_ir::units::{FinitePoint2, UnitVector2, UnitVector3};
 use cadmpeg_ir::units::{FinitePoint3, FiniteVector3};
 use serde_json::Value;
 
+use super::super::topology::EdgeSample;
 use super::super::{id, topology, Mapping};
+use super::face::FaceEdge;
 
 /// The model-space frame of a placed sketch, in millimetres.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -352,13 +354,50 @@ pub(in crate::reader) enum LocusKind {
     Center,
 }
 
-/// The second point of a Horizontal or Vertical relation between two points.
+/// Geometry outside a sketch that one of its constraints names.
 #[derive(Debug, Clone, PartialEq)]
-pub(in crate::reader) enum Aligned {
-    /// A point of the sketch.
+pub(in crate::reader) enum External {
+    /// The model origin, at this position in the sketch.
+    Origin([f64; 2]),
+    /// The default plane `Top`, `Front` or `Right`.
+    Plane(&'static str),
+    /// An edge or vertex of the state before the sketch.
+    Topology {
+        native: String,
+        /// The feature that made it, where the stored states prove one.
+        producer: Option<String>,
+        witness: Located,
+    },
+}
+
+/// Where the stored state holds an edge or vertex, in millimetres.
+#[derive(Debug, Clone, PartialEq)]
+pub(in crate::reader) enum Located {
+    Vertex([f64; 3]),
+    /// The sample of the edge, where the state gives one.
+    Edge(Option<Box<EdgeSample>>),
+}
+
+/// An operand of a relation: a place on the sketch, or geometry outside it.
+#[derive(Debug, Clone, PartialEq)]
+pub(in crate::reader) enum Reference {
     Locus(Locus),
-    /// The model origin.
-    Origin,
+    External(External),
+}
+
+impl From<Locus> for Reference {
+    fn from(locus: Locus) -> Self {
+        Self::Locus(locus)
+    }
+}
+
+impl From<SketchEntityId> for Reference {
+    fn from(entity: SketchEntityId) -> Self {
+        Self::Locus(Locus {
+            kind: LocusKind::Entity,
+            entity,
+        })
+    }
 }
 
 /// What one relation of a solved sketch states.
@@ -371,13 +410,13 @@ pub(in crate::reader) enum Relation {
     /// two points that share the sketch's v coordinate.
     Horizontal {
         of: Locus,
-        with: Option<Aligned>,
+        with: Option<Reference>,
     },
     /// `of` is a line when `with` is absent; otherwise `of` and `with` are
     /// two points that share the sketch's u coordinate.
     Vertical {
         of: Locus,
-        with: Option<Aligned>,
+        with: Option<Reference>,
     },
     Parallel {
         first: SketchEntityId,
@@ -393,20 +432,26 @@ pub(in crate::reader) enum Relation {
     },
     Equal {
         first: SketchEntityId,
-        second: SketchEntityId,
+        second: Reference,
     },
     Concentric {
         first: SketchEntityId,
-        second: SketchEntityId,
+        second: Reference,
+    },
+    /// `first` and `second` are mirrored about the line `about`.
+    Symmetric {
+        first: Locus,
+        second: Locus,
+        about: Reference,
     },
     Coincident {
         first: Locus,
-        second: Locus,
+        second: Reference,
     },
-    /// The point lies on the model origin, at `origin` in the sketch.
-    OnOrigin {
-        point: Locus,
-        origin: [f64; 2],
+    /// `first` lies on the line `second`.
+    Collinear {
+        first: SketchEntityId,
+        second: External,
     },
     Midpoint {
         point: Locus,
@@ -418,14 +463,20 @@ pub(in crate::reader) enum Relation {
     },
     UnsupportedDistance,
     Distance {
-        first: Locus,
+        first: Reference,
         axis: Option<bool>,
-        second: Locus,
+        second: Reference,
+        value: ParameterId,
+    },
+    /// `value` is twice the distance from the point to the line.
+    DistanceAcross {
+        point: Reference,
+        centerline: Reference,
         value: ParameterId,
     },
     Angle {
-        first: SketchEntityId,
-        second: SketchEntityId,
+        first: Reference,
+        second: Reference,
         value: ParameterId,
     },
     Radius {
@@ -476,11 +527,21 @@ pub(in crate::reader) struct SolvedSketch {
     pub(in crate::reader) relations: Vec<SolvedRelation>,
     /// Whether `relations` lacks a stored constraint.
     pub(in crate::reader) unread: bool,
+    /// The edges of the body face that the sketch lies on, or the reason they are unread. Empty
+    /// for a sketch on a plane.
+    pub(in crate::reader) face: Mapping<Vec<FaceEdge>>,
 }
 
 impl SolvedSketch {
     pub(in crate::reader) fn entity(&self, id: &str) -> Option<&SolvedEntity> {
-        self.all_entities().find(|entity| entity.id.as_str() == id)
+        self.all_entities()
+            .chain(self.region_face_edges().map(|edge| &edge.curve))
+            .find(|entity| entity.id.as_str() == id)
+    }
+
+    /// The edges of the sketched face that a region of the sketch runs along.
+    pub(in crate::reader) fn region_face_edges(&self) -> impl Iterator<Item = &FaceEdge> {
+        self.face.iter().flatten().filter(|edge| edge.bounds_region)
     }
 
     /// The stored entities, then the midpoint carriers.

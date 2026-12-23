@@ -6,22 +6,27 @@ use super::{split_rows, Rows};
 use crate::archive::source_record;
 use crate::error::Error;
 use crate::loss::OnshapeLossCode;
+use crate::reader::history::History;
+use crate::reader::{expression, parameter};
 use crate::reader::{id, optional_rows, rows, text, Mapping};
 use cadmpeg_ir::design::construction::FrameAxis;
-use cadmpeg_ir::design::ops::shared::{Alignment, JointMotion};
+use cadmpeg_ir::design::dimension::Dimension;
+use cadmpeg_ir::design::ops::shared::{Alignment, AxisLimits, Bounds, JointMotion};
 use cadmpeg_ir::ids::Identity;
 use cadmpeg_ir::products::JointId;
 use cadmpeg_ir::transform::Transform;
 use cadmpeg_ir::unknown::part::dropped_with;
 use cadmpeg_ir::unknown::part::Cause;
 use serde_json::Value;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 /// One evaluated mate, as the assembly record stores it.
 #[derive(Debug, Clone)]
 pub(in crate::reader) struct Mate {
     pub(in crate::reader) id: JointId,
     pub(in crate::reader) motion: JointMotion,
+    pub(in crate::reader) limits: Vec<AxisLimits>,
+    pub(in crate::reader) parameters: Vec<parameter::Parameter>,
     pub(in crate::reader) alignment: Option<Alignment>,
     pub(in crate::reader) frames: [Transform; 2],
     pub(in crate::reader) native_paths: [Vec<String>; 2],
@@ -134,12 +139,16 @@ pub(super) fn project(
                         "solved connector world frames leave the axis sense unstated",
                     )?;
                 }
-                let unread = quantities(structure, assembly, feature, &mut notes)?;
-                mate.unread = unread.partial || !unread.ids.is_empty();
+                let unread = quantities(structure, assembly, feature, &mut notes, &mut mate)?;
+                mate.unread = unread.partial || !unread.causes.is_empty();
                 structure.mates.push(mate);
-                if !unread.ids.is_empty() {
-                    structure.mate_loss(&mut notes, native, OnshapeLossCode::MateLimitsUnresolved,
-                        format!("enabled or unclassified mate parameters retain their native response; ids: {}", unread.ids.join(", ")))?;
+                if !unread.causes.is_empty() {
+                    structure.mate_loss(
+                        &mut notes,
+                        native,
+                        OnshapeLossCode::MateLimitsUnresolved,
+                        unread.detail(),
+                    )?;
                 }
             }
             Err((code, reason)) => structure.mate_loss(&mut notes, native, code, reason)?,
@@ -149,12 +158,13 @@ pub(super) fn project(
 }
 
 /// The mate types that map to a paired joint.
-const PAIRED_MATE_TYPES: [&str; 6] = [
+const PAIRED_MATE_TYPES: [&str; 7] = [
     "FASTENED",
     "REVOLUTE",
     "SLIDER",
     "CYLINDRICAL",
     "PLANAR",
+    "PIN_SLOT",
     "BALL",
 ];
 
@@ -239,6 +249,10 @@ fn mate(
             }
             JointMotion::Planar { axis: FrameAxis::Z }
         }
+        "PIN_SLOT" => JointMotion::PinSlot {
+            axis: FrameAxis::Z,
+            slide: FrameAxis::X,
+        },
         "BALL" => JointMotion::Ball,
         other => {
             return Err(unsupported(format!(
@@ -259,6 +273,8 @@ fn mate(
     Ok(Mate {
         id: joint,
         motion,
+        limits: Vec::new(),
+        parameters: Vec::new(),
         alignment,
         frames: [first.frame, second.frame],
         native_paths: [first.steps, second.steps],
@@ -362,12 +378,67 @@ fn mated_frame(entity: &Value) -> Mapping<Transform> {
     Ok(frame)
 }
 
+/// Why a stored quantity of a mate is not read.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+enum Unbound {
+    Switchless,
+    Shapeless,
+    Blank,
+    OtherQuantity,
+    Inverted,
+    Cone,
+    Evaluated,
+    Offset,
+    UnknownLimit,
+    Unclassified,
+}
+
+impl Unbound {
+    fn reason(self) -> &'static str {
+        match self {
+            Self::Switchless => "no switch states whether the bound applies",
+            Self::Shapeless => "the bound is not a quantity row",
+            Self::Blank => "the bound states neither an expression nor a number with a unit",
+            Self::OtherQuantity => {
+                "the bound measures a length for an angle or an angle for a length"
+            }
+            Self::Inverted => "the lower bound is above the upper bound",
+            Self::Cone => "a joint limit holds no cone angle",
+            Self::Evaluated => "the evaluated limits have no known form",
+            Self::Offset => "the connector frames do not state whether they include the offset",
+            Self::UnknownLimit => "the axis and side of the limit are not known",
+            Self::Unclassified => "the meaning of the parameter is not known",
+        }
+    }
+}
+
 /// The stored quantities of a mate that are not read.
 #[derive(Default)]
 struct Unread {
-    ids: Vec<String>,
+    causes: BTreeMap<Unbound, BTreeSet<String>>,
     /// Whether a list of quantities is not read, or not read to its end.
     partial: bool,
+}
+
+impl Unread {
+    fn add(&mut self, cause: Unbound, name: String) {
+        self.causes.entry(cause).or_default().insert(name);
+    }
+
+    fn detail(&self) -> String {
+        let causes: Vec<String> = self
+            .causes
+            .iter()
+            .map(|(cause, names)| {
+                let names: Vec<&str> = names.iter().map(String::as_str).collect();
+                format!("{}: {}", cause.reason(), names.join(", "))
+            })
+            .collect();
+        format!(
+            "mate parameters retain their native response; {}",
+            causes.join("; ")
+        )
+    }
 }
 
 fn quantities(
@@ -375,6 +446,7 @@ fn quantities(
     assembly: &Value,
     feature: &Value,
     notes: &mut usize,
+    mate: &mut Mate,
 ) -> Result<Unread, Error> {
     let mut partial = false;
     let eid = assembly
@@ -388,6 +460,7 @@ fn quantities(
         .get(&(eid.into(), native.into()))
         .copied();
     let mut parameters = Vec::new();
+    let mut stored = BTreeMap::new();
     for owner in [Some(feature), feature.get("featureData"), response]
         .into_iter()
         .flatten()
@@ -413,10 +486,11 @@ fn quantities(
                 .get("parameterId")
                 .and_then(Value::as_str)
                 .unwrap_or("unnamed parameter");
+            stored.insert(native.to_owned(), parameter);
             parameters.push((
                 native.to_owned(),
-                parameter
-                    .get("value")
+                stated_expression(parameter)
+                    .or_else(|| parameter.get("value"))
                     .or_else(|| parameter.get("expression"))
                     .unwrap_or(&Value::Null),
             ));
@@ -441,13 +515,22 @@ fn quantities(
         .filter(|(_, value)| value.as_bool() == Some(false))
         .filter_map(|(name, _)| Switch::new(name))
         .collect();
-    let mut ids = std::collections::BTreeSet::new();
+    let mut unread = Unread {
+        partial,
+        ..Unread::default()
+    };
+    let enabled = stored
+        .get("limitsEnabled")
+        .and_then(|row| row.get("value"))
+        .and_then(Value::as_bool);
+    let mut bounds = BTreeMap::<(bool, u8), [Option<LimitBound>; 2]>::new();
     for (name, value) in parameters {
         if matches!(
             name.as_str(),
             "mateType"
                 | "mateConnectorQueryList"
                 | "mateConnectors"
+                | "mateConnectorsQuery"
                 | "entities"
                 | "name"
                 | "suppressed"
@@ -458,41 +541,146 @@ fn quantities(
         ) {
             continue;
         }
+        if name == "mateLimits" && value.as_object().is_some_and(serde_json::Map::is_empty) {
+            continue;
+        }
+        let null = stored
+            .get(&name)
+            .is_some_and(|row| row.get("isNull").and_then(Value::as_bool) == Some(true));
+        if let Some((angle, axis, minimum)) = limit_axis(&name) {
+            if enabled == Some(false) || null || !visible_limit(&mate.motion, angle, axis) {
+                continue;
+            }
+            let bound = if enabled.is_none() {
+                Err(Unbound::Switchless)
+            } else if let Some(row) = stored.get(&name) {
+                limit_bound(row, &name, angle, mate)
+            } else {
+                Err(Unbound::Shapeless)
+            };
+            match bound {
+                Ok(bound) => {
+                    let side = usize::from(!minimum);
+                    bounds.entry((angle, axis)).or_default()[side] = Some(bound);
+                }
+                Err(cause) => unread.add(cause, name),
+            }
+            continue;
+        }
+        if name == "limitEulerConeAngleMax" {
+            if enabled != Some(false) && !null && matches!(mate.motion, JointMotion::Ball) {
+                let cause = if enabled.is_none() {
+                    Unbound::Switchless
+                } else {
+                    Unbound::Cone
+                };
+                unread.add(cause, name);
+            }
+            continue;
+        }
+        if name == "limitsEnabled" {
+            continue;
+        }
         let lower = name.to_ascii_lowercase();
-        if lower.contains("limit") || lower.contains("offset") {
-            let tokens = name_tokens(&name);
-            if switches.iter().any(|switch| switch.governs(&tokens)) {
-                continue;
-            }
-            // A boolean enable switch states a mode. It is not a limit value.
-            if value.is_boolean() && Switch::new(&name).is_some() {
-                continue;
-            }
-            if value.as_bool() == Some(false) {
-                continue;
-            }
-            let zero_offset = lower.contains("offset")
-                && (value.as_f64() == Some(0.0)
-                    || value.as_str().is_some_and(|expression| {
-                        let mut tokens = expression.split_whitespace();
-                        tokens
-                            .next()
-                            .is_some_and(|value| value.parse::<f64>() == Ok(0.0))
-                            && tokens.next().is_some_and(|unit| {
-                                matches!(unit, "m" | "mm" | "cm" | "in" | "deg" | "rad")
-                            })
-                            && tokens.next().is_none()
-                    }));
-            if zero_offset {
+        let offset = lower.contains("offset");
+        if !offset && !lower.contains("limit") {
+            unread.add(Unbound::Unclassified, name);
+            continue;
+        }
+        let tokens = name_tokens(&name);
+        // A boolean enable switch states a mode. It is not a limit value.
+        if null
+            || switches.iter().any(|switch| switch.governs(&tokens))
+            || (value.is_boolean() && Switch::new(&name).is_some())
+            || value.as_bool() == Some(false)
+            || (offset && states_zero(value))
+        {
+            continue;
+        }
+        let cause = if offset {
+            Unbound::Offset
+        } else if name == "mateLimits" {
+            Unbound::Evaluated
+        } else {
+            Unbound::UnknownLimit
+        };
+        unread.add(cause, name);
+    }
+    for ((angle, axis), [min, max]) in bounds {
+        if let (Some(min), Some(max)) = (&min, &max) {
+            if min
+                .number
+                .zip(max.number)
+                .is_some_and(|(min, max)| min > max)
+            {
+                unread.add(Unbound::Inverted, min.parameter.name.clone());
+                unread.add(Unbound::Inverted, max.parameter.name.clone());
                 continue;
             }
         }
-        ids.insert(name);
+        let [min, max] = [min, max].map(|bound| {
+            bound.map(|bound| {
+                let id = bound.parameter.id.clone();
+                mate.parameters.push(bound.parameter);
+                id
+            })
+        });
+        let axis = frame_axis(axis);
+        mate.limits.push(if angle {
+            AxisLimits::Rotation {
+                axis,
+                limits: Some(Bounds {
+                    min: min.map(Dimension::Parameter),
+                    max: max.map(Dimension::Parameter),
+                }),
+                rest: None,
+            }
+        } else {
+            AxisLimits::Translation {
+                axis,
+                limits: Some(Bounds {
+                    min: min.map(Dimension::Parameter),
+                    max: max.map(Dimension::Parameter),
+                }),
+                rest: None,
+            }
+        });
     }
-    Ok(Unread {
-        ids: ids.into_iter().collect(),
-        partial,
-    })
+    if !mate.limits.is_empty() {
+        structure.mate_loss(
+            notes,
+            native,
+            OnshapeLossCode::MateLimitsAssumed,
+            "bounds are interpreted from the first connector toward the second; ONSHAPE-011",
+        )?;
+    }
+    Ok(unread)
+}
+
+/// The expression that a parameter row states, where it is not blank.
+fn stated_expression(row: &Value) -> Option<&Value> {
+    row.get("expression")
+        .filter(|text| text.as_str().is_some_and(|text| !text.trim().is_empty()))
+}
+
+/// Whether a stored number or expression without variables is zero.
+fn states_zero(value: &Value) -> bool {
+    use expression::Dimension::{Angle, Length, Scalar};
+    value.as_f64() == Some(0.0)
+        || value.as_str().is_some_and(|text| {
+            [Length, Angle, Scalar].into_iter().any(|dimension| {
+                expression::evaluate(text, dimension, &History::default())
+                    .is_ok_and(|evaluated| evaluated.value == 0.0)
+            })
+        })
+}
+
+fn frame_axis(axis: u8) -> FrameAxis {
+    match axis {
+        0 => FrameAxis::X,
+        1 => FrameAxis::Y,
+        _ => FrameAxis::Z,
+    }
 }
 
 /// Lowercase words of a parameter name, split at separators and camel-case
@@ -523,7 +711,7 @@ fn name_tokens(name: &str) -> Vec<String> {
 }
 
 /// An `enable` switch: the limit or offset family it names and the
-/// qualifying words of its own name.
+/// qualifying words of its own name. The word `mate` qualifies nothing.
 struct Switch {
     families: Vec<String>,
     qualifiers: Vec<String>,
@@ -538,7 +726,7 @@ impl Switch {
         }
         let (families, qualifiers): (Vec<_>, Vec<_>) = tokens
             .into_iter()
-            .filter(|token| !token.starts_with("enable"))
+            .filter(|token| !token.starts_with("enable") && token != "mate")
             .partition(|token| is_family(token));
         (!families.is_empty()).then_some(Self {
             families,
@@ -566,4 +754,94 @@ impl Switch {
 
 fn is_family(token: &str) -> bool {
     matches!(token, "limit" | "offset")
+}
+
+/// One stored bound of a mate limit.
+struct LimitBound {
+    parameter: parameter::Parameter,
+    /// The number the row states or its expression without variables gives.
+    /// It orders the two bounds only.
+    number: Option<f64>,
+}
+
+/// The bound that the enabled quantity `row` named `name` states. Its
+/// expression is kept also where the reader does not translate it.
+fn limit_bound(row: &Value, name: &str, angle: bool, mate: &Mate) -> Result<LimitBound, Unbound> {
+    let (dimension, other) = if angle {
+        (expression::Dimension::Angle, expression::Dimension::Length)
+    } else {
+        (expression::Dimension::Length, expression::Dimension::Angle)
+    };
+    let mut stored = parameter::Row::new(row, dimension, 0, 0);
+    stored.expression = stated_expression(row)
+        .and_then(Value::as_str)
+        .map(str::to_owned);
+    let text = match &stored.expression {
+        Some(text) => text.clone(),
+        None => {
+            let (value, units) = row
+                .get("value")
+                .and_then(Value::as_f64)
+                .zip(row.get("units").and_then(Value::as_str))
+                .filter(|(_, units)| expression::unit(units).is_some())
+                .ok_or(Unbound::Blank)?;
+            format!("{value} {units}")
+        }
+    };
+    if crate::reader::design::parameters::measures(&text, other) {
+        return Err(Unbound::OtherQuantity);
+    }
+    let number = stored.value.or_else(|| {
+        expression::evaluate(&text, dimension, &History::default())
+            .ok()
+            .map(|evaluated| evaluated.value)
+    });
+    Ok(LimitBound {
+        parameter: parameter::Parameter {
+            id: parameter::mint(&format!("{}:{name}", mate.id)).map_err(|_| Unbound::Shapeless)?,
+            owner: Some(
+                cadmpeg_ir::design::ids::FeatureId::mint(mate.id.as_str())
+                    .map_err(|_| Unbound::Shapeless)?,
+            ),
+            name: name.to_owned(),
+            dimension,
+            value: stored.value,
+            definition: expression::Definition {
+                expression: text,
+                dependencies: Vec::new(),
+            },
+            kind: parameter::Kind::Quantity("mate-limit"),
+            row: stored,
+        },
+        number,
+    })
+}
+
+fn limit_axis(name: &str) -> Option<(bool, u8, bool)> {
+    Some(match name {
+        "limitXMin" => (false, 0, true),
+        "limitXMax" => (false, 0, false),
+        "limitYMin" => (false, 1, true),
+        "limitYMax" => (false, 1, false),
+        "limitZMin" => (false, 2, true),
+        "limitZMax" => (false, 2, false),
+        "limitAxialXMin" => (true, 0, true),
+        "limitAxialXMax" => (true, 0, false),
+        "limitAxialYMin" => (true, 1, true),
+        "limitAxialYMax" => (true, 1, false),
+        "limitAxialZMin" => (true, 2, true),
+        "limitAxialZMax" => (true, 2, false),
+        _ => return None,
+    })
+}
+
+fn visible_limit(motion: &JointMotion, angle: bool, axis: u8) -> bool {
+    match motion {
+        JointMotion::Revolute { .. } => angle && axis == 2,
+        JointMotion::Slider { .. } => !angle && axis == 2,
+        JointMotion::Cylindrical { .. } => axis == 2,
+        JointMotion::Planar { .. } => (angle && axis == 2) || (!angle && axis < 2),
+        JointMotion::PinSlot { .. } => (angle && axis == 2) || (!angle && axis == 0),
+        _ => false,
+    }
 }

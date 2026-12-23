@@ -140,7 +140,7 @@ fn display_extent_is_a_datum_setting_and_not_a_loss() {
     assert!(report
         .losses()
         .iter()
-        .all(|loss| !loss.detail.contains("parameter size")));
+        .all(|loss| !review::names_parameter(&loss.detail, "size")));
 }
 
 #[test]
@@ -248,6 +248,103 @@ fn offset_from_planar_face_is_proved_by_the_stored_attachment_of_a_sketch_on_it(
     );
 }
 
+/// `face_datum_bundle` with a flipped plane on a face at 3 mm whose surface normal is +z.
+fn flipped_face_bundle(offset: &str, orientation: bool, stored: &Value) -> Vec<u8> {
+    changed(&face_datum_bundle(false, stored), |path, value| {
+        if path.ends_with("bodydetails/2.json") {
+            value["bodies"][0]["faces"][0]["orientation"] = json!(orientation);
+        }
+        if path.ends_with("features.json") {
+            let parameters = value["features"][2]["parameters"].as_array_mut().unwrap();
+            parameters[1]["expression"] = json!(offset);
+            parameters.push(json!({"parameterId":"flipNormal","value":true}));
+        }
+    })
+}
+
+fn attachment(height: f64, normal: f64) -> Value {
+    json!({"origin":{"x":0.0,"y":0.0,"z":height},
+        "normal":{"x":0.0,"y":0.0,"z":normal}, "x":{"x":1.0,"y":0.0,"z":0.0}})
+}
+
+#[test]
+fn flipped_plane_on_a_face_opposes_the_outward_face_normal() {
+    // Orientation `false` reverses the surface normal, so the outward normal is -z.
+    for (orientation, normal) in [(false, 1.0), (true, -1.0)] {
+        let bytes = flipped_face_bundle("0 mm", orientation, &attachment(0.003, normal));
+        let (model, report) = read(&bytes).unwrap();
+        assert_eq!(design_kinds(&model)[2..], ["datum", "sketch"]);
+        assert_axis_assumed_only(&report);
+        assert!(report
+            .losses()
+            .iter()
+            .any(|loss| loss.detail.contains("ONSHAPE-008")));
+        let datum = review::design_operation(&model.ir, "face-datum");
+        let plane = &datum["value"]["element"]["value"];
+        assert_eq!(plane["inputs"][0]["reversed"], true);
+        assert_eq!(plane["resolved"]["normal"]["z"], normal);
+        assert_eq!(
+            plane["inputs"][0]["reference"]["value"]["resolved"]["normal"]["z"],
+            -normal
+        );
+        let frame = sketch_frame_named(&model, "upper-sketch");
+        assert_eq!(frame["origin"]["z"], 3.0);
+        assert_eq!(frame["z_axis"]["z"], normal);
+    }
+}
+
+#[test]
+fn flipped_plane_on_a_face_without_proof_stays_native() {
+    for (offset, orientation, stored, reason) in [
+        // The attachment normal is the outward face normal.
+        (
+            "0 mm",
+            false,
+            attachment(0.003, -1.0),
+            "not opposite to the outward face normal",
+        ),
+        (
+            "0 mm",
+            true,
+            attachment(0.003, 1.0),
+            "not opposite to the outward face normal",
+        ),
+        ("7 mm", false, attachment(0.010, 1.0), "non-zero offset"),
+    ] {
+        let (model, report) = read(&flipped_face_bundle(offset, orientation, &stored)).unwrap();
+        assert_eq!(
+            review::design_operation(&model.ir, "face-datum")["kind"],
+            "unresolved"
+        );
+        assert!(
+            report.losses().iter().any(|loss| loss.code.as_deref()
+                == Some("onshape/plane.not-supported")
+                && loss.detail.contains(reason)),
+            "{reason}: {:?}",
+            report.losses()
+        );
+    }
+}
+
+#[test]
+fn flipped_plane_on_a_default_plane_stays_native() {
+    let bytes = changed(&offset_bundle(false, "OFFSET"), |path, value| {
+        if path.ends_with("features.json") {
+            let parameters = value["features"][0]["parameters"].as_array_mut().unwrap();
+            parameters[2]["expression"] = json!("0 mm");
+            parameters.push(json!({"parameterId":"flipNormal","value":true}));
+        }
+    });
+    let (model, report) = read(&bytes).unwrap();
+    assert_eq!(
+        review::design_operation(&model.ir, "raised-datum")["kind"],
+        "unresolved"
+    );
+    assert!(report.losses().iter().any(|loss| loss.code.as_deref()
+        == Some("onshape/plane.not-supported")
+        && loss.detail.contains("without a planar face support")));
+}
+
 /// The plane resolves, and its only ONSHAPE-009 charge names the assumed in-plane axis.
 fn assert_axis_assumed_only(report: &Report) {
     let charged = |code: &str| {
@@ -325,6 +422,76 @@ fn dummy_plane_query_with_an_unlisted_face_id_places_the_sketch_on_its_plane() {
                 .all(|loss| !loss.detail.contains("no rollback producer")
                     && !loss.detail.contains("sketch face is absent")),
             "{plane}: {:?}",
+            report.losses()
+        );
+    }
+}
+
+#[test]
+fn plain_created_plane_matches_dummy_and_follows_offset() {
+    for height in [7, 13] {
+        let make = |plain: bool| {
+            changed(&offset_bundle(false, "OFFSET"), |path, value| {
+                if path.ends_with("features.json") {
+                    value["features"][0]["parameters"][2]["expression"] =
+                        json!(format!("{height} mm"));
+                    value["features"][1]["parameters"][0]["queries"] = json!([{
+                        "queryString": if plain {
+                            "query=qCreatedBy(makeId(\"raised-datum\"),EntityType.FACE);"
+                        } else {
+                            "query=dummyQuery(id+\"raised-datum.planeOp\",EntityType.FACE);"
+                        },
+                        "deterministicIds": ["unstored-plane-face"]
+                    }]);
+                }
+            })
+        };
+        let (plain, report) = read(&make(true)).unwrap();
+        let (dummy, _) = read(&make(false)).unwrap();
+        let compressed = changed(&make(true), |path, value| {
+            if path.ends_with("features.json") {
+                value["features"][1]["parameters"][0]["queries"][0]["queryString"] =
+                    json!("query=qCompressed(1.0,\"%M4Sa$entityTypeS4$FACESb$historyTypeS8$CREATIONSb$operationIdA1S14$raised-datum.planeOpS9$queryTypeS5$DUMMY\",id);");
+            }
+        });
+        let (compressed, _) = read(&compressed).unwrap();
+        assert_eq!(sketch_frame(&plain), sketch_frame(&compressed));
+        assert_eq!(
+            design_kinds(&plain),
+            ["datum", "sketch", "extrude"],
+            "{:?}",
+            report.losses()
+        );
+        assert_eq!(sketch_frame(&plain), sketch_frame(&dummy));
+        assert_eq!(
+            sketch_frame(&plain)["origin"]["z"],
+            json!(f64::from(height))
+        );
+    }
+}
+
+#[test]
+fn plain_created_plane_requires_an_earlier_unsuppressed_plane() {
+    for case in ["unknown", "later", "suppressed"] {
+        let bytes = changed(&offset_bundle(false, "OFFSET"), |path, value| {
+            if !path.ends_with("features.json") {
+                return;
+            }
+            value["features"][1]["parameters"][0]["queries"] = json!([{
+                "queryString": format!("query=qCreatedBy(makeId(\"{}\"),EntityType.FACE);",
+                    if case == "unknown" { "missing" } else { "raised-datum" })
+            }]);
+            if case == "suppressed" {
+                value["features"][0]["suppressed"] = json!(true);
+            }
+            if case == "later" {
+                value["features"].as_array_mut().unwrap().swap(0, 1);
+            }
+        });
+        let (model, report) = read(&bytes).unwrap();
+        assert!(
+            !design_kinds(&model).iter().any(|kind| kind == "sketch"),
+            "{case}: {:?}",
             report.losses()
         );
     }
@@ -850,14 +1017,172 @@ fn construction_plane_constraints_resolve_stored_entity_kinds() {
             assert_eq!(input["role"]["relation"]["kind"], relation);
             assert_eq!(input["reference"]["kind"], "picks");
         }
-        assert!(plane.get("resolved").is_none());
+        // The vertices store no position, so only the mid plane has a value.
+        assert_eq!(plane.get("resolved").is_some(), kind == "MID_PLANE");
+        let unresolved = report
+            .losses()
+            .iter()
+            .any(|loss| loss.code.as_deref() == Some("onshape/plane.frame-unresolved"));
+        assert_eq!(unresolved, kind != "MID_PLANE");
         assert!(operation["value"]["source_settings"]
             .to_string()
             .contains("123 mm"));
         assert!(report
             .losses()
             .iter()
-            .all(|loss| !loss.detail.contains("parameter size")));
+            .all(|loss| !review::names_parameter(&loss.detail, "size")));
         crate::test_support::review::validate(crate::test_support::review::decode(&bytes));
     }
+}
+
+#[test]
+fn an_extrude_datum_bound_keeps_the_plane_feature_without_a_body_face() {
+    let plain = "query=dummyQuery(id+\"raised-datum.planeOp\",EntityType.FACE);";
+    // The compressed form joins the operation id from the feature id and `planeOp`.
+    let compressed = "query=qCompressed(1.0,\"%B5$QueryM4Sa$entityTypeBa$EntityTypeS4$FACESb$historyTypeS8$CREATIONSb$operationIdB2$IdA1Sc.7$raised-datumplaneOpS9$queryTypeS5$DUMMY\",id);";
+    for (height, query) in [(7.0, plain), (11.0, compressed)] {
+        let bytes = changed(&offset_bundle(false, "OFFSET"), |path, value| {
+            if !path.ends_with("features.json") {
+                return;
+            }
+            value["features"][0]["parameters"][2]["expression"] = json!(format!("{height} mm"));
+            let extrude = &mut value["features"][2];
+            extrude["featureId"] = json!("bounded");
+            let parameters = extrude["parameters"].as_array_mut().unwrap();
+            for parameter in parameters.iter_mut() {
+                if parameter["parameterId"] == "endBound" {
+                    parameter["value"] = json!("UP_TO_SURFACE");
+                }
+            }
+            parameters.push(json!({"parameterId":"endBoundEntityFace","queries":[{
+                "queryString":query,
+                "deterministicIds":["unlisted-plane-face"]
+            }]}));
+        });
+        let (model, report) = read(&bytes).unwrap();
+        assert_eq!(
+            design_kinds(&model),
+            ["datum", "sketch", "extrude"],
+            "{:?}",
+            report.losses()
+        );
+        let operation = review::design_operation(&model.ir, "bounded");
+        assert_eq!(operation["kind"], "extrude");
+        let end = &operation["value"]["span"]["end"];
+        assert_eq!(end["kind"], "to_plane", "{end}");
+        let input = &end["value"]["inputs"][0];
+        assert_eq!(input["role"]["relation"]["kind"], "coincident", "{end}");
+        assert!(
+            input.to_string().contains(
+                r#""kind":"datum","value":{"feature":"onshape:model:feature#raised-datum"}"#
+            ),
+            "{end}"
+        );
+        assert_eq!(sketch_frame(&model)["origin"]["z"], height);
+        review::validate(review::decode(&bytes));
+    }
+}
+
+fn plane_bound_extrude(rows: &Value, bound: &str) -> Value {
+    plane_bound_extrude_from(
+        rows,
+        bound,
+        "query=dummyQuery(id+\"raised-datum.planeOp\",EntityType.FACE);",
+    )
+}
+
+fn plane_bound_extrude_from(rows: &Value, bound: &str, query: &str) -> Value {
+    let bytes = changed(&offset_bundle(false, "OFFSET"), |path, value| {
+        if !path.ends_with("features.json") {
+            return;
+        }
+        let extrude = &mut value["features"][2];
+        extrude["featureId"] = json!("bounded");
+        let parameters = extrude["parameters"].as_array_mut().unwrap();
+        for row in rows.as_array().unwrap() {
+            parameters.retain(|parameter| parameter["parameterId"] != row["parameterId"]);
+            parameters.push(row.clone());
+        }
+        parameters.push(json!({"parameterId":bound,"queries":[{
+            "queryString":query,
+            "deterministicIds":["unlisted-plane-face"]
+        }]}));
+    });
+    let (model, _) = read(&bytes).unwrap();
+    review::validate(review::decode(&bytes));
+    review::design_operation(&model.ir, "bounded")
+}
+
+#[test]
+fn an_extrude_start_on_a_datum_states_the_plane() {
+    let operation = plane_bound_extrude(
+        &json!([
+            {"parameterId":"startOffset","value":true},
+            {"parameterId":"startOffsetBound","value":"ENTITY"}
+        ]),
+        "startOffsetEntity",
+    );
+    let origin = &operation["value"]["origin"];
+    assert_eq!(origin["kind"], "plane", "{operation}");
+    assert!(
+        origin
+            .to_string()
+            .contains("onshape:model:feature#raised-datum"),
+        "{origin}"
+    );
+}
+
+#[test]
+fn an_offset_from_a_datum_bound_keeps_the_offset_and_the_native_plane() {
+    let operation = plane_bound_extrude(
+        &json!([
+            {"parameterId":"endBound","value":"UP_TO_SURFACE"},
+            {"parameterId":"hasOffset","value":true},
+            {"parameterId":"offsetDistance","expression":"1 mm"},
+            {"parameterId":"offsetOppositeDirection","value":false}
+        ]),
+        "endBoundEntityFace",
+    );
+    let end = &operation["value"]["span"]["end"];
+    assert_eq!(end["kind"], "to_geometry", "{operation}");
+    assert!(!end["value"]["offset"].is_null(), "{end}");
+    let target = end["value"]["target"].to_string();
+    assert!(target.contains("raised-datum"), "{target}");
+    assert!(target.contains(r#""kind":"native""#), "{target}");
+}
+
+#[test]
+fn a_compressed_datum_query_bounds_and_starts_an_extrude() {
+    // The operation id joins two strings; their lengths are hexadecimal.
+    let query = "query=qCompressed(1.0,\"%B5$QueryM4Sa$entityTypeBa$EntityTypeS4$FACESb$historyTypeS8$CREATIONSb$operationIdB2$IdA1Sc.7$raised-datumplaneOpS9$queryTypeS5$DUMMY\",id);";
+
+    let bounded = plane_bound_extrude_from(
+        &json!([{"parameterId":"endBound","value":"UP_TO_SURFACE"}]),
+        "endBoundEntityFace",
+        query,
+    );
+    let end = &bounded["value"]["span"]["end"];
+    assert_eq!(end["kind"], "to_plane", "{bounded}");
+    assert!(
+        end.to_string()
+            .contains("onshape:model:feature#raised-datum"),
+        "{end}"
+    );
+
+    let started = plane_bound_extrude_from(
+        &json!([
+            {"parameterId":"startOffset","value":true},
+            {"parameterId":"startOffsetBound","value":"ENTITY"}
+        ]),
+        "startOffsetEntity",
+        query,
+    );
+    let origin = &started["value"]["origin"];
+    assert_eq!(origin["kind"], "plane", "{started}");
+    assert!(
+        origin
+            .to_string()
+            .contains("onshape:model:feature#raised-datum"),
+        "{origin}"
+    );
 }

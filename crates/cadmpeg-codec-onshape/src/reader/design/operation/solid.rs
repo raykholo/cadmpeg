@@ -246,24 +246,10 @@ fn mirror_plane(source: &Source<'_>, context: &Context<'_, '_>) -> Reading<super
     let normalized = queries
         .iter()
         .map(|query| {
-            let mut query = query.clone();
-            let expression = query["queryString"]
-                .as_str()
-                .unwrap_or_default()
-                .chars()
-                .filter(|c| !c.is_whitespace())
-                .collect::<String>();
-            let expression = expression
-                .trim_end_matches(';')
-                .strip_prefix("query=")
-                .unwrap_or(expression.trim_end_matches(';'));
-            for name in ["Top", "Front", "Right"] {
-                if expression == format!("qCreatedBy(makeId(\"{name}\"),EntityType.FACE)") {
-                    query = cadmpeg_core::json!({"featureId":name});
-                    break;
-                }
-            }
-            query
+            crate::reader::sketch::created_default_plane(query).map_or_else(
+                || query.clone(),
+                |name| cadmpeg_core::json!({"featureId":name}),
+            )
         })
         .collect::<Vec<_>>();
     let proxy =

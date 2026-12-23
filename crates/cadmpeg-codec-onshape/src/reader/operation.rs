@@ -7,6 +7,9 @@ use super::selection::Picked;
 pub(super) enum End {
     Blind,
     ThroughAll,
+    Datum,
+    Body,
+    Vertex,
     Face(Picked),
 }
 
@@ -24,6 +27,7 @@ pub(super) enum Operation {
     Chamfer { edges: Picked },
     Shell,
     Hole,
+    PartMirror,
     Cut,
     Native,
 }

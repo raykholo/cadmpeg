@@ -22,6 +22,7 @@ mod regions;
 mod selection;
 pub(in crate::reader) mod sketch;
 mod snapshot;
+pub(super) mod solved;
 mod sweep;
 mod thin;
 pub(super) mod topology;
@@ -521,6 +522,7 @@ pub(super) fn read(
     }
     bundle.admit_microversions(ctx, &mid, report)?;
     bundle.admit_topology(ctx, report)?;
+    bundle.apply_solved_sketches(report);
     let manifest = bundle.json("manifest.json")?;
     let elements = rows(manifest, "elements").map_err(Error::Decode)?;
     let studio = studio_root(manifest, elements)?;
@@ -721,6 +723,10 @@ fn studio_in(
             (&[][..], RollbackBar::default())
         }
     };
+    let resolved_records: Vec<std::cell::OnceCell<Value>> = features
+        .iter()
+        .map(|_| std::cell::OnceCell::new())
+        .collect();
     let inputs = topology::Inputs::new(bundle, &prefix, mid, features, report);
     let step_path = format!("{prefix}/export.step");
     let step = if bundle.contains(&step_path) {
@@ -910,6 +916,22 @@ fn studio_in(
         let feature_id = id("feature", native);
         let name = text(feature, "name").unwrap_or(native);
         let suppressed = suppression(feature);
+        let feature = match (
+            inputs.resolve_swept_edges(ordinal, feature),
+            resolved_records.get(ordinal),
+        ) {
+            (Some(resolved), Some(slot)) => {
+                for key in &resolved.keys {
+                    report.push_coded(
+                        name,
+                        OnshapeLossCode::SweptEdgeAssumed,
+                        format!("{key} names an edge by the two sketch curves it was swept from and stores no edge id; the reader takes the one stored edge that the common end of the curves sweeps to"),
+                    );
+                }
+                slot.get_or_init(|| resolved.record)
+            }
+            _ => feature,
+        };
         let bindings: Vec<_> =
             if feature.get("featureType").and_then(Value::as_str) == Some("assignVariable") {
                 optional_rows(feature, "parameters")
@@ -921,13 +943,6 @@ fn studio_in(
             } else {
                 Vec::new()
             };
-        if suppressed.as_ref().is_ok_and(|s| !s) {
-            for name in &bindings {
-                if history.variables().any(|p| p.name == *name) {
-                    history.unresolved.insert((*name).to_owned());
-                }
-            }
-        }
         admit_history(ctx, feature)?;
         let usage = parameter_usage::ParameterUsage::new(feature);
         let mut staged = history::Staged::default();
@@ -1049,6 +1064,7 @@ fn studio_in(
             let operation = match feature.get("featureType").and_then(Value::as_str) {
                 Some("sweep") if sweep::validate_record(feature).is_ok() => Some(Operation::Sweep),
                 Some("shell") if features::shell_record_valid(feature) => Some(Operation::Shell),
+                Some("split" | "splitPart") => Some(Operation::Sweep),
                 _ => None,
             };
             if let Some(operation) = operation {
@@ -1066,6 +1082,13 @@ fn studio_in(
                     report.notes.append(&mut charged.notes);
                 }
             }
+        }
+        let assigned_value_read = staged
+            .parameters
+            .iter()
+            .any(|parameter| parameter.is_active_variable() && parameter.value.is_some());
+        if dependencies.producers.is_empty() {
+            dependencies.producers = features::plane_bounds(feature, &history);
         }
         if mapped.is_ok() {
             plane = staged.commit(&mut history, &inputs);
@@ -1106,7 +1129,11 @@ fn studio_in(
                                 | "ruledSurface"
                         )
                     ) {
-                        legacy = note.map(|note| design::Legacy { note, cause });
+                        legacy = note.map(|note| design::Legacy {
+                            note,
+                            reason,
+                            cause,
+                        });
                     }
                 }
             }
@@ -1119,7 +1146,11 @@ fn studio_in(
                 read = design::Read::Frozen(snapshot);
             }
         }
-        if matches!(read, design::Read::Refused) && suppressed != Ok(true) {
+        let assignment =
+            feature.get("featureType").and_then(Value::as_str) == Some("assignVariable");
+        if suppressed != Ok(true)
+            && (matches!(read, design::Read::Refused) || assignment && !assigned_value_read)
+        {
             if bindings.is_empty()
                 && feature.get("featureType").and_then(Value::as_str) == Some("assignVariable")
             {
@@ -1129,7 +1160,10 @@ fn studio_in(
                 history.unresolved.insert((*name).to_owned());
             }
         }
-        if suppressed == Ok(false) && matches!(read, design::Read::Variable) {
+        if suppressed == Ok(false)
+            && matches!(read, design::Read::Variable)
+            && (!assignment || assigned_value_read)
+        {
             for name in &bindings {
                 history.unresolved.remove(*name);
             }
