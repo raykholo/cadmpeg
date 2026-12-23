@@ -1356,7 +1356,7 @@ table and their related identifiers with the class-210 links.
 
 **Question.** Which stored field states whether a flat sheet wall's material lies along, opposite, or symmetric about its section normal?
 
-**Known.** A class-`942` row with form `1024` is a flat sheet wall. Its owner-bound type-`9` dimension stores a signed thickness. A change of thickness magnitude alone establishes neither a reversed material side nor a symmetric wall.
+**Known.** A class-`942` row with form `1024` is a flat sheet wall. Its owner-bound type-`9` dimension stores a signed thickness. A change of thickness magnitude alone establishes neither a reversed material side nor a symmetric wall. The side is read from the wall's own caps where one cap is on the section plane and one is a thickness from it (`creo_prt.md` "Flat sheet wall form"). A wall whose caps do not have these positions, a symmetric wall among them, keeps its side unread.
 
 **Need.** Save one unchanged asymmetric profile with the material along, opposite, and symmetric about its normal, keeping the thickness fixed. Compare the form fields, the signed thickness dimension, the section transform, and the ownership of the generated caps.
 
@@ -1372,7 +1372,7 @@ A part-width flange stores one type-`9` element for each end of the wall that is
 
 The affected-geometry array states faces of the wall, among them the end face that the flange replaces and both broad faces. The affected-edge array states several edges and no element marks one of them. The curve row of the attached edge is absent when the bend consumes the edge, so no stored edge identifier is proved to name the attachment.
 
-**Need.** Save a flat wall with one flange. Change only its attachment edge to the other broad face of the same end, then to another end, and compare the two affected-identifier arrays and the feature production for the field that follows the edge. Save the flange with each height datum option in turn, keeping the height, to map each option to a type. Change only the flange's bend radius. Save a part-width flange set back at one end only, then the same value at the other end only, and compare the feature production and the dimension elements for the field that follows the end. Save a corner relief of each shape with the same size, then change only the size. Change only the bend position, then only the bend direction.
+**Need.** Save a flat wall with one flange. Change only its attachment edge to the other broad face of the same end, then to another end, and compare the two affected-identifier arrays and the feature production for the field that follows the edge. Save the flange with each height datum option in turn, keeping the height, to map each option to a type. Change only the flange's bend radius. Save a part-width flange set back at one end only, then the same value at the other end only, and compare the feature production and the dimension elements for the field that follows the end. Save a two-edge flange in which no two type-`9` values are equal, then change only the corner gap. Save a corner relief of each shape with the same size, then change only the size. Change only the bend position, then only the bend direction.
 
 ### SP-48. Sketch plane of a sweep that is not on its stored plane
 
