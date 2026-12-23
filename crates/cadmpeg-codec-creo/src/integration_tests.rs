@@ -639,6 +639,8 @@ mod principal_units;
 
 mod sweep_steps;
 
+mod shell_chain;
+
 #[test]
 fn rotation_cylinder_pipeline_requires_the_stored_envelope_and_radius() {
     fn payload(radius: f64) -> Vec<u8> {
