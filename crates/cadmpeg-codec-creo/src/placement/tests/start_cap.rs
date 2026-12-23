@@ -15,13 +15,11 @@ const END: u32 = 75;
 const SKETCH: u32 = 69;
 
 fn plane(surface_id: u32, u: [f64; 3], normal: [f64; 3], origin: [f64; 3]) -> PlaneLocalSystem {
-    let [a, b, c] = u;
-    let [d, e, f] = normal;
-    let [g, h, i] = origin;
+    let slots: [f64; 12] = [u, [0.0; 3], normal, origin].concat().try_into().unwrap();
     PlaneLocalSystem {
         surface_id,
         body: Vec::new(),
-        slots: [a, b, c, 0.0, 0.0, 0.0, d, e, f, g, h, i].map(Some),
+        slots: slots.map(Some),
         layout: Some(crate::scalar::PlaneSupportFrameLayout::DirectNormalTriples),
         classification: crate::surface::LocalSystemClassification::Unclassified,
         row_offset: 10,
