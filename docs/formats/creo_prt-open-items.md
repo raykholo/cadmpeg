@@ -2396,6 +2396,14 @@ A positional instance can also lack its own `S2D<digits> 00` name. The `e3` byte
 
 **Need.** A model with one hole, saved once as made, once with the hole feature suppressed, and once with the hole feature failed by deleting its placement reference, so that the changed bytes show which state the row stores.
 
+### DE-57. Constant and variable section of a trajectory sweep
+
+**Question.** Which stored field states that the section of a form-`4` sweep stays constant along its path, or changes?
+
+**Known.** `creo_prt.md` §6 reads feature form `4` with the recipe name `featvarswp` as a trajectory sweep and assumes a constant section. Neither the form nor the recipe name states which of the two it is. A variable section can follow additional trajectories or a `trajpar` section relation; their stored form in a sweep is not established, so their absence from the decoded records does not prove a constant section. The decoder reports `creo/feature.sweep-section-constant-assumed`.
+
+**Need.** Two saves of one part along the same path with the same start section: one constant-section sweep and one variable-section sweep whose only change is one section dimension driven by a `trajpar` relation. Compare the feature rows, the choice fields, the owned section definitions and their relation tables, and the name records. A third save that varies the section with a second trajectory and no relation shows whether the two methods share a field.
+
 ### DE-58. Hole depth choices other than through all
 
 **Question.** Which depth option does a class-911 `depth_choice` state when the row is not a form-1 row with `d0 10 00 00`, and where is its depth value?
@@ -2403,6 +2411,14 @@ A positional instance can also lack its own `S2D<digits> 00` name. The `e3` byte
 **Known.** `creo_prt.md` §6 reads the through-all depth of a form-1 hole. A linear extrusion with a blind depth stores `depth_choice` `c4 10 00 00`. A form-2 hole, which has an entry profile or a drill point, also stores `c4 10 00 00`. A form-2 counterbore row with this value has a four-value dimension table whose last linear value is the length of the hole profile from its entry, by the relations of the section (`creo_prt.md` §6). This length can exceed the thickness of the drilled solid, so the decoder states it as a depth and not as through all. No record ties `c4 10 00 00` in a form-2 row to a blind or a through-all option. A depth that the decoder measures on the generated geometry is reported with `creo/feature.hole-depth-computed`.
 
 **Need.** Saves of one plate with one hole, each save changing only the depth control: a simple hole blind to a depth less than the thickness; the same hole blind to a depth equal to the thickness; through all; to next; to a selected face. The same five saves for a standard hole with a counterbore. Compare `depth_choice` and the dimension table of each save.
+
+### DE-4494. World-coordinate signs in the other positional surface-row productions
+
+**Question.** Which signs do eight-byte `2d` and `46` scalars take outside the model plane and cylinder productions that `creo_prt.md` §2.3 covers, and which extents do the type-24 round envelopes state?
+
+**Known.** `creo_prt.md` §2.3 reads `2d` as positive and `46` as negative in the chart bounds, outline corners and local-system origin of positional plane and cylinder rows. The decoder's token walk and its direct cylinder-frame readers over a model row do so. The marker-led plane-corner production decodes its coordinates by its own rules. Cone, torus, sphere, spline and fillet rows have no envelope that was checked against their surface, and neither have `ActDatums` or cross-section rows. The decoder places no cylinder from a cross-section row, and its token values there follow the model reading without a check.
+
+**Need.** One part with a rounded edge, a cone and a torus whose outlines span both sides of the origin in each axis, saved at two positions that differ by a translation along all three axes, so that each stored coordinate changes by a known signed amount. The rounded edge should have a length that differs from its radius and from its diameter.
 
 ### DE-4068. Type-24 cylinder bodies that place no cylinder
 
