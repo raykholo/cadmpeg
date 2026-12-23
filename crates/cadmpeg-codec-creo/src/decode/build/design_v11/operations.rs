@@ -61,7 +61,7 @@ impl<'a> Stated<'a> {
     }
 
     /// The resolved frame of the section the operation of `holder` names.
-    fn profile_frame(&self, holder: &FeatureId) -> Option<&FrameValue> {
+    pub(super) fn profile_frame(&self, holder: &FeatureId) -> Option<&FrameValue> {
         self.frames
             .get(self.owners.profile(holder)?)
             .copied()
