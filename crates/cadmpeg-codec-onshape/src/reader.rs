@@ -862,6 +862,13 @@ fn studio_in(
         &mut sources,
         report,
     );
+    variables::load_configuration(
+        &external::configured(&studio_manifest, &prefix),
+        eid,
+        &mut history,
+        &mut sources,
+        report,
+    );
     let mut assumed_sides = std::collections::BTreeSet::new();
     for (ordinal, feature) in features.iter().enumerate() {
         let mut thin_design = None;

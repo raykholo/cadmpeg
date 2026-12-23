@@ -168,6 +168,11 @@ fn parse_variable_name(rest: &str) -> Option<(&str, &str)> {
     Some((&rest[..total], &rest[total..]))
 }
 
+/// Whether `text` is one variable name without a namespace.
+pub(super) fn is_variable_name(text: &str) -> bool {
+    !text.contains('.') && parse_variable_name(text).is_some_and(|(_, rest)| rest.is_empty())
+}
+
 pub(super) fn evaluate(
     source: &str,
     dimension: Dimension,
@@ -292,7 +297,13 @@ impl Parser<'_> {
                 .history
                 .variables()
                 .find(|parameter| parameter.name == name)
-                .ok_or_else(|| Refusal::form("the variable is not defined before this feature; forward references are not supported yet"))?;
+                .ok_or_else(|| {
+                    Refusal::form(if self.history.unstated.contains(&name) {
+                        format!("#{name} names a configuration parameter whose stored value is no quantity")
+                    } else {
+                        "the variable is not defined before this feature; forward references are not supported yet".to_owned()
+                    })
+                })?;
             let value = param.value.ok_or_else(refused)?;
             if self.display_unit.is_none() {
                 self.display_unit = History::display_unit(param).map(str::to_owned);

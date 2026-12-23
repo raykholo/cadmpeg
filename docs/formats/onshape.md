@@ -80,6 +80,20 @@ is padded or unpadded base64 of URL-encoded `id=value` pairs joined by `;`.
 Omission, the empty string and `default` select the empty map. Map equality ignores pair order
 and compares value strings directly, with no unit conversion.
 
+A value string of an `external` entry that is one number with an optional
+length or angle unit is a configuration quantity. The Part Studio under the
+fetched prefix holds it as a variable that is in force before the first
+feature. The variable takes the parameter ID as its name. No stored member of
+a linked Part Studio states the names of its configuration parameters, so the
+decoder charges `history.configuration-variable-assumed` (ONSHAPE-056). The
+variable has no `position`, and its `onshape:reference_scope` is
+`configuration`. A later assignment to the same name replaces it for the
+features after the assignment. A captured variable table that states the same
+value keeps its row. A table that states another value leaves the name
+unresolved and charges `history.variable-ambiguous`. A value string of another
+form, such as `true` or a list option, gives no variable; an expression that
+reads its name refuses.
+
 An assembly instance or `parts` record binds to a fetched entry when its
 `documentId`, `elementId` and configuration map equal the entry's values.
 Its `documentVersion` equals the entry's `versionId`; when the entry has no
@@ -109,6 +123,7 @@ resolve through nested `references/` bundles.
 | `external/<n>/features.json` | Referenced Part Studio feature response |
 | `external/<n>/bodydetails.json` | Referenced Part Studio final body response |
 | `external/<n>/export.step` | Referenced Part Studio final geometry |
+| `external/<n>/sketches.json` | Optional solved sketches of the referenced Part Studio in the configuration of the entry |
 
 The STEP member can be absent for a nonempty feature list composed of
 sketches, variable assignments and suppressed features. Other feature lists
@@ -748,6 +763,20 @@ where that geometry puts them. A solved entity that is otherwise missing, has
 another form, or does not agree keeps the geometry of `features.json` and
 charges `sketch.solution-unread`. A suppressed sketch without a solved row
 charges no loss.
+
+`features.json` of a linked Part Studio can state sketches that are solved for
+another configuration than that of its entry. In a Part Studio with
+configuration variables, a sketch without a solved row keeps its geometry only
+when each driving dimension that reads a variable measures its value on that
+geometry. Length, distance, radius, diameter and centerline dimensions have a
+measure; an angle between two sketch lines does not. When a dimension does not
+measure its value or has no measure, the sketch keeps its entities,
+constraints and dimensions as native records without geometry, a feature that
+needs its curves refuses, and the decoder charges `sketch.solution-unread`.
+The same applies to a sketch that refers to geometry outside it, other than
+the origin and the default planes, when an earlier sketch of the Part Studio
+lost its geometry. When no earlier sketch did, such a sketch keeps its
+geometry and charges `sketch.solution-unread` for the assumption.
 
 The top-level `sketches` array in `sketches.json` contains sketch rows.
 Each row identifies its sketch through `featureId`.

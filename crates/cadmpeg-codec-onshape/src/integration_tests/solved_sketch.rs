@@ -10,7 +10,7 @@ use crate::test_support::{fixture, review};
 const GROWTH: f64 = 1.5;
 
 /// The sketch of `plate-fillet` with each line grown by `GROWTH`.
-fn grown(features: &mut Value) {
+pub(super) fn grown(features: &mut Value) {
     for entity in features["features"][0]["entities"].as_array_mut().unwrap() {
         for (row, key) in [("geometry", "pntX"), ("geometry", "pntY")] {
             let value = entity[row][key].as_f64().unwrap_or(0.0) * GROWTH;
@@ -23,7 +23,7 @@ fn grown(features: &mut Value) {
     }
 }
 
-fn solution(features: &Value) -> Value {
+pub(super) fn solution(features: &Value) -> Value {
     let sketch = &features["features"][0];
     let entities: Vec<Value> = sketch["entities"]
         .as_array()

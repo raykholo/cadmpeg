@@ -4,6 +4,8 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
+use cadmpeg_core::json;
+use cadmpeg_ir::design::ids::ParameterId;
 use cadmpeg_ir::ids::ProductDefinitionId;
 use serde_json::Value;
 
@@ -15,6 +17,10 @@ use super::parameter_usage::ParameterUsage;
 use super::{features, Report};
 use crate::archive::Bundle;
 use crate::loss::OnshapeLossCode;
+
+/// How far the decimal text of a configuration value and of the same value in
+/// a variable table can lie apart, relative to the value.
+const CONFIGURED_VALUE_RELATIVE_TOLERANCE: f64 = 1e-9;
 
 #[derive(Debug, Clone)]
 pub(super) struct ExternalVariableStudio {
@@ -145,35 +151,124 @@ pub(super) fn load_local_table(
         let Ok(id) = parameter::mint(&format!("local-table:{}:{index}:{}", eid, entry.name)) else {
             continue;
         };
-        let row = Row::new(&entry.raw_row, entry.dimension, 0, index)
-            .with_value(Some(entry.value))
-            .with_pre_timeline();
-        let parameter = Parameter {
+        history.parameters.push(pre_timeline(
             id,
-            owner: None,
-            name: entry.name.clone(),
-            dimension: entry.dimension,
-            value: Some(entry.value),
-            definition: Definition {
-                expression: entry.expression,
-                dependencies: Vec::new(),
-            },
-            kind: Kind::Variable {
-                display_unit: entry.display_unit,
-                description: entry.description,
-                active: true,
-                reference: Some(ReferenceProvenance {
-                    scope: VariableReferenceScope::LocalTable,
-                    document_id: None,
-                    version_id: None,
-                    element_id: Some(eid.to_owned()),
-                    definition: None,
-                    source_name: entry.name,
-                }),
-            },
-            row,
+            entry,
+            index,
+            VariableReferenceScope::LocalTable,
+            Some(eid.to_owned()),
+        ));
+    }
+}
+
+/// The variable of `entry`, in force before the first feature.
+fn pre_timeline(
+    id: ParameterId,
+    entry: TableEntry,
+    index: usize,
+    scope: VariableReferenceScope,
+    element_id: Option<String>,
+) -> Parameter {
+    Parameter {
+        id,
+        owner: None,
+        name: entry.name.clone(),
+        dimension: entry.dimension,
+        value: Some(entry.value),
+        definition: Definition {
+            expression: entry.expression,
+            dependencies: Vec::new(),
+        },
+        kind: Kind::Variable {
+            display_unit: entry.display_unit,
+            description: entry.description,
+            active: true,
+            reference: Some(ReferenceProvenance {
+                scope,
+                document_id: None,
+                version_id: None,
+                element_id,
+                definition: None,
+                source_name: entry.name,
+            }),
+        },
+        row: Row::new(&entry.raw_row, entry.dimension, 0, index)
+            .with_value(Some(entry.value))
+            .with_pre_timeline(),
+    }
+}
+
+/// States each quantity of `configuration` as a variable in force before the
+/// first feature. A captured variable table that states the same value keeps
+/// its row; one that states another value leaves the name unresolved.
+pub(super) fn load_configuration(
+    configuration: &BTreeMap<String, String>,
+    eid: &str,
+    history: &mut History,
+    sources: &mut Sources<'_>,
+    report: &mut Report,
+) {
+    let mut stated = Vec::new();
+    for (index, (name, text)) in configuration.iter().enumerate() {
+        if !expression::is_variable_name(name) || history.unresolved.contains(name) {
+            continue;
+        }
+        let entry = expression::literal(text)
+            .then(|| parse_entry(name.clone(), &json!({"value": text})).ok())
+            .flatten();
+        let Some(entry) = entry else {
+            history.unstated.insert(name.clone());
+            continue;
         };
-        history.parameters.push(parameter);
+        history.configured = true;
+        let tabled = history
+            .variables()
+            .find(|parameter| parameter.name == *name)
+            .map(|parameter| {
+                parameter.dimension == entry.dimension
+                    && parameter.value.is_some_and(|value| {
+                        (value - entry.value).abs()
+                            <= CONFIGURED_VALUE_RELATIVE_TOLERANCE * entry.value.abs()
+                    })
+            });
+        match tabled {
+            Some(true) => continue,
+            Some(false) => {
+                history
+                    .parameters
+                    .retain(|parameter| parameter.name != *name);
+                history.unresolved.insert(name.clone());
+                sources.ambiguous_variables.insert(name.clone(), None);
+                report.push_coded(
+                    name,
+                    OnshapeLossCode::VariableAmbiguous,
+                    format!("the configuration and the variable table state different values of {name:?}; left unresolved"),
+                );
+                continue;
+            }
+            None => {}
+        }
+        let Ok(id) = parameter::mint(&format!("configuration:{eid}:{name}")) else {
+            continue;
+        };
+        history.parameters.push(pre_timeline(
+            id,
+            entry,
+            index,
+            VariableReferenceScope::Configuration,
+            None,
+        ));
+        stated.push(name.as_str());
+    }
+    if !stated.is_empty() {
+        report.push_coded(
+            eid,
+            OnshapeLossCode::ConfigurationVariableAssumed,
+            format!(
+                "the reference to the Part Studio states the configuration quantities {}; the reader takes each configuration parameter id as the name of a variable in force before the first feature",
+                stated.join(", ")
+            ),
+        );
     }
 }
 

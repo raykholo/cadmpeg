@@ -453,7 +453,7 @@ impl Trace {
 
     /// The distance between two points, a point and a line, or two parallel
     /// lines, of which `self` gives its ends.
-    fn separation(&self, other: &Self) -> Mapping<f64> {
+    pub(super) fn separation(&self, other: &Self) -> Mapping<f64> {
         match (*self, *other) {
             (Self::Point(a), Self::Point(b)) => {
                 let [u, v] = sub(a, b);

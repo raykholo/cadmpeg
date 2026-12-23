@@ -41,6 +41,13 @@ pub(super) struct History {
     pub(super) parameters: Vec<Parameter>,
     /// The variables whose latest binding is not read.
     pub(super) unresolved: BTreeSet<String>,
+    /// Whether the configuration of the Part Studio states a quantity.
+    pub(super) configured: bool,
+    /// The configuration parameters whose stored value is no quantity.
+    pub(super) unstated: BTreeSet<String>,
+    /// Whether a sketch so far has stored geometry that is not proven for
+    /// the configuration of the Part Studio.
+    pub(super) unproven_sketch: bool,
     /// The values that the captured variable table states for the variables
     /// that one feature assigns.
     pub(super) tabled: BTreeMap<String, (super::expression::Dimension, f64)>,
@@ -112,12 +119,15 @@ pub(super) struct Staged {
     pub(super) parameters: Vec<Parameter>,
     pub(super) sketch: Option<SolvedSketch>,
     pub(super) plane: Option<OffsetPlane>,
+    /// Whether the geometry of `sketch` is not proven for the configuration.
+    pub(super) unproven_sketch: bool,
 }
 
 impl Staged {
     /// Joins the records to the history, and gives the plane the feature makes.
     pub(super) fn commit(self, history: &mut History, inputs: &Inputs<'_>) -> Option<OffsetPlane> {
         history.parameters.extend(self.parameters);
+        history.unproven_sketch |= self.unproven_sketch;
         inputs.sketches.borrow_mut().extend(self.sketch);
         self.plane
     }

@@ -22,6 +22,7 @@ use super::{
     id, number, optional_rows, query as compressed, rows, text, topology, Mapping,
 };
 
+mod configured;
 mod face;
 mod outside;
 mod record;
@@ -607,6 +608,7 @@ pub(super) fn map(
     let native = text(feature, "featureId")?;
     let sketch_id = record::mint_sketch(native)?;
     let created_plane = std::cell::Cell::new(false);
+    let on_face = std::cell::Cell::new(false);
     let imprinted = matches!(
         super::features::enabled(feature, "disableImprinting"),
         Ok(false)
@@ -615,6 +617,7 @@ pub(super) fn map(
     let mut plane = frame(
         feature,
         &|face| {
+            on_face.set(true);
             let state = inputs.load(ordinal, feature)?;
             let support = state.face_frame(face)?;
             if imprinted {
@@ -840,6 +843,7 @@ pub(super) fn map(
         history,
     };
     let outside = Outside::new(inputs, history, ordinal, feature, frame);
+    let constraint_notes = report.notes.len();
     for (index, constraint) in optional_rows(feature, "constraints")?.iter().enumerate() {
         let stated = constraint_row(
             (constraint, index),
@@ -885,6 +889,28 @@ pub(super) fn map(
                     format!("{kind} sketch constraint is not supported yet: {reason}; kept the solved sketch geometry"),
                 );
             }
+        }
+    }
+    match configured::proof(feature, on_face.get(), &sketch, staged, inputs, history)? {
+        configured::Proof::Holds => {}
+        configured::Proof::Assumed => report.push_coded(
+            native,
+            crate::loss::OnshapeLossCode::SketchSolutionUnread,
+            "the Part Studio has a configuration and the bundle holds no solved row of this sketch, which refers to geometry outside it; assumed that the geometry of the last edit is solved for this configuration",
+        ),
+        configured::Proof::Missing(reason) => {
+            let mut notes = report.notes.split_off(constraint_notes);
+            notes.retain(|note| {
+                !crate::loss::OnshapeLossCode::ConstraintNotSupported.matches(note)
+            });
+            report.notes.extend(notes);
+            report.push_coded(
+                native,
+                crate::loss::OnshapeLossCode::SketchSolutionUnread,
+                format!("{reason}; the bundle holds no solved row of this sketch for the configuration of the Part Studio, so the sketch keeps its entities, constraints and dimensions without geometry"),
+            );
+            configured::withdraw(&mut sketch);
+            staged.unproven_sketch = true;
         }
     }
     staged.sketch = Some(sketch);

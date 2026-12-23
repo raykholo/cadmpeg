@@ -13,6 +13,8 @@ pub(super) enum VariableReferenceScope {
     LocalTable,
     SameDocument,
     External,
+    /// A parameter of the configuration of the Part Studio.
+    Configuration,
 }
 
 #[derive(Debug, Clone)]
@@ -100,6 +102,17 @@ impl Parameter {
     /// Whether its value follows from an expression the reader evaluates.
     pub(super) fn evaluated(&self) -> bool {
         !self.definition.dependencies.is_empty() || self.definition.expression.contains('(')
+    }
+
+    /// Whether the configuration of the Part Studio states this variable.
+    pub(super) fn is_configured(&self) -> bool {
+        matches!(
+            &self.kind,
+            Kind::Variable {
+                reference: Some(reference),
+                ..
+            } if reference.scope == VariableReferenceScope::Configuration
+        )
     }
 
     /// Whether this parameter defines an active Part Studio variable binding.

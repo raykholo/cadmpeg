@@ -104,6 +104,9 @@ fn positions<'a>(sources: &'a Sources<'_>) -> impl Fn(&Parameter) -> Option<usiz
         }
     }
     move |parameter| {
+        if parameter.is_configured() {
+            return None;
+        }
         if sources.variable_rows.is_empty() || !assigned(parameter) {
             return Some(parameter.row.index);
         }
@@ -247,6 +250,7 @@ pub(super) fn project_one<'a>(
             VariableReferenceScope::LocalTable => "local",
             VariableReferenceScope::SameDocument => "same_document",
             VariableReferenceScope::External => "external",
+            VariableReferenceScope::Configuration => "configuration",
         };
         if let Some(opt) = option(scope_label) {
             source_settings.insert(cadmpeg_ir::codec_name!("onshape:reference_scope"), opt);

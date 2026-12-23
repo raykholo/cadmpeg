@@ -504,3 +504,15 @@ Need: Extrude texts that hold characters with counters, separate dots, nested ou
 Conflict: A font that draws an outline inside a counter, such as a dotted zero, gives a face that the filtered query excludes and a whole-text profile includes.
 
 Note: The decoder selects the whole text when the region ids count the outer outlines of its characters, and for a selection of every region only when no character has a counter (`onshape.md`, sketch-region queries). It charges `sketch.region-text-outlines-assumed`.
+
+## ONSHAPE-056 — Variable name of a configuration parameter
+
+Question: Is the parameter ID in the configuration string of a linked Part Studio always the name that its expressions read after `#`?
+
+Known: The configuration string of an `external` entry states values by parameter ID (`onshape.md`, external entries). Expressions of the linked `features.json` read the same names, and no other stored member of that Part Studio defines them.
+
+Need: The configuration response of a linked Part Studio with a configuration variable that was renamed after its creation, with the configuration string of an instance of it.
+
+Conflict: A parameter whose ID and variable name differ leaves the expression without a variable, or gives it the value of another parameter.
+
+Note: The decoder takes the parameter ID as the variable name and charges `history.configuration-variable-assumed`.
