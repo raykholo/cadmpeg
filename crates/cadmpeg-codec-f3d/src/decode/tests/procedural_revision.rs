@@ -1693,7 +1693,7 @@ fn generated_revision_offset_over_an_uncached_helix_surface_round_trips() {
 }
 
 #[test]
-fn source_less_offset_over_a_helix_surface_refuses_a_negated_normal() {
+fn source_less_offset_over_a_helix_surface_reduces_a_negated_normal() {
     use cadmpeg_ir::geometry::procedural_surfaces::ProceduralSurfaceDefinition;
     use cadmpeg_ir::geometry::surface_payloads::OffsetSurfaceConstruction;
 
@@ -1732,12 +1732,14 @@ fn source_less_offset_over_a_helix_surface_refuses_a_negated_normal() {
         });
     }
 
-    let mut encoded = Vec::new();
-    let error = F3dCodec
-        .plan(EncodeInput::new(&source_less, None))
-        .and_then(|plan| plan.write_to(&mut encoded))
-        .expect_err("negated helix offset normal");
-    assert!(error.to_string().contains("false first boolean"), "{error}");
+    crate::test_support::assert_written_with_loss(
+        &source_less,
+        None,
+        &crate::loss::F3dLossCode::WriterProceduralReduced
+            .kind()
+            .to_string(),
+        "false first boolean",
+    );
 }
 
 #[test]
