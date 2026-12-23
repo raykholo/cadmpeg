@@ -1068,7 +1068,8 @@ pub(crate) enum F3dLossCode {
     FeatureProfileLoopFlagsAssumed,
     /// Extrude profile selections took regions from the faces a cut changed, at one point per region.
     FeatureProfileCutRegionsAssumed,
-    /// A stored transition certifies regions with stale curve identities.
+    /// A stored transition or the surviving curves settle a region selection
+    /// with stale curve identities.
     FeatureProfileRegionIdentitiesStale,
     /// A profile selection within a Sketch resolves to no region of the Sketch
     /// curves and stays a native pick. The message names the reason.

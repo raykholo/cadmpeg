@@ -9,6 +9,8 @@ use cadmpeg_ir::math::{Point2, Point3, Vector3};
 use cadmpeg_ir::scalar::PositiveLength;
 use cadmpeg_ir::units::{FinitePoint2, UnitVector2};
 
+mod removed_curves;
+
 #[test]
 fn an_unlisted_corner_arc_closes_the_selected_region() {
     let id = SketchId::mint("synthetic:test:sketch#rounded").unwrap();
@@ -494,4 +496,390 @@ fn a_later_match_refused_by_the_assumption_gate_charges_no_later_curve_loss() {
         assert!(work.assumed_flags()[12]);
         Ok(())
     });
+}
+
+type StoredMember = (u32, u32, [u32; 2]);
+
+/// A selection of one selected region with loop `own`, made up of `atomics`.
+/// Each atomic region is an exterior loop and an optional hole loop.
+fn atomic_operand(
+    own: &[StoredMember],
+    atomics: &[(&[StoredMember], Option<&[StoredMember]>)],
+) -> DesignSketchProfileOperand {
+    let ring = |members: &[StoredMember], hole: bool| {
+        let members = members
+            .iter()
+            .map(|(primary, flag, [piece, count])| cadmpeg_core::json!({"kind_offset":0,"curve_primary_id":primary,"curve_primary_id_offset":0,"incidence_words_offset":0,"incidence_words":[0,0,0,flag,piece,count,0,0],"kind":3}))
+            .collect::<Vec<_>>();
+        cadmpeg_core::json!({"member_count_offset":0,"members":members,"hole":hole})
+    };
+    let atomics = atomics
+        .iter()
+        .map(|(outer, hole)| {
+            let loops = std::iter::once(ring(outer, false))
+                .chain(hole.iter().map(|hole| ring(hole, true)))
+                .collect::<Vec<_>>();
+            cadmpeg_core::json!({"region_ordinal":0,"loop_count_offset":0,"loops":loops})
+        })
+        .collect::<Vec<_>>();
+    cadmpeg_core::serde_erase::json::from_value(cadmpeg_core::json!({
+        "scope_reference_ordinal":0,"record_index":1,"byte_offset":0,"class_tag":"411","asset_id":"00000000-0000-0000-0000-000000000001","asset_id_offset":1,"entity_id":"1_42","entity_suffix":42,"entity_reference_offset":2,"paired_class_tag":"262","paired_byte_offset":3,
+        "region_selection":{"record_index":4,"byte_offset":0,"class_tag":"382","region_count_offset":0,"regions":[ring(own, false)],"atomic_regions":atomics,"companion_class_tag":"291","companion_byte_offset":0}
+    })).unwrap()
+}
+
+/// A plate of curves 1 to 4 whose top side lies on the longer line 5, with a
+/// square island of curves 6 to 9.
+fn plate_with_island() -> Vec<SketchEntity> {
+    let id = rounded_id();
+    vec![
+        line(&id, 1, (0., 0.), (10., 0.)),
+        line(&id, 2, (10., 0.), (10., 8.)),
+        line(&id, 3, (10., 8.), (0., 8.)),
+        line(&id, 4, (0., 8.), (0., 0.)),
+        line(&id, 5, (12., 8.), (-2., 8.)),
+        line(&id, 6, (3., 3.), (5., 3.)),
+        line(&id, 7, (5., 3.), (5., 5.)),
+        line(&id, 8, (5., 5.), (3., 5.)),
+        line(&id, 9, (3., 5.), (3., 3.)),
+    ]
+}
+
+const PLATE: [StoredMember; 5] = [
+    (1, 0, [1, 1]),
+    (2, 0, [1, 1]),
+    (3, 0, [1, 1]),
+    (4, 0, [1, 1]),
+    (5, 0, [2, 3]),
+];
+
+fn island(flag: u32, primaries: std::ops::RangeInclusive<u32>) -> Vec<StoredMember> {
+    primaries.map(|primary| (primary, flag, [1, 1])).collect()
+}
+
+#[test]
+fn a_coincident_exterior_and_an_island_settled_by_flags_select_both_atomic_regions() {
+    let entities = plate_with_island();
+    let curves = (1u32..=9)
+        .map(|primary| curve_identity(primary, None))
+        .collect::<Vec<_>>();
+    let sketch = sketch_of(rounded_id());
+    let (hole, inner) = (island(1, 6..=9), island(0, 6..=9));
+    let profile = atomic_operand(
+        &PLATE,
+        &[
+            (PLATE.as_slice(), Some(hole.as_slice())),
+            (inner.as_slice(), None),
+        ],
+    );
+    let selected = with_resolution(&entities, |work, resolution| {
+        let selected = resolve(
+            "stream", &profile, &sketch, &curves, &entities, resolution, false,
+        )?;
+        work.finish_selection();
+        assert!(work.losses().is_empty());
+        Ok(selected)
+    });
+    let Some(PlanarProfileRef::SketchRegions { regions, .. }) = selected else {
+        panic!("the two atomic regions");
+    };
+    let [SketchProfileRegion::Trimmed {
+        outer_boundary: plate,
+        hole_boundaries: plate_holes,
+    }, SketchProfileRegion::Trimmed {
+        outer_boundary: square,
+        hole_boundaries: square_holes,
+    }] = regions.as_slice()
+    else {
+        panic!("two trimmed regions");
+    };
+    let square_curves = entities[5..]
+        .iter()
+        .map(SketchEntity::id)
+        .collect::<std::collections::HashSet<_>>();
+    assert_eq!(plate.iter().count(), 4);
+    assert!(plate
+        .iter()
+        .all(|use_| !square_curves.contains(&use_.entity)));
+    let [plate_hole] = plate_holes.as_slice() else {
+        panic!("the island is the one hole of the plate");
+    };
+    assert!(square_holes.is_empty());
+    for boundary in [plate_hole, square] {
+        assert_eq!(
+            boundary
+                .iter()
+                .map(|use_| &use_.entity)
+                .collect::<std::collections::HashSet<_>>(),
+            square_curves
+        );
+    }
+}
+
+#[test]
+fn an_island_of_opposed_coincident_lines_stays_unread() {
+    let id = rounded_id();
+    let mut entities = plate_with_island();
+    entities.extend([
+        line(&id, 10, (5., 3.), (3., 3.)),
+        line(&id, 11, (5., 5.), (5., 3.)),
+        line(&id, 12, (3., 5.), (5., 5.)),
+        line(&id, 13, (3., 3.), (3., 5.)),
+    ]);
+    let curves = (1u32..=13)
+        .map(|primary| curve_identity(primary, None))
+        .collect::<Vec<_>>();
+    let sketch = sketch_of(id);
+    let (hole, inner) = (island(1, 6..=13), island(0, 6..=13));
+    let profile = atomic_operand(
+        &PLATE,
+        &[
+            (PLATE.as_slice(), Some(hole.as_slice())),
+            (inner.as_slice(), None),
+        ],
+    );
+    let selected = with_resolution(&entities, |_, resolution| {
+        resolve(
+            "stream", &profile, &sketch, &curves, &entities, resolution, false,
+        )
+    });
+    assert!(selected.is_none());
+}
+
+fn whole_alias_fixture(
+    copies: usize,
+) -> (
+    Sketch,
+    Vec<SketchEntity>,
+    Vec<SketchCurveIdentity>,
+    DesignSketchProfileOperand,
+) {
+    use cadmpeg_ir::geometry::pcurve::PcurveNurbs;
+    use cadmpeg_ir::scalar::{Angle, Length};
+
+    let id = SketchId::mint("synthetic:test:sketch#whole-aliases").unwrap();
+    let geometry = [
+        SketchGeometry::line(Point2::new(0.0, 0.0), Point2::new(4.0, 0.0)).unwrap(),
+        SketchGeometry::arc(
+            Point2::new(3.0, 0.0),
+            Length::new(1.0).unwrap(),
+            Angle::ZERO,
+            Angle::QUARTER_TURN,
+        )
+        .unwrap(),
+        SketchGeometry::Curve(PlanarCurve::Nurbs(
+            PcurveNurbs::from_lanes(
+                2,
+                vec![0.0, 0.0, 0.0, 1.0, 1.0, 1.0],
+                vec![
+                    Point2::new(3.0, 1.0),
+                    Point2::new(1.5, 3.0),
+                    Point2::new(0.0, 1.0),
+                ],
+                Some(vec![1.0, 0.75, 1.0]),
+                false,
+            )
+            .unwrap(),
+        )),
+        SketchGeometry::line(Point2::new(0.0, 1.0), Point2::new(0.0, 0.0)).unwrap(),
+    ];
+    let mut entities = Vec::new();
+    let mut curves = Vec::new();
+    let mut members = Vec::new();
+    for geometry in geometry {
+        for _ in 0..copies {
+            let primary = u32::try_from(entities.len() + 1).unwrap();
+            entities.push(SketchEntity::new(
+                crate::ids::neutral_sketch_curve_id(&id, u64::from(primary), 0),
+                id.clone(),
+                geometry.clone(),
+            ));
+            curves.push(SketchCurveIdentity {
+                id: format!("stream:curve-{primary}"),
+                record_index: primary,
+                owner_reference: Some(42),
+                geometry_group: None,
+                class_tag: "450".to_owned().try_into().unwrap(),
+                byte_offset: 0,
+                geometry_offset: 0,
+                entity_genesis: None,
+                primary_id: u64::from(primary).try_into().unwrap(),
+                secondary_id: 0,
+                geometry: None,
+                planar_z_noise: None,
+                tail_marker: None,
+                construction: None,
+                fixed: None,
+            });
+            members.push(cadmpeg_core::json!({"kind_offset":0,"curve_primary_id":primary,"curve_primary_id_offset":0,"incidence_words_offset":0,"incidence_words":[0,0,0,0,1,1,0,0],"kind":3}));
+        }
+    }
+    let profile = cadmpeg_core::serde_erase::json::from_value(cadmpeg_core::json!({
+        "scope_reference_ordinal":0,"record_index":1,"byte_offset":0,"class_tag":"411","asset_id":"00000000-0000-0000-0000-000000000001","asset_id_offset":1,"entity_id":"1_42","entity_suffix":42,"entity_reference_offset":2,"paired_class_tag":"262","paired_byte_offset":3,
+        "region_selection":{"record_index":4,"byte_offset":0,"class_tag":"382","region_count_offset":0,"regions":[{"member_count_offset":0,"members":members}],"companion_class_tag":"291","companion_byte_offset":0}
+    })).unwrap();
+    let sketch = Sketch {
+        id,
+        name: None,
+        visible: None,
+        frame: xy_frame(),
+        origin: None,
+        profiles: Vec::new(),
+        native_ref: None,
+    };
+    (sketch, entities, curves, profile)
+}
+
+fn whole_alias_selection(
+    sketch: &Sketch,
+    entities: &[SketchEntity],
+    curves: &[SketchCurveIdentity],
+    profile: &DesignSketchProfileOperand,
+) -> Option<PlanarProfileRef> {
+    crate::test_support::with_decode_context(|ctx| {
+        let work = crate::design::geometry::ProfileGeometryWork::new();
+        resolve_whole_curve_aliases(
+            "stream",
+            profile,
+            sketch,
+            curves,
+            entities,
+            ScopedExtrudeProfileResolution {
+                entities,
+                spatial_entities: &[],
+                histories: &[],
+                linear_tolerance: 1.0e-7,
+                angular_tolerance: 1.0e-9,
+                profile_work: &work,
+                ctx,
+            },
+        )
+    })
+    .unwrap()
+}
+
+#[test]
+fn whole_curve_aliases_select_the_first_equal_geometry_members() {
+    for copies in [2, 4] {
+        let (sketch, entities, curves, profile) = whole_alias_fixture(copies);
+        let selected = whole_alias_selection(&sketch, &entities, &curves, &profile).unwrap();
+        let PlanarProfileRef::SketchRegions { regions, .. } = selected else {
+            panic!("explicit region");
+        };
+        assert_eq!(regions.len(), 1);
+        let SketchProfileRegion::Trimmed {
+            outer_boundary,
+            hole_boundaries,
+        } = &regions[0]
+        else {
+            panic!("trimmed boundary");
+        };
+        assert!(hole_boundaries.is_empty());
+        let actual = outer_boundary
+            .iter()
+            .map(|use_| use_.entity.clone())
+            .collect::<std::collections::HashSet<_>>();
+        let expected = entities
+            .chunks(copies)
+            .map(|group| group[0].id().clone())
+            .collect();
+        assert_eq!(actual, expected);
+        assert_eq!(
+            profile.region_selection.as_ref().unwrap().regions[0]
+                .members
+                .len(),
+            entities.len()
+        );
+    }
+}
+
+#[test]
+fn whole_curve_aliases_reject_conflicting_traversal_flags() {
+    let (sketch, entities, curves, mut profile) = whole_alias_fixture(2);
+    profile.region_selection.as_mut().unwrap().regions[0].members[1].incidence_flag = true;
+    assert!(whole_alias_selection(&sketch, &entities, &curves, &profile).is_none());
+}
+
+#[test]
+fn whole_curve_aliases_reject_partial_members() {
+    let (sketch, entities, curves, mut profile) = whole_alias_fixture(2);
+    profile.region_selection.as_mut().unwrap().regions[0].members[0].incidence_values[1] =
+        crate::records::topology::sketch_profile::DesignRegionIncidence::try_from(2).unwrap();
+    assert!(whole_alias_selection(&sketch, &entities, &curves, &profile).is_none());
+}
+
+#[test]
+fn whole_curve_aliases_reject_missing_identities() {
+    let (sketch, entities, mut curves, profile) = whole_alias_fixture(2);
+    curves.pop();
+    assert!(whole_alias_selection(&sketch, &entities, &curves, &profile).is_none());
+}
+
+#[test]
+fn whole_curve_aliases_require_exact_nurbs_geometry() {
+    use cadmpeg_ir::geometry::pcurve::PcurveNurbs;
+
+    let (sketch, mut entities, curves, profile) = whole_alias_fixture(2);
+    let index = entities
+        .iter()
+        .position(|entity| {
+            matches!(
+                entity.geometry,
+                SketchGeometry::Curve(PlanarCurve::Nurbs(_))
+            )
+        })
+        .unwrap()
+        + 1;
+    entities[index].geometry = SketchGeometry::Curve(PlanarCurve::Nurbs(
+        PcurveNurbs::from_lanes(
+            2,
+            vec![0.0, 0.0, 0.0, 1.0, 1.0, 1.0],
+            vec![
+                Point2::new(3.0, 1.0),
+                Point2::new(1.5, 4.0),
+                Point2::new(0.0, 1.0),
+            ],
+            Some(vec![1.0, 0.75, 1.0]),
+            false,
+        )
+        .unwrap(),
+    ));
+    assert!(whole_alias_selection(&sketch, &entities, &curves, &profile).is_none());
+}
+
+#[test]
+fn whole_curve_aliases_require_the_complete_sketch_curve_set() {
+    let (sketch, mut entities, curves, profile) = whole_alias_fixture(2);
+    entities.push(SketchEntity::new(
+        crate::ids::neutral_sketch_curve_id(&sketch.id, 100, 0),
+        sketch.id.clone(),
+        SketchGeometry::line(Point2::new(1.0, 0.0), Point2::new(1.0, 1.0)).unwrap(),
+    ));
+    assert!(whole_alias_selection(&sketch, &entities, &curves, &profile).is_none());
+}
+
+#[test]
+fn whole_curve_aliases_reject_an_unselected_curve_extension() {
+    let (sketch, mut entities, curves, profile) = whole_alias_fixture(2);
+    for entity in &mut entities[..2] {
+        entity.geometry =
+            SketchGeometry::line(Point2::new(0.0, 0.0), Point2::new(5.0, 0.0)).unwrap();
+    }
+    assert!(whole_alias_selection(&sketch, &entities, &curves, &profile).is_none());
+}
+
+#[test]
+fn whole_curve_aliases_accept_a_joint_offset_within_the_linear_tolerance() {
+    for (offset, resolves) in [(6.0e-8, true), (1.0e-3, false)] {
+        let (sketch, mut entities, curves, profile) = whole_alias_fixture(2);
+        for entity in &mut entities[6..] {
+            entity.geometry =
+                SketchGeometry::line(Point2::new(0.0, 1.0 + offset), Point2::new(0.0, 0.0))
+                    .unwrap();
+        }
+        assert_eq!(
+            whole_alias_selection(&sketch, &entities, &curves, &profile).is_some(),
+            resolves
+        );
+    }
 }

@@ -2883,6 +2883,7 @@ fn match_member_rings(
     let mut joined_rings = 0usize;
     let mut crossing_runs = false;
     let mut coincident = false;
+    let mut coincident_direction = false;
     let mut coincident_circle_piece = false;
     let mut identity_unique = true;
     for (ring_index, members) in rings.iter().enumerate() {
@@ -2901,6 +2902,7 @@ fn match_member_rings(
                 &candidates
             };
             let mut identity_matches = 0usize;
+            let mut ring_coincident = false;
             for MemberRingCandidate {
                 face: index,
                 hole,
@@ -2940,7 +2942,7 @@ fn match_member_rings(
                     ring.has_curves(members)
                 };
                 identity_matches += usize::from(has_curves);
-                coincident |= ring.shared_fragments() != 0 && has_curves;
+                ring_coincident |= ring.shared_fragments() != 0 && has_curves;
                 let ring_matched = if counted_coincident {
                     has_curves
                 } else {
@@ -2990,8 +2992,10 @@ fn match_member_rings(
                 }
                 found = Some((*index, *hole, *joined));
             }
+            coincident |= ring_coincident;
             if found.is_some() {
                 identity_unique &= identity_matches == 1;
+                coincident_direction |= ring_coincident && identity_matches != 1;
                 crossing_runs |= crossing;
                 break;
             }
@@ -3044,6 +3048,7 @@ fn match_member_rings(
         regions,
         assumptions: MemberRingAssumptions {
             coincident,
+            coincident_direction,
             island_absence,
             coincident_circle_piece,
         },
@@ -3084,9 +3089,13 @@ pub(super) struct MemberRingRegions {
 }
 
 /// The selection assumptions that the loss policy charges.
+#[allow(clippy::struct_excessive_bools)]
 pub(super) struct MemberRingAssumptions {
     /// Keep coincident-edge matches for the selection loss policy.
     pub(super) coincident: bool,
+    /// Whether one ring has both a coincident edge and several walks with its
+    /// curves, so that the traversal flag of a coincident edge settles it.
+    pub(super) coincident_direction: bool,
     /// Whether a curve outside the arrangement can lie inside a selected
     /// face, so that its region assumes that the curve makes no island in it.
     pub(super) island_absence: bool,

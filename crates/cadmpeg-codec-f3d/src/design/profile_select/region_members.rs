@@ -3,13 +3,15 @@
 
 use super::{sketch_profile_member_entity, ScopedExtrudeProfileResolution};
 use crate::design::extrude_travel::ExtrudeTravel;
-use crate::design::profiles::PlanarProfileRef;
+use crate::design::profiles::{PlanarProfileRef, SketchProfileRegion};
 use crate::design::sketches::{Sketch, SketchEntity, SketchEntityUse};
 use crate::records::sketch_geometry::SketchCurveIdentity;
 use crate::records::topology::sketch_profile::DesignSketchProfileOperand;
 use cadmpeg_core::CodecError;
 use cadmpeg_ir::design::ops::sketch::PlanarCurve;
 use cadmpeg_ir::math::Point2;
+
+pub(super) mod removed_curves;
 
 pub(super) fn resolve(
     stream: &str,
@@ -29,6 +31,193 @@ pub(super) fn resolve(
         resolution,
         (allow_assumptions, None, false),
     )
+}
+
+pub(super) fn resolve_whole_curve_aliases(
+    stream: &str,
+    profile: &DesignSketchProfileOperand,
+    sketch: &Sketch,
+    curves: &[SketchCurveIdentity],
+    entities: &[SketchEntity],
+    resolution: ScopedExtrudeProfileResolution<'_>,
+) -> Result<Option<PlanarProfileRef>, CodecError> {
+    use std::collections::HashSet;
+
+    let Some(selection) = profile.planar_region_selection() else {
+        return Ok(None);
+    };
+    let [ring] = selection.regions.as_slice() else {
+        return Ok(None);
+    };
+    if ring.hole
+        || !selection.atomic_regions.is_empty()
+        || ring
+            .members
+            .iter()
+            .any(|member| member.incidence_values.map(u32::from) != [1, 1])
+    {
+        return Ok(None);
+    }
+    let Ok(owner) = u32::try_from(profile.entity_id.suffix()) else {
+        return Ok(None);
+    };
+    let mut named = HashSet::new();
+    let mut aliases = HashSet::new();
+    let mut representatives: Vec<(&SketchEntity, bool)> = Vec::new();
+    let mut program = Vec::new();
+    for member in &ring.members {
+        let Some(id) =
+            sketch_profile_member_entity(stream, owner, member, sketch, curves, entities)
+        else {
+            return Ok(None);
+        };
+        if !named.insert(id) {
+            return Ok(None);
+        }
+        let Some(entity) = entities
+            .iter()
+            .find(|entity| entity.id() == id && entity.sketch == sketch.id)
+        else {
+            return Ok(None);
+        };
+        if entity.construction
+            || entity
+                .geometry
+                .curve()
+                .is_none_or(|curve| matches!(curve, PlanarCurve::Point(_)))
+        {
+            return Ok(None);
+        }
+        if let Some((_, reversed)) = representatives
+            .iter()
+            .find(|(held, _)| held.geometry == entity.geometry)
+        {
+            if *reversed != member.incidence_flag {
+                return Ok(None);
+            }
+            aliases.insert(id);
+        } else {
+            representatives.push((entity, member.incidence_flag));
+            program.push((
+                SketchEntityUse {
+                    entity: id.clone(),
+                    reversed: member.incidence_flag,
+                },
+                [1, 1],
+            ));
+        }
+    }
+    if aliases.is_empty()
+        || entities.iter().any(|entity| {
+            entity.sketch == sketch.id
+                && !entity.construction
+                && entity
+                    .geometry
+                    .curve()
+                    .is_some_and(|curve| !matches!(curve, PlanarCurve::Point(_)))
+                && !named.contains(entity.id())
+        })
+    {
+        return Ok(None);
+    }
+    let canonical = entities
+        .iter()
+        .filter(|entity| entity.sketch == sketch.id && !aliases.contains(entity.id()))
+        .cloned()
+        .collect::<Vec<_>>();
+    let Some(selected) = crate::design::geometry::arrangement_regions_matching_counted_rings(
+        sketch,
+        &canonical,
+        &[program],
+        (&HashSet::new(), &HashSet::new()),
+        resolution.linear_tolerance,
+        resolution.profile_work,
+        resolution.ctx,
+    )?
+    else {
+        return Ok(None);
+    };
+    if !selected.identity_unique
+        || selected.regions.len() != 1
+        || selected.assumptions.coincident
+        || selected.assumptions.island_absence
+        || selected.assumptions.coincident_circle_piece
+        || selected.unnamed_split_ignored
+        || selected.joined_rings != 0
+        || selected.crossing_runs_assumed()
+    {
+        return Ok(None);
+    }
+    let [SketchProfileRegion::Trimmed {
+        outer_boundary,
+        hole_boundaries,
+    }] = selected.regions.as_slice()
+    else {
+        return Ok(None);
+    };
+    if !hole_boundaries.is_empty() {
+        return Ok(None);
+    }
+    for (entity, _) in representatives {
+        let range = match &entity.geometry {
+            crate::design::sketches::SketchGeometry::Curve(PlanarCurve::Circle { .. }) => {
+                Some([0.0, std::f64::consts::TAU])
+            }
+            geometry => crate::design::geometry::sketch_geometry_parameter_range(geometry),
+        };
+        let Some([start, end]) = range else {
+            return Ok(None);
+        };
+        let mut intervals = outer_boundary
+            .iter()
+            .filter(|use_| &use_.entity == entity.id())
+            .map(|use_| {
+                let [a, b] = use_.parameter_range.endpoints();
+                [a.min(b), a.max(b)]
+            })
+            .collect::<Vec<_>>();
+        intervals.sort_by(|a, b| a[0].total_cmp(&b[0]));
+        let mut covered = start.min(end);
+        for [a, b] in intervals {
+            if a > covered && !parameter_gap_within_tolerance(entity, [covered, a], resolution)? {
+                return Ok(None);
+            }
+            covered = covered.max(b);
+        }
+        let last = start.max(end);
+        if covered < last && !parameter_gap_within_tolerance(entity, [covered, last], resolution)? {
+            return Ok(None);
+        }
+    }
+    Ok(PlanarProfileRef::sketch_regions(sketch.id.clone(), selected.regions).ok())
+}
+
+/// Whether the points of `entity` at the ends and the middle of `gap` lie
+/// within the linear tolerance of one another. The middle point separates a
+/// joint offset from a full turn, whose ends also meet.
+fn parameter_gap_within_tolerance(
+    entity: &SketchEntity,
+    gap: [f64; 2],
+    resolution: ScopedExtrudeProfileResolution<'_>,
+) -> Result<bool, CodecError> {
+    let [from, to] = gap;
+    let mut points = Vec::with_capacity(3);
+    for parameter in [from, from + (to - from) * 0.5, to] {
+        let Some(point) = crate::design::geometry::sketch_geometry_point(
+            &entity.geometry,
+            parameter,
+            resolution.ctx,
+        )?
+        else {
+            return Ok(false);
+        };
+        points.push(point);
+    }
+    Ok(points.iter().enumerate().all(|(index, left)| {
+        points[..index]
+            .iter()
+            .all(|right| (left.u - right.u).hypot(left.v - right.v) <= resolution.linear_tolerance)
+    }))
 }
 
 /// The selection of a counted member list that closes once the curves that
@@ -223,7 +412,7 @@ fn resolve_with_bridge(
     };
     let crossing_runs_assumed = selected.crossing_runs_assumed();
     if !allow_assumptions
-        && ((selected.assumptions.coincident && !selected.identity_unique)
+        && (selected.assumptions.coincident_direction
             || selected.assumptions.island_absence
             || selected.assumptions.coincident_circle_piece
             || crossing_runs_assumed)
@@ -238,7 +427,9 @@ fn resolve_with_bridge(
         if crossing_runs_assumed {
             resolution.profile_work.note_crossing_runs_assumed();
         }
-        if selected.assumptions.coincident && (allow_assumptions || !selected.identity_unique) {
+        if selected.assumptions.coincident
+            && (allow_assumptions || selected.assumptions.coincident_direction)
+        {
             resolution.profile_work.note_coincident_direction_assumed();
         }
         if selected.assumptions.island_absence {
@@ -341,7 +532,7 @@ fn resolve_atomic_regions(
             };
             let crossing_runs = selected.crossing_runs_assumed();
             if !allow_assumptions
-                && ((selected.assumptions.coincident && !selected.identity_unique)
+                && (selected.assumptions.coincident_direction
                     || selected.assumptions.island_absence
                     || selected.assumptions.coincident_circle_piece
                     || crossing_runs)
@@ -355,8 +546,8 @@ fn resolve_atomic_regions(
                 return Ok(None);
             };
             crossing_runs_assumed |= crossing_runs;
-            coincident_assumed |=
-                selected.assumptions.coincident && (allow_assumptions || !selected.identity_unique);
+            coincident_assumed |= selected.assumptions.coincident
+                && (allow_assumptions || selected.assumptions.coincident_direction);
             island_absence_assumed |= selected.assumptions.island_absence;
             coincident_circle_assumed |= selected.assumptions.coincident_circle_piece;
             joined_rings |= selected.joined_rings != 0;

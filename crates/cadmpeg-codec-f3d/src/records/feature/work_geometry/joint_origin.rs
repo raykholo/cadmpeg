@@ -30,6 +30,12 @@ const INPUT_COUNTS: std::ops::RangeInclusive<u32> = 1..=4;
 /// The input counts of the 399- and 421-byte carriers, whose length and
 /// registered type select the frame without a check of the input run.
 const LENGTH_SELECTED_COUNTS: [u32; 2] = [2, 4];
+/// The bytes of the matrix that the identity form of a version-16 carrier
+/// omits.
+const MATRIX_LEN: usize = 16 * size_of::<f64>();
+/// The bytes between the input run and the scope backlink.
+const INPUT_TAIL_LEN: usize =
+    counted::SCOPE_BACKLINK - counted::INPUT_COUNT - size_of::<u32>() - INPUT_REFERENCE_LEN;
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub(crate) struct DesignJointOriginCarrierEvidence {
@@ -78,7 +84,10 @@ impl DirectJointOriginCarrier {
     /// `scope` can name.
     pub(crate) fn for_scope(scope: &DesignParameterScope, length: usize) -> Vec<Self> {
         if scope.kind() == DesignFeatureKind::CoordinateSystem {
-            return Self::coordinate_system(scope, length).into_iter().collect();
+            return Self::coordinate_system(scope, length)
+                .into_iter()
+                .chain(Self::coordinate_system_identity(scope, length))
+                .collect();
         }
         Self::forms(scope)
             .map(|forms| {
@@ -225,6 +234,26 @@ impl DirectJointOriginCarrier {
         })
     }
 
+    /// The `CoordinateSystem` carrier of `length` bytes that stores the
+    /// identity marker and no matrix.
+    fn coordinate_system_identity(scope: &DesignParameterScope, length: usize) -> Option<Self> {
+        let carrier = Self::coordinate_system(scope, length.checked_add(MATRIX_LEN)?)?;
+        let input_count = carrier.input_count.checked_sub(MATRIX_LEN)?;
+        let scope_backlink = carrier.scope_backlink.checked_sub(MATRIX_LEN)?;
+        let run = scope_backlink
+            .checked_sub(input_count)?
+            .checked_sub(size_of::<u32>() + INPUT_TAIL_LEN)?;
+        Some(Self {
+            length,
+            matrix: identity::IDENTITY_MARKER,
+            is_identity: true,
+            scope_backlink,
+            input_count,
+            inputs: Some(u32::try_from(run / INPUT_REFERENCE_LEN).ok()?),
+            ..carrier
+        })
+    }
+
     /// The input count of a `CoordinateSystem` carrier with more than two
     /// inputs.
     pub(crate) fn assumed_inputs(&self) -> Option<u32> {
@@ -274,6 +303,13 @@ impl DirectJointOriginCarrier {
                 suffix.strip_prefix(self.reference_suffix),
                 Some([0 | 1, marker]) if *marker == u8::from(self.is_identity)
             )
+        } else if self.is_identity {
+            // The identity marker stands in the last byte of the suffix.
+            suffix.split_last().map(|(last, rest)| (*last, rest))
+                == self
+                    .reference_suffix
+                    .split_last()
+                    .map(|(_, rest)| (1, rest))
         } else {
             suffix == self.reference_suffix
         }
