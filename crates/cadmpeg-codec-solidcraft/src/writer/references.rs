@@ -738,6 +738,44 @@ pub(super) fn resolve_edge_name(
     )))
 }
 
+/// The body and the sorted names of the three edges that end at a vertex
+/// where three faces meet.
+pub(super) fn resolve_vertex_edges(
+    lineage: &Lineage,
+    pick: &Picked,
+) -> Result<Option<(String, [String; 3])>, CodecError> {
+    let PickTarget::Entity(name) = &pick.target else {
+        return Ok(None);
+    };
+    if contains_split(name) {
+        return Err(CodecError::NotImplemented(
+            "SolidCraft vertex names on split faces are not resolved".into(),
+        ));
+    }
+    let TopoName::Meeting { faces, index: None } = unwrap_modified(name) else {
+        return Ok(None);
+    };
+    let mut resolved = Vec::new();
+    for face in faces {
+        let mut parent = pick.clone();
+        parent.target = PickTarget::Entity(face.clone());
+        resolved.push(resolve_face_inner(lineage, &parent, None, true)?);
+    }
+    let [a, b, c] = resolved.as_slice() else {
+        return Ok(None);
+    };
+    if a.body != b.body || a.body != c.body {
+        return Err(fail());
+    }
+    let mut edges = [
+        edge_name(&a.name, &b.name),
+        edge_name(&a.name, &c.name),
+        edge_name(&b.name, &c.name),
+    ];
+    edges.sort();
+    Ok(Some((a.body.clone(), edges)))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

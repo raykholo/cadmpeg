@@ -91,6 +91,8 @@ pub(crate) enum SolidcraftLossCode {
     WriterHistoryStepFallback,
     /// A datum plane with no live form is written fixed at its resolved frame.
     WriterDatumPlaneFrozen,
+    /// A datum plane follows its parents, but its x axis does not follow the input that directs it.
+    WriterDatumPlaneXAxisUnfollowed,
     /// A text parameter has no numeric value, so the writer omits it.
     WriterTextParameterOmitted,
     /// The sheet's parameters remain editable without the sheet layout.
@@ -151,6 +153,7 @@ impl SolidcraftLossCode {
         Self::SplitSideInferred,
         Self::WriterHistoryStepFallback,
         Self::WriterDatumPlaneFrozen,
+        Self::WriterDatumPlaneXAxisUnfollowed,
         Self::WriterTextParameterOmitted,
         Self::WriterSpreadsheetLayoutOmitted,
         Self::WriterSketchTextOmitted,
@@ -201,6 +204,7 @@ impl SolidcraftLossCode {
             Self::SplitSideInferred => "history.split-side-inferred",
             Self::WriterHistoryStepFallback => "writer.history-step-fallback",
             Self::WriterDatumPlaneFrozen => "writer.datum-plane-frozen",
+            Self::WriterDatumPlaneXAxisUnfollowed => "writer.datum-plane-x-axis-unfollowed",
             Self::WriterTextParameterOmitted => "writer.text-parameter-omitted",
             Self::WriterSpreadsheetLayoutOmitted => "writer.spreadsheet-layout-omitted",
             Self::WriterSketchTextOmitted => "writer.sketch-text-omitted",
@@ -257,6 +261,7 @@ impl SolidcraftLossCode {
             | Self::PendingChangeUnread
             | Self::WriterHistoryStepFallback
             | Self::WriterDatumPlaneFrozen
+            | Self::WriterDatumPlaneXAxisUnfollowed
             | Self::WriterSketchTextOmitted
             | Self::WriterPositionHistoryBaked
             | Self::WriterSuppressedOccurrenceOmitted
@@ -285,6 +290,7 @@ impl SolidcraftLossCode {
             | Self::SplitSideInferred
             | Self::WriterHistoryStepFallback
             | Self::WriterDatumPlaneFrozen
+            | Self::WriterDatumPlaneXAxisUnfollowed
             | Self::WriterPresentationFeatureOmitted
             | Self::WriterAssemblyMarkerOmitted
             | Self::WriterProductMarkerOmitted
@@ -404,6 +410,7 @@ mod tests {
                 "history.split-side-inferred",
                 "writer.history-step-fallback",
                 "writer.datum-plane-frozen",
+                "writer.datum-plane-x-axis-unfollowed",
                 "writer.text-parameter-omitted",
                 "writer.spreadsheet-layout-omitted",
                 "writer.sketch-text-omitted",

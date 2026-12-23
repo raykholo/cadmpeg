@@ -28,11 +28,11 @@ This document uses ASD-STE100 Simplified Technical English.
 
 ### SC-02. Planes built from the model
 
-**Question.** What frame does a sketch plane of type `midplane`, `two_edges`, `axis_point`, `three_points`, `tangent`, `along_path`, `perpendicular`, or `through_point` have?
+**Question.** What frame does a sketch plane of type `midplane`, `two_edges`, `axis_point`, `tangent`, or `perpendicular` have? Which way does an `along_path` plane face on a model edge?
 
-**Known.** SolidCraft resolves these planes on the evaluated model state, from faces, edges, or points picked by name. A face plane and a construction plane built from fixed values store a frame, and the decoder uses it. For the other types the sketch placement is unresolved (`solidcraft/history.sketch-plane-unresolved`) and the record stays in the retained document.
+**Known.** SolidCraft resolves these planes on the evaluated model state, from faces, edges, or points picked by name. A face plane and a construction plane built from fixed values store a frame, and the decoder uses it. For the other types the sketch placement is unresolved (`solidcraft/history.sketch-plane-unresolved`) and the record stays in the retained document. The specification gives the frames of `at_angle`, `three_points`, `through_point`, and `along_path` on a sketch curve. The decoder does not calculate them.
 
-**Need.** The frame of a named face or edge from the cache decoder.
+**Need.** The frame of a named face or edge from the cache decoder, and a design for each type in the question to fix its frame.
 
 ### SC-03. Variable and spline fillet radii
 

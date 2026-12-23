@@ -786,45 +786,6 @@ fn a_face_offset_datum_follows_the_face_and_the_offset() {
 }
 
 #[test]
-fn a_coincident_face_datum_stays_refused() {
-    let mut ir = design::cube();
-    design::push_sketch(
-        &mut ir,
-        "Sketch1",
-        design::frame(UnitVector3::Z_AXIS),
-        design::polygon(&[[0.0, 0.0], [10.0, 0.0], [10.0, 10.0], [0.0, 10.0]]),
-    );
-    design::push_extrusion(&mut ir, "Extrude1", "Sketch1", Boolean::NewBody, 10.0);
-    push_plane(
-        &mut ir,
-        constructed_plane(
-            vec![plane_input(
-                Relation::Coincident,
-                PickTarget::Entity(TopoName::Generated {
-                    kind: NameKind::Face,
-                    feature: design::feature_id("Extrude1"),
-                    role: Some(GenerationRole::End),
-                    generator: None,
-                    index: None,
-                }),
-                None,
-                None,
-            )],
-            Some(plane_value(
-                [0.0, 0.0, 10.0],
-                UnitVector3::Z_AXIS,
-                UnitVector3::X_AXIS,
-            )),
-        ),
-    );
-    let message = refusal(document(&ir, Encoding::Json, None));
-    assert!(
-        message.contains("does not reference a principal or datum plane"),
-        "{message}"
-    );
-}
-
-#[test]
 fn stored_feature_refuses_stale_current_rolled_back_tail_and_multi_region_body() {
     use cadmpeg_ir::design::container::{Container, Rollback};
 

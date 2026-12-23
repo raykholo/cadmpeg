@@ -945,7 +945,7 @@ fn axis_line_angle(
     Some((map.curve(a)?, offset - value, false))
 }
 
-fn point_id(index: usize) -> String {
+pub(super) fn point_id(index: usize) -> String {
     if index == 0 {
         "origin".to_owned()
     } else {

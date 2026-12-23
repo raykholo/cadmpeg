@@ -176,6 +176,30 @@ the frame it had when it was picked, in `plane`), or a `construction`
 plane feature. A sketch point `(u, v)` is `origin + u x + v y`, and the
 sketch normal is x × y.
 
+A `flipped` plane negates y, and with `about_y` it negates x. Both negate the
+normal. These planes take their frame from the model:
+
+- `at_angle` turns `base` right-handed by `angle` about the line through
+  `axis_origin` along `axis_dir`: its origin, x, and normal. With a `line`, the
+  plane follows that line and not `axis_dir`. An edge or a sketch curve then
+  gives the sense in which its largest component is positive, whatever sense
+  the curve was drawn in. A construction axis gives its own direction.
+- `three_points` has its origin at `a`, x from `a` to `b`, and the normal
+  (b − a) × (c − a).
+- `through_point` is `base` moved along its normal to `point`.
+- `along_path` stands on `path` at the fraction `t` of its arc length. The
+  normal runs along the curve, from `a` to `b` of a line and counterclockwise
+  on an arc. x is Z × normal, or +X where the normal is parallel to Z.
+
+A line reference is an `edge` (`at`, `name`), a `sketch_curve` (`sketch`,
+`curve`), or an `axis` (the `feature` id of a construction axis). A point
+reference is a `vertex` (`at`, and the sorted names of its three `edges`), a
+`sketch_point` (`sketch`, `point`), or a fixed `point` (`p`). The name of an
+edge is the sorted names of its two faces with `|` between them. A
+`construction_plane` feature holds a `plane`, and a `construction_axis` feature
+holds a `def`. A `two_planes` axis is the line where the planes `a` and `b`
+meet, along the vector product of their normals.
+
 The sketch record lists `points` (`id`, `pos`, `fixed`) and `curves` that
 index them: a `line` from `a` to `b`, a `circle` of centre `c` and radius
 `r`, an `arc` counterclockwise about `c` from `a` to `b`, an `ellipse` of

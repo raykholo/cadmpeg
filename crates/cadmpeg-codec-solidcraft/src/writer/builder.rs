@@ -896,30 +896,55 @@ fn serialize_features(
                     .as_ref()
                     .and_then(|id| assembly.components.get(id))
                     .is_some_and(|&id| id != 0);
-                let lowered_plane = match super::planes::construction_plane_ref(
-                    ir,
-                    plane,
-                    &lowered.lineage,
-                    super::planes::PlaneOwnership {
-                        non_root_component,
-                        body_components,
+                // Features take the identifiers up to one past their count.
+                let axis_id = cadmpeg_core::decode::u64_from_index(
+                    total_features + 2 + lowered.lineage.plane_axes.len(),
+                );
+                let feature = &item.feature.id;
+                let name = item.feature.name.as_deref().unwrap_or("Plane");
+                let super::planes::DatumPlane {
+                    lowered: lowered_plane,
+                    frozen,
+                } = super::planes::datum_plane(
+                    super::planes::DatumSite {
+                        ir,
+                        lineage: &lowered.lineage,
+                        ownership: super::planes::PlaneOwnership {
+                            non_root_component,
+                            body_components,
+                        },
+                        components: &assembly.components,
+                        axis_id,
                     },
-                ) {
-                    Err(CodecError::NotImplemented(reason)) => {
-                        let Some(frozen) = super::planes::frozen_plane(plane) else {
-                            return Err(CodecError::NotImplemented(reason));
-                        };
-                        let feature = &item.feature.id;
-                        lowered.lineage.losses.borrow_mut().push(
-                            SolidcraftLossCode::WriterDatumPlaneFrozen.note(format!(
-                                "Feature {feature} has no live SolidCraft plane: {reason}. The plane is written fixed at its resolved frame and does not follow its inputs."
-                            )),
-                        );
-                        lowered.lineage.frozen_planes.push(feature.clone());
-                        frozen
-                    }
-                    result => result?,
-                };
+                    plane,
+                )?;
+                if let Some(reason) = frozen {
+                    lowered.lineage.losses.borrow_mut().push(
+                        SolidcraftLossCode::WriterDatumPlaneFrozen.note(format!(
+                            "Feature {feature} has no live SolidCraft plane: {reason}. The plane is written fixed at its resolved frame and does not follow its inputs."
+                        )),
+                    );
+                    lowered.lineage.frozen_planes.push(feature.clone());
+                }
+                if let Some(reason) = &lowered_plane.x_axis {
+                    lowered.lineage.losses.borrow_mut().push(
+                        SolidcraftLossCode::WriterDatumPlaneXAxisUnfollowed.note(format!(
+                            "Feature {feature} follows its parents, but its x axis does not: {reason}."
+                        )),
+                    );
+                }
+                if let Some(definition) = lowered_plane.axis {
+                    lowered.lineage.plane_axes.push((
+                        feature.clone(),
+                        json!({
+                            "id": axis_id,
+                            "name": format!("{name} axis"),
+                            "suppressed": item.suppressed,
+                            "type": "construction_axis",
+                            "def": definition
+                        }),
+                    ));
+                }
                 lowered.lineage.datum_planes.insert(item.feature.id.clone(), item.id);
                 lowered.lineage.datum_plane_frames.insert(
                     item.feature.id.clone(),
@@ -927,7 +952,7 @@ fn serialize_features(
                 );
                 return Ok(json!({
                     "id": item.id,
-                    "name": item.feature.name.as_deref().unwrap_or("Plane"),
+                    "name": name,
                     "suppressed": item.suppressed,
                     "type": "construction_plane",
                     "plane": lowered_plane.plane
@@ -1283,12 +1308,38 @@ fn serialize_features(
             }))
         })
         .collect::<Result<Vec<_>, _>>()?;
+    let (sources, records) = with_plane_axes(
+        sources.into_iter().zip(records),
+        &lowered.lineage.plane_axes,
+    )
+    .into_iter()
+    .unzip();
     Ok(SerializedFeatures {
         records,
         sources,
         blobs,
         stored_imports,
     })
+}
+
+/// The feature records with each construction axis before the plane that turns
+/// about it, in the component of that plane.
+fn with_plane_axes(
+    records: impl Iterator<Item = (FeatureId, Value)>,
+    axes: &[(FeatureId, Value)],
+) -> Vec<(FeatureId, Value)> {
+    let mut placed = Vec::new();
+    for (source, record) in records {
+        if let Some((_, axis)) = axes.iter().find(|(plane, _)| *plane == source) {
+            let mut axis = axis.clone();
+            if let Some(component) = record.get("component") {
+                axis["component"] = component.clone();
+            }
+            placed.push((source.clone(), axis));
+        }
+        placed.push((source, record));
+    }
+    placed
 }
 
 /// The document of `ir`.
@@ -2233,7 +2284,19 @@ fn build_document(
         .skip(cut)
         .filter(|item| write.emits_record(item))
         .position(|item| item.rolled_back)
-        .map(|index| index + frozen_imports);
+        .map(|index| {
+            let axes = lowered
+                .features
+                .iter()
+                .skip(cut)
+                .take_while(|item| !item.rolled_back)
+                .filter(|item| {
+                    let axes = &lowered.lineage.plane_axes;
+                    axes.iter().any(|(plane, _)| *plane == item.feature.id)
+                })
+                .count();
+            index + axes + frozen_imports
+        });
     let name = ir
         .source
         .as_ref()
@@ -4328,6 +4391,7 @@ mod tests {
     }
 
     mod assembly_unlock;
+    mod datum_planes;
     mod lowering;
     mod native_unlock;
     mod profile_correctness;

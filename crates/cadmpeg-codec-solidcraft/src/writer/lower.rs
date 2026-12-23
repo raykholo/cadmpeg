@@ -51,6 +51,8 @@ pub(super) struct Lineage {
     pub datum_plane_frames: BTreeMap<FeatureId, PlaneFrame>,
     /// The datum planes written fixed because they have no live form.
     pub frozen_planes: Vec<FeatureId>,
+    /// The construction axis that precedes a datum plane, by the plane.
+    pub plane_axes: Vec<(FeatureId, serde_json::Value)>,
     pub splits: BTreeMap<FeatureId, SplitFaceMeta>,
     pub losses: RefCell<Vec<cadmpeg_ir::report::loss::LossNote>>,
     pub sketch_frames: BTreeMap<SketchId, ([f64; 3], [f64; 3])>,
