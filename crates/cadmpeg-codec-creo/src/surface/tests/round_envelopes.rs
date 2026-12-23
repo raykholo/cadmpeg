@@ -1,13 +1,13 @@
 // SPDX-License-Identifier: Apache-2.0
 
 use super::parameter_records;
-use super::EPS_FRAME_COMPONENT;
+use crate::axis::Axis;
 use crate::scalar;
 use crate::surface::cylinder_frame_readers::decode_complete_directrix_interval_cylinder_frame;
 use crate::surface::{
-    PositionalCylinderFrame, SurfaceBodyBoundary, SurfaceParameterRecord, Type24RoundEdgeEnvelope,
+    type24_envelope_radius, PositionalCylinderFrame, SurfaceBodyBoundary, SurfaceParameterRecord,
+    Type24RoundEdgeEnvelope, Type24RoundEnvelope,
 };
-use cadmpeg_ir::scalar::PositiveLength;
 
 #[test]
 fn decodes_structurally_delimited_type24_round_edge_envelope() {
@@ -168,298 +168,6 @@ fn complete_directrix_interval_cylinders_accept_selector_opener_variants() {
 }
 
 #[test]
-fn decodes_terminal_square_radial_type24_round_envelope() {
-    let body = [
-        0x32, 0x90, 0x32, 0x70, 0x63, 0x1c, 0x71, 0xa7, 0x2d, 0x4b, 0xc1, 0x0d, 0x60, 0xad, 0x2a,
-        0x4c, 0x12, 0x2d, 0x4f, 0x30, 0xcb, 0xcd, 0xcc, 0x62, 0xc5, 0x48, 0x58, 0xc0, 0x2d, 0x57,
-        0x75, 0x9c, 0xe9, 0x32, 0x3b, 0xfa, 0x48, 0x28, 0x00, 0x48, 0x56, 0x80, 0x2d, 0x59, 0x2d,
-        0x7c, 0x1f, 0xc1, 0xd8, 0x36, 0x48, 0x08, 0x00, 0xf7, 0x40,
-    ];
-    let mut payload = vec![7, 0x24, 4, 0x01, 0, 0];
-    payload.extend_from_slice(&body);
-    payload.push(0xe3);
-    let record = parameter_records(&payload).remove(0);
-
-    let frame = record
-        .positional_cylinder_frame()
-        .expect("complete square-radial carrier");
-    // `2d` is positive: each stored y minus its chart v bound (55.508 and
-    // 62.381) is then 38.33.
-    assert_eq!(frame.frame().origin(), [-94.5, 93.837_702_082_688_25, -7.5]);
-    assert_eq!(frame.frame().axis(), [0.0, 1.0, 0.0]);
-    assert_eq!(frame.frame().ref_direction(), [1.0, 0.0, 0.0]);
-    assert_eq!(frame.radius.get(), 4.5);
-    assert!(
-        (frame.length.expect("required invariant").get() - 6.872_998_848_194_527).abs() < 1.0e-12
-    );
-
-    let control_terminated_body = [
-        24, 45, 53, 164, 168, 193, 84, 201, 135, 18, 45, 59, 164, 168, 193, 84, 201, 135, 72, 51,
-        0, 47, 67, 0, 72, 24, 0, 72, 34, 0, 47, 72, 0, 24,
-    ];
-    let mut control_terminated_payload = vec![7, 0x24, 4, 0x01, 0, 0];
-    control_terminated_payload.extend_from_slice(&control_terminated_body);
-    control_terminated_payload.push(0xe3);
-    let control_terminated = parameter_records(&control_terminated_payload).remove(0);
-    let frame = control_terminated
-        .positional_cylinder_frame()
-        .expect("control-terminated square-radial carrier");
-    assert!(frame
-        .frame()
-        .origin()
-        .into_iter()
-        .zip([27.643_2, -14.0, 43.0])
-        .all(|(actual, expected)| (actual - expected).abs() < 1.0e-12));
-    assert_eq!(frame.frame().axis(), [-1.0, 0.0, 0.0]);
-    assert_eq!(frame.frame().ref_direction(), [0.0, 1.0, 0.0]);
-    assert!((frame.radius.get() - 5.0).abs() < 1.0e-12);
-    assert!((frame.length.expect("required invariant").get() - 33.643_2).abs() < 1.0e-12);
-
-    let mut ambiguous = record.clone();
-    ambiguous.scalar_frames[1].slots[6].value = Some(102.837_702_082_688_25);
-    assert!(ambiguous.type24_square_radial_round_frame().is_none());
-
-    let mut unowned_tail = record;
-    unowned_tail.body.push(0x00);
-    assert!(unowned_tail.type24_square_radial_round_frame().is_none());
-
-    let six_slot_body = [
-        27, 244, 0, 86, 19, 73, 195, 99, 182, 160, 18, 45, 26, 98, 51, 231, 180, 183, 80, 72, 62,
-        0, 45, 29, 51, 51, 51, 51, 51, 153, 71, 9, 153, 71, 61, 204, 45, 30, 0, 0, 0, 0, 0, 101,
-        46, 9, 153, 247, 23,
-    ];
-    let mut six_slot_payload = vec![7, 0x24, 4, 0x01, 0, 0];
-    six_slot_payload.extend_from_slice(&six_slot_body);
-    six_slot_payload.push(0xe3);
-    let six_slot = parameter_records(&six_slot_payload).remove(0);
-    let frame = six_slot
-        .positional_cylinder_frame()
-        .expect("complete six-slot square-radial carrier");
-    assert!(frame
-        .frame()
-        .origin()
-        .into_iter()
-        .zip([-29.9, 7.4, -3.2])
-        .all(|(actual, expected)| (actual - expected).abs() < 1.0e-12));
-    assert_eq!(frame.frame().axis(), [0.0, 0.0, 1.0]);
-    assert_eq!(frame.frame().ref_direction(), [1.0, 0.0, 0.0]);
-    assert!((frame.radius.get() - 0.1).abs() < 1.0e-12);
-    assert!((frame.length.expect("required invariant").get() - 6.4).abs() < 1.0e-12);
-
-    let nine_slot_body = [
-        0x18, 0x18, 0x18, 0x48, 0x24, 0x00, 0x2e, 0x1f, 0xff, 0x2f, 0x14, 0x00, 0x48, 0x22, 0x00,
-        0x2f, 0x48, 0x00, 0x2f, 0x18, 0x00, 0xf7, 0x18,
-    ];
-    let mut nine_slot_payload = vec![7, 0x24, 4, 0x01, 0, 0];
-    nine_slot_payload.extend_from_slice(&nine_slot_body);
-    nine_slot_payload.push(0xe3);
-    let nine_slot = parameter_records(&nine_slot_payload).remove(0);
-    let frame = nine_slot
-        .positional_cylinder_frame()
-        .expect("complete nine-slot square-radial carrier");
-    assert!(frame
-        .frame()
-        .origin()
-        .into_iter()
-        .zip([-9.5, 8.0, 5.5])
-        .all(|(actual, expected)| (actual - expected).abs() < 1.0e-12));
-    assert_eq!(frame.frame().axis(), [0.0, 1.0, 0.0]);
-    assert_eq!(frame.frame().ref_direction(), [1.0, 0.0, 0.0]);
-    assert_eq!(frame.radius.get(), 0.5);
-    assert_eq!(frame.length.map(PositiveLength::get), Some(40.0));
-
-    let single_diameter_body = [
-        0x18, 0x2f, 0x00, 0x00, 0x48, 0x68, 0x10, 0x48, 0x14, 0x00, 0x2f, 0x3b, 0x80, 0x48, 0x64,
-        0xf0, 0x48, 0x08, 0x00, 0x2f, 0x44, 0x00, 0xf7, 0x16,
-    ];
-    let mut single_diameter_payload = vec![7, 0x24, 4, 0x01, 0, 0];
-    single_diameter_payload.extend_from_slice(&single_diameter_body);
-    single_diameter_payload.push(0xe3);
-    let single_diameter = parameter_records(&single_diameter_payload).remove(0);
-    let frame = single_diameter
-        .positional_cylinder_frame()
-        .expect("complete single-diameter carrier");
-    assert_eq!(frame.frame().origin(), [-192.5, -4.0, 27.5]);
-    assert_eq!(
-        frame.frame().axis(),
-        [2.0 / 5.0_f64.sqrt(), 0.0, 1.0 / 5.0_f64.sqrt()]
-    );
-    assert_eq!(frame.frame().ref_direction(), [0.0, 1.0, 0.0]);
-    assert_eq!(frame.radius.get(), 1.0);
-    assert!(
-        (frame.length.expect("bounded carrier").get() - 31.25_f64.sqrt() * 5.0).abs() < 1.0e-12
-    );
-
-    let collision_body = [
-        0x2f, 0x00, 0x00, 0x2f, 0x10, 0x00, 0x0f, 0x0f, 0x0f, 0x2f, 0x00, 0x00, 0x2f, 0x00, 0x00,
-        0x2f, 0x10, 0x00,
-    ];
-    let mut collision_payload = vec![7, 0x24, 4, 0x01, 0, 0];
-    collision_payload.extend_from_slice(&collision_body);
-    collision_payload.push(0xe3);
-    let collision = parameter_records(&collision_payload).remove(0);
-    assert!(collision.type24_single_diameter_round_frame().is_some());
-    assert!(collision.type24_square_radial_round_frame().is_some());
-    assert!(collision.positional_cylinder_frame().is_none());
-
-    let unbounded_body = [
-        0x18, 0x2d, 0x5f, 0x25, 0xa4, 0x69, 0xd7, 0x34, 0x2d, 0x00, 0x12, 0x00, 0x2d, 0x67, 0x06,
-        0x05, 0x68, 0x1e, 0xcd, 0x4a, 0x46, 0x3d, 0xcc, 0xcc, 0xcc, 0xcc, 0xcc, 0xd0, 0x46, 0x16,
-        0xcc, 0xcc, 0xcc, 0xcc, 0xcc, 0x5c, 0x2e, 0x1f, 0x33, 0x2e, 0x3d, 0xcc, 0x46, 0x15, 0xff,
-        0xff, 0xff, 0xff, 0xff, 0x8f, 0x2f, 0x20, 0x00,
-    ];
-    let mut unbounded_payload = vec![7, 0x24, 4, 0x01, 0, 0];
-    unbounded_payload.extend_from_slice(&unbounded_body);
-    unbounded_payload.push(0xe3);
-    let unbounded = parameter_records(&unbounded_payload).remove(0);
-    let frame = unbounded
-        .positional_cylinder_frame()
-        .expect("complete zero-axial square-radial carrier");
-    // `2d` is positive and `46` negative: the x bounds -29.8 and 29.8 then
-    // span 59.6, the chart v span 124.588 to 184.188.
-    assert!((frame.frame().origin()[0] + 29.8).abs() < EPS_FRAME_COMPONENT);
-    assert!((frame.frame().origin()[1] + 5.6).abs() < EPS_FRAME_COMPONENT);
-    assert!((frame.frame().origin()[2] - 7.9).abs() < EPS_FRAME_COMPONENT);
-    assert_eq!(frame.frame().axis(), [1.0, 0.0, 0.0]);
-    assert_eq!(frame.frame().ref_direction(), [0.0, 1.0, 0.0]);
-    assert!((frame.radius.get() - 0.1).abs() < 1.0e-12);
-    assert!((frame.length.expect("bounded carrier").get() - 59.6).abs() < 1.0e-12);
-
-    let mut unequal_radials = unbounded;
-    unequal_radials.scalar_frames[1].slots[6].value = Some(8.1);
-    assert!(unequal_radials.type24_square_radial_round_frame().is_none());
-}
-
-#[test]
-fn decodes_negative_a7_repeated_diameter_round_envelope() {
-    let body = [
-        0x18, 0x2d, 0x45, 0x30, 0x89, 0xa0, 0x27, 0x52, 0x54, 0x12, 0x2d, 0x45, 0x7d, 0x56, 0x6c,
-        0xf4, 0x1f, 0x22, 0x2d, 0x45, 0x26, 0x66, 0x66, 0x66, 0x66, 0x66, 0x2a, 0xf4, 0x00, 0xa7,
-        0x33, 0x33, 0x33, 0x33, 0x33, 0x80, 0x2e, 0x45, 0x66, 0x2a, 0xfc, 0x00, 0x5e, 0x33, 0x33,
-        0x33, 0x33, 0x33, 0x80,
-    ];
-    let mut payload = vec![7, 0x24, 4, 0x01, 0, 0];
-    payload.extend_from_slice(&body);
-    payload.push(0xe3);
-    let frame = parameter_records(&payload)[0]
-        .positional_cylinder_frame()
-        .expect("complete signed-DICT repeated-diameter carrier");
-
-    // `2d` is positive: the x and y spans are then both 0.5. With `2d`
-    // negative the x span is 85.1, which matches no other span.
-    assert_eq!(frame.frame().origin(), [42.3, 1.25, 0.0]);
-    assert_eq!(frame.frame().ref_direction(), [0.0, 0.0, 1.0]);
-    assert!((frame.radius.get() - 0.3).abs() < 1.0e-12);
-    let length = 0.5_f64.hypot(0.5);
-    assert!((frame.length.expect("required invariant").get() - length).abs() < 1.0e-12);
-    assert!((frame.frame().axis()[0] - 0.5 / length).abs() < EPS_FRAME_COMPONENT);
-    assert!((frame.frame().axis()[1] - 0.5 / length).abs() < EPS_FRAME_COMPONENT);
-    assert_eq!(frame.frame().axis()[2], 0.0);
-}
-
-#[test]
-fn decodes_prefixed_repeated_diameter_round_envelope() {
-    let body = [
-        0xeb, 0xba, 0xc2, 0x1d, 0x3a, 0x2d, 0x45, 0x30, 0x89, 0xa0, 0x27, 0x52, 0x54, 0x12, 0x2d,
-        0x45, 0x7d, 0x56, 0x6c, 0xf4, 0x1f, 0x22, 0x2d, 0x45, 0x26, 0x66, 0x66, 0x66, 0x66, 0x66,
-        0x42, 0xfb, 0xff, 0xa7, 0x33, 0x33, 0x33, 0x33, 0x33, 0x80, 0x2e, 0x45, 0x66, 0x42, 0xf3,
-        0xff, 0x5e, 0x33, 0x33, 0x33, 0x33, 0x33, 0x80,
-    ];
-    let record = |body: &[u8]| {
-        let mut payload = vec![7, 0x24, 4, 0x01, 0, 0];
-        payload.extend_from_slice(body);
-        payload.push(0xe3);
-        parameter_records(&payload).remove(0)
-    };
-    let frame = record(&body)
-        .positional_cylinder_frame()
-        .expect("complete prefixed repeated-diameter carrier");
-
-    assert_eq!(frame.frame().origin()[0], 42.3);
-    assert!((frame.frame().origin()[1] + 1.75).abs() < EPS_FRAME_COMPONENT);
-    assert_eq!(frame.frame().origin()[2], 0.0);
-    assert_eq!(frame.frame().ref_direction(), [0.0, 0.0, 1.0]);
-    assert!((frame.radius.get() - 0.3).abs() < 1.0e-12);
-    let length = 0.5_f64.hypot(0.5);
-    assert!((frame.length.expect("required invariant").get() - length).abs() < 1.0e-12);
-    assert!((frame.frame().axis()[0] - 0.5 / length).abs() < EPS_FRAME_COMPONENT);
-    assert!((frame.frame().axis()[1] - 0.5 / length).abs() < EPS_FRAME_COMPONENT);
-    assert_eq!(frame.frame().axis()[2], 0.0);
-
-    let mut wrong_prefix = body;
-    wrong_prefix[1] = 0xbb;
-    assert!(record(&wrong_prefix)
-        .type24_scalar_frame_round_envelope()
-        .is_none());
-    let mut wrong_separator = body;
-    wrong_separator[13] = 0x13;
-    assert!(record(&wrong_separator)
-        .type24_scalar_frame_round_envelope()
-        .is_none());
-    assert!(record(&body[..body.len() - 7])
-        .type24_scalar_frame_round_envelope()
-        .is_none());
-}
-
-#[test]
-fn decodes_held_coordinate_type24_round_envelope() {
-    let record = |body: &[u8]| {
-        let mut payload = vec![7, 0x24, 4, 0x01, 0, 0];
-        payload.extend_from_slice(body);
-        payload.push(0xe3);
-        parameter_records(&payload).remove(0)
-    };
-    let body = [
-        0x18, 0x2d, 0x4f, 0x12, 0x6e, 0x97, 0x8d, 0x4f, 0xe0, 0x78, 0xac, 0x67, 0x05, 0x61, 0xbb,
-        0x50, 0x2d, 0x54, 0x89, 0x37, 0x4b, 0xc6, 0xa7, 0xf0, 0x48, 0x24, 0x00, 0x2f, 0x41, 0x00,
-        0x2f, 0x10, 0x00, 0x2f, 0x24, 0x00, 0x2f, 0x43, 0x00, 0x2f, 0x18, 0x00,
-    ];
-    let base_record = record(&body);
-    let frame = base_record
-        .positional_cylinder_frame()
-        .expect("complete held-coordinate round carrier");
-
-    assert_eq!(frame.frame().origin(), [34.0, 5.0, 10.0]);
-    assert_eq!(frame.frame().axis(), [1.0, 0.0, 0.0]);
-    assert_eq!(frame.frame().ref_direction(), [0.0, 1.0, 0.0]);
-    assert_eq!(frame.radius.get(), 1.0);
-    assert_eq!(frame.length.map(PositiveLength::get), Some(4.0));
-    assert_eq!(base_record.type24_round_radius(), Some(1.0));
-
-    let replay_body = [
-        24, 45, 79, 146, 110, 151, 141, 79, 224, 120, 172, 103, 5, 97, 187, 80, 45, 84, 73, 55, 75,
-        198, 167, 240, 72, 34, 0, 47, 65, 0, 47, 16, 0, 47, 34, 0, 47, 67, 0, 47, 24, 0, 247, 24,
-    ];
-    let replay = record(&replay_body);
-    assert_eq!(
-        replay.positional_cylinder_frame(),
-        Some(
-            PositionalCylinderFrame::new(
-                [34.0, 5.0, 9.0],
-                [1.0, 0.0, 0.0],
-                [0.0, 1.0, 0.0],
-                1.0,
-                Some(4.0)
-            )
-            .expect("valid positional cylinder frame")
-        )
-    );
-    assert_eq!(replay.type24_round_radius(), Some(1.0));
-    assert_eq!(
-        record(&replay_body[..replay_body.len() - 2]).positional_cylinder_frame(),
-        replay.positional_cylinder_frame(),
-    );
-
-    let mut broken_replay = replay_body;
-    broken_replay[43] = 0x19;
-    assert!(record(&broken_replay).positional_cylinder_frame().is_none());
-
-    let mut wrong_control = body;
-    wrong_control[25] = 0x25;
-    assert!(record(&wrong_control).positional_cylinder_frame().is_none());
-}
-
-#[test]
 fn decodes_terminal_type24_round_radius() {
     let record = |body: &[u8]| {
         let mut payload = vec![7, 0x24, 4, 0x01, 0, 0];
@@ -467,15 +175,10 @@ fn decodes_terminal_type24_round_radius() {
         payload.push(0xe3);
         parameter_records(&payload).remove(0)
     };
-    let terminal = [
-        0x18, 0x2d, 0x45, 0x30, 0x89, 0xa0, 0x27, 0x52, 0x54, 0x12, 0x2d, 0x45, 0x7d, 0x56, 0x6c,
-        0xf4, 0x1f, 0x22, 0x2d, 0x45, 0x26, 0x66, 0x66, 0x66, 0x66, 0x66, 0x2a, 0xf4, 0x00, 0xa7,
-        0x33, 0x33, 0x33, 0x33, 0x33, 0x80, 0x2e, 0x45, 0x66, 0x2a, 0xfc, 0x00, 0x5e, 0x33, 0x33,
-        0x33, 0x33, 0x33, 0x80,
-    ];
+    let terminal = [0x18, 0x5e, 0x33, 0x33, 0x33, 0x33, 0x33, 0x80];
     assert!(
         (record(&terminal)
-            .type24_round_radius()
+            .type24_round_radius(None)
             .expect("required invariant")
             - 0.3)
             .abs()
@@ -486,7 +189,7 @@ fn decodes_terminal_type24_round_radius() {
     replay_terminated.extend_from_slice(&[0xf7, 0x17]);
     assert!(
         (record(&replay_terminated)
-            .type24_round_radius()
+            .type24_round_radius(None)
             .expect("required invariant")
             - 0.3)
             .abs()
@@ -495,18 +198,152 @@ fn decodes_terminal_type24_round_radius() {
 
     let mut trailing_payload = terminal.to_vec();
     trailing_payload.push(0x18);
-    assert!(record(&trailing_payload).type24_round_radius().is_none());
+    assert!(record(&trailing_payload)
+        .type24_round_radius(None)
+        .is_none());
     let coordinate_terminal = [
         0x18, 0x2d, 0x45, 0x30, 0x89, 0xa0, 0x27, 0x52, 0x54, 0x12, 0x46, 0x16, 0xd9, 0xc0, 0xeb,
         0x43, 0x76, 0xac,
     ];
-    assert!(record(&coordinate_terminal).type24_round_radius().is_none());
+    assert!(record(&coordinate_terminal)
+        .type24_round_radius(None)
+        .is_none());
     assert!(crate::surface::SurfaceParameterRecord {
         carrier: crate::surface::SurfaceParameterCarrier::Unresolved(
             crate::surface::SurfaceKind::Plane
         ),
         ..record(&terminal)
     }
-    .type24_round_radius()
+    .type24_round_radius(None)
     .is_none());
+}
+
+/// A cylinder of radius 3 and axial length 4 along z, as `u0 v0 u1 v1` and the
+/// box corners. `2f` images: `08 00` is 3, `10 00` is 4, `18 00` is 6.
+fn round_record(body: &[u8]) -> crate::surface::SurfaceParameterRecord {
+    let mut payload = vec![7, 0x24, 4, 0x01, 0, 0];
+    payload.extend_from_slice(body);
+    payload.push(0xe3);
+    parameter_records(&payload).remove(0)
+}
+
+const QUARTER_ROUND: [u8; 18] = [
+    0x18, 0xe4, 0x12, 0x2f, 0x10, 0x00, 0x0f, 0x0f, 0x0f, 0x2f, 0x08, 0x00, 0x2f, 0x08, 0x00, 0x2f,
+    0x10, 0x00,
+];
+
+const HALF_ROUND: [u8; 18] = [
+    0x18, 0x0f, 0x11, 0x2f, 0x10, 0x00, 0x0f, 0x0f, 0x0f, 0x2f, 0x18, 0x00, 0x2f, 0x08, 0x00, 0x2f,
+    0x10, 0x00,
+];
+
+#[test]
+fn bounded_round_envelope_states_the_radius_and_no_cylinder() {
+    for (body, quarter_turns) in [(QUARTER_ROUND, [0, 1]), (HALF_ROUND, [0, 2])] {
+        let record = round_record(&body);
+        let envelope = record.type24_round_envelope().expect("whole envelope");
+        assert_eq!(envelope.quarter_turns, quarter_turns);
+        assert_eq!(envelope.axial_bounds, [0.0, 4.0]);
+        assert_eq!(record.type24_round_radius(Some(Axis::Z)), Some(3.0));
+        assert_eq!(record.type24_round_radius(Some(Axis::X)), None);
+        assert_eq!(record.type24_round_radius(None), None);
+        assert!(record.positional_cylinder_frame().is_none());
+
+        let mut referenced = body.to_vec();
+        referenced.extend_from_slice(&[0xf7, 0x17]);
+        assert_eq!(
+            round_record(&referenced).type24_round_radius(Some(Axis::Z)),
+            Some(3.0)
+        );
+    }
+}
+
+#[test]
+fn tilted_cylinders_fit_the_box_rule_with_another_radius() {
+    // A quarter turn, r = 1 and length 1, about an axis turned 45 degrees in
+    // XY: the box spans the diagonal twice and 1 along z.
+    let diagonal = std::f64::consts::SQRT_2;
+    let quarter = Type24RoundEnvelope {
+        quarter_turns: [0, 1],
+        axial_bounds: [0.0, 1.0],
+        extent_endpoints: [[0.0; 3], [diagonal, diagonal, 1.0]],
+    };
+    assert_eq!(type24_envelope_radius(quarter, Axis::Z), Some(diagonal));
+    let half = std::f64::consts::FRAC_1_SQRT_2;
+    assert_eq!(Axis::of_direction([half, half, 0.0]), None);
+    // A half turn, r = 1 and length 2.122, tilted 3.6 degrees from z: the box
+    // also reads as radius 1.122 about x.
+    let tilted = Type24RoundEnvelope {
+        quarter_turns: [0, 2],
+        axial_bounds: [0.0, 2.122],
+        extent_endpoints: [[0.0; 3], [2.122, 1.122, 2.244]],
+    };
+    let radius = type24_envelope_radius(tilted, Axis::X).expect("box pattern");
+    assert!((radius - 1.122).abs() < 1.0e-12);
+    let tilt = 3.6_f64.to_radians();
+    assert_eq!(Axis::of_direction([tilt.sin(), 0.0, tilt.cos()]), None);
+}
+
+#[test]
+fn bounded_round_envelope_refuses_other_sweeps() {
+    for sweep in [0x14, 0x13, 0x18] {
+        let mut body = HALF_ROUND;
+        body[2] = sweep;
+        assert_eq!(round_record(&body).type24_round_radius(Some(Axis::Z)), None);
+    }
+}
+
+#[test]
+fn bounded_round_envelope_refuses_spans_that_fit_no_arc() {
+    // A quarter turn across box spans 6 and 3.
+    let mut unequal = HALF_ROUND;
+    unequal[2] = 0x12;
+    assert_eq!(
+        round_record(&unequal).type24_round_radius(Some(Axis::Z)),
+        None
+    );
+    // A half turn across equal box spans.
+    let mut equal = QUARTER_ROUND;
+    equal[2] = 0x11;
+    assert_eq!(
+        round_record(&equal).type24_round_radius(Some(Axis::Z)),
+        None
+    );
+    // No box span equals the axial length 5.
+    let mut unowned_length = QUARTER_ROUND;
+    unowned_length[3..6].copy_from_slice(&[0x2f, 0x14, 0x00]);
+    assert_eq!(
+        round_record(&unowned_length).type24_round_radius(Some(Axis::Z)),
+        None
+    );
+}
+
+#[test]
+fn bounded_round_envelope_requires_the_whole_body() {
+    let mut trailing = QUARTER_ROUND.to_vec();
+    trailing.push(0x0f);
+    assert!(round_record(&trailing).type24_round_envelope().is_none());
+    assert!(round_record(&QUARTER_ROUND[..15])
+        .type24_round_envelope()
+        .is_none());
+}
+
+#[test]
+fn withheld_cylinder_frame_leaves_the_row_unresolved() {
+    let mut record = round_record(&QUARTER_ROUND);
+    record.carrier = crate::surface::SurfaceParameterCarrier::Resolved(
+        crate::surface::InlineSurfaceCarrier::Cylinder {
+            frame: PositionalCylinderFrame::new(
+                [0.0; 3],
+                [0.0, 0.0, 1.0],
+                [1.0, 0.0, 0.0],
+                3.0,
+                Some(4.0),
+            )
+            .expect("valid positional cylinder frame"),
+            split_bounds: None,
+        },
+    );
+    record.withhold_cylinder_frame();
+    assert!(record.positional_cylinder_frame().is_none());
 }

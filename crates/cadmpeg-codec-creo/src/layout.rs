@@ -38,52 +38,6 @@ pub(crate) mod cmnm_model_name_record {
     pub(crate) const NAME_LENGTH_HEX: usize = 8;
 }
 
-/// Byte offsets for the `type24_first_coordinate_bounded_round` record.
-///
-/// Spec §3.3. Record length 50 B.
-///
-/// ```text
-/// The two diameter endpoints and five extent scalars use the tabulated-cylinder first-coordinate lane, including its positive eight-byte `2d` form. Terminal `18` at offset 49 is the zero-valued sixth extent coordinate.
-/// ```
-pub(crate) mod type24_first_coordinate_bounded_round {
-    /// Record length in bytes. Spec §3.3.
-    pub(crate) const LEN: usize = 50;
-    /// Offset of `first_diameter_endpoint` (`bytes[8]`). Spec §3.3.
-    pub(crate) const FIRST_DIAMETER_ENDPOINT: usize = 7;
-    /// Offset of `separator` (`u8`). Spec §3.3.
-    pub(crate) const SEPARATOR: usize = 15;
-    /// Offset of `second_diameter_endpoint` (`bytes[8]`). Spec §3.3.
-    pub(crate) const SECOND_DIAMETER_ENDPOINT: usize = 16;
-    /// Offset of `extent_scalars` (`bytes[25]`). Spec §3.3.
-    pub(crate) const EXTENT_SCALARS: usize = 24;
-    /// Offset of `terminal` (`u8`). Spec §3.3.
-    pub(crate) const TERMINAL: usize = 49;
-}
-
-/// Byte offsets for the `type24_segmented_first_coordinate_bounded_round` record.
-///
-/// Spec §3.3. Record length 56 B.
-///
-/// ```text
-/// Both diameter endpoints and all six extent coordinates use the tabulated-cylinder first-coordinate lane. Every byte range in this record is stated outright, so the table tiles it with no gap.
-/// ```
-pub(crate) mod type24_segmented_first_coordinate_bounded_round {
-    /// Record length in bytes. Spec §3.3.
-    pub(crate) const LEN: usize = 56;
-    /// Offset of `opener` (`u8`). Spec §3.3.
-    pub(crate) const OPENER: usize = 0;
-    /// Offset of `first_diameter_endpoint` (`bytes[8]`). Spec §3.3.
-    pub(crate) const FIRST_DIAMETER_ENDPOINT: usize = 1;
-    /// Offset of `literal_run` (`bytes[7]`). Spec §3.3.
-    pub(crate) const LITERAL_RUN: usize = 9;
-    /// Offset of `second_diameter_endpoint` (`bytes[8]`). Spec §3.3.
-    pub(crate) const SECOND_DIAMETER_ENDPOINT: usize = 16;
-    /// Offset of `extent_coordinates` (`bytes[30]`). Spec §3.3.
-    pub(crate) const EXTENT_COORDINATES: usize = 24;
-    /// Offset of `trailer` (`bytes[2]`). Spec §3.3.
-    pub(crate) const TRAILER: usize = 54;
-}
-
 /// Byte offsets for the `model_double_xar_metric_scale` record.
 ///
 /// Spec §Constants and cache references. Record length 4 B.

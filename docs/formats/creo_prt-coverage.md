@@ -374,9 +374,6 @@ that gate.
   their fixed fields and exact bodies as native records. Their joins to faces,
   contours, and curve topology remain unresolved and do not affect neutral
   loop or face admission.
-- Eight-slot type-24 terminal frames require mutually exclusive
-  single-diameter and square-radial invariants; a collision withholds the
-  carrier.
 - Positional-cylinder bodies are admitted only when every matching defined
   row grammar agrees on the complete model-space frame; conflicting frame
   candidates remain native.
@@ -557,9 +554,8 @@ that gate.
 - A complete tagged type-26 radius trailer on the first prototype-associated
   row overrides the prototype radii while retaining the prototype local-system
   placement; an overridden zero major radius transfers as a sphere.
-- Signed radial-envelope cylinders accept the terminal-zero axial endpoint
-  form when its negative signed length, auxiliary bound, radial spans, and
-  axial sample satisfy the same carrier invariants as the trailer form.
+- Signed radial-envelope cylinders are read only in the terminal-zero axial
+  endpoint form, with a negative signed length.
 - Positional `gsec3d_ptr` reference rows retain all six row fields, and the
   geometrically selected orientation plane supplies its own `ref_type`,
   `seg_id`, and `flip_flag`.
