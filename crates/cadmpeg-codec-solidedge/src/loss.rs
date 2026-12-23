@@ -98,6 +98,7 @@ pub(crate) enum SolidEdgeLossCode {
     FeatureLimitPlanesAssumed,
     FeatureProfileCombinationAssumed,
     FeaturePlaneConstructionAssumed,
+    FeaturePlaneOriginAssumed,
     FeaturePlaneUnread,
     FeatureHelixThinWallNative,
     FeatureHelixPitchInvalid,
@@ -493,6 +494,10 @@ impl SolidEdgeLossCode {
             ),
             Self::FeaturePlaneConstructionAssumed => (
                 "feature.plane-construction-assumed",
+                LossTaxonomy::DecodeDiagnostic,
+            ),
+            Self::FeaturePlaneOriginAssumed => (
+                "feature.plane-origin-assumed",
                 LossTaxonomy::DecodeDiagnostic,
             ),
             Self::FeaturePlaneUnread => ("feature.plane-unread", LossTaxonomy::RecordNotTyped),

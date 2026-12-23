@@ -215,7 +215,19 @@ fn edge_witness(bytes: &[u8], at: usize) -> Option<Witness> {
 }
 
 pub(crate) fn face_witness(bytes: &[u8]) -> Option<Witness> {
-    let at = geometry_at(bytes)?;
+    face_witness_at(bytes, geometry_at(bytes)?)
+}
+
+/// The face of a proxy whose geometry records all state one face.
+pub(crate) fn sole_face_witness(bytes: &[u8]) -> Option<Witness> {
+    let mut faces = geometry_records(bytes).map(|at| face_witness_at(bytes, at));
+    let first = faces.next()??;
+    faces
+        .all(|face| face.as_ref() == Some(&first))
+        .then_some(first)
+}
+
+fn face_witness_at(bytes: &[u8], at: usize) -> Option<Witness> {
     let kind = *bytes.get(at)?;
     if kind != 14 && kind != 23 {
         return None;

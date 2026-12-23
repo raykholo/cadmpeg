@@ -1308,7 +1308,7 @@ kind = "byte"
 parsed_by = "crates/cadmpeg-codec-solidedge/src/reference_planes.rs"
 section = "8.2"
 anchor = "The mirror plane is a `ReferencePlaneObject`, the plane about which the seed"
-size = 61
+size = 85
 
 [[record.gap]]
 offset = 0
@@ -1328,6 +1328,13 @@ offset = 37
 type = "f64[3]"
 source = "spec"
 anchor = "and three `f64` at offset 37, the unit plane normal."
+
+[[record.field]]
+name = "x_axis"
+offset = 61
+type = "f64[3]"
+source = "spec"
+anchor = "Three `f64` at offset 61 are the unit x axis of the plane, perpendicular to the"
 
 [[record]]
 name = "references_collection"
@@ -4007,58 +4014,126 @@ anchor = "| 156 | the profile side |"
 [[record]]
 name = "reference_plane_construction"
 kind = "byte"
-parsed_by = "crates/cadmpeg-codec-solidedge/src/reference_planes.rs"
+parsed_by = "crates/cadmpeg-codec-solidedge/src/reference_planes/parents.rs"
 section = "8.2"
-anchor = "A reference plane stores a `Double Value Object` identifier at offset 438."
-size = 526
+anchor = "Any other reference plane stores the function name `JMCreateReferencePlane`, as"
+size = 268
+note = "Offsets are relative to the end of the function name."
+
+[[record.field]]
+name = "slot_count"
+offset = 0
+type = "u32"
+source = "spec"
+anchor = "| 0 | `u32` slot count |"
 
 [[record.gap]]
-offset = 0
-size = 438
-note = "Resolved plane and other object data."
+offset = 4
+size = 8
+note = "Constant words after the slot count."
+
+[[record.field]]
+name = "plane"
+offset = 12
+type = "u32"
+source = "spec"
+anchor = "| 12 | identifier of this plane |"
+
+[[record.gap]]
+offset = 16
+size = 24
+note = "Rest of the slot."
 
 [[record.field]]
 name = "kind"
-offset = 438
+offset = 40
 type = "u32"
 source = "spec"
-anchor = "The referenced scalar is the construction selector."
+anchor = "| 40 | identifier of a `Double Value Object`, the construction type |"
 
 [[record.gap]]
-offset = 442
+offset = 44
 size = 24
-note = "Other construction fields."
+note = "Rest of the slot."
 
 [[record.field]]
 name = "first_parent"
-offset = 466
+offset = 68
 type = "u32"
 source = "spec"
-anchor = "Object identifiers at offsets 466, 494"
+anchor = "| 68 | first parent |"
 
 [[record.gap]]
-offset = 470
+offset = 72
 size = 24
-note = "Other construction fields."
+note = "Rest of the slot."
 
 [[record.field]]
 name = "second_parent"
-offset = 494
+offset = 96
 type = "u32"
 source = "spec"
-anchor = "Object identifiers at offsets 466, 494"
+anchor = "| 96 | second parent |"
 
 [[record.gap]]
-offset = 498
+offset = 100
 size = 24
-note = "Other construction fields."
+note = "Rest of the slot."
 
 [[record.field]]
-name = "third_parent"
-offset = 522
+name = "edge"
+offset = 124
 type = "u32"
 source = "spec"
-anchor = "and 522 select construction parents."
+anchor = "| 124 | edge that directs the x axis |"
+
+[[record.gap]]
+offset = 128
+size = 24
+note = "Rest of the slot."
+
+[[record.field]]
+name = "measure"
+offset = 152
+type = "u32"
+source = "spec"
+anchor = "| 152 | distance or angle, a `CLSID_JDim` (§7.1) |"
+
+[[record.gap]]
+offset = 156
+size = 24
+note = "Rest of the slot."
+
+[[record.field]]
+name = "side"
+offset = 180
+type = "u32"
+source = "spec"
+anchor = "| 180 | identifier of a `Double Value Object`, the side |"
+
+[[record.gap]]
+offset = 184
+size = 24
+note = "Rest of the slot."
+
+[[record.field]]
+name = "edge_sense"
+offset = 208
+type = "u32"
+source = "spec"
+anchor = "| 208 | identifier of a `Double Value Object`, the edge sense |"
+
+[[record.gap]]
+offset = 212
+size = 52
+note = "Rest of the slot, and the slot of the transform of the plane."
+
+[[record.field]]
+name = "key_point"
+offset = 264
+type = "u32"
+source = "spec"
+anchor = "| 264 | key point |"
 
 [[record]]
 name = "bsp_curve_2d"

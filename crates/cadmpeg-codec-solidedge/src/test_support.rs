@@ -1673,7 +1673,7 @@ pub(crate) use partitions::{
 use partitions::{integer, node, pointer, pointers, real, vector};
 
 mod reference_planes;
-pub(crate) use reference_planes::reference_plane_document;
+pub(crate) use reference_planes::{driven_planes_document, reference_plane_document, PlanePart};
 pub(crate) mod standalone_profiles;
 
 pub(crate) fn drawing_text(id: u32, balloon: bool, text: &str) -> Object {

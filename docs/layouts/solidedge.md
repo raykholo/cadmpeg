@@ -569,7 +569,7 @@ Unstated regions:
 
 ## `reference_plane`
 
-Spec §8.2 · layout: byte offsets · size: 61 B
+Spec §8.2 · layout: byte offsets · size: 85 B
 
 Parsed by:
 - `crates/cadmpeg-codec-solidedge/src/reference_planes.rs`
@@ -578,6 +578,7 @@ Parsed by:
 | -----: | ---: | ----- | ---- | ------ | --- | ------- |
 | 13 | 24 | `point` | `f64[3]` | little | spec | is mirrored. Its object stores three `f64` at offset 13, a point on the plane, |
 | 37 | 24 | `normal` | `f64[3]` | little | spec | and three `f64` at offset 37, the unit plane normal. |
+| 61 | 24 | `x_axis` | `f64[3]` | little | spec | Three `f64` at offset 61 are the unit x axis of the plane, perpendicular to the |
 
 Unstated regions:
 
@@ -1678,24 +1679,37 @@ Unstated regions:
 
 ## `reference_plane_construction`
 
-Spec §8.2 · layout: byte offsets · size: 526 B
+Spec §8.2 · layout: byte offsets · size: 268 B
+
+Offsets are relative to the end of the function name.
 
 Parsed by:
-- `crates/cadmpeg-codec-solidedge/src/reference_planes.rs`
+- `crates/cadmpeg-codec-solidedge/src/reference_planes/parents.rs`
 
 | Offset | Size | Field | Type | Endian | Src | Meaning |
 | -----: | ---: | ----- | ---- | ------ | --- | ------- |
-| 438 | 4 | `kind` | `u32` | little | spec | The referenced scalar is the construction selector. |
-| 466 | 4 | `first_parent` | `u32` | little | spec | Object identifiers at offsets 466, 494 |
-| 494 | 4 | `second_parent` | `u32` | little | spec | Object identifiers at offsets 466, 494 |
-| 522 | 4 | `third_parent` | `u32` | little | spec | and 522 select construction parents. |
+| 0 | 4 | `slot_count` | `u32` | little | spec | \| 0 \| `u32` slot count \| |
+| 12 | 4 | `plane` | `u32` | little | spec | \| 12 \| identifier of this plane \| |
+| 40 | 4 | `kind` | `u32` | little | spec | \| 40 \| identifier of a `Double Value Object`, the construction type \| |
+| 68 | 4 | `first_parent` | `u32` | little | spec | \| 68 \| first parent \| |
+| 96 | 4 | `second_parent` | `u32` | little | spec | \| 96 \| second parent \| |
+| 124 | 4 | `edge` | `u32` | little | spec | \| 124 \| edge that directs the x axis \| |
+| 152 | 4 | `measure` | `u32` | little | spec | \| 152 \| distance or angle, a `CLSID_JDim` (§7.1) \| |
+| 180 | 4 | `side` | `u32` | little | spec | \| 180 \| identifier of a `Double Value Object`, the side \| |
+| 208 | 4 | `edge_sense` | `u32` | little | spec | \| 208 \| identifier of a `Double Value Object`, the edge sense \| |
+| 264 | 4 | `key_point` | `u32` | little | spec | \| 264 \| key point \| |
 
 Unstated regions:
 
-- `0..438` (438 B): Resolved plane and other object data.
-- `442..466` (24 B): Other construction fields.
-- `470..494` (24 B): Other construction fields.
-- `498..522` (24 B): Other construction fields.
+- `4..12` (8 B): Constant words after the slot count.
+- `16..40` (24 B): Rest of the slot.
+- `44..68` (24 B): Rest of the slot.
+- `72..96` (24 B): Rest of the slot.
+- `100..124` (24 B): Rest of the slot.
+- `128..152` (24 B): Rest of the slot.
+- `156..180` (24 B): Rest of the slot.
+- `184..208` (24 B): Rest of the slot.
+- `212..264` (52 B): Rest of the slot, and the slot of the transform of the plane.
 
 ## `bsp_curve_2d`
 

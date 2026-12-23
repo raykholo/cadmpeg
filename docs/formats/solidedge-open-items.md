@@ -363,13 +363,13 @@ fields. Use separate views with repeated geometry to compare ownership routes.
 
 **Need.** Save one feature with one closed profile, then with two disconnected closed profiles. Save separate copies with only the depth changed and with only one profile changed. Save one sketch with two loops. Reopen each save, compare the profile references and shifted parameter slots, and compare the native and STEP regions to establish the combination and loop rules.
 
-### DR-3806. Reference-plane parent constraints
+### DR-3806. Reference-plane construction types and in-plane origin
 
-**Question.** Which constraints does the reference-plane construction selector apply to its parents?
+**Question.** What do the construction types other than `11` and `12` state, and which operand selects the origin of a plane in the plane?
 
-**Known.** Section 8.2 states the resolved point and normal, the construction selector reference and three parent identifiers. The decoder states a datum at its stored position. It keeps the selector and parent identifiers as native options and charges `feature.plane-construction-assumed`: the plane does not follow its parents.
+**Known.** Section 8.2 states the operand slots and the types `11` (parallel at a distance, through a key point, or coincident) and `12` (at an angle). The decoder calculates the plane from the operands and states the construction when it gives the stored plane. The type `13` takes three topology proxies. The type `21` takes an edge and a reference plane. The decoder does not state them. For type `12`, only side `2` with edge sense `3` is known. These planes charge `feature.plane-construction-assumed`. The slot at function-name end + 236 names the transform of the plane. No operand is known to state the origin in the plane, so a followed plane charges `feature.plane-origin-assumed`.
 
-**Need.** Save offset, angled, coincident and tangent planes, with a second unchanged save of each baseline. Change one parent or one construction parameter per save. Change each parent in turn. Reopen and rebuild each variant. Compare the selector, parent identifiers and resolved placement to establish the parent constraint and its response to edits.
+**Need.** Save a plane by three points and a plane normal to a curve, with a second unchanged save of each. Change one parent or one parameter per save. Save an angled plane on each side and with each edge end. Save a plane on a face, and move its origin with a different edge end or a different edge. Reopen and rebuild each variant. Compare the slots and the stored placement.
 
 ### DR-3807. Absent sketch members and the remaining spline fields
 

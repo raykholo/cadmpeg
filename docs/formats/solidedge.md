@@ -1373,26 +1373,81 @@ the mirror uses.
 The mirror plane is a `ReferencePlaneObject`, the plane about which the seed
 is mirrored. Its object stores three `f64` at offset 13, a point on the plane,
 and three `f64` at offset 37, the unit plane normal. The point is in metres.
+Three `f64` at offset 61 are the unit x axis of the plane, perpendicular to the
+normal. When these values are not such a vector, the decoder makes an x axis
+from the normal.
 
 A pattern or mirror whose seed identifier does not name a readable feature that
 the navigator lists before the group stays unresolved and reports
 `feature.pattern-unread`.
 
-A reference plane stores a `Double Value Object` identifier at offset 438.
-The referenced scalar is the construction selector.
-Object identifiers at offsets 466, 494
-and 522 select construction parents. A parent can be a reference plane or
-a topology proxy.
+A base reference plane (§4.1) has no construction. Its point is the origin, and
+its normal is +z, +x or −y. These planes are the XY, YZ and XZ planes of the
+part.
 
-A navigator entry of this class reads as a CADIR v11 datum plane at the
-stored placement when the point is finite and the normal has unit length
-within `1e-6`. The construction selector and parent identifiers stay in native
-options. `feature.plane-construction-assumed` states that the plane does not
-follow its parents. A missing point or normal, a non-finite point, or a normal
-outside this tolerance leaves the entry native with `feature.plane-unread`;
-the diagnostic names the unread slot. A selector or parent slot that lies
-outside the object, or a selector object with no finite value, keeps the
-datum and adds `feature.plane-unread` that names each unread slot. Mirrors use
+Any other reference plane stores the function name `JMCreateReferencePlane`, as
+a `u32` count of 23 and the name with its zero byte. The object offset of the
+name is not fixed. The operand slots follow the name. All offsets count from the
+function-name end:
+
+| Offset | Field |
+| ---: | --- |
+| 0 | `u32` slot count |
+| 12 | identifier of this plane |
+| 40 | identifier of a `Double Value Object`, the construction type |
+| 68 | first parent |
+| 96 | second parent |
+| 124 | edge that directs the x axis |
+| 152 | distance or angle, a `CLSID_JDim` (§7.1) |
+| 180 | identifier of a `Double Value Object`, the side |
+| 208 | identifier of a `Double Value Object`, the edge sense |
+| 264 | key point |
+
+A slot has 28 bytes and starts with a `u32` object identifier. Identifier `0`
+states no operand. A parent is a reference plane or a topology proxy (§7.6).
+
+The construction type `11` is a plane parallel to the first parent. The normal
+of the plane is the normal of the parent. For a planar face, it is the outward
+normal. The operands give the position:
+
+- With a distance, the plane is at that distance from the parent. Side `2` is
+  in the direction of the parent normal. Side `1` is in the opposite direction.
+- With a key point, the plane contains the point of the vertex proxy.
+- With neither, the plane coincides with the parent.
+
+When the slot at 124 names a straight edge, the x axis of the plane is parallel
+to the edge. Edge sense `3` gives the x axis the stored direction of the edge,
+and edge sense `4` the opposite direction. When the slot at 96 names a second
+parent instead, the first parent normal times the second parent normal (vector
+product) has the function of the edge direction.
+
+The construction type `12` is a plane at an angle. The two parents are reference
+planes, and the plane contains their line of intersection. The line has the
+direction of the first parent normal times the second parent normal (vector
+product). With side `2` and edge sense `3`, the plane normal is the first parent
+normal turned by the angle about this line in the right-handed sense.
+
+The object also stores the resulting point, normal and x axis. The decoder
+calculates the plane from the operands and compares it with the stored plane.
+When the two agree, a navigator entry of this class reads as a CADIR v11 datum
+plane that its parents drive. The stored placement is its resolved value. No
+known operand states the origin of the plane in the plane. The decoder keeps
+the stored origin and charges `feature.plane-origin-assumed`. The same loss
+covers the x axis when no operand directs it.
+
+In all other cases the datum plane has the stored placement only, and
+`feature.plane-construction-assumed` states that it does not follow its parents
+and gives the reason. The construction type and the parent identifiers then stay
+in native options. These cases are another construction type, another side or
+edge sense, a parent that is not an earlier datum, and a calculated plane or x
+axis that does not agree with the stored one.
+
+The point must be finite and the normal must have unit length within `1e-6`. A
+missing point or normal, a non-finite point, or a normal outside this tolerance
+leaves the entry native with `feature.plane-unread`; the diagnostic names the
+unread slot. A plane without the construction function, a type or parent slot
+that lies outside the object, or a type object with no finite value keeps the
+datum and adds `feature.plane-unread` that names each unread part. Mirrors use
 the same placement reader.
 
 ### 8.3 Results of a group

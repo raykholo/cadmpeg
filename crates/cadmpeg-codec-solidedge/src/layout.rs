@@ -449,15 +449,17 @@ pub(crate) mod mirror_group {
 
 /// Byte offsets for the `reference_plane` record.
 ///
-/// Spec §8.2. Record length 61 B.
+/// Spec §8.2. Record length 85 B.
 pub(crate) mod reference_plane {
     /// Record length in bytes. Spec §8.2.
     #[cfg(test)]
-    pub(crate) const LEN: usize = 61;
+    pub(crate) const LEN: usize = 85;
     /// Offset of `point` (`f64[3]`, little-endian). Spec §8.2.
     pub(crate) const POINT: usize = 13;
     /// Offset of `normal` (`f64[3]`, little-endian). Spec §8.2.
     pub(crate) const NORMAL: usize = 37;
+    /// Offset of `x_axis` (`f64[3]`, little-endian). Spec §8.2.
+    pub(crate) const X_AXIS: usize = 61;
 }
 
 /// Byte offsets for the `references_collection` record.
@@ -1317,16 +1319,28 @@ pub(crate) mod multi_profile_slots {
 
 /// Byte offsets for the `reference_plane_construction` record.
 ///
-/// Spec §8.2. Record length 526 B.
+/// Spec §8.2. Record length 268 B.
+///
+/// ```text
+/// Offsets are relative to the end of the function name.
+/// ```
 pub(crate) mod reference_plane_construction {
     /// Offset of `kind` (`u32`, little-endian). Spec §8.2.
-    pub(crate) const KIND: usize = 438;
+    pub(crate) const KIND: usize = 40;
     /// Offset of `first_parent` (`u32`, little-endian). Spec §8.2.
-    pub(crate) const FIRST_PARENT: usize = 466;
+    pub(crate) const FIRST_PARENT: usize = 68;
     /// Offset of `second_parent` (`u32`, little-endian). Spec §8.2.
-    pub(crate) const SECOND_PARENT: usize = 494;
-    /// Offset of `third_parent` (`u32`, little-endian). Spec §8.2.
-    pub(crate) const THIRD_PARENT: usize = 522;
+    pub(crate) const SECOND_PARENT: usize = 96;
+    /// Offset of `edge` (`u32`, little-endian). Spec §8.2.
+    pub(crate) const EDGE: usize = 124;
+    /// Offset of `measure` (`u32`, little-endian). Spec §8.2.
+    pub(crate) const MEASURE: usize = 152;
+    /// Offset of `side` (`u32`, little-endian). Spec §8.2.
+    pub(crate) const SIDE: usize = 180;
+    /// Offset of `edge_sense` (`u32`, little-endian). Spec §8.2.
+    pub(crate) const EDGE_SENSE: usize = 208;
+    /// Offset of `key_point` (`u32`, little-endian). Spec §8.2.
+    pub(crate) const KEY_POINT: usize = 264;
 }
 
 /// Byte offsets for the `bsp_curve_2d` record.
