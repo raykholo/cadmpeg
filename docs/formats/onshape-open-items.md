@@ -480,3 +480,15 @@ Need: Save one edge with a flange between two planes, with each control false an
 Conflict: A flange that ends elsewhere moves both of its side faces.
 
 Note: The decoder states the setbacks from the stored start and end points of the input edge and charges `sheet-metal.flange-bounds-assumed`. A bound by distance, and a flange with one bound, stay native, because the stored data does not name the end of the edge that they measure from.
+
+## ONSHAPE-054 — Region query that names a curve no file holds
+
+Question: Which face does Onshape select when one boundary of a stored sketch-region query names a sketch entity that the sketch no longer holds?
+
+Known: Such a query can state the other boundaries of the face with their sides (`onshape.md`, sketch-region queries). The stored sketch and its solved sketch hold no entity with the missing id.
+
+Need: Delete and draw again one curve of a selected region, save, and compare the faces that the feature makes with the region that the other boundaries border. Repeat with a divider deleted.
+
+Conflict: A region that Onshape resolves differently gives a different profile.
+
+Note: The decoder takes the one region that borders every other listed curve on its side and has at most one curve that is not listed, and charges `sketch.region-missing-entity-assumed`.
