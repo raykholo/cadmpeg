@@ -804,6 +804,11 @@ each pick whose native name identifies one face in that state carries that
 face in `resolved`. A missing or unreadable rollback evaluation supplies no
 resolved face. The decoder does not use final topology to fill this cache.
 
+Extrude limit picks follow the same rule. When the input rollback evaluation is
+decoded, an `UP_TO_SURFACE` pick whose native name identifies one face in that
+state carries that face in `resolved`, and an `UP_TO_BODY` pick whose native
+name identifies one body carries that body.
+
 An unresolved feature retains its operation family and its stored parameters
 as native options. Parameter `items` retain their stored order. Each item's
 `parameters` retain value order within that item. Query lists retain their

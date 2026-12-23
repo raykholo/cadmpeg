@@ -110,7 +110,7 @@ impl Inputs<'_> {
                 .as_ref()
                 .filter(|_| decoded_state.as_ref() == Some(&previous))
             {
-                resolve_shell_faces(ir, &feature_id, names)?;
+                resolve_input_picks(ir, &feature_id, names)?;
             }
             if changes_state {
                 previous = json!({"kind":"after","value":{"kind":"feature","value":feature_id}});
@@ -140,9 +140,11 @@ impl Inputs<'_> {
     }
 }
 
-fn resolve_shell_faces(ir: &mut CadIr, feature: &str, names: &Names) -> Result<(), CodecError> {
+/// States the entity of the feature's input state on each face a shell removes
+/// and each face or body an extrude limit ends on.
+fn resolve_input_picks(ir: &mut CadIr, feature: &str, names: &Names) -> Result<(), CodecError> {
     use cadmpeg_ir::design::feature::FeatureOperation;
-    use cadmpeg_ir::design::selection::{Anchor, Members, Picks};
+    use cadmpeg_ir::design::ops::shared::{Limit, Span};
 
     let Some(feature) = ir
         .design
@@ -152,13 +154,39 @@ fn resolve_shell_faces(ir: &mut CadIr, feature: &str, names: &Names) -> Result<(
     else {
         return Ok(());
     };
-    let FeatureOperation::Shell(shell) = &mut feature.definition.operation else {
-        return Ok(());
-    };
-    if shell.removed.at != Anchor::Input {
+    match &mut feature.definition.operation {
+        FeatureOperation::Shell(shell) => resolve_picks(&mut shell.removed, "face", names),
+        FeatureOperation::Extrude(extrude) => {
+            let limits = match &mut extrude.span {
+                Some(Span::Between { start, end }) => [Some(start), Some(end)],
+                Some(Span::Symmetric { limit, .. }) => [limit.as_mut(), None],
+                None => [None, None],
+            };
+            for limit in limits.into_iter().flatten() {
+                if let Limit::ToGeometry { target, extend, .. } = &mut **limit {
+                    // Only a limit that selects faces states `extend`.
+                    let kind = if extend.is_some() { "face" } else { "body" };
+                    resolve_picks(target, kind, names)?;
+                }
+            }
+            Ok(())
+        }
+        _ => Ok(()),
+    }
+}
+
+/// Resolves each input pick whose native id names exactly one `kind` entity of `names`.
+fn resolve_picks<O: cadmpeg_ir::design::selection::MemberOrder>(
+    selection: &mut cadmpeg_ir::design::selection::Selection<O>,
+    kind: &str,
+    names: &Names,
+) -> Result<(), CodecError> {
+    use cadmpeg_ir::design::selection::{Anchor, Members, Picks};
+
+    if selection.at != Anchor::Input {
         return Ok(());
     }
-    let Picks::Named(members) = &shell.removed.picks else {
+    let Picks::Named(members) = &selection.picks else {
         return Ok(());
     };
     let mut picks = members.clone().into_vec();
@@ -169,14 +197,14 @@ fn resolve_shell_faces(ir: &mut CadIr, feature: &str, names: &Names) -> Result<(
         let native = json::to_value(native).map_err(|e| CodecError::malformed(e.to_string()))?;
         let matches: Vec<_> = names
             .values()
-            .filter(|(entity, name)| entity["kind"] == "face" && name["native"] == native)
+            .filter(|(entity, name)| entity["kind"] == kind && name["native"] == native)
             .collect();
         if let [(entity, _)] = matches.as_slice() {
             picked.resolved = Some(vec![json::from_value((*entity).clone())
                 .map_err(|e| CodecError::malformed(e.to_string()))?]);
         }
     }
-    shell.removed.picks = Picks::Named(Members::new(picks).map_err(CodecError::malformed)?);
+    selection.picks = Picks::Named(Members::new(picks).map_err(CodecError::malformed)?);
     Ok(())
 }
 

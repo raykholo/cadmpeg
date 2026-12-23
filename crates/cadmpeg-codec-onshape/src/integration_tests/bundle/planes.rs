@@ -864,7 +864,10 @@ fn construction_plane_constraints_resolve_stored_entity_kinds() {
 
 #[test]
 fn an_extrude_datum_bound_keeps_the_plane_feature_without_a_body_face() {
-    for height in [7.0, 11.0] {
+    let plain = "query=dummyQuery(id+\"raised-datum.planeOp\",EntityType.FACE);";
+    // The compressed form joins the operation id from the feature id and `planeOp`.
+    let compressed = "query=qCompressed(1.0,\"%B5$QueryM4Sa$entityTypeBa$EntityTypeS4$FACESb$historyTypeS8$CREATIONSb$operationIdB2$IdA1Sc.7$raised-datumplaneOpS9$queryTypeS5$DUMMY\",id);";
+    for (height, query) in [(7.0, plain), (11.0, compressed)] {
         let bytes = changed(&offset_bundle(false, "OFFSET"), |path, value| {
             if !path.ends_with("features.json") {
                 return;
@@ -879,7 +882,7 @@ fn an_extrude_datum_bound_keeps_the_plane_feature_without_a_body_face() {
                 }
             }
             parameters.push(json!({"parameterId":"endBoundEntityFace","queries":[{
-                "queryString":"query=dummyQuery(id+\"raised-datum.planeOp\",EntityType.FACE);",
+                "queryString":query,
                 "deterministicIds":["unlisted-plane-face"]
             }]}));
         });
