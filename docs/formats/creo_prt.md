@@ -6279,7 +6279,16 @@ wall thickness; its absolute value is the thickness in model length units.
 Repeated thickness dimensions must agree in signed value. An unread, zero,
 or conflicting value leaves thickness unread. Other owners and dimension
 types do not supply wall thickness. The signed value is retained separately
-from the positive IR thickness, and the material side remains unread (DE-46).
+from the positive IR thickness.
+
+No field is known to name the material side (DE-46). The wall's own caps supply
+it. The caps are the plane rows that the wall owns and that are parallel to its
+section. When one cap is on the section plane and one is a thickness from it
+along the section normal, the material is along the normal; when that cap is a
+thickness against the normal, the material is against it. The reading reports
+`creo/feature.wall-side-inferred`. An unread plane row of the wall, a missing
+cap, caps on both sides, or a parallel plane at another distance leaves the side
+unread and reports `creo/feature.wall-operands-unresolved`.
 
 ### Flange wall form
 
@@ -6287,9 +6296,23 @@ A class-`952` feature row with `feat_type_ptr.form` equal to `0` defines a
 flange wall. All rows for the feature must agree on the class and form.
 The owner-bound type-`10` dimension is read as the bend sweep in degrees and
 reports `creo/feature.flange-angle-assumed`. Repeated values must agree; an
-unread or conflicting value leaves the angle unread. The attachment, height,
-radius, relief, height datum, and direction remain unread and report
-`creo/feature.flange-operands-unresolved` (DE-49).
+unread or conflicting value leaves the angle unread.
+
+The first `attr_arr` element of a `dim_array` dimension separates the wall's
+own dimensions from the other dimensions that the flange owns. The wall
+dimensions have the element `0x121`. An owner-bound length dimension with that
+element states the wall height: type `1` measures it from the outer sharp
+corner and type `2` from the inner sharp corner. All height candidates must
+state one positive value and one type; otherwise the height is unread. A
+type-`3` dimension can also state an outside radius or an arc of the wall
+profile. It states the inside bend radius only when the feature owns exactly
+one such dimension and the smallest of the cylinders that the feature owns has
+that radius. A feature with a cylinder of unread radius, or with none, leaves
+the radius unread. A read height or radius reports
+`creo/feature.flange-dimension-roles-assumed`. Both readings are assumptions.
+
+The attachment, width, relief, bend position, and direction remain unread and
+report `creo/feature.flange-operands-unresolved` (DE-49).
 
 ## 7. DEPDB layout
 

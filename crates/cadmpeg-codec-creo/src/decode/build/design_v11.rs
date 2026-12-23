@@ -80,20 +80,9 @@ pub(super) fn project(
     losses.extend(flange_loss_notes(
         timeline.iter().map(|record| &record.operation),
     ));
-    let walls = timeline
-        .iter()
-        .filter(|record| {
-            matches!(
-                record.operation,
-                crate::decode::operation::Operation::Wall { .. }
-            )
-        })
-        .count();
-    if walls != 0 {
-        losses.push(crate::loss::CreoLossCode::FeatureWallOperandsUnresolved.note(format!(
-            "{walls} flat-wall feature(s) retain an unread material side; unresolved profile and thickness operands remain unread."
-        )));
-    }
+    losses.extend(wall_loss_notes(
+        timeline.iter().map(|record| &record.operation),
+    ));
     let unread_directions = ir
         .design
         .features
@@ -512,29 +501,69 @@ fn project_feature(
 #[cfg(test)]
 mod tests;
 
+/// The loss notes of the flat walls among `operations`: a wall states its
+/// material side from its own caps, or retains it unread.
+fn wall_loss_notes<'a>(
+    operations: impl IntoIterator<Item = &'a crate::decode::operation::Operation>,
+) -> Vec<cadmpeg_ir::report::loss::LossNote> {
+    let (mut unread, mut sided) = (0_usize, 0_usize);
+    for operation in operations {
+        if let crate::decode::operation::Operation::Wall { side, .. } = operation {
+            if side.is_some() {
+                sided += 1;
+            } else {
+                unread += 1;
+            }
+        }
+    }
+    let mut notes = Vec::new();
+    if unread != 0 {
+        notes.push(crate::loss::CreoLossCode::FeatureWallOperandsUnresolved.note(format!(
+            "{unread} flat-wall feature(s) retain an unread material side; unresolved profile and thickness operands remain unread."
+        )));
+    }
+    if sided != 0 {
+        notes.push(crate::loss::CreoLossCode::FeatureWallSideInferred.note(format!(
+            "{sided} flat-wall feature(s) take the material side from their own caps, one on the section plane and one a thickness from it; no stored field names the side."
+        )));
+    }
+    notes
+}
+
 /// The loss notes of the flange features among `operations`: every flange
-/// keeps its attachment and dimensional operands unread, and only a flange
-/// whose bend angle was read from a type-10 dimension carries the angle
-/// assumption.
+/// keeps its attachment unread. A flange whose bend angle was read from a
+/// type-10 dimension carries the angle assumption, and one whose height or
+/// radius was read carries the dimension-role assumption.
 fn flange_loss_notes<'a>(
     operations: impl IntoIterator<Item = &'a crate::decode::operation::Operation>,
 ) -> Vec<cadmpeg_ir::report::loss::LossNote> {
-    let (mut flanges, mut angled) = (0_usize, 0_usize);
+    let (mut flanges, mut angled, mut dimensioned) = (0_usize, 0_usize, 0_usize);
     for operation in operations {
-        if let crate::decode::operation::Operation::Flange { angle } = operation {
+        if let crate::decode::operation::Operation::Flange {
+            angle,
+            height,
+            radius,
+        } = operation
+        {
             flanges += 1;
             angled += usize::from(angle.is_some());
+            dimensioned += usize::from(height.is_some() || radius.is_some());
         }
     }
     let mut notes = Vec::new();
     if flanges != 0 {
         notes.push(crate::loss::CreoLossCode::FeatureFlangeOperandsUnresolved.note(format!(
-            "{flanges} flange feature(s) retain unread attachment, height, radius, relief, datum, and direction operands."
+            "{flanges} flange feature(s) retain unread attachment, width, relief, position, and direction operands, and any height or radius without one agreed dimension."
         )));
     }
     if angled != 0 {
         notes.push(crate::loss::CreoLossCode::FeatureFlangeAngleAssumed.note(format!(
             "{angled} flange feature(s) read a consensus owner-bound type-10 dimension as bend sweep in degrees."
+        )));
+    }
+    if dimensioned != 0 {
+        notes.push(crate::loss::CreoLossCode::FeatureFlangeDimensionRolesAssumed.note(format!(
+            "{dimensioned} flange feature(s) read the wall height and its sharp corner from a type-1 or type-2 dimension, or the inside bend radius from a type-3 dimension."
         )));
     }
     notes

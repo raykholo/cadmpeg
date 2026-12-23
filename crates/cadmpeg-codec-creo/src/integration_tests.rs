@@ -637,6 +637,8 @@ mod recovery;
 
 mod principal_units;
 
+mod sheet_metal;
+
 mod shell_chain;
 
 #[test]
