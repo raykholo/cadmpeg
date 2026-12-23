@@ -510,20 +510,16 @@ pub(in super::super) fn first_instance_nonvisible_plane_frames(
         let Some(relative) = record.offset.checked_sub(section.offset()) else {
             continue;
         };
-        let mut owners = complete.iter().enumerate().filter(|(index, (row, end))| {
-            let next = complete
-                .get(index + 1)
-                .filter(|(_, next_end)| next_end == end)
-                .map_or(*end, |(next, _)| next.offset);
-            row.offset < relative && relative < next
-        });
-        let Some((_, (local_row, _))) = owners.next() else {
+        let mut owners = complete
+            .iter()
+            .filter(|counted| counted.row.offset < relative && relative < counted.end);
+        let Some(owner) = owners.next() else {
             continue;
         };
         if owners.next().is_some() {
             continue;
         }
-        let Some(offset) = section.offset().checked_add(local_row.offset) else {
+        let Some(offset) = section.offset().checked_add(owner.row.offset) else {
             continue;
         };
         let Some(row) = rows.iter().find(|row| row.offset == offset) else {

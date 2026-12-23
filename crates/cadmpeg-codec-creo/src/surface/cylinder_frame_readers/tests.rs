@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 
+use crate::axis::Axis;
 use crate::scalar;
 use crate::surface::cylinder_frame_readers::{
     decode_selector_corner_interval_cylinder_frame, decode_type24_axial_interval_corner_candidates,
@@ -105,7 +106,9 @@ fn round_edge_endpoint_coordinate_is_not_a_terminal_radius() {
     let record = parameter_records(&payload).remove(0);
 
     assert!(record.type24_round_edge_envelope().is_some());
-    assert!(record.type24_generated_round_radius().is_none());
+    assert!(record
+        .type24_generated_round_radius(Some(Axis::Z))
+        .is_none());
 }
 
 #[test]
@@ -173,7 +176,14 @@ fn perpendicular_round_edge_uses_equal_endpoint_deltas_as_radius() {
     };
 
     assert!(record.type24_round_edge_envelope().is_some());
-    assert_eq!(record.type24_generated_round_radius(), Some(1.0));
+    assert_eq!(
+        record.type24_generated_round_radius(Some(Axis::Z)),
+        Some(1.0)
+    );
+    // The chord alone names no radius: the axis must be proven, and the equal
+    // components must be the two across it.
+    assert_eq!(record.type24_generated_round_radius(Some(Axis::X)), None);
+    assert_eq!(record.type24_generated_round_radius(None), None);
     assert!(crate::surface::SurfaceParameterRecord {
         carrier: crate::surface::SurfaceParameterCarrier::Unresolved(
             crate::surface::SurfaceKind::Cone
@@ -300,33 +310,6 @@ fn axial_interval_corner_envelope_retains_all_radial_quadrants() {
             && candidate.radius.get() == 4.0
             && candidate.length.map(PositiveLength::get) == Some(6.0)
     }));
-}
-
-#[test]
-fn numerical_followup_radial_sample_must_match_encoded_radius() {
-    // Seven-byte IEEE forms preserve these dyadic values exactly.
-    let radius = 2.0_f64.powi(-14);
-    for radial in [radius, 1.0625 * radius] {
-        let mut body = Vec::new();
-        for _ in 0..2 {
-            body.push(0x2c);
-            body.extend_from_slice(&1.0_f64.to_be_bytes()[1..7]);
-            body.push(if body.len() == 7 { 0x18 } else { 0x0e });
-        }
-        body.push(0x2c);
-        body.extend_from_slice(&radial.to_be_bytes()[1..7]);
-        body.extend_from_slice(&[0x0f, 0x0f, 0x71]);
-        body.extend_from_slice(&radius.to_be_bytes()[1..7]);
-        body.extend_from_slice(&[0xe4, 0x0f, 0xf7, 0x19]);
-        let result = super::decode_axial_endpoint_radial_sample_cylinder_frame(
-            &body,
-            &scalar::ScalarCache::default(),
-        );
-        assert_eq!(result.is_some(), radial == radius);
-        if let Some(frame) = result {
-            assert_eq!(frame.radius().get(), radius);
-        }
-    }
 }
 
 #[test]

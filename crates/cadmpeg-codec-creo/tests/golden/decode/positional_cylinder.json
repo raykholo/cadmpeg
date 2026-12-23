@@ -120,13 +120,13 @@
             "value": {
               "axis": {
                 "x": 0.0,
-                "y": 1.0,
+                "y": -1.0,
                 "z": 0.0
               },
               "kind": "cylinder",
               "origin": {
                 "x": -22.0,
-                "y": 5.4999999999999,
+                "y": -5.4999999999999,
                 "z": -9.25
               },
               "radius": 1.75,
@@ -208,13 +208,13 @@
             "positional_cylinder_frame": {
               "axis": [
                 0.0,
-                1.0,
+                -1.0,
                 0.0
               ],
               "length": 2.0,
               "origin": [
                 -22.0,
-                5.4999999999999,
+                -5.4999999999999,
                 -9.25
               ],
               "radius": 1.75,
@@ -258,7 +258,7 @@
                     "length": 8,
                     "offset": 9,
                     "raw": "461dffffffffff8f",
-                    "value": 7.4999999999999
+                    "value": -7.4999999999999
                   },
                   {
                     "length": 3,
@@ -276,7 +276,7 @@
                     "length": 8,
                     "offset": 23,
                     "raw": "4615ffffffffff8f",
-                    "value": 5.4999999999999
+                    "value": -5.4999999999999
                   },
                   {
                     "length": 3,
@@ -310,7 +310,7 @@
                 "length": 8,
                 "offset": 9,
                 "raw": "461dffffffffff8f",
-                "value": 7.4999999999999
+                "value": -7.4999999999999
               },
               {
                 "length": 3,
@@ -328,7 +328,7 @@
                 "length": 8,
                 "offset": 23,
                 "raw": "4615ffffffffff8f",
-                "value": 5.4999999999999
+                "value": -5.4999999999999
               },
               {
                 "length": 3,
@@ -362,7 +362,7 @@
                   "length": 8,
                   "offset": 9,
                   "raw": "461dffffffffff8f",
-                  "value": 7.4999999999999
+                  "value": -7.4999999999999
                 },
                 {
                   "length": 3,
@@ -380,7 +380,7 @@
                   "length": 8,
                   "offset": 23,
                   "raw": "4615ffffffffff8f",
-                  "value": 5.4999999999999
+                  "value": -5.4999999999999
                 },
                 {
                   "length": 3,

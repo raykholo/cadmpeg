@@ -9,8 +9,7 @@ mod resource_cache;
 mod round_envelopes;
 mod rows;
 mod scan;
-
-const EPS_FRAME_COMPONENT: f64 = 1.0e-12;
+mod world_signs;
 
 fn with_decode_ctx<T>(
     bytes: &[u8],

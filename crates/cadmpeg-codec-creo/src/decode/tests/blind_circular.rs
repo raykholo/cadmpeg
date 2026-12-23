@@ -19,16 +19,13 @@ use crate::decode::holes::sweep::{
     compact_simple_hole_cylinder_id, extrusion_extent_and_direction,
     single_cap_circular_sweep_geometry, two_cap_circular_sweep_geometry,
 };
-use crate::decode::surfaces::cylinders::{
-    reference_cap_bound_round_frame, reference_circle_pair_cylinder_frame,
-};
+use crate::decode::surfaces::cylinders::reference_circle_pair_cylinder_frame;
 
 use crate::feature::schema::SchemaClass;
 use cadmpeg_ir::document::CadIr;
 use cadmpeg_ir::geometry::{SolvedSurfaceGeometry, Surface, SurfaceGeometry};
 use cadmpeg_ir::ids::SurfaceId;
 use cadmpeg_ir::math::{Point3, Vector3};
-use cadmpeg_ir::scalar::PositiveLength;
 
 #[test]
 fn blind_circular_sweep_requires_materialized_cap_and_cylinder_entries() {
@@ -848,65 +845,20 @@ fn unequal_round_samples_are_not_hidden_by_support_radius() {
             offset: usize::try_from(id).expect("fixture index fits usize"),
         });
         if let Some(radius) = parameter {
-            let first = crate::surface::SurfaceParameterScalar {
-                value: Some(1.0),
-                raw: vec![0].into(),
-                offset: 1,
+            // A terminal radius scalar that ends the body.
+            let token = crate::surface::SurfaceParameterScalar {
+                value: Some(radius),
+                raw: vec![0x53, 0, 0, 0, 0, 0, 0].into(),
+                offset: 0,
             };
-            let second = crate::surface::SurfaceParameterScalar {
-                value: Some(1.0 + 2.0 * radius),
-                raw: vec![0].into(),
-                offset: 3,
-            };
-            let extent = [
-                crate::surface::SurfaceParameterScalar {
-                    value: Some(0.0),
-                    raw: vec![0].into(),
-                    offset: 4,
-                },
-                crate::surface::SurfaceParameterScalar {
-                    value: Some(0.0),
-                    raw: vec![0].into(),
-                    offset: 5,
-                },
-                crate::surface::SurfaceParameterScalar {
-                    value: Some(0.0),
-                    raw: vec![0].into(),
-                    offset: 6,
-                },
-                crate::surface::SurfaceParameterScalar {
-                    value: Some(2.0 * radius),
-                    raw: vec![0].into(),
-                    offset: 7,
-                },
-                crate::surface::SurfaceParameterScalar {
-                    value: Some(0.0),
-                    raw: vec![0].into(),
-                    offset: 8,
-                },
-                crate::surface::SurfaceParameterScalar {
-                    value: Some(0.0),
-                    raw: vec![0].into(),
-                    offset: 9,
-                },
-            ];
             scan.surfaces
                 .parameters
                 .push(crate::surface::SurfaceParameterRecord {
                     surface_id: id,
-                    body: vec![0x11, 0x00, 0x11, 0, 0, 0, 0, 0, 0, 0],
-                    scalar_tokens: Vec::new(),
+                    body: token.raw.clone().into_inner(),
+                    scalar_tokens: vec![token],
                     opaque_spans: Vec::new(),
-                    scalar_frames: vec![
-                        crate::surface::SurfaceParameterScalarFrame {
-                            offset: 1,
-                            slots: vec![first],
-                        },
-                        crate::surface::SurfaceParameterScalarFrame {
-                            offset: 3,
-                            slots: std::iter::once(second).chain(extent).collect(),
-                        },
-                    ],
+                    scalar_frames: Vec::new(),
                     carrier: crate::surface::SurfaceParameterCarrier::Unresolved(
                         crate::surface::SurfaceKind::Cylinder,
                     ),
@@ -947,7 +899,7 @@ fn unequal_round_samples_are_not_hidden_by_support_radius() {
         });
     }
 
-    assert_eq!(round_observed_radii(&scan, 5), [15.0, 1.0]);
+    assert_eq!(round_observed_radii(&scan, 5, None), [15.0, 1.0]);
     assert_eq!(
         round_support_radius(
             &scan,
@@ -1194,61 +1146,6 @@ fn unequal_mixed_round_cylinders_are_not_hidden_by_unresolved_torus() {
         .expect("valid test fixture"),
         Operation::Round(Round { radius: None, .. })
     ));
-}
-
-#[test]
-fn opposite_reference_caps_select_one_round_envelope_axis() {
-    let circle = |entity_id, axis, start: [f64; 3], end: [f64; 3]| {
-        let mut center = start;
-        let radial_lane = (0..3)
-            .find(|lane| start[*lane] != end[*lane])
-            .expect("distinct cap endpoints");
-        center[radial_lane] = end[radial_lane];
-        crate::reference::ReferenceCircle::try_new(
-            entity_id,
-            crate::reference::ReferenceCircleCenter::Stored(
-                cadmpeg_ir::units::FinitePoint3::new(center.into()).expect("finite circle center"),
-            ),
-            cadmpeg_ir::scalar::PositiveLength::new(2.0).expect("positive radius"),
-            cadmpeg_ir::units::UnitVector3::new(cadmpeg_ir::math::Vector3::from(axis))
-                .expect("unit axis"),
-            [
-                cadmpeg_ir::units::FinitePoint3::new(start.into()).expect("finite start"),
-                cadmpeg_ir::units::FinitePoint3::new(end.into()).expect("finite end"),
-            ],
-            0,
-        )
-        .expect("checked reference geometry")
-    };
-    let envelope = crate::surface::Type24RoundEnvelope {
-        diameter: 2.0,
-        extent_endpoints: [[3.5, 8.0, -6.0], [5.5, 10.0, -4.0]],
-    };
-    let first = circle(367, [0.0, 0.0, 1.0], [3.5, 8.0, -6.0], [5.5, 10.0, -6.0]);
-    let second = circle(368, [0.0, 0.0, -1.0], [5.5, 10.0, -4.0], [3.5, 8.0, -4.0]);
-    let frame =
-        reference_cap_bound_round_frame(envelope, &[&first, &second]).expect("opposite Z caps");
-    assert_eq!(frame.frame().origin(), [4.5, 9.0, -6.0]);
-    assert_eq!(frame.frame().axis(), [0.0, 0.0, 1.0]);
-    assert_eq!(frame.frame().ref_direction(), [1.0, 0.0, 0.0]);
-    assert_eq!(frame.radius().get(), 1.0);
-    assert_eq!(frame.length().map(PositiveLength::get), Some(2.0));
-    assert!(reference_cap_bound_round_frame(envelope, &[&first]).is_none());
-
-    let x_first = circle(371, [1.0, 0.0, 0.0], [3.5, 8.0, -6.0], [3.5, 10.0, -4.0]);
-    let x_second = circle(372, [-1.0, 0.0, 0.0], [5.5, 10.0, -4.0], [5.5, 8.0, -6.0]);
-    assert!(
-        reference_cap_bound_round_frame(envelope, &[&first, &second, &x_first, &x_second])
-            .is_none()
-    );
-
-    let crossed_first = circle(369, [0.0, 0.0, -1.0], [5.5, 8.0, -6.0], [3.5, 10.0, -6.0]);
-    let crossed_second = circle(370, [0.0, 0.0, 1.0], [3.5, 10.0, -4.0], [5.5, 8.0, -4.0]);
-    assert_eq!(
-        reference_cap_bound_round_frame(envelope, &[&crossed_first, &crossed_second]),
-        Some(frame)
-    );
-    assert!(reference_cap_bound_round_frame(envelope, &[&first, &crossed_second]).is_none());
 }
 
 #[test]
