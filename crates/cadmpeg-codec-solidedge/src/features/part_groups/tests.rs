@@ -153,9 +153,11 @@ fn read<T>(objects: &[Object], with: impl Fn(&Cluster<'_>, &TypeTable) -> T) -> 
     with(&cluster, &types)
 }
 
-/// The objects in the feature order, each with the members of a folder, and
-/// the last built feature.
-fn order(objects: &[Object]) -> (Vec<(u32, Option<Vec<u32>>)>, u32) {
+/// The objects in the feature order, each with the members of a folder.
+type Order = Vec<(u32, Option<Vec<u32>>)>;
+
+/// The feature order and the last built feature.
+fn order(objects: &[Object]) -> (Order, u32) {
     let Navigator::Features { listed, last, .. } = read(objects, navigator) else {
         panic!("expected chain order");
     };
