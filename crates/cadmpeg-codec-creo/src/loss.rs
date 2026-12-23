@@ -267,6 +267,9 @@ pub(crate) enum CreoLossCode {
     FeatureRevolveSenseInferred,
     /// A section takes the owner of its sketch plane datum against its record.
     FeatureSectionOwnerInferred,
+    /// A sweep section takes its plane from the start of the swept faces and in-plane axes that
+    /// no record states.
+    FeatureSweepSectionFrameInferred,
     /// Shell wall direction follows linked planar surface offsets.
     FeatureShellDirectionInferred,
     /// A sweep profile circle is the only source of the sweep table that the
@@ -517,6 +520,7 @@ impl CreoLossCode {
             Self::FeatureSectionPlaneInferred => "feature.section-plane-inferred",
             Self::FeatureRevolveSenseInferred => "feature.revolve-sense-inferred",
             Self::FeatureSectionOwnerInferred => "feature.section-owner-inferred",
+            Self::FeatureSweepSectionFrameInferred => "feature.sweep-section-frame-inferred",
             Self::FeatureShellDirectionInferred => "feature.shell-direction-inferred",
             Self::FeatureSweepProfileInferred => "feature.sweep-profile-inferred",
             Self::FeatureShellRemovedFaceAssumed => "feature.shell-removed-face-assumed",
@@ -694,6 +698,7 @@ impl CreoLossCode {
             | Self::FeatureSectionPlaneInferred
             | Self::FeatureRevolveSenseInferred
             | Self::FeatureSectionOwnerInferred
+            | Self::FeatureSweepSectionFrameInferred
             | Self::FeatureShellDirectionInferred
             | Self::FeatureSweepProfileInferred
             | Self::FeatureShellRemovedFaceAssumed
@@ -873,6 +878,7 @@ impl CreoLossCode {
             | Self::FeatureSectionPlaneInferred
             | Self::FeatureRevolveSenseInferred
             | Self::FeatureSectionOwnerInferred
+            | Self::FeatureSweepSectionFrameInferred
             | Self::FeatureShellDirectionInferred
             | Self::FeatureSweepProfileInferred
             | Self::FeatureShellRemovedFaceAssumed
@@ -1104,6 +1110,7 @@ mod tests {
                 "feature.section-plane-inferred",
                 "feature.revolve-sense-inferred",
                 "feature.section-owner-inferred",
+                "feature.sweep-section-frame-inferred",
                 "feature.shell-direction-inferred",
                 "feature.sweep-profile-inferred",
                 "feature.shell-removed-face-assumed",
@@ -1209,6 +1216,10 @@ mod tests {
 
     #[test]
     fn sweep_and_blend_inference_losses_have_stable_codes() {
+        assert_eq!(
+            super::CreoLossCode::FeatureSweepSectionFrameInferred.code(),
+            "feature.sweep-section-frame-inferred"
+        );
         assert_eq!(
             super::CreoLossCode::FeatureSweepPathInferred.code(),
             "feature.sweep-path-inferred"
