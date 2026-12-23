@@ -154,6 +154,7 @@ pub(crate) enum SolidEdgeLossCode {
     AssemblyGroundDisagrees,
     PartitionIncomplete,
     PartitionOtherUnread,
+    PartitionFlatAssumed,
     PrimaryStateAssumed,
     SurfaceTorusSheetUnresolved,
     SurfaceTorusSheetAssumed,
@@ -694,6 +695,9 @@ impl SolidEdgeLossCode {
                 ("partition.incomplete", LossTaxonomy::GeometryNotTransferred)
             }
             Self::PartitionOtherUnread => ("partition.other-unread", LossTaxonomy::RecordNotTyped),
+            Self::PartitionFlatAssumed => {
+                ("partition.flat-assumed", LossTaxonomy::DecodeDiagnostic)
+            }
             Self::SurfaceTorusSheetUnresolved => (
                 "surface.torus-sheet-unresolved",
                 LossTaxonomy::GeometryNotTransferred,

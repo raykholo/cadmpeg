@@ -110,6 +110,16 @@ pub(crate) fn content(path: &str) -> Option<Content> {
     })
 }
 
+/// Whether `path` names the partition of a flat pattern, `STREAM<n>FLAT<m>`.
+pub(crate) fn is_flat(path: &str) -> bool {
+    let path = path.to_ascii_uppercase();
+    let index = |text: &str| !text.is_empty() && text.bytes().all(|byte| byte.is_ascii_digit());
+    path.strip_prefix("PARASOLID/STREAM")
+        .and_then(|rest| rest.strip_suffix(".P_B"))
+        .and_then(|stem| stem.split_once("FLAT"))
+        .is_some_and(|(stream, flat)| index(stream) && index(flat))
+}
+
 /// Whether `path` names a partition stream of another role than [`Content`].
 pub(crate) fn is_other(path: &str) -> bool {
     let path = path.to_ascii_uppercase();
@@ -176,6 +186,24 @@ mod tests {
             "other/SKETCH.P_B",
         ] {
             assert!(!is_other(path), "{path}");
+        }
+    }
+
+    #[test]
+    fn flat_pattern_paths_have_two_numeric_indices() {
+        for path in ["PARASOLID/STREAM0FLAT1.P_B", "parasolid/stream12flat34.p_b"] {
+            assert!(is_flat(path) && is_other(path), "{path}");
+        }
+        for path in [
+            "PARASOLID/STREAM0.P_B",
+            "PARASOLID/STREAMFLAT1.P_B",
+            "PARASOLID/STREAM0FLAT.P_B",
+            "PARASOLID/STREAM0FLAT1A.P_B",
+            "PARASOLID/STREAM0FLAT1.D_B",
+            "PARASOLID/sub/STREAM0FLAT1.P_B",
+            "PARASOLID/SKETCH.P_B",
+        ] {
+            assert!(!is_flat(path), "{path}");
         }
     }
 

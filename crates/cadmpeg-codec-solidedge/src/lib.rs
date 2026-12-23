@@ -26,6 +26,7 @@ mod dressup;
 mod extents;
 mod family;
 mod features;
+mod flat_pattern;
 mod geometry;
 mod helix;
 mod intersection;

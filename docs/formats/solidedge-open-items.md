@@ -442,6 +442,14 @@ fields. Use separate views with repeated geometry to compare ownership routes.
 
 **Need.** Save an empty synchronous part. Save a copy with one synchronous protrusion, and a copy with one ordered protrusion after it. Compare the owner entry count, the section entries and the link words. Then save a part with one feature of each non-basic kind (folder, assembly copy, sheet-metal rule, or body-level command) per copy, and compare the bytes at the navigator entry boundary.
 
+### DR-4065F. Folded body, fixed face and state of a flat pattern
+
+**Question.** Which folded body does a `STREAM<n>FLAT<m>.P_B` partition flatten, about which face, and which field states that the flat pattern is out of date? What does `SKETCH.P_B` hold that the document objects do not?
+
+**Known.** `solidedge.md` §10 states the two paths and how the decoder states the flat body. The names suggest that `<n>` is the index of the primary partition of the folded body, and `<m>` the number of a flat pattern of it. The decoder does not use this reading. It charges `partition.flat-assumed` for the body that it states and `partition.other-unread` for each partition that it does not read. CADIR has a flat-pattern operation with an optional fixed face. It has no member that names the folded body of a flat pattern; only a resolved fixed face can identify that body.
+
+**Need.** Save a sheet-metal part with one bend and a flat pattern. Save one copy with a different fixed face, one copy with the bend angle changed and the flat pattern not updated, and one copy with a second flat pattern. Save a multi-body sheet-metal part with one flat pattern of each body. Compare the partition names, the body attributes of each flat partition, the flat-pattern section of the navigator (§4.1) and the owner object of that section. For `SKETCH.P_B`, save a part with one sketch, then a copy with one curve added, and compare the partition with the sketch objects of `PSMcluster0`.
+
 ### DR-4065B. Intersection-curve chart reduction and tolerant-edge carrier widening
 
 **Question.** What do the angular and parameter error fields of an `INTERSECTION` chart store, and when does a tolerant edge widen its tolerance past the document tolerance?

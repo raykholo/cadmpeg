@@ -10,12 +10,13 @@ use cadmpeg_ir::ids::ProductDefinitionId;
 use cadmpeg_ir::native::NativeToken;
 use cadmpeg_ir::products::{ExternalDocument, ProductDefinition};
 use cadmpeg_ir::report::decode::DecodeTransfer;
+use cadmpeg_ir::report::loss::LossNote;
 use cadmpeg_ir::unknown::part::{Cause, DecodeParts, GivenUpRecord, Part};
 use cadmpeg_ir::{CadIr, SourceFidelity};
 
 use crate::{
-    assembly, brep, container, dialect, features, loss::SolidEdgeLossCode, partition, parts_lite,
-    settings, sheet_metal,
+    assembly, brep, container, dialect, features, flat_pattern, loss::SolidEdgeLossCode, partition,
+    parts_lite, settings, sheet_metal,
 };
 use cadmpeg_container::compound::CompoundEntry;
 use cadmpeg_parasolid::precision;
@@ -124,6 +125,7 @@ pub(crate) fn decode(
         let mut all_design_bodies_read = true;
         let (mut primary_bodies, mut primary_regions) = (0_usize, 0_usize);
         let mut other_partitions = Vec::new();
+        let mut flat_partitions = Vec::new();
         for (ordinal, entry) in snapshot.entries().iter().enumerate() {
             let CompoundEntry::Stream(entry) = entry else {
                 continue;
@@ -132,8 +134,14 @@ pub(crate) fn decode(
                 continue;
             };
             let Some(content) = partition::content(path) else {
-                if partition::is_other(path) {
-                    other_partitions.push(path);
+                if partition::is_flat(path) {
+                    flat_partitions.push(flat_pattern::Stream {
+                        ordinal,
+                        entry,
+                        path,
+                    });
+                } else if partition::is_other(path) {
+                    other_partitions.push(path.to_owned());
                 }
                 continue;
             };
@@ -190,15 +198,7 @@ pub(crate) fn decode(
                     partition::schema(payload).map_err(CodecError::from)?,
                     cadmpeg_parasolid::Carrier::new(entry.path().to_owned()),
                 ));
-                if let Some(assumed) = records.assumed_schema() {
-                    partition_losses.push(SolidEdgeLossCode::KernelSchemaFieldsAssumed.note(
-                        format!(
-                            "partition declares direct schema {}; its nodes frame with the \
-                             field lists of {}",
-                            assumed.schema, assumed.lists
-                        ),
-                    ));
-                }
+                partition_losses.extend(assumed_schema(&records));
                 if !records.is_terminated() {
                     partition_losses.push(SolidEdgeLossCode::PartitionIncomplete.note(format!(
                         "partition node framing stopped at {}",
@@ -217,35 +217,10 @@ pub(crate) fn decode(
                     &displays,
                     &mut partition_losses,
                 )?;
-                candidate.finalize();
-                // A partition is admitted as a document of its own; the decoded
-                // document states one root over the bodies of every partition.
-                candidate.state_root_definition(
-                    ctx,
-                    root_definition(),
-                    ExternalDocument::default(),
-                )?;
                 // Past the projection, the decoder cannot tell a source defect
                 // from a form it does not decode.
                 cause = Cause::Undecoded;
-                let report = cadmpeg_ir::validate::validate_neutral_for_decode(ctx, &candidate)?;
-                candidate
-                    .model
-                    .product_definitions
-                    .retain(|definition| !definition.is_root());
-                if !report.is_ok() {
-                    return Err(CodecError::Malformed(
-                        report
-                            .findings
-                            .iter()
-                            .filter(|finding| {
-                                finding.severity >= cadmpeg_ir::report::Severity::Error
-                            })
-                            .map(|finding| finding.message.as_str())
-                            .collect::<Vec<_>>()
-                            .join("; "),
-                    ));
-                }
+                validate_partition(ctx, &mut candidate)?;
                 ctx.charge_entities(
                     cadmpeg_core::decode::u64_from_index(candidate.geometry.entity_count()),
                     "admit Solid Edge partition entities",
@@ -299,15 +274,6 @@ pub(crate) fn decode(
                 }
             }
         }
-        if !other_partitions.is_empty() {
-            body.losses
-                .push(SolidEdgeLossCode::PartitionOtherUnread.note(format!(
-                    "{} partition stream(s) are not primary partitions and their geometry is not \
-                     transferred: {}",
-                    other_partitions.len(),
-                    other_partitions.join(", ")
-                )));
-        }
         if !found {
             body.losses.push(
                 SolidEdgeLossCode::BodiesPending.note(
@@ -330,6 +296,29 @@ pub(crate) fn decode(
                 )?;
             }
         }
+        let mut flat = None;
+        if !flat_partitions.is_empty() {
+            match flat_pattern::read(ctx, &snapshot, &flat_partitions, &definition, &ir)? {
+                Ok(read) => {
+                    kernels.push(read.kernel.clone());
+                    flat = Some(read);
+                }
+                Err(reason) => other_partitions.extend(
+                    flat_partitions
+                        .iter()
+                        .map(|stream| format!("{} ({reason})", stream.path)),
+                ),
+            }
+        }
+        if !other_partitions.is_empty() {
+            body.losses
+                .push(SolidEdgeLossCode::PartitionOtherUnread.note(format!(
+                    "{} partition stream(s) are not primary partitions and their geometry is not \
+                     transferred: {}",
+                    other_partitions.len(),
+                    other_partitions.join(", ")
+                )));
+        }
         let mut layers = dialect::layers();
         for message in cadmpeg_parasolid::push_extras(
             &mut layers,
@@ -351,6 +340,9 @@ pub(crate) fn decode(
         ir.state_root_definition(ctx, root_definition(), ExternalDocument::default())?;
         features::part_copy::resolve_bodies(&design_bodies, &mut ir, &mut body.losses);
         features::state_current_bodies(&mut ir);
+        if let Some(flat) = flat {
+            flat_pattern::state(ctx, flat, &definition, &mut ir, &mut body.losses)?;
+        }
         for part in given_up {
             body.losses.push(part.commit(ctx, &mut ir, &mut fidelity)?);
         }
@@ -385,6 +377,43 @@ pub(crate) fn decode(
         body,
         source_fidelity: fidelity,
     })
+}
+
+/// The loss of a partition whose schema has no established field lists.
+pub(crate) fn assumed_schema(records: &PrimaryRecords<'_>) -> Option<LossNote> {
+    let assumed = records.assumed_schema()?;
+    Some(SolidEdgeLossCode::KernelSchemaFieldsAssumed.note(format!(
+        "partition declares direct schema {}; its nodes frame with the field lists of {}",
+        assumed.schema, assumed.lists
+    )))
+}
+
+/// Admit the geometry of one partition as a document of its own. The decoded
+/// document states one root over the bodies of every partition, so the
+/// candidate keeps none.
+pub(crate) fn validate_partition(
+    ctx: &DecodeContext<'_>,
+    candidate: &mut CadIr,
+) -> Result<(), CodecError> {
+    candidate.finalize();
+    candidate.state_root_definition(ctx, root_definition(), ExternalDocument::default())?;
+    let report = cadmpeg_ir::validate::validate_neutral_for_decode(ctx, candidate)?;
+    candidate
+        .model
+        .product_definitions
+        .retain(|definition| !definition.is_root());
+    if report.is_ok() {
+        return Ok(());
+    }
+    Err(CodecError::Malformed(
+        report
+            .findings
+            .iter()
+            .filter(|finding| finding.severity >= cadmpeg_ir::report::Severity::Error)
+            .map(|finding| finding.message.as_str())
+            .collect::<Vec<_>>()
+            .join("; "),
+    ))
 }
 
 fn root_definition() -> ProductDefinitionId {

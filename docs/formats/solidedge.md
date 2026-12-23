@@ -310,7 +310,8 @@ states `0`. When that identifier names an entry that is not a feature-tree
 item, the items before that entry in build order are built.
 
 The flat-pattern section holds the features of the flat pattern. The decoder
-does not state them and charges `feature.flat-section-unread`.
+does not state them and charges `feature.flat-section-unread`. It reads the
+stored flat body without this section (§10).
 
 The feature of a synchronous section has the function
 `SEDirectEditFeatureAssocFunc`. The `u32` at object offset 33 of the section
@@ -2110,8 +2111,28 @@ that §12.2 uses.
 
 Other `.P_B` streams of the storage are partitions of another role:
 `SKETCH.P_B` holds sketch geometry, and `STREAM<n>FLAT<m>.P_B` holds a flat
-pattern. The decoder does not read them. It names them with
-`partition.other-unread`.
+pattern, where `<n>` and `<m>` are one or more ASCII decimal digits. The decoder
+does not read `SKETCH.P_B` and names it with `partition.other-unread`.
+
+The decoder reads a flat-pattern partition with the envelope and node grammar
+of a primary partition. The flat body is not a body of the design. The decoder
+states a second root timeline that holds one flat-pattern operation, and the
+flat body as the stored state after that operation. The flat body does not
+enter the product bodies, the count of design bodies of §12.2, or the document
+tolerances. A `PartsLiteData` entry does not apply to it.
+
+The decoder does this when all of these conditions hold:
+
+- The document has one flat-pattern partition.
+- The node framing reaches its terminator and the partition holds one solid
+  body that validates.
+- The document has a decoded feature timeline.
+
+The decoder assumes that the body is the up-to-date flat state of the part, and
+charges `partition.flat-assumed`. It does not read which folded body the flat
+body belongs to, the fixed face, or a mark that the flat pattern is out of date.
+In all other cases, `partition.other-unread` names the partition and the
+reason. See DR-4065F.
 
 A document without a primary partition and without a construction partition
 reports `body.decode-pending` and states that no saved body geometry is

@@ -1470,8 +1470,8 @@ pub(crate) fn project<'a>(
         } => {
             if sections.flat > 0 {
                 losses.push(SolidEdgeLossCode::FeatureFlatSectionUnread.note(format!(
-                    "the feature navigator has a flat-pattern section of {} entries; the flat \
-                     pattern is not transferred",
+                    "the feature navigator has a flat-pattern section of {} entries; the \
+                     features of the flat pattern are not transferred",
                     sections.flat
                 )));
             }
