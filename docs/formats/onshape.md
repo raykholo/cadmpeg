@@ -289,6 +289,21 @@ whose stored input-state provenance names X. A plain
 `qCreatedBy(makeId(X), EntityType.BODY)` Boolean scope requires exactly
 one input body with that provenance. Unknown, later, suppressed, and
 ambiguous producers remain refused.
+An edge query can store no deterministic id and name its edge by origin. The
+`SWEPT_EDGE` form has `entityType` `EDGE`, `historyType` `CREATION`, one
+`operationId` `<extrude>.opExtrude`, and one `disambiguationData` record with
+`disambiguationType` `ORIGINAL_DEPENDENCY`. Its `originals` are two
+`SKETCH_ENTITY` edge queries of one sketch, `<sketch>.wireOp`. The two curves
+share an end. The extrude sweeps that end to one straight edge, normal to the
+sketch. The reader compares the line through the shared end with the line edges
+of the rollback state before the consuming feature. Exactly one edge must lie on
+it, and the stored states must prove that the named extrude made that edge. The
+selection then takes the id of the edge and charges
+`history.swept-edge-assumed`. A suppressed feature reads in the same way. No
+edge, several edges, curves without a shared end, curves other than lines and
+arcs, a field outside this form, and a missing rollback state refuse. The loss
+names the parameter and the reason. Other forms without a deterministic id,
+`CAP_EDGE` among them, refuse by their name (ONSHAPE-046).
 Tangent chains follow the response's
 vertex connectivity and edge tangents. A next-face termination requires a
 common first intersection across the complete selected profile.

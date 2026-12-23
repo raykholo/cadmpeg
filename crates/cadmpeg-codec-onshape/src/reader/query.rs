@@ -8,6 +8,8 @@ use serde_json::{Map, Value};
 use super::refusal::{Reading, Refusal};
 
 mod script;
+mod swept;
+pub(super) use swept::{swept_edge, SweptEdge};
 
 const BYTES: usize = 1024 * 1024;
 const CACHE_BYTES: usize = 4 * BYTES;
