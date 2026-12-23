@@ -1259,6 +1259,9 @@ When both parameters are present, `directionOne` selects the first direction.
 A first or second direction that selects a default plane uses its normal.
 The normals of `Top`, `Front`, and `Right` are +Z, -Y, and +X.
 The direction retains its selection and reversal flag.
+A default plane query can be a `dummyQuery` of its `planeOp`, or a plain
+`qCreatedBy(makeId(name), EntityType.FACE)` query. A direction that selects a
+construction plane feature is not read (ONSHAPE-008).
 A circular pattern stores `axis`, `angle`, and `instanceCount`.
 `equalSpace: true` makes `angle` the total angular extent;
 a full turn distributes the instances around the axis without a repeated
@@ -1303,11 +1306,17 @@ by `targets` with the `tool` query. `keepTools` retains the tool, and
 `keepTools` means false. With false retention, sheet and wire body tools are
 consumed. Plane and sketch tools remain because they are construction entities.
 Face and edge tools select subentities; their owning bodies remain.
-Without a tool-class hint, the decoder accepts face tools only when every
-`tool` ID resolves to a face and every `targets` ID resolves to a body at the
-feature input. Other selections remain unresolved and name `tool` or `targets`.
-A solid tool, or an unclassified tool that is not a face, requires `keepTools`
-true. An absent `keepBothSides` keeps
+Without a tool-class hint, the decoder accepts two tool forms: every `tool` ID
+resolves to a face, or every `tool` query selects the `SWEPT_BODY` `BODY` of
+an earlier `NEW` surface extrude. Face IDs and every `targets` ID must resolve
+at the feature input. A sheet ID that no rollback state lists, also not the
+state directly after its surface extrude, does not show that the sheet was
+consumed: the decoder reads the sheet as present and charges
+`history.split-tool-state-assumed`. It does so only when that extrude is typed
+and not suppressed. A sheet that the state after its extrude lists and the
+feature input omits stays refused. Other selections remain unresolved and name
+`tool` or `targets`. A solid tool, or any other unclassified tool, requires
+`keepTools` true. An absent `keepBothSides` keeps
 both sides. `keepBothSides` false keeps the front side when `keepFront` is true
 and the opposite side when it is false; an absent `keepFront` is then read as
 false. The decoder reads the front side as the side the tool's oriented
@@ -1365,6 +1374,15 @@ and vertex overrides have no admitted line-section form.
 Surface extrusion and revolution use `bodyType: SURFACE` and
 `surfaceEntities`. `surfaceOperationType` selects `NEW` or `ADD`;
 `defaultSurfaceScope` and `booleanSurfaceScope` state the merge scope.
+
+A surface extrusion takes `SKETCH_ENTITY` `EDGE` queries in `surfaceEntities`
+as its profile curves. The curves belong to one sketch and form an open chain or
+a closed curve. With `surfaceOperationType` `NEW`, the operation creates a sheet
+body from the selected sketch entities. With `ADD`, the sheet joins the bodies
+of the stored merge scope. A `BLIND` bound with `symmetric` true takes `depth`
+as the total distance, centered on the sketch plane; with `symmetric` false, the
+sheet starts at the sketch plane. A selected sketch point and a deterministic ID
+without a sketch query stay unresolved.
 
 ### Extrude limits
 

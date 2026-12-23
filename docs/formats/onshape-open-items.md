@@ -86,11 +86,11 @@ Note: The decoder maps the plain form to a sweep operation. Values of `profileCo
 
 ## ONSHAPE-008 — Offset plane direction and alignment controls
 
-Question: How do `flipNormal` and `flipAlignment` establish the offset plane frame?
+Question: How do `flipNormal` and `flipAlignment` establish the offset plane frame, and which direction does a linear pattern take from a construction plane?
 
 Known: An `OFFSET` `cPlane` stores its support query in `entities` and its length in `offset`. Its controls include Boolean `oppositeDirection`, `flipNormal` and `flipAlignment`. With these controls false, the plane contains `o + d * n` and retains support normal `n`. On a planar face with a zero offset, a sketch on a `flipNormal` plane stores an attachment normal opposite to the outward face normal, with the outward normal read as in ONSHAPE-040. `flipAlignment` changes in-plane alignment, which the IR stores as `u_axis`. Not established: the offset side of a `flipNormal` plane with a non-zero offset and its relation to `oppositeDirection`, `flipNormal` on a default or created datum support, and the in-plane axis under either control.
 
-Need: Build an offset plane on a default plane, place an asymmetric sketch on it, and save with each control changed separately. Compare the cPlane parameters, sketch attachment matrix and final geometry.
+Need: Build an offset plane on a default plane, place an asymmetric sketch on it, and save with each control changed separately. Compare the cPlane parameters, sketch attachment matrix and final geometry. Pattern one asymmetric body along the offset plane with `oppositeDirection` false and true. Repeat both patterns with `flipNormal` true and with a negative-side offset. Compare the copy positions with the stored body positions. A linear pattern that selects a default plane takes its normal, reversed by `oppositeDirection`; a construction plane pick has no such save.
 
 Conflict: Offset side, normal sense and in-plane alignment affect the placed sketch frame.
 

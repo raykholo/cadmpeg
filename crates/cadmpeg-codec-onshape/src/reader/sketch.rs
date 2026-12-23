@@ -157,6 +157,14 @@ pub(super) fn frame(
     }
 }
 
+/// The default plane that a plain `qCreatedBy(makeId(name),EntityType.FACE)` query names.
+pub(super) fn created_default_plane(query: &Value) -> Option<&'static str> {
+    let producer = created_by(query, "FACE")?;
+    ["Top", "Front", "Right"]
+        .into_iter()
+        .find(|name| *name == producer)
+}
+
 pub(super) fn created_by(query: &Value, entity: &str) -> Option<String> {
     // Spaces inside the quoted feature id belong to it.
     let mut quoted = false;

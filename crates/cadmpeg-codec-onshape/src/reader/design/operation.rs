@@ -80,7 +80,10 @@ pub(super) fn retained_split_tools(source: &Source<'_>, context: &Context<'_, '_
     crate::reader::rows(parameter, "queries")
         .unwrap_or_default()
         .iter()
-        .filter(|query| matches!(query["bodyType"].as_str(), Some("SHEET" | "WIRE")))
+        .filter(|query| {
+            matches!(query["bodyType"].as_str(), Some("SHEET" | "WIRE"))
+                || split::extruded_sheets(query, source, context).is_some()
+        })
         .filter(|query| {
             !matches!(
                 query["entityType"].as_str(),
@@ -403,7 +406,10 @@ fn read<'a>(
                     })
                     .map_err(|refusal| unresolved(source, refusal));
             }
-            Some("split" | "splitPart" | "deleteFace") => Some(split::project(source, context)),
+            Some("split" | "splitPart" | "deleteFace") => {
+                return split::project(source, context)
+                    .map_err(|refusal| unresolved(source, refusal));
+            }
             Some("extrude") => {
                 return extrude(source, context).map_err(|refusal| unresolved(source, refusal));
             }

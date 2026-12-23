@@ -1060,6 +1060,59 @@ fn a_revolve_axis_on_a_cylindrical_face_keeps_its_dependency_and_no_fallback_los
 }
 
 #[test]
+fn linear_patterns_read_a_created_default_plane_that_stores_a_deterministic_id() {
+    use cadmpeg_ir::design::selection::PrincipalEntity;
+    for (plane, expected, entity) in [
+        (
+            "Top",
+            json!({"x":0.0,"y":0.0,"z":1.0}),
+            PrincipalEntity::XyPlane,
+        ),
+        (
+            "Front",
+            json!({"x":0.0,"y":-1.0,"z":0.0}),
+            PrincipalEntity::XzPlane,
+        ),
+        (
+            "Right",
+            json!({"x":1.0,"y":0.0,"z":0.0}),
+            PrincipalEntity::YzPlane,
+        ),
+    ] {
+        for reversed in [false, true] {
+            let mut parameters = pattern();
+            set(&mut parameters, "hasSecondDir", &json!(false));
+            set(&mut parameters, "oppositeDirection", &json!(reversed));
+            parameters.as_array_mut().unwrap().extend([
+                json!({"parameterId":"directionOne","queries":[{
+                "deterministicIds":["synthetic-plane"],
+                "queryString":format!(
+                    "query=qCreatedBy(makeId(\"{plane}\"), EntityType.FACE);"
+                )}]}),
+                json!({"parameterId":"instanceFunction","featureIds":["Plate"]}),
+            ]);
+            let result = review::decode(&bundle("linearPattern", &parameters));
+            let op = review::design_operation(result.ir(), "Corner round");
+            assert_eq!(op["kind"], "pattern", "{:?}", result.report().losses);
+            let direction = &op["value"]["layout"]["value"]["first"]["direction"];
+            assert_eq!(direction["resolved"], expected);
+            assert_eq!(direction["inputs"][0]["reversed"], reversed);
+            assert_eq!(
+                direction["inputs"][0]["reference"]["value"]["picks"]["value"][0]["target"],
+                cadmpeg_core::serde_erase::json::to_value(
+                    &cadmpeg_ir::design::selection::PickTarget::Principal {
+                        entity,
+                        container: None,
+                    }
+                )
+                .unwrap()
+            );
+            review::validate(result);
+        }
+    }
+}
+
+#[test]
 fn linear_patterns_use_default_plane_normals_for_each_seed_form() {
     for kind in ["PART", "FEATURE", "FACE"] {
         for (plane, expected) in [
