@@ -228,26 +228,33 @@ pub(super) fn resolve_pattern_face_by_surface_radius(
     matches.next().is_none().then_some(face)
 }
 
+/// The one face of `topology` that every reference of a terminal `Split` tool
+/// recipe names.
 pub(super) fn resolve_split_tool_face(
     operand: &crate::records::topology::face::DesignFaceOperand,
+    operand_groups: &[crate::records::topology::construction::DesignConstructionOperandGroup],
     topology: &crate::history_records::AsmHistoricalTopology,
 ) -> Option<i64> {
     if operand.group_record_index().is_some()
-        || operand.group_member_ordinal().is_some()
-        || operand.scope_reference_ordinal != 1
-        || operand.recipe_kind != crate::records::recipes::ConstructionRecipeKind::Face
-        || operand.recipe_program != [0, -1]
+        || !operand.is_terminal_face_recipe()
+        || !(matches!(operand.scope_reference_ordinal, 0 | 1)
+            || crate::design::face_resolve::in_split_tool_group(operand, operand_groups))
     {
         return None;
     }
-    let [reference] = operand.recipe_references.as_slice() else {
-        return None;
-    };
-    let candidates = super::selection::faces_in_topology(&reference.candidate_faces, topology);
-    let [face] = candidates.as_slice() else {
-        return None;
-    };
-    stable_ref(face.as_str())
+    let mut selected = None;
+    for reference in &operand.recipe_references {
+        let candidates = super::selection::faces_in_topology(&reference.candidate_faces, topology);
+        let [face] = candidates.as_slice() else {
+            return None;
+        };
+        let slot = stable_ref(face.as_str())?;
+        if selected.is_some_and(|held| held != slot) {
+            return None;
+        }
+        selected = Some(slot);
+    }
+    selected
 }
 
 pub(crate) fn effective_faces(

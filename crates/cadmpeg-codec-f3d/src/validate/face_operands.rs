@@ -518,6 +518,10 @@ pub(super) fn validate_face_operands<'a>(
                             Some(design::DesignFeatureFamily::Split) => split_direct_face_admitted(
                                 operand.scope_reference_ordinal,
                                 operand.recipe_kind,
+                                design::face_resolve::in_split_tool_group(
+                                    operand,
+                                    &native.design_construction_operand_groups,
+                                ),
                             ),
                             Some(design::DesignFeatureFamily::Hole) => matches!(
                                 operand.recipe_kind,
@@ -626,13 +630,16 @@ pub(super) fn face_operand_next_header_matches(
     }
 }
 
-/// A `Split` direct face operand is the reference-one member, or a
-/// reference-zero or reference-two tool face with a `face_recipe_data` recipe.
+/// A `Split` direct face operand is a member of the tool group, the
+/// reference-one member, or a reference-zero or reference-two tool face with a
+/// `face_recipe_data` recipe.
 pub(super) fn split_direct_face_admitted(
     scope_reference_ordinal: u32,
     recipe_kind: records::recipes::ConstructionRecipeKind,
+    in_tool_group: bool,
 ) -> bool {
-    scope_reference_ordinal == 1
+    in_tool_group
+        || scope_reference_ordinal == 1
         || (matches!(scope_reference_ordinal, 0 | 2)
             && recipe_kind == records::recipes::ConstructionRecipeKind::Face)
 }

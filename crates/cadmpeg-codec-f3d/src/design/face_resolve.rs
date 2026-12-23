@@ -1081,6 +1081,25 @@ pub(crate) fn extrude_start_prefix_face(operand: &DesignFaceOperand) -> Option<i
         .then_some(slot)
 }
 
+/// Whether the group at reference zero of the scope of `operand` lists it.
+pub(crate) fn in_split_tool_group(
+    operand: &DesignFaceOperand,
+    groups: &[DesignConstructionOperandGroup],
+) -> bool {
+    let stream = native_stream(&operand.id);
+    let mut tools = groups.iter().filter(|group| {
+        native_stream(&group.id) == stream
+            && group.scope_record_index == operand.scope_record_index
+            && group.scope_reference_ordinal == 0
+    });
+    tools.next().is_some_and(|group| {
+        group
+            .members()
+            .iter()
+            .any(|member| member.value == operand.record_index())
+    }) && tools.next().is_none()
+}
+
 pub(crate) fn resolve_face_operand_history_candidates(operand: &DesignFaceOperand) -> Option<i64> {
     let Some(direct) = unique_face_operand_history_candidate(operand) else {
         return resolve_face_operand_support_candidate(operand);

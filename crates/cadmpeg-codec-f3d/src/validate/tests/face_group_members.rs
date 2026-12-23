@@ -47,28 +47,42 @@ fn split_direct_face_admits_the_reference_zero_and_two_tool_faces() {
     use crate::records::recipes::ConstructionRecipeKind;
     assert!(super::super::face_operands::split_direct_face_admitted(
         1,
-        ConstructionRecipeKind::BoundedFace
+        ConstructionRecipeKind::BoundedFace,
+        false
     ));
     assert!(super::super::face_operands::split_direct_face_admitted(
         0,
-        ConstructionRecipeKind::Face
+        ConstructionRecipeKind::Face,
+        false
     ));
     assert!(!super::super::face_operands::split_direct_face_admitted(
         0,
-        ConstructionRecipeKind::BoundedFace
+        ConstructionRecipeKind::BoundedFace,
+        false
     ));
     assert!(super::super::face_operands::split_direct_face_admitted(
         2,
-        ConstructionRecipeKind::Face
+        ConstructionRecipeKind::Face,
+        false
     ));
     assert!(!super::super::face_operands::split_direct_face_admitted(
         2,
-        ConstructionRecipeKind::BoundedFace
+        ConstructionRecipeKind::BoundedFace,
+        false
     ));
     assert!(!super::super::face_operands::split_direct_face_admitted(
         3,
-        ConstructionRecipeKind::Face
+        ConstructionRecipeKind::Face,
+        false
     ));
+    for kind in [
+        ConstructionRecipeKind::Face,
+        ConstructionRecipeKind::BoundedFace,
+    ] {
+        assert!(super::super::face_operands::split_direct_face_admitted(
+            3, kind, true
+        ));
+    }
 }
 
 #[test]
