@@ -1261,6 +1261,25 @@ fn bind_one_extrude_profile_selection_indexed(
                     );
                     break 'feature_edit;
                 }
+                if let Some((operand, stream)) =
+                    unresolved_region_operand.zip(native_stream(&scope.id))
+                {
+                    if let Some(selected) = region_members::removed_curves::resolve_surviving(
+                        stream,
+                        operand,
+                        sketch,
+                        curve_resolution.curve_identities,
+                        curve_resolution.sketch_entities,
+                        scoped_resolution,
+                    )? {
+                        *profile = ProfileRef::Planar(selected);
+                        *inferred = true;
+                        losses.push(crate::loss::F3dLossCode::FeatureProfileRegionIdentitiesStale.note(format!(
+                            "Feature {feature_id} takes the regions that the surviving curves of its region selection bound, because the selection names curves that its Sketch no longer holds."
+                        )));
+                        break 'feature_edit;
+                    }
+                }
                 if unresolved_region_operand.is_some() {
                     if let Some(native) = native_group_id {
                         *profile = ProfileRef::Planar(PlanarProfileRef::Native(native));
