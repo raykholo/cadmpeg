@@ -118,6 +118,7 @@ fn section_solver_projected_arc_and_mixed_constraints() {
         *rows = vec![crate::feature::definitions::FeatureCircleSegment {
             center_id: 8,
             radius_ref: 101,
+            construction: false,
             external_id: 21,
             offset: 95,
         }];

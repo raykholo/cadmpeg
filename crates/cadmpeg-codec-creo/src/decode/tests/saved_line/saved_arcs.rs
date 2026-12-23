@@ -30,6 +30,7 @@ fn saved_arc_joins_through_order_table() {
         vertical_horizontal: None,
         radius_ref: None,
         radius2_ref: None,
+        construction: false,
         external_id: 42,
         body: Vec::new(),
         offset: 40,

@@ -74,6 +74,7 @@ fn placed_extrusion_arc_defines_cylinder() {
         vertical_horizontal: None,
         radius_ref: None,
         radius2_ref: None,
+        construction: false,
         external_id: 4,
         body: Vec::new(),
         offset: 9,
@@ -134,6 +135,7 @@ fn segment_verhor_projection_is_closed_and_lossless() {
         vertical_horizontal: Some(0),
         radius_ref: None,
         radius2_ref: None,
+        construction: false,
         external_id: 12,
         body: Vec::new(),
         offset: 40,
@@ -294,6 +296,7 @@ fn dimension_identity_includes_its_feature_definition() {
         rows: (vec![crate::feature::definitions::FeatureCircleSegment {
             center_id: 7,
             radius_ref: 0,
+            construction: false,
             external_id: 42,
             offset: 20,
         }])
@@ -390,6 +393,7 @@ fn dimension_identity_includes_its_feature_definition() {
             crate::feature::definitions::FeatureCircleSegment {
                 center_id: 8,
                 radius_ref: 0,
+                construction: false,
                 external_id: 42,
                 offset: 21,
             },
@@ -504,6 +508,7 @@ fn dimension_identity_includes_its_feature_definition() {
                 vertical_horizontal: None,
                 radius_ref: Some(8),
                 radius2_ref: Some(9),
+                construction: false,
                 external_id: 43,
                 body: Vec::new(),
                 offset: 21,

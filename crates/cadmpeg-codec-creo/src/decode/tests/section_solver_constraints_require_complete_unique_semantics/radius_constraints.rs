@@ -617,6 +617,7 @@ fn section_solver_radius_dimensions_require_circular_unique_semantics() {
             crate::feature::definitions::FeatureCircleSegment {
                 center_id: arc.center_id.expect("arc center"),
                 radius_ref: arc.radius_ref.expect("arc radius"),
+                construction: false,
                 external_id: arc.external_id,
                 offset: arc.offset,
             },
