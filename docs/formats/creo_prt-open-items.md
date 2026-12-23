@@ -1145,7 +1145,10 @@ the path from that reference and reports `creo/feature.sweep-path-inferred`. A
 sweep or blend that only the feature form states reports
 `creo/feature.sweep-blend-form-only`. The decoder takes the in-plane axes of a
 later blend section from the placed section and reports
-`creo/feature.blend-section-axes-inferred`.
+`creo/feature.blend-section-axes-inferred`. No stored field is
+known to mark a section-record frame as the frame of another feature's section,
+as a mirrored copy keeps it. A sweep whose section cap face has no solved plane
+therefore has no section plane.
 
 Save one trajectory sweep whose path starts away from the model origin with a
 first segment that is parallel to no model axis, with a circle section offset
