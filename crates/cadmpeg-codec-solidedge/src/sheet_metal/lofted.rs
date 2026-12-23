@@ -52,7 +52,7 @@ fn run(cluster: &Cluster<'_>, types: &TypeTable, profile: u32) -> Result<Run, St
         return Err("a member of a section does not read".to_owned());
     }
     let mut chain: Option<[(f64, f64); 2]> = None;
-    for curve in &curves {
+    for (_, curve) in &curves {
         let PlanarCurve::Line { start, end } = curve else {
             return Err("a section holds a member that is not a line".to_owned());
         };
