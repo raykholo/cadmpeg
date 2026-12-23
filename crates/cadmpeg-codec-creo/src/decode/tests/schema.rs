@@ -1132,6 +1132,8 @@ fn hole_extents(rows: &[(u8, u8, &[u8])]) -> Vec<Option<Limit<Length>>> {
     for (feature, form, choices) in rows {
         let mut body = vec![*form, 0x00, 0x83, 0xdf, 0xf6, 0xe3];
         body.extend_from_slice(choices);
+        // A row starts only after the close of the row before it.
+        body.push(crate::psb::token::COMPOUND_CLOSE);
         allfeatur.extend(crate::test_support::allfeatur_row(
             *feature,
             [0xeb, 0x04],
