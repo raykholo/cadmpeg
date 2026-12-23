@@ -261,6 +261,9 @@ pub(crate) enum CreoLossCode {
     /// chamfer's unread setbacks, follow the faces beside its blend face in the
     /// finished body.
     FeatureBlendEdgeInferred,
+    /// The contour changes and the affected edges of a round or chamfer
+    /// contradict each other.
+    FeatureBlendEdgesContradicted,
     /// A shell wall dimension, direction, or removed-face selection is unread.
     FeatureShellDefinitionIncomplete,
     /// History feature definitions retain only source-native semantics.
@@ -482,6 +485,7 @@ impl CreoLossCode {
             Self::FeatureSweepProfileInferred => "feature.sweep-profile-inferred",
             Self::FeatureShellRemovedFaceAssumed => "feature.shell-removed-face-assumed",
             Self::FeatureBlendEdgeInferred => "feature.blend-edge-inferred",
+            Self::FeatureBlendEdgesContradicted => "feature.blend-edges-contradicted",
             Self::FeatureShellDefinitionIncomplete => "feature.shell-definition-incomplete",
             Self::FeatureNativeSemantics => "feature.native-semantics",
             Self::FeatureStateSelectionUnresolved => "feature.state-selection-unresolved",
@@ -645,6 +649,7 @@ impl CreoLossCode {
             | Self::FeatureSweepProfileInferred
             | Self::FeatureShellRemovedFaceAssumed
             | Self::FeatureBlendEdgeInferred
+            | Self::FeatureBlendEdgesContradicted
             | Self::FeatureShellDefinitionIncomplete
             | Self::FeatureNativeSemantics
             | Self::FeatureStateSelectionUnresolved
@@ -810,6 +815,7 @@ impl CreoLossCode {
             | Self::FeatureSweepProfileInferred
             | Self::FeatureShellRemovedFaceAssumed
             | Self::FeatureBlendEdgeInferred
+            | Self::FeatureBlendEdgesContradicted
             | Self::FeatureShellDefinitionIncomplete
             | Self::FeatureNativeSemantics
             | Self::FeatureStateSelectionUnresolved
@@ -1028,6 +1034,7 @@ mod tests {
                 "feature.sweep-profile-inferred",
                 "feature.shell-removed-face-assumed",
                 "feature.blend-edge-inferred",
+                "feature.blend-edges-contradicted",
                 "feature.shell-definition-incomplete",
                 "feature.native-semantics",
                 "feature.state-selection-unresolved",

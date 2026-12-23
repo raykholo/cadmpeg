@@ -30,7 +30,9 @@ use cadmpeg_ir::scalar::PositiveLength;
 use cadmpeg_ir::topology::{LoopBoundary, Unstated};
 
 use crate::container::ContainerScan;
-use crate::decode::feature_history::selections::agreed_feature_geometry_ids;
+use crate::decode::feature_history::selections::{
+    agreed_feature_edge_ids, agreed_feature_geometry_ids,
+};
 use crate::decode::feature_record::FeatureRecord;
 use crate::decode::operation::Operation;
 use crate::feature::contours::FaceContours;
@@ -388,8 +390,8 @@ fn replaced_edges(solid: &Solid, made: &[u32], treatment: Treatment) -> Option<V
 }
 
 /// The edges a blend took from its input, by the two faces beside each, the
-/// lower id first. An edge has the faces at its ends.
-type Taken = BTreeMap<[u32; 2], Vec<BTreeSet<u32>>>;
+/// lower id first. An edge id has the faces at the ends of the edge.
+type Taken = BTreeMap<[u32; 2], BTreeMap<u32, BTreeSet<u32>>>;
 
 /// The edges in the removed contours of two faces that share no edge in their
 /// inserted contours. A blend that only trims an edge leaves its two faces with
@@ -432,11 +434,85 @@ fn taken(changes: &[&FaceContours]) -> Option<Taken> {
                     })
                     .map(|(&face, _)| face)
                     .collect();
-                taken.entry([first, second]).or_default().push(ends);
+                taken
+                    .entry([first, second])
+                    .or_default()
+                    .insert(*edge, ends);
             }
         }
     }
     Some(taken)
+}
+
+/// The edges on which the contour changes of a blend and its affected-edge list
+/// contradict each other. The list holds edges of the removed contours that the
+/// blend did not take, among them each one that no inserted contour has.
+fn contradicted(changes: &[&FaceContours], taken: &Taken, affected: &[u32]) -> BTreeSet<u32> {
+    let edges = |side: fn(&FaceContours) -> &[Vec<u32>]| {
+        changes
+            .iter()
+            .flat_map(|change| side(change))
+            .flatten()
+            .copied()
+            .collect::<BTreeSet<_>>()
+    };
+    let removed = edges(|change| &change.removed);
+    let inserted = edges(|change| &change.inserted);
+    let affected = affected.iter().copied().collect::<BTreeSet<_>>();
+    let taken = taken
+        .values()
+        .flat_map(BTreeMap::keys)
+        .copied()
+        .collect::<BTreeSet<_>>();
+    affected
+        .iter()
+        .filter(|&edge| taken.contains(edge) || !removed.contains(edge))
+        .chain(removed.iter().filter(|&edge| {
+            !inserted.contains(edge) && !taken.contains(edge) && !affected.contains(edge)
+        }))
+        .copied()
+        .collect()
+}
+
+/// The note on the edges that the two stored lists of a blend contradict each
+/// other on.
+fn contradiction(scan: &ContainerScan, record: &FeatureRecord) -> Option<LossNote> {
+    let blend = feature_number(&record.id)?;
+    let changes = contour_changes(scan, blend);
+    if changes.is_empty() {
+        return None;
+    }
+    let affected = agreed_feature_edge_ids(
+        &scan.features.affected_ids,
+        &scan.features.replay_affected_ids,
+        blend,
+    )?;
+    let edges = contradicted(&changes, &taken(&changes)?, affected);
+    if edges.is_empty() {
+        return None;
+    }
+    let named = edges
+        .iter()
+        .take(crate::loss::NAMED_INSTANCES_PER_NOTE)
+        .map(u32::to_string)
+        .collect::<Vec<_>>();
+    let more = match edges.len() - named.len() {
+        0 => String::new(),
+        more => format!(" and {more} more"),
+    };
+    Some(crate::loss::CreoLossCode::FeatureBlendEdgesContradicted.note(format!(
+        "The contour changes and the affected-edge list of a blend contradict each other on stored edges {}{more}; the affected-edge list does not change a selection that the contour changes give: {}",
+        named.join(", "),
+        record.id
+    )))
+}
+
+fn contour_changes<'a>(scan: &'a ContainerScan<'_>, blend: u32) -> Vec<&'a FaceContours> {
+    scan.features
+        .face_contours
+        .iter()
+        .filter(|change| change.feature_id == blend)
+        .collect()
 }
 
 /// One edge of a blend's selection: the two faces beside it and, where the two
@@ -486,15 +562,15 @@ fn stored_edges(
         if joined || blended.get(&faces) != Some(&shared.len()) {
             return None;
         }
-        if let [_] = shared.as_slice() {
+        if shared.len() == 1 {
             picks.push(Pick {
                 faces,
                 ends: BTreeSet::new(),
             });
             continue;
         }
-        for (index, ends) in shared.iter().enumerate() {
-            if ends.len() != 2 || shared.iter().skip(index + 1).any(|other| other == ends) {
+        for (index, ends) in shared.values().enumerate() {
+            if ends.len() != 2 || shared.values().skip(index + 1).any(|other| other == ends) {
                 return None;
             }
             picks.push(Pick {
@@ -853,12 +929,7 @@ fn inference(
         Treatment::Chamfer { distance: None } => chamfer_size(edges).map(Some),
         _ => Some(None),
     };
-    let changes = scan
-        .features
-        .face_contours
-        .iter()
-        .filter(|change| change.feature_id == blend)
-        .collect::<Vec<_>>();
+    let changes = contour_changes(scan, blend);
     let stored = taken(&changes)
         .and_then(|taken| stored_edges(solid, &made, treatment, &taken))
         .and_then(|(edges, picks)| {
@@ -978,6 +1049,11 @@ pub(super) fn apply(
     if blends.is_empty() {
         return;
     }
+    losses.extend(
+        blends
+            .iter()
+            .filter_map(|record| contradiction(scan, record)),
+    );
     let inferred = {
         let solid = solid(&ir.geometry);
         let stated = Stated::new(&ir.design.sketches, owners, names);

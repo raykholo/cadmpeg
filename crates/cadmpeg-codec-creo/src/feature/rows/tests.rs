@@ -16,6 +16,7 @@ use std::collections::BTreeSet;
 
 use crate::psb;
 
+mod affected_arrays;
 mod field_decoding;
 
 const SINGLE_ROW: &[u8] = &[40, 0xeb, 0x04, 0xe3, 0xf6, 0x83, 0x95, 0xe1, 0xaa];
@@ -34,7 +35,8 @@ fn geometry_tables(rows: &[FeatureRow]) -> Vec<super::FeatureGeometryTable> {
 use super::round_replay_scalars;
 
 fn replay_affected_ids(rows: &[FeatureRow]) -> Vec<super::FeatureReplayAffectedIds> {
-    super::replay_affected_ids(rows).expect("replay affected ids are admitted")
+    super::replay_affected_ids(rows, &[labelled_class_row()])
+        .expect("replay affected ids are admitted")
 }
 
 fn surface_merge_replay_affected_ids(
@@ -821,6 +823,13 @@ fn replay_row(feature_id: u32, operands: &[u8]) -> FeatureRow {
         body_offset: 200,
         offset: 190,
     }
+}
+
+/// The row whose label states the class of the rows of [`replay_row`].
+fn labelled_class_row() -> FeatureRow {
+    let mut row = replay_row(9, b"\xe0\x01sld_bodies_affected\0\xf8\x01");
+    row.root_schema_class = Some(crate::feature::schema::SchemaClass::Cut);
+    row
 }
 
 fn unanchored_replay_row(
