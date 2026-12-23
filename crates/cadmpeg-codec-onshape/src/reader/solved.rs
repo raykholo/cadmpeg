@@ -4,6 +4,10 @@
 //! `features.json` states the sketch geometry of the last edit of the sketch.
 //! A later change of a variable or of an earlier feature solves the sketch
 //! again and changes only `sketches.json`.
+//!
+//! The parameters of an elliptical arc count counterclockwise, also where its
+//! record states `clockwise`. An arc whose solved end points do not prove its
+//! sense is read so, with a loss.
 
 use super::{coordinate, number, rows, Mapping, Report};
 use crate::loss::OnshapeLossCode;
@@ -17,14 +21,18 @@ const SOLVED_END_TOLERANCE_M: f64 = 1e-9;
 type Row = Map<String, Value>;
 type Solved<'a> = BTreeMap<&'a str, &'a Value>;
 
-/// Writes the solved geometry of `response` over the geometry of the sketches
-/// in `history`. Everything that the solved sketch does not state stays.
-pub(crate) fn apply(history: &mut Value, response: &Value, report: &mut Report) {
-    let Ok(sketches) = rows(response, "sketches") else {
-        return;
-    };
+/// The geometry key of an elliptical arc that the reader reads
+/// counterclockwise without a proof. The sides of such a curve are not read.
+pub(super) const ASSUMED_SENSE: &str = "assumedSense";
+
+/// Writes the solved geometry of `response`, where the studio has one, over the
+/// geometry of the sketches in `history`. Everything that the solved sketch does
+/// not state stays. Then reads each elliptical arc counterclockwise whose sense
+/// no solved end point proves.
+pub(crate) fn apply(history: &mut Value, response: Option<&Value>, report: &mut Report) {
+    let sketches = response.and_then(|response| rows(response, "sketches").ok());
     let mut solved = BTreeMap::<&str, Option<Solved<'_>>>::new();
-    for sketch in sketches {
+    for sketch in sketches.into_iter().flatten() {
         let (Some(native), Ok(entities)) = (
             sketch.get("featureId").and_then(Value::as_str),
             rows(sketch, "entities"),
@@ -39,9 +47,6 @@ pub(crate) fn apply(history: &mut Value, response: &Value, report: &mut Report) 
             .entry(native)
             .and_modify(|repeated| *repeated = None)
             .or_insert(Some(entities));
-    }
-    if solved.is_empty() {
-        return;
     }
     let Some(features) = history.get_mut("features").and_then(Value::as_array_mut) else {
         return;
@@ -62,6 +67,7 @@ pub(crate) fn apply(history: &mut Value, response: &Value, report: &mut Report) 
             .any(|key| feature.get(key).and_then(Value::as_bool) == Some(true));
         let solution = solved.get(native.as_str()).and_then(Option::as_ref);
         let mut kept = Vec::new();
+        let mut assumed = Vec::new();
         for entity in feature
             .get_mut("entities")
             .and_then(Value::as_array_mut)
@@ -73,16 +79,35 @@ pub(crate) fn apply(history: &mut Value, response: &Value, report: &mut Report) 
                 .and_then(Value::as_str)
                 .unwrap_or("without entityId")
                 .to_owned();
-            let result = solution
-                .ok_or_else(|| "the solved sketch is missing or repeated".to_owned())
-                .and_then(|solution| match solution.get(id.as_str()) {
-                    Some(row) => solve(entity, row, solution),
-                    None if unmoved(entity, solution) == Ok(true) => Ok(()),
-                    None => Err("the solved sketch has no such entity".into()),
-                });
+            // A studio without a solved sketch charges no unread solution.
+            let result = if solved.is_empty() {
+                Ok(false)
+            } else {
+                solution
+                    .ok_or_else(|| "the solved sketch is missing or repeated".to_owned())
+                    .and_then(|solution| match solution.get(id.as_str()) {
+                        Some(row) => solve(entity, row, solution),
+                        None if unmoved(entity, solution) == Ok(true) => Ok(false),
+                        None => Err("the solved sketch has no such entity".into()),
+                    })
+            };
+            let proven = result == Ok(true);
             if let Err(reason) = result {
                 kept.push(format!("{id}: {reason}"));
             }
+            if !proven && read_counterclockwise(entity) {
+                assumed.push(id);
+            }
+        }
+        if !assumed.is_empty() {
+            report.push_coded(
+                &native,
+                OnshapeLossCode::SketchEllipseSenseAssumed,
+                format!(
+                    "read the parameters of each elliptical arc that states `clockwise` counterclockwise from its major axis, for {}",
+                    assumed.join(", ")
+                ),
+            );
         }
         if !suppressed && !kept.is_empty() {
             report.push_coded(
@@ -97,7 +122,28 @@ pub(crate) fn apply(history: &mut Value, response: &Value, report: &mut Report) 
     }
 }
 
-fn solve(entity: &mut Value, row: &Value, solution: &Solved<'_>) -> Mapping<()> {
+/// Reads the elliptical arc `entity` counterclockwise where its record states
+/// `clockwise`. Returns whether it did.
+fn read_counterclockwise(entity: &mut Value) -> bool {
+    if entity.get("btType").and_then(Value::as_str) != Some("BTMSketchCurveSegment-155") {
+        return false;
+    }
+    let Some(geometry) = entity.get_mut("geometry").and_then(Value::as_object_mut) else {
+        return false;
+    };
+    if geometry.get("btType").and_then(Value::as_str) != Some("BTCurveGeometryEllipse-1189")
+        || geometry.get("clockwise").and_then(Value::as_bool) != Some(true)
+    {
+        return false;
+    }
+    geometry.insert("clockwise".to_owned(), Value::Bool(false));
+    geometry.insert(ASSUMED_SENSE.to_owned(), Value::Bool(true));
+    true
+}
+
+/// Writes the solved `row` over `entity`. Returns whether the solved end points
+/// prove the sense in which the curve runs.
+fn solve(entity: &mut Value, row: &Value, solution: &Solved<'_>) -> Mapping<bool> {
     let changes = changes(entity, row, solution)?;
     let entity = entity
         .as_object_mut()
@@ -113,7 +159,7 @@ fn solve(entity: &mut Value, row: &Value, solution: &Solved<'_>) -> Mapping<()> 
             geometry.insert("clockwise".to_owned(), Value::Bool(false));
         }
     }
-    Ok(())
+    Ok(changes.sense_proven)
 }
 
 fn write(row: &mut Row, fields: Vec<(&'static str, f64)>) -> Mapping<()> {
@@ -132,6 +178,8 @@ struct Changes {
     /// The solved ends prove that the curve runs counterclockwise against its
     /// listed `clockwise`.
     counterclockwise: bool,
+    /// The solved end points of an elliptical arc lie on it in one sense only.
+    sense_proven: bool,
 }
 
 fn changes(entity: &Value, row: &Value, solution: &Solved<'_>) -> Mapping<Changes> {
@@ -275,18 +323,16 @@ fn ellipse(
             )
         })
     };
-    let counterclockwise = clockwise && !reaches(-1.0);
-    if !reaches(if clockwise && !counterclockwise {
-        -1.0
-    } else {
-        1.0
-    }) {
+    // Ends on the major axis lie on both senses and prove neither.
+    let (forward, mirrored) = (reaches(1.0), reaches(-1.0));
+    if !(forward || clockwise && mirrored) {
         return Err("the solved ends are not on an ellipse with the listed radii".into());
     }
     Ok(Changes {
         entity: span,
         geometry: vec![("xCenter", x), ("yCenter", y), ("xDir", dx), ("yDir", dy)],
-        counterclockwise,
+        counterclockwise: clockwise && forward && !mirrored,
+        sense_proven: forward != mirrored,
     })
 }
 

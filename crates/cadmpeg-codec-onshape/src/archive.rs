@@ -470,18 +470,14 @@ impl<'a> Bundle<'a> {
             .keys()
             .filter_map(|path| {
                 let solved = format!("{}sketches.json", path.strip_suffix("features.json")?);
-                self.json
-                    .contains_key(&solved)
-                    .then(|| (path.clone(), solved))
+                Some((path.clone(), solved))
             })
             .collect();
         for (path, solved) in studios {
             let Some(mut history) = self.json.remove(&path) else {
                 continue;
             };
-            if let Some(response) = self.json.get(&solved) {
-                crate::reader::solved::apply(&mut history, response, report);
-            }
+            crate::reader::solved::apply(&mut history, self.json.get(&solved), report);
             self.json.insert(path, history);
         }
     }

@@ -49,13 +49,7 @@ pub(super) fn face(
         if entity.construction {
             return Err(NO_SOURCE_CURVE.into());
         }
-        let clockwise = super::super::boolean_field(
-            inputs
-                .sketch_entity(native, source)?
-                .get("geometry")
-                .unwrap_or(&Value::Null),
-            "clockwise",
-        )?;
+        let clockwise = super::side_clockwise(inputs.sketch_entity(native, source)?)?;
         named.push(Named {
             source: source.to_owned(),
             curve: entity.id.clone(),

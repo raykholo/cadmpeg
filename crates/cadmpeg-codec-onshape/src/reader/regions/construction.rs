@@ -131,13 +131,7 @@ pub(super) fn face(
                 "the curve {source} of the query no longer exists"
             )));
         };
-        let clockwise = super::super::boolean_field(
-            inputs
-                .sketch_entity(native, source)?
-                .get("geometry")
-                .unwrap_or(&Value::Null),
-            "clockwise",
-        )?;
+        let clockwise = super::side_clockwise(inputs.sketch_entity(native, source)?)?;
         if !entity.construction {
             named.push(Named {
                 source: source.to_owned(),

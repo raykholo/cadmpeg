@@ -27,7 +27,7 @@ fn applied(listed: &Value, solved: &[Value], suppressed: bool) -> (Value, Report
         "suppressed":suppressed,"entities":[listed]}]});
     let response = json!({"sketches":[{"featureId":"sketch","entities":solved}]});
     let mut report = Report::default();
-    apply(&mut history, &response, &mut report);
+    apply(&mut history, Some(&response), &mut report);
     (history["features"][0]["entities"][0].clone(), report)
 }
 
@@ -300,4 +300,43 @@ fn a_curve_without_a_solved_row_keeps_its_geometry_while_its_solved_points_agree
         assert_eq!(&entity, listed);
         assert_eq!(charged(&report), usize::from(!agrees), "{listed} {end:?}");
     }
+}
+
+#[test]
+fn an_elliptical_arc_without_proof_of_its_sense_runs_counterclockwise() {
+    let geometry = json!({"btType":"BTCurveGeometryEllipse-1189","clockwise":true,
+        "radius":0.004,"minorRadius":0.002,"xCenter":0.0,"yCenter":0.0,"xDir":1.0,"yDir":0.0});
+    let listed = listed_segment(0.0, PI, &geometry);
+    let assumed = |report: &Report| {
+        report
+            .notes
+            .iter()
+            .filter(|note| OnshapeLossCode::SketchEllipseSenseAssumed.matches(note))
+            .count()
+    };
+    // Both ends of a half turn lie on the major axis, in either sense.
+    let half = [
+        point("curve.start", 0.004, 0.0),
+        point("curve.end", -0.004, 0.0),
+        segment(
+            "skEllipticalArc",
+            0.0,
+            PI,
+            &json!({"center2d":{"x":0.0,"y":0.0},"majorAxis2d":{"x":1.0,"y":0.0}}),
+        ),
+    ];
+    let (entity, report) = applied(&listed, &half, false);
+    assert_eq!(entity["geometry"]["clockwise"], false);
+    assert_eq!(assumed(&report), 1);
+
+    // A studio without a solved sketch reads the record the same way.
+    let mut history = json!({"features":[{"btType":"BTMSketch-151","featureId":"sketch",
+        "entities":[listed]}]});
+    let mut report = Report::default();
+    apply(&mut history, None, &mut report);
+    let entity = &history["features"][0]["entities"][0];
+    assert_eq!(entity["geometry"]["clockwise"], false);
+    assert_eq!(entity["startParam"], 0.0);
+    assert_eq!(assumed(&report), 1);
+    assert_eq!(charged(&report), 0);
 }
