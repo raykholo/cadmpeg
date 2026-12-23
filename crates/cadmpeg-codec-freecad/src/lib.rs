@@ -1148,6 +1148,7 @@ impl CodecBackend for FcstdCodec {
                         objects: &graph.objects,
                         extensions: &graph.extensions,
                         products: product_nodes,
+                        topology: &topology_occurrences,
                     },
                     &graph.properties,
                     &shape_payloads,
