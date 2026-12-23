@@ -276,6 +276,55 @@ fn offset_value(source: &Source<'_>, distance: &ScalarDimension) -> Option<f64> 
         .and_then(evaluated)
 }
 
+/// The origin plane or earlier work plane whose persistent identity the entity
+/// selection at `record` stores: its origin, its normal, and its pick.
+pub(super) fn selected_plane(
+    source: &Source<'_>,
+    record: u32,
+    identity: u64,
+) -> Option<(
+    cadmpeg_ir::math::Point3,
+    cadmpeg_ir::math::Vector3,
+    cadmpeg_ir::design::selection::Picked,
+)> {
+    use crate::design::decode::meta::OriginEntity;
+    use cadmpeg_ir::math::{Point3, Vector3};
+
+    if let Some(entity @ OriginEntity::Plane(plane)) = source
+        .read
+        .origin_entity(source.scope, identity)
+        .or_else(|| source.read.root_origin_entity(source.scope, identity))
+    {
+        // The XY, XZ, and YZ planes have the Z, Y, and X axes as normals.
+        let mut normal = [0.0; 3];
+        *normal.get_mut(2_usize.checked_sub(plane)?)? = 1.0;
+        return Some((
+            Point3::new(0.0, 0.0, 0.0),
+            Vector3::new(normal[0], normal[1], normal[2]),
+            source.read.origin_pick(source.scope, record, entity),
+        ));
+    }
+    let plane = source
+        .read
+        .work_plane_for_identity(source.scope, identity)
+        .filter(|plane| plane.record_index != source.scope.record_index)?;
+    let id = crate::record_ids::neutral_feature_id(plane);
+    if source
+        .read
+        .order
+        .as_ref()
+        .is_some_and(|order| !order.precedes(&id, source.feature))
+    {
+        return None;
+    }
+    let frame = work_plane(plane)?;
+    Some((
+        frame.origin.get(),
+        Vector3::from(frame.normal),
+        source.read.datum(plane)?,
+    ))
+}
+
 /// The origin plane, earlier work plane, or planar sketch frame that the
 /// placement path of an offset work plane names: the plane's ordered reference
 /// table is its `AlongDistance` owner, the placement path, and the placement
@@ -295,11 +344,10 @@ fn offset_known_parent(
     source: &Source<'_>,
     distance: f64,
 ) -> Option<cadmpeg_ir::design::selection::Picked> {
-    use crate::design::decode::meta::OriginEntity;
     use crate::records::feature::scope::DesignWorkPlaneInput;
     use cadmpeg_ir::design::selection::{PickTarget, PrincipalEntity};
     use cadmpeg_ir::math::portable::Portable;
-    use cadmpeg_ir::math::{Point3, Vector3};
+    use cadmpeg_ir::math::Vector3;
 
     let mut selections = source
         .scope
@@ -381,45 +429,7 @@ fn offset_known_parent(
                 return None;
             }
             let (parent_origin, parent_normal, pick) =
-                if let Some(entity @ OriginEntity::Plane(plane)) = source
-                    .read
-                    .origin_entity(source.scope, selection.primary_identity)
-                    .or_else(|| {
-                        source
-                            .read
-                            .root_origin_entity(source.scope, selection.primary_identity)
-                    })
-                {
-                    // The XY, XZ, and YZ planes have the Z, Y, and X axes as normals.
-                    let mut normal = [0.0; 3];
-                    *normal.get_mut(2_usize.checked_sub(plane)?)? = 1.0;
-                    (
-                        Point3::new(0.0, 0.0, 0.0),
-                        Vector3::new(normal[0], normal[1], normal[2]),
-                        source.read.origin_pick(source.scope, record, entity),
-                    )
-                } else {
-                    let parent_scope = source
-                        .read
-                        .work_plane_for_identity(source.scope, selection.primary_identity)
-                        .filter(|parent| parent.record_index != source.scope.record_index)?;
-                    let parent_id = crate::record_ids::neutral_feature_id(parent_scope);
-                    if source
-                        .read
-                        .order
-                        .as_ref()
-                        .is_some_and(|order| !order.precedes(&parent_id, source.feature))
-                    {
-                        return None;
-                    }
-                    let parent_frame = work_plane(parent_scope)?;
-                    let pick = source.read.datum(parent_scope)?;
-                    (
-                        parent_frame.origin.get(),
-                        Vector3::from(parent_frame.normal),
-                        pick,
-                    )
-                };
+                selected_plane(source, record, selection.primary_identity)?;
             let delta = Vector3::new(
                 origin.x - parent_origin.x,
                 origin.y - parent_origin.y,

@@ -6,7 +6,7 @@ use super::{
     DesignSpherePrimitive, DesignTorusPrimitive,
 };
 
-rewrite_native_record!(DesignBoxPrimitive, []; {length, length_record_index, length_offset, width, width_record_index, width_offset, height, height_record_index, height_offset, offset_x, offset_x_record_index, offset_x_offset, offset_y, offset_y_record_index, offset_y_offset, transform, transform_offset, operation, operation_offset});
+rewrite_native_record!(DesignBoxPrimitive, []; {length, length_record_index, length_offset, width, width_record_index, width_offset, height, height_record_index, height_offset, offset_x, offset_x_record_index, offset_x_offset, offset_y, offset_y_record_index, offset_y_offset, transform, transform_offset, support_selection, operation, operation_offset});
 rewrite_native_scalar!(DesignCylinderPrimitive);
 rewrite_native_scalar!(DesignSphereLocalFrameAssumption);
 rewrite_native_record!(DesignSpherePrimitive, []; {placement_record_index, prefix_framing_assumed, diameter_owner_assumed, diameter_source_assumed, support_transform, local_frame_assumption, transform, transform_offset, diameter, diameter_record_index, diameter_offset, operation, operation_offset});

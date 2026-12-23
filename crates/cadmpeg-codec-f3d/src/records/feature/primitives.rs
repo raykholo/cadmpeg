@@ -2,7 +2,7 @@
 //! Solid primitives: box, cylinder, sphere and torus.
 
 use super::extrude::DesignExtrudeOperation;
-use super::scope::DesignScopePayload;
+use super::scope::{DesignScopePayload, DesignWorkPlaneInputSelection};
 use crate::records::identity::Located;
 use crate::records::sketch_placement::SketchPlacementMatrix;
 use cadmpeg_ir::scalar::{FiniteReal, NonZeroReal, PositiveReal};
@@ -34,6 +34,11 @@ cadmpeg_core::named_optional_field!(
     deserialize_cylinder_local_frame,
     Located<SketchPlacementMatrix>,
     "local_frame"
+);
+cadmpeg_core::named_optional_field!(
+    deserialize_support_selection,
+    DesignWorkPlaneInputSelection,
+    "support_selection"
 );
 /// Exact construction data of a solid primitive scope.
 #[derive(Debug, Clone, PartialEq, Serialize, cadmpeg_derive::DeserializeTagged)]
@@ -97,6 +102,13 @@ pub(crate) struct DesignBoxPrimitive {
         deserialize_with = "deserialize_transform_offset"
     )]
     pub(crate) transform_offset: Option<u64>,
+    /// Entity selection that the support placement is built on.
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "deserialize_support_selection"
+    )]
+    pub(crate) support_selection: Option<DesignWorkPlaneInputSelection>,
     /// Result Boolean operation.
     pub(crate) operation: DesignExtrudeOperation,
     /// Byte offset of the operation enum.
@@ -123,6 +135,9 @@ pub(crate) struct DesignCylinderPrimitive {
     /// Byte offset of the evaluated diameter.
     pub(crate) diameter_offset: u64,
     pub(crate) construction: Option<DesignCylinderConstruction>,
+    /// Entity selection that the support placement is built on.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) support_selection: Option<DesignWorkPlaneInputSelection>,
     /// Local-to-model cylinder placement frame.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(crate) transform: Option<Located<SketchPlacementMatrix>>,
@@ -164,6 +179,13 @@ struct DesignCylinderPrimitiveWire {
         deserialize_with = "deserialize_cylinder_construction"
     )]
     construction: Option<DesignCylinderConstruction>,
+    /// Entity selection that the support placement is built on.
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "deserialize_support_selection"
+    )]
+    support_selection: Option<DesignWorkPlaneInputSelection>,
     /// Local-to-model cylinder placement frame.
     #[serde(
         default,
@@ -194,6 +216,7 @@ impl From<DesignCylinderPrimitive> for DesignCylinderPrimitiveWire {
             diameter_record_index: value.diameter_record_index,
             diameter_offset: value.diameter_offset,
             construction: value.construction,
+            support_selection: value.support_selection,
             transform: value.transform.map(|located| located.value),
             transform_offset: value.transform.map(|located| located.offset),
             operation: value.operation,
@@ -213,6 +236,7 @@ impl TryFrom<DesignCylinderPrimitiveWire> for DesignCylinderPrimitive {
             diameter_record_index: value.diameter_record_index,
             diameter_offset: value.diameter_offset,
             construction: value.construction,
+            support_selection: value.support_selection,
             transform: Located::from_wire(value.transform, value.transform_offset, "transform")?,
             operation: value.operation,
             operation_offset: value.operation_offset,

@@ -73,6 +73,7 @@ fn cylinder(
                 diameter_record_index: 42,
                 diameter_offset: 0,
                 construction,
+                support_selection: None,
                 transform: transform.map(|value| Located { value, offset: 72 }),
                 operation: DesignExtrudeOperation::Cut,
                 operation_offset: 22,
@@ -308,4 +309,178 @@ fn a_box_of_negative_height_runs_against_the_z_axis_of_its_frame() {
         }
     );
     assert_eq!(origin(&stated), Some(Point3::new(0.0, 0.0, -40.0)));
+}
+
+mod support {
+    use super::*;
+    use crate::design_v11::body::tests::{datum, picks, work_plane};
+    use crate::records::feature::scope::{DesignParameterScope, DesignWorkPlaneInputSelection};
+    use crate::records::placement_construction::DesignPlacementConstruction;
+    use crate::test_support::origin_types::{component_row, origin_design_types};
+    use cadmpeg_ir::design::container::{Container, OrderedKind, Rollback};
+    use cadmpeg_ir::design::ids::ContainerId;
+    use cadmpeg_ir::design::refs::Member;
+    use cadmpeg_ir::design::selection::{PickTarget, PrincipalEntity};
+
+    const META_STREAM: &str = "f3d:Design/MetaStream.dat";
+    const SELECTION: u32 = 100;
+    const PLACEMENT: u32 = 104;
+    /// The first of the six origin entities: three axes, then XY, XZ and YZ.
+    const ORIGIN: u64 = 40;
+    const NATIVE: PickTarget = PickTarget::Native { within: None };
+
+    /// The frame of the XZ plane with its origin at (10, `y`, 30) mm.
+    fn on_xz(y: f64) -> SketchPlacementMatrix {
+        [
+            [0.0, 1.0, 0.0, 1.0],
+            [0.0, 0.0, 1.0, y / 10.0],
+            [1.0, 0.0, 0.0, 3.0],
+            [0.0, 0.0, 0.0, 1.0],
+        ]
+        .try_into()
+        .unwrap()
+    }
+
+    fn placement(frame: SketchPlacementMatrix) -> DesignPlacementConstruction {
+        let mut placement = crate::test_support::work_plane::placements().remove(0);
+        placement.record_index = u64::from(PLACEMENT);
+        placement.fields.matrix.as_mut().unwrap().value = frame;
+        placement
+    }
+
+    /// A cylinder on a placement that is built on the entity `identity`, in a
+    /// stream with one component.
+    fn document(
+        identity: u64,
+        frame: SketchPlacementMatrix,
+        planes: impl IntoIterator<Item = DesignParameterScope>,
+    ) -> Document {
+        let mut cylinder = scope(DesignFeatureKind::CylinderPrimitive);
+        if let DesignScopePayloadMut::CylinderPrimitive(slot) = cylinder.payload_mut() {
+            *slot = Some(DesignCylinderPrimitive {
+                height: cadmpeg_ir::scalar::NonZeroReal::new(2.0).unwrap(),
+                height_record_index: 41,
+                height_offset: 0,
+                diameter: cadmpeg_ir::scalar::PositiveReal::new(1.0).unwrap(),
+                diameter_record_index: 42,
+                diameter_offset: 0,
+                construction: Some(DesignCylinderConstruction {
+                    placement_record_index: PLACEMENT,
+                    reference: Located {
+                        value: 45,
+                        offset: 0,
+                    },
+                    local_frame: None,
+                }),
+                support_selection: Some(DesignWorkPlaneInputSelection {
+                    record_index: SELECTION,
+                    primary_identity: identity,
+                    primary_identity_offset: 0,
+                }),
+                transform: Some(Located {
+                    value: frame,
+                    offset: 72,
+                }),
+                operation: DesignExtrudeOperation::NewBody,
+                operation_offset: 22,
+            });
+        }
+        let mut scopes = vec![cylinder];
+        scopes.extend(planes);
+        let mut document = Document::new(scopes);
+        document
+            .records
+            .design_placement_constructions
+            .push(placement(frame));
+        document.records.design_types = origin_design_types(META_STREAM, ORIGIN);
+        document
+            .records
+            .design_types
+            .push(component_row(META_STREAM, [1]));
+        document
+    }
+
+    /// The target of the one placement pick, and the record that it names.
+    fn support(document: &Document) -> (PickTarget, i64) {
+        let stated = document.stated();
+        let placement = primitive(&stated).placement.as_ref().unwrap();
+        assert!(placement.resolved.is_some());
+        let selection = reference(&placement.inputs[0]);
+        let [pick] = picks(selection) else {
+            panic!("expected one pick")
+        };
+        (pick.target.clone(), names(selection)[0])
+    }
+
+    #[test]
+    fn a_cylinder_names_the_origin_plane_that_its_placement_lies_in() {
+        assert_eq!(
+            support(&document(ORIGIN + 4, on_xz(0.0), [])),
+            (
+                PickTarget::Principal {
+                    entity: PrincipalEntity::XzPlane,
+                    container: None,
+                },
+                i64::from(SELECTION)
+            )
+        );
+        // An origin axis, an unregistered entity, a plane with another
+        // normal, and a frame off the plane.
+        for (identity, y) in [
+            (ORIGIN + 1, 0.0),
+            (999, 0.0),
+            (ORIGIN + 3, 0.0),
+            (ORIGIN + 4, 5.0),
+        ] {
+            assert_eq!(
+                support(&document(identity, on_xz(y), [])),
+                (NATIVE, i64::from(SELECTION)),
+                "identity={identity} y={y}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_support_with_two_equal_placement_records_stays_native() {
+        let mut document = document(ORIGIN + 4, on_xz(0.0), []);
+        document
+            .records
+            .design_placement_constructions
+            .push(placement(on_xz(0.0)));
+        assert_eq!(support(&document), (NATIVE, i64::from(SELECTION)));
+    }
+
+    #[test]
+    fn a_support_counts_in_the_state_before_the_cylinder() {
+        const PLANE: u32 = 60;
+        let plane = work_plane(PLANE);
+        let feature = crate::record_ids::neutral_feature_id(&plane);
+        let level: SketchPlacementMatrix = [
+            [1.0, 0.0, 0.0, 0.0],
+            [0.0, 1.0, 0.0, 0.0],
+            [0.0, 0.0, 1.0, 0.0],
+            [0.0, 0.0, 0.0, 1.0],
+        ]
+        .try_into()
+        .unwrap();
+        // The identity of a work plane is the record before its scope.
+        let mut document = document(u64::from(PLANE - 1), level, [plane.clone()]);
+        let cylinder =
+            crate::record_ids::neutral_feature_id(&scope(DesignFeatureKind::CylinderPrimitive));
+        for (members, expected) in [
+            ([&feature, &cylinder], (datum(&plane), i64::from(PLANE))),
+            ([&cylinder, &feature], (NATIVE, i64::from(SELECTION))),
+        ] {
+            document.ir.design.containers = vec![Container::Ordered {
+                id: ContainerId::mint("f3d:design:timeline#root").unwrap(),
+                kind: OrderedKind::Timeline,
+                members: members.map(|id| Member::Feature(id.clone())).to_vec(),
+                folders: Vec::new(),
+                rollback: Some(Rollback::End),
+                name: None,
+                placement: None,
+            }];
+            assert_eq!(support(&document), expected);
+        }
+    }
 }

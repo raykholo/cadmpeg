@@ -1013,6 +1013,47 @@ fn work_plane_sketch_profile_input(
     )
 }
 
+/// Bind the support selection of each box and cylinder whose support record
+/// `work_plane_input_selection` reads.
+pub(crate) fn bind_primitive_support_selections(
+    scan: &ContainerScan,
+    scopes: &mut [DesignParameterScope],
+    headers: &[DesignRecordHeader],
+    types: &[crate::records::entity_header::SegmentType],
+) -> Result<(), CodecError> {
+    for scope in scopes.iter_mut() {
+        let Some(record) = crate::design::primitive::support_selection_record(scope) else {
+            continue;
+        };
+        let Some(stream) = native_stream(&scope.id) else {
+            continue;
+        };
+        let mut named = headers.iter().filter(|header| {
+            header.record_index == record && native_stream(&header.id) == Some(stream)
+        });
+        let (Some(header), None) = (named.next(), named.next()) else {
+            continue;
+        };
+        let Some(entry) = scan.design_stream_entry_for_scope(ContainerRole::Bulkstream, stream)
+        else {
+            continue;
+        };
+        let bytes = scan.entry_bytes(&entry.name)?;
+        let registrations = stream_registrations(types, &entry.name);
+        let selection = work_plane_input_selection(bytes, &registrations, header);
+        match scope.payload_mut() {
+            DesignScopePayloadMut::BoxPrimitive(Some(stored)) => {
+                stored.support_selection = selection;
+            }
+            DesignScopePayloadMut::CylinderPrimitive(Some(stored)) => {
+                stored.support_selection = selection;
+            }
+            _ => {}
+        }
+    }
+    Ok(())
+}
+
 /// Bind on the frame of each `WorkPlane` whose placement has `refType` 2 every
 /// reference member that `work_plane_input_selection` reads as an entity
 /// selection or `work_plane_sketch_profile_input` reads as a sketch-profile

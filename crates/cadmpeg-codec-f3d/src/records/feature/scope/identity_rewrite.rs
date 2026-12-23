@@ -6,8 +6,8 @@ use crate::records::feature::work_geometry::joint_origin::DesignJointOriginCarri
 use super::{
     DesignBaseFlangeScope, DesignExtrudeScope, DesignFaceRecipeKind, DesignJointOriginReference,
     DesignJointOriginTransform, DesignNamedScopeReferences, DesignNativeFeatureName,
-    DesignParameterScope, DesignSketchEntityBinding, DesignSweepScope, DesignWorkPlaneReference,
-    DesignWorkPlaneTransform,
+    DesignParameterScope, DesignSketchEntityBinding, DesignSweepScope,
+    DesignWorkPlaneInputSelection, DesignWorkPlaneReference, DesignWorkPlaneTransform,
 };
 
 rewrite_native_record!(DesignBaseFlangeScope, []; {base_flange_operation, base_flange_profile});
@@ -21,6 +21,7 @@ rewrite_native_record!(DesignNamedScopeReferences, []; {associated, middle, clos
 rewrite_native_record!(DesignParameterScope, []; {id, byte_offset, class_tag, record_index, frame_length, kind_offset, history_state_id_offset, feature_ordinal, feature_ordinal_offset, history_state_id, previous_history_state_id, previous_history_state_id_offset, reference_count_offset, reference_members, captured_positions, occurrence_transfer, occurrence_transfer_intent, placed_occurrences, swept_selection, mesh_sources, mesh_tessellation, decal_prefix, form_evidence, form_cages, input_states, output_bodies, product_owner, configured_suppression, profile_regions, group_profiles, payload, unclosed_construction_operand_groups, deleted_members, derived_base_owner, derived_base_source, paired_class_tag, paired_byte_offset}; native scope_fields);
 rewrite_native_record!(DesignSketchEntityBinding, []; {entity_id, entity_reference_offset});
 rewrite_native_record!(DesignSweepScope, []; {construction, sweep_profile});
+rewrite_native_scalar!(DesignWorkPlaneInputSelection);
 rewrite_native_record!(DesignWorkPlaneReference, []; {work_plane_reference, work_plane_reference_offset});
 rewrite_native_record!(DesignWorkPlaneTransform, []; {work_plane_transform, work_plane_transform_offset, reference, work_plane_construction});
 
