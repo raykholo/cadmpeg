@@ -22400,3 +22400,79 @@ offset = 9
 type = "bytes[6]"
 source = "spec"
 anchor = "a flag byte, two i32 `-1` and six zero bytes"
+
+[[record]]
+name = "move_body_transform"
+parsed_by = "crates/cadmpeg-codec-sldprt/src/resolved_features/body_moves.rs"
+kind = "byte"
+section = "2"
+anchor = "The transform block of a `moMoveCopyBodyData_c` starts at the rotation"
+size = 204
+endianness = "little"
+note = "Offsets from the first rotation value, which follows the identifiers of the last body by three u32."
+
+[[record.field]]
+name = "rotation"
+offset = 0
+type = "f64[9]"
+source = "spec"
+anchor = "nine f64 at `+0`"
+
+[[record.field]]
+name = "no_rotation"
+offset = 72
+type = "u64"
+source = "spec"
+anchor = "a u64 at `+72` that is `1` when the rotation is the identity matrix and `0` otherwise"
+
+[[record.field]]
+name = "shift"
+offset = 80
+type = "f64[3]"
+source = "spec"
+anchor = "the shift as three f64 in metres at `+80`"
+
+[[record.field]]
+name = "scale"
+offset = 104
+type = "f64"
+source = "spec"
+anchor = "f64 `1` at `+104`"
+
+[[record.field]]
+name = "zero"
+offset = 112
+type = "u64"
+source = "spec"
+anchor = "u64 `0` at `+112`"
+
+[[record.gap]]
+offset = 120
+size = 24
+note = "Three f64: the pivot of a rotation, or a point of the moved bodies. The motion does not use them."
+
+[[record.field]]
+name = "zero_word"
+offset = 144
+type = "u32"
+source = "spec"
+anchor = "u32 `0` at `+144`"
+
+[[record.gap]]
+offset = 148
+size = 48
+note = "Six f64: three entered angles in radians and three entered distances in metres. The motion does not use them."
+
+[[record.field]]
+name = "copy"
+offset = 196
+type = "u32"
+source = "spec"
+anchor = "a u32 copy flag at `+196`"
+
+[[record.field]]
+name = "copy_count"
+offset = 200
+type = "u32"
+source = "spec"
+anchor = "a u32 copy count at `+200`"

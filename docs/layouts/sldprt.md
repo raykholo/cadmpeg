@@ -6897,6 +6897,31 @@ Parsed by:
 | 1 | 8 | `minus_ones` | `bytes[8]` | little | spec | a flag byte, two i32 `-1` and six zero bytes · value `[255, 255, 255, 255, 255, 255, 255, 255]` |
 | 9 | 6 | `zeros` | `bytes[6]` | little | spec | a flag byte, two i32 `-1` and six zero bytes |
 
+## `move_body_transform`
+
+Spec §2 · layout: byte offsets · size: 204 B
+
+Offsets from the first rotation value, which follows the identifiers of the last body by three u32.
+
+Parsed by:
+- `crates/cadmpeg-codec-sldprt/src/resolved_features/body_moves.rs`
+
+| Offset | Size | Field | Type | Endian | Src | Meaning |
+| -----: | ---: | ----- | ---- | ------ | --- | ------- |
+| 0 | 72 | `rotation` | `f64[9]` | little | spec | nine f64 at `+0` |
+| 72 | 8 | `no_rotation` | `u64` | little | spec | a u64 at `+72` that is `1` when the rotation is the identity matrix and `0` otherwise |
+| 80 | 24 | `shift` | `f64[3]` | little | spec | the shift as three f64 in metres at `+80` |
+| 104 | 8 | `scale` | `f64` | little | spec | f64 `1` at `+104` |
+| 112 | 8 | `zero` | `u64` | little | spec | u64 `0` at `+112` |
+| 144 | 4 | `zero_word` | `u32` | little | spec | u32 `0` at `+144` |
+| 196 | 4 | `copy` | `u32` | little | spec | a u32 copy flag at `+196` |
+| 200 | 4 | `copy_count` | `u32` | little | spec | a u32 copy count at `+200` |
+
+Unstated regions:
+
+- `120..144` (24 B): Three f64: the pivot of a rotation, or a point of the moved bodies. The motion does not use them.
+- `148..196` (48 B): Six f64: three entered angles in radians and three entered distances in metres. The motion does not use them.
+
 ## Not tabulated
 
 | Area | Spec | Reason |

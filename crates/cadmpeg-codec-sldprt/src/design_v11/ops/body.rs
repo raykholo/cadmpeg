@@ -30,6 +30,7 @@ use crate::carchive::reader::ScaleCenter;
 use crate::classification::{classify, FeatureClass};
 use crate::history::project::modify::body_retention_mode;
 use crate::records::{self, BodyRetention, FeatureInputBodySelection};
+use crate::resolved_features::body_moves::{BodyMotion, BodyMove};
 
 impl Reader<'_> {
     /// The body that the body path `path` names.
@@ -355,7 +356,49 @@ fn scale_center(record: &records::Feature) -> Option<Locus> {
     })
 }
 
+/// The step of a Move/Copy Body whose data object states `placed`.
+fn motion_step(placed: Option<BodyMove>, reader: &mut Reader<'_>) -> TransformStep {
+    let Some((placed, motion)) = placed.and_then(|placed| Some((placed, placed.motion?))) else {
+        reader.unread("the motion of a body move");
+        return TransformStep::Native(cadmpeg_core::nonblank_literal!("sldprt:move-body"));
+    };
+    if placed.mated {
+        reader.out.mate_placements.push(reader.feature.id.clone());
+    }
+    match motion {
+        BodyMotion::Shift(delta) => TransformStep::Components {
+            frame: None,
+            delta: delta.map(|distance| Some(Dimension::Literal(distance))),
+        },
+        BodyMotion::Rigid(transform) => TransformStep::Fixed(transform),
+    }
+}
+
+/// Whether a Move/Copy Body whose data object states `placed` moves its
+/// bodies or copies them. One stored copy is one body per picked body.
+fn copy_mode(placed: Option<BodyMove>, reader: &mut Reader<'_>) -> Option<TransformMode> {
+    let count = match placed?.copies {
+        None => return Some(TransformMode::Move),
+        Some(1) => Some(Dimension::Literal(1)),
+        Some(_) => {
+            reader.unread("the copies of a body move");
+            None
+        }
+    };
+    Some(TransformMode::Copy {
+        count,
+        divisions: None,
+    })
+}
+
 pub(super) fn transform(mut reader: Reader<'_>) -> FeatureOperation {
+    let placed = reader
+        .context
+        .read
+        .objects
+        .body_moves
+        .get(&reader.record.id)
+        .copied();
     let mode = match body_copies(reader.record) {
         Some(0) => Some(TransformMode::Move),
         Some(count) => {
@@ -369,7 +412,7 @@ pub(super) fn transform(mut reader: Reader<'_>) -> FeatureOperation {
             reader.unread("the copies of a body move");
             None
         }
-        None => None,
+        None => copy_mode(placed, &mut reader),
     };
     let stored = reader.body_selection().cloned();
     let step = if classify(reader.record) == Some(FeatureClass::Scale) {
@@ -387,22 +430,7 @@ pub(super) fn transform(mut reader: Reader<'_>) -> FeatureOperation {
         }
         TransformStep::Scale { center, factors }
     } else {
-        match reader
-            .context
-            .read
-            .objects
-            .body_moves
-            .get(&reader.record.id)
-        {
-            Some(delta) => TransformStep::Components {
-                frame: None,
-                delta: delta.map(|distance| Some(Dimension::Literal(distance))),
-            },
-            None => {
-                reader.unread("the motion of a body move");
-                TransformStep::Native(cadmpeg_core::nonblank_literal!("sldprt:move-body"))
-            }
-        }
+        motion_step(placed, &mut reader)
     };
     FeatureOperation::TransformBodies(Box::new(TransformBodies {
         bodies: reader.bodies(stored.as_ref()),
