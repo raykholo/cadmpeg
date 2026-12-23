@@ -2469,6 +2469,9 @@ impl WireWalk for SheetMetalKind {
             } => {
                 corners.walk_wire(owner, out);
             }
+            Self::CornerRelief { relief: _, corners } => {
+                corners.walk_wire(owner, out);
+            }
             Self::ExtendWall { to, edge } => {
                 to.walk_wire(owner, out);
                 edge.walk_wire(owner, out);
