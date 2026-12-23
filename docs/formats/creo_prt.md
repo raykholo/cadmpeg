@@ -4822,6 +4822,20 @@ follow that byte. An entry of reference type `3` with such an array names a
 curve chain: the feature identifier and name of a sketch, and the identifiers of
 its curves. The entry does not state the role of the chain.
 
+The entity table of the sketch feature holds one entry of class `533` for each
+such curve identifier. The entry body opens with the compact identifier of the
+section entity that draws the curve, then `f6`. The join holds only for an entry
+of the named feature. A curve chain entry also identifies the `AllFeatur` row of
+the feature that it names, when no other record names that feature.
+
+The section of a curve chain is the one section definition that has the
+`gsec_ptr` name of the chain entry and the section entities of all its curves.
+The sketch feature of the chain owns it. A datum table of the sketch feature can
+hold the sketch plane; the datum in that table does not own the section.
+An owner that the record of the section already states is replaced only where
+it is an entry of the entity table of the sketch feature. A section that one
+chain gives to its sketch feature is not given to another.
+
 Multiple names for one feature define a
 display name only when their bytes agree.
 
@@ -5291,8 +5305,15 @@ variable section (`DE-57`), and every such sweep is reported with
 `creo/feature.sweep-section-constant-assumed`. Its path is inferred, with the
 loss `feature.sweep-path-inferred`, when its reference list holds one curve
 chain of another feature and exactly one section definition that the sweep does
-not own has the `gsec_ptr` name that the chain entry states. Otherwise the path
-is unread. A section entity of a trajectory sweep or a blend is a profile
+not own has the `gsec_ptr` name that the chain entry states. When the feature of
+the chain owns a section definition, that one must be the named one, or the
+path is unread. The path is the section entities that draw the curves of the
+chain, in the order of their run.
+Where the segment row of a curve states no line or arc, such as a circle, the
+curves are not ordered and the path is the sketch. It is unread when a curve has
+no class-`533` entry or no segment row, when its row is a point, or when the
+segments do not make one open or closed run by their point identifiers.
+A section entity of a trajectory sweep or a blend is a profile
 entity when a generated-table entry of the feature names it as source and
 resolves to a surface row of the feature. A blend transfers as a loft when the
 feature owns exactly two section definitions; their sketches are the loft
