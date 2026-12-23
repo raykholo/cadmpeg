@@ -4,8 +4,7 @@
 use super::super::coverage::SketchSegmentTransferCoverage;
 use super::super::feature_history::dimensions::planned_feature_dimension_parameter_ids;
 use super::super::feature_history::link::{
-    retained_table_circle_profile_source, section_entity_is_generated_profile,
-    section_generated_profile_surface_kinds,
+    retained_table_circle_profile_source, section_generated_profile_surface_kinds, SectionFaceIndex,
 };
 use super::super::native::annotate;
 use super::super::sketch::coordinates::resolved_section_coordinates;
@@ -108,6 +107,7 @@ pub(in super::super) fn transfer_sketches(
 ) -> Result<SketchSegmentTransferCoverage, cadmpeg_core::CodecError> {
     let mut coverage = SketchSegmentTransferCoverage::default();
     let available_parameter_ids = planned_feature_dimension_parameter_ids(scan);
+    let faces = SectionFaceIndex::of_scan(scan);
     for definition in &scan.features.definitions {
         if !feature_definition_has_sketch_design(definition)
             || is_empty_trajectory_chain(definition)
@@ -423,13 +423,11 @@ pub(in super::super) fn transfer_sketches(
             let Some(expected_kinds) = section_generated_profile_surface_kinds(geometry) else {
                 continue;
             };
-            if section_entity_is_generated_profile(
+            if faces.is_generated_profile(
                 complete_segment_table,
                 definition.identity.owner_feature_id(),
                 segment.external_id,
                 expected_kinds,
-                &scan.features.entity_tables,
-                &scan.surfaces.rows,
             ) {
                 generated_profile_geometries.push((segment.external_id, geometry.clone()));
             }
@@ -454,13 +452,11 @@ pub(in super::super) fn transfer_sketches(
             let Some(expected_kinds) = section_generated_profile_surface_kinds(geometry) else {
                 continue;
             };
-            if section_entity_is_generated_profile(
+            if faces.is_generated_profile(
                 complete_segment_table,
                 definition.identity.owner_feature_id(),
                 segment.external_id,
                 expected_kinds,
-                &scan.features.entity_tables,
-                &scan.surfaces.rows,
             ) || retained_circle_source == Some(segment.external_id)
             {
                 generated_profile_geometries.push((segment.external_id, geometry.clone()));
@@ -488,7 +484,7 @@ pub(in super::super) fn transfer_sketches(
         let (mut entities, profiles) = transfer_section_entities(
             ctx,
             SectionEntityTransfer {
-                scan,
+                faces: &faces,
                 ir,
                 annotations,
                 definition,
@@ -521,13 +517,11 @@ pub(in super::super) fn transfer_sketches(
                     && matches!(entity.geometry, SectionGeometry::Circle { .. })
             });
             if stated
-                && !section_entity_is_generated_profile(
+                && !faces.is_generated_profile(
                     complete_segment_table,
                     definition.identity.owner_feature_id(),
                     external_id,
                     &[crate::surface::SurfaceKind::Cylinder],
-                    &scan.features.entity_tables,
-                    &scan.surfaces.rows,
                 )
             {
                 losses.push(
@@ -540,11 +534,15 @@ pub(in super::super) fn transfer_sketches(
                 );
             }
         }
+        let mut entity_ids = entities
+            .iter()
+            .map(|entity| entity.id.clone())
+            .collect::<BTreeSet<_>>();
         for (external_id, offset) in solver_only_section_entities(definition) {
             let Some(id) = sketch_entity_id(&sketch_id, external_id) else {
                 continue;
             };
-            if entities.iter().any(|entity| entity.id == id) {
+            if !entity_ids.insert(id.clone()) {
                 continue;
             }
             annotate(
