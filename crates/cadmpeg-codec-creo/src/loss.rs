@@ -250,6 +250,8 @@ pub(crate) enum CreoLossCode {
     FeatureHoleDirectionAssumed,
     /// A sweep path is the sketch that its curve reference names.
     FeatureSweepPathInferred,
+    /// A later blend section has the in-plane axes of the placed section.
+    FeatureBlendSectionAxesInferred,
     /// Shell wall direction follows linked planar surface offsets.
     FeatureShellDirectionInferred,
     /// A sweep profile circle is the only source of the sweep table that the
@@ -271,8 +273,8 @@ pub(crate) enum CreoLossCode {
     FeatureFlangeAngleAssumed,
     /// A trajectory sweep is stated with an assumed constant section.
     FeatureSweepSectionConstantAssumed,
-    /// A trajectory sweep rests on the feature form, with no feature name
-    /// record to confirm it.
+    /// A trajectory sweep or blend rests on the feature form, with no feature
+    /// name record to confirm it.
     FeatureSweepBlendFormOnly,
     /// Parameters whose text names a parameter that closes a cycle of their
     /// relation, and that state no dependency on it.
@@ -477,6 +479,7 @@ impl CreoLossCode {
             Self::FeatureChamferDistanceAssumed => "feature.chamfer-distance-assumed",
             Self::FeatureHoleDirectionAssumed => "feature.hole-direction-assumed",
             Self::FeatureSweepPathInferred => "feature.sweep-path-inferred",
+            Self::FeatureBlendSectionAxesInferred => "feature.blend-section-axes-inferred",
             Self::FeatureShellDirectionInferred => "feature.shell-direction-inferred",
             Self::FeatureSweepProfileInferred => "feature.sweep-profile-inferred",
             Self::FeatureShellDefinitionIncomplete => "feature.shell-definition-incomplete",
@@ -640,6 +643,7 @@ impl CreoLossCode {
             | Self::FeatureChamferDistanceAssumed
             | Self::FeatureHoleDirectionAssumed
             | Self::FeatureSweepPathInferred
+            | Self::FeatureBlendSectionAxesInferred
             | Self::FeatureShellDirectionInferred
             | Self::FeatureSweepProfileInferred
             | Self::FeatureShellDefinitionIncomplete
@@ -805,6 +809,7 @@ impl CreoLossCode {
             | Self::FeatureChamferDistanceAssumed
             | Self::FeatureHoleDirectionAssumed
             | Self::FeatureSweepPathInferred
+            | Self::FeatureBlendSectionAxesInferred
             | Self::FeatureShellDirectionInferred
             | Self::FeatureSweepProfileInferred
             | Self::FeatureShellDefinitionIncomplete
@@ -1023,6 +1028,7 @@ mod tests {
                 "feature.chamfer-distance-assumed",
                 "feature.hole-direction-assumed",
                 "feature.sweep-path-inferred",
+                "feature.blend-section-axes-inferred",
                 "feature.shell-direction-inferred",
                 "feature.sweep-profile-inferred",
                 "feature.shell-definition-incomplete",
@@ -1121,10 +1127,14 @@ mod tests {
     }
 
     #[test]
-    fn sweep_path_inference_loss_has_a_stable_code() {
+    fn sweep_and_blend_inference_losses_have_stable_codes() {
         assert_eq!(
             super::CreoLossCode::FeatureSweepPathInferred.code(),
             "feature.sweep-path-inferred"
+        );
+        assert_eq!(
+            super::CreoLossCode::FeatureBlendSectionAxesInferred.code(),
+            "feature.blend-section-axes-inferred"
         );
     }
 

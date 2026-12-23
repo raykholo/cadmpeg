@@ -483,6 +483,7 @@ fn a_path_feature_face_marks_its_source_entity_as_profile() {
         )
     };
     assert!(marked(4, 11));
+    assert!(marked(8, 11));
     assert!(!marked(1, 11));
     assert!(!marked(4, 12));
 }

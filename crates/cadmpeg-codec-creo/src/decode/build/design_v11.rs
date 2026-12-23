@@ -166,13 +166,35 @@ pub(super) fn project(
             )),
         );
     }
-    for record in timeline.iter().filter(
-        |record| matches!(&record.operation, Operation::Sweep(sweep) if sweep.path.is_some()),
-    ) {
-        losses.push(crate::loss::CreoLossCode::FeatureSweepPathInferred.note(format!(
-            "The sweep path is the sketch that the one curve reference of the feature names; its role is not stored: {}",
-            record.id
-        )));
+    for record in &timeline {
+        let Operation::Sweep(sweep) = &record.operation else {
+            continue;
+        };
+        let Some(path) = &sweep.path else {
+            continue;
+        };
+        let named = if path.curves.is_some() {
+            "the curves that the one curve reference of the feature names; their role is not stored"
+        } else {
+            "the sketch that the one curve reference of the feature names, because a curve of the reference states no end points; its role is not stored"
+        };
+        losses.push(
+            crate::loss::CreoLossCode::FeatureSweepPathInferred
+                .note(format!("The sweep path is {named}: {}", record.id)),
+        );
+    }
+    for transform in scan
+        .features
+        .section_transforms
+        .iter()
+        .filter(|transform| transform.axes_inferred)
+    {
+        losses.push(
+            crate::loss::CreoLossCode::FeatureBlendSectionAxesInferred.note(format!(
+                "A later blend section takes the in-plane axes of the placed section: FeatDefs offset {}",
+                transform.offset
+            )),
+        );
     }
     for record in timeline
         .iter()
@@ -218,6 +240,7 @@ pub(super) fn mark_inferred(
             Operation::Extrude(extrude) => extrude.effect.is_inferred(),
             Operation::Revolve(revolve) => revolve.effect.is_inferred(),
             Operation::Sweep(sweep) => sweep.effect.is_inferred(),
+            Operation::Blend(blend) => blend.effect.is_inferred(),
             _ => false,
         })
         .map(|record| &record.id)
@@ -460,6 +483,7 @@ fn project_feature(
             FeatureOperation::Extrude(value) => Some(&mut value.source_settings),
             FeatureOperation::Revolve(value) => Some(&mut value.source_settings),
             FeatureOperation::Sweep(value) => Some(&mut value.source_settings),
+            FeatureOperation::Loft(value) => Some(&mut value.source_settings),
             FeatureOperation::Datum(value) => Some(&mut value.source_settings),
             FeatureOperation::Hole(value) => Some(&mut value.source_settings),
             FeatureOperation::Fillet(value) => Some(&mut value.source_settings),
@@ -509,17 +533,23 @@ fn project_feature(
 #[cfg(test)]
 mod tests;
 
-/// The loss notes of the trajectory sweeps among `operations`: every sweep
-/// assumes a constant section, and a sweep without a name record rests on its
-/// feature form alone.
+/// The loss notes of the trajectory sweeps and blends among `operations`: every
+/// sweep assumes a constant section, and a sweep or blend without a name record
+/// rests on its feature form alone.
 fn path_sweep_loss_notes<'a>(
     operations: impl IntoIterator<Item = &'a crate::decode::operation::Operation>,
 ) -> Vec<cadmpeg_ir::report::loss::LossNote> {
     let (mut sweeps, mut unwitnessed) = (0_usize, 0_usize);
     for operation in operations {
-        if let crate::decode::operation::Operation::Sweep(sweep) = operation {
-            sweeps += 1;
-            unwitnessed += usize::from(!sweep.witnessed);
+        match operation {
+            crate::decode::operation::Operation::Sweep(sweep) => {
+                sweeps += 1;
+                unwitnessed += usize::from(!sweep.witnessed);
+            }
+            crate::decode::operation::Operation::Blend(blend) => {
+                unwitnessed += usize::from(!blend.witnessed);
+            }
+            _ => {}
         }
     }
     let mut notes = Vec::new();
@@ -530,7 +560,7 @@ fn path_sweep_loss_notes<'a>(
     }
     if unwitnessed != 0 {
         notes.push(crate::loss::CreoLossCode::FeatureSweepBlendFormOnly.note(format!(
-            "{unwitnessed} trajectory sweep feature(s) are read from the feature form alone, without a feature name record."
+            "{unwitnessed} trajectory sweep or blend feature(s) are read from the feature form alone, without a feature name record."
         )));
     }
     notes

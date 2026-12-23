@@ -17,7 +17,7 @@ use crate::surface::{
 use crate::vecmath::{add, dot, local_system_lanes, normalize, scale, unit_length};
 use cadmpeg_ir::math::Vector3;
 use cadmpeg_ir::units::UnitVector3;
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
 /// Tolerance of every placement quantity this module reconstructs by arithmetic.
 const EPS_PLACEMENT_GEOMETRY: f64 = 1.0e-9;
@@ -39,6 +39,8 @@ pub(crate) struct FeatureSectionTransform {
     v_axis: [f64; 3],
     /// Byte offset of the source `gsec3d_ptr` record.
     pub(crate) offset: usize,
+    /// Whether the in-plane axes are those of another section of the blend.
+    pub(crate) axes_inferred: bool,
 }
 
 impl FeatureSectionTransform {
@@ -76,6 +78,7 @@ impl FeatureSectionTransform {
                 u_axis,
                 v_axis,
                 offset,
+                axes_inferred: false,
             })
     }
 
@@ -1415,6 +1418,219 @@ pub(crate) fn resolve(
     }
     result.as_mut_slice().sort_by_key(|left| left.offset);
     result
+}
+
+/// The plane-surface reference rows of a section, with their flips.
+fn surface_reference_set(
+    section: &crate::feature::definitions::FeatureSection3d,
+) -> Option<BTreeMap<u32, Option<BinaryFlag>>> {
+    const SURFACE_REFERENCE_TYPE: u32 = 5;
+    let ReferencePlanes::Positional(rows) = &section.reference_planes else {
+        return None;
+    };
+    Some(
+        rows.iter()
+            .filter(|row| {
+                row.reference_type == Some(SURFACE_REFERENCE_TYPE)
+                    && row.external_reference_id.is_none()
+                    && row.sub_index.is_none()
+            })
+            .map(|row| (row.plane_entity_id, row.reference_flip))
+            .collect(),
+    )
+}
+
+/// The frame of a later blend section from the one placed section of the blend.
+///
+/// The stored sketch plane gives the normal and the offset. Both sections refer
+/// to the same two datum planes, which are normal to the sketch plane and hold
+/// the first origin, so the origin is the point where the three planes meet. No
+/// record read here states the in-plane axes; those of the first section apply.
+fn later_blend_section(
+    definition: &FeatureDefinition,
+    first_definition: &FeatureDefinition,
+    first: &FeatureSectionTransform,
+    datums: &[DatumPlaneRecord],
+    sketch_planes: &[PlaneLocalSystem],
+) -> Option<FeatureSectionTransform> {
+    let section = definition.section_3d.as_ref()?;
+    let first_section = first_definition.section_3d.as_ref()?;
+    let references = surface_reference_set(section)?;
+    // The axes of the first section apply only under the same orientation
+    // flags. The sketch plane flip is not compared: the later section of a
+    // blend stores a set flip where the first stores none.
+    (references.len() == 2
+        && surface_reference_set(first_section)? == references
+        && section.orientation.section_flip == first_section.orientation.section_flip
+        && section.orientation.reference_flip == first_section.orientation.reference_flip)
+        .then_some(())?;
+    let sketch_id = section.sketch_plane_entity_id?;
+    let frame = exactly_one(
+        sketch_planes
+            .iter()
+            .filter(|plane| plane.surface_id == sketch_id),
+    )?
+    .frame();
+    let normal: [f64; 3] = frame.normal()?;
+    let offset = dot(normal, frame.origin?);
+    ((dot(normal, first.normal()).abs() - 1.0).abs() <= EPS_PLACEMENT_EXACT_GEOMETRY)
+        .then_some(())?;
+    let mut reference_normals = Vec::new();
+    for id in references.keys() {
+        let datum = exactly_one(datums.iter().filter(|datum| datum.id == *id))?.plane();
+        let reference = datum.normal();
+        let distance = dot(reference, first.origin) - datum.offset();
+        (dot(reference, normal).abs() <= EPS_PLACEMENT_EXACT_GEOMETRY
+            && distance.abs() <= EPS_PLACEMENT_EXACT_GEOMETRY * datum.offset().abs().max(1.0))
+        .then_some(())?;
+        reference_normals.push(reference);
+    }
+    let [one, other] = reference_normals.as_slice() else {
+        return None;
+    };
+    (dot(*one, *other).abs() < 1.0 - EPS_PLACEMENT_EXACT_GEOMETRY).then_some(())?;
+    let origin = add(
+        first.origin,
+        scale(normal, offset - dot(normal, first.origin)),
+    );
+    // A second transform for one feature would leave both ambiguous.
+    let placed = FeatureSectionTransform::new(
+        definition.identity.id(),
+        None,
+        origin,
+        first.u_axis,
+        first.v_axis,
+        section.offset,
+    )?;
+    Some(FeatureSectionTransform {
+        axes_inferred: true,
+        ..placed
+    })
+}
+
+/// Whether each read cap plane of a two-section blend holds one of its two
+/// sections. The caps are the class-`204` and class-`203` entries of the
+/// feature's generated-entity table. A mirrored copy keeps the sketch plane of
+/// its source, which the cap of the copy refutes.
+fn caps_hold_sections(
+    feature_id: u32,
+    sections: [&FeatureSectionTransform; 2],
+    entity_tables: &[FeatureEntityTable],
+    sources: &PlacementSources<'_>,
+    hidden_planes: &[PlaneLocalSystem],
+) -> bool {
+    let normal = sections[0].normal();
+    let stations = sections.map(|section| dot(normal, section.origin));
+    entity_tables
+        .iter()
+        .filter(|table| table.feature_id == feature_id)
+        .flat_map(|table| &table.entries)
+        .filter(|entry| matches!(entry.class_id(), 203 | 204))
+        .filter_map(|entry| {
+            plane_equation(
+                entry.entity_id,
+                sources.datums,
+                sources.model_planes,
+                sources.outline_planes,
+            )
+            .map(|plane| (plane.normal, plane.offset))
+            .or_else(|| {
+                let frame = exactly_one(
+                    hidden_planes
+                        .iter()
+                        .filter(|plane| plane.surface_id == entry.entity_id),
+                )?
+                .frame();
+                let normal: [f64; 3] = frame.normal()?;
+                Some((normal, dot(normal, frame.origin?)))
+            })
+        })
+        .all(|(cap_normal, offset)| {
+            let alignment = dot(normal, cap_normal);
+            // A cap that is not parallel to the sections states no station.
+            if (alignment.abs() - 1.0).abs() > EPS_PLACEMENT_EXACT_GEOMETRY {
+                return true;
+            }
+            let cap = offset * alignment.signum();
+            stations
+                .iter()
+                .any(|station| (station - cap).abs() <= EPS_PLACEMENT_GEOMETRY * cap.abs().max(1.0))
+        })
+}
+
+/// Place the unplaced sections of each blend that has one placed section.
+pub(crate) fn place_later_blend_sections(
+    transforms: &mut Vec<FeatureSectionTransform>,
+    definitions: &[FeatureDefinition],
+    blend_features: &BTreeSet<u32>,
+    entity_tables: &[FeatureEntityTable],
+    sources: &PlacementSources<'_>,
+    sketch_planes: &[PlaneLocalSystem],
+) {
+    let placed = |transforms: &[FeatureSectionTransform], definition: &FeatureDefinition| {
+        definition.section_3d.as_ref().is_some_and(|section| {
+            transforms.iter().any(|transform| {
+                transform.definition_id == definition.identity.id()
+                    && transform.offset == section.offset
+            })
+        })
+    };
+    let mut later = Vec::new();
+    for &feature_id in blend_features {
+        let Some(first) = exactly_one(
+            transforms
+                .iter()
+                .filter(|transform| transform.feature_id == Some(feature_id)),
+        ) else {
+            continue;
+        };
+        let Some(first_definition) = exactly_one(definitions.iter().filter(|definition| {
+            definition.identity.id() == first.definition_id
+                && definition
+                    .section_3d
+                    .as_ref()
+                    .is_some_and(|section| section.offset == first.offset)
+        })) else {
+            continue;
+        };
+        let two_sections = definitions
+            .iter()
+            .filter(|definition| {
+                definition.section_3d.is_some()
+                    && definition.identity.owner_feature_id() == Some(feature_id)
+            })
+            .count()
+            == 2;
+        later.extend(
+            definitions
+                .iter()
+                .filter(|definition| {
+                    definition.identity.owner_feature_id() == Some(feature_id)
+                        && !placed(transforms, definition)
+                })
+                .filter_map(|definition| {
+                    later_blend_section(
+                        definition,
+                        first_definition,
+                        first,
+                        sources.datums,
+                        sketch_planes,
+                    )
+                })
+                .filter(|section| {
+                    !two_sections
+                        || caps_hold_sections(
+                            feature_id,
+                            [first, section],
+                            entity_tables,
+                            sources,
+                            sketch_planes,
+                        )
+                }),
+        );
+    }
+    transforms.extend(later);
+    transforms.as_mut_slice().sort_by_key(|left| left.offset);
 }
 
 #[cfg(test)]
