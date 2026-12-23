@@ -1770,6 +1770,40 @@ Unstated regions:
 - `232..280` (48 B): Parameter slots between the plane and the depth.
 - `312..360` (48 B): Trailing parameter slots.
 
+## `external_vertex_record`
+
+Spec §6.2 · layout: byte offsets · size: 32 B
+
+Offsets are relative to the start of the geometry record of the vertex.
+
+Parsed by:
+- `crates/cadmpeg-codec-solidedge/src/extents/external_vertex.rs`
+
+| Offset | Size | Field | Type | Endian | Src | Meaning |
+| -----: | ---: | ----- | ---- | ------ | --- | ------- |
+| 0 | 24 | `point` | `f64[3]` | little | spec | \| 0 \| three `f64` point components in metres \| |
+
+Unstated regions:
+
+- `24..32` (8 B): Bytes before the text entries.
+
+## `external_text`
+
+Spec §6.2 · layout: byte offsets · size: 8 B
+
+The UTF-16LE code units follow the header.
+
+Parsed by:
+- `crates/cadmpeg-codec-solidedge/src/extents/external_vertex.rs`
+
+| Offset | Size | Field | Type | Endian | Src | Meaning |
+| -----: | ---: | ----- | ---- | ------ | --- | ------- |
+| 4 | 4 | `units` | `u32` | little | spec | \| 4 \| `u32` count of UTF-16LE code units \| |
+
+Unstated regions:
+
+- `0..4` (4 B): First word of the entry.
+
 ## `between_planes_slots`
 
 Spec §6.2 · layout: byte offsets · size: 300 B
@@ -2314,6 +2348,40 @@ Unstated regions:
 
 - `0..68` (68 B): Other feature fields.
 - `72..124` (52 B): Other feature fields.
+- `128..152` (24 B): Other feature fields.
+- `156..180` (24 B): Other feature fields.
+- `184..208` (24 B): Other feature fields.
+- `212..236` (24 B): Other feature fields.
+- `240..264` (24 B): Other feature fields.
+
+## `lofted_flange_slots`
+
+Spec §15.8 · layout: byte offsets · size: 268 B
+
+Offsets are relative to the end of the function name.
+
+Parsed by:
+- `crates/cadmpeg-codec-solidedge/src/sheet_metal/lofted.rs`
+
+| Offset | Size | Field | Type | Endian | Src | Meaning |
+| -----: | ---: | ----- | ---- | ------ | --- | ------- |
+| 60 | 4 | `list_start` | `u32` | little | spec | \| 60 \| `u32` `0x80000010` \| · value `2147483664` |
+| 64 | 4 | `section_count` | `u32` | little | spec | \| 64 \| `u32` section count `2` \| · value `2` |
+| 68 | 4 | `list_flags` | `u32` | little | spec | \| 68 \| `u32` `0x80000000` \| · value `2147483648` |
+| 72 | 4 | `first_section` | `u32` | little | spec | \| 72 \| the `CLSID_JProfile` first section (§5.3) \| |
+| 92 | 4 | `second_section` | `u32` | little | spec | \| 92 \| the `CLSID_JProfile` second section \| |
+| 124 | 4 | `vertex_map` | `u32` | little | spec | \| 124 \| the vertex map object \| |
+| 152 | 4 | `thickness` | `u32` | little | spec | \| 152 \| `Double Value Object` material thickness, a document variable \| |
+| 180 | 4 | `side` | `u32` | little | spec | \| 180 \| `Double Value Object` side code of the thickness \| |
+| 208 | 4 | `radius` | `u32` | little | spec | \| 208 \| `Double Value Object` inside bend radius \| |
+| 236 | 4 | `neutral_factor` | `u32` | little | spec | \| 236 \| `Double Value Object` neutral factor \| |
+| 264 | 4 | `option_code` | `u32` | little | spec | \| 264 \| `Double Value Object` option code \| |
+
+Unstated regions:
+
+- `0..60` (60 B): Other feature fields.
+- `76..92` (16 B): Other feature fields.
+- `96..124` (28 B): Other feature fields.
 - `128..152` (24 B): Other feature fields.
 - `156..180` (24 B): Other feature fields.
 - `184..208` (24 B): Other feature fields.

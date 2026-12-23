@@ -1352,6 +1352,32 @@ pub(crate) mod key_point_extent {
     pub(crate) const VERTEX: usize = 200;
 }
 
+/// Byte offsets for the `external_vertex_record` record.
+///
+/// Spec §6.2. Record length 32 B.
+///
+/// ```text
+/// Offsets are relative to the start of the geometry record of the vertex.
+/// ```
+pub(crate) mod external_vertex_record {
+    /// Record length in bytes. Spec §6.2.
+    pub(crate) const LEN: usize = 32;
+}
+
+/// Byte offsets for the `external_text` record.
+///
+/// Spec §6.2. Record length 8 B.
+///
+/// ```text
+/// The UTF-16LE code units follow the header.
+/// ```
+pub(crate) mod external_text {
+    /// Record length in bytes. Spec §6.2.
+    pub(crate) const LEN: usize = 8;
+    /// Offset of `units` (`u32`, little-endian). Spec §6.2.
+    pub(crate) const UNITS: usize = 4;
+}
+
 /// Byte offsets for the `between_planes_slots` record.
 ///
 /// Spec §6.2. Record length 300 B.
@@ -1729,6 +1755,30 @@ pub(crate) mod contour_slots {
     pub(crate) const RADIUS: usize = 236;
     /// Offset of `neutral_factor` (`u32`, little-endian). Spec §15.5.
     pub(crate) const NEUTRAL_FACTOR: usize = 264;
+}
+
+/// Byte offsets for the `lofted_flange_slots` record.
+///
+/// Spec §15.8. Record length 268 B.
+///
+/// ```text
+/// Offsets are relative to the end of the function name.
+/// ```
+pub(crate) mod lofted_flange_slots {
+    /// Offset of `section_count` (`u32`, little-endian). Spec §15.8.
+    pub(crate) const SECTION_COUNT: usize = 64;
+    /// Stated value of `section_count` (`u32`). Spec §15.8.
+    pub(crate) const SECTION_COUNT_VALUE: u32 = 0x0000_0002;
+    /// Offset of `thickness` (`u32`, little-endian). Spec §15.8.
+    pub(crate) const THICKNESS: usize = 152;
+    /// Offset of `side` (`u32`, little-endian). Spec §15.8.
+    pub(crate) const SIDE: usize = 180;
+    /// Offset of `radius` (`u32`, little-endian). Spec §15.8.
+    pub(crate) const RADIUS: usize = 208;
+    /// Offset of `neutral_factor` (`u32`, little-endian). Spec §15.8.
+    pub(crate) const NEUTRAL_FACTOR: usize = 236;
+    /// Offset of `option_code` (`u32`, little-endian). Spec §15.8.
+    pub(crate) const OPTION_CODE: usize = 264;
 }
 
 /// Byte offsets for the `unfold_slots` record.

@@ -4228,6 +4228,48 @@ size = 48
 note = "Trailing parameter slots."
 
 [[record]]
+name = "external_vertex_record"
+kind = "byte"
+parsed_by = "crates/cadmpeg-codec-solidedge/src/extents/external_vertex.rs"
+section = "6.2"
+anchor = "The geometry record has this form"
+size = 32
+note = "Offsets are relative to the start of the geometry record of the vertex."
+
+[[record.field]]
+name = "point"
+offset = 0
+type = "f64[3]"
+source = "spec"
+anchor = "| 0 | three `f64` point components in metres |"
+
+[[record.gap]]
+offset = 24
+size = 8
+note = "Bytes before the text entries."
+
+[[record]]
+name = "external_text"
+kind = "byte"
+parsed_by = "crates/cadmpeg-codec-solidedge/src/extents/external_vertex.rs"
+section = "6.2"
+anchor = "Three text entries follow the record"
+size = 8
+note = "The UTF-16LE code units follow the header."
+
+[[record.gap]]
+offset = 0
+size = 4
+note = "First word of the entry."
+
+[[record.field]]
+name = "units"
+offset = 4
+type = "u32"
+source = "spec"
+anchor = "| 4 | `u32` count of UTF-16LE code units |"
+
+[[record]]
 name = "between_planes_slots"
 kind = "byte"
 parsed_by = "crates/cadmpeg-codec-solidedge/src/extents.rs"
@@ -5556,6 +5598,135 @@ offset = 264
 type = "u32"
 source = "spec"
 anchor = "| 264 | `Double Value Object` neutral factor |"
+
+[[record]]
+name = "lofted_flange_slots"
+kind = "byte"
+parsed_by = "crates/cadmpeg-codec-solidedge/src/sheet_metal/lofted.rs"
+section = "15.8"
+anchor = "`JMLoftedFlangeAssocFunc`"
+size = 268
+note = "Offsets are relative to the end of the function name."
+
+[[record.gap]]
+offset = 0
+size = 60
+note = "Other feature fields."
+
+[[record.field]]
+name = "list_start"
+offset = 60
+type = "u32"
+source = "spec"
+anchor = "| 60 | `u32` `0x80000010` |"
+value = 2147483664
+
+[[record.field]]
+name = "section_count"
+offset = 64
+type = "u32"
+source = "spec"
+anchor = "| 64 | `u32` section count `2` |"
+value = 2
+
+[[record.field]]
+name = "list_flags"
+offset = 68
+type = "u32"
+source = "spec"
+anchor = "| 68 | `u32` `0x80000000` |"
+value = 2147483648
+
+[[record.field]]
+name = "first_section"
+offset = 72
+type = "u32"
+source = "spec"
+anchor = "| 72 | the `CLSID_JProfile` first section (§5.3) |"
+
+[[record.gap]]
+offset = 76
+size = 16
+note = "Other feature fields."
+
+[[record.field]]
+name = "second_section"
+offset = 92
+type = "u32"
+source = "spec"
+anchor = "| 92 | the `CLSID_JProfile` second section |"
+
+[[record.gap]]
+offset = 96
+size = 28
+note = "Other feature fields."
+
+[[record.field]]
+name = "vertex_map"
+offset = 124
+type = "u32"
+source = "spec"
+anchor = "| 124 | the vertex map object |"
+
+[[record.gap]]
+offset = 128
+size = 24
+note = "Other feature fields."
+
+[[record.field]]
+name = "thickness"
+offset = 152
+type = "u32"
+source = "spec"
+anchor = "| 152 | `Double Value Object` material thickness, a document variable |"
+
+[[record.gap]]
+offset = 156
+size = 24
+note = "Other feature fields."
+
+[[record.field]]
+name = "side"
+offset = 180
+type = "u32"
+source = "spec"
+anchor = "| 180 | `Double Value Object` side code of the thickness |"
+
+[[record.gap]]
+offset = 184
+size = 24
+note = "Other feature fields."
+
+[[record.field]]
+name = "radius"
+offset = 208
+type = "u32"
+source = "spec"
+anchor = "| 208 | `Double Value Object` inside bend radius |"
+
+[[record.gap]]
+offset = 212
+size = 24
+note = "Other feature fields."
+
+[[record.field]]
+name = "neutral_factor"
+offset = 236
+type = "u32"
+source = "spec"
+anchor = "| 236 | `Double Value Object` neutral factor |"
+
+[[record.gap]]
+offset = 240
+size = 24
+note = "Other feature fields."
+
+[[record.field]]
+name = "option_code"
+offset = 264
+type = "u32"
+source = "spec"
+anchor = "| 264 | `Double Value Object` option code |"
 
 [[record]]
 name = "unfold_slots"
