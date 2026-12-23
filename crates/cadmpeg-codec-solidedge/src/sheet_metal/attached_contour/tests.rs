@@ -177,7 +177,7 @@ fn an_attached_contour_flange_states_its_edges_thickness_bend_and_relief() {
     };
     assert!((relief_width.get() - 4.0).abs() <= EPS_VALUE);
     assert!((depth.get() - 5.0).abs() <= EPS_VALUE);
-    assert_eq!((count(&result, UNREAD), count(&result, ASSUMED)), (0, 2));
+    assert_eq!((count(&result, UNREAD), count(&result, ASSUMED)), (0, 3));
     assert_eq!(result.ir().design.features[0].unstated, None);
     let codes = &sheet(&result).native_options;
     for (name, expected) in [
@@ -220,7 +220,7 @@ fn another_side_code_states_no_sheet_side() {
     for slots in [with(124, Slot::Double(1.0)), with(208, Slot::Double(1.0))] {
         let result = decode_slots(&slots);
         assert_eq!(side(&result), None);
-        assert_eq!((count(&result, UNREAD), count(&result, ASSUMED)), (1, 1));
+        assert_eq!((count(&result, UNREAD), count(&result, ASSUMED)), (1, 2));
     }
 }
 
@@ -253,7 +253,7 @@ fn an_edge_that_is_not_normal_to_the_profile_states_no_width_and_no_side() {
         });
         assert_eq!(flange(&result).1, None);
         assert_eq!(side(&result), None);
-        assert_eq!((count(&result, UNREAD), count(&result, ASSUMED)), (2, 0));
+        assert_eq!((count(&result, UNREAD), count(&result, ASSUMED)), (2, 1));
     }
 }
 
@@ -261,7 +261,7 @@ fn an_edge_that_is_not_normal_to_the_profile_states_no_width_and_no_side() {
 fn relief_type_53_states_no_relief() {
     let result = decode_slots(&with(348, Slot::Double(53.0)));
     assert_eq!(flange(&result).3.relief, None);
-    assert_eq!(count(&result, UNREAD), 0);
+    assert_eq!((count(&result, UNREAD), count(&result, ASSUMED)), (0, 2));
 }
 
 #[test]
@@ -270,7 +270,7 @@ fn a_missing_scalar_slot_is_unread_and_the_flange_is_still_stated() {
         let result = decode_slots(&with(after, Slot::Empty));
         assert_eq!(flange(&result).0, 1, "{after}");
         assert_eq!(count(&result, UNREAD), 1, "{after}");
-        let assumed = if after == 152 { 1 } else { 2 };
+        let assumed = if matches!(after, 152 | 348) { 2 } else { 3 };
         assert_eq!(count(&result, ASSUMED), assumed, "{after}");
     }
 }

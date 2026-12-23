@@ -3345,8 +3345,14 @@ to the right of the profile, seen against the profile normal and
 walked from the edge. The decoder states this side when the first written curve
 of the profile is a line that starts at the end of the first edge.
 
-`sheet-metal.contour-flange-attachment-assumed` reports the assumed width and
-the assumed side. Other extent kinds and side codes leave the width or the side
+The decoder assumes that offset 376 stores the relief width and offset 404 the
+relief length. Relation objects can bind the slots at offsets 264, 376, 404 and
+292 to document variables (§15.3). The identifiers of these variable objects
+ascend in this sequence, which is the sequence of the bend radius, the relief
+width, the relief length and the neutral factor in the variable table (§15.1).
+
+`sheet-metal.contour-flange-attachment-assumed` reports the assumed width, the
+assumed side and the assumed relief sequence. Other extent kinds and side codes leave the width or the side
 unstated. The codes stay native options. The neutral factor is also a native
 option. A field that does not read marks the feature incomplete and charges
 `sheet-metal.contour-flange-unread`. A profile or a first edge that does not

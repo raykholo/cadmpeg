@@ -303,6 +303,15 @@ fn flange(reader: &mut Reader<'_, '_>, ir: &CadIr) -> Result<(SheetMetal, Vec<Lo
         native_options.insert(key, NativeOption::Real(Dimension::Literal(factor)));
     }
     let relief = reader.relief();
+    if relief
+        .as_ref()
+        .is_some_and(|relief| relief.width.is_some() || relief.depth.is_some())
+    {
+        assume(
+            "the slots at offsets 376 and 404 are read as the relief width and the relief length, \
+             in this order",
+        );
+    }
     let operation = SheetMetal {
         kind: SheetMetalKind::ContourFlange {
             profile: profile_selection(&sketch)?,
