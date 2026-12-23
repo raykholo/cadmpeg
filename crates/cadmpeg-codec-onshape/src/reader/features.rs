@@ -321,16 +321,20 @@ fn decode_profile(feature: &Value, key: &str, inputs: &topology::Inputs<'_>) -> 
     }
     let sketch = solved.id.clone();
     drop(sketches);
+    let stored = query
+        .get("deterministicIds")
+        .and_then(Value::as_array)
+        .map_or(0, Vec::len);
     if super::boolean_field(query, "filterInnerLoops")? {
         if query.get("btType").and_then(Value::as_str) != Some("BTMIndividualSketchRegionQuery-140")
         {
             return Err("filtered inner sketch regions are not supported yet".into());
         }
-        let stored = query
-            .get("deterministicIds")
-            .and_then(Value::as_array)
-            .map_or(0, Vec::len);
         return Ok(super::regions::filtered_profile(&sketch, stored, inputs)?);
+    }
+    // A surface or a thin wall takes the curves, so no counter is filled.
+    if key != "surfaceEntities" && !matches!(value(feature, "bodyType"), Some("SURFACE" | "THIN")) {
+        super::regions::admit_every_region(&sketch, stored, inputs)?;
     }
     Ok(Profile::Sketch(sketch))
 }
