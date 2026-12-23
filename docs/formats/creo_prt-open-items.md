@@ -1436,7 +1436,7 @@ feature definition fields.
 
 **Question.** Which records state the direction, spacing and count of a pattern, the mirror plane of a copy when that plane is not a datum plane, and the plane of a copied datum?
 
-**Known.** `creo_prt.md` §6 reads the header and the copies of a mirror or pattern group, and the source and datum plane of a mirrored copy whose definition names them. No pattern direction, spacing or count is read, so each pattern copy stays an independent feature. A copy whose definition names no datum plane for the mirror also stays independent. The stored plane row of a copied datum keeps the chunk of its source, and the reader states no plane for that datum.
+**Known.** `creo_prt.md` §6 reads the header and the copies of a mirror or pattern group, and the source and datum plane of a mirrored copy whose definition names them. No pattern direction, spacing or count is read, so each pattern copy stays an independent feature. A copy whose definition names no datum plane for the mirror also stays independent. The stored plane row of a copied datum keeps the chunk of its source, and the reader states no plane for that datum. No record orders a copy before its source; the decoder lists a feature behind the features its operands name and reports `creo/feature.timeline-order-inferred`.
 
 **Need.** One plate with one hole, patterned three times at a known spacing along one edge, saved; then saved again at a second spacing. One plate with one boss mirrored about a planar model face, saved.
 

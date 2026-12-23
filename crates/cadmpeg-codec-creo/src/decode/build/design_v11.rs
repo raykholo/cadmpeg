@@ -60,6 +60,7 @@ pub(super) fn project(
     losses: &mut Vec<LossNote>,
 ) -> Result<(), CodecError> {
     let timeline = regeneration_order(carriers.features());
+    losses.extend(timeline_order_loss_note(&timeline, carriers.features()));
     if timeline.is_empty() && carriers.sections().is_empty() {
         return Ok(());
     }
@@ -329,6 +330,23 @@ fn states_inferred_sense(operation: &Operation) -> bool {
             if revolve.axis.is_some()
                 && revolve.angle.is_some_and(|angle| angle != PositiveAngle::FULL_TURN)
     )
+}
+
+/// The note for a timeline that moved a step behind its operands: one for the
+/// timeline, whatever the number of moved steps.
+fn timeline_order_loss_note(
+    timeline: &[&FeatureRecord],
+    features: &[FeatureRecord],
+) -> Option<LossNote> {
+    timeline
+        .iter()
+        .zip(features)
+        .any(|(placed, record)| placed.id != record.id)
+        .then(|| {
+            crate::loss::CreoLossCode::FeatureTimelineOrderInferred.note(
+                "The timeline lists a feature behind the features its operands name, against the order of the records; that order is assumed.",
+            )
+        })
 }
 
 /// The features in timeline order: the order of the records, except that a

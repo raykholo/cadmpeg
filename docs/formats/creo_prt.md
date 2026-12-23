@@ -7825,7 +7825,8 @@ neither a row nor an operation precedes them, and a curve relation, which
 names no feature, follows them. A feature whose operand names a feature that
 this order puts after it moves behind that feature. The order of a timeline
 that lists a feature without a stored operation beside another feature, or
-that moved a feature, is inferred.
+that moved a feature, is inferred. A moved step is an assumption, reported
+once with `creo/feature.timeline-order-inferred`.
 
 A recipe states that a sweep adds or removes material. That an adding sweep
 starts a body or joins one follows from the features before it (§6), so the

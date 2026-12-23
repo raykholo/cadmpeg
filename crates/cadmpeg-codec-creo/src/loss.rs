@@ -289,6 +289,9 @@ pub(crate) enum CreoLossCode {
     /// A round radius is read from an edge chord with equal components, taken as a
     /// quarter turn that the body does not state.
     FeatureRoundSweepAssumed,
+    /// A timeline step is listed after the features its operands name, against the
+    /// order of the records.
+    FeatureTimelineOrderInferred,
     /// A shell wall dimension, direction, or removed-face selection is unread.
     FeatureShellDefinitionIncomplete,
     /// History feature definitions retain only source-native semantics.
@@ -533,6 +536,7 @@ impl CreoLossCode {
             Self::FeatureHoleDepthComputed => "feature.hole-depth-computed",
             Self::FeatureDimensionBindingInferred => "feature.dimension-binding-inferred",
             Self::FeatureRoundSweepAssumed => "feature.round-sweep-assumed",
+            Self::FeatureTimelineOrderInferred => "feature.timeline-order-inferred",
             Self::FeatureShellDefinitionIncomplete => "feature.shell-definition-incomplete",
             Self::FeatureNativeSemantics => "feature.native-semantics",
             Self::FeatureStateSelectionUnresolved => "feature.state-selection-unresolved",
@@ -713,6 +717,7 @@ impl CreoLossCode {
             | Self::FeatureHoleDepthComputed
             | Self::FeatureDimensionBindingInferred
             | Self::FeatureRoundSweepAssumed
+            | Self::FeatureTimelineOrderInferred
             | Self::FeatureShellDefinitionIncomplete
             | Self::FeatureNativeSemantics
             | Self::FeatureStateSelectionUnresolved
@@ -895,6 +900,7 @@ impl CreoLossCode {
             | Self::FeatureHoleDepthComputed
             | Self::FeatureDimensionBindingInferred
             | Self::FeatureRoundSweepAssumed
+            | Self::FeatureTimelineOrderInferred
             | Self::FeatureShellDefinitionIncomplete
             | Self::FeatureNativeSemantics
             | Self::FeatureStateSelectionUnresolved
@@ -1129,6 +1135,7 @@ mod tests {
                 "feature.hole-depth-computed",
                 "feature.dimension-binding-inferred",
                 "feature.round-sweep-assumed",
+                "feature.timeline-order-inferred",
                 "feature.shell-definition-incomplete",
                 "feature.native-semantics",
                 "feature.state-selection-unresolved",
