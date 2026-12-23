@@ -1582,7 +1582,6 @@ fn merge_local_stream_list(
 /// streams states the stored flag of its entries (spec §3.3).
 fn states_local_body_flags(scan: &ContainerScan<'_>, configuration: usize) -> bool {
     scan.sections()
-        .iter()
         .filter(|section| {
             let name = section.name().unwrap_or("");
             is_local_bodies_section(name) && configuration_index(name) == Some(configuration)

@@ -536,7 +536,6 @@ mod tests {
         ))
         .unwrap();
         read_offset(&cluster, &types, &cluster.object(1).unwrap(), 8)
-            .map(|(operation, _)| operation)
     }
 
     fn distance(read: &ReadOffset) -> Dimension<Length> {
