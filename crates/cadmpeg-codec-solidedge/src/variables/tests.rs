@@ -7,6 +7,7 @@ use cadmpeg_ir::design::dimension::Dimension;
 use cadmpeg_ir::design::expr::{print, Expression};
 use cadmpeg_ir::design::feature::FeatureOperation;
 use cadmpeg_ir::design::ops::shared::{Limit, Span};
+use cadmpeg_ir::design::options::NativeOption;
 use cadmpeg_ir::design::parameter::{
     DesignParameter, ParameterDefinition, ParameterOwner, ParameterValue,
 };
@@ -88,6 +89,29 @@ fn table_body(entries: &[Named<'_>], paths: bool) -> Vec<u8> {
         }
     }
     body
+}
+
+/// A relation that sets operand 0 of `operands`.
+fn relation(id: u32, operands: &[u32], formula: &str) -> Object {
+    let mut body = vec![0_u8; 91 - 8];
+    let count = u32::try_from(operands.len()).unwrap();
+    body[87 - 8..].copy_from_slice(&count.to_le_bytes());
+    for (index, operand) in operands.iter().enumerate() {
+        let role = if index == 0 {
+            0x4000_0000_u32
+        } else {
+            0x8000_0000
+        };
+        for word in [0x20, role, *operand] {
+            body.extend_from_slice(&word.to_le_bytes());
+        }
+        body.extend_from_slice(&[0xC0; 16]);
+    }
+    let units = u32::try_from(formula.encode_utf16().count() + 1).unwrap();
+    body.extend_from_slice(&units.to_le_bytes());
+    text(&mut body, formula);
+    body.extend_from_slice(&[0; 2]);
+    object(id, RELATION, body)
 }
 
 fn variables_document(objects: &[Object]) -> Vec<u8> {
@@ -257,19 +281,189 @@ fn a_calculated_property_is_driven() {
     }
 }
 
+/// Decode `formula` as the relation of `Out`, of value `stored` and unit type
+/// `unit`, over the length `A` of 20 mm, the length `B` of 6 mm and the
+/// angle `C` of half a radian.
+fn decode_formula(formula: &str, stored: f64, unit: u16, inputs: &[u32]) -> DecodeResult {
+    let operands: Vec<u32> = std::iter::once(10).chain(inputs.iter().copied()).collect();
+    decode_named(
+        &[
+            (10, "Out", &[]),
+            (11, "A", &[]),
+            (12, "B", &[]),
+            (13, "C", &[]),
+        ],
+        vec![
+            value(10, stored, unit),
+            value(11, 0.02, 1),
+            value(12, 0.006, 1),
+            value(13, 0.5, 2),
+            relation(20, &operands, formula),
+        ],
+    )
+}
+
+/// The formula losses of `result`, without the common prefix.
+fn formula_losses(result: &DecodeResult) -> Vec<&str> {
+    let losses = result.report().losses.iter();
+    losses
+        .filter_map(|loss| {
+            loss.code
+                .local_code()
+                .strip_prefix("design.variable-formula-")
+        })
+        .collect()
+}
+
+fn assert_valid(result: &DecodeResult) {
+    let mut ir = result.ir().clone();
+    ir.source = None;
+    let report = cadmpeg_ir::validate::validate_neutral(&ir).unwrap();
+    let errors: Vec<_> = report
+        .findings
+        .iter()
+        .filter(|finding| finding.severity >= cadmpeg_ir::report::Severity::Error)
+        .collect();
+    assert!(errors.is_empty(), "{errors:?}");
+}
+
 #[test]
-fn relations_between_values_are_one_loss() {
+fn a_copy_and_a_quotient_of_one_input_are_stated_without_a_loss() {
+    for (formula, stored) in [("0E$1", 0.02), ("0E=$1/2", 0.01), ("0E$1 / 2.5e1", 0.0008)] {
+        let result = decode_formula(formula, stored, 1, &[11]);
+        assert!(neutral(named(&result, "Out")).contains('$'), "{formula}");
+        assert!(formula_losses(&result).is_empty(), "{formula}");
+        assert_valid(&result);
+    }
+}
+
+#[test]
+fn a_formula_with_more_terms_is_stated_as_assumed() {
+    for (formula, stored, unit) in [
+        ("0E$1+0.005", 0.025, 1),
+        ("0E=2*($1-$2)", 0.028, 1),
+        ("0E=-$2+(0.004+0.006)", 0.004, 1),
+        ("0E=$1*$2", 0.00012, 13),
+        ("0E=$1/$2", 10.0 / 3.0, 58),
+        ("0E=$1*SIN($3)", 0.02 * 0.5_f64.sin(), 1),
+        ("0E=max($1, 0.03)", 0.03, 1),
+    ] {
+        let result = decode_formula(formula, stored, unit, &[11, 12, 13]);
+        let ParameterDefinition::Expression(Expression::Neutral(tree)) =
+            &named(&result, "Out").definition
+        else {
+            panic!("{formula} is neutral");
+        };
+        assert!(!print(&tree.0).unwrap().refs.is_empty(), "{formula}");
+        assert_eq!(formula_losses(&result), ["assumed"], "{formula}");
+        assert_valid(&result);
+    }
+}
+
+#[test]
+fn a_formula_that_is_not_proven_leaves_the_stored_value_and_its_text() {
+    let deep = format!("0E={}$1{}", "(".repeat(4000), ")".repeat(4000));
+    for (formula, loss) in [
+        ("0E=$1/4", "value-differs"),
+        ("0E=$1/0", "value-differs"),
+        ("0E=ASIN(2)*$1", "value-differs"),
+        ("0E=FIX($1)", "function-unread"),
+        ("0E=$1+$3", "unread"),
+        ("0E=$1*$4", "unread"),
+        ("0E=($1", "unread"),
+        ("0E=$1^2", "unread"),
+        ("$1", "unread"),
+        (deep.as_str(), "unread"),
+    ] {
+        let result = decode_formula(formula, 0.01, 1, &[11, 12, 13]);
+        let out = named(&result, "Out");
+        assert_eq!(neutral(out), "10[mm]", "{loss}");
+        assert_eq!(formula_losses(&result), [loss]);
+        let options: Vec<_> = out.native_options.iter().collect();
+        let [(key, NativeOption::Text(Dimension::Literal(text)))] = options.as_slice() else {
+            panic!("the formula text stays a native option");
+        };
+        assert_eq!(
+            (key.as_str(), text.as_str()),
+            ("solidedge:formula", formula)
+        );
+        assert_valid(&result);
+    }
+}
+
+#[test]
+fn an_operand_that_is_no_value_of_the_document_is_external() {
+    for input in [99, 1] {
+        let result = decode_formula("0E$1", 0.02, 1, &[input]);
+        assert_eq!(neutral(named(&result, "Out")), "20[mm]");
+        assert_eq!(formula_losses(&result), ["external"]);
+    }
+}
+
+#[test]
+fn a_formula_gives_its_quantity_to_a_dimension_and_to_what_follows_it() {
     let result = decode_named(
-        &[(10, "A", &[]), (11, "B", &[])],
+        &[(10, "Quarter", &[]), (11, "Half", &[]), (12, "Whole", &[])],
+        vec![
+            dimension(10, 0.005),
+            dimension(11, 0.01),
+            value(12, 0.02, 1),
+            relation(20, &[10, 11], "0E=$1/2"),
+            relation(21, &[11, 12], "0E=$1/2"),
+        ],
+    );
+    for (name, expected) in [("Quarter", 5.0), ("Half", 10.0)] {
+        let parameter = named(&result, name);
+        assert_eq!(
+            parameter.kind,
+            Some(ValueKind::Quantity(Quantity::LENGTH)),
+            "{name}"
+        );
+        assert!((number(parameter) - expected).abs() <= EPS_VALUE, "{name}");
+    }
+    assert_eq!(losses(&result, "design.variable-unit-unread"), 0);
+    assert!(formula_losses(&result).is_empty());
+}
+
+#[test]
+fn a_cycle_keeps_the_values_and_what_follows_it_keeps_its_formula() {
+    let names: Vec<Named<'_>> = vec![
+        (10, "A", &[]),
+        (11, "B", &[]),
+        (12, "After", &[]),
+        (13, "Self", &[]),
+    ];
+    let mut objects: Vec<_> = (10..14).map(|id| value(id, 0.02, 1)).collect();
+    for (id, operands) in [
+        (20, [10, 11]),
+        (21, [11, 10]),
+        (22, [12, 11]),
+        (23, [13, 13]),
+    ] {
+        objects.push(relation(id, &operands, "0E$1"));
+    }
+    let result = decode_named(&names, objects);
+    for name in ["A", "B", "Self"] {
+        assert_eq!(neutral(named(&result, name)), "20[mm]", "{name}");
+    }
+    assert!(neutral(named(&result, "After")).contains('$'));
+    assert_eq!(formula_losses(&result), ["cyclic"; 3]);
+    assert_valid(&result);
+}
+
+#[test]
+fn relations_that_do_not_read_or_set_no_name_are_one_loss() {
+    let result = decode_named(
+        &[(11, "A", &[])],
         vec![
             value(10, 0.02, 1),
             value(11, 0.02, 1),
-            object(20, RELATION, vec![0; 100]),
+            relation(20, &[10, 11], "0E$1"),
             object(21, RELATION, vec![0; 100]),
         ],
     );
-    assert_eq!(neutral(named(&result, "A")), "20[mm]");
-    assert_eq!(losses(&result, "design.variable-formula-unread"), 1);
+    assert_eq!(result.ir().design.parameters.len(), 1);
+    assert_eq!(formula_losses(&result), ["unread"]);
 }
 
 /// The depth of the extrusion that ends at a distance.
@@ -293,9 +487,7 @@ fn depth(result: &DecodeResult) -> &Dimension<Length> {
 
 #[test]
 fn a_named_depth_drives_the_extrusion() {
-    use crate::test_support::{
-        extent_document, extent_document_named, Member2d, ProfileFrame, Slot, Slots, EXTENT_FEATURE,
-    };
+    use crate::test_support::{extent_document, extent_document_named, Slots, EXTENT_FEATURE};
     let frame = ProfileFrame {
         origin: [0.0, 0.0, 0.0],
         normal: [0.0, 0.0, 1.0],

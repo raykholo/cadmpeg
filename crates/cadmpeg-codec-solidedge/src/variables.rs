@@ -1,39 +1,43 @@
 // SPDX-License-Identifier: Apache-2.0
-//! Document variables (`docs/formats/solidedge.md` §3.4): the name table of the
-//! cluster and the value objects that it names.
+//! Document variables (`docs/formats/solidedge.md` §3.4 and §3.5): the name
+//! table of the cluster, the value objects that it names, and the relations
+//! that set one value from others.
 //!
 //! Each named value is a design parameter. A dimension that a member step
-//! names becomes a reference to its parameter.
+//! names becomes a reference to its parameter. A variable whose formula does not
+//! read, or does not give the stored value, keeps the stored value and adds a
+//! loss.
 
 mod bind;
+mod formula;
 
-use std::collections::BTreeSet;
-use std::num::NonZeroI8;
+use std::collections::{BTreeMap, BTreeSet};
 
 use cadmpeg_core::decode::{u64_from_index, DecodeContext, View};
 use cadmpeg_core::text::NonBlankString;
 use cadmpeg_core::CodecError;
-use cadmpeg_ir::design::dimension::ParameterRef;
-use cadmpeg_ir::design::expr::{
-    Expression, ExpressionDialect, ExpressionToken, Neutral, Node, UnaryOp,
-};
+use cadmpeg_ir::design::dimension::Dimension;
+use cadmpeg_ir::design::expr::{Expression, ExpressionDialect, ExpressionToken, Neutral};
 use cadmpeg_ir::design::feature::FeatureOperation;
 use cadmpeg_ir::design::ids::{FeatureId, ParameterId};
+use cadmpeg_ir::design::names::CodecName;
 use cadmpeg_ir::design::ops::dressup::ChamferSize;
-use cadmpeg_ir::design::options::NativeOptions;
+use cadmpeg_ir::design::options::{NativeOption, NativeOptions};
 use cadmpeg_ir::design::parameter::{
     DesignParameter, ParameterDefinition, ParameterOwner, ParameterValue,
 };
-use cadmpeg_ir::design::units::{Quantity, Unit, UnitFactor, UnitSymbol, ValueKind};
+use cadmpeg_ir::design::units::{Quantity, ValueKind};
 use cadmpeg_ir::document::CadIr;
 use cadmpeg_ir::ids::ProductDefinitionId;
 use cadmpeg_ir::report::loss::LossNote;
-use cadmpeg_ir::scalar::{FiniteReal, NonNegativeReal};
+use cadmpeg_ir::scalar::FiniteReal;
 
 use crate::container::DocStreams;
 use crate::extents::{DIMENSION_CLASS, DOUBLE_CLASS};
 use crate::features::feature_id;
-use crate::layout::{member_step, name_entry, name_table_header, variable_value};
+use crate::layout::{
+    member_step, name_entry, name_table_header, relation_header, relation_operand, variable_value,
+};
 use crate::loss::SolidEdgeLossCode;
 use crate::psm::{Cluster, Object, SpaceMap, TypeTable, SPACE_MAP_STREAM, TYPE_TABLE_STREAM};
 
@@ -72,6 +76,9 @@ const STEP_MEMBER: u32 = 2;
 const STEP_SHEET_METAL: u32 = 4;
 const STEP_INDEX: u32 = 6;
 const STEP_PHYSICAL_RESULT: u32 = 7;
+
+/// The role word of an input operand of a relation (§3.5).
+const INPUT_ROLE: u32 = 0x8000_0000;
 
 /// The relative difference within which two stored values agree.
 const EPS_AGREE: f64 = 1e-9;
@@ -205,6 +212,54 @@ fn entries(ctx: &DecodeContext<'_>, bytes: &[u8], paths: bool) -> Option<Vec<Ent
     (fields.at == bytes.len()).then_some(found)
 }
 
+/// A relation: operand 0 takes the value that the text gives from the others.
+struct Relation {
+    output: u32,
+    inputs: Vec<u32>,
+    text: String,
+}
+
+/// The relations of the cluster.
+struct Relations {
+    by_output: BTreeMap<u32, Relation>,
+    /// The inputs that are no value object of the document.
+    external: BTreeSet<u32>,
+    /// The count of relations that do not read or that set an object which
+    /// another relation also sets.
+    unread: usize,
+}
+
+fn relation(ctx: &DecodeContext<'_>, bytes: &[u8]) -> Option<Relation> {
+    let count = View::u32_le_at(bytes, relation_header::OPERAND_COUNT)?;
+    let mut fields = Fields {
+        bytes,
+        at: relation_header::LEN,
+    };
+    let mut objects = Vec::new();
+    for (index, operand) in fields.records(count, relation_operand::LEN)?.enumerate() {
+        let role = if index == 0 {
+            relation_operand::ROLE_VALUE
+        } else {
+            INPUT_ROLE
+        };
+        if View::u32_le_at(operand, relation_operand::LEAD)? != relation_operand::LEAD_VALUE
+            || View::u32_le_at(operand, relation_operand::ROLE)? != role
+        {
+            return None;
+        }
+        objects.push(View::u32_le_at(operand, relation_operand::OBJECT)?);
+    }
+    let units = fields.word()?.checked_sub(1)?;
+    let text = fields.text(ctx, units)?;
+    let ended = fields.take(2)? == [0, 0] && fields.at == bytes.len();
+    let (&output, inputs) = objects.split_first()?;
+    ended.then(|| Relation {
+        output,
+        inputs: inputs.to_vec(),
+        text,
+    })
+}
+
 /// The quantity of a unit type (§3.4), in metres, kilograms and radians.
 fn unit_quantity(code: u16) -> Option<Quantity> {
     Some(match code {
@@ -256,6 +311,13 @@ fn member_quantity(ir: &CadIr, entry: &Entry) -> Option<Quantity> {
     })
 }
 
+fn is_value_class(class: &str) -> bool {
+    matches!(
+        class,
+        DOUBLE_CLASS | ASSEMBLY_DOUBLE_CLASS | DIMENSION_CLASS
+    )
+}
+
 /// The stored value of a value object and its quantity.
 fn stored(
     ir: &CadIr,
@@ -281,50 +343,9 @@ fn stored(
 struct Variable {
     entry: Entry,
     name: NonBlankString,
-    id: ParameterId,
-    /// The value in stored units.
-    stored: f64,
-    /// `None` where the quantity is not known.
-    quantity: Option<Quantity>,
-}
-
-/// The factor from the stored unit of `quantity` to its canonical unit.
-fn canonical_factor(quantity: Quantity) -> f64 {
-    quantity.factor(crate::extents::MM_PER_M, 1.0, 1.0, 1.0)
-}
-
-/// The canonical unit of `quantity`.
-fn canonical_unit(quantity: Quantity) -> Unit {
-    let factors = [
-        (UnitSymbol::Kg, quantity.mass),
-        (UnitSymbol::Mm, quantity.length),
-        (UnitSymbol::Rad, quantity.angle),
-    ];
-    Unit(
-        factors
-            .into_iter()
-            .filter_map(|(symbol, power)| {
-                NonZeroI8::new(power).map(|power| UnitFactor { symbol, power })
-            })
-            .collect(),
-    )
-}
-
-/// The literal of a value in stored units, in the canonical unit of
-/// `quantity`. `None` where the value is out of range.
-fn literal(value: f64, quantity: Quantity) -> Option<Node<ParameterRef>> {
-    let number = Node::Number {
-        value: NonNegativeReal::new((value * canonical_factor(quantity)).abs())?,
-        unit: canonical_unit(quantity),
-    };
-    Some(if value < 0.0 {
-        Node::Unary {
-            op: UnaryOp::Negate,
-            operand: Box::new(number),
-        }
-    } else {
-        number
-    })
+    /// Whether the value object is a dimension, which states no quantity.
+    dimension: bool,
+    operand: formula::Operand,
 }
 
 fn parameter_id(object: u32) -> ParameterId {
@@ -336,17 +357,134 @@ fn parameter_id(object: u32) -> ParameterId {
 
 /// The definition of a stored value. A value with no known quantity is source
 /// text, because its unit is not known.
-fn constant(stored: f64, quantity: Option<Quantity>) -> Expression {
-    quantity
-        .and_then(|quantity| literal(stored, quantity))
+fn constant(operand: &formula::Operand) -> Expression {
+    operand
+        .quantity
+        .and_then(|quantity| formula::literal(operand.value, quantity))
         .map_or_else(
             || Expression::Source {
                 dialect: ExpressionDialect::Native(cadmpeg_core::nonblank_literal!("solidedge")),
-                tokens: vec![ExpressionToken::Text(stored.to_string())],
+                tokens: vec![ExpressionToken::Text(operand.value.to_string())],
                 unplaced: Vec::new(),
             },
             |node| Expression::Neutral(Neutral(node)),
         )
+}
+
+/// The place of a relation output in the walk of [`evaluation_order`].
+struct Visit {
+    index: usize,
+    /// The least index that the output reaches among the open outputs.
+    low: usize,
+    open: bool,
+}
+
+/// The relation outputs, each after the outputs that its value depends on, and
+/// the outputs whose value depends on itself. The strongly connected
+/// components of the relations, by the algorithm of Tarjan.
+fn evaluation_order(relations: &BTreeMap<u32, Relation>) -> (Vec<u32>, BTreeSet<u32>) {
+    let mut order = Vec::new();
+    let mut cyclic = BTreeSet::new();
+    let mut visits: BTreeMap<u32, Visit> = BTreeMap::new();
+    let mut open = Vec::new();
+    for &root in relations.keys() {
+        let mut calls = Vec::new();
+        let mut enter = (!visits.contains_key(&root)).then_some(root);
+        loop {
+            if let Some(output) = enter.take() {
+                let index = visits.len();
+                visits.insert(
+                    output,
+                    Visit {
+                        index,
+                        low: index,
+                        open: true,
+                    },
+                );
+                open.push(output);
+                let inputs = relations
+                    .get(&output)
+                    .map(|relation| relation.inputs.iter());
+                calls.push((output, inputs.into_iter().flatten()));
+            }
+            let Some((output, inputs)) = calls.last_mut() else {
+                break;
+            };
+            let output = *output;
+            if let Some(&input) = inputs.next() {
+                if input == output {
+                    cyclic.insert(output);
+                }
+                match visits.get(&input) {
+                    Some(visit) if visit.open => {
+                        let index = visit.index;
+                        lower(&mut visits, output, index);
+                    }
+                    Some(_) => {}
+                    None => enter = relations.contains_key(&input).then_some(input),
+                }
+                continue;
+            }
+            calls.pop();
+            let Some(&Visit { index, low, .. }) = visits.get(&output) else {
+                break;
+            };
+            if let Some((caller, _)) = calls.last() {
+                lower(&mut visits, *caller, low);
+            }
+            if low < index {
+                continue;
+            }
+            let mut component = Vec::new();
+            while let Some(member) = open.pop() {
+                if let Some(visit) = visits.get_mut(&member) {
+                    visit.open = false;
+                }
+                component.push(member);
+                if member == output {
+                    break;
+                }
+            }
+            if component.len() > 1 {
+                cyclic.extend(component.iter().copied());
+            }
+            order.append(&mut component);
+        }
+    }
+    (order, cyclic)
+}
+
+fn lower(visits: &mut BTreeMap<u32, Visit>, output: u32, low: usize) {
+    if let Some(visit) = visits.get_mut(&output) {
+        visit.low = visit.low.min(low);
+    }
+}
+
+/// The relations of the cluster.
+fn relations(ctx: &DecodeContext<'_>, cluster: &Cluster<'_>, types: &TypeTable) -> Relations {
+    let mut found = Relations {
+        by_output: BTreeMap::new(),
+        external: BTreeSet::new(),
+        unread: 0,
+    };
+    for object in cluster.objects() {
+        if types.class_name(object.form, object.flags) != Some(RELATION_CLASS) {
+            continue;
+        }
+        match relation(ctx, object.bytes) {
+            Some(read) if !found.by_output.contains_key(&read.output) => {
+                found.external.extend(read.inputs.iter().filter(|&&input| {
+                    !cluster
+                        .object(input)
+                        .and_then(|value| types.class_name(value.form, value.flags))
+                        .is_some_and(is_value_class)
+                }));
+                found.by_output.insert(read.output, read);
+            }
+            _ => found.unread += 1,
+        }
+    }
+    found
 }
 
 /// The variables of the name tables, with a loss for each table and each
@@ -389,9 +527,14 @@ fn variables(
                     objects.insert(entry.object);
                     found.push(Variable {
                         name,
-                        id: parameter_id(entry.object),
-                        stored: value,
-                        quantity,
+                        dimension: cluster.object(entry.object).is_some_and(|object| {
+                            types.class_name(object.form, object.flags) == Some(DIMENSION_CLASS)
+                        }),
+                        operand: formula::Operand {
+                            id: parameter_id(entry.object),
+                            value,
+                            quantity,
+                        },
                         entry,
                     });
                 }
@@ -437,31 +580,106 @@ pub(crate) fn project<'a>(
     let Some(cluster) = Cluster::parse(cluster.window(), &map) else {
         return Ok(());
     };
-    let relations = cluster
-        .objects()
-        .filter(|object| types.class_name(object.form, object.flags) == Some(RELATION_CLASS))
-        .count();
-    if relations > 0 {
-        losses.push(SolidEdgeLossCode::DesignVariableFormulaUnread.note(format!(
-            "{relations} relation(s) that set a value from others are not read; each value stays \
-             without its formula"
-        )));
-    }
-    let variables = variables(ctx, &cluster, &types, ir, losses);
-    if variables.is_empty() {
-        return Ok(());
-    }
+    let mut variables = variables(ctx, &cluster, &types, ir, losses);
     ctx.charge_entities(
         u64_from_index(variables.len()),
         "project Solid Edge document variables",
     )?;
-    state(&variables, definition, ir, losses);
+    let relations = relations(ctx, &cluster, &types);
+    let formulas = formulas(&mut variables, &relations, losses);
+    if variables.is_empty() {
+        return Ok(());
+    }
+    state(&variables, &relations, formulas, definition, ir, losses);
     Ok(())
 }
 
-/// State `variables` as design parameters.
+/// The formula of each variable that a relation sets, where it gives the
+/// stored value, with a loss for each other relation. A dimension with no
+/// known quantity takes that of its formula.
+fn formulas(
+    variables: &mut [Variable],
+    relations: &Relations,
+    losses: &mut Vec<LossNote>,
+) -> BTreeMap<u32, Expression> {
+    let places: BTreeMap<u32, usize> = variables
+        .iter()
+        .enumerate()
+        .map(|(place, variable)| (variable.entry.object, place))
+        .collect();
+    let (order, cyclic) = evaluation_order(&relations.by_output);
+    let mut found = BTreeMap::new();
+    let mut unnamed = 0_usize;
+    let mut assumed = 0_usize;
+    for output in order {
+        let Some(relation) = relations.by_output.get(&output) else {
+            continue;
+        };
+        let Some(result) = places.get(&output).and_then(|&at| variables.get(at)) else {
+            unnamed += 1;
+            continue;
+        };
+        let inputs: Vec<formula::Input<'_>> = relation
+            .inputs
+            .iter()
+            .map(|input| {
+                if let Some(variable) = places.get(input).and_then(|&at| variables.get(at)) {
+                    formula::Input::Variable(&variable.operand)
+                } else if relations.external.contains(input) {
+                    formula::Input::External
+                } else {
+                    formula::Input::Unnamed
+                }
+            })
+            .collect();
+        let read = if cyclic.contains(&output) {
+            Err(formula::Refusal {
+                code: SolidEdgeLossCode::DesignVariableFormulaCyclic,
+                reason: "its value depends on itself".to_owned(),
+            })
+        } else {
+            formula::read(&relation.text, &inputs, &result.operand, result.dimension)
+        };
+        match read {
+            Ok(read) => {
+                assumed += usize::from(read.assumed);
+                if let Some(result) = places.get(&output).and_then(|&at| variables.get_mut(at)) {
+                    result.operand.quantity = Some(read.quantity);
+                }
+                found.insert(output, Expression::Neutral(Neutral(read.node)));
+            }
+            Err(refusal) => losses.push(refusal.code.note(format!(
+                "the formula of variable object {output:#x} is not stated: {}; the variable \
+                 keeps its stored value",
+                refusal.reason
+            ))),
+        }
+    }
+    if relations.unread + unnamed > 0 {
+        losses.push(SolidEdgeLossCode::DesignVariableFormulaUnread.note(format!(
+            "{} relation object(s) do not read and {unnamed} set a value that no variable \
+             names; the values stay without a formula",
+            relations.unread
+        )));
+    }
+    if assumed > 0 {
+        losses.push(
+            SolidEdgeLossCode::DesignVariableFormulaAssumed.note(format!(
+                "{assumed} formula(s) hold more than one input divided by a number; the \
+             reading of their operands, operators and functions is assumed and gives the stored \
+             value"
+            )),
+        );
+    }
+    found
+}
+
+/// State `variables`, each with its formula of `formulas`, and let them drive
+/// the dimensions that they name.
 fn state(
     variables: &[Variable],
+    relations: &Relations,
+    mut formulas: BTreeMap<u32, Expression>,
     definition: &ProductDefinitionId,
     ir: &mut CadIr,
     losses: &mut Vec<LossNote>,
@@ -477,35 +695,42 @@ fn state(
         let Variable {
             entry,
             name,
-            id,
-            stored,
-            quantity,
+            operand,
+            ..
         } = variable;
-        let value = quantity.map_or(*stored, |quantity| stored * canonical_factor(quantity));
-        unknown_units += usize::from(quantity.is_none());
+        let value = operand.quantity.map_or(operand.value, |quantity| {
+            operand.value * formula::canonical_factor(quantity)
+        });
+        unknown_units += usize::from(operand.quantity.is_none());
         let owner = entry
             .owner()
             .map(feature_id)
             .filter(|feature| features.contains(feature));
+        let formula = formulas.remove(&entry.object);
+        let native_options = if formula.is_some() {
+            NativeOptions::new()
+        } else {
+            unstated_formula(relations, entry.object)
+        };
         ir.design.parameters.push(DesignParameter {
-            id: id.clone(),
+            id: operand.id.clone(),
             scope: definition.clone(),
             owner: owner.map(ParameterOwner::Feature),
             position: u32::try_from(position).ok(),
             name: Some(name.clone()),
-            kind: quantity.map(ValueKind::Quantity),
+            kind: operand.quantity.map(ValueKind::Quantity),
             unit: None,
-            definition: if entry.is_result() {
-                ParameterDefinition::Driven
-            } else {
-                ParameterDefinition::Expression(constant(*stored, *quantity))
+            definition: match formula {
+                Some(formula) => ParameterDefinition::Expression(formula),
+                None if entry.is_result() => ParameterDefinition::Driven,
+                None => ParameterDefinition::Expression(constant(operand)),
             },
             value: FiniteReal::new(value).map(ParameterValue::Number),
             display: None,
             tolerance: None,
             decimals: None,
             comment: None,
-            native_options: NativeOptions::new(),
+            native_options,
             source_settings: NativeOptions::new(),
             native_ref: None,
         });
@@ -521,15 +746,30 @@ fn state(
     }
 }
 
+/// The formula text of the relation that sets `object`, as a native option.
+fn unstated_formula(relations: &Relations, object: u32) -> NativeOptions {
+    relations
+        .by_output
+        .get(&object)
+        .and_then(|relation| NonBlankString::new(relation.text.clone()))
+        .zip(CodecName::new(
+            &cadmpeg_ir::codec_id!("solidedge"),
+            "formula",
+        ))
+        .map(|(text, key)| (key, NativeOption::Text(Dimension::Literal(text))))
+        .into_iter()
+        .collect()
+}
+
 /// Let `variable` drive the dimension that its member path names.
 fn drive(variable: &Variable, ir: &mut CadIr) {
-    let entry = &variable.entry;
-    let Some(quantity) = variable.quantity else {
+    let Variable { entry, operand, .. } = variable;
+    let Some(quantity) = operand.quantity else {
         return;
     };
     let driver = bind::Driver {
-        id: &variable.id,
-        value: variable.stored * canonical_factor(quantity),
+        id: &operand.id,
+        value: operand.value * formula::canonical_factor(quantity),
     };
     if let [Step {
         kind: STEP_SHEET_METAL,

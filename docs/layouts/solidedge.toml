@@ -907,6 +907,62 @@ source = "spec"
 anchor = "object offset 16:"
 
 [[record]]
+name = "relation_header"
+kind = "byte"
+parsed_by = "crates/cadmpeg-codec-solidedge/src/variables.rs"
+section = "3.5"
+anchor = "The `u32` at object offset 87 is the operand count `n`."
+size = 91
+
+[[record.gap]]
+offset = 0
+size = 87
+note = "§3.5 states no field before the operand count."
+
+[[record.field]]
+name = "operand_count"
+offset = 87
+type = "u32"
+source = "spec"
+anchor = "The `u32` at object offset 87 is the operand count `n`."
+
+[[record]]
+name = "relation_operand"
+kind = "byte"
+parsed_by = "crates/cadmpeg-codec-solidedge/src/variables.rs"
+section = "3.5"
+anchor = "follow at offset 91, 28 bytes each:"
+size = 28
+
+[[record.field]]
+name = "lead"
+offset = 0
+type = "u32"
+value = 0x20
+source = "spec"
+anchor = "| 0 | `u32` constant `0x20` |"
+
+[[record.field]]
+name = "role"
+offset = 4
+type = "u32"
+value = 0x40000000
+source = "spec"
+anchor = "| 4 | `u32` role: `0x40000000` for operand 0, `0x80000000` for the others |"
+
+[[record.field]]
+name = "object"
+offset = 8
+type = "u32"
+source = "spec"
+anchor = "| 8 | `u32` identifier of the value object |"
+
+[[record.gap]]
+offset = 12
+size = 16
+note = "The GUID of the operand, which the decoder does not read."
+
+[[record]]
 name = "elliptical_arc_2d"
 kind = "byte"
 parsed_by = "crates/cadmpeg-codec-solidedge/src/sketches.rs"

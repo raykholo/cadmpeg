@@ -405,6 +405,38 @@ Unstated regions:
 
 - `0..8` (8 B): The object frame (§3.1).
 
+## `relation_header`
+
+Spec §3.5 · layout: byte offsets · size: 91 B
+
+Parsed by:
+- `crates/cadmpeg-codec-solidedge/src/variables.rs`
+
+| Offset | Size | Field | Type | Endian | Src | Meaning |
+| -----: | ---: | ----- | ---- | ------ | --- | ------- |
+| 87 | 4 | `operand_count` | `u32` | little | spec | The `u32` at object offset 87 is the operand count `n`. |
+
+Unstated regions:
+
+- `0..87` (87 B): §3.5 states no field before the operand count.
+
+## `relation_operand`
+
+Spec §3.5 · layout: byte offsets · size: 28 B
+
+Parsed by:
+- `crates/cadmpeg-codec-solidedge/src/variables.rs`
+
+| Offset | Size | Field | Type | Endian | Src | Meaning |
+| -----: | ---: | ----- | ---- | ------ | --- | ------- |
+| 0 | 4 | `lead` | `u32` | little | spec | \| 0 \| `u32` constant `0x20` \| · value `32` |
+| 4 | 4 | `role` | `u32` | little | spec | \| 4 \| `u32` role: `0x40000000` for operand 0, `0x80000000` for the others \| · value `1073741824` |
+| 8 | 4 | `object` | `u32` | little | spec | \| 8 \| `u32` identifier of the value object \| |
+
+Unstated regions:
+
+- `12..28` (16 B): The GUID of the operand, which the decoder does not read.
+
 ## `elliptical_arc_2d`
 
 Spec §5.2 · layout: byte offsets · size: 67 B

@@ -325,6 +325,34 @@ pub(crate) mod variable_value {
     pub(crate) const UNIT: usize = 16;
 }
 
+/// Byte offsets for the `relation_header` record.
+///
+/// Spec §3.5. Record length 91 B.
+pub(crate) mod relation_header {
+    /// Record length in bytes. Spec §3.5.
+    pub(crate) const LEN: usize = 91;
+    /// Offset of `operand_count` (`u32`, little-endian). Spec §3.5.
+    pub(crate) const OPERAND_COUNT: usize = 87;
+}
+
+/// Byte offsets for the `relation_operand` record.
+///
+/// Spec §3.5. Record length 28 B.
+pub(crate) mod relation_operand {
+    /// Record length in bytes. Spec §3.5.
+    pub(crate) const LEN: usize = 28;
+    /// Offset of `lead` (`u32`, little-endian). Spec §3.5.
+    pub(crate) const LEAD: usize = 0;
+    /// Stated value of `lead` (`u32`). Spec §3.5.
+    pub(crate) const LEAD_VALUE: u32 = 0x0000_0020;
+    /// Offset of `role` (`u32`, little-endian). Spec §3.5.
+    pub(crate) const ROLE: usize = 4;
+    /// Stated value of `role` (`u32`). Spec §3.5.
+    pub(crate) const ROLE_VALUE: u32 = 0x4000_0000;
+    /// Offset of `object` (`u32`, little-endian). Spec §3.5.
+    pub(crate) const OBJECT: usize = 8;
+}
+
 /// Byte offsets for the `elliptical_arc_2d` record.
 ///
 /// Spec §5.2. Record length 67 B.

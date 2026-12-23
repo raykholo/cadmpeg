@@ -139,6 +139,11 @@ pub(crate) enum SolidEdgeLossCode {
     DesignVariableUnread,
     DesignVariableUnitUnread,
     DesignVariableFormulaUnread,
+    DesignVariableFormulaCyclic,
+    DesignVariableFormulaExternal,
+    DesignVariableFormulaFunctionUnread,
+    DesignVariableFormulaValueDiffers,
+    DesignVariableFormulaAssumed,
     SheetMetalRuleUnread,
     SheetMetalBendMethodUnread,
     SheetMetalBendValueUnstated,
@@ -611,6 +616,26 @@ impl SolidEdgeLossCode {
             Self::DesignVariableFormulaUnread => (
                 "design.variable-formula-unread",
                 LossTaxonomy::RecordNotTyped,
+            ),
+            Self::DesignVariableFormulaCyclic => (
+                "design.variable-formula-cyclic",
+                LossTaxonomy::MetadataNotTransferred,
+            ),
+            Self::DesignVariableFormulaExternal => (
+                "design.variable-formula-external",
+                LossTaxonomy::MetadataNotTransferred,
+            ),
+            Self::DesignVariableFormulaFunctionUnread => (
+                "design.variable-formula-function-unread",
+                LossTaxonomy::MetadataNotTransferred,
+            ),
+            Self::DesignVariableFormulaValueDiffers => (
+                "design.variable-formula-value-differs",
+                LossTaxonomy::MetadataNotTransferred,
+            ),
+            Self::DesignVariableFormulaAssumed => (
+                "design.variable-formula-assumed",
+                LossTaxonomy::DecodeDiagnostic,
             ),
             Self::SheetMetalRuleUnread => ("sheet-metal.rule-unread", LossTaxonomy::RecordNotTyped),
             Self::SheetMetalBendMethodUnread => (

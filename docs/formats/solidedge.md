@@ -345,9 +345,48 @@ read adds `design.variable-unread`, and a table that does not read adds
 member code is stated as the stored number without a quantity and adds
 `design.variable-unit-unread`.
 
+### 3.5 Relations between values
+
 An `Assoc subsystem Standard Relation implementation` object sets one value from
-others with a formula. The decoder does not read it. The variables keep their
-stored values, and `design.variable-formula-unread` gives the relation count.
+others. The `u32` at object offset 87 is the operand count `n`. The operands
+follow at offset 91, 28 bytes each:
+
+| Operand offset | Field |
+| ---: | --- |
+| 0 | `u32` constant `0x20` |
+| 4 | `u32` role: `0x40000000` for operand 0, `0x80000000` for the others |
+| 8 | `u32` identifier of the value object |
+| 12 | 16-byte GUID |
+
+A `u32` length in UTF-16 code units, which counts a final zero unit, and the
+formula text follow the last operand. The text ends at the object end. Operand 0
+takes the result. The text is `0E`, an optional `=` and an expression in which
+`$k` is operand `k`. `0E$1` copies the value of operand 1, and `0E$1/2` gives
+half of it. A relation can remain while its result holds another value.
+
+The decoder states a formula only where each operand is a named variable and the
+expression gives the stored value of operand 0. The variable keeps its stored
+value in each other case, holds the text as the native option `formula`, and one
+loss gives the cause:
+
+| Loss | Cause |
+| --- | --- |
+| `design.variable-formula-unread` | the relation or its text does not read, or an input or the result has no name |
+| `design.variable-formula-cyclic` | the value depends on itself |
+| `design.variable-formula-external` | an operand names no value object of this document |
+| `design.variable-formula-function-unread` | the expression tree has no function of this name |
+| `design.variable-formula-value-differs` | the expression gives no value or not the stored one |
+
+A relation with one input that copies it or divides it by a number is confirmed.
+The decoder assumes the same operand record for each further input. It assumes
+the usual meaning of parentheses and of the operators `+`, `-` and `*`, and that
+a function has the name that CADIR gives it. It reads a number that is added to
+a quantity in the stored unit of the quantity, and the argument of a
+trigonometric function in radians. A formula of this kind that gives the stored
+value is stated and adds `design.variable-formula-assumed`. See DR-4391.
+
+A dimension with no known quantity takes the quantity of its formula where that
+is a length or an angle.
 
 ## 4. Feature order
 
