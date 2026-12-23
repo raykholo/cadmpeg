@@ -10,6 +10,9 @@ use cadmpeg_ir::design::ids::SketchEntityId;
 use cadmpeg_ir::design::ops::sketch::{Operand, SketchPlane, SketchRelation};
 
 use crate::container::{self};
+use crate::feature::definitions::{
+    FeatureDefinition, FeatureSection3d, FeatureSectionOrientation, ReferencePlanes,
+};
 use crate::CreoCodec;
 
 #[test]
@@ -1525,4 +1528,68 @@ fn a_section_record_header_states_the_frame_before_its_close() {
     let mut nameless = NAMELESS_PLACEMENT.to_vec();
     nameless.extend_from_slice(NAMELESS_FRAME);
     assert!(read(&nameless).is_none());
+}
+
+/// A compact `local_sys` array.
+const FRAME_ARRAY: &[u8] = b"\xf9\x04\x03\x0f\x18\xe6\x0f\x18\x10\x18\xe6";
+
+/// The one definition of a `FeatDefs` section holding these `local_sys`
+/// fields, each with its framing bytes and what follows its array.
+fn frames_definition(fields: &[(&[u8], &[u8])]) -> FeatureDefinition {
+    let mut payload = b"feat_defs_40\0".to_vec();
+    for &(framing, successor) in fields {
+        payload.extend_from_slice(b"local_sys\0");
+        payload.extend_from_slice(framing);
+        payload.extend_from_slice(FRAME_ARRAY);
+        payload.extend_from_slice(successor);
+    }
+    let scan = container::scan_bytes_ok(build_prt("c", &[("FeatDefs", payload)]));
+    scan.features.definitions[0].clone()
+}
+
+#[test]
+fn a_framed_array_gives_no_complete_local_system_of_the_definition() {
+    let other: &[u8] = b"\xe0\x00own_ref_id\0";
+    let read = |fields: &[(&[u8], &[u8])]| {
+        crate::placement::unique_complete_local_system(&frames_definition(fields))
+    };
+    let unframed = read(&[(b"", other)]);
+    assert!(unframed.is_some());
+    // Next to an unframed one, the unframed one stays the one frame.
+    assert_eq!(read(&[(b"", other), (b"\xf2", other)]), unframed);
+    // Alone, it belongs to another record and states nothing.
+    assert_eq!(read(&[(b"\xf2", other)]), None);
+}
+
+#[test]
+fn a_framed_array_before_rigid_data_places_no_section() {
+    let rigid: &[u8] = b"\xe0\x00rigid_data\0";
+    let place = |framing: &[u8]| {
+        let mut definition = frames_definition(&[(framing, rigid)]);
+        definition.section_3d = Some(FeatureSection3d {
+            sketch_plane_entity_id: Some(69),
+            sketch_plane_flip: None,
+            reference_planes: ReferencePlanes::Named(Vec::new()),
+            reference_plane_datum_geometry_id: None,
+            orientation: FeatureSectionOrientation::default(),
+            dimension_ids: Vec::new(),
+            offset: 0,
+        });
+        crate::placement::resolve(
+            std::slice::from_ref(&definition),
+            &crate::placement::PlacementSources {
+                datums: &[],
+                surface_rows: &[],
+                model_planes: &[],
+                outline_planes: &[],
+                plane_envelopes: &[],
+                surface_parameters: &[],
+                geometry_tables: &[],
+                affected_ids: &[],
+            },
+            &[],
+        )
+    };
+    assert_eq!(place(b"").len(), 1);
+    assert!(place(b"\xf2").is_empty());
 }

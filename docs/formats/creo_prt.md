@@ -6674,7 +6674,12 @@ frame: it places a trajectory sweep section that the finished body confirms and
 no other section.
 
 One framing byte `f1`, `f2` or `f3` can stand between the `local_sys` field name
-and its `f9 04 03` array header. The array is read as without that byte.
+and its `f9 04 03` array header. The array is read as without that byte and kept
+as a framed frame. Only the path sketch of a trajectory sweep reads it: it
+states that sketch's plane where it is the definition's one section-location
+frame, the one that `rigid_data` follows, and it lies in the plane that
+`gsec3d.plane_id` names, a datum or a `NovisGeom` plane row. It places no other
+section, and states no datum plane or coordinate system.
 
 A frame read from a definition that stores no `07 S2D<N> 00` or `07 NONAME 00`
 placement record states no sketch plane, plane flip or reference row. It is

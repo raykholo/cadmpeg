@@ -1,12 +1,21 @@
 // SPDX-License-Identifier: Apache-2.0
-//! The plane of a trajectory sweep's section.
+//! The planes of a trajectory sweep's section and path sketches.
 //!
 //! The section definition of a `07 S2D` header stores a compact
 //! section-location frame. A mirrored or patterned copy of a feature keeps the
 //! frame of its source, so the frame is stated only where the finished body
 //! confirms it: the cap face that the section covers, named by the
 //! generated-table entry class `204`, lies in the frame's plane.
+//!
+//! The path sketch's definition can store its section-location frame with one
+//! framing byte before the array header. That frame is read here alone, where
+//! it is the definition's one section-location frame and lies in the plane
+//! that the section names.
 
+use std::collections::BTreeMap;
+
+use cadmpeg_core::decode::DecodeContext;
+use cadmpeg_core::CodecError;
 use cadmpeg_ir::design::construction::FrameValue;
 use cadmpeg_ir::design::ids::FeatureId;
 use cadmpeg_ir::design::ops::sketch::{Sketch, SketchOrigin, SketchPlane};
@@ -17,11 +26,17 @@ use cadmpeg_ir::scalar::PositiveReal;
 use cadmpeg_ir::units::{FinitePoint3, UnitVector3};
 
 use crate::container::ContainerScan;
+use crate::datum::DatumPlaneRecord;
 use crate::decode::feature_record::FeatureRecord;
-use crate::decode::operation::Operation;
+use crate::decode::operation::{Operation, Sweep, SweepPath};
 use crate::decode::sketch_ids::model_sketch_id;
+use crate::decode::surfaces::prototypes::{
+    first_instance_nonvisible_plane_frames, frame_places_plane, PrototypeLocalFrame,
+};
 use crate::decode::uniqueness::exactly_one;
-use crate::feature::definitions::{FeatureDefinition, FeatureParameterFrameKind};
+use crate::feature::definitions::{
+    FeatureDefinition, FeatureParameterFrame, FeatureParameterFrameKind, FeatureParameterFrameOwner,
+};
 use crate::feature::entity::FeatureEntityTable;
 use crate::identity::numbered_identity;
 use crate::surface::{unique_surface_row, SurfaceKind, SurfaceRow};
@@ -62,6 +77,14 @@ fn record_frame(
             .iter()
             .filter(|frame| frame.kind == FeatureParameterFrameKind::SectionRecord),
     )?;
+    frame_value(frame, length_scale)
+}
+
+/// The frame that `frame` stores, with its origin in millimetres.
+fn frame_value(
+    frame: &FeatureParameterFrame,
+    length_scale: Option<PositiveReal>,
+) -> Option<FrameValue> {
     let v = frame.decoded_values?.get();
     let scale = length_scale.map_or(1.0, PositiveReal::get);
     Some(FrameValue {
@@ -98,6 +121,100 @@ fn lies_in(geometry: &Topology, surface: u32, frame: &FrameValue) -> bool {
     across.dot(across) <= PLANE_TOLERANCE * PLANE_TOLERANCE && height.abs() <= PLANE_TOLERANCE
 }
 
+/// Give an unplaced `sketch` the stored `frame`.
+fn resolve(sketch: &mut Sketch, frame: FrameValue) {
+    let SketchPlane::Placed(placement) = &mut sketch.plane else {
+        return;
+    };
+    if placement.resolved.is_some() {
+        return;
+    }
+    placement.resolved = Some(frame);
+    placement.inputs.clear();
+    sketch.origin = Some(SketchOrigin::Stored);
+}
+
+/// The framed `local_sys` of `definition`, where it is the one frame that a
+/// section location owns and its plane is the one that the section names: the
+/// datum of that identifier, or else the nonvisible plane row.
+fn path_frame(
+    definition: &FeatureDefinition,
+    datums: &[DatumPlaneRecord],
+    rows: &BTreeMap<u32, PrototypeLocalFrame>,
+    length_scale: Option<PositiveReal>,
+) -> Option<FrameValue> {
+    let frame = exactly_one(
+        definition
+            .parameter_frames
+            .iter()
+            .filter(|frame| frame.owner == FeatureParameterFrameOwner::SectionLocation),
+    )?;
+    (frame.kind == FeatureParameterFrameKind::FramedLocalSystem).then_some(())?;
+    let v = frame.decoded_values?.get();
+    let normal = UnitVector3::normalized(Vector3::new(v[6], v[7], v[8]))?;
+    let across = Vector3::new(v[0], v[1], v[2]).cross(Vector3::new(v[3], v[4], v[5]));
+    (across.dot(Vector3::from(normal)) >= 1.0 - PLANE_TOLERANCE).then_some(())?;
+    let id = definition.section_3d.as_ref()?.sketch_plane_entity_id?;
+    let named = if datums.iter().any(|datum| datum.id == id) {
+        let plane = exactly_one(datums.iter().filter(|datum| datum.id == id))?.plane();
+        let [x, y, z] = plane.normal();
+        let offset = plane.offset();
+        ([x * offset, y * offset, z * offset], [x, y, z], [0.0; 3])
+    } else {
+        *rows.get(&id)?
+    };
+    let unit = Vector3::from(normal);
+    frame_places_plane(named, [v[9], v[10], v[11]], [unit.x, unit.y, unit.z]).then_some(())?;
+    frame_value(frame, length_scale)
+}
+
+/// Give the path sketch of each trajectory sweep the plane that its framed
+/// `local_sys` states. A plane that another rule resolved stays.
+fn apply_paths(
+    ctx: &DecodeContext<'_>,
+    scan: &ContainerScan,
+    length_scale: Option<PositiveReal>,
+    ir: &mut CadIr,
+    timeline: &[&FeatureRecord],
+) -> Result<(), CodecError> {
+    for record in timeline {
+        let Operation::Sweep(Sweep {
+            path: Some(SweepPath { sketch: path, .. }),
+            ..
+        }) = &record.operation
+        else {
+            continue;
+        };
+        let Some(definition) = exactly_one(
+            scan.features
+                .definitions
+                .iter()
+                .filter(|definition| model_sketch_id(scan, definition).as_ref() == Some(path)),
+        ) else {
+            continue;
+        };
+        if !definition
+            .parameter_frames
+            .iter()
+            .any(|frame| frame.kind == FeatureParameterFrameKind::FramedLocalSystem)
+        {
+            continue;
+        }
+        // The nonvisible rows are reported where they are transferred.
+        let mut unreported = Vec::new();
+        let rows = first_instance_nonvisible_plane_frames(ctx, scan, &mut unreported)?;
+        let Some(frame) = path_frame(definition, &scan.planes.datums, &rows, length_scale) else {
+            continue;
+        };
+        for sketch in &mut ir.design.sketches {
+            if sketch.id == *path {
+                resolve(sketch, frame);
+            }
+        }
+    }
+    Ok(())
+}
+
 /// Give the one unplaced sketch of `feature` the frame its section record
 /// stores, where the section cap of `feature` lies in that plane.
 fn place(
@@ -117,25 +234,19 @@ fn place(
     let (true, Some(sketch), None) = (confirmed, owned.next(), owned.next()) else {
         return;
     };
-    let SketchPlane::Placed(placement) = &mut sketch.plane else {
-        return;
-    };
-    if placement.resolved.is_some() {
-        return;
-    }
-    placement.resolved = Some(frame);
-    placement.inputs.clear();
-    sketch.origin = Some(SketchOrigin::Stored);
+    resolve(sketch, frame);
 }
 
-/// State the section plane of each trajectory sweep whose section record and
-/// finished body agree.
+/// State the path plane of each trajectory sweep, and its section plane where
+/// the section record and the finished body agree.
 pub(super) fn apply(
+    ctx: &DecodeContext<'_>,
     scan: &ContainerScan,
     length_scale: Option<PositiveReal>,
     ir: &mut CadIr,
     timeline: &[&FeatureRecord],
-) {
+) -> Result<(), CodecError> {
+    apply_paths(ctx, scan, length_scale, ir, timeline)?;
     for record in timeline {
         if !matches!(record.operation, Operation::Sweep(_)) {
             continue;
@@ -172,6 +283,7 @@ pub(super) fn apply(
             frame,
         );
     }
+    Ok(())
 }
 
 #[cfg(test)]

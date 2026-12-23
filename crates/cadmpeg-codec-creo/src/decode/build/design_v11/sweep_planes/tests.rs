@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 //! The section plane of a sweep, from its stored frame and section cap face.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
 use cadmpeg_core::json;
 use cadmpeg_ir::design::construction::FrameValue;
@@ -10,10 +10,12 @@ use cadmpeg_ir::design::ops::sketch::{Sketch, SketchOrigin, SketchPlane};
 use cadmpeg_ir::document::Topology;
 use serde_json::Value;
 
-use super::{place, record_frame, section_cap};
+use super::{path_frame, place, record_frame, resolve, section_cap};
+use crate::datum::{DatumPlane, DatumPlaneRecord};
+use crate::decode::surfaces::prototypes::PrototypeLocalFrame;
 use crate::feature::definitions::{
     DefinitionIdentity, FeatureDefinition, FeatureParameterFrame, FeatureParameterFrameKind,
-    FeatureParameterFrameOwner,
+    FeatureParameterFrameOwner, FeatureSection3d, FeatureSectionOrientation, ReferencePlanes,
 };
 use crate::feature::entity::{
     EntryPayload, FeatureEntityTable, FeatureEntityTableEntry, PlainClass,
@@ -200,4 +202,91 @@ fn the_frame_stays_unread_without_one_sketch_and_a_cap_in_its_plane() {
     let mut two = [sketch(), sketch()];
     run(&body(), &mut two, stored(3.0));
     assert_eq!(two, [sketch(), sketch()]);
+}
+
+/// A path sketch definition whose section names plane 69.
+fn path_definition(frames: &[FeatureParameterFrame]) -> FeatureDefinition {
+    let mut definition = definition(frames);
+    definition.section_3d = Some(FeatureSection3d {
+        sketch_plane_entity_id: Some(69),
+        sketch_plane_flip: None,
+        reference_planes: ReferencePlanes::Named(Vec::new()),
+        reference_plane_datum_geometry_id: None,
+        orientation: FeatureSectionOrientation::default(),
+        dimension_ids: Vec::new(),
+        offset: 0,
+    });
+    definition
+}
+
+fn owned(
+    kind: FeatureParameterFrameKind,
+    owner: FeatureParameterFrameOwner,
+) -> FeatureParameterFrame {
+    FeatureParameterFrame {
+        owner,
+        ..frame(kind)
+    }
+}
+
+/// Plane row 69, at this `x` with its normal along X.
+fn plane_row(x: f64) -> BTreeMap<u32, PrototypeLocalFrame> {
+    BTreeMap::from([(69, ([x, 0.0, 0.0], [1.0, 0.0, 0.0], [0.0, 1.0, 0.0]))])
+}
+
+#[test]
+fn a_framed_frame_places_a_path_that_the_named_plane_confirms() {
+    use FeatureParameterFrameKind::{FramedLocalSystem, LocalSystem, SectionRecord};
+    use FeatureParameterFrameOwner::{Other, SectionLocation};
+    let framed = owned(FramedLocalSystem, SectionLocation);
+    let beside_another_record = path_definition(&[owned(LocalSystem, Other), framed.clone()]);
+    let read = |definition: &FeatureDefinition, rows| path_frame(definition, &[], &rows, None);
+
+    assert_eq!(
+        read(&beside_another_record, plane_row(2.0)),
+        Some(stored(2.0))
+    );
+    let datum = DatumPlaneRecord::new(
+        69,
+        68,
+        DatumPlane::new(crate::axis::Axis::X, 2.0).expect("plane"),
+        2.0,
+        [[Some(0.0); 2]; 2],
+        0,
+    )
+    .expect("datum");
+    assert_eq!(
+        path_frame(
+            &beside_another_record,
+            std::slice::from_ref(&datum),
+            &BTreeMap::new(),
+            None
+        ),
+        Some(stored(2.0))
+    );
+    // No plane of that identifier, or a plane elsewhere.
+    assert_eq!(read(&beside_another_record, BTreeMap::new()), None);
+    assert_eq!(read(&beside_another_record, plane_row(3.0)), None);
+    for frames in [
+        // The framed frame belongs to another record.
+        vec![owned(FramedLocalSystem, Other)],
+        // A second section-location frame of any kind.
+        vec![framed.clone(), owned(LocalSystem, SectionLocation)],
+        vec![framed.clone(), owned(SectionRecord, SectionLocation)],
+        vec![framed.clone(), framed.clone()],
+        vec![owned(LocalSystem, SectionLocation)],
+    ] {
+        assert_eq!(read(&path_definition(&frames), plane_row(2.0)), None);
+    }
+}
+
+#[test]
+fn a_path_plane_that_is_already_resolved_stays() {
+    let mut placed = sketch();
+    resolve(&mut placed, stored(3.0));
+    resolve(&mut placed, stored(2.0));
+    let SketchPlane::Placed(placement) = &placed.plane else {
+        panic!("placed sketch");
+    };
+    assert_eq!(placement.resolved, Some(stored(3.0)));
 }
