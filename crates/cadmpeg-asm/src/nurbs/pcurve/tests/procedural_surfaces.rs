@@ -25,6 +25,8 @@ use crate::nurbs::proc_curve::three_surface_patch_layout;
 use crate::nurbs::proc_curve::EmbeddedSurfaceCurve;
 use crate::nurbs::proc_curve::ProjectionTailPatchLayout;
 use crate::nurbs::proc_surface::DecodedProceduralSurfaceDefinition;
+use crate::nurbs::proc_surface::OffsetSupport;
+use crate::nurbs::proc_surface::TaperReference;
 use crate::nurbs::toks::lex_test_span;
 use crate::nurbs::toks::test_table;
 use crate::test_support::carrier::put_int;
@@ -82,7 +84,7 @@ fn offset_surface_uses_direct_support_fields_then_cache() {
             };
 
             assert!(
-                matches!(support, SurfaceGeometry::Solved(SolvedSurfaceGeometry::Plane(plane_surface))
+                matches!(support, OffsetSupport::Surface(SurfaceGeometry::Solved(SolvedSurfaceGeometry::Plane(plane_surface)))
                 if {
                     let origin = plane_surface.origin();
                     (origin.x - 5.0).abs() < f64::EPSILON
@@ -311,6 +313,9 @@ fn taper_surface_uses_direct_construction_cache_then_variant_tail() {
                 panic!("expected legacy taper surface");
             };
 
+            let TaperReference::Nurbs(reference) = reference else {
+                panic!("expected a solved reference curve");
+            };
             assert!((reference.control_points()[1].x - 40.0).abs() < f64::EPSILON);
             assert!(pcurve.is_none());
             assert!((parameter - 0.25).abs() < f64::EPSILON);
@@ -1230,7 +1235,7 @@ fn intersection_selector_keeps_pcurve_for_cacheless_surface_support_in_both_form
             assert!(matches!(
                 context.surfaces,
                 [
-                    crate::nurbs::proc_curve::SupportSlot::DeclaredOnly,
+                    crate::nurbs::proc_curve::SupportSlot::HelixLine(_),
                     crate::nurbs::proc_curve::SupportSlot::Absent
                 ]
             ));
