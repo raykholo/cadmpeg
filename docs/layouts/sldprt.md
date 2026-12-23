@@ -2984,7 +2984,7 @@ The variable component-path entries follow this prefix. Offsets begin at the lan
 | 4 | 4 | `form` | `u32` | little | spec | +4 \| u32 LE \| value `2` |
 | 8 | 3 | `wrapper_flags` | `bytes[3]` | little | spec | +8 \| bytes[3] \| `00 00 00` or `40 00 00` wrapper flags |
 | 11 | 4 | `identity` | `u32` | little | spec | +11 \| u32 LE \| nonzero reference identity |
-| 15 | 4 | `identity_copy` | `u32` | little | spec | +15 \| u32 LE \| repeated reference identity |
+| 15 | 4 | `second_identity` | `u32` | little | spec | +15 \| u32 LE \| second nonzero reference identity, which can differ from the first |
 | 47 | 16 | `sentinel` | `bytes[16]` | little | spec | +47 \| bytes[16] \| `ff` |
 | 72 | 2 | `instance_token` | `u16` | little | spec | +72 \| u16 LE \| tagged instance token |
 | 74 | 4 | `role` | `u32` | little | spec | +74 \| u32 LE \| role word |
@@ -2999,6 +2999,35 @@ Unstated regions:
 
 - `19..47` (28 B): Zero bytes.
 - `63..72` (9 B): Zero bytes.
+
+## `draft_reference_plane_prefix`
+
+Spec §2 · layout: byte offsets · size: 109 B
+
+The 120-byte declared neutral frame follows this prefix. Offsets begin at the class tag of the plane component.
+
+Parsed by:
+- `crates/cadmpeg-codec-sldprt/src/resolved_features/drafts.rs`
+
+| Offset | Size | Field | Type | Endian | Src | Meaning |
+| -----: | ---: | ----- | ---- | ------ | --- | ------- |
+| 0 | 2 | `token` | `u16` | little | spec | +0 \| u16 LE \| class tag of the plane component |
+| 2 | 2 | `child_token` | `u16` | little | spec | +2 \| u16 LE \| tagged child token |
+| 4 | 4 | `form` | `u32` | little | spec | +4 \| u32 LE \| value `2` · value `2` |
+| 47 | 16 | `sentinel` | `bytes[16]` | little | spec | +47 \| bytes[16] \| `ff` |
+| 71 | 4 | `plane_source` | `u32` | little | spec | +71 \| u32 LE \| nonzero feature identifier of the reference plane |
+| 75 | 4 | `plane_stamp` | `u32` | little | spec | +75 \| u32 LE \| stamp of the reference plane |
+| 81 | 4 | `principal_plane` | `u32` | little | spec | +81 \| u32 LE \| principal-plane selector |
+| 85 | 4 | `role` | `u32` | little | spec | +85 \| u32 LE \| value `1` · value `1` |
+| 93 | 2 | `value_word` | `u16` | little | spec | +93 \| u16 LE \| word with no settled meaning |
+
+Unstated regions:
+
+- `8..47` (39 B): Zero bytes.
+- `63..71` (8 B): Zero bytes.
+- `79..81` (2 B): Zero bytes.
+- `89..93` (4 B): Zero bytes.
+- `95..109` (14 B): Zero bytes.
 
 ## `draft_compact_selection_prefix`
 
@@ -4378,7 +4407,7 @@ Spec §2 · layout: byte offsets · size: 120 B
 | -----: | ---: | ----- | ---- | ------ | --- | ------- |
 | 0 | 8 | `handles` | `bytes[8]` | little | spec | handle pair `c7 cf ff ff c7 cf ff ff` at +0 |
 | 8 | 4 | `zero_at_8` | `u32` | little | spec | u32 zero at +8 |
-| 12 | 4 | `address` | `u32` | little | spec | nonzero u32 address at +12 |
+| 12 | 4 | `address` | `u32` | little | spec | u32 address at +12 |
 | 16 | 8 | `prefix_zero` | `bytes[8]` | little | spec | eight zero bytes at +16 |
 | 24 | 32 | `bounds` | `f64[4]` | little | spec | four f64 bounds `[-1,+1,+1,-1]` at +24 |
 | 56 | 24 | `origin` | `f64[3]` | little | spec | finite plane origin in metres at +56 |
@@ -4962,6 +4991,19 @@ Parsed by:
 | 0 | 8 | `zeros` | `bytes[8]` | little | spec | a zero block of eight bytes in place of the twenty · value `[0, 0, 0, 0, 0, 0, 0, 0]` |
 | 8 | 8 | `unit` | `f64` | little | spec | a unit f64 `1` · value `1.0` |
 | 16 | 1 | `body_flag` | `u8` | little | spec | a body flag byte `0` · value `0` |
+
+## `loft_section_sixteen_tail`
+
+Spec §2 · layout: byte offsets · size: 25 B
+
+Parsed by:
+- `crates/cadmpeg-codec-sldprt/src/resolved_features/lofts.rs`
+
+| Offset | Size | Field | Type | Endian | Src | Meaning |
+| -----: | ---: | ----- | ---- | ------ | --- | ------- |
+| 0 | 16 | `zeros` | `bytes[16]` | little | spec | a zero block of sixteen bytes in place of the twenty · value `[0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]` |
+| 16 | 8 | `unit` | `f64` | little | spec | a unit f64 `1` · value `1.0` |
+| 24 | 1 | `body_flag` | `u8` | little | spec | a body flag byte `0` · value `0` |
 
 ## `loft_section_reference_tail`
 
@@ -6695,6 +6737,34 @@ Parsed by:
 | Offset | Size | Field | Type | Endian | Src | Meaning |
 | -----: | ---: | ----- | ---- | ------ | --- | ------- |
 | 0 | 22 | `zeros` | `bytes[22]` | little | spec | can write 22 zero bytes, the last bytes of the stream |
+
+## `fillet_stream_end_zeros_11000`
+
+Spec §In-context references · layout: byte offsets · size: 15 B
+
+The zero bytes that end a stream in place of a fillet's end block, in a file of swVersion 11000.
+
+Parsed by:
+- `crates/cadmpeg-codec-sldprt/src/carchive/rules/feature/fillet_tail.rs`
+
+| Offset | Size | Field | Type | Endian | Src | Meaning |
+| -----: | ---: | ----- | ---- | ------ | --- | ------- |
+| 0 | 15 | `zeros` | `bytes[15]` | little | spec | it can write 15 zero bytes, the last bytes of the stream |
+
+## `loop_component_edge_tail`
+
+Spec §In-context references · layout: byte offsets · size: 8 B
+
+The bytes that a loop component writes after its reference before an edge of its own, up to the class word of that edge.
+
+Parsed by:
+- `crates/cadmpeg-codec-sldprt/src/carchive/rules/feature.rs`
+
+| Offset | Size | Field | Type | Endian | Src | Meaning |
+| -----: | ---: | ----- | ---- | ------ | --- | ------- |
+| 0 | 4 | `one` | `u32` | little | spec | It can also write u32 `1`, u16 `0` and then an edge of its own |
+| 4 | 2 | `zero` | `u16` | little | spec | It can also write u32 `1`, u16 `0` and then an edge of its own |
+| 6 | 2 | `edge` | `u16` | little | spec | It can also write u32 `1`, u16 `0` and then an edge of its own |
 
 ## `fillet_zero_block_before_6000`
 

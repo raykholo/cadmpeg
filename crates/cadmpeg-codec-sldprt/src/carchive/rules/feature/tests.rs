@@ -1934,6 +1934,7 @@ mod pattern;
 mod radius_object;
 mod reference_point_data;
 mod save_bodies;
+mod scale_end;
 
 fn extrusion_block(lead: [u8; 4]) -> Vec<u8> {
     let mut bytes = lead.to_vec();

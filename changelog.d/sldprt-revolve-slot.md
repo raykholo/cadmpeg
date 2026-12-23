@@ -1,0 +1,1 @@
+Read further into the feature archive of SolidWorks 2018 parts: revolves whose axis tail starts with a round length, reference dimensions that hold their parameter, fillets with a loop selection, and a fillet or a scale that ends the stream. Read lofts with a sixteen-byte section tail and drafts with a principal plane as the neutral element.

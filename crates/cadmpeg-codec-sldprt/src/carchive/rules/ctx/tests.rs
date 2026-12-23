@@ -497,3 +497,70 @@ fn a_loop_whose_context_component_holds_its_entity_keeps_its_byte_and_null_point
     );
     assert_eq!(read_object_at(&bytes, "moCompLoop_c", 10000), Ok(end + 3));
 }
+
+/// The null reference that a loop or an edge can hold.
+const NULL_REFERENCE: [u8; 3] = [0; 3];
+
+/// The body of a `moUnitComponent_c` of a file below `swVersion` 11000.
+fn unit_component() -> Vec<u8> {
+    let mut bytes = vec![2, 0];
+    bytes.extend_from_slice(&[0; 41]);
+    bytes
+}
+
+/// A loop component (its unit component's class tag is `0x8002` once declared) with a null
+/// reference.
+fn loop_component() -> Vec<u8> {
+    let mut bytes = declare("moCompLoop_c");
+    bytes.extend(declare("moUnitComponent_c"));
+    bytes.extend(unit_component());
+    bytes.extend_from_slice(&NULL_REFERENCE);
+    bytes
+}
+
+/// A component of `class` with a null reference, after [`loop_component`].
+fn component_after_a_loop(class: &str) -> Vec<u8> {
+    let mut bytes = declare(class);
+    bytes.extend_from_slice(&0x8002_u16.to_le_bytes());
+    bytes.extend(unit_component());
+    bytes.extend_from_slice(&NULL_REFERENCE);
+    bytes
+}
+
+/// The end of the read of [`loop_component`] with `tail` after it.
+fn read_loop(tail: &[u8]) -> Result<usize, Stop> {
+    let bytes = [loop_component().as_slice(), tail].concat();
+    read_object_at(&bytes, "moCompLoop_c", 10000)
+}
+
+#[test]
+fn a_loop_can_write_u32_one_u16_zero_and_an_edge_of_its_own() {
+    let edge = component_after_a_loop("moCompEdge_c");
+    let tail = [&[1, 0, 0, 0, 0, 0][..], &edge].concat();
+    let end = loop_component().len() + tail.len();
+    assert_eq!(read_loop(&tail), Ok(end));
+    assert_eq!(read_loop(&[&tail[..], &[0xaa; 2]].concat()), Ok(end));
+}
+
+#[test]
+fn a_loop_whose_own_edge_is_cut_short_by_the_stream_end_is_refused() {
+    let edge = component_after_a_loop("moCompEdge_c");
+    let tail = [&[1, 0, 0, 0, 0, 0][..], &edge[..edge.len() - 1]].concat();
+    assert!(read_loop(&tail).is_err());
+}
+
+#[test]
+fn a_loop_ends_at_its_reference_before_other_words_or_another_component() {
+    let edge = component_after_a_loop("moCompEdge_c");
+    let face = component_after_a_loop("moCompFace_c");
+    let end = loop_component().len();
+    for tail in [
+        [&[2, 0, 0, 0, 0, 0][..], &edge].concat(),
+        [&[1, 0, 0, 0, 1, 0][..], &edge].concat(),
+        [&[1, 0, 0, 0, 0, 0][..], &face].concat(),
+    ] {
+        assert_eq!(read_loop(&tail), Ok(end));
+    }
+    let null_edge = [&[1, 0, 0, 0, 0, 0, 0, 0][..], &edge].concat();
+    assert_eq!(read_loop(&null_edge), Ok(end + 8));
+}

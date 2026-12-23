@@ -18,6 +18,8 @@ use super::super::names::native;
 use super::super::read::selections::Stored;
 use super::super::sketch::pick;
 use super::Reader;
+use crate::classification::{classify, FeatureClass};
+use crate::records;
 
 impl Reader<'_> {
     /// The picks of `edges`: each by the names of the two faces beside it and
@@ -110,6 +112,33 @@ impl Reader<'_> {
             picks: Members::new(vec![pick(target)]).map_or(Picks::Unread, Picks::Named),
             native: None,
         }
+    }
+
+    /// The record of the one reference plane of the history with the source `source`.
+    pub(super) fn reference_plane_record(&self, source: u32) -> Option<&records::Feature> {
+        let mut matching = self
+            .context
+            .read
+            .histories
+            .iter()
+            .filter(|history| history.id == self.record.parent)
+            .flat_map(|history| &history.features)
+            .filter(|record| {
+                record.source_value() == Some(source)
+                    && classify(record) == Some(FeatureClass::ReferencePlane)
+            });
+        let plane = matching.next()?;
+        matching.next().is_none().then_some(plane)
+    }
+
+    /// The one reference plane of the history with the source `source`, where it precedes the
+    /// feature.
+    pub(super) fn reference_plane(&self, source: u32) -> Option<OrderedSelection> {
+        let record = self.reference_plane_record(source)?;
+        let datum = self.context.features.get(&record.id)?;
+        self.context
+            .precedes(datum, &self.feature.id)
+            .then(|| Self::picked(PickTarget::FeatureResult(datum.clone())))
     }
 
     /// The sketch of the history record `record`, where it precedes the

@@ -184,6 +184,18 @@ fn zero_bytes_in_place_of_an_end_block_need_the_version_and_the_stream_end() {
 }
 
 #[test]
+fn a_fillet_of_11000_can_end_the_stream_with_15_zero_bytes() {
+    let ends = |bytes: &[u8], version| with_reader(bytes, version, |reader| stream_end_at(reader));
+    assert!(ends(&[0; 15], Some(11000)));
+    for version in [Some(10000), Some(12000), Some(16000), None] {
+        assert!(!ends(&[0; 15], version), "{version:?}");
+    }
+    for bytes in [vec![0; 14], vec![0; 16], vec![0; 22], end(&[], 14, &[1])] {
+        assert!(!ends(&bytes, Some(11000)), "{bytes:?}");
+    }
+}
+
+#[test]
 fn a_short_fillet_end_is_noted_when_the_entries_or_the_short_block_reach_it() {
     let noted = |version, entries, short_end| {
         with_reader(&[], Some(version), |reader| {

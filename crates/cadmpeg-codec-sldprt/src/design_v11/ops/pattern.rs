@@ -578,20 +578,7 @@ impl Reader<'_> {
 
     fn walked_mirror_plane(&self) -> Option<&records::Feature> {
         let (_, list) = self.context.read.seeds(self.record)?;
-        let source = list.mirror_plane?;
-        let mut matching = self
-            .context
-            .read
-            .histories
-            .iter()
-            .filter(|history| history.id == self.record.parent)
-            .flat_map(|history| &history.features)
-            .filter(|record| {
-                record.source_value() == Some(source)
-                    && classify(record) == Some(FeatureClass::ReferencePlane)
-            });
-        let plane = matching.next()?;
-        matching.next().is_none().then_some(plane)
+        self.reference_plane_record(list.mirror_plane?)
     }
 
     fn mirror(&mut self, operands: &PatternOperands<'_>) -> PatternLayout {

@@ -5,7 +5,7 @@ use super::{fillet_end_at, objat, ver_or, EF};
 use crate::carchive::reader::{bad, FilletEnd, Reader, Res};
 use crate::layout::{
     fillet_end_block_before_10000 as short_end, fillet_entry_tail_before_10000 as short_tail,
-    fillet_stream_end_zeros as stream_end,
+    fillet_stream_end_zeros as stream_end, fillet_stream_end_zeros_11000 as stream_end_11000,
 };
 
 /// The oldest `swVersion` whose fillets write the short entry tail.
@@ -19,6 +19,8 @@ const UNSTATED_VERSION: u32 = 10000;
 /// The oldest `swVersion` whose fillet can end its stream with zero bytes in place of its end
 /// block.
 const STREAM_END_SINCE: u32 = 16000;
+/// The `swVersion` whose fillet can end its stream with the shorter run of zero bytes.
+const SHORT_STREAM_END: u32 = 11000;
 /// The zero bytes after the edge of a radius entry in a file of the long form.
 const LONG_TAIL: usize = 62;
 /// The largest flag of a radius entry in a file of the short form.
@@ -105,12 +107,15 @@ pub(super) fn short_end_len(r: &Reader<'_>) -> Option<usize> {
     r.zeros(after, rest).then_some(short_end::LEN + rest)
 }
 
-/// Whether the 22 zero bytes that end the stream in place of a fillet's end block stand at the
-/// reader, in a file of `swVersion` 16000 or later.
+/// Whether the zero bytes that end the stream in place of a fillet's end block stand at the
+/// reader: 22 in a file of `swVersion` 16000 or later, 15 in a file of `swVersion` 11000.
 pub(super) fn stream_end_at(r: &Reader<'_>) -> bool {
-    ver_or(r, 0) >= STREAM_END_SINCE
-        && r.len().checked_sub(r.p) == Some(stream_end::LEN)
-        && r.zeros(r.p, stream_end::LEN)
+    let len = match ver_or(r, 0) {
+        SHORT_STREAM_END => stream_end_11000::LEN,
+        version if version >= STREAM_END_SINCE => stream_end::LEN,
+        _ => return false,
+    };
+    r.len().checked_sub(r.p) == Some(len) && r.zeros(r.p, len)
 }
 
 #[cfg(test)]

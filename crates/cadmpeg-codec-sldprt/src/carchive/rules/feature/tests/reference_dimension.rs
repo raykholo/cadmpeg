@@ -238,3 +238,109 @@ fn a_reference_dimension_without_a_second_direction_keeps_its_eleven_bytes() {
     assert!(result.is_ok(), "{result:?}");
     assert_eq!(at, end);
 }
+
+/// The version of the files the dimensions with a parameter are read in.
+const PARAMETER_VERSION: u32 = 16000;
+
+/// A declared `class` dimension that holds its parameter: u32 `1`, a declared
+/// `moLengthParameter_c`, and the frame and direction of [`framed_dimension`].
+fn parameter_dimension(class: &str) -> Vec<u8> {
+    let mut bytes = declaration(class);
+    bytes.extend(1_u32.to_le_bytes());
+    bytes.extend(declaration("moLengthParameter_c"));
+    bytes.extend(0x8001_u16.to_le_bytes());
+    bytes.extend(crate::test_support::carchive::name_body());
+    bytes.extend([0; 8]);
+    bytes.extend([0xff; 4]);
+    bytes.extend([0; 4]);
+    crate::test_support::carchive::put_empty_cstring(&mut bytes);
+    bytes.extend([0; 2]);
+    bytes.extend(0.375_f64.to_le_bytes());
+    bytes.push(0);
+    bytes.extend([0; 2]);
+    bytes.extend(23_u32.to_le_bytes());
+    bytes.extend_from_slice(&framed_dimension(PARAMETER_VERSION, 1)[12..]);
+    bytes
+}
+
+/// A reference plane operand: u16 `0`, kind `7` and a declared `moCompRefPlane_c` that ends after
+/// its identifier, its stamp and one u32.
+fn plane_operand(source: u32) -> Vec<u8> {
+    let mut bytes = vec![0, 0, 7, 0];
+    bytes.extend(declaration("moCompRefPlane_c"));
+    bytes.extend(declaration("moUnitComponent_c"));
+    bytes.extend([2, 0, 0, 0]);
+    bytes.extend([0; 39]);
+    bytes.extend([0xff; 16]);
+    bytes.extend([0; 20]);
+    for word in [source, 0x5b00_0002, 0] {
+        bytes.extend(word.to_le_bytes());
+    }
+    bytes
+}
+
+/// A declared `moRefDimHandle_c` with a `class` dimension that holds its parameter, the head flag
+/// `flag`, `operands` plane operands and the placement.
+fn operand_handle(class: &str, flag: u32, operands: u32) -> Vec<u8> {
+    let mut bytes = declaration("moRefDimHandle_c");
+    bytes.extend(handle_prefix(None));
+    bytes.extend(parameter_dimension(class));
+    bytes.extend(9_u16.to_le_bytes());
+    bytes.extend(flag.to_le_bytes());
+    bytes.extend([0; 6]);
+    for source in 0..operands {
+        bytes.extend(plane_operand(source + 3));
+    }
+    bytes.extend([0; 18]);
+    for gap in [0, 0, 0, 0, 262, 40] {
+        bytes.extend(vec![0; gap]);
+        crate::test_support::carchive::put_empty_cstring(&mut bytes);
+    }
+    bytes
+}
+
+fn read_operand_handle(bytes: &[u8]) -> (Result<crate::carchive::reader::V, Stop>, usize) {
+    read_object(bytes, Some(PARAMETER_VERSION), |reader| {
+        reader.ptr(None).map(crate::carchive::reader::V::from)
+    })
+}
+
+#[test]
+fn a_handle_whose_dimension_holds_its_parameter_reads_its_operands_and_placement() {
+    for (class, operands) in [("moRefDim2E_c", 2), ("moRefDim1E_c", 1)] {
+        let bytes = operand_handle(class, 1, operands);
+        let (result, end) = read_operand_handle(&bytes);
+        assert!(result.is_ok(), "{class}: {result:?}");
+        assert_eq!(end, bytes.len(), "{class}");
+    }
+}
+
+#[test]
+fn a_handle_that_lacks_an_operand_or_its_head_flag_is_refused() {
+    for bytes in [
+        operand_handle("moRefDim2E_c", 1, 1),
+        operand_handle("moRefDim2E_c", 2, 2),
+    ] {
+        let (result, _) = read_operand_handle(&bytes);
+        assert!(matches!(result, Err(Stop::Bad(_))), "{result:?}");
+    }
+}
+
+#[test]
+fn a_truncated_handle_with_operands_is_refused() {
+    let bytes = operand_handle("moRefDim2E_c", 1, 2);
+    let (result, _) = read_operand_handle(&bytes[..bytes.len() - 330]);
+    assert!(result.is_err(), "{result:?}");
+}
+
+#[test]
+fn the_general_dimension_rule_refuses_a_dimension_that_holds_its_parameter() {
+    let class = declaration("moRefDim2E_c").len();
+    let bytes = parameter_dimension("moRefDim2E_c");
+    let (result, _) = read_object(
+        &bytes[class..],
+        Some(PARAMETER_VERSION),
+        crate::carchive::rules::refdim::refdim,
+    );
+    assert!(matches!(result, Err(Stop::Bad(_))), "{result:?}");
+}

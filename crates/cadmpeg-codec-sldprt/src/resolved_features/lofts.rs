@@ -10,7 +10,8 @@ use crate::classification::{native_object_class, NativeClassKind};
 use crate::layout::{
     component_profile_source_placements as placement,
     loft_section_reference_tail as reference_tail, loft_section_short_tail as short_tail,
-    loft_section_tail as tail, sweep_component_suffix as suffix,
+    loft_section_sixteen_tail as sixteen_tail, loft_section_tail as tail,
+    sweep_component_suffix as suffix,
 };
 use crate::records::{Feature, FeatureHistory, FeatureInputLane, ObjectId};
 use cadmpeg_core::decode::View;
@@ -42,6 +43,8 @@ enum SectionTail {
     Long,
     /// Eight zero bytes, a unit f64, and a body flag of `0`.
     Short,
+    /// Sixteen zero bytes, a unit f64, and a body flag of `0`.
+    Sixteen,
     /// Twelve zero bytes, a four-byte `ff` sentinel, eight zero bytes, a unit
     /// f64, and a body flag of `0`.
     Reference,
@@ -101,6 +104,13 @@ fn section_tail_end(payload: &[u8], start: usize) -> Option<(usize, SectionTail)
             && frame[short_tail::BODY_FLAG] == short_tail::BODY_FLAG_VALUE)
             .then_some((start + short_tail::LEN, SectionTail::Short))
     };
+    let sixteen = || {
+        let frame = payload.get(start..start.checked_add(sixteen_tail::LEN)?)?;
+        (frame[sixteen_tail::ZEROS..sixteen_tail::UNIT] == sixteen_tail::ZEROS_VALUE
+            && View::f64_le_at(frame, sixteen_tail::UNIT)? == sixteen_tail::UNIT_VALUE
+            && frame[sixteen_tail::BODY_FLAG] == sixteen_tail::BODY_FLAG_VALUE)
+            .then_some((start + sixteen_tail::LEN, SectionTail::Sixteen))
+    };
     let reference = || {
         let frame = payload.get(start..start.checked_add(reference_tail::LEN)?)?;
         (frame[reference_tail::LEADING_ZEROS..reference_tail::REFERENCE_SENTINEL]
@@ -113,7 +123,7 @@ fn section_tail_end(payload: &[u8], start: usize) -> Option<(usize, SectionTail)
             && frame[reference_tail::BODY_FLAG] == reference_tail::BODY_FLAG_VALUE)
             .then_some((start + reference_tail::LEN, SectionTail::Reference))
     };
-    long().or_else(short).or_else(reference)
+    long().or_else(short).or_else(sixteen).or_else(reference)
 }
 
 /// The child of one guide curve.

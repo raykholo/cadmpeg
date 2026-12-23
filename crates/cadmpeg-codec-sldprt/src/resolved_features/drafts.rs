@@ -7,7 +7,7 @@ use super::selections::{
     compact_mixed_component_path, component_vector_path_at, is_component_vector_selector,
     COMPACT_EDGE_VECTOR_MARKER,
 };
-use crate::classification::{classify, FeatureClass};
+use crate::classification::{classify, FeatureClass, PrincipalPlane};
 use crate::records::{FeatureInputComponentPathEntry, FeatureInputLane};
 use cadmpeg_core::decode::View;
 use cadmpeg_core::CodecError;
@@ -21,6 +21,7 @@ use crate::layout::draft_aligned_direction_frame as aligned_dir;
 use crate::layout::draft_compact_selection_prefix as compact_sel;
 use crate::layout::draft_extended_direction_frame as extended_dir;
 use crate::layout::draft_plane_reference_prefix as draft_plane;
+use crate::layout::draft_reference_plane_prefix as datum_plane;
 
 const EPS_DRAFTS_SAME_DRAFT_OPERANDS_E12: f64 = 1.0e-12;
 
@@ -28,6 +29,10 @@ const DIRECTION_FRAME_PREFIX_LEN: usize = 24;
 const HANDLE_WORD: usize = 4;
 // resource-cap: MAX_PATH_CELLS = 1
 const MAX_PATH_CELLS: usize = 65;
+/// How far before the second copy of a draft's face list the count of the list stands.
+const REPEATED_LIST_COUNT: usize = 8;
+/// How far before that copy the u32 `1` stands.
+const REPEATED_LIST_MARK: usize = 4;
 
 #[derive(Clone, Debug)]
 pub(crate) struct DraftOperands {
@@ -45,6 +50,8 @@ pub(crate) struct DraftOperands {
 #[derive(Clone, Debug)]
 pub(crate) enum DraftAnchor {
     NeutralPlane(Vec<FeatureInputComponentPathEntry>),
+    /// The reference plane with this feature identifier.
+    NeutralDatum(u32),
     PartingTool(Vec<Vec<FeatureInputComponentPathEntry>>),
 }
 
@@ -76,6 +83,9 @@ fn draft_operands(
 ) -> Result<Option<DraftOperands>, CodecError> {
     if classify(feature) != Some(FeatureClass::Draft) || object_start >= object_end {
         return Ok(None);
+    }
+    if let Some(operands) = datum_neutral_operands(&lane.native_payload, object_start, object_end) {
+        return Ok(Some(operands));
     }
     match declared_draft_operands(lane, object_start, object_end) {
         DeclaredDraftOperands::Absent => {}
@@ -299,6 +309,169 @@ fn addressed_neutral_operands(
     })
 }
 
+/// The operands of a draft whose neutral element is a reference plane: one plane reference that
+/// names a feature, its neutral frame, and the drafted-face wrappers after the frame.
+fn datum_neutral_operands(payload: &[u8], start: usize, end: usize) -> Option<DraftOperands> {
+    let end = end.min(payload.len());
+    let mut references = (start..end)
+        .filter_map(|at| datum_plane_reference_at(payload, at, end).map(|plane| (at, plane)));
+    let (at, plane) = references.next()?;
+    if references.next().is_some() {
+        return None;
+    }
+    let frame = at.checked_add(datum_plane::LEN)?;
+    let faces_start = frame.checked_add(crate::layout::draft_declared_neutral_frame::LEN)?;
+    let pull_direction = unique_declared_draft_direction(payload, frame, faces_start)?;
+    if !plane.has_normal(&pull_direction) {
+        return None;
+    }
+    let mut records = Vec::new();
+    let mut every_role_is_drafted = true;
+    for offset in faces_start..end {
+        if draft_plane_reference_marker(payload, offset, end).is_none() {
+            continue;
+        }
+        // A wrapper whose class or path does not read makes the list incomplete.
+        if !face_class_at(payload, offset) {
+            return None;
+        }
+        every_role_is_drafted &= payload.get(offset + draft_plane::PATH_KIND + 1) == Some(&3);
+        let (_, path, _) = draft_plane_reference_at(payload, offset, end)?;
+        records.push((offset, path));
+    }
+    if !every_role_is_drafted && !twice_counted_list(payload, &records) {
+        return None;
+    }
+    let faces = selected_faces(payload, records);
+    (!faces.is_empty()).then_some(DraftOperands {
+        anchor: Some(DraftAnchor::NeutralDatum(plane.source)),
+        faces,
+        pull_direction,
+        roles_assumed: true,
+    })
+}
+
+/// The reference plane that a draft names as its neutral element.
+#[derive(Clone, Copy)]
+struct DatumPlane {
+    /// The feature identifier of the plane.
+    source: u32,
+    principal: PrincipalPlane,
+}
+
+impl DatumPlane {
+    /// Whether `direction` is the normal of the principal plane, of either sign.
+    fn has_normal(self, direction: &UnitVector3) -> bool {
+        let direction = direction.as_raw();
+        let along = match self.principal {
+            PrincipalPlane::Right => direction.x,
+            PrincipalPlane::Top => direction.y,
+            PrincipalPlane::Front => direction.z,
+        };
+        (along.abs() - 1.0).abs() <= EPS_DRAFTS_SAME_DRAFT_OPERANDS_E12
+    }
+}
+
+/// The reference plane whose reference starts at `at`.
+fn datum_plane_reference_at(payload: &[u8], at: usize, end: usize) -> Option<DatumPlane> {
+    let limit = at
+        .checked_add(datum_plane::LEN)
+        .filter(|limit| *limit <= end)?;
+    let header = payload.get(at..limit)?;
+    let word = |field| View::u32_le_at(header, field);
+    let zeros = |range: std::ops::Range<usize>| header[range].iter().all(|byte| *byte == 0);
+    let source = word(datum_plane::PLANE_SOURCE)?;
+    let principal = match word(datum_plane::PRINCIPAL_PLANE)? {
+        1 => PrincipalPlane::Right,
+        2 => PrincipalPlane::Top,
+        3 => PrincipalPlane::Front,
+        _ => return None,
+    };
+    (View::u16_le_at(header, datum_plane::TOKEN).is_some_and(is_class_token)
+        && View::u16_le_at(header, datum_plane::CHILD_TOKEN).is_some_and(is_class_token)
+        && word(datum_plane::FORM)? == datum_plane::FORM_VALUE
+        && zeros(datum_plane::FORM + 4..datum_plane::SENTINEL)
+        && header[datum_plane::SENTINEL..datum_plane::SENTINEL + 16] == [0xff; 16]
+        && zeros(datum_plane::SENTINEL + 16..datum_plane::PLANE_SOURCE)
+        && source != 0
+        && zeros(datum_plane::PLANE_STAMP + 4..datum_plane::PRINCIPAL_PLANE)
+        && word(datum_plane::ROLE)? == datum_plane::ROLE_VALUE
+        && zeros(datum_plane::ROLE + 4..datum_plane::VALUE_WORD)
+        && zeros(datum_plane::VALUE_WORD + 2..datum_plane::LEN))
+    .then_some(DatumPlane { source, principal })
+}
+
+const FACE_CLASS: &[u8] = b"moCompFace_c";
+/// The bytes of a class declaration before the class name.
+const DECLARATION_HEAD: usize = 6;
+
+/// Whether `records` are two copies of one face list, each after its count: a u16 before the class
+/// word of the first copy, and a u32 and u32 `1` before the second.
+fn twice_counted_list(
+    payload: &[u8],
+    records: &[(usize, Vec<FeatureInputComponentPathEntry>)],
+) -> bool {
+    let Some((first, _)) = records.first() else {
+        return false;
+    };
+    let class = if View::u16_le_at(payload, *first).is_some_and(is_class_token) {
+        Some(*first)
+    } else {
+        first.checked_sub(DECLARATION_HEAD + FACE_CLASS.len() - 2)
+    };
+    let count = class
+        .and_then(|class| View::u16_le_at(payload, class.checked_sub(2)?))
+        .map(usize::from);
+    count.is_some() && count == repeated_list_len(payload, records)
+}
+
+/// Whether a component face opens at `offset`: a class tag, or the end of the declaration of
+/// `moCompFace_c`, in place of the tag.
+fn face_class_at(payload: &[u8], offset: usize) -> bool {
+    let body = offset + 2;
+    View::u16_le_at(payload, offset).is_some_and(is_class_token)
+        || body
+            .checked_sub(FACE_CLASS.len())
+            .and_then(|start| payload.get(start..body))
+            == Some(FACE_CLASS)
+}
+
+/// The length of the face list that `records` holds twice: u32 `1` and the count of the list stand
+/// before the second copy.
+fn repeated_list_len(
+    payload: &[u8],
+    records: &[(usize, Vec<FeatureInputComponentPathEntry>)],
+) -> Option<usize> {
+    let len = records.len() / 2;
+    let (second, _) = records
+        .get(len)
+        .filter(|_| len > 0 && records.len() == 2 * len)?;
+    let word = |back: usize| View::u32_le_at(payload, second.checked_sub(back)?);
+    let count = usize::try_from(word(REPEATED_LIST_COUNT)?).ok()?;
+    (word(REPEATED_LIST_MARK) == Some(1) && count == len).then_some(len)
+}
+
+/// The distinct drafted faces of `records`. A draft can write its face list twice, and the first
+/// copy is the selection.
+fn selected_faces(
+    payload: &[u8],
+    mut records: Vec<(usize, Vec<FeatureInputComponentPathEntry>)>,
+) -> Vec<Vec<FeatureInputComponentPathEntry>> {
+    if let Some(count) = repeated_list_len(payload, &records) {
+        records.truncate(count);
+    }
+    let mut faces = Vec::<Vec<FeatureInputComponentPathEntry>>::new();
+    for (_, path) in records {
+        if !faces
+            .iter()
+            .any(|existing| same_component_path_semantics(existing, &path))
+        {
+            faces.push(path);
+        }
+    }
+    faces
+}
+
 enum DeclaredDraftOperands {
     Absent,
     Unresolved,
@@ -340,15 +513,10 @@ fn declared_draft_operands(
             neutral_end,
             records.as_slice().first().map_or(end, |record| record.0),
         )?;
-        let mut faces = Vec::<Vec<FeatureInputComponentPathEntry>>::new();
-        for path in records.map(|(_, path, _)| path) {
-            if !faces
-                .iter()
-                .any(|existing| same_component_path_semantics(existing, &path))
-            {
-                faces.push(path);
-            }
-        }
+        let faces = selected_faces(
+            &lane.native_payload,
+            records.map(|(at, path, _)| (at, path)).collect(),
+        );
         (!faces.is_empty()).then_some(DraftOperands {
             anchor: Some(DraftAnchor::NeutralPlane(neutral_plane)),
             roles_assumed: false,
@@ -529,6 +697,7 @@ fn same_draft_anchor(left: &DraftAnchor, right: &DraftAnchor) -> bool {
                     .zip(right)
                     .all(|(left, right)| same_component_path_semantics(left, right))
         }
+        (DraftAnchor::NeutralDatum(left), DraftAnchor::NeutralDatum(right)) => left == right,
         _ => false,
     }
 }
@@ -569,9 +738,8 @@ fn draft_plane_reference_marker(payload: &[u8], offset: usize, object_end: usize
                 &header[draft_plane::WRAPPER_FLAGS..draft_plane::IDENTITY],
                 [0 | 0x40, 0, 0]
             )
-            || header[draft_plane::IDENTITY..draft_plane::IDENTITY_COPY] == [0; 4]
-            || header[draft_plane::IDENTITY..draft_plane::IDENTITY_COPY]
-                != header[draft_plane::IDENTITY_COPY..draft_plane::IDENTITY_COPY + 4]
+            || header[draft_plane::IDENTITY..draft_plane::SECOND_IDENTITY] == [0; 4]
+            || header[draft_plane::SECOND_IDENTITY..draft_plane::SECOND_IDENTITY + 4] == [0; 4]
             || header[19..47] != [0; 28]
             || header[draft_plane::SENTINEL..draft_plane::SENTINEL + 16] != [0xff; 16]
             || header[63..72] != [0; 9]
@@ -628,7 +796,6 @@ fn unique_declared_draft_direction(
         }
         let frame = payload.get(offset..offset.checked_add(neutral::LEN)?)?;
         if frame[neutral::ZERO_AT_8..neutral::ADDRESS] != [0; 4]
-            || View::u32_le_at(frame, neutral::ADDRESS)? == 0
             || frame[neutral::PREFIX_ZERO..neutral::BOUNDS] != [0; 8]
         {
             return None;
@@ -760,6 +927,7 @@ fn draft_operand_candidates(
 
 #[cfg(test)]
 mod tests {
+    mod datum_neutral;
     mod declared_neutral;
 
     use super::super::selections::COMPACT_EDGE_VECTOR_MARKER;
@@ -981,9 +1149,17 @@ mod tests {
     fn addressed_neutral_wrapper_checks_its_header() {
         let bytes = plane_reference(0x8096, [0x40, 0], 101, 3);
         assert!(super::draft_plane_reference_marker(&bytes, 0, bytes.len()).is_some());
-        let mut malformed = bytes.clone();
-        malformed[15..19].copy_from_slice(&102u32.to_le_bytes());
-        assert!(super::draft_plane_reference_marker(&malformed, 0, malformed.len()).is_none());
+        let mut other_identity = bytes.clone();
+        other_identity[15..19].copy_from_slice(&102u32.to_le_bytes());
+        assert_eq!(
+            super::draft_plane_reference_marker(&other_identity, 0, other_identity.len()),
+            super::draft_plane_reference_marker(&bytes, 0, bytes.len())
+        );
+        for at in [11, 15] {
+            let mut malformed = bytes.clone();
+            malformed[at..at + 4].fill(0);
+            assert!(super::draft_plane_reference_marker(&malformed, 0, malformed.len()).is_none());
+        }
         assert!(super::draft_plane_reference_marker(&bytes, 0, 111).is_none());
     }
 
@@ -1112,8 +1288,7 @@ mod tests {
         assert!(with_faces(unparsed).is_none());
 
         let mut malformed = lane.clone();
-        malformed.native_payload[object_start + 15..object_start + 19]
-            .copy_from_slice(&103u32.to_le_bytes());
+        malformed.native_payload[object_start + 15..object_start + 19].fill(0);
         assert!(
             draft_operands(&feature, &malformed, object_start, class_offset)
                 .expect("malformed draft parse")

@@ -272,6 +272,9 @@ pub(super) fn draft(mut reader: Reader<'_>) -> FeatureOperation {
             let plane = reader.faces(&context.read.paths(std::slice::from_ref(path)));
             neutral = plane.map(picks::coincident);
         }
+        Some(DraftAnchor::NeutralDatum(source)) => {
+            neutral = reader.reference_plane(*source).map(picks::coincident);
+        }
         Some(DraftAnchor::PartingTool(paths)) => {
             parting = reader.faces(&context.read.paths(paths));
         }

@@ -33,7 +33,7 @@ fn signed_axes_use_the_declared_field_despite_auxiliary_vectors() {
 }
 
 #[test]
-fn malformed_truncated_and_repeated_frames_withhold_the_direction() {
+fn malformed_truncated_and_repeated_frames_withhold_the_direction_and_a_zero_address_does_not() {
     let valid = frame([0.0, 0.0, -1.0]);
     for (at, value) in [(24, 0.0f64), (56, f64::NAN), (80, 2.0), (104, 1.0)] {
         let mut b = valid.clone();
@@ -47,7 +47,7 @@ fn malformed_truncated_and_repeated_frames_withhold_the_direction() {
     }
     let mut no_address = valid.clone();
     no_address[12..16].fill(0);
-    assert!(unique_declared_draft_direction(&no_address, 0, no_address.len()).is_none());
+    assert!(unique_declared_draft_direction(&no_address, 0, no_address.len()).is_some());
     assert!(unique_declared_draft_direction(&valid, 0, 119).is_none());
     assert!(unique_declared_draft_direction(&valid, 1, valid.len()).is_none());
     for malformed in [false, true] {

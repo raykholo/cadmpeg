@@ -1223,13 +1223,66 @@ fn revolve_axis_tail(reader: &mut Reader<'_>) -> Res<()> {
     if isclass(reader, reader.p, &["moRevEndSpec_c"])? {
         return Ok(());
     }
-    if ver_or(reader, 99999) >= 16000 {
-        reader.expect_zeros(4, "revolve u32 0")?;
+    if ver_or(reader, 99999) >= REVOLVE_AXIS_WORD_VERSION {
+        reader.expect_zeros(REVOLVE_AXIS_WORD, "revolve u32 0")?;
     }
     for _ in 0..7 {
         reader.f64()?;
     }
     reader.expect_bytes(&[0], "revolve u8 0")
+}
+
+/// Reads the tail of a revolve's axis reference and the end specification after it. The reference
+/// can have read its tail, and the end specification can stand in place of the reference.
+fn revolve_axis_end(reader: &mut Reader<'_>, axis: &Ptr) -> Res<()> {
+    if axis.obj_class() == Some("moRevEndSpec_c") || isclass(reader, reader.p, DISPLAY)? {
+        return Ok(());
+    }
+    let handle_word = reader.p + REVOLVE_AXIS_HANDLE_WORD;
+    if ver_or(reader, 99999) < REVOLVE_AXIS_WORD_VERSION
+        && reader.zeros(reader.p, REVOLVE_AXIS_HANDLE_WORD)
+        && revolve_axis_values_at(reader, handle_word)
+    {
+        // A reference axis leaves the last four zero bytes of its handle block.
+        reader.p = handle_word;
+        revolve_axis_tail(reader)?;
+    } else if !isclass(reader, reader.p, &["moRevEndSpec_c"])?
+        && !super::endspec::revolve_axis_tail(reader)?
+    {
+        revolve_axis_tail(reader)?;
+    }
+    let at = reader.p;
+    let end = reader.ptr(Some(&["moRevEndSpec_c"]))?;
+    if end
+        .ref_class()
+        .is_some_and(|class| class != "moRevEndSpec_c")
+    {
+        return Err(bad(format!(
+            "revolve end specification: a reference to another class at +{at}"
+        )));
+    }
+    Ok(())
+}
+
+/// The first `swVersion` whose revolve writes u32 `0` before the values of its axis tail.
+const REVOLVE_AXIS_WORD_VERSION: u32 = 16000;
+/// The bytes of that u32.
+const REVOLVE_AXIS_WORD: usize = 4;
+/// The zero bytes a reference axis leaves of its handle block.
+const REVOLVE_AXIS_HANDLE_WORD: usize = 4;
+
+/// Whether the axis tail of a revolve starts at `at`: the u32 `0` that its version writes, the
+/// seven f64 of an axis, a zero byte and the revolve's end specification.
+pub(crate) fn revolve_axis_values_at(reader: &Reader<'_>, at: usize) -> bool {
+    let word = if ver_or(reader, 99999) >= REVOLVE_AXIS_WORD_VERSION {
+        REVOLVE_AXIS_WORD
+    } else {
+        0
+    };
+    let values = at + word;
+    (word == 0 || reader.zeros(at, word))
+        && axis::line_values_at(reader, values)
+        && isclass(reader, values + axis::LINE_VALUES_LEN, &["moRevEndSpec_c"]).unwrap_or(false)
 }
 
 /// How far an up-to-surface face's handle block can stand after the face.
@@ -1300,6 +1353,7 @@ use extrusion_block::{
 
 use crate::layout::profile_block_after_instance_prefix as profile_instance;
 
+use crate::layout::loop_component_edge_tail as loop_edge;
 use crate::layout::revolution_turn_block as turn;
 use crate::layout::scale_tail as scale_layout;
 use crate::layout::sheet_metal_flag_words as sheet_flags;
@@ -3038,17 +3092,24 @@ pub(crate) fn compedge(r: &mut Reader<'_>) -> Res<V> {
     if r.zeros(r.p, 62) && (w == 0xffff || w & 0x8000 != 0) {
         r.skip(62);
     }
-    if me.as_deref() == Some("moCompLoop_c")
-        && r.eq(r.p, &LOOP_TAIL)
-        && objat(r, r.p + LOOP_TAIL.len())
-    {
-        r.skip(LOOP_TAIL.len());
+    if me.as_deref() == Some("moCompLoop_c") {
+        if r.eq(r.p, &LOOP_TAIL) && objat(r, r.p + LOOP_TAIL.len()) {
+            r.skip(LOOP_TAIL.len());
+        } else if r.eq(r.p, &LOOP_TAIL[..loop_edge::EDGE])
+            && isclass(r, r.p + loop_edge::EDGE, LOOP_EDGE)?
+        {
+            r.skip(loop_edge::EDGE);
+            r.ptr(Some(LOOP_EDGE))?;
+        }
     }
     Ok(V::from(e))
 }
 
 /// The u32 `1` and u32 `0` a loop component can write after its reference.
 const LOOP_TAIL: [u8; 8] = [1, 0, 0, 0, 0, 0, 0, 0];
+
+/// The class of the edge that a loop component can write after its reference.
+const LOOP_EDGE: &[&str] = &["moCompEdge_c"];
 
 /// The most edges of a multiple-edge component.
 const MULTI_EDGE_EDGES: u32 = 4096;
@@ -3456,6 +3517,9 @@ const PLACEMENT_VALUE_BLOCK: usize = 16;
 /// `moLengthParameter_c`, `moAngleParameter_c`, `moScalerParameter_c`
 /// (`integer` false) and, through `intparameter`, `moIntegerParameter_c`.
 pub(crate) fn parameter(r: &mut Reader<'_>, integer: bool) -> Res<V> {
+    if dimension::in_reference_dimension(r) {
+        return dimension::reference_parameter(r);
+    }
     let entry = r.trace.last().cloned();
     let pc = entry
         .as_ref()
@@ -3734,13 +3798,16 @@ fn scale_tail(r: &mut Reader<'_>, name: Option<&str>) -> Res<Vec<V>> {
 
 /// The bytes of a `moScale_c` after its flag word and u16 `0`: a u16 body
 /// count, then for each body its pointer, its identifier list and i32 `-1`,
-/// with zero bytes between bodies. A scale with no body writes the
-/// identifier list alone. The last list ends the stream, or i32 `-1` and
+/// with zero bytes between bodies. A scale with no body ends the stream
+/// after its count or writes the identifier list alone. The last list ends the stream, or i32 `-1` and
 /// zero bytes follow it.
 fn scaled_bodies(r: &mut Reader<'_>) -> Res<()> {
     let bodies = r.u16()?;
     if u32::from(bodies) > BODY_SELECTOR_IDS {
         return Err(bad(format!("scale body count {bodies}")));
+    }
+    if bodies == 0 && r.p == r.len() {
+        return Ok(());
     }
     let lists = bodies.max(1);
     for list in 1..=lists {
@@ -4370,15 +4437,7 @@ pub(crate) fn extrusion(reader: &mut Reader<'_>, class: &str) -> Res<V> {
         reader.u32()?;
         reader.u32()?;
         let axis = reader.ptr(None)?;
-        if axis.obj_class() != Some("moRevEndSpec_c")
-            && !isclass(reader, reader.p, &["moRevEndSpec_c"])?
-            && !isclass(reader, reader.p, DISPLAY)?
-        {
-            if !super::endspec::revolve_axis_tail(reader)? {
-                revolve_axis_tail(reader)?;
-            }
-            reader.ptr(Some(&["moRevEndSpec_c"]))?;
-        }
+        revolve_axis_end(reader, &axis)?;
     } else {
         end_spec_null = reader.ptr(Some(&["moEndSpec_c"]))?.is_null();
     }

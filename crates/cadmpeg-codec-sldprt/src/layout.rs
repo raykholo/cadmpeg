@@ -2925,8 +2925,8 @@ pub(crate) mod draft_plane_reference_prefix {
     pub(crate) const WRAPPER_FLAGS: usize = 8;
     /// Offset of `identity` (`u32`, little-endian). Spec §2.
     pub(crate) const IDENTITY: usize = 11;
-    /// Offset of `identity_copy` (`u32`, little-endian). Spec §2.
-    pub(crate) const IDENTITY_COPY: usize = 15;
+    /// Offset of `second_identity` (`u32`, little-endian). Spec §2.
+    pub(crate) const SECOND_IDENTITY: usize = 15;
     /// Offset of `sentinel` (`bytes[16]`). Spec §2.
     pub(crate) const SENTINEL: usize = 47;
     /// Offset of `instance_token` (`u16`, little-endian). Spec §2.
@@ -2941,6 +2941,40 @@ pub(crate) mod draft_plane_reference_prefix {
     pub(crate) const SELECTOR: usize = 90;
     /// Offset of `component_marker` (`bytes[16]`). Spec §2.
     pub(crate) const COMPONENT_MARKER: usize = 94;
+}
+
+/// Byte offsets for the `draft_reference_plane_prefix` record.
+///
+/// Spec §2. Record length 109 B.
+///
+/// ```text
+/// The 120-byte declared neutral frame follows this prefix. Offsets begin at the class tag of the plane component.
+/// ```
+pub(crate) mod draft_reference_plane_prefix {
+    /// Record length in bytes. Spec §2.
+    pub(crate) const LEN: usize = 109;
+    /// Offset of `token` (`u16`, little-endian). Spec §2.
+    pub(crate) const TOKEN: usize = 0;
+    /// Offset of `child_token` (`u16`, little-endian). Spec §2.
+    pub(crate) const CHILD_TOKEN: usize = 2;
+    /// Offset of `form` (`u32`, little-endian). Spec §2.
+    pub(crate) const FORM: usize = 4;
+    /// Stated value of `form` (`u32`). Spec §2.
+    pub(crate) const FORM_VALUE: u32 = 0x0000_0002;
+    /// Offset of `sentinel` (`bytes[16]`). Spec §2.
+    pub(crate) const SENTINEL: usize = 47;
+    /// Offset of `plane_source` (`u32`, little-endian). Spec §2.
+    pub(crate) const PLANE_SOURCE: usize = 71;
+    /// Offset of `plane_stamp` (`u32`, little-endian). Spec §2.
+    pub(crate) const PLANE_STAMP: usize = 75;
+    /// Offset of `principal_plane` (`u32`, little-endian). Spec §2.
+    pub(crate) const PRINCIPAL_PLANE: usize = 81;
+    /// Offset of `role` (`u32`, little-endian). Spec §2.
+    pub(crate) const ROLE: usize = 85;
+    /// Stated value of `role` (`u32`). Spec §2.
+    pub(crate) const ROLE_VALUE: u32 = 0x0000_0001;
+    /// Offset of `value_word` (`u16`, little-endian). Spec §2.
+    pub(crate) const VALUE_WORD: usize = 93;
 }
 
 /// Byte offsets for the `draft_compact_selection_prefix` record.
@@ -4723,6 +4757,29 @@ pub(crate) mod loft_section_short_tail {
     pub(crate) const BODY_FLAG_VALUE: u8 = 0;
 }
 
+/// Byte offsets for the `loft_section_sixteen_tail` record.
+///
+/// Spec §2. Record length 25 B.
+pub(crate) mod loft_section_sixteen_tail {
+    /// Record length in bytes. Spec §2.
+    pub(crate) const LEN: usize = 25;
+    /// Offset of `zeros` (`bytes[16]`). Spec §2.
+    pub(crate) const ZEROS: usize = 0;
+    /// Stated value of `zeros` (`bytes[16]`). Spec §2.
+    pub(crate) const ZEROS_VALUE: [u8; 16] = [
+        0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+        0x00,
+    ];
+    /// Offset of `unit` (`f64`, little-endian). Spec §2.
+    pub(crate) const UNIT: usize = 16;
+    /// Stated value of `unit` (`f64`). Spec §2.
+    pub(crate) const UNIT_VALUE: f64 = 1.0;
+    /// Offset of `body_flag` (`u8`). Spec §2.
+    pub(crate) const BODY_FLAG: usize = 24;
+    /// Stated value of `body_flag` (`u8`). Spec §2.
+    pub(crate) const BODY_FLAG_VALUE: u8 = 0;
+}
+
 /// Byte offsets for the `loft_section_reference_tail` record.
 ///
 /// Spec §2. Record length 33 B.
@@ -6178,6 +6235,30 @@ pub(crate) mod fillet_end_block_before_10000 {
 pub(crate) mod fillet_stream_end_zeros {
     /// Record length in bytes. Spec §In-context references.
     pub(crate) const LEN: usize = 22;
+}
+
+/// Byte offsets for the `fillet_stream_end_zeros_11000` record.
+///
+/// Spec §In-context references. Record length 15 B.
+///
+/// ```text
+/// The zero bytes that end a stream in place of a fillet's end block, in a file of swVersion 11000.
+/// ```
+pub(crate) mod fillet_stream_end_zeros_11000 {
+    /// Record length in bytes. Spec §In-context references.
+    pub(crate) const LEN: usize = 15;
+}
+
+/// Byte offsets for the `loop_component_edge_tail` record.
+///
+/// Spec §In-context references. Record length 8 B.
+///
+/// ```text
+/// The bytes that a loop component writes after its reference before an edge of its own, up to the class word of that edge.
+/// ```
+pub(crate) mod loop_component_edge_tail {
+    /// Offset of `edge` (`u16`, little-endian). Spec §In-context references.
+    pub(crate) const EDGE: usize = 6;
 }
 
 /// Byte offsets for the `fillet_zero_block_before_6000` record.

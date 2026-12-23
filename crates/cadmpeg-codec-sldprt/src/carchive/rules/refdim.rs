@@ -42,6 +42,10 @@ fn unit_vector_at(r: &Reader<'_>, at: usize) -> bool {
 /// place of the first of those bytes.
 pub(crate) fn refdim(r: &mut Reader<'_>) -> Res<V> {
     let kind = r.u32()?;
+    if isclass(r, r.p, &["moLengthParameter_c"])? {
+        // The dimension holds its parameter (`dimension::refdim2e`), not two words.
+        return Err(bad(format!("reference dimension parameter at +{}", r.p)));
+    }
     let (id, tolerance) = if isclass(r, r.p + 2, &["moDimTolerance_c"])? {
         // A u16 identifier and the dimension's tolerance object in place of u16 `0`.
         let id = u32::from(r.u16()?);

@@ -25,6 +25,10 @@ enum Tail {
     Short,
     /// The extended source placement with a tail of eight zero bytes.
     ShortAtExtended,
+    /// The extended source placement with a tail of sixteen zero bytes.
+    SixteenAtExtended,
+    /// The same placement with a tail of fifteen zero bytes.
+    FifteenAtExtended,
     /// A two-handle source record at child prefix +41 and the twenty-byte tail.
     LongAtShort,
     /// A u32 header word at prefix +81, a three-handle source at prefix +85,
@@ -136,6 +140,10 @@ fn section(payload: &mut Vec<u8>, source: u32, tail: Tail) {
         payload.extend([0; 8]);
     } else if tail == Tail::ShortAtExtended {
         payload.extend([0; 8]);
+    } else if tail == Tail::SixteenAtExtended {
+        payload.extend([0; 16]);
+    } else if tail == Tail::FifteenAtExtended {
+        payload.extend([0; 15]);
     } else {
         payload.extend([0; 20]);
     }
@@ -541,7 +549,12 @@ fn the_two_section_counts_must_agree() {
 
 #[test]
 fn a_section_needs_the_loft_section_tail() {
-    for tail in [Tail::NotUnit, Tail::BodyFlag, Tail::Suffix] {
+    for tail in [
+        Tail::NotUnit,
+        Tail::BodyFlag,
+        Tail::Suffix,
+        Tail::FifteenAtExtended,
+    ] {
         let record = Record {
             tail,
             ..Record::sections(&[11, 12])
@@ -551,8 +564,22 @@ fn a_section_needs_the_loft_section_tail() {
 }
 
 #[test]
+fn a_section_cut_inside_a_sixteen_byte_tail_is_unreadable() {
+    let mut payload = Vec::new();
+    section(&mut payload, 11, Tail::SixteenAtExtended);
+    assert!(
+        super::section_at(&payload, 0).is_some_and(|(source, end, assumed, _)| {
+            source == 11 && end == payload.len() && assumed
+        })
+    );
+    for end in [payload.len() - 1, payload.len() - 15, payload.len() - 24] {
+        assert!(super::section_at(&payload[..end], 0).is_none(), "{end}");
+    }
+}
+
+#[test]
 fn a_section_reads_an_unconfirmed_pair_of_source_and_tail() {
-    for tail in [Tail::Sweep, Tail::HeaderWordLong] {
+    for tail in [Tail::Sweep, Tail::HeaderWordLong, Tail::SixteenAtExtended] {
         let read = read(
             &Record {
                 tail,

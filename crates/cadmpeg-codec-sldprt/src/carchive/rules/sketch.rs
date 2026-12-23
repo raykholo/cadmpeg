@@ -174,11 +174,21 @@ fn named_zero_version_block(reader: &Reader<'_>, at: usize) -> bool {
 
 /// Whether the object being read is directly inside a spatial dimension handle.
 fn in_spatial_dim_handle(r: &Reader<'_>) -> bool {
+    directly_inside(r, SPATIAL_DIM_HANDLE)
+}
+
+/// Whether the object being read is directly inside a reference dimension handle.
+fn in_reference_dim_handle(r: &Reader<'_>) -> bool {
+    directly_inside(r, "moRefDimHandle_c")
+}
+
+/// Whether the object being read is directly inside an object of `class`.
+fn directly_inside(r: &Reader<'_>, class: &str) -> bool {
     r.open
         .iter()
         .rev()
         .nth(1)
-        .is_some_and(|(class, _)| &**class == SPATIAL_DIM_HANDLE)
+        .is_some_and(|(open, _)| &**open == class)
 }
 
 fn compact_mirror_plane_follows(reader: &Reader<'_>) -> bool {
@@ -5339,6 +5349,16 @@ pub(crate) fn cseh_tail(r: &mut Reader<'_>, nok: bool) -> Res<V> {
             r.skip(44);
             return Ok(V::List(vec![V::None, V::None]));
         }
+        if two
+            && version_word
+            && r.zeros(p + 36, 16)
+            && super::feature::revolve_axis_values_at(r, p + 52)
+        {
+            // The line of a revolve's axis after the block's sixteen zero bytes: its first value
+            // can open with zero bytes.
+            r.skip(52);
+            return Ok(V::List(vec![V::None, V::None]));
+        }
         if two && (handle_version(r, p + 32) || r.zeros(p + 32, 4)) && r.zeros(p + 36, 20) {
             r.skip(56);
             if r.eq(r.p, &[0, 0, 0xff, 0xfe, 0xff]) {
@@ -6312,6 +6332,11 @@ pub(crate) fn comprefplane(r: &mut Reader<'_>) -> Res<V> {
     }
     let fid = r.u32()?;
     let ts = r.u32()?;
+    if in_reference_dim_handle(r) {
+        // An operand of a reference dimension handle ends after one u32.
+        r.u32()?;
+        return Ok(V::map([("fid", V::from(fid)), ("ts", V::from(ts))]));
+    }
     if fid == 0xffff_ffff && r.pu16(r.p).is_ok_and(|w| w != 0 && w & 0x8000 == 0) {
         // A back-reference to a plane written before, then the plane's frame.
         let pl = r.ptr(None)?;
@@ -9148,29 +9173,20 @@ pub(crate) fn sgblock(r: &mut Reader<'_>) -> Res<V> {
     Ok(block)
 }
 
-/// How far the squared length of an axis tail's direction can be from one.
-const UNIT_DIRECTION_TOLERANCE: f64 = 1e-9;
-
 /// Whether eight zero bytes, seven finite f64 whose last three are a unit
 /// direction, and a zero byte follow at the read position.
 fn axis_tail_follows(r: &Reader<'_>) -> bool {
     let values = r.p + 8;
-    if !r.zeros(r.p, 8) || r.zeros(values, 8) || !matches!(r.byte(values + 56), Ok(0)) {
-        return false;
-    }
-    let mut square = 0.0;
-    for index in 0..7 {
-        let Ok(value) = r.pf64(values + 8 * index) else {
-            return false;
-        };
-        if !value.is_finite() {
-            return false;
-        }
-        if index >= 4 {
-            square += value * value;
-        }
-    }
-    (square - 1.0).abs() <= UNIT_DIRECTION_TOLERANCE
+    r.zeros(r.p, 8) && !r.zeros(values, 8) && super::feature::axis::line_values_at(r, values)
+}
+
+/// Whether the version slot at `at` of a reference axis handle block with two i32 `-12345` holds
+/// `0`, and sixteen zero bytes and the axis's line follow it.
+fn zero_version_axis_at(r: &Reader<'_>, at: usize) -> bool {
+    let values = at + 4 + AXIS_TWO_FORM_ZEROS + 8;
+    r.zeros(at, values - at)
+        && !r.zeros(values, 8)
+        && super::feature::axis::line_values_at(r, values)
 }
 
 /// The zero bytes after the version of a reference axis handle block with
@@ -9311,7 +9327,11 @@ pub(crate) fn comprefaxis(r: &mut Reader<'_>) -> Res<V> {
     let valued = (r.p + 12..r.p + 40)
         .find(|&q| r.zeros(q - 12, 12) && r.zeros(q + 12, 4) && isver(r, q + 16));
     let two = (r.p..r.p + 40)
-        .find(|&q| r.eq(q, &M12345[..8]) && r.zeros(q + 8, 4) && handle_version(r, q + 12))
+        .find(|&q| {
+            r.eq(q, &M12345[..8])
+                && r.zeros(q + 8, 4)
+                && (handle_version(r, q + 12) || zero_version_axis_at(r, q + 12))
+        })
         .map(|q| q - 4);
     let three = r.find(&m3(), r.p, r.p + 40).or(valued);
     let Some(j) = three.or(two) else {

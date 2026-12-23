@@ -15,6 +15,23 @@ const EPS_AXIS_TAIL_UNIT: f64 = 1e-9;
 
 /// The bytes of an axis's seven f64.
 const AXIS_VALUES: usize = 56;
+/// The bytes of an axis's seven f64 and the zero byte after them.
+pub(crate) const LINE_VALUES_LEN: usize = AXIS_VALUES + 1;
+
+/// Whether seven finite f64 whose last three are a unit direction, and a zero byte, stand at `at`.
+pub(crate) fn line_values_at(r: &Reader<'_>, at: usize) -> bool {
+    let mut square = 0.0;
+    for index in 0..7 {
+        let Some(value) = r.pf64(at + 8 * index).ok().filter(|v| v.is_finite()) else {
+            return false;
+        };
+        if index >= 4 {
+            square += value * value;
+        }
+    }
+    (square - 1.0).abs() <= EPS_AXIS_TAIL_UNIT && matches!(r.byte(at + AXIS_VALUES), Ok(0))
+}
+
 /// How far before an axis's values its reference's -12345 run can end.
 const AXIS_HANDLE_BACK: usize = 64;
 /// The bytes from the end of that run to the axis's values: u32 `0`, the

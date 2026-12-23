@@ -2,7 +2,7 @@
 //! their prefix and placement, the reference dimension and the dimension tolerance.
 
 use super::{
-    before_named_string, f64s, isclass, isver, list, objat, u32s, ver_or, F64_ONE, FFFEFF,
+    before_named_string, f64s, isclass, isver, list, named, objat, u32s, ver_or, F64_ONE, FFFEFF,
     LONG_REF_EXTRA, LONG_REF_MARK, PLACEMENT_GAPS, TOLERANCE_ZEROS, TOLERANCE_ZEROS_BEFORE_10000,
     U16_LEN,
 };
@@ -131,13 +131,107 @@ const REF_DIM_END_ZEROS: usize = 9;
 pub(crate) fn refdimhandle(r: &mut Reader<'_>) -> Res<V> {
     dimhandle_prefix(r)?;
     let dimension = r.ptr(Some(&["moRefDim2E_c", "moRefDim1E_c"]))?;
-    Ok(V::from(dimension))
+    let Some(count) = dimension
+        .value()
+        .filter(|value| value.get(REF_DIM_PARAMETER).truthy())
+        .and_then(|_| dimension.obj_class())
+        .map(|class| if class == "moRefDim2E_c" { 2 } else { 1 })
+    else {
+        return Ok(V::from(dimension));
+    };
+    r.u16()?;
+    if r.u32()? > 1 {
+        return Err(bad("reference dimension handle flag"));
+    }
+    r.expect_zeros(REF_DIM_HEAD_ZEROS, "reference dimension handle zero")?;
+    let mut operands = Vec::new();
+    for _ in 0..count {
+        r.expect_zeros(U16_LEN, "reference dimension operand u16 0")?;
+        let kind = r.u16()?;
+        let entity = r.ptr(None)?;
+        if !entity.is_obj() {
+            return Err(bad("reference dimension operand object"));
+        }
+        operands.push(V::map([
+            ("kind", V::from(kind)),
+            ("entity", V::from(entity)),
+        ]));
+    }
+    let Some(strings) = (r.p..r.p + REF_DIM_STRINGS_REACH)
+        .take_while(|&q| !objat(r, q))
+        .find(|&q| placement_strings_at(r, q))
+    else {
+        return Err(bad(format!(
+            "reference dimension placement strings at +{}",
+            r.p
+        )));
+    };
+    r.p = strings;
+    placement(r)?;
+    Ok(V::map([
+        ("dimension", V::from(dimension)),
+        (REF_DIM_OPERANDS, V::List(operands)),
+    ]))
+}
+
+/// The key of a reference dimension's parameter values.
+const REF_DIM_PARAMETER: &str = "parameter";
+/// The key of the operands of a reference dimension handle that writes them itself.
+const REF_DIM_OPERANDS: &str = "operands";
+/// The zero bytes of a reference dimension handle between its flag and its first operand.
+const REF_DIM_HEAD_ZEROS: usize = 6;
+/// How far a reference dimension handle's strings can stand after its last operand.
+const REF_DIM_STRINGS_REACH: usize = 128;
+
+/// Whether the four `CString` values of a placement block stand at `at`, with the block's next
+/// `CString` 234 or 262 bytes after them.
+fn placement_strings_at(r: &Reader<'_>, at: usize) -> bool {
+    (0..4)
+        .try_fold(at, |next, _| cstring_end(r, next))
+        .is_some_and(|end| r.eq(end + 234, &FFFEFF) || r.eq(end + 262, &FFFEFF))
+}
+
+/// The parameter a reference dimension holds in place: the named header, u16 `0`, the value, a
+/// zero byte, the tolerance pointer and a u32 identifier. The walk records no parameter for it,
+/// because a reference dimension drives no geometry.
+pub(crate) fn reference_parameter(r: &mut Reader<'_>) -> Res<V> {
+    let header = named(r)?;
+    r.expect_bytes(&[0, 0], "reference parameter u16 0")?;
+    let value = r.f64()?;
+    r.expect_bytes(&[0], "reference parameter u8 0")?;
+    let tolerance = r.ptr(Some(&["moDimTolerance_c"]))?;
+    let id = r.u32()?;
+    Ok(V::map([
+        ("name", header.get("name").clone()),
+        ("value", V::from(value)),
+        ("tolerance", V::from(tolerance)),
+        ("id", V::from(id)),
+    ]))
+}
+
+/// Whether the object being read is directly inside a reference dimension.
+pub(crate) fn in_reference_dimension(r: &Reader<'_>) -> bool {
+    r.open
+        .iter()
+        .rev()
+        .nth(1)
+        .is_some_and(|(class, _)| matches!(&**class, "moRefDim2E_c" | "moRefDim1E_c"))
 }
 
 pub(crate) fn refdim2e(r: &mut Reader<'_>) -> Res<V> {
-    r.expect_bytes(&2_u32.to_le_bytes(), "reference dimension 2")?;
-    let first = r.u32()?;
-    let second = r.u32()?;
+    let parameter =
+        if r.eq(r.p, &1_u32.to_le_bytes()) && isclass(r, r.p + 4, &["moLengthParameter_c"])? {
+            r.skip(4);
+            V::from(r.ptr(Some(&["moLengthParameter_c"]))?)
+        } else {
+            V::None
+        };
+    let (first, second) = if parameter.truthy() {
+        (V::None, V::None)
+    } else {
+        r.expect_bytes(&2_u32.to_le_bytes(), "reference dimension 2")?;
+        (V::from(r.u32()?), V::from(r.u32()?))
+    };
     let zeros = if ver_or(r, 0) >= REF_DIM_EXTRA_ZERO_VERSION {
         REF_DIM_ZEROS + 1
     } else {
@@ -156,8 +250,9 @@ pub(crate) fn refdim2e(r: &mut Reader<'_>) -> Res<V> {
     r.expect_bytes(&[1], "reference dimension last flag")?;
     r.expect_zeros(REF_DIM_END_ZEROS, "reference dimension end zero")?;
     Ok(V::map([
-        ("a", V::from(first)),
-        ("b", V::from(second)),
+        ("a", first),
+        ("b", second),
+        (REF_DIM_PARAMETER, parameter),
         ("frame_flag", V::from(flag)),
         ("frame", list(frame)),
         ("direction", list(direction)),
@@ -207,7 +302,10 @@ pub(crate) fn displaydim(r: &mut Reader<'_>) -> Res<V> {
     }
     r.skip(132);
     let first = r.ptr(None)?;
-    if first.class() == Some("moRefDimHandle_c") {
+    let holds_operands = first
+        .value()
+        .is_some_and(|value| value.get(REF_DIM_OPERANDS).truthy());
+    if first.class() == Some("moRefDimHandle_c") && !holds_operands {
         // A reference dimension's handle is followed by the sketch side's
         // handle before the favourite.
         r.ptr(None)?;
