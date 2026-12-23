@@ -224,6 +224,8 @@ enum OnFace {
     Inside,
     /// `Inside`, where the upper face edge is a curve that is not a line or a circle.
     InsideUnread,
+    /// `Inside`, where the face stores no loops.
+    InsideLoopless,
 }
 
 /// How a later feature names the whole sketch.
@@ -251,7 +253,10 @@ fn bow([x, y]: [f64; 2], radius: f64) -> Value {
 /// face or a half circle inside it, and an extrude of the region that this curve bounds on
 /// `side_of_line`.
 fn on_face(form: OnFace, side_of_line: i64) -> DecodeResult {
-    let inside = matches!(form, OnFace::Inside | OnFace::InsideUnread);
+    let inside = matches!(
+        form,
+        OnFace::Inside | OnFace::InsideUnread | OnFace::InsideLoopless
+    );
     let bytes = changed(&fixture("default-plane-regions"), |path, value| {
         if !path.ends_with("features.json") {
             return;
@@ -334,10 +339,15 @@ fn on_face(form: OnFace, side_of_line: i64) -> DecodeResult {
     let coedges: Vec<_> = (0..4)
         .map(|i| json!({"edgeId":format!("rim{i}"),"orientation":true}))
         .collect();
+    let loops = if form == OnFace::InsideLoopless {
+        json!([])
+    } else {
+        json!([{"type":"OUTER","coedges":coedges}])
+    };
     let state = json!({"btType":"BTExportModelBodiesResponse-734",
         "microversionId":{"theId":"synthetic-microversion"},
         "bodies":[{"id":"body","vertices":vertices,"edges":edges,"faces":[{"id":"side","orientation":true,
-            "loops":[{"type":"OUTER","coedges":coedges}],
+            "loops":loops,
             "surface":{"type":"PLANE","origin":point([0.0, 0.0]),
                 "normal":{"x":0.0,"y":0.0,"z":1.0}}}]}]});
     let matrix = json!({"sketches":[{"featureId":"side-sketch","sketchMatrix":[
@@ -465,7 +475,11 @@ fn a_region_that_needs_face_edges_gives_way_to_a_selection_of_the_whole_sketch()
 // unread, the region stays and the loss names the edges.
 #[test]
 fn a_region_that_the_sketch_curves_close_uses_no_face_edge() {
-    for (form, unread) in [(OnFace::Inside, false), (OnFace::InsideUnread, true)] {
+    for (form, unread) in [
+        (OnFace::Inside, false),
+        (OnFace::InsideUnread, true),
+        (OnFace::InsideLoopless, true),
+    ] {
         let result = on_face(form, 1);
         assert_eq!(
             outer(&result, "boss"),
@@ -478,7 +492,10 @@ fn a_region_that_the_sketch_curves_close_uses_no_face_edge() {
             "{:?}",
             result.report().losses
         );
-        review::validate(result);
+        // A plane face without loops is not a valid stored state.
+        if form != OnFace::InsideLoopless {
+            review::validate(result);
+        }
     }
 }
 

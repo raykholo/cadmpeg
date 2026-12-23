@@ -1646,6 +1646,9 @@ impl State {
                 }
             }
         }
+        if edges.is_empty() {
+            return Err("the sketched face stores no edges".into());
+        }
         Ok(edges)
     }
 
