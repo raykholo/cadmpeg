@@ -42,6 +42,7 @@ mod rollback;
 mod second_review;
 mod sheet_metal;
 mod shell;
+mod sketch_patterns;
 mod snapshot;
 mod source_operands;
 mod split;

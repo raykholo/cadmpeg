@@ -517,8 +517,30 @@ pub(in crate::reader) enum Relation {
         of: SketchEntityId,
         value: ParameterId,
     },
+    /// Each instance holds the images of `seeds`, in their order, at its
+    /// index.
+    Pattern {
+        seeds: Vec<SketchEntityId>,
+        layout: PatternLayout,
+        instances: Vec<(u32, Vec<SketchEntityId>)>,
+    },
     /// A stored constraint the reader does not read.
     Native,
+}
+
+/// Where a sketch pattern places its instances.
+#[derive(Debug, Clone, PartialEq)]
+pub(in crate::reader) enum PatternLayout {
+    /// `count` instances counterclockwise about `center` over one turn.
+    Circular { center: Locus, count: u32 },
+    /// `count` instances `pitch` millimetres apart along `line`, or against it
+    /// where `reversed`.
+    Linear {
+        line: SketchEntityId,
+        reversed: bool,
+        pitch: f64,
+        count: u32,
+    },
 }
 
 /// One stored parameter of a constraint.

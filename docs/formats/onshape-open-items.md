@@ -541,3 +541,15 @@ Need: Make a sketch on a face, then split or sweep that face with a feature befo
 Conflict: A query that Onshape resolves to another face moves the sketch.
 
 Note: The decoder keeps the stored face id and the rollback producer and charges `history.producer-assumed`.
+
+## ONSHAPE-065 — Sketch pattern forms without a stored sample
+
+Question: Which rows store the angle of an open circular sketch pattern and the second direction of a linear one, and what does an empty `localInstance` name of instance zero mean?
+
+Known: A closed circular pattern stores no angle, and a pattern with `patternc2` 1 stores `localDirection1` alone (`onshape.md`, sketch constraints). A stored pattern can leave every name of one seed curve empty while its copies are named.
+
+Need: Save an open circular pattern, a linear pattern in two directions, and a pattern after one seed curve is deleted or trimmed. Compare the rows with the solved sketch.
+
+Conflict: An assumed angle or seed places copies where the source has none.
+
+Note: The decoder keeps each of these as a native constraint and charges `sketch.constraint-not-supported`.
