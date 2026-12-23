@@ -15,7 +15,7 @@ use cadmpeg_ir::geometry::helix::{
 use cadmpeg_ir::geometry::intersection_curves::IntcurveSupportContext;
 use cadmpeg_ir::geometry::pcurve::PcurveGeometry;
 use cadmpeg_ir::geometry::procedural_curves::ProceduralCurveDefinition;
-use cadmpeg_ir::geometry::procedural_surfaces::{ProceduralSurface, ProceduralSurfaceDefinition};
+use cadmpeg_ir::geometry::procedural_surfaces::ProceduralSurfaceDefinition;
 use cadmpeg_ir::math::Point3;
 use std::io::Cursor;
 
@@ -232,32 +232,22 @@ fn source_less_circular_helix_support_without_a_settled_chart_is_refused() {
         ),
     )
     .unwrap();
-    let support = source_less
-        .geometry
-        .procedural_surfaces
-        .iter_mut()
-        .find(|surface| {
-            matches!(
-                surface.definition(),
-                ProceduralSurfaceDefinition::Helix { .. }
-            )
-        })
-        .expect("helix support construction");
-    *support = ProceduralSurface::new(
-        support.id.clone(),
-        ProceduralSurfaceDefinition::Helix {
-            construction: Box::new(turned),
-        },
-        None,
-    );
+    for surface in &mut source_less.geometry.procedural_surfaces {
+        surface.edit_definition(|definition| {
+            if let ProceduralSurfaceDefinition::Helix { construction } = definition {
+                **construction = turned;
+            }
+        });
+    }
     let mut encoded = Vec::new();
     let refusal = F3dCodec
         .plan(EncodeInput::new(&source_less, None))
-        .and_then(|plan| plan.write_to(&mut encoded));
-    assert!(matches!(
-        refusal,
-        Err(cadmpeg_core::CodecError::NotImplemented(_))
-    ));
+        .and_then(|plan| plan.write_to(&mut encoded))
+        .expect_err("a support without a settled chart has no native form");
+    assert!(
+        refusal.to_string().contains("no solved geometry"),
+        "{refusal}"
+    );
 }
 
 #[test]
