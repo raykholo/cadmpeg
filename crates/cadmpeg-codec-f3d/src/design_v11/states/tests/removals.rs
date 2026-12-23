@@ -195,3 +195,98 @@ fn a_removal_after_one_that_does_not_identify_its_bodies_has_no_evaluation() {
         loss.message
     );
 }
+
+#[test]
+fn an_identified_removal_has_no_state_where_a_history_stops() {
+    let design = design(&["a", "b", "removeidentified", "d", "e"], "e", Vec::new());
+    let stored = [
+        Stored {
+            name: "BREP.x",
+            states: &[1, 2, 3, 4],
+        },
+        Stored {
+            name: "BREP.y",
+            states: &[1, 2, 3, 4],
+        },
+    ];
+    let (entries, _) = walk(
+        &design,
+        vec![
+            bound(0, 3, Some(2)),
+            bound(1, 2, Some(1)),
+            Kind::NoState,
+            bound(0, 4, Some(2)),
+            bound(1, 4, Some(2)),
+        ],
+        &stored,
+    );
+    let plan = plan_of(&entries, &stored);
+    assert_eq!(
+        plan.planned
+            .iter()
+            .map(|item| (item.entry, item.targets.clone()))
+            .collect::<Vec<_>>(),
+        [(3, vec![Some(4), Some(2)]), (1, vec![None, Some(2)])]
+    );
+    assert_eq!(
+        plan.stop.unwrap().features,
+        [feature_id("removeidentified"), feature_id("a")]
+    );
+}
+
+#[test]
+fn a_built_removal_is_identified_from_the_body_maps() {
+    let mut design = design(&["a", "remove"], "remove", Vec::new());
+    design.ir.design.features[1].definition.operation = removal(1, Retention::DeleteSelected);
+    // The item lies in the stream of the body-map pairs.
+    design
+        .scope
+        .items
+        .insert(feature_id("remove"), (DESIGN.to_owned(), 11));
+    let stored = [Stored {
+        name: "BREP.x",
+        states: &[1],
+    }];
+    let histories = histories(&stored);
+    let tail = Tail {
+        state: None,
+        previous: None,
+        flags: None,
+        history: None,
+    };
+    let tails = Tails::from([((DESIGN, 11), tail)]);
+    let fidelity = no_fidelity();
+    for (bindings, removes) in [(vec![pair(0, 7, &[11])], true), (Vec::new(), false)] {
+        crate::test_support::with_decode_context(|ctx| {
+            let pairs = std::collections::HashMap::new();
+            let mut losses = Vec::new();
+            let mut head_consumed = BTreeMap::new();
+            let shared_ids = crate::design_v11::states::SharedDocumentIds::new(
+                cadmpeg_ir::codec::Codec::native_token(&crate::F3dCodec),
+            );
+            let reader = Reader {
+                workers: 1,
+                projected_ends: 0,
+                ctx,
+                ir: &design.ir,
+                fidelity: &fidelity,
+                scope: &design.scope,
+                tails: &tails,
+                pairs: &pairs,
+                bindings: &bindings,
+                body_states: &BTreeSet::new(),
+                shared_ids: &shared_ids,
+                digests: crate::design_v11::states::DigestCache::default(),
+                losses: &mut losses,
+                head_consumed: &mut head_consumed,
+            };
+            let entry = reader
+                .entry(&design.scope.members[1], 1, &histories, None)
+                .unwrap()
+                .unwrap();
+            assert_eq!(entry.kind, Kind::NoState);
+            assert_eq!(entry.removes, removes);
+            assert_eq!(entry.evaluated(), removes);
+        });
+    }
+}

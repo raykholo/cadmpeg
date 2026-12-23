@@ -740,9 +740,13 @@ impl Entry<'_> {
     fn evaluated(&self) -> bool {
         !self.stateless
             && !self.current
-            && (matches!(self.kind, Kind::Bound { .. })
-                || self.moves == Moves::Holds
-                || self.removes && self.kind == Kind::NoState)
+            && (matches!(self.kind, Kind::Bound { .. }) || self.holds_every_history())
+    }
+
+    /// The item has no state of its own: the state after it is the state
+    /// that each history holds at it.
+    fn holds_every_history(&self) -> bool {
+        self.moves == Moves::Holds || self.removes && self.kind == Kind::NoState
     }
 
     /// The item changes a state that the walk does not read.
@@ -1204,7 +1208,7 @@ fn plan_histories(
             let mut removed = Vec::new();
             for (offset, mut item) in (from..).zip(planned.split_off(from)) {
                 let entry = &entries[item.entry];
-                if entry.moves == Moves::Holds
+                if entry.holds_every_history()
                     || matches!(entry.kind, Kind::Bound { history, .. } if affected.contains(&history))
                 {
                     unread.push(entry.feature.clone());
