@@ -188,22 +188,15 @@ pub(crate) fn counted_rotation_parameter_bounds(
 ) -> Option<[[f64; 2]; 2]> {
     let (id, owner, offset) = identity;
     let rows = super::counted_row_bounds(payload);
-    let (row, frame_end) =
-        crate::decode::uniqueness::exactly_one(rows.iter().filter(|(row, _)| {
-            row.id == id
-                && row.feature_id == owner
-                && row.offset == offset
-                && row.kind == SurfaceKind::Cylinder
-        }))?;
-    let end = rows
-        .iter()
-        .filter(|(next, _)| next.offset > row.offset && next.offset < *frame_end)
-        .map(|(next, _)| next.offset)
-        .min()
-        .unwrap_or(*frame_end);
-    let start = super::row_prefix::positional_body_start(payload, row)?;
+    let counted = crate::decode::uniqueness::exactly_one(rows.iter().filter(|counted| {
+        counted.row.id == id
+            && counted.row.feature_id == owner
+            && counted.row.offset == offset
+            && counted.row.kind == SurfaceKind::Cylinder
+    }))?;
+    let start = super::row_prefix::positional_body_start(payload, &counted.row)?;
     let cache = scalar::ScalarCache::from_section_checked(payload);
-    bounded_rotation_parameter_bounds(payload.get(start..end)?, frame, &cache)
+    bounded_rotation_parameter_bounds(payload.get(start..counted.end)?, frame, &cache)
 }
 
 fn rotation_cylinder_body_prefix(

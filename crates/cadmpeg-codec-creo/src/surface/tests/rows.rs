@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 mod cross_sections;
+mod unoriented_slots;
 
 use super::cross_section_parameter_records;
 use super::named_prototype_records;
