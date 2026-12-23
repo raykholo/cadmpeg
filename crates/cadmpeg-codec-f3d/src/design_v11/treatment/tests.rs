@@ -936,6 +936,55 @@ fn the_fixed_distance_of_a_chamfer_is_its_lane() {
 }
 
 #[test]
+fn an_equal_distance_set_that_names_a_scalar_lane_states_its_distance() {
+    let distance = |record, value| DesignFixedChamferDistance {
+        value: PositiveReal::new(value).unwrap(),
+        record_index: record,
+        value_offset: 0,
+    };
+    let set = |record, group, owner| {
+        bevel(
+            record,
+            group,
+            &cadmpeg_core::json!({
+                "kind": "equal_distance", "distance_owner_record_index": owner
+            }),
+        )
+    };
+    let mut scope = chamfer_scope(&cadmpeg_core::json!([
+        set(200, 100, 20),
+        set(210, 110, 24),
+        set(220, 120, 28),
+    ]));
+    let DesignScopePayloadMut::Chamfer(slot) = scope.payload_mut() else {
+        panic!("chamfer scope")
+    };
+    slot.fixed = Some(DesignFixedChamferParameters::TwoDistances {
+        first: distance(20, 0.2),
+        second: distance(24, 0.3),
+    });
+    let stated = Document::new([scope])
+        .groups([
+            group(0, 100, &[101], EDGES),
+            group(1, 110, &[111], EDGES),
+            group(2, 120, &[121], EDGES),
+        ])
+        .stated();
+    let sizes = chamfer(&stated)
+        .sets
+        .iter()
+        .map(|set| set.size.clone())
+        .collect::<Vec<_>>();
+    let literal = |value| {
+        Some(ChamferSize::Distance(Dimension::Literal(
+            PositiveLength::new(value).unwrap(),
+        )))
+    };
+    assert_eq!(sizes, [literal(2.0), literal(3.0), None]);
+    assert!(stated.lost("the size of a set"));
+}
+
+#[test]
 fn a_chamfer_without_sets_pairs_its_parameters_with_its_groups_in_owner_order() {
     let number = |value| ParameterValue::Number(FiniteReal::new(value).unwrap());
     let length = ValueKind::Quantity(Quantity::LENGTH);

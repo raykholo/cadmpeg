@@ -399,13 +399,31 @@ pub(crate) fn bevels<'a>(
         .into_iter()
         .filter(|group| group.extrude_role().is_none())
         .collect::<Vec<_>>();
+    let lane = |distance: &DesignFixedChamferDistance| Scalar::Lane {
+        record: distance.record_index,
+        value: distance.value.get(),
+    };
     match (&stored.sets, &stored.fixed) {
-        (Some(list), _) => listed(&list.sets, &groups),
-        (None, Some(fixed)) => {
-            let lane = |distance: &DesignFixedChamferDistance| Scalar::Lane {
-                record: distance.record_index,
-                value: distance.value.get(),
+        (Some(list), fixed) => {
+            let lanes = match fixed {
+                Some(DesignFixedChamferParameters::EqualDistance { distance }) => {
+                    vec![distance]
+                }
+                Some(DesignFixedChamferParameters::TwoDistances { first, second }) => {
+                    vec![first, second]
+                }
+                None => Vec::new(),
             };
+            // A set can name a scalar lane in the place of a parameter owner.
+            let equal = |record| {
+                lanes
+                    .iter()
+                    .find(|distance| distance.record_index == record)
+                    .map_or(Scalar::Owner(record), |distance| lane(distance))
+            };
+            listed(&list.sets, &groups, equal)
+        }
+        (None, Some(fixed)) => {
             let bevel = match fixed {
                 DesignFixedChamferParameters::EqualDistance { distance } => {
                     Bevel::Distance(lane(distance))
@@ -422,13 +440,17 @@ pub(crate) fn bevels<'a>(
 
 /// The sets that the scope names. The face groups beside the edge group of one
 /// set take its size.
-fn listed<'a>(stored: &[DesignChamferSet], groups: &[&'a Group]) -> Vec<BevelSet<'a>> {
+fn listed<'a>(
+    stored: &[DesignChamferSet],
+    groups: &[&'a Group],
+    equal: impl Fn(u32) -> Scalar<'a>,
+) -> Vec<BevelSet<'a>> {
     let mut sets = Vec::new();
     for set in stored {
         let bevel = match set.spec {
             DesignChamferSetSpec::EqualDistance {
                 distance_owner_record_index,
-            } => Bevel::Distance(Scalar::Owner(distance_owner_record_index)),
+            } => Bevel::Distance(equal(distance_owner_record_index)),
             DesignChamferSetSpec::TwoDistances {
                 first_owner_record_index,
                 second_owner_record_index,
