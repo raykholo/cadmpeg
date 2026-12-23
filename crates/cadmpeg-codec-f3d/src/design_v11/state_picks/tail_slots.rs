@@ -336,6 +336,42 @@ fn disambiguated_history_state_pair<'a>(
     matches.next().filter(|_| matches.next().is_none())
 }
 
+/// The one body that the transition into `creator_state` inserts and that no
+/// solved body-map pair of another entity names, when the transition inserts
+/// several bodies and `pair` is history-only. The node of `pair` names one of
+/// the inserted bodies, so the others' pairs leave it this one.
+fn unclaimed_slot(
+    records: &Records,
+    stream: &str,
+    prefix: &str,
+    history: &IndexedHistoryBodySlots,
+    creator_state: i64,
+    pair: &DesignBodyBinding,
+) -> Option<i64> {
+    let source = historical_brep_source(&history.id);
+    if !pair.history_only || pair.blob_name().strip_prefix("BREP.") != source {
+        return None;
+    }
+    let inserted = history.states[history.unique_state(creator_state)?]
+        .inserted
+        .as_slice();
+    if inserted.len() < 2 {
+        return None;
+    }
+    let mut unclaimed = inserted.iter().copied().filter(|slot| {
+        !records.design_body_bindings.iter().any(|other| {
+            other.entity_suffix != pair.entity_suffix
+                && native_stream(other.id()) == Some(stream)
+                && other.blob_name() == pair.blob_name()
+                && other
+                    .body
+                    .as_ref()
+                    .is_some_and(|body| entity_matches_slot(body.as_str(), prefix, source, *slot))
+        })
+    });
+    unclaimed.next().filter(|_| unclaimed.next().is_none())
+}
+
 /// The slot of `node`, the body that the transition into the state of its
 /// creating scope inserts.
 ///
@@ -418,7 +454,9 @@ fn node_slot(
             pair.is_some_and(|pair| {
                 historical_brep_source(&history.id)
                     .is_some_and(|source| pair.blob_name().strip_prefix("BREP.") == Some(source))
-                    && pair.body.is_some()
+                    && (pair.body.is_some()
+                        || unclaimed_slot(records, stream, prefix, history, creator_state, pair)
+                            .is_some())
             })
         });
         let (Some(held), None) = (histories.next(), histories.next()) else {
@@ -462,6 +500,10 @@ fn node_slot(
             let named = match_body(prev_bodies)??;
             (named, false)
         }
+        (_, None) => (
+            unclaimed_slot(records, stream, prefix, history, creator_state, pair?)?,
+            false,
+        ),
         _ => return None,
     };
     if let Some(prev_idx) = previous_idx {
