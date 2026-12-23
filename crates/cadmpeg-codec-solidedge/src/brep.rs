@@ -160,6 +160,8 @@ fn ptr(node: Node<'_>, field: &str) -> Option<u32> {
 }
 /// The key of the attribute definition that holds the role string of a body.
 const ROLE_DEFINITION: &[u8] = b"MONIKER/BODY_ID_ATTRIB";
+/// The key of the attribute definition that holds the styles of a face.
+const STYLE_DEFINITION: &[u8] = b"SolidEdge/Styles";
 /// The role number of a design body.
 const ROLE_DESIGN: u32 = 86;
 /// The role number of a construction body.
@@ -178,6 +180,12 @@ fn role_number(text: &[u8]) -> Option<u32> {
 
 /// Role fields grouped by owner, preserving stored order.
 fn role_values<'a>(nodes: &Nodes<'a>) -> BTreeMap<u32, Vec<Node<'a>>> {
+    attribute_values(nodes, ROLE_DEFINITION)
+}
+
+/// The value nodes of the attributes whose definition has the key `name`,
+/// grouped by owner in stored order.
+fn attribute_values<'a>(nodes: &Nodes<'a>, name: &[u8]) -> BTreeMap<u32, Vec<Node<'a>>> {
     let mut roles = BTreeMap::<u32, Vec<Node<'a>>>::new();
     for attribute in nodes
         .values()
@@ -191,7 +199,7 @@ fn role_values<'a>(nodes: &Nodes<'a>) -> BTreeMap<u32, Vec<Node<'a>>> {
             matches!((definition, key), (Some(definition), Some(key))
                 if definition.kind() == kind::ATTRIB_DEF
                     && key.kind() == kind::ATT_DEF_ID
-                    && key.chars("string").as_deref() == Some(ROLE_DEFINITION))
+                    && key.chars("string").as_deref() == Some(name))
         })
     {
         let Some(owner) = ptr(attribute, "owner") else {
@@ -272,11 +280,58 @@ pub(crate) fn body_keys(records: &PrimaryRecords<'_>, stream: u32) -> BTreeMap<u
         .collect()
 }
 
+/// The style words that a topology entity stores (`docs/formats/solidedge.md`
+/// §12.4).
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) struct StoredStyle {
+    /// The face that owns the attribute. `None` for another owner.
+    pub(crate) face: Option<FaceId>,
+    /// The words of the attribute, in stored order.
+    pub(crate) words: Vec<u32>,
+}
+
+/// The style attributes of the partition.
+pub(crate) fn stored_styles(records: &PrimaryRecords<'_>, stream: u32) -> Vec<StoredStyle> {
+    let nodes: Nodes<'_> = records.nodes().map(|node| (node.index(), node)).collect();
+    attribute_values(&nodes, STYLE_DEFINITION)
+        .into_iter()
+        .map(|(owner, values)| StoredStyle {
+            face: nodes
+                .get(&owner)
+                .filter(|node| node.kind() == kind::FACE)
+                .map(|_| face_id(stream, owner)),
+            words: values
+                .iter()
+                .find(|node| node.kind() == kind::INT_VALUES)
+                .and_then(|node| node.integers("values"))
+                .unwrap_or_default(),
+        })
+        .collect()
+}
+
 /// The bodies of the partition that have the design role.
 pub(crate) fn design_bodies(
     records: &PrimaryRecords<'_>,
     stream: u32,
     displays: &BTreeMap<u32, crate::parts_lite::Entry>,
+) -> Vec<BodyId> {
+    bodies_of_role(records, stream, displays, ROLE_DESIGN)
+}
+
+/// The bodies of the partition that have the construction role.
+pub(crate) fn construction_bodies(
+    records: &PrimaryRecords<'_>,
+    stream: u32,
+    displays: &BTreeMap<u32, crate::parts_lite::Entry>,
+) -> Vec<BodyId> {
+    bodies_of_role(records, stream, displays, ROLE_CONSTRUCTION)
+}
+
+fn bodies_of_role(
+    records: &PrimaryRecords<'_>,
+    stream: u32,
+    displays: &BTreeMap<u32, crate::parts_lite::Entry>,
+    role: u32,
 ) -> Vec<BodyId> {
     let nodes: Nodes<'_> = records.nodes().map(|node| (node.index(), node)).collect();
     let roles = role_values(&nodes);
@@ -285,7 +340,7 @@ pub(crate) fn design_bodies(
         .filter(|node| {
             node.kind() == kind::BODY
                 && stated_role(&roles, node.index(), displays)
-                    .is_some_and(|(number, _)| number == ROLE_DESIGN)
+                    .is_some_and(|(number, _)| number == role)
         })
         .map(|node| body_id(stream, node.index()))
         .collect()

@@ -10,6 +10,7 @@
 //! Support: L2 ([ladder](https://github.com/cadmpeg/cadmpeg/blob/main/docs/format-support.md#solid-edge-par-psm-and-asm)).
 //! <!-- /generated: capability solidedge -->
 
+mod appearance;
 mod assembly;
 mod body_records;
 mod body_targets;
@@ -43,6 +44,7 @@ mod settings;
 mod sheet_metal;
 mod sketches;
 mod sp_curve;
+mod styles;
 mod sweeps;
 mod trace;
 

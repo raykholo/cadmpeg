@@ -160,6 +160,11 @@ pub(crate) enum SolidEdgeLossCode {
     KernelUnverified,
     KernelSchemaFieldsAssumed,
     AttributesPending,
+    AppearancePartStyleAssumed,
+    AppearanceBodyStyleUnread,
+    AppearanceStyleUnresolved,
+    AppearanceFacePrecedenceAssumed,
+    AppearanceOwnerUnread,
     BodyKindAssumed,
     IntersectionChartReduced,
     IntersectionSupportDropped,
@@ -694,6 +699,26 @@ impl SolidEdgeLossCode {
             ),
             Self::AttributesPending => (
                 "attributes.decode-pending",
+                LossTaxonomy::AttributesNotTransferred,
+            ),
+            Self::AppearancePartStyleAssumed => (
+                "appearance.part-style-assumed",
+                LossTaxonomy::AttributesNotTransferred,
+            ),
+            Self::AppearanceBodyStyleUnread => (
+                "appearance.body-style-unread",
+                LossTaxonomy::AttributesNotTransferred,
+            ),
+            Self::AppearanceStyleUnresolved => (
+                "appearance.style-unresolved",
+                LossTaxonomy::AttributesNotTransferred,
+            ),
+            Self::AppearanceFacePrecedenceAssumed => (
+                "appearance.face-precedence-assumed",
+                LossTaxonomy::AttributesNotTransferred,
+            ),
+            Self::AppearanceOwnerUnread => (
+                "appearance.owner-unread",
                 LossTaxonomy::AttributesNotTransferred,
             ),
             Self::IntersectionPlanarSupportAssumed => (

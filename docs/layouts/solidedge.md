@@ -3084,6 +3084,126 @@ Unstated regions:
 
 - `4..68` (64 B): The bytes after the count are not read.
 
+## `part_owner_short_body_header`
+
+Spec §12.3 · layout: byte offsets · size: 4 B
+
+Parsed by:
+- `crates/cadmpeg-codec-solidedge/src/body_records/styles.rs`
+
+| Offset | Size | Field | Type | Endian | Src | Meaning |
+| -----: | ---: | ----- | ---- | ------ | --- | ------- |
+| 0 | 1 | `flags` | `u8` | little | spec | bytes 0 to 2 have the same meaning |
+| 1 | 1 | `zero` | `u8` | little | spec | bytes 0 to 2 have the same meaning · value `0` |
+| 2 | 1 | `kind` | `u8` | little | spec | bytes 0 to 2 have the same meaning |
+| 3 | 1 | `marker` | `u8` | little | spec | A record whose byte 3 is `0x04` · value `4` |
+
+## `part_owner_copied_body_record`
+
+Spec §12.3 · layout: byte offsets · size: 8 B
+
+Parsed by:
+- `crates/cadmpeg-codec-solidedge/src/body_records/styles.rs`
+
+| Offset | Size | Field | Type | Endian | Src | Meaning |
+| -----: | ---: | ----- | ---- | ------ | --- | ------- |
+| 0 | 1 | `flags` | `u8` | little | spec | A record whose byte 3 is `0x9c` has the same header |
+| 1 | 1 | `zero` | `u8` | little | spec | A record whose byte 3 is `0x9c` has the same header · value `0` |
+| 2 | 1 | `kind` | `u8` | little | spec | A record whose byte 3 is `0x9c` has the same header |
+| 3 | 1 | `marker` | `u8` | little | spec | A record whose byte 3 is `0x9c` · value `156` |
+| 4 | 4 | `form` | `u32` | little | spec | A record whose byte 3 is `0x9c` has the same header |
+
+## `part_owner_copied_body_tail`
+
+Spec §12.3 · layout: byte offsets · size: 13 B
+
+Parsed by:
+- `crates/cadmpeg-codec-solidedge/src/body_records/styles.rs`
+
+| Offset | Size | Field | Type | Endian | Src | Meaning |
+| -----: | ---: | ----- | ---- | ------ | --- | ------- |
+| 0 | 4 | `body_id` | `u32` | little | spec | \| 0 \| `u32` body identifier of the copied body \| |
+| 4 | 4 | `style` | `u32` | little | spec | \| 4 \| `u32` style of the copied body \| |
+| 8 | 1 | `two` | `u8` | little | spec | \| 8 \| `u8` value `2` \| · value `2` |
+| 9 | 4 | `text_count` | `u32` | little | spec | \| 9 \| `u32` byte count `a` of an ASCII text \| |
+
+## `part_owner_style`
+
+Spec §12.4 · layout: byte offsets · size: 24 B
+
+Parsed by:
+- `crates/cadmpeg-codec-solidedge/src/body_records/styles.rs`
+
+| Offset | Size | Field | Type | Endian | Src | Meaning |
+| -----: | ---: | ----- | ---- | ------ | --- | ------- |
+| 0 | 16 | `guid` | `bytes[16]` | little | spec | `{22A0C900-C016-11CD-BF29-08003601B1FE}` · value `[0, 201, 160, 34, 22, 192, 205, 17, 191, 41, 8, 0, 54, 1, 177, 254]` |
+| 16 | 4 | `zero` | `u32` | little | spec | a `u32` zero and the `u32` style word · value `0` |
+| 20 | 4 | `style` | `u32` | little | spec | a `u32` zero and the `u32` style word |
+
+## `style_manager_header`
+
+Spec §12.4 · layout: byte offsets · size: 16 B
+
+Parsed by:
+- `crates/cadmpeg-codec-solidedge/src/styles.rs`
+
+| Offset | Size | Field | Type | Endian | Src | Meaning |
+| -----: | ---: | ----- | ---- | ------ | --- | ------- |
+| 0 | 8 | `frame` | `bytes[8]` | little | spec | \| 0 \| object frame of the style manager \| |
+| 8 | 4 | `style_count` | `u32` | little | spec | \| 8 \| `u32` style count `s` \| |
+| 12 | 4 | `highest_index` | `u32` | little | spec | \| 12 \| `u32` highest style index \| |
+
+## `style_manager_entry`
+
+Spec §12.4 · layout: byte offsets · size: 20 B
+
+Parsed by:
+- `crates/cadmpeg-codec-solidedge/src/styles.rs`
+
+| Offset | Size | Field | Type | Endian | Src | Meaning |
+| -----: | ---: | ----- | ---- | ------ | --- | ------- |
+| 0 | 4 | `index` | `u32` | little | spec | \| 0 \| `u32` style index \| |
+| 4 | 4 | `object` | `u32` | little | spec | \| 4 \| `u32` identifier of the style object \| |
+| 8 | 4 | `reference_count` | `u32` | little | spec | \| 8 \| `u32` count of the objects that use the style \| |
+| 12 | 4 | `parent` | `u32` | little | spec | \| 12 \| `u32` style word of the parent style, or `0` \| |
+| 16 | 4 | `name_count` | `u32` | little | spec | \| 16 \| `u32` style name count `n` \| |
+
+## `style_manager_entry_end`
+
+Spec §12.4 · layout: byte offsets · size: 10 B
+
+Parsed by:
+- `crates/cadmpeg-codec-solidedge/src/styles.rs`
+
+| Offset | Size | Field | Type | Endian | Src | Meaning |
+| -----: | ---: | ----- | ---- | ------ | --- | ------- |
+| 0 | 10 | `unread` | `bytes[10]` | little | spec | ten bytes that the reader does not use |
+
+## `surface_style_object`
+
+Spec §12.4 · layout: byte offsets · size: 96 B
+
+Parsed by:
+- `crates/cadmpeg-codec-solidedge/src/styles.rs`
+
+| Offset | Size | Field | Type | Endian | Src | Meaning |
+| -----: | ---: | ----- | ---- | ------ | --- | ------- |
+| 0 | 8 | `frame` | `bytes[8]` | little | spec | \| 0 \| object frame of the style \| |
+| 23 | 4 | `line_colour` | `bytes[4]` | little | spec | \| 23 \| line colour: red, green and blue bytes, and a zero byte \| |
+| 35 | 1 | `material` | `u8` | little | spec | \| 35 \| `u8` `1` when a material follows, `0` when not \| |
+| 40 | 12 | `diffuse` | `f32[3]` | little | spec | \| 40 \| `f32[3]` diffuse colour \| |
+| 52 | 12 | `specular` | `f32[3]` | little | spec | \| 52 \| `f32[3]` specular colour \| |
+| 64 | 12 | `ambient` | `f32[3]` | little | spec | \| 64 \| `f32[3]` ambient colour \| |
+| 76 | 12 | `emission` | `f32[3]` | little | spec | \| 76 \| `f32[3]` emission colour \| |
+| 88 | 4 | `shininess` | `f32` | little | spec | \| 88 \| `f32` shininess \| |
+| 92 | 4 | `opacity` | `f32` | little | spec | \| 92 \| `f32` opacity \| |
+
+Unstated regions:
+
+- `8..23` (15 B): Two constant words, a count and three bytes. The spec states no meaning here.
+- `27..35` (8 B): Line pattern and width. The reader does not use them.
+- `36..40` (4 B): A flag word. The spec states no meaning here.
+
 ## Not tabulated
 
 | Area | Spec | Reason |

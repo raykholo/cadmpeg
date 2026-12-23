@@ -63,14 +63,15 @@ All integer fields are little-endian.
 | Offset | Field |
 | ---: | --- |
 | 0 | `u32` name byte count `n` |
-| 4 | name: `n` bytes of UTF-16LE, ending with one NUL code unit |
+| 4 | name: `n` bytes of UTF-16LE, ending with one or more NUL code units |
 | 4 + `n` | `u32` record identifier |
 | 8 + `n` | `u32` flag |
 | 12 + `n` | `u32` value type |
 | 16 + `n` | value |
 
-`n` is even and includes the NUL code unit. The value type sets the value
-width:
+`n` is even and includes each NUL code unit. The NUL code units are padding: the
+name is the text before the first one, and no other character follows it. The
+value type sets the value width:
 
 | Type | Value |
 | ---: | --- |
@@ -2378,6 +2379,26 @@ document with `k` construction bodies holds `k` such objects. A sheet-metal
 body is a design body. The body ordinal of a named record equals the number
 in its default name.
 
+A record whose byte 3 is `0x04` has a header of four bytes: bytes 0 to 2 have the same meaning, and the record form is absent.
+The record tail of the table above follows at once, without the tail value `x`, a name or an ordinal.
+
+A record whose byte 3 is `0x9c` has the same header, with the record form and
+the 8 zero bytes of a set bit 31. Its tail has these fields:
+
+| Offset | Field |
+| ---: | --- |
+| 0 | `u32` body identifier of the copied body |
+| 4 | `u32` style of the copied body |
+| 8 | `u8` value `2` |
+| 9 | `u32` byte count `a` of an ASCII text |
+| 13 | the text of `a` bytes |
+
+A `u32` feature count and that number of `u32` feature object identifiers
+follow the text. A `u32` byte count, an ASCII function name of that number of
+bytes with its zero byte, and one `u32` value end the record. The decoder reads
+the style from these two records. It does not read their feature lists as body
+targets (§12.2).
+
 A document with the older class `PartObject` (§4.2) has another form of the
 owner object. When an older owner stores body records, `N` and `E` are as above.
 The first body record of an older owner starts at offset `E + 16N + 410`. The 11
@@ -2409,6 +2430,101 @@ An older owner can also store no body record. Its last counted function name is
 then `JMPartOwnerTransFunction` with one zero byte. The object ends 68 bytes after
 that zero byte. The first four of these bytes are the `u32` value 2. An older owner
 that stores body records continues after these 68 bytes.
+
+### 12.4 Styles
+
+A style word is a `u32`. It is `0` for no style. When bit 31 is set, the low 31
+bits are a style index. A colour component, a shininess and an opacity are
+binary32 values from 0 to 1.
+
+The one `StyleManager` object of cluster 0 is the style table. The
+`StyleManager` object starts with these fields:
+
+| Offset | Field |
+| ---: | --- |
+| 0 | object frame of the style manager |
+| 8 | `u32` style count `s` |
+| 12 | `u32` highest style index |
+
+`s` style entries follow. A style entry has this layout:
+
+| Offset | Field |
+| ---: | --- |
+| 0 | `u32` style index |
+| 4 | `u32` identifier of the style object |
+| 8 | `u32` count of the objects that use the style |
+| 12 | `u32` style word of the parent style, or `0` |
+| 16 | `u32` style name count `n` |
+| 20 | style name: `n` UTF-16LE code units, without a NUL code unit |
+
+After the name, each entry has ten bytes that the reader does not use. A style
+index occurs in one entry. The table holds styles of lines, dimensions, fills,
+views and surfaces. A style of a surface has a style object of class
+`JStyle3d Object`. A `JStyle3d Object` with a material has these fields:
+
+| Offset | Field |
+| ---: | --- |
+| 0 | object frame of the style |
+| 23 | line colour: red, green and blue bytes, and a zero byte |
+| 35 | `u8` `1` when a material follows, `0` when not |
+| 40 | `f32[3]` diffuse colour |
+| 52 | `f32[3]` specular colour |
+| 64 | `f32[3]` ambient colour |
+| 76 | `f32[3]` emission colour |
+| 88 | `f32` shininess |
+| 92 | `f32` opacity |
+
+The diffuse colour and the opacity are the colour of the surface. The line
+colour is not a surface colour, and it can differ from the diffuse colour.
+
+The property set with index `2` (§2.2) names the base styles. The value of the
+record `PartStyle` is the style word of the part and the value of
+`ConstructionStyle` is the style word of construction bodies. An older document
+does not have these records. Its part owner then names a surface style. The
+style of a part owner follows a GUID in the `CLSID_JMPartOwner` object: the GUID
+`{22A0C900-C016-11CD-BF29-08003601B1FE}`, then a `u32` zero and the `u32` style word.
+In a document that has the `PartStyle` record, the owner names a style without a
+material or no style.
+
+A body record (§12.3) states the style word of its body. The word `0` states that
+the body has no style of its own.
+
+A face with its own style owns a Parasolid ATTRIBUTE whose definition is named
+`SolidEdge/Styles`. The attribute has one INT_VALUES node with five values:
+
+| Index | Value |
+| ---: | --- |
+| 0 | flags |
+| 1 | style word of the face |
+| 2 | style word of the feature that made the face |
+| 3 | `0` |
+| 4 | `0` |
+
+A face can also own the attributes `SDL/TYSA_COLOUR`, with three REAL_VALUES, and
+`SDL/TYSA_TRANSLUCENCY`, with one. They repeat the style in force: the colour is
+its diffuse colour, and the translucency is 1 minus its opacity. The decoder does
+not read them.
+
+The style in force on a face is the style of its feature when the face has one, and
+the style of the body when it has none. The decoder uses the style of a body before
+the base style, and the style of a face before the style of its feature. It
+states each style in use as an appearance. It binds the base style of
+design bodies to the product definition and each other style to its body or face.
+
+- The decoder assumes that `PartStyle`, or the style of the part owner, is the
+  style of each design body with the style word `0`. It charges
+  `appearance.part-style-assumed`.
+- A face with a style word at index 1 and a style word at index 2 takes the first.
+  The decoder charges `appearance.face-precedence-assumed`.
+- A style word that names no surface style with a material, and a style attribute
+  with another number of values or a value at index 3 or 4, charge
+  `appearance.style-unresolved`.
+- A style attribute whose owner is not a transferred face charges
+  `appearance.owner-unread`.
+- A document whose body records do not read, and a style word of a body record that
+  has no single body, charge `appearance.body-style-unread`.
+- A document whose style table does not read, a body without a style, and the
+  occurrences of an assembly charge `attributes.decode-pending`.
 
 ## 13. Document version declarations
 

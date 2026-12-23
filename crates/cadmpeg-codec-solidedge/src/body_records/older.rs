@@ -22,6 +22,16 @@ const LAST_FUNCTION: &[u8] = b"JMPartOwnerTransFunction\0";
 /// The design body records of one older owner object. `None` unless at least
 /// one record reads and the records end at [`END`].
 pub(super) fn records(bytes: &[u8]) -> Option<Vec<DesignBody>> {
+    Some(located(bytes)?.into_iter().map(|(_, body)| body).collect())
+}
+
+/// The offsets of the design body records of one older owner object.
+pub(super) fn design_record_offsets(bytes: &[u8]) -> Option<Vec<usize>> {
+    Some(located(bytes)?.into_iter().map(|(at, _)| at).collect())
+}
+
+/// Each design body record with its offset.
+fn located(bytes: &[u8]) -> Option<Vec<(usize, DesignBody)>> {
     let end = table_end(bytes)?;
     let first = end.checked_add(start::LEN)?;
     if bytes.get(end.checked_add(start::PREFIX)?..first)? != start::PREFIX_VALUE {
@@ -31,7 +41,7 @@ pub(super) fn records(bytes: &[u8]) -> Option<Vec<DesignBody>> {
     let mut design = Vec::new();
     while View::u32_le_at(bytes, at)? != END {
         let (body, next) = record_at(bytes, at)?;
-        design.extend(body);
+        design.extend(body.map(|body| (at, body)));
         at = next;
     }
     (at > first).then_some(design)

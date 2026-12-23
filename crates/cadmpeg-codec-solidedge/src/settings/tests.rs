@@ -262,3 +262,29 @@ fn omitted_unit_settings_have_one_loss_per_set() {
         assert!(!losses[0].message.contains("345"));
     }
 }
+
+#[test]
+fn a_name_padded_with_nul_code_units_is_its_text() {
+    let bytes = property_set(
+        2,
+        &[
+            ("DefaultDistancePrimary\0\0\0", RecordValue::Word(2, 61)),
+            ("DefaultAnglePrimary\0", RecordValue::Word(2, 357)),
+            ("PartStyle\0\0", RecordValue::Word(2, 0x8000_0005)),
+            ("ConstructionStyle\0\0", RecordValue::Word(2, 0)),
+        ],
+    );
+    let found = sets(&bytes);
+    assert_eq!(found[0].properties[0].name, "DefaultDistancePrimary");
+    let system = unit_system(&found, &mut Vec::new()).expect("padded unit records");
+    assert_eq!(system.length, UnitSymbol::Mm);
+    assert_eq!(super::base_style(&found, "PartStyle"), Some(0x8000_0005));
+    assert_eq!(super::base_style(&found, "ConstructionStyle"), None);
+    assert_eq!(super::base_style(&found, "ThreadStyle"), None);
+}
+
+#[test]
+fn a_nul_code_unit_inside_a_name_ends_the_walk() {
+    let bytes = property_set(2, &[("Part\0Style", RecordValue::Word(2, 1))]);
+    assert!(sets(&bytes).is_empty());
+}

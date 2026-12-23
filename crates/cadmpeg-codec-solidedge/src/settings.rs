@@ -23,8 +23,18 @@ const MAX_NAME_BYTES: usize = 512;
 const LENGTH_PROPERTY: &str = "DefaultDistancePrimary";
 /// The record naming the document angle unit.
 const ANGLE_PROPERTY: &str = "DefaultAnglePrimary";
-/// The index of the property set that stores the document unit settings.
+/// The index of the property set that stores the document unit settings and
+/// the base styles.
 const UNITS_SET_INDEX: u32 = 2;
+
+/// The base style word that the record `name` states, when it is not zero
+/// (§12.4).
+pub(crate) fn base_style(sets: &[PropertySet], name: &str) -> Option<u32> {
+    sets.iter()
+        .filter(|set| set.index == UNITS_SET_INDEX)
+        .find_map(|set| set.word(name))
+        .filter(|word| *word != 0)
+}
 
 /// One property value.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -50,7 +60,7 @@ pub(crate) struct PropertySet {
 }
 
 impl PropertySet {
-    fn word(&self, name: &str) -> Option<u32> {
+    pub(crate) fn word(&self, name: &str) -> Option<u32> {
         self.properties
             .iter()
             .find(|property| property.name == name)
@@ -108,7 +118,7 @@ fn walk(ctx: &DecodeContext<'_>, bytes: &[u8], start: usize) -> Option<(Property
     Some((PropertySet { index, properties }, at))
 }
 
-/// One record: `u32` name byte count `n`, `n` bytes of NUL-terminated
+/// One record: `u32` name byte count `n`, `n` bytes of NUL-padded
 /// UTF-16LE name, `u32` identifier, `u32` flag, `u32` type, and the value.
 fn record(ctx: &DecodeContext<'_>, bytes: &[u8], at: usize) -> Option<(Property, usize)> {
     let length = usize::try_from(View::u32_le_at(bytes, at)?).ok()?;
@@ -120,9 +130,10 @@ fn record(ctx: &DecodeContext<'_>, bytes: &[u8], at: usize) -> Option<(Property,
     if raw[length - 2..] != [0, 0] {
         return None;
     }
-    let name = ctx
+    let padded = ctx
         .utf16le_text(raw, length / 2 - 1, false, "Solid Edge property name")
         .ok()?;
+    let name = padded.trim_end_matches('\0').to_owned();
     if name.is_empty() || name.chars().any(char::is_control) {
         return None;
     }

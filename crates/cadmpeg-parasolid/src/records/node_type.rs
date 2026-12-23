@@ -66,7 +66,7 @@ pub const ATTRIB_DEF: u16 = 80;
 /// An attribute instance, `ATTRIBUTE`.
 pub const ATTRIBUTE: u16 = 81;
 /// Integer attribute values, `INT_VALUES`.
-pub(crate) const INT_VALUES: u16 = 82;
+pub const INT_VALUES: u16 = 82;
 /// Real attribute values, `REAL_VALUES`.
 pub const REAL_VALUES: u16 = 83;
 /// Character attribute values, `CHAR_VALUES`.

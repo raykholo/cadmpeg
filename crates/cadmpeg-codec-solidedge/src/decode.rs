@@ -14,8 +14,8 @@ use cadmpeg_ir::unknown::part::{Cause, DecodeParts, GivenUpRecord, Part};
 use cadmpeg_ir::{CadIr, SourceFidelity};
 
 use crate::{
-    assembly, brep, container, dialect, features, loss::SolidEdgeLossCode, partition, parts_lite,
-    settings, sheet_metal,
+    appearance, assembly, brep, container, dialect, features, loss::SolidEdgeLossCode, partition,
+    parts_lite, settings, sheet_metal,
 };
 use cadmpeg_container::compound::CompoundEntry;
 use cadmpeg_parasolid::precision;
@@ -65,10 +65,11 @@ pub(crate) fn decode(
                 settings::CLUSTER_STREAM
             )),
         };
+        let mut stored_styles = appearance::Stored::default();
         product.units = match &cluster {
             Ok(cluster) => {
-                let sets = settings::property_sets(ctx, cluster.window());
-                settings::unit_system(&sets, &mut body.losses)
+                stored_styles.settings = settings::property_sets(ctx, cluster.window());
+                settings::unit_system(&stored_styles.settings, &mut body.losses)
             }
             Err(reason) => {
                 body.losses
@@ -257,6 +258,12 @@ pub(crate) fn decode(
                 all_design_bodies_read &= records.is_terminated() && construction == 0;
                 design_bodies.extend(brep::design_bodies(&records, stream, &displays));
                 stored_resolutions.extend(resolutions);
+                stored_styles
+                    .construction
+                    .extend(brep::construction_bodies(&records, stream, &displays));
+                stored_styles
+                    .styles
+                    .extend(brep::stored_styles(&records, stream));
                 Ok::<_, CodecError>(())
             })?;
             match result {
@@ -306,6 +313,22 @@ pub(crate) fn decode(
                     &mut body.losses,
                 )?;
             }
+            stored_styles.keys.clone_from(&stored_bodies.keys);
+            stored_styles.design.clone_from(&design_bodies);
+            appearance::project(
+                ctx,
+                &member,
+                cluster,
+                &definition,
+                &stored_styles,
+                &mut ir,
+                &mut body.losses,
+            )?;
+        } else {
+            body.losses.push(
+                SolidEdgeLossCode::AttributesPending
+                    .note("the document storage does not read; its colours are not transferred"),
+            );
         }
         let mut layers = dialect::layers();
         for message in cadmpeg_parasolid::push_extras(
@@ -331,8 +354,6 @@ pub(crate) fn decode(
         for part in given_up {
             body.losses.push(part.commit(ctx, &mut ir, &mut fidelity)?);
         }
-        body.losses
-            .push(SolidEdgeLossCode::AttributesPending.note("body colours remain undecoded"));
     }
     let mut precisions = Vec::new();
     for held in &ir.geometry.bodies {
