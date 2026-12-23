@@ -153,7 +153,7 @@ fn analytic(kind: u8) -> Vec<u8> {
 
 #[test]
 fn circular_edge_states_a_circle_without_endpoints() {
-    let witness = super::edge_witness(&analytic(15)).unwrap();
+    let witness = super::edge_witness(&analytic(15), 16).unwrap();
     assert!(
         matches!(&witness.curves[..], [cadmpeg_ir::geometry::InlineCurve::Circle(circle)] if (circle.radius().get() - 5.0).abs() < EPS_MM)
     );
@@ -161,12 +161,28 @@ fn circular_edge_states_a_circle_without_endpoints() {
 }
 
 #[test]
+fn a_circle_record_ends_after_its_ratio() {
+    let witness = super::edge_witness(&analytic(15)[..97], 16).unwrap();
+    assert_eq!(witness.curves.len(), 1);
+}
+
+#[test]
 fn arc_states_a_circle_and_both_endpoints() {
-    let witness = super::edge_witness(&analytic(16)).unwrap();
+    let witness = super::edge_witness(&analytic(16), 16).unwrap();
     assert_eq!(witness.curves.len(), 1);
     let endpoints = witness.endpoints.unwrap();
     assert!((endpoints[0].get().x - 15.0).abs() < EPS_MM);
     assert!((endpoints[1].get().y - 25.0).abs() < EPS_MM);
+}
+
+#[test]
+fn an_arc_with_a_start_angle_starts_at_that_angle() {
+    let mut bytes = analytic(16);
+    bytes[97..105].copy_from_slice(&std::f64::consts::FRAC_PI_2.to_le_bytes());
+    bytes[105..113].copy_from_slice(&std::f64::consts::PI.to_le_bytes());
+    let endpoints = super::edge_witness(&bytes, 16).unwrap().endpoints.unwrap();
+    assert!((endpoints[0].get().y - 25.0).abs() < EPS_MM);
+    assert!((endpoints[1].get().x - 5.0).abs() < EPS_MM);
 }
 
 #[test]
@@ -185,6 +201,54 @@ fn cylindrical_face_states_a_cylinder() {
         super::face_witness(&analytic(23)).unwrap().surface,
         Some(cadmpeg_ir::geometry::InlineSurface::Cylinder(_))
     ));
+}
+
+fn face_picks_of(bytes: &[u8]) -> (Vec<cadmpeg_ir::design::selection::Picked>, bool) {
+    let object = crate::psm::Object {
+        id: 7,
+        form: 0,
+        flags: 0,
+        bytes,
+    };
+    let (selection, read) =
+        super::face_selection::<cadmpeg_ir::design::selection::Unordered>(&object);
+    match selection.picks {
+        cadmpeg_ir::design::selection::Picks::Named(picks) => (picks.into_vec(), read),
+        _ => (Vec::new(), read),
+    }
+}
+
+#[test]
+fn each_geometry_record_of_a_face_proxy_is_one_pick() {
+    // Two faces on one cylinder stay two picks.
+    let mut bytes = analytic(23);
+    bytes.extend(analytic(23));
+    let (picks, read) = face_picks_of(&bytes);
+    assert_eq!(picks.len(), 2);
+    assert!(read);
+    assert!(picks
+        .iter()
+        .all(|pick| pick.native.is_some() && pick.witness.is_some()));
+
+    // A face without a decoded carrier is a pick without geometry.
+    let mut other = analytic(24);
+    other[..6].copy_from_slice(&super::OTHER_FACE_CLASS);
+    bytes.extend(other);
+    let (picks, read) = face_picks_of(&bytes);
+    assert_eq!(picks.len(), 3);
+    assert!(!read);
+    assert_eq!(
+        picks.iter().filter(|pick| pick.witness.is_none()).count(),
+        1
+    );
+}
+
+#[test]
+fn a_record_of_an_edge_leaves_a_face_selection_unread() {
+    let mut bytes = analytic(23);
+    bytes.extend(analytic(16));
+    let (picks, read) = face_picks_of(&bytes);
+    assert!(picks.is_empty() && !read);
 }
 
 #[test]
@@ -207,12 +271,233 @@ fn absent_geometry_keeps_the_pick_unread() {
 
 #[test]
 fn unknown_edge_geometry_stays_unread() {
-    assert!(super::edge_witness(&analytic(17)).is_none());
+    assert!(super::edge_witness(&analytic(17), 16).is_none());
 }
 
 #[test]
 fn invalid_circle_frame_stays_unread() {
     let mut bytes = analytic(15);
     bytes[57..65].copy_from_slice(&0.0_f64.to_le_bytes());
-    assert!(super::edge_witness(&bytes).is_none());
+    assert!(super::edge_witness(&bytes, 16).is_none());
+}
+
+fn picks_of(bytes: &[u8]) -> (Vec<cadmpeg_ir::design::selection::Picked>, bool) {
+    let object = crate::psm::Object {
+        id: 1,
+        form: 0,
+        flags: 0,
+        bytes,
+    };
+    let (selection, read) =
+        super::edge_selection::<cadmpeg_ir::design::selection::Ordered>(&object);
+    let cadmpeg_ir::design::selection::Picks::Named(picks) = selection.picks else {
+        panic!("expected named picks");
+    };
+    (picks.into_vec(), read)
+}
+
+#[test]
+fn each_geometry_record_of_an_edge_proxy_is_one_pick() {
+    let mut bytes = proxy(185, [0.0; 3], [1.0, 0.0, 0.0], 0.010);
+    bytes.extend(&proxy(185, [0.010, 0.0, 0.0], [0.0, 1.0, 0.0], 0.020)[104..]);
+    bytes.extend(analytic(16));
+    let (picks, read) = picks_of(&bytes);
+    assert!(read);
+    let ends: Vec<_> = picks
+        .iter()
+        .map(|pick| pick.witness.as_ref().unwrap().endpoints.unwrap()[1].get())
+        .collect();
+    assert_eq!(ends.len(), 3);
+    assert!((ends[0].x - 10.0).abs() < EPS_MM);
+    assert!((ends[1].y - 20.0).abs() < EPS_MM);
+    assert!((ends[2].y - 25.0).abs() < EPS_MM);
+}
+
+#[test]
+fn each_edge_record_that_does_not_read_is_a_named_pick() {
+    let mut bytes = proxy(185, [0.0; 3], [1.0, 0.0, 0.0], 0.010);
+    bytes.extend(analytic(17));
+    bytes.extend(analytic(17));
+    let (picks, read) = picks_of(&bytes);
+    assert!(!read);
+    let names: Vec<_> = picks
+        .iter()
+        .map(|pick| pick.native.as_ref().map(|name| name.value.clone()))
+        .collect();
+    let named = |index| {
+        Some(cadmpeg_ir::design::names::NativeNameValue::Integers(vec![
+            1, index,
+        ]))
+    };
+    assert_eq!(names, [None, named(1), named(2)]);
+    assert!(picks[0].witness.is_some());
+}
+
+#[test]
+fn a_repeated_edge_record_is_one_pick() {
+    let record = proxy(185, [0.0; 3], [1.0, 0.0, 0.0], 0.010);
+    let (picks, read) = picks_of(&[record.clone(), record].concat());
+    assert!(read);
+    assert_eq!(picks.len(), 1);
+}
+
+/// A spline face of 3 by 2 poles, of degree 2 in u and 1 in v, with its
+/// geometry class identifier. Pole (u, v) is at (10u, 20v, 0) mm.
+fn spline_face(flag: u32, weights: &[f64]) -> Vec<u8> {
+    let mut bytes = vec![0xa0, 0x09, 0x1d, 0x96, 0x16, 0x3a];
+    bytes.extend(super::GEOMETRY_TAIL);
+    bytes.push(24);
+    let reals = |bytes: &mut Vec<u8>, values: &[f64]| {
+        for value in values {
+            bytes.extend(value.to_le_bytes());
+        }
+    };
+    bytes.extend(3_u32.to_le_bytes());
+    bytes.extend(2_u32.to_le_bytes());
+    for v in [0.0, 0.02] {
+        for u in [0.0, 0.01, 0.02] {
+            reals(&mut bytes, &[u, v, 0.0]);
+        }
+    }
+    bytes.extend(flag.to_le_bytes());
+    reals(&mut bytes, weights);
+    bytes.extend(6_u32.to_le_bytes());
+    reals(&mut bytes, &[0.0, 0.0, 0.0, 1.0, 1.0, 1.0]);
+    bytes.extend(4_u32.to_le_bytes());
+    reals(&mut bytes, &[0.0, 0.0, 1.0, 1.0]);
+    bytes
+}
+
+fn spline_of(bytes: &[u8]) -> cadmpeg_ir::geometry::nurbs::NurbsSurface {
+    match super::face_witness(bytes).unwrap().surface {
+        Some(cadmpeg_ir::geometry::InlineSurface::Nurbs(surface)) => surface,
+        other => panic!("expected a spline surface, found {other:?}"),
+    }
+}
+
+#[test]
+fn a_spline_face_states_its_poles_with_u_fastest() {
+    let surface = spline_of(&spline_face(0, &[]));
+    assert_eq!((surface.u_degree(), surface.v_degree()), (2, 1));
+    assert!(surface.weights().is_none());
+    let pole = surface.pole(2, 1).unwrap().get();
+    assert!((pole.x - 20.0).abs() < EPS_MM);
+    assert!((pole.y - 20.0).abs() < EPS_MM);
+}
+
+#[test]
+fn a_rational_spline_face_states_weights_in_pole_order() {
+    let surface = spline_of(&spline_face(1, &[1.0, 0.5, 1.0, 1.0, 0.25, 1.0]));
+    let weights = surface.weights().unwrap();
+    assert_eq!(weights[1][0].get(), 0.5);
+    assert_eq!(weights[1][1].get(), 0.25);
+    let pole = surface.pole(1, 1).unwrap().get();
+    assert!((pole.x - 10.0).abs() < EPS_MM);
+    assert!((pole.y - 20.0).abs() < EPS_MM);
+}
+
+#[test]
+fn an_invalid_spline_face_states_no_surface() {
+    assert!(super::face_witness(&spline_face(2, &[])).is_none());
+    assert!(super::face_witness(&spline_face(1, &[1.0, 0.0, 1.0, 1.0, 1.0, 1.0])).is_none());
+    let whole = spline_face(0, &[]);
+    assert!(super::face_witness(&whole[..whole.len() - 1]).is_none());
+    for (at, count) in [(17, 0_u32), (17, u32::MAX), (21, 3), (173, 5)] {
+        let mut bytes = whole.clone();
+        bytes[at..at + 4].copy_from_slice(&count.to_le_bytes());
+        assert!(super::face_witness(&bytes).is_none(), "{at} {count}");
+    }
+}
+
+fn spline_edge(flag: u32, weights: &[f64], last: [f64; 3]) -> Vec<u8> {
+    let mut bytes = vec![0x2e, 0x54, 0xc8, 0x71, 0x16, 0x3a];
+    bytes.extend(super::GEOMETRY_TAIL);
+    bytes.push(27);
+    bytes.extend(3_u32.to_le_bytes());
+    for value in [[0.0; 3], [0.01, 0.01, 0.0], last].concat() {
+        bytes.extend(value.to_le_bytes());
+    }
+    bytes.extend(flag.to_le_bytes());
+    for value in weights {
+        bytes.extend(value.to_le_bytes());
+    }
+    bytes.extend(6_u32.to_le_bytes());
+    for value in [0.0_f64, 0.0, 0.0, 1.0, 1.0, 1.0] {
+        bytes.extend(value.to_le_bytes());
+    }
+    bytes
+}
+
+fn spline_edge_of(bytes: &[u8]) -> (cadmpeg_ir::geometry::nurbs::NurbsCurve, bool) {
+    let (picks, complete) = picks_of(bytes);
+    assert!(complete);
+    let witness = picks[0].witness.as_ref().unwrap();
+    let Some(cadmpeg_ir::geometry::InlineCurve::Nurbs(curve)) = witness.curves.first() else {
+        panic!("expected a spline curve");
+    };
+    (curve.clone(), witness.endpoints.is_some())
+}
+
+#[test]
+fn a_spline_edge_states_its_curve_and_distinct_end_poles() {
+    let (curve, ends) = spline_edge_of(&spline_edge(0, &[], [0.02, 0.0, 0.0]));
+    assert_eq!((curve.degree(), curve.pole_count()), (2, 3));
+    assert!((curve.control_points()[2].get().x - 20.0).abs() < EPS_MM);
+    assert!(curve.weights().is_none());
+    assert!(ends);
+    let (curve, ends) = spline_edge_of(&spline_edge(1, &[1.0, 0.5, 1.0], [0.0; 3]));
+    assert_eq!(curve.weights().unwrap()[1].get(), 0.5);
+    assert!(!ends);
+}
+
+#[test]
+fn an_invalid_spline_edge_stays_unread() {
+    let whole = spline_edge(0, &[], [0.02, 0.0, 0.0]);
+    for bytes in [
+        spline_edge(2, &[], [0.02, 0.0, 0.0]),
+        whole[..whole.len() - 1].to_vec(),
+    ] {
+        assert!(!picks_of(&bytes).1);
+    }
+}
+
+fn faces_of(count: u32, records: &[u8]) -> (usize, bool) {
+    let bytes = crate::test_support::topology_proxy(10, 1, count, records);
+    let object = crate::psm::Object {
+        id: 1,
+        form: 0,
+        flags: 0,
+        bytes: &bytes,
+    };
+    let (selection, complete) =
+        super::face_selection::<cadmpeg_ir::design::selection::Unordered>(&object);
+    let picks = match selection.picks {
+        cadmpeg_ir::design::selection::Picks::Named(picks) => picks.into_vec().len(),
+        _ => 0,
+    };
+    (picks, complete)
+}
+
+#[test]
+fn a_face_selection_is_complete_when_each_stated_record_reads() {
+    let cylinder = analytic(23);
+    let spline = spline_face(0, &[]);
+    let both = [cylinder.clone(), spline].concat();
+    assert_eq!(faces_of(2, &both), (2, true));
+    assert_eq!(faces_of(3, &both), (2, false));
+    let unread = [cylinder, analytic(17)].concat();
+    assert_eq!(faces_of(2, &unread), (2, false));
+    assert_eq!(faces_of(0, &[]), (0, false));
+}
+
+#[test]
+fn a_whole_body_proxy_states_its_body_identifier() {
+    let body = crate::test_support::topology_proxy(15, 7, 0, &[]);
+    assert_eq!(super::picked_body(&body), Some(7));
+    for (at, value) in [(16, 0), (17, 1), (30, 1)] {
+        let mut other = body.clone();
+        other[at] = value;
+        assert_eq!(super::picked_body(&other), None);
+    }
+    assert_eq!(super::picked_body(&body[..24]), None);
 }

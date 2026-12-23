@@ -1,0 +1,295 @@
+// SPDX-License-Identifier: Apache-2.0
+#![allow(clippy::unwrap_used)]
+
+use std::io::Cursor;
+
+use cadmpeg_ir::codec::{Codec, DecodeOptions, DecodeResult};
+use cadmpeg_ir::design::dimension::Dimension;
+use cadmpeg_ir::design::feature::{FeatureOperation, OperationFamily};
+use cadmpeg_ir::design::ops::sheet_metal::{
+    BendSpec, FlangeWidth, RadiusSide, ReliefShape, SheetMetal, SheetMetalKind,
+};
+use cadmpeg_ir::design::options::{NativeOption, Thickness, WallSide};
+use cadmpeg_ir::design::selection::Picks;
+use cadmpeg_ir::topology::Unstated;
+
+use crate::loss::SolidEdgeLossCode;
+use crate::test_support::{
+    attached_contour_document, AttachedContour, EdgeSpec, Member2d, ProfileFrame, Slot,
+};
+use crate::SolidEdgeCodec;
+
+/// Agreement of a computed millimetre value with the hand-computed one.
+const EPS_VALUE: f64 = 1e-9;
+
+const UNREAD: SolidEdgeLossCode = SolidEdgeLossCode::SheetMetalContourFlangeUnread;
+const ASSUMED: SolidEdgeLossCode = SolidEdgeLossCode::SheetMetalContourFlangeAttachmentAssumed;
+
+/// A profile plane whose normal is -Y and whose second axis is +Z.
+const XZ: ProfileFrame = ProfileFrame {
+    origin: [0.0, 0.0, 0.0],
+    normal: [0.0, -1.0, 0.0],
+    x_axis: [1.0, 0.0, 0.0],
+};
+
+/// The edge along +Y from the profile start.
+const FIRST: EdgeSpec = EdgeSpec {
+    start: [0.0, 0.0, 0.0],
+    direction: [0.0, 1.0, 0.0],
+    length: 0.05,
+};
+const SECOND: EdgeSpec = EdgeSpec {
+    start: [0.04, 0.0, 0.0],
+    direction: [-1.0, 0.0, 0.0],
+    length: 0.04,
+};
+const THIRD: EdgeSpec = EdgeSpec {
+    start: [0.0, 0.05, 0.0],
+    direction: [1.0, 0.0, 0.0],
+    length: 0.04,
+};
+
+fn upright() -> [Member2d; 1] {
+    [Member2d::Line([0.0, 0.0, 0.0, 0.03])]
+}
+
+fn slots() -> Vec<(usize, Slot)> {
+    vec![
+        (124, Slot::Double(3.0)),
+        (152, Slot::Double(0.002)),
+        (180, Slot::Double(14.0)),
+        (208, Slot::Double(2.0)),
+        (264, Slot::Double(0.001)),
+        (292, Slot::Double(0.33)),
+        (348, Slot::Double(51.0)),
+        (376, Slot::Double(0.004)),
+        (404, Slot::Double(0.005)),
+    ]
+}
+
+fn with(after: usize, slot: Slot) -> Vec<(usize, Slot)> {
+    let mut slots = slots();
+    slots.retain(|(at, _)| *at != after);
+    slots.push((after, slot));
+    slots
+}
+
+fn decode(spec: &AttachedContour<'_>) -> DecodeResult {
+    SolidEdgeCodec
+        .decode(
+            &mut Cursor::new(attached_contour_document(spec)),
+            &DecodeOptions::default(),
+        )
+        .unwrap()
+}
+
+fn decode_slots(slots: &[(usize, Slot)]) -> DecodeResult {
+    decode(&AttachedContour {
+        frame: &XZ,
+        members: &upright(),
+        first: &[FIRST],
+        more: &[],
+        slots,
+    })
+}
+
+fn sheet(result: &DecodeResult) -> &SheetMetal {
+    let FeatureOperation::SheetMetal(sheet) = &result.ir().design.features[0].definition.operation
+    else {
+        panic!("expected a sheet-metal operation");
+    };
+    sheet
+}
+
+/// The edge count, the width, the thickness and the bend of the flange.
+fn flange(result: &DecodeResult) -> (usize, Option<&FlangeWidth>, Option<&Thickness>, &BendSpec) {
+    let SheetMetalKind::ContourFlange {
+        edges: Some(edges),
+        width,
+        extent: None,
+        thickness,
+        bend,
+        ..
+    } = &sheet(result).kind
+    else {
+        panic!("expected an attached contour flange");
+    };
+    let Picks::Named(picks) = &edges.picks else {
+        panic!("expected named edges");
+    };
+    (
+        picks.as_slice().len(),
+        width.as_ref(),
+        thickness.as_ref(),
+        bend,
+    )
+}
+
+fn side(result: &DecodeResult) -> Option<&WallSide> {
+    let Some(Thickness::OneSide {
+        value: Some(Dimension::Literal(value)),
+        side,
+    }) = flange(result).2
+    else {
+        panic!("expected a one-sided thickness");
+    };
+    assert!((value.get() - 2.0).abs() <= EPS_VALUE);
+    side.as_ref()
+}
+
+fn count(result: &DecodeResult, code: SolidEdgeLossCode) -> usize {
+    let code = code.note(String::new()).code;
+    result
+        .report()
+        .losses
+        .iter()
+        .filter(|loss| loss.code == code)
+        .count()
+}
+
+#[test]
+fn an_attached_contour_flange_states_its_edges_thickness_bend_and_relief() {
+    let members = upright();
+    let slots = slots();
+    let result = decode(&AttachedContour {
+        frame: &XZ,
+        members: &members,
+        first: &[FIRST],
+        more: &[SECOND, THIRD],
+        slots: &slots,
+    });
+    let (edges, width, _, bend) = flange(&result);
+    assert_eq!(edges, 3);
+    assert_eq!(width, Some(&FlangeWidth::Full));
+    assert_eq!(side(&result), Some(&WallSide::Right));
+    let Some(Dimension::Literal(radius)) = &bend.radius else {
+        panic!("expected a literal bend radius");
+    };
+    assert!((radius.get() - 1.0).abs() <= EPS_VALUE);
+    assert_eq!(bend.radius_side, Some(RadiusSide::Inside));
+    let relief = bend.relief.as_ref().unwrap();
+    assert!(matches!(&relief.shape, Some(ReliefShape::Native(name)) if name.as_str() == "square"));
+    let Some(Dimension::Literal(relief_width)) = &relief.width else {
+        panic!("expected a literal relief width");
+    };
+    let Some(Dimension::Literal(depth)) = &relief.depth else {
+        panic!("expected a literal relief depth");
+    };
+    assert!((relief_width.get() - 4.0).abs() <= EPS_VALUE);
+    assert!((depth.get() - 5.0).abs() <= EPS_VALUE);
+    assert_eq!((count(&result, UNREAD), count(&result, ASSUMED)), (0, 2));
+    assert_eq!(result.ir().design.features[0].unstated, None);
+    let codes = &sheet(&result).native_options;
+    for (name, expected) in [
+        ("extent_kind", 14),
+        ("thickness_side", 3),
+        ("projection_side", 2),
+    ] {
+        let key = format!("solidedge:{name}");
+        let option = codes.iter().find(|(k, _)| k.as_str() == key).unwrap().1;
+        assert_eq!(
+            option,
+            &NativeOption::Integer(Dimension::Literal(expected)),
+            "{name}"
+        );
+    }
+    let mut ir = result.ir().clone();
+    ir.source = None;
+    assert!(cadmpeg_ir::validate::validate_neutral(&ir).unwrap().is_ok());
+}
+
+#[test]
+fn another_extent_kind_states_no_width() {
+    let mut slots = with(180, Slot::Double(13.0));
+    slots.push((236, Slot::Dim(0.02)));
+    let result = decode_slots(&slots);
+    assert_eq!(flange(&result).1, None);
+    assert_eq!(count(&result, UNREAD), 1);
+    assert!(sheet(&result)
+        .native_options
+        .keys()
+        .any(|key| key.as_str() == "solidedge:extent_distance"));
+    assert_eq!(
+        result.ir().design.features[0].unstated,
+        Some(Unstated::Members)
+    );
+}
+
+#[test]
+fn another_side_code_states_no_sheet_side() {
+    for slots in [with(124, Slot::Double(1.0)), with(208, Slot::Double(1.0))] {
+        let result = decode_slots(&slots);
+        assert_eq!(side(&result), None);
+        assert_eq!((count(&result, UNREAD), count(&result, ASSUMED)), (1, 1));
+    }
+}
+
+#[test]
+fn a_profile_that_ends_at_the_edge_states_no_sheet_side() {
+    let result = decode(&AttachedContour {
+        frame: &XZ,
+        members: &[Member2d::Line([0.0, 0.03, 0.0, 0.0])],
+        first: &[FIRST],
+        more: &[],
+        slots: &slots(),
+    });
+    assert_eq!(side(&result), None);
+    assert_eq!(flange(&result).1, Some(&FlangeWidth::Full));
+}
+
+#[test]
+fn an_edge_that_is_not_normal_to_the_profile_states_no_width_and_no_side() {
+    let away = EdgeSpec {
+        start: [0.0, 0.01, 0.0],
+        ..FIRST
+    };
+    for edge in [SECOND, away] {
+        let result = decode(&AttachedContour {
+            frame: &XZ,
+            members: &upright(),
+            first: &[edge],
+            more: &[],
+            slots: &slots(),
+        });
+        assert_eq!(flange(&result).1, None);
+        assert_eq!(side(&result), None);
+        assert_eq!((count(&result, UNREAD), count(&result, ASSUMED)), (2, 0));
+    }
+}
+
+#[test]
+fn relief_type_53_states_no_relief() {
+    let result = decode_slots(&with(348, Slot::Double(53.0)));
+    assert_eq!(flange(&result).3.relief, None);
+    assert_eq!(count(&result, UNREAD), 0);
+}
+
+#[test]
+fn a_missing_scalar_slot_is_unread_and_the_flange_is_still_stated() {
+    for after in [152, 264, 292, 348, 376, 404] {
+        let result = decode_slots(&with(after, Slot::Empty));
+        assert_eq!(flange(&result).0, 1, "{after}");
+        assert_eq!(count(&result, UNREAD), 1, "{after}");
+        let assumed = if after == 152 { 1 } else { 2 };
+        assert_eq!(count(&result, ASSUMED), assumed, "{after}");
+    }
+}
+
+#[test]
+fn a_flange_without_a_first_edge_stays_unresolved() {
+    let result = decode(&AttachedContour {
+        frame: &XZ,
+        members: &upright(),
+        first: &[],
+        more: &[SECOND],
+        slots: &slots(),
+    });
+    assert!(matches!(
+        result.ir().design.features[0].definition.operation,
+        FeatureOperation::Unresolved {
+            family: OperationFamily::SheetMetal,
+            ..
+        }
+    ));
+    assert_eq!(count(&result, UNREAD), 1);
+}

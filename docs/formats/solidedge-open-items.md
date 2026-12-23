@@ -38,9 +38,9 @@
 
 **Question.** Which field separates a mirror copy from a pattern in a `CLSID_JMGroup` feature, where do functions outside §5.3 and `CLSID_JMGroup` features store their profiles, and where do swept, lofted, hole, round, chamfer and thin-wall features store their operands?
 
-**Known.** A `CLSID_JMGroup` object has a different layout from a `CLSID_JMPart` object after its frame. A `CLSID_JMPart` object stores its function name at the position in §4.2. The profile positions for the nine functions in §5.3 are settled. Extruded and revolved features store their parameters in the slots of §6.1. Swept and lofted features store their first profile at the §5.3 position. The profile object stores its own frame and a plane identifier. The plane class and equality of its origin, `A` and `B` with the profile frame are unverified. A navigator profile can use the frame and profile-2d list of §5.1 directly. The decoder assumes standalone sketch ownership. Fields after the stated profile prefix remain opaque. Section 6.6 states the name-relative reference slots of a part copy. The decoder assumes a linked stored body and x, y and z scale factors, with `feature.part-copy-assumed`. It keeps readable numeric slots as native options and states a readable site link as an external product definition. Equal positive scale factors also state uniform scale. Source picks, placement, associativity and mirror controls remain unread; `feature.part-copy-unread` names them and the feature is unstated. Section 6.6 resolves the result body when the part copy is the only feature that can change body state and the document has one design body. Other result-body associations remain unread. A first source slot of another class keeps the operation native.
+**Known.** A `CLSID_JMGroup` object has a different layout from a `CLSID_JMPart` object after its frame. A `CLSID_JMPart` object stores its function name at the position in §4.2. The profile positions for the nine functions in §5.3 are settled. The group fields after the counted seed list of a smart pattern (§8.1), which can state suppressed occurrences, are not read. Extruded and revolved features store their parameters in the slots of §6.1. Swept and lofted features store their first profile at the §5.3 position. The profile object stores its own frame and a plane identifier. The plane class and equality of its origin, `A` and `B` with the profile frame are unverified. A navigator profile can use the frame and profile-2d list of §5.1 directly. The decoder assumes standalone sketch ownership. Fields after the stated profile prefix remain opaque. Section 6.6 states the name-relative reference slots of a part copy. The decoder assumes a linked stored body and x, y and z scale factors, with `feature.part-copy-assumed`. It keeps readable numeric slots as native options and states a readable site link as an external product definition. Equal positive scale factors also state uniform scale. The slot at 180 holds the mirror plane; it states the placement as a reflection, or as the identity when it is `0`. Source picks, associativity and link state remain unread; `feature.part-copy-unread` names them and the feature is unstated. Section 6.6 resolves the result body when the part copy is the only feature that can change body state and the document has one design body. Other result-body associations remain unread. A first source slot of another class keeps the operation native.
 
-**Need.** Save a fast mirror with only the seed changed, then with only the plane changed. Compare group slots 106 and 337 and the function slot at name end + 68. Confirm that these operands state one mirror of the seed. Save a base part with one standalone profile. Save separate copies with only the profile geometry changed, only its plane changed, and only its visibility changed. Save another copy that consumes that profile in an extrusion. Compare the navigator entries and profile references to establish ownership and state. Save mirror and pattern documents with one parameter changed. Save features with functions outside §5.3 with only the profile changed. Save documents of each other feature kind that differ in one parameter. Compare the feature operands. Save a profile on a moved or rotated plane and compare the profile frame with the referenced plane record. For a part copy, establish the source selection, placement, mirror controls, link state and result-body association: start with one asymmetric source body and a destination with one linked part copy at its default placement. Save the source and destination, then save the unchanged destination again. Make each variant from the first destination, with exactly one change: translate along one axis; rotate about one axis; change uniform scale; enable each mirror control separately; disable the source link; replace the source with a second document; select a different source body. Export the destination result for each variant. Also edit one source parameter and rebuild the linked destination. Compare the feature, referenced objects, document-link streams and result-body association. Use the unchanged second save to exclude save noise.
+**Need.** Save a smart pattern with one suppressed occurrence, and compare the group fields after its seed list. Save a fast mirror with only the seed changed, then with only the plane changed. Compare group slots 106 and 337 and the function slot at name end + 68. Confirm that these operands state one mirror of the seed. Save a base part with one standalone profile. Save separate copies with only the profile geometry changed, only its plane changed, and only its visibility changed. Save another copy that consumes that profile in an extrusion. Compare the navigator entries and profile references to establish ownership and state. Save mirror and pattern documents with one parameter changed. Save features with functions outside §5.3 with only the profile changed. Save documents of each other feature kind that differ in one parameter. Compare the feature operands. Save a profile on a moved or rotated plane and compare the profile frame with the referenced plane record. For a part copy, establish the source selection, the order of scale and reflection, link state and result-body association: start with one asymmetric source body and a destination with one linked part copy at its default placement. Save the source and destination, then save the unchanged destination again. Make each variant from the first destination, with exactly one change: translate along one axis; rotate about one axis; change uniform scale; mirror about a plane that does not contain the origin, at scale 1 and at scale 2; disable the source link; replace the source with a second document; select a different source body. Export the destination result for each variant. Also edit one source parameter and rebuild the linked destination. Compare the feature, referenced objects, document-link streams and result-body association. Use the unchanged second save to exclude save noise.
 
 A protrusion or cutout of extent kind `72` names a `CLSID_JMKeyPointExtent` object
 at name-end + 184. The object names a vertex topology proxy at offset 200
@@ -51,15 +51,29 @@ reference from that proxy to the upstream vertex under parameter edits
 and feature suppression, and the role of the plane reference.
 The limiting-object slot can name `CLSID_JExtRefObject` instead of a
 topology proxy. That object can carry the same vertex record, which gives the
-point limit. Its target and reference scope are unresolved. Without the record,
+point limit, and the names of its source document and occurrences (§6.2). The
+decoder charges `feature.external-vertex-assumed`. The vertex of the source
+document that the object selects is unresolved. Without the record,
 the decoder keeps `feature.extent-unread`. Save a key-point extent to a local
 vertex and a separate copy to an external vertex. Change the referenced vertex,
 then suppress its owner. Compare the external-reference objects and the rebuilt
 limits.
 Extent kind `15` uses a start reference plane at +268 and an end reference
 plane at +296, or zero at +296 and an end-face topology proxy at +240.
-The side slot holds `1` or `2`. The end reference plane
+The side slot holds `1` or `2`, or names no object. The end reference plane
 can be tilted. The decoder charges `feature.limit-planes-assumed` (§6.2).
+The meaning of the side for two planes that cross inside the profile is open;
+the decoder keeps the stored order with `feature.limit-order-assumed`. Save one
+extent between crossing planes with side `1` and with side `2`, and compare the
+walls. The part of a picked body that ends the extent is open; the decoder
+charges `feature.limit-body-assumed`. Save an extent that ends at a
+construction surface which the profile sweep meets twice, with both sides.
+The feature that supplies a picked body is not stated: the decoder does not
+read the creator of the body record in §12.3.
+The meaning of the side for two planes that cross inside the profile is open;
+the decoder keeps the stored order with `feature.limit-order-assumed`. Save one
+extent between crossing planes with side `1` and with side `2`, and compare the
+walls.
 Need the persistent reference from the end-face proxy to its upstream face
 under parameter edits and feature suppression.
 Hole extent kind `14` uses the §6.2 next-face reading with
@@ -73,13 +87,21 @@ parameters fixed.
 
 ### DR-1097. Body role values and the position of body records
 
-**Question.** Which role number does a design sheet body or a design wire body carry, what does bit `0x0040` of the flag word of a body entry state, what does the entry ordinal of §12.2 count, and what is the layout of a body record whose byte 3 is not `0x84`?
+**Question.** Which role number does a design sheet body or a design wire body carry, what does bit `0x0040` of the flag word of a body entry state, what does the entry ordinal of §12.2 count, what is the layout of a body record whose marker is not in §12.3, what does the text of the creator form 2 name, does the feature list of a body record name the target bodies of a Boolean feature in a part with two design bodies, and what do the two words of value 1 in an older design body record state?
 
-**Known.** Only the role numbers 86 and 96 occur in the documents read; a sheet-metal body and a design body added after the first carry 86. §12.3 states the field that locates the first body record and the record layout, including the variable tail. In the documents read, the only bit of the flag word that changes with display, style, name, active body, or body type is `0x0800`; bit `0x00100000` is clear when all features of the body are suppressed. The entry ordinal of a part with one body takes the values 1 to 5 as features are added, suppressed, or rolled back. A converted construction body adds a record whose byte 3 is not `0x84`.
+**Known.** Only the role numbers 86 and 96 occur in the documents read; a sheet-metal body and a design body added after the first carry 86. §12.3 states the field that locates the first body record and the record layout, including the variable tail. In the documents read, the only bit of the flag word that changes with display, style, name, active body, or body type is `0x0800`; bit `0x00100000` is clear when all features of the body are suppressed. The entry ordinal of a part with one body takes the values 1 to 5 as features are added, suppressed, or rolled back. A converted construction body adds a record whose marker is not in §12.3. A design body that a part copy made can state its creator by text, and so can a second design body in a part with a multi-body Boolean. In documents with one design body, the record lists the Boolean features of the body. No document read with two design bodies relates a cutout or a hole to one record. The decoder reads the list as the target bodies under `feature.boolean-target-assumed` (§12.2). §12.3 states the older record form. In the older records read, the two words are 1, the document has one design body, and no field states the number of records. An older owner without body records states no features of its body; the decoder then assumes that each protrusion and pattern joined the one design body.
 
-**Need.** A part with a design sheet body and a part with a design wire body, a part whose body entry sets bit `0x0040` with a stated cause, and a part with a converted construction body together with the same part before the conversion.
+**Need.** An older part with two separate protrusions that a third protrusion joins, saved after each of the three steps, once as a part and once as a sheet-metal part. A part with a design sheet body and a part with a design wire body, a part whose body entry sets bit `0x0040` with a stated cause, and a part with a converted construction body together with the same part before the conversion. Start from a metric part template with one 100 mm x 100 mm x 20 mm extruded protrusion. Use Add Body and make a second 100 mm x 100 mm x 20 mm protrusion 50 mm from the first. Save one copy for each of these changes: a 10 mm deep circular cutout of 20 mm diameter in the first body; the same cutout in the second body; one cutout through both bodies; a 10 mm hole in the second body. Save a further copy of the first state with a pattern of a protrusion whose instances do not touch the seed. Export STEP of each copy. Compare the body records, their feature lists and the cutout and hole objects.
 
 **Note.** A design sheet body and a design wire body cannot be created through the producer's automation interface: converting an open construction surface to a design body produces no model.
+
+### DR-4387. Effect of a group on design bodies
+
+**Question.** What does an active pattern or mirror group do when a seed is suppressed, and can a group of a protrusion or of an attached contour flange add a design body?
+
+**Known.** A group stores its own suppressed state (section 4.3) and its seed identifiers (section 8). The decoder gives a group the effect of the kinds of its seeds, for an active seed and for a suppressed seed. A group of cuts, holes, thin walls, rounds or chamfers keeps the number of design bodies. The effect of a group with a protrusion, attached contour flange or offset surface seed or without a resolved operation is not proved. The decoder then states a target from the sole design body record and charges `feature.boolean-target-assumed` (section 12.2).
+
+**Need.** Save a part with one protrusion, one cutout, a pattern of the cutout and a second cutout. Save a copy with only the seed cutout suppressed, and a copy with only the pattern suppressed. Compare the state words of the seed and the group, the feature list of the body record and the STEP exports. Repeat with a mirror, and with a second protrusion as the seed. Save one more copy in which the instances of the patterned protrusion do not touch the first body. Repeat the pattern with an attached contour flange as the seed. Compare the body entries and the body records.
 
 ### DR-1259. Navigator final state word
 
@@ -113,7 +135,7 @@ Save a document with one feature suppressed, move the rollback position, then sa
 
 **Question.** Does the `CLSID_JMPart` feature identifier in a topology proxy name the feature that created the selected edge?
 
-**Known.** The geometry records of straight-edge, planar-face, vertex and circular-edge proxies are in §7.6. A 559-byte proxy selects one straight edge. It holds `16`, `0x80000000` and the identifier of a `CLSID_JMPart` feature at object offset 360. In every read proxy that feature is the only feature before the selecting feature, so whether it is the feature that created the edge is not established. A byte at object offset 70 differs between edges of one feature. An 827-byte proxy selects the reference face of a chamfer.
+**Known.** The geometry records of straight-edge, planar-face, vertex, circular-edge and spline-edge proxies are in §7.6. The bytes after the knot vector of a spline edge record are not read. A 559-byte proxy selects one straight edge. It holds `16`, `0x80000000` and the identifier of a `CLSID_JMPart` feature at object offset 360. In every read proxy that feature is the only feature before the selecting feature, so whether it is the feature that created the edge is not established. A byte at object offset 70 differs between edges of one feature. An 827-byte proxy selects the reference face of a chamfer.
 
 **Need.** A chamfer on an edge that a cut created.
 
@@ -123,15 +145,19 @@ Save a document with one feature suppressed, move the rollback position, then sa
 
 **Known.** Set kind `1` is a constant radius and set kind `2` is a variable radius (§7.3). A corner round with unequal radii holds one set of kind `1` for each edge.
 
+The short dimension forms in §7.1 also supply finite extrusion depths.
+The radius slot of a set of kind `1` names a dimension (§7.1) or a
+`Double Value Object`. Each holds the constant radius in metres.
+
 **Need.** A round with a conic or G2 blend shape and a round with a setback, each with a copy that differs in one value, saved from the Solid Edge user interface.
 
 ### DR-1281. Side value 6
 
-**Question.** How does the side value `6` differ from the side value `3`?
+**Question.** How does the side value `6` differ from the side value `3`? How does the finite depth of a hole with side `3` divide between the two sides?
 
-**Known.** Both values extend a feature to both sides of the profile plane (§6.2). Cutouts of kind `14` and `16` store value `6`.
+**Known.** Both values extend a feature to both sides of the profile plane (§6.2). Cutouts of kind `14` and `16` store value `6`. Holes of kind `14` and `16` store value `3` and drill to both sides (§7.2).
 
-**Need.** One cutout through all material to both sides, saved with each of the side options that the Solid Edge user interface gives.
+**Need.** One cutout through all material to both sides, saved with each of the side options that the Solid Edge user interface gives. One hole of finite depth to both sides, with its profile plane inside the material, and a copy with only the depth changed.
 
 ### DR-1027. Tapped hole with counterbore
 
@@ -145,11 +171,11 @@ Save a document with one feature suppressed, move the rollback position, then sa
 
 ### DR-1028. Lofted feature operands
 
-**Question.** Where does a lofted feature store its centreline and its ruled option?
+**Question.** Where does a lofted feature store its centreline and its ruled option, and which operand list of the older form (§5.3) holds the guide curves?
 
-**Known.** A lofted feature stores its sections, guide curves and closed option at the §5.3 positions. The slot 112 + 20·`n` bytes after the end of the function name names a `Double Value Object` of value `1`, and the slots 168 + 20·`n` and 196 + 20·`n` name no object, in an open loft, a closed loft and a guided loft.
+**Known.** A lofted feature stores its sections, guide curves and closed option at the §5.3 positions. The slot 112 + 20·`n` bytes after the end of the function name names a `Double Value Object` of value `1`, and the slots 168 + 20·`n` and 196 + 20·`n` name no object, in an open loft, a closed loft and a guided loft. In the older form without a guide list, the operands hold two empty lists. The decoder reads each operand list whose entries are all profiles as guide curves with `feature.loft-guides-assumed`.
 
-**Need.** A loft with a centreline, and a ruled loft, each with a copy that changes the option.
+**Need.** An older loft without a guide curve and a copy with one guide curve. A loft with a centreline, and a ruled loft, each with a copy that changes the option.
 
 **Note.** The Solid Edge automation interface has no argument or member for a ruled loft or a centreline, so a copy cannot be saved from it.
 
@@ -183,22 +209,19 @@ Save a document with one feature suppressed, move the rollback position, then sa
 
 ### DR-1280. Old collection entry controls
 
-**Question.** What do the old collection control and entry controls select?
+**Question.** What do the old collection control and entry controls select? Are
+they the name counts of a references collection?
 
 **Known.** Collection form 1 stores a four-byte control after the count and
 entries with an identifier and a control word. Entry controls take values 0 and 1.
 Collection form 3 stores a byte bitmap and five-byte entries with a zero mark.
+A references collection stores its entries with the same two form bytes. There,
+the word before each identifier of form 1 is the byte count of a name, and the
+byte after each identifier of form 3 is the count byte of a name. An empty name
+gives the relation entries of both forms.
 
 **Need.** Save an assembly with one relation enabled, then suppressed. Compare
 the collection controls and the relation state.
-
-### DR-1198. Older references collection layout
-
-**Question.** How does the older `References Collection Object` store occurrence identifiers?
-
-**Known.** Older type tables name the classes `JAsmReference` and `JSite`; newer type tables name them `CLSID_JAsmReference` and `CLSID_JSite`. Four older assembly documents contain four references collections, 17 reference objects and 12 site objects, with root `JSite<N>` storages and an `Attach` stream. At the current collection identifier offset, three of 17 identifiers resolve to reference objects. No single identifier offset from 0 through 16 resolves all identifiers. In eight newer assembly documents, every listed identifier resolves at the current offset, and all 158 reference site fields name site-class objects.
-
-**Need.** Save an assembly with two occurrences, then add one occurrence while keeping the first two unchanged. Compare the references collection bytes, type table and object table to establish the count, identifier framing and order.
 
 ### DR-1247. Drawing active sheet and property blocks
 
@@ -295,14 +318,20 @@ selector and the scope of the projection preference.
 
 ### DR-1255. Drawing curve selectors and table ownership
 
-**Question.** Which selectors store weights, closed spline forms, secondary
-curve styles, whole-curve display state and indirect view ownership?
+**Question.** Which nonzero values can the spline weight word have, which fields
+store closed spline forms, and what separates selectors 2 and 3 and the undrawn
+values 0, 4, 10 and 11?
 
 **Known.** Primary tables store lines, full and segmented conics, circular arcs
 and polynomial splines. A secondary counted list stores silhouette curves,
-model face identifiers and trailing selectors. Hidden secondary lines have
-a distinct flag. Direct class-qualified view references select candidate owners.
-Auxiliary words, secondary selectors and indirect ownership remain unresolved. Selector 6 stores display bytes and interval limits; further clipping within a displayed line interval remains unresolved.
+model face identifiers and trailing selectors. A typed relation from the view
+table to the drawing view selects the owner. The word 1 after the poles of a
+spline precedes one weight for each pole. Selector 1 selects visible edges
+and selectors 2 and 3 select hidden edges. Selectors 4, 10 and 11 select
+undrawn curves. Selector 6 stores one display byte for each interval, with the
+same values, and the interval limits. Display byte 0 selects an undrawn
+interval; another drawn curve can lie on it. The trailing secondary selectors
+remain unresolved.
 The final selector is the whole-curve display candidate: `drawing_curve_line.flag`,
 `drawing_arc.flag`, `drawing_curve_circle.flag2` and
 `drawing_spline_tail.flag3` in the layout table. The candidate comparison has
@@ -318,13 +347,11 @@ The final selector is the whole-curve display candidate: `drawing_curve_line.fla
 
 The 16 curves under investigation comprise 12 lines and four splines with
 selector 4. The other four selector-4 curves are lines. The unmatched
-selector-6 curve is a displayed line interval. For the spline candidates,
+selector-6 curve is a line interval with display byte 0. For the spline candidates,
 `drawing_spline_tail.flag` is 0, `polynomial` is 1, `flag2` is 1 and
 `closed` is 0 in all four unmatched and all 20 matched splines. These fields
 do not separate the two groups. Selector 4 separates the unmatched whole
-curves, but the hidden-edge and suppressed-display meanings remain unresolved.
-The decoder retains its assumed undrawn state until a controlled display
-change establishes the selector meaning.
+curves.
 
 **Need.** Keep geometry fixed and change hidden-edge display, whole-curve
 suppression, line style and width separately. Compare the final selector
@@ -336,11 +363,11 @@ fields. Use separate views with repeated geometry to compare ownership routes.
 
 ### DR-1272. View-table prefix boundaries
 
-**Question.** Which prefix fields select the start of the counted curve sequence?
+**Question.** What do the prefix entries, the group reference and the lists after each curve group of a view table store?
 
-**Known.** The view-table layout has an unresolved region after the two orientation vectors and before the curve count. An extended prefix ends with an all-ones sentinel. The decoder uses this sentinel as an assumed boundary when the fixed count cannot fit the remaining bytes. The curve grammar includes lines, conics, arcs and polynomial splines. The secondary sequence adds two selector bytes to each curve record.
+**Known.** Ten unresolved bytes follow the two orientation vectors. A `u32` count and entries of 33 bytes follow, then one unresolved byte and the `u32` group count. Each curve group stores a `u32` reference, an all-ones marker, the primary records, the secondary records, two zero words, a counted list of `u32` pairs and a zero word. The group reference is a small ordinal or all ones. A counted list of unresolved records follows the last group.
 
-**Need.** Keep the model and view orientation fixed. Change the view display mode and model reference separately. Compare the prefix fields and the boundaries of both curve sequences.
+**Need.** Use an assembly drawing with two parts. Keep the view orientation fixed. Change the view display mode, hide one part and add one part in separate saves. Compare the prefix entries, the group references and the pairs with the part occurrences and the model edge identifiers.
 
 ### DR-3812. Drawing annotation placement and background text
 
@@ -354,9 +381,9 @@ fields. Use separate views with repeated geometry to compare ownership routes.
 
 **Question.** How does a protrusion or cutout combine consecutive profiles and the loops within each profile?
 
-**Known.** A protrusion or cutout stores profile identifiers at name-end + 72 + 20·`k` for `k` from zero through `n` − 1. The run ends at the first identifier that does not name a profile object. The extent-kind, side, profile-side and depth references move by 20·(`n` − 1) from their single-profile positions. The decoder reads the run as one combined region set and charges `feature.profile-combination-assumed`. CADIR v11 states the profiles as distinct sketch picks in one extrusion operation. A profile of the run that does not read is left out, with the feature members unstated and `feature.extent-unread`. A repeated profile or an unresolved required slot leaves the operation unresolved with `feature.extent-unread`.
+**Known.** A protrusion or cutout stores profile identifiers at name-end + 72 + 20·`k` for `k` from zero through `n` − 1. The run ends at the first identifier that does not name a profile object. The extent-kind, side, profile-side and depth references move by 20·(`n` − 1) from their single-profile positions. The decoder reads the run as one combined region set and charges `feature.profile-combination-assumed`. It assumes that the loops of all profiles nest alternately and that chains can close across profiles, and states these profiles as one sketch (§5.3). CADIR v11 states all other profiles as distinct sketch picks in one extrusion operation. The decoder does not decide the nesting of a profile with a spline, of profiles that cross or touch, or of profiles on different planes. A profile of the run that does not read is left out, with the feature members unstated and `feature.extent-unread`. A repeated profile or an unresolved required slot leaves the operation unresolved with `feature.extent-unread`.
 
-**Need.** Save one feature with one closed profile, then with two disconnected closed profiles. Save separate copies with only the depth changed and with only one profile changed. Save one sketch with two loops. Reopen each save, compare the profile references and shifted parameter slots, and compare the native and STEP regions to establish the combination and loop rules.
+**Need.** Save one feature with one closed profile, then with two disconnected closed profiles. Save separate copies with only the depth changed and with only one profile changed. Save one sketch with two loops. Save two nested profiles, two profiles whose chains close only together, and two profiles that cross. Reopen each save, compare the profile references and shifted parameter slots, and compare the native and STEP regions to establish the combination and loop rules.
 
 ### DR-3806. Reference-plane parent constraints
 
@@ -368,19 +395,19 @@ fields. Use separate views with repeated geometry to compare ownership routes.
 
 ### DR-3807. Absent sketch members and the remaining spline fields
 
-**Question.** Which absent profile member identifiers state an empty entry, and what do the spline fields outside the poles and knots state?
+**Question.** Which absent profile member identifiers state an empty entry, what do the spline fields outside the poles and knots state, and does the start angle of an elliptical arc follow the rule of its end angle?
 
-**Known.** Section 5.2 states the poles and knots of `CLSID_JBspCurve2d`. A `u32` at offset 10, the `u32` at offset 14 and the bytes after the last knot are not read. No field that states weights is known, so each spline is read as polynomial with `sketch.polynomial-assumed`. A direction byte of `CLSID_JArc2d` other than `0` or `1` is read as `1` with `sketch.arc-direction-assumed`. The identifier `0xFFFFFFFD` is read as an empty entry with `sketch.empty-member-assumed`. An identifier that the cluster does not hold and whose serial is in the free list of the space map is read as a deleted member with `sketch.deleted-member-assumed`. Another identifier that the cluster does not hold is an unread curve with `sketch.unread`.
+**Known.** Section 5.2 states the poles and knots of `CLSID_JBspCurve2d`. A `u32` at offset 10, the `u32` at offset 14 and the bytes after the last knot are not read. No field that states weights is known, so each spline is read as polynomial with `sketch.polynomial-assumed`. A direction byte of `CLSID_JArc2d` other than `0` or `1` is read as `1` with `sketch.arc-direction-assumed`. Section 5.2 states the fields of an `Elliptical Arc Object`; its start angle is read with the rule of its end angle, and the four bytes after the end angle are not read. The identifier `0xFFFFFFFD` is read as an empty entry with `sketch.empty-member-assumed`. An identifier that the cluster does not hold and whose serial is in the free list of the space map is read as a deleted member with `sketch.deleted-member-assumed`. Another identifier that the cluster does not hold is an unread curve with `sketch.unread`. The second member table (§5.1) names a curve at some of these entries. The curve replaces an entry that names no profile item, with `sketch.current-member-assumed`; at an entry `0xFFFFFFFF` it does so only when it closes the profile. At an entry `0xFFFFFFFD` it is not a boundary curve and is not stated. The state that the two identifiers record, and the role that they give to the curve of the second table, are not proven.
 
-**Need.** Save a sketch with one spline and a closing line. Save one variant per change: the pole count, the closure, one fit point, and a curve projected from a model edge. Save the same sketch with one curve deleted, with that curve restored, and with that curve changed to construction geometry. Reopen each save and compare the member list, the spline bytes and the STEP region.
+**Need.** Save a sketch with one spline and a closing line. Save one variant per change: the pole count, the closure, one fit point, and a curve projected from a model edge. Save a sketch with a line that joins both ends of an elliptical arc, and a copy with the arc in the opposite direction. Save the same sketch with one curve deleted, with that curve restored, and with that curve changed to construction geometry. Reopen each save and compare the member list, the spline bytes and the STEP region.
 
-### DR-3808. Construction offset direction and face membership
+### DR-3808. Construction offset direction and suppressed state
 
-**Question.** Which fields select offset direction, face membership and output closure?
+**Question.** Does side `2` offset along the outward normals, does the side select the direction for every source surface, which field selects output closure, and which bit of a construction object states that it is suppressed?
 
-**Known.** Section 12.1 states the counted offset function and its source, topology proxy and distance slots. The reader checks operand classes. It assumes a copy offset along surface normals and charges `feature.construction-offset-assumed`.
+**Known.** Section 12.1 states the state word, the counted offset function and its topology proxy, side and distance slots. The proxy holds one geometry record for each selected face. Side `1` offsets against the outward normals of the faces of a solid. The reader assumes side `2` along them and charges `feature.construction-offset-assumed`. It reads the suppressed bit of a part function and charges `feature.construction-state-assumed`. The surface fields of a face record of kind `24` are not read.
 
-**Need.** Save a base part with one construction offset and an unchanged second save. Save one variant per change: reverse direction, select a different face, change distance, enable closure, and use a construction surface as the source. Reopen and rebuild each variant. Compare the function slots and proxy payloads.
+**Need.** Save a base part with one construction offset and an unchanged second save. Save one variant per change: reverse direction, suppress the offset, enable closure, and use a construction surface as the source. Reopen and rebuild each variant. Compare the state word, the function slots and the proxy payloads. Save an offset of one conical, one toroidal and one spline face to read the records of kind `24`.
 
 ### DR-3809. Revolve sense for a profile across the axis
 
@@ -394,7 +421,7 @@ fields. Use separate views with repeated geometry to compare ownership routes.
 
 **Question.** Which relation identifies a listed feature or body for a mirror seed outside the feature list?
 
-**Known.** Mirror seed slots can name `CLSID_JMPart`, `JDocStore` or `NameServer` objects. An unlisted part can reference more than one part. These links do not establish a unique feature result. The decoder keeps such a mirror unresolved and names the seed class in its loss. It does not search arbitrary links for a substitute seed.
+**Known.** Mirror seed slots can name `CLSID_JMPart`, `JDocStore` or `NameServer` objects. An unlisted part that a result group of an earlier mirror or pattern names is a copy that this group made (§8.3). The decoder states the earlier group as the seed when all of its copies are seeds. CADIR has no pick for one copy of an implicit group. For a seed list with only some of the copies, the decoder states the picked features and charges `feature.pattern-seed-assumed`, so the statement can repeat more than the named copies. A mirror that picks a fast pattern names the function part of that pattern as its seed; the decoder keeps such a mirror unresolved. Another unlisted part can reference more than one part. These links do not establish a unique feature result. The decoder keeps such a mirror unresolved and names the seed class in its loss. It does not search arbitrary links for a substitute seed.
 
 **Need.** Save a base document with two listed protrusions. Save a mirror of only the first feature, then a copy with only its seed changed to the second feature. Save a separate copy with only the seed selection changed to the body. Repeat with fast mirror. Compare the seed class, direct links and feature-list membership after each edit.
 
@@ -414,13 +441,15 @@ fields. Use separate views with repeated geometry to compare ownership routes.
 
 **Need.** Save a part with a blend that overlaps a prior fillet on two planar/cylindrical faces, then a copy with a variable-radius blend and a copy with `blend_type` `'E'`. Compare the `BLEND_SURF` `blend_type`, `range`, `thumb_weight`, `surface`, and `spine` fields and the referencing `BLEND_BOUND` nodes.
 
-### DR-4065A. Unsupported feature navigator entry form
+### DR-4065A. Synchronous navigator section and further entry forms
 
-**Question.** Which navigator entry layout fails the fixed `features.rs` parser and drops the entire feature order?
+**Question.** Does a body entry count of `0` in the owner of the synchronous section prove that the section has no body? Which navigator entry layouts are not one of the forms of §4.1?
 
-**Known.** `solidedge.md` §4.1 states the navigator entry-pair layout and the optional 0-, 4-, or 32-byte tail. Saved parts carry a navigator object whose entry region fails `entries()` at the counted entry boundary, leaving the entire feature timeline undecoded with `feature.storage-unread` ("unsupported entry form").
+**Known.** `solidedge.md` §4.1 states the solver record, the counted sections and their kinds, the link word, and the optional 0-, 4-, or 32-byte tail. The decoder reads a synchronous section whose owner has the body entry count `0` as empty and charges `feature.synchronous-empty-assumed`. Another entry form leaves the feature timeline undecoded with `feature.storage-unread` ("unsupported entry form"). The operands of `SEDirectEditFeatureAssocFunc` and the content of the flat-pattern section are unread.
 
-**Need.** Save a part with a minimal feature tree, then add one feature of each non-basic kind (folder, assembly copy, sheet-metal rule, or body-level command) per copy. Compare the bytes at the navigator entry boundary to locate the alternate entry record size or tag.
+**Note.** Section 4.2 defines a predecessor chain for documents without a readable navigator. The decoder rejects branches, cycles, missing targets and multiple roots. Older operand classes use the corresponding layouts under `feature.legacy-operands-assumed`. The same code covers the suppressed-state bit of older objects.
+
+**Need.** Save an empty synchronous part. Save a copy with one synchronous protrusion, and a copy with one ordered protrusion after it. Compare the owner entry count, the section entries and the link words. Then save a part with one feature of each non-basic kind (folder, assembly copy, sheet-metal rule, or body-level command) per copy, and compare the bytes at the navigator entry boundary.
 
 ### DR-4065B. Intersection-curve chart reduction and tolerant-edge carrier widening
 
@@ -434,17 +463,17 @@ fields. Use separate views with repeated geometry to compare ownership routes.
 
 **Question.** Which field in `PartsLiteData` separates a body's internal name from its display name, how is a construction body distinguished in neutral output, and where are body colours stored?
 
-**Known.** `parts_lite.rs` reads body names from `PartsLiteData` entries (`body.name-assumed`), classifies kind-2 entries as construction bodies (`body.construction`), and leaves body colours undecoded (`attributes.decode-pending`). `solidedge.md` §12.2 documents the entry flags `0x0800` (displayed) and `0x00100000` (full entry).
+**Known.** `parts_lite.rs` reads body names from `PartsLiteData` entries (`body.name-assumed`), classifies kind-2 entries as construction bodies (`body.construction`), and leaves body colours undecoded (`attributes.decode-pending`). `solidedge.md` §12.2 documents the entry flags `0x0800` (displayed) and `0x00100000` (full entry). The older body entry states its kind and body identifier. Its display bit is read by analogy (`body.display-assumed`), and its body name and its other flag bits are not read.
 
-**Need.** Save a part with one design body and one construction body, then save copies changing only the body's display name and only its assigned colour (with unchanged face colours). Compare `PartsLiteData` and attribute streams to isolate the display-name field and colour encoding.
+**Need.** Save a part with one design body and one construction body, then save copies changing only the body's display name and only its assigned colour (with unchanged face colours). Compare `PartsLiteData` and attribute streams to isolate the display-name field and colour encoding. In a document that writes the older body entry, save one copy with a design body hidden and one copy with a body renamed.
 
 ### DR-4065D. Unread sheet-metal rule, bend, flange, hem, contour-flange, and corner fields
 
 **Question.** Which stored fields carry the unread sheet-metal rule parameters, bend methods, relief controls, and secondary flange/hem/contour-flange/corner operands?
 
-**Known.** `crates/cadmpeg-codec-solidedge/src/loss.rs` defines ten `sheet-metal.*` loss codes covering undecoded or unstated fields in sheet-metal documents: `rule-unread`, `bend-method-unread`, `bend-operand-unread`, `bend-value-unstated`, `relief-unstated`, `base-tab-unread`, `flange-field-unread`, `hem-field-unread`, `contour-flange-unread`, and `corner-field-unread`.
+**Known.** `crates/cadmpeg-codec-solidedge/src/loss.rs` defines fourteen `sheet-metal.*` loss codes covering undecoded, unstated or assumed fields in sheet-metal documents: `rule-unread`, `bend-method-unread`, `bend-operand-unread`, `bend-value-unstated`, `relief-unstated`, `base-tab-unread`, `flange-field-unread`, `hem-field-unread`, `contour-flange-unread`, `contour-thickness-assumed`, `contour-flange-attachment-assumed`, `corner-field-unread`, `lofted-flange-assumed`, and `lofted-flange-unread`. Section 15.8 states the slots of an attached contour flange. The meaning of the separate side codes at offsets 124 and 208, the extent kinds other than `14`, and the codes at offsets 320, 432, 460, 488, 516, 544, 572, 600, 628, 656, 684 and 712 are not established. The option code `57` of a lofted flange (§15.9) has no known meaning, and side code `1` is read as the left side by analogy with §6.2.
 
-**Need.** Save a baseline sheet-metal part with one base tab, flange, hem, contour flange, and corner treatment, then save one variant per changed rule or feature option (bend method, bend allowance/deduction, relief type, flange width/offset, hem style, corner break). Compare the changed slots in the sheet-metal rule and function objects.
+**Need.** Save a baseline sheet-metal part with one base tab, flange, hem, contour flange, and corner treatment, then save one variant per changed rule or feature option (bend method, bend allowance/deduction, relief type, flange width/offset, hem style, corner break). For an attached contour flange, change the material side, the extent and its direction, the miter and the corner relief, one per copy, and repeat with the profile drawn towards the edge. Save a lofted flange with each thickness side and with each option of its bend construction. Compare the changed slots in the sheet-metal rule and function objects.
 
 ### DR-4065E. Unread secondary and tertiary unit settings
 
@@ -457,27 +486,48 @@ fields. Use separate views with repeated geometry to compare ownership routes.
 ### DR-4247. Material side of an open profile
 
 **Question.** Which direction do left and right refer to for an open profile?
-Is the selected side the removed material of a cutout and the added material
-of a protrusion? With separate chains in one profile, do the selected regions
-intersect? Which direction applies when a chain contains arcs, or members
-whose stored directions or list order do not connect head to tail? What does
-an empty profile-side reference select for an open protrusion?
+Does the first member of the member list set the walk, and does a member that
+joins its stored start reverse the walk? Does the same walk apply to arcs and
+splines? Is the selected side the removed material of a cutout and the added
+material of a protrusion? With separate chains in one profile, which material
+region does the side select? What does an empty profile-side reference select
+for an open protrusion?
 
 **Known.** The slot, its class and its values are in section 6.2. A closed
-profile needs no material side. The decoder assumes the stored start to end of
-line members for chains that connect head to tail in member-list order, and
-charges `feature.open-profile-side-assumed`. It leaves other open profiles
-without a side and charges `feature.open-profile-side-unread` with the reason.
+profile needs no material side. The first member of the member list and the
+member with the lowest object identifier can give opposite walks. The trimmed
+walls of cutouts then agree with the first member of the list. The decoder
+assumes the walk rules of section 6.2, expresses the side along the first curve
+of the sketch and charges `feature.open-profile-side-assumed`. For several
+chains that agree it charges the code a second time. It states no side for
+chains that disagree. A revolved feature uses the same slot, walk
+and material rule. The outward normals of the swept faces agree with it for a
+cutout and for a protrusion.
 
 **Need.** Save a body with an open line cutout and a copy with only the
-material side changed. Repeat with an arc, a connected line and arc, two
-separate chains, reversed member direction, reversed member order and
-reversed profile normal.
-Compare arc endpoints with cylindrical trimmed walls and establish the
-traversal direction about the profile normal. For chains that require
-member reversal, compare profile, group and constraint order and orientation
-fields. Require one direction rule that explains every matched trimmed
-wall. A plane or cylinder carrier alone does not prove a wall match.
-Save an open protrusion with an empty side reference and a copy with an
-explicit side. Compare the side reference, dependent records and trimmed
-walls to establish the meaning of the empty reference.
+material side changed. Repeat with an arc, a connected line and arc, a spline,
+reversed member direction, reversed member order, reversed profile normal and
+an open protrusion, and with a revolved cutout and a revolved protrusion.
+Include a member list whose first member does not have the lowest object
+identifier. Compare the trimmed walls with the walk. Repeat with
+two separate open chains in matching and in opposing directions, and compare
+the selected material regions. Save an open protrusion with an empty side
+reference and a copy with an explicit side. Compare the side reference,
+dependent records and trimmed walls.
+
+### DR-4388. Extruded surface and curve construction operands
+
+**Question.** What do the other slots and forms of an extruded surface, an
+intersection curve and a smooth edge sequence proxy state?
+
+**Known.** §12.1 states the profile, kind, side and depth slots of an extruded
+surface for extent kind `13`, and the two face set proxies of an intersection
+curve. §5.3 states the construction identifier of a smooth edge sequence
+proxy. A sweep path is read as the edges that the proxy holds. Whether the
+sequence always covers the whole curve is not established.
+
+**Need.** Save an extruded surface with each extent kind and side, and one
+with a draft angle. Save an intersection curve between selected faces of two
+surfaces in place of all their faces, and one whose intersection has two
+separate runs. Sweep a protrusion along one run and along part of a run.
+Compare the slots, the proxy records and the construction bodies.
