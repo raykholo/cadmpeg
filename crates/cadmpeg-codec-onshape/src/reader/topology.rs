@@ -1028,10 +1028,17 @@ struct Operand<'a> {
 }
 
 const F64_EXACT_INTEGER_LIMIT: u64 = 9_007_199_254_740_992;
-/// Relative distance below which the stored start and end points of an ellipse edge coincide, so the
-/// edge is closed and states no traversal.
-const ELLIPSE_CLOSED_RELATIVE: f64 = 1e-9;
+/// Relative distance below which the stored start and end points of an edge coincide, so the
+/// edge is closed.
+const EDGE_CLOSED_RELATIVE: f64 = 1e-9;
 const ELLIPSE_TANGENT_ALIGNMENT_TOLERANCE: f64 = 1e-9;
+/// The largest distance of an edge end from the carriers of its two faces.
+const END_ON_CARRIER_TOLERANCE_MM: f64 = 1e-6;
+/// The smallest sine between two face normals that fixes an end tangent.
+const FACE_NORMAL_CROSSING_MIN_SINE: f64 = 1e-2;
+/// Below this sine a tangent from face normals does not separate a corner from
+/// a tangent joint.
+const DERIVED_TANGENT_CORNER_MIN_SINE: f64 = 1e-4;
 
 fn stored_equal(first: &Value, second: &Value) -> bool {
     if std::ptr::eq(first, second) {
@@ -1425,45 +1432,190 @@ fn sample_with_faces(edge: &Value, faces: &BTreeMap<String, Value>) -> Mapping<E
     sample(edge).or_else(|reason| intersection_sample(edge, faces).ok_or(reason))
 }
 
+fn length(v: [f64; 3]) -> f64 {
+    dot(v, v).sqrt()
+}
+
+fn dot(a: [f64; 3], b: [f64; 3]) -> f64 {
+    a.iter().zip(b).map(|(a, b)| a * b).sum()
+}
+
+/// The two faces whose loops use the edge, when exactly two do.
+fn adjacent_faces<'a>(edge_id: &str, faces: &'a BTreeMap<String, Value>) -> Option<[&'a Value; 2]> {
+    let uses = |face: &&Value| {
+        optional_rows(face, "loops")
+            .unwrap_or_default()
+            .iter()
+            .flat_map(|lp| optional_rows(lp, "coedges").unwrap_or_default())
+            .any(|coedge| coedge.get("edgeId").and_then(Value::as_str) == Some(edge_id))
+    };
+    let mut adjacent = faces.values().filter(uses);
+    let pair = [adjacent.next()?, adjacent.next()?];
+    adjacent.next().is_none().then_some(pair)
+}
+
+/// The axis of a surface of revolution, with the axial and the radial part of
+/// the offset of `point` from the surface origin.
+fn axial_offset(surface: &Value, point: [f64; 3]) -> Mapping<([f64; 3], f64, [f64; 3])> {
+    let field = |key: &str| {
+        surface
+            .get(key)
+            .ok_or_else(|| format!("the surface {key} is missing"))
+    };
+    let axis = unit(vector(field("axis")?, 1.0)?)?;
+    let offset = sub(point, vector(field("origin")?, 1000.0)?);
+    let along = dot(offset, axis);
+    Ok((axis, along, sub(offset, axis.map(|v| v * along))))
+}
+
+/// The unit normal, of either sign, of the stated carrier of `face` at `point`.
+fn carrier_normal(face: &Value, point: [f64; 3]) -> Mapping<[f64; 3]> {
+    let surface = face.get("surface").ok_or("the face states no surface")?;
+    match text(surface, "type")? {
+        "PLANE" => unit(vector(
+            surface.get("normal").ok_or("the plane normal is missing")?,
+            1.0,
+        )?),
+        "CYLINDER" => unit(axial_offset(surface, point)?.2),
+        "CONE" => {
+            let (axis, _, radial) = axial_offset(surface, point)?;
+            let (sin, cos) = super::number(surface, "halfAngle")?.sin_cos();
+            unit(sub(unit(radial)?.map(|v| v * cos), axis.map(|v| v * sin)))
+        }
+        "TORUS" => {
+            let (axis, along, radial) = axial_offset(surface, point)?;
+            let major = super::number(surface, "majorRadius")? * 1000.0;
+            let from_ring = length(radial) - major;
+            let outward = unit(radial)?;
+            unit([0, 1, 2].map(|i| outward[i] * from_ring + axis[i] * along))
+        }
+        kind => Err(format!("a {kind} face states no carrier with a normal")),
+    }
+}
+
+/// The distance in millimetres of `point` from the stated carrier of `face`.
+fn carrier_gap(face: &Value, point: [f64; 3]) -> Mapping<f64> {
+    let surface = face.get("surface").ok_or("the face states no surface")?;
+    let millimetres = |key: &str| super::number(surface, key).map(|v| v * 1000.0);
+    let gap = match text(surface, "type")? {
+        "PLANE" => {
+            let origin = surface.get("origin").ok_or("the plane origin is missing")?;
+            dot(
+                sub(point, vector(origin, 1000.0)?),
+                carrier_normal(face, point)?,
+            )
+        }
+        "CYLINDER" => length(axial_offset(surface, point)?.2) - millimetres("radius")?,
+        "CONE" => {
+            let (_, along, radial) = axial_offset(surface, point)?;
+            let (sin, cos) = super::number(surface, "halfAngle")?.sin_cos();
+            (length(radial) - millimetres("radius")?) * cos - along * sin
+        }
+        "TORUS" => {
+            let (_, along, radial) = axial_offset(surface, point)?;
+            (length(radial) - millimetres("majorRadius")?).hypot(along)
+                - millimetres("minorRadius")?
+        }
+        kind => return Err(format!("a {kind} face states no carrier with a normal")),
+    };
+    Ok(gap.abs())
+}
+
+/// The direction, of either sign, in which the carriers of the two faces of an
+/// edge meet at the end `point_key` of that edge.
+fn end_tangent_from_faces(
+    edge_id: &str,
+    edge: &Value,
+    point_key: &str,
+    faces: &BTreeMap<String, Value>,
+) -> Mapping<[f64; 3]> {
+    let end = edge
+        .get("geometry")
+        .and_then(|geometry| geometry.get(point_key))
+        .ok_or_else(|| format!("the edge states no {point_key}"))?;
+    let end = vector(end, 1000.0)?;
+    let [first, second] =
+        adjacent_faces(edge_id, faces).ok_or("the edge does not bound exactly two faces")?;
+    for face in [first, second] {
+        let gap = carrier_gap(face, end)?;
+        if gap.is_nan() || gap > END_ON_CARRIER_TOLERANCE_MM {
+            return Err(format!(
+                "{point_key} is off the carrier of an adjacent face"
+            ));
+        }
+    }
+    let crossing = cross(carrier_normal(first, end)?, carrier_normal(second, end)?);
+    if length(crossing) < FACE_NORMAL_CROSSING_MIN_SINE {
+        return Err(format!(
+            "the normals of the two adjacent faces are parallel or almost parallel at {point_key}"
+        ));
+    }
+    unit(crossing)
+}
+
+/// Whether an edge without vertices is a ring: a circle, or an edge whose
+/// stored start and end points coincide.
+fn closed_without_vertices(edge: &Value) -> bool {
+    if edge.pointer("/curve/type").and_then(Value::as_str) == Some("CIRCLE") {
+        return true;
+    }
+    let end = |key: &str| {
+        let row = edge.get("geometry")?.get(key)?;
+        vector(row, 1000.0).ok()
+    };
+    end("startPoint")
+        .zip(end("endPoint"))
+        .is_some_and(|(start, end)| {
+            let scale = start
+                .iter()
+                .chain(&end)
+                .fold(1.0_f64, |scale, v| scale.max(v.abs()));
+            length(sub(end, start)) <= EDGE_CLOSED_RELATIVE * scale
+        })
+}
+
+/// The tangent of an edge at one of its ends, of either sign.
+#[derive(Clone)]
+struct EndTangent {
+    direction: [f64; 3],
+    from_faces: bool,
+}
+
+fn end_tangent(
+    edge_id: &str,
+    edge: &Value,
+    [vector_key, point_key]: [&str; 2],
+    faces: &BTreeMap<String, Value>,
+) -> Mapping<EndTangent> {
+    let stated = edge
+        .get("geometry")
+        .and_then(|geometry| geometry.get(vector_key))
+        .and_then(|row| unit(vector(row, 1.0).ok()?).ok());
+    if let Some(direction) = stated {
+        return Ok(EndTangent {
+            direction,
+            from_faces: false,
+        });
+    }
+    end_tangent_from_faces(edge_id, edge, point_key, faces)
+        .map(|direction| EndTangent {
+            direction,
+            from_faces: true,
+        })
+        .map_err(|reason| {
+            format!(
+                "tangent propagation needs the endpoint tangents of each edge that it meets; edge {edge_id} states no usable {vector_key}, and its faces do not give one: {reason}"
+            )
+        })
+}
+
 fn intersection_sample(edge: &Value, faces: &BTreeMap<String, Value>) -> Option<EdgeSample> {
     if edge.pointer("/curve/type")?.as_str()? != "ICURVE" {
         return None;
     }
     let edge_id = text(edge, "id").ok()?;
-    let adjacent: Vec<_> = faces
-        .values()
-        .filter(|face| {
-            face.get("loops")
-                .and_then(Value::as_array)
-                .is_some_and(|loops| {
-                    loops.iter().any(|lp| {
-                        lp.get("coedges")
-                            .and_then(Value::as_array)
-                            .is_some_and(|coedges| {
-                                coedges.iter().any(|coedge| {
-                                    coedge.get("edgeId").and_then(Value::as_str) == Some(edge_id)
-                                })
-                            })
-                    })
-                })
-        })
-        .collect();
-    let [first, second] = adjacent.as_slice() else {
-        return None;
-    };
-    let normal = |face: &Value, point: [f64; 3]| -> Option<[f64; 3]> {
-        let surface = face.get("surface")?;
-        match text(surface, "type").ok()? {
-            "PLANE" => unit(vector(surface.get("normal")?, 1.0).ok()?).ok(),
-            "CYLINDER" => {
-                let axis = unit(vector(surface.get("axis")?, 1.0).ok()?).ok()?;
-                let offset = sub(point, vector(surface.get("origin")?, 1000.0).ok()?);
-                let along = (0..3).map(|i| offset[i] * axis[i]).sum::<f64>();
-                unit([0, 1, 2].map(|i| offset[i] - along * axis[i])).ok()
-            }
-            _ => None,
-        }
-    };
+    let [first, second] = adjacent_faces(edge_id, faces)?;
+    let normal = |face, point| carrier_normal(face, point).ok();
     let geometry = edge.get("geometry")?;
     let start = vector(geometry.get("startPoint")?, 1000.0).ok()?;
     let mid = vector(geometry.get("midPoint")?, 1000.0).ok()?;
@@ -1553,8 +1705,7 @@ pub(in crate::reader) fn sample(edge: &Value) -> Mapping<EdgeSample> {
                 .flatten()
                 .map(|n| n.abs())
                 .fold(1.0_f64, f64::max);
-            let gap = sub(end, start);
-            let closed = dot(gap, gap).sqrt() <= ELLIPSE_CLOSED_RELATIVE * scale;
+            let closed = length(sub(end, start)) <= EDGE_CLOSED_RELATIVE * scale;
             let angle = |(x, y): (f64, f64)| (y / b).atan2(x / a);
             let turn = |from: f64, to: f64| (to - from).rem_euclid(std::f64::consts::TAU);
             let (from, to) = (angle(local(start)), angle(local(end)));
@@ -1737,33 +1888,30 @@ impl State {
         })
     }
     pub(in crate::reader) fn tangent_chain(&self, selection: &Picked) -> Mapping<Picked> {
-        let reason = "tangent propagation needs complete input vertices and endpoint tangents; this edge set is not supported yet";
+        let reason = "tangent propagation needs complete input vertices and endpoint tangents; an edge states neither two vertices nor a closed curve";
         if !self.complete_vertices {
             return Err(reason.into());
         }
-        let mut incident: BTreeMap<&str, Vec<(&str, [f64; 3])>> = BTreeMap::new();
+        let mut incident: BTreeMap<&str, Vec<(&str, Mapping<EndTangent>)>> = BTreeMap::new();
         for (edge_id, edge) in &self.edges {
             let vertices = rows(edge, "vertices").map_err(|_| reason)?;
-            if vertices.is_empty()
-                && edge.pointer("/curve/type").and_then(Value::as_str) == Some("CIRCLE")
-            {
+            if vertices.is_empty() && closed_without_vertices(edge) {
                 continue;
             }
             let [start, end] = vertices else {
                 return Err(reason.into());
             };
-            for (vertex, key) in [(start, "startVector"), (end, "endVector")] {
-                let vertex = vertex.as_str().ok_or(reason)?;
-                let tangent = edge
-                    .get("geometry")
-                    .and_then(|g| g.get(key))
-                    .ok_or(reason)?;
-                let tangent =
-                    unit(vector(tangent, 1.0).map_err(|_| reason)?).map_err(|_| reason)?;
+            for (vertex, keys) in [
+                (start, ["startVector", "startPoint"]),
+                (end, ["endVector", "endPoint"]),
+            ] {
                 incident
-                    .entry(vertex)
+                    .entry(vertex.as_str().ok_or(reason)?)
                     .or_default()
-                    .push((edge_id.as_str(), tangent));
+                    .push((
+                        edge_id.as_str(),
+                        end_tangent(edge_id, edge, keys, &self.faces),
+                    ));
             }
         }
         let mut selected: BTreeSet<String> = selection.ids.iter().cloned().collect();
@@ -1775,17 +1923,21 @@ impl State {
                 let tangent = neighbours
                     .iter()
                     .find(|(id, _)| *id == edge_id)
-                    .map(|(_, t)| *t)
-                    .ok_or(reason)?;
-                for (other, other_tangent) in neighbours {
-                    let dot = tangent
-                        .iter()
-                        .zip(other_tangent)
-                        .map(|(a, b)| a * b)
-                        .sum::<f64>()
-                        .abs();
-                    if dot >= 1.0 - 32.0 * f64::EPSILON && selected.insert((*other).to_owned()) {
-                        pending.push((*other).to_owned());
+                    .map(|(_, tangent)| tangent.clone())
+                    .ok_or(reason)??;
+                for (other, other_tangent) in neighbours.iter().filter(|(id, _)| *id != edge_id) {
+                    let other_tangent = other_tangent.clone()?;
+                    let (a, b) = (tangent.direction, other_tangent.direction);
+                    if dot(a, b).abs() >= 1.0 - 32.0 * f64::EPSILON {
+                        if selected.insert((*other).to_owned()) {
+                            pending.push((*other).to_owned());
+                        }
+                    } else if (tangent.from_faces || other_tangent.from_faces)
+                        && length(cross(a, b)) < DERIVED_TANGENT_CORNER_MIN_SINE
+                    {
+                        return Err(format!(
+                            "tangent propagation cannot decide whether edges {edge_id} and {other} are tangent: an end tangent comes from face normals, and the angle is too small to prove a corner"
+                        ));
                     }
                 }
             }

@@ -244,7 +244,7 @@ unsampled. A contradictory vector also leaves it unsampled. An edge whose
 geometry the decoder cannot sample charges `topology.edge-geometry-unsampled`,
 and the decoder omits that sample. An `ICURVE` edge can instead take its
 tangent from the cross product of the normals of its two adjacent faces.
-Both faces must state plane or cylinder carriers. The stored start tangent
+Both faces must state plane, cylinder, cone or torus carriers. The stored start tangent
 must agree with that intersection and selects its traversal sense.
 The note names the missing field, or for a
 curve type without a tangent rule lists the stored curve fields. When a
@@ -305,7 +305,19 @@ arcs, a field outside this form, and a missing rollback state refuse. The loss
 names the parameter and the reason. Other forms without a deterministic id,
 `CAP_EDGE` among them, refuse by their name (ONSHAPE-048).
 Tangent chains follow the response's
-vertex connectivity and edge tangents. A next-face termination requires a
+vertex connectivity and edge tangents. A closed edge can state an empty
+`vertices` array. A `CIRCLE`, or an edge whose `geometry.startPoint` and
+`geometry.endPoint` coincide, then has no end and joins no other edge. Any other
+edge must state two vertices. At each vertex that the chain meets,
+`geometry.startVector` or `geometry.endVector` gives the tangent of each edge,
+whatever its curve type is. Where that vector is missing or has no direction,
+the cross product of the normals of the two adjacent faces at the stored end
+point gives the tangent. This rule needs exactly two adjacent faces with plane,
+cylinder, cone or torus carriers, an end point within `1e-6` mm of both, and a
+sine of at least `1e-2` between the normals. The chain refuses where the rule
+does not apply. It also refuses where such a tangent and its neighbour differ by
+a sine below `1e-4` but are not parallel to `f64` precision. An edge that the
+chain does not meet needs no tangent. A next-face termination requires a
 common first intersection across the complete selected profile.
 
 An `UP_TO_SURFACE` extrude ends on the face that `endBoundEntityFace` selects.
