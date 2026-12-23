@@ -123,11 +123,18 @@ pub(crate) fn decode(
         let mut given_up = Vec::new();
         let mut all_design_bodies_read = true;
         let (mut primary_bodies, mut primary_regions) = (0_usize, 0_usize);
+        let mut other_partitions = Vec::new();
         for (ordinal, entry) in snapshot.entries().iter().enumerate() {
             let CompoundEntry::Stream(entry) = entry else {
                 continue;
             };
-            let Some(content) = member.relative(entry.path()).and_then(partition::content) else {
+            let Some(path) = member.relative(entry.path()) else {
+                continue;
+            };
+            let Some(content) = partition::content(path) else {
+                if partition::is_other(path) {
+                    other_partitions.push(path);
+                }
                 continue;
             };
             let primary = content == partition::Content::Primary;
@@ -254,18 +261,19 @@ pub(crate) fn decode(
                     |_| Ok(Ok::<_, CodecError>(())),
                 )??;
                 let keys = brep::body_keys(&records, stream);
-                let construction = brep::has_construction_body(&records);
+                let (design, construction) = brep::body_roles(&records);
                 if primary {
                     primary_bodies += stored.0;
                     primary_regions += stored.1;
                     stored_bodies.keys.extend(keys);
-                    all_design_bodies_read &= records.is_terminated() && !construction;
+                    all_design_bodies_read &= records.is_terminated() && construction == 0;
+                    stored_bodies.design += design;
                     design_bodies.extend(brep::design_bodies(&records, stream));
                 } else {
                     for (key, body) in keys {
                         stored_bodies.keys.entry(key).or_insert(body);
                     }
-                    if !construction {
+                    if construction == 0 {
                         partition_losses.push(SolidEdgeLossCode::BodyConstruction.note(
                             "the bodies of a construction partition state no construction role; \
                              they are construction bodies, not design geometry",
@@ -290,6 +298,15 @@ pub(crate) fn decode(
                     given_up.push(ctx.give_up_part(part, cause, error)?);
                 }
             }
+        }
+        if !other_partitions.is_empty() {
+            body.losses
+                .push(SolidEdgeLossCode::PartitionOtherUnread.note(format!(
+                    "{} partition stream(s) are not primary partitions and their geometry is not \
+                     transferred: {}",
+                    other_partitions.len(),
+                    other_partitions.join(", ")
+                )));
         }
         if !found {
             body.losses.push(

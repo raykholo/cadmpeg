@@ -275,6 +275,11 @@ fn creates_body(entry: &Listed) -> bool {
         ))
 }
 
+/// Whether an active listed feature can change a body.
+pub(crate) fn can_change_body(listed: &[Listed]) -> bool {
+    listed.iter().any(|entry| effect(entry) != BodyEffect::None)
+}
+
 fn effect(entry: &Listed) -> BodyEffect {
     if entry.suppressed == Some(true) {
         return BodyEffect::None;
@@ -307,6 +312,7 @@ fn effect(entry: &Listed) -> BodyEffect {
             // An attached contour flange grows from edges of the existing body.
             "JMCutoutFunction"
             | "JMRevolvedCutoutFunction"
+            | crate::features::SHEET_CUTOUT_FUNCTION
             | "JMHoleFunction"
             | "JMContourFlangeFunction"
             | "JMThinwallAssocFunctionNew"
