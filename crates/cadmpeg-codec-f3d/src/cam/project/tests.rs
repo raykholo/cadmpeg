@@ -354,7 +354,8 @@ fn tool_record(ir: &CadIr) -> crate::records::cam::ManufacturingTool {
 /// The definition record, which must read back as the CADIR tool record.
 fn tool_definition(ir: &CadIr) -> Value {
     let tool = json(&projection(ir).tools[0]);
-    serde_json::from_value::<cadmpeg_ir::process::tool::Tool>(tool.clone()).unwrap();
+    cadmpeg_core::serde_erase::json::from_value::<cadmpeg_ir::process::tool::Tool>(tool.clone())
+        .unwrap();
     tool
 }
 

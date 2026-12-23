@@ -227,7 +227,8 @@ pub(super) fn read(
 ) -> Result<Values, CodecError> {
     ctx.retain_bytes(
         u64_from_index(std::mem::size_of::<ManufacturingHolderSection>())
-            .saturating_mul(u64_from_index(sections.len())),
+            .checked_mul(u64_from_index(sections.len()))
+            .ok_or_else(|| CodecError::malformed("CAM holder section size overflow"))?,
         "retain CAM holder sections",
     )?;
     let mut reader = Reader::new(id, parameters, losses);
