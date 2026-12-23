@@ -4845,6 +4845,15 @@ section and no table of a class, such as a placement template, does not
 replace that class. Such a record can stand between a labelled section and its
 positional instances.
 
+An unlabeled class-911 definition that the generated-entity join leaves without
+an owner is owned by the feature of the `dim_array` elements that its
+`dim_id_tab` lists (§8.12). The array has one identifier for each row of the
+complete dimension table, and the external identifier of each row is its
+ordinal. Each identifier selects one element, all elements have one `feat_id`,
+and each element holds the magnitude of its row: a length, a type-`2` radius or
+its diameter, or an angle in degrees. No other definition owns or lists the
+feature. If one of these conditions fails, the definition keeps no owner.
+
 A section definition, labelled or replayed, that the joins above leave without
 an owner and whose placement record states a sketch-plane identifier is owned
 by the feature whose `dtm_id_tab` datum table lists that identifier. When no
@@ -5422,7 +5431,15 @@ dimension. The hole selects this depth only when every class-911 row of the
 feature has form 1 and these bytes.
 
 For any other choice, a hole depth that a dimension table states is the depth
-of the hole. A depth that is measured on the generated planes, cylinders or
+of the hole. The section that a counterbore hole owns states this depth in the
+row with external ID `3` of the table with IDs `0` to `3` and the dimension types
+`1`, `2`, `2`, `2`. One type-`0` relation with sign `1` holds row `0`, the
+counterbore depth, and one holds row `3`. Each joins two different section
+points, and the two relations have exactly one point in common, the entry end.
+The length is larger than the counterbore depth and not smaller than the span of
+the finished walls. It can be larger than that span, because the hole can end
+outside the body. If one of these conditions fails, the measured depth stands. A
+depth that is measured on the generated planes, cylinders or
 envelopes records `feature.hole-depth-computed`.
 
 In a class-911 feature, `feat_type_ptr.form` identifies the broad construction form: `1` is straight or extruded and `2` is sketched or revolved. This field does not select a plain, counterbored, or countersunk entry. Counterbore and countersink additions have separate semantics. A counterbore entry joins the bore to a larger coaxial entry cylinder through a planar annular shoulder. A countersink entry joins the bore to a larger coaxial entry radius through a conical annulus. A conical drill point at the bottom does not establish an entry countersink. The profile and transition must belong to the same feature and entry; missing placement or topology leaves the detailed form unresolved.
@@ -5653,12 +5670,13 @@ replays agree.
 
 A complete five-row envelope-bound counterbore table assigns external ID `0`
 to the counterbore depth, ID `1` to the bore radius, ID `2` to the included
-drill-point angle, ID `3` to the counterbore radius, and ID `4` to the placement
-distance. A four-row table either omits ID `2` and retains IDs `0`, `1`, `3`,
+drill-point angle, ID `3` to the counterbore radius, and ID `4` to a last
+linear value. A four-row table either omits ID `2` and retains IDs `0`, `1`, `3`,
 and `4`, or shifts the last two fields down so that ID `2` is the counterbore
-radius and ID `3` is the placement distance. Linear rows have millimetre units.
-The depth has dimension type `1`; radii and placement distances have dimension
-type `2`. The included angle has dimension type `10` and radian units. The
+radius and ID `3` is the last linear value. Linear rows have millimetre units.
+The depth has dimension type `1`; radii and the last linear value have dimension
+type `2`. When the section relations prove it, the last linear value of the
+shifted form is the hole length. The included angle has dimension type `10` and radian units. The
 depth is nonzero. Its magnitude is the counterbore depth, and its sign is an
 orientation state. Both radii are positive, the counterbore radius is larger
 than the bore radius, and a present included angle is strictly between zero and
@@ -5675,8 +5693,8 @@ two roles. Exactly one class-29 entity table contains materialized source-bound
 cylinders. Additional class-29 tables without materialized source-bound
 cylinders do not participate. Tables whose dimensions do not match the
 available patch spans do not participate, and all participating tables supply
-one equal diameter and depth tuple. Placement distance does not participate in
-this envelope binding.
+one equal diameter and depth tuple. The last linear value does not participate
+in this envelope binding.
 
 When neither cylinder source group supplies complete terminal corner envelopes,
 every complete four-row or five-row class-911 table must have this exact
@@ -5684,6 +5702,11 @@ dimension signature and must supply one equal diameter and depth tuple. A
 different complete four-row or five-row layout prevents this unbound replay
 selection. This fallback applies only after the paired generated-surface recipe
 identifies counterbore form.
+
+When a definition with a dimension table is owned by the hole through a
+generated-entity or dimension-identifier join, only the tables of that hole
+participate. A definition that such a join gives to another feature does not
+participate.
 
 The same terminal envelopes supply directed placement when each assigned
 source has its diameter on exactly two axes through common or adjacent-union
@@ -8006,6 +8029,12 @@ decoder joins a row to its identifier when the array and the complete table have
 the same length and each row's external identifier is its ordinal. A row or a
 `dim_array` element whose value is not the value of the dimension symbol is not
 joined.
+
+In a positional `gsec3d_ptr` record the array has no label. The complete order
+table ends with `f2 f7 <class>` or `f3 f7 <class>`. One `00` byte, the
+`order_rg_united` field, can follow. Then `f8 <count>` opens the array, `count`
+compact identifiers follow, and `eb` starts the first `attrs` element. A null
+identifier, or another byte after the last identifier, states no array.
 
 **Transfer.** A statement whose target is a dimension replaces the definition of
 that dimension's parameter with its value expression. A dimension that no
