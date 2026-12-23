@@ -1065,6 +1065,13 @@ fn studio_in(
                 Some("sweep") if sweep::validate_record(feature).is_ok() => Some(Operation::Sweep),
                 Some("shell") if features::shell_record_valid(feature) => Some(Operation::Shell),
                 Some("split" | "splitPart") => Some(Operation::Sweep),
+                // The design states both sides of an extrude that the history
+                // replay refuses, so its picks need their producers.
+                Some("extrude") if features::enabled(feature, "hasSecondDirection") == Ok(true) => {
+                    Some(Operation::Extrude {
+                        end: operation::End::Blind,
+                    })
+                }
                 _ => None,
             };
             if let Some(operation) = operation {

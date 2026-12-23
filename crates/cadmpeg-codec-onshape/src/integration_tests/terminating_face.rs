@@ -203,3 +203,28 @@ fn a_face_absent_from_the_input_state_keeps_its_reference_and_a_loss() {
         .any(|(_, message)| message.contains("top is absent at this feature's rollback index")));
     assert_eq!(charged(&result, FIRST), 1);
 }
+
+#[test]
+fn both_sides_of_a_two_sided_extrude_name_the_producer_of_their_face() {
+    let result = review::decode(&parameters(
+        &to_face(),
+        &[
+            json!({"parameterId":"hasSecondDirection","value":true}),
+            json!({"parameterId":"secondDirectionBound","value":"UP_TO_SURFACE"}),
+            json!({"parameterId":"secondDirectionOppositeDirection","value":true}),
+            json!({"parameterId":"secondDirectionBoundEntityFace","queries":[
+                {"btType":"BTMIndividualQuery-138","deterministicIds":["top"]}]}),
+        ],
+    ));
+    let operation = review::design_operation(result.ir(), "toFace");
+    for side in ["start", "end"] {
+        let limit = &operation["value"]["span"][side];
+        assert_eq!(limit["kind"], "to_geometry", "{:?}", losses(&result));
+        assert_eq!(
+            limit["value"]["target"]["picks"]["value"][0]["target"]["value"]["within"]["value"],
+            "onshape:model:feature#Plate",
+            "{side}"
+        );
+    }
+    assert_eq!(charged(&result, EXTENSION), 1);
+}
