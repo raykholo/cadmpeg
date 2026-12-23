@@ -169,7 +169,7 @@ fn assemble_with_classes(
 
 /// The profile objects of a pattern: the profile group of the pattern part,
 /// whose first member is the `CLSID_JPattern2d` object [`FIRST_MEMBER`].
-pub(super) fn pattern_profile_objects(spec: &PatternSpec<'_>) -> Vec<Object> {
+pub(crate) fn pattern_profile_objects(spec: &PatternSpec<'_>) -> Vec<Object> {
     let mut members = vec![Member2d::Constraint];
     members.extend(spec.geometry.iter().map(|member| match member {
         Member2d::Line(values) => Member2d::Line(*values),
@@ -193,6 +193,15 @@ pub(super) fn pattern_profile_objects(spec: &PatternSpec<'_>) -> Vec<Object> {
 pub(super) const fn pattern_class_names() -> [&'static str; 21] {
     PATTERN_CLASSES
 }
+
+/// The class names that an older pattern document declares, by form. The
+/// pattern object keeps its class.
+pub(crate) fn older_pattern_classes() -> Vec<&'static str> {
+    super::legacy::classes(&PATTERN_CLASSES)
+}
+
+/// The identifier of the profile of [`pattern_profile_objects`].
+pub(crate) const PATTERN_PROFILE: u32 = PATTERN_SET + 1;
 
 /// The identifier of the `CLSID_JPattern2d` object of [`pattern_profile_objects`].
 pub(super) const PATTERN_2D_OBJECT: u32 = FIRST_MEMBER;

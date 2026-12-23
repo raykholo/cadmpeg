@@ -256,8 +256,8 @@ fn owner_last_feature(cluster: &Cluster<'_>, types: &TypeTable) -> Option<u32> {
 }
 
 /// The features of a predecessor chain: a folder entry for each pattern group
-/// of `groups` immediately before its first member, and each mirror group in
-/// place of the parts that it created (§4.2).
+/// of `groups` immediately before its first member, and each mirror or
+/// smart-pattern group in place of the parts that it created (§4.2).
 fn listed_chain(
     cluster: &Cluster<'_>,
     types: &TypeTable,
@@ -408,26 +408,28 @@ fn chain_assumption(cluster: &Cluster<'_>, types: &TypeTable, listed: &[Listed])
         text.push_str(&note);
     }
     let mut placed: BTreeSet<u32> = listed.iter().map(|entry| entry.object).collect();
-    let mirrors: Vec<Object<'_>> = listed
+    let copiers: Vec<Object<'_>> = listed
         .iter()
         .filter(|entry| entry.kind == Kind::Group)
         .filter_map(|entry| cluster.object(entry.object))
-        .filter(|group| {
-            group_carrier(cluster, types, group).is_none()
-                && part_groups::mirror_group(group.bytes).is_some()
-        })
+        .filter(|group| group_carrier(cluster, types, group).is_none())
         .collect();
-    if !mirrors.is_empty() {
-        let note = format!(
-            "; {} mirror group(s) with no carrier stand in place of the parts that they created",
-            mirrors.len()
-        );
-        text.push_str(&note);
+    let (smart, mirrors): (Vec<_>, Vec<_>) = copiers
+        .iter()
+        .partition(|group| part_groups::is_smart_group(group.bytes));
+    for (groups, kind) in [(mirrors, "mirror"), (smart, "smart-pattern")] {
+        if !groups.is_empty() {
+            let note = format!(
+                "; {} {kind} group(s) with no carrier stand in place of the parts that they created",
+                groups.len()
+            );
+            text.push_str(&note);
+        }
     }
     placed.extend(
-        mirrors
+        copiers
             .iter()
-            .filter_map(|group| part_groups::result_group(cluster, types, group)),
+            .flat_map(|group| part_groups::stated_results(cluster, types, group)),
     );
     let unplaced = cluster
         .objects()

@@ -8,8 +8,8 @@ use cadmpeg_core::decode::View;
 use cadmpeg_ir::report::loss::LossNote;
 
 use super::{
-    carrier_candidates, function_name, function_span, Kind, Listed, GROUP_CLASS, OWNER_CLASS,
-    PART_CLASS,
+    carrier_candidates, function_name, function_span, part_groups, Kind, Listed, GROUP_CLASS,
+    OWNER_CLASS, PART_CLASS,
 };
 use crate::layout::{feature_predecessor, mirror_group, part_owner_body_entry, section_view_owner};
 use crate::loss::SolidEdgeLossCode;
@@ -130,6 +130,9 @@ fn unlisted(
         if let Some(group) = cluster.object(entry.object) {
             known.extend(carrier_candidates(cluster, types, &group));
             known.extend(results(cluster, types, &group).unwrap_or_default());
+            if types.has_legacy_feature_storage() {
+                known.extend(part_groups::stated_results(cluster, types, &group));
+            }
         }
     }
     let mut kinds = BTreeMap::new();

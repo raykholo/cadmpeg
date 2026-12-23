@@ -3,17 +3,20 @@
 
 use crate::features::{chain_order, feature_id, navigator, Kind, Navigator};
 use crate::layout::{
-    feature_predecessor, group_member_slots as slots, group_mirror_slots as mirror, reference_plane,
+    feature_predecessor, group_member_slots as slots, group_mirror_slots as mirror,
+    reference_plane, smart_pattern_slots,
 };
 use crate::psm::{Cluster, SpaceMap, TypeTable};
-use crate::test_support::{cluster_and_map, part_body, type_table, Object};
+use crate::test_support::{
+    cluster_and_map, older_pattern_classes, part_body, pattern_profile_objects, type_table,
+    Member2d, Object, PatternSpec, ProfileFrame, PATTERN_PROFILE,
+};
 
-const CLASSES: [&str; 4] = [
-    "PartObject",
-    "GrouFeatureObject",
-    "JMPartOwner",
-    "ReferencePlaneObject",
-];
+/// The forms of the objects in [`older_pattern_classes`].
+const PLANE_FORM: u16 = 0;
+const PART_FORM: u16 = 1;
+const GROUP_FORM: u16 = 2;
+const OWNER_FORM: u16 = 3;
 /// The mirror plane of [`mirror_group`].
 const PLANE: u32 = 600;
 
@@ -31,7 +34,7 @@ fn part(id: u32, function: &str, previous: u32) -> Object {
     put(&mut body, end + feature_predecessor::PREVIOUS, previous);
     Object {
         id,
-        form: 0,
+        form: PART_FORM,
         flags: 0,
         body,
     }
@@ -58,32 +61,85 @@ fn pattern_group(id: u32, members: &[u32], previous: u32) -> Object {
     put(&mut body, end + 52 + 20 * members.len(), previous);
     Object {
         id,
-        form: 1,
+        form: GROUP_FORM,
         flags: 0,
         body,
     }
 }
 
-/// A result list in the form of `count_before` and `stride` bytes, with
-/// `front` bytes before its count.
-fn result_list(front: usize, (first, stride): (usize, usize), ids: &[u32]) -> Vec<u8> {
-    let mut body = vec![0; front];
-    put(&mut body, front, u32::try_from(ids.len()).unwrap());
-    for (index, &id) in ids.iter().enumerate() {
-        put(&mut body, front + first + stride * index, id);
+/// The two forms of a result list.
+#[derive(Debug, Clone, Copy)]
+pub(super) enum Form {
+    /// A `u32` label length, the label and the identifier.
+    Word,
+    /// The identifier, a byte of four times the label length and the label.
+    Byte,
+}
+
+/// A label with its zero byte. Each index gives another length.
+fn label(index: usize) -> Vec<u8> {
+    let mut text = b"Copy_00".to_vec();
+    text.extend(std::iter::repeat_n(b'x', 3 * index));
+    text.push(0);
+    text
+}
+
+/// The start of a group object of `occurrences`, frame excluded, with the
+/// result list `ids` in the form `form`.
+pub(super) fn result_list(occurrences: u32, form: Form, ids: &[u32]) -> Vec<u8> {
+    let word = |value: usize| u32::try_from(value).unwrap().to_le_bytes();
+    let mut body = vec![0; 40 - 8];
+    body.extend_from_slice(&occurrences.to_le_bytes());
+    body.extend_from_slice(&word(1));
+    for index in 0..usize::try_from(occurrences).unwrap() {
+        let text = label(index);
+        for value in [usize::from(index > 0), 1, text.len()] {
+            body.extend_from_slice(&word(value));
+        }
+        body.extend_from_slice(&text);
+    }
+    body.extend_from_slice(&word(1));
+    body.push(match form {
+        Form::Word => 1,
+        Form::Byte => 3,
+    });
+    body.extend_from_slice(&word(ids.len()));
+    if matches!(form, Form::Byte) {
+        body.push(0);
+    }
+    for (index, id) in ids.iter().enumerate() {
+        let text = label(index + 1);
+        match form {
+            Form::Word => {
+                body.extend_from_slice(&word(text.len()));
+                body.extend_from_slice(&text);
+                body.extend_from_slice(&id.to_le_bytes());
+            }
+            Form::Byte => {
+                body.extend_from_slice(&id.to_le_bytes());
+                body.push(u8::try_from(4 * text.len()).unwrap());
+                body.extend_from_slice(&text);
+            }
+        }
     }
     body
+}
+
+/// The result list `results` with the function name `name`, and the length of
+/// both.
+fn named_group(results: Vec<u8>, name: &[u8]) -> (Vec<u8>, usize) {
+    let mut body = results;
+    body.resize(body.len() + 98, 0);
+    body.extend_from_slice(&u32::try_from(name.len()).unwrap().to_le_bytes());
+    body.extend_from_slice(name);
+    let end = body.len();
+    (body, end)
 }
 
 /// A mirror group with the result list `results`, which copies `seeds` after
 /// the part `previous`.
 fn mirror_group(id: u32, results: Vec<u8>, seeds: &[u32], previous: u32) -> Object {
-    const NAME: &[u8] = b"JMMirrorCopyFunction\0";
-    let mut body = results;
-    body.resize(220, 0);
-    body.extend_from_slice(&u32::try_from(NAME.len()).unwrap().to_le_bytes());
-    body.extend_from_slice(NAME);
-    let end = body.len();
+    let (mut body, end) = named_group(results, b"JMMirrorCopyFunction\0");
     put(&mut body, end + feature_predecessor::PREVIOUS, previous);
     put(&mut body, end + mirror::PLANE, PLANE);
     put(&mut body, end + mirror::TAG, mirror::TAG_VALUE);
@@ -98,19 +154,19 @@ fn mirror_group(id: u32, results: Vec<u8>, seeds: &[u32], previous: u32) -> Obje
     }
     Object {
         id,
-        form: 1,
+        form: GROUP_FORM,
         flags: 0,
         body,
     }
 }
 
 /// A group with no function name that lists `ids`.
-fn result_group(id: u32, form: (usize, usize), ids: &[u32]) -> Object {
+fn result_group(id: u32, form: Form, ids: &[u32]) -> Object {
     Object {
         id,
-        form: 1,
+        form: GROUP_FORM,
         flags: 0,
-        body: result_list(85, form, ids),
+        body: result_list(u32::try_from(ids.len()).unwrap(), form, ids),
     }
 }
 
@@ -123,7 +179,7 @@ fn plane() -> Object {
         .copy_from_slice(&1.0_f64.to_le_bytes());
     Object {
         id: PLANE,
-        form: 3,
+        form: PLANE_FORM,
         flags: 0,
         body,
     }
@@ -139,7 +195,7 @@ fn owner(last: u32) -> Object {
     put(&mut body, end + rollback::LAST_FEATURE, last);
     Object {
         id: 500,
-        form: 2,
+        form: OWNER_FORM,
         flags: 0,
         body,
     }
@@ -149,7 +205,7 @@ fn read<T>(objects: &[Object], with: impl Fn(&Cluster<'_>, &TypeTable) -> T) -> 
     let (bytes, map) = cluster_and_map(objects);
     let map = SpaceMap::parse(&map).unwrap();
     let cluster = Cluster::parse(&bytes, &map).unwrap();
-    let types = TypeTable::parse(&type_table(&CLASSES, &[])).unwrap();
+    let types = TypeTable::parse(&type_table(&older_pattern_classes(), &[])).unwrap();
     with(&cluster, &types)
 }
 
@@ -268,24 +324,24 @@ fn a_pattern_group_with_no_stated_predecessor_has_a_place() {
 
 #[test]
 fn a_mirror_group_replaces_the_part_that_it_created() {
-    for form in [(5, 13), (16, 16)] {
+    for form in [Form::Byte, Form::Word] {
         let mut objects = holes();
         objects.push(plane());
-        objects.push(mirror_group(400, result_list(85, form, &[10]), &[40], 40));
+        objects.push(mirror_group(400, result_list(2, form, &[10]), &[40], 40));
         assert_eq!(ids(&objects), vec![90, 40, 400, 20], "{form:?}");
     }
 }
 
 #[test]
 fn a_mirror_group_replaces_the_parts_of_its_result_group() {
-    for form in [(5, 13), (16, 16)] {
+    for form in [Form::Byte, Form::Word] {
         let mut objects = holes();
         objects.push(plane());
         objects.push(pattern_group(300, &[40], 90));
         objects.push(result_group(410, form, &[20, 10]));
         objects.push(mirror_group(
             400,
-            result_list(85, (5, 13), &[410]),
+            result_list(2, Form::Byte, &[410]),
             &[300],
             40,
         ));
@@ -309,7 +365,7 @@ fn a_mirror_group_that_contradicts_the_chain_leaves_its_parts_in_the_order() {
         objects.push(plane());
         objects.push(mirror_group(
             400,
-            result_list(85, (5, 13), results),
+            result_list(2, Form::Byte, results),
             seeds,
             previous,
         ));
@@ -318,7 +374,7 @@ fn a_mirror_group_that_contradicts_the_chain_leaves_its_parts_in_the_order() {
     let mut objects = holes();
     objects.push(mirror_group(
         400,
-        result_list(85, (5, 13), &[10]),
+        result_list(2, Form::Byte, &[10]),
         &[40],
         40,
     ));
@@ -330,7 +386,12 @@ fn mirror_groups_that_share_a_created_part_have_no_place() {
     let mut objects = holes();
     objects.push(plane());
     for id in [400, 401] {
-        objects.push(mirror_group(id, result_list(85, (5, 13), &[10]), &[40], 40));
+        objects.push(mirror_group(
+            id,
+            result_list(2, Form::Byte, &[10]),
+            &[40],
+            40,
+        ));
     }
     assert_eq!(ids(&objects), vec![90, 40, 10, 20]);
 }
@@ -350,13 +411,13 @@ fn a_mirror_group_reads_its_plane_and_the_members_of_a_seed_group() {
         part(90, "JMProtrusionFunction", 0),
         plane(),
         pattern_group(300, &[40, 10], 90),
-        mirror_group(400, result_list(85, (5, 13), &[20]), &[300], 10),
+        mirror_group(400, result_list(2, Form::Byte, &[20]), &[300], 10),
     ];
     let (cluster, map) = cluster_and_map(&objects);
     let file = crate::test_support::document(&[
         ("PSMcluster0", cluster),
         ("PSMspacemap/0x00000000", map),
-        ("PSMtypetable", type_table(&CLASSES, &[])),
+        ("PSMtypetable", type_table(&older_pattern_classes(), &[])),
     ]);
     let result = crate::SolidEdgeCodec
         .decode(&mut std::io::Cursor::new(file), &DecodeOptions::default())
@@ -403,6 +464,169 @@ fn a_mirror_group_reads_its_plane_and_the_members_of_a_seed_group() {
         .message
         .contains("1 mirror group(s) with no carrier"));
     assert!(!assumed.message.contains("have no place"));
+    assert!(losses
+        .iter()
+        .all(|loss| loss.code.local_code() != "feature.unlisted"));
+}
+
+/// A smart-pattern group with the result list `results`, which copies `seeds`
+/// after the part `previous`.
+fn smart_group(id: u32, results: Vec<u8>, seeds: &[u32], previous: u32) -> Object {
+    let (mut body, end) = named_group(results, b"JMSmartPatternFunction\0");
+    put(&mut body, end + feature_predecessor::PREVIOUS, previous);
+    put(
+        &mut body,
+        end + smart_pattern_slots::PROFILE,
+        PATTERN_PROFILE,
+    );
+    let list = end + smart_pattern_slots::SEEDS;
+    put(&mut body, list, mirror::TAG_VALUE);
+    put(&mut body, list + 4, u32::try_from(seeds.len()).unwrap());
+    put(&mut body, list + 8, mirror::MARK_VALUE);
+    for (index, &seed) in seeds.iter().enumerate() {
+        put(&mut body, list + 12 + 20 * index + 16, 0);
+        put(&mut body, list + 12 + 20 * index, seed);
+    }
+    Object {
+        id,
+        form: GROUP_FORM,
+        flags: 0,
+        body,
+    }
+}
+
+/// The profile of a circular pattern of `count` instances.
+fn circular_profile(count: u32) -> Vec<Object> {
+    pattern_profile_objects(&PatternSpec {
+        frame: &ProfileFrame {
+            origin: [0.0; 3],
+            normal: [0.0, 0.0, 1.0],
+            x_axis: [1.0, 0.0, 0.0],
+        },
+        seed: 0,
+        kind: 2,
+        counts: [count, 1],
+        steps: [0.5, 0.0],
+        geometry: &[Member2d::Arc([0.01, 0.02, 0.01, 0.0, 1.0])],
+        guid: true,
+    })
+}
+
+/// The holes, where the hole 40 is the seed of a smart pattern of `occurrences`
+/// whose layout has `instances`, and the holes 10 and 20 are its copies.
+fn smart_holes(occurrences: u32, instances: u32, form: Form) -> Vec<Object> {
+    let mut objects = holes();
+    objects.extend(circular_profile(instances));
+    objects.push(result_group(410, form, &[10]));
+    objects.push(result_group(411, form, &[20]));
+    objects.push(smart_group(
+        400,
+        result_list(occurrences, form, &[410, 411]),
+        &[40],
+        40,
+    ));
+    objects
+}
+
+#[test]
+fn a_smart_pattern_group_replaces_the_copies_of_its_seed() {
+    for form in [Form::Byte, Form::Word] {
+        let mut objects = smart_holes(3, 3, form);
+        assert_eq!(ids(&objects), vec![90, 40, 400], "{form:?}");
+        objects.push(owner(20));
+        assert_eq!(order(&objects).1, 400, "{form:?}");
+    }
+}
+
+#[test]
+fn a_smart_pattern_group_replaces_the_copies_of_two_seeds() {
+    let mut objects = vec![
+        part(90, "JMProtrusionFunction", 0),
+        part(40, "JMHoleFunction", 90),
+        part(41, "JMCutoutFunction", 40),
+        part(10, "JMCutoutFunction", 41),
+        part(11, "JMHoleFunction", 10),
+        part(12, "JMRoundFunction", 11),
+        result_group(410, Form::Byte, &[10, 11]),
+        smart_group(400, result_list(2, Form::Byte, &[410]), &[40, 41], 41),
+    ];
+    objects.extend(circular_profile(2));
+    assert_eq!(ids(&objects), vec![90, 40, 41, 400, 12]);
+}
+
+#[test]
+fn a_smart_pattern_group_that_its_copies_contradict_has_no_place() {
+    // The layout, then the occurrence records, state another count.
+    for (occurrences, instances) in [(3, 4), (4, 3), (4, 4)] {
+        let objects = smart_holes(occurrences, instances, Form::Byte);
+        assert_eq!(
+            ids(&objects),
+            vec![90, 40, 10, 20],
+            "{occurrences} {instances}"
+        );
+    }
+    // A copy has another function than the seed.
+    let mut objects = smart_holes(3, 3, Form::Byte);
+    objects.retain(|object| object.id != 20);
+    objects.push(part(20, "JMCutoutFunction", 10));
+    assert_eq!(ids(&objects), vec![90, 40, 10, 20]);
+    // The copies do not follow the part that the group names.
+    let mut objects = smart_holes(3, 3, Form::Byte);
+    objects.retain(|object| object.id != 400);
+    objects.push(smart_group(
+        400,
+        result_list(3, Form::Byte, &[410, 411]),
+        &[40],
+        90,
+    ));
+    assert_eq!(ids(&objects), vec![90, 40, 10, 20]);
+    // The layout does not read.
+    let mut objects = smart_holes(3, 3, Form::Byte);
+    objects.retain(|object| object.id != PATTERN_PROFILE);
+    assert_eq!(ids(&objects), vec![90, 40, 10, 20]);
+}
+
+#[test]
+fn a_smart_pattern_group_reads_as_a_pattern_of_its_seed() {
+    use cadmpeg_ir::codec::{Codec, DecodeOptions};
+    use cadmpeg_ir::design::feature::FeatureOperation;
+    use cadmpeg_ir::design::ops::shared::PatternLayout;
+
+    let (cluster, map) = cluster_and_map(&smart_holes(3, 3, Form::Byte));
+    let file = crate::test_support::document(&[
+        ("PSMcluster0", cluster),
+        ("PSMspacemap/0x00000000", map),
+        ("PSMtypetable", type_table(&older_pattern_classes(), &[])),
+    ]);
+    let result = crate::SolidEdgeCodec
+        .decode(&mut std::io::Cursor::new(file), &DecodeOptions::default())
+        .unwrap();
+    let features = &result.ir().design.features;
+    for copy in [10, 20] {
+        assert!(features
+            .iter()
+            .all(|feature| feature.id != feature_id(copy)));
+    }
+    let feature = features
+        .iter()
+        .find(|feature| feature.id == feature_id(400))
+        .unwrap();
+    let FeatureOperation::Pattern(pattern) = &feature.definition.operation else {
+        panic!("expected a pattern");
+    };
+    assert!(matches!(pattern.layout, PatternLayout::Circular(_)));
+    let losses = &result.report().losses;
+    let has = |code: &str| losses.iter().any(|loss| loss.code.local_code() == code);
+    assert!(has("feature.pattern-occurrences-assumed"));
+    assert!(!has("feature.unlisted"));
+    let assumed = losses
+        .iter()
+        .find(|loss| loss.code.local_code() == "feature.chain-assumed")
+        .unwrap();
+    assert!(assumed
+        .message
+        .contains("1 smart-pattern group(s) with no carrier"));
+    assert!(!assumed.message.contains("have no place"));
 }
 
 #[test]
@@ -420,7 +644,7 @@ fn two_groups_that_name_one_carrier_leave_the_order_unread() {
         put(&mut body, 107 - 8, 20);
         Object {
             id,
-            form: 1,
+            form: GROUP_FORM,
             flags: 0,
             body,
         }

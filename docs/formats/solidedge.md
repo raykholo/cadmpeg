@@ -450,21 +450,56 @@ end of its function name:
 A seed is a part or a group. A pattern group as a seed stands for its members.
 The mirror group lists its results before the function name: one part, or one
 group that stores no function name. That second group lists the created parts
-in its own object. A result list is a `u32` count and that many `u32`
-identifiers. In one form the first identifier is 5 bytes after the start of the
-count and the identifiers are 13 bytes apart. In the other form both distances
-are 16 bytes. The position of the list in the object varies.
+in its own object.
+
+A result list follows the occurrence records of its group. A group object
+stores the two occurrence counts at offsets 40 and 44 and one record for each
+occurrence from offset 48 (§8.3). A record is a `u32` flag, the `u32` `1`, the
+`u32` byte count of a label, and the label. Labels in one group can have
+different lengths. After the last record the object stores:
+
+| Bytes after the records | Field |
+| ---: | --- |
+| 0 | `u32` `1` |
+| 4 | `u8` entry form: `1` or `3` |
+| 5 | `u32` result count |
+| 9 | the entries |
+
+In entry form `1`, an entry is the `u32` byte count of a label, the label and
+the `u32` identifier of the result. In entry form `3`, the `u8` `0` precedes the
+entries. An entry is the `u32` identifier of the result, a `u8` that is four
+times the byte count of a label, and the label. A label has a zero byte at its
+end, which the byte count includes. The length of each label moves the next
+entry. A list with another entry form, or with a length byte that is not a
+multiple of four, does not read.
+
+A group lists one result for each occurrence that it adds to the seeds. A group
+with another number of results does not get a place.
 
 The created parts are one run of the chain, directly after the part that the
 mirror group names at 40. The list order can differ from the chain order. The
 mirror group replaces the created parts in the feature order and reads as a
 mirror of its seeds (§8.2) under `feature.mirror-layout-assumed`. A mirror
-group does not get a place when its plane does not read, when no result list
-or more than one run agrees with the chain, when another mirror group lists one
-of its parts, or when a seed is not in the feature order before it. Its created
+group does not get a place when its plane does not read, when its result list
+does not read or does not agree with the chain, when another group lists one of
+its parts, or when a seed is not in the feature order before it. Its created
 parts then stay in the order. A rollback position that names a created part of a
 placed mirror group is the position of that group. DR-4389 lists the fields of
 these groups that are not read.
+
+A pattern group can store the function name `JMSmartPatternFunction` in its own
+object (§8.1) and name no carrier. It stores the `u32` identifier of the part
+before the first created part 40 bytes after the end of its function name. Each
+result is one part, or one group that stores no function name and lists one
+created part for each seed. The decoder assumes that the pattern group replaces
+the created parts in the feature order, as a mirror group does, and names this
+assumption in the text of `feature.chain-assumed`. The rules for the place of a
+mirror group apply, with the layout of the pattern (§8.1) in place of the mirror
+plane. The pattern group also gets no place in these conditions:
+
+- the instance count of its layout is not its occurrence count;
+- the functions of the created parts of one result are not the functions of the
+  seeds. A user-defined pattern group as a seed stands for its members.
 
 A `JMPartCopyFunction` reads as a linked stored body under the assumption in §6.6. Unread operands mark the feature unstated. See DR-1017.
 

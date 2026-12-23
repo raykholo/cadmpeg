@@ -1614,8 +1614,9 @@ mod patterns;
 pub(crate) use patterns::{
     copied_seed_document, fast_mirror_document, listed_fast_mirror_document, mirror_document,
     mirror_document_listing, mirror_of_mirror_document, mirror_of_user_pattern_document,
-    older_pattern_document, pattern_document, smart_pattern_document, CopiedSeedSpec, CopySource,
-    MirrorSpec, PatternSpec, FIRST_COPY, SECOND_MIRROR, SOURCES, USER_GROUP,
+    older_pattern_classes, older_pattern_document, pattern_document, pattern_profile_objects,
+    smart_pattern_document, CopiedSeedSpec, CopySource, MirrorSpec, PatternSpec, FIRST_COPY,
+    PATTERN_PROFILE, SECOND_MIRROR, SOURCES, USER_GROUP,
 };
 
 mod assembly;

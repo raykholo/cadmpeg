@@ -130,7 +130,7 @@ fn seed_of(
 }
 
 /// The identifiers of the counted object list whose header is at `at` (§8.1).
-fn object_list(object: &Object<'_>, at: usize, what: &str) -> Result<Vec<u32>, String> {
+pub(crate) fn object_list(object: &Object<'_>, at: usize, what: &str) -> Result<Vec<u32>, String> {
     let word_at = |offset: usize| {
         at.checked_add(offset)
             .and_then(|at| View::u32_le_at(object.bytes, at))
@@ -436,6 +436,37 @@ fn read_smart_pattern(
         )),
     );
     Ok(pattern(seeds(&ids)?, layout))
+}
+
+/// The number of instances that the layout of the smart-pattern group `group`
+/// states, the seed included (§8.1). `None` where the layout does not read.
+pub(crate) fn smart_pattern_instances(
+    cluster: &Cluster<'_>,
+    types: &TypeTable,
+    group: &Object<'_>,
+) -> Option<usize> {
+    fn stated<Q>(run: &PatternRun<Q>) -> Option<usize> {
+        match &run.spacing {
+            Spacing::Pitch {
+                count: Some(Dimension::Literal(count)),
+                ..
+            } => usize::try_from(*count).ok(),
+            _ => None,
+        }
+    }
+    let end = counted_name_end(group.bytes, SMART_PATTERN_FUNCTION)?;
+    let profile = slot(group, end, smart_pattern_slots::PROFILE).ok()?;
+    match profile_layout(cluster, types, profile).ok()? {
+        PatternLayout::Linear(layout) => {
+            let second = match &layout.second {
+                Some(second) => stated(&second.run)?,
+                None => 1,
+            };
+            stated(&layout.first.run)?.checked_mul(second)
+        }
+        PatternLayout::Circular(layout) => stated(&layout.angular),
+        _ => None,
+    }
 }
 
 /// The offset `E` of the parameters of a part pattern's pattern-2d object: the

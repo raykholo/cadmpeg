@@ -1,48 +1,52 @@
 // SPDX-License-Identifier: Apache-2.0
 //! The groups of a predecessor chain that name no carrier
 //! (`docs/formats/solidedge.md` §4.2): pattern groups that list the parts
-//! they hold, and mirror groups that list the parts they created.
+//! they hold, and mirror and smart-pattern groups that list the parts they
+//! created.
+
+mod results;
 
 use std::collections::{BTreeMap, BTreeSet};
 
 use cadmpeg_core::decode::View;
 
-use super::{counted_names, group_carrier, GROUP_CLASS};
-use crate::layout::{feature_predecessor, group_member_slots, group_mirror_slots};
-use crate::patterns::PLANE_CLASS;
+use super::{counted_names, function_name, group_carrier, GROUP_CLASS};
+use crate::layout::{
+    feature_predecessor, group_member_slots, group_mirror_slots, smart_pattern_slots,
+};
+use crate::patterns::{object_list, smart_pattern_instances, PLANE_CLASS};
 use crate::psm::{Cluster, Object, TypeTable};
 
 /// The function name that a pattern group stores in its own object.
 const PATTERN_FUNCTION: &[u8] = b"JMUserDefinedPatternFunction";
 /// The function name that a mirror group stores in its own object.
 const MIRROR_FUNCTION: &[u8] = b"JMMirrorCopyFunction";
+/// The function name that a smart-pattern group stores in its own object.
+const SMART_FUNCTION: &[u8] = b"JMSmartPatternFunction";
 /// The bytes from one identifier of a member or seed list to the next.
 const REFERENCE_STRIDE: usize = 20;
 /// The bytes from the last member identifier to the predecessor identifier.
 const PREVIOUS_AFTER_LAST_MEMBER: usize = 28;
-/// The two forms of a result list: the bytes from the count to the first
-/// identifier, and from one identifier to the next.
-const RESULT_LISTS: [(usize, usize); 2] = [(5, 13), (16, 16)];
-
 /// The groups that have a place in a chain.
 #[derive(Debug, Default)]
 pub(super) struct Placed {
     /// The members of each pattern group, a run of the chain.
     pub(super) folders: BTreeMap<u32, Vec<u32>>,
-    /// The created parts of each mirror group, a run of the chain.
-    pub(super) mirrors: BTreeMap<u32, Vec<u32>>,
+    /// The created parts of each mirror group and smart-pattern group, a run
+    /// of the chain.
+    pub(super) copiers: BTreeMap<u32, Vec<u32>>,
 }
 
 impl Placed {
-    /// The chain `order` with each mirror group in place of the parts that it
-    /// created.
+    /// The chain `order` with each mirror or smart-pattern group in place of the
+    /// parts that it created.
     pub(super) fn replace_copies(&self, order: &[u32]) -> Vec<u32> {
         let heads: BTreeMap<u32, u32> = self
-            .mirrors
+            .copiers
             .iter()
             .filter_map(|(&group, copies)| Some((*copies.first()?, group)))
             .collect();
-        let copies: BTreeSet<u32> = self.mirrors.values().flatten().copied().collect();
+        let copies: BTreeSet<u32> = self.copiers.values().flatten().copied().collect();
         order
             .iter()
             .filter_map(|id| match heads.get(id) {
@@ -53,12 +57,12 @@ impl Placed {
     }
 
     /// The listed feature that a rollback position at `id` names: the last
-    /// member of a pattern group, or the mirror group that created a part.
+    /// member of a pattern group, or the group that created a part.
     pub(super) fn last_feature(&self, id: u32) -> u32 {
         if let Some(&member) = self.folders.get(&id).and_then(|members| members.last()) {
             return member;
         }
-        self.mirrors
+        self.copiers
             .iter()
             .find(|(_, copies)| copies.contains(&id))
             .map_or(id, |(&group, _)| group)
@@ -92,19 +96,12 @@ fn function_end(bytes: &[u8], function: &[u8]) -> Option<usize> {
 }
 
 /// The `count` identifiers from `first`, `stride` bytes apart. `None` for no
-/// identifier, and at the first one that does not read or does not pass
-/// `known`.
-fn identifiers(
-    bytes: &[u8],
-    first: usize,
-    stride: usize,
-    count: u32,
-    known: impl Fn(u32) -> bool,
-) -> Option<Vec<u32>> {
+/// identifier, and where one does not read.
+fn identifiers(bytes: &[u8], first: usize, stride: usize, count: u32) -> Option<Vec<u32>> {
     let mut found = Vec::new();
     let mut at = first;
     for _ in 0..count {
-        found.push(View::u32_le_at(bytes, at).filter(|&id| known(id))?);
+        found.push(View::u32_le_at(bytes, at)?);
         at = at.checked_add(stride)?;
     }
     (!found.is_empty()).then_some(found)
@@ -120,7 +117,7 @@ fn part_group(bytes: &[u8]) -> Option<PartGroup> {
     }
     let first = end.checked_add(slots::FIRST_MEMBER)?;
     let count = word(slots::COUNT)?;
-    let members = identifiers(bytes, first, REFERENCE_STRIDE, count, |_| true)?;
+    let members = identifiers(bytes, first, REFERENCE_STRIDE, count)?;
     let last = members
         .len()
         .checked_sub(1)?
@@ -150,88 +147,133 @@ pub(crate) fn mirror_group(bytes: &[u8]) -> Option<MirrorGroup> {
             end.checked_add(slots::FIRST_SEED)?,
             REFERENCE_STRIDE,
             word(slots::COUNT)?,
-            |_| true,
         )?,
     })
 }
 
-/// Each reading of `bytes` as a result list whose identifiers all pass
-/// `known`.
-fn result_lists<'a>(
-    bytes: &'a [u8],
-    known: impl Fn(u32) -> bool + 'a,
-) -> impl Iterator<Item = Vec<u32>> + 'a {
-    (0..bytes.len())
-        .flat_map(|at| RESULT_LISTS.map(|form| (at, form)))
-        .filter_map(move |(at, (first, stride))| {
-            let count = View::u32_le_at(bytes, at)?;
-            let first = at.checked_add(first)?;
-            identifiers(bytes, first, stride, count, &known)
-        })
+/// What a smart-pattern group states after its function name.
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct SmartGroup {
+    /// The part before the first created part.
+    previous: u32,
+    seeds: Vec<u32>,
 }
 
-/// The run of `chain` after the part `previous` that holds exactly the parts
-/// that the mirror group `object` lists, directly or in one result group.
-fn created_parts(
+fn smart_group(object: &Object<'_>) -> Option<SmartGroup> {
+    let end = function_end(object.bytes, SMART_FUNCTION)?;
+    let seeds = end.checked_add(smart_pattern_slots::SEEDS)?;
+    Some(SmartGroup {
+        previous: View::u32_le_at(
+            object.bytes,
+            end.checked_add(feature_predecessor::PREVIOUS)?,
+        )?,
+        seeds: object_list(object, seeds, "seed").ok()?,
+    })
+}
+
+/// Whether `bytes` are a group that stores the smart-pattern function name.
+pub(super) fn is_smart_group(bytes: &[u8]) -> bool {
+    function_end(bytes, SMART_FUNCTION).is_some()
+}
+
+/// The parts of each result that the group `object` lists: a result is one
+/// part, or one group of `unnamed` that lists the parts. `None` where a result
+/// or a part of it is another object, and where the group does not list one
+/// result for each occurrence that it adds.
+fn created_lists(
     cluster: &Cluster<'_>,
     unnamed: &BTreeSet<u32>,
     object: &Object<'_>,
-    previous: u32,
     chain: &Chain<'_>,
-) -> Option<Vec<u32>> {
-    let start = chain.positions.get(&previous)?.checked_add(1)?;
-    let run_of = |list: &[u32]| {
-        let run = chain
-            .order
-            .get(start..start.checked_add(list.len())?)?
-            .to_vec();
-        let same = run.iter().collect::<BTreeSet<_>>() == list.iter().collect::<BTreeSet<_>>();
-        same.then_some(run)
-    };
+) -> Option<Vec<Vec<u32>>> {
     let is_part = |id: u32| chain.positions.contains_key(&id);
-    let runs: BTreeSet<Vec<u32>> =
-        result_lists(object.bytes, |id| is_part(id) || unnamed.contains(&id))
-            .flat_map(|list| {
-                let nested = match list.as_slice() {
-                    [group] if unnamed.contains(group) => cluster.object(*group),
-                    _ => None,
-                };
-                match nested {
-                    Some(group) => result_lists(group.bytes, is_part)
-                        .filter_map(|list| run_of(&list))
-                        .collect::<Vec<_>>(),
-                    None => run_of(&list).into_iter().collect(),
-                }
-            })
-            .collect();
-    let mut runs = runs.into_iter();
-    let run = runs.next()?;
-    runs.next().is_none().then_some(run)
+    let stated = results::results(object.bytes)?;
+    if stated.ids.len().checked_add(1) != Some(stated.occurrences) {
+        return None;
+    }
+    stated
+        .ids
+        .into_iter()
+        .map(|id| {
+            if is_part(id) {
+                return Some(vec![id]);
+            }
+            let group = cluster.object(id).filter(|_| unnamed.contains(&id))?;
+            let parts = results::results(group.bytes)?.ids;
+            parts.iter().all(|&part| is_part(part)).then_some(parts)
+        })
+        .collect()
 }
 
-/// The group that holds the created parts of the mirror group `mirror`, when
-/// the mirror group lists a group and not one part.
-pub(super) fn result_group(
+/// The run of `chain` directly after the part `previous` that holds exactly
+/// the parts of `lists`.
+fn created_run(lists: &[Vec<u32>], previous: u32, chain: &Chain<'_>) -> Option<Vec<u32>> {
+    let start = chain.positions.get(&previous)?.checked_add(1)?;
+    let parts: Vec<u32> = lists.concat();
+    let run = chain
+        .order
+        .get(start..start.checked_add(parts.len())?)?
+        .to_vec();
+    let same = run.iter().collect::<BTreeSet<_>>() == parts.iter().collect::<BTreeSet<_>>();
+    same.then_some(run)
+}
+
+/// The function names of `parts`, in name order.
+fn functions(cluster: &Cluster<'_>, parts: &[u32]) -> Option<Vec<String>> {
+    let mut names = parts
+        .iter()
+        .map(|&id| function_name(&cluster.object(id)?))
+        .collect::<Option<Vec<_>>>()?;
+    names.sort_unstable();
+    Some(names)
+}
+
+/// Whether each list of `lists` holds one copy of each seed part of `seeds`:
+/// the parts of a list have the functions of the seeds. A pattern group of
+/// `folders` as a seed stands for its members.
+fn copies_each_seed(
+    cluster: &Cluster<'_>,
+    folders: &BTreeMap<u32, Vec<u32>>,
+    seeds: &[u32],
+    lists: &[Vec<u32>],
+) -> bool {
+    let parts: Vec<u32> = seeds
+        .iter()
+        .flat_map(|seed| {
+            folders
+                .get(seed)
+                .map_or(std::slice::from_ref(seed), Vec::as_slice)
+        })
+        .copied()
+        .collect();
+    let Some(expected) = functions(cluster, &parts) else {
+        return false;
+    };
+    lists
+        .iter()
+        .all(|list| functions(cluster, list).as_ref() == Some(&expected))
+}
+
+/// The objects that the group `group` lists as its results, with the parts of
+/// each result that is a group.
+pub(super) fn stated_results(
     cluster: &Cluster<'_>,
     types: &TypeTable,
-    mirror: &Object<'_>,
-) -> Option<u32> {
-    let is_result = |id: u32| {
-        cluster.object(id).is_some_and(|object| {
-            types.class_name(object.form, object.flags) == Some(GROUP_CLASS)
-                && counted_names(object.bytes).next().is_none()
-                && group_carrier(cluster, types, &object).is_none()
-        })
-    };
-    let found: BTreeSet<u32> = result_lists(mirror.bytes, is_result)
-        .filter_map(|list| match list.as_slice() {
-            [group] => Some(*group),
-            _ => None,
-        })
-        .collect();
-    let mut found = found.into_iter();
-    let group = found.next()?;
-    found.next().is_none().then_some(group)
+    group: &Object<'_>,
+) -> BTreeSet<u32> {
+    let mut found = BTreeSet::new();
+    for id in results::results(group.bytes)
+        .map(|results| results.ids)
+        .unwrap_or_default()
+    {
+        found.insert(id);
+        let nested = cluster
+            .object(id)
+            .filter(|object| types.class_name(object.form, object.flags) == Some(GROUP_CLASS))
+            .and_then(|object| results::results(object.bytes));
+        found.extend(nested.map(|results| results.ids).unwrap_or_default());
+    }
+    found
 }
 
 /// A part order and the position of each part in it.
@@ -252,9 +294,10 @@ fn drop_shared(lists: &mut BTreeMap<u32, Vec<u32>>) {
 /// The groups without a carrier that have a place in `order`.
 ///
 /// The members of a pattern group are consecutive in `order`, and the group
-/// and its first member have one predecessor. The created parts of a mirror
-/// group are consecutive after the predecessor that the group states, and its
-/// plane and seeds read. Groups that share a part have no place.
+/// and its first member have one predecessor. The created parts of a mirror or
+/// smart-pattern group are consecutive after the predecessor that the group
+/// states, and its seeds and its plane or layout read. Groups that share a part
+/// have no place.
 pub(super) fn placed(cluster: &Cluster<'_>, types: &TypeTable, order: &[u32]) -> Placed {
     let chain = Chain {
         order,
@@ -296,7 +339,7 @@ pub(super) fn placed(cluster: &Cluster<'_>, types: &TypeTable, order: &[u32]) ->
     if !types.has_legacy_feature_storage() {
         return Placed {
             folders,
-            mirrors: BTreeMap::new(),
+            copiers: BTreeMap::new(),
         };
     }
 
@@ -305,36 +348,49 @@ pub(super) fn placed(cluster: &Cluster<'_>, types: &TypeTable, order: &[u32]) ->
         .filter(|object| counted_names(object.bytes).next().is_none())
         .map(|object| object.id)
         .collect();
-    let mut mirrors = BTreeMap::new();
+    let mut copiers = BTreeMap::new();
     let mut seeds = BTreeMap::new();
     for object in &free {
-        let Some(mirror) = mirror_group(object.bytes) else {
+        let (previous, stated) = if let Some(mirror) = mirror_group(object.bytes) {
+            let plane_reads = cluster.object(mirror.plane).is_some_and(|plane| {
+                types.class_name(plane.form, plane.flags) == Some(PLANE_CLASS)
+                    && crate::reference_planes::plane(&plane).is_ok()
+            });
+            if !plane_reads {
+                continue;
+            }
+            (mirror.previous, mirror.seeds)
+        } else if let Some(smart) = smart_group(object) {
+            (smart.previous, smart.seeds)
+        } else {
             continue;
         };
-        let plane_reads = cluster.object(mirror.plane).is_some_and(|plane| {
-            types.class_name(plane.form, plane.flags) == Some(PLANE_CLASS)
-                && crate::reference_planes::plane(&plane).is_ok()
-        });
-        if !plane_reads {
+        let Some(lists) = created_lists(cluster, &unnamed, object, &chain) else {
+            continue;
+        };
+        if is_smart_group(object.bytes)
+            && !(smart_pattern_instances(cluster, types, object) == lists.len().checked_add(1)
+                && copies_each_seed(cluster, &folders, &stated, &lists))
+        {
             continue;
         }
-        if let Some(run) = created_parts(cluster, &unnamed, object, mirror.previous, &chain) {
-            mirrors.insert(object.id, run);
-            seeds.insert(object.id, mirror.seeds);
+        if let Some(run) = created_run(&lists, previous, &chain) {
+            copiers.insert(object.id, run);
+            seeds.insert(object.id, stated);
         }
     }
-    drop_shared(&mut mirrors);
+    drop_shared(&mut copiers);
     loop {
-        let created: BTreeSet<u32> = mirrors.values().flatten().copied().collect();
+        let created: BTreeSet<u32> = copiers.values().flatten().copied().collect();
         let position = |id: u32| {
             let part = folders
                 .get(&id)
-                .or_else(|| mirrors.get(&id))
+                .or_else(|| copiers.get(&id))
                 .and_then(|parts| parts.last().copied())
                 .unwrap_or(id);
             chain.positions.get(&part).copied()
         };
-        let refused: Vec<u32> = mirrors
+        let refused: Vec<u32> = copiers
             .iter()
             .filter(|&(group, copies)| {
                 let start = copies.first().and_then(|copy| chain.positions.get(copy));
@@ -351,12 +407,12 @@ pub(super) fn placed(cluster: &Cluster<'_>, types: &TypeTable, order: &[u32]) ->
             break;
         }
         for group in refused {
-            mirrors.remove(&group);
+            copiers.remove(&group);
         }
     }
-    let created: BTreeSet<u32> = mirrors.values().flatten().copied().collect();
+    let created: BTreeSet<u32> = copiers.values().flatten().copied().collect();
     folders.retain(|_, members| members.iter().all(|member| !created.contains(member)));
-    Placed { folders, mirrors }
+    Placed { folders, copiers }
 }
 
 #[cfg(test)]

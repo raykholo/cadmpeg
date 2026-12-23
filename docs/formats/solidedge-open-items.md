@@ -410,11 +410,11 @@ fields. Use separate views with repeated geometry to compare ownership routes.
 
 ### DR-4389. Lists of pattern and mirror groups without a carrier
 
-**Question.** Where do a pattern group and a mirror group with no carrier store the positions of their result lists, and what do the fields between their member and seed identifiers hold?
+**Question.** What do the fields between the member or seed identifiers of a pattern group and a mirror group with no carrier hold, and what do the entry forms of a result list state?
 
-**Known.** Section 4.2 states the member, seed and predecessor slots relative to the function name. A result list has one of two forms and no fixed position. The decoder searches the object for each list whose identifiers are all parts, or all members of one group, and accepts one run of the chain.
+**Known.** Section 4.2 states the member, seed and predecessor slots relative to the function name, and the result list after the occurrence records. An entry of a result list has form `1` or `3`, with one label for each result. The created parts are one run of the chain. A created part does not always store the identifier of its seed. The decoder compares the functions of the created parts of a smart pattern with the functions of the seeds.
 
-**Need.** Save an older document with a user-defined pattern of two features, then a copy with a third feature in the pattern. Save a mirror of one feature, then a copy that mirrors two features, and a copy with only the mirror plane changed. Compare the group objects.
+**Need.** Save an older document with a user-defined pattern of two features, then a copy with a third feature in the pattern. Save a mirror of one feature, then a copy that mirrors two features, and a copy with only the mirror plane changed. Save a smart pattern of two features with different functions, then a copy with one suppressed occurrence. Compare the group objects, and compare each created part with the seed at the same list position.
 
 ### DR-3811. Empty profile-side selection with several profiles
 
