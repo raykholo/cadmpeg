@@ -135,6 +135,9 @@ pub(crate) enum FreecadLossCode {
     ParameterStageNotTransferred,
     /// A bound enumeration configuration table is not stated as configurations.
     ParameterConfigurationTableNotTransferred,
+    /// No design parameter holds the target of an `ExpressionEngine` entry;
+    /// the entry stays in the native record.
+    ParameterBindingUnheld,
     /// Sketch geometry record retains a native kind without solved geometry.
     SketchNativeGeometry,
     /// A sketch B-spline has no admitted finite neutral representation.
@@ -275,6 +278,7 @@ impl FreecadLossCode {
             Self::ParameterConfigurationTableNotTransferred => {
                 "parameter.configuration-table-not-transferred"
             }
+            Self::ParameterBindingUnheld => "parameter.binding-unheld",
             Self::FeatureRemovalWithoutBase => "feature.removal-without-base",
             Self::SketchNativeGeometry => "sketch.native-geometry",
             Self::SketchConicNormalAssumed => "sketch.conic-normal-assumed",
@@ -365,6 +369,7 @@ impl FreecadLossCode {
             | Self::ParameterDependencyDropped
             | Self::ParameterStageNotTransferred
             | Self::ParameterConfigurationTableNotTransferred
+            | Self::ParameterBindingUnheld
             | Self::FeatureLinkPlacementUnresolved
             | Self::FeatureJointUnresolved
             | Self::FeatureJointDistanceUnresolved
@@ -460,6 +465,7 @@ impl FreecadLossCode {
             | Self::ParameterDependencyDropped
             | Self::ParameterStageNotTransferred
             | Self::ParameterConfigurationTableNotTransferred
+            | Self::ParameterBindingUnheld
             | Self::ElementMapMetadataUnresolved
             | Self::ElementMapStringReferenceDangling
             | Self::PcurveNotTransferred
@@ -586,6 +592,7 @@ mod tests {
                 "parameter.dependency-dropped",
                 "parameter.stage-not-transferred",
                 "parameter.configuration-table-not-transferred",
+                "parameter.binding-unheld",
                 "sketch.native-geometry",
                 "sketch.nurbs-native",
                 "sketch.conic-normal-assumed",
