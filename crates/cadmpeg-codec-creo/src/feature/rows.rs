@@ -894,6 +894,47 @@ fn positional_datum_geometry_table_at(
     Some(Ok((count, entry_ids)))
 }
 
+/// The datum identifiers of a labelled `dtm_id_tab`. An entry is either named,
+/// or, after the first, a `[f1|f2] f7 <class> e2 <dtm_id> <dim_id>` row.
+fn labelled_datum_entries(
+    body: &[u8],
+    mut cursor: usize,
+    count: u32,
+    entity_class: u32,
+) -> Option<Vec<u32>> {
+    const ENTRY: &[u8] = b"\xe0\x01dtm_id\0";
+    const DIMENSION: &[u8] = b"\xe0\x01dim_id\0";
+    let after_dimension = |cursor: usize| match body.get(cursor) {
+        Some(0xf6) => cursor.checked_add(1),
+        _ => Some(psb::reference_id(body, cursor).ok()?.1),
+    };
+    let mut entries = Vec::new();
+    for index in 0..count {
+        if body.get(cursor..)?.starts_with(ENTRY) {
+            let start = cursor.checked_add(ENTRY.len())?;
+            let (entry, next) = psb::compact_int(body, start);
+            (next > start).then_some(())?;
+            entries.push(entry);
+            cursor = next;
+            if body
+                .get(cursor..)
+                .is_some_and(|rest| rest.starts_with(DIMENSION))
+            {
+                cursor = after_dimension(cursor.checked_add(DIMENSION.len())?)?;
+            }
+        } else {
+            (index > 0 && matches!(body.get(cursor), Some(0xf1 | 0xf2))).then_some(())?;
+            (body.get(cursor.checked_add(1)?) == Some(&psb::token::ENTITY_REF)).then_some(())?;
+            let (class, after_class) = psb::reference_id(body, cursor.checked_add(2)?).ok()?;
+            (class == entity_class && body.get(after_class) == Some(&0xe2)).then_some(())?;
+            let (entry, next) = psb::reference_id(body, after_class.checked_add(1)?).ok()?;
+            entries.push(entry);
+            cursor = after_dimension(next)?;
+        }
+    }
+    Some(entries)
+}
+
 fn geometry_table_at(
     body: &[u8],
     mut cursor: usize,
@@ -920,23 +961,8 @@ fn geometry_table_at(
         after_class += 1;
     }
     if let FeatureGeometryTableKind::DatumIds(ids) = &mut kind {
-        let mut entries = Vec::new();
-        let mut entry_cursor = after_class;
-        for _ in 0..count {
-            const ENTRY: &[u8] = b"\xe0\x01dtm_id\0";
-            if body.get(entry_cursor..entry_cursor + ENTRY.len()) != Some(ENTRY) {
-                entries.clear();
-                break;
-            }
-            let (entry, next) = psb::compact_int(body, entry_cursor + ENTRY.len());
-            if next == entry_cursor + ENTRY.len() {
-                entries.clear();
-                break;
-            }
-            entries.push(entry);
-            entry_cursor = next;
-        }
-        *ids = (entries.len() == index_from_u32(count)).then_some(entries);
+        let entries = labelled_datum_entries(body, after_class, count, entity_class);
+        *ids = entries.filter(|entries| entries.len() == index_from_u32(count));
     }
     Some(Ok((count, entity_class, kind)))
 }
