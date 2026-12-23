@@ -22,8 +22,6 @@ use cadmpeg_ir::scalar::{NonNegativeLength, PositiveAngle, PositiveLength};
 use cadmpeg_ir::units::FinitePoint3;
 use cadmpeg_ir::units::{OrthonormalFrame3, UnitVector3};
 
-use crate::layout::type24_first_coordinate_bounded_round as type24_round;
-use crate::layout::type24_segmented_first_coordinate_bounded_round as type24_seg;
 use crate::psb::{self, compact_int};
 use crate::scalar;
 use crate::vecmath::local_system_lanes;
@@ -1154,13 +1152,67 @@ struct TorusRadiusOverrideLayout {
     radius1_start: usize,
 }
 
-/// Diameter and model-space extent endpoints from a bounded type-24 round body.
+/// The chart bounds and model-space box of a bounded type-24 round body.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub(crate) struct Type24RoundEnvelope {
-    /// Positive difference between the two stored diameter endpoints.
-    pub(crate) diameter: f64,
+    /// The two angular chart bounds in quarter turns.
+    pub(crate) quarter_turns: [i8; 2],
+    /// The two axial chart bounds.
+    pub(crate) axial_bounds: [f64; 2],
     /// Opposite model-space extent corners.
     pub(crate) extent_endpoints: [[f64; 3]; 2],
+}
+
+/// Radius of an arc whose chart bounds are whole quarter turns. The box spans
+/// the axial length along the axis. Across it, a quarter turn spans `r` twice
+/// and a half turn spans `r` and `2r`. Any other sweep states no radius.
+fn type24_envelope_radius(envelope: Type24RoundEnvelope) -> Option<f64> {
+    let [first_turn, second_turn] = envelope.quarter_turns;
+    let quarters = second_turn.abs_diff(first_turn);
+    let [first_axial, second_axial] = envelope.axial_bounds;
+    let length = (second_axial - first_axial).abs();
+    let [first, second] = envelope.extent_endpoints;
+    let spans = std::array::from_fn::<_, 3, _>(|axis| (second[axis] - first[axis]).abs());
+    let scale = first
+        .iter()
+        .chain(&second)
+        .map(|value| value.abs())
+        .fold(length.max(1.0), f64::max);
+    let tolerance = EPS_SURFACE_AGREEMENT * scale;
+    (matches!(quarters, 1 | 2) && length > EPS_SURFACE_NONZERO * scale).then_some(())?;
+    let [x, y, z] = spans;
+    // Two box axes that both span the axial length leave the same pair of
+    // other spans, so they state one radius.
+    [(x, [y, z]), (y, [x, z]), (z, [x, y])]
+        .into_iter()
+        .find_map(|(axial, [first_radial, second_radial])| {
+            let low = first_radial.min(second_radial);
+            let high = first_radial.max(second_radial);
+            ((axial - length).abs() <= tolerance
+                && low > EPS_SURFACE_NONZERO * scale
+                && (high - f64::from(quarters) * low).abs() <= tolerance)
+                .then_some(low)
+        })
+}
+
+/// The angular bound at `offset`, in quarter turns, and the offset after it.
+fn type24_envelope_angle(body: &[u8], offset: usize) -> Option<(i8, usize)> {
+    let quarter_turns = |byte: u8| match byte {
+        0x0f | 0x18 => Some(0),
+        0x11 => Some(2),
+        0x12 => Some(1),
+        0x13 => Some(4),
+        0x14 => Some(3),
+        0x15 => Some(-2),
+        _ => None,
+    };
+    match body.get(offset..)? {
+        [0x00, byte @ 0x13, 0x1a, ..]
+        | [0x00, byte @ 0x11, 0x13, ..]
+        | [0x00, byte @ 0x15, 0x1c, ..] => Some((quarter_turns(*byte)?, offset.checked_add(3)?)),
+        [byte, ..] => Some((quarter_turns(*byte)?, offset.checked_add(1)?)),
+        [] => None,
+    }
 }
 
 /// Finite axial parameters and model-space endpoint samples from a generated
@@ -1760,26 +1812,27 @@ impl SurfaceParameterRecord {
         })
     }
 
-    /// Decode the rolling radius repeated by a bounded type-24 round envelope.
+    /// Decode the rolling radius of a bounded type-24 round body.
     #[must_use]
     fn type24_round_radius(&self) -> Option<f64> {
         let kind = self.kind();
         (kind == SurfaceKind::Cylinder).then_some(())?;
-        self.type24_scalar_frame_round_layout()
-            .or_else(|| self.type24_split_coordinate_round_layout())
-            .map(|layout| 0.5 * layout.diameter)
-            .or_else(|| {
-                (self.is_type24_first_coordinate_round_body()
-                    || self.is_type24_segmented_first_coordinate_round_body())
-                .then_some(())?;
-                self.positional_cylinder_frame()
-                    .map(|frame| frame.radius.get())
-            })
-            .or_else(|| {
-                self.type24_held_coordinate_round_frame()
-                    .map(|frame| frame.radius.get())
-            })
-            .or_else(|| self.type24_terminal_round_radius())
+        match self.type24_round_envelope() {
+            // An envelope body ends in a corner coordinate, not a radius.
+            Some(envelope) => type24_envelope_radius(envelope),
+            None => self.type24_terminal_round_radius(),
+        }
+    }
+
+    /// Drop a cylinder frame read from a row namespace in which no frame has
+    /// been checked against its surface.
+    pub(crate) fn withhold_cylinder_frame(&mut self) {
+        if matches!(
+            self.carrier,
+            SurfaceParameterCarrier::Resolved(InlineSurfaceCarrier::Cylinder { .. })
+        ) {
+            self.carrier = SurfaceParameterCarrier::Unresolved(SurfaceKind::Cylinder);
+        }
     }
 
     /// Decode a type-24 radius in a class-913 generated-round context.
@@ -1817,12 +1870,54 @@ impl SurfaceParameterRecord {
         (radius.is_finite() && radius > 0.0).then_some(radius)
     }
 
-    /// Decode the diameter and extent envelope of a scalar-frame type-24 row.
+    /// Decode a whole type-24 body as `u0 v0 u1 v1` followed by the two box
+    /// corners, with an optional trailing entity reference.
     #[must_use]
-    pub(crate) fn type24_scalar_frame_round_envelope(&self) -> Option<Type24RoundEnvelope> {
-        let kind = self.kind();
-        (kind == SurfaceKind::Cylinder).then_some(())?;
-        self.type24_scalar_frame_round_layout()
+    pub(crate) fn type24_round_envelope(&self) -> Option<Type24RoundEnvelope> {
+        (self.kind() == SurfaceKind::Cylinder).then_some(())?;
+        let (first_turn, mut cursor) = type24_envelope_angle(&self.body, 0)?;
+        // `e4` in the first axial slot repeats the zero angle before it.
+        let first_axial = if first_turn == 0 && self.body.get(cursor) == Some(&0xe4) {
+            cursor = cursor.checked_add(1)?;
+            0.0
+        } else {
+            self.type24_envelope_scalar(&mut cursor)?
+        };
+        let (second_turn, next) = type24_envelope_angle(&self.body, cursor)?;
+        cursor = next;
+        let second_axial = self.type24_envelope_scalar(&mut cursor)?;
+        let mut corners = [[0.0; 3]; 2];
+        for coordinate in corners.iter_mut().flatten() {
+            *coordinate = self.type24_envelope_scalar(&mut cursor)?;
+        }
+        let owned_end = cursor == self.body.len()
+            || (self.body.get(cursor) == Some(&psb::token::ENTITY_REF)
+                && psb::reference_id(&self.body, cursor.checked_add(1)?)
+                    .is_ok_and(|(_, end)| end == self.body.len()));
+        owned_end.then_some(Type24RoundEnvelope {
+            quarter_turns: [first_turn, second_turn],
+            axial_bounds: [first_axial, second_axial],
+            extent_endpoints: corners,
+        })
+    }
+
+    /// Read the envelope scalar at `cursor` and advance past it. A final `18`
+    /// is zero. `e4` elsewhere may repeat a value and is not read.
+    fn type24_envelope_scalar(&self, cursor: &mut usize) -> Option<f64> {
+        let rest = self.body.get(*cursor..)?;
+        let (value, width) = match rest {
+            [0x18] | [0x18, 0xf7, ..] => (0.0, 1),
+            [0xe4, ..] => return None,
+            _ => {
+                let token = self
+                    .scalar_tokens
+                    .iter()
+                    .find(|token| token.offset == *cursor)?;
+                (token.value?, token.raw.len())
+            }
+        };
+        *cursor = cursor.checked_add(width)?;
+        value.is_finite().then_some(value)
     }
 
     /// Decode the final two three-coordinate corners of a type-24 patch.
@@ -1934,22 +2029,6 @@ impl SurfaceParameterRecord {
         })
     }
 
-    fn type24_round_frame(&self, cache: &scalar::ScalarCache) -> Option<PositionalCylinderFrame> {
-        let kind = self.kind();
-        (kind == SurfaceKind::Cylinder).then_some(())?;
-        self.repeated_diameter_type24_round_frame(cache)
-            .or_else(|| self.type24_held_coordinate_round_frame())
-            .or_else(|| {
-                match (
-                    self.type24_single_diameter_round_frame(),
-                    self.type24_square_radial_round_frame(),
-                ) {
-                    (Some(frame), None) | (None, Some(frame)) => Some(frame),
-                    (Some(_), Some(_)) | (None, None) => None,
-                }
-            })
-    }
-
     /// The maximal scalar-token frame ending at the body boundary.
     #[must_use]
     pub(crate) fn terminal_scalar_frame(&self) -> Option<&SurfaceParameterScalarFrame> {
@@ -1976,484 +2055,6 @@ impl SurfaceParameterRecord {
         (suffix.first() == Some(&psb::token::ENTITY_REF)).then_some(())?;
         let (_, reference_end) = psb::reference_id(&self.body, terminal_end + 1).ok()?;
         (reference_end == self.body.len()).then_some(())
-    }
-
-    fn type24_single_diameter_round_frame(&self) -> Option<PositionalCylinderFrame> {
-        (self.boundary == SurfaceBodyBoundary::CompoundClose).then_some(())?;
-        let terminal = self.scalar_frames.last()?;
-        (terminal.slots.len() == 8).then_some(())?;
-        self.terminal_scalar_frame_has_owned_end(terminal)?;
-        let diameter = terminal.slots[1].value?;
-        let corners = &terminal.slots[2..];
-        let values = six_finite_scalar_values(corners)?;
-        let first = *values.first_chunk::<3>()?;
-        let second = *values.last_chunk::<3>()?;
-        let spans = std::array::from_fn::<_, 3, _>(|axis| second[axis] - first[axis]);
-        let scale = values
-            .iter()
-            .chain([&diameter])
-            .map(|value| value.abs())
-            .fold(1.0, f64::max);
-        (diameter.is_finite() && diameter > EPS_SURFACE_NONZERO * scale).then_some(())?;
-        let mut radial_axes = (0..3)
-            .filter(|axis| (spans[*axis].abs() - diameter).abs() <= EPS_SURFACE_AGREEMENT * scale);
-        let radial_axis = radial_axes.next()?;
-        radial_axes.next().is_none().then_some(())?;
-        let mut axis_delta = spans;
-        axis_delta[radial_axis] = 0.0;
-        let length = axis_delta
-            .iter()
-            .map(|value| value * value)
-            .sum::<f64>()
-            .sqrt();
-        (length > EPS_SURFACE_NONZERO * scale).then_some(())?;
-        let mut origin = first;
-        origin[radial_axis] = f64::midpoint(first[radial_axis], second[radial_axis]);
-        let axis = axis_delta.map(|value| value / length);
-        let mut ref_direction = [0.0; 3];
-        ref_direction[radial_axis] = spans[radial_axis].signum();
-        PositionalCylinderFrame::new(origin, axis, ref_direction, 0.5 * diameter, Some(length))
-    }
-
-    fn type24_square_radial_round_frame(&self) -> Option<PositionalCylinderFrame> {
-        (self.boundary == SurfaceBodyBoundary::CompoundClose).then_some(())?;
-        let terminal = self.scalar_frames.last()?;
-        ((6..=9).contains(&terminal.slots.len())).then_some(())?;
-        let repeated_diameter_shell = if terminal.slots.len() == 7 {
-            if let [leading, _] = self.scalar_frames.as_slice() {
-                let leading_end = leading
-                    .slots
-                    .iter()
-                    .try_fold(leading.offset, |cursor, slot| {
-                        (slot.offset == cursor).then(|| cursor + slot.raw.len())
-                    })?;
-                let control_length = terminal.offset.checked_sub(leading_end)?;
-                matches!(
-                    (leading.slots.len(), leading.offset, control_length),
-                    (1, 1, 1 | 3) | (1, 3, 1) | (2, 0 | 1, 1) | (3, 0, 1)
-                )
-            } else {
-                false
-            }
-        } else {
-            false
-        };
-        self.terminal_scalar_frame_has_owned_end(terminal)?;
-        let corners = &terminal.slots[terminal.slots.len() - 6..];
-        let values = six_finite_scalar_values(corners)?;
-        let first = *values.first_chunk::<3>()?;
-        let second = *values.last_chunk::<3>()?;
-        let spans = std::array::from_fn::<_, 3, _>(|axis| second[axis] - first[axis]);
-        let scale = values.iter().map(|value| value.abs()).fold(1.0, f64::max);
-        let mut equal_pairs = [(0, 1), (0, 2), (1, 2)]
-            .into_iter()
-            .filter(|(first, second)| {
-                (spans[*first].abs() - spans[*second].abs()).abs() <= EPS_SURFACE_AGREEMENT * scale
-            });
-        let (first_radial, second_radial) = equal_pairs.next()?;
-        equal_pairs.next().is_none().then_some(())?;
-        let axis_index = 3usize.checked_sub(first_radial + second_radial)?;
-        let diameter = f64::midpoint(spans[first_radial].abs(), spans[second_radial].abs());
-        let length = spans[axis_index].abs();
-        (diameter > EPS_SURFACE_NONZERO * scale).then_some(())?;
-        let bounded = length > EPS_SURFACE_NONZERO * scale;
-        (!repeated_diameter_shell || !bounded).then_some(())?;
-        let mut origin = first;
-        origin[first_radial] = f64::midpoint(first[first_radial], second[first_radial]);
-        origin[second_radial] = f64::midpoint(first[second_radial], second[second_radial]);
-        let mut axis = [0.0; 3];
-        axis[axis_index] = if bounded {
-            spans[axis_index].signum()
-        } else {
-            1.0
-        };
-        let mut ref_direction = [0.0; 3];
-        ref_direction[first_radial] = spans[first_radial].signum();
-        PositionalCylinderFrame::new(
-            origin,
-            axis,
-            ref_direction,
-            0.5 * diameter,
-            bounded.then_some(length),
-        )
-    }
-
-    fn repeated_diameter_type24_round_frame(
-        &self,
-        cache: &scalar::ScalarCache,
-    ) -> Option<PositionalCylinderFrame> {
-        let layout = self.type24_round_layout(cache)?;
-        let spans = std::array::from_fn::<_, 3, _>(|index| {
-            layout.extent_endpoints[1][index] - layout.extent_endpoints[0][index]
-        });
-        let scale = layout
-            .extent_endpoints
-            .iter()
-            .flatten()
-            .chain([layout.diameter].iter())
-            .map(|value| value.abs())
-            .fold(1.0, f64::max);
-        let mut radial_indices = spans.iter().enumerate().filter_map(|(index, span)| {
-            ((span.abs() - layout.diameter).abs() <= EPS_SURFACE_AGREEMENT * scale).then_some(index)
-        });
-        let radial_index = radial_indices.next()?;
-        radial_indices.next().is_none().then_some(())?;
-        let mut axis_vector = spans;
-        axis_vector[radial_index] = 0.0;
-        let length = axis_vector
-            .iter()
-            .map(|value| value * value)
-            .sum::<f64>()
-            .sqrt();
-        (length.is_finite() && length > EPS_SURFACE_NONZERO * scale).then_some(())?;
-        let mut origin = layout.extent_endpoints[0];
-        origin[radial_index] = f64::midpoint(
-            layout.extent_endpoints[0][radial_index],
-            layout.extent_endpoints[1][radial_index],
-        );
-        let mut ref_direction = [0.0; 3];
-        ref_direction[radial_index] = spans[radial_index].signum();
-        PositionalCylinderFrame::new(
-            origin,
-            axis_vector.map(|value| value / length),
-            ref_direction,
-            0.5 * layout.diameter,
-            Some(length),
-        )
-    }
-
-    fn type24_held_coordinate_round_frame(&self) -> Option<PositionalCylinderFrame> {
-        let contiguous_end = |frame: &SurfaceParameterScalarFrame| {
-            frame.slots.iter().try_fold(frame.offset, |cursor, slot| {
-                (slot.offset == cursor).then(|| cursor + slot.raw.len())
-            })
-        };
-        let [leading, controls, terminal] = self.scalar_frames.as_slice() else {
-            return None;
-        };
-        let [leading_zero, _] = leading.slots.as_slice() else {
-            return None;
-        };
-        (leading.offset == 0
-            && leading_zero.value == Some(0.0)
-            && contiguous_end(leading) == Some(9)
-            && self.body.get(9..11) == Some(&[0x78, 0xac])
-            && controls.offset == 11)
-            .then_some(())?;
-        let values = match (controls.slots.as_slice(), terminal.slots.as_slice()) {
-            ([_, _], [axial_start, radial_start, held, axial_end, radial_end]) => {
-                (contiguous_end(controls) == Some(25)
-                    && self.body.get(25..27) == Some(&[0x24, 0x00])
-                    && terminal.offset == 27
-                    && contiguous_end(terminal) == Some(self.body.len()))
-                .then_some(())?;
-                [
-                    axial_start.value?,
-                    radial_start.value?,
-                    held.value?,
-                    axial_end.value?,
-                    radial_end.value?,
-                ]
-            }
-            ([control], [auxiliary, axial_start, radial_start, held, axial_end, radial_end]) => {
-                let controls_end = contiguous_end(controls)?;
-                let terminal_end = contiguous_end(terminal)?;
-                (control.value?.is_finite()
-                    && controls_end.checked_add(2) == Some(terminal.offset)
-                    && auxiliary.value?.is_finite()
-                    && (terminal_end == self.body.len()
-                        || self.body.get(terminal_end..) == Some(&[0xf7, 0x18])))
-                .then_some(())?;
-                [
-                    axial_start.value?,
-                    radial_start.value?,
-                    held.value?,
-                    axial_end.value?,
-                    radial_end.value?,
-                ]
-            }
-            _ => return None,
-        };
-        let [axial_start, radial_start, held, axial_end, radial_end] = values;
-        let axial_span = axial_end - axial_start;
-        let radial_span = radial_end - radial_start;
-        let scale = [axial_start, radial_start, held, axial_end, radial_end]
-            .into_iter()
-            .map(f64::abs)
-            .fold(1.0, f64::max);
-        (held.is_finite()
-            && axial_span.is_finite()
-            && radial_span.is_finite()
-            && axial_span.abs() > EPS_SURFACE_NONZERO * scale
-            && radial_span.abs() > EPS_SURFACE_NONZERO * scale)
-            .then_some(PositionalCylinderFrame::new(
-                [axial_start, f64::midpoint(radial_start, radial_end), held],
-                [axial_span.signum(), 0.0, 0.0],
-                [0.0, radial_span.signum(), 0.0],
-                0.5 * radial_span.abs(),
-                Some(axial_span.abs()),
-            )?)
-    }
-
-    fn type24_round_layout(&self, cache: &scalar::ScalarCache) -> Option<Type24RoundEnvelope> {
-        self.type24_scalar_frame_round_layout()
-            .or_else(|| self.type24_first_coordinate_round_layout(cache))
-            .or_else(|| self.type24_split_coordinate_round_layout())
-            .or_else(|| self.type24_segmented_first_coordinate_round_layout(cache))
-    }
-
-    fn type24_split_coordinate_round_layout(&self) -> Option<Type24RoundEnvelope> {
-        let contiguous_end = |frame: &SurfaceParameterScalarFrame| {
-            frame.slots.iter().try_fold(frame.offset, |cursor, slot| {
-                (slot.offset == cursor).then(|| cursor + slot.raw.len())
-            })
-        };
-        let [leading, middle, terminal] = self.scalar_frames.as_slice() else {
-            return None;
-        };
-        let [zero, first_diameter] = leading.slots.as_slice() else {
-            return None;
-        };
-        let [second_diameter, a0, a1] = middle.slots.as_slice() else {
-            return None;
-        };
-        let [b0, b1, b2] = terminal.slots.as_slice() else {
-            return None;
-        };
-        let middle_end = contiguous_end(middle)?;
-        (leading.offset == 0
-            && zero.value == Some(0.0)
-            && contiguous_end(leading) == Some(9)
-            && self.body.get(9) == Some(&0x12)
-            && middle.offset == 10
-            && self.body.get(middle_end..terminal.offset) == Some(&[0x34, 0xf0, 0x00])
-            && contiguous_end(terminal) == Some(self.body.len()))
-        .then_some(())?;
-        let diameter_endpoints = [first_diameter.value?, second_diameter.value?];
-        let extent_endpoints = [
-            [a0.value?, a1.value?, 0.0],
-            [b0.value?, b1.value?, b2.value?],
-        ];
-        let diameter = (diameter_endpoints[1] - diameter_endpoints[0]).abs();
-        let scale = diameter_endpoints
-            .iter()
-            .chain(extent_endpoints.iter().flatten())
-            .map(|value| value.abs())
-            .fold(1.0, f64::max);
-        (diameter > EPS_SURFACE_NONZERO * scale
-            && extent_endpoints[0]
-                .iter()
-                .zip(extent_endpoints[1])
-                .any(|(first, second)| {
-                    ((second - first).abs() - diameter).abs() <= EPS_SURFACE_AGREEMENT * scale
-                }))
-        .then_some(Type24RoundEnvelope {
-            diameter,
-            extent_endpoints,
-        })
-    }
-
-    fn type24_first_coordinate_round_layout(
-        &self,
-        cache: &scalar::ScalarCache,
-    ) -> Option<Type24RoundEnvelope> {
-        self.is_type24_first_coordinate_round_body().then_some(())?;
-        let decode_at = |offset| {
-            let (value, end) =
-                scalar::decode_tabulated_cylinder_first_coordinate(&self.body, offset, cache)?;
-            value.is_finite().then_some((value, end))
-        };
-        let (first_diameter, first_end) = decode_at(type24_round::FIRST_DIAMETER_ENDPOINT)?;
-        (first_end == type24_round::SEPARATOR).then_some(())?;
-        let (second_diameter, mut cursor) = decode_at(type24_round::SECOND_DIAMETER_ENDPOINT)?;
-        (cursor == type24_round::EXTENT_SCALARS).then_some(())?;
-        let mut coordinates = [0.0; 6];
-        for coordinate in coordinates.iter_mut().take(5) {
-            let (value, next) = decode_at(cursor)?;
-            *coordinate = value;
-            cursor = next;
-        }
-        (cursor == type24_round::TERMINAL).then_some(())?;
-        let [a0, a1, a2, b0, b1, b2] = coordinates;
-        let diameter = (second_diameter - first_diameter).abs();
-        let scale = [first_diameter, second_diameter]
-            .into_iter()
-            .chain(coordinates.iter().copied())
-            .map(f64::abs)
-            .fold(1.0, f64::max);
-        (diameter > EPS_SURFACE_NONZERO * scale).then_some(Type24RoundEnvelope {
-            diameter,
-            extent_endpoints: [[a0, a1, a2], [b0, b1, b2]],
-        })
-    }
-
-    fn type24_segmented_first_coordinate_round_layout(
-        &self,
-        cache: &scalar::ScalarCache,
-    ) -> Option<Type24RoundEnvelope> {
-        self.is_type24_segmented_first_coordinate_round_body()
-            .then_some(())?;
-        let decode_at = |offset| {
-            let (value, end) =
-                scalar::decode_tabulated_cylinder_first_coordinate(&self.body, offset, cache)?;
-            value.is_finite().then_some((value, end))
-        };
-        let (first_diameter, first_end) = decode_at(type24_seg::FIRST_DIAMETER_ENDPOINT)?;
-        (first_end == type24_seg::LITERAL_RUN).then_some(())?;
-        let (second_diameter, mut cursor) = decode_at(type24_seg::SECOND_DIAMETER_ENDPOINT)?;
-        (cursor == type24_seg::EXTENT_COORDINATES).then_some(())?;
-        let mut coordinates = [0.0; 6];
-        for coordinate in &mut coordinates {
-            let (value, next) = decode_at(cursor)?;
-            *coordinate = value;
-            cursor = next;
-        }
-        (cursor == type24_seg::TRAILER).then_some(())?;
-        let [a0, a1, a2, b0, b1, b2] = coordinates;
-        let diameter = (second_diameter - first_diameter).abs();
-        let scale = [first_diameter, second_diameter]
-            .into_iter()
-            .chain(coordinates.iter().copied())
-            .map(f64::abs)
-            .fold(1.0, f64::max);
-        (diameter > EPS_SURFACE_NONZERO * scale).then_some(Type24RoundEnvelope {
-            diameter,
-            extent_endpoints: [[a0, a1, a2], [b0, b1, b2]],
-        })
-    }
-
-    fn is_type24_first_coordinate_round_body(&self) -> bool {
-        self.body.len() == type24_round::LEN
-            && self.body.get(..2) == Some(&[0x4c, 0xb7])
-            && self.body.get(type24_round::SEPARATOR) == Some(&0x12)
-            && self.body.get(type24_round::TERMINAL) == Some(&0x18)
-    }
-
-    fn is_type24_segmented_first_coordinate_round_body(&self) -> bool {
-        self.body.len() == type24_seg::LEN
-            && self.body.get(type24_seg::OPENER) == Some(&0x18)
-            && self
-                .body
-                .get(type24_seg::LITERAL_RUN..type24_seg::SECOND_DIAMETER_ENDPOINT)
-                == Some(&[0x70, 0xbf, 0xe3, 0x4f, 0x05, 0x11, 0x10])
-            && self.body.get(type24_seg::TRAILER..type24_seg::LEN) == Some(&[0xf7, 0x19])
-    }
-
-    fn type24_scalar_frame_round_layout(&self) -> Option<Type24RoundEnvelope> {
-        let frame_reaches_body_end = |end: usize| {
-            if end == self.body.len() {
-                return true;
-            }
-            self.body.get(end) == Some(&psb::token::ENTITY_REF)
-                && psb::reference_id(&self.body, end + 1)
-                    .is_ok_and(|(_, reference_end)| reference_end == self.body.len())
-        };
-        let contiguous_slots_end = |frame: &SurfaceParameterScalarFrame| {
-            let mut cursor = frame.offset;
-            for slot in &frame.slots {
-                (slot.offset == cursor).then_some(())?;
-                cursor = cursor.checked_add(slot.raw.len())?;
-                slot.value?.is_finite().then_some(())?;
-            }
-            Some(cursor)
-        };
-        let (diameter_endpoints, extent_endpoints) = match self.scalar_frames.as_slice() {
-            [frame]
-                if matches!(
-                    self.body.get(..frame.offset),
-                    Some([0x15] | [0x00, 0x15, 0x1c])
-                ) =>
-            {
-                let end = contiguous_slots_end(frame)?;
-                let [first, _, second, a0, a1, a2, b0, b1, b2] = frame.slots.as_slice() else {
-                    return None;
-                };
-                frame_reaches_body_end(end).then_some(())?;
-                (
-                    [first.value?, second.value?],
-                    [
-                        [a0.value?, a1.value?, a2.value?],
-                        [b0.value?, b1.value?, b2.value?],
-                    ],
-                )
-            }
-            [leading, trailing] if leading.slots.len() == 1 => {
-                let leading_end = contiguous_slots_end(leading)?;
-                let [first] = leading.slots.as_slice() else {
-                    return None;
-                };
-                let trailing_end = contiguous_slots_end(trailing)?;
-                let [second, a0, a1, a2, b0, b1, b2] = trailing.slots.as_slice() else {
-                    return None;
-                };
-                let controls_match = (leading.offset == 1
-                    && matches!(self.body.first(), Some(0x11..=0x14))
-                    && trailing.offset == leading_end + 1
-                    && matches!(self.body.get(leading_end), Some(0x11..=0x14)))
-                    || (leading.offset == 1
-                        && self.body.first() == Some(&0x14)
-                        && self.body.get(leading_end..trailing.offset)
-                            == Some(&[0x00, 0x13, 0x1a]))
-                    || (leading.offset == 1
-                        && self.body.first() == Some(&0x12)
-                        && self.body.get(leading_end..trailing.offset)
-                            == Some(&[0x00, 0x11, 0x13]))
-                    || (leading.offset == 3
-                        && self.body.get(..3) == Some(&[0x00, 0x11, 0x13])
-                        && self.body.get(leading_end..trailing.offset) == Some(&[0x14]))
-                    || (leading.offset == 5
-                        && self.body.get(..2) == Some(&[0xeb, 0xba])
-                        && self.body.get(leading_end..trailing.offset) == Some(&[0x12]));
-                (controls_match && frame_reaches_body_end(trailing_end)).then_some(())?;
-                (
-                    [first.value?, second.value?],
-                    [
-                        [a0.value?, a1.value?, a2.value?],
-                        [b0.value?, b1.value?, b2.value?],
-                    ],
-                )
-            }
-            [leading, trailing] => {
-                let leading_end = contiguous_slots_end(leading)?;
-                let [_, first] = leading.slots.as_slice() else {
-                    return None;
-                };
-                let trailing_end = contiguous_slots_end(trailing)?;
-                let [second, a0, a1, a2, b0, b1, b2] = trailing.slots.as_slice() else {
-                    return None;
-                };
-                ((leading.offset == 0
-                    || (leading.offset == 1 && matches!(self.body.first(), Some(0x19 | 0x32))))
-                    && self.body.get(leading_end..trailing.offset) == Some(&[0x12])
-                    && frame_reaches_body_end(trailing_end))
-                .then_some(())?;
-                (
-                    [first.value?, second.value?],
-                    [
-                        [a0.value?, a1.value?, a2.value?],
-                        [b0.value?, b1.value?, b2.value?],
-                    ],
-                )
-            }
-            _ => return None,
-        };
-        let diameter = (diameter_endpoints[1] - diameter_endpoints[0]).abs();
-        let scale = diameter_endpoints
-            .iter()
-            .chain(extent_endpoints.iter().flatten())
-            .map(|value| value.abs())
-            .fold(1.0, f64::max);
-        (diameter > EPS_SURFACE_NONZERO * scale).then_some(())?;
-        extent_endpoints[0]
-            .iter()
-            .zip(extent_endpoints[1])
-            .any(|(first, second)| {
-                ((second - first).abs() - diameter).abs() <= EPS_SURFACE_AGREEMENT * scale
-            })
-            .then_some(Type24RoundEnvelope {
-                diameter,
-                extent_endpoints,
-            })
     }
 
     /// Decode the common model-space sweep-direction prefix of a positional
@@ -4493,7 +4094,7 @@ fn is_model_world_row(kind: SurfaceKind, cache: &scalar::ScalarCache) -> bool {
 }
 
 /// The positive DICT value of a model plane or cylinder row slot. It replaces
-/// the row lane's reading of `8f`; a `9e` the row lane already reads keeps
+/// the row lane's reading of `82` through `8f`; a `9e` the row lane already reads keeps
 /// that reading.
 fn model_row_dict_scalar(
     kind: SurfaceKind,
@@ -4505,7 +4106,9 @@ fn model_row_dict_scalar(
         return None;
     }
     match body.get(offset)? {
-        0x6b | 0x72 | 0x8f | 0x99 | 0x9a | 0x9d => scalar::decode_positive_dict(body, offset),
+        0x6b | 0x72 | 0x82..=0x8f | 0x99 | 0x9a | 0x9d => {
+            scalar::decode_positive_dict(body, offset)
+        }
         0x9e if decode_row_scalar(kind, body, offset, cache).is_none() => {
             scalar::decode_positive_dict(body, offset)
         }
@@ -6525,8 +6128,7 @@ pub(crate) fn parameter_records_for_rows_cached(
                     _ => cylinder_frame_readers::decode_positional_cylinder_frame(
                         &record.body,
                         cache,
-                    )
-                    .or_else(|| record.type24_round_frame(cache)),
+                    ),
                 };
                 let split_bounds = if refused {
                     None

@@ -552,7 +552,7 @@ Each record grammar defines the DICT lane for its scalar slots. A decoder must n
 
 World-coordinate tokens normally occupy eight bytes. Their final seven bytes hold the IEEE mantissa and low exponent. In the chart bounds, outline corners and local-system origin of positional plane and cylinder rows, `2d <tail7>` reconstructs `40 <tail7>` and `46 <tail7>` reconstructs `c0 <tail7>`, the same signs as in `crv_array` pcurve bodies (§4.1). A field-specific compact world lane stores a negative coordinate as `2d <tail6>`, reconstructed as `C0 <tail6> 00`. The enclosing field frame distinguishes the seven-byte and eight-byte forms; the surface family does not.
 
-The chart bounds and outline corners of a model plane or cylinder row also hold seven-byte DICT values. Leads `6b 72 8f 99 9a 9d` take the positive DICT mapping, and so does `9e` where no paired cache entry gives it a value. The `8f` reading here is the DICT one, not the `3F` sub-unit form. No DICT value starts inside a fixed-width field that has no reading (eight bytes for `19 28 32 37`, seven for `97 dd`). `ActDatums` rows do not take these sign and DICT readings.
+The chart bounds and outline corners of a model plane or cylinder row also hold seven-byte DICT values. Leads `6b 72 82..8f 99 9a 9d` take the positive DICT mapping, and so does `9e` where no paired cache entry gives it a value. The `82..8f` reading here is the DICT one, not the `3F` sub-unit form. The direct positional cylinder-frame readers take the same signs and DICT values. No DICT value starts inside a fixed-width field that has no reading (eight bytes for `19 28 32 37`, seven for `97 dd`). `ActDatums` rows do not take these sign and DICT readings.
 
 #### Constants and cache references
 
@@ -1155,20 +1155,6 @@ same radial-span and axial-sample invariants apply. The carrier originates at
 `z1`, points in negative model Z, and uses the diameter direction selected by
 that axis sense.
 
-A precise center-to-edge positional cylinder begins with `18`, one opaque byte,
-and one finite seven-byte body-local control scalar. A nonzero signed axial
-extent and two XYZ samples follow in the surface-row scalar lane, then the
-exact trailer `f7 19`. Exactly two sample-coordinate spans are equal and
-nonzero; they are radial center-to-edge spans and their common magnitude is
-the radius. The remaining span is axial and is greater than the radius. The
-first sample supplies both radial center coordinates. Adding the signed extent
-to the second sample's axial coordinate gives the precise origin coordinate;
-the first sample's coarse axial coordinate lies between that origin and the
-second sample. The axis points from the precise origin toward the second
-sample. Of the two radial
-model axes, the later XYZ coordinate is the parameter-space reference axis and
-points from the first sample toward the second.
-
 A precise held-center positional cylinder begins with `18`, two opaque bytes,
 and one finite seven-byte body-local control scalar. It then stores a nonzero
 signed axial extent, first model-X sample, one held radial center, literal `e4`,
@@ -1351,34 +1337,19 @@ origin; its distance from the radial sample is the radius, and the reference
 direction has the opposite model Z sign. The model-reference token does not
 contribute a geometric coordinate.
 
-A repeated-diameter type-24 round body stores two scalar diameter endpoints
-and two model-space XYZ extent endpoints. The body is either one contiguous
-scalar frame after `15` or `00 15 1c`, or two scalar frames separated by the
-literal byte `12`. In the compact-control form, one selector in `11..14`
-precedes a one-scalar first-diameter frame, another selector in `11..14`
-separates it from the seven-scalar second-diameter-and-extent frame. The
-selectors do not contribute geometry. Three split-control forms use the same
-one-scalar and seven-scalar frames: `14 <first> 00 13 1a <second-and-extents>`
-and `00 11 13 <first> 14 <second-and-extents>`, plus `12 <first> 00 11 13
-<second-and-extents>`. In the auxiliary-control form, selector
-`19` or `32` precedes a two-scalar frame containing an auxiliary value and the
-first diameter endpoint; literal `12` separates that frame from the
-seven-scalar second-diameter-and-extent frame. The selector and auxiliary value
-do not contribute geometry. The prefixed-control form begins with the five-byte
-control field `eb ba <payload3>`, followed by the one-scalar first-diameter
-frame, literal `12`, and the seven-scalar second-diameter-and-extent frame. The
-control field does not contribute geometry. A replay body may append one
-complete reference encoded as `f7 <reference-id>` after the last scalar frame;
-that reference does not alter the envelope. The diameter endpoints are distinct. Exactly one
-coordinate span between the extent endpoints equals their absolute difference.
-That coordinate
-is radial: its midpoint is the corresponding cylinder-origin
-coordinate, its sign from the first endpoint to the second defines the
-reference direction, and half its span is the radius. Removing that radial
-component from the extent-endpoint displacement produces the nonzero cylinder
-axis vector. Its magnitude is the bounded axial length, its normalized value
-is the axis direction, and the first extent endpoint supplies the other two
-origin coordinates.
+A bounded type-24 round envelope is a whole body `u0 v0 u1 v1` followed by two
+XYZ box corners and an optional `f7 <reference-id>`. An angular bound is `18`
+or `0f` (zero), `12` (a quarter turn), `11` (a half turn), `14` (three
+quarters), `13` (a full turn), `15` (a negative half turn), or one of the
+three-byte images `00 11 13`, `00 13 1a` and `00 15 1c`, which carry `11`, `13`
+and `15`. `e4` in `v0` after a zero `u0` repeats that zero. A final `18` is
+zero. The axial length is `|v1-v0|`, and it is the box span along the axis.
+When `|u1-u0|` is a quarter turn, the other two box spans both equal the
+radius. When it is a half turn, they equal the radius and twice the radius. The
+body states no radius when the sweep is any other value, when no box span equals
+the axial length with such a pair across it, or when the body holds other bytes.
+The box alone does not select the axis line, so this envelope places no
+cylinder.
 
 A selector-corner interval cylinder begins with a selector in `11..14`, one
 first-directrix-coordinate parameter, a second selector in `11..14`, one
@@ -1462,7 +1433,7 @@ perpendicular form, exactly one pair of endpoint coordinate deltas has equal
 nonzero absolute magnitude. That magnitude is the row's rolling-radius sample.
 Its final coordinate is not a terminal radius suffix. In a class-913
 generated-round context, axial-interval and endpoint body grammar takes
-precedence over scalar-frame and terminal-suffix radius forms. Outside that
+precedence over envelope and terminal-suffix radius forms. Outside that
 owning feature context, a byte-compatible body does not establish endpoint
 ownership and remains eligible for the other complete type-24 grammars.
 
@@ -1473,31 +1444,6 @@ the derived radius and intersect the offset planes. Both endpoints must lie at
 the derived radius from the resulting line. This construction does not require
 a separate replay radius. When a replay radius is present, both constructions
 must define the same carrier.
-
-The single-diameter type-24 form has one terminal frame of exactly eight
-slots. Its first slot is auxiliary, its second slot is the positive diameter,
-and its final six slots are two XYZ extent endpoints. Exactly one absolute
-coordinate span equals the diameter. That coordinate is radial and follows
-the same midpoint and reference-direction rules as the repeated-diameter
-form. Removing it from the extent-endpoint displacement produces the nonzero
-cylinder axis vector and bounded axial length.
-
-In the terminal square-radial type-24 form, the final scalar frame has six
-through nine slots and reaches the body end, one terminal control byte `00`,
-`10`, or `18`, or one complete terminal entity reference. Its final six slots
-are two opposite XYZ envelope corners;
-preceding slots and frames are auxiliary. Exactly two absolute coordinate
-spans are equal and nonzero. They are the radial diameters. A distinct nonzero
-span defines the cylinder axis and finite axial length. The two radial
-midpoints and the first axial coordinate define the origin. Half the common
-radial span is the radius. When the distinct span is zero, the cylinder is
-unbounded, its axis is the positive omitted model coordinate, and it has no
-stored axial length. A finite body occupying a repeated-diameter frame and
-control shell remains a repeated-diameter body and is not a square-radial form.
-
-An exactly eight-slot terminal frame is a single-diameter form only when the
-square-radial invariants do not also hold. If both the single-diameter and
-square-radial forms satisfy their invariants, neither form defines the carrier.
 
 Cylinder prototype local systems are parameter templates; their terminal
 triples do not establish model-space origins. A named cone prototype whose
@@ -2150,15 +2096,6 @@ reversed for a negative signed span or a reversed row orientation. This
 carrier remains in the `ActDatums` surface namespace; its numeric identifier
 does not join a `VisibGeom` surface with the same number.
 
-An XZ-axis type-24 cylinder body has the form `20 10 00 <z0-local> <aux>
-<z1-local> <x0> <y0> <z0> <x1> <y1> <z1>`. The first-corner `z0` slot can use
-the exact three-byte zero form `34 f0 00`; all other coordinates use the
-positional row lane. The local and model Z deltas agree. The cylinder origin
-is `(x0, midpoint(y0,y1), z0)`, its axis points along `(x1-x0, 0, z1-z0)`, its
-reference direction points from `y0` to `y1`, its radius is half the nonzero Y
-span, and its finite length is the XZ span. The auxiliary magnitude is less
-than that length, and the body contains no trailing bytes.
-
 A symmetric-revolution type-24 cylinder body begins with `15 <y0> 18 <y1>`
 or `17 <y0> 15 <y1>`. Four geometric scalars follow: `<r0> <y1-opposite> <r1>
 <y0-opposite>`. The `15` form has a zero byte before `r1`, repeats `r1`, and
@@ -2180,62 +2117,10 @@ the stored circle. The cylinder origin is `(0,y0,0)`, its axis points from `y0`
 to `y1`, its reference direction points opposite the X-radial sign, its radius
 is the stored radius, and its finite length is the Y span.
 
-A held-coordinate type-24 round envelope has three contiguous scalar frames
-with slot counts two, two, and five. The first frame starts at the body with a
-zero slot and ends before control bytes `78 ac`; the second starts immediately
-after those bytes and ends before `24 00`; the five-coordinate frame occupies
-the remainder of the bounded body. The replay form has frame slot counts two,
-one, and six. Its second frame also begins after `78 ac`, two control bytes
-separate it from the six-slot frame, the first slot of that frame is auxiliary,
-and `f7 18` may follow the frame. The controls and auxiliary slot do not
-contribute cylinder geometry. In both forms the five geometric coordinates are
-`x0, y0, z, x1, y1`. The omitted second Z coordinate equals `z`. The cylinder
-origin is `(x0, midpoint(y0, y1), z)`, its axis points from `x0` to `x1`, its
-reference direction points from `y0` to `y1`, its radius is half the Y span,
-and its finite length is the X span. Both spans are nonzero.
-
-A bounded type-24 round envelope stores two diameter endpoints and two
-three-coordinate extent endpoints. The diameter endpoints occur around a held
-coordinate after `15` or `00 15 1c`, or across the single-byte `12` separator
-between a two-scalar leading frame and a seven-scalar trailing frame. A split
-zero-coordinate form has frame slot counts two, three, and three. Its leading
-frame ends before `12`; the middle frame stores the second diameter endpoint
-and the first two coordinates; the exact token `34 f0 00` supplies the third
-coordinate as zero; and the terminal frame stores the second endpoint. At
-least one corresponding extent-coordinate delta repeats the positive diameter.
-Half that repeated diameter is the rolling radius; it is independent of the
-generated cylinder carrier radius.
-
-When all three extent-coordinate deltas equal the diameter, the envelope does
-not select a cylinder axis. Two circular `MdlRefInfo` entities owned by the
-same feature select an axis when their normals are parallel to that candidate
-axis, they occupy its opposite extent-coordinate values, and each joins the
-same pair of opposite radial-envelope corners projected onto its plane. The
-circular pair may use either radial diagonal. The cylinder origin is the
-radial midpoint on the first cap, the axis points toward the second cap, the
-radius is half the diameter, and the cap separation is the finite length.
-Exactly one candidate axis must satisfy both cap records.
-
-The first-coordinate bounded round form is 50 bytes. It begins with `4c b7`,
-stores the first diameter endpoint at offset 7, `12` at offset 15, the second
-diameter endpoint at offset 16, and five contiguous first-coordinate-lane
-extent scalars at offset 24. Terminal `18` at offset 49 is the zero-valued
-sixth extent coordinate. The two diameter endpoints and five extent scalars
-use the tabulated-cylinder first-coordinate lane, including its positive
-eight-byte `2d` form. The common bounded-round diameter and unique radial-span
-invariants apply to the resulting two three-coordinate extent endpoints.
-
-The segmented first-coordinate bounded round form is 56 bytes. Byte zero is
-`18`; the first diameter endpoint occupies bytes 1 through 8; bytes 9 through
-15 are `70 bf e3 4f 05 11 10`; the second diameter endpoint occupies bytes 16
-through 23; and six contiguous extent coordinates occupy bytes 24 through 53.
-The body ends with `f7 19`. Both diameter endpoints and all six extent
-coordinates use the tabulated-cylinder first-coordinate lane. The common
-bounded-round diameter and unique radial-span invariants apply.
-
 A type-24 surface row generated by a round feature may terminate with its
 positive rolling radius in a seven-byte positive-DICT scalar. The scalar ends
-the row body directly or is followed only by `f7 17`. Every type-24 row
+the row body directly or is followed only by `f7 17`. A body that is a bounded
+round envelope ends in a box coordinate and has no terminal radius. Every type-24 row
 generated by the feature must carry the same terminal radius before it defines
 the feature's constant radius. A terminal eight-byte coordinate-lane scalar is
 not a radius.

@@ -5,7 +5,7 @@ use cadmpeg_ir::scalar::PositiveLength;
 
 use super::{
     type24_round_edge_separator_end, type24_round_edge_shell_end, PositionalCylinderFrame,
-    EPS_CYLINDER_GEOMETRY_MIN, EPS_CYLINDER_GEOMETRY_RELATIVE, EPS_INLINE_WITNESS,
+    SurfaceKind, EPS_CYLINDER_GEOMETRY_MIN, EPS_CYLINDER_GEOMETRY_RELATIVE, EPS_INLINE_WITNESS,
     EPS_SUPPORT_ORTHOGONALITY, EPS_SURFACE_AGREEMENT, EPS_SURFACE_NONZERO,
 };
 use crate::psb;
@@ -193,7 +193,7 @@ pub(crate) fn counted_rotation_parameter_bounds(
             row.id == id
                 && row.feature_id == owner
                 && row.offset == offset
-                && row.kind == super::SurfaceKind::Cylinder
+                && row.kind == SurfaceKind::Cylinder
         }))?;
     let end = rows
         .iter()
@@ -372,10 +372,8 @@ pub(super) fn decode_positional_cylinder_frame(
         decode_signed_axis_aligned_cylinder_frame(body, cache),
         decode_signed_axial_radial_cylinder_frame(body, cache),
         decode_signed_radial_envelope_cylinder_frame(body, cache),
-        decode_xz_axis_y_radial_cylinder_frame(body, cache),
         decode_symmetric_revolution_cylinder_frame(body, cache),
         decode_axial_endpoint_radial_sample_cylinder_frame(body, cache),
-        decode_precise_center_edge_cylinder_frame(body, cache),
         decode_precise_held_center_cylinder_frame(body, cache),
         decode_compound_local_system_cylinder_frame(body, cache),
         decode_local_system_suffix_cylinder_frame(body, cache),
@@ -707,55 +705,6 @@ pub(crate) fn positional_cylinder_frames_agree(
         }
 }
 
-fn decode_xz_axis_y_radial_cylinder_frame(
-    body: &[u8],
-    cache: &scalar::ScalarCache,
-) -> Option<PositionalCylinderFrame> {
-    (body.get(..3) == Some(&[0x20, 0x10, 0x00])).then_some(())?;
-    let mut values = [0.0; 9];
-    let mut cursor = 3;
-    for (index, value) in values.iter_mut().enumerate() {
-        if index == 5 && body.get(cursor..cursor + 3) == Some(&[0x34, 0xf0, 0x00]) {
-            cursor += 3;
-            continue;
-        }
-        let (decoded, next) = scalar::decode_in_surface_row_lane(body, cursor, cache)?;
-        decoded.is_finite().then_some(())?;
-        *value = decoded;
-        cursor = next;
-    }
-    (cursor == body.len()).then_some(())?;
-
-    let [first_axial, auxiliary, second_axial, x0, y0, z0, x1, y1, z1] = values;
-    let axis_vector = [x1 - x0, 0.0, z1 - z0];
-    let length = axis_vector
-        .iter()
-        .map(|value| value * value)
-        .sum::<f64>()
-        .sqrt();
-    let radius = 0.5 * (y1 - y0).abs();
-    let scale = values
-        .into_iter()
-        .map(f64::abs)
-        .fold(length.max(radius).max(1.0), f64::max);
-    let close = |left: f64, right: f64| (left - right).abs() <= EPS_SURFACE_AGREEMENT * scale;
-    (length.is_finite()
-        && length > EPS_SURFACE_NONZERO * scale
-        && radius.is_finite()
-        && radius > EPS_SURFACE_NONZERO * scale
-        && auxiliary.abs() < length
-        && close(second_axial - first_axial, z1 - z0))
-    .then_some(())?;
-
-    PositionalCylinderFrame::new(
-        [x0, f64::midpoint(y0, y1), z0],
-        axis_vector.map(|value| value / length),
-        [0.0, (y1 - y0).signum(), 0.0],
-        radius,
-        Some(length),
-    )
-}
-
 fn decode_axial_endpoint_radial_sample_cylinder_frame(
     body: &[u8],
     cache: &scalar::ScalarCache,
@@ -768,14 +717,14 @@ fn decode_axial_endpoint_radial_sample_cylinder_frame(
     (second_end == 15 && body.get(second_end) == Some(&0x0e)).then_some(())?;
     let (radial_x, mut cursor) =
         scalar::decode_tabulated_cylinder_first_coordinate(body, second_end + 1, cache)?;
-    let (axial_start, next) = scalar::decode_in_surface_row_lane(body, cursor, cache)?;
+    let (axial_start, next) = super::decode_row_value(SurfaceKind::Cylinder, body, cursor, cache)?;
     cursor = next;
     let (auxiliary_radial, next) =
         scalar::decode_tabulated_cylinder_first_coordinate(body, cursor, cache)?;
     cursor = next;
-    let (radius, next) = scalar::decode_in_surface_row_lane(body, cursor, cache)?;
+    let (radius, next) = super::decode_row_value(SurfaceKind::Cylinder, body, cursor, cache)?;
     cursor = next;
-    let (axial_end, next) = scalar::decode_in_surface_row_lane(body, cursor, cache)?;
+    let (axial_end, next) = super::decode_row_value(SurfaceKind::Cylinder, body, cursor, cache)?;
     cursor = next;
     let (radial_z, next) = scalar::decode_tabulated_cylinder_first_coordinate(body, cursor, cache)?;
     (body.get(next..) == Some(&[0xf7, 0x19])).then_some(())?;
@@ -815,7 +764,7 @@ fn decode_symmetric_revolution_cylinder_frame(
     cache: &scalar::ScalarCache,
 ) -> Option<PositionalCylinderFrame> {
     let mut cursor = 1;
-    let (first_axial, next) = scalar::decode_in_surface_row_lane(body, cursor, cache)?;
+    let (first_axial, next) = super::decode_row_value(SurfaceKind::Cylinder, body, cursor, cache)?;
     cursor = next;
     let separator = match body.first()? {
         0x15 => 0x18,
@@ -824,12 +773,13 @@ fn decode_symmetric_revolution_cylinder_frame(
     };
     (body.get(cursor) == Some(&separator)).then_some(())?;
     cursor += 1;
-    let (second_axial, next) = scalar::decode_in_surface_row_lane(body, cursor, cache)?;
+    let (second_axial, next) = super::decode_row_value(SurfaceKind::Cylinder, body, cursor, cache)?;
     cursor = next;
     let (radial_low, next) =
         scalar::decode_tabulated_cylinder_first_coordinate(body, cursor, cache)?;
     cursor = next;
-    let (second_opposite, next) = scalar::decode_in_surface_row_lane(body, cursor, cache)?;
+    let (second_opposite, next) =
+        super::decode_row_value(SurfaceKind::Cylinder, body, cursor, cache)?;
     cursor = next;
     if body[0] == 0x15 {
         (body.get(cursor) == Some(&0x18)).then_some(())?;
@@ -844,7 +794,8 @@ fn decode_symmetric_revolution_cylinder_frame(
     let (radial_high, next) =
         scalar::decode_tabulated_cylinder_first_coordinate(body, cursor, cache)?;
     cursor = next;
-    let (first_opposite, next) = scalar::decode_in_surface_row_lane(body, cursor, cache)?;
+    let (first_opposite, next) =
+        super::decode_row_value(SurfaceKind::Cylinder, body, cursor, cache)?;
     cursor = next;
     if body[0] == 0x15 {
         let (repeated_radial_high, next) =
@@ -1184,7 +1135,7 @@ fn decode_local_system_cylinder_frame(
     let mut cursor = 3;
     let mut envelope = [0.0; 6];
     for value in &mut envelope {
-        let (decoded, next) = scalar::decode_in_surface_row_lane(body, cursor, cache)?;
+        let (decoded, next) = super::decode_row_value(SurfaceKind::Cylinder, body, cursor, cache)?;
         decoded.is_finite().then_some(())?;
         *value = decoded;
         cursor = next;
@@ -1248,7 +1199,7 @@ fn decode_zero_support_cylinder_frame(
     let mut cursor = 3;
     let mut envelope = [0.0; 6];
     for value in &mut envelope {
-        let (decoded, next) = scalar::decode_in_surface_row_lane(body, cursor, cache)?;
+        let (decoded, next) = super::decode_row_value(SurfaceKind::Cylinder, body, cursor, cache)?;
         decoded.is_finite().then_some(())?;
         *value = decoded;
         cursor = next;
@@ -1301,13 +1252,14 @@ fn decode_signed_zero_support_cylinder_frame(
 ) -> Option<PositionalCylinderFrame> {
     const ZERO_SUPPORT: &[u8] = &[0x10, 0x18, 0xe6, 0x0f, 0x18, 0x0f, 0x18];
     (body.first() == Some(&0x11)).then_some(())?;
-    let (signed_length, mut cursor) = scalar::decode_in_surface_row_lane(body, 1, cache)?;
+    let (signed_length, mut cursor) =
+        super::decode_row_value(SurfaceKind::Cylinder, body, 1, cache)?;
     (signed_length.is_finite() && signed_length != 0.0 && body.get(cursor) == Some(&0x13))
         .then_some(())?;
     cursor += 1;
     let mut stored = [0.0; 6];
     for value in &mut stored {
-        let (decoded, next) = scalar::decode_in_surface_row_lane(body, cursor, cache)?;
+        let (decoded, next) = super::decode_row_value(SurfaceKind::Cylinder, body, cursor, cache)?;
         decoded.is_finite().then_some(())?;
         *value = decoded;
         cursor = next;
@@ -1391,16 +1343,17 @@ fn decode_signed_axis_aligned_cylinder_frame(
     cache: &scalar::ScalarCache,
 ) -> Option<PositionalCylinderFrame> {
     (body.first() == Some(&0x11)).then_some(())?;
-    let (signed_length, mut cursor) = scalar::decode_in_surface_row_lane(body, 1, cache)?;
+    let (signed_length, mut cursor) =
+        super::decode_row_value(SurfaceKind::Cylinder, body, 1, cache)?;
     (signed_length.is_finite() && signed_length != 0.0 && body.get(cursor) == Some(&0x13))
         .then_some(())?;
     cursor += 1;
-    let (auxiliary, next) = scalar::decode_in_surface_row_lane(body, cursor, cache)?;
+    let (auxiliary, next) = super::decode_row_value(SurfaceKind::Cylinder, body, cursor, cache)?;
     auxiliary.is_finite().then_some(())?;
     cursor = next;
     let mut corner_pair = [[0.0; 3]; 2];
     for coordinate in corner_pair.iter_mut().flatten() {
-        let (value, next) = scalar::decode_in_surface_row_lane(body, cursor, cache)?;
+        let (value, next) = super::decode_row_value(SurfaceKind::Cylinder, body, cursor, cache)?;
         value.is_finite().then_some(())?;
         *coordinate = value;
         cursor = next;
@@ -1433,7 +1386,7 @@ fn decode_signed_axial_radial_cylinder_frame(
 ) -> Option<PositionalCylinderFrame> {
     (body.first() == Some(&0x11)).then_some(())?;
     let decode = |offset| {
-        let (value, next) = scalar::decode_in_surface_row_lane(body, offset, cache)?;
+        let (value, next) = super::decode_row_value(SurfaceKind::Cylinder, body, offset, cache)?;
         value.is_finite().then_some((value, next))
     };
     let (signed_length, mut cursor) = decode(1)?;
@@ -1471,7 +1424,7 @@ fn decode_signed_radial_envelope_cylinder_frame(
     cache: &scalar::ScalarCache,
 ) -> Option<PositionalCylinderFrame> {
     (body.first() == Some(&0x11)).then_some(())?;
-    let (leading, mut cursor) = scalar::decode_in_surface_row_lane(body, 1, cache)?;
+    let (leading, mut cursor) = super::decode_row_value(SurfaceKind::Cylinder, body, 1, cache)?;
     (leading.is_finite() && body.get(cursor) == Some(&0x13)).then_some(())?;
     cursor += 1;
     let mut values = [0.0; 7];
@@ -1483,7 +1436,7 @@ fn decode_signed_radial_envelope_cylinder_frame(
             terminal_zero = true;
             continue;
         }
-        let (decoded, next) = scalar::decode_in_surface_row_lane(body, cursor, cache)?;
+        let (decoded, next) = super::decode_row_value(SurfaceKind::Cylinder, body, cursor, cache)?;
         decoded.is_finite().then_some(())?;
         *value = decoded;
         cursor = next;
@@ -1556,73 +1509,15 @@ fn decode_signed_radial_envelope_cylinder_frame(
     )
 }
 
-fn decode_precise_center_edge_cylinder_frame(
-    body: &[u8],
-    cache: &scalar::ScalarCache,
-) -> Option<PositionalCylinderFrame> {
-    (body.first() == Some(&0x18)).then_some(())?;
-    let (control, mut cursor) = scalar::decode_in_surface_row_lane(body, 2, cache)?;
-    (control.is_finite() && cursor == 9).then_some(())?;
-    let mut values = [0.0; 7];
-    for value in &mut values {
-        let (decoded, next) = scalar::decode_in_surface_row_lane(body, cursor, cache)?;
-        decoded.is_finite().then_some(())?;
-        *value = decoded;
-        cursor = next;
-    }
-    (body.get(cursor..) == Some(&[0xf7, 0x19])).then_some(())?;
-
-    let signed_length = values[0];
-    (signed_length != 0.0).then_some(())?;
-    let first = [values[1], values[2], values[3]];
-    let second = [values[4], values[5], values[6]];
-    let spans = std::array::from_fn::<_, 3, _>(|index| (second[index] - first[index]).abs());
-    let scale = values.iter().map(|value| value.abs()).fold(1.0, f64::max);
-    let close =
-        |left: f64, right: f64| (left - right).abs() <= EPS_CYLINDER_GEOMETRY_RELATIVE * scale;
-    let (first_radial, second_radial, axis_index) = crate::decode::uniqueness::exactly_one(
-        [(0, 1, 2), (0, 2, 1), (1, 2, 0)].into_iter().filter_map(
-            |(first_radial, second_radial, axis_index)| {
-                (close(spans[first_radial], spans[second_radial])
-                    && spans[first_radial] > EPS_CYLINDER_GEOMETRY_MIN * scale
-                    && spans[axis_index] > spans[first_radial])
-                    .then_some((first_radial, second_radial, axis_index))
-            },
-        ),
-    )?;
-    let radius = spans[first_radial];
-    let origin_axial = second[axis_index] + signed_length;
-    let lower = origin_axial.min(second[axis_index]);
-    let upper = origin_axial.max(second[axis_index]);
-    (first[axis_index] >= lower - EPS_CYLINDER_GEOMETRY_RELATIVE * scale
-        && first[axis_index] <= upper + EPS_CYLINDER_GEOMETRY_RELATIVE * scale)
-        .then_some(())?;
-
-    let mut origin = first;
-    origin[axis_index] = origin_axial;
-    let mut axis = [0.0; 3];
-    axis[axis_index] = -signed_length.signum();
-    let reference_index = first_radial.max(second_radial);
-    let mut ref_direction = [0.0; 3];
-    ref_direction[reference_index] = (second[reference_index] - first[reference_index]).signum();
-    PositionalCylinderFrame::new(
-        origin,
-        axis,
-        ref_direction,
-        radius,
-        Some(signed_length.abs()),
-    )
-}
-
 fn decode_precise_held_center_cylinder_frame(
     body: &[u8],
     cache: &scalar::ScalarCache,
 ) -> Option<PositionalCylinderFrame> {
     (body.first() == Some(&0x18)).then_some(())?;
-    let (control, mut cursor) = scalar::decode_in_surface_row_lane(body, 3, cache)?;
+    let (control, mut cursor) = super::decode_row_value(SurfaceKind::Cylinder, body, 3, cache)?;
     (control.is_finite() && cursor == 10).then_some(())?;
     let decode = |cursor| {
-        let (value, next) = scalar::decode_in_surface_row_lane(body, cursor, cache)?;
+        let (value, next) = super::decode_row_value(SurfaceKind::Cylinder, body, cursor, cache)?;
         value.is_finite().then_some((value, next))
     };
     let (signed_length, next) = decode(cursor)?;
@@ -1839,7 +1734,7 @@ fn decode_compact_axis_aligned_cylinder_frame(
     let mut cursor = 3;
     let mut values = [0.0; 7];
     for value in &mut values {
-        let (decoded, next) = scalar::decode_in_surface_row_lane(body, cursor, cache)?;
+        let (decoded, next) = super::decode_row_value(SurfaceKind::Cylinder, body, cursor, cache)?;
         decoded.is_finite().then_some(())?;
         *value = decoded;
         cursor = next;

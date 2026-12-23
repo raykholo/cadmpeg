@@ -19,9 +19,7 @@ use crate::decode::holes::sweep::{
     compact_simple_hole_cylinder_id, extrusion_extent_and_direction,
     single_cap_circular_sweep_geometry, two_cap_circular_sweep_geometry,
 };
-use crate::decode::surfaces::cylinders::{
-    reference_cap_bound_round_frame, reference_circle_pair_cylinder_frame,
-};
+use crate::decode::surfaces::cylinders::reference_circle_pair_cylinder_frame;
 
 use crate::feature::schema::SchemaClass;
 use cadmpeg_ir::document::CadIr;
@@ -1194,61 +1192,6 @@ fn unequal_mixed_round_cylinders_are_not_hidden_by_unresolved_torus() {
         .expect("valid test fixture"),
         Operation::Round(Round { radius: None, .. })
     ));
-}
-
-#[test]
-fn opposite_reference_caps_select_one_round_envelope_axis() {
-    let circle = |entity_id, axis, start: [f64; 3], end: [f64; 3]| {
-        let mut center = start;
-        let radial_lane = (0..3)
-            .find(|lane| start[*lane] != end[*lane])
-            .expect("distinct cap endpoints");
-        center[radial_lane] = end[radial_lane];
-        crate::reference::ReferenceCircle::try_new(
-            entity_id,
-            crate::reference::ReferenceCircleCenter::Stored(
-                cadmpeg_ir::units::FinitePoint3::new(center.into()).expect("finite circle center"),
-            ),
-            cadmpeg_ir::scalar::PositiveLength::new(2.0).expect("positive radius"),
-            cadmpeg_ir::units::UnitVector3::new(cadmpeg_ir::math::Vector3::from(axis))
-                .expect("unit axis"),
-            [
-                cadmpeg_ir::units::FinitePoint3::new(start.into()).expect("finite start"),
-                cadmpeg_ir::units::FinitePoint3::new(end.into()).expect("finite end"),
-            ],
-            0,
-        )
-        .expect("checked reference geometry")
-    };
-    let envelope = crate::surface::Type24RoundEnvelope {
-        diameter: 2.0,
-        extent_endpoints: [[3.5, 8.0, -6.0], [5.5, 10.0, -4.0]],
-    };
-    let first = circle(367, [0.0, 0.0, 1.0], [3.5, 8.0, -6.0], [5.5, 10.0, -6.0]);
-    let second = circle(368, [0.0, 0.0, -1.0], [5.5, 10.0, -4.0], [3.5, 8.0, -4.0]);
-    let frame =
-        reference_cap_bound_round_frame(envelope, &[&first, &second]).expect("opposite Z caps");
-    assert_eq!(frame.frame().origin(), [4.5, 9.0, -6.0]);
-    assert_eq!(frame.frame().axis(), [0.0, 0.0, 1.0]);
-    assert_eq!(frame.frame().ref_direction(), [1.0, 0.0, 0.0]);
-    assert_eq!(frame.radius().get(), 1.0);
-    assert_eq!(frame.length().map(PositiveLength::get), Some(2.0));
-    assert!(reference_cap_bound_round_frame(envelope, &[&first]).is_none());
-
-    let x_first = circle(371, [1.0, 0.0, 0.0], [3.5, 8.0, -6.0], [3.5, 10.0, -4.0]);
-    let x_second = circle(372, [-1.0, 0.0, 0.0], [5.5, 10.0, -4.0], [5.5, 8.0, -6.0]);
-    assert!(
-        reference_cap_bound_round_frame(envelope, &[&first, &second, &x_first, &x_second])
-            .is_none()
-    );
-
-    let crossed_first = circle(369, [0.0, 0.0, -1.0], [5.5, 8.0, -6.0], [3.5, 10.0, -6.0]);
-    let crossed_second = circle(370, [0.0, 0.0, 1.0], [3.5, 10.0, -4.0], [5.5, 8.0, -4.0]);
-    assert_eq!(
-        reference_cap_bound_round_frame(envelope, &[&crossed_first, &crossed_second]),
-        Some(frame)
-    );
-    assert!(reference_cap_bound_round_frame(envelope, &[&first, &crossed_second]).is_none());
 }
 
 #[test]

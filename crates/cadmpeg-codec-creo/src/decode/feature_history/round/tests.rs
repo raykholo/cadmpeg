@@ -657,7 +657,8 @@ fn round_support_radius_reconciles_placed_and_transferred_planes() {
         &crate::decode::source_carriers::SourceUnitCarriers::default(),
         913,
         crate::surface::Type24RoundEnvelope {
-            diameter: 2.0,
+            quarter_turns: [0, 2],
+            axial_bounds: [0.0, 2.0],
             extent_endpoints: [[-9.0, 0.0, -3.0], [-8.0, 2.0, -2.5]],
         },
     )
@@ -674,7 +675,8 @@ fn round_support_radius_reconciles_placed_and_transferred_planes() {
         &crate::decode::source_carriers::SourceUnitCarriers::default(),
         913,
         crate::surface::Type24RoundEnvelope {
-            diameter: 2.0,
+            quarter_turns: [0, 2],
+            axial_bounds: [0.0, 2.0],
             extent_endpoints: [[-9.0, 0.0, -3.0], [-7.0, 2.0, -2.5]],
         },
     )

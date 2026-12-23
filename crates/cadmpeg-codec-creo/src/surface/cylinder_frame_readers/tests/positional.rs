@@ -501,8 +501,8 @@ fn positional_cylinder_frame_decodes_signed_axis_aligned_envelopes() {
         decode_positional_cylinder_frame(&forward, &cache),
         Some(
             PositionalCylinderFrame::new(
-                [-22.0, 5.499_999_999_999_9, -9.25],
-                [0.0, 1.0, 0.0],
+                [-22.0, -5.499_999_999_999_9, -9.25],
+                [0.0, -1.0, 0.0],
                 [-1.0, 0.0, 0.0],
                 1.75,
                 Some(2.0)
@@ -519,8 +519,8 @@ fn positional_cylinder_frame_decodes_signed_axis_aligned_envelopes() {
         decode_positional_cylinder_frame(&reversed, &cache),
         Some(
             PositionalCylinderFrame::new(
-                [22.0, 7.499_999_999_999_9, -9.25],
-                [0.0, -1.0, 0.0],
+                [22.0, -7.499_999_999_999_9, -9.25],
+                [0.0, 1.0, 0.0],
                 [1.0, 0.0, 0.0],
                 1.75,
                 Some(2.0)
@@ -533,37 +533,6 @@ fn positional_cylinder_frame_decodes_signed_axis_aligned_envelopes() {
     ambiguous_axis[20..23].copy_from_slice(&[72, 54, 0]);
     assert!(decode_positional_cylinder_frame(&ambiguous_axis, &cache).is_none());
     assert!(decode_positional_cylinder_frame(&reversed[..reversed.len() - 1], &cache).is_none());
-}
-
-#[test]
-fn positional_cylinder_frame_decodes_xz_axis_y_radial_envelopes() {
-    let cache = scalar::ScalarCache::default();
-    let macro_zero = [
-        32, 16, 0, 45, 48, 95, 210, 181, 75, 36, 250, 142, 178, 2, 128, 130, 232, 214, 45, 53, 164,
-        168, 193, 84, 201, 136, 45, 32, 56, 227, 142, 56, 227, 144, 45, 66, 106, 9, 230, 103, 243,
-        189, 52, 240, 0, 47, 34, 0, 45, 66, 170, 9, 230, 103, 243, 189, 160, 19, 88, 48, 38, 146,
-        52,
-    ];
-    let compact_zero = [
-        32, 16, 0, 45, 53, 164, 168, 193, 84, 201, 135, 142, 178, 2, 128, 130, 232, 193, 45, 58,
-        233, 127, 49, 250, 214, 118, 72, 34, 0, 45, 66, 106, 9, 230, 103, 243, 190, 24, 70, 32, 56,
-        227, 142, 56, 227, 144, 45, 66, 170, 9, 230, 103, 243, 189, 160, 19, 89, 194, 152, 51, 188,
-    ];
-    for body in [macro_zero.as_slice(), compact_zero.as_slice()] {
-        let frame = decode_positional_cylinder_frame(body, &cache)
-            .expect("complete XZ-axis cylinder frame");
-        assert!((frame.radius.get() - 0.25).abs() < 1.0e-12);
-        assert!(frame.frame().axis()[1].abs() < EPS_FRAME_COMPONENT);
-        assert_eq!(frame.frame().ref_direction(), [0.0, -1.0, 0.0]);
-        assert!(frame
-            .length
-            .map(PositiveLength::get)
-            .is_some_and(|length| length > 17.0));
-    }
-
-    let mut inconsistent = compact_zero;
-    inconsistent[54] = 0x18;
-    assert!(decode_positional_cylinder_frame(&inconsistent, &cache).is_none());
 }
 
 #[test]
@@ -583,7 +552,7 @@ fn positional_cylinder_frame_decodes_symmetric_revolution_envelopes() {
         let frame = decode_positional_cylinder_frame(body, &cache)
             .expect("complete symmetric-revolution cylinder");
         assert_eq!(frame.frame().origin(), [0.0, 0.0, 0.0]);
-        assert_eq!(frame.frame().axis(), [0.0, -1.0, 0.0]);
+        assert_eq!(frame.frame().axis(), [0.0, 1.0, 0.0]);
         assert_eq!(frame.frame().ref_direction(), [-1.0, 0.0, 0.0]);
         assert!((frame.radius.get() - 6.9).abs() < 1.0e-12);
         assert!(frame
@@ -681,41 +650,6 @@ fn positional_cylinder_frame_decodes_signed_axial_radial_envelopes() {
     assert!(decode_positional_cylinder_frame(&wrong_separator, &cache).is_none());
     assert!(
         decode_positional_cylinder_frame(&negative_end[..negative_end.len() - 2], &cache).is_none()
-    );
-}
-
-#[test]
-fn positional_cylinder_frame_decodes_precise_center_edge_envelope() {
-    let body = [
-        24, 44, 139, 97, 240, 181, 224, 8, 18, 45, 62, 3, 108, 62, 22, 188, 4, 72, 36, 0, 46, 31,
-        255, 47, 20, 0, 72, 34, 0, 47, 67, 0, 47, 24, 0, 247, 25,
-    ];
-    let frame = decode_positional_cylinder_frame(&body, &scalar::ScalarCache::default())
-        .expect("complete precise center-edge envelope");
-    assert_eq!(frame.frame().origin()[0], -10.0);
-    assert!((frame.frame().origin()[1] - 7.986_629_6).abs() < EPS_FRAME_COMPONENT);
-    assert_eq!(frame.frame().origin()[2], 5.0);
-    assert_eq!(frame.frame().axis(), [0.0, 1.0, 0.0]);
-    assert_eq!(frame.frame().ref_direction(), [0.0, 0.0, 1.0]);
-    assert_eq!(frame.radius.get(), 1.0);
-    assert!((frame.length.expect("axial extent").get() - 30.013_370_4).abs() < 1.0e-12);
-
-    let mut unequal_radial_spans = body;
-    unequal_radial_spans[32..35].copy_from_slice(&[47, 28, 0]);
-    assert!(decode_positional_cylinder_frame(
-        &unequal_radial_spans,
-        &scalar::ScalarCache::default()
-    )
-    .is_none());
-
-    let mut distant_coarse_axial_sample = body;
-    distant_coarse_axial_sample[20..23].copy_from_slice(&[47, 52, 0]);
-    assert_eq!(
-        decode_positional_cylinder_frame(
-            &distant_coarse_axial_sample,
-            &scalar::ScalarCache::default()
-        ),
-        Some(frame)
     );
 }
 

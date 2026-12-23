@@ -3100,13 +3100,16 @@ pub(crate) fn scan_bytes<'a>(
         &model_rows_per_section,
         &mut local_work_cap_losses,
     )?;
-    let (cross_params_per_section, cross_section_surface_parameters) =
+    let (cross_params_per_section, mut cross_section_surface_parameters) =
         surface_parameters_for_section_rows(
             ctx,
             cross_sections(sections),
             &cross_rows_per_section,
             &mut local_work_cap_losses,
         )?;
+    for record in &mut cross_section_surface_parameters {
+        record.withhold_cylinder_frame();
+    }
     let nonvisible_surface_contours = surface_contours_for_section_rows(
         ctx,
         nonvisible_geometry_sections.iter(),

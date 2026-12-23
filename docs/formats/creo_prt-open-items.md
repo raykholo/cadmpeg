@@ -2288,6 +2288,14 @@ the assembly sections outside `NeuAsmSld.members`.
 
 **Question.** Which signs do eight-byte `2d` and `46` scalars take outside the model plane and cylinder productions that `creo_prt.md` §2.3 covers, and which extents do the type-24 round envelopes state?
 
-**Known.** `creo_prt.md` §2.3 reads `2d` as positive and `46` as negative in the chart bounds, outline corners and local-system origin of positional plane and cylinder rows, and the decoder's token walk over a model row does so. Some direct cylinder-frame readers and the marker-led plane-corner production decode their coordinates by their own rules. Cone, torus, sphere, spline and fillet rows have no envelope that was checked against their surface, and neither have `ActDatums` or cross-section rows. Some round-envelope readers take a chart `v` span as a diameter, which is also the axial length of a partial cylinder.
+**Known.** `creo_prt.md` §2.3 reads `2d` as positive and `46` as negative in the chart bounds, outline corners and local-system origin of positional plane and cylinder rows. The decoder's token walk and its direct cylinder-frame readers over a model row do so. The marker-led plane-corner production decodes its coordinates by its own rules. Cone, torus, sphere, spline and fillet rows have no envelope that was checked against their surface, and neither have `ActDatums` or cross-section rows. The decoder places no cylinder from a cross-section row, and its token values there follow the model reading without a check.
 
 **Need.** One part with a rounded edge, a cone and a torus whose outlines span both sides of the origin in each axis, saved at two positions that differ by a translation along all three axes, so that each stored coordinate changes by a known signed amount. The rounded edge should have a length that differs from its radius and from its diameter.
+
+### DE-4068. Type-24 cylinder bodies that place no cylinder
+
+**Question.** Which axis line does a bounded type-24 round envelope state, and which radius and axis do the other bounded type-24 bodies state?
+
+**Known.** `creo_prt.md` states the radius of a whole-body envelope that sweeps a quarter or a half turn. Its box fits more than one axis line. No example with an independently known cylinder has a full-turn envelope, an envelope opened by `4c b7`, `eb ba`, `19` or `32`, a three-frame body around `78 ac`, an XZ-axis body opened by `20 10 00`, or a body that states a centre and an edge sample. The decoder places no cylinder from these, and matches no two reference arcs against an envelope.
+
+**Need.** One part with a full round boss, a quarter-round edge and a half-round edge, each with a length different from its radius and its diameter, and one round feature whose axis is oblique to two model axes. Save it, with a section through the three rounds, at two positions that differ by a translation along all three axes.
