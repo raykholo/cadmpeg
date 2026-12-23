@@ -49,7 +49,7 @@ use crate::decode::analytic::planes::{
 };
 use crate::decode::feature_record::FeatureRecord;
 use crate::decode::operation::{
-    Chamfer, CoordinateFrame, Edges, Effect, Extrude, Faces, Hole, HoleForm, HolePlacement,
+    Blend, Chamfer, CoordinateFrame, Edges, Effect, Extrude, Faces, Hole, HoleForm, HolePlacement,
     Operation, PlaneFrame, Profile, Revolve, Round, Sweep, SweepTravel, Thicken,
 };
 use crate::decode::sketch_transfer::recipe::{
@@ -1095,6 +1095,9 @@ pub(in super::super) fn preceding_features_establish_body(features: &[FeatureRec
                     effect: Effect::NewBody,
                     ..
                 }) | Operation::Sweep(Sweep {
+                    effect: Effect::NewBody,
+                    ..
+                }) | Operation::Blend(Blend {
                     effect: Effect::NewBody,
                     ..
                 })

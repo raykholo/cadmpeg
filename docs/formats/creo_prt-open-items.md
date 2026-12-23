@@ -2336,6 +2336,14 @@ the assembly sections outside `NeuAsmSld.members`.
 
 **Need.** Two saves of one part along the same path with the same start section: one constant-section sweep and one variable-section sweep whose only change is one section dimension driven by a `trajpar` relation. Compare the feature rows, the choice fields, the owned section definitions and their relation tables, and the name records. A third save that varies the section with a second trajectory and no relation shows whether the two methods share a field.
 
+### DE-62. Section order, later frame, and body form of a blend
+
+**Question.** Which stored fields state the order of the two sections of a form-`8` blend, the in-plane axes of its later section, its section correspondence and end conditions, and whether its result is a solid or a sheet?
+
+**Known.** `creo_prt.md` §6 reads feature form `8` as a blend and states it as a loft of the two sections that the feature owns. No read field states the order of the sections; the decoder takes the order of the stored definitions and reports `creo/feature.blend-section-order-assumed`. The first section stores a section-location frame. The later section stores a sketch-plane identifier, two type-`5` reference planes and their flips, and no frame. The decoder places it where the three planes meet, with the in-plane axes of the first section, and reports `creo/feature.blend-section-axes-inferred`. No read field states the body form. The decoder states a blend with a class-`204` and a class-`203` entry in its one generated-entity table as a solid and reports `creo/feature.sweep-solid-inferred`. The start points and the end conditions stay unread, which `creo/feature.sweep-incomplete` reports.
+
+**Need.** One parallel blend of two different rectangles, saved again after each single change: the start point of one section moved to the next corner; the orientation reference of the second section turned by 90 degrees; the two sections exchanged; one end changed from free to tangent; and the solid changed to a surface with capped ends. Compare the feature row and its choice fields, the owned section definitions, the `NovisGeom` plane rows, and the generated-entity table of each save.
+
 ### DE-4494. World-coordinate signs in the other positional surface-row productions
 
 **Question.** Do the token walk of positional surface-row bodies and the round-envelope frames give eight-byte `2d` and `46` scalars the signs that `creo_prt.md` §2.3 states for plane and cylinder envelopes?

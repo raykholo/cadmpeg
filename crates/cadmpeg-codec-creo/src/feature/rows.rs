@@ -2023,6 +2023,8 @@ pub(crate) fn partial_revolution_degrees(
 
 /// The feature form of a trajectory sweep.
 pub(crate) const TRAJECTORY_SWEEP_FORM: u32 = 4;
+/// The feature form of a blend.
+pub(crate) const BLEND_FORM: u32 = 8;
 
 /// The feature form that every row of the feature states.
 pub(crate) fn unanimous_form(rows: &[FeatureRow], feature_id: u32) -> Option<u32> {

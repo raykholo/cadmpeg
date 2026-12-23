@@ -466,3 +466,20 @@ fn a_scan_places_no_section_from_an_incomplete_null_close() {
     let scan = part_with_a_nameless_section(UNLISTED_SKETCH_ROW, b"\xe1\xe1\xe1\xe0");
     assert!(scan.features.section_transforms.is_empty());
 }
+
+#[test]
+fn a_scan_places_the_later_section_of_a_blend() {
+    let data =
+        crate::test_support::blend::blend_part(&crate::test_support::blend::BlendPart::default());
+
+    let scan = super::scan_bytes_ok(data);
+
+    let [first, later] = scan.features.section_transforms.as_slice() else {
+        panic!("two section frames: {:?}", scan.features.section_transforms);
+    };
+    assert_eq!(first.origin(), [0.0, 0.0, 0.0]);
+    assert!(!first.axes_inferred);
+    assert_eq!(later.origin(), [0.0, 0.0, 20.0]);
+    assert_eq!(later.u_axis(), first.u_axis());
+    assert!(later.axes_inferred);
+}

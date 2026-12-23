@@ -5313,20 +5313,21 @@ body for subsequent Boolean classification.
 
 In a class-916 or class-917 positional feature row, feature form `1` selects a
 linear section sweep and feature form `2` selects a rotational section sweep.
-Feature form `4` selects a trajectory sweep, when every row of the feature
-states that form and no linear or rotational recipe is stored. A linear or
-rotational recipe beside form `4` is a disagreement, and the operation stays
-native. Feature form `8` selects a blend, which stays native.
+Feature form `4` selects a trajectory sweep and feature form `8` selects a
+blend, when every row of the feature states that form and no linear or
+rotational recipe is stored. A linear or rotational recipe beside form `4` or
+`8` is a disagreement, and the operation stays native.
 
 The feature name record
 `f7 <record-ref> <feature-id> <schema-class> f6 <parent-id> <display-name> 00 f6 00 <recipe> 00`
-is a second witness of a trajectory sweep. The recipe name `featvarswp` states a
-trajectory sweep of either class. The record confirms the form only when every
-name record of the feature states that recipe under the class of the rows.
-Another recipe name, another class, or records that differ leave the operation
-native. A feature with no name record is read from the form alone and is
-reported with `creo/feature.sweep-blend-form-only`. A name record without a row
-of the feature does not state a feature.
+is a second witness of these two forms. The recipe name `featvarswp` states a
+trajectory sweep of either class, and `protblend` states an additive blend. The
+record confirms the form only when every name record of the feature states that
+recipe under the class of the rows. Another recipe name, another class, or
+records that differ leave the operation native. A feature with no name record
+is read from the form alone and is reported with
+`creo/feature.sweep-blend-form-only`. A name record without a row of the
+feature does not state a feature.
 
 A trajectory sweep transfers as a sweep of one constant section. The constant
 section is assumed, not read: `featvarswp` does not distinguish it from a
@@ -5335,9 +5336,49 @@ variable section (`DE-4495`), and every such sweep is reported with
 loss `feature.sweep-path-inferred`, when its reference list holds one curve
 chain of another feature and exactly one section definition that the sweep does
 not own has the `gsec_ptr` name that the chain entry states. Otherwise the path
-is unread. A section entity of a trajectory sweep is a profile entity when a
-generated-table entry of the feature names it as source and resolves to a
+is unread. A section entity of a trajectory sweep or a blend is a profile entity
+when a generated-table entry of the feature names it as source and resolves to a
 surface row of the feature.
+
+A blend transfers as a loft when the feature owns exactly two section
+definitions. Their sketches are the loft sections, and the feature owns them. A
+blend with another number of owned sections stays native. The order of the
+sections is an assumption (`DE-62`): it is the order of the stored definitions,
+and every such blend is reported with
+`creo/feature.blend-section-order-assumed`. The loft states no section
+correspondence and no end condition, which `creo/feature.sweep-incomplete`
+reports.
+
+A blend whose one generated-entity table has both a class-`204` and a
+class-`203` entry has a cap face at both ends. That such a blend is a solid is
+an assumption (`DE-62`), reported with `creo/feature.sweep-solid-inferred`. With
+one cap or none, or with two tables, the body form is unread.
+
+One section of a blend can store its frame while the other stores only a sketch
+plane and reference planes. The section without a frame is the later section. Its
+sketch plane can be a `NovisGeom` plane row whose positional `local_sys` chunk
+follows the compound close of the row. That chunk has the layout of a visible
+positional plane local system and supplies the normal and the offset. The later
+section is placed when these conditions hold:
+
+- One section of the blend has a frame.
+- Both sections state the same two type-`5` reference planes with the same
+  flips, the same section flip, and the same reference flip.
+- Both reference planes are datum planes that are normal to the sketch plane,
+  are not parallel to each other, and hold the origin of the placed section.
+- The sketch plane is parallel to the placed section.
+- When the blend has two sections, each read plane that the generated-entity
+  table names as a class-`203` or class-`204` cap, and that is parallel to the
+  sections, holds one of them. A mirrored copy keeps the sketch plane of its
+  source, which the cap of the copy refutes.
+
+The frame of the later section is an assumption (`DE-62`), reported with
+`creo/feature.blend-section-axes-inferred`: the origin is the point where the
+sketch plane and the two reference planes meet, and the in-plane axes are those
+of the placed section. The `plane_flip` of the two sections is not compared: a
+later section can store a set flip where the placed section stores `f6`. A later
+section that does not meet the conditions keeps an unread plane.
+
 The rotational row's `param_choice_ptr` body begins after
 `83 df f6 e3` and stores the choices in the labelled prototype order. The
 `angle_choice` lane contains a termination-mode bit mask. For this lane,
@@ -5843,8 +5884,9 @@ A binding requires a complete counted frame and exactly one prototype in the row
 `local_sys` of the bound prototype supplies the datum origin, normal, and
 in-plane reference direction by the same rule as a visible first-instance
 plane row; a local system that this rule does not admit states no plane. A
-`NovisGeom` plane row without a prototype states only two scalar slots and no
-frame; the feature then states no plane. A `parent_table` of the feature, with
+`NovisGeom` plane row without a prototype states only two scalar slots before
+its compound close; this rule reads no frame from such a row, and the feature
+then states no plane. A `parent_table` of the feature, with
 its `creo:parents` option, names the parent features. It does not state how the plane depends on
 them, so the picks of the datum input stay unread.
 A class-923 feature that states no plane by these rules carries the loss
@@ -7004,8 +7046,8 @@ axis generates a sphere and an offset circular section generates a torus.
 It is a profile entity when a class-200 entry with the same `ext_id` binds it to
 a same-feature generated plane or cylinder of the corresponding family. Without
 that generated-carrier binding, the evaluated geometry remains a construction
-entity and does not establish solved trim membership. For a trajectory sweep, a
-surface row of any family is such a carrier.
+entity and does not establish solved trim membership. For a trajectory sweep or
+a blend, a surface row of any family is such a carrier.
 A generated saved circle is a closed one-entity profile. Its traversal uses the
 stored increasing full-turn parameterization.
 Generated saved lines and arcs use their evaluated section-space endpoints as

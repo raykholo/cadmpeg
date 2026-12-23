@@ -264,6 +264,12 @@ pub(crate) enum CreoLossCode {
     /// Of several stored copies of one section, the copy on the internal sketch
     /// datum of a feature is taken as the section of that feature.
     FeatureSectionOwnerInferred,
+    /// A later blend section has the in-plane axes of the placed section.
+    FeatureBlendSectionAxesInferred,
+    /// The sections of a blend are in the order of their stored definitions.
+    FeatureBlendSectionOrderAssumed,
+    /// A blend is stated as a solid because it has a cap face at both ends.
+    FeatureSweepSolidInferred,
     /// Shell wall direction follows linked planar surface offsets.
     FeatureShellDirectionInferred,
     /// A section row or point is stated as construction from what meets it, not
@@ -293,8 +299,8 @@ pub(crate) enum CreoLossCode {
     FeatureFlangeDimensionRolesAssumed,
     /// A trajectory sweep is stated with an assumed constant section.
     FeatureSweepSectionConstantAssumed,
-    /// A trajectory sweep rests on the feature form, with no feature name
-    /// record to confirm it.
+    /// A trajectory sweep or blend rests on the feature form, with no feature
+    /// name record to confirm it.
     FeatureSweepBlendFormOnly,
     /// Parameters whose text names a parameter that closes a cycle of their
     /// relation, and that state no dependency on it.
@@ -505,6 +511,9 @@ impl CreoLossCode {
             Self::FeatureHoleDirectionAssumed => "feature.hole-direction-assumed",
             Self::FeatureSweepPathInferred => "feature.sweep-path-inferred",
             Self::FeatureSectionOwnerInferred => "feature.section-owner-inferred",
+            Self::FeatureBlendSectionAxesInferred => "feature.blend-section-axes-inferred",
+            Self::FeatureBlendSectionOrderAssumed => "feature.blend-section-order-assumed",
+            Self::FeatureSweepSolidInferred => "feature.sweep-solid-inferred",
             Self::FeatureShellDirectionInferred => "feature.shell-direction-inferred",
             Self::FeatureSectionConstructionInferred => "feature.section-construction-inferred",
             Self::FeatureSweepProfileInferred => "feature.sweep-profile-inferred",
@@ -677,6 +686,9 @@ impl CreoLossCode {
             | Self::FeatureHoleDirectionAssumed
             | Self::FeatureSweepPathInferred
             | Self::FeatureSectionOwnerInferred
+            | Self::FeatureBlendSectionAxesInferred
+            | Self::FeatureBlendSectionOrderAssumed
+            | Self::FeatureSweepSolidInferred
             | Self::FeatureShellDirectionInferred
             | Self::FeatureSectionConstructionInferred
             | Self::FeatureSweepProfileInferred
@@ -851,6 +863,9 @@ impl CreoLossCode {
             | Self::FeatureHoleDirectionAssumed
             | Self::FeatureSweepPathInferred
             | Self::FeatureSectionOwnerInferred
+            | Self::FeatureBlendSectionAxesInferred
+            | Self::FeatureBlendSectionOrderAssumed
+            | Self::FeatureSweepSolidInferred
             | Self::FeatureShellDirectionInferred
             | Self::FeatureSectionConstructionInferred
             | Self::FeatureSweepProfileInferred
@@ -1077,6 +1092,9 @@ mod tests {
                 "feature.hole-direction-assumed",
                 "feature.sweep-path-inferred",
                 "feature.section-owner-inferred",
+                "feature.blend-section-axes-inferred",
+                "feature.blend-section-order-assumed",
+                "feature.sweep-solid-inferred",
                 "feature.shell-direction-inferred",
                 "feature.section-construction-inferred",
                 "feature.sweep-profile-inferred",
@@ -1179,10 +1197,22 @@ mod tests {
     }
 
     #[test]
-    fn sweep_path_inference_loss_has_a_stable_code() {
+    fn sweep_and_blend_inference_losses_have_stable_codes() {
         assert_eq!(
             super::CreoLossCode::FeatureSweepPathInferred.code(),
             "feature.sweep-path-inferred"
+        );
+        assert_eq!(
+            super::CreoLossCode::FeatureBlendSectionAxesInferred.code(),
+            "feature.blend-section-axes-inferred"
+        );
+        assert_eq!(
+            super::CreoLossCode::FeatureBlendSectionOrderAssumed.code(),
+            "feature.blend-section-order-assumed"
+        );
+        assert_eq!(
+            super::CreoLossCode::FeatureSweepSolidInferred.code(),
+            "feature.sweep-solid-inferred"
         );
     }
 
