@@ -2089,6 +2089,17 @@ deterministic IDs deduplicate when their resolved boundary loops agree and
 refuse when they conflict. Canonical circle-angle `ORDER` crossing selection
 records `sketch.region-crossing-order-assumed`.
 
+The `INTERSECT` side tag of a vertex states which end of the directed curve the
+vertex is: `-1` the start and `1` the end. A circle or arc runs counterclockwise
+when `clockwise` is false, so the kept part runs counterclockwise from the `-1`
+vertex to the `1` vertex. The side of the boundary in the face query does not
+change this reading. Line trimming uses the two tags only to require that they
+differ. The reading of a trimmed ellipse and of a trimmed clockwise circular
+arc follows the direction of the curve in the same way and records
+`sketch.region-arc-sense-assumed` (ONSHAPE-061). The side of an ellipse whose
+own sense is not proven is not read (elliptical arcs, above), so
+`sketch.region-arc-sense-assumed` concerns the vertex tags alone.
+
 A region query can name a curve that is construction geometry in the solved
 sketch, as a boundary or as a trimming partner: the curve was changed after the
 pick. Such a curve no longer cuts the sketch, so the stored boundary does not
@@ -2371,8 +2382,10 @@ order. These readings charge `onshape/history.evaluation-coedge-sense-assumed`.
 Plane, cylinder, cone and torus surfaces and line, circle and ellipse curves
 retain their analytic carriers in millimetres. A `CONE` stores `origin`, `axis`,
 `radius` at the origin, and `halfAngle`; its section radius grows along `axis`,
-and `radius` is zero where the origin is the tip. A `TORUS` stores `origin`,
-`axis`, `majorRadius` and `minorRadius`. Three readings are assumed. Each one charges its loss once per
+and `radius` is zero where the origin is the tip. `halfAngle` is in radians. A
+`halfAngle` that is not between zero and a right angle leaves the surface
+unknown and charges `onshape/history.evaluation-unresolved`. A `TORUS` stores `origin`,
+`axis`, `majorRadius` and `minorRadius`. Five readings are assumed. Each one charges its loss once per
 decode, with the subject `Part Studio rollback states`, when a state uses it:
 
 - A face takes the reversed sense where its `orientation` is `false`, and the
@@ -2384,6 +2397,11 @@ decode, with the subject `Part Studio rollback states`, when a state uses it:
   `onshape/history.evaluation-reference-direction-assumed`.
 - A cylinder takes its stored `axis` as the cylinder axis, as a sampled
   cylinder does. Loss: `onshape/history.evaluation-cylinder-axis-assumed`.
+- A cone takes its stored `axis` as the cone axis, `radius` at `origin`, and
+  `halfAngle` as the angle at which the section radius grows along `axis`
+  (ONSHAPE-032). Loss: `onshape/history.evaluation-cone-axis-assumed`.
+- A torus takes its stored `axis` as the axis of revolution and `origin` as the
+  center (ONSHAPE-032). Loss: `onshape/history.evaluation-torus-axis-assumed`.
 
 An unreadable state reports
 `onshape/history.evaluation-unresolved`. The existing response row limits apply.

@@ -154,7 +154,7 @@ fn a_part_of_one_of_two_crossing_circles_names_the_lens() {
     let edge = listed(
         "drawn-profile",
         "left",
-        &[("right", 1, 1), ("right", 0, -1)],
+        &[("right", 1, -1), ("right", 0, 1)],
     );
     let result = picked(&entities, &edge, 1);
     assert_eq!(
@@ -162,6 +162,89 @@ fn a_part_of_one_of_two_crossing_circles_names_the_lens() {
         named("drawn-profile", &[("left", true), ("right", true)])
     );
     review::validate(result);
+}
+
+// A circle of radius 10 about the origin, the arc `east` of radius 5 about (0, 10) and the arc
+// `west` of radius 12 about (-12, 5). Both arcs start at (0, 5) and each crosses the circle once, so
+// the three bound one curved triangle. The vertices store no order, and a side of `-1` marks the
+// vertex at which the kept part of its curve starts, counterclockwise.
+#[test]
+fn three_trimmed_arcs_are_kept_from_the_minus_one_vertex_to_the_one_vertex() {
+    let arc = |name: &str, center: [f64; 2], radius: f64, span: [f64; 2]| {
+        json!({"btType":"BTMSketchCurveSegment-155","entityId":name,"startParam":span[0],
+            "endParam":span[1],"geometry":{"btType":"BTCurveGeometryCircle-115",
+            "xCenter":center[0],"yCenter":center[1],"radius":radius,"xDir":1.0,"yDir":0.0}})
+    };
+    let third = std::f64::consts::FRAC_PI_3;
+    let entities = json!([
+        {"btType":"BTMSketchCurve-4","entityId":"rim","geometry":{
+            "btType":"BTCurveGeometryCircle-115","xCenter":0.0,"yCenter":0.0,"radius":0.01,
+            "xDir":1.0,"yDir":0.0}},
+        arc("east", [0.0, 0.01], 0.005, [-std::f64::consts::FRAC_PI_2, third]),
+        arc("west", [-0.012, 0.005], 0.012, [0.0, 0.7]),
+    ]);
+    let source = |name: &str| {
+        json!({"entityType":"EDGE","historyType":"CREATION","queryType":"SKETCH_ENTITY",
+            "operationId":["drawn-profile.wireOp"],"sketchEntityId":name})
+    };
+    // `own` is kept from its vertex on `from` to its vertex on `to`.
+    let trimmed = |own: &str, from: &str, to: &str, tags: [i64; 2]| {
+        let vertex = |other: &str, tag: i64| {
+            json!([{"entityType":"VERTEX","historyType":"CREATION","queryType":"INTERSECT",
+                "operationId":["drawn-profile.imprint"],
+                "derivedFrom":[source(own),source(other)]},tag])
+        };
+        json!({"entityType":"EDGE","historyType":"CREATION","queryType":"IMPRINT",
+            "operationId":["drawn-profile.imprint"],"derivedFrom":source(own),
+            "disambiguationData":[{"disambiguationType":"TOPOLOGY",
+                "entities":[vertex(from, tags[0]), vertex(to, tags[1])]}]})
+    };
+    let decode = |tags: [i64; 2]| {
+        let query = json!({"entityType":"FACE","historyType":"CREATION","queryType":"IMPRINT",
+            "operationId":["drawn-profile.imprint"],"disambiguationData":[{
+                "disambiguationType":"TOPOLOGY","entities":[
+                    [trimmed("east", "west", "rim", tags), 1],
+                    [trimmed("rim", "east", "west", tags), 1],
+                    [trimmed("west", "east", "rim", tags), -1]]}]});
+        review::decode(&changed(
+            &fixture("default-plane-regions"),
+            |path, value| {
+                if path.ends_with("features.json") {
+                    value["features"][0]["constraints"] = json!([]);
+                    value["features"][0]["entities"] = entities.clone();
+                    value["features"][1]["parameters"][2]["queries"][0]["queryString"] =
+                        json!(query_string(&query));
+                }
+            },
+        ))
+    };
+    let result = decode([-1, 1]);
+    assert_eq!(
+        outer(&result, "raised-plate"),
+        named(
+            "drawn-profile",
+            &[("east", true), ("rim", true), ("west", true)]
+        )
+    );
+    assert!(!has(&result, OnshapeLossCode::RegionArcSenseAssumed));
+    review::validate(result);
+    // The other way round, a kept part leaves its stored arc.
+    let result = decode([1, -1]);
+    assert!(
+        refused(&result, "not a solved ellipse endpoint"),
+        "{:?}",
+        result.report().losses
+    );
+    // Two vertices on one side state no interval.
+    let result = decode([1, 1]);
+    assert!(
+        refused(
+            &result,
+            "the sketch-region intersection trimming is not supported yet"
+        ),
+        "{:?}",
+        result.report().losses
+    );
 }
 
 /// Three sides over a longer base line. The left side starts `gap` above the base.

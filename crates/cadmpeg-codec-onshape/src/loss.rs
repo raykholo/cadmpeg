@@ -46,6 +46,7 @@ pub(super) enum OnshapeLossCode {
     SketchTextBaselineUnlinked,
     SketchPatternPitchAssumed,
     RegionCrossingOrderAssumed,
+    RegionArcSenseAssumed,
     RegionBoundaryInferred,
     RegionFaceEdgeAssumed,
     RegionArrangementAssumed,
@@ -98,6 +99,8 @@ pub(super) enum OnshapeLossCode {
     EvaluationCoedgeSenseAssumed,
     EvaluationReferenceDirectionAssumed,
     EvaluationCylinderAxisAssumed,
+    EvaluationConeAxisAssumed,
+    EvaluationTorusAxisAssumed,
     MemberUnreadable,
     EdgeGeometryUnsampled,
     CylinderAxisMissing,
@@ -151,6 +154,7 @@ impl OnshapeLossCode {
             Self::SketchSolutionUnread => "sketch.solution-unread",
             Self::SketchEllipseSenseAssumed => "sketch.ellipse-sense-assumed",
             Self::RegionCrossingOrderAssumed => "sketch.region-crossing-order-assumed",
+            Self::RegionArcSenseAssumed => "sketch.region-arc-sense-assumed",
             Self::RegionArrangementAssumed => "sketch.region-arrangement-assumed",
             Self::RegionConstructionAssumed => "sketch.region-construction-assumed",
             Self::RegionMissingEntityAssumed => "sketch.region-missing-entity-assumed",
@@ -219,6 +223,8 @@ impl OnshapeLossCode {
                 "history.evaluation-reference-direction-assumed"
             }
             Self::EvaluationCylinderAxisAssumed => "history.evaluation-cylinder-axis-assumed",
+            Self::EvaluationConeAxisAssumed => "history.evaluation-cone-axis-assumed",
+            Self::EvaluationTorusAxisAssumed => "history.evaluation-torus-axis-assumed",
             Self::RecordMalformed => "record.malformed",
             Self::MemberUnreadable => "member.unreadable",
             Self::CylinderAxisAssumed => "topology.cylinder-axis-assumed",
@@ -306,6 +312,14 @@ mod tests {
         assert_eq!(
             OnshapeLossCode::EvaluationCylinderAxisAssumed.code(),
             "history.evaluation-cylinder-axis-assumed"
+        );
+        assert_eq!(
+            OnshapeLossCode::EvaluationConeAxisAssumed.code(),
+            "history.evaluation-cone-axis-assumed"
+        );
+        assert_eq!(
+            OnshapeLossCode::EvaluationTorusAxisAssumed.code(),
+            "history.evaluation-torus-axis-assumed"
         );
         assert_eq!(
             OnshapeLossCode::ExtrudeFaceOrientationAssumed.code(),

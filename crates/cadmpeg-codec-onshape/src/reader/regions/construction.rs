@@ -144,6 +144,7 @@ pub(super) fn face(
         sketch: solved.id.clone(),
         region: select(solved, &named, recovery)?,
         crossing_order_assumed: false,
+        arc_sense_assumed: false,
         boundary_inferred: false,
         arrangement_assumed: false,
     })
