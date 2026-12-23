@@ -3273,6 +3273,7 @@ Spec §12.3 · layout: byte offsets · size: 4 B
 
 Parsed by:
 - `crates/cadmpeg-codec-solidedge/src/body_records.rs`
+- `crates/cadmpeg-codec-solidedge/src/body_records/older.rs`
 
 | Offset | Size | Field | Type | Endian | Src | Meaning |
 | -----: | ---: | ----- | ---- | ------ | --- | ------- |
@@ -3309,6 +3310,7 @@ Spec §12.3 · layout: byte offsets · size: 9 B
 
 Parsed by:
 - `crates/cadmpeg-codec-solidedge/src/body_records.rs`
+- `crates/cadmpeg-codec-solidedge/src/body_records/older.rs`
 
 | Offset | Size | Field | Type | Endian | Src | Meaning |
 | -----: | ---: | ----- | ---- | ------ | --- | ------- |

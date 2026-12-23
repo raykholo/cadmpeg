@@ -2653,6 +2653,18 @@ This reading assumes that no earlier pattern, protrusion or part copy made a
 second body at the position of the feature. It charges
 `feature.boolean-target-assumed`.
 
+An older document can store no body record (§12.3). When its stored bodies prove
+one design body in the final state, an active Boolean feature or hole takes that
+body when all of these conditions hold:
+
+- The first listed feature that can change a body is a protrusion, base tab or
+  base contour flange, and it is before the feature.
+- No listed feature has an unread effect on bodies.
+- No active construction feature is before the feature.
+
+This reading assumes that each earlier protrusion and pattern joined that body.
+It charges `feature.boolean-target-assumed`.
+
 The design body records state the targets of the active Boolean features and
 holes when the body entries do not prove one design body, and of those after an
 active construction feature. The creator of a body is the feature object of its
@@ -2767,6 +2779,39 @@ feature object is the object that created the body: of class
 document with `k` construction bodies holds `k` such objects. A sheet-metal
 body is a design body. The body ordinal of a named record equals the number
 in its default name.
+
+A document with the older class `PartObject` has another form of the owner
+object, without the `DesignBase` entry. When an older owner stores body records,
+`N` and `E` are as above, and the table has `N` entries of 16 bytes from offset
+`E - 22`. The four bytes of an entry are
+`2c 03 04 01` for a group and `2c 03 02 01` for another object. The
+first body record of an older owner starts at offset `E + 16N + 410`.
+The 11 bytes before it are `01 00 01` and eight zero bytes. The records follow
+one another, and the `u32` value 15 follows the last record. No record count is
+known. Other data follows the value 15.
+
+An older record starts with the 4-byte header and the 9-byte tail of the tables
+above. The marker is `0x06` for a design body and `0x05` for a construction
+body. No record form follows. The first tail word is the object identifier of
+the creator and not a body identifier, and the creator form is 1. These fields
+follow the tail, in this order:
+
+| Field | Present |
+| --- | --- |
+| `u32` identifier of the feature object | always |
+| two `u32` words of value 1 | marker `0x06` |
+| `u32` feature count `m` and `m` `u32` feature object identifiers | always |
+
+The list of a design body also names the parts that a mirror or a pattern
+created. The decoder does not read the records of an older owner when a field
+has another value.
+
+An older owner can also store no body record. The decoder does not read the
+table of that owner. Its last counted function name is
+`JMPartOwnerTransFunction` with one zero byte.
+The object ends 68 bytes after that zero byte.
+The first of these bytes hold the `u32` 2. An older owner that stores body
+records continues after them.
 
 ## 13. Document version declarations
 

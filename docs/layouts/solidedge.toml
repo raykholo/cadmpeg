@@ -7852,7 +7852,7 @@ anchor = "`E + 16N + 399`"
 [[record]]
 name = "part_owner_body_record"
 kind = "byte"
-parsed_by = "crates/cadmpeg-codec-solidedge/src/body_records.rs"
+parsed_by = ["crates/cadmpeg-codec-solidedge/src/body_records.rs", "crates/cadmpeg-codec-solidedge/src/body_records/older.rs"]
 section = "12.3"
 anchor = "starts with this header"
 size = 4
@@ -7919,7 +7919,7 @@ anchor = "8 zero bytes follow the form"
 [[record]]
 name = "part_owner_body_tail"
 kind = "byte"
-parsed_by = "crates/cadmpeg-codec-solidedge/src/body_records.rs"
+parsed_by = ["crates/cadmpeg-codec-solidedge/src/body_records.rs", "crates/cadmpeg-codec-solidedge/src/body_records/older.rs"]
 section = "12.3"
 anchor = "The record tail follows"
 size = 9
@@ -8027,3 +8027,69 @@ offset = 5
 type = "u32"
 source = "spec"
 anchor = "| 5 | `u32` pole count `nv` in the v direction |"
+
+[[record]]
+name = "part_owner_older_body_start"
+kind = "byte"
+parsed_by = "crates/cadmpeg-codec-solidedge/src/body_records/older.rs"
+section = "12.3"
+anchor = "first body record of an older owner starts at offset `E + 16N + 410`"
+size = 410
+
+[[record.gap]]
+offset = 0
+size = 399
+note = "Offsets count from the end of the entry table."
+
+[[record.field]]
+name = "prefix"
+offset = 399
+type = "bytes[11]"
+value = [0x01, 0x00, 0x01, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00]
+source = "spec"
+anchor = "The 11 bytes before it are `01 00 01` and eight zero bytes"
+
+[[record]]
+name = "part_owner_older_body_ones"
+kind = "byte"
+parsed_by = "crates/cadmpeg-codec-solidedge/src/body_records/older.rs"
+section = "12.3"
+anchor = "two `u32` words of value 1"
+size = 8
+
+[[record.field]]
+name = "one"
+offset = 0
+type = "u32"
+value = 1
+source = "spec"
+anchor = "two `u32` words of value 1"
+
+[[record.field]]
+name = "one_repeat"
+offset = 4
+type = "u32"
+value = 1
+source = "spec"
+anchor = "two `u32` words of value 1"
+
+[[record]]
+name = "part_owner_function_end"
+kind = "byte"
+parsed_by = "crates/cadmpeg-codec-solidedge/src/body_records/older.rs"
+section = "12.3"
+anchor = "The object ends 68 bytes after that zero byte"
+size = 68
+
+[[record.field]]
+name = "reference_count"
+offset = 0
+type = "u32"
+value = 2
+source = "spec"
+anchor = "The first of these bytes hold the `u32` 2"
+
+[[record.gap]]
+offset = 4
+size = 64
+note = "The bytes after the count are not read."
