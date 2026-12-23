@@ -335,6 +335,7 @@ mod tests {
     #[test]
     fn later_body_selection_consumes_only_its_active_body() {
         use crate::records::{Feature, FeatureInputBodySelection, FeatureInputLane};
+        use std::collections::BTreeMap;
         let feature = Feature {
             id: "consumer".into(),
             parent: "history".into(),
@@ -346,9 +347,9 @@ mod tests {
             kind: "DeleteBody".into(),
             input_class: None,
             suppressed: false,
-            parameters: Default::default(),
-            dimension_properties: Default::default(),
-            properties: Default::default(),
+            parameters: BTreeMap::new(),
+            dimension_properties: BTreeMap::new(),
+            properties: BTreeMap::new(),
             text: None,
             content: Vec::new(),
         };
