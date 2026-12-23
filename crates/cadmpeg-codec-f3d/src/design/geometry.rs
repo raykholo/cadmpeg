@@ -7579,6 +7579,27 @@ fn certified_profile_loop(
         let entity = geometric!(work.find_entity(entities, &use_.entity));
         let entity_pieces = if let Some(segment) = profile_use_segment(entity, use_.reversed) {
             vec![CertifiedPiece::Exact(segment)]
+        } else if let SketchGeometry::Curve(PlanarCurve::Ellipse {
+            center,
+            major,
+            radii,
+            range: None,
+        }) = &entity.geometry
+        {
+            let mut tubes = geometric!(certified_ellipse_tubes(
+                center.get(),
+                major.get(),
+                radii.map(|radius| radius.get()),
+                target_error,
+                work
+            ));
+            if use_.reversed {
+                tubes.reverse();
+                for tube in &mut tubes {
+                    std::mem::swap(&mut tube.start, &mut tube.end);
+                }
+            }
+            tubes.into_iter().map(CertifiedPiece::Tube).collect()
         } else {
             let SketchGeometry::Curve(PlanarCurve::Nurbs(curve)) = &entity.geometry else {
                 return Ok(None);
@@ -7610,6 +7631,40 @@ fn certified_profile_loop(
         return Ok(None);
     }
     Ok(CertifiedProfileLoop::new(pieces))
+}
+
+/// Chords around the full ellipse with the major axis direction `major`. No
+/// point of the ellipse is farther from its chord than the arc over the chord
+/// is long.
+fn certified_ellipse_tubes(
+    center: Point2,
+    [major_u, major_v]: [f64; 2],
+    [major_radius, minor_radius]: [f64; 2],
+    target_error: f64,
+    work: &ProfileGeometryWork,
+) -> Option<Vec<CertifiedCurveTube>> {
+    let travel_bound = std::f64::consts::TAU * major_radius.max(minor_radius);
+    let subdivisions = subdivision_count(travel_bound, target_error, work)?;
+    let count = f64_from_index(subdivisions)?;
+    let error = travel_bound / count;
+    let point = |ordinal: usize| {
+        let turn = f64_from_index(ordinal % subdivisions)? / count;
+        let (sine, cosine) = (std::f64::consts::TAU * turn).sin_cos();
+        let (along, across) = (major_radius * cosine, minor_radius * sine);
+        Some(Point2::new(
+            center.u + along * major_u - across * major_v,
+            center.v + along * major_v + across * major_u,
+        ))
+    };
+    (0..subdivisions)
+        .map(|index| {
+            Some(CertifiedCurveTube {
+                start: point(index)?,
+                end: point(index + 1)?,
+                error,
+            })
+        })
+        .collect()
 }
 
 fn certified_nurbs_tubes(
@@ -8644,7 +8699,9 @@ pub(super) fn closed_sketch_profiles<'a>(
     {
         if matches!(
             entity.geometry,
-            SketchGeometry::Curve(PlanarCurve::Circle { .. })
+            SketchGeometry::Curve(
+                PlanarCurve::Circle { .. } | PlanarCurve::Ellipse { range: None, .. }
+            )
         ) {
             let id = entity.id().clone();
             let profile = vec![SketchEntityUse {

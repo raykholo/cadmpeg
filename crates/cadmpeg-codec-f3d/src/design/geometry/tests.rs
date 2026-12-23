@@ -1107,6 +1107,40 @@ fn unbranched_closed_sketch_components_project_as_ordered_profiles() {
 }
 
 #[test]
+fn full_ellipse_forms_a_profile_loop_and_an_elliptical_arc_does_not() {
+    let sketch = SketchId::mint("f3d:model:sketch#ellipse-profile").unwrap();
+    let ellipse = |id: &str, range| {
+        SketchEntity::new(
+            SketchEntityId::mint(id).unwrap(),
+            sketch.clone(),
+            SketchGeometry::Curve(cadmpeg_ir::design::ops::sketch::PlanarCurve::Ellipse {
+                center: cadmpeg_ir::units::FinitePoint2::new(Point2::new(0.0, 0.0)).unwrap(),
+                major: cadmpeg_ir::units::UnitVector2::new([1.0, 0.0]).unwrap(),
+                radii: [3.0, 2.0]
+                    .map(|radius| cadmpeg_ir::scalar::PositiveLength::new(radius).unwrap()),
+                range,
+            }),
+        )
+    };
+    let entities = vec![
+        ellipse("synthetic:test:id#full", None),
+        ellipse(
+            "synthetic:test:id#part",
+            Some([0.0, 1.0].map(|angle| cadmpeg_ir::scalar::Angle::new(angle).unwrap())),
+        ),
+    ];
+
+    let profiles = crate::test_support::with_decode_context(|decode_ctx| {
+        closed_sketch_profiles(decode_ctx, &sketch, &entities, 1.0e-6)
+    })
+    .unwrap();
+    assert_eq!(profiles.len(), 1);
+    assert_eq!(profiles[0].len(), 1);
+    assert_eq!(profiles[0][0].entity.as_str(), "synthetic:test:id#full");
+    assert!(!profiles[0][0].reversed);
+}
+
+#[test]
 fn branched_line_graph_projects_each_bounded_face() {
     let sketch = SketchId::mint("f3d:model:sketch#branched-profile").unwrap();
     let line = |id: &str, start: (f64, f64), end: (f64, f64)| {

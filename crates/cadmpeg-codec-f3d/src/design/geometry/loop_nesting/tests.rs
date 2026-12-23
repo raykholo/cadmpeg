@@ -3,8 +3,10 @@
 use super::*;
 use crate::design::sketches::{Sketch, SketchEntity, SketchEntityUse, SketchGeometry};
 use cadmpeg_ir::design::ids::{SketchEntityId, SketchId};
+use cadmpeg_ir::design::ops::sketch::PlanarCurve;
 use cadmpeg_ir::math::Point2;
-use cadmpeg_ir::scalar::Length;
+use cadmpeg_ir::scalar::{Length, PositiveLength};
+use cadmpeg_ir::units::UnitVector2;
 
 const TOLERANCE: f64 = 1.0e-6;
 
@@ -102,5 +104,37 @@ fn hole_outside_its_exterior_leaves_the_regions_undivided() {
 fn loop_that_crosses_the_exterior_leaves_the_regions_undivided() {
     // Loop 2 crosses loop 0, and loop 0 holds loop 1.
     let (sketch, entities) = circles(&[(0.0, 4.0), (0.0, 1.0), (4.0, 2.0)]);
+    assert_eq!(divide(&sketch, &entities, &[loops(0, &[])]), None);
+}
+
+/// Replaces the circle of loop `index` with a full ellipse of the same centre.
+fn make_ellipse(entities: &mut [SketchEntity], index: usize, major: [f64; 2], radii: [f64; 2]) {
+    let SketchGeometry::Curve(PlanarCurve::Circle { center, .. }) = entities[index].geometry else {
+        panic!("circle loop");
+    };
+    entities[index].geometry = SketchGeometry::Curve(PlanarCurve::Ellipse {
+        center,
+        major: UnitVector2::new(major).unwrap(),
+        radii: radii.map(|radius| PositiveLength::new(radius).unwrap()),
+        range: None,
+    });
+}
+
+#[test]
+fn full_ellipse_loop_holds_the_ellipse_inside_it() {
+    let (sketch, mut entities) = circles(&[(0.0, 6.0), (0.0, 1.0)]);
+    make_ellipse(&mut entities, 0, [0.0, -1.0], [6.25, 4.4]);
+    make_ellipse(&mut entities, 1, [0.0, -1.0], [1.2, 1.0]);
+    assert_eq!(
+        divide(&sketch, &entities, &[loops(0, &[])]),
+        Some(vec![loops(0, &[1]), loops(1, &[])])
+    );
+}
+
+#[test]
+fn full_ellipse_that_leaves_its_circle_divides_nothing() {
+    // The circle of radius 5 passes the ends of the minor axis, not of the major axis.
+    let (sketch, mut entities) = circles(&[(0.0, 5.0), (0.0, 1.0)]);
+    make_ellipse(&mut entities, 1, [1.0, 0.0], [6.0, 2.0]);
     assert_eq!(divide(&sketch, &entities, &[loops(0, &[])]), None);
 }
