@@ -910,6 +910,7 @@ fn a_presentation_round_trips_its_form_and_keeps_empty_collections() {
             }),
             anchors: vec![anchor],
             line_at: Some(anchor),
+            apex: Some(anchor),
         }),
         PresentationForm::Balloon { tip: Some(anchor) },
         PresentationForm::Balloon { tip: None },
@@ -934,6 +935,7 @@ fn a_presentation_round_trips_its_form_and_keeps_empty_collections() {
             line_directions: None,
             anchors: Vec::new(),
             line_at: None,
+            apex: None,
         })),
         json!({"kind": "dimension", "anchors": []})
     );

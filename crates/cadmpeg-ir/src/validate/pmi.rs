@@ -568,6 +568,24 @@ pub(super) fn check_pmi(ir: &CadIr, findings: &mut Vec<Finding>) {
                             ),
                         );
                     }
+                    if display.apex.is_some()
+                        && !presentation.semantics.iter().any(|semantic| {
+                            matches!(
+                                definitions.get(semantic.as_str()).copied(),
+                                Some(PmiDefinition::Dimension(dimension))
+                                    if dimension.dimension.is_angular()
+                            )
+                        })
+                    {
+                        error(
+                            findings,
+                            annotation.id.as_str(),
+                            crate::rule!(
+                                "pmi.apex-without-angular-dimension",
+                                "an angle's vertex is stated with no angular dimension"
+                            ),
+                        );
+                    }
                     if (display.negated.is_some() || display.line_directions.is_some())
                         && presentation.semantics.iter().any(|semantic| {
                             matches!(
@@ -665,6 +683,7 @@ fn states_two_dimensional(presentation: &crate::pmi::Presentation) -> bool {
         Some(PresentationForm::Dimension(display)) => {
             display.line_directions.is_some()
                 || display.line_at.is_some()
+                || display.apex.is_some()
                 || !display.anchors.is_empty()
         }
         Some(PresentationForm::Balloon { tip }) => tip.is_some(),

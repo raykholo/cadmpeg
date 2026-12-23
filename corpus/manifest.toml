@@ -207,6 +207,18 @@ sha256 = "fc9fd0fd68cc89215fb7bd2a764095c00ddd9238840ed94b05829f61083ae732"
 notes = "Original SVG circular arcs and editable title; blank-document projection, section, detail, asymmetric triangle and dimensions. All embedded SVGs are original; no installed content."
 
 [[file]]
+filename = "freecad_fcstd/fixtures/techdraw-angles.FCStd"
+format = "fcstd"
+dialect = "fcstd:schema-4"
+author = "cadmpeg project contributors"
+authoring_app = "FreeCAD"
+authoring_app_version = "26.3.0"
+generator = "freecad_fcstd/author_techdraw_angle_fixture.py"
+license = "CC0-1.0"
+sha256 = "43e4a7046b4f479bf71fc0c4141541c0f9be3b1cc3e62214e0affb3af5cf193d"
+notes = "Original two-line and three-point angle dimensions, one of them inverted, and radius and diameter dimensions of arcs, in blank-document views of a triangle, two segments, and two extruded sectors. The embedded SVG is an empty page."
+
+[[file]]
 filename = "freecad_fcstd/fixtures/techdraw-dimensions.FCStd"
 format = "fcstd"
 dialect = "fcstd:schema-4"

@@ -592,5 +592,6 @@ fn a_structurally_alien_document_under_a_foreign_version_still_fails() {
 }
 
 mod techdraw;
+mod techdraw_angles;
 
 mod topology_export;

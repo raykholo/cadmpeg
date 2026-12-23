@@ -12,6 +12,9 @@ use cadmpeg_ir::units::NonzeroVector;
 
 use crate::brep::TextCurve;
 
+/// Sweeps and angles within this of each other are one.
+const SWEEP_TOLERANCE: f64 = 1.0e-9;
+
 pub(super) struct Sources<'a> {
     edges: BTreeMap<&'a str, Vec<(usize, &'a Edge, &'a Curve)>>,
     vertices: BTreeMap<&'a VertexId, Point3>,
@@ -132,15 +135,30 @@ impl<'a> Sources<'a> {
                     ])
                 }
                 SolvedCurveGeometry::Circle(circle) => {
-                    if range != [0.0, std::f64::consts::TAU]
-                        || circle.frame().axis().as_raw().dot(normal).abs() != 1.0
-                    {
+                    let frame = circle.frame();
+                    if frame.axis().as_raw().dot(normal).abs() != 1.0 {
                         return None;
                     }
                     let center = circle.center().get();
-                    Primitive::Circle {
-                        center: point(Vector3::new(center.x, center.y, center.z) + offset),
-                        radius: circle.radius().get(),
+                    let center = point(Vector3::new(center.x, center.y, center.z) + offset);
+                    let radius = circle.radius().get();
+                    if range == [0.0, std::f64::consts::TAU] {
+                        Primitive::Circle { center, radius }
+                    } else {
+                        let [start, end] = range;
+                        if !(end - start > 0.0
+                            && end - start < std::f64::consts::TAU - SWEEP_TOLERANCE)
+                        {
+                            return None;
+                        }
+                        let reference = point(*frame.reference().as_raw());
+                        let binormal = point(*frame.binormal().as_raw());
+                        Primitive::Arc(Arc::new(
+                            center,
+                            radius,
+                            [reference, binormal],
+                            [start, end],
+                        ))
                     }
                 }
                 _ => return None,
@@ -167,6 +185,7 @@ impl<'a> Sources<'a> {
                     [center[0] - radius, center[1] - radius],
                     [center[0] + radius, center[1] + radius],
                 ),
+                Primitive::Arc(arc) => arc.bounds(),
             };
             for axis in 0..2 {
                 if !minimum[axis].is_finite() || !maximum[axis].is_finite() {
@@ -192,6 +211,12 @@ impl<'a> Sources<'a> {
                     point[0] -= center[0];
                     point[1] -= center[1];
                 }
+                Primitive::Arc(arc) => {
+                    for point in std::iter::once(&mut arc.center).chain(&mut arc.ends) {
+                        point[0] -= center[0];
+                        point[1] -= center[1];
+                    }
+                }
             }
         }
         Some(Projection { primitives })
@@ -200,15 +225,100 @@ impl<'a> Sources<'a> {
 
 /// The distance within which `FreeCAD` takes two points for one
 /// (`Precision::Confusion`).
-const POINT_TOLERANCE: f64 = 1.0e-7;
+pub(super) const POINT_TOLERANCE: f64 = 1.0e-7;
 
-fn near(first: [f64; 2], second: [f64; 2]) -> bool {
+pub(super) fn near(first: [f64; 2], second: [f64; 2]) -> bool {
     (first[0] - second[0]).hypot(first[1] - second[1]) <= POINT_TOLERANCE
 }
 
 enum Primitive {
     Line([[f64; 2]; 2]),
     Circle { center: [f64; 2], radius: f64 },
+    Arc(Arc),
+}
+
+/// Part of a circle that lies in the view plane.
+pub(super) struct Arc {
+    pub(super) center: [f64; 2],
+    pub(super) radius: f64,
+    /// The two ends.
+    pub(super) ends: [[f64; 2]; 2],
+    /// The unit direction from the center to the middle of the arc.
+    pub(super) middle: [f64; 2],
+    /// Half the angle that the arc covers.
+    half_sweep: f64,
+}
+
+impl Arc {
+    /// The arc over `range` of the circle whose parameter zero is toward
+    /// `axes[0]` and whose quarter turn is toward `axes[1]`.
+    pub(super) fn new(center: [f64; 2], radius: f64, axes: [[f64; 2]; 2], range: [f64; 2]) -> Self {
+        let [x, y] = axes;
+        let toward = |parameter: f64| {
+            let (sine, cosine) = parameter.sin_cos();
+            [x[0] * cosine + y[0] * sine, x[1] * cosine + y[1] * sine]
+        };
+        Self {
+            center,
+            radius,
+            ends: range.map(|parameter| {
+                let [u, v] = toward(parameter);
+                [center[0] + radius * u, center[1] + radius * v]
+            }),
+            middle: toward(f64::midpoint(range[0], range[1])),
+            half_sweep: (range[1] - range[0]) / 2.0,
+        }
+    }
+
+    /// The angle from the middle of the arc to a unit direction.
+    fn from_middle(&self, [x, y]: [f64; 2]) -> f64 {
+        let [u, v] = self.middle;
+        (u * y - v * x).abs().atan2(u * x + v * y)
+    }
+
+    /// The least and greatest coordinates on the arc.
+    fn bounds(&self) -> ([f64; 2], [f64; 2]) {
+        let [first, second] = self.ends;
+        let mut low = [first[0].min(second[0]), first[1].min(second[1])];
+        let mut high = [first[0].max(second[0]), first[1].max(second[1])];
+        for axis in 0..2 {
+            for sense in [-1.0, 1.0] {
+                let mut direction = [0.0; 2];
+                direction[axis] = sense;
+                if self.from_middle(direction) <= self.half_sweep {
+                    let extreme = self.center[axis] + sense * self.radius;
+                    low[axis] = low[axis].min(extreme);
+                    high[axis] = high[axis].max(extreme);
+                }
+            }
+        }
+        (low, high)
+    }
+
+    /// Whether `part`, an arc of the same circle, lies on this one.
+    fn covers(&self, part: &Self) -> bool {
+        self.from_middle(part.middle) + part.half_sweep <= self.half_sweep + SWEEP_TOLERANCE
+    }
+}
+
+/// The arc that a saved circle in the view plane states, unless it is the
+/// whole circle.
+pub(super) fn saved_arc(
+    center: [f64; 2],
+    radius: f64,
+    axis_z: f64,
+    reference: [f64; 2],
+    range: [f64; 2],
+) -> Option<Arc> {
+    let sweep = range[1] - range[0];
+    (sweep > 0.0 && sweep < std::f64::consts::TAU - SWEEP_TOLERANCE).then(|| {
+        Arc::new(
+            center,
+            radius,
+            [reference, [-axis_z * reference[1], axis_z * reference[0]]],
+            range,
+        )
+    })
 }
 
 pub(super) struct Projection {
@@ -216,6 +326,16 @@ pub(super) struct Projection {
 }
 
 impl Projection {
+    /// Whether an edge ends at `point`.
+    pub(super) fn has_end(&self, point: [f64; 2]) -> bool {
+        self.primitives.iter().any(|primitive| match primitive {
+            Primitive::Line(ends) | Primitive::Arc(Arc { ends, .. }) => {
+                ends.iter().any(|end| near(*end, point))
+            }
+            Primitive::Circle { .. } => false,
+        })
+    }
+
     pub(super) fn contains(
         &self,
         curve: &TextCurve,
@@ -236,9 +356,41 @@ impl Projection {
                 });
                 self.primitives.iter().any(|primitive| matches!(primitive, Primitive::Line([first, second]) if near(*first, points[0]) && near(*second, points[1]) || near(*first, points[1]) && near(*second, points[0])))
             }
-            TextCurve::Circle { center, radius, .. } => {
+            TextCurve::Circle {
+                center,
+                axis,
+                ref_direction,
+                radius,
+            } => {
                 let center = center.get();
-                center.z == 0.0 && self.primitives.iter().any(|primitive| matches!(primitive, Primitive::Circle { center: candidate, radius: candidate_radius } if near(*candidate, [center.x, center.y]) && (candidate_radius - radius.get()).abs() <= POINT_TOLERANCE))
+                let axis = axis.get();
+                let reference = ref_direction.get();
+                if center.z != 0.0 || axis.x != 0.0 || axis.y != 0.0 || reference.z != 0.0 {
+                    return false;
+                }
+                let at = [center.x, center.y];
+                let radius = radius.get();
+                let part = saved_arc(
+                    at,
+                    radius,
+                    axis.z,
+                    [reference.x, reference.y],
+                    range.map(cadmpeg_ir::scalar::FiniteReal::get),
+                );
+                let same = |other: [f64; 2], size: f64| {
+                    near(other, at) && (size - radius).abs() <= POINT_TOLERANCE
+                };
+                self.primitives.iter().any(|primitive| match primitive {
+                    Primitive::Circle {
+                        center,
+                        radius: size,
+                    } => same(*center, *size),
+                    Primitive::Arc(arc) => {
+                        same(arc.center, arc.radius)
+                            && part.as_ref().is_some_and(|part| arc.covers(part))
+                    }
+                    Primitive::Line(_) => false,
+                })
             }
             _ => false,
         }

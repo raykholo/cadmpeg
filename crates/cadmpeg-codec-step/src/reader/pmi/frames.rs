@@ -129,6 +129,7 @@ pub(super) fn unstated_display() -> DimensionDisplay {
         line_directions: None,
         anchors: Vec::new(),
         line_at: None,
+        apex: None,
     }
 }
 

@@ -701,6 +701,7 @@ fn display(anchors: Vec<FiniteVector<2>>, negated: Option<bool>) -> Presentation
         line_directions: None,
         anchors,
         line_at: None,
+        apex: None,
     })
 }
 
@@ -1024,6 +1025,7 @@ fn negated_or_line_directions_are_refused_on_an_angular_dimension() {
         }),
         anchors: Vec::new(),
         line_at: None,
+        apex: None,
     }));
     ir.model.pmi.push(PmiAnnotation::new(
         pmi_id("show"),

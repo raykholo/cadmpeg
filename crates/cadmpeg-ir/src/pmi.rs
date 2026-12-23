@@ -922,6 +922,14 @@ pub struct DimensionDisplay {
         deserialize_with = "deserialize_line_at"
     )]
     pub line_at: Option<FiniteVector<2>>,
+    /// The vertex of an angular dimension, in the frame of the anchors, each
+    /// of which lies on one arm of the angle.
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "deserialize_apex"
+    )]
+    pub apex: Option<FiniteVector<2>>,
 }
 
 /// Where a presentation is drawn.
@@ -1387,6 +1395,7 @@ cadmpeg_core::named_optional_field!(
     "line_directions"
 );
 cadmpeg_core::named_optional_field!(deserialize_line_at, FiniteVector<2>, "line_at");
+cadmpeg_core::named_optional_field!(deserialize_apex, FiniteVector<2>, "apex");
 cadmpeg_core::named_optional_field!(deserialize_tip, FiniteVector<2>, "tip");
 cadmpeg_core::named_optional_field!(deserialize_center_radius, NonNegativeLength, "radius");
 cadmpeg_core::named_optional_field!(deserialize_at, FiniteVector<2>, "at");

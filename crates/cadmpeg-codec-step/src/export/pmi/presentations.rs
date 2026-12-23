@@ -539,7 +539,8 @@ impl<'a> Writer<'_, 'a> {
                 let drawn = display.negated.is_none()
                     && display.line_directions.is_none()
                     && display.anchors.is_empty()
-                    && display.line_at.is_none();
+                    && display.line_at.is_none()
+                    && display.apex.is_none();
                 (!drawn).then_some("how the lines of a dimension are drawn")
             }
             Some(PresentationForm::Note) => Some("its form of a note"),

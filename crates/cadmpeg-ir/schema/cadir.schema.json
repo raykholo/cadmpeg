@@ -43609,6 +43609,10 @@
             "line_at": {
               "description": "A point of the dimension line or arc, in the placement's frame.",
               "$ref": "#/$defs/FiniteCoordinates2"
+            },
+            "apex": {
+              "description": "The vertex of an angular dimension, in the frame of the anchors, each\nof which lies on one arm of the angle.",
+              "$ref": "#/$defs/FiniteCoordinates2"
             }
           },
           "additionalProperties": false,

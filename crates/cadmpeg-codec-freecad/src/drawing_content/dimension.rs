@@ -6,12 +6,14 @@ use cadmpeg_core::CodecError;
 
 use cadmpeg_ir::drawings::DrawingDefinition;
 use cadmpeg_ir::ids::Identity;
+use cadmpeg_ir::math::{Point3, Vector3};
 use cadmpeg_ir::report::loss::LossNote;
 use cadmpeg_ir::scalar::FiniteReal;
 use cadmpeg_ir::units::FiniteVector;
 use std::collections::{BTreeMap, BTreeSet};
 
-use super::{property, Properties};
+use super::reference::saved_arc;
+use super::{angle, property, Properties};
 use crate::annotation::{dimension_type, enumeration_entry, enumeration_property, DimensionType};
 use crate::brep::{
     parse_reference_payload, Tables, TextCurve, TextEdgeRepresentation, TextTShapeGeometry,
@@ -21,10 +23,12 @@ use crate::loss::FreecadLossCode;
 use crate::native::{AnnotationRuntimeType, ObjectRecord};
 
 /// What a dimension's saved reference geometry states: the value the
-/// dimension measures, and its end anchors in the frame of its view.
+/// dimension measures, its end anchors in the frame of its view, and the
+/// vertex of an angle in that frame.
 pub(crate) struct Measurement {
     pub(crate) value: Option<FiniteReal>,
     pub(crate) anchors: Vec<FiniteVector<2>>,
+    pub(crate) apex: Option<FiniteVector<2>>,
 }
 
 /// Measures the dimensions whose saved reference geometry is that of their
@@ -175,7 +179,11 @@ fn exact_reference(
     let Some(reference) = property(properties, owner, "References2D")? else {
         return Ok(None);
     };
-    let required_references = if *kind == DimensionType::Angle { 2 } else { 1 };
+    let (element, required_references) = match kind {
+        DimensionType::Angle => ("Edge", 2),
+        DimensionType::Angle3Pt => ("Vertex", 3),
+        _ => ("Edge", 1),
+    };
     let Some(Some(link)) = reference.links().first() else {
         return Ok(None);
     };
@@ -189,7 +197,7 @@ fn exact_reference(
             return Ok(None);
         }
         if target.subelements().iter().any(|name| {
-            name.strip_prefix("Edge")
+            name.strip_prefix(element)
                 .is_none_or(|index| index.parse::<usize>().is_err())
         }) {
             return Ok(None);
@@ -226,6 +234,7 @@ fn exact_reference(
         payloads.push(parse_reference_payload(name, *view)?);
     }
     let mut curves = Vec::new();
+    let mut vertices = Vec::new();
     for payload in &payloads {
         let Some(tables) = Tables::from_shape(payload) else {
             return Ok(None);
@@ -239,13 +248,21 @@ fn exact_reference(
             return Ok(None);
         }
         let root = tables.tshapes.resolve(root_use.shape)?;
-        let TextTShapeGeometry::Edge {
-            degenerated: false,
-            representations,
-            ..
-        } = &root.geometry
-        else {
-            return Ok(None);
+        let representations = match &root.geometry {
+            TextTShapeGeometry::Vertex { point, .. } => {
+                let point = point.get();
+                if point.z != 0.0 {
+                    return Ok(None);
+                }
+                vertices.push([point.x, point.y]);
+                continue;
+            }
+            TextTShapeGeometry::Edge {
+                degenerated: false,
+                representations,
+                ..
+            } => representations,
+            _ => return Ok(None),
         };
         let [TextEdgeRepresentation::Curve3d {
             curve,
@@ -281,16 +298,29 @@ fn exact_reference(
     let Some(projection) = sources.project(&view.direction, &view.x_direction, &owners) else {
         return Ok(None);
     };
-    if curves.len() != selectors.len()
+    let (found, other) = if element == "Vertex" {
+        (vertices.len(), curves.len())
+    } else {
+        (curves.len(), vertices.len())
+    };
+    if found != selectors.len()
+        || other != 0
         || curves
             .iter()
             .any(|(curve, range)| !projection.contains(curve, *range))
+        || vertices.iter().any(|vertex| !projection.has_end(*vertex))
     {
         return Ok(None);
     }
+    if *kind == DimensionType::Angle3Pt {
+        let [first, apex, third] = vertices.as_slice() else {
+            return Ok(None);
+        };
+        return Ok(angle::at_point([*first, *apex, *third]).map(angular));
+    }
     let anchors = |points: [[f64; 2]; 2]| {
         points
-            .map(|[x, y]| FiniteVector::new([x, -y]))
+            .map(flip)
             .into_iter()
             .collect::<Option<Vec<_>>>()
             .unwrap_or_default()
@@ -305,12 +335,7 @@ fn exact_reference(
             if origin.z != 0.0 || direction.z != 0.0 {
                 return Ok(None);
             }
-            let points = range.map(|parameter| {
-                [
-                    origin.x + direction.x * parameter.get(),
-                    origin.y + direction.y * parameter.get(),
-                ]
-            });
+            let points = segment(origin, direction, *range);
             let delta = [points[1][0] - points[0][0], points[1][1] - points[0][1]];
             let value = match kind {
                 DimensionType::Distance => Some(delta[0].hypot(delta[1])),
@@ -321,6 +346,7 @@ fn exact_reference(
             Some(Measurement {
                 value: value.and_then(FiniteReal::new),
                 anchors: anchors(points),
+                apex: None,
             })
         }
         (
@@ -349,13 +375,28 @@ fn exact_reference(
                 return Ok(None);
             }
             let center = [center.x, center.y];
-            let delta = [radius.get() * direction.x, radius.get() * direction.y];
-            let first = if *kind == DimensionType::Diameter {
-                [center[0] - delta[0], center[1] - delta[1]]
-            } else {
-                center
+            let range = range.map(FiniteReal::get);
+            let arc = saved_arc(
+                center,
+                radius.get(),
+                axis.z,
+                [direction.x, direction.y],
+                range,
+            );
+            let toward = match &arc {
+                Some(arc) => Some(arc.middle),
+                None if range == [0.0, std::f64::consts::TAU] => Some([direction.x, direction.y]),
+                None => None,
             };
-            let second = [center[0] + delta[0], center[1] + delta[1]];
+            let ends = toward.map(|[x, y]| {
+                let delta = [radius.get() * x, radius.get() * y];
+                let first = if *kind == DimensionType::Diameter {
+                    [center[0] - delta[0], center[1] - delta[1]]
+                } else {
+                    center
+                };
+                [first, [center[0] + delta[0], center[1] + delta[1]]]
+            });
             let value = if *kind == DimensionType::Diameter {
                 2.0 * radius.get()
             } else {
@@ -363,45 +404,69 @@ fn exact_reference(
             };
             Some(Measurement {
                 value: FiniteReal::new(value),
-                anchors: if range[0].get() == 0.0 && range[1].get() == std::f64::consts::TAU {
-                    anchors([first, second])
-                } else {
-                    Vec::new()
-                },
+                anchors: ends.map(anchors).unwrap_or_default(),
+                apex: None,
             })
         }
         (
             DimensionType::Angle,
             [(
                 TextCurve::Line {
-                    direction: first, ..
+                    origin: first_origin,
+                    direction: first,
                 },
-                _,
+                first_range,
             ), (
                 TextCurve::Line {
-                    direction: second, ..
+                    origin: second_origin,
+                    direction: second,
                 },
-                _,
+                second_range,
             )],
         ) => {
-            let first = first.get();
-            let second = second.get();
-            if first.z != 0.0 || second.z != 0.0 {
+            let (first_origin, first) = (first_origin.get(), first.get());
+            let (second_origin, second) = (second_origin.get(), second.get());
+            if first_origin.z != 0.0 || first.z != 0.0 || second_origin.z != 0.0 || second.z != 0.0
+            {
                 return Ok(None);
             }
-            let cross = first.x * second.y - first.y * second.x;
-            let dot = first.x * second.x + first.y * second.y;
-            if dot != 0.0 || !cross.is_finite() || cross <= 0.0 {
-                return Ok(None);
-            }
-            Some(Measurement {
-                value: FiniteReal::new(std::f64::consts::FRAC_PI_2),
-                anchors: Vec::new(),
-            })
+            angle::between_lines(
+                segment(first_origin, first, *first_range),
+                segment(second_origin, second, *second_range),
+            )
+            .map(angular)
         }
         _ => None,
     };
     Ok(measured)
+}
+
+/// A saved point in the frame of its view, whose y axis is up.
+fn flip([x, y]: [f64; 2]) -> Option<FiniteVector<2>> {
+    FiniteVector::new([x, -y])
+}
+
+fn segment(origin: Point3, direction: Vector3, range: [FiniteReal; 2]) -> [[f64; 2]; 2] {
+    range.map(|parameter| {
+        [
+            origin.x + direction.x * parameter.get(),
+            origin.y + direction.y * parameter.get(),
+        ]
+    })
+}
+
+fn angular(angle: angle::Angle) -> Measurement {
+    let anchors = angle
+        .arms
+        .map(flip)
+        .into_iter()
+        .collect::<Option<Vec<_>>>()
+        .unwrap_or_default();
+    Measurement {
+        value: FiniteReal::new(angle.value),
+        apex: flip(angle.apex).filter(|_| !anchors.is_empty()),
+        anchors,
+    }
 }
 
 fn is_false(properties: &Properties<'_>, owner: &str, name: &str) -> Result<bool, CodecError> {

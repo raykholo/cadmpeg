@@ -2669,35 +2669,49 @@ have additional controls.
 An exact reference measurement has `MeasureType=1` (projected) without a custom
 enumeration list, and local `References2D` entries that all target one `DrawViewPart` with stored false `Perspective`. Horizontal
 and vertical distance require zero Rotation. Distance, radius, diameter, and
-the admitted right angle are rotation invariant. Each saved shape has one root
-edge with identity location, no degeneration, and one located-at-zero 3D curve
-representation with its trim interval. The reference subelement count equals
-the saved curve count.
+angle are rotation invariant. A dimension of `Type` `Angle3Pt` names three `VertexN` elements
+of the view. Every other measured dimension names `EdgeN` elements: two for `Angle` and one
+otherwise. Each saved shape has one root with identity location, and there is one saved shape per
+reference subelement, in reference order. A root edge is not degenerate and has one
+located-at-zero 3D curve representation with its trim interval. A root vertex is its point.
 
-The current source projection consists of trimmed lines and full circles
-parallel to the view plane. Its edges have the same source-object ownership as
+The current source projection consists of trimmed lines, full circles, and circular arcs, the
+circles and arcs parallel to the view plane. Its edges have the same source-object ownership as
 the view's local Source targets. Body placements are absent. Curve translations
 apply before projection; other curve placements are outside this form. Edge
 carriers and the finite projected envelope are complete. Referenced faces are
 planar or axial cylinders whose axes are parallel to Direction. Other surfaces
-need silhouette bounds. The unrotated projected bounds give the view centre,
-with Y negated for the cache frame. Source line endpoints are stored edge vertex
-positions. Each saved line's endpoints, or circle's centre and radius, equals a
-current projected source primitive exactly. A cache that disagrees with that
+need silhouette bounds. The unrotated projected bounds give the view center,
+with Y negated for the cache frame; an arc is bounded by its ends and by the axis extremes of
+its circle that lie on it. Source line endpoints are stored edge vertex
+positions. Each saved line's endpoints equal those of a projected source line. A saved full
+circle has the center and radius of a projected full circle. A saved arc has the center and
+radius of a projected full circle, or lies on a projected arc of that center and radius. A saved
+vertex is the end of a projected line or arc. A cache that disagrees with that
 source does not establish a current measurement.
 
 One planar line gives distance, absolute X distance, or absolute Y distance
-from its trimmed endpoints. One planar circle gives radius or twice radius.
-Two perpendicular planar line directions with a positive first-cross-second
-component in the saved XY frame give a 90-degree angle. The value is the dimension's nominal, a
-derived field.
+from its trimmed endpoints. One planar circle or arc gives radius or twice radius.
 
-Saved reference coordinates are centred and unscaled, with Y down. They are the view frame with y
-turned over, and the presentation's `anchors` are in that frame: a line's trimmed endpoints, the
-centre of a radius and its positive reference-axis point, and the opposite points of a diameter on
-that axis. Circular anchors require the full-circle interval `[0,2*pi]`. Angles have no point
-anchors. A presentation that is on no view states no anchors. These are reference points, not
-dimension-line endpoints.
+Two planar lines give the angle at the point where their unbounded lines meet, between 0 and
+180 degrees. Each arm of that angle runs from the point to the end of its saved segment that is
+farther from it, so the order of the references and the sense of each segment do not change the
+value. No angle is stated for parallel lines, or for a segment whose ends are equally far from
+the meeting point unless the lines are perpendicular. Three planar points give the angle at the
+second point between the first and the third, between 0 and 180 degrees; no angle is stated where
+an end coincides with the second point. `Inverted` true makes either angle the rest of the full
+turn. The value is the dimension's nominal, a derived field, and an angle's is in radians.
+
+Saved reference coordinates are centered and unscaled, with Y down. They are the view frame with y
+turned over, and the presentation's `anchors` are in that frame: a line's trimmed endpoints; the
+center of a radius and a point of its circle; and two opposite points for a diameter. That point
+is on the positive reference axis of a circle over `[0,2*pi]`, and the middle of an arc, which is
+the second anchor of its diameter. Another saved circle interval gives no anchors. An angle from
+two lines has the far end of each segment as its anchors, and one from three points has the first
+and third points. Its `apex` is the meeting point or the second point, in the same frame. A
+presentation that is on no view states no anchors and no apex. These are reference points, not
+dimension-line endpoints. The label position is the dimension's `X` and `Y`, as for every
+dimension.
 
 ### Physical annotation text
 

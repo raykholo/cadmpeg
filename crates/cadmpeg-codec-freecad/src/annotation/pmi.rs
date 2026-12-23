@@ -493,6 +493,9 @@ impl Reader<'_, '_> {
                 .map(|measurement| measurement.anchors.clone())
                 .unwrap_or_default(),
             line_at: None,
+            apex: measurement
+                .filter(|_| in_view)
+                .and_then(|measurement| measurement.apex),
         };
         let id = annotation_id(&self.record.object, "dimension")?;
         let mut presentation = Presentation::new(text, placement, vec![id.clone()]);

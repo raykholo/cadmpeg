@@ -675,7 +675,7 @@ fn expanded_templates_dimensions_and_view_families_keep_exact_data_and_losses() 
         ("Vertical", VERTICAL, 10.0, 2),
         ("Radius", RADIUS, 7.0, 2),
         ("Diameter", DIAMETER, 14.0, 2),
-        ("Angle", ANGLE, std::f64::consts::FRAC_PI_2, 0),
+        ("Angle", ANGLE, std::f64::consts::FRAC_PI_2, 2),
     ] {
         assert_kind(result.ir(), name, &kind);
         let (stated, anchors) = value_and_anchors(result.ir(), name);
@@ -746,7 +746,8 @@ fn expanded_templates_dimensions_and_view_families_keep_exact_data_and_losses() 
             "Angle",
             [140.0, 200.0],
             &[("Front", &["Edge1"][..]), ("Front", &["Edge3"][..])][..],
-            &[][..],
+            // The far end of each side from the corner they share.
+            &[[15.0, -5.0], [-15.0, 5.0]][..],
         ),
     ] {
         assert_authored_dimension(result.ir(), name, position, references, anchors);
@@ -1020,7 +1021,8 @@ fn dimension_measurements_follow_changed_saved_reference_geometry() {
             "Angle",
             [140.0, 200.0],
             &[("Front", &["Edge1"][..]), ("Front", &["Edge3"][..])][..],
-            &[][..],
+            // The far end of each side from the corner they share.
+            &[[21.0, -5.0], [-21.0, 5.0]][..],
         ),
     ] {
         assert_authored_dimension(result.ir(), name, position, references, anchors);

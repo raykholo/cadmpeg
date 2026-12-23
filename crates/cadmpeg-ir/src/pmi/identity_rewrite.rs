@@ -128,7 +128,7 @@ rewrite_enum!(PresentationForm, []; {
     Leader {path},
     CenterMark {radius},
 });
-rewrite_record!(DimensionDisplay, []; {number_format, negated, line_directions, anchors, line_at});
+rewrite_record!(DimensionDisplay, []; {number_format, negated, line_directions, anchors, line_at, apex});
 rewrite_enum!(Placement, []; {
     Point(field0),
     Plane {plane, at, rotation},

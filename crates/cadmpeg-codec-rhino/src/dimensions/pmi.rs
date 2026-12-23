@@ -381,6 +381,7 @@ impl Projection<'_, '_, '_> {
             line_directions: None,
             anchors: Vec::new(),
             line_at: None,
+            apex: None,
         };
         let (anchors, line_at) = match &self.dimension.definition {
             Definition::Linear {
@@ -440,6 +441,7 @@ impl Projection<'_, '_, '_> {
                 .filter_map(|point| frame.point(point))
                 .collect(),
             line_at: frame.point(line_at),
+            apex: None,
             ..empty
         })
     }

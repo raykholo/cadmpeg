@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 //! Physical page content from persisted `TechDraw` properties and SVG assets.
 
+mod angle;
 mod dimension;
 mod reference;
 mod svg;
