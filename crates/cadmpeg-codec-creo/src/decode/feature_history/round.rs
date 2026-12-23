@@ -11,7 +11,7 @@ use crate::decode::analytic::equations::{
 };
 use crate::decode::analytic::planes::{placed_planes, reconciled_model_plane};
 use crate::feature::dimensions::RoundDimensionRadius;
-use crate::surface::{type24_envelope_radius, SurfaceParameterRecord, Type24RoundEnvelope};
+use crate::surface::{type24_envelope_radius, Type24RoundEnvelope};
 use crate::vecmath::dot;
 use crate::vecmath::normalize;
 use cadmpeg_ir::document::CadIr;
