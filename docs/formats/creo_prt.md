@@ -4563,15 +4563,31 @@ header and the copies. They do not name the source feature, the mirror plane or
 the pattern layout. A datum plane that a mirror copies can have no
 `created_features` row.
 
-The definition of a mirrored copy holds two instruction rows that name these
-operands. A row has the form `e3 <type> 18 f6 f6 <operand> f6`: the offset is
-zero and the row has no dimension. In type `909` the operand is the source
-feature identifier. In type `98` the operand is the geometry identifier of the
-mirror plane. The decoder states the copy as a mirror of the source when all of
-these conditions are true:
+The `FeatDefs` record of a copied feature names these operands. A feature
+record opens with `e3 <feature id> f6 02`: the feature identifier, a null
+`symbol_key` and `model_type` 2. The group information follows. For a feature
+that no group made, it is `e1`. For a copy, it is `e3` and the labelled fields
+`id`, `type` and `head_feat_id`. `head_feat_id` is the identifier of the group
+header. `id` is a compact integer or `f6`, and the other two fields are compact
+integers. The placement frame and the instruction rows of the feature follow.
+
+The record ends at the next feature record, at the next `feat_defs_<class>`
+label, at the next `feat_id` label, or at the end of the payload. The section of
+the copy comes after its record. The `feat_id` label of that section can name
+the source feature, because the section is a copy. Thus the record can be in
+the bytes between two section labels that name the source. The feature
+identifier of the record, and not the owner of the adjacent section, gives the
+owner of the rows.
+
+Two instruction rows of the record name the operands. A row has the form
+`e3 <type> 18 f6 f6 <operand> f6`: the offset is zero and the row has no
+dimension. In type `909` the operand is the source feature identifier. In type
+`98` the operand is the geometry identifier of the mirror plane. The decoder
+states the copy as a mirror of the source when all of these conditions are true:
 
 - a `mirrorgeom` group names the copy;
-- one definition that the copy owns names one source and one plane;
+- one record has the identifier of the copy, its `head_feat_id` is the header
+  of that group, and its rows name one source and one plane;
 - the plane identifier names one datum plane;
 - the source and the copy own only planar faces, and the reflection of each
   source face envelope equals exactly one copy face envelope.

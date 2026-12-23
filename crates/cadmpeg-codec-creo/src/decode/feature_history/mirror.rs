@@ -5,7 +5,7 @@ use super::super::uniqueness::exactly_one;
 use crate::container::ContainerScan;
 use crate::decode::build::ir_features::compose_feature_id;
 use crate::decode::operation::{Operation, PlaneFrame};
-use crate::feature::groups::CopyGroupKind;
+use crate::feature::groups::{CopyGroupKind, MirrorOperands};
 use crate::surface::{PlaneEnvelope, SurfaceKind, SurfaceRow};
 use cadmpeg_ir::math::{Point3, Vector3};
 
@@ -19,24 +19,27 @@ pub(in super::super) struct MirroredCopy {
     datum: crate::datum::DatumPlane,
 }
 
-/// The mirror that made `feature_id`: its group heads a mirror, its definition
-/// names one source and one datum plane, and the faces of the copy are the
-/// reflections of the faces of the source.
+/// The mirror that made `feature_id`: its group heads a mirror, its one record
+/// names that group, one source and one datum plane, and the faces of the copy
+/// are the reflections of the faces of the source.
 pub(in super::super) fn mirrored_copy(
     scan: &ContainerScan,
     feature_id: u32,
 ) -> Option<MirroredCopy> {
-    exactly_one(scan.features.copy_groups.iter().filter(|group| {
+    let group = exactly_one(scan.features.copy_groups.iter().filter(|group| {
         group.kind == CopyGroupKind::Mirror && group.copy_ids.contains(&feature_id)
     }))?;
-    let definition = exactly_one(
+    let copy = exactly_one(
         scan.features
-            .definitions
+            .copy_records
             .iter()
-            .filter(|definition| definition.identity.owner_feature_id() == Some(feature_id)),
+            .filter(|record| record.feature_id == feature_id),
     )?;
-    let (source_id, plane_id) = crate::feature::groups::mirror_operands(&definition.body)?;
-    (source_id != feature_id).then_some(())?;
+    let MirrorOperands {
+        source_id,
+        plane_id,
+    } = copy.mirror?;
+    (copy.header_id == group.header_id && source_id != feature_id).then_some(())?;
     let record = exactly_one(
         scan.planes
             .datums
@@ -150,7 +153,7 @@ mod tests {
     use super::{mirror_operation, mirrored_copy};
     use crate::container::ContainerScan;
     use crate::decode::operation::Operation;
-    use crate::feature::groups::{CopyGroup, CopyGroupKind};
+    use crate::feature::groups::{CopyGroup, CopyGroupKind, CopyRecord, MirrorOperands};
     use crate::surface::{
         BoundaryType, PlaneEnvelope, PlaneEnvelopeRecord, SurfaceKind, SurfaceRow,
     };
@@ -164,27 +167,14 @@ mod tests {
             kind: CopyGroupKind::Mirror,
             copy_ids: std::collections::BTreeSet::from([9]),
         });
-        scan.features
-            .definitions
-            .push(crate::feature::definitions::FeatureDefinition {
-                identity: crate::feature::definitions::DefinitionIdentity::Parsed {
-                    schema_id: None,
-                    owner_feature_id: Some(9),
-                },
-                body: b"\xe3\x62\x18\xf6\xf6\x06\xf6\xe3\x83\x8d\x18\xf6\xf6\x07\xf6".to_vec(),
-                parameter_frames: Vec::new(),
-                outlines: Vec::new(),
-                variables: None,
-                segments: None,
-                trim_entities: None,
-                trim_vertices: None,
-                order_table: None,
-                section_3d: None,
-                dimensions: None,
-                relations: None,
-                saved_section: None,
-                offset: 0,
-            });
+        scan.features.copy_records.push(CopyRecord {
+            feature_id: 9,
+            header_id: 8,
+            mirror: Some(MirrorOperands {
+                source_id: 7,
+                plane_id: 6,
+            }),
+        });
         scan.planes.datums.push(
             crate::datum::DatumPlaneRecord::new(
                 6,
@@ -245,9 +235,19 @@ mod tests {
         let mut unnamed_plane = scan(15.0);
         unnamed_plane.planes.datums.clear();
         assert!(mirrored_copy(&unnamed_plane, 9).is_none());
-        let mut no_definition = scan(15.0);
-        no_definition.features.definitions.clear();
-        assert!(mirrored_copy(&no_definition, 9).is_none());
+        let mut no_record = scan(15.0);
+        no_record.features.copy_records.clear();
+        assert!(mirrored_copy(&no_record, 9).is_none());
+        let mut two_records = scan(15.0);
+        let record = two_records.features.copy_records[0].clone();
+        two_records.features.copy_records.push(record);
+        assert!(mirrored_copy(&two_records, 9).is_none());
+        let mut other_group = scan(15.0);
+        other_group.features.copy_records[0].header_id = 10;
+        assert!(mirrored_copy(&other_group, 9).is_none());
+        let mut no_operands = scan(15.0);
+        no_operands.features.copy_records[0].mirror = None;
+        assert!(mirrored_copy(&no_operands, 9).is_none());
         let mut curved = scan(15.0);
         curved.surfaces.rows[1].kind = SurfaceKind::Cylinder;
         assert!(mirrored_copy(&curved, 9).is_none());
