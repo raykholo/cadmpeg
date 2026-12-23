@@ -4820,7 +4820,12 @@ An instantiated positional definition begins at
 names its owning modeling feature, except where the datum tables contradict it:
 the section's sketch plane is a datum only of other features, and a datum of the
 named feature is the sketch plane of another section. Such a record does not
-name the owner; the datum table that holds the sketch plane does. This boundary ends the preceding
+name the owner; the datum table that holds the sketch plane does. This is an
+inference, with the loss `feature.section-owner-inferred`. It is made only when
+each feature that holds the sketch plane as a datum has a generated-entity table
+with class-`200` source entries, so it has a section of its own, and the named
+feature is not a blend or a trajectory sweep, which have two sections. A section
+on the datum of a datum plane feature keeps the named owner. This boundary ends the preceding
 labelled template or positional instance.
 
 An unlabeled positional definition begins at `e3 S2D<digits> 00`. The next

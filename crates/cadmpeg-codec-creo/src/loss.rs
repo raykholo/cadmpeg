@@ -255,6 +255,8 @@ pub(crate) enum CreoLossCode {
     FeatureSweepPathInferred,
     /// A later blend section has the in-plane axes of the placed section.
     FeatureBlendSectionAxesInferred,
+    /// A section takes the owner of its sketch plane datum against its record.
+    FeatureSectionOwnerInferred,
     /// Shell wall direction follows linked planar surface offsets.
     FeatureShellDirectionInferred,
     /// A hole depth is measured on the hole geometry.
@@ -492,6 +494,7 @@ impl CreoLossCode {
             Self::FeatureRevolveSenseInferred => "feature.revolve-sense-inferred",
             Self::FeatureSweepPathInferred => "feature.sweep-path-inferred",
             Self::FeatureBlendSectionAxesInferred => "feature.blend-section-axes-inferred",
+            Self::FeatureSectionOwnerInferred => "feature.section-owner-inferred",
             Self::FeatureShellDirectionInferred => "feature.shell-direction-inferred",
             Self::FeatureHoleDepthComputed => "feature.hole-depth-computed",
             Self::FeatureSweepProfileInferred => "feature.sweep-profile-inferred",
@@ -660,6 +663,7 @@ impl CreoLossCode {
             | Self::FeatureRevolveSenseInferred
             | Self::FeatureSweepPathInferred
             | Self::FeatureBlendSectionAxesInferred
+            | Self::FeatureSectionOwnerInferred
             | Self::FeatureShellDirectionInferred
             | Self::FeatureHoleDepthComputed
             | Self::FeatureSweepProfileInferred
@@ -830,6 +834,7 @@ impl CreoLossCode {
             | Self::FeatureRevolveSenseInferred
             | Self::FeatureSweepPathInferred
             | Self::FeatureBlendSectionAxesInferred
+            | Self::FeatureSectionOwnerInferred
             | Self::FeatureShellDirectionInferred
             | Self::FeatureHoleDepthComputed
             | Self::FeatureSweepProfileInferred
@@ -1053,6 +1058,7 @@ mod tests {
                 "feature.revolve-sense-inferred",
                 "feature.sweep-path-inferred",
                 "feature.blend-section-axes-inferred",
+                "feature.section-owner-inferred",
                 "feature.shell-direction-inferred",
                 "feature.hole-depth-computed",
                 "feature.sweep-profile-inferred",

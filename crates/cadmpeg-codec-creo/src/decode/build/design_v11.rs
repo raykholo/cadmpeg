@@ -173,6 +173,13 @@ pub(super) fn project(
             record.id
         )));
     }
+    for stated in &scan.features.released_section_owners {
+        losses.push(
+            crate::loss::CreoLossCode::FeatureSectionOwnerInferred.note(format!(
+                "The datum tables contradict the owner that a section record states; the section has the owner of its sketch plane datum: stated feature {stated}"
+            )),
+        );
+    }
     for transform in scan
         .features
         .section_transforms
