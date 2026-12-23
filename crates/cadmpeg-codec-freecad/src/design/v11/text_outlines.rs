@@ -502,7 +502,7 @@ fn rings<'a>(
 ) -> Result<Vec<Ring>, Reason> {
     let surface = records.surfaces.get(&face.surface).ok_or(MISSING)?;
     let Some(SolvedSurfaceGeometry::Plane(plane)) = surface.geometry.solved() else {
-        return Err("a face of its stored shape is not flat");
+        panic!("DBG face {face:?} surface {surface:?}");
     };
     let boundary = face.loops.boundary().ok_or(MISSING)?;
     let mut rings = boundary
