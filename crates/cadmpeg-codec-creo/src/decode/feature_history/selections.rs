@@ -259,6 +259,19 @@ pub(in super::super) fn agreed_feature_geometry_ids<'a>(
     agreed_feature_replay_geometry_ids(replay_affected_ids, feature_id)
 }
 
+/// The edges a feature lists as affected, where its rows agree.
+pub(in super::super) fn agreed_feature_edge_ids<'a>(
+    affected_ids: &'a [crate::feature::rows::FeatureAffectedIds],
+    replay_affected_ids: &'a [crate::feature::rows::FeatureReplayAffectedIds],
+    feature_id: u32,
+) -> Option<&'a [u32]> {
+    let kind = crate::feature::rows::AffectedIdKind::Edges;
+    if has_feature_affected_ids(affected_ids, feature_id, kind) {
+        return agreed_feature_affected_ids(affected_ids, feature_id, kind);
+    }
+    agreed_feature_replay_edge_ids(replay_affected_ids, feature_id)
+}
+
 #[cfg(test)]
 mod tests {
     use super::feature_result_edge_ids_by_feature;

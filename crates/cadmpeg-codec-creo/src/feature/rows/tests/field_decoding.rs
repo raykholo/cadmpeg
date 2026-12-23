@@ -344,9 +344,7 @@ fn unanchored_replay_row_decodes_one_candidate() {
 fn replay_affected_ids_decode_one_record() {
     let row = super::replay_row(1, &[0xf8, 1, 10, 0xf8, 1, 20]);
     assert_eq!(
-        super::super::replay_affected_ids(std::slice::from_ref(&row))
-            .expect("one replay record decodes")
-            .len(),
+        super::replay_affected_ids(std::slice::from_ref(&row)).len(),
         1
     );
 }

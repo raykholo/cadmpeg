@@ -614,7 +614,9 @@ fn scan_decodes_allfeatur_affected_id_arrays() {
 fn scan_partitions_allfeatur_positional_round_operands() {
     let mut geometry = visibgeom_payload(1, 0);
     geometry.extend_from_slice(&[7, 0x22, 4, 0x01, 0, 0]);
-    let mut allfeatur = b"\x04\xeb\x04\xe3\xf6\x83\x91\xe1\xf1\xf7\x42\xd8\x80\x01\xe3\xf8\x02\x07\x80\x80\xf8\x01\x09".to_vec();
+    // The row of a cut names the class 66 of the affected record.
+    let mut allfeatur = b"\x03\xeb\x04\xe3\xf6\x83\x94\xe1\xf1\xf7\x42\xd8\x80\x01\xe3\xe0\x01sld_bodies_affected\0\xf8\x01\xf5\x96\x92\x00\xe3".to_vec();
+    allfeatur.extend_from_slice(b"\x04\xeb\x04\xe3\xf6\x83\x91\xe1\xf1\xf7\x42\xd8\x80\x01\xe3\xf8\x02\x07\x80\x80\xf8\x01\x09");
     allfeatur.extend_from_slice(&[0xf5, 0x96, 0x92]);
     let data = build_prt(
         "c",

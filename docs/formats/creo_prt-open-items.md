@@ -2320,6 +2320,14 @@ the assembly sections outside `NeuAsmSld.members`.
 
 **Need.** Save a cylinder boss on a block with its base edge rounded, and a block with one variable-radius edge. For each, replace the single pick with another edge of the same kind and save again, with all other settings fixed. Compare the taken edges with the picks. One part whose first feature with a `contours` array is a round tests the labelled row.
 
+### DE-61. Bit 6 of the feature-row attributes word
+
+**Question.** What does bit 6 of the `attributes` word before `objs_affected` state?
+
+**Known.** `creo_prt.md` §6 gives the word and the two lists after it. The lists have one form with the bit set (`c8 80 41`) and clear (`c8 80 01`), so the reading does not use it. Each row with a `SpecTopolRefs` record has the bit. The record of a round or chamfer holds an `edge_refs` array, whose edge identifiers are the taken edges of the `contours` array. Rows with the bit and a null `SpecTopolRefs` also occur.
+
+**Need.** One block with a round on a picked edge, and the same block with the round on an edge that an intent reference selects. Compare the word and the `SpecTopolRefs` field of the two rows.
+
 ### DE-55. Placement of a positional section without a section placement record
 
 **Question.** Which bytes place the section of a class-911 hole feature whose positional definition stores no section placement record, and which coordinate system its section-location frame belongs to?
