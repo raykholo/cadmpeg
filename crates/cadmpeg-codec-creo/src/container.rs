@@ -721,6 +721,8 @@ pub(crate) struct FeatureScan {
     pub(crate) operations: Vec<FeatureOperation>,
     /// Mirror and pattern groups of the `MdlStatus` creation events.
     pub(crate) copy_groups: Vec<feature::groups::CopyGroup>,
+    /// `FeatDefs` records of the features that a copy group made.
+    pub(crate) copy_records: Vec<feature::groups::CopyRecord>,
     /// Features with a stored operation that the audit trail deletes and no
     /// current-model record names. They have no entry in `operations`.
     pub(crate) deleted_feature_ids: Vec<u32>,
@@ -3581,6 +3583,11 @@ pub(crate) fn scan_bytes<'a>(
         .filter(|section| section.section.name() == "MdlStatus")
         .flat_map(|section| feature::groups::copy_groups(section.region))
         .collect();
+    let copy_records = sections
+        .iter()
+        .filter(|section| section.section.name() == "FeatDefs")
+        .flat_map(|section| feature::groups::copy_records(section.region))
+        .collect();
     let relations = model_relations(sections);
 
     // The `Cow` takes the bytes here, so the scan's borrowed regions end and
@@ -3703,6 +3710,7 @@ pub(crate) fn scan_bytes<'a>(
             revolution_extents: feature_revolution_extents,
             definitions: feature_definitions,
             copy_groups,
+            copy_records,
             released_section_owners,
             section_transforms: feature_section_transforms,
             operation_states: feature_operation_states,

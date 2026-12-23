@@ -89,7 +89,10 @@ fn coordinate(value: f64) -> Vec<u8> {
 /// A part whose feature 9 copies feature 7 about datum plane 4, the plane
 /// `y = 0`. The face of feature 7 lies at `y = 3` and that of feature 9 at
 /// `y = copy`.
-fn mirrored_part(icon: &[u8], copy: f64) -> Vec<u8> {
+///
+/// The record of feature 9 names the group with the header `group`. The section
+/// after it has a label that names feature 7.
+fn mirrored_part(icon: &[u8], copy: f64, group: u8) -> Vec<u8> {
     let face = |id: u8, feature: u8, y: f64| {
         let mut row = vec![id, 0x22, feature, 1, 0, 0, 0x18, 0xe4];
         row.extend(
@@ -121,9 +124,15 @@ fn mirrored_part(icon: &[u8], copy: f64) -> Vec<u8> {
     }
 
     // The operands of the copy: plane 4 (type 98) and feature 7 (type 909).
-    let definition = b"feat_defs_917\0template\0\
-        \xe0\x01feat_id\0\x09\xe0\x00ref_model_info\0\
-        \xe1\xe3\x62\x18\xf6\xf6\x04\xf6\xe3\x83\x8d\x18\xf6\xf6\x07\xf6";
+    let mut definition = b"feat_defs_917\0template\0\
+        \xe3\x09\xf6\x02\xe3\xe0\x01id\0\x00\xe0\x01type\0\x49\xe0\x01head_feat_id\0"
+        .to_vec();
+    definition.push(group);
+    definition.extend_from_slice(
+        b"\xe0\x00more_info\0\xe1\xf1\
+        \xe3\x62\x18\xf6\xf6\x04\xf6\xe3\x83\x8d\x18\xf6\xf6\x07\xf6\
+        \xe0\x01feat_id\0\x07\xe0\x00ref_model_info\0\xe1",
+    );
 
     let mut status = b"Datum Plane id 4\0Protrusion id 7\0\
         \xf7\x2d\x08\x84\x50\xf6\x07Mirror 1\0\xf6\x01"
@@ -138,7 +147,7 @@ fn mirrored_part(icon: &[u8], copy: f64) -> Vec<u8> {
             ("VisibGeom", visible),
             ("ActDatums", datum),
             ("AllFeatur", allfeatur_row(9, [0xeb, 0x04], 917, &[1])),
-            ("FeatDefs", definition.to_vec()),
+            ("FeatDefs", definition),
             ("MdlStatus", status),
         ],
     )
@@ -146,7 +155,7 @@ fn mirrored_part(icon: &[u8], copy: f64) -> Vec<u8> {
 
 #[test]
 fn a_mirrored_copy_states_its_source_and_its_plane() {
-    let result = decode(mirrored_part(b"mirrorgeom", -3.0));
+    let result = decode(mirrored_part(b"mirrorgeom", -3.0, 8));
     let ir = result.ir();
     let FeatureOperation::Pattern(pattern) = &design::feature(ir, 9).definition.operation else {
         panic!("a pattern: {:#?}", design::feature(ir, 9));
@@ -199,12 +208,14 @@ fn a_mirrored_copy_states_its_source_and_its_plane() {
 
 #[test]
 fn a_copy_of_a_pattern_or_beside_its_reflection_is_no_mirror() {
-    for (icon, copy) in [
-        (b"pattern".as_slice(), -3.0),
-        (b"mirrorgeom".as_slice(), 6.0),
-        (b"mirrorgeom".as_slice(), -4.0),
+    for (icon, copy, group) in [
+        (b"pattern".as_slice(), -3.0, 8),
+        (b"mirrorgeom".as_slice(), 6.0, 8),
+        (b"mirrorgeom".as_slice(), -4.0, 8),
+        // The record of the copy names another group.
+        (b"mirrorgeom".as_slice(), -3.0, 10),
     ] {
-        let result = decode(mirrored_part(icon, copy));
+        let result = decode(mirrored_part(icon, copy, group));
         let operation = &design::feature(result.ir(), 9).definition.operation;
         assert!(
             !matches!(operation, FeatureOperation::Pattern(_)),
