@@ -4705,6 +4705,12 @@ An owner that the record of the section already states is replaced only where
 it is an entry of the entity table of the sketch feature. A section that one
 chain gives to its sketch feature is not given to another.
 
+A class-949 row that a curve chain names is a sketch feature, and the section of
+the chain is its sketch. This holds where the feature has one row, its chains
+agree on the name and the curves, and one section definition that it owns has
+that name and those section entities, under an identifier that no other
+definition has. A class-949 row without this join states no operation.
+
 Multiple names for one feature define a
 display name only when their bytes agree.
 
@@ -7496,7 +7502,8 @@ A recipe states that a sweep adds or removes material. That an adding sweep
 starts a body or joins one follows from the features before it (§6), so the
 Boolean `NewBody` or `Join` of a sweep is inferred.
 
-A class-926 feature owns the section its row holds. A section no class-926 row
+A class-926 feature owns the section its row holds, and a class-949 sketch
+feature the section of its curve chain (§6). A section that no such feature
 holds belongs to the one feature whose operation names it as its profile. Else
 it belongs to the feature its definition record names, where no other
 definition names that feature and its operation names no section. A section
