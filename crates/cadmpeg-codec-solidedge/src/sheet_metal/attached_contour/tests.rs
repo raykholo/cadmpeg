@@ -177,7 +177,7 @@ fn an_attached_contour_flange_states_its_edges_thickness_bend_and_relief() {
     };
     assert!((relief_width.get() - 4.0).abs() <= EPS_VALUE);
     assert!((depth.get() - 5.0).abs() <= EPS_VALUE);
-    assert_eq!((count(&result, UNREAD), count(&result, ASSUMED)), (0, 3));
+    assert_eq!((count(&result, UNREAD), count(&result, ASSUMED)), (0, 4));
     assert_eq!(result.ir().design.features[0].unstated, None);
     let codes = &sheet(&result).native_options;
     for (name, expected) in [
@@ -196,6 +196,34 @@ fn an_attached_contour_flange_states_its_edges_thickness_bend_and_relief() {
     let mut ir = result.ir().clone();
     ir.source = None;
     assert!(cadmpeg_ir::validate::validate_neutral(&ir).unwrap().is_ok());
+}
+
+#[test]
+fn edges_with_a_common_end_charge_the_corner_treatment() {
+    let apart = EdgeSpec {
+        start: [0.04, 0.05, 0.0],
+        direction: [0.0, -1.0, 0.0],
+        length: 0.05,
+    };
+    for (more, assumed) in [
+        (vec![], 3),
+        (vec![apart], 3),
+        (vec![SECOND], 4),
+        (vec![THIRD], 4),
+        (vec![apart, SECOND], 4),
+    ] {
+        let result = decode(&AttachedContour {
+            frame: &XZ,
+            members: &upright(),
+            first: &[FIRST],
+            more: &more,
+            slots: &slots(),
+        });
+        assert_eq!(flange(&result).1, Some(&FlangeWidth::Full));
+        assert_eq!(count(&result, ASSUMED), assumed, "{}", more.len());
+        assert_eq!(count(&result, UNREAD), 0);
+        assert_eq!(result.ir().design.features[0].unstated, None);
+    }
 }
 
 #[test]

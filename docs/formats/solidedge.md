@@ -3336,9 +3336,15 @@ The profile starts at an end of the first edge, in a plane normal to that edge.
 The proxy at offset 740 holds one record for each further edge. The identifier
 is zero where the flange has one edge.
 
-The extent kind `14` runs the flange along the full length of each edge. The
-decoder states this width when the first edge is parallel to the profile normal
+The decoder reads the extent kind `14` as the full length of each edge. It
+states this width when the first edge is parallel to the profile normal
 and has an end on the profile plane. The codes after offset 404 are not read.
+
+Two edges of the flange can have an end in common. The two walls can then stop
+before that end, so that they do not meet, and the sheet can have no relief
+notch there although the slot at offset 348 states a relief type. The slots that
+control this corner are not known (DR-NEW-A). The decoder states the full length
+and the stored relief, and reports the corner treatment as not read.
 
 The side codes `3` at offset 124 and `2` at offset 208 put the sheet thickness
 to the right of the profile, seen against the profile normal and
@@ -3352,7 +3358,7 @@ ascend in this sequence, which is the sequence of the bend radius, the relief
 width, the relief length and the neutral factor in the variable table (§15.1).
 
 `sheet-metal.contour-flange-attachment-assumed` reports the assumed width, the
-assumed side and the assumed relief sequence. Other extent kinds and side codes leave the width or the side
+unread corner treatment, the assumed side and the assumed relief sequence. Other extent kinds and side codes leave the width or the side
 unstated. The codes stay native options. The neutral factor is also a native
 option. A field that does not read marks the feature incomplete and charges
 `sheet-metal.contour-flange-unread`. A profile or a first edge that does not

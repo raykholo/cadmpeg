@@ -19,7 +19,7 @@ use cadmpeg_ir::design::ops::sheet_metal::{
 };
 use cadmpeg_ir::design::ops::sketch::{EntityDefinition, PlanarCurve};
 use cadmpeg_ir::design::options::{NativeOption, NativeOptions, Thickness, WallSide};
-use cadmpeg_ir::design::selection::OrderedSelection;
+use cadmpeg_ir::design::selection::{OrderedSelection, Picks};
 use cadmpeg_ir::document::CadIr;
 use cadmpeg_ir::math::Vector3;
 use cadmpeg_ir::report::loss::LossNote;
@@ -189,6 +189,30 @@ fn attachment(frame: &FrameValue, edge: &EdgeLine) -> Option<Vector3> {
         .find(|end| (*end - origin).dot(normal).abs() <= EPS_ATTACHMENT)
 }
 
+/// Whether two of the straight edges of `edges` have an end in common.
+fn edges_meet(edges: &OrderedSelection) -> bool {
+    let Picks::Named(picks) = &edges.picks else {
+        return false;
+    };
+    let ends: Vec<[Vector3; 2]> = picks
+        .as_slice()
+        .iter()
+        .filter_map(|pick| pick.witness.as_ref()?.endpoints.as_ref())
+        .map(|ends| {
+            ends.each_ref().map(|end| {
+                let end = end.get();
+                Vector3::new(end.x, end.y, end.z)
+            })
+        })
+        .collect();
+    ends.iter().enumerate().any(|(index, edge)| {
+        ends[index + 1..].iter().any(|other| {
+            edge.iter()
+                .any(|a| other.iter().any(|b| (*a - *b).norm() <= EPS_ATTACHMENT))
+        })
+    })
+}
+
 fn flange(reader: &mut Reader<'_, '_>, ir: &CadIr) -> Result<(SheetMetal, Vec<LossNote>), String> {
     let entry = reader.entry;
     let profile = slot(reader.object, reader.end, slots::PROFILE)?;
@@ -218,6 +242,12 @@ fn flange(reader: &mut Reader<'_, '_>, ir: &CadIr) -> Result<(SheetMetal, Vec<Lo
             "the extent kind 14 is read as the full length of each edge; the codes after the \
              relief length are not read",
         );
+        if edges_meet(&edges) {
+            assume(
+                "two edges have an end in common; the walls are stated to that end, and the \
+                 corner treatment that can end them before it is not read",
+            );
+        }
         Some(FlangeWidth::Full)
     } else {
         if to_end {

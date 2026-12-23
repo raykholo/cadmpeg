@@ -461,6 +461,14 @@ fields. Use separate views with repeated geometry to compare ownership routes.
 
 **Need.** Save a baseline sheet-metal part with one base tab, flange, hem, contour flange, and corner treatment, then save one variant per changed rule or feature option (bend method, bend allowance/deduction, relief type, flange width/offset, hem style, corner break). For an attached contour flange, change the relief width and the relief length to different values, the material side, the extent and its direction, the miter and the corner relief, one per copy, and repeat with the profile drawn towards the edge. Compare the changed slots in the sheet-metal rule and function objects.
 
+### DR-NEW-A. Corner treatment of an attached contour flange
+
+**Question.** Which slots of §15.8 set the gap and the shape of the corner where two edges of an attached contour flange have an end in common? Which value gives the distance between the two walls?
+
+**Known.** The two walls can stop before the common end of their edges. The bend zones then end at a trimmed edge, and the base has no relief notch, although the relief type at offset 348 is `51` and the relief width and relief length are positive. The slots at offsets 432, 460, 488, 516, 544, 572, 600, 628 and 712 hold codes. The slots at offsets 656 and 684 can hold -pi / 4, which agrees with a miter angle at each end of the flange.
+
+**Need.** A base tab with an attached contour flange on two adjacent edges, and one copy per changed option: interior corners closed and not closed, each corner treatment, a changed gap, the start miter, the end miter and a changed miter angle. Compare the slots after offset 404 and the end faces of the two walls.
+
 ### DR-4065E. Unread secondary and tertiary unit settings
 
 **Question.** Where are `DefaultDistanceSecondary`, `DefaultDistanceTertiary`, `DefaultDistancePrecision`, `DefaultAngleSecondary`, `DefaultAngleTertiary`, and `DefaultAnglePrecision` projected, and which values encode each precision/unit selection?
