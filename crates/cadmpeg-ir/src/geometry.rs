@@ -982,7 +982,10 @@ pub struct ProceduralSurface {
     /// Four optional U/V parameter bounds following the record's subtype
     /// scope. For a procedural extrusion or revolution, the first pair is
     /// the neutral surface-carrier interval; its definition retains the
-    /// source directrix interval separately. `None` when the record stores no
+    /// source directrix interval separately. For an axis revolution, the
+    /// positions are `[angle_lower, profile_lower, angle_upper,
+    /// profile_upper]`, and a profile pair names the part of the directrix
+    /// that is revolved. `None` when the record stores no
     /// bound fields.
     #[serde(
         default,

@@ -501,6 +501,9 @@ impl<'a> Builder<'a> {
         for id in chunk.elliptical_cone_net_pcurves {
             self.elliptical_cone_net_pcurves.insert(id.to_owned());
         }
+        for id in chunk.placed_sphere_pcurves {
+            self.placed_sphere_pcurves.insert(id.to_owned());
+        }
         for id in chunk.unwritten_pcurve_carriers {
             self.unwritten_pcurve_carriers.insert(id.to_owned());
         }
@@ -1502,6 +1505,7 @@ struct RegionChunk<'a> {
     fitted_surface_pcurves: BTreeSet<&'a str>,
     elliptical_cone_net_surfaces: BTreeSet<&'a str>,
     elliptical_cone_net_pcurves: BTreeSet<&'a str>,
+    placed_sphere_pcurves: BTreeSet<&'a str>,
     unwritten_pcurve_carriers: BTreeSet<&'a str>,
     losses: Vec<ChunkLoss>,
     edge_split_error: Option<CodecError>,
@@ -1570,6 +1574,7 @@ impl<'t, 'a, 'c> RegionChunkRunner<'t, 'a, 'c> {
                 fitted_surface_pcurves: BTreeSet::new(),
                 elliptical_cone_net_surfaces: BTreeSet::new(),
                 elliptical_cone_net_pcurves: BTreeSet::new(),
+                placed_sphere_pcurves: BTreeSet::new(),
                 unwritten_pcurve_carriers: BTreeSet::new(),
                 losses: Vec::new(),
                 edge_split_error: None,
@@ -1972,6 +1977,10 @@ impl<'a> EmitStore<'a> for RegionChunkRunner<'_, 'a, '_> {
 
     fn record_elliptical_cone_net_pcurve(&mut self, id: &'a str) {
         self.chunk.elliptical_cone_net_pcurves.insert(id);
+    }
+
+    fn record_placed_sphere_pcurve(&mut self, id: &'a str) {
+        self.chunk.placed_sphere_pcurves.insert(id);
     }
 
     fn record_unwritten_pcurve_carrier(&mut self, id: &'a str) {

@@ -227,6 +227,12 @@ pub(crate) enum StepLossCode {
     AnalyticSurfaceNormalized,
     /// Elliptical cone surfaces were reduced to circular `CONICAL_SURFACE`.
     EllipticalConeReduced,
+    /// Surfaces of revolution are written about the whole closed profile
+    /// although the construction bounds the part that is revolved.
+    RevolutionProfileBoundsOmitted,
+    /// No opening of a bounded face states which side of a revolved circle's
+    /// sphere it covers.
+    RevolvedSphereSideUnstated,
     /// Edges have no typed 3D curve or carry an unsupported transform.
     CurvelessEdgeOmitted,
     /// Faces rest on an unknown or STEP-unsupported surface.
@@ -244,6 +250,9 @@ pub(crate) enum StepLossCode {
     /// Pcurves on elliptical cone surfaces written as rational nets, whose
     /// u parameter is not the stored section angle.
     PcurveOnEllipticalConeNet,
+    /// Pcurves on spheres written with their axis through an opening of the
+    /// face, whose parameters are not the stored ones.
+    PcurveOnPlacedSphere,
     /// Assembly occurrences were omitted because the parent has no local product.
     AssemblyOccurrenceOmittedNoParentProduct,
     /// Regions have no shell list and were not written.
@@ -619,6 +628,8 @@ impl StepLossCode {
             Self::TopologyUnreachableFromRegion => "topology.unreachable-from-region",
             Self::AnalyticSurfaceNormalized => "geometry.analytic-surface-normalized",
             Self::EllipticalConeReduced => "geometry.elliptical-cone-reduced",
+            Self::RevolutionProfileBoundsOmitted => "geometry.revolution-profile-bounds-omitted",
+            Self::RevolvedSphereSideUnstated => "geometry.revolved-sphere-side-unstated",
             Self::CurvelessEdgeOmitted => "geometry.curveless-edge-omitted",
             Self::UnknownSurfaceFaceOmitted => "geometry.unknown-surface-face-omitted",
             Self::GeometryCarrierNotWritten => "geometry.carrier-not-written",
@@ -628,6 +639,7 @@ impl StepLossCode {
             Self::PcurveCarrierUnwritable => "pcurve.carrier-unwritable",
             Self::PcurveOnFittedHelixSurface => "pcurve.on-fitted-helix-surface",
             Self::PcurveOnEllipticalConeNet => "pcurve.on-elliptical-cone-net",
+            Self::PcurveOnPlacedSphere => "pcurve.on-placed-sphere",
             Self::AssemblyOccurrenceOmittedNoParentProduct => {
                 "assembly.occurrence-omitted-no-parent-product"
             }
@@ -949,6 +961,7 @@ impl StepLossCode {
             | Self::PcurveCarrierUnwritable
             | Self::PcurveOnFittedHelixSurface
             | Self::PcurveOnEllipticalConeNet
+            | Self::PcurveOnPlacedSphere
             | Self::CoedgePcurveNoGeometry
             | Self::CoedgePcurveNativeMetadata
             | Self::PcurveUseNativeMetadata => LossTaxonomy::PcurveOmitted,
@@ -1035,7 +1048,9 @@ impl StepLossCode {
             }
             Self::ProceduralReducedToCarrier
             | Self::HelixFittedToBspline
-            | Self::ProceduralSampledToBspline => LossTaxonomy::ProceduralReduced,
+            | Self::ProceduralSampledToBspline
+            | Self::RevolutionProfileBoundsOmitted
+            | Self::RevolvedSphereSideUnstated => LossTaxonomy::ProceduralReduced,
         }
     }
 
@@ -1181,6 +1196,8 @@ mod tests {
                 "topology.unreachable-from-region",
                 "geometry.analytic-surface-normalized",
                 "geometry.elliptical-cone-reduced",
+                "geometry.revolution-profile-bounds-omitted",
+                "geometry.revolved-sphere-side-unstated",
                 "geometry.curveless-edge-omitted",
                 "geometry.unknown-surface-face-omitted",
                 "geometry.carrier-not-written",
@@ -1188,6 +1205,7 @@ mod tests {
                 "pcurve.carrier-unwritable",
                 "pcurve.on-fitted-helix-surface",
                 "pcurve.on-elliptical-cone-net",
+                "pcurve.on-placed-sphere",
                 "assembly.occurrence-omitted-no-parent-product",
                 "topology.region-no-shell-list",
                 "topology.wire-region-no-connected-edge-set",

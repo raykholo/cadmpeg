@@ -7,7 +7,6 @@
 use std::collections::{BTreeSet, HashSet};
 
 use cadmpeg_core::decode::{DecodeContext, ResourceLimit};
-use cadmpeg_ir::geometry::analytic::SphereSurface;
 use cadmpeg_ir::geometry::helix::{HelixCurveConstruction, HelixSurfaceConstruction};
 use cadmpeg_ir::geometry::nurbs::{NurbsCurve, NurbsSurface};
 use cadmpeg_ir::geometry::pcurve::{Pcurve, PcurveGeometry};
@@ -31,6 +30,7 @@ use super::closed_surfaces::spindle::Spindle;
 use super::edge_split;
 use super::implicit_outer::{self, OuterBound};
 use super::pcurves;
+use super::sphere_frame::PlacedSphere;
 use super::{
     single_vertex, will_emit_procedural_curve, will_emit_procedural_surface, FastMap, FastSet,
     PcurveEnds, PcurveUse, SeamRing, WrittenAnalyticSurface, WrittenSurface,
@@ -151,8 +151,8 @@ pub(crate) struct ModelTables<'a> {
     pub(super) pcurve_period_shifts: FastMap<&'a str, [f64; 2]>,
     pub(super) implicit_outer_bounds: FastMap<&'a str, OuterBound>,
     pub(super) seam_rings: FastMap<&'a str, SeamRing<'a>>,
-    /// The spheres written in the frame of the circle that bounds their face.
-    pub(super) turned_spheres: FastMap<&'a str, SphereSurface>,
+    /// The spheres written in a frame of their own, by surface.
+    pub(super) placed_spheres: FastMap<&'a str, PlacedSphere>,
     pub(super) collapsed_curveless_coedges: BTreeSet<&'a str>,
     pub(super) zero_area_faces: BTreeSet<&'a str>,
     pub(super) omitted_prototype_bodies: FastSet<BodyId>,
@@ -1194,6 +1194,7 @@ pub(super) trait EmitStore<'a> {
     fn record_fitted_surface_pcurve(&mut self, id: &'a str);
     fn record_elliptical_cone_net_surface(&mut self, id: &'a str);
     fn record_elliptical_cone_net_pcurve(&mut self, id: &'a str);
+    fn record_placed_sphere_pcurve(&mut self, id: &'a str);
     fn record_unwritten_pcurve_carrier(&mut self, id: &'a str);
     fn record_edge_split_error(&mut self, error: cadmpeg_core::CodecError);
     fn record_surface_error(&mut self, error: cadmpeg_core::CodecError);
@@ -1861,6 +1862,8 @@ fn emit_edge_curve_with<'a, S: EmitStore<'a>>(
             s.record_fitted_surface_pcurve(pcurve_id);
         } else if s.surface_is_elliptical_cone_net(surface_id) {
             s.record_elliptical_cone_net_pcurve(pcurve_id);
+        } else if s.tables().placed_spheres.contains_key(surface_id) {
+            s.record_placed_sphere_pcurve(pcurve_id);
         } else if s.surface_chart(surface_id).is_some() {
             s.loss(
                 StepLossCode::PcurveCarrierUnwritable,
@@ -1958,6 +1961,11 @@ fn emit_pcurve_with<'a, S: EmitStore<'a>>(
     // The net that writes an elliptical cone exactly states its own u
     // parameter, not the stored section angle, so its pcurves are left out.
     if s.surface_is_elliptical_cone_net(surface_id) {
+        return None;
+    }
+    // A sphere written in a frame of its own has other parameters than the
+    // stored surface.
+    if s.tables().placed_spheres.contains_key(surface_id) {
         return None;
     }
     let range = if let Some(&precomputed) = s
@@ -2092,6 +2100,18 @@ pub(super) fn emit_surface_with<'a, S: EmitStore<'a>>(
             .copied()
             .map(|procedural| (procedural.id.as_str(), procedural.definition()));
         let solved = surf.geometry.solved();
+        if let Some(placed) = s.tables().placed_spheres.get(surface_id).copied() {
+            let sphere = SolvedSurfaceGeometry::Sphere(placed.sphere);
+            let reference = geometry::surface(s.emitter(), &sphere)?;
+            if let Some((id, _)) = procedural {
+                s.record_written_procedural_surface(id);
+            } else if let Some(solved) = solved {
+                s.push_analytic_surface(WrittenAnalyticSurface::Carrier(geometry::emitted_basis(
+                    solved,
+                )));
+            }
+            return Some((reference, None, placed.reversed_normal));
+        }
         let emitted = procedural.and_then(|(id, definition)| {
             let mark = s.emitter().non_finite_mark();
             let reference = emit_procedural_surface_with(s, solved, definition);
@@ -2172,12 +2192,7 @@ pub(super) fn emit_surface_with<'a, S: EmitStore<'a>>(
                 s.record_elliptical_cone_net_surface(surface_id);
                 (reference, None, net.normal_reversed())
             } else {
-                let turned = s
-                    .tables()
-                    .turned_spheres
-                    .get(surface_id)
-                    .map(|sphere| SolvedSurfaceGeometry::Sphere(*sphere));
-                let reference = geometry::surface(s.emitter(), turned.as_ref().unwrap_or(solved))?;
+                let reference = geometry::surface(s.emitter(), solved)?;
                 s.push_analytic_surface(WrittenAnalyticSurface::Carrier(basis));
                 let chart = geometry::WrittenChart::of(basis);
                 let reversed_normal = chart.is_some_and(geometry::WrittenChart::reverses_normal)

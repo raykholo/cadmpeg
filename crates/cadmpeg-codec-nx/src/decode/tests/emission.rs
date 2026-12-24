@@ -1714,6 +1714,18 @@ fn graph_reads_a_bounded_revolution_spun_surface() {
     let spun = graph.spun_surfaces();
     assert_eq!(spun.len(), 1);
     assert!(!spun[0].full_revolution);
+    assert_eq!(spun[0].profile_limits, None);
+
+    put_f64(&mut stream, 117, 0.0);
+    put_f64(&mut stream, 125, std::f64::consts::PI);
+    let graph = cadmpeg_parasolid::xt::topology::Graph::parse(
+        &stream,
+        &cadmpeg_parasolid::xt::layout_profile::ParasolidFixedLayout,
+    );
+    assert_eq!(
+        graph.spun_surfaces()[0].profile_limits,
+        Some([0.0, std::f64::consts::PI])
+    );
 }
 
 #[test]

@@ -620,6 +620,8 @@ pub(crate) struct Builder<'a> {
     elliptical_cone_net_surfaces: BTreeSet<String>,
     /// Pcurves omitted because their surface is an elliptical cone net.
     elliptical_cone_net_pcurves: BTreeSet<String>,
+    /// Pcurves omitted because their sphere is written in a frame of its own.
+    placed_sphere_pcurves: BTreeSet<String>,
     /// Procedural surface constructions written as sampled B-spline
     /// carriers.
     sampled_surfaces: BTreeSet<String>,
@@ -1328,7 +1330,7 @@ impl<'a> Builder<'a> {
             pcurve_period_shifts: FastMap::default(),
             implicit_outer_bounds: FastMap::default(),
             seam_rings: FastMap::default(),
-            turned_spheres: FastMap::default(),
+            placed_spheres: FastMap::default(),
             collapsed_curveless_coedges: BTreeSet::new(),
             zero_area_faces: BTreeSet::new(),
             omitted_prototype_bodies: FastSet::default(),
@@ -1380,6 +1382,7 @@ impl<'a> Builder<'a> {
             fitted_surface_pcurves: BTreeSet::new(),
             elliptical_cone_net_surfaces: BTreeSet::new(),
             elliptical_cone_net_pcurves: BTreeSet::new(),
+            placed_sphere_pcurves: BTreeSet::new(),
             sampled_surfaces: BTreeSet::new(),
             sampled_curves: BTreeSet::new(),
             written_analytic_surfaces: Vec::new(),
@@ -1482,7 +1485,7 @@ impl<'a> Builder<'a> {
             .tables
             .collapsed_curveless_coedges_parallel(self.context, workers, &support_feet)?;
         self.tables.zero_area_faces = self.tables.find_zero_area_faces();
-        self.tables.turned_spheres = sphere_frame::turned_spheres(&self.tables);
+        self.tables.placed_spheres = sphere_frame::placed_spheres(&self.tables);
         Ok(())
     }
 
@@ -5165,6 +5168,10 @@ impl<'a> face_emit::EmitStore<'a> for Builder<'a> {
         self.elliptical_cone_net_pcurves.insert(id.to_owned());
     }
 
+    fn record_placed_sphere_pcurve(&mut self, id: &'a str) {
+        self.placed_sphere_pcurves.insert(id.to_owned());
+    }
+
     fn record_unwritten_pcurve_carrier(&mut self, id: &'a str) {
         self.unwritten_pcurve_carriers.insert(id.to_owned());
     }
@@ -5377,6 +5384,38 @@ impl Builder<'_> {
             self.loss(
                 StepLossCode::TopologyUnreachableFromRegion,
                 format!("topology not reachable from any emitted region shape item: {details}"),
+            );
+        }
+        let (mut whole_profiles, mut unstated_sides) = (0_usize, 0_usize);
+        for (surface, procedural) in &self.tables.procedural_surfaces {
+            if !self
+                .written_procedural_surfaces
+                .contains(procedural.id.as_str())
+            {
+                continue;
+            }
+            if let Some(placed) = self.tables.placed_spheres.get(surface) {
+                unstated_sides += usize::from(!placed.states_side);
+            } else if sphere_frame::bounds_closed_profile(&self.tables, procedural) {
+                whole_profiles += 1;
+            }
+        }
+        if whole_profiles > 0 {
+            self.loss(
+                StepLossCode::RevolutionProfileBoundsOmitted,
+                format!(
+                    "{whole_profiles} surface(s) of revolution bound a part of their closed \
+                     profile and were written about the whole profile"
+                ),
+            );
+        }
+        if unstated_sides > 0 {
+            self.loss(
+                StepLossCode::RevolvedSphereSideUnstated,
+                format!(
+                    "{unstated_sides} sphere(s) of a revolved circle were written with no loop \
+                     round their axis, so the side their faces cover may be read wrong"
+                ),
             );
         }
         let nonstandard_analytic_surfaces = self
@@ -6307,6 +6346,15 @@ impl Builder<'_> {
                 format!(
                     "{} pcurve(s) on elliptical cone surfaces written as rational nets were not written; the net parameter is not the stored section angle",
                     self.elliptical_cone_net_pcurves.len()
+                ),
+            );
+        }
+        if !self.placed_sphere_pcurves.is_empty() {
+            self.loss(
+                StepLossCode::PcurveOnPlacedSphere,
+                format!(
+                    "{} pcurve(s) on spheres written with their axis through an opening of the face were not written; the written parameters are not the stored ones",
+                    self.placed_sphere_pcurves.len()
                 ),
             );
         }
