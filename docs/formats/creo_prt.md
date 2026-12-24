@@ -351,6 +351,7 @@ banner and is not a current product-release discriminator.
 | `NovisGeom`                      | Invisible and construction PSB geometry.                                                                             |
 | `AllFeatur`                      | Feature rows, generated-entity tables, affected-geometry identifiers, feature references, and DEPDB section recipes. |
 | `FeatDefs`                       | Feature definitions, section recipes, placement records, outlines, dimensions, and saved section entities.           |
+| `BasicText`                      | Mass, material, and unit records of a binary part (§8.13).                                                           |
 | `ActEntity`                      | Datum points, coordinate systems, and composite datum curves.                                                        |
 | `Geomlists`                      | Body-count and quilt-discriminator fields.                                                                           |
 | Legacy ASCII `Sld_GeomDepend`    | The `first_quilt_ptr` quilt-discriminator field in the persistence object tree.                                      |
@@ -8411,6 +8412,135 @@ where its rows select `FROM_NONE | TO_ANGLE`. The value and the parameter must
 agree. No other feature value binds a parameter (DE-60). No stored field names
 the value of a dimension, so each binding is an assumption, reported with
 `creo/feature.dimension-binding-inferred`.
+
+### 8.13 Mass and unit records
+
+The `BasicText` section of a binary part can hold the mass record
+`gen_mass_prop_data` and the unit record `unit_arr`. The evidence for this
+section is `corpus/nist-pmi/creo/nist_ctc_01_asme1_rd_cr10030.prt.5`. Its mass
+record is at file offsets 35417 to 35928, and its unit record is at 36116 to
+36221.
+
+Each field is a named header `e0 <type> <name>\0` and a value. One framing token
+can precede the value: `f1`, `f2`, `f3`, or `f4 <count>`. The type byte is `00` for an object or an array,
+`01` for a compact integer, `02` for a scalar, `05` for a flag, and `0a` for a
+NUL-terminated string. A scalar uses the attribute real lane (§8.9). The integer
+`f6` is no value, and the object `e1` is null.
+
+**Mass record.** `gen_mass_prop_data` opens with `e3` and holds these fields in
+this order:
+
+| Field | Value in the part |
+|---|---|
+| `attr` | `0` |
+| `p_mp_report_data`, `p_calc_mp`, `p_assign_mp` | Null objects. |
+| `p_calc_obj_mp` | The calculation object. |
+| `p_leg_dens_data` | The density object. |
+| `material_arr` | The array of materials. |
+
+A null `gen_mass_prop_data` states no mass record. A record in which one of the
+three null objects is present does not read.
+
+The calculation object `p_calc_obj_mp` opens with `e3`:
+
+| Field | Value in the part |
+|---|---|
+| `revnum` | `f6` |
+| `attr` | `0` |
+| `eps_data` | `e2`, `eps_type` `1`, and `eps` `0` |
+| `inertia_origin` | `0` |
+| `p_csys_data` | `e3`, `attr` `0`, `csys_id` `f6`, and `transf_to_local` |
+| `mass` | `e2`, the labelled `attr` `0`, and the labelled `value` `0` |
+| `volume` | `e2 f7 <class> 01 18` |
+| `aver_density` | `e2 f7 <class> 00 18` |
+| `surfarea` | `e2 f7 <class> 01 18` |
+| `cg` | `e2` and the array `vector`, `f8 03 f7 <class> fb`, of three measures |
+| `inertia` | `e2` and the array `matrix`, `f9 09 03 f7 <class> fb`, of nine measures |
+
+`transf_to_local` is `f9 04 03` and 12 scalars: three rows of axes and a row for
+the origin. `e4` repeats the preceding scalar once and `e5` repeats it twice.
+The stored bytes `0f 18 e5 0f 18 e5 0f 18 e5` are the identity and a zero
+origin. A measure after the labelled one is `e2 [f7 <class>] <attr> <value>`. The
+meaning of a measure's `attr` is not known.
+
+Each calculated value of the part is zero. The volume that the STEP file of the
+same test case states is not zero. A null `revnum` with zero values is thus a
+part without a calculation, and not a part without mass.
+
+The density object `p_leg_dens_data` opens with `e3`:
+
+| Field | Value in the part |
+|---|---|
+| `density` | `0` |
+| `init_dens` | `0` |
+| `rel_density` | `0` |
+| `init_rel_dens` | `0` |
+| `mat_name_ptr` | `PTC_SYSTEM_MTRL_PROPS` |
+
+`init_dens` `0` with `density` `0` is an unset density. `material_arr` holds one
+entry, which has the name `PTC_SYSTEM_MTRL_PROPS`, the `id` `1`, and the `type`
+`0`. Its two properties are `INITIAL_BEND_Y_FACTOR` and `BEND_TABLE`. The entry
+holds sheet-metal properties of the system and is not a material.
+
+The relation symbols agree with the record. `LargeText` stores `MP_DENSITY` and
+`PRO_MP_DENSITY` with the value type `3a`, which is no value. The first such
+symbol has the label `value(NO_val)`. `PTC_MATERIAL_DESCRIPTION` is an empty
+string. The decoder does not read a density from these symbols.
+
+**Unit record.** `unit_arr` is `f8 03 f7 <class> fb` and three rows. The first row
+labels its fields, and `f1 f7 <class>` ends it:
+
+```text
+e2 e0 01 type\0 <type> e0 02 factor\0 <factor> e0 0a name\0 <name>\0 e0 01 unit_type\0 <kind>
+```
+
+A later row is `e2 <type> <factor> <name>\0 <kind>`. The field `p_unit_info`
+follows the last row.
+
+| `type` | `factor` | `name` | `unit_type` |
+|---|---|---|---|
+| `0b` | 0.0393700787... | `MM` | `0`, length |
+| `0c` | 2.2046341409... | `KILOGRAM` | `1`, mass |
+| `0d` | 1/3600 | `SECS` | `2`, time |
+
+A `factor` is the size of the unit in inches, pounds, or hours. The factor of the
+kilogram is `1 / 0.45359`, so the pound of the factor has five digits. The
+decoder multiplies a mass factor by 0.45359 kg. The product must equal the
+kilogram, the gram, the tonne, or the pound of 0.45359237 kg within a relative
+difference of 2e-5, and the decoder uses the exact unit. The length unit of the
+record must equal the length unit of `_principal_sys_units_id` (§1.3).
+
+**Neutral model.** The decoder states the record as follows:
+
+- `mat_name_ptr` is the name of a physical material, unless it is empty or
+  `PTC_SYSTEM_MTRL_PROPS`.
+- A set density is the density of that material. Without a material it is the
+  density of the part's mass properties. A density in model units is a mass per
+  cubed length in the units of the unit record.
+- The mass properties have the part's definition as their target, and only where
+  `n_bodies` is `1`. No field that the decoder reads assigns a material to a
+  body (TP-12).
+- Where `revnum` has a value, `volume`, `surfarea`, and `cg` are declared measures
+  with the basis `cache`. `cg` is stated only where `csys_id` is null and
+  `transf_to_local` is the identity. `mass`, `aver_density`, and `inertia` are not
+  stated.
+- The mass and time units of the unit record are units of the definition.
+- The source attributes `mass_record.density`, `mass_record.calculation`, and
+  `mass_record.material_name` hold what the record stores, also where it is
+  unset.
+
+The part stores neither a set density nor a calculation, so two readings are
+assumptions. `product.mass-density-flag-assumed` reports a density that is read
+as set because `init_dens` is `1`. `product.mass-calculation-assumed` reports
+calculated quantities that are read because `revnum` has a value. No known field
+shows that a calculation is current.
+
+`product.mass-record-unresolved` reports each part of the record that is not
+stated: a record that does not read or that occurs more than once, a density that
+its flag contradicts, a set relative density, a value whose units do not read,
+calculated values without a revision, a volume or an area that is not positive,
+a centroid in other axes, and a material or density of a part that does not
+declare one body.
 
 ## 9. Assembly component table
 

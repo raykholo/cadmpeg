@@ -1261,6 +1261,18 @@ not transfer. Synthetic checks cover each frame-slot form, repeat runs, row
 order, offsets, declared-count and row-grammar stops, unframed, repeated and
 duplicated tables, rigid-placement refusal, and the external prototypes and placements of a decoded assembly.
 
+## Mass, material, and units
+
+The `BasicText` mass record and unit record of a binary part transfer as
+[creo_prt.md](creo_prt.md) §8.13 states. The committed part stores an unset
+density, no calculation, and the system entry in place of a material. It
+transfers its mass and time units and the source attributes of the record, and
+no physical material, mass properties, or declared measure. Synthetic tests
+cover a material with a density, a material without one, a density without a
+material, a calculation with a revision, an unset record, an absent record,
+contradicted flags, unknown and conflicting units, two bodies, and cut-off
+records. No committed part covers a set value.
+
 ## Native edge interval orientation
 
 A native conic edge interval starts at the edge's start vertex. When the arc

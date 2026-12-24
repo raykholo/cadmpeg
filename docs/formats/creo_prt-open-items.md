@@ -2485,3 +2485,22 @@ a radial envelope and a referenced planar envelope, a half-round boss pointing a
 **Known.** `creo_prt.md` states the frame of a `07 NONAME 00` placement that four `e1` close, one for each null field. The five such records of `corpus/nist-pmi/creo/nist_ctc_01_asme1_rd_cr10030.prt.5` have all four fields null. A record with any other byte at one of these positions states no frame.
 
 **Need.** One extrusion with an internal sketch, saved, and saved again after one draft setup is defined in the sketch and nothing else changes. Compare the bytes after the section-location frame.
+
+### PP-4065D. Set values of the mass record
+
+**Question.** Which bytes does `gen_mass_prop_data` store for a set density, an
+assigned material, a current calculation, and assigned mass properties?
+
+**Known.** `creo_prt.md` §8.13 describes the record of
+`corpus/nist-pmi/creo/nist_ctc_01_asme1_rd_cr10030.prt.5`, in which `density`,
+`init_dens`, and each calculated value are zero, `revnum` is null, and
+`p_calc_mp`, `p_assign_mp`, and `p_mp_report_data` are null objects. The decoder
+reads `init_dens` `1` as a set density and a `revnum` value as a calculation, and
+reports both readings as assumptions.
+
+**Need.** Save one part without a material, with a material that has a density,
+with a density only, after a mass calculation, after an edit that follows a mass
+calculation, and with assigned mass properties. Compare `init_dens`, `revnum`
+with `_revnum`, the `attr` of each measure, and the property names of
+`material_arr`. Save one part with two bodies of different materials to find the
+fields that assign a material to a body (TP-12).
