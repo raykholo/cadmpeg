@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 //! The parameters a user gives a part, a feature or a material, as source
 //! attributes of their owner
-//! ([spec §8.12](https://github.com/cadmpeg/cadmpeg/blob/main/docs/formats/creo_prt.md)).
+//! ([spec §8.13](https://github.com/cadmpeg/cadmpeg/blob/main/docs/formats/creo_prt.md)).
 //!
 //! `LargeText` stores the parameters of each owner as a symbol set. A model
 //! whose symbol sets are not read has the parameters of the `NeuPrtSld`
@@ -87,6 +87,7 @@ struct Parameter<'a> {
     name: &'a [u8],
     value: Stored<'a>,
     unit: StoredUnit<'a>,
+    described: bool,
     offset: usize,
 }
 
@@ -112,6 +113,7 @@ struct Drops {
     owner: Named,
     name: Named,
     value: Named,
+    description: Named,
     unit: Named,
 }
 
@@ -148,6 +150,11 @@ impl Drops {
                 self.value,
                 CreoLossCode::ProductParameterUnresolved,
                 "Parameters are stated without a value, because the stored value is not read",
+            ),
+            (
+                self.description,
+                CreoLossCode::ProductParameterUnresolved,
+                "The descriptions of these parameters are not stated",
             ),
             (
                 self.unit,
@@ -231,6 +238,7 @@ fn from_sets<'a>(sets: &[SymbolSet<'a>]) -> Vec<Parameter<'a>> {
                 unit: symbol
                     .unit
                     .map_or(StoredUnit::Unstated, StoredUnit::Identifier),
+                described: symbol.described,
                 offset: symbol.offset,
             });
         }
@@ -266,6 +274,7 @@ fn from_neutral<'a>(rows: &[Option<Attribute<'a>>]) -> Vec<Parameter<'a>> {
                 } else {
                     StoredUnit::Name(attribute.unit)
                 },
+                described: false,
                 offset: attribute.offset,
             })
         })
@@ -367,6 +376,9 @@ fn state(
                 value
             }
         };
+        if parameter.described {
+            drops.description.0.push(name.clone());
+        }
         let (owner, row) = parameter.key;
         let id = compose_checked::<AttributeId>(
             &MODEL_USER_PARAMETER,

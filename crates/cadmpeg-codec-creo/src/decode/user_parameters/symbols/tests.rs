@@ -19,6 +19,7 @@ pub(in crate::decode::user_parameters) struct Row<'a> {
     kind: u8,
     value: &'a [u8],
     unit: Option<u8>,
+    description: &'a [u8],
 }
 
 pub(in crate::decode::user_parameters) const fn row<'a>(
@@ -31,12 +32,22 @@ pub(in crate::decode::user_parameters) const fn row<'a>(
         kind,
         value,
         unit: None,
+        description: UNNAMED,
     }
 }
 
-impl Row<'_> {
+impl<'a> Row<'a> {
     pub(in crate::decode::user_parameters) const fn unit(mut self, unit: u8) -> Self {
         self.unit = Some(unit);
+        self
+    }
+
+    /// The row with the stored `description`.
+    pub(in crate::decode::user_parameters) const fn described(
+        mut self,
+        description: &'a [u8],
+    ) -> Self {
+        self.description = description;
         self
     }
 }
@@ -118,6 +129,7 @@ impl Section {
         self.field("row.bak_val", 0x00, b"\xe3");
         self.field("row.type", 0x01, b"\x33");
         self.field("row.value(s_val)", 0x0a, b"BACKUP\0");
+        self.field("row.description", 0x0a, row.description);
         match row.unit {
             Some(unit) => {
                 self.field("row.sym_rstr", 0x00, b"\xe3");

@@ -361,6 +361,20 @@ fn an_escape_byte_before_a_text_is_removed() {
     assert_eq!(super::text(b"\xe8\xff", 16), None);
 }
 
+#[test]
+fn a_description_is_reported() {
+    let (ir, losses) = from_part(&[
+        row(b"REVISION", 0x33, b"D\0").described(b"the drawing revision\0"),
+        row(b"VENDOR", 0x33, b"none\0").described(b"\0"),
+    ]);
+    assert_eq!(ir.model.attributes.len(), 2);
+    let [note] = notes(&losses, CreoLossCode::ProductParameterUnresolved)[..] else {
+        panic!("one note: {losses:?}");
+    };
+    assert!(note.contains("descriptions"), "{note}");
+    assert!(note.ends_with(": REVISION"), "{note}");
+}
+
 /// The document has no slot for the unit of an attribute.
 #[test]
 fn a_number_with_a_unit_keeps_the_stored_number_and_reports_the_unit() {

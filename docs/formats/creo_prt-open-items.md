@@ -2276,6 +2276,38 @@ own parameter.
 
 **Need.** One rectangle extrude, blind to a depth of 10, with a relation that drives the depth. Save it, change the option to two-sided with depths 10 and 20 and drive both, and save it again. Then one straight hole of diameter 6 and blind depth 10, with a relation on each. Compare each feature's `dim_array` elements (`dim_type` and `attr_arr`) and rows.
 
+### DE-70. Units of model parameters
+
+**Question.** Which record defines the unit that the `unit_id` of a parameter row names?
+
+**Known.** `creo_prt.md` §8.13 "or an object whose `unit_id`" gives the `unit_id` of a row. The `unit_arr` array of the basic data defines `11` as millimetre, `12` as kilogram, and `13` as second. The rows of the mass-property parameters have `unit_id` `70` for density, `12` for mass, `64` for volume, `59` for area, `8` for a centre of gravity, and `77` for an inertia. A temperature row has `33`. No record that the decoder reads defines these other identifiers. The `unit` of a `NeuPrtSld` row is a name.
+
+**Need.** Save one part in a millimetre system with five real parameters of the value 1 in mm, inch, degree, kg, and degree Celsius. Save it again after a change to an inch system. Compare `unit_id`, the `unit_arr` rows, and the `unit` names.
+
+### DE-71. Flags and unnamed rows of the parameter table
+
+**Question.** Which fields of a parameter row state that a parameter is locked, has limited access, or is designated, and what is a row with an empty name?
+
+**Known.** `creo_prt.md` §8.13 "**Symbol rows.** A row starts with" lists the row. A named row has `sym_attr` `0x820`, and a row with an empty name has `0x800`. A row with an empty name can have a text value, and the `NeuPrtSld` list omits it. The `dsgnate_data` object of `LargeText` lists the names of the designated parameters, which are those with `designated` `1` in `NeuPrtSld`. The fields `attr`, `access_fn_idx`, `appl_int`, `sym_role`, and `sym_rstr.attr` are not read.
+
+**Need.** Save one part with four text parameters: one with full access, one with limited access, one that is locked, and one that is designated and has a description. Save it again after the first parameter is deleted. Compare `attr`, `sym_attr`, `sym_rstr`, and the names of the rows.
+
+### DE-72. Other owners and value types of parameters
+
+**Question.** Which object owns a set of `type` `98`, which owner types and value types occur for parameters of edges, surfaces, curves, quilts, bodies, and components, and how is a note parameter stored?
+
+**Known.** `creo_prt.md` §8.13 "**Symbol sets.** `id_sort` is a tree" lists the owner types that are read. A set of `type` `98` with a negative `id` has the parameters `PTC_ASSIGNED_MATERIAL` and `PTC_REPORTED_MATERIAL` in its `alt_symtbl`, and no rows in `symtbl`. Creo has a note type for parameters, whose `type` value is not known. A user parameter of a feature is expected in the `symtbl` of the set of the feature; the known feature sets have rows only in `alt_symtbl`.
+
+**Need.** Save one part with a text parameter on the part, on an extrude, on one edge, on one surface, and on one body, and a note parameter on the part. Compare `type`, `id`, and the value `type` of each row.
+
+### DE-73. Parameters of the `relsym_set_arr` layout
+
+**Question.** Do the rows of `relsym_set_arr` have the owner types, value types, and row fields of `rsd_main_tbl`?
+
+**Known.** `creo_prt.md` §8.12 "**Symbol sets.** `relsym_set_arr` is an" gives the sets and the real values that relations read. The decoder takes the text, integer, and logical parameters of such a model from the `NeuPrtSld` list.
+
+**Need.** Save one part in a release that writes `relsym_set_arr`, with one parameter of each value type, one parameter with a unit, and one parameter on a feature. Compare the rows with the `NeuPrtSld` list.
+
 ## 6. Assembly component table
 
 ### AS-01. Other `ee` frame-slot fills

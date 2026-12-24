@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 //! The symbol sets of `LargeText` `relsymdata.rsd_main_tbl`
-//! ([spec §8.12](https://github.com/cadmpeg/cadmpeg/blob/main/docs/formats/creo_prt.md)).
+//! ([spec §8.13](https://github.com/cadmpeg/cadmpeg/blob/main/docs/formats/creo_prt.md)).
 //!
 //! The section numbers its field labels from one, in stored order. A value is
 //! that of the field a label or an `f7 <number>` names, and else of the field
@@ -54,6 +54,8 @@ pub(super) struct Symbol<'a> {
     pub(super) value: Stored<'a>,
     /// The stored unit identifier.
     pub(super) unit: Option<i64>,
+    /// Whether the row has a description that is not empty.
+    pub(super) described: bool,
     /// Whether `alt_symtbl` holds the symbol, and not `symtbl`.
     pub(super) alternate: bool,
     pub(super) offset: usize,
@@ -381,6 +383,7 @@ struct Sets<'a> {
     /// it.
     first: Option<usize>,
     backup: Option<usize>,
+    description: Option<usize>,
     restriction: Option<usize>,
     unit: Option<usize>,
     count: Option<i64>,
@@ -423,6 +426,9 @@ impl<'a> Sets<'a> {
                     && walker.follow(first, &[b"name", b"sym_class", b"attr", b"value", b"type"]))
                 .then_some(())?;
                 self.backup = Some(field);
+            }
+            b"description" if self.backup.is_some() => {
+                self.description.get_or_insert(field);
             }
             b"sym_rstr" => {
                 self.restriction.get_or_insert(field);
@@ -478,6 +484,7 @@ impl<'a> Sets<'a> {
                         name: &[],
                         value: Stored::Unread,
                         unit: None,
+                        described: false,
                         alternate: field == self.alternate,
                         offset: event.offset,
                     });
@@ -496,7 +503,9 @@ impl<'a> Sets<'a> {
         let Some(symbol) = set.symbols.last_mut() else {
             return Some(());
         };
-        if field == self.restriction {
+        if field == self.description {
+            symbol.described = matches!(event.token, Token::Text(Some(text)) if !text.is_empty());
+        } else if field == self.restriction {
             self.restricted = event.token == Token::Open;
         } else if name == b"sym_bak_rstr" {
             self.restricted = false;

@@ -8412,6 +8412,88 @@ agree. No other feature value binds a parameter (DE-60). No stored field names
 the value of a dimension, so each binding is an assumption, reported with
 `creo/feature.dimension-binding-inferred`.
 
+### 8.13 Model parameters
+
+The `LargeText` object `relsymdata.rsd_main_tbl` stores the parameters of the
+model as symbol sets, one set for each owner.
+
+**Field grammar.** Each label `e0 <type> <name> 00` of the section defines a
+field, and the fields have the numbers 1, 2, 3 in stored order. The number of a
+field is the class of its `f7 <class>` references. A value is the value of the
+field that a label or an `f7` reference before it names. A value with neither is
+the value of the field that followed the field of the preceding value the last
+time. The markers `f0`, `f1`, `f2`, `f3`, and `f4 <count>` close levels of the
+record tree and do not change the field.
+
+| Label type | Value |
+|---|---|
+| `00` | An object: `e1` is null, and `e2` or `e3` opens it. An array of objects is `f8 <count> [f0] f7 <class> fb`, where `<class>` is the number of the field itself. Each element is a value of that field. |
+| `01`, `05`, `09` | An integer: `f6` is null, `f5` before the magnitude is a negative sign, and `ea` and `eb` open a big-endian magnitude of three and of four bytes. Another magnitude is a packed compact integer. |
+| `02` | One scalar of the attribute real lane (§8.9). |
+| `0a` | NUL-terminated bytes, or `e1` for null. |
+
+An array of values is `f8 <count>` and its values. A later array of the same
+field omits `f8 <count>` and has the same count. In an array of numbers, `e4`,
+`e5`, and `e6` repeat the preceding number one, two, and three times, and
+`e7 <count>` repeats it `<count>` times.
+
+**Symbol sets.** `id_sort` is a tree of `size` nodes, and the `data.p_set` of
+each node is one set. A set has the fields `id`, `type`, `name`,
+`ui_order_fixed`, and `symtbl`, and can have `alt_symtbl`. The two tables are
+arrays of symbol rows, and a null slot has no row. `type` and `id` identify the
+owner:
+
+| `type` | `id` | Owner |
+|---|---|---|
+| `2` | null | The part |
+| `2` | `-2` | The system: the mass-property parameters |
+| `3` | feature identifier | The feature |
+| `17001` | negative | The material that `name` names |
+
+`symtbl` of the part, of a feature, and of a material holds the parameters of
+that owner. `alt_symtbl` holds the parameters that Creo keeps for the owner.
+
+**Symbol rows.** A row starts with the fields `name`, `sym_class`, `attr`,
+`value`, and `bak_val`. `value` is the current value and `bak_val` is its
+backup. Each is an object with a `type` and one value field. `description` is
+text or null. `sym_rstr` is null
+or an object whose `unit_id` identifies the unit of the value.
+
+| `type` | Value field | Value |
+|---|---|---|
+| `32` | `value(d_val)` | Real |
+| `33` | `value(s_val)` | Text |
+| `34` | `value(i_val)` | Integer |
+| `35` | `value(l_val)` | `0` is no and `1` is yes |
+| `3a` | `value(NO_val)` | The parameter has no value |
+
+The `attributes` array of `NeuPrtSld` (§8.9) repeats the named parameters that
+have a value. Its `ref_type` and `ref_id` are the `type` and `id` of the set,
+`ref_name` is the `name` of the set, and `unit` is the name of the unit.
+`designated` is `1` for a designated parameter.
+
+**Transfer.** Each named row of a `symtbl` transfers as a source attribute with
+one typed value, or with no value where the row has none. The attribute of a
+part parameter belongs to the document, that of a feature parameter to the
+feature, and that of a material parameter to a physical material with the name
+of the set. Where a model relation (§8.12) reads the part parameter, the value
+of the attribute is that design parameter. A text is UTF-8. One `e8` byte before
+a text is removed where the text is UTF-8 only without it. A name has at most
+1024 bytes and a text at most 65536 bytes. A text that is not UTF-8 or is longer
+transfers as an attribute with no value.
+
+The table reads only where each byte of the section up to the label after the
+table has this grammar, the number of sets is `size`, and each table has its
+stored count of slots. In another model the parameters are those of the
+`NeuPrtSld` list.
+
+| Loss | Condition |
+|---|---|
+| `product.system-parameter-omitted` | A parameter of `alt_symtbl` or of a system set has a value. |
+| `product.system-parameter-inferred` | A parameter of the part or of a feature has a name that starts with `PTC_` or `PRO_MP_` in a table that does not state it as a system parameter. The name is the only sign, so the decoder assumes a system parameter. |
+| `product.parameter-unresolved` | A row has no name, the document does not state the owner, a name or a value does not read, a parameter has a description, which has no slot in the document, or the table does not read and no list replaces it. |
+| `product.parameter-unit-unresolved` | A number has a unit. The attribute has the stored number, and no slot for the unit. |
+
 ## 9. Assembly component table
 
 The second token of the `#UGC:2` header line is the model kind: `PART`,
