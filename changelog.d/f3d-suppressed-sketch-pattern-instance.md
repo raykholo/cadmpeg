@@ -1,0 +1,1 @@
+A Fusion sketch pattern with suppressed instances is read as a pattern, and each suppressed instance keeps its place in it. The copies of a sketch pattern are compared within the tolerance of the document. Before, such a pattern stayed native.
