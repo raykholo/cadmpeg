@@ -14,11 +14,14 @@ use cadmpeg_ir::design::ops::dressup::{
 };
 use cadmpeg_ir::design::ops::shared::Limit;
 use cadmpeg_ir::design::ops::sketch::{EntityDefinition, PlanarCurve};
-use cadmpeg_ir::design::options::{Targets, Thickness, WallSide};
+use cadmpeg_ir::design::options::{NativeOption, Targets, Thickness, WallSide};
 use cadmpeg_ir::design::selection::{Anchor, MemberOrder, PickTarget, Picks, Selection};
+use cadmpeg_ir::geometry::InlineSurface;
 use cadmpeg_ir::math::Vector3;
 
-use crate::test_support::{dressup_document, Dress, HoleProps, Member2d, ProfileFrame, Slot};
+use crate::test_support::{
+    dressup_document, face_record, topology_proxy, Dress, HoleProps, Member2d, ProfileFrame, Slot,
+};
 use crate::SolidEdgeCodec;
 
 /// Agreement of a computed millimetre or radian value with the hand-computed
@@ -453,22 +456,42 @@ fn round_with_two_sets() {
     assert!(near(radius(&fillet.sets[1]), 3.0));
 }
 
+#[test]
+fn round_reads_a_radius_stored_as_a_number() {
+    let result = round_with(&[Slot::Double(0.002), Slot::Dim(0.003)], &[1.0, 1.0]);
+    let fillet = fillet(&result);
+    assert_eq!(fillet.sets.len(), 2);
+    assert!(near(radius(&fillet.sets[0]), 2.0));
+    assert!(near(radius(&fillet.sets[1]), 3.0));
+    assert!(!codes(&result).contains(&"feature.dressup-unread".to_owned()));
+}
+
+#[test]
+fn round_whose_stored_number_is_not_a_positive_length_stays_unresolved() {
+    for stored in [0.0, -0.002, f64::NAN] {
+        let result = round_with(&[Slot::Double(stored)], &[1.0]);
+        assert!(unresolved(&result, OperationFamily::Fillet));
+        assert!(codes(&result).contains(&"feature.dressup-unread".to_owned()));
+    }
+}
+
 /// A variable-radius round on the edge from `start` along +x of `length`,
 /// whose vertices are `vertices` with the radii `radii`.
 fn variable_round(vertices: [[f64; 3]; 2], radii: [f64; 2], length: f64) -> DecodeResult {
-    let start = [-0.02, -0.015, 0.02];
+    let edge = Dress::Edge {
+        start: [-0.02, -0.015, 0.02],
+        direction: [1.0, 0.0, 0.0],
+        length,
+    };
+    variable_round_on(edge, vertices, radii)
+}
+
+fn variable_round_on(edge: Dress, vertices: [[f64; 3]; 2], radii: [f64; 2]) -> DecodeResult {
     decode(dressup_document(
         ROUND,
         None,
         &[
-            (
-                72,
-                Dress::Edge {
-                    start,
-                    direction: [1.0, 0.0, 0.0],
-                    length,
-                },
-            ),
+            (72, edge),
             (104, Dress::Value(Slot::Double(2.0))),
             (168, Dress::Vertex(vertices[0])),
             (188, Dress::Vertex(vertices[1])),
@@ -515,6 +538,25 @@ fn variable_radius_round_states_a_station_at_each_vertex() {
     assert_eq!(found.len(), 2);
     assert!(near(found[0].0, 0.0) && near(found[0].1, 2.0));
     assert!(near(found[1].0, 1.0) && near(found[1].1, 4.0));
+}
+
+#[test]
+fn a_variable_radius_round_reads_a_repeated_edge_record_once() {
+    const EDGE: ([f64; 3], [f64; 3], f64) = ([-0.02, -0.015, 0.02], [1.0, 0.0, 0.0], 0.04);
+    const OTHER: ([f64; 3], [f64; 3], f64) = ([0.02, -0.015, 0.02], [0.0, 1.0, 0.0], 0.03);
+    let round = |edges| {
+        variable_round_on(
+            Dress::Edges(edges),
+            [[-0.02, -0.015, 0.02], [0.02, -0.015, 0.02]],
+            [0.002, 0.004],
+        )
+    };
+    let repeated = round(&[EDGE, EDGE]);
+    assert_eq!(stations(&repeated).len(), 2);
+    assert!(!codes(&repeated).contains(&"feature.dressup-unread".to_owned()));
+    let several = round(&[EDGE, OTHER]);
+    assert!(unresolved(&several, OperationFamily::Fillet));
+    assert!(codes(&several).contains(&"feature.dressup-unread".to_owned()));
 }
 
 #[test]
@@ -764,15 +806,16 @@ fn a_designation_that_is_not_printable_ascii_leaves_the_thread_unread() {
     assert!(codes(&result).contains(&"feature.thread-unread".to_owned()));
 }
 
-/// A thin wall of `kind` and `thickness` (metres).
-fn thinwall_with(kind: f64, thickness: Slot) -> DecodeResult {
+/// A thin wall of `kind` and `thickness` (metres) with the open-face proxy
+/// `faces`.
+fn thinwall_with(kind: f64, thickness: Slot, faces: Dress) -> DecodeResult {
     decode(dressup_document(
         THINWALL,
         None,
         &[
             (68, Dress::Value(Slot::Double(kind))),
             (96, Dress::Value(thickness)),
-            (124, Dress::Proxy),
+            (124, faces),
         ],
     ))
 }
@@ -786,7 +829,7 @@ fn shell(result: &DecodeResult) -> &ShellFeature {
 
 #[test]
 fn thin_wall_of_two_millimetres_hollows_inward() {
-    let result = thinwall_with(4.0, Slot::Dim(0.002));
+    let result = thinwall_with(4.0, Slot::Dim(0.002), Dress::Proxy);
     let shell = shell(&result);
     match shell.thickness.as_ref().unwrap() {
         Thickness::OneSide {
@@ -801,7 +844,82 @@ fn thin_wall_of_two_millimetres_hollows_inward() {
 
 #[test]
 fn thin_wall_of_another_type_stays_unresolved() {
-    let result = thinwall_with(5.0, Slot::Dim(0.002));
+    let result = thinwall_with(5.0, Slot::Dim(0.002), Dress::Proxy);
+    assert!(unresolved(&result, OperationFamily::Shell));
+    assert!(codes(&result).contains(&"feature.dressup-unread".to_owned()));
+}
+
+/// The surfaces of the open faces, each with its native target.
+fn open_surfaces(shell: &ShellFeature) -> Vec<Option<&InlineSurface>> {
+    let Picks::Named(members) = &shell.removed.picks else {
+        panic!("expected named faces, found {:?}", shell.removed.picks);
+    };
+    members
+        .as_slice()
+        .iter()
+        .map(|pick| {
+            assert!(matches!(pick.target, PickTarget::Native { within: None }));
+            assert!(pick.native.is_some());
+            pick.witness.as_ref().and_then(|w| w.surface.as_ref())
+        })
+        .collect()
+}
+
+fn one_open_face() -> Vec<u8> {
+    topology_proxy(1, 0, 1, &face_record(14, [0.0, 0.0, 0.02], 1.0))
+}
+
+fn two_open_faces() -> Vec<u8> {
+    let plane = face_record(14, [0.0, 0.0, 0.02], 1.0);
+    let cylinder = face_record(23, [0.01, 0.0, 0.0], 0.005);
+    topology_proxy(10, 0, 2, &[plane, cylinder].concat())
+}
+
+fn one_record_of_two() -> Vec<u8> {
+    topology_proxy(10, 0, 2, &face_record(14, [0.0, 0.0, 0.02], 1.0))
+}
+
+#[test]
+fn thin_wall_states_its_open_face_with_the_stored_plane() {
+    let result = thinwall_with(4.0, Slot::Dim(0.002), Dress::Proxied(one_open_face));
+    let surfaces = open_surfaces(shell(&result));
+    let [Some(InlineSurface::Plane(plane))] = surfaces.as_slice() else {
+        panic!("expected one plane, found {surfaces:?}");
+    };
+    assert!(near(plane.origin().get().z, 20.0));
+    assert!(!codes(&result).contains(&"feature.selection-unread".to_owned()));
+}
+
+#[test]
+fn thin_wall_states_each_of_several_open_faces() {
+    let result = thinwall_with(4.0, Slot::Dim(0.002), Dress::Proxied(two_open_faces));
+    let surfaces = open_surfaces(shell(&result));
+    let [Some(InlineSurface::Plane(_)), Some(InlineSurface::Cylinder(cylinder))] =
+        surfaces.as_slice()
+    else {
+        panic!("expected a plane and a cylinder, found {surfaces:?}");
+    };
+    assert!(near(cylinder.origin().get().x, 10.0));
+    assert!(near(cylinder.radius().get(), 5.0));
+    assert!(!codes(&result).contains(&"feature.selection-unread".to_owned()));
+}
+
+#[test]
+fn thin_wall_keeps_the_faces_that_read_beside_an_unread_record() {
+    let result = thinwall_with(4.0, Slot::Dim(0.002), Dress::Proxied(one_record_of_two));
+    assert_eq!(open_surfaces(shell(&result)).len(), 1);
+    assert!(result
+        .ir()
+        .design
+        .features
+        .iter()
+        .any(|feature| feature.unstated.is_some()));
+    assert!(codes(&result).contains(&"feature.selection-unread".to_owned()));
+}
+
+#[test]
+fn thin_wall_without_a_proxy_stays_unresolved() {
+    let result = thinwall_with(4.0, Slot::Dim(0.002), Dress::Value(Slot::Empty));
     assert!(unresolved(&result, OperationFamily::Shell));
     assert!(codes(&result).contains(&"feature.dressup-unread".to_owned()));
 }
@@ -927,17 +1045,84 @@ fn unlisted_hole_extent_stays_unresolved() {
 }
 
 #[test]
-fn side_three_hole_assumes_direction_against_the_profile_normal() {
-    let result = hole_with(props(0, 0.004), 14.0, 3.0, &[[0.0, 0.0]], &[]);
-    let direction = hole(&result).direction.as_ref().unwrap().resolved.unwrap();
-    assert!(near(Vector3::from(direction).z, -1.0));
-    assert!(cadmpeg_ir::validate::validate_neutral(result.ir())
-        .unwrap()
-        .is_ok());
-    assert!(codes(&result)
-        .iter()
-        .any(|code| code == "feature.hole-side-assumed"));
-    assert!(!codes(&result)
-        .iter()
-        .any(|code| code == "feature.dressup-unread"));
+fn side_three_hole_states_both_sides_of_the_profile_plane() {
+    for kind in [13.0, 14.0, 16.0] {
+        let stored = HoleProps {
+            depth: 0.005,
+            ..props(0, 0.004)
+        };
+        let result = hole_with(stored, kind, 3.0, &[[0.0, 0.0]], &[]);
+        let direction = hole(&result).direction.as_ref().unwrap().resolved.unwrap();
+        assert!(near(Vector3::from(direction).z, -1.0));
+        assert_eq!(hole_side(&result), Some("both"));
+        assert_eq!(
+            result.ir().design.features[0].unstated,
+            Some(cadmpeg_ir::topology::Unstated::Members)
+        );
+        assert!(cadmpeg_ir::validate::validate_neutral(result.ir())
+            .unwrap()
+            .is_ok());
+        assert!(codes(&result).contains(&"feature.hole-side-assumed".to_owned()));
+        assert!(!codes(&result).contains(&"feature.dressup-unread".to_owned()));
+    }
+}
+
+#[test]
+fn one_sided_hole_states_no_side_option() {
+    for side in [1.0, 2.0] {
+        let result = hole_with(props(0, 0.004), 16.0, side, &[[0.0, 0.0]], &[]);
+        assert_eq!(hole_side(&result), None);
+        assert_eq!(result.ir().design.features[0].unstated, None);
+        assert!(!codes(&result).contains(&"feature.hole-side-assumed".to_owned()));
+    }
+}
+
+/// The text of the native hole side option.
+fn hole_side(result: &DecodeResult) -> Option<&str> {
+    match hole(result).native_options.get("solidedge:hole-side") {
+        Some(NativeOption::Text(Dimension::Literal(text))) => Some(text.as_str()),
+        None => None,
+        other => panic!("expected side text, found {other:?}"),
+    }
+}
+
+#[test]
+fn a_chamfer_of_four_edges_states_four_picks() {
+    const RING: [([f64; 3], [f64; 3], f64); 4] = [
+        ([0.0, 0.0, 0.01], [1.0, 0.0, 0.0], 0.02),
+        ([0.02, 0.0, 0.01], [0.0, 1.0, 0.0], 0.03),
+        ([0.02, 0.03, 0.01], [-1.0, 0.0, 0.0], 0.02),
+        ([0.0, 0.03, 0.01], [0.0, -1.0, 0.0], 0.03),
+    ];
+    // An edge without length does not read.
+    const PARTLY: [([f64; 3], [f64; 3], f64); 2] = [
+        ([0.0, 0.0, 0.01], [1.0, 0.0, 0.0], 0.02),
+        ([0.02, 0.0, 0.01], [0.0, 1.0, 0.0], 0.0),
+    ];
+    for (edges, picks, unread) in [(&RING[..], 4, false), (&PARTLY[..], 2, true)] {
+        let result = decode(dressup_document(
+            CHAMFER,
+            None,
+            &[
+                (68, Dress::Value(Slot::Double(41.0))),
+                (128, Dress::Edges(edges)),
+                (156, Dress::Value(Slot::Dim(0.003))),
+            ],
+        ));
+        let Picks::Named(named) = &chamfer(&result).sets[0].edges.picks else {
+            panic!("expected named edges");
+        };
+        assert_eq!(named.as_slice().len(), picks);
+        assert_eq!(
+            codes(&result).contains(&"feature.selection-unread".to_owned()),
+            unread
+        );
+        let mut ir = result.ir().clone();
+        ir.source = None;
+        assert!(cadmpeg_ir::validate::validate_neutral(&ir)
+            .unwrap()
+            .findings
+            .iter()
+            .all(|finding| finding.severity < cadmpeg_ir::report::Severity::Error));
+    }
 }

@@ -358,6 +358,12 @@ fn wall(
     ir: &CadIr,
     id: &FeatureId,
 ) -> Result<FeatureOperation, String> {
+    let end = if types.has_legacy_feature_storage() {
+        end.checked_sub(4)
+            .ok_or_else(|| "the base-tab slot base underflows".to_owned())?
+    } else {
+        end
+    };
     let profile = end
         .checked_add(crate::sketches::PROFILE_AFTER_NAME)
         .and_then(|at| View::u32_le_at(object.bytes, at))
@@ -479,10 +485,12 @@ fn code_of(value: f64) -> Option<i64> {
         .map(i64::from)
 }
 
+pub(crate) mod attached_contour;
 pub(crate) mod contour;
 pub(crate) mod corner;
 pub(crate) mod flange;
 pub(crate) mod hem;
+pub(crate) mod lofted;
 pub(crate) mod unfold;
 
 #[cfg(test)]
