@@ -200,7 +200,7 @@ fn a_fin_trim_states_its_use_from_parm_1_to_parm_2() {
     assert_eq!(use_range([1.0, 0.0], [0.0, 0.0], [1.0, 0.0]), [1.0, 0.0]);
 }
 
-/// A sheet on the SWEPT_SURF 100, whose section is the cubic B-curve 90 on the
+/// A sheet on the `SWEPT_SURF` 100, whose section is the cubic B-curve 90 on the
 /// knot domain `[0, 2]`. The tolerant EDGE 43 runs along the section from
 /// `u = 2` to `u = last_u`, 10 mm up the sweep, on the `SP_CURVE` 70 that FIN 33
 /// names.

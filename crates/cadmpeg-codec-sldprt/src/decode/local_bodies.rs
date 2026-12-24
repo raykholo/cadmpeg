@@ -263,6 +263,8 @@ pub(super) fn membership(partition: &[Identity], local: &[Identity]) -> Vec<Memb
 
 #[cfg(test)]
 mod tests {
+    use std::collections::BTreeMap;
+
     use super::*;
 
     fn body(atom: u32, faces: &[u32]) -> Identity {
@@ -343,9 +345,9 @@ mod tests {
             kind: "DeleteBody".into(),
             input_class: None,
             suppressed: false,
-            parameters: Default::default(),
-            dimension_properties: Default::default(),
-            properties: Default::default(),
+            parameters: BTreeMap::default(),
+            dimension_properties: BTreeMap::default(),
+            properties: BTreeMap::default(),
             text: None,
             content: Vec::new(),
         };

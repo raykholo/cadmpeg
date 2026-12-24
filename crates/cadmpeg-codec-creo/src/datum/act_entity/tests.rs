@@ -2,7 +2,8 @@
 //! Synthetic `ActEntity` datum point, coordinate-system and datum curve records.
 
 use super::{
-    chain_spline, coordinate_systems, datum_curve, datum_points, DatumPointRecord, Stored,
+    chain_spline, coordinate_systems, datum_curve, datum_points, CoordinateSystemRecords,
+    DatumPointRecord, Stored,
 };
 
 /// Compact scalar `20`.
@@ -201,7 +202,10 @@ fn a_coordinate_system_states_its_feature_name_and_local_system() {
             [1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0, x, 0.0, 0.0]
         );
     }
-    assert_eq!(coordinate_systems(b"no records"), Default::default());
+    assert_eq!(
+        coordinate_systems(b"no records"),
+        CoordinateSystemRecords::default()
+    );
 }
 
 #[test]
