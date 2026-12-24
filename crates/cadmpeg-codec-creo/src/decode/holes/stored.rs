@@ -308,12 +308,12 @@ pub(in crate::decode) fn pattern_copy(
     let entry = entry(scan, feature_id)?;
     let header = zero_distance_operand(entry, scan, PATTERN_HEADER)?;
     let displacement = entry.transform(COPY_DISPLACEMENT, 0)?.frame;
-    (displacement.axes == UNTURNED
-        && same(
-            displacement,
-            entry.transform(HEADER_DISPLACEMENT, header)?.frame,
-        ))
-    .then_some(())?;
+    let unturned = HoleFrame {
+        axes: UNTURNED,
+        ..displacement
+    };
+    let of_header = entry.transform(HEADER_DISPLACEMENT, header)?.frame;
+    (same(displacement, unturned) && same(displacement, of_header)).then_some(())?;
     let copied = entry.transform(LEADER_FRAME, 0)?.frame;
     let displaced = HoleFrame {
         origin: add(copied.origin, displacement.origin),
