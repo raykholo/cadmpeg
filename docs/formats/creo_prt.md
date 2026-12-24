@@ -5774,6 +5774,15 @@ boundary is a constant-`u` pcurve from `v = 0` through `v = 2π`, with `u`
 equal to that endpoint's intrinsic spline parameter. Its face sense uses the
 evaluated directrix tangent and the oriented profile area.
 
+A torus whose minor radius is greater than its major radius crosses itself and
+has an outer and an inner sheet. When the boundary vertices
+and interior edge samples of every face on the torus select the same sheet, the
+reader states that sheet as a `DegenerateTorus` construction. A sample outside
+its tolerance of both sheets selects the nearer sheet when the other sheet is at
+least ten times farther, with `geometry.torus-sheet-assumed`. When the
+boundary selects no one sheet, the torus stays plain, with
+`geometry.torus-sheet-unresolved`.
+
 A complete positional pcurve row stores endpoint A and endpoint B in each of
 the two adjacent face parameter frames. A uniquely identified labeled
 `crv_pnt_arr` prototype joined to one labeled curve-topology record provides

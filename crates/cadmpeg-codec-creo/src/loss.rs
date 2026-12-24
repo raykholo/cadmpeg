@@ -159,6 +159,11 @@ pub(crate) enum CreoLossCode {
     /// A legacy ASCII surface carrier refused a lane, so its geometry stays a
     /// structural record.
     LegacySurfaceCarrierUnresolved,
+    /// The boundary of the faces on a self-crossing torus selects no one sheet.
+    GeometryTorusSheetUnresolved,
+    /// A self-crossing torus takes the sheet nearer to a boundary point outside
+    /// its tolerance of both sheets.
+    GeometryTorusSheetAssumed,
     /// A NURBS boundary or plane-generator carrier refused a lane, so the
     /// curve named by its surface row stays a structural record.
     NurbsBoundaryCarrierUnresolved,
@@ -429,6 +434,8 @@ impl CreoLossCode {
                 "presentation.non-visible-carrier-visibility-not-stated"
             }
             Self::LegacySurfaceCarrierUnresolved => "geometry.legacy-surface-carrier-unresolved",
+            Self::GeometryTorusSheetUnresolved => "geometry.torus-sheet-unresolved",
+            Self::GeometryTorusSheetAssumed => "geometry.torus-sheet-assumed",
             Self::NurbsBoundaryCarrierUnresolved => "geometry.nurbs-boundary-carrier-unresolved",
             Self::VisibGeomSurfaceAmbiguous => "geometry.visibgeom-surface-ambiguous",
             Self::SurfaceRowPackedReading => "geometry.surface-row-packed-reading",
@@ -624,6 +631,8 @@ impl CreoLossCode {
             | Self::RoundCarrierOwnerUnresolved
             | Self::PeriodicTwinCarrierAssumed
             | Self::LegacySurfaceCarrierUnresolved
+            | Self::GeometryTorusSheetUnresolved
+            | Self::GeometryTorusSheetAssumed
             | Self::NurbsBoundaryCarrierUnresolved
             | Self::SectionSegmentGeometryUnresolved
             | Self::FeatureNeutralSemanticsIncomplete
@@ -727,7 +736,8 @@ impl CreoLossCode {
             | Self::PmiDimensionKindInferred
             | Self::PmiAngularUnitAssumed
             | Self::SurfaceRowPackedReading
-            | Self::SurfaceRowCompactReading => LossTaxonomy::DecodeDiagnostic,
+            | Self::SurfaceRowCompactReading
+            | Self::GeometryTorusSheetAssumed => LossTaxonomy::DecodeDiagnostic,
             Self::CompressedSectionUnexpanded
             | Self::PhysicalGeometryOwnerUnresolved
             | Self::SurfaceRowRepeated
@@ -763,6 +773,7 @@ impl CreoLossCode {
             | Self::CrossSectionCurveBodyOpaque
             | Self::RoundCarrierOwnerUnresolved
             | Self::LegacySurfaceCarrierUnresolved
+            | Self::GeometryTorusSheetUnresolved
             | Self::NurbsBoundaryCarrierUnresolved
             | Self::VisibGeomSurfaceAmbiguous
             | Self::VisibGeomCurveAmbiguous
@@ -966,6 +977,8 @@ mod tests {
                 "presentation.non-visible-carrier-visibility-not-stated",
                 "product.general-tolerance-unresolved",
                 "geometry.legacy-surface-carrier-unresolved",
+                "geometry.torus-sheet-unresolved",
+                "geometry.torus-sheet-assumed",
                 "geometry.nurbs-boundary-carrier-unresolved",
                 "geometry.visibgeom-surface-ambiguous",
                 "geometry.surface-row-packed-reading",

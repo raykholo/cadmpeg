@@ -100,6 +100,19 @@ pub(crate) fn decode(
         ctx.container_only(),
     )?;
     body.losses.extend(transfer_losses);
+    cadmpeg_ir::geometry::torus_sheet::state_spindle_sheets(
+        ctx,
+        &mut ir,
+        &mut body.losses,
+        |ordinal| {
+            cadmpeg_ir::ids::ProceduralSurfaceId::compose(
+                &cadmpeg_ir::identity_namespace!("creo", "brep", "torus-sheet"),
+                ordinal,
+            )
+        },
+        |message| crate::loss::CreoLossCode::GeometryTorusSheetUnresolved.note(message),
+        |message| crate::loss::CreoLossCode::GeometryTorusSheetAssumed.note(message),
+    )?;
     if let Some(definition) = ir.state_root_definition(
         ctx,
         crate::identity::compose_checked::<cadmpeg_ir::ids::ProductDefinitionId>(
