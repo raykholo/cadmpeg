@@ -1164,8 +1164,8 @@ later blend section from the placed section and reports
 `creo/feature.blend-section-axes-inferred`. No stored field is known to mark a
 section-record frame as the frame of another feature's section, as a mirrored
 copy keeps it. A standalone sketch is placed only where its nonvisible plane row
-repeats the frame (`creo_prt.md` §8.2). A sweep whose section cap face has no solved plane therefore
-has no section plane. A protrusion or cut with a cap face at both ends is
+repeats the frame (`creo_prt.md` §8.2). A sweep whose section cap face has no
+solved plane therefore has no section plane. A protrusion or cut with a cap face at both ends is
 stated as a solid, with `creo/feature.sweep-solid-inferred`. The loft states
 no correspondence and no end condition, which `creo/feature.sweep-incomplete`
 reports.
@@ -1189,12 +1189,20 @@ of `dd` in a saved line, a saved centre, a spline or conic end, or a `t0` or
 coordinate between 3.5 and 4.
 
 `creo_prt.md` §6 "`ActEntity` stores datum points, coordinate systems, and composite datum curves" reads the datum point table and
-a composite curve of one component. The entity table of the datum curve feature
-names that spline. The positional forms of a second component and of a second
-composite are not read, so a second datum curve states no operation, and the
-records are reported with `creo/geometry.datum-record-unresolved`. The `closed`
-and `component_flip` fields of the composite are not read, so the spline states
-no closure.
+a composite curve of one spline or of two or more lines and arcs. The entity table
+of the datum curve feature names the spline. A composite that mixes a spline with
+other components, a composite of one line or arc, and an open composite are not
+observed and not read; the loss `creo/geometry.datum-record-unresolved` names what
+differs. The `closed` field of a composite of one spline is not read, so the spline
+states no closure. The roles of `component_flip`, `copied`, and `attributes` are
+not known; in `corpus/nist-pmi/creo/nist_ctc_01_asme1_rd_cr10030.prt.5` they are 1
+for all components.
+A composite row does not state its feature. The `act_feat_ents` row that holds it
+does: `e2 <feat_id> <datum_id> <revnum>`. The features 41, 326, 610, 2223, and
+3545 of that file hold composites or points and have no `AllFeatur` row, so their
+curves and points state no feature operation. Save a part with one open composite,
+one composite of a line and a spline, and one datum point feature, each with a row
+in `AllFeatur`.
 
 `creo_prt.md` §6 reads the named `entity_ptr(coord_sys)` record of `ActEntity`.
 The positional form of a second coordinate system is not read. The NIST CTC-01

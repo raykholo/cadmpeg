@@ -184,6 +184,13 @@ pub(crate) fn read_scalars(body: &[u8], offset: usize, count: usize) -> Option<(
     read_scalars_with(body, offset, count, AngularLiterals::FilletSpline)
 }
 
+/// Read one angle of an arc record at `offset`, with the end offset. The record
+/// can state a quarter-turn angle with one byte.
+pub(crate) fn read_angle(body: &[u8], offset: usize) -> Option<(f64, usize)> {
+    decode_scalar_run(body, offset, None, AngularLiterals::RuledSpline)
+        .map(|(value, _, end)| (value, end))
+}
+
 pub(super) fn read_scalars_with(
     body: &[u8],
     offset: usize,

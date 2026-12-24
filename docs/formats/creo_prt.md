@@ -6791,11 +6791,18 @@ and display bytes that end at `e2 10`. A table of one point ends with `f2`. A
 table of more points continues with the class record `e0 00 entity(point) 00 f1
 e3 f7 <ref>` and positional rows
 `<id> 01 e2 02 <flip> <3 scalars> <ref_id> <feat_id> e3 21 <name> 00 <display>`.
-Each row has the display bytes of the named record. `e3` follows a row that has
-a successor and `f2` follows the last row. `pnt` is the model-space position and
+`ref_id` is an integer or `f6` (null). Each row has the display bytes of the named
+record. The named record can hold one `f7 <ref>` in those bytes that the rows
+omit. `e3` follows a row that has a successor and `f2` follows the last row.
+NIST CTC-01 (`corpus/nist-pmi/creo/nist_ctc_01_asme1_rd_cr10030.prt.5`) stores
+the table at 187502: a null `ref_id`, the named display bytes
+`01 00 18 e5 f7 36 81 46 10 10 e2 10`, the row display bytes
+`01 00 18 e5 81 46 10 10 e2 10`, and the points `PNT0` to `PNT3` of feature 326
+at `(-160, 45, 0)`, `(-160, -45, 0)`, `(160, -45, 0)`, and `(160, 45, 0)`. `pnt` is the model-space position and
 `feat_id` is the datum point feature that owns the point. A class-931 feature
 row that a point names is a datum point feature and states its points in record
-order.
+order. A point whose feature has no such row is a model point without a feature
+operation, with the loss `creo/feature.construction-unresolved`.
 
 A coordinate system is one named `entity_ptr(coord_sys)` record with the fields
 `id`, `type` = 18, `gen_info`, `color`, `sys_type`, `ref_csys_type`, `radius`,
@@ -6823,6 +6830,40 @@ with those end derivatives. The spline record does not name the feature that
 owns the curve or a sweep that follows it. The entity table of the datum curve
 feature has an entry with the spline identifier. A sweep definition can store a
 copy of its chain spline (§6, trajectory sweep).
+
+A composite of two or more components stores lines and arcs. The named
+`entity_ptr(compcrv)` record has the fields `id`, `type` = 41, `gen_info`,
+`always_1`, `comprefs` = `f8 <n> f7 <ref> fb` and the entries `component_ptr`,
+`component_flip` and `copied`, then `closed` = `f2 01` and `attributes`. Each entry
+starts with `e2`; `f1 f7 <ref>` stands before the second one. A further composite
+is the positional row `e3 [f7 <ref>] <id> 29 e2 <gen_info> f7 <ref> 01 f8 <n> f7
+<ref> fb e2 f7 <ref> <entry> f1 f7 <ref> e2 <entry> ... f2 f7 <ref> 01
+<attributes>`.
+The component records follow in the reverse order of `comprefs`, each after an
+optional `f1` and an optional `f7 <ref>`:
+
+| Component | Row |
+| --------- | --- |
+| Line      | `e3 <id> e2 <gen_info> [f7 <ref>] [f6] <end1> <end2>` |
+| Arc       | `e3 <id> 0f e2 <gen_info> [f7 <ref>] <flip> <center> <radius> <end1> <end2> <t0> <t1> <z_vec>` |
+
+`<gen_info>` is `[f0 f7 <ref>] <integer>`. The first arc of the section is the named
+`entity(arc_z)` record with the same fields. A line has no `type` field.
+Points and `z_vec` are three scalars in model space. The angle fields use the
+literal bytes `11` for pi and `12` for pi/2.
+An arc starts at `end1`, turns by `t1` about `z_vec` in the right-hand sense, and
+ends at `end2`; `t0` is 0. The components join in `comprefs` order in one closed run.
+The run passes a component from `end1` to `end2` when its `flip` is 1 or the line
+omits it, and from `end2` to `end1` when `flip` is `f6` (null).
+NIST CTC-01 stores eleven composites between 185002 and 190369: the identifiers 44
+to 48, 50, 51, 2226, 613, 3580, and 3581 with 87 components. All of them satisfy
+the arc equation and the closed run.
+Each component is a line or a circle with its parameter interval, and the
+composite is the curve through them. Another field order, a `closed` value other
+than 1, another component family, an arc with `t0` other than 0, an arc whose
+ends are not on its circle, and components that do not join leave the composite
+unread. The loss `creo/geometry.datum-record-unresolved` names the composite and
+the difference.
 
 A class-949 row that no curve chain names as a sketch feature is a datum curve
 feature when the spline is read and only its entity table names the spline. It

@@ -124,17 +124,55 @@ fn point_rows_state_positions_and_owners() {
         Stored::Read(vec![
             DatumPointRecord {
                 id: 9,
+                offset: 0,
                 feature_id: 7,
                 position: [0.0; 3],
             },
             DatumPointRecord {
                 id: 10,
+                offset: point_payload()
+                    .windows(3)
+                    .position(|window| window == b"\x0a\x01\xe2")
+                    .expect("second point"),
                 feature_id: 7,
                 position: [20.0, 0.0, 0.0],
             },
         ])
     );
     assert_eq!(datum_points(b"no records"), Stored::Absent);
+}
+
+#[test]
+fn a_point_table_can_state_null_references_and_one_display_class() {
+    let table = |class: &[u8], row_display: &[u8]| {
+        [
+            b"\xe0\x00entity_ptr(point)\0\xe3\xe0\x01id\0\x09\xe0\x01type\0\x01".as_slice(),
+            b"\xe0\x00gen_info\0\xe2\xf7\x28\x02\xe0\x01flip\0\x01",
+            b"\xe0\x02pnt\0\xf8\x03\x18\xe5\xe0\x01ref_id\0\xf6\xe0\x01feat_id\0\x07",
+            b"\xf1\xf7\x30\xe3\x21A\0\x01\x00\x18\xe5",
+            class,
+            b"\x07\x10\x10\xe2\x10",
+            b"\xe0\x00entity(point)\0\xf1\xe3\xf7\x3c",
+            b"\x0a\x01\xe2\x02\x01",
+            TWENTY,
+            b"\x18\xe4\xf6\x07\xe3\x21B\0",
+            row_display,
+            b"\xf2",
+        ]
+        .concat()
+    };
+    let positions = |payload: &[u8]| match datum_points(payload) {
+        Stored::Read(points) => points.iter().map(|point| point.position).collect(),
+        _ => Vec::new(),
+    };
+    let expected = [[0.0; 3], [20.0, 0.0, 0.0]];
+    assert_eq!(positions(&table(b"\xf7\x36", TAIL)), expected);
+    assert_eq!(positions(&table(b"", TAIL)), expected);
+    // The rows state another feature, or a class that the named record omits.
+    let other = b"\x01\x00\x18\xe5\x08\x10\x10\xe2\x10";
+    assert!(positions(&table(b"\xf7\x36", other)).is_empty());
+    let classed = b"\x01\x00\x18\xe5\xf7\x36\x07\x10\x10\xe2\x10";
+    assert!(positions(&table(b"", classed)).is_empty());
 }
 
 #[test]

@@ -2,19 +2,31 @@
 //! Transfer of `ActEntity` datum points, coordinate systems and the datum curve
 //! through the points, and the features that state them.
 
+use std::collections::BTreeSet;
+
 use cadmpeg_core::decode::DecodeContext;
 use cadmpeg_core::CodecError;
 use cadmpeg_ir::document::CadIr;
-use cadmpeg_ir::geometry::{Curve, CurveGeometry, SolvedCurveGeometry};
-use cadmpeg_ir::ids::CurveId;
+use cadmpeg_ir::geometry::analytic::{CircleCurve, LineCurve};
+use cadmpeg_ir::geometry::{
+    CompositeCurveSegment, CompositeCurveSegments, CompositeCurveTransition, Curve, CurveGeometry,
+    SolvedCurveGeometry,
+};
+use cadmpeg_ir::ids::{CurveId, PointId};
+use cadmpeg_ir::math::{Point3, Vector3};
 use cadmpeg_ir::report::loss::LossNote;
+use cadmpeg_ir::topology::{IncreasingParameterInterval, Point};
 use cadmpeg_ir::units::{FinitePoint3, FiniteVector};
 use cadmpeg_ir::{AnnotationBuilder, Exactness, SourceObjectAssociation};
 
 use crate::container::ContainerScan;
+use crate::datum::act_entity::composite::{
+    named_composites, positional_composites, Component, ComponentShape, CompositeCurve,
+    CompositeFault, UnreadComposite,
+};
 use crate::datum::act_entity::{
     coordinate_systems, datum_curve, datum_points, CoordinateSystemRecord, CoordinateSystemRecords,
-    DatumSplineRecord, Stored,
+    DatumPointRecord, DatumSplineRecord, Stored,
 };
 use crate::feature::operations::CURVE_CHAIN_REFERENCE;
 use crate::feature::schema::SchemaClass;
@@ -246,7 +258,26 @@ fn named_points(
         .collect()
 }
 
-/// Transfer the stored datum curve and report the records that are not read.
+/// The association of an entity with its `ActEntity` record.
+fn source_object(id: u32) -> Result<SourceObjectAssociation, CodecError> {
+    Ok(SourceObjectAssociation {
+        geometry_role: None,
+        format: cadmpeg_ir::codec_id!("creo"),
+        object_id: crate::identity::source_object_id_checked(format_args!("ActEntity:{id}"))?,
+        instance_path: Vec::new(),
+    })
+}
+
+/// The file offset of a record at `offset` in the section at `section_offset`.
+fn record_offset(section_offset: usize, offset: usize) -> Result<u64, CodecError> {
+    section_offset
+        .checked_add(offset)
+        .map(cadmpeg_core::decode::u64_from_index)
+        .ok_or_else(|| CodecError::NotImplemented("Creo datum record offset overflows".into()))
+}
+
+/// Transfer the stored datum curves and the datum points that no datum point
+/// feature states, and report the records that are not read.
 pub(super) fn transfer_datum_curve(
     ctx: &DecodeContext<'_>,
     scan: &ContainerScan,
@@ -259,36 +290,133 @@ pub(super) fn transfer_datum_curve(
         return Ok(());
     };
     report_coordinate_systems(scan, losses);
-    if datum_points(bytes) == Stored::Unread {
-        losses.push(CreoLossCode::DatumRecordUnresolved.note(
+    match datum_points(bytes) {
+        Stored::Absent => {}
+        Stored::Unread => losses.push(CreoLossCode::DatumRecordUnresolved.note(
             "The ActEntity datum point table does not match the read layout; no datum point is stated.",
-        ));
+        )),
+        Stored::Read(records) => {
+            let unowned = records
+                .iter()
+                .filter(|record| {
+                    feature_schema_class(scan, record.feature_id)
+                        != Some(SchemaClass::from(DATUM_POINT_CLASS))
+                })
+                .collect::<Vec<_>>();
+            for record in &unowned {
+                transfer_datum_point(ctx, ir, annotations, source_carriers, offset, record)?;
+            }
+            let features = unowned
+                .iter()
+                .map(|record| record.feature_id)
+                .collect::<BTreeSet<_>>();
+            for feature_id in features {
+                losses.push(CreoLossCode::FeatureConstructionUnresolved.note(format!(
+                    "The ActEntity datum points of feature {feature_id} are stated as points only; the feature has no datum point feature row.",
+                )));
+            }
+        }
     }
-    let spline = match datum_curve(bytes) {
+    let mut curve_ids = BTreeSet::new();
+    let mut composites = match datum_curve(bytes) {
         Stored::Absent => return Ok(()),
-        Stored::Unread => None,
+        Stored::Unread => named_composites(bytes),
         Stored::Read(spline) => {
-            interpolation_nurbs_curve(ctx, &spline.points, &spline.parameters, spline.end_tangents)?
-                .map(|nurbs| (spline, nurbs))
+            match interpolation_nurbs_curve(
+                ctx,
+                &spline.points,
+                &spline.parameters,
+                spline.end_tangents,
+            )? {
+                Some(nurbs) => {
+                    curve_ids.insert(spline.id);
+                    admit_datum_curve(
+                        ctx,
+                        ir,
+                        annotations,
+                        source_carriers,
+                        (spline.id, record_offset(offset, spline.offset)?),
+                        "datum_curve_interpolation_spline",
+                        (SolvedCurveGeometry::Nurbs(nurbs), None),
+                    )?;
+                }
+                None => losses.push(CreoLossCode::DatumRecordUnresolved.note(
+                    "The ActEntity composite datum curve does not match the read layout; no datum curve is stated.",
+                )),
+            }
+            Vec::new()
         }
     };
-    let Some((spline, nurbs)) = spline else {
-        losses.push(CreoLossCode::DatumRecordUnresolved.note(
-            "The ActEntity composite datum curve does not match the read layout; no datum curve is stated.",
-        ));
-        return Ok(());
-    };
+    composites.extend(positional_composites(bytes));
+    for composite in composites {
+        let unread = match composite {
+            Ok(composite) => transfer_composite(
+                ctx,
+                ir,
+                annotations,
+                source_carriers,
+                offset,
+                &composite,
+                &mut curve_ids,
+            )?
+            .err()
+            .map(|fault| UnreadComposite {
+                id: Some(composite.id),
+                fault,
+            }),
+            Err(unread) => Some(unread),
+        };
+        if let Some(UnreadComposite { id, fault }) = unread {
+            let name = id.map_or_else(String::new, |id| format!(" {id}"));
+            losses.push(CreoLossCode::DatumRecordUnresolved.note(format!(
+                "The ActEntity composite datum curve{name} is not stated: {fault}.",
+            )));
+        }
+    }
+    Ok(())
+}
+
+fn transfer_datum_point(
+    ctx: &DecodeContext<'_>,
+    ir: &mut CadIr,
+    annotations: &mut AnnotationBuilder,
+    source_carriers: &mut SourceUnitCarriers,
+    section_offset: usize,
+    record: &DatumPointRecord,
+) -> Result<(), CodecError> {
     let id =
-        crate::identity::compose_checked::<CurveId>(&crate::identity::ACTENTITY_CURVE, spline.id)?;
-    let record_offset = offset
-        .checked_add(spline.offset)
-        .ok_or_else(|| CodecError::NotImplemented("Creo datum curve offset overflows".into()))?;
+        crate::identity::compose_checked::<PointId>(&crate::identity::ACTENTITY_POINT, record.id)?;
+    let position = FinitePoint3::new(Point3::from(record.position))
+        .ok_or_else(|| CodecError::malformed("Creo datum point must be finite"))?;
     annotate(
         annotations,
         &id,
         "ActEntity",
-        cadmpeg_core::decode::u64_from_index(record_offset),
-        "datum_curve_interpolation_spline",
+        record_offset(section_offset, record.offset)?,
+        "datum_point",
+        Exactness::ByteExact,
+    )?;
+    ctx.charge_entities(1, "admit Creo model points")?;
+    source_carriers.admit_point(ir, Point::new(id, position, Some(source_object(record.id)?)))
+}
+
+fn admit_datum_curve(
+    ctx: &DecodeContext<'_>,
+    ir: &mut CadIr,
+    annotations: &mut AnnotationBuilder,
+    source_carriers: &mut SourceUnitCarriers,
+    (id, offset): (u32, u64),
+    tag: &str,
+    (geometry, parameter_range): (SolvedCurveGeometry, Option<IncreasingParameterInterval>),
+) -> Result<(), CodecError> {
+    let curve_id =
+        crate::identity::compose_checked::<CurveId>(&crate::identity::ACTENTITY_CURVE, id)?;
+    annotate(
+        annotations,
+        &curve_id,
+        "ActEntity",
+        offset,
+        tag,
         Exactness::Derived,
     )?;
     ctx.charge_entities(1, "admit Creo model curves")?;
@@ -296,21 +424,120 @@ pub(super) fn transfer_datum_curve(
         ctx,
         ir,
         Curve {
-            parameter_range: None,
-            id,
-            geometry: CurveGeometry::Solved(SolvedCurveGeometry::Nurbs(nurbs)),
-            source_object: Some(SourceObjectAssociation {
-                geometry_role: None,
-                format: cadmpeg_ir::codec_id!("creo"),
-                object_id: crate::identity::source_object_id_checked(format_args!(
-                    "ActEntity:{}",
-                    spline.id
-                ))?,
-                instance_path: Vec::new(),
-            }),
+            parameter_range,
+            id: curve_id,
+            geometry: CurveGeometry::Solved(geometry),
+            source_object: Some(source_object(id)?),
         },
+    )
+}
+
+/// The carrier of a component and the interval between its stored ends.
+fn component_carrier(
+    component: &Component,
+) -> Option<(SolvedCurveGeometry, IncreasingParameterInterval)> {
+    let [start, end] = component.ends;
+    match component.shape {
+        ComponentShape::Line => {
+            let (direction, length) =
+                crate::vecmath::normalize_with_length(crate::vecmath::sub(end, start))?;
+            let line = LineCurve::try_new(Point3::from(start), *direction.as_raw()).ok()?;
+            Some((
+                SolvedCurveGeometry::Line(line),
+                IncreasingParameterInterval::new([0.0, length])?,
+            ))
+        }
+        ComponentShape::Arc {
+            center,
+            radius,
+            axis,
+            sweep,
+        } => {
+            let reference = crate::vecmath::normalize(crate::vecmath::sub(start, center))?;
+            let circle = CircleCurve::try_new(
+                Point3::from(center),
+                Vector3::from(axis),
+                Vector3::from(reference),
+                radius,
+            )
+            .ok()?;
+            Some((
+                SolvedCurveGeometry::Circle(circle),
+                IncreasingParameterInterval::new([0.0, sweep])?,
+            ))
+        }
+    }
+}
+
+/// State the components of a composite and the closed curve through them. The
+/// inner result names what keeps the composite unread.
+fn transfer_composite(
+    ctx: &DecodeContext<'_>,
+    ir: &mut CadIr,
+    annotations: &mut AnnotationBuilder,
+    source_carriers: &mut SourceUnitCarriers,
+    section_offset: usize,
+    composite: &CompositeCurve,
+    curve_ids: &mut BTreeSet<u32>,
+) -> Result<Result<(), CompositeFault>, CodecError> {
+    let ids = composite
+        .components
+        .iter()
+        .map(|component| component.id)
+        .chain([composite.id])
+        .collect::<BTreeSet<_>>();
+    if ids.len() != composite.components.len() + 1 || !ids.is_disjoint(curve_ids) {
+        return Ok(Err(CompositeFault::RepeatedId));
+    }
+    let mut carriers = Vec::with_capacity(composite.components.len());
+    for component in &composite.components {
+        let Some(carrier) = component_carrier(component) else {
+            return Ok(Err(CompositeFault::Component(component.id)));
+        };
+        carriers.push((component, carrier));
+    }
+    curve_ids.extend(ids);
+    let mut segments = Vec::with_capacity(carriers.len());
+    for (component, (geometry, range)) in carriers {
+        let tag = match component.shape {
+            ComponentShape::Line => "datum_curve_line",
+            ComponentShape::Arc { .. } => "datum_curve_arc",
+        };
+        admit_datum_curve(
+            ctx,
+            ir,
+            annotations,
+            source_carriers,
+            (component.id, record_offset(section_offset, component.offset)?),
+            tag,
+            (geometry, Some(range)),
+        )?;
+        segments.push(CompositeCurveSegment {
+            curve: crate::identity::compose_checked::<CurveId>(
+                &crate::identity::ACTENTITY_CURVE,
+                component.id,
+            )?,
+            same_sense: component.forward,
+            transition: CompositeCurveTransition::Continuous,
+        });
+    }
+    let segments = CompositeCurveSegments::try_from(segments).map_err(CodecError::malformed)?;
+    admit_datum_curve(
+        ctx,
+        ir,
+        annotations,
+        source_carriers,
+        (composite.id, record_offset(section_offset, composite.offset)?),
+        "datum_curve_composite",
+        (
+            SolvedCurveGeometry::Composite {
+                segments,
+                self_intersect: None,
+            },
+            None,
+        ),
     )?;
-    Ok(())
+    Ok(Ok(()))
 }
 
 #[cfg(test)]
@@ -318,6 +545,7 @@ pub(super) mod tests {
     use super::{
         datum_curve_feature, datum_point_operation, stored_datum_operation, transfer_datum_curve,
     };
+    use crate::datum::act_entity::composite::tests::{named_payload, positional_payload};
     use crate::datum::act_entity::tests::{curve_payload, point_payload};
     use crate::decode::operation::Operation;
     use crate::feature::entity::{
@@ -327,6 +555,7 @@ pub(super) mod tests {
     use crate::feature::rows::FeatureRow;
     use crate::feature::schema::SchemaClass;
     use cadmpeg_ir::document::CadIr;
+    use cadmpeg_ir::geometry::{CurveGeometry, SolvedCurveGeometry};
     use cadmpeg_ir::AnnotationBuilder;
 
     fn scan_of(payload: Vec<u8>) -> crate::container::ContainerScan<'static> {
@@ -346,13 +575,18 @@ pub(super) mod tests {
     }
 
     fn transfer(payload: Vec<u8>) -> (CadIr, Vec<cadmpeg_ir::report::loss::LossNote>) {
-        let scan = scan_of(payload);
+        transfer_scan(&scan_of(payload))
+    }
+
+    fn transfer_scan(
+        scan: &crate::container::ContainerScan,
+    ) -> (CadIr, Vec<cadmpeg_ir::report::loss::LossNote>) {
         let mut ir = CadIr::empty();
         let mut losses = Vec::new();
         crate::decode::with_service_context(|ctx| {
             transfer_datum_curve(
                 ctx,
-                &scan,
+                scan,
                 &mut ir,
                 &mut AnnotationBuilder::new(),
                 &mut losses,
@@ -368,10 +602,95 @@ pub(super) mod tests {
         let (ir, losses) = transfer([point_payload(), curve_payload()].concat());
         assert_eq!(ir.geometry.curves.len(), 1);
         assert_eq!(ir.geometry.curves[0].id.as_str(), "creo:actentity:curve#12");
-        assert!(losses.is_empty());
+        // No feature row states the points of feature 7 as an operation.
+        let points = &ir.geometry.points;
+        assert_eq!(points.len(), 2);
+        assert_eq!(points[1].id.as_str(), "creo:actentity:point#10");
+        assert_eq!(points[1].position().get().x, 20.0);
+        let [loss] = losses.as_slice() else {
+            panic!("one loss: {losses:?}");
+        };
+        assert_eq!(
+            loss.code,
+            crate::loss::CreoLossCode::FeatureConstructionUnresolved.kind()
+        );
         let scan = scan_of(point_payload());
         assert!(datum_point_operation(&scan, 7).is_some());
         assert!(datum_point_operation(&scan, 8).is_none());
+    }
+
+    #[test]
+    fn a_datum_point_feature_row_states_its_points() {
+        let mut scan = scan_of(point_payload());
+        scan.features.rows.push(FeatureRow {
+            feature_id: 7,
+            root_schema_class: Some(SchemaClass::from(931)),
+            stream_offset: 0,
+            body: vec![0, 0].try_into().expect("row body"),
+            body_offset: 0,
+            offset: 0,
+        });
+        let (ir, losses) = transfer_scan(&scan);
+        assert!(ir.geometry.points.is_empty());
+        assert!(losses.is_empty());
+    }
+
+    #[test]
+    fn a_composite_states_its_components_and_the_closed_curve_through_them() {
+        let (ir, losses) = transfer([named_payload(), positional_payload()].concat());
+        assert!(losses.is_empty(), "{losses:?}");
+        let ids = ir
+            .geometry
+            .curves
+            .iter()
+            .map(|curve| curve.id.as_str())
+            .collect::<Vec<_>>();
+        assert_eq!(
+            ids,
+            [
+                "creo:actentity:curve#52",
+                "creo:actentity:curve#53",
+                "creo:actentity:curve#44",
+                "creo:actentity:curve#61",
+                "creo:actentity:curve#62",
+                "creo:actentity:curve#50",
+            ]
+        );
+        let curve = &ir.geometry.curves[5];
+        let CurveGeometry::Solved(SolvedCurveGeometry::Composite { segments, .. }) =
+            &curve.geometry
+        else {
+            panic!("a composite curve");
+        };
+        let senses = segments
+            .iter()
+            .map(|segment| (segment.curve.as_str(), segment.same_sense))
+            .collect::<Vec<_>>();
+        assert_eq!(
+            senses,
+            [
+                ("creo:actentity:curve#61", true),
+                ("creo:actentity:curve#62", false),
+            ]
+        );
+        let range = |index: usize| {
+            ir.geometry.curves[index]
+                .parameter_range
+                .map(cadmpeg_ir::topology::IncreasingParameterInterval::endpoints)
+        };
+        assert_eq!(range(0), Some([0.0, std::f64::consts::PI]));
+        assert_eq!(range(3), Some([0.0, 40.0]));
+    }
+
+    #[test]
+    fn a_repeated_curve_identifier_keeps_the_later_composite_unread() {
+        let (ir, losses) =
+            transfer([named_payload(), positional_payload(), positional_payload()].concat());
+        assert_eq!(ir.geometry.curves.len(), 6);
+        let [loss] = losses.as_slice() else {
+            panic!("one loss: {losses:?}");
+        };
+        assert!(loss.message.contains("50"));
     }
 
     /// Point feature 7 and curve feature 8, whose spline is entity 12 and whose

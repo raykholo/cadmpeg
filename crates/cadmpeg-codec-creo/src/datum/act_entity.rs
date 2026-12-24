@@ -6,7 +6,9 @@ use cadmpeg_core::bytes::find_from as find;
 use cadmpeg_ir::units::FiniteVector;
 
 use crate::psb;
-use crate::surface::fillet::read_scalars;
+use crate::surface::fillet::{read_angle, read_scalars};
+
+pub(crate) mod composite;
 
 const POINT_LABEL: &[u8] = b"\xe0\x00entity_ptr(point)\x00";
 const POINT_CLASS_LABEL: &[u8] = b"\xe0\x00entity(point)\x00";
@@ -48,6 +50,8 @@ pub(crate) enum Stored<T> {
 pub(crate) struct DatumPointRecord {
     /// Entity identifier of the point.
     pub(crate) id: u32,
+    /// Offset of the point record in the section.
+    pub(crate) offset: usize,
     /// Identifier of the feature the record names as its owner.
     pub(crate) feature_id: u32,
     /// Model-space position in the model length unit.
@@ -129,16 +133,37 @@ impl<'a> Cursor<'a> {
         self.scalars(3)?.try_into().ok()
     }
 
+    /// One angle of an arc record.
+    fn angle(&mut self) -> Option<f64> {
+        let (value, end) = read_angle(self.body, self.at)?;
+        self.at = end;
+        Some(value)
+    }
+
     /// Pass one named integer field that states a number or null.
     fn skip_integer(&mut self, label: &[u8]) -> Option<()> {
         self.expect(label)?;
         if self.peek() == Some(0xf1) {
             self.expect(b"\xf1")?;
         }
+        self.skip_nullable()
+    }
+
+    /// Pass one integer that states a number or null.
+    fn skip_nullable(&mut self) -> Option<()> {
         if self.peek() == Some(0xf6) {
             return self.expect(b"\xf6");
         }
         self.compact().map(drop)
+    }
+
+    /// Pass one `f7` class reference, when one stands here.
+    fn skip_class(&mut self) -> Option<()> {
+        if self.peek() == Some(psb::token::ENTITY_REF) {
+            self.expect(&[psb::token::ENTITY_REF])?;
+            self.compact()?;
+        }
+        Some(())
     }
 
     /// The NUL-terminated name and the display bytes up to their `e2 10` end.
@@ -179,8 +204,7 @@ fn point_table(body: &[u8], from: usize) -> Option<Vec<DatumPointRecord>> {
     cursor.compact()?;
     cursor.expect(b"\xe0\x02pnt\0\xf8\x03")?;
     let position = cursor.triple()?;
-    cursor.expect(b"\xe0\x01ref_id\0")?;
-    cursor.compact()?;
+    cursor.skip_integer(b"\xe0\x01ref_id\0")?;
     cursor.expect(b"\xe0\x01feat_id\0")?;
     let feature_id = cursor.compact()?;
     cursor.expect(b"\xf1\xf7")?;
@@ -189,6 +213,7 @@ fn point_table(body: &[u8], from: usize) -> Option<Vec<DatumPointRecord>> {
     let tail = cursor.name_and_tail()?;
     let mut points = vec![DatumPointRecord {
         id,
+        offset: from,
         feature_id,
         position,
     }];
@@ -200,17 +225,20 @@ fn point_table(body: &[u8], from: usize) -> Option<Vec<DatumPointRecord>> {
     cursor.compact()?;
     loop {
         (points.len() < MAX_DATUM_RECORDS).then_some(())?;
+        let offset = cursor.at;
         let id = cursor.compact()?;
         (cursor.compact()? == POINT_TYPE).then_some(())?;
         cursor.expect(b"\xe2\x02")?;
         cursor.compact()?;
         let position = cursor.triple()?;
-        cursor.compact()?;
+        cursor.skip_nullable()?;
         let feature_id = cursor.compact()?;
         cursor.expect(b"\xe3\x21")?;
-        (cursor.name_and_tail()? == tail).then_some(())?;
+        repeats_display(tail, cursor.name_and_tail()?).then_some(())?;
+        points.iter().all(|point| point.id != id).then_some(())?;
         points.push(DatumPointRecord {
             id,
+            offset,
             feature_id,
             position,
         });
@@ -220,6 +248,17 @@ fn point_table(body: &[u8], from: usize) -> Option<Vec<DatumPointRecord>> {
             _ => return None,
         }
     }
+}
+
+/// Whether a positional row has the display bytes of the named record. The named
+/// record can hold one `f7` class reference that the rows omit.
+fn repeats_display(named: &[u8], row: &[u8]) -> bool {
+    let Some(class) = named.iter().zip(row).position(|(named, row)| named != row) else {
+        return named == row;
+    };
+    named.get(class) == Some(&psb::token::ENTITY_REF)
+        && psb::complete_compact_int(named, class + 1)
+            .is_some_and(|(_, end)| named.get(end..) == row.get(class..))
 }
 
 /// Read the named coordinate-system records of an `ActEntity` payload.
@@ -269,7 +308,7 @@ fn coordinate_system_record(body: &[u8], offset: usize) -> Option<CoordinateSyst
 /// Read the spline of the composite datum curve of an `ActEntity` payload.
 ///
 /// Only a composite with one component, stored as the named `entity(spline)`
-/// record, is read.
+/// record, is read. [`composite`] reads the composites of lines and arcs.
 pub(crate) fn datum_curve(body: &[u8]) -> Stored<DatumSplineRecord> {
     let Some(first) = find(body, CURVE_LABEL, 0) else {
         return Stored::Absent;

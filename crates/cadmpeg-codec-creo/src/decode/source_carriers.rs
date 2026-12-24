@@ -15,7 +15,9 @@ use cadmpeg_ir::geometry::{
 use cadmpeg_ir::ids::{CurveId, EdgeId, SurfaceId};
 use cadmpeg_ir::products::Occurrence;
 use cadmpeg_ir::scalar::PositiveReal;
-use cadmpeg_ir::topology::{Body, Coedge, Edge, EdgeCarrier, Face, Point, Vertex};
+use cadmpeg_ir::topology::{
+    Body, Coedge, Edge, EdgeCarrier, Face, IncreasingParameterInterval, Point, Vertex,
+};
 use cadmpeg_ir::transform::Transform;
 
 use super::feature_record::FeatureRecord;
@@ -304,6 +306,21 @@ impl SourceUnitCarriers {
                     other => other,
                 },
             )?;
+            if let Some(range) = curve.parameter_range.as_mut() {
+                let parameter_scale =
+                    crate::decode::build::units::curve_parameter_scale(ctx, geometry, scale)?;
+                if let Some(parameter_scale) = parameter_scale {
+                    let scaled = range
+                        .endpoints()
+                        .map(|endpoint| endpoint * parameter_scale.get());
+                    *range = IncreasingParameterInterval::new(scaled).ok_or_else(|| {
+                        CodecError::NotImplemented(
+                            "Creo scaled curve parameter range must be finite and increasing"
+                                .into(),
+                        )
+                    })?;
+                }
+            }
         }
         self.curves.insert(source_id, source_geometry);
         ir.geometry.curves.push(curve);
