@@ -590,12 +590,23 @@ fn analytic_normal(surface: &Surface, at: V3) -> Option<V3> {
         Surface::Torus {
             frame,
             major_radius,
+            minor_radius,
             ..
         } => {
             let axis = unit(frame_axis(frame))?;
             let offset = sub(at, frame.origin);
             let radial = unit(sub(offset, scale(axis, dot(offset, axis))))?;
-            Some(sub(offset, scale(radial, *major_radius)))
+            let outer = sub(offset, scale(radial, *major_radius));
+            let inner = sub(offset, scale(radial, -major_radius));
+            // The tube centre of a point on the inner sheet of a
+            // self-intersecting torus lies across the axis, and the normal
+            // points toward it.
+            let miss = |arm: V3| (norm(arm) - minor_radius.abs()).abs();
+            Some(if miss(outer) <= miss(inner) {
+                outer
+            } else {
+                scale(inner, -1.0)
+            })
         }
         _ => None,
     }
@@ -832,6 +843,35 @@ mod tests {
             let carrier = face_carrier(&face).unwrap();
             assert!(matches!(carrier.geometry, SolvedSurfaceGeometry::Nurbs(_)));
             assert_eq!(carrier.reduced, Some(expected));
+        }
+    }
+
+    #[test]
+    fn a_torus_normal_points_to_the_tube_centre_on_the_inner_sheet() {
+        for (major_radius, minor_radius) in [(5.0, 1.0), (1.0, 3.0)] {
+            let surface = Surface::Torus {
+                frame: Frame {
+                    origin: [0.0; 3],
+                    x_axis: [1.0, 0.0, 0.0],
+                    y_axis: [0.0, 1.0, 0.0],
+                },
+                major_radius,
+                minor_radius,
+                tube_start: 0.0,
+            };
+            for v in [0.3_f64, 1.0, 2.5, 3.5, 5.0] {
+                // At `u = 0` the derivatives are `(0, rho, 0)` and
+                // `minor (-sin v, 0, cos v)`.
+                let rho = minor_radius.mul_add(v.cos(), major_radius);
+                let at = [rho, 0.0, minor_radius * v.sin()];
+                let expected = [rho * v.cos(), 0.0, rho * v.sin()];
+                let normal = analytic_normal(&surface, at).unwrap();
+                let agreement = dot(normal, expected) / (norm(normal) * norm(expected));
+                assert!(
+                    (agreement - 1.0).abs() < 1e-12,
+                    "radii {major_radius}, {minor_radius} at {v}"
+                );
+            }
         }
     }
 

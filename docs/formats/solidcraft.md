@@ -114,7 +114,9 @@ surface and loops, edges with their curve, interval, and uses, and
 vertices, all in millimetres and radians. A face or an edge can carry
 `nurbs`, the NURBS form whose parameters its domain, pcurves, and interval
 use. Loops are stored about the surface's natural normal; an oriented
-face with `forward` false uses the face reversed.
+face with `forward` false uses the face reversed. The
+natural normal of a `torus` points away from the tube centre, except on the
+inner sheet of a self-intersecting torus, where it points toward it.
 
 A slice that starts with `SCMESH01` is a mesh body: a 32-bit little-endian
 header length, the JSON header (`positions`, `triangles`,
