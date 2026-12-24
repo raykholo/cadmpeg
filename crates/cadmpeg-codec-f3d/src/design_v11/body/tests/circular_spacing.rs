@@ -503,6 +503,7 @@ fn a_circular_component_pattern_states_its_seed_and_the_sides_that_its_placement
     use std::f64::consts::{FRAC_PI_2, FRAC_PI_4, TAU};
     for (angle, turns) in [
         (FRAC_PI_2, vec![FRAC_PI_2]),
+        (-FRAC_PI_2, vec![-FRAC_PI_4, -FRAC_PI_2]),
         (FRAC_PI_2, vec![FRAC_PI_4, FRAC_PI_2]),
         (TAU, vec![TAU / 3.0, 2.0 * TAU / 3.0]),
     ] {
@@ -522,7 +523,10 @@ fn a_circular_component_pattern_states_its_seed_and_the_sides_that_its_placement
                 .iter()
                 .map(|instance| (instance.index.0.clone(), instance.occurrences.clone()))
                 .collect::<Vec<_>>(),
-            [(vec![1], vec![occurrence("a")]), (vec![2], vec![occurrence("b")])][..turns.len()]
+            [
+                (vec![1], vec![occurrence("a")]),
+                (vec![2], vec![occurrence("b")])
+            ][..turns.len()]
         );
         let PatternLayout::Circular(layout) = &pattern.layout else {
             panic!("expected a circular layout")

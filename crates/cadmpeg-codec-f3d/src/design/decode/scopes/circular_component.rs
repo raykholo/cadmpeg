@@ -169,8 +169,7 @@ fn scope_lists(
         at = after;
     }
     marked_record_reference(bytes, at + trailer::MEMBER_REFERENCE)?;
-    (fixed_utf16_ascii_eq(bytes, at + trailer::NULL_KEY, NULL_KEY)
-        == Some(at + trailer::ZERO_RUN)
+    (fixed_utf16_ascii_eq(bytes, at + trailer::NULL_KEY, NULL_KEY) == Some(at + trailer::ZERO_RUN)
         && bytes.get(at + trailer::ZERO_RUN..at + trailer::LEN) == Some(&[0; 3])
         && at + trailer::LEN == end)
         .then_some((placements, paths))
@@ -197,10 +196,7 @@ fn relation_carrier(
         let carrier = marked_record_reference(frame, relation::REFERENCE_MARKER)?;
         marked_record_reference(frame, middle)?;
         (frame.get(HEADER_LEN..relation::REFERENCE_MARKER) == Some(&[0; 10])
-            && frame
-                .get(states..middle)?
-                .iter()
-                .all(|state| *state <= 1)
+            && frame.get(states..middle)?.iter().all(|state| *state <= 1)
             && frame.get(owner - 1) == Some(&0))
         .then_some((carrier, marked_record_reference(frame, owner)?))
     });
