@@ -2267,8 +2267,10 @@ impl F3dLossCode {
             Self::HoleThroughAllAssumed => "feature.hole-through-all-assumed",
             Self::HoleTerminationUnresolved => "feature.hole-termination-unresolved",
             Self::HoleStartFaceAssumed => "feature.hole-start-face-assumed",
-            Self::HolePositionSketchPointUnresolved => "hole.position-sketch-point-unresolved",
-            Self::HoleStartFaceFirstAssumed => "hole.start-face-first-assumed",
+            Self::HolePositionSketchPointUnresolved => {
+                "feature.hole-position-sketch-point-unresolved"
+            }
+            Self::HoleStartFaceFirstAssumed => "feature.hole-start-face-first-assumed",
             Self::HoleEdgeFractionAssumed => "feature.hole-edge-fraction-assumed",
             Self::HoleThreadMinorDiameterAssumed => "feature.hole-thread-minor-diameter-assumed",
             Self::HoleTappedDiameterStored => "feature.hole-tapped-diameter-stored",
@@ -4994,8 +4996,8 @@ mod tests {
                 "feature.hole-through-all-assumed",
                 "feature.hole-termination-unresolved",
                 "feature.hole-start-face-assumed",
-                "hole.position-sketch-point-unresolved",
-                "hole.start-face-first-assumed",
+                "feature.hole-position-sketch-point-unresolved",
+                "feature.hole-start-face-first-assumed",
                 "feature.hole-edge-fraction-assumed",
                 "feature.hole-tapped-diameter-stored",
                 "feature.hole-thread-minor-diameter-assumed",
