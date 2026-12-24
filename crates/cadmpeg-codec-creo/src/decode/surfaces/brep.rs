@@ -26,7 +26,6 @@ use super::super::expanded::half_edge_ref;
 use super::super::native::annotate;
 use super::super::records::CreoFaceAdmissionRejectionRecord;
 use super::super::sweep::profiles::line_pcurve;
-use super::super::sweep::surfaces::{sampled_sweep_circle_range, SampledCircleRange};
 use super::super::uniqueness::{exactly_one, ExactIdPositions, NumberedIdentityPositions};
 use crate::decode::analytic::carriers::{
     geometry_section_record, native_face_orientations, ordered_face_loops,
@@ -44,9 +43,8 @@ use crate::decode::analytic::pcurve_geometry::{
     meridian_circle_pcurve, ruled_generator_line_pcurve, surface_of_revolution_parallel_pcurve,
 };
 use crate::decode::analytic::pcurves::{
-    bounded_cylinder_circle_parameter_range, canonicalized_pcurve_endpoints,
-    pcurve_backed_periodic_conic_parameter_range, planar_curve_pcurve,
-    unique_oriented_native_pcurve, NamedSurfaces, NativePcurveCandidates,
+    canonicalized_pcurve_endpoints, planar_curve_pcurve, unique_oriented_native_pcurve,
+    NamedSurfaces, NativePcurveCandidates,
 };
 use crate::decode::analytic::vertices::{
     solve_topological_vertices, TopologicalVertexSolveDiagnostics,
@@ -56,6 +54,7 @@ use super::{fc05_cap_pair_model_frame, fc05_model_frame, NativeSurfaceNamespaces
 
 mod arc_loop;
 mod cone_generator;
+mod conic_side;
 mod cylinder_intersection;
 mod regions;
 mod ruled_boundaries;
@@ -3774,6 +3773,24 @@ pub(in super::super) fn transfer_native_brep(
         &refused_revolution_ranges,
         losses,
     );
+    conic_side::withhold_faces_without_stated_side(
+        ctx,
+        conic_side::SideSources {
+            scan,
+            surfaces: &ir.geometry.surfaces,
+            positions: &surface_positions,
+            pcurves: &native_pcurves,
+            carriers: source_carriers,
+        },
+        (&ir.geometry.curves, &model_curves),
+        |curve_id| {
+            let vertices = edge_vertices.get(&curve_id)?;
+            (vertices[0] != vertices[1]).then(|| vertices.map(|vertex| solved_vertices[&vertex]))
+        },
+        |curve_id| revolution_ranges.contains_key(&curve_id),
+        &mut eligible_faces,
+        losses,
+    )?;
     report_incomplete_compact_frame_components(scan, &eligible_faces, losses);
     let (unowned_face_ids, unowned_loop_curves, body_loop_curves) =
         exclude_explicit_unowned_faces(scan, &mut eligible_faces, &mut face_regions, losses);
@@ -4020,69 +4037,38 @@ pub(in super::super) fn transfer_native_brep(
                 if range.is_none() {
                     range = orient_nonperiodic_conic_edge_carrier(&mut geometry, points);
                 }
+                let refused_bound_circle = refused_revolution_ranges.contains(curve_id);
                 if range.is_none() {
                     if let Some(faces) = curve_faces.get(curve_id).copied() {
-                        let sampled_range = sampled_sweep_circle_range(
-                            ctx,
+                        let stated = conic_side::SideSources {
                             scan,
+                            surfaces: &ir.geometry.surfaces,
+                            positions: &surface_positions,
+                            pcurves: &native_pcurves,
+                            carriers: source_carriers,
+                        }
+                        .stated_range(
+                            ctx,
                             &mut geometry,
                             (*curve_id, faces),
-                            &ir.geometry.surfaces,
                             points,
-                            source_carriers,
+                            refused_bound_circle,
+                            losses,
                         )?;
-                        let unrelated = matches!(sampled_range, SampledCircleRange::Unrelated);
-                        match sampled_range {
-                            SampledCircleRange::Admitted(sampled_range) => {
-                                range = Some(sampled_range);
-                                sampled_sweep_circles.insert(*curve_id);
-                            }
-                            SampledCircleRange::Refused(loss) => losses.push(loss),
-                            SampledCircleRange::Unrelated => {}
-                        }
-                        if unrelated {
-                            range = pcurve_backed_periodic_conic_parameter_range(
-                                ctx,
-                                &mut geometry,
-                                (*curve_id, faces),
-                                &native_pcurves,
-                                (&ir.geometry.surfaces, &surface_positions),
-                                points,
-                                source_carriers,
-                            )?;
-                            match crate::decode::sweep::surfaces::sampled_hole_circle_range(
-                                ctx,
-                                scan,
-                                &mut geometry,
-                                (*curve_id, faces),
-                                &ir.geometry.surfaces,
-                                points,
-                                source_carriers,
-                            )? {
-                                SampledCircleRange::Admitted(hole_range) => {
-                                    range = Some(hole_range);
+                        if let Some((stated, evidence)) = stated {
+                            range = Some(stated);
+                            match evidence {
+                                conic_side::SideEvidence::SweepSample => {
+                                    sampled_sweep_circles.insert(*curve_id);
+                                }
+                                conic_side::SideEvidence::HoleSample => {
                                     sampled_hole_circles.insert(*curve_id);
                                 }
-                                SampledCircleRange::Refused(loss) => losses.push(loss),
-                                SampledCircleRange::Unrelated => {}
+                                conic_side::SideEvidence::BoundedCylinder => {
+                                    bounded_circle_curves.insert(*curve_id);
+                                }
+                                conic_side::SideEvidence::Chart => {}
                             }
-                        }
-                    }
-                }
-                let refused_bound_circle = refused_revolution_ranges.contains(curve_id);
-                if range.is_none() && !refused_bound_circle {
-                    if let Some(faces) = curve_faces.get(curve_id).copied() {
-                        range = bounded_cylinder_circle_parameter_range(
-                            ctx,
-                            scan,
-                            &mut geometry,
-                            faces,
-                            &ir.geometry.surfaces,
-                            points,
-                            source_carriers,
-                        )?;
-                        if range.is_some() {
-                            bounded_circle_curves.insert(*curve_id);
                         }
                     }
                 }

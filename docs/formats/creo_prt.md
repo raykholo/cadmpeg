@@ -4380,6 +4380,12 @@ major and minor radii before applying `atan2`. The selected arc supplies the
 ordered angular interval. Coincident endpoints select a full-turn interval
 when the mapped midpoint is antipodal to the endpoint. Every endpoint-matching
 pcurve on an evaluable adjacent face must select the same interval.
+When no face pcurve selects an arc and exactly one complete two-chart path of
+at least three samples names the edge, its middle sample selects the arc. Both
+charts must map that sample to one model point. The point must lie on the conic
+and strictly inside exactly one of the two arcs. An open circular or elliptic
+edge whose arc no stored evidence selects withholds each face it bounds, with a
+`revolution-boundary-interval-unresolved` loss that names the face and the edge.
 When every transferred use of a periodic conic edge is a one-half-edge closed
 native loop, its half-edge orbit binds the same solved vertex at both ends, and
 no native pcurve candidate is present, the loop defines one full carrier
