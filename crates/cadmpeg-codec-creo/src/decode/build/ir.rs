@@ -688,6 +688,13 @@ pub(in super::super) fn build_ir(
         &mut annotations,
         &mut transfer_losses,
     )?;
+    super::super::appearance::transfer(
+        ctx,
+        scan,
+        &mut ir,
+        &mut annotations,
+        &mut transfer_losses,
+    )?;
     finish_feature_transfers(
         ctx,
         scan,

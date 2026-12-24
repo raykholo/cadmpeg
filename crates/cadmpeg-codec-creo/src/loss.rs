@@ -404,6 +404,31 @@ pub(crate) enum CreoLossCode {
     AssemblyMemberSaveNumberInferred,
     /// Component placement constraints are not decoded.
     AssemblyConstraintsNotTransferred,
+    /// A color table or an element-color table of the neutral section has a form
+    /// without a reading, so no face takes a color.
+    AppearanceTableUnread,
+    /// An element-color record names no face of the model.
+    AppearanceElementUnresolved,
+    /// The table row of a face color has a channel without a value, or its black
+    /// rests on inferred constants only, so the face takes no color.
+    AppearanceColorUnresolved,
+    /// A color channel takes the value that its token has in the attribute real
+    /// lane of the same section.
+    AppearanceColorConstantInferred,
+    /// A face color index names no row of the color table.
+    AppearanceColorIndexInvalid,
+    /// Face color indices are read as zero-based rows of the color table.
+    AppearanceColorIndexBaseAssumed,
+    /// One of the two side slots of a face states a color; the face takes it on
+    /// both sides.
+    AppearanceSideAssumed,
+    /// The stored colors of one face differ, and no rule selects one.
+    AppearanceSideUnresolved,
+    /// A color that names a surface is stated on each bounded face of it.
+    AppearanceSplitSurfaceAssumed,
+    /// A shading component of a face color has no established value, or is a
+    /// transparency that the color does not state.
+    AppearanceComponentUnresolved,
 }
 }
 
@@ -613,6 +638,16 @@ impl CreoLossCode {
             Self::AssemblyMemberReferenceUnresolved => "assembly.member-reference-unresolved",
             Self::AssemblyMemberSaveNumberInferred => "assembly.member-save-number-inferred",
             Self::AssemblyConstraintsNotTransferred => "assembly.constraints-not-transferred",
+            Self::AppearanceTableUnread => "appearance.table-unread",
+            Self::AppearanceElementUnresolved => "appearance.element-unresolved",
+            Self::AppearanceColorUnresolved => "appearance.color-unresolved",
+            Self::AppearanceColorConstantInferred => "appearance.color-constant-inferred",
+            Self::AppearanceColorIndexInvalid => "appearance.color-index-invalid",
+            Self::AppearanceColorIndexBaseAssumed => "appearance.color-index-base-assumed",
+            Self::AppearanceSideAssumed => "appearance.side-assumed",
+            Self::AppearanceSideUnresolved => "appearance.side-unresolved",
+            Self::AppearanceSplitSurfaceAssumed => "appearance.split-surface-assumed",
+            Self::AppearanceComponentUnresolved => "appearance.component-unresolved",
         }
     }
 
@@ -802,6 +837,16 @@ impl CreoLossCode {
             | Self::DesignRelationUnresolved
             | Self::TopologyFaceBoundaryUnstated
             | Self::NonVisibleCarrierVisibilityNotStated
+            | Self::AppearanceTableUnread
+            | Self::AppearanceElementUnresolved
+            | Self::AppearanceColorUnresolved
+            | Self::AppearanceColorConstantInferred
+            | Self::AppearanceColorIndexInvalid
+            | Self::AppearanceColorIndexBaseAssumed
+            | Self::AppearanceSideAssumed
+            | Self::AppearanceSideUnresolved
+            | Self::AppearanceSplitSurfaceAssumed
+            | Self::AppearanceComponentUnresolved
             | Self::GeneralToleranceUnresolved => Severity::Warning,
         }
     }
@@ -996,6 +1041,16 @@ impl CreoLossCode {
             | Self::AssemblyConstraintsNotTransferred => {
                 LossTaxonomy::AssemblyPlacementsNotTransferred
             }
+            Self::AppearanceTableUnread
+            | Self::AppearanceElementUnresolved
+            | Self::AppearanceColorUnresolved
+            | Self::AppearanceColorConstantInferred
+            | Self::AppearanceColorIndexInvalid
+            | Self::AppearanceColorIndexBaseAssumed
+            | Self::AppearanceSideAssumed
+            | Self::AppearanceSideUnresolved
+            | Self::AppearanceSplitSurfaceAssumed
+            | Self::AppearanceComponentUnresolved => LossTaxonomy::AppearanceReduced,
         }
     }
 
@@ -1236,6 +1291,16 @@ mod tests {
                 "assembly.member-reference-unresolved",
                 "assembly.member-save-number-inferred",
                 "assembly.constraints-not-transferred",
+                "appearance.table-unread",
+                "appearance.element-unresolved",
+                "appearance.color-unresolved",
+                "appearance.color-constant-inferred",
+                "appearance.color-index-invalid",
+                "appearance.color-index-base-assumed",
+                "appearance.side-assumed",
+                "appearance.side-unresolved",
+                "appearance.split-surface-assumed",
+                "appearance.component-unresolved",
             ]
         );
     }

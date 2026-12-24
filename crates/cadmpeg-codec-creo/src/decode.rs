@@ -17,6 +17,7 @@ use crate::container;
 
 mod act_entity;
 pub(crate) mod analytic;
+mod appearance;
 mod assembly;
 mod build;
 mod coverage;

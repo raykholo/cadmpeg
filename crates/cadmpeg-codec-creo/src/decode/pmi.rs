@@ -455,7 +455,7 @@ fn give_up_neutral(
     )
 }
 
-fn section<'a>(scan: &'a ContainerScan<'_>, name: &str) -> Option<View<'a>> {
+pub(super) fn section<'a>(scan: &'a ContainerScan<'_>, name: &str) -> Option<View<'a>> {
     let mut sections = scan
         .framing
         .sections

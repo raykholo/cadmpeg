@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 //! End-to-end Creo decode contracts.
 
+mod appearance;
 mod general_tolerance;
 mod nist_blends;
 mod nist_datums;
@@ -74,6 +75,7 @@ fn nist_ctc_01_brep_agrees_with_its_step_twin() {
     nist_blends::nist_ctc_01_blends_name_the_edges_they_round(&result);
     pmi::nist_ctc_01_transfers_geometric_tolerance_types_and_magnitudes(result.ir());
     nist_ctc_01_definition_states_its_general_tolerance(result.ir());
+    appearance::nist_ctc_01_element_colors_name_no_face(&result);
 }
 
 /// The binary record: 0.1 for one decimal place to 1e-6 for six, and half a
@@ -109,7 +111,8 @@ fn nist_ctc_01_definition_states_its_general_tolerance(ir: &cadmpeg_ir::CadIr) {
     }
 }
 
-fn closed_plane_brep() -> Vec<u8> {
+/// The `VisibGeom` payload of a tetrahedron with the plane faces 1 to 4.
+fn closed_plane_payload() -> Vec<u8> {
     let mut payload = b"srf_array\0\xf8\x04".to_vec();
     for (surface, reversed, u, v, origin) in [
         (1, true, [0.0, 1.0, 0.0], [0.0, 0.0, 1.0], [0.0, 0.0, 0.0]),
@@ -136,7 +139,11 @@ fn closed_plane_brep() -> Vec<u8> {
     ] {
         push_generated_topology_row(&mut payload, curve, faces, next);
     }
-    build_prt("integration", &[("VisibGeom", payload)])
+    payload
+}
+
+fn closed_plane_brep() -> Vec<u8> {
+    build_prt("integration", &[("VisibGeom", closed_plane_payload())])
 }
 
 #[test]
