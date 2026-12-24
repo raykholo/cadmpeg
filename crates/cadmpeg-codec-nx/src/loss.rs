@@ -92,6 +92,9 @@ cadmpeg_ir::loss_codes! {
     /// An open intersection chart end whose LIMIT is absent keeps the chart
     /// endpoint as the exact end.
     IntersectionLimitAbsentAssumed => ("intersection.limit-absent-assumed", Warning, ObjectRecordsUntransferred),
+    /// The stored senses run an edge through the seam of its closed
+    /// intersection chart, and the edge takes that arc.
+    IntersectionSeamArcAssumed => ("intersection.seam-arc-assumed", Warning, ObjectRecordsUntransferred),
     /// A trimmed curve whose stored parameters leave the knot domain of its
     /// intersection chart takes the chart between those parameters.
     IntersectionChartTrimBoundAssumed => ("intersection.chart-trim-bound-assumed", Warning, ObjectRecordsUntransferred),
@@ -202,6 +205,8 @@ cadmpeg_ir::loss_codes! {
     /// A BODY that a SHELL names, that has no emitted SHELL, and that the
     /// stream graph does not hold as a node is withheld.
     TopologyShellWithheld => ("topology.shell-withheld", Warning, TopologyNotTransferred),
+    /// A Parasolid stream holds FACE records, and no face of it is emitted.
+    TopologyFacesNotEmitted => ("topology.faces-not-emitted", Error, TopologyNotTransferred),
     /// An emitted BODY holds a non-null `lattice`, `mesh`, `polyline`,
     /// `boundary_lattice`, `boundary_mesh`, `boundary_polyline`,
     /// `mesh_offset_data`, or a `child` whose list the decoder does not read
@@ -353,6 +358,9 @@ pub(crate) fn project_issue_loss(
             .note(format!(
                 "parasolid#{stream} BODY {body_xmt} is withheld: no SHELL of the body is emitted"
             )),
+        XtProjectIssue::FacesNotEmitted { stream, .. } => {
+            NxLossCode::TopologyFacesNotEmitted.note(format!("parasolid#{stream} {issue}"))
+        }
         XtProjectIssue::BodyFieldsUnprojected {
             stream,
             body_xmt,
@@ -509,6 +517,11 @@ pub(crate) fn xt_loss(
         XtLoss::IntersectionLimitAbsent { stream, offset } => {
             NxLossCode::IntersectionLimitAbsentAssumed.note(format!(
                 "parasolid#{stream} intersection at byte {offset} names a LIMIT record that the stream does not hold; the chart endpoint stands for the exact curve end within the chart's chordal_error."
+            ))
+        }
+        XtLoss::IntersectionSeamArcAssumed { stream, offset } => {
+            NxLossCode::IntersectionSeamArcAssumed.note(format!(
+                "parasolid#{stream} intersection at byte {offset} is a closed chart whose edge runs through its seam in the direction the stored senses give; the edge takes that arc."
             ))
         }
         XtLoss::IntersectionTerminatorChordAssumed { stream, offset } => {
@@ -689,6 +702,7 @@ mod tests {
                 "intersection.terminator-chord-assumed",
                 "intersection.chart-count-assumed",
                 "intersection.limit-absent-assumed",
+                "intersection.seam-arc-assumed",
                 "intersection.chart-trim-bound-assumed",
                 "intersection.off-edge-boundary-assumed",
                 "intersection.cache-tolerance-unverified",
@@ -736,6 +750,7 @@ mod tests {
                 "topology.face-boundary-unstated",
                 "topology.face-sense-invalid",
                 "topology.shell-withheld",
+                "topology.faces-not-emitted",
                 "topology.body-fields-unprojected",
                 "topology.body-child-parts-assumed",
                 "topology.record-unresolved",
@@ -890,6 +905,13 @@ mod tests {
                     offset: 40,
                 },
                 NxLossCode::IntersectionChartCountAssumed,
+            ),
+            (
+                XtLoss::IntersectionSeamArcAssumed {
+                    stream: 1,
+                    offset: 40,
+                },
+                NxLossCode::IntersectionSeamArcAssumed,
             ),
             (
                 XtLoss::CarrierMeshNotTransferred {
