@@ -2236,7 +2236,8 @@ pub(super) fn emit_spindle_surface_with<'a, S: EmitStore<'a>>(
         WrittenSurface {
             reference,
             chart: None,
-            reversed_normal: false,
+            reversed_normal: geometry::WrittenChart::of(solved)
+                .is_some_and(geometry::WrittenChart::reverses_normal),
         },
     );
     if let Some(procedural) = s.tables().procedural_surfaces.get(surface_id) {

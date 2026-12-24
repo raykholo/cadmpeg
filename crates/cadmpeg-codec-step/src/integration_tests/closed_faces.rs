@@ -426,7 +426,9 @@ fn self_intersecting_loopless_torus_keeps_its_loss() {
     }
 }
 
-fn spindle_pole_domain(sense: Sense) {
+/// The solid of one whole sheet. The normal of a reversed parameter frame points outward on
+/// the inner sheet and inward on the outer one.
+fn spindle_pole_domain(sense: Sense, reversed_frame: bool) {
     let major: f64 = 2.0;
     let minor: f64 = 5.0;
     let height = (minor * minor - major * major).sqrt();
@@ -434,40 +436,42 @@ fn spindle_pole_domain(sense: Sense) {
     let apple =
         2.0 * PI * (minor * minor * height - height.powi(3) / 3.0 + major * minor * minor * angle);
     let lemon = apple - 2.0 * PI * PI * major * minor * minor;
-    let volume = if sense == Sense::Forward {
+    let volume = if (sense == Sense::Forward) != reversed_frame {
         apple
     } else {
         lemon
     };
     let mut ir = CadIr::empty();
-    solid(
-        &mut ir,
-        vec![(
-            SolvedSurfaceGeometry::Torus(
-                TorusSurface::try_new(
-                    Point3::new(0.0, 0.0, 0.0),
-                    Vector3::new(0.0, 0.0, 1.0),
-                    Vector3::new(1.0, 0.0, 0.0),
-                    major,
-                    minor,
-                )
-                .expect("spun circle carrier"),
-            ),
-            sense,
-        )],
+    let torus = TorusSurface::try_new(
+        Point3::new(0.0, 0.0, 0.0),
+        Vector3::new(0.0, 0.0, 1.0),
+        Vector3::new(1.0, 0.0, 0.0),
+        major,
+        minor,
+    )
+    .expect("spun circle carrier");
+    let torus = TorusSurface::with_parameter_frame_reversed(
+        torus.center(),
+        *torus.frame(),
+        torus.major_radius(),
+        torus.minor_radius(),
+        reversed_frame,
     );
+    solid(&mut ir, vec![(SolvedSurfaceGeometry::Torus(torus), sense)]);
     pole_pair(&mut ir, height);
     round_trip(&ir, &[volume]);
 }
 
 #[test]
 fn spindle_apple_pole_domain_round_trips_as_an_exact_solid() {
-    spindle_pole_domain(Sense::Forward);
+    spindle_pole_domain(Sense::Forward, false);
+    spindle_pole_domain(Sense::Reversed, true);
 }
 
 #[test]
 fn spindle_lemon_pole_domain_round_trips_as_an_exact_solid() {
-    spindle_pole_domain(Sense::Reversed);
+    spindle_pole_domain(Sense::Reversed, false);
+    spindle_pole_domain(Sense::Forward, true);
 }
 
 #[test]

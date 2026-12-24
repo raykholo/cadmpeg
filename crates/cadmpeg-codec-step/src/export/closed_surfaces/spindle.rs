@@ -25,14 +25,18 @@ pub(in crate::export) struct Spindle {
 
 impl Builder<'_> {
     pub(in crate::export) fn spindle_bound(&self, face: &Face) -> Option<ClosedBound> {
-        let SolvedSurfaceGeometry::Torus(torus) = self
+        let solved = self
             .surfaces
             .get(face.surface.as_str())?
             .geometry
-            .solved()?
-        else {
+            .solved()?;
+        let SolvedSurfaceGeometry::Torus(torus) = solved else {
             return None;
         };
+        // The face sense about the normal of the torus as it is written.
+        let forward = (face.sense == Sense::Forward)
+            != geometry::WrittenChart::of(solved)
+                .is_some_and(geometry::WrittenChart::reverses_normal);
         let major = torus.major_radius().get();
         let minor = torus.minor_radius().get();
         let face_loops = face.loops.boundary()?;
@@ -66,7 +70,7 @@ impl Builder<'_> {
                 ProceduralSurfaceDefinition::DegenerateTorus { select_outer } => *select_outer,
                 _ => return None,
             },
-            None => face.sense == Sense::Forward,
+            None => forward,
         };
         let angle = (-major / minor).acos();
         let interval = if outer {
@@ -108,7 +112,7 @@ impl Builder<'_> {
             interval,
             vertices: vertices.try_into().ok()?,
             meridian,
-            forward: face.sense == Sense::Forward,
+            forward,
         })))
     }
 }
