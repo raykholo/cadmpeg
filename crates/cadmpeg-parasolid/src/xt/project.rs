@@ -1022,9 +1022,16 @@ pub(crate) fn emit_topology(
                 else {
                     return Ok(None);
                 };
+                let geometry = pcurve_inside_directrix_domain(
+                    adaptive_geometry_budget.ctx,
+                    &source_index,
+                    &surface,
+                    &pcurve.geometry,
+                )?
+                .unwrap_or_else(|| pcurve.geometry.clone());
                 Ok(Some((
                     surface,
-                    pcurve.geometry.clone(),
+                    geometry,
                     parameter_range,
                     pcurve.fit_tolerance(),
                 )))
@@ -1046,7 +1053,7 @@ pub(crate) fn emit_topology(
                         ]
                         .into_iter()
                         .flatten()
-                        .fold(POLE_VERTEX_RESOLUTION_MM, f64::max);
+                        .fold(LINEAR_RESOLUTION_MM, f64::max);
                         (Point3::distance(*position, pole) <= allowance).then_some(*position)
                     }
                     None => Some(pole),
@@ -1756,6 +1763,16 @@ pub(crate) fn emit_topology(
         });
         face_surfaces_by_xmt.insert(node.xmt(), surface_ref);
         faces.insert(node.xmt(), id);
+    }
+    if faces.is_empty() {
+        let stated = graph.stated_face_count();
+        if stated > 0 {
+            projection_issues.push(XtProjectIssue::FacesNotEmitted {
+                stream: stream_index,
+                faces: stated,
+                refusal: graph.shell_refusal(),
+            });
+        }
     }
     leave_out_unresolved_boundaries(
         &mut left_out,
@@ -3614,7 +3631,7 @@ impl CurvePointCache {
 /// A `TRIMMED_CURVE` applies its sense after that of its basis curve, so each
 /// `-` in the chain of basis curves reverses the direction once
 /// (`parasolid.md` §6.4).
-fn curve_sense(
+pub(crate) fn curve_sense(
     graph: &Graph,
     reversed_curves: &BTreeSet<u32>,
     mut xmt: u32,
@@ -3666,9 +3683,88 @@ fn curve_sense(
     })
 }
 
-/// Distance in millimetres within which a vertex lies at a sphere pole: the
-/// modeller linear resolution, `1e-8` m.
-const POLE_VERTEX_RESOLUTION_MM: f64 = 1.0e-5;
+/// The modeller linear resolution, `1e-8` m, in millimetres.
+const LINEAR_RESOLUTION_MM: f64 = 1.0e-5;
+
+/// `pcurve` with the poles that leave the spline domain of the directrix of
+/// `surface` moved onto the end of that domain, when `surface` is a linear
+/// sweep or an axis revolution.
+///
+/// The directrix has no point outside its domain, so an edge lifted from such
+/// a pcurve has no point there either. `None` when no pole leaves the domain,
+/// and when a pole leaves it by more than modeler floating-point noise or by
+/// more than the modeller linear resolution along the directrix.
+fn pcurve_inside_directrix_domain(
+    ctx: &DecodeContext<'_>,
+    index: &cadmpeg_ir::index::ModelIndex<'_>,
+    surface: &SurfaceId,
+    pcurve: &PcurveGeometry,
+) -> Result<Option<PcurveGeometry>, CodecError> {
+    use cadmpeg_ir::index::StandardIndex;
+    use cadmpeg_ir::units::FinitePoint2;
+
+    let PcurveGeometry::Nurbs { nurbs } = pcurve else {
+        return Ok(None);
+    };
+    let (directrix, along_v) = match index
+        .procedural_surface_for_surface(surface.as_str(), StandardIndex)
+        .map(ProceduralSurface::definition)
+    {
+        Some(ProceduralSurfaceDefinition::LinearSweep(sweep)) => (sweep.directrix(), false),
+        Some(ProceduralSurfaceDefinition::AxisRevolution(revolution)) => {
+            (revolution.directrix(), true)
+        }
+        _ => return Ok(None),
+    };
+    let Some(directrix) = index.curves(directrix.as_str(), StandardIndex) else {
+        return Ok(None);
+    };
+    let Some(SolvedCurveGeometry::Nurbs(spline)) = directrix.geometry.solved() else {
+        return Ok(None);
+    };
+    if spline.periodic() {
+        return Ok(None);
+    }
+    let Some(domain) = cadmpeg_ir::eval::nurbs_curve_parameter_domain(spline)
+        .map(cadmpeg_ir::topology::IncreasingParameterInterval::endpoints)
+    else {
+        return Ok(None);
+    };
+    let poles = nurbs.control_points();
+    let [low, high] = poles
+        .iter()
+        .map(|pole| if along_v { pole.v } else { pole.u })
+        .fold([f64::INFINITY, f64::NEG_INFINITY], |[low, high], value| {
+            [low.min(value), high.max(value)]
+        });
+    let excess = [(domain[0], domain[0] - low), (domain[1], high - domain[1])];
+    if excess.iter().all(|(_, beyond)| *beyond <= 0.0)
+        || clamped_to_domain(domain, [low, high]).is_none()
+    {
+        return Ok(None);
+    }
+    for (end, beyond) in excess {
+        if beyond <= 0.0 {
+            continue;
+        }
+        let tangent = finite_or_refusal(cadmpeg_ir::eval::decode::curve_tangent(
+            cadmpeg_ir::eval::admission::EvaluationAdmission::Decode(ctx),
+            &directrix.geometry,
+            end,
+        ))?;
+        if tangent.is_none_or(|tangent| tangent.norm() * beyond > LINEAR_RESOLUTION_MM) {
+            return Ok(None);
+        }
+    }
+    let mut inside = nurbs.clone();
+    inside.try_map_control_points(|_, pole| {
+        let mut pole = pole.get();
+        let along = if along_v { &mut pole.v } else { &mut pole.u };
+        *along = along.clamp(domain[0], domain[1]);
+        FinitePoint2::try_from(pole).map_err(CodecError::malformed)
+    })?;
+    Ok(Some(PcurveGeometry::Nurbs { nurbs: inside }))
+}
 
 /// The pole of a sphere at which `pcurve` lies, when the support is a sphere
 /// and the pcurve holds the latitude at `±π/2`: the edge it bounds is a point.

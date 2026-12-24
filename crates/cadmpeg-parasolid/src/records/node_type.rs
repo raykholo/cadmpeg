@@ -10,7 +10,7 @@ pub(crate) const INSTANCE: u16 = 11;
 /// A body, `BODY`.
 pub const BODY: u16 = 12;
 /// A shell, `SHELL`.
-pub(crate) const SHELL: u16 = 13;
+pub const SHELL: u16 = 13;
 /// A face, `FACE`.
 pub const FACE: u16 = 14;
 /// A loop of fins, `LOOP`.
