@@ -27,7 +27,9 @@ use cadmpeg_ir::design::ids::{SketchEntityId, SketchId};
 use cadmpeg_ir::math::{Point2, Point3, Vector3};
 
 fn extrude_group(members: Vec<u32>) -> DesignExtrudeSelectionGroup {
-    let member_offsets = vec![37; members.len()];
+    // Each reference after the first moves the fields behind the run by 11 bytes.
+    let run = 11 * cadmpeg_core::decode::u64_from_index(members.len() - 1);
+    let member_offsets = (37..=37 + run).step_by(11).collect();
     DesignExtrudeSelectionGroup::try_from(DesignExtrudeSelectionGroupWire {
         id: "f3d:Design/BulkStream.dat:selection-group#9".into(),
         scope_record_index: 7,
@@ -39,13 +41,13 @@ fn extrude_group(members: Vec<u32>) -> DesignExtrudeSelectionGroup {
         members,
         member_offsets,
         opaque_index: 1,
-        opaque_index_offset: 47,
+        opaque_index_offset: 47 + run,
         opaque_scalar: 0.0,
-        opaque_scalar_offset: 51,
+        opaque_scalar_offset: 51 + run,
         variant: Some(false),
         typed_references: false,
         paired_class_tag: "277".to_owned(),
-        paired_byte_offset: 100,
+        paired_byte_offset: 100 + run,
     })
     .unwrap()
 }
