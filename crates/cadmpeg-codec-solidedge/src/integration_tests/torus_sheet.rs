@@ -3,6 +3,8 @@
 use super::{charged, decode_partition};
 use crate::loss::SolidEdgeLossCode;
 use cadmpeg_ir::geometry::procedural_surfaces::ProceduralSurfaceDefinition;
+use cadmpeg_ir::geometry::SolvedSurfaceGeometry;
+use cadmpeg_ir::topology::Sense;
 use cadmpeg_parasolid::test_support::xt_nodes::XtNodes;
 
 const POLE: u16 = 100;
@@ -126,4 +128,27 @@ fn ordinary_ring_torus_stays_unchanged() {
         &result,
         SolidEdgeLossCode::SurfaceTorusSheetUnresolved
     ));
+}
+
+#[test]
+fn a_negative_ring_radius_reverses_the_parameter_frame_and_keeps_the_face_sense() {
+    for (major, point) in [
+        (0.007, [0.012, 0.0, 0.0]),
+        (0.003, [0.008, 0.0, 0.0]),
+        (0.003, [0.002, 0.0, 0.0]),
+    ] {
+        for (stored, reversed) in [(major, false), (-major, true)] {
+            let result = torus(stored, &[point]);
+            let [face] = result.ir().geometry.faces.as_slice() else {
+                panic!("one face");
+            };
+            assert_eq!(face.sense, Sense::Forward);
+            let Some(SolvedSurfaceGeometry::Torus(read)) =
+                result.ir().geometry.surfaces[0].geometry.solved()
+            else {
+                panic!("a torus");
+            };
+            assert_eq!(read.parameter_frame_reversed(), reversed);
+        }
+    }
 }

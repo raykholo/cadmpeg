@@ -2390,8 +2390,10 @@ charges `surface.torus-sheet-assumed`. Faces on different sheets, a face
 with samples on both sheets, a boundary only at the poles, or an
 out-of-tolerance sample without a clearly nearer sheet leave the plain torus and charge `surface.torus-sheet-unresolved` with the
 reason. Ring tori are unchanged. Parasolid can store a negative major
-radius. The shared Parasolid reader maps it to a positive radius; sheet
-selection uses geometry and does not use the stored sign.
+radius. The shared Parasolid reader maps it to a positive radius in a
+reversed parameter frame, whose normal is the stored normal, so the face
+sense does not change; sheet selection uses geometry and does not use the
+stored sign.
 
 A line's distance
 parameter has the model-space length unit. A body's `res_linear` field is

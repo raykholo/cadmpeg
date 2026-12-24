@@ -1605,14 +1605,7 @@ pub(crate) fn project(
             .copied()
             .filter(|_| face.surface != face.index);
         if let Some(carrier) = carrier {
-            let negative_major = matches!(
-                geometry::analytic(carrier),
-                Some(cadmpeg_parasolid::geometry::Analytic::Surface {
-                    negative_major: true,
-                    ..
-                })
-            );
-            if (carrier.char("sense") == Some(b'-')) != negative_major {
+            if carrier.char("sense") == Some(b'-') {
                 face_sense = reverse(face_sense);
             }
             if spun_lineage(&nodes, carrier) {
