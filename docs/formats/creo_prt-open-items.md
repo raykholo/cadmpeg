@@ -1699,6 +1699,9 @@ array order. A selected-set graph with the same counts and degrees as an
 exported appearance set does not prove unique individual face identity under
 symmetry. Nonempty property pointers are outside the empty-body grammar.
 
+The decoder states the color of one defined slot, or of two equal slots, on
+the whole face (`creo_prt.md` §8.6).
+
 **Need.** We must know the directional slot convention, additional item
 namespaces, and complete carrier-to-instance ownership before transferring
 these appearances onto bounded face sides.
@@ -1749,16 +1752,19 @@ transferring display metadata onto final bounded face uses.
 **Question.** Which RGB-lane evidence fixes `0d` and `18`, and which owned
 row grammar binds the channels to an appearance and its model-item uses?
 
-**Known.** `creo_prt.md` §1.2 defines RGB `0f = 1` and bounded predecessor
-replay within three channels. The non-RGB transmission field stores
-`18 = 0`; that field does not define RGB `18`. Complete `NeuPrtSld` bytes
-are retained without a typed `color_tab` parser or appearance-binding
-projection. Explicit positive RGB values remain separate from unresolved
-compact constants.
+**Known.** `creo_prt.md` §1.2 defines RGB `0f = 1`, bounded predecessor
+replay within three channels, and the labelled and positional `color_tab`
+rows. The non-RGB transmission field stores `18 = 0`; that field does not
+define RGB `18`. In the attribute real lane of the same section `18` is zero
+and `0d` is 0.25, and the decoder applies these values to RGB channels with a
+loss (§8.6). Table row 0 of the public NIST CTC-01 part stores `18 e5`, and
+108 of its 109 element records select it. It can be black or a default without
+a color of its own, so the decoder does not state it.
 
 **Need.** Establish each unresolved constant with independently paired RGB
-definitions or controlled RGB changes. Define complete named and positional
-row ownership and model-item binding before emitting colors and their uses.
+definitions or controlled RGB changes. Establish the meaning of a row whose
+channels are all `18`, the zero base of the indices, and the record that gives
+a color to the complete part.
 
 **Conflict.** STEP green `.4` covariance does not identify native RGB `0d`.
 A component value in another lane does not establish the RGB value. A STEP

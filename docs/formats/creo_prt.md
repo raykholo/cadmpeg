@@ -376,7 +376,25 @@ this field, `0f` represents `1`. `e4` emits one more copy of the preceding
 logical channel; `e5` emits two more copies. A replay requires a predecessor
 and cannot exceed the three-channel field. The following appearance
 component cannot complete a missing RGB channel. Preserve each physical
-token even when it emits more than one channel.
+token even when it emits more than one channel. The three-byte forms `29` and
+`2a` have their §2.3 values.
+
+`color_tab` is an object array in the `colors` object of `NeuPrtSld`. Its
+opener is `f8 <count> f7 <class> fb`. The first row labels its fields:
+
+```text
+e2 e0 02 color_rgb\0 f8 03 <rgb> e0 02 ambient\0 <s> e0 02 diffuse\0 <s>
+e0 02 specular\0 <s> e0 02 spec_coef\0 <s> e0 02 transmission\0 <s>
+e0 02 highlight\0 f8 03 <vector> e0 02 reflection\0 <s>
+e0 00 bump\0 e1 e0 00 decal\0 e1 e0 00 texture\0 e1
+```
+
+`f1 f7 <class>` precedes the second row. A later row stores `e2` and the same
+fields in the same order without labels, and one `e1` for each of `bump`,
+`decal`, and `texture`. In `corpus/nist-pmi/creo/nist_ctc_01_asme1_rd_cr10030.prt.5`
+the array starts at file offset 347625 and has two rows, whose `<rgb>` bytes
+are `18 e5` and `18 0d 0f`. A nonempty `bump`, `decal`, or `texture` body has
+no reading.
 
 ### 1.3 Units
 
@@ -7998,6 +8016,41 @@ namespace even when no same-ID surface row is materialized.
 Equal identifiers do not select one bounded face instance when that reference
 has several contour-defined outer boundaries. A missing namespace match does
 not permit an ordinal or nearest-identifier face assignment.
+
+The decoder joins `element_id` to the `VisibGeom` surface with the same
+identifier and states the color on the faces of that surface. It makes these
+assumptions, and a loss reports each use:
+
+- An index is a zero-based row of `color_tab`
+  (`appearance.color-index-base-assumed`). The NIST CTC-01 part has two rows,
+  108 records with index `0`, and one record with index `1`.
+- An RGB token other than `0f`, `29`, and `2a` has its value in the attribute
+  real lane of §8.9 (`appearance.color-constant-inferred`). There `18` is zero
+  and `0d` is 0.25. A black whose three channels all rest on this assumption
+  is not stated (`appearance.color-unresolved`).
+- A color in only one of the two slots applies to the whole face
+  (`appearance.side-assumed`). Two different slots state no color
+  (`appearance.side-unresolved`).
+- A color applies to each bounded face of its surface
+  (`appearance.split-surface-assumed`).
+
+These losses report a color that is not stated: `appearance.element-unresolved`
+for an identifier without a face, `appearance.color-index-invalid` for an index
+outside the table, and `appearance.table-unread` for a table of another form.
+`appearance.component-unresolved` reports a shading component without an
+established value and a transparency that the color does not state.
+
+In `corpus/nist-pmi/creo/nist_ctc_01_asme1_rd_cr10030.prt.5` the 109 records
+store the identifiers 2906, 2908 to 2945, 3233 to 3270, and 3508 to 3539. No
+surface, curve, or feature row of the file has one of them, so the part states
+no face color.
+
+`ColorSchemeInfo` and `ColorSchemeInfoNew` pair display-entity codes
+(`ent_idx`, `p_ent_idx`) with color indices (`ent_col_idx`, `p_ent_col_idx`).
+They store no surface identifier and no RGB value, and they give no color to
+the part. The `pgl_colorref` records of the expanded `SolidPersistTable` have
+the names `proespgcolor0` and `proespgcolor6` and an `rgba` word. The display
+lines and texts of `SolidPrimdata` use them; they give no color to a face.
 
 ### 8.7 ASCII display surface records
 

@@ -429,6 +429,11 @@ that gate.
 - Axis-aligned coaxial cone-cylinder intersections transfer the unique circle
   whose axial center coordinate agrees with the repeated `fc 14` held
   world-coordinate token.
+- The `element_colors` records of `NeuPrtSld` give a face color where the
+  identifier names a surface with faces and the selected `color_tab` row has a
+  readable color. Synthetic sections show this. The public NIST CTC-01 part
+  stores 109 records that name no face, so it transfers no color. No record
+  that gives a color to a complete part or body is known.
 - The complete physical `NeuPrtSld` section is retained byte-exact as opaque
   metadata. Its counted neutral attributes can also provide geometric-tolerance
   types, magnitudes, and ordered datum-reference labels through their

@@ -192,7 +192,7 @@ fn color_row(view: &mut View<'_>, index: usize, class: u32) -> Option<ColorRow> 
             expect(view, name.as_bytes())?;
             expect(view, b"\0")?;
         }
-        *slot = component(view, name)?;
+        component(view, name, slot)?;
     }
     for label in [b"\xe0\x00bump\0".as_slice(), b"\xe0\x00decal\0", b"\xe0\x00texture\0"] {
         if named {
@@ -237,14 +237,16 @@ fn channel(view: &mut View<'_>) -> Option<Channel> {
     })
 }
 
-/// The value of one component token, where the token has one in this field.
-fn component(view: &mut View<'_>, name: &str) -> Option<Option<f64>> {
+/// Read one component token, and its value where the token has one in this
+/// field.
+fn component(view: &mut View<'_>, name: &str, slot: &mut Option<f64>) -> Option<()> {
     let (head, value) = scalar(view)?;
     let established = matches!(
         (head, name),
         (0x29 | 0x2a, _) | (0x0f, "diffuse") | (0x18, "transmission")
     );
-    Some(value.filter(|_| established))
+    *slot = value.filter(|_| established);
+    Some(())
 }
 
 fn scalar(view: &mut View<'_>) -> Option<(u8, Option<f64>)> {
@@ -292,7 +294,10 @@ fn element_row(view: &mut View<'_>, index: usize, class: u32) -> Option<ElementR
     if named {
         expect(view, b"\xe0\x01color_inds\0\xf8\x02")?;
     }
-    let colors = [color_index(view)?, color_index(view)?];
+    let mut colors = [None; 2];
+    for slot in &mut colors {
+        color_index(view, slot)?;
+    }
     if named {
         expect(view, b"\xe0\x00surf_pl\0")?;
     }
@@ -315,15 +320,20 @@ fn element_row(view: &mut View<'_>, index: usize, class: u32) -> Option<ElementR
     })
 }
 
-/// One index slot: `f6` is undefined and `e4` is one.
-fn color_index(view: &mut View<'_>) -> Option<Option<u32>> {
-    let literal = match *view.unread().first()? {
-        0xf6 => None,
-        0xe4 => Some(1),
-        _ => return integer(view).map(Some),
+/// Read one index slot: `f6` is undefined and `e4` is one.
+fn color_index(view: &mut View<'_>, slot: &mut Option<u32>) -> Option<()> {
+    *slot = match *view.unread().first()? {
+        0xf6 => {
+            view.skip(1)?;
+            None
+        }
+        0xe4 => {
+            view.skip(1)?;
+            Some(1)
+        }
+        _ => Some(integer(view)?),
     };
-    view.skip(1)?;
-    Some(literal)
+    Some(())
 }
 
 /// The face colors to state, and the elements that each loss names.
