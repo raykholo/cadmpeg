@@ -921,12 +921,22 @@ fn projected_point_entity(point: &SketchPoint) -> crate::design::sketches::Sketc
     .with_native_ref(Some(point.id.clone()))
 }
 
+const LINEAR_TOLERANCE: f64 = 1.0e-5;
+
 fn fixed_relations(
     points: &[SketchPoint],
     entities: &[crate::design::sketches::SketchEntity],
 ) -> Vec<crate::design::sketches::SketchConstraint> {
     crate::test_support::with_decode_context(|ctx| {
-        project_sketch_constraints(ctx, &[], &[], (points, &[], &[]), &[], entities)
+        project_sketch_constraints(
+            ctx,
+            &[],
+            &[],
+            (points, &[], &[]),
+            &[],
+            entities,
+            LINEAR_TOLERANCE,
+        )
     })
     .expect("constraints project")
 }

@@ -4922,6 +4922,37 @@ fn insert_dimension_binding<'a>(
     }
 }
 
+/// The relation of `kind`, which the constraint mask names alone, between
+/// members whose solved positions agree within the document linear tolerance.
+/// The mask selects the relation; the geometry selects the axis of a symmetry
+/// and confirms a midpoint.
+pub(super) fn named_constraint_at_tolerance(
+    kind: SketchConstraintKind,
+    entities: &[&crate::design::sketches::SketchEntity],
+    linear_tolerance: f64,
+) -> Option<crate::design::sketches::SketchConstraintDefinition> {
+    if !(linear_tolerance.is_finite() && linear_tolerance > 0.0) {
+        return None;
+    }
+    match kind {
+        SketchConstraintKind::Midpoint => midpoint_constraint_within(
+            entities,
+            MidpointCarrier::LineOrArc,
+            linear_tolerance.max(EPS_DIMENSIONS_MIDPOINT_CONSTRAINT_E9),
+        ),
+        SketchConstraintKind::Symmetry => {
+            let (first, second, axis) =
+                reflected_symmetry_within(entities, linear_tolerance, linear_tolerance)?;
+            Some(crate::design::sketches::SketchConstraintDefinition::Symmetric {
+                first: SketchLocus::Entity(first.id().clone()),
+                second: SketchLocus::Entity(second.id().clone()),
+                axis: axis.id().clone(),
+            })
+        }
+        _ => None,
+    }
+}
+
 pub(super) fn exact_atomic_constraint(
     kind: SketchConstraintKind,
     entities: &[&crate::design::sketches::SketchEntity],
@@ -5208,6 +5239,14 @@ fn midpoint_constraint(
     entities: &[&crate::design::sketches::SketchEntity],
     carrier: MidpointCarrier,
 ) -> Option<crate::design::sketches::SketchConstraintDefinition> {
+    midpoint_constraint_within(entities, carrier, EPS_DIMENSIONS_MIDPOINT_CONSTRAINT_E9)
+}
+
+fn midpoint_constraint_within(
+    entities: &[&crate::design::sketches::SketchEntity],
+    carrier: MidpointCarrier,
+    tolerance: f64,
+) -> Option<crate::design::sketches::SketchConstraintDefinition> {
     use crate::design::sketches::SketchConstraintDefinition as Definition;
 
     let [first, second] = entities else {
@@ -5236,9 +5275,7 @@ fn midpoint_constraint(
         }
         _ => return None,
     };
-    if (position.u - midpoint.u).abs() > EPS_DIMENSIONS_MIDPOINT_CONSTRAINT_E9
-        || (position.v - midpoint.v).abs() > EPS_DIMENSIONS_MIDPOINT_CONSTRAINT_E9
-    {
+    if (position.u - midpoint.u).abs() > tolerance || (position.v - midpoint.v).abs() > tolerance {
         return None;
     }
     Some(Definition::Midpoint {
@@ -7330,12 +7367,29 @@ fn reflected_symmetry<'a>(
     &'a crate::design::sketches::SketchEntity,
     &'a crate::design::sketches::SketchEntity,
 )> {
-    reflected_symmetry_at_tolerance(entities, 0.0)
+    reflected_symmetry_within(entities, 0.0, 0.0)
 }
 
+/// The reflection of `entities` whose spline poles agree within
+/// `linear_tolerance`.
 fn reflected_symmetry_at_tolerance<'a>(
     entities: &[&'a crate::design::sketches::SketchEntity],
     linear_tolerance: f64,
+) -> Option<(
+    &'a crate::design::sketches::SketchEntity,
+    &'a crate::design::sketches::SketchEntity,
+    &'a crate::design::sketches::SketchEntity,
+)> {
+    reflected_symmetry_within(entities, linear_tolerance, 0.0)
+}
+
+/// The two mirrored members of `entities` and their axis, in which spline
+/// poles agree within `pole_tolerance` and other positions and radii within
+/// `point_tolerance`.
+fn reflected_symmetry_within<'a>(
+    entities: &[&'a crate::design::sketches::SketchEntity],
+    pole_tolerance: f64,
+    point_tolerance: f64,
 ) -> Option<(
     &'a crate::design::sketches::SketchEntity,
     &'a crate::design::sketches::SketchEntity,
@@ -7362,12 +7416,12 @@ fn reflected_symmetry_at_tolerance<'a>(
             1 => [*first, *third],
             _ => [*first, *second],
         };
-        if reflected_geometry_matches_at_tolerance(
+        if reflected_geometry_matches_within(
             &others[0].geometry,
             &others[1].geometry,
-            axis_start,
-            axis_end,
-            linear_tolerance,
+            [axis_start, axis_end],
+            pole_tolerance,
+            point_tolerance,
         ) && candidate.replace((others[0], others[1], axis)).is_some()
         {
             return None;
@@ -7376,6 +7430,7 @@ fn reflected_symmetry_at_tolerance<'a>(
     candidate
 }
 
+#[cfg(test)]
 fn reflected_geometry_matches_at_tolerance(
     first: &crate::design::sketches::SketchGeometry,
     second: &crate::design::sketches::SketchGeometry,
@@ -7383,6 +7438,27 @@ fn reflected_geometry_matches_at_tolerance(
     axis_end: &Point2,
     linear_tolerance: f64,
 ) -> bool {
+    reflected_geometry_matches_within(
+        first,
+        second,
+        [axis_start, axis_end],
+        linear_tolerance,
+        0.0,
+    )
+}
+
+fn reflected_geometry_matches_within(
+    first: &crate::design::sketches::SketchGeometry,
+    second: &crate::design::sketches::SketchGeometry,
+    [axis_start, axis_end]: [&Point2; 2],
+    pole_tolerance: f64,
+    point_tolerance: f64,
+) -> bool {
+    let close = |first: Point2, second: Point2| {
+        sketch_points_close(first, second)
+            || (first.u - second.u).abs() <= point_tolerance
+                && (first.v - second.v).abs() <= point_tolerance
+    };
     if let (
         SketchGeometry::Curve(PlanarCurve::Nurbs(first)),
         SketchGeometry::Curve(PlanarCurve::Nurbs(second)),
@@ -7430,7 +7506,7 @@ fn reflected_geometry_matches_at_tolerance(
         }
         let points_match = |a: Point2, b: Point2| {
             let scale = 1.0 + a.u.abs().max(a.v.abs()).max(b.u.abs()).max(b.v.abs());
-            let tolerance = linear_tolerance.max(scale * EPS_DIMENSIONS_SKETCH_POINTS_CLOSE_E9);
+            let tolerance = pole_tolerance.max(scale * EPS_DIMENSIONS_SKETCH_POINTS_CLOSE_E9);
             (a.u - b.u).abs() <= tolerance && (a.v - b.v).abs() <= tolerance
         };
         let sequence_matches = |reverse: bool| {
@@ -7468,7 +7544,7 @@ fn reflected_geometry_matches_at_tolerance(
             SketchGeometry::Curve(PlanarCurve::Point(first_position)),
             SketchGeometry::Curve(PlanarCurve::Point(second_position)),
         ) => reflect_point(first_position.get(), *axis_start, *axis_end)
-            .is_some_and(|reflected| sketch_points_close(reflected, second_position.get())),
+            .is_some_and(|reflected| close(reflected, second_position.get())),
         (
             SketchGeometry::Curve(PlanarCurve::Line {
                 start: first_start,
@@ -7486,10 +7562,10 @@ fn reflected_geometry_matches_at_tolerance(
             let Some(reflected_end) = reflect_point(first_end.get(), *axis_start, *axis_end) else {
                 return false;
             };
-            sketch_points_close(reflected_start, second_start.get())
-                && sketch_points_close(reflected_end, second_end.get())
-                || sketch_points_close(reflected_start, second_end.get())
-                    && sketch_points_close(reflected_end, second_start.get())
+            close(reflected_start, second_start.get())
+                && close(reflected_end, second_end.get())
+                || close(reflected_start, second_end.get())
+                    && close(reflected_end, second_start.get())
         }
         (
             SketchGeometry::Curve(PlanarCurve::Circle {
@@ -7503,9 +7579,10 @@ fn reflected_geometry_matches_at_tolerance(
         ) => {
             let radius_scale = 1.0 + first_radius.get().abs().max(second_radius.get().abs());
             (first_radius.get() - second_radius.get()).abs()
-                <= EPS_DIMENSIONS_REFLECTED_GEOMETRY_MATCHES_E9 * radius_scale
+                <= (EPS_DIMENSIONS_REFLECTED_GEOMETRY_MATCHES_E9 * radius_scale)
+                    .max(point_tolerance)
                 && reflect_point(first_center.get(), *axis_start, *axis_end)
-                    .is_some_and(|reflected| sketch_points_close(reflected, second_center.get()))
+                    .is_some_and(|reflected| close(reflected, second_center.get()))
         }
         (
             SketchGeometry::Curve(PlanarCurve::Arc {
@@ -7525,12 +7602,18 @@ fn reflected_geometry_matches_at_tolerance(
             let first_sweep = (first_end.get() - first_start.get()).abs();
             let second_sweep = (second_end.get() - second_start.get()).abs();
             let sweep_scale = 1.0 + first_sweep.max(second_sweep);
+            let sweep_tolerance = if point_tolerance > 0.0 {
+                point_tolerance / first_radius.get().abs().min(second_radius.get().abs())
+            } else {
+                0.0
+            };
             if (first_radius.get() - second_radius.get()).abs()
-                > EPS_DIMENSIONS_REFLECTED_GEOMETRY_MATCHES_E9 * radius_scale
+                > (EPS_DIMENSIONS_REFLECTED_GEOMETRY_MATCHES_E9 * radius_scale).max(point_tolerance)
                 || (first_sweep - second_sweep).abs()
-                    > EPS_DIMENSIONS_REFLECTED_GEOMETRY_MATCHES_E9 * sweep_scale
+                    > (EPS_DIMENSIONS_REFLECTED_GEOMETRY_MATCHES_E9 * sweep_scale)
+                        .max(sweep_tolerance)
                 || !reflect_point(first_center.get(), *axis_start, *axis_end)
-                    .is_some_and(|reflected| sketch_points_close(reflected, second_center.get()))
+                    .is_some_and(|reflected| close(reflected, second_center.get()))
             {
                 return false;
             }
@@ -7557,10 +7640,10 @@ fn reflected_geometry_matches_at_tolerance(
             let second_start =
                 arc_point(second_center.get(), second_radius.get(), second_start.get());
             let second_end = arc_point(second_center.get(), second_radius.get(), second_end.get());
-            sketch_points_close(reflected_start, second_start)
-                && sketch_points_close(reflected_end, second_end)
-                || sketch_points_close(reflected_start, second_end)
-                    && sketch_points_close(reflected_end, second_start)
+            close(reflected_start, second_start)
+                && close(reflected_end, second_end)
+                || close(reflected_start, second_end)
+                    && close(reflected_end, second_start)
         }
         _ => false,
     }

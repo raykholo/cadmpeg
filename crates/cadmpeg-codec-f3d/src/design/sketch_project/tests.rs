@@ -776,6 +776,7 @@ fn placed_sketch_projects_signed_normal_and_nonclamped_curves() {
                 spline_group,
             ],
             &entities,
+            1.0e-6,
         )
     })
     .unwrap();

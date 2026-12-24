@@ -1508,3 +1508,113 @@ fn parallel_group_binds_one_common_axis_angle() {
         .is_none()
     );
 }
+
+#[test]
+fn a_named_symmetry_or_midpoint_holds_within_the_document_tolerance() {
+    use crate::design::dimensions::named_constraint_at_tolerance;
+
+    const TOLERANCE: f64 = 1.0e-5;
+    let circle = |id: &str, u: f64, v: f64, radius: f64| {
+        sketch_entity(
+            id,
+            SketchGeometry::circle(Point2::new(u, v), Length::new(radius).unwrap()).unwrap(),
+        )
+    };
+    let axis = sketch_entity(
+        "generated:test:line#axis",
+        SketchGeometry::line(Point2::new(0.0, 0.0), Point2::new(0.0, 10.0)).unwrap(),
+    );
+    let left = circle("generated:test:circle#left", -33.0, 10.0, 2.7);
+    let near = circle("generated:test:circle#near", 33.0, 10.000_002, 2.700_002);
+    let off = circle("generated:test:circle#off", 33.0, 10.000_02, 2.7);
+    let other = circle("generated:test:circle#other", 33.0, 10.0, 2.700_02);
+    let members = [&left, &axis, &near];
+    assert!(exact_atomic_constraint(SketchConstraintKind::Symmetry, &members).is_none());
+    assert_eq!(
+        named_constraint_at_tolerance(SketchConstraintKind::Symmetry, &members, TOLERANCE),
+        Some(SketchConstraintDefinition::Symmetric {
+            first: SketchLocus::Entity(left.id().clone()),
+            second: SketchLocus::Entity(near.id().clone()),
+            axis: axis.id().clone(),
+        })
+    );
+    for refused in [&off, &other] {
+        assert!(named_constraint_at_tolerance(
+            SketchConstraintKind::Symmetry,
+            &[&left, &axis, refused],
+            TOLERANCE,
+        )
+        .is_none());
+    }
+    // The mask of these kinds does not state a symmetry.
+    for kind in [
+        SketchConstraintKind::Concentric,
+        SketchConstraintKind::Parallel,
+    ] {
+        assert!(named_constraint_at_tolerance(kind, &members, TOLERANCE).is_none());
+    }
+    assert!(
+        named_constraint_at_tolerance(SketchConstraintKind::Symmetry, &members, 0.0).is_none()
+    );
+
+    let point = |id: &str, v: f64| {
+        sketch_entity(id, SketchGeometry::point(Point2::new(0.0, v)).unwrap())
+    };
+    let middle = point("generated:test:point#middle", 5.000_002);
+    let beside = point("generated:test:point#beside", 5.000_02);
+    assert!(exact_atomic_constraint(SketchConstraintKind::Midpoint, &[&axis, &middle]).is_none());
+    assert_eq!(
+        named_constraint_at_tolerance(
+            SketchConstraintKind::Midpoint,
+            &[&axis, &middle],
+            TOLERANCE
+        ),
+        Some(SketchConstraintDefinition::Midpoint {
+            point: SketchLocus::Entity(middle.id().clone()),
+            entity: axis.id().clone(),
+        })
+    );
+    assert!(named_constraint_at_tolerance(
+        SketchConstraintKind::Midpoint,
+        &[&axis, &beside],
+        TOLERANCE
+    )
+    .is_none());
+}
+
+#[test]
+fn a_named_symmetry_of_two_arcs_holds_within_the_document_tolerance() {
+    use crate::design::dimensions::named_constraint_at_tolerance;
+
+    let arc = |id: &str, v: f64, radius: f64, start: f64, end: f64| {
+        sketch_entity(
+            id,
+            SketchGeometry::arc(
+                Point2::new(17.0, v),
+                Length::new(radius).unwrap(),
+                Angle::new(start).unwrap(),
+                Angle::new(end).unwrap(),
+            )
+            .unwrap(),
+        )
+    };
+    let axis = sketch_entity(
+        "generated:test:line#axis",
+        SketchGeometry::line(Point2::new(0.0, 0.0), Point2::new(21.0, 0.0)).unwrap(),
+    );
+    let lower = arc("generated:test:arc#lower", -9.0, 0.999_999_9, -1.8, 0.0);
+    let upper = arc("generated:test:arc#upper", 9.0, 1.0, 0.0, 1.8);
+    let longer = arc("generated:test:arc#longer", 9.0, 1.0, 0.0, 1.801);
+    assert!(named_constraint_at_tolerance(
+        SketchConstraintKind::Symmetry,
+        &[&axis, &lower, &upper],
+        1.0e-5,
+    )
+    .is_some());
+    assert!(named_constraint_at_tolerance(
+        SketchConstraintKind::Symmetry,
+        &[&axis, &lower, &longer],
+        1.0e-5,
+    )
+    .is_none());
+}

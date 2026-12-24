@@ -10,7 +10,8 @@ use cadmpeg_core::convert::f64_from_index;
 use cadmpeg_ir::design::ops::sketch::PlanarCurve;
 
 use crate::design::dimensions::{
-    exact_atomic_constraint, exact_coincident_loci, exact_offset_constraint, relation_kind_name,
+    exact_atomic_constraint, exact_coincident_loci, exact_offset_constraint,
+    named_constraint_at_tolerance, relation_kind_name,
 };
 use crate::design::face_resolve::design_angle;
 use crate::design::parameters::design_length;
@@ -39,6 +40,7 @@ pub(crate) fn project_sketch_constraints(
     (points, curves, texts): (&[SketchPoint], &[SketchCurveIdentity], &[SketchText]),
     relations: &[SketchRelation],
     entities: &[crate::design::sketches::SketchEntity],
+    linear_tolerance: f64,
 ) -> Result<Vec<crate::design::sketches::SketchConstraint>, CodecError> {
     use crate::design::sketches::SketchConstraintDefinition as Definition;
 
@@ -161,7 +163,9 @@ pub(crate) fn project_sketch_constraints(
                 };
                 match loci {
                     Some(loci) => Some(loci),
-                    None => exact_atomic_constraint(kind, &semantic_entities),
+                    None => exact_atomic_constraint(kind, &semantic_entities).or_else(|| {
+                        named_constraint_at_tolerance(kind, &semantic_entities, linear_tolerance)
+                    }),
                 }
             } else {
                 None
