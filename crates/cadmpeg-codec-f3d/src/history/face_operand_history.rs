@@ -13,7 +13,7 @@ use super::face_resolution::{
     effective_faces, grouped_reference_face_candidate, historical_brep_source,
     resolve_bounded_face_recipe_target, resolve_direct_face_recipe_clauses,
     resolve_draft_face_by_surface_transition, resolve_pattern_face_by_surface_radius,
-    resolve_split_tool_face, resolve_thread_face_by_transition,
+    resolve_split_tool_face, resolve_split_tool_face_by_cut, resolve_thread_face_by_transition,
     select_legacy_extrude_face_candidate, LegacyFaceResolution,
 };
 use super::profile_face_groups::bind_profile_face_group_cardinality;
@@ -1070,6 +1070,9 @@ let mut groups=matching_groups();
     }
     if feature_family == Some(crate::design::DesignFeatureFamily::Split) {
         operand.resolved_face_slots = resolve_split_tool_face(operand, topology)
+            .or_else(|| {
+                resolve_split_tool_face_by_cut(operand, topology, &history.topology(state)?)
+            })
             .into_iter()
             .collect();
     }

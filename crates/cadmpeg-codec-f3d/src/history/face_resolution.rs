@@ -6,6 +6,7 @@ use super::face_boundaries::face_boundary_contexts_for_slots;
 use super::topology_cache::TopologyQueryCache;
 use super::{
     EPS_HISTORY_CYCLIC_POINT_SUBSEQUENCE_E12, EPS_HISTORY_RESOLVE_THREAD_FACE_BY_TRANSITION_E9,
+    EPS_HISTORY_SPLIT_CUT_PLANE_E9,
 };
 use crate::history_records::{AsmHistoricalTopology, AsmHistory};
 use std::collections::{BTreeSet, HashSet};
@@ -228,15 +229,18 @@ pub(super) fn resolve_pattern_face_by_surface_radius(
     matches.next().is_none().then_some(face)
 }
 
-pub(super) fn resolve_split_tool_face(
+/// The one candidate face of a Split's single-face tool whose terminal program
+/// is `program`, in the topology that precedes the Split.
+fn sole_split_tool_candidate(
     operand: &crate::records::topology::face::DesignFaceOperand,
-    topology: &crate::history_records::AsmHistoricalTopology,
+    program: &[i32],
+    topology: &AsmHistoricalTopology,
 ) -> Option<i64> {
     if operand.group_record_index().is_some()
         || operand.group_member_ordinal().is_some()
         || operand.scope_reference_ordinal != 1
         || operand.recipe_kind != crate::records::recipes::ConstructionRecipeKind::Face
-        || operand.recipe_program != [0, -1]
+        || operand.recipe_program != program
     {
         return None;
     }
@@ -248,6 +252,85 @@ pub(super) fn resolve_split_tool_face(
         return None;
     };
     stable_ref(face.as_str())
+}
+
+pub(super) fn resolve_split_tool_face(
+    operand: &crate::records::topology::face::DesignFaceOperand,
+    topology: &AsmHistoricalTopology,
+) -> Option<i64> {
+    sole_split_tool_candidate(operand, &[0, -1], topology)
+}
+
+/// The tool face of a Split whose terminal program is `[0, 0]` (DR-878), when
+/// the state after the Split proves the cut along its plane.
+///
+/// A cut along the plane of a body's face leaves the piece in front of that
+/// face with a new face on the plane that points against it. A piece of a
+/// divided face keeps the direction of that face, so it proves nothing, and
+/// so does a new face when the Split changed an opposed face on the plane.
+pub(super) fn resolve_split_tool_face_by_cut(
+    operand: &crate::records::topology::face::DesignFaceOperand,
+    preceding: &AsmHistoricalTopology,
+    result: &AsmHistoricalTopology,
+) -> Option<i64> {
+    let face = sole_split_tool_candidate(operand, &[0, 0], preceding)?;
+    let tool = outward_plane(face, preceding)?;
+    let opposed = |topology: &AsmHistoricalTopology| {
+        topology
+            .faces
+            .iter()
+            .copied()
+            .filter(|face| outward_plane(*face, topology).is_some_and(|plane| tool.opposes(&plane)))
+            .collect::<BTreeSet<_>>()
+    };
+    let before = opposed(preceding);
+    let after = opposed(result);
+    (before.is_subset(&after) && after.iter().any(|face| !preceding.faces.contains(face)))
+        .then_some(face)
+}
+
+/// The plane of a planar face, with the normal that points out of its body.
+struct OutwardPlane {
+    origin: cadmpeg_ir::math::Point3,
+    normal: cadmpeg_ir::math::Vector3,
+}
+
+impl OutwardPlane {
+    fn opposes(&self, other: &Self) -> bool {
+        let across = other.origin.vector_from(self.origin);
+        self.normal.dot(other.normal) < 0.0
+            && self.normal.cross(other.normal).norm() <= EPS_HISTORY_SPLIT_CUT_PLANE_E9
+            && self.normal.dot(across).abs()
+                <= EPS_HISTORY_SPLIT_CUT_PLANE_E9 * (1.0 + across.norm())
+    }
+}
+
+fn outward_plane(face: i64, topology: &AsmHistoricalTopology) -> Option<OutwardPlane> {
+    fn sole<T>(mut rows: impl Iterator<Item = T>) -> Option<T> {
+        let row = rows.next()?;
+        rows.next().is_none().then_some(row)
+    }
+    let binding = sole(
+        topology
+            .face_surfaces
+            .iter()
+            .filter(|row| row.entity == face),
+    )?;
+    let sense = sole(topology.face_senses.iter().filter(|row| row.face == face))?;
+    let plane = sole(
+        topology
+            .surface_planes
+            .iter()
+            .filter(|row| row.surface == binding.carrier),
+    )?;
+    Some(OutwardPlane {
+        origin: plane.origin,
+        normal: if sense.forward {
+            plane.normal
+        } else {
+            plane.normal.scale(-1.0)
+        },
+    })
 }
 
 pub(crate) fn effective_faces(
