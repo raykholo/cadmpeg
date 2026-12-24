@@ -130,6 +130,16 @@ fn state(state_id: i64) -> AsmDeltaState {
 /// before the Split first and the state after it last. One state alone has no
 /// stored state after the Split.
 fn named(program: [i32; 2], candidates: &[i64], states: &[&[Across]]) -> Vec<i64> {
+    named_after(program, candidates, states, None)
+}
+
+/// As [`named`], where the Split states `previous` as the state before it.
+fn named_after(
+    program: [i32; 2],
+    candidates: &[i64],
+    states: &[&[Across]],
+    previous: Option<&AsmDeltaState>,
+) -> Vec<i64> {
     let mut operand = operand(program);
     let scope = DesignParameterScope::empty("f3d:test:scope#10", DesignFeatureKind::Split, 10);
     let mut newest_first: Vec<_> = (1..)
@@ -157,7 +167,7 @@ fn named(program: [i32; 2], candidates: &[i64], states: &[&[Across]]) -> Vec<i64
             } else {
                 &unlinked
             },
-            previous: history.states().last().unwrap(),
+            previous: previous.unwrap_or_else(|| history.states().last().unwrap()),
             topology: &topology(states[0], candidates),
             held: &held,
         },
@@ -226,9 +236,26 @@ fn a_split_without_a_state_after_it_leaves_the_tool_unnamed() {
     assert!(named([0, 0], &[TOOL], &[&BLOCK]).is_empty());
 }
 
+/// A Split can store states of its own between the state it follows and the
+/// state it ends in. The cut can appear in any of them.
 #[test]
-fn a_state_between_the_two_leaves_the_tool_unnamed() {
-    assert!(named([0, 0], &[TOOL], &[&BLOCK, &BLOCK, &CUT]).is_empty());
+fn a_cut_across_a_state_between_names_the_tool() {
+    for between in [&BLOCK[..], &CUT] {
+        assert_eq!(named([0, 0], &[TOOL], &[&BLOCK, between, &CUT]), [TOOL]);
+    }
+}
+
+#[test]
+fn a_cut_that_only_the_state_between_holds_leaves_the_tool_unnamed() {
+    assert!(named([0, 0], &[TOOL], &[&BLOCK, &CUT, &BLOCK]).is_empty());
+}
+
+#[test]
+fn a_chain_that_does_not_reach_the_stated_state_leaves_the_tool_unnamed() {
+    let elsewhere = state(8);
+    for states in [&[&BLOCK[..], &CUT][..], &[&BLOCK, &BLOCK, &CUT]] {
+        assert!(named_after([0, 0], &[TOOL], states, Some(&elsewhere)).is_empty());
+    }
 }
 
 #[test]

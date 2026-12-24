@@ -1073,10 +1073,7 @@ let mut groups=matching_groups();
         operand.resolved_face_slots = resolve_split_tool_face(operand, topology)
             .or_else(|| {
                 let tool = split_tool_face_to_prove(operand, topology)?;
-                let transition = state.transition.as_ref()?;
-                (transition.previous_state_id == Some(previous_state_id)
-                    && split_cuts_along(tool, topology, held.topology(history, state)?))
-                .then_some(tool)
+                split_cuts_along(tool, topology, held.topology(history, state)?).then_some(tool)
             })
             .into_iter()
             .collect();
