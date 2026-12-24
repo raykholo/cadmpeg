@@ -55,6 +55,35 @@ fn a_tip_list_colors_the_same_faces_as_a_body_list() {
     let tip_list = decode(recipe("1.1.4-F11b"));
     assert_valid_document(tip_list.ir());
     let colors = face_colors(&tip_list);
+    eprintln!(
+        "DIAG losses {:?}",
+        tip_list
+            .report()
+            .losses
+            .iter()
+            .map(|l| l.message.as_str())
+            .collect::<Vec<_>>()
+    );
+    eprintln!(
+        "DIAG bindings {:?}",
+        tip_list
+            .ir()
+            .model
+            .appearance_bindings
+            .iter()
+            .map(|b| (&b.target, &b.appearance))
+            .collect::<Vec<_>>()
+    );
+    eprintln!(
+        "DIAG faces {:?}",
+        tip_list
+            .ir()
+            .geometry
+            .faces
+            .iter()
+            .map(|f| f.id.as_str())
+            .collect::<Vec<_>>()
+    );
     assert_eq!(colors, face_colors(&body_list));
     assert_eq!(colors.len(), 6);
     let red = Color::from_rgba8(0xff, 0, 0, 0xff);

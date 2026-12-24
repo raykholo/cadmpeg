@@ -132,12 +132,26 @@ pub(super) fn bind(
                     placed_faces(ctx, request.sources, body_shape, RootLocation::Omitted)?;
                 let tip_faces =
                     placed_faces(ctx, request.sources, tip_shape, RootLocation::Applied)?;
+                for (side, list) in [("body", &body_faces), ("tip", &tip_faces)] {
+                    eprintln!("DIAG {side} read {}", list.is_some());
+                    for (i, f) in list.iter().flatten().enumerate() {
+                        eprintln!(
+                            "DIAG {side} {i} {:?}",
+                            f.iter().map(|c| (c.point, c.tolerance)).collect::<Vec<_>>()
+                        );
+                    }
+                }
                 body_faces.zip(tip_faces).is_some_and(|(body, tip)| {
                     body.len() == materials.len() && same_faces(&body, &tip)
                 })
             }
             _ => false,
         };
+        eprintln!(
+            "DIAG agree {agree} faces {:?} materials {}",
+            faces,
+            materials.len()
+        );
         if !agree {
             push_gui_appearance_loss(
                 losses,
