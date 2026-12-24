@@ -256,6 +256,19 @@ fn transfer(
         ir.geometry.subds.extend(geometry.subds);
         unknowns.extend(decoded.unknowns);
     }
+    cadmpeg_ir::geometry::torus_sheet::state_spindle_sheets(
+        ctx,
+        &mut ir,
+        &mut losses,
+        |ordinal| {
+            cadmpeg_ir::ids::ProceduralSurfaceId::compose(
+                &cadmpeg_ir::identity_namespace!("ironcad", "brep", "torus-sheet"),
+                ordinal,
+            )
+        },
+        |message| IronCadLossCode::SurfaceTorusSheetUnresolved.note(message),
+        |message| IronCadLossCode::SurfaceTorusSheetAssumed.note(message),
+    )?;
     for face in &unbounded_faces {
         losses.push(IronCadLossCode::FaceBoundaryUnstated.note(format!(
             "face {} on a {} states no loop: the face is stated partial",

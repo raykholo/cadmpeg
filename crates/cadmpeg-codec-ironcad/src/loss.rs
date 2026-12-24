@@ -24,6 +24,8 @@ pub(crate) enum IronCadLossCode {
     FeatureShapeRetained,
     FaceBoundaryUnstated,
     SurfaceUntyped,
+    SurfaceTorusSheetUnresolved,
+    SurfaceTorusSheetAssumed,
     HelixAxisAssumed,
     PlacementBoundByOrder,
     PlacementBoundByIdentity,
@@ -90,6 +92,14 @@ impl IronCadLossCode {
                 LossTaxonomy::TopologyNotTransferred,
             ),
             Self::SurfaceUntyped => ("surface.untyped", LossTaxonomy::GeometryNotTransferred),
+            Self::SurfaceTorusSheetUnresolved => (
+                "surface.torus-sheet-unresolved",
+                LossTaxonomy::GeometryNotTransferred,
+            ),
+            Self::SurfaceTorusSheetAssumed => (
+                "surface.torus-sheet-assumed",
+                LossTaxonomy::DecodeDiagnostic,
+            ),
             Self::HelixAxisAssumed => (
                 "geometry.helix-axis-assumed",
                 LossTaxonomy::DecodeDiagnostic,

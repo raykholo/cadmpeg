@@ -235,6 +235,10 @@ schema token has the form `SCH_<modeller>_<schema>_<base>`, for example
 
 The bodies of the transmit transfer by the rules of [`parasolid.md`](parasolid.md). Their neutral boundary is then completed as that of a SolidWorks partition ([`sldprt.md`](sldprt.md) §6, §7): a complete cylindrical or spherical face receives its derived seam, a coedge whose face and edge carriers determine a parameter-space curve receives it, and a coedge that holds the pcurve of its FIN keeps only that pcurve. A vertexless ring EDGE also follows the partner rule of [`sldprt.md`](sldprt.md) §6.
 
+The sheet of a self-intersecting TORUS follows the reader decision of
+[`parasolid.md`](parasolid.md) §6.1, for both kernels. The codes are
+`surface.torus-sheet-assumed` and `surface.torus-sheet-unresolved`.
+
 ### 3.2 ACIS kernel bytes
 
 The kernel bytes are one interned ACIS binary save stream
