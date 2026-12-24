@@ -539,6 +539,7 @@ fn a_hole_depth_measured_on_the_geometry_is_charged_by_feature() {
             flat_bottom: true,
             start_plane: None,
             offsets: HoleOffsets::None,
+            pattern: None,
         })
     };
     let kind = crate::loss::CreoLossCode::FeatureHoleDepthComputed.kind();
@@ -960,6 +961,7 @@ fn a_hole_direction_read_from_the_axis_sign_is_charged_by_feature() {
             flat_bottom: true,
             start_plane: None,
             offsets: HoleOffsets::None,
+            pattern: None,
         })
     };
     let kind = crate::loss::CreoLossCode::FeatureHoleDirectionAssumed.kind();

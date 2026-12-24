@@ -9,12 +9,12 @@ use cadmpeg_ir::math::{Point3, Vector3};
 use cadmpeg_ir::scalar::{FiniteReal, Length, NonZeroLength};
 
 use super::super::feature_history::dimensions::feature_dimension_table_complete;
-use super::super::operation::{HoleDepth, HoleOffset};
+use super::super::operation::{HoleDepth, HoleOffset, HolePattern};
 use super::super::sketch::equations_coordinate::approximately_equal;
 use super::super::uniqueness::exactly_one;
 use crate::container::ContainerScan;
 use crate::feature::definitions::FeatureDimension;
-use crate::feature::hole_entries::{HoleEntry, HoleInstruction, Operand};
+use crate::feature::hole_entries::{HoleEntry, HoleFrame, HoleInstruction, Operand};
 use crate::feature::rows::{hole_depth_choice, HoleDepthChoice};
 use crate::feature::schema::SchemaClass;
 use crate::vecmath::{add, dot, scale, sub};
@@ -29,6 +29,14 @@ const START_PLANE: u32 = 26;
 const POINT_ANGLE: u32 = 5528;
 /// Instruction kind of the depth to the drill shoulder.
 const DEPTH: u32 = 5538;
+/// Instruction kind of the header of the pattern that made the hole.
+const PATTERN_HEADER: u32 = 7054;
+/// Transform kind of the frame that the pattern copies.
+const LEADER_FRAME: u32 = 12;
+/// Transform kinds of the displacement from the leader, without an entity and
+/// for the pattern header.
+const COPY_DISPLACEMENT: u32 = 20;
+const HEADER_DISPLACEMENT: u32 = 40;
 /// Transform kind whose frame lies on the plane of its entity.
 const PLANE_FRAME: u32 = 29;
 /// Section dimension types of a length and of an angle.
@@ -140,21 +148,21 @@ pub(in crate::decode) fn hole_depth(
 
 /// The face that the placement instruction names at zero distance.
 pub(in crate::decode) fn placement_face(scan: &ContainerScan<'_>, feature_id: u32) -> Option<u32> {
-    zero_offset_plane(entry(scan, feature_id)?, scan, PLACEMENT_FACE)
+    zero_distance_operand(entry(scan, feature_id)?, scan, PLACEMENT_FACE)
 }
 
-/// The plane that the one instruction of `kind` names at zero distance from a
-/// surface of the hole.
-fn zero_offset_plane(entry: &HoleEntry, scan: &ContainerScan<'_>, kind: u32) -> Option<u32> {
+/// The entity that the one instruction of `kind` names at zero distance, with
+/// a surface of the hole as the other operand.
+fn zero_distance_operand(entry: &HoleEntry, scan: &ContainerScan<'_>, kind: u32) -> Option<u32> {
     let instruction = entry.instruction(kind)?;
-    let [Operand::Id(plane), Operand::Id(surface)] = instruction.geometry else {
+    let [Operand::Id(entity), Operand::Id(surface)] = instruction.geometry else {
         return None;
     };
     (instruction.value == Some(0.0)
         && [instruction.dimension, instruction.reference] == [Operand::Null; 2]
         && owns_surface(scan, entry.feature_id, surface)
-        && !owns_surface(scan, entry.feature_id, plane))
-    .then_some(plane)
+        && !owns_surface(scan, entry.feature_id, entity))
+    .then_some(entity)
 }
 
 /// Where a through hole starts and which way it is drilled.
@@ -181,7 +189,7 @@ pub(in crate::decode) fn drilled_from_plane(
     (hole_depth_choice(&scan.features.rows, feature_id) == Some(HoleDepthChoice::ThroughAll))
         .then_some(())?;
     let entry = entry(scan, feature_id)?;
-    let plane = zero_offset_plane(entry, scan, START_PLANE)?;
+    let plane = zero_distance_operand(entry, scan, START_PLANE)?;
     let frame = entry.transform(PLANE_FRAME, plane)?.frame;
     let [.., normal] = frame.axes;
     let axis = <[f64; 3]>::from(*bore.frame().axis().as_raw());
@@ -280,6 +288,51 @@ pub(in crate::decode) fn offsets_place(
     normal(first)
         .zip(normal(second))
         .is_some_and(|(first, second)| close(dot(first, second), 0.0))
+}
+
+/// The pattern that made a hole as a displaced copy of its leader. The entry
+/// names the header, states the same displacement for the header and for the
+/// copy, and its frame is the displaced leader frame. Exactly one hole that no
+/// pattern made has that leader frame.
+pub(in crate::decode) fn pattern_copy(
+    scan: &ContainerScan<'_>,
+    feature_id: u32,
+) -> Option<HolePattern> {
+    const UNTURNED: [[f64; 3]; 3] = [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]];
+    let same = |first: HoleFrame, second: HoleFrame| {
+        let slots = |frame: HoleFrame| frame.axes.into_iter().chain([frame.origin]).flatten();
+        slots(first)
+            .zip(slots(second))
+            .all(|(first, second)| close(first, second))
+    };
+    let entry = entry(scan, feature_id)?;
+    let header = zero_distance_operand(entry, scan, PATTERN_HEADER)?;
+    let displacement = entry.transform(COPY_DISPLACEMENT, 0)?.frame;
+    (displacement.axes == UNTURNED
+        && same(
+            displacement,
+            entry.transform(HEADER_DISPLACEMENT, header)?.frame,
+        ))
+    .then_some(())?;
+    let copied = entry.transform(LEADER_FRAME, 0)?.frame;
+    let displaced = HoleFrame {
+        origin: add(copied.origin, displacement.origin),
+        ..copied
+    };
+    same(displaced, entry.frame).then_some(())?;
+    let leader = exactly_one(scan.features.hole_entries.iter().filter(|other| {
+        other
+            .instructions
+            .iter()
+            .all(|row| row.kind != PATTERN_HEADER)
+            && same(other.frame, copied)
+    }))?;
+    let [x, y, z] = displacement.origin.map(Length::new);
+    Some(HolePattern {
+        header,
+        leader: leader.feature_id,
+        translation: [x?, y?, z?],
+    })
 }
 
 #[cfg(test)]

@@ -851,8 +851,9 @@ mod tests {
     fn operations(unit: f64) -> Vec<Operation> {
         use crate::decode::operation::{
             Chamfer, ChamferPair, CoordinateFrame, Effect, Extrude, ExtrudeExtent, Faces, Helix,
-            HelixAxis, Hole, HoleDepth, HoleForm, HoleOffset, HoleOffsets, HolePlacement,
-            PlaneFrame, Profile, RevolutionAxis, Revolve, Round, Thicken, ThickenSide, Travel,
+            HelixAxis, Hole, HoleDepth, HoleForm, HoleOffset, HoleOffsets, HolePattern,
+            HolePlacement, PlaneFrame, Profile, RevolutionAxis, Revolve, Round, Thicken,
+            ThickenSide, Travel,
         };
         let turn = cadmpeg_ir::scalar::PositiveAngle::FULL_TURN;
         let extrude = |extent| {
@@ -880,6 +881,13 @@ mod tests {
                     distance: cadmpeg_ir::scalar::Length::new(-unit).expect("finite length"),
                     dimension: Some(7),
                 }]),
+                pattern: Some(HolePattern {
+                    header: 8,
+                    leader: 5,
+                    translation: [unit, 0.0, -unit].map(|value| {
+                        cadmpeg_ir::scalar::Length::new(value).expect("finite length")
+                    }),
+                }),
             })
         };
         let helix = |axis| {

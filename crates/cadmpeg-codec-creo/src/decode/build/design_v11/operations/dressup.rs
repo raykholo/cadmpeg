@@ -219,6 +219,20 @@ pub(super) fn hole(
     if let Some((name, option)) = offset_option(&value.offsets) {
         native_options.insert(options::key(name)?, option);
     }
+    if let Some(pattern) = &value.pattern {
+        let integer = |id: u32| NativeOption::Integer(Dimension::Literal(i64::from(id)));
+        let translation = pattern
+            .translation
+            .map(|length| NativeOption::Length(Dimension::Literal(length)));
+        native_options.insert(
+            options::key("pattern")?,
+            NativeOption::List(vec![
+                integer(pattern.header),
+                integer(pattern.leader),
+                NativeOption::List(translation.into()),
+            ]),
+        );
+    }
     let start_plane = || {
         let plane = stated.names.pick(NameKind::Face, value.start_plane?, holder);
         selections::named(vec![plane])

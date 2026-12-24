@@ -277,6 +277,18 @@ pub(super) struct Hole {
     /// The datum plane a through hole starts on.
     pub(super) start_plane: Option<u32>,
     pub(super) offsets: HoleOffsets,
+    pub(super) pattern: Option<HolePattern>,
+}
+
+/// How a pattern made a hole from its leader.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub(super) struct HolePattern {
+    /// Feature identifier of the pattern header.
+    pub(super) header: u32,
+    /// Feature identifier of the hole that the pattern copies.
+    pub(super) leader: u32,
+    /// The displacement from the leader to this hole.
+    pub(super) translation: [Length; 3],
 }
 
 /// The distance of a hole from a reference plane, along the plane's normal.
@@ -656,6 +668,9 @@ impl Operation {
                 }
                 for offset in hole.offsets.as_mut_slice() {
                     scale_length(&mut offset.distance, scale)?;
+                }
+                for length in hole.pattern.iter_mut().flat_map(|it| &mut it.translation) {
+                    scale_length(length, scale)?;
                 }
             }
             Self::Round(Round {

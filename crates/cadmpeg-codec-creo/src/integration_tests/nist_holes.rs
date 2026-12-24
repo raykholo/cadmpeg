@@ -6,10 +6,12 @@
 use cadmpeg_ir::design::construction::{InputReference, Relation, ScalarDimension};
 use cadmpeg_ir::design::dimension::Dimension;
 use cadmpeg_ir::design::feature::FeatureOperation;
-use cadmpeg_ir::design::names::{NativeName, NativeNameValue};
+use cadmpeg_ir::design::names::{CodecName, NativeName, NativeNameValue};
 use cadmpeg_ir::design::ops::dressup::{Hole, HolePositions};
 use cadmpeg_ir::design::ops::shared::Limit;
+use cadmpeg_ir::design::options::NativeOption;
 use cadmpeg_ir::design::selection::Picks;
+use cadmpeg_ir::scalar::Length;
 use cadmpeg_test_support::EditableDecodeResult;
 
 use crate::loss::CreoLossCode;
@@ -115,4 +117,30 @@ pub(super) fn nist_ctc_01_holes_state_their_depth_and_drilling_side(
         .collect::<Vec<_>>();
     assert_eq!(offsets, [(2082, 25.0), (2, -30.0)]);
     assert!(inputs(2108).iter().all(|input| input.role.is_none()));
+
+    // Each member names its pattern header, its leader and its displacement.
+    let key = CodecName::new(&cadmpeg_ir::codec_id!("creo"), "pattern").expect("key");
+    let integer = |id| NativeOption::Integer(Dimension::Literal(id));
+    let length = |value| {
+        let value = Length::new(value).expect("length");
+        NativeOption::Length(Dimension::Literal(value))
+    };
+    for (id, header, leader, displacement) in [
+        (406, 403, 333, [0.0, -90.0, 0.0]),
+        (407, 403, 333, [320.0, -90.0, 0.0]),
+        (408, 403, 333, [320.0, 0.0, 0.0]),
+        (2108, 2107, 2078, [60.0, 0.0, 0.0]),
+    ] {
+        assert_eq!(
+            hole(id).native_options.get(&key),
+            Some(&NativeOption::List(vec![
+                integer(header),
+                integer(leader),
+                NativeOption::List(displacement.map(length).into()),
+            ]))
+        );
+    }
+    for id in [333, 2078] {
+        assert_eq!(hole(id).native_options.get(&key), None);
+    }
 }

@@ -4,10 +4,11 @@ use cadmpeg_ir::math::{Point3, Vector3};
 use cadmpeg_ir::scalar::{Length, NonZeroLength};
 
 use super::{
-    drilled_from_plane, hole_depth, offset_references, offsets_place, placement_face, stored_depth,
+    drilled_from_plane, hole_depth, offset_references, offsets_place, pattern_copy, placement_face,
+    stored_depth,
 };
 use crate::container::ContainerScan;
-use crate::decode::operation::{HoleDepth, HoleOffset};
+use crate::decode::operation::{HoleDepth, HoleOffset, HolePattern};
 use crate::feature::definitions::{
     DefinitionIdentity, DimensionValue, FeatureDefinition, FeatureDimension, FeatureDimensionTable,
 };
@@ -369,4 +370,80 @@ fn an_offset_reference_with_an_unread_value_reads_none() {
     unread.value = None;
     let scan = scan(PROFILE, vec![instruction(6, 10.0, SIDE), unread]);
     assert_eq!(offset_references(&scan, HOLE), []);
+}
+
+/// Hole 9 is a copy of hole 8 in the pattern 60, displaced by (0, -9, 0).
+fn patterned() -> ContainerScan<'static> {
+    const HEADER: u32 = 60;
+    let along = [0.0, 0.0, 1.0];
+    let unturned = |origin| HoleFrame {
+        axes: [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], along],
+        origin,
+    };
+    let transform = |kind, entity_id, frame| HoleTransform {
+        kind,
+        entity_id,
+        frame,
+    };
+    let mut scan = scan(THROUGH, vec![instruction(7054, 0.0, HEADER)]);
+    let copied = frame([4.0, 5.0, 0.0], along);
+    let member = &mut scan.features.hole_entries[0];
+    member.frame = frame([4.0, -4.0, 0.0], along);
+    member.transforms = vec![
+        transform(12, 0, copied),
+        transform(20, 0, unturned([0.0, -9.0, 0.0])),
+        transform(40, HEADER, unturned([0.0, -9.0, 0.0])),
+    ];
+    let mut leader = member.clone();
+    leader.feature_id = 8;
+    leader.frame = copied;
+    leader.instructions.clear();
+    leader.transforms.truncate(1);
+    scan.features.hole_entries.push(leader);
+    scan
+}
+
+#[test]
+fn a_pattern_member_states_its_header_leader_and_displacement() {
+    let scan = patterned();
+    assert_eq!(
+        pattern_copy(&scan, HOLE),
+        Some(HolePattern {
+            header: 60,
+            leader: 8,
+            translation: [0.0, -9.0, 0.0].map(|value| Length::new(value).expect("length")),
+        })
+    );
+    assert_eq!(pattern_copy(&scan, 8), None);
+}
+
+#[test]
+fn a_pattern_member_whose_frames_disagree_states_no_pattern() {
+    type Change = fn(&mut ContainerScan<'static>);
+    let changes: [(&str, Change); 5] = [
+        ("another placement", |scan| {
+            scan.features.hole_entries[0].frame.origin[0] = 5.0;
+        }),
+        ("another header displacement", |scan| {
+            scan.features.hole_entries[0].transforms[2].frame.origin[1] = 9.0;
+        }),
+        ("a turned copy", |scan| {
+            for row in &mut scan.features.hole_entries[0].transforms[1..] {
+                row.frame.axes = [[0.0, 1.0, 0.0], [-1.0, 0.0, 0.0], [0.0, 0.0, 1.0]];
+            }
+        }),
+        ("no leader", |scan| {
+            scan.features.hole_entries.truncate(1);
+        }),
+        ("two leaders", |scan| {
+            let mut second = scan.features.hole_entries[1].clone();
+            second.feature_id = 7;
+            scan.features.hole_entries.push(second);
+        }),
+    ];
+    for (name, change) in changes {
+        let mut scan = patterned();
+        change(&mut scan);
+        assert_eq!(pattern_copy(&scan, HOLE), None, "{name}");
+    }
 }

@@ -5777,6 +5777,16 @@ repeats these two values, but its position is 60 along x from that of 2078. The
 instructions of a member thus place the leader. Values that do not give the
 position of the hole are in the native option `creo:offset_references`.
 
+A hole is a displaced copy of a pattern leader when its entry has one
+instruction of type 7054 with the value 0, and these frames agree. The transform
+of type 20 has no rotation and is equal to the transform of type 40, whose
+`entity_id` is the pattern header. The type-12 frame, displaced by it, is the
+placement frame of the hole. Exactly one entry without an instruction of type
+7054 has the type-12 frame as its placement frame, and that entry is the leader.
+In the named file, 406, 407 and 408 are copies of 333 under header 403, with the
+displacements (0, −90, 0), (320, −90, 0) and (320, 0, 0), and 2108 is a copy of
+2078 under header 2107 with (60, 0, 0). A copy with a rotation is not read.
+
 In a class-911 feature, `feat_type_ptr.form` identifies the broad construction form: `1` is straight or extruded and `2` is sketched or revolved. This field does not select a plain, counterbored, or countersunk entry. Counterbore and countersink additions have separate semantics. A counterbore entry joins the bore to a larger coaxial entry cylinder through a planar annular shoulder. A countersink entry joins the bore to a larger coaxial entry radius through a conical annulus. A conical drill point at the bottom does not establish an entry countersink. The profile and transition must belong to the same feature and entry; missing placement or topology leaves the detailed form unresolved.
 
 A class-911 simple-hole generated table has four entries in the order entry
@@ -8331,6 +8341,7 @@ that occurs more than once has the list of its values in row order.
 | `creo:faces` | The faces a surface merge names. |
 | `creo:bore_axes` | Each axis of a hole, as a point and a direction. |
 | `creo:offset_dimensions` | For each offset reference that is an input of the hole position and has a model dimension, the geometry id of its plane and the dimension id. |
+| `creo:pattern` | The pattern that made a hole, as the feature id of its header, the feature id of its leader, and the list of the three displacement lengths. |
 | `creo:offset_references` | Each offset reference that does not give the hole position, as the geometry id of its plane, the signed distance, and the dimension id where the row has one. |
 
 The `creo:recipe` source setting keeps the admitted recipe's stored name.

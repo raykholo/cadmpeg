@@ -171,6 +171,7 @@ fn a_hole_counts_the_operands_its_rows_do_not_give() {
             flat_bottom: false,
             start_plane: None,
             offsets: HoleOffsets::None,
+            pattern: None,
         })
     };
     let directed = HolePlacement::Directed {

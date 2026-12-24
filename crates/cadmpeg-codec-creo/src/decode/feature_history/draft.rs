@@ -13,7 +13,8 @@ use super::super::holes::drilled::{
 };
 use super::super::holes::placement::hole_placement;
 use super::super::holes::stored::{
-    drilled_from_plane, hole_depth, offset_references, offsets_place, placement_face, stored_depth,
+    drilled_from_plane, hole_depth, offset_references, offsets_place, pattern_copy, placement_face,
+    stored_depth,
 };
 use super::super::holes::sweep::{
     circular_sweep_geometry, circular_sweep_operation, compact_simple_hole_cylinder_id,
@@ -711,6 +712,7 @@ pub(in super::super) fn schema_operation(
             flat_bottom,
             start_plane: from_plane.map(|start| start.plane),
             offsets,
+            pattern: pattern_copy(scan, feature_id),
         }));
     }
     if schema_class == Some(SchemaClass::Round) {

@@ -20,8 +20,8 @@ use cadmpeg_ir::units::{FinitePoint3, NonzeroVector3};
 use super::*;
 use crate::decode::operation::{
     Chamfer, CoordinateFrame, Effect, Extrude, ExtrudeExtent, Faces, Helix, HelixAxis, Hole,
-    HoleDepth, HoleForm, HoleOffset, HoleOffsets, HolePlacement, Operand, PlaneFrame, Profile,
-    RevolutionAxis, Revolve, Round, Thicken, ThickenSide, Travel,
+    HoleDepth, HoleForm, HoleOffset, HoleOffsets, HolePattern, HolePlacement, Operand, PlaneFrame,
+    Profile, RevolutionAxis, Revolve, Round, Thicken, ThickenSide, Travel,
 };
 
 fn feature(key: u32) -> FeatureId {
@@ -469,6 +469,7 @@ fn a_through_all_hole_states_no_amount_and_no_bottom() {
         flat_bottom: true,
         start_plane: None,
         offsets: HoleOffsets::None,
+        pattern: None,
     }));
     let FeatureOperation::Hole(hole) = projected.operation else {
         panic!("hole");
@@ -501,6 +502,7 @@ fn a_hole_starts_on_a_face_its_own_feature_makes_by_native_name() {
         flat_bottom: true,
         start_plane: None,
         offsets: HoleOffsets::None,
+        pattern: None,
     }));
     assert!(projected.partial, "the drilling sense is not established");
     let FeatureOperation::Hole(hole) = projected.operation else {
@@ -555,6 +557,11 @@ fn referenced_hole(
         flat_bottom: true,
         start_plane: Some(35),
         offsets,
+        pattern: Some(HolePattern {
+            header: 60,
+            leader: 45,
+            translation: [1.0, 0.0, -2.0].map(|value| Length::new(value).expect("length")),
+        }),
     }));
     let FeatureOperation::Hole(hole) = projected.operation else {
         panic!("hole");
@@ -588,6 +595,25 @@ fn a_hole_starts_on_its_datum_plane_where_no_face_is_read() {
     assert_eq!(
         picked(Some(generated(7))).target,
         from_feature_10(NameKind::Face)
+    );
+}
+
+#[test]
+fn a_patterned_hole_names_its_header_its_leader_and_its_displacement() {
+    let hole = referenced_hole(None, HoleOffsets::None);
+    let integer = |id| NativeOption::Integer(Dimension::Literal(id));
+    let key = super::options::key("pattern").expect("key");
+    assert_eq!(
+        hole.native_options.get(&key),
+        Some(&NativeOption::List(vec![
+            integer(60),
+            integer(45),
+            NativeOption::List(
+                [1.0, 0.0, -2.0]
+                    .map(|value| NativeOption::Length(length(value)))
+                    .into()
+            ),
+        ]))
     );
 }
 
@@ -1090,6 +1116,7 @@ fn hole_direction_requires_agreement_of_all_placements() {
             flat_bottom: true,
             start_plane: None,
             offsets: HoleOffsets::None,
+            pattern: None,
         }));
         assert!(projected.partial);
         let FeatureOperation::Hole(hole) = projected.operation else {
