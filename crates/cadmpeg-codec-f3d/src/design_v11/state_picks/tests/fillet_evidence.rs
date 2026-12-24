@@ -42,6 +42,7 @@ fn make_fillet_candidate_ir(
         && !selected.slots.is_empty()
         && selected.slots.len() > selected.member_slots.len()
     {
+        fillet_scope.input_states = vec![state(selected.state_id, edges_along_x(&selected.slots))];
         let together: Vec<_> = selected
                 .slots
                 .iter()

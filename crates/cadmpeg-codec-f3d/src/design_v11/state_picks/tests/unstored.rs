@@ -3,11 +3,8 @@
 //! the document does not store.
 
 use cadmpeg_ir::design::selection::{Members, Witness};
-use cadmpeg_ir::math::Point3;
-use cadmpeg_ir::units::FinitePoint3;
 
 use super::*;
-use crate::design_v11::body::tests::{edge_at, state};
 
 /// The rules of the errors that the validator finds in the picks of `ir`.
 pub(super) fn pick_errors(ir: &CadIr) -> Vec<String> {

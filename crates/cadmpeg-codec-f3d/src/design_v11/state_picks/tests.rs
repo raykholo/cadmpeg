@@ -15,18 +15,21 @@ use cadmpeg_ir::design::scope::DesignScope;
 use cadmpeg_ir::design::selection::{Anchor, Picks};
 use cadmpeg_ir::document::{CadIr, Topology};
 use cadmpeg_ir::ids::{BodyId, EdgeId, FaceId, Identity, ProductDefinitionId};
+use cadmpeg_ir::math::Point3;
 use cadmpeg_ir::products::{ProductDefinition, Storage};
 use cadmpeg_ir::report::loss::LossNote;
 use cadmpeg_ir::report::Severity;
 use cadmpeg_ir::topology::{Edge, Face};
+use cadmpeg_ir::units::FinitePoint3;
 use cadmpeg_ir::validate::validate_neutral;
 use cadmpeg_ir::Exactness;
 
 use super::{entity_matches_slot, resolve, resolve_with_head_consumed, Inputs};
-use crate::design_v11::body::tests::{group, scope_at, SCOPE, STREAM};
+use crate::design_v11::body::tests::{edge_at, group, scope_at, state, SCOPE, STREAM};
 use crate::design_v11::exactness::Mark;
 use crate::design_v11::records::Records;
 use crate::loss::F3dLossCode;
+use crate::records::feature::input_state::DesignInputEntity;
 use crate::records::feature::scope::DesignFeatureKind;
 use crate::records::recipes::ConstructionRecipeKind;
 use crate::records::topology::body_recipe::{
@@ -123,6 +126,18 @@ fn bare_face(id: &str) -> Face {
         .remove(0);
     face.id = FaceId::mint(id).unwrap();
     face
+}
+
+/// The edges `slots` of a state, each with its middle at the x of its place.
+fn edges_along_x(slots: &[i64]) -> Vec<DesignInputEntity> {
+    slots
+        .iter()
+        .zip(0_u32..)
+        .map(|(slot, x)| {
+            let middle = Point3::new(f64::from(x), 0.0, 0.0);
+            edge_at(*slot, FinitePoint3::new(middle).unwrap())
+        })
+        .collect()
 }
 
 fn bare_edge(id: &str) -> Edge {
@@ -460,7 +475,8 @@ fn resolves_rule_picks_with_face_seeds_and_inferred_together_edges() {
         None,
         FeatureOperation::unresolved(OperationFamily::Extrude),
     );
-    let fillet_scope = scope_at(DesignFeatureKind::Fillet, SCOPE);
+    let mut fillet_scope = scope_at(DesignFeatureKind::Fillet, SCOPE);
+    fillet_scope.input_states = vec![state(1, edges_along_x(&[20, 21]))];
     let fillet = feature(
         "f3d:model:feature#fillet-1",
         Some(&fillet_scope.id),
