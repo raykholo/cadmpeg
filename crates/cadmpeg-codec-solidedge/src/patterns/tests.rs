@@ -20,6 +20,7 @@ use crate::test_support::{
 };
 
 mod mirrored_patterns;
+mod smart_patterns;
 
 /// Agreement of a computed millimetre or radian value with the hand-computed
 /// one.

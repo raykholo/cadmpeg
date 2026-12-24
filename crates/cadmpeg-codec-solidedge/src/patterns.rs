@@ -10,6 +10,8 @@
 //! direction. Stored lengths are metres and stored angles are radians; the
 //! design states millimetres.
 
+pub(crate) mod occurrences;
+
 use std::collections::{BTreeMap, BTreeSet};
 
 use cadmpeg_core::decode::View;
@@ -45,12 +47,13 @@ use crate::features::part_groups::{mirror_group as mirror_group_of, MirrorGroup}
 use crate::features::unlisted::smart_pattern_copies;
 use crate::features::{Kind, Listed, GROUP_CLASS};
 use crate::layout::{
-    arc_2d, fast_mirror_slots, fast_pattern_seeds, line_2d, mirror_group, pattern_group,
-    pattern_group_older, pattern_occurrence,
+    arc_2d, fast_mirror_slots, line_2d, mirror_group, pattern_group, pattern_group_older,
 };
 use crate::loss::SolidEdgeLossCode;
 use crate::psm::{Cluster, Object, TypeTable};
 use crate::sketches::{profile_frame, profile_members, PROFILE_AFTER_NAME_SHORT};
+
+use occurrences::Occurrences;
 
 /// The function of the part that stores a pattern's profile (§8.1).
 const FAST_PATTERN_FUNCTION: &str = "JMFastPatternFunction";
@@ -83,16 +86,11 @@ const FIRST_COUNT_AFTER_GUID: usize = 26;
 const SECOND_COUNT_AFTER_GUID: usize = 30;
 const FIRST_STEP_AFTER_GUID: usize = 34;
 const SECOND_STEP_AFTER_GUID: usize = 42;
-const OCCURRENCE_COUNT_AFTER_GUID: usize = 74;
-const OCCURRENCES_AFTER_GUID: usize = 78;
 /// Bytes by which the parameters of the older pattern object come earlier (§8.1).
 const OLDER_PARAMETER_SHIFT: usize = 8;
 /// The pattern kinds (§8.1).
 const KIND_RECTANGULAR: u32 = 1;
 const KIND_CIRCULAR: u32 = 2;
-
-/// Bytes from one seed identifier of a fast-pattern part to the next (§8.1).
-const SEED_STRIDE: usize = 20;
 
 /// The sine of the angle to the profile plane within which a mirror plane
 /// contains the profile normal.
@@ -298,95 +296,107 @@ fn seed_offset(group: &Object<'_>, part: u32) -> usize {
     }
 }
 
-/// The seed identifiers that a fast-pattern part lists after the end `end` of
-/// its function name (§8.1). `None` where the part stores no list there.
-fn part_seeds(part: &Object<'_>, end: usize) -> Result<Option<Vec<u32>>, String> {
-    let stored = |offset: usize| {
-        end.checked_add(offset)
-            .and_then(|at| View::u32_le_at(part.bytes, at))
-    };
-    if stored(fast_pattern_seeds::MARK) != Some(fast_pattern_seeds::MARK_VALUE) {
-        return Ok(None);
-    }
-    let ids = stored(fast_pattern_seeds::SEED_COUNT)
-        .and_then(|count| usize::try_from(count).ok())
-        .and_then(|count| {
-            (0..count)
-                .map(|index| {
-                    let offset = index.checked_mul(SEED_STRIDE)?;
-                    stored(offset.checked_add(fast_pattern_seeds::FIRST_SEED)?)
-                })
-                .collect::<Option<Vec<_>>>()
-        })
-        .filter(|ids| !ids.is_empty())
-        .ok_or_else(|| {
-            format!(
-                "the seed list of the pattern part {:#x} does not read",
-                part.id
-            )
-        })?;
-    Ok(Some(ids))
-}
-
-/// A fast pattern as its objects store it (§8.1).
-struct FastPattern {
+/// A pattern as its objects store it (§8.1, §8.3).
+struct ReadPattern {
     /// The seed features.
     seeds: Vec<u32>,
     /// The profile normal, which every instance keeps.
     normal: UnitVector3,
     layout: PatternLayout,
-    /// The suppressed occurrences, or why the occurrence table does not read.
-    skipped: Result<Vec<InstanceIndex>, String>,
+    /// The suppressed occurrences.
+    skipped: Vec<InstanceIndex>,
+    /// What is not certain of the suppressed occurrences.
+    doubt: Option<String>,
 }
 
-impl FastPattern {
+impl ReadPattern {
     /// The operation of this pattern in the layout `layout`, and the loss of
-    /// an unread occurrence table of the group `group`.
+    /// the suppressed occurrences of the group `group` that are not certain.
     fn state(
         &self,
         group: u32,
         layout: PatternLayout,
     ) -> Result<(FeatureOperation, Vec<LossNote>), String> {
-        let (skipped, losses) = match &self.skipped {
-            Ok(skipped) => (skipped.as_slice(), Vec::new()),
-            Err(reason) => (
-                &[][..],
-                vec![
-                    SolidEdgeLossCode::FeaturePatternOccurrencesUnread.note(format!(
-                        "the occurrence table of the pattern feature object {group:#x} does not \
-                         read: {reason}; the pattern states every occurrence as active"
-                    )),
-                ],
-            ),
-        };
+        let losses = self
+            .doubt
+            .iter()
+            .map(|doubt| {
+                SolidEdgeLossCode::FeaturePatternOccurrencesUnread.note(format!(
+                    "the suppressed occurrences of the pattern feature object {group:#x} are not \
+                     certain: {doubt}"
+                ))
+            })
+            .collect();
         Ok((
-            pattern_without(seeds(&self.seeds)?, layout, skipped),
+            pattern_without(seeds(&self.seeds)?, layout, &self.skipped),
             losses,
         ))
     }
 }
 
 /// The pattern of a group whose `JMFastPatternFunction` part is `part` (§8.1).
-fn read_pattern(
+/// A part with no seed list leaves the seed to the slot of the group.
+fn read_fast_pattern(
     cluster: &Cluster<'_>,
     types: &TypeTable,
     listed: &[Listed],
     group: &Object<'_>,
     part: &Object<'_>,
     end: usize,
-) -> Result<FastPattern, String> {
+) -> Result<ReadPattern, String> {
     let group_seed = word(group, seed_offset(group, part.id), "seed")?;
-    let stored = part_seeds(part, end)?.unwrap_or_else(|| vec![group_seed]);
+    let stored = occurrences::seed_list(part, end)?.unwrap_or_else(|| vec![group_seed]);
     if !stored.contains(&group_seed) {
         return Err(format!(
             "the seed list of its part does not name the seed {group_seed:#x} of the group"
         ));
     }
-    let seeds = stored
-        .into_iter()
-        .map(|id| seed_of(cluster, types, listed, group.id, id))
-        .collect::<Result<Vec<_>, _>>()?;
+    let seeds = pattern_seeds(cluster, types, listed, group.id, stored)?;
     let profile = slot(part, end, PROFILE_AFTER_NAME_SHORT)?;
+    read_pattern(cluster, types, seeds, profile, None)
+}
+
+/// The pattern of a smart pattern group whose function name ends at `end`
+/// (§8.3).
+fn read_smart_pattern(
+    cluster: &Cluster<'_>,
+    types: &TypeTable,
+    listed: &[Listed],
+    group: &Object<'_>,
+    end: usize,
+) -> Result<ReadPattern, String> {
+    let operands = occurrences::smart_group(group)
+        .ok_or_else(|| "its occurrence entries or its seeds do not read".to_owned())?;
+    if occurrences::seed_list(group, end)?.is_some_and(|seeds| seeds != operands.seeds) {
+        return Err("its two seed lists differ".to_owned());
+    }
+    let seeds = pattern_seeds(cluster, types, listed, group.id, operands.seeds)?;
+    let profile = slot(group, end, PROFILE_AFTER_NAME_SHORT)?;
+    read_pattern(cluster, types, seeds, profile, Some(&operands.occurrences))
+}
+
+/// The seeds `ids` of the group object `group`, each a feature listed before it.
+fn pattern_seeds(
+    cluster: &Cluster<'_>,
+    types: &TypeTable,
+    listed: &[Listed],
+    group: u32,
+    ids: Vec<u32>,
+) -> Result<Vec<u32>, String> {
+    ids.into_iter()
+        .map(|id| seed_of(cluster, types, listed, group, id))
+        .collect()
+}
+
+/// The pattern of `seeds` whose parameters the profile `profile` holds.
+/// `stated` holds the occurrences that the group itself states.
+fn read_pattern(
+    cluster: &Cluster<'_>,
+    types: &TypeTable,
+    seeds: Vec<u32>,
+    profile: u32,
+    stated: Option<&Occurrences>,
+) -> Result<ReadPattern, String> {
     let frame = profile_frame(cluster, types, profile)
         .ok_or_else(|| "its profile frame does not read".to_owned())?;
     let members = profile_members(cluster, types, profile)
@@ -401,85 +411,52 @@ fn read_pattern(
     };
     let base = parameter_base(types, &object)?;
     let layout = sketch_layout(cluster, types, &frame, &object, base)?;
-    let skipped = suppressed_occurrences(&object, base, &layout);
-    Ok(FastPattern {
+    let (skipped, doubt) = suppressed_occurrences(&object, base, &layout, stated)?;
+    Ok(ReadPattern {
         seeds,
         normal: frame.z_axis,
         layout,
         skipped,
+        doubt,
     })
 }
 
-/// The instance indices that the occurrence table of the pattern-2d object
-/// `object` marks as suppressed (§8.1).
+/// The suppressed occurrences of the pattern-2d object `object`, and what is
+/// not certain of them. The occurrences `stated` by the group stand in for a
+/// table that does not read, where they have the counts of the parameters
+/// (§8.3).
 fn suppressed_occurrences(
     object: &Object<'_>,
     base: usize,
     layout: &PatternLayout,
-) -> Result<Vec<InstanceIndex>, String> {
-    let overflow = || "an offset overflows".to_owned();
-    let after = |offset: usize| base.checked_add(offset).ok_or_else(overflow);
-    let first_count = word(object, after(FIRST_COUNT_AFTER_GUID)?, "first count")?;
-    let (second_count, two_runs) = match layout {
-        PatternLayout::Linear(linear) => (
-            word(object, after(SECOND_COUNT_AFTER_GUID)?, "second count")?,
-            linear.second.is_some(),
-        ),
-        _ => (1, false),
-    };
-    let count = word(
-        object,
-        after(OCCURRENCE_COUNT_AFTER_GUID)?,
-        "occurrence count",
-    )?;
-    if first_count.checked_mul(second_count) != Some(count) {
-        return Err(format!(
-            "it counts {count} occurrences for {first_count} by {second_count} instances"
-        ));
-    }
-    let size = usize::try_from(count)
-        .ok()
-        .and_then(|count| count.checked_mul(pattern_occurrence::LEN))
-        .ok_or_else(overflow)?;
-    let start = after(OCCURRENCES_AFTER_GUID)?;
-    let entries = object
-        .bytes
-        .get(start..start.checked_add(size).ok_or_else(overflow)?)
-        .ok_or_else(|| "it does not fit the pattern object".to_owned())?;
-    let mut seen = BTreeSet::new();
-    let mut skipped = Vec::new();
-    for entry in entries.chunks_exact(pattern_occurrence::LEN) {
-        let short = || "an occurrence entry is too short".to_owned();
-        let first = View::u16_le_at(entry, pattern_occurrence::FIRST_INDEX).ok_or_else(short)?;
-        let second = View::u16_le_at(entry, pattern_occurrence::SECOND_INDEX).ok_or_else(short)?;
-        if u32::from(first) >= first_count
-            || u32::from(second) >= second_count
-            || !seen.insert((first, second))
-        {
-            return Err(format!(
-                "the occurrence ({first}, {second}) repeats or is outside the pattern"
-            ));
+    stated: Option<&Occurrences>,
+) -> Result<(Vec<InstanceIndex>, Option<String>), String> {
+    let two_runs = matches!(
+        layout,
+        PatternLayout::Linear(LinearLayout {
+            second: Some(_),
+            ..
+        })
+    );
+    let counts = occurrences::parameter_counts(object, base)?;
+    let stated_here = stated.filter(|stated| stated.counts() == counts);
+    match (occurrences::table(object, base, counts), stated_here) {
+        (Ok(table), _) => {
+            let doubt = stated.is_some_and(|stated| *stated != table).then(|| {
+                "the group and the occurrence table differ; the pattern states those of the table"
+                    .to_owned()
+            });
+            Ok((table.skipped(two_runs)?, doubt))
         }
-        let state = View::u32_le_at(entry, pattern_occurrence::SUPPRESSED).ok_or_else(short)?;
-        let repeat =
-            View::u32_le_at(entry, pattern_occurrence::SUPPRESSED_REPEAT).ok_or_else(short)?;
-        match (state, repeat) {
-            (0, 0) => {}
-            (1, 1) if (first, second) != (0, 0) => {
-                let mut index = vec![i32::from(first)];
-                if two_runs {
-                    index.push(i32::from(second));
-                }
-                skipped.push(InstanceIndex(index));
-            }
-            _ => {
-                return Err(format!(
-                    "the occurrence ({first}, {second}) has the state words {state} and {repeat}"
-                ))
-            }
-        }
+        (Err(_), Some(stated)) => Ok((stated.skipped(two_runs)?, None)),
+        (Err(reason), None) => Ok((
+            Vec::new(),
+            Some(format!(
+                "its occurrence table does not read: {reason}; the pattern states every \
+                 occurrence as active"
+            )),
+        )),
     }
-    Ok(skipped)
 }
 
 /// The offset `E` of the parameters of a part pattern's pattern-2d object: the
@@ -694,8 +671,8 @@ impl PatternPart<'_> {
         cluster: &Cluster<'_>,
         types: &TypeTable,
         listed: &[Listed],
-    ) -> Result<FastPattern, String> {
-        read_pattern(cluster, types, listed, &self.group, &self.part, self.end)
+    ) -> Result<ReadPattern, String> {
+        read_fast_pattern(cluster, types, listed, &self.group, &self.part, self.end)
     }
 }
 
@@ -793,7 +770,7 @@ fn pattern_copies(
     for part in copies.iter().filter_map(|&id| cluster.object(id)) {
         if let Some((function, end)) = function_span(&part) {
             if function == FAST_PATTERN_FUNCTION {
-                starts.push(part_seeds(&part, end)?.ok_or_else(|| {
+                starts.push(occurrences::seed_list(&part, end)?.ok_or_else(|| {
                     format!("the pattern copy {:#x} stores no seed list", part.id)
                 })?);
             }
@@ -814,7 +791,7 @@ fn pattern_copies(
         starts.as_slice(),
         seeds.features.as_slice(),
     ) {
-        if part_seeds(&source.part, source.end)?.as_ref() == Some(start) {
+        if occurrences::seed_list(&source.part, source.end)?.as_ref() == Some(start) {
             return Ok(PatternCopies::OfSeeds);
         }
     }
@@ -825,7 +802,7 @@ fn pattern_copies(
 /// seed: the run directions are mirrored, and a circular pattern turns the
 /// other way about the same axis (§8.2). Only a plane that contains the
 /// profile normal, and the axis of a circular pattern, has this reading.
-fn mirrored_layout(source: &FastPattern, plane: &PlaneValue) -> Result<PatternLayout, String> {
+fn mirrored_layout(source: &ReadPattern, plane: &PlaneValue) -> Result<PatternLayout, String> {
     let normal = *plane.normal.as_raw();
     if source.normal.as_raw().dot(normal).abs() > EPS_MIRROR_PARALLEL {
         return Err(
@@ -849,7 +826,7 @@ fn mirrored_layout(source: &FastPattern, plane: &PlaneValue) -> Result<PatternLa
         Ok(LinearRun {
             direction: Construction::<kinds::Direction> {
                 resolved: Some(resolved),
-                ..construction::empty()
+                ..Construction::default()
             },
             run: run.run.clone(),
         })
@@ -897,7 +874,7 @@ fn mirrored_layout(source: &FastPattern, plane: &PlaneValue) -> Result<PatternLa
 /// Whether the mirror of the fast pattern `source` with its seed about `plane`
 /// is a reading that the specification states without an assumption: a linear
 /// pattern and a plane that contains the profile normal (§8.2).
-fn is_settled_mirror(source: &Result<FastPattern, String>, plane: &PlaneValue) -> bool {
+fn is_settled_mirror(source: &Result<ReadPattern, String>, plane: &PlaneValue) -> bool {
     source.as_ref().is_ok_and(|source| {
         matches!(source.layout, PatternLayout::Linear(_))
             && source.normal.as_raw().dot(*plane.normal.as_raw()).abs() <= EPS_MIRROR_PARALLEL
@@ -1076,16 +1053,21 @@ pub(crate) fn project(
                 )
             }
             Some((part, end)) => (
-                read_pattern(cluster, types, listed, &group, &part, end)
+                read_fast_pattern(cluster, types, listed, &group, &part, end)
                     .and_then(|read| read.state(group.id, read.layout.clone())),
                 "pattern",
             ),
-            None => match &own_mirror {
-                Some(mirror) => (
+            None => match (&own_mirror, occurrences::smart_function_end(&group)) {
+                (Some(mirror), _) => (
                     read_own_mirror(cluster, types, listed, &group, mirror).map(without_loss),
                     "mirror",
                 ),
-                None => (read_mirror(cluster, types, listed, &group), "mirror"),
+                (None, Some(end)) => (
+                    read_smart_pattern(cluster, types, listed, &group, end)
+                        .and_then(|read| read.state(group.id, read.layout.clone())),
+                    "smart pattern",
+                ),
+                (None, None) => (read_mirror(cluster, types, listed, &group), "mirror"),
             },
         };
         match read {

@@ -465,20 +465,24 @@ pub(crate) mod pattern_group_older {
     pub(crate) const SEED: usize = 339;
 }
 
-/// Byte offsets for the `fast_pattern_seeds` record.
+/// Byte offsets for the `pattern_seed_list` record.
 ///
 /// Spec §8.1. Record length 132 B.
 ///
 /// ```text
-/// Offsets start after the function name, including its zero byte. The next seed identifier is 20 bytes later.
+/// Offsets are relative to the end of the function name.
 /// ```
-pub(crate) mod fast_pattern_seeds {
-    /// Offset of `seed_count` (`u32`, little-endian). Spec §8.1.
-    pub(crate) const SEED_COUNT: usize = 120;
-    /// Offset of `mark` (`u32`, little-endian). Spec §8.1.
-    pub(crate) const MARK: usize = 124;
-    /// Stated value of `mark` (`u32`). Spec §8.1.
-    pub(crate) const MARK_VALUE: u32 = 0x8000_0000;
+pub(crate) mod pattern_seed_list {
+    /// Offset of `marker_a` (`u32`, little-endian). Spec §8.1.
+    pub(crate) const MARKER_A: usize = 116;
+    /// Stated value of `marker_a` (`u32`). Spec §8.1.
+    pub(crate) const MARKER_A_VALUE: u32 = 0x8000_0010;
+    /// Offset of `count` (`u32`, little-endian). Spec §8.1.
+    pub(crate) const COUNT: usize = 120;
+    /// Offset of `marker_b` (`u32`, little-endian). Spec §8.1.
+    pub(crate) const MARKER_B: usize = 124;
+    /// Stated value of `marker_b` (`u32`). Spec §8.1.
+    pub(crate) const MARKER_B_VALUE: u32 = 0x8000_0000;
     /// Offset of `first_seed` (`u32`, little-endian). Spec §8.1.
     pub(crate) const FIRST_SEED: usize = 128;
 }
@@ -486,6 +490,10 @@ pub(crate) mod fast_pattern_seeds {
 /// Byte offsets for the `pattern_occurrence` record.
 ///
 /// Spec §8.1. Record length 12 B.
+///
+/// ```text
+/// Offsets are relative to the start of the occurrence entry.
+/// ```
 pub(crate) mod pattern_occurrence {
     /// Record length in bytes. Spec §8.1.
     pub(crate) const LEN: usize = 12;
@@ -511,14 +519,28 @@ pub(crate) mod mirror_group {
 
 /// Byte offsets for the `smart_pattern_group` record.
 ///
-/// Spec §8.3. Record length 56 B.
+/// Spec §8.3. Record length 48 B.
 pub(crate) mod smart_pattern_group {
     /// Record length in bytes. Spec §8.3.
-    pub(crate) const LEN: usize = 56;
+    pub(crate) const LEN: usize = 48;
     /// Offset of `first_count` (`u32`, little-endian). Spec §8.3.
     pub(crate) const FIRST_COUNT: usize = 40;
     /// Offset of `second_count` (`u32`, little-endian). Spec §8.3.
     pub(crate) const SECOND_COUNT: usize = 44;
+}
+
+/// Byte offsets for the `smart_pattern_occurrence` record.
+///
+/// Spec §8.3. Record length 12 B.
+///
+/// ```text
+/// Offsets are relative to the start of the occurrence entry.
+/// ```
+pub(crate) mod smart_pattern_occurrence {
+    /// Offset of `made` (`u32`, little-endian). Spec §8.3.
+    pub(crate) const MADE: usize = 0;
+    /// Offset of `name_length` (`u32`, little-endian). Spec §8.3.
+    pub(crate) const NAME_LENGTH: usize = 8;
 }
 
 /// Byte offsets for the `pattern_result_group` record.

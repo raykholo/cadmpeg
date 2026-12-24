@@ -354,7 +354,7 @@ fn follow_constructions(
 
 /// The counted `JM` function names of `bytes`, each without its zero byte and
 /// with the offset after it (§4.2).
-fn counted_names(bytes: &[u8]) -> impl Iterator<Item = (&[u8], usize)> {
+pub(crate) fn counted_names(bytes: &[u8]) -> impl Iterator<Item = (&[u8], usize)> {
     bytes
         .windows(2)
         .enumerate()

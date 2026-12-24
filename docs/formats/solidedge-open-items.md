@@ -415,11 +415,11 @@ fields. Use separate views with repeated geometry to compare ownership routes.
 
 ### DR-4389A. Smart pattern groups
 
-**Question.** How does a smart pattern group store more than one seed, what do the two words after each occurrence name state, and which fields hold the counts, the spacing and the directions?
+**Question.** What does the second word of an occurrence entry of a smart pattern group state?
 
-**Known.** Section 8.3 states the two counts, the occurrence entries, the seed list and the result list. A group of two seeds stores both identifiers, and each result group lists two parts. The first of the two words after an occurrence name is `0` when the next occurrence is suppressed or when no occurrence follows, and `1` in the other cases. The second word is `1` before another entry and the seed count after the last entry. A suppressed occurrence has an entry and no result group. The fields that hold the spacing and the directions are not settled. The decoder uses the group only to find the copies that it made. The group itself stays unresolved with `feature.pattern-unread`.
+**Known.** Sections 8.1 and 8.3 state the seed list, the two counts, the word that states a copy, the occurrence names, the result list and the profile that holds the spacing and the directions. A group with one seed and a group with two seeds use the same fields. The decoder states the pattern. The second word of an entry is `1` in a seed entry, in a copy and in a suppressed occurrence. The decoder does not read it.
 
-**Need.** A smart rectangular pattern of one cutout, then a copy with a second cutout in the pattern, a copy with one suppressed occurrence, and copies with only a count or only a spacing changed. Compare the group objects and their result groups.
+**Need.** A smart rectangular pattern of one cutout, then a copy with one occurrence beside the body, and a copy with only the seed cutout suppressed. Compare the occurrence entries and the result groups.
 
 ### DR-4568. Mirror of a fast pattern about other planes
 

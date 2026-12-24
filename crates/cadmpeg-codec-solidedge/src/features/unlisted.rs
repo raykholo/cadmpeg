@@ -8,15 +8,16 @@ use cadmpeg_core::decode::View;
 use cadmpeg_ir::report::loss::LossNote;
 
 use super::{
-    carrier_candidates, counted_names, function_name, function_span, Kind, Listed, GROUP_CLASS,
-    OWNER_CLASS, PART_CLASS,
+    carrier_candidates, function_name, function_span, Kind, Listed, GROUP_CLASS, OWNER_CLASS,
+    PART_CLASS,
 };
 use crate::assembly::collection::flagged_objects;
 use crate::layout::{
     feature_predecessor, mirror_group, part_owner_body_entry, pattern_result_group,
-    section_view_owner, smart_pattern_group,
+    section_view_owner,
 };
 use crate::loss::SolidEdgeLossCode;
+use crate::patterns::occurrences::{after_name, smart_group};
 use crate::patterns::MIRROR_COPIES_BASE;
 use crate::psm::{Cluster, Object, TypeTable};
 
@@ -27,14 +28,9 @@ const SEED_LEN: usize = 4;
 /// The function name that a mirror group stores, with its zero byte.
 const MIRROR_FUNCTION: &[u8] = b"JMMirrorCopyFunction\0";
 
-/// The function name that a smart pattern group stores in its own object.
-const SMART_PATTERN_FUNCTION: &[u8] = b"JMSmartPatternFunction";
-/// The bytes from the end of a name to the next name in a smart pattern group
-/// and in a result group (§8.3).
+/// The bytes from the end of a name to the next name in a pattern result group
+/// (§8.3).
 const NAME_TAIL: usize = 8;
-/// The bytes from the end of the seed list of a smart pattern group to the form
-/// byte of its result list (§8.3).
-const RESULTS_AFTER_SEEDS: usize = 4;
 /// The bytes from the end of the last name of a pattern result group to the form
 /// byte of its part list (§8.3).
 const PARTS_AFTER_NAME: usize = 4;
@@ -119,34 +115,6 @@ fn mirror_results(
     Some(found)
 }
 
-/// The offset after the counted name whose `u32` byte count stands at `at`.
-fn after_name(bytes: &[u8], at: usize) -> Option<usize> {
-    let length = usize::try_from(View::u32_le_at(bytes, at)?).ok()?;
-    let end = at.checked_add(4)?.checked_add(length)?;
-    (bytes.get(at.checked_add(4)?..end)?.last() == Some(&0)).then_some(end)
-}
-
-/// The seed count of the smart pattern group `group` and the identifiers of its
-/// result groups. `None` for a group of another form (§8.3).
-fn smart_pattern_operands(group: &Object<'_>) -> Option<(usize, Vec<u32>)> {
-    if !counted_names(group.bytes).any(|(name, _)| name == SMART_PATTERN_FUNCTION) {
-        return None;
-    }
-    let first = View::u32_le_at(group.bytes, smart_pattern_group::FIRST_COUNT)?;
-    let second = View::u32_le_at(group.bytes, smart_pattern_group::SECOND_COUNT)?;
-    let mut at = smart_pattern_group::LEN;
-    for _ in 0..first.checked_mul(second)? {
-        at = after_name(group.bytes, at)?.checked_add(NAME_TAIL)?;
-    }
-    let seeds = usize::try_from(View::u32_le_at(group.bytes, at.checked_sub(SEED_LEN)?)?).ok()?;
-    if seeds == 0 {
-        return None;
-    }
-    let end = at.checked_add(seeds.checked_mul(SEED_LEN)?)?;
-    let results = flagged_objects(group.bytes, end.checked_add(RESULTS_AFTER_SEEDS)?)?;
-    Some((seeds, results))
-}
-
 /// The parts that the result group `result` lists for `seeds` seeds (§8.3).
 fn result_parts(result: &Object<'_>, seeds: usize) -> Option<Vec<u32>> {
     let mut at = pattern_result_group::NAME_LENGTH;
@@ -166,11 +134,12 @@ fn smart_pattern_parts(
     listed: &[Listed],
     group: &Object<'_>,
 ) -> Option<(BTreeSet<u32>, Vec<u32>)> {
-    let (seeds, results) = smart_pattern_operands(group)?;
+    let operands = smart_group(group)?;
+    let results = operands.results?;
     let mut named = BTreeMap::new();
     for &id in &results {
         let result = of_class(cluster, types, id, GROUP_CLASS)?;
-        for part in result_parts(&result, seeds)? {
+        for part in result_parts(&result, operands.seeds.len())? {
             let part = of_class(cluster, types, part, PART_CLASS)?;
             named.insert(part.id, predecessor(&part)?);
         }

@@ -208,7 +208,7 @@ pub(crate) fn pattern_document(spec: &PatternSpec<'_>) -> Vec<u8> {
     fast_pattern_document(&FastPatternSpec {
         pattern: spec,
         part_seeds: &[spec.seed],
-        occurrences: occurrences(spec, &[]),
+        occurrences: Some(occurrences(spec, &[])),
         mirror: None,
     })
 }
@@ -238,7 +238,8 @@ pub(crate) struct FastPatternSpec<'a> {
     /// The seed list of the pattern part. Object 13 is a listed feature as
     /// well as object 10.
     pub(crate) part_seeds: &'a [u32],
-    pub(crate) occurrences: Vec<Occurrence>,
+    /// The occurrence table, or `None` for parameters that store no table.
+    pub(crate) occurrences: Option<Vec<Occurrence>>,
     pub(crate) mirror: Option<PatternMirror<'a>>,
 }
 
@@ -255,22 +256,99 @@ pub(crate) struct PatternMirror<'a> {
     pub(crate) plane: ([f64; 3], [f64; 3]),
 }
 
+/// The bytes after a function name that state the pattern profile and the seed
+/// list `seeds` (§8.1).
+fn seed_list_block(seeds: &[u32]) -> Vec<u8> {
+    let mut block = vec![0_u8; 128 + 20 * seeds.len()];
+    let count = u32::try_from(seeds.len()).unwrap();
+    // `put_words` takes offsets that include the 8-byte frame.
+    put_words(&mut block, 8 + 68, &[PATTERN_SET + 1]);
+    put_words(&mut block, 8 + 116, &[0x8000_0010, count, 0x8000_0000]);
+    for (index, &seed) in seeds.iter().enumerate() {
+        put_words(&mut block, 8 + 128 + 20 * index, &[seed]);
+    }
+    block
+}
+
 /// The bytes after the frame of a fast-pattern part with the seed list `seeds`.
 fn fast_part_body(seeds: &[u32]) -> Vec<u8> {
-    let end = part_body("JMFastPatternFunction").len();
-    let mut body = part_body_with_profile("JMFastPatternFunction", 68, PATTERN_SET + 1);
-    body.resize(end + 128 + 20 * seeds.len(), 0);
-    // `put_words` takes offsets that include the 8-byte frame.
-    let end = end + 8;
-    put_words(
-        &mut body,
-        end + 120,
-        &[u32::try_from(seeds.len()).unwrap(), 0x8000_0000],
-    );
-    for (index, &seed) in seeds.iter().enumerate() {
-        put_words(&mut body, end + 128 + 20 * index, &[seed]);
-    }
+    let mut body = part_body("JMFastPatternFunction");
+    body.extend_from_slice(&seed_list_block(seeds));
     body
+}
+
+/// The profile objects of `spec`, whose pattern object ends with the occurrence
+/// table `table`.
+fn profile_objects_with(spec: &PatternSpec<'_>, table: Option<&[Occurrence]>) -> Vec<Object> {
+    let mut objects = pattern_profile_objects(spec);
+    for object in &mut objects {
+        let Some(table) = table.filter(|_| object.id == PATTERN_2D_OBJECT) else {
+            continue;
+        };
+        // The last 50 bytes start after the GUID; the table starts at 74.
+        object.body.extend_from_slice(&[0; 24]);
+        let count = u32::try_from(table.len()).unwrap();
+        object.body.extend_from_slice(&count.to_le_bytes());
+        for (indices, states) in table {
+            for index in indices {
+                object.body.extend_from_slice(&index.to_le_bytes());
+            }
+            for state in states {
+                object.body.extend_from_slice(&state.to_le_bytes());
+            }
+        }
+    }
+    objects
+}
+
+/// A smart pattern group, object 11, after the two listed features 10 and 13.
+pub(crate) struct SmartSpec<'a> {
+    /// The pattern parameters. The group does not use the seed.
+    pub(crate) pattern: &'a PatternSpec<'a>,
+    pub(crate) occurrences: Option<Vec<Occurrence>>,
+    /// The counts that the group stores.
+    pub(crate) counts: [u32; 2],
+    /// The occurrences with no copy, by position from 0, the seed left out.
+    pub(crate) suppressed: &'a [u32],
+    pub(crate) seeds: &'a [u32],
+    /// The seed list after the function name.
+    pub(crate) listed_seeds: &'a [u32],
+}
+
+/// The bytes after the frame of a smart pattern group (§8.3) with no results.
+fn smart_group_body(smart: &SmartSpec<'_>) -> Vec<u8> {
+    let [rows, columns] = smart.counts;
+    let mut group = vec![0_u8; 32];
+    for count in smart.counts {
+        group.extend_from_slice(&count.to_le_bytes());
+    }
+    for position in 0..rows * columns {
+        let name = format!("OccR{}C{}\0", position / columns, position % columns);
+        let made = position > 0 && !smart.suppressed.contains(&position);
+        for word in [u32::from(made), 1, u32::try_from(name.len()).unwrap()] {
+            group.extend_from_slice(&word.to_le_bytes());
+        }
+        group.extend_from_slice(name.as_bytes());
+    }
+    let count = u32::try_from(smart.seeds.len()).unwrap();
+    for word in [0, count].iter().chain(smart.seeds).chain(&[1]) {
+        group.extend_from_slice(&word.to_le_bytes());
+    }
+    group.extend_from_slice(&[0; 20]);
+    let function = b"JMSmartPatternFunction\0";
+    group.extend_from_slice(&u32::try_from(function.len()).unwrap().to_le_bytes());
+    group.extend_from_slice(function);
+    group.extend_from_slice(&seed_list_block(smart.listed_seeds));
+    group
+}
+
+/// The document of a smart pattern group.
+pub(crate) fn smart_pattern_document(spec: &SmartSpec<'_>) -> Vec<u8> {
+    assemble_listed(
+        smart_group_body(spec),
+        profile_objects_with(spec.pattern, spec.occurrences.as_deref()),
+        &[SEED, SECOND_SEED, GROUP],
+    )
 }
 
 /// The document of a fast pattern and its mirror.
@@ -278,23 +356,7 @@ pub(crate) fn fast_pattern_document(spec: &FastPatternSpec<'_>) -> Vec<u8> {
     let mut group = group_body();
     put_words(&mut group, 106, &[FAST_PART]);
     put_words(&mut group, 337, &[spec.pattern.seed]);
-    let mut extra = pattern_profile_objects(spec.pattern);
-    for object in &mut extra {
-        if object.id == PATTERN_2D_OBJECT {
-            // The last 50 bytes start after the GUID; the table starts at 74.
-            object.body.extend_from_slice(&[0; 24]);
-            let count = u32::try_from(spec.occurrences.len()).unwrap();
-            object.body.extend_from_slice(&count.to_le_bytes());
-            for (indices, states) in &spec.occurrences {
-                for index in indices {
-                    object.body.extend_from_slice(&index.to_le_bytes());
-                }
-                for state in states {
-                    object.body.extend_from_slice(&state.to_le_bytes());
-                }
-            }
-        }
-    }
+    let mut extra = profile_objects_with(spec.pattern, spec.occurrences.as_deref());
     let part = |id, form, body| Object {
         id,
         form,

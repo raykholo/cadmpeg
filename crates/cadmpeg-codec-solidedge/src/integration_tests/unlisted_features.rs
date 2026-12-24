@@ -236,16 +236,20 @@ fn smart_pattern_of(spec: &SmartPattern<'_>) -> Vec<u8> {
         .collect();
     let mut objects: Vec<_> = (1..=3).map(|id| object(id, 0, vec![0; 8])).collect();
     // The frame takes the first 8 bytes of each object.
-    let mut group = vec![0; 48];
-    group[32..36].copy_from_slice(&spec.counts[0].to_le_bytes());
-    group[36..40].copy_from_slice(&spec.counts[1].to_le_bytes());
-    for name in &names {
-        counted(&mut group, format!("{name}\0").as_bytes());
-        group.extend_from_slice(&[0; 8]);
+    let mut group = vec![0; 32];
+    for count in spec.counts {
+        group.extend_from_slice(&count.to_le_bytes());
     }
-    // The last word of the last entry is the seed count.
-    let seed_count = group.len() - 4;
-    group[seed_count..].copy_from_slice(&u32::try_from(spec.seeds.len()).unwrap().to_le_bytes());
+    let made = spec.previous.len() / spec.seeds.len();
+    for (index, name) in names.iter().enumerate() {
+        for word in [u32::from((1..=made).contains(&index)), 1] {
+            group.extend_from_slice(&word.to_le_bytes());
+        }
+        counted(&mut group, format!("{name}\0").as_bytes());
+    }
+    for word in [0, u32::try_from(spec.seeds.len()).unwrap()] {
+        group.extend_from_slice(&word.to_le_bytes());
+    }
     for seed in spec.seeds {
         group.extend_from_slice(&seed.to_le_bytes());
     }
@@ -255,7 +259,6 @@ fn smart_pattern_of(spec: &SmartPattern<'_>) -> Vec<u8> {
         before = feature;
     }
     group.extend_from_slice(&1_u32.to_le_bytes());
-    let made = spec.previous.len() / spec.seeds.len();
     let results: Vec<(u32, &str)> = (200..)
         .zip(names.iter().skip(1).map(String::as_str))
         .take(made)

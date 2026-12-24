@@ -25,8 +25,8 @@ const GROUP: u32 = 11;
 const PART: u32 = 12;
 /// The plane x = 0.
 const YZ: ([f64; 3], [f64; 3]) = ([0.0, 0.0, 0.0], [1.0, 0.0, 0.0]);
-const UNREAD: &str = "feature.pattern-unread";
-const OCCURRENCES_UNREAD: &str = "feature.pattern-occurrences-unread";
+pub(super) const UNREAD: &str = "feature.pattern-unread";
+pub(super) const OCCURRENCES_UNREAD: &str = "feature.pattern-occurrences-unread";
 const ASSUMED: &str = "feature.mirror-layout-assumed";
 
 /// Five instances 36 degrees apart about the profile point `(x, 10)` mm.
@@ -80,7 +80,7 @@ fn mirrored(
     let result = decode(fast_pattern_document(&FastPatternSpec {
         pattern: spec,
         part_seeds: &[10],
-        occurrences: occurrences(spec, suppressed),
+        occurrences: Some(occurrences(spec, suppressed)),
         mirror: Some(mirror),
     }));
     let mut ir = result.ir().clone();
@@ -100,14 +100,14 @@ fn operation(result: &DecodeResult, object: u32) -> &FeatureOperation {
         .operation
 }
 
-fn pattern(result: &DecodeResult, object: u32) -> &Pattern {
+pub(super) fn pattern(result: &DecodeResult, object: u32) -> &Pattern {
     match operation(result, object) {
         FeatureOperation::Pattern(pattern) => pattern,
         other => panic!("expected a pattern, found {other:?}"),
     }
 }
 
-fn seeds(pattern: &Pattern) -> Vec<PickTarget> {
+pub(super) fn seeds(pattern: &Pattern) -> Vec<PickTarget> {
     let PatternSeeds::Features { features, .. } = &pattern.seeds else {
         panic!("expected feature seeds");
     };
@@ -118,7 +118,7 @@ fn seeds(pattern: &Pattern) -> Vec<PickTarget> {
     picks.map(|pick| pick.target.clone()).collect()
 }
 
-fn targets<const N: usize>(objects: [u32; N]) -> [PickTarget; N] {
+pub(super) fn targets<const N: usize>(objects: [u32; N]) -> [PickTarget; N] {
     objects.map(|id| PickTarget::FeatureResult(feature_id(id)))
 }
 
@@ -129,7 +129,7 @@ fn skipped(index: &[i32]) -> PatternInstances {
     }])
 }
 
-fn has(result: &DecodeResult, code: &str) -> bool {
+pub(super) fn has(result: &DecodeResult, code: &str) -> bool {
     codes(result).iter().any(|found| found == code)
 }
 
@@ -282,7 +282,7 @@ fn the_part_of_a_fast_pattern_lists_every_seed() {
         decode(fast_pattern_document(&FastPatternSpec {
             pattern: &spec,
             part_seeds,
-            occurrences: occurrences(&spec, &[]),
+            occurrences: Some(occurrences(&spec, &[])),
             mirror: None,
         }))
     };
@@ -312,7 +312,8 @@ fn an_occurrence_table_that_does_not_read_states_every_occurrence() {
     one_word[3].1 = [1, 0];
     let mut seed = active.clone();
     seed[0].1 = [1, 1];
-    for table in [short, repeated, outside, one_word, seed] {
+    let unread = [short, repeated, outside, one_word, seed].map(Some);
+    for table in unread.into_iter().chain([None]) {
         let result = decode(fast_pattern_document(&FastPatternSpec {
             pattern: &RECTANGULAR,
             part_seeds: &[10],
