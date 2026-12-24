@@ -1574,6 +1574,12 @@ fn bind_one_extrude_profile_selection_indexed(
                         format!("Feature {feature_id} reads the part of a stored profile ring that runs along a line and back as a part without area (DR-4294).")
                     ));
                 }
+                if areas.overlap {
+                    *inferred = true;
+                    losses.push(crate::loss::F3dLossCode::FeatureProfileRingOverlapAssumed.note(
+                        format!("Feature {feature_id} leaves out a line of a stored profile ring that lies on another line of the ring and does not have its stored piece count (DR-4294).")
+                    ));
+                }
             }
         }
         let needs_cap = match (&*profile, planar_source) {

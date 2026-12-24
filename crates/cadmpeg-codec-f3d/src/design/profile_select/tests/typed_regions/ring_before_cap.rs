@@ -221,3 +221,27 @@ fn a_ring_with_a_spur_gives_an_inferred_profile_and_names_the_assumption() {
     };
     assert_eq!(loss.code, F3dLossCode::FeatureProfileRingSpurAssumed.kind());
 }
+
+#[test]
+fn a_ring_with_a_shortened_line_on_a_side_names_the_line_that_it_leaves_out() {
+    let mut segments = SEGMENTS;
+    segments[5] = (118, (2.0, 0.0), (2.0, 2.0));
+    let mut ring = LEFT_PART.to_vec();
+    ring.push((118, [1, 2]));
+    let (profile, inferred, losses) = bind(&scope(&ring), &segments, false);
+    assert!(
+        matches!(
+            &profile,
+            ProfileRef::Planar(PlanarProfileRef::SketchRegions { .. })
+        ),
+        "{profile:?} {losses:?}"
+    );
+    assert!(inferred);
+    let [loss] = losses.as_slice() else {
+        panic!("one loss: {losses:?}");
+    };
+    assert_eq!(
+        loss.code,
+        F3dLossCode::FeatureProfileRingOverlapAssumed.kind()
+    );
+}

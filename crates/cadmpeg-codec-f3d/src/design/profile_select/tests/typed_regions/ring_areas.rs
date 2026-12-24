@@ -23,14 +23,18 @@ fn areas(
 }
 
 /// Read one region of `rings` in a Sketch of `outline`, with identities 1 to
-/// 4, and `extra`, with identities from 5. Give its regions and whether a ring
-/// has a spur.
-fn read(outline: [Shape; 4], extra: &[Shape], rings: &[Ring]) -> Option<(Vec<Outline>, bool)> {
+/// 4, and `extra`, with identities from 5.
+fn found(outline: [Shape; 4], extra: &[Shape], rings: &[Ring]) -> Option<RingAreas> {
     let extra = extra
         .iter()
         .map(|shape| (*shape, OLDER))
         .collect::<Vec<_>>();
-    let found = read_group_with(outline, None, &extra, rings, &[], areas)?;
+    read_group_with(outline, None, &extra, rings, &[], areas)
+}
+
+/// The regions that [`found`] gives and whether a ring has a spur.
+fn read(outline: [Shape; 4], extra: &[Shape], rings: &[Ring]) -> Option<(Vec<Outline>, bool)> {
+    let found = found(outline, extra, rings)?;
     let PlanarProfileRef::SketchRegions { regions, .. } = found.profile else {
         panic!("sketch regions");
     };
@@ -182,4 +186,42 @@ fn a_spur_on_a_line_with_several_pieces_keeps_the_profile_native() {
     );
     ring[1].1 = [0, 1, 2];
     assert_eq!(read(outline, &back, &[ring]), None);
+}
+
+/// The whole sides and a line on the first side, with the fields `fields`.
+fn with_line_on_first_side(fields: [u32; 3]) -> [Ring; 1] {
+    let mut ring = WHOLE_SIDES.to_vec();
+    ring.push((5, fields));
+    [ring]
+}
+
+#[test]
+fn a_shortened_line_on_a_side_of_the_ring_leaves_the_area_of_the_other_curves() {
+    for line in [
+        Shape::Line((0.0, 0.0), (13.0, 0.0)),
+        Shape::Line((15.0, 0.0), (4.0, 0.0)),
+    ] {
+        let rings = with_line_on_first_side([0, 1, 2]);
+        assert!(stays_open(SIDES, &[line], &rings));
+        assert_eq!(read(SIDES, &[line], &rings), Some((vec![(4, 4, 0)], false)));
+        assert!(found(SIDES, &[line], &rings).is_some_and(|areas| areas.overlap));
+    }
+}
+
+#[test]
+fn a_line_on_a_side_with_its_stored_piece_count_keeps_the_profile_native() {
+    let line = Shape::Line((0.0, 0.0), (13.0, 0.0));
+    let rings = with_line_on_first_side([0, 1, 1]);
+    assert_eq!(read(SIDES, &[line], &rings), None);
+}
+
+#[test]
+fn a_line_with_another_piece_count_beside_the_ring_keeps_the_profile_native() {
+    for line in [
+        Shape::Line((0.0, 0.0), (25.0, 0.0)),
+        Shape::Line((0.0, 1.0), (13.0, 1.0)),
+    ] {
+        let rings = with_line_on_first_side([0, 1, 2]);
+        assert_eq!(read(SIDES, &[line], &rings), None);
+    }
 }

@@ -1,12 +1,13 @@
 // SPDX-License-Identifier: Apache-2.0
-//! Resolve stored profile rings of which one crosses another one or runs
-//! along a line and back.
+//! Resolve stored profile rings of which one crosses another one, runs along a
+//! line and back, or lists a shortened line that lies on another line.
 
 use super::cap_regions::sample_points;
 use super::own_rings::{extrude_rings, region, whole_curve_joined, Ring, StoredRings};
 use super::{DesignParameterScope, ScopedExtrudeProfileResolution, SketchCurveSelectionResolution};
 use crate::design::geometry::{
-    boundary_walk_holds, islanded_sketch_regions, point_on_sketch_entity, point_segment_distance,
+    boundary_use_carrier, boundary_walk_holds, islanded_sketch_regions, point_on_sketch_entity,
+    point_segment_distance, sketch_entity_endpoints, BoundaryCarrier,
 };
 use crate::design::profiles::{PlanarProfileRef, SketchProfileRegion};
 use crate::design::sketches::{Sketch, SketchEntity, SketchEntityUse, SketchGeometry};
@@ -20,6 +21,9 @@ pub(super) struct RingAreas {
     pub(super) profile: PlanarProfileRef,
     /// Whether a ring has a spur.
     pub(super) spur: bool,
+    /// Whether a ring lists a line that lies on another line of the ring and
+    /// does not have its stored piece count.
+    pub(super) overlap: bool,
 }
 
 /// Read the area of the one profile that `scope` stores.
@@ -35,16 +39,22 @@ pub(super) fn of_extrude(
 }
 
 /// The areas of `stored`. `None` when a ring does not close with its stored
-/// pieces, apart from its spurs.
+/// pieces, apart from its spurs and its overlapping lines.
 pub(super) fn resolve(
     (sketch, stored): StoredRings<'_>,
     resolution: ScopedExtrudeProfileResolution<'_>,
 ) -> Result<Option<RingAreas>, CodecError> {
     let mut regions = Vec::new();
     let mut spur = false;
+    let mut overlap = false;
     for rings in stored {
         let mut walks = Vec::new();
+        let mut overlapping = Vec::new();
         for ring in rings {
+            let Some((ring, lines)) = without_overlaps(ring, resolution)? else {
+                return Ok(None);
+            };
+            overlapping.extend(lines);
             let Some((ring, found)) = without_spurs(ring, resolution) else {
                 return Ok(None);
             };
@@ -58,6 +68,13 @@ pub(super) fn resolve(
                 None => return Ok(None),
             },
         };
+        if !overlapping
+            .iter()
+            .all(|line| runs_on_boundary(*line, &selected, resolution))
+        {
+            return Ok(None);
+        }
+        overlap |= !overlapping.is_empty();
         for region in selected {
             if !regions.contains(&region) {
                 regions.push(region);
@@ -66,7 +83,112 @@ pub(super) fn resolve(
     }
     Ok(PlanarProfileRef::sketch_regions(sketch.id.clone(), regions)
         .ok()
-        .map(|profile| RingAreas { profile, spur }))
+        .map(|profile| RingAreas {
+            profile,
+            spur,
+            overlap,
+        }))
+}
+
+type LineEnds = (Point2, Point2);
+
+/// `ring` without the lines that `overlapping_line` finds, and these lines.
+/// `None` when the search reaches the work cap.
+fn without_overlaps(
+    mut ring: Ring,
+    resolution: ScopedExtrudeProfileResolution<'_>,
+) -> Result<Option<(Ring, Vec<LineEnds>)>, CodecError> {
+    let mut lines = Vec::new();
+    loop {
+        let count = ring.len();
+        if !resolution.profile_work.charge_walks(count.checked_mul(count)) {
+            return Ok(None);
+        }
+        let Some((member, line)) = overlapping_line(&ring, resolution)? else {
+            return Ok(Some((ring, lines)));
+        };
+        ring.remove(member);
+        lines.push(line);
+    }
+}
+
+/// A line of `ring` that stores several pieces, that lies on a longer line of
+/// the ring, and that no end of a listed curve divides.
+fn overlapping_line(
+    ring: &[(SketchEntityUse, [u32; 2])],
+    resolution: ScopedExtrudeProfileResolution<'_>,
+) -> Result<Option<(usize, LineEnds)>, CodecError> {
+    let ScopedExtrudeProfileResolution {
+        entities,
+        linear_tolerance: tolerance,
+        ctx,
+        ..
+    } = resolution;
+    let line = |use_: &SketchEntityUse| match &named(use_, entities)?.geometry {
+        SketchGeometry::Curve(PlanarCurve::Line { start, end }) => Some((start.get(), end.get())),
+        _ => None,
+    };
+    let mut ends = Vec::new();
+    for (use_, _) in ring {
+        if let Some(entity) = named(use_, entities) {
+            ends.extend(sketch_entity_endpoints(entity, ctx)?.into_iter().flatten());
+        }
+    }
+    for (member, (use_, [_, pieces])) in ring.iter().enumerate() {
+        let Some((start, end)) = line(use_).filter(|_| *pieces > 1) else {
+            continue;
+        };
+        let lies_on_longer = ring.iter().any(|(other, _)| {
+            other.entity != use_.entity
+                && line(other).is_some_and(|longer| {
+                    distance(longer.0, longer.1) > distance(start, end) + tolerance
+                        && point_segment_distance(start, longer) <= tolerance
+                        && point_segment_distance(end, longer) <= tolerance
+                })
+        });
+        let divided = ends.iter().any(|point| {
+            distance(*point, start) > tolerance
+                && distance(*point, end) > tolerance
+                && point_segment_distance(*point, (start, end)) <= tolerance
+        });
+        if lies_on_longer && !divided {
+            return Ok(Some((member, (start, end))));
+        }
+    }
+    Ok(None)
+}
+
+/// Whether the line `(start, end)` lies on one boundary piece of `regions`.
+fn runs_on_boundary(
+    (start, end): LineEnds,
+    regions: &[SketchProfileRegion],
+    resolution: ScopedExtrudeProfileResolution<'_>,
+) -> bool {
+    let tolerance = resolution.linear_tolerance;
+    regions
+        .iter()
+        .filter_map(|region| match region {
+            SketchProfileRegion::Trimmed {
+                outer_boundary,
+                hole_boundaries,
+            } => Some(
+                outer_boundary
+                    .iter()
+                    .chain(hole_boundaries.iter().flatten()),
+            ),
+            SketchProfileRegion::Loops { .. } => None,
+        })
+        .flatten()
+        .any(|use_| {
+            let Some(BoundaryCarrier::Line { start: from, end: to }) =
+                boundary_use_carrier(use_, resolution.entities)
+            else {
+                return false;
+            };
+            [start, end]
+                .into_iter()
+                .all(|point| point_segment_distance(point, (from, to)) <= tolerance)
+        })
 }
 
 /// A line that a ring names whole, from its first end to its last end in the

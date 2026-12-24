@@ -1126,6 +1126,9 @@ pub(crate) enum F3dLossCode {
     /// Extrude profile selections read the part of a stored ring that runs
     /// along a line and back as a part without area.
     FeatureProfileRingSpurAssumed,
+    /// Extrude profile selections leave out a line of a stored ring that lies
+    /// on another line of the ring and does not have its stored piece count.
+    FeatureProfileRingOverlapAssumed,
     /// Extrude profile selections took the regions that a stored transition
     /// shows, where the stored rings contradict none and do not all close, or
     /// where the reading of the stored rings reached a work cap.
@@ -2354,6 +2357,7 @@ impl F3dLossCode {
             Self::FeatureProfileRegionHoleInferred => "feature.profile-region-hole-inferred",
             Self::FeatureProfileRegionDivisionAssumed => "feature.profile-region-division-assumed",
             Self::FeatureProfileRingSpurAssumed => "feature.profile-ring-spur-assumed",
+            Self::FeatureProfileRingOverlapAssumed => "feature.profile-ring-overlap-assumed",
             Self::FeatureProfileTransitionRegionAssumed => {
                 "feature.profile-transition-region-assumed"
             }
@@ -3294,6 +3298,7 @@ impl F3dLossCode {
             | Self::FeatureProfileRegionHoleInferred
             | Self::FeatureProfileRegionDivisionAssumed
             | Self::FeatureProfileRingSpurAssumed
+            | Self::FeatureProfileRingOverlapAssumed
             | Self::FeatureProfileTransitionRegionAssumed
             | Self::FeatureProfileBodyCircleRingsAssumed
             | Self::FeatureSpatialProfileTransitionAssumed
@@ -3986,6 +3991,7 @@ impl F3dLossCode {
             | Self::FeatureProfileRegionHoleInferred
             | Self::FeatureProfileRegionDivisionAssumed
             | Self::FeatureProfileRingSpurAssumed
+            | Self::FeatureProfileRingOverlapAssumed
             | Self::FeatureProfileTransitionRegionAssumed
             | Self::FeatureProfileBodyCircleRingsAssumed
             | Self::FeatureSpatialProfileTransitionAssumed
