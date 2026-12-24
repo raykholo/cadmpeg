@@ -443,6 +443,10 @@ pub(crate) enum F3dLossCode {
     /// A `DeleteFace` member selects the one of its candidate faces that the
     /// operation deletes, and drops the candidates that it keeps.
     FeatureDeleteFaceKeptCandidateDropped,
+    /// A `DeleteFace` member selects the deleted face that the first prefix
+    /// operand of its recipe names, because no complete boundary binds and the
+    /// operation deletes more faces than its group has members.
+    FeatureDeleteFaceFirstOperandAssumed,
     /// No complete transition interval shows that a `DeleteFace` deletes the
     /// faces that its member selects.
     FeatureDeleteFaceUnconfirmed,
@@ -1934,6 +1938,9 @@ impl F3dLossCode {
             Self::FeatureDeleteFaceKeptCandidateDropped => {
                 "feature.delete-face-kept-candidate-dropped"
             }
+            Self::FeatureDeleteFaceFirstOperandAssumed => {
+                "feature.delete-face-first-operand-assumed"
+            }
             Self::FeatureDeleteFaceUnconfirmed => "feature.delete-face-unconfirmed",
             Self::FeatureFaceRecipePriorFeatureAssumed => {
                 "feature.face-recipe-prior-feature-assumed"
@@ -2846,6 +2853,7 @@ impl F3dLossCode {
             | Self::FeatureSurfaceDeleteFaceFirstOperandAssumed
             | Self::FeatureSurfaceDeleteFaceUnconfirmed
             | Self::FeatureDeleteFaceKeptCandidateDropped
+            | Self::FeatureDeleteFaceFirstOperandAssumed
             | Self::FeatureDeleteFaceUnconfirmed
             | Self::FeatureDatumReferencedFaceAssumed
             | Self::FeatureDatumRecipeAssumed
@@ -3765,6 +3773,7 @@ impl F3dLossCode {
             | Self::FeatureSurfaceDeleteFaceFirstOperandAssumed
             | Self::FeatureSurfaceDeleteFaceUnconfirmed
             | Self::FeatureDeleteFaceKeptCandidateDropped
+            | Self::FeatureDeleteFaceFirstOperandAssumed
             | Self::FeatureDeleteFaceUnconfirmed
             | Self::FeatureDatumReferencedFaceAssumed
             | Self::FeatureDatumRecipeAssumed
@@ -4635,6 +4644,7 @@ mod tests {
                 "feature.surface-delete-face-first-operand-assumed",
                 "feature.surface-delete-face-unconfirmed",
                 "feature.delete-face-kept-candidate-dropped",
+                "feature.delete-face-first-operand-assumed",
                 "feature.delete-face-unconfirmed",
                 "feature.face-recipe-feature-side-assumed",
                 "feature.extrude-termination-changed-support-assumed",
