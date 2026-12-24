@@ -4,10 +4,11 @@ use super::super::{
 };
 use crate::history::fallback_face::Withdrawals;
 use crate::history_records::{
-    AsmDeltaState, AsmHistoricalCarrierBinding, AsmHistoricalFaceSense, AsmHistoricalPlane,
-    AsmHistoricalTopology,
+    AsmDeltaState, AsmHistoricalCarrierBinding, AsmHistoricalFaceSense,
+    AsmHistoricalPersistentSubentityTag, AsmHistoricalPlane, AsmHistoricalTopology,
 };
 use crate::records::feature::scope::{DesignFeatureKind, DesignParameterScope};
+use crate::records::topology::body_recipe::AsmHistoricalEntityKind;
 use crate::records::topology::face::DesignFaceOperand;
 use cadmpeg_core::serde_erase::json;
 use cadmpeg_ir::math::{Point3, Vector3};
@@ -33,7 +34,10 @@ const fn across(face: i64, x: f64, forward: bool) -> Across {
     }
 }
 
-fn topology(rows: &[Across]) -> AsmHistoricalTopology {
+/// A state that holds `rows`. The faces of `tagged` carry the tag that the
+/// recipe reference of the tool names, as the reader takes its candidates from
+/// the state and not from the operand.
+fn topology(rows: &[Across], tagged: &[i64]) -> AsmHistoricalTopology {
     let mut topology = AsmHistoricalTopology::default();
     for row in rows {
         let surface = row.face + 1000;
@@ -47,6 +51,19 @@ fn topology(rows: &[Across]) -> AsmHistoricalTopology {
             face: row.face,
             forward: row.forward,
         });
+        if tagged.contains(&row.face) {
+            topology
+                .persistent_subentity_tags
+                .push(AsmHistoricalPersistentSubentityTag {
+                    entity_kind: AsmHistoricalEntityKind::Face,
+                    entity_ref: row.face,
+                    selector: 1,
+                    token: "face".into(),
+                    token_integer: 0,
+                    design_references: vec![5],
+                    ordinal: 0,
+                });
+        }
         if !row.plane_read {
             continue;
         }
@@ -59,7 +76,7 @@ fn topology(rows: &[Across]) -> AsmHistoricalTopology {
     topology
 }
 
-fn operand(program: [i32; 2], candidates: &[i64]) -> DesignFaceOperand {
+fn operand(program: [i32; 2]) -> DesignFaceOperand {
     let mut operand: DesignFaceOperand = json::from_value(cadmpeg_core::json!({
         "id": "f3d:test:face-operand#21", "scope_record_index": 10, "scope_reference_ordinal": 1,
         "record_index": 21, "byte_offset": 0,
@@ -80,11 +97,7 @@ fn operand(program: [i32; 2], candidates: &[i64]) -> DesignFaceOperand {
             token_offset: 0,
             design_reference: 5,
             design_reference_offset: 0,
-            candidate_faces: candidates
-                .iter()
-                .copied()
-                .map(crate::ids::brep_face_id)
-                .collect(),
+            candidate_faces: Vec::new(),
             alternate_selector_faces: Vec::new(),
             candidate_edges: Vec::new(),
             alternate_selector_edges: Vec::new(),
@@ -112,14 +125,16 @@ fn state(state_id: i64) -> AsmDeltaState {
     }
 }
 
-/// The faces that the tool operand of a Split names. `states` holds the state
+/// The faces that the tool operand of a Split names, where its recipe has the
+/// terminal `program` and leads to the faces `candidates`. `states` holds the state
 /// before the Split first and the state after it last. One state alone has no
 /// stored state after the Split.
-fn named(mut operand: DesignFaceOperand, states: &[&[Across]]) -> Vec<i64> {
+fn named(program: [i32; 2], candidates: &[i64], states: &[&[Across]]) -> Vec<i64> {
+    let mut operand = operand(program);
     let scope = DesignParameterScope::empty("f3d:test:scope#10", DesignFeatureKind::Split, 10);
     let mut newest_first: Vec<_> = (1..)
         .zip(states)
-        .map(|(id, rows)| (state(id), Some(topology(rows)), Vec::new()))
+        .map(|(id, rows)| (state(id), Some(topology(rows, candidates)), Vec::new()))
         .collect();
     newest_first.reverse();
     let histories = vec![crate::test_support::history::history(
@@ -143,7 +158,7 @@ fn named(mut operand: DesignFaceOperand, states: &[&[Across]]) -> Vec<i64> {
                 &unlinked
             },
             previous: history.states().last().unwrap(),
-            topology: &topology(states[0]),
+            topology: &topology(states[0], candidates),
             held: &held,
         },
         &[],
@@ -165,7 +180,7 @@ const CUT: [Across; 4] = [STEP, LEFT, RIGHT, across(103, 4.0, false)];
 
 #[test]
 fn a_cut_along_the_plane_of_the_one_candidate_names_it() {
-    assert_eq!(named(operand([0, 0], &[TOOL]), &[&BLOCK, &CUT]), [TOOL]);
+    assert_eq!(named([0, 0], &[TOOL], &[&BLOCK, &CUT]), [TOOL]);
 }
 
 #[test]
@@ -177,13 +192,13 @@ fn a_cut_on_another_plane_leaves_the_tool_unnamed() {
         across(103, 7.0, false),
         across(104, 7.0, true),
     ];
-    assert!(named(operand([0, 0], &[TOOL]), &[&BLOCK, &after]).is_empty());
+    assert!(named([0, 0], &[TOOL], &[&BLOCK, &after]).is_empty());
 }
 
 #[test]
 fn a_piece_of_the_divided_candidate_proves_no_cut_along_it() {
     let after = [STEP, LEFT, RIGHT, across(103, 4.0, true)];
-    assert!(named(operand([0, 0], &[TOOL]), &[&BLOCK, &after]).is_empty());
+    assert!(named([0, 0], &[TOOL], &[&BLOCK, &after]).is_empty());
 }
 
 /// A new opposed face can be a piece of the one that was there, so a real cut
@@ -192,7 +207,7 @@ fn a_piece_of_the_divided_candidate_proves_no_cut_along_it() {
 fn an_opposed_face_before_the_split_leaves_the_tool_unnamed() {
     let opposed = across(105, 4.0, false);
     let after = [STEP, opposed, across(107, 4.0, false)];
-    assert!(named(operand([0, 0], &[TOOL]), &[&[STEP, opposed], &after]).is_empty());
+    assert!(named([0, 0], &[TOOL], &[&[STEP, opposed], &after]).is_empty());
 }
 
 #[test]
@@ -203,20 +218,20 @@ fn an_opposed_face_whose_plane_was_not_read_before_is_not_new() {
         ..opposed
     };
     let before = [STEP, LEFT, RIGHT, unread];
-    assert!(named(operand([0, 0], &[TOOL]), &[&before, &CUT]).is_empty());
+    assert!(named([0, 0], &[TOOL], &[&before, &CUT]).is_empty());
 }
 
 #[test]
 fn a_split_without_a_state_after_it_leaves_the_tool_unnamed() {
-    assert!(named(operand([0, 0], &[TOOL]), &[&BLOCK]).is_empty());
+    assert!(named([0, 0], &[TOOL], &[&BLOCK]).is_empty());
 }
 
 #[test]
 fn a_state_between_the_two_leaves_the_tool_unnamed() {
-    assert!(named(operand([0, 0], &[TOOL]), &[&BLOCK, &BLOCK, &CUT]).is_empty());
+    assert!(named([0, 0], &[TOOL], &[&BLOCK, &BLOCK, &CUT]).is_empty());
 }
 
 #[test]
 fn two_candidates_leave_the_tool_unnamed() {
-    assert!(named(operand([0, 0], &[TOOL, 102]), &[&BLOCK, &CUT]).is_empty());
+    assert!(named([0, 0], &[TOOL, 102], &[&BLOCK, &CUT]).is_empty());
 }
