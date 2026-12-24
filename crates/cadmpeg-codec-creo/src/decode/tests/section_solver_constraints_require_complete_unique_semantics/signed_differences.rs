@@ -3,7 +3,7 @@
 //! of their second operand vector.
 
 use super::fixtures::{base_definition, distance_definition};
-use crate::decode::section::relation::SectionRelationKind;
+use crate::decode::section::relation::{SectionLocus, SectionRelationKind};
 use crate::decode::sketch::axis::SectionAxis;
 use crate::decode::sketch::coordinates::resolved_section_coordinates;
 use crate::decode::sketch_transfer::constraints::{
@@ -15,7 +15,8 @@ use crate::feature::definitions::{
     FeatureDefinition, FeatureRelationTriple, FeatureSectionPoint, FeatureSkamp, FeatureSkampItem,
     FeatureSolverTableHeader, SolverSubtable,
 };
-use cadmpeg_ir::design::ids::{SketchEntityId, SketchId};
+use crate::feature::segment_rows::SegmentRow;
+use cadmpeg_ir::design::ids::{ParameterId, SketchEntityId, SketchId};
 use cadmpeg_ir::report::loss::LossNote;
 
 const U_VECTOR: [Option<u32>; 4] = [Some(0); 4];
@@ -239,4 +240,116 @@ fn the_zero_difference_reading_requires_every_stored_witness() {
             "{witness}"
         );
     }
+}
+
+/// Lines 12 between points 1 and 2 and 15 between points 5 and 6, and a signed
+/// relation between points 1 and 5 that no segment spans. A second line leaves
+/// point 5, so two line ends carry it. Dimension zero stores 3.
+fn separate_points_definition(axis: SectionAxis, points: [[f64; 2]; 2]) -> FeatureDefinition {
+    let mut definition = distance_definition(&base_definition());
+    let segments = definition.segments.as_mut().expect("segments");
+    let mut shared = segments.rows.edit_ordinary(|rows| {
+        rows.retain(|segment| matches!(segment.external_id, 12 | 15));
+        rows[1].clone()
+    });
+    shared.kind = crate::feature::definitions::FeatureSegmentKind::Line([5, 8]);
+    shared.external_id = 17;
+    shared.offset = 48;
+    segments.rows.insert(SegmentRow::Ordinary(shared));
+    segments.declared_count = 3;
+    replace_points(
+        definition.variables.as_mut().expect("variables"),
+        [1, 5]
+            .into_iter()
+            .zip(points)
+            .map(|(point_id, [u, v])| FeatureSectionPoint {
+                point_id,
+                u: Some(u),
+                v: Some(v),
+            })
+            .collect(),
+    );
+    let relations = definition.relations.as_mut().expect("relations");
+    relations.skamps = None;
+    relations.rows[0].operand_vectors = Some([
+        [Some(1), Some(5), None, Some(1)],
+        match axis {
+            SectionAxis::U => U_VECTOR,
+            SectionAxis::V => V_VECTOR,
+        },
+        [Some(15), Some(16), Some(15), Some(1)],
+    ]);
+    definition
+}
+
+#[test]
+fn a_signed_relation_between_separate_points_measures_its_operand_axis() {
+    let start = |entity: u32| {
+        SectionLocus::Start(
+            SketchEntityId::mint(format!("creo:featdefs:sketch_entity#917:{entity}"))
+                .expect("entity"),
+        )
+    };
+    let parameter = ParameterId::mint("creo:featdefs:parameter#917:42").expect("parameter");
+    for (axis, second, expected) in [
+        (
+            SectionAxis::U,
+            [3.0, 11.0],
+            SectionRelationKind::HorizontalDistance {
+                first: start(12),
+                second: start(15),
+                parameter: parameter.clone(),
+            },
+        ),
+        (
+            SectionAxis::V,
+            [11.0, 3.0],
+            SectionRelationKind::VerticalDistance {
+                first: start(12),
+                second: start(15),
+                parameter,
+            },
+        ),
+    ] {
+        let (kind, losses) = constraint(&separate_points_definition(axis, [[0.0, 0.0], second]));
+        assert_eq!(kind, expected);
+        assert!(losses.is_empty());
+    }
+}
+
+#[test]
+fn a_signed_relation_between_separate_points_refuses_a_contradicting_dimension() {
+    let definition = separate_points_definition(SectionAxis::V, [[0.0, 0.0], [3.0, 11.0]]);
+
+    let (kind, losses) = constraint(&definition);
+
+    assert!(matches!(
+        kind,
+        SectionRelationKind::Native {
+            parameter: None,
+            ..
+        }
+    ));
+    assert_eq!(losses.len(), 1);
+    assert_eq!(
+        losses[0].code,
+        crate::loss::CreoLossCode::SectionDimensionBindingContradiction.kind()
+    );
+}
+
+#[test]
+fn a_signed_relation_refuses_an_operand_axis_that_the_geometry_excludes() {
+    // Equal `v` ordinates select the horizontal distance; `b` states `v`.
+    let definition = separate_points_definition(SectionAxis::V, [[0.0, 0.0], [3.0, 0.0]]);
+
+    let (kind, losses) = constraint(&definition);
+
+    assert!(matches!(
+        kind,
+        SectionRelationKind::Native {
+            parameter: Some(_),
+            ..
+        }
+    ));
+    assert!(losses.is_empty());
 }

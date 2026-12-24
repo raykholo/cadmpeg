@@ -4252,7 +4252,11 @@ segment-aligned linear dimension.
 Its dimension selector is a zero-based index into `dimtab_ptr`. `verhor=1`
 selects the section `u` difference and `verhor=0` selects the section `v`
 difference. Sign `1` defines `second-first=+value`; sign `f6` defines
-`second-first=-value`; sign zero, outside the zero-difference form above,
+`second-first=-value`. The `b` vector states the same axis: all zero is the
+`u` difference and `[1,1,0,1]` is the `v` difference. In
+`nist_ctc_01_asme1_rd_cr10030.prt.5`, 34 signed rows have a line between their
+two points; `verhor` is `1` for the 18 with an all-zero `b` and `0` for the 16
+with `b=[1,1,0,1]`. Sign zero, outside the zero-difference form above,
 defines only the unsigned magnitude invariant and leaves its orientation to the
 complete section solve.
 Only a linear selected dimension contributes this section-coordinate equation;
@@ -4262,9 +4266,14 @@ The two point identifiers denote endpoint or center loci owned by unique
 external identifier is unique. A segment spanning the pair is not required
 when each point has an incident unique entity and the two solved points agree
 on exactly one coordinate. When a point key has more than one incident unique
-carrier, its locus is ambiguous and the affected relation remains native.
+carrier, its locus is ambiguous and the affected relation remains native,
+except in the `b`-axis reading below.
 Equal `u` selects a vertical distance and equal
-`v` selects a horizontal distance. The selected `dimtab_ptr` row is the
+`v` selects a horizontal distance. When neither ordinate pair selects an axis,
+no segment spans the points, and the sign is `1` or `f6`, the axis of `b`
+selects the distance. A point that only line ends carry is then the end of the
+line with the lowest external identifier. A geometry that selects the other axis
+leaves the relation native. The selected `dimtab_ptr` row is the
 driving parameter independently of whether both point coordinates are
 evaluated.
 A spanning segment's unique orientation component otherwise selects the neutral

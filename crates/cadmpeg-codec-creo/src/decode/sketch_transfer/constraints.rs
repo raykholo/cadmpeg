@@ -2109,6 +2109,45 @@ pub(super) fn section_dimension_constraints_with_losses_resolved(
                         }
                     }
                 }
+                if typed.is_none() && unique_relation_id {
+                    if let Some((dimension, parameter)) =
+                        dimension.as_ref().filter(|(dimension, _)| {
+                            dimension.unit()
+                                == crate::feature::definitions::DimensionUnit::Millimeters
+                        })
+                    {
+                        typed = operand_axis_distance_constraint(
+                            definition,
+                            sketch,
+                            relation,
+                            &ambiguous_point_ids,
+                            |point_ids| {
+                                section_linear_distance_coordinate(
+                                    definition,
+                                    &segments,
+                                    point_ids,
+                                    resolved_coordinates,
+                                    &saved_coordinate_witnesses,
+                                    &ambiguous_point_ids,
+                                )
+                            },
+                            parameter.clone(),
+                        );
+                        distance_contradicts = typed
+                            .as_ref()
+                            .zip(dimension.value.resolved())
+                            .is_some_and(|(typed, value)| {
+                                linear_constraint_contradicts(
+                                    typed,
+                                    definition,
+                                    sketch,
+                                    relation,
+                                    resolved_coordinates,
+                                    value,
+                                )
+                            });
+                    }
+                }
                 let typed = if distance_contradicts { None } else { typed };
                 let mut constraint_definition = match typed {
                     Some(typed) => typed,
@@ -2173,6 +2212,50 @@ pub(in super::super) fn section_linear_distance_axis(
         SectionAxis::V
     } else {
         SectionAxis::U
+    })
+}
+
+/// The distance that a signed type-zero relation states between two points
+/// that no segment spans, on the axis of its second operand vector.
+///
+/// `solved_axis` gives the axis that the section geometry selects for the point
+/// pair. The reading refuses a geometry that selects the other axis.
+fn operand_axis_distance_constraint(
+    definition: &crate::feature::definitions::FeatureDefinition,
+    sketch: &SketchId,
+    relation: &crate::feature::definitions::FeatureRelation,
+    ambiguous_point_ids: &BTreeSet<u32>,
+    solved_axis: impl FnOnce([u32; 2]) -> Option<SectionAxis>,
+    parameter: ParameterId,
+) -> Option<SectionRelationKind> {
+    (relation.relation_type == 0 && matches!(relation.sign, 1 | 0xf6)).then_some(())?;
+    let vectors = relation.operand_vectors?;
+    let axis = section_linear_distance_axis(vectors)?;
+    let [Some(first_id), Some(second_id), _, _] = vectors[0] else {
+        return None;
+    };
+    (first_id != second_id
+        && !ambiguous_point_ids.contains(&first_id)
+        && !ambiguous_point_ids.contains(&second_id))
+    .then_some(())?;
+    let spanned = section_segment_rows(definition).iter().any(|segment| {
+        segment.point_ids() == [first_id, second_id] || segment.point_ids() == [second_id, first_id]
+    });
+    (!spanned && solved_axis([first_id, second_id]).is_none_or(|solved| solved == axis))
+        .then_some(())?;
+    let first = section_shared_point_locus(definition, sketch, first_id)?;
+    let second = section_shared_point_locus(definition, sketch, second_id)?;
+    Some(match axis {
+        SectionAxis::U => SectionRelationKind::HorizontalDistance {
+            first,
+            second,
+            parameter,
+        },
+        SectionAxis::V => SectionRelationKind::VerticalDistance {
+            first,
+            second,
+            parameter,
+        },
     })
 }
 
