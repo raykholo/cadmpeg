@@ -935,8 +935,8 @@ The point index selects a point of the operand curve:
 | hole position | the position | | |
 
 The stored start and end of an arc are the points at its start and end angles
-(§5.2). A clockwise arc states these ends in exchanged order. The end of a
-spline through four points has the index `3`. The decoder reads each index
+(§5.2). A clockwise arc states these ends in exchanged order. The end of an
+open spline through `n` points has the index `n - 1`. The decoder reads each index
 above `0` of a spline as its last pole. Where the relation does not agree with
 that point, the index can name a point inside the spline, and the relation
 counts in `sketch.relations-unread`.

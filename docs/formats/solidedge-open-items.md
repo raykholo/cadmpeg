@@ -385,9 +385,9 @@ fields. Use separate views with repeated geometry to compare ownership routes.
 
 **Question.** Which field marks a profile curve as construction geometry?
 
-**Known.** A `CLSID_JLine2d`, `CLSID_JCircle2d` or `CLSID_JArc2d` object ends with a `u32` whose high bit is set or clear. Bit 31 is clear on curves that bound a closed region and on curves that do not, so it does not state the construction role. The profile member list names both kinds of curves in the same way. In one pair of saves the low bits of this word are `0x16` on a line and a circle of construction geometry and `1` on the same curves before the change. The word can name a line style, so a hand-changed style can give the same value. The decoder leaves the construction flag of each sketch entity unstated.
+**Known.** A `CLSID_JLine2d`, `CLSID_JCircle2d` or `CLSID_JArc2d` object ends with a `u32` whose high bit is set or clear. Bit 31 is clear on curves that bound a closed region and on curves that do not, so it does not state the construction role. The profile member list names both kinds of curves in the same way. The low bits of this word are the number of a line style of the `StyleManager` object: a curve of construction geometry names the system style for phantom lines, a plain curve the one for solid lines, and a line with a style set by hand that style. No other word of the curve object differs between a plain line and a construction line. The decoder leaves the construction flag of each sketch entity unstated.
 
-**Need.** Save a sketch with a line whose style is changed by hand to the style of construction geometry, and a copy with that line changed to construction geometry. Compare the last word of the two line objects and the style that it names.
+**Need.** Save a sketch with a line whose style is changed by hand to the system style for phantom lines, and a copy with that line changed to construction geometry. Compare all objects of the two saves.
 
 ### DR-4520. Driven dimensions and relations to model geometry
 
