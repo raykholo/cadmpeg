@@ -2,7 +2,7 @@
 //! Circular, mirror and path patterns in the v11 design layer (§6.5).
 
 use cadmpeg_ir::design::construction::Construction;
-use cadmpeg_ir::design::construction::{AxisValue, Relation, Subject};
+use cadmpeg_ir::design::construction::{AxisValue, PlaneValue, Relation, Subject};
 use cadmpeg_ir::design::dimension::Dimension;
 use cadmpeg_ir::design::feature::FeatureOperation;
 use cadmpeg_ir::design::names::InstanceIndex;
@@ -16,9 +16,9 @@ use cadmpeg_ir::design::options::{NativeOption, NativeOptions};
 use cadmpeg_ir::design::parameter::ParameterValue;
 use cadmpeg_ir::design::selection::{PickTarget, Witness};
 use cadmpeg_ir::design::units::{Quantity, ValueKind};
-use cadmpeg_ir::math::Point3;
+use cadmpeg_ir::math::{Point3, Vector3};
 use cadmpeg_ir::scalar::{Angle, Length};
-use cadmpeg_ir::units::FinitePoint3;
+use cadmpeg_ir::units::{FinitePoint3, UnitVector3};
 
 use super::body::{input, Source, MM_PER_CM};
 use super::read;
@@ -26,6 +26,7 @@ use crate::loss::F3dLossCode;
 use crate::records::feature::mirror::DesignMirrorConstruction;
 use crate::records::feature::patterns::{
     DesignCircularPatternAxis, DesignCircularPatternConstruction, DesignPathPatternSettings,
+    DesignPlane,
 };
 use crate::records::feature::scope::DesignFeatureKind;
 use crate::records::identity::Located;
@@ -441,7 +442,7 @@ fn reflection(stored: &DesignMirrorConstruction, source: &mut Source<'_>) -> Mir
                     ..Witness::default()
                 });
             }
-            (Some(pick), None)
+            (Some(pick), stored.plane.and_then(stored_plane))
         }
     };
     let selection = source.selection(pick.into_iter().collect(), MIRROR_PLANE);
@@ -469,6 +470,32 @@ fn reflection(stored: &DesignMirrorConstruction, source: &mut Source<'_>) -> Mir
         ),
         stitch_tolerance,
     }
+}
+
+/// The mirror plane from the origin and the normal of `plane`, which states no
+/// in-plane axis. The x axis is the model axis that follows the largest
+/// component of the normal, made perpendicular to the normal. For an origin
+/// plane, this is its in-plane u axis.
+fn stored_plane(plane: DesignPlane) -> Option<PlaneValue> {
+    let normal = Vector3::from(plane.normal());
+    let components = [normal.x, normal.y, normal.z];
+    let largest = (1..3).fold(0, |largest, axis| {
+        if components[axis].abs() > components[largest].abs() {
+            axis
+        } else {
+            largest
+        }
+    });
+    let next = (largest + 1) % 3;
+    let [x, y, z] = std::array::from_fn(|axis| {
+        let along = if axis == next { 1.0 } else { 0.0 };
+        along - components[next] * components[axis]
+    });
+    Some(PlaneValue {
+        origin: plane.origin(),
+        normal: plane.normal(),
+        x_axis: UnitVector3::normalized(Vector3::new(x, y, z))?,
+    })
 }
 
 /// A path pattern stores its path in its group of role 0x5 and its seeds in
@@ -640,4 +667,40 @@ pub(super) fn path(
         None => group_seeds(Some(seeds), source),
     };
     Some(pattern(seeds, layout, Vec::new(), native_options))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use cadmpeg_ir::units::FiniteVector3;
+
+    fn x_axis(normal: Vector3) -> Vector3 {
+        let plane = FiniteVector3::new(normal)
+            .and_then(|normal| DesignPlane::from_parts(FinitePoint3::ZERO, normal))
+            .expect("a unit normal");
+        let value = stored_plane(plane).expect("a plane");
+        assert_eq!(value.origin, plane.origin());
+        assert_eq!(value.normal, plane.normal());
+        Vector3::from(value.x_axis)
+    }
+
+    #[test]
+    fn a_stored_plane_of_an_origin_normal_takes_its_in_plane_u_axis() {
+        let [x, y, z] = [
+            Vector3::new(1.0, 0.0, 0.0),
+            Vector3::new(0.0, 1.0, 0.0),
+            Vector3::new(0.0, 0.0, 1.0),
+        ];
+        assert_eq!(x_axis(z), x);
+        assert_eq!(x_axis(y), z);
+        assert_eq!(x_axis(x), y);
+    }
+
+    #[test]
+    fn a_stored_plane_of_an_oblique_normal_has_a_perpendicular_x_axis() {
+        let normal = Vector3::new(-0.6, 0.0, 0.8);
+        let axis = x_axis(normal);
+        assert!(axis.dot(normal).abs() < 1.0e-12);
+        assert!(axis.x > 0.0);
+    }
 }
