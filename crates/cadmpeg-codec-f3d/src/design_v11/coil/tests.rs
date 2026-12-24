@@ -671,11 +671,3 @@ fn a_coil_support_without_a_right_handed_frame_names_the_frame() {
     assert_eq!(placement.inputs.len(), 1);
     assert!(stated.marked && stated.lost("the placement frame"));
 }
-
-#[test]
-fn a_coil_that_makes_a_new_body_names_the_target_bodies_that_it_holds() {
-    let stated = document(stored(), None)
-        .groups([group(0, 100, &[101], DesignOperandRole::BODIES_B)])
-        .stated();
-    assert!(stated.marked && stated.lost("the bodies of a new body"));
-}

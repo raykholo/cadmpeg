@@ -522,9 +522,8 @@ fn a_relation_on_an_ellipse_center_names_a_point_minted_there() {
 /// The ellipse with its center at (15, 10), its major axis along `v`, and the
 /// radii 8 and 3.
 fn ellipse(range: Option<[f64; 2]>) -> SketchGeometry {
-    let radius = |value| {
-        cadmpeg_ir::scalar::PositiveLength::try_from(Length::new(value).unwrap()).unwrap()
-    };
+    let radius =
+        |value| cadmpeg_ir::scalar::PositiveLength::try_from(Length::new(value).unwrap()).unwrap();
     SketchGeometry::Curve(PlanarCurve::Ellipse {
         center: cadmpeg_ir::units::FinitePoint2::new(Point2::new(15.0, 10.0)).unwrap(),
         major: UnitVector2::try_from([0.0, 1.0]).unwrap(),

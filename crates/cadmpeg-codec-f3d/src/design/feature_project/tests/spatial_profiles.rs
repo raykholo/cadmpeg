@@ -174,19 +174,13 @@ fn an_elliptical_arc_closes_a_loop_with_the_lines_at_its_ends() {
             ),
             entity(
                 "major",
-                SpatialSketchGeometry::line(
-                    Point3::new(0.0, 0.0, 0.0),
-                    Point3::new(4.0, 0.0, 0.0),
-                )
-                .unwrap(),
+                SpatialSketchGeometry::line(Point3::new(0.0, 0.0, 0.0), Point3::new(4.0, 0.0, 0.0))
+                    .unwrap(),
             ),
             entity(
                 "minor",
-                SpatialSketchGeometry::line(
-                    Point3::new(0.0, 2.0, 0.0),
-                    Point3::new(0.0, 0.0, 0.0),
-                )
-                .unwrap(),
+                SpatialSketchGeometry::line(Point3::new(0.0, 2.0, 0.0), Point3::new(0.0, 0.0, 0.0))
+                    .unwrap(),
             ),
         ];
         let profiles = crate::test_support::with_decode_context(|ctx| {

@@ -159,5 +159,7 @@ fn a_spatial_line_of_no_length_is_omitted_with_a_loss() {
         loss.code,
         crate::loss::F3dLossCode::SketchSpatialCurveDegenerate.kind()
     );
-    assert!(loss.message.contains("record 102 of spatial sketch Sketch_42"));
+    assert!(loss
+        .message
+        .contains("record 102 of spatial sketch Sketch_42"));
 }
