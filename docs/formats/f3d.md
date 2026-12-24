@@ -5138,7 +5138,7 @@ The first reference selects the start face, the second names an edge of that fac
 
 #### Profile loop selection
 
-An integer profile pick names a profile operand record. A curve-member operand links to companion boundary and hole rings. Decoded loop indices address the sketch loop inventory. Without a cap proof, indices without exterior flags select a region only for the sole loop. That loop must have index `0` and contain all non-construction curves. Profile joins use the document linear tolerance.
+An integer profile pick names a profile operand record. A curve-member operand links to companion boundary and hole rings. Decoded loop indices address the sketch loop inventory. Without a cap proof, indices without exterior flags select a region only for the sole loop. That loop must have index `0` and contain all non-construction curves. An `Extrude` reads several indices without exterior flags by the nesting of their loops: a loop inside an even number of the named loops is an exterior loop, and the named loops directly inside it are its holes. The decoder records `feature.profile-loop-holes-assumed` for this reading. The indices stay as they are when no named loop lies inside another, when a region holds a loop that is not named, when a curve is named twice, or when the loops cross or touch. Profile joins use the document linear tolerance.
 
 For an `Extrude` pick that stays native, or whose trimmed region does not close, split non-construction curves at crossings and at endpoints on curve interiors within the linear tolerance. Free ends do not close gaps. The bounded arrangement faces supply candidate regions. Neutral boundary fragments use the same intersection nodes, endpoint cuts, and circle seams as the arrangement.
 
@@ -5155,7 +5155,7 @@ A profile selection of an `Extrude`, a `Loft` profile section, or a `Face` sourc
 - The curve selections of a profile group name construction curves of the `Sketch`.
 - The curve selections of a profile group do not each join a curve of one planar `Sketch`: they name different Sketches or a `Sketch` that is not planar, or a member of the group selects no Sketch curves. Each curve selection is then a native pick within the planar or spatial `Sketch` that its owner reference names, when the design holds that `Sketch`.
 - The curve selections are the profile of a surface `Extrude`, and no region and no open chain is read from them.
-- The selection lists multiple loop indices without exterior flags, leaving the hole loops ambiguous.
+- The selection lists multiple loop indices without exterior flags, and the nesting of the loops does not settle the hole loops.
 
 ### 3.2 Materials
 

@@ -1597,3 +1597,134 @@ fn a_profile_of_sketch_curves_is_no_face_of_the_state_before() {
     }
     assert!(!outer_boundary.iter().any(|use_| bounds(use_, 106)));
 }
+
+/// The profile that members naming the circles `named` of `circles` select, each
+/// circle a loop of its own given by its centre and radius, and the losses.
+fn bound_circles(
+    circles: &[(f64, f64)],
+    named: &[u8],
+) -> (
+    SketchId,
+    ProfileRef,
+    bool,
+    Vec<cadmpeg_ir::report::loss::LossNote>,
+) {
+    let sketch_id = SketchId::mint("f3d:model:sketch#circles").unwrap();
+    let curve = |loop_index: u8| {
+        crate::ids::neutral_sketch_curve_id(&sketch_id, u64::from(loop_index) + 40, 0)
+    };
+    let mut entities = Vec::new();
+    let mut loops = Vec::new();
+    for (loop_index, (u, radius)) in (0..).zip(circles) {
+        loops.push(vec![curve(loop_index)]);
+        entities.push(SketchEntity::new(
+            curve(loop_index),
+            sketch_id.clone(),
+            circle((*u, 0.0), *radius),
+        ));
+    }
+    let sketches = [make_sketch("f3d:model:sketch#circles", loops)];
+    let records = (10..).take(named.len()).collect::<Vec<u32>>();
+    let groups = [extrude_group(records.clone())];
+    let members = (0..)
+        .zip(records)
+        .zip(named)
+        .map(|((ordinal, record_index), loop_index)| {
+            let named = SketchRelationOperand::Curve {
+                record_index: record_index + 10,
+                primary_id: u64::from(*loop_index) + 40,
+                secondary_id: 0,
+            };
+            make_member(groups[0].record_index, ordinal, record_index, Some(named))
+        })
+        .collect::<Vec<_>>();
+    let scopes = [crate::records::feature::scope::DesignParameterScope::empty(
+        "f3d:Design/BulkStream.dat:scope#7",
+        crate::records::feature::scope::DesignScopePayload::Extrude(Some(
+            crate::records::feature::scope::DesignExtrudeScope::default(),
+        )),
+        7,
+    )];
+    let whole = ProfileRef::Planar(PlanarProfileRef::Sketch(sketch_id.clone()));
+    let mut extrusion = crate::test_support::extrusion::new_body(&scopes[0], whole);
+    let work = ProfileGeometryWork::new();
+    let losses = crate::test_support::with_decode_context(|ctx| {
+        crate::design::profile_select::bind_extrude_profile_selections(
+            std::slice::from_mut(&mut extrusion),
+            &crate::design::profile_select::ExtrudeBindInputs {
+                groups: &groups,
+                members: &members,
+                sketches: &sketches,
+                curve_resolution: &crate::design::profile_select::SketchCurveSelectionResolution {
+                    groups: &[],
+                    operands: &[],
+                    profile_curves: &[],
+                    placements: &[],
+                    curve_identities: &[],
+                    sketches: &sketches,
+                    sketch_entities: &entities,
+                    spatial_sketches: &[],
+                    spatial_sketch_entities: &[],
+                },
+                resolution: ExtrudeProfileResolution {
+                    entities: &entities,
+                    spatial_sketches: &[],
+                    spatial_entities: &[],
+                    histories: &[],
+                    scope_histories: &HashMap::new(),
+                    linear_tolerance: EPS,
+                    angular_tolerance: 1.0e-9,
+                    profile_work: &work,
+                    ctx,
+                },
+            },
+        )
+    })
+    .unwrap();
+    (sketch_id, extrusion.profile, extrusion.inferred, losses)
+}
+
+#[test]
+fn a_named_loop_inside_another_named_loop_is_assumed_to_be_its_hole() {
+    use crate::loss::F3dLossCode;
+    let holds = |losses: &[cadmpeg_ir::report::loss::LossNote], code: F3dLossCode| {
+        losses.iter().any(|note| note.code == code.kind())
+    };
+    // Loop 1 holds loop 0.
+    let (sketch, profile, inferred, losses) = bound_circles(&[(0.0, 1.0), (0.0, 4.0)], &[1, 0]);
+    let region = SketchProfileRegion::loops(1, vec![0]).unwrap();
+    assert_eq!(
+        profile,
+        ProfileRef::Planar(PlanarProfileRef::sketch_regions(sketch, vec![region]).unwrap())
+    );
+    assert!(inferred);
+    assert!(holds(&losses, F3dLossCode::FeatureProfileLoopHolesAssumed));
+    assert!(!holds(&losses, F3dLossCode::FeatureProfileRegionUnresolved));
+}
+
+#[test]
+fn named_loops_that_allow_another_reading_stay_loop_indices() {
+    use crate::loss::F3dLossCode;
+    for (circles, named, indices) in [
+        // Loop 0 also holds loop 2, which no member names.
+        (
+            &[(0.0, 9.0), (-4.0, 1.0), (4.0, 1.0)][..],
+            &[0, 1][..],
+            vec![0, 1],
+        ),
+        // The inner circle bounds a selected region on each side.
+        (&[(0.0, 4.0), (0.0, 1.0)], &[0, 1, 1], vec![0, 1]),
+        // The circles lie apart.
+        (&[(0.0, 1.0), (20.0, 1.0)], &[0, 1], vec![0, 1]),
+    ] {
+        let (sketch, profile, _, losses) = bound_circles(circles, named);
+        assert_eq!(
+            profile,
+            ProfileRef::Planar(PlanarProfileRef::sketch_profiles(sketch, indices).unwrap()),
+            "{circles:?}"
+        );
+        assert!(!losses
+            .iter()
+            .any(|note| note.code == F3dLossCode::FeatureProfileLoopHolesAssumed.kind()));
+    }
+}

@@ -496,6 +496,76 @@ fn divide_loop_regions(
     }))
 }
 
+/// Replace the loop indices of an Extrude's profile by the regions that these
+/// loops bound together. Returns the indices when a loop is a hole of another.
+///
+/// The indices carry no exterior flags. A curve that the selection names twice
+/// bounds a selected region on each side, so the indices then stay as they are.
+fn bound_loop_regions(
+    profile: &mut crate::design::profiles::ProfileRef,
+    scope: &DesignParameterScope,
+    (groups, members): (
+        &[DesignExtrudeSelectionGroup],
+        &[DesignExtrudeSelectionMember],
+    ),
+    sketches: &[crate::design::sketches::Sketch],
+    resolution: &ExtrudeProfileResolution<'_>,
+) -> Result<Option<Vec<u32>>, CodecError> {
+    use crate::design::profiles::{PlanarProfileRef, ProfileRef};
+    let ProfileRef::Planar(PlanarProfileRef::SketchProfiles { sketch, profiles }) = &*profile
+    else {
+        return Ok(None);
+    };
+    if profiles.as_ref().len() < 2 {
+        return Ok(None);
+    }
+    let Some(source) = sketches.iter().find(|source| source.id == *sketch) else {
+        return Ok(None);
+    };
+    let stream = native_stream(&scope.id);
+    let mut curves = HashSet::new();
+    let named_once = groups
+        .iter()
+        .filter(|group| {
+            group.scope_record_index == scope.record_index && native_stream(&group.id) == stream
+        })
+        .flat_map(|group| {
+            members.iter().filter(move |member| {
+                member.group_record_index == group.record_index
+                    && native_stream(&member.id) == stream
+            })
+        })
+        .filter_map(|member| match member.resolved_geometry.as_ref()? {
+            SketchRelationOperand::Curve {
+                primary_id,
+                secondary_id,
+                ..
+            } => Some((*primary_id, *secondary_id)),
+            _ => None,
+        })
+        .all(|curve| curves.insert(curve));
+    if !named_once {
+        return Ok(None);
+    }
+    let Some(regions) = crate::design::geometry::loop_nesting::named_loop_regions(
+        source,
+        resolution.entities,
+        profiles.as_ref(),
+        resolution.linear_tolerance,
+        resolution.profile_work,
+        resolution.ctx,
+    )?
+    else {
+        return Ok(None);
+    };
+    let Ok(selected) = PlanarProfileRef::sketch_regions(sketch.clone(), regions) else {
+        return Ok(None);
+    };
+    let named = profiles.as_ref().to_vec();
+    *profile = ProfileRef::Planar(selected);
+    Ok(Some(named))
+}
+
 /// The profile that the stored rings of the Extrude of `scope` state. The
 /// reading has a work budget of its own, so it leaves the budget that the
 /// profiles of the design share unchanged.
@@ -1749,6 +1819,16 @@ fn bind_one_extrude_profile_selection_indexed(
                     )),
                 );
             }
+        }
+        if let Some(named) =
+            bound_loop_regions(profile, scope, (groups, members), sketches, &resolution)?
+        {
+            *inferred = true;
+            losses.push(
+                crate::loss::F3dLossCode::FeatureProfileLoopHolesAssumed.note(format!(
+                    "Feature {feature_id} names the profile loops {named:?} of its Sketch with no exterior flags; the reading takes a named loop directly inside another one as its hole."
+                )),
+            );
         }
         if let Some(absent) = absent_curves.filter(|_| {
             !absent_curves_read

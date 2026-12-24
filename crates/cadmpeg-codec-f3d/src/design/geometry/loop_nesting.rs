@@ -111,6 +111,92 @@ pub(in crate::design) fn atomic_loop_regions(
     Ok(divided.then_some(atomic))
 }
 
+/// The regions that the loops `named` bound together, when at least one of them
+/// is a hole.
+///
+/// Each named loop is a boundary of the selected area, so the area lies on one
+/// side of it only: a loop inside an even number of the named loops is an
+/// exterior loop, and the named loops directly inside it are its holes. `None`
+/// when no named loop lies inside another one, when a region holds a loop that
+/// is not named, or when the loop boundaries do not decide the nesting.
+pub(in crate::design) fn named_loop_regions(
+    sketch: &crate::design::sketches::Sketch,
+    entities: &[crate::design::sketches::SketchEntity],
+    named: &[u32],
+    tolerance: f64,
+    work: &ProfileGeometryWork,
+    ctx: &DecodeContext<'_>,
+) -> Result<Option<Vec<SketchProfileRegion>>, CodecError> {
+    if named.len() < 2 {
+        return Ok(None);
+    }
+    let mut boundaries = Vec::new();
+    let sources = ProfileEntities::new(entities);
+    for profile in &sketch.profiles {
+        let Some(boundary) = profile_boundary(profile, &sources, tolerance, work, ctx)? else {
+            return Ok(None);
+        };
+        boundaries.push(boundary);
+    }
+    let Some(named) = named
+        .iter()
+        .map(|profile| index(*profile, boundaries.len()))
+        .collect::<Option<Vec<_>>>()
+    else {
+        return Ok(None);
+    };
+    let nesting = strict_nesting(&boundaries);
+    let decided = named.iter().all(|left| {
+        (0..boundaries.len())
+            .all(|right| *left == right || nested_or_apart(&nesting, &boundaries, *left, right))
+    });
+    if !decided {
+        return Ok(None);
+    }
+    let depth = |inner: usize| {
+        named
+            .iter()
+            .filter(|outer| nesting.contains(**outer, inner))
+            .count()
+    };
+    let mut regions = Vec::new();
+    for outer in named.iter().copied() {
+        let level = depth(outer);
+        if level % 2 != 0 {
+            continue;
+        }
+        let holes = named
+            .iter()
+            .copied()
+            .filter(|hole| nesting.contains(outer, *hole) && depth(*hole) == level + 1)
+            .collect::<Vec<_>>();
+        let unnamed = (0..boundaries.len()).any(|inner| {
+            nesting.contains(outer, inner)
+                && !holes
+                    .iter()
+                    .any(|hole| *hole == inner || nesting.contains(*hole, inner))
+        });
+        if unnamed {
+            return Ok(None);
+        }
+        let Ok(outer) = u32::try_from(outer) else {
+            return Ok(None);
+        };
+        let Ok(holes) = holes
+            .into_iter()
+            .map(u32::try_from)
+            .collect::<Result<Vec<_>, _>>()
+        else {
+            return Ok(None);
+        };
+        let Ok(region) = SketchProfileRegion::loops(outer, holes) else {
+            return Ok(None);
+        };
+        regions.push(region);
+    }
+    Ok((regions.len() < named.len()).then_some(regions))
+}
+
 fn index(profile: u32, len: usize) -> Option<usize> {
     usize::try_from(profile).ok().filter(|index| *index < len)
 }

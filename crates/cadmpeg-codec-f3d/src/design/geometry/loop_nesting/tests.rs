@@ -104,3 +104,58 @@ fn loop_that_crosses_the_exterior_leaves_the_regions_undivided() {
     let (sketch, entities) = circles(&[(0.0, 4.0), (0.0, 1.0), (4.0, 2.0)]);
     assert_eq!(divide(&sketch, &entities, &[loops(0, &[])]), None);
 }
+
+fn named(circle_loops: &[(f64, f64)], loops: &[u32]) -> Option<Vec<SketchProfileRegion>> {
+    let (sketch, entities) = circles(circle_loops);
+    crate::test_support::with_decode_context(|ctx| {
+        named_loop_regions(
+            &sketch,
+            &entities,
+            loops,
+            TOLERANCE,
+            &ProfileGeometryWork::new(),
+            ctx,
+        )
+    })
+    .unwrap()
+}
+
+#[test]
+fn a_named_loop_inside_another_one_is_its_hole() {
+    // Loop 1 holds loop 0, and loop 2 lies apart.
+    let sketch = [(0.0, 1.0), (0.0, 4.0), (20.0, 1.0)];
+    assert_eq!(named(&sketch, &[1, 0]), Some(vec![loops(1, &[0])]));
+    assert_eq!(named(&sketch, &[0, 1]), Some(vec![loops(1, &[0])]));
+    assert_eq!(
+        named(&sketch, &[2, 0, 1]),
+        Some(vec![loops(2, &[]), loops(1, &[0])])
+    );
+}
+
+#[test]
+fn a_named_loop_inside_a_hole_bounds_a_region_of_its_own() {
+    let sketch = [(0.0, 9.0), (0.0, 4.0), (0.0, 1.0)];
+    assert_eq!(
+        named(&sketch, &[0, 1, 2]),
+        Some(vec![loops(0, &[1]), loops(2, &[])])
+    );
+}
+
+#[test]
+fn an_inner_loop_that_is_not_named_leaves_the_regions_open() {
+    // Loop 0 holds loops 1 and 2, which lie apart.
+    let sketch = [(0.0, 9.0), (-4.0, 1.0), (4.0, 1.0)];
+    assert_eq!(named(&sketch, &[0, 1]), None);
+    // Loop 2 lies inside the hole, so the region does not hold it.
+    let sketch = [(0.0, 9.0), (0.0, 4.0), (0.0, 1.0)];
+    assert_eq!(named(&sketch, &[0, 1]), Some(vec![loops(0, &[1])]));
+    assert_eq!(named(&sketch, &[0, 2]), None);
+}
+
+#[test]
+fn named_loops_that_lie_apart_or_cross_state_no_hole() {
+    assert_eq!(named(&[(0.0, 1.0), (20.0, 1.0)], &[0, 1]), None);
+    assert_eq!(named(&[(0.0, 4.0), (3.0, 4.0)], &[0, 1]), None);
+    assert_eq!(named(&[(0.0, 4.0), (3.0, 1.0)], &[0, 1]), None);
+    assert_eq!(named(&[(0.0, 4.0), (0.0, 1.0)], &[0]), None);
+}
