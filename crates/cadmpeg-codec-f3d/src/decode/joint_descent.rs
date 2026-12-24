@@ -37,19 +37,25 @@ pub(crate) fn bind_standalone_joints(
         (
             &std::collections::BTreeMap::new(),
             &std::collections::BTreeMap::new(),
+            &std::collections::BTreeMap::new(),
         ),
         JointRebind::CompleteScopes,
         losses,
     )
 }
 
+/// `member_roots` maps each top-level occurrence of a member instance to the
+/// occurrence that places the member, `linked_assets` maps each such placing
+/// occurrence to its document, and `instance_scopes` maps it to the identity
+/// scope of the member instance.
 pub(crate) fn rebind_joint_descent(
     ctx: &DecodeContext<'_>,
     token: NativeToken,
     ir: &mut cadmpeg_ir::CadIr,
     joints: &mut Vec<ScopeJoint>,
-    (member_roots, linked_assets): (
+    (member_roots, linked_assets, instance_scopes): (
         &BTreeMap<OccurrenceId, OccurrenceId>,
+        &BTreeMap<OccurrenceId, String>,
         &BTreeMap<OccurrenceId, String>,
     ),
     mode: JointRebind,
@@ -107,15 +113,20 @@ pub(crate) fn rebind_joint_descent(
         }
         complete_scopes.add(scope);
     }
-    let children = joint_children(
+    let parents = crate::tree::parent_ids_in_members(
         &ir.model.product_definitions,
+        &ir.model.occurrences,
+        instance_scopes,
+    );
+    let children = joint_children(
+        &parents,
         &ir.model.occurrences,
         &carriers,
         member_roots,
         None,
     );
     let complete_children = joint_children(
-        &ir.model.product_definitions,
+        &parents,
         &ir.model.occurrences,
         &external,
         member_roots,
@@ -266,7 +277,7 @@ impl<'t> CompleteJointScopes<'t> {
 /// record `keys` names, through every member root above the parent. A key
 /// shared by two children of one parent maps to `None`.
 fn joint_children<'o>(
-    definitions: &[cadmpeg_ir::products::ProductDefinition],
+    parents: &BTreeMap<OccurrenceId, OccurrenceId>,
     occurrences: &'o [cadmpeg_ir::products::Occurrence],
     keys: &std::collections::BTreeMap<String, String>,
     member_roots: &std::collections::BTreeMap<
@@ -275,7 +286,6 @@ fn joint_children<'o>(
     >,
     base: Option<JointChildren<'o>>,
 ) -> JointChildren<'o> {
-    let parents = crate::tree::parent_ids(definitions, occurrences);
     let mut children = base.unwrap_or_default();
     for occurrence in occurrences {
         let Some(key) = occurrence
@@ -548,4 +558,58 @@ fn complete_joint_descent(
         })?;
         Some((selected.clone(), keys.len()))
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use cadmpeg_ir::ids::ProductDefinitionId;
+    use cadmpeg_ir::products::{Occurrence, ProductDefinition, Storage};
+
+    const KEY: &str = "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa";
+
+    /// The member `part` is placed as `p` and as `q`. Each placement has an
+    /// instance of the one occurrence of the member, in the identity scope of
+    /// that placement.
+    #[test]
+    fn a_key_below_a_member_placed_twice_selects_the_instance_of_its_placement() {
+        let id = |text: &str| OccurrenceId::mint(text).unwrap();
+        let definition = |name: &str| {
+            ProductDefinitionId::mint(format!("f3d:model:product-definition#{name}")).unwrap()
+        };
+        let [p, q] = ["f3d:model:occurrence#p", "f3d:model:occurrence#q"].map(id);
+        let instances = ["f3d:first@model:occurrence#x", "f3d:second@model:occurrence#x"].map(id);
+        let mut occurrences = vec![
+            Occurrence::new(p.clone(), definition("part"), None),
+            Occurrence::new(q.clone(), definition("part"), None),
+        ];
+        for instance in &instances {
+            let mut occurrence = Occurrence::new(instance.clone(), definition("leaf"), None);
+            occurrence.native_ref = cadmpeg_ir::native::native_record_id("f3d:record#x");
+            occurrences.push(occurrence);
+        }
+        let mut root = ProductDefinition::new(definition("root"), Storage::Embedded);
+        root.occurrences = vec![p.clone(), q.clone()];
+        let mut part = ProductDefinition::new(definition("part"), Storage::Embedded);
+        part.occurrences = instances.to_vec();
+        let definitions = [root, part];
+        let keys = BTreeMap::from([("f3d:record#x".to_owned(), KEY.to_uppercase())]);
+        let child = |scopes: &BTreeMap<OccurrenceId, String>, parent: &OccurrenceId| {
+            let parents =
+                crate::tree::parent_ids_in_members(&definitions, &occurrences, scopes);
+            joint_children(&parents, &occurrences, &keys, &BTreeMap::new(), None)
+                .get(&(parent.clone(), KEY.to_owned()))
+                .copied()
+                .flatten()
+                .cloned()
+        };
+        let scopes = BTreeMap::from([
+            (p.clone(), "f3d:first".to_owned()),
+            (q.clone(), "f3d:second".to_owned()),
+        ]);
+        assert_eq!(child(&scopes, &p).as_ref(), Some(&instances[0]));
+        assert_eq!(child(&scopes, &q).as_ref(), Some(&instances[1]));
+        // Without the placement of each instance, no parent is known.
+        assert_eq!(child(&BTreeMap::new(), &p), None);
+    }
 }

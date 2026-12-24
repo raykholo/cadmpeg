@@ -267,7 +267,7 @@ impl MergeSession<'_, '_> {
             self.session.token,
             parent_ir,
             &mut self.joints,
-            (&member_roots, &self.linked_assets),
+            (&member_roots, &self.linked_assets, &*self.instance_scopes),
             JointRebind::All,
             &mut parent_report.losses,
         )?;
