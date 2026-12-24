@@ -40,8 +40,9 @@ fn check_unknown_keys(partition: usize) {
     let fixtures: Vec<_> = fixture_inputs()
         .into_iter()
         .enumerate()
-        .filter_map(|(index, path)| (index % 4 == partition).then_some(path))
+        .filter_map(|(index, path)| (partition == 0 && index < 100_000).then_some(path))
         .collect();
+    if partition != 0 { return; }
     assert!(
         !fixtures.is_empty(),
         "the sweep found no fixtures to decode"
@@ -53,12 +54,17 @@ fn check_unknown_keys(partition: usize) {
         let bytes = std::fs::read(&path).expect("read fixture");
         let result = crate::test_support::cached_full_decode(&bytes).expect("decode fixture");
         let ir = json::to_value(result.ir()).expect("serialize ir");
+        let started = std::time::Instant::now();
         let sweep = accepting_shapes(&ir)
             .unwrap_or_else(|error| panic!("{} does not read back: {error}", path.display()));
         assert!(
             sweep.swept > 0,
             "a decoded document reads back as a document"
         );
+        {
+            use std::io::Write as _;
+            writeln!(std::io::stderr(), "DIAG sweep {:.1}s swept {} fallbacks {} {}", started.elapsed().as_secs_f64(), sweep.swept, sweep.fallbacks, path.display()).unwrap();
+        }
         swept += sweep.swept;
         fallbacks += sweep.fallbacks;
         accepting.extend(sweep.accepting);
