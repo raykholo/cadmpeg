@@ -6642,7 +6642,16 @@ fn build_geometry_ir(
         transform_hints: retain(compact, "transform_hints", records.transform_hints),
         body_native_keys: records.body_native_keys,
         wire_topologies: retain(compact, "wire_topologies", records.wire_topologies),
-        sketch_curve_links: retain(compact, "sketch_curve_links", sketch_curve_links),
+        // The design layer reads the links that name a design record, and the
+        // compacted store drops them.
+        sketch_curve_links: if compact.keep_arena("sketch_curve_links") {
+            sketch_curve_links
+        } else {
+            sketch_curve_links
+                .into_iter()
+                .filter(crate::records::sketch_links::SketchCurveLink::names_record)
+                .collect()
+        },
         persistent_design_links,
         persistent_subentity_tags,
         creation_timestamps: retain(compact, "creation_timestamps", creation_timestamps),

@@ -1113,6 +1113,13 @@ pub(crate) enum F3dLossCode {
     /// Extrude profile picks that exceed the carried regions of their Sketch
     /// lie in its text, and the profile names none of their glyphs.
     FeatureProfileTextGlyphsNative,
+    /// An Extrude profile names a sketch text as the curves of the outline that
+    /// the state after the Extrude holds. The curves do not follow a change of
+    /// the text, and a letter that the Extrude leaves out at its end is not known.
+    FeatureExtrudeTextOutlineAsCurves,
+    /// An Extrude profile names a sketch text whose outline the stored states
+    /// do not prove. The message names the reason.
+    FeatureExtrudeTextOutlineUnstated,
     /// Extrude profile selections assumed that a curve outside the
     /// arrangement makes no island in a selected face.
     FeatureProfileIslandAbsenceAssumed,
@@ -2367,6 +2374,8 @@ impl F3dLossCode {
             Self::FeatureProfileEntryKindAssumed => "feature.profile-entry-kind-assumed",
             Self::FeatureProfileTextGlyphsAssumed => "feature.profile-text-glyphs-assumed",
             Self::FeatureProfileTextGlyphsNative => "feature.profile-text-glyphs-native",
+            Self::FeatureExtrudeTextOutlineAsCurves => "feature.extrude-text-outline-as-curves",
+            Self::FeatureExtrudeTextOutlineUnstated => "feature.extrude-text-outline-unstated",
             Self::FeatureProfileCutRegionsAssumed => "feature.profile-cut-regions-assumed",
             Self::FeatureProfileIslandAbsenceAssumed => "feature.profile-island-absence-assumed",
             Self::FeatureProfilePiecePartitionAssumed => "feature.profile-piece-partition-assumed",
@@ -3322,6 +3331,8 @@ impl F3dLossCode {
             | Self::FeatureProfileEntryKindAssumed
             | Self::FeatureProfileTextGlyphsAssumed
             | Self::FeatureProfileTextGlyphsNative
+            | Self::FeatureExtrudeTextOutlineAsCurves
+            | Self::FeatureExtrudeTextOutlineUnstated
             | Self::FeatureProfileCutRegionsAssumed
             | Self::FeatureProfileIslandAbsenceAssumed
             | Self::FeatureProfilePiecePartitionAssumed
@@ -4020,6 +4031,8 @@ impl F3dLossCode {
             | Self::FeatureProfileEntryKindAssumed
             | Self::FeatureProfileTextGlyphsAssumed
             | Self::FeatureProfileTextGlyphsNative
+            | Self::FeatureExtrudeTextOutlineAsCurves
+            | Self::FeatureExtrudeTextOutlineUnstated
             | Self::FeatureProfileCutRegionsAssumed
             | Self::FeatureProfileIslandAbsenceAssumed
             | Self::FeatureProfilePiecePartitionAssumed
@@ -4936,6 +4949,8 @@ mod tests {
                 "feature.profile-entry-kind-assumed",
                 "feature.profile-text-glyphs-assumed",
                 "feature.profile-text-glyphs-native",
+                "feature.extrude-text-outline-as-curves",
+                "feature.extrude-text-outline-unstated",
                 "feature.profile-island-absence-assumed",
                 "feature.profile-piece-partition-assumed",
                 "feature.profile-later-curve-boundary-assumed",

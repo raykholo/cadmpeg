@@ -125,6 +125,7 @@ mod tests;
 pub(crate) mod steps;
 
 use super::stored::consumed;
+use super::text_outlines;
 use steps::{Change, Current, Source, StepStop, Stepper, Steps, Target};
 
 /// The root scope whose stored states are read.
@@ -193,6 +194,7 @@ pub(crate) struct PreparedScopeProjection {
     losses: Vec<LossNote>,
     head_consumed: BTreeMap<(String, u64), BodyId>,
     pairs: consumed::PairBodies,
+    texts: text_outlines::Texts,
 }
 
 pub(crate) enum PreparedScope {
@@ -389,6 +391,7 @@ pub(crate) fn prepare_projection_with_workers_and_ids(
             losses: found,
             head_consumed,
             pairs,
+            texts: text_outlines::gather(ir, records, scope),
         }),
         Err(reason) => PreparedScope::Unread(F3dLossCode::HistoryStatesUnread.note(format!(
             "scope {}: the states after its timeline items are not stated: {reason}.",
@@ -412,12 +415,14 @@ pub(crate) fn commit_projection(
             losses: found,
             head_consumed,
             pairs,
+            texts,
         }) => {
             losses.extend(found);
             ir.design.evaluations.extend(evaluations);
             let restated = consumed::restate(ctx, ir, scope, &pairs, losses)?;
             let mut marks = Vec::new();
             super::input_faces::resolve(ctx, ir, scope, &mut marks, losses)?;
+            text_outlines::resolve(ctx, ir, scope, &texts, &mut marks, losses)?;
             Ok(Projection {
                 carried,
                 projected_ends,
