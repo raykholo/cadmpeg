@@ -1697,7 +1697,7 @@ pub(crate) use patterns::{
 
 mod assembly;
 pub(crate) use assembly::{
-    assembly_copy_items_body, assembly_document, assembly_document_unprefixed,
+    assembly_copy_body, assembly_copy_items_body, assembly_document, assembly_document_unprefixed,
     assembly_document_with_copy, assembly_document_with_list, assembly_document_with_names,
     assembly_document_with_relation_classes, assembly_document_with_relations,
     assembly_document_with_structure, assembly_document_with_table,
@@ -1706,8 +1706,8 @@ pub(crate) use assembly::{
     family_document_with_streams, family_info, link_stream, member_table, member_table_of,
     member_table_with_replacements, plane_pick_bytes, relation_list_body, structure_entry,
     structure_items, structure_node, structure_stream, visibility_stream, words_bytes,
-    AssemblyPatternSpec, BodyCopySpec, CopySpec, MemberSpec, OccurrenceSpec, RecordSpec,
-    RelationSpec, SiteSpec, COPY_OBJECT, PATTERN_OBJECT, PATTERN_SITE,
+    AssemblyPatternSpec, BodyCopySpec, CopySpec, ExternalSpec, MemberSpec, OccurrenceSpec,
+    RecordSpec, RelationSpec, SiteSpec, COPY_OBJECT, PATTERN_OBJECT, PATTERN_SITE,
 };
 
 mod flange;

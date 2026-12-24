@@ -3375,7 +3375,7 @@ anchor = "| 12 | `u32` name code-unit count `n` |"
 [[record]]
 name = "assembly_copy_links"
 kind = "byte"
-size = 36
+size = 32
 endianness = "little"
 section = "9.16"
 anchor = "Let `T` = 16 + 2 × `n`."
@@ -3404,15 +3404,15 @@ anchor = "For a mirror copy, the `u32` at `T` + 8"
 
 [[record.gap]]
 offset = 12
-size = 20
-note = "§9.16 states no field between the plane and the item count."
+size = 16
+note = "Words whose meaning is open (DR-1100)."
 
 [[record.field]]
-name = "item_count"
-offset = 32
+name = "excluded_count"
+offset = 28
 type = "u32"
 source = "spec"
-anchor = "| 32 | `u32` item count `c` |"
+anchor = "| 28 | `u32` count `e` of excluded seeds |"
 
 [[record]]
 name = "assembly_copy_item"
@@ -3437,10 +3437,12 @@ type = "u32"
 source = "spec"
 anchor = "| 36 | `u32` identifier of the result, a `CLSID_JAsmReference` object |"
 
-[[record.gap]]
+[[record.field]]
+name = "external"
 offset = 40
-size = 4
-note = "The external reference of the item, which the decoder does not read."
+type = "u32"
+source = "spec"
+anchor = "| 40 | `u32` identifier of the `CLSID_JExtRefObject` object of the item |"
 
 [[record.field]]
 name = "result_value"
@@ -3496,6 +3498,86 @@ offset = 32
 type = "u32"
 source = "spec"
 anchor = "| 32 | `u32` identifier of the `CLSID_JAsmReference` object |"
+
+[[record]]
+name = "assembly_copy_external"
+kind = "byte"
+size = 251
+endianness = "little"
+section = "9.16"
+anchor = "The `CLSID_JExtRefObject` object of an item states how the copy makes the result:"
+parsed_by = "crates/cadmpeg-codec-solidedge/src/assembly/copies.rs"
+
+[[record.gap]]
+offset = 0
+size = 56
+note = "Object frame and words that §9.16 does not state."
+
+[[record.field]]
+name = "flags"
+offset = 56
+type = "u32"
+source = "spec"
+anchor = "| 56 | `u32` flags; bit `0x4` is set for a rotated part and clear for a mirrored part |"
+
+[[record.gap]]
+offset = 60
+size = 8
+note = "§9.16 states no field between the flags and the rotation."
+
+[[record.field]]
+name = "rotation"
+offset = 68
+type = "f64[9]"
+source = "spec"
+anchor = "| 68 | nine `f64`: the rotation of the seed, row-major as in §9.2 |"
+
+[[record.field]]
+name = "translation"
+offset = 140
+type = "f64[3]"
+source = "spec"
+anchor = "| 140 | three `f64`: the translation of the seed, in metres |"
+
+[[record.field]]
+name = "unit"
+offset = 164
+type = "f64"
+source = "spec"
+anchor = "| 164 | `f64` `1` |"
+
+[[record.gap]]
+offset = 172
+size = 3
+note = "Zero bytes."
+
+[[record.field]]
+name = "part_plane_kind"
+offset = 175
+type = "u32"
+source = "spec"
+anchor = "| 175 | `u32` kind of the part plane |"
+
+[[record.field]]
+name = "part_plane_point"
+offset = 179
+type = "f64[3]"
+source = "spec"
+anchor = "| 179 | three `f64`: a point on the part plane, in metres |"
+
+[[record.field]]
+name = "part_plane_normal"
+offset = 203
+type = "f64[3]"
+source = "spec"
+anchor = "| 203 | three `f64`: the unit normal of the part plane |"
+
+[[record.field]]
+name = "part_plane_x_axis"
+offset = 227
+type = "f64[3]"
+source = "spec"
+anchor = "| 227 | three `f64`: a unit direction of the part plane |"
 
 [[record]]
 name = "assembly_plane_header"

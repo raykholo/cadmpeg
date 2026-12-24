@@ -2225,7 +2225,8 @@ excludes only the references of repeated copies.
 A mirrored component is an occurrence (§9.2) whose rotation has determinant
 `+1`; the stored placement is not a reflection. A `CLSID_JAsmGroup` object
 stores the identifier of that occurrence as a `u32` at object offset 17.
-The copy names the same document site as its seed. Its placement stores the
+A rotated copy names the same document as its seed. A mirrored copy names a new
+document (§9.16). The placement of a copy stores the
 proper rotation and translation of the copy independently of the seed.
 A change of mirror plane changes the copy placement. The group link
 continues to name the copy occurrence.
@@ -2253,8 +2254,16 @@ at `T`:
 | 0 | `u32` form: `3` for seeds in the assembly, `2` for seeds in a linked document |
 | 4 | `u32` identifier of the `CLSID_JAssemblyCopyReference` object, `0` in form 3 |
 | 8 | `u32` identifier of the mirror plane |
-| 32 | `u32` item count `c` |
-| 36 | `c` items of 80 bytes |
+| 28 | `u32` count `e` of excluded seeds |
+| 32 | `e` reference values, one for each excluded seed |
+| 32 + 36 × `e` | `u32` item count `c` |
+| 36 + 36 × `e` | `c` items of 80 bytes |
+
+An excluded seed is an occurrence that the copy does not take. It has no item
+and no result. The excluded seeds and the seeds of the items are all
+occurrences of the source. A definition that takes only some seeds and a
+definition that excludes the other seeds store the same bytes. The order in
+which the seeds are selected is not stored.
 
 An item names a seed and the occurrence that the copy creates from it:
 
@@ -2262,7 +2271,7 @@ An item names a seed and the occurrence that the copy creates from it:
 | ---: | --- |
 | 0 | reference value of the seed |
 | 36 | `u32` identifier of the result, a `CLSID_JAsmReference` object |
-| 40 | `u32` identifier of a `CLSID_JExtRefObject` object |
+| 40 | `u32` identifier of the `CLSID_JExtRefObject` object of the item |
 | 44 | reference value of the result |
 
 The two result identifiers are equal. A reference value has 36 bytes:
@@ -2276,9 +2285,41 @@ The two result identifiers are equal. A reference value has 36 bytes:
 | 32 | `u32` identifier of the `CLSID_JAsmReference` object |
 
 After the items, a rotation of nine `f64`, a translation of three `f64`, one
-`f64` `1` and three zero bytes end the object. In form 2, the seed identifiers
-are objects of the document whose `CLSID_JSite` object the copy reference
+`f64` `1` and three or seven zero bytes end the object. In form 2, the seed
+identifiers are objects of the document whose `CLSID_JSite` object the copy reference
 names. They are not objects of the assembly.
+
+The `CLSID_JExtRefObject` object of an item states how the copy makes the result:
+
+| Offset | Field |
+| ---: | --- |
+| 56 | `u32` flags; bit `0x4` is set for a rotated part and clear for a mirrored part |
+| 68 | nine `f64`: the rotation of the seed, row-major as in §9.2 |
+| 140 | three `f64`: the translation of the seed, in metres |
+| 164 | `f64` `1` |
+| 175 | `u32` kind of the part plane |
+| 179 | three `f64`: a point on the part plane, in metres |
+| 203 | three `f64`: the unit normal of the part plane |
+| 227 | three `f64`: a unit direction of the part plane |
+
+The placement of the seed is its placement in the assembly that holds the
+seed. The part plane is in the frame of the part document. These are its kinds:
+
+| Kind | Part plane |
+| ---: | --- |
+| 0 | the XY plane |
+| 1 | the YZ plane |
+| 2 | the XZ plane |
+| 3, 4 | a plane with one part axis as its normal, which can be away from the part origin |
+
+A mirrored part is a new part document that holds the part reflected in the
+part plane, which is the XZ plane. A rotated part is an occurrence of the part
+document of the seed. In both modes, a point of the result document goes to the
+assembly in three steps: a reflection in the part plane, the placement of the
+seed, and a reflection in the mirror plane. The two reflections make a proper
+rotation (§9.15). With a seed that is not turned, a mirrored part turns by 180
+degrees about Z for a YZ mirror plane and does not turn for an XZ mirror plane.
+A rotated part with a YZ part plane does not turn for a YZ mirror plane.
 
 A `JAsmRefPlane` object stores its name as the copy definition does:
 
@@ -2296,23 +2337,32 @@ Let `P` = 16 + 2 × `n`. The plane is at these offsets from `P`:
 | 56 | three `f64`: the unit X direction in the plane |
 
 A copy definition with a mirror plane creates occurrences. It changes no body.
-The placement of a result is the placement of its seed, reflected in the plane,
-after a reversal of the seed along one axis, or all three axes, of its own
-frame. The result has a proper rotation for this reason (§9.15). The point of a
-reversal along one axis moves the result only along that axis.
-
 The decoder states the definition as a mirror of components with its plane,
-seeds and results. It reads the reversed axis from the placements of the seed
-and the result. A result that names another document than its seed is read as
-the opposite hand of the seed and states no reversed axis. These readings charge
-`assembly.copy-assumed`. A result keeps a native orientation when the two
-placements do not agree with the plane and one or three reversed axes. The
-seeds of form 2 keep their native identifiers, and their results keep a native
-orientation. The decoder leaves out an item whose result is not a stated
-occurrence, has another creator, or repeats a seed. Each of these cases charges
-`assembly.copy-operands-pending`. When the plane or the items do not read, the
-decoder states only the family of the operation, under the same code. Another
-form word, or a definition without an assembly reference plane, stays native.
+seeds and results. A mirrored part is the opposite hand of its seed. A rotated
+part states the part axis that is normal to the part plane as its reversed
+axis. The reversal is through the part origin when the part plane contains that
+origin. Otherwise the point of the reversal is not stated. The excluded seeds
+are a native option of the definition.
+
+The decoder compares each result with the placement that the three steps give.
+A seed that is an occurrence of the assembly supplies its own placement; the
+`CLSID_JExtRefObject` object supplies the placement of another seed. A result
+keeps a native orientation when the position or the turn does not agree, when
+the mode does not agree with the documents of the seed and the result, or when
+the part plane is not normal to a part axis. The stored placement of the result
+does not change. The seeds of form 2 keep their native identifiers. The decoder
+leaves out an item whose result is not a stated occurrence, has another
+creator, or repeats a seed. Each of these cases, and a reversal whose point is
+not stated, charges `assembly.copy-operands-pending`.
+
+When the `CLSID_JExtRefObject` object of an item does not read and its seed is
+in the assembly, the decoder reads the reversed axis from the placements of the
+seed and the result, and reads a result of another document as the opposite
+hand. This reading charges `assembly.copy-assumed`.
+
+When the plane or the items do not read, the decoder states only the family of
+the operation, under `assembly.copy-operands-pending`. Another form word, or a
+definition without an assembly reference plane, stays native.
 
 ### 9.17 Embedded document of the assembly features
 

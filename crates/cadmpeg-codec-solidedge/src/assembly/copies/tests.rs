@@ -2,9 +2,13 @@
 #![allow(clippy::unwrap_used)]
 
 use cadmpeg_ir::codec::DecodeResult;
+use cadmpeg_ir::design::dimension::Dimension;
 use cadmpeg_ir::design::feature::{Feature, FeatureOperation, OperationFamily};
 use cadmpeg_ir::design::names::NativeNameValue;
-use cadmpeg_ir::design::ops::assembly::{MirrorComponents, MirrorOrientation, MirrorReversal};
+use cadmpeg_ir::design::ops::assembly::{
+    MirrorComponents, MirrorOrientation, MirrorPivot, MirrorReversal,
+};
+use cadmpeg_ir::design::options::NativeOption;
 use cadmpeg_ir::design::selection::{PickContext, Picks, StepRef};
 use cadmpeg_ir::math::Vector3;
 use cadmpeg_ir::topology::Unstated;
@@ -12,8 +16,8 @@ use cadmpeg_ir::topology::Unstated;
 use super::super::occurrence_id;
 use crate::features::feature_id;
 use crate::test_support::{
-    assembly_copy_items_body, assembly_document_with_copy, assembly_plane_body, decode,
-    OccurrenceSpec, SiteSpec, COPY_OBJECT,
+    assembly_copy_body, assembly_copy_items_body, assembly_document_with_copy, assembly_plane_body,
+    decode, ExternalSpec, OccurrenceSpec, SiteSpec, COPY_OBJECT,
 };
 
 /// Agreement of a computed millimetre value with the hand-computed one.
@@ -37,7 +41,36 @@ fn plane() -> Vec<u8> {
     assembly_plane_body([0.0, 0.005, 0.0], [0.0, 1.0, 0.0], [1.0, 0.0, 0.0])
 }
 
+/// The flags of a mirrored part, and those of a rotated part (§9.16).
+const MIRRORED: u32 = 0x1;
+const ROTATED: u32 = 0x5;
+const NORMAL_X: [f64; 3] = [1.0, 0.0, 0.0];
+const NORMAL_Y: [f64; 3] = [0.0, 1.0, 0.0];
+const NORMAL_Z: [f64; 3] = [0.0, 0.0, 1.0];
+
+/// An external reference with a part plane through the part origin and a seed
+/// at the origin of its assembly.
+fn external(id: u32, flags: u32, normal: [f64; 3]) -> ExternalSpec {
+    ExternalSpec {
+        id,
+        flags,
+        rotation: IDENTITY,
+        translation: [0.0; 3],
+        point: [0.0; 3],
+        normal,
+    }
+}
+
 fn decode_copy(occurrences: &[OccurrenceSpec], copy: Vec<u8>, plane: Vec<u8>) -> DecodeResult {
+    decode_copy_with(occurrences, copy, plane, &[])
+}
+
+fn decode_copy_with(
+    occurrences: &[OccurrenceSpec],
+    copy: Vec<u8>,
+    plane: Vec<u8>,
+    externals: &[ExternalSpec],
+) -> DecodeResult {
     let site = |id, path| SiteSpec {
         id,
         links: Some([path, path]),
@@ -49,6 +82,7 @@ fn decode_copy(occurrences: &[OccurrenceSpec], copy: Vec<u8>, plane: Vec<u8>) ->
         &sites,
         copy,
         plane,
+        externals,
     ))
 }
 
@@ -99,8 +133,153 @@ fn axis(reversed: MirrorReversal) -> Option<MirrorOrientation> {
     })
 }
 
+fn axis_about_origin(reversed: MirrorReversal) -> Option<MirrorOrientation> {
+    Some(MirrorOrientation::SeedAxes {
+        reversed,
+        about: Some(MirrorPivot::Origin),
+    })
+}
+
+fn orientations(result: &DecodeResult) -> Vec<Option<MirrorOrientation>> {
+    let results = mirror(result).results.iter();
+    results.map(|result| result.orientation.clone()).collect()
+}
+
 #[test]
-fn a_local_copy_is_a_mirror_of_its_seed_occurrences() {
+fn a_linked_copy_states_mirrored_rotated_and_excluded_parts() {
+    // The mirror plane is x = 0. Seed 10 at (3, 4, 5) mm is mirrored in its XZ
+    // plane: x and y change sign, and its origin goes to (-3, 4, 5). Seed 11
+    // at (1, 2, 0) is rotated in its YZ plane: the two reflections cancel, and
+    // its origin goes to (-1, 2, 0). Seed 12 is excluded.
+    let occurrences = [
+        at(20, 701, HALF_TURN, [-0.003, 0.004, 0.005]),
+        at(21, 700, IDENTITY, [-0.001, 0.002, 0.0]),
+    ];
+    let externals = [
+        ExternalSpec {
+            translation: [0.003, 0.004, 0.005],
+            ..external(30, MIRRORED, NORMAL_Y)
+        },
+        ExternalSpec {
+            translation: [0.001, 0.002, 0.0],
+            ..external(31, 0xd, NORMAL_X)
+        },
+    ];
+    let copy = assembly_copy_body(2, &[12], &[(10, 20, 30), (11, 21, 31)]);
+    let plane = assembly_plane_body([0.0; 3], [1.0, 0.0, 0.0], [0.0, 1.0, 0.0]);
+    let result = decode_copy_with(&occurrences, copy, plane, &externals);
+    assert_eq!(
+        orientations(&result),
+        [None, axis_about_origin(MirrorReversal::X)]
+    );
+    let mirror = mirror(&result);
+    assert_eq!(seeds(mirror).len(), 2);
+    let excluded: Vec<_> = mirror
+        .native_options
+        .values()
+        .filter_map(|option| match option {
+            NativeOption::List(seeds) => Some(seeds.clone()),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(
+        excluded,
+        [vec![NativeOption::Integer(Dimension::Literal(12))]]
+    );
+    // The seeds of a linked document keep their native identifiers.
+    assert_eq!(count(&result, "assembly.copy-operands-pending"), 1);
+    assert_eq!(count(&result, "assembly.copy-assumed"), 0);
+    let report = cadmpeg_ir::validate::validate_neutral(result.ir()).unwrap();
+    assert!(report.is_ok(), "{report:?}");
+}
+
+#[test]
+fn a_local_copy_reads_its_part_planes() {
+    // The mirror plane is y = 5 mm. The part plane of seed 10 is y = 3: the
+    // part origin goes to (0, 6, 0), with the seed at (10, 20, 0) to
+    // (10, 26, 0), and to (10, -16, 0) in the mirror plane.
+    // Seed 11 has a quarter turn, which takes x to y and y to -x. Its part
+    // plane is XY. Its x goes to y and then -y, its y to -x, its z to -z.
+    let turned = [0.0, -1.0, 0.0, -1.0, 0.0, 0.0, 0.0, 0.0, -1.0];
+    let occurrences = [
+        at(10, 700, IDENTITY, [0.010, 0.020, 0.0]),
+        at(11, 700, QUARTER_TURN, [0.0; 3]),
+        at(20, 700, IDENTITY, [0.010, -0.016, 0.0]),
+        at(21, 700, turned, [0.0, 0.010, 0.0]),
+    ];
+    let externals = [
+        ExternalSpec {
+            translation: [0.010, 0.020, 0.0],
+            point: [0.0, 0.003, 0.0],
+            ..external(30, ROTATED, NORMAL_Y)
+        },
+        ExternalSpec {
+            rotation: QUARTER_TURN,
+            ..external(31, ROTATED, NORMAL_Z)
+        },
+    ];
+    let copy = assembly_copy_body(3, &[], &[(10, 20, 30), (11, 21, 31)]);
+    let result = decode_copy_with(&occurrences, copy, plane(), &externals);
+    assert_eq!(
+        orientations(&result),
+        [
+            axis(MirrorReversal::Y),
+            axis_about_origin(MirrorReversal::Z)
+        ]
+    );
+    // The point of the reversal of result 20 is not the part origin.
+    assert_eq!(count(&result, "assembly.copy-operands-pending"), 1);
+    assert_eq!(count(&result, "assembly.copy-assumed"), 0);
+    let report = cadmpeg_ir::validate::validate_neutral(result.ir()).unwrap();
+    assert!(report.is_ok(), "{report:?}");
+}
+
+#[test]
+fn a_result_that_does_not_agree_keeps_its_stored_placement() {
+    // Each seed is at the origin, and its origin goes to (0, 10, 0) mm.
+    // Result 20 is 1 mm off, and result 21 has another turn. Result 22 is a
+    // mirrored part in the document of its seed. The part plane of result 23
+    // has the normal (0.6, 0.8, 0): x goes to (0.28, -0.96, 0) and then to
+    // (0.28, 0.96, 0), and y to (-0.96, -0.28, 0) and then to (-0.96, 0.28, 0).
+    let oblique = [0.28, 0.96, 0.0, -0.96, 0.28, 0.0, 0.0, 0.0, 1.0];
+    let occurrences = [
+        at(10, 700, IDENTITY, [0.0; 3]),
+        at(11, 700, IDENTITY, [0.0; 3]),
+        at(12, 700, IDENTITY, [0.0; 3]),
+        at(13, 700, IDENTITY, [0.0; 3]),
+        at(20, 700, IDENTITY, [0.001, 0.010, 0.0]),
+        at(21, 700, HALF_TURN, [0.0, 0.010, 0.0]),
+        at(22, 700, IDENTITY, [0.0, 0.010, 0.0]),
+        at(23, 700, oblique, [0.0, 0.010, 0.0]),
+    ];
+    let externals = [
+        external(30, ROTATED, NORMAL_Y),
+        external(31, ROTATED, NORMAL_Y),
+        external(32, MIRRORED, NORMAL_Y),
+        external(33, ROTATED, [0.6, 0.8, 0.0]),
+    ];
+    let items = [(10, 20, 30), (11, 21, 31), (12, 22, 32), (13, 23, 33)];
+    let copy = assembly_copy_body(3, &[], &items);
+    let result = decode_copy_with(&occurrences, copy, plane(), &externals);
+    let orientations = orientations(&result);
+    assert_eq!(orientations.len(), 4);
+    assert!(orientations
+        .iter()
+        .all(|orientation| matches!(orientation, Some(MirrorOrientation::Native(_)))));
+    assert_eq!(count(&result, "assembly.copy-operands-pending"), 4);
+    let stored = result
+        .ir()
+        .model
+        .occurrences
+        .iter()
+        .find(|occurrence| occurrence.id == occurrence_id(20))
+        .and_then(|occurrence| occurrence.transform)
+        .unwrap();
+    assert!((stored.affine_rows()[0][3] - 1.0).abs() < EPS_VALUE);
+}
+
+#[test]
+fn a_local_copy_without_external_references_is_read_from_its_placements() {
     // Seed 10 is at (10, 20, 0) mm. Its reflection in y = 5 is at y = -10. A
     // reversal along y through y = 3 of the seed moves the result by -6.
     // Seed 11 is at the origin, and its reflection at y = 10. A reversal
@@ -187,7 +366,8 @@ fn a_linked_copy_keeps_the_native_identifiers_of_its_seeds() {
         mirror.results[0].orientation,
         Some(MirrorOrientation::Native(_))
     ));
-    assert_eq!(count(&result, "assembly.copy-operands-pending"), 1);
+    // The native seed, and the external reference that does not read.
+    assert_eq!(count(&result, "assembly.copy-operands-pending"), 2);
     let report = cadmpeg_ir::validate::validate_neutral(result.ir()).unwrap();
     assert!(report.is_ok(), "{report:?}");
 }
@@ -219,7 +399,14 @@ fn a_mirror_whose_operands_do_not_read_states_its_family() {
     let mut two_results = copy();
     two_results[24 + 36 + 36 - 8] ^= 1;
     let long_normal = assembly_plane_body([0.0; 3], [0.0, 2.0, 0.0], [1.0, 0.0, 0.0]);
-    for (copy, plane) in [(two_results, plane()), (copy(), long_normal)] {
+    // The value of the excluded seed starts at object offset 24 + 32.
+    let mut bad_excluded = assembly_copy_body(3, &[11], &[(10, 20, 30)]);
+    bad_excluded[24 + 32 - 8] ^= 1;
+    for (copy, plane) in [
+        (two_results, plane()),
+        (bad_excluded, plane()),
+        (copy(), long_normal),
+    ] {
         let result = decode_copy(&occurrences, copy, plane);
         assert!(matches!(
             feature(&result).definition.operation,

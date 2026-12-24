@@ -229,9 +229,22 @@ the opaque prefix and name-extension fields.
 
 **Question.** Which field stores the local reversal of an associative assembly mirror and its centre, and does an assembly mirror use the assembly copy definition?
 
-**Known.** A mirrored occurrence stores a proper rotation and translation. Its group stores the copy identifier at offset 17 (§9.15). An assembly mirror copy definition is a `CLSID_JAssemblyCopyFeature`. It stores its form word, its copy reference, its `JAsmRefPlane`, and a list of items; each item names one seed and the occurrence that the copy creates (§9.16). The plane link changes with the selected plane. The placements of the seed and the result give the reversed axis. The decoder charges `assembly.copy-assumed` for that reading.
+**Known.** A mirrored occurrence stores a proper rotation and translation. Its group stores the copy identifier at offset 17 (§9.15). An assembly mirror copy definition is a `CLSID_JAssemblyCopyFeature` (§9.16). These parts of it are settled by saves that differ in one setting:
 
-**Need.** The field that stores the reversal control and the centre of the reversal, the suppressed state of the definition, the words from `T` + 12 to `T` + 32, the effect of the placement after the items when it is not the identity, and the form of a copy without a mirror plane. A result with a placement that does not agree with the plane also stays open: the file does not state whether a later change moved it. Retain an assembly mirror feature through save and reopen. Change only its seed selection, then only its reversal control. Compare the definition and reference objects. Compare an assembly mirror feature with an assembly mirror copy of the same source. Read both `AssemblyCopies.CountEx` and `AssemblyMirrors.Count` on reopen.
+- The seeds: the items name the seeds that the copy takes. The list from `T` + 28 names the seeds that it excludes. A selection of some seeds and an exclusion of the other seeds store the same definition. The order of the selection is not stored.
+- The mode: bit `0x4` of the flags at offset 56 of the `CLSID_JExtRefObject` object of an item is set for a rotated part and clear for a mirrored part. An excluded part has no item.
+- The mirror plane: the link at `T` + 8.
+- The reversal and its centre: the part plane at offsets 179 and 203 of the same object. A reflection in the part plane, the placement of the seed and a reflection in the mirror plane give the stored position and turn of the result, for mirrored and rotated parts.
+
+**Need.** These parts are open:
+
+- A plain assembly copy without a mirror plane: the form word, the plane link, and whether its items have a part plane. Save one copy of an assembly without a mirror, and one mirror copy of the same assembly, and compare the definitions and the `CLSID_JExtRefObject` objects. The application made no such copy in the controlled saves.
+- An assembly mirror feature: whether it uses this definition. Save one, reopen it, and read both `AssemblyCopies.CountEx` and `AssemblyMirrors.Count`. Compare it with a mirror copy of the same source.
+- The part plane kinds 3 and 4: which choice selects each kind, and which point of the part the plane contains.
+- A rotated part with the XZ part plane, and a mirrored part with another part plane. All mirrored parts have kind 2 and no rotated part has it, so the saves do not separate the kind from the mode bit.
+- The flag bits `0x2` and `0x8`, the suppressed state of the definition, and the words from `T` + 12 to `T` + 28.
+- The effect of the placement after the items when it is not the identity.
+- A result with a placement that does not agree: the file does not state whether a later change moved it. The decoder keeps its stored placement and charges `assembly.copy-operands-pending`.
 
 ### DR-1034. Flange constants and options
 

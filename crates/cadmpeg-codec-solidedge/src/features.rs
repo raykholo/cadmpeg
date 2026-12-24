@@ -1321,7 +1321,7 @@ fn assembly_copies(
         .map(|entry| (feature_id(entry.object), entry.object))
         .collect::<BTreeMap<_, _>>();
     let mut stated = Stated::of(ir);
-    let mut mirrors = 0_usize;
+    let mut assumed = 0_usize;
     let mut unread = Vec::new();
     for feature in &mut features {
         let Some(object) = objects.get(&feature.id).and_then(|&id| cluster.object(id)) else {
@@ -1354,13 +1354,17 @@ fn assembly_copies(
         }
         let options = std::mem::take(native_options);
         let operation = match stated.read(cluster, types, object.bytes) {
-            Reading::Mirror(mut mirror, open) => {
-                mirrors += 1;
+            Reading::Mirror {
+                mut mirror,
+                unread: open,
+                inferred,
+            } => {
+                assumed += usize::from(inferred);
                 unread.extend(
                     open.into_iter()
                         .map(|reason| format!("copy object {:#x}: {reason}", object.id)),
                 );
-                mirror.native_options = options;
+                mirror.native_options.extend(options);
                 FeatureOperation::MirrorComponents(mirror)
             }
             Reading::Untyped(reason) => {
@@ -1380,12 +1384,11 @@ fn assembly_copies(
         feature.definition.operation = operation;
         feature.unstated = Some(cadmpeg_ir::topology::Unstated::Members);
     }
-    if mirrors > 0 {
+    if assumed > 0 {
         losses.push(SolidEdgeLossCode::AssemblyCopyAssumed.note(format!(
-            "{mirrors} assembly copy definition(s) are read as component mirrors; the stored \
-             placements give the reversed axis of each result, a result of another document is \
-             read as the opposite hand of its seed, and the reversal control and the centre of \
-             the reversal are not read"
+            "{assumed} assembly copy definition(s) have an external reference that does not read; \
+             the stored placements give the reversed axis of its result, and a result of another \
+             document is read as the opposite hand of its seed"
         )));
     }
     let id = ContainerId::from(cadmpeg_ir::ids::Identity::compose(

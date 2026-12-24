@@ -1439,7 +1439,7 @@ Unstated regions:
 
 ## `assembly_copy_links`
 
-Spec §9.16 · layout: byte offsets · size: 36 B
+Spec §9.16 · layout: byte offsets · size: 32 B
 
 Parsed by:
 - `crates/cadmpeg-codec-solidedge/src/assembly/copies.rs`
@@ -1449,11 +1449,11 @@ Parsed by:
 | 0 | 4 | `form` | `u32` | little | spec | \| 0 \| `u32` form: `3` for seeds in the assembly |
 | 4 | 4 | `reference` | `u32` | little | spec | The `u32` at `T` + 4 names a |
 | 8 | 4 | `plane` | `u32` | little | spec | For a mirror copy, the `u32` at `T` + 8 |
-| 32 | 4 | `item_count` | `u32` | little | spec | \| 32 \| `u32` item count `c` \| |
+| 28 | 4 | `excluded_count` | `u32` | little | spec | \| 28 \| `u32` count `e` of excluded seeds \| |
 
 Unstated regions:
 
-- `12..32` (20 B): §9.16 states no field between the plane and the item count.
+- `12..28` (16 B): Words whose meaning is open (DR-1100).
 
 ## `assembly_copy_item`
 
@@ -1466,11 +1466,8 @@ Parsed by:
 | -----: | ---: | ----- | ---- | ------ | --- | ------- |
 | 0 | 36 | `seed_value` | `bytes[36]` | little | spec | \| 0 \| reference value of the seed \| |
 | 36 | 4 | `result` | `u32` | little | spec | \| 36 \| `u32` identifier of the result, a `CLSID_JAsmReference` object \| |
+| 40 | 4 | `external` | `u32` | little | spec | \| 40 \| `u32` identifier of the `CLSID_JExtRefObject` object of the item \| |
 | 44 | 36 | `result_value` | `bytes[36]` | little | spec | \| 44 \| reference value of the result \| |
-
-Unstated regions:
-
-- `40..44` (4 B): The external reference of the item, which the decoder does not read.
 
 ## `assembly_copy_value`
 
@@ -1486,6 +1483,30 @@ Parsed by:
 | 8 | 20 | `text` | `bytes[20]` | little | spec | \| 8 \| UTF-16LE text `References`, without a terminator \| · value `[82, 0, 101, 0, 102, 0, 101, 0, 114, 0, 101, 0, 110, 0, 99, 0, 101, 0, 115, 0]` |
 | 28 | 4 | `kind` | `u32` | little | spec | \| 28 \| `u32` `4` \| · value `4` |
 | 32 | 4 | `occurrence` | `u32` | little | spec | \| 32 \| `u32` identifier of the `CLSID_JAsmReference` object \| |
+
+## `assembly_copy_external`
+
+Spec §9.16 · layout: byte offsets · size: 251 B
+
+Parsed by:
+- `crates/cadmpeg-codec-solidedge/src/assembly/copies.rs`
+
+| Offset | Size | Field | Type | Endian | Src | Meaning |
+| -----: | ---: | ----- | ---- | ------ | --- | ------- |
+| 56 | 4 | `flags` | `u32` | little | spec | \| 56 \| `u32` flags; bit `0x4` is set for a rotated part and clear for a mirrored part \| |
+| 68 | 72 | `rotation` | `f64[9]` | little | spec | \| 68 \| nine `f64`: the rotation of the seed, row-major as in §9.2 \| |
+| 140 | 24 | `translation` | `f64[3]` | little | spec | \| 140 \| three `f64`: the translation of the seed, in metres \| |
+| 164 | 8 | `unit` | `f64` | little | spec | \| 164 \| `f64` `1` \| |
+| 175 | 4 | `part_plane_kind` | `u32` | little | spec | \| 175 \| `u32` kind of the part plane \| |
+| 179 | 24 | `part_plane_point` | `f64[3]` | little | spec | \| 179 \| three `f64`: a point on the part plane, in metres \| |
+| 203 | 24 | `part_plane_normal` | `f64[3]` | little | spec | \| 203 \| three `f64`: the unit normal of the part plane \| |
+| 227 | 24 | `part_plane_x_axis` | `f64[3]` | little | spec | \| 227 \| three `f64`: a unit direction of the part plane \| |
+
+Unstated regions:
+
+- `0..56` (56 B): Object frame and words that §9.16 does not state.
+- `60..68` (8 B): §9.16 states no field between the flags and the rotation.
+- `172..175` (3 B): Zero bytes.
 
 ## `assembly_plane_header`
 

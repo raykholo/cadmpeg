@@ -1279,17 +1279,66 @@ pub(crate) fn assembly_plane_body(point: [f64; 3], normal: [f64; 3], x_axis: [f6
 }
 
 /// The body of an assembly copy definition of `form` with the items
-/// `(seed, result)` (§9.16).
+/// `(seed, result)`, which name no external reference object, and no excluded
+/// seed (§9.16).
 pub(crate) fn assembly_copy_items_body(form: u32, items: &[(u32, u32)]) -> Vec<u8> {
+    let items: Vec<_> = items.iter().map(|&(s, r)| (s, r, 7000)).collect();
+    assembly_copy_body(form, &[], &items)
+}
+
+/// How a synthetic copy makes one part: an external reference object (§9.16).
+pub(crate) struct ExternalSpec {
+    pub(crate) id: u32,
+    pub(crate) flags: u32,
+    /// The placement of the seed: the row-major rotation, and metres.
+    pub(crate) rotation: [f64; 9],
+    pub(crate) translation: [f64; 3],
+    /// A point on the part plane, in metres, and its normal.
+    pub(crate) point: [f64; 3],
+    pub(crate) normal: [f64; 3],
+}
+
+impl ExternalSpec {
+    /// The body without its 8-byte frame. Offsets of §9.16 count the frame.
+    fn body(&self) -> Vec<u8> {
+        let mut body = vec![0_u8; 56 - 8];
+        body.extend(words_bytes(&[self.flags, 0, 0]));
+        let floats = |body: &mut Vec<u8>, values: &[f64]| {
+            for value in values {
+                body.extend_from_slice(&value.to_le_bytes());
+            }
+        };
+        floats(&mut body, &self.rotation);
+        floats(&mut body, &self.translation);
+        floats(&mut body, &[1.0]);
+        body.extend([0; 3 + 4]);
+        floats(&mut body, &self.point);
+        floats(&mut body, &self.normal);
+        floats(&mut body, &[0.0; 3]);
+        body
+    }
+}
+
+/// The body of an assembly copy definition of `form` with the seeds
+/// `excluded` and the items `(seed, result, external)` (§9.16).
+pub(crate) fn assembly_copy_body(
+    form: u32,
+    excluded: &[u32],
+    items: &[(u32, u32, u32)],
+) -> Vec<u8> {
     let reference = if form == 2 { COPY_REFERENCE } else { 0 };
     let mut body = vec![0_u8; 4];
     body.extend(words_bytes(&[4]));
     body.extend("Copy".encode_utf16().flat_map(u16::to_le_bytes));
-    body.extend(words_bytes(&[form, reference, COPY_PLANE, 0, 0, 0, 0, 0]));
-    body.extend(words_bytes(&[u32::try_from(items.len()).unwrap()]));
-    for &(seed, result) in items {
+    body.extend(words_bytes(&[form, reference, COPY_PLANE, 0, 0, 0, 0]));
+    body.extend(words_bytes(&[u32::try_from(excluded.len()).unwrap()]));
+    for &seed in excluded {
         body.extend(copy_reference_value(seed));
-        body.extend(words_bytes(&[result, 7000]));
+    }
+    body.extend(words_bytes(&[u32::try_from(items.len()).unwrap()]));
+    for &(seed, result, external) in items {
+        body.extend(copy_reference_value(seed));
+        body.extend(words_bytes(&[result, external]));
         body.extend(copy_reference_value(result));
     }
     for value in IDENTITY.into_iter().chain([0.0, 0.0, 0.0, 1.0]) {
@@ -1299,13 +1348,14 @@ pub(crate) fn assembly_copy_items_body(form: u32, items: &[(u32, u32)]) -> Vec<u
     body
 }
 
-/// An assembly document with the copy definition `copy` and the mirror plane
-/// `plane`.
+/// An assembly document with the copy definition `copy`, the mirror plane
+/// `plane` and the external reference objects `externals`.
 pub(crate) fn assembly_document_with_copy(
     occurrences: &[OccurrenceSpec],
     sites: &[SiteSpec<'_>],
     copy: Vec<u8>,
     plane: Vec<u8>,
+    externals: &[ExternalSpec],
 ) -> Vec<u8> {
     let first = u16::try_from(ASSEMBLY_CLASSES.len()).unwrap();
     let mut classes = ASSEMBLY_CLASSES.to_vec();
@@ -1313,6 +1363,7 @@ pub(crate) fn assembly_document_with_copy(
         "CLSID_JAssemblyCopyFeature",
         "CLSID_JAssemblyCopyReference",
         "JAsmRefPlane",
+        "CLSID_JExtRefObject",
     ]);
     let object = |id, form, body| Object {
         id,
@@ -1321,16 +1372,22 @@ pub(crate) fn assembly_document_with_copy(
         body,
     };
     let ids: Vec<u32> = occurrences.iter().map(|spec| spec.id).collect();
+    let mut objects = vec![
+        object(COPY_OBJECT, first, copy),
+        object(COPY_REFERENCE, first + 1, vec![0; 16]),
+        object(COPY_PLANE, first + 2, plane),
+    ];
+    objects.extend(
+        externals
+            .iter()
+            .map(|spec| object(spec.id, first + 3, spec.body())),
+    );
     document_of(&assembly_streams_with_classes(
         &ids,
         occurrences,
         sites,
         None,
-        vec![
-            object(COPY_OBJECT, first, copy),
-            object(COPY_REFERENCE, first + 1, vec![0; 16]),
-            object(COPY_PLANE, first + 2, plane),
-        ],
+        objects,
         None,
         &classes,
     ))
