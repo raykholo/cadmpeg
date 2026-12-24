@@ -234,6 +234,61 @@ fn a_cached_procedural_curve_states_its_cache_and_names_its_construction() {
 }
 
 #[test]
+fn a_stated_torus_sheet_is_reported_only_where_no_boundary_selects_it() {
+    use cadmpeg_ir::geometry::analytic::TorusSurface;
+    use cadmpeg_ir::geometry::procedural_surfaces::ProceduralSurfaceDefinition;
+    use cadmpeg_ir::geometry::ProceduralSurface;
+    use cadmpeg_ir::ids::ProceduralSurfaceId;
+    use cadmpeg_ir::topology::FaceLoops;
+
+    for bounded in [true, false] {
+        let mut ir = cube();
+        let surface = ir.geometry.faces[0].surface.clone();
+        let torus = SolvedSurfaceGeometry::Torus(
+            TorusSurface::try_new(
+                Point3::new(0.0, 0.0, 0.0),
+                Vector3::new(0.0, 0.0, 1.0),
+                Vector3::new(1.0, 0.0, 0.0),
+                1.0,
+                3.0,
+            )
+            .expect("a self-crossing torus"),
+        );
+        ir.geometry
+            .surfaces
+            .iter_mut()
+            .find(|row| row.id == surface)
+            .expect("the surface of the face")
+            .geometry = SurfaceGeometry::Solved(torus);
+        ir.geometry
+            .add_procedural_surfaces(vec![(
+                surface.clone(),
+                ProceduralSurface::new(
+                    ProceduralSurfaceId::mint("test:model:sheet#0").expect("identity grammar"),
+                    ProceduralSurfaceDefinition::DegenerateTorus {
+                        select_outer: false,
+                    },
+                    None,
+                ),
+            )])
+            .expect("a surface of the model")
+            .expect("a torus takes its sheet");
+        if !bounded {
+            ir.geometry.faces[0].loops = FaceLoops::Unspecified { loops: Vec::new() };
+        }
+        let writable = writable_model(&ir).expect("the model is writable");
+        assert_eq!(writable.reduced.is_empty(), bounded);
+        assert!(writable.ir.geometry.surfaces.iter().any(|row| {
+            row.id == surface
+                && matches!(
+                    row.geometry,
+                    SurfaceGeometry::Solved(SolvedSurfaceGeometry::Torus(_))
+                )
+        }));
+    }
+}
+
+#[test]
 fn a_procedural_surface_without_a_cache_stays_procedural() {
     use cadmpeg_ir::ids::ProceduralSurfaceId;
 

@@ -59,6 +59,7 @@ use cadmpeg_ir::eval::finite_or_refusal;
 use cadmpeg_ir::geometry::pcurve::Pcurve;
 use cadmpeg_ir::geometry::pcurve::PcurveGeometry;
 use cadmpeg_ir::geometry::placement;
+use cadmpeg_ir::geometry::torus_sheet::Sheet;
 use cadmpeg_ir::geometry::{
     blends::BlendRadiusLaw, procedural_curves::ProceduralCurveDefinition,
     procedural_surfaces::ProceduralSurfaceDefinition, CurveGeometry, SolvedCurveGeometry,
@@ -488,6 +489,39 @@ fn indexed_polylines(ir: &CadIr) -> Vec<String> {
         .collect()
 }
 
+/// The tori that state one sheet and whose every face has a boundary. The
+/// boundary selects the sheet, so the TORUS record states the same surface.
+fn bounded_torus_sheets(ir: &CadIr) -> BTreeSet<&SurfaceId> {
+    let stated: BTreeSet<&ProceduralSurfaceId> = ir
+        .geometry
+        .procedural_surfaces
+        .iter()
+        .filter(|procedural| Sheet::stated(procedural.definition()).is_some())
+        .map(|procedural| &procedural.id)
+        .collect();
+    if stated.is_empty() {
+        return BTreeSet::new();
+    }
+    let unbounded: BTreeSet<&SurfaceId> = ir
+        .geometry
+        .faces
+        .iter()
+        .filter(|face| face.loops.stated().next().is_none())
+        .map(|face| &face.surface)
+        .collect();
+    let used: BTreeSet<&SurfaceId> = ir.geometry.faces.iter().map(|face| &face.surface).collect();
+    ir.geometry
+        .surfaces
+        .iter()
+        .filter(|surface| match &surface.geometry {
+            SurfaceGeometry::Procedural { construction, .. } => stated.contains(construction),
+            SurfaceGeometry::Solved(_) => false,
+        })
+        .map(|surface| &surface.id)
+        .filter(|id| used.contains(id) && !unbounded.contains(id))
+        .collect()
+}
+
 /// The linear sweep constructions of written surfaces whose sweep vector is
 /// not a unit vector.
 fn restated_sweep_vectors(ir: &CadIr) -> Vec<String> {
@@ -815,6 +849,7 @@ type ReducedCurve = (usize, SolvedCurveGeometry, Option<String>, Vec<String>);
 /// Returns [`ResourceLimit`] when an edge-interval evaluation refuses to
 /// continue.
 fn reduced_model(ir: &CadIr) -> Result<Reduction<'_>, ResourceLimit> {
+    let bounded_sheets = bounded_torus_sheets(ir);
     let surfaces: Vec<(usize, SolvedSurfaceGeometry, Option<String>)> = ir
         .geometry
         .surfaces
@@ -831,7 +866,8 @@ fn reduced_model(ir: &CadIr) -> Result<Reduction<'_>, ResourceLimit> {
             } => Some((
                 index,
                 placed_surface_chain(cache).unwrap_or_else(|| cache.clone()),
-                Some(describe::procedural_surface_kind(ir, construction)),
+                (!bounded_sheets.contains(&surface.id))
+                    .then(|| describe::procedural_surface_kind(ir, construction)),
             )),
             SurfaceGeometry::Procedural { cache: None, .. } => None,
         })
