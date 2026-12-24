@@ -75,13 +75,13 @@ fn a_literal_is_the_shortest_decimal_of_the_display_unit() {
         (ParameterKind::Length, 0.0, number(0.0, inch)),
         (
             ParameterKind::Angle,
-            1.570_796_326_794_9,
-            number(90.0, degree),
+            2.094_395_102_393_2,
+            number(120.0, degree),
         ),
         (
             ParameterKind::Angle,
-            6.283_185_307_179_59,
-            number(360.0, degree),
+            4.712_388_980_384_69,
+            number(270.0, degree),
         ),
         (ParameterKind::Real, 0.33, number(0.33, None)),
         (ParameterKind::Integer(1), 1.0, number(1.0, None)),

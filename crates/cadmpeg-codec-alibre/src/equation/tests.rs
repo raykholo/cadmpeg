@@ -295,7 +295,7 @@ fn nesting_is_bounded_and_a_long_chain_is_not() {
     ));
     assert!(reason(&nested(MAX_EXPRESSION_DEPTH), 6.0).contains("nests deeper than the 64 levels"));
     assert!(reason(&"-".repeat(30_000), 6.0).contains("nests deeper"));
-    let chain = ["A"; 5_000].join("+");
+    let chain = format!("A{}", "+A".repeat(4_999));
     assert!(matches!(
         beside(&chain, 30_000.0),
         Equation::Translated { .. }
