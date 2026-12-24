@@ -2,9 +2,12 @@
 //! Blend picks whose entering state a later item's evaluation stores, or that
 //! the document does not store.
 
-use cadmpeg_ir::design::selection::Members;
+use cadmpeg_ir::design::selection::{Members, Witness};
+use cadmpeg_ir::math::Point3;
+use cadmpeg_ir::units::FinitePoint3;
 
 use super::*;
+use crate::design_v11::body::tests::{edge_at, state};
 
 /// The rules of the errors that the validator finds in the picks of `ir`.
 pub(super) fn pick_errors(ir: &CadIr) -> Vec<String> {
@@ -125,9 +128,10 @@ fn of_evaluation(after: &str) -> StateBase {
 
 fn records() -> Records {
     let mut records = Records::default();
-    records
-        .design_parameter_scopes
-        .push(scope_at(DesignFeatureKind::Fillet, SCOPE));
+    let mut blend = scope_at(DesignFeatureKind::Fillet, SCOPE);
+    let at = |x: f64| FinitePoint3::new(Point3::new(x, 0.0, 0.0)).unwrap();
+    blend.input_states = vec![state(1, vec![edge_at(20, at(0.0)), edge_at(21, at(1.0))])];
+    records.design_parameter_scopes.push(blend);
     records
         .design_face_operands
         .push(face_operand(201, 0, vec![10]));
@@ -145,10 +149,19 @@ fn records() -> Records {
 }
 
 fn run(ir: &mut CadIr, scope: &ProductDefinitionId, marks: &mut Vec<Mark>) -> Vec<String> {
+    run_on(&records(), ir, scope, marks)
+}
+
+fn run_on(
+    records: &Records,
+    ir: &mut CadIr,
+    scope: &ProductDefinitionId,
+    marks: &mut Vec<Mark>,
+) -> Vec<String> {
     let mut losses = Vec::new();
     resolve(
         ir,
-        &records(),
+        records,
         scope,
         &Inputs {
             scope_histories: &HashMap::new(),
@@ -280,4 +293,127 @@ fn a_blend_whose_entering_state_is_not_stored_states_no_resolved_edges() {
     assert!(losses[0].contains("2 picks"), "{losses:?}");
     assert!(marks.is_empty(), "{marks:?}");
     assert!(pick_errors(&ir).is_empty(), "{:?}", pick_errors(&ir));
+}
+
+/// The names that the picks at `picks` resolve to, in the order of their
+/// geometry, where the group selects the edges `slots`, each at its x. Without
+/// `slots` it selects the edges 20 and 21, whose geometry no state gives.
+fn names_of_joint_picks(
+    slots: &[(i64, f64)],
+    picks: &[Option<f64>],
+) -> Vec<Option<Vec<EntityRef>>> {
+    let at = |x: f64| FinitePoint3::new(Point3::new(x, 0.0, 0.0)).unwrap();
+    let mut records = records();
+    records.design_parameter_scopes[0].input_states = vec![state(
+        1,
+        slots
+            .iter()
+            .map(|(slot, x)| edge_at(*slot, at(*x)))
+            .collect(),
+    )];
+    records.design_construction_operand_groups[0]
+        .selected
+        .as_mut()
+        .unwrap()
+        .slots = if slots.is_empty() {
+        vec![20, 21]
+    } else {
+        slots.iter().map(|(slot, _)| *slot).collect()
+    };
+
+    let mut blend = fillet(&scope_at(DesignFeatureKind::Fillet, SCOPE).id, None);
+    let FeatureOperation::Fillet(operation) = &mut blend.definition.operation else {
+        panic!("expected fillet");
+    };
+    let FilletSet::Edges { edges, .. } = &mut operation.sets[0] else {
+        panic!("expected edge fillet");
+    };
+    let Picks::Rule { resolved, .. } = &mut edges.picks else {
+        panic!("expected rule picks");
+    };
+    let template = resolved.as_ref().unwrap().as_slice()[0].clone();
+    let stated = picks
+        .iter()
+        .map(|x| {
+            let mut pick = template.clone();
+            pick.witness = x.map(|x| Witness {
+                point: Some(at(x)),
+                ..Witness::default()
+            });
+            pick
+        })
+        .collect();
+    *resolved = Some(Members::new(stated).unwrap());
+
+    let (mut ir, scope) = base_ir(vec![extrude("extrude-1"), blend], None);
+    let mut input = input_records();
+    input.edges.push(bare_edge("f3d:brep:entity#22"));
+    ir.design.evaluations = vec![evaluation(&scope, "extrude-1", StateBase::Empty, input)];
+    run_on(&records, &mut ir, &scope, &mut Vec::new());
+    resolved_edges(&ir)
+}
+
+fn named_edges(slots: &[Option<i64>]) -> Vec<Option<Vec<EntityRef>>> {
+    slots
+        .iter()
+        .map(|slot| slot.map(|slot| edge(&format!("f3d:brep:entity#{slot}"))))
+        .collect()
+}
+
+#[test]
+fn two_edges_selected_together_keep_their_names_where_their_geometry_sorts_the_other_way() {
+    assert_eq!(
+        names_of_joint_picks(&[(20, 1.0), (21, 0.0)], &[Some(0.0), Some(1.0)]),
+        named_edges(&[Some(21), Some(20)])
+    );
+}
+
+#[test]
+fn three_edges_selected_together_keep_their_names() {
+    assert_eq!(
+        names_of_joint_picks(
+            &[(20, 2.0), (21, 0.0), (22, 1.0)],
+            &[Some(0.0), Some(1.0), Some(2.0)]
+        ),
+        named_edges(&[Some(21), Some(22), Some(20)])
+    );
+}
+
+#[test]
+fn a_pick_whose_geometry_no_selected_edge_has_takes_no_name() {
+    assert_eq!(
+        names_of_joint_picks(
+            &[(20, 2.0), (21, 0.0), (22, 1.0)],
+            &[Some(0.0), Some(1.0), Some(5.0)]
+        ),
+        named_edges(&[Some(21), Some(22), None])
+    );
+}
+
+#[test]
+fn a_pick_whose_geometry_two_selected_edges_have_takes_no_name() {
+    assert_eq!(
+        names_of_joint_picks(
+            &[(20, 1.0), (21, 1.0), (22, 0.0)],
+            &[Some(0.0), Some(1.0), Some(2.0)]
+        ),
+        named_edges(&[Some(22), None, None])
+    );
+}
+
+#[test]
+fn a_pick_with_a_geometry_takes_no_name_where_no_selected_edge_has_one() {
+    assert_eq!(
+        names_of_joint_picks(&[], &[Some(0.0), Some(1.0)]),
+        named_edges(&[None, None])
+    );
+}
+
+/// The pick without a geometry sorts first, at the place of edge 20.
+#[test]
+fn a_pick_without_a_geometry_takes_no_name_beside_edges_that_have_one() {
+    assert_eq!(
+        names_of_joint_picks(&[(20, 1.0), (21, 0.0)], &[None, Some(0.0)]),
+        named_edges(&[None, Some(21)])
+    );
 }
