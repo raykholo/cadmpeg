@@ -1196,7 +1196,7 @@ pub(crate) fn project_assembly_joints_with_paths(
         )));
     }
     if assumed_additional_owner_motion != 0 {
-        losses.push(F3dLossCode::AssemblyAdditionalOwnerMotionAssumed.note(format!(
+        design_stated.push(F3dLossCode::AssemblyAdditionalOwnerMotionAssumed.note(format!(
             "{assumed_additional_owner_motion} Design assembly relation(s) assume no extra neutral motion constraints from their counted owner runs; the decoded joint motion supplies the relation with a fixed fallback. Additional owner roles and values remain native, and source parameter expressions remain feature source properties."
         )));
     }

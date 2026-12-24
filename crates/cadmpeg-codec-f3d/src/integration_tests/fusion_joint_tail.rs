@@ -84,7 +84,7 @@ fn an_assemble_scope_with_associated_tail_references_projects_its_joint() {
         panic!("rotation limits: {limits:?}")
     };
     let (minimum, maximum) =
-        super::fusion_joint_record_lanes::literal_bounds(bounds, cadmpeg_ir::scalar::Angle::get);
+        super::fusion_joint_record_lanes::bound_numbers(result.ir(), bounds);
     assert!((minimum + 30f64.to_radians()).abs() < 1e-12, "{limits:?}");
     assert!((maximum - 60f64.to_radians()).abs() < 1e-12, "{limits:?}");
 }

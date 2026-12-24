@@ -25,14 +25,18 @@ pub(super) fn joint_motions(
         .collect()
 }
 
-/// The literal minimum and maximum of a bounds entry.
-pub(super) fn literal_bounds<Q: Copy + std::fmt::Debug>(
+/// The numbers of the parameters that the minimum and the maximum of a bounds
+/// entry bind.
+pub(super) fn bound_numbers<Q: Copy + std::fmt::Debug>(
+    ir: &cadmpeg_ir::document::CadIr,
     bounds: &Bounds<Q>,
-    get: impl Fn(Q) -> f64,
 ) -> (f64, f64) {
+    let numbers = ir.active_numbers();
     let value = |dimension: &Option<Dimension<Q>>| match dimension {
-        Some(Dimension::Literal(value)) => get(*value),
-        other => panic!("a literal bound: {other:?}"),
+        Some(bound @ Dimension::Parameter(_)) => numbers
+            .of(bound, |_| unreachable!("a parameter"))
+            .expect("a parameter with a number"),
+        other => panic!("a bound parameter: {other:?}"),
     };
     (value(&bounds.min), value(&bounds.max))
 }
@@ -68,6 +72,22 @@ fn joint_record_lanes_select_the_joint_kind_and_limits() {
         ],
     );
     assert!(joints[1].1.is_empty(), "{:?}", joints[1].1);
+    for feature in &result.ir().design.features {
+        let FeatureOperation::Joint(joint) = &feature.definition.operation else {
+            continue;
+        };
+        let JointKind::Motion { offset, .. } = &joint.kind else {
+            panic!("a motion joint: {:?}", joint.kind)
+        };
+        assert!(
+            [&offset.x, &offset.y, &offset.z]
+                .into_iter()
+                .all(|length| matches!(length, Some(Dimension::Parameter(_))))
+                && matches!(offset.angle, Some(Dimension::Parameter(_))),
+            "{}: {offset:?}",
+            feature.id
+        );
+    }
     let [AxisLimits::Rotation {
         axis: FrameAxis::Z,
         limits: Some(angular),
@@ -76,7 +96,7 @@ fn joint_record_lanes_select_the_joint_kind_and_limits() {
     else {
         panic!("rotation limits: {:?}", joints[7].1)
     };
-    let (minimum, maximum) = literal_bounds(angular, cadmpeg_ir::scalar::Angle::get);
+    let (minimum, maximum) = bound_numbers(result.ir(), angular);
     assert!((minimum + 30f64.to_radians()).abs() < 1e-12);
     assert!((maximum - 60f64.to_radians()).abs() < 1e-12);
     let [AxisLimits::Translation {
@@ -87,7 +107,7 @@ fn joint_record_lanes_select_the_joint_kind_and_limits() {
     else {
         panic!("translation limits: {:?}", joints[8].1)
     };
-    let (minimum, maximum) = literal_bounds(linear, cadmpeg_ir::scalar::Length::get);
+    let (minimum, maximum) = bound_numbers(result.ir(), linear);
     assert!((minimum + 5.0).abs() < 1e-12);
     assert!((maximum - 20.0).abs() < 1e-12);
 }

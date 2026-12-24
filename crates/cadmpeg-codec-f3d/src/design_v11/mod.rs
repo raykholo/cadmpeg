@@ -569,10 +569,21 @@ pub(crate) fn project_with_states(
             .chain(scoped_configurations.active.keys())
             .chain(ir.process.setups.iter().map(|setup| &setup.scope))
             .collect::<BTreeSet<_>>();
-        for (prefix, (definition, projected)) in scopes {
+        for (prefix, (definition, mut projected)) in scopes {
             if projected.features.is_empty() && !named.contains(&definition) {
                 continue;
             }
+            let in_scope = scoped_parameters
+                .iter()
+                .filter(|parameter| parameter.scope == definition)
+                .collect::<Vec<_>>();
+            joint::bind_parameters(
+                &mut projected.features,
+                &in_scope,
+                scope_records,
+                &places,
+                losses,
+            );
             ctx.charge_entities(1, "project F3D v11 design scope")?;
             ir.design.scopes.push(DesignScope {
                 active_configuration: scoped_configurations.active.get(&definition).cloned(),
@@ -742,6 +753,13 @@ pub(crate) fn project_with_states(
             .iter()
             .filter(|parameter| parameter.scope == definition)
             .collect::<Vec<_>>();
+        joint::bind_parameters(
+            &mut projected.features,
+            &in_scope,
+            scope_records,
+            &places,
+            losses,
+        );
         let mut scope_sketches = sketch::Sketches::default();
         sketch::project(
             &sketch::Scope {

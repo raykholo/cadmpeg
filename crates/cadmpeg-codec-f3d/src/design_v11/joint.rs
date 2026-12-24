@@ -5,7 +5,8 @@
 //!
 //! A joint's kind is its motion record's freedom code (§6.7, the Fusion
 //! row), its connectors are the joint's solved frames, and the limits and
-//! rest are the motion record's lanes. The scope joint of a revolute
+//! rest are the motion record's lanes, bound to the parameters that hold
+//! their values. The scope joint of a revolute
 //! about the joint's y axis, or of a slider along its x axis, turns its
 //! frames so that that axis becomes z; the design joint states the frames as
 //! stored and names the axis.
@@ -53,8 +54,10 @@ use crate::records::feature::scope_joint::{
 };
 
 mod geometric_relationship;
+mod parameters;
 
 pub(in crate::design_v11) use geometric_relationship::GeometricInputs;
+pub(in crate::design_v11) use parameters::bind as bind_parameters;
 
 /// Millimetres per stored centimetre of a translation lane.
 const MM_PER_CM: f64 = 10.0;

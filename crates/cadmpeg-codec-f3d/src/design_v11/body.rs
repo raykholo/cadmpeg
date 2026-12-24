@@ -455,10 +455,19 @@ impl<'a> Source<'a> {
         let parameter = self.parameter(&ValueKind::Quantity(quantity), |parameter| {
             self.is_listed_by(parameter, list, record)
         });
-        match matched(parameter, (), value) {
-            Dimension::Parameter(id) => Dimension::Parameter(id),
-            _ => Dimension::Literal(literal),
-        }
+        same_sign(parameter, literal, value)
+    }
+}
+
+/// `parameter` where its value is `value`, else the literal.
+pub(super) fn same_sign<T>(
+    parameter: Option<&DesignParameter>,
+    literal: T,
+    value: f64,
+) -> Dimension<T> {
+    match matched(parameter, (), value) {
+        Dimension::Parameter(id) => Dimension::Parameter(id),
+        _ => Dimension::Literal(literal),
     }
 }
 

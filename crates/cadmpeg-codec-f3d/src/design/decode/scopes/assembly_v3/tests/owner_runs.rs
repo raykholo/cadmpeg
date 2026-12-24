@@ -224,9 +224,20 @@ fn counted_owner_runs_shift_qualified_locators_and_project_with_a_named_motion_a
             ),
             qualified
         );
-        let projected = project_alignment(scope, decoded);
-        assert_eq!(projected.joints.len(), 1);
-        assert!(projected.losses.iter().any(|loss| loss.code
-            == crate::loss::F3dLossCode::AssemblyAdditionalOwnerMotionAssumed.kind()));
+        let code = crate::loss::F3dLossCode::AssemblyAdditionalOwnerMotionAssumed.kind();
+        for (depth, charged) in [
+            (cadmpeg_core::decode::DecodeDepth::Geometry, true),
+            (cadmpeg_core::decode::DecodeDepth::Design, false),
+        ] {
+            let mut projected = project_alignment(scope.clone(), decoded.clone());
+            assert_eq!(projected.joints.len(), 1);
+            assert_eq!(
+                projected
+                    .take_losses(depth)
+                    .iter()
+                    .any(|loss| loss.code == code),
+                charged
+            );
+        }
     }
 }
