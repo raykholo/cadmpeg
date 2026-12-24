@@ -2844,6 +2844,8 @@ pub(in crate::design) fn resolve_historical_faces_to_sketch(
         }
     }
 
+    let states = extrude_states(histories, state_id, previous_state_id)?;
+    let state_rows = extrude_state_rows(&states);
     let mut best_match: Option<BestSketchMatch<'_>> = None;
     let mut best_match_inferred_delta = (0, 0);
     for candidate_sketch in sketches.iter().rev() {
@@ -2878,12 +2880,10 @@ pub(in crate::design) fn resolve_historical_faces_to_sketch(
             .or_else(|| circle_axes.first().map(|(c, _)| c))
             .or_else(|| face_plane.as_ref().map(|fp| &fp.origin))
             .map(|pt| pt.vector_from(*sk_origin).dot(*sk_normal.as_raw()));
-        let Some(dist) = historical_extrude_to_distance(
+        let Some(dist) = extrude_distance(
             candidate_sketch,
             signed_plane_offset.unwrap_or(0.0),
-            histories,
-            state_id,
-            previous_state_id,
+            &state_rows,
         ) else {
             continue;
         };
@@ -2967,12 +2967,16 @@ pub(in crate::design) fn resolve_historical_faces_to_sketch(
                 matched_loops.clear();
             }
         }
-        if matched_loops.is_empty() {
+        if matched_loops.is_empty() && !adjacent_faces.is_empty() {
+            let members = resolution
+                .profile_work
+                .sketch_members(candidate_sketch, resolution.entities);
+            let circles = single_circle_profiles(candidate_sketch, &members, |_| true);
             for &adj_face in &adjacent_faces {
                 let cyl = inserted_cylindrical_profile_selection(
                     candidate_sketch,
-                    resolution.entities,
-                    &prev_topology,
+                    &circles,
+                    &prev_face_points,
                     adj_face,
                     resolution.linear_tolerance,
                     resolution.angular_tolerance,
@@ -3062,18 +3066,29 @@ impl<'a, T: crate::history_records::AsmHistoricalRow> FirstKeyedRows<'a, T> {
         Self { rows, order }
     }
 
-    fn get(&self, key: i64) -> Option<&'a T> {
-        let row = match &self.order {
-            Some(order) => {
-                let pos = order.partition_point(|&idx| self.rows[idx].key() < key);
-                &self.rows[*order.get(pos)?]
-            }
-            None => {
-                let pos = self.rows.partition_point(|row| row.key() < key);
-                self.rows.get(pos)?
-            }
+    /// The rows with `key`, in slice order.
+    fn rows_at(&self, key: i64) -> impl Iterator<Item = &'a T> + '_ {
+        let rows = self.rows;
+        let order = self.order.as_deref();
+        let start = match order {
+            Some(order) => order.partition_point(|&idx| rows[idx].key() < key),
+            None => rows.partition_point(|row| row.key() < key),
         };
-        (row.key() == key).then_some(row)
+        (start..rows.len())
+            .map(move |pos| &rows[order.map_or(pos, |order| order[pos])])
+            .take_while(move |row| row.key() == key)
+    }
+
+    /// The first row with `key`, in slice order.
+    fn get(&self, key: i64) -> Option<&'a T> {
+        self.rows_at(key).next()
+    }
+
+    /// The row with `key`, where exactly one row has it.
+    fn sole(&self, key: i64) -> Option<&'a T> {
+        let mut rows = self.rows_at(key);
+        let row = rows.next()?;
+        rows.next().is_none().then_some(row)
     }
 }
 
@@ -3091,6 +3106,41 @@ struct DistanceStepIndexes<'a> {
     point_positions: FirstKeyedRows<'a, crate::history_records::AsmHistoricalPoint>,
     curve_axes: FirstKeyedRows<'a, crate::history_records::AsmHistoricalCurveAxis>,
     surface_planes: FirstKeyedRows<'a, crate::history_records::AsmHistoricalPlane>,
+    max_cylinder_radius: std::cell::OnceCell<f64>,
+}
+
+impl DistanceStepIndexes<'_> {
+    /// The largest radius of the cylinders that the step inserts, or zero.
+    fn max_cylinder_radius(&self) -> f64 {
+        *self.max_cylinder_radius.get_or_init(|| {
+            let surface_cylinders = FirstKeyedRows::new(&self.topology.surface_cylinders);
+            self.transition
+                .topology
+                .surfaces
+                .inserted
+                .iter()
+                .filter_map(|&sid| surface_cylinders.get(sid).map(|c| c.radius))
+                .fold(0.0_f64, f64::max)
+        })
+    }
+}
+
+/// The states that the distance of an Extrude is measured over: the end state
+/// and the states between it and the state before the Extrude, newest first.
+struct ExtrudeStates<'h> {
+    end_topology: std::sync::Arc<crate::history_records::AsmHistoricalTopology>,
+    chain: Vec<&'h crate::history_records::AsmDeltaState>,
+    history: &'h crate::history_records::AsmHistory,
+    held: crate::history_records::HeldTopologies<'h>,
+}
+
+/// The rows of [`ExtrudeStates`] that a distance reads, indexed once for the
+/// sketches measured against them.
+struct ExtrudeStateRows<'a> {
+    end_points: crate::history_records::FamilySlots<'a>,
+    end_curves: crate::history_records::FamilySlots<'a>,
+    end_surfaces: crate::history_records::FamilySlots<'a>,
+    steps: Vec<DistanceStepIndexes<'a>>,
 }
 
 pub(crate) fn historical_extrude_to_distance(
@@ -3100,11 +3150,17 @@ pub(crate) fn historical_extrude_to_distance(
     state_id: i64,
     previous_state_id: i64,
 ) -> Option<f64> {
-    let crate::design::sketches::SketchFrame {
-        origin: sketch_origin,
-        normal: sketch_normal,
-        ..
-    } = sketch.frame;
+    let states = extrude_states(histories, state_id, previous_state_id)?;
+    extrude_distance(sketch, start_offset, &extrude_state_rows(&states))
+}
+
+/// The states of an Extrude from `previous_state_id` to `state_id`, where one
+/// history stores the end state once and at most eight states lie between.
+fn extrude_states(
+    histories: &[crate::history_records::AsmHistory],
+    state_id: i64,
+    previous_state_id: i64,
+) -> Option<ExtrudeStates<'_>> {
     let mut states = histories
         .iter()
         .flat_map(|history| history.states().iter().map(move |state| (history, state)))
@@ -3114,9 +3170,6 @@ pub(crate) fn historical_extrude_to_distance(
         return None;
     }
     let end_topology = history.topology(end_state)?;
-    let end_points = crate::history_records::FamilySlots::new(&end_topology.points);
-    let end_curves = crate::history_records::FamilySlots::new(&end_topology.curves);
-    let end_surfaces = crate::history_records::FamilySlots::new(&end_topology.surfaces);
     let mut chain = Vec::new();
     let mut cur = end_state;
     while cur.state_id != previous_state_id && chain.len() < 8 {
@@ -3127,6 +3180,59 @@ pub(crate) fn historical_extrude_to_distance(
         }
         cur = history.states().iter().find(|s| s.state_id == prev_id)?;
     }
+    Some(ExtrudeStates {
+        end_topology,
+        chain,
+        history,
+        held: crate::history_records::HeldTopologies::new(std::slice::from_ref(history)),
+    })
+}
+
+fn extrude_state_rows<'a>(states: &'a ExtrudeStates<'_>) -> ExtrudeStateRows<'a> {
+    let end = &states.end_topology;
+    let steps = states
+        .chain
+        .iter()
+        .filter_map(|&step_state| {
+            let transition = step_state.transition.as_ref()?;
+            let topology = states.held.topology(states.history, step_state)?;
+            Some(DistanceStepIndexes {
+                transition,
+                topology,
+                point_positions: FirstKeyedRows::new(&topology.point_positions),
+                curve_axes: FirstKeyedRows::new(&topology.curve_axes),
+                surface_planes: FirstKeyedRows::new(&topology.surface_planes),
+                max_cylinder_radius: std::cell::OnceCell::new(),
+            })
+        })
+        .collect();
+    ExtrudeStateRows {
+        end_points: crate::history_records::FamilySlots::new(&end.points),
+        end_curves: crate::history_records::FamilySlots::new(&end.curves),
+        end_surfaces: crate::history_records::FamilySlots::new(&end.surfaces),
+        steps,
+    }
+}
+
+/// The signed distance along the normal of `sketch` from the start of an
+/// Extrude to the nearest carrier that it inserts and that its end state
+/// holds.
+fn extrude_distance(
+    sketch: &crate::design::sketches::Sketch,
+    start_offset: f64,
+    rows: &ExtrudeStateRows<'_>,
+) -> Option<f64> {
+    let crate::design::sketches::SketchFrame {
+        origin: sketch_origin,
+        normal: sketch_normal,
+        ..
+    } = sketch.frame;
+    let ExtrudeStateRows {
+        end_points,
+        end_curves,
+        end_surfaces,
+        steps,
+    } = rows;
     let signed_dist = |p: Point3| -> f64 {
         ((p.x - sketch_origin.x) * sketch_normal.x
             + (p.y - sketch_origin.y) * sketch_normal.y
@@ -3139,22 +3245,7 @@ pub(crate) fn historical_extrude_to_distance(
             *best = d;
         }
     };
-    let held = crate::history_records::HeldTopologies::new(std::slice::from_ref(history));
-    let step_indexes: Vec<DistanceStepIndexes<'_>> = chain
-        .iter()
-        .filter_map(|&step_state| {
-            let transition = step_state.transition.as_ref()?;
-            let topology = held.topology(history, step_state)?;
-            Some(DistanceStepIndexes {
-                transition,
-                topology,
-                point_positions: FirstKeyedRows::new(&topology.point_positions),
-                curve_axes: FirstKeyedRows::new(&topology.curve_axes),
-                surface_planes: FirstKeyedRows::new(&topology.surface_planes),
-            })
-        })
-        .collect();
-    for step in &step_indexes {
+    for step in steps {
         for &pt_id in &step.transition.topology.points.inserted {
             if !end_points.contains(pt_id) {
                 continue;
@@ -3191,16 +3282,8 @@ pub(crate) fn historical_extrude_to_distance(
         }
     }
     if best.abs() <= 1.0e-4 {
-        for step in &step_indexes {
-            let surface_cylinders = FirstKeyedRows::new(&step.topology.surface_cylinders);
-            let max_cyl_r = step
-                .transition
-                .topology
-                .surfaces
-                .inserted
-                .iter()
-                .filter_map(|&sid| surface_cylinders.get(sid).map(|c| c.radius))
-                .fold(0.0_f64, f64::max);
+        for step in steps {
+            let max_cyl_r = step.max_cylinder_radius();
             for &curve_id in &step.transition.topology.curves.inserted {
                 if !end_curves.contains(curve_id) {
                     continue;
@@ -3374,11 +3457,14 @@ fn transition_profile_selection_step(
     let tolerance = resolution.linear_tolerance;
     let mut cylindrical_selections = Vec::new();
     let mut cyl_counts: HashMap<u32, usize> = HashMap::new();
+    let face_points_index = FacePointsIndex::new(&topology);
+    let members = profile_work.sketch_members(sketch, entities);
+    let circles = single_circle_profiles(sketch, &members, |_| true);
     for face in inserted_faces {
         let selection = inserted_cylindrical_profile_selection(
             sketch,
-            entities,
-            &topology,
+            &circles,
+            &face_points_index,
             *face,
             tolerance,
             resolution.angular_tolerance,
@@ -3393,12 +3479,13 @@ fn transition_profile_selection_step(
     let mut prev_cyl_counts: HashMap<u32, usize> = HashMap::new();
     if cyl_counts.len() > 1 {
         if let Some(prev_topo) = &prev_topology_opt {
+            let prev_faces = FacePointsIndex::new(prev_topo);
             for fl in &prev_topo.face_loops {
                 if let Some(ResolvedProfileSelection::Loops(loops)) =
                     inserted_cylindrical_profile_selection(
                         sketch,
-                        entities,
-                        prev_topo,
+                        &circles,
+                        &prev_faces,
                         fl.owner_ref,
                         tolerance,
                         resolution.angular_tolerance,
@@ -3424,7 +3511,6 @@ fn transition_profile_selection_step(
             }
         }
     }
-    let face_points_index = FacePointsIndex::new(&topology);
     let crate::design::sketches::SketchFrame {
         origin: sk_origin,
         normal: sk_normal,
@@ -3452,10 +3538,12 @@ fn transition_profile_selection_step(
                         .is_none_or(|pts| pts.len() <= 2)
             });
     if only_circular_faces {
+        let drawn_circles =
+            single_circle_profiles(sketch, &members, |entity| !entity.construction);
         let rings = BodyCircleRings {
             sketch,
-            entities,
-            topology: &topology,
+            circles: &drawn_circles,
+            faces: &face_points_index,
             previous: prev_topology_opt.as_deref(),
             inserted_faces,
             cyl_loops: &cyl_loops,
@@ -3608,11 +3696,11 @@ fn transition_profile_selection_step(
     }
     let previous_topology = geometric!(previous_history.topology(previous));
     let deleted = &geometric!(state.transition.as_ref()).topology.faces.deleted;
+    let prev_points_index = FacePointsIndex::new(&previous_topology);
     let faces = geometric!(unique_multi_face_deleted_carrier_family(
         deleted,
-        &previous_topology
+        &prev_points_index
     ));
-    let prev_points_index = FacePointsIndex::new(&previous_topology);
     let mut selections = Vec::new();
     let mut combined_deleted_points = Vec::new();
     for face in faces {
@@ -3838,8 +3926,10 @@ pub(super) struct ConcentricCircle<'a> {
 #[derive(Clone, Copy)]
 struct BodyCircleRings<'a> {
     sketch: &'a crate::design::sketches::Sketch,
-    entities: &'a [crate::design::sketches::SketchEntity],
-    topology: &'a crate::history_records::AsmHistoricalTopology,
+    /// The profiles of `sketch` that are one full circle of no construction
+    /// curve.
+    circles: &'a [ConcentricCircle<'a>],
+    faces: &'a FacePointsIndex<'a>,
     previous: Option<&'a crate::history_records::AsmHistoricalTopology>,
     inserted_faces: &'a [i64],
     cyl_loops: &'a [u32],
@@ -3847,19 +3937,26 @@ struct BodyCircleRings<'a> {
     angular_tolerance: f64,
 }
 
-/// The sketch profiles that are one full circle.
-fn sketch_circle_profiles<'a>(
+/// The profiles of `sketch` that are one use of a full circle. A use names the
+/// first of the entities `members` of the sketch that has its id and that
+/// `admits`.
+fn single_circle_profiles<'a>(
     sketch: &'a crate::design::sketches::Sketch,
-    entities: &[crate::design::sketches::SketchEntity],
+    members: &[&crate::design::sketches::SketchEntity],
+    admits: impl Fn(&crate::design::sketches::SketchEntity) -> bool,
 ) -> Vec<ConcentricCircle<'a>> {
+    let mut by_id = HashMap::with_capacity(members.len());
+    for &entity in members {
+        if admits(entity) {
+            by_id.entry(entity.id().as_str()).or_insert(entity);
+        }
+    }
     let mut circles = Vec::new();
     for (index, profile) in sketch.profiles.iter().enumerate() {
         let [use_] = profile.as_slice() else {
             continue;
         };
-        let Some(entity) = entities.iter().find(|entity| {
-            entity.sketch == sketch.id && entity.id() == &use_.entity && !entity.construction
-        }) else {
+        let Some(entity) = by_id.get(use_.entity.as_str()) else {
             continue;
         };
         let SketchGeometry::Curve(PlanarCurve::Circle { center, radius }) = entity.geometry else {
@@ -3883,12 +3980,12 @@ fn sketch_circle_profiles<'a>(
 /// circle whose two radii `accepts`.
 fn agreed_face_radii(
     rings: BodyCircleRings<'_>,
-    circles: &[ConcentricCircle<'_>],
     accepts: impl Fn(&ConcentricCircle<'_>, f64, f64) -> bool,
 ) -> Option<(f64, f64, u32)> {
     let BodyCircleRings {
         sketch,
-        topology,
+        circles,
+        faces,
         inserted_faces,
         cyl_loops,
         tolerance,
@@ -3898,18 +3995,8 @@ fn agreed_face_radii(
     let normal = *sketch.frame.normal.as_raw();
     let mut agreed: Option<(f64, f64, u32)> = None;
     for face in inserted_faces {
-        let mut carriers = topology
-            .face_surfaces
-            .iter()
-            .filter(|binding| binding.entity == *face);
-        let carrier = carriers.next()?.carrier;
-        if carriers.next().is_some() {
-            return None;
-        }
-        let mut planes = topology
-            .surface_planes
-            .iter()
-            .filter(|plane| plane.surface == carrier);
+        let carrier = faces.face_surfaces.sole(*face)?.carrier;
+        let mut planes = faces.surface_planes.rows_at(carrier);
         let Some(plane) = planes.next() else {
             continue;
         };
@@ -3922,7 +4009,7 @@ fn agreed_face_radii(
             continue;
         }
         let mut projected = Vec::new();
-        for point in historical_face_all_points(*face, topology) {
+        for point in faces.all_points(*face) {
             projected.push(project_to_sketch(sketch, point));
         }
         if projected.is_empty() {
@@ -3983,7 +4070,7 @@ fn rings_from_body_to_sketch_circle(
 ) -> Option<Vec<crate::design::profiles::SketchProfileRegion>> {
     let BodyCircleRings {
         sketch,
-        entities,
+        circles,
         previous,
         tolerance,
         angular_tolerance,
@@ -3995,8 +4082,7 @@ fn rings_from_body_to_sketch_circle(
         ..
     } = sketch.frame;
     let normal = *sketch_normal.as_raw();
-    let circles = sketch_circle_profiles(sketch, entities);
-    let (inner, outer, outer_profile) = agreed_face_radii(rings, &circles, |circle, _, outer| {
+    let (inner, outer, outer_profile) = agreed_face_radii(rings, |circle, _, outer| {
         (outer - circle.radius).abs() <= tolerance
     })?;
     let outer_circle = circles
@@ -4023,7 +4109,7 @@ fn rings_from_body_to_sketch_circle(
     let innermost_hole = circles
         .iter()
         .find(|circle| same_center(circle) && (circle.radius - inner).abs() <= tolerance);
-    concentric_ring_regions(&circles, &indices, innermost_hole)
+    concentric_ring_regions(circles, &indices, innermost_hole)
 }
 
 /// Rings that fill a new cap from one new sketch circle out to an existing
@@ -4040,7 +4126,7 @@ fn rings_from_sketch_circle_in_to_body(
 ) -> Option<Vec<crate::design::profiles::SketchProfileRegion>> {
     let BodyCircleRings {
         sketch,
-        entities,
+        circles,
         previous,
         tolerance,
         angular_tolerance,
@@ -4052,9 +4138,8 @@ fn rings_from_sketch_circle_in_to_body(
         ..
     } = sketch.frame;
     let normal = *sketch_normal.as_raw();
-    let circles = sketch_circle_profiles(sketch, entities);
     let (inner, body, inner_profile) =
-        agreed_face_radii(rings, &circles, |circle, inner, outer| {
+        agreed_face_radii(rings, |circle, inner, outer| {
             (inner - circle.radius).abs() <= tolerance && outer > inner + tolerance
         })?;
     let inner_circle = circles
@@ -4096,7 +4181,7 @@ fn rings_from_sketch_circle_in_to_body(
         .map(|circle| (circle.index, circle.radius))
         .collect();
     let indices = circle_indices_inward_shoulder(&concentric, inner, body, wall, tolerance)?;
-    concentric_ring_regions(&circles, &indices, Some(inner_circle))
+    concentric_ring_regions(circles, &indices, Some(inner_circle))
 }
 
 /// Emit disjoint atomic ring regions for concentric sketch circles ordered by
@@ -4134,26 +4219,15 @@ pub(super) fn concentric_ring_regions(
 
 fn inserted_cylindrical_profile_selection(
     sketch: &crate::design::sketches::Sketch,
-    entities: &[crate::design::sketches::SketchEntity],
-    topology: &crate::history_records::AsmHistoricalTopology,
+    circles: &[ConcentricCircle<'_>],
+    faces: &FacePointsIndex<'_>,
     face: i64,
     linear_tolerance: f64,
     angular_tolerance: f64,
 ) -> Option<ResolvedProfileSelection> {
-    let mut carriers = topology
-        .face_surfaces
-        .iter()
-        .filter(|binding| binding.entity == face);
-    let carrier = carriers.next().map(|binding| binding.carrier)?;
-    if carriers.next().is_some() {
-        return None;
-    }
-    let mut cylinders = topology
-        .surface_cylinders
-        .iter()
-        .filter(|cylinder| cylinder.surface == carrier);
-    let cylinder = cylinders.next()?;
-    if cylinders.next().is_some() || !cylinder.radius.is_finite() || cylinder.radius <= 0.0 {
+    let carrier = faces.face_surfaces.sole(face)?.carrier;
+    let cylinder = faces.surface_cylinders.sole(carrier)?;
+    if !cylinder.radius.is_finite() || cylinder.radius <= 0.0 {
         return None;
     }
     let crate::design::sketches::SketchFrame {
@@ -4179,41 +4253,24 @@ fn inserted_cylindrical_profile_selection(
             cylinder.origin.z + parameter * cylinder.axis.z,
         ),
     );
-    let points = historical_face_points(face, topology)?;
+    let points = faces.points(face)?;
     let mut projected = Vec::new();
     for point in &points {
         let point = project_to_sketch(sketch, *point);
         projected.push(point);
     }
-    let mut matches = sketch
-        .profiles
+    let mut matches = circles
         .iter()
-        .enumerate()
-        .filter_map(|(index, profile)| {
-            let [use_] = profile.as_slice() else {
-                return None;
-            };
-            let entity = entities
-                .iter()
-                .find(|entity| entity.sketch == sketch.id && entity.id() == &use_.entity)?;
-            let SketchGeometry::Curve(PlanarCurve::Circle {
-                center: candidate_center,
-                radius: candidate_radius,
-            }) = entity.geometry
-            else {
-                return None;
-            };
-            ((candidate_center.u - center.u).hypot(candidate_center.v - center.v)
-                <= linear_tolerance
-                && (candidate_radius.get() - cylinder.radius).abs() <= linear_tolerance
+        .filter(|circle| {
+            (circle.center.u - center.u).hypot(circle.center.v - center.v) <= linear_tolerance
+                && (circle.radius - cylinder.radius).abs() <= linear_tolerance
                 && projected.iter().all(|point| {
-                    ((point.u - candidate_center.u).hypot(point.v - candidate_center.v)
-                        - candidate_radius.get())
-                    .abs()
+                    ((point.u - circle.center.u).hypot(point.v - circle.center.v) - circle.radius)
+                        .abs()
                         <= linear_tolerance
-                }))
-            .then(|| u32::try_from(index).ok())?
-        });
+                })
+        })
+        .map(|circle| circle.index);
     let profile = matches.next()?;
     matches
         .next()
@@ -4362,9 +4419,10 @@ fn transition_spatial_profile_selection(
     let unique = |faces: &[i64],
                   topology: &crate::history_records::AsmHistoricalTopology|
      -> Result<Option<u32>, CodecError> {
+        let boundary = FacePointsIndex::new(topology);
         let mut indices = Vec::new();
         for face in faces {
-            if let Some(points) = historical_face_points(*face, topology) {
+            if let Some(points) = boundary.points(*face) {
                 if let Some(index) =
                     spatial_polyline_profile_containing_points(sketch, entities, &points, tolerance)
                 {
@@ -4466,7 +4524,7 @@ fn spatial_polyline_profile_containing_points(
 
 fn unique_multi_face_deleted_carrier_family(
     deleted_faces: &[i64],
-    topology: &crate::history_records::AsmHistoricalTopology,
+    index: &FacePointsIndex<'_>,
 ) -> Option<Vec<i64>> {
     let mut seen = HashSet::new();
     let mut families = HashMap::<i64, Vec<i64>>::new();
@@ -4475,14 +4533,7 @@ fn unique_multi_face_deleted_carrier_family(
             return None;
         }
         seen.insert(face);
-        let mut bindings = topology
-            .face_surfaces
-            .iter()
-            .filter(|binding| binding.entity == face);
-        let carrier = bindings.next().map(|binding| binding.carrier)?;
-        if bindings.next().is_some() {
-            return None;
-        }
+        let carrier = index.face_surfaces.sole(face)?.carrier;
         families.entry(carrier).or_default().push(face);
     }
     let mut candidates = families.into_values().filter(|faces| faces.len() > 1);
@@ -4685,7 +4736,48 @@ pub(in crate::design) fn transition_inserted_profile_selection(
     Ok(Some(ResolvedProfileSelection::Regions(output)))
 }
 
-struct FacePointsIndex<'a> {
+/// Points in the order of their first push, each once by equality.
+#[derive(Default)]
+struct DistinctPoints {
+    points: Vec<Point3>,
+    /// The coordinates of `points`, once there are more than
+    /// [`Self::SCAN_LIMIT`]; a point with a NaN coordinate equals none.
+    seen: HashSet<[u64; 3]>,
+}
+
+impl DistinctPoints {
+    /// The number of points up to which a push compares each point.
+    const SCAN_LIMIT: usize = 16;
+
+    /// The bits of `point`, with one form of zero.
+    fn key(point: &Point3) -> [u64; 3] {
+        [point.x, point.y, point.z].map(|value| (value + 0.0).to_bits())
+    }
+
+    fn push(&mut self, point: Point3) {
+        if self.points.len() <= Self::SCAN_LIMIT {
+            if self.points.contains(&point) {
+                return;
+            }
+        } else {
+            if self.seen.is_empty() {
+                self.seen.extend(self.points.iter().map(Self::key));
+            }
+            let equal = !(point.x.is_nan() || point.y.is_nan() || point.z.is_nan());
+            if !self.seen.insert(Self::key(&point)) && equal {
+                return;
+            }
+        }
+        self.points.push(point);
+    }
+}
+
+/// The boundary points and the carriers of the faces of one topology, looked
+/// up by key.
+pub(super) struct FacePointsIndex<'a> {
+    face_surfaces: FirstKeyedRows<'a, crate::history_records::AsmHistoricalCarrierBinding>,
+    surface_cylinders: FirstKeyedRows<'a, crate::history_records::AsmHistoricalCylinder>,
+    surface_planes: FirstKeyedRows<'a, crate::history_records::AsmHistoricalPlane>,
     face_loops: FirstKeyedRows<'a, crate::history_records::AsmHistoricalRelation>,
     loop_coedges: FirstKeyedRows<'a, crate::history_records::AsmHistoricalRelation>,
     coedges: FirstKeyedRows<'a, crate::history_records::AsmHistoricalCoedge>,
@@ -4695,8 +4787,11 @@ struct FacePointsIndex<'a> {
 }
 
 impl<'a> FacePointsIndex<'a> {
-    fn new(topology: &'a crate::history_records::AsmHistoricalTopology) -> Self {
+    pub(super) fn new(topology: &'a crate::history_records::AsmHistoricalTopology) -> Self {
         Self {
+            face_surfaces: FirstKeyedRows::new(&topology.face_surfaces),
+            surface_cylinders: FirstKeyedRows::new(&topology.surface_cylinders),
+            surface_planes: FirstKeyedRows::new(&topology.surface_planes),
             face_loops: FirstKeyedRows::new(&topology.face_loops),
             loop_coedges: FirstKeyedRows::new(&topology.loop_coedges),
             coedges: FirstKeyedRows::new(&topology.coedge_topology),
@@ -4715,7 +4810,7 @@ impl<'a> FacePointsIndex<'a> {
         let Some(loops) = self.face_loops.get(face) else {
             return Vec::new();
         };
-        let mut positions = Vec::new();
+        let mut positions = DistinctPoints::default();
         for &loop_ref in &loops.member_refs {
             let Some(coedges) = self.loop_coedges.get(loop_ref) else {
                 continue;
@@ -4731,18 +4826,21 @@ impl<'a> FacePointsIndex<'a> {
                     let Some(position) = self.point(vertex) else {
                         continue;
                     };
-                    if !positions.contains(&position) {
-                        positions.push(position);
-                    }
+                    positions.push(position);
                 }
             }
         }
-        positions
+        positions.points
     }
 
-    fn points(&self, face: i64) -> Option<Vec<Point3>> {
+    /// The distinct vertex points of the boundary of `face`, where every
+    /// record of the boundary is stored. Three distinct vertices span a
+    /// polygonal boundary. A boundary made only of closed edges, such as full
+    /// circles, has one vertex per edge, and those vertices are its complete
+    /// point set.
+    pub(super) fn points(&self, face: i64) -> Option<Vec<Point3>> {
         let loops = self.face_loops.get(face)?;
-        let mut positions = Vec::new();
+        let mut positions = DistinctPoints::default();
         let mut closed_edges_only = true;
         for &loop_ref in &loops.member_refs {
             let coedges = self.loop_coedges.get(loop_ref)?;
@@ -4751,124 +4849,22 @@ impl<'a> FacePointsIndex<'a> {
                 let edge = self.edges.get(coedge.edge)?;
                 closed_edges_only &= edge.start_vertex == edge.end_vertex;
                 for vertex in [edge.start_vertex, edge.end_vertex] {
-                    let position = self.point(vertex)?;
-                    if !positions.contains(&position) {
-                        positions.push(position);
-                    }
+                    positions.push(self.point(vertex)?);
                 }
             }
         }
+        let positions = positions.points;
         (positions.len() >= 3 || (closed_edges_only && !positions.is_empty())).then_some(positions)
     }
 }
 
-fn historical_face_all_points(
-    face: i64,
-    topology: &crate::history_records::AsmHistoricalTopology,
-) -> Vec<Point3> {
-    let Some(loops) = topology
-        .face_loops
-        .iter()
-        .find(|relation| relation.owner_ref == face)
-    else {
-        return Vec::new();
-    };
-    let mut positions = Vec::new();
-    for loop_ref in &loops.member_refs {
-        let Some(coedges) = topology
-            .loop_coedges
-            .iter()
-            .find(|relation| relation.owner_ref == *loop_ref)
-        else {
-            continue;
-        };
-        for coedge_ref in &coedges.member_refs {
-            let Some(coedge) = topology
-                .coedge_topology
-                .iter()
-                .find(|coedge| coedge.coedge == *coedge_ref)
-            else {
-                continue;
-            };
-            let Some(edge) = topology
-                .edge_vertices
-                .iter()
-                .find(|edge| edge.edge == coedge.edge)
-            else {
-                continue;
-            };
-            for vertex_ref in [edge.start_vertex, edge.end_vertex] {
-                let Some(point_ref) = topology
-                    .vertex_points
-                    .iter()
-                    .find(|binding| binding.entity == vertex_ref)
-                    .map(|binding| binding.carrier)
-                else {
-                    continue;
-                };
-                let Some(position) = topology
-                    .point_positions
-                    .iter()
-                    .find(|point| point.point == point_ref)
-                    .map(|point| point.position)
-                else {
-                    continue;
-                };
-                if !positions.contains(&position) {
-                    positions.push(position);
-                }
-            }
-        }
-    }
-    positions
-}
-
+/// [`FacePointsIndex::points`] of one face of `topology`.
+#[cfg(test)]
 pub(super) fn historical_face_points(
     face: i64,
     topology: &crate::history_records::AsmHistoricalTopology,
 ) -> Option<Vec<Point3>> {
-    let loops = topology
-        .face_loops
-        .iter()
-        .find(|relation| relation.owner_ref == face)?;
-    let mut positions = Vec::new();
-    let mut closed_edges_only = true;
-    for loop_ref in &loops.member_refs {
-        let coedges = topology
-            .loop_coedges
-            .iter()
-            .find(|relation| relation.owner_ref == *loop_ref)?;
-        for coedge_ref in &coedges.member_refs {
-            let coedge = topology
-                .coedge_topology
-                .iter()
-                .find(|coedge| coedge.coedge == *coedge_ref)?;
-            let edge = topology
-                .edge_vertices
-                .iter()
-                .find(|edge| edge.edge == coedge.edge)?;
-            closed_edges_only &= edge.start_vertex == edge.end_vertex;
-            for vertex_ref in [edge.start_vertex, edge.end_vertex] {
-                let point_ref = topology
-                    .vertex_points
-                    .iter()
-                    .find(|binding| binding.entity == vertex_ref)
-                    .map(|binding| binding.carrier)?;
-                let position = topology
-                    .point_positions
-                    .iter()
-                    .find(|point| point.point == point_ref)
-                    .map(|point| point.position)?;
-                if !positions.contains(&position) {
-                    positions.push(position);
-                }
-            }
-        }
-    }
-    // Three distinct vertices span a polygonal boundary. A boundary made only
-    // of closed edges, such as full circles, has one vertex per edge, and
-    // those vertices are its complete point set.
-    (positions.len() >= 3 || (closed_edges_only && !positions.is_empty())).then_some(positions)
+    FacePointsIndex::new(topology).points(face)
 }
 
 fn historical_selection_regions(

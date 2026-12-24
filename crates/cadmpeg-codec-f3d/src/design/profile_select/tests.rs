@@ -8,8 +8,8 @@ use super::{
     historical_profile_face_candidates, resolve_entity_selection_path,
     resolve_entity_selection_profile, resolved_sketch_profile_regions,
     resolved_spatial_extrude_profile_selection, resolved_spatial_sketch_profile_regions,
-    spatial_profile_containing_entity, EntitySelectionPathResolution, ExtrudeProfileResolution,
-    SketchProfileResolution,
+    spatial_profile_containing_entity, DistinctPoints, EntitySelectionPathResolution,
+    ExtrudeProfileResolution, FacePointsIndex, FirstKeyedRows, SketchProfileResolution,
 };
 use crate::design::geometry::{region_containing_points, ProfileGeometryWork};
 use crate::design::profiles::PathCurves;
@@ -1479,11 +1479,13 @@ fn inserted_cylinder_selects_its_exact_circular_sketch_profile() {
         ..AsmHistoricalTopology::default()
     };
 
+    let circles =
+        crate::design::profile_select::single_circle_profiles(&sketch, &[&circle], |_| true);
     assert_eq!(
         crate::design::profile_select::inserted_cylindrical_profile_selection(
             &sketch,
-            std::slice::from_ref(&circle),
-            &topology,
+            &circles,
+            &FacePointsIndex::new(&topology),
             10,
             1.0e-6,
             1.0e-9,
@@ -1495,8 +1497,8 @@ fn inserted_cylinder_selects_its_exact_circular_sketch_profile() {
     assert_eq!(
         crate::design::profile_select::inserted_cylindrical_profile_selection(
             &sketch,
-            std::slice::from_ref(&circle),
-            &tilted,
+            &circles,
+            &FacePointsIndex::new(&tilted),
             10,
             1.0e-6,
             1.0e-9,
@@ -1530,14 +1532,14 @@ fn deleted_profile_family_requires_one_complete_multi_face_carrier() {
     assert_eq!(
         crate::design::profile_select::unique_multi_face_deleted_carrier_family(
             &[20, 11, 10],
-            &topology,
+            &FacePointsIndex::new(&topology),
         ),
         Some(vec![10, 11])
     );
     assert_eq!(
         crate::design::profile_select::unique_multi_face_deleted_carrier_family(
             &[10, 10],
-            &topology,
+            &FacePointsIndex::new(&topology),
         ),
         None
     );
@@ -1556,7 +1558,7 @@ fn deleted_profile_family_requires_one_complete_multi_face_carrier() {
     assert_eq!(
         crate::design::profile_select::unique_multi_face_deleted_carrier_family(
             &[10, 11, 30, 31],
-            &ambiguous,
+            &FacePointsIndex::new(&ambiguous),
         ),
         None
     );
@@ -1568,10 +1570,76 @@ fn deleted_profile_family_requires_one_complete_multi_face_carrier() {
     assert_eq!(
         crate::design::profile_select::unique_multi_face_deleted_carrier_family(
             &[10, 11, 20],
-            &incomplete,
+            &FacePointsIndex::new(&incomplete),
         ),
         None
     );
+}
+
+#[test]
+fn distinct_points_equal_a_scan_of_all_points() {
+    let mut pushed = Vec::new();
+    for round in 0..3_u32 {
+        for step in 0..40_u32 {
+            pushed.push(Point3::new(f64::from(step), f64::from(step % 7), 0.0));
+            pushed.push(Point3::new(f64::from(step), f64::from(step % 7), -0.0));
+            pushed.push(Point3::new(f64::from(step), f64::from(round), 1.0));
+        }
+        pushed.push(Point3::new(f64::NAN, 0.0, 0.0));
+    }
+    let mut scanned = Vec::<Point3>::new();
+    let mut distinct = DistinctPoints::default();
+    for point in pushed {
+        if !scanned.contains(&point) {
+            scanned.push(point);
+        }
+        distinct.push(point);
+    }
+    let bits = |points: &[Point3]| {
+        points
+            .iter()
+            .map(|point| [point.x, point.y, point.z].map(f64::to_bits))
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(bits(&distinct.points), bits(&scanned));
+}
+
+#[test]
+fn keyed_rows_equal_a_scan_of_sorted_and_unsorted_rows() {
+    use crate::history_records::AsmHistoricalCarrierBinding;
+
+    let row = |(entity, carrier)| AsmHistoricalCarrierBinding { entity, carrier };
+    for pairs in [
+        vec![(1, 10), (2, 20), (2, 21), (4, 40)],
+        vec![(4, 40), (2, 21), (1, 10), (2, 20), (1, 11), (3, 30)],
+        Vec::new(),
+    ] {
+        let rows = pairs.into_iter().map(row).collect::<Vec<_>>();
+        let index = FirstKeyedRows::new(&rows);
+        for key in 0..6 {
+            let scanned = rows
+                .iter()
+                .filter(|row| row.entity == key)
+                .map(|row| row.carrier)
+                .collect::<Vec<_>>();
+            let found = index
+                .rows_at(key)
+                .map(|row| row.carrier)
+                .collect::<Vec<_>>();
+            assert_eq!(found, scanned, "key {key}");
+            assert_eq!(
+                index.get(key).map(|row| row.carrier),
+                scanned.first().copied()
+            );
+            assert_eq!(
+                index.sole(key).map(|row| row.carrier),
+                match scanned.as_slice() {
+                    [carrier] => Some(*carrier),
+                    _ => None,
+                }
+            );
+        }
+    }
 }
 
 mod after_state_picks;

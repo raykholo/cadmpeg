@@ -7,7 +7,7 @@ use cadmpeg_core::convert::{f64_from_index, truncate_f64_to_i64, truncate_f64_to
 use cadmpeg_core::decode::index_from_u32;
 use cadmpeg_ir::design::ops::sketch::PlanarCurve;
 
-use crate::design::profile_select::historical_face_points;
+use crate::design::profile_select::FacePointsIndex;
 use crate::history_records::fast_map::FastMap;
 use crate::loss::F3dLossCode;
 use crate::records::{
@@ -738,7 +738,7 @@ impl ProfileGeometryWork {
     /// The entities of `entities` that belong to `sketch`, in slice order.
     /// Inside a [`Self::sharing_arrangements`] call that holds `entities`,
     /// the borrowed entities are grouped by sketch once for the call.
-    fn sketch_members<'e>(
+    pub(super) fn sketch_members<'e>(
         &self,
         sketch: &crate::design::sketches::Sketch,
         entities: &'e [crate::design::sketches::SketchEntity],
@@ -8481,12 +8481,13 @@ fn historical_entity_positions(
             }
         }
         AsmHistoricalEntityKind::Face => {
-            let points = historical_face_points(local_id, topology)?;
+            let points = FacePointsIndex::new(topology).points(local_id)?;
             for point in points {
                 positions.push(point);
             }
         }
         AsmHistoricalEntityKind::Surface => {
+            let boundary = FacePointsIndex::new(topology);
             let mut found = false;
             for binding in topology
                 .face_surfaces
@@ -8494,7 +8495,7 @@ fn historical_entity_positions(
                 .filter(|binding| binding.carrier == local_id)
             {
                 found = true;
-                let points = historical_face_points(binding.entity, topology)?;
+                let points = boundary.points(binding.entity)?;
                 for point in points {
                     positions.push(point);
                 }
@@ -8507,8 +8508,9 @@ fn historical_entity_positions(
         | AsmHistoricalEntityKind::Region
         | AsmHistoricalEntityKind::Shell => {
             let faces = historical_owned_faces(kind, local_id, topology)?;
+            let boundary = FacePointsIndex::new(topology);
             for face in faces {
-                let points = historical_face_points(face, topology)?;
+                let points = boundary.points(face)?;
                 for point in points {
                     positions.push(point);
                 }
