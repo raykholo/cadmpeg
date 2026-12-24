@@ -3420,37 +3420,37 @@ DR-481 tracks a Chamfer group with two bounded-face members and a nonempty trans
 
 **Question.** Which conversion control selects the organic method, and which construction settings do the wrapper control fields select?
 
-**Known.** Conversion control `1` selects the prismatic method and `3` selects the faceted method. An output wrapper stores a control byte before its body reference. The decoder retains `Convert Mesh` input wrappers in `out.sources` without projecting a typed conversion method or output wrapper controls; it reports omitted fields with `feature.native-value-omitted` and keeps the feature native.
+**Known.** Conversion control `1` selects the prismatic method and `3` selects the faceted method. An output wrapper stores a control byte before its body reference. The decoder retains `Convert Mesh` input wrappers in `out.sources` without projecting a typed conversion method or output wrapper controls, and it reports omitted fields with `feature.native-value-omitted`.
 
 **Need.** Controlled saves with faceted, prismatic, and organic conversion methods and construction settings changed independently.
 
 **Conflict.** None.
 
-**Note.** The design feature keeps its native operation, and the decoder reports `feature.native-value-omitted`.
+**Note.** The design feature states the converted bodies as stored geometry where `f3d.md` §3.1 "A `Convert Mesh` scope makes" admits them, and keeps its native operation in every other case. The decoder reports `feature.native-value-omitted` for the controls.
 
 ### MC-02. Mesh conversion output envelope
 
 **Question.** Which format discriminator selects the optional four-byte control before the output count?
 
-**Known.** The two output-list forms contain two or six control bytes after the fixed u32. The output list is followed by eight zero bytes and the counted scope GUID. The decoder reads the unique envelope with this following prefix during scope validation and reports the optional envelope word as omitted with `feature.native-value-omitted`; the feature stays native.
+**Known.** The two output-list forms contain two or six control bytes after the fixed u32. The output list is followed by eight zero bytes and the counted scope GUID. The decoder reads the unique envelope with this following prefix during scope validation and reports the optional envelope word as omitted with `feature.native-value-omitted`.
 
 **Need.** Controlled saves across the producing application versions and operation settings that select each envelope.
 
 **Conflict.** None.
 
-**Note.** The design feature keeps its native operation, and the decoder reports `feature.native-value-omitted`.
+**Note.** The design feature states no value of these fields, and the decoder reports `feature.native-value-omitted`.
 
 ### MC-03. Mesh conversion geometry identities
 
 **Question.** Which historical tessellation and neutral result body does each conversion wrapper identify?
 
-**Known.** Each input wrapper names one mesh operation group. Each output wrapper stores a body GUID and body-record reference. The decoder retains input wrappers and their group/body references in `out.sources`; output wrapper GUIDs, controls, and body references are reported omitted with `feature.native-value-omitted` and the feature stays native.
+**Known.** Each input wrapper names one mesh operation group. Each output wrapper stores a body GUID and body-record reference. The decoder retains input wrappers and their group/body references in `out.sources`; output wrapper GUIDs, controls, and body references are reported omitted with `feature.native-value-omitted`.
 
 **Need.** A controlled conversion with known input tessellations and output body identities, joined through the wrapper records and historical geometry states.
 
 **Conflict.** None.
 
-**Note.** The design feature keeps its native operation, and the decoder reports `feature.native-value-omitted`. DR-504 tracks input member-tail selections.
+**Note.** The design feature states no value of these fields, and the decoder reports `feature.native-value-omitted`. DR-504 tracks input member-tail selections.
 
 ### MC-04. Mesh combination selector three
 
@@ -5021,7 +5021,7 @@ In the leading-flag form, a placement set when the occurrence is created is its 
 
 **Need.** Paired containers of one mesh saved with and without the flag.
 
-**Note.** The decoder reads the flagged payload with the `{T: 3}` layout, retains the flag on the native split-stream record, and reports `mesh.component-flag-uninterpreted`.
+**Note.** The decoder reads the flagged payload with the unflagged layout, retains the flag and the descriptor on the native split-stream record, and reports `mesh.component-flag-uninterpreted`.
 
 ### DR-889. Extrude selection members in sketch text
 

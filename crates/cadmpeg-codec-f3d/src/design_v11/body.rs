@@ -731,6 +731,9 @@ fn operation(
             .mesh_operation
             .as_ref()
             .and_then(|stored| super::mesh::mesh(stored, source)),
+        DesignScopePayload::Native(_) if scope.kind_name() == stored::CONVERSION_KIND => {
+            stored::converted(source)
+        }
         DesignScopePayload::Native(_) if scope.stores_inline_mesh() => stored::inline_mesh(source),
         DesignScopePayload::BaseFeature(stored) => stored::base(stored.as_ref(), source),
         DesignScopePayload::BaseMeshFeature => stored::meshes(source),

@@ -13,12 +13,19 @@ use super::body::Source;
 use super::read;
 use crate::loss::F3dLossCode;
 use crate::records::feature::base_feature::DesignBaseFeatureConstruction;
+use crate::records::feature::mesh_sources::DesignMeshSource;
 
 pub(super) mod consumed;
 
 /// The operand that a Base Feature leaves unstated where its bodies are not
 /// in the current geometry.
 const UNREAD_BODIES: &str = "the bodies of the base feature";
+
+/// The scope kind that makes a B-rep body of each of its source mesh bodies.
+pub(super) const CONVERSION_KIND: &str = "Convert Mesh";
+
+/// The operand that a mesh conversion leaves unstated beside its bodies.
+const UNREAD_CONVERSION: &str = "the conversion of the source mesh bodies";
 
 fn bodies(bodies: Vec<BodyId>) -> FeatureOperation {
     FeatureOperation::Stored {
@@ -117,6 +124,23 @@ fn outputs(source: &Source<'_>) -> Option<FeatureOperation> {
         .outputs(source.scope)
         .filter(|outputs| !outputs.is_empty())
         .map(bodies)
+}
+
+/// A mesh conversion contributes the B-rep bodies that its history transition
+/// makes, one for each mesh body that its sources name.
+pub(super) fn converted(source: &mut Source<'_>) -> Option<FeatureOperation> {
+    let groups = &source.scope.mesh_sources;
+    let read = |group: &DesignMeshSource| group.complete && !group.bodies.contains(&0);
+    if !groups.iter().all(read) {
+        return None;
+    }
+    let count = groups.iter().map(|group| group.bodies.len()).sum::<usize>();
+    if source.scope.output_bodies.len() != count {
+        return None;
+    }
+    let operation = outputs(source)?;
+    source.unread.push(UNREAD_CONVERSION);
+    Some(operation)
 }
 
 /// The derived base scopes of one feature each name a result body.
