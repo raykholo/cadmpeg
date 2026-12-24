@@ -912,11 +912,7 @@ pub(crate) fn own_once(
                 );
             }
         }
-        for connector in joints
-            .iter_mut()
-            .filter(|joint| joint.context.is_none())
-            .flat_map(|joint| &mut joint.connectors)
-        {
+        for connector in joints.iter_mut().flat_map(|joint| &mut joint.connectors) {
             if let OperandContainer::Occurrence {
                 occurrence,
                 occurrence_path,

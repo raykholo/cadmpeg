@@ -388,6 +388,14 @@ fn a_reference_to_one_instance_names_its_occurrence() {
 #[test]
 fn a_joint_that_a_shared_definition_holds_names_the_occurrence_without_a_loss() {
     let mut ir = shared_bracket();
+    for row in ir
+        .model
+        .occurrences
+        .iter_mut()
+        .filter(|row| row.id.as_str().ends_with(":bolt"))
+    {
+        row.native_ref = cadmpeg_ir::native::native_record_id("f3d:design:record#missing");
+    }
     let mut joints = bolt_joint("f3d:model:occurrence#a:bolt", &[]);
     joints[0].context = Some(definition_id(BRACKET));
     let losses = own_once_with(&mut ir, &mut joints, &BTreeMap::new());

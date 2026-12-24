@@ -375,6 +375,71 @@ fn below(host: &str, keys: &[&str]) -> Connector {
     )
 }
 
+#[test]
+fn a_joint_of_a_linked_design_placed_twice_starts_its_paths_in_that_design() {
+    let pair = joint(
+        "held",
+        109,
+        fixed(),
+        [below("m1", &["x"]), below("m1", &["y"])],
+    );
+    let feature = restated_in_linked_twice(pair, Source::default(), "linked");
+    assert_eq!(feature.component, Some(definition("linked")));
+    let contexts = the_joint(&feature)
+        .connectors
+        .each_ref()
+        .map(|connector| only_pick(construction(connector)).context.clone());
+    assert_eq!(
+        contexts,
+        [path(&["x"]), path(&["y"])].map(|path| Some(PickContext::Occurrence(path)))
+    );
+}
+
+#[test]
+fn a_joint_between_two_placements_of_a_design_keeps_the_placement_that_each_path_names() {
+    let pair = joint(
+        "held",
+        109,
+        fixed(),
+        [below("m1", &["x"]), below("m2", &["x"])],
+    );
+    let feature = restated_in_linked_twice(pair, Source::default(), "root");
+    let contexts = the_joint(&feature)
+        .connectors
+        .each_ref()
+        .map(|connector| only_pick(construction(connector)).context.clone());
+    assert_eq!(
+        contexts,
+        [path(&["m1", "x"]), path(&["m2", "x"])].map(|path| Some(PickContext::Occurrence(path)))
+    );
+}
+
+#[test]
+fn a_joint_whose_key_names_no_child_of_a_design_placed_twice_stays_unresolved() {
+    let (definitions, occurrences) = linked_twice();
+    let pair = joint(
+        "held",
+        109,
+        fixed(),
+        [below("m1", &["x"]), below("m1", &["absent"])],
+    );
+    let mut features = [unresolved("held", &pair)];
+    let joints = [pair];
+    let inputs = Inputs::new(
+        &joints,
+        HashMap::new(),
+        Places::new(&definitions, &occurrences, OperandKeys::new(&[], &[], &[])),
+    );
+    let mut losses = Vec::new();
+    project(&mut features, &definition("linked"), &inputs, &mut losses);
+    let [feature] = features;
+    assert_eq!(
+        feature.definition.operation,
+        FeatureOperation::unresolved(OperationFamily::Joint)
+    );
+    assert_eq!(losses.len(), 1);
+}
+
 /// The joint `joint` of a feature whose own component is `component`, in the
 /// model of [`linked_twice`].
 fn restated_in_linked_twice(joint: ScopeJoint, source: Source<'_>, component: &str) -> Feature {

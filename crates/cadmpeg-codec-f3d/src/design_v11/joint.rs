@@ -199,8 +199,7 @@ impl<'a> Places<'a> {
         Some((occurrence, keys))
     }
 
-    /// The path from `owner` to the occurrence that a rigid-group connector
-    /// names; empty where it names the root of `owner`. The walk goes down
+    /// The path from `owner` to the occurrence that a connector names; empty where it names the root of `owner`. The walk goes down
     /// through the definition each occurrence places, so the stored keys pick
     /// the placement of a definition that several occurrences place. `None`
     /// where a key names no single child.
@@ -697,13 +696,25 @@ impl<'a> Site<'_, 'a> {
         connectors
     }
 
-    /// The context of a pick in `occurrence`, or below it in the occurrences
-    /// the native keys `below` name and the document does not hold: the path
-    /// from `owner`, through `owner` where the feature's definition is
-    /// another.
-    fn context(&self, occurrence: &OccurrenceId, below: &[String]) -> Option<PickContext> {
-        let mut path = self.inputs.places.path(occurrence, self.owner)?;
-        for key in below {
+    /// The context of a pick in the occurrence that `connector` names, or
+    /// below it in the occurrences that its native keys name and the document
+    /// does not hold: the path from `owner`, through `owner` where the
+    /// feature's definition is another. `None` for a connector that names no
+    /// occurrence below `owner`.
+    ///
+    /// An occurrence below a definition with several placements has no one
+    /// parent, so its path follows the keys through the definitions.
+    fn context(&self, connector: &Connector) -> Option<PickContext> {
+        let places = &self.inputs.places;
+        let (occurrence, below) = places.reach(&connector.operand)?;
+        let path = places.path(&occurrence, self.owner);
+        if path.is_none() || !below.is_empty() {
+            if let Some(walked) = places.member_path(connector, self.owner) {
+                return self.through(Some(walked));
+            }
+        }
+        let mut path = path?;
+        for key in &below {
             path.0.push(PathStep {
                 occurrence: StepRef::Native(native_name([key.as_str()])?),
                 configuration: None,
@@ -772,7 +783,9 @@ impl<'a> Site<'_, 'a> {
                     .places
                     .reach(operand)
                     .is_none_or(|(occurrence, _)| {
-                        self.inputs.places.path(&occurrence, self.owner).is_some()
+                        let places = &self.inputs.places;
+                        places.path(&occurrence, self.owner).is_some()
+                            || !group && places.member_path(connector, self.owner).is_some()
                     }),
                 (OperandContainer::External { .. }, None) => true,
             }
@@ -950,18 +963,15 @@ impl<'a> Site<'_, 'a> {
                 };
                 (pick(target, context, native), Vec::new(), true)
             }
-            (OperandContainer::Occurrence { .. }, None) => {
-                let (occurrence, below) = self.inputs.places.reach(operand)?;
-                (
-                    pick(
-                        PickTarget::Component,
-                        Some(self.context(&occurrence, &below)?),
-                        Some(native_name([operand.object.as_str()])?),
-                    ),
-                    vec![PostStep::Fixed(frame)],
-                    true,
-                )
-            }
+            (OperandContainer::Occurrence { .. }, None) => (
+                pick(
+                    PickTarget::Component,
+                    Some(self.context(connector)?),
+                    Some(native_name([operand.object.as_str()])?),
+                ),
+                vec![PostStep::Fixed(frame)],
+                true,
+            ),
             (OperandContainer::External { .. }, None) => (
                 pick(
                     PickTarget::Native { within: None },
