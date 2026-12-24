@@ -237,6 +237,43 @@ fn a_joint_origin_carrier_with_the_identity_marker_states_the_identity_frame() {
             owned,
             ["d87", "d88", "d89", "d90"].map(|name| (Some(name), Some(0.0)))
         );
+        // The flip byte is 0, so the steps are the turn and the three offsets.
+        let ids = |name: &str| {
+            rows(&ir["design"]["parameters"])
+                .iter()
+                .find(|parameter| {
+                    parameter["owner"]["value"] == origin["id"] && parameter["name"] == name
+                })
+                .map(|parameter| parameter["id"].clone())
+                .expect("the parameter")
+        };
+        let steps = rows(&operation(origin, "datum")["element"]["value"]["after"])
+            .iter()
+            .map(|step| {
+                let value = &step["value"];
+                let amount = if step["kind"] == "rotate" {
+                    &value["angle"]
+                } else {
+                    &value["distance"]
+                };
+                assert_eq!(amount["kind"], "parameter");
+                (
+                    step["kind"].as_str().expect("the kind").to_owned(),
+                    value["axis"].as_str().expect("the axis").to_owned(),
+                    amount["value"].clone(),
+                )
+            })
+            .collect::<Vec<_>>();
+        assert_eq!(
+            steps,
+            [
+                ("rotate", "z", "d90"),
+                ("translate", "x", "d87"),
+                ("translate", "y", "d88"),
+                ("translate", "z", "d89"),
+            ]
+            .map(|(kind, axis, name)| (kind.to_owned(), axis.to_owned(), ids(name)))
+        );
         let options = operation(origin, "datum")["native_options"]
             .as_object()
             .expect("the options");

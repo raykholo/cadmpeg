@@ -10,7 +10,7 @@ use std::collections::BTreeMap;
 use cadmpeg_core::decode::DecodeContext;
 use cadmpeg_core::CodecError;
 use cadmpeg_ir::design::construction::{
-    ConstructionInput, PlaneValue, Relation, ScalarDimension, Subject,
+    ConstructionInput, FrameAxis, PlaneValue, PostStep, Relation, ScalarDimension, Subject,
 };
 use cadmpeg_ir::design::dimension::Dimension;
 use cadmpeg_ir::design::feature::FeatureOperation;
@@ -20,6 +20,7 @@ use cadmpeg_ir::design::options::{NativeOption, NativeOptions};
 use cadmpeg_ir::design::selection::OrderedSelection;
 use cadmpeg_ir::design::units::{Quantity, ValueKind};
 use cadmpeg_ir::report::loss::LossNote;
+use cadmpeg_ir::scalar::Angle;
 
 use super::body::{self, Source};
 use super::{read, selections};
@@ -48,8 +49,8 @@ pub(super) fn work_plane(scope: &DesignParameterScope) -> Option<PlaneValue> {
     Frame::from(scope.work_plane_transform()?).plane()
 }
 
-/// A joint origin: its solved frame and the record that constructs it, whose
-/// part in the construction is unread.
+/// A joint origin: its solved frame, the record that constructs it, whose part
+/// in the construction is unread, and its turn, flip, and offsets.
 pub(super) fn joint_origin(
     stored: Option<&DesignJointOriginTransform>,
     source: &Source<'_>,
@@ -79,13 +80,29 @@ pub(super) fn joint_origin(
             ))
         })
         .collect::<NativeOptions>();
-    let reference = stored.reference.as_ref().and_then(|reference| {
-        let pick = source.read.pick(scope, reference.joint_origin_reference);
-        selections::selection(vec![pick]).ok()
-    });
+    let pick = stored
+        .reference
+        .as_ref()
+        .map(|reference| source.read.pick(scope, reference.joint_origin_reference));
+    let planar = pick
+        .as_ref()
+        .and_then(|pick| pick.witness.as_ref()?.surface.as_ref())
+        .is_some_and(|surface| matches!(surface, cadmpeg_ir::geometry::InlineSurface::Plane(_)));
+    let reference = pick.and_then(|pick| selections::selection(vec![pick]).ok());
+    let after = joint_origin_steps(stored, source).unwrap_or_default();
+    let native = if after.is_empty() {
+        "construction references and parameter expressions retain their source meanings"
+    } else {
+        "construction references retain their source meanings"
+    };
     losses.push(F3dLossCode::CoordinateSystemConstructionNative.note(format!(
-        "feature {feature} transfers its solved coordinate frame; construction references and parameter expressions retain their source meanings"
+        "feature {feature} transfers its solved coordinate frame; {native}"
     )));
+    if !after.is_empty() && !planar {
+        losses.push(F3dLossCode::JointOriginOffsetAxesAssumed.note(format!(
+            "feature {feature} is stated with its angle about the z axis, its flip, and its offsets along the turned axes, as on a planar face; its input is not read as a planar face"
+        )));
+    }
     if let Some(inputs) = assumed_coordinate_system_inputs(stored, scope) {
         losses.push(F3dLossCode::CoordinateSystemInputCountAssumed.note(format!(
             "feature {feature} reads the frame of a carrier with {inputs} inputs by the layout of the carriers with one and two inputs"
@@ -93,9 +110,55 @@ pub(super) fn joint_origin(
     }
     let input = body::input(reference.unwrap_or_else(selections::unread), None);
     Some(datum(
-        DatumElement::Frame(Construction::new(vec![input], Some(resolved))),
+        DatumElement::Frame(Construction {
+            after,
+            ..Construction::new(vec![input], Some(resolved))
+        }),
         native_options,
     ))
+}
+
+/// The steps of a joint origin on the base frame of its input: the turn by
+/// `AngleZ` about z, the half turn about x that the flip byte states, and the
+/// offsets along the resulting axes (f3d.md §3.1). `None` where the carrier
+/// stores no flip byte, or where the scope does not list one evaluated
+/// parameter of each of the four roles.
+fn joint_origin_steps(
+    stored: &DesignJointOriginTransform,
+    source: &Source<'_>,
+) -> Option<Vec<PostStep>> {
+    let flipped = stored.carrier.as_ref()?.z_flip(source.scope)?;
+    let parameter = |role, quantity| {
+        source
+            .role(role, &ValueKind::Quantity(quantity))
+            .filter(|parameter| source.is_listed_here(parameter) && evaluated(parameter).is_some())
+            .map(|parameter| parameter.id.clone())
+    };
+    let translate = |axis, role| {
+        Some(PostStep::Translate {
+            axis,
+            distance: Dimension::Parameter(parameter(role, Quantity::LENGTH)?),
+        })
+    };
+    let turn = PostStep::Rotate {
+        axis: FrameAxis::Z,
+        angle: Dimension::Parameter(parameter("AngleZ", Quantity::ANGLE)?),
+    };
+    let half_turn = PostStep::Rotate {
+        axis: FrameAxis::X,
+        angle: Dimension::Literal(Angle::new(std::f64::consts::PI)?),
+    };
+    let offsets = [
+        translate(FrameAxis::X, "OffsetX")?,
+        translate(FrameAxis::Y, "OffsetY")?,
+        translate(FrameAxis::Z, "OffsetZ")?,
+    ];
+    Some(
+        std::iter::once(turn)
+            .chain(flipped.then_some(half_turn))
+            .chain(offsets)
+            .collect(),
+    )
 }
 
 /// The input count of the carrier of a `CoordinateSystem` scope, where its

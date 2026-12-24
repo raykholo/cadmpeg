@@ -46,6 +46,23 @@ impl DesignJointOriginCarrierEvidence {
             .get(identity::IDENTITY_MARKER - short::ZERO_PREFIX)
             .is_some_and(|marker| *marker == 1)
     }
+
+    /// The flip byte of the carrier of `scope`; `None` for a form that stores
+    /// none.
+    pub(crate) fn z_flip(&self, scope: &DesignParameterScope) -> Option<bool> {
+        let length = usize::try_from(self.frame_length).ok()?;
+        if !DirectJointOriginCarrier::for_scope(scope, length)
+            .iter()
+            .any(|carrier| carrier.stores_flip)
+        {
+            return None;
+        }
+        match self.prefix.get(counted::Z_FLIP - short::ZERO_PREFIX)? {
+            0 => Some(false),
+            1 => Some(true),
+            _ => None,
+        }
+    }
 }
 
 pub(crate) struct DirectJointOriginCarrier {

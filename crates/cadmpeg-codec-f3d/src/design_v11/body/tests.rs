@@ -1633,7 +1633,7 @@ pub(in crate::design_v11) fn face_operand(
 }
 
 /// The face `slot` of a state, on the plane at height `z`.
-fn face_at(slot: i64, z: f64) -> DesignInputEntity {
+pub(in crate::design_v11) fn face_at(slot: i64, z: f64) -> DesignInputEntity {
     use cadmpeg_ir::geometry::{analytic::PlaneSurface, InlineSurface};
     let plane = PlaneSurface::try_new(
         Point3::new(0.0, 0.0, z),

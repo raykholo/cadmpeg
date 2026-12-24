@@ -869,6 +869,9 @@ pub(crate) enum F3dLossCode {
     /// A `CoordinateSystem` carrier with three or four inputs, read by the
     /// layout of the forms with one and two inputs.
     CoordinateSystemInputCountAssumed,
+    /// The offsets of a joint origin act along its turned axes, as on a planar
+    /// face, where the input is not known to be one.
+    JointOriginOffsetAxesAssumed,
     /// A coordinate-system scope has an unresolved solved frame.
     CoordinateSystemFrameUnresolved,
     /// A `Fillet` edge is inferred from blend geometry; no two supports share it.
@@ -2178,6 +2181,7 @@ impl F3dLossCode {
             Self::CoordinateSystemInputCountAssumed => {
                 "feature.coordinate-system-input-count-assumed"
             }
+            Self::JointOriginOffsetAxesAssumed => "feature.joint-origin-offset-axes-assumed",
             Self::CoordinateSystemConstructionNative => {
                 "feature.coordinate-system-construction-native"
             }
@@ -3173,6 +3177,7 @@ impl F3dLossCode {
             | Self::HistoryMemberComponentUnstated
             | Self::CoordinateSystemConstructionNative
             | Self::CoordinateSystemInputCountAssumed
+            | Self::JointOriginOffsetAxesAssumed
             | Self::CoordinateSystemFrameUnresolved
             | Self::HistoricalFilletEdgeInferred
             | Self::HistoricalSweepWireReferenceAssumed
@@ -3868,6 +3873,7 @@ impl F3dLossCode {
             | Self::HistoryMemberComponentUnstated
             | Self::CoordinateSystemConstructionNative
             | Self::CoordinateSystemInputCountAssumed
+            | Self::JointOriginOffsetAxesAssumed
             | Self::CoordinateSystemFrameUnresolved
             | Self::HistoricalFilletEdgeInferred
             | Self::HistoricalSweepWireReferenceAssumed
@@ -4762,6 +4768,7 @@ mod tests {
                 "history.member-component-unstated",
                 "feature.coordinate-system-construction-native",
                 "feature.coordinate-system-input-count-assumed",
+                "feature.joint-origin-offset-axes-assumed",
                 "feature.coordinate-system-frame-unresolved",
                 "history.fillet-edge-inferred",
                 "history.edge-selection-inferred",
