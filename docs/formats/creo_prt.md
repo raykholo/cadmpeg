@@ -5018,6 +5018,27 @@ so the class before it is the class of the stream: `f1 f7 <class> <attributes> e
 labelled rows state no class, or two classes, has no positional pair of this
 form.
 
+The record `topology_increment` of a row starts with `body_geom_hdr`, whose array
+`h_body_geom` holds the bodies of the model before the feature. The first record of
+the stream carries the labels, and its header names the class:
+
+```text
+e0 00 h_body_geom 00 f8 <count> f7 <class> fb e2
+e0 01 body_id 00 f5 96 92 e0 01 first_geom_id 00 <id> e0 01 first_hybrid_body_id 00 <id>
+```
+
+A row omits the labels: `f8 <count> f7 <class> fb e2 [f7 <reference>] f5 96 92
+<first_geom_id> <first_hybrid_body_id>`. `first_geom_id` is a surface identifier in
+canonical reference-id encoding, or `f6` for a body without geometry. In
+`corpus/nist-pmi/creo/nist_ctc_01_asme1_rd_cr10030.prt.5` the labelled array is at
+offset 191559 and the class is 41. The row of feature 103, which makes the first
+solid, has a null `first_geom_id`, so the array states the bodies before the
+feature. Every row of a later extrusion, hole, round and chamfer states one body
+with `first_geom_id` 106, a surface that feature 103 generated. A row can hold the
+array several times, as the row of feature 3646 does, with the same values. The decoder reads one body, with the body identifier `f5 96 92` and a null
+`first_hybrid_body_id`, and only where every array of the row states the same. It
+reads no array of a stream whose labelled arrays state no class or two classes.
+
 `<attributes>` is a mask word: a packed integer, or `ea` or `eb` with three or
 four mask bytes. Its value does not change the two lists. Words that differ in
 bit 6, `c8 80 01` and `c8 80 41`, precede lists of one form. Bit 6 is set where
@@ -5286,12 +5307,27 @@ states a pair of values in slot order: two elements with `dim_type` 9 are two
 distances, and an element with `dim_type` 9 before one with `dim_type` 21 is a
 distance and an angle in degrees. Both values are positive. No element names the
 face of a value; the finished body gives it, as above, and a pair that no face
-shows is not stated. A chamfer with other elements, or with a non-positive or
-unreadable `value`, states no size the decoder reads. The distance `value` is in the
+shows is not stated.
+
+The table can also hold one distance element for each edge of the chamfer. In
+`corpus/nist-pmi/creo/nist_ctc_01_asme1_rd_cr10030.prt.5` the chamfer 2456 refers
+to six edges and has six elements with `dim_type` 9, at offsets 321230, 321287,
+321342, 321397, 321452 and 321507. Each holds the value `2f 14 00`, which is 5.
+Three or more elements state one chamfer distance where all of them have
+`dim_type` 9 and the same positive value, and their count is the count of edges in
+the `edge_refs` array of the chamfer. Two elements stay a pair, because no field
+that tells the two readings apart is known. A chamfer with other elements, or with
+a non-positive or unreadable `value`, states no size the decoder reads. The distance `value` is in the
 model length unit, like the round radius, and scales to millimetres with the
-rest of the feature's lengths. The generated cone measurement of an
-equal-distance chamfer takes precedence over this dimension; the decoder does
-not compare the two.
+rest of the feature's lengths. The finished body checks the stated distance. Where
+the generated cone measurement of an equal-distance chamfer agrees with it within
+a relative 1e-9, the stated number is the setback and needs no assumption. Where
+the cones give another number, that measurement is the setback. For a chamfer
+whose blend faces are planes and whose edges the `contours` array states, the
+distances of the blend face from each replaced edge give the setback in place of a
+stated distance that they contradict, and `feature.blend-edge-inferred` names the
+contradiction. A distance that the body cannot check stays as the elements state
+it.
 The complete visible crv_array rows whose feat_id equals the round feature id
 are its result-edge identities only when every crv_id is unique. An absent or
 ambiguous row set does not select edges.
@@ -8207,6 +8243,14 @@ once with `creo/feature.timeline-order-inferred`.
 A recipe states that a sweep adds or removes material. That an adding sweep
 starts a body or joins one follows from the features before it (§6), so the
 Boolean `NewBody` or `Join` of a sweep is inferred.
+
+The target of a sweep that joins or cuts is the one body that the `h_body_geom`
+array of its row states (§6). The target names the feature that made the body: the
+feature that generated the first geometry of the body. That feature must be the
+only one before the sweep with the Boolean `NewBody`. The rows do not state that
+the generator of the first geometry made the body, so
+`creo/feature.boolean-target-inferred` names each such sweep. The target of any
+other sweep, and of a hole, is unread.
 
 A class-926 feature owns the section its row holds, and a class-949 sketch
 feature the section of its curve chain (§6). A section that no such feature
