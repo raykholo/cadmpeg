@@ -114,13 +114,11 @@ pub(in super::super) fn transfer_sketches(
         {
             continue;
         }
-        let transform = definition.section_3d.as_ref().and_then(|section| {
-            unique_feature_section_transform(
-                &scan.features.section_transforms,
-                definition.identity.id(),
-                section.offset,
-            )
-        });
+        let transform = unique_feature_section_transform(
+            &scan.features.section_transforms,
+            definition.identity.id(),
+            definition.placement_offset(),
+        );
         let frame = match transform {
             Some(transform) => Some(SectionFrame::read(
                 Point3::from(transform.origin()),

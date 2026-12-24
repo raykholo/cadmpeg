@@ -12,7 +12,8 @@ use crate::feature::entity::FeatureEntityTable;
 use crate::feature::rows::{AffectedIdKind, FeatureAffectedIds, FeatureGeometryTable};
 use crate::surface::{
     unique_surface_row, OutlinePlane, PlaneEnvelope, PlaneEnvelopeRecord, PlaneLocalSystem,
-    SurfaceKind, SurfaceParameterRecord, SurfaceRow,
+    SurfaceKind, SurfaceParameterRecord, SurfacePrototypeFamily, SurfacePrototypeRecord,
+    SurfaceRow,
 };
 use crate::vecmath::{add, dot, local_system_lanes, normalize, scale, unit_length};
 use cadmpeg_ir::math::Vector3;
@@ -1845,6 +1846,160 @@ pub(crate) fn place_sections_on_start_caps(
             )
         })
         .collect();
+    transforms.extend(placed);
+    transforms.as_mut_slice().sort_by_key(|left| left.offset);
+}
+
+/// The complete frame of the nonvisible plane row `id`: the `local_sys` of a
+/// positional row, or that of the labelled prototype that the first row holds.
+fn hidden_plane_frame(
+    id: u32,
+    rows: &[SurfaceRow],
+    planes: &[PlaneLocalSystem],
+    prototypes: &[SurfacePrototypeRecord],
+) -> Option<([f64; 3], [f64; 3], [f64; 3])> {
+    let row = unique_surface_row(rows, id).filter(|row| row.kind == SurfaceKind::Plane)?;
+    let mut positional = planes
+        .iter()
+        .filter(|plane| plane.surface_id == id && plane.has_complete_frame())
+        .map(PlaneLocalSystem::frame);
+    if let Some(frame) = positional.next() {
+        positional.next().is_none().then_some(())?;
+        return Some((frame.origin?, frame.u_axis()?, frame.normal()?));
+    }
+    let next = rows
+        .iter()
+        .map(|other| other.offset)
+        .filter(|&offset| offset > row.offset)
+        .min()?;
+    let prototype = exactly_one(prototypes.iter().filter(|prototype| {
+        prototype.family == SurfacePrototypeFamily::Plane
+            && prototype.offset > row.offset
+            && prototype.offset < next
+    }))?;
+    let body =
+        prototype
+            .field("local_sys")?
+            .body
+            .strip_prefix(&[crate::psb::token::SCALAR_BODY, 4, 3])?;
+    let supports =
+        crate::scalar::decode_compact_plane_rotation(body, &crate::scalar::ScalarCache::default())?
+            .ok()?
+            .get();
+    let [u_axis, _, v_axis, origin] = local_system_lanes(supports);
+    let normal = <[f64; 3]>::from(Vector3::from(u_axis).cross(Vector3::from(v_axis)));
+    Some((origin, u_axis, normal))
+}
+
+/// The one frame of `kind` that `definition` stores: origin, x axis, y axis,
+/// and normal.
+fn stored_frame(
+    definition: &FeatureDefinition,
+    kind: FeatureParameterFrameKind,
+) -> Option<[[f64; 3]; 4]> {
+    let frame = exactly_one(
+        definition
+            .parameter_frames
+            .iter()
+            .filter(|frame| frame.kind == kind),
+    )?;
+    let [u_axis, v_axis, normal, origin] = local_system_lanes(frame.decoded_values?.get());
+    Some([origin, u_axis, v_axis, normal])
+}
+
+/// Place each sketch that no feature owns and whose section record states the
+/// frame of its sketch plane row.
+///
+/// A copied section keeps the frame of its source, so the record alone does not
+/// place it. `gsec3d.plane_id` names a nonvisible plane row; the row stores the
+/// same origin, x axis and normal. A plane that the datum table of a feature
+/// lists is the internal datum of that feature, and its sections are left to
+/// the feature rules.
+pub(crate) fn place_sections_on_sketch_plane_rows(
+    transforms: &mut Vec<FeatureSectionTransform>,
+    definitions: &[FeatureDefinition],
+    sources: &PlacementSources<'_>,
+    hidden_rows: &[SurfaceRow],
+    hidden_planes: &[PlaneLocalSystem],
+    hidden_prototypes: &[SurfacePrototypeRecord],
+) {
+    let placed = definitions
+        .iter()
+        .filter(|definition| {
+            definition.identity.owner_feature_id().is_none()
+                && !transforms.iter().any(|transform| {
+                    transform.definition_id == definition.identity.id()
+                        && transform.offset == definition.placement_offset()
+                })
+        })
+        .filter_map(|definition| {
+            let section = definition.section_3d.as_ref()?;
+            let sketch_id = section.sketch_plane_entity_id?;
+            let named_elsewhere = sources.datums.iter().any(|datum| datum.id == sketch_id)
+                || sources.surface_rows.iter().any(|row| row.id == sketch_id)
+                || sources.geometry_tables.iter().any(|table| {
+                    table
+                        .kind
+                        .datum_ids()
+                        .is_some_and(|ids| ids.contains(&sketch_id))
+                });
+            (!named_elsewhere).then_some(())?;
+            let [origin, u_axis, v_axis, normal] =
+                stored_frame(definition, FeatureParameterFrameKind::SectionRecord)?;
+            let (row_origin, row_u_axis, row_normal) =
+                hidden_plane_frame(sketch_id, hidden_rows, hidden_planes, hidden_prototypes)?;
+            let close = |left: [f64; 3], right: [f64; 3]| {
+                left.into_iter().zip(right).all(|(left, right)| {
+                    (left - right).abs()
+                        <= EPS_PLACEMENT_GEOMETRY * left.abs().max(right.abs()).max(1.0)
+                })
+            };
+            (close(origin, row_origin) && close(u_axis, row_u_axis) && close(normal, row_normal))
+                .then_some(())?;
+            FeatureSectionTransform::new(
+                definition.identity.id(),
+                None,
+                origin,
+                u_axis,
+                v_axis,
+                section.offset,
+            )
+        })
+        .collect::<Vec<_>>();
+    transforms.extend(placed);
+    transforms.as_mut_slice().sort_by_key(|left| left.offset);
+}
+
+/// Place each section without a placement record of its own that the placement
+/// record of its enclosing feature places.
+pub(crate) fn place_sections_of_feature_records(
+    transforms: &mut Vec<FeatureSectionTransform>,
+    definitions: &[FeatureDefinition],
+) {
+    let placed = definitions
+        .iter()
+        .filter(|definition| {
+            definition.section_3d.is_none()
+                && !transforms.iter().any(|transform| {
+                    transform.definition_id == definition.identity.id()
+                        && transform.offset == definition.offset
+                })
+        })
+        .filter_map(|definition| {
+            let [origin, u_axis, v_axis, _] =
+                stored_frame(definition, FeatureParameterFrameKind::FeaturePlacement)?;
+            // The enclosing record names the feature. The section keeps no
+            // owner, so that the hole rules read the same definitions as before.
+            FeatureSectionTransform::new(
+                definition.identity.id(),
+                None,
+                origin,
+                u_axis,
+                v_axis,
+                definition.offset,
+            )
+        })
+        .collect::<Vec<_>>();
     transforms.extend(placed);
     transforms.as_mut_slice().sort_by_key(|left| left.offset);
 }

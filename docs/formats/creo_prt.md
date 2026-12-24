@@ -7117,11 +7117,54 @@ face of the plate, and the one at 434814 has the normal `+x` and its origin at
 `x = 400`.
 
 A definition with a `07 S2D<N> 00` placement header closes the same compact body
-in the same way: an `f7` class reference, the body, and `e1 e3 e1 e3`, with
-exactly one such body after the header. Its columns are the two in-plane
-directions, the normal and the origin. It is kept as a separate section-record
-frame: it places a trajectory sweep section that the finished body confirms and
-no other section.
+in the same two ways: an `f7` class reference, the body, and `e1 e3 e1 e3` or the
+optional entity array and four `e1`, with exactly one such body after the header.
+Its columns are the two in-plane directions, the normal and the origin. It is
+kept as a separate section-record frame. A labelled `local_sys` that a complete
+`entities_to_hide` array and the `rigid_data` record follow is the same frame.
+
+A copied section keeps the frame of its source, so the section-record frame
+alone places no section. It places a trajectory sweep section that the finished
+body confirms. It also places a section that no feature owns when the plane that
+`gsec3d.plane_id` names is one nonvisible plane row whose own `local_sys` states
+the same origin, x axis and normal, and no datum, visible surface row or feature
+datum table has that identifier. The first row of the array holds its
+`local_sys` in the labelled plane prototype inside its slot.
+In `corpus/nist-pmi/creo/nist_ctc_01_asme1_rd_cr10030.prt.5` this states the five
+sketches of the class-949 definition:
+
+| Section | Frame offset | Plane row | Origin | Normal |
+| ------- | ------------ | --------- | ------ | ------ |
+| 362646 | 376423 | 43 at 122696 | `(0, 0, 0)` | `+z` |
+| 376655 | 379388 | 2225 at 122979 | `(0, 0, 0)` | `+z` |
+| 379578 | 380780 | 328 at 123177 | `(0, 0, 0)` | `-z` |
+| 380970 | 382266 | 612 at 123538 | `(0, 0, -100)` | `+z` |
+| 382472 | 394698 | 3547 at 134129 | `(400, 0, 0)` | `+x` |
+
+The section at 379578 saves four `entity(point)` records at 380603. Its frame
+maps them, in order, to the four model-space datum points that `ActEntity`
+stores from 187502.
+
+A positional feature record opens `e3 <feature> f6 02 e1 e3`: the null
+`symbol_key`, `model_type` 2, the null `group_info_ptr`, and `place_rec_ptr`. The
+`local_sys` body of the placement record follows without a label, and then
+`f6 00`, the null `own_ref_id` and the zero `orient`. The record encloses the
+section definition that follows it. Its transform array stores rows of `type`,
+`key`, `idx` and a twelve-slot `transf` body; the first row follows a class
+reference and the others follow `e3`.
+A bounded `e3 S2D<digits> 00` definition with no `07 S2D<N> 00` or `07 NONAME 00`
+placement record takes its frame from the enclosing record when all of these
+stored values agree. The section closes one compact frame with the four null
+fields. One first row of type 12, null key and index zero repeats that frame. The
+`local_sys` of the placement record is that frame, or it is that frame moved by
+the row of type 20 that follows the first row. The placement record then states
+the section frame in the model.
+In the same file the section at 415910 belongs to feature 2078, whose record at
+415033 repeats the frame with the origin `(-40, -80, -25)`. The section at 418744
+belongs to feature 2108, a copy of 2078. It stores the frame of its source; the
+type-20 row moves it by 60 along x, and the record at 417792 states the origin
+`(20, -80, -25)`. The profiles then lie on the cones and cylinders of the two
+holes with the axes `x = -30` and `x = 30`, `z = -25`.
 
 One framing byte `f1`, `f2` or `f3` can stand between the `local_sys` field name
 and its `f9 04 03` array header. The array is read as without that byte and kept
@@ -7133,9 +7176,10 @@ section, and states no datum plane or coordinate system.
 
 A frame read from a definition that stores no `07 S2D<N> 00` or `07 NONAME 00`
 placement record states no sketch plane, plane flip or reference row. It is
-not a model-space section transform: the frame is not proven to lie in model
-coordinates (`DE-55`), and a positional definition with no owner feature
-supplies no owner transform. The decoder states no section transform for such a definition
+not a model-space section transform by itself: the frame is not proven to lie in
+model coordinates (`DE-55`), and a positional definition with no owner feature
+supplies no owner transform. Without the placement record of an enclosing feature
+that agrees with it, the decoder states no section transform for such a definition
 and does not take a plane from a neighbouring definition of the same class
 identifier, an `S2D` name or a definition order.
 

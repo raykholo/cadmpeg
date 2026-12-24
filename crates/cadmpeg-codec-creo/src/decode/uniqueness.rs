@@ -210,10 +210,7 @@ pub(super) fn unique_feature_definition_for_transform<'a>(
 ) -> Option<&'a crate::feature::definitions::FeatureDefinition> {
     exactly_one(definitions.iter().filter(|definition| {
         definition.identity.id() == transform.definition_id
-            && definition
-                .section_3d
-                .as_ref()
-                .is_some_and(|section| section.offset == transform.offset)
+            && definition.placement_offset() == transform.offset
     }))
 }
 

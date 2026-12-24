@@ -3929,6 +3929,9 @@ pub(super) fn feature_definition_records<'a>(
                     crate::feature::definitions::FeatureParameterFrameKind::SectionRecord => {
                         "section_record"
                     }
+                    crate::feature::definitions::FeatureParameterFrameKind::FeaturePlacement => {
+                        "feature_placement"
+                    }
                 },
                 body: (&frame.body).into(),
                 decoded_values: frame

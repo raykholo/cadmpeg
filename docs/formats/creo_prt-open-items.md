@@ -900,8 +900,13 @@ frame?
 **Known.** `creo_prt.md` §6 "Feature-definition `local_sys f9 04 03` and
 `transf f9 04 03` bodies use the" defines the twelve-slot feature frame, the
 placement-record frame, and the section-location frame. A frame that follows a
-saved section result and precedes `entities_to_hide` does not define the
-section plane.
+saved section result and precedes `entities_to_hide` is a section-record frame.
+It defines the section plane only where the nonvisible plane row that the section
+names states the same frame (§8.2). The transform array of a standalone sketch's
+placement record can state another frame than its section: in
+`corpus/nist-pmi/creo/nist_ctc_01_asme1_rd_cr10030.prt.5` the record at 382285 has
+an identity `local_sys` and a type-1 row that moves 225 along x, and the section
+at 382472 lies at `x = 400`. The role of the type-1 row is unread.
 
 **Need.** Identify the enclosing record of each such frame before a consumer
 uses it.
@@ -1082,7 +1087,7 @@ retain native geometry instead of selecting a same-valued datum or class ID.
 - A `local_sys` or `transf` field in the definition body belongs to the record that encloses it. In the observed forms the enclosing record is a coordinate-system entity (`sys_type`, `ref_csys_type`, `radius`, `local_sys`) or a spline data record (`data(...)`, `trf_arr`, `backup_ents(spline)`), not the section. `SP-08` retains the owner problem. The section-location frame of §8.2 is absent in these definitions.
 - A sketch-plane identifier that joins no datum, model plane, outline plane, or plane envelope states no plane equation.
 - The generated-entity table of the owner feature can hold cap planes and side planes with equations. The generated-planar fit of `placement::resolve` needs the table shape `204, 203, 200...` with a source entity on every side entry, a complete segment table, and at least two non-parallel side planes. A table of another shape, or one whose only stored plane equation is a single cap, fixes the normal at most.
-- A standalone sketch feature has no owner feature, no generated-entity table, and no generated faces; a profile of its section entities has nothing to fit against.
+- A standalone sketch feature has no owner feature, no generated-entity table, and no generated faces; a profile of its section entities has nothing to fit against. Where its section record states a frame, the nonvisible plane row that the section names confirms it (`creo_prt.md` §8.2); a frame that no such row repeats stays unread.
 - A section whose entities are not decoded into a segment table (a positional entity list without the segment table) supplies no profile coordinates. A fit of profile coordinates to side faces cannot start.
 
 No reading that the bytes prove selects the in-plane axes. A reading that takes a coordinate axis from the first, last, or nearest candidate plane, or that adopts the enclosing record's frame, is not admitted.
@@ -1158,7 +1163,8 @@ sweep or blend that only the feature form states reports
 later blend section from the placed section and reports
 `creo/feature.blend-section-axes-inferred`. No stored field is known to mark a
 section-record frame as the frame of another feature's section, as a mirrored
-copy keeps it. A sweep whose section cap face has no solved plane therefore
+copy keeps it. A standalone sketch is placed only where its nonvisible plane row
+repeats the frame (`creo_prt.md` §8.2). A sweep whose section cap face has no solved plane therefore
 has no section plane. A protrusion or cut with a cap face at both ends is
 stated as a solid, with `creo/feature.sweep-solid-inferred`. The loft states
 no correspondence and no end condition, which `creo/feature.sweep-incomplete`
@@ -2423,7 +2429,10 @@ the assembly sections outside `NeuAsmSld.members`.
 
 **Question.** Which bytes place the section of a class-911 hole feature whose positional definition stores no section placement record, and which coordinate system its section-location frame belongs to?
 
-**Known.** `creo_prt.md` §8.2 reads a positional section placement from a `07 S2D<N> 00` or `07 NONAME 00` record, and reads the section-location frame of a bounded `e3 S2D<digits> 00` definition. A hole-profile definition can store the frame and no placement record: the bytes between its two `e1` closes carry a class reference and an array of section-entity rows instead of the flip, sketch-plane and reference-row fields. The decoder reads no sketch plane, plane flip or reference rows for it, so it states no section transform. Its class-911 schema identifier and its `S2D` name do not select the owning feature, so the definition has an owner only through its generated entities or its `dim_id_tab`, and the labelled sibling record of the same class carries no `local_sys` or `transf` field. The frame of such a definition is a rotation with a zero origin, and the same placement states no relation to the hole's own position, which the hole feature stores separately and the decoder leaves unread.
+**Known.** `creo_prt.md` §8.2 reads a positional section placement from a `07 S2D<N> 00` or `07 NONAME 00` record, and reads the section-location frame of a bounded `e3 S2D<digits> 00` definition. A hole-profile definition can store the frame and no placement record: the bytes between its two `e1` closes carry a class reference and an array of section-entity rows instead of the flip, sketch-plane and reference-row fields. The decoder reads no sketch plane, plane flip or reference rows for it, so it states no section transform. Its class-911 schema identifier and its `S2D` name do not select the owning feature, so the definition has an owner only through its generated entities or its `dim_id_tab`, and the labelled sibling record of the same class carries no `local_sys` or `transf` field. The frame of such a definition is a rotation with a zero origin, and the same placement states no relation to the hole's own position, which the hole feature stores separately. Where the positional feature record that encloses the
+definition repeats the frame as its type-12 transform, `creo_prt.md` §8.2 reads the
+section frame in the model from its placement record. A definition with no such
+record, or whose record does not agree, stays unplaced.
 
 A positional instance can also lack its own `S2D<digits> 00` name. The `e3` byte that follows the name of the preceding record is then followed at once by the `segtab_ptr` array header, `f8 <count> f7 <table-class>`, where a named instance stores `e3`, its name and the same header. `creo_prt.md` §8.2 ends a positional instance only at a named boundary, so these bytes stay in the preceding definition. The section has no placement or dimensions of its own, and a counterbore hole that uses it has no diameter, depth or counterbore size. Where a sketch and the feature that uses it store one section twice, the decoder takes the copy on the internal sketch datum as the section of the feature and reports `creo/feature.section-owner-inferred`. No stored field states that choice.
 

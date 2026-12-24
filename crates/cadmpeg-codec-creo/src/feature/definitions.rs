@@ -24,6 +24,10 @@ use super::segment_rows::{SegmentRow, SegmentRows};
 
 const EPS_PARAMETER_AGREEMENT: f64 = 1.0e-9;
 
+/// Largest relative difference between the frame of a placement record and the
+/// frame that the rows of its transform array give.
+const EPS_PLACEMENT_RECORD_AGREEMENT: f64 = 1.0e-9;
+
 /// The byte before `offset`. There is no preceding byte at the start of the
 /// payload, so a row at offset zero has no separator before it.
 fn preceding_byte(payload: &[u8], offset: usize) -> Option<u8> {
@@ -41,10 +45,15 @@ pub(crate) enum FeatureParameterFrameKind {
     /// kept apart from the other frames: only the path sketch plane of a sweep
     /// reads it.
     FramedLocalSystem,
-    /// Compact section-location body of a definition with a `07 S2D` header.
-    /// A copied section keeps the frame of its source, so placement does not
-    /// read it.
+    /// Compact section-location body of a definition with a `07 S2D` header, or
+    /// a labelled one that an `entities_to_hide` array follows. A copied section
+    /// keeps the frame of its source, so placement reads it only where another
+    /// record states the same frame.
     SectionRecord,
+    /// `local_sys` of the placement record of the feature whose section the
+    /// definition is, where that record names the section's own frame as its
+    /// base transform.
+    FeaturePlacement,
 }
 
 /// Record that owns a definition-space parameter frame.
@@ -1473,6 +1482,14 @@ pub(crate) struct DefinitionBodyPosition<'a> {
 pub(crate) struct SourcePosition(usize);
 
 impl FeatureDefinition {
+    /// The offset that a transform of this section carries: that of the section
+    /// placement record, or that of the definition when it stores no such record.
+    pub(crate) fn placement_offset(&self) -> usize {
+        self.section_3d
+            .as_ref()
+            .map_or(self.offset, |section| section.offset)
+    }
+
     /// The name that the `gsec_ptr` record of a labelled section states.
     pub(crate) fn section_name(&self) -> Option<&[u8]> {
         const NAME: &[u8] = b"\xe0\x0aname\0";
@@ -7357,6 +7374,34 @@ fn parameter_frame_owner(
     }
 }
 
+/// Whether a labelled `entities_to_hide` array starts at `offset` and the
+/// `rigid_data` record follows it. These are the successors of the
+/// section-location `local_sys` field.
+fn hidden_entities_before_rigid_data(payload: &[u8], offset: usize, end: usize) -> bool {
+    const HIDDEN_ENTITIES: &[u8] = b"\xe0\x01entities_to_hide\0";
+    const RIGID_DATA: &[u8] = b"\xe0\x00rigid_data\0";
+    let read = || {
+        let region = payload.get(..end)?;
+        region.get(offset..)?.strip_prefix(HIDDEN_ENTITIES)?;
+        let mut cursor = offset.checked_add(HIDDEN_ENTITIES.len())?;
+        if matches!(region.get(cursor), Some(0xf1..=0xf3)) {
+            cursor += 1;
+        }
+        if region.get(cursor) == Some(&0xe1) {
+            cursor += 1;
+        } else {
+            (region.get(cursor) == Some(&psb::token::ARRAY_OPEN)).then_some(())?;
+            let (count, mut next) = psb::reference_id(region, cursor + 1).ok()?;
+            for _ in 0..count {
+                (_, next) = psb::reference_id(region, next).ok()?;
+            }
+            cursor = next;
+        }
+        region.get(cursor..)?.starts_with(RIGID_DATA).then_some(())
+    };
+    read().is_some()
+}
+
 /// The section-location frame a compact signed rotation states, as the two
 /// in-plane directions, the plane normal, and the origin.
 ///
@@ -7547,7 +7592,8 @@ fn compact_frame_before_close<'a>(
 }
 
 /// The compact section-location frame of a definition with a `07 S2D<N> 00`
-/// header, read as the frame before the close like the nameless form.
+/// header. It has the closes of the nameless form: `e1 e3 e1 e3`, or the null
+/// successor fields.
 pub(crate) fn section_record_frame(
     payload: &[u8],
     start: usize,
@@ -7560,13 +7606,161 @@ pub(crate) fn section_record_frame(
     if length == 0 || !name.get(..length)?.iter().all(u8::is_ascii_digit) {
         return None;
     }
-    let (class_offset, body) = compact_frame_before_close(payload, header, end, cache)?;
+    let (class_offset, body) =
+        compact_frame_before_close(payload, header, end, cache).or_else(|| {
+            compact_frame_before_null_fields(payload, header, end, cache)
+                .map(|(class_offset, body, _)| (class_offset, body))
+        })?;
     Some(FeatureParameterFrame {
         kind: FeatureParameterFrameKind::SectionRecord,
         owner: FeatureParameterFrameOwner::SectionLocation,
         decoded_values: compact_section_location_frame(body, cache),
         body: body.to_vec(),
         offset: class_offset,
+    })
+}
+
+/// A compact rotation and origin as support slots: the x axis, three zeros, the
+/// y axis, and the origin.
+type CompactFrame<'a> = (&'a [u8], [f64; 12]);
+
+/// The compact frame that starts at `offset` in `region`.
+fn compact_frame_at<'a>(
+    region: &'a [u8],
+    offset: usize,
+    cache: &scalar::ScalarCache,
+) -> Option<CompactFrame<'a>> {
+    let tail = region.get(offset..)?;
+    let (supports, length) = scalar::decode_compact_plane_rotation_prefix(tail, cache)?;
+    Some((tail.get(..length)?, supports.get()))
+}
+
+/// The supports of `frame` after the rigid motion that `motion` states.
+fn moved_supports(motion: [f64; 12], frame: [f64; 12]) -> [f64; 12] {
+    let x = [motion[0], motion[1], motion[2]];
+    let y = [motion[6], motion[7], motion[8]];
+    let z = <[f64; 3]>::from(
+        cadmpeg_ir::math::Vector3::from(x).cross(cadmpeg_ir::math::Vector3::from(y)),
+    );
+    let turned = |at: usize| -> [f64; 3] {
+        std::array::from_fn(|axis| {
+            frame[at] * x[axis] + frame[at + 1] * y[axis] + frame[at + 2] * z[axis]
+        })
+    };
+    let [u, v, origin] = [turned(0), turned(6), turned(9)];
+    [
+        u[0],
+        u[1],
+        u[2],
+        0.0,
+        0.0,
+        0.0,
+        v[0],
+        v[1],
+        v[2],
+        origin[0] + motion[9],
+        origin[1] + motion[10],
+        origin[2] + motion[11],
+    ]
+}
+
+/// Whether two compact frames have the same axes and origin.
+fn same_supports(left: [f64; 12], right: [f64; 12]) -> bool {
+    left.into_iter().zip(right).all(|(left, right)| {
+        (left - right).abs()
+            <= EPS_PLACEMENT_RECORD_AGREEMENT * left.abs().max(right.abs()).max(1.0)
+    })
+}
+
+/// The offset after the row head `<type> f6 <index>` of a transform array at
+/// `offset`, with its type.
+fn transform_row_head(region: &[u8], offset: usize) -> Option<(u32, usize)> {
+    let (kind, cursor) = psb::reference_id(region, offset).ok()?;
+    (region.get(cursor) == Some(&0xf6)).then_some(())?;
+    let (_, cursor) = psb::reference_id(region, cursor + 1).ok()?;
+    Some((kind, cursor))
+}
+
+/// The frame in the model of a section without a placement record of its own,
+/// from the placement record of the feature that encloses the section.
+///
+/// The positional feature record opens `e3 <feature> f6 02 e1 e3`, the
+/// `local_sys` body of its placement record, and `f6 00`. The section that
+/// starts at `start` belongs to the last such record before it. The first row
+/// of the record's transform array has the type 12 and repeats the frame that
+/// the section stores. The placement frame is that frame, or, for a copied
+/// feature, that frame moved by the row of type 20 that follows. The frame is
+/// read only where these stored values agree.
+fn feature_placement_frame(
+    payload: &[u8],
+    previous: usize,
+    start: usize,
+    end: usize,
+    cache: &scalar::ScalarCache,
+) -> Option<FeatureParameterFrame> {
+    const RECORD_FIELDS: &[u8] = &[0xf6, 0x02, 0xe1, 0xe3];
+    const BASE_ROW: &[u8] = &[0x0c, 0xf6, 0x00];
+    const COPY_ROW: u32 = 20;
+    let own = payload.get(start..end)?;
+    (own.starts_with(b"\xe3S2D")
+        && find_bytes(payload, b"\x07S2D", start, end).is_none()
+        && find_bytes(payload, NAMELESS_PLACEMENT_HEADER, start, end).is_none())
+    .then_some(())?;
+    let (_, section_body, _) = compact_frame_before_null_fields(payload, start, end, cache)?;
+    let (_, section) = compact_frame_at(section_body, 0, cache)?;
+
+    let region = payload.get(..start)?;
+    let (record, placement_body, placement, fields) =
+        (previous..start).rev().find_map(|record| {
+            (region.get(record) == Some(&0xe3)).then_some(())?;
+            let (_, cursor) = psb::reference_id(region, record + 1).ok()?;
+            region.get(cursor..)?.strip_prefix(RECORD_FIELDS)?;
+            let body_start = cursor + RECORD_FIELDS.len();
+            let (body, supports) = compact_frame_at(region, body_start, cache)?;
+            let fields = body_start + body.len();
+            region
+                .get(fields..)?
+                .starts_with(&[0xf6, 0x00])
+                .then_some((record, body, supports, fields))
+        })?;
+
+    let mut base_row = BASE_ROW.to_vec();
+    base_row.extend_from_slice(section_body);
+    // The first row has a class reference: `e3 f7 <class>` stands before it.
+    let opens_array = |offset: usize| {
+        [3usize, 4].into_iter().any(|length| {
+            offset.checked_sub(length).is_some_and(|open| {
+                open >= fields
+                    && region.get(open..open + 2) == Some(&[0xe3, psb::token::ENTITY_REF])
+                    && psb::reference_id(region, open + 2).is_ok_and(|(_, next)| next == offset)
+            })
+        })
+    };
+    let mut bases = cadmpeg_core::bytes::find_iter(region.get(fields..)?, &base_row)
+        .map(|offset| fields + offset)
+        .filter(|&offset| opens_array(offset));
+    let base = bases.next()?;
+    bases.next().is_none().then_some(())?;
+
+    let agrees = same_supports(placement, section) || {
+        let copy = || {
+            let mut cursor = base + base_row.len();
+            if region.get(cursor..cursor + 2) == Some(&[0xf1, psb::token::ENTITY_REF]) {
+                (_, cursor) = psb::reference_id(region, cursor + 2).ok()?;
+            }
+            (region.get(cursor) == Some(&0xe3)).then_some(())?;
+            let (kind, body_start) = transform_row_head(region, cursor + 1)?;
+            (kind == COPY_ROW).then_some(())?;
+            Some(compact_frame_at(region, body_start, cache)?.1)
+        };
+        copy().is_some_and(|motion| same_supports(placement, moved_supports(motion, section)))
+    };
+    agrees.then_some(FeatureParameterFrame {
+        kind: FeatureParameterFrameKind::FeaturePlacement,
+        owner: FeatureParameterFrameOwner::PlacementRecord,
+        decoded_values: section_axes_and_origin(placement),
+        body: placement_body.to_vec(),
+        offset: record,
     })
 }
 
@@ -7637,6 +7831,21 @@ fn definitions_in_ranges(
                 .unwrap_or(end);
                 let body = payload[body_start..body_end].to_vec();
                 let owner = parameter_frame_owner(payload, field_offset, body_end);
+                if kind == FeatureParameterFrameKind::LocalSystem
+                    && !framed
+                    && owner == FeatureParameterFrameOwner::Other
+                    && hidden_entities_before_rigid_data(payload, body_end, end)
+                {
+                    parameter_frames.push(FeatureParameterFrame {
+                        kind: FeatureParameterFrameKind::SectionRecord,
+                        owner: FeatureParameterFrameOwner::SectionLocation,
+                        decoded_values: compact_section_location_frame(&body, &cache),
+                        body,
+                        offset: field_offset,
+                    });
+                    from = body_start;
+                    continue;
+                }
                 let decoded_values = if kind == FeatureParameterFrameKind::LocalSystem
                     && owner == FeatureParameterFrameOwner::SectionLocation
                 {
@@ -7668,6 +7877,15 @@ fn definitions_in_ranges(
                 unlabelled_section_location_frame(payload, start, end, &cache)
                     .or_else(|| section_record_frame(payload, start, end, &cache)),
             );
+        }
+        if positional && parameter_frames.is_empty() {
+            let previous = index
+                .checked_sub(1)
+                .and_then(|before| starts.get(before))
+                .map_or(0, |entry| entry.offset);
+            parameter_frames.extend(feature_placement_frame(
+                payload, previous, start, end, &cache,
+            ));
         }
         parameter_frames
             .as_mut_slice()
@@ -8841,6 +9059,9 @@ pub(crate) mod test_support;
 
 #[cfg(test)]
 mod owners_tests;
+
+#[cfg(test)]
+mod placement_record_tests;
 
 #[cfg(test)]
 mod section_pointer_tests;

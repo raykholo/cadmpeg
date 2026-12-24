@@ -38,6 +38,7 @@ use crate::surface::{PositionalCylinderFrame, SurfaceBodyBoundary, SurfaceParame
 
 mod blend;
 mod start_cap;
+mod stored_sections;
 
 #[test]
 fn generated_planar_table_shape_rejects_duplicate_entity_ids() {

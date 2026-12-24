@@ -3645,6 +3645,18 @@ pub(crate) fn scan_bytes<'a>(
             &nonvisible_planes,
         );
     }
+    placement::place_sections_on_sketch_plane_rows(
+        &mut feature_section_transforms,
+        &feature_definitions,
+        &placement_sources,
+        &nonvisible_surface_rows,
+        &nonvisible_planes,
+        &nonvisible_surface_prototype_records,
+    );
+    placement::place_sections_of_feature_records(
+        &mut feature_section_transforms,
+        &feature_definitions,
+    );
     let (feature_entities, feature_entity_references) = feature_entity_graph(sections)?;
     let audit_events = feature_audit_events(sections)?;
     let replaced_types = feature::operations::audit_replaced_types(&audit_events);
