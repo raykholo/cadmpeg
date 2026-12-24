@@ -51,6 +51,7 @@ fn section_segment_radius_constraints_for_emitted(
         sketch,
         emitted,
         available_parameters,
+        &mut Vec::new(),
     )
     .expect("compute the checked section segment radius constraints for emitted")
 }

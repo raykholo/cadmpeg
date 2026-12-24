@@ -370,6 +370,9 @@ pub(crate) enum CreoLossCode {
     SectionDiameterValueUnresolved,
     /// A section distance parameter disagrees with its solved operand distance.
     SectionDimensionBindingContradiction,
+    /// A section radius takes the dimension row whose ordinal equals its radius
+    /// key, and nothing stored tests that row.
+    SectionRadiusDimensionAssumed,
     /// Referenced configuration driver tables retain unresolved traversal.
     ConfigurationDriverUnresolved,
     /// Active curve-equation records with prohibited constructs were not evaluated.
@@ -595,6 +598,7 @@ impl CreoLossCode {
             Self::SectionSolverVariableMissing => "section.solver-variable-missing",
             Self::SectionDimensionValueUnresolved => "section.dimension-value-unresolved",
             Self::SectionDimensionBindingContradiction => "section.dimension-binding-contradiction",
+            Self::SectionRadiusDimensionAssumed => "section.radius-dimension-assumed",
             Self::SectionDiameterValueUnresolved => "section.diameter-value-unresolved",
             Self::ConfigurationDriverUnresolved => "configuration.driver-unresolved",
             Self::CurveExpressionProhibited => "curve-expression.prohibited",
@@ -783,6 +787,7 @@ impl CreoLossCode {
             | Self::SectionSolverVariableMissing
             | Self::SectionDimensionValueUnresolved
             | Self::SectionDimensionBindingContradiction
+            | Self::SectionRadiusDimensionAssumed
             | Self::SectionDiameterValueUnresolved
             | Self::ConfigurationDriverUnresolved
             | Self::CurveExpressionProhibited
@@ -974,6 +979,7 @@ impl CreoLossCode {
             | Self::SectionSolverVariableMissing
             | Self::SectionDimensionValueUnresolved
             | Self::SectionDimensionBindingContradiction
+            | Self::SectionRadiusDimensionAssumed
             | Self::SectionDiameterValueUnresolved
             | Self::ConfigurationDriverUnresolved
             | Self::CurveExpressionProhibited
@@ -1221,6 +1227,7 @@ mod tests {
                 "section.dimension-value-unresolved",
                 "section.diameter-value-unresolved",
                 "section.dimension-binding-contradiction",
+                "section.radius-dimension-assumed",
                 "configuration.driver-unresolved",
                 "curve-expression.prohibited",
                 "curve-expression.solve-unresolved",

@@ -27,7 +27,10 @@ use super::super::sketch::equations_scalar::{
     section_equation_function_thirty_one_point_coordinate_rows,
     section_equation_radial_constraint_rows,
 };
-use super::super::sketch::radii::section_radius_relation_arc;
+use super::super::sketch::radii::{
+    section_radius_key_dimension, section_radius_relation_arc, section_relation_dimension_ordinal,
+    RadiusKeyEvidence,
+};
 use super::super::sketch::skamp::{section_segment_rows, unique_decoded_section_segment};
 use super::super::sketch_ids::{sketch_constraint_id, sketch_entity_id};
 use crate::decode::section::relation::{
@@ -363,6 +366,8 @@ struct SectionSegmentRadiusBinding {
     field: SegmentRadiusField,
     offset: usize,
     typed_circle: Option<(u32, ParameterId)>,
+    /// Whether nothing stored tests the dimension of `typed_circle`.
+    assumed: bool,
 }
 
 fn section_segment_radius_bindings(
@@ -391,6 +396,7 @@ fn section_segment_radius_bindings(
                 field,
                 offset: segment.offset,
                 typed_circle: None,
+                assumed: false,
             });
         }
     }
@@ -400,9 +406,12 @@ fn section_segment_radius_bindings(
         } else {
             format!("circle:offset:{}", segment.offset)
         };
-        let typed_circle = if unique_segment_ids.contains(&segment.external_id) {
+        let radius = section_radius_key_dimension(definition, segment.radius_ref);
+        let typed_circle = if unique_segment_ids.contains(&segment.external_id)
+            && radius.evidence != RadiusKeyEvidence::Contradicted
+        {
             match (
-                usize::try_from(segment.radius_ref).ok(),
+                usize::try_from(radius.ordinal).ok(),
                 definition.dimensions.as_ref(),
             ) {
                 (Some(ordinal), Some(dimensions)) => {
@@ -419,6 +428,7 @@ fn section_segment_radius_bindings(
             field: SegmentRadiusField::Primary,
             offset: segment.offset,
             typed_circle,
+            assumed: radius.evidence == RadiusKeyEvidence::Assumed,
         });
     }
     for segment in segments.rows.opaque() {
@@ -438,6 +448,7 @@ fn section_segment_radius_bindings(
                 field,
                 offset: segment.offset,
                 typed_circle: None,
+                assumed: false,
             });
         }
     }
@@ -488,11 +499,20 @@ pub(in super::super) fn section_segment_radius_constraints(
     Ok(constraints)
 }
 
+/// The note for a radius that takes the dimension row whose ordinal equals its
+/// radius key, with no stored value that tests the row.
+fn radius_dimension_assumed_loss() -> cadmpeg_ir::report::loss::LossNote {
+    crate::loss::CreoLossCode::SectionRadiusDimensionAssumed.note(
+        "No relation names the dimension of a section radius and no stored radius tests it; the radius takes the dimension row whose ordinal equals its radius key.",
+    )
+}
+
 pub(in super::super) fn section_segment_radius_constraints_for_emitted(
     definition: &crate::feature::definitions::FeatureDefinition,
     sketch: &SketchId,
     emitted: &BTreeSet<SketchEntityId>,
     available_parameters: &BTreeSet<ParameterId>,
+    losses: &mut Vec<cadmpeg_ir::report::loss::LossNote>,
 ) -> Result<Vec<(SectionRelation, usize)>, cadmpeg_core::CodecError> {
     let bindings = section_segment_radius_bindings(definition, sketch)?;
     let mut constraints = Vec::new();
@@ -509,6 +529,14 @@ pub(in super::super) fn section_segment_radius_constraints_for_emitted(
             available_parameters,
         )? && constraint.kind.is_stated();
         if reconciled {
+            if binding.assumed
+                && matches!(
+                    constraint.kind,
+                    SectionRelationKind::Radius { .. } | SectionRelationKind::Diameter { .. }
+                )
+            {
+                losses.push(radius_dimension_assumed_loss());
+            }
             constraints.push((constraint, offset));
         }
     }
@@ -1384,7 +1412,7 @@ fn native_section_dimension_constraint_definition(
     let parameter = match definition
         .dimensions
         .as_ref()
-        .zip(usize::try_from(relation.dimension_id).ok())
+        .zip(usize::try_from(section_relation_dimension_ordinal(definition, relation)).ok())
         .filter(|_| section_zero_difference_line(definition, relation).is_none())
     {
         Some((dimensions, ordinal)) => {
@@ -1472,57 +1500,6 @@ fn linear_binding_contradicts(
     );
     (distance - value).abs()
         > EPS_SECTION_DIMENSION_BINDING * distance.abs().max(value.abs()).max(1.0)
-}
-
-/// Whether a type-5 or type-6 relation names a dimension that another stored
-/// statement of the same radius variable refutes: its `var_arr` scalar, or a
-/// type-14 radial relation on that variable.
-fn radius_binding_contradicts(
-    definition: &crate::feature::definitions::FeatureDefinition,
-    relation: &crate::feature::definitions::FeatureRelation,
-) -> bool {
-    let Some(dimensions) = definition.dimensions.as_ref() else {
-        return false;
-    };
-    // A radial dimension stores the radius, also for the diameter type.
-    let radius_of = |ordinal: u32| {
-        let dimension = dimensions.rows.get(usize::try_from(ordinal).ok()?)?;
-        matches!(dimension.dimension_type, 1..=5)
-            .then(|| dimension.value.resolved())
-            .flatten()
-            .map(f64::abs)
-    };
-    let radius_id = relation.dimension_id;
-    let Some(bound) = radius_of(radius_id) else {
-        return false;
-    };
-    let scalars = definition
-        .variables
-        .iter()
-        .filter(|variables| variables.is_complete())
-        .flat_map(|variables| &variables.rows)
-        .filter(|row| {
-            row.variable_type == crate::feature::definitions::VariableType::Radius
-                && row.key == radius_id
-        })
-        .filter_map(|row| row.value.value());
-    let radial_relations = definition
-        .relations
-        .iter()
-        .flat_map(|relations| &relations.rows)
-        .filter(|row| {
-            row.relation_type == 14
-                && row.sign == 1
-                && row.operand_vectors.is_some_and(|vectors| {
-                    vectors[0] == [Some(radius_id), Some(0), Some(0), Some(0)]
-                        && vectors[1] == [Some(0); 4]
-                        && vectors[2] == [Some(15), Some(0), Some(0), Some(0)]
-                })
-        })
-        .filter_map(|row| radius_of(row.dimension_id));
-    scalars
-        .chain(radial_relations)
-        .any(|stated| linear_binding_contradicts(bound, [0.0; 2], [stated, 0.0], None))
 }
 
 fn linear_locus_point_id(
@@ -1783,7 +1760,10 @@ pub(super) fn section_dimension_constraints_with_losses_resolved(
                 let dimension = match definition
                     .dimensions
                     .as_ref()
-                    .zip(usize::try_from(relation.dimension_id).ok())
+                    .zip(
+                        usize::try_from(section_relation_dimension_ordinal(definition, relation))
+                            .ok(),
+                    )
                 {
                     Some((dimensions, ordinal)) => capture_constraint_refusal(
                         &mut coordinate_refusal,
@@ -2065,15 +2045,15 @@ pub(super) fn section_dimension_constraints_with_losses_resolved(
                 if coordinate_refusal.is_some() {
                     return None;
                 }
-                let radius_contradicts = matches!(relation.relation_type, 5 | 6)
+                let radius_evidence = (matches!(relation.relation_type, 5 | 6)
                     && matches!(
                         typed,
                         Some(
                             SectionRelationKind::Radius { .. }
                                 | SectionRelationKind::Diameter { .. }
                         )
-                    )
-                    && radius_binding_contradicts(definition, relation);
+                    ))
+                .then(|| section_radius_key_dimension(definition, relation.dimension_id).evidence);
                 let mut distance_contradicts = typed.as_ref().zip(dimension.as_ref()).is_some_and(
                     |(typed, (dimension, _))| {
                         dimension.value.resolved().is_some_and(|value| {
@@ -2150,12 +2130,14 @@ pub(super) fn section_dimension_constraints_with_losses_resolved(
                             "Section distance parameter disagrees with solved operand distance; relation retains native operands without the parameter.",
                         ),
                     );
-                } else if radius_contradicts {
+                } else if radius_evidence == Some(RadiusKeyEvidence::Contradicted) {
                     losses.push(
                         crate::loss::CreoLossCode::SectionDimensionBindingContradiction.note(
                             "Section radius parameter disagrees with the stored radius of its arc; the radial constraint keeps its selected dimension parameter.",
                         ),
                     );
+                } else if radius_evidence == Some(RadiusKeyEvidence::Assumed) {
+                    losses.push(radius_dimension_assumed_loss());
                 }
                 let id = if unique_relation_id {
                     sketch_constraint_id(sketch, format_args!("relation:{}", relation.relation_id))?
@@ -2537,6 +2519,7 @@ mod tests {
                 &sketch,
                 &emitted,
                 &BTreeSet::new(),
+                &mut Vec::new(),
             )
             .expect("emitted radius row")
             .len(),
@@ -2601,7 +2584,8 @@ mod tests {
                     &definition,
                     &sketch,
                     &BTreeSet::new(),
-                    &BTreeSet::new()
+                    &BTreeSet::new(),
+                    &mut Vec::new()
                 )
                 .expect("build the emitted section segment radius constraints")
                 .len(),

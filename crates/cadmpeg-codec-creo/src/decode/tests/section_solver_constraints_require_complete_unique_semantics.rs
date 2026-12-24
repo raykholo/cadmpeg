@@ -10,6 +10,7 @@ mod linear_dimensions;
 mod midpoint_constraints;
 mod point_coordinates;
 mod radius_constraints;
+mod radius_keys;
 mod relation_dimensions;
 mod saved_points;
 mod signed_differences;

@@ -815,7 +815,7 @@ constraint?
 The supported type-six relation form has sign `1`,
 `a=[first_point,second_point,0,1]`, `b=[center_point,0,0,0]`, and a complete
 four-slot `c` selector; it binds a complete linear dimension to the unique arc
-with the matching endpoint pair, center, and radius dimension index. Type four
+with the matching endpoint pair, center, and radius key. Type four
 produces a diameter constraint; the other linear dimension types produce a
 radius constraint. An incomplete or ambiguous form remains native.
 Function-13 rows with two type-2 point ordinates and a zero type-7 auxiliary
@@ -936,9 +936,9 @@ a fallback.
 
 ### SP-11. `relat_ptr` operand-vector roles
 
-**Question.** Which remaining type-specific tuple shapes and selectors have transferable reference or scalar roles? Which field names the dimension of a type-five or type-six radius relation, and what does a type-zero sign-zero row with dimension ordinal 0 state when its joined incidence is not an active unary orientation?
+**Question.** Which remaining type-specific tuple shapes and selectors have transferable reference or scalar roles? Which field names the dimension of a radius key that no type-14 relation names, and what does a type-zero sign-zero row with dimension ordinal 0 state when its joined incidence is not an active unary orientation?
 
-**Known.** The three tuples use relation-type-specific namespaces. Point keys, order-table internal identifiers, radius keys, selectors, nulls, and scalar coefficients are distinct roles. Complete source tuples remain native data. Only independently joined slots supply object references; joined `skamp_ptr` items supply entity and sense operands separately. The arc's radius key, read as a `dimtab_ptr` ordinal, does not name the dimension of a type-five or type-six relation: in one corpus section the dimension at that ordinal stores 2.116, while the type-14 relation on the same radius key and the solved trim arc both state 6.852. A type-zero relation with sign zero and dimension ordinal 0 that joins an active unary orientation incidence names no dimension (`creo_prt.md` §5). In `nist_ctc_01_asme1_rd_cr10030.prt.5`, relation 8 of the sections at offsets `415910` and `418744` has the same sign and ordinal but joins an inactive type-three incidence with two items.
+**Known.** The three tuples use relation-type-specific namespaces. Point keys, order-table internal identifiers, radius keys, selectors, nulls, and scalar coefficients are distinct roles. Complete source tuples remain native data. Only independently joined slots supply object references; joined `skamp_ptr` items supply entity and sense operands separately. The selector of a type-six relation is a radius key, and a type-14 relation on the key names its dimension row (`creo_prt.md` §5). A key read as a `dimtab_ptr` ordinal can name another dimension, so that reading reports `section.radius-dimension-assumed` when no stored radius tests it. A type-zero relation with sign zero and dimension ordinal 0 that joins an active unary orientation incidence names no dimension (`creo_prt.md` §5). In `nist_ctc_01_asme1_rd_cr10030.prt.5`, relation 8 of the sections at offsets `415910` and `418744` has the same sign and ordinal but joins an inactive type-three incidence with two items.
 
 **Need.** Obtain complete tuple productions with independently bounded point, order, radius, and incidence joins for each unresolved shape. Preserve scalar coefficients and selector values without treating them as object indices. For radius relations, save one arc with a driving radius dimension, then change only the radius value and then only the dimension order, and compare `dimtab_ptr`, the relation tuples, and the `var_arr` radius rows.
 

@@ -133,18 +133,14 @@ pub(in crate::decode) fn section_radii_with_coordinates(
             let Some(_) = section_radius_relation_arc(definition, relation) else {
                 continue;
             };
-            let Some(dimension) = section_relation_length_dimension(definition, relation) else {
+            let binding = section_radius_key_dimension(definition, relation.dimension_id);
+            if binding.evidence == RadiusKeyEvidence::Contradicted {
+                continue;
+            }
+            let Some(dimension) = section_length_dimension(definition, binding.ordinal) else {
                 continue;
             };
-            let Some(value) = dimension
-                .value
-                .resolved()
-                .filter(|value| value.is_finite() && *value > 0.0)
-            else {
-                continue;
-            };
-            let radius = value;
-            let Some(radius) = PositiveLength::new(radius) else {
+            let Some(radius) = dimension.value.resolved().and_then(PositiveLength::new) else {
                 continue;
             };
             append_radius_candidate(&mut candidates, relation.dimension_id, radius.get());
@@ -168,7 +164,11 @@ pub(in crate::decode) fn section_radii_with_coordinates(
             })
         {
             let radius_id = circle.radius_ref;
-            let Some(dimension) = dimensions.rows.get(index_from_u32(radius_id)) else {
+            let binding = section_radius_key_dimension(definition, radius_id);
+            if binding.evidence == RadiusKeyEvidence::Contradicted {
+                continue;
+            }
+            let Some(dimension) = dimensions.rows.get(index_from_u32(binding.ordinal)) else {
                 continue;
             };
             let Some(value) = dimension
@@ -342,13 +342,136 @@ pub(super) fn section_relation_length_dimension<'a>(
     definition: &'a crate::feature::definitions::FeatureDefinition,
     relation: &crate::feature::definitions::FeatureRelation,
 ) -> Option<&'a crate::feature::definitions::FeatureDimension> {
+    section_length_dimension(definition, relation.dimension_id)
+}
+
+fn section_length_dimension(
+    definition: &crate::feature::definitions::FeatureDefinition,
+    ordinal: u32,
+) -> Option<&crate::feature::definitions::FeatureDimension> {
     let dimension = definition
         .dimensions
         .as_ref()
         .filter(|table| feature_dimension_table_complete(table))?
         .rows
-        .get(usize::try_from(relation.dimension_id).ok()?)?;
+        .get(usize::try_from(ordinal).ok()?)?;
     matches!(dimension.dimension_type, 1..=5).then_some(dimension)
+}
+
+/// What the section stores about the dimension row that sizes a radius key.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(in crate::decode) enum RadiusKeyEvidence {
+    /// Active type-fourteen relations on the key name this row.
+    Stated,
+    /// No relation names a row. The row whose ordinal equals the key has the
+    /// value of the stored radius with that key.
+    Agreeing,
+    /// No relation names a row and no stored radius tests the row whose
+    /// ordinal equals the key.
+    Assumed,
+    /// A stored radius or a type-fourteen relation on the key has a value
+    /// other than the value of the row.
+    Contradicted,
+}
+
+/// The `dimtab_ptr` ordinal that sizes a radius key.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(in crate::decode) struct RadiusKeyDimension {
+    pub(in crate::decode) ordinal: u32,
+    pub(in crate::decode) evidence: RadiusKeyEvidence,
+}
+
+/// Selects the dimension row of a radius key: the one row that active
+/// type-fourteen relations on the key name, else the row whose ordinal equals
+/// the key.
+pub(in crate::decode) fn section_radius_key_dimension(
+    definition: &crate::feature::definitions::FeatureDefinition,
+    radius_id: u32,
+) -> RadiusKeyDimension {
+    let stated = definition
+        .relations
+        .iter()
+        .filter(|relations| feature_relation_table_complete(relations))
+        .flat_map(|relations| &relations.rows)
+        .filter(|row| {
+            row.relation_type == 14
+                && row.sign == 1
+                && row.operand_vectors.is_some_and(|vectors| {
+                    vectors[0] == [Some(radius_id), Some(0), Some(0), Some(0)]
+                        && vectors[1] == [Some(0); 4]
+                        && vectors[2] == [Some(15), Some(0), Some(0), Some(0)]
+                })
+                && !section_solver_relation_is_disabled(definition, row.relation_id)
+                && section_length_dimension(definition, row.dimension_id).is_some()
+        })
+        .map(|row| row.dimension_id)
+        .collect::<BTreeSet<_>>();
+    let named = match (stated.first(), stated.len()) {
+        (Some(ordinal), 1) => Some(*ordinal),
+        _ => None,
+    };
+    let ordinal = named.unwrap_or(radius_id);
+    // A radial dimension stores the radius, also for the diameter type.
+    let radius_of = |ordinal| {
+        section_length_dimension(definition, ordinal)?
+            .value
+            .resolved()
+            .map(f64::abs)
+    };
+    let Some(bound) = radius_of(ordinal) else {
+        return RadiusKeyDimension {
+            ordinal,
+            evidence: if named.is_some() {
+                RadiusKeyEvidence::Stated
+            } else {
+                RadiusKeyEvidence::Assumed
+            },
+        };
+    };
+    let mut radii = definition
+        .variables
+        .iter()
+        .filter(|variables| variables.is_complete())
+        .flat_map(|variables| &variables.rows)
+        .filter(|row| row.variable_type == VariableType::Radius && row.key == radius_id)
+        .filter_map(|row| row.value.value())
+        .chain(
+            definition
+                .segments
+                .iter()
+                .flat_map(|segments| segments.rows.circles())
+                .filter(|circle| circle.radius_ref == radius_id)
+                .filter_map(|circle| saved_section_circle_values(definition, circle))
+                .map(|(_, radius)| radius),
+        )
+        .chain(stated.iter().copied().filter_map(radius_of))
+        .peekable();
+    let tested = radii.peek().is_some();
+    let agrees = radii.all(|radius| {
+        (radius - bound).abs() <= EPS_RADIUS_AGREEMENT * radius.abs().max(bound).max(1.0)
+    });
+    RadiusKeyDimension {
+        ordinal,
+        evidence: match (agrees, named.is_some(), tested) {
+            (false, _, _) => RadiusKeyEvidence::Contradicted,
+            (true, true, _) => RadiusKeyEvidence::Stated,
+            (true, false, true) => RadiusKeyEvidence::Agreeing,
+            (true, false, false) => RadiusKeyEvidence::Assumed,
+        },
+    }
+}
+
+/// The `dimtab_ptr` ordinal of a relation. The selector of a type-five or
+/// type-six radius relation is a radius key; other selectors are ordinals.
+pub(in crate::decode) fn section_relation_dimension_ordinal(
+    definition: &crate::feature::definitions::FeatureDefinition,
+    relation: &crate::feature::definitions::FeatureRelation,
+) -> u32 {
+    if matches!(relation.relation_type, 5 | 6) && relation.sign == 1 {
+        section_radius_key_dimension(definition, relation.dimension_id).ordinal
+    } else {
+        relation.dimension_id
+    }
 }
 
 fn section_type5_radius_arc<'a>(
@@ -356,7 +479,10 @@ fn section_type5_radius_arc<'a>(
     relation: &crate::feature::definitions::FeatureRelation,
 ) -> Option<&'a crate::feature::definitions::FeatureSegment> {
     (relation.relation_type == 5 && relation.sign == 1).then_some(())?;
-    section_relation_length_dimension(definition, relation)?;
+    section_length_dimension(
+        definition,
+        section_relation_dimension_ordinal(definition, relation),
+    )?;
     let vectors = relation.operand_vectors?;
     let [Some(first_point), Some(0), Some(second_point), Some(0)] = vectors[0] else {
         return None;
@@ -381,7 +507,10 @@ fn section_type6_radius_arc<'a>(
     relation: &crate::feature::definitions::FeatureRelation,
 ) -> Option<&'a crate::feature::definitions::FeatureSegment> {
     (relation.relation_type == 6 && relation.sign == 1).then_some(())?;
-    section_relation_length_dimension(definition, relation)?;
+    section_length_dimension(
+        definition,
+        section_relation_dimension_ordinal(definition, relation),
+    )?;
     let vectors = relation.operand_vectors?;
     let [Some(first_point), Some(second_point), Some(0), Some(1)] = vectors[0] else {
         return None;
@@ -414,7 +543,7 @@ pub(in crate::decode) fn section_radius_relation_arc<'a>(
 
 fn unique_section_radius_arc(
     definition: &crate::feature::definitions::FeatureDefinition,
-    dimension_id: u32,
+    radius_id: u32,
     first_point: u32,
     second_point: u32,
     center: u32,
@@ -424,7 +553,7 @@ fn unique_section_radius_arc(
         matches!(
             segment.kind,
             crate::feature::definitions::FeatureSegmentKind::Arc(_)
-        ) && segment.radius_ref == Some(dimension_id)
+        ) && segment.radius_ref == Some(radius_id)
             && segment.center_id == Some(center)
             && (segment.point_ids() == [first_point, second_point]
                 || segment.point_ids() == [second_point, first_point])

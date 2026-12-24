@@ -740,6 +740,7 @@ pub(in super::super) fn transfer_sketches(
             &sketch_id,
             &emitted_entity_ids,
             &available_parameter_ids,
+            losses,
         )? {
             annotate(
                 annotations,

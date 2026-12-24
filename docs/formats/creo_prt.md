@@ -3835,7 +3835,8 @@ row is admitted only when its complete fixed field sequence and final
 compound-close decode within the table extent.
 A type-10 `segtab` row is a full circle. It has no endpoint identifiers;
 the second point slot is the structural value one, `cntrid` selects the center
-point, and `radius` selects the ordinal radius or diameter dimension. A
+point, and `radius` is a radius key. The key selects the radius or diameter
+dimension as stated for type-14 relations below. A
 type-three selected dimension stores the radius. A type-four selected dimension
 also stores the radius; its diameter value is twice that stored scalar. The
 positive stored scalar is the solved geometric radius in both forms.
@@ -4284,28 +4285,44 @@ angle-direction selectors.
 A type-five relation with
 `a=[first_point,0,second_point,0]`, `b=[center_point,10,0,1]`,
 `c=[16,15,0,0]`, and sign `1` binds the selected linear dimension to the
-unique arc whose endpoint pair, center, and `radius` dimension index match
-those stored operands. Endpoint order does not affect the radius. The selected
-dimension is the neutral radius constraint parameter, except that a type-four
+unique arc whose endpoint pair, center, and `radius` key match those stored
+operands. The stored selector is a radius key, not a `dimtab_ptr` ordinal; the
+key selects the dimension as stated below. Endpoint order does not affect the
+radius. The selected dimension is the neutral radius constraint parameter, except that a type-four
 dimension produces a diameter constraint whose parameter is twice its stored
 radius.
 
 A type-six relation with sign `1`, complete vectors
 `a=[first_point,second_point,0,1]`, `b=[center_point,0,0,0]`, and a complete
 four-slot `c` selector binds the selected linear dimension to the unique arc
-whose endpoint pair, center, and `radius` dimension index match those stored
-operands. Endpoint order does not affect the radius. The `c` selector must be
+whose endpoint pair, center, and `radius` key match those stored operands. The
+stored selector is a radius key here too. Endpoint order does not affect the radius. The `c` selector must be
 complete but does not select a different arc in this form. The selected
 dimension is the neutral radius constraint parameter, except that a type-four
 dimension produces a diameter constraint whose parameter is twice its stored
 radius. An incomplete selector, incomplete dimension or relation table, or
 ambiguous arc identity remains a native relation.
 
-The `radius` field of an arc is a radius key. When the `var_arr` radius with
-that key, or a type-14 relation on it, states a different radius than the
-selected dimension stores, the radial constraint keeps the selected dimension
-parameter and reports `section.dimension-binding-contradiction`. The field that
-names the dimension of a type-five or type-six relation is open (SP-11).
+The `radius` field of an arc or circle and the selector of a type-five or
+type-six relation are radius keys. The dimension row of a key is the one row
+that active type-14 relations on the key name. When no type-14 relation names a
+row, or two name different rows, the reader takes the row whose ordinal equals
+the key and tests it against the `var_arr` radius with that key, the saved
+radius of a circle with that key, and each type-14 dimension on the key. With
+no such value, the reading is an assumption and reports
+`section.radius-dimension-assumed`. When a value disagrees by more than
+`1e-9 * max(1, abs(value), radius)`, a type-five or type-six constraint keeps
+the dimension parameter and reports `section.dimension-binding-contradiction`,
+a circle keeps its native radius field without a parameter, and the row
+supplies no radius to the section solve.
+In `nist_ctc_01_asme1_rd_cr10030.prt.5`, relations `20` and `21` of the section
+with arc `41` at offset `423288` are type-six rows with selector `6`, the key of
+that arc. Type-14 relation `93` on key `6` names dimension row `12`,
+which stores `6.85246`; the saved arc has the same radius. Dimension row `6`
+stores `2.1156`. Circle `132` of that section has key `10`: the type-3
+`var_arr` row with key `10` stores `20`, and dimension row `10` stores
+`6.2936`. The type-five form has no row that separates a key from an ordinal;
+it takes the type-six reading.
 
 A type-14 relation with `a=[radius_id,0,0,0]`, `b=[0,0,0,0]`,
 `c=[15,0,0,0]`, and sign `1` binds the selected dimension value to the
