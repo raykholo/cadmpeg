@@ -16,6 +16,7 @@ use cadmpeg_ir::math::{Point3, Vector3};
 const TOOL: i64 = 100;
 
 /// A planar face across x, with the carrier normal along +x.
+#[derive(Clone, Copy)]
 struct Across {
     face: i64,
     x: f64,
@@ -102,37 +103,38 @@ fn state(state_id: i64) -> AsmDeltaState {
     }
 }
 
-/// The faces that the tool operand of a Split names, between the state of
-/// `before` and the state of `after`. Without `after`, no stored state follows.
-fn named(mut operand: DesignFaceOperand, before: &[Across], after: Option<&[Across]>) -> Vec<i64> {
-    let previous = topology(before);
-    let result = after.map_or_else(|| previous.clone(), topology);
+/// The faces that the tool operand of a Split names. `states` holds the state
+/// before the Split first and the state after it last. One state alone has no
+/// stored state after the Split.
+fn named(mut operand: DesignFaceOperand, states: &[&[Across]]) -> Vec<i64> {
     let scope = DesignParameterScope::empty("f3d:test:scope#10", DesignFeatureKind::Split, 10);
-    let history = crate::test_support::history::history(
+    let mut newest_first: Vec<_> = (1..)
+        .zip(states)
+        .map(|(id, rows)| (state(id), Some(topology(rows)), Vec::new()))
+        .collect();
+    newest_first.reverse();
+    let histories = vec![crate::test_support::history::history(
         "f3d:test:history#1".into(),
         0,
         None,
         false,
-        vec![
-            (state(2), Some(result), Vec::new()),
-            (state(1), Some(previous.clone()), Vec::new()),
-        ],
-    );
-    let unlinked = state(3);
-    let histories = Vec::new();
+        newest_first,
+    )];
+    let history = &histories[0];
     let held = crate::history_records::HeldTopologies::new(&histories);
+    let unlinked = state(9);
     bind_historical_face_operand_candidates(
         &mut operand,
         &FaceOperandTransition {
             scope: &scope,
-            history: &history,
-            state: if after.is_some() {
+            history,
+            state: if states.len() > 1 {
                 &history.states()[0]
             } else {
                 &unlinked
             },
-            previous: &history.states()[1],
-            topology: &previous,
+            previous: history.states().last().unwrap(),
+            topology: &topology(states[0]),
             held: &held,
         },
         &[],
@@ -144,73 +146,57 @@ fn named(mut operand: DesignFaceOperand, before: &[Across], after: Option<&[Acro
     operand.resolved_face_slots
 }
 
+const STEP: Across = across(TOOL, 4.0, true);
+const LEFT: Across = across(101, 0.0, false);
+const RIGHT: Across = across(102, 10.0, true);
 /// A stepped block: the step face at x = 4 and the end faces at 0 and 10.
-const BLOCK: [Across; 3] = [
-    across(TOOL, 4.0, true),
-    across(101, 0.0, false),
-    across(102, 10.0, true),
-];
+const BLOCK: [Across; 3] = [STEP, LEFT, RIGHT];
+/// The block after a cut along its step face.
+const CUT: [Across; 4] = [STEP, LEFT, RIGHT, across(103, 4.0, false)];
 
 #[test]
 fn a_cut_along_the_plane_of_the_one_candidate_names_it() {
-    let after = [
-        across(TOOL, 4.0, true),
-        across(101, 0.0, false),
-        across(102, 10.0, true),
-        across(103, 4.0, false),
-    ];
-    assert_eq!(
-        named(operand([0, 0], &[TOOL]), &BLOCK, Some(&after)),
-        [TOOL]
-    );
+    assert_eq!(named(operand([0, 0], &[TOOL]), &[&BLOCK, &CUT]), [TOOL]);
 }
 
 #[test]
 fn a_cut_on_another_plane_leaves_the_tool_unnamed() {
     let after = [
-        across(TOOL, 4.0, true),
-        across(101, 0.0, false),
-        across(102, 10.0, true),
+        STEP,
+        LEFT,
+        RIGHT,
         across(103, 7.0, false),
         across(104, 7.0, true),
     ];
-    assert!(named(operand([0, 0], &[TOOL]), &BLOCK, Some(&after)).is_empty());
+    assert!(named(operand([0, 0], &[TOOL]), &[&BLOCK, &after]).is_empty());
 }
 
 #[test]
 fn a_piece_of_the_divided_candidate_proves_no_cut_along_it() {
-    let after = [
-        across(TOOL, 4.0, true),
-        across(101, 0.0, false),
-        across(102, 10.0, true),
-        across(103, 4.0, true),
-    ];
-    assert!(named(operand([0, 0], &[TOOL]), &BLOCK, Some(&after)).is_empty());
+    let after = [STEP, LEFT, RIGHT, across(103, 4.0, true)];
+    assert!(named(operand([0, 0], &[TOOL]), &[&BLOCK, &after]).is_empty());
 }
 
+/// A new opposed face can be a piece of the one that was there, so a real cut
+/// beside an untouched opposed face stays unproven too.
 #[test]
-fn a_replaced_opposed_face_proves_no_cut_along_the_candidate() {
-    let before = [across(TOOL, 4.0, true), across(105, 4.0, false)];
-    let after = [
-        across(TOOL, 4.0, true),
-        across(106, 4.0, false),
-        across(107, 4.0, false),
-    ];
-    assert!(named(operand([0, 0], &[TOOL]), &before, Some(&after)).is_empty());
+fn an_opposed_face_before_the_split_leaves_the_tool_unnamed() {
+    let opposed = across(105, 4.0, false);
+    let after = [STEP, opposed, across(107, 4.0, false)];
+    assert!(named(operand([0, 0], &[TOOL]), &[&[STEP, opposed], &after]).is_empty());
 }
 
 #[test]
 fn a_split_without_a_state_after_it_leaves_the_tool_unnamed() {
-    assert!(named(operand([0, 0], &[TOOL]), &BLOCK, None).is_empty());
+    assert!(named(operand([0, 0], &[TOOL]), &[&BLOCK]).is_empty());
+}
+
+#[test]
+fn a_state_between_the_two_leaves_the_tool_unnamed() {
+    assert!(named(operand([0, 0], &[TOOL]), &[&BLOCK, &BLOCK, &CUT]).is_empty());
 }
 
 #[test]
 fn two_candidates_leave_the_tool_unnamed() {
-    let after = [
-        across(TOOL, 4.0, true),
-        across(101, 0.0, false),
-        across(102, 10.0, true),
-        across(103, 4.0, false),
-    ];
-    assert!(named(operand([0, 0], &[TOOL, 102]), &BLOCK, Some(&after)).is_empty());
+    assert!(named(operand([0, 0], &[TOOL, 102]), &[&BLOCK, &CUT]).is_empty());
 }
