@@ -5,6 +5,7 @@ use super::extrude_selections::parse_edge_identity_member;
 use super::recipe_operands::{parse_edge_operand, parse_vertex_recipe};
 use crate::container::ContainerScan;
 use crate::design::decode::dimension_frames::bind_recipe_reference_candidates;
+use crate::design::decode::meta::StreamTypesByEntry;
 use crate::design::decode::record::{recover, DesignRecord};
 use crate::design::decode::text::design_record_id;
 use crate::design::{design_feature_family, DesignFeatureFamily};
@@ -85,6 +86,8 @@ pub(crate) fn decode_edge_operands(
     for offsets in stream_offsets.values_mut() {
         offsets.sort_unstable();
     }
+    let groups_by_scope = groups_by_scope(groups);
+    let mut stream_types_by_entry = StreamTypesByEntry::new(types);
     let mut out = Vec::new();
     for scope in scopes
         .iter()
@@ -99,10 +102,11 @@ pub(crate) fn decode_edge_operands(
         if datum_scope {
             member_indices.extend(scope.reference_members().values().copied());
         }
-        for group in groups.iter().filter(|group| {
-            native_stream(&group.id) == native_stream(&scope.id)
-                && group.scope_record_index == scope.record_index
-        }) {
+        for group in groups_by_scope
+            .get(&(native_stream(&scope.id), scope.record_index))
+            .into_iter()
+            .flatten()
+        {
             for member in group.members() {
                 member_indices.insert(member.value);
             }
@@ -142,8 +146,7 @@ pub(crate) fn decode_edge_operands(
         };
         let bytes = scan.entry_bytes(&entry.name)?;
         let records = scan.design_record_offsets(&entry.name)?;
-        let datum_types = datum_scope
-            .then(|| crate::design::decode::meta::stream_types_by_entity(types, &entry.name));
+        let datum_types = datum_scope.then(|| stream_types_by_entry.of(&entry.name));
         for (ordinal, record_index) in scope.reference_members().values().copied().enumerate() {
             if datum_types.as_ref().is_some_and(|types| {
                 !types
@@ -216,6 +219,21 @@ pub(crate) fn decode_edge_operands(
     Ok(out)
 }
 
+/// The operand groups of each scope, in slice order, keyed by native stream and
+/// scope record index.
+fn groups_by_scope(
+    groups: &[DesignConstructionOperandGroup],
+) -> HashMap<(Option<&str>, u32), Vec<&DesignConstructionOperandGroup>> {
+    let mut by_scope = HashMap::<_, Vec<_>>::new();
+    for group in groups {
+        by_scope
+            .entry((native_stream(&group.id), group.scope_record_index))
+            .or_default()
+            .push(group);
+    }
+    by_scope
+}
+
 /// Decode vertex-recipe members retained inside edge-treatment groups.
 pub(crate) fn decode_edge_treatment_vertex_operands(
     scan: &ContainerScan,
@@ -232,6 +250,7 @@ pub(crate) fn decode_edge_treatment_vertex_operands(
         let key = (stream, header.record_index);
         header_index.insert(key, header);
     }
+    let groups_by_scope = groups_by_scope(groups);
     let mut out = Vec::new();
     for scope in scopes
         .iter()
@@ -249,12 +268,10 @@ pub(crate) fn decode_edge_treatment_vertex_operands(
         for (scope_reference_ordinal, record_index) in
             scope.reference_members().values().copied().enumerate()
         {
-            let mut matches = groups
-                .iter()
-                .filter(|group| {
-                    native_stream(&group.id) == Some(stream)
-                        && group.scope_record_index == scope.record_index
-                })
+            let mut matches = groups_by_scope
+                .get(&(Some(stream), scope.record_index))
+                .into_iter()
+                .flatten()
                 .filter_map(|group| {
                     let mut ordinals = group
                         .members()

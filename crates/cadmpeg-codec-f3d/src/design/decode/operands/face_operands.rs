@@ -4,7 +4,9 @@
 use super::edge_operands::is_surface_untrim_face_group;
 use super::face_operand_frames::parse_face_operand;
 use crate::container::ContainerScan;
-use crate::design::decode::meta::{scan_unambiguous_design_primary_frames, DesignPrimaryFrame};
+use crate::design::decode::meta::{
+    scan_unambiguous_design_primary_frames, DesignPrimaryFrame, StreamTypesByEntry,
+};
 use crate::design::decode::text::design_record_id;
 use crate::design::{design_feature_family, DesignFeatureFamily};
 use crate::ids::native_stream;
@@ -174,6 +176,7 @@ pub(crate) fn decode_face_operands(
                 .map(move |member| (stream, group.scope_record_index, member.value))
         })
         .collect::<HashSet<_>>();
+    let mut stream_types_by_entry = StreamTypesByEntry::new(types);
     let mut record_offset_index: HashMap<&str, std::sync::Arc<IndexedRecordOffsets>> =
         HashMap::new();
     for scope in scope_index.values().filter(|scope| {
@@ -349,8 +352,7 @@ pub(crate) fn decode_face_operands(
                 built
             }
         };
-        let stream_types = is_sweep_profile
-            .then(|| crate::design::decode::meta::stream_types_by_entity(types, &entry.name));
+        let stream_types = is_sweep_profile.then(|| stream_types_by_entry.of(&entry.name));
         for (group_member_index, record_index) in group
             .members()
             .iter()
@@ -509,7 +511,7 @@ pub(crate) fn decode_face_operands(
             crate::records::feature::scope::DesignFeatureKind::WorkPlane
                 | crate::records::feature::scope::DesignFeatureKind::WorkAxis
         )
-        .then(|| crate::design::decode::meta::stream_types_by_entity(types, &entry.name));
+        .then(|| stream_types_by_entry.of(&entry.name));
         for ordinal in (0..scope.reference_members().len())
             .filter(|ordinal| !legacy_as_built || matches!(*ordinal, 1 | 3))
         {

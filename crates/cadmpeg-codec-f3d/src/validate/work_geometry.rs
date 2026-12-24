@@ -149,8 +149,7 @@ fn valid_input_selections(
     else {
         return false;
     };
-    let registrations =
-        constructions::stream_registrations(&ctx.native.design_types, &bulk_entry_name);
+    let registrations = ctx.registrations(&bulk_entry_name);
     let header = |record: u32| ctx.records_by_index.get(&(native_stream, record));
     let mut members = scope.reference_members().values();
     !selections.is_empty()
@@ -262,10 +261,7 @@ fn valid_plane_entity(
     scope: &records::feature::scope::DesignParameterScope,
     native_stream: &str,
 ) -> bool {
-    use crate::design::decode::{
-        operands::work_constructions::stream_registrations,
-        placement_construction::work_planes::is_entity_before_scope,
-    };
+    use crate::design::decode::placement_construction::work_planes::is_entity_before_scope;
     let Some(entity) = scope
         .work_plane_frame()
         .and_then(|frame| frame.work_plane_entity)
@@ -276,11 +272,7 @@ fn valid_plane_entity(
         .strip_prefix("f3d:")
         .and_then(crate::ids::decode_identity_key_component)
         .is_some_and(|entry| {
-            is_entity_before_scope(
-                &stream_registrations(&ctx.native.design_types, &entry),
-                entity,
-                scope.record_index,
-            )
+            is_entity_before_scope(&ctx.registrations(&entry), entity, scope.record_index)
         })
 }
 

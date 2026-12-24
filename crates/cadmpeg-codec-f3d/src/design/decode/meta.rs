@@ -961,6 +961,29 @@ where
     })
 }
 
+/// [`stream_types_by_entity`] of each `BulkStream` entry, built at most once.
+pub(crate) struct StreamTypesByEntry<'a> {
+    types: &'a [SegmentType],
+    by_entry: HashMap<String, HashMap<u64, (&'a str, u32)>>,
+}
+
+impl<'a> StreamTypesByEntry<'a> {
+    pub(crate) fn new(types: &'a [SegmentType]) -> Self {
+        Self {
+            types,
+            by_entry: HashMap::new(),
+        }
+    }
+
+    /// The types of the entry `bulk_entry_name`.
+    pub(crate) fn of(&mut self, bulk_entry_name: &str) -> &HashMap<u64, (&'a str, u32)> {
+        let types = self.types;
+        self.by_entry
+            .entry(bulk_entry_name.to_owned())
+            .or_insert_with(|| stream_types_by_entity(types, bulk_entry_name))
+    }
+}
+
 /// Type GUID and record version keyed by the Design entity ids that carry the
 /// type in the sibling `BulkStream`.
 pub(crate) fn stream_types_by_entity<'a>(

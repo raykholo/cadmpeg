@@ -1600,3 +1600,51 @@ fn only_one_row_with_one_record_registers_the_settings_record() {
         super::AssetSettingsRegistration::Record(4)
     );
 }
+
+#[test]
+fn types_read_once_per_entry_equal_a_read_for_each_request() {
+    use crate::records::entity_header::{BaseTypeGuid, SegmentType, SegmentTypeData};
+    use crate::records::identity::{Located, ReferenceRun};
+
+    let row = |stream: &str, offset: u64, guid: &str, entities: &[u64]| {
+        SegmentType::try_new(
+            format!("f3d:{stream}/MetaStream.dat:design-type#{offset}"),
+            SegmentTypeData {
+                byte_offset: offset,
+                type_guid: guid.to_owned().try_into().unwrap(),
+                type_guid_offset: 0,
+                base_type_guid: BaseTypeGuid::Absent,
+                version: 1,
+                version_offset: 0,
+                module: "Component".to_owned(),
+                entities: ReferenceRun::located(
+                    entities
+                        .iter()
+                        .map(|&value| Located { value, offset: 0 })
+                        .collect(),
+                ),
+            },
+        )
+        .unwrap()
+    };
+    let first = "0F1E2D3C-4B5A-4978-8695-A4B3C2D1E0F0";
+    let second = "1F1E2D3C-4B5A-4978-8695-A4B3C2D1E0F0";
+    let types = [
+        row("Design1", 100, first, &[7, 9]),
+        row("Design2", 100, second, &[7]),
+        row("Design1", 200, second, &[9, 11]),
+    ];
+    let mut read = super::StreamTypesByEntry::new(&types);
+    for entry in [
+        "Design1/BulkStream.dat",
+        "Design2/BulkStream.dat",
+        "Design1/BulkStream.dat",
+        "Design3/BulkStream.dat",
+    ] {
+        assert_eq!(
+            *read.of(entry),
+            super::stream_types_by_entity(&types, entry),
+            "{entry}"
+        );
+    }
+}

@@ -298,6 +298,7 @@ pub(crate) fn bind_work_plane_input_selections(
         };
         header_index.insert((stream, header.record_index), header);
     }
+    let mut registrations_by_entry = HashMap::<&str, Registrations<'_>>::new();
     for scope in scopes.iter_mut() {
         if scope.kind() != crate::records::feature::scope::DesignFeatureKind::WorkPlane
             || scope.work_plane_frame().is_none()
@@ -329,7 +330,9 @@ pub(crate) fn bind_work_plane_input_selections(
             continue;
         };
         let bytes = scan.entry_bytes(&entry.name)?;
-        let registrations = stream_registrations(types, &entry.name);
+        let registrations = &*registrations_by_entry
+            .entry(entry.name.as_str())
+            .or_insert_with(|| stream_registrations(types, &entry.name));
         let records = scan.design_record_offsets(&entry.name)?;
         let member_headers = scope
             .reference_members()
@@ -341,13 +344,13 @@ pub(crate) fn bind_work_plane_input_selections(
             .iter()
             .filter_map(|header| {
                 if ref_type == ANGLE_REF_TYPE {
-                    return work_plane_input_selection(bytes, &registrations, header)
+                    return work_plane_input_selection(bytes, registrations, header)
                         .map(crate::records::feature::scope::DesignWorkPlaneInput::Entity);
                 }
                 if ref_type
                     == crate::design::decode::placement_construction::work_planes::PATH_REF_TYPE
                 {
-                    return work_plane_path_curve_selection(bytes, &registrations, header)
+                    return work_plane_path_curve_selection(bytes, registrations, header)
                         .map(crate::records::feature::scope::DesignWorkPlaneInput::SketchCurve);
                 }
                 let limit = member_headers
@@ -361,7 +364,7 @@ pub(crate) fn bind_work_plane_input_selections(
                     &records,
                     &stream,
                     header,
-                    (recipes, &registrations),
+                    (recipes, registrations),
                     limit,
                 )
                 .map(crate::records::feature::scope::DesignWorkPlaneInput::Recipe)
@@ -1026,6 +1029,7 @@ pub(crate) fn bind_offset_plane_parent_selections(
         };
         header_index.insert((stream, header.record_index), header);
     }
+    let mut registrations_by_entry = HashMap::<&str, Registrations<'_>>::new();
     for scope in scopes.iter_mut() {
         if scope.kind() != crate::records::feature::scope::DesignFeatureKind::WorkPlane
             || scope.work_plane_frame().is_none()
@@ -1044,16 +1048,18 @@ pub(crate) fn bind_offset_plane_parent_selections(
         };
         let bytes = scan.entry_bytes(&entry.name)?;
         let records = scan.design_record_offsets(&entry.name)?;
-        let registrations = stream_registrations(types, &entry.name);
+        let registrations = &*registrations_by_entry
+            .entry(entry.name.as_str())
+            .or_insert_with(|| stream_registrations(types, &entry.name));
         let selections = scope
             .reference_members()
             .values()
             .filter_map(|record_index| header_index.get(&(stream.as_str(), *record_index)))
             .filter_map(|header| {
-                work_plane_input_selection(bytes, &registrations, header)
+                work_plane_input_selection(bytes, registrations, header)
                     .map(DesignWorkPlaneInput::Entity)
                     .or_else(|| {
-                        work_plane_sketch_profile_input(bytes, &records, &registrations, header)
+                        work_plane_sketch_profile_input(bytes, &records, registrations, header)
                             .map(DesignWorkPlaneInput::SketchProfile)
                     })
             })

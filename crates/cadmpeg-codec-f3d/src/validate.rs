@@ -156,6 +156,9 @@ impl<'a> std::ops::Deref for Ctx<'a, '_> {
     }
 }
 
+type SharedRegistrations<'a> =
+    std::sync::Arc<crate::design::decode::operands::work_constructions::Registrations<'a>>;
+
 struct Indexes<'a> {
     /// The ASM histories of each document.
     documents: documents::DocumentHistories<'a>,
@@ -200,6 +203,33 @@ struct Indexes<'a> {
     >,
     /// Sketch owner entity ids keyed by `(stream, suffix)`.
     sketch_owner_ids: HashMap<(&'a str, u32), &'a str>,
+    /// The type registrations of each bulk stream read so far, by entry name.
+    registrations: std::sync::Mutex<HashMap<String, SharedRegistrations<'a>>>,
+}
+
+impl<'a> Indexes<'a> {
+    /// The type registrations of the bulk stream `bulk_entry_name`, built at
+    /// most once.
+    fn registrations(&self, bulk_entry_name: &str) -> SharedRegistrations<'a> {
+        let mut built = self
+            .registrations
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        if let Some(found) = built.get(bulk_entry_name) {
+            return std::sync::Arc::clone(found);
+        }
+        let registrations = std::sync::Arc::new(
+            crate::design::decode::operands::work_constructions::stream_registrations(
+                &self.native.design_types,
+                bulk_entry_name,
+            ),
+        );
+        built.insert(
+            bulk_entry_name.to_owned(),
+            std::sync::Arc::clone(&registrations),
+        );
+        registrations
+    }
 }
 
 fn push_constant_finding(
@@ -425,6 +455,7 @@ impl<'a, 'd> Ctx<'a, 'd> {
                 operand_groups_by_index,
                 members_by_slot,
                 sketch_owner_ids,
+                registrations: std::sync::Mutex::default(),
             }),
         }
     }
