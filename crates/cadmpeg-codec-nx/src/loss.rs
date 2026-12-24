@@ -78,6 +78,11 @@ cadmpeg_ir::loss_codes! {
     /// A spun surface transferred as the full revolution about its profile;
     /// the serialized frame and angular limits were not applied.
     CarrierSpunFrameAssumed => ("carrier.spun-frame-assumed", Warning, ObjectRecordsUntransferred),
+    /// The boundary of the faces on a self-crossing torus selects no one sheet.
+    CarrierTorusSheetUnresolved => ("carrier.torus-sheet-unresolved", Warning, GeometryNotTransferred),
+    /// A self-crossing torus takes the sheet nearer to a boundary point outside
+    /// its tolerance of both sheets.
+    CarrierTorusSheetAssumed => ("carrier.torus-sheet-assumed", Warning, DecodeDiagnostic),
     /// A MESH record received its PSM mesh from the `MESH FILE` stream that
     /// follows its transmit stream, through the entry its receive index names.
     CarrierMeshReceiveAssumed => ("carrier.mesh-receive-assumed", Warning, ObjectRecordsUntransferred),
@@ -691,6 +696,8 @@ mod tests {
                 "carrier.blend-section-order-assumed",
                 "carrier.linear-pcurve-extension-assumed",
                 "carrier.spun-frame-assumed",
+                "carrier.torus-sheet-unresolved",
+                "carrier.torus-sheet-assumed",
                 "carrier.mesh-receive-assumed",
                 "carrier.polyline-parameter-assumed",
                 "intersection.terminator-chord-assumed",

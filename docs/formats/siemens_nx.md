@@ -901,6 +901,8 @@ are derived from the same generic owned fields for their existing consumers.
 
 [`parasolid.md`](parasolid.md) §6 defines the shared analytic, B-spline, intersection, TRIMMED_CURVE, SP_CURVE, blend, offset, mesh, and B-spline payload semantics of the carriers that NX streams carry.
 
+The sheet of a self-intersecting TORUS follows the reader decision of [`parasolid.md`](parasolid.md) §6.1. The codes are `carrier.torus-sheet-assumed` and `carrier.torus-sheet-unresolved`.
+
 ---
 
 ## 7. Metadata, history, and body composition

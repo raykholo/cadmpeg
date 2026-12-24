@@ -8,7 +8,7 @@
 use super::report::build_geometry_report;
 use super::xt_host::NxXtHost;
 use super::{report::GeometryReportFacts, report_untransferred_streams, Scan};
-use crate::loss::{project_issue_loss, xt_loss};
+use crate::loss::{project_issue_loss, xt_loss, NxLossCode};
 use crate::native::operation::History;
 use cadmpeg_core::decode::DecodeContext;
 use cadmpeg_core::dialect::DialectLayers;
@@ -113,6 +113,19 @@ pub(super) fn try_decode_geometry(
     )?);
     report.losses.extend(host.take_selection_losses());
     report.losses.extend(host.take_attach_losses());
+    cadmpeg_ir::geometry::torus_sheet::state_spindle_sheets(
+        ctx,
+        &mut decoded.ir,
+        &mut report.losses,
+        |ordinal| {
+            cadmpeg_ir::ids::ProceduralSurfaceId::compose(
+                &cadmpeg_ir::identity_namespace!("nx", "brep", "torus-sheet"),
+                ordinal,
+            )
+        },
+        |message| NxLossCode::CarrierTorusSheetUnresolved.note(message),
+        |message| NxLossCode::CarrierTorusSheetAssumed.note(message),
+    )?;
     report_untransferred_streams(scan, &mut report, crate::native::TypedNative::Available);
     for (id, classes) in std::mem::take(&mut decoded.untyped) {
         scan.note_untyped(&id, classes);
