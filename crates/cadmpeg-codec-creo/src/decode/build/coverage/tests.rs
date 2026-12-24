@@ -23,7 +23,7 @@ fn record(operation: Operation) -> FeatureRecord {
 
 fn coverage(scan: &ContainerScan, operation: Operation) -> Coverage {
     let mut coverage = Coverage::default();
-    collect_feature_coverage(scan, &[record(operation)], 0, &mut coverage);
+    collect_feature_coverage(scan, &[record(operation)], &[], 0, &mut coverage);
     coverage
 }
 
@@ -94,6 +94,7 @@ fn a_file_without_features_states_every_measure_as_zero() {
     let mut coverage = Coverage::default();
     collect_feature_coverage(
         &crate::test_support::empty_container_scan(),
+        &[],
         &[],
         0,
         &mut coverage,

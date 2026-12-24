@@ -4,6 +4,10 @@
 use std::collections::BTreeMap;
 
 use cadmpeg_core::CodecError;
+use cadmpeg_ir::design::feature::{Feature, FeatureOperation};
+use cadmpeg_ir::design::names::TopoName;
+use cadmpeg_ir::design::ops::dressup::FilletSet;
+use cadmpeg_ir::design::selection::{MemberOrder, PickTarget, Picks, Selection};
 use cadmpeg_ir::report::decode::CoverageKey;
 
 use crate::container::ContainerScan;
@@ -135,15 +139,20 @@ impl Tally {
 
 /// Counts the features of `records` by kind, and by whether the rows give
 /// their operands, in `coverage`.
+///
+/// `design` is the design layer of the records, empty where the decode depth
+/// leaves it out. It gives the edges and the size of a round or chamfer that
+/// other rows than the affected-edge list state.
 pub(super) fn collect_feature_coverage(
     scan: &ContainerScan,
     records: &[FeatureRecord],
+    design: &[Feature],
     geometry_generator_feature_count: usize,
     coverage: &mut cadmpeg_ir::report::decode::Coverage,
 ) {
     let mut tally = Tally::new();
     for record in records {
-        tally_feature(&mut tally, scan, record);
+        tally_feature(&mut tally, scan, record, StatedBlend::of(design, record));
     }
     let sweeps = tally.sum(&[
         key::TRANSFERRED_INCOMPLETE_EXTRUDE_FEATURE_COUNT,
@@ -202,7 +211,66 @@ pub(super) fn collect_feature_coverage(
     ]);
 }
 
-fn tally_feature(tally: &mut Tally, scan: &ContainerScan, record: &FeatureRecord) {
+/// The operands of a round or chamfer that the design layer states.
+#[derive(Debug, Clone, Copy, Default)]
+struct StatedBlend {
+    /// Every selected edge is named by the faces beside it.
+    edges: bool,
+    /// A chamfer has a size.
+    size: bool,
+}
+
+impl StatedBlend {
+    fn of(design: &[Feature], record: &FeatureRecord) -> Self {
+        if !matches!(
+            record.operation,
+            Operation::Round(_) | Operation::Chamfer(_)
+        ) {
+            return Self::default();
+        }
+        let operation = design
+            .iter()
+            .find(|feature| feature.id == record.id)
+            .map(|feature| &feature.definition.operation);
+        match operation {
+            Some(FeatureOperation::Fillet(fillet)) => match fillet.sets.as_slice() {
+                [FilletSet::Edges { edges, .. }] => Self {
+                    edges: names_each_edge(edges),
+                    size: false,
+                },
+                _ => Self::default(),
+            },
+            Some(FeatureOperation::Chamfer(chamfer)) => match chamfer.sets.as_slice() {
+                [set] => Self {
+                    edges: names_each_edge(&set.edges),
+                    size: set.size.is_some(),
+                },
+                _ => Self::default(),
+            },
+            _ => Self::default(),
+        }
+    }
+}
+
+/// Whether each pick names one edge by the faces beside it. A name that gives
+/// only the producer of an edge does not tell the edge from its other edges.
+fn names_each_edge<O: MemberOrder>(selection: &Selection<O>) -> bool {
+    let Picks::Named(picks) = &selection.picks else {
+        return false;
+    };
+    !picks.as_slice().is_empty()
+        && picks
+            .as_slice()
+            .iter()
+            .all(|pick| matches!(pick.target, PickTarget::Entity(TopoName::Bounded { .. })))
+}
+
+fn tally_feature(
+    tally: &mut Tally,
+    scan: &ContainerScan,
+    record: &FeatureRecord,
+    stated: StatedBlend,
+) {
     match &record.operation {
         Operation::DatumPlane(None) => {
             tally.count(key::TRANSFERRED_UNRESOLVED_DATUM_PLANE_FEATURE_COUNT);
@@ -328,11 +396,12 @@ fn tally_feature(tally: &mut Tally, scan: &ContainerScan, record: &FeatureRecord
                 &[
                     (
                         key::TRANSFERRED_UNRESOLVED_FILLET_EDGE_SELECTION_FEATURE_COUNT,
-                        round.edges == Operand::Unread,
+                        !stated.edges && round.edges == Operand::Unread,
                     ),
                     (
                         key::TRANSFERRED_NATIVE_FILLET_EDGE_SELECTION_FEATURE_COUNT,
-                        matches!(round.edges, Operand::Native(_) | Operand::Partial { .. }),
+                        !stated.edges
+                            && matches!(round.edges, Operand::Native(_) | Operand::Partial { .. }),
                     ),
                     (
                         key::TRANSFERRED_UNRESOLVED_FILLET_RADIUS_FEATURE_COUNT,
@@ -355,15 +424,16 @@ fn tally_feature(tally: &mut Tally, scan: &ContainerScan, record: &FeatureRecord
             &[
                 (
                     key::TRANSFERRED_UNRESOLVED_CHAMFER_EDGE_SELECTION_FEATURE_COUNT,
-                    chamfer.edges == Operand::Unread,
+                    !stated.edges && chamfer.edges == Operand::Unread,
                 ),
                 (
                     key::TRANSFERRED_NATIVE_CHAMFER_EDGE_SELECTION_FEATURE_COUNT,
-                    matches!(chamfer.edges, Operand::Native(_) | Operand::Partial { .. }),
+                    !stated.edges
+                        && matches!(chamfer.edges, Operand::Native(_) | Operand::Partial { .. }),
                 ),
                 (
                     key::TRANSFERRED_UNRESOLVED_CHAMFER_SPEC_FEATURE_COUNT,
-                    chamfer.distance.is_none(),
+                    !stated.size && chamfer.distance.is_none(),
                 ),
             ],
         ),

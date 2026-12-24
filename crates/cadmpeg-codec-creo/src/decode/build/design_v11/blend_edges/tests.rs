@@ -1476,6 +1476,64 @@ fn a_blend_goes_from_the_bytes_of_its_edge_references_to_its_selection() {
     }
 }
 
+/// The count of incomplete recognized features for blend 50 in the design of
+/// `ir`, where its row `blend` lists edges that the blend trimmed.
+fn incomplete(ir: &CadIr, mut blend: Operation) -> usize {
+    let trimmed = Operand::Native("creo:allfeatur:replay_edgs_affected#50:13,14".to_owned());
+    match &mut blend {
+        Operation::Round(round) => round.edges = trimmed,
+        Operation::Chamfer(chamfer) => chamfer.edges = trimmed,
+        other => panic!("not a blend: {other:?}"),
+    }
+    let id = FeatureId::mint("creo:model:feature#50").expect("feature id");
+    let mut coverage = cadmpeg_ir::report::decode::Coverage::default();
+    crate::decode::build::coverage::collect_feature_coverage(
+        &crate::test_support::empty_container_scan(),
+        &[FeatureRecord::new(id, blend)],
+        &ir.design.features,
+        0,
+        &mut coverage,
+    );
+    coverage
+        .get(crate::coverage::TRANSFERRED_INCOMPLETE_RECOGNIZED_FEATURE_COUNT.as_str())
+        .copied()
+        .expect("measure")
+}
+
+#[test]
+fn a_blend_is_complete_where_each_edge_is_named_and_the_size_is_stated() {
+    let listed = [1, 2, 3, 4];
+    let round = || stored_blend(SchemaClass::Round, &[RADIUS_2]);
+    for (solid, blend) in [
+        (rounded(), round()),
+        (
+            chamfered(2.0, 2.0),
+            stored_blend(SchemaClass::Chamfer, &[DISTANCE_2]),
+        ),
+        // The body gives the size.
+        (chamfered(1.0, 1.0), unsized_chamfer()),
+    ] {
+        let (ir, _) = decoded_from_bytes(&solid, blend.clone(), &listed, &[12], &corner());
+        assert_eq!(incomplete(&ir, blend), 0);
+    }
+
+    // No row and no body states the radius.
+    let (ir, _) = decoded_from_bytes(&rounded(), unsized_round(), &listed, &[12], &corner());
+    assert_eq!(incomplete(&ir, unsized_round()), 1);
+    // The design layer is not decoded.
+    assert_eq!(incomplete(&CadIr::empty(), round()), 1);
+}
+
+#[test]
+fn a_round_with_an_edge_that_no_faces_name_stays_incomplete() {
+    let round = || stored_blend(SchemaClass::Round, &[RADIUS_2]);
+    for contours in [&corner()[..], &[]] {
+        let (ir, _) =
+            decoded_from_bytes(&rounded(), round(), &[1, 2, 3, 4], &[12, 99], contours);
+        assert_eq!(incomplete(&ir, round()), 1);
+    }
+}
+
 #[test]
 fn a_referenced_chamfer_edge_keeps_the_size_read_from_the_body() {
     let (ir, losses) = decoded_from_bytes(

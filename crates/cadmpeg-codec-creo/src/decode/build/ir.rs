@@ -726,12 +726,6 @@ pub(in super::super) fn build_ir(
             ),
         );
     }
-    collect_feature_coverage(
-        scan,
-        source_carriers.features(),
-        geometry_generator_feature_count,
-        &mut coverage,
-    );
     let definition =
         super::design_v11::root_definition(ctx, &mut ir, super::design_v11::model_kind(scan))?;
     if ctx.depth() >= DecodeDepth::Design {
@@ -746,6 +740,13 @@ pub(in super::super) fn build_ir(
         )?;
         super::design_v11::mark_inferred(scan, &source_carriers, &ir, &mut annotations)?;
     }
+    collect_feature_coverage(
+        scan,
+        source_carriers.features(),
+        &ir.design.features,
+        geometry_generator_feature_count,
+        &mut coverage,
+    );
     let transferred_geometry = has_transferred_geometry(&ir, source_carriers.sections());
     let mut annotations = annotations.build();
     let read = source_carriers.record_ids();
