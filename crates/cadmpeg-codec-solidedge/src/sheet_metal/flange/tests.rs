@@ -600,6 +600,32 @@ fn unlisted_bend_method_adds_a_loss() {
 }
 
 #[test]
+fn a_flange_of_a_document_without_a_bend_method_keeps_its_neutral_factor() {
+    let records: Vec<(u32, f64)> = (2..=10).map(|index| (index, 0.001)).collect();
+    for (bend_values_bound, losses) in [(true, 0), (false, 1)] {
+        let result = decode_with(
+            &[FlangeSpec {
+                neutral_factor: 0.41,
+                bend_values_bound,
+                bend_method_bound: false,
+                unread_slot: Some(832),
+                ..FlangeSpec::default()
+            }],
+            &[("CustomPropertyVariableInfo", variable_table(9, &records))],
+        );
+        let Some(NativeOption::Real(Dimension::Literal(factor))) =
+            option(&result, "neutral_factor")
+        else {
+            panic!("expected a literal neutral factor");
+        };
+        assert!((factor.get() - 0.41).abs() <= EPS_VALUE);
+        assert!(option(&result, "bend_method").is_none());
+        assert_eq!(bend_value_losses(&result), losses);
+        assert_eq!(result.ir().design.features[0].unstated, None);
+    }
+}
+
+#[test]
 fn a_named_field_that_does_not_read_marks_the_flange_as_incomplete() {
     const RELIEF_ROUND: f64 = 52.0;
     const BEND_DEDUCTION: f64 = 1.0;

@@ -25,6 +25,7 @@ use crate::SolidEdgeCodec;
 const EPS_VALUE: f64 = 1e-9;
 
 const UNREAD: SolidEdgeLossCode = SolidEdgeLossCode::SheetMetalContourFlangeUnread;
+const NATIVE: SolidEdgeLossCode = SolidEdgeLossCode::SheetMetalBendValueUnstated;
 const ASSUMED: SolidEdgeLossCode = SolidEdgeLossCode::SheetMetalContourFlangeAttachmentAssumed;
 
 /// A profile plane whose normal is -Y and whose second axis is +Z.
@@ -69,7 +70,74 @@ fn slots() -> Vec<(usize, Slot)> {
         (432, Slot::Double(56.0)),
         (460, Slot::Double(44.0)),
         (828, Slot::Double(175.0)),
+        (912, Slot::Double(0.0)),
+        (940, Slot::Double(0.0035)),
+        (968, Slot::Double(0.006)),
     ]
+}
+
+#[test]
+fn an_own_bend_method_selects_the_value_that_is_stated() {
+    let names = ["neutral_factor", "bend_deduction", "bend_allowance"];
+    for (method, stored) in [(0, 0.0), (1, 1.0), (2, 2.0)] {
+        let result = decode_slots(&with(912, Slot::Double(stored)));
+        assert_eq!(option(&result, "bend_method"), Some(&integer(method)));
+        for (index, name) in (0..).zip(names) {
+            assert_eq!(option(&result, name).is_some(), index == method, "{name}");
+        }
+        match option(&result, names[usize::try_from(method).unwrap()]).unwrap() {
+            NativeOption::Real(Dimension::Literal(factor)) => {
+                assert_eq!(method, 0);
+                assert!((factor.get() - 0.33).abs() <= EPS_VALUE);
+            }
+            NativeOption::Length(Dimension::Literal(length)) => {
+                let expected = if method == 1 { 3.5 } else { 6.0 };
+                assert!((length.get() - expected).abs() <= EPS_VALUE);
+            }
+            other => panic!("expected a literal value, found {other:?}"),
+        }
+        assert_eq!(count(&result, NATIVE), 1);
+        assert_eq!(result.ir().design.features[0].unstated, None);
+    }
+}
+
+#[test]
+fn an_unread_bend_method_keeps_the_neutral_factor() {
+    let result = decode_slots(&with(912, Slot::Double(7.0)));
+    assert!(option(&result, "bend_method").is_none());
+    assert!(option(&result, "neutral_factor").is_some());
+    assert_eq!(count(&result, UNREAD), 1);
+    assert_eq!(
+        result.ir().design.features[0].unstated,
+        Some(Unstated::Members)
+    );
+}
+
+#[test]
+fn a_flange_that_names_no_bend_method_keeps_the_neutral_factor() {
+    // Without a rule, the empty slot charges no loss.
+    let result = decode_slots(&with(912, Slot::Empty));
+    assert!(option(&result, "bend_method").is_none());
+    assert!(option(&result, "neutral_factor").is_some());
+    assert_eq!((count(&result, UNREAD), count(&result, NATIVE)), (0, 0));
+    assert_eq!(result.ir().design.features[0].unstated, None);
+}
+
+#[test]
+fn a_bend_method_and_value_that_follow_the_document_leave_the_rule_to_govern() {
+    let relief = [(376, WIDTH_VARIABLE), (404, LENGTH_VARIABLE)];
+    let related =
+        |method: &[(usize, u32)]| decode_related(0.001, 0.0, &[&relief[..], method].concat());
+    let result = related(&[(292, 1008), (912, 1013)]);
+    assert!(option(&result, "bend_method").is_none());
+    assert!(option(&result, "neutral_factor").is_none());
+    assert_eq!((count(&result, UNREAD), count(&result, NATIVE)), (0, 0));
+
+    // The method follows the document and the factor does not.
+    let result = related(&[(912, 1013)]);
+    assert_eq!(option(&result, "bend_method"), Some(&integer(0)));
+    assert!(option(&result, "neutral_factor").is_some());
+    assert_eq!((count(&result, UNREAD), count(&result, NATIVE)), (0, 1));
 }
 
 /// The native option `solidedge:{name}`.
@@ -541,13 +609,14 @@ const WIDTH_VARIABLE: u32 = 1006;
 const LENGTH_VARIABLE: u32 = 1007;
 
 /// A flange with the relief dimensions `width` and `length`, in metres, in a
-/// document whose rule states a relief width of 1 mm and a length of zero.
+/// document whose rule states a relief width of 1 mm, a length of zero and the
+/// neutral factor method.
 fn decode_related(width: f64, length: f64, relations: &[(usize, u32)]) -> DecodeResult {
     let mut slots = slots();
     slots.retain(|(at, _)| ![376, 404].contains(at));
     slots.extend([(376, Slot::Double(width)), (404, Slot::Double(length))]);
     let records: Vec<(u32, f64)> = (2..=13)
-        .map(|index| (index, if index == 7 { 0.0 } else { 0.001 }))
+        .map(|index| (index, if matches!(index, 7 | 13) { 0.0 } else { 0.001 }))
         .collect();
     let spec = AttachedContour {
         frame: &XZ,

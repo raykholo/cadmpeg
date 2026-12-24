@@ -3,8 +3,9 @@
 //! `JMContourFlangeFunction` feature sweeps an open profile along edges of an
 //! existing sheet, or from the profile plane by a distance. It states the
 //! profile, the edges or the extent, the sheet thickness, the inside bend
-//! radius and the bend relief. `CadIr` has no miter or corner treatment for
-//! this operation, so both stay native options and mark the feature incomplete.
+//! radius, the bend method and the bend relief. `CadIr` has no miter or corner
+//! treatment for this operation, so both stay native options and mark the
+//! feature incomplete.
 //! The corner relief kind is a native option too. It changes no shape where the
 //! flange meets no other flange.
 //!
@@ -33,10 +34,10 @@ use cadmpeg_ir::design::selection::{OrderedSelection, Picks};
 use cadmpeg_ir::document::CadIr;
 use cadmpeg_ir::math::Vector3;
 use cadmpeg_ir::report::loss::LossNote;
-use cadmpeg_ir::scalar::{Angle, FiniteReal, Length, NonNegativeLength, PositiveLength};
+use cadmpeg_ir::scalar::{Angle, Length, NonNegativeLength, PositiveLength};
 use cadmpeg_ir::topology::Unstated;
 
-use super::flange::relations;
+use super::bend_method::{self, bound_objects, relations, Governing, MethodSlots, Slots};
 use super::{code_of, features_of, millimetres, option_key, positive, ReliefVariables};
 use crate::extents::{
     double_slot, is, measure_slot, model_point, named, profile_selection, sketch_frame, slot,
@@ -102,6 +103,8 @@ struct Reader<'a, 'b> {
     entry: u32,
     /// The own object and the variable object of each relation.
     relations: &'a BTreeSet<(u32, u32)>,
+    /// The own objects that a relation binds to a document variable.
+    bound: &'a BTreeSet<u32>,
     /// The losses of fields that the feature does not hold.
     unread: Vec<LossNote>,
     /// The losses of fields that the feature holds only as native options.
@@ -264,6 +267,37 @@ impl<'a> Reader<'a, '_> {
             _ => return Err(format!("the projection side {side} is not 1, 2 or 3")),
         };
         Ok((span, code))
+    }
+
+    /// The bend method and its value, as native options where the flange does
+    /// not follow the rule.
+    fn bend_method(&mut self, ir: &CadIr, options: &mut NativeOptions) {
+        let mut method = bend_method::read(
+            &Slots {
+                cluster: self.cluster,
+                types: self.types,
+                object: self.object,
+                end: self.end,
+            },
+            &MethodSlots {
+                method: slots::BEND_METHOD,
+                neutral_factor: slots::NEUTRAL_FACTOR,
+                bend_deduction: slots::BEND_DEDUCTION,
+                bend_allowance: slots::BEND_ALLOWANCE,
+                optional: true,
+            },
+            self.entry,
+            self.bound,
+            Governing {
+                rule: ir.design.sheet_metal_rules.first(),
+                named: true,
+            },
+        );
+        options.append(&mut method.options);
+        for reason in &method.unread {
+            self.report(reason);
+        }
+        self.native.extend(method.native);
     }
 
     /// The miter codes and angles, as native options.
@@ -607,14 +641,7 @@ fn flange(
             radius
         })
         .map(Dimension::Literal);
-    if let (Some(key), Some(factor)) = (
-        option_key("neutral_factor"),
-        reader
-            .double(slots::NEUTRAL_FACTOR, "neutral factor")
-            .and_then(FiniteReal::new),
-    ) {
-        native_options.insert(key, NativeOption::Real(Dimension::Literal(factor)));
-    }
+    reader.bend_method(ir, &mut native_options);
     let rule = if ir.design.sheet_metal_rules.is_empty() {
         ReliefVariables::default()
     } else {
@@ -671,6 +698,7 @@ pub(crate) fn project(
     losses: &mut Vec<LossNote>,
 ) {
     let relations = relations(cluster, types);
+    let bound = bound_objects(&relations);
     let bent: usize = BENT_FUNCTIONS
         .iter()
         .map(|function| features_of(cluster, types, listed, function).len())
@@ -683,6 +711,7 @@ pub(crate) fn project(
             end,
             entry,
             relations: &relations,
+            bound: &bound,
             unread: Vec::new(),
             native: Vec::new(),
         };

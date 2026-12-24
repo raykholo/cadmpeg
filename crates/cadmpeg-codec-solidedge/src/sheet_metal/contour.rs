@@ -1,9 +1,11 @@
 // SPDX-License-Identifier: Apache-2.0
 //! Base contour flanges (`docs/formats/solidedge.md` §15.5): a
 //! `JMBaseContourFlangeFunction` feature states its open profile, its inside
-//! bend radius, its neutral factor, its thickness, its projection side
+//! bend radius, its bend method, its thickness, its projection side
 //! and its finite extent as a typed contour flange with native controls. It
 //! stores no bend relief and no edge, so it states no relief and no width.
+//! `CadIr` has no miter for this operation, so a miter stays native options
+//! and marks the feature incomplete.
 //!
 //! A feature whose profile is not a stated sketch stays unresolved and adds
 //! `sheet-metal.contour-flange-unread`. Its readable scalar fields remain
@@ -19,8 +21,9 @@ use cadmpeg_ir::design::options::SymmetricMeasure;
 use cadmpeg_ir::design::options::{NativeOption, NativeOptions, Thickness};
 use cadmpeg_ir::document::CadIr;
 use cadmpeg_ir::report::loss::LossNote;
-use cadmpeg_ir::scalar::{FiniteReal, NonNegativeLength, PositiveLength};
+use cadmpeg_ir::scalar::{NonNegativeLength, PositiveLength};
 
+use super::bend_method::{self, bound_objects, relations, Governing, MethodSlots, Slots};
 use super::{code_of, features_of, millimetres, option_key, positive};
 use crate::extents::{double_slot, is, measure_slot, profile_of, profile_selection};
 use crate::features::{feature_id, Listed};
@@ -28,6 +31,7 @@ use crate::layout::contour_slots;
 use crate::loss::SolidEdgeLossCode;
 use crate::psm::{Cluster, TypeTable};
 
+mod controls;
 mod side;
 
 /// The function of a base contour flange.
@@ -41,15 +45,13 @@ const THICKNESS_SIDES: [(f64, i64); 2] = [(1.0, 1), (2.0, 2)];
 const LEFT_OF_WALK: i64 = 1;
 /// The side values of the projection side slot (§6.2).
 const PROJECTION_SIDES: [(f64, i64); 3] = [(1.0, 1), (2.0, 2), (3.0, 3)];
-/// The miter position of a flange without a miter (§15.8).
-const MITER_NONE: i64 = 44;
-/// The slots whose meaning is not established, and the code that each one
-/// holds in a flange of the stated shape (§15.5).
-const UNREAD_CODES: [(usize, f64); 4] = [
-    (contour_slots::FIRST_CODE, 57.0),
-    (contour_slots::SECOND_CODE, 79.0),
-    (contour_slots::THIRD_CODE, 79.0),
-    (contour_slots::FOURTH_CODE, 80.0),
+/// The slot whose meaning is not established and the code that it holds, and
+/// the miter codes that a flange without a miter also stores (§15.5).
+const STORED_CODES: [(usize, &[i64]); 4] = [
+    (contour_slots::FIRST_CODE, &[57]),
+    (contour_slots::MITER_VALUE_KIND_1, &controls::VALUE_KINDS),
+    (contour_slots::MITER_VALUE_KIND_2, &controls::VALUE_KINDS),
+    (contour_slots::MITER_CUT_TYPE, &controls::CUT_TYPES),
 ];
 
 fn unread(losses: &mut Vec<LossNote>, object: u32, reason: &str) {
@@ -84,6 +86,7 @@ pub(crate) fn project(
         .enumerate()
         .map(|(i, row)| (row.id.clone(), i))
         .collect::<std::collections::BTreeMap<_, _>>();
+    let bound = bound_objects(&relations(cluster, types));
     for (entry, object, end) in features_of(cluster, types, listed, FUNCTION) {
         let loss_start = losses.len();
         let id = feature_id(entry);
@@ -142,24 +145,6 @@ pub(crate) fn project(
                 ),
             },
             Err(reason) => unread(losses, entry, &reason),
-        }
-        match double_slot(
-            cluster,
-            types,
-            &object,
-            end,
-            contour_slots::NEUTRAL_FACTOR,
-            "neutral factor",
-        ) {
-            Ok(stored) => match FiniteReal::new(stored) {
-                Some(factor) => {
-                    if let Some(key) = option_key("neutral_factor") {
-                        native_options.insert(key, NativeOption::Real(Dimension::Literal(factor)));
-                    }
-                }
-                None => unread(losses, entry, "the neutral factor is not finite"),
-            },
-            Err(reason) => unread(losses, entry, &format!("the neutral factor: {reason}")),
         }
         for (name, after, what, allowed) in [
             (
@@ -226,34 +211,44 @@ pub(crate) fn project(
             Ok(kind) => unread(losses, entry, &format!("the extent kind {kind} is not 13")),
             Err(reason) => unread(losses, entry, &reason),
         }
-        match double_slot(
+        let slots = Slots {
             cluster,
             types,
-            &object,
+            object: &object,
             end,
-            contour_slots::MITER_POSITION,
-            "miter position",
-        )
-        .and_then(|value| {
-            code_of(value).ok_or_else(|| format!("the miter position {value} is not a code"))
-        }) {
-            Ok(position) => {
-                if let Some(key) = option_key("miter_position") {
-                    native_options.insert(key, NativeOption::Integer(Dimension::Literal(position)));
-                }
-                if position != MITER_NONE {
-                    unread(
-                        losses,
-                        entry,
-                        &format!("the miter position {position} is not 44"),
-                    );
-                }
-            }
-            Err(reason) => unread(losses, entry, &reason),
+        };
+        let miter = controls::miter(&slots, &mut native_options);
+        for reason in &miter.unread {
+            unread(losses, entry, reason);
         }
         let typed =
             has_profile && radius_value.is_some() && distance.is_some() && projection.is_some();
-        let mut assumed = Vec::new();
+        let mut method = bend_method::read(
+            &slots,
+            &MethodSlots {
+                method: contour_slots::BEND_METHOD,
+                neutral_factor: contour_slots::NEUTRAL_FACTOR,
+                bend_deduction: contour_slots::BEND_DEDUCTION,
+                bend_allowance: contour_slots::BEND_ALLOWANCE,
+                optional: true,
+            },
+            entry,
+            &bound,
+            Governing {
+                rule: ir.design.sheet_metal_rules.first(),
+                named: typed,
+            },
+        );
+        native_options.append(&mut method.options);
+        for reason in &method.unread {
+            unread(losses, entry, reason);
+        }
+        let mut notes: Vec<_> = method.native.into_iter().collect();
+        let rule = ir
+            .design
+            .sheet_metal_rules
+            .first()
+            .map(|rule| rule.id.clone());
         let thickness = match double_slot(
             cluster,
             types,
@@ -274,19 +269,19 @@ pub(crate) fn project(
                 Some(thickness)
             }
             Err(reason) => {
-                let rule = rule_thickness(ir).filter(|_| typed);
-                if rule.is_some() {
-                    assumed.push(SolidEdgeLossCode::SheetMetalContourThicknessAssumed.note(
-                        format!(
+                let rule_value = rule_thickness(ir).filter(|_| typed);
+                if rule_value.is_some() {
+                    notes.push(
+                        SolidEdgeLossCode::SheetMetalContourThicknessAssumed.note(format!(
                             "the contour flange of feature object {entry:#x} does not state its \
                              thickness: {reason}; it is assumed to have the thickness of the \
                              sheet-metal rule"
-                        ),
-                    ));
+                        )),
+                    );
                 } else {
                     unread(losses, entry, &reason);
                 }
-                rule
+                rule_value
             }
         };
         let wall_side = thickness_side
@@ -296,16 +291,9 @@ pub(crate) fn project(
                     .and_then(|at| View::u32_le_at(object.bytes, at)),
             )
             .and_then(|(code, profile)| {
-                match side::thickness_side(
-                    ir,
-                    cluster,
-                    types,
-                    profile,
-                    code == LEFT_OF_WALK,
-                    projection == Some(2),
-                ) {
+                match side::thickness_side(ir, cluster, types, profile, code == LEFT_OF_WALK) {
                     Ok((side, assumption)) => {
-                        assumed.extend(assumption.map(|assumption| {
+                        notes.extend(assumption.map(|assumption| {
                             SolidEdgeLossCode::SheetMetalContourThicknessAssumed.note(format!(
                                 "the thickness side of the contour flange of feature object \
                                  {entry:#x} is assumed: {assumption}"
@@ -320,7 +308,7 @@ pub(crate) fn project(
                 }
             });
         let incomplete = losses.len() != loss_start;
-        losses.extend(assumed);
+        losses.extend(notes);
         if incomplete {
             if let Some(feature) = feature_indices
                 .get(&id)
@@ -342,10 +330,12 @@ pub(crate) fn project(
             }
             continue;
         }
-        for (after, expected) in UNREAD_CODES {
-            let reason = match double_slot(cluster, types, &object, end, after, "code") {
-                Ok(code) if is(code, expected) => continue,
-                Ok(code) => format!("it holds {code} and not {expected}"),
+        // A miter reads its own codes.
+        let checked = if miter.present { 1 } else { STORED_CODES.len() };
+        for (after, known) in STORED_CODES.into_iter().take(checked) {
+            let reason = match slots.double(after, "code") {
+                Ok(value) if code_of(value).is_some_and(|code| known.contains(&code)) => continue,
+                Ok(value) => format!("it holds {value}"),
                 Err(reason) => reason,
             };
             losses.push(
@@ -396,7 +386,7 @@ pub(crate) fn project(
                             relief: None,
                         },
                         vertex_bends: Vec::new(),
-                        rule: None,
+                        rule,
                     },
                     native_options,
                     source_settings: NativeOptions::new(),

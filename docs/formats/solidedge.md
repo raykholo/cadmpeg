@@ -3152,8 +3152,8 @@ version `1`. `n` records of 24 bytes follow:
 
 The key is `(i - 1) << 24 | 2` for index `i` 2 or 3, and `i << 24` for the
 other indices. A part document (`.par`) lists indices 2 and 3. A sheet-metal
-document (`.psm`) lists indices 2 to 13. An assembly document lists no
-record. The indices are:
+document (`.psm`) lists indices 2 to 13 or indices 2 to 10. An assembly
+document lists no record. The indices are:
 
 | Index | Variable |
 | ---: | --- |
@@ -3186,6 +3186,16 @@ the bend allowance. The three variables keep their values under every
 method. The bend method and the three values do not depend on a flange angle
 or the material thickness. The referenced object of the bend method stores the
 UTF-16 text `0=Neutral Factor; 1=Bend Deduction; 2=Bend Allowance`.
+
+A table that ends at index 10 has no variable for the bend method, the bend
+deduction or the bend allowance, and the cluster holds no object with the
+UTF-16 text of the bend method. The neutral factor is then the only stored
+variable that can set the flat length. The decoder assumes that it does and
+charges `sheet-metal.bend-method-assumed`. It keeps the value as the native
+option `neutral_factor` of the rule, and the rule states no bend allowance. A
+table that lists a bend deduction or a bend allowance and no bend method states
+no bend allowance and charges
+`sheet-metal.bend-method-unread`.
 
 A bend of inside radius `r` in material of thickness `t` and bend sweep
 angle `theta` (radians) has the outside setback `ossb = (r + t) * tan(theta / 2)`.
@@ -3341,7 +3351,12 @@ method (neutral factor, bend deduction or bend allowance); the relation
 objects of its other variables remain. Its variable of the selected method
 holds the value of the flange, and the document variable keeps its own value.
 The decoder states that method and value as native options of the flange and
-reports `sheet-metal.bend-value-unstated`.
+reports `sheet-metal.bend-value-unstated`. A flange whose bend method and
+selected value both follow the document variables states neither, and the rule
+that it names governs. Where the method slot does not read, the decoder states
+the neutral factor of the flange without a method. It then charges
+`sheet-metal.flange-field-unread`, unless the document has a rule and no
+bend-method variable (§15.1).
 
 A `JMBendTable` object stores 362 bytes and one 93-byte record per bend. In
 record `k`, the `f64` at object offset 374 + 93`k` is the inside bend radius
@@ -3410,16 +3425,19 @@ these object identifiers after the end of its function name:
 | 236 | `Double Value Object` inside bend radius |
 | 264 | `Double Value Object` neutral factor |
 | 292 | `Double Value Object` first code; `57` is stored |
-| 320 | `Double Value Object` miter position code; `44` is stored |
+| 320 | `Double Value Object` miter position code |
 | 348 | `Double Value Object` first miter type code |
 | 376 | `Double Value Object` second miter type code |
 | 404 | `Double Value Object` first miter side code |
 | 432 | `Double Value Object` second miter side code |
-| 460 | `Double Value Object` second code; `79` is stored |
-| 488 | `Double Value Object` third code; `79` is stored |
+| 460 | `Double Value Object` kind code of the first miter angle |
+| 488 | `Double Value Object` kind code of the second miter angle |
 | 516 | `Double Value Object` first miter angle |
 | 544 | `Double Value Object` second miter angle |
-| 572 | `Double Value Object` fourth code; `80` is stored |
+| 572 | `Double Value Object` miter cut type code |
+| 628 | `Double Value Object` bend method, the document variable of §15.1 index 13 |
+| 656 | `Double Value Object` bend deduction, the document variable of §15.1 index 11 |
+| 684 | `Double Value Object` bend allowance, the document variable of §15.1 index 12 |
 
 The slots at offsets 292 to 572 have the sequence of the slots at offsets 320
 to 712 of an attached contour flange (§15.8), without the four slots at offsets
@@ -3431,11 +3449,71 @@ bend has the full width of the flange. It stores no edge, thus it has no width
 along an edge. The extent distance at offset 208 is its full size along the
 bends.
 
-The miter position code `44` is a flange without a miter, as in §15.8. The
-decoder does not read the type, side and angle slots of the miter with that
-position. The meaning of the codes at offsets 292, 460, 488 and 572 is not
-established (DR-1056). A flange of the shape in this section stores `57`, `79`,
-`79` and `80`.
+The miter position code is `44` for a flange without a miter, `29` for a miter
+at the start, `30` for a miter at the end and `6` for a miter at both ends. The
+start is the end of the flange on the profile plane, and the end is the end at
+the extent distance. This holds for the projection side `1`.
+
+The slots at offsets 348, 404, 460 and 516 and the slots at offsets 376, 432,
+488 and 544 are two sets of the same four fields: the miter type, the miter
+side, the kind of the angle and the angle. Both sets are filled for a miter at
+one end. These values are known:
+
+| Field | Values |
+| --- | --- |
+| miter type | `77` normal to the thickness, `76` parallel to the thickness |
+| miter side | `1`, `2` |
+| kind of the angle | `79`, `78` |
+| miter cut type | `80`, `81` manufacturing cut, `77` normal to the thickness, `76` parallel to the thickness |
+
+The angle is in radians with the kind `79` and with the kind `78`. The two
+miter types give different solids. In a profile of two lines at a right angle,
+with the type `77`, one wall has square ends and the ends of the other wall lean
+outward, by the tangent of the angle times the distance from the profile line of
+the square wall. With the type `76` the ends of both walls lean outward. The
+two miter sides give the same solid where a miter leans outward, and the
+direction that each code selects is not established. With the type `77` at a right angle corner the four
+cut types give the same solid.
+
+A flange without a miter stores the codes of a miter too. `76` for the type,
+`5` for the side, `79` for the kind and `80` for the cut type occur, with the
+angle zero. They describe no end of the solid.
+
+The bend method and its three values are variable objects of the contour flange.
+A base contour flange and an attached contour flange (§15.8) store the same
+objects at different offsets:
+
+| Object | Base contour flange | Attached contour flange |
+| --- | ---: | ---: |
+| neutral factor | 264 | 292 |
+| bend method | 628 | 912 |
+| bend deduction | 656 | 940 |
+| bend allowance | 684 | 968 |
+
+The bend method has the values of the document variable of §15.1 index 13. It
+selects the value that sets the flat length of a bend: method `0` the neutral
+factor, method `1` the bend deduction and method `2` the bend allowance. The
+three values keep their numbers under every method, and the method does not
+change the folded solid. The object of the method stores the UTF-16 text of
+§15.1. Each object follows its document variable by the relation objects of
+§15.3.
+
+The decoder reads the method of both contour flanges as that of a flange
+(§15.3). Where the method and the selected value follow the document, the
+contour flange names the rule and states neither. In all other cases the method
+and the selected value are native options, the decoder charges
+`sheet-metal.bend-value-unstated`, and the feature stays complete. This includes
+a document without a rule. A method that does not read or that §15.1 does not
+list, and a selected value that does not read, charge `sheet-metal.contour-flange-unread` and mark
+the feature incomplete.
+
+A document without a bend-method variable (§15.1) stores no bend method in its
+contour flanges. The neutral factor is then a native option and the feature
+charges no loss for the method. The same applies where the document states no
+rule and the contour flange names no object for the method.
+
+The meaning of the code at offset 292 is not established (DR-1056). It holds
+`57` with each bend method and with each miter above.
 
 The projection side at offset 180 is the side value of §6.2: `1` extends the
 flange against the profile normal, `2` along it, and `3` to both sides of the
@@ -3464,7 +3542,7 @@ The member list of the profile (§5.1) holds the chain in the sequence of the
 walk, so the walk starts at the free end of the first listed member. The object
 identifiers of the members and the stored directions of the other curves do not
 change it. This reading holds for a chain of lines and arcs whose first listed
-member has a free end, with the projection sides `1` and `3`.
+member has a free end. The projection side does not change the thickness side.
 
 The decoder assumes the walk in the other cases (DR-4247):
 
@@ -3475,7 +3553,6 @@ The decoder assumes the walk in the other cases (DR-4247):
   that is reached over its end point.
 - A chain that holds an elliptical arc has the walk of a chain of lines and
   arcs.
-- The projection side `2` does not change the thickness side.
 
 The decoder charges `sheet-metal.contour-thickness-assumed` for each thickness
 side that it states with one of these assumptions. It charges the code also
@@ -3487,12 +3564,21 @@ A closed or branched profile, separate chains, an unread member or a curve that
 is not a line, an arc or an elliptical arc leaves the side unstated with
 `sheet-metal.contour-flange-unread`.
 
-The stored scalar fields also remain native options, with the neutral factor and
-the miter position. The decoder states no relief and no width. A miter position
-other than `44` marks the feature incomplete and charges
-`sheet-metal.contour-flange-unread`. A slot at offset 292, 460, 488 or 572 that
-does not hold the value above charges the same code, and the loss names the
-offset. A field that does not read adds the same loss code and names the field.
+The other stored scalar fields and the miter position also remain native
+options. The decoder states no relief and no width.
+
+CADIR states no miter for a contour flange. For a miter position other than
+`44`, the type, side, kind, angle and cut type are native options, the feature
+is incomplete, and the decoder charges `sheet-metal.contour-flange-unread`. The
+loss names the ends that have the miter. A type, side, kind or cut type that is
+not in the table above adds the same loss, and an angle of an unknown kind is
+not stated.
+
+With the miter position `44`, the decoder does not read the type, side and angle
+slots. A kind or a cut type that is not in the table, and a code at offset 292
+that is not `57`, charges `sheet-metal.contour-flange-unread`, and the loss
+names the offset and the value. A field that does not read adds the same loss
+code and names the field.
 
 ### 15.6 Unfold and refold
 
@@ -3646,6 +3732,9 @@ after the end of its function name:
 | 740 | the `CLSID_JMTopologyProxy` of the further edges, or of the edge chain (§7.6) |
 | 828 | `Double Value Object` corner treatment code |
 | 884 | `Double Value Object` corner gap |
+| 912 | `Double Value Object` bend method, the document variable of §15.1 index 13 |
+| 940 | `Double Value Object` bend deduction, the document variable of §15.1 index 11 |
+| 968 | `Double Value Object` bend allowance, the document variable of §15.1 index 12 |
 
 The slots at offsets 180 to 292 have the order of the slots at offsets 152 to
 264 of a base contour flange (§15.5). The relief types and the corner relief
@@ -3687,6 +3776,10 @@ The slot at offset 828 of a feature can name no object. The decoder assumes
 that such a flange has no corner treatment.
 
 The codes at offsets 320, 600, 628, 712 and 772 are not read.
+
+The bend method at offset 912 selects the neutral factor at offset 292, the bend
+deduction at offset 940 or the bend allowance at offset 968, as §15.5 states for
+both contour flanges.
 
 A flange that stores no edge has the extent kind `13`. It runs the distance at
 offset 236 from the profile plane, and the projection side at offset 208 gives
@@ -3738,8 +3831,7 @@ for a contour flange. The miter position and the corner treatment code are
 native options. For a miter, the type codes, side codes and angles are native
 options too, and for an open or closed corner the gap is. A miter or a corner
 treatment marks the feature incomplete and charges
-`sheet-metal.contour-flange-unread`. The neutral factor is also a native
-option. A field that does not read marks the feature incomplete and charges
-`sheet-metal.contour-flange-unread`. A profile, a first edge or the distance of
+`sheet-metal.contour-flange-unread`. A field that does not read marks the
+feature incomplete and charges `sheet-metal.contour-flange-unread`. A profile, a first edge or the distance of
 a flange without an edge that does not read leaves the feature unresolved with
 the same code.

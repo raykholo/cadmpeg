@@ -29,7 +29,7 @@ const FLANGE_CLASSES: [&str; 19] = [
     "Assoc subsystem Standard Relation implementation",
 ];
 const PROXY_FORM: u16 = 17;
-pub(super) const RELATION_FORM: u16 = 18;
+const RELATION_FORM: u16 = 18;
 /// Bytes of a relation object.
 const RELATION_LEN: usize = 161;
 /// The first feature object and the first slot object of a flange document.
@@ -161,6 +161,8 @@ fn put_slot(
     object_id
 }
 
+/// A relation that binds the object `own` to the variable object `variable`
+/// (§15.3).
 pub(super) fn relation_body(own: u32, variable: u32) -> Vec<u8> {
     let mut body = vec![0_u8; RELATION_LEN - 8];
     put_words(&mut body, 99, &[own]);

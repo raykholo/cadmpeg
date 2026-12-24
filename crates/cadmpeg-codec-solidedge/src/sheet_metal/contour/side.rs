@@ -17,8 +17,6 @@ const DRAWN_FIRST: &str = "the first profile member has a neighbour at each end,
                            is read from the member with the lowest identifier";
 const ELLIPTICAL: &str = "the profile holds an elliptical arc, and the walk is read as that of \
                           lines and arcs";
-const ALONG_NORMAL: &str = "the side value is read for a projection along the profile normal as \
-                            for one against it";
 
 /// Where the walk of a profile starts.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -114,15 +112,13 @@ fn walk(curves: &[[Point; 2]], drawn_first: usize, target: usize) -> Result<Walk
 
 /// The side of the first curve of the sketch of `profile` on which the
 /// thickness lies, and the assumption of the reading where it has one.
-/// `left` states that the thickness lies on the left of the walk, and
-/// `along_normal` that the flange runs along the profile normal.
+/// `left` states that the thickness lies on the left of the walk.
 pub(super) fn thickness_side(
     ir: &CadIr,
     cluster: &Cluster<'_>,
     types: &TypeTable,
     profile: u32,
     left: bool,
-    along_normal: bool,
 ) -> Result<(WallSide, Option<&'static str>), String> {
     let (curves, unread) = crate::sketches::profile_side_curves(cluster, types, profile)?;
     if unread {
@@ -164,7 +160,7 @@ pub(super) fn thickness_side(
         Start::OnlyCurve => Some(ONLY_CURVE),
         Start::DrawnFirst => Some(DRAWN_FIRST),
         Start::FreeEnd if !lines_and_arcs => Some(ELLIPTICAL),
-        Start::FreeEnd => along_normal.then_some(ALONG_NORMAL),
+        Start::FreeEnd => None,
     };
     let side = if left ^ against ^ turned {
         WallSide::Left

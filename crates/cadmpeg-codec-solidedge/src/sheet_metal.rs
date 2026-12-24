@@ -241,6 +241,7 @@ fn rule(
         depth,
     });
     let method = values[BEND_METHOD];
+    let mut neutral_factor = None;
     let allowance = match (method, values[NEUTRAL_FACTOR]) {
         (Some(code), Some(factor)) if is(code, METHOD_NEUTRAL_FACTOR) => {
             FiniteReal::new(factor).map(|factor| BendAllowance::KFactor(Dimension::Literal(factor)))
@@ -271,10 +272,21 @@ fn rule(
             )));
             None
         }
+        (None, Some(factor))
+            if values[BEND_DEDUCTION].is_none() && values[BEND_ALLOWANCE].is_none() =>
+        {
+            losses.push(SolidEdgeLossCode::SheetMetalBendMethodAssumed.note(
+                "the document states no bend method, no bend deduction and no bend allowance; its \
+                 neutral factor is assumed to set the flat length of a bend, stays the native \
+                 option neutral_factor, and the rule states no bend allowance",
+            ));
+            neutral_factor = FiniteReal::new(factor);
+            None
+        }
         (None, _) => {
             losses.push(
                 SolidEdgeLossCode::SheetMetalBendMethodUnread
-                    .note("the table lists no bend method; the rule states no bend allowance"),
+                    .note("the document states no bend method; the rule states no bend allowance"),
             );
             None
         }
@@ -291,6 +303,9 @@ fn rule(
         }
     }
     let mut native_options = NativeOptions::new();
+    if let (Some(key), Some(factor)) = (option_key("neutral_factor"), neutral_factor) {
+        native_options.insert(key, NativeOption::Real(Dimension::Literal(factor)));
+    }
     for (name, index) in [
         ("minimum_arc_length", MIN_ARC_LENGTH),
         ("deviational_tolerance", DEVIATIONAL_TOLERANCE),
@@ -519,6 +534,7 @@ fn code_of(value: f64) -> Option<i64> {
 }
 
 pub(crate) mod attached_contour;
+mod bend_method;
 pub(crate) mod contour;
 pub(crate) mod corner;
 pub(crate) mod flange;
