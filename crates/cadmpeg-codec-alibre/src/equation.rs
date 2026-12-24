@@ -15,9 +15,11 @@ use cadmpeg_ir::design::expr::{
 use cadmpeg_ir::design::ids::ParameterId;
 use cadmpeg_ir::design::parameter::ParameterValue;
 use cadmpeg_ir::design::units::{Quantity, Unit, ValueKind};
+use cadmpeg_ir::report::loss::LossNote;
 use cadmpeg_ir::scalar::{FiniteReal, NonNegativeReal};
 
 use crate::history::{Parameter, ParameterKind};
+use crate::loss::AlibreLossCode;
 
 /// How far the value of an equation may differ from the stored value:
 /// absolute below a magnitude of 1 and relative above it, in millimetres,
@@ -97,8 +99,8 @@ fn lexemes(text: &str) -> Vec<Lexeme<'_>> {
             at += character.len_utf8();
             continue;
         }
-        let (token, end) = if character.is_ascii_alphabetic() || character == '_' {
-            let end = run(text, at, |c| c.is_ascii_alphanumeric() || c == '_');
+        let (token, end) = if character.is_alphabetic() || character == '_' {
+            let end = run(text, at, |c| c.is_alphanumeric() || c == '_');
             (Token::Name(&text[at..end]), end)
         } else if character.is_ascii_digit() || character == '.' {
             let end = number_end(text, at);
@@ -117,6 +119,26 @@ fn lexemes(text: &str) -> Vec<Lexeme<'_>> {
         at = end;
     }
     found
+}
+
+/// The name at `at` where it stands as an operand. The name of a function
+/// call, and a name joined to a number or to a mark that is no operator,
+/// parenthesis, or comma, name no parameter: `2mm`, `Part.A`, `"A"`.
+fn operand_name<'a>(lexemes: &[Lexeme<'a>], at: usize) -> Option<&'a str> {
+    let lexeme = lexemes.get(at)?;
+    let Token::Name(name) = lexeme.token else {
+        return None;
+    };
+    let joins = |other: &Lexeme<'_>| match other.token {
+        Token::Name(_) | Token::Number(_) => true,
+        Token::Mark(mark) => !"+-*/^(),;=<>".contains(mark),
+    };
+    let before = at.checked_sub(1).and_then(|before| lexemes.get(before));
+    let after = lexemes.get(at + 1);
+    let called = after.is_some_and(|after| after.token == Token::Mark('('));
+    let joined = before.is_some_and(|before| before.end == lexeme.start && joins(before))
+        || after.is_some_and(|after| after.start == lexeme.end && joins(after));
+    (!called && !joined).then_some(name)
 }
 
 /// The parameters by name. A name that two parameters hold is `None`.
@@ -320,8 +342,8 @@ fn is_plain(lexemes: &[Lexeme<'_>]) -> bool {
     )
 }
 
-/// The text as source tokens. The names of `lexemes` that hold one parameter
-/// are references.
+/// The text as source tokens. The operands of `lexemes` that name one
+/// parameter are references.
 fn kept(
     text: &str,
     lexemes: &[Lexeme<'_>],
@@ -330,14 +352,9 @@ fn kept(
 ) -> Result<Expression, CodecError> {
     let mut tokens = Vec::new();
     let mut from = 0;
-    for lexeme in lexemes {
-        let Token::Name(name) = lexeme.token else {
-            continue;
-        };
-        let Some(id) = names
-            .get(name)
-            .copied()
-            .flatten()
+    for (at, lexeme) in lexemes.iter().enumerate() {
+        let Some(id) = operand_name(lexemes, at)
+            .and_then(|name| names.get(name).copied().flatten())
             .and_then(|at| ids.get(at))
         else {
             continue;
@@ -417,12 +434,12 @@ pub(crate) fn read(
     let targets: Vec<Vec<usize>> = texts
         .iter()
         .map(|text| {
-            text.iter()
-                .flat_map(|(_, lexemes)| lexemes)
-                .filter_map(|lexeme| match lexeme.token {
-                    Token::Name(name) => names.get(name).copied().flatten(),
-                    _ => None,
-                })
+            let lexemes: &[Lexeme<'_>] = match text {
+                Some((_, lexemes)) => lexemes,
+                None => &[],
+            };
+            (0..lexemes.len())
+                .filter_map(|at| names.get(operand_name(lexemes, at)?).copied().flatten())
                 .collect()
         })
         .collect();
@@ -466,6 +483,37 @@ pub(crate) fn read(
             }))
         })
         .collect()
+}
+
+/// The expression that `equation` gives `parameter`, with the loss that names
+/// what is assumed or not translated. `None` where the record states no
+/// equation.
+pub(crate) fn expression(
+    parameter: &Parameter,
+    equation: Option<Equation>,
+    losses: &mut Vec<LossNote>,
+) -> Option<Expression> {
+    let text = parameter.equation.as_deref().unwrap_or_default();
+    let name = &parameter.name;
+    match equation? {
+        Equation::Translated {
+            expression,
+            assumed,
+        } => {
+            if assumed {
+                losses.push(AlibreLossCode::HistoryParameterEquationAssumed.note(format!(
+                    "parameter {name} states the equation {text:?}, which is read as ordinary arithmetic and gives the stored value"
+                )));
+            }
+            Some(expression)
+        }
+        Equation::Kept { expression, reason } => {
+            losses.push(AlibreLossCode::HistoryParameterEquationUnmapped.note(format!(
+                "parameter {name} states the equation {text:?}, which is not translated: {reason}; the parameter keeps its text and its value"
+            )));
+            Some(expression)
+        }
+    }
 }
 
 #[cfg(test)]

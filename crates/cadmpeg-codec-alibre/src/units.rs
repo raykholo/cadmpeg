@@ -3,7 +3,7 @@
 //! states no equation (`alibre.md` §4.8).
 
 use cadmpeg_ir::design::expr::{Expression, Neutral, Node, UnaryOp};
-use cadmpeg_ir::design::units::{Unit, UnitFactor, UnitSymbol};
+use cadmpeg_ir::design::units::{Unit, UnitFactor, UnitSymbol, UnitSystem};
 use cadmpeg_ir::scalar::NonNegativeReal;
 
 use crate::history::ParameterKind;
@@ -18,6 +18,19 @@ const SCALE_TOLERANCE: f64 = 1e-12;
 pub(crate) struct DisplayUnits {
     pub(crate) length: Option<UnitSymbol>,
     pub(crate) angle: Option<UnitSymbol>,
+}
+
+impl DisplayUnits {
+    /// The authoring units of the definition. `None` where the stream states
+    /// no length unit.
+    pub(crate) fn system(self) -> Option<UnitSystem> {
+        Some(UnitSystem {
+            length: self.length?,
+            angle: self.angle,
+            mass: None,
+            time: None,
+        })
+    }
 }
 
 /// The unit whose suffix and scale the single segment of the format `role`

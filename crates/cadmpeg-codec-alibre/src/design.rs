@@ -61,7 +61,7 @@ use cadmpeg_ir::geometry::InlineCurve;
 use cadmpeg_ir::topology::IncreasingParameterInterval;
 
 use crate::autograph::Autograph;
-use crate::equation::{self, stored_value, value_kind, Equation};
+use crate::equation::{self, stored_value, value_kind};
 use crate::history::{
     Constraint, Curve, End, Feature as HistoryFeature, Frame, History, Operation, Parameter,
     ParameterKind, PointRole, Sketch as HistorySketch, SketchAxis, Support, Vec3,
@@ -1424,29 +1424,7 @@ pub(crate) fn project(
     }
     let equations = equation::read(&history.parameters, &projection.parameters)?;
     for ((at, parameter), equation) in history.parameters.iter().enumerate().zip(equations) {
-        let text = parameter.equation.as_deref().unwrap_or_default();
-        let expression = match equation {
-            None => None,
-            Some(Equation::Translated {
-                expression,
-                assumed,
-            }) => {
-                if assumed {
-                    notes.push(AlibreLossCode::HistoryParameterEquationAssumed.note(format!(
-                        "parameter {} states the equation {text:?}, which is read as ordinary arithmetic and gives the stored value",
-                        parameter.name
-                    )));
-                }
-                Some(expression)
-            }
-            Some(Equation::Kept { expression, reason }) => {
-                notes.push(AlibreLossCode::HistoryParameterEquationUnmapped.note(format!(
-                    "parameter {} states the equation {text:?}, which is not translated: {reason}; the parameter keeps its text and its value",
-                    parameter.name
-                )));
-                Some(expression)
-            }
-        };
+        let expression = equation::expression(parameter, equation, &mut notes);
         parameters.push(projection.parameter(at, parameter, expression)?);
     }
     let rule = projection.sheet_metal_rule(definition, &mut notes)?;
@@ -1466,19 +1444,14 @@ pub(crate) fn project(
         .filter(|candidate| candidate.id == *definition)
         .flat_map(|candidate| candidate.bodies.iter().cloned())
         .collect();
-    if let Some(length) = history.display_units.length {
+    if let Some(system) = history.display_units.system() {
         if let Some(product) = ir
             .model
             .product_definitions
             .iter_mut()
             .find(|p| p.id == *definition)
         {
-            product.units = Some(cadmpeg_ir::design::units::UnitSystem {
-                length,
-                angle: history.display_units.angle,
-                mass: None,
-                time: None,
-            });
+            product.units = Some(system);
         }
     }
     losses.append(&mut notes);

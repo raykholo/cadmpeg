@@ -243,7 +243,7 @@ An equation is the name of another parameter, optionally followed by `/` and a p
 
 The decoder translates an equation into an expression over the parameters when the expression, evaluated over the stored values, gives the stored value within 1e-9 (relative above a magnitude of 1). It reads `+`, `-`, `*`, `/`, a leading `-`, and parentheses as ordinary arithmetic: `*` and `/` bind before `+` and `-`, and operators of one rank evaluate from the left. A text that holds more than either of the two forms above charges `alibre/history.parameter-equation-assumed`. A parameter whose attributes 1 and 6 hold different texts charges the same code, and attribute 1 is read.
 
-Every other equation keeps its text, with each name that one parameter holds as a reference, and the stored value. `alibre/history.parameter-equation-unmapped` gives the text and the reason: a function call, a mark or unit that is not read, a name that no parameter or two parameters hold, operands that differ in quantity, a value that differs from the stored value, a nesting deeper than 64 levels, or an equation that depends on its own parameter. The last form states no reference.
+Every other equation keeps its text, with each operand that names one parameter as a reference, and the stored value. A name that a `(` follows, and a name joined to a number or to a mark that is no operator, parenthesis, or comma (`2mm`, `Part.A`), is no operand. `alibre/history.parameter-equation-unmapped` gives the text and the reason: a function call, a mark or unit that is not read, a name that no parameter or two parameters hold, operands that differ in quantity, a value that differs from the stored value, a nesting deeper than 64 levels, or an equation that depends on its own parameter. The last form states no reference.
 
 ### 4.4.1 Sheet-metal parameters
 
@@ -334,8 +334,7 @@ Each committed part and assembly, for example `box`, holds the inch segment as `
 
 The display units are the authoring units of the definition. No record states a unit for one parameter. A parameter without an equation has the literal of its value in the display unit, else in the storage unit, with the shortest decimal that gives the 15 stored digits: the angle `A1` of `varfillet_revolve` is `90[deg]`. A unitless real, an integer, and a number in an equation have no unit. A `DOUBLEPARAMETER` with a unit code other than 0 and 3 is read as a length in centimetres, and `alibre/history.parameter-unit-assumed` names it.
 
-The decoder maps this single-segment inch form to the product definition's authoring length unit. Other profile settings and measurement format controls retain `alibre/history.presentation-unmapped`.
-
+Other profile settings and measurement format controls retain `alibre/history.presentation-unmapped`.
 
 ### 4.9 Document profile
 
