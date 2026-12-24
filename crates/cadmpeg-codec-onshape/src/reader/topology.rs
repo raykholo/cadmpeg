@@ -449,29 +449,6 @@ impl<'a> Inputs<'a> {
             .ok_or_else(|| "the region's source sketch entity is missing".into())
     }
 
-    /// Whether `sketches.json` reports the entity `entity` of the sketch `sketch`.
-    pub(in crate::reader) fn reports_sketch_entity(
-        &self,
-        sketch: &str,
-        entity: &str,
-    ) -> Mapping<bool> {
-        let path = format!("{}/sketches.json", self.prefix);
-        if !self.bundle.contains(&path) {
-            return Ok(false);
-        }
-        let response = self.bundle.json(&path).map_err(|error| error.to_string())?;
-        for solved in rows(response, "sketches")? {
-            if solved.get("featureId").and_then(Value::as_str) == Some(sketch)
-                && rows(solved, "entities")?
-                    .iter()
-                    .any(|row| row.get("sketchEntityId").and_then(Value::as_str) == Some(entity))
-            {
-                return Ok(true);
-            }
-        }
-        Ok(false)
-    }
-
     pub(crate) fn load(&self, ordinal: usize, feature: &Value) -> Mapping<State> {
         if !self.indices.contains(&ordinal) {
             if let Some(response) = &self.final_topology {

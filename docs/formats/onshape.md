@@ -1958,16 +1958,6 @@ listed curves on their sides, when the sketch has a curve of another kind, or
 when its curves lie on one another or meet closer than the reader can separate.
 Descriptions of one deterministic id that give one region select it once.
 
-A region query can name a boundary curve that neither the sketch in
-`features.json` nor its entry in `sketches.json` holds (ONSHAPE-054). The reader
-takes the pick as a present region only when exactly one boundary names such a
-curve, one region of the present non-construction lines, circles and arcs
-borders every other listed curve on its stated side, no other region does, and
-at most one curve of that region is not listed. Stored trim vertices are not
-used. The reader records `sketch.region-missing-entity-assumed` once for the
-selection. In every other case the pick stays refused because a boundary has no
-solved source curve.
-
 An `INTERSECT` vertex of a line boundary edge can name more than two sketch
 curves, as at a point where a mirrored copy and its source meet. The edge
 curve must appear once among the names. Every other named line must cross the

@@ -32,7 +32,6 @@ mod projection;
 mod region_arrangement;
 mod region_closing;
 mod region_construction;
-mod region_missing_entity;
 mod regions;
 mod rereview;
 mod restated_exactness;
