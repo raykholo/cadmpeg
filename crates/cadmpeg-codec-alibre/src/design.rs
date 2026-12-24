@@ -14,9 +14,8 @@ use cadmpeg_ir::design::construction::{
 };
 use cadmpeg_ir::design::container::{Container, OrderedKind, Rollback};
 use cadmpeg_ir::design::dimension::Dimension;
-use cadmpeg_ir::design::dimension::{ParameterRef, RefTarget};
 use cadmpeg_ir::design::evaluation::{CurrentState, EvaluationStatus};
-use cadmpeg_ir::design::expr::{Expression, MulOp, Neutral, Node};
+use cadmpeg_ir::design::expr::{Expression, Neutral, Node};
 use cadmpeg_ir::design::feature::{Feature, FeatureDefinition, FeatureOperation};
 use cadmpeg_ir::design::ids::{
     ContainerId, FeatureId, ParameterId, SheetMetalRuleId, SketchConstraintId, SketchEntityId,
@@ -41,14 +40,14 @@ use cadmpeg_ir::design::ops::swept::{
 };
 use cadmpeg_ir::design::options::{BodyForm, Boolean, NativeOption, NativeOptions, SolidOutput};
 use cadmpeg_ir::design::parameter::{
-    DesignParameter, DimensionDisplay, ParameterDefinition, ParameterOwner, ParameterValue,
+    DesignParameter, DimensionDisplay, ParameterDefinition, ParameterOwner,
 };
 use cadmpeg_ir::design::refs::{Member, Position};
 use cadmpeg_ir::design::scope::DesignScope;
 use cadmpeg_ir::design::selection::{
     Anchor, MemberOrder, Members, PickTarget, Picked, Picks, PrincipalEntity, Selection,
 };
-use cadmpeg_ir::design::units::{Quantity, Unit, UnitFactor, UnitSymbol, ValueKind};
+use cadmpeg_ir::design::units::{Unit, UnitFactor, UnitSymbol};
 use cadmpeg_ir::document::CadIr;
 use cadmpeg_ir::eval::blend_rails::BlendRails;
 use cadmpeg_ir::ids::ProductDefinitionId;
@@ -56,7 +55,7 @@ use cadmpeg_ir::math::portable::Portable;
 use cadmpeg_ir::math::{Point2, Point3, Vector3};
 use cadmpeg_ir::report::loss::LossNote;
 use cadmpeg_ir::scalar::{
-    Angle, FiniteReal, Fraction, Length, NonNegativeLength, NonNegativeReal, PositiveLength,
+    Angle, Fraction, Length, NonNegativeLength, NonNegativeReal, PositiveLength,
 };
 use cadmpeg_ir::units::{FinitePoint2, FinitePoint3, UnitVector3};
 
@@ -65,9 +64,10 @@ use cadmpeg_ir::geometry::InlineCurve;
 use cadmpeg_ir::topology::IncreasingParameterInterval;
 
 use crate::autograph::Autograph;
+use crate::equation::{self, stored_value, value_kind, Equation};
 use crate::history::{
-    parse_equation, Constraint, Curve, End, Feature as HistoryFeature, Frame, History, Operation,
-    Parameter, ParameterKind, PointRole, Sketch as HistorySketch, SketchAxis, Support, Vec3,
+    Constraint, Curve, End, Feature as HistoryFeature, Frame, History, Operation, Parameter,
+    ParameterKind, PointRole, Sketch as HistorySketch, SketchAxis, Support, Vec3,
 };
 use crate::loss::AlibreLossCode;
 use crate::radius_law;
@@ -885,43 +885,6 @@ impl Projection<'_> {
         self.parameter_by_name.get(name).copied()
     }
 
-    /// The expression of a parameter that states an equation of another
-    /// parameter of its own kind, or `None` where it states none or states one
-    /// the decoder does not translate.
-    fn equation(&self, at: usize, parameter: &Parameter) -> Option<Expression> {
-        let equation = parse_equation(parameter.equation.as_deref()?)?;
-        let target = self.parameter_named(&equation.name)?;
-        let own = std::mem::discriminant(&parameter.kind);
-        let translated = matches!(parameter.kind, ParameterKind::Length | ParameterKind::Real)
-            && target != at
-            && std::mem::discriminant(&self.history.parameters[target].kind) == own;
-        if !translated {
-            return None;
-        }
-        let reference = Node::Reference(ParameterRef {
-            target: RefTarget::Parameter(self.parameters[target].clone()),
-            through: None,
-        });
-        let node = match equation.scale {
-            None => reference,
-            Some((divides, factor)) => Node::Product {
-                first: Box::new(reference),
-                rest: vec![(
-                    if divides {
-                        MulOp::Divide
-                    } else {
-                        MulOp::Multiply
-                    },
-                    Node::Number {
-                        value: NonNegativeReal::new(factor)?,
-                        unit: Unit(Vec::new()),
-                    },
-                )],
-            },
-        };
-        Some(Expression::Neutral(Neutral(node)))
-    }
-
     /// The parameter with this name, where its kind satisfies `kind`. A
     /// parameter of another kind is named in `unread`.
     fn typed(
@@ -1056,11 +1019,10 @@ impl Projection<'_> {
         parameter: &Parameter,
         equation: Option<Expression>,
     ) -> Result<DesignParameter, CodecError> {
-        let (kind, symbol) = match parameter.kind {
-            ParameterKind::Length => (ValueKind::Quantity(Quantity::LENGTH), Some(UnitSymbol::Mm)),
-            ParameterKind::Angle => (ValueKind::Quantity(Quantity::ANGLE), Some(UnitSymbol::Rad)),
-            ParameterKind::Real => (ValueKind::Quantity(Quantity::REAL), None),
-            ParameterKind::Integer(_) => (ValueKind::Integer, None),
+        let symbol = match parameter.kind {
+            ParameterKind::Length => Some(UnitSymbol::Mm),
+            ParameterKind::Angle => Some(UnitSymbol::Rad),
+            ParameterKind::Real | ParameterKind::Integer(_) => None,
         };
         let unit = symbol
             .map(|symbol| -> Result<Unit, CodecError> {
@@ -1071,8 +1033,8 @@ impl Projection<'_> {
             })
             .transpose()?;
         let literal_unit = unit.clone().unwrap_or_else(|| Unit(Vec::new()));
-        let value = FiniteReal::new(parameter.value)
-            .ok_or_else(|| invalid("a parameter value is not finite"))?;
+        let value =
+            stored_value(parameter).ok_or_else(|| invalid("a parameter value is not finite"))?;
         let definition = match equation {
             Some(expression) => expression,
             None => match NonNegativeReal::new(parameter.value) {
@@ -1130,13 +1092,10 @@ impl Projection<'_> {
             owner,
             position: None,
             name: NonBlankString::new(parameter.name.clone()),
-            kind: Some(kind),
+            kind: Some(value_kind(parameter.kind)),
             unit,
             definition: ParameterDefinition::Expression(definition),
-            value: Some(match parameter.kind {
-                ParameterKind::Integer(number) => ParameterValue::Integer(number),
-                _ => ParameterValue::Number(value),
-            }),
+            value: Some(value),
             display: diameter.then_some(DimensionDisplay::Diameter),
             tolerance: None,
             decimals: None,
@@ -1493,18 +1452,32 @@ pub(crate) fn project(
             native_ref: None,
         });
     }
-    for (at, parameter) in history.parameters.iter().enumerate() {
-        let translated = projection.equation(at, parameter);
-        let unmapped = translated.is_none();
-        parameters.push(projection.parameter(at, parameter, translated)?);
-        if let Some(equation) = &parameter.equation {
-            if unmapped {
+    let equations = equation::read(&history.parameters, &projection.parameters)?;
+    for ((at, parameter), equation) in history.parameters.iter().enumerate().zip(equations) {
+        let text = parameter.equation.as_deref().unwrap_or_default();
+        let expression = match equation {
+            None => None,
+            Some(Equation::Translated {
+                expression,
+                assumed,
+            }) => {
+                if assumed {
+                    notes.push(AlibreLossCode::HistoryParameterEquationAssumed.note(format!(
+                        "parameter {} states the equation {text:?}, which is read as ordinary arithmetic and gives the stored value",
+                        parameter.name
+                    )));
+                }
+                Some(expression)
+            }
+            Some(Equation::Kept { expression, reason }) => {
                 notes.push(AlibreLossCode::HistoryParameterEquationUnmapped.note(format!(
-                    "parameter {} states the equation {equation:?}, which is not translated; the parameter keeps its value",
+                    "parameter {} states the equation {text:?}, which is not translated: {reason}; the parameter keeps its text and its value",
                     parameter.name
                 )));
+                Some(expression)
             }
-        }
+        };
+        parameters.push(projection.parameter(at, parameter, expression)?);
     }
     let rule = projection.sheet_metal_rule(definition, &mut notes)?;
     let timeline: ContainerId = mint("container", "timeline")?;

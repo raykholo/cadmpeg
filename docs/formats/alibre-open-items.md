@@ -228,7 +228,7 @@ This document uses ASD-STE100 Simplified Technical English.
 
 **Question.** Which operators, functions, constants, and unit terms can `DOUBLEPARAMETER` attribute 1 store in parameter equations?
 
-**Known.** `alibre.md` §4.4 states that the decoder translates only an equation consisting of one parameter name optionally followed by `/` or `*` and a positive number. All other equations keep the cached evaluated value in attribute 11 and report `alibre/history.parameter-equation-unmapped`.
+**Known.** The stored forms are a parameter name, and a parameter name followed by `/` and a number (`alibre.md` §4.4). The decoder reads `+`, `-`, `*`, `/`, a leading `-`, and parentheses as ordinary arithmetic where the result equals the stored value, and reports `alibre/history.parameter-equation-assumed`. A function call, `^`, a unit suffix, and a number added to a length or an angle keep the text and the stored value, and report `alibre/history.parameter-equation-unmapped`. The unit of a number added to a length is not known: the document stores centimetres and can display inches.
 
 **Need.** Save a part with parameters using addition, subtraction, parentheses, negation, trigonometric functions, unit suffixes, and cross-parameter multiplication or division, one control per parameter. Compare attribute 1 text and unit codes.
 

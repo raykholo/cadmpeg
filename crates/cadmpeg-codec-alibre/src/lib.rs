@@ -23,6 +23,7 @@ mod coverage;
 mod decode;
 mod design;
 mod dialect;
+mod equation;
 mod expand;
 mod faces;
 #[doc(hidden)]

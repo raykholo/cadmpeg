@@ -67,41 +67,6 @@ pub(crate) struct Parameter {
     pub(crate) value: f64,
 }
 
-/// A parameter equation the decoder translates: one parameter name, optionally
-/// multiplied or divided by a positive number.
-#[derive(Debug, Clone, PartialEq)]
-pub(crate) struct Equation {
-    pub(crate) name: String,
-    /// `Some((divides, factor))` where the name is scaled.
-    pub(crate) scale: Option<(bool, f64)>,
-}
-
-fn is_name(text: &str) -> bool {
-    text.chars().next().is_some_and(|c| c.is_ascii_alphabetic())
-        && text.chars().all(|c| c.is_ascii_alphanumeric() || c == '_')
-}
-
-/// Reads `NAME`, `NAME/NUMBER` or `NAME*NUMBER`. Any other text is `None`.
-pub(crate) fn parse_equation(text: &str) -> Option<Equation> {
-    let text = text.trim();
-    let (name, rest, divides) = if let Some((name, rest)) = text.split_once('/') {
-        (name, rest, true)
-    } else if let Some((name, rest)) = text.split_once('*') {
-        (name, rest, false)
-    } else {
-        return is_name(text).then(|| Equation {
-            name: text.to_owned(),
-            scale: None,
-        });
-    };
-    let name = name.trim();
-    let factor: f64 = rest.trim().parse().ok()?;
-    (is_name(name) && factor.is_finite() && factor > 0.0).then(|| Equation {
-        name: name.to_owned(),
-        scale: Some((divides, factor)),
-    })
-}
-
 /// The point of a sketch that a line, circle or arc of the sketch owns.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum PointRole {
@@ -534,6 +499,19 @@ impl<'a> Reader<'a> {
             .and_then(Value::as_str)
             .filter(|text| !text.is_empty())
             .map(str::to_owned);
+        let repeated = instance
+            .arg(6)
+            .and_then(Value::as_str)
+            .filter(|text| !text.is_empty());
+        if let (Some(first), Some(second)) = (equation.as_deref(), repeated) {
+            if first != second {
+                self.history.losses.push(
+                    AlibreLossCode::HistoryParameterEquationAssumed.note(format!(
+                        "parameter {name} states the equation {first:?} and the second text {second:?}; the first is read"
+                    )),
+                );
+            }
+        }
         let (kind, value) = match instance.name.as_str() {
             "DOUBLEPARAMETER" => {
                 let number = instance
@@ -1838,40 +1816,6 @@ impl<'a> Reader<'a> {
                 reference(placement, 2, "a placement has no direction")?,
             )?,
         ))
-    }
-}
-
-#[cfg(test)]
-mod equation_tests {
-    use super::{parse_equation, Equation};
-
-    #[test]
-    fn a_name_and_a_scaled_name_read() {
-        assert_eq!(
-            parse_equation("AD_Thickness"),
-            Some(Equation {
-                name: "AD_Thickness".to_owned(),
-                scale: None
-            })
-        );
-        assert_eq!(
-            parse_equation(" AD_Thickness/2 "),
-            Some(Equation {
-                name: "AD_Thickness".to_owned(),
-                scale: Some((true, 2.0))
-            })
-        );
-        assert_eq!(
-            parse_equation("D1*1.5").and_then(|e| e.scale),
-            Some((false, 1.5))
-        );
-    }
-
-    #[test]
-    fn other_text_does_not_read() {
-        for text in ["", "2", "D1+D2", "D1/0", "D1/x", "/2", "D1/2/3", "D1*-2"] {
-            assert_eq!(parse_equation(text), None, "{text}");
-        }
     }
 }
 

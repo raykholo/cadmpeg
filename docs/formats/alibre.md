@@ -225,7 +225,11 @@ A spatial sketch state has a position in the modeling feature index sequence (§
 
 `DOUBLEPARAMETER` holds the name (0), the equation text or the empty string (1), a GUID or null (2), the unit code (5), and the value (11). The unit code is 0 for a length, and the value is in centimetres; the unit code 3 is a unitless real, and its value is unscaled. `INTEGERPARAMETER` holds the same attributes, with the unit code 2 and an integer value (11). `ANGLEPARAMETER` holds the name (0), a GUID or null (2), and the `ANGLEUV` of the value (11), whose attribute 0 is the angle in radians. `PARAMETERTABLE` attribute 0 lists the parameters of the part. A parameter name starts with `D` for a distance, `R` for a radius, and `A` for an angle.
 
-An equation is the name of another parameter, optionally followed by `/` or `*` and a positive number, for example `AD_Thickness/2`. The value (11) is the evaluated equation.
+An equation is the name of another parameter, optionally followed by `/` and a positive number. `smp_box` stores both forms: `AD_Thickness` and `AD_Thickness/2`. The number has no unit. The value (11) is the evaluated equation, and attribute 6 repeats the text of attribute 1.
+
+The decoder translates an equation into an expression over the parameters when the expression, evaluated over the stored values, gives the stored value within 1e-9 (relative above a magnitude of 1). It reads `+`, `-`, `*`, `/`, a leading `-`, and parentheses as ordinary arithmetic: `*` and `/` bind before `+` and `-`, and operators of one rank evaluate from the left. A text that holds more than either of the two forms above charges `alibre/history.parameter-equation-assumed`. A parameter whose attributes 1 and 6 hold different texts charges the same code, and attribute 1 is read.
+
+Every other equation keeps its text, with each name that one parameter holds as a reference, and the stored value. `alibre/history.parameter-equation-unmapped` gives the text and the reason: a function call, a mark or unit that is not read, a name that no parameter or two parameters hold, operands that differ in quantity, a value that differs from the stored value, a nesting deeper than 64 levels, or an equation that depends on its own parameter. The last form states no reference.
 
 ### 4.4.1 Sheet-metal parameters
 
