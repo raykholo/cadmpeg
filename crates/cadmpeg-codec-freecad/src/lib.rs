@@ -1584,6 +1584,19 @@ impl CodecBackend for FcstdCodec {
             gui_losses.extend(design_native_losses);
             gui_losses
         };
+        cadmpeg_ir::geometry::torus_sheet::state_spindle_sheets(
+            ctx,
+            &mut ir,
+            &mut losses,
+            |ordinal| {
+                cadmpeg_ir::ids::ProceduralSurfaceId::compose(
+                    &cadmpeg_ir::identity_namespace!("fcstd", "model", "torus-sheet"),
+                    ordinal,
+                )
+            },
+            |message| loss::FreecadLossCode::GeometryTorusSheetUnresolved.note(message),
+            |message| loss::FreecadLossCode::GeometryTorusSheetAssumed.note(message),
+        )?;
         // Charged on both decode branches: a schema outside the declared rows
         // is read with the schema-4 strategy on either path, so the charge is
         // not conditioned on the branch.

@@ -219,6 +219,11 @@ pub(crate) enum FreecadLossCode {
     DesignSketchLocusUnplaced,
     /// A manufacturing operand is stored and no process field states it.
     ProcessOperandNotTransferred,
+    /// The boundary of the faces on a self-crossing torus selects no one sheet.
+    GeometryTorusSheetUnresolved,
+    /// A self-crossing torus takes the sheet nearer to a boundary point outside
+    /// its tolerance of both sheets.
+    GeometryTorusSheetAssumed,
 }
 }
 
@@ -321,6 +326,8 @@ impl FreecadLossCode {
             Self::DesignSketchRelationNative => "design.sketch-relation-native",
             Self::DesignSketchLocusUnplaced => "design.sketch-locus-unplaced",
             Self::ProcessOperandNotTransferred => "process.operand-not-transferred",
+            Self::GeometryTorusSheetUnresolved => "geometry.torus-sheet-unresolved",
+            Self::GeometryTorusSheetAssumed => "geometry.torus-sheet-assumed",
         }
     }
 
@@ -409,7 +416,9 @@ impl FreecadLossCode {
             | Self::DesignSketchEntityNative
             | Self::DesignSketchRelationNative
             | Self::DesignSketchLocusUnplaced
-            | Self::ProcessOperandNotTransferred => Severity::Warning,
+            | Self::ProcessOperandNotTransferred
+            | Self::GeometryTorusSheetUnresolved
+            | Self::GeometryTorusSheetAssumed => Severity::Warning,
         }
     }
 
@@ -494,6 +503,8 @@ impl FreecadLossCode {
             | Self::DesignSketchRelationNative
             | Self::DesignSketchLocusUnplaced => LossTaxonomy::FeatureHistoryRetained,
             Self::ProcessOperandNotTransferred => LossTaxonomy::RecordNotTyped,
+            Self::GeometryTorusSheetUnresolved => LossTaxonomy::GeometryNotTransferred,
+            Self::GeometryTorusSheetAssumed => LossTaxonomy::DecodeDiagnostic,
             Self::AssemblyPlacementAliasNoncanonical => LossTaxonomy::NoncanonicalSourceSyntax,
             Self::SourceDialectUnverified => LossTaxonomy::SourceDialectUnverified,
             Self::SourceGuiSchemaUnverified => LossTaxonomy::SourceDialectUnverified,
@@ -626,6 +637,8 @@ mod tests {
                 "design.sketch-relation-native",
                 "design.sketch-locus-unplaced",
                 "process.operand-not-transferred",
+                "geometry.torus-sheet-unresolved",
+                "geometry.torus-sheet-assumed",
             ]
         );
     }

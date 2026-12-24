@@ -359,6 +359,21 @@ fn signed_and_reversed_carriers_keep_the_outward_side_of_their_face() {
                 .unwrap();
             assert!(radius.get() > 0.0, "{geometry:?}");
             assert_eq!(face.sense != sense, turns, "{geometry:?}");
+            // The cube corners lie on neither sheet of a torus that crosses
+            // itself, so the reader states none and reports it.
+            let crosses = matches!(
+                &geometry,
+                SolvedSurfaceGeometry::Torus(torus)
+                    if torus.minor_radius().get().abs() > torus.major_radius().get()
+            );
+            let unresolved = decoded
+                .report()
+                .losses
+                .iter()
+                .filter(|loss| loss.code.local_code() == "geometry.torus-sheet-unresolved")
+                .count();
+            assert_eq!(unresolved, usize::from(crosses), "{geometry:?}");
+            assert!(model.procedural_surfaces.is_empty(), "{geometry:?}");
         }
     }
 }

@@ -435,6 +435,14 @@ Additional wire memberships remain in the native shape record with
 `fcstd/topology.wire-ownership-retained`.
 A face with no boundary wire on a plane, cylinder, or cone states no boundary; its neutral face is
 partial (CADIR §5.6), with `fcstd/topology.face-boundary-unstated`.
+A torus whose minor radius is greater than its major radius crosses itself and
+has an outer and an inner sheet. When the boundary vertices
+and interior edge samples of every face on the torus select the same sheet, the
+reader states that sheet as a `DegenerateTorus` construction. A sample outside
+its tolerance of both sheets selects the nearer sheet when the other sheet is at
+least ten times farther, with `fcstd/geometry.torus-sheet-assumed`. When the
+boundary selects no one sheet, the torus stays plain, with
+`fcstd/geometry.torus-sheet-unresolved`.
 A face whose every boundary wire uses one seam edge forward and reversed, where the edge's two
 parameter-space curves on the face surface are equal records, encloses no (u, v) area. The
 reader keeps that face with its loop and coedges as stored, with
