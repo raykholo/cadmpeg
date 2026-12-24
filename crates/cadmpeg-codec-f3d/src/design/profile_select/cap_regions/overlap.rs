@@ -87,6 +87,9 @@ pub(in crate::design::profile_select) fn curve_enters_region_interior(
             end: end_angle,
             ..
         }) => [start_angle.get(), end_angle.get()],
+        SketchGeometry::Curve(PlanarCurve::Ellipse {
+            range: Some(range), ..
+        }) => range.map(|angle| angle.get()),
         _ => return Ok(false),
     };
     let Some(sampled) = sampled_rings(regions, entities, ctx)? else {
