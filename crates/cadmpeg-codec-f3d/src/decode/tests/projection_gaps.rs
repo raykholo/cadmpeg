@@ -868,6 +868,19 @@ fn design_projection_gaps_count_each_retained_selection_family() {
         ownerless.ownerless_sketch_geometry,
         Some((2, "native:sketch-point".to_owned()))
     );
+    let mut report =
+        cadmpeg_ir::codec::DecodeBody::new(cadmpeg_ir::report::decode::DecodeTransfer::at(
+            cadmpeg_core::decode::DecodeDepth::Design,
+            true,
+        ));
+    super::super::report_design_projection_gaps(&mut report, &native, &sketches).unwrap();
+    let named = report
+        .losses
+        .iter()
+        .filter(|loss| loss.code == crate::loss::F3dLossCode::SketchGeometryOwnerless.kind())
+        .collect::<Vec<_>>();
+    assert_eq!(named.len(), 1);
+    assert!(named[0].message.contains("first native:sketch-point"));
     native.sketch_points[0].owner_reference = Some(1);
     native.sketch_curve_identities[0].owner_reference = Some(1);
 
