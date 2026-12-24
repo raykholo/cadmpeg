@@ -79,3 +79,26 @@ fn a_sketch_is_owned_by_the_feature_that_holds_it() {
     assert_finding(&ir, "neither holds it as its operation nor names it");
     assert_finding(&ir, "which is no sketch it owns");
 }
+
+#[test]
+fn a_feature_that_picks_an_entity_of_a_sketch_can_own_the_sketch() {
+    for (picked, owns) in [("line", true), ("absent", false)] {
+        let mut ir = sketched();
+        ir.design.sketches[0].owner = feature("fillet");
+        let holder = ir
+            .design
+            .features
+            .iter_mut()
+            .find(|f| f.id == feature("fillet"))
+            .unwrap();
+        let mut operation = extrude();
+        operation.profile = named(vec![sketch_entity_pick(picked)]);
+        holder.definition.operation = FeatureOperation::Extrude(Box::new(operation));
+        let expected = "neither holds it as its operation nor names it";
+        if owns {
+            assert_no_finding_containing(&ir, expected);
+        } else {
+            assert_finding(&ir, expected);
+        }
+    }
+}

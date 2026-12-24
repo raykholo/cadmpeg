@@ -378,3 +378,39 @@ fn a_relation_with_an_operand_outside_the_profile_is_unread() {
         assert!(losses(&result, DISAGREES).is_empty());
     }
 }
+
+#[test]
+fn a_spline_index_above_zero_names_the_end_only_where_the_points_agree() {
+    let curves = [
+        Member2d::Spline(
+            &[[0.0, 0.0], [0.01, 0.02], [0.03, 0.02], [0.04, 0.0]],
+            &[(4, 0.0), (4, 1.0)],
+        ),
+        Member2d::Line([0.04, 0.0, 0.0, 0.0]),
+    ];
+    for (index, end, joined) in [
+        (0, 1, Some(["200-start", "201-end"])),
+        (3, 0, Some(["200-end", "201-start"])),
+        (3, 1, None),
+        (2, 1, None),
+    ] {
+        let item = relation([FIRST, FIRST + 1, index, end]);
+        let result = decode(&curves, &[("CLSID_JKeyPoint2d", item)]);
+        let found: Vec<_> = stated(&result)
+            .iter()
+            .map(|relation| {
+                let SketchRelation::Coincident { a, b } = relation else {
+                    panic!("expected a coincidence, found {relation:?}");
+                };
+                keys(a, b)
+            })
+            .collect();
+        let expected: Vec<[String; 2]> = joined
+            .map(|names| names.map(str::to_owned))
+            .into_iter()
+            .collect();
+        assert_eq!(found, expected, "index {index}");
+        assert_eq!(losses(&result, UNREAD).len(), usize::from(joined.is_none()));
+        assert!(losses(&result, DISAGREES).is_empty(), "index {index}");
+    }
+}

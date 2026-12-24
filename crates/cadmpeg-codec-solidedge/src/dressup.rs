@@ -14,7 +14,7 @@
 //! radians; the design states millimetres, except the thread diameters, which
 //! are stored in millimetres.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use cadmpeg_core::decode::View;
 use cadmpeg_core::text::NonBlankString;
@@ -23,9 +23,9 @@ use cadmpeg_ir::design::dimension::Dimension;
 use cadmpeg_ir::design::feature::FeatureOperation;
 use cadmpeg_ir::design::ids::FeatureId;
 use cadmpeg_ir::design::ops::dressup::{
-    Along, BlendControls, Bore, Chamfer, ChamferSet, ChamferSize, Cone, Fillet, FilletSection,
-    FilletSet, FilletSize, Hole, HoleHead, HolePositions, HoleShape, ShellFeature, StandardSize,
-    StationAt, Stations, ThreadLength, ThreadSpec, ValueStation,
+    Along, BlendControls, Bore, CenterSource, Chamfer, ChamferSet, ChamferSize, Cone, Fillet,
+    FilletSection, FilletSet, FilletSize, Hole, HoleHead, HolePositions, HoleShape, ShellFeature,
+    StandardSize, StationAt, Stations, ThreadLength, ThreadSpec, ValueStation,
 };
 use cadmpeg_ir::design::ops::shared::Limit;
 use cadmpeg_ir::design::ops::sketch::{EntityDefinition, PlanarCurve, SketchPlane};
@@ -38,9 +38,10 @@ use cadmpeg_ir::scalar::{Fraction, InteriorAngle, Length, NonNegativeLength, Pos
 use cadmpeg_ir::units::UnitVector3;
 
 use crate::extents::{
-    dimension_slot, double_slot, input_selection, is, measure_slot, named, named_of_class, real_at,
-    slot, DOUBLE_CLASS, KIND_AFTER_NAME_HOLE, KIND_FINITE, KIND_THROUGH_ALL, KIND_THROUGH_NEXT,
-    MM_PER_M, SIDE_AFTER_NAME_HOLE, SIDE_AGAINST, SIDE_ALONG, SIDE_BOTH,
+    dimension_slot, double_slot, input_selection, is, measure_slot, named, named_of_class,
+    profile_selection, real_at, slot, DOUBLE_CLASS, KIND_AFTER_NAME_HOLE, KIND_FINITE,
+    KIND_THROUGH_ALL, KIND_THROUGH_NEXT, MM_PER_M, SIDE_AFTER_NAME_HOLE, SIDE_AGAINST, SIDE_ALONG,
+    SIDE_BOTH,
 };
 use crate::features::{feature_id, part_functions, Listed};
 use crate::layout::{
@@ -380,7 +381,8 @@ fn frame_of(ir: &CadIr, owner: &FeatureId, object: &Object<'_>, end: usize) -> O
 
 /// The hole positions of the profile the feature names: the points of its
 /// sketch that state a stored hole position (§7.2). A point that states an end
-/// or a centre of a curve has a role and is no position.
+/// or a centre of a curve has a role and is no position. A sketch whose points
+/// are all positions is picked as a whole.
 fn positions(
     cluster: &Cluster<'_>,
     types: &TypeTable,
@@ -411,24 +413,32 @@ fn positions(
         return Err("its profile holds no hole position".to_owned());
     }
     let sketch = sketch_id(profile);
-    let points: Vec<_> = ir
+    let (positions, others): (Vec<_>, Vec<_>) = ir
         .design
         .sketch_entities
         .iter()
-        .filter(|entity| entity.sketch == sketch && entity.roles.is_empty())
+        .filter(|entity| entity.sketch == sketch)
         .filter(|entity| {
             matches!(
                 entity.definition,
                 EntityDefinition::Free(PlanarCurve::Point(_))
             )
         })
-        .map(|entity| PickTarget::SketchEntity(entity.id.clone()))
-        .collect();
-    if points.is_empty() {
+        .partition(|entity| entity.roles.is_empty());
+    if positions.is_empty() {
         return Err("its sketch states no hole position".to_owned());
     }
+    if others.is_empty() {
+        return Ok(HolePositions::Points {
+            points: profile_selection(&sketch)?,
+            centers: Some(BTreeSet::from([CenterSource::Points])),
+        });
+    }
+    let picks = positions
+        .into_iter()
+        .map(|entity| PickTarget::SketchEntity(entity.id.clone()));
     Ok(HolePositions::Points {
-        points: input_selection(points.into_iter(), "the profile selection is invalid")?,
+        points: input_selection(picks, "the profile selection is invalid")?,
         centers: None,
     })
 }

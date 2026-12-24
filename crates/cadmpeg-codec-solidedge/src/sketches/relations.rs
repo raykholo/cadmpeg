@@ -125,9 +125,19 @@ pub(super) fn read(
     };
     match residual(curves, &relation) {
         Some(residual) if residual <= EPS_RELATION_MM => Reading::Agrees(relation),
+        Some(_) if names_spline_end(curves, &relation) => Reading::Unread,
         Some(_) => Reading::Disagrees,
         None => Reading::Unread,
     }
+}
+
+/// Whether `relation` names the end of a spline. A stored point index above
+/// zero can also name a point inside the spline (§5.5).
+fn names_spline_end(curves: &Curves<'_>, relation: &Relation) -> bool {
+    relation.points().iter().any(|point| {
+        point.place == Some(Place::End)
+            && matches!(curves.get(&point.curve), Some(PlanarCurve::Nurbs(_)))
+    })
 }
 
 /// The bytes of a relation object beside the curves it can name.
@@ -154,7 +164,7 @@ impl Member<'_> {
             (PlanarCurve::Point(_), 0) => None,
             (PlanarCurve::Line { .. }, 2) => return Some(Index::Middle(curve)),
             (PlanarCurve::Line { .. } | PlanarCurve::Nurbs(_), 0) => Some(Place::Start),
-            (PlanarCurve::Line { .. } | PlanarCurve::Nurbs(_), 1) => Some(Place::End),
+            (PlanarCurve::Line { .. }, 1) | (PlanarCurve::Nurbs(_), _) => Some(Place::End),
             (PlanarCurve::Circle { .. } | PlanarCurve::Arc { .. }, 0) => Some(Place::Center),
             // A clockwise arc states its two ends in exchanged order.
             (PlanarCurve::Arc { .. }, stored @ (1 | 2)) => {

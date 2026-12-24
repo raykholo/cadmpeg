@@ -496,7 +496,7 @@ fn check_ownership(index: &DesignRecords<'_>, findings: &mut Vec<Finding>) {
                         .get(owner)
                         .is_some_and(|named| named.contains(sketch))
             }
-            None => names_sketch(feature, &override_defs, &mut cached_strings, sketch),
+            None => names_sketch(index, feature, &override_defs, &mut cached_strings, sketch),
         };
         if !owns {
             error(
@@ -531,8 +531,9 @@ fn check_ownership(index: &DesignRecords<'_>, findings: &mut Vec<Finding>) {
 }
 
 /// Whether a feature's definition, or a definition override of it, names
-/// the sketch.
+/// the sketch or an entity of it.
 fn names_sketch<'a>(
+    index: &DesignRecords<'_>,
     feature: &'a Feature,
     override_defs: &BTreeMap<&'a str, Vec<&'a crate::design::feature::FeatureDefinition>>,
     cached_strings: &mut BTreeMap<&'a str, BTreeSet<String>>,
@@ -549,7 +550,15 @@ fn names_sketch<'a>(
             }
             found
         });
+    let spatial = &index.ir.design.spatial_sketch_entities;
     strings.contains(sketch)
+        || index
+            .sketch_entities_of(sketch)
+            .iter()
+            .any(|entity| strings.contains(entity.id.as_str()))
+        || spatial
+            .iter()
+            .any(|entity| entity.sketch.as_str() == sketch && strings.contains(entity.id.as_str()))
 }
 
 fn check_space<'a, S: Space + 'a>(

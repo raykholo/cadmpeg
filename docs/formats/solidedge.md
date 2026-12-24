@@ -921,11 +921,15 @@ The point index selects a point of the operand curve:
 | line | start | end | middle |
 | circle | centre | | |
 | arc | centre | stored start | stored end |
-| spline | first pole | last pole | |
+| spline | first pole | | |
 | hole position | the position | | |
 
 The stored start and end of an arc are the points at its start and end angles
-(§5.2). A clockwise arc states these ends in exchanged order.
+(§5.2). A clockwise arc states these ends in exchanged order. The end of a
+spline through four points has the index `3`. The decoder reads each index
+above `0` of a spline as its last pole. Where the relation does not agree with
+that point, the index can name a point inside the spline, and the relation
+counts in `sketch.relations-unread`.
 
 The decoder states a relation when each operand is a stated curve of the same
 profile. It compares the relation with the stored curves. A relation that
@@ -1335,9 +1339,10 @@ is not settled (DR-1281).
 
 Each `CLSID_JHole2d` member of the profile is one hole position. Its `f64`
 values at object offsets 8 and 16 are the position x and y in the profile
-frame (§5.1). The hole names the sketch point of each member. The end and
-centre points that the relations of the same profile use (§5.5) are not hole
-positions.
+frame (§5.1). The end and centre points that the relations of the same profile
+use (§5.5) are not hole positions. The hole names the whole sketch when each of
+its points is a hole position. Otherwise it names the sketch point of each
+member.
 
 A `CLSID_JMHolePropData` object stores:
 

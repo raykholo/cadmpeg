@@ -5949,7 +5949,7 @@ Validation uses reference lookup and in-IR arithmetic and never refuses a decode
 - `DesignScope.active_arrangements` and each configuration's `active_arrangements` name arrangements of that scope, at most one of each kind; an arrangement that names a `configuration` is in force in no other configuration's resolved set. Each `OccurrenceDesign.arrangements` names at most one arrangement of each kind, and a `Local` entry names an arrangement of the scope of the occurrence's prototype (§5.11).
 
 **Sketches (§6.1).**
-- Each sketch's `owner` exists. A sketch whose owner's operation is `Sketch` or `SpatialSketch` has no `name` (§6.1). A feature with a `Sketch(s)` or `SpatialSketch(s)` operation owns `s`, and owns no other sketch except those its configuration definition overrides name; a feature with another operation owns only sketches its definition names.
+- Each sketch's `owner` exists. A sketch whose owner's operation is `Sketch` or `SpatialSketch` has no `name` (§6.1). A feature with a `Sketch(s)` or `SpatialSketch(s)` operation owns `s`, and owns no other sketch except those its configuration definition overrides name; a feature with another operation owns only sketches that its definition names or whose entities it names.
 - A `Block` sketch is owned by a feature with a `Sketch` operation. A `Placed` sketch's resolved frame, when present, has orthonormal axes.
 - Each entity's and constraint's `sketch` exists and matches the space (planar ids in planar arenas, spatial in spatial).
 - An entity, constraint operand, role target, text layout entity, pattern entity, offset pair, polygon, or slot member names an entity of the same sketch.
