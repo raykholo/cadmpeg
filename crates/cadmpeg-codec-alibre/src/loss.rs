@@ -90,6 +90,8 @@ pub(crate) enum AlibreLossCode {
     HistoryHolePositionUnresolved,
     /// The `STEP_DATA` stream holds no Alibre feature history.
     HistoryStreamUnread,
+    /// Records of the `STEP_DATA` stream refer to instances that the stream does not hold.
+    HistoryReferenceMissing,
     /// The document profile pairs other than `subType`, and the presentation records of the stream, carry no decoded content in the IR.
     HistoryPresentationUnmapped,
     /// A parameter states an equation that the history does not translate, and keeps its value.
@@ -188,6 +190,7 @@ impl AlibreLossCode {
             Self::HistoryStateIndexMismatch => "history.state-index-mismatch",
             Self::HistoryHolePositionUnresolved => "history.hole-position-unresolved",
             Self::HistoryStreamUnread => "history.stream-unread",
+            Self::HistoryReferenceMissing => "history.reference-missing",
             Self::HistoryPresentationUnmapped => "history.presentation-unmapped",
             Self::HistoryParameterEquationUnmapped => "history.parameter-equation-unmapped",
             Self::HistoryParameterEquationAssumed => "history.parameter-equation-assumed",
@@ -255,6 +258,7 @@ impl AlibreLossCode {
             | Self::HistoryStateIndexMismatch
             | Self::HistoryHolePositionUnresolved
             | Self::HistoryStreamUnread
+            | Self::HistoryReferenceMissing
             | Self::HistoryPresentationUnmapped
             | Self::HistoryParameterEquationUnmapped
             | Self::HistoryParameterEquationAssumed
@@ -326,6 +330,7 @@ impl AlibreLossCode {
             | Self::HistoryStateIndexMismatch
             | Self::HistoryHolePositionUnresolved
             | Self::HistoryStreamUnread
+            | Self::HistoryReferenceMissing
             | Self::HistoryPresentationUnmapped
             | Self::HistoryParameterEquationUnmapped
             | Self::HistoryParameterEquationAssumed
@@ -414,6 +419,7 @@ mod tests {
                 "history.state-index-mismatch",
                 "history.hole-position-unresolved",
                 "history.stream-unread",
+                "history.reference-missing",
                 "history.presentation-unmapped",
                 "history.parameter-equation-unmapped",
                 "history.parameter-equation-assumed",

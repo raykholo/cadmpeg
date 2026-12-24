@@ -1222,6 +1222,26 @@ enum Read {
     Unmapped(&'static str),
 }
 
+/// The loss that names the references of the stream to no instance.
+fn missing_references(part: &Part21) -> Option<LossNote> {
+    const NAMED: usize = 8;
+    let missing = part.missing_references();
+    if missing.is_empty() {
+        return None;
+    }
+    let named: Vec<String> = missing
+        .iter()
+        .take(NAMED)
+        .map(|(id, from)| format!("#{id} from #{from}"))
+        .collect();
+    let rest = if missing.len() > NAMED { ", …" } else { "" };
+    Some(AlibreLossCode::HistoryReferenceMissing.note(format!(
+        "the STEP_DATA stream refers to {} instance numbers that it does not hold: {}{rest}",
+        missing.len(),
+        named.join(", ")
+    )))
+}
+
 /// Reads the feature history, or `None` where the stream names another schema
 /// or holds no part state context.
 pub(crate) fn read(part: &Part21) -> Result<Option<History>, CodecError> {
@@ -1251,6 +1271,7 @@ pub(crate) fn read(part: &Part21) -> Result<Option<History>, CodecError> {
         history: History {
             document_subtype: document_subtype(part),
             display_units: display_units(part),
+            losses: missing_references(part).into_iter().collect(),
             ..History::default()
         },
     };
@@ -2218,6 +2239,20 @@ mod tests {
             .iter()
             .filter(|note| note.code == code.kind())
             .collect()
+    }
+
+    #[test]
+    fn a_reference_to_no_instance_is_charged_with_the_record_that_holds_it() {
+        let history = read_states(&[("A", 0), ("B", 0)], Some(1));
+        let notes = charged_as(&history, AlibreLossCode::HistoryReferenceMissing);
+        let [note] = notes.as_slice() else {
+            panic!("one loss");
+        };
+        assert_eq!(
+            note.message,
+            "the STEP_DATA stream refers to 1 instance numbers that it does not hold: #212 from #211"
+        );
+        assert_eq!(history.features.len(), 1);
     }
 
     #[test]

@@ -123,6 +123,18 @@ The stream is STEP Part 21 text with the schema names `ALIBRE_SCHEMA` and `CONFI
 
 A complex entity instance is the external mapping of ISO 10303-21: `#n=(` then the partial records, each `NAME(arguments)`, and `);`. The partial records follow one another with white space between them and no comma. A partial record can have no argument, as in `BOUNDED_CURVE()`. The decoder reads the partial records of a complex instance in stream order. A complex instance has no entity name, so no lookup of a simple entity by name finds it. The parameter count and the nesting limit of a simple instance also apply to a complex instance, and the count covers all of its partial records together. An instance whose parenthesis is not closed, a partial record with no argument list, a comma between the partial records, and an instance with no partial record are malformed.
 
+The `DATA` section opens at the first `DATA;` outside a string and a comment. A comment `/* … */` can stand between any two tokens. The reader refuses a stream, names the instance and the byte, and gives the reason in `alibre/history.stream-unread`:
+
+| Stream | Limit |
+|---|---|
+| Lists nested deeper than the limit | 16 levels (`MAX_DEPTH`) |
+| An instance with more parameters or partial records than the limit | 65,536 (`MAX_INSTANCE_PARAMETERS`) |
+| A string longer than the limit | 32,767 octets (`MAX_STRING_OCTETS`) |
+| An instance number stated twice | |
+| A stream cut off inside a string, a comment, a number, a reference, a list, or an instance, or before `ENDSEC;` | |
+
+A reference to an instance that the stream does not hold does not refuse the stream. `alibre/history.reference-missing` gives the number of such references and names the first eight with the instance that holds each. A record that needs the instance is reported under its own loss.
+
 The entity families are:
 
 - Product structure: `PRODUCT`, `PRODUCT_DEFINITION`, `DESIGNPARTCONFIGURATION`, `DESIGNWORKSPACE`, `DESIGNPART`.
