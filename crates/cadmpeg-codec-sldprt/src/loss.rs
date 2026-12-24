@@ -559,6 +559,8 @@ pub(crate) enum SldprtLossCode {
     TopologyLoopChainCut,
     /// Current typed ownership nodes are absent from the decoded topology.
     TopologyOwnershipWithheld,
+    /// A body stream holds FACE records, and no face of it is emitted.
+    TopologyFacesNotEmitted,
     /// Invalid FACE sense uses the forward reading.
     TopologyFaceSenseInvalid,
     /// The region has both proven and unresolved shell roles.
@@ -593,6 +595,8 @@ pub(crate) enum SldprtLossCode {
     /// Imported-feature body streams of the active configuration that do not
     /// decode or that the decode does not take.
     GeometryImportedBodiesNotTransferred,
+    /// Stored face-bearing BODY identities have no transferred body.
+    GeometryBodiesNotTransferred,
     /// A body's stored `res_linear` states no linear precision
     /// (`parasolid.md` §4).
     BodyResolutionInvalid,
@@ -1337,6 +1341,7 @@ impl SldprtLossCode {
             Self::TessellationDisplayWithoutGeometry => "tessellation.display-without-geometry",
             Self::TopologyBodyHierarchyDerived => "topology.body-hierarchy-derived",
             Self::TopologyOwnershipWithheld => "topology.ownership-withheld",
+            Self::TopologyFacesNotEmitted => "topology.faces-not-emitted",
             Self::TopologyFaceSenseInvalid => "topology.face-sense-invalid",
             Self::TopologyShellRoleUnstated => "topology.shell-role-unstated",
             Self::TopologyShellEdgeUnpaired => "topology.shell-edge-unpaired",
@@ -1354,6 +1359,7 @@ impl SldprtLossCode {
             Self::GeometryImportedBodiesNotTransferred => {
                 "geometry.imported-bodies-not-transferred"
             }
+            Self::GeometryBodiesNotTransferred => "geometry.bodies-not-transferred",
             Self::BodyResolutionInvalid => "body.resolution-invalid",
             Self::BodyResolutionUnread => "body.resolution-unread",
             Self::TopologyGraphNotTransferred => "topology.graph-not-transferred",
@@ -1612,8 +1618,10 @@ impl SldprtLossCode {
             | Self::TopologyGraphNotTransferred
             | Self::SourcePreservedImageUnavailable => Severity::Blocking,
             Self::ContainerNoParasolidStream
+            | Self::TopologyFacesNotEmitted
             | Self::GeometryMeshBodyNotTransferred
-            | Self::GeometryImportedBodiesNotTransferred => Severity::Error,
+            | Self::GeometryImportedBodiesNotTransferred
+            | Self::GeometryBodiesNotTransferred => Severity::Error,
             Self::HistoryConstructionOrderAssumed
             | Self::HistoryApplicationNotTransferred
             | Self::HistoryApplicationNestingCut => Severity::Warning,
@@ -2130,6 +2138,7 @@ impl SldprtLossCode {
                 LossTaxonomy::TopologyGaugeSubstituted
             }
             Self::TopologyOwnershipWithheld
+            | Self::TopologyFacesNotEmitted
             | Self::TopologyShellRoleUnstated
             | Self::TopologyLoopChainCut
             | Self::TopologyFinRecordAmbiguous
@@ -2163,6 +2172,7 @@ impl SldprtLossCode {
             | Self::GeometryParasolidNotTransferred
             | Self::GeometryMeshBodyNotTransferred
             | Self::GeometryImportedBodiesNotTransferred
+            | Self::GeometryBodiesNotTransferred
             | Self::ContainerParasolidProbeCapped => LossTaxonomy::GeometryNotTransferred,
             Self::GeometryPcurveAmbiguous | Self::GeometrySurfaceSolverWorkCapped => {
                 LossTaxonomy::PcurveOmitted
@@ -2677,6 +2687,7 @@ mod tests {
                 "topology.body-hierarchy-derived",
                 "topology.loop-chain-cut",
                 "topology.ownership-withheld",
+                "topology.faces-not-emitted",
                 "topology.face-sense-invalid",
                 "topology.shell-role-unstated",
                 "topology.shell-edge-unpaired",
@@ -2691,6 +2702,7 @@ mod tests {
                 "geometry.parasolid-not-transferred",
                 "geometry.mesh-body-not-transferred",
                 "geometry.imported-bodies-not-transferred",
+                "geometry.bodies-not-transferred",
                 "body.resolution-invalid",
                 "body.resolution-unread",
                 "topology.graph-not-transferred",

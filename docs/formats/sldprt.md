@@ -419,6 +419,10 @@ consistent scaling equations, and exact EOF closure. Opaque prefix, residual, an
 zero or `ff` bytes are valid opaque values. Their values do not select
 directory membership.
 
+A face-bearing BODY is identified by the BODY reference of its SHELL, or by
+that SHELL's REGION when the SHELL body reference is null; non-null SHELL and
+REGION body references must agree.
+
 ### 1.5 Parts
 
 Each part below has its own framing, and its end follows from that framing.
@@ -2789,7 +2793,10 @@ sheet-metal defaults at its history position. Its design operation is
 `ApplyRule`, with a reference to the template rule. The record's properties, and
 the parameters the rule does not refer to, are native options; a thickness,
 `D1` or `D2` the rule refers to is stated by the rule alone (`cadir-v11.md`
-rule D3). Body selection, bend radius side, relief and
+rule D3). `D1` is the inner radius of a bend: a conversion to sheet metal
+writes the same value as its default inner bend radius (below). A rule with a
+`D1` therefore states `radius_side: Inside`, and a rule without one states no
+side. Body selection, relief and
 remaining settings stay in the native record with
 `design.sheet-template-fields-unread`. A template with no readable thickness
 or bend radius keeps its source kind.
@@ -3519,12 +3526,13 @@ feature. `Contents/Config-<N>-StockBodies` holds source bodies for Insert Part
 and Mirror Part features. The section name supplies the stock-body role.
 Both sections carry partition transmit headers and use independent site
 namespaces. Stock bodies remain derived-feature inputs. Configuration body
-membership comes from the current partition. The stock-body role also applies
+membership comes from the current partition and its final feature-local bodies. The stock-body role also applies
 to the corresponding compound stream, with ASCII case-insensitive section
 names and either path separator.
 
 `Config-<N>-FeatureBodies/LocalBodies` holds the bodies an Imported feature owns. It starts with a
-`u32` LE count, which equals the stream count, i.e. one body per feature.
+`u32` LE feature count. Each feature entry stores its name and body framing.
+Each chained Parasolid transmission holds one body.
 
 Per feature, an MFC CString name (`ff fe ff`, a length byte, UTF-16LE), followed by one of two
 framings:
@@ -3546,9 +3554,30 @@ LocalBodies streams are present, the empty partition can stand without a
 `Config-<N>-Deltas` stream.
 
 **The bodies are independent.** Each stream reuses the same small attribute ids; each stream is its
-own site, never a partition with its deltas. A partition that carries geometry
-is the result of the features that follow the import, and its LocalBodies are then that
-import's input, not the part.
+own site, never a partition with its deltas. A feature entry's CString names
+the owning imported feature. The transmission order is local to that entry. A partition that carries geometry holds results
+of subsequent features. The local transmissions retain the imported states;
+current membership requires a relation that establishes survival, supersession,
+consumption and deletion for each body.
+
+A body stores its persistent integer identity in the whole `ATOM_ID_2001`
+list. `SW_INTERNAL_BODY_NAME` can carry a GUID for that body. A face stores
+its persistent identity in the whole `FACE_ID_2001` list. A later operation
+can change the body identity and keep the identities of faces that it does
+not change. A local body is superseded when a current Partition body carries
+its body identity, or when only that local body's face identities overlap
+with those of the Partition body. Distinct body-identity and face-identity
+matches that select different local bodies leave membership unresolved.
+`SDL/TYSA_NAME` supplies a display name; its absence supplies no identity.
+`SWIMPLICITBODYNAME_ID_U` names the feature that produced the stored body
+state. Body selections of later features can name consumed or deleted bodies.
+
+The decoder admits final local transmissions only from the active
+configuration. It keeps each transmission's geometry, name, colour and
+visibility in its own site namespace. It binds admitted imported bodies to
+their owning imported feature when the stored feature name resolves. Repeated
+stored identities, ambiguous face overlaps and unresolved membership retain
+`geometry.imported-bodies-not-transferred` diagnostics.
 
 **Tolerance fields.** The FACE, EDGE and VERTEX `tolerance` fields hold the
 missing-tolerance sentinel of [`parasolid.md`](parasolid.md) §5.1 or a real
@@ -4293,11 +4322,13 @@ An absent LIMIT gives no endpoint displacement, so it does not select between tw
 
 A TRIMMED_CURVE whose basis is a type-38 construction stores `parm_1` and `parm_2` in the chart's parameter, and its `point_1` and `point_2` are exact points of the intersection. A stored point between two chart points lies off their chord by up to `chordal_error`, and its stored parameter is near the parameter of its foot on the chord. A stored point at an end of the chart can carry a parameter that differs from the chart parameter of that end, so a stored parameter can lie outside the chart's domain by an unbounded amount. The TRIMMED_CURVE is admitted when each stored point lies within `chordal_error` of the chart at its stored parameter, with that parameter clamped to the chart's domain. The neutral curve is then the chart between the two parameters: a degree-one curve whose first and last poles are the stored points at the stored parameters, and whose other poles are the chart points with a parameter strictly inside both the stored interval and the chart's domain. A chart point within the linear resolution of a stored point is that end. The curve is a solved cache on the chart's two supports, and its fit tolerance and the edge's tolerance are `chordal_error`. The stored interval is the edge's parameter range by the rules of §7.2. The support-UV rows belong to the chart's own points, so the pcurves of this curve are the inverse construction above. A TRIMMED_CURVE with a zero-width interval, or with no part of its interval inside the chart's domain, bounds no curve. A ring TRIMMED_CURVE, whose interval runs once round a closed chart from an interior parameter, bounds a curve when that parameter is within `chordal_error` of the chart's seam; its high end, clamped to the domain, is then the chart's seam. An edge whose vertex lies outside its bound of the stored end keeps this curve with no range, and the curve ends off that vertex.
 
+A CHART_s whose first and last points agree within the linear resolution, 1e-5 mm, is closed, and the start of its parameter interval is not a property of the curve. The FIN and curve senses give each EDGE a start vertex and an end vertex along the chart. The decoder assumes that the EDGE runs from the start vertex to the end vertex in the direction of increasing chart parameter. When that arc passes through the end of the interval, the decoder reads the chart from one of its points outside each EDGE arc on it, to that point again. The points before that point follow the last point at their parameter plus the interval length. Each support-UV lane follows in the same order, and its moved rows add the change of the lane from its first to its last row. A lane that does not hold one row for each chart point is dropped. Of the points outside each arc, the one farthest in parameter from the nearest arc end is the new start. The decoder reports `geometry.carrier-assumed` for each moved chart. The chart keeps its parameters when a TRIMMED_CURVE or a blend spine reads them, or when no chart point is outside each arc.
+
 An EDGE whose curve is a type-38 construction with no TRIMMED_CURVE obtains its range by inverting each of its two vertex positions onto the chart. The inversion admits a departure of `chordal_error`, because the chart reproduces the exact curve to that bound and a vertex on the exact curve can lie that far from the chart. Each vertex selects the interval of consecutive chart segments that passes within `chordal_error` of it, and the parameter of that interval's closest approach is the vertex's parameter. Two separated such intervals, or none, leave the range unresolved, as do two equal parameters; a closed chart's first and last segments are one interval, and a vertex whose interval contains the seam has both domain ends as parameters, which leaves the range unresolved. The neutral edge keeps its stored vertex order when the start vertex's parameter is the lower of the two, and reverses its canonical vertices and every incident coedge sense otherwise. The edge's tolerance is `chordal_error` converted to millimetres.
 
 A tolerant vertex (§7.6) whose VERTEX tolerance exceeds `chordal_error` admits that tolerance instead. The allowance is at least the linear resolution, 1e-5 mm. The edge's tolerance is the larger of `chordal_error` and the two vertex distances from the chart.
 
-When both supports of a degree-one chart are analytic surfaces, exact solved NURBS surfaces, rolling-ball blend surfaces (§7.4) or blend-boundary contact tracks, and the intersection construction states a cache fit tolerance greater than the linear resolution, 1e-5 mm, its neutral curve is a candidate for refinement onto their intersection. This tolerance comes from the decoded chart fit bound. A chart with no stated cache fit tolerance or one at or below 1e-5 mm keeps its stored curve and tolerance. A chart whose stored points and chord samples already lie on both supports within the linear resolution also keeps its stored curve and tolerance. The curve keeps the chart's parameter domain. Each node is a chart point at its chart parameter, moved to the nearest point of the intersection, or kept where it is stored when it lies on both supports within the linear resolution where they touch. Between nodes the curve is a cubic Hermite piece. The stored chart of a BLEND_SURF spine (§7.4) remains available as a fallback when blend fitting with the refined spine fails. The curve of a closed chart has one closure point, and a closed spine's seam has two parameters that name one point. That curve replaces the chart when its ends lie within the construction's stored cache fit tolerance of the chart's ends, its measured departure from the intersection is at most that bound, and each carried vertex is no farther from the refined curve than from the stored chart plus the linear resolution. A support side with a pcurve rejects replacement when its endpoint images fail the endpoint distance contract against the refined curve with its fit tolerance but pass against the stored chart with its stored tolerance. Unevaluable sides do not reject replacement. A rejected replacement keeps the stored chart and its tolerance. An accepted replacement has that departure as its fit tolerance, at least the linear resolution. The refined chart adds one count to the approximate-carrier loss, under that fit tolerance. Its vertices invert with the stored `chordal_error` as their allowance, and the edge's tolerance is the larger of the fit tolerance and the vertex distances from the curve. A line or degree-one polynomial pcurve that one coedge on that edge uses moves onto the refined curve: its nodes are the face-surface parameters of the curve's points at 64 equal steps of the pcurve's range. The moved pcurve replaces the stored one when its departure from the curve is less than the stored pcurve's. Its fit tolerance is that departure plus the linear resolution, capped at the stored tolerance when the stored departure already obeyed that tolerance. A completed intersection pcurve (`parasolid.md` §6.3) spans the edge interval of its coedge where that interval lies inside its lane's range and an end of it lies inside by more than `1e-6` of that range, and the lane's range otherwise. It states the largest distance of its image over that span from its edge curve plus the linear resolution, the distance of the span's ends from the edge vertices, and the edge tolerance, whichever is largest, and at most the tolerance that admitted its lane.
+When both supports of a degree-one chart are analytic surfaces, exact solved NURBS surfaces, rolling-ball blend surfaces (§7.4) or blend-boundary contact tracks, and the intersection construction states a cache fit tolerance greater than the linear resolution, 1e-5 mm, its neutral curve is a candidate for refinement onto their intersection. This tolerance comes from the decoded chart fit bound. A chart with no stated cache fit tolerance or one at or below 1e-5 mm keeps its stored curve and tolerance. A chart whose stored points and chord samples already lie on both supports within the linear resolution also keeps its stored curve and tolerance. The curve keeps the chart's parameter domain. Each node is a chart point at its chart parameter, moved to the nearest point of the intersection, or kept where it is stored when it lies on both supports within the linear resolution where they touch. A point of the intersection lies on both supports within the linear resolution: a B-spline support ends at its boundary, and a point of its tangent plane past that boundary is not on it. A foot search with no nearby start can land on another turn of a B-spline support that winds round an axis: where the steps from a stored chart point reach no point of the intersection, or reach one away from it, each B-spline support whose foot misses the point starts again from parameters found over the whole surface that place it within the linear resolution of the point. A chart with a node that reaches no point of the intersection keeps its stored curve. The copy of a chart that bounds a `TRIMMED_CURVE` whose stored parameters leave the chart's knot domain (`parasolid.md` §7.3) is refined in the same way, onto the supports and under the fit tolerance of the chart that it copies, also when no other carrier uses that chart and it is not transferred. Between nodes the curve is a cubic Hermite piece. The stored chart of a BLEND_SURF spine (§7.4) remains available as a fallback when blend fitting with the refined spine fails. The curve of a closed chart has one closure point, and a closed spine's seam has two parameters that name one point. That curve replaces the chart when its ends lie within the construction's stored cache fit tolerance of the chart's ends, its measured departure from the intersection is at most that bound, and each carried vertex is no farther from the refined curve than from the stored chart plus the linear resolution. A support side with a pcurve rejects replacement when its endpoint images fail the endpoint distance contract against the refined curve with its fit tolerance but pass against the stored chart with its stored tolerance. Unevaluable sides do not reject replacement. A rejected replacement keeps the stored chart and its tolerance. An accepted replacement has that departure as its fit tolerance, at least the linear resolution. The refined chart adds one count to the approximate-carrier loss, under that fit tolerance. Its vertices invert with the stored `chordal_error` as their allowance, and the edge's tolerance is the larger of the fit tolerance and the vertex distances from the curve. A line or degree-one polynomial pcurve that one coedge on that edge uses moves onto the refined curve: its nodes are the face-surface parameters of the curve's points at 64 equal steps of the pcurve's range. An end of the curve can lie on a sphere pole, a cone apex, or a collapsed edge of a NURBS surface, where one surface parameter has no value of its own. That end takes the parameter from the adjacent node, and at a sphere pole the longitude of the meridian that is tangent to the curve there. The moved pcurve replaces the stored one when its departure from the curve is less than the stored pcurve's. Its fit tolerance is that departure plus the linear resolution, capped at the stored tolerance when the stored departure already obeyed that tolerance. A completed intersection pcurve (`parasolid.md` §6.3) spans the edge interval of its coedge where that interval lies inside its lane's range and an end of it lies inside by more than `1e-6` of that range, and the lane's range otherwise. It states the largest distance of its image over that span from its edge curve plus the linear resolution, the distance of the span's ends from the edge vertices, and the edge tolerance, whichever is largest, and at most the tolerance that admitted its lane.
 
 A type-38 construction whose chart reference is null or names no CHART_s stores no curve. A TRIMMED_CURVE whose basis is such a construction bounds the intersection of the construction's two supports between `point_1` and `point_2`. The supports are analytic surfaces, BLEND_SURF rolling-ball surfaces, or BLEND_BOUND contact tracks. Its parameter is chord length in millimetres from `point_1`, and this parameter replaces `parm_1` and `parm_2`. Its fit tolerance is its departure from the intersection, at least the linear resolution, and its vertices invert with that allowance.
 

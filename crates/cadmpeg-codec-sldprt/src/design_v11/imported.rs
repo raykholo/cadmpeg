@@ -1,7 +1,10 @@
 // SPDX-License-Identifier: Apache-2.0
 
+use std::collections::BTreeSet;
+
+use cadmpeg_ir::attributes::{AttributeTarget, AttributeValue, SourceAttribute};
 use cadmpeg_ir::design::feature::{Feature, FeatureOperation, StoredOrigin};
-use cadmpeg_ir::ids::Identity;
+use cadmpeg_ir::ids::{BodyId, Identity};
 use cadmpeg_ir::report::loss::LossNote;
 
 use crate::loss::SldprtLossCode;
@@ -13,6 +16,9 @@ const IMPORTED_SURFACE_TOKEN: &str = "Surface-Imported";
 pub(super) fn project(
     features: &mut [Feature],
     histories: &[FeatureHistory],
+    local_sites: &[String],
+    bodies: &[BodyId],
+    attributes: &[SourceAttribute],
     losses: &mut Vec<LossNote>,
 ) {
     for record in histories
@@ -20,14 +26,63 @@ pub(super) fn project(
         .flat_map(|history| &history.features)
         .filter(|record| is_import_feature(record.input_class.as_deref()))
     {
-        if stated_import(features, record.id.as_str(), losses)
-            && surface_import_assumed(record.input_class.as_deref(), &record.kind)
-        {
+        if !stated_import(features, record.id.as_str(), losses) {
+            continue;
+        }
+        if record.input_class.as_deref() == Some(super::operation::BASE_BODY_CLASS) {
+            let owned = owned_bodies(&record.name, local_sites, bodies, attributes);
+            bind(features, record.id.as_str(), owned);
+        }
+        if surface_import_assumed(record.input_class.as_deref(), &record.kind) {
             losses.push(SldprtLossCode::FeatureImportedSurfaceAssumed.note(format!(
                 "feature {}: reference surface of type {} is read as an imported surface.",
                 record.id, record.kind
             )));
         }
+    }
+}
+
+/// The bodies of `bodies` that the local body stream sites `local_sites` hold and that name the
+/// import feature `name` as their own.
+fn owned_bodies(
+    name: &str,
+    local_sites: &[String],
+    bodies: &[BodyId],
+    attributes: &[SourceAttribute],
+) -> BTreeSet<BodyId> {
+    attributes
+        .iter()
+        .filter(|attribute| attribute.name.starts_with("SWIMPLICITBODYNAME_ID_U."))
+        .filter(|attribute| {
+            attribute
+                .values
+                .iter()
+                .flatten()
+                .any(|value| matches!(value, AttributeValue::String(owner) if owner == name))
+        })
+        .filter_map(|attribute| match &attribute.target.entity {
+            AttributeTarget::Body(body)
+                if bodies.contains(body)
+                    && local_sites.iter().any(|site| body.as_str().ends_with(site)) =>
+            {
+                Some(body.clone())
+            }
+            _ => None,
+        })
+        .collect()
+}
+
+/// States `owned` as the bodies of the stored import that `record` gives.
+fn bind(features: &mut [Feature], record: &str, owned: BTreeSet<BodyId>) {
+    if owned.is_empty() {
+        return;
+    }
+    if let Some(FeatureOperation::Stored { bodies, .. }) = features
+        .iter_mut()
+        .find(|feature| feature.native_ref.as_ref().map(Identity::as_str) == Some(record))
+        .map(|feature| &mut feature.definition.operation)
+    {
+        *bodies = Some(owned.into_iter().collect());
     }
 }
 
@@ -57,7 +112,7 @@ fn stated_import(features: &mut [Feature], record: &str, losses: &mut Vec<LossNo
         return false;
     }
     losses.push(SldprtLossCode::FeatureImportedOptionsUnread.note(format!(
-        "feature {}: import options remain unread; current bodies and native values are retained without a feature body binding.",
+        "feature {}: import options remain unread; current bodies and native values are retained.",
         feature.id
     )));
     true

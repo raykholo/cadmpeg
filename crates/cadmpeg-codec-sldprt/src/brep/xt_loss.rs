@@ -38,6 +38,7 @@ pub(super) fn xt_loss(fact: &XtLoss) -> Option<LossNote> {
         | XtLoss::PcurveDomainExtended { .. }
         | XtLoss::CarrierBlendSectionOrderAssumed { .. }
         | XtLoss::IntersectionOffEdgeBoundaryAssumed { .. }
+        | XtLoss::IntersectionSeamArcAssumed { .. }
         | XtLoss::IntersectionChartCountAssumed { .. } => Code::GeometryCarrierAssumed,
         XtLoss::CarrierPolylineNotTransferred { .. }
         | XtLoss::IntersectionRecordUnresolved { .. }
@@ -81,6 +82,7 @@ pub(super) fn project_issue_loss(issue: &XtProjectIssue) -> LossNote {
         }
         XtProjectIssue::FaceSenseUnstated { .. } => SldprtLossCode::TopologyFaceSenseInvalid,
         XtProjectIssue::BodyWithheld { .. } => SldprtLossCode::TopologyOwnershipWithheld,
+        XtProjectIssue::FacesNotEmitted { .. } => SldprtLossCode::TopologyFacesNotEmitted,
         XtProjectIssue::BodyFieldsUnprojected { .. }
         | XtProjectIssue::BodyChildPartsAssumed { .. } => SldprtLossCode::TopologyNotTransferred,
     };

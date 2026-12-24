@@ -3,6 +3,8 @@
 
 use super::*;
 
+mod cut_targets;
+
 fn marked_feature(name: &str, suppressed: bool) -> cadmpeg_ir::design::feature::Feature {
     cadmpeg_ir::design::feature::Feature {
         unstated: None,
