@@ -158,6 +158,9 @@ fn placement(
     if reversed && resolved.is_some() {
         source.mark("value.helix.placement.resolved", Exactness::Derived);
     }
+    if support.is_some() && resolved.is_none() {
+        source.unstated("the placement frame");
+    }
     let reference = match (support, &resolved) {
         (Some(support), _) => {
             let pick = stored

@@ -116,6 +116,9 @@ pub(super) fn hole(stored: &DesignHoleScope, source: &mut Source<'_>) -> Option<
             class: named(&names.fit),
         })
     });
+    if sized && names.is_some() && standard.is_none() {
+        source.unstated("the standard size");
+    }
     let mut hole = Hole {
         positions: positions(stored.point.as_ref(), source),
         start: start(stored.point.as_ref(), source),
@@ -239,6 +242,12 @@ fn positions(point: Option<&DesignHoleConstruction>, source: &mut Source<'_>) ->
             points,
             centers: None,
         };
+    }
+    if point.is_some_and(DesignHoleConstruction::placed_by_sketch_points) {
+        source.assume(
+            F3dLossCode::HolePositionSketchPointUnresolved,
+            "a sketch point that places it names no sketch entity of the design; its positions are the points that its records store",
+        );
     }
     let placed = point
         .and_then(DesignHoleConstruction::entry_points)
@@ -451,6 +460,7 @@ fn start(point: Option<&DesignHoleConstruction>, source: &mut Source<'_>) -> Opt
     let record = face.or_else(|| Some(point?.face_selection.as_ref()?.record_index));
     match record {
         Some(record) => {
+            first_start_face(source);
             if source
                 .read
                 .hole_start_face(source.scope, record)
@@ -463,8 +473,29 @@ fn start(point: Option<&DesignHoleConstruction>, source: &mut Source<'_>) -> Opt
             }
             Some(source.records([record], "the start face"))
         }
-        None if point.is_some_and(DesignHoleConstruction::placed_by_sketch_points) => None,
+        None if point.is_some_and(|point| {
+            point.placed_by_sketch_points() && point.plane_selection.is_none()
+        }) =>
+        {
+            None
+        }
         None => Some(source.unread("the start face")),
+    }
+}
+
+/// Charge the direct face operands behind the first one where their form does
+/// not show that they belong to the start face.
+fn first_start_face(source: &mut Source<'_>) {
+    let direct = source.read.direct_faces(source.scope).len();
+    let follower = body_follower(source).map(|follower| follower.record);
+    let operands = source.read.index.face_operands;
+    if direct > 1 && hole_start_faces_only(source.scope, operands, follower) != Some(true) {
+        source.assume(
+            F3dLossCode::HoleStartFaceFirstAssumed,
+            format_args!(
+                "its start face is read from the first of its {direct} direct face operands; the others have no known role"
+            ),
+        );
     }
 }
 

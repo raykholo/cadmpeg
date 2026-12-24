@@ -723,6 +723,12 @@ pub(crate) enum F3dLossCode {
     /// as starting on the one plane face of its input state that holds its
     /// positions and faces against its drilling direction.
     HoleStartFaceAssumed,
+    /// A sketch point that places a Hole names no sketch entity of the design;
+    /// the Hole states its stored position without the sketch point.
+    HolePositionSketchPointUnresolved,
+    /// The direct face operands of a Hole have no known start-face form; the
+    /// first one is read as the start face.
+    HoleStartFaceFirstAssumed,
     /// The place of a hole on an edge is read as a fraction of the length of
     /// the edge, from the end of the edge where the hole lies there.
     HoleEdgeFractionAssumed,
@@ -2249,6 +2255,8 @@ impl F3dLossCode {
             Self::HoleThroughAllAssumed => "feature.hole-through-all-assumed",
             Self::HoleTerminationUnresolved => "feature.hole-termination-unresolved",
             Self::HoleStartFaceAssumed => "feature.hole-start-face-assumed",
+            Self::HolePositionSketchPointUnresolved => "hole.position-sketch-point-unresolved",
+            Self::HoleStartFaceFirstAssumed => "hole.start-face-first-assumed",
             Self::HoleEdgeFractionAssumed => "feature.hole-edge-fraction-assumed",
             Self::HoleThreadMinorDiameterAssumed => "feature.hole-thread-minor-diameter-assumed",
             Self::HoleTappedDiameterStored => "feature.hole-tapped-diameter-stored",
@@ -2923,6 +2931,8 @@ impl F3dLossCode {
     #[must_use]
     const fn severity(self) -> Severity {
         match self {
+            Self::HoleStartFaceFirstAssumed => Severity::Warning,
+            Self::HolePositionSketchPointUnresolved => Severity::Warning,
             Self::FeatureParameterValueUnbound => Severity::Warning,
             Self::SketchDerivationConflict => Severity::Warning,
             Self::SketchEntityOwnerUnprojected => Severity::Warning,
@@ -3736,6 +3746,8 @@ impl F3dLossCode {
     /// The shared cross-codec category this loss reports under.
     const fn shared_taxonomy(self) -> LossTaxonomy {
         match self {
+            Self::HoleStartFaceFirstAssumed => LossTaxonomy::FeatureHistoryRetained,
+            Self::HolePositionSketchPointUnresolved => LossTaxonomy::FeatureHistoryRetained,
             Self::FeatureParameterValueUnbound => LossTaxonomy::FeatureHistoryRetained,
             Self::SketchDerivationConflict => LossTaxonomy::FeatureHistoryRetained,
             Self::SketchEntityOwnerUnprojected => LossTaxonomy::GeometryNotTransferred,
@@ -4961,6 +4973,8 @@ mod tests {
                 "feature.hole-through-all-assumed",
                 "feature.hole-termination-unresolved",
                 "feature.hole-start-face-assumed",
+                "hole.position-sketch-point-unresolved",
+                "hole.start-face-first-assumed",
                 "feature.hole-edge-fraction-assumed",
                 "feature.hole-tapped-diameter-stored",
                 "feature.hole-thread-minor-diameter-assumed",
