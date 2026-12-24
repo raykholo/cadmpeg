@@ -121,6 +121,29 @@ fn analytic_patches_equal_their_carriers() {
     assert_patch_equals(&SolvedSurfaceGeometry::Torus(torus), [0.0, TAU], [0.0, TAU]);
 }
 
+/// The middle of each tube range lies on one sheet: `1 + 3 cos v` is positive
+/// about `v = 0` and negative about `v = π`.
+#[test]
+fn a_patch_on_each_sheet_of_a_torus_that_crosses_itself_equals_its_carrier() {
+    let origin = Point3::new(1.0, -2.0, 0.5);
+    for minor in [3.0, -3.0] {
+        let standard =
+            TorusSurface::try_new(origin, axis(), reference(), 1.0, minor).expect("torus fixture");
+        for reversed in [false, true] {
+            let torus = TorusSurface::with_parameter_frame_reversed(
+                standard.center(),
+                *standard.frame(),
+                standard.major_radius(),
+                standard.minor_radius(),
+                reversed,
+            );
+            for tube in [[-0.4, 0.7], [2.8, 3.8]] {
+                assert_patch_equals(&SolvedSurfaceGeometry::Torus(torus), [0.0, 1.5], tube);
+            }
+        }
+    }
+}
+
 #[test]
 fn a_torus_with_a_reversed_parameter_frame_has_the_patch_of_its_stated_parameters() {
     let origin = Point3::new(1.0, -2.0, 0.5);
