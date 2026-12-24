@@ -8,7 +8,8 @@ use crate::bytes::lp_ascii_filtered_view;
 use crate::container::ContainerScan;
 use crate::design::construction_recipe_family_name_len;
 use crate::design::decode::meta::{
-    asset_settings_registration, decode_types, stream_types_by_class_tag, AssetSettingsRegistration,
+    asset_settings_registration, decode_types, metadata_for_bulk_stream, scan_cached_primary_frames,
+    stream_types_by_class_tag, AssetSettingsRegistration,
 };
 use crate::design::decode::property_block::PropertyBlock;
 use crate::design::decode::scopes::position::has_no_references;
@@ -1604,12 +1605,31 @@ pub(crate) fn decode_dimension_annotation_frames(
             .entry((stream, companion.record_index()))
             .or_insert(companion.byte_offset());
     }
+    let scope_offsets: HashMap<_, _> = scopes
+        .iter()
+        .filter_map(|scope| {
+            Some((
+                (native_stream(&scope.id)?, scope.record_index),
+                scope.byte_offset(),
+            ))
+        })
+        .collect();
+    let mut owned_extents = HashMap::new();
     let mut ends = HashMap::new();
     let mut governed = HashMap::new();
     for owner in owners {
         let Some(stream) = native_stream(owner.id()) else {
             continue;
         };
+        if let (Some(&scope), Some(parameter)) = (
+            scope_offsets.get(&(stream, owner.scope_record_index())),
+            parameters.get(&(stream, owner.parameter_record_index())),
+        ) {
+            owned_extents.insert(
+                (stream, owner.record_index()),
+                scope..parameter.byte_offset(),
+            );
+        }
         let key = (stream, owner.companion_record_index());
         if dimension_companions.contains(&key) {
             governed
@@ -1713,9 +1733,70 @@ pub(crate) fn decode_dimension_annotation_frames(
                 }
             }
         }
+        for (start, end) in registered_dimension_frames(scan, &entry.name)? {
+            if decoded_offsets.contains(&(stream, u64_from_index(start))) {
+                continue;
+            }
+            let Some(mut frame) = parse_dimension_annotation_frame(
+                bytes,
+                start,
+                end,
+                None,
+                &governed_owners,
+                FrameReferences {
+                    geometry_indices,
+                    sketch_entities,
+                    null_locus,
+                },
+            )
+            .filter(|frame| {
+                owned_extents
+                    .get(&(stream, frame.governing_owner_record_index))
+                    .is_some_and(|extent| {
+                        extent.contains(&frame.byte_offset())
+                            && extent.contains(&frame.paired_byte_offset())
+                    })
+            }) else {
+                continue;
+            };
+            frame.id = design_record_id(
+                &entry.name,
+                ":design-dimension-annotation-frame#",
+                frame.byte_offset(),
+            );
+            decoded_offsets.insert((stream, frame.byte_offset()));
+            out.push(frame);
+        }
     }
     out.sort_by(|a, b| a.id.cmp(&b.id));
     Ok((out, past_a_position))
+}
+
+/// The extent of each record of `bulk_entry_name` that the sibling
+/// `MetaStream` registers to a dimension frame type.
+fn registered_dimension_frames(
+    scan: &ContainerScan,
+    bulk_entry_name: &str,
+) -> Result<Vec<(usize, usize)>, CodecError> {
+    let Some(meta) = metadata_for_bulk_stream(scan, bulk_entry_name)?.filter(|meta| {
+        meta.types.iter().any(|row| {
+            typed::is_dimension_frame_type(&row.type_guid) && !row.entities.is_empty()
+        })
+    }) else {
+        return Ok(Vec::new());
+    };
+    let Some(frames) = scan_cached_primary_frames(scan, bulk_entry_name)? else {
+        return Ok(Vec::new());
+    };
+    Ok(frames
+        .iter()
+        .filter(|frame| {
+            meta.types
+                .get(frame.type_ordinal)
+                .is_some_and(|row| typed::is_dimension_frame_type(&row.type_guid))
+        })
+        .map(|frame| (frame.start, frame.end))
+        .collect())
 }
 
 /// The property block of a dimension frame after its operands at `at`: the
