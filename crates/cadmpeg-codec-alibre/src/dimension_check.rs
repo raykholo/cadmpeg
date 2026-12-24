@@ -33,7 +33,7 @@ fn third(points: &[Vec2; 3], direction: Option<Vec2>) -> &'static str {
         return "the place of the third point is not compared";
     };
     let [[ax, ay], [bx, by], [cx, cy]] = *points;
-    let off = (cx - (ax + bx) / 2.0) * x + (cy - (ay + by) / 2.0) * y;
+    let off = (cx - f64::midpoint(ax, bx)) * x + (cy - f64::midpoint(ay, by)) * y;
     if off.abs() <= HOLDS_WITHIN_MM {
         "the third point lies over the middle of the feet"
     } else {
