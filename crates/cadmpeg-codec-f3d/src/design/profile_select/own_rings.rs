@@ -296,7 +296,7 @@ pub(super) fn region(
     if selected.crossing_runs_assumed()
         || selected.assumptions.coincident
         || selected.assumptions.island_absence
-        || selected.assumptions.coincident_circle_piece
+        || selected.coincident_circle_piece
     {
         return Ok(None);
     }
