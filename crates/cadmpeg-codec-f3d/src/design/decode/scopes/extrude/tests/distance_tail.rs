@@ -327,3 +327,90 @@ fn a_solid_one_sided_distance_keeps_an_opaque_target_option_word() {
         assert!(read(&different).is_none());
     }
 }
+
+/// Read `bytes` as a whole scope with its reference count at `reference_count_at`.
+fn read_scope(bytes: &[u8], reference_count_at: usize) -> Option<DesignExtrudePrologue> {
+    super::super::exact_extrude_prologue(
+        bytes,
+        0,
+        bytes.len(),
+        "300",
+        "260",
+        reference_count_at,
+        &[TAPER],
+    )
+}
+
+/// A solid symmetric distance with face-extend option `2`.
+fn solid_symmetric(second: u32, word: u32, measurement: u32) -> Vec<u8> {
+    let mut bytes = frame(3, second, word, measurement);
+    bytes[36..40].copy_from_slice(&2u32.to_le_bytes());
+    bytes[41] = 1;
+    bytes
+}
+
+const OPAQUE: u32 = 0x1234_abcd;
+
+#[test]
+fn a_solid_symmetric_distance_keeps_an_opaque_target_option_word() {
+    for second in [0, 1] {
+        for (raw, measurement) in [
+            (1, DesignExtrudeMeasurement::WholeTravel),
+            (2, DesignExtrudeMeasurement::EachSide),
+        ] {
+            let bytes = solid_symmetric(second, OPAQUE, raw);
+            let parsed = read_scope(&bytes, REFERENCE_COUNT).unwrap();
+            assert_eq!(
+                parsed.extent(),
+                Some(DesignExtrudeExtent::SymmetricDistance)
+            );
+            assert_eq!(
+                parsed.distance_tail(),
+                Some(tail(OPAQUE, measurement, TAPER_SLOT + 12))
+            );
+            let word = parsed.opaque_distance_word().unwrap();
+            assert_eq!(word.value.get(), OPAQUE);
+            assert_eq!(
+                word.byte_offset,
+                u64::try_from(FIRST + pair::TARGET_OPTION).unwrap()
+            );
+        }
+    }
+    for known in [0, 1] {
+        let parsed = read_scope(&solid_symmetric(1, known, 2), REFERENCE_COUNT).unwrap();
+        assert_eq!(parsed.opaque_distance_word(), None);
+    }
+}
+
+#[test]
+fn a_symmetric_distance_without_the_other_fields_of_the_form_takes_no_opaque_word() {
+    let form = solid_symmetric(1, OPAQUE, 2);
+    for (field, offset, value) in [
+        ("a sided measurement", TAPER_SLOT + 12, 0),
+        ("an unknown measurement", TAPER_SLOT + 12, 3),
+        ("a sheet", 41, 0),
+        ("a start from an offset plane", 42, 1),
+        ("another face-extend option", 36, 1),
+        ("a two-sided direction", 32, 2),
+        ("a second side to an entity", SECOND, 2),
+        ("a separator", FIRST + pair::SEPARATOR, 1),
+        ("a first control word", FIRST + pair::CONTROL, 1),
+        ("a second control word", SECOND + 6, 1),
+        ("a taper outside the scope", TAPER_SLOT + 2, 1),
+    ] {
+        let mut different = form.clone();
+        different[offset] = value;
+        assert!(read_scope(&different, REFERENCE_COUNT).is_none(), "{field}");
+    }
+}
+
+#[test]
+fn a_symmetric_distance_with_its_operation_at_23_takes_no_opaque_word() {
+    let moved = |word: u32| {
+        let mut bytes = solid_symmetric(1, word, 2);
+        bytes.drain(11..16);
+        bytes
+    };
+    assert!(read_scope(&moved(0), REFERENCE_COUNT - 5).is_some());
+    assert!(read_scope(&moved(OPAQUE), REFERENCE_COUNT - 5).is_none());
+}

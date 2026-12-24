@@ -1023,10 +1023,11 @@ fn exact_slotted_extrude_prologue(
     )
 }
 
-/// The current Extrude prologue of a solid one-sided distance that holds an
-/// opaque word in its target-option field. Every other form is tried first. An
-/// operation at offset 23 also starts the frame whose side extents are
-/// adjacent, which stores another field there, so that offset takes no word.
+/// The current Extrude prologue of a solid one-sided or symmetric distance that
+/// holds an opaque word in its target-option field. Every other form is tried
+/// first. An operation at offset 23 also starts the frame whose side extents
+/// are adjacent, which stores another field there, so that offset takes no
+/// word.
 fn exact_opaque_distance_extrude_prologue(
     bytes: &[u8],
     start: usize,
@@ -1085,7 +1086,7 @@ impl OpaqueDistanceWordForm {
             && match (self.direction_face_extend, self.side_extents) {
                 ([1, 2], [1, 0]) => !self.measured,
                 ([2, 2], [1, 1]) => self.typed && word == TYPED_TWO_SIDED_WORD,
-                ([3, 2], [1, 0 | 1]) => self.typed && self.measured,
+                ([3, 2], [1, 0 | 1]) => self.measured,
                 _ => false,
             }
     }

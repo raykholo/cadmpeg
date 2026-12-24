@@ -302,11 +302,15 @@ fn typed_scope_frame_takes_an_opaque_word_at_the_end_of_a_distance() {
     }
 }
 
-/// An eleven-byte-reference scope takes the word on one side only.
+/// A symmetric distance takes the word only beside a measurement.
 #[test]
-fn plain_scope_frame_rejects_an_opaque_word_of_a_symmetric_distance() {
+fn plain_scope_frame_takes_an_opaque_word_of_a_measured_symmetric_distance() {
     use crate::layout::current_extrude_non_target_extent_pair as pair;
-    for (word, invalid) in [(None, false), (Some(0x1234_abcd), true)] {
+    for (word, measured, invalid) in [
+        (None, true, false),
+        (Some(0x1234_abcd), true, false),
+        (Some(0x1234_abcd), false, true),
+    ] {
         let mut scope = plain_one_sided_scope(24);
         scope
             .try_edit(|draft| {
@@ -325,8 +329,8 @@ fn plain_scope_frame_rejects_an_opaque_word_of_a_symmetric_distance() {
                             first_side + cadmpeg_core::decode::u64_from_index(pair::TARGET_OPTION);
                         *direction_face_extend_values = [3, 2];
                         *extent = DesignExtrudeExtent::SymmetricDistance;
-                        *distance_tail = Some(DesignExtrudeDistanceTail {
-                            target_option: 0,
+                        *distance_tail = measured.then_some(DesignExtrudeDistanceTail {
+                            target_option: word.unwrap_or(0),
                             target_option_offset: option_offset,
                             measurement: DesignExtrudeMeasurement::EachSide,
                             measurement_offset: first_side + 25,
@@ -342,7 +346,11 @@ fn plain_scope_frame_rejects_an_opaque_word_of_a_symmetric_distance() {
                 }
             })
             .unwrap();
-        assert_eq!(has_invalid_frame(scope), invalid);
+        assert_eq!(
+            has_invalid_frame(scope),
+            invalid,
+            "word {word:?}, measured {measured}"
+        );
     }
 }
 
