@@ -3109,19 +3109,6 @@ fn closing_local_prefix(body: &[u8], tail_offset: usize) -> Option<Vec<u64>> {
     Some(locals)
 }
 
-/// Read a closing occurrence chain whose elements are all local occurrence
-/// records, outermost first and target last.
-fn closing_local_chain(body: &[u8], tail_offset: usize) -> Option<Vec<u64>> {
-    let count = usize::try_from(View::u32_le_at(body, tail_offset)?).ok()?;
-    if count == 0 || count > 256 {
-        return None;
-    }
-    let mut at = tail_offset.checked_add(4)?;
-    (0..count)
-        .map(|_| typed_local_placement(&take_owned_reference(body, &mut at)?))
-        .collect()
-}
-
 /// Split local path records into `(placement_record_index, owners_innermost_first)`.
 fn resolve_legacy_local_chain(
     locals: &[u64],
@@ -3465,9 +3452,9 @@ impl OwnedPathPose {
 
 /// Parse a component-path carrier whose path is the referenced design's root
 /// component (a cross-document element or legacy target element), this
-/// document's occurrence placement, and one or more of its local owners, with
-/// the placement before or after the owners. A path without owners takes them
-/// from its closing occurrence chain.
+/// document's occurrence placement, and one or more of its local owners,
+/// with the placement before or after the owners. A path without owners takes
+/// them from its closing occurrence chain.
 pub(crate) fn owned_component_path_pose(
     body: &[u8],
     serializer_magic: Option<u32>,
@@ -3514,7 +3501,7 @@ pub(crate) fn owned_component_path_pose(
         // The path lists the placement before or after its owners. The closing
         // chain, outermost first and target last, tells the two orders apart; a
         // chain of other elements leaves the placement-first reading.
-        let chain = closing_local_chain(body, tail_offset)
+        let chain = closing_local_prefix(body, tail_offset)
             .and_then(|chain| resolve_legacy_local_chain(&locals, Some(&chain)))
             .or_else(|| resolve_legacy_local_chain(&locals, None));
         let (placement_record_index, owner_record_indices) = chain?;
