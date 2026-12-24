@@ -346,3 +346,23 @@ fn only_an_arc_dropped_for_its_parameters_without_a_segment_row_is_unread() {
         &arc(30, [None; 2])
     ));
 }
+
+#[test]
+fn a_saved_point_is_section_point_geometry() {
+    use crate::feature::definitions::{FeatureSavedEntity, FeatureSavedPoint};
+    let point = |position| {
+        FeatureSavedEntity::Point(FeatureSavedPoint {
+            entity_id: 3,
+            position,
+            body: Vec::new(),
+            offset: 20,
+        })
+    };
+    let (id, geometry, offset) =
+        super::saved_section_entity_geometry(&point([Some(-40.0), Some(20.0), Some(0.0)]))
+            .expect("point geometry");
+    assert_eq!((id, offset), (3, 20));
+    let expected = SectionGeometry::point(Point2::new(-40.0, 20.0)).expect("point");
+    assert!(geometry == expected);
+    assert!(super::saved_section_entity_geometry(&point([Some(-40.0), None, None])).is_none());
+}

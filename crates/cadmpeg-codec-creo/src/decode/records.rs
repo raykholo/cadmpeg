@@ -3579,6 +3579,14 @@ pub(super) fn sketch_records<'a>(
                 .iter()
                 .flat_map(|section| &section.entities)
                 .map(|entity| match entity {
+                    crate::feature::definitions::FeatureSavedEntity::Point(point) => {
+                        CreoSketchSavedEntity::Point {
+                            entity_id: point.entity_id,
+                            position: point.position,
+                            body: (&point.body).into(),
+                            offset: point.offset,
+                        }
+                    }
                     crate::feature::definitions::FeatureSavedEntity::Line(line) => {
                         CreoSketchSavedEntity::Line {
                             entity_id: line.entity_id,

@@ -107,6 +107,7 @@ pub(in super::super) fn ambiguous_section_segment_external_ids(
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum SavedSectionEntityKind {
+    Point,
     Line,
     Arc,
     Circle,
@@ -118,6 +119,7 @@ enum SavedSectionEntityKind {
 impl SavedSectionEntityKind {
     const fn name(self) -> &'static str {
         match self {
+            Self::Point => "point",
             Self::Line => "line",
             Self::Arc => "arc",
             Self::Circle => "circle",
@@ -132,6 +134,11 @@ fn saved_section_entity_identity(
     entity: &crate::feature::definitions::FeatureSavedEntity,
 ) -> (Option<u32>, usize, SavedSectionEntityKind) {
     match entity {
+        crate::feature::definitions::FeatureSavedEntity::Point(point) => (
+            Some(point.entity_id),
+            point.offset,
+            SavedSectionEntityKind::Point,
+        ),
         crate::feature::definitions::FeatureSavedEntity::Line(line) => (
             Some(line.entity_id),
             line.offset,

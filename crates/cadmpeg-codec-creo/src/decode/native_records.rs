@@ -370,6 +370,12 @@ pub(super) struct CreoSketchOrderRow {
 #[derive(Serialize)]
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub(super) enum CreoSketchSavedEntity<'a> {
+    Point {
+        entity_id: u32,
+        position: [Option<f64>; 3],
+        body: NativeBytes<&'a [u8]>,
+        offset: usize,
+    },
     Line {
         entity_id: u32,
         references: &'a [u32],

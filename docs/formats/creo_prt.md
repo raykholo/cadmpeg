@@ -7489,6 +7489,28 @@ the row may carry six-byte `82..8f` state tokens and standalone `0f`, `18`, or
 stored XYZ endpoints. In this lane, `18 e0` stores a standalone zero followed
 by a named-record opener and is not dictionary index `e0`.
 
+A positional section without an `order_table` can store a saved point table.
+The labelled form opens with `e0 00 entity(point) 00 e3` and the fields `id`,
+`type` 1, `gen_info` with a class reference and the values `01 00`, `flip` 1,
+`pnt f8 03` with three scalars, the null `ref_id` and the null `feat_id`. The
+close `f1 f7 <class> e3` names the class of the rows. A later section of the
+same definition stores the table without the label: `e3 f7 <class> e3`, one
+row, `f7 <class> e3`, and the remaining rows. A row is
+`<id> 01 e2 01 00 [f7 <ref>] 01 <three scalars> f6 f6`, and `e3` separates the
+rows. A class reference follows the last row. In
+`nist_ctc_01_asme1_rd_cr10030.prt.5`, the section at 379578 stores the labelled
+form at 380603, and the section at 410362 stores the other form at 411366. Both
+hold the points `(-160, -45)`, `(-160, 45)`, `(160, 45)` and `(160, -45)` with
+the identifiers 0 through 3.
+The line rows of the same section can follow. They open with `f7 <class> e3`,
+the first row closes with `f1 f7 <class> e3`, and each row is
+`<id> c0 80 02 e2 08 <six scalars>`. The two sections hold the lines 4 and 5
+from the section origin to `(0, -100)` and to `(-100, 0)`.
+Each saved point is a construction sketch point, and each such line is a
+construction sketch line. A saved point gives no model curve. A point table of
+another layout is not read; line rows of another layout do not remove the
+points.
+
 A saved entity identifier is an `order_table.int_id`; joining through that row's `ext_id` binds its evaluated geometry to the corresponding `segtab` entity. A join requires a complete order table whose rows pair the internal and external identifiers one to one. The internal identifier must occur on exactly one saved entity before this join applies. Saved rows sharing an internal identifier remain independent construction entities identified by their row offsets. A saved line with two complete section-space XY endpoints supplies that entity's line geometry when its `var_arr` endpoints are relation-backed. The saved-entity and solved-`segtab` sets are one-to-one by entity family. After explicit `order_table` joins, exactly one unmatched saved entity and one unmatched solved entity of the same family bind as the unique remaining pair; multiple unmatched pairs remain unresolved.
 
 In a positional replay of `segtab` with an `order_table`, the saved

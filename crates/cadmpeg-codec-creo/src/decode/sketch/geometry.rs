@@ -580,6 +580,16 @@ pub(in crate::decode) fn saved_section_entity_geometry(
     entity: &crate::feature::definitions::FeatureSavedEntity,
 ) -> Option<(u32, SectionGeometry, usize)> {
     match entity {
+        crate::feature::definitions::FeatureSavedEntity::Point(point) => {
+            let [Some(u), Some(v), _] = point.position else {
+                return None;
+            };
+            Some((
+                point.entity_id,
+                SectionGeometry::point(Point2::new(u, v)).ok()?,
+                point.offset,
+            ))
+        }
         crate::feature::definitions::FeatureSavedEntity::Line(line) => {
             let [[Some(start_u), Some(start_v), _], [Some(end_u), Some(end_v), _]] = line.endpoints
             else {

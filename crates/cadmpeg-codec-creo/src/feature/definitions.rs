@@ -22,6 +22,8 @@ use super::rows::{
 use super::schema::SchemaClass;
 use super::segment_rows::{SegmentRow, SegmentRows};
 
+mod saved_points;
+
 const EPS_PARAMETER_AGREEMENT: f64 = 1.0e-9;
 
 /// Largest relative difference between the frame of a placement record and the
@@ -1306,6 +1308,19 @@ pub(crate) struct FeatureRelationTriple {
     pub(crate) offset: usize,
 }
 
+/// One solved point retained in section coordinates.
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) struct FeatureSavedPoint {
+    /// Saved-section entity identifier.
+    pub(crate) entity_id: u32,
+    /// Position in the section sketch frame.
+    pub(crate) position: [Option<f64>; 3],
+    /// Exact entity-body or positional-row bytes through the null `feat_id`.
+    pub(crate) body: Vec<u8>,
+    /// Byte offset of the entity label or row identifier in the original stream.
+    pub(crate) offset: usize,
+}
+
 /// One solved line retained in feature-definition section coordinates.
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) struct FeatureSavedLine {
@@ -1416,6 +1431,8 @@ pub(crate) struct FeatureSavedDummy {
 /// Solved saved-section entity with kind-specific valid fields.
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) enum FeatureSavedEntity {
+    /// Saved point entity.
+    Point(FeatureSavedPoint),
     /// Saved straight-line entity.
     Line(FeatureSavedLine),
     /// Saved circular-arc entity.
@@ -7289,6 +7306,7 @@ fn saved_spline_parameter(
 
 pub(crate) fn saved_entity_offset(entity: &FeatureSavedEntity) -> usize {
     match entity {
+        FeatureSavedEntity::Point(entity) => entity.offset,
         FeatureSavedEntity::Line(entity) => entity.offset,
         FeatureSavedEntity::Arc(entity) => entity.offset,
         FeatureSavedEntity::Circle(entity) => entity.offset,
@@ -7778,6 +7796,7 @@ fn definitions_in_ranges(
     let mut replay_trim_entity_classes: Option<TrimTableClasses> = None;
     let mut replay_trim_vertex_classes: Option<TrimTableClasses> = None;
     let mut replay_order_class = None;
+    let mut replay_saved_point_class = None;
     let mut next_schema_start = vec![payload.len(); starts.len()];
     let mut next_non_positional = payload.len();
     for i in (0..starts.len()).rev() {
@@ -8116,6 +8135,20 @@ fn definitions_in_ranges(
             ),
             None => None,
         };
+        let saved_points = if positional && order_table.is_none() {
+            saved_points::saved_point_table(
+                payload,
+                (start, end),
+                replay_saved_point_class,
+                &cache,
+            )
+        } else {
+            None
+        };
+        if declares_section || saved_points.is_some() {
+            replay_saved_point_class = saved_points.as_ref().map(|table| table.class);
+        }
+        let saved_section = saved_points::with_saved_points(saved_section, saved_points);
         let owner_feature_id = owner_override.or_else(|| {
             let mut ids = contextual_references(payload, start, end, b"feat_id", b"gsec2d_ptr")
                 .map(|(_, id)| id);

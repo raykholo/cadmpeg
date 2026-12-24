@@ -2562,6 +2562,9 @@ fn offset_feature_definition(definition: &mut FeatureDefinition, section_offset:
         saved.offset += section_offset;
         for entity in &mut saved.entities {
             match entity {
+                feature::definitions::FeatureSavedEntity::Point(point) => {
+                    point.offset += section_offset;
+                }
                 feature::definitions::FeatureSavedEntity::Line(line) => {
                     line.offset += section_offset;
                 }
