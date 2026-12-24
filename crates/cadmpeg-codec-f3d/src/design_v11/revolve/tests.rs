@@ -4,14 +4,15 @@ use cadmpeg_core::serde_erase::json;
 use cadmpeg_ir::design::construction::AxisValue;
 use cadmpeg_ir::design::dimension::Dimension;
 use cadmpeg_ir::design::options::{BodyForm, Boolean, NativeOption};
+use cadmpeg_ir::design::units::ValueKind;
 use cadmpeg_ir::math::{Point3, Vector3};
 use cadmpeg_ir::units::FinitePoint3;
 use cadmpeg_ir::units::UnitVector3;
 
 use super::*;
 use crate::design_v11::body::tests::{
-    datum, edge_at, entity, group, names, noted_with, picks, reference, scope, state, work_plane,
-    Document, Stated,
+    datum, edge_at, entity, group, names, noted_with, picks, place_last_parameter, reference,
+    scope, state, work_plane, Document, Stated,
 };
 use crate::loss::F3dLossCode;
 use crate::records::feature::scope::{DesignParameterScope, DesignScopePayload};
@@ -349,4 +350,52 @@ fn the_direction_of_the_axis_is_derived_where_the_side_gives_it() {
     let mut full = turn();
     full["angle"] = PositiveAngle::FULL_TURN.get().into();
     assert!(stated(&full).marks.is_empty());
+}
+
+#[test]
+fn a_revolution_without_a_solid_flag_infers_its_body_form_or_names_it() {
+    let mut stored = turn();
+    stored.as_object_mut().unwrap().remove("solid");
+    let unnamed = stated(&stored);
+    assert_eq!(revolve(&unnamed).output.body, None);
+    assert!(unnamed.marked && unnamed.lost("the body form"));
+
+    stored["operation"] = cadmpeg_core::json!("join");
+    let inferred = stated(&stored);
+    assert_eq!(revolve(&inferred).output.body, Some(BodyForm::Solid));
+    assert!(inferred.noted(F3dLossCode::FeatureSweepResultModeInferred));
+}
+
+#[test]
+fn an_angle_that_its_parameter_does_not_hold_is_charged() {
+    use cadmpeg_ir::design::parameter::ParameterValue;
+    use cadmpeg_ir::scalar::FiniteReal;
+
+    let angle = ValueKind::Quantity(Quantity::ANGLE);
+    let number = |value| ParameterValue::Number(FiniteReal::new(value).unwrap());
+    for (kind, value, record, severed) in [
+        (angle.clone(), number(1.2), 20, false),
+        (angle.clone(), number(0.7), 20, true),
+        (ValueKind::Integer, ParameterValue::Integer(1), 20, true),
+        (angle, number(0.7), 25, false),
+    ] {
+        let document = Document::new([revolution(&turn())])
+            .groups(groups())
+            .parameter("Angle", kind, value);
+        let stated = place_last_parameter(document, record, 1.2).stated();
+        assert_eq!(
+            noted_with(
+                &stated,
+                F3dLossCode::FeatureParameterValueUnbound,
+                "owner record(s) 20 "
+            ),
+            severed
+        );
+        if severed {
+            assert_eq!(
+                revolve(&stated).span,
+                Some(between(Limit::AtOrigin, amount(1.2)))
+            );
+        }
+    }
 }

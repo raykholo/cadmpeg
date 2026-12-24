@@ -4,7 +4,6 @@ use cadmpeg_ir::design::ops::sketch::PlanarCurve;
 
 use super::super::{project, Incidence, Sketches};
 use super::*;
-use cadmpeg_ir::design::ops::sketch::PlanarCurve;
 
 #[test]
 fn a_relation_on_a_line_end_names_a_point_minted_there() {

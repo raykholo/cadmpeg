@@ -1800,6 +1800,37 @@ fn tapered_through_all_keeps_both_angles_and_reports_the_control_assumption() {
     );
 }
 
+#[test]
+fn an_unread_extent_names_each_number_that_it_holds() {
+    let mut stored = stored(DISTANCE);
+    stored.extrude_prologue = Some(DesignExtrudePrologue::LegacyShifted {
+        operation_prefix_marker_offset: None,
+        operation: DesignExtrudeOperation::NewBody,
+        operation_offset: 1,
+        direction_face_extend_values: [9, 9],
+        side_extent_discriminators: [9, 9],
+        side_extent_discriminator_offsets: [2, 3],
+        extent: None,
+        direction_face_extend_offsets: [4, 5],
+        direction_reversed: false,
+        direction_reversed_offset: 6,
+        solid_operation: true,
+        solid_operation_offset: 7,
+        start: DesignExtrudeStart::ProfilePlane,
+        start_offset: 8,
+    });
+    let document = length(with(extrusion(stored)), "AlongDistance", 12.0);
+    let stated = length(document, "Side1Offset", 0.0).stated();
+    assert!(extrude(&stated).span.is_none());
+    assert!(stated.marked);
+    assert!(
+        stated.lost("the extent") && stated.lost("AlongDistance"),
+        "{:?}",
+        stated.losses
+    );
+    assert!(!stated.lost("Side1Offset"));
+}
+
 mod cut_taper;
 mod direction_to_target;
 mod opaque_walls;

@@ -630,6 +630,10 @@ pub(crate) enum F3dLossCode {
     /// An operand of a body, pattern or datum operation cannot be stated in the
     /// design layer.
     FeatureDesignOperandOmitted,
+    /// The parameter of an owner record has another value than the feature
+    /// record, or no known unit; the operation states the value of the feature
+    /// record without the parameter.
+    FeatureParameterValueUnbound,
     /// An operation of the design layer states an operand in the terms of the
     /// source alone.
     FeatureDesignOperandNative,
@@ -2159,6 +2163,7 @@ impl F3dLossCode {
                 "feature.rectangular-pattern-construction-native"
             }
             Self::FeatureDesignOperandOmitted => "feature.design-operand-omitted",
+            Self::FeatureParameterValueUnbound => "feature.parameter-value-unbound",
             Self::FeatureDesignOperandNative => "feature.design-operand-native",
             Self::FeatureDeriveSourceVersionAssumed => "feature.derive-source-version-assumed",
             Self::FeatureBodyTailUnbound => "feature.body-tail-unbound",
@@ -2918,6 +2923,7 @@ impl F3dLossCode {
     #[must_use]
     const fn severity(self) -> Severity {
         match self {
+            Self::FeatureParameterValueUnbound => Severity::Warning,
             Self::SketchDerivationConflict => Severity::Warning,
             Self::SketchEntityOwnerUnprojected => Severity::Warning,
             Self::SketchGeometryOwnerless => Severity::Warning,
@@ -3730,6 +3736,7 @@ impl F3dLossCode {
     /// The shared cross-codec category this loss reports under.
     const fn shared_taxonomy(self) -> LossTaxonomy {
         match self {
+            Self::FeatureParameterValueUnbound => LossTaxonomy::FeatureHistoryRetained,
             Self::SketchDerivationConflict => LossTaxonomy::FeatureHistoryRetained,
             Self::SketchEntityOwnerUnprojected => LossTaxonomy::GeometryNotTransferred,
             Self::SketchGeometryOwnerless => LossTaxonomy::GeometryNotTransferred,
@@ -4913,6 +4920,7 @@ mod tests {
                 "feature.circular-pattern-axis-links-native",
                 "feature.rectangular-pattern-construction-native",
                 "feature.design-operand-omitted",
+                "feature.parameter-value-unbound",
                 "feature.design-operand-native",
                 "feature.derive-source-version-assumed",
                 "feature.body-tail-unbound",

@@ -14,7 +14,6 @@ use cadmpeg_ir::design::ops::shared::{
 };
 use cadmpeg_ir::design::ops::sketch::PlanarCurve;
 use cadmpeg_ir::design::options::{NativeOption, NativeOptions, PathRef, SymmetricMeasure};
-use cadmpeg_ir::design::parameter::ParameterValue;
 use cadmpeg_ir::design::selection::{PickTarget, Picked, Picks, Witness};
 use cadmpeg_ir::design::units::{Quantity, ValueKind};
 use cadmpeg_ir::math::{Point3, Vector3};
@@ -497,17 +496,7 @@ fn circle(
         axis,
         angular: PatternRun {
             spacing: Spacing::Span {
-                count: Some(
-                    source
-                        .owner(stored.count_record_index, &ValueKind::Integer)
-                        .filter(|parameter| {
-                            parameter.value
-                                == Some(ParameterValue::Integer(i64::from(stored.count.get())))
-                        })
-                        .map_or(Dimension::Literal(stored.count.get()), |parameter| {
-                            Dimension::Parameter(parameter.id.clone())
-                        }),
-                ),
+                count: Some(source.counted(stored.count.get(), stored.count_record_index)),
                 span,
             },
             sides,

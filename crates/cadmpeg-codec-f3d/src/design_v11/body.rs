@@ -3,6 +3,7 @@
 //! a Fusion timeline in the v11 design layer (§6.2 to §6.5), read from the
 //! scope records and their operand records.
 
+use std::cell::RefCell;
 use std::collections::{BTreeSet, HashMap};
 
 use crate::records::feature::combine::BooleanKind;
@@ -81,6 +82,9 @@ pub(super) struct Source<'a> {
     unstated: Vec<std::borrow::Cow<'static, str>>,
     marks: Vec<(&'static str, Exactness)>,
     pub(super) assumed: Vec<LossNote>,
+    /// The owner records whose parameter the operation replaces by the stored
+    /// value.
+    severed: RefCell<BTreeSet<u32>>,
     pub(super) bound_move_faces: bool,
 }
 
@@ -456,8 +460,51 @@ impl<'a> Source<'a> {
     }
 
     /// The parameter whose owner record is `record` and whose value is `value`
-    /// in either sign, else the literal.
+    /// in either sign, else the literal. The literal is charged where the owner
+    /// record lists a parameter.
     pub(super) fn owned<T>(
+        &self,
+        literal: T,
+        value: f64,
+        quantity: Quantity,
+        record: u32,
+    ) -> Dimension<T> {
+        let stated = self.linked(literal, value, quantity, record);
+        if matches!(stated, Dimension::Literal(_)) {
+            self.sever(self.scope.record_index, record);
+        }
+        stated
+    }
+
+    /// The integer parameter whose owner record is `record` and whose value is
+    /// `count`, else the literal, which is charged as that of [`Self::owned`].
+    pub(super) fn counted(&self, count: u32, record: u32) -> Dimension<u32> {
+        let parameter = self
+            .owner(record, &ValueKind::Integer)
+            .filter(|parameter| parameter.value == Some(ParameterValue::Integer(count.into())));
+        match parameter {
+            Some(parameter) => Dimension::Parameter(parameter.id.clone()),
+            None => {
+                self.sever(self.scope.record_index, record);
+                Dimension::Literal(count)
+            }
+        }
+    }
+
+    /// Record that the operation states a stored value in place of the
+    /// parameter that the owner record `record` of the scope `list` lists.
+    fn sever(&self, list: u32, record: u32) {
+        if self
+            .own_parameters()
+            .any(|parameter| self.is_listed_by(parameter, list, record))
+        {
+            self.severed.borrow_mut().insert(record);
+        }
+    }
+
+    /// The parameter whose owner record is `record` and whose value is `value`
+    /// in either sign, else the literal, which the caller charges.
+    pub(super) fn linked<T>(
         &self,
         literal: T,
         value: f64,
@@ -487,7 +534,10 @@ impl<'a> Source<'a> {
         });
         match matched(parameter, (), value) {
             Dimension::Parameter(id) => Dimension::Parameter(id),
-            _ => Dimension::Literal(literal),
+            _ => {
+                self.sever(list, record);
+                Dimension::Literal(literal)
+            }
         }
     }
 }
@@ -585,6 +635,7 @@ pub(super) fn project(
             unstated: Vec::new(),
             marks: Vec::new(),
             assumed: Vec::new(),
+            severed: RefCell::default(),
             bound_move_faces: false,
         };
         let charged = losses.len();
@@ -625,6 +676,18 @@ pub(super) fn project(
                 );
             }
             losses.append(&mut source.assumed);
+            let severed = source.severed.take();
+            if !severed.is_empty() {
+                losses.push(F3dLossCode::FeatureParameterValueUnbound.note(format!(
+                    "feature {}: the parameter of owner record(s) {} has another value than the feature record, or no known unit; the operation states the value of the feature record without the parameter.",
+                    feature.id,
+                    severed
+                        .iter()
+                        .map(u32::to_string)
+                        .collect::<Vec<_>>()
+                        .join(", ")
+                )));
+            }
             if !selected.native.is_empty() {
                 native.insert(feature.id.clone());
                 losses.push(F3dLossCode::FeatureDesignOperandNative.note(format!(

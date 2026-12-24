@@ -1034,7 +1034,20 @@ fn unused(
     source: &mut Source<'_>,
 ) {
     use DesignExtrudeExtent as Form;
+    let nonzero =
+        |measure: &Option<Measure>| measure.as_ref().is_some_and(|measure| measure.value != 0.0);
+    let [first, second] = &measures.offsets;
     let Some(extent) = prologue.extent() else {
+        for (held, operand) in [
+            (nonzero(&measures.along), "AlongDistance"),
+            (nonzero(&measures.against), "AgainstDistance"),
+            (nonzero(first), "Side1Offset"),
+            (nonzero(second), "Side2Offset"),
+        ] {
+            if held {
+                source.unstated(operand);
+            }
+        }
         return;
     };
     let start = prologue.start();
@@ -1071,9 +1084,6 @@ fn unused(
                 | Form::TwoSidedThroughAllToFace
         ),
     ];
-    let nonzero =
-        |measure: &Option<Measure>| measure.as_ref().is_some_and(|measure| measure.value != 0.0);
-    let [first, second] = &measures.offsets;
     let groups = source.read.groups(source.scope);
     let ended = groups.iter().any(|group| {
         group.extrude_face_role() == Some(DesignExtrudeFaceRole::Termination)
