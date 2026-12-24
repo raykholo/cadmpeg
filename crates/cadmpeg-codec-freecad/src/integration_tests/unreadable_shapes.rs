@@ -128,6 +128,7 @@ fn corrupt(original: &[u8], entries: &[&str]) -> Vec<u8> {
 fn an_unreadable_shape_entry_drops_only_the_properties_that_need_it() {
     let mut cases = 0;
     for (fixture, original) in fixtures() {
+        let started = std::time::Instant::now();
         let Ok(baseline) = crate::test_support::cached_full_decode(&original) else {
             continue;
         };
@@ -201,6 +202,10 @@ fn an_unreadable_shape_entry_drops_only_the_properties_that_need_it() {
                 .map(|worker| worker.join().unwrap())
                 .sum::<usize>()
         });
+        {
+            use std::io::Write as _;
+            writeln!(std::io::stderr(), "DIAG unread {:.1}s {fixture}", started.elapsed().as_secs_f64()).unwrap();
+        }
     }
     assert!(cases > 0, "the corpus fixtures hold shape entries");
 }
