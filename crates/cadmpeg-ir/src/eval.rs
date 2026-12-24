@@ -237,6 +237,13 @@ pub fn analytic_surface_parameters_solved(
             let ref_direction = sphere_surface.frame().reference().as_raw();
             let (x, y, z) = components(center, *axis, *ref_direction);
             let (x, y, z) = (x?, y?, z?);
+            // A negative radius places the point across the center from the
+            // direction of its parameters.
+            let (x, y, z) = if sphere_surface.radius().get() < 0.0 {
+                (x.negated(), y.negated(), z.negated())
+            } else {
+                (x, y, z)
+            };
             Some(FinitePoint2::from_coordinates(
                 FiniteReal::atan2(y, x),
                 ExtendedReal::atan2(finite(z), ExtendedReal::hypot(x, y)),

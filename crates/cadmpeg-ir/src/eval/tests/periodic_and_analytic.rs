@@ -900,6 +900,35 @@ fn analytic_parameters_are_finite_where_their_quotients_overflow() {
 }
 
 #[test]
+fn the_parameters_of_a_point_on_a_signed_sphere_evaluate_to_the_point() {
+    use crate::eval::analytic_surface_parameters_solved;
+
+    for radius in [5.0, -5.0] {
+        let sphere = SolvedSurfaceGeometry::Sphere(
+            crate::geometry::analytic::SphereSurface::try_new(
+                Point3::new(1.0, 2.0, 3.0),
+                Vector3::new(0.0, 0.0, 1.0),
+                Vector3::new(1.0, 0.0, 0.0),
+                radius,
+            )
+            .unwrap(),
+        );
+        // The offset (4, 0, 3) has length 5.
+        let point = Point3::new(5.0, 2.0, 6.0);
+        let uv = analytic_surface_parameters_solved(&sphere, point)
+            .unwrap()
+            .get();
+        let latitude = uv.v.portable_cos() * radius;
+        let read = Point3::new(
+            1.0 + latitude * uv.u.portable_cos(),
+            2.0 + latitude * uv.u.portable_sin(),
+            3.0 + radius * uv.v.portable_sin(),
+        );
+        assert!(read.distance(point) < 1.0e-12, "{radius}: {read:?}");
+    }
+}
+
+#[test]
 fn a_subset_whose_support_parameter_overflows_reports_the_support_evaluation() {
     use crate::eval::EvaluationFailure;
     use crate::geometry::ProceduralSurface;
