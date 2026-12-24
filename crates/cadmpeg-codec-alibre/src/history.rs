@@ -19,7 +19,7 @@ use crate::part21::{Instance, Part21, Value};
 use crate::units::{display_units, DisplayUnits};
 
 /// Millimetres per model unit of the stream.
-const CM_TO_MM: f64 = 10.0;
+pub(crate) const CM_TO_MM: f64 = 10.0;
 
 /// The absolute tolerance, and the relative one for lengths, with which the
 /// weights and points of a circular arc agree.
@@ -266,6 +266,10 @@ pub(crate) struct DimensionAnnotation {
     pub(crate) points: [Vec2; 3],
     /// The direction of the dimension axis in the plane.
     pub(crate) direction: Option<Vec2>,
+    /// The value of the parameter, where it is a length.
+    pub(crate) length: Option<f64>,
+    /// What the measurement states apart from the parameter.
+    pub(crate) deviations: Vec<String>,
 }
 
 #[derive(Debug, Default)]
@@ -1816,11 +1820,20 @@ impl<'a> Reader<'a> {
             )?;
             points[at] = [value[0] * CM_TO_MM, value[1] * CM_TO_MM];
         }
+        let parameter = self.parameter(parameter)?;
+        let length = self
+            .history
+            .parameters
+            .get(parameter)
+            .filter(|parameter| parameter.kind == ParameterKind::Length)
+            .map(|parameter| parameter.value);
         Ok(DimensionAnnotation {
-            parameter: self.parameter(parameter)?,
+            parameter,
             plane,
             points,
             direction: self.dimension_direction(linear),
+            length,
+            deviations: dimension_check::measurement_deviations(self.part, linear, length),
         })
     }
 
@@ -1842,17 +1855,15 @@ impl<'a> Reader<'a> {
                 .and_then(|record| self.dimension_annotation(record));
             let detail = match result {
                 Ok(annotation) => {
-                    let measured = self
-                        .history
-                        .parameters
-                        .get(annotation.parameter)
-                        .filter(|parameter| parameter.kind == ParameterKind::Length)
-                        .map(|parameter| parameter.value);
-                    let relations = dimension_check::describe(
+                    let mut relations = dimension_check::describe(
                         &annotation.points,
                         annotation.direction,
-                        measured,
+                        annotation.length,
                     );
+                    for deviation in &annotation.deviations {
+                        relations.push_str("; ");
+                        relations.push_str(deviation);
+                    }
                     self.history.dimension_annotations.push(annotation);
                     format!("parameter and placement retained; {relations}; text place, annotation style, and measurement format remain unmapped")
                 }
