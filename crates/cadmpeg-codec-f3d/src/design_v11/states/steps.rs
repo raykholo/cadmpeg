@@ -23,14 +23,32 @@ use crate::history::stored_states::{
     StepRevisions, Want,
 };
 
-/// What the evaluations use of one state of a history.
+/// What the evaluations use of the first state of a history.
+#[derive(Default)]
+#[cfg_attr(test, derive(Debug, PartialEq))]
+pub(crate) struct First {
+    /// The ids of its bodies, in record order.
+    pub(super) bodies: Vec<BodyId>,
+    /// The ids of the named entities of the current state that it holds, in
+    /// record order.
+    pub(super) named: Vec<String>,
+}
+
+/// The named entities of the current state that a target holds and the
+/// target before it does not, and the reverse. An id in both is held.
+#[derive(Default)]
+#[cfg_attr(test, derive(Debug, PartialEq))]
+pub(crate) struct NamedChange {
+    pub(super) gained: Vec<String>,
+    pub(super) lost: Vec<String>,
+}
+
+/// What the evaluations use of one later state of a history, beside the
+/// change into it.
 #[derive(Default)]
 #[cfg_attr(test, derive(Debug, PartialEq))]
 pub(crate) struct Target {
-    /// The ids of its bodies, in record order.
-    pub(super) bodies: Vec<BodyId>,
-    /// The ids of the named entities of the current state that it holds.
-    pub(super) named: HashSet<String>,
+    pub(super) named: NamedChange,
     /// What a stored state leaves undecoded; none for the head and the
     /// empty state.
     pub(super) source: Option<Source>,
@@ -55,7 +73,6 @@ pub(crate) struct StepCompactor<'a> {
     head_sparse: &'a Topology,
     current_records: &'a Topology,
     versions: &'a Versions<'a>,
-    names: &'a HashSet<&'a str>,
     compactable: HashSet<(&'a Want, &'a Want)>,
 }
 
@@ -123,19 +140,9 @@ impl WalkStepCompactor for StepCompactor<'_> {
                     notes: std::mem::take(&mut curr.notes),
                     helix_axes_assumed: curr.helix_axes_assumed,
                 };
-                let target = if self.names.is_empty() {
-                    target_from(self.names, &curr.records, Some(source))
-                } else {
-                    Target {
-                        bodies: curr
-                            .records
-                            .bodies
-                            .iter()
-                            .map(|body| body.id.clone())
-                            .collect(),
-                        named: HashSet::new(),
-                        source: Some(source),
-                    }
+                let target = Target {
+                    named: NamedChange::default(),
+                    source: Some(source),
                 };
                 let payload: CompactStepPayload = (Box::new(delta), target);
                 let boxed: Box<dyn std::any::Any + Send> = Box::new(payload);
@@ -166,7 +173,7 @@ pub(crate) enum Change {
 #[cfg_attr(test, derive(Debug, PartialEq))]
 pub(crate) struct Steps {
     /// Its first target.
-    pub(crate) first: Target,
+    pub(crate) first: First,
     /// The step into each later target, in order, up to the first that is
     /// not read.
     pub(crate) changes: Vec<Change>,
@@ -223,6 +230,10 @@ pub(crate) struct Stepper<'c, 'r> {
     names: &'c HashSet<&'c str>,
     /// The number of later targets that each wanted state is.
     uses: BTreeMap<Want, usize>,
+    /// The sum of `uses` of the wants of each state.
+    state_uses: FastMap<i64, usize>,
+    /// The number of later targets of each state.
+    state_targets: FastMap<i64, usize>,
     /// Whether each target is a state that an earlier step goes into.
     repeated: Vec<bool>,
     revisions: BTreeMap<i64, Revisions>,
@@ -241,12 +252,12 @@ pub(crate) struct Stepper<'c, 'r> {
     /// The target that the last step reaches, and its records.
     previous: (Option<Want>, Held),
     /// Named entity ids present in the previous target, updated incrementally.
-    previous_named: Option<HashSet<String>>,
+    previous_named: HashSet<&'c str>,
     /// The wanted states read and not yet stepped into.
     pending: BTreeMap<Want, Result<StateRecords, String>>,
     /// The number of records of the states in `pending`.
     kept: usize,
-    first: Target,
+    first: First,
     changes: Vec<Change>,
     stop: Stopping<'c>,
     reach: Option<(&'c std::sync::atomic::AtomicUsize, &'c [usize])>,
@@ -285,14 +296,7 @@ impl Sink for Stepper<'_, '_> {
                 head == Some(next)
                     || self.pending.contains_key(next)
                     || self.uses.get(next).copied().unwrap_or(0) != 1
-                    || self
-                        .targets
-                        .iter()
-                        .skip(1)
-                        .flatten()
-                        .filter(|other| other.state == next.state)
-                        .count()
-                        != 1
+                    || self.state_targets.get(&next.state) != Some(&1)
             }
             Some(None) => true,
         }
@@ -357,8 +361,16 @@ impl Sink for Stepper<'_, '_> {
         let (versions, sparse) = Versions::new_sparse(&records.records, self.current);
         self.versions = versions;
         self.head_sparse = sparse;
-        self.first = self.target(&records.records, None);
-        self.previous_named = Some(self.first.named.clone());
+        self.previous_named.clear();
+        self.first = First {
+            bodies: records
+                .records
+                .bodies
+                .iter()
+                .map(|body| body.id.clone())
+                .collect(),
+            named: add_named(&mut self.previous_named, self.names, &records.records),
+        };
         let head_reused_later = self
             .targets
             .first()
@@ -493,7 +505,6 @@ impl Sink for Stepper<'_, '_> {
             head_sparse: &self.head_sparse,
             current_records: self.current.records,
             versions: &self.versions,
-            names: self.names,
             compactable,
         }))
     }
@@ -518,17 +529,8 @@ impl Sink for Stepper<'_, '_> {
             Ok(payload) => match payload.downcast::<CompactStepPayload>() {
                 Ok(boxed) => {
                     let (delta, mut target) = *boxed;
-                    if !self.names.is_empty() {
-                        if let Some(prev_named) = self.previous_named.as_ref() {
-                            target.named = apply_named_delta(prev_named, self.names, &delta);
-                        }
-                        self.previous_named = Some(target.named.clone());
-                    }
-                    if let Some(uses) = self.uses.get_mut(want) {
-                        if let Some(left) = uses.checked_sub(1) {
-                            *uses = left;
-                        }
-                    }
+                    target.named = apply_named_delta(&mut self.previous_named, self.names, &delta);
+                    self.take_use(want);
                     if let (
                         Stopping::Checked(stop),
                         Target {
@@ -555,16 +557,7 @@ impl Sink for Stepper<'_, '_> {
                 None => Held::Released(step.sequence),
             };
             self.previous = (Some(want.clone()), held);
-            let head_state = head.map(|head| head.state);
-            let previous = self.previous.0.as_ref().map(|want| want.state);
-            let uses = &self.uses;
-            self.revisions.retain(|state, _| {
-                Some(*state) == head_state
-                    || Some(*state) == previous
-                    || uses
-                        .iter()
-                        .any(|(want, count)| want.state == *state && *count > 0)
-            });
+            self.release_revisions();
             self.advance();
         }
     }
@@ -588,10 +581,12 @@ impl<'c, 'r> Stepper<'c, 'r> {
         space: &'c str,
     ) -> Self {
         let mut uses = BTreeMap::<Want, usize>::new();
+        let mut state_targets = FastMap::<i64, usize>::default();
         let mut repeated = Vec::with_capacity(targets.len());
         for (at, target) in targets.iter().enumerate() {
             let earlier = match target {
                 Some(want) if at > 0 => {
+                    *state_targets.entry(want.state).or_default() += 1;
                     let uses = uses.entry(want.clone()).or_default();
                     *uses += 1;
                     *uses > 1
@@ -608,6 +603,8 @@ impl<'c, 'r> Stepper<'c, 'r> {
             current,
             names,
             uses,
+            state_uses: state_targets.clone(),
+            state_targets,
             repeated,
             revisions: BTreeMap::new(),
             revision_work: std::rc::Rc::new(cadmpeg_core::decode::WorkBudget::new(usize::MAX)),
@@ -619,10 +616,10 @@ impl<'c, 'r> Stepper<'c, 'r> {
             differs: false,
             space,
             previous: (first, Held::Empty),
-            previous_named: None,
+            previous_named: HashSet::new(),
             pending: BTreeMap::new(),
             kept: 0,
-            first: Target::default(),
+            first: First::default(),
             changes: Vec::new(),
             stop: Stopping::Unchecked,
             reach: None,
@@ -850,42 +847,17 @@ impl<'c, 'r> Stepper<'c, 'r> {
                         (Some(want), Held::State(state)) => Some(self.source(want, state)),
                         _ => None,
                     };
-                    let target_out = if self.names.is_empty() {
-                        Target {
-                            bodies: self
-                                .records(&next)
-                                .bodies
-                                .iter()
-                                .map(|body| body.id.clone())
-                                .collect(),
-                            named: HashSet::new(),
-                            source,
-                        }
-                    } else if let Some(prev_named) = self.previous_named.as_ref() {
-                        let named = apply_named_delta(prev_named, self.names, &delta);
-                        #[cfg(test)]
+                    let named = apply_named_delta(&mut self.previous_named, self.names, &delta);
+                    #[cfg(test)]
+                    {
+                        let mut held = HashSet::new();
+                        add_named(&mut held, self.names, self.records(&next));
                         assert_eq!(
-                            named,
-                            target_from(self.names, self.records(&next), None).named,
-                            "incremental Target.named differs from full scan"
+                            self.previous_named, held,
+                            "the named entities after a step differ from those of its records"
                         );
-                        self.previous_named = Some(named.clone());
-                        Target {
-                            bodies: self
-                                .records(&next)
-                                .bodies
-                                .iter()
-                                .map(|body| body.id.clone())
-                                .collect(),
-                            named,
-                            source,
-                        }
-                    } else {
-                        let out = self.target(self.records(&next), source);
-                        self.previous_named = Some(out.named.clone());
-                        out
-                    };
-                    Change::Stepped(Box::new(delta), target_out)
+                    }
+                    Change::Stepped(Box::new(delta), Target { named, source })
                 }
                 Err(reason) => Change::Failed(reason),
             };
@@ -911,25 +883,43 @@ impl<'c, 'r> Stepper<'c, 'r> {
                     self.keep(want, Ok(*records));
                 }
             }
-            let previous = self.previous.0.as_ref().map(|want| want.state);
-            let uses = &self.uses;
-            self.revisions.retain(|state, _| {
-                Some(*state) == head
-                    || Some(*state) == previous
-                    || uses
-                        .iter()
-                        .any(|(want, count)| want.state == *state && *count > 0)
-            });
+            self.release_revisions();
         }
     }
 
-    /// The source of the state `want`, which takes one of its uses.
-    fn source(&mut self, want: &Want, state: &StateRecords) -> Source {
-        if let Some(uses) = self.uses.get_mut(want) {
+    /// Takes one of the uses of the state `want`.
+    fn take_use(&mut self, want: &Want) {
+        let Some(uses) = self.uses.get_mut(want) else {
+            return;
+        };
+        let Some(left) = uses.checked_sub(1) else {
+            return;
+        };
+        *uses = left;
+        if let Some(uses) = self.state_uses.get_mut(&want.state) {
             if let Some(left) = uses.checked_sub(1) {
                 *uses = left;
             }
         }
+    }
+
+    /// Keeps the revisions of the head, of the previous target, and of the
+    /// states that later targets use.
+    fn release_revisions(&mut self) {
+        let state = |want: Option<&Want>| want.map(|want| want.state);
+        let head = state(self.targets.first().and_then(Option::as_ref));
+        let previous = state(self.previous.0.as_ref());
+        let uses = &self.state_uses;
+        self.revisions.retain(|state, _| {
+            Some(*state) == head
+                || Some(*state) == previous
+                || uses.get(state).is_some_and(|uses| *uses > 0)
+        });
+    }
+
+    /// The source of the state `want`, which takes one of its uses.
+    fn source(&mut self, want: &Want, state: &StateRecords) -> Source {
+        self.take_use(want);
         Source {
             projected_ends: state.projected_ends,
             unknowns: state.unknowns.clone(),
@@ -984,55 +974,54 @@ impl<'c, 'r> Stepper<'c, 'r> {
             Held::State(state) => &state.records,
         }
     }
+}
 
-    fn target(&self, records: &Topology, source: Option<Source>) -> Target {
-        target_from(self.names, records, source)
+/// Takes `held`, the named entities of the state that `delta` steps from, to
+/// those of the state it steps into.
+fn apply_named_delta<'c>(
+    held: &mut HashSet<&'c str>,
+    names: &'c HashSet<&'c str>,
+    delta: &StateDelta,
+) -> NamedChange {
+    if names.is_empty() {
+        return NamedChange::default();
+    }
+    let lost = delta
+        .removed
+        .iter()
+        .filter_map(|removed| held.take(removed.id()))
+        .map(str::to_owned)
+        .collect();
+    NamedChange {
+        gained: add_named(held, names, &delta.records),
+        lost,
     }
 }
 
-fn apply_named_delta(
-    prev_named: &HashSet<String>,
-    names: &HashSet<&str>,
-    delta: &StateDelta,
-) -> HashSet<String> {
-    let mut named = prev_named.clone();
-    for removed in &delta.removed {
-        named.remove(removed.id());
+/// Adds to `held` each id of `names` that `records` hold, and returns those
+/// it did not hold, in record order.
+fn add_named<'c>(
+    held: &mut HashSet<&'c str>,
+    names: &'c HashSet<&'c str>,
+    records: &Topology,
+) -> Vec<String> {
+    let mut gained = Vec::new();
+    if names.is_empty() {
+        return gained;
     }
-    macro_rules! insert_added {
+    macro_rules! add {
         ($($field:ident $arm:ident),*) => {$(
-            for record in &delta.records.$field {
-                let id = record.record_identity();
-                if names.contains(id) && !named.contains(id) {
-                    named.insert(id.to_owned());
+            for record in &records.$field {
+                if let Some(&name) = names.get(record.record_identity()) {
+                    if held.insert(name) {
+                        gained.push(name.to_owned());
+                    }
                 }
             }
         )*};
     }
-    topology_arenas!(insert_added);
-    named
-}
-
-fn target_from(names: &HashSet<&str>, records: &Topology, source: Option<Source>) -> Target {
-    let mut named = HashSet::new();
-    if !names.is_empty() {
-        macro_rules! collect {
-            ($($field:ident $arm:ident),*) => {$(
-                named.extend(
-                    records.$field.iter()
-                        .map(ArenaRecord::record_identity)
-                        .filter(|id| names.contains(id))
-                        .map(str::to_owned),
-                );
-            )*};
-        }
-        topology_arenas!(collect);
-    }
-    Target {
-        bodies: records.bodies.iter().map(|body| body.id.clone()).collect(),
-        named,
-        source,
-    }
+    topology_arenas!(add);
+    gained
 }
 
 /// Match between a head record and its current-geometry record.

@@ -57,6 +57,7 @@ mod linked_scopes;
 mod member_bindings;
 mod native_carry;
 mod revision_changes;
+mod state_names;
 mod suppressed_groups;
 mod tail_states;
 

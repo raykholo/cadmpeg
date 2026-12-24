@@ -85,7 +85,8 @@ use cadmpeg_ir::design::evaluation::{
 use cadmpeg_ir::design::feature::{FeatureOperation, OperationFamily};
 use cadmpeg_ir::design::ids::EvaluationId;
 use cadmpeg_ir::design::ids::{ConfigurationId, FeatureId};
-use cadmpeg_ir::design::refs::{EntityRef, Evaluated, Member, Position};
+use cadmpeg_ir::design::names::NameEntry;
+use cadmpeg_ir::design::refs::{EntityRef, Evaluated, Member, Position, RecordRef};
 use cadmpeg_ir::document::{CadIr, Topology};
 use cadmpeg_ir::geometry::procedural_curves::ProceduralCurveDefinition;
 use cadmpeg_ir::geometry::procedural_surfaces::ProceduralSurfaceDefinition;
@@ -125,7 +126,7 @@ mod tests;
 pub(crate) mod steps;
 
 use super::stored::consumed;
-use steps::{Change, Current, Source, StepStop, Stepper, Steps, Target};
+use steps::{Change, Current, Source, StepStop, Stepper, Steps};
 
 /// The root scope whose stored states are read.
 pub(crate) struct Scope {
@@ -3292,6 +3293,14 @@ impl<'r> Reader<'r, '_> {
         let current = chain.current;
         let mut changes = Vec::with_capacity(reads.len());
         let mut previous = Vec::with_capacity(reads.len());
+        // The bodies of the last state of each history.
+        let mut bodies = Vec::with_capacity(reads.len());
+        let mut names = StateNames::new(current.names(), current.records(), |id| {
+            chain
+                .histories
+                .iter()
+                .any(|history| id.starts_with(&history.space))
+        });
         let mut unnamed = Vec::with_capacity(reads.len());
         let mut consumed = Vec::with_capacity(reads.len());
         for ((read, head), owners) in reads.iter_mut().zip(chain.heads).zip(chain.consumed) {
@@ -3304,7 +3313,10 @@ impl<'r> Reader<'r, '_> {
                     changes.push(Ok(std::collections::VecDeque::from(std::mem::take(
                         &mut walk.steps.changes,
                     ))));
-                    previous.push((target, std::mem::take(&mut walk.steps.first)));
+                    let first = std::mem::take(&mut walk.steps.first);
+                    names.step(&first.named, &[]);
+                    previous.push(target);
+                    bodies.push(first.bodies.into_iter().collect::<HashSet<_>>());
                     unnamed.push(walk.steps.unnamed);
                     consumed.push(
                         owners
@@ -3318,28 +3330,19 @@ impl<'r> Reader<'r, '_> {
                 }
                 Err(reason) => {
                     changes.push(Err(reason.as_str()));
-                    previous.push((target, Target::default()));
+                    previous.push(target);
+                    bodies.push(HashSet::new());
                     unnamed.push(false);
                     consumed.push(crate::history_records::fast_map::FastMap::default());
                 }
             }
         }
-        let unstepped = ids(current.records())
-            .into_iter()
-            .filter(|id| {
-                !chain
-                    .histories
-                    .iter()
-                    .any(|history| id.starts_with(&history.space))
-            })
-            .collect::<BTreeSet<_>>();
         let mut entries = current
             .owners()
             .iter()
             .filter(|(_, owner)| **owner != scope.definition)
             .map(|(body, owner)| (body.clone(), owner.clone()))
             .collect::<BTreeMap<_, _>>();
-        let mut named = current.names().keys().cloned().collect::<BTreeSet<_>>();
         let mut carrying = Carrying::new(self.ir, carried, self.shared_ids, self.digests.clone());
         let limit = self.ctx.policy().limits.max_state_chain_depth;
         let mut depth = 0_u64;
@@ -3374,10 +3377,10 @@ impl<'r> Reader<'r, '_> {
                 )));
             }
             let mut delta = StateDelta::default();
-            let mut source_indices = Vec::<usize>::new();
+            let mut sources = Vec::<Source>::new();
             let mut marking = Vec::new();
             for (at, target) in chain.wants[index].iter().enumerate() {
-                if previous[at].0 == *target
+                if previous[at] == *target
                     && !unnamed[at]
                     && (headed[at].is_none() || changes[at].is_ok())
                 {
@@ -3396,10 +3399,13 @@ impl<'r> Reader<'r, '_> {
                 let name = target
                     .as_ref()
                     .map_or_else(|| "empty".to_owned(), |target| target.state.to_string());
-                let next = match steps.pop_front() {
+                let (left, entered) = match steps.pop_front() {
                     Some(Change::Stepped(mut change, next)) => {
+                        names.step(&next.named.gained, &next.named.lost);
+                        sources.extend(next.source);
+                        let moved = step_bodies(&mut bodies[at], &change);
                         merge(&mut delta, &mut change);
-                        next
+                        moved
                     }
                     Some(Change::Failed(reason)) => {
                         return Ok(Some(chain.stop(
@@ -3414,27 +3420,15 @@ impl<'r> Reader<'r, '_> {
                         )))
                     }
                 };
-                if next.source.is_some() {
-                    source_indices.push(at);
-                }
-                let before = &previous[at].1;
-                let after = next
-                    .bodies
-                    .iter()
-                    .collect::<crate::history_records::fast_map::FastSet<_>>();
-                for body in before.bodies.iter().filter(|body| !after.contains(body)) {
-                    if entries.remove(body).is_some() {
-                        delta.owners.insert(body.clone(), None);
+                for body in left {
+                    if entries.remove(&body).is_some() {
+                        delta.owners.insert(body, None);
                     }
                 }
-                let earlier = before
-                    .bodies
-                    .iter()
-                    .collect::<crate::history_records::fast_map::FastSet<_>>();
-                for body in next.bodies.iter().filter(|body| !earlier.contains(body)) {
-                    let owner = if chain.held[at].contains(body) {
-                        current.owners().get(body).map(|owner| (owner, None))
-                    } else if let Some((owner, rule)) = consumed[at].get(body) {
+                for body in entered {
+                    let owner = if chain.held[at].contains(&body) {
+                        current.owners().get(&body).map(|owner| (owner, None))
+                    } else if let Some((owner, rule)) = consumed[at].get(&body) {
                         Some((owner, (*rule != Rule::Container).then_some(*rule)))
                     } else {
                         chain.owners[at]
@@ -3455,16 +3449,13 @@ impl<'r> Reader<'r, '_> {
                     }
                     if *owner != scope.definition {
                         delta.owners.insert(body.clone(), Some(owner.clone()));
-                        entries.insert(body.clone(), owner.clone());
+                        entries.insert(body, owner.clone());
                     }
                 }
-                previous[at] = (target.clone(), next);
+                previous[at].clone_from(target);
                 unnamed[at] = false;
             }
-            let sources = source_indices
-                .iter()
-                .filter_map(|&at| previous[at].1.source.as_ref())
-                .collect::<Vec<_>>();
+            let sources = sources.iter().collect::<Vec<_>>();
             let held = carrying.carried.len();
             if let Err(reason) = self.carry(&mut delta, &sources, &mut carrying)? {
                 return Ok(Some(chain.stop(index, reason)));
@@ -3514,13 +3505,7 @@ impl<'r> Reader<'r, '_> {
             };
             let delta_owner = inerts.first().copied().unwrap_or(entry);
             let delta_id = evaluation_id(delta_owner.stream, delta_owner.record)?;
-            if !current.names().is_empty() {
-                let holds = |id: &str| {
-                    unstepped.contains(id)
-                        || previous.iter().any(|(_, target)| target.named.contains(id))
-                };
-                self.names(&mut delta, &mut named, current, &holds, &delta_id);
-            }
+            names.state(&mut delta, &delta_id, self.losses);
             self.notes(&delta.records, current.records(), &sources, &delta_id);
             sort(&mut delta.records);
             self.projected_ends += sources
@@ -3733,33 +3718,151 @@ impl<'r> Reader<'r, '_> {
         }
         Ok(Ok(()))
     }
+}
+
+/// Takes `held`, the bodies of the state that `change` steps from, to those of
+/// the state it steps into. Returns the bodies that leave and those that enter,
+/// in record order.
+fn step_bodies(held: &mut HashSet<BodyId>, change: &StateDelta) -> (Vec<BodyId>, Vec<BodyId>) {
+    let mut left = Vec::new();
+    for removed in &change.removed {
+        if let RecordRef::Body(body) = removed {
+            left.extend(held.take(body));
+        }
+    }
+    let mut entered = Vec::new();
+    for body in &change.records.bodies {
+        if !held.contains(&body.id) {
+            held.insert(body.id.clone());
+            entered.push(body.id.clone());
+        }
+    }
+    (left, entered)
+}
+
+/// A named entity id of the current state.
+struct NamedId<'n> {
+    entities: Vec<&'n EntityRef>,
+    /// The number of histories whose state holds the id, and one more where the
+    /// current geometry holds it in no history.
+    holders: usize,
+}
+
+/// The names of the states of a chain, taken from one state to the next.
+struct StateNames<'n> {
+    current: &'n BTreeMap<EntityRef, NameEntry>,
+    ids: HashMap<&'n str, NamedId<'n>>,
+    /// The entities that the last state names.
+    named: BTreeSet<&'n EntityRef>,
+    /// The entities whose id a history gained or lost since the last state.
+    moved: BTreeSet<&'n EntityRef>,
+}
+
+impl<'n> StateNames<'n> {
+    /// The names `current` of the current geometry `records`, with no history
+    /// in a state. `stepped` says whether an id is that of a record of a
+    /// history.
+    fn new(
+        current: &'n BTreeMap<EntityRef, NameEntry>,
+        records: &Topology,
+        stepped: impl Fn(&str) -> bool,
+    ) -> Self {
+        let mut ids = HashMap::<&str, NamedId<'_>>::new();
+        for entity in current.keys() {
+            ids.entry(entity.id())
+                .or_insert_with(|| NamedId {
+                    entities: Vec::new(),
+                    holders: 0,
+                })
+                .entities
+                .push(entity);
+        }
+        let mut names = Self {
+            current,
+            ids,
+            named: current.keys().collect(),
+            moved: current.keys().collect(),
+        };
+        for id in names.changed(records) {
+            if !stepped(id) {
+                if let Some(named) = names.ids.get_mut(id) {
+                    named.holders += 1;
+                }
+            }
+        }
+        names
+    }
+
+    /// The named ids that `records` hold, each once.
+    fn changed(&self, records: &Topology) -> BTreeSet<&'n str> {
+        let mut changed = BTreeSet::new();
+        if self.ids.is_empty() {
+            return changed;
+        }
+        macro_rules! collect {
+            ($($field:ident $arm:ident),*) => {$(
+                changed.extend(
+                    records.$field.iter().filter_map(|record| {
+                        self.ids
+                            .get_key_value(record.record_identity())
+                            .map(|(id, _)| *id)
+                    }),
+                );
+            )*};
+        }
+        topology_arenas!(collect);
+        changed
+    }
+
+    /// Takes one history into a state that holds `gained` and no longer holds
+    /// `lost`. An id in both is held.
+    fn step(&mut self, gained: &[String], lost: &[String]) {
+        for id in lost {
+            if let Some(named) = self.ids.get_mut(id.as_str()) {
+                named.holders = named.holders.saturating_sub(1);
+                self.moved.extend(&named.entities);
+            }
+        }
+        for id in gained {
+            if let Some(named) = self.ids.get_mut(id.as_str()) {
+                named.holders += 1;
+                self.moved.extend(&named.entities);
+            }
+        }
+    }
 
     /// Sets in `delta` the current name of each entity that the state holds
     /// and its base does not name, and removes the name of each entity that
     /// the base names and the state does not hold. A loss names each named
     /// entity whose record the state changes.
-    fn names(
+    fn state(
         &mut self,
         delta: &mut StateDelta,
-        named: &mut BTreeSet<EntityRef>,
-        current: &ResolvedStateView<'_>,
-        holds: &dyn Fn(&str) -> bool,
         evaluation: &EvaluationId,
+        losses: &mut Vec<LossNote>,
     ) {
-        if current.names().is_empty() {
-            return;
-        }
-        let changed = ids(&delta.records);
-        for (entity, entry) in current.names() {
-            let held = holds(entity.id());
-            if held && !named.contains(entity) {
-                delta.names.insert(entity.clone(), Some(entry.clone()));
-                named.insert(entity.clone());
-            } else if !held && named.remove(entity) {
+        let changed = self.changed(&delta.records);
+        let mut entities = std::mem::take(&mut self.moved);
+        entities.extend(
+            changed
+                .iter()
+                .filter_map(|id| self.ids.get(id))
+                .flat_map(|named| &named.entities),
+        );
+        for entity in entities {
+            let held = self
+                .ids
+                .get(entity.id())
+                .is_some_and(|named| named.holders > 0);
+            if held && self.named.insert(entity) {
+                delta
+                    .names
+                    .insert(entity.clone(), self.current.get(entity).cloned());
+            } else if !held && self.named.remove(entity) {
                 delta.names.insert(entity.clone(), None);
             }
             if held && changed.contains(entity.id()) {
-                self.losses.push(F3dLossCode::HistoryStateNameInherited.note(format!(
+                losses.push(F3dLossCode::HistoryStateNameInherited.note(format!(
                     "evaluation {evaluation}: {} keeps its current name, and the state changes its record.",
                     entity.id()
                 )));
