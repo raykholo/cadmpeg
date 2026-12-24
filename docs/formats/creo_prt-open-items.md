@@ -758,15 +758,16 @@ ellipse frame in `MdlRefInfo`.
 row are equal, and which other rows of that form have a valid frame?
 
 **Known.** `creo_prt.md` §3.2 reads a half-turn rotation cylinder and a
-nonvisible plane whose outline is one point. The form occurs in the nonvisible surface array, on cylinder and
-plane rows of one feature that share the point. The cylinder rows store the
-radius `1e-5` and the frame of the feature's visible bore cylinder. One point is
-`(-40, -80, -25)`, and the axis of its cylinder passes through `(-30, y, -25)`.
-The point is ten units from the axis, so it is not on the cylinder. A plane row
-of the same feature lies in `y = -125` and stores the same point, so the point
-is not on that plane. The point has the smallest X, the largest Y, and the
-largest Z of the outline of the visible half-turn cylinder of the same angular
-limits. For the other half turn it has the smallest Z in place of the largest.
+nonvisible plane whose outline is one point. The form occurs in the nonvisible
+surface array, on cylinder and plane rows of one feature that share the point.
+The cylinder rows store the radius `1e-5` and the frame of the feature's visible
+bore cylinder. One point is `(-40, -80, -25)`, and the axis of its cylinder
+passes through `(-30, y, -25)`. The point is ten units from the axis, so it is
+not on the cylinder. A plane row of the same feature lies in `y = -125` and
+stores the same point, so the point is not on that plane. The point has the
+smallest X, the largest Y, and the largest Z of the outline of the visible
+half-turn cylinder of the same angular limits. For the other half turn it has
+the smallest Z in place of the largest.
 
 Two sampled boundary rows place each cylinder without the outline. In one row,
 all samples at the larger axial limit have the chart coordinates `(0, 0)` on the
