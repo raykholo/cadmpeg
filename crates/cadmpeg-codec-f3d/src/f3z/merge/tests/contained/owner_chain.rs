@@ -30,7 +30,10 @@ fn place_without_members(
         &cadmpeg_core::decode::test_support::service_decode_context(),
         ir,
         &[],
-        crate::xref_compose::operation_pose::Projection::default(),
+        (
+            crate::xref_compose::operation_pose::Projection::default(),
+            &std::collections::BTreeSet::new(),
+        ),
         losses,
     )
     .unwrap();

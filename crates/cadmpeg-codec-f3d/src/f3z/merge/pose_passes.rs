@@ -25,6 +25,8 @@ pub(crate) struct PosePasses<'a> {
     /// The references of each member, with the occurrence that places it.
     pub(crate) member_tables: &'a [(OccurrenceId, XrefTable)],
     pub(crate) operation_poses: &'a BTreeMap<String, OperationPose>,
+    /// The local occurrence carriers whose two-element component path gives no pose.
+    pub(crate) superseded: &'a BTreeSet<String>,
     pub(crate) instance_scopes: &'a InstanceScopes,
     pub(crate) joints: &'a [ScopeJoint],
 }
@@ -127,7 +129,7 @@ impl PosePasses<'_> {
                     ctx,
                     ir,
                     self.joints,
-                    protected,
+                    (&*protected, self.superseded),
                     self.instance_scopes,
                     losses,
                 )

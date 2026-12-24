@@ -24,7 +24,7 @@ pub(crate) fn charge_insertion_frames(
     frames: &InsertionFrames,
     ir: &mut CadIr,
     joints: &[ScopeJoint],
-    operations: &BTreeMap<String, OperationPose>,
+    (operations, superseded): (&BTreeMap<String, OperationPose>, &BTreeSet<String>),
     losses: &mut Vec<LossNote>,
 ) -> Result<(), CodecError> {
     if frames.is_empty() {
@@ -38,9 +38,9 @@ pub(crate) fn charge_insertion_frames(
     let before = frames.transforms(&ir.model);
     let mut joints = joints.to_vec();
     let mut unused = Vec::new();
-    bind_standalone_joints(ctx, ir, &mut joints, &mut unused)?;
+    bind_standalone_joints(ctx, ir, &joints, &mut unused)?;
     let tables = project_protected(ctx, ir, operations, &BTreeSet::new(), &mut unused)?;
-    let posed = place_with_rigid_groups(ctx, ir, &joints, tables, &mut unused)?;
+    let posed = place_with_rigid_groups(ctx, ir, &joints, (tables, superseded), &mut unused)?;
     frames.charge(&ir.model, &before, &posed, losses);
     ir.model.occurrences = occurrences;
     if ir.native.namespace("f3d").is_some() {

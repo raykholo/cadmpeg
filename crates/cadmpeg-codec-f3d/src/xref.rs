@@ -56,6 +56,8 @@ const COMPONENT_REFERENCE_ENTRY: &str = "ComponentReferenceData.json";
 const OCCURRENCE_PLACEMENT_TYPE_GUID: &str = "CE2913AA-CFE0-4F04-9102-24424ED3BCFA";
 /// `CommonData` component-path carriers (spec §1.4).
 pub(crate) const COMPONENT_PATH_TYPE_GUID: &str = "3B6814F4-D87B-46BD-AD9D-0BE07880F7BB";
+/// A same-segment reference without an inline type.
+const UNTYPED_REFERENCE_LEN: usize = 11;
 
 /// The parsed `RedirectionsStream.dat` table.
 #[derive(Debug, Clone, Default, PartialEq)]
@@ -1051,8 +1053,7 @@ fn occurrence_records<'a>(
         (
             Some(serializer_magic),
             typed_occurrence_placement_records(bytes, &meta).map_err(in_stream)?,
-            typed_records(bytes, &meta, "CommonData", COMPONENT_PATH_TYPE_GUID)
-                .map_err(in_stream)?,
+            component_path_records(bytes, &meta).map_err(in_stream)?,
             operation_table_targets(bytes, &meta).map_err(in_stream)?,
         )
     } else {
@@ -1274,6 +1275,40 @@ fn typed_occurrence_placement_records(
     meta: &crate::metastream::MetaStream,
 ) -> Result<Vec<IndexedRecord>, CodecError> {
     typed_records(bytes, meta, "Component", OCCURRENCE_PLACEMENT_TYPE_GUID)
+}
+
+/// The component-path records of one Design stream. The last primary record of
+/// a stream ends at its closing references where zero bytes alone follow them
+/// and both name a record.
+fn component_path_records(
+    bytes: &[u8],
+    meta: &crate::metastream::MetaStream,
+) -> Result<Vec<IndexedRecord>, CodecError> {
+    let mut records = typed_records(bytes, meta, "CommonData", COMPONENT_PATH_TYPE_GUID)?;
+    if let Some(last) = records
+        .last_mut()
+        .filter(|record| record.end == bytes.len())
+    {
+        if let Some(len) = bytes
+            .get(last.offset..last.end)
+            .and_then(component_path_len)
+        {
+            last.end = last.offset + len;
+        }
+    }
+    Ok(records)
+}
+
+/// The length of the component-path record that starts `body`, where zero
+/// bytes alone follow it.
+fn component_path_len(body: &[u8]) -> Option<usize> {
+    let content = body.iter().rposition(|byte| *byte != 0)? + 1;
+    let longest = body.len().min(content + UNTYPED_REFERENCE_LEN);
+    (content..=longest).find(|len| {
+        body.get(..*len)
+            .and_then(component_path_closing_chain)
+            .is_some_and(|chain| chain.closings_name_records)
+    })
 }
 
 /// Return the `BulkStream` record extents registered to one type-table
@@ -2614,6 +2649,8 @@ struct ClosedPlacement {
     /// `None` is the stored identity form.
     transform: Option<[[f64; 4]; 4]>,
     tail_offset: usize,
+    /// Whether both closing references are non-null with a target other than `0`.
+    closings_name_records: bool,
 }
 
 /// Read the optional identity marker, the matrix it selects, and the closing
@@ -2698,10 +2735,13 @@ fn placement_matrix_and_tail_with(
             transform = Some(matrix);
             cursor += 128;
         }
-        if placement_tail_with(body, cursor, serializer_magic, allow_legacy_closing).is_some() {
+        if let Some(closings_name_records) =
+            placement_tail_with(body, cursor, serializer_magic, allow_legacy_closing)
+        {
             return Some(ClosedPlacement {
                 transform,
                 tail_offset: cursor,
+                closings_name_records,
             });
         }
     }
@@ -2714,6 +2754,7 @@ pub(crate) const NUMBERED_CHAIN: u8 = 3;
 struct ClosingOccurrenceChain<'a> {
     references: View<'a>,
     count: usize,
+    closings_name_records: bool,
     /// The number of occurrence numbers of a run without references.
     numbers: u32,
 }
@@ -2745,6 +2786,7 @@ fn component_path_closing_chain(body: &[u8]) -> Option<ClosingOccurrenceChain<'_
     Some(ClosingOccurrenceChain {
         references: view.child(start, end)?,
         count,
+        closings_name_records: placement.closings_name_records,
         numbers,
     })
 }
@@ -3228,6 +3270,7 @@ fn legacy_contained_component_path_pose(
     let ClosedPlacement {
         transform,
         tail_offset,
+        ..
     } = component_path_closing_with(body, at + 1, serializer_magic, decode_rigid_matrix, true)?;
     let closing_locals = closing_local_prefix(body, tail_offset)?;
     let (placement_record_index, owner_record_indices) =
@@ -3497,6 +3540,7 @@ pub(crate) fn owned_component_path_pose(
         let ClosedPlacement {
             transform,
             tail_offset,
+            ..
         } = component_path_closing(body, at + 1, serializer_magic, decode_rigid_matrix)?;
         // The path lists the placement before or after its owners. The closing
         // chain, outermost first and target last, tells the two orders apart; a
@@ -3551,6 +3595,7 @@ fn legacy_owned_component_path_pose(
     let ClosedPlacement {
         transform,
         tail_offset,
+        ..
     } = component_path_closing_with(body, at + 1, serializer_magic, decode_rigid_matrix, true)?;
     let closing_locals = closing_local_prefix(body, tail_offset)?;
     let (placement_record_index, owner_record_indices) =
@@ -3820,13 +3865,11 @@ pub(crate) fn component_path_carriers(
     meta: &crate::metastream::MetaStream,
     serializer_magic: Option<u32>,
 ) -> Result<Vec<ComponentPathCarrier>, CodecError> {
-    Ok(
-        typed_records(bytes, meta, "CommonData", COMPONENT_PATH_TYPE_GUID)?
-            .iter()
-            .filter_map(|record| bytes.get(record.offset..record.end))
-            .filter_map(|body| component_path_carrier(body, serializer_magic))
-            .collect(),
-    )
+    Ok(component_path_records(bytes, meta)?
+        .iter()
+        .filter_map(|record| bytes.get(record.offset..record.end))
+        .filter_map(|body| component_path_carrier(body, serializer_magic))
+        .collect())
 }
 
 /// Count the component-path records of one Design stream whose path elements
@@ -3837,13 +3880,11 @@ pub(crate) fn unadmitted_local_component_paths(
     meta: &crate::metastream::MetaStream,
     serializer_magic: Option<u32>,
 ) -> Result<usize, CodecError> {
-    Ok(
-        typed_records(bytes, meta, "CommonData", COMPONENT_PATH_TYPE_GUID)?
-            .iter()
-            .filter_map(|record| bytes.get(record.offset..record.end))
-            .filter(|body| local_component_path_unadmitted(body, serializer_magic))
-            .count(),
-    )
+    Ok(component_path_records(bytes, meta)?
+        .iter()
+        .filter_map(|record| bytes.get(record.offset..record.end))
+        .filter(|body| local_component_path_unadmitted(body, serializer_magic))
+        .count())
 }
 
 /// Count the component-path records of one Design stream, whatever their form.
@@ -3851,7 +3892,7 @@ pub(crate) fn stored_component_paths(
     bytes: &[u8],
     meta: &crate::metastream::MetaStream,
 ) -> Result<usize, CodecError> {
-    Ok(typed_records(bytes, meta, "CommonData", COMPONENT_PATH_TYPE_GUID)?.len())
+    Ok(component_path_records(bytes, meta)?.len())
 }
 
 /// Count the component-path records of one Design stream that neither the
@@ -3862,16 +3903,14 @@ pub(crate) fn unread_component_paths(
     meta: &crate::metastream::MetaStream,
     serializer_magic: Option<u32>,
 ) -> Result<usize, CodecError> {
-    Ok(
-        typed_records(bytes, meta, "CommonData", COMPONENT_PATH_TYPE_GUID)?
-            .iter()
-            .filter_map(|record| bytes.get(record.offset..record.end))
-            .filter(|body| {
-                local_component_path_pose(body, serializer_magic).is_none()
-                    && component_path_carrier(body, serializer_magic).is_none()
-            })
-            .count(),
-    )
+    Ok(component_path_records(bytes, meta)?
+        .iter()
+        .filter_map(|record| bytes.get(record.offset..record.end))
+        .filter(|body| {
+            local_component_path_pose(body, serializer_magic).is_none()
+                && component_path_carrier(body, serializer_magic).is_none()
+        })
+        .count())
 }
 
 /// Whether a component-path record has only local path elements and matches
@@ -4313,13 +4352,14 @@ fn occurrence_path_members(body: &[u8]) -> Option<(PathMembers, usize)> {
 }
 
 /// Consume the three reference runs that close a placement, returning `Some`
-/// only when they end exactly at the record end.
+/// only when they end exactly at the record end. The value states whether both
+/// closing references are non-null with a target other than `0`.
 fn placement_tail_with(
     body: &[u8],
     mut at: usize,
     serializer_magic: Option<u32>,
     allow_legacy: bool,
-) -> Option<()> {
+) -> Option<bool> {
     let count = usize::try_from(View::u32_le_at(body, at)?).ok()?;
     if count > 256 {
         return None;
@@ -4345,9 +4385,15 @@ fn placement_tail_with(
         at = at.checked_add(4)?.checked_add(tagged.checked_mul(4)?)?;
         take_reference(body, &mut at)?;
     }
-    take_reference(body, &mut at)?;
-    take_reference(body, &mut at)?;
-    (at == body.len()).then_some(())
+    let closings = [
+        take_reference(body, &mut at)?,
+        take_reference(body, &mut at)?,
+    ];
+    (at == body.len()).then(|| {
+        closings
+            .iter()
+            .all(|closing| closing.target().is_some_and(|target| target != 0))
+    })
 }
 
 /// A matrix whose linear block is orthonormal with determinant `1` or `-1`.

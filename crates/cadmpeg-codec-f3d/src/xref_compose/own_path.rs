@@ -113,12 +113,14 @@ struct Placed {
 
 /// Places the external occurrences at the poses of their own component paths,
 /// then the members of the rigid groups. `operations` is what the operation
-/// tables placed. Returns the occurrences that a stored pose places.
+/// tables placed, and `superseded` names the local occurrence carriers whose
+/// two-element component path gives no pose. Returns the occurrences that a
+/// stored pose places.
 pub(crate) fn place_with_rigid_groups(
     ctx: &DecodeContext<'_>,
     ir: &mut cadmpeg_ir::CadIr,
     joints: &[ScopeJoint],
-    operations: Projection,
+    (operations, superseded): (Projection, &BTreeSet<String>),
     losses: &mut Vec<LossNote>,
 ) -> Result<BTreeSet<OccurrenceId>, CodecError> {
     let mut placed = place(ctx, ir, operations.occurrences, losses)?;
@@ -128,7 +130,7 @@ pub(crate) fn place_with_rigid_groups(
             ctx,
             ir,
             joints,
-            &placed.protected,
+            (&placed.protected, superseded),
             &BTreeMap::new(),
             losses,
         )
