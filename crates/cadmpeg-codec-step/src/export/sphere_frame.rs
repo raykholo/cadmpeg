@@ -19,8 +19,9 @@ use cadmpeg_ir::geometry::surface_payloads::AxisRevolutionSurfaceConstruction;
 use cadmpeg_ir::geometry::{ProceduralSurface, SolvedCurveGeometry, SolvedSurfaceGeometry};
 use cadmpeg_ir::ids::{LoopId, SurfaceId};
 use cadmpeg_ir::math::Vector3;
+use cadmpeg_ir::scalar::NonZeroLength;
 use cadmpeg_ir::topology::{Face, Sense};
-use cadmpeg_ir::units::{NonZeroLength, OrthonormalFrame3};
+use cadmpeg_ir::units::OrthonormalFrame3;
 
 use super::face_emit::ModelTables;
 use super::{FastMap, FastSet};
