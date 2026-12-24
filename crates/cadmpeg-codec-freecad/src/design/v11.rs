@@ -380,6 +380,7 @@ pub(crate) fn project(
     }
     native_values::project(
         &mut features,
+        &mut sketches.sketches,
         &history.features,
         &parameters,
         &document.read.parameters,
