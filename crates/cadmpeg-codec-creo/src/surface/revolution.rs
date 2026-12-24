@@ -20,6 +20,14 @@ struct Envelope {
     parameter_literal: bool,
 }
 
+impl Envelope {
+    /// Whether both outline corners are the same point, so that the outline
+    /// states no extent.
+    fn collapsed(&self) -> bool {
+        self.corners[0] == self.corners[1]
+    }
+}
+
 #[derive(Clone, Copy)]
 pub(super) enum Admission {
     Admitted(PositionalCylinderFrame),
@@ -151,6 +159,10 @@ fn agrees(envelope: Envelope, frame: PositionalCylinderFrame, exact: bool) -> bo
     let origin = frame.frame().origin();
     let radius = frame.radius().get();
     let [angular, axial] = envelope.bounds;
+    if envelope.collapsed() {
+        return axial[1] > axial[0]
+            && (angular[1] - angular[0] - std::f64::consts::PI).abs() <= EPS_INLINE_WITNESS;
+    }
     let lower = angular[0].rem_euclid(std::f64::consts::TAU);
     let upper = lower + angular[1] - angular[0];
     let scale = envelope
@@ -781,5 +793,81 @@ mod tests {
             ..interior
         };
         assert!(!agrees(axial_mismatch, frame, false));
+    }
+
+    /// A half-turn cylinder about -Y through `(3, -7, -2)` with radius 4 and
+    /// axial limits 2 and 5.
+    fn half_turn_body(angular: [u8; 2], axial: [f64; 2], corners: [[f64; 3]; 2]) -> Vec<u8> {
+        fn scalar(body: &mut Vec<u8>, value: f64) {
+            let raw = value.to_be_bytes();
+            body.push(if value < 0.0 { 0x46 } else { 0x2d });
+            body.extend_from_slice(&raw[1..]);
+        }
+        let mut body = vec![angular[0]];
+        scalar(&mut body, axial[0]);
+        body.push(angular[1]);
+        scalar(&mut body, axial[1]);
+        for value in corners.into_iter().flatten() {
+            scalar(&mut body, value);
+        }
+        body.extend_from_slice(&[0xf7, 0x18, 0xe3]);
+        body.extend_from_slice(&[0x10, 0x18, 0xe6, 0x10, 0x18, 0x10, 0x18]);
+        for value in [3.0, -7.0, -2.0, 4.0] {
+            scalar(&mut body, value);
+        }
+        body.extend_from_slice(&[0xe1, 0xe3]);
+        body
+    }
+
+    #[test]
+    fn collapsed_outline_keeps_the_stored_half_turn_frame() {
+        let cache = scalar::ScalarCache::default();
+        let point = [-7.0, -11.0, -2.5];
+        for (angular, bounds) in [
+            ([0x18, 0x11], [0.0, std::f64::consts::PI]),
+            ([0x15, 0x18], [-std::f64::consts::PI, 0.0]),
+        ] {
+            let body = half_turn_body(angular, [2.0, 5.0], [point, point]);
+            let layout = inline_body(&body, &cache).expect("cylinder with a collapsed outline");
+            assert_eq!(layout.terminal_close, Some(body.len() - 1));
+            let Some(InlineSurfaceCarrier::Cylinder { frame, .. }) = layout.carrier else {
+                panic!("cylinder carrier");
+            };
+            assert_eq!(frame.frame().origin(), [3.0, -7.0, -2.0]);
+            assert_eq!(frame.frame().axis(), [0.0, -1.0, 0.0]);
+            assert_eq!(frame.frame().ref_direction(), [-1.0, 0.0, 0.0]);
+            assert_eq!(frame.radius().get(), 4.0);
+            assert_eq!(frame.parameter_bounds(), Some([bounds, [2.0, 5.0]]));
+        }
+    }
+
+    #[test]
+    fn collapsed_outline_requires_a_half_turn_and_increasing_axial_limits() {
+        let cache = scalar::ScalarCache::default();
+        let point = [-7.0, -11.0, -2.5];
+        let quarter = half_turn_body([0x18, 0x12], [2.0, 5.0], [point, point]);
+        assert!(inline_body(&quarter, &cache).is_none());
+        assert!(exact_inline_body(&quarter, &cache).is_none());
+        let reversed = half_turn_body([0x18, 0x11], [5.0, 2.0], [point, point]);
+        assert!(inline_body(&reversed, &cache).is_none());
+    }
+
+    #[test]
+    fn outline_with_an_extent_must_agree_with_the_half_turn_frame() {
+        let cache = scalar::ScalarCache::default();
+        let body = |corners| half_turn_body([0x15, 0x18], [2.0, 5.0], corners);
+        let stored = body([[-1.0, -12.0, -2.0], [7.0, -9.0, 2.0]]);
+        assert!(matches!(
+            inline_body(&stored, &cache).and_then(|layout| layout.carrier),
+            Some(InlineSurfaceCarrier::Cylinder { .. })
+        ));
+        for corners in [
+            [[-1.0, -12.0, -2.0], [7.0, -8.0, 2.0]],
+            [[-7.0, -11.0, -2.5], [-7.0, -11.0, -2.0]],
+        ] {
+            let body = body(corners);
+            assert!(inline_body(&body, &cache).is_none());
+            assert!(has_inline_rotation_prefix(&body, &cache));
+        }
     }
 }
