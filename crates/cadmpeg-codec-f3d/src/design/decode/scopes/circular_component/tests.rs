@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 use super::repeated_component;
-use crate::design::test_support::{indexed_record_offsets_for_test, with_test_decode_context};
+use crate::design::test_support::indexed_record_offsets_for_test;
 use crate::records::feature::assembly_features::{
     DesignComponentOccurrence, DesignComponentOccurrenceDraft, DesignComponentOccurrencePlacement,
 };
@@ -28,6 +28,8 @@ struct Fixture {
     seed_keys: Vec<String>,
     owners: Vec<u32>,
     null_key: &'static str,
+    /// The bytes between the carrier and the middle reference of a relation.
+    separator: &'static [u8],
     carriers: Vec<DesignComponentOccurrence>,
 }
 
@@ -72,6 +74,7 @@ impl Fixture {
             seed_keys: vec![key(0); count],
             owners,
             null_key: NULL_KEY,
+            separator: &[1, 0, 0],
             carriers: (0..count)
                 .map(|position| {
                     carrier(
@@ -138,7 +141,7 @@ impl Fixture {
             indexed_header(&mut bytes, *b"400", relation);
             bytes.extend_from_slice(&[0; 10]);
             push_marked_reference(&mut bytes, carrier);
-            bytes.extend_from_slice(&[1, 0, 0]);
+            bytes.extend_from_slice(self.separator);
             push_marked_reference(&mut bytes, relation + 1000);
             bytes.push(0);
             push_marked_reference(&mut bytes, *owner);
@@ -166,10 +169,7 @@ impl Fixture {
             selection_record_index: 23,
         };
         let records = indexed_record_offsets_for_test(&bytes);
-        with_test_decode_context(|ctx| {
-            repeated_component(ctx, &bytes, &records, &scope, &construction, &self.carriers)
-        })
-        .unwrap()
+        repeated_component(&bytes, &records, &scope, &construction, &self.carriers)
     }
 }
 
@@ -190,6 +190,25 @@ fn a_component_pattern_names_its_seed_and_each_generated_occurrence() {
         }
         // The first matrix follows the seed entry and its own reference and flag.
         assert_eq!(component.instances[1].transform.unwrap().offset, 54);
+    }
+}
+
+#[test]
+fn a_relation_stores_the_state_bytes_of_its_owner() {
+    let active = Fixture::new(2).read(2);
+    assert!(active.is_some());
+    // The two state bytes, with and without the scope-member byte.
+    let read: [&'static [u8]; 5] = [&[0, 0], &[1, 0], &[0, 1], &[1, 1, 0], &[1, 0, 1]];
+    for separator in read {
+        let mut stated = Fixture::new(2);
+        stated.separator = separator;
+        assert_eq!(stated.read(2), active, "{separator:?}");
+    }
+    let refused: [&'static [u8]; 5] = [&[1], &[0, 0, 0], &[2, 0], &[1, 2, 0], &[1, 0, 0, 0]];
+    for separator in refused {
+        let mut refused = Fixture::new(2);
+        refused.separator = separator;
+        assert!(refused.read(2).is_none(), "{separator:?}");
     }
 }
 

@@ -1,16 +1,15 @@
 // SPDX-License-Identifier: Apache-2.0
 //! The occurrences of a circular pattern that repeats a component.
 
-use cadmpeg_core::decode::{bounded_len, u64_from_index, DecodeContext, View};
-use cadmpeg_core::CodecError;
+use cadmpeg_core::decode::{bounded_len, u64_from_index, View};
 
-use super::derived_instance::group_relation;
 use super::shared_frames::{marked_record_reference, rigid_transform_at};
 use crate::design::decode::text::{fixed_guid_ascii, fixed_utf16_ascii_eq};
 use crate::ids::native_stream;
 use crate::layout::circular_component_pattern_path_prefix as path;
 use crate::layout::circular_component_pattern_prologue as prologue;
 use crate::layout::circular_component_pattern_trailer as trailer;
+use crate::layout::derived_instance_prefix as relation;
 use crate::metastream::IndexedRecordOffsets;
 use crate::records::feature::assembly_features::DesignComponentOccurrence;
 use crate::records::feature::patterns::{
@@ -22,6 +21,10 @@ use crate::records::identity::Located;
 use crate::records::sketch_placement::SketchPlacementMatrix;
 
 const REFERENCE_LEN: usize = 11;
+const HEADER_LEN: usize = 11;
+/// Length of a relation record without and with the scope-member byte.
+const RELATION_LEN: usize = 57;
+const MEMBER_RELATION_LEN: usize = 58;
 const PLACEMENT_LEN: usize = 16 * 8;
 const NULL_KEY: &str = "00000000-0000-0000-0000-000000000000";
 
@@ -37,37 +40,26 @@ struct Placement {
 /// count that end at the reference table, and each entry names one stored
 /// occurrence of one component.
 pub(super) fn repeated_component(
-    ctx: &DecodeContext<'_>,
     bytes: &[u8],
     records: &IndexedRecordOffsets,
     scope: &DesignParameterScope,
     construction: &DesignCircularPatternConstruction,
     occurrences: &[DesignComponentOccurrence],
-) -> Result<Option<DesignCircularPatternComponent>, CodecError> {
-    let Some((placements, paths)) = scope_lists(bytes, scope, construction.count.get()) else {
-        return Ok(None);
-    };
-    let Some(stream) = native_stream(&scope.id) else {
-        return Ok(None);
-    };
-    let Some(seed_key) = paths.first().map(|[own, _]| *own) else {
-        return Ok(None);
-    };
+) -> Option<DesignCircularPatternComponent> {
+    let (placements, paths) = scope_lists(bytes, scope, construction.count.get())?;
+    let stream = native_stream(&scope.id)?;
+    let [seed_key, _] = *paths.first()?;
     let mut component = None;
     let mut instances = Vec::<DesignCircularPatternComponentInstance>::new();
     for (placement, [own, seed]) in placements.into_iter().zip(paths) {
         let generated = !instances.is_empty();
-        let Some((carrier_index, owner)) =
-            relation_carrier(ctx, bytes, records, placement.relation)?
-        else {
-            return Ok(None);
-        };
+        let (carrier_index, owner) = relation_carrier(bytes, records, placement.relation)?;
         let mut named = occurrences.iter().filter(|occurrence| {
             native_stream(&occurrence.id) == Some(stream)
-                && u64::from(occurrence.record_index) == carrier_index
+                && occurrence.record_index == carrier_index
         });
         let (Some(carrier), None) = (named.next(), named.next()) else {
-            return Ok(None);
+            return None;
         };
         let guid = &carrier.component_guid;
         let one_component = component
@@ -83,7 +75,7 @@ pub(super) fn repeated_component(
                 .as_bytes()
                 .eq_ignore_ascii_case(&own)
         {
-            return Ok(None);
+            return None;
         }
         let stored = carrier.transform().map(|frame| frame.value);
         if generated
@@ -96,7 +88,7 @@ pub(super) fn repeated_component(
                         .transform
                         .map_or(SketchPlacementMatrix::IDENTITY, |frame| frame.value))
         {
-            return Ok(None);
+            return None;
         }
         instances.push(DesignCircularPatternComponentInstance {
             relation_record_index: placement.relation,
@@ -104,13 +96,10 @@ pub(super) fn repeated_component(
             transform: placement.transform,
         });
     }
-    let Some(component_guid) = component.cloned() else {
-        return Ok(None);
-    };
-    Ok(Some(DesignCircularPatternComponent {
-        component_guid,
+    Some(DesignCircularPatternComponent {
+        component_guid: component.cloned()?,
         instances,
-    }))
+    })
 }
 
 type PathKeys = [[u8; 36]; 2];
@@ -188,36 +177,37 @@ fn scope_lists(
 }
 
 /// The occurrence carrier that the relation record `record_index` names, and
-/// the record that owns the relation.
+/// the record that owns the relation. The two state bytes of the owner follow
+/// the carrier reference, after the scope-member byte where the frame has one.
 fn relation_carrier(
-    ctx: &DecodeContext<'_>,
     bytes: &[u8],
     records: &IndexedRecordOffsets,
     record_index: u32,
-) -> Result<Option<(u64, u32)>, CodecError> {
-    let mut found = None;
-    for (start, end) in records.frames(record_index) {
-        let Some(frame) = bytes.get(start..end) else {
-            continue;
+) -> Option<(u32, u32)> {
+    let mut read = records.frames(record_index).filter_map(|(start, end)| {
+        let frame = bytes.get(start..end)?;
+        let states = relation::REFERENCE_MARKER + REFERENCE_LEN;
+        let states = match frame.len() {
+            RELATION_LEN => states,
+            MEMBER_RELATION_LEN if frame.get(states) == Some(&1) => states + 1,
+            _ => return None,
         };
-        let Some(owner) = frame
-            .len()
-            .checked_sub(REFERENCE_LEN)
-            .and_then(|at| marked_record_reference(frame, at))
-        else {
-            continue;
-        };
-        let Some((relation, _)) = group_relation(ctx, frame, owner, "")? else {
-            continue;
-        };
-        if found
-            .replace((relation.carrier_reference.target, owner))
-            .is_some()
-        {
-            return Ok(None);
-        }
+        let middle = states + 2;
+        let owner = middle + REFERENCE_LEN + 1;
+        let carrier = marked_record_reference(frame, relation::REFERENCE_MARKER)?;
+        marked_record_reference(frame, middle)?;
+        (frame.get(HEADER_LEN..relation::REFERENCE_MARKER) == Some(&[0; 10])
+            && frame
+                .get(states..middle)?
+                .iter()
+                .all(|state| *state <= 1)
+            && frame.get(owner - 1) == Some(&0))
+        .then_some((carrier, marked_record_reference(frame, owner)?))
+    });
+    match (read.next(), read.next()) {
+        (Some(carrier), None) => Some(carrier),
+        _ => None,
     }
-    Ok(found)
 }
 
 #[cfg(test)]
