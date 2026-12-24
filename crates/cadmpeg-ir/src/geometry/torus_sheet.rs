@@ -56,6 +56,30 @@ impl Sheet {
         }
     }
 
+    /// The range of the second parameter that holds this sheet of `torus`, from
+    /// pole to pole. Absent where the torus does not cross itself.
+    pub fn tube_range(self, torus: &TorusSurface) -> Option<[f64; 2]> {
+        if !is_spindle(torus) {
+            return None;
+        }
+        // `ρ(v) = major + minor cos v`, where a reversed parameter frame
+        // negates the major radius. `ρ` has the sign of `major` on the outer
+        // sheet, and the sign of `minor` about `v = 0`.
+        let major = if torus.parameter_frame_reversed() {
+            -torus.major_radius().get()
+        } else {
+            torus.major_radius().get()
+        };
+        let minor = torus.minor_radius().get();
+        let pole = (-major / minor).portable_acos();
+        let about_zero = self.select_outer() == ((major > 0.0) == (minor > 0.0));
+        Some(if about_zero {
+            [-pole, pole]
+        } else {
+            [pole, std::f64::consts::TAU - pole]
+        })
+    }
+
     /// The name of the sheet in a message.
     pub const fn name(self) -> &'static str {
         match self {

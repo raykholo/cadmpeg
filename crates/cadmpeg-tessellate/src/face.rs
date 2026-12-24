@@ -480,9 +480,11 @@ fn layout<'ir>(
         // A spindle torus has two sheets meeting at pole circles. Its
         // whole parameter rectangle crosses both poles, so it cannot be
         // the outer boundary of a trimmed face on one sheet. A clockwise
-        // ring with no enclosing ring needs the opposite orientation.
+        // ring with no enclosing ring needs the opposite orientation. A face
+        // without loops covers the sheet that its carrier states.
         domain: carrier
             .domain
+            .map(|[u, v]| [u, carrier.sheet.unwrap_or(v)])
             .filter(|_| carrier.pole_circles.is_empty() || traced_loops.is_empty()),
         poles,
         narrow: sampler.chord,

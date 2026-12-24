@@ -6,8 +6,9 @@ use cadmpeg_ir::geometry::analytic::{
     TorusSurface,
 };
 use cadmpeg_ir::geometry::nurbs::{NurbsCurve, NurbsPoleGrid, NurbsSurface, NurbsSurfaceAxis};
-use cadmpeg_ir::geometry::{SolvedCurveGeometry, SolvedSurfaceGeometry};
-use cadmpeg_ir::ids::FaceId;
+use cadmpeg_ir::geometry::procedural_surfaces::ProceduralSurfaceDefinition;
+use cadmpeg_ir::geometry::{ProceduralSurface, SolvedCurveGeometry, SolvedSurfaceGeometry};
+use cadmpeg_ir::ids::{FaceId, ProceduralSurfaceId};
 use cadmpeg_ir::math::{Point3, Vector3};
 use cadmpeg_ir::topology::{FaceLoops, Sense};
 use cadmpeg_ir::CadIr;
@@ -183,6 +184,65 @@ fn a_ring_on_a_spindle_inner_sheet_bounds_the_strip_to_its_pole() {
         (found - expected).abs() <= FACETED_AREA_RATIO * expected,
         "area {found}, expected {expected}"
     );
+}
+
+/// Each sheet of the spindle torus has the area `2π·∫ r·|R + r cos v| dv`
+/// between its poles, for both signs of the tube radius and both parameter
+/// frames.
+#[test]
+fn a_face_without_loops_meshes_the_sheet_that_its_construction_states() {
+    let (major, minor) = (SPINDLE_MAJOR, SPINDLE_MINOR);
+    let pole = (-major / minor).acos();
+    let half = major * pole + minor * pole.sin();
+    let outer_area = 2.0 * std::f64::consts::TAU * minor * half;
+    let inner_area = outer_area - std::f64::consts::TAU.powi(2) * major * minor;
+    for (select_outer, expected) in [(true, outer_area), (false, inner_area)] {
+        for tube in [minor, -minor] {
+            for reversed in [false, true] {
+                let mut ir = CadIr::empty();
+                let torus = TorusSurface::try_new(
+                    Point3::new(0.0, 0.0, 0.0),
+                    Vector3::new(0.0, 0.0, 1.0),
+                    Vector3::new(1.0, 0.0, 0.0),
+                    major,
+                    tube,
+                )
+                .unwrap();
+                let torus = TorusSurface::with_parameter_frame_reversed(
+                    torus.center(),
+                    *torus.frame(),
+                    torus.major_radius(),
+                    torus.minor_radius(),
+                    reversed,
+                );
+                push_surface(&mut ir, "sheet", SolvedSurfaceGeometry::Torus(torus));
+                let surface = ir.geometry.surfaces[0].id.clone();
+                ir.geometry
+                    .add_procedural_surfaces(vec![(
+                        surface,
+                        ProceduralSurface::new(
+                            ProceduralSurfaceId::mint("test:model:procedural_surface#sheet")
+                                .unwrap(),
+                            ProceduralSurfaceDefinition::DegenerateTorus { select_outer },
+                            None,
+                        ),
+                    )])
+                    .unwrap()
+                    .unwrap();
+                let loops = FaceLoops::unspecified(Vec::new());
+                let face = push_face(&mut ir, "sheet", "sheet", Sense::Forward, loops);
+                let mesh = Tessellator::new(&ir, Options::default())
+                    .face(&face)
+                    .unwrap();
+                let found = area(&mesh);
+                assert!(
+                    (found - expected).abs() <= FACETED_AREA_RATIO * expected,
+                    "outer {select_outer}, tube {tube}, reversed {reversed}: \
+                     area {found}, expected {expected}"
+                );
+            }
+        }
+    }
 }
 
 const CYLINDER_RADIUS: f64 = 20.0;

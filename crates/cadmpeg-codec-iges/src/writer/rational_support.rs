@@ -17,7 +17,7 @@ use cadmpeg_ir::eval::finite_or_refusal;
 use cadmpeg_ir::geometry::nurbs::{NurbsPoleGrid, NurbsSurface, NurbsSurfaceAxis};
 use cadmpeg_ir::geometry::pcurve::{PcurveGeometry, PcurveNurbs};
 use cadmpeg_ir::geometry::procedural_curves::DirectedParameterRange;
-use cadmpeg_ir::geometry::torus_sheet::{is_spindle, Sheet};
+use cadmpeg_ir::geometry::torus_sheet::Sheet;
 use cadmpeg_ir::geometry::{SolvedSurfaceGeometry, SurfaceGeometry};
 use cadmpeg_ir::ids::PcurveId;
 use cadmpeg_ir::math::portable::Portable;
@@ -40,8 +40,9 @@ const RATIONAL_SLOPE_DEGREE: i32 = 6;
 const RATIONAL_PIECE_SPLITS: u32 = 8;
 
 /// The document with each self-crossing torus that a construction limits to
-/// one sheet stated as the plain torus, and the sheet of each such surface.
-pub(super) fn plain_spindle_tori(ir: &CadIr) -> (Cow<'_, CadIr>, BTreeMap<String, Sheet>) {
+/// one sheet stated as the plain torus, and the tube angles, from pole to
+/// pole, of the sheet of each such surface.
+pub(super) fn plain_spindle_tori(ir: &CadIr) -> (Cow<'_, CadIr>, BTreeMap<String, [f64; 2]>) {
     let stated = ir
         .geometry
         .procedural_surfaces
@@ -61,8 +62,8 @@ pub(super) fn plain_spindle_tori(ir: &CadIr) -> (Cow<'_, CadIr>, BTreeMap<String
         let Some(sheet) = stated.get(construction.as_str()) else {
             continue;
         };
-        if is_spindle(torus) {
-            plain.insert(position, (*torus, *sheet));
+        if let Some(range) = sheet.tube_range(torus) {
+            plain.insert(position, (*torus, range));
             constructions.insert(construction.as_str().to_owned());
         }
     }
@@ -71,10 +72,10 @@ pub(super) fn plain_spindle_tori(ir: &CadIr) -> (Cow<'_, CadIr>, BTreeMap<String
     }
     let mut owned = ir.clone();
     let mut sheets = BTreeMap::new();
-    for (position, (torus, sheet)) in plain {
+    for (position, (torus, range)) in plain {
         let surface = &mut owned.geometry.surfaces[position];
         surface.geometry = SurfaceGeometry::Solved(SolvedSurfaceGeometry::Torus(torus));
-        sheets.insert(surface.id.as_str().to_owned(), sheet);
+        sheets.insert(surface.id.as_str().to_owned(), range);
     }
     owned
         .geometry
@@ -89,15 +90,15 @@ pub(super) fn plain_spindle_tori(ir: &CadIr) -> (Cow<'_, CadIr>, BTreeMap<String
 /// on it. A face whose parameter curves are not all exact on the restated
 /// support keeps its model-space boundary: its parameter curves are removed
 /// and each is charged `writer.pcurve-omitted`. Only the supports that
-/// `admit` names are restated. `sheets` names the sheet of a self-crossing
-/// torus that a face without loops covers. Fails naming a face that no restated domain
+/// `admit` names are restated. `sheets` holds the tube angles of the sheet
+/// of a self-crossing torus that a face without loops covers. Fails naming a face that no restated domain
 /// holds. The seam cuts name where a loop of a face passes the end of the
 /// turn that holds the face.
 pub(super) fn rational_analytic_supports<'ir>(
     ctx: &DecodeContext<'_>,
     ir: &'ir CadIr,
     admit: impl Fn(&str) -> bool,
-    sheets: &BTreeMap<String, Sheet>,
+    sheets: &BTreeMap<String, [f64; 2]>,
 ) -> Result<(Cow<'ir, CadIr>, Vec<LossNote>, SeamCuts), Unwritten> {
     let forms = ir
         .geometry
@@ -523,25 +524,6 @@ impl Revolved {
             })
             .min_by(f64::total_cmp)
             .map(|ahead| sign.mul_add(ahead, from))
-    }
-
-    /// The range of the second parameter that holds `sheet` of a torus that
-    /// crosses itself, from pole to pole. Absent on another surface.
-    fn sheet_range(&self, sheet: Sheet) -> Option<[f64; 2]> {
-        let Profile::Circular { offset, radius } = self.profile else {
-            return None;
-        };
-        let &[low, high] = self.poles().as_slice() else {
-            return None;
-        };
-        // `ρ(v)` has the sign of `radius` between the poles about `v = 0`, and
-        // on the outer sheet the sign of `offset`.
-        let about_zero = sheet.select_outer() == ((offset > 0.0) == (radius > 0.0));
-        (offset != 0.0).then_some(if about_zero {
-            [low, high]
-        } else {
-            [high, low + TAU]
-        })
     }
 
     /// The second parameters of the poles of a sphere and of a torus that
@@ -1013,7 +995,7 @@ fn whole_slope(delta: Point2) -> Option<Slope> {
 /// The rational form of the revolved support `surface` over a domain that
 /// holds its faces, with the exact image of each parameter curve on it. A
 /// face that states no loop on a sphere or torus covers the whole support, or
-/// `sheet` of a torus that crosses itself.
+/// the tube angles `sheet` of a torus that crosses itself.
 /// The faces move by whole turns into the one window of a turn that holds
 /// the most of them. An error names the first face that this window does not
 /// hold.
@@ -1023,7 +1005,7 @@ fn restated_support(
     index: &TopologyIndex<'_>,
     surface: &str,
     form: &Revolved,
-    sheet: Option<Sheet>,
+    sheet: Option<[f64; 2]>,
 ) -> Option<Result<Restated, Unwritten>> {
     let geometry = &index.ir.geometry;
     let faces = geometry
@@ -1253,7 +1235,7 @@ fn restated_support(
             if offset == 0.0 {
                 [-FRAC_PI_2, FRAC_PI_2]
             } else if offset.abs() < radius.abs() {
-                let [low, high] = form.sheet_range(sheet?)?;
+                let [low, high] = sheet?;
                 let turns = v_extent.bounds().map_or(0.0, |[first, last]| {
                     (0.5 * (first + last - low - high) / TAU).round() * TAU
                 });

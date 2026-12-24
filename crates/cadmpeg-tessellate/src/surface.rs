@@ -16,6 +16,7 @@ use cadmpeg_ir::eval::{
 };
 use cadmpeg_ir::geometry::procedural_curves::ProceduralCurveDefinition;
 use cadmpeg_ir::geometry::procedural_surfaces::ProceduralSurfaceDefinition;
+use cadmpeg_ir::geometry::torus_sheet::Sheet;
 use cadmpeg_ir::geometry::SolvedSurfaceGeometry;
 use cadmpeg_ir::ids::{CurveId, SurfaceId};
 use cadmpeg_ir::index::{FastBuildHasher, ModelIndex, StandardIndex};
@@ -91,6 +92,9 @@ pub(crate) struct Carrier<'t, 'ir> {
     /// The `v` of each pole circle, where a self-intersecting torus meets
     /// its axis and the whole `u` circle collapses to one point.
     pub(crate) pole_circles: Vec<f64>,
+    /// The `v` range, from pole to pole, of the sheet of a self-intersecting
+    /// torus that the construction of the carrier states.
+    pub(crate) sheet: Option<[f64; 2]>,
     /// The swept directrix of a procedural carrier with no bounded domain.
     sweep: Option<Sweep<'ir>>,
     /// Surface points already evaluated, by the bits of their parameters.
@@ -201,6 +205,7 @@ impl<'t, 'ir> Carrier<'t, 'ir> {
             normal_sign: 1.0,
             apex: None,
             pole_circles: Vec::new(),
+            sheet: None,
             sweep: None,
             points: RefCell::new(HashMap::default()),
             partials: RefCell::new(HashMap::default()),
@@ -236,6 +241,10 @@ impl<'t, 'ir> Carrier<'t, 'ir> {
                     };
                     let pole = cosine.portable_acos();
                     carrier.pole_circles = vec![pole, TAU - pole];
+                    carrier.sheet = index
+                        .procedural_surface_for_surface(id.as_str(), StandardIndex)
+                        .and_then(|record| Sheet::stated(record.definition()))
+                        .and_then(|sheet| sheet.tube_range(torus));
                 }
             }
             Some(SolvedSurfaceGeometry::Nurbs(nurbs)) => {
