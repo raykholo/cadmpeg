@@ -5800,6 +5800,10 @@ left-handed basis states no frame. The twelve-slot local system of this frame
 is the x axis, the y axis, the normal, and the origin. The body
 `0f 18 e6 0f 18 10 18 e6` is the x axis `[1, 0, 0]`, the y axis `[0, 0, -1]`,
 the normal `[0, 1, 0]`, and the origin `[0, 0, 0]`.
+A body such as `18 e4 10 18 0f 18 0f 18 e4 0f 18 e4` is complete in the slot
+language and as a compact rotation, and the two readings state different planes.
+The decoder takes neither reading where the x axis, the normal or the origin
+differs.
 The four consecutive triples are the local x axis, local y axis, local z axis,
 and origin. A frame belongs to the record that encloses it. The
 `place_rec_ptr` placement record opens with its own `local_sys` field. The

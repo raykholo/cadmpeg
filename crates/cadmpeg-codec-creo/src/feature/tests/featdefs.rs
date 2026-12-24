@@ -1410,6 +1410,35 @@ fn unlabelled_section_location_frame_is_the_compact_body_before_the_close() {
 }
 
 #[test]
+fn a_nameless_frame_with_two_readings_states_no_plane() {
+    // The rows (0, 0, -1), (0, 1, 0), (1, 0, 0) with the origin (0, 0, 0) and
+    // with the origin (1, 0, 0). The slot run reads `e4` as a value of its own.
+    for body in [
+        &b"\x18\xe4\x10\x18\x0f\x18\x0f\x18\xe4\x18\x18\xe4"[..],
+        b"\x18\xe4\x10\x18\x0f\x18\x0f\x18\xe4\x0f\x18\xe4",
+    ] {
+        let mut payload = NAMELESS_PLACEMENT.to_vec();
+        payload.extend_from_slice(b"\xf7\x80\xbc");
+        payload.extend_from_slice(body);
+        payload.extend_from_slice(b"\xe1\xe3\xe1\xe3");
+        let cache = crate::scalar::ScalarCache::from_section_checked(&payload);
+        assert!(
+            crate::scalar::decode_feature_local_system_slots(body, &cache).is_some(),
+            "{body:?} also reads as a slot run"
+        );
+        let frame = crate::feature::definitions::unlabelled_section_location_frame(
+            &payload,
+            0,
+            payload.len(),
+            &cache,
+        )
+        .expect("the frame record stays");
+        assert_eq!(frame.body, body);
+        assert_eq!(frame.decoded_values, None, "{body:?}");
+    }
+}
+
+#[test]
 fn unlabelled_section_location_frame_needs_the_nameless_header() {
     let mut payload = b"\xe3\x07S2D0001\0\x01\xf6\xe1\xf6\x4d\xf6".to_vec();
     payload.extend_from_slice(NAMELESS_FRAME);

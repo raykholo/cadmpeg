@@ -7353,7 +7353,8 @@ fn compact_section_location_frame(
 
 /// The frame a section-location `local_sys` body states: the compact identity
 /// frame, a full local-system slot run, or a compact signed rotation with an
-/// origin.
+/// origin. A body that reads as both and states two different planes has no
+/// frame.
 fn section_location_values(
     body: &[u8],
     cache: &scalar::ScalarCache,
@@ -7368,8 +7369,22 @@ fn section_location_values(
             1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0,
         ]);
     }
-    scalar::decode_feature_local_system_slots(body, cache)
-        .or_else(|| compact_section_location_frame(body, cache))
+    let compact = compact_section_location_frame(body, cache);
+    let Some(slots) = scalar::decode_feature_local_system_slots(body, cache) else {
+        return compact;
+    };
+    // The slot run reads the repeat bytes of a compact body as slot values. Where
+    // the two readings state another x axis, normal or origin, neither is taken.
+    compact
+        .is_none_or(|compact| states_same_plane(&slots.get(), &compact.get()))
+        .then_some(slots)
+}
+
+/// Whether two frames state the same x axis, normal and origin.
+///
+/// The y axis is not compared, because a slot run can leave it zero.
+fn states_same_plane(left: &[f64; 12], right: &[f64; 12]) -> bool {
+    left[..3] == right[..3] && left[6..] == right[6..]
 }
 
 /// The section-location frame of a positional definition stored without the
