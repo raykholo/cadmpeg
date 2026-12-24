@@ -970,6 +970,9 @@ pub(crate) enum F3dLossCode {
     /// Extrude profile selections assume that an inserted region's holes belong to the selected
     /// profile.
     FeatureProfileRegionHoleInferred,
+    /// An Extrude names Sketch loops with no exterior flags, one of them holds
+    /// all the others, and the others are assumed to be its holes.
+    FeatureProfileLoopHolesAssumed,
     /// Extrude profile selections assume that a whole-loop region also
     /// covers the sketch loops inside it that its hole list does not name, and
     /// divide it into the atomic regions of the loop nesting.
@@ -2079,6 +2082,7 @@ impl F3dLossCode {
             Self::FeatureProfileCapCarrierAssumed => "feature.profile-cap-carrier-assumed",
             Self::FeatureProfileHoleBoundaryInferred => "feature.profile-hole-boundary-inferred",
             Self::FeatureProfileRegionHoleInferred => "feature.profile-region-hole-inferred",
+            Self::FeatureProfileLoopHolesAssumed => "feature.profile-loop-holes-assumed",
             Self::FeatureProfileRegionDivisionAssumed => "feature.profile-region-division-assumed",
             Self::FeatureProfileBodyCircleRingsAssumed => {
                 "feature.profile-body-circle-rings-assumed"
@@ -2937,6 +2941,7 @@ impl F3dLossCode {
             | Self::FeatureProfileCapCarrierAssumed
             | Self::FeatureProfileHoleBoundaryInferred
             | Self::FeatureProfileRegionHoleInferred
+            | Self::FeatureProfileLoopHolesAssumed
             | Self::FeatureProfileRegionDivisionAssumed
             | Self::FeatureProfileBodyCircleRingsAssumed
             | Self::FeatureSpatialProfileTransitionAssumed
@@ -3582,6 +3587,7 @@ impl F3dLossCode {
             | Self::FeatureProfileCapCarrierAssumed
             | Self::FeatureProfileHoleBoundaryInferred
             | Self::FeatureProfileRegionHoleInferred
+            | Self::FeatureProfileLoopHolesAssumed
             | Self::FeatureProfileRegionDivisionAssumed
             | Self::FeatureProfileBodyCircleRingsAssumed
             | Self::FeatureSpatialProfileTransitionAssumed
@@ -4393,6 +4399,7 @@ mod tests {
                 "feature.profile-cap-carrier-assumed",
                 "feature.profile-hole-boundary-inferred",
                 "feature.profile-region-hole-inferred",
+                "feature.profile-loop-holes-assumed",
                 "feature.profile-region-division-assumed",
                 "feature.profile-body-circle-rings-assumed",
                 "feature.spatial-profile-transition-assumed",

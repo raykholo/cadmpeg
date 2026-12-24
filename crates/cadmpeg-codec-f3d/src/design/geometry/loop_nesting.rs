@@ -106,6 +106,79 @@ pub(in crate::design) fn atomic_loop_regions(
     Ok(divided.then_some(atomic))
 }
 
+/// The region that the loops `named` bound together, when one of them is the
+/// exterior loop and all others are its holes.
+///
+/// `None` unless exactly one named loop holds every other one and no other
+/// named loop holds another. Also `None` when the region holds a loop that is
+/// not named, or when the loop boundaries do not decide the nesting.
+pub(in crate::design) fn named_loop_region(
+    sketch: &crate::design::sketches::Sketch,
+    entities: &[crate::design::sketches::SketchEntity],
+    named: &[u32],
+    tolerance: f64,
+    work: &ProfileGeometryWork,
+    ctx: &DecodeContext<'_>,
+) -> Result<Option<SketchProfileRegion>, CodecError> {
+    if named.len() < 2 {
+        return Ok(None);
+    }
+    let mut boundaries = Vec::new();
+    let sources = ProfileEntities::new(entities);
+    for profile in &sketch.profiles {
+        let Some(boundary) = profile_boundary(profile, &sources, tolerance, work, ctx)? else {
+            return Ok(None);
+        };
+        boundaries.push(boundary);
+    }
+    let Some(loops) = named
+        .iter()
+        .map(|profile| index(*profile, boundaries.len()))
+        .collect::<Option<Vec<_>>>()
+    else {
+        return Ok(None);
+    };
+    let nesting = LoopNesting::new(&boundaries);
+    let Some(outer) = loops.iter().copied().find(|outer| {
+        loops
+            .iter()
+            .all(|other| other == outer || nesting.inside(*outer, *other))
+    }) else {
+        return Ok(None);
+    };
+    let holes = loops
+        .iter()
+        .copied()
+        .filter(|hole| *hole != outer)
+        .collect::<Vec<_>>();
+    let decided = holes.iter().all(|hole| {
+        (0..boundaries.len())
+            .all(|other| *hole == other || nesting.relate(&boundaries, *hole, other))
+            && holes.iter().all(|other| !nesting.inside(*hole, *other))
+    }) && (0..boundaries.len())
+        .all(|other| outer == other || nesting.relate(&boundaries, outer, other));
+    let unnamed = (0..boundaries.len()).any(|inner| {
+        nesting.inside(outer, inner)
+            && !holes
+                .iter()
+                .any(|hole| *hole == inner || nesting.inside(*hole, inner))
+    });
+    if !decided || unnamed {
+        return Ok(None);
+    }
+    let Ok(outer) = u32::try_from(outer) else {
+        return Ok(None);
+    };
+    let Ok(holes) = holes
+        .into_iter()
+        .map(u32::try_from)
+        .collect::<Result<Vec<_>, _>>()
+    else {
+        return Ok(None);
+    };
+    Ok(SketchProfileRegion::loops(outer, holes).ok())
+}
+
 fn index(profile: u32, len: usize) -> Option<usize> {
     usize::try_from(profile).ok().filter(|index| *index < len)
 }
@@ -149,6 +222,13 @@ impl LoopNesting {
         super::immediate_containment_children(outer, &self.contains)
     }
 
+    /// Whether one of two loops contains the other, or they provably lie apart.
+    fn relate(&self, boundaries: &[ProfileBoundary], left: usize, right: usize) -> bool {
+        self.contains[left][right]
+            || self.contains[right][left]
+            || boundaries[left].is_provably_disjoint(&boundaries[right])
+    }
+
     /// Whether every loop relates to `outer`, and every two of the `related`
     /// loops relate to each other, by containment or by lying apart.
     fn nested_or_apart(
@@ -157,11 +237,7 @@ impl LoopNesting {
         related: &[usize],
         boundaries: &[ProfileBoundary],
     ) -> bool {
-        let relates = |left: usize, right: usize| {
-            self.contains[left][right]
-                || self.contains[right][left]
-                || boundaries[left].is_provably_disjoint(&boundaries[right])
-        };
+        let relates = |left, right| self.relate(boundaries, left, right);
         (0..boundaries.len()).all(|other| other == outer || relates(outer, other))
             && related.iter().enumerate().all(|(position, left)| {
                 related[position + 1..]

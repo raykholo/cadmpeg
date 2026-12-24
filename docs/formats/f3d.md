@@ -4744,7 +4744,7 @@ The first reference selects the start face, the second names an edge of that fac
 
 #### Profile loop selection
 
-An integer profile pick names a profile operand record. A curve-member operand links to companion boundary and hole rings. Decoded loop indices address the sketch loop inventory. Without a cap proof, indices without exterior flags select a region only for the sole loop. That loop must have index `0` and contain all non-construction curves. Profile joins use the document linear tolerance.
+An integer profile pick names a profile operand record. A curve-member operand links to companion boundary and hole rings. Decoded loop indices address the sketch loop inventory. Without a cap proof, indices without exterior flags select a region only for the sole loop. That loop must have index `0` and contain all non-construction curves. An `Extrude` reads several indices without exterior flags as one region when exactly one named loop holds all the others and no other named loop holds another: the named loops inside the exterior loop are its holes. The decoder records `feature.profile-loop-holes-assumed` for this reading. The indices stay as they are for every other nesting, when the region holds a loop that is not named, when a curve is named twice, or when the loops cross or touch. Profile joins use the document linear tolerance.
 
 For an `Extrude` pick that stays native, or whose trimmed region does not close, split non-construction curves at crossings and at endpoints on curve interiors within the linear tolerance. Free ends do not close gaps. The bounded arrangement faces supply candidate regions. Neutral boundary fragments use the same intersection nodes, endpoint cuts, and circle seams as the arrangement.
 
@@ -4760,7 +4760,7 @@ A profile selection of an `Extrude`, a `Loft` profile section, or a `Face` sourc
 
 - The members reference curve identities absent from the `Sketch`.
 - The member rings match no unique region of the `Sketch` curve arrangement.
-- The selection lists multiple loop indices without exterior flags, leaving the hole loops ambiguous.
+- The selection lists multiple loop indices without exterior flags, and the nesting of the loops does not settle the hole loops.
 
 ### 3.2 Materials
 

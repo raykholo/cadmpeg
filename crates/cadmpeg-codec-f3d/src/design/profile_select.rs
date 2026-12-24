@@ -498,6 +498,77 @@ fn divide_loop_regions(
     Ok(true)
 }
 
+/// Replace the loop indices of an Extrude's profile by the region that these
+/// loops bound together, when one of them holds all the others. Returns the
+/// indices it replaced.
+///
+/// The indices carry no exterior flags. A curve that the selection names twice
+/// bounds a selected region on each side, so the indices then stay as they are.
+fn bound_loop_region(
+    profile: &mut crate::design::profiles::ProfileRef,
+    scope: &DesignParameterScope,
+    (groups, members): (
+        &[DesignExtrudeSelectionGroup],
+        &[DesignExtrudeSelectionMember],
+    ),
+    sketches: &[crate::design::sketches::Sketch],
+    resolution: &ExtrudeProfileResolution<'_>,
+) -> Result<Option<Vec<u32>>, CodecError> {
+    use crate::design::profiles::{PlanarProfileRef, ProfileRef};
+    let ProfileRef::Planar(PlanarProfileRef::SketchProfiles { sketch, profiles }) = &*profile
+    else {
+        return Ok(None);
+    };
+    if profiles.as_ref().len() < 2 {
+        return Ok(None);
+    }
+    let Some(source) = sketches.iter().find(|source| source.id == *sketch) else {
+        return Ok(None);
+    };
+    let stream = native_stream(&scope.id);
+    let mut curves = HashSet::new();
+    let named_once = groups
+        .iter()
+        .filter(|group| {
+            group.scope_record_index == scope.record_index && native_stream(&group.id) == stream
+        })
+        .flat_map(|group| {
+            members.iter().filter(move |member| {
+                member.group_record_index == group.record_index
+                    && native_stream(&member.id) == stream
+            })
+        })
+        .filter_map(|member| match member.resolved_geometry.as_ref()? {
+            SketchRelationOperand::Curve {
+                primary_id,
+                secondary_id,
+                ..
+            } => Some((*primary_id, *secondary_id)),
+            _ => None,
+        })
+        .all(|curve| curves.insert(curve));
+    if !named_once {
+        return Ok(None);
+    }
+    let Some(region) = crate::design::geometry::loop_nesting::named_loop_region(
+        source,
+        resolution.entities,
+        profiles.as_ref(),
+        resolution.linear_tolerance,
+        resolution.profile_work,
+        resolution.ctx,
+    )?
+    else {
+        return Ok(None);
+    };
+    let Ok(selected) = PlanarProfileRef::sketch_regions(sketch.clone(), vec![region]) else {
+        return Ok(None);
+    };
+    let named = profiles.as_ref().to_vec();
+    *profile = ProfileRef::Planar(selected);
+    Ok(Some(named))
+}
+
 /// Why the Extrude profile `profile` names no region of its Sketch and stays
 /// a native pick within it.
 fn native_profile_reason(
@@ -1530,6 +1601,16 @@ fn bind_one_extrude_profile_selection_indexed(
             losses.push(
                 crate::loss::F3dLossCode::FeatureProfileRegionDivisionAssumed.note(format!(
                     "Feature {feature_id} selects the atomic regions of a whole-loop region that holds sketch loops its hole list does not name."
+                )),
+            );
+        }
+        if let Some(named) =
+            bound_loop_region(profile, scope, (groups, members), sketches, &resolution)?
+        {
+            *inferred = true;
+            losses.push(
+                crate::loss::F3dLossCode::FeatureProfileLoopHolesAssumed.note(format!(
+                    "Feature {feature_id} names the profile loops {named:?} of its Sketch with no exterior flags; the reading takes the loop that holds all the others as the exterior loop and the others as its holes."
                 )),
             );
         }
