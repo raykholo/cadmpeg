@@ -377,7 +377,8 @@ struct Sets<'a> {
     set: Option<usize>,
     symbols: Option<usize>,
     alternate: Option<usize>,
-    /// The first of the two tables. The fields of a row follow it.
+    /// The table whose first row has the labels of the row fields, which follow
+    /// it.
     first: Option<usize>,
     backup: Option<usize>,
     restriction: Option<usize>,
@@ -470,6 +471,9 @@ impl<'a> Sets<'a> {
                 Token::Null => self.remaining = self.remaining.saturating_sub(1),
                 Token::Open => {
                     self.remaining = self.remaining.checked_sub(1)?;
+                    if self.backup.is_none() {
+                        self.first = field;
+                    }
                     set.symbols.push(Symbol {
                         name: &[],
                         value: Stored::Unread,
