@@ -213,6 +213,67 @@ fn a_kept_text_names_its_parameters_in_place() {
     assert!(unplaced.is_empty());
 }
 
+/// The parameter `A` beside parameters named as a unit and as a function: the
+/// text names `A` alone.
+#[test]
+fn a_kept_text_links_only_the_names_that_stand_as_operands() {
+    let kept = |text: &str| {
+        let equation = equations(&[
+            length("A", 6.0, ""),
+            length("mm", 1.0, ""),
+            length("sin", 1.0, ""),
+            length("Part", 1.0, ""),
+            length("X", 9.0, text),
+        ])
+        .pop()
+        .flatten()
+        .unwrap();
+        let Equation::Kept {
+            expression:
+                Expression::Source {
+                    tokens, unplaced, ..
+                },
+            ..
+        } = equation
+        else {
+            panic!("{text} is kept");
+        };
+        assert!(unplaced.is_empty(), "{text}");
+        tokens
+    };
+    let text = |text: &str| ExpressionToken::Text(text.to_owned());
+    let a = || ExpressionToken::Reference(reference(&id(0)));
+    assert_eq!(kept("sin(A)"), [text("sin("), a(), text(")")]);
+    assert_eq!(kept("A+2mm"), [a(), text("+2mm")]);
+    assert_eq!(kept("Part.A"), [text("Part.A")]);
+    assert_eq!(kept("\"A\""), [text("\"A\"")]);
+    assert_eq!(kept("max(A, 2)"), [text("max("), a(), text(", 2)")]);
+}
+
+/// `A` followed by a letter outside ASCII is another name than `A`.
+#[test]
+fn a_name_holds_the_letters_outside_ascii() {
+    let found = equations(&[
+        length("A", 6.0, ""),
+        length("A\u{e9}", 4.0, ""),
+        length("X", 4.0, "A\u{e9}"),
+        length("Y", 6.0, "A\u{e8}"),
+    ]);
+    assert_eq!(
+        found[2],
+        Some(Equation::Translated {
+            expression: Expression::Neutral(Neutral(name(1))),
+            assumed: false
+        })
+    );
+    let Some(Equation::Kept { expression, reason }) = &found[3] else {
+        panic!("kept");
+    };
+    assert_eq!(reason, "no parameter holds the name \"A\u{e8}\"");
+    assert!(matches!(expression, Expression::Source { tokens, .. }
+        if matches!(tokens.as_slice(), [ExpressionToken::Text(_)])));
+}
+
 /// A source expression holds a text token, so a name alone is text beside its
 /// dependency.
 #[test]

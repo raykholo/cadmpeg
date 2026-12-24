@@ -39,9 +39,7 @@ use cadmpeg_ir::design::ops::swept::{
     SpineLimits, Sweep, SweepControls, SweepSection,
 };
 use cadmpeg_ir::design::options::{BodyForm, Boolean, NativeOption, NativeOptions, SolidOutput};
-use cadmpeg_ir::design::parameter::{
-    DesignParameter, DimensionDisplay, ParameterDefinition, ParameterOwner,
-};
+use cadmpeg_ir::design::parameter::{DesignParameter, DimensionDisplay, ParameterOwner};
 use cadmpeg_ir::design::refs::{Member, Position};
 use cadmpeg_ir::design::scope::DesignScope;
 use cadmpeg_ir::design::selection::{
@@ -61,15 +59,15 @@ use cadmpeg_ir::geometry::InlineCurve;
 use cadmpeg_ir::topology::IncreasingParameterInterval;
 
 use crate::autograph::Autograph;
-use crate::equation::{self, stored_value, value_kind, Equation};
+use crate::equation;
 use crate::history::{
     Constraint, Curve, End, Feature as HistoryFeature, Frame, History, Operation, Parameter,
     ParameterKind, PointRole, Sketch as HistorySketch, SketchAxis, Support, Vec3,
 };
 use crate::loss::AlibreLossCode;
+use crate::parameters::design_parameter;
 use crate::radius_law;
 use crate::selections::Selections;
-use crate::units;
 
 fn invalid(what: &str) -> CodecError {
     CodecError::malformed(format_args!("STEP_DATA feature model: {what}"))
@@ -1017,25 +1015,11 @@ impl Projection<'_> {
         parameter: &Parameter,
         equation: Option<Expression>,
     ) -> Result<DesignParameter, CodecError> {
-        let unread = || invalid("a parameter value is not finite");
-        let value = stored_value(parameter).ok_or_else(unread)?;
-        let definition = match equation {
-            Some(expression) => expression,
-            None => units::literal(parameter.kind, parameter.value, self.history.display_units)
-                .ok_or_else(unread)?,
-        };
         let owner = self
             .owners
             .get(&at)
             .map(|&feature| ParameterOwner::Feature(self.features[feature].clone()));
         let diameter = self.diameters.contains(&at);
-        let mut source_settings = NativeOptions::new();
-        if let Some(guid) = parameter.guid.as_deref().and_then(NonBlankString::new) {
-            source_settings.insert(
-                cadmpeg_ir::codec_name!("alibre:guid"),
-                NativeOption::Text(Dimension::Literal(guid)),
-            );
-        }
         let annotations = self
             .annotations
             .get(&at)
@@ -1056,24 +1040,17 @@ impl Projection<'_> {
                 NativeOption::List(annotations),
             );
         }
-        Ok(DesignParameter {
-            id: self.parameters[at].clone(),
-            scope: self.scope.clone(),
+        let mut stated = design_parameter(
+            parameter,
+            self.parameters[at].clone(),
+            self.scope.clone(),
             owner,
-            position: None,
-            name: NonBlankString::new(parameter.name.clone()),
-            kind: Some(value_kind(parameter.kind)),
-            unit: None,
-            definition: ParameterDefinition::Expression(definition),
-            value: Some(value),
-            display: diameter.then_some(DimensionDisplay::Diameter),
-            tolerance: None,
-            decimals: None,
-            comment: None,
-            native_options,
-            source_settings,
-            native_ref: None,
-        })
+            equation,
+            self.history.display_units,
+        )?;
+        stated.display = diameter.then_some(DimensionDisplay::Diameter);
+        stated.native_options = native_options;
+        Ok(stated)
     }
 }
 
@@ -1425,29 +1402,7 @@ pub(crate) fn project(
     }
     let equations = equation::read(&history.parameters, &projection.parameters)?;
     for ((at, parameter), equation) in history.parameters.iter().enumerate().zip(equations) {
-        let text = parameter.equation.as_deref().unwrap_or_default();
-        let expression = match equation {
-            None => None,
-            Some(Equation::Translated {
-                expression,
-                assumed,
-            }) => {
-                if assumed {
-                    notes.push(AlibreLossCode::HistoryParameterEquationAssumed.note(format!(
-                        "parameter {} states the equation {text:?}, which is read as ordinary arithmetic and gives the stored value",
-                        parameter.name
-                    )));
-                }
-                Some(expression)
-            }
-            Some(Equation::Kept { expression, reason }) => {
-                notes.push(AlibreLossCode::HistoryParameterEquationUnmapped.note(format!(
-                    "parameter {} states the equation {text:?}, which is not translated: {reason}; the parameter keeps its text and its value",
-                    parameter.name
-                )));
-                Some(expression)
-            }
-        };
+        let expression = equation::expression(parameter, equation, &mut notes);
         parameters.push(projection.parameter(at, parameter, expression)?);
     }
     let rule = projection.sheet_metal_rule(definition, &mut notes)?;
@@ -1467,19 +1422,14 @@ pub(crate) fn project(
         .filter(|candidate| candidate.id == *definition)
         .flat_map(|candidate| candidate.bodies.iter().cloned())
         .collect();
-    if let Some(length) = history.display_units.length {
+    if let Some(system) = history.display_units.system() {
         if let Some(product) = ir
             .model
             .product_definitions
             .iter_mut()
             .find(|p| p.id == *definition)
         {
-            product.units = Some(cadmpeg_ir::design::units::UnitSystem {
-                length,
-                angle: history.display_units.angle,
-                mass: None,
-                time: None,
-            });
+            product.units = Some(system);
         }
     }
     losses.append(&mut notes);
