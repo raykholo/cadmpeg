@@ -237,6 +237,8 @@ struct Support<'surface, 'ctx, 'arena> {
     parameters: Option<[f64; 2]>,
     surface_token: Option<super::nurbs_projection::SurfaceToken>,
     sweep: Option<(&'surface SolvedCurveGeometry, Vector3, f64)>,
+    /// Whether a sweep continues past the ends of its directrix.
+    extended: bool,
 }
 
 impl<'surface, 'ctx, 'arena> Support<'surface, 'ctx, 'arena> {
@@ -251,6 +253,16 @@ impl<'surface, 'ctx, 'arena> Support<'surface, 'ctx, 'arena> {
             parameters: None,
             surface_token: None,
             sweep: None,
+            extended: false,
+        }
+    }
+
+    /// The support with a sweep continued past each end of an open directrix by
+    /// the tangent line at that end.
+    fn extended(self) -> Self {
+        Self {
+            extended: true,
+            ..self
         }
     }
 
@@ -277,23 +289,24 @@ impl<'surface, 'ctx, 'arena> Support<'surface, 'ctx, 'arena> {
                 parameters: None,
                 surface_token: None,
                 sweep: None,
+                extended: false,
             },
         }
     }
 
     fn closest_foot(&mut self, point: Point3) -> Result<Option<Point3>, EvaluationFailure<Point3>> {
         if let Some((curve, direction, distance)) = self.sweep {
-            let Some((foot, normal, parameter)) = sweep_foot(
-                self.admission,
-                curve,
-                direction,
-                point,
-                self.parameters.map(|uv| uv[0]),
-            )?
-            else {
+            let previous = self.parameters.map(|uv| uv[0]);
+            let found = if self.extended {
+                extended_sweep_foot(self.admission, curve, direction, point, previous)?
+            } else {
+                sweep_foot(self.admission, curve, direction, point, previous)?
+            };
+            let Some((foot, normal, parameter)) = found else {
                 return Ok(None);
             };
-            if distance != 0.0 {
+            // The tangent line past an end has no curvature.
+            if distance != 0.0 && on_directrix(curve, parameter) == parameter {
                 let tangent = super::curve_tangent_solved(self.admission, curve, parameter)
                     .map_err(|failure| failure.map(|()| UNREACHED_POINT))?
                     .get();
@@ -341,13 +354,11 @@ impl<'surface, 'ctx, 'arena> Support<'surface, 'ctx, 'arena> {
             return Ok(None);
         };
         if let Some((curve, direction, _)) = self.sweep {
-            let tangent = super::curve_tangent_solved(
-                self.admission,
-                curve,
-                self.parameters.ok_or(EvaluationFailure::NoValue)?[0],
-            )
-            .map_err(|failure| failure.map(|()| UNREACHED_POINT))?
-            .get();
+            let parameter = self.parameters.ok_or(EvaluationFailure::NoValue)?[0];
+            let tangent =
+                super::curve_tangent_solved(self.admission, curve, on_directrix(curve, parameter))
+                    .map_err(|failure| failure.map(|()| UNREACHED_POINT))?
+                    .get();
             return Ok(unit(tangent.cross(direction)).map(|normal| (foot, normal)));
         }
         let geometry = self.geometry.ok_or(EvaluationFailure::NoValue)?;
@@ -561,7 +572,8 @@ pub struct SurfaceIntersection<'surface, 'ctx, 'arena> {
 impl<'surface, 'ctx, 'arena> SurfaceIntersection<'surface, 'ctx, 'arena> {
     /// The pair of `surfaces`. A constant circular blend without a solved
     /// carrier is read as the envelope of its ball; another surface is read as
-    /// [`support_geometry`] reads it.
+    /// [`support_geometry`] reads it. A sweep continues past each end of an open
+    /// directrix by the tangent line at that end.
     ///
     /// # Errors
     ///
@@ -731,7 +743,7 @@ impl<'surface, 'ctx, 'arena> Operand<'surface, 'ctx, 'arena> {
     ) -> Result<Self, EvaluationFailure<Point3>> {
         let support = |surface: &SurfaceId| {
             support_geometry(admission, index, surface)
-                .map(|geometry| Support::from_section(admission, geometry))
+                .map(|geometry| Support::from_section(admission, geometry).extended())
         };
         Ok(match blend {
             Some(ConstantBlend {
@@ -1365,6 +1377,89 @@ fn sweep_foot(
             parameter,
         )
     }))
+}
+
+/// The parameter interval of a directrix that has two ends.
+fn open_domain(curve: &SolvedCurveGeometry) -> Option<[f64; 2]> {
+    let SolvedCurveGeometry::Nurbs(nurbs) = curve else {
+        return None;
+    };
+    if nurbs.periodic() || nurbs_closes_on_itself(nurbs) {
+        return None;
+    }
+    Some(super::nurbs_curve_parameter_domain(nurbs)?.endpoints())
+}
+
+/// The parameter of the directrix point whose tangent the sweep has at
+/// `parameter`: the end parameter where the sweep continues past an end.
+fn on_directrix(curve: &SolvedCurveGeometry, parameter: f64) -> f64 {
+    open_domain(curve).map_or(parameter, |[start, end]| parameter.clamp(start, end))
+}
+
+/// The foot of [`sweep_foot`] on a sweep that continues past each end of an open
+/// directrix by the tangent line there, at the speed of the directrix at that
+/// end. A parameter outside the interval of the directrix lies on such a line.
+fn extended_sweep_foot(
+    admission: admission::EvaluationAdmission<'_, '_>,
+    curve: &SolvedCurveGeometry,
+    direction: Vector3,
+    point: Point3,
+    previous: Option<f64>,
+) -> Result<Option<(Point3, Vector3, f64)>, EvaluationFailure<Point3>> {
+    let Some([start, end]) = open_domain(curve) else {
+        return sweep_foot(admission, curve, direction, point, previous);
+    };
+    let past = |end: f64, outward: f64| {
+        foot_past_end(admission, curve, direction, point, end, outward)
+            .map(|foot| foot.map(|found| (difference(point, found.0).norm(), found)))
+    };
+    // A solve that has left the directrix stays on its extension while the
+    // foot does.
+    let known = match previous {
+        Some(parameter) if parameter < start => past(start, -1.0)?,
+        Some(parameter) if parameter > end => past(end, 1.0)?,
+        _ => None,
+    };
+    if let Some((_, foot)) = known {
+        return Ok(Some(foot));
+    }
+    let previous = previous.map(|parameter| parameter.clamp(start, end));
+    if let Some(foot) = sweep_foot(admission, curve, direction, point, previous)? {
+        return Ok(Some(foot));
+    }
+    Ok(match (past(start, -1.0)?, past(end, 1.0)?) {
+        (Some(first), Some(second)) if second.0 < first.0 => Some(second.1),
+        (first, second) => first.or(second).map(|(_, foot)| foot),
+    })
+}
+
+/// The foot of `point` on the plane that continues a sweep past the directrix
+/// parameter `end` toward `outward`. Absent when the foot is not past that end.
+fn foot_past_end(
+    admission: admission::EvaluationAdmission<'_, '_>,
+    curve: &SolvedCurveGeometry,
+    direction: Vector3,
+    point: Point3,
+    end: f64,
+    outward: f64,
+) -> Result<Option<(Point3, Vector3, f64)>, EvaluationFailure<Point3>> {
+    let Some(direction) = unit(direction) else {
+        return Ok(None);
+    };
+    let origin = super::decode::curve_point_solved(admission, curve, end)?.get();
+    let tangent = super::curve_tangent_solved(admission, curve, end)
+        .map_err(|failure| failure.map(|()| UNREACHED_POINT))?
+        .get();
+    let Some(normal) = unit(tangent.cross(direction)) else {
+        return Ok(None);
+    };
+    let transverse = tangent - super::scale_vector(direction, tangent.dot(direction));
+    let along = difference(point, origin).dot(transverse) / transverse.dot(transverse);
+    if !along.is_finite() || along * outward <= 0.0 {
+        return Ok(None);
+    }
+    let foot = offset(point, &[(-difference(point, origin).dot(normal), normal)]);
+    Ok(Some((foot, normal, end + along)))
 }
 
 /// The parameter of a local minimum of the distance from `point` to the
@@ -2387,6 +2482,80 @@ mod tests {
                     .unwrap()
                     .is_none());
             }
+        }
+    }
+
+    /// The parabola `(t, t^2, 0)` for `t` from 0 to 1, swept along z. Its end
+    /// tangents are `(1, 0, 0)` and `(1, 2, 0)`.
+    fn swept_parabola() -> SolvedCurveGeometry {
+        SolvedCurveGeometry::Nurbs(
+            NurbsCurve::from_lanes(
+                2,
+                vec![0.0, 0.0, 0.0, 1.0, 1.0, 1.0],
+                vec![
+                    Point3::new(0.0, 0.0, 0.0),
+                    Point3::new(0.5, 0.0, 0.0),
+                    Point3::new(1.0, 1.0, 0.0),
+                ],
+                None,
+                false,
+            )
+            .unwrap(),
+        )
+    }
+
+    #[test]
+    fn an_extended_sweep_continues_by_the_tangent_line_at_each_end() {
+        let curve = swept_parabola();
+        let direction = Vector3::new(0.0, 0.0, 1.0);
+        let foot = |point, previous| {
+            super::extended_sweep_foot(
+                EvaluationAdmission::Standard,
+                &curve,
+                direction,
+                point,
+                previous,
+            )
+            .unwrap()
+            .unwrap()
+        };
+        // Two spans of `(1, 2, 0)` past `(1, 1, 0)`, then 3 along `(2, -1, 0)`.
+        let beyond = Point3::new(9.0, 2.0, 7.0);
+        // One span of `(1, 0, 0)` before the origin, then 1/4 along y.
+        let before = Point3::new(-1.0, 0.25, -2.0);
+        for previous in [None, Some(0.5), Some(1.5), Some(-0.5)] {
+            let (at, normal, parameter) = foot(beyond, previous);
+            assert!(distance(at, Point3::new(3.0, 5.0, 7.0)) < 1e-9);
+            assert!((parameter - 3.0).abs() < 1e-9);
+            let length = 5.0_f64.sqrt();
+            assert!((normal.x - 2.0 / length).abs() < 1e-12);
+            assert!((normal.y + 1.0 / length).abs() < 1e-12);
+        }
+        for previous in [None, Some(-0.5)] {
+            let (at, _, parameter) = foot(before, previous);
+            assert!(distance(at, Point3::new(-1.0, 0.0, -2.0)) < 1e-9);
+            assert!((parameter + 1.0).abs() < 1e-9);
+        }
+    }
+
+    #[test]
+    fn a_foot_on_the_directrix_is_not_taken_from_its_extension() {
+        let curve = swept_parabola();
+        let direction = Vector3::new(0.0, 0.0, 1.0);
+        // The point 1/4 along the normal `(1, -1, 0)` from `(1/2, 1/4, 0)`.
+        let point = Point3::new(0.75, 0.0, 3.0);
+        for previous in [None, Some(3.0), Some(-1.0)] {
+            let (at, _, parameter) = super::extended_sweep_foot(
+                EvaluationAdmission::Standard,
+                &curve,
+                direction,
+                point,
+                previous,
+            )
+            .unwrap()
+            .unwrap();
+            assert!(distance(at, Point3::new(0.5, 0.25, 3.0)) < 1e-9);
+            assert!((parameter - 0.5).abs() < 1e-9);
         }
     }
 

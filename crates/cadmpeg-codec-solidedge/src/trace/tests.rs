@@ -754,6 +754,106 @@ fn blend_rails_on_a_plane_and_a_cylinder_are_refined_onto_their_circles() {
     ctx.finish_session().expect("session");
 }
 
+/// The quarter circle of radius 10 about the z axis from `(10, 0, 0)` to
+/// `(0, 10, 0)`. It ends there with the tangent `(-1, 0, 0)`.
+fn quarter_circle() -> SolvedCurveGeometry {
+    SolvedCurveGeometry::Nurbs(
+        NurbsCurve::from_lanes(
+            2,
+            vec![0.0, 0.0, 0.0, 1.0, 1.0, 1.0],
+            vec![
+                Point3::new(SECTION_RADIUS_MM, 0.0, 0.0),
+                Point3::new(SECTION_RADIUS_MM, SECTION_RADIUS_MM, 0.0),
+                Point3::new(0.0, SECTION_RADIUS_MM, 0.0),
+            ],
+            Some(vec![1.0, std::f64::consts::FRAC_1_SQRT_2, 1.0]),
+            false,
+        )
+        .expect("quarter circle"),
+    )
+}
+
+/// The path at `radius` about the z axis for `x >= 0` and its tangent line
+/// `y = radius` for `x < 0`, at `height`: five points, with the third at the
+/// end of the quarter circle.
+fn arc_and_tangent_points(radius: f64, height: f64) -> Vec<Point3> {
+    let mut points: Vec<Point3> = [30.0_f64, 60.0]
+        .into_iter()
+        .map(|angle| {
+            let angle = angle.to_radians();
+            Point3::new(radius * angle.cos(), radius * angle.sin(), height)
+        })
+        .collect();
+    points.extend([0.0, -6.0, -12.0].map(|x| Point3::new(x, radius, height)));
+    points
+}
+
+/// A ball rolls on the floor and on a wall whose section ends at `x = 0`. The
+/// wall continues by its tangent plane, so both rails do.
+#[test]
+fn blend_rails_past_the_end_of_a_swept_section_follow_its_tangent_plane() {
+    for wall_offset in [0.0, WALL_OFFSET_MM] {
+        let arena = DecodeArena::new();
+        let ctx = context(&arena);
+        let mut ir = CadIr::empty();
+        let floor = push_solved(&mut ir, 1, plane(0.0));
+        let mut wall = push_sweep(&mut ir, 2, quarter_circle(), Vector3::new(0.0, 0.0, 1.0));
+        if wall_offset != 0.0 {
+            let offset = OffsetSurfaceConstruction::neutral(
+                wall,
+                cadmpeg_ir::scalar::FiniteReal::new(wall_offset).expect("offset"),
+            );
+            wall = push_surface(&mut ir, 3, ProceduralSurfaceDefinition::Offset(offset));
+        }
+        let wall_radius = SECTION_RADIUS_MM + wall_offset;
+        let floor_radius = wall_radius + BALL_RADIUS_MM;
+        let spine = line(
+            Point3::new(0.0, floor_radius, BALL_RADIUS_MM),
+            Vector3::new(-1.0, 0.0, 0.0),
+        );
+        let blend = push_blend(&mut ir, 4, [&floor, &wall], spine);
+        for (support, radius, height) in [
+            (floor, floor_radius, 0.0),
+            (wall, wall_radius, BALL_RADIUS_MM),
+        ] {
+            let stored = arc_and_tangent_points(radius, height);
+            let supports = model_supports(&ctx, &ir, &[support, blend.clone()])
+                .expect("evaluation")
+                .expect("supports");
+            let traced = refine(
+                &ctx,
+                supports,
+                &chart_through(stored.clone()),
+                None,
+                SWEPT_TARGET_MM,
+                REACH_MM,
+            )
+            .expect("evaluation")
+            .expect("refined");
+            let points: Vec<Point3> = traced
+                .curve
+                .control_points()
+                .into_iter()
+                .map(cadmpeg_ir::units::FinitePoint3::get)
+                .collect();
+            // The arc of 60 degrees needs chords shorter than 0.12.
+            assert!(points.len() > 64);
+            for point in &points {
+                let reached = if point.x >= 0.0 {
+                    point.x.hypot(point.y)
+                } else {
+                    point.y
+                };
+                assert!((reached - radius).abs() < EPS_ON_SURFACE_MM);
+                assert!((point.z - height).abs() < EPS_ON_SURFACE_MM);
+            }
+            assert!(stored.iter().all(|point| points.contains(point)));
+            assert!(traced.departure <= SWEPT_TARGET_MM);
+        }
+        ctx.finish_session().expect("session");
+    }
+}
+
 #[test]
 fn stored_point_off_a_blend_stays_and_widens_the_departure() {
     const GAP_MM: f64 = 0.01;

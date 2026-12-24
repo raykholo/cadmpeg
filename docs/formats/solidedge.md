@@ -2336,6 +2336,13 @@ surface node that is not the support node of the blend but states the same
 surface. Thus the decoder finds a rail from the geometry: the contact lies on
 the other support and the two normals are parallel.
 
+A SWEPT_SURF whose section curve is an open B-curve continues past each end of
+that curve. The continuation is the plane through the end tangent of the section
+curve and the sweep direction. An OFFSET_SURF of the swept surface continues by
+the parallel plane at its offset. A ball rolls on this continuation as on the
+swept surface, and chart points can lie on it. Thus a chart can run past the end
+of the section curve of a support, or of a support of its blend.
+
 The decoder refines a chart on a blend with new points and moves no stored
 point. It adds a point only where that point lies on both supports. As for other
 supports, a chart that stops short of an edge vertex continues to that vertex.
