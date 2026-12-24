@@ -194,8 +194,10 @@ fn stale_copy_references_are_not_occurrences() {
         vec![occurrence_id(20), occurrence_id(21), occurrence_id(22)]
     );
     assert_eq!(component_pattern(&result).instances.len(), 2);
-    // The repeated copy, the stale reference 23 and the stale clone 24.
-    assert_eq!(count(&result, "assembly.pattern-unread"), 3);
+    // The repeated copy.
+    assert_eq!(count(&result, "assembly.pattern-unread"), 1);
+    // The stale reference 23 and the stale clone 24.
+    assert_eq!(count(&result, "assembly.pattern-copy-excluded"), 2);
 }
 
 #[test]
@@ -303,6 +305,11 @@ fn a_pattern_that_does_not_read_keeps_every_copy_reference() {
             .collect();
         let stated: Vec<_> = stated.into_iter().map(occurrence_id).collect();
         assert_eq!(ids, stated, "{layout:?}");
+        assert_eq!(
+            count(&result, "assembly.pattern-copy-excluded"),
+            references.len() - ids.len(),
+            "{layout:?}"
+        );
     }
 }
 

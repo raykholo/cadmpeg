@@ -2274,7 +2274,8 @@ their index. Where a copy list or a listed copy does not read, the decoder
 excludes only the references of repeated copies. Where the layout of a pattern
 does not read, the decoder keeps every reference that the copies of that
 pattern name, and excludes only the references of repeated copies of the other
-patterns.
+patterns. It reports each excluded reference with
+`assembly.pattern-copy-excluded`.
 
 ### 9.15 Mirrored occurrences
 
