@@ -526,7 +526,7 @@ fn a_blend_section_that_takes_the_axes_of_another_is_charged() {
 
 #[test]
 fn a_hole_depth_measured_on_the_geometry_is_charged_by_feature() {
-    use crate::decode::operation::{Hole, HoleDepth, HoleForm};
+    use crate::decode::operation::{Hole, HoleDepth, HoleForm, HoleOffsets};
     let length = cadmpeg_ir::scalar::NonZeroLength::new(5.0).expect("length");
     let hole = |depth| {
         Operation::Hole(Hole {
@@ -537,6 +537,8 @@ fn a_hole_depth_measured_on_the_geometry_is_charged_by_feature() {
             diameter: None,
             depth,
             flat_bottom: true,
+            start_plane: None,
+            offsets: HoleOffsets::None,
         })
     };
     let kind = crate::loss::CreoLossCode::FeatureHoleDepthComputed.kind();
@@ -946,7 +948,7 @@ fn a_chamfer_distance_read_from_its_only_dimension_row_is_charged_by_feature() {
 
 #[test]
 fn a_hole_direction_read_from_the_axis_sign_is_charged_by_feature() {
-    use crate::decode::operation::{Hole, HoleForm};
+    use crate::decode::operation::{Hole, HoleForm, HoleOffsets};
     let hole = |direction_from_axis| {
         Operation::Hole(Hole {
             entry: None,
@@ -956,6 +958,8 @@ fn a_hole_direction_read_from_the_axis_sign_is_charged_by_feature() {
             diameter: None,
             depth: crate::decode::operation::HoleDepth::Unread,
             flat_bottom: true,
+            start_plane: None,
+            offsets: HoleOffsets::None,
         })
     };
     let kind = crate::loss::CreoLossCode::FeatureHoleDirectionAssumed.kind();

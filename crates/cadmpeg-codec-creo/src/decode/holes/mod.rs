@@ -4,4 +4,5 @@
 pub(super) mod counterbore;
 pub(super) mod drilled;
 pub(super) mod placement;
+pub(super) mod stored;
 pub(super) mod sweep;

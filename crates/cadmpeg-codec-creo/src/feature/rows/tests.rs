@@ -11,6 +11,7 @@ use crate::feature::rows::FeatureChoice;
 use crate::feature::rows::FeatureLoopHistoryBoundary;
 use crate::feature::rows::FeatureRow;
 use crate::feature::rows::FeatureRowBody;
+use crate::feature::rows::HoleDepthChoice;
 use crate::feature::rows::ReplayExtentSource;
 use std::collections::BTreeSet;
 
@@ -1300,22 +1301,41 @@ fn hole_row(form: u8, choices: &[u8]) -> FeatureRow {
 }
 
 #[test]
-fn a_straight_hole_row_states_the_through_all_depth() {
+fn a_hole_row_selects_its_depth_by_form_and_choice() {
     let through = hole_row(1, &[0x00, 0xd0, 0x10, 0x00, 0x00]);
-    assert!(super::hole_through_all(std::slice::from_ref(&through), 7));
-    assert!(!super::hole_through_all(std::slice::from_ref(&through), 8));
+    let profile = hole_row(2, &[0x00, 0xc4, 0x10, 0x00, 0x00]);
+    for (row, choice) in [
+        (through, HoleDepthChoice::ThroughAll),
+        (profile, HoleDepthChoice::Profile),
+    ] {
+        assert_eq!(
+            super::hole_depth_choice(std::slice::from_ref(&row), 7),
+            Some(choice)
+        );
+        assert_eq!(
+            super::hole_depth_choice(&[row.clone(), row.clone()], 7),
+            Some(choice)
+        );
+        assert_eq!(super::hole_depth_choice(&[row], 8), None);
+    }
 }
 
 #[test]
-fn a_hole_depth_is_not_through_all_without_the_exact_choice_of_every_row() {
+fn an_unknown_hole_depth_choice_is_not_read() {
     let through = hole_row(1, &[0x00, 0xd0, 0x10, 0x00, 0x00]);
     for other in [
         hole_row(1, &[0x00, 0xc4, 0x10, 0x00, 0x00]),
         hole_row(2, &[0x00, 0xd0, 0x10, 0x00, 0x00]),
+        hole_row(2, &[0x00, 0xc8, 0x10, 0x00, 0x00]),
         hole_row(1, &[0x00, 0xd0, 0x10]),
     ] {
-        assert!(!super::hole_through_all(std::slice::from_ref(&other), 7));
-        assert!(!super::hole_through_all(&[through.clone(), other], 7));
+        assert_eq!(
+            super::hole_depth_choice(std::slice::from_ref(&other), 7),
+            None
+        );
+        assert_eq!(super::hole_depth_choice(&[through.clone(), other], 7), None);
     }
-    assert!(!super::hole_through_all(&[], 7));
+    let profile = hole_row(2, &[0x00, 0xc4, 0x10, 0x00, 0x00]);
+    assert_eq!(super::hole_depth_choice(&[through, profile], 7), None);
+    assert_eq!(super::hole_depth_choice(&[], 7), None);
 }

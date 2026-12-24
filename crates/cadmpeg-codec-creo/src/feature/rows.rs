@@ -2134,23 +2134,34 @@ fn parameter_choices_start(row: &FeatureRow) -> Option<usize> {
     .checked_add(PARAMETER_CHOICE_PREFIX.len())
 }
 
-/// Whether every row of a straight hole feature selects the through-all depth.
-pub(crate) fn hole_through_all(rows: &[FeatureRow], feature_id: u32) -> bool {
-    const STRAIGHT_FORM: u32 = 1;
-    const INACTIVE_BLEND_AND_THROUGH_ALL: &[u8] = &[0x00, 0xd0, 0x10, 0x00, 0x00];
-    let mut owned = rows
-        .iter()
-        .filter(|row| {
-            row.feature_id == feature_id && row.root_schema_class == Some(SchemaClass::Hole)
-        })
-        .peekable();
-    owned.peek().is_some()
-        && owned.all(|row| {
-            row.feature_form() == Some(STRAIGHT_FORM)
-                && parameter_choices_start(row)
-                    .and_then(|start| row.body.get(start..))
-                    .is_some_and(|choices| choices.starts_with(INACTIVE_BLEND_AND_THROUGH_ALL))
-        })
+/// How the rows of a hole feature select its depth.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum HoleDepthChoice {
+    /// A straight hole through all of the solid.
+    ThroughAll,
+    /// A hole with a profile whose depth its definition states.
+    Profile,
+}
+
+/// The depth choice that every class-911 row of the feature selects. Another
+/// form or another choice is not read.
+pub(crate) fn hole_depth_choice(rows: &[FeatureRow], feature_id: u32) -> Option<HoleDepthChoice> {
+    // `blend_choice`, then `depth_choice`.
+    const THROUGH_ALL: &[u8] = &[0x00, 0xd0, 0x10, 0x00, 0x00];
+    const PROFILE: &[u8] = &[0x00, 0xc4, 0x10, 0x00, 0x00];
+    let choice = |row: &FeatureRow| {
+        let choices = row.body.get(parameter_choices_start(row)?..)?;
+        match row.feature_form()? {
+            1 if choices.starts_with(THROUGH_ALL) => Some(HoleDepthChoice::ThroughAll),
+            2 if choices.starts_with(PROFILE) => Some(HoleDepthChoice::Profile),
+            _ => None,
+        }
+    };
+    let mut owned = rows.iter().filter(|row| {
+        row.feature_id == feature_id && row.root_schema_class == Some(SchemaClass::Hole)
+    });
+    let first = choice(owned.next()?)?;
+    owned.all(|row| choice(row) == Some(first)).then_some(first)
 }
 
 /// The single angular dimension that a `FROM_NONE | TO_ANGLE` rotational

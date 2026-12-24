@@ -3,11 +3,12 @@
 
 use cadmpeg_core::CodecError;
 use cadmpeg_ir::design::construction::{
-    ConstructionInput, InputReference, InputRole, Relation, Subject,
+    ConstructionInput, InputReference, InputRole, Relation, ScalarDimension, Subject,
 };
 use cadmpeg_ir::design::dimension::Dimension;
 use cadmpeg_ir::design::feature::FeatureOperation;
 use cadmpeg_ir::design::ids::FeatureId;
+use cadmpeg_ir::design::names::NameKind;
 use cadmpeg_ir::design::ops::dressup::{
     BlendControls, Bore, Chamfer, ChamferSet, ChamferSize, Draft, DraftSet, Fillet, FilletSection,
     FilletSet, FilletSize, Hole, HoleBottom, HoleHead, HolePositions, HoleShape, Thicken,
@@ -17,7 +18,7 @@ use cadmpeg_ir::design::options::{NativeOption, NativeOptions, Targets, Thicknes
 use cadmpeg_ir::design::selection::Anchor;
 
 use crate::decode::operation::{
-    self, Faces, HoleDepth, HoleForm, HolePlacement, Round, ThickenSide,
+    self, Faces, HoleDepth, HoleForm, HoleOffset, HoleOffsets, HolePlacement, Round, ThickenSide,
 };
 
 use super::super::options;
@@ -129,6 +130,54 @@ fn hole_direction(placements: &[HolePlacement]) -> Option<cadmpeg_ir::units::Uni
         .then_some(direction)
 }
 
+/// A signed distance of the position from a reference plane.
+fn offset_input(
+    offset: &HoleOffset,
+    holder: &FeatureId,
+    stated: &Stated<'_>,
+) -> Option<ConstructionInput> {
+    let plane = stated.names.pick(NameKind::Face, offset.plane, holder);
+    Some(ConstructionInput {
+        role: Some(InputRole {
+            subject: Subject::Whole,
+            relation: Relation::Offset,
+        }),
+        reference: Some(InputReference::Picks(selections::named(vec![plane])?)),
+        value: Some(ScalarDimension::Length(Dimension::Literal(offset.distance))),
+        reversed: None,
+    })
+}
+
+/// The stored parts of the offset references that no construction input
+/// states, with the name of their option.
+fn offset_option(offsets: &HoleOffsets) -> Option<(&'static str, NativeOption)> {
+    let integer = |id: u32| NativeOption::Integer(Dimension::Literal(i64::from(id)));
+    match offsets {
+        HoleOffsets::None => None,
+        HoleOffsets::Position(offsets) => {
+            let rows = offsets
+                .iter()
+                .filter_map(|offset| {
+                    let ids = [offset.plane, offset.dimension?].map(integer);
+                    Some(NativeOption::List(ids.into()))
+                })
+                .collect::<Vec<_>>();
+            (!rows.is_empty()).then_some(("offset_dimensions", NativeOption::List(rows)))
+        }
+        HoleOffsets::Stored(offsets) => {
+            let rows = offsets.iter().map(|offset| {
+                let mut row = vec![
+                    integer(offset.plane),
+                    NativeOption::Length(Dimension::Literal(offset.distance)),
+                ];
+                row.extend(offset.dimension.map(integer));
+                NativeOption::List(row)
+            });
+            Some(("offset_references", NativeOption::List(rows.collect())))
+        }
+    }
+}
+
 /// Project hole positions and a common drilling direction.
 pub(super) fn hole(
     value: &operation::Hole,
@@ -138,6 +187,13 @@ pub(super) fn hole(
 ) -> Result<Projected, CodecError> {
     let mut positions = Vec::new();
     let mut axes = Vec::new();
+    let inputs = match &value.offsets {
+        HoleOffsets::Position(offsets) => offsets
+            .iter()
+            .map(|offset| offset_input(offset, holder, stated))
+            .collect::<Option<Vec<_>>>(),
+        HoleOffsets::None | HoleOffsets::Stored(_) => None,
+    };
     for placement in &value.placements {
         let (point, axis, resolved) = match placement {
             HolePlacement::Directed {
@@ -146,7 +202,10 @@ pub(super) fn hole(
             } => (position, direction, Some(*position)),
             HolePlacement::Axis { origin, axis } => (origin, axis, None),
         };
-        positions.push(selections::unread_construction(resolved));
+        positions.push(match &inputs {
+            Some(inputs) => selections::built(inputs.clone(), resolved),
+            None => selections::unread_construction(resolved),
+        });
         axes.push(NativeOption::List(vec![
             NativeOption::Point(*point),
             NativeOption::Vector((*axis).into()),
@@ -157,6 +216,13 @@ pub(super) fn hole(
     } else {
         native_options.insert(options::key("bore_axes")?, NativeOption::List(axes));
     }
+    if let Some((name, option)) = offset_option(&value.offsets) {
+        native_options.insert(options::key(name)?, option);
+    }
+    let start_plane = || {
+        let plane = stated.names.pick(NameKind::Face, value.start_plane?, holder);
+        selections::named(vec![plane])
+    };
     Ok(Projected {
         partial: true,
         operation: FeatureOperation::Hole(Box::new(Hole {
@@ -164,7 +230,8 @@ pub(super) fn hole(
             start: value
                 .entry
                 .as_ref()
-                .and_then(|entry| selections::faces(entry, holder, stated)),
+                .and_then(|entry| selections::faces(entry, holder, stated))
+                .or_else(start_plane),
             direction: hole_direction(&value.placements)
                 .map(|direction| selections::unread_construction(Some(direction))),
             shape: HoleShape::Bore(Bore {

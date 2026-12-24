@@ -274,6 +274,39 @@ pub(super) struct Hole {
     pub(super) diameter: Option<PositiveLength>,
     pub(super) depth: HoleDepth,
     pub(super) flat_bottom: bool,
+    /// The datum plane a through hole starts on.
+    pub(super) start_plane: Option<u32>,
+    pub(super) offsets: HoleOffsets,
+}
+
+/// The distance of a hole from a reference plane, along the plane's normal.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub(super) struct HoleOffset {
+    /// Geometry identifier of the plane.
+    pub(super) plane: u32,
+    pub(super) distance: Length,
+    /// The model dimension that drives the distance.
+    pub(super) dimension: Option<u32>,
+}
+
+/// The offset references that the definition entry of a hole states.
+#[derive(Debug, Clone, PartialEq)]
+pub(super) enum HoleOffsets {
+    None,
+    /// The references put the hole at its one position.
+    Position([HoleOffset; 2]),
+    /// The references do not put the hole at its position.
+    Stored(Vec<HoleOffset>),
+}
+
+impl HoleOffsets {
+    fn as_mut_slice(&mut self) -> &mut [HoleOffset] {
+        match self {
+            Self::None => &mut [],
+            Self::Position(offsets) => offsets,
+            Self::Stored(offsets) => offsets,
+        }
+    }
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -620,6 +653,9 @@ impl Operation {
                 }
                 if let HoleDepth::Stored(depth) | HoleDepth::Computed(depth) = &mut hole.depth {
                     scale_nonzero_length(depth, scale)?;
+                }
+                for offset in hole.offsets.as_mut_slice() {
+                    scale_length(&mut offset.distance, scale)?;
                 }
             }
             Self::Round(Round {

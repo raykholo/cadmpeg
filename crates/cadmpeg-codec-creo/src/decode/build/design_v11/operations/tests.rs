@@ -20,8 +20,8 @@ use cadmpeg_ir::units::{FinitePoint3, NonzeroVector3};
 use super::*;
 use crate::decode::operation::{
     Chamfer, CoordinateFrame, Effect, Extrude, ExtrudeExtent, Faces, Helix, HelixAxis, Hole,
-    HoleDepth, HoleForm, HolePlacement, Operand, PlaneFrame, Profile, RevolutionAxis, Revolve,
-    Round, Thicken, ThickenSide, Travel,
+    HoleDepth, HoleForm, HoleOffset, HoleOffsets, HolePlacement, Operand, PlaneFrame, Profile,
+    RevolutionAxis, Revolve, Round, Thicken, ThickenSide, Travel,
 };
 
 fn feature(key: u32) -> FeatureId {
@@ -467,6 +467,8 @@ fn a_through_all_hole_states_no_amount_and_no_bottom() {
         diameter: Some(positive(5.0)),
         depth: HoleDepth::ThroughAll,
         flat_bottom: true,
+        start_plane: None,
+        offsets: HoleOffsets::None,
     }));
     let FeatureOperation::Hole(hole) = projected.operation else {
         panic!("hole");
@@ -497,6 +499,8 @@ fn a_hole_starts_on_a_face_its_own_feature_makes_by_native_name() {
         diameter: Some(positive(5.0)),
         depth: HoleDepth::Stored(depth(10.0)),
         flat_bottom: true,
+        start_plane: None,
+        offsets: HoleOffsets::None,
     }));
     assert!(projected.partial, "the drilling sense is not established");
     let FeatureOperation::Hole(hole) = projected.operation else {
@@ -531,6 +535,134 @@ fn a_hole_starts_on_a_face_its_own_feature_makes_by_native_name() {
     };
     assert_eq!(bore.head, Some(HoleHead::Plain));
     assert_eq!(hole.extent, Some(Limit::Amount(length(10.0))));
+}
+
+/// A drilled hole at the origin along z with `offsets` and a start plane.
+fn referenced_hole(
+    entry: Option<Faces>,
+    offsets: HoleOffsets,
+) -> cadmpeg_ir::design::ops::dressup::Hole {
+    let projected = project(Operation::Hole(Hole {
+        entry,
+        placements: vec![HolePlacement::Directed {
+            position: FinitePoint3::ZERO,
+            direction: along([0.0, 0.0, 1.0]),
+        }],
+        direction_from_axis: false,
+        form: HoleForm::Simple,
+        diameter: Some(positive(5.0)),
+        depth: HoleDepth::ThroughAll,
+        flat_bottom: true,
+        start_plane: Some(35),
+        offsets,
+    }));
+    let FeatureOperation::Hole(hole) = projected.operation else {
+        panic!("hole");
+    };
+    *hole
+}
+
+fn offset(plane: u32, distance: f64, dimension: Option<u32>) -> HoleOffset {
+    HoleOffset {
+        plane,
+        distance: Length::new(distance).expect("length"),
+        dimension,
+    }
+}
+
+#[test]
+fn a_hole_starts_on_its_datum_plane_where_no_face_is_read() {
+    let picked = |entry| {
+        let hole = referenced_hole(entry, HoleOffsets::None);
+        let Some(Picks::Named(picks)) = hole.start.map(|start| start.picks) else {
+            panic!("named start");
+        };
+        picks.as_slice()[0].clone()
+    };
+    let plane = picked(None);
+    assert_eq!(plane.target, PickTarget::Native { within: None });
+    assert_eq!(
+        plane.native,
+        Some(crate::decode::build::design_v11::names::native(35))
+    );
+    assert_eq!(
+        picked(Some(generated(7))).target,
+        from_feature_10(NameKind::Face)
+    );
+}
+
+#[test]
+fn offset_references_that_place_a_hole_are_the_inputs_of_its_position() {
+    use cadmpeg_ir::design::construction::{InputReference, Relation, ScalarDimension, Subject};
+    let hole = referenced_hole(
+        None,
+        HoleOffsets::Position([offset(7, 25.0, Some(162)), offset(2, -30.0, None)]),
+    );
+    let HolePositions::Placed(points) = &hole.positions else {
+        panic!("placed points");
+    };
+    let [point] = points.as_slice() else {
+        panic!("one point: {points:?}");
+    };
+    assert_eq!(point.resolved, Some(FinitePoint3::ZERO));
+    let [first, second] = point.inputs.as_slice() else {
+        panic!("two inputs: {point:?}");
+    };
+    for (input, distance, target) in [
+        (first, 25.0, from_feature_10(NameKind::Face)),
+        (second, -30.0, PickTarget::Native { within: None }),
+    ] {
+        let role = input.role.as_ref().expect("role");
+        assert_eq!(role.subject, Subject::Whole);
+        assert_eq!(role.relation, Relation::Offset);
+        assert_eq!(input.value, Some(ScalarDimension::Length(length(distance))));
+        let Some(InputReference::Picks(selection)) = &input.reference else {
+            panic!("picks");
+        };
+        let Picks::Named(picks) = &selection.picks else {
+            panic!("named plane");
+        };
+        assert_eq!(picks.as_slice()[0].target, target);
+    }
+    let integer = |id| NativeOption::Integer(Dimension::Literal(id));
+    let key = super::options::key("offset_dimensions").expect("key");
+    assert_eq!(
+        hole.native_options.get(&key),
+        Some(&NativeOption::List(vec![NativeOption::List(vec![
+            integer(7),
+            integer(162)
+        ])]))
+    );
+}
+
+#[test]
+fn offset_references_that_do_not_place_a_hole_are_a_native_option() {
+    use cadmpeg_ir::design::construction::InputReference;
+    let hole = referenced_hole(
+        None,
+        HoleOffsets::Stored(vec![offset(7, 25.0, Some(162)), offset(2, -30.0, None)]),
+    );
+    let HolePositions::Placed(points) = &hole.positions else {
+        panic!("placed points");
+    };
+    let [input] = points[0].inputs.as_slice() else {
+        panic!("one unread input: {points:?}");
+    };
+    assert_eq!(input.role, None);
+    assert!(matches!(
+        &input.reference,
+        Some(InputReference::Picks(selection)) if matches!(selection.picks, Picks::Unread)
+    ));
+    let integer = |id| NativeOption::Integer(Dimension::Literal(id));
+    let distance = |value| NativeOption::Length(length(value));
+    let key = super::options::key("offset_references").expect("key");
+    assert_eq!(
+        hole.native_options.get(&key),
+        Some(&NativeOption::List(vec![
+            NativeOption::List(vec![integer(7), distance(25.0), integer(162)]),
+            NativeOption::List(vec![integer(2), distance(-30.0)]),
+        ]))
+    );
 }
 
 #[test]
@@ -956,6 +1088,8 @@ fn hole_direction_requires_agreement_of_all_placements() {
             diameter: Some(positive(5.0)),
             depth: HoleDepth::Stored(depth(10.0)),
             flat_bottom: true,
+            start_plane: None,
+            offsets: HoleOffsets::None,
         }));
         assert!(projected.partial);
         let FeatureOperation::Hole(hole) = projected.operation else {

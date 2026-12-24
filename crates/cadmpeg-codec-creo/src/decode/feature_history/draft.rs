@@ -12,6 +12,9 @@ use super::super::holes::drilled::{
     simple_drilled_hole_envelope_spans, simple_drilled_hole_placement, simple_drilled_hole_recipe,
 };
 use super::super::holes::placement::hole_placement;
+use super::super::holes::stored::{
+    drilled_from_plane, hole_depth, offset_references, offsets_place, placement_face, stored_depth,
+};
 use super::super::holes::sweep::{
     circular_sweep_geometry, circular_sweep_operation, compact_simple_hole_cylinder_id,
     compact_simple_hole_geometry, extrusion_extent_and_direction, simple_hole_geometry,
@@ -54,14 +57,15 @@ use crate::decode::analytic::planes::{
 use crate::decode::feature_record::FeatureRecord;
 use crate::decode::operation::{
     Blend, Chamfer, ChamferPair, CoordinateFrame, Edges, Effect, Extrude, Faces, Hole, HoleDepth,
-    HoleForm, HolePlacement, Operation, PlaneFrame, Profile, Revolve, Round, Sweep, SweepTravel,
-    Thicken,
+    HoleForm, HoleOffsets, HolePlacement, Operation, PlaneFrame, Profile, Revolve, Round, Sweep,
+    SweepTravel, Thicken,
 };
 use crate::decode::sketch_transfer::recipe::{
     feature_recipe, feature_recipe_effect, feature_section_sweep_semantics_conflict,
     FeatureSchemaClasses,
 };
 use crate::feature::dimensions::ChamferRowPair;
+use crate::feature::rows::hole_depth_choice;
 use crate::feature::schema::SchemaClass;
 use crate::vecmath::dot;
 use crate::vecmath::normalize;
@@ -485,6 +489,11 @@ pub(in super::super) fn schema_operation(
             solved = compact_simple_hole_geometry(scan, feature_id);
         }
         let direction_from_axis = direction_from_axis && solved.is_some();
+        let from_plane = solved
+            .as_ref()
+            .filter(|_| direction_from_axis)
+            .and_then(|hole| drilled_from_plane(scan, feature_id, &hole.geometry, hole.extent));
+        let direction_from_axis = direction_from_axis && from_plane.is_none();
         let simple_form = solved.is_some() || compact_cylinder_id.is_some();
         let boundary_drilled = if drilled_dimensions.is_none()
             && drilled_placement.is_none()
@@ -578,15 +587,24 @@ pub(in super::super) fn schema_operation(
             |hole| {
                 (
                     hole.entry_surface_id.map(face_selection),
-                    Some(hole.geometry.origin()),
-                    Some(NonzeroVector3::from(*hole.geometry.frame().axis())),
+                    from_plane.map_or(Some(hole.geometry.origin()), |start| {
+                        FinitePoint3::new(start.position)
+                    }),
+                    from_plane.map_or_else(
+                        || Some(NonzeroVector3::from(*hole.geometry.frame().axis())),
+                        |start| NonzeroVector3::new(start.direction),
+                    ),
                     Length::new(2.0 * hole.geometry.radius().get()),
                     Some(hole.extent),
                     true,
                 )
             },
         );
-        let entry = entry.transpose()?;
+        // The placement instruction names the face where the geometry does not
+        // give it.
+        let entry = entry
+            .or_else(|| placement_face(scan, feature_id).map(face_selection))
+            .transpose()?;
         let drilled_dimensions =
             drilled_dimensions.filter(|(drilled_diameter, _, drilled_depth)| {
                 !simple_form
@@ -622,7 +640,7 @@ pub(in super::super) fn schema_operation(
             .into_iter()
             .chain(stepped_axis)
             .chain(drilled_axis)
-            .collect();
+            .collect::<Vec<_>>();
         let form = match (
             drilled_dimensions,
             simple_form,
@@ -653,14 +671,35 @@ pub(in super::super) fn schema_operation(
         let depth = section_length.or(depth);
         let depth = depth
             .or_else(|| drilled_dimensions.and_then(|(_, _, depth)| NonZeroLength::new(depth)));
-        let depth = if crate::feature::rows::hole_through_all(&scan.features.rows, feature_id) {
-            HoleDepth::ThroughAll
-        } else {
-            match depth {
-                Some(depth) if stated => HoleDepth::Stored(depth),
-                Some(depth) => HoleDepth::Computed(depth),
-                None => HoleDepth::Unread,
+        let depth = hole_depth(
+            hole_depth_choice(&scan.features.rows, feature_id),
+            if stated {
+                depth.map(HoleDepth::Stored)
+            } else {
+                depth.map(HoleDepth::Computed)
+            },
+            stored_depth(scan, feature_id),
+        );
+        let offsets = offset_references(scan, feature_id);
+        let offsets = match (offsets.as_slice(), &placements[..]) {
+            ([], _) => HoleOffsets::None,
+            (
+                &[first, second],
+                [HolePlacement::Directed {
+                    position,
+                    direction,
+                }],
+            ) if offsets_place(
+                scan,
+                feature_id,
+                &[first, second],
+                position.get().into(),
+                Vector3::from(*direction).into(),
+            ) =>
+            {
+                HoleOffsets::Position([first, second])
             }
+            _ => HoleOffsets::Stored(offsets),
         };
         return Ok(Operation::Hole(Hole {
             entry,
@@ -670,6 +709,8 @@ pub(in super::super) fn schema_operation(
             diameter,
             depth,
             flat_bottom,
+            start_plane: from_plane.map(|start| start.plane),
+            offsets,
         }));
     }
     if schema_class == Some(SchemaClass::Round) {

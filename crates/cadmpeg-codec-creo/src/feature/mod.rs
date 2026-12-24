@@ -13,6 +13,7 @@ pub(crate) mod edge_refs;
 pub(crate) mod entity;
 pub(crate) mod groups;
 mod helpers;
+pub(crate) mod hole_entries;
 pub(crate) mod operations;
 pub(crate) mod pmi_datums;
 pub(crate) mod pmi_framing;
