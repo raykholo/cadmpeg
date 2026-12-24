@@ -546,6 +546,11 @@ impl FaceOperandPlan<'_> {
                     batch.withdrawals.losses.push(loss);
                 }
                 bind_offset_face_motion(operand, &transition, self.operand_groups);
+                if let Some(loss) =
+                    super::full_round_center::bind_full_round_center(operand, &transition)
+                {
+                    batch.withdrawals.losses.push(loss);
+                }
             }
         }
     }
