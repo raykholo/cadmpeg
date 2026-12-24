@@ -150,17 +150,24 @@ impl TorusChart {
     }
 
     fn standard_sheet_domain(&self) -> Option<[f64; 2]> {
-        if self.minor <= self.major {
+        if self.minor.abs() <= self.major {
             return None;
         }
         let angle = (-self.major / self.minor).acos();
-        self.sheet.map(|outer| {
-            if outer {
+        self.sheet_about_zero().map(|about_zero| {
+            if about_zero {
                 [-angle, angle]
             } else {
                 [angle, std::f64::consts::TAU - angle]
             }
         })
+    }
+
+    /// Whether the selected sheet lies about standard `v = 0`, not about
+    /// `v = π`: the outer sheet of a positive tube radius, and the inner sheet
+    /// of a negative one.
+    fn sheet_about_zero(&self) -> Option<bool> {
+        self.sheet.map(|outer| outer == (self.minor > 0.0))
     }
 }
 
@@ -1313,7 +1320,7 @@ impl Chart<'_> {
                 let profile = (axial / torus.minor).atan2(radial / torus.minor);
                 torus.source([
                     u,
-                    if torus.sheet == Some(false) {
+                    if torus.sheet_about_zero() == Some(false) {
                         profile.rem_euclid(std::f64::consts::TAU)
                     } else {
                         profile
@@ -1523,7 +1530,7 @@ impl Chart<'_> {
                         let (sine, cosine) = u.sin_cos();
                         let v_star = d3.atan2(cosine * d1 + sine * d2);
                         for v in [v_star, v_star + std::f64::consts::PI] {
-                            let v = match torus.sheet {
+                            let v = match torus.sheet_about_zero() {
                                 Some(false) => v.rem_euclid(std::f64::consts::TAU),
                                 Some(true) => {
                                     (v + std::f64::consts::PI).rem_euclid(std::f64::consts::TAU)
@@ -1761,6 +1768,49 @@ mod tests {
             let (a, b) = (
                 reversed.critical_box().unwrap(),
                 standard.critical_box().unwrap(),
+            );
+            for axis in 0..3 {
+                assert!((a.min[axis] - b.min[axis]).abs() < 1.0e-12);
+                assert!((a.max[axis] - b.max[axis]).abs() < 1.0e-12);
+            }
+        }
+    }
+
+    #[test]
+    fn a_negative_tube_radius_charts_the_same_sheet_half_a_turn_along() {
+        use std::f64::consts::{PI, TAU};
+        for (outer, reversed) in [(true, false), (true, true), (false, false), (false, true)] {
+            let chart = |minor| {
+                Chart::Torus(TorusChart {
+                    center: Point3::new(0.0, 0.0, 0.0),
+                    e1: x(),
+                    e2: y(),
+                    axis: z(),
+                    major: 2.0,
+                    minor,
+                    sheet: Some(outer),
+                    reversed,
+                    horn: false,
+                })
+            };
+            let (positive, negative) = (chart(5.0), chart(-5.0));
+            let around = if outer == reversed { PI } else { 0.0 };
+            for v in [around - 0.4, around + 0.4] {
+                let point = positive.closed_partials(0.7, v).unwrap().point;
+                let expected = negative.closed_partials(0.7, v + PI).unwrap().point;
+                assert!(point.distance(expected) < 1.0e-12);
+                let [iu, iv] = negative.closed_invert(point).unwrap();
+                assert!(((iu - 0.7 + PI).rem_euclid(TAU) - PI).abs() < 1.0e-12);
+                assert!(((iv - v).rem_euclid(TAU) - PI).abs() < 1.0e-12);
+                let [low, high] = negative.poles().unwrap().map(|(v, _)| v);
+                assert!(low <= iv && iv <= high, "{low} {iv} {high}");
+            }
+            assert!(
+                (positive.closed_area().unwrap() - negative.closed_area().unwrap()).abs() < 1.0e-10
+            );
+            let (a, b) = (
+                positive.critical_box().unwrap(),
+                negative.critical_box().unwrap(),
             );
             for axis in 0..3 {
                 assert!((a.min[axis] - b.min[axis]).abs() < 1.0e-12);

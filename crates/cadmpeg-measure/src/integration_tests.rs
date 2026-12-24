@@ -36,6 +36,7 @@ mod spindle_tori;
 mod state_boxes;
 mod surfaces;
 mod tori;
+mod torus_wedges;
 mod volume;
 mod witnesses;
 
