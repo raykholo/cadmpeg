@@ -887,7 +887,6 @@ pub(super) fn singleton_body_revision_across_state_chain<'a>(
     previous_state_id: i64,
     states: &HashMap<i64, Option<&'a AsmDeltaState>>,
 ) -> Option<i64> {
-    let result_bodies = history.body_slots(state)?;
     let mut current = state;
     let mut visited = HashSet::new();
     let mut selected = None;
@@ -913,8 +912,8 @@ pub(super) fn singleton_body_revision_across_state_chain<'a>(
         current = previous;
     }
     let body = selected?;
-    let input_bodies = history.body_slots(current)?;
-    (result_bodies.contains(&body) && input_bodies.contains(&body)).then_some(body)
+    (history.body_slots(state)?.contains(&body) && history.body_slots(current)?.contains(&body))
+        .then_some(body)
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
