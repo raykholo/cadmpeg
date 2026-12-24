@@ -20,6 +20,7 @@ use super::UNREACHED_POINT;
 use crate::geometry::blends::{BlendCrossSection, BlendRadiusLaw};
 use crate::geometry::nurbs::NurbsSurface;
 use crate::geometry::surface_payloads::BlendSurfacePayload;
+use crate::geometry::torus_sheet::nearest_tube_center;
 use crate::geometry::{SolvedCurveGeometry, SolvedSurfaceGeometry, SurfaceGeometry};
 use crate::ids::{CurveId, SurfaceId};
 use crate::math::portable::Portable;
@@ -607,10 +608,7 @@ fn surface_normal(surface: &SolvedSurfaceGeometry, point: Point3) -> Option<Vect
         }
         SolvedSurfaceGeometry::Sphere(sphere) => unit(difference(point, sphere.center().get())),
         SolvedSurfaceGeometry::Torus(torus) => {
-            let center = torus.center().get();
-            let axis = *torus.frame().axis().as_raw();
-            let (_, radial) = axial_parts(point, center, axis)?;
-            let tube_center = offset(center, &[(torus.major_radius().get(), radial)]);
+            let (tube_center, _) = nearest_tube_center(torus, point)?;
             unit(difference(point, tube_center))
         }
         _ => None,
@@ -1502,17 +1500,14 @@ fn closest_point(surface: &SolvedSurfaceGeometry, point: Point3) -> Option<Point
         SolvedSurfaceGeometry::Sphere(sphere) => {
             let center = sphere.center().get();
             let radial = unit(difference(point, center))?;
-            Some(offset(center, &[(sphere.radius().get(), radial)]))
+            Some(offset(center, &[(sphere.radius().get().abs(), radial)]))
         }
         SolvedSurfaceGeometry::Torus(torus) => {
-            let center = torus.center().get();
-            let axis = *torus.frame().axis().as_raw();
-            let (_, radial) = axial_parts(point, center, axis)?;
-            let tube_center = offset(center, &[(torus.major_radius().get(), radial)]);
+            let (tube_center, _) = nearest_tube_center(torus, point)?;
             let tube_radial = unit(difference(point, tube_center))?;
             Some(offset(
                 tube_center,
-                &[(torus.minor_radius().get(), tube_radial)],
+                &[(torus.minor_radius().get().abs(), tube_radial)],
             ))
         }
         _ => None,
@@ -1550,7 +1545,7 @@ mod tests {
         SmoothChart, SpineSeeds, Support,
     };
     use crate::eval::admission::EvaluationAdmission;
-    use crate::geometry::analytic::{CylinderSurface, PlaneSurface};
+    use crate::geometry::analytic::{CylinderSurface, PlaneSurface, SphereSurface, TorusSurface};
     use crate::geometry::nurbs::{NurbsCurve, NurbsPoleGrid, NurbsSurface, NurbsSurfaceAxis};
     use crate::geometry::{SolvedCurveGeometry, SolvedSurfaceGeometry, SurfaceGeometry};
     use crate::ids::CurveId;
@@ -2516,6 +2511,32 @@ mod tests {
     fn a_free_form_support_has_no_closed_form_section() {
         let unsupported = SolvedSurfaceGeometry::Unknown { record: None };
         assert!(closest_point(&unsupported, Point3::new(1.0, 2.0, 3.0)).is_none());
+    }
+
+    #[test]
+    fn the_closest_point_of_a_signed_or_inner_support_lies_next_to_the_query() {
+        let origin = Point3::new(0.0, 0.0, 0.0);
+        let axis = Vector3::new(0.0, 0.0, 1.0);
+        let reference = Vector3::new(1.0, 0.0, 0.0);
+        for sign in [1.0, -1.0] {
+            let sphere = SolvedSurfaceGeometry::Sphere(
+                SphereSurface::try_new(origin, axis, reference, 2.0 * sign).unwrap(),
+            );
+            let found = closest_point(&sphere, Point3::new(2.5, 0.0, 0.0)).unwrap();
+            assert!(found.distance(Point3::new(2.0, 0.0, 0.0)) < 1.0e-12);
+            // The equator of the torus `R = 1`, `|r| = 3` has the radius 2 on
+            // the inner sheet and 4 on the outer sheet.
+            let torus = SolvedSurfaceGeometry::Torus(
+                TorusSurface::try_new(origin, axis, reference, 1.0, 3.0 * sign).unwrap(),
+            );
+            for (query, expected) in [(2.1, 2.0), (1.9, 2.0), (4.1, 4.0), (3.9, 4.0)] {
+                let found = closest_point(&torus, Point3::new(query, 0.0, 0.0)).unwrap();
+                assert!(
+                    found.distance(Point3::new(expected, 0.0, 0.0)) < 1.0e-12,
+                    "tube radius {sign}, query {query}: {found:?}"
+                );
+            }
+        }
     }
 
     #[test]

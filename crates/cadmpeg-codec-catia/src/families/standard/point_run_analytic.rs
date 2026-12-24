@@ -394,11 +394,12 @@ pub(crate) fn carrier_gap(point: [f64; 3], geometry: &SurfaceGeometry) -> Option
             let axis = torus.frame().axis().as_raw();
             let axial = point.vector_from(center).dot(*axis);
             let radial = (point.vector_from(center) - axis.scale(axial)).norm();
-            Some(
-                ((radial - torus.major_radius().get()).hypot(axial)
-                    - torus.minor_radius().get().abs())
-                .abs(),
-            )
+            let gap =
+                |ring: f64| ((radial - ring).hypot(axial) - torus.minor_radius().get().abs()).abs();
+            // The tube circle of the inner sheet has its centre across the
+            // axis.
+            let major = torus.major_radius().get();
+            Some(gap(major).min(gap(-major)))
         }
         _ => None,
     }
@@ -855,26 +856,9 @@ pub(super) fn normal_of(point: [f64; 3], geometry: &SurfaceGeometry) -> Option<[
             ])
         }
         SurfaceGeometry::Solved(SolvedSurfaceGeometry::Torus(torus)) => {
-            let center = torus.center().get();
-            let axis = torus.frame().axis().as_raw();
-            let delta = [
-                point[0] - center.x,
-                point[1] - center.y,
-                point[2] - center.z,
-            ];
-            let axial = delta[0] * axis.x + delta[1] * axis.y + delta[2] * axis.z;
-            let radial = [
-                delta[0] - axis.x * axial,
-                delta[1] - axis.y * axial,
-                delta[2] - axis.z * axial,
-            ];
-            let radial_u = unit(radial)?;
-            let major = torus.major_radius().get();
-            unit([
-                point[0] - (center.x + radial_u[0] * major),
-                point[1] - (center.y + radial_u[1] * major),
-                point[2] - (center.z + radial_u[2] * major),
-            ])
+            let at = Point3::new(point[0], point[1], point[2]);
+            let normal = cadmpeg_ir::geometry::torus_sheet::normal_at(torus, at)?;
+            Some([normal.x, normal.y, normal.z])
         }
         _ => None,
     }
@@ -1144,4 +1128,36 @@ fn classify_loops(
 /// Whether every coordinate of `point` lies on `geometry` within 2e-3 mm.
 pub(crate) fn on_surface(point: [f64; 3], geometry: &SurfaceGeometry) -> bool {
     carrier_gap(point, geometry).is_some_and(|gap| gap <= CARRIER_TOL)
+}
+
+#[cfg(test)]
+mod tests {
+    use cadmpeg_ir::geometry::analytic::TorusSurface;
+    use cadmpeg_ir::geometry::{SolvedSurfaceGeometry, SurfaceGeometry};
+    use cadmpeg_ir::math::{Point3, Vector3};
+
+    use super::{carrier_gap, normal_of};
+
+    /// The equators of the torus `R = 1`, `r = 3`: the radius 4 on the outer
+    /// sheet and 2 on the inner sheet, whose normal `S_u × S_v` points to the
+    /// axis.
+    #[test]
+    fn a_point_on_each_torus_sheet_has_no_gap_and_the_normal_of_its_sheet() {
+        let torus = SurfaceGeometry::Solved(SolvedSurfaceGeometry::Torus(
+            TorusSurface::try_new(
+                Point3::new(0.0, 0.0, 0.0),
+                Vector3::new(0.0, 0.0, 1.0),
+                Vector3::new(1.0, 0.0, 0.0),
+                1.0,
+                3.0,
+            )
+            .expect("a torus"),
+        ));
+        for (point, side) in [([4.0, 0.0, 0.0], 1.0), ([2.0, 0.0, 0.0], -1.0)] {
+            assert!(carrier_gap(point, &torus).expect("a gap") < 1.0e-12);
+            let normal = normal_of(point, &torus).expect("a normal");
+            assert!((normal[0] - side).abs() < 1.0e-12, "{normal:?}");
+        }
+        assert!((carrier_gap([3.0, 0.0, 0.0], &torus).expect("a gap") - 1.0).abs() < 1.0e-12);
+    }
 }

@@ -4464,17 +4464,11 @@ fn analytic_surface_normal(surface: &SolvedSurfaceGeometry, point: Point3) -> Op
         }
         SolvedSurfaceGeometry::Sphere(sphere_surface) => {
             let center = sphere_surface.center().get();
-            subtract(point, center).unit()
+            let side = sphere_surface.radius().get().signum();
+            subtract(point, center).scale(side).unit()
         }
         SolvedSurfaceGeometry::Torus(torus_surface) => {
-            let center = torus_surface.center().get();
-            let axis = *torus_surface.frame().axis().as_raw();
-            let major_radius = torus_surface.major_radius().get();
-            let delta = subtract(point, center);
-            let axial = delta.dot(axis);
-            let radial = delta - axis.scale(axial);
-            let radial_unit = radial.unit()?;
-            (radial_unit.scale(radial.norm() - major_radius) + axis.scale(axial)).unit()
+            cadmpeg_ir::geometry::torus_sheet::normal_at(torus_surface, point)
         }
         SolvedSurfaceGeometry::Cone(cone_surface) => {
             let origin = cone_surface.origin().get();
@@ -4541,21 +4535,22 @@ fn analytic_surface_residual(surface: &SolvedSurfaceGeometry, point: Point3) -> 
         }
         SolvedSurfaceGeometry::Sphere(sphere_surface) => {
             let center = sphere_surface.center().get();
-            let radius = sphere_surface.radius().get();
+            let radius = sphere_surface.radius().get().abs();
             Some((subtract(point, center).norm() - radius).abs())
         }
         SolvedSurfaceGeometry::Torus(torus_surface) => {
             let center = torus_surface.center().get();
             let axis = *torus_surface.frame().axis().as_raw();
             let major_radius = torus_surface.major_radius().get();
-            let minor_radius = torus_surface.minor_radius().get();
+            let minor_radius = torus_surface.minor_radius().get().abs();
             let delta = subtract(point, center);
             let axial = delta.dot(axis);
-            let radial = delta - axis.scale(axial);
-            Some(
-                (((radial.norm() - major_radius).powi(2) + axial.powi(2)).sqrt() - minor_radius)
-                    .abs(),
-            )
+            let radial = (delta - axis.scale(axial)).norm();
+            // The tube circle of the inner sheet has its centre across the
+            // axis.
+            let from_tube =
+                |ring: f64| (((radial - ring).powi(2) + axial.powi(2)).sqrt() - minor_radius).abs();
+            Some(from_tube(major_radius).min(from_tube(-major_radius)))
         }
         SolvedSurfaceGeometry::Cone(cone_surface) => {
             let origin = cone_surface.origin().get();

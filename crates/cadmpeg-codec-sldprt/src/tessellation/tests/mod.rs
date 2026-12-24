@@ -5,6 +5,7 @@ use cadmpeg_core::decode::{DecodeArena, DecodeContext, DecodePolicy};
 use cadmpeg_test_support::EditableDecodeResult;
 
 use super::agree_surface_tokens;
+use super::analytic_surface_normal;
 use super::analytic_surface_residual;
 use super::assign_face_key_owners;
 use super::assign_persistent_owners;
@@ -116,6 +117,39 @@ fn decoded_references(payload: &[u8], range: ByteRange) -> Vec<PersistentSurface
     .expect("root");
     persistent_surface_references(&ctx, payload, range)
         .expect("compute the persistent surface references")
+}
+
+#[test]
+fn torus_normals_and_residuals_follow_the_sheet_the_tube_sign_and_the_frame() {
+    use cadmpeg_ir::geometry::analytic::TorusSurface;
+    for minor in [3.0, -3.0] {
+        for reversed in [false, true] {
+            let torus = TorusSurface::try_new(
+                Point3::new(0.0, 0.0, 0.0),
+                Vector3::new(0.0, 0.0, 1.0),
+                Vector3::new(1.0, 0.0, 0.0),
+                1.0,
+                minor,
+            )
+            .unwrap();
+            let torus = SolvedSurfaceGeometry::Torus(TorusSurface::with_parameter_frame_reversed(
+                torus.center(),
+                *torus.frame(),
+                torus.major_radius(),
+                torus.minor_radius(),
+                reversed,
+            ));
+            // The equators of the outer and the inner sheet. `S_u × S_v`
+            // points off the axis on the outer sheet and to it on the inner.
+            for (equator, outward) in [(4.0, 1.0), (2.0, -1.0)] {
+                let point = Point3::new(equator, 0.0, 0.0);
+                assert_eq!(analytic_surface_residual(&torus, point), Some(0.0));
+                let expected = if reversed { -outward } else { outward };
+                let normal = analytic_surface_normal(&torus, point).expect("a normal");
+                assert!((normal.x - expected).abs() < 1.0e-12, "{normal:?}");
+            }
+        }
+    }
 }
 
 #[test]

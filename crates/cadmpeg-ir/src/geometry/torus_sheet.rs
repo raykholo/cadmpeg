@@ -12,7 +12,7 @@ use crate::geometry::{ProceduralSurface, SolvedSurfaceGeometry, SurfaceGeometry}
 use crate::ids::{FaceId, ProceduralSurfaceId, SurfaceId};
 use crate::index::{ModelIndex, StandardIndex};
 use crate::math::portable::Portable;
-use crate::math::Point3;
+use crate::math::{Point3, Vector3};
 use crate::report::loss::LossNote;
 use crate::topology::LoopBoundary;
 use cadmpeg_core::decode::{u64_from_index, DecodeContext, ResourceLimit};
@@ -92,6 +92,46 @@ impl Sheet {
 /// Whether the torus crosses itself and has two sheets.
 pub fn is_spindle(torus: &TorusSurface) -> bool {
     torus.major_radius().get() < torus.minor_radius().get().abs()
+}
+
+/// The tube circle of `torus` that `point` is nearest to in its half-plane:
+/// the centre of the circle and the sheet it draws. The circle of the inner
+/// sheet has its centre across the axis. A torus that does not cross itself
+/// has the outer sheet only. Absent on the axis.
+pub fn nearest_tube_center(torus: &TorusSurface, point: Point3) -> Option<(Point3, Sheet)> {
+    let center = torus.center().get();
+    let axis = *torus.frame().axis().as_raw();
+    let arm = point.vector_from(center);
+    let axial = arm.dot(axis);
+    let radial = arm - axis.scale(axial);
+    let distance = radial.norm();
+    if !(distance.is_finite() && distance > 0.0) {
+        return None;
+    }
+    let major = torus.major_radius().get();
+    let minor = torus.minor_radius().get().abs();
+    let residual = |side: f64| ((distance - side * major).portable_hypot(axial) - minor).abs();
+    let (side, sheet) = if is_spindle(torus) && residual(-1.0) < residual(1.0) {
+        (-1.0, Sheet::Inner)
+    } else {
+        (1.0, Sheet::Outer)
+    };
+    let reach = radial.scale(side * major / distance);
+    Some((
+        Point3::new(center.x + reach.x, center.y + reach.y, center.z + reach.z),
+        sheet,
+    ))
+}
+
+/// The unit normal `S_u × S_v` of `torus` at the point of its surface next to
+/// `point`. It points away from the tube centre on the outer sheet and toward
+/// it on the inner sheet, for both signs of the tube radius, and a reversed
+/// parameter frame turns it. Absent on the axis and at a tube centre.
+pub fn normal_at(torus: &TorusSurface, point: Point3) -> Option<Vector3> {
+    let (tube_center, sheet) = nearest_tube_center(torus, point)?;
+    let away = point.vector_from(tube_center).unit()?;
+    let toward = (sheet == Sheet::Inner) != torus.parameter_frame_reversed();
+    Some(if toward { away.scale(-1.0) } else { away })
 }
 
 /// A spindle torus in its own frame.
