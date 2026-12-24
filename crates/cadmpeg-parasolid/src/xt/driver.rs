@@ -20,7 +20,8 @@ use cadmpeg_ir::geometry::{
     blends::BlendCrossSection, blends::BlendRadiusLaw, intersection_curves::IntcurveSupportContext,
     pcurve::Pcurve, procedural_curves::ProceduralCurveDefinition,
     procedural_surfaces::ProceduralSurfaceDefinition, Curve, CurveGeometry, ProceduralCurve,
-    ProceduralSurface, SolvedCurveGeometry, SolvedSurfaceGeometry, Surface, SurfaceGeometry,
+    ProceduralSurface, RecordBounds, SolvedCurveGeometry, SolvedSurfaceGeometry, Surface,
+    SurfaceGeometry,
 };
 use cadmpeg_ir::ids::{
     BodyId, CurveId, Identity, PcurveId, PointId, ProceduralCurveId, ProceduralSurfaceId,
@@ -346,8 +347,32 @@ pub trait XtHostHooks {
     }
 }
 
-/// The spun-surface assumption: a partial revolution transfers as the full
-/// revolution about its profile, while a full revolution transfers exactly.
+/// The profile limits of a spun surface as the bounds of its construction,
+/// whose first parameter is the angle and whose second is the profile
+/// parameter. A circle or an ellipse has the same parameter in the record and
+/// in the model.
+fn spun_record_bounds(
+    ir: &CadIr,
+    profile: &CurveId,
+    spun: &crate::xt::topology::SpunSurface,
+) -> Option<RecordBounds> {
+    let [start, end] = spun.profile_limits?;
+    let curve = ir
+        .geometry
+        .curves
+        .iter()
+        .find(|curve| curve.id == *profile)?;
+    matches!(
+        curve.geometry.solved()?,
+        SolvedCurveGeometry::Circle(_) | SolvedCurveGeometry::Ellipse(_)
+    )
+    .then(|| RecordBounds::try_new([None, Some(start), None, Some(end)]).ok())
+    .flatten()
+}
+
+/// The spun-surface assumption: limits that the construction does not state
+/// transfer as the full revolution about the whole profile, while a full
+/// revolution transfers exactly.
 pub(crate) fn spun_frame_assumption(
     spun: &crate::xt::topology::SpunSurface,
     stream: usize,
@@ -2729,6 +2754,7 @@ fn emit_swept_and_spun_surfaces(
             XtProjectionSite::SpunConstruction,
             &procedural_id,
         )?;
+        let record_bounds = spun_record_bounds(ir, &profile, spun);
         let construction =
             cadmpeg_ir::geometry::surface_payloads::AxisRevolutionSurfaceConstruction::from_parts(
                 profile, origin, direction,
@@ -2739,11 +2765,11 @@ fn emit_swept_and_spun_surfaces(
             ProceduralSurface::new(
                 procedural_id,
                 ProceduralSurfaceDefinition::AxisRevolution(construction),
-                None,
+                record_bounds,
             ),
         )?;
-        if let Some(fact) = spun_frame_assumption(spun, si) {
-            native_facts.push(fact);
+        if record_bounds.is_none() {
+            native_facts.extend(spun_frame_assumption(spun, si));
         }
         surfaces_by_xmt.insert(spun.xmt, surface_id);
         counts.spun_surfaces += 1;

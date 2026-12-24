@@ -570,6 +570,41 @@ fn a_spun_surface_with_revolution_limits_reports_the_full_revolution() {
 }
 
 #[test]
+fn a_spun_circle_keeps_the_profile_limits_of_its_half_turn() {
+    let mut bytes = crate::test_support::spun_partition(true, 9);
+    let records = PrimaryRecords::read(&bytes).unwrap().unwrap();
+    let spun = records.nodes().find(|node| node.index() == 5).unwrap();
+    let [start, end] = ["start_param", "end_param"].map(|name| spun.field_range(name).unwrap());
+    bytes[start].copy_from_slice(&0.0f64.to_be_bytes());
+    bytes[end].copy_from_slice(&std::f64::consts::PI.to_be_bytes());
+    let records = PrimaryRecords::read(&bytes).unwrap().unwrap();
+    let nodes: Nodes<'_> = records.nodes().map(|node| (node.index(), node)).collect();
+    let mut ir = CadIr::empty();
+    let mut losses = Vec::new();
+    super::spun_surface(
+        CarrierSource {
+            nodes: &nodes,
+            stream: 0,
+        },
+        &mut ir,
+        &mut Emitted::default(),
+        5,
+        nodes[&5],
+        &mut losses,
+    )
+    .unwrap();
+    let procedural = &ir.geometry.procedural_surfaces[0];
+    assert_eq!(
+        procedural.record_bounds().unwrap().get(),
+        [None, Some(0.0), None, Some(std::f64::consts::PI)]
+    );
+    assert!(losses.iter().all(|loss| loss.code
+        != crate::loss::SolidEdgeLossCode::SurfaceSpunLimitsAssumed
+            .note("")
+            .code));
+}
+
+#[test]
 fn an_offset_follows_the_sense_of_its_b_surface_support() {
     use cadmpeg_parasolid::records::node_type as kind;
     use cadmpeg_parasolid::test_support::xt_nodes::XtNodes;

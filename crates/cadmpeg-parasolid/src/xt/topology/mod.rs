@@ -971,8 +971,12 @@ pub struct SpunSurface {
     pub(crate) base: [f64; 3],
     /// Unit spin-axis direction.
     pub axis: SumSquaresUnitVector3,
-    /// Whether the angular limit fields are all null.
+    /// Whether the limit fields are all null.
     pub full_revolution: bool,
+    /// The profile parameters between which the profile is revolved, when the
+    /// record states both. A profile that meets the axis states them, each at
+    /// a point on the axis.
+    pub profile_limits: Option<[f64; 2]>,
     /// Record type-tag offset in the inflated stream.
     pub(crate) pos: usize,
 }
@@ -1223,6 +1227,11 @@ impl Graph {
                     base,
                     axis,
                     full_revolution: limits.iter().all(|value| value.to_bits() == null),
+                    profile_limits: (limits[2..]
+                        .iter()
+                        .all(|value| value.is_finite() && value.to_bits() != null)
+                        && limits[2] < limits[3])
+                        .then_some([limits[2], limits[3]]),
                     pos: node.pos(),
                 })
             })

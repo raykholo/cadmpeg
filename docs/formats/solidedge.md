@@ -2492,10 +2492,11 @@ admission, keeps an unknown carrier with `surface.spun-unsupported`.
 The decoder assumes the profile curve parameter direction and positive
 right-hand rotation about the stated axis. The bytes do not settle those
 two parameter directions; this reading charges `surface.spun-direction-assumed`.
-A SPUN_SURF whose `start`, `end`, `start_param` or `end_param` limit is not
-null states a partial revolution. The decoder transfers it as the full
-revolution about its profile, as the shared reading does, and charges
-`surface.spun-limits-assumed`. The faces on the surface keep their own
+The `start_param` and `end_param` limits of a SPUN_SURF are parameters of the
+profile curve, as in `parasolid.md` §6.1. Over a circle or an ellipse they
+become the profile bounds of the construction. Another limit that is not null
+is not transferred: the surface is the full revolution about the whole
+profile, with `surface.spun-limits-assumed`. The faces on the surface keep their own
 boundaries.
 The construction parameters transpose the serialized parameters, which
 reverses the model normal. The sense of a FACE on a spun surface, or on a

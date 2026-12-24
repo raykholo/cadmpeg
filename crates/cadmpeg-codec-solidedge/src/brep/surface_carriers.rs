@@ -565,6 +565,7 @@ pub(super) fn spun_surface(
     if let Some(curve) = pending {
         emitted.push_curve(ir, curve);
     }
+    let record_bounds = spun_record_bounds(node, emitted.curve(ir, &profile));
     let construction = cadmpeg_ir::ids::ProceduralSurfaceId::compose(
         &cadmpeg_ir::identity_namespace!("solidedge", "brep", "surface-construction"),
         (u64::from(stream) << 32) | u64::from(index),
@@ -590,7 +591,7 @@ pub(super) fn spun_surface(
             cadmpeg_ir::geometry::ProceduralSurface::new(
                 construction,
                 ProceduralSurfaceDefinition::AxisRevolution(definition),
-                None,
+                record_bounds,
             ),
         )?;
     if let Err(error) = admitted {
@@ -612,13 +613,36 @@ pub(super) fn spun_surface(
         losses.push(SolidEdgeLossCode::SurfaceSpunDirectionAssumed.note(
             "SPUN_SURF uses the profile curve parameter direction and positive right-hand rotation about the stated axis; the bytes do not settle these parameter directions",
         ));
-        if !spun_full_revolution(node) {
+        if record_bounds.is_none() && !spun_full_revolution(node) {
             losses.push(SolidEdgeLossCode::SurfaceSpunLimitsAssumed.note(
                 "SPUN_SURF states revolution limits; the partial revolution transfers as the full revolution about its profile",
             ));
         }
     }
     Ok(())
+}
+
+/// The profile limits of a `SPUN_SURF` as the bounds of its construction,
+/// whose first parameter is the angle and whose second is the profile
+/// parameter. A circle or an ellipse has the same parameter in the record and
+/// in the model.
+fn spun_record_bounds(
+    node: Node<'_>,
+    profile: Option<&Curve>,
+) -> Option<cadmpeg_ir::geometry::RecordBounds> {
+    let limit = |name| {
+        (node.is_null(name) == Some(false))
+            .then(|| node.real(name))
+            .flatten()
+    };
+    let (start, end) = (limit("start_param")?, limit("end_param")?);
+    (start < end
+        && matches!(
+            profile?.geometry.solved()?,
+            SolvedCurveGeometry::Circle(_) | SolvedCurveGeometry::Ellipse(_)
+        ))
+    .then(|| cadmpeg_ir::geometry::RecordBounds::try_new([None, Some(start), None, Some(end)]).ok())
+    .flatten()
 }
 
 /// Whether the `start`, `end`, `start_param` and `end_param` limits of a

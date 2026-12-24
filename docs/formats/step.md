@@ -1434,6 +1434,24 @@ A cone under a placement, and a span that crosses the apex where the section
 radius changes sign, state no net: the writer emits the circular
 `CONICAL_SURFACE` with `geometry.elliptical-cone-reduced`.
 
+A surface that revolves a circle about its own diameter, between profile
+bounds at the two poles, is written as the `SPHERICAL_SURFACE`, with the
+faces' senses taken against its outward normal: a `SURFACE_OF_REVOLUTION` of
+the whole circle would cover the sphere twice with opposite normals. A
+sphere's axis states its parameters and not its points, so the writer keeps
+the axis of the revolution only where a loop of every bounded face goes round
+it. Otherwise it takes an axis through an opening, the widest first, that no
+loop meets at a pole. The direction of that opening's loop then states the
+side of the face. With no such axis the sphere is written about the axis of
+the revolution with `geometry.revolved-sphere-side-unstated`. The pcurves of a
+face on such a sphere are omitted with `pcurve.on-placed-sphere`, and the face
+boundary stays exact through the 3D edge curves.
+
+`SURFACE_OF_REVOLUTION` names no part of its profile. A revolution whose
+bounds name a part of a circle or an ellipse, and that is not such a sphere,
+is written about the whole curve with
+`geometry.revolution-profile-bounds-omitted`.
+
 A carrier that only constructs other geometry is not a shape loss when the
 file holds that geometry. The writer charges `geometry.construction-carrier-not-written`
 at Info, in place of `geometry.carrier-not-written`, for a carrier that is

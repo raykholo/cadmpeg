@@ -1,35 +1,52 @@
 // SPDX-License-Identifier: Apache-2.0
-//! The placement of a sphere record whose one face is bounded by one circle.
+//! The placement of a sphere record under a bounded face.
 //!
 //! A sphere's frame states its parameters, not its points. A loop on a circle
 //! whose axis is not the frame's axis closes in parameter space without going
 //! round it, and a consumer that takes such a loop as the rim of the face's
 //! domain reads the small cap where the face is the rest of the sphere. A
-//! frame on the circle's axis puts the loop round the sphere, where its
-//! direction states the side.
+//! frame whose axis passes through an opening of the face puts that opening's
+//! loop round the sphere, where its direction states the side.
+//!
+//! A circle revolved about its own diameter is a sphere too. The whole circle
+//! covers that sphere twice, with one normal outward and one inward, so the
+//! record of the revolution states no side; the half that the construction
+//! uses does.
 
 use cadmpeg_ir::geometry::analytic::{CircleCurve, SphereSurface};
 use cadmpeg_ir::geometry::procedural_surfaces::ProceduralSurfaceDefinition;
-use cadmpeg_ir::geometry::{SolvedCurveGeometry, SolvedSurfaceGeometry};
-use cadmpeg_ir::ids::SurfaceId;
-use cadmpeg_ir::topology::Face;
+use cadmpeg_ir::geometry::surface_payloads::AxisRevolutionSurfaceConstruction;
+use cadmpeg_ir::geometry::{ProceduralSurface, SolvedCurveGeometry, SolvedSurfaceGeometry};
+use cadmpeg_ir::ids::{LoopId, SurfaceId};
+use cadmpeg_ir::math::Vector3;
+use cadmpeg_ir::topology::{Face, Sense};
+use cadmpeg_ir::units::{NonZeroLength, OrthonormalFrame3};
 
 use super::face_emit::ModelTables;
 use super::{FastMap, FastSet};
 
-/// The spheres to write in another frame, by surface.
+/// A sphere record written in place of a surface's stored parameters.
+#[derive(Clone, Copy)]
+pub(super) struct PlacedSphere {
+    /// The sphere to write, with a positive radius.
+    pub(super) sphere: SphereSurface,
+    /// Whether the stored surface normal points to the centre, against the
+    /// normal of the written sphere.
+    pub(super) reversed_normal: bool,
+    /// Whether a loop of every bounded face goes round the written axis, so
+    /// its direction states which side of it the face covers.
+    pub(super) states_side: bool,
+}
+
+/// The spheres to write in a frame of their own, by surface.
 ///
-/// A sphere is turned only where no record depends on its stored parameters:
-/// it has one face, it supports no construction, and the face's loop states
-/// no parameter-space curve.
-pub(super) fn turned_spheres<'a>(tables: &ModelTables<'a>) -> FastMap<&'a str, SphereSurface> {
-    // `None` marks a surface that more than one face uses.
-    let mut faces: FastMap<&'a str, Option<&'a Face>> = FastMap::default();
+/// A sphere is placed only where no construction depends on its stored
+/// parameters. The record keeps no parameter-space curve, because a stored
+/// one states the parameters of the replaced frame.
+pub(super) fn placed_spheres<'a>(tables: &ModelTables<'a>) -> FastMap<&'a str, PlacedSphere> {
+    let mut faces: FastMap<&'a str, Vec<&'a Face>> = FastMap::default();
     for face in &tables.ir.geometry.faces {
-        faces
-            .entry(face.surface.as_str())
-            .and_modify(|only| *only = None)
-            .or_insert(Some(face));
+        faces.entry(face.surface.as_str()).or_default().push(face);
     }
     let supports: FastSet<&str> = tables
         .procedural_surfaces
@@ -46,13 +63,269 @@ pub(super) fn turned_spheres<'a>(tables: &ModelTables<'a>) -> FastMap<&'a str, S
         .collect();
     faces
         .into_iter()
-        .filter_map(|(surface, face)| {
-            if supports.contains(surface) || tables.procedural_surfaces.contains_key(surface) {
+        .filter_map(|(surface, faces)| {
+            if supports.contains(surface) {
                 return None;
             }
-            Some((surface, turned(tables, face?)?))
+            let placed = match tables.procedural_surfaces.get(surface) {
+                Some(procedural) => {
+                    let mut spun = spun_sphere(tables, procedural)?;
+                    let frame = opening_frame(tables, &faces, &spun.sphere);
+                    if let Some(frame) = frame {
+                        spun.sphere =
+                            SphereSurface::new(spun.sphere.center(), frame, spun.sphere.radius());
+                    }
+                    spun.states_side = frame.is_some();
+                    spun
+                }
+                None => {
+                    let [face] = faces[..] else {
+                        return None;
+                    };
+                    PlacedSphere {
+                        sphere: turned(tables, face)?,
+                        reversed_normal: false,
+                        states_side: true,
+                    }
+                }
+            };
+            Some((surface, placed))
         })
         .collect()
+}
+
+/// The sphere that `procedural` states as a circle revolved about its own
+/// diameter, between the two poles that its profile bounds name.
+fn spun_sphere(tables: &ModelTables<'_>, procedural: &ProceduralSurface) -> Option<PlacedSphere> {
+    let ProceduralSurfaceDefinition::AxisRevolution(revolution) = procedural.definition() else {
+        return None;
+    };
+    let [_, Some(start), _, Some(end)] = procedural.record_bounds()?.get() else {
+        return None;
+    };
+    let circle = profile_circle(tables, revolution)?;
+    let linear = tables.ir.tolerances.linear.get();
+    let radius = circle.radius().get();
+    let axis = *revolution.axis_direction().as_raw();
+    let offset = circle
+        .center()
+        .get()
+        .vector_from(revolution.axis_origin().get());
+    let reference = *circle.frame().reference().as_raw();
+    let binormal = circle.frame().axis().as_raw().cross(reference);
+    let direction = |parameter: f64| {
+        let (sine, cosine) = parameter.sin_cos();
+        reference.scale(cosine) + binormal.scale(sine)
+    };
+    if offset.cross(axis).norm() > linear
+        || axis.dot(*circle.frame().axis().as_raw()).abs() > PARALLEL_SINE
+        || ((end - start) - std::f64::consts::PI).abs() * radius > linear
+        || direction(start).cross(axis).norm() * radius > linear
+    {
+        return None;
+    }
+    let middle = start.midpoint(end);
+    let outward = direction(middle);
+    let along = direction(middle + std::f64::consts::FRAC_PI_2);
+    // The surface normal is the turn direction times the profile direction.
+    let reversed_normal = axis.cross(outward).cross(along).dot(outward) < 0.0;
+    let frame = OrthonormalFrame3::from_units(
+        revolution.axis_direction(),
+        revolution.axis_direction().derived_reference(),
+    )?;
+    Some(PlacedSphere {
+        sphere: SphereSurface::new(circle.center(), frame, NonZeroLength::new(radius)?),
+        reversed_normal,
+        states_side: false,
+    })
+}
+
+/// Whether `procedural` revolves a part of a closed profile, by its bounds.
+/// `SURFACE_OF_REVOLUTION` names no such part.
+pub(super) fn bounds_closed_profile(
+    tables: &ModelTables<'_>,
+    procedural: &ProceduralSurface,
+) -> bool {
+    let ProceduralSurfaceDefinition::AxisRevolution(revolution) = procedural.definition() else {
+        return false;
+    };
+    let Some([_, Some(start), _, Some(end)]) =
+        procedural.record_bounds().map(|bounds| bounds.get())
+    else {
+        return false;
+    };
+    let closed = tables
+        .curves
+        .get(revolution.directrix().as_str())
+        .and_then(|curve| curve.geometry.solved())
+        .is_some_and(|curve| {
+            matches!(
+                curve,
+                SolvedCurveGeometry::Circle(_) | SolvedCurveGeometry::Ellipse(_)
+            )
+        });
+    closed && (end - start).abs() < std::f64::consts::TAU - PARALLEL_SINE
+}
+
+/// The circle that `revolution` turns.
+fn profile_circle<'a>(
+    tables: &ModelTables<'a>,
+    revolution: &AxisRevolutionSurfaceConstruction,
+) -> Option<&'a CircleCurve> {
+    match tables
+        .curves
+        .get(revolution.directrix().as_str())?
+        .geometry
+        .solved()?
+    {
+        SolvedCurveGeometry::Circle(circle) => Some(circle),
+        _ => None,
+    }
+}
+
+/// A frame of `sphere` whose axis states the side of each of `faces`: the
+/// stored one where it does, and otherwise one whose axis passes through an
+/// opening, the widest first. `None` when no such axis was found.
+fn opening_frame(
+    tables: &ModelTables<'_>,
+    faces: &[&Face],
+    sphere: &SphereSurface,
+) -> Option<OrthonormalFrame3> {
+    let mut bounded = Vec::new();
+    for face in faces {
+        let mut rims = Vec::new();
+        for bound in face.loops.boundary()?.iter() {
+            // A loop at one vertex bounds no opening.
+            if !tables.loops.get(bound.as_str())?.coedges().is_empty() {
+                rims.push(rim_directions(tables, bound, sphere)?);
+            }
+        }
+        if !rims.is_empty() {
+            bounded.push(rims);
+        }
+    }
+    let states = |axis: Vector3| {
+        bounded.iter().all(|rims| {
+            rims.iter().any(|rim| goes_round(rim, axis))
+                && !rims.iter().any(|rim| meets_pole(rim, axis))
+        })
+    };
+    if states(*sphere.frame().axis().as_raw()) {
+        return Some(*sphere.frame());
+    }
+    let mut openings: Vec<(f64, Vector3, Vector3)> = bounded
+        .iter()
+        .flatten()
+        .filter_map(|rim| {
+            let area = ring(rim)
+                .map(|(from, to)| from.cross(to))
+                .fold(Vector3::new(0.0, 0.0, 0.0), |sum, part| sum + part);
+            let width = area.norm();
+            (width > PARALLEL_SINE)
+                .then(|| Some((width, area.scale(width.recip()), *rim.first()?)))
+                .flatten()
+        })
+        .collect();
+    openings.sort_by(|first, second| second.0.total_cmp(&first.0));
+    openings.into_iter().find_map(|(_, through, first)| {
+        let across = first - through.scale(first.dot(through));
+        let length = across.norm();
+        (length > PARALLEL_SINE && states(through))
+            .then(|| OrthonormalFrame3::new(through, across.scale(length.recip())))
+            .flatten()
+    })
+}
+
+/// Whether the closed `rim` can meet a pole of the unit `axis`: a chord of it
+/// passes a pole at less than a quarter of its own length, which is more than
+/// a quarter turn of a circle departs from its chord.
+fn meets_pole(rim: &[Vector3], axis: Vector3) -> bool {
+    ring(rim).any(|(from, to)| {
+        let chord = to - from;
+        let square = chord.dot(chord);
+        [axis, axis.scale(-1.0)].into_iter().any(|pole| {
+            let along = if square > 0.0 {
+                ((pole - from).dot(chord) / square).clamp(0.0, 1.0)
+            } else {
+                0.0
+            };
+            let gap = (from + chord.scale(along) - pole).norm();
+            gap <= PARALLEL_SINE.max(0.25 * square.sqrt())
+        })
+    })
+}
+
+/// The unit directions from the centre of `sphere` to points along the loop
+/// `bound`, in loop order: every edge start, and three points inside each
+/// edge on a circle.
+fn rim_directions(
+    tables: &ModelTables<'_>,
+    bound: &LoopId,
+    sphere: &SphereSurface,
+) -> Option<Vec<Vector3>> {
+    let center = sphere.center().get();
+    let mut rim = Vec::new();
+    for coedge in tables.loops.get(bound.as_str())?.coedges() {
+        let coedge = tables.coedges.get(coedge.as_str())?;
+        let edge = tables.edges.get(coedge.edge.as_str())?;
+        let forward = matches!(coedge.sense, Sense::Forward);
+        let mut ends = edge.vertices();
+        let start = if forward { ends.next() } else { ends.nth(1) }?;
+        let point = tables
+            .points
+            .get(tables.vertices.get(start.as_str())?.point.as_str())?
+            .position()
+            .get();
+        rim.push(point.vector_from(center));
+        let Some(SolvedCurveGeometry::Circle(circle)) = edge
+            .curve()
+            .and_then(|curve| tables.curves.get(curve.as_str()))
+            .and_then(|curve| curve.geometry.solved())
+        else {
+            continue;
+        };
+        let Some(range) = edge.param_range() else {
+            continue;
+        };
+        let [from, to] = *range.as_raw();
+        let reference = *circle.frame().reference().as_raw();
+        let binormal = circle.frame().axis().as_raw().cross(reference);
+        let radius = circle.radius().get();
+        for quarter in [0.25, 0.5, 0.75] {
+            let part = if forward { quarter } else { 1.0 - quarter };
+            let (sine, cosine) = (from + (to - from) * part).sin_cos();
+            rim.push(
+                circle.center().get().vector_from(center)
+                    + reference.scale(radius * cosine)
+                    + binormal.scale(radius * sine),
+            );
+        }
+    }
+    rim.into_iter()
+        .map(|direction| {
+            let length = direction.norm();
+            (length > 0.0).then(|| direction.scale(length.recip()))
+        })
+        .collect()
+}
+
+/// The consecutive pairs of a closed ring.
+fn ring(rim: &[Vector3]) -> impl Iterator<Item = (Vector3, Vector3)> + '_ {
+    rim.iter()
+        .zip(rim.iter().cycle().skip(1))
+        .map(|(from, to)| (*from, *to))
+}
+
+/// Whether the closed `rim` goes round the line along the unit `axis`.
+fn goes_round(rim: &[Vector3], axis: Vector3) -> bool {
+    let turn: f64 = ring(rim)
+        .map(|(from, to)| {
+            let from = from - axis.scale(from.dot(axis));
+            let to = to - axis.scale(to.dot(axis));
+            axis.dot(from.cross(to)).atan2(from.dot(to))
+        })
+        .sum();
+    turn.abs() > std::f64::consts::PI
 }
 
 /// The sphere of `face` in the frame of its one bounding circle, when that
