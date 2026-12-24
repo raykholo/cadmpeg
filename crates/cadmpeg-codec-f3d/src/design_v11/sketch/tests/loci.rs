@@ -1,5 +1,7 @@
 //! The points and loci that the sketch entities and relations of a design name.
 
+use cadmpeg_ir::design::ops::sketch::PlanarCurve;
+
 use super::super::{project, Incidence, Sketches};
 use super::*;
 use cadmpeg_ir::design::ops::sketch::PlanarCurve;
@@ -516,4 +518,69 @@ fn a_relation_on_an_ellipse_center_names_a_point_minted_there() {
     assert!(losses
         .iter()
         .all(|loss| loss.code != F3dLossCode::DesignSketchLocusUnplaced.kind()));
+}
+
+/// The ellipse with its center at (15, 10), its major axis along `v`, and the
+/// radii 8 and 3.
+fn ellipse(range: Option<[f64; 2]>) -> SketchGeometry {
+    let radius = |value| {
+        cadmpeg_ir::scalar::PositiveLength::try_from(Length::new(value).unwrap()).unwrap()
+    };
+    SketchGeometry::Curve(PlanarCurve::Ellipse {
+        center: cadmpeg_ir::units::FinitePoint2::new(Point2::new(15.0, 10.0)).unwrap(),
+        major: UnitVector2::try_from([0.0, 1.0]).unwrap(),
+        radii: [radius(8.0), radius(3.0)],
+        range: range.map(|range| range.map(|angle| Angle::new(angle).unwrap())),
+    })
+}
+
+#[test]
+fn a_relation_on_an_elliptical_arc_names_its_center_and_its_ends() {
+    for (locus, name, expected) in [
+        (SketchLocus::Center(eid("ellipse")), "center", [15.0, 10.0]),
+        (SketchLocus::Start(eid("ellipse")), "start", [15.0, 18.0]),
+        (SketchLocus::End(eid("ellipse")), "end", [12.0, 10.0]),
+    ] {
+        let mut model = model();
+        let range = Some([0.0, std::f64::consts::FRAC_PI_2]);
+        model.entities.push(drawn("ellipse", Some(ellipse(range))));
+        model
+            .constraints
+            .push(related("on", coincident(locus, "circle")));
+        let (out, losses) = restated(&model, &NO_INCIDENCE);
+        let id = format!("{}:{name}", entity("ellipse"));
+        let point = out
+            .entities
+            .iter()
+            .find(|candidate| candidate.id.as_str() == id)
+            .unwrap_or_else(|| panic!("a point at the {name}: {:#?}", out.entities));
+        let EntityDefinition::Free(PlanarCurve::Point(position)) = &point.definition else {
+            panic!("a free point: {:#?}", point.definition)
+        };
+        assert!(
+            (position.u - expected[0]).abs() < 1.0e-9 && (position.v - expected[1]).abs() < 1.0e-9,
+            "{name}: {position:?}"
+        );
+        assert!(!names(
+            &losses,
+            F3dLossCode::DesignSketchLocusUnplaced,
+            &constraint("on")
+        ));
+    }
+}
+
+#[test]
+fn a_relation_on_the_start_of_a_full_ellipse_is_charged() {
+    let mut model = model();
+    model.entities.push(drawn("ellipse", Some(ellipse(None))));
+    model.constraints.push(related(
+        "on",
+        coincident(SketchLocus::Start(eid("ellipse")), "circle"),
+    ));
+    let (_, losses) = restated(&model, &NO_INCIDENCE);
+    assert!(names(
+        &losses,
+        F3dLossCode::DesignSketchLocusUnplaced,
+        &constraint("on")
+    ));
 }

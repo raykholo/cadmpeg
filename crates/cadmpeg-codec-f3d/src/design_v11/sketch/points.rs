@@ -53,6 +53,29 @@ impl CurvePoint {
         ctx: &DecodeContext<'_>,
         curve: &PlanarCurve,
     ) -> Result<Option<FinitePoint2>, ResourceLimit> {
+        if let (
+            PlanarCurve::Ellipse {
+                center,
+                major,
+                radii: [first, second],
+                range: Some([start, stop]),
+            },
+            Self::Start | Self::End,
+        ) = (curve, self)
+        {
+            let angle = if matches!(self, Self::Start) {
+                start.get()
+            } else {
+                stop.get()
+            };
+            let (sin, cos) = angle.portable_sin_cos();
+            let (along, across) = (first.get() * cos, second.get() * sin);
+            let [u, v] = major.get();
+            return Ok(FinitePoint2::new(Point2 {
+                u: center.u + along * u - across * v,
+                v: center.v + along * v + across * u,
+            }));
+        }
         let PlanarCurve::Nurbs(curve) = curve else {
             // The stored curve has its ends in the order of its record.
             return Ok(curve

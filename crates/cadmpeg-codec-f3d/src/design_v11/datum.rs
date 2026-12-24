@@ -1471,12 +1471,34 @@ pub(super) fn point(
         | Form::ThreePlaneIntersection { .. }
         | Form::Vertex { .. }
         | Form::EdgePlaneIntersection { .. } => Some(Relation::Coincident),
-        Form::Native { .. } => None,
+        // Rule 1 selects a vertex as rule 10 does (f3d.md §3.1).
+        Form::Native {
+            reference_type: 1,
+            inputs,
+        } if matches!(
+            inputs.as_slice(),
+            [input] if matches!(
+                input.carrier(),
+                Some(DesignWorkPointInputCarrier::VertexRecipe { .. })
+            )
+        ) =>
+        {
+            Some(Relation::Coincident)
+        }
+        Form::Native { reference_type, .. } => {
+            source.unstated(format!(
+                "the rule {reference_type} that constructs the point"
+            ));
+            None
+        }
     };
     let distance = matches!(relation, Some(Relation::AtParameter))
         .then(|| source.role("PathDistance", &ValueKind::Quantity(Quantity::REAL)))
         .flatten()
         .map(|parameter| ScalarDimension::Ratio(Dimension::Parameter(parameter.id.clone())));
+    if matches!(relation, Some(Relation::AtParameter)) && distance.is_none() {
+        source.unstated("the place of the point on its edge");
+    }
     let inputs = stored
         .rule
         .inputs()
