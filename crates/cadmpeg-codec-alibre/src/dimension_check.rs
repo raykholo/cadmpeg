@@ -84,8 +84,7 @@ pub(crate) fn measurement_deviations(
         None => deviations.push("the measurement states no value".to_owned()),
         Some(stored) => {
             let stored = stored * CM_TO_MM;
-            if let Some(length) =
-                length.filter(|length| (stored - length).abs() > HOLDS_WITHIN_MM)
+            if let Some(length) = length.filter(|length| (stored - length).abs() > HOLDS_WITHIN_MM)
             {
                 deviations.push(format!(
                     "the measurement states {stored} mm, and the parameter {length} mm"

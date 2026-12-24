@@ -229,10 +229,9 @@ fn a_kept_text_links_only_the_names_that_stand_as_operands() {
         .flatten()
         .unwrap();
         let Equation::Kept {
-            expression:
-                Expression::Source {
-                    tokens, unplaced, ..
-                },
+            expression: Expression::Source {
+                tokens, unplaced, ..
+            },
             ..
         } = equation
         else {
