@@ -855,6 +855,19 @@ fn decoded_with_lists(
     contours: Vec<FaceContours>,
     edge_refs: Vec<FeatureEdgeRefs>,
 ) -> (CadIr, Vec<LossNote>) {
+    decoded_with_wall_of(solid, blend, listed, contours, edge_refs, 10)
+}
+
+/// [`decoded_with_lists`] where feature `wall_maker` made the second wall, face
+/// 2. Features 10, 50 and 60 follow each other.
+fn decoded_with_wall_of(
+    solid: &Solid,
+    blend: Operation,
+    listed: &[u32],
+    contours: Vec<FaceContours>,
+    edge_refs: Vec<FeatureEdgeRefs>,
+    wall_maker: u32,
+) -> (CadIr, Vec<LossNote>) {
     let feature =
         |key: u32| FeatureId::mint(format!("creo:model:feature#{key}")).expect("feature id");
     let sketch = SketchId::mint("creo:model:sketch#10").expect("sketch id");
@@ -887,13 +900,19 @@ fn decoded_with_lists(
     for record in [
         FeatureRecord::new(feature(10), extrude),
         FeatureRecord::new(feature(50), blend),
+        FeatureRecord::new(
+            feature(60),
+            Operation::Native {
+                kind: "Later Feature".to_owned(),
+            },
+        ),
     ] {
         carriers.admit_feature(record).expect("feature");
     }
     carriers.admit_section(section);
 
     let mut scan = crate::test_support::empty_container_scan();
-    scan.surfaces.rows = [(1, 10), (2, 10), (3, 10), (4, 10), (9, 50)]
+    scan.surfaces.rows = [(1, 10), (2, wall_maker), (3, 10), (4, 10), (9, 50)]
         .map(|(id, feature_id)| crate::surface::SurfaceRow {
             id,
             kind: crate::surface::SurfaceKind::Plane,
@@ -1587,6 +1606,32 @@ fn an_edge_reference_with_unknown_faces_is_stated_by_its_identifier_and_counted(
     let notes = notes_of(&losses, code);
     assert_eq!(notes.len(), 1);
     assert!(notes[0].starts_with("2 of the 2 edges"), "{}", notes[0]);
+}
+
+#[test]
+fn an_edge_beside_a_face_of_a_later_feature_keeps_its_identifier_in_the_input_state() {
+    let refs = || {
+        vec![FeatureEdgeRefs {
+            feature_id: 50,
+            edges: vec![12],
+        }]
+    };
+    for (wall_maker, kind, unnamed) in [(10, "entity", 0), (60, "native", 1)] {
+        let (ir, losses) = decoded_with_wall_of(
+            &rounded(),
+            stored_blend(SchemaClass::Round, &[RADIUS_2]),
+            &[1, 2, 3, 4],
+            corner(),
+            refs(),
+            wall_maker,
+        );
+        let wire = blend_wire(&ir);
+        let edges = &wire["value"]["sets"][0]["edges"];
+        assert_eq!(edges["at"]["kind"], "input");
+        assert_eq!(edges["picks"]["value"][0]["target"]["kind"], kind);
+        let code = crate::loss::CreoLossCode::FeatureBlendEdgesUnnamed;
+        assert_eq!(notes_of(&losses, code).len(), unnamed);
+    }
 }
 
 #[test]
