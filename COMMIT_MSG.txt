@@ -6,6 +6,7 @@ alibre: read equations, units, constraints, and dimensions against the stored va
 - State a sketch constraint only where the stored geometry holds it.
 - State the parameters and display units of an assembly, and drive its distance
   and angle joints by them.
-- Check the points of a linear dimension against its value and axis.
+- Check the points and the measurement of a linear dimension against its value
+  and axis, and name a tolerance.
 - Name the limit, the instance, and the byte of a refused STEP_DATA stream,
   and report references to instances that it does not hold.
