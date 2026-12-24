@@ -6,6 +6,7 @@ use std::fmt::Write as _;
 
 use cadmpeg_core::CodecError;
 use cadmpeg_ir::document::CadIr;
+use cadmpeg_ir::geometry::torus_sheet::Sheet;
 use cadmpeg_ir::geometry::{
     CurveGeometry, SolvedCurveGeometry, SolvedSurfaceGeometry, SurfaceGeometry,
 };
@@ -224,18 +225,23 @@ impl Shapes<'_> {
                 .get(face.surface.as_str())
                 .map(|&i| &ir.geometry.surfaces[i])
                 .ok_or_else(|| unsupported("missing surface"))?;
-            let text = match &surface.geometry {
-                SurfaceGeometry::Solved(SolvedSurfaceGeometry::Plane(p)) => {
+            let geometry = stated_geometry(ir, &surface.geometry)
+                .ok_or_else(|| unsupported("surface family"))?;
+            let sense = if normal_turns(geometry) {
+                opposite(face.sense)
+            } else {
+                face.sense
+            };
+            let text = match geometry {
+                SolvedSurfaceGeometry::Plane(p) => {
                     format!("1 {}\n", frame(p.origin().get(), p.frame()))
                 }
-                SurfaceGeometry::Solved(SolvedSurfaceGeometry::Cylinder(c)) => format!(
+                SolvedSurfaceGeometry::Cylinder(c) => format!(
                     "2 {} {}\n",
                     frame(c.origin().get(), c.frame()),
                     c.radius().get()
                 ),
-                SurfaceGeometry::Solved(SolvedSurfaceGeometry::Cone(c))
-                    if c.ratio().get() == 1.0 =>
-                {
+                SolvedSurfaceGeometry::Cone(c) if c.ratio().get() == 1.0 => {
                     format!(
                         "3 {} {} {}\n",
                         frame(c.origin().get(), c.frame()),
@@ -243,18 +249,18 @@ impl Shapes<'_> {
                         c.half_angle().get()
                     )
                 }
-                SurfaceGeometry::Solved(SolvedSurfaceGeometry::Sphere(c)) => format!(
+                SolvedSurfaceGeometry::Sphere(c) => format!(
                     "4 {} {}\n",
                     frame(c.center().get(), c.frame()),
-                    c.radius().get()
+                    c.radius().get().abs()
                 ),
-                SurfaceGeometry::Solved(SolvedSurfaceGeometry::Torus(c)) => format!(
+                SolvedSurfaceGeometry::Torus(c) => format!(
                     "5 {} {} {}\n",
                     frame(c.center().get(), c.frame()),
                     c.major_radius().get(),
-                    c.minor_radius().get()
+                    c.minor_radius().get().abs()
                 ),
-                SurfaceGeometry::Solved(SolvedSurfaceGeometry::Nurbs(surface))
+                SolvedSurfaceGeometry::Nurbs(surface)
                     if !surface.u_periodic()
                         && !surface.v_periodic()
                         && !surface.normal_reversed() =>
@@ -323,10 +329,7 @@ impl Shapes<'_> {
                     edges.push((self.edge(ir, coedge.edge.as_str())?, coedge.sense));
                     self.held.insert(coedge.id.to_string());
                 }
-                wires.push((
-                    self.add(loop_id.as_str(), "Wi\n".to_owned(), edges),
-                    face.sense,
-                ));
+                wires.push((self.add(loop_id.as_str(), "Wi\n".to_owned(), edges), sense));
             }
             let tolerance = face.tolerance.unwrap_or(ir.tolerances.linear).get();
             faces.push((
@@ -335,14 +338,46 @@ impl Shapes<'_> {
                     format!("Fa\n0 {tolerance} {surface_index} 0\n"),
                     wires,
                 ),
-                if reversed {
-                    opposite(face.sense)
-                } else {
-                    face.sense
-                },
+                if reversed { opposite(sense) } else { sense },
             ));
         }
         Ok(self.add(id, "Sh\n".to_owned(), faces))
+    }
+}
+
+/// The surface that a text record states for `geometry`. The sheet that a
+/// degenerate-torus construction selects follows from the edges of its faces,
+/// so the record states the torus.
+fn stated_geometry<'a>(
+    ir: &'a CadIr,
+    geometry: &'a SurfaceGeometry,
+) -> Option<&'a SolvedSurfaceGeometry> {
+    match geometry {
+        SurfaceGeometry::Solved(solved) => Some(solved),
+        SurfaceGeometry::Procedural {
+            construction,
+            cache: Some(cache @ SolvedSurfaceGeometry::Torus(_)),
+        } => ir
+            .geometry
+            .procedural_surfaces
+            .iter()
+            .any(|procedural| {
+                procedural.id == *construction && Sheet::stated(procedural.definition()).is_some()
+            })
+            .then_some(cache),
+        SurfaceGeometry::Procedural { .. } => None,
+    }
+}
+
+/// Whether the normal of the written record is opposite to the normal of
+/// `geometry`. A sphere record states the magnitude of its radius, and a torus
+/// record states the standard parameter frame. A torus of negative minor
+/// radius has the same normal as the torus of its magnitude.
+fn normal_turns(geometry: &SolvedSurfaceGeometry) -> bool {
+    match geometry {
+        SolvedSurfaceGeometry::Sphere(sphere) => sphere.radius().get() < 0.0,
+        SolvedSurfaceGeometry::Torus(torus) => torus.parameter_frame_reversed(),
+        _ => false,
     }
 }
 

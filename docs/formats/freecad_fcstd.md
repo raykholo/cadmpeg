@@ -2845,7 +2845,12 @@ transparency, and visibility. RGB channels have eight-bit precision; transparenc
 percentage.
 
 Topology synthesis supports face shells with analytic surfaces, circular cones, and
-non-periodic NURBS surfaces with forward normals. Edge carriers support lines, conics,
+non-periodic NURBS surfaces with forward normals. A sphere or torus record states the
+magnitude of a negative radius. A torus record states the standard parameter frame. The
+writer reverses the orientation of a face and its wires where the record normal is
+opposite to the neutral normal: on a sphere of negative radius and on a torus with a
+reversed parameter frame. A torus that a degenerate-torus construction restricts to one
+sheet is written as the torus; the edges of the face select the sheet. Edge carriers support lines, conics,
 and non-periodic NURBS curves. Lines and open curves need a stated edge parameter
 interval. Closed circles and ellipses use a full turn when the interval is absent;
 `fcstd/writer.interval-assumed` names that assumption. Partial boundaries, non-face

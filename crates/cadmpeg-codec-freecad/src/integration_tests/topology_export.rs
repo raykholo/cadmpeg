@@ -273,3 +273,92 @@ fn topology_export_reports_unwritten_arenas_and_geometry() {
                 && loss.message.contains(face.id.as_str())));
     }
 }
+
+#[test]
+fn signed_and_reversed_carriers_keep_the_outward_side_of_their_face() {
+    use cadmpeg_ir::geometry::analytic::{SphereSurface, TorusSurface};
+    use cadmpeg_ir::geometry::procedural_surfaces::ProceduralSurfaceDefinition;
+    use cadmpeg_ir::geometry::{ProceduralSurface, SolvedSurfaceGeometry, SurfaceGeometry};
+    use cadmpeg_ir::ids::ProceduralSurfaceId;
+    use cadmpeg_ir::math::{Point3, Vector3};
+    use cadmpeg_ir::topology::Sense;
+
+    let origin = Point3::new(0.0, 0.0, 0.0);
+    let axis = Vector3::new(0.0, 0.0, 1.0);
+    let reference = Vector3::new(1.0, 0.0, 0.0);
+    let torus = |major: f64, minor: f64, reversed: bool| {
+        let torus = TorusSurface::try_new(origin, axis, reference, major, minor).unwrap();
+        SolvedSurfaceGeometry::Torus(TorusSurface::with_parameter_frame_reversed(
+            torus.center(),
+            *torus.frame(),
+            torus.major_radius(),
+            torus.minor_radius(),
+            reversed,
+        ))
+    };
+    let sphere = |radius: f64| {
+        SolvedSurfaceGeometry::Sphere(
+            SphereSurface::try_new(origin, axis, reference, radius).unwrap(),
+        )
+    };
+    // Whether the written record has the opposite normal, and whether the
+    // carrier selects a sheet.
+    let cases = [
+        (torus(5.0, 1.0, false), false, None),
+        (torus(5.0, 1.0, true), true, None),
+        (torus(5.0, -1.0, false), false, None),
+        (torus(1.0, -3.0, true), true, None),
+        (torus(1.0, 3.0, false), false, Some(false)),
+        (torus(1.0, 3.0, false), false, Some(true)),
+        (sphere(4.0), false, None),
+        (sphere(-4.0), true, None),
+    ];
+    for (geometry, turns, sheet) in cases {
+        for sense in [Sense::Forward, Sense::Reversed] {
+            let mut ir = cadmpeg_ir::examples::unit_cube().unwrap();
+            let surface = ir.geometry.faces[0].surface.clone();
+            ir.geometry.faces[0].sense = sense;
+            ir.geometry
+                .surfaces
+                .iter_mut()
+                .find(|row| row.id == surface)
+                .unwrap()
+                .geometry = SurfaceGeometry::Solved(geometry.clone());
+            if let Some(select_outer) = sheet {
+                let id = ProceduralSurfaceId::mint("test:model:construction#sheet").unwrap();
+                let definition = ProceduralSurfaceDefinition::DegenerateTorus { select_outer };
+                ir.geometry
+                    .add_procedural_surfaces(vec![(
+                        surface,
+                        ProceduralSurface::new(id, definition, None),
+                    )])
+                    .unwrap()
+                    .unwrap();
+            }
+            let mut bytes = Vec::new();
+            FcstdCodec
+                .plan(EncodeInput::new(&ir, None))
+                .unwrap()
+                .write_to(&mut bytes)
+                .unwrap();
+            let decoded = FcstdCodec
+                .decode(&mut Cursor::new(bytes), &DecodeOptions::default())
+                .unwrap();
+            let model = &decoded.ir().geometry;
+            let (face, radius) = model
+                .faces
+                .iter()
+                .find_map(|face| {
+                    let carrier = model.surfaces.iter().find(|row| row.id == face.surface)?;
+                    match carrier.geometry.solved()? {
+                        SolvedSurfaceGeometry::Torus(read) => Some((face, read.minor_radius())),
+                        SolvedSurfaceGeometry::Sphere(read) => Some((face, read.radius())),
+                        _ => None,
+                    }
+                })
+                .unwrap();
+            assert!(radius.get() > 0.0, "{geometry:?}");
+            assert_eq!(face.sense != sense, turns, "{geometry:?}");
+        }
+    }
+}
