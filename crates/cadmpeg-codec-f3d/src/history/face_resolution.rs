@@ -291,7 +291,7 @@ pub(super) fn split_cuts_along(
     !before.values().any(|other| plane.opposes(other))
         && after
             .iter()
-            .any(|(face, other)| !before.contains_key(face) && plane.opposes(other))
+            .any(|(face, other)| plane.opposes(other) && !preceding.faces.contains(face))
 }
 
 /// The plane of a planar face, with the normal that points out of its body.

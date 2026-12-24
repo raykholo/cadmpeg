@@ -21,10 +21,16 @@ struct Across {
     face: i64,
     x: f64,
     forward: bool,
+    plane_read: bool,
 }
 
 const fn across(face: i64, x: f64, forward: bool) -> Across {
-    Across { face, x, forward }
+    Across {
+        face,
+        x,
+        forward,
+        plane_read: true,
+    }
 }
 
 fn topology(rows: &[Across]) -> AsmHistoricalTopology {
@@ -41,6 +47,9 @@ fn topology(rows: &[Across]) -> AsmHistoricalTopology {
             face: row.face,
             forward: row.forward,
         });
+        if !row.plane_read {
+            continue;
+        }
         topology.surface_planes.push(AsmHistoricalPlane {
             surface,
             origin: Point3::new(row.x, 0.0, 0.0),
@@ -184,6 +193,17 @@ fn an_opposed_face_before_the_split_leaves_the_tool_unnamed() {
     let opposed = across(105, 4.0, false);
     let after = [STEP, opposed, across(107, 4.0, false)];
     assert!(named(operand([0, 0], &[TOOL]), &[&[STEP, opposed], &after]).is_empty());
+}
+
+#[test]
+fn an_opposed_face_whose_plane_was_not_read_before_is_not_new() {
+    let opposed = across(103, 4.0, false);
+    let unread = Across {
+        plane_read: false,
+        ..opposed
+    };
+    let before = [STEP, LEFT, RIGHT, unread];
+    assert!(named(operand([0, 0], &[TOOL]), &[&before, &CUT]).is_empty());
 }
 
 #[test]
