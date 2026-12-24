@@ -33,7 +33,7 @@ use super::skamp::{
 };
 use crate::decode::sketch_transfer::constraints::{
     section_linear_distance_vectors, section_solver_relation_is_disabled,
-    section_zero_difference_line,
+    section_unspanned_distance_axis, section_zero_difference_line,
 };
 use crate::decode::sketch_transfer::loci::{
     active_complete_section_skamps, section_skamp_arc_midpoint_source,
@@ -466,7 +466,19 @@ pub(in crate::decode) fn resolved_section_coordinates_with_losses(
             &points,
             &saved_segment_points,
             &ambiguous_point_ids,
-        ) else {
+        )
+        .or_else(|| {
+            // A pair with both ordinates stored gains nothing from the row.
+            section_unspanned_distance_axis(definition, relation, &ambiguous_point_ids)
+                .map(|(_, axis)| axis)
+                .filter(|axis| {
+                    [first, second].iter().any(|point| {
+                        points
+                            .get(point)
+                            .is_none_or(|ordinates| ordinates[axis.index()].is_none())
+                    })
+                })
+        }) else {
             continue;
         };
         let Some(magnitude) =

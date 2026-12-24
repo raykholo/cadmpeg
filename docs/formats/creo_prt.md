@@ -4272,7 +4272,9 @@ Equal `u` selects a vertical distance and equal
 `v` selects a horizontal distance. When neither ordinate pair selects an axis,
 no segment spans the points, and the sign is `1` or `f6`, the axis of `b`
 selects the distance. A point that only line ends carry is then the end of the
-line with the lowest external identifier. A geometry that selects the other axis
+line with the lowest external identifier. The row then also supplies its signed
+difference on that axis to the coordinate solver when one of the two ordinates
+is not stored. A geometry that selects the other axis
 leaves the relation native. The selected `dimtab_ptr` row is the
 driving parameter independently of whether both point coordinates are
 evaluated.

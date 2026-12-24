@@ -353,3 +353,25 @@ fn a_signed_relation_refuses_an_operand_axis_that_the_geometry_excludes() {
     ));
     assert!(losses.is_empty());
 }
+
+#[test]
+fn a_signed_relation_between_separate_points_solves_only_its_operand_axis() {
+    for (sign, expected) in [(1, 3.0), (0xf6, -3.0)] {
+        let mut definition = separate_points_definition(SectionAxis::U, [[0.0, 0.0]; 2]);
+        definition.relations.as_mut().expect("relations").rows[0].sign = sign;
+        replace_points(
+            definition.variables.as_mut().expect("variables"),
+            vec![FeatureSectionPoint {
+                point_id: 1,
+                u: Some(0.0),
+                v: Some(0.0),
+            }],
+        );
+
+        let coordinates =
+            with_service_context(|ctx| resolved_section_coordinates(ctx, &definition))
+                .expect("test section solve");
+
+        assert_eq!(coordinates.get(&5), Some(&[Some(expected), None]));
+    }
+}

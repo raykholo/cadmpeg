@@ -887,7 +887,7 @@ coordinates. Neither case permits an endpoint substitution or an invented point.
 
 **Question.** What numerical or solver role does a complete `ed <tail8>` image have in a variable outside coordinate types `1` and `2`?
 
-**Known.** `creo_prt.md` §5 "Within each" defines the complete nine-byte full-width image. Coordinate types `1` and `2` decode its finite binary64 payload; other variable types retain an opaque scalar role.
+**Known.** `creo_prt.md` §5 "Within each" defines the complete nine-byte full-width image. Coordinate types `1` and `2` decode its finite binary64 payload; other variable types retain an opaque scalar role. A type-0 row has the ordinal of a `dimtab_ptr` row as its key and repeats the value bytes of that row, so the dimension row gives its numeric value; the 42 type-0 rows of `nist_ctc_01_asme1_rd_cr10030.prt.5` show this, and none of them stores `ed`.
 
 **Need.** Define the complete owning field and variable-type contracts before numerically admitting an opaque full-width variable or assigning solver state to it.
 
@@ -956,7 +956,7 @@ a fallback.
 
 **Question.** Which independently owned scalar roles assign numeric semantics to full-width `var_arr` images outside point-coordinate types `1` and `2`?
 
-**Known.** `creo_prt.md` §5 defines complete nine-byte framing and numeric coordinate roles. Other full-width variable fields retain their exact images as opaque values. A finite IEEE reconstruction alone does not establish a numeric role. Opaque values do not select dimensions or receive equation-derived replacements. Point keys, radius keys, variable ordinals, dimension selectors, and external identifiers remain distinct namespaces.
+**Known.** `creo_prt.md` §5 defines complete nine-byte framing and numeric coordinate roles. It also joins a type-0 row to the dimension row whose ordinal equals its key. Other full-width variable fields retain their exact images as opaque values. A finite IEEE reconstruction alone does not establish a numeric role. Opaque values do not select dimensions or receive equation-derived replacements. Point keys, radius keys, variable ordinals, dimension selectors, and external identifiers remain distinct namespaces.
 
 **Need.** Obtain complete source productions and independent saved-value or authored-property joins for each remaining variable role. Preserve physical framing and source values while those semantics remain unresolved.
 

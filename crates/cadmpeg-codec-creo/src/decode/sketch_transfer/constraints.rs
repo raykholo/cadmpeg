@@ -2215,6 +2215,29 @@ pub(in super::super) fn section_linear_distance_axis(
     })
 }
 
+/// The point pair of a signed type-zero relation that no segment spans, and the
+/// axis that its second operand vector states.
+pub(in super::super) fn section_unspanned_distance_axis(
+    definition: &crate::feature::definitions::FeatureDefinition,
+    relation: &crate::feature::definitions::FeatureRelation,
+    ambiguous_point_ids: &BTreeSet<u32>,
+) -> Option<([u32; 2], SectionAxis)> {
+    (relation.relation_type == 0 && matches!(relation.sign, 1 | 0xf6)).then_some(())?;
+    let vectors = relation.operand_vectors?;
+    let axis = section_linear_distance_axis(vectors)?;
+    let [Some(first), Some(second), _, _] = vectors[0] else {
+        return None;
+    };
+    let spanned = section_segment_rows(definition).iter().any(|segment| {
+        segment.point_ids() == [first, second] || segment.point_ids() == [second, first]
+    });
+    (first != second
+        && !spanned
+        && !ambiguous_point_ids.contains(&first)
+        && !ambiguous_point_ids.contains(&second))
+    .then_some(([first, second], axis))
+}
+
 /// The distance that a signed type-zero relation states between two points
 /// that no segment spans, on the axis of its second operand vector.
 ///
@@ -2228,20 +2251,10 @@ fn operand_axis_distance_constraint(
     solved_axis: impl FnOnce([u32; 2]) -> Option<SectionAxis>,
     parameter: ParameterId,
 ) -> Option<SectionRelationKind> {
-    (relation.relation_type == 0 && matches!(relation.sign, 1 | 0xf6)).then_some(())?;
-    let vectors = relation.operand_vectors?;
-    let axis = section_linear_distance_axis(vectors)?;
-    let [Some(first_id), Some(second_id), _, _] = vectors[0] else {
-        return None;
-    };
-    (first_id != second_id
-        && !ambiguous_point_ids.contains(&first_id)
-        && !ambiguous_point_ids.contains(&second_id))
-    .then_some(())?;
-    let spanned = section_segment_rows(definition).iter().any(|segment| {
-        segment.point_ids() == [first_id, second_id] || segment.point_ids() == [second_id, first_id]
-    });
-    (!spanned && solved_axis([first_id, second_id]).is_none_or(|solved| solved == axis))
+    let ([first_id, second_id], axis) =
+        section_unspanned_distance_axis(definition, relation, ambiguous_point_ids)?;
+    solved_axis([first_id, second_id])
+        .is_none_or(|solved| solved == axis)
         .then_some(())?;
     let first = section_shared_point_locus(definition, sketch, first_id)?;
     let second = section_shared_point_locus(definition, sketch, second_id)?;
