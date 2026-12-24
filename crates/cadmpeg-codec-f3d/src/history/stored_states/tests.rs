@@ -414,6 +414,67 @@ fn read_states(
     states.0
 }
 
+/// The history `bytes` with `state_id` as the stored identity of its head,
+/// the first `delta_state` record.
+fn with_head_identity(mut bytes: Vec<u8>, state_id: i64) -> Vec<u8> {
+    let name = b"delta_state";
+    let at = bytes
+        .windows(name.len())
+        .position(|window| window == name)
+        .expect("a delta_state record")
+        + name.len();
+    assert_eq!(bytes[at], 0x04);
+    bytes[at + 1..at + 9].copy_from_slice(&state_id.to_le_bytes());
+    bytes
+}
+
+#[test]
+fn a_head_with_identity_zero_is_the_state_after_the_greatest_identity() {
+    let numbered = CHANGES.history_smbh();
+    let unnumbered = with_head_identity(numbered.clone(), 0);
+    let ids = super::state_ids(&blob(&unnumbered)).expect("state headers");
+    assert_eq!(super::state_ids(&blob(&numbered)), Some(ids.clone()));
+    assert!(!ids.contains_key(&0));
+
+    let head = crate::test_support::with_decode_context(|ctx| {
+        let reader = StateReader::new(Tolerances::default(), MAX_STATE_WORK);
+        read_head(ctx, &unnumbered, &reader)
+            .expect("no ceiling")
+            .expect("history read")
+            .head
+    });
+    assert_eq!(ids.keys().next_back(), Some(&head));
+
+    let (current, wanted) = head_bodies_and_states(&unnumbered);
+    let read = |bytes: &[u8]| {
+        crate::test_support::with_decode_context(|ctx| {
+            read_states(ctx, bytes, &current, &wanted)
+                .into_iter()
+                .map(|(want, records)| {
+                    let records = records.unwrap_or_else(|reason| panic!("{reason}"));
+                    (want, records.records)
+                })
+                .collect::<Vec<_>>()
+        })
+    };
+    let states = read(&unnumbered);
+    assert_eq!(states.len(), CHANGES.states);
+    assert_eq!(states, read(&numbered));
+}
+
+#[test]
+fn a_head_keeps_an_identity_that_is_its_own() {
+    assert_eq!(
+        super::unnumbered_head([(4, None), (3, Some(0))].into_iter()),
+        None
+    );
+    assert_eq!(super::unnumbered_head([(0, None)].into_iter()), None);
+    assert_eq!(
+        super::unnumbered_head([(3, Some(2)), (0, Some(0)), (4, None)].into_iter()),
+        None
+    );
+}
+
 #[test]
 fn each_stored_state_decodes_as_the_model_decode_does() {
     let bytes = CHANGES.history_smbh();

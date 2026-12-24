@@ -662,7 +662,14 @@ fn component_occurrence_derives_base_ordinal_and_requires_nonzero_placed_ordinal
             if placed { 347 } else { 219 }
         )
     };
-    for (ordinal, placed) in [(1, false), (1, true), (2, true), (u32::MAX, true)] {
+    for (ordinal, placed) in [
+        (1, false),
+        (2, false),
+        (u32::MAX, false),
+        (1, true),
+        (2, true),
+        (u32::MAX, true),
+    ] {
         let suffix = if placed { matrix } else { "" };
         let wire = format!("{prefix}{ordinal}{suffix}{}}}", owner(placed));
         let occurrence: crate::records::feature::assembly_features::DesignComponentOccurrence =
@@ -673,7 +680,7 @@ fn component_occurrence_derives_base_ordinal_and_requires_nonzero_placed_ordinal
         );
         assert_eq!(occurrence.occurrence_ordinal(), ordinal);
     }
-    for (ordinal, placed) in [(0, false), (0, true), (2, false), (u32::MAX, false)] {
+    for (ordinal, placed) in [(0, false), (0, true)] {
         let suffix = if placed { matrix } else { "" };
         let wire = format!("{prefix}{ordinal}{suffix}{}}}", owner(placed));
         let error = serde_json::from_str::<
