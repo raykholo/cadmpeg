@@ -159,5 +159,6 @@ fn face_recipe_boundary_accepts_the_stream_end() {
 
 mod group_records;
 mod nested_records;
+mod recipes_between;
 
 mod face_prefix;

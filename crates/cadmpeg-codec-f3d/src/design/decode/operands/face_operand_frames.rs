@@ -154,6 +154,37 @@ fn find_unique_recipe<'a>(
     })
 }
 
+/// What `read` takes from the recipes of `stream` that start after `after` and
+/// before `before`, by offset, and in the order of `recipes` at one offset.
+pub(super) fn with_recipes_between<'a, R>(
+    recipes: &'a [ConstructionRecipe],
+    stream: &str,
+    (after, before): (u64, u64),
+    read: impl FnOnce(&mut dyn Iterator<Item = &'a ConstructionRecipe>) -> Option<R>,
+) -> Option<R> {
+    if recipes.len() < 16 {
+        let mut between = recipes
+            .iter()
+            .filter(|recipe| {
+                recipe.byte_offset > after
+                    && recipe.byte_offset < before
+                    && native_stream(&recipe.id) == Some(stream)
+            })
+            .collect::<Vec<_>>();
+        between.sort_by_key(|recipe| recipe.byte_offset);
+        return read(&mut between.into_iter());
+    }
+    with_recipe_index_cache(recipes, |by_stream| {
+        let entries = by_stream.get(stream)?;
+        let first = entries.partition_point(|&(_, offset, _)| offset <= after);
+        let mut between = entries[first..]
+            .iter()
+            .take_while(|&&(_, offset, _)| offset < before)
+            .map(|&(index, _, _)| &recipes[index]);
+        read(&mut between)
+    })
+}
+
 #[derive(Clone, Copy)]
 pub(crate) struct FaceOperandFrame<'a> {
     pub(crate) scope: &'a DesignParameterScope,

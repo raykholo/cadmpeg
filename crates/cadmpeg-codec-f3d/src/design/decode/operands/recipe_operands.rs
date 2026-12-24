@@ -3,6 +3,7 @@
 
 use super::edge_operands::edge_recipe_terminal_delta;
 use super::entity_selections::parse_entity_selection_frame;
+use super::face_operand_frames::with_recipes_between;
 use super::recipe_structure::{
     edge_recipe_local_topology_references, edge_recipe_structure_within,
     surface_patch_recipe_structure, RECIPE_SIDE_SEARCH_WORK,
@@ -114,15 +115,15 @@ pub(crate) fn parse_recipe_operand(
         }
         RecipeOperandTerminator::NextIndexedAfterRecipe { limit } => {
             let recipe_record_byte_offset = u64::try_from(offsets[3]).ok()?;
-            let recipe = recipes
-                .iter()
-                .filter(|recipe| {
-                    recipe.byte_offset > recipe_record_byte_offset
-                        && recipe.byte_offset < limit
-                        && recipe.kind == recipe_kind
-                        && native_stream(&recipe.id) == Some(stream)
-                })
-                .min_by_key(|recipe| recipe.byte_offset)?;
+            let recipe = with_recipes_between(
+                recipes,
+                stream,
+                (recipe_record_byte_offset, limit),
+                |between| {
+                    let mut matches = between.filter(|recipe| recipe.kind == recipe_kind);
+                    matches.next()
+                },
+            )?;
             if recipe_kind == ConstructionRecipeKind::Edge
                 && parse_entity_selection_frame(
                     bytes,
@@ -170,16 +171,16 @@ pub(crate) fn parse_recipe_operand(
     }
     let recipe_record_byte_offset = u64::try_from(offsets[3]).ok()?;
     let next_byte_offset = u64::try_from(offsets[4]).ok()?;
-    let mut matches = recipes.iter().filter(|recipe| {
-        recipe.byte_offset > recipe_record_byte_offset
-            && recipe.byte_offset < next_byte_offset
-            && recipe.kind == recipe_kind
-            && native_stream(&recipe.id) == Some(stream)
-    });
-    let recipe = matches.next()?;
-    if matches.next().is_some() {
-        return None;
-    }
+    let recipe = with_recipes_between(
+        recipes,
+        stream,
+        (recipe_record_byte_offset, next_byte_offset),
+        |between| {
+            let mut matches = between.filter(|recipe| recipe.kind == recipe_kind);
+            let recipe = matches.next()?;
+            matches.next().is_none().then_some(recipe)
+        },
+    )?;
     let (recipe_prefix_at, recipe_prefix_bytes) = recipe_record_prefix(
         bytes,
         offsets[3],

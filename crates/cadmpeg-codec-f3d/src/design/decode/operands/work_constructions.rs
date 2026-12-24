@@ -469,15 +469,16 @@ pub(in crate::design::decode) fn work_plane_recipe_input(
                     .and_then(|after| crate::metastream::next_indexed_record_offset(bytes, after))
                     .and_then(|next| u64::try_from(next).ok())
                     == Some(parsed.next_byte_offset)
-                    && recipes
-                        .iter()
-                        .filter(|recipe| {
-                            native_stream(&recipe.id) == Some(stream)
-                                && recipe.byte_offset > parsed.recipe_record_byte_offset
-                                && recipe.byte_offset < parsed.next_byte_offset
-                        })
-                        .count()
-                        == 1
+                    && super::face_operand_frames::with_recipes_between(
+                        recipes,
+                        stream,
+                        (parsed.recipe_record_byte_offset, parsed.next_byte_offset),
+                        |between| {
+                            between.next()?;
+                            between.next().is_none().then_some(())
+                        },
+                    )
+                    .is_some()
             })
             .map(|parsed| (kind, parsed.recipe_id))
         });
