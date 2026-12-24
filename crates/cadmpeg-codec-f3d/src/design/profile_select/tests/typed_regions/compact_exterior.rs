@@ -287,7 +287,7 @@ fn plate_group_regions(island_copies: bool) -> Option<Vec<SketchProfileRegion>> 
         .collect::<Vec<_>>();
     let curves = (31u32..)
         .zip(1..=count)
-        .map(|(record, id)| curve(record, id, 0))
+        .map(|(record, id)| stream_sketch_curve(record, id, 0))
         .collect::<Vec<_>>();
     let sketches = [Sketch {
         id: sketch_id,
@@ -314,7 +314,7 @@ fn plate_group_regions(island_copies: bool) -> Option<Vec<SketchProfileRegion>> 
             })
             .collect(),
     };
-    let mut stored = selection(10, 0, 1, true);
+    let mut stored = loop_selection(10, 0, &[1], true);
     stored.groups[0].region = vec![ring(1..=5, true)];
     stored.groups[0].further = vec![
         vec![ring(1..=5, true), ring(6..=count, false)],
