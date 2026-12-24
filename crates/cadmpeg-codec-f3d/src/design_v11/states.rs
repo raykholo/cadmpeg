@@ -1468,6 +1468,15 @@ struct Consumed {
     unlisted_scope: bool,
 }
 
+/// The position of the first of `names` with each name.
+fn first_positions<'n>(names: impl Iterator<Item = &'n str>) -> HashMap<&'n str, usize> {
+    let mut positions = HashMap::new();
+    for (position, name) in names.enumerate() {
+        positions.entry(name).or_insert(position);
+    }
+    positions
+}
+
 /// For each of the histories whose blobs have the basenames `names`, by
 /// index, the histories that share a body with it: an item of `entries` whose
 /// state lies in one consumes a body of the other, or one entity suffix
@@ -1499,6 +1508,7 @@ fn history_links(
             links[right].insert(left);
         }
     };
+    let positions = first_positions(names.iter().copied());
     let mut entities = BTreeMap::new();
     for binding in bindings {
         let Some(stream) = crate::ids::native_stream(binding.id()) else {
@@ -1507,7 +1517,7 @@ fn history_links(
         if document_prefix(stream) != prefix {
             continue;
         }
-        let Some(history) = names.iter().position(|name| *name == binding.blob_name()) else {
+        let Some(&history) = positions.get(binding.blob_name()) else {
             continue;
         };
         let first = *entities
@@ -1622,6 +1632,7 @@ fn wants(
     planned: &[Planned],
     consumed: &[Consumed],
 ) -> Vec<Vec<Option<Want>>> {
+    let mut kept = consumed.iter().map(KeptBodies::new).collect::<Vec<_>>();
     planned
         .iter()
         .map(|planned| {
@@ -1629,23 +1640,61 @@ fn wants(
             planned
                 .targets
                 .iter()
-                .zip(consumed)
-                .map(|(target, consumed)| {
+                .zip(&mut kept)
+                .map(|(target, kept)| {
                     target.map(|state| Want {
                         state,
-                        consumed: consumed
-                            .placed
-                            .iter()
-                            .filter(|(_, consumer)| {
-                                consumer.is_some_and(|consumer| consumer > position)
-                            })
-                            .map(|(key, _)| *key)
-                            .collect(),
+                        consumed: kept.after(position),
                     })
                 })
                 .collect()
         })
         .collect()
+}
+
+/// The consumed bodies that the states of one history keep. The set changes
+/// only at the position of a consumer.
+struct KeptBodies<'c> {
+    placed: &'c BTreeMap<u64, Option<usize>>,
+    /// The positions of the consumers, sorted.
+    consumers: Vec<usize>,
+    /// The last set, with the number of consumers at or before its position.
+    last: Option<(usize, Arc<BTreeSet<u64>>)>,
+}
+
+impl<'c> KeptBodies<'c> {
+    fn new(consumed: &'c Consumed) -> Self {
+        let mut consumers = consumed
+            .placed
+            .values()
+            .filter_map(|consumer| *consumer)
+            .collect::<Vec<_>>();
+        consumers.sort_unstable();
+        Self {
+            placed: &consumed.placed,
+            consumers,
+            last: None,
+        }
+    }
+
+    /// The keys of the bodies whose consumer is after `position`.
+    fn after(&mut self, position: usize) -> Arc<BTreeSet<u64>> {
+        let passed = self
+            .consumers
+            .partition_point(|consumer| *consumer <= position);
+        if let Some((_, keys)) = self.last.as_ref().filter(|(at, _)| *at == passed) {
+            return Arc::clone(keys);
+        }
+        let keys = Arc::new(
+            self.placed
+                .iter()
+                .filter(|(_, consumer)| consumer.is_some_and(|consumer| consumer > position))
+                .map(|(key, _)| *key)
+                .collect::<BTreeSet<_>>(),
+        );
+        self.last = Some((passed, Arc::clone(&keys)));
+        keys
+    }
 }
 
 /// The loss of the items of `entries` that change a state the walk does not
@@ -1656,12 +1705,14 @@ fn unstated(
     entries: &[Entry<'_>],
     planned: &[Planned],
 ) -> Option<LossNote> {
+    let stated = planned
+        .iter()
+        .map(|planned| planned.entry)
+        .collect::<HashSet<_>>();
     let features = entries
         .iter()
         .enumerate()
-        .filter(|(index, entry)| {
-            entry.unstated() && !planned.iter().any(|planned| planned.entry == *index)
-        })
+        .filter(|(index, entry)| entry.unstated() && !stated.contains(index))
         .map(|(_, entry)| entry)
         .map(|entry| entry.feature.as_str())
         .collect::<BTreeSet<_>>();
@@ -2680,17 +2731,16 @@ impl<'r> Reader<'r, '_> {
                 Some(((stream.as_str(), *record), position))
             })
             .collect::<crate::history_records::fast_map::FastMap<_, _>>();
+        let prefix = history_prefix(self.scope.definition.as_str());
+        let blobs = first_positions(histories.iter().map(|history| history.name));
         for binding in self.bindings.iter().filter(|binding| binding.history_only) {
             let Some(stream) = crate::ids::native_stream(binding.id()) else {
                 continue;
             };
-            if document_prefix(stream) != history_prefix(self.scope.definition.as_str()) {
+            if document_prefix(stream) != prefix {
                 continue;
             }
-            let Some(at) = histories
-                .iter()
-                .position(|history| history.name == binding.blob_name())
-            else {
+            let Some(&at) = blobs.get(binding.blob_name()) else {
                 continue;
             };
             let key = binding.asm_body_key;
@@ -2813,7 +2863,7 @@ impl<'r> Reader<'r, '_> {
             let history = &histories[index];
             let head = heads[index].map(|state| Want {
                 state,
-                consumed: BTreeSet::new(),
+                consumed: Arc::default(),
             });
             let keys = consumed[index].keys();
             let unconsumed = consumed[index].unconsumed();
@@ -3055,7 +3105,7 @@ impl<'r> Reader<'r, '_> {
                         let (attempt, state, revision) = &fork.value;
                         let head = heads[index].map(|state| Want {
                             state,
-                            consumed: BTreeSet::new(),
+                            consumed: Arc::default(),
                         });
                         let projected =
                             owners[index].is_some() || !consumed[index].unconsumed().is_empty();
@@ -3162,7 +3212,7 @@ impl<'r> Reader<'r, '_> {
                         let (attempt, state, revision) = &fork.value;
                         let head = heads[index].map(|state| Want {
                             state,
-                            consumed: BTreeSet::new(),
+                            consumed: Arc::default(),
                         });
                         let projected =
                             owners[index].is_some() || !consumed[index].unconsumed().is_empty();
@@ -3247,7 +3297,7 @@ impl<'r> Reader<'r, '_> {
         for ((read, head), owners) in reads.iter_mut().zip(chain.heads).zip(chain.consumed) {
             let target = head.map(|state| Want {
                 state,
-                consumed: BTreeSet::new(),
+                consumed: Arc::default(),
             });
             match read {
                 Ok(walk) => {

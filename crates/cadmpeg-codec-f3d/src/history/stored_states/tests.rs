@@ -197,7 +197,7 @@ fn a_want_of_the_head_state_that_keeps_consumed_bodies_is_read() {
         .expect("head state");
     let want = Want {
         state: head,
-        consumed: BTreeSet::from([1]),
+        consumed: BTreeSet::from([1]).into(),
     };
     crate::test_support::with_decode_context(|ctx| {
         let reader = StateReader::new(Tolerances::default(), MAX_STATE_WORK);
@@ -235,7 +235,7 @@ fn a_plain_want_of_the_head_state_holds_its_unnamed_bodies_only_where_the_states
         .expect("head state");
     let want = Want {
         state: head,
-        consumed: BTreeSet::new(),
+        consumed: std::sync::Arc::default(),
     };
     for unnamed in [false, true] {
         crate::test_support::with_decode_context(|ctx| {
@@ -282,7 +282,7 @@ fn plain_wants(states: &[i64]) -> BTreeSet<Want> {
         .iter()
         .map(|state| Want {
             state: *state,
-            consumed: BTreeSet::new(),
+            consumed: std::sync::Arc::default(),
         })
         .collect()
 }
@@ -387,7 +387,7 @@ fn head_bodies_and_states(bytes: &[u8]) -> (BTreeSet<cadmpeg_ir::ids::BodyId>, B
         .into_keys()
         .map(|state| Want {
             state,
-            consumed: BTreeSet::new(),
+            consumed: std::sync::Arc::default(),
         })
         .collect::<BTreeSet<_>>();
     let current = crate::test_support::with_decode_context(|ctx| {

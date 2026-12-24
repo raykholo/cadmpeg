@@ -160,8 +160,8 @@ pub(crate) struct Blob<'a> {
 pub(crate) struct Want {
     pub(crate) state: i64,
     /// The body-map keys of the consumed bodies of the head that the state
-    /// holds.
-    pub(crate) consumed: BTreeSet<u64>,
+    /// holds. The wants of one history share the sets that are equal.
+    pub(crate) consumed: std::sync::Arc<BTreeSet<u64>>,
 }
 
 fn wants_at(wanted: &BTreeSet<Want>, state: i64) -> impl Iterator<Item = &Want> {
@@ -169,7 +169,7 @@ fn wants_at(wanted: &BTreeSet<Want>, state: i64) -> impl Iterator<Item = &Want> 
         .range(
             Want {
                 state,
-                consumed: BTreeSet::new(),
+                consumed: std::sync::Arc::default(),
             }..,
         )
         .take_while(move |want| want.state == state)

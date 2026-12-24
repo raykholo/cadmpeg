@@ -665,7 +665,7 @@ fn walks(
 fn want(state: i64, consumed: &[u64]) -> Want {
     Want {
         state,
-        consumed: consumed.iter().copied().collect(),
+        consumed: consumed.iter().copied().collect::<BTreeSet<_>>().into(),
     }
 }
 
@@ -1088,6 +1088,30 @@ fn the_states_before_the_first_consumer_of_a_body_want_it_and_the_read_keeps_a_b
             vec![Some(want(1, &[5, 6]))],
         ]
     );
+}
+
+#[test]
+fn states_between_two_consumers_share_one_set_of_kept_bodies() {
+    let consumed = Consumed {
+        placed: BTreeMap::from([(5, Some(1)), (6, Some(4)), (7, None), (8, Some(4))]),
+        ..Consumed::default()
+    };
+    let mut kept = super::KeptBodies::new(&consumed);
+    let mut previous = None;
+    for position in (0..6).rev() {
+        let keys = kept.after(position);
+        let filtered = consumed
+            .placed
+            .iter()
+            .filter(|(_, consumer)| consumer.is_some_and(|consumer| consumer > position))
+            .map(|(key, _)| *key)
+            .collect::<BTreeSet<_>>();
+        assert_eq!(*keys, filtered, "position {position}");
+        if let Some(previous) = &previous {
+            assert_eq!(std::sync::Arc::ptr_eq(previous, &keys), **previous == filtered);
+        }
+        previous = Some(keys);
+    }
 }
 
 #[test]

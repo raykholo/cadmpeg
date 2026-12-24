@@ -166,7 +166,7 @@ fn equal_active_revisions_leave_the_delta_empty() {
 fn want(state: i64) -> Want {
     Want {
         state,
-        consumed: BTreeSet::default(),
+        consumed: std::sync::Arc::default(),
     }
 }
 
