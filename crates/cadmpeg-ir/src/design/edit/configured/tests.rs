@@ -676,6 +676,13 @@ fn the_base_resolves_with_the_scope_arrangements_in_force() {
     assert_eq!(parameters[&parameter_id(3)].value, Some(number(30.0)));
     assert!(!parameters[&parameter_id(3)].overridden);
 
+    let numbers = document.active_numbers();
+    let bound = |dimension: Dimension<f64>| numbers.of(&dimension, |value| value);
+    assert_eq!(bound(Dimension::Literal(4.0)), Some(4.0));
+    assert_eq!(bound(Dimension::Parameter(parameter_id(1))), Some(25.0));
+    assert_eq!(bound(Dimension::Negated(parameter_id(3))), Some(-30.0));
+    assert_eq!(bound(Dimension::Parameter(parameter_id(99))), None);
+
     let features = document.configured_feature_states(&scope(), None).unwrap();
     assert_eq!(features[&feature_id(1)].suppressed, Some(false));
     assert_eq!(features[&feature_id(2)].suppressed, Some(true));

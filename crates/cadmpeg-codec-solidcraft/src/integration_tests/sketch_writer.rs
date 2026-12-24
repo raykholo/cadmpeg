@@ -1333,6 +1333,58 @@ fn assembly_survives_generated_json_round_trip() {
     assert_eq!(ir.design.features.iter().filter(|feature| matches!(&feature.definition.operation, FeatureOperation::Joint(joint) if matches!(joint.kind, JointKind::Motion { motion: JointMotion::Rigid, .. }))).count(), 1);
 }
 
+/// A joint offset that binds a parameter is written as the number of the
+/// parameter, and one loss names the joint. An offset that binds no parameter
+/// of the document refuses the joint.
+#[test]
+fn a_joint_offset_that_binds_a_parameter_is_written_as_its_number() {
+    use cadmpeg_ir::codec::write::{target::TargetRequest, EncodeInput, Encoder};
+    use cadmpeg_ir::design::dimension::Dimension;
+    use cadmpeg_ir::design::feature::FeatureOperation;
+    use cadmpeg_ir::design::ids::ParameterId;
+    use cadmpeg_ir::design::ops::shared::JointKind;
+    let bound = |ir: &mut CadIr, id: ParameterId| {
+        let joint = ir
+            .design
+            .features
+            .iter_mut()
+            .find_map(|feature| match &mut feature.definition.operation {
+                FeatureOperation::Joint(joint) => Some(joint),
+                _ => None,
+            })
+            .unwrap();
+        let JointKind::Motion { offset, .. } = &mut joint.kind else {
+            panic!("a motion joint")
+        };
+        offset.z = Some(Dimension::Negated(id));
+    };
+    let mut ir = assembly_ir();
+    let width = ir.design.parameters[0].id.clone();
+    bound(&mut ir, width);
+    assert_eq!(generate(&ir)["assembly"]["joints"][0]["offset"], json!(-10.0));
+    let request = || TargetRequest::Explicit("solidcraft:json-v87");
+    let encoder = crate::test_support::encoder();
+    let plan = encoder
+        .plan(EncodeInput::new(&ir, None).with_target(request()))
+        .unwrap();
+    let code = crate::loss::SolidcraftLossCode::WriterJointParameterBaked.kind();
+    assert_eq!(
+        plan.report()
+            .losses
+            .iter()
+            .filter(|loss| loss.code == code)
+            .count(),
+        1
+    );
+    bound(
+        &mut ir,
+        ParameterId::mint("synthetic:test:parameter#absent").unwrap(),
+    );
+    assert!(encoder
+        .plan(EncodeInput::new(&ir, None).with_target(request()))
+        .is_err());
+}
+
 pub(super) fn reversed_plane_ir() -> CadIr {
     use cadmpeg_ir::design::construction::{Construction, PlaneValue};
     use cadmpeg_ir::design::dimension::Dimension;

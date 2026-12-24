@@ -70,7 +70,7 @@ use crate::report::strictness::Strictness;
 use crate::report::Severity;
 use crate::CadIr;
 
-pub use configured::{ConfiguredFeature, ConfiguredOccurrence, ConfiguredParameter};
+pub use configured::{ActiveNumbers, ConfiguredFeature, ConfiguredOccurrence, ConfiguredParameter};
 pub use effective::ResolvedOccurrence;
 pub use eval::{cache_value, evaluate, kind_value, EvalError, Value};
 pub(crate) use eval::{check_types, kind_type, unit_factor, ExpressionSite, Type};

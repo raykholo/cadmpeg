@@ -1890,6 +1890,12 @@ fn build_document(
         .any(|feature| is_joint(feature) && !suppressed.contains(&feature.id));
     let mut omitted = BTreeSet::new();
     let mut joint_targets: BTreeMap<FeatureId, Vec<NonBlankString>> = BTreeMap::new();
+    let numbers = if has_joints {
+        ir.active_numbers()
+    } else {
+        cadmpeg_ir::design::edit::ActiveNumbers::default()
+    };
+    let mut baked_offsets = Vec::new();
     for item in &lowered.features {
         if suppressed.contains(&item.feature.id) {
             continue;
@@ -1901,7 +1907,10 @@ fn build_document(
         }
         if let FeatureOperation::Joint(joint) = &item.feature.definition.operation {
             let name = item.feature.name.as_deref().unwrap_or("Joint");
-            let mut record = super::assembly::joint_record(joint, item.id, name, &assembly)?;
+            let mut record = super::assembly::joint_record(joint, item.id, name, &assembly, &numbers)?;
+            if super::assembly::binds_offset(joint) {
+                baked_offsets.push(item.feature.id.as_str());
+            }
             record["suppressed"] = json!(item.suppressed);
             joints.push(record);
             joint_targets
@@ -1909,6 +1918,15 @@ fn build_document(
                 .or_default()
                 .extend(NonBlankString::new(name));
         }
+    }
+    if !baked_offsets.is_empty() {
+        lowered.lineage.losses.borrow_mut().push(
+            SolidcraftLossCode::WriterJointParameterBaked.note(format!(
+                "{} joint(s) hold the current value of the parameters of their offsets and angle, because a SolidCraft joint names no parameter: {}",
+                baked_offsets.len(),
+                baked_offsets.join(", ")
+            )),
+        );
     }
     if !omitted.is_empty() {
         let ids = omitted.iter().map(|id| (id.as_str(), id)).collect();

@@ -48,6 +48,28 @@ pub struct ConfiguredParameter {
     pub overridden: bool,
 }
 
+/// The number that each parameter of a document holds in the active
+/// configuration of its scope, in the canonical unit of its kind.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct ActiveNumbers(BTreeMap<ParameterId, f64>);
+
+impl ActiveNumbers {
+    /// The number that `dimension` states, where `literal` gives the number of
+    /// a value it holds itself. `None` where it binds a parameter that holds
+    /// no number.
+    pub fn of<T: Copy>(
+        &self,
+        dimension: &Dimension<T>,
+        literal: impl FnOnce(T) -> f64,
+    ) -> Option<f64> {
+        match dimension {
+            Dimension::Literal(value) => Some(literal(*value)),
+            Dimension::Parameter(id) => self.0.get(id).copied(),
+            Dimension::Negated(id) => self.0.get(id).map(|number| -number),
+        }
+    }
+}
+
 /// A feature's state in a configuration.
 #[derive(Debug, Clone, PartialEq)]
 pub struct ConfiguredFeature {
@@ -118,6 +140,31 @@ impl<'a> Levels<'a> {
 }
 
 impl CadIr {
+    /// The number of each parameter in the active configuration of its scope.
+    /// A parameter of a scope that does not resolve, and one that holds no
+    /// number, has no entry.
+    #[must_use]
+    pub fn active_numbers(&self) -> ActiveNumbers {
+        ActiveNumbers(
+            self.design
+                .scopes
+                .iter()
+                .filter_map(|scope| {
+                    self.configured_parameters(
+                        &scope.definition,
+                        scope.active_configuration.as_ref(),
+                    )
+                    .ok()
+                })
+                .flatten()
+                .filter_map(|(id, parameter)| match parameter.value? {
+                    ParameterValue::Number(number) => Some((id, number.get())),
+                    _ => None,
+                })
+                .collect(),
+        )
+    }
+
     /// Every parameter of the scope, with its expression and cache in the
     /// configuration (§5.11, §5.13). `None` in `configuration` resolves the
     /// base with the scope's active arrangements.

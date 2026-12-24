@@ -418,11 +418,28 @@ pub(super) fn strings<'a>(value: &'a Value, found: &mut BTreeSet<&'a str>) {
     }
 }
 
+/// Whether an offset or the angle of the motion joint `joint` binds a parameter.
+pub(super) fn binds_offset(joint: &cadmpeg_ir::design::ops::shared::Joint) -> bool {
+    use cadmpeg_ir::design::dimension::Dimension;
+    let cadmpeg_ir::design::ops::shared::JointKind::Motion { offset, .. } = &joint.kind else {
+        return false;
+    };
+    [&offset.x, &offset.y, &offset.z]
+        .into_iter()
+        .flatten()
+        .any(|length| !matches!(length, Dimension::Literal(_)))
+        || offset
+            .angle
+            .as_ref()
+            .is_some_and(|angle| !matches!(angle, Dimension::Literal(_)))
+}
+
 pub(super) fn joint_record(
     joint: &cadmpeg_ir::design::ops::shared::Joint,
     id: u64,
     name: &str,
     plan: &AssemblyPlan,
+    numbers: &cadmpeg_ir::design::edit::ActiveNumbers,
 ) -> Result<Value, cadmpeg_core::CodecError> {
     use cadmpeg_ir::design::construction::{FrameAxis, InputReference};
     use cadmpeg_ir::design::ops::shared::{JointConnector, JointKind, JointMotion};
@@ -453,13 +470,15 @@ pub(super) fn joint_record(
         cadmpeg_ir::design::dimension::Dimension<cadmpeg_ir::scalar::Length>,
     >| match v {
         None => Ok(0.0),
-        Some(cadmpeg_ir::design::dimension::Dimension::Literal(v)) => Ok(v.get()),
-        _ => Err(fail()),
+        Some(length) => numbers
+            .of(length, cadmpeg_ir::scalar::Length::get)
+            .ok_or_else(fail),
     };
     let angle = match &offset.angle {
         None => 0.0,
-        Some(cadmpeg_ir::design::dimension::Dimension::Literal(v)) => v.get(),
-        _ => return Err(fail()),
+        Some(angle) => numbers
+            .of(angle, cadmpeg_ir::scalar::Angle::get)
+            .ok_or_else(fail)?,
     };
     let connector = |connector: &JointConnector| -> Result<Value, cadmpeg_core::CodecError> {
         let JointConnector::Frame(frame) = connector else {

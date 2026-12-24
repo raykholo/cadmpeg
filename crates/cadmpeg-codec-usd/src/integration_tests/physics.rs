@@ -155,6 +155,50 @@ fn joint_write_matches_after_json_with_offset_and_bound_limit() {
     );
 }
 
+/// A limit that binds a parameter is written as the number the parameter holds
+/// in the active configuration, with the sign of the binding.
+#[test]
+fn a_joint_limit_that_binds_a_parameter_is_written_as_its_number() {
+    let (mut ir, _, _) = decode(LAYER).into_parts();
+    let id = cadmpeg_ir::design::ids::ParameterId::mint("test:design:parameter#limit").unwrap();
+    let mut parameter = cadmpeg_test_support::design::length_parameter(
+        id.clone(),
+        ir.design.scopes[0].definition.clone(),
+        "limit",
+        cadmpeg_ir::design::parameter::ParameterDefinition::Driven,
+        Some(std::f64::consts::FRAC_PI_4),
+    );
+    parameter.kind = Some(cadmpeg_ir::design::units::ValueKind::Quantity(
+        cadmpeg_ir::design::units::Quantity::ANGLE,
+    ));
+    ir.design.parameters.push(parameter);
+    let JointKind::Motion { limits, .. } = &mut joint_feature(&mut ir, "/A/Hinge").kind else {
+        panic!("motion joint")
+    };
+    let [AxisLimits::Rotation {
+        limits: Some(bounds),
+        ..
+    }] = limits.as_mut_slice()
+    else {
+        panic!("rotation bounds")
+    };
+    *bounds = Bounds {
+        min: Some(Dimension::Negated(id.clone())),
+        max: Some(Dimension::Parameter(id)),
+    };
+    let (text, report) = encode(&ir);
+    assert!(text.contains("physics:lowerLimit = -45"), "{text}");
+    assert!(text.contains("physics:upperLimit = 45"), "{text}");
+    assert!(
+        report
+            .losses
+            .iter()
+            .all(|loss| !loss.message.contains("joint properties")),
+        "{:#?}",
+        report.losses
+    );
+}
+
 #[test]
 fn joint_writes_and_losses_match_through_cadir_json() {
     let generic = generic_joint(&[

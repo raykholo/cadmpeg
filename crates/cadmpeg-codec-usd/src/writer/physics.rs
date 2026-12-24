@@ -14,6 +14,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use cadmpeg_ir::design::construction::FrameAxis as DesignAxis;
 use cadmpeg_ir::design::dimension::Dimension;
+use cadmpeg_ir::design::edit::ActiveNumbers;
 use cadmpeg_ir::design::feature::{Feature, FeatureOperation};
 use cadmpeg_ir::design::ops::shared::{
     AxisLimits, Coupling, DriveAxis, DriveMode, Joint, JointKind, JointMotion,
@@ -102,6 +103,8 @@ pub(super) struct Plan {
     unshaped_primitives: Vec<ColliderId>,
     /// The joints to write, each with the name of its prim.
     pub(super) joints: Vec<Feature>,
+    /// The numbers of the parameters that joint limits bind.
+    numbers: ActiveNumbers,
     /// The solver settings of each joint, by the id of its design joint
     /// feature, and of each physical material and scene.
     joint_settings: BTreeMap<String, PrimPhysics>,
@@ -537,6 +540,11 @@ impl Plan {
             definition_primitives,
             written_primitives: BTreeSet::new(),
             unshaped_primitives,
+            numbers: if joints.is_empty() {
+                ActiveNumbers::default()
+            } else {
+                ir.active_numbers()
+            },
             joints,
             joint_settings,
             material_settings,
@@ -701,7 +709,11 @@ fn joint_type(joint: &Joint) -> Option<&'static str> {
     })
 }
 
-fn generic_limits(joint: &Joint, scale: f64) -> Option<Vec<GenericAxisBounds>> {
+fn generic_limits(
+    joint: &Joint,
+    scale: f64,
+    numbers: &ActiveNumbers,
+) -> Option<Vec<GenericAxisBounds>> {
     let JointKind::Motion { motion, limits, .. } = &joint.kind else {
         return None;
     };
@@ -743,9 +755,9 @@ fn generic_limits(joint: &Joint, scale: f64) -> Option<Vec<GenericAxisBounds>> {
                 limits: Some(bounds),
                 ..
             } if rotational && *a == axis => {
-                let get = |v: &Option<Dimension<cadmpeg_ir::scalar::Angle>>| match v {
-                    Some(Dimension::Literal(v)) => Some(v.get().to_degrees()),
-                    _ => None,
+                let get = |v: &Option<Dimension<cadmpeg_ir::scalar::Angle>>| {
+                    let angle = numbers.of(v.as_ref()?, cadmpeg_ir::scalar::Angle::get)?;
+                    Some(angle.to_degrees())
                 };
                 Some([get(&bounds.min), get(&bounds.max)])
             }
@@ -754,9 +766,9 @@ fn generic_limits(joint: &Joint, scale: f64) -> Option<Vec<GenericAxisBounds>> {
                 limits: Some(bounds),
                 ..
             } if !rotational && *a == axis => {
-                let get = |v: &Option<Dimension<cadmpeg_ir::scalar::Length>>| match v {
-                    Some(Dimension::Literal(v)) => Some(v.get() / scale),
-                    _ => None,
+                let get = |v: &Option<Dimension<cadmpeg_ir::scalar::Length>>| {
+                    let length = numbers.of(v.as_ref()?, cadmpeg_ir::scalar::Length::get)?;
+                    Some(length / scale)
                 };
                 Some([get(&bounds.min), get(&bounds.max)])
             }
@@ -900,12 +912,18 @@ impl Writer<'_, '_> {
                                 for (slot, bound) in
                                     values.iter_mut().zip([&bounds.min, &bounds.max])
                                 {
-                                    match bound {
-                                        Some(Dimension::Literal(value)) => {
-                                            *slot = Some(value.get().to_degrees());
+                                    let Some(bound) = bound else {
+                                        continue;
+                                    };
+                                    match self
+                                        .physics
+                                        .numbers
+                                        .of(bound, cadmpeg_ir::scalar::Angle::get)
+                                    {
+                                        Some(value) => {
+                                            *slot = Some(value.to_degrees());
                                         }
-                                        Some(_) => self.unwritten.joint_properties += 1,
-                                        None => {}
+                                        None => self.unwritten.joint_properties += 1,
                                     }
                                 }
                                 if !generic {
@@ -937,12 +955,18 @@ impl Writer<'_, '_> {
                                 for (slot, bound) in
                                     values.iter_mut().zip([&bounds.min, &bounds.max])
                                 {
-                                    match bound {
-                                        Some(Dimension::Literal(value)) => {
-                                            *slot = Some(value.get() / self.millimetres_per_unit);
+                                    let Some(bound) = bound else {
+                                        continue;
+                                    };
+                                    match self
+                                        .physics
+                                        .numbers
+                                        .of(bound, cadmpeg_ir::scalar::Length::get)
+                                    {
+                                        Some(value) => {
+                                            *slot = Some(value / self.millimetres_per_unit);
                                         }
-                                        Some(_) => self.unwritten.joint_properties += 1,
-                                        None => {}
+                                        None => self.unwritten.joint_properties += 1,
                                     }
                                 }
                                 if !generic {
@@ -1001,7 +1025,7 @@ impl Writer<'_, '_> {
             }
         }
         let generic_limits = generic
-            .then(|| generic_limits(joint, self.millimetres_per_unit))
+            .then(|| generic_limits(joint, self.millimetres_per_unit, &self.physics.numbers))
             .flatten();
         let limit_axes: &[&str] = if joint_type == "PhysicsJoint" && !generic {
             &["transX", "transY", "rotX", "rotY"]
