@@ -10,7 +10,8 @@ use cadmpeg_ir::design::dimension::Dimension;
 use cadmpeg_ir::design::expr::{MulOp, Node};
 use cadmpeg_ir::design::ids::ContainerId;
 use cadmpeg_ir::design::ops::sketch::{
-    AngleOperands, AngleSector, DefiningRole, DistanceAxis, Planar, PlanarCurve, RadialMeasure, SketchRelation,
+    AngleOperands, AngleSector, DefiningRole, DistanceAxis, Planar, PlanarCurve, RadialMeasure,
+    SketchRelation,
 };
 use cadmpeg_ir::design::parameter::{
     DesignParameter, DimensionDisplay, ParameterDefinition, ParameterOwner,
@@ -369,10 +370,7 @@ fn dimensions_decode_back_by_kind() {
 }
 
 /// The fixture on `plane` whose `tilt` states `sector`.
-fn with_sector(
-    (plane, x, y): (PrincipalEntity, [f64; 3], [f64; 3]),
-    stated: AngleSector,
-) -> CadIr {
+fn with_sector((plane, x, y): (PrincipalEntity, [f64; 3], [f64; 3]), stated: AngleSector) -> CadIr {
     let mut ir = dimensioned(plane, x, y);
     let tilt = constraint_id(SKETCH, "tilt");
     let relation = ir
@@ -390,11 +388,7 @@ fn with_sector(
 
 #[test]
 fn a_directed_angle_of_at_most_a_half_turn_is_written_with_its_sector() {
-    let xy = (
-        PrincipalEntity::XyPlane,
-        [1.0, 0.0, 0.0],
-        [0.0, 1.0, 0.0],
-    );
+    let xy = (PrincipalEntity::XyPlane, [1.0, 0.0, 0.0], [0.0, 1.0, 0.0]);
     let counter_clockwise = AngleSector::Directed {
         second_reversed: false,
         clockwise: false,

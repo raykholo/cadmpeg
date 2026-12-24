@@ -1,9 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 //! Tangent dimensions between a line and a circle, and between two circles.
 
-use super::frame_fixtures::{
-    annotation_frame, companion, owner, placement, SKETCH_ENTITY, STREAM,
-};
+use super::frame_fixtures::{annotation_frame, companion, owner, placement, SKETCH_ENTITY, STREAM};
 use super::{millimetre_parameter, project_dimension_constraints};
 use crate::design::dimensions::{tangent_side, TangentSide, TANGENT_KIND};
 use crate::design::sketches::{SketchConstraintDefinition, SketchEntity, SketchGeometry};
