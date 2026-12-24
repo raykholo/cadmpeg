@@ -156,7 +156,8 @@ impl TrimmedSketchData {
         let eps_gap = (EPS_RING_GAP_FACTOR * tolerance).max(EPS_RING_GAP_FLOOR_MM);
 
         let work = super::ProfileGeometryWork::new();
-        let nodes = super::arrangement_intersection_nodes(sketch, entities, false, eps_cut, &work)?;
+        let nodes =
+            super::arrangement_intersection_nodes(sketch, entities, false, eps_cut, &work, false)?;
         let points = intersection_points(&curves, nodes, eps_cut)?;
         Some(Self {
             curves,

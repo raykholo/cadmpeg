@@ -3193,11 +3193,71 @@ fn curve_arrangement_faces_with_mode(
     ctx: &DecodeContext<'_>,
     mode: ArrangementMode,
 ) -> Result<Option<Vec<SketchArrangementFace>>, CodecError> {
-    let Some(nodes) = arrangement_intersection_nodes(sketch, entities, true, tolerance, work)
-    else {
-        return Ok(None);
+    arrangement_faces(sketch, entities, tolerance, work, ctx, Some(true), mode)
+}
+
+/// The faces of the arrangement of `sketch`. An arrangement that is undefined
+/// with its elliptical arcs is made again without them: no face of that
+/// arrangement names one. `skip_collinear_lines` is `None` when only the end
+/// points of the curves are nodes.
+fn arrangement_faces(
+    sketch: &crate::design::sketches::Sketch,
+    entities: &[crate::design::sketches::SketchEntity],
+    tolerance: f64,
+    work: &ProfileGeometryWork,
+    ctx: &DecodeContext<'_>,
+    skip_collinear_lines: Option<bool>,
+    mode: ArrangementMode,
+) -> Result<Option<Vec<SketchArrangementFace>>, CodecError> {
+    let build = |sketch: &crate::design::sketches::Sketch,
+                 elliptical: bool|
+     -> Result<Option<Vec<SketchArrangementFace>>, CodecError> {
+        let nodes = match skip_collinear_lines {
+            Some(skip) => {
+                arrangement_intersection_nodes(sketch, entities, skip, tolerance, work, elliptical)
+            }
+            None => Some(Vec::new()),
+        };
+        let Some(nodes) = nodes else {
+            return Ok(None);
+        };
+        sketch_arrangement_faces_with_nodes(
+            sketch,
+            entities,
+            tolerance,
+            work,
+            ctx,
+            nodes,
+            (mode, elliptical),
+        )
     };
-    sketch_arrangement_faces_with_nodes(sketch, entities, tolerance, work, ctx, nodes, mode)
+    let faces = build(sketch, true)?;
+    if faces.is_some() || work.arrangement.exhausted() {
+        return Ok(faces);
+    }
+    let members = work.sketch_members(sketch, entities);
+    if !members
+        .iter()
+        .any(|entity| !entity.construction && EllipticalArc::of(&entity.geometry).is_some())
+    {
+        return Ok(None);
+    }
+    // The loops of the sketch can hold an elliptical arc.
+    let mut without = None;
+    if matches!(mode, ArrangementMode::ProfileLoops) && !sketch.profiles.is_empty() {
+        let mut sketch = sketch.clone();
+        sketch.profiles = closed_sketch_profiles(
+            ctx,
+            &sketch.id,
+            members
+                .into_iter()
+                .filter(|entity| EllipticalArc::of(&entity.geometry).is_none()),
+            tolerance,
+        )?
+        .profiles;
+        without = Some(sketch);
+    }
+    build(without.as_ref().unwrap_or(sketch), false)
 }
 
 /// A region that one arrangement face bounds.
@@ -3234,13 +3294,13 @@ fn sketch_arrangement_faces(
     work: &ProfileGeometryWork,
     ctx: &DecodeContext<'_>,
 ) -> Result<Option<Vec<SketchArrangementFace>>, CodecError> {
-    sketch_arrangement_faces_with_nodes(
+    arrangement_faces(
         sketch,
         entities,
         tolerance,
         work,
         ctx,
-        Vec::new(),
+        None,
         ArrangementMode::ProfileLoops,
     )
 }
@@ -3329,17 +3389,13 @@ pub(super) fn atomic_sketch_regions_cached(
     let inferred = work.inferred_counts();
     let consumed = work.arrangement.consumed();
     let built = (|| -> Result<Option<Vec<AtomicSketchRegion>>, CodecError> {
-        let Some(nodes) = arrangement_intersection_nodes(sketch, entities, false, tolerance, work)
-        else {
-            return Ok(None);
-        };
-        let faces = geometric!(sketch_arrangement_faces_with_nodes(
+        let faces = geometric!(arrangement_faces(
             sketch,
             entities,
             tolerance,
             work,
             ctx,
-            nodes,
+            Some(false),
             ArrangementMode::AllCurves
         )?);
         Ok(Some(
@@ -3502,6 +3558,7 @@ fn arrangement_intersection_nodes(
     skip_collinear_lines: bool,
     tolerance: f64,
     work: &ProfileGeometryWork,
+    elliptical: bool,
 ) -> Option<Vec<Point2>> {
     let curves = work
         .sketch_members(sketch, entities)
@@ -3520,7 +3577,9 @@ fn arrangement_intersection_nodes(
                 nurbs_intersections::NurbsSpans::build(curve).map(ArrangementCurveKind::Nurbs)
             }
             SketchGeometry::Curve(PlanarCurve::Ellipse { .. }) => {
-                EllipticalArc::of(&entity.geometry).map(ArrangementCurveKind::Elliptical)
+                EllipticalArc::of(&entity.geometry)
+                    .filter(|_| elliptical)
+                    .map(ArrangementCurveKind::Elliptical)
             }
             _ => profile_use_segment(entity, false).map(ArrangementCurveKind::Analytic),
         })
@@ -4006,7 +4065,7 @@ fn sketch_arrangement_faces_with_nodes(
     work: &ProfileGeometryWork,
     ctx: &DecodeContext<'_>,
     mut nodes: Vec<Point2>,
-    mode: ArrangementMode,
+    (mode, elliptical): (ArrangementMode, bool),
 ) -> Result<Option<Vec<SketchArrangementFace>>, CodecError> {
     use crate::design::profiles::SketchProfileBoundaryUse;
 
@@ -4028,6 +4087,7 @@ fn sketch_arrangement_faces_with_nodes(
                     SketchGeometry::Curve(PlanarCurve::Circle { .. })
                 ) || sketch_geometry_parameter_range(&entity.geometry).is_some()
             })
+            .filter(|entity| elliptical || EllipticalArc::of(&entity.geometry).is_none())
         {
             let entity = entity.id().clone();
             candidate_uses.push(SketchEntityUse {
@@ -4650,7 +4710,11 @@ fn sketch_arrangement_faces_with_nodes(
         let outside = work
             .sketch_members(sketch, entities)
             .into_iter()
-            .filter(|entity| !entity.construction && !arrangement_family(entity))
+            .filter(|entity| {
+                !entity.construction
+                    && (!arrangement_family(entity)
+                        || (!elliptical && EllipticalArc::of(&entity.geometry).is_some()))
+            })
             .map(outside_curve_bounds)
             .collect::<Vec<_>>();
         let mut relations = faces
@@ -7650,6 +7714,9 @@ impl<'a> ProfileEntities<'a> {
         let scale = work.entity_scale(self.entities, || {
             let mut scale = 1.0_f64;
             for entity in self.entities {
+                if EllipticalArc::of(&entity.geometry).is_some() {
+                    continue;
+                }
                 if let Some(ends) = sketch_entity_endpoints(entity, ctx)? {
                     for point in ends {
                         scale = scale.max(point.u.abs()).max(point.v.abs());
@@ -8803,6 +8870,47 @@ pub(super) fn closed_sketch_profiles<'a>(
     entities: impl IntoIterator<Item = &'a crate::design::sketches::SketchEntity>,
     linear_tolerance: f64,
 ) -> Result<ClosedSketchProfiles, CodecError> {
+    let entities = entities.into_iter().collect::<Vec<_>>();
+    let mut left_out = HashSet::new();
+    let walked = walk_sketch_profiles(ctx, sketch, &entities, linear_tolerance, &mut left_out)?;
+    if left_out.is_empty() {
+        return Ok(walked);
+    }
+    let kept = entities
+        .into_iter()
+        .filter(|entity| !left_out.contains(entity.id()))
+        .collect::<Vec<_>>();
+    let mut walked =
+        walk_sketch_profiles(ctx, sketch, &kept, linear_tolerance, &mut HashSet::new())?;
+    let mut left_out = left_out.into_iter().collect::<Vec<_>>();
+    left_out.sort();
+    walked
+        .unprofiled
+        .extend(left_out.into_iter().map(unprofiled_curve));
+    Ok(walked)
+}
+
+fn unprofiled_curve(
+    id: cadmpeg_ir::design::ids::SketchEntityId,
+) -> (
+    cadmpeg_ir::design::ids::SketchEntityId,
+    cadmpeg_ir::report::loss::LossNote,
+) {
+    let note = crate::loss::F3dLossCode::SketchCurveUnprofiled.note(format!(
+        "sketch entity {id}: curve is not part of any closed profile loop"
+    ));
+    (id, note)
+}
+
+/// The loops of `entities`. Each elliptical arc of a branched component that
+/// the walk cannot use goes to `left_out`: the caller walks again without it.
+fn walk_sketch_profiles(
+    ctx: &DecodeContext<'_>,
+    sketch: &cadmpeg_ir::design::ids::SketchId,
+    entities: &[&crate::design::sketches::SketchEntity],
+    linear_tolerance: f64,
+    left_out: &mut HashSet<cadmpeg_ir::design::ids::SketchEntityId>,
+) -> Result<ClosedSketchProfiles, CodecError> {
     if !linear_tolerance.is_finite() || linear_tolerance <= 0.0 {
         return Ok(ClosedSketchProfiles::default());
     }
@@ -8810,7 +8918,8 @@ pub(super) fn closed_sketch_profiles<'a>(
     let mut unprofiled_notes = Vec::new();
     let mut edges = Vec::new();
     for entity in entities
-        .into_iter()
+        .iter()
+        .copied()
         .filter(|entity| &entity.sketch == sketch && !entity.construction)
     {
         if matches!(
@@ -8921,7 +9030,13 @@ pub(super) fn closed_sketch_profiles<'a>(
             .flat_map(|edge| edge_nodes[*edge])
             .any(|node| adjacency[&node].len() != 2)
         {
-            if component.iter().all(|edge| {
+            let arcs = component
+                .iter()
+                .map(|edge| edges[*edge].0)
+                .filter(|entity| EllipticalArc::of(&entity.geometry).is_some())
+                .map(|entity| entity.id().clone())
+                .collect::<Vec<_>>();
+            let usable = component.iter().all(|edge| {
                 matches!(
                     &edges[*edge].0.geometry,
                     SketchGeometry::Curve(PlanarCurve::Line { .. } | PlanarCurve::Arc { .. })
@@ -8932,7 +9047,10 @@ pub(super) fn closed_sketch_profiles<'a>(
                 &edge_nodes,
                 &endpoints,
                 linear_tolerance,
-            ) {
+            );
+            if !usable {
+                left_out.extend(arcs);
+            } else {
                 let mut pruned = component.clone();
                 pruned.sort_by(|a, b| edges[*a].0.id().cmp(edges[*b].0.id()));
                 let mut deduped: Vec<usize> = Vec::with_capacity(pruned.len());
@@ -9119,11 +9237,11 @@ pub(super) fn closed_sketch_profiles<'a>(
                     .filter(|id| !profiled_entities.contains(id))
                     .collect();
                 unprofiled.sort();
-                for id in unprofiled {
-                    let note = crate::loss::F3dLossCode::SketchCurveUnprofiled.note(format!(
-                        "sketch entity {id}: curve is not part of any closed profile loop"
-                    ));
-                    unprofiled_notes.push((id, note));
+                unprofiled_notes.extend(unprofiled.into_iter().map(unprofiled_curve));
+                // With no elliptical arc in a loop, the walk without them
+                // gives the loops their usual order and direction.
+                if !arcs.iter().any(|arc| profiled_entities.contains(arc)) {
+                    left_out.extend(arcs);
                 }
                 profiles.extend(b_profiles);
             }
