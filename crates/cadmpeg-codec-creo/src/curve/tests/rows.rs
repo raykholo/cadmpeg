@@ -212,8 +212,8 @@ fn decodes_canonical_and_positional_two_chart_sample_rows() {
     assert_eq!(decoded[0].curve_id, 7);
     assert_eq!(decoded[0].faces, [10, 11]);
     assert_eq!(decoded[0].samples.len(), 3);
-    assert_eq!(decoded[0].samples[0], [[1.0, 1.0], [-1.0, 0.0]]);
-    assert_eq!(decoded[0].samples[2], [[-1.0, 0.0], [0.0, 1.0]]);
+    assert_eq!(decoded[0].samples[0], [[1.0, 1.0], [0.25, 0.0]]);
+    assert_eq!(decoded[0].samples[2], [[0.25, 0.0], [0.0, 1.0]]);
     assert_eq!(decoded[1].curve_id, 8);
     assert_eq!(decoded[1].samples, decoded[0].samples);
 }
@@ -250,8 +250,8 @@ fn fc08_body_is_an_eight_sample_two_chart_count() {
         panic!("one counted fc 08 body");
     };
     assert_eq!(record.samples.len(), 8);
-    assert_eq!(record.samples[0], [[1.0, 1.0], [-1.0, 0.0]]);
-    assert_eq!(record.samples[7], [[0.0, 1.0], [0.0, -1.0]]);
+    assert_eq!(record.samples[0], [[1.0, 1.0], [0.25, 0.0]]);
+    assert_eq!(record.samples[7], [[0.0, 1.0], [0.0, 0.25]]);
 }
 
 fn two_chart_body_payload(count: u8, first_row: &[u8]) -> Vec<u8> {

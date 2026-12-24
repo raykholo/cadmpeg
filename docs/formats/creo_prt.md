@@ -3101,13 +3101,24 @@ The pcurve and cylinder-rotation scalar streams define `11` as positive pi
 and `13` as positive two pi. The pcurve, two-chart, and cylinder-rotation
 scalar streams also read the nine-byte section full-width scalar `ed <tail8>`
 as a big-endian binary64 value; the opener is not part of the IEEE word and a
-non-finite value is refused. The three-byte form `00 K B`, with
-`K` in `0e`, `0f`, `10`, `11`, `12`, or `13`, replaces the low IEEE-754 byte
-of the corresponding constant with `B`. Those constants are positive one
-half, positive one, negative one, positive pi, positive pi/2, and positive
+non-finite value is refused. In these three streams the three-byte form `00 K B`, with
+`K` in `0d`, `0e`, `0f`, `10`, `11`, `12`, or `13`, replaces the low IEEE-754
+byte of the corresponding constant with `B`. Those constants are positive one
+quarter, positive one half, positive one, negative one, positive pi, positive pi/2, and positive
 two pi. The three-byte scalar `1b X Y` reconstructs IEEE-754 bytes
 `3c X Y 00 00 00 00 00`; `34 X Y` reconstructs
-`bc X Y 00 00 00 00 00`. These forms occupy one scalar slot and replace
+`bc X Y 00 00 00 00 00`. A bare `0d` token is positive one quarter in the
+stateful plane, cylinder-rotation, angular, two-chart, and pcurve streams. The
+angular
+stream carries the chart bounds and the outline corners of a plane envelope, so
+a held coordinate `0d` places that plane at one quarter of the model unit. The
+plane's local system states the same coordinate. In the pcurve stream, a chart
+coordinate `0d` agrees with the place that the other face of the same curve
+states. A two-chart body whose only angle token is `12` uses the two-chart
+stream. The end circle of a cylinder can have such a body while the straight
+edges of the same cylinder use the angular stream. Both state the same axial
+coordinate `0d`, so both streams read it as one quarter.
+These forms occupy one scalar slot and replace
 the preceding value used by subsequent repeats. Cylinder-rotation repeats
 use `e4`, `e5`, and `e6`; pcurve streams also admit the counted `e7` form.
 

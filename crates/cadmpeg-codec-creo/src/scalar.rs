@@ -2847,7 +2847,8 @@ fn rotation_pcurve_literal(body: &[u8], cursor: usize) -> Option<(f64, usize)> {
     let mut view = View::over_retained(body);
     view.seek(cursor)?;
     let old_constant = |tag| match tag {
-        0x0e => Some(0.5_f64),
+        0x0d => Some(0.25_f64),
+        0x0e => Some(0.5),
         0x0f => Some(1.0),
         0x10 => Some(-1.0),
         0x11 => Some(std::f64::consts::PI),
@@ -3146,6 +3147,16 @@ pub(crate) fn decode_stateful_scalar_run(
         if let Some((value, end)) = plane_tiny_literal(body, cursor) {
             return value.is_finite().then_some((value, 1, end));
         }
+    }
+    if matches!(
+        kind,
+        StatefulScalarKind::Plane
+            | StatefulScalarKind::CylinderRotation
+            | StatefulScalarKind::Pcurve
+            | StatefulScalarKind::LegacyTwoChart
+    ) && token == 0x0d
+    {
+        return Some((0.25, 1, cursor + 1));
     }
     let run = match token {
         0xe4..=0xe6 => (previous?, usize::from(token - 0xe3), cursor + 1),

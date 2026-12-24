@@ -758,6 +758,37 @@ fn plane_envelope_positive_dict_literals_are_not_limited_to_the_final_slot() {
 }
 
 #[test]
+fn a_held_quarter_literal_places_the_outline_plane_at_one_quarter() {
+    let body = [
+        0x18, 0x18, 0x0f, 0x0f, // chart bounds
+        0x0d, 0x18, 0x18, // first corner
+        0x0d, 0x0f, 0x0f, // second corner
+    ];
+    let mut payload = vec![7, 0x22, 4, 0x01, 0, 0];
+    payload.extend_from_slice(&body);
+    payload.push(psb::token::COMPOUND_CLOSE);
+
+    let envelopes = plane_envelopes(&payload);
+    let [envelope] = envelopes.as_slice() else {
+        panic!("one plane envelope");
+    };
+    assert_eq!(
+        envelope.envelope,
+        PlaneEnvelope::Standard {
+            bounds_2d: [[Some(0.0), Some(0.0)], [Some(1.0), Some(1.0)]],
+            corners_3d: [
+                [Some(0.25), Some(0.0), Some(0.0)],
+                [Some(0.25), Some(1.0), Some(1.0)],
+            ],
+        }
+    );
+    let planes = outline_planes(&envelopes);
+    assert_eq!(planes.len(), 1);
+    assert_eq!(planes[0].origin, [0.25, 0.0, 0.0]);
+    assert_eq!(planes[0].normal(), [1.0, 0.0, 0.0]);
+}
+
+#[test]
 fn compact_plane_envelope_positive_dict_scalar_owns_an_e3_tail() {
     let body = [
         0x0e, 0x0f, 0xe4, 0x0d, 0x0f, 0x0f, 0x0f, 0xe4, 0x0f, 0x99, 1, 2, 3, 4, 5, 6,
