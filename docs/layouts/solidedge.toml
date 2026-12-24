@@ -7945,7 +7945,7 @@ name = "sketch_fix"
 kind = "byte"
 parsed_by = "crates/cadmpeg-codec-solidedge/src/sketches/relations.rs"
 section = "5.5"
-anchor = "The class `CLSID_JFix2d` locks a curve in place:"
+anchor = "The class `CLSID_JFix2d` locks a curve or one of its points in place:"
 size = 16
 
 [[record.gap]]
@@ -7965,7 +7965,7 @@ name = "selector"
 offset = 12
 type = "u32"
 source = "spec"
-anchor = "| 12 | `u32` selector, `0xFFFFFFFF` for the whole curve |"
+anchor = "| 12 | `u32` selector: `0xFFFFFFFF` for the whole curve, or a point index |"
 
 [[record]]
 name = "sketch_point_alignment"

@@ -94,9 +94,12 @@ pub(super) fn source_profiles(
                 .ok()
                 .and_then(|(list, _)| member_ids(&list).map(|listed| (list, listed)))
                 .is_some_and(|(list, listed)| {
+                    let pairs = current_members::pairs(cluster, types, &list, &listed);
                     members.iter().any(|id| listed.contains(id))
-                        || (current_members::replacements(cluster, types, &list, &listed)
+                        || (pairs
+                            .replacements
                             .values()
+                            .chain(pairs.constructions.values())
                             .any(|id| members.contains(id))
                             && states_current(cluster, types, object.id, members))
                 })
@@ -109,9 +112,12 @@ pub(super) fn source_profiles(
 /// table names.
 fn states_current(cluster: &Cluster<'_>, types: &TypeTable, id: u32, members: &[u32]) -> bool {
     read_profile(cluster, types, id).is_ok_and(|profile| {
-        members
+        let constructions = profile.constructions.iter().map(|(member, _)| member);
+        profile
+            .current
             .iter()
-            .any(|member| profile.current.contains(member))
+            .chain(constructions)
+            .any(|member| members.contains(member))
     })
 }
 

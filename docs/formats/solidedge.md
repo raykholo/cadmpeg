@@ -575,9 +575,9 @@ offset 8 is the member count `n`, and `n` `u32` member identifiers follow
 it.
 A member identifier `0xFFFFFFFF` names no object; the profile of a revolved
 protrusion lists one.
-The identifier `0xFFFFFFFD` is read as an empty entry too, because its
-cluster bits name no cluster of the document. The decoder charges
-`sketch.empty-member-assumed`.
+The identifier `0xFFFFFFFD` is at the entry of a construction curve. The
+second member table names the curve. An entry `0xFFFFFFFD` for which the second
+table names no curve is read as empty with `sketch.empty-member-assumed`.
 An identifier with the same cluster number as the first held item, that the
 cluster does not hold, and whose serial is in the free list of the space map
 (§3.1) names an object that the document deleted. The
@@ -615,8 +615,18 @@ line and each of its ends meets one curve end that meets no other curve end. It
 does not state a line that has the same two ends as a line of the profile. A
 paired curve of `0xFFFFFFFF` that is not stated counts as another member in
 `sketch.relations-unread`.
-A paired curve of the identifier `0xFFFFFFFD` is not a boundary curve of the
-profile. It is not stated.
+A paired line, circle, arc or spline of the identifier `0xFFFFFFFD` is
+construction geometry. The sketch states the curve with the construction flag
+set. A paired elliptical arc is read in the same way with
+`sketch.current-member-assumed`. A construction curve bounds no region, is no
+part of an open chain and gives no side or position of a feature.
+
+When the second table reads and all its entries pair, the decoder states that
+each other curve of the profile is not construction geometry. In all other
+cases, it does not state the flag of these curves. The line style
+of a curve does not state the construction role: a plain curve can have the
+style of construction geometry, and a construction curve the style of a plain
+curve.
 
 Several profiles can list the same curve object. A feature that takes its
 profile from a sketch of the navigator can have its own `CLSID_JProfile`
@@ -695,8 +705,8 @@ No weight field is known. Each readable spline is read as polynomial with
 `sketch.polynomial-assumed`.
 
 Members of other classes are relations (§5.5), dimensions and other profile
-items. Dimensions are not read (DR-4520). No field of a curve object is known to
-mark construction geometry, so the decoder does not state that role (DR-4519).
+items. Dimensions are not read (DR-4520). The member tables, not the curve
+object, state which curves are construction geometry (§5.1, DR-4519).
 
 ### 5.3 Feature profile
 
@@ -914,15 +924,16 @@ relations with other offsets:
 | 20 | `u32` point index on the first aligned operand |
 | 24 | `u32` point index on the second aligned operand |
 
-The class `CLSID_JFix2d` locks a curve in place:
+The class `CLSID_JFix2d` locks a curve or one of its points in place:
 
 | Offset | Field |
 | ---: | --- |
 | 8 | `u32` identifier of the locked curve |
-| 12 | `u32` selector, `0xFFFFFFFF` for the whole curve |
+| 12 | `u32` selector: `0xFFFFFFFF` for the whole curve, or a point index |
 
-The decoder states a fix of the whole curve. A fix with another selector counts
-in `sketch.relations-unread` (DR-4520).
+The decoder states a fix of the whole curve, and a fix of the start or the end
+of a line. A fix of the middle of a line, and of a point of another curve,
+counts in `sketch.relations-unread` (DR-4520).
 
 The point index selects a point of the operand curve:
 
@@ -949,7 +960,8 @@ lines, a fix, or a relation that needs the shape of a spline or an elliptical ar
 point index of an elliptical arc is not read. These relations, a relation with
 an operand outside the profile, and a relation of another class count in
 `sketch.relations-unread`. A point of a curve that a relation uses is a point
-entity with the start, end or centre role. The remaining fields of a relation object are not read.
+entity with the start, end or centre role and the construction flag of the
+curve. The remaining fields of a relation object are not read.
 
 A sketch that states several profiles (§5.3) takes over the relations of each
 profile. A horizontal or vertical relation names the axes of its own profile.
@@ -3639,8 +3651,8 @@ the profile normal, side `2` at the end, along the normal, and side `3` gives a
 symmetric total amount.
 
 The decoder states a one-sided thickness, with the side relative to the
-direction of the first curve of the sketch. The value is the sheet thickness at
-offset 96.
+direction of the first curve of the sketch that is not construction geometry.
+The value is the sheet thickness at offset 96.
 
 The decoder assumes that the member list of the profile (§5.1) gives the
 direction of a walk along the open chain of lines, arcs and elliptical arcs,

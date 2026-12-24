@@ -276,13 +276,79 @@ fn a_fix_locks_its_curve_as_a_whole() {
         matches!(&found, SketchRelation::Fixed { of } if key(of) == "201"),
         "{found:?}"
     );
+}
 
+#[test]
+fn a_fix_with_a_point_index_locks_that_point() {
+    for (index, point) in [(0, "201-start"), (1, "201-end")] {
+        let found = only(
+            &RECTANGLE,
+            "CLSID_JFix2d",
+            item(30, &[(8, 201), (12, index)]),
+        );
+        assert!(
+            matches!(&found, SketchRelation::Fixed { of } if key(of) == point),
+            "{found:?}"
+        );
+    }
+}
+
+#[test]
+fn a_fix_of_a_middle_or_of_a_point_of_another_curve_is_unread() {
+    const POLES: [[f64; 2]; 4] = [[0.0, 0.0], [0.01, 0.01], [0.02, 0.01], [0.03, 0.0]];
+    let spline = [Member2d::Spline(&POLES, &[(4, 0.0), (4, 1.0)])];
+    let circle = [Member2d::Circle([0.0, 0.0, 0.01])];
+    for (curves, operand, index) in [
+        (&RECTANGLE[..], 201, 2),
+        (&spline[..], 200, 1),
+        (&circle[..], 200, 0),
+    ] {
+        let result = decode(
+            curves,
+            &[("CLSID_JFix2d", item(30, &[(8, operand), (12, index)]))],
+        );
+        assert!(stated(&result).is_empty());
+        assert_eq!(losses(&result, UNREAD).len(), 1);
+    }
+}
+
+#[test]
+fn a_relation_can_name_a_construction_line() {
+    // The construction line runs from the corner (40, 20) mm in the direction
+    // of the lower side.
+    const LINE: Member2d = Member2d::Line([0.04, 0.02, 0.07, 0.02]);
+    let mut curves = RECTANGLE.to_vec();
+    curves.push(Member2d::Construction(&LINE));
     let result = decode(
-        &RECTANGLE,
-        &[("CLSID_JFix2d", item(30, &[(8, 201), (12, 1)]))],
+        &curves,
+        &[
+            ("CLSID_JParallel2d", relation([200, 204, 0, 0])),
+            ("CLSID_JKeyPoint2d", relation([201, 204, 1, 0])),
+            ("CLSID_JPerpendicular2d", relation([200, 204, 0, 0])),
+        ],
     );
-    assert!(stated(&result).is_empty());
-    assert_eq!(losses(&result, UNREAD).len(), 1);
+    assert!(losses(&result, UNREAD).is_empty());
+    assert_eq!(losses(&result, DISAGREES).len(), 1);
+    assert_no_sketch_findings(&result);
+    let found = stated(&result);
+    assert!(
+        matches!(
+            &found[..],
+            [SketchRelation::Parallel { a, b }, SketchRelation::Coincident { a: c, b: d }]
+                if keys(a, b) == ["200", "204"] && keys(c, d) == ["201-end", "204-start"]
+        ),
+        "{found:?}"
+    );
+    for (name, flag) in [("204", true), ("204-start", true), ("201-end", false)] {
+        let entity = result
+            .ir()
+            .design
+            .sketch_entities
+            .iter()
+            .find(|entity| entity.id.as_str().ends_with(&format!("#{name}")))
+            .unwrap();
+        assert_eq!(entity.construction, Some(flag), "{name}");
+    }
 }
 
 #[test]

@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 
-use super::part_body;
+use super::{part_body, Member2d};
 
 /// The frame of a synthetic profile: origin, normal `A` and x axis `B`.
 pub(crate) struct ProfileFrame {
@@ -53,6 +53,39 @@ pub(crate) fn second_member_table(ids: &[u32], marker: u8) -> Vec<u8> {
     table.extend_from_slice(b"\x50\x6d\xf6\x44\xd1\x4d\xce\x11\xbf\x4e\x08\x00\x36\x01\xc7\x2a");
     table.extend(profile_2d_body(ids));
     table
+}
+
+impl Member2d {
+    /// The curve that the member stores, and whether it is construction
+    /// geometry.
+    pub(super) fn split(&self) -> (&Self, bool) {
+        match self {
+            Self::Construction(curve) => (*curve, true),
+            other => (other, false),
+        }
+    }
+}
+
+/// The member tables of a profile-2d object that lists `ids`. With
+/// construction curves, the first table holds `0xFFFFFFFD` at their entries
+/// and the second table all identifiers (§5.1).
+pub(super) fn profile_2d_tables(ids: &[u32], constructions: &[u32]) -> Vec<u8> {
+    if constructions.is_empty() {
+        return profile_2d_body(ids);
+    }
+    let first: Vec<u32> = ids
+        .iter()
+        .map(|id| {
+            if constructions.contains(id) {
+                0xFFFF_FFFD
+            } else {
+                *id
+            }
+        })
+        .collect();
+    let mut body = profile_2d_body(&first);
+    body.extend(second_member_table(ids, 1));
+    body
 }
 
 /// The bytes after the frame of a `CLSID_JMPart` object whose function block

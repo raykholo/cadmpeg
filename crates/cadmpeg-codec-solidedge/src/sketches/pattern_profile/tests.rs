@@ -255,12 +255,13 @@ fn a_source_profile_can_name_the_curve_in_its_second_member_table() {
     let mut apart = corner();
     apart[2] = Member2d::Line([-0.01, 0.01, -0.01, 0.0]);
     // An identifier of no object, the null entry with a line that closes the
-    // profile and with one that does not, and the assumed empty entry.
+    // profile and with one that does not, and the entry of a construction
+    // curve.
     for (source, stale, linked) in [
         (&closed, 999, true),
         (&closed, u32::MAX, true),
         (&apart, u32::MAX, false),
-        (&closed, 0xFFFF_FFFD, false),
+        (&closed, 0xFFFF_FFFD, true),
     ] {
         let result = decode(document_with_replaced_member(
             EXTRUDE,

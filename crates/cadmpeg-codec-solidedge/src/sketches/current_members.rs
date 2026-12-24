@@ -7,7 +7,10 @@ use std::collections::{BTreeMap, BTreeSet};
 use cadmpeg_core::decode::View;
 use cadmpeg_ir::design::ops::sketch::PlanarCurve;
 
-use super::{ARC_CLASS, ASSUMED_EMPTY_MEMBER, CIRCLE_CLASS, LINE_CLASS, SPLINE_CLASS, WORD};
+use super::{
+    ARC_CLASS, ASSUMED_EMPTY_MEMBER, CIRCLE_CLASS, ELLIPTICAL_ARC_CLASS, LINE_CLASS, SPLINE_CLASS,
+    WORD,
+};
 use crate::extents::DIMENSION_CLASS;
 use crate::layout::{profile_2d, profile_2d_current_members as current};
 use crate::psm::{Cluster, Object, TypeTable};
@@ -42,28 +45,46 @@ fn table(list: &Object<'_>, first: usize) -> Option<Vec<u32>> {
     Some(ids)
 }
 
-/// The curve identifiers of the second table at the entries of `first` that
-/// name no profile item, by entry index. The tables pair by index up to the
-/// first entry of the second one that repeats another entry of the first.
-pub(super) fn replacements(
+/// What the second member table states about the entries of the first one.
+#[derive(Default)]
+pub(super) struct Pairs {
+    /// The curves at the entries that name no profile item, by entry index.
+    pub(super) replacements: BTreeMap<usize, u32>,
+    /// The construction curves, by entry index.
+    pub(super) constructions: BTreeMap<usize, u32>,
+    /// Whether the second table reads and all its entries pair with the first
+    /// one.
+    pub(super) complete: bool,
+}
+
+/// The second table of `list` beside its first table `first`. The tables pair
+/// by index up to the first entry of the second one that repeats another entry
+/// of the first.
+pub(super) fn pairs(
     cluster: &Cluster<'_>,
     types: &TypeTable,
     list: &Object<'_>,
     first: &[u32],
-) -> BTreeMap<usize, u32> {
+) -> Pairs {
     let class_of = |id: u32| {
         cluster
             .object(id)
             .and_then(|object| types.class_name(object.form, object.flags))
     };
-    let second = table(list, first.len()).unwrap_or_default();
+    let Some(second) = table(list, first.len()) else {
+        return Pairs::default();
+    };
     let listed: BTreeSet<u32> = first.iter().copied().collect();
-    let mut found = BTreeMap::new();
+    let mut found = Pairs {
+        complete: true,
+        ..Pairs::default()
+    };
     for (index, (&old, &new)) in first.iter().zip(&second).enumerate() {
         if old == new {
             continue;
         }
         if listed.contains(&new) {
+            found.complete = false;
             break;
         }
         let names_item = class_of(old)
@@ -72,8 +93,12 @@ pub(super) fn replacements(
             class_of(new),
             Some(LINE_CLASS | CIRCLE_CLASS | ARC_CLASS | SPLINE_CLASS)
         );
-        if old != ASSUMED_EMPTY_MEMBER && !names_item && names_curve {
-            found.insert(index, new);
+        if old == ASSUMED_EMPTY_MEMBER {
+            if names_curve || class_of(new) == Some(ELLIPTICAL_ARC_CLASS) {
+                found.constructions.insert(index, new);
+            }
+        } else if !names_item && names_curve {
+            found.replacements.insert(index, new);
         }
     }
     found

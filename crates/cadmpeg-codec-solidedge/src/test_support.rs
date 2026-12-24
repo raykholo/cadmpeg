@@ -645,6 +645,8 @@ pub(crate) enum Member2d {
     Repeat(usize),
     /// The identifier of a member object that another profile group stores.
     Shared(u32),
+    /// This curve as construction geometry.
+    Construction(&'static Member2d),
     /// A hole position by x and y.
     Hole([f64; 2]),
     /// A spline by its poles and its knots with their multiplicities.
@@ -675,9 +677,10 @@ pub(crate) fn profile_group(
             body: profile_body(frame, set + 2, plane),
         },
     ];
-    let mut ids = Vec::new();
+    let (mut ids, mut constructions) = (Vec::new(), Vec::new());
     let mut stored = Vec::new();
     for (index, member) in members.iter().enumerate() {
+        let (member, construction) = member.split();
         if matches!(member, Member2d::None) {
             ids.push(u32::MAX);
             continue;
@@ -699,10 +702,11 @@ pub(crate) fn profile_group(
             _ => first_member + u32::try_from(index).unwrap(),
         };
         ids.push(id);
+        constructions.extend(construction.then_some(id));
         let (form, body) = match member {
-            Member2d::None | Member2d::AssumedEmpty | Member2d::Repeat(_) | Member2d::Shared(_) => {
-                panic!("handled above")
-            }
+            Member2d::None | Member2d::AssumedEmpty => panic!("handled above"),
+            Member2d::Repeat(_) | Member2d::Shared(_) => panic!("handled above"),
+            Member2d::Construction(_) => panic!("one level of construction"),
             Member2d::Line(values) | Member2d::KeyedLine(_, values) => {
                 (8, curve_body(&values[..], 42))
             }
@@ -734,7 +738,7 @@ pub(crate) fn profile_group(
         id: set + 2,
         form: 7,
         flags: 0,
-        body: profile_2d_body(&ids),
+        body: profile_2d_tables(&ids, &constructions),
     });
     objects.extend(stored);
     objects
@@ -1690,7 +1694,7 @@ mod profiles;
 pub(crate) use profiles::{
     part_body_with_profile, profile_2d_body, profile_body, second_member_table, ProfileFrame,
 };
-use profiles::{put_reals, put_words};
+use profiles::{profile_2d_tables, put_reals, put_words};
 
 mod patterns;
 pub(crate) use patterns::{

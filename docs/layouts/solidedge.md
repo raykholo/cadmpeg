@@ -3360,7 +3360,7 @@ Parsed by:
 | Offset | Size | Field | Type | Endian | Src | Meaning |
 | -----: | ---: | ----- | ---- | ------ | --- | ------- |
 | 8 | 4 | `curve` | `u32` | little | spec | \| 8 \| `u32` identifier of the locked curve \| |
-| 12 | 4 | `selector` | `u32` | little | spec | \| 12 \| `u32` selector, `0xFFFFFFFF` for the whole curve \| |
+| 12 | 4 | `selector` | `u32` | little | spec | \| 12 \| `u32` selector: `0xFFFFFFFF` for the whole curve, or a point index \| |
 
 Unstated regions:
 

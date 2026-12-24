@@ -250,6 +250,9 @@ struct ListedCurve {
     member: u32,
     /// Whether the profile is a pattern profile (§5.4).
     pattern: bool,
+    /// Whether the curve is construction geometry. `None` where the second
+    /// member table does not state it.
+    construction: Option<bool>,
     curve: PlanarCurve,
 }
 
@@ -289,6 +292,7 @@ fn sketch_entities(curves: &[ListedCurve], shared: &BTreeSet<u32>) -> Vec<Sketch
                 listed.profile,
                 listed.curve.clone(),
                 Vec::new(),
+                listed.construction,
             )
         })
         .collect()
@@ -300,13 +304,14 @@ fn free_entity(
     profile: u32,
     curve: PlanarCurve,
     roles: Vec<EntityRole<Planar>>,
+    construction: Option<bool>,
 ) -> SketchEntity<Planar> {
     SketchEntity {
         id,
         sketch: sketch_id(profile),
         definition: EntityDefinition::Free(curve),
         roles,
-        construction: None,
+        construction,
         centerline: None,
         native: None,
         native_options: BTreeMap::new(),
@@ -562,8 +567,13 @@ fn member(cluster: &Cluster<'_>, types: &TypeTable, id: u32) -> Member {
 /// A profile read from the cluster.
 struct Profile {
     frame: FrameValue,
-    /// The curves with the identifier of their member.
+    /// The curves that can bound a region, with the identifier of their member.
     curves: Vec<(u32, PlanarCurve)>,
+    /// The construction curves with the identifier of their member.
+    constructions: Vec<(u32, PlanarCurve)>,
+    /// Whether the second member table separates the construction curves from
+    /// the others.
+    roles_read: bool,
     /// The relations between the curves, with the identifier of their member.
     relations: Vec<(u32, Relation)>,
     /// Members that are keypoints, constraints, dimensions or other items that
@@ -573,7 +583,7 @@ struct Profile {
     disagreeing: usize,
     /// Members that name a curve whose values do not read.
     unread: usize,
-    /// Entries that hold [`ASSUMED_EMPTY_MEMBER`].
+    /// Entries that hold [`ASSUMED_EMPTY_MEMBER`] and state no curve.
     assumed_empty: usize,
     /// Entries that name a deleted object.
     deleted: usize,
@@ -587,6 +597,28 @@ struct Profile {
     plane_reference: Option<u32>,
     /// For a pattern profile, the profiles that list a member of it.
     pattern_sources: Option<Vec<u32>>,
+}
+
+impl Profile {
+    /// Count the assumptions that the reading of `curve`, the member `id`,
+    /// makes.
+    fn count_assumptions(
+        &mut self,
+        cluster: &Cluster<'_>,
+        types: &TypeTable,
+        id: u32,
+        curve: &PlanarCurve,
+    ) {
+        if matches!(curve, PlanarCurve::Nurbs(_)) {
+            self.polynomial_assumed += 1;
+        }
+        if matches!(curve, PlanarCurve::Ellipse { .. }) {
+            self.elliptical_assumed += 1;
+        }
+        if direction_assumed(cluster, types, id) {
+            self.direction_assumed += 1;
+        }
+    }
 }
 
 fn profile_list<'a>(
@@ -625,10 +657,16 @@ fn read_profile(cluster: &Cluster<'_>, types: &TypeTable, id: u32) -> Result<Pro
         .object(id)
         .ok_or_else(|| "the cluster holds no such object".to_owned())?;
     let inline = pattern_profile::members(types, &object);
-    let (frame, ids, extended_members, pattern_sources, replacements) = if let Some(ids) = inline {
+    let (frame, ids, extended_members, pattern_sources, pairs) = if let Some(ids) = inline {
         let frame = pattern_profile::frame(&object, ids.len())?;
         let sources = pattern_profile::source_profiles(cluster, types, &ids);
-        (frame, ids, false, Some(sources), BTreeMap::new())
+        (
+            frame,
+            ids,
+            false,
+            Some(sources),
+            current_members::Pairs::default(),
+        )
     } else {
         match types.class_name(object.form, object.flags) {
             Some(PROFILE_CLASS) => {}
@@ -638,12 +676,14 @@ fn read_profile(cluster: &Cluster<'_>, types: &TypeTable, id: u32) -> Result<Pro
         let frame = frame(object.bytes).ok_or_else(|| "its frame does not read".to_owned())?;
         let (list, extended) = profile_list(cluster, types, &object)?;
         let ids = member_ids(&list).ok_or_else(|| "its member list does not read".to_owned())?;
-        let replacements = current_members::replacements(cluster, types, &list, &ids);
-        (frame, ids, extended, None, replacements)
+        let pairs = current_members::pairs(cluster, types, &list, &ids);
+        (frame, ids, extended, None, pairs)
     };
     let mut profile = Profile {
         frame,
         curves: Vec::new(),
+        constructions: Vec::new(),
+        roles_read: pairs.complete,
         relations: Vec::new(),
         unstated: 0,
         disagreeing: 0,
@@ -664,16 +704,30 @@ fn read_profile(cluster: &Cluster<'_>, types: &TypeTable, id: u32) -> Result<Pro
     let mut null_entries = Vec::new();
     let mut others = Vec::new();
     for (index, stored) in ids.into_iter().enumerate() {
-        let replacement = replacements.get(&index).copied();
+        let replacement = pairs.replacements.get(&index).copied();
         if stored == NO_MEMBER {
             null_entries.extend(replacement);
             continue;
         }
-        let member_id = replacement.unwrap_or(stored);
-        if member_id == ASSUMED_EMPTY_MEMBER {
-            profile.assumed_empty += 1;
+        if stored == ASSUMED_EMPTY_MEMBER {
+            let named = pairs
+                .constructions
+                .get(&index)
+                .copied()
+                .filter(|id| seen.insert(*id));
+            match named.map(|id| (id, member(cluster, types, id))) {
+                Some((id, Member::Curve(curve))) => {
+                    profile.count_assumptions(cluster, types, id, &curve);
+                    if matches!(&curve, PlanarCurve::Ellipse { .. }) {
+                        profile.current.insert(id);
+                    }
+                    profile.constructions.push((id, curve));
+                }
+                _ => profile.assumed_empty += 1,
+            }
             continue;
         }
+        let member_id = replacement.unwrap_or(stored);
         if !seen.insert(member_id) {
             // A member listed twice states its curve once.
             profile.unread += 1;
@@ -685,15 +739,7 @@ fn read_profile(cluster: &Cluster<'_>, types: &TypeTable, id: u32) -> Result<Pro
         }
         match member(cluster, types, member_id) {
             Member::Curve(curve) => {
-                if matches!(&curve, PlanarCurve::Nurbs(_)) {
-                    profile.polynomial_assumed += 1;
-                }
-                if matches!(&curve, PlanarCurve::Ellipse { .. }) {
-                    profile.elliptical_assumed += 1;
-                }
-                if direction_assumed(cluster, types, member_id) {
-                    profile.direction_assumed += 1;
-                }
+                profile.count_assumptions(cluster, types, member_id, &curve);
                 if replacement.is_some() {
                     profile.current.insert(member_id);
                 }
@@ -722,6 +768,7 @@ fn read_profile(cluster: &Cluster<'_>, types: &TypeTable, id: u32) -> Result<Pro
     let curves: BTreeMap<u32, &PlanarCurve> = profile
         .curves
         .iter()
+        .chain(&profile.constructions)
         .map(|(member_id, curve)| (*member_id, curve))
         .collect();
     for member_id in others {
@@ -738,6 +785,8 @@ pub(crate) fn clockwise_member(cluster: &Cluster<'_>, types: &TypeTable, key: u3
     curve_direction(cluster, types, key) == Some(CLOCKWISE)
 }
 
+/// The curves of profile `id` that can bound a region, in their stored travel,
+/// and whether a member of the profile does not read.
 pub(crate) fn profile_side_curves(
     cluster: &Cluster<'_>,
     types: &TypeTable,
@@ -1151,12 +1200,24 @@ pub(crate) fn project(
                 source_settings: BTreeMap::new(),
                 native_ref: None,
             });
-            for (member_id, curve) in profile.curves {
+            let bounding = profile.roles_read.then_some(false);
+            for ((member_id, curve), construction) in profile
+                .curves
+                .into_iter()
+                .map(|listed| (listed, bounding))
+                .chain(
+                    profile
+                        .constructions
+                        .into_iter()
+                        .map(|listed| (listed, Some(true))),
+                )
+            {
                 ctx.charge_entities(1, "project Solid Edge sketch entity")?;
                 curves.push(ListedCurve {
                     profile: profile_id,
                     member: member_id,
                     pattern: profile.pattern_sources.is_some(),
+                    construction,
                     curve,
                 });
             }

@@ -19,6 +19,7 @@ use crate::test_support::{
     sketch_document_with_classes, Member2d, ProfileFrame, SKETCH_CLASSES,
 };
 
+mod construction;
 mod elliptical_arc;
 
 /// Agreement of a computed millimetre coordinate with the hand-computed one.
@@ -890,14 +891,6 @@ fn a_curve_of_the_second_table_that_another_sketch_states_is_a_copy() {
     );
     assert_eq!(messages(&result, CURRENT).len(), 1);
     assert_eq!(messages(&result, SHARED_LINK).len(), 1);
-}
-
-#[test]
-fn an_assumed_empty_entry_does_not_take_the_curve_of_the_second_table() {
-    let result = with_tables(&TRIANGLE, &[200, 201, 0xFFFF_FFFD], &[200, 201, 202]);
-    assert_eq!(curves(&result).len(), 2);
-    assert!(messages(&result, CURRENT).is_empty());
-    assert_eq!(messages(&result, "sketch.empty-member-assumed").len(), 1);
 }
 
 #[test]

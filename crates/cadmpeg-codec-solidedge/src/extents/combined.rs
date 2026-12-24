@@ -16,7 +16,7 @@ use cadmpeg_ir::design::regions::Arrangement;
 use cadmpeg_ir::document::CadIr;
 use cadmpeg_ir::math::{Point2, Vector3};
 use cadmpeg_ir::scalar::{Angle, PositiveLength};
-use cadmpeg_ir::units::FinitePoint2;
+use cadmpeg_ir::units::{FinitePoint2, UnitVector2};
 
 use super::{model_point, sketch_frame};
 
@@ -200,7 +200,7 @@ fn same_plane(base: &FrameValue, other: &FrameValue) -> bool {
 }
 
 /// `curve` of the frame `from` in the coordinates of the frame `to`, which
-/// lies on the same plane. `None` for a curve that decides no region.
+/// lies on the same plane. `None` for a curve of a kind that no profile states.
 fn in_frame(curve: &PlanarCurve, from: &FrameValue, to: &FrameValue) -> Option<PlanarCurve> {
     let (x, y) = (Vector3::from(to.x_axis), Vector3::from(to.y_axis));
     let origin = to.origin.get();
@@ -245,6 +245,36 @@ fn in_frame(curve: &PlanarCurve, from: &FrameValue, to: &FrameValue) -> Option<P
             start: turned(start)?,
             end: turned(end)?,
         },
+        PlanarCurve::Ellipse { .. } | PlanarCurve::Nurbs(_) if same => curve.clone(),
+        PlanarCurve::Ellipse {
+            center,
+            major,
+            radii,
+            range,
+        } => {
+            // The angles of the range start at the major axis.
+            let [along, across] = major.get();
+            let (u, v) = (Vector3::from(from.x_axis), Vector3::from(from.y_axis));
+            let on = |axis: Vector3| along * u.dot(axis) + across * v.dot(axis);
+            PlanarCurve::Ellipse {
+                center: moved(center)?,
+                major: UnitVector2::new([on(x), on(y)])?,
+                radii: *radii,
+                range: *range,
+            }
+        }
+        PlanarCurve::Nurbs(spline) => {
+            let poles = spline
+                .control_points()
+                .iter()
+                .map(moved)
+                .collect::<Option<Vec<_>>>()?;
+            let mut spline = spline.clone();
+            if !spline.replace_admitted_control_points(&poles) {
+                return None;
+            }
+            PlanarCurve::Nurbs(spline)
+        }
         _ => return None,
     })
 }
@@ -326,10 +356,11 @@ fn loops(
     let mut curves = entities
         .iter()
         .filter(|entity| {
-            !matches!(
-                entity.definition,
-                EntityDefinition::Free(PlanarCurve::Point(_))
-            )
+            entity.construction != Some(true)
+                && !matches!(
+                    entity.definition,
+                    EntityDefinition::Free(PlanarCurve::Point(_))
+                )
         })
         .cloned()
         .collect::<Vec<_>>();

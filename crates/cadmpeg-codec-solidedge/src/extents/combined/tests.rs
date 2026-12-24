@@ -6,6 +6,7 @@ use std::f64::consts::{FRAC_PI_2, PI};
 use std::io::Cursor;
 
 use cadmpeg_ir::codec::{Codec, DecodeOptions, DecodeResult};
+use cadmpeg_ir::design::construction::FrameValue;
 use cadmpeg_ir::design::dimension::Dimension;
 use cadmpeg_ir::design::feature::FeatureOperation;
 use cadmpeg_ir::design::names::CodecName;
@@ -14,7 +15,12 @@ use cadmpeg_ir::design::ops::swept::Extrude;
 use cadmpeg_ir::design::options::NativeOption;
 use cadmpeg_ir::design::regions::{Arrangement, Face};
 use cadmpeg_ir::design::selection::{PickTarget, Picks};
+use cadmpeg_ir::geometry::pcurve::PcurveNurbs;
+use cadmpeg_ir::math::{Point2, Point3, Vector3};
+use cadmpeg_ir::scalar::{Angle, PositiveLength};
+use cadmpeg_ir::units::{FinitePoint2, FinitePoint3, UnitVector2, UnitVector3};
 
+use super::in_frame;
 use crate::sketches::sketch_id;
 use crate::test_support::{
     profile_group, profile_run_document, run_profile, sketch_document, Member2d, ProfileFrame, Slot,
@@ -169,6 +175,80 @@ fn a_profile_inside_another_bounds_a_hole() {
             assert!((radius.get() - 3.0).abs() <= EPS_VALUE);
         }
     }
+}
+
+#[test]
+fn construction_curves_do_not_change_the_regions_of_a_combined_sketch() {
+    // The line crosses both circles, and the arc between them has free ends.
+    const LINE: Member2d = Member2d::Line([-0.005, 0.0, 0.005, 0.0]);
+    const ARC: Member2d = Member2d::Arc([0.0, 0.0, 0.002, 0.0, PI]);
+    let mut outer = circle(0.0, 0.003);
+    outer.push(Member2d::Construction(&LINE));
+    let mut inner = circle(0.0, 0.001);
+    inner.push(Member2d::Construction(&ARC));
+    let result = decode(EXTRUDE, &[(XY, outer), (XY, inner)]);
+    let taken = taken_faces(&result, 2);
+    assert_eq!(result.ir().design.sketch_entities.len(), 4);
+    assert_eq!(taken.len(), 1);
+    assert_eq!(taken[0].outer.len(), 1);
+    assert_eq!(taken[0].holes.len(), 1);
+}
+
+#[test]
+fn a_spline_and_an_elliptical_arc_move_into_a_turned_frame() {
+    // The x axis of the first frame is the y axis of the second one, so the
+    // point (u, v) of the first is the point (-v, u) of the second.
+    let frame = |first: [f64; 3], second: [f64; 3]| {
+        let axis = |[x, y, z]: [f64; 3]| UnitVector3::normalized(Vector3::new(x, y, z)).unwrap();
+        FrameValue {
+            origin: FinitePoint3::new(Point3::new(0.0, 0.0, 0.0)).unwrap(),
+            x_axis: axis(first),
+            y_axis: axis(second),
+            z_axis: axis([0.0, 0.0, 1.0]),
+        }
+    };
+    let from = frame([0.0, 1.0, 0.0], [-1.0, 0.0, 0.0]);
+    let to = frame([1.0, 0.0, 0.0], [0.0, 1.0, 0.0]);
+    let near = |at: [f64; 2], expected: [f64; 2]| {
+        for (a, b) in at.into_iter().zip(expected) {
+            assert!((a - b).abs() <= EPS_VALUE, "{at:?} {expected:?}");
+        }
+    };
+    let point = |u, v| FinitePoint2::new(Point2 { u, v }).unwrap();
+    let spline = PcurveNurbs::from_lanes(
+        1,
+        vec![0.0, 0.0, 1.0, 1.0],
+        vec![point(1.0, 2.0), point(3.0, -4.0)],
+        None,
+        false,
+    )
+    .unwrap();
+    let Some(PlanarCurve::Nurbs(moved)) = in_frame(&PlanarCurve::Nurbs(spline), &from, &to) else {
+        panic!("expected a spline");
+    };
+    for (pole, expected) in moved.control_points().iter().zip([[-2.0, 1.0], [4.0, 3.0]]) {
+        near([pole.get().u, pole.get().v], expected);
+    }
+    let range = Some([0.0, FRAC_PI_2].map(|angle| Angle::new(angle).unwrap()));
+    let radii = [2.0, 1.0].map(|radius| PositiveLength::new(radius).unwrap());
+    let ellipse = PlanarCurve::Ellipse {
+        center: point(5.0, 6.0),
+        major: UnitVector2::new([0.6, 0.8]).unwrap(),
+        radii,
+        range,
+    };
+    let Some(PlanarCurve::Ellipse {
+        center,
+        major,
+        radii: found,
+        range: kept,
+    }) = in_frame(&ellipse, &from, &to)
+    else {
+        panic!("expected an ellipse");
+    };
+    near([center.get().u, center.get().v], [-6.0, 5.0]);
+    near(major.get(), [-0.8, 0.6]);
+    assert_eq!((found, kept), (radii, range));
 }
 
 #[test]

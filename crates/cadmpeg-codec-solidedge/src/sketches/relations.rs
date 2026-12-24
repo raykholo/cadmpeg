@@ -25,7 +25,8 @@ use crate::psm::{Cluster, TypeTable};
 /// A stored curve meets a relation within this distance, in millimetres.
 const EPS_RELATION_MM: f64 = 1e-6;
 
-/// The selector of a fix relation that locks its curve as a whole.
+/// The selector of a fix relation that locks its curve as a whole. Another
+/// selector is a point index on a line.
 const WHOLE_CURVE: u32 = u32::MAX;
 
 /// The stated curves of a profile by member identifier.
@@ -71,6 +72,7 @@ pub(crate) enum Relation {
     Concentric(u32, u32),
     Tangent(u32, u32),
     Fixed(u32),
+    FixedPoint(PointOf),
 }
 
 impl Relation {
@@ -80,7 +82,9 @@ impl Relation {
             Self::Coincident(a, b) | Self::HorizontalPoints(a, b) | Self::VerticalPoints(a, b) => {
                 vec![*a, *b]
             }
-            Self::Midpoint(point, _) | Self::PointOn(point, _) => vec![*point],
+            Self::Midpoint(point, _) | Self::PointOn(point, _) | Self::FixedPoint(point) => {
+                vec![*point]
+            }
             _ => Vec::new(),
         }
     }
@@ -190,6 +194,16 @@ impl Member<'_> {
         }
     }
 
+    /// The relation of a fix. A point index reads on a line only.
+    fn fix(&self) -> Option<Relation> {
+        if View::u32_le_at(self.bytes, sketch_fix::SELECTOR)? == WHOLE_CURVE {
+            return Some(Relation::Fixed(self.curve(sketch_fix::CURVE)?));
+        }
+        let point = self.point(sketch_fix::CURVE, sketch_fix::SELECTOR)?;
+        let on_line = matches!(self.curves.get(&point.curve)?, PlanarCurve::Line { .. });
+        on_line.then_some(Relation::FixedPoint(point))
+    }
+
     /// The relation of class `class` (§5.5).
     fn relation(&self, class: &str) -> Option<Relation> {
         let first = || self.curve(sketch_relation::FIRST);
@@ -263,11 +277,7 @@ impl Member<'_> {
                 let (a, b) = pair()?;
                 Relation::Perpendicular(a, b)
             }
-            "CLSID_JFix2d"
-                if View::u32_le_at(self.bytes, sketch_fix::SELECTOR) == Some(WHOLE_CURVE) =>
-            {
-                Relation::Fixed(self.curve(sketch_fix::CURVE)?)
-            }
+            "CLSID_JFix2d" => self.fix()?,
             "CLSID_JColinear2d" => {
                 let (a, b) = pair()?;
                 Relation::Collinear(a, b)
@@ -356,7 +366,7 @@ fn residual(curves: &Curves<'_>, relation: &Relation) -> Option<f64> {
     let line = |id: &u32| segment(curves, *id);
     let circle = |id: &u32| round(curves, *id);
     Some(match relation {
-        Relation::Fixed(_) => 0.0,
+        Relation::Fixed(_) | Relation::FixedPoint(_) => 0.0,
         Relation::Coincident(a, b) => distance(at(a)?, at(b)?),
         Relation::Midpoint(point, of) => {
             let (start, along) = line(of)?;
@@ -496,6 +506,7 @@ impl Names<'_> {
                 b: curve(b),
             },
             Relation::Fixed(of) => SketchRelation::Fixed { of: curve(of) },
+            Relation::FixedPoint(of) => SketchRelation::Fixed { of: point(of) },
             Relation::Concentric(a, b) => SketchRelation::Concentric {
                 a: curve(a),
                 b: curve(b),
@@ -522,7 +533,9 @@ pub(super) fn project(
     relations: Vec<ListedRelation>,
 ) -> Result<Projected, CodecError> {
     let mut by_profile: BTreeMap<u32, Curves<'_>> = BTreeMap::new();
+    let mut constructions = BTreeMap::new();
     for listed in curves {
+        constructions.insert((listed.profile, listed.member), listed.construction);
         by_profile
             .entry(listed.profile)
             .or_default()
@@ -569,6 +582,10 @@ pub(super) fn project(
                         Place::Center => DefiningRole::Center,
                     },
                 }],
+                constructions
+                    .get(&(listed.profile, point.curve))
+                    .copied()
+                    .flatten(),
             ));
         }
         let key = if listed.pattern || repeated.contains(&listed.member) {

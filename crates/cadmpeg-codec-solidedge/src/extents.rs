@@ -998,7 +998,8 @@ pub(crate) fn model_point(frame: &FrameValue, u: f64, v: f64) -> Vector3 {
     )
 }
 
-/// The sketch with sample points of its curves.
+/// The sketch with sample points of its curves that are not construction
+/// geometry.
 pub(crate) fn profile_of(ir: &CadIr, id: &SketchId) -> Option<Profile> {
     let sketch = ir.design.sketches.iter().find(|s| &s.id == id)?;
     let frame = sketch_frame(ir, &sketch.id)?;
@@ -1015,7 +1016,7 @@ fn profile_geometry(ir: &CadIr, id: &SketchId, frame: FrameValue) -> Profile {
         .design
         .sketch_entities
         .iter()
-        .filter(|entity| &entity.sketch == id)
+        .filter(|entity| &entity.sketch == id && entity.construction != Some(true))
     {
         let EntityDefinition::Free(curve) = &entity.definition else {
             continue;
