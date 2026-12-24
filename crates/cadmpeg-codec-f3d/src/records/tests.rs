@@ -1679,6 +1679,21 @@ fn sketch_link_sidecar_preserves_all_non_sentinel_senses() {
 }
 
 #[test]
+fn a_sketch_link_names_a_record_unless_its_qualifier_is_absent_or_the_sentinel() {
+    for (ref_b, names) in [
+        (0, false),
+        (1, true),
+        (u64::MAX - 1, true),
+        (u64::MAX, false),
+    ] {
+        let wire = cadmpeg_core::json!({"id": "link", "target": {"kind": "document"},
+            "sketch_curve_id": 1, "ref_b": ref_b, "role": 0, "closure": 0});
+        let record: super::sketch_links::SketchCurveLink = json_wire::from_value(wire).unwrap();
+        assert_eq!(record.names_record(), names);
+    }
+}
+
+#[test]
 fn sketch_pattern_count_enforces_both_bounds() {
     for value in [0, 100_001, u32::MAX] {
         assert!(super::sketch_relations::SketchPatternCount::try_from(value).is_err());

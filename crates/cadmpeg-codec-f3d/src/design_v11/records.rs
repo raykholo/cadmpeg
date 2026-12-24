@@ -48,6 +48,7 @@ use crate::records::sketch_geometry::{
     SketchCurveIdentity, SketchDerivation, SketchPoint, SketchSurface, SketchText,
 };
 use crate::records::sketch_links::PersistentDesignLink;
+use crate::records::sketch_links::SketchCurveLink;
 use crate::records::sketch_placement::DesignSketchPlacement;
 use crate::records::sketch_relations::SketchRelation;
 use crate::records::topology::body_recipe::DesignBodyRecipeOperand;
@@ -465,6 +466,7 @@ declare_records! {
     sketch_curve_identities: SketchCurveIdentity, |record| &record.id;
     sketch_points: SketchPoint, |record| &record.id;
     sketch_texts: SketchText, |record| &record.id;
+    sketch_curve_links: SketchCurveLink, |record| &record.id;
     sketch_surfaces: SketchSurface, |record| &record.id;
     sketch_relations: SketchRelation, |record| &record.id;
     sketch_derivations: SketchDerivation, |record| &record.id;

@@ -66,6 +66,14 @@ pub(crate) struct SketchCurveLink {
     pub(crate) closure: i64,
 }
 
+impl SketchCurveLink {
+    /// Whether the secondary qualifier can be the index of a design record:
+    /// it is neither absent nor the unsigned all-ones sentinel.
+    pub(crate) fn names_record(&self) -> bool {
+        self.ref_b != 0 && self.ref_b != u64::MAX
+    }
+}
+
 /// Nonempty decimal text identifying a persistent Design entity.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(try_from = "String")]

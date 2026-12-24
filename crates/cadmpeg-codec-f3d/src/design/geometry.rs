@@ -7711,7 +7711,7 @@ pub(super) fn ray_crosses(point: Point2, start: Point2, end: Point2) -> bool {
         && point.u < start.u + (point.v - start.v) * (end.u - start.u) / (end.v - start.v)
 }
 
-pub(super) fn point_in_polygon(point: Point2, vertices: &[Point2]) -> bool {
+pub(crate) fn point_in_polygon(point: Point2, vertices: &[Point2]) -> bool {
     let Some(&last) = vertices.last() else {
         return false;
     };

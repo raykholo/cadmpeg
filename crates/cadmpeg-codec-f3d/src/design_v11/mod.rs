@@ -76,6 +76,7 @@ mod sweep;
 mod tessellate;
 #[cfg(test)]
 mod tests;
+mod text_outlines;
 mod thread;
 mod timeline;
 mod treatment;
@@ -1059,7 +1060,6 @@ fn drop_pre_state_records(records: &mut Records) {
     records.design_sketch_placements = Vec::new();
     records.sketch_curve_identities = Vec::new();
     records.sketch_points = Vec::new();
-    records.sketch_texts = Vec::new();
     records.sketch_surfaces = Vec::new();
     records.sketch_relations = Vec::new();
     records.design_parameter_companions = Vec::new();
