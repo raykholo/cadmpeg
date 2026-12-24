@@ -711,12 +711,12 @@ pub(super) fn resolve_stale(
     if !stale {
         return Ok(None);
     }
-    let Some(candidate) =
-        super::cap_regions::compact::removed_candidate(sketch, resolution, states, sweep)?
+    let Some(changed) =
+        super::cap_regions::compact::changed_candidate(sketch, resolution, states, sweep)?
     else {
         return Ok(None);
     };
-    let PlanarProfileRef::SketchRegions { regions, .. } = &candidate else {
+    let PlanarProfileRef::SketchRegions { regions, .. } = &changed.profile else {
         return Ok(None);
     };
     if regions.len() != owned.len() {
@@ -725,16 +725,25 @@ pub(super) fn resolve_stale(
     let mut assignments = vec![None; owned.len()];
     for index in 0..owned.len() {
         let mut visited = vec![false; owned.len()];
-        if !assign_region(index, &owned, regions, &mut assignments, &mut visited) {
+        if !assign_region(
+            index,
+            (&owned, &changed.kept_borders),
+            regions,
+            &mut assignments,
+            &mut visited,
+        ) {
             return Ok(None);
         }
     }
-    Ok(Some(candidate))
+    Ok(Some(changed.profile))
 }
 
 fn assign_region(
     index: usize,
-    owned: &[Vec<cadmpeg_ir::design::ids::SketchEntityId>],
+    (owned, kept_borders): (
+        &[Vec<cadmpeg_ir::design::ids::SketchEntityId>],
+        &[cadmpeg_ir::design::ids::SketchEntityId],
+    ),
     regions: &[crate::design::profiles::SketchProfileRegion],
     assignments: &mut [Option<usize>],
     visited: &mut [bool],
@@ -754,13 +763,25 @@ fn assign_region(
                     .chain(hole_boundaries.iter().flatten())
                     .any(|use_| &use_.entity == entity)
             })
+            || outer_boundary
+                .iter()
+                .chain(hole_boundaries.iter().flatten())
+                .any(|use_| {
+                    kept_borders.contains(&use_.entity) && !owned[index].contains(&use_.entity)
+                })
         {
             continue;
         }
         visited[target] = true;
-        if assignments[target]
-            .is_none_or(|previous| assign_region(previous, owned, regions, assignments, visited))
-        {
+        if assignments[target].is_none_or(|previous| {
+            assign_region(
+                previous,
+                (owned, kept_borders),
+                regions,
+                assignments,
+                visited,
+            )
+        }) {
             assignments[target] = Some(index);
             return true;
         }

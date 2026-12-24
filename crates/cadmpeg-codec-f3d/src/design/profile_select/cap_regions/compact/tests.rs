@@ -443,6 +443,7 @@ fn two_sided_lateral_bounds_require_continuations_at_both_ends() {
             origin: Point3::new(0.0, 0.0, 0.0),
             normal: Vector3::new(0.0, 1.0, 0.0),
         },
+        corners: Vec::new(),
         low,
         high,
     };

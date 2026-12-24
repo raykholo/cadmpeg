@@ -1163,7 +1163,7 @@ fn bind_one_extrude_profile_selection_indexed(
                                 *profile = ProfileRef::Planar(selected);
                                 *inferred = true;
                                 losses.push(crate::loss::F3dLossCode::FeatureProfileRegionIdentitiesStale.note(format!(
-                                        "Feature {feature_id} uses the atomic regions certified by its stored Cut transition because its region selection names curves that its Sketch does not hold as profile curves."
+                                        "Feature {feature_id} uses the atomic regions certified by its stored transition because its region selection names curves that its Sketch does not hold as profile curves."
 )));
                                 break 'feature_edit;
                             }

@@ -9,11 +9,12 @@ use super::{
     ParallelPlane, Piece, PlaneFrame, PlaneSides, PARALLEL_CAP, SIDE_OFFSET, STRAIGHT_CARRIER,
 };
 use crate::design::extrude_travel::{ExtrudeTravel, TravelEnd, TravelSides, TravelStart};
-use crate::design::geometry::{atomic_sketch_regions, ProfileGeometryWork};
+use crate::design::geometry::{atomic_sketch_regions, boundary_use_carrier, ProfileGeometryWork};
 use crate::design::profiles::{PlanarProfileRef, ProfileRef};
 use crate::history_records::AsmHistoricalTopology;
 use crate::records::feature::extrude::DesignExtrudeOperation;
 use cadmpeg_core::CodecError;
+use cadmpeg_ir::design::ids::SketchEntityId;
 use cadmpeg_ir::math::{Point3, Vector3};
 use std::collections::{HashMap, HashSet};
 
@@ -31,6 +32,22 @@ pub(in crate::design::profile_select) fn selection_agrees(
     state_ids: (i64, i64),
     travel: &ExtrudeTravel,
 ) -> Result<bool, CodecError> {
+    if travel.operation != DesignExtrudeOperation::Cut {
+        return Ok(false);
+    }
+    transition_agrees(sketch, resolution, candidate, state_ids, travel)
+}
+
+/// Whether the regions of `candidate` are the material that the transition of
+/// a one-sided Cut or Join removes or adds.
+fn transition_agrees(
+    sketch: &crate::design::sketches::Sketch,
+    resolution: super::super::ScopedExtrudeProfileResolution<'_>,
+    candidate: &ProfileRef,
+    state_ids: (i64, i64),
+    travel: &ExtrudeTravel,
+) -> Result<bool, CodecError> {
+    let joins = travel.operation == DesignExtrudeOperation::Join;
     let current = match candidate {
         ProfileRef::Planar(PlanarProfileRef::SketchProfiles { profiles, .. }) => {
             ResolvedProfileSelection::Loops(profiles.to_vec())
@@ -63,7 +80,7 @@ pub(in crate::design::profile_select) fn selection_agrees(
     ) else {
         return Ok(false);
     };
-    let Some((near, far)) = cut_interval(travel, &planes, tolerance) else {
+    let Some((near, far)) = one_sided_interval(travel, &planes, tolerance) else {
         return Ok(false);
     };
     let frame = PlaneFrame::of_sketch(sketch);
@@ -173,12 +190,20 @@ pub(in crate::design::profile_select) fn selection_agrees(
         }
         for index in covered {
             let point = sampled[index].point;
-            let at_floor = (plane.offset - far).abs() <= tolerance;
-            if plane.before.iter().any(|cap| cap.contains(point))
-                || (at_floor && plane.before.is_empty())
-            {
+            let at = |height: f64| (plane.offset - height).abs() <= tolerance;
+            let held = plane.before.iter().any(|cap| cap.contains(point));
+            if joins {
+                if !held && (at(near) || at(far)) {
+                    witnessed.insert(index);
+                } else if !held
+                    || plane.offset < near.min(far) - tolerance
+                    || plane.offset > near.max(far) + tolerance
+                {
+                    return Ok(false);
+                }
+            } else if held || (at(far) && plane.before.is_empty()) {
                 witnessed.insert(index);
-            } else if !at_floor {
+            } else if !at(far) {
                 return Ok(false);
             }
         }
@@ -255,10 +280,11 @@ fn changed_outline(
     Ok(Some(cap.pieces))
 }
 
-/// A lateral face that a transition deletes: its carrier and the heights of
-/// its vertices above the sketch plane.
+/// A lateral face that a transition deletes: its carrier, its vertices, and
+/// their heights above the sketch plane.
 struct DeletedSide {
     carrier: SideCarrier,
+    corners: Vec<Point3>,
     low: f64,
     high: f64,
 }
@@ -364,15 +390,24 @@ fn deleted_sides(
         ) else {
             continue;
         };
-        let heights = loops
+        let corners: Vec<_> = loops
             .iter()
             .flatten()
-            .flat_map(|(_, start, end)| [frame.height(*start), frame.height(*end)]);
-        let (low, high) = heights.fold((f64::INFINITY, f64::NEG_INFINITY), |(low, high), h| {
-            (low.min(h), high.max(h))
-        });
+            .flat_map(|(_, start, end)| [*start, *end])
+            .collect();
+        let (low, high) = corners
+            .iter()
+            .map(|corner| frame.height(*corner))
+            .fold((f64::INFINITY, f64::NEG_INFINITY), |(low, high), h| {
+                (low.min(h), high.max(h))
+            });
         if low <= high {
-            sides.push(DeletedSide { carrier, low, high });
+            sides.push(DeletedSide {
+                carrier,
+                corners,
+                low,
+                high,
+            });
         }
     }
     sides
@@ -381,7 +416,8 @@ fn deleted_sides(
 /// Whether every inserted face lies on the sweep: a parallel face within the
 /// travel, and a lateral face on the outline. The height range of a lateral
 /// face is covered by the travel and by the height ranges of deleted lateral
-/// faces on the same carrier, which the inserted face continues.
+/// faces on the same carrier, which the inserted face continues. A vertex of a
+/// lateral face lies on the outline or is a vertex of such a deleted face.
 fn inserted_sides_agree(
     after: &AsmHistoricalTopology,
     faces: &[i64],
@@ -410,6 +446,15 @@ fn inserted_sides_agree(
         let Some(loops) = oriented_loops_indexed(&index, *face) else {
             return false;
         };
+        let carrier = SideCarrier::of(after, *face);
+        let continued: Vec<_> = deleted
+            .iter()
+            .filter(|side| {
+                carrier
+                    .as_ref()
+                    .is_some_and(|carrier| side.carrier.coincides(carrier, tolerance))
+            })
+            .collect();
         let mut low = f64::INFINITY;
         let mut high = f64::NEG_INFINITY;
         for (edge, start, end) in loops.into_iter().flatten() {
@@ -439,6 +484,10 @@ fn inserted_sides_agree(
                 if !outline
                     .iter()
                     .any(|piece| piece.distance(frame.project(point)) <= tolerance)
+                    && !continued
+                        .iter()
+                        .flat_map(|side| &side.corners)
+                        .any(|corner| corner.vector_from(point).norm() <= tolerance)
                 {
                     return false;
                 }
@@ -448,14 +497,7 @@ fn inserted_sides_agree(
             }
         }
         let mut spans = vec![travel];
-        if let Some(carrier) = SideCarrier::of(after, *face) {
-            spans.extend(
-                deleted
-                    .iter()
-                    .filter(|side| side.carrier.coincides(&carrier, tolerance))
-                    .map(|side| (side.low, side.high)),
-            );
-        }
+        spans.extend(continued.iter().map(|side| (side.low, side.high)));
         if low > high || !intervals_cover(spans, low, high, tolerance) {
             return false;
         }
@@ -563,6 +605,34 @@ pub(in crate::design::profile_select) fn removed_candidate(
     state_ids: (i64, i64),
     travel: &ExtrudeTravel,
 ) -> Result<Option<PlanarProfileRef>, CodecError> {
+    if travel.operation != DesignExtrudeOperation::Cut {
+        return Ok(None);
+    }
+    let changed = changed_candidate(sketch, resolution, state_ids, travel)?;
+    Ok(changed.map(|changed| changed.profile))
+}
+
+/// The atomic regions that a certified transition removes or adds.
+pub(in crate::design::profile_select) struct ChangedRegions {
+    pub(in crate::design::profile_select) profile: PlanarProfileRef,
+    /// The curves of the regions with material on their other side that a Join
+    /// found and kept. The picked area can continue under that material.
+    pub(in crate::design::profile_select) kept_borders: Vec<SketchEntityId>,
+}
+
+/// The atomic regions that the transition of a one-sided Cut removes or that
+/// the transition of a one-sided Join adds.
+pub(in crate::design::profile_select) fn changed_candidate(
+    sketch: &crate::design::sketches::Sketch,
+    resolution: super::super::ScopedExtrudeProfileResolution<'_>,
+    state_ids: (i64, i64),
+    travel: &ExtrudeTravel,
+) -> Result<Option<ChangedRegions>, CodecError> {
+    let joins = match travel.operation {
+        DesignExtrudeOperation::Cut => false,
+        DesignExtrudeOperation::Join => true,
+        _ => return Ok(None),
+    };
     let Some((after, state)) = unique_state(resolution.histories, state_ids.0) else {
         return Ok(None);
     };
@@ -605,8 +675,13 @@ pub(in crate::design::profile_select) fn removed_candidate(
         .enumerate()
         .filter(|(_, region)| {
             planes.iter().any(|plane| {
-                plane.before.iter().any(|cap| cap.contains(region.point))
-                    && !plane.after.iter().any(|cap| cap.contains(region.point))
+                let (from, to) = if joins {
+                    (&plane.after, &plane.before)
+                } else {
+                    (&plane.before, &plane.after)
+                };
+                from.iter().any(|cap| cap.contains(region.point))
+                    && !to.iter().any(|cap| cap.contains(region.point))
             })
         })
         .map(|(index, _)| index)
@@ -629,17 +704,69 @@ pub(in crate::design::profile_select) fn removed_candidate(
     let Ok(candidate) = PlanarProfileRef::sketch_regions(sketch.id.clone(), regions) else {
         return Ok(None);
     };
-    if selection_agrees(
+    if !transition_agrees(
         sketch,
         resolution,
         &ProfileRef::Planar(candidate.clone()),
         state_ids,
         travel,
     )? {
-        Ok(Some(candidate))
-    } else {
-        Ok(None)
+        return Ok(None);
     }
+    let kept_borders = if joins {
+        kept_borders(&sampled, &selected, &planes, resolution.entities, tolerance)
+    } else {
+        Vec::new()
+    };
+    Ok(Some(ChangedRegions {
+        profile: candidate,
+        kept_borders,
+    }))
+}
+
+/// The curves of the `selected` regions that have, on one side, material that
+/// one of `planes` holds before and after the transition. A curve without an
+/// exact carrier counts as one of them.
+fn kept_borders(
+    sampled: &[super::Sampled<'_>],
+    selected: &[usize],
+    planes: &[PlaneSides],
+    entities: &[crate::design::sketches::SketchEntity],
+    tolerance: f64,
+) -> Vec<SketchEntityId> {
+    let corners: Vec<_> = planes
+        .iter()
+        .flat_map(|plane| plane.before.iter().chain(&plane.after))
+        .flat_map(|cap| &cap.pieces)
+        .flat_map(|piece| {
+            let [start, _, end] = piece.points();
+            [start, end]
+        })
+        .collect();
+    let kept = |point| {
+        planes.iter().any(|plane| {
+            plane.before.iter().any(|cap| cap.contains(point))
+                && plane.after.iter().any(|cap| cap.contains(point))
+        })
+    };
+    selected
+        .iter()
+        .flat_map(|index| std::iter::once(*index).chain(sampled[*index].nested.iter().copied()))
+        .flat_map(|ring| &sampled[ring].region.boundary)
+        .filter(|use_| {
+            let Some(carrier) = boundary_use_carrier(use_, entities) else {
+                return true;
+            };
+            split_piece(&Piece::from(carrier), &corners, tolerance)
+                .iter()
+                .any(|piece| {
+                    piece
+                        .sides_of_middle(SIDE_OFFSET * tolerance)
+                        .is_none_or(|(left, right)| kept(left) || kept(right))
+                })
+        })
+        .map(|use_| use_.entity.clone())
+        .collect()
 }
 
 /// The regions of a blind Cut that its floor covers, when no changed plane
@@ -752,19 +879,18 @@ pub(in crate::design::profile_select) fn added_candidate(
     Ok(PlanarProfileRef::sketch_regions(sketch.id.clone(), regions).ok())
 }
 
-/// The signed heights along the profile normal where a one-sided Cut starts and
-/// ends. A Cut from the profile plane to faces ends at the farthest of the
-/// changed `planes` in its direction.
-fn cut_interval(
+/// The signed heights along the profile normal where a one-sided travel starts
+/// and ends. A travel from the profile plane to faces ends at the farthest of
+/// the changed `planes` in its direction.
+fn one_sided_interval(
     travel: &ExtrudeTravel,
     planes: &[PlaneSides],
     tolerance: f64,
 ) -> Option<(f64, f64)> {
-    if let Some(interval) = signed_interval(travel) {
+    if let Some(interval) = blind_interval(travel) {
         return Some(interval);
     }
-    if travel.operation != DesignExtrudeOperation::Cut
-        || !matches!(travel.start, TravelStart::ProfilePlane)
+    if !matches!(travel.start, TravelStart::ProfilePlane)
         || !matches!(travel.sides, TravelSides::One(TravelEnd::Faces { .. }))
     {
         return None;

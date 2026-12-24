@@ -113,19 +113,128 @@ fn bind_cut_selection(
     named_ring: bool,
     certificate: bool,
 ) -> (ProfileRef, Vec<LossNote>, Vec<SketchEntity>) {
-    let mut cut = travel(DesignExtrudeOperation::Cut, TravelSides::One(distance(3.0)));
-    cut.reversed = Some(true);
+    let cut = cut_to(distance(3.0));
     bind_cut_travel(both, members, named_ring, certificate, cut)
 }
 
-/// The Sketch has a construction line, with primary identity 6, in the region
-/// right of the divider.
 fn bind_cut_travel(
     both: bool,
     members: &[(u32, bool)],
     named_ring: bool,
     certificate: bool,
     travel: ExtrudeTravel,
+) -> (ProfileRef, Vec<LossNote>, Vec<SketchEntity>) {
+    let states = cut_states(both, named_ring && certificate);
+    bind_states(members, named_ring, certificate, travel, states)
+}
+
+/// The body before and after a Cut of the region right of the divider, or of
+/// both regions.
+fn cut_states(both: bool, mirrored: bool) -> (AsmHistoricalTopology, AsmHistoricalTopology) {
+    let plate = vec![(-1.0, -1.0), (4.0, -1.0), (4.0, 3.0), (-1.0, 3.0)];
+    let left = if both { 0.0 } else { 2.0 };
+    let mut before = plane_faces_from(
+        &[
+            (1, 0.0, vec![plate.clone()]),
+            (2, -2.0, vec![plate.clone()]),
+        ],
+        50_000,
+    );
+    let side_x = vec![(0.0, 0.0), (2.0, 0.0), (2.0, -2.0), (0.0, -2.0)];
+    let side_y = vec![(left, 0.0), (4.0, 0.0), (4.0, -2.0), (left, -2.0)];
+    let holed = vec![vec![
+        (-1.0, -1.0),
+        (4.0, -1.0),
+        (4.0, 0.0),
+        (left, 0.0),
+        (left, 2.0),
+        (4.0, 2.0),
+        (4.0, 3.0),
+        (-1.0, 3.0),
+    ]];
+    let mut after = plane_faces(&[
+        (11, 0.0, holed.clone()),
+        (12, -2.0, holed),
+        (13, 0.0, vec![side_x]),
+        (15, 0.0, vec![side_y.clone()]),
+        (16, 0.0, vec![side_y]),
+    ]);
+    rotate_sides(
+        &mut after,
+        &[(13, true, left), (15, false, 0.0), (16, false, 2.0)],
+    );
+    if mirrored {
+        for topology in [&mut before, &mut after] {
+            for point in &mut topology.point_positions {
+                point.position.x = 4.0 - point.position.x;
+            }
+            for axis in &mut topology.curve_axes {
+                axis.origin.x = 4.0 - axis.origin.x;
+                axis.direction.x = -axis.direction.x;
+            }
+            for plane in &mut topology.surface_planes {
+                plane.origin.x = 4.0 - plane.origin.x;
+                plane.normal.x = -plane.normal.x;
+            }
+        }
+    }
+    (before, after)
+}
+
+/// The body before and after a Join that fills the region right of the
+/// divider. The side face at x = 4 replaces the two faces beside the notch.
+fn join_states() -> (AsmHistoricalTopology, AsmHistoricalTopology) {
+    let side = |low: f64, high: f64| vec![(low, 0.0), (high, 0.0), (high, -2.0), (low, -2.0)];
+    let plate = vec![(-1.0, -1.0), (4.0, -1.0), (4.0, 3.0), (-1.0, 3.0)];
+    let notched = vec![vec![
+        (-1.0, -1.0),
+        (4.0, -1.0),
+        (4.0, 0.0),
+        (2.0, 0.0),
+        (2.0, 2.0),
+        (4.0, 2.0),
+        (4.0, 3.0),
+        (-1.0, 3.0),
+    ]];
+    let mut before = plane_faces_from(
+        &[
+            (11, 0.0, notched.clone()),
+            (12, -2.0, notched),
+            (13, 0.0, vec![side(0.0, 2.0)]),
+            (15, 0.0, vec![side(2.0, 4.0)]),
+            (16, 0.0, vec![side(2.0, 4.0)]),
+            (18, 0.0, vec![side(-1.0, 0.0)]),
+            (19, 0.0, vec![side(2.0, 3.0)]),
+        ],
+        50_000,
+    );
+    rotate_sides(
+        &mut before,
+        &[
+            (13, true, 2.0),
+            (15, false, 0.0),
+            (16, false, 2.0),
+            (18, true, 4.0),
+            (19, true, 4.0),
+        ],
+    );
+    let mut after = plane_faces(&[
+        (1, 0.0, vec![plate.clone()]),
+        (2, -2.0, vec![plate]),
+        (17, 0.0, vec![side(-1.0, 3.0)]),
+    ]);
+    rotate_sides(&mut after, &[(17, true, 4.0)]);
+    (before, after)
+}
+
+/// The Sketch has a construction line, with primary identity 6, in the region
+/// right of the divider.
+fn bind_states(
+    members: &[(u32, bool)],
+    named_ring: bool,
+    certificate: bool,
+    travel: ExtrudeTravel,
+    (before, after): (AsmHistoricalTopology, AsmHistoricalTopology),
 ) -> (ProfileRef, Vec<LossNote>, Vec<SketchEntity>) {
     let outline = [(0.0, 0.0), (4.0, 0.0), (4.0, 2.0), (0.0, 2.0)];
     let mut geometry = Vec::new();
@@ -170,53 +279,6 @@ fn bind_cut_travel(
     draft.previous_history_state_id_offset = certificate
         .then_some(draft.feature_ordinal_offset + u64::try_from(previous_offset).unwrap());
     let scope = DesignParameterScope::try_new(draft).unwrap();
-    let plate = vec![(-1.0, -1.0), (4.0, -1.0), (4.0, 3.0), (-1.0, 3.0)];
-    let left = if both { 0.0 } else { 2.0 };
-    let mut before = plane_faces_from(
-        &[
-            (1, 0.0, vec![plate.clone()]),
-            (2, -2.0, vec![plate.clone()]),
-        ],
-        50_000,
-    );
-    let side_x = vec![(0.0, 0.0), (2.0, 0.0), (2.0, -2.0), (0.0, -2.0)];
-    let side_y = vec![(left, 0.0), (4.0, 0.0), (4.0, -2.0), (left, -2.0)];
-    let holed = vec![vec![
-        (-1.0, -1.0),
-        (4.0, -1.0),
-        (4.0, 0.0),
-        (left, 0.0),
-        (left, 2.0),
-        (4.0, 2.0),
-        (4.0, 3.0),
-        (-1.0, 3.0),
-    ]];
-    let mut after = plane_faces(&[
-        (11, 0.0, holed.clone()),
-        (12, -2.0, holed),
-        (13, 0.0, vec![side_x]),
-        (15, 0.0, vec![side_y.clone()]),
-        (16, 0.0, vec![side_y]),
-    ]);
-    rotate_sides(
-        &mut after,
-        &[(13, true, left), (15, false, 0.0), (16, false, 2.0)],
-    );
-    if named_ring && certificate {
-        for topology in [&mut before, &mut after] {
-            for point in &mut topology.point_positions {
-                point.position.x = 4.0 - point.position.x;
-            }
-            for axis in &mut topology.curve_axes {
-                axis.origin.x = 4.0 - axis.origin.x;
-                axis.direction.x = -axis.direction.x;
-            }
-            for plane in &mut topology.surface_planes {
-                plane.origin.x = 4.0 - plane.origin.x;
-                plane.normal.x = -plane.normal.x;
-            }
-        }
-    }
     let history = cut_history(before, after);
     let profile = ProfileRef::Planar(PlanarProfileRef::Sketch(sketch.id.clone()));
     let mut extrusion = extrusion(&scope, profile, travel);
@@ -335,9 +397,13 @@ fn stale_region_keeps_the_native_selection_when_an_owned_member_bounds_the_other
 }
 
 fn cut_to(end: TravelEnd) -> ExtrudeTravel {
-    let mut cut = travel(DesignExtrudeOperation::Cut, TravelSides::One(end));
-    cut.reversed = Some(true);
-    cut
+    downward(DesignExtrudeOperation::Cut, end)
+}
+
+fn downward(operation: DesignExtrudeOperation, end: TravelEnd) -> ExtrudeTravel {
+    let mut travel = travel(operation, TravelSides::One(end));
+    travel.reversed = Some(true);
+    travel
 }
 
 fn target_faces() -> TravelEnd {
@@ -386,6 +452,32 @@ fn stale_region_of_a_cut_without_a_read_end_or_direction_stays_native() {
         let (profile, losses, _) = bind_cut_travel(false, &members, false, true, cut);
         assert_native(profile, &losses);
     }
+}
+
+#[test]
+fn stale_region_of_a_join_uses_the_region_that_its_transition_adds() {
+    let members = [(99, false), (1, false), (5, false), (3, false)];
+    for end in [target_faces(), distance(2.0)] {
+        let join = downward(DesignExtrudeOperation::Join, end);
+        let (profile, losses, entities) = bind_states(&members, false, true, join, join_states());
+        assert_right_region(profile, &losses, &entities);
+    }
+}
+
+#[test]
+fn stale_region_of_a_join_stays_native_when_the_pick_can_continue_under_kept_material() {
+    let members = [(99, false), (1, false), (5, false)];
+    let join = downward(DesignExtrudeOperation::Join, target_faces());
+    let (profile, losses, _) = bind_states(&members, false, true, join, join_states());
+    assert_native(profile, &losses);
+}
+
+#[test]
+fn stale_region_of_a_join_that_ends_beside_its_stored_length_stays_native() {
+    let members = [(99, false), (1, false), (5, false), (3, false)];
+    let join = downward(DesignExtrudeOperation::Join, distance(1.0));
+    let (profile, losses, _) = bind_states(&members, false, true, join, join_states());
+    assert_native(profile, &losses);
 }
 
 #[test]

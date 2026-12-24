@@ -149,6 +149,25 @@ enum Piece {
     },
 }
 
+impl From<BoundaryCarrier> for Piece {
+    fn from(carrier: BoundaryCarrier) -> Self {
+        match carrier {
+            BoundaryCarrier::Line { start, end } => Self::Line(start, end),
+            BoundaryCarrier::Arc {
+                center,
+                radius,
+                start,
+                sweep,
+            } => Self::Arc {
+                center,
+                radius,
+                start,
+                sweep,
+            },
+        }
+    }
+}
+
 impl Piece {
     /// The piece's start, middle and end points.
     fn points(&self) -> [Point2; 3] {
@@ -1642,20 +1661,7 @@ fn outlines_agree_indexed(
                 curves.push((&use_.entity, range, points, 1));
                 continue;
             };
-            let piece = match carrier {
-                BoundaryCarrier::Line { start, end } => Piece::Line(start, end),
-                BoundaryCarrier::Arc {
-                    center,
-                    radius,
-                    start,
-                    sweep,
-                } => Piece::Arc {
-                    center,
-                    radius,
-                    start,
-                    sweep,
-                },
-            };
+            let piece = Piece::from(carrier);
             match counted
                 .iter_mut()
                 .find(|(entity, other, _)| *entity == &use_.entity && piece.same(other, tolerance))
