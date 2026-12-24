@@ -489,6 +489,7 @@ fn add_open_exteriors(
     regions: &mut Vec<SketchProfileRegion>,
 ) -> Result<bool, CodecError> {
     let entities = resolution.entities;
+    let mut joined_rings = false;
     for ring in selection.exteriors_beside_atomic_regions() {
         let members = ring
             .members
@@ -539,10 +540,11 @@ fn add_open_exteriors(
         if !settled || !super::group_union::borders(regions, face) {
             return Ok(false);
         }
-        if selected.joined_rings != 0 {
-            resolution.profile_work.note_piece_partition_assumed();
-        }
+        joined_rings |= selected.joined_rings != 0;
         regions.push(face.clone());
+    }
+    if joined_rings {
+        resolution.profile_work.note_piece_partition_assumed();
     }
     Ok(true)
 }
