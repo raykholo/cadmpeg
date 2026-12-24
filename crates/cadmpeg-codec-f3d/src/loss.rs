@@ -394,6 +394,15 @@ pub(crate) enum F3dLossCode {
     /// or holds a refused flag or value. The feature states no range for that
     /// freedom.
     AssemblyJointLimitsUnread,
+    /// The freedom codes of a joint name no known motion; the joint keeps them
+    /// and their ranges as native values.
+    AssemblyJointMotionNative,
+    /// The limits of a joint have one set flag, a minimum above the maximum, or
+    /// the quantity of another freedom; the joint keeps them as native options.
+    AssemblyJointLimitsNative,
+    /// A member of a rigid group resolves to no occurrence; the group keeps it
+    /// as a native option.
+    AssemblyRigidGroupMemberUnresolved,
     /// Joint features whose motion record stores another maximum of a rotation
     /// than the joint record. The feature states the range of the joint record.
     AssemblyJointLimitsAssumed,
@@ -2009,6 +2018,9 @@ impl F3dLossCode {
             Self::AssemblyJointMotionAssumedRigid => "assembly.joint-motion-assumed-rigid",
             Self::AssemblyJointAngularLimitsNative => "assembly.joint-angular-limits-native",
             Self::AssemblyJointLimitsUnread => "assembly.joint-limits-unread",
+            Self::AssemblyJointMotionNative => "assembly.joint-motion-native",
+            Self::AssemblyJointLimitsNative => "assembly.joint-limits-native",
+            Self::AssemblyRigidGroupMemberUnresolved => "assembly.rigid-group-member-unresolved",
             Self::AssemblyJointLimitsAssumed => "assembly.joint-limits-assumed",
             Self::AssemblyJointDriveNative => "assembly.joint-drive-native",
             Self::AssemblyJointMotionRecordAssumed => "assembly.joint-motion-record-assumed",
@@ -2931,6 +2943,9 @@ impl F3dLossCode {
     #[must_use]
     const fn severity(self) -> Severity {
         match self {
+            Self::AssemblyRigidGroupMemberUnresolved => Severity::Warning,
+            Self::AssemblyJointLimitsNative => Severity::Warning,
+            Self::AssemblyJointMotionNative => Severity::Warning,
             Self::HoleStartFaceFirstAssumed => Severity::Warning,
             Self::HolePositionSketchPointUnresolved => Severity::Warning,
             Self::FeatureParameterValueUnbound => Severity::Warning,
@@ -3746,6 +3761,9 @@ impl F3dLossCode {
     /// The shared cross-codec category this loss reports under.
     const fn shared_taxonomy(self) -> LossTaxonomy {
         match self {
+            Self::AssemblyRigidGroupMemberUnresolved => LossTaxonomy::FeatureHistoryRetained,
+            Self::AssemblyJointLimitsNative => LossTaxonomy::FeatureHistoryRetained,
+            Self::AssemblyJointMotionNative => LossTaxonomy::FeatureHistoryRetained,
             Self::HoleStartFaceFirstAssumed => LossTaxonomy::FeatureHistoryRetained,
             Self::HolePositionSketchPointUnresolved => LossTaxonomy::FeatureHistoryRetained,
             Self::FeatureParameterValueUnbound => LossTaxonomy::FeatureHistoryRetained,
@@ -4824,6 +4842,9 @@ mod tests {
                 "assembly.joint-motion-assumed-rigid",
                 "assembly.joint-angular-limits-native",
                 "assembly.joint-limits-unread",
+                "assembly.joint-motion-native",
+                "assembly.joint-limits-native",
+                "assembly.rigid-group-member-unresolved",
                 "assembly.joint-limits-assumed",
                 "assembly.joint-drive-native",
                 "assembly.joint-motion-record-assumed",

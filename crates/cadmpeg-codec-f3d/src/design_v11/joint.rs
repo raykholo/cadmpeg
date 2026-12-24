@@ -442,6 +442,9 @@ pub(super) fn project(
     let mut omitted = Vec::new();
     let mut unplaced_origins = Vec::new();
     let mut assumed_ranges = Vec::new();
+    let mut native_motions = Vec::new();
+    let mut native_limits = Vec::new();
+    let mut unresolved_members = Vec::new();
     let mut driven = Vec::new();
     for feature in features.iter_mut() {
         let link = is_motion_link(&feature.definition.operation);
@@ -548,6 +551,31 @@ pub(super) fn project(
         {
             unread_ranges.push(format!("{} (assembly joint {})", feature.id, joint.id));
         }
+        match &operation {
+            FeatureOperation::Joint(design) => match &design.kind {
+                JointKind::Motion {
+                    motion: JointMotion::Native(codes),
+                    ..
+                } => native_motions.push(format!("{} ({})", feature.id, codes.as_str())),
+                JointKind::Motion { limits, .. }
+                    if !ball && keeps_native_limits(limits, &design.native_options) =>
+                {
+                    native_limits.push(format!("{} (assembly joint {})", feature.id, joint.id));
+                }
+                _ => {}
+            },
+            FeatureOperation::RigidGroup(group) => {
+                let members = group
+                    .native_options
+                    .keys()
+                    .filter(|name| name.as_str().starts_with(UNRESOLVED_MEMBER_OPTION))
+                    .count();
+                if members > 0 {
+                    unresolved_members.push(format!("{} ({members} members)", feature.id));
+                }
+            }
+            _ => {}
+        }
         if source.motion.is_some_and(has_two_maxima) {
             assumed_ranges.push(format!("{} (assembly joint {})", feature.id, joint.id));
         }
@@ -626,6 +654,27 @@ pub(super) fn project(
             "{} Fusion joint feature(s) have a freedom whose range is not stated, because its lane in the joint record is absent or holds a refused flag or value: {}",
             unread_ranges.len(),
             unread_ranges.join(", ")
+        )));
+    }
+    if !native_motions.is_empty() {
+        losses.push(F3dLossCode::AssemblyJointMotionNative.note(format!(
+            "{} Fusion joint feature(s) have freedom codes that name no known motion; they keep the codes and the ranges as native values: {}",
+            native_motions.len(),
+            native_motions.join(", ")
+        )));
+    }
+    if !native_limits.is_empty() {
+        losses.push(F3dLossCode::AssemblyJointLimitsNative.note(format!(
+            "{} Fusion joint feature(s) keep limits as native options, because one of two limit flags is set, the minimum is above the maximum, or the limits have the quantity of another freedom: {}",
+            native_limits.len(),
+            native_limits.join(", ")
+        )));
+    }
+    if !unresolved_members.is_empty() {
+        losses.push(F3dLossCode::AssemblyRigidGroupMemberUnresolved.note(format!(
+            "{} Fusion rigid group(s) have members that resolve to no occurrence, which they keep as native options: {}",
+            unresolved_members.len(),
+            unresolved_members.join(", ")
         )));
     }
     if !assumed_ranges.is_empty() {
@@ -1180,15 +1229,15 @@ impl<'a> Site<'_, 'a> {
             if seen.contains(&ordinal) {
                 continue;
             }
-            let Some(path) = locator.qualifier.occurrence_path() else {
-                continue;
+            let listing = match locator.qualifier.occurrence_path() {
+                Some(path) => path
+                    .occurrence_guids()
+                    .iter()
+                    .map(|key| key.value.as_str())
+                    .collect::<Vec<_>>()
+                    .join("/"),
+                None => format!("record {}", locator.frame.reference_record_index),
             };
-            let listing = path
-                .occurrence_guids()
-                .iter()
-                .map(|key| key.value.as_str())
-                .collect::<Vec<_>>()
-                .join("/");
             if let Some(frame) =
                 crate::design::components::neutral_affine(locator.frame.transform.rows())
             {
@@ -1375,6 +1424,29 @@ fn offset(form: &JointForm) -> JointOffset {
         z: length(z),
         angle: angle(rotation),
     }
+}
+
+/// The start of the name of the native option of an unresolved group member.
+const UNRESOLVED_MEMBER_OPTION: &str = "f3d:unresolved_member.";
+
+/// Whether `options` holds limits of a joint that `limits` does not state.
+fn keeps_native_limits(limits: &[AxisLimits], options: &NativeOptions) -> bool {
+    let bounded = limits.iter().any(|entry| {
+        matches!(
+            entry,
+            AxisLimits::Rotation {
+                limits: Some(_),
+                ..
+            } | AxisLimits::Translation {
+                limits: Some(_),
+                ..
+            }
+        )
+    });
+    options.keys().any(|name| {
+        let name = name.as_str();
+        name.ends_with("limit_first_flag") || !bounded && name.ends_with("scope_limit_minimum")
+    })
 }
 
 /// Whether a freedom of `motion` has no lane that gives its range, and

@@ -617,7 +617,10 @@ fn other_freedom_codes_state_a_native_motion_with_native_lanes() {
     );
     assert_eq!(
         crate::test_support::loss_codes(&losses),
-        [F3dLossCode::AssemblyJointLimitsUnread.kind()]
+        [
+            F3dLossCode::AssemblyJointLimitsUnread.kind(),
+            F3dLossCode::AssemblyJointMotionNative.kind()
+        ]
     );
 }
 
@@ -701,7 +704,10 @@ fn an_as_built_group_states_its_members_and_keeps_their_locators() {
             },
         )],
     );
-    assert!(losses.is_empty(), "{losses:?}");
+    assert_eq!(
+        crate::test_support::loss_codes(&losses),
+        [F3dLossCode::AssemblyRigidGroupMemberUnresolved.kind()]
+    );
     let group = rigid_group(&features[0]);
     assert_eq!(
         group.members,
@@ -986,7 +992,10 @@ fn an_operand_below_the_held_occurrences_picks_its_component_through_native_step
             },
         )],
     );
-    assert!(losses.is_empty(), "{losses:?}");
+    assert_eq!(
+        crate::test_support::loss_codes(&losses),
+        [F3dLossCode::AssemblyRigidGroupMemberUnresolved.kind()]
+    );
     let group = rigid_group(&features[0]);
     assert_eq!(group.members, [path(&["a"]), path(&["a", "c"])].into());
     assert_eq!(
@@ -1293,7 +1302,10 @@ fn a_group_listing_of_a_partly_descended_member_keeps_every_stored_key() {
         )],
         &[carrier()],
     );
-    assert!(losses.is_empty(), "{losses:?}");
+    assert_eq!(
+        crate::test_support::loss_codes(&losses),
+        [F3dLossCode::AssemblyRigidGroupMemberUnresolved.kind()]
+    );
     let group = rigid_group(&features[0]);
     assert_eq!(group.members, [path(&["a"]), path(&["b"])].into());
     assert_eq!(
@@ -1337,7 +1349,10 @@ fn a_root_group_keeps_the_scope_definition_as_its_component() {
             },
         )],
     );
-    assert!(losses.is_empty(), "{losses:?}");
+    assert_eq!(
+        crate::test_support::loss_codes(&losses),
+        [F3dLossCode::AssemblyRigidGroupMemberUnresolved.kind()]
+    );
     assert_eq!(features[0].component, Some(definition("root")));
     let group = rigid_group(&features[0]);
     assert_eq!(group.members, [path(&["a"]), path(&["b"])].into());
@@ -1685,4 +1700,52 @@ fn a_group_root_member_names_the_owning_definition() {
     let group = rigid_group(&features[0]);
     assert_eq!(group.members, [path(&[]), path(&["c"])].into());
     assert_eq!(features[0].component, Some(definition("part-a")));
+}
+
+/// A set flag of two, limits in the wrong order, and scope limits of another
+/// quantity stay native options with a loss.
+#[test]
+fn limits_that_state_no_range_are_charged() {
+    let scoped = JointForm::Fixed {
+        angle: finite(0.0),
+        offset: [finite(0.0); 3],
+        limits: Some(ScopeLimits {
+            kind: DesignAssemblyLimitKind::Linear,
+            minimum: finite(-1.0),
+            maximum: finite(1.0),
+        }),
+    };
+    for (form, stored, charged) in [
+        (fixed(), lanes((1, 0), -1.0, 1.0, None), true),
+        (fixed(), lanes((0, 1), -1.0, 1.0, None), true),
+        (fixed(), lanes((1, 1), 1.0, -1.0, None), true),
+        (scoped, lanes((0, 0), 0.0, 0.0, None), true),
+        (fixed(), lanes((1, 1), -1.0, 1.0, None), false),
+        (fixed(), lanes((0, 0), 0.0, 0.0, None), false),
+    ] {
+        let joint = joint(
+            "turn",
+            61,
+            form,
+            [connector(on("a"), STORED), connector(on("b"), STORED)],
+        );
+        let motion = motion(61, &[2], Some(stored));
+        let mut features = [unresolved("turn", &joint)];
+        let losses = restate(
+            &mut features,
+            &[joint],
+            &[(
+                61,
+                Source {
+                    motion: Some(&motion),
+                    ..Source::default()
+                },
+            )],
+        );
+        let expected = charged.then(|| F3dLossCode::AssemblyJointLimitsNative.kind());
+        assert_eq!(
+            crate::test_support::loss_codes(&losses),
+            expected.into_iter().collect::<Vec<_>>()
+        );
+    }
 }

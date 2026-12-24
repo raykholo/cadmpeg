@@ -845,3 +845,18 @@ fn an_incomplete_source_group_and_a_nonstandard_field_are_reported() {
     let stated = document.stated();
     assert!(stated.marked && stated.lost("the nonstandard scope fields"));
 }
+
+#[test]
+fn a_reduce_names_an_owner_of_another_target_that_holds_no_parameter() {
+    let mut document = reduce(2);
+    assert!(document.stated().complete());
+    document.parameters.remove(0);
+    let stated = document.stated();
+    assert!(stated.marked && stated.lost("the tolerance"));
+    assert!(matches!(
+        feature(&stated).kind,
+        MeshKind::Reduce {
+            target: Some(ReduceTarget::FaceCount(_))
+        }
+    ));
+}

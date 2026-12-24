@@ -372,6 +372,15 @@ pub(super) fn mesh(
             if read.is_none() {
                 source.unstated("the reduction target");
             }
+            for (selected, record, held, operand) in [
+                (0, tolerance_owner, tolerance, "the tolerance"),
+                (1, proportion_owner, proportion, "the proportion"),
+                (2, face_count_owner, face_count, "the face count"),
+            ] {
+                if target != selected && record.is_some() && held.is_none() {
+                    source.unstated(operand);
+                }
+            }
             // The scope keeps the values of the two targets that it does not
             // select.
             if let Some(held) = tolerance.filter(|_| target != 0) {
