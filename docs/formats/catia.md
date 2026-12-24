@@ -845,6 +845,15 @@ A standard occurrence pcurve is parameterized in physical edge-row direction. It
 - **Plane normal** from three non-collinear incident circle centers (cross product) or two non-parallel line directions. A cap closing a cylinder uses the cylinder axis.
 - Standard-family geometry uses single-precision storage (`05 08 01` = 3×f32le, `0x60` circles = BE f32). Incidence gates are no tighter than approximately 1e-5 mm.
 
+A torus whose minor radius is greater than its major radius crosses itself and
+has an outer and an inner sheet. When the boundary vertices
+and interior edge samples of every face on the torus select the same sheet, the
+reader states that sheet as a `DegenerateTorus` construction. A sample outside
+its tolerance of both sheets selects the nearer sheet when the other sheet is at
+least ten times farther, with `geometry.torus-sheet-assumed`. When the
+boundary selects no one sheet, the torus stays plain, with
+`geometry.torus-sheet-unresolved`.
+
 ### 5.8 Analytic surface records in `SurfacicReps`
 
 Interleaved in face order with the 47-byte freeform cores. Grammar: `tag:u32le <parameter_length:u8> 00 33 <kind> <payload> <sign:i8>`, record start = `marker_pos − 5`.

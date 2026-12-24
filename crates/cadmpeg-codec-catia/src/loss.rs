@@ -135,6 +135,11 @@ pub(crate) enum CatiaLossCode {
     GeometryFaceLoopOffSurface,
     /// A face uses a construction that has no exact NURBS form and no fit.
     GeometrySurfaceCacheNotTransferred,
+    /// The boundary of the faces on a self-crossing torus selects no one sheet.
+    GeometryTorusSheetUnresolved,
+    /// A self-crossing torus takes the sheet nearer to a boundary point outside
+    /// its tolerance of both sheets.
+    GeometryTorusSheetAssumed,
     /// Planar circle-circle intersection vertices were snapped from stored f32 positions.
     GeometryPlanarCircleVertexRefined,
     /// Transferred model retains unresolved curve or surface carriers.
@@ -806,6 +811,8 @@ impl CatiaLossCode {
             Self::GeometrySurfaceCopyAssumed => "geometry.surface-copy-assumed",
             Self::GeometryFaceLoopOffSurface => "geometry.face-loop-off-surface",
             Self::GeometrySurfaceCacheNotTransferred => "geometry.surface-cache-not-transferred",
+            Self::GeometryTorusSheetUnresolved => "geometry.torus-sheet-unresolved",
+            Self::GeometryTorusSheetAssumed => "geometry.torus-sheet-assumed",
             Self::GeometryPlanarCircleVertexRefined => "geometry.planar-circle-vertex-refined",
             Self::GeometryUnresolvedCarriers => "geometry.unresolved-carriers",
             Self::TopologyStandardPointsUnlinked => "topology.standard-points-unlinked",
@@ -1073,7 +1080,8 @@ impl CatiaLossCode {
             | Self::GeometryFreeformCoreMidBytesAssumed
             | Self::TopologyCurveSupportSplineFormAssumed
             | Self::TopologySurfaceRosterSequentialAssumed
-            | Self::TopologySurfaceRosterSignatureAssumed => LossTaxonomy::DecodeDiagnostic,
+            | Self::TopologySurfaceRosterSignatureAssumed
+            | Self::GeometryTorusSheetAssumed => LossTaxonomy::DecodeDiagnostic,
             Self::GeometryCarrierSummary => LossTaxonomy::CarrierSummary,
             Self::GeometryRollingSheetExtended
             | Self::GeometryRuledSheetExtended
@@ -1122,6 +1130,7 @@ impl CatiaLossCode {
             | Self::GeometryConicBranchUnresolved
             | Self::GeometryEdgeCurveNotTransferred
             | Self::GeometrySurfaceCacheNotTransferred
+            | Self::GeometryTorusSheetUnresolved
             | Self::GeometryLineProfileNotTransferred
             | Self::GeometryBrepAbsent => LossTaxonomy::GeometryNotTransferred,
             Self::TopologyStandardSearchBounded
@@ -1318,6 +1327,8 @@ mod tests {
                 "geometry.surface-copy-assumed",
                 "geometry.face-loop-off-surface",
                 "geometry.surface-cache-not-transferred",
+                "geometry.torus-sheet-unresolved",
+                "geometry.torus-sheet-assumed",
                 "geometry.planar-circle-vertex-refined",
                 "geometry.unresolved-carriers",
                 "geometry.brep-not-transferred",

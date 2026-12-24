@@ -2933,6 +2933,19 @@ fn decode_result(
         }
     }
     crate::assemble::state_loopless_faces(&mut ir, &mut body.losses);
+    cadmpeg_ir::geometry::torus_sheet::state_spindle_sheets(
+        ctx,
+        &mut ir,
+        &mut body.losses,
+        |ordinal| {
+            cadmpeg_ir::ids::ProceduralSurfaceId::compose(
+                &cadmpeg_ir::identity_namespace!("catia", "brep", "torus-sheet"),
+                ordinal,
+            )
+        },
+        |message| CatiaLossCode::GeometryTorusSheetUnresolved.note(message),
+        |message| CatiaLossCode::GeometryTorusSheetAssumed.note(message),
+    )?;
     ir.source = Some(crate::assemble::source_meta(scan, matched)?);
     body.notes = crate::container::notes(scan);
     let admission = if ctx.container_only() {
