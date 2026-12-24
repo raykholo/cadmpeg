@@ -279,6 +279,34 @@ fn pattern_whose_layout_object_is_not_a_pattern_states_nothing() {
 }
 
 #[test]
+fn a_pattern_that_does_not_read_keeps_every_copy_reference() {
+    let pattern = linear_spec([3, 1]);
+    let mut references = references(&[0.0, 0.04, 0.08, 0.12]);
+    for spec in references.iter_mut().skip(1) {
+        spec.role = 0x40;
+    }
+    // The copies 21 and 22 state one index, and no copy names the reference
+    // 23. A pattern that reads leaves out 22 and 23.
+    for (layout, stated) in [(None, vec![20, 21]), (Some(20), vec![20, 21, 22, 23])] {
+        let result = decode(assembly_pattern_document(&AssemblyPatternSpec {
+            pattern: &pattern,
+            references: &references,
+            copies: &[(1, 0, 21), (1, 0, 22)],
+            layout,
+        }));
+        let ids: Vec<_> = result
+            .ir()
+            .model
+            .occurrences
+            .iter()
+            .map(|occurrence| occurrence.id.clone())
+            .collect();
+        let stated: Vec<_> = stated.into_iter().map(occurrence_id).collect();
+        assert_eq!(ids, stated, "{layout:?}");
+    }
+}
+
+#[test]
 fn copy_naming_an_unstated_occurrence_is_left_out() {
     let pattern = linear_spec([3, 1]);
     let references = references(&[0.0, 0.04]);

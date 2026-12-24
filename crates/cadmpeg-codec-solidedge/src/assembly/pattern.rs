@@ -324,12 +324,12 @@ const REFERENCE_CLASS: &str = "CLSID_JAsmReference";
 
 /// The reference objects that are not occurrences (§9.14): the references with
 /// the copy role that no copy object, the first of its index in its pattern,
-/// names.
+/// names. A pattern whose layout does not read excludes no reference.
 pub(super) fn stale_references(cluster: &Cluster<'_>, types: &TypeTable) -> BTreeSet<u32> {
     let mut live = BTreeSet::new();
     let mut repeated = BTreeSet::new();
-    // False once a copy list or a listed copy does not read: a reference that
-    // no read copy names can then still be a copy's.
+    // False once a layout, a copy list or a listed copy does not read: a
+    // reference that no read copy names can then still be a copy's.
     let mut complete = true;
     for pattern in cluster
         .objects()
@@ -339,13 +339,13 @@ pub(super) fn stale_references(cluster: &Cluster<'_>, types: &TypeTable) -> BTre
             complete = false;
             continue;
         };
+        // The layout states what the indices count, so without it no index
+        // repeats another.
+        let layout = pattern_layout(cluster, types, &pattern).ok();
+        complete &= layout.is_some();
         // A circular pattern keys its copies by the first index alone, as
-        // `read_pattern` does; a pattern whose layout does not read keys them
-        // by both.
-        let circular = matches!(
-            pattern_layout(cluster, types, &pattern),
-            Ok(PatternLayout::Circular(_))
-        );
+        // `read_pattern` does.
+        let circular = matches!(layout, Some(PatternLayout::Circular(_)));
         let mut seen = BTreeSet::new();
         for id in list {
             let Some(copy) = cluster
@@ -364,7 +364,7 @@ pub(super) fn stale_references(cluster: &Cluster<'_>, types: &TypeTable) -> BTre
                 continue;
             };
             let key = (first, if circular { 0 } else { second });
-            if key != (0, 0) && seen.insert(key) {
+            if layout.is_none() || (key != (0, 0) && seen.insert(key)) {
                 live.insert(reference);
             } else {
                 repeated.insert(reference);
