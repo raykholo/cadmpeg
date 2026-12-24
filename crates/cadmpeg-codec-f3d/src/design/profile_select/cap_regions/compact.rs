@@ -8,7 +8,7 @@ use super::{
     parallel_plane_indexed, sample_regions, unique_state, Agreement, Cap, HistoricalTopologyIndex,
     ParallelPlane, Piece, PlaneFrame, PlaneSides, PARALLEL_CAP, SIDE_OFFSET, STRAIGHT_CARRIER,
 };
-use crate::design::extrude_travel::{ExtrudeTravel, TravelSides, TravelStart};
+use crate::design::extrude_travel::{ExtrudeTravel, TravelEnd, TravelSides, TravelStart};
 use crate::design::geometry::{atomic_sketch_regions, ProfileGeometryWork};
 use crate::design::profiles::{PlanarProfileRef, ProfileRef};
 use crate::history_records::AsmHistoricalTopology;
@@ -54,11 +54,19 @@ pub(in crate::design::profile_select) fn selection_agrees(
         return Ok(false);
     };
     let before = &*before;
-    let Some((near, far)) = signed_interval(travel) else {
+    let tolerance = resolution.linear_tolerance;
+    let Some(planes) = changed_planes(
+        sketch,
+        (before, after),
+        &transition.topology.faces,
+        tolerance,
+    ) else {
+        return Ok(false);
+    };
+    let Some((near, far)) = cut_interval(travel, &planes, tolerance) else {
         return Ok(false);
     };
     let frame = PlaneFrame::of_sketch(sketch);
-    let tolerance = resolution.linear_tolerance;
     for (topology, faces) in [
         (
             before,
@@ -140,14 +148,6 @@ pub(in crate::design::profile_select) fn selection_agrees(
     if selected.is_empty() {
         return Ok(false);
     }
-    let Some(planes) = changed_planes(
-        sketch,
-        (before, after),
-        &transition.topology.faces,
-        tolerance,
-    ) else {
-        return Ok(false);
-    };
     let mut witnessed = FastSet::default();
     let mut outline = Vec::new();
     for plane in &planes {
@@ -750,6 +750,31 @@ pub(in crate::design::profile_select) fn added_candidate(
         return Ok(None);
     }
     Ok(PlanarProfileRef::sketch_regions(sketch.id.clone(), regions).ok())
+}
+
+/// The signed heights along the profile normal where a one-sided Cut starts and
+/// ends. A Cut from the profile plane to faces ends at the farthest of the
+/// changed `planes` in its direction.
+fn cut_interval(
+    travel: &ExtrudeTravel,
+    planes: &[PlaneSides],
+    tolerance: f64,
+) -> Option<(f64, f64)> {
+    if let Some(interval) = signed_interval(travel) {
+        return Some(interval);
+    }
+    if travel.operation != DesignExtrudeOperation::Cut
+        || !matches!(travel.start, TravelStart::ProfilePlane)
+        || !matches!(travel.sides, TravelSides::One(TravelEnd::Faces { .. }))
+    {
+        return None;
+    }
+    let sign = travel.sign()?;
+    let length = planes
+        .iter()
+        .map(|plane| sign * plane.offset)
+        .fold(0.0, f64::max);
+    (length > tolerance).then_some((0.0, sign * length))
 }
 
 fn signed_interval(travel: &ExtrudeTravel) -> Option<(f64, f64)> {

@@ -4215,7 +4215,7 @@ A compact Sketch-point termination of an Extrude is tracked in DR-480.
 
 **Question.** When a counted region selection names a curve identity that its Sketch no longer owns, do the atomic regions that the stored Cut transition removes equal the selected regions?
 
-**Known.** A later Sketch edit can remove a curve identity that a region selection names. The reading takes the atomic arrangement regions that lose material on a changed plane parallel to the Sketch. The candidate set must pass the compact Cut certificate, its region count must equal the stored region count, and every stored member identity that the Sketch still owns must bound the corresponding region. A feature read this way charges `feature.profile-region-identities-stale`.
+**Known.** A later Sketch edit can remove a curve identity that a region selection names, or can make its curve construction geometry. The reading takes the atomic arrangement regions that lose material on a changed plane parallel to the Sketch. The candidate set must pass the compact Cut certificate, its region count must equal the stored region count, and every stored member identity of a Sketch curve that is not construction geometry must bound the corresponding region. A feature read this way charges `feature.profile-region-identities-stale`.
 
 **Need.** A Cut whose stored transition removes a region outside its selection.
 

@@ -692,7 +692,16 @@ pub(super) fn resolve_stale(
                 ) else {
                     return Ok(None);
                 };
-                members.push(entity.clone());
+                // Construction geometry bounds no profile.
+                if resolution
+                    .entities
+                    .iter()
+                    .any(|held| held.id() == entity && held.construction)
+                {
+                    stale = true;
+                } else {
+                    members.push(entity.clone());
+                }
             } else {
                 stale = true;
             }

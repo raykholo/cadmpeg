@@ -7,7 +7,7 @@ use std::collections::HashMap;
 use crate::design::profiles::{PlanarProfileRef, ProfileRef, SketchProfileRegion};
 use cadmpeg_ir::math::{Point3, Vector3};
 
-use crate::design::extrude_travel::TravelSides;
+use crate::design::extrude_travel::{ExtrudeTravel, TravelEnd, TravelSides};
 use crate::design::geometry::ProfileGeometryWork;
 use crate::design::profile_select::{
     bind_extrude_profile_selections, ExtrudeProfileResolution, SketchCurveSelectionResolution,
@@ -113,12 +113,27 @@ fn bind_cut_selection(
     named_ring: bool,
     certificate: bool,
 ) -> (ProfileRef, Vec<LossNote>, Vec<SketchEntity>) {
+    let mut cut = travel(DesignExtrudeOperation::Cut, TravelSides::One(distance(3.0)));
+    cut.reversed = Some(true);
+    bind_cut_travel(both, members, named_ring, certificate, cut)
+}
+
+/// The Sketch has a construction line, with primary identity 6, in the region
+/// right of the divider.
+fn bind_cut_travel(
+    both: bool,
+    members: &[(u32, bool)],
+    named_ring: bool,
+    certificate: bool,
+    travel: ExtrudeTravel,
+) -> (ProfileRef, Vec<LossNote>, Vec<SketchEntity>) {
     let outline = [(0.0, 0.0), (4.0, 0.0), (4.0, 2.0), (0.0, 2.0)];
     let mut geometry = Vec::new();
     for k in 0..4 {
         geometry.push(line(outline[k], outline[(k + 1) % 4]));
     }
     geometry.push(line((2.0, 0.0), (2.0, 2.0)));
+    geometry.push(line((3.0, 0.5), (3.0, 1.5)));
     let piece_words = if named_ring { [1, 1] } else { [3, 8] };
     let members: Vec<_> = members
         .iter()
@@ -126,6 +141,7 @@ fn bind_cut_selection(
         .collect();
     let (mut sketch, mut entities, mut curves, scope) =
         fixture_with_pieces(geometry, &[&[0, 1, 2, 3]], &members);
+    entities[5] = entities[5].clone().with_construction(true);
     if named_ring {
         sketch.profiles.clear();
         for (index, (entity, curve)) in entities.iter_mut().zip(&mut curves).enumerate() {
@@ -203,8 +219,6 @@ fn bind_cut_selection(
     }
     let history = cut_history(before, after);
     let profile = ProfileRef::Planar(PlanarProfileRef::Sketch(sketch.id.clone()));
-    let mut travel = travel(DesignExtrudeOperation::Cut, TravelSides::One(distance(3.0)));
-    travel.reversed = Some(true);
     let mut extrusion = extrusion(&scope, profile, travel);
     let work = ProfileGeometryWork::new();
     let losses = crate::test_support::with_decode_context(|ctx| {
@@ -318,6 +332,78 @@ fn stale_region_count_keeps_the_native_selection_when_both_regions_are_cut() {
 fn stale_region_keeps_the_native_selection_when_an_owned_member_bounds_the_other_side() {
     let (profile, losses, _) = bind_cut(false, 4);
     assert_native(profile, &losses);
+}
+
+fn cut_to(end: TravelEnd) -> ExtrudeTravel {
+    let mut cut = travel(DesignExtrudeOperation::Cut, TravelSides::One(end));
+    cut.reversed = Some(true);
+    cut
+}
+
+fn target_faces() -> TravelEnd {
+    TravelEnd::Faces {
+        group: "f3d:Design/BulkStream.dat:group#91".into(),
+        offset: 0.0,
+    }
+}
+
+fn assert_right_region(profile: ProfileRef, losses: &[LossNote], entities: &[SketchEntity]) {
+    let ProfileRef::Planar(PlanarProfileRef::SketchRegions { regions, .. }) = profile else {
+        panic!("certified region");
+    };
+    let [SketchProfileRegion::Trimmed { outer_boundary, .. }] = regions.as_slice() else {
+        panic!("one trimmed region");
+    };
+    let bounds = |index: usize| {
+        outer_boundary
+            .iter()
+            .any(|use_| &use_.entity == entities[index].id())
+    };
+    assert!(bounds(1) && bounds(4) && !bounds(3) && !bounds(5));
+    assert_eq!(losses.len(), 1);
+    assert_eq!(
+        losses[0].code,
+        F3dLossCode::FeatureProfileRegionIdentitiesStale.kind()
+    );
+}
+
+#[test]
+fn stale_region_of_a_cut_to_faces_ends_at_the_farthest_changed_plane() {
+    let members = [(99, false), (2, false)];
+    let (profile, losses, entities) =
+        bind_cut_travel(false, &members, false, true, cut_to(target_faces()));
+    assert_right_region(profile, &losses, &entities);
+}
+
+#[test]
+fn stale_region_of_a_cut_without_a_read_end_or_direction_stays_native() {
+    let members = [(99, false), (2, false)];
+    let mut undirected = cut_to(target_faces());
+    undirected.reversed = None;
+    let mut away = cut_to(target_faces());
+    away.reversed = Some(false);
+    for cut in [cut_to(TravelEnd::Material), undirected, away] {
+        let (profile, losses, _) = bind_cut_travel(false, &members, false, true, cut);
+        assert_native(profile, &losses);
+    }
+}
+
+#[test]
+fn a_member_that_is_construction_now_counts_as_a_stale_identity() {
+    let (profile, losses, entities) =
+        bind_cut_selection(false, &[(6, false), (2, false)], false, true);
+    assert_right_region(profile, &losses, &entities);
+}
+
+#[test]
+fn a_construction_member_does_not_excuse_a_held_curve_off_the_region() {
+    let (profile, losses, _) = bind_cut_selection(false, &[(6, false), (4, false)], false, true);
+    let ProfileRef::Planar(PlanarProfileRef::SketchSelection { .. }) = profile else {
+        panic!("native selection");
+    };
+    assert!(losses
+        .iter()
+        .any(|loss| loss.code == F3dLossCode::FeatureProfileRegionUnresolved.kind()));
 }
 
 #[test]
