@@ -1601,6 +1601,73 @@ fn revolved_spline_profile_preserves_intrinsic_surface_domain_and_boundary_sense
     );
 }
 
+/// A revolved arc of radius 3 whose center lies 1 from the axis: across the
+/// axis from the arc, the arc sweeps the inner sheet, and on the side of the
+/// arc it sweeps the outer sheet. The material lies between the arc and the
+/// axis.
+#[test]
+fn a_revolved_arc_faces_away_from_the_axis_on_both_torus_sheets() {
+    let transform = crate::placement::FeatureSectionTransform::new(
+        1,
+        Some(2),
+        [0.0, 0.0, 0.0],
+        [1.0, 0.0, 0.0],
+        [0.0, 1.0, 0.0],
+        0,
+    )
+    .expect("valid section frame");
+    let axis = RevolutionAxis {
+        origin: cadmpeg_ir::units::FinitePoint3::new(Point3::new(0.0, 0.0, 0.0)).unwrap(),
+        direction: cadmpeg_ir::units::NonzeroVector3::new(Vector3::new(0.0, 1.0, 0.0)).unwrap(),
+    };
+    for (center, expected) in [
+        (-1.0, cadmpeg_ir::topology::Sense::Reversed),
+        (1.0, cadmpeg_ir::topology::Sense::Forward),
+    ] {
+        let arc = SectionGeometry::Arc {
+            center: cadmpeg_ir::units::FinitePoint2::new(Point2::new(center, 0.0)).unwrap(),
+            radius: cadmpeg_ir::scalar::PositiveLength::new(3.0).unwrap(),
+            start_angle: cadmpeg_ir::scalar::Angle::new(-0.5).unwrap(),
+            end_angle: cadmpeg_ir::scalar::Angle::new(0.5).unwrap(),
+        };
+        let segment = crate::decode::with_service_context(|ctx| {
+            crate::decode::sweep::profiles::ProfileEntity::new(ctx, arc.clone(), false)
+        })
+        .expect("construct the profile entity")
+        .expect("valid profile entity");
+        let surface = revolved_brep_surface(
+            &transform,
+            &arc,
+            false,
+            &axis,
+            &"revolved arc fixture",
+            &mut crate::lane_refusal::LaneRefusals::new(),
+        )
+        .expect("revolved arc surface");
+        assert!(matches!(
+            surface,
+            SurfaceGeometry::Solved(SolvedSurfaceGeometry::Torus(_))
+        ));
+        let sense = crate::decode::with_service_context(|ctx| {
+            revolution_face_sense(
+                ctx,
+                &transform,
+                &segment,
+                &surface,
+                &axis,
+                1.0,
+                (
+                    &"revolved arc face sense",
+                    &mut crate::lane_refusal::LaneRefusals::new(),
+                ),
+            )
+        })
+        .expect("compute the revolution face sense")
+        .expect("revolved arc face sense");
+        assert_eq!(sense, expected, "center {center}");
+    }
+}
+
 #[test]
 fn carrier_solver_accepts_two_carrier_tangent_vertices() {
     let plane = CarrierEquation::Plane(PlaneEquation {
