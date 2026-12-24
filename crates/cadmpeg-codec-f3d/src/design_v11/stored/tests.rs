@@ -320,6 +320,53 @@ fn a_mesh_import_assumes_the_state_that_an_unsettled_scope_names() {
     assert_eq!(import(Some(0), &[1]), (1, 1));
 }
 
+/// A conversion of the mesh bodies `sources` whose history transition makes the
+/// bodies `outputs`, in a model that holds the bodies `a` and `b`.
+fn conversion(sources: &[u32], outputs: &[&str], complete: bool) -> Stated {
+    let mut scope = scope(DesignFeatureKind::native(CONVERSION_KIND));
+    scope.mesh_sources = vec![DesignMeshSource {
+        wrapper: Some(7),
+        group: Some(8),
+        declared_count: u32::try_from(sources.len()).ok(),
+        members: sources.iter().map(|body| body + 100).collect(),
+        bodies: sources.to_vec(),
+        selections: vec![Some([1, 2]); sources.len()],
+        complete,
+    }];
+    scope.output_bodies = outputs.iter().map(|key| body(key)).collect();
+    bound(Document::new([scope]), &["a", "b"], &[]).stated()
+}
+
+#[test]
+fn a_mesh_conversion_contributes_the_body_that_it_makes_of_each_mesh() {
+    for (sources, outputs) in [(&[80][..], &["a"][..]), (&[80, 81][..], &["b", "a"][..])] {
+        let stated = conversion(sources, outputs, true);
+        let expected = outputs.iter().map(|key| body(key)).collect::<Vec<_>>();
+        assert_eq!(contributed(&stated), Some(expected.as_slice()));
+        assert!(stated.lost(UNREAD_CONVERSION));
+    }
+}
+
+#[test]
+fn a_mesh_conversion_without_a_stored_body_for_each_mesh_states_no_body() {
+    for (sources, outputs, complete) in [
+        // The history transition makes no body.
+        (&[80][..], &[][..], true),
+        // The body is not in the current geometry.
+        (&[80][..], &["c"][..], true),
+        // The bodies and the source meshes differ in number.
+        (&[80][..], &["a", "b"][..], true),
+        (&[80, 81][..], &["a"][..], true),
+        // A source mesh is not read.
+        (&[0][..], &["a"][..], true),
+        (&[80][..], &["a"][..], false),
+    ] {
+        let stated = conversion(sources, outputs, complete);
+        assert_eq!(contributed(&stated), None, "{sources:?} {outputs:?}");
+        assert!(!stated.lost(UNREAD_CONVERSION));
+    }
+}
+
 #[test]
 fn a_form_states_its_cages_where_every_one_is_read() {
     let cage = |key: u32| SubdSurface {

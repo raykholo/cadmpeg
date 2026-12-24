@@ -267,6 +267,36 @@ fn conversion_controls_omitted_from_design_and_native_are_reported() {
     }
 }
 
+/// The conversion states the one body that the state after it adds, and
+/// reports that the conversion itself is not stated.
+#[test]
+fn a_conversion_states_the_body_that_it_makes() {
+    let result = super::corpus_decode(include_bytes!(
+        "../../../../corpus/f3d/tessellate_convert.f3d"
+    ));
+    let ir = wire(result.ir());
+    let mut stored = rows(&ir["design"]["features"])
+        .iter()
+        .filter(|feature| feature["definition"]["operation"]["kind"] == "stored");
+    let feature = stored.next().expect("one stored operation");
+    assert!(stored.next().is_none());
+    let operation = operation(feature, "stored");
+    let [body] = rows(&operation["bodies"]) else {
+        panic!("one converted body")
+    };
+    assert!(rows(&ir["geometry"]["bodies"])
+        .iter()
+        .any(|held| held["id"] == *body));
+    let id = feature["id"].as_str().expect("feature id");
+    assert!(result.report().losses.iter().any(|loss| {
+        loss.code == crate::loss::F3dLossCode::FeatureDesignOperandOmitted.kind()
+            && loss.message.contains(id)
+            && loss
+                .message
+                .contains("the conversion of the source mesh bodies")
+    }));
+}
+
 /// The save reduces the mesh to half its faces.
 #[test]
 fn a_reduce_states_its_target_and_the_body_that_the_tessellate_makes() {
