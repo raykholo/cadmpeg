@@ -19,6 +19,7 @@
 //! `Driven` parameter minted for it. Text states its frame, path, or anchor.
 //! An unrepresentable entity states its native kind; a loss names each.
 
+use std::collections::hash_map::Entry;
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 
 use cadmpeg_core::decode::{DecodeContext, ResourceLimit};
@@ -425,20 +426,27 @@ pub(super) struct Records<'a> {
 }
 
 impl<'a> Records<'a> {
-    pub(super) fn new(sketches: &'a sketches::Sketches, parameters: &'a [Parameter]) -> Self {
+    pub(super) fn new(
+        sketches: &'a sketches::Sketches,
+        parameters: &'a [Parameter],
+        losses: &mut Vec<LossNote>,
+    ) -> Self {
+        let mut stray = Vec::new();
         let mut planar = sketches
             .planar
             .iter()
             .map(|sketch| (&sketch.id, Held::new(sketch)))
             .collect::<HashMap<_, PlanarRecords<'_>>>();
         for entity in &sketches.entities {
-            if let Some(held) = planar.get_mut(&entity.sketch) {
-                held.entities.push(entity);
+            match planar.get_mut(&entity.sketch) {
+                Some(held) => held.entities.push(entity),
+                None => stray.push((entity.id().to_string(), entity.sketch.to_string())),
             }
         }
         for constraint in &sketches.constraints {
-            if let Some(held) = planar.get_mut(&constraint.sketch) {
-                held.constraints.push(constraint);
+            match planar.get_mut(&constraint.sketch) {
+                Some(held) => held.constraints.push(constraint),
+                None => stray.push((constraint.id.to_string(), constraint.sketch.to_string())),
             }
         }
         let mut spatial = sketches
@@ -447,14 +455,22 @@ impl<'a> Records<'a> {
             .map(|sketch| (&sketch.id, Held::new(sketch)))
             .collect::<HashMap<_, SpatialRecords<'_>>>();
         for entity in &sketches.spatial_entities {
-            if let Some(held) = spatial.get_mut(&entity.sketch) {
-                held.entities.push(entity);
+            match spatial.get_mut(&entity.sketch) {
+                Some(held) => held.entities.push(entity),
+                None => stray.push((entity.id().to_string(), entity.sketch.to_string())),
             }
         }
         for constraint in &sketches.spatial_constraints {
-            if let Some(held) = spatial.get_mut(&constraint.sketch) {
-                held.constraints.push(constraint);
+            match spatial.get_mut(&constraint.sketch) {
+                Some(held) => held.constraints.push(constraint),
+                None => stray.push((constraint.id.to_string(), constraint.sketch.to_string())),
             }
+        }
+        if let Some((record, sketch)) = stray.first() {
+            losses.push(F3dLossCode::SketchEntityOwnerUnprojected.note(format!(
+                "{} sketch entities and relations, first {record}, name a sketch that the model does not state, first {sketch}; the model omits them.",
+                stray.len()
+            )));
         }
         Self {
             planar,
@@ -509,6 +525,7 @@ pub(super) struct Incidence {
 }
 
 /// The derivation record that made a point or curve record (§6.1).
+#[derive(PartialEq)]
 struct Derived {
     mode: DerivationMode,
     /// The selection record of the picked model entities, or its resolved member record.
@@ -547,11 +564,29 @@ impl Incidence {
             .filter_map(|(id, index)| Some(((crate::ids::native_stream(id)?, index), id)))
             .collect::<HashMap<_, _>>();
         let mut unnamed = Vec::new();
+        let mut conflicts = Vec::new();
         for derivation in derivations {
             let Some(stream) = crate::ids::native_stream(&derivation.id) else {
                 continue;
             };
             let mode = derivation_mode(derivation);
+            let source = derivation
+                .resolved_source
+                .as_ref()
+                .map(|resolved| resolved.member_record_index)
+                .or_else(|| {
+                    derivation
+                        .sibling_candidates
+                        .first()
+                        .map(|candidate| candidate.member_record_index)
+                })
+                .or_else(|| {
+                    derivation
+                        .resolved_sketch_source
+                        .as_ref()
+                        .map(|resolved| resolved.member_record_index)
+                })
+                .unwrap_or(derivation.source_reference);
             let results = derivation.results.iter().flatten().copied();
             let shared = results.clone().count() > 1;
             for (piece, result) in results.enumerate() {
@@ -559,30 +594,28 @@ impl Incidence {
                     unnamed.push((derivation.record_index, result));
                     continue;
                 };
-                self.derived
-                    .entry((*id).to_owned())
-                    .or_insert_with(|| Derived {
-                        mode: mode.clone(),
-                        source: derivation
-                            .resolved_source
-                            .as_ref()
-                            .map(|resolved| resolved.member_record_index)
-                            .or_else(|| {
-                                derivation
-                                    .sibling_candidates
-                                    .first()
-                                    .map(|candidate| candidate.member_record_index)
-                            })
-                            .or_else(|| {
-                                derivation
-                                    .resolved_sketch_source
-                                    .as_ref()
-                                    .map(|resolved| resolved.member_record_index)
-                            })
-                            .unwrap_or(derivation.source_reference),
-                        piece: shared.then(|| u32::try_from(piece).ok()).flatten(),
-                    });
+                let derived = Derived {
+                    mode: mode.clone(),
+                    source,
+                    piece: shared.then(|| u32::try_from(piece).ok()).flatten(),
+                };
+                match self.derived.entry((*id).to_owned()) {
+                    Entry::Vacant(entry) => {
+                        entry.insert(derived);
+                    }
+                    Entry::Occupied(first) => {
+                        if *first.get() != derived {
+                            conflicts.push((derivation.record_index, *id));
+                        }
+                    }
+                }
             }
+        }
+        if let Some((record, id)) = conflicts.first() {
+            losses.push(F3dLossCode::SketchDerivationConflict.note(format!(
+                "{} result(s) of sketch derivation records, first record {record} result {id}, have an earlier derivation record with other content; the earlier record states the derivation.",
+                conflicts.len()
+            )));
         }
         if let Some((record, result)) = unnamed.first() {
             losses.push(F3dLossCode::SketchDerivationUndecoded.note(format!(

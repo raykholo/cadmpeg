@@ -784,6 +784,7 @@ fn design_projection_gaps_count_each_retained_selection_family() {
             unprojected_sketch_points: 1,
             unprojected_sketch_curves: 1,
             unprojected_sketch_surfaces: 0,
+            ownerless_sketch_geometry: None,
             unprojected_sketch_texts: 0,
             unprojected_sketch_text_styles: 0,
             unprojected_sketch_relations: 0,
@@ -863,6 +864,10 @@ fn design_projection_gaps_count_each_retained_selection_family() {
     let ownerless = super::super::design_projection_gaps(&native, &sketches).unwrap();
     assert_eq!(ownerless.unprojected_sketch_points, 0);
     assert_eq!(ownerless.unprojected_sketch_curves, 0);
+    assert_eq!(
+        ownerless.ownerless_sketch_geometry,
+        Some((2, "native:sketch-point".to_owned()))
+    );
     native.sketch_points[0].owner_reference = Some(1);
     native.sketch_curve_identities[0].owner_reference = Some(1);
 

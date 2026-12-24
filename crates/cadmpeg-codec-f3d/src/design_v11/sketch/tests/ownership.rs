@@ -435,3 +435,24 @@ fn the_sketch_of_a_placement_is_listed_by_the_result_owner_of_its_container() {
     scope.result_sketches = vec![34];
     assert!(listed(std::slice::from_ref(&scope), &placements).is_empty());
 }
+
+#[test]
+fn an_entity_and_a_relation_of_an_absent_sketch_are_charged() {
+    let mut model = model();
+    let stray = SketchId::mint("f3d:model:sketch#99").unwrap();
+    model.entities[1].sketch = stray.clone();
+    model.constraints[0].sketch = stray;
+    let mut losses = Vec::new();
+    super::super::Records::new(&model, &[], &mut losses);
+    let [loss] = losses.as_slice() else {
+        panic!("one loss: {losses:?}")
+    };
+    assert_eq!(loss.code, F3dLossCode::SketchEntityOwnerUnprojected.kind());
+    assert!(
+        loss.message.starts_with("2 sketch entities and relations")
+            && loss.message.contains(&entity("p1"))
+            && loss.message.contains("f3d:model:sketch#99"),
+        "{}",
+        loss.message
+    );
+}

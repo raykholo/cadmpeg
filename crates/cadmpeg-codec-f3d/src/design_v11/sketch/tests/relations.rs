@@ -507,3 +507,37 @@ fn a_group_of_curves_states_its_members() {
             && *operands == [Operand::Entity(eid("line")), Operand::Entity(eid("circle"))]
     ));
 }
+
+#[test]
+fn a_native_spatial_dimension_without_a_stored_quantity_is_unbound() {
+    let sketch = SpatialSketchId::mint(SPATIAL).unwrap();
+    let mut model = model();
+    model.planar.clear();
+    model.entities.clear();
+    model.constraints.clear();
+    model.spatial = vec![SpatialSketch {
+        id: sketch.clone(),
+        name: None,
+        visible: None,
+        profiles: Vec::new(),
+        native_ref: None,
+    }];
+    model.spatial_constraints = vec![SpatialSketchConstraint {
+        id: SketchConstraintId::mint(constraint("absent")).unwrap(),
+        sketch,
+        definition: SpatialSketchConstraintDefinition::Native {
+            native_kind: cadmpeg_core::text::NonBlankString::new("dimension").unwrap(),
+            native_state: None,
+            parameter: Some(bind("absent")),
+            operands: Vec::new(),
+        },
+        native_ref: None,
+    }];
+    let (out, losses) = restated(&model, &NO_INCIDENCE);
+    assert_eq!(out.spatial_constraints.len(), 1);
+    assert!(names(
+        &losses,
+        F3dLossCode::DesignSketchDimensionUnbound,
+        &constraint("absent")
+    ));
+}

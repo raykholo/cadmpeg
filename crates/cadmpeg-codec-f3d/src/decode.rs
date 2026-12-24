@@ -359,6 +359,9 @@ struct DesignProjectionGaps {
     unprojected_sketch_points: usize,
     unprojected_sketch_curves: usize,
     unprojected_sketch_surfaces: usize,
+    /// The point, curve, and surface records that name no owner: their number
+    /// and the first of them.
+    ownerless_sketch_geometry: Option<(usize, String)>,
     unprojected_sketch_texts: usize,
     unprojected_sketch_text_styles: usize,
     unprojected_sketch_relations: usize,
@@ -667,6 +670,28 @@ fn design_projection_gaps(
                     && !projected_sketch_entity_refs.contains(surface.id.as_str())
             })
             .count(),
+        ownerless_sketch_geometry: {
+            let points = native
+                .sketch_points
+                .iter()
+                .map(|point| (point.owner_reference, &point.id));
+            let curves = native
+                .sketch_curve_identities
+                .iter()
+                .map(|curve| (curve.owner_reference, &curve.id));
+            let surfaces = native
+                .sketch_surfaces
+                .iter()
+                .map(|surface| (surface.owner_reference, &surface.id));
+            let mut ownerless = points
+                .chain(curves)
+                .chain(surfaces)
+                .filter(|(owner, _)| owner.is_none())
+                .map(|(_, id)| id);
+            ownerless
+                .next()
+                .map(|first| (1 + ownerless.count(), first.clone()))
+        },
         unprojected_sketch_texts: native
             .sketch_texts
             .iter()
@@ -1282,6 +1307,15 @@ fn report_design_projection_gaps(
             gaps.unprojected_sketch_surfaces
         ),
     )?;
+    if let Some((count, first)) = &gaps.ownerless_sketch_geometry {
+        push(
+            F3dLossCode::SketchGeometryOwnerless,
+            *count,
+            format_args!(
+                "{count} decoded sketch point, curve, or surface record(s), first {first}, name no owning sketch; no sketch states them."
+            ),
+        )?;
+    }
     push(
         F3dLossCode::SketchTextUnprojected,
         gaps.unprojected_sketch_texts,

@@ -8,6 +8,7 @@ use cadmpeg_ir::design::construction::ScalarDimension;
 use cadmpeg_ir::design::dimension::Dimension;
 use cadmpeg_ir::design::evaluation::EvaluationStatus;
 use cadmpeg_ir::design::ids::FeatureId;
+use cadmpeg_ir::design::ids::SketchConstraintId;
 use cadmpeg_ir::design::ids::SpatialSketchConstraintId;
 use cadmpeg_ir::design::ids::SpatialSketchEntityId;
 use cadmpeg_ir::design::ops::sketch::{
@@ -116,6 +117,9 @@ pub(super) fn restate(
             .ok()
             .map(|id| {
                 let measured = measure(kind, scope.records);
+                if measured.is_none() && kind.parameter().is_some() {
+                    losses.push(unbound(&constraint.id));
+                }
                 let value = measured.and_then(|(parameter, quantity)| {
                     let bound = scope.parameters.iter().any(|candidate| {
                         &candidate.id == parameter
@@ -124,10 +128,7 @@ pub(super) fn restate(
                     if bound {
                         return Some((quantity, Value::Parameter(parameter.clone())));
                     }
-                    losses.push(F3dLossCode::DesignSketchDimensionUnbound.note(format!(
-                        "spatial sketch dimension {} binds no design parameter of its scope; it states the value its parameter record stores, or no value",
-                        constraint.id
-                    )));
+                    losses.push(unbound(&constraint.id));
                     let stored = scope.records.stored_value(parameter, quantity)?;
                     Some((quantity, Value::Stored(stored)))
                 });
@@ -224,6 +225,12 @@ fn curve(geometry: &Geometry) -> Result<SpatialCurve, &'static str> {
         Geometry::Nurbs { curve } => Ok(bounded(InlineCurve::Nurbs(curve.clone()), None)),
         Geometry::NurbsSurface { .. } => Err("nurbs_surface"),
     }
+}
+
+fn unbound(dimension: &SketchConstraintId) -> LossNote {
+    F3dLossCode::DesignSketchDimensionUnbound.note(format!(
+        "spatial sketch dimension {dimension} binds no design parameter of its scope; it states the value its parameter record stores, or no value"
+    ))
 }
 
 /// The parameter that the dimension `kind` binds and the quantity that it

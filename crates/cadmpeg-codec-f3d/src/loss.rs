@@ -864,6 +864,9 @@ pub(crate) enum F3dLossCode {
     /// Sketch derivation records that do not decode, or whose results name
     /// no decoded sketch record: their results stay free entities.
     SketchDerivationUndecoded,
+    /// Derivation records with different content claim one sketch entity; the
+    /// first record states its derivation.
+    SketchDerivationConflict,
     /// Spatial sketch curves and surfaces without a decoded construction flag
     /// are read as non-construction geometry.
     SketchSpatialConstructionAssumed,
@@ -1044,6 +1047,12 @@ pub(crate) enum F3dLossCode {
     /// range coincide, its axes give no frame, or a pole weight is not
     /// positive.
     SketchSpatialCurveDegenerate,
+    /// A sketch point, curve or surface record names no owning sketch, so no
+    /// sketch states it.
+    SketchGeometryOwnerless,
+    /// A sketch entity or relation names a sketch that the model does not
+    /// state, so no sketch holds it.
+    SketchEntityOwnerUnprojected,
     /// Decoded sketch surfaces have no neutral spatial sketch entity.
     SketchSurfaceUnprojected,
     /// Decoded sketch text records have no neutral sketch entity.
@@ -2291,6 +2300,7 @@ impl F3dLossCode {
             }
             Self::DesignSketchDerivationModeNative => "design.sketch-derivation-mode-native",
             Self::SketchDerivationUndecoded => "sketch.derivation-undecoded",
+            Self::SketchDerivationConflict => "sketch.derivation-conflict",
             Self::DesignScopeBodyUnspanned => "design.scope-body-unspanned",
             Self::DesignSketchDimensionUnbound => "design.sketch-dimension-unbound",
             Self::ParameterOwnerUnresolvedOmitted => "parameter.owner-unresolved-omitted",
@@ -2380,6 +2390,8 @@ impl F3dLossCode {
             Self::SketchRelationFinalByteAssumed => "sketch.relation-final-byte-assumed",
             Self::SketchCurveUnprojected => "sketch.curve-unprojected",
             Self::SketchSpatialCurveDegenerate => "sketch.spatial-curve-degenerate",
+            Self::SketchGeometryOwnerless => "sketch.geometry-ownerless",
+            Self::SketchEntityOwnerUnprojected => "sketch.entity-owner-unprojected",
             Self::SketchSurfaceUnprojected => "sketch.surface-unprojected",
             Self::SketchTextUnprojected => "sketch.text-unprojected",
             Self::SketchTextStyleUnprojected => "sketch.text-style-unprojected",
@@ -2906,6 +2918,9 @@ impl F3dLossCode {
     #[must_use]
     const fn severity(self) -> Severity {
         match self {
+            Self::SketchDerivationConflict => Severity::Warning,
+            Self::SketchEntityOwnerUnprojected => Severity::Warning,
+            Self::SketchGeometryOwnerless => Severity::Warning,
             Self::SketchSpatialCurveDegenerate => Severity::Warning,
             Self::FeatureBodyHistoryIncomplete
             | Self::FeatureBodyHistoryOwnerUnresolved
@@ -3715,6 +3730,9 @@ impl F3dLossCode {
     /// The shared cross-codec category this loss reports under.
     const fn shared_taxonomy(self) -> LossTaxonomy {
         match self {
+            Self::SketchDerivationConflict => LossTaxonomy::FeatureHistoryRetained,
+            Self::SketchEntityOwnerUnprojected => LossTaxonomy::GeometryNotTransferred,
+            Self::SketchGeometryOwnerless => LossTaxonomy::GeometryNotTransferred,
             Self::SketchSpatialCurveDegenerate => LossTaxonomy::GeometryNotTransferred,
             Self::FeatureBodyHistoryIncomplete
             | Self::FeatureBodyHistoryOwnerUnresolved
@@ -4998,6 +5016,7 @@ mod tests {
                 "design.sketch-derivation-history-assumed",
                 "design.sketch-derivation-mode-native",
                 "sketch.derivation-undecoded",
+                "sketch.derivation-conflict",
                 "sketch.spatial-construction-assumed",
                 "design.scope-body-unspanned",
                 "design.sketch-dimension-unbound",
@@ -5064,6 +5083,8 @@ mod tests {
                 "sketch.relation-final-byte-assumed",
                 "sketch.curve-unprojected",
                 "sketch.spatial-curve-degenerate",
+                "sketch.geometry-ownerless",
+                "sketch.entity-owner-unprojected",
                 "sketch.surface-unprojected",
                 "sketch.text-unprojected",
                 "sketch.text-style-unprojected",
