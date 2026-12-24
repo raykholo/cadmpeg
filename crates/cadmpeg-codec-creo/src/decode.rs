@@ -25,6 +25,7 @@ mod expanded;
 mod feature_history;
 mod feature_record;
 mod holes;
+mod mass_record;
 mod native;
 mod native_records;
 mod operation;
@@ -109,6 +110,7 @@ pub(crate) fn decode(
         )?,
         cadmpeg_ir::products::ExternalDocument::default(),
     )? {
+        let (mass, time) = mass_record::authored_units(&scan);
         definition.units = scan
             .framing
             .principal_unit
@@ -116,8 +118,8 @@ pub(crate) fn decode(
             .map(|length| cadmpeg_ir::design::units::UnitSystem {
                 length,
                 angle: None,
-                mass: None,
-                time: None,
+                mass,
+                time,
             });
         definition.kind.get_or_insert(
             if crate::decode::assembly::declares_assembly(&scan.framing.version_line) {
@@ -136,6 +138,8 @@ pub(crate) fn decode(
         body.losses.extend(unstated);
         let root = definition.id.clone();
         ir.display_unresolved_meshes(&root);
+        body.losses
+            .extend(mass_record::state(ctx, &scan, &mut ir, &root)?);
     }
     let mut source_fidelity = cadmpeg_ir::SourceFidelity::for_root(root);
     source_fidelity.annotations = annotations;

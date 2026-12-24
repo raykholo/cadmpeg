@@ -15,13 +15,13 @@ pub(crate) enum Value<'a> {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(super) enum Integer {
+pub(in crate::decode) enum Integer {
     Value(u32),
     Null,
 }
 
 impl Integer {
-    pub(super) const fn value(self) -> Option<u32> {
+    pub(in crate::decode) const fn value(self) -> Option<u32> {
         match self {
             Self::Value(value) => Some(value),
             Self::Null => None,
@@ -261,7 +261,7 @@ fn constant(head: u8) -> Option<f64> {
     }
 }
 
-pub(super) fn integer(view: &mut View<'_>) -> Option<Integer> {
+pub(in crate::decode) fn integer(view: &mut View<'_>) -> Option<Integer> {
     while view.unread().first() == Some(&0xf5) {
         view.skip(1)?;
     }
@@ -293,7 +293,7 @@ pub(crate) fn framing(view: &mut View<'_>) -> Option<()> {
     Some(())
 }
 
-fn class_ref(view: &mut View<'_>) -> Option<()> {
+pub(in crate::decode) fn class_ref(view: &mut View<'_>) -> Option<()> {
     if view.unread().first() == Some(&0xf7) {
         view.skip(1)?;
         integer(view)?.value()?;
@@ -301,7 +301,7 @@ fn class_ref(view: &mut View<'_>) -> Option<()> {
     Some(())
 }
 
-fn text<'a>(view: &mut View<'a>) -> Option<&'a [u8]> {
+pub(in crate::decode) fn text<'a>(view: &mut View<'a>) -> Option<&'a [u8]> {
     if view.unread().first() == Some(&0xe1) {
         view.skip(1)?;
         return Some(&[]);

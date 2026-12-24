@@ -159,6 +159,13 @@ pub(crate) enum CreoLossCode {
     NonVisibleCarrierVisibilityNotStated,
     /// A part of the model's general tolerance record has no reading.
     GeneralToleranceUnresolved,
+    /// A part of the model's mass record or unit record has no reading.
+    MassRecordUnresolved,
+    /// A density is read as set because its flag is `1`.
+    MassDensityFlagAssumed,
+    /// Calculated quantities are read as the values of the last mass
+    /// calculation because the record names a revision.
+    MassCalculationAssumed,
     /// A legacy ASCII surface carrier refused a lane, so its geometry stays a
     /// structural record.
     LegacySurfaceCarrierUnresolved,
@@ -497,6 +504,9 @@ impl CreoLossCode {
             Self::RoundCarrierOwnerUnresolved => "geometry.round-carrier-owner-unresolved",
             Self::PeriodicTwinCarrierAssumed => "geometry.periodic-twin-carrier-assumed",
             Self::GeneralToleranceUnresolved => "product.general-tolerance-unresolved",
+            Self::MassRecordUnresolved => "product.mass-record-unresolved",
+            Self::MassDensityFlagAssumed => "product.mass-density-flag-assumed",
+            Self::MassCalculationAssumed => "product.mass-calculation-assumed",
             Self::NonVisibleCarrierVisibilityNotStated => {
                 "presentation.non-visible-carrier-visibility-not-stated"
             }
@@ -802,7 +812,10 @@ impl CreoLossCode {
             | Self::DesignRelationUnresolved
             | Self::TopologyFaceBoundaryUnstated
             | Self::NonVisibleCarrierVisibilityNotStated
-            | Self::GeneralToleranceUnresolved => Severity::Warning,
+            | Self::GeneralToleranceUnresolved
+            | Self::MassRecordUnresolved
+            | Self::MassDensityFlagAssumed
+            | Self::MassCalculationAssumed => Severity::Warning,
         }
     }
 
@@ -855,6 +868,8 @@ impl CreoLossCode {
             | Self::PmiAngularUnitAssumed
             | Self::SurfaceRowPackedReading
             | Self::SurfaceRowCompactReading
+            | Self::MassDensityFlagAssumed
+            | Self::MassCalculationAssumed
             | Self::FeatureDeletedRecordOmitted => LossTaxonomy::DecodeDiagnostic,
             Self::CompressedSectionUnexpanded
             | Self::PhysicalGeometryOwnerUnresolved
@@ -988,9 +1003,9 @@ impl CreoLossCode {
             Self::DesignParameterReferenceAsText
             | Self::DesignParameterKindUnresolved
             | Self::DesignRelationUnresolved => LossTaxonomy::ParametricRecordOmitted,
-            Self::NonVisibleCarrierVisibilityNotStated | Self::GeneralToleranceUnresolved => {
-                LossTaxonomy::MetadataNotTransferred
-            }
+            Self::NonVisibleCarrierVisibilityNotStated
+            | Self::GeneralToleranceUnresolved
+            | Self::MassRecordUnresolved => LossTaxonomy::MetadataNotTransferred,
             Self::AssemblyMemberTableIncomplete
             | Self::AssemblyMemberTableUnread
             | Self::AssemblyConstraintsNotTransferred => {
@@ -1125,6 +1140,9 @@ mod tests {
                 "geometry.periodic-twin-carrier-assumed",
                 "presentation.non-visible-carrier-visibility-not-stated",
                 "product.general-tolerance-unresolved",
+                "product.mass-record-unresolved",
+                "product.mass-density-flag-assumed",
+                "product.mass-calculation-assumed",
                 "geometry.legacy-surface-carrier-unresolved",
                 "geometry.nurbs-boundary-carrier-unresolved",
                 "geometry.fillet-boundary-curve-inferred",

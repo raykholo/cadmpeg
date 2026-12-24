@@ -2,6 +2,7 @@
 //! End-to-end Creo decode contracts.
 
 mod general_tolerance;
+mod mass_record;
 mod nist_blends;
 mod nist_datums;
 mod pmi;
@@ -74,6 +75,7 @@ fn nist_ctc_01_brep_agrees_with_its_step_twin() {
     nist_blends::nist_ctc_01_blends_name_the_edges_they_round(&result);
     pmi::nist_ctc_01_transfers_geometric_tolerance_types_and_magnitudes(result.ir());
     general_tolerance::nist_ctc_01_definition_states_its_general_tolerance(result.ir());
+    mass_record::nist_ctc_01_mass_record_is_unset(&result);
 }
 
 fn closed_plane_brep() -> Vec<u8> {

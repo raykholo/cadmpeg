@@ -64,6 +64,9 @@ pub(super) fn source_meta(
             insert_source_attribute(&mut attributes, "source_length_scale_mm", scale.get());
         }
     }
+    for (key, value) in super::super::mass_record::source_attributes(scan) {
+        insert_source_attribute(&mut attributes, key, value);
+    }
     if let Some(legacy) = scan.framing.layout.legacy_ascii() {
         coverage.record(
             crate::coverage::DECODED_LEGACY_PRINCIPAL_UNIT_COUNT,
