@@ -127,6 +127,41 @@ fn retained_plane_pcurve(
     .map_err(|error| CodecError::NotImplemented(error.to_string()))
 }
 
+/// Whether a retained ring-torus record holds a negative major radius. The
+/// writer converts a pcurve on a ring torus with its positive major radius.
+fn ring_with_negative_major(record: &sab::Record) -> bool {
+    let radii = record
+        .tokens
+        .iter()
+        .filter_map(|token| match token {
+            sab::Token::Double(value) => Some(*value),
+            _ => None,
+        })
+        .take(2)
+        .collect::<Vec<_>>();
+    record.head() == "torus"
+        && matches!(radii.as_slice(), [major, minor] if *major < 0.0 && -major >= minor.abs())
+}
+
+/// An edited pcurve that the writer converted with a positive major radius,
+/// moved into the chart of a retained record with the negative one, which
+/// places each tube center on the far side of the axis.
+fn opposite_major_pcurve(native: &PcurveNurbs) -> Result<PcurveNurbs, CodecError> {
+    use std::f64::consts::PI;
+    let mut poles = native.pole_rows().to_raw();
+    poles.edit_points(|point| {
+        *point = cadmpeg_ir::math::Point2::new(PI - point.u, point.v - PI);
+        Ok(())
+    })?;
+    PcurveNurbs::new(
+        native.degree(),
+        native.knots().to_vec(),
+        poles,
+        native.periodic(),
+    )
+    .map_err(|error| CodecError::NotImplemented(error.to_string()))
+}
+
 /// A pcurve edit whose poles are already in the chart of its retained support.
 fn asm_pcurve_edit<'a>(
     edit: &'a PcurveEdit,
@@ -238,11 +273,30 @@ fn patch_asm_geometry(
             .then(|| (crate::ids::brep_entity_id(record.index), chart))
         })
         .collect::<BTreeMap<_, _>>();
+    // An edited ring torus keeps the sign of its stored major radius, which the
+    // stored pcurves on it follow.
+    let keeps_sign = |record: &sab::Record, major: f64, minor: f64| {
+        ring_with_negative_major(record) && major >= minor.abs()
+    };
+    let opposite_rings = records
+        .iter()
+        .filter_map(|record| {
+            let id = crate::ids::brep_entity_id(record.index);
+            let opposite = match tori.get(&id) {
+                Some((_, _, _, major, minor)) => keeps_sign(record, *major, *minor),
+                None => ring_with_negative_major(record),
+            };
+            opposite.then_some(id)
+        })
+        .collect::<std::collections::BTreeSet<_>>();
     let pcurve_geometry = pcurves
         .iter()
         .map(|(id, edit)| {
             let mut geometry = match plane_charts.get(edit.support()) {
                 Some(chart) => retained_plane_pcurve(edit.native_geometry(), *chart)?,
+                None if opposite_rings.contains(edit.support()) => {
+                    opposite_major_pcurve(edit.native_geometry())?
+                }
                 None => edit.native_geometry().clone(),
             };
             let offset = edit.stored_uv_offset();
@@ -780,9 +834,14 @@ fn patch_asm_geometry(
                         AsmEditSet::patch_f64_payload(bytes, at, value)?;
                     }
                 }
+                let stored_major = if keeps_sign(record, *major_radius, *minor_radius) {
+                    -major_radius
+                } else {
+                    *major_radius
+                };
                 for (offset, value) in [fields[2], fields[3]]
                     .into_iter()
-                    .zip([major_radius / LEN_TO_MM, minor_radius / LEN_TO_MM])
+                    .zip([stored_major / LEN_TO_MM, minor_radius / LEN_TO_MM])
                 {
                     AsmEditSet::patch_f64_payload(bytes, offset + 1, value)?;
                 }
