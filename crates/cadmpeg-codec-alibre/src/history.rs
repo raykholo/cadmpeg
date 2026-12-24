@@ -482,6 +482,98 @@ fn frame(part: &Part21, plane: u32) -> Result<Frame, CodecError> {
     })
 }
 
+/// Reads the parameter `record`. A loss names what the record leaves open.
+pub(crate) fn read_parameter(
+    part: &Part21,
+    record: u32,
+    losses: &mut Vec<LossNote>,
+) -> Result<Parameter, CodecError> {
+    let instance = part
+        .get(record)
+        .ok_or_else(|| bad("a parameter reference names no record"))?;
+    let name = instance
+        .arg(0)
+        .and_then(Value::as_str)
+        .ok_or_else(|| bad("a parameter has no name"))?
+        .to_owned();
+    let guid = instance.arg(2).and_then(Value::as_str).map(str::to_owned);
+    let equation = instance
+        .arg(1)
+        .and_then(Value::as_str)
+        .filter(|text| !text.is_empty())
+        .map(str::to_owned);
+    if let Some(second) = instance.arg(6).and_then(Value::as_str) {
+        match equation.as_deref() {
+            Some(first) if first != second => {
+                losses.push(AlibreLossCode::HistoryParameterEquationAssumed.note(format!(
+                    "parameter {name} states the equation {first:?} and the second text {second:?}; the first is read"
+                )));
+            }
+            None if !second.is_empty() => {
+                losses.push(AlibreLossCode::HistoryParameterEquationUnmapped.note(format!(
+                    "parameter {name} states no equation and the second text {second:?}, which is not read; the parameter keeps its value"
+                )));
+            }
+            _ => {}
+        }
+    }
+    let (kind, value) = match instance.name.as_str() {
+        "DOUBLEPARAMETER" => {
+            let number = instance
+                .arg(11)
+                .and_then(Value::as_real)
+                .ok_or_else(|| bad("a DOUBLEPARAMETER has no value"))?;
+            match instance.arg(5).and_then(Value::as_int) {
+                Some(UNITLESS_CODE) => (ParameterKind::Real, number),
+                Some(LENGTH_CODE) => (ParameterKind::Length, number * CM_TO_MM),
+                code => {
+                    let code = code.map_or_else(
+                        || "no unit code".to_owned(),
+                        |code| format!("the unit code {code}"),
+                    );
+                    losses.push(AlibreLossCode::HistoryParameterUnitAssumed.note(format!(
+                        "parameter {name} is a DOUBLEPARAMETER with {code}; it is read as a length in centimetres"
+                    )));
+                    (ParameterKind::Length, number * CM_TO_MM)
+                }
+            }
+        }
+        "INTEGERPARAMETER" => {
+            let number = instance
+                .arg(11)
+                .and_then(Value::as_int)
+                .ok_or_else(|| bad("an INTEGERPARAMETER has no value"))?;
+            let real = instance
+                .arg(11)
+                .and_then(Value::as_real)
+                .ok_or_else(|| bad("an INTEGERPARAMETER has no value"))?;
+            (ParameterKind::Integer(number), real)
+        }
+        "ANGLEPARAMETER" => {
+            let angle = reference(instance, 11, "an ANGLEPARAMETER has no angle")?;
+            let angle = part
+                .of(angle, "ANGLEUV")
+                .ok_or_else(|| bad("an angle value is not an ANGLEUV"))?;
+            (
+                ParameterKind::Angle,
+                angle
+                    .arg(0)
+                    .and_then(Value::as_real)
+                    .ok_or_else(|| bad("an ANGLEUV has no value"))?,
+            )
+        }
+        _ => return Err(bad("a parameter reference names another record")),
+    };
+    Ok(Parameter {
+        record,
+        name,
+        guid,
+        kind,
+        equation,
+        value,
+    })
+}
+
 impl<'a> Reader<'a> {
     fn get(&self, id: u32, name: &str, what: &str) -> Result<&'a Instance, CodecError> {
         self.part.of(id, name).ok_or_else(|| bad(what))
@@ -491,92 +583,11 @@ impl<'a> Reader<'a> {
         if let Some(&at) = self.parameter_at.get(&record) {
             return Ok(at);
         }
-        let instance = self
-            .part
-            .get(record)
-            .ok_or_else(|| bad("a parameter reference names no record"))?;
-        let name = instance
-            .arg(0)
-            .and_then(Value::as_str)
-            .ok_or_else(|| bad("a parameter has no name"))?
-            .to_owned();
-        let guid = instance.arg(2).and_then(Value::as_str).map(str::to_owned);
-        let equation = instance
-            .arg(1)
-            .and_then(Value::as_str)
-            .filter(|text| !text.is_empty())
-            .map(str::to_owned);
-        let repeated = instance
-            .arg(6)
-            .and_then(Value::as_str)
-            .filter(|text| !text.is_empty());
-        if let (Some(first), Some(second)) = (equation.as_deref(), repeated) {
-            if first != second {
-                self.history.losses.push(
-                    AlibreLossCode::HistoryParameterEquationAssumed.note(format!(
-                        "parameter {name} states the equation {first:?} and the second text {second:?}; the first is read"
-                    )),
-                );
-            }
-        }
-        let (kind, value) = match instance.name.as_str() {
-            "DOUBLEPARAMETER" => {
-                let number = instance
-                    .arg(11)
-                    .and_then(Value::as_real)
-                    .ok_or_else(|| bad("a DOUBLEPARAMETER has no value"))?;
-                match instance.arg(5).and_then(Value::as_int) {
-                    Some(UNITLESS_CODE) => (ParameterKind::Real, number),
-                    Some(LENGTH_CODE) => (ParameterKind::Length, number * CM_TO_MM),
-                    code => {
-                        let code = code.map_or_else(
-                            || "no unit code".to_owned(),
-                            |code| format!("the unit code {code}"),
-                        );
-                        self.history
-                            .losses
-                            .push(AlibreLossCode::HistoryParameterUnitAssumed.note(format!(
-                            "parameter {name} is a DOUBLEPARAMETER with {code}; it is read as a length in centimetres"
-                        )));
-                        (ParameterKind::Length, number * CM_TO_MM)
-                    }
-                }
-            }
-            "INTEGERPARAMETER" => {
-                let number = instance
-                    .arg(11)
-                    .and_then(Value::as_int)
-                    .ok_or_else(|| bad("an INTEGERPARAMETER has no value"))?;
-                let real = instance
-                    .arg(11)
-                    .and_then(Value::as_real)
-                    .ok_or_else(|| bad("an INTEGERPARAMETER has no value"))?;
-                (ParameterKind::Integer(number), real)
-            }
-            "ANGLEPARAMETER" => {
-                let angle = reference(instance, 11, "an ANGLEPARAMETER has no angle")?;
-                let angle = self.get(angle, "ANGLEUV", "an angle value is not an ANGLEUV")?;
-                (
-                    ParameterKind::Angle,
-                    angle
-                        .arg(0)
-                        .and_then(Value::as_real)
-                        .ok_or_else(|| bad("an ANGLEUV has no value"))?,
-                )
-            }
-            _ => return Err(bad("a parameter reference names another record")),
-        };
-        self.parameter_at
-            .insert(record, self.history.parameters.len());
-        self.history.parameters.push(Parameter {
-            record,
-            name,
-            guid,
-            kind,
-            equation,
-            value,
-        });
-        Ok(self.history.parameters.len() - 1)
+        let parameter = read_parameter(self.part, record, &mut self.history.losses)?;
+        let at = self.history.parameters.len();
+        self.parameter_at.insert(record, at);
+        self.history.parameters.push(parameter);
+        Ok(at)
     }
 
     fn end(&mut self, record: u32) -> Result<End, CodecError> {
@@ -1223,7 +1234,7 @@ enum Read {
 }
 
 /// The loss that names the references of the stream to no instance.
-fn missing_references(part: &Part21) -> Option<LossNote> {
+pub(crate) fn missing_references(part: &Part21) -> Option<LossNote> {
     const NAMED: usize = 8;
     let missing = part.missing_references();
     if missing.is_empty() {
@@ -1891,7 +1902,8 @@ mod tests {
             #1=DOUBLEPARAMETER('A','B/2',$,'',0,0,'B/2',$,.F.,.F.,.F.,0.5,0);\
             #2=DOUBLEPARAMETER('K','',$,'',0,3,'',$,.F.,.F.,.F.,0.5,0);\
             #3=DOUBLEPARAMETER('C','',$,'',0,7,'',$,.F.,.F.,.F.,0.5,0);\
-            #4=DOUBLEPARAMETER('D','B',$,'',0,0,'B/2',$,.F.,.F.,.F.,0.5,0);ENDSEC;",
+            #4=DOUBLEPARAMETER('D','B',$,'',0,0,'B/2',$,.F.,.F.,.F.,0.5,0);\
+            #5=DOUBLEPARAMETER('E','',$,'',0,0,'B',$,.F.,.F.,.F.,0.5,0);ENDSEC;",
         )
         .unwrap();
         let mut reader = Reader {
@@ -1902,7 +1914,7 @@ mod tests {
             axis_at: BTreeMap::new(),
             history: History::default(),
         };
-        for record in 1..=4 {
+        for record in 1..=5 {
             reader.parameter(record).unwrap();
         }
         let read: Vec<_> = reader
@@ -1924,6 +1936,7 @@ mod tests {
                 (ParameterKind::Real, 0.5, None),
                 (ParameterKind::Length, 5.0, None),
                 (ParameterKind::Length, 5.0, Some("B")),
+                (ParameterKind::Length, 5.0, None),
             ]
         );
         let losses: Vec<_> = reader
@@ -1942,6 +1955,10 @@ mod tests {
                 (
                     AlibreLossCode::HistoryParameterEquationAssumed.kind(),
                     "parameter D states the equation \"B\" and the second text \"B/2\"; the first is read"
+                ),
+                (
+                    AlibreLossCode::HistoryParameterEquationUnmapped.kind(),
+                    "parameter E states no equation and the second text \"B\", which is not read; the parameter keeps its value"
                 ),
             ]
         );

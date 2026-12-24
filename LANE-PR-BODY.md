@@ -7,13 +7,14 @@ Alibre parts now state more of their parameters and say why the rest is not stat
 - **Parameter stream.** Tests hold the entry order, the unit codes, and the empty form of `DESIGN_PARAMETER_DATA`.
 - **Sketch constraints.** A constraint is stated where the stored geometry of the sketch holds it. All 426 constraints of the committed parts agree.
 - **Dimensions.** The report states whether the two feet of a dimension lie the value of its parameter apart, and whether its third point lies over their middle.
+- **Assemblies.** The parameters of an assembly are design parameters, and the distance and angle constraints are driven by them: `M03a` states the offset `Mate` of 7.5 mm, and `M04a` the angle `Angle` of `30[deg]`. An assembly states its display units.
 - **Malformed files.** A refused `STEP_DATA` stream names the limit or the place where it is cut off, the instance, and the byte. A reference to an instance that is not there is reported, and the rest of the stream still reads.
 
 The specification and the open items ALB-08, ALB-21, ALB-26, and ALB-4065A state what the files show and what stays open.
 
 ## Breaking change
 
-An Alibre parameter has no `unit`, and its literal is in the display unit of the document instead of millimetres or radians. Read `value` for the canonical number.
+An Alibre parameter has no `unit`, and its literal is in the display unit of the document instead of millimetres or radians. Read `value` for the canonical number. The offset or angle of an assembly joint is a reference to its parameter where the file has one, and no literal number.
 
 ## Checklist
 
