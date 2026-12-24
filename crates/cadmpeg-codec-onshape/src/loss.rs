@@ -3,7 +3,7 @@
 use cadmpeg_ir::report::loss::{LossKind, LossNote, LossTaxonomy};
 
 cadmpeg_ir::loss_codes! {
-#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub(super) enum OnshapeLossCode {
     SheetMetalNative,
     SheetMetalControlsAssumed,

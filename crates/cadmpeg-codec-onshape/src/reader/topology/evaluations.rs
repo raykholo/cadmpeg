@@ -495,6 +495,7 @@ fn carrier(
 }
 
 /// The solved form of `surface`, where its parameters state a surface.
+#[allow(clippy::needless_pass_by_value)]
 fn validated_surface(surface: Value) -> Result<Value, String> {
     let validated: cadmpeg_ir::geometry::SurfaceGeometry =
         json::from_value(json!({"kind":"solved","value":surface})).map_err(|e| e.to_string())?;
