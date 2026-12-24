@@ -15,7 +15,9 @@ use cadmpeg_ir::design::ops::dressup::{
 use cadmpeg_ir::design::ops::shared::Limit;
 use cadmpeg_ir::design::ops::sketch::{EntityDefinition, PlanarCurve};
 use cadmpeg_ir::design::options::{NativeOption, Targets, Thickness, WallSide};
-use cadmpeg_ir::design::selection::{Anchor, MemberOrder, PickTarget, Picks, Selection};
+use cadmpeg_ir::design::selection::{
+    Anchor, MemberOrder, PickTarget, Picked, Picks, Propagation, Selection, SelectionRule,
+};
 use cadmpeg_ir::geometry::InlineSurface;
 use cadmpeg_ir::math::Vector3;
 
@@ -929,11 +931,28 @@ const EDGE_START: [f64; 3] = [0.010, 0.020, 0.030];
 const EDGE_DIRECTION: [f64; 3] = [0.0, 0.0, 1.0];
 const EDGE_LENGTH: f64 = 0.015;
 
-fn assert_edge_pick<O: MemberOrder + std::fmt::Debug>(selection: &Selection<O>) {
-    let Picks::Named(members) = &selection.picks else {
-        panic!("expected a named selection, found {:?}", selection.picks);
+/// The stored edges of a selection that does not continue past them.
+#[track_caller]
+fn listed_edges<O: MemberOrder + std::fmt::Debug>(selection: &Selection<O>) -> &[Picked] {
+    let Picks::Rule {
+        terms,
+        excluded,
+        resolved: None,
+    } = &selection.picks
+    else {
+        panic!("expected a rule, found {:?}", selection.picks);
     };
-    let [pick] = members.as_slice() else {
+    assert!(excluded.is_empty());
+    let [term] = terms.as_slice() else {
+        panic!("expected one term");
+    };
+    assert_eq!(term.rule, SelectionRule::Explicit);
+    assert_eq!(term.propagation, Some(Propagation::Off));
+    term.seeds.as_slice()
+}
+
+fn assert_edge_pick<O: MemberOrder + std::fmt::Debug>(selection: &Selection<O>) {
+    let [pick] = listed_edges(selection) else {
         panic!("expected one pick");
     };
     assert!(matches!(pick.target, PickTarget::Native { within: None }));
@@ -1109,10 +1128,8 @@ fn a_chamfer_of_four_edges_states_four_picks() {
                 (156, Dress::Value(Slot::Dim(0.003))),
             ],
         ));
-        let Picks::Named(named) = &chamfer(&result).sets[0].edges.picks else {
-            panic!("expected named edges");
-        };
-        assert_eq!(named.as_slice().len(), picks);
+        let chamfer = chamfer(&result);
+        assert_eq!(listed_edges(&chamfer.sets[0].edges).len(), picks);
         assert_eq!(
             codes(&result).contains(&"feature.selection-unread".to_owned()),
             unread

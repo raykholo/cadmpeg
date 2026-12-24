@@ -1359,6 +1359,11 @@ Its object identifiers after the end of its function name are:
 72 bytes after the name. A round of the three edges that meet at one corner
 holds three sets of kind `1`, one for each edge, each with its own radius.
 
+The proxy of a set holds every edge that the round changes (§7.6). The round
+does not continue along an edge that is tangent to the last stored edge. The
+decoder states the edges as a selection with propagation off. The same applies
+to the edges of a chamfer (§7.4).
+
 Set kind `2` is a variable radius. In a round of one set of kind `2`, the
 radius slot of the set holds `0`. The vertex proxies follow: `m` consecutive
 `CLSID_JMTopologyProxy` identifiers, 20 bytes apart, start 168 bytes after the

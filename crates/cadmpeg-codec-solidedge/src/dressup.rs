@@ -31,7 +31,9 @@ use cadmpeg_ir::design::ops::dressup::{
 use cadmpeg_ir::design::ops::shared::Limit;
 use cadmpeg_ir::design::ops::sketch::SketchPlane;
 use cadmpeg_ir::design::options::{NativeOption, Targets, Thickness, WallSide};
-use cadmpeg_ir::design::selection::{Anchor, MemberOrder, Picks, Selection};
+use cadmpeg_ir::design::selection::{
+    Anchor, MemberOrder, Picks, Propagation, RuleTerm, Selection, SelectionRule,
+};
 use cadmpeg_ir::document::CadIr;
 use cadmpeg_ir::math::Vector3;
 use cadmpeg_ir::report::loss::LossNote;
@@ -217,7 +219,7 @@ fn is_proxy(
 }
 
 /// The selection of the edges the proxy a slot names stores, and whether each
-/// of them reads.
+/// of them reads. The feature does not continue past the stored edges (§7.3).
 fn edges_of<O: MemberOrder>(
     cluster: &Cluster<'_>,
     types: &TypeTable,
@@ -226,7 +228,20 @@ fn edges_of<O: MemberOrder>(
     after: usize,
 ) -> Result<(Selection<O>, bool), String> {
     let (proxy, _) = named(cluster, types, slot(object, end, after)?, "edge proxy")?;
-    Ok(edge_selection(&proxy))
+    let (selection, stated) = edge_selection(&proxy);
+    let picks = match selection.picks {
+        Picks::Named(seeds) => Picks::Rule {
+            terms: vec![RuleTerm {
+                rule: SelectionRule::Explicit,
+                seeds,
+                propagation: Some(Propagation::Off),
+            }],
+            excluded: Vec::new(),
+            resolved: None,
+        },
+        other => other,
+    };
+    Ok((Selection { picks, ..selection }, stated))
 }
 
 /// The thread a tapped hole's properties object stores (§7.2): the diameters
