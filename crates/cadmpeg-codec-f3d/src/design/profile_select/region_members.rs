@@ -6,8 +6,11 @@ use crate::design::extrude_travel::ExtrudeTravel;
 use crate::design::profiles::{PlanarProfileRef, SketchProfileRegion};
 use crate::design::sketches::{Sketch, SketchEntity, SketchEntityUse};
 use crate::records::sketch_geometry::SketchCurveIdentity;
-use crate::records::topology::sketch_profile::DesignSketchProfileOperand;
+use crate::records::topology::sketch_profile::{
+    DesignSketchProfileOperand, DesignSketchProfileRegionSelection,
+};
 use cadmpeg_core::CodecError;
+use cadmpeg_ir::design::ids::SketchEntityId;
 use cadmpeg_ir::design::ops::sketch::PlanarCurve;
 use cadmpeg_ir::math::Point2;
 
@@ -384,7 +387,7 @@ fn resolve_with_bridge(
         if later_retry {
             return Ok(None);
         }
-        if let Some(resolved) = crate::design::geometry::member_loop_union::resolve_rings(
+        if let Some(mut regions) = crate::design::geometry::member_loop_union::resolve_rings(
             sketch,
             entities,
             &rings,
@@ -392,10 +395,21 @@ fn resolve_with_bridge(
             resolution.profile_work,
             resolution.ctx,
             allow_assumptions,
-        )?
-        .and_then(|regions| PlanarProfileRef::sketch_regions(sketch.id.clone(), regions).ok())
-        {
-            return Ok(Some(resolved));
+        )? {
+            if !has_bridge
+                && !add_open_exteriors(
+                    (stream, owner, selection),
+                    (sketch, curves),
+                    resolution,
+                    &unnamed,
+                    &mut regions,
+                )?
+            {
+                return Ok(None);
+            }
+            if let Ok(resolved) = PlanarProfileRef::sketch_regions(sketch.id.clone(), regions) {
+                return Ok(Some(resolved));
+            }
         }
         if !has_bridge && !selection.atomic_regions.is_empty() {
             return resolve_atomic_regions(
@@ -419,7 +433,19 @@ fn resolve_with_bridge(
     {
         return Ok(None);
     }
-    let profile = PlanarProfileRef::sketch_regions(sketch.id.clone(), selected.regions).ok();
+    let mut regions = selected.regions;
+    if !has_bridge
+        && !add_open_exteriors(
+            (stream, owner, selection),
+            (sketch, curves),
+            resolution,
+            &unnamed,
+            &mut regions,
+        )?
+    {
+        return Ok(None);
+    }
+    let profile = PlanarProfileRef::sketch_regions(sketch.id.clone(), regions).ok();
     if profile.is_some() {
         if later_retry {
             resolution.profile_work.note_later_curve_boundary_assumed();
@@ -447,10 +473,84 @@ fn resolve_with_bridge(
     Ok(profile)
 }
 
+/// Add the face inside each exterior loop that runs clockwise around a face
+/// that `regions` leave open.
+///
+/// A selected region can state such a loop beside its other exterior loops.
+/// Its atomic regions border the loop from outside, and the exterior byte
+/// states that the loop is no hole. Returns false when a loop leaves an open
+/// area that is not exactly one face, or that only an assumption settles: the
+/// regions are then a part of the selection.
+fn add_open_exteriors(
+    (stream, owner, selection): (&str, u32, &DesignSketchProfileRegionSelection),
+    (sketch, curves): (&Sketch, &[SketchCurveIdentity]),
+    resolution: ScopedExtrudeProfileResolution<'_>,
+    unnamed: &std::collections::HashSet<SketchEntityId>,
+    regions: &mut Vec<SketchProfileRegion>,
+) -> Result<bool, CodecError> {
+    let entities = resolution.entities;
+    for ring in selection.exteriors_beside_atomic_regions() {
+        let members = ring
+            .members
+            .iter()
+            .map(|member| {
+                let entity =
+                    sketch_profile_member_entity(stream, owner, member, sketch, curves, entities)?;
+                Some((
+                    SketchEntityUse {
+                        entity: entity.clone(),
+                        reversed: member.incidence_flag,
+                    },
+                    member.incidence_values.map(u32::from),
+                ))
+            })
+            .collect::<Option<Vec<_>>>();
+        let Some(members) = members else {
+            continue;
+        };
+        if !super::group_union::leaves_open_inside(
+            regions,
+            &members,
+            entities,
+            resolution.linear_tolerance,
+            resolution.ctx,
+        )? {
+            continue;
+        }
+        let Some(selected) = crate::design::geometry::arrangement_regions_matching_counted_rings(
+            sketch,
+            entities,
+            &[members],
+            (unnamed, &std::collections::HashSet::new()),
+            resolution.linear_tolerance,
+            resolution.profile_work,
+            resolution.ctx,
+        )?
+        else {
+            return Ok(false);
+        };
+        let settled = !(selected.assumptions.coincident_direction
+            || selected.assumptions.island_absence
+            || selected.assumptions.coincident_circle_piece
+            || selected.crossing_runs_assumed());
+        let [face] = selected.regions.as_slice() else {
+            return Ok(false);
+        };
+        if !settled || !super::group_union::borders(regions, face) {
+            return Ok(false);
+        }
+        if selected.joined_rings != 0 {
+            resolution.profile_work.note_piece_partition_assumed();
+        }
+        regions.push(face.clone());
+    }
+    Ok(true)
+}
+
 fn resolve_atomic_regions(
     stream: &str,
     owner: u32,
-    selection: &crate::records::topology::sketch_profile::DesignSketchProfileRegionSelection,
+    selection: &DesignSketchProfileRegionSelection,
     sketch: &Sketch,
     curves: &[SketchCurveIdentity],
     resolution: ScopedExtrudeProfileResolution<'_>,
@@ -568,6 +668,15 @@ fn resolve_atomic_regions(
                 all_regions.push(region);
             }
         }
+    }
+    if !add_open_exteriors(
+        (stream, owner, selection),
+        (sketch, curves),
+        resolution,
+        &unnamed,
+        &mut all_regions,
+    )? {
+        return Ok(None);
     }
     let profile = PlanarProfileRef::sketch_regions(sketch.id.clone(), all_regions).ok();
     if profile.is_some() {

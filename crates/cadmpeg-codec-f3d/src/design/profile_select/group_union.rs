@@ -4,7 +4,7 @@
 
 use crate::design::geometry::ProfileGeometryWork;
 use crate::design::profiles::{SketchProfileBoundaryUse, SketchProfileRegion};
-use crate::design::sketches::SketchEntity;
+use crate::design::sketches::{SketchEntity, SketchEntityUse};
 use cadmpeg_core::decode::DecodeContext;
 use cadmpeg_core::CodecError;
 use cadmpeg_ir::design::ids::SketchEntityId;
@@ -132,6 +132,68 @@ pub(super) fn further_loop_regions_compose_first(
     }
     summed.retain(|_, count| *count != 0);
     summed == expected
+}
+
+/// Whether `regions` lie around the closed loop `ring` and leave the area
+/// inside it open.
+///
+/// `ring` names the curve and direction of each member. The directed boundary
+/// intervals of `regions` that remain after opposite uses of the same interval
+/// cancel have their region on the left. When those of the ring's curves in
+/// the ring's directions close, a clockwise run has the regions outside.
+pub(super) fn leaves_open_inside(
+    regions: &[SketchProfileRegion],
+    ring: &[(SketchEntityUse, [u32; 2])],
+    entities: &[SketchEntity],
+    tolerance: f64,
+    ctx: &DecodeContext<'_>,
+) -> Result<bool, CodecError> {
+    /// Steps per interval: enough for the sign of the area of a curved loop.
+    const STEPS: u32 = 32;
+    let Some(remaining) = union_trimmed_uses(regions) else {
+        return Ok(false);
+    };
+    let (mut twice_area, mut gap, mut count) = (0.0, [0.0, 0.0], 0.0);
+    let mut origin = None;
+    for use_ in remaining {
+        if !ring
+            .iter()
+            .any(|(member, _)| member.entity == use_.entity && member.reversed == use_.reversed)
+        {
+            continue;
+        }
+        let Some(mut points) =
+            crate::design::geometry::boundary_use_samples(use_, entities, STEPS, ctx)?
+        else {
+            return Ok(false);
+        };
+        if use_.reversed {
+            points.reverse();
+        }
+        for step in points.windows(2) {
+            let [from, to] = step else { continue };
+            let base = *origin.get_or_insert(*from);
+            twice_area += (from.u - base.u) * (to.v - base.v) - (from.v - base.v) * (to.u - base.u);
+            gap = [gap[0] + to.u - from.u, gap[1] + to.v - from.v];
+        }
+        count += 1.0;
+    }
+    Ok(gap[0].hypot(gap[1]) <= tolerance * count && twice_area < -tolerance * tolerance)
+}
+
+/// Whether each interval of the exterior boundary of `face` borders `regions`
+/// from the other side.
+pub(super) fn borders(regions: &[SketchProfileRegion], face: &SketchProfileRegion) -> bool {
+    let SketchProfileRegion::Trimmed { outer_boundary, .. } = face else {
+        return false;
+    };
+    union_trimmed_uses(regions).is_some_and(|remaining| {
+        outer_boundary.iter().all(|use_| {
+            remaining.iter().any(|other| {
+                other.interval_key() == use_.interval_key() && other.reversed != use_.reversed
+            })
+        })
+    })
 }
 
 /// The directed boundary intervals (outer and hole boundaries) of `regions`
