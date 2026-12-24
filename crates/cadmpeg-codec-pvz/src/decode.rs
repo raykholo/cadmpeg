@@ -248,6 +248,19 @@ fn decode_model(
             quoted(&unreferenced)
         )));
     }
+    cadmpeg_ir::geometry::torus_sheet::state_spindle_sheets(
+        ctx,
+        ir,
+        losses,
+        |ordinal| {
+            cadmpeg_ir::ids::ProceduralSurfaceId::compose(
+                &cadmpeg_ir::identity_namespace!("pvz", "model", "torus-sheet"),
+                ordinal,
+            )
+        },
+        |message| PvzLossCode::ExactTorusSheetUnresolved.note(message),
+        |message| PvzLossCode::ExactTorusSheetAssumed.note(message),
+    )?;
     ir.finalize();
     Ok(transferred)
 }

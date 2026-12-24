@@ -116,6 +116,11 @@ pub(crate) enum PvzLossCode {
     /// A coedge on a collapsed singular edge away from a chart singularity was
     /// left out of its loop.
     ExactCoedgeDegenerateOmitted,
+    /// The boundary of the faces on a self-crossing torus selects no one sheet.
+    ExactTorusSheetUnresolved,
+    /// A self-crossing torus takes the sheet nearer to a boundary point outside
+    /// its tolerance of both sheets.
+    ExactTorusSheetAssumed,
 }
 }
 
@@ -162,6 +167,8 @@ impl PvzLossCode {
             Self::ExactEdgeUsesMerged => "exact.edge-uses-merged",
             Self::ExactFaceUnboundedOmitted => "exact.face-unbounded-omitted",
             Self::ExactCoedgeDegenerateOmitted => "exact.coedge-degenerate-omitted",
+            Self::ExactTorusSheetUnresolved => "exact.torus-sheet-unresolved",
+            Self::ExactTorusSheetAssumed => "exact.torus-sheet-assumed",
         }
     }
 
@@ -205,7 +212,9 @@ impl PvzLossCode {
             | Self::ExactTopologyWorkExhausted
             | Self::ExactEdgeUsesMerged
             | Self::ExactFaceUnboundedOmitted
-            | Self::ExactCoedgeDegenerateOmitted => Severity::Warning,
+            | Self::ExactCoedgeDegenerateOmitted
+            | Self::ExactTorusSheetUnresolved
+            | Self::ExactTorusSheetAssumed => Severity::Warning,
             Self::ExactSurfaceUntyped => Severity::Error,
         }
     }
@@ -258,6 +267,8 @@ impl PvzLossCode {
             Self::ExactEdgeUsesMerged => LossTaxonomy::DecodeDiagnostic,
             Self::ExactFaceUnboundedOmitted => LossTaxonomy::GeometryNotTransferred,
             Self::ExactCoedgeDegenerateOmitted => LossTaxonomy::TopologyNotTransferred,
+            Self::ExactTorusSheetUnresolved => LossTaxonomy::GeometryNotTransferred,
+            Self::ExactTorusSheetAssumed => LossTaxonomy::DecodeDiagnostic,
         }
     }
 
@@ -397,6 +408,8 @@ mod tests {
                 "exact.edge-uses-merged",
                 "exact.face-unbounded-omitted",
                 "exact.coedge-degenerate-omitted",
+                "exact.torus-sheet-unresolved",
+                "exact.torus-sheet-assumed",
             ]
         );
     }

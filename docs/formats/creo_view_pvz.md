@@ -555,6 +555,15 @@ P(u, v) = O + major + cos(v)·minor + sin(v)·m_a
 
 `|M_c|` is the major radius and `r` is the minor radius. `axis` is the unit axis of revolution. `m_c` is the minor-circle radial vector at `u = 0`, `m_a` is the minor-circle axial vector, and `m_s` is a unit direction that rotates `m_c` with u. u is the major angle; v is the minor angle. The major radius can be zero or near zero; the formula then describes a sphere-like surface.
 
+A torus whose minor radius is greater than its major radius crosses itself and
+has an outer and an inner sheet. When the boundary vertices
+and interior edge samples of every face on the torus select the same sheet, the
+reader states that sheet as a `DegenerateTorus` construction. A sample outside
+its tolerance of both sheets selects the nearer sheet when the other sheet is at
+least ten times farther, with `exact.torus-sheet-assumed`. When the
+boundary selects no one sheet, the torus stays plain, with
+`exact.torus-sheet-unresolved`.
+
 ### 8.9 B-spline surface
 
 | Offset | Width | Field |
