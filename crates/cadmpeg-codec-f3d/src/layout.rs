@@ -9126,6 +9126,28 @@ pub(crate) mod circular_pattern_payload_distribution {
     pub(crate) const ENTRY_COUNT: usize = 21;
 }
 
+/// Byte offsets for the `circular_pattern_short_run_payload_distribution` record.
+///
+/// Spec §Assembly operands. Record length 21 B.
+///
+/// ```text
+/// Offsets are relative to the byte after the counted reference run.
+/// ```
+pub(crate) mod circular_pattern_short_run_payload_distribution {
+    /// Record length in bytes. Spec §Assembly operands.
+    pub(crate) const LEN: usize = 21;
+    /// Offset of `zero_run` (`bytes[4]`). Spec §Assembly operands.
+    pub(crate) const ZERO_RUN: usize = 0;
+    /// Offset of `compute_option` (`u32`, little-endian). Spec §Assembly operands.
+    pub(crate) const COMPUTE_OPTION: usize = 4;
+    /// Offset of `sentinel` (`u32`, little-endian). Spec §Assembly operands.
+    pub(crate) const SENTINEL: usize = 12;
+    /// Offset of `fixed_one` (`u8`). Spec §Assembly operands.
+    pub(crate) const FIXED_ONE: usize = 16;
+    /// Offset of `entry_count` (`u32`, little-endian). Spec §Assembly operands.
+    pub(crate) const ENTRY_COUNT: usize = 17;
+}
+
 /// Byte offsets for the `circular_pattern_older_payload_distribution` record.
 ///
 /// Spec §Assembly operands. Record length 13 B.

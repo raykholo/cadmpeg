@@ -1649,10 +1649,12 @@ fn exact_extended_circular_pattern_axis(
 }
 
 /// Where the entries of the circular distribution block at `at` start, and
-/// their count. The older form has no zero run and no sentinel.
+/// their count. The older form has no zero run and no sentinel, and the
+/// short-run form has a zero run of four bytes.
 fn circular_distribution_entries(bytes: &[u8], at: usize) -> Option<(usize, usize)> {
     use crate::layout::circular_pattern_older_payload_distribution as older;
     use crate::layout::circular_pattern_payload_distribution as current;
+    use crate::layout::circular_pattern_short_run_payload_distribution as short_run;
     /// Largest Compute option: `0` Optimized, `1` Identical, `2` Adjust.
     const LAST_COMPUTE_OPTION: u32 = 2;
 
@@ -1667,6 +1669,11 @@ fn circular_distribution_entries(bytes: &[u8], at: usize) -> Option<(usize, usiz
         && controls(current::COMPUTE_OPTION, current::FIXED_ONE)
     {
         (current::ENTRY_COUNT, current::LEN)
+    } else if bytes.get(at + short_run::ZERO_RUN..at + short_run::COMPUTE_OPTION) == Some(&[0; 4])
+        && View::u32_le_at(bytes, at + short_run::SENTINEL) == Some(u32::MAX)
+        && controls(short_run::COMPUTE_OPTION, short_run::FIXED_ONE)
+    {
+        (short_run::ENTRY_COUNT, short_run::LEN)
     } else if controls(older::COMPUTE_OPTION, older::FIXED_ONE) {
         (older::ENTRY_COUNT, older::LEN)
     } else {

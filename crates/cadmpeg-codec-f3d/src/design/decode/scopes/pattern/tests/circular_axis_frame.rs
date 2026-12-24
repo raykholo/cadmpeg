@@ -275,6 +275,62 @@ fn circular_pattern_payload_reads_the_older_distribution_block() {
 }
 
 #[test]
+fn circular_pattern_payload_reads_the_distribution_block_with_a_short_zero_run() {
+    let scope = payload_scope();
+    let parse = |bytes: &[u8]| {
+        super::super::exact_circular_pattern_symmetric(
+            bytes,
+            &crate::design::test_support::indexed_record_offsets_for_test(bytes),
+            &scope,
+            [50, 52, 20],
+            3,
+        )
+        .map(|(symmetric, suppressed)| {
+            (
+                (symmetric.value, symmetric.offset),
+                (suppressed.value, suppressed.offset),
+            )
+        })
+    };
+    let payload = |symmetric: u8, keys: &[u32]| {
+        let mut bytes = circular_payload_with_keys(symmetric, 0, keys);
+        bytes.drain(48..52);
+        bytes
+    };
+    // The suffix is 4 bytes earlier than after the eight-byte zero run.
+    let (_, (_, full_run)) = parse(&circular_payload(0, 0)).unwrap();
+    assert_eq!(
+        parse(&payload(0, &[])),
+        Some(((false, 21), (vec![], full_run - 4)))
+    );
+    assert_eq!(
+        parse(&payload(1, &[3])),
+        Some(((true, 21), (vec![3], full_run - 4)))
+    );
+
+    // Seed kind 1 reads as the fixed byte of the older block, whose entry
+    // count then takes the sentinel.
+    let mut features = payload(0, &[]);
+    features[52] = 1;
+    features[56] = 1;
+    assert_eq!(
+        parse(&features),
+        Some(((false, 21), (vec![], full_run - 4)))
+    );
+
+    // The zero run, a Compute option of 3, the sentinel, the fixed byte, and
+    // the entry count.
+    for (offset, value) in [(48, 1), (52, 3), (60, 0), (64, 0), (65, 3)] {
+        let mut corrupt = payload(0, &[]);
+        corrupt[offset] = value;
+        assert!(parse(&corrupt).is_none(), "offset {offset}");
+    }
+    let mut three_zeros = payload(0, &[]);
+    three_zeros.remove(48);
+    assert!(parse(&three_zeros).is_none());
+}
+
+#[test]
 fn circular_pattern_payload_supplies_the_symmetric_byte() {
     let scope = payload_scope();
     let parse = |bytes: &[u8], owners: [u32; 3], count: u32| {

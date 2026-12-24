@@ -10373,6 +10373,24 @@ Parsed by:
 | 20 | 1 | `fixed_one` | `u8` | little | spec | The circular distribution block comes next · value `1` |
 | 21 | 4 | `entry_count` | `u32` | little | spec | A u32 entry count, that many sixteen-byte entries, a u32 instance count equal to the pattern count |
 
+## `circular_pattern_short_run_payload_distribution`
+
+Spec §Assembly operands · layout: byte offsets · size: 21 B
+
+Offsets are relative to the byte after the counted reference run.
+
+Parsed by:
+- `crates/cadmpeg-codec-f3d/src/design/decode/scopes/pattern.rs`
+
+| Offset | Size | Field | Type | Endian | Src | Meaning |
+| -----: | ---: | ----- | ---- | ------ | --- | ------- |
+| 0 | 4 | `zero_run` | `bytes[4]` | little | spec | a short zero run of four bytes in place of the eight zero bytes |
+| 4 | 4 | `compute_option` | `u32` | little | spec | a short zero run of four bytes in place of the eight zero bytes |
+| 8 | 4 | `seed_kind` | `u32` | little | spec | a short zero run of four bytes in place of the eight zero bytes |
+| 12 | 4 | `sentinel` | `u32` | little | spec | a short zero run of four bytes in place of the eight zero bytes |
+| 16 | 1 | `fixed_one` | `u8` | little | spec | a short zero run of four bytes in place of the eight zero bytes · value `1` |
+| 17 | 4 | `entry_count` | `u32` | little | spec | a short zero run of four bytes in place of the eight zero bytes |
+
 ## `circular_pattern_older_payload_distribution`
 
 Spec §Assembly operands · layout: byte offsets · size: 13 B
