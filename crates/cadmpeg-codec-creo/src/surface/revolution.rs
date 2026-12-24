@@ -795,7 +795,7 @@ mod tests {
         assert!(!agrees(axial_mismatch, frame, false));
     }
 
-    /// A half-turn cylinder about -Y through `(3, -7, -2)` with radius 4 and
+    /// A half-turn cylinder about -Y through `(8, -7, -2)` with radius 4 and
     /// axial limits 2 and 5.
     fn half_turn_body(angular: [u8; 2], axial: [f64; 2], corners: [[f64; 3]; 2]) -> Vec<u8> {
         fn scalar(body: &mut Vec<u8>, value: f64) {
@@ -812,7 +812,7 @@ mod tests {
         }
         body.extend_from_slice(&[0xf7, 0x18, 0xe3]);
         body.extend_from_slice(&[0x10, 0x18, 0xe6, 0x10, 0x18, 0x10, 0x18]);
-        for value in [3.0, -7.0, -2.0, 4.0] {
+        for value in [8.0, -7.0, -2.0, 4.0] {
             scalar(&mut body, value);
         }
         body.extend_from_slice(&[0xe1, 0xe3]);
@@ -833,7 +833,7 @@ mod tests {
             let Some(InlineSurfaceCarrier::Cylinder { frame, .. }) = layout.carrier else {
                 panic!("cylinder carrier");
             };
-            assert_eq!(frame.frame().origin(), [3.0, -7.0, -2.0]);
+            assert_eq!(frame.frame().origin(), [8.0, -7.0, -2.0]);
             assert_eq!(frame.frame().axis(), [0.0, -1.0, 0.0]);
             assert_eq!(frame.frame().ref_direction(), [-1.0, 0.0, 0.0]);
             assert_eq!(frame.radius().get(), 4.0);
@@ -856,13 +856,13 @@ mod tests {
     fn outline_with_an_extent_must_agree_with_the_half_turn_frame() {
         let cache = scalar::ScalarCache::default();
         let body = |corners| half_turn_body([0x15, 0x18], [2.0, 5.0], corners);
-        let stored = body([[-1.0, -12.0, -2.0], [7.0, -9.0, 2.0]]);
+        let stored = body([[4.0, -12.0, -2.0], [12.0, -9.0, 2.0]]);
         assert!(matches!(
             inline_body(&stored, &cache).and_then(|layout| layout.carrier),
             Some(InlineSurfaceCarrier::Cylinder { .. })
         ));
         for corners in [
-            [[-1.0, -12.0, -2.0], [7.0, -8.0, 2.0]],
+            [[4.0, -12.0, -2.0], [12.0, -8.0, 2.0]],
             [[-7.0, -11.0, -2.5], [-7.0, -11.0, -2.0]],
         ] {
             let body = body(corners);

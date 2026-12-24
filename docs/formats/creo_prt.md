@@ -2120,6 +2120,17 @@ equal to the computed endpoints within scaled `1e-9` tolerance.
 The axial span supplies the carrier length. The source frame, radius,
 parameter limits, and extent witnesses form one complete carrier.
 
+Both extent corners can be the same point. Such an outline states no extent and
+witnesses no carrier dimension. The point can lie away from the carrier and
+away from its axis. The row keeps its stored frame, radius, and parameter
+limits when its angular limits span one half turn and its axial limits
+increase. The radius can be small: the inline image `23 e4 f8 b5 88 e3 68 f1`
+is `1e-5`. A corner pair that differs in one or more coordinates is an extent
+and must agree with the chart.
+
+A bounded rotation cylinder in the nonvisible `NovisGeom` namespace transfers
+under its `NovisGeom` surface identity when no visible row owns the identifier.
+
 A compact type-24 cylinder envelope has a model-space Y axis. Its direct form
 is `14 <y0> <scalar> <y1> <x-center> <y0> <z0> <x-edge> <y1> <z1>`.
 Its split form is `12 <y0> 14 <y1> <x-edge> <y0> <z0> <x-center> <y1>
