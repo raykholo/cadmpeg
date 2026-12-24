@@ -137,3 +137,39 @@ that identify the side of the travel.
 **Known.** `crates/cadmpeg-codec-freecad/src/design/v11/omissions.rs:74` emits `fcstd/feature.output-not-stated` when a feature names output bodies that no design state identifies as its own.
 
 **Need.** Saved parametric documents containing sketches and features whose output bodies trigger `fcstd/feature.output-not-stated`, identifying whether those shapes represent standalone intermediate results, tip aliases, or non-body helpers.
+
+## SM-01. Lengths, bend positions, and reliefs of a sheet-metal wall with no stored example
+
+**Question.** Which line do the `LengthSpec` values `Leg` and `Tangential` measure from, where does `BendType` `Offset` start the bend, and what outline does a cut `Round` relief have?
+
+**Known.** The enumerations of an `SMBendWall` object store these labels: `LengthSpec` 0 `Leg`, 1 `Outer Sharp`, 2 `Inner Sharp`, 3 `Tangential`; `BendType` 0 `Material Outside`, 1 `Material Inside`, 2 `Thickness Outside`, 3 `Offset`; `reliefType` 0 `Rectangle`, 1 `Round`. Stored shapes establish `LengthSpec` 1 and 2, `BendType` 0 and 1, and a cut relief of type 0. The rule for `BendType` 2 is a hypothesis that the decoder tests on each wall. `reliefType` 1 occurs only where no gap is set, so no relief is cut.
+
+**Need.** Saved walls with `LengthSpec` 0 and 3 at an angle other than 90 degrees, with `BendType` 3 and a nonzero `offset`, and with `reliefType` 1 and a nonzero `gap1`.
+
+**Conflict.** None.
+
+**Note.** These walls remain native and emit `fcstd/feature.sheet-metal-wall-not-transferred`.
+
+## SM-02. Material Inside at an angle below 90 degrees
+
+**Question.** Which neutral bend position states a bend that starts one inside radius and one thickness inside the edge at an angle below 90 degrees?
+
+**Known.** `BendType` `Material Inside` puts the start line of the bend at `radius` plus thickness from the edge, at 60 degrees as at 90 degrees. At 90 degrees this is `MaterialInside`. Below 90 degrees the outer face of the wall then ends inside the side face of the plate, and no `BendPosition` value states that start line.
+
+**Need.** A neutral bend position that states the setback of the start line.
+
+**Conflict.** None.
+
+**Note.** Such a wall remains native.
+
+## SM-03. Walls with a contour sketch
+
+**Question.** Which lengths of the wall does the sketch that `Sketch` links give, and on which side and towards which end does the wall apply them?
+
+**Known.** With `Sketch` set, the first leg ends short of `length`, where a second bend starts. In the stored form the sketch turns away from the plate and the second leg of the shape turns over the plate, so the wall does not take the positions of the sketch lines. `LengthList` and `bendAList` name side entries.
+
+**Need.** Saved walls whose sketches differ in one line length, one angle, and one direction, and walls with `sketchflip` and `sketchinvert` set.
+
+**Conflict.** None.
+
+**Note.** Such a wall remains native. The neutral `Flange.outline` is drawn in the plane of one wall and does not state a second bend.
