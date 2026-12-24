@@ -2,7 +2,8 @@
 
 use super::blank_definition;
 use crate::feature::definitions::{
-    FeatureDefinition, FeatureOrderRow, FeatureOrderTable, FeatureSavedEntity, FeatureSavedLine,
+    FeatureDefinition, FeatureOrderRow, FeatureOrderTable, FeatureParameterFrame,
+    FeatureParameterFrameKind, FeatureParameterFrameOwner, FeatureSavedEntity, FeatureSavedLine,
     FeatureSavedSection, FeatureSection3d, FeatureSectionOrientation, ReferencePlanes,
 };
 use crate::feature::entity::{entry_payload, FeatureEntityTable, FeatureEntityTableEntry};
@@ -116,6 +117,13 @@ fn fixture() -> Fixture {
 }
 
 fn place(fixture: &Fixture) -> Vec<FeatureSectionTransform> {
+    place_definition(fixture, definition())
+}
+
+fn place_definition(
+    fixture: &Fixture,
+    definition: FeatureDefinition,
+) -> Vec<FeatureSectionTransform> {
     let entry = |entity_id, class_id, source_entity_id| FeatureEntityTableEntry {
         payload: entry_payload(class_id, source_entity_id, None, None),
         entity_id,
@@ -134,7 +142,7 @@ fn place(fixture: &Fixture) -> Vec<FeatureSectionTransform> {
     let mut transforms = Vec::new();
     place_sections_on_start_caps(
         &mut transforms,
-        &[definition()],
+        &[definition],
         &fixture.two_section_features,
         std::slice::from_ref(&table),
         &PlacementSources {
@@ -161,6 +169,20 @@ fn hidden_start_cap_places_the_section_with_its_local_system() {
     assert_eq!(transform.u_axis(), [1.0, 0.0, 0.0]);
     assert_eq!(transform.v_axis(), [0.0, -1.0, 0.0]);
     assert!(!transform.plane_inferred);
+}
+
+#[test]
+fn a_start_cap_does_not_place_a_section_with_an_ambiguous_frame() {
+    let mut ambiguous = definition();
+    assert_eq!(place_definition(&fixture(), ambiguous.clone()).len(), 1);
+    ambiguous.parameter_frames = vec![FeatureParameterFrame {
+        kind: FeatureParameterFrameKind::AmbiguousLocalSystem,
+        owner: FeatureParameterFrameOwner::SectionLocation,
+        body: Vec::new(),
+        decoded_values: None,
+        offset: 1,
+    }];
+    assert!(place_definition(&fixture(), ambiguous).is_empty());
 }
 
 #[test]

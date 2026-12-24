@@ -2,7 +2,8 @@
 
 use super::{blank_definition, datum};
 use crate::feature::definitions::{
-    BinaryFlag, FeatureDefinition, FeatureSection3d, FeatureSectionOrientation,
+    BinaryFlag, FeatureDefinition, FeatureParameterFrame, FeatureParameterFrameKind,
+    FeatureParameterFrameOwner, FeatureSection3d, FeatureSectionOrientation,
     FeatureSectionReferencePlane, ReferencePlanes,
 };
 use crate::feature::entity::{entry_payload, FeatureEntityTable, FeatureEntityTableEntry};
@@ -113,6 +114,17 @@ fn later_blend_section_takes_the_stored_plane_and_the_first_axes() {
     assert_eq!(placed[1].v_axis(), [0.0, 0.0, -1.0]);
     assert_eq!(placed[1].feature_id, None);
     assert!(placed[1].axes_inferred);
+
+    // The same section with a stored frame of two readings.
+    let mut ambiguous = blend_section(43, 200, [2, 6]);
+    ambiguous.parameter_frames = vec![FeatureParameterFrame {
+        kind: FeatureParameterFrameKind::AmbiguousLocalSystem,
+        owner: FeatureParameterFrameOwner::SectionLocation,
+        body: Vec::new(),
+        decoded_values: None,
+        offset: 1,
+    }];
+    assert_eq!(place(ambiguous, planes, true).len(), 1);
 
     // The end cap holds the later section, or else the first. A cap at
     // neither shows that the stored plane is that of a mirrored source.

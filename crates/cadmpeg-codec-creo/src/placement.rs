@@ -1579,7 +1579,8 @@ fn caps_hold_sections(
         })
 }
 
-/// Place the unplaced sections of each blend that has one placed section.
+/// Place the unplaced sections of each blend that has one placed section. A
+/// section with an ambiguous stored frame stays unplaced.
 pub(crate) fn place_later_blend_sections(
     transforms: &mut Vec<FeatureSectionTransform>,
     definitions: &[FeatureDefinition],
@@ -1627,6 +1628,7 @@ pub(crate) fn place_later_blend_sections(
                 .iter()
                 .filter(|definition| {
                     definition.identity.owner_feature_id() == Some(feature_id)
+                        && !has_ambiguous_section_frame(definition)
                         && !placed(transforms, definition)
                 })
                 .filter_map(|definition| {
@@ -1821,7 +1823,8 @@ fn start_cap_section(
     )
 }
 
-/// Place each unplaced section that its feature's nonvisible start cap places.
+/// Place each unplaced section that its feature's nonvisible start cap places. A
+/// section with an ambiguous stored frame stays unplaced.
 /// `two_section_features` are the blends and trajectory sweeps.
 pub(crate) fn place_sections_on_start_caps(
     transforms: &mut Vec<FeatureSectionTransform>,
@@ -1837,6 +1840,7 @@ pub(crate) fn place_sections_on_start_caps(
         .filter_map(|definition| {
             let feature_id = definition.identity.owner_feature_id()?;
             (!two_section_features.contains(&feature_id)
+                && !has_ambiguous_section_frame(definition)
                 && !transforms.iter().any(|transform| {
                     transform.feature_id == Some(feature_id)
                         || definition.section_3d.as_ref().is_some_and(|section| {
