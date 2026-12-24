@@ -1311,7 +1311,14 @@ pub(crate) fn project(
         match read {
             Ok(operation) => {
                 if let Some(combined) = combined {
-                    combined.state(ir);
+                    let dropped = combined.state(ir);
+                    if dropped > 0 {
+                        losses.push(SolidEdgeLossCode::SketchRelationsUnread.note(format!(
+                            "feature object {:#x}: {dropped} horizontal or vertical relation(s) of \
+                             a profile with turned axes are not stated in the combined sketch",
+                            object.id
+                        )));
+                    }
                 }
                 if let Some(feature) = feature_indices
                     .get(&id)

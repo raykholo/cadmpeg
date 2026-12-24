@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 #![allow(clippy::unwrap_used)]
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::f64::consts::{FRAC_PI_2, PI};
 use std::io::Cursor;
 
@@ -9,14 +9,16 @@ use cadmpeg_ir::codec::{Codec, DecodeOptions, DecodeResult};
 use cadmpeg_ir::design::dimension::Dimension;
 use cadmpeg_ir::design::feature::FeatureOperation;
 use cadmpeg_ir::design::names::CodecName;
-use cadmpeg_ir::design::ops::sketch::{EntityDefinition, PlanarCurve};
+use cadmpeg_ir::design::ops::sketch::{EntityDefinition, Operand, PlanarCurve, SketchRelation};
 use cadmpeg_ir::design::ops::swept::Extrude;
 use cadmpeg_ir::design::options::NativeOption;
 use cadmpeg_ir::design::regions::{Arrangement, Face};
 use cadmpeg_ir::design::selection::{PickTarget, Picks};
 
 use crate::sketches::sketch_id;
-use crate::test_support::{profile_run_document, run_profile, Member2d, ProfileFrame, Slot};
+use crate::test_support::{
+    profile_group, profile_run_document, run_profile, sketch_document, Member2d, ProfileFrame, Slot,
+};
 use crate::SolidEdgeCodec;
 
 /// Agreement of a computed millimetre or radian value with the hand-computed
@@ -359,4 +361,80 @@ fn the_native_options_of_a_later_profile_keep_its_position() {
             (key("profile-plane-object-2"), value(8)),
         ])
     );
+}
+
+#[test]
+fn a_combined_sketch_takes_over_the_constraints_of_its_profiles() {
+    // Two lines that meet at (10, 0) mm, and the keypoint of that point: the
+    // two curve identifiers, then the end of the first line and the start of
+    // the second.
+    let lines = [
+        Member2d::Line([0.0, 0.0, 0.01, 0.0]),
+        Member2d::Line([0.01, 0.0, 0.01, 0.01]),
+        Member2d::Keypoint,
+    ];
+    let mut group = profile_group(100, &XY, 1, 200, &lines);
+    let keypoint = group.iter_mut().find(|object| object.id == 202).unwrap();
+    keypoint.body = [200_u32, 201, 1, 0]
+        .into_iter()
+        .flat_map(u32::to_le_bytes)
+        .collect();
+    keypoint.body.resize(38, 0);
+    let bytes = sketch_document(EXTRUDE, 72, 101, vec![group]);
+    let decoded = SolidEdgeCodec
+        .decode(&mut Cursor::new(bytes), &DecodeOptions::default())
+        .unwrap();
+    let mut ir = decoded.ir().clone();
+    let (own, combined) = (sketch_id(101), sketch_id(1101));
+    let holders = |ir: &cadmpeg_ir::document::CadIr| {
+        ir.design
+            .sketch_constraints
+            .iter()
+            .map(|constraint| constraint.sketch.clone())
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(holders(&ir), std::slice::from_ref(&own));
+
+    // A sketch that is not combined keeps its constraint.
+    let combine = |others| super::Combined {
+        sketch: combined.clone(),
+        turned: BTreeSet::new(),
+        others,
+        entities: BTreeMap::new(),
+        native_options: BTreeMap::new(),
+    };
+    combine(BTreeSet::new()).state(&mut ir);
+    assert_eq!(holders(&ir), std::slice::from_ref(&own));
+    // A horizontal relation of turned axes is not stated; the coincidence is.
+    let mut turned = ir.clone();
+    let mut horizontal = turned.design.sketch_constraints[0].clone();
+    horizontal.relation = SketchRelation::Horizontal {
+        a: Operand::Entity(turned.design.sketch_entities[0].id.clone()),
+        b: None,
+    };
+    turned.design.sketch_constraints.push(horizontal);
+    let mut parallel = turned.clone();
+    assert_eq!(
+        combine(BTreeSet::from([own.clone()])).state(&mut parallel),
+        0
+    );
+    assert_eq!(holders(&parallel), [combined.clone(), combined.clone()]);
+    let mut across = combine(BTreeSet::from([own.clone()]));
+    across.turned.insert(own.clone());
+    assert_eq!(across.state(&mut turned), 1);
+    assert_eq!(holders(&turned), std::slice::from_ref(&combined));
+
+    combine(BTreeSet::from([own])).state(&mut ir);
+    assert_eq!(holders(&ir), std::slice::from_ref(&combined));
+}
+
+#[test]
+fn a_frame_is_turned_when_its_x_axis_leaves_the_base_axis() {
+    let result = decode(EXTRUDE, &[(XY, three_sides())]);
+    let base = result.ir().design.sketches[0].id.clone();
+    let base = super::sketch_frame(result.ir(), &base).unwrap();
+    assert!(!super::is_turned(&base, &base));
+    let mut other = base.clone();
+    other.x_axis = base.y_axis;
+    assert!(super::is_turned(&base, &other));
 }

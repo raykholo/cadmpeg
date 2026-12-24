@@ -937,6 +937,12 @@ an operand outside the profile, and a relation of another class count in
 `sketch.relations-unread`. A point of a curve that a relation uses is a point
 entity with the start, end or centre role. The remaining fields of a relation object are not read.
 
+A sketch that states several profiles (§5.3) takes over the relations of each
+profile. A horizontal or vertical relation names the axes of its own profile.
+Where the x axis of that profile is not parallel to the x axis of the sketch,
+the decoder does not state the relation and counts it in
+`sketch.relations-unread`.
+
 ## 6. Feature extents
 
 ### 6.1 Parameter slots

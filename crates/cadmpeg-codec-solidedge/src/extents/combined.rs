@@ -9,7 +9,7 @@ use cadmpeg_ir::design::dimension::Dimension;
 use cadmpeg_ir::design::ids::{FeatureId, SketchEntityId, SketchId};
 use cadmpeg_ir::design::names::CodecName;
 use cadmpeg_ir::design::ops::sketch::{
-    EntityDefinition, Planar, PlanarCurve, Sketch, SketchEntity,
+    EntityDefinition, Planar, PlanarCurve, Sketch, SketchEntity, SketchRelation,
 };
 use cadmpeg_ir::design::options::{NativeOption, NativeOptions};
 use cadmpeg_ir::design::regions::Arrangement;
@@ -34,6 +34,8 @@ pub(super) struct Combined {
     pub(super) sketch: SketchId,
     /// The sketches of the other profiles.
     others: BTreeSet<SketchId>,
+    /// The other sketches whose axes are turned against the first.
+    turned: BTreeSet<SketchId>,
     /// The curves of all profiles in the frame of the first.
     entities: BTreeMap<SketchEntityId, SketchEntity<Planar>>,
     native_options: NativeOptions,
@@ -72,10 +74,14 @@ pub(super) fn read(
     let base = sketch_frame(ir, sketch)?;
     let mut entities = Vec::new();
     let mut profile_of = BTreeMap::new();
+    let mut turned = BTreeSet::new();
     for (index, id) in sketches.iter().enumerate() {
         let frame = sketch_frame(ir, id)?;
         if !same_plane(&base, &frame) {
             return None;
+        }
+        if is_turned(&base, &frame) {
+            turned.insert(id.clone());
         }
         for entity in ir
             .design
@@ -100,6 +106,7 @@ pub(super) fn read(
     Some(Combined {
         sketch: sketch.clone(),
         others: sketches.iter().skip(1).cloned().collect(),
+        turned,
         entities: entities
             .into_iter()
             .map(|entity| (entity.id.clone(), entity))
@@ -109,11 +116,27 @@ pub(super) fn read(
 }
 
 impl Combined {
-    /// Replace the sketches of the profiles with the combined sketch.
-    pub(super) fn state(mut self, ir: &mut CadIr) {
+    /// Replace the sketches of the profiles with the combined sketch. Returns
+    /// the number of horizontal and vertical relations that are not stated,
+    /// because they name the axes of a turned sketch.
+    pub(super) fn state(mut self, ir: &mut CadIr) -> usize {
+        let stated = ir.design.sketch_constraints.len();
+        ir.design.sketch_constraints.retain(|constraint| {
+            !self.turned.contains(&constraint.sketch)
+                || !matches!(
+                    constraint.relation,
+                    SketchRelation::Horizontal { .. } | SketchRelation::Vertical { .. }
+                )
+        });
+        let dropped = stated - ir.design.sketch_constraints.len();
         for entity in &mut ir.design.sketch_entities {
             if let Some(moved) = self.entities.remove(&entity.id) {
                 *entity = moved;
+            }
+        }
+        for constraint in &mut ir.design.sketch_constraints {
+            if self.others.contains(&constraint.sketch) {
+                constraint.sketch = self.sketch.clone();
             }
         }
         ir.design
@@ -127,7 +150,16 @@ impl Combined {
         {
             sketch.native_options = self.native_options;
         }
+        dropped
     }
+}
+
+/// Whether the local x axis of `other` is not parallel to that of `base`.
+fn is_turned(base: &FrameValue, other: &FrameValue) -> bool {
+    Vector3::from(base.y_axis)
+        .dot(Vector3::from(other.x_axis))
+        .abs()
+        > EPS_PARALLEL_SINE
 }
 
 /// The native options of the first sketch, the list of the profile objects,
