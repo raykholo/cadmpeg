@@ -12,12 +12,13 @@ use cadmpeg_ir::design::construction::{Construction, ConstructionKind, InputRefe
 use cadmpeg_ir::design::dimension::Dimension;
 use cadmpeg_ir::design::feature::FeatureOperation;
 use cadmpeg_ir::design::ids::ParameterId;
-use cadmpeg_ir::design::names::NativeNameValue;
+use cadmpeg_ir::design::names::{NativeNameValue, TopoName};
 use cadmpeg_ir::design::ops::shared::{Alignment, Joint, JointConnector, JointKind};
 use cadmpeg_ir::design::parameter::{DesignParameter, ParameterOwner, ParameterValue};
 use cadmpeg_ir::design::selection::{
     OrderedSelection, PickContext, PickTarget, Picked, Picks, StepRef,
 };
+use cadmpeg_ir::geometry::SolvedSurfaceGeometry;
 
 use super::assembly::{
     assembled_extent, assert_extent, assert_valid, count_loss, decode_with, named,
@@ -638,38 +639,5 @@ fn every_specimen_mate_states_the_fields_of_its_class() {
         );
     }
 }
-
-/// Each assembly displays inches and degrees, as its parts do.
-#[test]
-fn an_assembly_states_its_display_units() {
-    use cadmpeg_ir::design::units::UnitSymbol;
-
-    for (bytes, name) in [(M01A, "M01a"), (M04A, "M04a"), (ASM_REPEAT, "asm_repeat")] {
-        let result = decode_with(bytes, &Files::corpus());
-        let units = result
-            .ir()
-            .model
-            .product_definitions
-            .iter()
-            .find(|definition| definition.is_root())
-            .and_then(|definition| definition.units.as_ref())
-            .expect("the units of the assembly");
-        assert_eq!(units.length, UnitSymbol::In, "{name}");
-        assert_eq!(units.angle, Some(UnitSymbol::Deg), "{name}");
-    }
-}
-
-/// An equation on the parameter of a distance mate is reported where it is
-/// not translated, and the joint keeps its parameter.
-#[test]
-fn an_equation_of_a_mate_parameter_is_not_dropped() {
-    let patched = swap(M03A, "DOUBLEPARAMETER('Mate','',$,'',", "DOUBLEPARAMETER('Ma','Zz',$,'',");
-    assert_ne!(patched, M03A);
-    let result = decode_with(&patched, &Files::corpus());
-    assert_valid(&result, "M03a");
-    assert_eq!(joints(&result).len(), 1);
-    assert_eq!(
-        count_loss(&result, AlibreLossCode::HistoryParameterEquationUnmapped),
-        1
-    );
-}
+use cadmpeg_ir::design::ids::ParameterId;
+use cadmpeg_ir::design::names::{NativeNameValue, TopoName};

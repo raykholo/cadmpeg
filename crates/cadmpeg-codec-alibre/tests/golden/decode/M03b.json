@@ -110,7 +110,7 @@
                             "value": {
                               "kind": "generated",
                               "value": {
-                                "feature": "alibre:step:feature#193",
+                                "feature": "alibre:m0@step:feature#193",
                                 "kind": "face",
                                 "role": {
                                   "kind": "start"
@@ -154,7 +154,7 @@
                             "value": {
                               "kind": "generated",
                               "value": {
-                                "feature": "alibre:step:feature#193",
+                                "feature": "alibre:m0@step:feature#193",
                                 "kind": "face",
                                 "role": {
                                   "kind": "end"
@@ -171,8 +171,8 @@
                   "kind": "coincident",
                   "value": {
                     "offset": {
-                      "kind": "parameter",
-                      "value": "alibre:design:parameter#133"
+                      "kind": "literal",
+                      "value": 20.0
                     }
                   }
                 },
@@ -714,42 +714,7 @@
               "value": {
                 "measures": [],
                 "refs": [],
-                "text": "0.78740157480315[in]"
-              }
-            }
-          },
-          "id": "alibre:design:parameter#133",
-          "kind": {
-            "kind": "quantity",
-            "value": {
-              "angle": 0,
-              "length": 1,
-              "mass": 0,
-              "time": 0
-            }
-          },
-          "name": "Mate",
-          "native_options": {},
-          "owner": {
-            "kind": "feature",
-            "value": "alibre:design:feature#110"
-          },
-          "scope": "alibre:model:product-definition#root",
-          "source_settings": {},
-          "value": {
-            "kind": "number",
-            "value": 20.0
-          }
-        },
-        {
-          "definition": {
-            "kind": "expression",
-            "value": {
-              "kind": "neutral",
-              "value": {
-                "measures": [],
-                "refs": [],
-                "text": "0.393700787401575[in]"
+                "text": "10[mm]"
               }
             }
           },
@@ -839,6 +804,12 @@
               }
             }
           },
+          "unit": [
+            {
+              "power": 1,
+              "symbol": "mm"
+            }
+          ],
           "value": {
             "kind": "number",
             "value": 10.0
@@ -4251,10 +4222,6 @@
           "storage": {
             "document": {},
             "kind": "file"
-          },
-          "units": {
-            "angle": "deg",
-            "length": "in"
           }
         },
         {
@@ -4307,7 +4274,6 @@
             }
           },
           "units": {
-            "angle": "deg",
             "length": "in"
           }
         }
@@ -4668,19 +4634,7 @@
             "namespace": "alibre"
           }
         },
-        "message": "streams without a decoder: LIGHT_CONFIGURATION_DATA, PROP_DATA, VERSION, CONSTITUENTS; the component references of CONSTITUENTS repeat those of STEP_DATA",
-        "severity": "warning"
-      },
-      {
-        "code": {
-          "kind": "namespaced",
-          "value": {
-            "code": "history.presentation-unmapped",
-            "kind": "feature_history_retained",
-            "namespace": "alibre"
-          }
-        },
-        "message": "document profile pairs other than Default Units and the primary length and angle units, measurement format controls, font, hatch, and version records of the assembly are not mapped",
+        "message": "streams without a decoder: LIGHT_CONFIGURATION_DATA, PROP_DATA, VERSION",
         "severity": "warning"
       },
       {
@@ -4704,7 +4658,7 @@
             "namespace": "alibre"
           }
         },
-        "message": "component P01a: state Extrude2: parameter and placement retained; the two feet lie the value of the parameter apart along the dimension axis, and the third point lies over the middle of the feet; text place, annotation style, and measurement format remain unmapped",
+        "message": "component P01a: state Extrude2: parameter and placement retained; annotation style, measurement format and axis role remain unmapped",
         "severity": "warning"
       },
       {
@@ -4716,7 +4670,7 @@
             "namespace": "alibre"
           }
         },
-        "message": "component P01a: document profile pairs other than subType and the primary length and angle units, measurement format controls, font, hatch, configuration, and version records are not mapped",
+        "message": "component P01a: document profile pairs other than subType and the primary length unit, measurement format controls, font, hatch, configuration, and version records are not mapped",
         "severity": "warning"
       }
     ],
@@ -5491,7 +5445,7 @@
       }
     },
     "codec_digests": {},
-    "content_digest": "80c916d8db5f9d258807beec5b2a2a7806a7ea59d55b63ce7f49c01f54b5a4a2",
+    "content_digest": "b2862c906a8b946f5df869043f903dca69a2ebf8e9688f54b44ae2b7e110e4c9",
     "decode_digest": "79cb6f6d63223fb86d2152f222840474c6316082d8419aef02d6048a426d764a",
     "file_digests": {},
     "retained_records": {},

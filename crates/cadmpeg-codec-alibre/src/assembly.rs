@@ -17,6 +17,7 @@ use cadmpeg_ir::report::loss::LossNote;
 
 use crate::history::{missing_references, read_parameter, Parameter};
 use crate::part21::{Instance, Part21, Value};
+use crate::references::{self, Reference};
 use crate::units::{display_units, DisplayUnits};
 
 /// Millimetres per length unit of the stream.
@@ -222,6 +223,10 @@ pub(crate) struct Inclusion {
     pub(crate) path: String,
     /// The GUID of the component document.
     pub(crate) document_id: Option<String>,
+    /// The reference to the component file, where it reads whole.
+    pub(crate) reference: Option<Reference>,
+    /// The attributes of the reference that no record carries.
+    pub(crate) reference_unmapped: Vec<usize>,
     pub(crate) placement: Option<Placement>,
     /// Whether the occurrence is anchored.
     pub(crate) anchored: bool,
@@ -253,6 +258,9 @@ pub(crate) struct Configuration {
     /// The flexible inclusions (attribute 27), or `None` where the entity
     /// has no such list.
     pub(crate) flexible: Option<BTreeSet<u32>>,
+    /// The attributes that state a value the reader does not map, and the
+    /// lists that name a record that is no inclusion or no member.
+    pub(crate) unmapped: Vec<usize>,
 }
 
 /// The kinds of mate operation that the reader maps, each named by its entity
@@ -520,6 +528,8 @@ fn inclusion(part: &Part21, record: &Instance) -> Option<Inclusion> {
             .and_then(Value::as_str)
             .filter(|guid| !guid.is_empty())
             .map(str::to_owned),
+        reference: reference.and_then(references::stated),
+        reference_unmapped: reference.map(references::unmapped).unwrap_or_default(),
         placement: record
             .arg(5)
             .and_then(Value::as_ref)
@@ -552,6 +562,7 @@ fn configuration(part: &Part21, id: u32) -> Option<Configuration> {
         suppressed: set(8)?,
         hidden: set(9)?,
         flexible: set(CONFIGURATION_FLEXIBLE),
+        unmapped: crate::configurations::unmapped(record),
     })
 }
 
@@ -651,9 +662,7 @@ fn constraint(part: &Part21, id: u32) -> Result<Constraint, String> {
         ),
         MateKind::Coincident | MateKind::Concentric => None,
     };
-    let parameter = value
-        .and_then(|_| operation.arg(9))
-        .and_then(Value::as_ref);
+    let parameter = value.and_then(|_| operation.arg(9)).and_then(Value::as_ref);
     let deviations = deviations(part, kind, operation, flags, &first, &others);
     Ok(Constraint {
         id,
@@ -748,9 +757,8 @@ fn deviations(
                 &mut out,
             );
             shape(
-                second_distance(12).is_some_and(|(value, equation)| {
-                    value.abs() <= ORIGIN_TOLERANCE && !equation
-                }),
+                second_distance(12)
+                    .is_some_and(|(value, equation)| value.abs() <= ORIGIN_TOLERANCE && !equation),
                 12,
                 &mut out,
             );
@@ -1014,12 +1022,37 @@ pub(crate) fn read(part: &Part21) -> Result<Assembly, CodecError> {
             )),
         }
     }
+    let inclusions = assembly
+        .inclusions
+        .iter()
+        .map(|inclusion| inclusion.id)
+        .collect::<BTreeSet<_>>();
+    let members = assembly
+        .inclusions
+        .iter()
+        .flat_map(|inclusion| inclusion.members.iter().map(|member| member.id))
+        .collect::<BTreeSet<_>>();
     let mut read_ids = Vec::new();
     match root.arg(ASSEMBLY_CONFIGURATIONS).and_then(Value::refs) {
         Some(ids) => {
             for id in ids {
                 match configuration(part, id) {
-                    Some(configuration) => {
+                    Some(mut configuration) => {
+                        let flexible = configuration.flexible.as_ref();
+                        let strange = [
+                            (8, !configuration.suppressed.is_subset(&inclusions)),
+                            (9, !configuration.hidden.is_subset(&members)),
+                            (
+                                CONFIGURATION_FLEXIBLE,
+                                flexible.is_some_and(|listed| !listed.is_subset(&inclusions)),
+                            ),
+                        ];
+                        configuration.unmapped.extend(
+                            strange
+                                .into_iter()
+                                .filter(|(_, strange)| *strange)
+                                .map(|(index, _)| index),
+                        );
                         read_ids.push(id);
                         assembly.configurations.push(configuration);
                     }
