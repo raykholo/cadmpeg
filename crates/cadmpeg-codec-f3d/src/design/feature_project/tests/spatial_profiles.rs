@@ -5,7 +5,7 @@ use crate::design::sketches::{SpatialSketchEntity, SpatialSketchGeometry, Spatia
 use cadmpeg_core::decode::WorkBudget;
 use cadmpeg_ir::design::ids::{SpatialSketchEntityId, SpatialSketchId};
 use cadmpeg_ir::math::{Point3, Vector3};
-use cadmpeg_ir::scalar::{Angle, Length};
+use cadmpeg_ir::scalar::{Angle, Length, PositiveLength};
 
 const EPS_PROFILE_CLOSE: f64 = 1.0e-6;
 
@@ -145,5 +145,61 @@ fn a_line_that_hangs_on_a_spatial_loop_does_not_take_its_profile() {
             assert_eq!(profiles.len(), 1);
             assert_eq!(profiles[0].boundary.len(), 3);
         }
+    }
+}
+
+/// A quarter of an ellipse with radii 4 and 2 mm about the origin closes a loop
+/// with the two lines to its center, whichever way its parameter runs.
+#[test]
+fn an_elliptical_arc_closes_a_loop_with_the_lines_at_its_ends() {
+    let quarter = std::f64::consts::FRAC_PI_2;
+    let entity = |key: &str, geometry| {
+        SpatialSketchEntity::new(
+            SpatialSketchEntityId::mint(format!("synthetic:test:spatial-profile#{key}")).unwrap(),
+            SpatialSketchId::mint("synthetic:test:spatial-profile#sketch").unwrap(),
+            geometry,
+        )
+    };
+    for range in [[0.0, quarter], [quarter, 0.0]] {
+        let entities = [
+            entity(
+                "arc",
+                SpatialSketchGeometry::ellipse(
+                    Point3::new(0.0, 0.0, 0.0),
+                    [Vector3::new(1.0, 0.0, 0.0), Vector3::new(0.0, 1.0, 0.0)],
+                    [4.0, 2.0].map(|radius| PositiveLength::new(radius).unwrap()),
+                    range.map(|parameter| Angle::new(parameter).unwrap()),
+                )
+                .unwrap(),
+            ),
+            entity(
+                "major",
+                SpatialSketchGeometry::line(
+                    Point3::new(0.0, 0.0, 0.0),
+                    Point3::new(4.0, 0.0, 0.0),
+                )
+                .unwrap(),
+            ),
+            entity(
+                "minor",
+                SpatialSketchGeometry::line(
+                    Point3::new(0.0, 2.0, 0.0),
+                    Point3::new(0.0, 0.0, 0.0),
+                )
+                .unwrap(),
+            ),
+        ];
+        let profiles = crate::test_support::with_decode_context(|ctx| {
+            closed_spatial_sketch_profiles(
+                ctx,
+                &entities.iter().collect::<Vec<_>>(),
+                EPS_PROFILE_CLOSE,
+                &WorkBudget::new(SPATIAL_PROFILE_SEARCH_WORK),
+            )
+        })
+        .unwrap()
+        .unwrap();
+        assert_eq!(profiles.len(), 1, "{range:?}");
+        assert_eq!(profiles[0].boundary.len(), 3, "{range:?}");
     }
 }

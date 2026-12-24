@@ -1040,6 +1040,10 @@ pub(crate) enum F3dLossCode {
     SketchRelationFinalByteAssumed,
     /// Decoded sketch curves have no neutral sketch entity.
     SketchCurveUnprojected,
+    /// A curve record of a spatial sketch states no curve: its ends or its
+    /// range coincide, its axes give no frame, or a pole weight is not
+    /// positive.
+    SketchSpatialCurveDegenerate,
     /// Decoded sketch surfaces have no neutral spatial sketch entity.
     SketchSurfaceUnprojected,
     /// Decoded sketch text records have no neutral sketch entity.
@@ -2375,6 +2379,7 @@ impl F3dLossCode {
             Self::SketchRelationOwnerUnresolved => "sketch.relation-owner-unresolved",
             Self::SketchRelationFinalByteAssumed => "sketch.relation-final-byte-assumed",
             Self::SketchCurveUnprojected => "sketch.curve-unprojected",
+            Self::SketchSpatialCurveDegenerate => "sketch.spatial-curve-degenerate",
             Self::SketchSurfaceUnprojected => "sketch.surface-unprojected",
             Self::SketchTextUnprojected => "sketch.text-unprojected",
             Self::SketchTextStyleUnprojected => "sketch.text-style-unprojected",
@@ -2901,6 +2906,7 @@ impl F3dLossCode {
     #[must_use]
     const fn severity(self) -> Severity {
         match self {
+            Self::SketchSpatialCurveDegenerate => Severity::Warning,
             Self::FeatureBodyHistoryIncomplete
             | Self::FeatureBodyHistoryOwnerUnresolved
             | Self::FeatureBodyHistoryUnread => Severity::Warning,
@@ -3709,6 +3715,7 @@ impl F3dLossCode {
     /// The shared cross-codec category this loss reports under.
     const fn shared_taxonomy(self) -> LossTaxonomy {
         match self {
+            Self::SketchSpatialCurveDegenerate => LossTaxonomy::GeometryNotTransferred,
             Self::FeatureBodyHistoryIncomplete
             | Self::FeatureBodyHistoryOwnerUnresolved
             | Self::FeatureBodyHistoryUnread => LossTaxonomy::FeatureHistoryRetained,
@@ -5056,6 +5063,7 @@ mod tests {
                 "sketch.relation-owner-unresolved",
                 "sketch.relation-final-byte-assumed",
                 "sketch.curve-unprojected",
+                "sketch.spatial-curve-degenerate",
                 "sketch.surface-unprojected",
                 "sketch.text-unprojected",
                 "sketch.text-style-unprojected",

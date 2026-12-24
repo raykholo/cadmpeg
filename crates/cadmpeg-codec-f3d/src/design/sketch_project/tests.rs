@@ -1564,6 +1564,7 @@ mod capped_search;
 mod depth_tolerance;
 mod ellipse_projection;
 mod line_projection;
+mod spatial_ellipse;
 mod spline_projection;
 
 #[test]

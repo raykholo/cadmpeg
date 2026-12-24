@@ -220,6 +220,7 @@ fn curve(geometry: &Geometry) -> Result<SpatialCurve, &'static str> {
                 .map(|(circle, range)| bounded(circle, Some(range)))
                 .ok_or("arc")
         }
+        Geometry::Ellipse { curve, range } => Ok(bounded(InlineCurve::Ellipse(*curve), *range)),
         Geometry::Nurbs { curve } => Ok(bounded(InlineCurve::Nurbs(curve.clone()), None)),
         Geometry::NurbsSurface { .. } => Err("nurbs_surface"),
     }

@@ -11,12 +11,14 @@ use cadmpeg_ir::design::ids::{
 };
 use cadmpeg_ir::design::ops::sketch::{PlanarCurve, RadialMeasure};
 use cadmpeg_ir::design::regions::ArrangedEntity;
+use cadmpeg_ir::geometry::analytic::EllipseCurve;
 use cadmpeg_ir::geometry::nurbs::{BsplineSurface, NurbsCurve};
 use cadmpeg_ir::math::portable::Portable;
 use cadmpeg_ir::math::{Point2, Point3, Vector3};
 use cadmpeg_ir::scalar::{Angle, Length, NonZeroAngle, PositiveLength};
+use cadmpeg_ir::topology::IncreasingParameterInterval;
 use cadmpeg_ir::transform::Transform;
-use cadmpeg_ir::units::{FinitePoint2, UnitVector2, UnitVector3};
+use cadmpeg_ir::units::{FinitePoint2, OrthonormalFrame3, UnitVector2, UnitVector3};
 use cadmpeg_ir::units::{FinitePoint3, FiniteVector3};
 use std::borrow::Cow;
 use std::collections::{BTreeMap, HashSet};
@@ -29,6 +31,9 @@ pub(crate) use read::{read, Sketches, Sources};
 
 /// Largest dot product of two perpendicular unit axes.
 const EPS_FRAME_ORTHOGONALITY: f64 = 1.0e-9;
+
+/// Largest difference of a parameter sweep from a full turn, in radians.
+const EPS_SPATIAL_ELLIPSE_TURN: f64 = 1.0e-9;
 
 /// Shortest separation, in millimetres, of the ends of a spatial line.
 const EPS_SPATIAL_LINE_LENGTH: f64 = 1.0e-12;
@@ -710,6 +715,11 @@ pub(crate) enum SpatialSketchGeometry {
         start_angle: Angle,
         end_angle: Angle,
     },
+    /// An ellipse, or the piece of it over `range`.
+    Ellipse {
+        curve: EllipseCurve,
+        range: Option<IncreasingParameterInterval>,
+    },
     Nurbs {
         curve: NurbsCurve,
     },
@@ -781,6 +791,70 @@ impl SpatialSketchGeometry {
             start_angle,
             end_angle,
         })
+    }
+
+    /// The ellipse about `center` whose point at the parameter `t` is the
+    /// center plus the major radius times `cos t` along the major direction,
+    /// plus the minor radius times `sin t` along the minor direction, from the
+    /// parameter `start` to the parameter `end`. A range that runs down is the
+    /// same piece about the opposite normal, whose parameter is `-t`.
+    pub(crate) fn ellipse(
+        center: Point3,
+        [major, minor]: [Vector3; 2],
+        [major_radius, minor_radius]: [PositiveLength; 2],
+        [start, end]: [Angle; 2],
+    ) -> Option<Self> {
+        let (start, end) = (start.get(), end.get());
+        let (minor, ends) = if end < start {
+            (minor.scale(-1.0), [-start, -end])
+        } else {
+            (minor, [start, end])
+        };
+        let frame = OrthonormalFrame3::from_units(
+            UnitVector3::normalized(major.cross(minor))?,
+            UnitVector3::new(major)?,
+        )?;
+        let range = if ends[1] - ends[0] >= std::f64::consts::TAU - EPS_SPATIAL_ELLIPSE_TURN {
+            None
+        } else {
+            Some(IncreasingParameterInterval::new(ends)?)
+        };
+        Some(Self::Ellipse {
+            curve: EllipseCurve::try_from_parts(
+                FinitePoint3::new(center)?,
+                frame,
+                major_radius,
+                minor_radius,
+            )
+            .ok()?,
+            range,
+        })
+    }
+
+    /// The center and the unit normal of a circle, an arc or an ellipse.
+    pub(crate) fn center_and_normal(&self) -> Option<(FinitePoint3, UnitVector3)> {
+        match self {
+            Self::Circle { center, normal, .. } | Self::Arc { center, normal, .. } => {
+                Some((*center, *normal))
+            }
+            Self::Ellipse { curve, .. } => Some((curve.center(), *curve.frame().axis())),
+            Self::Point { .. }
+            | Self::Line { .. }
+            | Self::Nurbs { .. }
+            | Self::NurbsSurface { .. } => None,
+        }
+    }
+
+    /// Whether the entity is a curve.
+    pub(crate) fn is_curve(&self) -> bool {
+        match self {
+            Self::Line { .. }
+            | Self::Circle { .. }
+            | Self::Arc { .. }
+            | Self::Ellipse { .. }
+            | Self::Nurbs { .. } => true,
+            Self::Point { .. } | Self::NurbsSurface { .. } => false,
+        }
     }
 
     /// The NURBS curve of a degree of at least one and of positive weights.

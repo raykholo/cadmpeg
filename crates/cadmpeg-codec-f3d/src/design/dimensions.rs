@@ -3882,8 +3882,8 @@ fn spatial_counted_offset_dimension_definition(
         let result = *spatial_by_record.get(&(scope, result_record))?;
         if source.sketch != *sketch
             || result.sketch != *sketch
-            || !spatial_curve(&source.geometry)
-            || !spatial_curve(&result.geometry)
+            || !source.geometry.is_curve()
+            || !result.geometry.is_curve()
         {
             return None;
         }
@@ -3903,16 +3903,6 @@ fn spatial_counted_offset_dimension_definition(
             negated: parameter_factor.is_sign_negative(),
         }),
     })
-}
-
-fn spatial_curve(geometry: &crate::design::sketches::SpatialSketchGeometry) -> bool {
-    matches!(
-        geometry,
-        SpatialSketchGeometry::Line { .. }
-            | SpatialSketchGeometry::Circle { .. }
-            | SpatialSketchGeometry::Arc { .. }
-            | SpatialSketchGeometry::Nurbs { .. }
-    )
 }
 
 /// The radius or diameter dimension of a spatial circle or arc whose measure
@@ -6569,36 +6559,16 @@ fn spatial_state_zero_group_relation(
             first: first.id().clone(),
             second: second.id().clone(),
         }),
-        (
-            SketchConstraintKind::Concentric,
-            Geometry::Circle {
-                center: first_center,
-                normal: first_normal,
-                ..
-            }
-            | Geometry::Arc {
-                center: first_center,
-                normal: first_normal,
-                ..
-            },
-            Geometry::Circle {
-                center: second_center,
-                normal: second_normal,
-                ..
-            }
-            | Geometry::Arc {
-                center: second_center,
-                normal: second_normal,
-                ..
-            },
-        ) if points_close(*first_center, *second_center)
-            && first_normal.as_raw().cross(*second_normal.as_raw()).norm()
-                <= EPS_CIRCULAR_TANGENCY =>
-        {
-            Some(SpatialSketchConstraintDefinition::Concentric {
-                first: first.id().clone(),
-                second: second.id().clone(),
-            })
+        (SketchConstraintKind::Concentric, first_curve, second_curve) => {
+            let (first_center, first_normal) = first_curve.center_and_normal()?;
+            let (second_center, second_normal) = second_curve.center_and_normal()?;
+            (points_close(first_center, second_center)
+                && first_normal.as_raw().cross(*second_normal.as_raw()).norm()
+                    <= EPS_CIRCULAR_TANGENCY)
+                .then(|| SpatialSketchConstraintDefinition::Concentric {
+                    first: first.id().clone(),
+                    second: second.id().clone(),
+                })
         }
         _ => None,
     }

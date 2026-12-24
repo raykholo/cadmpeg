@@ -130,7 +130,8 @@ pub(crate) fn loft_groups<'a>(
     })
 }
 
-/// The angles or the knot parameters of the ends of an arc or an open spline.
+/// The angles or the parameters of the ends of an arc, an elliptical arc, or an
+/// open spline.
 fn spatial_curve_range(geometry: &SpatialSketchGeometry) -> Option<[f64; 2]> {
     match geometry {
         SpatialSketchGeometry::Arc {
@@ -138,6 +139,9 @@ fn spatial_curve_range(geometry: &SpatialSketchGeometry) -> Option<[f64; 2]> {
             end_angle,
             ..
         } => Some([start_angle.get(), end_angle.get()]),
+        SpatialSketchGeometry::Ellipse {
+            range: Some(range), ..
+        } => Some(range.endpoints()),
         SpatialSketchGeometry::Nurbs { curve } if !curve.periodic() => {
             let degree = usize::try_from(curve.degree()).ok()?;
             Some([curve.knots()[degree], curve.knots()[curve.pole_count()]])
@@ -146,7 +150,7 @@ fn spatial_curve_range(geometry: &SpatialSketchGeometry) -> Option<[f64; 2]> {
     }
 }
 
-/// The point of an arc or a spline at an angle or a knot parameter.
+/// The point of an arc, an ellipse, or a spline at an angle or a parameter.
 fn spatial_curve_point(
     ctx: &DecodeContext<'_>,
     geometry: &SpatialSketchGeometry,
@@ -165,6 +169,15 @@ fn spatial_curve_point(
             Ok(Some(center.translated(
                 reference_direction.scale(at.cos()) + transverse.scale(at.sin()),
                 radius.get(),
+            )))
+        }
+        SpatialSketchGeometry::Ellipse { curve, .. } => {
+            let major = *curve.frame().reference().as_raw();
+            let minor = curve.frame().axis().as_raw().cross(major);
+            Ok(Some(curve.center().translated(
+                major.scale(curve.major_radius().get() * at.cos())
+                    + minor.scale(curve.minor_radius().get() * at.sin()),
+                1.0,
             )))
         }
         SpatialSketchGeometry::Nurbs { curve } => Ok(cadmpeg_ir::eval::finite_or_refusal(
@@ -206,13 +219,22 @@ pub(in crate::design) fn closed_spatial_sketch_profiles(
     let mut profiles = Vec::new();
     let mut edges = Vec::new();
     for entity in entities.iter().copied() {
-        match &entity.geometry {
+        let full = match &entity.geometry {
             SpatialSketchGeometry::Circle {
                 center,
                 normal,
                 reference_direction,
                 ..
-            } => {
+            } => Some((*center, *normal, *reference_direction)),
+            SpatialSketchGeometry::Ellipse { curve, range: None } => Some((
+                curve.center(),
+                *curve.frame().axis(),
+                *curve.frame().reference(),
+            )),
+            _ => None,
+        };
+        match full {
+            Some((center, normal, u_axis)) => {
                 let boundary = vec![SpatialSketchEntityUse {
                     entity: entity.id().clone(),
                     reversed: false,
@@ -220,13 +242,13 @@ pub(in crate::design) fn closed_spatial_sketch_profiles(
                 if let Some(profile) = SpatialSketchProfile::new(
                     center.get(),
                     *normal.as_raw(),
-                    *reference_direction.as_raw(),
+                    *u_axis.as_raw(),
                     boundary,
                 ) {
                     profiles.push(profile);
                 }
             }
-            _ => {
+            None => {
                 if let Some(ends) = spatial_sketch_entity_endpoints(ctx, &entity.geometry)? {
                     edges.push((entity, ends));
                 }
