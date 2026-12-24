@@ -219,6 +219,19 @@ pub(crate) fn decode(ctx: &DecodeContext<'_>, root: View<'_>) -> Result<Decoded,
     losses.extend(decoded.losses.transfer.iter().filter_map(xt_loss));
     losses.append(&mut host.notes);
     losses.extend(completion_losses(&decoded.ir, &decoded.stats));
+    cadmpeg_ir::geometry::torus_sheet::state_spindle_sheets(
+        ctx,
+        &mut decoded.ir,
+        &mut losses,
+        |ordinal| {
+            cadmpeg_ir::ids::ProceduralSurfaceId::compose(
+                &cadmpeg_ir::identity_namespace!("xt", "brep", "torus-sheet"),
+                ordinal,
+            )
+        },
+        |message| XtLossCode::GeometryTorusSheetUnresolved.note(message),
+        |message| XtLossCode::GeometryTorusSheetAssumed.note(message),
+    )?;
     let model = &decoded.ir.geometry;
     let transferred =
         !(model.surfaces.is_empty() && model.points.is_empty() && model.faces.is_empty());

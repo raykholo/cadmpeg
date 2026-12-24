@@ -37,6 +37,11 @@ pub(crate) enum XtLossCode {
     GeometryCarrierNotTransferred,
     /// A carrier transfers under an assumption about an undocumented value.
     GeometryCarrierAssumed,
+    /// The boundary of the faces on a self-crossing torus selects no one sheet.
+    GeometryTorusSheetUnresolved,
+    /// A self-crossing torus takes the sheet nearer to a boundary point outside
+    /// its tolerance of both sheets.
+    GeometryTorusSheetAssumed,
     /// A surface curve has no serialized parameter-space carrier.
     GeometryPcurveNotTransferred,
     /// A bounded geometry completion phase stopped at its work limit.
@@ -178,6 +183,8 @@ impl XtLossCode {
         Self::GeometryFamilyNotTransferred,
         Self::GeometryCarrierNotTransferred,
         Self::GeometryCarrierAssumed,
+        Self::GeometryTorusSheetUnresolved,
+        Self::GeometryTorusSheetAssumed,
         Self::GeometryPcurveNotTransferred,
         Self::GeometryCompletionBudgetExhausted,
         Self::GeometryPcurveCompletionUnresolved,
@@ -238,6 +245,8 @@ impl XtLossCode {
             Self::GeometryFamilyNotTransferred => "geometry.family-not-transferred",
             Self::GeometryCarrierNotTransferred => "geometry.carrier-not-transferred",
             Self::GeometryCarrierAssumed => "geometry.carrier-assumed",
+            Self::GeometryTorusSheetUnresolved => "geometry.torus-sheet-unresolved",
+            Self::GeometryTorusSheetAssumed => "geometry.torus-sheet-assumed",
             Self::GeometryPcurveNotTransferred => "geometry.pcurve-not-transferred",
             Self::GeometryCompletionBudgetExhausted => "geometry.completion-budget-exhausted",
             Self::GeometryPcurveCompletionUnresolved => "geometry.pcurve-completion-unresolved",
@@ -300,6 +309,8 @@ impl XtLossCode {
             | Self::GeometryFamilyNotTransferred
             | Self::GeometryCarrierNotTransferred
             | Self::GeometryCarrierAssumed
+            | Self::GeometryTorusSheetUnresolved
+            | Self::GeometryTorusSheetAssumed
             | Self::GeometryPcurveNotTransferred
             | Self::GeometryCompletionBudgetExhausted
             | Self::GeometryPcurveCompletionUnresolved
@@ -363,6 +374,7 @@ impl XtLossCode {
             | Self::GeometryFamilyNotTransferred
             | Self::GeometryCarrierNotTransferred
             | Self::GeometryCarrierAssumed
+            | Self::GeometryTorusSheetUnresolved
             | Self::GeometryPcurveNotTransferred
             | Self::GeometryCompletionBudgetExhausted
             | Self::GeometryPcurveCompletionUnresolved
@@ -407,7 +419,9 @@ impl XtLossCode {
             | Self::WriterOffsetExtensionRestated => LossTaxonomy::ProceduralReduced,
             Self::WriterNamesOmitted => LossTaxonomy::MetadataNotTransferred,
             Self::BodyResolutionInvalid => LossTaxonomy::SourceTopologyInvalid,
-            Self::BodyResolutionUnread => LossTaxonomy::DecodeDiagnostic,
+            Self::BodyResolutionUnread | Self::GeometryTorusSheetAssumed => {
+                LossTaxonomy::DecodeDiagnostic
+            }
             Self::WriterBodyKindRestated | Self::WriterOpenMeshAssumed => {
                 LossTaxonomy::TopologyGaugeSubstituted
             }

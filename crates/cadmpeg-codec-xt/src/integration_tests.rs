@@ -518,4 +518,5 @@ fn written_support_lanes_decode_as_the_intersection_pcurves() {
 }
 
 mod mesh_body;
+mod torus_sheet;
 mod writer;

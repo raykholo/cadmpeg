@@ -15,6 +15,8 @@ fn code_strings_are_pinned() {
             "geometry.family-not-transferred",
             "geometry.carrier-not-transferred",
             "geometry.carrier-assumed",
+            "geometry.torus-sheet-unresolved",
+            "geometry.torus-sheet-assumed",
             "geometry.pcurve-not-transferred",
             "geometry.completion-budget-exhausted",
             "geometry.pcurve-completion-unresolved",

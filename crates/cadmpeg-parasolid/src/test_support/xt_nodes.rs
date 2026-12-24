@@ -865,6 +865,25 @@ impl XtNodes {
     }
 }
 
+/// A partition stream of one body with one face on a torus around z of major
+/// radius 3 mm and minor radius 5 mm. The face is bounded by one vertex at
+/// `point`, in metres.
+#[must_use]
+pub fn spindle_torus_point_face_stream(point: [f64; 3]) -> Vec<u8> {
+    let mut nodes = XtNodes::new();
+    nodes.body(2, 3, 3, 1).shell(3, 2, 1, 10);
+    nodes.torus(4, [0.0; 3], [0.0, 0.0, 1.0], 0.003, 0.005, [1.0, 0.0, 0.0]);
+    nodes
+        .face(10, 3, 11, 4, true, (1, 1), 1)
+        .loop_(11, 12, 10, 1);
+    nodes.fin(12, 11, 12, 12, 13, 1, 1, true).byte_at(22, b'?');
+    nodes.vertex(13, 12, 14).point(14, point);
+    let mut stream =
+        super::transmit::transmit_prefix(b": TRANSMIT FILE (partition)", b"SCH_999_999_13006");
+    stream.extend_from_slice(&nodes.stream_body());
+    stream
+}
+
 /// A lane count as its big-endian `u32` word.
 fn count_word(len: usize) -> [u8; 4] {
     u32::try_from(len).unwrap_or(u32::MAX).to_be_bytes()
