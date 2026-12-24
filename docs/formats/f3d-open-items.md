@@ -1724,7 +1724,7 @@ The first closing reference run identifies a direct contained child by its local
 
 **Conflict.** None.
 
-**Note.** The zero-count path selects the current document root. Its identity GUIDs remain native.
+**Note.** The zero-count path selects the root of the component that holds the joint, and the last two identity GUIDs of all paths of one joint are equal (`f3d.md` "Assembly operands"). The decoder uses this component where several occurrences place it. Where one occurrence places it, the decoder reads the path as the root of the document, which is not the component's root when the component is nested. The identity GUIDs remain native.
 
 ### DR-4277. Kind codes of an as-built joint record without freedoms
 

@@ -912,7 +912,11 @@ pub(crate) fn own_once(
                 );
             }
         }
-        for connector in joints.iter_mut().flat_map(|joint| &mut joint.connectors) {
+        for connector in joints
+            .iter_mut()
+            .filter(|joint| joint.context.is_none())
+            .flat_map(|joint| &mut joint.connectors)
+        {
             if let OperandContainer::Occurrence {
                 occurrence,
                 occurrence_path,
@@ -959,7 +963,17 @@ pub(crate) fn own_once(
     rewrite.count = shared_references;
     *joints = std::mem::take(joints)
         .into_iter()
-        .map(|joint| rewrite.rewrite(joint))
+        .map(|joint| {
+            // The operands of a joint that a shared definition holds name the
+            // definition's own occurrences, not one instance.
+            let in_definition = joint.context.is_some();
+            let counted = rewrite.count;
+            let joint = rewrite.rewrite(joint)?;
+            if in_definition {
+                rewrite.count = counted;
+            }
+            Ok::<_, CodecError>(joint)
+        })
         .collect::<Result<_, _>>()?;
     losses.shared_references = rewrite.count;
     rename_bound(ctx, token, ir, &identity_map)?;

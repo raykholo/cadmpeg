@@ -1,9 +1,10 @@
 // SPDX-License-Identifier: Apache-2.0
 //! Resolve native occurrence paths to expanded local instances.
 
+use std::collections::btree_map::Entry;
 use std::collections::{BTreeMap, BTreeSet};
 
-use cadmpeg_ir::ids::OccurrenceId;
+use cadmpeg_ir::ids::{OccurrenceId, ProductDefinitionId};
 use cadmpeg_ir::products::Occurrence;
 
 use crate::design::decode::components::StreamComponents;
@@ -134,9 +135,33 @@ pub(crate) fn mark_superseded(
     }
 }
 
+/// One occurrence of a component that several occurrences place. Each
+/// placement expands it to an instance of its own.
+struct SharedOccurrence {
+    /// The first instance.
+    first: OccurrenceId,
+    /// The definition that lists the outermost occurrence of the path.
+    context: ProductDefinitionId,
+    /// The occurrence carriers that the path names, outermost first.
+    carriers: Vec<String>,
+}
+
+/// One element of the occurrence chain that ends at an expanded instance.
+struct ChainLink<'a> {
+    key: String,
+    /// The local occurrence carrier; `None` for an external reference or a
+    /// `Component Insert` scope.
+    carrier: Option<&'a str>,
+    /// The definition that lists the occurrence.
+    lister: Option<&'a ProductDefinitionId>,
+}
+
 #[derive(Default)]
 pub(crate) struct LocalOccurrencePaths {
     paths: BTreeMap<(String, Vec<String>), Option<OccurrenceId>>,
+    /// Each path whose instances are all instances of one occurrence; `None`
+    /// where they are not.
+    shared: BTreeMap<(String, Vec<String>), Option<SharedOccurrence>>,
     unplaced_external: Vec<String>,
     projected_occurrence_is_external: BTreeMap<OccurrenceId, bool>,
 }
@@ -201,13 +226,19 @@ impl LocalOccurrencePaths {
             .iter()
             .map(|occurrence| (&occurrence.id, occurrence))
             .collect::<BTreeMap<_, _>>();
+        let mut listers = BTreeMap::new();
+        for definition in definitions {
+            for child in &definition.occurrences {
+                listers.entry(child).or_insert(&definition.id);
+            }
+        }
         let mut result = Self {
             unplaced_external,
             projected_occurrence_is_external,
             ..Self::default()
         };
         for leaf in occurrences {
-            let mut keys = Vec::new();
+            let mut chain = Vec::new();
             let mut current = leaf;
             let mut stream = None;
             for _ in 0..=occurrences.len() {
@@ -234,7 +265,15 @@ impl LocalOccurrencePaths {
                         break;
                     }
                     stream = Some(source_stream);
-                    keys.push(key.to_ascii_lowercase());
+                    chain.push(ChainLink {
+                        key: key.to_ascii_lowercase(),
+                        carrier: current
+                            .native_ref
+                            .as_ref()
+                            .and_then(|id| carriers.get_key_value(id.as_str()))
+                            .map(|(id, _)| *id),
+                        lister: listers.get(&current.id).copied(),
+                    });
                 }
                 let Some(parent) = parents.get(&current.id) else {
                     break;
@@ -247,21 +286,46 @@ impl LocalOccurrencePaths {
             let Some(stream) = stream else {
                 continue;
             };
-            keys.reverse();
-            if keys.is_empty() {
-                continue;
-            }
+            chain.reverse();
             // An operand path starts at an occurrence of the component that
             // stores it, so every chain suffix ending at this leaf selects it.
-            for start in 1..keys.len() {
-                result.insert(stream, keys[start..].to_vec(), &leaf.id);
+            for start in 0..chain.len() {
+                result.insert(stream, &chain[start..], &leaf.id);
             }
-            result.insert(stream, keys, &leaf.id);
         }
         result
     }
 
-    fn insert(&mut self, stream: &str, keys: Vec<String>, id: &OccurrenceId) {
+    fn insert(&mut self, stream: &str, chain: &[ChainLink<'_>], id: &OccurrenceId) {
+        let keys = chain
+            .iter()
+            .map(|link| link.key.clone())
+            .collect::<Vec<_>>();
+        let shared = chain
+            .iter()
+            .map(|link| link.carrier.map(str::to_owned))
+            .collect::<Option<Vec<_>>>()
+            .zip(chain.first().and_then(|link| link.lister))
+            .map(|(carriers, context)| SharedOccurrence {
+                first: id.clone(),
+                context: context.clone(),
+                carriers,
+            });
+        match self.shared.entry((stream.to_owned(), keys.clone())) {
+            Entry::Vacant(entry) => {
+                entry.insert(shared);
+            }
+            Entry::Occupied(mut entry) => {
+                let same = entry.get().as_ref().zip(shared.as_ref()).is_some_and(
+                    |(stored, instance)| {
+                        stored.context == instance.context && stored.carriers == instance.carriers
+                    },
+                );
+                if !same {
+                    entry.insert(None);
+                }
+            }
+        }
         self.paths
             .entry((stream.to_owned(), keys))
             .and_modify(|value| {
@@ -307,6 +371,22 @@ impl LocalOccurrencePaths {
                 .get(&(stream.to_owned(), keys[..count].to_vec()))
                 .is_some_and(Option::is_none)
         })
+    }
+
+    /// The first instance of the one occurrence that all of `keys` name, and
+    /// the component that lists the first occurrence of the path, where that
+    /// component has several placements.
+    pub(crate) fn resolve_shared(
+        &self,
+        stream: &str,
+        keys: &[String],
+    ) -> Option<(&OccurrenceId, &ProductDefinitionId)> {
+        let path = (stream.to_owned(), keys.to_vec());
+        if self.paths.get(&path)?.is_some() {
+            return None;
+        }
+        let shared = self.shared.get(&path)?.as_ref()?;
+        Some((&shared.first, &shared.context))
     }
 
     pub(crate) fn resolve_id(&self, stream: &str, id: &OccurrenceId) -> Option<OccurrenceId> {
@@ -392,6 +472,106 @@ mod tests {
         );
     }
 
+    /// A root that places the component `part` as `a1` and as `a2`. The
+    /// component lists one instance of `leaf` for each placement; the two
+    /// instances name the records `leaves`.
+    fn leaf_in_a_twice_placed_component(leaves: [&str; 2]) -> LocalOccurrencePaths {
+        use cadmpeg_ir::products::{ProductDefinition, Storage};
+        let carriers = [(1, KEYS[0]), (2, KEYS[1]), (3, KEYS[2]), (4, KEYS[2])]
+            .map(|(record, key)| crate::test_support::component_occurrence(STREAM, record, 9, key));
+        let references: [crate::records::xref::XrefReference; 1] = [json::from_value(cadmpeg_core::json!({
+            "id":"f3d:xref:reference#0", "ordinal":0,
+            "from":"root.f3d", "relative_path":"part.f3d",
+            "neutron_role":"role", "neutron_data":"",
+            "placement_source": {
+                "stream":STREAM, "carrier_record_index":5, "occurrence_guid":KEYS[2]
+            }
+        }))
+        .unwrap()];
+        let occurrence = |key: &str, prototype: &str, native: &str| {
+            let mut occurrence = Occurrence::new(
+                OccurrenceId::mint(format!("f3d:model:occurrence#{key}")).unwrap(),
+                ProductDefinitionId::mint(format!("f3d:model:component#{prototype}")).unwrap(),
+                Some(cadmpeg_ir::transform::Transform::identity()),
+            );
+            occurrence.native_ref = cadmpeg_ir::native::native_record_id(native);
+            occurrence
+        };
+        let occurrences = [
+            occurrence("a1", "part", &carriers[0].id),
+            occurrence("a2", "part", &carriers[1].id),
+            occurrence("a1:leaf", "leaf", leaves[0]),
+            occurrence("a2:leaf", "leaf", leaves[1]),
+        ];
+        let definition = |name: &str, listed: &[Occurrence]| {
+            let mut definition = ProductDefinition::new(
+                ProductDefinitionId::mint(format!("f3d:model:component#{name}")).unwrap(),
+                Storage::Embedded,
+            );
+            definition.occurrences = listed.iter().map(|row| row.id.clone()).collect();
+            definition
+        };
+        let definitions = [
+            definition("root", &occurrences[..2]),
+            definition("part", &occurrences[2..]),
+            definition("leaf", &[]),
+        ];
+        LocalOccurrencePaths::new(&carriers, &references, &definitions, &occurrences, &[])
+    }
+
+    const STREAM: &str = "f3d:Design/BulkStream.dat";
+    const KEYS: [&str; 3] = [
+        "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa",
+        "bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb",
+        "cccccccc-cccc-cccc-cccc-cccccccccccc",
+    ];
+
+    fn carrier_id(record: u32) -> String {
+        format!("{STREAM}:design-component-occurrence#{record}")
+    }
+
+    #[test]
+    fn a_path_in_a_twice_placed_component_names_the_occurrence_that_its_instances_share() {
+        let leaf = carrier_id(3);
+        let paths = leaf_in_a_twice_placed_component([&leaf, &leaf]);
+        let keys = [KEYS[2].to_owned()];
+        assert_eq!(paths.resolve(STREAM, &keys), None);
+        assert!(paths.ambiguous(STREAM, &keys));
+        let first = OccurrenceId::mint("f3d:model:occurrence#a1:leaf").unwrap();
+        let part = ProductDefinitionId::mint("f3d:model:component#part").unwrap();
+        assert_eq!(paths.resolve_shared(STREAM, &keys), Some((&first, &part)));
+        // A path from the root names one instance.
+        let placed = [KEYS[1].to_owned(), KEYS[2].to_owned()];
+        assert_eq!(
+            paths.resolve(STREAM, &placed),
+            Some((
+                OccurrenceId::mint("f3d:model:occurrence#a2:leaf").unwrap(),
+                2
+            ))
+        );
+        assert_eq!(paths.resolve_shared(STREAM, &placed), None);
+        assert_eq!(
+            paths.resolve_shared(STREAM, &[KEYS[2].to_owned(), KEYS[0].to_owned()]),
+            None
+        );
+    }
+
+    #[test]
+    fn a_path_whose_instances_name_two_records_or_an_external_reference_stays_ambiguous() {
+        let (leaf, other) = (carrier_id(3), carrier_id(4));
+        let external = "f3d:xref:reference#0";
+        for leaves in [
+            [leaf.as_str(), other.as_str()],
+            [leaf.as_str(), external],
+            [external, external],
+        ] {
+            let paths = leaf_in_a_twice_placed_component(leaves);
+            let keys = [KEYS[2].to_owned()];
+            assert!(paths.ambiguous(STREAM, &keys), "{leaves:?}");
+            assert_eq!(paths.resolve_shared(STREAM, &keys), None, "{leaves:?}");
+        }
+    }
+
     #[test]
     fn residual_keys_are_refused_after_a_local_occurrence_only() {
         let local = OccurrenceId::mint("f3d:model:occurrence#local").unwrap();
@@ -400,7 +580,7 @@ mod tests {
         let paths = LocalOccurrencePaths {
             unplaced_external: vec!["f3d:xref:reference#1".to_owned()],
             projected_occurrence_is_external: BTreeMap::from([(external.clone(), true)]),
-            paths: BTreeMap::new(),
+            ..Default::default()
         };
         for require_complete_local_path in [false, true] {
             assert!(paths.refuses_residual_keys(stream, &local, require_complete_local_path));

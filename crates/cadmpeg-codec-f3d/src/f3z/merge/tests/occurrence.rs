@@ -756,6 +756,33 @@ fn shared_members_check_cycles_for_each_instance_path() {
 }
 
 #[test]
+fn a_joint_in_a_repeated_component_of_a_member_keeps_the_root_of_that_component() {
+    use cadmpeg_ir::ids::{OccurrenceId, ProductDefinitionId};
+    let component = ProductDefinitionId::mint("f3d:first@model:component#part").unwrap();
+    let mut joint = ScopeJoint::fixed(
+        "f3d:first@model:joint#held",
+        "f3d:first@Design/BulkStream.dat:design-parameter-scope#11",
+        [
+            Operand::root("root".to_owned(), Vec::new()),
+            Operand::root("other".to_owned(), Vec::new()),
+        ],
+    );
+    joint.context = Some(component.clone());
+    let member = crate::f3z::merge::MemberDefinition {
+        asset: None,
+        definition: ProductDefinitionId::mint("f3d:model:product-definition#member").unwrap(),
+        scope: "first".into(),
+        occurrences: Vec::new(),
+        joints: vec![joint.clone()],
+        table: crate::xref::XrefTable::default(),
+    };
+    let ctx = cadmpeg_core::decode::test_support::service_decode_context();
+    let parent = OccurrenceId::mint("f3d:model:occurrence#first").unwrap();
+    let (_, joints) = member.instantiate(&ctx, "first", &parent).unwrap();
+    assert_eq!(joints, [joint]);
+}
+
+#[test]
 fn a_repeated_member_states_its_joints_once() {
     use cadmpeg_ir::ids::{OccurrenceId, ProductDefinitionId};
     use cadmpeg_ir::products::Occurrence;

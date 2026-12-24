@@ -385,6 +385,29 @@ fn a_reference_to_one_instance_names_its_occurrence() {
     );
 }
 
+#[test]
+fn a_joint_that_a_shared_definition_holds_names_the_occurrence_without_a_loss() {
+    let mut ir = shared_bracket();
+    let mut joints = bolt_joint("f3d:model:occurrence#a:bolt", &[]);
+    joints[0].context = Some(definition_id(BRACKET));
+    let losses = own_once_with(&mut ir, &mut joints, &BTreeMap::new());
+    assert!(losses.is_empty(), "{losses:?}");
+    assert_eq!(joints[0].context, Some(definition_id(BRACKET)));
+    let OperandContainer::Occurrence {
+        occurrence,
+        occurrence_path,
+    } = bolt_container(&joints)
+    else {
+        panic!("an occurrence operand")
+    };
+    assert!(occurrence_path.is_empty());
+    assert_eq!(
+        listed(definition(&ir, BRACKET)),
+        [occurrence.as_str()],
+        "the operand names the occurrence that the definition lists"
+    );
+}
+
 fn state_native_occurrence_key(ir: &mut CadIr, native_id: &str, key: &str) {
     use crate::records::feature::assembly_features::{
         DesignComponentOccurrence, DesignComponentOccurrenceDraft,

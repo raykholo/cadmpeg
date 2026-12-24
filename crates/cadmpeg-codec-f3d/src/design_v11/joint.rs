@@ -342,7 +342,9 @@ impl<'a> Inputs<'a> {
 /// a component other than the scope's definition and do start at the
 /// scope's definition, a joint's picks reach their occurrences through the
 /// scope's definition; a rigid group's member paths start at the scope's
-/// definition, and the group gives up its component.
+/// definition, and the group gives up its component. The paths of a joint that
+/// a component with several placements holds start at that component, and a
+/// rigid group there belongs to it.
 pub(super) fn project(
     features: &mut [Feature],
     owner: &ProductDefinitionId,
@@ -413,20 +415,32 @@ pub(super) fn project(
         // The naming space that holds a scope in the rigid-group layout can be
         // that of a part, which does not list the joint or the group.
         let unlisted = source.group || source.rigid.is_some();
-        let (site, cleared) = match &component {
-            Some(component)
+        let (site, moved) = match (&joint.context, &component) {
+            (Some(context), _) => {
+                let own = component.as_ref().unwrap_or(owner);
+                let relists = unlisted && own != context;
+                let through = (!unlisted && own != context).then_some(own);
+                (
+                    Site {
+                        scope: context,
+                        ..site(context, through)
+                    },
+                    relists.then(|| Some(context.clone())),
+                )
+            }
+            (None, Some(component))
                 if component != owner
                     && !site(component, None).roots(joint)
                     && (unlisted || site(owner, None).roots(joint)) =>
             {
                 if unlisted {
-                    (site(owner, None), true)
+                    (site(owner, None), Some(None))
                 } else {
-                    (site(owner, Some(component)), false)
+                    (site(owner, Some(component)), None)
                 }
             }
-            Some(component) => (site(component, None), false),
-            None => (site(owner, None), false),
+            (None, Some(component)) => (site(component, None), None),
+            (None, None) => (site(owner, None), None),
         };
         let operation = match site.operation(joint) {
             Ok(operation) => operation,
@@ -435,8 +449,8 @@ pub(super) fn project(
                 continue;
             }
         };
-        if cleared {
-            feature.component = None;
+        if let Some(component) = moved {
+            feature.component = component;
         }
         if matches!(&operation, FeatureOperation::Joint(design) if !design.connectors.iter().all(framed))
         {
@@ -653,7 +667,8 @@ struct Site<'s, 'a> {
     owner: &'s ProductDefinitionId,
     /// The feature's definition when its paths start in an assembly.
     context_owner: Option<&'s ProductDefinitionId>,
-    /// The scope's definition: the document root a `Root` operand names.
+    /// The definition whose root a `Root` operand names: the scope's, or the
+    /// component that holds the joint.
     scope: &'s ProductDefinitionId,
     /// The definition of each feature of the scope, by feature id.
     definitions: &'s HashMap<String, ProductDefinitionId>,

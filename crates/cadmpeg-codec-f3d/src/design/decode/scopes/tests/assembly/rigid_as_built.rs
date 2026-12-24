@@ -334,7 +334,7 @@ fn assert_compact_slider(
         crate::test_support::loss_codes(&refused.losses),
         [crate::loss::F3dLossCode::AssemblyJointUnprojected.kind()],
     );
-    let projected = project(&[motion], &model_occurrences);
+    let projected = project(std::slice::from_ref(&motion), &model_occurrences);
     let [joint] = projected.joints.as_slice() else {
         panic!("one As-built joint");
     };
@@ -355,7 +355,56 @@ fn assert_compact_slider(
         crate::test_support::loss_codes(&projected.losses),
         [crate::loss::F3dLossCode::AssemblyJointActivationAssumed.kind()],
     );
+    assert_eq!(joint.context, None);
     assert!(project(&[], &model_occurrences).joints.is_empty());
+
+    // Two placements of the component that holds the joint expand each of its
+    // occurrences twice. The joint projects once, in the component.
+    let holder = ProductDefinitionId::mint("f3d:model:product-definition#2").unwrap();
+    let mut definition = cadmpeg_ir::products::ProductDefinition::new(
+        holder.clone(),
+        cadmpeg_ir::products::Storage::Embedded,
+    );
+    let mut instances = Vec::new();
+    for occurrence in &model_occurrences {
+        for placement in ["p", "q"] {
+            let mut instance = occurrence.clone();
+            let key = crate::tree::identity_segment(&occurrence.id);
+            instance.id = cadmpeg_ir::ids::OccurrenceId::mint(format!(
+                "f3d:model:occurrence#{placement}:{key}"
+            ))
+            .unwrap();
+            definition.occurrences.push(instance.id.clone());
+            instances.push(instance);
+        }
+    }
+    let scopes = std::slice::from_ref(&scope);
+    let repeated = project_assembly_joints_with_paths(
+        scopes,
+        &occurrences,
+        &ComponentInserts::default(),
+        std::slice::from_ref(&motion),
+        &LocalOccurrencePaths::new(
+            &occurrences,
+            &[],
+            std::slice::from_ref(&definition),
+            &instances,
+            scopes,
+        ),
+    );
+    let [joint] = repeated.joints.as_slice() else {
+        panic!("one As-built joint in the component");
+    };
+    assert_eq!(joint.context, Some(holder));
+    for (connector, first) in joint.connectors.iter().zip([&instances[0], &instances[2]]) {
+        assert_eq!(
+            connector.operand.container,
+            OperandContainer::Occurrence {
+                occurrence: first.id.clone(),
+                occurrence_path: Vec::new(),
+            }
+        );
+    }
 }
 
 /// The nil GUID, an empty reference table, no history state and the

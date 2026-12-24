@@ -12,6 +12,7 @@ use std::collections::BTreeMap;
 use cadmpeg_core::decode::DecodeDepth;
 use cadmpeg_core::text::NonBlankString;
 use cadmpeg_core::CodecError;
+use cadmpeg_ir::ids::ProductDefinitionId;
 use cadmpeg_ir::report::loss::LossNote;
 use cadmpeg_ir::scalar::FiniteReal;
 
@@ -1147,9 +1148,16 @@ pub(crate) fn project_assembly_joints_with_paths(
                 if lanes().any(|lanes| lanes.rest.is_some_and(|rest| rest.flag == 1)) {
                     resting_joints += 1;
                 }
+                let members = rigid_group_member_joints(
+                    scope,
+                    stream,
+                    &occurrences,
+                    scopes,
+                    inserts,
+                    paths,
+                    joint.context.as_ref(),
+                );
                 joints.entry(joint.id.as_str().to_owned()).or_insert(joint);
-                let members =
-                    rigid_group_member_joints(scope, stream, &occurrences, scopes, inserts, paths);
                 let activation = assemble_joint_activation(scope, motion);
                 if scope.kind() == crate::records::feature::scope::DesignFeatureKind::Assemble
                     || compact_placement_as_built_scope(scope)
@@ -1556,6 +1564,7 @@ fn project_assembly_joint(
             .each_ref()
             .map(|frame| Operand::native_connector(scope.id.clone(), frame.reference_record_index))
     };
+    let mut context = None;
     let (frames, operands, limits) = match alignment.form.as_ref() {
         Some(
             crate::records::feature::assembly::DesignAssemblyAlignmentForm::LegacyAsBuilt421 {
@@ -1608,12 +1617,21 @@ fn project_assembly_joint(
                     })
                 });
                 complete.unwrap_or_else(|| native_connectors(&frames))
+            } else if let Some(projected) = projected {
+                projected
             } else {
-                projected.ok_or_else(|| {
+                let (projected, component) = shared_component_operands(
+                    operands.each_ref().map(|operand| &operand.qualifier),
+                    stream,
+                    paths,
+                )
+                .ok_or_else(|| {
                     CodecError::NotImplemented(
                         "assembly joint operand names no projected occurrence or origin".into(),
                     )
-                })?
+                })?;
+                context = Some(component);
+                projected
             };
             (frames, projected, None)
         }
@@ -1753,6 +1771,7 @@ fn project_assembly_joint(
                 member_root: None,
             },
         ],
+        context,
         sense: None,
         refused: false,
     };
@@ -1773,7 +1792,9 @@ struct RigidGroupMemberJoints {
 /// the group's first member, at their as-built relative pose. Every such joint
 /// names the group's scope as its native record, as the joint between the
 /// first two members does. A member whose operand or frame does not project is
-/// counted and skipped; the group's other joints still project.
+/// counted and skipped; the group's other joints still project. `context` is
+/// the context of the joint between the first two members, and each other
+/// joint has the same one.
 fn rigid_group_member_joints(
     scope: &DesignParameterScope,
     stream: &str,
@@ -1781,6 +1802,7 @@ fn rigid_group_member_joints(
     scopes: &[DesignParameterScope],
     inserts: &ComponentInserts,
     paths: &super::components::paths::LocalOccurrencePaths,
+    context: Option<&ProductDefinitionId>,
 ) -> RigidGroupMemberJoints {
     let mut projected = RigidGroupMemberJoints::default();
     let Some(alignment) = scope.assembly_alignment() else {
@@ -1814,9 +1836,16 @@ fn rigid_group_member_joints(
             scopes,
             inserts,
             paths,
-        );
+        )
+        .map(|operands| (operands, None))
+        .or_else(|| {
+            shared_component_operands([&first.qualifier, &member.qualifier], stream, paths)
+                .map(|(operands, component)| (operands, Some(component)))
+        })
+        .filter(|(_, component)| component.as_ref() == context);
         let member_frame = super::components::neutral_transform(member.frame.transform.rows());
-        let (Some([first_operand, member_operand]), Ok(member_frame)) = (operands, member_frame)
+        let (Some(([first_operand, member_operand], member_context)), Ok(member_frame)) =
+            (operands, member_frame)
         else {
             projected.unprojected += 1;
             continue;
@@ -1841,6 +1870,7 @@ fn rigid_group_member_joints(
                     member_root: None,
                 },
             ],
+            context: member_context,
             sense: projected_frame_sense(scope),
             refused: false,
         };
@@ -2000,6 +2030,58 @@ fn project_qualified_operands(
         project(qualifiers[0], require_carriers[0])?,
         project(qualifiers[1], require_carriers[1])?,
     ])
+}
+
+/// The operands of a joint in a component that several occurrences place, and
+/// that component. The operand paths start in the component, so each
+/// placement holds one instance of each occurrence that they name, and the
+/// joint states the component's own occurrences. The zero-GUID root path
+/// names the root of the component.
+///
+/// `None` unless the paths name occurrences of one such component and end in
+/// the same identity pair, which identifies the component that holds the
+/// joint.
+fn shared_component_operands(
+    qualifiers: [&DesignAssemblyOperandQualifier; 2],
+    stream: &str,
+    paths: &super::components::paths::LocalOccurrencePaths,
+) -> Option<([Operand; 2], ProductDefinitionId)> {
+    let [first, second] = qualifiers.map(DesignAssemblyOperandQualifier::occurrence_path);
+    let operand_paths = [first?, second?];
+    let [first_pair, second_pair] =
+        operand_paths.map(|path| path.identity_guids().last_chunk::<2>());
+    let same_holder = first_pair?.iter().zip(second_pair?).all(|(left, right)| {
+        left.value
+            .as_str()
+            .eq_ignore_ascii_case(right.value.as_str())
+    });
+    if !same_holder {
+        return None;
+    }
+    let project = |path: &DesignAssemblyOperandPath| {
+        let object = path.occurrence_guids().first()?.value.as_str();
+        if path.is_root() {
+            return Some((Operand::root(object.to_owned(), Vec::new()), None));
+        }
+        let keys = path
+            .occurrence_guids()
+            .iter()
+            .map(|guid| guid.value.as_str().to_ascii_lowercase())
+            .collect::<Vec<_>>();
+        let (occurrence, component) = paths.resolve_shared(stream, &keys)?;
+        Some((
+            Operand::occurrence(occurrence.clone(), object.to_ascii_lowercase(), Vec::new()),
+            Some(component),
+        ))
+    };
+    let [first, second] = operand_paths.map(project);
+    let ((first, first_component), (second, second_component)) = (first?, second?);
+    let component = match (first_component, second_component) {
+        (Some(first), Some(second)) if first == second => first,
+        (Some(component), None) | (None, Some(component)) => component,
+        _ => return None,
+    };
+    Some(([first, second], component.clone()))
 }
 
 /// The current-document-root operand named by a `JointOrigin` scope whose
@@ -2262,6 +2344,152 @@ mod tests {
                 .collect::<Vec<_>>(),
             [crate::loss::F3dLossCode::AssemblyJointUnprojected.kind()]
         );
+    }
+
+    /// Paths over the two definitions `first` and `second`. `first` lists two
+    /// instances of the carriers with the keys `a` and `b`, and `second` lists
+    /// two instances of the carrier with the key `c`.
+    fn paths_in_repeated_components(
+        stream: &str,
+        [a, b, c]: [&str; 3],
+    ) -> crate::design::components::paths::LocalOccurrencePaths {
+        use cadmpeg_ir::ids::{OccurrenceId, ProductDefinitionId};
+        use cadmpeg_ir::products::{Occurrence, ProductDefinition, Storage};
+        let carriers = [(1, a), (2, b), (3, c)]
+            .map(|(record, key)| crate::test_support::component_occurrence(stream, record, 9, key));
+        let id = |name: &str| {
+            ProductDefinitionId::mint(format!("f3d:model:product-definition#{name}")).unwrap()
+        };
+        let mut occurrences = Vec::new();
+        let mut definitions = Vec::new();
+        for (name, held) in [("first", &carriers[..2]), ("second", &carriers[2..])] {
+            let mut definition = ProductDefinition::new(id(name), Storage::Embedded);
+            for carrier in held {
+                for instance in ["p", "q"] {
+                    let mut occurrence = Occurrence::new(
+                        OccurrenceId::mint(format!(
+                            "f3d:model:occurrence#{instance}:{}",
+                            carrier.occurrence_guid.as_str()
+                        ))
+                        .unwrap(),
+                        id("leaf"),
+                        None,
+                    );
+                    occurrence.native_ref =
+                        cadmpeg_ir::native::native_record_id(carrier.id.clone());
+                    definition.occurrences.push(occurrence.id.clone());
+                    occurrences.push(occurrence);
+                }
+            }
+            definitions.push(definition);
+        }
+        crate::design::components::paths::LocalOccurrencePaths::new(
+            &carriers,
+            &[],
+            &definitions,
+            &occurrences,
+            &[],
+        )
+    }
+
+    #[test]
+    fn operands_in_one_repeated_component_name_its_own_occurrences_and_its_root() {
+        use crate::records::feature::assembly::{
+            DesignAssemblyOperandPath, DesignAssemblyOperandPathLink,
+            TYPED_OCCURRENCE_PATH_TYPE_GUID,
+        };
+        const STREAM: &str = "f3d:Design/BulkStream.dat";
+        const ZERO: &str = "00000000-0000-0000-0000-000000000000";
+        const HOLDER: &str = "44444444-4444-4444-4444-444444444444";
+        const OTHER_HOLDER: &str = "55555555-5555-5555-5555-555555555555";
+        let keys = [
+            "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa",
+            "bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb",
+            "cccccccc-cccc-cccc-cccc-cccccccccccc",
+        ];
+        let paths = paths_in_repeated_components(STREAM, keys);
+        let guid = |text: &str, offset| crate::records::identity::Located::<
+            crate::records::mesh::DesignRelaxedGuidText,
+        > {
+            value: text.to_owned().try_into().unwrap(),
+            offset,
+        };
+        let operand = |key: &str, holder: &str| {
+            let identities = if key == ZERO { 2 } else { 4 };
+            let key = guid(key, 200);
+            DesignAssemblyOperandQualifier::OccurrencePath {
+                path: DesignAssemblyOperandPath::try_new_typed(
+                    DesignAssemblyOperandPathLink {
+                        locator_reference_offset: 0,
+                        locator_record_index: 10,
+                        locator_class_tag: "337".to_owned().try_into().unwrap(),
+                        locator_byte_offset: 0,
+                        locator_scope_reference_offset: 0,
+                        wrapper_record_index: 12,
+                        wrapper_reference_offset: 0,
+                        wrapper_class_tag: "341".to_owned().try_into().unwrap(),
+                        wrapper_byte_offset: 0,
+                        path_reference_offset: 0,
+                    },
+                    11,
+                    "384".to_owned().try_into().unwrap(),
+                    Some(
+                        TYPED_OCCURRENCE_PATH_TYPE_GUID
+                            .to_owned()
+                            .try_into()
+                            .unwrap(),
+                    ),
+                    100,
+                    vec![crate::records::identity::Located {
+                        value: key.value.into(),
+                        offset: key.offset,
+                    }],
+                    (0..identities)
+                        .map(|ordinal| guid(holder, 300 + ordinal))
+                        .collect(),
+                )
+                .unwrap(),
+            }
+        };
+        let project = |first: DesignAssemblyOperandQualifier,
+                       second: DesignAssemblyOperandQualifier| {
+            super::shared_component_operands([&first, &second], STREAM, &paths)
+        };
+        let named = |container: &OperandContainer| match container {
+            OperandContainer::Occurrence { occurrence, .. } => occurrence.as_str().to_owned(),
+            other => panic!("an occurrence: {other:?}"),
+        };
+
+        let ([first, second], component) =
+            project(operand(keys[0], HOLDER), operand(keys[1], HOLDER)).unwrap();
+        assert_eq!(component.as_str(), "f3d:model:product-definition#first");
+        assert_eq!(
+            [&first, &second].map(|operand| named(&operand.container)),
+            [keys[0], keys[1]].map(|key| format!("f3d:model:occurrence#p:{key}"))
+        );
+
+        let ([root, member], component) =
+            project(operand(ZERO, HOLDER), operand(keys[2], HOLDER)).unwrap();
+        assert_eq!(component.as_str(), "f3d:model:product-definition#second");
+        assert_eq!(root.container, OperandContainer::Root);
+        assert_eq!(root.object, ZERO);
+        assert_eq!(
+            named(&member.container),
+            format!("f3d:model:occurrence#p:{}", keys[2])
+        );
+
+        for (first, second) in [
+            // Two components.
+            (operand(keys[0], HOLDER), operand(keys[2], HOLDER)),
+            // The identity pairs name two holders.
+            (operand(ZERO, HOLDER), operand(keys[2], OTHER_HOLDER)),
+            // No path names an occurrence.
+            (operand(ZERO, HOLDER), operand(ZERO, HOLDER)),
+            // One path names no occurrence of the document.
+            (operand(keys[0], HOLDER), operand(OTHER_HOLDER, HOLDER)),
+        ] {
+            assert_eq!(project(first, second), None);
+        }
     }
 
     #[test]

@@ -375,6 +375,99 @@ fn below(host: &str, keys: &[&str]) -> Connector {
     )
 }
 
+/// The joint `joint` of a feature whose own component is `component`, in the
+/// model of [`linked_twice`].
+fn restated_in_linked_twice(joint: ScopeJoint, source: Source<'_>, component: &str) -> Feature {
+    let (definitions, occurrences) = linked_twice();
+    let mut feature = unresolved("held", &joint);
+    feature.component = Some(definition(component));
+    let mut features = [feature];
+    let scope = joint.scope.clone();
+    let joints = [joint];
+    let inputs = Inputs::new(
+        &joints,
+        HashMap::from([(scope.as_str(), source)]),
+        Places::new(&definitions, &occurrences, OperandKeys::new(&[], &[], &[])),
+    );
+    let mut losses = Vec::new();
+    project(&mut features, &definition("root"), &inputs, &mut losses);
+    assert!(losses.is_empty(), "{losses:?}");
+    let [feature] = features;
+    feature
+}
+
+/// A joint between the root of `linked` and its occurrence `x`.
+fn held_by_linked() -> ScopeJoint {
+    let mut held = joint(
+        "held",
+        108,
+        fixed(),
+        [
+            connector(Operand::root(ZERO_GUID.to_owned(), Vec::new()), STORED),
+            connector(on("x"), STORED),
+        ],
+    );
+    held.context = Some(definition("linked"));
+    held
+}
+
+#[test]
+fn a_joint_in_a_component_placed_twice_starts_its_paths_in_that_component() {
+    let feature = restated_in_linked_twice(held_by_linked(), Source::default(), "linked");
+    assert_eq!(feature.component, Some(definition("linked")));
+    let [root, member] = &the_joint(&feature).connectors;
+    let root = only_pick(construction(root));
+    assert_eq!(root.context, None);
+    assert_eq!(root.native, native_name([ZERO_GUID]));
+    assert_eq!(
+        only_pick(construction(member)).context,
+        Some(PickContext::Occurrence(path(&["x"])))
+    );
+}
+
+#[test]
+fn a_joint_feature_of_another_component_reaches_the_component_that_holds_the_joint() {
+    let feature = restated_in_linked_twice(held_by_linked(), Source::default(), "part");
+    assert_eq!(feature.component, Some(definition("part")));
+    let linked = DefinitionRef {
+        definition: definition("linked"),
+        configuration: None,
+    };
+    let [root, member] = &the_joint(&feature).connectors;
+    // `linked` places `part` as `x` and as `y`, so the feature's component has
+    // no one place in it.
+    assert_eq!(
+        only_pick(construction(root)).context,
+        Some(PickContext::InContext {
+            assembly: linked.clone(),
+            own: None,
+            target: None,
+        })
+    );
+    assert_eq!(
+        only_pick(construction(member)).context,
+        Some(PickContext::InContext {
+            assembly: linked,
+            own: None,
+            target: Some(path(&["x"])),
+        })
+    );
+}
+
+#[test]
+fn a_rigid_group_in_a_component_placed_twice_belongs_to_that_component() {
+    let group = Source {
+        group: true,
+        ..Source::default()
+    };
+    let feature = restated_in_linked_twice(held_by_linked(), group, "part");
+    assert_eq!(feature.component, Some(definition("linked")));
+    assert_eq!(
+        rigid_group(&feature).members,
+        [path(&[]), path(&["x"])].into()
+    );
+}
+
 #[test]
 fn a_group_member_in_a_design_placed_twice_keeps_the_placement_its_path_names() {
     let (definitions, occurrences) = linked_twice();

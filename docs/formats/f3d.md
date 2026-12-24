@@ -3385,8 +3385,26 @@ at offset 21, and the
 LP-UTF16 root key `00000000-0000-0000-0000-000000000000` at offset 25.
 Offset 101 stores u32 0, offset 105 stores u64 1, and offsets 113 and 189
 store the two LP-UTF16 identity GUIDs. Offset 265 stores u32 2; eight zero
-bytes at offset 269 close the frame. This path selects the current document
-root and has no occurrence member. Its two identity GUIDs remain ordered.
+bytes at offset 269 close the frame. This path selects the root of the
+component that holds the joint and has no occurrence member. That component
+is the document root component where the joint is in the document root. Its
+two identity GUIDs remain ordered.
+
+The occurrence keys of an operand path start at an occurrence that the
+component that holds the joint lists. The last two identity GUIDs of a path
+identify that component, and all operand paths of one joint end in the same
+two GUIDs. Each operand frame is in the space of its operand: the component
+that the last occurrence places, or the component that holds the joint for a
+typed root path.
+
+A joint in a component that several occurrences place has one scope. Each
+placement of the component holds one instance of each occurrence that the
+paths name, so the keys select one occurrence of the component and no single
+instance. The joint is a relation in the component and applies in each
+placement. The keys are ambiguous where the instances name different
+occurrence records, where the paths of the joint start in different
+components, or where the last identity GUIDs of the paths differ. An
+ambiguous joint stays native.
 
 The linked rigid-group joint motion has no freedom entry. Each member's
 locator transform maps the common group frame into that member's local

@@ -84,7 +84,9 @@ pub(crate) fn state_member_poses(
     let primary = first_by_scope(joints);
     let mut by_scope: BTreeMap<&str, Vec<&ScopeJoint>> = BTreeMap::new();
     for joint in joints {
-        if active_scopes.contains(joint.scope.as_str()) {
+        // The locators of a group in a component that several occurrences
+        // place are in the component's space, which has no one world pose.
+        if joint.context.is_none() && active_scopes.contains(joint.scope.as_str()) {
             by_scope
                 .entry(joint.scope.as_str())
                 .or_default()

@@ -2147,7 +2147,9 @@ impl MemberDefinition {
                 let mut joint =
                     cadmpeg_ir::schema::rewrite::identities(ctx, joint.clone(), rewrite)?;
                 for connector in &mut joint.connectors {
-                    if connector.operand.container == OperandContainer::Root {
+                    if joint.context.is_none()
+                        && connector.operand.container == OperandContainer::Root
+                    {
                         connector.operand.container = OperandContainer::Occurrence {
                             occurrence: parent.clone(),
                             occurrence_path: Vec::new(),

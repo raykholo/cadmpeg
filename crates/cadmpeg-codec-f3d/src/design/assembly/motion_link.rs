@@ -68,13 +68,20 @@ pub(super) fn project(
                 }) {
                     return None;
                 }
-                Some((joint.id.clone(), joint.connectors[0].clone()))
+                Some((
+                    joint.id.clone(),
+                    joint.connectors[0].clone(),
+                    joint.context.clone(),
+                ))
             };
             let [first, second] = link.joints;
-            let (first_id, first_connector) = hinge(first)?;
-            let (second_id, second_connector) = hinge(second)?;
+            let (first_id, first_connector, context) = hinge(first)?;
+            let (second_id, second_connector, second_context) = hinge(second)?;
             let id = neutral_assembly_joint_id(scope);
-            if first_id == second_id || joints.contains_key(id.as_str()) {
+            if first_id == second_id
+                || context != second_context
+                || joints.contains_key(id.as_str())
+            {
                 return None;
             }
             Some(ScopeJoint {
@@ -85,6 +92,7 @@ pub(super) fn project(
                     joints: [first_id, second_id],
                 },
                 connectors: [first_connector, second_connector],
+                context,
                 sense: None,
                 refused: false,
             })

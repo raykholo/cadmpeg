@@ -143,6 +143,7 @@ fn joint_pair(id: &str, scope: &str, first: Connector, second: Connector) -> Sco
             limits: None,
         },
         connectors: [first, second],
+        context: None,
         sense: None,
         refused: false,
     }

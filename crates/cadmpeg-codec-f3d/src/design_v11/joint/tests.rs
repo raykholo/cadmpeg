@@ -113,6 +113,7 @@ fn joint(name: &str, ordinal: u32, form: JointForm, connectors: [Connector; 2]) 
         scope: scope(ordinal),
         form,
         connectors,
+        context: None,
         sense: None,
         refused: false,
     }

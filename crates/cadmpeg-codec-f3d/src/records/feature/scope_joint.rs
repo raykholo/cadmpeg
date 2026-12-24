@@ -22,6 +22,10 @@ pub(crate) struct ScopeJoint {
     pub(crate) scope: String,
     pub(crate) form: JointForm,
     pub(crate) connectors: [Connector; 2],
+    /// The component that holds the joint, where several occurrences place
+    /// it. An occurrence operand names the component's own occurrence, and a
+    /// `Root` operand names the root of the component.
+    pub(crate) context: Option<ProductDefinitionId>,
     /// How the z axes of the two connector frames mate.
     pub(crate) sense: Option<DesignJointFrameSense>,
     /// Whether no joint feature binds the scope, because the first joint of
@@ -97,7 +101,7 @@ pub(crate) struct Operand {
 /// The document or the occurrence that holds an operand's object.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) enum OperandContainer {
-    /// The document root.
+    /// The document root, or the root of the joint's `context`.
     Root,
     /// An occurrence, and the final identity segments of the occurrences
     /// nested below it, outermost first.
@@ -186,6 +190,7 @@ impl ScopeJoint {
                 frame: Transform::identity(),
                 member_root: None,
             }),
+            context: None,
             sense: None,
             refused: false,
         }
@@ -202,7 +207,7 @@ pub(crate) fn first_by_scope(joints: &[ScopeJoint]) -> BTreeMap<&str, &ScopeJoin
     first
 }
 
-rewrite_native_record!(ScopeJoint, []; {id, scope, form, connectors, sense, refused});
+rewrite_native_record!(ScopeJoint, []; {id, scope, form, connectors, context, sense, refused});
 rewrite_native_enum!(JointForm, []; {
     Fixed {angle, offset, limits},
     Revolute {angle},
