@@ -183,14 +183,14 @@ impl AssemblyScopeGeneration {
                     layout::SECOND_LOCATOR_REFERENCE + 11 * count + shift,
                 ]),
             }
-        } else if let Some(shift) = compact_placement_as_built_prefix_shift(scope) {
+        } else if let Some((count, shift)) = compact_placement_as_built_layout(scope) {
             use crate::layout::assembly_as_built_scope_378 as layout;
             Self {
                 operand_frame: None,
-                alignment: AssemblyAlignmentLanes::Fixed(Some((4, 0, 4))),
+                alignment: AssemblyAlignmentLanes::Fixed(Some((4 + count, 0, 4))),
                 locator_offsets: Some([
-                    layout::FIRST_LOCATOR_REFERENCE + shift,
-                    layout::SECOND_LOCATOR_REFERENCE + shift,
+                    layout::FIRST_LOCATOR_REFERENCE + 11 * count + shift,
+                    layout::SECOND_LOCATOR_REFERENCE + 11 * count + shift,
                 ]),
             }
         } else {
@@ -608,30 +608,42 @@ pub(crate) fn placement_ordered_as_built_scope(scope: &DesignParameterScope) -> 
 }
 
 pub(crate) fn compact_placement_as_built_scope(scope: &DesignParameterScope) -> bool {
-    compact_placement_as_built_prefix_shift(scope).is_some()
+    compact_placement_as_built_layout(scope).is_some()
 }
 
-pub(crate) fn compact_placement_as_built_prefix_shift(
+/// The additional-owner count of a compact placement-ordered `As-built` scope
+/// and the bytes that its property block adds before that count.
+pub(crate) fn compact_placement_as_built_layout(
     scope: &DesignParameterScope,
-) -> Option<usize> {
+) -> Option<(usize, usize)> {
     use crate::layout::assembly_as_built_scope_378 as layout;
     use crate::layout::assembly_as_built_scope_381_403_prefix as shifted;
-    if scope.kind() != crate::records::feature::scope::DesignFeatureKind::AsBuilt {
+    const PROPERTY_SHIFT: usize = shifted::REFERENCE_COUNT - layout::REFERENCE_COUNT;
+    if scope.kind() != crate::records::feature::scope::DesignFeatureKind::AsBuilt
+        || legacy_as_built_421_generation(
+            scope.frame_length(),
+            scope.class_tag.as_str(),
+            scope.paired_class_tag.as_str(),
+        )
+        .is_some()
+    {
         return None;
     }
-    let count_offset = match (
+    let count_offset = scope
+        .reference_count_offset()
+        .checked_sub(scope.byte_offset())?;
+    let (count, shift) = match (
         scope.canonical_name_frame_length()?,
         scope.reference_members().len(),
     ) {
-        (355, 7) | (377, 9) => layout::REFERENCE_COUNT,
-        (381, 9) | (403, 11) => shifted::REFERENCE_COUNT,
+        (355, 7) | (377, 9) => (0, 0),
+        (381, 9) | (403, 11) => (0, PROPERTY_SHIFT),
+        (421, 11) => (2, 0),
+        (403, 9) | (425, 11) => (2, PROPERTY_SHIFT),
         _ => return None,
     };
-    (scope
-        .reference_count_offset()
-        .checked_sub(scope.byte_offset())
-        == Some(u64_from_index(count_offset)))
-    .then_some(count_offset - layout::REFERENCE_COUNT)
+    (count_offset == u64_from_index(layout::REFERENCE_COUNT + 11 * count + shift))
+        .then_some((count, shift))
 }
 
 const OPERAND_PATH_LOCATOR_TYPE_GUID: &str = "2E3AC990-483D-4A55-8662-C064B976A957";
@@ -728,10 +740,9 @@ fn one_record_path_wrapper_gap(path: &DesignAssemblyOperandPath) -> bool {
 }
 
 pub(crate) fn as_built_additional_owner_count(scope: &DesignParameterScope) -> Option<usize> {
-    if compact_placement_as_built_scope(scope) {
-        return Some(0);
-    }
-    wide_placement_as_built_layout(scope).map(|(count, _)| count)
+    compact_placement_as_built_layout(scope)
+        .or_else(|| wide_placement_as_built_layout(scope))
+        .map(|(count, _)| count)
 }
 
 pub(crate) fn placement_ordered_references_hold(
@@ -747,7 +758,7 @@ pub(crate) fn placement_ordered_references_hold(
         return false;
     };
     let table = scope.reference_members();
-    let compact_shift = compact_placement_as_built_prefix_shift(scope);
+    let compact_shift = compact_placement_as_built_layout(scope).map(|(_, shift)| shift);
     let shift = compact_shift
         .or_else(|| wide_placement_as_built_layout(scope).map(|(_, shift)| shift))
         .unwrap_or_default();

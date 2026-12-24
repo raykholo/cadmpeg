@@ -7,24 +7,48 @@ use crate::test_support::lp_utf16;
 
 #[test]
 fn compact_placement_as_built_projects_a_slider_with_resolved_paths() {
-    assert_compact_slider(5, false, None);
+    assert_compact_slider(5, false, None, &[]);
 }
 
 #[test]
 fn legacy_placement_as_built_projects_a_slider_with_an_ordinary_locator() {
-    assert_compact_slider(4, true, None);
+    assert_compact_slider(4, true, None, &[]);
 }
 
 #[test]
 fn compact_as_built_empty_properties_shift_the_locator_and_owner_run() {
-    assert_compact_slider(4, true, Some(&[70, 72, 73, 75, 50, 53, 56, 59, 76]));
-    assert_compact_slider(5, true, Some(&[70, 72, 73, 75, 76, 77, 50, 53, 56, 59, 78]));
+    assert_compact_slider(4, true, Some(&[70, 72, 73, 75, 50, 53, 56, 59, 76]), &[]);
+    assert_compact_slider(
+        5,
+        true,
+        Some(&[70, 72, 73, 75, 76, 77, 50, 53, 56, 59, 78]),
+        &[],
+    );
 }
 
+#[test]
+fn compact_as_built_limit_owners_shift_the_locators_and_the_reference_table() {
+    let limits = [(40, -0.5), (43, 0.0)];
+    // 421 bytes, eleven entries.
+    assert_compact_slider(5, true, None, &limits);
+    // 403 bytes, nine entries, and 425 bytes, eleven entries.
+    assert_compact_slider(5, false, Some(&[70, 72, 73, 50, 53, 56, 59]), &limits);
+    assert_compact_slider(
+        5,
+        true,
+        Some(&[70, 72, 73, 75, 76, 50, 53, 56, 59]),
+        &limits,
+    );
+}
+
+/// `shifted_table` holds the table of a scope with a property block, without
+/// its limit owners. `limit_owners` holds the record index and the value of
+/// each additional owner.
 fn assert_compact_slider(
     joint_version: u32,
     ordinary_locator: bool,
     shifted_table: Option<&[u32]>,
+    limit_owners: &[(u32, f64)],
 ) {
     use crate::design::assembly::{project_assembly_joints_with_paths, AS_BUILT_SCOPE_TYPE_GUID};
     use crate::design::components::paths::LocalOccurrencePaths;
@@ -59,22 +83,30 @@ fn assert_compact_slider(
     push_marked(&mut bytes, 70);
     push_marked(&mut bytes, 71);
     let owner_count_offset = bytes.len();
-    bytes.extend_from_slice(&0_u32.to_le_bytes());
+    bytes.extend_from_slice(&u32::try_from(limit_owners.len()).unwrap().to_le_bytes());
+    for &(owner, _) in limit_owners {
+        push_marked(&mut bytes, owner);
+    }
     bytes.extend_from_slice(&2_u32.to_le_bytes());
     push_marked(&mut bytes, 64);
     push_marked(&mut bytes, 67);
     push_marked(&mut bytes, 9);
     lp_utf16(&mut bytes, "00000000-0000-0000-0000-000000000000");
     bytes.extend_from_slice(&[0; 3]);
-    let members: &[u32] = if let Some(table) = shifted_table {
+    let table: &[u32] = if let Some(table) = shifted_table {
         table
     } else if ordinary_locator {
         &[70, 72, 73, 75, 76, 50, 53, 56, 59]
     } else {
         &[70, 72, 73, 50, 53, 56, 59]
     };
+    let members: Vec<u32> = table
+        .iter()
+        .copied()
+        .chain(limit_owners.iter().map(|&(owner, _)| owner))
+        .collect();
     bytes.extend_from_slice(&u32::try_from(members.len()).unwrap().to_le_bytes());
-    for &member in members {
+    for member in members {
         push_marked(&mut bytes, member);
     }
     bytes.extend_from_slice(&u32::MAX.to_le_bytes());
@@ -129,6 +161,7 @@ fn assert_compact_slider(
 
     let owners: Vec<_> = [(50, 1.0), (53, 2.0), (56, 3.0), (59, 0.0)]
         .into_iter()
+        .chain(limit_owners.iter().copied())
         .zip(0_u32..)
         .map(|((index, value), ordinal)| {
             let byte_offset = 1000 + u64::from(ordinal) * 200;
@@ -175,6 +208,23 @@ fn assert_compact_slider(
             .offset,
         u64::try_from(owner_count_offset).unwrap(),
     );
+    assert!(alignment
+        .additional_owner_run
+        .as_ref()
+        .unwrap()
+        .references
+        .iter()
+        .map(|reference| reference.value)
+        .eq(limit_owners.iter().map(|&(owner, _)| owner)));
+    let owner_rows: Vec<_> = owners
+        .iter()
+        .map(|owner| (owner.local_ordinal(), owner.record_index()))
+        .collect();
+    assert!(crate::design::assembly::placement_ordered_references_hold(
+        &scope,
+        &alignment,
+        &owner_rows,
+    ));
     assert!(alignment.angle().abs() < f64::EPSILON);
     assert!(alignment
         .offset()
@@ -195,6 +245,23 @@ fn assert_compact_slider(
         let mut bad_property_count = bytes.clone();
         bad_property_count[shifted::PROPERTY_COUNT] = 1;
         assert!(read(&bad_property_count, &types).is_none());
+    }
+    if !limit_owners.is_empty() {
+        let mut other_count = bytes.clone();
+        other_count[owner_count_offset] = 1;
+        assert!(read(&other_count, &types).is_none());
+        let mut other_owner = bytes.clone();
+        other_owner[owner_count_offset + 5] = 44;
+        assert!(read(&other_owner, &types).is_none());
+    }
+    if scope.frame_length() == 421 {
+        let mut direct_construction = scope.clone();
+        direct_construction.class_tag = "364".to_owned().try_into().unwrap();
+        direct_construction.paired_class_tag = "272".to_owned().try_into().unwrap();
+        assert!(crate::design::assembly::compact_placement_as_built_scope(&scope));
+        assert!(!crate::design::assembly::compact_placement_as_built_scope(
+            &direct_construction
+        ));
     }
     types.remove(&9);
     assert!(read(&bytes, &types).is_none());

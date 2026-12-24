@@ -9,7 +9,7 @@ use super::legacy_operand_paths::exact_legacy_class_388_operand_paths;
 use super::legacy_operand_paths::exact_legacy_class_388_scope;
 use super::legacy_operand_paths::CLASS_383_OWNER_REFERENCE_ORDINALS;
 use super::legacy_operand_paths::CLASS_388_OWNER_REFERENCE_ORDINALS;
-use crate::design::assembly::{compact_placement_as_built_prefix_shift, AS_BUILT_SCOPE_TYPE_GUID};
+use crate::design::assembly::{compact_placement_as_built_layout, AS_BUILT_SCOPE_TYPE_GUID};
 use crate::design::decode::assembly::exact_legacy_as_built_421_alignment;
 use crate::design::decode::assembly::exact_legacy_as_built_421_solved_frame;
 use crate::design::design_feature_family;
@@ -85,7 +85,7 @@ fn placement_ordered_owner_run(
     let Ok(start) = usize::try_from(scope.byte_offset()) else {
         return false;
     };
-    let compact_shift = compact_placement_as_built_prefix_shift(scope);
+    let compact_shift = compact_placement_as_built_layout(scope).map(|(_, shift)| shift);
     let shift = compact_shift
         .or_else(|| {
             crate::design::assembly::wide_placement_as_built_layout(scope).map(|(_, shift)| shift)
@@ -292,13 +292,14 @@ fn legacy_assembly_alignment(
         left_key.cmp(&right_key)
     });
     (|| -> Option<Result<DesignAssemblyAlignment, CodecError>> {
-        if let Some(shift) = compact_placement_as_built_prefix_shift(scope) {
+        if let Some((count, shift)) = compact_placement_as_built_layout(scope) {
             use crate::layout::assembly_as_built_scope_378 as frame;
             use crate::layout::assembly_as_built_scope_381_403_prefix as shifted;
             use crate::layout::assembly_operand_path_locator_reference_run as locators;
             let start = usize::try_from(scope.byte_offset()).ok()?;
             let joint = scope.record_index.checked_sub(1)?;
-            let joint_reference = start.checked_add(frame::LOCATOR_COUNT + locators::LEN + shift)?;
+            let joint_reference = start
+                .checked_add(frame::LOCATOR_COUNT + locators::LEN + 11 * count + shift)?;
             if shift != 0 {
                 let mut property = View::over_retained(bytes);
                 property.seek(start.checked_add(shifted::PROPERTY_PRESENCE)?)?;
@@ -635,7 +636,7 @@ fn legacy_assembly_alignment(
         let additional_owner_run = if crate::design::assembly::placement_ordered_as_built_scope(scope)
             || crate::design::assembly::ownerless_as_built_owner_count(scope).is_some_and(|count| count != 0) {
             let start = usize::try_from(scope.byte_offset()).ok()?;
-            let shift = compact_placement_as_built_prefix_shift(scope).or_else(|| crate::design::assembly::wide_placement_as_built_layout(scope).map(|(_, shift)| shift)).unwrap_or_default();
+            let shift = compact_placement_as_built_layout(scope).or_else(|| crate::design::assembly::wide_placement_as_built_layout(scope)).map(|(_, shift)| shift).unwrap_or_default();
             let count_at = start + as_built::ADDITIONAL_OWNER_COUNT + shift;
             let count = View::u32_le_at(bytes, count_at)?;
             let references = (0..usize::try_from(count).ok()?).map(|ordinal| {

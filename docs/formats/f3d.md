@@ -3147,6 +3147,20 @@ and eleven in the 403-byte scope. The four alignment owners appear once and
 contiguously in the reference table in `OffsetX`, `OffsetY`, `OffsetZ`, and
 `AngleZ` order.
 
+The 355-, 377-, 381-, and 403-byte scopes with an additional-owner count of zero
+have a form with a count of two. The two owners are the minimum and maximum limit of the
+joint, at owner-local ordinals four and five. Their marked references follow the
+count, and each has one entry in the reference table. Each field from the locator
+count through the reference count is 22 bytes later than in the form with a count
+of zero, and the scope is 44 bytes longer. Without a property block the count is at
+offset 43: the scope spans 421 bytes, and the u32 reference count at offset 185 is
+eleven. With an empty property block the count is at offset 47 and the reference
+count is at offset 189: it is nine in the 403-byte scope and eleven in the 425-byte
+scope. The reference-count offset separates the two 403-byte forms. A 421-byte scope
+with a class pair of the direct-construction map is not of this form. The 399-byte
+length has only the four-owner form below. The motion record of the joint supplies
+the freedom, and the joint record supplies the limit flags and values.
+
 The 399-byte `As-built` form and the 627-, 633-, 637-, and 692-byte `Assemble`
 forms have exactly four owners. All four are alignment lanes in owner-local
 order: signed angle, signed local X offset, signed local Y offset, and signed
