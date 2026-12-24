@@ -944,6 +944,14 @@ a fallback.
 
 **Note.** A tuple position or integer value alone does not establish a namespace. Identical tuple shapes under different relation types do not inherit each other's semantics.
 
+### SP-4070. Full-width `46` dimension values
+
+**Question.** Which sign does `46 <tail7>` have in the value slot of a `dimtab_ptr` row?
+
+**Known.** `2d <tail7>` is positive in that slot (`creo_prt.md` §5). The coordinate and saved-section lanes pair `2d` as positive with `46` as negative. No dimension row of `nist_ctc_01_asme1_rd_cr10030.prt.5` stores `46`. The reader keeps the generic scalar reading `40 <tail7>` for it.
+
+**Need.** Obtain a section with a negative dimension value below `-2`, and compare the row with its type-0 `var_arr` row.
+
 ### SP-12. Full-width non-coordinate variable roles
 
 **Question.** Which independently owned scalar roles assign numeric semantics to full-width `var_arr` images outside point-coordinate types `1` and `2`?

@@ -4784,6 +4784,26 @@ fn dimension_reference_table(
     })
 }
 
+/// Decode the `value` scalar of a `dimtab_ptr` row.
+///
+/// The slot stores `2d <tail7>` for the positive value `40 <tail7>`. Every
+/// other form is a form of the variable lane.
+fn decode_dimension_scalar(
+    payload: &[u8],
+    offset: usize,
+    end: usize,
+    cache: &scalar::ScalarCache,
+) -> (ScalarLane, usize) {
+    if offset < end && payload.get(offset) == Some(&0x2d) {
+        if let Some((value, next)) =
+            scalar::ieee8(payload, offset, 0x40).filter(|(_, next)| *next <= end)
+        {
+            return (ScalarLane::Value(value), next);
+        }
+    }
+    decode_variable_scalar(payload, offset, end, cache)
+}
+
 fn labeled_dimension(
     payload: &[u8],
     start: usize,
@@ -4795,7 +4815,7 @@ fn labeled_dimension(
     let dimension_type = dimension_type?;
     let value_label = find_bytes(payload, b"value\0", after_type, end)?;
     let value_start = value_label + b"value\0".len();
-    let (value, after_value) = decode_variable_scalar(payload, value_start, end, cache);
+    let (value, after_value) = decode_dimension_scalar(payload, value_start, end, cache);
     let value_bytes = payload.get(value_start..after_value)?;
     let value_body = value_bytes.to_vec();
     let value = DimensionValue::decoded(value.value(), &value_body);
@@ -4838,7 +4858,7 @@ fn positional_dimension(
         Some(0x01) if cursor + 4 <= end => (ScalarLane::Undefined, cursor + 4),
         Some(0x0e) => (ScalarLane::Value(-0.5), cursor + 1),
         Some(0x18) => (ScalarLane::Value(0.0), cursor + 1),
-        _ => decode_variable_scalar(payload, cursor, end, cache),
+        _ => decode_dimension_scalar(payload, cursor, end, cache),
     };
     let value_bytes = payload.get(value_start..cursor)?;
     let value_body = value_bytes.to_vec();

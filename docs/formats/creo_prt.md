@@ -3810,6 +3810,16 @@ when no dimension row body validates.
 A type-four dimension has diameter display semantics and stores a radius
 scalar in its value body. Its dimension measurement is twice that scalar.
 Other dimension types use their stored scalar as their dimension measurement.
+The value slot of a dimension row reads `2d <tail7>` as the positive value
+`40 <tail7>`, as the `var_arr` coordinate lane does. In
+`nist_ctc_01_asme1_rd_cr10030.prt.5`, 30 rows store this form. Eight of them
+have a type-0 `var_arr` row whose key is the row ordinal, and that row repeats
+the same eight bytes; dimension row 10 of the table at offset `423593` and
+type-0 key 10 both store `2d192ca73177d70c`. The type-3 radius that row 10
+sizes stores the same bytes, and the endpoints of its arc measure `6.2936`
+from the center.
+The type-0 `var_arr` rows of that file have the ordinal of a dimension row as
+their key and repeat its value bytes.
 Every decoded dimension row transfers as a neutral parameter with identity
 scoped by its feature definition, external identifier, and repeated-row
 occurrence. Dimension rows form an ordinal relation target only when the

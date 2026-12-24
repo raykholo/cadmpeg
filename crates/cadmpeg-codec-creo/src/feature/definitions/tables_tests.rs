@@ -165,6 +165,29 @@ fn positional_dimension_table_uses_the_inherited_table_class() {
 }
 
 #[test]
+fn full_width_2d_dimension_values_are_positive() {
+    // `2d 24 ..` is 40 24 .. (10.0) in the named row and in a positional row.
+    let mut payload = b"dimtab_ptr\0\xf8\x02\xf7\x58\xfb\xe2\
+            \xe0\x01type\0\x01\xe0\x02value\0\x2d\x24\0\0\0\0\0\0\
+            \xe0\x01direct\0\x00\xe0\x02aux_value\0\x18\xe0\x01ext_id\0\x02"
+        .to_vec();
+    payload.extend_from_slice(b"\xf3\xf7\x58\xe2");
+    payload.extend_from_slice(&[3, 0x2d, 0x24, 0, 0, 0, 0, 0, 0, 0, 0x18, 43]);
+    let cache = scalar::ScalarCache::from_section(&payload);
+
+    let dimensions =
+        dimension_table(&payload, 0, payload.len(), &cache).expect("named dimension table");
+
+    assert_eq!(dimensions.rows.len(), 2);
+    for row in &dimensions.rows {
+        assert_eq!(row.value.resolved(), Some(10.0));
+        assert_eq!(row.value_body, [0x2d, 0x24, 0, 0, 0, 0, 0, 0]);
+    }
+    assert_eq!(dimensions.rows[0].external_id, 2);
+    assert_eq!(dimensions.rows[1].external_id, 43);
+}
+
+#[test]
 fn named_dimension_retains_nested_dimension_references() {
     let payload = b"dimtab_ptr\0\xf3\xf8\x01\xf7\x58\xfb\xe2\
             \xe0\x01type\0\x02\xe0\x02value\0\x18\xe0\x01direct\0\x00\
