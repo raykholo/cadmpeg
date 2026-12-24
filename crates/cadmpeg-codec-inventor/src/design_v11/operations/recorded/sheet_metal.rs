@@ -75,6 +75,19 @@ pub(super) fn native_options(
             );
         }
     }
+    if let Operation::BendWithUnreadLine {
+        no_face: true,
+        inside_radius,
+        ..
+    } = operation
+    {
+        options.insert(
+            cadmpeg_ir::codec_name!("inventor:inside_radius"),
+            NativeOption::Length(Dimension::Literal(
+                Length::new(inside_radius.get()).ok_or("the bend inside radius is invalid")?,
+            )),
+        );
+    }
     Ok(options)
 }
 
@@ -167,6 +180,9 @@ pub(super) fn kind(
                 transition_radius: Dimension::Literal(bend.transition),
             }
         }
+        Operation::BendWithUnreadLine { no_face: true, .. } => sheet::SheetMetalKind::Native(
+            cadmpeg_core::nonblank_literal!("inventor:SheetMetalEmptyBend"),
+        ),
         Operation::BendWithUnreadLine {
             native,
             inside_radius,

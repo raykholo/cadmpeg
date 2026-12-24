@@ -1075,6 +1075,11 @@ pub(crate) fn retained_control_losses(
                 }
                 return losses;
             }
+            Operation::BendWithUnreadLine { no_face: true, .. } => {
+                return vec![InventorLossCode::FeatureSheetMetalEmptyBendAssumed.note(format!(
+                    "Projected {} as a bend that makes no face, with its inside radius: its plate names faces and no generated name has the bend source. The reading assumes that the bend leaves the body unchanged.", node.id
+                ))];
+            }
             Operation::BendWithUnreadLine { controls, .. } => {
                 let (read, forms) = if controls.is_some() {
                     ("inside radius and relief and transition lengths", "relief form, transition form")

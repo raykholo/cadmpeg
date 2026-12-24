@@ -540,8 +540,26 @@ fn unattached_plate(
     };
     Some(UnattachedPlate {
         plate: walls(plate)?,
+        source_index: plate.header.source_index,
         attachment: attachment.id(),
     })
+}
+
+/// Whether the generated names show that the bend of source `bend` made no
+/// face: the names are complete, a face name has the source of the plate, and
+/// no name has the source of the bend.
+fn made_no_face(
+    bend: u32,
+    plate: u32,
+    inventory: &super::super::edge_selection::EdgeInventory,
+) -> bool {
+    inventory.generated_sources_complete
+        && inventory.generated_sources.as_ref().is_some_and(|names| {
+            !names.contains_key(&bend)
+                && names
+                    .get(&plate)
+                    .is_some_and(|names| names.face_revisions > 0)
+        })
 }
 
 pub(in crate::feature) fn project_bend_with_unread_line(
@@ -567,12 +585,21 @@ pub(in crate::feature) fn project_bend_with_unread_line(
     if let Err(error) = ctx.charge_entities(1, "project Inventor bend with unread line") {
         return Some(Err(error));
     }
+    let plate = unattached_plate(source, index, inventory, walls);
+    let no_face = plate.as_ref().is_some_and(|pair| {
+        made_no_face(
+            source.header.source_index,
+            pair.source_index,
+            &inventory.edge_inputs,
+        )
+    });
     index.note_operation(
         &source.id(),
         Operation::BendWithUnreadLine {
             native: source.id(),
             inside_radius,
-            plate: unattached_plate(source, index, inventory, walls),
+            plate,
+            no_face,
             controls: operands::bend_controls(
                 source,
                 style(&inventory.sheet_metal_styles, token),

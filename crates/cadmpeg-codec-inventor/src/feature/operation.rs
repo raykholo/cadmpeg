@@ -404,6 +404,8 @@ pub(crate) enum Operation {
         plate: Option<operands::UnattachedPlate>,
         /// The bend's own relief and transition.
         controls: Option<operands::BendControls>,
+        /// Whether the generated names show that the bend made no face.
+        no_face: bool,
     },
     /// A flat sheet-metal plate that attaches to edges of the existing sheet.
     AttachedPlate {

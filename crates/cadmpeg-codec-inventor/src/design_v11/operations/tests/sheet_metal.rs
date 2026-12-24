@@ -68,6 +68,7 @@ fn a_bend_with_an_unread_line_keeps_its_inside_radius() {
         inside_radius: cadmpeg_ir::scalar::NonNegativeLength::new(2.0).expect("radius"),
         plate: None,
         controls: None,
+        no_face: false,
     });
     assert!(losses.is_empty());
     let feature = &ir.design.features[0];
@@ -112,6 +113,7 @@ fn a_partial_bend_binds_its_radius_parameter() {
         inside_radius: cadmpeg_ir::scalar::NonNegativeLength::new(2.0).expect("radius"),
         plate: None,
         controls: None,
+        no_face: false,
     };
     let (mut stated, _, _) = recorded::stated(&recorded, selections::SketchData::default());
     let parameter = cadmpeg_ir::design::ids::ParameterId::mint("inventor:design:parameter#radius")
@@ -128,6 +130,58 @@ fn a_partial_bend_binds_its_radius_parameter() {
     assert_eq!(radius, Some(Dimension::Parameter(parameter)));
 }
 
+fn faceless_bend() -> operation::Operation {
+    operation::Operation::BendWithUnreadLine {
+        native: SELECTION.to_owned(),
+        inside_radius: cadmpeg_ir::scalar::NonNegativeLength::new(2.0).expect("radius"),
+        plate: None,
+        controls: None,
+        no_face: true,
+    }
+}
+
+#[test]
+fn a_bend_that_made_no_face_is_not_a_fold_along_a_line() {
+    let (ir, _) = projected(&faceless_bend());
+    let FeatureOperation::SheetMetal(sheet) = &ir.design.features[0].definition.operation else {
+        panic!("sheet metal");
+    };
+    assert!(matches!(
+        &sheet.kind,
+        SheetMetalKind::Native(kind) if kind.as_str() == "inventor:SheetMetalEmptyBend"
+    ));
+    assert_eq!(
+        sheet
+            .native_options
+            .get(&cadmpeg_ir::codec_name!("inventor:inside_radius")),
+        Some(&cadmpeg_ir::design::options::NativeOption::Length(
+            Dimension::Literal(cadmpeg_ir::scalar::Length::new(2.0).expect("length"))
+        ))
+    );
+}
+
+#[test]
+fn a_bend_that_made_no_face_binds_its_radius_parameter() {
+    let recorded = faceless_bend();
+    let (mut stated, _, _) = recorded::stated(&recorded, selections::SketchData::default());
+    let parameter = cadmpeg_ir::design::ids::ParameterId::mint("inventor:design:parameter#radius")
+        .expect("parameter");
+    bind_operands(&mut stated, &recorded, &|slot| {
+        (slot == 1).then(|| parameter.clone())
+    });
+    let FeatureOperation::SheetMetal(sheet) = stated else {
+        panic!("sheet metal");
+    };
+    assert_eq!(
+        sheet
+            .native_options
+            .get(&cadmpeg_ir::codec_name!("inventor:inside_radius")),
+        Some(&cadmpeg_ir::design::options::NativeOption::Length(
+            Dimension::Parameter(parameter)
+        ))
+    );
+}
+
 #[test]
 fn a_bend_with_an_unread_line_can_state_a_sharp_radius() {
     let radius = cadmpeg_ir::scalar::NonNegativeLength::new(0.0).expect("radius");
@@ -136,6 +190,7 @@ fn a_bend_with_an_unread_line_can_state_a_sharp_radius() {
         inside_radius: radius,
         plate: None,
         controls: None,
+        no_face: false,
     });
     let FeatureOperation::SheetMetal(sheet) = &ir.design.features[0].definition.operation else {
         panic!("sheet metal");
@@ -413,6 +468,7 @@ fn a_bend_with_an_unread_line_names_its_plate_and_its_own_relief() {
             },
             transition: nonnegative(7.0),
         }),
+        no_face: false,
     });
     let FeatureOperation::SheetMetal(sheet) = &ir.design.features[0].definition.operation else {
         panic!("sheet metal");

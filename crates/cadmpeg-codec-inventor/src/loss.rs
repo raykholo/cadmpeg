@@ -283,6 +283,9 @@ pub(crate) enum InventorLossCode {
     FeatureSheetMetalProfileUnresolved,
     /// A bend states its inside radius while its developed line stays unread.
     FeatureSheetMetalBendLineUnresolved,
+    /// A bend of a plate without a stored attachment reads as making no face
+    /// because no generated name has its source.
+    FeatureSheetMetalEmptyBendAssumed,
     /// Projected bends retain construction controls in native records.
     FeatureSheetMetalBendControlsRetained,
     /// Projected sheet-metal relief and transition forms remain in native style records.
@@ -862,6 +865,7 @@ impl InventorLossCode {
             }
             Self::FeatureSheetMetalProfileUnresolved => "feature.sheet-metal-profile-unresolved",
             Self::FeatureSheetMetalBendLineUnresolved => "feature.sheet-metal-bend-line-unresolved",
+            Self::FeatureSheetMetalEmptyBendAssumed => "feature.sheet-metal-empty-bend-assumed",
             Self::FeatureSheetMetalBendControlsRetained => {
                 "feature.sheet-metal-bend-controls-retained"
             }
@@ -1178,6 +1182,7 @@ impl InventorLossCode {
             | Self::FeatureSheetMetalThicknessSideUnresolved
             | Self::FeatureSheetMetalProfileUnresolved
             | Self::FeatureSheetMetalBendLineUnresolved
+            | Self::FeatureSheetMetalEmptyBendAssumed
             | Self::FeatureSheetMetalBendControlsRetained
             | Self::FeatureSheetMetalStyleFormsNative
             | Self::FeatureSheetMetalUnfoldFactorNative
@@ -1496,6 +1501,7 @@ mod tests {
                 "feature.sheet-metal-thickness-side-unresolved",
                 "feature.sheet-metal-profile-unresolved",
                 "feature.sheet-metal-bend-line-unresolved",
+                "feature.sheet-metal-empty-bend-assumed",
                 "feature.sheet-metal-bend-controls-retained",
                 "feature.sheet-metal-style-forms-native",
                 "feature.sheet-metal-unfold-factor-native",

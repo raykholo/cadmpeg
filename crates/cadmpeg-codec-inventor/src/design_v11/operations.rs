@@ -621,6 +621,14 @@ fn bind_operands(
             FeatureOperation::SheetMetal(sheet),
         ) => match &mut sheet.kind {
             SheetMetalKind::Bend { radius, .. } => set(radius, binding(1)),
+            SheetMetalKind::Native(_) => {
+                if let Some(id) = binding(1) {
+                    sheet.native_options.insert(
+                        cadmpeg_ir::codec_name!("inventor:inside_radius"),
+                        cadmpeg_ir::design::options::NativeOption::Length(Dimension::Parameter(id)),
+                    );
+                }
+            }
             SheetMetalKind::AttachedBend { inside_radius, .. } => {
                 if let Some(id) = binding(1) {
                     *inside_radius = Dimension::Parameter(id);

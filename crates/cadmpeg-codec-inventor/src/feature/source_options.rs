@@ -259,9 +259,11 @@ mod tests {
             inside_radius: NonNegativeLength::new(1.0).expect("radius"),
             plate: Some(crate::feature::operation::operands::UnattachedPlate {
                 plate: plate.clone(),
+                source_index: 7,
                 attachment: "attachment".to_owned(),
             }),
             controls: None,
+            no_face: false,
         };
         let options = controls(&operation, &fixture.bend, |_| None);
         for (key, value) in [

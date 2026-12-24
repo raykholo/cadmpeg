@@ -865,6 +865,7 @@ fn partial_wall_and_bend_report_the_unread_selections() {
         .expect("radius"),
         plate: None,
         controls: None,
+        no_face: false,
     });
     let features = [plate, bend];
     let nodes = features.iter().map(node).collect::<Vec<_>>();
@@ -1666,6 +1667,7 @@ fn unread_line_relief_losses(fixture: &Fixture, controls: bool) -> Vec<String> {
         inside_radius: cadmpeg_ir::scalar::NonNegativeLength::new(1.0).expect("radius"),
         plate: None,
         controls,
+        no_face: false,
     };
     let node = Node::feature(&fixture.bend.identity, fixture.bend.id(), 0, None).expect("node");
     let inventory = FeatureInventory {
@@ -1759,4 +1761,54 @@ fn a_bend_pairs_with_the_one_unattached_plate_that_precedes_it() {
     let mut repeated = records();
     repeated.push(second);
     assert_eq!(pair(repeated, true), None);
+}
+
+#[test]
+fn a_bend_made_no_face_when_only_its_plate_is_in_the_complete_names() {
+    use super::super::super::edge_selection::{EdgeInventory, SourceNames};
+    let (bend, plate) = (12, 11);
+    let faces = |face_revisions| SourceNames {
+        face_revisions,
+        edge_revisions: 0,
+    };
+    let read = |names: Vec<(u32, SourceNames)>, complete| {
+        let inventory = EdgeInventory {
+            generated_sources: Some(names.into_iter().collect()),
+            generated_sources_complete: complete,
+            ..EdgeInventory::default()
+        };
+        made_no_face(bend, plate, &inventory)
+    };
+    assert!(read(vec![(plate, faces(1))], true));
+    assert!(!read(vec![(plate, faces(1))], false));
+    assert!(!read(vec![(plate, faces(0))], true));
+    assert!(!read(Vec::new(), true));
+    assert!(!read(vec![(plate, faces(1)), (bend, faces(0))], true));
+    assert!(!made_no_face(bend, plate, &EdgeInventory::default()));
+}
+
+#[test]
+fn a_bend_that_made_no_face_charges_the_assumption_and_no_unread_line() {
+    let fixture = Fixture::new();
+    let mut bend = attached(&fixture);
+    bend.node.record = fixture.bend.id();
+    bend.operation = Some(Operation::BendWithUnreadLine {
+        native: fixture.bend.id(),
+        inside_radius: cadmpeg_ir::scalar::NonNegativeLength::new(1.0).expect("radius"),
+        plate: None,
+        controls: None,
+        no_face: true,
+    });
+    let features = [bend];
+    let nodes = features.iter().map(node).collect::<Vec<_>>();
+    let operations = records(&features);
+    let losses = super::super::retained_control_losses(Nodes {
+        nodes: &nodes,
+        operations: &operations,
+    });
+    assert_eq!(losses.len(), 1);
+    assert_eq!(
+        losses[0].code.local_code(),
+        "feature.sheet-metal-empty-bend-assumed"
+    );
 }

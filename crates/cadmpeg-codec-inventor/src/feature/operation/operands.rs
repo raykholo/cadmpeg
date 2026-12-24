@@ -183,6 +183,8 @@ pub(crate) struct BendControls {
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) struct UnattachedPlate {
     pub(crate) plate: FeatureId,
+    /// The source index of the plate record.
+    pub(crate) source_index: u32,
     /// The attachment control that the plate and the bend share.
     pub(crate) attachment: String,
 }

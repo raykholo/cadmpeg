@@ -560,6 +560,8 @@ A 34-property Cut with both sheet Booleans false and a distance extent can omit 
 
 **Need.** A design whose plate without a stored attachment joins an edge, with the stored records that select that edge.
 
+**Note.** Section 13.5 reads a bend of such a plate as making no face when the plate names faces and no generated name lists the bend source index, with `feature.sheet-metal-empty-bend-assumed`. A design with a face plate that lies flat on the sheet and a second one that needs a bend, saved with no flange, shows whether the bend that needs geometry always names a face and whether a document without a flange parent stores the same names.
+
 ### DR-1072. Extrusion To Next terminator
 
 **Question.** Does a slot-24 terminator that is not in the feature's slot-26 result collection select the body the feature acts on, or another body, and which slot holds the terminator of a second side of extent 4?
