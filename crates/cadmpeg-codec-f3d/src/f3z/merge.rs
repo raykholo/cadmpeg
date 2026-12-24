@@ -1691,23 +1691,23 @@ fn place_contained_poses_in_members_cached(
                             )
                         })?;
                     // Only the referenced design's own records: a member nested
-                    // inside it has its own record indices.
+                    // inside it has its own record indices. The instance scope
+                    // tells them apart, as the referenced design can itself sit
+                    // inside a member.
                     let own = occurrence
                         .native_ref
                         .as_ref()
                         .map(cadmpeg_ir::ids::Identity::as_str)
-                        .filter(|id| {
-                            if independent {
-                                member_scope.is_some()
-                                    && occurrence
-                                        .id
-                                        .as_str()
-                                        .split_once("@model:")
-                                        .map(|(scope, _)| scope)
-                                        == member_scope
-                            } else {
-                                !crate::ids::member_key(id)
-                                    .is_some_and(|key| key.contains("/xref/"))
+                        .filter(|id| match member_scope {
+                            Some(member_scope) => occurrence
+                                .id
+                                .as_str()
+                                .split_once("@model:")
+                                .is_some_and(|(scope, _)| scope == member_scope),
+                            None => {
+                                !independent
+                                    && !crate::ids::member_key(id)
+                                        .is_some_and(|key| key.contains("/xref/"))
                             }
                         });
                     if let Some(record) = own.and_then(|id| records.get(id)) {
