@@ -1271,12 +1271,22 @@ fn decode_header_chunk(
             }
         }
         {
-            let construction = exact_circular_pattern_construction_with_owners(
+            let mut construction = exact_circular_pattern_construction_with_owners(
                 bytes,
                 records,
                 &scope,
                 parameter_owners,
             )?;
+            if let Some(stored) = &mut construction {
+                stored.component = super::circular_component::repeated_component(
+                    ctx,
+                    bytes,
+                    records,
+                    &scope,
+                    stored,
+                    component_occurrences,
+                )?;
+            }
             if let Some(stored) = &construction {
                 let linked = matches!(
                     stored.axis,

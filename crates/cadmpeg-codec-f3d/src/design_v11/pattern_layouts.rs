@@ -17,6 +17,7 @@ use cadmpeg_ir::design::options::{NativeOption, NativeOptions, PathRef, Symmetri
 use cadmpeg_ir::design::parameter::ParameterValue;
 use cadmpeg_ir::design::selection::{PickTarget, Picked, Picks, Witness};
 use cadmpeg_ir::design::units::{Quantity, ValueKind};
+use cadmpeg_ir::math::portable::Portable;
 use cadmpeg_ir::math::{Point3, Vector3};
 use cadmpeg_ir::scalar::{Angle, FiniteReal, Length};
 use cadmpeg_ir::units::{FinitePoint3, UnitVector3};
@@ -27,12 +28,13 @@ use super::read;
 use crate::loss::F3dLossCode;
 use crate::records::feature::mirror::DesignMirrorConstruction;
 use crate::records::feature::patterns::{
-    DesignCircularPatternAxis, DesignCircularPatternConstruction, DesignPathPatternSettings,
-    DesignPlane,
+    DesignCircularPatternAxis, DesignCircularPatternComponent, DesignCircularPatternConstruction,
+    DesignPathPatternSettings, DesignPlane,
 };
 use crate::records::feature::scope::DesignFeatureKind;
 use crate::records::identity::Located;
 use crate::records::recipes::ConstructionRecipeKind;
+use crate::records::sketch_placement::SketchPlacementMatrix;
 use crate::records::topology::construction::DesignConstructionOperandGroup;
 use crate::records::topology::extrude_selection::DesignOperandRole;
 
@@ -185,6 +187,25 @@ pub(super) fn circular(
     source: &mut Source<'_>,
 ) -> Option<FeatureOperation> {
     let mut instances = Vec::new();
+    if let Some((stored, component)) =
+        stored.and_then(|stored| Some((stored, stored.component.as_ref()?)))
+    {
+        let layout = PatternLayout::Circular(circle(stored, &mut instances, source));
+        let one_sided = turns_one_way(stored, component);
+        if !instances.is_empty() {
+            source.unstated("a suppressed instance");
+        }
+        let index = |position: u32| {
+            let position = i32::try_from(position).ok().filter(|_| one_sided)?;
+            Some(InstanceIndex(vec![position]))
+        };
+        return Some(super::place::pattern(
+            layout,
+            index,
+            NativeOptions::new(),
+            source,
+        ));
+    }
     let (seeds, layout) = match stored {
         Some(stored) => (seeds(source), circle(stored, &mut instances, source)),
         None => {
@@ -369,15 +390,75 @@ fn travelled(stored: &DesignCircularPatternConstruction, full: bool, key: u32) -
     })
 }
 
+/// Whether each stored placement of `component` turns the seed about the axis
+/// by its share of the total angle, in the direction of its sign.
+fn turns_one_way(
+    stored: &DesignCircularPatternConstruction,
+    component: &DesignCircularPatternComponent,
+) -> bool {
+    const EPS_COMPONENT_TURN: f64 = 1e-8;
+    let DesignCircularPatternAxis::Inline {
+        origin, direction, ..
+    } = &stored.axis
+    else {
+        return false;
+    };
+    let (origin, axis) = (
+        Vector3::from(origin.map(FiniteReal::get)),
+        Vector3::from(*direction),
+    );
+    let angle = stored.angle.get();
+    let steps = if is_full_turn(angle) {
+        stored.count.get()
+    } else {
+        stored.count.get() - 1
+    };
+    let Some((seed, generated)) = component.instances.split_first() else {
+        return false;
+    };
+    // The three basis columns and the position from the axis origin.
+    let columns = |placement: SketchPlacementMatrix| {
+        [0, 1, 2, 3].map(|column| {
+            let value = Vector3::from([0, 1, 2].map(|row| placement[row][column]));
+            if column == 3 {
+                value - origin
+            } else {
+                value
+            }
+        })
+    };
+    let seed = columns(seed.placement());
+    !generated.is_empty()
+        && (1_u32..).zip(generated).all(|(position, instance)| {
+            let (sin, cos) = (angle * f64::from(position) / f64::from(steps)).portable_sin_cos();
+            seed.iter()
+                .zip(columns(instance.placement()))
+                .all(|(from, to)| {
+                    let turned = from.scale(cos)
+                        + axis.cross(*from).scale(sin)
+                        + axis.scale(axis.dot(*from) * (1.0 - cos));
+                    (turned - to).norm() <= EPS_COMPONENT_TURN
+                })
+        })
+}
+
+fn is_full_turn(angle: f64) -> bool {
+    (angle.abs() - std::f64::consts::TAU).abs() <= EPS_FULL_TURN
+}
+
 fn circle(
     stored: &DesignCircularPatternConstruction,
     instances: &mut Vec<InstanceOverride>,
     source: &mut Source<'_>,
 ) -> CircularLayout {
     let angle = stored.angle.abs().get();
-    let full = (angle - std::f64::consts::TAU).abs() <= EPS_FULL_TURN;
+    let full = is_full_turn(angle);
     let separator = separator_decides(stored, full);
-    if !equal_spacing_stated(stored, angle, full) {
+    let placed_one_way = stored
+        .component
+        .as_ref()
+        .is_some_and(|component| turns_one_way(stored, component));
+    if !placed_one_way && !equal_spacing_stated(stored, angle, full) {
         let travel = if separator {
             " and its separator byte is assumed not to reverse the direction of travel"
         } else {
@@ -395,7 +476,9 @@ fn circle(
             ),
         );
     }
-    if let Some(axis) = open_sense(stored).filter(|_| sense_decides(stored, angle, full)) {
+    if let Some(axis) =
+        open_sense(stored).filter(|_| !placed_one_way && sense_decides(stored, angle, full))
+    {
         source.assume(
             F3dLossCode::FeatureCircularPatternControlsAssumed,
             format_args!(
@@ -403,7 +486,11 @@ fn circle(
             ),
         );
     }
-    let symmetric = stored.symmetric.as_ref().map(|value| value.value);
+    let symmetric = stored
+        .symmetric
+        .as_ref()
+        .map(|value| value.value)
+        .or(placed_one_way.then_some(false));
     // A symmetric partial turn of an even count has one more instance against
     // its direction of travel, and a run with `SymmetricMeasure::Total` has it
     // along its axis.

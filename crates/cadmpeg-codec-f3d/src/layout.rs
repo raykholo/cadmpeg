@@ -9148,6 +9148,60 @@ pub(crate) mod circular_pattern_short_run_payload_distribution {
     pub(crate) const ENTRY_COUNT: usize = 17;
 }
 
+/// Byte offsets for the `circular_component_pattern_prologue` record.
+///
+/// Spec §Assembly operands. Record length 30 B.
+///
+/// ```text
+/// The placements start at offset 30.
+/// ```
+pub(crate) mod circular_component_pattern_prologue {
+    /// Record length in bytes. Spec §Assembly operands.
+    pub(crate) const LEN: usize = 30;
+    /// Offset of `zero_run` (`bytes[9]`). Spec §Assembly operands.
+    pub(crate) const ZERO_RUN: usize = 11;
+    /// Offset of `block_flag` (`u8`). Spec §Assembly operands.
+    pub(crate) const BLOCK_FLAG: usize = 20;
+    /// Offset of `property_count` (`u32`, little-endian). Spec §Assembly operands.
+    pub(crate) const PROPERTY_COUNT: usize = 21;
+    /// Offset of `placement_count` (`u32`, little-endian). Spec §Assembly operands.
+    pub(crate) const PLACEMENT_COUNT: usize = 26;
+}
+
+/// Byte offsets for the `circular_component_pattern_path_prefix` record.
+///
+/// Spec §Assembly operands. Record length 12 B.
+///
+/// ```text
+/// The two LP-UTF16 GUIDs of the path follow.
+/// ```
+pub(crate) mod circular_component_pattern_path_prefix {
+    /// Record length in bytes. Spec §Assembly operands.
+    pub(crate) const LEN: usize = 12;
+    /// Offset of `ordinal` (`u64`, little-endian). Spec §Assembly operands.
+    pub(crate) const ORDINAL: usize = 0;
+    /// Offset of `fixed_one` (`u32`, little-endian). Spec §Assembly operands.
+    pub(crate) const FIXED_ONE: usize = 8;
+}
+
+/// Byte offsets for the `circular_component_pattern_trailer` record.
+///
+/// Spec §Assembly operands. Record length 90 B.
+///
+/// ```text
+/// Offsets are relative to the end of the last path. The scope reference table starts at offset 90.
+/// ```
+pub(crate) mod circular_component_pattern_trailer {
+    /// Record length in bytes. Spec §Assembly operands.
+    pub(crate) const LEN: usize = 90;
+    /// Offset of `member_reference` (`bytes[11]`). Spec §Assembly operands.
+    pub(crate) const MEMBER_REFERENCE: usize = 0;
+    /// Offset of `null_key` (`bytes[76]`). Spec §Assembly operands.
+    pub(crate) const NULL_KEY: usize = 11;
+    /// Offset of `zero_run` (`bytes[3]`). Spec §Assembly operands.
+    pub(crate) const ZERO_RUN: usize = 87;
+}
+
 /// Byte offsets for the `circular_pattern_older_payload_distribution` record.
 ///
 /// Spec §Assembly operands. Record length 13 B.

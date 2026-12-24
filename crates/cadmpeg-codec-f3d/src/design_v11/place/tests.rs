@@ -306,6 +306,42 @@ fn a_transfer_joins_its_carrier_independently_of_creation_order() {
         Some(&occurrence_id)
     );
 
+    // A pattern repeats the occurrence that the creation step places, and a
+    // generated instance is not placed by another step.
+    let mut pattern = placing(DesignFeatureKind::CPattern, &["a", "b"], &[]);
+    let transfer = records.design_parameter_scopes[0].clone();
+    for (keys, creates) in [(["a", "b"], true), (["b", "a"], false)] {
+        pattern.placed_occurrences = Some(DesignPlacedOccurrences {
+            occurrences: keys.map(super::super::body::tests::occurrence).to_vec(),
+            unjoined: Vec::new(),
+        });
+        records.design_parameter_scopes = vec![pattern.clone()];
+        let mut features = vec![
+            initial[0].clone(),
+            feature(
+                cut_id.clone(),
+                native(cadmpeg_ir::codec_name!("f3d:Pattern")),
+                pattern.id.clone(),
+            ),
+        ];
+        creations(
+            &mut features,
+            &containers,
+            &items,
+            &records,
+            &places,
+            &spanned,
+        );
+        assert_eq!(
+            matches!(
+                &features[0].definition.operation,
+                FeatureOperation::Place(_)
+            ),
+            creates
+        );
+    }
+    records.design_parameter_scopes = vec![transfer];
+
     records.design_parameter_scopes[0]
         .occurrence_transfer_intent
         .as_mut()

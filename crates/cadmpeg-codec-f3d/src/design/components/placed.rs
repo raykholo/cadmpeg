@@ -21,6 +21,7 @@ use crate::records::feature::patterns::{
     DesignRectangularPatternConstruction, DesignRectangularPatternInstances,
 };
 use crate::records::feature::scope::{DesignParameterScope, DesignScopePayload};
+use crate::records::mesh::DesignOccurrenceKey;
 use crate::records::sketch_placement::SketchPlacementMatrix;
 use crate::records::xref::XrefReference;
 
@@ -66,6 +67,19 @@ pub(crate) fn read(
             DesignScopePayload::RPattern(Some(stored))
             | DesignScopePayload::RectangularPattern(Some(stored)) => {
                 patterned(scope, stored, sources)
+            }
+            DesignScopePayload::CPattern(Some(stored))
+            | DesignScopePayload::CircularPattern(Some(stored)) => {
+                stored.component.as_ref().and_then(|component| {
+                    repeated(
+                        scope,
+                        component
+                            .instances
+                            .iter()
+                            .map(|instance| &instance.occurrence_guid),
+                        sources,
+                    )
+                })
             }
             _ => None,
         };
@@ -230,7 +244,7 @@ fn transferred(
     .then(|| DesignPlacedOccurrences::joined(output.id.clone()))
 }
 
-/// The seed and then the generated instances of a component pattern.
+/// The seed and then the generated instances of a rectangular component pattern.
 fn patterned(
     scope: &DesignParameterScope,
     stored: &DesignRectangularPatternConstruction,
@@ -242,12 +256,25 @@ fn patterned(
     else {
         return None;
     };
+    repeated(
+        scope,
+        std::iter::once(seed)
+            .chain(generated)
+            .map(|instance| &instance.occurrence_guid),
+        sources,
+    )
+}
+
+/// The projected occurrences of the keys that a component pattern names.
+fn repeated<'a>(
+    scope: &DesignParameterScope,
+    keys: impl Iterator<Item = &'a DesignOccurrenceKey>,
+    sources: &Sources<'_>,
+) -> Option<DesignPlacedOccurrences> {
     let stream = crate::ids::native_stream(&scope.id).unwrap_or(crate::ids::DEFAULT_STREAM);
-    let occurrences = std::iter::once(seed)
-        .chain(generated)
-        .map(|instance| {
-            let named =
-                crate::record_ids::neutral_component_occurrence_id(&instance.occurrence_guid);
+    let occurrences = keys
+        .map(|key| {
+            let named = crate::record_ids::neutral_component_occurrence_id(key);
             sources
                 .paths
                 .expanded(stream, &named)

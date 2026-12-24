@@ -2,16 +2,20 @@
 //! Direct identity walks for native record fields.
 
 use super::{
-    DesignCircularPatternAxis, DesignCircularPatternConstruction, DesignPathPatternSettings,
-    DesignPatternAxisWrapper, DesignPatternComponentInstance, DesignPatternInstance, DesignPlane,
-    DesignRectangularPatternConstruction, DesignRectangularPatternInstances,
+    DesignCircularPatternAxis, DesignCircularPatternComponent,
+    DesignCircularPatternComponentInstance, DesignCircularPatternConstruction,
+    DesignPathPatternSettings, DesignPatternAxisWrapper, DesignPatternComponentInstance,
+    DesignPatternInstance, DesignPlane, DesignRectangularPatternConstruction,
+    DesignRectangularPatternInstances,
 };
 
 rewrite_native_enum!(DesignCircularPatternAxis, []; {
     Inline {origin, origin_offset, direction, direction_offset, entity_kind, record_length},
     HistoricalEdge {wrappers, persistent_identity, resolved},
 });
-rewrite_native_record!(DesignCircularPatternConstruction, []; {count, count_record_index, count_offset, angle, angle_record_index, angle_offset, axis, axis_record_index, selection_record_index});
+rewrite_native_record!(DesignCircularPatternConstruction, []; {count, count_record_index, count_offset, angle, angle_record_index, angle_offset, axis, axis_record_index, selection_record_index, component});
+rewrite_native_record!(DesignCircularPatternComponent, []; {component_guid, instances});
+rewrite_native_record!(DesignCircularPatternComponentInstance, []; {relation_record_index, occurrence_guid});
 rewrite_native_scalar!(DesignPathPatternSettings);
 rewrite_native_scalar!(DesignPatternAxisWrapper);
 rewrite_native_record!(DesignPatternComponentInstance, []; {instance, occurrence_guid});

@@ -25,6 +25,7 @@ use super::records::Records;
 use crate::design::features::{composed_name_loss, stored_name};
 use crate::ids::native_stream;
 use crate::records::feature::occurrence_transfer::DesignOccurrenceTransferMode;
+use crate::records::feature::scope::DesignScopePayload;
 use cadmpeg_ir::design::construction::{kinds, Construction, PostStep};
 use cadmpeg_ir::design::ops::assembly::PlacementBase;
 
@@ -94,7 +95,15 @@ pub(super) fn creations(
             continue;
         };
         if let Some(placed) = &scope.placed_occurrences {
-            existing.extend(placed.occurrences.iter().cloned());
+            // An earlier step placed the seed of a pattern.
+            let seeds = usize::from(matches!(
+                scope.payload(),
+                DesignScopePayload::CPattern(_)
+                    | DesignScopePayload::CircularPattern(_)
+                    | DesignScopePayload::RPattern(_)
+                    | DesignScopePayload::RectangularPattern(_)
+            ));
+            existing.extend(placed.occurrences.iter().skip(seeds).cloned());
         }
     }
     let mut candidates = HashMap::new();

@@ -13,6 +13,7 @@ mod axial_assembly;
 pub(crate) mod base_feature;
 mod boundary_fill;
 pub(crate) mod chamfer_set;
+mod circular_component;
 mod coil;
 mod combine;
 pub(crate) mod component_constructions;

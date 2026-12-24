@@ -10391,6 +10391,53 @@ Parsed by:
 | 16 | 1 | `fixed_one` | `u8` | little | spec | a short zero run of four bytes in place of the eight zero bytes · value `1` |
 | 17 | 4 | `entry_count` | `u32` | little | spec | a short zero run of four bytes in place of the eight zero bytes |
 
+## `circular_component_pattern_prologue`
+
+Spec §Assembly operands · layout: byte offsets · size: 30 B
+
+The placements start at offset 30.
+
+Parsed by:
+- `crates/cadmpeg-codec-f3d/src/design/decode/scopes/circular_component.rs`
+
+| Offset | Size | Field | Type | Endian | Src | Meaning |
+| -----: | ---: | ----- | ---- | ------ | --- | ------- |
+| 0 | 11 | `indexed_header` | `bytes[11]` | little | spec | nine zero bytes follow the indexed header, byte `1` and an empty property block follow at offset 20, one zero byte stands at offset 25, and offset 26 stores the u32 placement count |
+| 11 | 9 | `zero_run` | `bytes[9]` | little | spec | nine zero bytes follow the indexed header, byte `1` and an empty property block follow at offset 20, one zero byte stands at offset 25, and offset 26 stores the u32 placement count |
+| 20 | 1 | `block_flag` | `u8` | little | spec | nine zero bytes follow the indexed header, byte `1` and an empty property block follow at offset 20, one zero byte stands at offset 25, and offset 26 stores the u32 placement count · value `1` |
+| 21 | 4 | `property_count` | `u32` | little | spec | nine zero bytes follow the indexed header, byte `1` and an empty property block follow at offset 20, one zero byte stands at offset 25, and offset 26 stores the u32 placement count · value `0` |
+| 25 | 1 | `zero_byte` | `u8` | little | spec | nine zero bytes follow the indexed header, byte `1` and an empty property block follow at offset 20, one zero byte stands at offset 25, and offset 26 stores the u32 placement count · value `0` |
+| 26 | 4 | `placement_count` | `u32` | little | spec | nine zero bytes follow the indexed header, byte `1` and an empty property block follow at offset 20, one zero byte stands at offset 25, and offset 26 stores the u32 placement count |
+
+## `circular_component_pattern_path_prefix`
+
+Spec §Assembly operands · layout: byte offsets · size: 12 B
+
+The two LP-UTF16 GUIDs of the path follow.
+
+Parsed by:
+- `crates/cadmpeg-codec-f3d/src/design/decode/scopes/circular_component.rs`
+
+| Offset | Size | Field | Type | Endian | Src | Meaning |
+| -----: | ---: | ----- | ---- | ------ | --- | ------- |
+| 0 | 8 | `ordinal` | `u64` | little | spec | the u64 one-based ordinal, u32 `1`, the LP-UTF16 occurrence GUID, and the LP-UTF16 occurrence GUID of the seed |
+| 8 | 4 | `fixed_one` | `u32` | little | spec | the u64 one-based ordinal, u32 `1`, the LP-UTF16 occurrence GUID, and the LP-UTF16 occurrence GUID of the seed · value `1` |
+
+## `circular_component_pattern_trailer`
+
+Spec §Assembly operands · layout: byte offsets · size: 90 B
+
+Offsets are relative to the end of the last path. The scope reference table starts at offset 90.
+
+Parsed by:
+- `crates/cadmpeg-codec-f3d/src/design/decode/scopes/circular_component.rs`
+
+| Offset | Size | Field | Type | Endian | Src | Meaning |
+| -----: | ---: | ----- | ---- | ------ | --- | ------- |
+| 0 | 11 | `member_reference` | `bytes[11]` | little | spec | a marked local reference, the null GUID in LP-UTF16, and three zero bytes close the prologue |
+| 11 | 76 | `null_key` | `bytes[76]` | little | spec | a marked local reference, the null GUID in LP-UTF16, and three zero bytes close the prologue |
+| 87 | 3 | `zero_run` | `bytes[3]` | little | spec | a marked local reference, the null GUID in LP-UTF16, and three zero bytes close the prologue |
+
 ## `circular_pattern_older_payload_distribution`
 
 Spec §Assembly operands · layout: byte offsets · size: 13 B

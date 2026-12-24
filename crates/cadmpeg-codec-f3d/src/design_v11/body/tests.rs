@@ -1031,6 +1031,7 @@ pub(super) fn circular_with(
     };
     let (symmetric, suppressed) = payload.unzip();
     *slot = Some(DesignCircularPatternConstruction {
+        component: None,
         axis_separator_flag_offset: separator.then_some(0),
         symmetric: symmetric.map(|value| Located { value, offset: 0 }),
         suppressed: suppressed.map(|value| Located { value, offset: 0 }),

@@ -159,6 +159,25 @@ fn circular_axis_control_seven_reads_the_unpadded_direction_frame() {
     assert!(parse(&bytes).is_none());
 }
 
+#[test]
+fn circular_axis_entity_kind_eleven_reads_only_as_an_axis() {
+    let mut bytes = spacing_direction_frame();
+    let parse = |bytes: &[u8]| {
+        super::super::exact_extended_circular_pattern_axis(bytes, 0, 221, 20, 23, 10)
+    };
+    let expected = parse(&bytes).unwrap();
+    bytes[89..93].copy_from_slice(&11u32.to_le_bytes());
+    assert_eq!(parse(&bytes), Some(expected));
+    assert!(
+        super::super::exact_rectangular_pattern_direction(&bytes, 0, 221, 20, 23, 10).is_none()
+    );
+    let mut flagged = bytes.clone();
+    flagged[93] = 1;
+    assert!(parse(&flagged).is_none());
+    bytes[89..93].copy_from_slice(&12u32.to_le_bytes());
+    assert!(parse(&bytes).is_none());
+}
+
 /// The pattern scope that the payload fixtures name.
 fn payload_scope() -> DesignParameterScope {
     let mut scope = DesignParameterScope::empty(

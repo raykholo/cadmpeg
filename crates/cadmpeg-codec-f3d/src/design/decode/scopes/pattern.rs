@@ -1277,6 +1277,7 @@ pub(super) fn exact_circular_pattern_construction_with_owners(
             axis,
             axis_record_index,
             selection_record_index,
+            component: None,
             axis_separator_flag_offset: match separator_flag_offset {
                 Some(offset) => Some(u64::try_from(offset).ok()?),
                 None => None,

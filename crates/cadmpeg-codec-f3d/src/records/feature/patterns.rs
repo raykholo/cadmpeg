@@ -81,7 +81,55 @@ pub(crate) struct DesignCircularPatternConstruction {
         deserialize_with = "deserialize_circular_suppressed"
     )]
     pub(crate) suppressed: Option<Located<Vec<u32>>>,
+    /// The component that the pattern repeats.
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "deserialize_circular_component"
+    )]
+    pub(crate) component: Option<DesignCircularPatternComponent>,
 }
+
+/// The occurrences of the one component that a circular pattern repeats.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub(crate) struct DesignCircularPatternComponent {
+    pub(crate) component_guid: DesignRelaxedGuidText,
+    /// The seed and then the generated occurrences in stored order.
+    pub(crate) instances: Vec<DesignCircularPatternComponentInstance>,
+}
+
+/// One occurrence of a circular component pattern.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub(crate) struct DesignCircularPatternComponentInstance {
+    /// The relation record that names the occurrence carrier.
+    pub(crate) relation_record_index: u32,
+    pub(crate) occurrence_guid: DesignOccurrenceKey,
+    /// The placement at the pattern operation; `None` is the identity.
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "deserialize_circular_instance_transform"
+    )]
+    pub(crate) transform: Option<Located<SketchPlacementMatrix>>,
+}
+
+impl DesignCircularPatternComponentInstance {
+    pub(crate) fn placement(&self) -> SketchPlacementMatrix {
+        self.transform
+            .map_or(SketchPlacementMatrix::IDENTITY, |frame| frame.value)
+    }
+}
+
+cadmpeg_core::named_optional_field!(
+    deserialize_circular_component,
+    DesignCircularPatternComponent,
+    "component"
+);
+cadmpeg_core::named_optional_field!(
+    deserialize_circular_instance_transform,
+    Located<SketchPlacementMatrix>,
+    "transform"
+);
 
 cadmpeg_core::named_optional_field!(deserialize_symmetric, Located<bool>, "symmetric");
 cadmpeg_core::named_optional_field!(

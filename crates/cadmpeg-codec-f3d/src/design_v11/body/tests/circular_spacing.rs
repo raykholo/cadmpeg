@@ -442,3 +442,117 @@ fn a_circular_pattern_without_a_read_payload_assumes_equal_spacing() {
         "equal spacing and its separator byte"
     ));
 }
+
+/// A pattern of `turns.len() + 1` occurrences over `angle` about the axis of
+/// `circular_with`, whose generated placements turn the seed by `turns`.
+fn component_pattern(angle: f64, turns: &[f64]) -> DesignParameterScope {
+    use crate::records::feature::patterns::{
+        DesignCircularPatternComponent, DesignCircularPatternComponentInstance,
+    };
+    let count = u32::try_from(turns.len() + 1).unwrap();
+    let mut scope = circular_with(count, angle, None, false);
+    let DesignScopePayloadMut::CPattern(Some(stored)) = scope.payload_mut() else {
+        panic!("circular pattern scope")
+    };
+    // The axis passes through (1, 0, 0) cm along z, and the seed lies at (3, 0, 5) cm.
+    let instances = std::iter::once(0.0)
+        .chain(turns.iter().copied())
+        .enumerate()
+        .map(|(position, turn)| {
+            let (sin, cos) = turn.sin_cos();
+            DesignCircularPatternComponentInstance {
+                relation_record_index: 700 + u32::try_from(position).unwrap(),
+                occurrence_guid: format!("aaaaaaaa-bbbb-4ccc-8ddd-{position:012}")
+                    .try_into()
+                    .unwrap(),
+                transform: Some(Located {
+                    value: [
+                        [cos, -sin, 0.0, 1.0 + 2.0 * cos],
+                        [sin, cos, 0.0, 2.0 * sin],
+                        [0.0, 0.0, 1.0, 5.0],
+                        [0.0, 0.0, 0.0, 1.0],
+                    ]
+                    .try_into()
+                    .unwrap(),
+                    offset: 0,
+                }),
+            }
+        })
+        .collect();
+    stored.component = Some(DesignCircularPatternComponent {
+        component_guid: "11111111-2222-4333-8444-555555555555"
+            .to_owned()
+            .try_into()
+            .unwrap(),
+        instances,
+    });
+    scope.placed_occurrences = Some(
+        crate::records::feature::assembly_features::DesignPlacedOccurrences {
+            occurrences: ["seed", "a", "b"][..turns.len() + 1]
+                .iter()
+                .map(|key| occurrence(key))
+                .collect(),
+            unjoined: Vec::new(),
+        },
+    );
+    scope
+}
+
+#[test]
+fn a_circular_component_pattern_states_its_seed_and_the_sides_that_its_placements_show() {
+    use std::f64::consts::{FRAC_PI_2, FRAC_PI_4, TAU};
+    for (angle, turns) in [
+        (FRAC_PI_2, vec![FRAC_PI_2]),
+        (FRAC_PI_2, vec![FRAC_PI_4, FRAC_PI_2]),
+        (TAU, vec![TAU / 3.0, 2.0 * TAU / 3.0]),
+    ] {
+        let stated = Document::new([component_pattern(angle, &turns)])
+            .occurrences(&["seed", "a", "b"])
+            .stated();
+        assert!(!stated.noted(F3dLossCode::FeatureCircularPatternControlsAssumed));
+        assert!(!stated.lost("the sides of the angular run"));
+        assert!(!stated.lost("an instance of the pattern"));
+        let FeatureOperation::ComponentPattern(pattern) = stated.operation else {
+            panic!("expected a component pattern")
+        };
+        assert_eq!(picks(&pattern.seeds).len(), 1);
+        assert_eq!(
+            pattern
+                .instances
+                .iter()
+                .map(|instance| (instance.index.0.clone(), instance.occurrences.clone()))
+                .collect::<Vec<_>>(),
+            [(vec![1], vec![occurrence("a")]), (vec![2], vec![occurrence("b")])][..turns.len()]
+        );
+        let PatternLayout::Circular(layout) = &pattern.layout else {
+            panic!("expected a circular layout")
+        };
+        assert_eq!(layout.angular.sides, Some(RunSides::One));
+    }
+}
+
+#[test]
+fn a_circular_component_pattern_with_other_placements_states_no_sides() {
+    use std::f64::consts::{FRAC_PI_2, FRAC_PI_4};
+    for turns in [
+        vec![-FRAC_PI_2],
+        vec![FRAC_PI_4, -FRAC_PI_4],
+        vec![FRAC_PI_2, FRAC_PI_4],
+    ] {
+        let stated = Document::new([component_pattern(FRAC_PI_2, &turns)])
+            .occurrences(&["seed", "a", "b"])
+            .stated();
+        assert!(stated.noted(F3dLossCode::FeatureCircularPatternControlsAssumed));
+        assert!(stated.lost("the sides of the angular run"));
+        assert!(stated.lost("an instance of the pattern"));
+        let FeatureOperation::ComponentPattern(pattern) = stated.operation else {
+            panic!("expected a component pattern")
+        };
+        assert_eq!(picks(&pattern.seeds).len(), 1);
+        assert!(pattern.instances.is_empty());
+        let PatternLayout::Circular(layout) = &pattern.layout else {
+            panic!("expected a circular layout")
+        };
+        assert_eq!(layout.angular.sides, None);
+    }
+}
