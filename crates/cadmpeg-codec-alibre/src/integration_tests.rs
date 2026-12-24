@@ -29,6 +29,7 @@ mod kernel_dialect;
 mod radius_law;
 mod robustness;
 mod selections;
+mod sketch_constraints;
 mod step_twins;
 
 pub(crate) mod assembly;

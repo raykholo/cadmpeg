@@ -12,6 +12,7 @@ use cadmpeg_core::CodecError;
 use cadmpeg_ir::products::ProductDefinitionKind;
 use cadmpeg_ir::report::loss::LossNote;
 
+use crate::constraint_check::Geometry;
 use crate::loss::AlibreLossCode;
 use crate::part21::{Instance, Part21, Value};
 use crate::units::{display_units, DisplayUnits};
@@ -806,10 +807,20 @@ impl<'a> Reader<'a> {
             "a block context is not a CONSTRAINTCONTEXTUV",
         )?;
         let points = Sketch::point_index(&out.points);
+        let geometry = Geometry::new(&points, &out.primitives);
         for constraint in context.arg(0).and_then(Value::refs).unwrap_or_default() {
-            match self.constraint(constraint, &points, &owner_of, &axes)? {
+            let read = match self.constraint(constraint, &points, &owner_of, &axes)? {
+                Read::Mapped(mapped) => geometry
+                    .refuses(&mapped)
+                    .map_or(Read::Mapped(mapped), Read::Unmapped),
+                Read::Implied { kind, point } => geometry
+                    .refuses_own_point(kind, point)
+                    .map_or(Read::Implied { kind, point }, Read::Unmapped),
+                unmapped @ Read::Unmapped(_) => unmapped,
+            };
+            match read {
                 Read::Mapped(constraint) => out.constraints.push(constraint),
-                Read::Implied => {}
+                Read::Implied { .. } => {}
                 Read::Unmapped(reason) => self.history.losses.push(
                     AlibreLossCode::HistoryConstraintUnmapped.note(format!(
                         "sketch {} holds the constraint record #{constraint} ({}, kind {:?}), which the history does not map: {reason}",
@@ -1156,6 +1167,10 @@ impl<'a> Reader<'a> {
                 .and_then(|point| point.owner)
                 .is_some_and(|(owner, _)| owner_of.get(&q) == Some(&owner))
         };
+        let line_of = |id: u32| {
+            self.part.of(id, "REFERENCEAXISUV")?;
+            owner_of.get(&id)
+        };
         Ok(match kind {
             6 if point(*a).is_some() && point(*b).is_some() => {
                 Read::Mapped(Constraint::Coincident {
@@ -1164,9 +1179,10 @@ impl<'a> Reader<'a> {
                     b: *b,
                 })
             }
-            2 | 6 if binds(*a, *b) || binds(*b, *a) => Read::Implied,
+            2 | 6 if binds(*a, *b) => Read::Implied { kind, point: *a },
+            2 | 6 if binds(*b, *a) => Read::Implied { kind, point: *b },
             4 => match (axis_of(*a), axis_of(*b)) {
-                (Some(axis), None) => owner_of.get(b).map_or(
+                (Some(axis), None) => line_of(*b).map_or(
                     Read::Unmapped("the pair kind or operands have no mapped relation"),
                     |line| {
                         Read::Mapped(Constraint::Parallel {
@@ -1176,7 +1192,7 @@ impl<'a> Reader<'a> {
                         })
                     },
                 ),
-                (None, Some(axis)) => owner_of.get(a).map_or(
+                (None, Some(axis)) => line_of(*a).map_or(
                     Read::Unmapped("the pair kind or operands have no mapped relation"),
                     |line| {
                         Read::Mapped(Constraint::Parallel {
@@ -1195,8 +1211,11 @@ impl<'a> Reader<'a> {
 
 enum Read {
     Mapped(Constraint),
-    /// The point roles of the primitives state the constraint.
-    Implied,
+    /// The role of `point` on its own primitive states the constraint.
+    Implied {
+        kind: i64,
+        point: u32,
+    },
     Unmapped(&'static str),
 }
 

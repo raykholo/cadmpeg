@@ -211,7 +211,9 @@ The reference entities of a primitive are:
 | 2 | `REFERENCECIRCLEUV`, `REFERENCEPOINTUV` of its centre | The point is the centre of the circle. |
 | 4 | sketch axis, `REFERENCEAXISUV` of a line | The line is parallel to the sketch axis. |
 
-A constraint entity other than `CONSTRAINTPAIRUV` charges `alibre/history.sketch-constraint-unmapped`. The sketch and the operations that use it remain readable.
+The stored geometry holds each constraint: the points coincide, the line runs along the axis, and the point of kind 2 or 6 lies at the centre or the end of its own curve. The decoder maps a pair only where this is true within 1e-5 mm, the linear tolerance of the body header. A rectangle holds 16 pairs: its four lines store two end points of kind 6 and one axis of kind 4 each, and its corners four pairs of points (`box`).
+
+A pair that the geometry does not hold, a pair of another kind or of other operands, and a constraint entity other than `CONSTRAINTPAIRUV` charge `alibre/history.sketch-constraint-unmapped` with the reason. The sketch and the operations that use it remain readable.
 
 `CONSTRAINTDISTANCEUV` attribute 0 holds two point references. Attribute 2 holds their aligned distance in centimetres. The decoder maps the distance when both points have sketch entities and their separation agrees within 1e-6 mm. An unmapped constraint loss states the record class, pair-kind code, and reader reason.
 

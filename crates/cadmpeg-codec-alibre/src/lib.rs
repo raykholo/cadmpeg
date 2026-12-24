@@ -18,6 +18,7 @@
 
 mod assembly;
 mod autograph;
+mod constraint_check;
 mod container;
 mod coverage;
 mod decode;
