@@ -13,6 +13,7 @@ use cadmpeg_ir::products::ProductDefinitionKind;
 use cadmpeg_ir::report::loss::LossNote;
 
 use crate::constraint_check::Geometry;
+use crate::dimension_check;
 use crate::loss::AlibreLossCode;
 use crate::part21::{Instance, Part21, Value};
 use crate::units::{display_units, DisplayUnits};
@@ -263,6 +264,8 @@ pub(crate) struct DimensionAnnotation {
     pub(crate) parameter: usize,
     pub(crate) plane: Frame,
     pub(crate) points: [Vec2; 3],
+    /// The direction of the dimension axis in the plane.
+    pub(crate) direction: Option<Vec2>,
 }
 
 #[derive(Debug, Default)]
@@ -1785,7 +1788,15 @@ impl<'a> Reader<'a> {
             parameter: self.parameter(parameter)?,
             plane,
             points,
+            direction: self.dimension_direction(linear),
         })
+    }
+
+    /// The direction of the axis (attribute 18) of a linear dimension.
+    fn dimension_direction(&self, linear: &Instance) -> Option<Vec2> {
+        let axis = self.part.of(linear.arg(18)?.as_ref()?, "OWNEDAXISUV")?;
+        let placement = self.part.of(axis.arg(0)?.as_ref()?, "AXIS1_PLACEMENT")?;
+        direction2(self.part, placement.arg(2)?.as_ref()?).ok()
     }
 
     fn dimension_annotations(&mut self, operation: &Instance, state: &str) {
@@ -1799,8 +1810,19 @@ impl<'a> Reader<'a> {
                 .and_then(|record| self.dimension_annotation(record));
             let detail = match result {
                 Ok(annotation) => {
+                    let measured = self
+                        .history
+                        .parameters
+                        .get(annotation.parameter)
+                        .filter(|parameter| parameter.kind == ParameterKind::Length)
+                        .map(|parameter| parameter.value);
+                    let relations = dimension_check::describe(
+                        &annotation.points,
+                        annotation.direction,
+                        measured,
+                    );
                     self.history.dimension_annotations.push(annotation);
-                    "parameter and placement retained; annotation style, measurement format and axis role remain unmapped".to_owned()
+                    format!("parameter and placement retained; {relations}; text place, annotation style, and measurement format remain unmapped")
                 }
                 Err(reason) => format!("dimension record unread: {reason}"),
             };

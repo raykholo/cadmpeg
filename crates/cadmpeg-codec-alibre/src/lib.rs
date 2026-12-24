@@ -24,6 +24,7 @@ mod coverage;
 mod decode;
 mod design;
 mod dialect;
+mod dimension_check;
 mod equation;
 mod expand;
 mod faces;
