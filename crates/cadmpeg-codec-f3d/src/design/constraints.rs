@@ -171,14 +171,13 @@ pub(crate) fn project_sketch_constraints(
                 None
             };
             if definition.is_none() {
-                definition =
-                    exact_rectangular_pattern(
-                        relation,
-                        scope,
-                        parameters,
-                        &semantic_entities,
-                        linear_tolerance,
-                    )?;
+                definition = exact_rectangular_pattern(
+                    relation,
+                    scope,
+                    parameters,
+                    &semantic_entities,
+                    linear_tolerance,
+                )?;
             }
             if definition.is_none() {
                 definition = exact_circular_pattern(
@@ -956,9 +955,7 @@ fn mapped_sketch_geometry_matches(
                 center: b,
                 radius: br,
             }),
-        ) => {
-            point_matches(a.get(), b.get()) && scalar_within(ar.get(), br.get(), linear_tolerance)
-        }
+        ) => point_matches(a.get(), b.get()) && scalar_within(ar.get(), br.get(), linear_tolerance),
         (
             SketchGeometry::Curve(PlanarCurve::Arc {
                 center: a,

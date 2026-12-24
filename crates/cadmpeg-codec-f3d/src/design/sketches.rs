@@ -358,12 +358,9 @@ impl SketchCircularPattern {
         let mut entities = HashSet::from([&self.center]);
         !self.seed.is_empty()
             && !self.instances.is_empty()
-            && self
-                .instances
-                .iter()
-                .all(|instance| {
-                    instance.entities.is_empty() || instance.entities.len() == self.seed.len()
-                })
+            && self.instances.iter().all(|instance| {
+                instance.entities.is_empty() || instance.entities.len() == self.seed.len()
+            })
             && self
                 .seed
                 .iter()

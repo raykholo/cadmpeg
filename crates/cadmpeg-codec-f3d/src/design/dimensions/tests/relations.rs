@@ -631,11 +631,8 @@ fn a_stored_offset_relation_can_hold_its_sources_before_its_results() {
     let line = |id: &str, start: [f64; 2], end: [f64; 2]| {
         offset_test_entity(
             &format!("generated:test:line#{id}"),
-            SketchGeometry::line(
-                Point2::new(start[0], start[1]),
-                Point2::new(end[0], end[1]),
-            )
-            .unwrap(),
+            SketchGeometry::line(Point2::new(start[0], start[1]), Point2::new(end[0], end[1]))
+                .unwrap(),
         )
     };
     let bottom = line("bottom", [0.0, 0.0], [45.0, 0.0]);
@@ -1607,22 +1604,15 @@ fn a_named_symmetry_or_midpoint_holds_within_the_document_tolerance() {
     ] {
         assert!(named_constraint_at_tolerance(kind, &members, TOLERANCE).is_none());
     }
-    assert!(
-        named_constraint_at_tolerance(SketchConstraintKind::Symmetry, &members, 0.0).is_none()
-    );
+    assert!(named_constraint_at_tolerance(SketchConstraintKind::Symmetry, &members, 0.0).is_none());
 
-    let point = |id: &str, v: f64| {
-        sketch_entity(id, SketchGeometry::point(Point2::new(0.0, v)).unwrap())
-    };
+    let point =
+        |id: &str, v: f64| sketch_entity(id, SketchGeometry::point(Point2::new(0.0, v)).unwrap());
     let middle = point("generated:test:point#middle", 5.000_002);
     let beside = point("generated:test:point#beside", 5.000_02);
     assert!(exact_atomic_constraint(SketchConstraintKind::Midpoint, &[&axis, &middle]).is_none());
     assert_eq!(
-        named_constraint_at_tolerance(
-            SketchConstraintKind::Midpoint,
-            &[&axis, &middle],
-            TOLERANCE
-        ),
+        named_constraint_at_tolerance(SketchConstraintKind::Midpoint, &[&axis, &middle], TOLERANCE),
         Some(SketchConstraintDefinition::Midpoint {
             point: SketchLocus::Entity(middle.id().clone()),
             entity: axis.id().clone(),

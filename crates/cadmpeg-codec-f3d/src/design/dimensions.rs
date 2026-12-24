@@ -4943,11 +4943,13 @@ pub(super) fn named_constraint_at_tolerance(
         SketchConstraintKind::Symmetry => {
             let (first, second, axis) =
                 reflected_symmetry_within(entities, linear_tolerance, linear_tolerance)?;
-            Some(crate::design::sketches::SketchConstraintDefinition::Symmetric {
-                first: SketchLocus::Entity(first.id().clone()),
-                second: SketchLocus::Entity(second.id().clone()),
-                axis: axis.id().clone(),
-            })
+            Some(
+                crate::design::sketches::SketchConstraintDefinition::Symmetric {
+                    first: SketchLocus::Entity(first.id().clone()),
+                    second: SketchLocus::Entity(second.id().clone()),
+                    axis: axis.id().clone(),
+                },
+            )
         }
         _ => None,
     }
@@ -7458,13 +7460,7 @@ fn reflected_geometry_matches_at_tolerance(
     axis_end: &Point2,
     linear_tolerance: f64,
 ) -> bool {
-    reflected_geometry_matches_within(
-        first,
-        second,
-        [axis_start, axis_end],
-        linear_tolerance,
-        0.0,
-    )
+    reflected_geometry_matches_within(first, second, [axis_start, axis_end], linear_tolerance, 0.0)
 }
 
 fn reflected_geometry_matches_within(
@@ -7582,8 +7578,7 @@ fn reflected_geometry_matches_within(
             let Some(reflected_end) = reflect_point(first_end.get(), *axis_start, *axis_end) else {
                 return false;
             };
-            close(reflected_start, second_start.get())
-                && close(reflected_end, second_end.get())
+            close(reflected_start, second_start.get()) && close(reflected_end, second_end.get())
                 || close(reflected_start, second_end.get())
                     && close(reflected_end, second_start.get())
         }
@@ -7660,10 +7655,8 @@ fn reflected_geometry_matches_within(
             let second_start =
                 arc_point(second_center.get(), second_radius.get(), second_start.get());
             let second_end = arc_point(second_center.get(), second_radius.get(), second_end.get());
-            close(reflected_start, second_start)
-                && close(reflected_end, second_end)
-                || close(reflected_start, second_end)
-                    && close(reflected_end, second_start)
+            close(reflected_start, second_start) && close(reflected_end, second_end)
+                || close(reflected_start, second_end) && close(reflected_end, second_start)
         }
         _ => false,
     }

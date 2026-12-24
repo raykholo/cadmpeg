@@ -568,7 +568,7 @@ fn rectangular_pattern_transfers_two_instances_in_both_distance_forms() {
         let parameters = rectangular_parameters(2, 1.5);
         let Some(SketchConstraintDefinition::RectangularPattern { pattern }) =
             exact_rectangular_pattern(&relation, "native", &parameters, &[&seed, &second], 0.0)
-            .unwrap()
+                .unwrap()
         else {
             panic!("two-instance rectangular pattern did not resolve");
         };
@@ -830,20 +830,18 @@ fn a_rectangular_pattern_keeps_the_place_of_a_suppressed_instance() {
     let second = grid_point_entity("generated:test:point#second", 0.0, 10.0);
     let diagonal = grid_point_entity("generated:test:point#diagonal", 15.0, 10.0);
     let parameters = rectangular_grid_parameters([2, 2], [1.5, 1.0]);
-    let rows = |suppressed: &[u32]| {
-        match exact_rectangular_pattern(
-            &suppressed_grid_relation([2, 2], [1.5, 1.0], suppressed),
-            "native",
-            &parameters,
-            &[&seed, &second, &diagonal],
-            0.0,
-        )
-        .unwrap()
-        {
-            Some(SketchConstraintDefinition::RectangularPattern { pattern }) => Some(pattern.rows),
-            None => None,
-            definition => panic!("a rectangular pattern: {definition:#?}"),
-        }
+    let rows = |suppressed: &[u32]| match exact_rectangular_pattern(
+        &suppressed_grid_relation([2, 2], [1.5, 1.0], suppressed),
+        "native",
+        &parameters,
+        &[&seed, &second, &diagonal],
+        0.0,
+    )
+    .unwrap()
+    {
+        Some(SketchConstraintDefinition::RectangularPattern { pattern }) => Some(pattern.rows),
+        None => None,
+        definition => panic!("a rectangular pattern: {definition:#?}"),
     };
     assert_eq!(
         rows(&[1]),
