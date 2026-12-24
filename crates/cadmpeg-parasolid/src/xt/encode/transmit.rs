@@ -1723,8 +1723,13 @@ struct PcurveUnits {
     /// The factor from the neutral `v` parameter to the written `v`
     /// parameter. A linear sweep with a sweep vector of length `L` is written
     /// with the unit direction, so its written `v` is `L` times the neutral
-    /// `v`; every other surface keeps its `v`.
+    /// `v`, and a sphere of negative radius, written with the magnitude,
+    /// negates it. Every other surface keeps its `v`.
     v_scale: f64,
+    /// The offsets from the neutral to the written parameters, in neutral
+    /// units after `v_scale`. A signed sphere or tube radius is written as
+    /// its magnitude, whose chart names the same point half a turn away.
+    shift: [f64; 2],
 }
 
 impl PcurveUnits {
@@ -1733,7 +1738,17 @@ impl PcurveUnits {
         Self {
             class,
             v_scale: 1.0,
+            shift: [0.0; 2],
         }
+    }
+
+    /// The written parameters of the neutral pair `uv`, in neutral units.
+    fn written(self, uv: [f64; 2]) -> [f64; 2] {
+        let [u, v] = [uv[0], uv[1] * self.v_scale];
+        if self.shift == [0.0; 2] {
+            return [u, v];
+        }
+        [u + self.shift[0], v + self.shift[1]]
     }
 }
 
@@ -1764,19 +1779,42 @@ fn support_pcurve_unit_class(
         Some(ProceduralSurfaceDefinition::AxisRevolution(rev)) => {
             (if line(rev.directrix()) { 3 } else { 4 }, 1.0)
         }
-        _ => (pcurve_unit_class(surface).class, 1.0),
+        _ => return pcurve_unit_class(surface),
     };
-    PcurveUnits { class, v_scale }
+    PcurveUnits {
+        v_scale,
+        ..PcurveUnits::of(class)
+    }
 }
 
 fn pcurve_unit_class(surface: &SurfaceGeometry) -> PcurveUnits {
-    PcurveUnits::of(match surface {
+    let units = PcurveUnits::of(match surface {
         SurfaceGeometry::Solved(SolvedSurfaceGeometry::Plane(_)) => 0,
         SurfaceGeometry::Solved(
             SolvedSurfaceGeometry::Cylinder(_) | SolvedSurfaceGeometry::Cone(_),
         ) => 1,
         _ => 2,
-    })
+    });
+    match surface {
+        SurfaceGeometry::Solved(SolvedSurfaceGeometry::Sphere(sphere))
+            if sphere.radius().get() < 0.0 =>
+        {
+            PcurveUnits {
+                v_scale: -1.0,
+                shift: [std::f64::consts::PI, 0.0],
+                ..units
+            }
+        }
+        SurfaceGeometry::Solved(SolvedSurfaceGeometry::Torus(torus))
+            if torus.minor_radius().get() < 0.0 =>
+        {
+            PcurveUnits {
+                shift: [0.0, std::f64::consts::PI],
+                ..units
+            }
+        }
+        _ => units,
+    }
 }
 
 /// The `INTERSECTION_DATA` values of the complete support lanes of `chart`, each
@@ -1845,7 +1883,7 @@ fn serialized_pcurve_uv(
     profile: &EmitterProfile<'_>,
     uv: [f64; 2],
 ) -> [f64; 2] {
-    let uv = [uv[0], uv[1] * unit_class.v_scale];
+    let uv = unit_class.written(uv);
     pcurve_lanes(unit_class.class).map(|(lane, in_metres)| {
         if in_metres {
             metres(uv[lane], profile)
@@ -1863,7 +1901,7 @@ fn serialized_pcurve_pole(
     uv: [f64; 2],
     weight: f64,
 ) -> [f64; 2] {
-    let uv = [uv[0], uv[1] * unit_class.v_scale];
+    let uv = unit_class.written(uv);
     pcurve_lanes(unit_class.class).map(|(lane, in_metres)| {
         if in_metres {
             super::length::weighted_metres(uv[lane], weight, profile.length_scale)
@@ -2662,9 +2700,9 @@ fn write_surfaces(out: &mut Sink, sources: &mut Sources<'_>) -> Result<(), Codec
                 } else {
                     major
                 };
-                // The tube of a negative minor radius is the same tube, its
-                // normal pointing out of it, so the record states the
-                // magnitude.
+                // The tube of a negative minor radius is the same tube with
+                // the same normal at each point, so the record states the
+                // magnitude, and `PcurveUnits` moves the latitudes.
                 let minor = metres(torus.minor_radius().get().abs(), sources.profile);
                 analytic_record(out, kind::TORUS, xmt, owner, |f| {
                     f.vector(metres_vec(centre, sources.profile));

@@ -1348,6 +1348,61 @@ fn a_pcurve_on_a_procedural_surface_states_unscaled_parameters() {
     );
 }
 
+/// Tolerance of a point that two charts of one surface state, in millimetres.
+const CHART_POINT_TOLERANCE: f64 = 1.0e-12;
+
+#[test]
+fn a_pcurve_on_a_signed_sphere_or_tube_states_the_chart_of_the_written_magnitude() {
+    use super::{pcurve_unit_class, serialized_pcurve_uv};
+    use cadmpeg_ir::geometry::analytic::{SphereSurface, TorusSurface};
+    use cadmpeg_ir::geometry::{SolvedSurfaceGeometry, SurfaceGeometry};
+    use cadmpeg_ir::math::{Point3, Vector3};
+    let origin = Point3::new(1.0, 2.0, 3.0);
+    let axis = Vector3::new(0.0, 0.0, 1.0);
+    let reference = Vector3::new(1.0, 0.0, 0.0);
+    let torus = |major: f64, minor: f64, reversed: bool| {
+        let torus = TorusSurface::try_new(origin, axis, reference, major, minor).expect("torus");
+        SurfaceGeometry::Solved(SolvedSurfaceGeometry::Torus(
+            TorusSurface::with_parameter_frame_reversed(
+                torus.center(),
+                *torus.frame(),
+                torus.major_radius(),
+                torus.minor_radius(),
+                reversed,
+            ),
+        ))
+    };
+    let sphere = |radius: f64| {
+        SurfaceGeometry::Solved(SolvedSurfaceGeometry::Sphere(
+            SphereSurface::try_new(origin, axis, reference, radius).expect("sphere"),
+        ))
+    };
+    let profile = profile();
+    for (signed, written) in [
+        (torus(5.0, -1.0, false), torus(5.0, 1.0, false)),
+        (torus(1.0, -3.0, false), torus(1.0, 3.0, false)),
+        (torus(1.0, -3.0, true), torus(1.0, 3.0, true)),
+        (torus(1.0, 3.0, true), torus(1.0, 3.0, true)),
+        (sphere(-4.0), sphere(4.0)),
+    ] {
+        for uv in [[0.25, 0.5], [2.0, 2.75], [-1.0, -0.75]] {
+            let at = |geometry: &SurfaceGeometry, [u, v]: [f64; 2]| {
+                cadmpeg_ir::eval::decode::surface_point(
+                    cadmpeg_ir::eval::admission::EvaluationAdmission::Standard,
+                    geometry,
+                    u,
+                    v,
+                )
+                .expect("a point")
+                .get()
+            };
+            let stated = serialized_pcurve_uv(pcurve_unit_class(&signed), &profile, uv);
+            let distance = at(&signed, uv).vector_from(at(&written, stated)).norm();
+            assert!(distance <= CHART_POINT_TOLERANCE, "{signed:?} at {uv:?}");
+        }
+    }
+}
+
 /// Tolerance of a unit direction length the writer derives in binary64.
 const DERIVED_UNIT_LENGTH_TOLERANCE: f64 = 1.0e-12;
 
