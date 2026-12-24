@@ -14,6 +14,7 @@ use cadmpeg_ir::native::NativeToken;
 
 use crate::decode;
 use crate::loss::F3dLossCode;
+use crate::writer::generate::torus::NativeTorus;
 use crate::writer::primitives::f3d_native;
 use cadmpeg_asm::nurbs::reader::LEN_TO_MM;
 use cadmpeg_ir::report::loss::LossNote;
@@ -22,6 +23,7 @@ pub(crate) mod edits;
 mod geometry;
 pub(super) mod parameters;
 pub(crate) mod records;
+mod torus_sheets;
 mod user_knots;
 use edits::{
     assumed_body_display_loss, validate_act_appearance_bindings, validate_act_entity_edits,
@@ -225,9 +227,16 @@ pub(crate) fn write_semantic(
             _ => None,
         })
         .collect::<BTreeMap<_, _>>();
-    let pcurve_edits = validate_pcurve_edits(&baseline.ir().geometry, &target.geometry)?;
     let edited_surfaces =
         validate_surface_edits(&baseline.ir().geometry.surfaces, &target.geometry.surfaces)?;
+    let retained_sheets = torus_sheets::retained_sheets(baseline.ir(), natives.baseline);
+    let target_sheets =
+        torus_sheets::edited_sheets(ctx, &retained_sheets, target, &edited_surfaces)?;
+    let pcurve_edits = validate_pcurve_edits(
+        &baseline.ir().geometry,
+        &target.geometry,
+        [&retained_sheets, &target_sheets],
+    )?;
     let mut before_surfaces = BTreeMap::new();
     for item in &baseline.ir().geometry.surfaces {
         if edited_surfaces.contains(item.id.as_str()) {
@@ -354,7 +363,13 @@ pub(crate) fn write_semantic(
             range[1] += shift;
         }
     }
-    let face_sense_edits = validate_face_sense_edits(natives, baseline.ir(), target)?;
+    let face_sense_edits = validate_face_sense_edits(
+        natives,
+        baseline.ir(),
+        target,
+        &edited_surfaces,
+        &target_sheets,
+    )?;
     let coedge_sense_edits =
         validate_coedge_sense_edits(&baseline.ir().geometry.coedges, &target.geometry.coedges)?;
     let history_state_edits = validate_history_state_edits(natives, |histories| {
@@ -692,7 +707,9 @@ pub(crate) fn write_semantic(
                 let center = torus_surface.center().get();
                 let axis = *torus_surface.frame().axis().as_raw();
                 let ref_direction = *torus_surface.frame().reference().as_raw();
-                let major_radius = torus_surface.major_radius().get();
+                let major_radius =
+                    NativeTorus::new(&torus_surface, target_sheets.get(&surface.id).copied())
+                        .major_radius();
                 let minor_radius = torus_surface.minor_radius().get();
                 edited_surfaces.contains(surface.id.as_str()).then(|| {
                     (

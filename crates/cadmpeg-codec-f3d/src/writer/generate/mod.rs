@@ -33,6 +33,7 @@ mod records;
 mod reduce;
 mod renames;
 mod smbh;
+pub(in crate::writer) mod torus;
 use preconditions::{
     body_members_naming, replaced_by_stamp, shadowing_record_headers, shared_body_visibilities,
     sketch_curve_links_naming, sketch_records_naming, typed_sketch_indices, unowned_sketch_records,

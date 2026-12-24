@@ -38,10 +38,15 @@ use cadmpeg_ir::eval::admission::EvaluationAdmission;
 use cadmpeg_ir::eval::decode::curve_point_solved;
 use cadmpeg_ir::eval::EvaluationFailure;
 use cadmpeg_ir::geometry::legacy_cache::FitTolerance;
+use cadmpeg_ir::geometry::procedural_surfaces::ProceduralSurfaceDefinition;
+use cadmpeg_ir::geometry::torus_sheet::{spindle_sheet_selections, Sheet};
 use cadmpeg_ir::geometry::{
-    CurveGeometry, SolvedCurveGeometry, SolvedSurfaceGeometry, SurfaceGeometry,
+    CurveGeometry, ProceduralSurface, SolvedCurveGeometry, SolvedSurfaceGeometry, Surface,
+    SurfaceGeometry,
 };
-use cadmpeg_ir::ids::{EdgeId, Identity, IdentityKeyTail, PointId, ShellId, VertexId};
+use cadmpeg_ir::ids::{
+    EdgeId, Identity, IdentityKeyTail, PointId, ProceduralSurfaceId, ShellId, SurfaceId, VertexId,
+};
 use cadmpeg_ir::native::NativeToken;
 use cadmpeg_ir::report::loss::LossNote;
 use cadmpeg_ir::schema::rewrite::typed::RewriteIdentities;
@@ -60,6 +65,7 @@ use super::design::{Culprit, RecordFailure};
 use super::native_geometry::{
     native_procedural_curve, native_procedural_surface, ProceduralOwners,
 };
+use super::torus::torus_record_states;
 
 /// Native arenas the B-rep stream is written from. Every other arena belongs
 /// to the Design, ACT and configuration streams.
@@ -558,6 +564,7 @@ impl<'a> Reduction<'a> {
         self.state_open_edge_ranges()?;
         self.write_attributes_in_their_native_form();
         self.reduce_procedural_carriers();
+        self.state_torus_sheets()?;
         self.open_shells_over_unwritable_carriers()?;
         self.drop_unwritable_pcurves();
         self.allocate_appearance_guids();
@@ -1248,6 +1255,103 @@ impl<'a> Reduction<'a> {
                     .push(F3dLossCode::WriterProceduralReduced.note(message));
             }
         }
+    }
+
+    /// State the sheet of each self-intersecting torus as a degenerate-torus
+    /// construction, which the encoder writes as the sign of the major radius.
+    /// A native record selects one sheet, so a carrier whose faces lie on both
+    /// sheets becomes two carriers.
+    fn state_torus_sheets(&mut self) -> Result<(), CodecError> {
+        let selections = spindle_sheet_selections(&self.ir, self.ctx)?;
+        if selections.is_empty() {
+            return Ok(());
+        }
+        let geometry = &mut self.ir.to_mut().geometry;
+        let mut used = geometry
+            .surfaces
+            .iter()
+            .map(|surface| surface.id.to_string())
+            .chain(
+                geometry
+                    .procedural_surfaces
+                    .iter()
+                    .map(|procedural| procedural.id.to_string()),
+            )
+            .collect::<HashSet<_>>();
+        let mut stated = Vec::new();
+        for selection in selections {
+            let decided = |sheet| selection.faces.iter().any(|(_, face)| *face == Some(sheet));
+            let main = if decided(Sheet::Inner) && !decided(Sheet::Outer) {
+                Sheet::Inner
+            } else {
+                Sheet::Outer
+            };
+            let undecided = selection.faces.iter().any(|(_, face)| face.is_none());
+            let reason = match (&selection.sheet, &selection.assumption) {
+                (Err(reason), _) if undecided => Some(reason),
+                (Ok(_), assumption) => assumption.as_ref(),
+                (Err(_), _) => None,
+            };
+            if let Some(reason) = reason {
+                self.losses
+                    .push(F3dLossCode::WriterTorusSheetAssumed.note(format!(
+                        "torus surface {} was written on the {} sheet: {reason}",
+                        selection.surface,
+                        main.name()
+                    )));
+            }
+            stated.push((selection.surface.clone(), main));
+            // Faces that select the inner sheet beside faces on the outer one.
+            if main == Sheet::Outer && decided(Sheet::Inner) {
+                let moved = selection
+                    .faces
+                    .iter()
+                    .filter(|(_, sheet)| *sheet == Some(Sheet::Inner))
+                    .map(|(face, _)| face)
+                    .collect::<HashSet<_>>();
+                let Some(source) = geometry
+                    .surfaces
+                    .iter()
+                    .find(|surface| surface.id == selection.surface)
+                else {
+                    continue;
+                };
+                let id = SurfaceId::from(unused_identity(
+                    &mut used,
+                    &Identity::from(selection.surface.clone()),
+                    "/inner-sheet",
+                ));
+                let inner = Surface {
+                    id: id.clone(),
+                    geometry: source.geometry.clone(),
+                    source_object: None,
+                };
+                geometry.surfaces.push(inner);
+                for face in &mut geometry.faces {
+                    if moved.contains(&face.id) {
+                        face.surface = id.clone();
+                    }
+                }
+                stated.push((id, Sheet::Inner));
+            }
+        }
+        let rows = stated
+            .into_iter()
+            .map(|(surface, sheet)| {
+                let id = ProceduralSurfaceId::from(unused_identity(
+                    &mut used,
+                    &Identity::from(surface.clone()),
+                    "/torus-sheet",
+                ));
+                let definition = ProceduralSurfaceDefinition::DegenerateTorus {
+                    select_outer: sheet.select_outer(),
+                };
+                (surface, ProceduralSurface::new(id, definition, None))
+            })
+            .collect();
+        geometry
+            .add_procedural_surfaces(rows)?
+            .map_err(CodecError::malformed)
     }
 
     /// A face on a carrier F3D has no form for is omitted with its loops and
@@ -2479,6 +2583,25 @@ fn split_disconnected_shells(
     }
 }
 
+/// `base` with `suffix` and, when that identity is in `used`, an ordinal.
+fn unused_identity(used: &mut HashSet<String>, base: &Identity, suffix: &str) -> Identity {
+    let mut ordinal = 0usize;
+    loop {
+        let tail = if ordinal == 0 {
+            suffix.to_owned()
+        } else {
+            format!("{suffix}-{ordinal}")
+        };
+        let candidate = base
+            .clone()
+            .with_key_tail(&IdentityKeyTail::percent_encode(&tail));
+        if used.insert(candidate.to_string()) {
+            return candidate;
+        }
+        ordinal += 1;
+    }
+}
+
 /// A hyphenated GUID allocated from `id`: the first 16 bytes of its SHA-256.
 fn allocated_guid(id: &str) -> String {
     use sha2::Digest as _;
@@ -2591,9 +2714,12 @@ fn procedural_reductions(ir: &CadIr) -> Vec<ProceduralReduction> {
                 SolvedSurfaceGeometry::Plane(_)
                 | SolvedSurfaceGeometry::Cylinder(_)
                 | SolvedSurfaceGeometry::Cone(_)
-                | SolvedSurfaceGeometry::Sphere(_)
-                | SolvedSurfaceGeometry::Torus(_),
+                | SolvedSurfaceGeometry::Sphere(_),
             ) => Some("F3D retains no construction on an analytic carrier".into()),
+            Some(SolvedSurfaceGeometry::Torus(torus)) => {
+                (!torus_record_states(torus, procedural.definition()))
+                    .then(|| "F3D retains no construction on an analytic carrier".into())
+            }
             _ => None,
         };
         if let Some(reason) = reason {
@@ -2991,6 +3117,93 @@ mod tests {
         "sketch_relations",
         "sketch_texts",
     ];
+
+    /// One torus carries the top and the bottom face of a cube. The bottom
+    /// corners lie on its outer sheet and the top corners on its inner sheet.
+    /// A native record selects one sheet, so each face gets its own carrier.
+    #[test]
+    fn a_torus_with_faces_on_both_sheets_becomes_two_carriers() {
+        use cadmpeg_ir::codec::write::MissingStateForm;
+        use cadmpeg_ir::geometry::analytic::TorusSurface;
+        use cadmpeg_ir::geometry::torus_sheet::Sheet;
+        use cadmpeg_ir::geometry::{SolvedSurfaceGeometry, SurfaceGeometry};
+        use cadmpeg_ir::math::{Point3, Vector3};
+
+        let mut ir = cadmpeg_ir::examples::unit_cube().expect("unit cube fixture is admitted");
+        for edge in &mut ir.geometry.edges {
+            edge.carrier = cadmpeg_ir::topology::EdgeCarrier::Free;
+        }
+        let major = 2.0;
+        let rho = 50.0_f64.sqrt();
+        let height = (100.0 + 4.0 * major * rho) / 20.0;
+        let minor = (rho - major).hypot(height);
+        let face_on = |ir: &cadmpeg_ir::CadIr, z: f64| {
+            ir.geometry
+                .faces
+                .iter()
+                .position(|face| {
+                    ir.geometry.surfaces.iter().any(|surface| {
+                        surface.id == face.surface
+                            && matches!(
+                                surface.geometry.solved(),
+                                Some(SolvedSurfaceGeometry::Plane(plane))
+                                    if plane.frame().axis().as_raw().z == z
+                            )
+                    })
+                })
+                .expect("horizontal cube face")
+        };
+        let bottom = face_on(&ir, -1.0);
+        let top = face_on(&ir, 1.0);
+        let shared = ir.geometry.faces[bottom].surface.clone();
+        ir.geometry.faces[top].surface = shared.clone();
+        ir.geometry
+            .surfaces
+            .iter_mut()
+            .find(|surface| surface.id == shared)
+            .expect("bottom surface")
+            .geometry = SurfaceGeometry::Solved(SolvedSurfaceGeometry::Torus(
+            TorusSurface::try_new(
+                Point3::new(5.0, 5.0, height),
+                Vector3::new(0.0, 0.0, 1.0),
+                Vector3::new(1.0, 0.0, 0.0),
+                major,
+                minor,
+            )
+            .expect("self-intersecting torus"),
+        ));
+
+        let ctx = cadmpeg_core::decode::test_support::service_decode_context();
+        let mut reduction = super::Reduction::new(
+            &ctx,
+            cadmpeg_ir::codec::Codec::native_token(&crate::F3dCodec),
+            &ir,
+            MissingStateForm::GeometryTrue,
+        );
+        // A second pass finds both sheets stated.
+        for _ in 0..2 {
+            reduction
+                .state_torus_sheets()
+                .expect("the sheets are stated");
+        }
+        let geometry = &reduction.ir().geometry;
+        assert_eq!(geometry.procedural_surfaces.len(), 2);
+        let sheet = |face: usize| {
+            let surface = geometry
+                .surfaces
+                .iter()
+                .find(|surface| surface.id == geometry.faces[face].surface)
+                .expect("face surface");
+            geometry
+                .procedural_surfaces
+                .iter()
+                .find(|row| Some(&row.id) == surface.geometry.procedural_construction())
+                .and_then(|row| Sheet::stated(row.definition()))
+        };
+        assert_eq!(sheet(bottom), Some(Sheet::Outer));
+        assert_eq!(sheet(top), Some(Sheet::Inner));
+        assert!(reduction.losses.is_empty());
+    }
 
     /// Each native arena has one disposition on the native path. The
     /// generator writes no display scene, and no list holds its poses.

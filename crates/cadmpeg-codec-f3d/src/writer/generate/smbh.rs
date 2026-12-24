@@ -15,7 +15,7 @@ use cadmpeg_ir::eval::admission::EvaluationAdmission;
 use cadmpeg_ir::eval::EvaluationFailure;
 use cadmpeg_ir::geometry::{
     pcurve::{PcurveGeometry, PcurveMetadata},
-    CurveGeometry, SolvedCurveGeometry, SurfaceGeometry,
+    CurveGeometry, SolvedCurveGeometry,
 };
 use cadmpeg_ir::ids::{CurveId, ShellId, VertexId};
 use cadmpeg_ir::math::Point3;
@@ -41,6 +41,7 @@ use super::{
     pcurve_supports::PcurveSupports,
     preconditions::{validate_source_less_body_kinds, validate_source_less_wire_ownership},
     records::{native_tolerant_coedge_extension, tolerant_coedge_range},
+    torus::{NativeSupport, NativeTorus},
 };
 use crate::writer::primitives::{native_bool, normalized_face_sense_to_native};
 use cadmpeg_asm::nurbs::reader::LEN_TO_MM;
@@ -90,7 +91,7 @@ fn first_positions<'a, K: Eq + Hash + 'a>(
 #[derive(Debug)]
 struct PlannedPcurve<'a> {
     geometry: &'a PcurveGeometry,
-    support: &'a SurfaceGeometry,
+    support: NativeSupport<'a>,
     form: NativePcurveForm<'a>,
 }
 
@@ -139,7 +140,7 @@ impl<'a> NativeRecordPlan<'a> {
             })?;
             pcurves.push(PlannedPcurve {
                 geometry: &pcurve.geometry,
-                support: supports.geometry(&pcurve.id)?,
+                support: supports.support(&pcurve.id)?,
                 form,
             });
         }
@@ -245,7 +246,7 @@ pub(super) fn unwritable_pcurves(
     for pcurve in &geometry.pcurves {
         scratch.clear();
         let written = native_pcurve_form(pcurve, || Ok(0)).and_then(|form| {
-            let support = supports.geometry(&pcurve.id)?;
+            let support = supports.support(&pcurve.id)?;
             native_pcurve(&mut scratch, &pcurve.geometry, &form, support)?;
             if let NativePcurveForm::Reference { uv_offset, .. } = form {
                 native_ref_pcurve_companion(&mut scratch, &pcurve.geometry, uv_offset, support)?;
@@ -1182,8 +1183,10 @@ fn encode_face_topology_smbh(
             native_record_index(surface_start, surface_position)?,
         );
         records.push(native_bool(
-            native_face_sense(face, &geometry.surfaces[surface_position].geometry)
-                == Sense::Reversed,
+            native_face_sense(
+                face,
+                NativeSupport::of(geometry, &geometry.surfaces[surface_position]),
+            ) == Sense::Reversed,
         ));
         native_face_sidedness(&mut records, topology, face);
         records.push(0x11);
@@ -1346,29 +1349,11 @@ fn encode_face_topology_smbh(
                     native_nurbs_surface(&mut records, nurbs)?;
                 }
             }
-            Some(SolvedSurfaceGeometry::Torus(torus_surface)) => {
-                let center = torus_surface.center().get();
-                let axis = *torus_surface.frame().axis().as_raw();
-                let ref_direction = *torus_surface.frame().reference().as_raw();
-                let major_radius = torus_surface.major_radius().get();
-                let minor_radius = torus_surface.minor_radius().get();
+            Some(SolvedSurfaceGeometry::Torus(_)) => {
                 native_surface_base(&mut records, "torus")?;
-                native_point(
-                    &mut records,
-                    [
-                        center.x / LEN_TO_MM,
-                        center.y / LEN_TO_MM,
-                        center.z / LEN_TO_MM,
-                    ],
-                );
-                native_vector(&mut records, [axis.x, axis.y, axis.z]);
-                native_f64(&mut records, major_radius / LEN_TO_MM);
-                native_f64(&mut records, minor_radius / LEN_TO_MM);
-                native_vector(
-                    &mut records,
-                    [ref_direction.x, ref_direction.y, ref_direction.z],
-                );
-                records.extend_from_slice(&[0x0b; 5]);
+                if let Some(torus) = NativeSupport::of(geometry, surface).torus() {
+                    torus.write_fields(&mut records, &[None; 4]);
+                }
             }
             Some(SolvedSurfaceGeometry::Polygonal(_)) => {
                 return Err(CodecError::NotImplemented(format!(
@@ -1948,15 +1933,10 @@ fn native_face_sidedness(
 }
 
 /// The native sense of `face` on the carrier the writer writes. The writer
-/// writes every carrier with its outward normal except a negative-minor torus.
-/// A torus with a reversed parameter frame is written in the standard frame,
-/// which reverses its normal once more.
-fn native_face_sense(face: &cadmpeg_ir::topology::Face, surface: &SurfaceGeometry) -> Sense {
-    let carrier_flipped = matches!(
-        surface.solved(),
-        Some(cadmpeg_ir::geometry::SolvedSurfaceGeometry::Torus(torus))
-            if (torus.minor_radius().get() < 0.0) != torus.parameter_frame_reversed()
-    );
+/// writes every carrier with the normal `Su × Sv` except a torus, whose record
+/// states its own normal.
+fn native_face_sense(face: &cadmpeg_ir::topology::Face, support: NativeSupport<'_>) -> Sense {
+    let carrier_flipped = support.torus().is_some_and(NativeTorus::normal_reversed);
     normalized_face_sense_to_native(face.sense, carrier_flipped)
 }
 
@@ -2150,7 +2130,7 @@ mod tests {
     /// the neutral sense, so only the negative-minor carrier writes its reverse.
     #[test]
     fn source_less_face_on_a_negative_minor_torus_writes_the_native_sense() {
-        use super::native_face_sense;
+        use super::{native_face_sense, NativeSupport};
         use cadmpeg_ir::geometry::analytic::TorusSurface;
         use cadmpeg_ir::geometry::{SolvedSurfaceGeometry, SurfaceGeometry};
         use cadmpeg_ir::math::{Point3, Vector3};
@@ -2184,7 +2164,10 @@ mod tests {
                 .find(|candidate| candidate.id == surface)
                 .expect("face surface")
                 .geometry;
-            assert_eq!(native_face_sense(&face, carrier), expected);
+            assert_eq!(
+                native_face_sense(&face, NativeSupport::on_sheet(carrier, None)),
+                expected
+            );
         }
     }
 
@@ -2193,7 +2176,7 @@ mod tests {
     /// once more than on the standard-frame torus of the same radii.
     #[test]
     fn source_less_face_on_a_reversed_frame_torus_writes_the_native_sense() {
-        use super::native_face_sense;
+        use super::{native_face_sense, NativeSupport};
         use cadmpeg_ir::geometry::analytic::TorusSurface;
         use cadmpeg_ir::geometry::{SolvedSurfaceGeometry, SurfaceGeometry};
         use cadmpeg_ir::math::{Point3, Vector3};
@@ -2227,7 +2210,7 @@ mod tests {
                 ),
             ));
             assert_eq!(
-                native_face_sense(&face, &carrier),
+                native_face_sense(&face, NativeSupport::on_sheet(&carrier, None)),
                 expected,
                 "minor {minor}"
             );
@@ -2276,6 +2259,88 @@ mod tests {
             .expect("the written file decodes");
         assert_eq!(written.ir().geometry.faces.len(), 1);
         assert_eq!(written.ir().geometry.faces[0].sense, sense);
+    }
+
+    /// A face on a self-intersecting torus reads back with its sense and its
+    /// sheet, for both signs of the minor radius. The inner sheet has a
+    /// negative major radius, so its record reverses the opposite faces.
+    #[test]
+    fn a_face_on_each_sheet_of_a_torus_reads_back_with_its_sense() {
+        use crate::test_support::smbh_geometry_fixture::synthetic_geometry_smbh;
+        use cadmpeg_ir::geometry::analytic::TorusSurface;
+        use cadmpeg_ir::geometry::procedural_surfaces::ProceduralSurfaceDefinition;
+        use cadmpeg_ir::geometry::{ProceduralSurface, SolvedSurfaceGeometry, SurfaceGeometry};
+        use cadmpeg_ir::math::{Point3, Vector3};
+
+        for (minor, select_outer) in [(3.0, true), (3.0, false), (-3.0, true), (-3.0, false)] {
+            let decoded = crate::F3dCodec
+                .decode(
+                    &mut Cursor::new(f3d_with_smbh(&synthetic_geometry_smbh())),
+                    &DecodeOptions::default(),
+                )
+                .expect("the fixture decodes");
+            let (mut target, _, _) = decoded.into_parts();
+            target.source = None;
+            target.native = cadmpeg_ir::native::Native::default();
+            target.geometry.pcurves.clear();
+            for coedge in &mut target.geometry.coedges {
+                coedge.pcurves.clear();
+            }
+            let sense = target.geometry.faces[0].sense;
+            let surface = target.geometry.faces[0].surface.clone();
+            target
+                .geometry
+                .surfaces
+                .iter_mut()
+                .find(|candidate| candidate.id == surface)
+                .expect("face surface")
+                .geometry = SurfaceGeometry::Solved(SolvedSurfaceGeometry::Torus(
+                TorusSurface::try_new(
+                    Point3::new(0.0, 0.0, 0.0),
+                    Vector3::new(0.0, 0.0, 1.0),
+                    Vector3::new(1.0, 0.0, 0.0),
+                    1.0,
+                    minor,
+                )
+                .expect("torus"),
+            ));
+            target
+                .geometry
+                .add_procedural_surfaces(vec![(
+                    surface,
+                    ProceduralSurface::new(
+                        "f3d:brep:torus-sheet#0"
+                            .try_into()
+                            .expect("construction identity"),
+                        ProceduralSurfaceDefinition::DegenerateTorus { select_outer },
+                        None,
+                    ),
+                )])
+                .expect("within limits")
+                .expect("the torus takes its sheet");
+            let mut output = Vec::new();
+            write_new(
+                &cadmpeg_core::decode::test_support::service_decode_context(),
+                cadmpeg_ir::codec::Codec::native_token(&crate::F3dCodec),
+                &target,
+                MissingStateForm::GeometryTrue,
+                &mut output,
+            )
+            .expect("the face writes");
+            let mut written = crate::F3dCodec
+                .decode(&mut Cursor::new(&output), &DecodeOptions::default())
+                .expect("the written file decodes")
+                .into_parts()
+                .0;
+            let case = format!("minor {minor}, outer {select_outer}");
+            assert_eq!(written.geometry.faces[0].sense, sense, "{case}");
+            let native = crate::test_support::native_fixture::f3d_native_mut(&mut written);
+            assert_eq!(
+                native.face_sidedness[0].carrier_flipped,
+                (minor < 0.0) == select_outer,
+                "{case}"
+            );
+        }
     }
 
     fn decoded_wire(bytes: &[u8]) -> cadmpeg_ir::CadIr {

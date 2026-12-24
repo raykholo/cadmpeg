@@ -1569,6 +1569,9 @@ pub(crate) enum F3dLossCode {
     WriterProceduralReduced,
     /// A pcurve with no native encoding was omitted; the target recomputes it.
     WriterPcurveOmitted,
+    /// The boundaries of the faces on a self-intersecting torus do not fit one
+    /// sheet, and the torus was written on the named sheet.
+    WriterTorusSheetAssumed,
     /// A subdivision surface was not written.
     WriterSubdOmitted,
     /// A document asset was not written.
@@ -2693,6 +2696,7 @@ impl F3dLossCode {
             Self::WriterAppearancePropertiesOmitted => "writer.appearance-properties-omitted",
             Self::WriterProceduralReduced => "writer.procedural-reduced",
             Self::WriterPcurveOmitted => "writer.pcurve-omitted",
+            Self::WriterTorusSheetAssumed => "writer.torus-sheet-assumed",
             Self::WriterSubdOmitted => "writer.subd-omitted",
             Self::WriterAssetOmitted => "writer.asset-omitted",
             Self::WriterParameterOmitted => "writer.parameter-omitted",
@@ -2813,6 +2817,7 @@ impl F3dLossCode {
             Self::WriterAppearancePropertiesOmitted => Severity::Warning,
             Self::WriterProceduralReduced => Severity::Warning,
             Self::WriterPcurveOmitted => Severity::Info,
+            Self::WriterTorusSheetAssumed => Severity::Warning,
             Self::WriterSubdOmitted => Severity::Warning,
             Self::WriterAssetOmitted => Severity::Warning,
             Self::WriterParameterOmitted => Severity::Warning,
@@ -3590,6 +3595,7 @@ impl F3dLossCode {
             Self::WriterFaceOmitted => LossTaxonomy::TopologyNotTransferred,
             Self::WriterGeometryOmitted => LossTaxonomy::GeometryNotTransferred,
             Self::WriterEdgeRangeAssumed => LossTaxonomy::TopologyGaugeSubstituted,
+            Self::WriterTorusSheetAssumed => LossTaxonomy::TopologyGaugeSubstituted,
             Self::WriterRollbackAssumed => LossTaxonomy::ParametricRecordOmitted,
             Self::WriterBodyDisplayAssumed => LossTaxonomy::AppearanceReduced,
             Self::WriterAppearanceOmitted => LossTaxonomy::MaterialNotTransferred,

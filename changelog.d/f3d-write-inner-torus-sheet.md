@@ -1,0 +1,1 @@
+- f3d: faces on the inner sheet of a self-intersecting torus are written on that sheet, with their sense and pcurves.

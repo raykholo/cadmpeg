@@ -27,6 +27,7 @@ use super::native_bytes::{
     native_length_prefixed_string, native_point, native_ref, native_string, native_subident,
     native_surface_base, native_u16_string, native_vector,
 };
+use super::torus::NativeSupport;
 use crate::writer::primitives::{native_bool, unique_knot_count};
 use cadmpeg_asm::nurbs::reader::LEN_TO_MM;
 use cadmpeg_asm::nurbs::support_chart::NativeChart;
@@ -273,7 +274,7 @@ fn native_procedural_surface_definition(
                 native_i64(bytes, form.revision.get());
                 native_embedded_surface_with_bounds(
                     bytes,
-                    &support.geometry,
+                    NativeSupport::of(&target.geometry, support),
                     &form.support_bounds,
                 )?;
                 native_i64(bytes, 3);
@@ -319,7 +320,7 @@ fn native_procedural_surface_definition(
             native_surface_base(bytes, "spline")?;
             bytes.push(0x0f);
             native_ident(bytes, "defm_spl_sur")?;
-            native_embedded_surface(bytes, &support.geometry)?;
+            native_embedded_surface(bytes, NativeSupport::of(&target.geometry, support))?;
             let write_frame =
                 |bytes: &mut Vec<u8>, frame: &cadmpeg_ir::geometry::deformable_surfaces::DeformableSurfaceFrame| {
                     for vector in frame.leading_vectors {
@@ -381,7 +382,7 @@ fn native_procedural_surface_definition(
                         .ok_or_else(|| {
                             CodecError::Malformed("deformable secondary surface is missing".into())
                         })?;
-                    native_embedded_surface(bytes, &secondary.geometry)?;
+                    native_embedded_surface(bytes, NativeSupport::of(&target.geometry, secondary))?;
                     native_i64(bytes, *native_id);
                     bytes.push(native_bool(*flag));
                     native_f64(bytes, *first_parameter);
@@ -428,7 +429,7 @@ fn native_procedural_surface_definition(
                         .ok_or_else(|| {
                             CodecError::Malformed("deformable secondary surface is missing".into())
                         })?;
-                    native_embedded_surface(bytes, &secondary.geometry)?;
+                    native_embedded_surface(bytes, NativeSupport::of(&target.geometry, secondary))?;
                     native_i64(bytes, *native_id);
                     bytes.push(native_bool(*flag));
                     native_f64(bytes, *first_parameter);
@@ -652,7 +653,7 @@ fn native_procedural_surface_definition(
                             procedural.id
                         ))
                     })?;
-                native_embedded_surface(bytes, &component.geometry)?;
+                native_embedded_surface(bytes, NativeSupport::of(&target.geometry, component))?;
             }
             bytes.push(0x10);
         }
@@ -732,14 +733,18 @@ fn native_procedural_surface_definition(
                     native_i64(bytes, form.revision.get());
                     native_embedded_surface_with_bounds(
                         bytes,
-                        &support.geometry,
+                        NativeSupport::of(&target.geometry, support),
                         &form.support_bounds,
                     )?;
                     native_nurbs_curve(bytes, &reference)?;
                     for value in form.reference_endpoints {
                         native_optional_f64(bytes, value);
                     }
-                    native_optional_support_pcurve(bytes, &support.geometry, pcurve.as_ref())?;
+                    native_optional_support_pcurve(
+                        bytes,
+                        NativeSupport::of(&target.geometry, support),
+                        pcurve.as_ref(),
+                    )?;
                     native_f64(bytes, parameter.get());
                     native_revision_surface_tail(bytes, "taper surface", form, Some(solved_cache))?;
                     // Orthogonal sense is the record's own trailing logical, written
@@ -753,9 +758,13 @@ fn native_procedural_surface_definition(
                 native_surface_base(bytes, "spline")?;
                 bytes.push(0x0f);
                 native_ident(bytes, subtype)?;
-                native_embedded_surface(bytes, &support.geometry)?;
+                native_embedded_surface(bytes, NativeSupport::of(&target.geometry, support))?;
                 native_nurbs_curve(bytes, &reference)?;
-                native_optional_support_pcurve(bytes, &support.geometry, pcurve.as_ref())?;
+                native_optional_support_pcurve(
+                    bytes,
+                    NativeSupport::of(&target.geometry, support),
+                    pcurve.as_ref(),
+                )?;
                 native_f64(bytes, parameter.get());
                 native_nurbs_surface(bytes, solved_cache)?;
                 if let Some(cache_fit_tolerance) = procedural.cache_fit_tolerance() {
@@ -1225,7 +1234,7 @@ fn native_procedural_surface_definition(
                         native_i64(bytes, form.revision.get());
                         native_embedded_surface_with_bounds(
                             bytes,
-                            &support.geometry,
+                            NativeSupport::of(&target.geometry, support),
                             &form.support_bounds,
                         )?;
                         native_f64(bytes, distance.get() / LEN_TO_MM);
@@ -1281,7 +1290,7 @@ fn native_procedural_surface_definition(
                         "off_spl_sur"
                     },
                 )?;
-                native_embedded_surface(bytes, &support.geometry)?;
+                native_embedded_surface(bytes, NativeSupport::of(&target.geometry, support))?;
                 native_f64(bytes, distance.get() / LEN_TO_MM);
                 native_enum(bytes, u_sense);
                 native_enum(bytes, v_sense);
@@ -1456,7 +1465,7 @@ fn native_blend_side_carriers(
         .ok_or_else(|| {
             CodecError::malformed(format_args!("{support_name} {surface_id} is missing"))
         })?;
-    native_embedded_surface(bytes, &surface.geometry)?;
+    native_embedded_surface(bytes, NativeSupport::of(&target.geometry, surface))?;
     let curve = target
         .geometry
         .curves
@@ -1475,7 +1484,11 @@ fn native_blend_side_carriers(
         native_pcurve_knot_domain(pcurve)?,
     )?;
     native_nurbs_curve(bytes, &curve)?;
-    native_optional_support_pcurve(bytes, &surface.geometry, pcurves[0])
+    native_optional_support_pcurve(
+        bytes,
+        NativeSupport::of(&target.geometry, surface),
+        pcurves[0],
+    )
 }
 
 fn native_g2_side(
@@ -1686,11 +1699,19 @@ fn native_loft_member_form(
                         ))
                     })?;
                 if member.profile.endpoints.is_some() {
-                    native_embedded_surface_with_bounds(bytes, &surface.geometry, support_bounds)?;
+                    native_embedded_surface_with_bounds(
+                        bytes,
+                        NativeSupport::of(&target.geometry, surface),
+                        support_bounds,
+                    )?;
                 } else {
-                    native_embedded_surface(bytes, &surface.geometry)?;
+                    native_embedded_surface(bytes, NativeSupport::of(&target.geometry, surface))?;
                 }
-                native_optional_support_pcurve(bytes, &surface.geometry, pcurve.as_ref())?;
+                native_optional_support_pcurve(
+                    bytes,
+                    NativeSupport::of(&target.geometry, surface),
+                    pcurve.as_ref(),
+                )?;
             } else {
                 native_ident(bytes, "null_surface")?;
                 native_optional_pcurve(bytes, pcurve.as_ref())?;
@@ -1839,8 +1860,12 @@ fn native_compound_loft_scale(
                     "compound loft references missing surface {surface_id}"
                 ))
             })?;
-        native_embedded_surface(bytes, &surface.geometry)?;
-        native_optional_support_pcurve(bytes, &surface.geometry, member.data.pcurve.as_ref())?;
+        native_embedded_surface(bytes, NativeSupport::of(&target.geometry, surface))?;
+        native_optional_support_pcurve(
+            bytes,
+            NativeSupport::of(&target.geometry, surface),
+            member.data.pcurve.as_ref(),
+        )?;
         bytes.push(native_bool(member.data.first_flag));
         native_loft_profile_tail(bytes, &member.data);
     }
@@ -2331,7 +2356,7 @@ fn native_cacheless_procedural_surface_definition(
         for value in parameter_ranges.into_iter().flatten() {
             native_f64(bytes, value);
         }
-        native_embedded_surface(bytes, &support.geometry)?;
+        native_embedded_surface(bytes, NativeSupport::of(&target.geometry, support))?;
         bytes.push(0x10);
         return Ok(true);
     }
@@ -2742,8 +2767,12 @@ fn native_skin_profile_data(
         .ok_or_else(|| {
             CodecError::malformed(format_args!("skin references missing surface {surface_id}"))
         })?;
-    native_embedded_surface(bytes, &surface.geometry)?;
-    native_optional_support_pcurve(bytes, &surface.geometry, data.pcurve.as_ref())?;
+    native_embedded_surface(bytes, NativeSupport::of(&target.geometry, surface))?;
+    native_optional_support_pcurve(
+        bytes,
+        NativeSupport::of(&target.geometry, surface),
+        data.pcurve.as_ref(),
+    )?;
     bytes.push(native_bool(data.first_flag));
     native_loft_profile_tail(bytes, data);
     Ok(())
@@ -3293,7 +3322,7 @@ fn encode_native_sweep_surface(
                         "sweep references missing support surface {support_surface}"
                     ))
                 })?;
-            native_embedded_surface(bytes, &support.geometry)?;
+            native_embedded_surface(bytes, NativeSupport::of(&target.geometry, support))?;
             bytes.push(native_bool(auxiliary_curve.is_some()));
             if let Some(curve) = auxiliary_curve {
                 native_nurbs_curve(bytes, &native_loft_curve(target, curve, None)?)?;
@@ -3632,7 +3661,7 @@ fn native_optional_pcurve(
 /// fields `native_embedded_surface` writes.
 fn native_optional_support_pcurve(
     bytes: &mut Vec<u8>,
-    support: &SurfaceGeometry,
+    support: NativeSupport<'_>,
     pcurve: Option<&PcurveGeometry>,
 ) -> Result<(), CodecError> {
     if let Some(pcurve) = pcurve {
@@ -3907,11 +3936,19 @@ fn native_vertex_blend_boundary(
                     CodecError::malformed(format_args!("vertex-blend support {surface} is missing"))
                 })?;
             if revision {
-                native_embedded_surface_with_bounds(bytes, &surface.geometry, support_bounds)?;
+                native_embedded_surface_with_bounds(
+                    bytes,
+                    NativeSupport::of(&target.geometry, surface),
+                    support_bounds,
+                )?;
             } else {
-                native_embedded_surface(bytes, &surface.geometry)?;
+                native_embedded_surface(bytes, NativeSupport::of(&target.geometry, surface))?;
             }
-            native_optional_support_pcurve(bytes, &surface.geometry, pcurve.as_ref())?;
+            native_optional_support_pcurve(
+                bytes,
+                NativeSupport::of(&target.geometry, surface),
+                pcurve.as_ref(),
+            )?;
             bytes.push(native_bool(*sense));
             native_f64(bytes, fit_tolerance.get());
         }
@@ -4299,10 +4336,10 @@ fn native_rolling_ball_side(
             .ok_or_else(|| {
                 CodecError::malformed(format_args!("rolling-ball support {id} is missing"))
             })?;
-        native_embedded_surface(bytes, &surface.geometry)?;
+        native_embedded_surface(bytes, NativeSupport::of(&target.geometry, surface))?;
         if matches!(
-            surface.geometry,
-            SurfaceGeometry::Solved(
+            surface.geometry.solved(),
+            Some(
                 SolvedSurfaceGeometry::Cylinder(_)
                     | SolvedSurfaceGeometry::Cone(_)
                     | SolvedSurfaceGeometry::Sphere(_)
@@ -4319,7 +4356,7 @@ fn native_rolling_ball_side(
                 }
             }
         }
-        Some(&surface.geometry)
+        Some(NativeSupport::of(&target.geometry, surface))
     } else {
         native_ident(bytes, "null_surface")?;
         None
@@ -4354,7 +4391,7 @@ fn native_rolling_ball_side(
         native_ident(bytes, "null_curve")?;
     }
     match support_geometry {
-        Some(geometry) => native_optional_support_pcurve(bytes, geometry, side.pcurve.as_ref())?,
+        Some(support) => native_optional_support_pcurve(bytes, support, side.pcurve.as_ref())?,
         None => native_optional_pcurve(bytes, side.pcurve.as_ref())?,
     }
     native_point(
@@ -4529,7 +4566,7 @@ fn encode_native_rolling_ball(
             })?;
         native_string(bytes, "blend_support_surface")?;
         native_subident(bytes, if side == 0 { "plane" } else { "sphere" })?;
-        native_embedded_surface(bytes, &carrier.geometry)?;
+        native_embedded_surface(bytes, NativeSupport::of(&target.geometry, carrier))?;
     }
     let spine = spine.ok_or_else(|| {
         CodecError::Malformed("source-less rb_blend_spl_sur lacks a spine".into())
@@ -5069,7 +5106,8 @@ fn native_spring_pcurve(
                         "spring references missing support {surface_id}"
                     ))
                 })?;
-            let native = native_support_pcurve(&surface.geometry, pcurve)?;
+            let native =
+                native_support_pcurve(NativeSupport::of(&target.geometry, surface), pcurve)?;
             native_nurbs_pcurve_payload(bytes, &native)
         }
         cadmpeg_ir::geometry::surface_curves::SpringSupport::Ranges(_) => {
@@ -5557,7 +5595,7 @@ pub(crate) fn native_procedural_curve(
         bytes.push(0x0f);
         native_ident(bytes, name)?;
         native_intcurve_support_context(bytes, target, context)?;
-        native_embedded_surface(bytes, &cast_surface.geometry)?;
+        native_embedded_surface(bytes, NativeSupport::of(&target.geometry, cast_surface))?;
         native_vector(
             bytes,
             [light_direction.x, light_direction.y, light_direction.z],
@@ -5694,7 +5732,7 @@ pub(crate) fn native_procedural_curve(
                                 "spring references missing support {surface_id}"
                             ))
                         })?;
-                    native_embedded_surface(bytes, &surface.geometry)?;
+                    native_embedded_surface(bytes, NativeSupport::of(&target.geometry, surface))?;
                 }
                 cadmpeg_ir::geometry::surface_curves::SpringSupport::Ranges(ranges) => {
                     native_ident(bytes, "null_surface")?;
@@ -5776,8 +5814,8 @@ pub(crate) fn native_procedural_curve(
         native_ident(bytes, "sss_int_cur")?;
         native_intcurve_support_context(bytes, target, context)?;
         native_i64(bytes, *selector);
-        native_embedded_surface(bytes, &surface.geometry)?;
-        let pcurve = native_support_pcurve(&surface.geometry, &pcurve.geometry)?;
+        native_embedded_surface(bytes, NativeSupport::of(&target.geometry, surface))?;
+        let pcurve = native_support_pcurve(NativeSupport::of(&target.geometry, surface), &pcurve.geometry)?;
         native_nurbs_pcurve_payload(bytes, &pcurve)?;
         native_nurbs_curve(bytes, solved_cache)?;
         write_cache_fit_tolerance(bytes);
@@ -6026,9 +6064,14 @@ pub(super) fn native_cacheless_procedural_curve(
 
 fn native_embedded_surface(
     bytes: &mut Vec<u8>,
-    geometry: &SurfaceGeometry,
+    support: NativeSupport<'_>,
 ) -> Result<(), CodecError> {
-    let Some(geometry) = geometry.solved() else {
+    if let Some(torus) = support.torus() {
+        native_ident(bytes, "torus")?;
+        torus.write_fields(bytes, &[None; 4]);
+        return Ok(());
+    }
+    let Some(geometry) = support.geometry().solved() else {
         return Err(CodecError::NotImplemented(
             "source-less F3D carrier has no solved geometry".into(),
         ));
@@ -6094,32 +6137,11 @@ fn native_embedded_surface(
             native_vector(bytes, [axis.x, axis.y, axis.z]);
             bytes.extend_from_slice(&[0x0b; 5]);
         }
-        SolvedSurfaceGeometry::Torus(torus_surface) => {
-            let center = torus_surface.center().get();
-            let axis = torus_surface.frame().axis().as_raw();
-            let ref_direction = torus_surface.frame().reference().as_raw();
-            let major_radius = torus_surface.major_radius().get();
-            let minor_radius = torus_surface.minor_radius().get();
-            native_ident(bytes, "torus")?;
-            native_point(
-                bytes,
-                [
-                    center.x / LEN_TO_MM,
-                    center.y / LEN_TO_MM,
-                    center.z / LEN_TO_MM,
-                ],
-            );
-            native_vector(bytes, [axis.x, axis.y, axis.z]);
-            native_f64(bytes, major_radius / LEN_TO_MM);
-            native_f64(bytes, minor_radius / LEN_TO_MM);
-            native_vector(bytes, [ref_direction.x, ref_direction.y, ref_direction.z]);
-            bytes.extend_from_slice(&[0x0b; 5]);
-        }
         SolvedSurfaceGeometry::Nurbs(surface) => {
             native_ident(bytes, "spline")?;
             native_nurbs_surface(bytes, surface)?;
         }
-        SolvedSurfaceGeometry::Unknown { .. } => {
+        SolvedSurfaceGeometry::Torus(_) | SolvedSurfaceGeometry::Unknown { .. } => {
             return Err(CodecError::NotImplemented(
                 "source-less F3D embedded procedural or unknown support surfaces are unsupported"
                     .into(),
@@ -6140,14 +6162,14 @@ fn native_embedded_surface(
 }
 
 pub(in crate::writer) fn native_support_pcurve(
-    geometry: &SurfaceGeometry,
+    support: NativeSupport<'_>,
     pcurve: &PcurveGeometry,
 ) -> Result<PcurveNurbs, CodecError> {
-    native_support_pcurve_for_range(geometry, pcurve, [0.0, 1.0])
+    native_support_pcurve_for_range(support, pcurve, [0.0, 1.0])
 }
 
 fn native_support_pcurve_with_offset(
-    support: &SurfaceGeometry,
+    support: NativeSupport<'_>,
     geometry: &PcurveGeometry,
     offset: [f64; 2],
 ) -> Result<PcurveNurbs, CodecError> {
@@ -6161,15 +6183,18 @@ fn native_support_pcurve_with_offset(
 }
 
 fn native_support_pcurve_for_range(
-    geometry: &SurfaceGeometry,
+    support: NativeSupport<'_>,
     pcurve: &PcurveGeometry,
     range: [f64; 2],
 ) -> Result<PcurveNurbs, CodecError> {
     let native = native_pcurve_geometry(pcurve, range)?;
+    let geometry = support.geometry();
+    let torus = support.torus();
     // The chart of the native support fields `native_embedded_surface` writes:
     // the neutral frame with a unit plane reference vector, forward senses,
     // and `u_scale` equal to the radius.
     let chart = match geometry {
+        _ if torus.is_some() => Some(NativeChart::LatitudeFirst { reverse_v: false }),
         SurfaceGeometry::Solved(SolvedSurfaceGeometry::Plane(_)) => Some(NativeChart::Plane {
             reverse_v: false,
             scale: 1.0,
@@ -6182,9 +6207,9 @@ fn native_support_pcurve_for_range(
             cone_surface.radius().get() / LEN_TO_MM,
             false,
         ),
-        SurfaceGeometry::Solved(
-            SolvedSurfaceGeometry::Sphere(_) | SolvedSurfaceGeometry::Torus(_),
-        ) => Some(NativeChart::LatitudeFirst { reverse_v: false }),
+        SurfaceGeometry::Solved(SolvedSurfaceGeometry::Sphere(_)) => {
+            Some(NativeChart::LatitudeFirst { reverse_v: false })
+        }
         _ => return Ok(native.into_owned()),
     };
     let chart = chart.ok_or_else(|| {
@@ -6200,27 +6225,7 @@ fn native_support_pcurve_for_range(
             {
                 Point2::new(point.u - std::f64::consts::PI, -point.v)
             }
-            // A reversed parameter frame places `(u, v)` at `(u + π, π − v)`
-            // of the standard frame.
-            SurfaceGeometry::Solved(SolvedSurfaceGeometry::Torus(torus_surface))
-                if torus_surface.parameter_frame_reversed() =>
-            {
-                let standard = Point2::new(
-                    point.u + std::f64::consts::PI,
-                    std::f64::consts::PI - point.v,
-                );
-                if torus_surface.minor_radius().get() < 0.0 {
-                    Point2::new(standard.u, standard.v - std::f64::consts::PI)
-                } else {
-                    standard
-                }
-            }
-            SurfaceGeometry::Solved(SolvedSurfaceGeometry::Torus(torus_surface))
-                if torus_surface.minor_radius().get() < 0.0 =>
-            {
-                Point2::new(point.u, point.v - std::f64::consts::PI)
-            }
-            _ => *point,
+            _ => torus.map_or(*point, |torus| torus.frame_point(*point)),
         };
         *point = chart.native_point(frame);
         Ok(())
@@ -6315,7 +6320,7 @@ mod variable_blend_value_tests {
 
 #[cfg(test)]
 mod pcurve_chart_tests {
-    use super::native_support_pcurve;
+    use super::{native_support_pcurve, NativeSupport};
     use cadmpeg_ir::geometry::{pcurve::PcurveGeometry, SolvedSurfaceGeometry, SurfaceGeometry};
     use cadmpeg_ir::math::Point2;
     use cadmpeg_ir::math::{Point3, Vector3};
@@ -6469,7 +6474,8 @@ mod pcurve_chart_tests {
             ));
         }
         for (support, expected) in cases {
-            let nurbs = native_support_pcurve(&support, &pcurve).expect("native support chart");
+            let nurbs = native_support_pcurve(NativeSupport::on_sheet(&support, None), &pcurve)
+                .expect("native support chart");
             for (point, expected) in nurbs.control_points().into_iter().zip(expected) {
                 let point = point.get();
                 assert!(
@@ -6516,7 +6522,7 @@ fn native_intcurve_supports(
                         "intcurve references missing support {surface_id}"
                     ))
                 })?;
-            native_embedded_surface(bytes, &surface.geometry)?;
+            native_embedded_surface(bytes, NativeSupport::of(&target.geometry, surface))?;
         } else {
             native_ident(bytes, "null_surface")?;
         }
@@ -6545,7 +6551,10 @@ fn native_intcurve_pcurves(
                             "{record} references missing support {surface_id}"
                         ))
                     })?;
-                Cow::Owned(native_support_pcurve(&surface.geometry, &pcurve.geometry)?)
+                Cow::Owned(native_support_pcurve(
+                    NativeSupport::of(&target.geometry, surface),
+                    &pcurve.geometry,
+                )?)
             } else {
                 native_pcurve_geometry(&pcurve.geometry, [0.0, 1.0])?
             };
@@ -6608,7 +6617,7 @@ fn write_intcurve_discontinuities(
     Ok(())
 }
 
-fn native_optional_f64(bytes: &mut Vec<u8>, value: Option<f64>) {
+pub(super) fn native_optional_f64(bytes: &mut Vec<u8>, value: Option<f64>) {
     match value {
         Some(value) => {
             bytes.push(0x0a);
@@ -6622,9 +6631,15 @@ fn native_optional_f64(bytes: &mut Vec<u8>, value: Option<f64>) {
 /// fields when the surface kind carries them.
 fn native_embedded_surface_with_bounds(
     bytes: &mut Vec<u8>,
-    geometry: &SurfaceGeometry,
+    support: NativeSupport<'_>,
     bounds: &[Option<f64>; 4],
 ) -> Result<(), CodecError> {
+    if let Some(torus) = support.torus() {
+        native_ident(bytes, "torus")?;
+        torus.write_fields(bytes, bounds);
+        return Ok(());
+    }
+    let geometry = support.geometry();
     match geometry {
         SurfaceGeometry::Solved(SolvedSurfaceGeometry::Cylinder(_)) => {
             native_embedded_cone_with_bounds(bytes, geometry, bounds)?;
@@ -6654,45 +6669,22 @@ fn native_embedded_surface_with_bounds(
                 native_optional_f64(bytes, *bound);
             }
         }
-        SurfaceGeometry::Solved(SolvedSurfaceGeometry::Torus(torus_surface)) => {
-            let center = torus_surface.center().get();
-            let axis = torus_surface.frame().axis().as_raw();
-            let ref_direction = torus_surface.frame().reference().as_raw();
-            let major_radius = torus_surface.major_radius().get();
-            let minor_radius = torus_surface.minor_radius().get();
-            native_ident(bytes, "torus")?;
-            native_point(
-                bytes,
-                [
-                    center.x / LEN_TO_MM,
-                    center.y / LEN_TO_MM,
-                    center.z / LEN_TO_MM,
-                ],
-            );
-            native_vector(bytes, [axis.x, axis.y, axis.z]);
-            native_f64(bytes, major_radius / LEN_TO_MM);
-            native_f64(bytes, minor_radius / LEN_TO_MM);
-            native_vector(bytes, [ref_direction.x, ref_direction.y, ref_direction.z]);
-            bytes.push(0x0b);
-            for bound in bounds {
-                native_optional_f64(bytes, *bound);
-            }
-        }
         SurfaceGeometry::Solved(SolvedSurfaceGeometry::Nurbs(_)) => {
-            native_embedded_surface(bytes, geometry)?;
+            native_embedded_surface(bytes, support)?;
             for bound in bounds {
                 native_optional_f64(bytes, *bound);
             }
         }
         SurfaceGeometry::Solved(SolvedSurfaceGeometry::Plane(_)) => {
-            native_embedded_surface(bytes, geometry)?;
+            native_embedded_surface(bytes, support)?;
             for bound in bounds {
                 native_optional_f64(bytes, *bound);
             }
         }
         SurfaceGeometry::Procedural { .. }
         | SurfaceGeometry::Solved(
-            SolvedSurfaceGeometry::Unknown { .. }
+            SolvedSurfaceGeometry::Torus(_)
+            | SolvedSurfaceGeometry::Unknown { .. }
             | SolvedSurfaceGeometry::Polygonal(_)
             | SolvedSurfaceGeometry::Transformed(_),
         ) => {
@@ -6958,7 +6950,7 @@ fn native_cache_first_curve_context(
                         "cache-first intcurve references missing support {surface_id}"
                     ))
                 })?;
-            native_embedded_surface(bytes, &surface.geometry)?;
+            native_embedded_surface(bytes, NativeSupport::of(&target.geometry, surface))?;
             if matches!(
                 surface.geometry,
                 SurfaceGeometry::Solved(
@@ -7040,7 +7032,7 @@ pub(super) fn native_pcurve(
     bytes: &mut Vec<u8>,
     geometry: &PcurveGeometry,
     form: &NativePcurveForm<'_>,
-    support: &SurfaceGeometry,
+    support: NativeSupport<'_>,
 ) -> Result<(), CodecError> {
     let inline = match form {
         NativePcurveForm::Reference {
@@ -7084,7 +7076,7 @@ pub(super) fn native_ref_pcurve_companion(
     bytes: &mut Vec<u8>,
     geometry: &PcurveGeometry,
     uv_offset: [f64; 2],
-    support: &SurfaceGeometry,
+    support: NativeSupport<'_>,
 ) -> Result<(), CodecError> {
     let native_geometry = native_support_pcurve_with_offset(support, geometry, uv_offset)?;
     let lifted = native_geometry

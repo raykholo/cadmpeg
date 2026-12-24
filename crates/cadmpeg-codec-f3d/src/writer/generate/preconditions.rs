@@ -20,6 +20,7 @@ use cadmpeg_ir::geometry::{CurveGeometry, SolvedCurveGeometry, SolvedSurfaceGeom
 use cadmpeg_ir::native::NativeToken;
 
 use super::reduce::{DroppedRecords, Unwritable};
+use super::torus::torus_record_states;
 pub(super) fn validate_source_less_procedural_carriers(target: &CadIr) -> Result<(), CodecError> {
     let mut surface_owners = BTreeSet::new();
     for procedural in &target.geometry.procedural_surfaces {
@@ -39,12 +40,17 @@ pub(super) fn validate_source_less_procedural_carriers(target: &CadIr) -> Result
                 "surface {owner} has multiple procedural constructions"
             )));
         }
-        if surface.geometry.solved_cache().is_some_and(|geometry| {
-            !matches!(
-                geometry,
-                SolvedSurfaceGeometry::Nurbs(_) | SolvedSurfaceGeometry::Unknown { .. }
-            )
-        }) {
+        if surface
+            .geometry
+            .solved_cache()
+            .is_some_and(|geometry| match geometry {
+                SolvedSurfaceGeometry::Nurbs(_) | SolvedSurfaceGeometry::Unknown { .. } => false,
+                SolvedSurfaceGeometry::Torus(torus) => {
+                    !torus_record_states(torus, procedural.definition())
+                }
+                _ => true,
+            })
+        {
             return Err(CodecError::NotImplemented(format!(
                 "source-less F3D procedural surface {} cannot retain its construction on analytic carrier {}",
                 procedural.id, surface.id

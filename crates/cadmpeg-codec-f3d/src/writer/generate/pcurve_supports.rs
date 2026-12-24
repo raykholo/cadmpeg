@@ -1,23 +1,29 @@
 // SPDX-License-Identifier: Apache-2.0
 //! The support surface of each pcurve in a topology.
 
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 
 use cadmpeg_core::CodecError;
 use cadmpeg_ir::document::Topology;
-use cadmpeg_ir::geometry::SurfaceGeometry;
+use cadmpeg_ir::geometry::torus_sheet::Sheet;
+use cadmpeg_ir::geometry::Surface;
 use cadmpeg_ir::ids::{FaceId, LoopId, PcurveId, SurfaceId};
 use cadmpeg_ir::topology::Loop;
+
+use super::torus::NativeSupport;
 
 /// The uses of each pcurve in one topology, collected in one pass. A pcurve's
 /// support is the surface of the faces whose coedges and pole vertices use it.
 pub(in crate::writer) struct PcurveSupports<'a> {
+    topology: &'a Topology,
+    /// Sheets of tori that carry no degenerate-torus construction.
+    sheets: Option<&'a BTreeMap<SurfaceId, Sheet>>,
     /// Per pcurve, the loop of each use: coedge uses in coedge order, then
     /// pole-vertex uses in loop order. A coedge whose owner loop is missing
     /// gives that loop id.
     uses: HashMap<&'a PcurveId, Vec<Result<&'a Loop, &'a LoopId>>>,
     face_surfaces: HashMap<&'a FaceId, &'a SurfaceId>,
-    surfaces: HashMap<&'a SurfaceId, &'a SurfaceGeometry>,
+    surfaces: HashMap<&'a SurfaceId, &'a Surface>,
 }
 
 impl<'a> PcurveSupports<'a> {
@@ -48,12 +54,25 @@ impl<'a> PcurveSupports<'a> {
         }
         let mut surfaces = HashMap::new();
         for surface in &geometry.surfaces {
-            surfaces.entry(&surface.id).or_insert(&surface.geometry);
+            surfaces.entry(&surface.id).or_insert(surface);
         }
         Self {
+            topology: geometry,
+            sheets: None,
             uses,
             face_surfaces,
             surfaces,
+        }
+    }
+
+    /// Index `geometry`, whose tori take their sheets from `sheets`.
+    pub(in crate::writer) fn with_sheets(
+        geometry: &'a Topology,
+        sheets: &'a BTreeMap<SurfaceId, Sheet>,
+    ) -> Self {
+        Self {
+            sheets: Some(sheets),
+            ..Self::new(geometry)
         }
     }
 
@@ -93,16 +112,22 @@ impl<'a> PcurveSupports<'a> {
         })
     }
 
-    /// The geometry of the surface of the faces that use `pcurve_id`.
-    pub(in crate::writer) fn geometry(
+    /// The support carrier of the faces that use `pcurve_id`.
+    pub(in crate::writer) fn support(
         &self,
         pcurve_id: &PcurveId,
-    ) -> Result<&'a SurfaceGeometry, CodecError> {
+    ) -> Result<NativeSupport<'a>, CodecError> {
         let surface_id = self.surface(pcurve_id)?;
-        self.surfaces.get(surface_id).copied().ok_or_else(|| {
+        let surface = self.surfaces.get(surface_id).copied().ok_or_else(|| {
             CodecError::malformed(format_args!(
                 "F3D pcurve {pcurve_id} references missing support {surface_id}"
             ))
-        })
+        })?;
+        Ok(
+            match self.sheets.and_then(|sheets| sheets.get(surface_id)) {
+                Some(sheet) => NativeSupport::on_sheet(&surface.geometry, Some(*sheet)),
+                None => NativeSupport::of(self.topology, surface),
+            },
+        )
     }
 }

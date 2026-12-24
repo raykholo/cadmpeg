@@ -43,6 +43,19 @@ impl Sheet {
         matches!(self, Self::Outer)
     }
 
+    /// The sheet that a degenerate-torus construction selects.
+    pub const fn stated(definition: &ProceduralSurfaceDefinition) -> Option<Self> {
+        match definition {
+            ProceduralSurfaceDefinition::DegenerateTorus { select_outer: true } => {
+                Some(Self::Outer)
+            }
+            ProceduralSurfaceDefinition::DegenerateTorus {
+                select_outer: false,
+            } => Some(Self::Inner),
+            _ => None,
+        }
+    }
+
     /// The name of the sheet in a message.
     pub const fn name(self) -> &'static str {
         match self {
@@ -50,6 +63,11 @@ impl Sheet {
             Self::Inner => "inner",
         }
     }
+}
+
+/// Whether the torus crosses itself and has two sheets.
+pub fn is_spindle(torus: &TorusSurface) -> bool {
+    torus.major_radius().get() < torus.minor_radius().get().abs()
 }
 
 /// A spindle torus in its own frame.
@@ -62,15 +80,13 @@ struct Spindle {
 
 impl Spindle {
     fn new(torus: &TorusSurface) -> Option<Self> {
-        let major = torus.major_radius().get();
-        let minor = torus.minor_radius().get().abs();
-        (major < minor).then(|| {
+        is_spindle(torus).then(|| {
             let axis = crate::math::Vector3::from(*torus.frame().axis());
             Self {
                 center: torus.center().get(),
                 axis: [axis.x, axis.y, axis.z],
-                major,
-                minor,
+                major: torus.major_radius().get(),
+                minor: torus.minor_radius().get().abs(),
             }
         })
     }
@@ -107,6 +123,15 @@ enum FaceSheet {
         residuals: [f64; 2],
     },
     Mixed,
+}
+
+impl FaceSheet {
+    fn sheet(&self) -> Option<Sheet> {
+        match self {
+            Self::Selected(sheet) | Self::Assumed { sheet, .. } => Some(*sheet),
+            Self::NoOffPolePoint | Self::FitsNeither { .. } | Self::Mixed => None,
+        }
+    }
 }
 
 /// A point of a face boundary with the tolerance that bounds its distance from
@@ -282,6 +307,9 @@ pub struct SpindleSheetSelection {
     /// Why the sheet is an assumption: a boundary point outside its tolerance
     /// of both sheets. `None` where every sample fits the sheet.
     pub assumption: Option<String>,
+    /// The sheet of each face on the carrier, `None` for a face whose boundary
+    /// selects none.
+    pub faces: Vec<(FaceId, Option<Sheet>)>,
 }
 
 /// States the sheet of each plain spindle torus as a degenerate torus
@@ -368,6 +396,10 @@ pub fn spindle_sheet_selections(
         let Some(on_surface) = faces.get(surface) else {
             continue;
         };
+        let face_sheets = on_surface
+            .iter()
+            .map(|(face, sheet)| ((*face).clone(), sheet.sheet()))
+            .collect();
         match surface_sheet(on_surface) {
             Ok(sheet) => selections.push(SpindleSheetSelection {
                 surface: surface_id.clone(),
@@ -384,6 +416,7 @@ pub fn spindle_sheet_selections(
                     )),
                     _ => None,
                 }),
+                faces: face_sheets,
             }),
             Err(reason) => selections.push(SpindleSheetSelection {
                 surface: surface_id.clone(),
@@ -391,6 +424,7 @@ pub fn spindle_sheet_selections(
                 minor: spindle.minor,
                 sheet: Err(reason),
                 assumption: None,
+                faces: face_sheets,
             }),
         }
     }

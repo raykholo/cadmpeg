@@ -28,11 +28,13 @@ use cadmpeg_ir::transform::Transform;
 use super::{
     geometry::{unchanged_unique_knot_count, writable_nurbs_degree},
     records::native_stream,
+    torus_sheets::TorusSheets,
 };
 use crate::materials::appearance_index::AppearanceIndex;
 use crate::native::F3dNative;
 use crate::writer::generate::native_geometry::native_support_pcurve;
 use crate::writer::generate::pcurve_supports::PcurveSupports;
+use crate::writer::generate::torus::NativeTorus;
 use crate::writer::primitives::normalized_face_sense_to_native;
 use cadmpeg_asm::nurbs::reader::LEN_TO_MM;
 
@@ -2496,10 +2498,15 @@ pub(super) fn validate_edge_range_edits(
     Ok(edits)
 }
 
+/// The native sense of each face whose sense or whose torus record's normal
+/// changed. `edited_surfaces` names the edited carriers and `target_sheets` the
+/// sheets of the target's tori.
 pub(super) fn validate_face_sense_edits(
     native: PatchNatives<'_>,
     baseline_ir: &CadIr,
     target_ir: &CadIr,
+    edited_surfaces: &BTreeSet<String>,
+    target_sheets: &TorusSheets,
 ) -> Result<BTreeMap<String, Sense>, CodecError> {
     let baseline = &baseline_ir.geometry.faces;
     let target = &target_ir.geometry.faces;
@@ -2513,6 +2520,22 @@ pub(super) fn validate_face_sense_edits(
                 .collect::<BTreeMap<_, _>>()
         })
         .unwrap_or_default();
+    let edited_tori = target_ir
+        .geometry
+        .surfaces
+        .iter()
+        .filter(|surface| edited_surfaces.contains(surface.id.as_str()))
+        .filter_map(|surface| match surface.geometry.solved() {
+            Some(SolvedSurfaceGeometry::Torus(torus)) => {
+                let sheet = target_sheets.get(&surface.id).copied();
+                Some((
+                    surface.id.as_str(),
+                    NativeTorus::new(torus, sheet).normal_reversed(),
+                ))
+            }
+            _ => None,
+        })
+        .collect::<BTreeMap<_, _>>();
     let mut edits = BTreeMap::new();
     for (id, before, after) in paired_by_id(
         baseline,
@@ -2528,9 +2551,13 @@ pub(super) fn validate_face_sense_edits(
                 "F3D face edit changes fields other than sense: {id}"
             )));
         }
-        if after.sense != before.sense {
-            let carrier_flipped = native_senses.get(&before.id).copied().unwrap_or(false);
-            let native_after = normalized_face_sense_to_native(after.sense, carrier_flipped);
+        let flipped_before = native_senses.get(&before.id).copied().unwrap_or(false);
+        let flipped_after = edited_tori
+            .get(after.surface.as_str())
+            .copied()
+            .unwrap_or(flipped_before);
+        if after.sense != before.sense || flipped_after != flipped_before {
+            let native_after = normalized_face_sense_to_native(after.sense, flipped_after);
             edits.insert(id.to_owned(), native_after);
         }
     }
@@ -2698,6 +2725,7 @@ pub(super) fn validate_curve_edits(
 pub(super) fn validate_pcurve_edits(
     baseline_geometry: &Topology,
     target_geometry: &Topology,
+    [baseline_sheets, target_sheets]: [&TorusSheets; 2],
 ) -> Result<BTreeMap<String, PcurveEdit>, CodecError> {
     let pairs = paired_by_id(
         &baseline_geometry.pcurves,
@@ -2705,14 +2733,14 @@ pub(super) fn validate_pcurve_edits(
         |pcurve| (pcurve.id.as_str(), pcurve),
         "F3D pcurve regeneration requires the unchanged pcurve-id set",
     )?;
-    let baseline_supports = PcurveSupports::new(baseline_geometry);
-    let target_supports = PcurveSupports::new(target_geometry);
+    let baseline_supports = PcurveSupports::with_sheets(baseline_geometry, baseline_sheets);
+    let target_supports = PcurveSupports::with_sheets(target_geometry, target_sheets);
     let mut edits = BTreeMap::new();
     for (id, before, after) in pairs {
         let before_native =
-            native_support_pcurve(baseline_supports.geometry(&before.id)?, &before.geometry)?;
+            native_support_pcurve(baseline_supports.support(&before.id)?, &before.geometry)?;
         let after_native =
-            native_support_pcurve(target_supports.geometry(&after.id)?, &after.geometry)?;
+            native_support_pcurve(target_supports.support(&after.id)?, &after.geometry)?;
         if before == after && before_native == after_native {
             continue;
         }
