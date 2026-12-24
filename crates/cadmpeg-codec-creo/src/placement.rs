@@ -634,9 +634,14 @@ fn definition_local_plane_equation(definition: &FeatureDefinition) -> Option<Sig
     })
 }
 
+/// The definition's one complete `local_sys`. An ambiguous frame counts as a
+/// second one, so that the frame next to it does not become the only one.
 pub(crate) fn unique_complete_local_system(
     definition: &FeatureDefinition,
 ) -> Option<cadmpeg_ir::units::FiniteVector<12>> {
+    if has_ambiguous_section_frame(definition) {
+        return None;
+    }
     let mut frames = definition
         .parameter_frames
         .iter()
@@ -644,6 +649,15 @@ pub(crate) fn unique_complete_local_system(
         .filter_map(|frame| frame.decoded_values.as_ref());
     let values = *frames.next()?;
     frames.next().is_none().then_some(values)
+}
+
+/// Whether the section-location frame of the definition has two readings that
+/// state different planes.
+fn has_ambiguous_section_frame(definition: &FeatureDefinition) -> bool {
+    definition
+        .parameter_frames
+        .iter()
+        .any(|frame| frame.kind == FeatureParameterFrameKind::AmbiguousLocalSystem)
 }
 
 /// The definition's unique complete section-location `local_sys`.
@@ -1202,6 +1216,10 @@ pub(crate) fn resolve(
         let Some(sketch_id) = section.sketch_plane_entity_id else {
             continue;
         };
+        // The stored frame states the plane, so the references do not replace it.
+        if has_ambiguous_section_frame(definition) {
+            continue;
+        }
         if let Some(transform) = complete_section_frame(definition, section) {
             result.push(transform);
             continue;

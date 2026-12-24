@@ -33,6 +33,10 @@ fn preceding_byte(payload: &[u8], offset: usize) -> Option<u8> {
 pub(crate) enum FeatureParameterFrameKind {
     /// `local_sys` frame field.
     LocalSystem,
+    /// Section-location `local_sys` body that reads as a full slot run and as a
+    /// compact signed rotation, where the two readings state different planes.
+    /// It has no values, and a section with such a frame has no plane.
+    AmbiguousLocalSystem,
     /// `transf` transform field.
     Transform,
     /// `local_sys` field with one framing byte before its array header. It is
@@ -7353,31 +7357,39 @@ fn compact_section_location_frame(
 
 /// The frame a section-location `local_sys` body states: the compact identity
 /// frame, a full local-system slot run, or a compact signed rotation with an
-/// origin. A body that reads as both and states two different planes has no
-/// frame.
+/// origin. A body that reads as both and states two different planes is
+/// ambiguous and has no values.
 fn section_location_values(
     body: &[u8],
     cache: &scalar::ScalarCache,
-) -> Option<cadmpeg_ir::units::FiniteVector<12>> {
+) -> (
+    FeatureParameterFrameKind,
+    Option<cadmpeg_ir::units::FiniteVector<12>>,
+) {
+    let kind = FeatureParameterFrameKind::LocalSystem;
     if scalar::decode_compact_plane_rotation(body, cache)
         .and_then(Result::ok)
         .is_some_and(|frame| {
             frame.get() == [1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0]
         })
     {
-        return cadmpeg_ir::units::FiniteVector::new([
+        let identity = cadmpeg_ir::units::FiniteVector::new([
             1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0,
         ]);
+        return (kind, identity);
     }
-    let compact = compact_section_location_frame(body, cache);
-    let Some(slots) = scalar::decode_feature_local_system_slots(body, cache) else {
-        return compact;
-    };
     // The slot run reads the repeat bytes of a compact body as slot values. Where
     // the two readings state another x axis, normal or origin, neither is taken.
-    compact
-        .is_none_or(|compact| states_same_plane(&slots.get(), &compact.get()))
-        .then_some(slots)
+    match (
+        scalar::decode_feature_local_system_slots(body, cache),
+        compact_section_location_frame(body, cache),
+    ) {
+        (Some(slots), Some(compact)) if !states_same_plane(&slots.get(), &compact.get()) => {
+            (FeatureParameterFrameKind::AmbiguousLocalSystem, None)
+        }
+        (Some(slots), _) => (kind, Some(slots)),
+        (None, compact) => (kind, compact),
+    }
 }
 
 /// Whether two frames state the same x axis, normal and origin.
@@ -7414,10 +7426,11 @@ pub(crate) fn unlabelled_section_location_frame(
         (length > 0 && name.get(..length)?.iter().all(u8::is_ascii_digit)).then_some(start)
     })?;
     let (class_offset, body) = compact_frame_before_close(payload, header, end, cache)?;
+    let (kind, decoded_values) = section_location_values(body, cache);
     Some(FeatureParameterFrame {
-        kind: FeatureParameterFrameKind::LocalSystem,
+        kind,
         owner: FeatureParameterFrameOwner::SectionLocation,
-        decoded_values: section_location_values(body, cache),
+        decoded_values,
         body: body.to_vec(),
         offset: class_offset,
     })
@@ -7552,12 +7565,15 @@ fn definitions_in_ranges(
                 .unwrap_or(end);
                 let body = payload[body_start..body_end].to_vec();
                 let owner = parameter_frame_owner(payload, field_offset, body_end);
-                let decoded_values = if kind == FeatureParameterFrameKind::LocalSystem
+                let (kind, decoded_values) = if kind == FeatureParameterFrameKind::LocalSystem
                     && owner == FeatureParameterFrameOwner::SectionLocation
                 {
                     section_location_values(&body, &cache)
                 } else {
-                    scalar::decode_feature_local_system_slots(&body, &cache)
+                    (
+                        kind,
+                        scalar::decode_feature_local_system_slots(&body, &cache),
+                    )
                 };
                 parameter_frames.push(FeatureParameterFrame {
                     kind: if framed {

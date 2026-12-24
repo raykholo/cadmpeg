@@ -3915,7 +3915,8 @@ pub(super) fn feature_definition_records<'a>(
         for frame in &definition.parameter_frames {
             parameter_frames.push(CreoFeatureParameterFrame {
                 kind: match frame.kind {
-                    crate::feature::definitions::FeatureParameterFrameKind::LocalSystem => {
+                    crate::feature::definitions::FeatureParameterFrameKind::LocalSystem
+                    | crate::feature::definitions::FeatureParameterFrameKind::AmbiguousLocalSystem => {
                         "local_system"
                     }
                     crate::feature::definitions::FeatureParameterFrameKind::Transform => {

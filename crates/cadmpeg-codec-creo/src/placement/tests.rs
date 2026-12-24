@@ -301,6 +301,75 @@ fn plane_namespace_collision_withholds_equation() {
 }
 
 #[test]
+fn references_do_not_replace_an_ambiguous_section_frame() {
+    let mut definition = blank_definition();
+    definition.section_3d = Some(FeatureSection3d {
+        sketch_plane_entity_id: Some(2),
+        sketch_plane_flip: Some(BinaryFlag::Clear),
+        reference_planes: ReferencePlanes::Named(vec![3, 4]),
+        reference_plane_datum_geometry_id: Some(4),
+        orientation: FeatureSectionOrientation::default(),
+        dimension_ids: Vec::new(),
+        offset: 100,
+    });
+    let datums = [
+        datum(2, crate::axis::Axis::X, 2.0),
+        datum(3, crate::axis::Axis::X, 1.0),
+        datum(4, crate::axis::Axis::Z, 3.0),
+    ];
+    let place = |definition: &FeatureDefinition| {
+        resolve(
+            std::slice::from_ref(definition),
+            &PlacementSources {
+                datums: &datums,
+                surface_rows: &[],
+                model_planes: &[],
+                outline_planes: &[],
+                plane_envelopes: &[],
+                surface_parameters: &[],
+                geometry_tables: &[],
+                affected_ids: &[],
+            },
+            &[],
+        )
+    };
+    assert_eq!(place(&definition).len(), 1);
+
+    definition.parameter_frames = vec![FeatureParameterFrame {
+        kind: FeatureParameterFrameKind::AmbiguousLocalSystem,
+        owner: FeatureParameterFrameOwner::SectionLocation,
+        body: Vec::new(),
+        decoded_values: None,
+        offset: 1,
+    }];
+    assert!(place(&definition).is_empty());
+}
+
+#[test]
+fn an_ambiguous_section_frame_leaves_no_unique_local_system() {
+    let mut definition = blank_definition();
+    definition.parameter_frames = vec![FeatureParameterFrame {
+        kind: FeatureParameterFrameKind::LocalSystem,
+        owner: FeatureParameterFrameOwner::Other,
+        body: Vec::new(),
+        decoded_values: Some(finite_frame([
+            1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0,
+        ])),
+        offset: 1,
+    }];
+    assert!(super::unique_complete_local_system(&definition).is_some());
+
+    definition.parameter_frames.push(FeatureParameterFrame {
+        kind: FeatureParameterFrameKind::AmbiguousLocalSystem,
+        owner: FeatureParameterFrameOwner::SectionLocation,
+        body: Vec::new(),
+        decoded_values: None,
+        offset: 2,
+    });
+    assert_eq!(super::unique_complete_local_system(&definition), None);
+}
+
+#[test]
 fn resolves_perpendicular_datum_frame() {
     let definition = FeatureDefinition {
         identity: crate::feature::definitions::DefinitionIdentity::Parsed {

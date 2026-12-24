@@ -1434,6 +1434,10 @@ fn a_nameless_frame_with_two_readings_states_no_plane() {
         )
         .expect("the frame record stays");
         assert_eq!(frame.body, body);
+        assert_eq!(
+            frame.kind,
+            crate::feature::definitions::FeatureParameterFrameKind::AmbiguousLocalSystem
+        );
         assert_eq!(frame.decoded_values, None, "{body:?}");
     }
 }
