@@ -2131,6 +2131,13 @@ and must agree with the chart.
 A bounded rotation cylinder in the nonvisible `NovisGeom` namespace transfers
 under its `NovisGeom` surface identity when no visible row owns the identifier.
 
+A nonvisible plane row can store the same form: four increasing parameter
+limits, two equal outline corners, an optional `f7 <reference_ci>`, `e3`, one
+complete rotation frame, `e1`, an optional `f7 <reference_ci>`, and `e3`. The
+frame columns are the chart U direction, the chart V direction, and the normal,
+and the last three slots are the chart origin. The outline point can lie away
+from the plane. The frame places the plane without the outline.
+
 A compact type-24 cylinder envelope has a model-space Y axis. Its direct form
 is `14 <y0> <scalar> <y1> <x-center> <y0> <z0> <x-edge> <y1> <z1>`.
 Its split form is `12 <y0> 14 <y1> <x-edge> <y0> <z0> <x-center> <y1>

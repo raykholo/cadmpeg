@@ -696,28 +696,56 @@ pub(in crate::decode) fn report_non_visible_carriers(
     }
 }
 
-/// The cylinder of one non-visible row that stores a complete rotation frame
-/// with its parameter limits, when no visible row owns the identifier.
-fn stored_nonvisible_cylinder(
+/// The surface that one non-visible row states with its own complete frame,
+/// when no visible row owns the identifier: a rotation cylinder with its
+/// parameter limits, or a plane whose outline is one point.
+fn stored_nonvisible_surface(
+    scan: &ContainerScan,
     visible: &UniqueById<'_, crate::surface::SurfaceRow>,
     parameters: &UniqueById<'_, crate::surface::SurfaceParameterRecord>,
     row: &crate::surface::SurfaceRow,
-) -> Option<cadmpeg_ir::geometry::analytic::CylinderSurface> {
-    (row.kind == crate::surface::SurfaceKind::Cylinder && !visible.contains(row.id)).then_some(())?;
-    let frame = parameters
+) -> Option<SolvedSurfaceGeometry> {
+    (!visible.contains(row.id)).then_some(())?;
+    let record = parameters
         .get(row.id)
-        .filter(|record| record.offset == row.offset)?
-        .positional_cylinder_frame()
-        .filter(|frame| frame.parameter_bounds().is_some())?;
-    Some(cadmpeg_ir::geometry::analytic::CylinderSurface::new(
-        frame.frame().finite_origin(),
-        frame.frame().orthonormal_frame(),
-        frame.radius(),
-    ))
+        .filter(|record| record.offset == row.offset)?;
+    match row.kind {
+        crate::surface::SurfaceKind::Cylinder => {
+            let frame = record
+                .positional_cylinder_frame()
+                .filter(|frame| frame.parameter_bounds().is_some())?;
+            Some(SolvedSurfaceGeometry::Cylinder(
+                cadmpeg_ir::geometry::analytic::CylinderSurface::new(
+                    frame.frame().finite_origin(),
+                    frame.frame().orthonormal_frame(),
+                    frame.radius(),
+                ),
+            ))
+        }
+        crate::surface::SurfaceKind::Plane => {
+            let section = scan
+                .framing
+                .sections
+                .iter()
+                .find(|section| section.contains(row.offset))?;
+            let stored = scan.framing.data.get(record.body_offset..section.end())?;
+            let frame = crate::surface::one_point_outline::plane_frame(
+                stored,
+                &crate::scalar::ScalarCache::default(),
+            )?;
+            Some(SolvedSurfaceGeometry::Plane(
+                cadmpeg_ir::geometry::analytic::PlaneSurface::new(
+                    frame.finite_origin(),
+                    frame.orthonormal_frame(),
+                ),
+            ))
+        }
+        _ => None,
+    }
 }
 
 /// Admits a carrier for every surface and curve row that has none: the stored
-/// cylinder of a non-visible row, or else a carrier of unknown geometry.
+/// surface of a non-visible row, or else a carrier of unknown geometry.
 pub(in crate::decode) fn retain_unresolved_surface_carriers(
     ctx: &cadmpeg_core::decode::DecodeContext<'_>,
     scan: &ContainerScan,
@@ -751,10 +779,10 @@ pub(in crate::decode) fn retain_unresolved_surface_carriers(
             if surface_ids.contains(id.as_str()) {
                 continue;
             }
-            let cylinder = if namespace.is_visible() {
+            let stored = if namespace.is_visible() {
                 None
             } else {
-                stored_nonvisible_cylinder(&visible_rows, &nonvisible_parameters, row)
+                stored_nonvisible_surface(scan, &visible_rows, &nonvisible_parameters, row)
             };
             annotate(
                 annotations,
@@ -765,14 +793,14 @@ pub(in crate::decode) fn retain_unresolved_surface_carriers(
                     "NovisGeom"
                 },
                 cadmpeg_core::decode::u64_from_index(row.offset),
-                if cylinder.is_some() {
-                    "nonvisible_rotation_cylinder"
+                if stored.is_some() {
+                    "nonvisible_stored_frame"
                 } else if namespace.is_visible() {
                     "unresolved_visible_surface_carrier"
                 } else {
                     "unresolved_nonvisible_surface_carrier"
                 },
-                if cylinder.is_some() {
+                if stored.is_some() {
                     Exactness::Derived
                 } else {
                     Exactness::Unknown
@@ -785,8 +813,8 @@ pub(in crate::decode) fn retain_unresolved_surface_carriers(
                 ir,
                 Surface {
                     id,
-                    geometry: SurfaceGeometry::Solved(match cylinder {
-                        Some(cylinder) => SolvedSurfaceGeometry::Cylinder(cylinder),
+                    geometry: SurfaceGeometry::Solved(match stored {
+                        Some(stored) => stored,
                         None => SolvedSurfaceGeometry::Unknown {
                             record: geometry_section_record(scan, row.offset)?,
                         },

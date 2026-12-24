@@ -10,6 +10,7 @@ mod bends;
 pub(crate) mod cylinder_frame_readers;
 pub(crate) mod fillet;
 pub(crate) mod frame_index;
+pub(crate) mod one_point_outline;
 pub(crate) mod owners;
 pub(crate) mod revolution;
 pub(crate) mod row_prefix;

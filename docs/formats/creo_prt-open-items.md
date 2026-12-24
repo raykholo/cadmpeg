@@ -757,8 +757,8 @@ ellipse frame in `MdlRefInfo`.
 **Question.** What does the point state when both outline corners of a surface
 row are equal, and which other rows of that form have a valid frame?
 
-**Known.** `creo_prt.md` §3.2 reads a half-turn rotation cylinder whose outline
-is one point. The form occurs in the nonvisible surface array, on cylinder and
+**Known.** `creo_prt.md` §3.2 reads a half-turn rotation cylinder and a
+nonvisible plane whose outline is one point. The form occurs in the nonvisible surface array, on cylinder and
 plane rows of one feature that share the point. The cylinder rows store the
 radius `1e-5` and the frame of the feature's visible bore cylinder. One point is
 `(-40, -80, -25)`, and the axis of its cylinder passes through `(-30, y, -25)`.
@@ -772,15 +772,17 @@ Two sampled boundary rows place each cylinder without the outline. In one row,
 all samples at the larger axial limit have the chart coordinates `(0, 0)` on the
 plane whose origin is that axis point. In the other row, all samples at the
 smaller axial limit have the axial coordinate zero on the cone whose apex is
-that axis point.
+that axis point. A third row joins the cylinder to a plane that contains the
+axis. The positions of its two ends in the two charts differ by the radius
+`1e-5`.
 
 These readings do not explain the form. A second token form for a direction
-component is refuted because the frame directions hold only `10`, `18`, and a repeat,
-and the visible bore row with an agreeing outline stores the same frame bytes. A
-feature transform or a mirrored frame is refuted because the two boundary rows
-place both axial ends in model space with the stored origin and axis sign. An
-outline in chart coordinates is refuted because the angular limits differ by pi
-and the axial limits by `51.0086`, but the two corners are equal.
+component is refuted because the frame directions hold only `10`, `18`, and a
+repeat, and the visible bore row with an agreeing outline stores the same frame
+bytes. A feature transform or a mirrored frame is refuted because the two
+boundary rows place both axial ends in model space with the stored origin and
+axis sign. An outline in chart coordinates is refuted because the angular limits
+differ by pi and the axial limits by `51.0086`, but the two corners are equal.
 
 **Need.** Save one drilled hole with its hidden construction rows. Change the
 hole diameter, the entry plane, and the depth separately, and compare the point

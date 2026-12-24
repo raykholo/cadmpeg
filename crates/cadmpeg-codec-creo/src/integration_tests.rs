@@ -4,7 +4,7 @@
 mod general_tolerance;
 mod nist_blends;
 mod nist_datums;
-mod nonvisible_cylinders;
+mod nonvisible_surfaces;
 mod pmi;
 
 use cadmpeg_test_support::EditableDecodeResult;
@@ -73,7 +73,8 @@ fn nist_ctc_01_brep_agrees_with_its_step_twin() {
     nist_ctc_01_extrusions_reach_their_cap_planes(result.ir());
     nist_datums::nist_ctc_01_default_coordinate_system_is_a_placed_datum(result.ir());
     nist_blends::nist_ctc_01_blends_name_the_edges_they_round(&result);
-    nonvisible_cylinders::nist_ctc_01_hidden_bore_cylinders_share_the_bore_axes(&result);
+    nonvisible_surfaces::nist_ctc_01_hidden_bore_cylinders_share_the_bore_axes(&result);
+    nonvisible_surfaces::nist_ctc_01_hidden_bore_planes_hold_the_bore_axes(&result);
     pmi::nist_ctc_01_transfers_geometric_tolerance_types_and_magnitudes(result.ir());
     nist_ctc_01_definition_states_its_general_tolerance(result.ir());
 }
