@@ -123,10 +123,9 @@ pub(super) fn bind(
     for body in bodies {
         let body = body.id().as_str();
         let Some(provider) = providers.get(body).filter(|provider| {
-            provider.value("DisplayModeBody", "App::PropertyEnumeration") == Some("0")
-                && provider
-                    .materials(request.material_lists)
-                    .is_some_and(|(_, materials)| materials.len() == 1)
+            provider
+                .materials(request.material_lists)
+                .is_some_and(|(_, materials)| materials.len() == 1)
         }) else {
             continue;
         };
@@ -147,6 +146,22 @@ pub(super) fn bind(
         };
         let faces = displayed_shape_topology(body, &request.lookups.shapes, "Face")?;
         if faces.is_empty() {
+            continue;
+        }
+        let mode = provider.value("DisplayModeBody", "App::PropertyEnumeration");
+        if mode != Some("0") {
+            push_gui_appearance_loss(
+                losses,
+                FreecadLossCode::AppearanceStateNotTransferred,
+                format_args!(
+                    "FCStd Body {} stores {} as its DisplayModeBody; the {} face materials of its visible Tip {} are not read as those of the Body",
+                    provider.name,
+                    mode.unwrap_or("no value"),
+                    materials.len(),
+                    tip_provider.name
+                ),
+                property_record_provenance(property),
+            );
             continue;
         }
         let shapes = (
@@ -280,6 +295,13 @@ struct Corner {
     tolerance: f64,
 }
 
+impl Corner {
+    /// Whether two corners are one point within their stored tolerances.
+    fn agrees(&self, other: &Self) -> bool {
+        self.point.distance(other.point) <= self.tolerance + other.tolerance
+    }
+}
+
 /// The corners of each placed face of a stored shape, in face-index order.
 /// `None` is a shape without a readable text topology.
 fn placed_faces(
@@ -320,6 +342,10 @@ fn placed_faces(
 
 /// Walks the placed shapes in the order that gives a face its index: a shape
 /// before its children, and each shape once at each location.
+///
+/// A vertex can reach one face through several stored locations that place it
+/// at one point. Such a vertex is one corner: a Body and its Tip store
+/// different numbers of these locations.
 fn face_corners(
     ctx: &DecodeContext<'_>,
     tables: Tables<'_>,
@@ -328,6 +354,8 @@ fn face_corners(
     let locations = tables.location_identities(ctx)?;
     let mut visited = HashSet::new();
     let mut faces = Vec::<Vec<Corner>>::new();
+    // The corners of the open face, by the vertex that gives them.
+    let mut corners_of = HashMap::<usize, Vec<usize>>::new();
     // The depth of the face whose children the walk is in.
     let mut open_face = None;
     let mut stack = vec![(tables.roots.iter(), Rc::new(LocationIdentity::identity()))];
@@ -367,14 +395,20 @@ fn face_corners(
                 let Some(point) = transform.apply_point(point.get()) else {
                     return Ok(None);
                 };
-                face.push(Corner {
+                let corner = Corner {
                     point: point.get(),
                     tolerance: tolerance.get(),
-                });
+                };
+                let held = corners_of.entry(child.shape).or_default();
+                if !held.iter().any(|&index| face[index].agrees(&corner)) {
+                    held.push(face.len());
+                    face.push(corner);
+                }
                 continue;
             }
             _ if shape.kind() == TextShapeKind::Face && open_face.is_none() => {
                 faces.push(Vec::new());
+                corners_of.clear();
                 open_face = Some(stack.len());
             }
             _ => {}
@@ -391,8 +425,9 @@ fn same_faces(left: &[Vec<Corner>], right: &[Vec<Corner>]) -> bool {
         && left.iter().zip(right).all(|(left, right)| {
             !left.is_empty()
                 && left.len() == right.len()
-                && left.iter().zip(right).all(|(left, right)| {
-                    left.point.distance(right.point) <= left.tolerance + right.tolerance
-                })
+                && left
+                    .iter()
+                    .zip(right)
+                    .all(|(left, right)| left.agrees(right))
         })
 }
