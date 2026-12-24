@@ -872,3 +872,79 @@ fn empty_current_state_root_and_direct_compositor_equivalence() {
         assert_eq!(resolved, via_compositor);
     }
 }
+
+/// A chain over `base` bodies whose steps each remove and add several bodies,
+/// of which some are not in the base and some are both removed and added.
+fn removal_document(steps: u32, base: u32) -> CadIr {
+    let mut ir = chain_document(steps, true, base);
+    for i in 1..=steps {
+        let delta = &mut ir.design.evaluations[usize::try_from(i - 1).unwrap()]
+            .content
+            .as_mut()
+            .unwrap()
+            .delta;
+        for key in [3 * i, i, base - i, 20_000 + i, 3 * i] {
+            delta.removed.push(RecordRef::Body(id("body", key)));
+        }
+        delta.removed.push(RecordRef::Region(id("region", 2 * i)));
+        delta.records.bodies.push(body(i, Some("again")));
+        delta.records.bodies.push(body(30_000 + i, None));
+    }
+    ir
+}
+
+#[test]
+fn an_index_kept_over_removals_gives_the_records_of_a_scan_in_the_same_order() {
+    let steps = 24_u32;
+    let limits = ResourceLimits::default();
+    for shared_id in [false, true] {
+        let mut ir = removal_document(steps, 100);
+        if shared_id {
+            // The current geometry states one region twice.
+            let region = ir.geometry.regions[40].clone();
+            ir.geometry.regions.push(region);
+        }
+        let mut resolver = ir.evaluation_resolver();
+        for i in 1..=steps {
+            let evaluation = id("evaluation", i);
+            let state =
+                assert_equivalent_to_independent(&ir, &mut resolver, &evaluation, &limits).unwrap();
+            for max_cached_states in [0, 64] {
+                assert_eq!(
+                    ir.evaluation_resolver()
+                        .with_max_cached_states(max_cached_states)
+                        .body_count(&evaluation, &limits)
+                        .unwrap(),
+                    state.records().bodies.len()
+                );
+            }
+        }
+    }
+}
+
+#[test]
+fn steps_that_remove_records_hash_the_arena_a_bounded_number_of_times() {
+    let hashed = |steps: u32, base: u32| {
+        let ir = removal_document(steps, base);
+        let mut resolver = ir.evaluation_resolver();
+        resolver
+            .body_count(&id("evaluation", steps), &ResourceLimits::default())
+            .unwrap();
+        resolver.stats().hashed_identities
+    };
+    // The cost of a larger base does not depend on the number of steps.
+    let short = hashed(10, 1_000) - hashed(10, 500);
+    let long = hashed(60, 1_000) - hashed(60, 500);
+    assert_eq!(short, long);
+}
+
+#[test]
+fn a_body_count_refuses_as_a_resolution_does() {
+    let ir = chain_document(4, true, 3);
+    let limits = ResourceLimits::default();
+    let absent = id("evaluation", 9);
+    assert_eq!(
+        ir.evaluation_resolver().body_count(&absent, &limits),
+        Err(StateResolutionError::MissingEvaluation(absent))
+    );
+}

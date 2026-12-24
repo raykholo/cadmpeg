@@ -176,9 +176,8 @@ fn evaluation_row(
     };
     let bodies = evaluation.content.as_ref().and_then(|_| {
         resolver
-            .resolve(&evaluation.id, &ResourceLimits::default())
+            .body_count(&evaluation.id, &ResourceLimits::default())
             .ok()
-            .map(|state| state.records().bodies.len())
     });
     let row = vec![
         Cell::text(evaluation.scope.as_str()),

@@ -115,7 +115,52 @@ impl<T: Clone> SharedArena<T> {
     }
 }
 
-type ArenaIndex = Option<HashMap<Arc<str>, usize, FastBuildHasher>>;
+/// The slot of the last record of each id of an arena.
+type SlotIndex = HashMap<Arc<str>, usize, FastBuildHasher>;
+
+/// The index of an arena, from one delta to the next.
+#[derive(Debug, Default)]
+struct ArenaIndex {
+    slots: Option<SlotIndex>,
+    /// A removal compared every record of the arena. The next one builds the
+    /// index.
+    scanned: bool,
+}
+
+fn index_arena<T: ArenaRecord>(
+    arena: &SharedArena<T>,
+    incoming: usize,
+    hashed: &mut usize,
+) -> SlotIndex {
+    let mut slots =
+        HashMap::with_capacity_and_hasher(arena.0.len() + incoming, FastBuildHasher::default());
+    for (slot, existing) in arena.0.iter().enumerate() {
+        *hashed += 1;
+        slots.insert(Arc::from(existing.record_identity()), slot);
+    }
+    slots
+}
+
+/// Removes the records of `arena` at `dropped`, which is sorted and holds no
+/// slot twice, and moves the slots of `index` that lie after them.
+fn remove_slots<T: Clone>(arena: &mut SharedArena<T>, index: &mut SlotIndex, dropped: &[usize]) {
+    let Some(&first) = dropped.first() else {
+        return;
+    };
+    let mut slot = 0;
+    let mut next = dropped.iter().peekable();
+    Arc::make_mut(&mut arena.0).retain(|_| {
+        let keep = next.next_if_eq(&&slot).is_none();
+        slot += 1;
+        keep
+    });
+    if first == arena.0.len() {
+        return;
+    }
+    for slot in index.values_mut() {
+        *slot -= dropped.partition_point(|dropped| *dropped < *slot);
+    }
+}
 
 fn drop_contains(
     id: &str,
@@ -141,35 +186,34 @@ fn remove_from_arena<T: ArenaRecord + Clone>(
     if arena.0.is_empty() {
         return;
     }
-    if let Some(idx_map) = index.as_mut() {
-        if drop_ids.len() == 1 && idx_map.len() == arena.0.len() {
-            *hashed += 1;
-            if let Some(slot) = idx_map.remove(drop_ids[0]) {
-                Arc::make_mut(&mut arena.0).remove(slot);
-                for index_slot in idx_map.values_mut() {
-                    if *index_slot > slot {
-                        *index_slot -= 1;
-                    }
-                }
+    if index.scanned && index.slots.is_none() && arena.0.len() > LINEAR_UPSERT_LIMIT {
+        index.slots = Some(index_arena(arena, 0, hashed));
+    }
+    if let Some(slots) = index.slots.as_mut() {
+        if slots.len() == arena.0.len() {
+            let mut dropped = Vec::new();
+            for &id in drop_ids {
+                *hashed += 1;
+                dropped.extend(slots.remove(id));
             }
+            dropped.sort_unstable();
+            remove_slots(arena, slots, &dropped);
             return;
         }
-        let mut any_match = false;
-        for &id in drop_ids {
+        // Records of the arena share an id, and the index holds one of them.
+        let any_match = drop_ids.iter().any(|&id| {
             *hashed += 1;
-            if idx_map.contains_key(id) {
-                any_match = true;
-                break;
-            }
+            slots.contains_key(id)
+        });
+        if any_match {
+            Arc::make_mut(&mut arena.0).retain(|record| {
+                !drop_contains(record.record_identity(), drop_ids, drop_set, hashed)
+            });
+            *index = ArenaIndex::default();
         }
-        if !any_match {
-            return;
-        }
-        Arc::make_mut(&mut arena.0)
-            .retain(|record| !drop_contains(record.record_identity(), drop_ids, drop_set, hashed));
-        *index = None;
         return;
     }
+    index.scanned = true;
     let any_match = arena
         .0
         .iter()
@@ -193,9 +237,9 @@ fn upsert_arena<T: ArenaRecord + PartialEq + Clone>(
         if incoming.len() == 1 {
             let record = &incoming[0];
             arena.0 = Arc::new(vec![Arc::new(record.clone())]);
-            if let Some(idx_map) = index.as_mut() {
+            if let Some(slots) = index.slots.as_mut() {
                 *hashed += 1;
-                idx_map.insert(Arc::from(record.record_identity()), 0);
+                slots.insert(Arc::from(record.record_identity()), 0);
             }
             return;
         }
@@ -213,10 +257,10 @@ fn upsert_arena<T: ArenaRecord + PartialEq + Clone>(
             }
         }
         arena.0 = Arc::new(vec);
-        *index = Some(at);
+        index.slots = Some(at);
         return;
     }
-    if index.is_none() && incoming.len() == 1 && arena.0.len() <= LINEAR_UPSERT_LIMIT {
+    if index.slots.is_none() && incoming.len() == 1 && arena.0.len() <= LINEAR_UPSERT_LIMIT {
         let record = &incoming[0];
         let id = record.record_identity();
         if let Some(slot) = arena
@@ -232,17 +276,9 @@ fn upsert_arena<T: ArenaRecord + PartialEq + Clone>(
         }
         return;
     }
-    let at = index.get_or_insert_with(|| {
-        let mut map = HashMap::with_capacity_and_hasher(
-            arena.0.len() + incoming.len(),
-            FastBuildHasher::default(),
-        );
-        for (slot, existing) in arena.0.iter().enumerate() {
-            *hashed += 1;
-            map.insert(Arc::from(existing.record_identity()), slot);
-        }
-        map
-    });
+    let at = index
+        .slots
+        .get_or_insert_with(|| index_arena(arena, incoming.len(), hashed));
     for record in incoming {
         let id = record.record_identity();
         *hashed += 1;
@@ -966,7 +1002,22 @@ impl<'a> EvaluationResolver<'a> {
         id: &EvaluationId,
         limits: &ResourceLimits,
     ) -> Result<ResolvedState, StateResolutionError> {
-        self.resolve_internal(id, None, limits)
+        self.resolve_owned(id, None, limits)
+    }
+
+    /// The number of bodies of the state that [`EvaluationResolver::resolve`]
+    /// returns for `id`. The records of the state are not copied.
+    ///
+    /// # Errors
+    ///
+    /// Same as [`EvaluationResolver::resolve`].
+    pub fn body_count(
+        &mut self,
+        id: &EvaluationId,
+        limits: &ResourceLimits,
+    ) -> Result<usize, StateResolutionError> {
+        self.resolve_internal(id, None, limits, |shared| shared.records.bodies.0.len())
+            .map(|(_, bodies)| bodies)
     }
 
     /// Resolves `id` under `limits`, reusing `parent` (previously resolved for
@@ -983,15 +1034,32 @@ impl<'a> EvaluationResolver<'a> {
         id: &EvaluationId,
         limits: &ResourceLimits,
     ) -> Result<ResolvedState, StateResolutionError> {
-        self.resolve_internal(id, Some((parent_id, parent)), limits)
+        self.resolve_owned(id, Some((parent_id, parent)), limits)
     }
 
-    fn resolve_internal(
+    fn resolve_owned(
         &mut self,
         id: &EvaluationId,
         parent_hint: Option<(&EvaluationId, &ResolvedState)>,
         limits: &ResourceLimits,
     ) -> Result<ResolvedState, StateResolutionError> {
+        let (index, state) = self.resolve_internal(id, parent_hint, limits, |shared| match shared {
+            Cow::Borrowed(shared) => shared.to_state(),
+            Cow::Owned(shared) => shared.into_state(),
+        })?;
+        let scope = &self.ir.design.evaluations[index].scope;
+        Ok(self.finish_resolved_state(scope, state))
+    }
+
+    /// The position of the evaluation `id`, and what `read` takes from its
+    /// state, which is owned where the session keeps no state.
+    fn resolve_internal<R>(
+        &mut self,
+        id: &EvaluationId,
+        parent_hint: Option<(&EvaluationId, &ResolvedState)>,
+        limits: &ResourceLimits,
+        read: impl FnOnce(Cow<'_, SharedState>) -> R,
+    ) -> Result<(usize, R), StateResolutionError> {
         self.stats.evaluation_lookups += 1;
         self.stats.hashed_identities += 1;
         let Some(&target_idx) = self.eval_by_id.get(id.as_str()) else {
@@ -1050,17 +1118,14 @@ impl<'a> EvaluationResolver<'a> {
             .filter(|entry| entry.key == target_key)
         {
             self.stats.cache_hits += 1;
-            let state = cursor.working.shared.to_state();
-            let scope = &self.ir.design.evaluations[target_idx].scope;
-            return Ok(self.finish_resolved_state(scope, state));
+            return Ok((target_idx, read(Cow::Borrowed(&cursor.working.shared))));
         }
         if let Some((shared, depth)) = self.cache.take_snapshot(target_key) {
             self.stats.cache_hits += 1;
-            let state = shared.to_state();
+            let taken = read(Cow::Borrowed(&shared));
             self.cache
                 .set_cursor(target_key, depth, WorkingState::from_shared(shared));
-            let scope = &self.ir.design.evaluations[target_idx].scope;
-            return Ok(self.finish_resolved_state(scope, state));
+            return Ok((target_idx, taken));
         }
 
         let parent_hint_match = parent_hint.and_then(|(pid, parent_state)| {
@@ -1186,15 +1251,14 @@ impl<'a> EvaluationResolver<'a> {
             }
         }
 
-        let state = if self.cache.max_states >= 1 {
-            let returned = working.shared.to_state();
+        let taken = if self.cache.max_states >= 1 {
+            let taken = read(Cow::Borrowed(&working.shared));
             self.cache.set_cursor(target_key, target_depth, working);
-            returned
+            taken
         } else {
-            working.shared.into_state()
+            read(Cow::Owned(working.shared))
         };
-        let scope = &self.ir.design.evaluations[target_idx].scope;
-        Ok(self.finish_resolved_state(scope, state))
+        Ok((target_idx, taken))
     }
 
     fn find_current_state(
