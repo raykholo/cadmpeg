@@ -2315,11 +2315,7 @@ impl<'a> Read<'a> {
         entity: DesignGroupEntity,
         slot: i64,
     ) -> Option<&'a DesignInputEntity> {
-        let states = &scope.input_states;
-        let state = states.binary_search_by_key(&state, |held| held.state_id);
-        let entities = &states.get(state.ok()?)?.entities;
-        let held = entities.binary_search_by_key(&(entity, slot), |held| (held.entity, held.slot));
-        entities.get(held.ok()?)
+        crate::records::feature::input_state::held(&scope.input_states, state, entity, slot)
     }
 
     /// The profile of an extrusion or a revolution that its records and the

@@ -36,4 +36,17 @@ pub(crate) struct DesignInputEntity {
     pub(crate) plain_edge: bool,
 }
 
+/// The geometry of the entity `slot` of the state `state_id` in `states`.
+pub(crate) fn held(
+    states: &[DesignInputState],
+    state_id: i64,
+    entity: DesignGroupEntity,
+    slot: i64,
+) -> Option<&DesignInputEntity> {
+    let state = states.binary_search_by_key(&state_id, |held| held.state_id);
+    let entities = &states.get(state.ok()?)?.entities;
+    let held = entities.binary_search_by_key(&(entity, slot), |held| (held.entity, held.slot));
+    entities.get(held.ok()?)
+}
+
 rewrite_native_scalar!(DesignInputState);

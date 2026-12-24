@@ -1654,7 +1654,29 @@ type OperandKey<'a> = (&'a str, u32, u32);
 struct GroupSelected {
     entity: DesignGroupEntity,
     slots: Vec<i64>,
+    /// The geometry of each of `slots` in the state that the group selects in.
+    witnesses: Vec<Option<Witness>>,
     inferred: bool,
+}
+
+impl GroupSelected {
+    /// The slot that the pick at `index` with `witness` selects. A member list
+    /// is sorted by the geometry of its picks and `slots` is not, so the place
+    /// of a pick names its slot only where neither the pick nor any slot has a
+    /// geometry.
+    fn slot(&self, index: usize, witness: Option<&Witness>) -> Option<i64> {
+        let Some(witness) = witness else {
+            let unplaced = self.witnesses.iter().all(Option::is_none);
+            return self.slots.get(index).copied().filter(|_| unplaced);
+        };
+        let mut slots = self
+            .slots
+            .iter()
+            .zip(&self.witnesses)
+            .filter(|(_, held)| held.as_ref() == Some(witness));
+        let (slot, _) = slots.next()?;
+        slots.next().is_none().then_some(*slot)
+    }
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -1986,6 +2008,10 @@ impl<'a> OperandSlots<'a> {
 
         let mut group_faces: HashMap<OperandKey<'a>, Option<(Vec<i64>, bool)>> = HashMap::new();
         let mut group_edges: HashMap<OperandKey<'a>, Option<(Vec<i64>, bool)>> = HashMap::new();
+        let scopes =
+            unique(records.design_parameter_scopes.iter().filter_map(|scope| {
+                Some(((native_stream(&scope.id)?, scope.record_index), scope))
+            }));
         let mut group_selected: HashMap<OperandKey<'a>, GroupSelected> = HashMap::new();
         let mut member_aliases: HashSet<OperandKey<'a>> = HashSet::new();
         let mut member_unresolved: HashMap<OperandKey<'a>, DesignUnresolvedMember> = HashMap::new();
@@ -2001,6 +2027,20 @@ impl<'a> OperandSlots<'a> {
                 group_selected.entry(key).or_insert_with(|| GroupSelected {
                     entity: selected.entity,
                     slots: selected.slots.clone(),
+                    witnesses: selected
+                        .slots
+                        .iter()
+                        .map(|slot| {
+                            let scope = (*scopes.get(&(stream, group.scope_record_index))?)?;
+                            let held = crate::records::feature::input_state::held(
+                                &scope.input_states,
+                                selected.state_id,
+                                selected.entity,
+                                *slot,
+                            )?;
+                            Some(held.witness.clone())
+                        })
+                        .collect(),
                     inferred: selected.inferred,
                 });
             }
@@ -5246,13 +5286,13 @@ impl FeatureWalker<'_, '_> {
             if !compatible {
                 continue;
             }
-            let Some(entity) = self.states.match_slot(
-                stored,
-                self.prefix,
-                self.brep_source,
-                kind,
-                group.slots[index],
-            ) else {
+            let Some(slot) = group.slot(index, pick.witness.as_ref()) else {
+                continue;
+            };
+            let Some(entity) =
+                self.states
+                    .match_slot(stored, self.prefix, self.brep_source, kind, slot)
+            else {
                 continue;
             };
             pick.resolved = Some(vec![entity]);
