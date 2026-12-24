@@ -509,6 +509,68 @@ fn a_revolved_profile_point_beside_the_axis_lies_on_it() {
     );
 }
 
+/// A quarter turn about `+z` of the area between the axis and an arc of
+/// radius 3 whose centre lies at `x = side`, for `z` from 0 to 2. The arc
+/// sweeps the outer sheet of the torus of radii 1 and 3 for `side = 1` and
+/// its inner sheet for `side = -1`.
+#[test]
+fn a_revolved_arc_keeps_the_side_of_the_axis_its_centre_lies_on() {
+    let reach = (2.0_f64 / 3.0).asin();
+    let half_chord = 5.0_f64.sqrt();
+    // The integral of the arc's height `sqrt(9 - z^2)` over `z`.
+    let profile = half_chord + 4.5 * reach;
+    for side in [1.0_f64, -1.0] {
+        let bottom = 3.0 + side;
+        let top = half_chord + side;
+        let ir = decode(
+            "#30",
+            &format!(
+                "#24=DIRECTION('',(-1.,0.,0.));\n\
+                 #25=DIRECTION('',(0.,0.,-1.));\n\
+                 #30=REVOLVED_AREA_SOLID('wedge',#31,#36,90.);\n\
+                 #31=CURVE_BOUNDED_SURFACE('',#32,(#34),.F.);\n\
+                 #32=PLANE('',#33);\n\
+                 #33=AXIS2_PLACEMENT_3D('',#40,#23,#22);\n\
+                 #34=BOUNDARY_CURVE('',(#35,#37,#38,#39),.F.);\n\
+                 #35=COMPOSITE_CURVE_SEGMENT(.CONTINUOUS.,.T.,#50);\n\
+                 #37=COMPOSITE_CURVE_SEGMENT(.CONTINUOUS.,.T.,#51);\n\
+                 #38=COMPOSITE_CURVE_SEGMENT(.CONTINUOUS.,.T.,#52);\n\
+                 #39=COMPOSITE_CURVE_SEGMENT(.CONTINUOUS.,.T.,#53);\n\
+                 #36=AXIS1_PLACEMENT('',#40,#21);\n\
+                 #40=CARTESIAN_POINT('',(0.,0.,0.));\n\
+                 #41=CARTESIAN_POINT('',({bottom:?},0.,0.));\n\
+                 #42=CARTESIAN_POINT('',({top:?},0.,2.));\n\
+                 #43=CARTESIAN_POINT('',(0.,0.,2.));\n\
+                 #44=CARTESIAN_POINT('',({side:?},0.,0.));\n\
+                 #45=AXIS2_PLACEMENT_3D('',#44,#23,#22);\n\
+                 #46=CIRCLE('',#45,3.);\n\
+                 #47=VECTOR('',#22,1.);\n\
+                 #48=VECTOR('',#24,1.);\n\
+                 #49=VECTOR('',#25,1.);\n\
+                 #54=LINE('',#40,#47);\n\
+                 #55=LINE('',#42,#48);\n\
+                 #56=LINE('',#43,#49);\n\
+                 #50=TRIMMED_CURVE('',#54,(#40),(#41),.T.,.CARTESIAN.);\n\
+                 #51=TRIMMED_CURVE('',#46,(#41),(#42),.F.,.CARTESIAN.);\n\
+                 #52=TRIMMED_CURVE('',#55,(#42),(#43),.T.,.CARTESIAN.);\n\
+                 #53=TRIMMED_CURVE('',#56,(#43),(#40),.T.,.CARTESIAN.);\n"
+            ),
+        );
+        let volume = PI / 4.0 * (46.0 / 3.0 + 2.0 * side * profile + 2.0);
+        let swept = PI / 2.0 * (6.0 + 3.0 * side * reach);
+        let ends = 2.0 * (profile + 2.0 * side);
+        let floors = PI / 4.0 * (bottom * bottom + top * top);
+        let (measured_volume, measured_area, _) = body_measures(&ir);
+        assert_relative("wedge volume", measured_volume, volume, MEASURE_RELATIVE);
+        assert_relative(
+            "wedge area",
+            measured_area,
+            swept + ends + floors,
+            MEASURE_RELATIVE,
+        );
+    }
+}
+
 /// The quarter disc of radius 2 in the plane `y = 0`, its straight edges on
 /// the x and z axes, turned through `angle` degrees about `+z`, in an
 /// exchange whose degree states the radian factor `degree`.

@@ -761,6 +761,7 @@ fn diagonal(points: &[Point3]) -> f64 {
 /// The profile in the half-plane of `axis` toward `away`, with each
 /// distance from the axis and each height along it merged with an equal one
 /// within `tolerance`, and a distance within `tolerance` of zero on the axis.
+/// The centre of an arc can lie across the axis; its distance is negative.
 fn meridian(profile: &Profile, axis: Axis, away: Vector3, tolerance: f64) -> Profile {
     let mut radii = vec![0.0];
     let mut heights = Vec::new();
@@ -774,6 +775,10 @@ fn meridian(profile: &Profile, axis: Axis, away: Vector3, tolerance: f64) -> Pro
         values.push(value);
         value
     };
+    let distance = |point: Point3| {
+        let radial = axis.radial(point);
+        radial.norm().copysign(radial.dot(away))
+    };
     let mut points = profile.sample_points();
     for segment in profile.loops.iter().flatten() {
         if let Segment::Arc { center, .. } = segment {
@@ -782,7 +787,7 @@ fn meridian(profile: &Profile, axis: Axis, away: Vector3, tolerance: f64) -> Pro
     }
     let mut table = Vec::new();
     for point in points {
-        let radius = snap(&mut radii, axis.radial(point).norm());
+        let radius = snap(&mut radii, distance(point));
         let height = snap(&mut heights, axis.height(point));
         table.push((point, radius, height));
     }
@@ -790,7 +795,7 @@ fn meridian(profile: &Profile, axis: Axis, away: Vector3, tolerance: f64) -> Pro
         let radius = table
             .iter()
             .find(|(known, ..)| known.distance(point) == 0.0)
-            .map_or_else(|| axis.radial(point).norm(), |entry| entry.1);
+            .map_or_else(|| distance(point), |entry| entry.1);
         let height = table
             .iter()
             .find(|(known, ..)| known.distance(point) == 0.0)
@@ -858,13 +863,19 @@ fn revolved_surface(
         }
         Segment::Arc { center, radius, .. } => {
             let natural = middle.vector_from(center);
-            let sense = sense_of(outward.dot(natural) > 0.0);
             let major = axis.radial(center).norm();
             if major <= tolerance {
                 let surface = SphereSurface::try_new(center, axis.direction, reference, radius)
                     .map_err(str::to_owned)?;
-                return Ok((SolvedSurfaceGeometry::Sphere(surface), sense));
+                return Ok((
+                    SolvedSurfaceGeometry::Sphere(surface),
+                    sense_of(outward.dot(natural) > 0.0),
+                ));
             }
+            // An arc across the axis from its centre sweeps the inner sheet,
+            // whose normal points toward the tube centre.
+            let inner = axis.radial(middle).dot(axis.radial(center)) < 0.0;
+            let sense = sense_of((outward.dot(natural) > 0.0) != inner);
             let tube_reference =
                 unit(axis.radial(center)).ok_or("an arc centre lies on the axis")?;
             let surface = TorusSurface::try_new(

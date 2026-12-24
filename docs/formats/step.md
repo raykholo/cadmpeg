@@ -1839,7 +1839,10 @@ its `position`:
 - `REVOLVED_AREA_SOLID(swept_area, axis, angle)` turns the area about `axis`
   through `angle`. A point `p` of the area leaves in the direction
   `axis.z × (p − axis.location)`, so the turn is right-handed about the axis
-  direction. IP3 requires `0 < angle ≤ 360` degrees (§6.4.39).
+  direction. IP3 requires `0 < angle ≤ 360` degrees (§6.4.39). An arc of
+  the area whose centre lies across the axis from the area sweeps the inner
+  sheet of a self-intersecting torus. The natural normal of that sheet points
+  toward the tube centre.
 
 The `swept_area` of a swept-area solid is a `CURVE_BOUNDED_SURFACE` whose
 basis surface is a `PLANE` (§6.4.37, WR1). Each of its boundaries is a
