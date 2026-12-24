@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
-//! The edges that the rounds and the chamfer of NIST CTC-01 replace.
+//! The edges that the rounds and the chamfer of NIST CTC-01 replace, and the
+//! body that its joining and cutting extrusions change.
 //!
 //! A face is named by its extrusion and the section entity that swept it, or
 //! by the end of the extrusion it caps. The names come from the stored contour
@@ -148,6 +149,10 @@ pub(super) fn nist_ctc_01_blends_name_the_edges_they_round(result: &EditableDeco
             (stated - size_mm).abs() <= EPS_SIZE_MM,
             "feature {feature_id}: {stated}"
         );
+        if kind == "distance" {
+            // The dimension rows of the chamfer store this number.
+            assert_eq!(stated.to_bits(), size_mm.to_bits());
+        }
         let picked = picked_edges(set);
         assert_eq!(picked.len(), edges.len(), "feature {feature_id}");
         assert_eq!(
@@ -160,10 +165,44 @@ pub(super) fn nist_ctc_01_blends_name_the_edges_they_round(result: &EditableDeco
         .report()
         .losses
         .iter()
-        .any(|loss| loss.message.contains("blended edge")
+        .any(|loss| loss.code
+            == crate::loss::CreoLossCode::FeatureBlendEdgeInferred.kind()
+            || loss.code == crate::loss::CreoLossCode::FeatureRecognizedIncomplete.kind()
             || loss.code == crate::loss::CreoLossCode::FeatureBlendEdgesContradicted.kind()
             || loss.code == crate::loss::CreoLossCode::FeatureBlendEdgesUnnamed.kind()));
     affected_lists_of_the_blends(result);
+}
+
+/// The row of each extrusion after 103 states one body, whose first geometry
+/// extrusion 103 generated.
+pub(super) fn nist_ctc_01_extrusions_change_the_first_solid(result: &EditableDecodeResult) {
+    for feature_id in [2233, 618, 3646] {
+        let operation = &design::feature(result.ir(), feature_id)
+            .definition
+            .operation;
+        let text = serde_json::to_string(operation).expect("operation");
+        let wire = serde_json::from_str::<Value>(&text).expect("wire form");
+        let targets = &wire["value"]["output"]["boolean"]["targets"];
+        assert_eq!(targets["at"]["kind"], "input", "{feature_id}");
+        let picks = targets["picks"]["value"]
+            .as_array()
+            .unwrap_or_else(|| panic!("named targets: {targets:#}"));
+        assert_eq!(picks.len(), 1, "{feature_id}");
+        assert_eq!(picks[0]["target"]["kind"], "feature_result");
+        assert_eq!(picks[0]["target"]["value"], "creo:model:feature#103");
+    }
+    let kind = crate::loss::CreoLossCode::FeatureBooleanTargetInferred.kind();
+    let notes = result
+        .report()
+        .losses
+        .iter()
+        .filter(|loss| loss.code == kind)
+        .collect::<Vec<_>>();
+    assert_eq!(notes.len(), 1);
+    for feature_id in [2233, 618, 3646] {
+        let id = format!("creo:model:feature#{feature_id}");
+        assert!(notes[0].message.contains(&id), "{}", notes[0].message);
+    }
 }
 
 /// The counts, and the first and last identifier of each list, as the rows of

@@ -72,6 +72,7 @@ fn nist_ctc_01_brep_agrees_with_its_step_twin() {
     nist_ctc_01_extrusions_reach_their_cap_planes(result.ir());
     nist_datums::nist_ctc_01_default_coordinate_system_is_a_placed_datum(result.ir());
     nist_blends::nist_ctc_01_blends_name_the_edges_they_round(&result);
+    nist_blends::nist_ctc_01_extrusions_change_the_first_solid(&result);
     pmi::nist_ctc_01_transfers_geometric_tolerance_types_and_magnitudes(result.ir());
     nist_ctc_01_definition_states_its_general_tolerance(result.ir());
 }
