@@ -442,10 +442,17 @@ fn aggregate_offset_relation_projects_ordered_oriented_pairs() {
 /// A stored offset relation with `state` whose member and return runs both
 /// list `pairs` as consecutive `(source, result)` curve records.
 fn stored_offset_relation(state: u64, pairs: &[(u32, u32)]) -> SketchRelation {
-    let records = pairs
+    let members = pairs
         .iter()
         .flat_map(|(source, result)| [*source, *result])
+        .map(|record| (record, u64::from(record) * 10))
         .collect::<Vec<_>>();
+    offset_relation_of(state, &members)
+}
+
+/// An offset relation with `state` whose member and return runs both list the
+/// curves `curves`, each a record index and a secondary identity.
+fn offset_relation_of(state: u64, curves: &[(u32, u64)]) -> SketchRelation {
     SketchRelation::try_new(crate::records::sketch_relations::SketchRelationDraft {
         id: "f3d:native:sketch-relation#0".into(),
         record_index: 10,
@@ -456,18 +463,18 @@ fn stored_offset_relation(state: u64, pairs: &[(u32, u32)]) -> SketchRelation {
         owner_entity_id: Some(cadmpeg_core::text::NonBlankString::new("0_1").unwrap()),
         auxiliary_references: crate::records::identity::ReferenceRun::located(Vec::new()),
         rectangular_counted_reference_count: None,
-        members: (records
+        members: (curves
             .iter()
             .zip((25..).step_by(15))
-            .map(
-                |(record_index, offset)| crate::records::sketch_relations::SketchRelationMember {
+            .map(|((record_index, _), offset)| {
+                crate::records::sketch_relations::SketchRelationMember {
                     reference: crate::records::sketch_relations::SketchRelationReference::Index(
                         *record_index,
                     ),
                     offset,
                     relation_ordinal: Some(0),
-                },
-            )
+                }
+            })
             .collect::<Vec<_>>())
         .try_into()
         .expect("uniform member resolution"),
@@ -475,16 +482,16 @@ fn stored_offset_relation(state: u64, pairs: &[(u32, u32)]) -> SketchRelation {
         definition: crate::records::sketch_relations::SketchRelationDefinition::new(state, None)
             .expect("valid relation definition"),
         entity_genesis: None,
-        return_members: (records
+        return_members: (curves
             .iter()
             .zip((120..).step_by(11))
-            .map(|(record_index, offset)| {
+            .map(|((record_index, secondary_id), offset)| {
                 crate::records::sketch_relations::SketchRelationReturnMember {
                     reference: crate::records::sketch_relations::SketchRelationReference::Resolved(
                         SketchRelationOperand::Curve {
                             record_index: *record_index,
                             primary_id: u64::from(*record_index),
-                            secondary_id: u64::from(*record_index) * 10,
+                            secondary_id: *secondary_id,
                         },
                     ),
                     offset,
@@ -617,6 +624,53 @@ fn stored_offset_relation_projects_a_mixed_line_and_arc_chain() {
         (("native", 4), &far_arc),
     ]);
     assert!(exact_offset_constraint(&relation, "native", &projected).is_none());
+}
+
+#[test]
+fn a_stored_offset_relation_can_hold_its_sources_before_its_results() {
+    let line = |id: &str, start: [f64; 2], end: [f64; 2]| {
+        offset_test_entity(
+            &format!("generated:test:line#{id}"),
+            SketchGeometry::line(
+                Point2::new(start[0], start[1]),
+                Point2::new(end[0], end[1]),
+            )
+            .unwrap(),
+        )
+    };
+    let bottom = line("bottom", [0.0, 0.0], [45.0, 0.0]);
+    let side = line("side", [45.0, 0.0], [45.0, 60.0]);
+    let inner_bottom = line("inner-bottom", [0.0, 10.0], [35.0, 10.0]);
+    let inner_side = line("inner-side", [35.0, 10.0], [35.0, 60.0]);
+    let projected = HashMap::from([
+        (("native", 1), &bottom),
+        (("native", 2), &side),
+        (("native", 3), &inner_bottom),
+        (("native", 4), &inner_side),
+    ]);
+    let grouped = offset_relation_of(0x20_0000_0000, &[(1, 0), (2, 0), (3, 7), (4, 9)]);
+    let Some(SketchConstraintDefinition::Offset {
+        pairs, distance, ..
+    }) = exact_offset_constraint(&grouped, "native", &projected)
+    else {
+        panic!("expected neutral offset constraint")
+    };
+    assert_eq!(
+        pairs
+            .iter()
+            .map(|pair| (&pair.source, &pair.result))
+            .collect::<Vec<_>>(),
+        [
+            (bottom.id(), inner_bottom.id()),
+            (side.id(), inner_side.id()),
+        ]
+    );
+    assert!((distance.get() - 10.0).abs() <= 1.0e-9);
+
+    let without_a_result = offset_relation_of(0x20_0000_0000, &[(1, 0), (2, 0), (3, 7), (4, 0)]);
+    assert!(exact_offset_constraint(&without_a_result, "native", &projected).is_none());
+    let crossed = offset_relation_of(0x20_0000_0000, &[(1, 0), (2, 0), (4, 9), (3, 7)]);
+    assert!(exact_offset_constraint(&crossed, "native", &projected).is_none());
 }
 
 #[test]

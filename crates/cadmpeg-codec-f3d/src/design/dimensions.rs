@@ -7092,38 +7092,12 @@ pub(super) fn exact_offset_constraint(
     let mut pairs = Vec::new();
     let mut used_entities = HashSet::new();
     let mut canonical_distance: Option<f64> = None;
-    for members in relation.return_members().chunks_exact(2) {
-        let (first_record_index, first_secondary_id, second_record_index, second_secondary_id) =
-            match (&members[0].reference, &members[1].reference) {
-                (
-                    crate::records::sketch_relations::SketchRelationReference::Resolved(
-                        SketchRelationOperand::Curve {
-                            record_index: first_record_index,
-                            secondary_id: first_secondary_id,
-                            ..
-                        },
-                    ),
-                    crate::records::sketch_relations::SketchRelationReference::Resolved(
-                        SketchRelationOperand::Curve {
-                            record_index: second_record_index,
-                            secondary_id: second_secondary_id,
-                            ..
-                        },
-                    ),
-                ) => (
-                    *first_record_index,
-                    *first_secondary_id,
-                    *second_record_index,
-                    *second_secondary_id,
-                ),
-                _ => return None,
-            };
-        let (source_record_index, result_record_index) =
-            if ordered_pairs || (first_secondary_id == 0 && second_secondary_id != 0) {
-                (first_record_index, second_record_index)
-            } else {
-                return None;
-            };
+    for ((source_record_index, source_secondary_id), (result_record_index, result_secondary_id)) in
+        offset_member_pairs(relation, ordered_pairs)?
+    {
+        if !ordered_pairs && (source_secondary_id != 0 || result_secondary_id == 0) {
+            return None;
+        }
         let source = projected.get(&(scope, source_record_index))?;
         let result = projected.get(&(scope, result_record_index))?;
         if used_entities.contains(source.id()) || used_entities.contains(result.id()) {
@@ -7150,6 +7124,52 @@ pub(super) fn exact_offset_constraint(
         pairs,
         distance: Length::new(canonical_distance?)?,
         parameter: None,
+    })
+}
+
+/// A curve member of an offset relation: its record index and its secondary
+/// persistent identity.
+type OffsetMember = (u32, u64);
+
+/// The source and the result of each pair of the second member run of
+/// `relation`. The run holds the pairs one after the other. With
+/// `grouped_runs`, a run of more than one pair whose first half has null
+/// secondary identities and whose second half has none holds the sources and
+/// then the results, in the same order.
+fn offset_member_pairs(
+    relation: &SketchRelation,
+    grouped_runs: bool,
+) -> Option<Vec<(OffsetMember, OffsetMember)>> {
+    let mut members = Vec::new();
+    for member in relation.return_members().iter() {
+        let crate::records::sketch_relations::SketchRelationReference::Resolved(
+            SketchRelationOperand::Curve {
+                record_index,
+                secondary_id,
+                ..
+            },
+        ) = &member.reference
+        else {
+            return None;
+        };
+        members.push((*record_index, *secondary_id));
+    }
+    let (sources, results) = members.split_at(members.len() / 2);
+    let grouped = grouped_runs
+        && sources.len() > 1
+        && sources.iter().all(|(_, secondary)| *secondary == 0)
+        && results.iter().all(|(_, secondary)| *secondary != 0);
+    Some(if grouped {
+        sources
+            .iter()
+            .copied()
+            .zip(results.iter().copied())
+            .collect()
+    } else {
+        members
+            .chunks_exact(2)
+            .map(|pair| (pair[0], pair[1]))
+            .collect()
     })
 }
 
