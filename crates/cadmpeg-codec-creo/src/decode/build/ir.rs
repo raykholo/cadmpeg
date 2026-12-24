@@ -746,6 +746,14 @@ pub(in super::super) fn build_ir(
         )?;
         super::design_v11::mark_inferred(scan, &source_carriers, &ir, &mut annotations)?;
     }
+    // After the design layer, which states the parameters that relations read.
+    super::super::user_parameters::transfer(
+        ctx,
+        scan,
+        &mut ir,
+        &mut annotations,
+        &mut transfer_losses,
+    )?;
     let transferred_geometry = has_transferred_geometry(&ir, source_carriers.sections());
     let mut annotations = annotations.build();
     let read = source_carriers.record_ids();

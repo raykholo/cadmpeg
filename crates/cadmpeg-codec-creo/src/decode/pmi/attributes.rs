@@ -11,7 +11,7 @@ pub(crate) enum Value<'a> {
     Text(&'a [u8]),
     Real(Option<f64>),
     Logical(Option<bool>),
-    Other,
+    Integer(Option<i64>),
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -30,20 +30,21 @@ impl Integer {
 }
 
 #[derive(Debug, Clone, Copy)]
-pub(super) struct Attribute<'a> {
-    pub(super) name: &'a [u8],
-    pub(super) value: Value<'a>,
-    pub(super) owner: Option<u32>,
-    pub(super) owner_type: Option<u32>,
-    pub(super) unit: &'a [u8],
-    pub(super) offset: usize,
+pub(in crate::decode) struct Attribute<'a> {
+    pub(in crate::decode) name: &'a [u8],
+    pub(in crate::decode) value: Value<'a>,
+    pub(in crate::decode) owner: Option<u32>,
+    pub(in crate::decode) owner_type: Option<u32>,
+    pub(in crate::decode) owner_name: &'a [u8],
+    pub(in crate::decode) unit: &'a [u8],
+    pub(in crate::decode) offset: usize,
     /// Byte offset after the row's last byte.
     pub(super) end: usize,
 }
 
 /// Why the `attributes` field of a neutral section forms no rows.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(super) struct TableUnread {
+pub(in crate::decode) struct TableUnread {
     pub(super) cause: Cause,
     pub(super) why: &'static str,
 }
@@ -63,7 +64,7 @@ impl TableUnread {
 /// framing. A field that is absent or repeated, a header of another form,
 /// and a row that the prototype or positional grammar does not match are
 /// forms the reader has no reading for.
-pub(super) fn attributes<'a>(
+pub(in crate::decode) fn attributes<'a>(
     ctx: &DecodeContext<'_>,
     mut section: View<'a>,
 ) -> Result<Result<Vec<Option<Attribute<'a>>>, TableUnread>, CodecError> {
@@ -129,7 +130,7 @@ fn prototype<'a>(view: &mut View<'a>) -> Option<Attribute<'a>> {
     expect(view, b"\xe0\x01ref_type\0")?;
     let owner_type = integer(view)?.value();
     expect(view, b"\xe0\x0aref_name\0")?;
-    text(view)?;
+    let owner_name = text(view)?;
     expect(view, b"\xe0\x0aunit\0")?;
     let unit = text(view)?;
     expect(view, b"\xe0\x01designated\0")?;
@@ -141,6 +142,7 @@ fn prototype<'a>(view: &mut View<'a>) -> Option<Attribute<'a>> {
         value,
         owner,
         owner_type,
+        owner_name,
         unit,
         offset,
         end: view.position(),
@@ -163,7 +165,7 @@ fn positional<'a>(view: &mut View<'a>) -> Option<Attribute<'a>> {
     }
     let owner = integer(view)?.value();
     let owner_type = integer(view)?.value();
-    text(view)?;
+    let owner_name = text(view)?;
     let unit = text(view)?;
     integer(view)?;
     Some(Attribute {
@@ -171,6 +173,7 @@ fn positional<'a>(view: &mut View<'a>) -> Option<Attribute<'a>> {
         value,
         owner,
         owner_type,
+        owner_name,
         unit,
         offset,
         end: view.position(),
@@ -193,8 +196,15 @@ fn typed_value<'a>(view: &mut View<'a>, kind: u32, labeled: bool) -> Option<Valu
         0x32 => real(view)?,
         0x33 => Value::Text(text(view)?),
         0x34 => {
-            integer(view)?;
-            Value::Other
+            let negative = view.unread().first() == Some(&0xf5);
+            Value::Integer(integer(view)?.value().map(|magnitude| {
+                let magnitude = i64::from(magnitude);
+                if negative {
+                    -magnitude
+                } else {
+                    magnitude
+                }
+            }))
         }
         0x35 => Value::Logical(match integer(view)? {
             Integer::Value(0) => Some(false),

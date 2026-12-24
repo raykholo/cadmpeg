@@ -16,6 +16,7 @@ fn frame_decorations_keep_first_values_and_reject_unknown_logicals() {
         value,
         owner: Some(42),
         owner_type: Some(3),
+        owner_name: b"",
         unit: b"",
         offset: 17,
         end: 18,

@@ -159,6 +159,14 @@ pub(crate) enum CreoLossCode {
     NonVisibleCarrierVisibilityNotStated,
     /// A part of the model's general tolerance record has no reading.
     GeneralToleranceUnresolved,
+    /// A parameter has no name, or its owner, name or value does not read.
+    ProductParameterUnresolved,
+    /// A parameter states its stored number, and not the unit of the number.
+    ProductParameterUnitUnresolved,
+    /// Parameters of a system table are not stated as properties.
+    ProductSystemParameterOmitted,
+    /// The start of a parameter's name marks it as a system parameter.
+    ProductSystemParameterInferred,
     /// A legacy ASCII surface carrier refused a lane, so its geometry stays a
     /// structural record.
     LegacySurfaceCarrierUnresolved,
@@ -497,6 +505,10 @@ impl CreoLossCode {
             Self::RoundCarrierOwnerUnresolved => "geometry.round-carrier-owner-unresolved",
             Self::PeriodicTwinCarrierAssumed => "geometry.periodic-twin-carrier-assumed",
             Self::GeneralToleranceUnresolved => "product.general-tolerance-unresolved",
+            Self::ProductParameterUnresolved => "product.parameter-unresolved",
+            Self::ProductParameterUnitUnresolved => "product.parameter-unit-unresolved",
+            Self::ProductSystemParameterOmitted => "product.system-parameter-omitted",
+            Self::ProductSystemParameterInferred => "product.system-parameter-inferred",
             Self::NonVisibleCarrierVisibilityNotStated => {
                 "presentation.non-visible-carrier-visibility-not-stated"
             }
@@ -650,7 +662,8 @@ impl CreoLossCode {
             | Self::CarrierSharedExtrusionGenerators
             | Self::CarrierTorusParameterRetention
             | Self::AssemblyComponentsExternal
-            | Self::AssemblyMemberSaveNumberInferred => Severity::Info,
+            | Self::AssemblyMemberSaveNumberInferred
+            | Self::ProductSystemParameterOmitted => Severity::Info,
             Self::BrepTransferIncomplete
             | Self::BrepCompactFrameComponentUnresolved
             | Self::BrepCompactFrameBoundaryUnresolved
@@ -802,7 +815,10 @@ impl CreoLossCode {
             | Self::DesignRelationUnresolved
             | Self::TopologyFaceBoundaryUnstated
             | Self::NonVisibleCarrierVisibilityNotStated
-            | Self::GeneralToleranceUnresolved => Severity::Warning,
+            | Self::GeneralToleranceUnresolved
+            | Self::ProductParameterUnresolved
+            | Self::ProductParameterUnitUnresolved
+            | Self::ProductSystemParameterInferred => Severity::Warning,
         }
     }
 
@@ -855,7 +871,8 @@ impl CreoLossCode {
             | Self::PmiAngularUnitAssumed
             | Self::SurfaceRowPackedReading
             | Self::SurfaceRowCompactReading
-            | Self::FeatureDeletedRecordOmitted => LossTaxonomy::DecodeDiagnostic,
+            | Self::FeatureDeletedRecordOmitted
+            | Self::ProductSystemParameterInferred => LossTaxonomy::DecodeDiagnostic,
             Self::CompressedSectionUnexpanded
             | Self::PhysicalGeometryOwnerUnresolved
             | Self::SurfaceRowRepeated
@@ -865,9 +882,10 @@ impl CreoLossCode {
             | Self::LegacyObjectPayloadUndefined
             | Self::LegacyStringArrayIncomplete
             | Self::LegacyStringContinuationUndefined => LossTaxonomy::RecordNotTyped,
-            Self::LegacyByteStringEncodingRetained | Self::LegacyStringEncodingRetained => {
-                LossTaxonomy::AttributesNotTransferred
-            }
+            Self::LegacyByteStringEncodingRetained
+            | Self::LegacyStringEncodingRetained
+            | Self::ProductParameterUnresolved
+            | Self::ProductParameterUnitUnresolved => LossTaxonomy::AttributesNotTransferred,
             Self::TriangleStripRepresentationConflict
             | Self::BrepTransferIncomplete
             | Self::BrepCompactFrameComponentUnresolved
@@ -988,9 +1006,9 @@ impl CreoLossCode {
             Self::DesignParameterReferenceAsText
             | Self::DesignParameterKindUnresolved
             | Self::DesignRelationUnresolved => LossTaxonomy::ParametricRecordOmitted,
-            Self::NonVisibleCarrierVisibilityNotStated | Self::GeneralToleranceUnresolved => {
-                LossTaxonomy::MetadataNotTransferred
-            }
+            Self::NonVisibleCarrierVisibilityNotStated
+            | Self::GeneralToleranceUnresolved
+            | Self::ProductSystemParameterOmitted => LossTaxonomy::MetadataNotTransferred,
             Self::AssemblyMemberTableIncomplete
             | Self::AssemblyMemberTableUnread
             | Self::AssemblyConstraintsNotTransferred => {
@@ -1125,6 +1143,10 @@ mod tests {
                 "geometry.periodic-twin-carrier-assumed",
                 "presentation.non-visible-carrier-visibility-not-stated",
                 "product.general-tolerance-unresolved",
+                "product.parameter-unresolved",
+                "product.parameter-unit-unresolved",
+                "product.system-parameter-omitted",
+                "product.system-parameter-inferred",
                 "geometry.legacy-surface-carrier-unresolved",
                 "geometry.nurbs-boundary-carrier-unresolved",
                 "geometry.fillet-boundary-curve-inferred",

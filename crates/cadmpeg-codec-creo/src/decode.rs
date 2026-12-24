@@ -40,6 +40,7 @@ mod source_carriers;
 mod surfaces;
 mod sweep;
 pub(crate) mod uniqueness;
+mod user_parameters;
 
 use crate::decode::build::ir::{build_container_ir, build_ir, BuiltIr};
 use crate::decode::build::report::build_report;
