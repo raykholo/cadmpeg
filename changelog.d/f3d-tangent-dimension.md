@@ -1,0 +1,1 @@
+A Fusion tangent dimension between a line and a circle or arc is read as a driving distance to the near side of the curve. A dimension to the far side stays native; before, some of these were stated as the near distance.

@@ -14,6 +14,7 @@ use crate::ids::native_stream;
 use crate::layout::sketch_item_dimension_frame_angular as angular_measurement;
 use crate::layout::sketch_item_dimension_frame_linear as linear_measurement;
 use crate::layout::sketch_item_dimension_frame_radial as radial_measurement;
+use crate::layout::sketch_item_dimension_frame_tangent as tangent_measurement;
 use crate::layout::sketch_item_dimension_frame_text as text_frame;
 use crate::records::{
     dimensions::{
@@ -38,6 +39,13 @@ use std::rc::Rc;
 
 /// Kind stem of an angular dimension.
 const ANGULAR_DIMENSION_KIND: &str = "Angular Dimension";
+
+/// Kind stem of a tangent dimension.
+const TANGENT_DIMENSION_KIND: &str = "Tangent Dimension";
+
+/// Native property that holds which side of a circular curve a dimension
+/// measures to.
+const TANGENT_SIDE: &str = "tangent_side";
 
 /// The text-frame style byte of a driven dimension.
 const DRIVEN_TEXT_STYLE: u8 = 1;
@@ -1349,10 +1357,20 @@ fn project_all_dimension_constraints(
                 measured.value,
                 linear_tolerance,
             );
+            let tangent = annotation_tangent_members(frame, scope, &projected, parameter);
+            let tangent_mm = measured.value * MM_PER_CM;
             let exact = angle
                 .or_else(|| {
-                    exact_definition(scope, parameter, &indices, frame.kind_mask(), copied)
+                    let [first, second] = tangent?;
+                    tangent_entity_distance_definition(
+                        first,
+                        second,
+                        tangent_mm,
+                        &parameter_id,
+                        linear_tolerance,
+                    )
                 })
+                .or_else(|| exact_definition(scope, parameter, &indices, frame.kind_mask(), copied))
                 .or_else(|| {
                     annotation_offset_dimension_definition(
                         frame,
@@ -1447,10 +1465,21 @@ fn project_all_dimension_constraints(
                         entity_ids.push(entity.id().clone());
                     }
                 }
+                let mut native_properties = dimension_instance_properties(parameter);
+                if tangent.is_some_and(|[first, second]| {
+                    tangent_side(
+                        &first.geometry,
+                        &second.geometry,
+                        tangent_mm,
+                        linear_tolerance,
+                    ) == Some(TangentSide::Far)
+                }) {
+                    native_properties.insert(TANGENT_SIDE.to_owned(), "far".to_owned());
+                }
                 Definition::Native {
                     native_kind: parameter.dimension_kind(),
                     native_state: None,
-                    native_properties: dimension_instance_properties(parameter),
+                    native_properties,
                     entities: entity_ids,
                     parameter: Some(parameter_id),
                     operands,
@@ -1951,11 +1980,26 @@ fn measured_value(bytes: &[u8], parameter: &DesignParameter) -> Option<f64> {
         "Angular Dimension" => (angular_measurement::ANGLE, 1.0),
         "Radial Dimension" => (radial_measurement::RADIUS, MM_PER_CM),
         "Diameter Dimension" => (radial_measurement::RADIUS, 2.0 * MM_PER_CM),
+        TANGENT_DIMENSION_KIND if is_tangent_measurement(bytes) => {
+            (tangent_measurement::VALUE, MM_PER_CM)
+        }
         _ => return None,
     };
     View::f64_le_at(bytes, at)
         .filter(|value| value.is_finite())
         .map(|value| value * scale)
+}
+
+/// Whether `bytes` start with the measurement of a tangent frame, whose
+/// prefix has fixed values. A tangent dimension can also own a presentation
+/// frame of another type.
+fn is_tangent_measurement(bytes: &[u8]) -> bool {
+    View::u32_le_at(bytes, tangent_measurement::PREFIX_COUNT)
+        == Some(tangent_measurement::PREFIX_COUNT_VALUE)
+        && View::u32_le_at(bytes, tangent_measurement::PREFIX_COUNT_2)
+            == Some(tangent_measurement::PREFIX_COUNT_2_VALUE)
+        && bytes.get(tangent_measurement::ZERO) == Some(&tangent_measurement::ZERO_VALUE)
+        && bytes.get(tangent_measurement::MARKER) == Some(&tangent_measurement::MARKER_VALUE)
 }
 
 /// The bytes after the property block that starts `bytes`.
@@ -1970,6 +2014,7 @@ fn text_style(bytes: &[u8], parameter: &DesignParameter) -> Option<u8> {
         "Linear Dimension" => linear_measurement::LEN,
         "Angular Dimension" => angular_measurement::LEN,
         "Diameter Dimension" | "Radial Dimension" => radial_measurement::LEN,
+        TANGENT_DIMENSION_KIND if is_tangent_measurement(bytes) => tangent_measurement::LEN,
         _ => return None,
     };
     let style = *bytes.get(at + text_frame::STYLE_BYTE)?;
@@ -2114,87 +2159,125 @@ fn tangent_radius_dimension_definition(
     })
 }
 
+/// Which side of a circular curve a tangent dimension measures to.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum TangentSide {
+    /// The smallest boundary distance of the two members.
+    Near,
+    /// Another boundary distance.
+    Far,
+}
+
+/// The side whose boundary distance between two solved members is `value_mm`:
+/// a line and a circular curve, or two circular curves. Members of which two
+/// boundary distances equal the value have no side.
+fn tangent_side(
+    first: &crate::design::sketches::SketchGeometry,
+    second: &crate::design::sketches::SketchGeometry,
+    value_mm: f64,
+    linear_tolerance: f64,
+) -> Option<TangentSide> {
+    let circle = |geometry: &SketchGeometry| match geometry {
+        SketchGeometry::Curve(
+            PlanarCurve::Circle { center, radius } | PlanarCurve::Arc { center, radius, .. },
+        ) => Some((center.get(), radius.get())),
+        _ => None,
+    };
+    let line = |geometry: &SketchGeometry| match geometry {
+        SketchGeometry::Curve(PlanarCurve::Line { start, end }) => Some((start.get(), end.get())),
+        _ => None,
+    };
+    let (near, far) = match (circle(first), circle(second)) {
+        (Some((first_center, first_radius)), Some((second_center, second_radius))) => {
+            let distance =
+                (first_center.u - second_center.u).hypot(first_center.v - second_center.v);
+            let (sum, difference) = (
+                first_radius + second_radius,
+                (first_radius - second_radius).abs(),
+            );
+            if distance <= difference {
+                (
+                    difference - distance,
+                    vec![distance + sum, sum - distance, distance + difference],
+                )
+            } else {
+                (
+                    (distance - sum).abs(),
+                    vec![distance + sum, distance + difference, distance - difference],
+                )
+            }
+        }
+        (circle_first, circle_second) => {
+            let (center, radius) = circle_first.or(circle_second)?;
+            let (start, end) = line(first).or_else(|| line(second))?;
+            let direction = Point2::new(end.u - start.u, end.v - start.v);
+            let length = direction.u.hypot(direction.v);
+            if length <= PRESENTATION_MIN_LINE_LENGTH {
+                return None;
+            }
+            let offset = Point2::new(center.u - start.u, center.v - start.v);
+            let distance = (offset.u * direction.v - offset.v * direction.u).abs() / length;
+            ((distance - radius).abs(), vec![distance + radius])
+        }
+    };
+    let matches =
+        |candidate: f64| linear_measurement_matches(candidate, value_mm, linear_tolerance);
+    match (
+        matches(near),
+        far.into_iter().filter(|far| matches(*far)).count(),
+    ) {
+        (true, 0) => Some(TangentSide::Near),
+        (false, 1) => Some(TangentSide::Far),
+        _ => None,
+    }
+}
+
+/// The distance a tangent dimension measures to the near side of a circular
+/// curve.
 fn tangent_entity_distance_definition(
     first: &crate::design::sketches::SketchEntity,
     second: &crate::design::sketches::SketchEntity,
-    evaluated_mm: f64,
+    value_mm: f64,
     parameter_id: &cadmpeg_ir::design::ids::ParameterId,
     linear_tolerance: f64,
 ) -> Option<crate::design::sketches::SketchConstraintDefinition> {
-    use crate::design::sketches::SketchConstraintDefinition as Definition;
-
-    let circle_geometry = |entity: &crate::design::sketches::SketchEntity| match &entity.geometry {
-        SketchGeometry::Curve(
-            PlanarCurve::Circle { center, radius } | PlanarCurve::Arc { center, radius, .. },
-        ) => Some((*center, radius.get())),
-        _ => None,
-    };
-    let candidates = match (&first.geometry, &second.geometry) {
-        (
-            SketchGeometry::Curve(PlanarCurve::Line { start, end }),
-            SketchGeometry::Curve(
-                PlanarCurve::Circle { center, radius } | PlanarCurve::Arc { center, radius, .. },
-            ),
-        ) => {
-            let line = (*start, *end);
-            let circle = (*center, radius.get());
-            let direction = Point2::new(line.1.u - line.0.u, line.1.v - line.0.v);
-            let length = direction.u.hypot(direction.v);
-            if length <= PRESENTATION_MIN_LINE_LENGTH {
-                return None;
-            }
-            let offset = Point2::new(circle.0.u - line.0.u, circle.0.v - line.0.v);
-            let center_distance = (offset.u * direction.v - offset.v * direction.u).abs() / length;
-            vec![
-                center_distance + circle.1,
-                (center_distance - circle.1).abs(),
-            ]
-        }
-        (
-            SketchGeometry::Curve(
-                PlanarCurve::Circle { center, radius } | PlanarCurve::Arc { center, radius, .. },
-            ),
-            SketchGeometry::Curve(PlanarCurve::Line { start, end }),
-        ) => {
-            let line = (*start, *end);
-            let circle = (*center, radius.get());
-            let direction = Point2::new(line.1.u - line.0.u, line.1.v - line.0.v);
-            let length = direction.u.hypot(direction.v);
-            if length <= PRESENTATION_MIN_LINE_LENGTH {
-                return None;
-            }
-            let offset = Point2::new(circle.0.u - line.0.u, circle.0.v - line.0.v);
-            let center_distance = (offset.u * direction.v - offset.v * direction.u).abs() / length;
-            vec![
-                center_distance + circle.1,
-                (center_distance - circle.1).abs(),
-            ]
-        }
-        _ if circle_geometry(first).is_some() && circle_geometry(second).is_some() => {
-            let (first_center, first_radius) = circle_geometry(first)?;
-            let (second_center, second_radius) = circle_geometry(second)?;
-            let center_distance =
-                (first_center.u - second_center.u).hypot(first_center.v - second_center.v);
-            vec![
-                center_distance + first_radius + second_radius,
-                (center_distance - first_radius - second_radius).abs(),
-                (center_distance + first_radius - second_radius).abs(),
-                (center_distance - first_radius + second_radius).abs(),
-            ]
-        }
-        _ => return None,
-    };
-    let matches = candidates
-        .into_iter()
-        .filter(|candidate| linear_measurement_matches(*candidate, evaluated_mm, linear_tolerance))
-        .count();
-    if matches != 1 {
+    if first.id() == second.id()
+        || tangent_side(
+            &first.geometry,
+            &second.geometry,
+            value_mm,
+            linear_tolerance,
+        ) != Some(TangentSide::Near)
+    {
         return None;
     }
-    Some(Definition::Distance {
-        entities: vec![first.id().clone(), second.id().clone()],
-        parameter: parameter_id.clone(),
-    })
+    Some(
+        crate::design::sketches::SketchConstraintDefinition::Distance {
+            entities: vec![first.id().clone(), second.id().clone()],
+            parameter: parameter_id.clone(),
+        },
+    )
+}
+
+/// The measured members of a tangent annotation frame, in semantic order.
+fn annotation_tangent_members<'a>(
+    frame: &DesignDimensionAnnotationFrame,
+    scope: &str,
+    projected: &HashMap<(&str, u32), &'a crate::design::sketches::SketchEntity>,
+    parameter: &DesignParameter,
+) -> Option<[&'a crate::design::sketches::SketchEntity; 2]> {
+    if frame.kind_mask() != Some(TANGENT_KIND)
+        || parameter.dimension_kind().as_str() != TANGENT_DIMENSION_KIND
+        || !design_dimension_unit(parameter)
+    {
+        return None;
+    }
+    let [first, second] = frame.return_members() else {
+        return None;
+    };
+    let first = projected.get(&(scope, first.get())).copied()?;
+    let second = projected.get(&(scope, second.get())).copied()?;
+    (first.sketch == second.sketch).then_some([first, second])
 }
 
 /// What a linear dimension between two entities measures, where `evaluated_mm`
@@ -6435,6 +6518,9 @@ const VERTICAL_KIND: u64 = 0x80_0000;
 /// The kind mask of an angle between two lines (f3d.md §3.1, Sketch
 /// dimensions).
 const ANGLE_KIND: u64 = 0x8000;
+/// The kind mask of a distance to the boundary of a circular curve (f3d.md
+/// §3.1, Sketch dimensions).
+const TANGENT_KIND: u64 = 0x40_0000_0000;
 
 const EPS_CIRCULAR_TANGENCY: f64 = 1.0e-9;
 const EPS_COORDINATE_RESOLUTION: f64 = 1.0e-9;

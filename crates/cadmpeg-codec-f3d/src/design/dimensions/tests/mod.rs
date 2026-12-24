@@ -18,6 +18,7 @@ mod owner_scoped;
 mod recipe;
 mod relations;
 mod sketch_relation_bounds;
+mod tangent;
 
 const EPS_DIMENSION_PROJECTION_LINEAR: f64 = 1.0e-6;
 

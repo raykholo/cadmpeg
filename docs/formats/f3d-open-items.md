@@ -1305,6 +1305,16 @@ The version-5 `Assemble` tail stores a reference or a null slot after its first 
 
 **Need.** A writer must choose each of these values. The null-locus ordinals against the deleted frames and relations of the sketch, the text-frame fields and the fourth point against the text placement of the dimension and the normal of the sketch, and the style, flag, and kind-block values and the decimals and unit of a driven text against the display settings of the dimension and the document would settle them. For the ellipse-radius frame: major and minor radius dimensions of a rotated ellipse with its centre away from the sketch origin, each with a known text position.
 
+### DR-917A. Prefix and measured side of a tangent dimension frame
+
+**Question.** What do the leading u32 `2`, f64 `0`, f64 `1`, and u32 `1` of a tangent measurement and the byte `1` after its circular curve payload mean, and which field states that the dimension measures to the far side of the curve?
+
+**Known.** `f3d.md` §3.1 "**Sketch dimensions.**" gives the 251-byte measurement. The settled frames measure a line and one circular curve to the near side, and store the same values in these fields. The dimension kinds of the other frames store no such prefix.
+
+**Need.** One sketch with a line and a circle, saved with a tangent dimension to the near side, to the far side, and to the centre, and one with two circles, saved with each of the four boundary distances. The frames of each pair differ only in the side.
+
+**Note.** The decoder compares the parameter with the solved boundary distances. It states the near distance and keeps a far distance native.
+
 ### DR-1257. One-operand offset annotation frame
 
 **Question.** Is a `Linear Dimension*` annotation frame with one non-null curve operand and no null locus the single-source offset form?
