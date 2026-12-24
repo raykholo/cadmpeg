@@ -66,6 +66,30 @@ pub(super) fn face_deletions_across_state_chain(
     Some(deleted)
 }
 
+/// Whether the transitions from the preceding state to `state` insert no face
+/// that they also delete, and delete only faces of `preceding`.
+pub(super) fn deletes_only_preceding_faces(
+    history: &AsmHistory,
+    state: &AsmDeltaState,
+    previous_state_id: i64,
+    preceding: &AsmHistoricalTopology,
+) -> bool {
+    let Some(slice) = state_chain_transitions(history, state, previous_state_id) else {
+        return false;
+    };
+    let mut deleted = HashSet::new();
+    let mut inserted = HashSet::new();
+    for &index in slice {
+        let Some(transition) = history.states()[index].transition.as_ref() else {
+            return false;
+        };
+        deleted.extend(transition.topology.faces.deleted.iter().copied());
+        inserted.extend(transition.topology.faces.inserted.iter().copied());
+    }
+    let preceding = crate::history_records::FamilySlots::new(&preceding.faces);
+    deleted.is_disjoint(&inserted) && deleted.iter().all(|face| preceding.contains(*face))
+}
+
 #[derive(Debug, PartialEq)]
 pub(super) struct EdgeChanges {
     pub(super) deleted: HashSet<i64>,

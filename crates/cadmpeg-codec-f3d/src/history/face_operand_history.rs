@@ -6,8 +6,8 @@ use super::body_closures::stable_ref;
 use super::cache::SnapshotCache;
 use super::edge_operand_history::keep_first_error;
 use super::face_boundaries::{
-    face_changes_across_state_chain, face_deletions_across_state_chain,
-    face_operand_support_candidates,
+    deletes_only_preceding_faces, face_changes_across_state_chain,
+    face_deletions_across_state_chain, face_operand_support_candidates,
 };
 use super::face_resolution::{
     effective_faces, grouped_reference_face_candidate, historical_brep_source,
@@ -202,6 +202,98 @@ fn keep_deleted_face(
     } else {
         Vec::new()
     };
+}
+
+/// The faces that carry every persistent name of the first prefix operand of
+/// the recipe.
+fn first_operand_faces(
+    operand: &crate::records::topology::face::DesignFaceOperand,
+) -> std::collections::BTreeSet<i64> {
+    let ordinals =
+        crate::records::topology::face::prefix_operand_ordinals(&operand.recipe_references);
+    operand
+        .recipe_references
+        .iter()
+        .zip(ordinals.into_iter().flatten())
+        .filter(|(_, ordinal)| *ordinal == 0)
+        .map(|(reference, _)| {
+            reference
+                .candidate_faces
+                .iter()
+                .filter_map(|face| stable_ref(face.as_str()))
+                .collect::<std::collections::BTreeSet<_>>()
+        })
+        .reduce(|held, faces| &held & &faces)
+        .unwrap_or_default()
+}
+
+/// Select the deleted face that a `DeleteFace` member states where its recipe
+/// boundary selects no face: the one deleted face that the first prefix
+/// operand names, or the one face that the operation of a single-member group
+/// deletes where no name of the recipe contradicts it.
+fn select_deleted_face(
+    operand: &mut crate::records::topology::face::DesignFaceOperand,
+    transition: &FaceOperandTransition<'_>,
+    deleted: Option<&std::collections::HashSet<i64>>,
+    operand_groups: &[crate::records::topology::construction::DesignConstructionOperandGroup],
+    withdrawals: &mut super::fallback_face::Withdrawals,
+) {
+    if !operand.resolved_face_slots.is_empty() {
+        return;
+    }
+    let (Some(deleted), Some(group)) = (
+        deleted,
+        exact_face_selection_group(operand, transition.scope, operand_groups),
+    ) else {
+        return;
+    };
+    let members = group
+        .members()
+        .iter()
+        .map(|member| member.value)
+        .collect::<std::collections::BTreeSet<_>>();
+    let proven = members.len() == deleted.len()
+        && members.len() == group.members().len()
+        && deletes_only_preceding_faces(
+            transition.history,
+            transition.state,
+            transition.previous.state_id,
+            transition.topology,
+        );
+    let first = first_operand_faces(operand);
+    if !first.is_empty() {
+        let mut named = first.into_iter().filter(|face| deleted.contains(face));
+        let (Some(face), None) = (named.next(), named.next()) else {
+            return;
+        };
+        operand.resolved_face_slots = vec![face];
+        if !proven {
+            withdrawals.losses.push(
+                crate::loss::F3dLossCode::FeatureDeleteFaceFirstOperandAssumed.note(format!(
+                    "Face operand {} selects face {face}, the one deleted face that the first prefix operand of its recipe names, because its recipe binds no complete boundary of a deleted face and the operation deletes {} faces for {} members.",
+                    operand.id,
+                    deleted.len(),
+                    members.len()
+                )),
+            );
+        }
+        return;
+    }
+    let mut removed = deleted.iter().copied();
+    let (true, Some(face), None) = (proven, removed.next(), removed.next()) else {
+        return;
+    };
+    let mut names = operand
+        .recipe_references
+        .iter()
+        .flat_map(|reference| &reference.candidate_faces)
+        .chain(&operand.candidate_faces)
+        .filter_map(|name| stable_ref(name.as_str()))
+        .peekable();
+    let admits = names.peek().is_none() || names.any(|name| name == face);
+    if admits {
+        operand.resolved_face_slots = vec![face];
+    }
 }
 
 fn stale_reference_face(
@@ -864,6 +956,13 @@ pub(super) fn bind_historical_face_operand_candidates<'a>(
                 select_recipe_face(operand, face, reading, withdrawals);
             }
             keep_deleted_face(operand, deleted.as_ref(), withdrawals);
+            select_deleted_face(
+                operand,
+                transition,
+                deleted.as_ref(),
+                operand_groups,
+                withdrawals,
+            );
             return Ok(());
         }
     }
@@ -1253,6 +1352,13 @@ let mut groups=matching_groups();
     if scope.kind() == crate::records::feature::scope::DesignFeatureKind::DeleteFace {
         let deleted = face_deletions_across_state_chain(history, state, previous_state_id);
         keep_deleted_face(operand, deleted.as_ref(), withdrawals);
+        select_deleted_face(
+            operand,
+            transition,
+            deleted.as_ref(),
+            operand_groups,
+            withdrawals,
+        );
     }
     if feature_family == Some(crate::design::DesignFeatureFamily::Extrude)
         && operand.resolved_face_slots.is_empty()
