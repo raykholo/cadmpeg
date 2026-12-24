@@ -385,17 +385,17 @@ fields. Use separate views with repeated geometry to compare ownership routes.
 
 **Question.** Which field marks a profile curve as construction geometry?
 
-**Known.** A `CLSID_JLine2d`, `CLSID_JCircle2d` or `CLSID_JArc2d` object ends with a `u32` whose high bit is set or clear. Bit 31 is clear on curves that bound a closed region and on curves that do not, so it does not state the construction role. The profile member list names both kinds of curves in the same way. The decoder leaves the construction flag of each sketch entity unstated.
+**Known.** A `CLSID_JLine2d`, `CLSID_JCircle2d` or `CLSID_JArc2d` object ends with a `u32` whose high bit is set or clear. Bit 31 is clear on curves that bound a closed region and on curves that do not, so it does not state the construction role. The profile member list names both kinds of curves in the same way. In one pair of saves the low bits of this word are `0x16` on a line and a circle of construction geometry and `1` on the same curves before the change. The word can name a line style, so a hand-changed style can give the same value. The decoder leaves the construction flag of each sketch entity unstated.
 
-**Need.** Save a sketch with a closed region and one more line. Save a copy with only that line changed to construction geometry, and a second unchanged save of the first file. Compare the curve object, its space-map item, the profile objects and the layer object.
+**Need.** Save a sketch with a line whose style is changed by hand to the style of construction geometry, and a copy with that line changed to construction geometry. Compare the last word of the two line objects and the style that it names.
 
 ### DR-4520. Driven dimensions and relations to model geometry
 
 **Question.** Which field of a profile dimension states that it is driven, and how do the relations and dimensions with a proxy operand resolve to model geometry?
 
-**Known.** Section 5.5 states the operands and the point indices of a relation. An operand can be a proxy of model geometry outside the profile. The decoder does not read the dimensions of a profile, and it does not read a relation with a proxy operand. Both count in `sketch.relations-unread`.
+**Known.** Section 5.5 states the operands and the point indices of a relation. An operand can be a proxy of model geometry outside the profile. The byte at offset 15 of a profile `CLSID_JDim` is `0x81` on a driving and `0x80` on a driven dimension. The value of a driving dimension is an `f64` in metres at offset 402 of an object of 466 bytes and at offset 525 of an object of 589 bytes. A driven dimension holds zero there. The operands of a dimension are not established, so the decoder does not read the dimensions of a profile. It does not read a relation with a proxy operand, or a fix whose selector is not `0xFFFFFFFF`. Both count in `sketch.relations-unread`.
 
-**Need.** Save a fully constrained sketch with one more dimension that Solid Edge makes driven. Save a copy with that dimension changed to driving and another dimension changed to driven. Save one angular dimension with two values. Save a dimension between a sketch line and a model edge, then move the edge. Compare the dimension objects and the proxies.
+**Need.** Save a sketch with a fix on the end point of a line. Save one angular dimension with two values. Save a dimension between a sketch line and a model edge, then move the edge. Compare the dimension objects and the proxies.
 
 ### DR-3808. Construction offset direction and face membership
 

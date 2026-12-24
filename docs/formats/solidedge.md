@@ -914,6 +914,16 @@ relations with other offsets:
 | 20 | `u32` point index on the first aligned operand |
 | 24 | `u32` point index on the second aligned operand |
 
+The class `CLSID_JFix2d` locks a curve in place:
+
+| Offset | Field |
+| ---: | --- |
+| 8 | `u32` identifier of the locked curve |
+| 12 | `u32` selector, `0xFFFFFFFF` for the whole curve |
+
+The decoder states a fix of the whole curve. A fix with another selector counts
+in `sketch.relations-unread` (DR-4520).
+
 The point index selects a point of the operand curve:
 
 | Curve | 0 | 1 | 2 |
@@ -935,7 +945,7 @@ The decoder states a relation when each operand is a stated curve of the same
 profile. It compares the relation with the stored curves. A relation that
 the curves do not meet within 1e-6 mm is not stated and charges
 `sketch.relation-disagrees`. The decoder does not compare a tangency of two
-lines, or a relation that needs the shape of a spline or an elliptical arc. The
+lines, a fix, or a relation that needs the shape of a spline or an elliptical arc. The
 point index of an elliptical arc is not read. These relations, a relation with
 an operand outside the profile, and a relation of another class count in
 `sketch.relations-unread`. A point of a curve that a relation uses is a point

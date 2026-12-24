@@ -266,6 +266,26 @@ fn horizontal_and_vertical_name_one_line() {
 }
 
 #[test]
+fn a_fix_locks_its_curve_as_a_whole() {
+    let found = only(
+        &RECTANGLE,
+        "CLSID_JFix2d",
+        item(30, &[(8, 201), (12, u32::MAX)]),
+    );
+    assert!(
+        matches!(&found, SketchRelation::Fixed { of } if key(of) == "201"),
+        "{found:?}"
+    );
+
+    let result = decode(
+        &RECTANGLE,
+        &[("CLSID_JFix2d", item(30, &[(8, 201), (12, 1)]))],
+    );
+    assert!(stated(&result).is_empty());
+    assert_eq!(losses(&result, UNREAD).len(), 1);
+}
+
+#[test]
 fn an_alignment_names_two_points() {
     let current = |words: [u32; 4]| {
         item(

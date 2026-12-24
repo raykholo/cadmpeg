@@ -2618,6 +2618,16 @@ pub(crate) mod sketch_relation {
     pub(crate) const SECOND_INDEX: usize = 20;
 }
 
+/// Byte offsets for the `sketch_fix` record.
+///
+/// Spec §5.5. Record length 16 B.
+pub(crate) mod sketch_fix {
+    /// Offset of `curve` (`u32`, little-endian). Spec §5.5.
+    pub(crate) const CURVE: usize = 8;
+    /// Offset of `selector` (`u32`, little-endian). Spec §5.5.
+    pub(crate) const SELECTOR: usize = 12;
+}
+
 /// Byte offsets for the `sketch_point_alignment` record.
 ///
 /// Spec §5.5. Record length 28 B.

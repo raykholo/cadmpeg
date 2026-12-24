@@ -3350,6 +3350,22 @@ Unstated regions:
 
 - `0..8` (8 B): Not read.
 
+## `sketch_fix`
+
+Spec §5.5 · layout: byte offsets · size: 16 B
+
+Parsed by:
+- `crates/cadmpeg-codec-solidedge/src/sketches/relations.rs`
+
+| Offset | Size | Field | Type | Endian | Src | Meaning |
+| -----: | ---: | ----- | ---- | ------ | --- | ------- |
+| 8 | 4 | `curve` | `u32` | little | spec | \| 8 \| `u32` identifier of the locked curve \| |
+| 12 | 4 | `selector` | `u32` | little | spec | \| 12 \| `u32` selector, `0xFFFFFFFF` for the whole curve \| |
+
+Unstated regions:
+
+- `0..8` (8 B): The object frame.
+
 ## `sketch_point_alignment`
 
 Spec §5.5 · layout: byte offsets · size: 28 B

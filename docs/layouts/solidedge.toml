@@ -7941,6 +7941,33 @@ source = "spec"
 anchor = "| 20 | `u32` point index on the second operand |"
 
 [[record]]
+name = "sketch_fix"
+kind = "byte"
+parsed_by = "crates/cadmpeg-codec-solidedge/src/sketches/relations.rs"
+section = "5.5"
+anchor = "The class `CLSID_JFix2d` locks a curve in place:"
+size = 16
+
+[[record.gap]]
+offset = 0
+size = 8
+note = "The object frame."
+
+[[record.field]]
+name = "curve"
+offset = 8
+type = "u32"
+source = "spec"
+anchor = "| 8 | `u32` identifier of the locked curve |"
+
+[[record.field]]
+name = "selector"
+offset = 12
+type = "u32"
+source = "spec"
+anchor = "| 12 | `u32` selector, `0xFFFFFFFF` for the whole curve |"
+
+[[record]]
 name = "sketch_point_alignment"
 kind = "byte"
 parsed_by = "crates/cadmpeg-codec-solidedge/src/sketches/relations.rs"

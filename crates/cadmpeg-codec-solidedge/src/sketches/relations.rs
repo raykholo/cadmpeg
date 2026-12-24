@@ -19,11 +19,14 @@ use cadmpeg_ir::units::FinitePoint2;
 
 use super::current_members::curve_ends;
 use super::{clockwise_member, entity_id, free_entity, sketch_id, ListedCurve};
-use crate::layout::{sketch_point_alignment, sketch_relation};
+use crate::layout::{sketch_fix, sketch_point_alignment, sketch_relation};
 use crate::psm::{Cluster, TypeTable};
 
 /// A stored curve meets a relation within this distance, in millimetres.
 const EPS_RELATION_MM: f64 = 1e-6;
+
+/// The selector of a fix relation that locks its curve as a whole.
+const WHOLE_CURVE: u32 = u32::MAX;
 
 /// The stated curves of a profile by member identifier.
 type Curves<'a> = BTreeMap<u32, &'a PlanarCurve>;
@@ -67,6 +70,7 @@ pub(crate) enum Relation {
     Collinear(u32, u32),
     Concentric(u32, u32),
     Tangent(u32, u32),
+    Fixed(u32),
 }
 
 impl Relation {
@@ -259,6 +263,11 @@ impl Member<'_> {
                 let (a, b) = pair()?;
                 Relation::Perpendicular(a, b)
             }
+            "CLSID_JFix2d"
+                if View::u32_le_at(self.bytes, sketch_fix::SELECTOR) == Some(WHOLE_CURVE) =>
+            {
+                Relation::Fixed(self.curve(sketch_fix::CURVE)?)
+            }
             "CLSID_JColinear2d" => {
                 let (a, b) = pair()?;
                 Relation::Collinear(a, b)
@@ -347,6 +356,7 @@ fn residual(curves: &Curves<'_>, relation: &Relation) -> Option<f64> {
     let line = |id: &u32| segment(curves, *id);
     let circle = |id: &u32| round(curves, *id);
     Some(match relation {
+        Relation::Fixed(_) => 0.0,
         Relation::Coincident(a, b) => distance(at(a)?, at(b)?),
         Relation::Midpoint(point, of) => {
             let (start, along) = line(of)?;
@@ -485,6 +495,7 @@ impl Names<'_> {
                 a: curve(a),
                 b: curve(b),
             },
+            Relation::Fixed(of) => SketchRelation::Fixed { of: curve(of) },
             Relation::Concentric(a, b) => SketchRelation::Concentric {
                 a: curve(a),
                 b: curve(b),
