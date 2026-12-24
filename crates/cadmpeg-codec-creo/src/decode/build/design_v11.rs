@@ -35,6 +35,7 @@ use crate::decode::source_carriers::SourceUnitCarriers;
 use crate::legacy::PrincipalUnitSystem;
 
 mod blend_edges;
+mod boolean_targets;
 mod driven_values;
 pub(in crate::decode) mod names;
 mod operations;
@@ -94,6 +95,7 @@ pub(super) fn project(
     parameters::omit_measured_display(ir);
     project_scope(ctx, ir, definition, &timeline, &owners, &names)?;
     let resized = blend_edges::apply(scan, ir, &timeline, &owners, &names, losses);
+    boolean_targets::apply(scan, ir, &names, losses);
     sweep_planes::apply(ctx, scan, carriers.length_scale_mm(), ir, &timeline)?;
     // After the passes that read the numbers.
     for id in driven_values::apply(scan, ir) {

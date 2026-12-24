@@ -299,6 +299,9 @@ pub(crate) enum CreoLossCode {
     /// A round or chamfer refers to edges that are stated by their stored
     /// identifiers only.
     FeatureBlendEdgesUnnamed,
+    /// The Boolean target of a feature is the one body before it, which the
+    /// generator of the first geometry of the body made.
+    FeatureBooleanTargetInferred,
     /// A hole depth is measured on the hole geometry.
     FeatureHoleDepthComputed,
     /// A feature value binds a dimension parameter that no stored field names.
@@ -565,6 +568,7 @@ impl CreoLossCode {
             Self::FeatureBlendEdgeInferred => "feature.blend-edge-inferred",
             Self::FeatureBlendEdgesContradicted => "feature.blend-edges-contradicted",
             Self::FeatureBlendEdgesUnnamed => "feature.blend-edges-unnamed",
+            Self::FeatureBooleanTargetInferred => "feature.boolean-target-inferred",
             Self::FeatureHoleDepthComputed => "feature.hole-depth-computed",
             Self::FeatureDimensionBindingInferred => "feature.dimension-binding-inferred",
             Self::FeatureRoundSweepAssumed => "feature.round-sweep-assumed",
@@ -756,6 +760,7 @@ impl CreoLossCode {
             | Self::FeatureBlendEdgeInferred
             | Self::FeatureBlendEdgesContradicted
             | Self::FeatureBlendEdgesUnnamed
+            | Self::FeatureBooleanTargetInferred
             | Self::FeatureHoleDepthComputed
             | Self::FeatureDimensionBindingInferred
             | Self::FeatureRoundSweepAssumed
@@ -947,6 +952,7 @@ impl CreoLossCode {
             | Self::FeatureBlendEdgeInferred
             | Self::FeatureBlendEdgesContradicted
             | Self::FeatureBlendEdgesUnnamed
+            | Self::FeatureBooleanTargetInferred
             | Self::FeatureHoleDepthComputed
             | Self::FeatureDimensionBindingInferred
             | Self::FeatureRoundSweepAssumed
@@ -1190,6 +1196,7 @@ mod tests {
                 "feature.blend-edge-inferred",
                 "feature.blend-edges-contradicted",
                 "feature.blend-edges-unnamed",
+                "feature.boolean-target-inferred",
                 "feature.hole-depth-computed",
                 "feature.dimension-binding-inferred",
                 "feature.round-sweep-assumed",

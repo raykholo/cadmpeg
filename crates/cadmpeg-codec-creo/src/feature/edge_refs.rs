@@ -32,11 +32,12 @@ const ENTRY_VALUE: u8 = 1;
 
 /// The offset after an `f7 <reference>` at `offset`, or `offset` where none
 /// stands there.
-fn skip_reference(body: &[u8], offset: usize) -> usize {
+pub(super) fn skip_reference(body: &[u8], offset: usize) -> usize {
     reference_end(body, offset).unwrap_or(offset)
 }
 
-fn skip(body: &[u8], offset: usize, bytes: &[u8]) -> Option<usize> {
+/// The offset after `bytes`, where they stand at `offset`.
+pub(super) fn skip(body: &[u8], offset: usize, bytes: &[u8]) -> Option<usize> {
     body.get(offset..)?
         .starts_with(bytes)
         .then_some(offset + bytes.len())
