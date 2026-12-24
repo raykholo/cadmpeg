@@ -17,6 +17,7 @@ use cadmpeg_ir::eval::finite_or_refusal;
 use cadmpeg_ir::geometry::nurbs::{NurbsPoleGrid, NurbsSurface, NurbsSurfaceAxis};
 use cadmpeg_ir::geometry::pcurve::{PcurveGeometry, PcurveNurbs};
 use cadmpeg_ir::geometry::procedural_curves::DirectedParameterRange;
+use cadmpeg_ir::geometry::torus_sheet::{is_spindle, Sheet};
 use cadmpeg_ir::geometry::{SolvedSurfaceGeometry, SurfaceGeometry};
 use cadmpeg_ir::ids::PcurveId;
 use cadmpeg_ir::math::portable::Portable;
@@ -38,19 +39,65 @@ const RATIONAL_SLOPE_DEGREE: i32 = 6;
 /// Bernstein weights are not all positive.
 const RATIONAL_PIECE_SPLITS: u32 = 8;
 
+/// The document with each self-crossing torus that a construction limits to
+/// one sheet stated as the plain torus, and the sheet of each such surface.
+pub(super) fn plain_spindle_tori(ir: &CadIr) -> (Cow<'_, CadIr>, BTreeMap<String, Sheet>) {
+    let stated = ir
+        .geometry
+        .procedural_surfaces
+        .iter()
+        .filter_map(|record| Some((record.id.as_str(), Sheet::stated(record.definition())?)))
+        .collect::<BTreeMap<_, _>>();
+    let mut plain = BTreeMap::new();
+    let mut constructions = BTreeSet::new();
+    for (position, surface) in ir.geometry.surfaces.iter().enumerate() {
+        let SurfaceGeometry::Procedural {
+            construction,
+            cache: Some(SolvedSurfaceGeometry::Torus(torus)),
+        } = &surface.geometry
+        else {
+            continue;
+        };
+        let Some(sheet) = stated.get(construction.as_str()) else {
+            continue;
+        };
+        if is_spindle(torus) {
+            plain.insert(position, (*torus, *sheet));
+            constructions.insert(construction.as_str().to_owned());
+        }
+    }
+    if plain.is_empty() {
+        return (Cow::Borrowed(ir), BTreeMap::new());
+    }
+    let mut owned = ir.clone();
+    let mut sheets = BTreeMap::new();
+    for (position, (torus, sheet)) in plain {
+        let surface = &mut owned.geometry.surfaces[position];
+        surface.geometry = SurfaceGeometry::Solved(SolvedSurfaceGeometry::Torus(torus));
+        sheets.insert(surface.id.as_str().to_owned(), sheet);
+    }
+    owned
+        .geometry
+        .procedural_surfaces
+        .retain(|record| !constructions.contains(record.id.as_str()));
+    (Cow::Owned(owned), sheets)
+}
+
 /// The document with each cylinder, cone, sphere or torus face support
 /// restated as the rational B-spline surface that equals it over a domain
 /// that holds its faces, and the parameter curves of those faces restated
 /// on it. A face whose parameter curves are not all exact on the restated
 /// support keeps its model-space boundary: its parameter curves are removed
 /// and each is charged `writer.pcurve-omitted`. Only the supports that
-/// `admit` names are restated. Fails naming a face that no restated domain
+/// `admit` names are restated. `sheets` names the sheet of a self-crossing
+/// torus that a face without loops covers. Fails naming a face that no restated domain
 /// holds. The seam cuts name where a loop of a face passes the end of the
 /// turn that holds the face.
 pub(super) fn rational_analytic_supports<'ir>(
     ctx: &DecodeContext<'_>,
     ir: &'ir CadIr,
     admit: impl Fn(&str) -> bool,
+    sheets: &BTreeMap<String, Sheet>,
 ) -> Result<(Cow<'ir, CadIr>, Vec<LossNote>, SeamCuts), Unwritten> {
     let forms = ir
         .geometry
@@ -76,7 +123,14 @@ pub(super) fn rational_analytic_supports<'ir>(
     let mut splits = Vec::new();
     let mut jumps = Vec::new();
     for (surface, form) in forms {
-        let Some(restated) = restated_support(ctx, &ends, &index, surface, &form) else {
+        let Some(restated) = restated_support(
+            ctx,
+            &ends,
+            &index,
+            surface,
+            &form,
+            sheets.get(surface).copied(),
+        ) else {
             continue;
         };
         let restated = restated?;
@@ -361,9 +415,10 @@ impl Revolved {
             }
             Profile::Circular { offset, radius } => {
                 let rho = x.hypot(y);
-                // A negative offset holds the profile circle on the far side
-                // of the axis from the azimuth direction.
-                let (u, rho) = if offset < 0.0 {
+                // The profile circle reaches the point on the side of the
+                // azimuth direction, or on the far side of the axis.
+                let misfit = |rho: f64| ((rho - offset).hypot(h) - radius.abs()).abs();
+                let (u, rho) = if misfit(-rho) < misfit(rho) {
                     ((-y).atan2(-x), -rho)
                 } else {
                     (y.atan2(x), rho)
@@ -378,32 +433,19 @@ impl Revolved {
         matches!(self.profile, Profile::Circular { offset, .. } if offset != 0.0)
     }
 
-    /// The sign of `S_u × S_v` along the outward normal where `ρ > 0`.
-    pub(super) fn orientation(&self) -> f64 {
-        match self.profile {
-            Profile::Ruled { ratio, .. } => ratio.signum(),
-            Profile::Circular { offset, .. } => {
-                if offset < 0.0 {
-                    -1.0
-                } else {
-                    1.0
-                }
-            }
-        }
-    }
-
     /// The face side of each loop in `loops` that winds once around the
     /// support, as the whole periods each loop moves by so that the upper
     /// loop on a periodic parameter lies above the lower one, and the
     /// parameter values the domain must reach past the loops: a pole or apex
     /// that bounds the face, or one period past a lone loop on a periodic
-    /// parameter. None where the loops do not bound one face on the support.
+    /// parameter without a pole. A forward face lies on the left of its loops
+    /// in the parameter plane, in each parameter frame. None where the loops do not bound one face on the support.
     pub(super) fn face_sides(
         &self,
         sense: Sense,
         loops: &[LoopSpan],
     ) -> Option<(Vec<Point2>, [Vec<f64>; 2])> {
-        let orientation = self.orientation() * if sense == Sense::Reversed { -1.0 } else { 1.0 };
+        let orientation = if sense == Sense::Reversed { -1.0 } else { 1.0 };
         let mut sides: [(Vec<usize>, Vec<usize>); 2] = Default::default();
         for (position, span) in loops.iter().enumerate() {
             let (axis, side) = match span.winding {
@@ -423,7 +465,7 @@ impl Revolved {
         let mut reach: [Vec<f64>; 2] = Default::default();
         for (axis, (lowers, uppers)) in sides.into_iter().enumerate() {
             let periodic = axis == 0 || self.v_periodic();
-            let poles = if periodic { Vec::new() } else { self.poles() };
+            let whole_turn = axis == 0 || (periodic && self.poles().is_empty());
             match (lowers.as_slice(), uppers.as_slice()) {
                 ([], []) => {}
                 ([lower], [upper]) => {
@@ -445,24 +487,18 @@ impl Revolved {
                 }
                 ([lower], []) => {
                     let [_, low] = loops[*lower].extent[axis];
-                    reach[axis].push(if periodic {
+                    reach[axis].push(if whole_turn {
                         low + TAU
                     } else {
-                        poles
-                            .into_iter()
-                            .filter(|pole| *pole > low)
-                            .min_by(f64::total_cmp)?
+                        self.pole_beyond(low, 1.0)?
                     });
                 }
                 ([], [upper]) => {
                     let [high, _] = loops[*upper].extent[axis];
-                    reach[axis].push(if periodic {
+                    reach[axis].push(if whole_turn {
                         high - TAU
                     } else {
-                        poles
-                            .into_iter()
-                            .filter(|pole| *pole < high)
-                            .max_by(f64::total_cmp)?
+                        self.pole_beyond(high, -1.0)?
                     });
                 }
                 _ => return None,
@@ -471,11 +507,53 @@ impl Revolved {
         Some((shifts, reach))
     }
 
-    /// The second parameters of the poles of a sphere and the apex of a cone.
+    /// The pole or apex next to `from` in the direction `sign` of the second
+    /// parameter.
+    fn pole_beyond(&self, from: f64, sign: f64) -> Option<f64> {
+        self.poles()
+            .into_iter()
+            .filter_map(|pole| {
+                let ahead = (pole - from) * sign;
+                if self.v_periodic() {
+                    let ahead = ahead.rem_euclid(TAU);
+                    Some(if ahead > 0.0 { ahead } else { TAU })
+                } else {
+                    (ahead > 0.0).then_some(ahead)
+                }
+            })
+            .min_by(f64::total_cmp)
+            .map(|ahead| sign.mul_add(ahead, from))
+    }
+
+    /// The range of the second parameter that holds `sheet` of a torus that
+    /// crosses itself, from pole to pole. Absent on another surface.
+    fn sheet_range(&self, sheet: Sheet) -> Option<[f64; 2]> {
+        let Profile::Circular { offset, radius } = self.profile else {
+            return None;
+        };
+        let &[low, high] = self.poles().as_slice() else {
+            return None;
+        };
+        // `ρ(v)` has the sign of `radius` between the poles about `v = 0`, and
+        // on the outer sheet the sign of `offset`.
+        let about_zero = sheet.select_outer() == ((offset > 0.0) == (radius > 0.0));
+        (offset != 0.0).then_some(if about_zero {
+            [low, high]
+        } else {
+            [high, low + TAU]
+        })
+    }
+
+    /// The second parameters of the poles of a sphere and of a torus that
+    /// crosses itself, and the apex of a cone.
     pub(super) fn poles(&self) -> Vec<f64> {
         match self.profile {
             Profile::Ruled { radius, slope, .. } if slope != 0.0 => vec![-radius / slope],
             Profile::Circular { offset: 0.0, .. } => vec![-FRAC_PI_2, FRAC_PI_2],
+            Profile::Circular { offset, radius } if offset.abs() <= radius.abs() => {
+                let pole = (-offset / radius).portable_acos();
+                vec![-pole, pole]
+            }
             Profile::Ruled { .. } | Profile::Circular { .. } => Vec::new(),
         }
     }
@@ -934,7 +1012,8 @@ fn whole_slope(delta: Point2) -> Option<Slope> {
 
 /// The rational form of the revolved support `surface` over a domain that
 /// holds its faces, with the exact image of each parameter curve on it. A
-/// face that states no loop on a sphere or torus covers the whole support.
+/// face that states no loop on a sphere or torus covers the whole support, or
+/// `sheet` of a torus that crosses itself.
 /// The faces move by whole turns into the one window of a turn that holds
 /// the most of them. An error names the first face that this window does not
 /// hold.
@@ -944,6 +1023,7 @@ fn restated_support(
     index: &TopologyIndex<'_>,
     surface: &str,
     form: &Revolved,
+    sheet: Option<Sheet>,
 ) -> Option<Result<Restated, Unwritten>> {
     let geometry = &index.ir.geometry;
     let faces = geometry
@@ -1169,9 +1249,17 @@ fn restated_support(
         u_extent.bounds()?
     };
     let [v_start, v_end] = match form.profile {
-        Profile::Circular { offset, .. } if whole => {
+        Profile::Circular { offset, radius } if whole => {
             if offset == 0.0 {
                 [-FRAC_PI_2, FRAC_PI_2]
+            } else if offset.abs() < radius.abs() {
+                let [low, high] = form.sheet_range(sheet?)?;
+                let turns = v_extent.bounds().map_or(0.0, |[first, last]| {
+                    (0.5 * (first + last - low - high) / TAU).round() * TAU
+                });
+                v_extent.include(low + turns);
+                v_extent.include(high + turns);
+                v_extent.bounds()?
             } else {
                 full(&v_extent)
             }
@@ -1218,9 +1306,6 @@ fn restated_support(
             )
         }
         Profile::Circular { offset, radius } => {
-            if radius <= 0.0 {
-                return None;
-            }
             let arc = UnitArc::new([v_start, v_end])?;
             (
                 VProfile {

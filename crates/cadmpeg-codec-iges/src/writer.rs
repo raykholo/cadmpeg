@@ -733,13 +733,18 @@ fn synthesize(
     let ranged = state_open_edge_ranges(ctx, resolved.as_ref(), &mut range_losses)?;
     let ranged = covered_uses::covered_pcurve_uses(ranged.as_ref());
     let brep = has_brep_topology(ranged.as_ref());
+    let (ranged, torus_sheets) = rational_support::plain_spindle_tori(ranged.as_ref());
     let dissimilar = placement::dissimilar_supports(ranged.as_ref());
-    let reversed = reversed_torus_supports(ranged.as_ref());
+    let rational = rational_only_supports(ranged.as_ref());
     let admitted =
-        |surface: &str| !brep || dissimilar.contains(surface) || reversed.contains(surface);
+        |surface: &str| !brep || dissimilar.contains(surface) || rational.contains(surface);
     let stated = exact::state_pcurves(ctx, ranged.as_ref(), admitted)?;
-    let (restated, omitted_pcurves, seam_cuts) =
-        rational_support::rational_analytic_supports(ctx, stated.as_ref(), admitted)?;
+    let (restated, omitted_pcurves, seam_cuts) = rational_support::rational_analytic_supports(
+        ctx,
+        stated.as_ref(),
+        admitted,
+        &torus_sheets,
+    )?;
     let (bounded, unbounded_losses) = if brep {
         unbounded_uses::omit_unbounded_uses(restated.as_ref())
     } else {
@@ -1328,19 +1333,24 @@ fn reject_owned_wire_topology(index: &TopologyIndex<'_>) -> Result<(), Unwritten
     Ok(())
 }
 
-/// Each torus support whose parameter frame is reversed. Type 198 states
-/// the standard frame only, so the writer restates these supports as rational
-/// B-spline surfaces in their stated parameters.
-fn reversed_torus_supports(ir: &CadIr) -> BTreeSet<&str> {
+/// Each sphere and torus support that Types 196 and 198 do not state: a
+/// sphere or a tube of negative radius, a torus whose parameter frame is
+/// reversed, and a torus that crosses itself. The writer restates these
+/// supports as rational B-spline surfaces in their stated parameters.
+fn rational_only_supports(ir: &CadIr) -> BTreeSet<&str> {
     ir.geometry
         .surfaces
         .iter()
-        .filter(|surface| {
-            matches!(
-                &surface.geometry,
-                SurfaceGeometry::Solved(SolvedSurfaceGeometry::Torus(torus))
-                    if torus.parameter_frame_reversed()
-            )
+        .filter(|surface| match &surface.geometry {
+            SurfaceGeometry::Solved(SolvedSurfaceGeometry::Sphere(sphere)) => {
+                sphere.radius().get() < 0.0
+            }
+            SurfaceGeometry::Solved(SolvedSurfaceGeometry::Torus(torus)) => {
+                torus.parameter_frame_reversed()
+                    || torus.minor_radius().get() < 0.0
+                    || torus.minor_radius().get() >= torus.major_radius().get()
+            }
+            _ => false,
         })
         .map(|surface| surface.id.as_str())
         .collect()

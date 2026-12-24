@@ -129,7 +129,6 @@ fn a_reversed_torus_form_reads_the_stated_parameters_of_its_points() {
         true,
     ));
     let form = super::Revolved::of(&reversed).expect("a revolved form");
-    assert!(form.orientation() < 0.0);
     let arena = DecodeArena::new();
     let (ctx, _) = DecodeContext::from_root_bytes(&[], &arena, &DecodePolicy::default())
         .expect("an evaluation context");
@@ -142,5 +141,55 @@ fn a_reversed_torus_form_reads_the_stated_parameters_of_its_points() {
             (read.u - u).abs() <= ON_LINE && (read.v - v).abs() <= ON_LINE,
             "({u}, {v}) reads as {read:?}"
         );
+    }
+}
+
+#[test]
+fn a_forward_ring_bounds_the_face_above_it_in_both_torus_parameter_frames() {
+    use super::{LoopSpan, Revolved};
+    use cadmpeg_ir::geometry::analytic::TorusSurface;
+    use cadmpeg_ir::geometry::SolvedSurfaceGeometry;
+    use cadmpeg_ir::math::{Point3, Vector3};
+    use cadmpeg_ir::topology::Sense;
+    use std::f64::consts::TAU;
+
+    let torus = |major, minor, reversed| {
+        let torus = TorusSurface::try_new(
+            Point3::new(0.0, 0.0, 0.0),
+            Vector3::new(0.0, 0.0, 1.0),
+            Vector3::new(1.0, 0.0, 0.0),
+            major,
+            minor,
+        )
+        .expect("a torus");
+        Revolved::of(&SolvedSurfaceGeometry::Torus(
+            TorusSurface::with_parameter_frame_reversed(
+                torus.center(),
+                *torus.frame(),
+                torus.major_radius(),
+                torus.minor_radius(),
+                reversed,
+            ),
+        ))
+        .expect("a revolved form")
+    };
+    let ring = [LoopSpan {
+        winding: [1, 0],
+        extent: [[0.0, TAU], [0.5, 0.5]],
+    }];
+    // `1 + 3 cos v = 0` at `v = acos(-1/3)`; `-1 + 3 cos v = 0` at `acos(1/3)`.
+    let pole = |cosine: f64| cosine.acos();
+    for (form, above, below) in [
+        (torus(20.0, 5.0, false), 0.5 + TAU, 0.5 - TAU),
+        (torus(20.0, 5.0, true), 0.5 + TAU, 0.5 - TAU),
+        (torus(1.0, 3.0, false), pole(-1.0 / 3.0), -pole(-1.0 / 3.0)),
+        (torus(1.0, 3.0, true), pole(1.0 / 3.0), -pole(1.0 / 3.0)),
+    ] {
+        for (sense, expected) in [(Sense::Forward, above), (Sense::Reversed, below)] {
+            let (_, [around, along]) = form.face_sides(sense, &ring).expect("one face side");
+            assert!(around.is_empty());
+            assert_eq!(along.len(), 1);
+            assert!((along[0] - expected).abs() <= ON_LINE, "{along:?}");
+        }
     }
 }

@@ -39,6 +39,7 @@ use crate::IgesVersion;
 
 mod boundary_start;
 mod loop_periods;
+mod torus_sheets;
 
 /// The sweep of the sphere lune and the cone sector, narrower than 45°.
 const SECTOR: f64 = PI / 6.0;
