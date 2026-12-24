@@ -494,3 +494,27 @@ fn a_chain_of_a_line_and_two_spline_edges_is_three_picks() {
         assert!((pair[0][1].get().x - pair[1][0].get().x).abs() < EPS_MM);
     }
 }
+
+#[test]
+fn a_proxy_of_several_bodies_states_each_body_identifier() {
+    use std::collections::BTreeSet;
+
+    let one = crate::test_support::bodies::body_proxy(&[7]);
+    assert_eq!(super::picked_bodies(&one), Some(BTreeSet::from([7])));
+    let bodies = crate::test_support::bodies::body_proxy(&[101, 7]);
+    assert_eq!(super::picked_body(&bodies), None);
+    assert_eq!(
+        super::picked_bodies(&bodies),
+        Some(BTreeSet::from([7, 101]))
+    );
+    // The marker, the entity kind, the count, and the kind of the second entry,
+    // which starts 17 bytes after the first entry at 29.
+    for (at, value) in [(16, 0), (17, 10), (25, 0), (25, 3), (46, 1)] {
+        let mut other = bodies.clone();
+        other[at] = value;
+        assert_eq!(super::picked_bodies(&other), None, "{at}");
+    }
+    // The second entry repeats the first body.
+    let repeated = crate::test_support::bodies::body_proxy(&[7, 7]);
+    assert_eq!(super::picked_bodies(&repeated), None);
+}

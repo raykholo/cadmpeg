@@ -884,6 +884,8 @@ fn feature_with_streams(
     document(&all)
 }
 
+/// The part owner object of [`bodies::extent_document_with_owner`].
+const OWNER_OBJECT: u32 = 6;
 /// The class names of [`extent_document`], by form.
 pub(crate) const EXTENT_CLASSES: [&str; 20] = [
     "ReferencePlaneObject",
@@ -1187,6 +1189,8 @@ struct ExtentForm<'a> {
     profile_side: Slot,
     classes: &'a [&'a str],
     profile: legacy::ProfileForm,
+    /// A part owner object, frame included, that holds body records.
+    owner: Option<&'a [u8]>,
 }
 
 pub(crate) fn extent_document_with_profile_side(
@@ -1203,6 +1207,7 @@ pub(crate) fn extent_document_with_profile_side(
         profile_side,
         classes: &EXTENT_CLASSES,
         profile: legacy::ProfileForm::Current,
+        owner: None,
     };
     extent_document_in_form(function, frame, members, slots, streams, &form)
 }
@@ -1221,6 +1226,7 @@ fn extent_document_with_classes(
         profile_side: Slot::Empty,
         classes,
         profile,
+        owner: None,
     };
     extent_document_in_form(function, frame, members, slots, streams, &form)
 }
@@ -1299,6 +1305,12 @@ fn extent_document_in_form(
             }
         }
     }
+    extra.extend(form.owner.map(|owner| Object {
+        id: OWNER_OBJECT,
+        form: 3,
+        flags: 0,
+        body: owner[8..].to_vec(),
+    }));
     feature_with_streams(body, extra, &classes, streams)
 }
 
@@ -1869,6 +1881,7 @@ pub(crate) fn assembly_copy_body(name: &str, reference: u32, plane: u32) -> Vec<
     body
 }
 
+pub(crate) mod bodies;
 pub(crate) mod legacy;
 
 /// One body record of a `CLSID_JMPartOwner` object (§12.3).

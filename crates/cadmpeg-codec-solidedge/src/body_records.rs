@@ -30,6 +30,8 @@ const ENTRIES_PER_BLOCK_BYTE: usize = 8;
 /// The feature objects of one design body record.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct DesignBody {
+    /// The body identifier. An older record states none.
+    pub(crate) body: Option<u32>,
     /// The feature object that created the body.
     pub(crate) creator: u32,
     /// The feature objects that the record lists.
@@ -39,6 +41,13 @@ pub(crate) struct DesignBody {
 /// The design body record of a document whose body records state one design
 /// body. `None` where no record set reads, or where more than one does.
 pub(crate) fn sole_design_body(cluster: &Cluster<'_>, types: &TypeTable) -> Option<DesignBody> {
+    let [body] = <[DesignBody; 1]>::try_from(design_bodies(cluster, types)?).ok()?;
+    Some(body)
+}
+
+/// The design body records of a document, in stored order. `None` where no
+/// record set reads, or where more than one does.
+pub(crate) fn design_bodies(cluster: &Cluster<'_>, types: &TypeTable) -> Option<Vec<DesignBody>> {
     let older_form = types.has_legacy_feature_storage();
     let mut sets = cluster
         .objects()
@@ -48,11 +57,7 @@ pub(crate) fn sole_design_body(cluster: &Cluster<'_>, types: &TypeTable) -> Opti
                 .or_else(|| older_form.then(|| older::records(object.bytes)).flatten())
         });
     let found = sets.next()?;
-    if sets.next().is_some() {
-        return None;
-    }
-    let [body] = <[DesignBody; 1]>::try_from(found).ok()?;
-    Some(body)
+    sets.next().is_none().then_some(found)
 }
 
 /// The offset after the entry table of an owner object. The table starts one
@@ -113,6 +118,7 @@ fn record_at(bytes: &[u8], at: usize) -> Option<(Option<DesignBody>, usize)> {
     if bytes.get(start.checked_add(tail::ONE)?) != Some(&tail::ONE_VALUE) {
         return None;
     }
+    let body = View::u32_le_at(bytes, start.checked_add(tail::BODY_ID)?)?;
     let creator = View::u32_le_at(bytes, start.checked_add(tail::FEATURE)?)?;
     let (features, end) = feature_list(bytes, start.checked_add(tail::FEATURE_COUNT)?)?;
     let value = usize::try_from(View::u32_le_at(bytes, end)?).ok()?;
@@ -121,8 +127,11 @@ fn record_at(bytes: &[u8], at: usize) -> Option<(Option<DesignBody>, usize)> {
         // The name, then the body ordinal.
         next = next.checked_add(value.checked_mul(2)?)?.checked_add(4)?;
     }
-    let design =
-        (head.get(record::KIND) == Some(&KIND_DESIGN)).then_some(DesignBody { creator, features });
+    let design = (head.get(record::KIND) == Some(&KIND_DESIGN)).then_some(DesignBody {
+        body: Some(body),
+        creator,
+        features,
+    });
     Some((design, next))
 }
 

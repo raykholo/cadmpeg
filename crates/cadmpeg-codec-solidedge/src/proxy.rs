@@ -5,6 +5,8 @@
 //!
 //! Stored lengths are metres; the design states millimetres.
 
+use std::collections::BTreeSet;
+
 use cadmpeg_core::decode::{bounded_len, View};
 use cadmpeg_ir::design::ids::FeatureId;
 use cadmpeg_ir::design::names::{NativeName, NativeNameValue};
@@ -21,7 +23,10 @@ use cadmpeg_ir::math::{Point3, Vector3};
 use cadmpeg_ir::units::{FinitePoint3, UnitVector3};
 
 use crate::extents::MM_PER_M;
-use crate::layout::{bend_arc, spline_edge, spline_face, topology_proxy};
+use crate::layout::{
+    bend_arc, spline_edge, spline_face, topology_proxy, topology_proxy_bodies as bodies,
+    topology_proxy_body as member,
+};
 use crate::psm::Object;
 
 /// The class of a topology proxy.
@@ -41,6 +46,8 @@ const SPLINE_EDGE_CLASS: [u8; 6] = [0x2e, 0x54, 0xc8, 0x71, 0x16, 0x3a];
 const FACE_CLASSES: [[u8; 6]; 3] = [PLANE_CLASS, CYLINDER_CLASS, OTHER_FACE_CLASS];
 /// The entity kind of a proxy that picks a whole body (§7.6).
 const ENTITY_BODY: u8 = 15;
+/// The entity kind of a proxy that picks several whole bodies (§7.6).
+const ENTITY_BODIES: u8 = 8;
 /// The geometry kind byte of a straight edge (§7.6).
 const GEOMETRY_LINE: u8 = 3;
 /// Bytes from the geometry kind byte of a straight edge to its start, its
@@ -112,6 +119,31 @@ pub(crate) fn picked_body(bytes: &[u8]) -> Option<u32> {
         return None;
     }
     View::u32_le_at(bytes, topology_proxy::BODY_KEY)
+}
+
+/// The body identifiers (§12.1) of a proxy that picks one or several whole
+/// bodies. `None` where the proxy picks another entity, or where its counted
+/// bodies do not read or repeat (§7.6).
+pub(crate) fn picked_bodies(bytes: &[u8]) -> Option<BTreeSet<u32>> {
+    if let Some(body) = picked_body(bytes) {
+        return Some(BTreeSet::from([body]));
+    }
+    if bytes.get(bodies::MARKER) != Some(&bodies::MARKER_VALUE)
+        || bytes.get(bodies::ENTITY_KIND) != Some(&ENTITY_BODIES)
+    {
+        return None;
+    }
+    let count = usize::try_from(View::u32_le_at(bytes, bodies::COUNT)?).ok()?;
+    let length = count.checked_mul(member::LEN)?;
+    let members = bytes.get(bodies::LEN..bodies::LEN.checked_add(length)?)?;
+    let picked = members
+        .chunks_exact(member::LEN)
+        .map(|entry| {
+            (entry.first() == Some(&ENTITY_BODY))
+                .then(|| View::u32_le_at(entry, member::BODY_KEY))?
+        })
+        .collect::<Option<BTreeSet<_>>>()?;
+    (count > 0 && picked.len() == count).then_some(picked)
 }
 
 /// Whether a proxy holds more than one geometry record.

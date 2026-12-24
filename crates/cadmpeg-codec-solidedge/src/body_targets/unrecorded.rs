@@ -13,7 +13,7 @@ use crate::features::{feature_id, Listed};
 use crate::loss::SolidEdgeLossCode;
 
 /// Whether `targets` names no body that the decoder read.
-fn unread(targets: &Targets) -> bool {
+pub(super) fn unread(targets: &Targets) -> bool {
     matches!(targets, Targets::Selected(selection)
         if matches!(selection.picks, Picks::Unread) && selection.native.is_none())
 }

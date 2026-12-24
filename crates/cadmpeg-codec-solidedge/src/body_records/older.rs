@@ -63,7 +63,12 @@ fn record_at(bytes: &[u8], at: usize) -> Option<(Option<DesignBody>, usize)> {
         next = next.checked_add(ones::LEN)?;
     }
     let (features, next) = feature_list(bytes, next)?;
-    Some((design.then_some(DesignBody { creator, features }), next))
+    let body = design.then_some(DesignBody {
+        body: None,
+        creator,
+        features,
+    });
+    Some((body, next))
 }
 
 /// Whether the document has older feature storage and each part owner ends

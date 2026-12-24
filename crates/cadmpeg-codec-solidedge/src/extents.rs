@@ -288,8 +288,8 @@ pub(crate) fn measure_slot(
     }
 }
 
-/// A sweep boolean: a protrusion joins, a cutout cuts. The document does
-/// not name the bodies the boolean applies to, so its targets are unread.
+/// A sweep boolean: a protrusion joins, a cutout cuts. The targets are unread
+/// until `body_targets` states them.
 pub(crate) fn output(cut: bool) -> SolidOutput {
     SolidOutput {
         body: Some(BodyForm::Solid),
@@ -1107,8 +1107,8 @@ fn first_feature(listed: &[Listed]) -> Option<u32> {
         .map(|entry| entry.object)
 }
 
-/// A protrusion that no feature precedes creates the part's first body.
-fn create_body(operation: &mut FeatureOperation) {
+/// State that a protrusion creates a body instead of joining one.
+pub(crate) fn create_body(operation: &mut FeatureOperation) {
     let output = match operation {
         FeatureOperation::Extrude(extrude) => &mut extrude.output,
         FeatureOperation::Revolve(revolve) => &mut revolve.output,

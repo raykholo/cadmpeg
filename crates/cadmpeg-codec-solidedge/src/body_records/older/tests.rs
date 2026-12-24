@@ -10,6 +10,7 @@ use crate::test_support::{
 
 fn design(creator: u32, features: &[u32]) -> DesignBody {
     DesignBody {
+        body: None,
         creator,
         features: features.iter().copied().collect(),
     }
