@@ -1385,6 +1385,7 @@ fn native_section_dimension_constraint_definition(
         .dimensions
         .as_ref()
         .zip(usize::try_from(relation.dimension_id).ok())
+        .filter(|_| section_zero_difference_line(definition, relation).is_none())
     {
         Some((dimensions, ordinal)) => {
             resolved_feature_dimension_parameter(sketch, dimensions, ordinal)?
@@ -1796,6 +1797,16 @@ pub(super) fn section_dimension_constraints_with_losses_resolved(
                     .flatten();
                 let typed = (|| {
                     unique_relation_id.then_some(())?;
+                    if let Some((external_id, axis)) =
+                        section_zero_difference_line(definition, relation)
+                    {
+                        known_entities.contains(&external_id).then_some(())?;
+                        let entity = sketch_entity_id(sketch, external_id)?;
+                        return Some(match axis {
+                            SectionAxis::U => SectionRelationKind::Vertical { entity },
+                            SectionAxis::V => SectionRelationKind::Horizontal { entity },
+                        });
+                    }
                     let (dimension, _) = dimension.as_ref()?;
                     let parameter = parameter.as_ref()?.clone();
                     if relation.relation_type == 1
@@ -2169,6 +2180,64 @@ pub(super) fn section_dimension_constraints_with_losses_resolved(
         }
     }
     Ok(constraints)
+}
+
+/// The axis that the second operand vector of a linear-distance relation
+/// states: all zero for a `u` difference, `[1, 1, 0, 1]` for a `v` difference.
+pub(in super::super) fn section_linear_distance_axis(
+    vectors: [[Option<u32>; 4]; 3],
+) -> Option<SectionAxis> {
+    section_linear_distance_vectors(vectors).then_some(if vectors[1][0] == Some(1) {
+        SectionAxis::V
+    } else {
+        SectionAxis::U
+    })
+}
+
+/// The line, and the axis on which its ends do not differ, that a type-zero
+/// relation with sign zero and dimension ordinal zero states.
+///
+/// The relation multiplies its dimension by the sign, so it names no
+/// dimension. The reading requires the one active unary type-one or type-two
+/// incidence of the relation on the line between the two operand points, with
+/// the `verhor` field of the line and the axis of the operand vector agreeing.
+pub(in super::super) fn section_zero_difference_line(
+    definition: &crate::feature::definitions::FeatureDefinition,
+    relation: &crate::feature::definitions::FeatureRelation,
+) -> Option<(u32, SectionAxis)> {
+    (relation.relation_type == 0 && relation.sign == 0 && relation.dimension_id == 0)
+        .then_some(())?;
+    let vectors = relation.operand_vectors?;
+    let axis = section_linear_distance_axis(vectors)?;
+    let [Some(first), Some(second), _, _] = vectors[0] else {
+        return None;
+    };
+    let relations = definition
+        .relations
+        .as_ref()
+        .filter(|relations| feature_relation_table_complete(relations))?;
+    crate::decode::uniqueness::exactly_one(
+        relations
+            .rows
+            .iter()
+            .filter(|candidate| candidate.relation_id == relation.relation_id),
+    )?;
+    let incidence = relation_incidence(definition, relation.relation_id)?;
+    let [item] = incidence.items.as_slice() else {
+        return None;
+    };
+    let (kind, verhor) = match axis {
+        SectionAxis::U => (2, 0),
+        SectionAxis::V => (1, 1),
+    };
+    (incidence.kind == kind && item.sense == 0).then_some(())?;
+    let line = unique_decoded_section_segment(definition, item.entity_id)?;
+    (matches!(
+        line.kind,
+        crate::feature::definitions::FeatureSegmentKind::Line(_)
+    ) && (line.point_ids() == [first, second] || line.point_ids() == [second, first])
+        && line.vertical_horizontal == Some(verhor))
+    .then_some((line.external_id, axis))
 }
 
 pub(in super::super) fn section_linear_distance_vectors(vectors: [[Option<u32>; 4]; 3]) -> bool {

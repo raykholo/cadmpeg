@@ -4182,6 +4182,20 @@ on the same line, the vector point pair is that line's endpoint pair, and the
 line's independent orientation selectors agree with the incidence kind. The
 relation transfers as the joined horizontal or vertical line constraint without
 a dimensional parameter. A nonzero schema-defined value remains native.
+A type-zero relation with sign zero and dimension ordinal zero names no
+dimension: its sign multiplies the dimension, so the row states a zero
+difference on the axis of its `b` vector. It transfers as the vertical (`b`
+all zero) or horizontal (`b=[1,1,0,1]`) constraint of a line under the same
+conditions: one active unary incidence of type two for `u` or type one for `v`,
+with sense zero, on the line whose endpoint pair is the vector point pair, and
+the line's `verhor` equal to `0` for `u` or `1` for `v`. The constraint has no
+parameter and the row supplies no length to the coordinate solver. In
+`nist_ctc_01_asme1_rd_cr10030.prt.5`, 98 rows have sign zero, dimension
+ordinal zero, and the linear operand vectors. For 96 of them the joined
+incidence, `b`, and `verhor` agree on the axis (50 vertical, 46 horizontal).
+The dimension row at ordinal zero contradicts the stored line length for 63 of
+the 96. The other two rows join an inactive two-item incidence and stay
+under the general rule (SP-11).
 The same locus and entity mappings apply when the joined incidence is disabled;
 the resulting distance is inactive and does not require its equation to be
 satisfied by resolved geometry.
@@ -4219,8 +4233,8 @@ For a type-zero linear-distance relation with operand-vector forms
 `b = [1, 1, 0, 1]`, and
 `c = [15, 16, 15, 1]`, the referenced dimension supplies the distance between
 the two points along the measured horizontal or vertical segment. Sign `1`
-adds the dimension and sign `f6` subtracts it. Sign zero stores only the
-unsigned magnitude: it supplies the invariant
+adds the dimension and sign `f6` subtracts it. Outside the zero-difference form
+above, sign zero stores only the unsigned magnitude: it supplies the invariant
 `abs(second-first)=value`, but does not select an orientation. A coordinate
 solver may test both orientations only after the dimension table is complete
 and the measured coordinate is established. It admits a derived coordinate
@@ -4237,8 +4251,9 @@ segment-aligned linear dimension.
 Its dimension selector is a zero-based index into `dimtab_ptr`. `verhor=1`
 selects the section `u` difference and `verhor=0` selects the section `v`
 difference. Sign `1` defines `second-first=+value`; sign `f6` defines
-`second-first=-value`; sign zero defines only the unsigned magnitude invariant
-above and leaves its orientation to the complete section solve.
+`second-first=-value`; sign zero, outside the zero-difference form above,
+defines only the unsigned magnitude invariant and leaves its orientation to the
+complete section solve.
 Only a linear selected dimension contributes this section-coordinate equation;
 an angular or schema-defined dimension does not supply a length ordinate.
 The two point identifiers denote endpoint or center loci owned by unique

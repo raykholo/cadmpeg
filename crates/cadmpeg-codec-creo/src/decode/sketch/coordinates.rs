@@ -33,6 +33,7 @@ use super::skamp::{
 };
 use crate::decode::sketch_transfer::constraints::{
     section_linear_distance_vectors, section_solver_relation_is_disabled,
+    section_zero_difference_line,
 };
 use crate::decode::sketch_transfer::loci::{
     active_complete_section_skamps, section_skamp_arc_midpoint_source,
@@ -442,7 +443,9 @@ pub(in crate::decode) fn resolved_section_coordinates_with_losses(
             if section_solver_relation_is_disabled(definition, relation.relation_id) {
                 return None;
             }
-            if relation.relation_type != 0 {
+            if relation.relation_type != 0
+                || section_zero_difference_line(definition, relation).is_some()
+            {
                 return None;
             }
             let vectors = relation.operand_vectors?;

@@ -12,4 +12,5 @@ mod point_coordinates;
 mod radius_constraints;
 mod relation_dimensions;
 mod saved_points;
+mod signed_differences;
 mod skamp_identity;
