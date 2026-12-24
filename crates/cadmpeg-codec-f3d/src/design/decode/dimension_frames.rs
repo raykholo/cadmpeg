@@ -8,8 +8,8 @@ use crate::bytes::lp_ascii_filtered_view;
 use crate::container::ContainerScan;
 use crate::design::construction_recipe_family_name_len;
 use crate::design::decode::meta::{
-    asset_settings_registration, decode_types, metadata_for_bulk_stream, scan_cached_primary_frames,
-    stream_types_by_class_tag, AssetSettingsRegistration,
+    asset_settings_registration, decode_types, metadata_for_bulk_stream,
+    scan_cached_primary_frames, stream_types_by_class_tag, AssetSettingsRegistration,
 };
 use crate::design::decode::property_block::PropertyBlock;
 use crate::design::decode::scopes::position::has_no_references;
@@ -1779,9 +1779,9 @@ fn registered_dimension_frames(
     bulk_entry_name: &str,
 ) -> Result<Vec<(usize, usize)>, CodecError> {
     let Some(meta) = metadata_for_bulk_stream(scan, bulk_entry_name)?.filter(|meta| {
-        meta.types.iter().any(|row| {
-            typed::is_dimension_frame_type(&row.type_guid) && !row.entities.is_empty()
-        })
+        meta.types
+            .iter()
+            .any(|row| typed::is_dimension_frame_type(&row.type_guid) && !row.entities.is_empty())
     }) else {
         return Ok(Vec::new());
     };

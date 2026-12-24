@@ -1144,6 +1144,21 @@ fn constraint(
             } else if sector.is_none() {
                 param = binding;
                 json!({"type":"angle","a":curve(a)?,"b":curve(b)?,"value":number})
+            } else if let Some(AngleSector::Directed {
+                second_reversed,
+                clockwise,
+            }) = sector
+            {
+                // The stored angle runs counter-clockwise from `a` to `b`, plus
+                // a half turn when `flip` is set.
+                let (from, to) = if *clockwise { (b, a) } else { (a, b) };
+                param = binding;
+                let mut record =
+                    json!({"type":"angle","a":curve(from)?,"b":curve(to)?,"value":number});
+                if *second_reversed {
+                    record["flip"] = json!(true);
+                }
+                record
             } else {
                 return Err(refuse("has an unsupported angle"));
             }

@@ -989,6 +989,11 @@ impl DesignDimensionAnnotationFrame {
         self.annotation_bytes.as_ref()
     }
 
+    /// The measured geometry records in semantic order.
+    pub(crate) fn return_members(&self) -> &[NonZeroU32] {
+        &self.return_members
+    }
+
     /// The kind of the dimension: the last word of the annotation bytes.
     pub(crate) fn kind_mask(&self) -> Option<u64> {
         let bytes = self.annotation_bytes();

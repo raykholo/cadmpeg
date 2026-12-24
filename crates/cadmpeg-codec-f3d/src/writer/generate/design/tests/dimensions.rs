@@ -10,7 +10,7 @@ use cadmpeg_ir::design::dimension::Dimension;
 use cadmpeg_ir::design::expr::{MulOp, Node};
 use cadmpeg_ir::design::ids::ContainerId;
 use cadmpeg_ir::design::ops::sketch::{
-    AngleOperands, DefiningRole, DistanceAxis, Planar, PlanarCurve, RadialMeasure, SketchRelation,
+    AngleOperands, AngleSector, DefiningRole, DistanceAxis, Planar, PlanarCurve, RadialMeasure, SketchRelation,
 };
 use cadmpeg_ir::design::parameter::{
     DesignParameter, DimensionDisplay, ParameterDefinition, ParameterOwner,
@@ -365,6 +365,65 @@ fn dimensions_decode_back_by_kind() {
                 "{name}: {omitted}"
             );
         }
+    }
+}
+
+/// The fixture on `plane` whose `tilt` states `sector`.
+fn with_sector(
+    (plane, x, y): (PrincipalEntity, [f64; 3], [f64; 3]),
+    stated: AngleSector,
+) -> CadIr {
+    let mut ir = dimensioned(plane, x, y);
+    let tilt = constraint_id(SKETCH, "tilt");
+    let relation = ir
+        .design
+        .sketch_constraints
+        .iter_mut()
+        .find(|constraint| constraint.id == tilt)
+        .map(|constraint| &mut constraint.relation);
+    let Some(SketchRelation::Angle { sector, .. }) = relation else {
+        panic!("the tilt angle");
+    };
+    *sector = Some(stated);
+    ir
+}
+
+#[test]
+fn a_directed_angle_of_at_most_a_half_turn_is_written_with_its_sector() {
+    let xy = (
+        PrincipalEntity::XyPlane,
+        [1.0, 0.0, 0.0],
+        [0.0, 1.0, 0.0],
+    );
+    let counter_clockwise = AngleSector::Directed {
+        second_reversed: false,
+        clockwise: false,
+    };
+    let (report, decoded) = write(&with_sector(xy, counter_clockwise.clone()));
+    let tilt = constraint_id(SKETCH, "tilt");
+    assert!(!omitted(&report).contains(tilt.as_str()));
+    let sectors = decoded
+        .design
+        .sketch_constraints
+        .iter()
+        .filter_map(|constraint| match &constraint.relation {
+            SketchRelation::Angle { sector, .. } => Some(sector.clone()),
+            _ => None,
+        })
+        .collect::<Vec<_>>();
+    assert_eq!(sectors, [Some(counter_clockwise)]);
+    for (second_reversed, clockwise) in [(false, true), (true, true), (true, false)] {
+        let (report, _) = write(&with_sector(
+            xy,
+            AngleSector::Directed {
+                second_reversed,
+                clockwise,
+            },
+        ));
+        assert!(
+            omitted(&report).contains(tilt.as_str()),
+            "{second_reversed} {clockwise}"
+        );
     }
 }
 

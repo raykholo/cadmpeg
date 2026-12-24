@@ -1394,6 +1394,7 @@ fn counted_angular_group_projects_unique_point_selected_line() {
         SketchConstraintDefinition::Angle {
             first,
             second,
+            sweep: None,
             parameter: actual_parameter,
         } if first == &candidate
             && second == &explicit

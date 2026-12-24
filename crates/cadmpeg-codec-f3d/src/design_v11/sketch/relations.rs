@@ -12,8 +12,8 @@ use cadmpeg_ir::design::names::InstanceIndex;
 use cadmpeg_ir::design::names::{CodecName, NativeName, NativeNameValue};
 use cadmpeg_ir::design::ops::shared::Spacing;
 use cadmpeg_ir::design::ops::sketch::{
-    AngleOperands, DistanceAxis, Operand, Planar, PlanarCurve, RadialMeasure, SketchOffset,
-    SketchPattern, SketchPatternAxis, SketchPatternDirection, SketchPatternInstance,
+    AngleOperands, AngleSector, DistanceAxis, Operand, Planar, PlanarCurve, RadialMeasure,
+    SketchOffset, SketchPattern, SketchPatternAxis, SketchPatternDirection, SketchPatternInstance,
     SketchPatternLayout, SketchPolygon, SketchRelation, SketchSpace,
 };
 use cadmpeg_ir::design::options::{BlankText, NativeOption, NativeOptions};
@@ -705,9 +705,17 @@ pub(super) fn dimension(
         Kind::RepeatedDiameter { entities, .. } => {
             radial(entities.first()?, RadialMeasure::Diameter)
         }
-        Kind::Angle { first, second, .. } => Some(SketchRelation::Angle {
+        Kind::Angle {
+            first,
+            second,
+            sweep,
+            ..
+        } => Some(SketchRelation::Angle {
             between: AngleOperands::Between([points.entity(first), points.entity(second)]),
-            sector: None,
+            sector: sweep.map(|sweep| AngleSector::Directed {
+                second_reversed: sweep.second_reversed,
+                clockwise: sweep.clockwise,
+            }),
             value: value.angle()?,
         }),
         Kind::Offset {

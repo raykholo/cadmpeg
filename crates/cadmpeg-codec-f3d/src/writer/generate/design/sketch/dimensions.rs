@@ -28,6 +28,8 @@ const OFFSET_SHARE: f64 = 0.2;
 const RADIAL_TEXT: f64 = 1.5;
 /// The direction of a circle's attach point, from its u axis.
 const CIRCLE_ATTACH: f64 = std::f64::consts::FRAC_PI_4;
+const REFLEX_ANGLE: &str =
+    "Fusion's angular dimension holds the angle between two lines of at most a half turn";
 const HALF_TURN: f64 = std::f64::consts::PI;
 /// Millimetres per Fusion length unit (cm).
 const MM_PER_CM: f64 = 10.0;
@@ -226,6 +228,8 @@ pub(in crate::writer::generate::design) struct Candidate<'a> {
     kind: DimensionKind,
     members: Vec<Entity>,
     measure: Measure,
+    /// Whether the source states which angle between the lines it measures.
+    sector_stated: bool,
     binding: Binding<'a>,
 }
 
@@ -253,6 +257,7 @@ impl Candidate<'_> {
             kind,
             members,
             mut measure,
+            sector_stated,
             binding,
         } = self;
         let quantity = kind.quantity();
@@ -281,7 +286,8 @@ impl Candidate<'_> {
                 theta, quadrant, ..
             },
             Some(value),
-        ) = (&mut measure, value)
+            false,
+        ) = (&mut measure, value, sector_stated)
         {
             *quadrant = u32::from((*theta - value).abs() > (HALF_TURN - *theta - value).abs());
         }
@@ -358,6 +364,7 @@ pub(super) fn candidate<'a>(
     member: &dyn Fn(&Operand<Planar>) -> Result<Entity, &'static str>,
     geometry: &Geometry<'_>,
 ) -> Result<Candidate<'a>, &'static str> {
+    let mut sector_stated = false;
     let (kind, members, measure, binding) = match &constraint.relation {
         SketchRelation::Distance {
             a,
@@ -404,22 +411,21 @@ pub(super) fn candidate<'a>(
             let AngleOperands::Between([a, b]) = between else {
                 return Err("the writer writes the angle between two lines");
             };
-            if matches!(
-                sector,
-                Some(AngleSector::Major | AngleSector::Directed { .. } | AngleSector::Native(_))
-            ) {
-                return Err(
-                    "Fusion's angular dimension holds the angle between two lines of at most a half turn",
-                );
-            }
             let binding = binding(value, Angle::get)?;
             let (a, b) = (member(a)?, member(b)?);
-            (
-                DimensionKind::Angle,
-                vec![a, b],
-                geometry.angle(a, b)?,
-                binding,
-            )
+            let mut measure = geometry.angle(a, b)?;
+            match sector {
+                None | Some(AngleSector::Minor) => {}
+                Some(AngleSector::Directed {
+                    second_reversed,
+                    clockwise,
+                }) => {
+                    geometry.set_sector(&mut measure, *second_reversed, *clockwise)?;
+                    sector_stated = true;
+                }
+                Some(AngleSector::Major | AngleSector::Native(_)) => return Err(REFLEX_ANGLE),
+            }
+            (DimensionKind::Angle, vec![a, b], measure, binding)
         }
         SketchRelation::Length { .. } => return Err("Fusion stores no arc-length dimension"),
         _ => return Err("it is no dimension"),
@@ -429,6 +435,7 @@ pub(super) fn candidate<'a>(
         kind,
         members,
         measure,
+        sector_stated,
         binding,
     })
 }
@@ -577,6 +584,32 @@ impl Geometry<'_> {
             theta: sine.abs().portable_atan2(dot(u1, u2)),
             quadrant: 0,
         })
+    }
+
+    /// Select the quadrant of an angle swept from the first line's direction
+    /// to the second's, which is reversed where `second_reversed`. The sense
+    /// is that of the source sketch, whose normal can be opposite the written
+    /// one.
+    fn set_sector(
+        &self,
+        measure: &mut Measure,
+        second_reversed: bool,
+        clockwise: bool,
+    ) -> Result<(), &'static str> {
+        let Measure::Angle {
+            points: [e1, s1, e2, s2],
+            quadrant,
+            ..
+        } = measure
+        else {
+            return Ok(());
+        };
+        let turn = cross(sub(*e1, *s1), sub(*e2, *s2)) * self.frame.sense;
+        if ((turn < 0.0) != second_reversed) != clockwise {
+            return Err(REFLEX_ANGLE);
+        }
+        *quadrant = u32::from(second_reversed);
+        Ok(())
     }
 }
 

@@ -386,6 +386,16 @@ pub(crate) struct SketchNativeOperand {
     pub(crate) native_ref: Option<String>,
 }
 
+/// The angle swept from the start-to-end direction of one line to that of
+/// another.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct AngleSweep {
+    /// The direction of the second line is reversed.
+    pub(crate) second_reversed: bool,
+    /// The angle is swept clockwise about the sketch normal.
+    pub(crate) clockwise: bool,
+}
+
 /// A relation or a dimension, of its operands.
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) enum SketchConstraintDefinition {
@@ -519,6 +529,9 @@ pub(crate) enum SketchConstraintDefinition {
     Angle {
         first: SketchEntityId,
         second: SketchEntityId,
+        /// Which angle between the lines the parameter is, where the frame
+        /// of the dimension states it.
+        sweep: Option<AngleSweep>,
         parameter: ParameterId,
     },
     AngleToAxis {

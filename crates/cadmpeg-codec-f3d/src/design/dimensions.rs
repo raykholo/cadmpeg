@@ -939,6 +939,7 @@ fn project_all_dimension_constraints(
             return Some(Definition::Angle {
                 first: entities[0].id().clone(),
                 second: entities[1].id().clone(),
+                sweep: None,
                 parameter,
             });
         }
@@ -948,6 +949,7 @@ fn project_all_dimension_constraints(
             return Some(Definition::Angle {
                 first,
                 second,
+                sweep: None,
                 parameter,
             });
         }
@@ -1339,7 +1341,18 @@ fn project_all_dimension_constraints(
                 id: &parameter_id,
                 value: effective_value(scope, parameter),
             };
-            let exact = exact_definition(scope, parameter, &indices, frame.kind_mask(), copied)
+            let angle = annotation_angle_definition(
+                frame,
+                scope,
+                &projected,
+                (parameter, &parameter_id),
+                measured.value,
+                linear_tolerance,
+            );
+            let exact = angle
+                .or_else(|| {
+                    exact_definition(scope, parameter, &indices, frame.kind_mask(), copied)
+                })
                 .or_else(|| {
                     annotation_offset_dimension_definition(
                         frame,
@@ -2072,6 +2085,7 @@ fn presentation_dimension_definition(
                 Definition::Angle {
                     first: first.id().clone(),
                     second: second.id().clone(),
+                    sweep: None,
                     parameter: parameter_id.clone(),
                 }
             })
@@ -2316,6 +2330,7 @@ fn preceding_incident_angular_dimension_definition(
     Some(Definition::Angle {
         first: first.id().clone(),
         second: second.id().clone(),
+        sweep: None,
         parameter: parameter_id.clone(),
     })
 }
@@ -2371,6 +2386,7 @@ fn owner_scoped_angular_dimension_definition(
     Some(Definition::Angle {
         first: first.id().clone(),
         second: second.id().clone(),
+        sweep: None,
         parameter: parameter_id.clone(),
     })
 }
@@ -5317,6 +5333,116 @@ fn indirect_angular_lines(
     Some((first.clone(), second.clone()))
 }
 
+/// The angle an angular annotation frame measures between its two lines, in
+/// the semantic order of its members, with the sector its quadrant names.
+fn annotation_angle_definition(
+    frame: &DesignDimensionAnnotationFrame,
+    scope: &str,
+    projected: &HashMap<(&str, u32), &crate::design::sketches::SketchEntity>,
+    (parameter, parameter_id): (&DesignParameter, &cadmpeg_ir::design::ids::ParameterId),
+    value: f64,
+    linear_tolerance: f64,
+) -> Option<crate::design::sketches::SketchConstraintDefinition> {
+    if frame.kind_mask() != Some(ANGLE_KIND)
+        || parameter.dimension_kind().as_str() != ANGULAR_DIMENSION_KIND
+        || !design_dimension_unit(parameter)
+    {
+        return None;
+    }
+    let [first, second] = frame.return_members() else {
+        return None;
+    };
+    let first = projected.get(&(scope, first.get())).copied()?;
+    let second = projected.get(&(scope, second.get())).copied()?;
+    if first.id() == second.id() || first.sketch != second.sketch {
+        return None;
+    }
+    let sweep = angular_frame_sweep(
+        frame.annotation_bytes(),
+        [&first.geometry, &second.geometry],
+        value,
+        linear_tolerance,
+    )?;
+    Some(crate::design::sketches::SketchConstraintDefinition::Angle {
+        first: first.id().clone(),
+        second: second.id().clone(),
+        sweep: Some(sweep),
+        parameter: parameter_id.clone(),
+    })
+}
+
+/// Largest sine of the angle between a line and the line its two positions in
+/// an angular frame give, and smallest sine of an angle that has a sense.
+const EPS_ANGULAR_FRAME_DIRECTION: f64 = 1.0e-3;
+
+/// The sweep of the angle that the measurement `bytes` of an angular frame
+/// names between `lines`. The quadrant gives the ray of each line relative to
+/// the direction from its second stored position to its first. The sweep has
+/// a value only when the angle between the two rays is `value`.
+fn angular_frame_sweep(
+    bytes: &[u8],
+    lines: [&crate::design::sketches::SketchGeometry; 2],
+    value: f64,
+    linear_tolerance: f64,
+) -> Option<crate::design::sketches::AngleSweep> {
+    let unit = |from: Point2, to: Point2| {
+        let (u, v) = (to.u - from.u, to.v - from.v);
+        let length = u.hypot(v);
+        (length.is_finite() && length > EPS_CIRCULAR_TANGENCY_LENGTH)
+            .then(|| (Point2::new(u / length, v / length), length))
+    };
+    let direction = |line: &crate::design::sketches::SketchGeometry| match line {
+        SketchGeometry::Curve(PlanarCurve::Line { start, end }) => unit(start.get(), end.get()),
+        _ => None,
+    };
+    let position = |at: usize| {
+        let position = Point2::new(View::f64_le_at(bytes, at)?, View::f64_le_at(bytes, at + 8)?);
+        position.is_finite().then_some(position)
+    };
+    let cross = |a: Point2, b: Point2| a.u * b.v - a.v * b.u;
+    let dot = |a: Point2, b: Point2| a.u * b.u + a.v * b.v;
+    let (first, first_length) = direction(lines[0])?;
+    let (second, second_length) = direction(lines[1])?;
+    let runs_along = |line: Point2, end: usize, start: usize| {
+        let (stored, _) = unit(position(start)?, position(end)?)?;
+        (cross(stored, line).abs() <= EPS_ANGULAR_FRAME_DIRECTION).then(|| dot(stored, line) > 0.0)
+    };
+    let first_along = runs_along(
+        first,
+        angular_measurement::FIRST_LINE_END,
+        angular_measurement::FIRST_LINE_START,
+    )?;
+    let second_along = runs_along(
+        second,
+        angular_measurement::SECOND_LINE_END,
+        angular_measurement::SECOND_LINE_START,
+    )?;
+    let (first_ray, second_ray) = match View::u32_le_at(bytes, angular_measurement::QUADRANT)? {
+        0 => (true, true),
+        1 => (false, true),
+        2 => (false, false),
+        3 => (true, false),
+        _ => return None,
+    };
+    let second_reversed = (first_along == first_ray) != (second_along == second_ray);
+    let swept = if second_reversed {
+        Point2::new(-second.u, -second.v)
+    } else {
+        second
+    };
+    let sine = cross(first, swept);
+    if sine.abs() <= EPS_ANGULAR_FRAME_DIRECTION
+        || (sine.abs().atan2(dot(first, swept)) - value).abs()
+            > line_angle_tolerance(first_length.min(second_length), value, linear_tolerance)
+    {
+        return None;
+    }
+    Some(crate::design::sketches::AngleSweep {
+        second_reversed,
+        clockwise: sine < 0.0,
+    })
+}
+
 /// The directional distance of a two-point `Linear Dimension*` annotation
 /// frame whose horizontal and vertical point distances both equal the
 /// parameter, selected by the coordinate the two annotation payload points
@@ -6306,6 +6432,9 @@ const ELLIPSE_MINOR_RADIUS_KIND: u64 = 0x200_0000;
 const ALIGNED_KIND: u64 = 0x4000;
 const HORIZONTAL_KIND: u64 = 0x40_0000;
 const VERTICAL_KIND: u64 = 0x80_0000;
+/// The kind mask of an angle between two lines (f3d.md §3.1, Sketch
+/// dimensions).
+const ANGLE_KIND: u64 = 0x8000;
 
 const EPS_CIRCULAR_TANGENCY: f64 = 1.0e-9;
 const EPS_COORDINATE_RESOLUTION: f64 = 1.0e-9;
@@ -6969,6 +7098,21 @@ fn line_angle_matches(
     line_angle_matches_at_tolerance(first, second, expected, 0.0)
 }
 
+/// The bound on the difference between the angle of two solved lines, the
+/// shorter of which has `min_len`, and the `expected` angle.
+fn line_angle_tolerance(min_len: f64, expected: f64, linear_tolerance: f64) -> f64 {
+    let endpoint_bound = if linear_tolerance.is_finite()
+        && linear_tolerance > 0.0
+        && min_len.is_finite()
+        && min_len > EPS_CIRCULAR_TANGENCY_LENGTH
+    {
+        (linear_tolerance / min_len).min(1.0e-4)
+    } else {
+        0.0
+    };
+    ((1.0 + expected.abs()) * EPS_DIMENSIONS_LINE_ANGLE_MATCHES_E9).max(endpoint_bound)
+}
+
 fn line_angle_matches_at_tolerance(
     first: &crate::design::sketches::SketchGeometry,
     second: &crate::design::sketches::SketchGeometry,
@@ -7007,18 +7151,7 @@ fn line_angle_matches_at_tolerance(
     };
     let angle = first.cross(second).norm().atan2(first.dot(second));
     let supplementary = std::f64::consts::PI - angle;
-    let scale = 1.0 + expected.abs();
-    let min_len = first_len.min(second_len);
-    let endpoint_bound = if linear_tolerance.is_finite()
-        && linear_tolerance > 0.0
-        && min_len.is_finite()
-        && min_len > EPS_CIRCULAR_TANGENCY_LENGTH
-    {
-        (linear_tolerance / min_len).min(1.0e-4)
-    } else {
-        0.0
-    };
-    let tolerance = (scale * EPS_DIMENSIONS_LINE_ANGLE_MATCHES_E9).max(endpoint_bound);
+    let tolerance = line_angle_tolerance(first_len.min(second_len), expected, linear_tolerance);
     (angle - expected).abs() <= tolerance || (supplementary - expected).abs() <= tolerance
 }
 
