@@ -157,6 +157,7 @@ pub(crate) mod face_profile_sets;
 mod group_union;
 mod own_rings;
 mod region_members;
+mod ring_areas;
 mod spatial_regions;
 mod stored_loop_cap;
 mod text_picks;
@@ -525,6 +526,27 @@ fn own_ring_profile(
     let own = own_rings::of_extrude(scope, selection, scoped)?;
     resolution.profile_work.note_skips_of(&work);
     Ok(own)
+}
+
+/// The profile that the stored rings of the Extrude of `scope` state where a
+/// hole ring crosses its exterior ring or a ring has a spur. The reading has a
+/// work budget of its own.
+fn ring_area_profile(
+    scope: &DesignParameterScope,
+    selection: &SketchCurveSelectionResolution<'_>,
+    resolution: &ExtrudeProfileResolution<'_>,
+) -> Result<Option<ring_areas::RingAreas>, CodecError> {
+    let work = resolution.profile_work.with_isolated_flags();
+    let histories =
+        histories_for_scope(&scope.id, resolution.scope_histories, resolution.histories);
+    let scoped = ExtrudeProfileResolution {
+        profile_work: &work,
+        ..*resolution
+    }
+    .scoped(histories);
+    let areas = ring_areas::of_extrude(scope, selection, scoped)?;
+    resolution.profile_work.note_skips_of(&work);
+    Ok(areas)
 }
 
 /// Why the Extrude profile `profile` names no region of its Sketch and stays
@@ -1544,6 +1566,14 @@ fn bind_one_extrude_profile_selection_indexed(
         ) {
             if let Some(selected) = own_ring_profile(scope, curve_resolution, &resolution)? {
                 *profile = ProfileRef::Planar(selected);
+            } else if let Some(areas) = ring_area_profile(scope, curve_resolution, &resolution)? {
+                *profile = ProfileRef::Planar(areas.profile);
+                if areas.spur {
+                    *inferred = true;
+                    losses.push(crate::loss::F3dLossCode::FeatureProfileRingSpurAssumed.note(
+                        format!("Feature {feature_id} reads the part of a stored profile ring that runs along a line and back as a part without area (DR-4294).")
+                    ));
+                }
             }
         }
         let needs_cap = match (&*profile, planar_source) {

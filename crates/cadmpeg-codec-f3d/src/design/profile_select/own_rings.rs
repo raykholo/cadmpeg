@@ -22,39 +22,53 @@ use std::collections::{BTreeSet, HashSet};
 /// ordinal and piece count.
 pub(super) type Ring = Vec<(SketchEntityUse, [u32; 2])>;
 
-/// Read the rings of the one profile that `scope` stores.
+/// The Sketch of a profile, and the exterior ring and then the hole rings of
+/// each of its regions.
+pub(super) type StoredRings<'a> = (&'a Sketch, Vec<Vec<Ring>>);
+
+/// Read the area of the one profile that `scope` stores.
 pub(super) fn of_extrude(
     scope: &DesignParameterScope,
     selection: &SketchCurveSelectionResolution<'_>,
     resolution: ScopedExtrudeProfileResolution<'_>,
 ) -> Result<Option<PlanarProfileRef>, CodecError> {
-    let Some(stream) = native_stream(&scope.id) else {
+    let Some((sketch, regions)) = extrude_rings(scope, selection, resolution.entities) else {
         return Ok(None);
     };
+    resolve(&regions, sketch, resolution)
+}
+
+/// The rings of the one profile that `scope` stores. `None` when a member
+/// names no single curve of the Sketch.
+pub(super) fn extrude_rings<'a>(
+    scope: &DesignParameterScope,
+    selection: &SketchCurveSelectionResolution<'a>,
+    entities: &[SketchEntity],
+) -> Option<StoredRings<'a>> {
+    let stream = native_stream(&scope.id)?;
     if let Some(operand) = scope
         .extrude_profile()
         .filter(|operand| operand.planar_region_selection().is_some())
     {
         if !operand_is_whole(scope, operand, selection) {
-            return Ok(None);
+            return None;
         }
         let mut placements = selection.placements.iter().filter(|placement| {
             native_stream(&placement.id) == Some(stream) && placement.entity_id == operand.entity_id
         });
         let (Some(placement), None) = (placements.next(), placements.next()) else {
-            return Ok(None);
+            return None;
         };
         let id = crate::record_ids::neutral_sketch_id(placement);
-        let Some(sketch) = selection.sketches.iter().find(|sketch| sketch.id == id) else {
-            return Ok(None);
-        };
-        return resolve_operand(
+        let sketch = selection.sketches.iter().find(|sketch| sketch.id == id)?;
+        let regions = operand_rings(
             stream,
             operand,
             sketch,
             selection.curve_identities,
-            resolution,
-        );
+            entities,
+        )?;
+        return Some((sketch, regions));
     }
     let mut groups = selection.groups.iter().filter(|group| {
         native_stream(&group.id) == Some(stream)
@@ -62,9 +76,9 @@ pub(super) fn of_extrude(
             && group.role() == DesignOperandRole::PROFILE
     });
     let (Some(group), None) = (groups.next(), groups.next()) else {
-        return Ok(None);
+        return None;
     };
-    resolve_group(group, &selection.path_resolution(), resolution)
+    group_rings(group, &selection.path_resolution())
 }
 
 /// Whether `operand` states the whole profile of `scope`: no profile group
@@ -85,35 +99,25 @@ pub(super) fn operand_is_whole(
         .all(|group| matches!(group.members(), [member] if member.value == operand.record_index))
 }
 
-/// Read the rings of a sketch-profile operand's nested region selection.
-fn resolve_operand(
+/// The rings of a sketch-profile operand's nested region selection.
+fn operand_rings(
     stream: &str,
     operand: &DesignSketchProfileOperand,
     sketch: &Sketch,
     curves: &[SketchCurveIdentity],
-    resolution: ScopedExtrudeProfileResolution<'_>,
-) -> Result<Option<PlanarProfileRef>, CodecError> {
-    let (Some(selection), Ok(owner)) = (
-        operand.planar_region_selection(),
-        u32::try_from(operand.entity_id.suffix()),
-    ) else {
-        return Ok(None);
-    };
+    entities: &[SketchEntity],
+) -> Option<Vec<Vec<Ring>>> {
+    let selection = operand.planar_region_selection()?;
+    let owner = u32::try_from(operand.entity_id.suffix()).ok()?;
     let mut regions = Vec::new();
     for selected in selection.selected_regions() {
-        let Some(parts) = selected.resolution() else {
-            return Ok(None);
-        };
-        for loops in parts {
-            let Some(rings) =
-                operand_region(stream, owner, &loops, sketch, curves, resolution.entities)
-            else {
-                return Ok(None);
-            };
-            regions.push(rings);
+        for loops in selected.resolution()? {
+            regions.push(operand_region(
+                stream, owner, &loops, sketch, curves, entities,
+            )?);
         }
     }
-    resolve(&regions, sketch, resolution)
+    Some(regions)
 }
 
 /// The exterior ring and then the hole rings of one region of an operand.
@@ -151,33 +155,36 @@ pub(super) fn operand_region(
     Some(rings)
 }
 
-/// Read the rings of the profile curve selections of `group`.
+/// Read the area of the profile curve selections of `group`.
 pub(super) fn resolve_group(
     group: &DesignConstructionOperandGroup,
     path: &EntitySelectionPathResolution<'_>,
     resolution: ScopedExtrudeProfileResolution<'_>,
 ) -> Result<Option<PlanarProfileRef>, CodecError> {
-    let Some(stream) = native_stream(&group.id) else {
+    let Some((sketch, regions)) = group_rings(group, path) else {
         return Ok(None);
     };
-    let Some((sketch, named)) = profile_curve_selection_curves(group, stream, path, true) else {
-        return Ok(None);
-    };
-    let Some(sketch) = path.sketches.iter().find(|source| source.id == sketch) else {
-        return Ok(None);
-    };
+    resolve(&regions, sketch, resolution)
+}
+
+/// The rings of the profile curve selections of `group`.
+pub(super) fn group_rings<'a>(
+    group: &DesignConstructionOperandGroup,
+    path: &EntitySelectionPathResolution<'a>,
+) -> Option<StoredRings<'a>> {
+    let stream = native_stream(&group.id)?;
+    let (sketch, named) = profile_curve_selection_curves(group, stream, path, true)?;
+    let sketch = path.sketches.iter().find(|source| source.id == sketch)?;
     let mut named = named.into_iter();
     let mut regions = Vec::new();
     for (ordinal, member) in group.members().iter().enumerate() {
-        let Some(selection) = path.profile_curves.iter().find(|selection| {
+        let selection = path.profile_curves.iter().find(|selection| {
             native_stream(&selection.id) == Some(stream)
                 && selection.scope_record_index == group.scope_record_index
                 && selection.group_record_index == group.record_index
                 && usize::try_from(selection.group_member_ordinal).ok() == Some(ordinal)
                 && selection.record_index == member.value
-        }) else {
-            return Ok(None);
-        };
+        })?;
         for stored in &selection.groups {
             let start = regions.len();
             let mut composed = HashSet::new();
@@ -193,7 +200,7 @@ pub(super) fn resolve_group(
                         let ([direction @ (0 | 1), ordinal, count], Some(entity)) =
                             (entry.entry_fields, named.next())
                         else {
-                            return Ok(None);
+                            return None;
                         };
                         ring.push((
                             SketchEntityUse {
@@ -206,7 +213,7 @@ pub(super) fn resolve_group(
                     if !stored_loop.outer {
                         holes.push(ring);
                     } else if exterior.replace(ring).is_some() {
-                        return Ok(None);
+                        return None;
                     }
                 }
                 // The further regions compose the first one.
@@ -219,24 +226,21 @@ pub(super) fn resolve_group(
                         .collect();
                     continue;
                 }
-                let Some(exterior) = exterior else {
-                    return Ok(None);
-                };
-                holes.insert(0, exterior);
+                holes.insert(0, exterior?);
                 regions.push(holes);
             }
             for (use_, _) in regions.iter().skip(start).flatten().flatten() {
                 composed.remove(&use_.entity);
             }
             if !composed.is_empty() {
-                return Ok(None);
+                return None;
             }
         }
     }
     if named.next().is_some() {
-        return Ok(None);
+        return None;
     }
-    resolve(&regions, sketch, resolution)
+    Some((sketch, regions))
 }
 
 /// The areas that `stored` encloses, one exterior ring and its hole rings per
@@ -330,7 +334,9 @@ pub(super) fn region(
 
 /// `ring`, with one use of the whole curve when one closed curve makes the
 /// ring. The arrangement divides such a curve at points that no curve cuts.
-fn whole_curve_joined(ring: &[SketchProfileBoundaryUse]) -> Option<Vec<SketchProfileBoundaryUse>> {
+pub(super) fn whole_curve_joined(
+    ring: &[SketchProfileBoundaryUse],
+) -> Option<Vec<SketchProfileBoundaryUse>> {
     let first = ring.first()?;
     if ring.len() == 1 || ring.iter().any(|use_| use_.entity != first.entity) {
         return Some(ring.to_vec());

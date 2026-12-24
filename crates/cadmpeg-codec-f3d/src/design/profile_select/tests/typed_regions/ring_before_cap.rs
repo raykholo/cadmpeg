@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
-//! Stored rings of an Extrude whose later state has a cap on the same area.
+//! Stored rings of an Extrude, with and without a later state that has a cap on
+//! the same area.
 
 use super::*;
 use crate::design::profile_select::tests::after_state_picks::rectangle_cap;
@@ -8,17 +9,23 @@ use crate::design::profile_select::{
 };
 use crate::design::profiles::{PlanarProfileRef, ProfileRef};
 use crate::history_records::AsmHistoricalTopology;
+use crate::loss::F3dLossCode;
 use crate::records::feature::scope::{
     DesignExtrudeScope, DesignParameterScope, DesignScopePayload,
 };
 use cadmpeg_core::json;
 use cadmpeg_core::serde_erase::json;
+use cadmpeg_ir::report::loss::LossNote;
 
 type SketchPoint = (f64, f64);
+/// A line by its curve identity, its start, and its end.
+type Segment = (u64, SketchPoint, SketchPoint);
+/// A curve of a ring with its piece and the number of its pieces.
+type Member = (u64, [u32; 2]);
 
 /// A rectangle of 4 by 3, its divider, and a line across the part left of the
 /// divider that no ring names.
-const SEGMENTS: [(u64, SketchPoint, SketchPoint); 6] = [
+const SEGMENTS: [Segment; 6] = [
     (103, (0.0, 0.0), (4.0, 0.0)),
     (106, (4.0, 0.0), (4.0, 3.0)),
     (109, (4.0, 3.0), (0.0, 3.0)),
@@ -27,20 +34,21 @@ const SEGMENTS: [(u64, SketchPoint, SketchPoint); 6] = [
     (118, (0.0, 1.5), (2.0, 1.5)),
 ];
 
-/// The curves around the part left of the divider, each with its piece and the
-/// number of its pieces.
-const LEFT_PART: [(u64, [u32; 2]); 4] =
-    [(103, [1, 2]), (115, [1, 1]), (109, [2, 2]), (112, [1, 1])];
+/// The curves around the part left of the divider.
+const LEFT_PART: [Member; 4] = [(103, [1, 2]), (115, [1, 1]), (109, [2, 2]), (112, [1, 1])];
 
-/// The scope stores the ring of the left part for two regions, so no reading of
-/// one exterior ring in the complete Sketch takes it.
-fn scope() -> DesignParameterScope {
-    let members = LEFT_PART.map(|(id, [piece, pieces])| {
-        json!({
-            "kind": 3, "kind_offset": 0, "curve_primary_id": id, "curve_primary_id_offset": 4,
-            "incidence_words": [0, 0, 0, 0, piece, pieces, 0, 0], "incidence_words_offset": 8,
+/// The scope stores the ring `ring` for two regions, so no reading of one
+/// exterior ring in the complete Sketch takes it.
+fn scope(ring: &[Member]) -> DesignParameterScope {
+    let members = ring
+        .iter()
+        .map(|(id, [piece, pieces])| {
+            json!({
+                "kind": 3, "kind_offset": 0, "curve_primary_id": id, "curve_primary_id_offset": 4,
+                "incidence_words": [0, 0, 0, 0, piece, pieces, 0, 0], "incidence_words_offset": 8,
+            })
         })
-    });
+        .collect::<Vec<_>>();
     let regions = [0, 1].map(|region| {
         json!({
             "region_ordinal": region, "hole": false, "member_count_offset": 340,
@@ -79,23 +87,32 @@ fn scope() -> DesignParameterScope {
     scope
 }
 
-/// The rings state the picked area, so the cap does not divide it and adds no
-/// assumption.
-#[test]
-fn a_closed_ring_comes_before_the_cap_of_the_state_after_it() {
+/// Bind the profile of `scope` in a Sketch of the lines `segments`, whose first
+/// four lines make a loop. With `cap`, the state after the Extrude has a cap on
+/// the part left of the divider. Give the profile, whether it is inferred, and
+/// the losses.
+fn bind(
+    scope: &DesignParameterScope,
+    segments: &[Segment],
+    cap: bool,
+) -> (ProfileRef, bool, Vec<LossNote>) {
     let placements = [placement()];
     let sketch_id = neutral_sketch_id(&placements[0]);
     let curves = (1..)
-        .zip(&SEGMENTS)
+        .zip(segments)
         .map(|(record, (id, ..))| stream_sketch_curve(record, *id, 0))
         .collect::<Vec<_>>();
-    let entities = SEGMENTS.map(|(id, start, end)| {
-        SketchEntity::new(
-            neutral_sketch_curve_id(&sketch_id, id, 0),
-            sketch_id.clone(),
-            SketchGeometry::line(Point2::new(start.0, start.1), Point2::new(end.0, end.1)).unwrap(),
-        )
-    });
+    let entities = segments
+        .iter()
+        .map(|(id, start, end)| {
+            SketchEntity::new(
+                neutral_sketch_curve_id(&sketch_id, *id, 0),
+                sketch_id.clone(),
+                SketchGeometry::line(Point2::new(start.0, start.1), Point2::new(end.0, end.1))
+                    .unwrap(),
+            )
+        })
+        .collect::<Vec<_>>();
     let sketches = [Sketch {
         id: sketch_id.clone(),
         name: None,
@@ -122,9 +139,8 @@ fn a_closed_ring_comes_before_the_cap_of_the_state_after_it() {
         false,
         vec![state],
     )];
-    let scope = scope();
     let mut extrusion = crate::test_support::extrusion::new_body(
-        &scope,
+        scope,
         ProfileRef::Planar(PlanarProfileRef::Sketch(sketch_id)),
     );
     let work = ProfileGeometryWork::new();
@@ -150,7 +166,7 @@ fn a_closed_ring_comes_before_the_cap_of_the_state_after_it() {
                     entities: &entities,
                     spatial_sketches: &[],
                     spatial_entities: &[],
-                    histories: &histories,
+                    histories: if cap { &histories } else { &[] },
                     scope_histories: &HashMap::new(),
                     linear_tolerance: 1.0e-7,
                     angular_tolerance: 1.0e-9,
@@ -161,13 +177,47 @@ fn a_closed_ring_comes_before_the_cap_of_the_state_after_it() {
         )
     })
     .unwrap();
-    let ProfileRef::Planar(PlanarProfileRef::SketchRegions { regions, .. }) = &extrusion.profile
-    else {
-        panic!("regions: {:?} {losses:?}", extrusion.profile);
+    (extrusion.profile, extrusion.inferred, losses)
+}
+
+/// The rings state the picked area, so the cap does not divide it and adds no
+/// assumption.
+#[test]
+fn a_closed_ring_comes_before_the_cap_of_the_state_after_it() {
+    let (profile, _, losses) = bind(&scope(&LEFT_PART), &SEGMENTS, true);
+    let ProfileRef::Planar(PlanarProfileRef::SketchRegions { regions, .. }) = &profile else {
+        panic!("regions: {profile:?} {losses:?}");
     };
     assert!(matches!(
         regions.as_slice(),
         [SketchProfileRegion::Trimmed { .. }]
     ));
     assert!(losses.is_empty(), "{losses:?}");
+}
+
+#[test]
+fn a_ring_with_a_spur_gives_an_inferred_profile_and_names_the_assumption() {
+    let mut segments = SEGMENTS;
+    segments[4] = (115, (2.0, 0.0), (2.0, 5.0));
+    segments[5] = (118, (2.0, 5.0), (2.0, 3.0));
+    let ring = [
+        (103, [1, 2]),
+        (115, [1, 1]),
+        (118, [1, 1]),
+        (109, [2, 2]),
+        (112, [1, 1]),
+    ];
+    let (profile, inferred, losses) = bind(&scope(&ring), &segments, false);
+    let ProfileRef::Planar(PlanarProfileRef::SketchRegions { regions, .. }) = &profile else {
+        panic!("regions: {profile:?} {losses:?}");
+    };
+    assert!(matches!(
+        regions.as_slice(),
+        [SketchProfileRegion::Trimmed { .. }]
+    ));
+    assert!(inferred);
+    let [loss] = losses.as_slice() else {
+        panic!("one loss: {losses:?}");
+    };
+    assert_eq!(loss.code, F3dLossCode::FeatureProfileRingSpurAssumed.kind());
 }

@@ -2870,7 +2870,7 @@ fn sample_regions<'a>(
 
 /// The point of [`sample_regions`] for each region and the outermost regions
 /// nested in it.
-fn sample_points(
+pub(super) fn sample_points(
     regions: &[AtomicSketchRegion],
     tolerance: f64,
 ) -> Option<Vec<(Point2, Vec<usize>)>> {

@@ -3506,6 +3506,119 @@ pub(super) fn atomic_sketch_regions(
     )
 }
 
+/// One bounded face of the arrangement of `sketch`, with the outer walk of
+/// each island directly inside it.
+pub(super) struct IslandedRegion {
+    pub(super) face: AtomicSketchRegion,
+    /// `None` when an island has no unique outer walk.
+    pub(super) islands: Option<Vec<Vec<crate::design::profiles::SketchProfileBoundaryUse>>>,
+}
+
+/// The bounded faces of the arrangement of every non-construction curve of
+/// `sketch` with their islands. `None` when a face boundary runs along
+/// coincident curves.
+pub(super) fn islanded_sketch_regions(
+    sketch: &crate::design::sketches::Sketch,
+    entities: &[crate::design::sketches::SketchEntity],
+    tolerance: f64,
+    work: &ProfileGeometryWork,
+    ctx: &DecodeContext<'_>,
+) -> Result<Option<Vec<IslandedRegion>>, CodecError> {
+    let faces = geometric!(curve_arrangement_faces(
+        sketch, entities, tolerance, work, ctx, true
+    )?);
+    if faces
+        .iter()
+        .flat_map(|face| std::iter::once(&face.ring).chain(face.holes.iter().flatten()))
+        .any(|ring| ring.shared_fragments() != 0)
+    {
+        return Ok(None);
+    }
+    Ok(Some(
+        faces
+            .into_iter()
+            .map(|face| IslandedRegion {
+                face: AtomicSketchRegion {
+                    boundary: face.ring.boundary,
+                    polyline: face.polyline,
+                    encloses_island: face.holes.as_ref().is_none_or(|holes| !holes.is_empty())
+                        || face.excluded_island == ExcludedIsland::Present,
+                    island_absence_assumed: face.excluded_island == ExcludedIsland::Possible,
+                },
+                islands: face
+                    .holes
+                    .map(|holes| holes.into_iter().map(|walk| walk.boundary).collect()),
+            })
+            .collect(),
+    ))
+}
+
+/// Whether the closed walk `ring` of lines, circles, and circular arcs goes
+/// around `point`. `None` when the walk has another curve or lies within
+/// `tolerance` of the point.
+pub(super) fn boundary_walk_holds(
+    ring: &[crate::design::profiles::SketchProfileBoundaryUse],
+    entities: &[crate::design::sketches::SketchEntity],
+    point: Point2,
+    tolerance: f64,
+) -> Option<bool> {
+    let mut segments = Vec::new();
+    for use_ in ring {
+        let entity = entities.iter().find(|entity| entity.id() == &use_.entity)?;
+        let [low, high] = use_.parameter_range.endpoints();
+        let [from, to] = if use_.reversed {
+            [high, low]
+        } else {
+            [low, high]
+        };
+        match entity.geometry {
+            SketchGeometry::Curve(PlanarCurve::Line { start, end }) => {
+                let at = |parameter: f64| {
+                    Point2::new(
+                        start.u + parameter * (end.u - start.u),
+                        start.v + parameter * (end.v - start.v),
+                    )
+                };
+                segments.push(ProfileBoundarySegment::Line {
+                    start: at(from),
+                    end: at(to),
+                });
+            }
+            SketchGeometry::Curve(
+                PlanarCurve::Circle { center, radius } | PlanarCurve::Arc { center, radius, .. },
+            ) => {
+                let middle = from + (to - from) * 0.5;
+                segments.extend([[from, middle], [middle, to]].map(|[start_angle, end_angle]| {
+                    ProfileBoundarySegment::Arc {
+                        center: center.get(),
+                        radius,
+                        start_angle,
+                        end_angle,
+                    }
+                }));
+            }
+            _ => return None,
+        }
+    }
+    if segments
+        .iter()
+        .any(|segment| point_boundary_segment_distance(point, segment) <= tolerance)
+    {
+        return None;
+    }
+    let joins = segments
+        .iter()
+        .zip(segments.iter().cycle().skip(1))
+        .map(|(segment, next)| ProfileBoundarySegment::Line {
+            start: boundary_segment_endpoints(segment).1,
+            end: boundary_segment_endpoints(next).0,
+        });
+    Some(point_in_segment_loop(
+        point,
+        segments.iter().copied().chain(joins),
+    ))
+}
+
 enum ArrangementCurveKind {
     Analytic(ProfileBoundarySegment),
     Nurbs(nurbs_intersections::NurbsSpans),

@@ -1,24 +1,26 @@
 // SPDX-License-Identifier: Apache-2.0
 
 use super::super::super::own_rings::resolve_group;
+use super::super::super::ScopedExtrudeProfileResolution;
 use super::*;
 use crate::design::profiles::PlanarProfileRef;
+use cadmpeg_core::CodecError;
 
 const LINEAR_TOLERANCE: f64 = 1.0e-7;
 const ANGULAR_TOLERANCE: f64 = 1.0e-9;
 /// The selection records of `group` are 10 and 11.
-const OLDER: u32 = 3;
-const LATER: u32 = 40;
+pub(super) const OLDER: u32 = 3;
+pub(super) const LATER: u32 = 40;
 
 /// A line of the Sketch, or a circle given by its centre and radius.
 #[derive(Clone, Copy)]
-enum Shape {
+pub(super) enum Shape {
     Line((f64, f64), (f64, f64)),
     Circle((f64, f64), f64),
 }
 
 /// The four sides of a rectangle, with identities 1 to 4.
-const SIDES: [Shape; 4] = [
+pub(super) const SIDES: [Shape; 4] = [
     Shape::Line((0.0, 0.0), (20.0, 0.0)),
     Shape::Line((20.0, 0.0), (20.0, 10.0)),
     Shape::Line((20.0, 10.0), (0.0, 10.0)),
@@ -56,7 +58,7 @@ fn read_sketch(
 }
 
 /// The entries of a ring, each given as identity and stored fields.
-type Ring = Vec<(u64, [u32; 3])>;
+pub(super) type Ring = Vec<(u64, [u32; 3])>;
 
 /// The loops of `rings`, the exterior one first. Their region starts at
 /// `cursor`, which moves to its end.
@@ -92,6 +94,27 @@ fn read_group(
     first: &[Ring],
     further: &[Vec<Ring>],
 ) -> Option<usize> {
+    read_group_with(outline, hole, extra, first, further, resolve_group).map(|profile| {
+        match profile {
+            PlanarProfileRef::SketchRegions { regions, .. } => regions.iter().count(),
+            other => panic!("sketch regions: {other:?}"),
+        }
+    })
+}
+
+/// [`read_group`] with the reading `resolve`.
+pub(super) fn read_group_with<T>(
+    outline: [Shape; 4],
+    hole: Option<Shape>,
+    extra: &[(Shape, u32)],
+    first: &[Ring],
+    further: &[Vec<Ring>],
+    resolve: impl FnOnce(
+        &DesignConstructionOperandGroup,
+        &EntitySelectionPathResolution<'_>,
+        ScopedExtrudeProfileResolution<'_>,
+    ) -> Result<Option<T>, CodecError>,
+) -> Option<T> {
     let placements = [placement()];
     let sketch_id = neutral_sketch_id(&placements[0]);
     let mut shapes = (1u64..)
@@ -156,7 +179,7 @@ fn read_group(
     let mut resolution =
         planar_resolution(&[], &placements, &curves, &sketches, &entities).path_resolution();
     resolution.profile_curves = &selections;
-    let own = crate::test_support::with_decode_context(|ctx| {
+    crate::test_support::with_decode_context(|ctx| {
         let scoped = ExtrudeProfileResolution {
             entities: &entities,
             spatial_sketches: &[],
@@ -169,16 +192,12 @@ fn read_group(
             ctx,
         }
         .scoped(&[]);
-        resolve_group(&group(), &resolution, scoped)
+        resolve(&group(), &resolution, scoped)
     })
-    .unwrap();
-    own.map(|profile| match profile {
-        PlanarProfileRef::SketchRegions { regions, .. } => regions.iter().count(),
-        other => panic!("sketch regions: {other:?}"),
-    })
+    .unwrap()
 }
 
-const WHOLE_SIDES: [(u64, [u32; 3]); 4] = [
+pub(super) const WHOLE_SIDES: [(u64, [u32; 3]); 4] = [
     (1, [0, 1, 1]),
     (2, [0, 1, 1]),
     (3, [0, 1, 1]),
