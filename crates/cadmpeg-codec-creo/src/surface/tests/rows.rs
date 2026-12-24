@@ -1,5 +1,8 @@
 // SPDX-License-Identifier: Apache-2.0
 
+mod cross_sections;
+mod unoriented_slots;
+
 use super::cross_section_parameter_records;
 use super::named_prototype_records;
 use super::parameter_records;
@@ -9,7 +12,6 @@ use super::positional_spline_replay_prototype;
 use crate::scalar;
 use crate::surface::complete_surface_array_bounds;
 use crate::surface::contour_records_for_rows;
-use crate::surface::counted_parameter_scalar_slots;
 use crate::surface::counted_row_bounds;
 use crate::surface::cross_section_rows;
 use crate::surface::cylinder_frame_readers::decode_compound_local_system_cylinder_frame;
@@ -354,6 +356,65 @@ fn positional_spline_replay_uses_the_named_array_extents() {
             &cache,
         ),
         Some(later_parameter.body_offset + later_parameter.body.len())
+    );
+}
+
+#[test]
+fn a_spline_source_is_the_first_instance_of_the_one_prototype_of_its_array() {
+    use crate::surface::{SplineLabel, SurfacePrototypeRecord};
+    let row = |offset: usize, kind| SurfaceRow {
+        id: 7,
+        kind,
+        feature_id: u32::try_from(offset).expect("fixture offset fits u32"),
+        reversed: false,
+        boundary_type: crate::surface::BoundaryType::Code00,
+        next_surface: 0,
+        offset,
+    };
+    let prototype = |offset: usize, family| SurfacePrototypeRecord {
+        family,
+        parameters: Vec::new(),
+        offset,
+    };
+    let spline = || SurfacePrototypeFamily::Spline(SplineLabel::Splsrf);
+    let rows = [
+        // The row before the prototype is a spline row.
+        row(10, SurfaceKind::Spline),
+        row(30, SurfaceKind::Spline),
+        // The row before the prototype is of another kind.
+        row(110, SurfaceKind::Plane),
+        row(130, SurfaceKind::Cylinder),
+        row(140, SurfaceKind::Spline),
+        row(150, SurfaceKind::Spline),
+        // The array holds two spline prototypes.
+        row(210, SurfaceKind::Spline),
+        // No spline row belongs to the prototype.
+        row(310, SurfaceKind::Plane),
+    ];
+    let records = [
+        prototype(20, spline()),
+        prototype(115, SurfacePrototypeFamily::Plane),
+        prototype(120, spline()),
+        prototype(220, spline()),
+        prototype(230, spline()),
+        prototype(320, spline()),
+    ];
+    let bounds = [(5, 50), (105, 160), (205, 250), (305, 350)];
+    let sources = crate::surface::spline_replay_sources(&bounds, &records, &rows);
+
+    assert_eq!(
+        sources
+            .iter()
+            .map(|(start, source)| {
+                (
+                    *start,
+                    source.prototype,
+                    source.first_feature_id,
+                    source.first_offset,
+                )
+            })
+            .collect::<Vec<_>>(),
+        [(5, 0, 10, 10), (105, 2, 140, 140)]
     );
 }
 
@@ -1109,93 +1170,6 @@ fn tabulated_cylinder_control_point_field_expands_contiguous_ids() {
 }
 
 #[test]
-fn counted_parameters_expand_compact_zero_runs() {
-    let body = [0xe4, 0xe5, 0x0f, 0xe6];
-
-    assert_eq!(
-        counted_parameter_scalar_slots(&body, 7, &scalar::ScalarCache::default()),
-        Some(vec![
-            (Some(1.0), vec![0xe4]),
-            (Some(0.0), vec![0xe5]),
-            (Some(0.0), vec![]),
-            (Some(0.0), vec![0x0f]),
-            (Some(0.0), vec![0xe6]),
-            (Some(0.0), vec![]),
-            (Some(0.0), vec![]),
-        ])
-    );
-}
-
-#[test]
-fn counted_parameter_decodes_one_unit_token() {
-    let body = [0xe4];
-    assert_eq!(
-        counted_parameter_scalar_slots(&body, 1, &scalar::ScalarCache::default()),
-        Some(vec![(Some(1.0), vec![0xe4])])
-    );
-}
-
-#[test]
-fn counted_parameter_zero_run_fills_the_following_slot() {
-    let body = [0xe5];
-    assert_eq!(
-        counted_parameter_scalar_slots(&body, 2, &scalar::ScalarCache::default()),
-        Some(vec![(Some(0.0), vec![0xe5]), (Some(0.0), vec![])])
-    );
-}
-
-#[test]
-fn counted_parameter_decodes_unit_then_zero_tokens() {
-    let body = [0xe4, 0x18];
-    assert_eq!(
-        counted_parameter_scalar_slots(&body, 2, &scalar::ScalarCache::default()),
-        Some(vec![(Some(1.0), vec![0xe4]), (Some(0.0), vec![0x18])])
-    );
-}
-
-#[test]
-fn counted_parameters_use_the_exact_extent_to_select_cache_or_zero() {
-    let cache = scalar::ScalarCache::from_section(&[0x46, 0, 0, 0, 0, 0, 0, 0]);
-
-    assert_eq!(
-        counted_parameter_scalar_slots(&[0x18, 0x00], 1, &cache),
-        Some(vec![(Some(2.0), vec![0x18, 0x00])])
-    );
-    assert_eq!(
-        counted_parameter_scalar_slots(&[0x18, 0, 1, 2, 3, 4, 5, 6], 2, &cache),
-        Some(vec![
-            (Some(0.0), vec![0x18]),
-            (
-                Some(f64::from_be_bytes([0x40, 0x75, 1, 2, 3, 4, 5, 6])),
-                vec![0, 1, 2, 3, 4, 5, 6],
-            ),
-        ])
-    );
-}
-
-#[test]
-fn counted_parameters_reject_multiple_complete_tokenizations() {
-    let cache = scalar::ScalarCache::from_section(&[0x46, 0, 0, 0, 0, 0, 0, 0]);
-    let body = [0x18, 0, 0xe5, 0x29, 0x18, 4, 0x29, 5, 0xe6];
-
-    assert_eq!(counted_parameter_scalar_slots(&body, 5, &cache), None);
-}
-
-#[test]
-fn counted_parameters_require_exact_zero_run_cardinality() {
-    let body = [0xe4, 0xe5, 0x0f, 0xe6];
-
-    assert_eq!(
-        counted_parameter_scalar_slots(&body, 6, &scalar::ScalarCache::default()),
-        None
-    );
-    assert_eq!(
-        counted_parameter_scalar_slots(&body, 8, &scalar::ScalarCache::default()),
-        None
-    );
-}
-
-#[test]
 fn tabulated_cylinder_frame_owns_compound_close_bytes_inside_scalars() {
     let mut body = vec![0x00, 0x0c, 0x9a];
     body.extend_from_slice(&[0x4a, 0x13, 0x21, 0xe3, 0xe3, 0x00, 0x00]);
@@ -1651,11 +1625,12 @@ fn a_spline_scalar_body_that_is_not_exactly_its_declared_slots_is_refused() {
 
 #[test]
 fn terminal_six_scalar_frame_does_not_select_a_plane_production() {
-    let coordinates = [2.0_f64, 3.0, 4.0, 2.0, 5.0, 6.0];
+    // In a model plane row, lead `46` is the negative `c0` image.
+    let coordinates = [-2.0_f64, -3.0, -4.0, -2.0, -5.0, -6.0];
     let mut payload = vec![7, 0x22, 4, 0x01, 0, 0];
     for coordinate in coordinates {
         let image = coordinate.to_be_bytes();
-        assert_eq!(image[0], 0x40);
+        assert_eq!(image[0], 0xc0);
         payload.push(0x46);
         payload.extend_from_slice(&image[1..]);
     }
@@ -1805,52 +1780,6 @@ fn one_overfilled_frame_keeps_the_compact_reading_of_every_frame() {
             kept: crate::surface::KeptRowReading::Compact,
             replaced: 1,
         }]
-    );
-}
-
-#[test]
-fn cross_section_rows_and_frame_completeness_share_one_reading() {
-    // The packed reading forms two boundary-01 rows; the compact one forms one
-    // boundary-00 row, which the cross-section filter keeps.
-    let payload = b"srf_array\0\xf8\x02\
-        \x05\x22\xc5\x01\x00\x01\x01\x00\
-        \xe3\xc0\x4e\x85\x22\x04\x01\x01\x00";
-    let (decoded, readings) = crate::surface::cross_section_rows_with_packed_readings(payload);
-    assert_eq!(
-        decoded.iter().map(|row| row.id).collect::<Vec<_>>(),
-        vec![5]
-    );
-    assert!(readings.is_empty());
-    assert_eq!(
-        rows(payload).iter().map(|row| row.id).collect::<Vec<_>>(),
-        vec![5]
-    );
-    assert!(complete_surface_array_bounds(payload).is_empty());
-}
-
-#[test]
-fn cross_section_filter_keeps_the_unframed_compact_row() {
-    let payload = b"Sld_Xsections\0\x05\x22\x04\x01\x00\x00\
-        srf_array\0\xf8\x01\x07\x22\xc5\x01\x01\x01\x00\x00";
-    assert_eq!(
-        cross_section_rows(payload)
-            .iter()
-            .map(|row| row.id)
-            .collect::<Vec<_>>(),
-        vec![5]
-    );
-}
-
-#[test]
-fn cross_section_filter_keeps_a_frame_the_packed_reading_overfills() {
-    let payload = b"srf_array\0\xf8\x01\
-        \x05\x22\x04\x01\x00\x00\x07\x22\xc5\x01\x01\x01\x00\x00";
-    assert_eq!(
-        cross_section_rows(payload)
-            .iter()
-            .map(|row| row.id)
-            .collect::<Vec<_>>(),
-        vec![5]
     );
 }
 

@@ -141,6 +141,7 @@ fn equation_function_ten_transfers_axis_alignment_and_solves_missing_ordinate() 
         vertical_horizontal: None,
         radius_ref: None,
         radius2_ref: None,
+        construction: false,
         external_id,
         body: Vec::new(),
         offset: usize::try_from(external_id).expect("fixture index fits usize"),
@@ -174,6 +175,7 @@ fn equation_function_ten_transfers_axis_alignment_and_solves_missing_ordinate() 
         segments: Some(crate::feature::definitions::FeatureSegmentTable {
             declared_count: 3,
             has_elided_prototype: false,
+            positional: false,
             entity_ref: None,
             rows: (vec![point(10, 1), point(11, 2), point(12, 3)])
                 .into_iter()
@@ -221,6 +223,42 @@ fn equation_function_ten_transfers_axis_alignment_and_solves_missing_ordinate() 
         .get(&3)
         .copied(),
         Some([Some(1.0), Some(2.0)])
+    );
+
+    // Two line ends store point 1, so they are one point.
+    let line = |external_id, points| crate::feature::definitions::FeatureSegment {
+        kind: crate::feature::definitions::FeatureSegmentKind::Line(points),
+        ..point(external_id, 0)
+    };
+    let mut shared = definition.clone();
+    shared.segments.as_mut().expect("segments").rows = [
+        line(10, [1, 4]),
+        point(11, 2),
+        point(12, 3),
+        line(13, [5, 1]),
+    ]
+    .into_iter()
+    .map(crate::feature::segment_rows::SegmentRow::Ordinary)
+    .collect();
+    let shared_constraints = section_equation_same_coordinate_constraints(&shared, &sketch)
+        .expect("section_equation_same_coordinate_constraints admitted");
+    assert_eq!(shared_constraints.len(), 1);
+    assert_eq!(
+        shared_constraints[0].0.kind,
+        SectionRelationKind::SameCoordinate {
+            relation: crate::decode::section::relation::SameCoordinate::try_new(
+                SectionLocus::Entity(
+                    SketchEntityId::mint("creo:featdefs:sketch_entity#40:12",)
+                        .expect("valid test fixture")
+                ),
+                SectionLocus::Start(
+                    SketchEntityId::mint("creo:featdefs:sketch_entity#40:10",)
+                        .expect("valid test fixture")
+                ),
+                SectionAxis::V
+            )
+            .expect("valid test fixture")
+        }
     );
 
     definition.variables.as_mut().expect("variables").rows[3].value =
@@ -332,10 +370,12 @@ fn equation_function_two_emits_radius_dimension_constraint_with_incomplete_segme
         segments: Some(crate::feature::definitions::FeatureSegmentTable {
             declared_count: 2,
             has_elided_prototype: false,
+            positional: false,
             entity_ref: None,
             rows: (vec![crate::feature::definitions::FeatureCircleSegment {
                 center_id: 11,
                 radius_ref: 42,
+                construction: false,
                 external_id: 13,
                 offset: 13,
             }])
@@ -458,6 +498,7 @@ fn equation_function_zero_emits_polar_distance_constraint() {
         vertical_horizontal: None,
         radius_ref: None,
         radius2_ref: None,
+        construction: false,
         external_id,
         body: Vec::new(),
         offset: usize::try_from(external_id).expect("fixture index fits usize"),
@@ -490,6 +531,7 @@ fn equation_function_zero_emits_polar_distance_constraint() {
         segments: Some(crate::feature::definitions::FeatureSegmentTable {
             declared_count: 2,
             has_elided_prototype: false,
+            positional: false,
             entity_ref: None,
             rows: (vec![line(10, [1, 3]), line(11, [2, 4])])
                 .into_iter()
@@ -656,6 +698,7 @@ fn equation_function_six_emits_fixed_distance_constraint() {
         vertical_horizontal: None,
         radius_ref: None,
         radius2_ref: None,
+        construction: false,
         external_id,
         body: Vec::new(),
         offset: usize::try_from(external_id).expect("fixture index fits usize"),
@@ -687,6 +730,7 @@ fn equation_function_six_emits_fixed_distance_constraint() {
         segments: Some(crate::feature::definitions::FeatureSegmentTable {
             declared_count: 2,
             has_elided_prototype: false,
+            positional: false,
             entity_ref: None,
             rows: (vec![line(10, [10, 12]), line(11, [11, 13])])
                 .into_iter()
@@ -835,6 +879,7 @@ fn equation_functions_thirty_one_and_forty_two_emit_coordinate_constraints() {
         vertical_horizontal: None,
         radius_ref: None,
         radius2_ref: None,
+        construction: false,
         external_id,
         body: Vec::new(),
         offset: usize::try_from(external_id).expect("fixture index fits usize"),
@@ -866,6 +911,7 @@ fn equation_functions_thirty_one_and_forty_two_emit_coordinate_constraints() {
         segments: Some(crate::feature::definitions::FeatureSegmentTable {
             declared_count: 2,
             has_elided_prototype: false,
+            positional: false,
             entity_ref: None,
             rows: (vec![line(30, [10, 12]), line(31, [11, 13])])
                 .into_iter()
@@ -1003,6 +1049,7 @@ fn equation_functions_thirty_one_and_forty_two_emit_coordinate_constraints() {
         segments: Some(crate::feature::definitions::FeatureSegmentTable {
             declared_count: 1,
             has_elided_prototype: false,
+            positional: false,
             entity_ref: None,
             rows: (vec![line(30, [10, 12])])
                 .into_iter()
@@ -1135,6 +1182,7 @@ fn equation_function_thirty_three_emits_equal_distance_pairs() {
         vertical_horizontal: None,
         radius_ref: None,
         radius2_ref: None,
+        construction: false,
         external_id,
         body: Vec::new(),
         offset: usize::try_from(external_id).expect("fixture index fits usize"),
@@ -1170,6 +1218,7 @@ fn equation_function_thirty_three_emits_equal_distance_pairs() {
         segments: Some(crate::feature::definitions::FeatureSegmentTable {
             declared_count: 2,
             has_elided_prototype: false,
+            positional: false,
             entity_ref: None,
             rows: (vec![line(10, [1, 2]), line(11, [3, 4])])
                 .into_iter()
@@ -1291,6 +1340,7 @@ fn equation_function_thirty_five_emits_point_on_line() {
         vertical_horizontal: None,
         radius_ref: None,
         radius2_ref: None,
+        construction: false,
         external_id,
         body: Vec::new(),
         offset: usize::try_from(external_id).expect("fixture index fits usize"),
@@ -1326,6 +1376,7 @@ fn equation_function_thirty_five_emits_point_on_line() {
         segments: Some(crate::feature::definitions::FeatureSegmentTable {
             declared_count: 2,
             has_elided_prototype: false,
+            positional: false,
             entity_ref: None,
             rows: (vec![
                 segment(
@@ -1498,6 +1549,7 @@ fn equation_function_three_emits_parameterized_coordinate_distance() {
         segments: Some(crate::feature::definitions::FeatureSegmentTable {
             declared_count: 1,
             has_elided_prototype: false,
+            positional: false,
             entity_ref: None,
             rows: (vec![crate::feature::definitions::FeatureSegment {
                 kind: crate::feature::definitions::FeatureSegmentKind::Line([1, 2]),
@@ -1507,6 +1559,7 @@ fn equation_function_three_emits_parameterized_coordinate_distance() {
                 vertical_horizontal: None,
                 radius_ref: None,
                 radius2_ref: None,
+                construction: false,
                 external_id: 10,
                 body: Vec::new(),
                 offset: 10,
@@ -1567,6 +1620,53 @@ fn equation_function_three_emits_parameterized_coordinate_distance() {
             .kind,
         SectionRelationKind::VerticalDistance { .. }
     ));
+
+    // Two line ends store point 2, so they are one point.
+    let line = |external_id, points| {
+        crate::feature::segment_rows::SegmentRow::Ordinary(
+            crate::feature::definitions::FeatureSegment {
+                kind: crate::feature::definitions::FeatureSegmentKind::Line(points),
+                construction: false,
+                directions: [None; 3],
+                center_id: None,
+                arc_orientation: None,
+                vertical_horizontal: None,
+                radius_ref: None,
+                radius2_ref: None,
+                external_id,
+                body: Vec::new(),
+                offset: 20,
+            },
+        )
+    };
+    let mut shared = definition.clone();
+    shared
+        .segments
+        .as_mut()
+        .expect("segments")
+        .rows
+        .insert(line(11, [2, 3]));
+    let shared_constraints = section_equation_unsigned_distance_constraints(&shared, &sketch)
+        .expect("section_equation_unsigned_distance_constraints admitted");
+    assert_eq!(shared_constraints.len(), 1);
+    assert_eq!(shared_constraints[0].0.kind, constraints[0].0.kind);
+
+    // A point entity and a line end on one point ID do not name one carrier.
+    let mut mixed = shared;
+    mixed.segments.as_mut().expect("segments").rows.insert(
+        crate::feature::segment_rows::SegmentRow::Point(
+            crate::feature::definitions::FeaturePointSegment {
+                point_id: 2,
+                external_id: 12,
+                offset: 30,
+            },
+        ),
+    );
+    assert!(
+        section_equation_unsigned_distance_constraints(&mixed, &sketch)
+            .expect("section_equation_unsigned_distance_constraints admitted")
+            .is_empty()
+    );
 
     let mut disabled = definition;
     disabled.relations = Some(crate::feature::definitions::FeatureRelationTable {
@@ -1660,6 +1760,7 @@ fn equation_function_forty_three_emits_parameterized_axis_distance() {
             segments: Some(crate::feature::definitions::FeatureSegmentTable {
                 declared_count: 1,
                 has_elided_prototype: false,
+                positional: false,
                 entity_ref: None,
                 rows: (vec![crate::feature::definitions::FeatureSegment {
                     kind: crate::feature::definitions::FeatureSegmentKind::Line([1, 2]),
@@ -1669,6 +1770,7 @@ fn equation_function_forty_three_emits_parameterized_axis_distance() {
                     vertical_horizontal: None,
                     radius_ref: None,
                     radius2_ref: None,
+                    construction: false,
                     external_id: 10,
                     body: Vec::new(),
                     offset: 10,

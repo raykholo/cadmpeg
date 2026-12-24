@@ -8,6 +8,7 @@
 use cadmpeg_ir::design::feature::FeatureOperation;
 use cadmpeg_ir::design::ops::datum::{Datum, DatumElement};
 use cadmpeg_ir::design::options::NativeOptions;
+use cadmpeg_ir::units::FinitePoint3;
 
 use crate::decode::operation::{CoordinateFrame, PlaneFrame};
 
@@ -20,6 +21,18 @@ fn datum(element: DatumElement, native_options: NativeOptions) -> Projected {
         native_options,
         source_settings: NativeOptions::new(),
     })))
+}
+
+pub(super) fn points(positions: &[FinitePoint3], options: NativeOptions) -> Projected {
+    datum(
+        DatumElement::Points(
+            positions
+                .iter()
+                .map(|position| selections::unread_construction(Some(*position)))
+                .collect(),
+        ),
+        options,
+    )
 }
 
 pub(super) fn plane(frame: Option<&PlaneFrame>, options: NativeOptions) -> Projected {

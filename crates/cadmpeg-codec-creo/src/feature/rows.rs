@@ -741,18 +741,15 @@ pub(crate) fn choice_fields(
             if choice.payload[offset] != psb::token::NAMED_RECORD {
                 continue;
             }
-            let Some(nul) = choice.payload[offset + 2..]
-                .iter()
-                .position(|&byte| byte == 0)
-                .map(|relative| offset + 2 + relative)
-            else {
+            // The name ends at the first byte that is not graphic, which must
+            // be its NUL. A search for the NUL itself would cross the rest of
+            // the span from every header byte.
+            let name = &choice.payload[offset + 2..];
+            let Some(length) = name.iter().position(|byte| !byte.is_ascii_graphic()) else {
                 continue;
             };
-            if choice.payload[offset + 2..nul]
-                .iter()
-                .all(u8::is_ascii_graphic)
-            {
-                headers.push((offset, nul + 1));
+            if name.get(length) == Some(&0) {
+                headers.push((offset, offset + 2 + length + 1));
             }
         }
         for (index, &(header, value_start)) in headers.iter().enumerate() {
@@ -894,6 +891,47 @@ fn positional_datum_geometry_table_at(
     Some(Ok((count, entry_ids)))
 }
 
+/// The datum identifiers of a labelled `dtm_id_tab`. An entry is either named,
+/// or, after the first, a `[f1|f2] f7 <class> e2 <dtm_id> <dim_id>` row.
+fn labelled_datum_entries(
+    body: &[u8],
+    mut cursor: usize,
+    count: u32,
+    entity_class: u32,
+) -> Option<Vec<u32>> {
+    const ENTRY: &[u8] = b"\xe0\x01dtm_id\0";
+    const DIMENSION: &[u8] = b"\xe0\x01dim_id\0";
+    let after_dimension = |cursor: usize| match body.get(cursor) {
+        Some(0xf6) => cursor.checked_add(1),
+        _ => Some(psb::reference_id(body, cursor).ok()?.1),
+    };
+    let mut entries = Vec::new();
+    for index in 0..count {
+        if body.get(cursor..)?.starts_with(ENTRY) {
+            let start = cursor.checked_add(ENTRY.len())?;
+            let (entry, next) = psb::compact_int(body, start);
+            (next > start).then_some(())?;
+            entries.push(entry);
+            cursor = next;
+            if body
+                .get(cursor..)
+                .is_some_and(|rest| rest.starts_with(DIMENSION))
+            {
+                cursor = after_dimension(cursor.checked_add(DIMENSION.len())?)?;
+            }
+        } else {
+            (index > 0 && matches!(body.get(cursor), Some(0xf1 | 0xf2))).then_some(())?;
+            (body.get(cursor.checked_add(1)?) == Some(&psb::token::ENTITY_REF)).then_some(())?;
+            let (class, after_class) = psb::reference_id(body, cursor.checked_add(2)?).ok()?;
+            (class == entity_class && body.get(after_class) == Some(&0xe2)).then_some(())?;
+            let (entry, next) = psb::reference_id(body, after_class.checked_add(1)?).ok()?;
+            entries.push(entry);
+            cursor = after_dimension(next)?;
+        }
+    }
+    Some(entries)
+}
+
 fn geometry_table_at(
     body: &[u8],
     mut cursor: usize,
@@ -920,23 +958,8 @@ fn geometry_table_at(
         after_class += 1;
     }
     if let FeatureGeometryTableKind::DatumIds(ids) = &mut kind {
-        let mut entries = Vec::new();
-        let mut entry_cursor = after_class;
-        for _ in 0..count {
-            const ENTRY: &[u8] = b"\xe0\x01dtm_id\0";
-            if body.get(entry_cursor..entry_cursor + ENTRY.len()) != Some(ENTRY) {
-                entries.clear();
-                break;
-            }
-            let (entry, next) = psb::compact_int(body, entry_cursor + ENTRY.len());
-            if next == entry_cursor + ENTRY.len() {
-                entries.clear();
-                break;
-            }
-            entries.push(entry);
-            entry_cursor = next;
-        }
-        *ids = (entries.len() == index_from_u32(count)).then_some(entries);
+        let entries = labelled_datum_entries(body, after_class, count, entity_class);
+        *ids = entries.filter(|entries| entries.len() == index_from_u32(count));
     }
     Some(Ok((count, entity_class, kind)))
 }
@@ -1830,6 +1853,70 @@ struct ParsedLoopHistoryEntry {
     pub(super) end_offset: usize,
 }
 
+const PARAMETER_CHOICE_PREFIX: &[u8] = &[0x83, 0xdf, 0xf6, 0xe3];
+
+/// The offset of the first choice of the row's `param_choice_ptr` body.
+fn parameter_choices_start(row: &FeatureRow) -> Option<usize> {
+    let schema_end = row.schema_prefix_end()?;
+    find_in(
+        &row.body,
+        PARAMETER_CHOICE_PREFIX,
+        schema_end.checked_add(1)?,
+        row.body.len().min(64),
+    )?
+    .checked_add(PARAMETER_CHOICE_PREFIX.len())
+}
+
+/// Whether every row of a straight hole feature selects the through-all depth.
+pub(crate) fn hole_through_all(rows: &[FeatureRow], feature_id: u32) -> bool {
+    const STRAIGHT_FORM: u32 = 1;
+    const INACTIVE_BLEND_AND_THROUGH_ALL: &[u8] = &[0x00, 0xd0, 0x10, 0x00, 0x00];
+    let mut owned = rows
+        .iter()
+        .filter(|row| {
+            row.feature_id == feature_id && row.root_schema_class == Some(SchemaClass::Hole)
+        })
+        .peekable();
+    owned.peek().is_some()
+        && owned.all(|row| {
+            row.feature_form() == Some(STRAIGHT_FORM)
+                && parameter_choices_start(row)
+                    .and_then(|start| row.body.get(start..))
+                    .is_some_and(|choices| choices.starts_with(INACTIVE_BLEND_AND_THROUGH_ALL))
+        })
+}
+
+/// The single angular dimension that a `FROM_NONE | TO_ANGLE` rotational
+/// section-sweep row selects, in degrees, with the offset of its mode.
+fn to_angle_degrees(row: &FeatureRow, dimensions: &[ModelDimension]) -> Option<(f64, usize)> {
+    const INACTIVE_BLEND_AND_DEPTH: &[u8] = &[0x00, 0x00];
+    const TO_ANGLE_MODE: &[u8] = &[0xea, 0x44, 0x00, 0x00];
+    if !matches!(
+        row.root_schema_class,
+        Some(SchemaClass::Cut | SchemaClass::Protrusion)
+    ) || row.feature_form() != Some(2)
+    {
+        return None;
+    }
+    let choice_start = parameter_choices_start(row)?;
+    let angle_start = choice_start.checked_add(INACTIVE_BLEND_AND_DEPTH.len())?;
+    let angle_end = angle_start.checked_add(TO_ANGLE_MODE.len())?;
+    if row.body.get(choice_start..angle_start) != Some(INACTIVE_BLEND_AND_DEPTH)
+        || row.body.get(angle_start..angle_end) != Some(TO_ANGLE_MODE)
+    {
+        return None;
+    }
+    let mut angles = dimensions.iter().filter(|dimension| {
+        dimension.feature_id == Some(row.feature_id) && dimension.dim_type == ANGULAR_DIMENSION_TYPE
+    });
+    let (Some(angle), None) = (angles.next(), angles.next()) else {
+        return None;
+    };
+    Some((angle.value?, row.body_offset.checked_add(angle_start)?))
+}
+
+const FULL_TURN_DEGREES: f64 = 360.0;
+
 /// Decode full-turn rotational termination from section-sweep feature rows.
 ///
 /// The positional `param_choice_ptr` body must select `FROM_NONE | TO_ANGLE`,
@@ -1839,56 +1926,68 @@ pub(crate) fn revolution_extents(
     rows: &[FeatureRow],
     dimensions: &[ModelDimension],
 ) -> Vec<FeatureRevolutionExtent> {
-    const PARAMETER_CHOICE_PREFIX: &[u8] = &[0x83, 0xdf, 0xf6, 0xe3];
-    const INACTIVE_BLEND_AND_DEPTH: &[u8] = &[0x00, 0x00];
-    const TO_ANGLE_MODE: &[u8] = &[0xea, 0x44, 0x00, 0x00];
-    const FULL_TURN_DEGREES: f64 = 360.0;
     let mut result = Vec::new();
     for row in rows {
-        if !matches!(
-            row.root_schema_class,
-            Some(SchemaClass::Cut | SchemaClass::Protrusion)
-        ) {
-            continue;
-        }
-        let Some(schema_end) = row.schema_prefix_end() else {
+        let Some((degrees, offset)) = to_angle_degrees(row, dimensions) else {
             continue;
         };
-        if row.feature_form() != Some(2) {
-            continue;
-        }
-        let Some(choice_start) = find_in(
-            &row.body,
-            PARAMETER_CHOICE_PREFIX,
-            schema_end + 1,
-            row.body.len().min(64),
-        )
-        .map(|at| at + PARAMETER_CHOICE_PREFIX.len()) else {
-            continue;
-        };
-        let angle_start = choice_start + INACTIVE_BLEND_AND_DEPTH.len();
-        if row.body.get(choice_start..angle_start) != Some(INACTIVE_BLEND_AND_DEPTH)
-            || row.body.get(angle_start..angle_start + TO_ANGLE_MODE.len()) != Some(TO_ANGLE_MODE)
-        {
-            continue;
-        }
-        let mut angles = dimensions.iter().filter(|dimension| {
-            dimension.feature_id == Some(row.feature_id)
-                && dimension.dim_type == ANGULAR_DIMENSION_TYPE
-        });
-        let (Some(angle), None) = (angles.next(), angles.next()) else {
-            continue;
-        };
-        if angle.value != Some(FULL_TURN_DEGREES) {
+        if degrees != FULL_TURN_DEGREES {
             continue;
         }
         result.push(FeatureRevolutionExtent {
             feature_id: row.feature_id,
-            offset: row.body_offset + angle_start,
+            offset,
         });
     }
     result.as_mut_slice().sort_by_key(|left| left.offset);
     result
+}
+
+/// The feature form of a trajectory sweep.
+pub(crate) const TRAJECTORY_SWEEP_FORM: u32 = 4;
+/// The feature form of a blend.
+pub(crate) const BLEND_FORM: u32 = 8;
+
+/// The feature form that every row of the feature states.
+pub(crate) fn unanimous_form(rows: &[FeatureRow], feature_id: u32) -> Option<u32> {
+    let mut forms = rows
+        .iter()
+        .filter(|row| row.feature_id == feature_id)
+        .map(FeatureRow::feature_form);
+    let first = forms.next()??;
+    forms.all(|form| form == Some(first)).then_some(first)
+}
+
+/// The form of every feature that [`unanimous_form`] gives a form.
+pub(crate) fn unanimous_forms(rows: &[FeatureRow]) -> BTreeMap<u32, u32> {
+    let mut forms = BTreeMap::<u32, Option<u32>>::new();
+    for row in rows {
+        let form = row.feature_form();
+        let stated = forms.entry(row.feature_id).or_insert(form);
+        if *stated != form {
+            *stated = None;
+        }
+    }
+    forms
+        .into_iter()
+        .filter_map(|(feature_id, form)| Some((feature_id, form?)))
+        .collect()
+}
+
+/// The one-sided angle of a feature below a full turn, in degrees. Every row
+/// of the feature must select the same angle. The sense is not part of it.
+pub(crate) fn partial_revolution_degrees(
+    rows: &[FeatureRow],
+    dimensions: &[ModelDimension],
+    feature_id: u32,
+) -> Option<f64> {
+    let mut angles = rows
+        .iter()
+        .filter(|row| row.feature_id == feature_id)
+        .map(|row| to_angle_degrees(row, dimensions).map(|(degrees, _)| degrees));
+    let first = angles.next()??;
+    (first > 0.0 && first < FULL_TURN_DEGREES && angles.all(|angle| angle == Some(first)))
+        .then_some(first)
 }
 
 #[cfg(test)]

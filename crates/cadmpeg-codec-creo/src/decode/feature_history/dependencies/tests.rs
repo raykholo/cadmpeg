@@ -260,6 +260,7 @@ fn generated_edge_dependencies_follow_the_producer_feature() {
         edges,
         distance: None,
         distance_from_dimension: false,
+        pair: None,
     });
     assert_eq!(chamfer.producers(), vec![&producer]);
 }

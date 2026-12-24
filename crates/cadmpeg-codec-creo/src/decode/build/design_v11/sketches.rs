@@ -42,7 +42,7 @@ use super::names::Names;
 use super::options;
 use crate::container::ContainerScan;
 use crate::decode::feature_record::FeatureRecord;
-use crate::decode::operation::{Extrude, FillBoundary, Operation, Profile, Revolve};
+use crate::decode::operation::{Extrude, FillBoundary, Operation, Profile, Revolve, Sweep};
 use crate::decode::section::relation::{SectionLocus, SectionRelationKind};
 use crate::decode::section::{Section, SectionCurve, SectionGeometry};
 use crate::decode::sketch::axis::SectionAxis;
@@ -50,7 +50,8 @@ use crate::decode::sketch_ids::{
     feature_definition_has_sketch_design, model_sketch_id, section_owner_feature_id,
     sketch_feature_id,
 };
-use crate::decode::uniqueness::exactly_one;
+use crate::decode::uniqueness::{exactly_one, is_trajectory_chain};
+use crate::feature::definitions::FeatureDefinition;
 
 const SKETCH_POINT: IdentityNamespace =
     cadmpeg_ir::identity_namespace!("creo", "model", "sketch_point");
@@ -102,6 +103,16 @@ impl<'a> Owners<'a> {
         let joins = joins(scan)?;
         for section in sections {
             let join = joins.get(&section.id);
+            let blend = timeline.iter().find(|record| {
+                matches!(&record.operation, Operation::Blend(blend) if blend.sections.contains(&section.id))
+            });
+            if let Some(blend) = blend {
+                let unlisted = sketch_feature_id(&section.id)
+                    .ok_or_else(|| CodecError::malformed("Creo section identity is malformed"))?;
+                owners.unlisted.insert(unlisted, blend.id.clone());
+                owners.sketches.insert(&section.id, blend.id.clone());
+                continue;
+            }
             let holder = timeline
                 .iter()
                 .find(|record| {
@@ -203,6 +214,11 @@ fn profile<'a>(operation: &Operation, sections: &'a [Section]) -> Option<&'a Sec
             Profile::Unread => return None,
         },
         Operation::Fill(FillBoundary::Sketch(sketch)) => (Some(sketch), None),
+        // A sweep without a solved profile keeps its section unnamed.
+        Operation::Sweep(Sweep {
+            profile: Profile::Sketch(sketch),
+            ..
+        }) => (Some(sketch), None),
         _ => return None,
     };
     exactly_one(sections.iter().filter(|section| match (sketch, native) {
@@ -232,14 +248,21 @@ fn joins(scan: &ContainerScan) -> Result<BTreeMap<SketchId, Join>, CodecError> {
         let Some(row) = section_owner_feature_id(scan, definition.identity.id(), &sketch) else {
             continue;
         };
-        let definition = definition
-            .identity
-            .owner_feature_id()
+        let definition = section_holder(definition)
             .map(|id| crate::identity::compose_checked(&crate::identity::MODEL_FEATURE, id))
             .transpose()?;
         joins.entry(sketch).or_insert(Join { row, definition });
     }
     Ok(joins)
+}
+
+/// The feature that can hold the section of `definition`. A trajectory chain
+/// is a path, never the section of its feature.
+pub(super) fn section_holder(definition: &FeatureDefinition) -> Option<u32> {
+    definition
+        .identity
+        .owner_feature_id()
+        .filter(|_| !is_trajectory_chain(definition))
 }
 
 /// States every section.
@@ -602,6 +625,23 @@ impl Points {
                 );
                 points.ends.insert((entity.id.clone(), index), point);
             }
+        }
+        // Whether every curve that references a point is construction.
+        let mut classes = BTreeMap::<&SketchEntityId, bool>::new();
+        for curve in &section.curves {
+            for reference in &curve.stored.endpoint_refs {
+                if let Some((point, _)) = records.get(reference) {
+                    *classes.entry(point).or_insert(true) &= curve.stored.construction;
+                }
+            }
+        }
+        for reference in &section.unstated_points {
+            if let Some((point, _)) = records.get(reference) {
+                classes.insert(point, false);
+            }
+        }
+        for (point, entity) in &mut points.minted {
+            entity.construction = (classes.get(point) == Some(&true)).then_some(true);
         }
         Ok(points)
     }

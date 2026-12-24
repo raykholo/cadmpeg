@@ -979,6 +979,7 @@ fn equation_function_thirteen_transfers_zero_auxiliary_same_coordinate() {
         vertical_horizontal: None,
         radius_ref: None,
         radius2_ref: None,
+        construction: false,
         external_id,
         body: Vec::new(),
         offset: 0,
@@ -1004,6 +1005,7 @@ fn equation_function_thirteen_transfers_zero_auxiliary_same_coordinate() {
         segments: Some(crate::feature::definitions::FeatureSegmentTable {
             declared_count: 1,
             has_elided_prototype: false,
+            positional: false,
             entity_ref: None,
             rows: (vec![line(10, [1, 2])])
                 .into_iter()
@@ -1181,6 +1183,7 @@ fn section_line_requires_two_solved_points() {
         vertical_horizontal: None,
         radius_ref: None,
         radius2_ref: None,
+        construction: false,
         external_id: 12,
         body: Vec::new(),
         offset: 40,
@@ -1309,6 +1312,7 @@ fn section_point_uses_its_single_solved_position() {
         vertical_horizontal: None,
         radius_ref: None,
         radius2_ref: None,
+        construction: false,
         external_id: 4,
         body: Vec::new(),
         offset: 40,
@@ -1335,6 +1339,7 @@ fn section_axis_line_carrier_uses_equal_decoded_ordinates() {
             vertical_horizontal: None,
             radius_ref: None,
             radius2_ref: None,
+            construction: false,
             external_id: 12,
             body: Vec::new(),
             offset: 40,
@@ -1421,6 +1426,7 @@ fn section_axis_line_carrier_uses_equal_decoded_ordinates() {
         selector_definition.segments = Some(crate::feature::definitions::FeatureSegmentTable {
             declared_count: 1,
             has_elided_prototype: false,
+            positional: false,
             entity_ref: None,
             rows: (vec![selector_segment.clone()])
                 .into_iter()

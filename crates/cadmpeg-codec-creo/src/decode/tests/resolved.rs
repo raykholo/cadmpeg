@@ -409,6 +409,7 @@ fn incomplete_section_tables_keep_saved_endpoint_witnesses() {
         segments: Some(crate::feature::definitions::FeatureSegmentTable {
             declared_count: 2,
             has_elided_prototype: false,
+            positional: false,
             entity_ref: None,
             rows: (vec![crate::feature::definitions::FeatureSegment {
                 kind: crate::feature::definitions::FeatureSegmentKind::Line([21, 22]),
@@ -418,6 +419,7 @@ fn incomplete_section_tables_keep_saved_endpoint_witnesses() {
                 vertical_horizontal: None,
                 radius_ref: None,
                 radius2_ref: None,
+                construction: false,
                 external_id: 3,
                 body: Vec::new(),
                 offset: 0,
@@ -433,6 +435,7 @@ fn incomplete_section_tables_keep_saved_endpoint_witnesses() {
             declared_count: 1,
             has_prototype: false,
             entity_ref: None,
+            first_row: None,
             rows: vec![crate::feature::definitions::FeatureOrderRow {
                 external_id: 3,
                 internal_id: 3,
@@ -482,6 +485,7 @@ fn signed_distance_with_spanning_line_rejects_conflicting_fixed_coordinate() {
         vertical_horizontal: Some(0),
         radius_ref: None,
         radius2_ref: None,
+        construction: false,
         external_id: 10,
         body: Vec::new(),
         offset: 0,
@@ -498,6 +502,7 @@ fn signed_distance_with_spanning_line_rejects_conflicting_fixed_coordinate() {
         segments: Some(crate::feature::definitions::FeatureSegmentTable {
             declared_count: 1,
             has_elided_prototype: false,
+            positional: false,
             entity_ref: None,
             rows: (vec![line([1, 2])])
                 .into_iter()
@@ -640,6 +645,7 @@ fn resolved_section_points_propagate_orientation_and_explicit_signed_dimensions(
         segments: Some(crate::feature::definitions::FeatureSegmentTable {
             declared_count: 5,
             has_elided_prototype: false,
+            positional: false,
             entity_ref: None,
             rows: (vec![
                 crate::feature::definitions::FeatureSegment {
@@ -650,6 +656,7 @@ fn resolved_section_points_propagate_orientation_and_explicit_signed_dimensions(
                     vertical_horizontal: Some(1),
                     radius_ref: None,
                     radius2_ref: None,
+                    construction: false,
                     external_id: 1,
                     body: Vec::new(),
                     offset: 0,
@@ -662,6 +669,7 @@ fn resolved_section_points_propagate_orientation_and_explicit_signed_dimensions(
                     vertical_horizontal: Some(1),
                     radius_ref: None,
                     radius2_ref: None,
+                    construction: false,
                     external_id: 4,
                     body: Vec::new(),
                     offset: 0,
@@ -674,6 +682,7 @@ fn resolved_section_points_propagate_orientation_and_explicit_signed_dimensions(
                     vertical_horizontal: Some(1),
                     radius_ref: None,
                     radius2_ref: None,
+                    construction: false,
                     external_id: 5,
                     body: Vec::new(),
                     offset: 0,
@@ -686,6 +695,7 @@ fn resolved_section_points_propagate_orientation_and_explicit_signed_dimensions(
                     vertical_horizontal: Some(1),
                     radius_ref: None,
                     radius2_ref: None,
+                    construction: false,
                     external_id: 3,
                     body: Vec::new(),
                     offset: 0,
@@ -698,6 +708,7 @@ fn resolved_section_points_propagate_orientation_and_explicit_signed_dimensions(
                     vertical_horizontal: Some(0),
                     radius_ref: None,
                     radius2_ref: None,
+                    construction: false,
                     external_id: 2,
                     body: Vec::new(),
                     offset: 0,
@@ -891,6 +902,7 @@ fn resolved_section_points_propagate_orientation_and_explicit_signed_dimensions(
                 vertical_horizontal: None,
                 radius_ref: None,
                 radius2_ref: None,
+                construction: false,
                 external_id: 10,
                 body: Vec::new(),
                 offset: 0,
@@ -903,6 +915,7 @@ fn resolved_section_points_propagate_orientation_and_explicit_signed_dimensions(
                 vertical_horizontal: None,
                 radius_ref: None,
                 radius2_ref: None,
+                construction: false,
                 external_id: 11,
                 body: Vec::new(),
                 offset: 0,
@@ -953,6 +966,7 @@ fn resolved_section_points_propagate_orientation_and_explicit_signed_dimensions(
         declared_count: 1,
         has_prototype: false,
         entity_ref: None,
+        first_row: None,
         rows: vec![crate::feature::definitions::FeatureOrderRow {
             external_id: 10,
             internal_id: 10,

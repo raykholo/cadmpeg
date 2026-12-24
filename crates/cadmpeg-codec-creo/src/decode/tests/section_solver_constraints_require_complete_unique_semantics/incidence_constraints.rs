@@ -402,7 +402,7 @@ fn section_solver_incidence_requires_available_geometry_and_active_semantics() {
         inactive[0].0.kind,
         SectionRelationKind::SameCoordinate {
             relation: crate::decode::section::relation::SameCoordinate::try_new(
-                SectionLocus::End(
+                SectionLocus::Start(
                     SketchEntityId::mint("creo:featdefs:sketch_entity#917:13".to_string())
                         .expect("valid test fixture")
                 ),
@@ -458,7 +458,7 @@ fn section_solver_incidence_requires_available_geometry_and_active_semantics() {
                     SketchEntityId::mint("creo:featdefs:sketch_entity#917:99".to_string())
                         .expect("valid test fixture")
                 ),
-                SectionLocus::Start(
+                SectionLocus::End(
                     SketchEntityId::mint("creo:featdefs:sketch_entity#917:13".to_string())
                         .expect("valid test fixture")
                 ),
@@ -566,7 +566,7 @@ fn section_solver_incidence_requires_available_geometry_and_active_semantics() {
             .0
             .kind,
         SectionRelationKind::TangentLoci {
-            first: SectionLocus::End(
+            first: SectionLocus::Start(
                 SketchEntityId::mint("creo:featdefs:sketch_entity#917:13".to_string())
                     .expect("valid test fixture")
             ),

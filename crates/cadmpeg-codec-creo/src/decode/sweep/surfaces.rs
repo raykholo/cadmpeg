@@ -2164,8 +2164,12 @@ impl HoleGeneratorProof {
     }
 }
 
-fn hole_generator_frame(
-    scan: &ContainerScan<'_>,
+fn hole_generator_frame<'a>(
+    scan: &'a ContainerScan<'_>,
+    datum_rows: &mut std::collections::BTreeMap<
+        usize,
+        crate::surface::cylinder_frame_readers::CountedRotationRows<'a>,
+    >,
     face: u32,
     owner: u32,
     surface: &Surface,
@@ -2197,11 +2201,12 @@ fn hole_generator_frame(
         ))?;
         let payload = crate::container::section_region(&scan.framing.data, section)?;
         let offset = datum.offset_in_payload.checked_sub(section.offset())?;
-        let bounds = crate::surface::cylinder_frame_readers::counted_rotation_parameter_bounds(
-            payload,
-            (face, owner, offset),
-            datum.frame,
-        )?;
+        let bounds = datum_rows
+            .entry(section.offset())
+            .or_insert_with(|| {
+                crate::surface::cylinder_frame_readers::CountedRotationRows::new(payload)
+            })
+            .parameter_bounds((face, owner, offset), datum.frame)?;
         (datum.frame, bounds)
     } else {
         return None;
@@ -2245,6 +2250,7 @@ pub(in crate::decode) fn transfer_hole_generators(
     });
     let mut candidates =
         ctx.alloc_filled(rows.clone().count(), None, "stage Creo hole generators")?;
+    let mut datum_rows = std::collections::BTreeMap::new();
     for (row, candidate) in rows.zip(&mut candidates) {
         if crate::decode::uniqueness::exactly_one(
             scan.curves
@@ -2278,7 +2284,14 @@ pub(in crate::decode) fn transfer_hole_generators(
             continue;
         };
         let frames = [first, second].map(|face| {
-            hole_generator_frame(scan, face, row.feature_id, index.unique(face)?, source)
+            hole_generator_frame(
+                scan,
+                &mut datum_rows,
+                face,
+                row.feature_id,
+                index.unique(face)?,
+                source,
+            )
         });
         let [Some(first), Some(second)] = frames else {
             continue;

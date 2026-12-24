@@ -592,6 +592,12 @@ pub(in crate::decode) fn trimmed_section_segment_geometry_with_missing_line(
         {
             return None;
         }
+    } else if matches!(
+        segment.kind,
+        crate::feature::definitions::FeatureSegmentKind::Arc(_)
+    ) && segment.arc_orientation != Some(0)
+    {
+        return None;
     } else if let Some(carrier) = section_arc_carrier(radii, points, segment)
         .or_else(|| saved_section_arc_carrier(definition, segment))
     {
@@ -608,8 +614,8 @@ pub(in crate::decode) fn trimmed_section_segment_geometry_with_missing_line(
         {
             return None;
         }
-        let start_angle = second[1].atan2(second[0]);
-        let mut end_angle = first[1].atan2(first[0]);
+        let start_angle = first[1].atan2(first[0]);
+        let mut end_angle = second[1].atan2(second[0]);
         while end_angle <= start_angle {
             end_angle += std::f64::consts::TAU;
         }
@@ -701,6 +707,7 @@ mod tests {
             vertical_horizontal: None,
             radius_ref: None,
             radius2_ref: None,
+            construction: false,
             external_id,
             body: Vec::new(),
             offset: 0,
@@ -717,6 +724,7 @@ mod tests {
             segments: Some(crate::feature::definitions::FeatureSegmentTable {
                 declared_count: 2,
                 has_elided_prototype: false,
+                positional: false,
                 entity_ref: None,
                 rows: (vec![segment(42, [1, 2]), segment(43, [3, 4])])
                     .into_iter()
@@ -825,6 +833,7 @@ mod tests {
             vertical_horizontal: Some(1),
             radius_ref: None,
             radius2_ref: None,
+            construction: false,
             external_id: 10,
             body: Vec::new(),
             offset: 0,
@@ -841,6 +850,7 @@ mod tests {
             segments: Some(crate::feature::definitions::FeatureSegmentTable {
                 declared_count: 2,
                 has_elided_prototype: false,
+                positional: false,
                 entity_ref: None,
                 rows: (vec![segment.clone()])
                     .into_iter()

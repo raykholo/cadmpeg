@@ -39,7 +39,7 @@ pub(in super::super) fn named<O: MemberOrder>(picks: Vec<Picked>) -> Option<Sele
 }
 
 /// A selection whose members the decoder does not read.
-pub(super) fn unread<O: MemberOrder>() -> Selection<O> {
+pub(in super::super) fn unread<O: MemberOrder>() -> Selection<O> {
     Selection {
         at: Anchor::Input,
         picks: Picks::Unread,

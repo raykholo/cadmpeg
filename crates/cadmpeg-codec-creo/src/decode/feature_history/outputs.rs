@@ -10,6 +10,8 @@ use crate::decode::operation::Edges;
 use crate::decode::sketch_transfer::recipe::{
     current_feature_operation, unique_feature_revolution_extent,
 };
+use crate::feature::entity::sketch_curve_sources;
+use crate::feature::operations::CURVE_CHAIN_REFERENCE;
 use crate::feature::schema::SchemaClass;
 use cadmpeg_core::decode::DecodeContext;
 use cadmpeg_core::CodecError;
@@ -725,9 +727,10 @@ pub(in super::super) fn feature_reference_name<'a>(
         .then_some(record.name_bytes.as_slice())
 }
 
-/// Whether the file stores states of the feature and they agree on no
-/// operation.
-pub(in super::super) fn has_rejected_state(scan: &ContainerScan, feature_id: u32) -> bool {
+/// Whether the model leaves the feature out for its stored states: they agree
+/// on no operation, and no surface of the body names the feature. A feature
+/// with a `VisibGeom` surface is part of the model whatever its states say.
+pub(in super::super) fn left_out_for_states(scan: &ContainerScan, feature_id: u32) -> bool {
     let features = &scan.features;
     features
         .operation_states
@@ -737,6 +740,11 @@ pub(in super::super) fn has_rejected_state(scan: &ContainerScan, feature_id: u32
             .operations
             .iter()
             .any(|operation| operation.feature_id == feature_id)
+        && !scan
+            .surfaces
+            .rows
+            .iter()
+            .any(|row| row.feature_id == feature_id)
 }
 
 pub(in super::super) fn owned_section_feature_id(
@@ -749,15 +757,72 @@ pub(in super::super) fn owned_section_feature_id(
             .iter()
             .filter(|definition| definition.identity.id() == definition_id),
     )?;
-    let row = exactly_one(scan.features.rows.iter().filter(|row| {
+    let holds_definition = |row: &&crate::feature::rows::FeatureRow| {
         row.root_schema_class == Some(SchemaClass::Section)
             && definition.offset >= row.body_offset
             && row
                 .body_offset
                 .checked_add(row.body.len())
                 .is_some_and(|end| definition.offset < end)
+    };
+    if scan.features.rows.iter().any(|row| holds_definition(&row)) {
+        return exactly_one(scan.features.rows.iter().filter(holds_definition))
+            .map(|row| row.feature_id);
+    }
+    let owner = definition.identity.owner_feature_id()?;
+    let sketch = curve_chain_sketch_definition(scan, owner)?;
+    (sketch.identity.id() == definition_id).then_some(owner)
+}
+
+/// The schema class of a feature row that holds a sketch and no operation.
+const SKETCH_FEATURE_CLASS: u32 = 949;
+
+/// The section of a class-949 sketch feature that a curve chain names: the
+/// chain entry has the feature's identifier, the feature's entity table names
+/// the section entity of each of its curves, and one section definition with
+/// the chain's name and those entities is owned by the feature. Several rows,
+/// disagreeing chains, several such definitions or a repeated definition
+/// identifier give none.
+pub(in super::super) fn curve_chain_sketch_definition<'a>(
+    scan: &'a ContainerScan<'_>,
+    feature_id: u32,
+) -> Option<&'a crate::feature::definitions::FeatureDefinition> {
+    let row = exactly_one(
+        scan.features
+            .rows
+            .iter()
+            .filter(|row| row.feature_id == feature_id),
+    )?;
+    if row.root_schema_class != Some(SchemaClass::from(SKETCH_FEATURE_CLASS)) {
+        return None;
+    }
+    let mut chains = scan.features.curve_chain_references.iter().filter(|chain| {
+        chain.feature_id == feature_id && chain.reference_type == CURVE_CHAIN_REFERENCE
+    });
+    let chain = chains.next()?;
+    if chains
+        .any(|other| other.name_bytes != chain.name_bytes || other.member_ids != chain.member_ids)
+    {
+        return None;
+    }
+    let sources =
+        sketch_curve_sources(&scan.features.entity_tables, feature_id, &chain.member_ids)?;
+    let definition = exactly_one(scan.features.definitions.iter().filter(|definition| {
+        definition.identity.owner_feature_id() == Some(feature_id)
+            && definition.section_name() == Some(chain.name_bytes.as_slice())
+            && definition.segments.as_ref().is_some_and(|segments| {
+                sources
+                    .iter()
+                    .all(|&source| segments.unique_segment(source).is_some())
+            })
     }))?;
-    Some(row.feature_id)
+    exactly_one(
+        scan.features
+            .definitions
+            .iter()
+            .filter(|other| other.identity.id() == definition.identity.id()),
+    )?;
+    Some(definition)
 }
 
 pub(super) fn section_definition_for_history_feature<'a>(

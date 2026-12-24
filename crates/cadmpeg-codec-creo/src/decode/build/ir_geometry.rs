@@ -11,6 +11,7 @@ use std::collections::BTreeSet;
 use crate::container::ContainerScan;
 use crate::feature::definitions::SolverSubtable;
 
+use super::super::act_entity::transfer_datum_curve;
 use super::super::coverage::{
     curve_transfer_coverage, design_constraint_transfer_coverage, surface_transfer_coverage,
 };
@@ -53,7 +54,7 @@ use super::super::sweep::surfaces::{
 };
 use crate::decode::analytic::carriers::{
     periodic_twin_partners, report_non_visible_carriers, retain_unresolved_surface_carriers,
-    transfer_topology_bound_planes,
+    transfer_topology_bound_cylinders, transfer_topology_bound_planes,
 };
 use crate::decode::analytic::pcurves::{
     reconcile_support_apex_cone_parameter_branches, transfer_analytic_pcurve_carriers,
@@ -150,6 +151,7 @@ pub(super) fn transfer_and_record_scanned_geometry(
     transfer_cap_pair_cylinders(ctx, scan, ir, annotations, source_carriers)?;
     let saved_spline_curve_count =
         transfer_saved_spline_curves(ctx, scan, ir, annotations, transfer_losses, source_carriers)?;
+    transfer_datum_curve(ctx, scan, ir, annotations, transfer_losses, source_carriers)?;
     let sketch_segment_coverage =
         transfer_sketches(ctx, scan, ir, annotations, transfer_losses, source_carriers)?;
     let feature_revolution_surface_count = transfer_resolved_revolution_surfaces(
@@ -260,6 +262,14 @@ pub(super) fn transfer_and_record_scanned_geometry(
     )?;
     append_borrowed_curve_ids(&mut derived_intersection_curves, &nurbs_boundary_curves.ids);
     let topology_bound_plane_count = transfer_topology_bound_planes(
+        ctx,
+        scan,
+        ir,
+        annotations,
+        &nurbs_boundary_curves.endpoint_witnesses,
+        source_carriers,
+    )?;
+    let topology_bound_cylinder_count = transfer_topology_bound_cylinders(
         ctx,
         scan,
         ir,
@@ -588,6 +598,10 @@ pub(super) fn transfer_and_record_scanned_geometry(
         coverage.record(
             crate::coverage::TRANSFERRED_TOPOLOGY_BOUND_PLANE_SURFACE_COUNT,
             topology_bound_plane_count,
+        );
+        coverage.record(
+            crate::coverage::TRANSFERRED_TOPOLOGY_BOUND_CYLINDER_SURFACE_COUNT,
+            topology_bound_cylinder_count,
         );
         coverage.record(
             crate::coverage::TRANSFERRED_FEATURE_REVOLUTION_SURFACE_COUNT,

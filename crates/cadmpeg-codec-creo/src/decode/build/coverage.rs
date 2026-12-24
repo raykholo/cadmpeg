@@ -12,12 +12,13 @@ use crate::coverage as key;
 use super::super::feature_history::round::replayed_torus_minor_radius;
 use super::super::feature_record::FeatureRecord;
 use super::super::operation::{
-    Effect, FillBoundary, Helix, HelixAxis, HoleForm, HolePlacement, Operand, Operation, Profile,
+    Effect, FillBoundary, Helix, HelixAxis, HoleDepth, HoleForm, HolePlacement, Operand, Operation,
+    Profile,
 };
 
 /// The measures of [`Tally`]. A report states each of them, also where no
 /// feature counts towards it.
-const FEATURE_KEYS: [CoverageKey; 76] = [
+const FEATURE_KEYS: [CoverageKey; 78] = [
     key::TRANSFERRED_CHAMFER_FEATURE_COUNT,
     key::TRANSFERRED_DRAFT_FEATURE_COUNT,
     key::TRANSFERRED_EXPLICITLY_UNRESOLVED_DRAFT_FEATURE_COUNT,
@@ -25,6 +26,7 @@ const FEATURE_KEYS: [CoverageKey; 76] = [
     key::TRANSFERRED_FILLED_SURFACE_FEATURE_COUNT,
     key::TRANSFERRED_FILLET_FEATURE_COUNT,
     key::TRANSFERRED_HOLE_FEATURE_COUNT,
+    key::TRANSFERRED_INCOMPLETE_BLEND_FEATURE_COUNT,
     key::TRANSFERRED_INCOMPLETE_CHAMFER_FEATURE_COUNT,
     key::TRANSFERRED_INCOMPLETE_DRAFT_FEATURE_COUNT,
     key::TRANSFERRED_INCOMPLETE_EXTRUDE_FEATURE_COUNT,
@@ -35,6 +37,7 @@ const FEATURE_KEYS: [CoverageKey; 76] = [
     key::TRANSFERRED_INCOMPLETE_HOLE_FEATURE_COUNT,
     key::TRANSFERRED_INCOMPLETE_HOLE_TERMINATION_FEATURE_COUNT,
     key::TRANSFERRED_INCOMPLETE_KNIT_SURFACE_FEATURE_COUNT,
+    key::TRANSFERRED_INCOMPLETE_PATH_SWEEP_FEATURE_COUNT,
     key::TRANSFERRED_INCOMPLETE_PATTERN_FEATURE_COUNT,
     key::TRANSFERRED_INCOMPLETE_REVOLVE_EXTENT_FEATURE_COUNT,
     key::TRANSFERRED_INCOMPLETE_REVOLVE_FEATURE_COUNT,
@@ -145,6 +148,8 @@ pub(super) fn collect_feature_coverage(
     let sweeps = tally.sum(&[
         key::TRANSFERRED_INCOMPLETE_EXTRUDE_FEATURE_COUNT,
         key::TRANSFERRED_INCOMPLETE_REVOLVE_FEATURE_COUNT,
+        key::TRANSFERRED_INCOMPLETE_PATH_SWEEP_FEATURE_COUNT,
+        key::TRANSFERRED_INCOMPLETE_BLEND_FEATURE_COUNT,
     ]);
     let recognized = tally.sum(&[
         key::TRANSFERRED_INCOMPLETE_HOLE_FEATURE_COUNT,
@@ -230,6 +235,14 @@ fn tally_feature(tally: &mut Tally, scan: &ContainerScan, record: &FeatureRecord
                 ),
             ],
         ),
+        // The orientation of a sweep and the order and coupling of blend
+        // sections are not read, so each is incomplete.
+        Operation::Sweep(_) => {
+            tally.count(key::TRANSFERRED_INCOMPLETE_PATH_SWEEP_FEATURE_COUNT);
+        }
+        Operation::Blend(_) => {
+            tally.count(key::TRANSFERRED_INCOMPLETE_BLEND_FEATURE_COUNT);
+        }
         Operation::Revolve(revolve) => tally.operation(
             key::TRANSFERRED_REVOLVE_FEATURE_COUNT,
             key::TRANSFERRED_INCOMPLETE_REVOLVE_FEATURE_COUNT,
@@ -295,7 +308,7 @@ fn tally_feature(tally: &mut Tally, scan: &ContainerScan, record: &FeatureRecord
                 ),
                 (
                     key::TRANSFERRED_INCOMPLETE_HOLE_TERMINATION_FEATURE_COUNT,
-                    hole.depth.is_none(),
+                    hole.depth == HoleDepth::Unread,
                 ),
             ],
         ),
@@ -428,6 +441,11 @@ fn tally_feature(tally: &mut Tally, scan: &ContainerScan, record: &FeatureRecord
             tally.count(key::TRANSFERRED_SECTION_SHAPE_FEATURE_COUNT);
             tally.count(key::TRANSFERRED_INCOMPLETE_SECTION_SHAPE_FEATURE_COUNT);
         }
+        Operation::MirrorCopy { .. } => tally.operation(
+            key::TRANSFERRED_PATTERN_FEATURE_COUNT,
+            key::TRANSFERRED_INCOMPLETE_PATTERN_FEATURE_COUNT,
+            &[],
+        ),
         Operation::Mirror => tally.operation(
             key::TRANSFERRED_PATTERN_FEATURE_COUNT,
             key::TRANSFERRED_INCOMPLETE_PATTERN_FEATURE_COUNT,
@@ -452,6 +470,7 @@ fn tally_feature(tally: &mut Tally, scan: &ContainerScan, record: &FeatureRecord
         | Operation::DatumPlane(Some(_))
         | Operation::CoordinateSystem(Some(_))
         | Operation::StoredGeometry
+        | Operation::DatumPoints(_)
         | Operation::Shell { .. }
         | Operation::TreeNode(_)
         | Operation::Helix(Helix {

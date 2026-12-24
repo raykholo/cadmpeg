@@ -78,6 +78,25 @@ fn retains_complete_contour_chain_entries() {
 }
 
 #[test]
+fn contour_slots_of_a_plane_row_take_its_signs() {
+    let mut payload = contour_payload();
+    let first = payload
+        .windows(6)
+        .position(|bytes| bytes == [0xe4, 0xe4, 0xe4, 0x34, 0xb8, 0x00])
+        .expect("first contour envelope");
+    // `2d` is `40` and `46` is `c0` in a model plane row.
+    payload.splice(
+        first..first + 2,
+        [0x2d, 0x08, 0, 0, 0, 0, 0, 0, 0x46, 0x08, 0, 0, 0, 0, 0, 0],
+    );
+
+    assert_eq!(
+        contour_records(&payload)[0].parameter_envelope,
+        [Some(3.0), Some(-3.0), Some(1.0), None]
+    );
+}
+
+#[test]
 fn starts_an_inline_non_plane_contour_after_the_local_system_close() {
     let records = contour_records(&inline_non_plane_contour_payload());
 

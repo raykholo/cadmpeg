@@ -146,6 +146,7 @@ fn section_solver_linear_dimensions_require_complete_unique_semantics() {
             declared_count: 1,
             has_prototype: false,
             entity_ref: None,
+            first_row: None,
             rows: vec![crate::feature::definitions::FeatureOrderRow {
                 external_id: 12,
                 internal_id: 20,

@@ -366,6 +366,23 @@ fn positional_definition_inherits_the_labeled_dimension_table_class() {
 }
 
 #[test]
+fn a_labelled_record_without_a_section_keeps_the_replay_schema() {
+    let mut payload = b"feat_defs_917\0dimtab_ptr\0\xf8\x01\xf7\x58\xfb\xe2\
+            type\0\x01value\0\xe4direct\0\x00aux_value\0\x18ext_id\0\x04\
+            feat_defs_918\0placement\0\
+            \xe0\x01feat_id\0\x2a\xe0\x00ref_model_info\0\xe3S2D0004\0\
+            \xf8\x01\xf7\x58\xfb\xe2\xf7\x59"
+        .to_vec();
+    payload.extend_from_slice(&[2, 0x46, 0x08, 0, 0, 0, 0, 0, 0, 0, 0x18, 43]);
+
+    let decoded = definitions(&payload).expect("definitions admitted");
+    let dimensions = decoded[2].dimensions.as_ref().expect("positional dimtab");
+
+    assert_eq!(dimensions.entity_ref, Some(88));
+    assert_eq!(dimensions.rows[0].external_id, 43);
+}
+
+#[test]
 fn depdb_gsec2d_definition_anchors_positional_table_replay() {
     let mut payload = b"gsec2d_ptr\0\xe0\x0aname\0S2D0002\0\
             dimtab_ptr\0\xf8\x01\xf7\x58\xfb\xe2\

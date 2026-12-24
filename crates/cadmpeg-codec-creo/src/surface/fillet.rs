@@ -125,6 +125,9 @@ fn decode_scalar_run(
         0x04 | 0x05 | 0x0d | 0x0e | 0x0f | 0x10 | 0x18 => {
             raw = constant_bits(head)?.to_be_bytes();
         }
+        // Angular literals: single-byte forms only, not `00..=02` selectors.
+        0x11 => raw = std::f64::consts::PI.to_bits().to_be_bytes(),
+        0x13 => raw = std::f64::consts::TAU.to_bits().to_be_bytes(),
         0x19..=0x4a => decode_grouped_ieee(head, &mut view, &mut raw)?,
         0x4b..=0xdf => {
             raw[..2].copy_from_slice(&fillet_dict_head(head)?.to_be_bytes());
@@ -147,7 +150,8 @@ fn decode_scalar_run(
         .then_some((value, 1, offset + view.read_len()))
 }
 
-fn read_scalars(body: &[u8], offset: usize, count: usize) -> Option<(Vec<f64>, usize)> {
+/// Read `count` scalars of a spline stream from `offset`, with the end offset.
+pub(crate) fn read_scalars(body: &[u8], offset: usize, count: usize) -> Option<(Vec<f64>, usize)> {
     let mut values = Vec::with_capacity(count.min(MAX_FILLET_SPLINE_POINTS * 3));
     let mut cursor = offset;
     let mut previous = None;
@@ -476,4 +480,23 @@ pub(crate) fn decode_named_fillet_prototype_body(body: &[u8]) -> Option<FilletSu
     let (pv1, _after_p1) = read_scalars(body, after_p1_name, 1)?;
 
     validate_and_build_carrier(&envelope, pnt, ctr, tan, [pv0[0], pv1[0]])
+}
+
+#[cfg(test)]
+mod tests {
+    use super::read_scalars;
+
+    #[test]
+    fn fillet_scalar_stream_reads_the_pi_and_two_pi_literals() {
+        let body = [0x11, 0x18, 0x13, 0x0f];
+        let (values, end) = read_scalars(&body, 0, 4).expect("complete envelope bounds");
+        assert_eq!(end, body.len());
+        assert_eq!(
+            values,
+            [std::f64::consts::PI, 0.0, std::f64::consts::TAU, 1.0]
+        );
+        for selector_form in [[0x00, 0x11, 0x42], [0x00, 0x13, 0x42]] {
+            assert_eq!(read_scalars(&selector_form, 0, 1), None);
+        }
+    }
 }

@@ -391,3 +391,129 @@ fn compact_row_reading_loss_names_the_passed_over_packed_rows() {
         .message
         .ends_with("dropped 2 rows of the packed c0..df XX YY reading"));
 }
+
+#[test]
+fn a_scan_reads_a_contradicted_section_owner_from_the_datum_tables() {
+    // A `FeatDefs` record states feature 42 for a section on plane 21, a datum
+    // of section feature 43. The datum of feature 42 carries the other section.
+    let featdefs = b"feat_defs_917\0template\0\xe0\x01feat_id\0\x2a\
+        \xe0\x00ref_model_info\0\
+        \xe0\x00gsec3d_ptr\0\xe0\x01plane_id\0\x15\xe0\x00p_saved_result\0\
+        feat_defs_917\0template\0\
+        \xe0\x00gsec3d_ptr\0\xe0\x01plane_id\0\x0b\xe0\x00p_saved_result\0"
+        .to_vec();
+    let datum = |id: u8| {
+        let mut table =
+            b"\xe0\x00dtm_id_tab\0\xf2\xf8\x01\xf7\x57\xfb\xe2\xe0\x01dtm_id\0".to_vec();
+        table.push(id);
+        table.extend_from_slice(b"\xe0\x01dim_id\0\xf6");
+        table
+    };
+    let row = |id: u8| [id, 0xeb, 0x04, 0xe3, 0xf6, 0x83, 0x95, 0xe1, 0x01];
+    let mut allfeatur = row(42).to_vec();
+    allfeatur.extend(datum(11));
+    allfeatur.push(0xe3);
+    allfeatur.extend(row(43));
+    allfeatur.extend(datum(21));
+    // One class-200 entry: feature 43 has a section of its own.
+    allfeatur.extend_from_slice(&[0xf8, 1, 0xf7, 0x50, 0xfb, 0xe3, 5, 0x80, 0xc8, 7, 0, 0xe3]);
+    let data = crate::test_support::build_prt(
+        "c",
+        &[
+            ("AllFeatur", allfeatur),
+            ("FeatDefs", featdefs),
+            (
+                "MdlStatus",
+                b"Protrusion id 42\0Protrusion id 43\0".to_vec(),
+            ),
+        ],
+    );
+
+    let scan = super::scan_bytes_ok(data);
+
+    assert_eq!(scan.features.released_section_owners, [42]);
+    let owner = scan
+        .features
+        .definitions
+        .iter()
+        .find(|definition| {
+            definition
+                .section_3d
+                .as_ref()
+                .is_some_and(|section| section.sketch_plane_entity_id == Some(21))
+        })
+        .and_then(|definition| definition.identity.owner_feature_id());
+    assert_eq!(owner, Some(43));
+}
+
+#[test]
+fn a_scan_places_the_later_section_of_a_blend() {
+    // Feature 42 is a blend (form 8). Its first section has a stored frame.
+    // The second lies on plane 119 of `NovisGeom`, and both refer to datum
+    // planes 2 and 4.
+    let datum = |id: u8, axis: usize| {
+        let mut slots: [&[u8]; 6] = [b"\x46\x08\0\0\0\0\0\0"; 6];
+        for slot in slots.iter_mut().skip(3) {
+            *slot = b"\x2d\x08\0\0\0\0\0\0";
+        }
+        for offset in [axis, axis + 3] {
+            slots[offset] = b"\x18";
+        }
+        let mut plane = b"\xe0\x01geom_id\0".to_vec();
+        plane.push(id);
+        plane.extend_from_slice(b"\xe0\x01feat_id\0");
+        plane.push(id - 1);
+        plane.extend_from_slice(b"outline\0\xf9\x02\x03");
+        plane.extend(slots.concat());
+        plane
+    };
+    let identity = b"\x0f\x18\xe4\x18\x0f\x18\x18\x18\x0f";
+    let mut plane = b"srf_array\0\xf8\x01\x77\x22\x03\x01\xf6\x00\x18\xe3".to_vec();
+    plane.extend_from_slice(identity);
+    plane.extend_from_slice(b"\x18\x18\x2f\x34\x00\xe1\xe3");
+    // A positional placement on this sketch plane with the reference planes.
+    let placement = |name: &[u8], sketch_plane: u8| {
+        let mut record = vec![7];
+        record.extend_from_slice(name);
+        record.extend_from_slice(&[0, 0, 0xf6, 0xe1, 0xf6, sketch_plane, 0]);
+        record.extend_from_slice(b"\xf8\x02\xf7\x80\x91\xfb\xe2\xf7\x80\x92");
+        record.extend_from_slice(&[2, 5, 0xf6, 0, 0xf6, 0, 0xf2, 0xf7, 0x80, 0x91, 0xe2]);
+        record.extend_from_slice(&[4, 5, 0xf6, 1, 0xf6, 0, 0xe3]);
+        record
+    };
+    let instance = b"\xe0\x01feat_id\0\x2a\xe0\x00ref_model_info\0";
+    let mut featdefs = b"feat_defs_917\0template\0".to_vec();
+    featdefs.extend_from_slice(instance);
+    featdefs.extend(placement(b"NONAME", 6));
+    featdefs.extend_from_slice(b"\xf7\x80\x93");
+    featdefs.extend_from_slice(identity);
+    featdefs.extend_from_slice(b"\x18\x18\x18\xe1\xe3\xe1\xe3");
+    featdefs.extend_from_slice(instance);
+    featdefs.extend(placement(b"S2D0004", 0x77));
+    let data = crate::test_support::build_prt(
+        "c",
+        &[
+            ("ActDatums", datum(2, 0)),
+            ("ActDatums", datum(4, 1)),
+            ("ActDatums", datum(6, 2)),
+            ("NovisGeom", plane),
+            (
+                "AllFeatur",
+                vec![42, 0xeb, 0x04, 0xe3, 0xf6, 0x83, 0x95, 0xe1, 8],
+            ),
+            ("FeatDefs", featdefs),
+            ("MdlStatus", b"Protrusion id 42\0".to_vec()),
+        ],
+    );
+
+    let scan = super::scan_bytes_ok(data);
+
+    let [first, later] = scan.features.section_transforms.as_slice() else {
+        panic!("two section frames: {:?}", scan.features.section_transforms);
+    };
+    assert_eq!(first.origin(), [0.0, 0.0, 0.0]);
+    assert!(!first.axes_inferred);
+    assert_eq!(later.origin(), [0.0, 0.0, 20.0]);
+    assert_eq!(later.u_axis(), first.u_axis());
+    assert!(later.axes_inferred);
+}

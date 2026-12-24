@@ -26,6 +26,7 @@ pub(in super::super) fn feature_section_sweep_semantics_conflict(
     feature_id: u32,
 ) -> bool {
     feature_recipe_schema_conflict(scan, feature_id)
+        || feature_form_contradicts_recipe(scan, feature_id)
         || current_feature_operation(&scan.features.operations, feature_id).is_some_and(
             |operation| {
                 operation.recipe.is_conflicting()
@@ -43,7 +44,9 @@ pub(in super::super) fn admitted_feature_recipe(
     scan: &ContainerScan,
     feature_id: u32,
 ) -> Option<crate::feature::operations::FeatureRecipe> {
-    if feature_recipe_schema_conflict(scan, feature_id) {
+    if feature_recipe_schema_conflict(scan, feature_id)
+        || feature_form_contradicts_recipe(scan, feature_id)
+    {
         return None;
     }
     let stored = current_feature_recipe(&scan.features.operations, feature_id);
@@ -51,6 +54,29 @@ pub(in super::super) fn admitted_feature_recipe(
         (Some(stored), Some(formed)) => (stored == formed).then_some(stored),
         (stored, formed) => stored.or(formed),
     }
+}
+
+/// Whether a row states the form of a trajectory sweep or a blend beside a
+/// stored linear or rotational recipe.
+fn feature_form_contradicts_recipe(scan: &ContainerScan, feature_id: u32) -> bool {
+    current_feature_recipe(&scan.features.operations, feature_id).is_some()
+        && scan
+            .features
+            .rows
+            .iter()
+            .filter(|row| row.feature_id == feature_id)
+            .any(|row| {
+                matches!(
+                    row.root_schema_class,
+                    Some(SchemaClass::Protrusion | SchemaClass::Cut)
+                ) && matches!(
+                    row.feature_form(),
+                    Some(
+                        crate::feature::rows::TRAJECTORY_SWEEP_FORM
+                            | crate::feature::rows::BLEND_FORM
+                    )
+                )
+            })
 }
 
 /// The section-sweep recipe that every `AllFeatur` row of the feature states
@@ -249,7 +275,7 @@ pub(in super::super) fn feature_schema_class(
     scan: &ContainerScan,
     feature_id: u32,
 ) -> Option<SchemaClass> {
-    resolved_feature_schema_class_from_classes(
+    let class = resolved_feature_schema_class_from_classes(
         &scan.features.operations,
         scan.features
             .rows
@@ -272,6 +298,21 @@ pub(in super::super) fn feature_schema_class(
             .iter()
             .any(|round| round.feature_id == feature_id)
             .then_some(SchemaClass::Round)
+    });
+    current_class(&scan.features.replaced_types, feature_id, class)
+}
+
+/// `class`, unless the audit trail shows that it is the class of an older
+/// feature of the same identifier.
+fn current_class(
+    replaced_types: &BTreeMap<u32, u32>,
+    feature_id: u32,
+    class: Option<SchemaClass>,
+) -> Option<SchemaClass> {
+    class.filter(|class| {
+        replaced_types
+            .get(&feature_id)
+            .is_none_or(|&latest| class.code() == latest)
     })
 }
 
@@ -284,6 +325,7 @@ pub(in super::super) struct FeatureSchemaClasses<'a> {
     /// `None` marks a feature whose rows state two different classes.
     row_classes: BTreeMap<u32, Option<SchemaClass>>,
     legacy_rounds: BTreeSet<u32>,
+    replaced_types: &'a BTreeMap<u32, u32>,
 }
 
 impl<'a> FeatureSchemaClasses<'a> {
@@ -320,6 +362,7 @@ impl<'a> FeatureSchemaClasses<'a> {
                 .iter()
                 .map(|round| round.feature_id)
                 .collect(),
+            replaced_types: &scan.features.replaced_types,
         }
     }
 
@@ -336,11 +379,12 @@ impl<'a> FeatureSchemaClasses<'a> {
         if material_schema_disagreement(operation_class, row_class) {
             return None;
         }
-        operation_class.or_else(|| row_class.class()).or_else(|| {
+        let class = operation_class.or_else(|| row_class.class()).or_else(|| {
             self.legacy_rounds
                 .contains(&feature_id)
                 .then_some(SchemaClass::Round)
-        })
+        });
+        current_class(self.replaced_types, feature_id, class)
     }
 }
 

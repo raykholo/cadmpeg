@@ -338,6 +338,7 @@ fn generated_arc_cylinder_extent_reconciles_transferred_carriers() {
         segments: Some(crate::feature::definitions::FeatureSegmentTable {
             declared_count: 1,
             has_elided_prototype: false,
+            positional: false,
             entity_ref: None,
             rows: (vec![crate::feature::definitions::FeatureSegment {
                 kind: crate::feature::definitions::FeatureSegmentKind::Arc([1, 2]),
@@ -347,6 +348,7 @@ fn generated_arc_cylinder_extent_reconciles_transferred_carriers() {
                 vertical_horizontal: None,
                 radius_ref: Some(4),
                 radius2_ref: None,
+                construction: false,
                 external_id: 11,
                 body: Vec::new(),
                 offset: 0,

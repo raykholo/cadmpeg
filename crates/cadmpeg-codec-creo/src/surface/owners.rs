@@ -46,21 +46,22 @@ pub(crate) struct SurfaceRowOwner {
 pub(crate) fn row_owners(payload: &[u8]) -> Vec<SurfaceRowOwner> {
     let rows = super::counted_row_bounds(payload);
     let mut owners = Vec::new();
-    for (index, (row, frame_end)) in rows.iter().enumerate() {
-        let next_row = rows
-            .get(index + 1)
-            .filter(|(_, next_end)| next_end == frame_end)
-            .map(|(next, _)| next.offset);
+    for super::CountedSurfaceRow {
+        row,
+        end,
+        frame_end,
+    } in &rows
+    {
         let owner = if is_named_row(payload, row.offset) {
-            named_owner(payload, row.offset, next_row.unwrap_or(*frame_end))
+            named_owner(payload, row.offset, *end)
         } else {
-            let boundary = match next_row {
-                Some(next) => next
-                    .checked_sub(1)
-                    .filter(|at| payload.get(*at) == Some(&ROW_OPEN)),
-                None => frame_end
+            let boundary = if end < frame_end {
+                end.checked_sub(1)
+                    .filter(|at| payload.get(*at) == Some(&ROW_OPEN))
+            } else {
+                frame_end
                     .checked_sub(2)
-                    .filter(|at| payload.get(*at) == Some(&token::NAMED_RECORD)),
+                    .filter(|at| payload.get(*at) == Some(&token::NAMED_RECORD))
             };
             boundary.and_then(|boundary| positional_owner(payload, row.offset, boundary))
         };

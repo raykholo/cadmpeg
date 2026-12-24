@@ -458,3 +458,51 @@ fn a_section_curve_states_its_millimetre_geometry() {
         })
     );
 }
+
+#[test]
+fn a_minted_end_is_construction_only_when_no_real_curve_ends_at_it() {
+    let line = |key, construction, ends| SectionEntity {
+        construction,
+        ..curve(
+            key,
+            SectionGeometry::Native {
+                native_kind: NonBlankString::new("line").expect("kind"),
+            },
+            ends,
+        )
+    };
+    let mut section = section_of(vec![
+        line("axis", true, &[1, 2]),
+        line("diagonal", true, &[2, 3]),
+        line("side", false, &[3, 4]),
+    ]);
+    let classes = |section: &Section| {
+        let points = Points::new(section).expect("points");
+        [1, 2, 3, 4].map(|point| points.minted[&minted(point)].construction)
+    };
+    assert_eq!(classes(&section), [Some(true), Some(true), None, None]);
+    section.unstated_points.insert(format!("{RECORD}:point#2"));
+    assert_eq!(classes(&section), [Some(true), None, None, None]);
+}
+
+#[test]
+fn a_sweep_names_the_solved_section_it_owns() {
+    let sections = [section()];
+    let sweep = |profile| {
+        Operation::Sweep(Sweep {
+            profile,
+            path: None,
+            effect: crate::decode::operation::Effect::NewBody,
+            solid: None,
+            witnessed: true,
+        })
+    };
+    let solved = sweep(Profile::Sketch(sections[0].id.clone()));
+    assert_eq!(
+        profile(&solved, &sections).map(|section| &section.id),
+        Some(&sections[0].id)
+    );
+    for unsolved in [Profile::Native(RECORD.to_owned()), Profile::Unread] {
+        assert!(profile(&sweep(unsolved), &sections).is_none());
+    }
+}

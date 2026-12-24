@@ -304,10 +304,8 @@ pub(crate) fn plane_reproduces_envelope(slots: &FiniteVector<12>, envelope: &[f6
     )
 }
 
-pub(crate) fn pcurve(
-    body: &[u8],
-    cache: &ScalarCache,
-) -> Option<Result<super::PcurveScalarFrame, &'static str>> {
+/// Read the eight slots of an angular endpoint body, which must fill `body`.
+pub(crate) fn pcurve(body: &[u8], cache: &ScalarCache) -> Option<super::PcurveScalarFrame> {
     let mut frame = super::PcurveScalarFrame {
         values: [0.0; 8],
         tokens: [None; 8],
@@ -316,7 +314,6 @@ pub(crate) fn pcurve(
     let mut slot = 0usize;
     let mut cursor = 0;
     let mut extended_literal = false;
-    let mut full_width = false;
     while slot < frame.values.len() {
         let start = cursor;
         let mut view = View::over_retained(body);
@@ -326,7 +323,6 @@ pub(crate) fn pcurve(
         }
         view.seek(start)?;
         let tag = view.u8()?;
-        full_width |= tag == 0x41;
         extended_literal |= match tag {
             0x1a => true,
             0x00 => view.u8() == Some(0x04),
@@ -350,12 +346,7 @@ pub(crate) fn pcurve(
         slot = next;
         cursor = end;
     }
-    (extended_literal && cursor == body.len()).then_some(())?;
-    Some(if full_width {
-        Err("full-width subunit literal has unresolved signed ownership in the angular endpoint body")
-    } else {
-        Ok(frame)
-    })
+    (extended_literal && cursor == body.len()).then_some(frame)
 }
 
 #[cfg(test)]

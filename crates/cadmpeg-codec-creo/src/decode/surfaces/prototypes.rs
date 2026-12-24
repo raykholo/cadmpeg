@@ -18,6 +18,7 @@ use crate::surface::SurfaceParameterRecord;
 
 use super::super::native::annotate;
 use super::super::sweep::nurbs::interpolation_spline_surface;
+use super::super::uniqueness::UniqueById;
 use crate::vecmath::{dot, local_system_lanes};
 
 const EPS_PROTOTYPE_AGREEMENT: f64 = 1.0e-10;
@@ -177,6 +178,32 @@ fn prototype_local_frame(
     Some((origin, axis, reference))
 }
 
+/// Read a plane prototype `local_sys` of nine frame-slot direction scalars and
+/// the terminal `18 e5` zero origin.
+///
+/// The direction matrix is row-major with the two parameter directions and the
+/// normal as its columns, and must be a right-handed orthonormal frame.
+fn frame_slot_plane_frame(body: &[u8]) -> Option<PrototypeLocalFrame> {
+    let mut view = cadmpeg_core::decode::View::over_retained(body);
+    let mut slots = [0.0; 9];
+    for slot in &mut slots {
+        let head = view.u8()?;
+        *slot = crate::assembly::frame_scalar(head, &mut view)?;
+    }
+    (body.get(view.read_len()..) == Some(&[0x18, 0xe5])).then_some(())?;
+    let [s0, s1, s2, s3, s4, s5, s6, s7, s8] = slots;
+    let [u, v, normal] = [[s0, s3, s6], [s1, s4, s7], [s2, s5, s8]];
+    let unit = |a: [f64; 3]| (dot(a, a) - 1.0).abs() <= EPS_PROTOTYPE_AGREEMENT;
+    let orthogonal = |a, b| dot(a, b).abs() <= EPS_PROTOTYPE_AGREEMENT;
+    (unit(u) && unit(v) && unit(normal)).then_some(())?;
+    (orthogonal(u, v) && orthogonal(u, normal) && orthogonal(v, normal)).then_some(())?;
+    let handed = <[f64; 3]>::from(
+        cadmpeg_ir::math::Vector3::from(u).cross(cadmpeg_ir::math::Vector3::from(v)),
+    );
+    (dot(handed, normal) > 0.0).then_some(())?;
+    Some(([0.0; 3], normal, u))
+}
+
 fn prototype_analytic_local_frame(
     ctx: &cadmpeg_core::decode::DecodeContext<'_>,
     record: &crate::surface::SurfacePrototypeRecord,
@@ -193,10 +220,16 @@ fn prototype_analytic_local_frame(
     else {
         return Ok(generic);
     };
+    if generic.is_none() && matches!(record.family, crate::surface::SurfacePrototypeFamily::Plane) {
+        if let Some(frame) = frame_slot_plane_frame(body) {
+            return Ok(Some(frame));
+        }
+    }
     let cache = crate::scalar::ScalarCache::default();
     if matches!(
         record.family,
         crate::surface::SurfacePrototypeFamily::Cylinder
+            | crate::surface::SurfacePrototypeFamily::Torus(_)
     ) {
         if let Some((values, end)) = crate::scalar::decode_cylinder_rotation_prefix(body, &cache) {
             if end != body.len() && body.get(end..) != Some(&[0xe1]) {
@@ -489,6 +522,12 @@ pub(in super::super) fn first_instance_nonvisible_plane_frames(
         return Ok(frames);
     }
     let rows = &scan.surfaces.nonvisible_rows;
+    let unique_rows = UniqueById::new(rows, |row| row.id);
+    let mut rows_by_offset = BTreeMap::new();
+    for row in rows {
+        rows_by_offset.entry(row.offset).or_insert(row);
+    }
+    let mut counted_rows = BTreeMap::new();
     let mut bound = BTreeMap::<usize, Vec<&crate::surface::SurfacePrototypeRecord>>::new();
     for record in &scan.surfaces.nonvisible_prototype_records {
         if record.family != crate::surface::SurfacePrototypeFamily::Plane {
@@ -505,32 +544,29 @@ pub(in super::super) fn first_instance_nonvisible_plane_frames(
         let Some(payload) = scan.framing.data.get(section.offset()..section.end()) else {
             continue;
         };
-        let complete = crate::surface::counted_row_bounds(payload);
+        let complete = counted_rows
+            .entry((section.offset(), section.end()))
+            .or_insert_with(|| crate::surface::counted_row_bounds(payload));
         let Some(relative) = record.offset.checked_sub(section.offset()) else {
             continue;
         };
-        let mut owners = complete.iter().enumerate().filter(|(index, (row, end))| {
-            let next = complete
-                .get(index + 1)
-                .filter(|(_, next_end)| next_end == end)
-                .map_or(*end, |(next, _)| next.offset);
-            row.offset < relative && relative < next
-        });
-        let Some((_, (local_row, _))) = owners.next() else {
+        // The rows ascend and their slots are disjoint, so only the last row
+        // before the prototype can hold it.
+        let following = complete.partition_point(|counted| counted.row.offset < relative);
+        let Some(owner) = following
+            .checked_sub(1)
+            .and_then(|position| complete.get(position))
+            .filter(|counted| relative < counted.end)
+        else {
             continue;
         };
-        if owners.next().is_some() {
-            continue;
-        }
-        let Some(offset) = section.offset().checked_add(local_row.offset) else {
+        let Some(offset) = section.offset().checked_add(owner.row.offset) else {
             continue;
         };
-        let Some(row) = rows.iter().find(|row| row.offset == offset) else {
+        let Some(&row) = rows_by_offset.get(&offset) else {
             continue;
         };
-        if row.kind == crate::surface::SurfaceKind::Plane
-            && crate::surface::unique_surface_row(rows, row.id) == Some(row)
-        {
+        if row.kind == crate::surface::SurfaceKind::Plane && unique_rows.get(row.id) == Some(row) {
             bound.entry(row.offset).or_default().push(record);
         }
     }
@@ -538,7 +574,7 @@ pub(in super::super) fn first_instance_nonvisible_plane_frames(
         let [record] = records.as_slice() else {
             continue;
         };
-        let Some(row) = rows.iter().find(|row| row.offset == offset) else {
+        let Some(row) = rows_by_offset.get(&offset) else {
             continue;
         };
         if let Some(frame) = prototype_analytic_local_frame(ctx, record, row.id, losses)? {

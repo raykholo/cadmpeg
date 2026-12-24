@@ -7,6 +7,7 @@
 
 use cadmpeg_test_support::wire;
 
+use crate::datum::act_entity::tests::{coordinate_system_payload, UNIT_FRAME};
 use crate::test_support::build_prt;
 use crate::test_support::push_generated_plane_row;
 use crate::test_support::test_design as design;
@@ -946,11 +947,32 @@ fn to_angle_revolution_with_a_360_degree_dimension_decodes_a_full_turn() {
 }
 
 #[test]
-fn revolution_without_a_360_degree_to_angle_dimension_has_no_extent() {
+fn a_to_angle_dimension_below_360_degrees_states_its_magnitude() {
+    let result = revolution_decode(TO_ANGLE_CHOICES, Some(b"\x2f\x66\xe0"));
+    assert_eq!(
+        revolve_extent(&result),
+        Some(&Span::Between {
+            start: Box::new(Limit::AtOrigin),
+            end: Box::new(Limit::Amount(Dimension::Literal(
+                Angle::new(183.0_f64.to_radians()).unwrap()
+            ))),
+        })
+    );
+    assert!(result
+        .ir()
+        .native
+        .namespace("creo")
+        .expect("Native namespace")
+        .arenas()
+        .get("feature_revolution_extents")
+        .is_none_or(Vec::is_empty));
+}
+
+#[test]
+fn revolution_without_a_to_angle_dimension_has_no_extent() {
     let symmetric = b"\x00\x00\xeb\x20\x04\x00\x00\x83\xcf\xf6\xf6\x00\x00\x00\x00";
     for (choices, angle) in [
         (TO_ANGLE_CHOICES, None),
-        (TO_ANGLE_CHOICES, Some(b"\x2f\x66\xe0".as_slice())),
         (symmetric.as_slice(), Some(FULL_TURN_DEGREES)),
     ] {
         let result = revolution_decode(choices, angle);
@@ -992,5 +1014,238 @@ fn decode_types_schema_less_datum_plane_names() {
             Some(format!("{name} id 4").as_str())
         );
         assert!(design::datum_plane(feature).is_some());
+    }
+}
+
+fn protrusion_row_of_form(form: u8) -> Vec<u8> {
+    build_prt(
+        "c",
+        &[
+            (
+                "AllFeatur",
+                vec![4, 0xeb, 0x04, 0xe3, 0xf6, 0x83, 0x95, 0xe1, form],
+            ),
+            ("MdlStatus", b"Protrusion id 4\0".to_vec()),
+        ],
+    )
+}
+
+/// A form-4 or form-8 protrusion row with a name record that states `recipe`.
+fn protrusion_row_with_recipe(form: u8, recipe: &str) -> Vec<u8> {
+    let mut status = b"Protrusion id 4\0\xf7\x01\x04\x83\x95\xf6\x01Sweep 1\0\xf6\x00".to_vec();
+    status.extend_from_slice(recipe.as_bytes());
+    status.push(0);
+    build_prt(
+        "c",
+        &[
+            (
+                "AllFeatur",
+                vec![4, 0xeb, 0x04, 0xe3, 0xf6, 0x83, 0x95, 0xe1, form],
+            ),
+            ("MdlStatus", status),
+        ],
+    )
+}
+
+#[test]
+fn decode_reports_a_witnessed_sweep_without_the_form_only_loss() {
+    for (data, form_only) in [
+        (protrusion_row_of_form(4), true),
+        (protrusion_row_with_recipe(4, "featvarswp"), false),
+    ] {
+        let result = CreoCodec
+            .decode(&mut Cursor::new(data), &DecodeOptions::default())
+            .expect("decode");
+        let feature = design::feature(result.ir(), 4);
+        assert!(matches!(
+            feature.definition.operation,
+            FeatureOperation::Sweep(_)
+        ));
+        let reports = |text: &str| {
+            result
+                .report()
+                .losses
+                .iter()
+                .any(|loss| loss.message.contains(text))
+        };
+        assert!(reports("stated with a constant section"));
+        assert_eq!(reports("from the feature form alone"), form_only);
+    }
+}
+
+#[test]
+fn decode_keeps_a_sweep_form_native_beside_another_recipe() {
+    for recipe in ["protblend", "protextrude", "unknownrecipe"] {
+        let result = CreoCodec
+            .decode(
+                &mut Cursor::new(protrusion_row_with_recipe(4, recipe)),
+                &DecodeOptions::default(),
+            )
+            .expect("decode");
+        let feature = design::feature(result.ir(), 4);
+        assert_eq!(design::native_kind(feature), "creo:917", "{recipe}");
+    }
+}
+
+#[test]
+fn decode_types_a_trajectory_sweep_form_with_an_unread_path() {
+    let result = CreoCodec
+        .decode(
+            &mut Cursor::new(protrusion_row_of_form(4)),
+            &DecodeOptions::default(),
+        )
+        .expect("decode");
+    let feature = design::feature(result.ir(), 4);
+    let FeatureOperation::Sweep(sweep) = &feature.definition.operation else {
+        panic!("a sweep: {:#?}", feature.definition.operation);
+    };
+    assert_eq!(sweep.path.picks, Picks::Unread);
+    assert_eq!(sweep.output.boolean, Some(Boolean::NewBody));
+    assert_eq!(
+        wire::coverage_count(
+            result.report(),
+            crate::coverage::TRANSFERRED_INCOMPLETE_PATH_SWEEP_FEATURE_COUNT.as_str()
+        ),
+        1
+    );
+}
+
+#[test]
+fn decode_keeps_a_blend_form_without_two_owned_sections_native() {
+    let result = CreoCodec
+        .decode(
+            &mut Cursor::new(protrusion_row_of_form(8)),
+            &DecodeOptions::default(),
+        )
+        .expect("decode");
+    let feature = design::feature(result.ir(), 4);
+
+    assert_eq!(design::native_kind(feature), "creo:917");
+}
+
+/// One class-979 row of feature 7, and a datum-plane row of feature 9 after it.
+fn coordinate_system_rows() -> Vec<u8> {
+    [
+        [
+            7, 0xeb, 0x04, 0, 0x10, 1, 0x80, 0x80, 0, 0xe4, 0xe3, 0xf6, 0x83, 0xd3, 0xe1, 0xe3,
+        ],
+        [
+            9, 0xeb, 0x04, 0, 0x10, 1, 0x80, 0x80, 0, 0xe4, 0xe3, 0xf6, 0x83, 0x9b, 0xe1, 0xe1,
+        ],
+    ]
+    .concat()
+}
+
+fn decode_coordinate_system(act_entity: Vec<u8>) -> cadmpeg_ir::codec::DecodeResult {
+    let data = build_prt(
+        "c",
+        &[
+            ("ActEntity", act_entity),
+            ("AllFeatur", coordinate_system_rows()),
+            (
+                "MdlRefInfo",
+                b"\xf7\x71\x09\x01\x09Datum Plane id 9\0\x09\x09".to_vec(),
+            ),
+        ],
+    );
+    CreoCodec
+        .decode(&mut Cursor::new(data), &DecodeOptions::default())
+        .expect("decode")
+}
+
+fn loss_count(result: &cadmpeg_ir::codec::DecodeResult, code: crate::loss::CreoLossCode) -> usize {
+    result
+        .report()
+        .losses
+        .iter()
+        .filter(|loss| loss.code == code.kind())
+        .count()
+}
+
+#[test]
+fn an_active_entity_coordinate_system_states_its_datum_frame() {
+    let result = decode_coordinate_system(coordinate_system_payload(7, UNIT_FRAME));
+    let feature = design::feature(result.ir(), 7);
+    assert_eq!(feature.name.as_deref(), Some("CS0"));
+    let frame = design::datum_frame(feature).expect("stored frame");
+    assert_eq!(frame.origin, FinitePoint3::ZERO);
+    for (axis, expected) in [
+        (frame.x_axis, [1.0, 0.0, 0.0]),
+        (frame.y_axis, [0.0, 1.0, 0.0]),
+        (frame.z_axis, [0.0, 0.0, 1.0]),
+    ] {
+        assert_eq!(<[f64; 3]>::from(*axis.as_raw()), expected);
+    }
+    let place = |id: &str| {
+        result
+            .ir()
+            .design
+            .containers
+            .iter()
+            .find_map(|container| match container {
+                cadmpeg_ir::design::container::Container::Ordered { members, .. } => {
+                    members.iter().position(|member| {
+                        matches!(
+                            member,
+                            cadmpeg_ir::design::refs::Member::Feature(feature)
+                                if feature.as_str() == id
+                        )
+                    })
+                }
+                _ => None,
+            })
+            .expect("timeline member")
+    };
+    assert!(place("creo:model:feature#7") < place("creo:model:feature#9"));
+    assert!(result.ir().geometry.bodies.is_empty());
+    for code in [
+        crate::loss::CreoLossCode::DatumRecordUnresolved,
+        crate::loss::CreoLossCode::FeatureCoordinateSystemAxesAssumed,
+    ] {
+        assert_eq!(loss_count(&result, code), 0);
+    }
+}
+
+#[test]
+fn a_rotated_coordinate_system_reports_the_assumed_axis_order() {
+    // x = (0, 1, 0), y = (-1, 0, 0), z = (0, 0, 1).
+    let result = decode_coordinate_system(coordinate_system_payload(
+        7,
+        b"\x18\x0f\x18\x10\x18\xe5\x18\x0f\x18\xe5",
+    ));
+    let frame = design::datum_frame(design::feature(result.ir(), 7)).expect("stored frame");
+    assert_eq!(<[f64; 3]>::from(*frame.x_axis.as_raw()), [0.0, 1.0, 0.0]);
+    assert_eq!(<[f64; 3]>::from(*frame.y_axis.as_raw()), [-1.0, 0.0, 0.0]);
+    assert_eq!(
+        loss_count(
+            &result,
+            crate::loss::CreoLossCode::FeatureCoordinateSystemAxesAssumed
+        ),
+        1
+    );
+}
+
+#[test]
+fn a_coordinate_system_without_one_right_handed_frame_stays_an_unread_datum() {
+    let oblique = b"\x0f\x18\xe4\x0f\x0f\x18\x18\xe4\x0f\x18\xe5";
+    let left_handed = b"\x0f\x18\xe5\x0f\x18\xe5\x10\x18\xe5";
+    let incomplete = b"\x0f\x18\xe5\x0f\x18\xe5";
+    let repeated = [
+        coordinate_system_payload(7, UNIT_FRAME),
+        coordinate_system_payload(7, UNIT_FRAME),
+    ]
+    .concat();
+    for payload in [
+        coordinate_system_payload(7, oblique),
+        coordinate_system_payload(7, left_handed),
+        coordinate_system_payload(7, incomplete),
+        repeated,
+    ] {
+        let result = decode_coordinate_system(payload);
+        assert_eq!(design::datum_frame(design::feature(result.ir(), 7)), None);
+        assert_eq!(
+            loss_count(&result, crate::loss::CreoLossCode::DatumRecordUnresolved),
+            1
+        );
     }
 }

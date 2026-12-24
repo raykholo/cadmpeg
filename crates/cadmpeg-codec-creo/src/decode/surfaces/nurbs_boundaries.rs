@@ -18,6 +18,7 @@ const EPS_BOUNDARY_EXTENT: f64 = 1.0e-9;
 const EPS_WEIGHT_SYMMETRY: f64 = 1.0e-12;
 const EPS_PARAMETER_AGREEMENT: f64 = 1.0e-12;
 const EPS_ENDPOINT_AGREEMENT: f64 = 1.0e-12;
+const EPS_STORED_ANGLE: f64 = 1.0e-9;
 
 struct JoinedRefusals<'a>(&'a [String]);
 
@@ -223,6 +224,48 @@ pub(in super::super) fn nurbs_plane_boundary_curve(
     candidates.next().is_none().then_some(())?;
     Some(CurveGeometry::Solved(SolvedCurveGeometry::Nurbs(
         boundary.curve,
+    )))
+}
+
+/// The angular (`u`) boundary of a fillet carrier at `angle`.
+///
+/// Returns nothing unless exactly one end of the `u` domain holds the angle.
+fn angular_boundary(
+    nurbs: &NurbsSurface,
+    surface_id: u32,
+    angle: f64,
+    refusal: &mut crate::lane_refusal::LaneRefusals,
+) -> Option<NurbsSurfaceBoundary> {
+    let knots: &[f64] = nurbs.u_knots();
+    let holds = |end: &f64| (*end - angle).abs() <= EPS_STORED_ANGLE;
+    let at = [holds(knots.first()?), holds(knots.last()?)];
+    let [start, end, ..] = nurbs_surface_boundaries(nurbs, surface_id, refusal)?;
+    match at {
+        [true, false] => Some(start),
+        [false, true] => Some(end),
+        _ => None,
+    }
+}
+
+/// The seam that two fillet carriers share, at the angle that each face's
+/// stored UV chart holds along the edge.
+///
+/// Two half tubes coincide on both angular boundaries, so coincidence alone
+/// does not say which seam an edge runs along.
+pub(in super::super) fn shared_fillet_seam_curve(
+    first: &NurbsSurface,
+    first_surface_id: u32,
+    second: &NurbsSurface,
+    second_surface_id: u32,
+    chart_angles: [f64; 2],
+    refusal: &mut crate::lane_refusal::LaneRefusals,
+) -> Option<CurveGeometry> {
+    let first_seam = angular_boundary(first, first_surface_id, chart_angles[0], refusal)?;
+    let second_seam = angular_boundary(second, second_surface_id, chart_angles[1], refusal)?;
+    let tolerance = point_tolerance(surface_poles(first).chain(surface_poles(second)))?;
+    nurbs_curves_match(&first_seam.curve, &second_seam.curve, false, tolerance).then_some(())?;
+    Some(CurveGeometry::Solved(SolvedCurveGeometry::Nurbs(
+        first_seam.curve,
     )))
 }
 

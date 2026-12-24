@@ -5,6 +5,7 @@ use crate::curve::CurveExpressionLine;
 use crate::curve::ExternalRelationSymbols;
 
 mod affine;
+mod angular_endpoints;
 mod cross_section_terminal;
 mod dimensions;
 mod dump;
@@ -14,6 +15,7 @@ mod relation_text_functions;
 mod relations;
 mod rows;
 mod scan;
+mod seam;
 
 fn evaluate_expression_program(
     lines: &[CurveExpressionLine],

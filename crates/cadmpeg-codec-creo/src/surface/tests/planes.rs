@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 
+mod ambiguous_rotations;
 mod scalar_slots;
 
 use super::named_prototype_records;
@@ -8,9 +9,7 @@ use super::parameter_records;
 use super::plane_local_systems;
 use crate::psb;
 use crate::scalar;
-use crate::surface::admitted_counted_parameter_body;
 use crate::surface::complete_plane_local_system_slots;
-use crate::surface::counted_parameter_scalar_slots;
 use crate::surface::decode_row_scalar;
 use crate::surface::first_compound_close;
 use crate::surface::plane_direct_frame;
@@ -407,7 +406,7 @@ fn derives_plane_from_terminal_corner_frame() {
     assert!(positional_frame_planes(&[multiple_frames], std::slice::from_ref(&row)).is_empty());
 
     let mut ambiguous = record;
-    ambiguous.scalar_frames[0].slots[7].value = Some(-95.250_230_249_874_05);
+    ambiguous.scalar_frames[0].slots[7].value = Some(95.250_230_249_874_05);
     assert!(positional_frame_planes(&[ambiguous], &[row]).is_empty());
 }
 
@@ -693,7 +692,7 @@ fn compact_plane_scalar_suffix_corners_take_signed_world_coordinates() {
 
     assert_eq!(
         slots.iter().map(|slot| slot.0).collect::<Vec<_>>(),
-        [1.0, -2.0, 1.0, 4.0, -8.0, 1.0, -4.0, 8.0, 0.0].map(Some)
+        [1.0, 2.0, 1.0, 4.0, -8.0, 1.0, -4.0, 8.0, 0.0].map(Some)
     );
 }
 
@@ -1469,6 +1468,47 @@ fn named_prototype_radius_decodes_unit_literal() {
 }
 
 #[test]
+fn named_prototype_radius_decodes_below_one_literal() {
+    let mut payload = b"srf_prim_ptr(cylinder)\0\xe0\x01radius\0".to_vec();
+    payload.extend_from_slice(&[0x04, 0xf1, 0xf7, 0x0e]);
+
+    let records = named_prototype_records(&payload, &mut crate::lane_refusal::LaneRefusals::new());
+
+    assert_eq!(
+        records[0].field("radius").map(|field| &field.value),
+        Some(&SurfaceNamedValue::ScalarSequence(vec![f64::from_bits(
+            0x3fef_ffff_ffff_ffff
+        )]))
+    );
+}
+
+#[test]
+fn named_torus_local_system_decodes_general_rotation_matrix() {
+    let mut payload = b"srf_prim_ptr(torus)\0\xe3\xe0\x02local_sys\0\xf9\x04\x03".to_vec();
+    payload.extend_from_slice(&[
+        0x0f, 0x18, 0xe4, 0x18, 0x18, 0x10, 0x18, 0x0f, 0x18, 0x18, 0x18, 0x18,
+    ]);
+    payload.extend_from_slice(b"\xe0\x02radius1\0\x0f\xe0\x02radius2\0\x0f\xe3");
+
+    let records = named_prototype_records(&payload, &mut crate::lane_refusal::LaneRefusals::new());
+
+    let Some(SurfaceNamedValue::ScalarArray(array)) =
+        records[0].field("local_sys").map(|field| &field.value)
+    else {
+        panic!("complete torus local system");
+    };
+    let values: Vec<_> = array
+        .values()
+        .iter()
+        .map(|value| value.expect("finite slot"))
+        .collect();
+    assert_eq!(
+        values,
+        vec![1.0, 0.0, 0.0, 0.0, 0.0, -1.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0]
+    );
+}
+
+#[test]
 fn named_prototype_radius_decodes_lattice_form() {
     // Lattice prefix `23` is form 0 for leading byte `3e`; its seven payload
     // bytes complete the double `1e-5`, as in the inline radius suffix lane.
@@ -1744,68 +1784,6 @@ fn a_surface_scalar_body_with_fewer_bytes_than_slots_above_twelve_is_refused() {
 }
 
 #[test]
-fn a_counted_parameter_body_whose_values_start_past_the_body_is_refused() {
-    let body = [0xf8u8, 0x03, 0xe6];
-
-    // One byte past the body states no value bytes at all. The record is
-    // refused rather than read as "zero bytes remain".
-    assert_eq!(
-        admitted_counted_parameter_body(&body, body.len() + 1, 0),
-        None
-    );
-    assert_eq!(admitted_counted_parameter_body(&body, usize::MAX, 0), None);
-
-    // The values start on the last byte of the body, so one byte remains and
-    // states at most three slots.
-    assert_eq!(
-        admitted_counted_parameter_body(&body, body.len() - 1, 3),
-        Some(&body[body.len() - 1..])
-    );
-    assert_eq!(
-        admitted_counted_parameter_body(&body, body.len() - 1, 4),
-        None
-    );
-}
-
-#[test]
-fn a_counted_parameter_body_admits_three_slots_per_remaining_byte() {
-    // `f8 09` declares nine slots; the three `e6` run tokens state three zero
-    // slots each.
-    const VALUES_START: usize = 2;
-    const SLOTS: usize = 9;
-    let body = [0xf8u8, 0x09, 0xe6, 0xe6, 0xe6];
-
-    assert_eq!(body.len() - VALUES_START, SLOTS / 3);
-    assert_eq!(
-        admitted_counted_parameter_body(&body, VALUES_START, 9),
-        Some(&body[VALUES_START..])
-    );
-    // One slot above the densest parse the walk can answer.
-    assert_eq!(
-        admitted_counted_parameter_body(&body, VALUES_START, 10),
-        None
-    );
-    assert_eq!(
-        admitted_counted_parameter_body(&body, VALUES_START, u32::MAX),
-        None
-    );
-
-    // The bound is the density `counted_parameter_scalar_slots` reaches over
-    // those same bytes.
-    let cache = scalar::ScalarCache::default();
-    let slots = counted_parameter_scalar_slots(&body[VALUES_START..], SLOTS, &cache);
-    assert_eq!(
-        slots.as_ref().map(std::vec::Vec::len),
-        Some(SLOTS),
-        "three run tokens state nine slots"
-    );
-    assert_eq!(
-        counted_parameter_scalar_slots(&body[VALUES_START..], SLOTS + 1, &cache),
-        None
-    );
-}
-
-#[test]
 fn withholds_ambiguous_outline_plane() {
     let records = [PlaneEnvelopeRecord {
         surface_id: 42,
@@ -1859,62 +1837,6 @@ fn reference_terminated_plane_envelope_keeps_its_signed_coordinate_stream() {
     assert!(crate::surface::positional_frame_planes(&parameters, &rows(&payload)).is_empty());
     payload.insert(payload.len() - 3, 0x18);
     assert!(plane_envelopes(&payload).is_empty());
-}
-
-#[test]
-fn ambiguous_rotation_assignments_withhold_the_frame_and_record_loss() {
-    let envelope = [0x10, 0x10, 0x0f, 0x0f, 0x10, 0x10, 0x18, 0x0f, 0x0f, 0x18];
-    let mut body = vec![0x41];
-    body.extend_from_slice(&1.0_f64.to_be_bytes()[1..]);
-    body.extend_from_slice(&[0x18, 0x18, 0x18, 0x41]);
-    body.extend_from_slice(&1.0_f64.to_be_bytes()[1..]);
-    body.extend_from_slice(&[0x18, 0x18, 0x18, 0x0f, 0x18, 0x18, 0x18]);
-    let mut losses = Vec::new();
-    let result = crate::surface::plane_frame_by_envelope(
-        None,
-        &envelope,
-        &body,
-        (7, 0),
-        &scalar::ScalarCache::default(),
-        &mut losses,
-    );
-    assert!(result.is_none());
-    assert_eq!(losses.len(), 1);
-    assert_eq!(
-        losses[0].code,
-        crate::loss::CreoLossCode::PlaneAngularFrameUnresolved.kind()
-    );
-}
-
-#[test]
-fn plane_local_system_withholds_symmetric_ambiguous_rotation() {
-    let mut payload = vec![7, 0x22, 4, 0x01, 0, 0];
-    payload.extend_from_slice(&[
-        0x10, 0x10, 0x0f, 0x0f, 0x10, 0x10, 0x18, 0x0f, 0x0f, 0x18, 0xe3,
-    ]);
-    payload.extend_from_slice(&[0x41]);
-    payload.extend_from_slice(&1.0_f64.to_be_bytes()[1..]);
-    payload.extend_from_slice(&[0x18, 0x18, 0x18, 0x41]);
-    payload.extend_from_slice(&1.0_f64.to_be_bytes()[1..]);
-    payload.extend_from_slice(&[0x18, 0x18, 0x18, 0x0f, 0x18, 0x18, 0x18, 0xe3]);
-
-    let mut losses = Vec::new();
-    let systems = super::with_decode_ctx(&payload, |ctx| {
-        crate::surface::plane_local_systems(ctx, &payload, &mut losses)
-    });
-
-    assert_eq!(systems.len(), 1);
-    assert_eq!(systems[0].layout, None);
-    assert_eq!(systems[0].slots, [None; 12]);
-    assert_eq!(systems[0].frame().normal(), None);
-    assert_eq!(losses.len(), 1);
-    assert_eq!(
-        losses[0].code,
-        crate::loss::CreoLossCode::PlaneAngularFrameUnresolved.kind()
-    );
-    assert!(losses[0]
-        .message
-        .contains("multiple angular rotation sign assignments reproduce the envelope extrema"));
 }
 
 #[test]

@@ -25,6 +25,7 @@ fn section_solver_saved_points_preserve_incidence_symmetry_and_duplicate_refusal
         declared_count: 1,
         has_prototype: false,
         entity_ref: None,
+        first_row: None,
         rows: vec![crate::feature::definitions::FeatureOrderRow {
             external_id: 14,
             internal_id: 20,

@@ -7,7 +7,7 @@ use cadmpeg_ir::ids::CurveId;
 
 use crate::container::ContainerScan;
 
-use super::feature_history::outputs::{has_rejected_state, owned_section_feature_id};
+use super::feature_history::outputs::{left_out_for_states, owned_section_feature_id};
 use super::native_records::{CreoSketchBucketHeader, CreoSketchTableHeader, CreoSketchTableKind};
 use super::uniqueness::exactly_one;
 
@@ -118,7 +118,7 @@ pub(super) fn sketch_table_headers(
                 declared_count: table.declared_count,
                 entity_ref: table.entity_ref,
             },
-            table.rows.len(),
+            table.stored_rows().count(),
             table.offset,
         )?;
     }
@@ -314,7 +314,7 @@ pub(super) fn sketch_feature_id(sketch: &SketchId) -> Option<IrFeatureId> {
 /// The feature whose row holds the section, where the model lists it.
 pub(super) fn listed_section_feature_id(scan: &ContainerScan, definition_id: u32) -> Option<u32> {
     owned_section_feature_id(scan, definition_id)
-        .filter(|feature_id| !has_rejected_state(scan, *feature_id))
+        .filter(|feature_id| !left_out_for_states(scan, *feature_id))
 }
 
 pub(super) fn section_owner_feature_id(

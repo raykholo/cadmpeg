@@ -844,6 +844,121 @@ fn datum_whose_nonvisible_plane_row_has_no_prototype_stays_unplaced() {
     assert_eq!(datum_operation(&scan, 4), Operation::DatumPlane(None));
 }
 
+/// A positional `NovisGeom` plane row whose local system follows the compound
+/// close of its two scalar slots.
+fn positional_nonvisible_plane_scan(chunk: &[u8]) -> crate::container::ContainerScan<'static> {
+    let mut payload = b"srf_array\0\xf8\x01".to_vec();
+    payload.extend_from_slice(&[7, 0x22, 4, 0x01, 0xf6, 0x00]);
+    payload.extend_from_slice(&[0x18, 0xe6, 0x18, 0xe7, 0x05, 0xe3]);
+    payload.extend_from_slice(chunk);
+    payload.extend_from_slice(&[0xe1, 0xe3]);
+    payload.extend_from_slice(b"crv_array\0\xf3\xf8\0");
+    crate::container::scan_bytes_ok(crate::test_support::build_prt(
+        "c",
+        &[("ND:0:NovisGeom:0", payload)],
+    ))
+}
+
+#[test]
+fn datum_places_its_owned_nonvisible_plane_from_the_positional_local_system() {
+    let scan = positional_nonvisible_plane_scan(&[
+        0x0f, 0x18, 0xe5, 0x10, 0x18, 0xe5, 0x10, 0x18, 0xe4, 0x48, 0x2e, 0x00,
+    ]);
+    assert_eq!(
+        datum_operation(&scan, 4),
+        Operation::DatumPlane(PlaneFrame::new(
+            Point3::new(0.0, 0.0, -15.0),
+            Vector3::new(0.0, 0.0, -1.0),
+            Vector3::new(1.0, 0.0, 0.0),
+        ))
+    );
+}
+
+#[test]
+fn a_copied_datum_states_no_plane_from_its_row() {
+    let mut scan = positional_nonvisible_plane_scan(&[
+        0x0f, 0x18, 0xe5, 0x10, 0x18, 0xe5, 0x10, 0x18, 0xe4, 0x48, 0x2e, 0x00,
+    ]);
+    scan.features
+        .copy_groups
+        .push(crate::feature::groups::CopyGroup {
+            header_id: 9,
+            kind: crate::feature::groups::CopyGroupKind::Mirror,
+            copy_ids: std::collections::BTreeSet::from([4]),
+        });
+    assert_eq!(datum_operation(&scan, 4), Operation::DatumPlane(None));
+}
+
+#[test]
+fn a_datum_row_that_repeats_an_earlier_datum_frame_states_no_plane() {
+    let chunk = [
+        0x0f, 0x18, 0xe5, 0x10, 0x18, 0xe5, 0x10, 0x18, 0xe4, 0x48, 0x2e, 0x00,
+    ];
+    let mut payload = b"srf_array\0\xf8\x02".to_vec();
+    for (row, feature) in [(7, 4), (8, 5)] {
+        payload.extend_from_slice(&[row, 0x22, feature, 0x01, 0xf6, 0x00]);
+        payload.extend_from_slice(&[0x18, 0xe6, 0x18, 0xe7, 0x05, 0xe3]);
+        payload.extend_from_slice(&chunk);
+        payload.extend_from_slice(&[0xe1, 0xe3, 0x00, 0xe1, 0xf6, 0xf6, 0xe3]);
+    }
+    payload.extend_from_slice(b"crv_array\0\xf3\xf8\0");
+    let mut scan = crate::container::scan_bytes_ok(crate::test_support::build_prt(
+        "c",
+        &[("ND:0:NovisGeom:0", payload)],
+    ));
+    for feature_id in [4, 5] {
+        scan.features.rows.push(crate::feature::rows::FeatureRow {
+            feature_id,
+            root_schema_class: Some(SchemaClass::DatumPlane),
+            stream_offset: 0,
+            body: vec![0; 2].try_into().expect("row header"),
+            body_offset: 0,
+            offset: 0,
+        });
+    }
+    assert!(matches!(
+        datum_operation(&scan, 4),
+        Operation::DatumPlane(Some(_))
+    ));
+    assert_eq!(datum_operation(&scan, 5), Operation::DatumPlane(None));
+    scan.features.rows.clear();
+    assert!(matches!(
+        datum_operation(&scan, 5),
+        Operation::DatumPlane(Some(_))
+    ));
+}
+
+#[test]
+fn a_frame_compares_without_its_terminator_and_array_close() {
+    assert_eq!(super::frame_bytes(&[0x0f, 0x10, 0xe1]), [0x0f, 0x10]);
+    assert_eq!(
+        super::frame_bytes(&[0x0f, 0x10, 0xe1, 0xf7, 0x0f]),
+        [0x0f, 0x10]
+    );
+    assert_eq!(super::frame_bytes(&[0x0f, 0xe1, 0x10]), [0x0f, 0xe1, 0x10]);
+}
+
+#[test]
+fn datum_places_a_positional_local_system_with_a_counted_zero_tail() {
+    let scan = positional_nonvisible_plane_scan(&[
+        0x18, 0xe4, 0x0f, 0x18, 0x0f, 0x18, 0x10, 0x18, 0xe7, 0x04,
+    ]);
+    assert_eq!(
+        datum_operation(&scan, 4),
+        Operation::DatumPlane(PlaneFrame::new(
+            Point3::new(0.0, 0.0, 0.0),
+            Vector3::new(1.0, 0.0, 0.0),
+            Vector3::new(0.0, 0.0, -1.0),
+        ))
+    );
+}
+
+#[test]
+fn datum_with_an_unread_positional_local_system_stays_unplaced() {
+    let scan = positional_nonvisible_plane_scan(&[0x0f, 0x18]);
+    assert_eq!(datum_operation(&scan, 4), Operation::DatumPlane(None));
+}
+
 #[test]
 fn datum_whose_counted_surface_frame_is_incomplete_stays_unplaced() {
     let mut payload = b"srf_array\0\xf8\x02".to_vec();
@@ -856,6 +971,36 @@ fn datum_whose_counted_surface_frame_is_incomplete_stays_unplaced() {
         &[("ND:0:NovisGeom:0", payload)],
     ));
     assert_eq!(datum_operation(&scan, 4), Operation::DatumPlane(None));
+}
+
+#[test]
+fn datum_reads_its_prototype_beside_an_unoriented_plane_slot() {
+    let scan = |orientation: u8| {
+        let mut payload = b"srf_array\0\xf8\x02".to_vec();
+        payload.extend_from_slice(&[7, 0x22, 4, 0x01, 0, 0]);
+        payload.extend_from_slice(b"srf_prim_ptr(plane)\0\xe0\x02local_sys\0\xf9\x04\x03");
+        payload.extend_from_slice(&[0x0f, 0x18, 0xe6, 0x0f, 0x18, 0x10, 0x18, 0xe6]);
+        payload.extend_from_slice(b"\xe0\x00parent_feats\0\xf8\x01\x04\xe3");
+        payload.extend_from_slice(&[8, 0x22, 5, orientation, 0xf6, 0x00]);
+        payload.extend_from_slice(&[0x18, 0xe6, 0x18, 0xe7, 0x05, 0xe3]);
+        payload.extend_from_slice(&[0x0f, 0x18, 0xe5, 0x10, 0x18, 0xe5, 0x10, 0x18, 0xe6]);
+        payload.extend_from_slice(&[0xe1, 0xe3, 0x00, 0xe1, 0xf6, 0xf6]);
+        payload.extend_from_slice(b"crv_array\0\xf3\xf8\0");
+        crate::container::scan_bytes_ok(crate::test_support::build_prt(
+            "c",
+            &[("ND:0:NovisGeom:0", payload)],
+        ))
+    };
+    assert_eq!(
+        datum_operation(&scan(0x00), 4),
+        Operation::DatumPlane(PlaneFrame::new(
+            Point3::new(0.0, 0.0, 0.0),
+            Vector3::new(0.0, 1.0, 0.0),
+            Vector3::new(1.0, 0.0, 0.0),
+        ))
+    );
+    // `02` is no orientation, so the array lacks one of its two slots.
+    assert_eq!(datum_operation(&scan(0x02), 4), Operation::DatumPlane(None));
 }
 
 #[test]
@@ -885,4 +1030,99 @@ fn datum_with_incomplete_nonvisible_local_system_stays_unplaced() {
         &[("ND:0:NovisGeom:0", payload)],
     ));
     assert_eq!(datum_operation(&scan, 4), Operation::DatumPlane(None));
+}
+
+#[test]
+fn a_cap_extrusion_starts_on_the_section_plane_only_at_its_start_cap() {
+    use crate::decode::operation::ExtrudeExtent;
+    use crate::feature::entity::{entry_payload, FeatureEntityTable, FeatureEntityTableEntry};
+    use crate::placement::FeatureSectionTransform;
+    use crate::surface::{
+        BoundaryType, PlaneEnvelope, PlaneEnvelopeRecord, SurfaceKind, SurfaceRow,
+    };
+    use cadmpeg_ir::scalar::NonZeroLength;
+
+    let entry = |id, class_id, source| FeatureEntityTableEntry {
+        entity_id: id,
+        payload: entry_payload(class_id, source, None, None),
+        prefixed: false,
+        offset: 0,
+        end_offset: 0,
+    };
+    let mut scan = crate::test_support::empty_container_scan();
+    scan.features.entity_tables.push(FeatureEntityTable::new(
+        7,
+        29,
+        vec![
+            entry(31, 204, None),
+            entry(32, 203, None),
+            entry(33, 200, Some(4)),
+        ],
+        &std::collections::BTreeSet::new(),
+        0,
+    ));
+    for (id, station) in [(31, 15.0), (32, 20.0)] {
+        scan.surfaces.rows.push(SurfaceRow {
+            id,
+            kind: SurfaceKind::Plane,
+            feature_id: 7,
+            reversed: false,
+            boundary_type: BoundaryType::Code00,
+            next_surface: 0,
+            offset: 0,
+        });
+        scan.planes.envelopes.push(PlaneEnvelopeRecord {
+            surface_id: id,
+            body: Vec::new(),
+            envelope: PlaneEnvelope::Standard {
+                bounds_2d: [[None, None], [None, None]],
+                corners_3d: [
+                    [Some(-1.0), Some(station), Some(-1.0)],
+                    [Some(1.0), Some(station), Some(1.0)],
+                ],
+            },
+            corner_coordinate_equal: [Some(false), Some(true), Some(false)],
+            scalar_tokens: Vec::new(),
+            row_offset: 0,
+            offset: 0,
+        });
+    }
+    let ir = CadIr::empty();
+    let sources = crate::decode::source_carriers::SourceUnitCarriers::default();
+    // The section normal is +y: cross of u = +x and v = -z.
+    let section_at = |station| {
+        FeatureSectionTransform::new(
+            917,
+            Some(7),
+            [0.0, station, 0.0],
+            [1.0, 0.0, 0.0],
+            [0.0, 0.0, -1.0],
+            0,
+        )
+        .expect("section frame")
+    };
+    let travel = Some(ExtrudeExtent::OneSided(
+        NonZeroLength::new(5.0).expect("length"),
+    ));
+    // The start cap, then neither cap, then the end cap, on the section plane.
+    for (station, on_section) in [(15.0, true), (10.0, false), (20.0, false)] {
+        scan.features.section_transforms.clear();
+        scan.features.section_transforms.push(section_at(station));
+        assert_eq!(
+            super::linear_extrusion_extent_and_direction(&scan, &ir, &sources, 7)
+                .expect("admitted"),
+            Some(((travel, [0.0, 1.0, 0.0]), on_section)),
+            "section at {station}"
+        );
+    }
+    // A repeated start envelope states no station.
+    scan.features.section_transforms[0] = section_at(15.0);
+    let repeated = scan.planes.envelopes[0].clone();
+    scan.planes.envelopes.push(repeated);
+    assert!(!crate::decode::sweep::planes::start_cap_lies_on_section(
+        &scan,
+        7,
+        &scan.features.section_transforms[0],
+        [0.0, 1.0, 0.0]
+    ));
 }
