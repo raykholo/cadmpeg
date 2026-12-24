@@ -9,12 +9,12 @@ use cadmpeg_ir::math::array::cross;
 use std::collections::BTreeMap;
 
 use cadmpeg_core::CodecError;
-use cadmpeg_ir::design::units::UnitSymbol;
 use cadmpeg_ir::products::ProductDefinitionKind;
 use cadmpeg_ir::report::loss::LossNote;
 
 use crate::loss::AlibreLossCode;
 use crate::part21::{Instance, Part21, Value};
+use crate::units::{display_units, DisplayUnits};
 
 /// Millimetres per model unit of the stream.
 const CM_TO_MM: f64 = 10.0;
@@ -51,7 +51,10 @@ pub(crate) enum ParameterKind {
     Integer(i64),
 }
 
-/// The unit code of a `DOUBLEPARAMETER` (attribute 5) that holds a unitless real.
+/// The unit code of a `DOUBLEPARAMETER` (attribute 5) that holds a length.
+const LENGTH_CODE: i64 = 0;
+
+/// The unit code of a `DOUBLEPARAMETER` that holds a unitless real.
 const UNITLESS_CODE: i64 = 3;
 
 /// A `DOUBLEPARAMETER`, `ANGLEPARAMETER` or `INTEGERPARAMETER` record.
@@ -263,7 +266,7 @@ pub(crate) struct DimensionAnnotation {
 
 #[derive(Debug, Default)]
 pub(crate) struct History {
-    pub(crate) length_unit: Option<UnitSymbol>,
+    pub(crate) display_units: DisplayUnits,
     pub(crate) parameters: Vec<Parameter>,
     pub(crate) dimension_annotations: Vec<DimensionAnnotation>,
     pub(crate) features: Vec<Feature>,
@@ -518,10 +521,21 @@ impl<'a> Reader<'a> {
                     .arg(11)
                     .and_then(Value::as_real)
                     .ok_or_else(|| bad("a DOUBLEPARAMETER has no value"))?;
-                if instance.arg(5).and_then(Value::as_int) == Some(UNITLESS_CODE) {
-                    (ParameterKind::Real, number)
-                } else {
-                    (ParameterKind::Length, number * CM_TO_MM)
+                match instance.arg(5).and_then(Value::as_int) {
+                    Some(UNITLESS_CODE) => (ParameterKind::Real, number),
+                    Some(LENGTH_CODE) => (ParameterKind::Length, number * CM_TO_MM),
+                    code => {
+                        let code = code.map_or_else(
+                            || "no unit code".to_owned(),
+                            |code| format!("the unit code {code}"),
+                        );
+                        self.history
+                            .losses
+                            .push(AlibreLossCode::HistoryParameterUnitAssumed.note(format!(
+                            "parameter {name} is a DOUBLEPARAMETER with {code}; it is read as a length in centimetres"
+                        )));
+                        (ParameterKind::Length, number * CM_TO_MM)
+                    }
                 }
             }
             "INTEGERPARAMETER" => {
@@ -1186,27 +1200,6 @@ enum Read {
     Unmapped(&'static str),
 }
 
-fn length_unit(part: &Part21) -> Option<UnitSymbol> {
-    let mut formats = part.instances.values().filter(|record| {
-        record.name == "MEASUREMENTFORMATPAIR"
-            && record.arg(0).and_then(Value::as_str) == Some("Distance Format")
-    });
-    let pair = formats.next()?;
-    if formats.next().is_some() {
-        return None;
-    }
-    let format = part.of(pair.arg(1)?.as_ref()?, "MEASUREMENTFORMAT")?;
-    let segments = format.arg(0)?.refs()?;
-    let [segment] = segments.as_slice() else {
-        return None;
-    };
-    let segment = part.of(*segment, "MEASUREMENTSEGMENTFORMAT")?;
-    match (segment.arg(6)?.as_str()?, segment.arg(10)?.as_real()?) {
-        ("\"", 25.4) => Some(UnitSymbol::In),
-        _ => None,
-    }
-}
-
 /// Reads the feature history, or `None` where the stream names another schema
 /// or holds no part state context.
 pub(crate) fn read(part: &Part21) -> Result<Option<History>, CodecError> {
@@ -1235,7 +1228,7 @@ pub(crate) fn read(part: &Part21) -> Result<Option<History>, CodecError> {
         axis_at: BTreeMap::new(),
         history: History {
             document_subtype: document_subtype(part),
-            length_unit: length_unit(part),
+            display_units: display_units(part),
             ..History::default()
         },
     };
@@ -1824,6 +1817,73 @@ mod tests {
     use super::*;
     use cadmpeg_core::decode::{DecodeArena, DecodeContext, DecodePolicy};
     use cadmpeg_ir::report::Severity;
+
+    #[test]
+    fn a_parameter_states_what_its_unit_code_and_its_two_texts_leave_open() {
+        let arena = DecodeArena::new();
+        let policy = DecodePolicy::service();
+        let ctx = DecodeContext::for_loaded_input(&arena, &policy, 0).unwrap();
+        let part = crate::part21::parse(
+            &ctx,
+            b"DATA;\
+            #1=DOUBLEPARAMETER('A','B/2',$,'',0,0,'B/2',$,.F.,.F.,.F.,0.5,0);\
+            #2=DOUBLEPARAMETER('K','',$,'',0,3,'',$,.F.,.F.,.F.,0.5,0);\
+            #3=DOUBLEPARAMETER('C','',$,'',0,7,'',$,.F.,.F.,.F.,0.5,0);\
+            #4=DOUBLEPARAMETER('D','B',$,'',0,0,'B/2',$,.F.,.F.,.F.,0.5,0);ENDSEC;",
+        )
+        .unwrap();
+        let mut reader = Reader {
+            part: &part,
+            parameter_at: BTreeMap::new(),
+            sketch_at: BTreeMap::new(),
+            plane_at: BTreeMap::new(),
+            axis_at: BTreeMap::new(),
+            history: History::default(),
+        };
+        for record in 1..=4 {
+            reader.parameter(record).unwrap();
+        }
+        let read: Vec<_> = reader
+            .history
+            .parameters
+            .iter()
+            .map(|parameter| {
+                (
+                    parameter.kind,
+                    parameter.value,
+                    parameter.equation.as_deref(),
+                )
+            })
+            .collect();
+        assert_eq!(
+            read,
+            [
+                (ParameterKind::Length, 5.0, Some("B/2")),
+                (ParameterKind::Real, 0.5, None),
+                (ParameterKind::Length, 5.0, None),
+                (ParameterKind::Length, 5.0, Some("B")),
+            ]
+        );
+        let losses: Vec<_> = reader
+            .history
+            .losses
+            .iter()
+            .map(|loss| (loss.code.clone(), loss.message.as_str()))
+            .collect();
+        assert_eq!(
+            losses,
+            [
+                (
+                    AlibreLossCode::HistoryParameterUnitAssumed.kind(),
+                    "parameter C is a DOUBLEPARAMETER with the unit code 7; it is read as a length in centimetres"
+                ),
+                (
+                    AlibreLossCode::HistoryParameterEquationAssumed.kind(),
+                    "parameter D states the equation \"B\" and the second text \"B/2\"; the first is read"
+                ),
+            ]
+        );
+    }
 
     #[test]
     fn a_sweep_names_the_record_class_of_an_unread_path() {

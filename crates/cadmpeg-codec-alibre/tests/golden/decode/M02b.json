@@ -1439,7 +1439,7 @@
               "value": {
                 "measures": [],
                 "refs": [],
-                "text": "5[mm]"
+                "text": "0.1968503937007874[in]"
               }
             }
           },
@@ -1462,12 +1462,6 @@
           },
           "scope": "alibre:xref:product-definition#m0",
           "source_settings": {},
-          "unit": [
-            {
-              "power": 1,
-              "symbol": "mm"
-            }
-          ],
           "value": {
             "kind": "number",
             "value": 5.0
@@ -1481,7 +1475,7 @@
               "value": {
                 "measures": [],
                 "refs": [],
-                "text": "10[mm]"
+                "text": "0.393700787401575[in]"
               }
             }
           },
@@ -1571,12 +1565,6 @@
               }
             }
           },
-          "unit": [
-            {
-              "power": 1,
-              "symbol": "mm"
-            }
-          ],
           "value": {
             "kind": "number",
             "value": 10.0
@@ -1590,7 +1578,7 @@
               "value": {
                 "measures": [],
                 "refs": [],
-                "text": "20[mm]"
+                "text": "0.78740157480315[in]"
               }
             }
           },
@@ -1680,12 +1668,6 @@
               }
             }
           },
-          "unit": [
-            {
-              "power": 1,
-              "symbol": "mm"
-            }
-          ],
           "value": {
             "kind": "number",
             "value": 20.0
@@ -6791,6 +6773,7 @@
             }
           },
           "units": {
+            "angle": "deg",
             "length": "in"
           }
         },
@@ -6844,6 +6827,7 @@
             }
           },
           "units": {
+            "angle": "deg",
             "length": "in"
           }
         }
@@ -7347,7 +7331,7 @@
             "namespace": "alibre"
           }
         },
-        "message": "component P03a: document profile pairs other than subType and the primary length unit, measurement format controls, font, hatch, configuration, and version records are not mapped",
+        "message": "component P03a: document profile pairs other than subType and the primary length and angle units, measurement format controls, font, hatch, configuration, and version records are not mapped",
         "severity": "warning"
       },
       {
@@ -7383,7 +7367,7 @@
             "namespace": "alibre"
           }
         },
-        "message": "component P16a: document profile pairs other than subType and the primary length unit, measurement format controls, font, hatch, configuration, and version records are not mapped",
+        "message": "component P16a: document profile pairs other than subType and the primary length and angle units, measurement format controls, font, hatch, configuration, and version records are not mapped",
         "severity": "warning"
       }
     ],

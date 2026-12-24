@@ -223,7 +223,7 @@ A spatial sketch state has a position in the modeling feature index sequence (§
 
 ### 4.4 Parameters
 
-`DOUBLEPARAMETER` holds the name (0), the equation text or the empty string (1), a GUID or null (2), the unit code (5), and the value (11). The unit code is 0 for a length, and the value is in centimetres; the unit code 3 is a unitless real, and its value is unscaled. `INTEGERPARAMETER` holds the same attributes, with the unit code 2 and an integer value (11). `ANGLEPARAMETER` holds the name (0), a GUID or null (2), and the `ANGLEUV` of the value (11), whose attribute 0 is the angle in radians. `PARAMETERTABLE` attribute 0 lists the parameters of the part. A parameter name starts with `D` for a distance, `R` for a radius, and `A` for an angle.
+`DOUBLEPARAMETER` holds the name (0), the equation text or the empty string (1), a GUID or null (2), the unit code (5), and the value (11). The unit code is 0 for a length, and the value is in centimetres; the unit code 3 is a unitless real, and its value is unscaled. `INTEGERPARAMETER` holds the same attributes, with the unit code 2 and an integer value (11). `ANGLEPARAMETER` holds the name (0), a GUID or null (2), the unit code 1 (5), and the `ANGLEUV` of the value (11), whose attribute 0 is the angle in radians. `PARAMETERTABLE` attribute 0 lists the parameters of the part. A parameter name starts with `D` for a distance, `R` for a radius, and `A` for an angle.
 
 An equation is the name of another parameter, optionally followed by `/` and a positive number. `smp_box` stores both forms: `AD_Thickness` and `AD_Thickness/2`. The number has no unit. The value (11) is the evaluated equation, and attribute 6 repeats the text of attribute 1.
 
@@ -306,9 +306,19 @@ A signature whose target is an edge resolves a fillet edge. The fillet replaces 
 
 A signature that does not resolve keeps its text as the native selection of an unread selection, and the decode reports `alibre/history.edge-selection-unresolved` or `alibre/history.face-selection-unresolved` for that selection alone; for a sketch on a face that a later feature split, the report states the number of faces the face was split into.
 
-### 4.8 Primary length display unit
+### 4.8 Display units
 
-`MEASUREMENTFORMATPAIR` attribute 0 names a format role; attribute 1 references a `MEASUREMENTFORMAT`. The role `Distance Format` selects the primary length display. `MEASUREMENTFORMAT` attribute 0 lists its `MEASUREMENTSEGMENTFORMAT` records. A single segment with the suffix `"` at attribute 6 and the scale 25.4 at attribute 10 states inches. `MEASUREMENT` attribute 1 references the format used by a dimension. The primary length display unit is independent of the centimetre storage unit.
+`MEASUREMENTFORMATPAIR` attribute 0 names a format role; attribute 1 references a `MEASUREMENTFORMAT`. The role `Distance Format` selects the primary length display. `MEASUREMENTFORMAT` attribute 0 lists its `MEASUREMENTSEGMENTFORMAT` records. The role `Angle Format` selects the angle display. A single segment states its unit by the suffix at attribute 6 and the scale at attribute 10, which is the unit in millimetres or radians:
+
+| Suffix | Scale | Unit |
+|---|---|---|
+| `"` | 25.4 | inch |
+| `mm` | 1.0 | millimetre |
+| `\X\B0`, the ISO 10303-21 escape of the degree sign | 0.0174532925199433 | degree |
+
+Each committed part and assembly, for example `box`, holds the inch segment as `Distance Format`, the millimetre segment as `Dual Distance Format`, and the degree segment as `Angle Format`. Attribute 0 is 10 for a length and 1 for an angle. `MEASUREMENT` attribute 1 references the format used by a dimension. The display units are independent of the storage units, the centimetre and the radian.
+
+The display units are the authoring units of the definition. No record states a unit for one parameter. A parameter without an equation has the literal of its value in the display unit, else in the storage unit, with the shortest decimal that gives the 15 stored digits: the angle `A1` of `varfillet_revolve` is `90[deg]`. A unitless real, an integer, and a number in an equation have no unit. A `DOUBLEPARAMETER` with a unit code other than 0 and 3 is read as a length in centimetres, and `alibre/history.parameter-unit-assumed` names it.
 
 The decoder maps this single-segment inch form to the product definition's authoring length unit. Other profile settings and measurement format controls retain `alibre/history.presentation-unmapped`.
 

@@ -570,7 +570,7 @@
               "value": {
                 "measures": [],
                 "refs": [],
-                "text": "0.1[mm]"
+                "text": "0.00393700787401575[in]"
               }
             }
           },
@@ -588,12 +588,6 @@
           "native_options": {},
           "scope": "alibre:model:product-definition#root",
           "source_settings": {},
-          "unit": [
-            {
-              "power": 1,
-              "symbol": "mm"
-            }
-          ],
           "value": {
             "kind": "number",
             "value": 0.1
@@ -632,12 +626,6 @@
           "native_options": {},
           "scope": "alibre:model:product-definition#root",
           "source_settings": {},
-          "unit": [
-            {
-              "power": 1,
-              "symbol": "mm"
-            }
-          ],
           "value": {
             "kind": "number",
             "value": 1.0
@@ -676,12 +664,6 @@
           "native_options": {},
           "scope": "alibre:model:product-definition#root",
           "source_settings": {},
-          "unit": [
-            {
-              "power": 1,
-              "symbol": "mm"
-            }
-          ],
           "value": {
             "kind": "number",
             "value": 0.5
@@ -720,12 +702,6 @@
           "native_options": {},
           "scope": "alibre:model:product-definition#root",
           "source_settings": {},
-          "unit": [
-            {
-              "power": 1,
-              "symbol": "mm"
-            }
-          ],
           "value": {
             "kind": "number",
             "value": 0.5
@@ -764,12 +740,6 @@
           "native_options": {},
           "scope": "alibre:model:product-definition#root",
           "source_settings": {},
-          "unit": [
-            {
-              "power": 1,
-              "symbol": "mm"
-            }
-          ],
           "value": {
             "kind": "number",
             "value": 0.5
@@ -783,7 +753,7 @@
               "value": {
                 "measures": [],
                 "refs": [],
-                "text": "1[mm]"
+                "text": "0.0393700787401575[in]"
               }
             }
           },
@@ -801,12 +771,6 @@
           "native_options": {},
           "scope": "alibre:model:product-definition#root",
           "source_settings": {},
-          "unit": [
-            {
-              "power": 1,
-              "symbol": "mm"
-            }
-          ],
           "value": {
             "kind": "number",
             "value": 1.0
@@ -820,7 +784,7 @@
               "value": {
                 "measures": [],
                 "refs": [],
-                "text": "1.5[mm]"
+                "text": "0.0590551181102362[in]"
               }
             }
           },
@@ -910,12 +874,6 @@
               }
             }
           },
-          "unit": [
-            {
-              "power": 1,
-              "symbol": "mm"
-            }
-          ],
           "value": {
             "kind": "number",
             "value": 1.5
@@ -4336,6 +4294,7 @@
             "kind": "file"
           },
           "units": {
+            "angle": "deg",
             "length": "in"
           }
         }
@@ -4726,7 +4685,7 @@
             "namespace": "alibre"
           }
         },
-        "message": "document profile pairs other than subType and the primary length unit, measurement format controls, font, hatch, configuration, and version records are not mapped",
+        "message": "document profile pairs other than subType and the primary length and angle units, measurement format controls, font, hatch, configuration, and version records are not mapped",
         "severity": "warning"
       },
       {

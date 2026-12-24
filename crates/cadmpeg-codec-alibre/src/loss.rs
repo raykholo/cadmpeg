@@ -96,6 +96,8 @@ pub(crate) enum AlibreLossCode {
     HistoryParameterEquationUnmapped,
     /// A parameter states an equation beyond a name, or a name divided by a number, that the history reads as ordinary arithmetic, or states two texts of which the first is read.
     HistoryParameterEquationAssumed,
+    /// A `DOUBLEPARAMETER` holds a unit code other than the ones of a length and a unitless real, and is read as a length.
+    HistoryParameterUnitAssumed,
     /// Sheet-metal settings of the part that the rule does not state or maps only as a native option.
     HistorySheetMetalSettingsUnmapped,
     /// A component file of an assembly is not available beside the assembly.
@@ -189,6 +191,7 @@ impl AlibreLossCode {
             Self::HistoryPresentationUnmapped => "history.presentation-unmapped",
             Self::HistoryParameterEquationUnmapped => "history.parameter-equation-unmapped",
             Self::HistoryParameterEquationAssumed => "history.parameter-equation-assumed",
+            Self::HistoryParameterUnitAssumed => "history.parameter-unit-assumed",
             Self::HistorySheetMetalSettingsUnmapped => "history.sheet-metal-settings-unmapped",
             Self::AssemblyMemberUnavailable => "assembly.member-unavailable",
             Self::AssemblyMemberUndecoded => "assembly.member-undecoded",
@@ -255,6 +258,7 @@ impl AlibreLossCode {
             | Self::HistoryPresentationUnmapped
             | Self::HistoryParameterEquationUnmapped
             | Self::HistoryParameterEquationAssumed
+            | Self::HistoryParameterUnitAssumed
             | Self::HistorySheetMetalSettingsUnmapped
             | Self::AssemblyMemberUnavailable
             | Self::AssemblyMemberUndecoded
@@ -325,6 +329,7 @@ impl AlibreLossCode {
             | Self::HistoryPresentationUnmapped
             | Self::HistoryParameterEquationUnmapped
             | Self::HistoryParameterEquationAssumed
+            | Self::HistoryParameterUnitAssumed
             | Self::HistorySheetMetalSettingsUnmapped => LossTaxonomy::FeatureHistoryRetained,
             Self::AssemblyMemberUnavailable
             | Self::AssemblyMemberUndecoded
@@ -412,6 +417,7 @@ mod tests {
                 "history.presentation-unmapped",
                 "history.parameter-equation-unmapped",
                 "history.parameter-equation-assumed",
+                "history.parameter-unit-assumed",
                 "history.sheet-metal-settings-unmapped",
                 "assembly.member-unavailable",
                 "assembly.member-undecoded",
