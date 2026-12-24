@@ -112,7 +112,7 @@ This document uses ASD-STE100 Simplified Technical English.
 
 **Question.** What do the two integers between the entries and the values of `DESIGN_PARAMETER_DATA` state, and how does the stream hold the parameters of a part with more than one configuration?
 
-**Known.** `alibre.md` §4.4.2 gives the form with one set of values. The two integers are 1 and 0 in every corpus part, and each corpus part has one configuration. A stream with other integers is listed by `alibre/source.streams-undecoded`.
+**Known.** `alibre.md` §4.4.2 gives the form with one set of values. The two integers are 1 and 0, also where the parameter count is 0, and each part has one configuration. The first integer agrees with a count of value sets. No stream shows a second set. A stream with other integers is listed by `alibre/source.streams-undecoded`.
 
 **Need.** Save a part with two configurations that give one parameter two values. Then change only the active configuration and save again. Compare the two integers and the values with the configuration records of `STEP_DATA`.
 

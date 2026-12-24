@@ -256,8 +256,8 @@ The stream repeats the parameters of the `PARAMETERTABLE`. All integers and doub
 | --- | --- |
 | `u32` | The parameter count *n*. |
 | *n* entries | A zero byte, a `u8` name length, the name, and a `u32` unit code. |
-| `u32` | 1 in every specimen (ALB-21). |
-| `u32` | 0 in every specimen (ALB-21). |
+| `u32` | 1 (ALB-21). |
+| `u32` | 0 (ALB-21). |
 | *n* values | One for each entry, in entry order. The unit code gives the type. |
 
 | Unit code | Value |
@@ -267,7 +267,7 @@ The stream repeats the parameters of the `PARAMETERTABLE`. All integers and doub
 | 2 | An integer: a 32-bit integer. |
 | 3 | A unitless real: a double. |
 
-A name is the parameter name in upper case: `T04a` states `DEPTH5` for the parameter `Depth5`. The entry order is not the record order of `STEP_DATA`. The stream states no equation and no GUID. `box` states the length `D1` of 1 cm. `varfillet_revolve` states the angle `A1` of π/2. `smp_box` states the integer `AD_BENDRELIEFTYPE` of 1 and the unitless `AD_KFACTOR` of 0.33.
+A name is the parameter name in upper case: `T04a` states `DEPTH5` for the parameter `Depth5`. The unit code of an entry is attribute 5 of the parameter record (§4.4). The entry order is not the record order of `STEP_DATA`: `varfillet_revolve` lists `D2`, `D1`, `A1` here and `A1` first there. A part without parameters stores the count 0 and the two integers, 12 bytes (`P10a`, `P10b`). The stream holds the full double, and `STEP_DATA` writes 15 significant digits of it. The stream states no equation and no GUID. `box` states the length `D1` of 1 cm. `varfillet_revolve` states the angle `A1` of π/2. `smp_box` states the integer `AD_BENDRELIEFTYPE` of 1 and the unitless `AD_KFACTOR` of 0.33.
 
 The parameters, their expressions, and the feature dimensions that they drive come from `STEP_DATA` (§4.4). The decoder reads this stream only to compare it. When each entry names one decoded parameter, without regard to ASCII case, with the same unit and a value within a relative 1e-12, the stream adds nothing to the model. In all other cases, `alibre/source.streams-undecoded` lists it.
 
