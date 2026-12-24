@@ -38,6 +38,7 @@ use crate::decode::feature_history::selections::{
 use crate::decode::feature_record::FeatureRecord;
 use crate::decode::operation::{ChamferPair, Operation};
 use crate::feature::contours::FaceContours;
+use crate::feature::edge_refs::sole_edge_refs;
 use crate::identity::numbered_identity;
 use crate::vecmath::{cross, dot, normalize, scale, sub, unit_length};
 
@@ -535,17 +536,6 @@ fn listed_edges(edges: &BTreeSet<u32>) -> String {
     format!("{}{more}", named.join(", "))
 }
 
-/// The edges a blend was given, where one row of it lists them.
-fn edge_refs<'a>(scan: &'a ContainerScan<'_>, blend: u32) -> Option<&'a [u32]> {
-    let mut lists = scan
-        .features
-        .edge_refs
-        .iter()
-        .filter(|list| list.feature_id == blend);
-    let list = lists.next()?;
-    lists.next().is_none().then_some(list.edges.as_slice())
-}
-
 /// The edges the contour changes of a blend state as taken. `None` where the
 /// blend has no contour changes that read.
 fn stored_taken(scan: &ContainerScan, blend: u32) -> Option<Taken> {
@@ -569,7 +559,10 @@ fn unconfirmed(given: &[u32], taken: &Taken) -> BTreeSet<u32> {
 /// blend contradict each other on.
 fn reference_contradiction(scan: &ContainerScan, record: &FeatureRecord) -> Option<LossNote> {
     let blend = feature_number(&record.id)?;
-    let edges = unconfirmed(edge_refs(scan, blend)?, &stored_taken(scan, blend)?);
+    let edges = unconfirmed(
+        sole_edge_refs(&scan.features.edge_refs, blend)?,
+        &stored_taken(scan, blend)?,
+    );
     (!edges.is_empty()).then(|| {
         crate::loss::CreoLossCode::FeatureBlendEdgesContradicted.note(format!(
             "The edge references and the contour changes of a blend contradict each other on stored edges {}; the edge selection is left unread: {}",
@@ -1044,6 +1037,8 @@ struct Inference {
     size: Option<SizedChamfer>,
     choices: bool,
     origin: Origin,
+    /// The size replaces a stored distance that the finished body contradicts.
+    contradicts_distance: bool,
 }
 
 impl Inference {
@@ -1121,7 +1116,24 @@ struct Blend<'a> {
     number: u32,
     /// The surfaces of the blend.
     made: Vec<u32>,
+    /// What the edges must fit. A stored distance that the finished body
+    /// contradicts is not part of it.
     treatment: Option<Treatment>,
+    contradicts_distance: bool,
+}
+
+/// Whether the faces `made` of a chamfer show one size that is not `distance`
+/// on both supports of every edge.
+fn contradicts(solid: &Solid, made: &[u32], distance: f64) -> bool {
+    replaced_edges(solid, made, Treatment::Chamfer { distance: None })
+        .filter(|edges| chamfer_size(edges, None).is_some())
+        .is_some_and(|edges| {
+            edges
+                .iter()
+                .filter_map(|edge| edge.offsets)
+                .flatten()
+                .any(|across| (length(across) - distance).abs() > LINEAR)
+        })
 }
 
 impl Blend<'_> {
@@ -1133,6 +1145,7 @@ impl Blend<'_> {
     ) -> Inference {
         Inference {
             feature: self.record.id.clone(),
+            contradicts_distance: self.contradicts_distance && size.is_some(),
             picks,
             size,
             choices: self.record.choices,
@@ -1264,6 +1277,20 @@ fn inference(
         .features
         .iter()
         .find(|feature| feature.id == record.id)?;
+    let made = scan
+        .surfaces
+        .rows
+        .iter()
+        .filter(|row| row.feature_id == number)
+        .map(|row| row.id)
+        .collect::<Vec<_>>();
+    let taken = stored_taken(scan, number);
+    let stated = treatment(&feature.definition.operation);
+    // Without stored edges, a face that contradicts the distance is no proof
+    // of an edge.
+    let contradicts_distance = taken.is_some()
+        && matches!(stated, Some(Treatment::Chamfer { distance: Some(distance) })
+            if contradicts(solid, &made, distance));
     let blend = Blend {
         scan,
         solid,
@@ -1271,20 +1298,18 @@ fn inference(
         names,
         record,
         number,
-        made: scan
-            .surfaces
-            .rows
-            .iter()
-            .filter(|row| row.feature_id == number)
-            .map(|row| row.id)
-            .collect(),
-        treatment: treatment(&feature.definition.operation),
+        made,
+        treatment: if contradicts_distance {
+            Some(Treatment::Chamfer { distance: None })
+        } else {
+            stated
+        },
+        contradicts_distance,
     };
-    let taken = stored_taken(scan, number);
     if let Some(confirmed) = taken.as_ref().and_then(|taken| blend.confirmed(taken)) {
         return Some(confirmed);
     }
-    let Some(given) = edge_refs(scan, number) else {
+    let Some(given) = sole_edge_refs(&scan.features.edge_refs, number) else {
         return blend.body_inference();
     };
     // Contours that do not read name no face of a given edge.
@@ -1338,9 +1363,15 @@ fn notes(inference: &Inference) -> Vec<LossNote> {
         )),
     };
     let unnamed = inference.unnamed();
-    inferred
-        .map(|note| crate::loss::CreoLossCode::FeatureBlendEdgeInferred.note(note))
+    let contradiction = inference.contradicts_distance.then(|| {
+        format!(
+            "The stored distance of a chamfer contradicts the setbacks of its faces in the finished body, and the setbacks are stated in its place: {feature}"
+        )
+    });
+    contradiction
         .into_iter()
+        .chain(inferred)
+        .map(|note| crate::loss::CreoLossCode::FeatureBlendEdgeInferred.note(note))
         .chain((unnamed > 0).then(|| {
             crate::loss::CreoLossCode::FeatureBlendEdgesUnnamed.note(format!(
                 "{unnamed} of the {} edges that a blend refers to are stated by their stored identifiers only, because the faces beside them are not known: {feature}",
@@ -1353,7 +1384,8 @@ fn notes(inference: &Inference) -> Vec<LossNote> {
 /// Replaces the edge selection of each round and chamfer whose edges its edge
 /// references or its contour changes state or the finished body settles, and
 /// notes what is inferred. A blend whose edge references and contour changes
-/// contradict each other has an unread selection.
+/// contradict each other has an unread selection. Returns the chamfers whose
+/// stored distance the finished body contradicts.
 pub(super) fn apply(
     scan: &ContainerScan,
     ir: &mut CadIr,
@@ -1361,7 +1393,8 @@ pub(super) fn apply(
     owners: &Owners<'_>,
     names: &Names,
     losses: &mut Vec<LossNote>,
-) {
+) -> BTreeSet<FeatureId> {
+    let mut resized = BTreeSet::new();
     let blends = timeline
         .iter()
         .filter(|record| {
@@ -1372,7 +1405,7 @@ pub(super) fn apply(
         })
         .collect::<Vec<_>>();
     if blends.is_empty() {
-        return;
+        return resized;
     }
     losses.extend(
         blends
@@ -1446,8 +1479,12 @@ pub(super) fn apply(
         if sized {
             feature.unstated = inference.choices.then_some(Unstated::Members);
         }
+        if inference.contradicts_distance {
+            resized.insert(inference.feature);
+        }
         losses.extend(notes);
     }
+    resized
 }
 
 #[cfg(test)]

@@ -258,7 +258,8 @@ pub(crate) enum CreoLossCode {
     FeatureConstructionIncomplete,
     /// Recognized non-sweep history features retain incomplete required operands.
     FeatureRecognizedIncomplete,
-    /// Chamfers whose setback is the one distance dimension that the model's dimension table states for the feature.
+    /// Chamfers whose setback is the one distance that the model's dimension table states for the
+    /// feature, in its only row or in one equal row for each edge.
     FeatureChamferDistanceAssumed,
     /// A sweep or blend is stated as a solid because its feature has a cap face at both ends.
     FeatureSweepSolidInferred,
@@ -288,8 +289,9 @@ pub(crate) enum CreoLossCode {
     /// The face a shell removes is the one its entity table references without an offset.
     FeatureShellRemovedFaceAssumed,
     /// A round's or chamfer's edges that no contour record states, and a
-    /// chamfer's unread setbacks or the face of its first stored size, follow
-    /// the faces beside its blend face in the finished body.
+    /// chamfer's setbacks that are unread or contradict its faces or the face
+    /// of its first stored size, follow the faces beside its blend face in the
+    /// finished body.
     FeatureBlendEdgeInferred,
     /// Two stored edge lists of a round or chamfer contradict each other: its
     /// contour changes, and its affected edges or its edge references.

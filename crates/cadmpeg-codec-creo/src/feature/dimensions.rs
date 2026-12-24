@@ -181,6 +181,30 @@ pub(crate) fn chamfer_distance(
     PositiveReal::new(row.value?)
 }
 
+/// The setback that the dimension rows of chamfer `feature_id` state once for
+/// each of its `edges` edges: its only rows are that many distance rows, each
+/// with the same positive value. Two rows can also be the two values of one
+/// chamfer, so fewer than three rows state none.
+pub(crate) fn chamfer_distance_per_edge(
+    dimensions: &[ModelDimension],
+    feature_id: u32,
+    edges: usize,
+) -> Option<PositiveReal> {
+    let mut owned = dimensions
+        .iter()
+        .filter(|row| row.feature_id == Some(feature_id));
+    let first = PositiveReal::new(owned.clone().next()?.value?)?;
+    (edges > 2 && owned.clone().count() == edges).then_some(())?;
+    owned
+        .all(|row| {
+            row.dim_type == CHAMFER_DISTANCE_DIMENSION_KIND
+                && row
+                    .value
+                    .is_some_and(|value| value.to_bits() == first.get().to_bits())
+        })
+        .then_some(first)
+}
+
 /// The two values that the dimension rows of a chamfer state, in row order.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub(crate) enum ChamferRowPair {

@@ -682,10 +682,8 @@ pub(in super::super) fn schema_operation(
     if schema_class == Some(SchemaClass::Chamfer) {
         let measured = chamfer_constant_distance(scan, ir, source_carriers, feature_id)?
             .and_then(PositiveLength::new);
-        let (distance, distance_from_dimension) = chamfer_setback(measured, || {
-            crate::feature::dimensions::chamfer_distance(&scan.features.dimensions, feature_id)
-                .and_then(|distance| PositiveLength::new(distance.get()))
-        });
+        let (distance, distance_from_dimension) =
+            chamfer_setback(measured, stated_chamfer_distance(scan, feature_id));
         return Ok(Operation::Chamfer(Chamfer {
             edges: feature_edge_selection(scan, ir, feature_id)?.unwrap_or(Edges::Unread),
             distance_from_dimension,
@@ -1142,20 +1140,39 @@ fn chamfer_pair(rows: ChamferRowPair) -> Option<ChamferPair> {
     })
 }
 
-/// A chamfer's setback and whether it comes from the dimension table: the
-/// generated cone measurement takes precedence, and the stated distance is
-/// read only when there is no measurement.
+/// The one setback that the dimension rows of chamfer `feature_id` state: its
+/// only row, or one equal row for each edge the chamfer refers to.
+fn stated_chamfer_distance(scan: &ContainerScan, feature_id: u32) -> Option<PositiveLength> {
+    let rows = &scan.features.dimensions;
+    crate::feature::dimensions::chamfer_distance(rows, feature_id)
+        .or_else(|| {
+            let edges =
+                crate::feature::edge_refs::sole_edge_refs(&scan.features.edge_refs, feature_id)?;
+            crate::feature::dimensions::chamfer_distance_per_edge(rows, feature_id, edges.len())
+        })
+        .and_then(|distance| PositiveLength::new(distance.get()))
+}
+
+/// Largest relative departure of a chamfer's cone measurement from its stated
+/// distance at which the measurement confirms it.
+const EPS_CHAMFER_DISTANCE_AGREEMENT: f64 = 1e-9;
+
+/// A chamfer's setback and whether only the dimension table gives it. The
+/// stated distance is the setback where the generated cones confirm it or give
+/// no measurement. The measurement is the setback where the two disagree.
 fn chamfer_setback(
     measured: Option<PositiveLength>,
-    stated: impl FnOnce() -> Option<PositiveLength>,
+    stated: Option<PositiveLength>,
 ) -> (Option<PositiveLength>, bool) {
-    match measured {
-        Some(distance) => (Some(distance), false),
-        None => {
-            let stated = stated();
-            let from_dimension = stated.is_some();
-            (stated, from_dimension)
+    match (measured, stated) {
+        (Some(measured), Some(stated))
+            if (measured.get() - stated.get()).abs()
+                <= EPS_CHAMFER_DISTANCE_AGREEMENT * stated.get() =>
+        {
+            (Some(stated), false)
         }
+        (Some(measured), _) => (Some(measured), false),
+        (None, stated) => (stated, stated.is_some()),
     }
 }
 

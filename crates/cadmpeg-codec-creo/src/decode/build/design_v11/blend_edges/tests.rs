@@ -990,10 +990,15 @@ fn stored_blend(class: SchemaClass, elements: &[&[u8]]) -> Operation {
         &[("FullMData", array)],
     ));
     assert_eq!(scan.features.dimensions.len(), slots.len());
+    blend_of(&scan, class)
+}
+
+/// The operation of blend 50 of `scan`.
+fn blend_of(scan: &crate::container::ContainerScan, class: SchemaClass) -> Operation {
     crate::decode::with_service_context(|ctx| {
         schema_operation(
             ctx,
-            &scan,
+            scan,
             &CadIr::empty(),
             &SourceUnitCarriers::default(),
             50,
@@ -1195,6 +1200,62 @@ fn a_stored_chamfer_edge_notes_only_the_size_read_from_the_body() {
     assert_edge_between_the_walls(set);
 }
 
+#[test]
+fn a_stored_chamfer_distance_is_stated_where_the_body_agrees_with_it() {
+    let (ir, losses) = decoded_with_contours(
+        &chamfered(2.0 - 4e-14, 2.0 - 4e-14),
+        stored_blend(SchemaClass::Chamfer, &[DISTANCE_2]),
+        &[1, 2, 3, 4],
+        corner(),
+    );
+    let wire = blend_wire(&ir);
+    let set = &wire["value"]["sets"][0];
+    assert_eq!(set["size"]["kind"], "distance");
+    assert_eq!(set["size"]["value"]["value"].as_f64(), Some(2.0));
+    assert_edge_between_the_walls(set);
+    assert_eq!(inferred(&losses), None);
+    let assumed = crate::loss::CreoLossCode::FeatureChamferDistanceAssumed;
+    assert_eq!(notes_of(&losses, assumed).len(), 1);
+}
+
+#[test]
+fn a_stored_chamfer_distance_that_the_body_contradicts_gives_way_to_the_setbacks() {
+    let chamfer = || stored_blend(SchemaClass::Chamfer, &[DISTANCE_2]);
+    let solid = chamfered(1.0, 1.0);
+    let listed = [1, 2, 3, 4];
+    let (ir, losses) = decoded_with_contours(&solid, chamfer(), &listed, corner());
+    let wire = blend_wire(&ir);
+    let set = &wire["value"]["sets"][0];
+    assert_eq!(set["size"]["kind"], "distance");
+    let size = set["size"]["value"]["value"].as_f64().expect("setback");
+    assert!((size - 1.0).abs() < LINEAR);
+    assert_edge_between_the_walls(set);
+    let notes = notes_of(
+        &losses,
+        crate::loss::CreoLossCode::FeatureBlendEdgeInferred,
+    );
+    assert_eq!(notes.len(), 2);
+    assert!(
+        notes[0].starts_with("The stored distance of a chamfer contradicts"),
+        "{}",
+        notes[0]
+    );
+    assert!(
+        notes[1].starts_with("The chamfer setbacks are read"),
+        "{}",
+        notes[1]
+    );
+    let assumed = crate::loss::CreoLossCode::FeatureChamferDistanceAssumed;
+    assert!(notes_of(&losses, assumed).is_empty());
+
+    // Without stored edges, the contradicted distance names no edge.
+    let (ir, losses) = decoded(&solid, chamfer(), &listed);
+    let set = &blend_wire(&ir)["value"]["sets"][0];
+    assert_eq!(set["edges"]["picks"]["kind"], "unread");
+    assert_eq!(set["size"]["value"]["value"].as_f64(), Some(2.0));
+    assert_eq!(inferred(&losses), None);
+}
+
 /// The `AllFeatur` rows of a cut that carries the labels, and of blend 50 of
 /// schema class `schema` with the edge references `given` and the contour
 /// changes `contours`. Each identifier takes one byte.
@@ -1300,6 +1361,42 @@ fn decoded_from_bytes(
     let read = std::mem::take(&mut scan.features.face_contours);
     assert_eq!(read, contours);
     decoded_with_lists(solid, blend, listed, read, edge_refs)
+}
+
+#[test]
+fn a_chamfer_with_one_equal_distance_row_for_each_edge_states_that_distance() {
+    // The radius 3 of another feature is the first row.
+    const PROTOTYPE: &[u8] =
+        b"\xe3\xe0\x01type\0\x08\xe0\x01dim_type\0\x03\xe0\x01feat_id\0\x11\xe0\x01attr_arr\0\xf8\0\xe0\0dim_dat_ptr\0\xe3\xe0\x02value\0\x2f\x08\0";
+    let distance = |rows: &[&[u8]], given: &[u8]| {
+        let mut slots = vec![DimSlot::Prototype(PROTOTYPE)];
+        slots.extend(rows.iter().map(|row| DimSlot::Later(row)));
+        let (array, _) = dim_array(b"", &slots);
+        let scan = crate::container::scan_bytes_ok(crate::test_support::build_prt(
+            "c",
+            &[
+                ("AllFeatur", blend_rows(CHAMFER_CLASS, given, &[])),
+                ("FullMData", array),
+                ("MdlStatus", b"Chamfer id 50\0".to_vec()),
+            ],
+        ));
+        assert_eq!(scan.features.dimensions.len(), slots.len());
+        assert_eq!(scan.features.edge_refs.len(), 1);
+        match blend_of(&scan, SchemaClass::Chamfer) {
+            Operation::Chamfer(chamfer) => {
+                assert_eq!(chamfer.distance_from_dimension, chamfer.distance.is_some());
+                chamfer.distance.map(PositiveLength::get)
+            }
+            other => panic!("not a chamfer: {other:?}"),
+        }
+    };
+    assert_eq!(distance(&[DISTANCE_2; 3], &[12, 13, 14]), Some(2.0));
+    // An edge without a row, and a row of another distance.
+    assert_eq!(distance(&[DISTANCE_2; 3], &[12, 13, 14, 15]), None);
+    assert_eq!(
+        distance(&[DISTANCE_2, DISTANCE_2, DISTANCE_1], &[12, 13, 14]),
+        None
+    );
 }
 
 /// A round whose one radius the file does not state, as for a variable radius.

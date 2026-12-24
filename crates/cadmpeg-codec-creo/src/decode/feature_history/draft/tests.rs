@@ -757,15 +757,20 @@ fn shell_schema_preserves_wall_dimension_when_direction_is_unread() {
 }
 
 #[test]
-fn chamfer_cone_measurement_takes_precedence_over_the_stated_distance() {
+fn chamfer_cone_measurement_takes_precedence_over_a_stated_distance_it_contradicts() {
     let length = |value| cadmpeg_ir::scalar::PositiveLength::new(value).expect("positive");
-    let (distance, from_dimension) = chamfer_setback(Some(length(2.0)), || Some(length(3.0)));
+    let (distance, from_dimension) = chamfer_setback(Some(length(2.0)), Some(length(3.0)));
     assert_eq!(distance, Some(length(2.0)));
     assert!(!from_dimension);
-    let (distance, from_dimension) = chamfer_setback(None, || Some(length(3.0)));
+    // The cones confirm the stated number, which is exact.
+    let (distance, from_dimension) =
+        chamfer_setback(Some(length(4.999_999_999_999_963)), Some(length(5.0)));
+    assert_eq!(distance, Some(length(5.0)));
+    assert!(!from_dimension);
+    let (distance, from_dimension) = chamfer_setback(None, Some(length(3.0)));
     assert_eq!(distance, Some(length(3.0)));
     assert!(from_dimension);
-    let (distance, from_dimension) = chamfer_setback(None, || None);
+    let (distance, from_dimension) = chamfer_setback(None, None);
     assert_eq!(distance, None);
     assert!(!from_dimension);
 }

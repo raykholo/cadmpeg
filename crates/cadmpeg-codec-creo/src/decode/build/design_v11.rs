@@ -93,7 +93,7 @@ pub(super) fn project(
     )?;
     parameters::omit_measured_display(ir);
     project_scope(ctx, ir, definition, &timeline, &owners, &names)?;
-    blend_edges::apply(scan, ir, &timeline, &owners, &names, losses);
+    let resized = blend_edges::apply(scan, ir, &timeline, &owners, &names, losses);
     sweep_planes::apply(ctx, scan, carriers.length_scale_mm(), ir, &timeline)?;
     // After the passes that read the numbers.
     for id in driven_values::apply(scan, ir) {
@@ -156,14 +156,14 @@ pub(super) fn project(
             matches!(
                 &record.operation,
                 Operation::Chamfer(chamfer) if chamfer.distance_from_dimension
-            )
+            ) && !resized.contains(&record.id)
         })
         .map(|record| record.id.to_string())
         .collect::<Vec<_>>();
     for ids in assumed.chunks(crate::loss::NAMED_INSTANCES_PER_NOTE) {
         losses.push(
             crate::loss::CreoLossCode::FeatureChamferDistanceAssumed.note(format!(
-                "The only dimension row of each chamfer is read as its setback on both faces; an offset (O x O) scheme is not distinguished: {}",
+                "The one distance that the dimension rows of each chamfer state is read as its setback on both faces; an offset (O x O) scheme is not distinguished: {}",
                 ids.join(", ")
             )),
         );

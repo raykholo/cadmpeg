@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 use super::{
-    chamfer_distance, chamfer_pair, dimensions, element_spans, round_radius, ChamferRowPair,
+    chamfer_distance, chamfer_distance_per_edge, chamfer_pair, dimensions, element_spans, round_radius, ChamferRowPair,
     ElementSpan, ModelDimension, RoundDimensionRadius, ANGULAR_DIMENSION_TYPE,
 };
 use crate::test_support::{dim_array, DimSlot};
@@ -386,6 +386,39 @@ fn chamfer_distance_row_decodes_from_a_later_element() {
     );
     let rows = dimensions(&bytes);
     assert_eq!(chamfer_distance(&rows, 0x43), Some(positive(2.5)));
+}
+
+#[test]
+fn a_chamfer_distance_per_edge_needs_one_equal_distance_row_for_each_edge() {
+    let rows = |last: ModelDimension| {
+        [
+            row(9, Some(67), Some(5.0)),
+            row(9, Some(68), Some(2.0)),
+            row(9, Some(67), Some(5.0)),
+            last,
+        ]
+    };
+    let equal = rows(row(9, Some(67), Some(5.0)));
+    assert_eq!(
+        chamfer_distance_per_edge(&equal, 67, 3),
+        Some(positive(5.0))
+    );
+    assert_eq!(chamfer_distance_per_edge(&equal, 67, 2), None);
+    assert_eq!(chamfer_distance_per_edge(&equal, 67, 4), None);
+    assert_eq!(chamfer_distance_per_edge(&equal, 68, 1), None);
+    assert_eq!(chamfer_distance_per_edge(&equal, 99, 0), None);
+    for last in [
+        row(9, Some(67), Some(4.0)),
+        row(9, Some(67), None),
+        row(21, Some(67), Some(5.0)),
+        row(9, None, Some(5.0)),
+    ] {
+        assert_eq!(chamfer_distance_per_edge(&rows(last), 67, 3), None);
+    }
+    let two = [row(9, Some(67), Some(5.0)); 2];
+    assert_eq!(chamfer_distance_per_edge(&two, 67, 2), None);
+    let negative = [row(9, Some(67), Some(-5.0)); 3];
+    assert_eq!(chamfer_distance_per_edge(&negative, 67, 3), None);
 }
 
 #[test]

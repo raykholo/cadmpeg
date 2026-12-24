@@ -143,5 +143,12 @@ pub(crate) fn edge_refs<'a>(
         .collect()
 }
 
+/// The edges `feature_id` was given, where one row of it lists them.
+pub(crate) fn sole_edge_refs(lists: &[FeatureEdgeRefs], feature_id: u32) -> Option<&[u32]> {
+    let mut owned = lists.iter().filter(|list| list.feature_id == feature_id);
+    let list = owned.next()?;
+    owned.next().is_none().then_some(list.edges.as_slice())
+}
+
 #[cfg(test)]
 mod tests;

@@ -286,8 +286,8 @@ pub(super) struct Round {
 pub(super) struct Chamfer {
     pub(super) edges: Edges,
     pub(super) distance: Option<PositiveLength>,
-    /// The distance is the feature's only dimension row, not a generated
-    /// surface measurement.
+    /// The dimension rows of the feature give the distance, and no generated
+    /// cone confirms it.
     pub(super) distance_from_dimension: bool,
     /// The two values that the dimension rows of the feature store.
     pub(super) pair: Option<ChamferPair>,
