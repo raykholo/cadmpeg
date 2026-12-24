@@ -5691,6 +5691,92 @@ outside the body. If one of these conditions fails, the measured depth stands. A
 depth that is measured on the generated planes, cylinders or
 envelopes records `feature.hole-depth-computed`.
 
+A second form of the class-911 definition array stores its entries by key. The
+array begins `e0 00 feat_defs_911 00 f2 f8 <count> f7 <class> fb e3 f7 03` and
+ends at the next `e0 00 feat_defs_`. The first entry begins
+`<key> f6 02 e1 e3`, and each later one begins `e3 <key> f6 02 e1 e3`. The keys
+are different, and their number is `count`. The key is the feature identifier of
+the hole. In `corpus/nist-pmi/creo/nist_ctc_01_asme1_rd_cr10030.prt.5` the array
+begins `f2 f8 06 f7 81 34 fb e3 f7 03` and has the keys 333, 406, 407, 408, 2078
+and 2108, which are the six holes of the part.
+
+An entry has these fields in sequence:
+
+1. The placement frame: twelve scalar slots, the axes x, y and z and then the
+   origin. `f6 00` follows it.
+2. The placement instructions: `f8 <count> f7 <class> fb e3 f7 <member>` and
+   then the rows.
+3. The transforms: `f2 f7 <class> f8 <count> f7 <class> fb e3 f7 <member>` and
+   then the rows. `f2 f7` closes the array.
+
+An instruction is `type value dim_id ref_id geometry1 geometry2 member1 member2
+attr[4]` and then the header `f8 <count> f7 <class> fb e3 f7 <member>` of its
+line-information array. That class is the same in all instructions of an entry.
+The number of complete instructions is the declared count. In an identifier lane
+`f6` is null and `f5 <int>` is a reserved value. A transform is
+`type f6 entity_id` and then twelve scalar slots. `e3`, or `f1 f7 <class> e3`,
+separates two transforms. In these lanes `18` is zero, `0f` is 1, `10` is −1,
+`2f XX YY` and `48 XX YY` are the positive and negative short forms, and `2d`
+starts an eight-byte double whose first byte is `40`. `e4`, `e5` and `e6` repeat
+the preceding value one, two and three times. The value of `0d` is not known. An
+entry with any other token, or with a count that does not agree, makes the whole
+array unread.
+
+| Instruction type | Value | `geometry1` |
+|---|---|---|
+| 5 | 0 | The face that the hole is placed on. |
+| 6 | The signed distance from a reference plane along its normal. `dim_id` is the model dimension. | The reference plane. |
+| 26 | 0 | The datum plane that a through hole starts on. |
+| 5104 | The bore diameter. | An external dimension identifier. |
+| 5528 | The included drill-point angle in degrees. | An external dimension identifier. |
+| 5538 | The depth to the drill shoulder. | An external dimension identifier. |
+| 7054 | 0 | The header feature of the pattern that made the hole. |
+
+`geometry2` of the types 5, 6, 26, 5528 and 5538 is a plane that the hole
+itself owns. A transform of type 29 is a frame on the plane `entity_id`; its
+third axis is the plane normal. In a pattern member, a transform of type 20 maps
+the frame of type 12, which is that of the pattern leader, to the placement
+frame of the member.
+
+Each entry holds the section of its hole, and a section record inside the bytes
+of an entry belongs to that entry. In the named file, the entries 2078 and 2108
+have the instruction `95 a2 2f 46 80 f6 f6 02`, type 5538 with the value 45. The
+section of each entry has the complete dimension table with the rows
+(ID 0, type 2, 10), (ID 1, type 10, 118°) and (ID 2, type 2, 45). Each through
+hole has no instruction of type 5538 and no section.
+
+A hole states this depth when all of these conditions are true. Every class-911
+row of the feature has form 2 and `depth_choice` `c4 10 00 00`. The entry has
+exactly one instruction of type 5538 and one of type 5528, each with a null
+dimension and a null reference. Exactly one section record in the entry has a
+complete dimension table. In that table, the external identifiers of the two
+instructions name a length and an angle that are equal to their values. A
+measured depth is a check: when it is different, it stands and records
+`feature.hole-depth-computed`. Any other `depth_choice` leaves this depth unread.
+
+The placement face is `geometry1` of the one instruction of type 5 when the hole
+geometry does not give the face.
+
+A through hole starts on the datum plane of its one instruction of type 26 when
+the type-29 frame of that plane is perpendicular to the bore axis and the plane
+holds exactly one end of the bore wall. The bore is then on one side of the
+plane, and the drilling direction goes from the plane into the bore. In the
+named file, the holes 333, 406, 407 and 408 name plane 335 with the bytes
+`1a 18 f6 f6 81 4f`. Their walls go from `z = 0`, on that plane, to `z = -50`, so
+the direction is −z. If the plane holds no end, or the wall is on the two sides,
+the direction stays assumed.
+
+Two instructions of type 6 are the inputs of the hole position when the hole
+has one directed position, the distance of that position from each plane along
+its normal is the stored value, and the two normals and the drilling direction
+are perpendicular to each other. The type-29 frame gives the plane, or the datum
+plane record when the entry has no such frame. In the named file, hole 2078 has
+the distance 25 from plane 2082 (`06 2f 39 00 80 a2 f6 88 22`) and −30 from
+datum plane 2 (`06 48 3e 00 80 a3 f6 02`). Hole 2108 is a pattern member and
+repeats these two values, but its position is 60 along x from that of 2078. The
+instructions of a member thus place the leader. Values that do not give the
+position of the hole are in the native option `creo:offset_references`.
+
 In a class-911 feature, `feat_type_ptr.form` identifies the broad construction form: `1` is straight or extruded and `2` is sketched or revolved. This field does not select a plain, counterbored, or countersunk entry. Counterbore and countersink additions have separate semantics. A counterbore entry joins the bore to a larger coaxial entry cylinder through a planar annular shoulder. A countersink entry joins the bore to a larger coaxial entry radius through a conical annulus. A conical drill point at the bottom does not establish an entry countersink. The profile and transition must belong to the same feature and entry; missing placement or topology leaves the detailed form unresolved.
 
 A class-911 simple-hole generated table has four entries in the order entry
@@ -5709,8 +5795,8 @@ states one resolved direction when every placement has a drilling direction
 and all normalized directions agree. The direction of a compact simple hole is
 assumed, as stated with its table below. An unoriented axis or conflicting
 directions leave the common direction unread. The native bore-axis option
-retains each placement. Position and direction constructions retain unread
-inputs until the defining references are read. A hole with unread construction
+retains each placement. A direction construction, and a position without the
+two offset references above, retain an unread input. A hole with unread construction
 inputs or an unread target remains partial. The target is selected at input
 and unread until a record names its body.
 
@@ -6029,10 +6115,11 @@ states. In both forms, the ordered table identifiers equal the entry
 identifiers. This structure establishes the simple cylindrical form
 independently of whether the cylinder parameters are evaluable. A complete
 positional cylinder frame supplies the stored hole-axis position, axis, blind
-length, and diameter. The table does not identify a placement face, and no
-record read so far ties the stored axis sign to the drilling sense. The design
-projection states the stored axis as the drilling direction and records
-`feature.hole-direction-assumed`.
+length, and diameter. The table does not identify a placement face or tie the
+stored axis sign to the drilling sense. When the keyed definition entry names
+the start plane of the hole, that plane gives the sense, as stated above.
+Otherwise the design projection states the stored axis as the drilling direction
+and records `feature.hole-direction-assumed`.
 
 A class-917 circular section sweep uses the same four-entry order: first cap
 plane, second cap plane, first cylinder use, and second cylinder use. The cap
@@ -8243,6 +8330,8 @@ that occurs more than once has the list of its values in row order.
 | `creo:row_classes` | The schema classes stated by the feature's rows. |
 | `creo:faces` | The faces a surface merge names. |
 | `creo:bore_axes` | Each axis of a hole, as a point and a direction. |
+| `creo:offset_dimensions` | For each offset reference that is an input of the hole position and has a model dimension, the geometry id of its plane and the dimension id. |
+| `creo:offset_references` | Each offset reference that does not give the hole position, as the geometry id of its plane, the signed distance, and the dimension id where the row has one. |
 
 The `creo:recipe` source setting keeps the admitted recipe's stored name.
 
