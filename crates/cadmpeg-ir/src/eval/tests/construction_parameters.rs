@@ -157,7 +157,7 @@ fn revision_form<R>() -> crate::geometry::revision_forms::RevisionSurfaceForm<Ve
     RevisionSurfaceForm {
         revision: crate::scalar::PositiveI64::new(23100).unwrap(),
         support_bounds: [const { None }; 4],
-        reference_endpoints: [None; 2],
+        reference_endpoints: [None, None],
         second_endpoints: [None; 2],
         flags: Vec::new(),
         cache: RevisionCacheForm::Parameterization(RevisionSurfaceParameterization::default()),
