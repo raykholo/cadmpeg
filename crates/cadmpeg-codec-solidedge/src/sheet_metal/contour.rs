@@ -4,6 +4,8 @@
 //! bend radius, its neutral factor, its thickness, its projection side
 //! and its finite extent as a typed contour flange with native controls. It
 //! stores no bend relief and no edge, so it states no relief and no width.
+//! `CadIr` has no miter for this operation, so a miter stays native options
+//! and marks the feature incomplete.
 //!
 //! A feature whose profile is not a stated sketch stays unresolved and adds
 //! `sheet-metal.contour-flange-unread`. Its readable scalar fields remain
@@ -28,6 +30,7 @@ use crate::layout::contour_slots;
 use crate::loss::SolidEdgeLossCode;
 use crate::psm::{Cluster, TypeTable};
 
+mod controls;
 mod side;
 
 /// The function of a base contour flange.
@@ -41,15 +44,13 @@ const THICKNESS_SIDES: [(f64, i64); 2] = [(1.0, 1), (2.0, 2)];
 const LEFT_OF_WALK: i64 = 1;
 /// The side values of the projection side slot (§6.2).
 const PROJECTION_SIDES: [(f64, i64); 3] = [(1.0, 1), (2.0, 2), (3.0, 3)];
-/// The miter position of a flange without a miter (§15.8).
-const MITER_NONE: i64 = 44;
-/// The slots whose meaning is not established, and the code that each one
-/// holds in a flange of the stated shape (§15.5).
-const UNREAD_CODES: [(usize, f64); 4] = [
-    (contour_slots::FIRST_CODE, 57.0),
-    (contour_slots::SECOND_CODE, 79.0),
-    (contour_slots::THIRD_CODE, 79.0),
-    (contour_slots::FOURTH_CODE, 80.0),
+/// The slot whose meaning is not established and the code that it holds, and
+/// the miter codes that a flange without a miter also stores (§15.5).
+const STORED_CODES: [(usize, &[i64]); 4] = [
+    (contour_slots::FIRST_CODE, &[57]),
+    (contour_slots::MITER_VALUE_KIND_1, &controls::VALUE_KINDS),
+    (contour_slots::MITER_VALUE_KIND_2, &controls::VALUE_KINDS),
+    (contour_slots::MITER_CUT_TYPE, &controls::CUT_TYPES),
 ];
 
 fn unread(losses: &mut Vec<LossNote>, object: u32, reason: &str) {
@@ -226,34 +227,29 @@ pub(crate) fn project(
             Ok(kind) => unread(losses, entry, &format!("the extent kind {kind} is not 13")),
             Err(reason) => unread(losses, entry, &reason),
         }
-        match double_slot(
+        let slots = controls::Slots {
             cluster,
             types,
-            &object,
+            object: &object,
             end,
-            contour_slots::MITER_POSITION,
-            "miter position",
-        )
-        .and_then(|value| {
-            code_of(value).ok_or_else(|| format!("the miter position {value} is not a code"))
-        }) {
-            Ok(position) => {
-                if let Some(key) = option_key("miter_position") {
-                    native_options.insert(key, NativeOption::Integer(Dimension::Literal(position)));
-                }
-                if position != MITER_NONE {
-                    unread(
-                        losses,
-                        entry,
-                        &format!("the miter position {position} is not 44"),
-                    );
-                }
+        };
+        let miter = controls::miter(&slots, &mut native_options);
+        for reason in &miter.unread {
+            unread(losses, entry, reason);
+        }
+        let mut notes = Vec::new();
+        match controls::bend_method(&slots, &mut native_options) {
+            Ok(None) => {}
+            Ok(Some(what)) => {
+                notes.push(SolidEdgeLossCode::SheetMetalBendValueUnstated.note(format!(
+                    "the bend method of the contour flange of feature object {entry:#x} is the \
+                     {what}, which stays a native option"
+                )));
             }
             Err(reason) => unread(losses, entry, &reason),
         }
         let typed =
             has_profile && radius_value.is_some() && distance.is_some() && projection.is_some();
-        let mut assumed = Vec::new();
         let thickness = match double_slot(
             cluster,
             types,
@@ -276,13 +272,13 @@ pub(crate) fn project(
             Err(reason) => {
                 let rule = rule_thickness(ir).filter(|_| typed);
                 if rule.is_some() {
-                    assumed.push(SolidEdgeLossCode::SheetMetalContourThicknessAssumed.note(
-                        format!(
+                    notes.push(
+                        SolidEdgeLossCode::SheetMetalContourThicknessAssumed.note(format!(
                             "the contour flange of feature object {entry:#x} does not state its \
                              thickness: {reason}; it is assumed to have the thickness of the \
                              sheet-metal rule"
-                        ),
-                    ));
+                        )),
+                    );
                 } else {
                     unread(losses, entry, &reason);
                 }
@@ -296,16 +292,9 @@ pub(crate) fn project(
                     .and_then(|at| View::u32_le_at(object.bytes, at)),
             )
             .and_then(|(code, profile)| {
-                match side::thickness_side(
-                    ir,
-                    cluster,
-                    types,
-                    profile,
-                    code == LEFT_OF_WALK,
-                    projection == Some(2),
-                ) {
+                match side::thickness_side(ir, cluster, types, profile, code == LEFT_OF_WALK) {
                     Ok((side, assumption)) => {
-                        assumed.extend(assumption.map(|assumption| {
+                        notes.extend(assumption.map(|assumption| {
                             SolidEdgeLossCode::SheetMetalContourThicknessAssumed.note(format!(
                                 "the thickness side of the contour flange of feature object \
                                  {entry:#x} is assumed: {assumption}"
@@ -320,7 +309,7 @@ pub(crate) fn project(
                 }
             });
         let incomplete = losses.len() != loss_start;
-        losses.extend(assumed);
+        losses.extend(notes);
         if incomplete {
             if let Some(feature) = feature_indices
                 .get(&id)
@@ -342,10 +331,12 @@ pub(crate) fn project(
             }
             continue;
         }
-        for (after, expected) in UNREAD_CODES {
-            let reason = match double_slot(cluster, types, &object, end, after, "code") {
-                Ok(code) if is(code, expected) => continue,
-                Ok(code) => format!("it holds {code} and not {expected}"),
+        // A miter reads its own codes.
+        let checked = if miter.present { 1 } else { STORED_CODES.len() };
+        for (after, known) in STORED_CODES.into_iter().take(checked) {
+            let reason = match slots.double(after, "code") {
+                Ok(value) if code_of(value).is_some_and(|code| known.contains(&code)) => continue,
+                Ok(value) => format!("it holds {value}"),
                 Err(reason) => reason,
             };
             losses.push(

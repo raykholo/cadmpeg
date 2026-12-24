@@ -2459,7 +2459,7 @@ Unstated regions:
 
 ## `contour_slots`
 
-Spec §15.5 · layout: byte offsets · size: 576 B
+Spec §15.5 · layout: byte offsets · size: 688 B
 
 Offsets are relative to the end of the function name.
 
@@ -2477,10 +2477,19 @@ Parsed by:
 | 236 | 4 | `radius` | `u32` | little | spec | \| 236 \| `Double Value Object` inside bend radius \| |
 | 264 | 4 | `neutral_factor` | `u32` | little | spec | \| 264 \| `Double Value Object` neutral factor \| |
 | 292 | 4 | `first_code` | `u32` | little | spec | \| 292 \| `Double Value Object` first code; `57` is stored \| |
-| 320 | 4 | `miter_position` | `u32` | little | spec | \| 320 \| `Double Value Object` miter position code; `44` is stored \| |
-| 460 | 4 | `second_code` | `u32` | little | spec | \| 460 \| `Double Value Object` second code; `79` is stored \| |
-| 488 | 4 | `third_code` | `u32` | little | spec | \| 488 \| `Double Value Object` third code; `79` is stored \| |
-| 572 | 4 | `fourth_code` | `u32` | little | spec | \| 572 \| `Double Value Object` fourth code; `80` is stored \| |
+| 320 | 4 | `miter_position` | `u32` | little | spec | \| 320 \| `Double Value Object` miter position code \| |
+| 348 | 4 | `miter_type_1` | `u32` | little | spec | \| 348 \| `Double Value Object` first miter type code \| |
+| 376 | 4 | `miter_type_2` | `u32` | little | spec | \| 376 \| `Double Value Object` second miter type code \| |
+| 404 | 4 | `miter_side_1` | `u32` | little | spec | \| 404 \| `Double Value Object` first miter side code \| |
+| 432 | 4 | `miter_side_2` | `u32` | little | spec | \| 432 \| `Double Value Object` second miter side code \| |
+| 460 | 4 | `miter_value_kind_1` | `u32` | little | spec | \| 460 \| `Double Value Object` kind code of the first miter angle \| |
+| 488 | 4 | `miter_value_kind_2` | `u32` | little | spec | \| 488 \| `Double Value Object` kind code of the second miter angle \| |
+| 516 | 4 | `miter_angle_1` | `u32` | little | spec | \| 516 \| `Double Value Object` first miter angle \| |
+| 544 | 4 | `miter_angle_2` | `u32` | little | spec | \| 544 \| `Double Value Object` second miter angle \| |
+| 572 | 4 | `miter_cut_type` | `u32` | little | spec | \| 572 \| `Double Value Object` miter cut type code \| |
+| 628 | 4 | `bend_method` | `u32` | little | spec | \| 628 \| `Double Value Object` bend method (§15.1) \| |
+| 656 | 4 | `bend_deduction` | `u32` | little | spec | \| 656 \| `Double Value Object` bend deduction \| |
+| 684 | 4 | `bend_allowance` | `u32` | little | spec | \| 684 \| `Double Value Object` bend allowance \| |
 
 Unstated regions:
 
@@ -2494,9 +2503,18 @@ Unstated regions:
 - `240..264` (24 B): Other feature fields.
 - `268..292` (24 B): Other feature fields.
 - `296..320` (24 B): Other feature fields.
-- `324..460` (136 B): Other feature fields.
+- `324..348` (24 B): Other feature fields.
+- `352..376` (24 B): Other feature fields.
+- `380..404` (24 B): Other feature fields.
+- `408..432` (24 B): Other feature fields.
+- `436..460` (24 B): Other feature fields.
 - `464..488` (24 B): Other feature fields.
-- `492..572` (80 B): Other feature fields.
+- `492..516` (24 B): Other feature fields.
+- `520..544` (24 B): Other feature fields.
+- `548..572` (24 B): Other feature fields.
+- `576..628` (52 B): Other feature fields.
+- `632..656` (24 B): Other feature fields.
+- `660..684` (24 B): Other feature fields.
 
 ## `attached_contour_slots`
 

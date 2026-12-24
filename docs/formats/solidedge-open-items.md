@@ -248,9 +248,9 @@ the opaque prefix and name-extension fields.
 
 **Question.** Which slot of §15.5 states the corner relief of a base contour flange?
 
-**Known.** No slot of the sequence in §15.5 states a bend relief or a corner relief. The slots from offset 292 on follow the slots of an attached contour flange (§15.8) from offset 320 on, and the relief type, the relief width, the relief length and the code after them are absent. The slots at offsets 320 to 432, 516 and 544 are the miter fields. The codes at offsets 292, 460, 488 and 572 are not established. They hold 57, 79, 79 and 80 in each controlled base contour flange. The slot at offset 600 names a reference plane in them, and its meaning is not established.
+**Known.** No slot of the sequence in §15.5 states a bend relief or a corner relief. The slots at offsets 320 to 572 are the miter fields, and the slots at offsets 628, 656 and 684 are the bend method and its values. The program refuses a bend relief and a corner relief on a base contour flange. The code at offset 292 holds 57 with each bend method, with each miter position, type, side, angle kind and cut type of §15.5, with three bends and with an arc in the profile. The slot at offset 600 names a reference plane, and its meaning is not established. The kind codes 79 and 78 at offsets 460 and 488 both store an angle in radians, and the difference is not established. The four cut types at offset 572 give the same solid with the miter type `77` at a right angle corner. Other values of the cut type are not established.
 
-**Need.** Base contour flanges that differ in one option of the command, one per copy, with a miter among them. Compare the slots at offsets 292, 320, 460, 488, 572 and 600 and the solids. The interface that creates a base contour flange has no relief argument.
+**Need.** A base contour flange that holds a code other than 57 at offset 292. A base contour flange that holds a cut type other than the four at offset 572, with and without a miter. A base contour flange with a different miter angle and side at each end, to find the end that each of the two miter field sets belongs to. A miter that leans inward, one for each side code. The four cut types at a corner that is not a right angle. The type `76` and a miter with the projection sides `2` and `3`. Compare the slots and the solids.
 
 ### DR-1102. Member record fields and activation in larger families
 
@@ -452,7 +452,7 @@ fields. Use separate views with repeated geometry to compare ownership routes.
 
 **Question.** Which stored fields carry the unread sheet-metal rule parameters, bend methods, relief controls, and secondary flange/hem/contour-flange/corner operands?
 
-**Known.** `crates/cadmpeg-codec-solidedge/src/loss.rs` defines eleven `sheet-metal.*` loss codes covering undecoded, unstated or assumed fields in sheet-metal documents: `rule-unread`, `bend-method-unread`, `bend-operand-unread`, `bend-value-unstated`, `relief-unstated`, `base-tab-unread`, `flange-field-unread`, `hem-field-unread`, `contour-flange-unread`, `contour-flange-attachment-assumed`, and `corner-field-unread`. Section 15.8 states the slots of an attached contour flange. The meaning of the separate side codes at offsets 124 and 208, the extent kinds other than `14`, and the codes at offsets 320, 432, 600, 628, 712 and 772 are not established. Offset 856 holds zero with the corner treatment `175` and 0.001 with `176` and `177`, and its meaning is not established. The direction that each miter side code selects, the end that each of the two miter field sets belongs to, and the miter types other than `77` are not established.
+**Known.** `crates/cadmpeg-codec-solidedge/src/loss.rs` defines eleven `sheet-metal.*` loss codes covering undecoded, unstated or assumed fields in sheet-metal documents: `rule-unread`, `bend-method-unread`, `bend-operand-unread`, `bend-value-unstated`, `relief-unstated`, `base-tab-unread`, `flange-field-unread`, `hem-field-unread`, `contour-flange-unread`, `contour-flange-attachment-assumed`, and `corner-field-unread`. Section 15.8 states the slots of an attached contour flange. The meaning of the separate side codes at offsets 124 and 208, the extent kinds other than `14`, and the codes at offsets 320, 432, 600, 628, 712 and 772 are not established. In the sequence of the slots, offsets 600, 628 and 712 have the place of the two angle kinds and of the miter cut type of a base contour flange (§15.5). Offset 856 holds zero with the corner treatment `175` and 0.001 with `176` and `177`, and its meaning is not established. The direction that each miter side code selects, the end that each of the two miter field sets belongs to, and the miter types other than `77` are not established.
 
 **Need.** Save a baseline sheet-metal part with one base tab, flange, hem, contour flange, and corner treatment, then save one variant per changed rule or feature option (bend method, bend allowance/deduction, relief type, flange width/offset, hem style, corner break). For an attached contour flange, change the material side, the extent and its direction, the miter type, the miter angle and side of one end only, the miter cut and the corner relief, one per copy, and repeat with the profile drawn towards the edge. Compare the changed slots in the sheet-metal rule and function objects.
 
@@ -473,7 +473,7 @@ select? What does an empty profile-side reference select for an open
 protrusion? Where does the walk of a base contour flange (§15.5) start when
 the profile has one member or when the first listed member has a neighbour at
 each end? Does a chain with an elliptical arc have the walk of a chain of lines
-and arcs? Does the projection side `2` change the thickness side?
+and arcs?
 
 **Known.** Section 6.2 states the slot, its values and the walk of a chain whose
 first listed member has a free end. These documents settle them. Each set was
@@ -497,8 +497,9 @@ stored body agrees with the volume that is calculated from the walk:
 The decoder reads the other cases by the same rules and charges
 `feature.open-profile-side-assumed`. It states no side for chains that disagree.
 For a base contour flange, the member list is in the sequence of the walk for a
-chain of lines and arcs, also where the curve drawn first is inside the chain
-(§15.5). The decoder assumes the other cases of section 15.5 and charges
+chain of lines and arcs, also where the curve drawn first is inside the chain,
+and the projection side does not change the thickness side (§15.5). The decoder
+assumes the other cases of section 15.5 and charges
 `sheet-metal.contour-thickness-assumed`.
 
 **Need.** Save a cutout whose first listed member lies inside the chain, and
@@ -508,8 +509,8 @@ in one profile, and compare the added material regions. Repeat with a revolved
 cutout and a revolved protrusion with two open chains. Save an open protrusion
 with an empty side reference and a copy with an explicit side. Compare the side
 reference, dependent records and trimmed walls. Save a base contour flange with one line drawn
-towards decreasing coordinates, one with an elliptical arc and one with the
-projection side `2`. Compare the side of the thickness with the walk.
+towards decreasing coordinates and one with an elliptical arc. Compare the side
+of the thickness with the walk.
 
 ### DR-4390. Thin wall second proxy
 

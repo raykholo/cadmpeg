@@ -200,16 +200,6 @@ fn slots_with_sides(thickness: f64, projection: f64) -> Vec<(usize, Slot)> {
     slots
 }
 
-/// The losses of a chain of lines with a projection side: only the side value
-/// `2` assumes the thickness side.
-fn side_codes(projection: f64) -> &'static [&'static str] {
-    if (projection - 2.0).abs() <= EPS_VALUE {
-        &[ASSUMED]
-    } else {
-        &[]
-    }
-}
-
 #[test]
 fn the_thickness_side_and_the_projection_side_are_stated_independently() {
     for (thickness, projection) in [(1, 1), (1, 2), (2, 1), (2, 2), (1, 3), (2, 3)] {
@@ -226,7 +216,7 @@ fn the_thickness_side_and_the_projection_side_are_stated_independently() {
             integer(options, "projection_side"),
             Some(i64::from(projection))
         );
-        assert_eq!(codes(&result), side_codes(f64::from(projection)));
+        assert!(codes(&result).is_empty());
         assert!(result.ir().design.features[0].unstated.is_none());
     }
 }
@@ -421,7 +411,7 @@ fn the_thickness_side_follows_the_walk_for_each_projection_side() {
             let (value, side) = thickness(&result);
             assert!((value.unwrap() - 2.0).abs() <= EPS_VALUE);
             assert_eq!(side, Some(expected));
-            assert_eq!(codes(&result), side_codes(projection));
+            assert!(codes(&result).is_empty());
         }
     }
 }
@@ -645,19 +635,192 @@ fn an_unknown_code_keeps_the_loss_and_names_its_offset() {
     }
 }
 
-#[test]
-fn a_miter_position_other_than_none_marks_the_feature_incomplete() {
-    for (slots, stored) in [
-        (slots_with(320, 6.0), Some(6)),
-        (slots_with(320, 0.5), None),
-        (without(320), None),
+/// The complete slots of a flange with a miter of 0.5 radians at `position`.
+fn mitred(position: f64) -> Vec<(usize, Slot)> {
+    let mut slots = slots_with(320, position);
+    for (after, value) in [
+        (348, 77.0),
+        (376, 77.0),
+        (404, 1.0),
+        (432, 2.0),
+        (516, 0.5),
+        (544, 0.25),
     ] {
-        let result = decode(&open_profile(), &slots);
-        assert_eq!(integer(options(&result), "miter_position"), stored);
+        slots.push((after, Slot::Double(value)));
+    }
+    slots
+}
+
+fn replace(mut slots: Vec<(usize, Slot)>, after: usize, value: f64) -> Vec<(usize, Slot)> {
+    slots.retain(|(at, _)| *at != after);
+    slots.push((after, Slot::Double(value)));
+    slots
+}
+
+fn angle(options: &NativeOptions, name: &str) -> Option<f64> {
+    let key = format!("solidedge:{name}");
+    let (_, option) = options.iter().find(|(k, _)| k.as_str() == key)?;
+    let NativeOption::Angle(Dimension::Literal(angle)) = option else {
+        panic!("expected a literal angle");
+    };
+    Some(angle.get())
+}
+
+fn has_message(result: &DecodeResult, text: &str) -> bool {
+    result
+        .report()
+        .losses
+        .iter()
+        .any(|loss| loss.message.contains(text))
+}
+
+fn incomplete(result: &DecodeResult) -> bool {
+    result.ir().design.features[0].unstated == Some(cadmpeg_ir::topology::Unstated::Members)
+}
+
+#[test]
+fn a_miter_is_native_options_and_the_loss_names_its_ends() {
+    for (position, stored, ends) in [
+        (29.0, 29, "the start of the flange has a miter"),
+        (30.0, 30, "the end of the flange has a miter"),
+        (6.0, 6, "the start and the end of the flange have a miter"),
+    ] {
+        let result = decode(&open_profile(), &mitred(position));
+        let options = options(&result);
+        for (name, value) in [
+            ("miter_position", stored),
+            ("miter_type_1", 77),
+            ("miter_type_2", 77),
+            ("miter_side_1", 1),
+            ("miter_side_2", 2),
+            ("miter_value_kind_1", 79),
+            ("miter_value_kind_2", 79),
+            ("miter_cut_type", 80),
+        ] {
+            assert_eq!(integer(options, name), Some(value), "{name}");
+        }
+        assert!((angle(options, "miter_angle_1").unwrap() - 0.5).abs() <= EPS_VALUE);
+        assert!((angle(options, "miter_angle_2").unwrap() - 0.25).abs() <= EPS_VALUE);
         assert_eq!(codes(&result), [UNREAD]);
+        assert!(has_message(&result, ends));
+        assert!(incomplete(&result));
+    }
+}
+
+#[test]
+fn each_known_miter_code_adds_no_further_loss() {
+    for (after, name, values) in [
+        (348, "miter_type_1", &[76_i32, 77][..]),
+        (432, "miter_side_2", &[1, 2][..]),
+        (460, "miter_value_kind_1", &[78, 79][..]),
+        (572, "miter_cut_type", &[76, 77, 80, 81][..]),
+    ] {
+        for value in values {
+            let slots = replace(mitred(6.0), after, f64::from(*value));
+            let result = decode(&open_profile(), &slots);
+            assert_eq!(integer(options(&result), name), Some(i64::from(*value)));
+            assert!((angle(options(&result), "miter_angle_1").unwrap() - 0.5).abs() <= EPS_VALUE);
+            assert_eq!(codes(&result), [UNREAD]);
+        }
+    }
+}
+
+#[test]
+fn an_unknown_miter_code_adds_a_loss_that_names_it() {
+    for (after, text) in [
+        (348, "the first miter type 90"),
+        (432, "the second miter side 90"),
+        (460, "the kind 90 of the first miter angle"),
+        (572, "the miter cut type 90"),
+    ] {
+        let result = decode(&open_profile(), &replace(mitred(6.0), after, 90.0));
+        assert_eq!(codes(&result), [UNREAD, UNREAD]);
+        assert!(has_message(&result, text));
         assert_eq!(
-            result.ir().design.features[0].unstated,
-            Some(cadmpeg_ir::topology::Unstated::Members)
+            angle(options(&result), "miter_angle_1").is_none(),
+            after == 460
         );
+    }
+}
+
+#[test]
+fn an_unknown_or_unread_miter_position_marks_the_feature_incomplete() {
+    let unknown = decode(&open_profile(), &mitred(7.0));
+    assert_eq!(integer(options(&unknown), "miter_position"), Some(7));
+    assert!(has_message(&unknown, "the miter position 7"));
+    assert_eq!(codes(&unknown), [UNREAD]);
+    assert!(incomplete(&unknown));
+    for slots in [slots_with(320, 0.5), without(320)] {
+        let result = decode(&open_profile(), &slots);
+        assert_eq!(integer(options(&result), "miter_position"), None);
+        assert_eq!(codes(&result), [UNREAD]);
+        assert!(incomplete(&result));
+    }
+}
+
+#[test]
+fn a_flange_without_a_miter_reads_no_miter_code() {
+    for (after, value) in [
+        (460, 78.0),
+        (488, 78.0),
+        (572, 76.0),
+        (572, 77.0),
+        (572, 81.0),
+    ] {
+        let mut slots = slots_with(after, value);
+        // The type, side and angle slots describe no end of this flange.
+        slots.extend([
+            (348, Slot::Double(77.0)),
+            (404, Slot::Double(5.0)),
+            (516, Slot::Double(0.5)),
+        ]);
+        let result = decode(&open_profile(), &slots);
+        assert!(codes(&result).is_empty());
+        assert!(result.ir().design.features[0].unstated.is_none());
+        for name in ["miter_type_1", "miter_side_1", "miter_cut_type"] {
+            assert_eq!(integer(options(&result), name), None);
+        }
+        assert_eq!(angle(options(&result), "miter_angle_1"), None);
+    }
+}
+
+#[test]
+fn the_bend_method_selects_the_bend_value() {
+    const UNSTATED: &str = "sheet-metal.bend-value-unstated";
+    for (method, stored, deduction, allowance, losses) in [
+        (0.0, 0, None, None, &[][..]),
+        (1.0, 1, Some(3.0), None, &[UNSTATED][..]),
+        (2.0, 2, None, Some(7.0), &[UNSTATED][..]),
+    ] {
+        let mut slots = full_slots();
+        slots.extend([
+            (628, Slot::Double(method)),
+            (656, Slot::Double(0.003)),
+            (684, Slot::Double(0.007)),
+        ]);
+        let result = decode(&open_profile(), &slots);
+        let options = options(&result);
+        assert_eq!(integer(options, "bend_method"), Some(stored));
+        for (name, expected) in [("bend_deduction", deduction), ("bend_allowance", allowance)] {
+            let read = length(options, name);
+            assert_eq!(read.is_some(), expected.is_some(), "{name}");
+            if let (Some(read), Some(expected)) = (read, expected) {
+                assert!((read - expected).abs() <= EPS_VALUE);
+            }
+        }
+        assert_eq!(codes(&result), losses);
+        assert!(result.ir().design.features[0].unstated.is_none());
+    }
+}
+
+#[test]
+fn a_bend_method_that_does_not_read_marks_the_feature_incomplete() {
+    // Method 1 names no bend deduction, and 3 is no method.
+    for method in [1.0, 3.0] {
+        let mut slots = full_slots();
+        slots.push((628, Slot::Double(method)));
+        let result = decode(&open_profile(), &slots);
+        assert_eq!(codes(&result), [UNREAD]);
+        assert!(incomplete(&result));
     }
 }
