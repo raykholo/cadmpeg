@@ -4,15 +4,18 @@ use super::{chart_ending_on_edge_vertices, sample, Approximator, Axis, FitBudget
 use crate::eval::admission::EvaluationAdmission;
 use crate::geometry::intersection_curves::{IntcurveSupportContext, IntcurveSupportSide};
 use crate::geometry::nurbs::NurbsCurve;
-use crate::geometry::pcurve::{LinePcurve, PcurveGeometry, PlacedPcurve};
+use crate::geometry::pcurve::{
+    LinePcurve, PcurveGeometry, PcurveNurbs, PcurveNurbsPoles, PlacedPcurve,
+};
 use crate::geometry::procedural_curves::{ProceduralCurveDefinition, SupportPcurve};
 use crate::geometry::surface_curves::SurfaceCurveFamily;
 use crate::geometry::{
     Curve, CurveGeometry, ProceduralCurve, SolvedCurveGeometry, MAX_GEOMETRY_NESTING,
 };
-use crate::ids::{CurveId, ProceduralCurveId};
+use crate::ids::{CurveId, ProceduralCurveId, SurfaceId};
 use crate::math::{Point2, Point3};
 use crate::transform::Transform2;
+use crate::units::FinitePoint2;
 use cadmpeg_core::decode::WorkBudget;
 use cadmpeg_core::decode::{DecodeArena, DecodeContext, DecodeDepth, DecodePolicy};
 
@@ -97,7 +100,6 @@ fn a_cornered_curve_on_a_spline_surface_is_fitted_with_a_pole_on_the_corner() {
     use crate::geometry::nurbs::{NurbsSurface, NurbsSurfaceAxis, NurbsSurfaceLanes};
     use crate::geometry::pcurve::{PcurveNurbs, PcurveNurbsPoles};
     use crate::geometry::{SolvedSurfaceGeometry, Surface, SurfaceGeometry};
-    use crate::ids::SurfaceId;
     use crate::units::FinitePoint2;
 
     let mut ir = crate::examples::unit_cube().unwrap();
@@ -222,7 +224,6 @@ fn a_constant_parameter_curve_across_a_spline_surface_becomes_the_exact_isocurve
     use crate::geometry::nurbs::{NurbsSurface, NurbsSurfaceAxis, NurbsSurfaceLanes};
     use crate::geometry::pcurve::{PcurveNurbs, PcurveNurbsPoles};
     use crate::geometry::{SolvedSurfaceGeometry, Surface, SurfaceGeometry};
-    use crate::ids::SurfaceId;
     use crate::units::FinitePoint2;
 
     let mut ir = crate::examples::unit_cube().unwrap();
@@ -726,7 +727,6 @@ fn cylinder_on_spline_intersection(linear: f64) -> (crate::CadIr, CurveId) {
     use crate::geometry::intersection_curves::IntcurveSupportSide;
     use crate::geometry::nurbs::{NurbsSurface, NurbsSurfaceAxis, NurbsSurfaceLanes};
     use crate::geometry::{SolvedSurfaceGeometry, Surface, SurfaceGeometry};
-    use crate::ids::SurfaceId;
 
     let mut ir = crate::examples::unit_cube().unwrap();
     ir.tolerances.linear = crate::scalar::PositiveLength::new(linear).unwrap();
@@ -1450,4 +1450,136 @@ fn commit_ahead_batch_with_chunk_is_atomic_on_mismatch_and_refusal() {
     assert!(ahead.exact_ahead.is_empty());
     assert!(ahead.exact_intersections.contains_key(curve0.as_str()));
     assert!(ahead.exact_intersections.contains_key(curve1.as_str()));
+}
+
+/// The carrier a fresh approximator over `ir` gives `curve`.
+fn approximate(ir: &crate::CadIr, curve: &CurveId) -> Option<SolvedCurveGeometry> {
+    let arena = DecodeArena::new();
+    let context = DecodeContext::new(&arena, &DecodePolicy::default(), DecodeDepth::Design);
+    Approximator::new(ir, &context).curve(curve.as_str())
+}
+
+/// Adds the procedural curve that `pcurve` traces on `surface` and returns its identity.
+fn push_surface_curve(
+    ir: &mut crate::CadIr,
+    name: &str,
+    surface: SurfaceId,
+    pcurve: PcurveGeometry,
+) -> CurveId {
+    let curve = CurveId::mint(format!("test:approximation:curve#{name}")).unwrap();
+    let construction =
+        ProceduralCurveId::mint(format!("test:approximation:construction#{name}")).unwrap();
+    let context = IntcurveSupportContext::try_new(
+        [
+            IntcurveSupportSide {
+                surface: Some(surface),
+                pcurve: Some(SupportPcurve::new(pcurve, None)),
+            },
+            IntcurveSupportSide {
+                surface: None,
+                pcurve: None,
+            },
+        ],
+        [0.0, 1.0],
+        [Vec::new(), Vec::new(), Vec::new()],
+    )
+    .unwrap();
+    ir.geometry.procedural_curves.push(ProceduralCurve::new(
+        construction.clone(),
+        ProceduralCurveDefinition::SurfaceCurve {
+            family: SurfaceCurveFamily::Parametric {
+                context,
+                tail: None,
+            },
+            fit_tolerance: None,
+        },
+    ));
+    ir.geometry.curves.push(Curve {
+        id: curve.clone(),
+        geometry: CurveGeometry::Procedural {
+            construction,
+            cache: None,
+        },
+        parameter_range: None,
+        source_object: None,
+    });
+    curve
+}
+
+/// A degree-`degree` polynomial spline pcurve through the parameter-space poles `uv`.
+fn nurbs_pcurve(degree: u32, knots: Vec<f64>, uv: &[(f64, f64)]) -> PcurveGeometry {
+    let points = uv
+        .iter()
+        .map(|&(u, v)| FinitePoint2::new(Point2::new(u, v)).unwrap())
+        .collect();
+    let nurbs = PcurveNurbs::new(
+        degree,
+        knots,
+        PcurveNurbsPoles::Polynomial { points },
+        false,
+    )
+    .unwrap();
+    PcurveGeometry::Nurbs { nurbs }
+}
+
+/// A curve along v at `u` on a spline surface whose last span in u is a sliver that ends at 1.
+/// With `on_edge`, the end section runs between the vertices of an edge that the curve carries.
+fn curve_across_a_sliver_span(u: f64, on_edge: bool) -> (crate::CadIr, CurveId, [Point3; 2]) {
+    use crate::geometry::nurbs::{NurbsSurface, NurbsSurfaceAxis, NurbsSurfaceLanes};
+    use crate::geometry::{SolvedSurfaceGeometry, Surface, SurfaceGeometry};
+
+    let mut ir = crate::examples::unit_cube().unwrap();
+    let vertices = ir.geometry.edges[0].vertices().cloned().collect::<Vec<_>>();
+    let ends = [0, 1].map(|end| {
+        let vertex = ir
+            .geometry
+            .vertices
+            .iter()
+            .find(|vertex| vertex.id == vertices[end]);
+        let point = vertex.unwrap().point.clone();
+        let point = ir
+            .geometry
+            .points
+            .iter()
+            .find(|carrier| carrier.id == point);
+        point.unwrap().position().get()
+    });
+    let rows = [3.0, 2.0, 1.0, 0.0].map(|away| {
+        ends.map(|end| Point3::new(end.x, end.y + away, end.z - away * away))
+            .to_vec()
+    });
+    let spline = NurbsSurface::from_lanes(
+        NurbsSurfaceAxis::new(2, vec![0.0, 0.0, 0.0, 1.0 - 1e-12, 1.0, 1.0, 1.0], false),
+        NurbsSurfaceAxis::new(1, vec![0.0, 0.0, 1.0, 1.0], false),
+        NurbsSurfaceLanes::new(rows.to_vec(), None),
+        false,
+    )
+    .unwrap();
+    let surface = SurfaceId::mint("test:approximation:surface#sliver").unwrap();
+    ir.geometry.surfaces.push(Surface {
+        id: surface.clone(),
+        geometry: SurfaceGeometry::Solved(SolvedSurfaceGeometry::Nurbs(spline)),
+        source_object: None,
+    });
+    let pcurve = nurbs_pcurve(1, vec![0.0, 0.0, 1.0, 1.0], &[(u, 0.0), (u, 1.0)]);
+    let curve = push_surface_curve(&mut ir, "sliver", surface, pcurve);
+    if on_edge {
+        ir.geometry.edges[0].carrier =
+            crate::topology::EdgeCarrier::new(Some(curve.clone()), None).unwrap();
+    }
+    (ir, curve, ends)
+}
+
+#[test]
+fn a_section_past_a_sliver_span_is_the_end_section_that_meets_the_edge() {
+    for (u, on_edge, meets) in [(1.01, true, true), (1.0, true, true), (1.01, false, false)] {
+        let (ir, curve, ends) = curve_across_a_sliver_span(u, on_edge);
+        let Some(SolvedCurveGeometry::Nurbs(section)) = approximate(&ir, &curve) else {
+            panic!("a constant-parameter curve on a spline surface has an exact spline form");
+        };
+        let poles = section.pole_rows().raw_points();
+        assert_eq!(poles.len(), 2);
+        let gap = poles[0].distance(ends[0]).max(poles[1].distance(ends[1]));
+        assert_eq!(gap < 1e-9, meets, "u {u}, on an edge {on_edge}: {gap}");
+    }
 }
