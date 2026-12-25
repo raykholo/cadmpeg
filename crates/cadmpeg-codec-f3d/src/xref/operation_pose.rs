@@ -70,9 +70,12 @@ impl DirectPose {
     /// `00 00`, belongs to a component Remove item. Such an entry keeps the pose from before a
     /// later move of a containing occurrence, so it is no pose under the present one (DR-1253).
     fn nested_and_removed(&self, removals: &BTreeSet<u64>) -> bool {
-        self.path_record_indices.len() >= 2
-            && self.final_flags == [0, 0]
-            && removals.contains(&self.final_item)
+        self.path_record_indices.len() >= 2 && self.removed(removals)
+    }
+
+    /// Whether a component Remove item takes the occurrence out in the final entry.
+    fn removed(&self, removals: &BTreeSet<u64>) -> bool {
+        self.final_flags == [0, 0] && removals.contains(&self.final_item)
     }
 }
 
@@ -314,6 +317,8 @@ pub(super) fn carrier_index(body: &[u8]) -> Option<u64> {
 pub(crate) struct OperationTables {
     pub(crate) poses: BTreeMap<(String, Vec<u64>), Option<OperationPose>>,
     pub(crate) native: usize,
+    /// Stream and path of each table that a component Remove item ends.
+    pub(crate) removed: BTreeSet<(String, Vec<u64>)>,
 }
 
 pub(crate) fn read(
@@ -421,6 +426,12 @@ fn register(
             return Ok(());
         }
     };
+    if pose.removed(removals) {
+        table.removed.insert((
+            crate::ids::native_scope(stream),
+            pose.path_record_indices.clone(),
+        ));
+    }
     if pose.nested_and_removed(removals) {
         table.native += 1;
         return Ok(());

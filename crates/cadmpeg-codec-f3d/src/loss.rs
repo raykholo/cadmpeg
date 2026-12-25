@@ -113,6 +113,8 @@ pub(crate) enum F3dLossCode {
     ScopeSketchOwnerMismatch,
     /// Component-path constraints prevent a uniform operation-table pose.
     OperationPoseDisagrees,
+    /// The product keeps an occurrence that a component Remove item takes out.
+    RemovedOccurrenceKept,
     /// An operation table has no unique admitted neutral placement.
     OperationPoseNative,
     /// Payload-bearing Design dimension companions have no typed locus frame.
@@ -1553,6 +1555,7 @@ impl F3dLossCode {
             Self::OperationPoseVersionAssumed => "assembly.operation-table-version-assumed",
             Self::OperationPoseFrameAssumed => "assembly.operation-table-frame-assumed",
             Self::OperationPoseDisagrees => "assembly.operation-table-pose-disagrees",
+            Self::RemovedOccurrenceKept => "assembly.removed-occurrence-kept",
             Self::OperationPoseNative => "assembly.operation-table-pose-native",
             Self::DimensionCompanionUntyped => "dimension.companion-untyped",
             Self::DimensionPairedFlagAssumed => "dimension.paired-flag-assumed",
@@ -2549,6 +2552,7 @@ impl F3dLossCode {
             | Self::OperationPoseVersionAssumed
             | Self::OperationPoseFrameAssumed
             | Self::OperationPoseNative
+            | Self::RemovedOccurrenceKept
             | Self::BodylessDesignCarrier
             | Self::EmptyDesign
             | Self::XrefPlacementMetadataNative
@@ -3277,6 +3281,7 @@ impl F3dLossCode {
             | Self::OperationPoseFrameAssumed
             | Self::OperationPoseDisagrees
             | Self::OperationPoseNative
+            | Self::RemovedOccurrenceKept
             | Self::ConfigurationMemberUnassigned
             | Self::ConfigurationProjectionNative
             | Self::ConfigurationRuleUnbound
@@ -4014,6 +4019,7 @@ mod tests {
                 "scope.output-owner-unresolved",
                 "scope.sketch-owner-mismatch",
                 "assembly.operation-table-pose-disagrees",
+                "assembly.removed-occurrence-kept",
                 "assembly.operation-table-pose-native",
                 "dimension.companion-untyped",
                 "dimension.paired-flag-assumed",

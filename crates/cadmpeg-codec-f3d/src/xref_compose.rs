@@ -366,7 +366,7 @@ pub(crate) mod operation_pose {
         if table.native != 0 {
             losses.push(F3dLossCode::OperationPoseNative.note(format!("{} operation table(s) have no unique admitted direct occurrence frame; they stay native", table.native)));
         }
-        if table.poses.values().all(Option::is_none) {
+        if table.poses.values().all(Option::is_none) && table.removed.is_empty() {
             return Ok(result);
         }
         let Some(ns) = ir.native.namespace("f3d") else {
@@ -431,6 +431,7 @@ pub(crate) mod operation_pose {
             .enumerate()
             .map(|(i, o)| (o.id.as_str(), i))
             .collect();
+        let mut removed = Vec::new();
         let mut instance_paths: BTreeMap<&str, BTreeSet<Vec<u64>>> = BTreeMap::new();
         for o in &ir.model.occurrences {
             let Some(ref_id) = o.native_ref.as_ref().map(cadmpeg_ir::ids::Identity::as_str) else {
@@ -467,7 +468,40 @@ pub(crate) mod operation_pose {
                 at = parents.get(parent_id);
             }
             chain.reverse();
+            if table.removed.contains(&(stream.to_owned(), chain.clone())) {
+                removed.push(o);
+            }
             instance_paths.entry(ref_id).or_default().insert(chain);
+        }
+        if !removed.is_empty() {
+            let names = ir
+                .model
+                .product_definitions
+                .iter()
+                .map(|definition| {
+                    let name = definition
+                        .label
+                        .as_ref()
+                        .or(definition.source_name.as_ref());
+                    (definition.id.as_str(), name)
+                })
+                .collect::<BTreeMap<_, _>>();
+            let mut removed = removed
+                .into_iter()
+                .map(|occurrence| {
+                    names
+                        .get(occurrence.prototype.as_str())
+                        .copied()
+                        .flatten()
+                        .map_or(occurrence.id.as_str(), String::as_str)
+                })
+                .collect::<Vec<_>>();
+            removed.sort_unstable();
+            losses.push(F3dLossCode::RemovedOccurrenceKept.note(format!(
+                "{} occurrence(s) that a component Remove item takes out stay in the product: {}",
+                removed.len(),
+                removed.join(", ")
+            )));
         }
         let selection = PoseSelection {
             by_target,

@@ -1405,6 +1405,11 @@ fn a_nested_table_that_ends_with_a_component_remove_item_gives_no_pose() {
             let form = (version, path, flags, removals);
             assert_eq!(table.poses.len(), usize::from(applied), "{form:?}");
             assert_eq!(table.native, usize::from(!applied), "{form:?}");
+            assert_eq!(
+                table.removed.len(),
+                usize::from(flags == [0, 0] && removals.contains(&30)),
+                "{form:?}"
+            );
         }
     }
 }
