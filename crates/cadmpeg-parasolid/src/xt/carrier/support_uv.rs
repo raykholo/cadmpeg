@@ -3385,8 +3385,6 @@ fn attempt_support_uv_lane(
     Ok(solution)
 }
 
-/// The solution of a lane whose every sample solved: its pcurve where it
-/// reproduces its chart within `effective_fit_tolerance`.
 /// The number of periods from which on a solved parameter is a stray of the
 /// solver: that far out, the whole periods cost the parameter its digits.
 const STRAY_PERIODS: f64 = 1024.0;
@@ -3419,6 +3417,8 @@ fn return_stray_samples(periods: [Option<f64>; 2], uv: &mut [Point2]) -> bool {
     returned
 }
 
+/// The solution of a lane whose every sample solved: its pcurve where it
+/// reproduces its chart within `effective_fit_tolerance`.
 fn solved_lane_solution(
     model_index: &cadmpeg_ir::index::ModelIndex<'_>,
     task: &LaneTask<'_>,
