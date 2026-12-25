@@ -2075,7 +2075,9 @@ fn curve_bytes(curve: Option<&NurbsCurve>) -> Option<u64> {
 }
 
 fn chart_bytes(chart: Option<&RefinedChart>) -> Option<u64> {
-    curve_bytes(chart.map(|chart| &chart.curve))
+    let polyline = chart.and_then(|chart| chart.edge_polyline.as_deref());
+    curve_bytes(chart.map(|chart| &chart.curve))?
+        .checked_add(curve_bytes(polyline.map(|polyline| &polyline.curve))?)
 }
 
 pub(crate) trait KeySink {

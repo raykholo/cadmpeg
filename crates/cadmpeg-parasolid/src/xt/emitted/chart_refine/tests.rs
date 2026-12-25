@@ -638,3 +638,29 @@ fn a_ruling_far_along_a_wound_support_is_already_on_both() {
     .unwrap();
     assert!(on_supports);
 }
+
+#[test]
+fn a_contact_track_polyline_is_as_coarse_as_its_tolerance_allows() {
+    // Nodes on a half circle of radius 10, close together at its start.
+    let node = |angle: f64| super::Node {
+        parameter: angle,
+        point: Point3::new(10.0 * angle.cos(), 10.0 * angle.sin(), 0.0),
+        tangent: Vector3::new(-angle.sin(), angle.cos(), 0.0),
+    };
+    let nodes = [0.0, 0.01, 0.02, 0.05, 0.5, 1.2, 2.0, std::f64::consts::PI].map(node);
+    let (curve, departure) = super::track_polyline(&nodes).unwrap();
+    assert_eq!(curve.degree(), 1);
+    let cadmpeg_ir::geometry::nurbs::NurbsPoles3::Polynomial { points } = curve.pole_rows() else {
+        panic!("a polynomial chart");
+    };
+    // A chord over an angle `a` leaves the circle by `10 (1 - cos(a / 2))`:
+    // 0.048 for a sixteenth of the half circle and 0.012 for half of that.
+    // The nodes at the start add no points.
+    assert_eq!(points.len(), 33);
+    assert!((0.011..=0.015).contains(&departure), "{departure}");
+    for point in points {
+        assert!((point.get().distance(Point3::new(0.0, 0.0, 0.0)) - 10.0).abs() < 1.0e-3);
+    }
+    assert_eq!(points[0].get(), nodes[0].point);
+    assert_eq!(points[32].get(), nodes[7].point);
+}

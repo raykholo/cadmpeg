@@ -211,8 +211,9 @@ const MAX_FIT_WORKERS: usize = 16;
 /// its ends and chord error lie within the chart's stored fit tolerance; the
 /// chart's parameterization is unchanged, and its construction states the
 /// refined chord error, at least the linear resolution, as the cache's fit
-/// tolerance. Returns each refined curve and that tolerance. `solves`
-/// shares the refinements with the other decodes of the site.
+/// tolerance. Returns each refined curve and that tolerance, and the
+/// polylines [`take_edge_polylines`] sets. `solves` shares the refinements
+/// with the other decodes of the site.
 ///
 /// # Errors
 ///
@@ -221,11 +222,12 @@ pub fn refine_intersection_charts(
     ctx: &DecodeContext<'_>,
     solves: Option<&ReplaySolves>,
     brep: &mut ProjectedBrep,
-) -> Result<Vec<(cadmpeg_ir::ids::CurveId, f64)>, CodecError> {
+) -> Result<RefinedCharts, CodecError> {
     use super::super::chart_refine::{Support, REFINED_CHORD_TOLERANCE_MM};
     use cadmpeg_ir::geometry::{
-        blends::BlendRadiusLaw, procedural_curves::ProceduralCurveDefinition, CurveGeometry,
-        SolvedCurveGeometry, SurfaceGeometry,
+        blends::BlendRadiusLaw, procedural_curves::ProceduralCurveDefinition,
+        procedural_surfaces::ProceduralSurfaceDefinition, CurveGeometry, SolvedCurveGeometry,
+        SurfaceGeometry,
     };
 
     /// One side of a chart: a surface, or the construction of a
@@ -274,6 +276,14 @@ pub fn refine_intersection_charts(
             ([first_side, second_side], tolerance),
         );
     }
+    let spines: std::collections::HashSet<_> = brep
+        .procedural_surfaces
+        .iter()
+        .filter_map(|procedural| match procedural.definition() {
+            ProceduralSurfaceDefinition::Blend(blend) => blend.spine().clone(),
+            _ => None,
+        })
+        .collect();
     let ends = |nurbs: &cadmpeg_ir::geometry::nurbs::NurbsCurve| {
         let cadmpeg_ir::geometry::nurbs::NurbsPoles3::Polynomial { points } = nurbs.pole_rows()
         else {
@@ -545,7 +555,12 @@ pub fn refine_intersection_charts(
         })?
     }
     .into_iter()
-    .flatten()
+    .zip(&charts)
+    .filter_map(|(solved, chart)| {
+        let (index, solved) = solved?;
+        let spine = spines.contains(&brep.curves[index].id);
+        (spine || solved.serves_edges(chart.3)).then_some((index, solved))
+    })
     .collect::<Vec<_>>();
     let points: HashMap<_, _> = brep
         .points
@@ -628,8 +643,15 @@ pub fn refine_intersection_charts(
     drop(vertices);
     drop(points);
     let mut tolerances = HashMap::default();
+    let mut edge_polylines = Vec::new();
     let mut out = Vec::with_capacity(kept.len());
     for (index, solved) in kept {
+        if let Some(polyline) = &solved.edge_polyline {
+            let id = &brep.curves[index].id;
+            if !spines.contains(id) {
+                edge_polylines.push((id.clone(), std::sync::Arc::clone(polyline)));
+            }
+        }
         let curve = &mut brep.curves[index];
         let tolerance = solved.chord_error_mm.max(REFINED_CHORD_TOLERANCE_MM);
         match &mut curve.geometry {
@@ -655,7 +677,93 @@ pub fn refine_intersection_charts(
                 .map_err(CodecError::malformed)?;
         }
     }
-    Ok(out)
+    Ok(RefinedCharts {
+        charts: out,
+        edge_polylines,
+    })
+}
+
+/// The charts one refinement sets.
+#[derive(Default)]
+pub struct RefinedCharts {
+    /// Each refined curve and its fit tolerance.
+    pub(crate) charts: Vec<(cadmpeg_ir::ids::CurveId, f64)>,
+    /// The polyline of each refined curve whose edges take one. No blend
+    /// spine is among them.
+    edge_polylines: Vec<(
+        cadmpeg_ir::ids::CurveId,
+        std::sync::Arc<super::super::chart_refine::RefinedChart>,
+    )>,
+}
+
+/// Sets each polyline of `refined` as the chart of its curve, with the same
+/// parameterization, and raises the fit tolerance of its construction and the
+/// tolerance of each edge in `chart_edges` on it to the polyline's departure.
+/// Blends and pcurves that are solved on the refined chart keep their
+/// solutions.
+///
+/// # Errors
+///
+/// Propagates the refusal of a fit tolerance.
+fn take_edge_polylines(
+    brep: &mut ProjectedBrep,
+    refined: &RefinedCharts,
+    chart_edges: &std::collections::BTreeMap<
+        cadmpeg_ir::ids::EdgeId,
+        Option<cadmpeg_ir::scalar::PositiveLength>,
+    >,
+) -> Result<(), CodecError> {
+    use cadmpeg_ir::geometry::{CurveGeometry, SolvedCurveGeometry};
+    if refined.edge_polylines.is_empty() {
+        return Ok(());
+    }
+    let polylines: HashMap<_, _> = refined
+        .edge_polylines
+        .iter()
+        .map(|(id, polyline)| (id, polyline))
+        .collect();
+    let mut constructions = HashMap::default();
+    for curve in &mut brep.curves {
+        let Some(polyline) = polylines.get(&curve.id) else {
+            continue;
+        };
+        match &mut curve.geometry {
+            CurveGeometry::Procedural {
+                construction,
+                cache,
+            } => {
+                *cache = Some(SolvedCurveGeometry::Nurbs(polyline.curve.clone()));
+                constructions.insert(construction.clone(), polyline.chord_error_mm);
+            }
+            CurveGeometry::Solved(SolvedCurveGeometry::Nurbs(nurbs)) => {
+                *nurbs = polyline.curve.clone();
+            }
+            CurveGeometry::Solved(_) => {}
+        }
+    }
+    for procedural in &mut brep.procedural_curves {
+        if let Some(&tolerance) = constructions.get(&procedural.id) {
+            procedural
+                .set_cache_fit_tolerance(Some(tolerance))
+                .map_err(CodecError::malformed)?;
+        }
+    }
+    for edge in &mut brep.edges {
+        let Some(polyline) = edge.curve().and_then(|curve| polylines.get(curve)) else {
+            continue;
+        };
+        if !chart_edges.contains_key(&edge.id) {
+            continue;
+        }
+        let tolerance = edge
+            .tolerance
+            .map_or(0.0, cadmpeg_ir::scalar::PositiveLength::get)
+            .max(polyline.chord_error_mm);
+        if let Some(tolerance) = cadmpeg_ir::scalar::PositiveLength::new(tolerance) {
+            edge.tolerance = Some(tolerance);
+        }
+    }
+    Ok(())
 }
 
 fn support_pcurve_context<'a>(
@@ -4816,8 +4924,8 @@ pub fn complete_boundaries(
     };
     let stored_spines = stored_spine_charts(&brep);
     let refined = refine_intersection_charts(ctx, solves, &mut brep).and_then(|refined| {
-        restate_refined_chart_edges(ctx, solves, &mut brep, &refined, &decode.chart_edges)?;
-        Ok(refined.len())
+        restate_refined_chart_edges(ctx, solves, &mut brep, &refined.charts, &decode.chart_edges)?;
+        Ok(refined)
     });
     let blends = complete_blend_surface_caches(ctx, solves, &mut brep, &stored_spines);
     let fitted = complete_parametric_curve_caches(ctx, solves, &mut brep);
@@ -4842,6 +4950,10 @@ pub fn complete_boundaries(
     );
     keep_stream_pcurve_uses(&mut brep, &held);
     let aligned = align_periodic_loop_pcurves(ctx, &mut brep, &held, solves);
+    let refined = refined.and_then(|refined| {
+        take_edge_polylines(&mut brep, &refined, &decode.chart_edges)?;
+        Ok(refined.charts.len())
+    });
     sort_brep(&mut brep);
     let model = &mut decode.ir.geometry;
     model.bodies = brep.bodies;
@@ -5213,6 +5325,77 @@ mod tests {
     use crate::xt::emitted::replay_solves::StateBaseline;
     use cadmpeg_core::decode::{DecodeArena, DecodeDepth, DecodePolicy, ResourceLimits};
     use std::sync::{Arc, Mutex};
+
+    #[test]
+    fn edges_take_the_polyline_of_their_chart_at_the_end() {
+        use cadmpeg_ir::geometry::nurbs::{NurbsCurve, NurbsPoles3};
+        use cadmpeg_ir::geometry::{Curve, CurveGeometry, SolvedCurveGeometry};
+        use cadmpeg_ir::ids::{CurveId, EdgeId};
+        use cadmpeg_ir::math::Point3;
+        use cadmpeg_ir::scalar::PositiveLength;
+
+        let curve = |height: f64| {
+            let points = vec![
+                Point3::new(0.0, 0.0, 0.0),
+                Point3::new(1.0, height, 0.0),
+                Point3::new(2.0, 0.0, 0.0),
+            ];
+            NurbsCurve::new(
+                1,
+                vec![0.0, 0.0, 1.0, 2.0, 2.0],
+                NurbsPoles3::Polynomial { points },
+                false,
+            )
+            .unwrap()
+        };
+        let curve_id = CurveId::mint("test:track:curve#1").unwrap();
+        let edge_id = |name: &str| EdgeId::mint(format!("test:track:edge#{name}")).unwrap();
+        let edge = |name: &str, tolerance: Option<f64>| cadmpeg_ir::topology::Edge {
+            id: edge_id(name),
+            carrier: cadmpeg_ir::topology::EdgeCarrier::new(
+                Some(curve_id.clone()),
+                Some([0.0, 2.0]),
+            )
+            .unwrap(),
+            ends: None,
+            tolerance: tolerance.map(|value| PositiveLength::new(value).unwrap()),
+        };
+        let mut brep = ProjectedBrep {
+            curves: vec![Curve {
+                id: curve_id.clone(),
+                geometry: CurveGeometry::Solved(SolvedCurveGeometry::Nurbs(curve(0.5))),
+                parameter_range: None,
+                source_object: None,
+            }],
+            edges: vec![
+                edge("fine", None),
+                edge("rough", Some(0.2)),
+                edge("other", None),
+            ],
+            ..ProjectedBrep::default()
+        };
+        let chart_edges = [(edge_id("fine"), None), (edge_id("rough"), None)]
+            .into_iter()
+            .collect();
+        let refined = RefinedCharts {
+            charts: Vec::new(),
+            edge_polylines: vec![(
+                curve_id.clone(),
+                Arc::new(super::super::super::chart_refine::RefinedChart {
+                    curve: curve(0.49),
+                    chord_error_mm: 0.01,
+                    edge_polyline: None,
+                }),
+            )],
+        };
+        take_edge_polylines(&mut brep, &refined, &chart_edges).unwrap();
+        assert_eq!(
+            brep.curves[0].geometry,
+            CurveGeometry::Solved(SolvedCurveGeometry::Nurbs(curve(0.49)))
+        );
+        let tolerances = [0, 1, 2].map(|edge| brep.edges[edge].tolerance.map(PositiveLength::get));
+        assert_eq!(tolerances, [Some(0.01), Some(0.2), None]);
+    }
 
     #[test]
     fn ordered_fits_at_positive_step_preserves_serial_charge_and_refusal_order_with_interleaved_hits(

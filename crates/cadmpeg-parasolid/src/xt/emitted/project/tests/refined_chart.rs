@@ -166,7 +166,9 @@ fn an_edge_on_a_refined_chart_states_the_refined_tolerance() {
     let policy = DecodePolicy::service();
     let (ctx, _) = DecodeContext::from_root_bytes(&[], &arena, &policy).unwrap();
     let mut brep = charted_quarter_circle();
-    let refined = refine_intersection_charts(&ctx, None, &mut brep).unwrap();
+    let refined = refine_intersection_charts(&ctx, None, &mut brep)
+        .unwrap()
+        .charts;
     assert_eq!(refined.len(), 1);
     let chart_edges = [(EdgeId::mint(key("edge")).unwrap(), None)]
         .into_iter()
@@ -201,7 +203,9 @@ fn an_edge_keeps_the_tolerance_its_record_states_above_the_refined_chart() {
     let policy = DecodePolicy::service();
     let (ctx, _) = DecodeContext::from_root_bytes(&[], &arena, &policy).unwrap();
     let mut brep = charted_quarter_circle();
-    let refined = refine_intersection_charts(&ctx, None, &mut brep).unwrap();
+    let refined = refine_intersection_charts(&ctx, None, &mut brep)
+        .unwrap()
+        .charts;
     let record = cadmpeg_ir::scalar::PositiveLength::new(STATED_FIT_TOLERANCE / 4.0);
     let chart_edges = [(EdgeId::mint(key("edge")).unwrap(), record)]
         .into_iter()
@@ -285,7 +289,9 @@ fn a_polyline_pcurve_on_a_refined_chart_is_refined_onto_it() {
     let policy = DecodePolicy::service();
     let (ctx, _) = DecodeContext::from_root_bytes(&[], &arena, &policy).unwrap();
     let mut brep = floor_face_on_quarter_circle();
-    let refined = refine_intersection_charts(&ctx, None, &mut brep).unwrap();
+    let refined = refine_intersection_charts(&ctx, None, &mut brep)
+        .unwrap()
+        .charts;
     assert_eq!(refined.len(), 1);
     let chart_edges = [(EdgeId::mint(key("edge")).unwrap(), None)]
         .into_iter()
@@ -354,7 +360,9 @@ fn refinement_keeps_support_pcurves_within_their_endpoint_contract() {
             context.set_unmapped_pcurve(0, Some(pcurve));
         });
         let stored = brep.curves[0].geometry.clone();
-        let refined = refine_intersection_charts(&ctx, None, &mut brep).unwrap();
+        let refined = refine_intersection_charts(&ctx, None, &mut brep)
+            .unwrap()
+            .charts;
         assert_eq!(refined.len(), usize::from(offset == 0.0));
         if offset != 0.0 {
             assert_eq!(brep.curves[0].geometry, stored);
@@ -400,7 +408,9 @@ fn a_line_pcurve_with_understated_tolerance_is_refined_onto_the_chart() {
         Some(FitTolerance::try_new(REFINED_CHORD_TOLERANCE_MM).unwrap()),
     );
 
-    let refined = refine_intersection_charts(&ctx, None, &mut brep).unwrap();
+    let refined = refine_intersection_charts(&ctx, None, &mut brep)
+        .unwrap()
+        .charts;
     assert_eq!(refined.len(), 1);
     let chart_edges = [(EdgeId::mint(key("edge")).unwrap(), None)]
         .into_iter()
@@ -479,7 +489,9 @@ fn a_copy_of_a_chart_past_its_end_refines_onto_the_same_supports() {
     .into_iter()
     .collect();
 
-    let refined = refine_intersection_charts(&ctx, None, &mut brep).unwrap();
+    let refined = refine_intersection_charts(&ctx, None, &mut brep)
+        .unwrap()
+        .charts;
 
     // The chart itself and its copy.
     assert_eq!(refined.len(), 2);
