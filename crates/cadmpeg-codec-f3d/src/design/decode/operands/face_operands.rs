@@ -3,9 +3,10 @@
 
 use super::edge_operands::is_surface_untrim_face_group;
 use super::face_operand_frames::parse_face_operand;
+use super::sketch_profiles::parse_profile_curve_selection_prefix;
+use super::tail_marker::{nested_record_delta, NESTED_AFTER_MARKER};
 use crate::container::ContainerScan;
 use crate::design::decode::meta::{scan_unambiguous_design_primary_frames, DesignPrimaryFrame};
-use crate::design::decode::text::design_record_id;
 use crate::design::{design_feature_family, DesignFeatureFamily};
 use crate::ids::native_stream;
 use crate::metastream::IndexedRecordOffsets;
@@ -78,13 +79,7 @@ pub(super) fn registered_face_operand_frame(
     let byte_offset = u64::try_from(primary.start).ok()?;
     Some(RegisteredFaceOperandFrame {
         header: DesignRecordHeader {
-            id: design_record_id(
-                stream
-                    .strip_prefix(crate::ids::SCHEME_PREFIX)
-                    .unwrap_or(stream),
-                ":design-record-header#",
-                byte_offset,
-            ),
+            id: format!("{stream}:design-record-header#{byte_offset}"),
             byte_offset,
             record_index,
             class_tag: primary.class_tag.clone(),
@@ -128,6 +123,7 @@ pub(crate) fn decode_face_operands(
         scope_index.insert(key, scope);
     }
     let mut split_face_frames = HashMap::new();
+    let mut separate_status_frames = HashSet::new();
     let mut indexed_split_face_streams = HashSet::new();
     for scope in scopes.iter().filter(|scope| {
         matches!(
@@ -155,9 +151,21 @@ pub(crate) fn decode_face_operands(
         let Ok(frames) = scan_unambiguous_design_primary_frames(scan, &entry.name, &meta) else {
             continue;
         };
+        let bytes = scan.entry_bytes(&entry.name)?;
+        let records = scan.design_record_offsets(&entry.name)?;
         for ordinal in 0..frames.len() {
-            if let Some(frame) = registered_face_operand_frame(stream, &frames, &meta, ordinal) {
+            let Some(frame) = registered_face_operand_frame(stream, &frames, &meta, ordinal) else {
+                continue;
+            };
+            // The registered chain places the recipe at record `N + 3`.
+            let ordinary = usize::try_from(frame.header.byte_offset).is_ok_and(|start| {
+                nested_record_delta(bytes, &records, start, frame.header.record_index)
+                    == NESTED_AFTER_MARKER
+            });
+            if ordinary {
                 split_face_frames.insert((stream, frame.header.record_index), frame);
+            } else {
+                separate_status_frames.insert((stream, frame.header.record_index));
             }
         }
     }
@@ -251,9 +259,11 @@ pub(crate) fn decode_face_operands(
             == Some(DesignFeatureFamily::Mirror)
             && group.role() == DesignOperandRole::ROLE_0X5;
         let is_pattern_face_seed = crate::design::is_pattern_face_seed_group(&scope.kind(), group);
-        let is_bend_stationary = scope.kind()
-            == crate::records::feature::scope::DesignFeatureKind::Bend
-            && group.role() == DesignOperandRole::ROLE_0X10;
+        let is_bend_stationary = matches!(
+            scope.kind(),
+            crate::records::feature::scope::DesignFeatureKind::Bend
+                | crate::records::feature::scope::DesignFeatureKind::ConvertToSheetMetal
+        ) && group.role() == DesignOperandRole::ROLE_0X10;
         let is_split_face_operand = scope.kind()
             == crate::records::feature::scope::DesignFeatureKind::SplitFace
             && matches!(
@@ -383,6 +393,20 @@ pub(crate) fn decode_face_operands(
             let Some(header) = header else {
                 continue;
             };
+            // A selection of Sketch curves holds no face recipe: the next one in
+            // the stream belongs to another record.
+            if registered_frame.is_none()
+                && parse_profile_curve_selection_prefix(
+                    bytes,
+                    &records,
+                    group,
+                    group_member_ordinal,
+                    header,
+                )
+                .is_some()
+            {
+                continue;
+            }
             let caller_next_byte_offset = group
                 .members()
                 .get(group_member_index + 1)
@@ -615,8 +639,13 @@ pub(crate) fn decode_face_operands(
             (scope.kind() == crate::records::feature::scope::DesignFeatureKind::SplitFace
                 && !split_face_frames.contains_key(&(stream, record_index)))
             .then(|| {
+                let envelope = if separate_status_frames.contains(&(stream, record_index)) {
+                    "does not apply to an operand with a separate status record"
+                } else {
+                    "is unavailable"
+                };
                 crate::loss::F3dLossCode::FeatureSplitFaceIndexedOperandAssumed.note(format!(
-                    "SplitFace scope {} assumes the indexed headers bound face operand {record_index}; its registered envelope is unavailable.",
+                    "SplitFace scope {} assumes the indexed headers bound face operand {record_index}; its registered envelope {envelope}.",
                     scope.id,
                 ))
             })

@@ -268,7 +268,7 @@ pub(crate) fn bind_work_point_input_carriers(
 
 /// Type of the tracked identity record that follows a selection's three
 /// nested records.
-const TRACKED_ENTITY_IDENTITY_TYPE_GUID: &str = "90055C05-546C-4EE7-B3C9-3DD922AD0C9C";
+pub(crate) const TRACKED_ENTITY_IDENTITY_TYPE_GUID: &str = "90055C05-546C-4EE7-B3C9-3DD922AD0C9C";
 /// Type of the first nested record of a recipe-selection envelope.
 const RECIPE_SELECTION_FIRST_TYPE_GUID: &str = "6CCF41D5-40BE-48ED-A834-18F3EAED6C57";
 /// Type of the second nested record of a recipe-selection envelope.
@@ -342,7 +342,12 @@ pub(crate) fn bind_work_plane_input_selections(
             .filter_map(|header| {
                 if ref_type == ANGLE_REF_TYPE {
                     return work_plane_input_selection(bytes, &registrations, header)
-                        .map(crate::records::feature::scope::DesignWorkPlaneInput::Entity);
+                        .map(crate::records::feature::scope::DesignWorkPlaneInput::Entity)
+                        .or_else(|| {
+                            work_plane_path_curve_selection(bytes, &registrations, header).map(
+                                crate::records::feature::scope::DesignWorkPlaneInput::SketchCurve,
+                            )
+                        });
                 }
                 if ref_type
                     == crate::design::decode::placement_construction::work_planes::PATH_REF_TYPE
@@ -400,7 +405,7 @@ pub(crate) fn registered_recipe_selection(registrations: &Registrations<'_>, rec
 /// envelope that `header` opens, when the indexed records that follow
 /// `header` are its paired record N, then N+1, N+2, and the recipe record
 /// N+3, with no other indexed record between.
-fn recipe_envelope_end(
+pub(super) fn recipe_envelope_end(
     bytes: &[u8],
     records: &crate::metastream::IndexedRecordOffsets,
     header: &DesignRecordHeader,
