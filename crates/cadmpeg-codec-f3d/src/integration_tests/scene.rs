@@ -4,6 +4,7 @@
 use crate::records::scene::SceneBinding;
 use crate::test_support::scene::{override_row, with_world};
 use cadmpeg_core::serde_erase::json;
+use cadmpeg_ir::codec::Codec;
 
 #[test]
 fn native_scene_visibility_preserves_geometry_and_the_source_image() {
@@ -65,6 +66,38 @@ fn scene_local_paths_bind_without_changing_occurrences_or_joints() {
     // the child under both placements bind the one child occurrence; each
     // row keeps its own path.
     assert_eq!(bound.len(), 2);
+}
+
+/// A default decode retains the source image and compacts the native records against it. The
+/// pose that the saved scene shows for an occurrence stays, because no neutral field states it.
+#[test]
+fn a_compacted_decode_keeps_the_displayed_poses() {
+    let (bulk, meta) = crate::test_support::component_design::nested_local_component_design(&[300]);
+    let bytes = crate::test_support::body_map_fixture::f3d_with_breps_and_design(
+        &[(
+            "BREP.module.smbh",
+            &crate::test_support::smbh_geometry_fixture::synthetic_geometry_smbh(),
+        )],
+        &bulk,
+        &meta,
+    );
+    let bytes = with_world(bytes, &override_row(&[100, 401]));
+    let (ir, _, fidelity) = crate::F3dCodec
+        .decode(
+            &mut std::io::Cursor::new(&bytes),
+            &cadmpeg_ir::codec::DecodeOptions::default(),
+        )
+        .expect("compacted decode")
+        .into_parts();
+    assert!(fidelity
+        .retained_record(crate::ids::FILE_SOURCE_IMAGE_ID)
+        .is_some());
+    let native = crate::test_support::native_fixture::f3d_native(&ir);
+    assert_eq!(native.display_poses.len(), 1);
+    assert!(matches!(
+        native.display_poses[0].binding,
+        SceneBinding::Bound { .. }
+    ));
 }
 
 #[test]

@@ -2899,6 +2899,15 @@ impl F3dNative {
                 "asm_histories" | "asm_delta_states" | "design_intent_failures"
             )
             && !Self::is_generate_retained_arena(name)
+            && !Self::is_assembly_binding(name)
+    }
+
+    /// Arenas that bind source records to neutral occurrences and external
+    /// designs: the pose that the saved scene shows for an occurrence, and the
+    /// display name of an inserted design. No neutral field states them, so a
+    /// compacted decode keeps them.
+    pub(crate) fn is_assembly_binding(name: &str) -> bool {
+        matches!(name, "display_poses" | "xref_designs")
     }
 
     /// Subset of source-backed arenas that no neutral `native_ref` targets and
@@ -2950,10 +2959,8 @@ impl F3dNative {
                 | "design_profile_curve_selections"
                 | "design_surface_trim_operations"
                 | "design_timeline_groups"
-                | "display_poses"
                 | "sketch_derivations"
                 | "sketch_geometry_groups"
-                | "xref_designs"
         )
     }
 
@@ -2961,10 +2968,7 @@ impl F3dNative {
     /// `joint_descent`, `scene`, or `tree` between `Session::finalize` and
     /// `finish_standalone`.
     pub(crate) fn kept_until_standalone_compact(name: &str) -> bool {
-        matches!(
-            name,
-            "design_component_naming_spaces" | "display_poses" | "xref_designs"
-        )
+        name == "design_component_naming_spaces"
     }
 
     /// Never-linked source-backed arenas still read by F3Z `merge`, `tree`,
