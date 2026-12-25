@@ -3536,6 +3536,69 @@ mod tests {
     }
 
     #[test]
+    fn a_contact_track_is_refined_on_a_plane_and_stays_stored_on_a_spline_surface() {
+        use crate::xt::emitted::chart_refine::{refine, Support};
+        use cadmpeg_ir::geometry::nurbs::{NurbsSurface, NurbsSurfaceAxis, NurbsSurfaceLanes};
+        use cadmpeg_ir::geometry::{SolvedSurfaceGeometry, SurfaceGeometry};
+
+        // A ball of radius 2 in the corner of the floor z = 0 and the wall
+        // x = 0 touches the floor on the line x = 2, z = 0. The stored chart
+        // leaves the line by 0.05 in its middle.
+        let flat = plane(
+            Point3::new(0.0, 0.0, 0.0),
+            Vector3::new(0.0, 0.0, 1.0),
+            Vector3::new(1.0, 0.0, 0.0),
+        );
+        let row = |x: f64| vec![Point3::new(x, -5.0, 0.0), Point3::new(x, 15.0, 0.0)];
+        let axis = || NurbsSurfaceAxis::new(1, vec![0.0, 0.0, 1.0, 1.0], false);
+        let patch = SurfaceGeometry::Solved(SolvedSurfaceGeometry::Nurbs(
+            NurbsSurface::from_lanes(
+                axis(),
+                axis(),
+                NurbsSurfaceLanes::new(vec![row(-5.0), row(15.0)], None),
+                false,
+            )
+            .unwrap(),
+        ));
+        let wall = plane(
+            Point3::new(0.0, 0.0, 0.0),
+            Vector3::new(1.0, 0.0, 0.0),
+            Vector3::new(0.0, 1.0, 0.0),
+        );
+        let spine = polyline(
+            &[0.0, 10.0],
+            &[Point3::new(2.0, 0.0, 2.0), Point3::new(2.0, 10.0, 2.0)],
+        );
+        let chart = polyline(
+            &[0.0, 5.0, 10.0],
+            &[
+                Point3::new(2.0, 0.0, 0.0),
+                Point3::new(2.05, 5.0, 0.0),
+                Point3::new(2.0, 10.0, 0.0),
+            ],
+        );
+        let arena = DecodeArena::new();
+        let policy = DecodePolicy::service();
+        let (ctx, _) = DecodeContext::from_root_bytes(&[], &arena, &policy).unwrap();
+        for (floor, refines) in [(&flat, true), (&patch, false)] {
+            let solved_spines = super::SolvedSpines::default();
+            let ball = super::BlendGeometry::new(
+                &ctx,
+                &spine,
+                [vec![Side::Surface(floor)], vec![Side::Surface(&wall)]],
+                2.0,
+                &solved_spines,
+            )
+            .unwrap();
+            let (surface, track) = (Support::Analytic(floor), Support::Track(&ball, 0));
+            for supports in [[surface, track], [track, surface]] {
+                let refined = refine(&ctx, &chart, supports).unwrap();
+                assert_eq!(refined.is_some(), refines);
+            }
+        }
+    }
+
+    #[test]
     fn nearest_on_a_curve_converges_where_each_step_halves_the_residual() {
         // Inside a circle of radius 20, at 11 from its center, each step
         // leaves 9/20 of the residual: less than half, so the steps take no
