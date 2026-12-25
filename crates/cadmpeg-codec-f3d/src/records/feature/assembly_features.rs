@@ -738,9 +738,9 @@ impl DesignComponentOccurrence {
         })
     }
 
-    /// Whether a class-256 carrier stores this matrix frame at ordinal one. A
-    /// class-256 carrier places a matrix only after its first occurrence;
-    /// every other carrier class can place ordinal one.
+    /// Whether a class-256 carrier stores this matrix frame at ordinal one.
+    /// Such a frame is a placement only where the occurrence-placement type
+    /// registers it; the bytes alone also fit a record of another type.
     pub(crate) fn is_class_256_first_matrix(&self) -> bool {
         self.class_tag.as_str() == "256"
             && matches!(

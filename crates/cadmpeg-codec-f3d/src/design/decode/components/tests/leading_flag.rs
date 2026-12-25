@@ -278,7 +278,7 @@ enum Refusal {
 
 /// The refusals among `losses`, in [`Refusal`] order. Each given-up frame
 /// has one give-up loss whose text states its reason: `record.unreadable`
-/// for a class-256 matrix at ordinal one, which f3d.md §3.1 forbids, and
+/// for an unregistered class-256 matrix at ordinal one, and
 /// `record.undecoded` for the others.
 fn codes(losses: &[cadmpeg_ir::report::loss::LossNote]) -> Vec<Refusal> {
     let charged = |kind: cadmpeg_ir::report::loss::LossKind, phrase: &str| {
@@ -417,11 +417,17 @@ fn a_leading_flag_frame_is_read_only_at_a_primary_record_start() {
 }
 
 #[test]
-fn a_class_256_leading_flag_frame_stores_a_matrix_only_after_ordinal_one() {
+fn a_class_256_first_matrix_needs_a_registered_occurrence_type() {
     let placement = registered(&[(super::super::OCCURRENCE_PLACEMENT_TYPE_GUID, 253, 0)]);
     let mut first = frame(true);
     header(&mut first, b"256", 253);
-    let (occurrences, losses, superseded) = discover(&first, &placement);
+    let (occurrences, losses, _) = discover(&first, &placement);
+    assert_eq!(occurrences.len(), 1);
+    assert_eq!(occurrences[0].occurrence_ordinal(), 1);
+    assert!(occurrences[0].transform().is_some());
+    assert!(losses.is_empty());
+
+    let (occurrences, losses, superseded) = discover(&first, &registered(&[(OWNER_TYPE, 253, 0)]));
     assert!(occurrences.is_empty());
     assert_eq!(superseded, 0);
     assert_eq!(codes(&losses), [Refusal::FirstMatrix]);

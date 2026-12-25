@@ -4,15 +4,13 @@
 use crate::test_support::native_fixture::f3d_native_mut;
 
 #[test]
-fn validation_admits_ordinal_one_placement_outside_class_256() {
+fn validation_admits_ordinal_one_placement_of_any_class() {
     use crate::records::feature::assembly_features::{
         DesignComponentOccurrence, DesignComponentOccurrenceDraft,
         DesignComponentOccurrencePlacement,
     };
     use crate::records::sketch_placement::SketchPlacementMatrix;
 
-    const PLACED_AT_ORDINAL_ONE: &str =
-        "Fusion Design class-256 component occurrence has a placed frame at ordinal one";
     let placed = |class_tag: &str, record_index: u32, occurrence_guid: &str| {
         DesignComponentOccurrence::try_new(DesignComponentOccurrenceDraft {
             id: format!("f3d:Design/BulkStream.dat:design-component-occurrence#{record_index}"),
@@ -53,11 +51,11 @@ fn validation_admits_ordinal_one_placement_outside_class_256() {
     });
     let flagged = |id: &str| {
         findings.iter().any(|finding| {
-            finding.message == PLACED_AT_ORDINAL_ONE && finding.entity.as_deref() == Some(id)
+            finding.message.contains("ordinal one") && finding.entity.as_deref() == Some(id)
         })
     };
     assert!(!flagged(&placed_339_id));
-    assert!(flagged(&placed_256_id));
+    assert!(!flagged(&placed_256_id));
 }
 
 #[test]
