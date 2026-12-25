@@ -3536,9 +3536,11 @@ mod tests {
     }
 
     #[test]
-    fn a_contact_track_is_refined_on_a_plane_and_stays_stored_on_a_spline_surface() {
+    fn a_contact_track_is_cubic_on_a_plane_and_a_polyline_on_a_spline_surface() {
         use crate::xt::emitted::chart_refine::{refine, Support};
-        use cadmpeg_ir::geometry::nurbs::{NurbsSurface, NurbsSurfaceAxis, NurbsSurfaceLanes};
+        use cadmpeg_ir::geometry::nurbs::{
+            NurbsPoles3, NurbsSurface, NurbsSurfaceAxis, NurbsSurfaceLanes,
+        };
         use cadmpeg_ir::geometry::{SolvedSurfaceGeometry, SurfaceGeometry};
 
         // A ball of radius 2 in the corner of the floor z = 0 and the wall
@@ -3580,7 +3582,7 @@ mod tests {
         let arena = DecodeArena::new();
         let policy = DecodePolicy::service();
         let (ctx, _) = DecodeContext::from_root_bytes(&[], &arena, &policy).unwrap();
-        for (floor, refines) in [(&flat, true), (&patch, false)] {
+        for (floor, degree) in [(&flat, 3), (&patch, 1)] {
             let solved_spines = super::SolvedSpines::default();
             let ball = super::BlendGeometry::new(
                 &ctx,
@@ -3592,8 +3594,19 @@ mod tests {
             .unwrap();
             let (surface, track) = (Support::Analytic(floor), Support::Track(&ball, 0));
             for supports in [[surface, track], [track, surface]] {
-                let refined = refine(&ctx, &chart, supports).unwrap();
-                assert_eq!(refined.is_some(), refines);
+                let refined = refine(&ctx, &chart, supports).unwrap().unwrap();
+                // The chart itself is cubic, for a blend spine on it.
+                assert_eq!(refined.curve.degree(), 3);
+                let edge = refined.edge_polyline.as_deref().unwrap_or(&refined);
+                assert_eq!(edge.curve.degree(), degree);
+                assert!(edge.chord_error_mm <= 0.015);
+                let NurbsPoles3::Polynomial { points } = edge.curve.pole_rows() else {
+                    panic!("a polynomial chart");
+                };
+                for point in points {
+                    let point = point.get();
+                    assert!((point.x - 2.0).abs() < 1.0e-9 && point.z.abs() < 1.0e-9);
+                }
             }
         }
     }

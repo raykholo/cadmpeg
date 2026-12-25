@@ -26,13 +26,16 @@
 //! the tolerance stays where it is stored and takes the tangent of the
 //! circular arc through its neighbour.
 //!
-//! A chart of the contact track on a B-spline support stays as it is stored,
-//! with its stored tolerance. Modelling kernels refuse the solid when such an
-//! edge follows the track to the linear resolution.
+//! A chart of the contact track on a B-spline support comes with a polyline
+//! within [`TRACK_CHORD_TOLERANCE_MM`] of the track for the edges on it.
+//! Modelling kernels refuse the solid when such an edge follows the track to
+//! the linear resolution, or in many short segments. The blends and pcurves
+//! are solved on the refined chart first.
 
 use crate::xt::emitted::blend_fit::BlendGeometry;
 use crate::xt::emitted::evaluate;
 use std::cell::RefCell;
+use std::sync::Arc;
 
 use cadmpeg_core::CodecError;
 use cadmpeg_ir::geometry::nurbs::{NurbsCurve, NurbsPoles3};
@@ -48,6 +51,9 @@ pub(crate) const REFINED_CHORD_TOLERANCE_MM: f64 =
 /// Departure a piece at the split depth limit may keep; the chart's edges
 /// carry it as their tolerance.
 const REFINED_CHORD_LIMIT_MM: f64 = 1.0e-3;
+/// Departure from the contact track on a B-spline support that its refined
+/// chart admits.
+const TRACK_CHORD_TOLERANCE_MM: f64 = 0.015;
 /// Distance between successive Newton iterates at which a point has converged.
 const NEWTON_STEP_TOLERANCE_MM: f64 = 1.0e-11;
 /// Newton iterations allowed for one point.
@@ -65,6 +71,9 @@ const SUPPORT_SPLIT_CONVERGENCE: f64 = 0.5;
 /// Pieces a refined chart may hold.
 // resource-cap: MAX_REFINED_PIECES = 4
 const MAX_REFINED_PIECES: usize = 1 << 10;
+/// Equal parameter parts of a span of a contact track's polyline between
+/// which its departure is checked.
+const TRACK_CHECKS: u32 = 32;
 /// Interior fractions of a piece at which its departure is checked.
 const CHECK_FRACTIONS: [f64; 7] = [0.125, 0.25, 0.375, 0.5, 0.625, 0.75, 0.875];
 /// Interior check fractions excluding the midpoint (evaluated first for early bailout).
@@ -74,10 +83,23 @@ const NON_MIDPOINT_CHECK_FRACTIONS: [f64; 6] = [0.125, 0.25, 0.375, 0.625, 0.75,
 /// from the intersection.
 #[derive(Clone)]
 pub(crate) struct RefinedChart {
-    /// The refined cubic B-spline chart.
+    /// The refined B-spline chart: cubic, or of degree one for a polyline.
     pub(crate) curve: NurbsCurve,
     /// The largest departure of a checked interior point, millimetres.
     pub(crate) chord_error_mm: f64,
+    /// The polyline the edges take on the contact track on a B-spline
+    /// support.
+    pub(crate) edge_polyline: Option<Arc<RefinedChart>>,
+}
+
+impl RefinedChart {
+    /// Whether the edges on the chart have a chart within the stored
+    /// `tolerance`: the chart itself, or its polyline where it has one.
+    pub(crate) fn serves_edges(&self, tolerance: f64) -> bool {
+        self.edge_polyline
+            .as_ref()
+            .is_none_or(|polyline| polyline.chord_error_mm <= tolerance)
+    }
 }
 
 /// One node of the refined chart: its parameter, its intersection point and
@@ -288,9 +310,6 @@ fn refine_with(
     {
         return None;
     }
-    if is_track_on_spline(supports) {
-        return None;
-    }
     let knots = nurbs.knots().as_slice();
     if knots.len() != points.len() + 2 || points.len() < 2 {
         return None;
@@ -420,10 +439,21 @@ fn refine_with(
             return None;
         }
     }
+    let edge_polyline = if is_track_on_spline(supports) {
+        let (curve, departure) = track_polyline(&refined)?;
+        Some(Arc::new(RefinedChart {
+            curve,
+            chord_error_mm: chord_error_mm + departure,
+            edge_polyline: None,
+        }))
+    } else {
+        None
+    };
     let curve = hermite_curve(&refined)?;
     Some(RefinedChart {
         curve,
         chord_error_mm,
+        edge_polyline,
     })
 }
 
@@ -774,6 +804,66 @@ fn hermite_curve(nodes: &[Node]) -> Option<NurbsCurve> {
     }
     knots.extend([last.parameter; 4]);
     NurbsCurve::new(3, knots, NurbsPoles3::Polynomial { points: poles }, false).ok()
+}
+
+/// The polyline along the Hermite pieces between the `nodes`, and its largest
+/// departure at a checked point. A span is halved in the parameter while a
+/// checked point leaves it by more than [`TRACK_CHORD_TOLERANCE_MM`].
+fn track_polyline(nodes: &[Node]) -> Option<(NurbsCurve, f64)> {
+    let (first, last) = (nodes.first()?, nodes.last()?);
+    let mut knots = vec![first.parameter; 2];
+    let mut poles = vec![first.point];
+    let mut largest: f64 = 0.0;
+    let mut start = (first.parameter, first.point);
+    let mut ends = vec![(last.parameter, last.point)];
+    while let Some(&end) = ends.last() {
+        let mut departure: f64 = 0.0;
+        for check in 1..TRACK_CHECKS {
+            let fraction = f64::from(check) / f64::from(TRACK_CHECKS);
+            let point = track_point(nodes, start.0 + (end.0 - start.0) * fraction)?;
+            departure = departure.max(segment_distance(point, start.1, end.1));
+        }
+        if departure <= TRACK_CHORD_TOLERANCE_MM {
+            largest = largest.max(departure);
+            poles.push(end.1);
+            knots.push(end.0);
+            start = end;
+            ends.pop();
+        } else if poles.len() + ends.len() > MAX_REFINED_PIECES {
+            return None;
+        } else {
+            let middle = f64::midpoint(start.0, end.0);
+            ends.push((middle, track_point(nodes, middle)?));
+        }
+    }
+    knots.push(last.parameter);
+    let curve = NurbsCurve::new(1, knots, NurbsPoles3::Polynomial { points: poles }, false).ok()?;
+    Some((curve, largest))
+}
+
+/// The point at `parameter` of the Hermite pieces between the `nodes`.
+fn track_point(nodes: &[Node], parameter: f64) -> Option<Point3> {
+    let after = nodes
+        .partition_point(|node| node.parameter < parameter)
+        .clamp(1, nodes.len().checked_sub(1)?);
+    let (start, end) = (nodes.get(after - 1)?, nodes.get(after)?);
+    let fraction = (parameter - start.parameter) / (end.parameter - start.parameter);
+    Some(bezier(&piece(*start, *end)?, fraction))
+}
+
+/// The distance of `point` from the segment between `start` and `end`.
+fn segment_distance(point: Point3, start: Point3, end: Point3) -> f64 {
+    let along = end.vector_from(start);
+    let square = along.dot(along);
+    if square == 0.0 {
+        return point.distance(start);
+    }
+    let fraction = (point.vector_from(start).dot(along) / square).clamp(0.0, 1.0);
+    point.distance(Point3::new(
+        start.x + along.x * fraction,
+        start.y + along.y * fraction,
+        start.z + along.z * fraction,
+    ))
 }
 
 /// Whether the chart is a ball's contact track on a B-spline surface.
