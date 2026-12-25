@@ -81,7 +81,7 @@ fn version_4_table_poses_the_occurrence_of_its_one_reference_path() {
     assert_eq!(pose.matrix[1][3], 2.5);
     assert_eq!(pose.source_root_record_index, 3);
     let mut table = OperationTables::default();
-    register(&ctx, &mut table, stream, &body, Some(4)).unwrap();
+    register(&ctx, &mut table, stream, &body, Some(4), &BTreeSet::new()).unwrap();
     assert_eq!(table.native, 0);
     assert_eq!(
         table
@@ -101,7 +101,15 @@ fn version_4_table_poses_the_occurrence_of_its_one_reference_path() {
     // The other versions read another grammar.
     for version in [0, 1, 2, 3, 5] {
         let mut table = OperationTables::default();
-        register(&ctx, &mut table, stream, &body, Some(version)).unwrap();
+        register(
+            &ctx,
+            &mut table,
+            stream,
+            &body,
+            Some(version),
+            &BTreeSet::new(),
+        )
+        .unwrap();
         assert!(table.poses.is_empty(), "version {version}");
         assert_eq!(table.native, 1);
     }
@@ -139,7 +147,15 @@ fn version_4_table_poses_the_occurrence_of_its_one_reference_path() {
     ] {
         assert!(parse(&refused).is_none());
         let mut table = OperationTables::default();
-        register(&ctx, &mut table, stream, &refused, Some(4)).unwrap();
+        register(
+            &ctx,
+            &mut table,
+            stream,
+            &refused,
+            Some(4),
+            &BTreeSet::new(),
+        )
+        .unwrap();
         assert!(table.poses.is_empty());
         assert_eq!(table.native, 1);
     }
@@ -186,7 +202,15 @@ fn version_4_paths_project_the_final_matrix_in_the_root_component_frame() {
         let parsed = parse(&body).unwrap();
         assert_eq!(parsed.target_record_index, 10);
         let mut table = OperationTables::default();
-        register(&ctx, &mut table, "Design/BulkStream.dat", &body, Some(4)).unwrap();
+        register(
+            &ctx,
+            &mut table,
+            "Design/BulkStream.dat",
+            &body,
+            Some(4),
+            &BTreeSet::new(),
+        )
+        .unwrap();
         assert_eq!(table.native, 0);
         let pose = table.poses.into_values().next().unwrap().unwrap();
         let poses = BTreeMap::from([(inner_reference.id, pose)]);
@@ -244,7 +268,15 @@ fn version_4_partial_outer_binding_keeps_every_instance_on_its_stored_pose() {
         let before = ir.model.occurrences.clone();
         let body = path_ordinal_frame(&[12, 10], 2, &[7, 8]);
         let mut tables = OperationTables::default();
-        register(&ctx, &mut tables, "Design/BulkStream.dat", &body, Some(4)).unwrap();
+        register(
+            &ctx,
+            &mut tables,
+            "Design/BulkStream.dat",
+            &body,
+            Some(4),
+            &BTreeSet::new(),
+        )
+        .unwrap();
         let pose = tables.poses.into_values().next().unwrap().unwrap();
         let poses = BTreeMap::from([(inner_reference.id, pose)]);
         let mut losses = Vec::new();
@@ -492,6 +524,7 @@ fn a_registered_pose_keeps_the_version_of_its_table() {
             "Design/BulkStream.dat",
             &frame(prefix, true),
             Some(version),
+            &BTreeSet::new(),
         )
         .unwrap();
         let versions = table
@@ -559,13 +592,29 @@ fn operation_pose_registration_refuses_other_versions_and_duplicate_targets() {
     let stream = "Design/BulkStream.dat";
     for version in [None, Some(4), Some(5)] {
         let mut table = OperationTables::default();
-        register(&ctx, &mut table, stream, &frame(6, true), version).unwrap();
+        register(
+            &ctx,
+            &mut table,
+            stream,
+            &frame(6, true),
+            version,
+            &BTreeSet::new(),
+        )
+        .unwrap();
         assert!(table.poses.is_empty());
         assert_eq!(table.native, 1);
     }
     for version in [1, 2, 3] {
         let mut table = OperationTables::default();
-        register(&ctx, &mut table, stream, &frame(2, true), Some(version)).unwrap();
+        register(
+            &ctx,
+            &mut table,
+            stream,
+            &frame(2, true),
+            Some(version),
+            &BTreeSet::new(),
+        )
+        .unwrap();
         assert!(table.poses.is_empty());
         assert_eq!(table.native, 1);
     }
@@ -578,6 +627,7 @@ fn operation_pose_registration_refuses_other_versions_and_duplicate_targets() {
             stream,
             &frame(prefix, true),
             Some(version),
+            &BTreeSet::new(),
         )
         .unwrap();
         assert_eq!(table.poses.values().filter(|p| p.is_some()).count(), 1);
@@ -587,6 +637,7 @@ fn operation_pose_registration_refuses_other_versions_and_duplicate_targets() {
             stream,
             &frame(prefix, false),
             Some(version),
+            &BTreeSet::new(),
         )
         .unwrap();
         assert!(table.poses.values().all(Option::is_none));
@@ -675,7 +726,15 @@ fn operation_pose_requires_the_selected_source_root_frame() {
     let scope = crate::ids::native_scope(stream);
     for root in [Some(3), Some(4), None] {
         let mut table = OperationTables::default();
-        register(&ctx, &mut table, stream, &frame(2, true), Some(0)).unwrap();
+        register(
+            &ctx,
+            &mut table,
+            stream,
+            &frame(2, true),
+            Some(0),
+            &BTreeSet::new(),
+        )
+        .unwrap();
         let roots = root
             .map(|root| BTreeMap::from([(scope.clone(), root)]))
             .unwrap_or_default();
@@ -880,6 +939,7 @@ fn version_0_to_3_multi_reference_paths_pose_occurrences_and_drop_removed_tails(
             "Design/BulkStream.dat",
             &removed,
             Some(version),
+            &BTreeSet::new(),
         )
         .unwrap();
         assert!(table.poses.is_empty());
@@ -891,6 +951,7 @@ fn version_0_to_3_multi_reference_paths_pose_occurrences_and_drop_removed_tails(
             "Design/BulkStream.dat",
             &body,
             Some(version),
+            &BTreeSet::new(),
         )
         .unwrap();
         assert_eq!(table.poses.len(), 1);
@@ -932,8 +993,24 @@ fn version_0_to_3_multi_reference_paths_pose_occurrences_and_drop_removed_tails(
     let mut table = OperationTables::default();
     let stale = multi_path_frame(6, &[99, 10], 9.0, false);
     let live = multi_path_frame(6, &[12, 10], 2.5, false);
-    register(&ctx, &mut table, "Design/BulkStream.dat", &stale, Some(2)).unwrap();
-    register(&ctx, &mut table, "Design/BulkStream.dat", &live, Some(2)).unwrap();
+    register(
+        &ctx,
+        &mut table,
+        "Design/BulkStream.dat",
+        &stale,
+        Some(2),
+        &BTreeSet::new(),
+    )
+    .unwrap();
+    register(
+        &ctx,
+        &mut table,
+        "Design/BulkStream.dat",
+        &live,
+        Some(2),
+        &BTreeSet::new(),
+    )
+    .unwrap();
     assert_eq!(table.poses.len(), 2);
     let pose = table
         .poses
@@ -1297,4 +1374,37 @@ fn a_partial_path_under_a_component_placed_twice_keeps_the_stored_pose() {
     assert_eq!(ir.model.occurrences, before);
     assert_eq!(losses.len(), 1);
     assert_eq!(losses[0].code, F3dLossCode::OperationPoseDisagrees.kind());
+}
+
+#[test]
+fn a_nested_table_that_ends_with_a_component_remove_item_gives_no_pose() {
+    let ctx = cadmpeg_core::decode::test_support::service_decode_context();
+    // `entry_frame` names item 30 in every entry.
+    let removed = BTreeSet::from([30]);
+    let other = BTreeSet::from([31]);
+    for (path, flags, removals, applied) in [
+        (&[12, 10][..], [0, 0], &removed, false),
+        (&[12, 11, 10], [0, 0], &removed, false),
+        // Another item can end a table with the same flag pair.
+        (&[12, 10], [0, 0], &other, true),
+        (&[12, 10], [1, 0], &removed, true),
+        (&[10], [0, 0], &removed, true),
+    ] {
+        for version in [0, 1, 2, 3, 4] {
+            let body = entry_frame(version, path, 2, flags, TURNED_30);
+            let mut table = OperationTables::default();
+            register(
+                &ctx,
+                &mut table,
+                "Design/BulkStream.dat",
+                &body,
+                Some(version),
+                removals,
+            )
+            .unwrap();
+            let form = (version, path, flags, removals);
+            assert_eq!(table.poses.len(), usize::from(applied), "{form:?}");
+            assert_eq!(table.native, usize::from(!applied), "{form:?}");
+        }
+    }
 }

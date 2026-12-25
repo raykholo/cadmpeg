@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 //! Definition-local poses from direct operation-table paths (spec §1.4).
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use cadmpeg_core::decode::{bounded_len, DecodeContext, View};
 use cadmpeg_core::CodecError;
@@ -15,6 +15,8 @@ use crate::records::feature::assembly_features::DesignComponentOccurrence;
 
 const ROOT_COMPONENT_TYPE_GUID: &str = "E03784ED-5E19-4E14-B9F2-3B07017018CD";
 pub(crate) const TYPE_GUID: &str = "549FBB80-B890-473E-A5C0-415D3D9BF4E6";
+/// Timeline item that removes one occurrence of a component.
+const COMPONENT_REMOVE_TYPE_GUID: &str = "D3DC9613-9714-4DBE-99C4-0A76DB3327F1";
 const POSE_TRANSLATION_MM: f64 = 1.0e-4;
 const POSE_ROTATION: f64 = 1.0e-9;
 
@@ -59,6 +61,19 @@ pub(super) struct DirectPose {
     pub(super) path_ordinal: Option<u32>,
     entry_count: u32,
     final_flags: [u8; 2],
+    /// Record index of the timeline item of the final entry.
+    final_item: u64,
+}
+
+impl DirectPose {
+    /// Whether the table names containing occurrences and its final entry, with the flag pair
+    /// `00 00`, belongs to a component Remove item. Such an entry keeps the pose from before a
+    /// later move of a containing occurrence, so it is no pose under the present one (DR-1253).
+    fn nested_and_removed(&self, removals: &BTreeSet<u64>) -> bool {
+        self.path_record_indices.len() >= 2
+            && self.final_flags == [0, 0]
+            && removals.contains(&self.final_item)
+    }
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -240,13 +255,14 @@ fn parse_form(body: &[u8], form: TableForm) -> Option<ParsedTable> {
     bounded_len(u64::from(count), 14, body.len().checked_sub(at)?)?;
     let mut matrix = IDENTITY_ROWS;
     let mut final_flags = [0; 2];
+    let mut final_item = 0;
     for _ in 0..count {
         final_flags = [*body.get(at)?, *body.get(at + 1)?];
         if !matches!(final_flags, [0 | 1, 0] | [1, 1]) {
             return None;
         }
         at += 2;
-        take_owned_reference(body, &mut at)?.into_local()?;
+        (final_item, _) = take_owned_reference(body, &mut at)?.into_local()?;
         match body.get(at)? {
             1 => {
                 matrix = IDENTITY_ROWS;
@@ -274,6 +290,7 @@ fn parse_form(body: &[u8], form: TableForm) -> Option<ParsedTable> {
             path_ordinal,
             entry_count: count,
             final_flags,
+            final_item,
         })
     })
 }
@@ -335,6 +352,18 @@ pub(crate) fn read(
                     .or_insert(Some((ordinal, ty.version)));
             }
         }
+        let removals = meta
+            .types
+            .iter()
+            .filter(|ty| {
+                ty.module == "Fusion"
+                    && ty
+                        .type_guid
+                        .as_str()
+                        .eq_ignore_ascii_case(COMPONENT_REMOVE_TYPE_GUID)
+            })
+            .flat_map(|ty| ty.entities.values().copied())
+            .collect::<BTreeSet<_>>();
         let bytes = scan.entry_bytes(&entry.name)?;
         for record in crate::metastream::primary_record_frames(&meta, bytes.len())? {
             let Some(binding) = types.get(&record.entity_id) else {
@@ -360,7 +389,14 @@ pub(crate) fn read(
                 table.native += 1;
                 continue;
             }
-            register(ctx, &mut table, &entry.name, body, Some(*version))?;
+            register(
+                ctx,
+                &mut table,
+                &entry.name,
+                body,
+                Some(*version),
+                &removals,
+            )?;
         }
     }
     Ok(table)
@@ -372,6 +408,7 @@ fn register(
     stream: &str,
     body: &[u8],
     version: Option<u32>,
+    removals: &BTreeSet<u64>,
 ) -> Result<(), CodecError> {
     let parsed = version
         .and_then(TableForm::of_version)
@@ -384,6 +421,10 @@ fn register(
             return Ok(());
         }
     };
+    if pose.nested_and_removed(removals) {
+        table.native += 1;
+        return Ok(());
+    }
     let carrier = carrier_index(body)
         .ok_or_else(|| CodecError::malformed("F3D operation table has no indexed identity"))?;
     let key = (
