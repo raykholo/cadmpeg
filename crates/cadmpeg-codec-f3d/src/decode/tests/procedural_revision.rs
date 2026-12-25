@@ -1829,6 +1829,16 @@ fn a_decoded_offset_over_a_helix_surface_evaluates_onto_its_solved_cache() {
         .iter()
         .find(|surface| surface.geometry.procedural_construction() == Some(&construction.id))
         .expect("offset carrier");
+    let validation = cadmpeg_ir::validate_neutral(ir).unwrap();
+    assert!(
+        !validation.findings.iter().any(|finding| {
+            finding.entity.as_deref().is_some_and(|entity| {
+                entity == carrier.id.as_str() || entity == construction.id.as_str()
+            })
+        }),
+        "{:#?}",
+        validation.findings
+    );
     let index = cadmpeg_ir::index::ModelIndex::build(ir);
     // Millimeters.
     let fit_tolerance = OFFSET_FIT_TOLERANCE * 10.0;
