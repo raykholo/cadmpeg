@@ -25,6 +25,10 @@
 //! Where the supports touch, a chart point that lies on both supports within
 //! the tolerance stays where it is stored and takes the tangent of the
 //! circular arc through its neighbour.
+//!
+//! A chart of the contact track on a B-spline support stays as it is stored,
+//! with its stored tolerance. Modelling kernels refuse the solid when such an
+//! edge follows the track to the linear resolution.
 
 use crate::xt::emitted::blend_fit::BlendGeometry;
 use crate::xt::emitted::evaluate;
@@ -282,6 +286,9 @@ fn refine_with(
         .iter()
         .any(|support| matches!(support, Support::Analytic(surface) if !supported(surface)))
     {
+        return None;
+    }
+    if is_track_on_spline(supports) {
         return None;
     }
     let knots = nurbs.knots().as_slice();
@@ -767,6 +774,20 @@ fn hermite_curve(nodes: &[Node]) -> Option<NurbsCurve> {
     }
     knots.extend([last.parameter; 4]);
     NurbsCurve::new(3, knots, NurbsPoles3::Polynomial { points: poles }, false).ok()
+}
+
+/// Whether the chart is a ball's contact track on a B-spline surface.
+const fn is_track_on_spline(supports: [Support<'_, '_, '_>; 2]) -> bool {
+    matches!(
+        supports,
+        [
+            Support::Analytic(SurfaceGeometry::Solved(SolvedSurfaceGeometry::Nurbs(_))),
+            Support::Track(..)
+        ] | [
+            Support::Track(..),
+            Support::Analytic(SurfaceGeometry::Solved(SolvedSurfaceGeometry::Nurbs(_)))
+        ]
+    )
 }
 
 const fn supported(surface: &SurfaceGeometry) -> bool {
