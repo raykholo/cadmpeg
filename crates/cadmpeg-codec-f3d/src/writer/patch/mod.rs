@@ -527,8 +527,9 @@ pub(crate) fn write_semantic(
     if target_was_compacted {
         if let Some(namespace) = stated.native.0.get_mut("f3d") {
             namespace.arenas_mut().retain(|name, records| {
-                !crate::native::F3dNative::is_source_backed_arena(name.as_str())
-                    || !records.is_empty()
+                !records.is_empty()
+                    || !(crate::native::F3dNative::is_source_backed_arena(name.as_str())
+                        || crate::native::F3dNative::is_assembly_binding(name.as_str()))
             });
         }
     }

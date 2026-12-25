@@ -341,6 +341,46 @@
         "design_parameters": [],
         "design_record_headers": [],
         "design_types": [],
+        "display_poses": [
+          {
+            "id": "f3d:FusionAssetName[Active]/OGS.BlobFolder/OGS/DefaultScene/world:display-pose#0",
+            "binding": {
+              "state": "unbound"
+            },
+            "byte_offset": 0,
+            "path": [
+              3,
+              17
+            ],
+            "stream": "FusionAssetName[Active]/OGS.BlobFolder/OGS/DefaultScene/world",
+            "transform": [
+              [
+                1.0,
+                0.0,
+                0.0,
+                20.0
+              ],
+              [
+                0.0,
+                1.0,
+                0.0,
+                30.0
+              ],
+              [
+                0.0,
+                0.0,
+                1.0,
+                40.0
+              ],
+              [
+                0.0,
+                0.0,
+                0.0,
+                1.0
+              ]
+            ]
+          }
+        ],
         "edge_continuities": [
           {
             "id": "f3d:asm:edge-continuity#10",

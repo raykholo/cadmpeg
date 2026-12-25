@@ -5278,6 +5278,9 @@ pub(crate) fn compact_source_backed_native(
     let mut dropped_ids: Vec<String> = Vec::new();
     if let Some(namespace) = ir.native.0.get_mut("f3d") {
         namespace.arenas_mut().retain(|name, records| {
+            if F3dNative::is_assembly_binding(name.as_str()) {
+                return !records.is_empty();
+            }
             if !F3dNative::is_source_backed_arena(name.as_str()) {
                 return true;
             }
@@ -5327,6 +5330,9 @@ pub(crate) fn compact_root_source_backed(ir: &mut CadIr, reference: &CadIr) {
         .unwrap_or_default();
     if let Some(namespace) = ir.native.0.get_mut("f3d") {
         namespace.arenas_mut().retain(|name, records| {
+            if F3dNative::is_assembly_binding(name.as_str()) {
+                return !records.is_empty();
+            }
             if !F3dNative::is_source_backed_arena(name.as_str()) {
                 return true;
             }
