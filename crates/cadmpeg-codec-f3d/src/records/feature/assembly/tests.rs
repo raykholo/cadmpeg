@@ -653,7 +653,7 @@ fn component_insert_pairs_explicit_matrix_with_scope_and_carrier_locations() {
 }
 
 #[test]
-fn component_occurrence_derives_base_ordinal_and_requires_nonzero_placed_ordinal() {
+fn component_occurrence_keeps_a_later_identity_ordinal_and_requires_a_nonzero_one() {
     let prefix = r#"{"id":"occurrence","class_tag":"327","record_index":7,"byte_offset":0,"component_record_index":8,"component_guid":"00000001-1111-4111-8111-111111111111","component_guid_offset":48,"occurrence_guid":"00000002-1111-4111-8111-111111111111","occurrence_guid_offset":124,"occurrence_ordinal":"#;
     let matrix = r#","transform":[[1.0,0.0,0.0,2.0],[0.0,1.0,0.0,0.0],[0.0,0.0,1.0,0.0],[0.0,0.0,0.0,1.0]],"transform_offset":209"#;
     let owner = |placed| {
