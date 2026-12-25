@@ -44,6 +44,7 @@ mod path_patterns;
 mod pipe;
 mod shell;
 mod split_compact_selection;
+mod split_direction;
 mod split_sketch_tool;
 mod split_tool_resolution;
 mod stored_form;
@@ -590,13 +591,13 @@ pub(in crate::design_v11) fn combine_transition(
         member_refs,
     };
     let mut before = AsmHistoricalTopology {
-        bodies: vec![7],
-        regions: vec![8],
-        shells: vec![9],
-        faces: vec![10],
-        loops: vec![11],
-        coedges: vec![12, 13],
-        edges: vec![14],
+        bodies: vec![7].into(),
+        regions: vec![8].into(),
+        shells: vec![9].into(),
+        faces: vec![10].into(),
+        loops: vec![11].into(),
+        coedges: vec![12, 13].into(),
+        edges: vec![14].into(),
         body_regions: vec![relation(7, vec![8])].into(),
         region_shells: vec![relation(8, vec![9])].into(),
         shell_faces: vec![relation(9, vec![10])].into(),

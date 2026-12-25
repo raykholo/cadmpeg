@@ -193,9 +193,9 @@ fn unresolved_dimension_companion_count(
     sources: &DimensionCompanionSources<'_>,
     sketches: &crate::design::sketches::Sketches,
 ) -> usize {
-    use std::collections::{HashMap, HashSet};
+    use crate::history_records::fast_map::{FastMap, FastSet};
 
-    let mut parameters = HashMap::new();
+    let mut parameters = FastMap::default();
 
     for parameter in sources.parameters {
         parameters.insert(
@@ -206,7 +206,7 @@ fn unresolved_dimension_companion_count(
             parameter.kind(),
         );
     }
-    let mut dimension_owners = HashSet::new();
+    let mut dimension_owners = FastSet::default();
     for owner in sources.owners {
         let stream = crate::ids::native_stream(owner.id()).unwrap_or(crate::ids::DEFAULT_STREAM);
         if parameters.get(&(stream, owner.parameter_record_index()))
@@ -216,7 +216,7 @@ fn unresolved_dimension_companion_count(
             dimension_owners.insert((stream, owner.record_index()));
         }
     }
-    let mut typed = HashSet::new();
+    let mut typed = FastSet::default();
     let mut insert_typed = |key| {
         if !typed.contains(&key) {
             typed.insert(key);
@@ -243,7 +243,7 @@ fn unresolved_dimension_companion_count(
                 .map(|constraint| constraint.native_ref.as_deref()),
         )
         .flatten()
-        .collect::<HashSet<_>>();
+        .collect::<FastSet<_>>();
     for frame in sources
         .annotation_frames
         .iter()
@@ -386,8 +386,6 @@ struct DesignProjectionGaps {
     unrepaired_lost_edge_references: usize,
     unplaced_linked_scopes:
         Vec<crate::design::feature_project::reverse_normal::UnplacedLinkedScope>,
-    record_ordered_linked_scopes:
-        Vec<crate::design::feature_project::reverse_normal::RecordOrderedLinkedScope>,
 }
 
 fn design_projection_gaps(
@@ -628,19 +626,8 @@ fn design_projection_gaps(
             )
         })
         .unwrap_or_default();
-    let record_ordered_linked_scopes = authored_scopes
-        .as_ref()
-        .map(|ordinals| {
-            crate::design::feature_project::reverse_normal::record_ordered_linked_scopes(
-                &native.design_parameter_scopes,
-                &native.design_feature_timelines,
-                ordinals,
-            )
-        })
-        .unwrap_or_default();
     let mut gaps = DesignProjectionGaps {
         unplaced_linked_scopes,
-        record_ordered_linked_scopes,
         assumed_reference_image_flags: native
             .design_canvas_images
             .iter()
@@ -1244,16 +1231,6 @@ fn report_design_projection_gaps(
             format_args!(
                 "Reverse Normal scope {} with link {} takes no timeline position: {reason}.",
                 unplaced.scope_id, unplaced.link
-            ),
-        )?;
-    }
-    for ordered in &gaps.record_ordered_linked_scopes {
-        push(
-            F3dLossCode::FeatureReverseNormalLinkOrderAssumed,
-            1,
-            format_args!(
-                "Reverse Normal scope {} with link {} takes its timeline position by record order among the linked scopes of its timeline item.",
-                ordered.scope_id, ordered.link
             ),
         )?;
     }
