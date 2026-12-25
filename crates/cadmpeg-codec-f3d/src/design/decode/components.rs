@@ -435,6 +435,8 @@ pub(crate) fn bind_current_poses(
             carrier_record_index: pose.carrier_record_index,
             frame_bytes: pose.frame_bytes.clone().into(),
             transform,
+            last_operation_record_index: None,
+            last_operation_transform: None,
         });
     }
     ambiguous

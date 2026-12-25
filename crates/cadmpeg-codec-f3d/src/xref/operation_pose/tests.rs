@@ -7,7 +7,7 @@ use super::*;
 use crate::loss::F3dLossCode;
 use crate::records::xref::{XrefOperationPose, XrefPlacementSource};
 use crate::test_support::local_reference;
-use crate::xref_compose::operation_pose::{bind_source_roots, project};
+use crate::xref_compose::operation_pose::{bind_source_roots, project, state_last_operations};
 use cadmpeg_ir::products::Occurrence;
 
 fn frame(prefix: usize, explicit: bool) -> Vec<u8> {
@@ -766,6 +766,8 @@ fn operation_pose_does_not_claim_a_solved_world_pose() {
         carrier_record_index: definition.carrier_record_index,
         frame_bytes: definition.frame_bytes,
         transform: definition.transform,
+        last_operation_record_index: None,
+        last_operation_transform: None,
     });
     assert!(!crate::xref::current_pose_matches(&refs[0]));
 }
@@ -1412,4 +1414,55 @@ fn a_nested_table_that_ends_with_a_component_remove_item_gives_no_pose() {
             );
         }
     }
+}
+
+#[test]
+fn a_current_pose_names_the_timeline_item_of_the_final_table_entry() {
+    let mut moved = IDENTITY_ROWS;
+    moved[1][3] = 2.5;
+    let mut body = entry_frame(1, &[10], 3, [1, 0], moved);
+    let item = body.len() - 129 - local_reference(47).len();
+    body[item..item + local_reference(47).len()].copy_from_slice(&local_reference(47));
+    let (mut ir, mut poses) = model();
+    let (id, mut pose) = poses.pop_first().unwrap();
+    pose.frame = body;
+    let last = pose.last_operation().unwrap();
+    assert_eq!((last.item, last.pose.rows()), (47, moved));
+
+    let ctx = cadmpeg_core::decode::test_support::service_decode_context();
+    let operations = BTreeMap::from([(id, last)]);
+    let stated = |ir: &cadmpeg_ir::CadIr| {
+        let references = ir
+            .native
+            .namespace("f3d")
+            .unwrap()
+            .arena_as::<XrefReference>("xref_references")
+            .unwrap();
+        references[0].current_pose.as_ref().map(|pose| {
+            let transform = pose.last_operation_transform;
+            (
+                pose.last_operation_record_index,
+                transform.map(|t| t.rows()),
+            )
+        })
+    };
+    // An occurrence without a current pose has nothing to state it on.
+    state_last_operations(&ctx, &mut ir, &operations).unwrap();
+    assert_eq!(stated(&ir), None);
+
+    let mut placed = reference();
+    placed.current_pose = Some(crate::records::xref::XrefCurrentPose {
+        carrier_record_index: 12,
+        frame_bytes: Vec::new().into(),
+        transform: None,
+        last_operation_record_index: None,
+        last_operation_transform: None,
+    });
+    ir.native
+        .namespace_mut(cadmpeg_ir::codec_id!("f3d"))
+        .set_arena(&ctx, "xref_references", &[placed])
+        .unwrap();
+    assert_eq!(stated(&ir), Some((None, None)));
+    state_last_operations(&ctx, &mut ir, &operations).unwrap();
+    assert_eq!(stated(&ir), Some((Some(47), Some(moved))));
 }

@@ -210,6 +210,18 @@ pub(crate) struct XrefCurrentPose {
         deserialize_with = "deserialize_transform"
     )]
     pub(crate) transform: Option<XrefPlacementTransform>,
+    /// Record index of the timeline item that wrote the final entry of the occurrence's
+    /// operation table: the last operation that moved the occurrence.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) last_operation_record_index: Option<u64>,
+    /// Pose in centimetres that this final entry states. It can differ from `transform`, which
+    /// comes from the component-path carrier. Stated whenever `last_operation_record_index` is.
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "deserialize_transform"
+    )]
+    pub(crate) last_operation_transform: Option<XrefPlacementTransform>,
 }
 
 /// A direct operation table's pose in the source component definition frame.

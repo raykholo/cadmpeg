@@ -3008,6 +3008,8 @@ mod tests {
                             carrier_record_index: 99,
                             frame_bytes: cadmpeg_ir::native::bytes::NativeBytes::default(),
                             transform: Some(rows.try_into().unwrap()),
+                            last_operation_record_index: None,
+                            last_operation_transform: None,
                         });
                 }
                 let projection =
@@ -3595,6 +3597,8 @@ mod tests {
                 carrier_record_index: 900,
                 frame_bytes: Vec::new().into(),
                 transform: Some(rows.try_into().unwrap()),
+                last_operation_record_index: None,
+                last_operation_transform: None,
             })
         };
         carriers[0].current_pose = pose(0.5);

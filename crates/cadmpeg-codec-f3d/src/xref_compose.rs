@@ -294,7 +294,7 @@ pub(crate) mod operation_pose {
         contained_pose_is_nested, neutral_transform, BTreeMap, BTreeSet, CodecError, DecodeContext,
         DesignComponentOccurrence, F3dLossCode, LossNote, Occurrence, Transform, XrefReference,
     };
-    use crate::xref::operation_pose::{agree, read, OperationPose, OperationTables};
+    use crate::xref::operation_pose::{agree, read, LastOperation, OperationPose, OperationTables};
 
     type TargetPathEntry<'a> = (&'a [u64], Option<&'a OperationPose>);
 
@@ -323,6 +323,12 @@ pub(crate) mod operation_pose {
                 )));
             }
             selected.cloned()
+        }
+
+        /// The final entry of the table that applies to the occurrence.
+        fn last_operation(&self, id: &str, stream: &str, target: u64) -> Option<LastOperation> {
+            let entries = self.by_target.get(&(stream.to_owned(), target))?;
+            self.select(id, entries)?.last_operation()
         }
 
         fn select<'e>(
@@ -354,7 +360,7 @@ pub(crate) mod operation_pose {
     pub(crate) fn collect(
         ctx: &DecodeContext<'_>,
         scan: &crate::container::ContainerScan<'_>,
-        ir: &cadmpeg_ir::CadIr,
+        ir: &mut cadmpeg_ir::CadIr,
         losses: &mut Vec<LossNote>,
     ) -> Result<BTreeMap<String, OperationPose>, CodecError> {
         let mut result = BTreeMap::new();
@@ -362,6 +368,7 @@ pub(crate) mod operation_pose {
             return Ok(result);
         }
         let mut matched = BTreeSet::new();
+        let mut last_operations = BTreeMap::new();
         let mut table = read(ctx, scan)?;
         if table.native != 0 {
             losses.push(F3dLossCode::OperationPoseNative.note(format!("{} operation table(s) have no unique admitted direct occurrence frame; they stay native", table.native)));
@@ -523,6 +530,16 @@ pub(crate) mod operation_pose {
                 }) {
                     losses.push(F3dLossCode::OperationPoseNative.note(format!("occurrence {}: component-path selectors take precedence over its operation table", r.id)));
                 }
+                if let (Some(_), Some(source)) = (&r.current_pose, &r.placement_source) {
+                    let last = selection.last_operation(
+                        &r.id,
+                        &source.stream,
+                        source.carrier_record_index,
+                    );
+                    if let Some(last) = last {
+                        last_operations.insert(r.id, last);
+                    }
+                }
                 continue;
             }
             if let Some(source) = r.placement_source {
@@ -545,6 +562,11 @@ pub(crate) mod operation_pose {
                 {
                     losses.push(F3dLossCode::OperationPoseNative.note(format!("occurrence {}: its local component-path selector takes precedence over its operation table", r.id)));
                 }
+                if let Some(last) =
+                    selection.last_operation(&r.id, stream, u64::from(r.record_index))
+                {
+                    last_operations.insert(r.id, last);
+                }
                 continue;
             }
             if let Some(pose) = selection.pose(&r.id, stream, u64::from(r.record_index), losses) {
@@ -563,7 +585,46 @@ pub(crate) mod operation_pose {
                 losses.push(F3dLossCode::OperationPoseNative.note(format!("operation table for {stream} occurrence {target}: no native occurrence binds its path; it stays native")));
             }
         }
+        state_last_operations(ctx, ir, &last_operations)?;
         Ok(result)
+    }
+
+    /// States on each current pose of `last` which timeline item wrote the final entry of the
+    /// occurrence's operation table, and the pose of that entry.
+    pub(crate) fn state_last_operations(
+        ctx: &DecodeContext<'_>,
+        ir: &mut cadmpeg_ir::CadIr,
+        last: &BTreeMap<String, LastOperation>,
+    ) -> Result<(), CodecError> {
+        if last.is_empty() {
+            return Ok(());
+        }
+        let ns = ir.native.namespace_mut(cadmpeg_ir::codec_id!("f3d"));
+        for name in ["xref_references", "design_component_occurrences"] {
+            for r in ns.arenas_mut().get_mut(name).into_iter().flatten() {
+                let Some(operation) = last.get(r.id()) else {
+                    continue;
+                };
+                let mut fields = r.copy_fields(ctx)?;
+                let Some(pose) = fields
+                    .get_mut("current_pose")
+                    .and_then(serde_json::Value::as_object_mut)
+                else {
+                    continue;
+                };
+                pose.insert("last_operation_record_index".into(), operation.item.into());
+                pose.insert(
+                    "last_operation_transform".into(),
+                    serde_json::json!(operation.pose),
+                );
+                *r = cadmpeg_ir::NativeRecord::new(
+                    cadmpeg_ir::ids::Identity::new(r.id().to_owned())
+                        .map_err(CodecError::malformed)?,
+                    fields,
+                )?;
+            }
+        }
+        Ok(())
     }
 
     pub(crate) fn bind_source_roots(

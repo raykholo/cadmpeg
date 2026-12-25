@@ -34,7 +34,23 @@ pub(crate) struct OperationPose {
     pub(crate) table_version: Option<u32>,
 }
 
+/// The final entry of an operation table: the timeline item that wrote it and the pose it states.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub(crate) struct LastOperation {
+    pub(crate) item: u64,
+    pub(crate) pose: crate::records::xref::XrefPlacementTransform,
+}
+
 impl OperationPose {
+    /// What the table's final entry states.
+    pub(crate) fn last_operation(&self) -> Option<LastOperation> {
+        let table = parse(&self.frame)?;
+        Some(LastOperation {
+            item: table.final_item,
+            pose: table.matrix.try_into().ok()?,
+        })
+    }
+
     /// Whether the table has a form whose final entry is settled as the pose in the root
     /// component frame (spec §1.4).
     pub(crate) fn has_settled_form(&self) -> bool {
