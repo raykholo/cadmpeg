@@ -14,7 +14,8 @@ use super::face_resolution::{
     resolve_bounded_face_recipe_target, resolve_direct_face_recipe_clauses,
     resolve_draft_face_by_surface_transition, resolve_pattern_face_by_surface_radius,
     resolve_split_tool_face, resolve_thread_face_by_transition,
-    select_legacy_extrude_face_candidate, LegacyFaceResolution,
+    select_legacy_extrude_face_candidate, split_cuts_along, split_tool_face_to_prove,
+    LegacyFaceResolution,
 };
 use super::profile_face_groups::bind_profile_face_group_cardinality;
 use super::projection_was_finalized;
@@ -1070,6 +1071,10 @@ let mut groups=matching_groups();
     }
     if feature_family == Some(crate::design::DesignFeatureFamily::Split) {
         operand.resolved_face_slots = resolve_split_tool_face(operand, topology)
+            .or_else(|| {
+                let tool = split_tool_face_to_prove(operand, topology)?;
+                split_cuts_along(tool, topology, held.topology(history, state)?).then_some(tool)
+            })
             .into_iter()
             .collect();
     }

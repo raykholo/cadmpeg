@@ -6,9 +6,10 @@ use super::face_boundaries::face_boundary_contexts_for_slots;
 use super::topology_cache::TopologyQueryCache;
 use super::{
     EPS_HISTORY_CYCLIC_POINT_SUBSEQUENCE_E12, EPS_HISTORY_RESOLVE_THREAD_FACE_BY_TRANSITION_E9,
+    EPS_HISTORY_SPLIT_CUT_PLANE_E9,
 };
 use crate::history_records::{AsmHistoricalTopology, AsmHistory};
-use std::collections::{BTreeSet, HashSet};
+use std::collections::{BTreeSet, HashMap, HashSet};
 
 /// Resolve a Draft face whose persistent selector lane is ambiguous in the
 /// active B-rep by following the surface carrier through the exact Draft
@@ -228,15 +229,18 @@ pub(super) fn resolve_pattern_face_by_surface_radius(
     matches.next().is_none().then_some(face)
 }
 
-pub(super) fn resolve_split_tool_face(
+/// The one candidate face of a Split's single-face tool whose terminal program
+/// is `program`, in the topology that precedes the Split.
+fn sole_split_tool_candidate(
     operand: &crate::records::topology::face::DesignFaceOperand,
-    topology: &crate::history_records::AsmHistoricalTopology,
+    program: &[i32],
+    topology: &AsmHistoricalTopology,
 ) -> Option<i64> {
     if operand.group_record_index().is_some()
         || operand.group_member_ordinal().is_some()
         || operand.scope_reference_ordinal != 1
         || operand.recipe_kind != crate::records::recipes::ConstructionRecipeKind::Face
-        || operand.recipe_program != [0, -1]
+        || operand.recipe_program != program
     {
         return None;
     }
@@ -248,6 +252,98 @@ pub(super) fn resolve_split_tool_face(
         return None;
     };
     stable_ref(face.as_str())
+}
+
+pub(super) fn resolve_split_tool_face(
+    operand: &crate::records::topology::face::DesignFaceOperand,
+    topology: &AsmHistoricalTopology,
+) -> Option<i64> {
+    sole_split_tool_candidate(operand, &[0, -1], topology)
+}
+
+/// The one candidate tool face of a Split whose terminal program is `[0, 0]`
+/// (DR-878). It is the tool only when [`split_cuts_along`] proves it.
+pub(super) fn split_tool_face_to_prove(
+    operand: &crate::records::topology::face::DesignFaceOperand,
+    topology: &AsmHistoricalTopology,
+) -> Option<i64> {
+    sole_split_tool_candidate(operand, &[0, 0], topology)
+}
+
+/// Whether the step from `preceding` to `result` cuts a body along the plane of
+/// the planar face `tool`.
+///
+/// Such a cut leaves the piece in front of `tool` with a new face on that plane
+/// that points against `tool`. A cut elsewhere can leave new faces on the plane
+/// only as pieces of faces that were there, so an opposed face in `preceding`
+/// leaves the cut unproven.
+pub(super) fn split_cuts_along(
+    tool: i64,
+    preceding: &AsmHistoricalTopology,
+    result: &AsmHistoricalTopology,
+) -> bool {
+    let (Some(before), Some(after)) = (outward_planes(preceding), outward_planes(result)) else {
+        return false;
+    };
+    let Some(plane) = before.get(&tool) else {
+        return false;
+    };
+    !before.values().any(|other| plane.opposes(other))
+        && after
+            .iter()
+            .any(|(face, other)| plane.opposes(other) && !preceding.faces.contains(face))
+}
+
+/// The plane of a planar face, with the normal that points out of its body.
+struct OutwardPlane {
+    origin: cadmpeg_ir::math::Point3,
+    normal: cadmpeg_ir::math::Vector3,
+}
+
+impl OutwardPlane {
+    fn opposes(&self, other: &Self) -> bool {
+        let across = other.origin.vector_from(self.origin);
+        self.normal.dot(other.normal) < 0.0
+            && self.normal.cross(other.normal).norm() <= EPS_HISTORY_SPLIT_CUT_PLANE_E9
+            && self.normal.dot(across).abs()
+                <= EPS_HISTORY_SPLIT_CUT_PLANE_E9 * (1.0 + across.norm())
+    }
+}
+
+/// The outward plane of each planar face. `None` when a planar face states no
+/// direction, or a row repeats.
+fn outward_planes(topology: &AsmHistoricalTopology) -> Option<HashMap<i64, OutwardPlane>> {
+    let mut planes = HashMap::new();
+    for plane in topology.surface_planes.iter() {
+        if planes.insert(plane.surface, plane).is_some() {
+            return None;
+        }
+    }
+    let mut senses = HashMap::new();
+    for sense in topology.face_senses.iter() {
+        if senses.insert(sense.face, sense.forward).is_some() {
+            return None;
+        }
+    }
+    let mut outward = HashMap::new();
+    for binding in topology.face_surfaces.iter() {
+        let Some(plane) = planes.get(&binding.carrier) else {
+            continue;
+        };
+        let normal = if *senses.get(&binding.entity)? {
+            plane.normal
+        } else {
+            plane.normal.scale(-1.0)
+        };
+        let row = OutwardPlane {
+            origin: plane.origin,
+            normal,
+        };
+        if outward.insert(binding.entity, row).is_some() {
+            return None;
+        }
+    }
+    Some(outward)
 }
 
 pub(crate) fn effective_faces(

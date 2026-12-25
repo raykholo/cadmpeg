@@ -1940,7 +1940,7 @@ A Form scope that fails a condition keeps the membership that the other cage rul
 
 **Question.** Which splitting surfaces do a role-`0x0000000900000000` group with multiple `[0, −1]` recipes and a single-member group with a `[0, 0]` recipe select?
 
-**Known.** Each group member has a complete face-recipe frame and occupies its ordered scope-reference position. The decoder reads these members as splitting surfaces and reports `feature.split-body-face-tool-group-assumed`. A complete unique preceding-face reading projects the tool as a historical face selection. Other readings retain the native group.
+**Known.** Each group member has a complete face-recipe frame and occupies its ordered scope-reference position. The decoder reads these members as splitting surfaces and reports `feature.split-body-face-tool-group-assumed`. A complete unique preceding-face reading projects the tool as a historical face selection. A `[0, 0]` member is projected the same way only when the state after the split proves the cut along the plane of its unique candidate face. Other readings retain the native group.
 
 **Need.** Controlled Split Body saves that distinguish the single-member terminal words and vary the number of splitting surfaces.
 
