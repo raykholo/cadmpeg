@@ -1,0 +1,20 @@
+name: Crate tests (scratch)
+on:
+  push:
+    branches: ['scratch/golden-**']
+permissions:
+  contents: read
+jobs:
+  golden:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+      - name: Test
+        env:
+          CARGO_PROFILE_TEST_DEBUG: '0'
+        run: |
+          set -e
+          cargo clippy -q $(sed "s,^,-p ," .golden-crate) --all-targets -- -D warnings || { echo CLIPPY-RED; red=1; }
+          cargo test $(sed "s,^,-p ," .golden-crate) --no-fail-fast
+          test -z "${red:-}"
