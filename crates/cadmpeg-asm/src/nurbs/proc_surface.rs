@@ -5414,7 +5414,6 @@ mod ellipse_tests {
 #[cfg(test)]
 mod tests {
     use super::*;
-
     use crate::test_support::curve_nubs_tokens;
 
     #[test]
