@@ -698,7 +698,8 @@ pub struct RefinedCharts {
 
 /// Sets each polyline of `refined` as the chart of its curve, with the same
 /// parameterization, and raises the fit tolerance of its construction and the
-/// tolerance of each edge in `chart_edges` on it to the polyline's departure.
+/// tolerance of each edge on it to the polyline's departure, also for a host
+/// that states no chart edge tolerance.
 /// Blends and pcurves that are solved on the refined chart keep their
 /// solutions.
 ///
@@ -708,10 +709,6 @@ pub struct RefinedCharts {
 fn take_edge_polylines(
     brep: &mut ProjectedBrep,
     refined: &RefinedCharts,
-    chart_edges: &std::collections::BTreeMap<
-        cadmpeg_ir::ids::EdgeId,
-        Option<cadmpeg_ir::scalar::PositiveLength>,
-    >,
 ) -> Result<(), CodecError> {
     use cadmpeg_ir::geometry::{CurveGeometry, SolvedCurveGeometry};
     if refined.edge_polylines.is_empty() {
@@ -752,9 +749,6 @@ fn take_edge_polylines(
         let Some(polyline) = edge.curve().and_then(|curve| polylines.get(curve)) else {
             continue;
         };
-        if !chart_edges.contains_key(&edge.id) {
-            continue;
-        }
         let tolerance = edge
             .tolerance
             .map_or(0.0, cadmpeg_ir::scalar::PositiveLength::get)
@@ -4951,7 +4945,7 @@ pub fn complete_boundaries(
     keep_stream_pcurve_uses(&mut brep, &held);
     let aligned = align_periodic_loop_pcurves(ctx, &mut brep, &held, solves);
     let refined = refined.and_then(|refined| {
-        take_edge_polylines(&mut brep, &refined, &decode.chart_edges)?;
+        take_edge_polylines(&mut brep, &refined)?;
         Ok(refined.charts.len())
     });
     sort_brep(&mut brep);
@@ -5349,17 +5343,18 @@ mod tests {
             .unwrap()
         };
         let curve_id = CurveId::mint("test:track:curve#1").unwrap();
-        let edge_id = |name: &str| EdgeId::mint(format!("test:track:edge#{name}")).unwrap();
-        let edge = |name: &str, tolerance: Option<f64>| cadmpeg_ir::topology::Edge {
-            id: edge_id(name),
-            carrier: cadmpeg_ir::topology::EdgeCarrier::new(
-                Some(curve_id.clone()),
-                Some([0.0, 2.0]),
-            )
-            .unwrap(),
-            ends: None,
-            tolerance: tolerance.map(|value| PositiveLength::new(value).unwrap()),
-        };
+        let other_id = CurveId::mint("test:track:curve#2").unwrap();
+        let edge =
+            |name: u32, curve: &CurveId, tolerance: Option<f64>| cadmpeg_ir::topology::Edge {
+                id: EdgeId::mint(format!("test:track:edge#{name}")).unwrap(),
+                carrier: cadmpeg_ir::topology::EdgeCarrier::new(
+                    Some(curve.clone()),
+                    Some([0.0, 2.0]),
+                )
+                .unwrap(),
+                ends: None,
+                tolerance: tolerance.map(|value| PositiveLength::new(value).unwrap()),
+            };
         let mut brep = ProjectedBrep {
             curves: vec![Curve {
                 id: curve_id.clone(),
@@ -5368,15 +5363,14 @@ mod tests {
                 source_object: None,
             }],
             edges: vec![
-                edge("fine", None),
-                edge("rough", Some(0.2)),
-                edge("other", None),
+                // An edge whose host states no tolerance states the
+                // polyline's departure too.
+                edge(1, &curve_id, None),
+                edge(2, &curve_id, Some(0.2)),
+                edge(3, &other_id, None),
             ],
             ..ProjectedBrep::default()
         };
-        let chart_edges = [(edge_id("fine"), None), (edge_id("rough"), None)]
-            .into_iter()
-            .collect();
         let refined = RefinedCharts {
             charts: Vec::new(),
             edge_polylines: vec![(
@@ -5388,7 +5382,7 @@ mod tests {
                 }),
             )],
         };
-        take_edge_polylines(&mut brep, &refined, &chart_edges).unwrap();
+        take_edge_polylines(&mut brep, &refined).unwrap();
         assert_eq!(
             brep.curves[0].geometry,
             CurveGeometry::Solved(SolvedCurveGeometry::Nurbs(curve(0.49)))
