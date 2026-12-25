@@ -2129,6 +2129,13 @@ impl<'a> Read<'a> {
         Some((self.selected_profile(profile)?, exactness))
     }
 
+    /// The plane of the profile in a spatial sketch that
+    /// [`Self::shown_profile`] states.
+    pub(super) fn shown_plane(&self, scope: &'a DesignParameterScope) -> Option<&'a PlaneValue> {
+        self.shown_profile(scope)?;
+        scope.swept_selection.as_ref()?.plane.as_ref()
+    }
+
     /// The profile of an extrusion or a revolution that its records store.
     pub(super) fn stored_profile(
         &self,

@@ -21,6 +21,7 @@ fn revolution(stored: &serde_json::Value) -> DesignParameterScope {
     scope.swept_selection = Some(DesignSweptSelection {
         profile: None,
         axis: Some(axis()),
+        plane: None,
         inferred: false,
     });
     scope

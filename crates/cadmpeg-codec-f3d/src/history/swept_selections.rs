@@ -4,7 +4,8 @@
 use crate::design::geometry::TrimmedSketchCache;
 use crate::design::sketches::{Sketch, SketchEntity, SketchGeometry, SpatialSketch};
 use crate::history_records::fast_map::FastMap;
-use cadmpeg_ir::design::ids::SketchEntityId;
+use cadmpeg_ir::design::construction::PlaneValue;
+use cadmpeg_ir::design::ids::{SketchEntityId, SpatialSketchEntityId};
 use cadmpeg_ir::design::ops::sketch::PlanarCurve;
 use std::collections::{HashMap, HashSet};
 
@@ -43,6 +44,7 @@ pub(crate) struct Sources<'a> {
     pub(crate) faces: &'a [DesignFaceOperand],
     pub(crate) bodies: &'a [DesignBodyRecipeOperand],
     pub(crate) sketches: &'a [Sketch],
+    pub(crate) spatial_sketches: &'a [SpatialSketch],
     pub(crate) entities: &'a [SketchEntity],
     pub(crate) arrangements: &'a Arrangements,
     pub(crate) linear_tolerance: f64,
@@ -115,7 +117,18 @@ pub(crate) fn read(
     let mut staged = Vec::with_capacity(total);
     for extrusion in extrusions {
         let planar = extrusion.profile.planar();
-        let prof = planar.and_then(|planar| profile_staged(planar, sources, &index, &mut pending));
+        let (prof, plane) = match spatial_profile(&extrusion.profile, sources.spatial_sketches) {
+            Some((entities, plane)) => (
+                Some(StagedProfile::Ready(
+                    DesignSelectedProfile::SpatialEntities(entities),
+                )),
+                Some(plane),
+            ),
+            None => (
+                planar.and_then(|planar| profile_staged(planar, sources, &index, &mut pending)),
+                None,
+            ),
+        };
         let face_pick = match planar {
             Some(PlanarProfileRef::HistoricalFaces {
                 state_id,
@@ -129,7 +142,14 @@ pub(crate) fn read(
             )),
             _ => None,
         };
-        staged.push((extrusion.scope, prof, None, extrusion.inferred, face_pick));
+        staged.push((
+            extrusion.scope,
+            prof,
+            None,
+            plane,
+            extrusion.inferred,
+            face_pick,
+        ));
     }
     for revolution in revolutions {
         let planar = revolution.profile.as_ref();
@@ -151,6 +171,7 @@ pub(crate) fn read(
             revolution.scope,
             prof,
             revolution.axis.clone(),
+            None,
             revolution.inferred,
             face_pick,
         ));
@@ -174,7 +195,7 @@ pub(crate) fn read(
     } else {
         (0..pending.len()).map(resolve_pending).collect()
     };
-    for (scope, prof, axis, inferred, face_pick) in staged {
+    for (scope, prof, axis, plane, inferred, face_pick) in staged {
         let prof = prof.and_then(|staged| match staged {
             StagedProfile::Ready(prof) => Some(prof),
             StagedProfile::PendingRegions { sketch, regions } => {
@@ -194,6 +215,7 @@ pub(crate) fn read(
         let selection = DesignSweptSelection {
             profile: prof,
             axis,
+            plane,
             inferred,
         };
         selected.scope(scope, selection);
@@ -214,6 +236,34 @@ pub(crate) fn read(
         }
     }
     selected
+}
+
+/// The curves and the plane of the one closed profile of a spatial sketch that
+/// `profile` names. Curves of several profiles do not say which of them close
+/// one profile, so several profiles have none.
+fn spatial_profile(
+    profile: &ProfileRef,
+    sketches: &[SpatialSketch],
+) -> Option<(Vec<SpatialSketchEntityId>, PlaneValue)> {
+    let ProfileRef::SpatialSketchProfiles { sketch, profiles } = profile else {
+        return None;
+    };
+    let [index] = profiles.as_slice() else {
+        return None;
+    };
+    let held = sketches.iter().find(|held| held.id == *sketch)?;
+    let profile = held.profiles.get(usize::try_from(*index).ok()?)?;
+    let entities = profile
+        .boundary
+        .iter()
+        .map(|usage| usage.entity.clone())
+        .collect::<Vec<_>>();
+    let plane = PlaneValue {
+        origin: profile.origin,
+        normal: profile.normal,
+        x_axis: profile.u_axis,
+    };
+    (!entities.is_empty()).then_some((entities, plane))
 }
 
 impl Selected {

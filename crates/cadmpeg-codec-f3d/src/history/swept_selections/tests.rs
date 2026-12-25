@@ -119,6 +119,7 @@ fn bound_under(
             faces: &[],
             bodies: &[],
             sketches: &[sketch],
+            spatial_sketches: &[],
             entities,
             arrangements: &Arrangements::default(),
             linear_tolerance: 1.0e-6,
@@ -509,4 +510,47 @@ fn leaf_loop_sketch_profiles_resolve_without_exterior_flags_while_enclosing_loop
         profiles: vec![0].try_into().unwrap(),
     };
     assert_eq!(bound(enclosing, None, sk, &entities).profile, None);
+}
+
+/// Two profiles would run their curves together, so only one is stated.
+#[test]
+fn one_profile_of_a_spatial_sketch_is_its_curves_and_its_plane() {
+    use crate::design::sketches::{SpatialSketchEntityUse, SpatialSketchProfile};
+    let id = cadmpeg_ir::design::ids::SpatialSketchId::mint("f3d:model:spatial-sketch#1").unwrap();
+    let rim = |name: usize| {
+        SpatialSketchEntityId::mint(format!("f3d:model:spatial-sketch-entity#{name}")).unwrap()
+    };
+    let ring = |name: usize| {
+        let boundary = vec![SpatialSketchEntityUse {
+            entity: rim(name),
+            reversed: false,
+        }];
+        SpatialSketchProfile::new(
+            Point3::new(4.0, 5.0, 6.0),
+            Vector3::new(1.0, 0.0, 0.0),
+            Vector3::new(0.0, 0.0, -1.0),
+            boundary,
+        )
+        .unwrap()
+    };
+    let held = [SpatialSketch {
+        id: id.clone(),
+        name: None,
+        visible: None,
+        profiles: vec![ring(0), ring(1)],
+        native_ref: None,
+    }];
+    let selected = |profiles: Vec<u32>| {
+        let profile = ProfileRef::spatial_sketch_profiles(id.clone(), profiles).unwrap();
+        spatial_profile(&profile, &held)
+    };
+    let (curves, plane) = selected(vec![1]).unwrap();
+    assert_eq!(curves, [rim(1)]);
+    let stored = ring(1);
+    assert_eq!(plane.origin, stored.origin);
+    assert_eq!((plane.normal, plane.x_axis), (stored.normal, stored.u_axis));
+    assert_eq!(selected(vec![0, 1]), None);
+    assert_eq!(selected(vec![2]), None);
+    let planar = ProfileRef::Planar(PlanarProfileRef::Sketch(sketch(1).id));
+    assert_eq!(spatial_profile(&planar, &held), None);
 }

@@ -262,6 +262,16 @@ pub(super) fn extrude(
     }
     let sign = if reversed == Some(true) { -1.0 } else { 1.0 };
     let origin = origin(prologue, &measures, &faces, sign, source, losses);
+    let from_profile = origin == Some(ExtrudeOrigin::ProfilePlane);
+    let origin = origin.map(|origin| {
+        // A spatial sketch states no plane, so the profile plane is stated here.
+        match source.read.shown_plane(source.scope) {
+            Some(plane) if from_profile => {
+                ExtrudeOrigin::Plane(construction(Vec::new(), Some(plane.clone())))
+            }
+            _ => origin,
+        }
+    });
     assumptions(prologue, source, losses);
     unused(prologue, &measures, &faces, source);
     if let Some(Span::Between { start, end }) = &span {
@@ -284,7 +294,7 @@ pub(super) fn extrude(
         prologue,
         &measures,
         sides,
-        origin == Some(ExtrudeOrigin::ProfilePlane),
+        from_profile,
         &mut native_options,
         source,
     );

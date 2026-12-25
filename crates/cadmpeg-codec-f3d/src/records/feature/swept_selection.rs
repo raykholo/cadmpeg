@@ -4,13 +4,14 @@
 
 use cadmpeg_core::decode::DecodeContext;
 use cadmpeg_core::CodecError;
-use cadmpeg_ir::design::construction::AxisValue;
+use cadmpeg_ir::design::construction::{AxisValue, PlaneValue};
 use cadmpeg_ir::design::ids::{SketchEntityId, SketchId, SpatialSketchEntityId, SpatialSketchId};
 use cadmpeg_ir::design::selection::SketchRegion;
 use cadmpeg_ir::schema::rewrite::typed::{IdentityMap, RewriteIdentities};
 use serde::{Deserialize, Serialize};
 
 cadmpeg_core::named_optional_field!(deserialize_axis, AxisValue, "axis");
+cadmpeg_core::named_optional_field!(deserialize_plane, PlaneValue, "plane");
 cadmpeg_core::named_optional_field!(deserialize_profile, DesignSelectedProfile, "profile");
 
 /// The profile and the axis of a scope.
@@ -32,6 +33,14 @@ pub(crate) struct DesignSweptSelection {
         deserialize_with = "deserialize_axis"
     )]
     pub(crate) axis: Option<AxisValue>,
+    /// The plane of a profile in a spatial sketch, whose normal is the normal
+    /// of the profile.
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "deserialize_plane"
+    )]
+    pub(crate) plane: Option<PlaneValue>,
     /// Whether the history shows the profile under an assumption.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub(crate) inferred: bool,
@@ -80,7 +89,7 @@ pub(crate) struct DesignGroupProfile {
     pub(crate) selected: DesignSelectedProfile,
 }
 
-rewrite_native_record!(DesignSweptSelection, []; {profile, axis});
+rewrite_native_record!(DesignSweptSelection, []; {profile, axis, plane});
 rewrite_native_enum!(DesignSelectedProfile, []; {
     Sketch(sketch),
     Regions(regions),

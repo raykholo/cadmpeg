@@ -3,8 +3,9 @@
 use std::collections::{BTreeSet, HashMap};
 
 use cadmpeg_core::serde_erase::json;
+use cadmpeg_ir::design::construction::PlaneValue;
 use cadmpeg_ir::design::evaluation::EvaluationStatus;
-use cadmpeg_ir::design::ids::{SketchEntityId, SketchId};
+use cadmpeg_ir::design::ids::{SketchEntityId, SketchId, SpatialSketchEntityId, SpatialSketchId};
 use cadmpeg_ir::design::ops::shared::Limit;
 use cadmpeg_ir::design::ops::sketch::{
     EntityDefinition, EntityForm, Sketch, SketchEntity, SketchPlane, SketchSolve,
@@ -15,6 +16,7 @@ use cadmpeg_ir::geometry::analytic::PlaneSurface;
 use cadmpeg_ir::geometry::InlineSurface;
 use cadmpeg_ir::math::Point3;
 use cadmpeg_ir::scalar::FiniteReal;
+use cadmpeg_ir::units::{FinitePoint3, UnitVector3};
 use cadmpeg_ir::Exactness;
 
 use super::*;
@@ -1106,6 +1108,7 @@ fn a_profile_that_the_states_show_has_an_exactness() {
         document.records.design_parameter_scopes[0].swept_selection = Some(DesignSweptSelection {
             profile: Some(DesignSelectedProfile::Entities(vec![rim.clone()])),
             axis: None,
+            plane: None,
             inferred,
         });
         let stated = document.stated();
@@ -1116,6 +1119,7 @@ fn a_profile_that_the_states_show_has_an_exactness() {
         document.records.design_parameter_scopes[0].swept_selection = Some(DesignSweptSelection {
             profile: Some(DesignSelectedProfile::Sketch(sketch)),
             axis: None,
+            plane: None,
             inferred,
         });
         assert!(document.stated().marks.is_empty());
@@ -1177,6 +1181,70 @@ fn several_profile_groups_give_the_members_that_are_no_groups() {
     assert_eq!(names(&extrude(&stated).profile), [101, 111]);
 }
 
+/// The curves of a spatial sketch state no plane, so the extrusion states it.
+#[test]
+fn a_profile_of_a_spatial_sketch_comes_with_its_plane() {
+    let rim = SpatialSketchEntityId::mint("f3d:model:spatial-sketch-entity#rim").unwrap();
+    let plane = PlaneValue {
+        origin: FinitePoint3::new(Point3::new(4.0, 5.0, 6.0)).unwrap(),
+        normal: UnitVector3::new(Vector3::new(1.0, 0.0, 0.0)).unwrap(),
+        x_axis: UnitVector3::new(Vector3::new(0.0, 0.0, -1.0)).unwrap(),
+    };
+    let offset = Form {
+        start: DesignExtrudeStart::OffsetProfilePlane,
+        ..DISTANCE
+    };
+    let stated = |form: Form, held: bool| {
+        let mut document = length(document(form), "AlongDistance", 8.0);
+        if held {
+            document.sketches.spatial_entities = vec![SketchEntity {
+                id: rim.clone(),
+                sketch: SpatialSketchId::mint("f3d:model:spatial-sketch#one").unwrap(),
+                definition: EntityDefinition::Defined {
+                    form: Box::new(EntityForm::Native(cadmpeg_core::nonblank_literal!(
+                        "f3d:rim"
+                    ))),
+                    solved: None,
+                },
+                roles: Vec::new(),
+                construction: None,
+                centerline: None,
+                native: None,
+                native_options: NativeOptions::new(),
+                source_settings: NativeOptions::new(),
+                native_ref: None,
+            }];
+        }
+        document.records.design_parameter_scopes[0].swept_selection = Some(DesignSweptSelection {
+            profile: Some(DesignSelectedProfile::SpatialEntities(vec![rim.clone()])),
+            axis: None,
+            plane: Some(plane.clone()),
+            inferred: false,
+        });
+        document.stated()
+    };
+    let shown = stated(DISTANCE, true);
+    let Some(ExtrudeOrigin::Plane(origin)) = &extrude(&shown).origin else {
+        panic!("expected the plane of the profile");
+    };
+    assert_eq!(origin.resolved.as_ref(), Some(&plane));
+    let Picks::Named(picks) = &extrude(&shown).profile.picks else {
+        panic!("expected the curve of the profile");
+    };
+    assert_eq!(
+        picks.as_slice()[0].target,
+        PickTarget::SpatialSketchEntity(rim.clone())
+    );
+    // The offset start keeps its own reading, and a curve the design does not
+    // hold states neither.
+    assert!(!matches!(
+        extrude(&stated(offset, true)).origin,
+        Some(ExtrudeOrigin::Plane(_))
+    ));
+    let absent = stated(DISTANCE, false);
+    assert_eq!(extrude(&absent).origin, Some(ExtrudeOrigin::ProfilePlane));
+}
+
 #[test]
 fn a_profile_of_a_sketch_that_the_scope_does_not_hold_is_its_operands() {
     let mut extrusion = extrusion(stored(to(DesignExtrudeExtent::OneSidedThroughAll)));
@@ -1184,6 +1252,7 @@ fn a_profile_of_a_sketch_that_the_scope_does_not_hold_is_its_operands() {
     extrusion.swept_selection = Some(DesignSweptSelection {
         profile: Some(DesignSelectedProfile::Sketch(sketch)),
         axis: None,
+        plane: None,
         inferred: false,
     });
     let stated = with(extrusion).stated();
