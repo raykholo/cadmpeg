@@ -1759,6 +1759,109 @@ fn an_out_of_range_pitch_expression_disagrees_with_the_stored_rotation() {
     );
 }
 
+/// `BODY_SKETCH` with an offset of 1 mm along X and the rotation `rotation`,
+/// whose angle the expression `angle` binds.
+fn turned_sketch(rotation: &str, angle: &str) -> String {
+    BODY_SKETCH
+        .replace(r#"<Properties Count="7">"#, r#"<Properties Count="8">"#)
+        .replace(
+            r#"Q0="0" Q1="0" Q2="0" Q3="1"/></Property>"#,
+            &format!(
+                r#"{rotation}/></Property>
+  <Property name="ExpressionEngine" type="App::PropertyExpressionEngine"><ExpressionEngine count="1">
+   <Expression path=".AttachmentOffset.Rotation.Angle" expression="{angle}"/>
+  </ExpressionEngine></Property>"#
+            ),
+        )
+}
+
+/// The parameter that holds the bound offset angle of the sketch.
+fn turn_parameter(ir: &CadIr) -> cadmpeg_ir::design::ids::ParameterId {
+    ir.design
+        .parameters
+        .iter()
+        .find(|parameter| {
+            parameter
+                .name
+                .as_ref()
+                .is_some_and(|name| name.as_str() == "AttachmentOffset.Rotation.Angle")
+        })
+        .unwrap()
+        .id
+        .clone()
+}
+
+#[test]
+fn a_bound_turn_about_a_reversed_frame_axis_negates_its_parameter() {
+    let ir = decode(&turned_sketch(
+        r#"Q0="0" Q1="0" Q2="-0.25881904510252074" Q3="0.9659258262890683" A="0.5235987755982988" Ox="0" Oy="0" Oz="-1""#,
+        "30",
+    ));
+    let steps = &placement(&ir, "Sketch").after;
+    let turns = steps
+        .iter()
+        .filter_map(|step| match step {
+            PostStep::Rotate { axis, angle } => Some((*axis, angle.clone())),
+            _ => None,
+        })
+        .collect::<Vec<_>>();
+    let zero = || Dimension::Literal(cadmpeg_ir::scalar::Angle::new(0.0).unwrap());
+    assert_eq!(
+        turns,
+        [
+            (FrameAxis::Z, Dimension::Negated(turn_parameter(&ir))),
+            (FrameAxis::Y, zero()),
+            (FrameAxis::X, zero()),
+        ]
+    );
+}
+
+#[test]
+fn a_bound_turn_about_another_axis_is_a_turn_about_z_between_fixed_rotations() {
+    let ir = decode(&turned_sketch(
+        r#"Q0="0.3" Q1="0" Q2="0.4" Q3="0.8660254037844386" A="1.0471975511965976" Ox="0.6" Oy="0" Oz="0.8""#,
+        "60",
+    ));
+    let [PostStep::Flip(_), PostStep::Translate {
+        axis: FrameAxis::X, ..
+    }, PostStep::Fixed(onto), PostStep::Rotate {
+        axis: FrameAxis::Z,
+        angle: Dimension::Parameter(angle),
+    }, PostStep::Fixed(back)] = placement(&ir, "Sketch").after.as_slice()
+    else {
+        panic!("{:?}", placement(&ir, "Sketch").after)
+    };
+    assert_eq!(*angle, turn_parameter(&ir));
+    let rotation = |x, z, w| {
+        crate::placement::placement_components(&[0.0, 0.0, 0.0, x, 0.0, z, w])
+            .unwrap()
+            .transform()
+    };
+    let half_angle_cosine = 0.75_f64.sqrt();
+    let turned = onto
+        .compose(rotation(0.0, 0.5, half_angle_cosine))
+        .and_then(|turned| turned.compose(*back))
+        .unwrap()
+        .rows();
+    let stored = rotation(0.3, 0.4, half_angle_cosine).rows();
+    for (actual, expected) in turned.iter().flatten().zip(stored.iter().flatten()) {
+        assert!((actual - expected).abs() < EPS_ANGLE, "{turned:?}");
+    }
+}
+
+#[test]
+fn a_bound_turn_whose_axis_and_angle_are_not_the_stored_rotation_is_charged() {
+    let document = turned_sketch(
+        r#"Q0="0" Q1="0" Q2="0.25881904510252074" Q3="0.9659258262890683" A="0.7853981633974483" Ox="0" Oy="0" Oz="1""#,
+        "45",
+    );
+    assert!(charges(
+        &document,
+        crate::loss::FreecadLossCode::DesignSketchOffsetUnbound,
+        ".AttachmentOffset.Rotation.Angle"
+    ));
+}
+
 #[test]
 fn an_offset_axis_an_expression_binds_stays_its_stored_value() {
     let document = BODY_SKETCH
