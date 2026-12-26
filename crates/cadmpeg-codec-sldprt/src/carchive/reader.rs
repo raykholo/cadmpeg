@@ -535,6 +535,13 @@ pub(crate) struct WalkedExtension {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct WalkedHemChain {
+    pub(crate) start: usize,
+    pub(crate) end: usize,
+    pub(crate) edges: Vec<Option<Vec<Vec<u32>>>>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct WalkedFaceReference {
     pub(crate) start: usize,
     pub(crate) end: usize,
@@ -1027,6 +1034,7 @@ pub(crate) struct Reader<'b> {
     pub(crate) guides: Vec<WalkedGuides>,
     pub(crate) face_refs: Vec<WalkedFaceReference>,
     pub(crate) edge_refs: Vec<(usize, Vec<Vec<u32>>)>,
+    pub(crate) hem_chains: Vec<WalkedHemChain>,
     edge_identities: Vec<(usize, WalkedFaceHop)>,
     edge_sides: Vec<(usize, Vec<WalkedFaceHop>)>,
     pub(crate) end_specs: Vec<WalkedEndSpec>,
@@ -1234,6 +1242,7 @@ pub(crate) struct Snapshot {
     face_refs: usize,
     end_specs: usize,
     edge_refs: usize,
+    hem_chains: usize,
     edge_identities: usize,
     edge_sides: usize,
     threads: usize,
@@ -1340,6 +1349,7 @@ impl<'b> Reader<'b> {
             end_specs: Vec::new(),
             end_direction: None,
             edge_refs: Vec::new(),
+            hem_chains: Vec::new(),
             edge_identities: Vec::new(),
             edge_sides: Vec::new(),
             threads: Vec::new(),
@@ -1487,6 +1497,7 @@ impl<'b> Reader<'b> {
             face_refs: self.face_refs.len(),
             end_specs: self.end_specs.len(),
             edge_refs: self.edge_refs.len(),
+            hem_chains: self.hem_chains.len(),
             edge_identities: self.edge_identities.len(),
             edge_sides: self.edge_sides.len(),
             threads: self.threads.len(),
@@ -1582,6 +1593,7 @@ impl<'b> Reader<'b> {
         self.face_refs.truncate(snapshot.face_refs);
         self.end_specs.truncate(snapshot.end_specs);
         self.edge_refs.truncate(snapshot.edge_refs);
+        self.hem_chains.truncate(snapshot.hem_chains);
         self.edge_identities.truncate(snapshot.edge_identities);
         self.edge_sides.truncate(snapshot.edge_sides);
         self.threads.truncate(snapshot.threads);
@@ -2472,7 +2484,10 @@ impl<'b> Reader<'b> {
         self.depth -= 1;
         self.check_depth_stop()?;
         let value = value?;
-        if PROFILE_FAMILY.contains(&&*class) || &*class == SPLIT_PROJECTION_CLASS {
+        if PROFILE_FAMILY.contains(&&*class)
+            || &*class == SPLIT_PROJECTION_CLASS
+            || &*class == "moHemEdgeChainElement_c"
+        {
             self.ends.insert(at, self.p);
         }
         self.note_nested(&class, at);
@@ -2981,6 +2996,12 @@ impl<'b> Reader<'b> {
             let hops = hops.iter().map(|(_, hop)| (**hop).clone()).collect();
             self.edge_sides.push((marker, hops));
         }
+    }
+
+    pub(crate) fn pointed_edge_ref(&self, at: usize, pointer: &Ptr) -> Option<Vec<Vec<u32>>> {
+        let start = self.pointed_at(at, pointer)?;
+        let end = *self.ends.get(&start)?;
+        self.edge_ref_in(start..end)
     }
 
     pub(crate) fn edge_ref_in(&self, span: std::ops::Range<usize>) -> Option<Vec<Vec<u32>>> {

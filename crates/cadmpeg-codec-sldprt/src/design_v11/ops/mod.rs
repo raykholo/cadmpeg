@@ -11,7 +11,7 @@ mod extrude;
 mod hole;
 mod offset_witness;
 mod pattern;
-mod picks;
+pub(super) mod picks;
 pub(super) mod revolve;
 mod sizes;
 mod sketch_chain;

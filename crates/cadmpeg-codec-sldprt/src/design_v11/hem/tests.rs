@@ -59,8 +59,9 @@ fn edge() -> Edge {
         local,
     };
     Edge {
-        faces: [face(3), face(0)],
+        faces: Some([face(3), face(0)]),
         path: "sldprt:synthetic:3,0".into(),
+        hops: None,
     }
 }
 
@@ -72,7 +73,7 @@ fn typed_hem(
     radius: f64,
     angle: f64,
     cylinder: f64,
-    edge: Option<Edge>,
+    edges: Option<Vec<Edge>>,
 ) -> (FeatureOperation, Option<Unstated>, Vec<LossNote>, FeatureId) {
     let keywords = br#"<Keywords Name="Bracket">
         <Feature Name="Edge" Type="Edge-Flange" id="33"/>
@@ -121,7 +122,7 @@ fn typed_hem(
             radius,
             angle,
         }),
-        edge,
+        edges,
     }];
     let bound = lengths(&hems, &timeline, &entries);
     assert_eq!(bound.len(), 2);
@@ -150,11 +151,26 @@ fn typed_hem(
         },
     ];
     let flange_id = timeline.features[flange].id.clone();
+    let features = timeline
+        .features
+        .iter()
+        .filter_map(|feature| Some((feature.native_ref.as_ref()?.to_string(), feature.id.clone())))
+        .collect();
+    let names = super::super::names::Names::new(
+        super::super::names::Persistent {
+            faces: &identities,
+            wrapped: &[],
+            bodies: &[],
+        },
+        &native.feature_histories,
+        &features,
+    );
     let notes = project(
         &mut timeline.features,
         &brep,
         &Inputs {
             hems: &hems,
+            names: &names,
             histories: &native.feature_histories,
             parameters: &parameters,
             entries: &entries,
@@ -182,7 +198,7 @@ fn hem_of(operation: &FeatureOperation) -> &HemOperation {
 
 #[test]
 fn a_half_turn_of_half_the_gap_is_a_flat_or_open_hem() {
-    let (operation, unstated, notes, flange) = typed_hem(0.0005, PI, 0.5, Some(edge()));
+    let (operation, unstated, notes, flange) = typed_hem(0.0005, PI, 0.5, Some(vec![edge()]));
     let hem = hem_of(&operation);
     assert!(matches!(
         hem.form,
@@ -211,7 +227,7 @@ fn a_half_turn_of_half_the_gap_is_a_flat_or_open_hem() {
 
 #[test]
 fn the_outer_cylinder_on_the_picked_face_folds_the_hem_over_the_other_face() {
-    let (operation, ..) = typed_hem(0.0005, PI, 2.5, Some(edge()));
+    let (operation, ..) = typed_hem(0.0005, PI, 2.5, Some(vec![edge()]));
     assert_eq!(hem_of(&operation).side, Some(HemSide::OppositeFace));
 }
 
@@ -221,7 +237,7 @@ fn a_hem_whose_edge_is_not_read_states_neither_edge_nor_side() {
     let hem = hem_of(&operation);
     assert_eq!(hem.edges.picks, Picks::Unread);
     assert_eq!(hem.side, None);
-    assert!(notes[0].message.contains("(edge and place against it)"));
+    assert_eq!(notes[0].code, SldprtLossCode::DesignSheetHemUnread.kind());
 }
 
 #[test]
@@ -230,10 +246,86 @@ fn another_angle_or_another_radius_leaves_the_hem_native() {
         (0.0005, 3.5, "its bend is no half turn"),
         (0.001, PI, "the radius of its bend is not half its gap"),
     ] {
-        let (operation, unstated, notes, _) = typed_hem(radius, angle, 0.5, Some(edge()));
+        let (operation, unstated, notes, _) = typed_hem(radius, angle, 0.5, Some(vec![edge()]));
         assert!(matches!(operation, FeatureOperation::Native { .. }));
         assert_eq!(unstated, None);
         assert_eq!(notes.len(), 1);
         assert!(notes[0].message.contains(why), "{}", notes[0].message);
+    }
+}
+
+fn walked_edge(locals: [u32; 2]) -> Edge {
+    let mut edge = edge();
+    edge.faces = None;
+    edge.hops = Some(
+        locals
+            .map(|local| vec![74, FLANGE, STAMP, 0, local])
+            .to_vec(),
+    );
+    edge
+}
+
+fn bounded_edge_name(flange: &FeatureId, locals: [u32; 2]) -> cadmpeg_ir::design::names::TopoName {
+    use cadmpeg_ir::design::names::{GenerationRole, NameKind, TopoName};
+    TopoName::Bounded {
+        faces: locals
+            .map(|local| TopoName::Generated {
+                kind: NameKind::Face,
+                feature: flange.clone(),
+                role: Some(GenerationRole::Side),
+                generator: None,
+                index: Some(local),
+            })
+            .into(),
+        ends: Default::default(),
+        index: None,
+    }
+}
+
+#[test]
+fn a_walked_hem_edge_is_named_by_its_two_preceding_faces() {
+    let (operation, _, notes, flange) = typed_hem(0.0005, PI, 0.5, Some(vec![walked_edge([3, 0])]));
+    let Picks::Named(picks) = &hem_of(&operation).edges.picks else {
+        panic!("one named edge");
+    };
+    assert_eq!(picks.as_slice().len(), 1);
+    assert_eq!(
+        picks.as_slice()[0].target,
+        PickTarget::Entity(bounded_edge_name(&flange, [3, 0]))
+    );
+    assert_eq!(notes[0].code, SldprtLossCode::DesignSheetHemUnread.kind());
+}
+
+#[test]
+fn every_edge_of_a_walked_hem_chain_is_named() {
+    let edges = vec![walked_edge([3, 0]), walked_edge([4, 0])];
+    let (operation, _, notes, flange) = typed_hem(0.0005, PI, 0.5, Some(edges));
+    let Picks::Named(picks) = &hem_of(&operation).edges.picks else {
+        panic!("two named edges");
+    };
+    let targets = picks
+        .as_slice()
+        .iter()
+        .map(|pick| pick.target.clone())
+        .collect::<Vec<_>>();
+    assert_eq!(
+        targets,
+        [
+            PickTarget::Entity(bounded_edge_name(&flange, [3, 0])),
+            PickTarget::Entity(bounded_edge_name(&flange, [4, 0])),
+        ]
+    );
+    assert_eq!(notes[0].code, SldprtLossCode::DesignSheetHemUnread.kind());
+}
+
+#[test]
+fn one_edge_without_preceding_faces_leaves_the_whole_hem_chain_unread() {
+    for producer in [999, HEM, BEND] {
+        let mut missing = walked_edge([4, 0]);
+        missing.hops.as_mut().unwrap()[0][1] = producer;
+        let (operation, _, notes, _) =
+            typed_hem(0.0005, PI, 0.5, Some(vec![walked_edge([3, 0]), missing]));
+        assert_eq!(hem_of(&operation).edges.picks, Picks::Unread);
+        assert_eq!(notes[0].code, SldprtLossCode::DesignSheetHemUnread.kind());
     }
 }

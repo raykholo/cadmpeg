@@ -71,10 +71,7 @@ impl<'a> Reader<'a> {
     }
 
     pub(super) fn bounded(&self, edge: &Stored<'_>) -> Option<Picked> {
-        let name = bounded_edge(edge.hops, |list| self.name(list))?;
-        let mut picked = Picked::new(PickTarget::Entity(name));
-        picked.native = Some(native(&edge.hops.concat()));
-        Some(picked)
+        bounded_pick(edge.hops, |list| self.name(list))
     }
 
     pub(super) fn named_face(&self, list: &[u32]) -> Option<Picked> {
@@ -807,6 +804,15 @@ fn distinct_edges<'e, 's>(edges: &'e [Stored<'s>]) -> Vec<&'e Stored<'s>> {
             _ => true,
         })
         .collect()
+}
+
+pub(in crate::design_v11) fn bounded_pick(
+    hops: &[Vec<u32>],
+    name: impl FnMut(&[u32]) -> Option<TopoName>,
+) -> Option<Picked> {
+    let mut picked = Picked::new(PickTarget::Entity(bounded_edge(hops, name)?));
+    picked.native = Some(native(&hops.concat()));
+    Some(picked)
 }
 
 fn bounded_edge(

@@ -112,7 +112,7 @@ fn lane(count: u16) -> FeatureInputLane {
 }
 
 fn only(bend_class: Option<&str>, lanes: &[FeatureInputLane]) -> Hem {
-    let mut hems = read(&[history(bend_class)], lanes);
+    let mut hems = read(&[history(bend_class)], lanes, &ExactProfiles::default());
     assert_eq!(hems.len(), 1);
     hems.remove(0)
 }
@@ -141,20 +141,20 @@ fn an_object_of_another_class_is_no_fold() {
 
 #[test]
 fn the_one_chain_element_states_the_faces_beside_the_edge() {
-    let edge = only(None, &[lane(1)]).edge.expect("an edge");
+    let edge = only(None, &[lane(1)]).edges.expect("an edge").remove(0);
     let face = |local| MadeFace {
         producer: FLANGE,
         stamp: STAMP,
         local,
     };
-    assert_eq!(edge.faces, [face(3), face(0)]);
+    assert_eq!(edge.faces, Some([face(3), face(0)]));
     assert!(edge.path.ends_with(":3,0,2,4"), "{}", edge.path);
 }
 
 #[test]
-fn a_chain_of_two_elements_states_no_edge() {
+fn an_unwalked_chain_of_two_elements_states_no_edges() {
     let hem = only(None, &[lane(2)]);
-    assert_eq!(hem.edge, None);
+    assert_eq!(hem.edges, None);
     assert!(hem.fold.is_some());
 }
 
@@ -164,19 +164,73 @@ fn a_reference_with_fewer_faces_than_its_count_states_no_edge() {
     let mut payload = lane.native_payload.to_vec();
     put(&mut payload, MARKER_AT - 12, &5_u32.to_le_bytes());
     lane.native_payload = payload.into();
-    assert_eq!(only(None, &[lane]).edge, None);
+    assert_eq!(only(None, &[lane]).edges, None);
 }
 
 #[test]
 fn a_chain_without_a_declaration_states_no_edge() {
     let mut lane = lane(1);
     lane.classes.clear();
-    assert_eq!(only(None, &[lane]).edge, None);
+    assert_eq!(only(None, &[lane]).edges, None);
 }
 
 #[test]
 fn lanes_that_differ_in_the_edge_do_not_state_it() {
     let hem = only(None, &[lane(1), lane(2)]);
-    assert_eq!(hem.edge, None);
+    assert_eq!(hem.edges, None);
     assert!(hem.fold.is_some());
+}
+
+fn walked_chain(edges: Vec<Option<Vec<Vec<u32>>>>) -> crate::carchive::reader::WalkedHemChain {
+    crate::carchive::reader::WalkedHemChain {
+        start: CHAIN_AT,
+        end: END - 1,
+        edges,
+    }
+}
+
+#[test]
+fn a_walked_chain_keeps_each_edge_in_order_without_a_class_declaration() {
+    let mut lane = lane(2);
+    lane.classes.clear();
+    let lists = |locals: [u32; 2]| {
+        locals
+            .map(|local| vec![74, FLANGE, STAMP, 0, local])
+            .to_vec()
+    };
+    let first = lists([3, 0]);
+    let second = lists([4, 0]);
+    let mut exact = ExactProfiles::default();
+    exact.insert_hem_chains(
+        "lane",
+        vec![walked_chain(vec![
+            Some(first.clone()),
+            Some(second.clone()),
+        ])],
+    );
+    let hems = read(&[history(None)], &[lane], &exact);
+    let edges = hems[0].edges.as_ref().expect("the chain");
+    assert_eq!(edges.len(), 2);
+    assert_eq!(edges[0].hops, Some(first));
+    assert_eq!(edges[1].hops, Some(second));
+}
+
+#[test]
+fn a_walked_chain_with_an_unread_member_does_not_use_the_single_edge_fallback() {
+    let mut exact = ExactProfiles::default();
+    exact.insert_hem_chains("lane", vec![walked_chain(vec![None])]);
+    let hems = read(&[history(None)], &[lane(1)], &exact);
+    assert_eq!(hems[0].edges, None);
+    assert!(hems[0].fold.is_some());
+}
+
+#[test]
+fn several_walked_chains_in_one_hem_state_no_edges() {
+    let chain = walked_chain(vec![Some(vec![
+        vec![74, FLANGE, STAMP, 0, 3],
+        vec![74, FLANGE, STAMP, 0, 0],
+    ])]);
+    let mut exact = ExactProfiles::default();
+    exact.insert_hem_chains("lane", vec![chain.clone(), chain]);
+    assert_eq!(read(&[history(None)], &[lane(1)], &exact)[0].edges, None);
 }

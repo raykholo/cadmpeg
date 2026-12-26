@@ -178,6 +178,7 @@ pub(crate) struct ExactProfiles {
     fillet_lists: HashMap<String, Vec<crate::carchive::reader::WalkedList>>,
     edge_radii: HashMap<String, Vec<crate::carchive::reader::WalkedRadius>>,
     edge_refs: HashMap<String, HashMap<u64, Vec<Vec<u32>>>>,
+    hem_chains: HashMap<String, Vec<crate::carchive::reader::WalkedHemChain>>,
     starts: HashMap<String, Vec<crate::carchive::reader::WalkedStart>>,
     /// The start type of each `moFromEndSpec_c` object of each lane, with its
     /// place, in stream order.
@@ -929,6 +930,18 @@ impl ExactProfiles {
             }
         }
         (!bodies.is_empty()).then_some(bodies)
+    }
+
+    pub(crate) fn insert_hem_chains(
+        &mut self,
+        lane: &str,
+        chains: Vec<crate::carchive::reader::WalkedHemChain>,
+    ) {
+        self.hem_chains.insert(lane.to_owned(), chains);
+    }
+
+    pub(crate) fn hem_chains(&self, lane: &str) -> &[crate::carchive::reader::WalkedHemChain] {
+        self.hem_chains.get(lane).map_or(&[], Vec::as_slice)
     }
 
     pub(crate) fn insert_edge_refs(&mut self, lane: &str, refs: Vec<(usize, Vec<Vec<u32>>)>) {

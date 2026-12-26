@@ -629,6 +629,7 @@ fn keep_reads(
     exact.insert_combine_words(lane, std::mem::take(&mut walk.combine_words));
     exact.insert_lines(lane, std::mem::take(&mut walk.lines));
     exact.insert_edge_refs(lane, std::mem::take(&mut walk.edge_refs));
+    exact.insert_hem_chains(lane, std::mem::take(&mut walk.hem_chains));
     exact.insert_end_specs(lane, std::mem::take(&mut walk.end_specs));
     exact.insert_starts(lane, std::mem::take(&mut walk.starts));
     exact.insert_start_types(lane, std::mem::take(&mut walk.start_types));

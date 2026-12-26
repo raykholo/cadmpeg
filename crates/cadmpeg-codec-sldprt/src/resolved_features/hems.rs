@@ -10,6 +10,7 @@ use cadmpeg_core::decode::View;
 
 use super::component_paths::is_profile_feature_object;
 use super::lane_objects::{declared, from_object};
+use super::profiles::ExactProfiles;
 use super::selections::{compact_component_reference_list, COMPACT_EDGE_VECTOR_MARKER};
 use super::sheet_classes::{BEND_CLASS, HEM_CLASS};
 use super::terminations::compact_surface_selection_value;
@@ -40,13 +41,15 @@ pub(crate) struct MadeFace {
     pub(crate) local: u32,
 }
 
-/// The one edge that a hem folds at.
+/// An edge that a hem folds at.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct Edge {
-    /// The two faces beside the edge.
-    pub(crate) faces: [MadeFace; FACES_BESIDE],
-    /// The text of the whole stored reference.
+    /// The faces read from a compact component reference.
+    pub(crate) faces: Option<[MadeFace; FACES_BESIDE]>,
+    /// The text of a compact component reference.
     pub(crate) path: String,
+    /// The identity lists read by the archive walk.
+    pub(crate) hops: Option<Vec<Vec<u32>>>,
 }
 
 /// The bend that folds a hem.
@@ -68,12 +71,16 @@ pub(crate) struct Hem {
     /// The history record of the hem.
     pub(crate) feature: String,
     pub(crate) fold: Option<Fold>,
-    pub(crate) edge: Option<Edge>,
+    pub(crate) edges: Option<Vec<Edge>>,
 }
 
 /// The hems of `histories`, with what the lanes of `lanes` that hold the
 /// object state alike.
-pub(crate) fn read(histories: &[FeatureHistory], lanes: &[FeatureInputLane]) -> Vec<Hem> {
+pub(crate) fn read(
+    histories: &[FeatureHistory],
+    lanes: &[FeatureInputLane],
+    exact: &ExactProfiles,
+) -> Vec<Hem> {
     let mut hems = Vec::new();
     for history in histories {
         let by_source = history.features_by_source();
@@ -82,7 +89,7 @@ pub(crate) fn read(histories: &[FeatureHistory], lanes: &[FeatureInputLane]) -> 
             .iter()
             .filter(|feature| feature.input_class.as_deref() == Some(HEM_CLASS))
         {
-            let mut stated: Option<(Option<Fold>, Option<Edge>)> = None;
+            let mut stated: Option<(Option<Fold>, Option<Vec<Edge>>)> = None;
             for lane in lanes {
                 let Some((start, after)) = feature
                     .source_value()
@@ -108,24 +115,24 @@ pub(crate) fn read(histories: &[FeatureHistory], lanes: &[FeatureInputLane]) -> 
                     .get(children + 1)
                     .map_or(lane.native_payload.len(), |&(offset, _)| offset);
                 let fold = bend.and_then(|(source, bend)| fold(lane, source, bend));
-                let edge = edge(lane, start..end);
+                let edges = edges(lane, start..end, exact);
                 match &mut stated {
-                    None => stated = Some((fold, edge)),
+                    None => stated = Some((fold, edges)),
                     Some(first) => {
                         if first.0 != fold {
                             first.0 = None;
                         }
-                        if first.1 != edge {
+                        if first.1 != edges {
                             first.1 = None;
                         }
                     }
                 }
             }
-            let (fold, edge) = stated.unwrap_or_default();
+            let (fold, edges) = stated.unwrap_or_default();
             hems.push(Hem {
                 feature: feature.id.clone(),
                 fold,
-                edge,
+                edges,
             });
         }
     }
@@ -169,6 +176,38 @@ fn first_scalar(lane: &FeatureInputLane, bend: &Feature, name: &str) -> Option<f
     Some(first.value?.get())
 }
 
+fn edges(
+    lane: &FeatureInputLane,
+    window: Range<usize>,
+    exact: &ExactProfiles,
+) -> Option<Vec<Edge>> {
+    let chains = exact
+        .hem_chains(&lane.id)
+        .iter()
+        .filter(|chain| window.contains(&chain.start) && chain.end <= window.end)
+        .collect::<Vec<_>>();
+    let chain = match chains.as_slice() {
+        [] => return edge(lane, window).map(|edge| vec![edge]),
+        [only] => only,
+        _ => return None,
+    };
+    if chain.edges.is_empty() {
+        return None;
+    }
+    chain
+        .edges
+        .iter()
+        .map(|edge| {
+            let hops = edge.as_ref()?;
+            Some(Edge {
+                faces: None,
+                path: String::new(),
+                hops: Some(hops.clone()),
+            })
+        })
+        .collect()
+}
+
 /// The edge that the one element of the edge chain in `window` names.
 fn edge(lane: &FeatureInputLane, window: Range<usize>) -> Option<Edge> {
     let payload = &lane.native_payload;
@@ -204,8 +243,9 @@ fn edge(lane: &FeatureInputLane, window: Range<usize>) -> Option<Edge> {
         })
     };
     Some(Edge {
-        faces: [face(0)?, face(1)?],
+        faces: Some([face(0)?, face(1)?]),
         path: compact_surface_selection_value(&hops),
+        hops: None,
     })
 }
 

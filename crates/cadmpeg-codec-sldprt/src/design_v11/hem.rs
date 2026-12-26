@@ -3,8 +3,8 @@
 //!
 //! A fold through a half turn to an inner radius of half the gap is a
 //! `FlatOrOpen` hem: `D7` is its length from the outer apex of the fold and
-//! `D8` its gap. Its edge is a native pick within the feature that made the
-//! faces beside the edge, and its side is read from the final B-rep. The
+//! `D8` its gap. Walked edges are bounded picks by their preceding faces,
+//! and the side is read from the final B-rep. The
 //! place of the fold against the edge is not read, so the feature states that
 //! it holds operands the document does not state. A hem of another fold stays
 //! native.
@@ -49,6 +49,7 @@ const HALF_TURN_TOLERANCE: f64 = 1.0e-9;
 
 /// What the projection reads besides the timeline.
 pub(super) struct Inputs<'a> {
+    pub(super) names: &'a super::names::Names<'a>,
     pub(super) hems: &'a [Hem],
     pub(super) histories: &'a [FeatureHistory],
     pub(super) parameters: &'a [DesignParameter],
@@ -86,18 +87,19 @@ pub(super) fn project(
         let id = features[at].id.clone();
         match form(&id, hem, inputs) {
             Ok((fold, form)) => {
-                let edge = hem
-                    .edge
-                    .as_ref()
-                    .and_then(|edge| edge_pick(&features[..at], edge, inputs.histories));
-                let side = hem
-                    .edge
-                    .as_ref()
-                    .and_then(|edge| side(brep, inputs.identities, fold, edge));
+                let edges = hem.edges.as_deref();
+                let edge = edges.and_then(|edges| edge_picks(&features[..at], edges, inputs));
+                let side = edges.and_then(|edges| {
+                    let mut sides = edges
+                        .iter()
+                        .map(|edge| side(brep, inputs.identities, fold, edge));
+                    let first = sides.next()??;
+                    sides.all(|side| side == Some(first)).then_some(first)
+                });
                 let missing = match (&edge, &side) {
                     (Some(_), Some(_)) => "place against the edge",
                     (Some(_), None) => "side and place against the edge",
-                    (None, _) => "edge and place against it",
+                    (None, _) => "one or more edges unread and place against them",
                 };
                 unstated.push((id, missing));
                 let kind = SheetMetalKind::Hem(HemOperation {
@@ -156,13 +158,27 @@ fn form<'h>(
     ))
 }
 
+fn edge_picks(before: &[Feature], edges: &[Edge], inputs: &Inputs<'_>) -> Option<OrderedSelection> {
+    let picks = edges
+        .iter()
+        .map(|edge| {
+            if let Some(hops) = &edge.hops {
+                super::ops::picks::bounded_pick(hops, |list| {
+                    inputs
+                        .names
+                        .face(list, |id| before.iter().any(|feature| &feature.id == id))
+                })
+            } else {
+                edge_pick(before, edge, inputs.histories)
+            }
+        })
+        .collect::<Option<Vec<_>>>()?;
+    selection(picks).ok()
+}
+
 /// The pick of `edge` within the last of the features `before` the hem that
 /// made one of the two faces beside it.
-fn edge_pick(
-    before: &[Feature],
-    edge: &Edge,
-    histories: &[FeatureHistory],
-) -> Option<OrderedSelection> {
+fn edge_pick(before: &[Feature], edge: &Edge, histories: &[FeatureHistory]) -> Option<Picked> {
     let maker = |face: &MadeFace| {
         let mut records = histories
             .iter()
@@ -172,7 +188,7 @@ fn edge_pick(
         records.next().is_none().then_some(())?;
         position(before, &record.id)
     };
-    let [first, second] = &edge.faces;
+    let [first, second] = edge.faces.as_ref()?;
     let maker = maker(first)?.max(maker(second)?);
     let mut picked = Picked::new(PickTarget::Native {
         within: Some(NativeOwner::Feature(before[maker].id.clone())),
@@ -181,7 +197,7 @@ fn edge_pick(
         codec: cadmpeg_ir::codec_id!("sldprt"),
         value: NativeNameValue::Text(NonBlankString::new(edge.path.clone())?),
     });
-    selection(vec![picked]).ok()
+    Some(picked)
 }
 
 /// The side of the hem: the face beside the picked edge that shares an edge
@@ -193,11 +209,26 @@ fn side(
     fold: &Fold,
     edge: &Edge,
 ) -> Option<HemSide> {
-    let beside = edge
-        .faces
-        .iter()
-        .filter_map(|face| face_of(identities, *face))
-        .collect::<Vec<_>>();
+    let beside = match &edge.hops {
+        Some(hops) => hops
+            .iter()
+            .take(2)
+            .filter_map(|list| {
+                let targets = identities
+                    .iter()
+                    .filter(|identity| identity.values == *list)
+                    .map(|identity| &identity.target)
+                    .collect::<HashSet<_>>();
+                crate::sole::sole(targets)
+            })
+            .collect::<Vec<_>>(),
+        None => edge
+            .faces
+            .as_ref()?
+            .iter()
+            .filter_map(|face| face_of(identities, *face))
+            .collect::<Vec<_>>(),
+    };
     let mut inner = false;
     let mut outer = false;
     let inner_radius = fold.radius * MM_PER_M;

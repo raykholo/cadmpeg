@@ -478,3 +478,32 @@ pub(crate) fn flangeperedge(r: &mut Reader<'_>) -> Res<V> {
     let geom = r.ptr(Some(&["moLinearEdgeGeom_c"]))?;
     Ok(V::map([("edge", V::from(edge)), ("geom", V::from(geom))]))
 }
+
+/// The counted edge components of `moHemEdgeChain_c`.
+pub(crate) fn hem_chain(r: &mut Reader<'_>) -> Res<V> {
+    let start = r.p;
+    let mut count = u32::from(r.u16()?);
+    if count == 0xffff {
+        count = r.u32()?;
+    }
+    let mut out = r.object_list_storage(count)?;
+    let mut edges = Vec::new();
+    for item in &mut out {
+        let at = r.p;
+        let pointer = r.ptr(None)?;
+        let edge = (pointer.class() == Some("moHemEdgeChainElement_c"))
+            .then(|| r.pointed_edge_ref(at, &pointer))
+            .flatten();
+        edges.push(edge);
+        *item = V::from(pointer);
+    }
+    r.hem_chains.push(super::super::reader::WalkedHemChain {
+        start,
+        end: r.p,
+        edges,
+    });
+    Ok(V::List(out))
+}
+
+#[cfg(test)]
+mod tests;
