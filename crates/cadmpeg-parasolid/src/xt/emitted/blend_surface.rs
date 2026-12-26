@@ -142,9 +142,11 @@ pub(crate) fn solve(
         sections: BTreeMap::new(),
     };
     let widened = extent.contact_margin(widened, |parameter| {
-        Ok::<_, CodecError>(probe
-            .section(parameter)?
-            .map(|section| section.contacts.map(to_point)))
+        Ok::<_, CodecError>(
+            probe
+                .section(parameter)?
+                .map(|section| section.contacts.map(to_point)),
+        )
     })?;
     for stretch in [widened, extent] {
         if let Some(cache) = fit_stretch(stretch, &|| solve_over(ctx, inputs, &spine, stretch))? {

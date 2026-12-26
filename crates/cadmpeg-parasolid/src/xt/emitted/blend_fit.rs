@@ -1383,9 +1383,10 @@ impl<'a, 'ctx> BlendGeometry<'a, 'ctx> {
         }
         let guarded = face_extent
             .contact_margin(widened, |s| {
-                Ok::<_, std::convert::Infallible>(self.section(s).map(|section| {
-                    [arc_point(&section, 0.0), arc_point(&section, 1.0)]
-                }))
+                Ok::<_, std::convert::Infallible>(
+                    self.section(s)
+                        .map(|section| [arc_point(&section, 0.0), arc_point(&section, 1.0)]),
+                )
             })
             .ok()?;
         if guarded != widened {
@@ -2624,13 +2625,8 @@ mod tests {
                 if corner_side == 0 {
                     sides.swap(0, 1);
                 }
-                let geometry = super::BlendGeometry::with_sides(
-                    &ctx,
-                    &spine,
-                    sides,
-                    1.0,
-                    &solved_spines,
-                );
+                let geometry =
+                    super::BlendGeometry::with_sides(&ctx, &spine, sides, 1.0, &solved_spines);
                 let extent = geometry.extent(ends(&vertices)).unwrap();
                 let prior = geometry.fit_over(geometry.widened(extent)).unwrap();
                 let rail = corner_side * 2;
