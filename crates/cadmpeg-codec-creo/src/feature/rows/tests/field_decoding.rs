@@ -167,3 +167,41 @@ fn a_form_is_read_only_where_every_row_states_it() {
     assert_eq!(unanimous_form(&[form_row(7, 4), form_row(7, 8)], 7), None);
     assert_eq!(unanimous_form(&[form_row(8, 8)], 7), None);
 }
+
+fn datum_ids_of(entries: &[u8]) -> Option<Vec<u32>> {
+    let mut row = feature_row(7, None);
+    row.body = [
+        b"\xe0\x00dtm_id_tab\0\xf2\xf8\x02\xf7\x57\xfb\xe2".as_slice(),
+        entries,
+    ]
+    .concat()
+    .try_into()
+    .expect("datum row");
+    let tables = super::super::geometry_tables(std::slice::from_ref(&row))
+        .expect("labelled datum table decodes");
+    let [table] = tables.as_slice() else {
+        panic!("one datum table: {tables:?}");
+    };
+    table.kind.datum_ids().map(<[u32]>::to_vec)
+}
+
+#[test]
+fn a_labelled_datum_table_reads_a_positional_second_entry() {
+    for entries in [
+        b"\xe0\x01dtm_id\0\x4c\xe0\x01dim_id\0\xf6\xf1\xf7\x57\xe2\x4e\xf6".as_slice(),
+        b"\xe0\x01dtm_id\0\x4c\xe0\x01dtm_id\0\x4e",
+    ] {
+        assert_eq!(datum_ids_of(entries), Some(vec![76, 78]));
+    }
+}
+
+#[test]
+fn a_labelled_datum_table_refuses_an_entry_of_another_class() {
+    for entries in [
+        b"\xe0\x01dtm_id\0\x4c\xe0\x01dim_id\0\xf6\xf1\xf7\x58\xe2\x4e\xf6".as_slice(),
+        b"\xe0\x01dtm_id\0\x4c",
+        b"\xf1\xf7\x57\xe2\x4c\xf6\xf1\xf7\x57\xe2\x4e\xf6",
+    ] {
+        assert_eq!(datum_ids_of(entries), None);
+    }
+}

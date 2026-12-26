@@ -9,7 +9,7 @@ use cadmpeg_ir::design::feature::{Feature, FeatureOperation};
 use cadmpeg_ir::design::ids::ParameterId;
 use cadmpeg_ir::design::ops::datum::DatumElement;
 use cadmpeg_ir::design::ops::dressup::{FilletSet, FilletSize};
-use cadmpeg_ir::design::ops::sketch::{EntityDefinition, EntityForm, Planar, SketchEntity};
+use cadmpeg_ir::design::ops::sketch::{EntityDefinition, EntityForm, Planar, Sketch, SketchEntity};
 use cadmpeg_ir::design::ops::swept::{Extrude, Revolve};
 use cadmpeg_ir::design::options::{NativeOption, NativeOptions};
 use cadmpeg_ir::design::parameter::{DesignParameter, ParameterDefinition, ParameterValue};
@@ -216,4 +216,19 @@ pub(crate) fn entity_kind(entity: &SketchEntity<Planar>) -> Option<&str> {
         },
         EntityDefinition::Free(_) => None,
     }
+}
+
+/// A sketch of `owner` whose plane no record states.
+pub(crate) fn unplaced_sketch(id: u32, owner: u32) -> Sketch {
+    cadmpeg_core::serde_erase::json::from_value(cadmpeg_core::json!({
+        "id": format!("creo:model:sketch#{id}"),
+        "owner": format!("creo:model:feature#{owner}"),
+        "plane": {"kind": "placed",
+            "inputs": [{"reference": {"kind": "picks", "value": {
+                "at": {"kind": "input"}, "picks": {"kind": "unread"}}}}],
+            "after": [], "resolved_in": {}},
+        "solve": {"status": "current"},
+        "loops": [], "native_options": {}, "source_settings": {},
+    }))
+    .expect("sketch record")
 }

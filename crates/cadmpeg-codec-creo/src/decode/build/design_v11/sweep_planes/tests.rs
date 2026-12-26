@@ -20,6 +20,7 @@ use crate::feature::definitions::{
 };
 use crate::feature::entity::FeatureEntityTable;
 use crate::surface::{SurfaceKind, SurfaceRow};
+use crate::test_support::test_design::unplaced_sketch;
 use crate::test_support::{
     blank_definition, blank_section, feature_entity_table, surface_row, table_entry,
 };
@@ -53,16 +54,7 @@ fn body() -> Topology {
 }
 
 fn sketch() -> Sketch {
-    item(json!({
-        "id": "creo:model:sketch#1",
-        "owner": "creo:model:feature#7",
-        "plane": {"kind": "placed",
-            "inputs": [{"reference": {"kind": "picks", "value": {
-                "at": {"kind": "input"}, "picks": {"kind": "unread"}}}}],
-            "after": [], "resolved_in": {}},
-        "solve": {"status": "current"},
-        "loops": [], "native_options": {}, "source_settings": {},
-    }))
+    unplaced_sketch(1, 7)
 }
 
 /// The frame of a section on the plane of the cap, with its u axis along -Z.

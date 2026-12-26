@@ -17,6 +17,7 @@ pub(crate) mod pmi_framing;
 pub(crate) mod rows;
 pub(crate) mod schema;
 pub(crate) mod segment_rows;
+pub(crate) mod trajectory_chain;
 
 #[cfg(test)]
 mod tests;

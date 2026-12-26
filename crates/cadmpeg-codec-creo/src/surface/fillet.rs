@@ -7,7 +7,7 @@ use crate::vecmath::{dot, normalize, sub};
 use cadmpeg_core::decode::View;
 
 // resource-cap: MAX_FILLET_SPLINE_POINTS = 2
-const MAX_FILLET_SPLINE_POINTS: usize = 4096;
+pub(crate) const MAX_FILLET_SPLINE_POINTS: usize = 4096;
 const EPS_SPLINE_PARAM_MATCH: f64 = 1.0e-6;
 const EPS_FILLET_AXIS: f64 = 1.0e-9;
 const EPS_FILLET_ORTHO: f64 = 1.0e-3;
@@ -180,7 +180,7 @@ fn decode_scalar_run(
         .then_some((value, 1, offset + view.read_len()))
 }
 
-fn read_scalars(body: &[u8], offset: usize, count: usize) -> Option<(Vec<f64>, usize)> {
+pub(crate) fn read_scalars(body: &[u8], offset: usize, count: usize) -> Option<(Vec<f64>, usize)> {
     let mut values = Vec::with_capacity(count.min(MAX_FILLET_SPLINE_POINTS * 3));
     let mut cursor = offset;
     let mut previous = None;
@@ -197,7 +197,11 @@ fn read_scalars(body: &[u8], offset: usize, count: usize) -> Option<(Vec<f64>, u
     Some((values, cursor))
 }
 
-fn read_points(body: &[u8], offset: usize, count: usize) -> Option<(Vec<[f64; 3]>, usize)> {
+pub(crate) fn read_points(
+    body: &[u8],
+    offset: usize,
+    count: usize,
+) -> Option<(Vec<[f64; 3]>, usize)> {
     let scalar_count = count.checked_mul(3)?;
     let (scalars, end) = read_scalars(body, offset, scalar_count)?;
     let mut points = Vec::with_capacity(count);

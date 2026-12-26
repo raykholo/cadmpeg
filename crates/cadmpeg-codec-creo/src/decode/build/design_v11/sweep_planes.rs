@@ -33,7 +33,7 @@ use crate::decode::sketch_ids::model_sketch_id;
 use crate::decode::surfaces::prototypes::{
     first_instance_nonvisible_plane_frames, frame_places_plane, PrototypeLocalFrame,
 };
-use crate::decode::uniqueness::exactly_one;
+use crate::decode::uniqueness::{exactly_one, unique_owned_section};
 use crate::feature::definitions::{
     FeatureDefinition, FeatureParameterFrame, FeatureParameterFrameKind, FeatureParameterFrameOwner,
 };
@@ -116,7 +116,7 @@ fn lies_in(geometry: &Topology, surface: u32, frame: &FrameValue) -> bool {
 }
 
 /// Give an unplaced `sketch` the stored `frame`.
-fn resolve(sketch: &mut Sketch, frame: FrameValue) {
+pub(super) fn resolve(sketch: &mut Sketch, frame: FrameValue) {
     let SketchPlane::Placed(placement) = &mut sketch.plane else {
         return;
     };
@@ -242,12 +242,7 @@ pub(super) fn apply(
         let Some(key) = numbered_identity(record.id.as_str(), FEATURE) else {
             continue;
         };
-        let Some(definition) = exactly_one(
-            scan.features
-                .definitions
-                .iter()
-                .filter(|definition| definition.identity.owner_feature_id() == Some(key)),
-        ) else {
+        let Some(definition) = unique_owned_section(&scan.features.definitions, key) else {
             continue;
         };
         let Some(frame) = record_frame(definition, length_scale) else {

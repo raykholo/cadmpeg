@@ -1150,3 +1150,23 @@ pub(crate) fn build_asm_sections(sections: &[(&str, Vec<u8>)]) -> Vec<u8> {
     assembly.extend_from_slice(&part[header_end..]);
     assembly
 }
+
+/// The chain record of a sweep definition with a straight spline of length 20
+/// along X.
+pub(crate) fn chain_payload() -> Vec<u8> {
+    /// Compact scalar `20`.
+    const TWENTY: &[u8] = b"\x2f\x34\x00";
+    [
+        b"data(subft_crvedge_chn)\0\xe3\xe0\x01chain_idx\0\x00".as_slice(),
+        b"\xe0\x00backup_ents(spline)\0\xe3\xe0\x01id\0\x00\xe0\x01type\0\x0c",
+        b"\xe0\x00gen_info\0\xe2\xe0\x01flip\0\xf1\x01\xe0\x01tan_cond\0\x00",
+        b"\xe0\x02i_pnts\0\xf9\x02\x03\x18\xe5",
+        TWENTY,
+        b"\x18\xe4",
+        b"\xe0\x02end_tangts\0\xf9\x02\x03\x0f\x18\xe4\x0f\x18\xe4",
+        b"\xe0\x02params\0\xf8\x02\x18",
+        TWENTY,
+        b"\xe0\x01attributes\0",
+    ]
+    .concat()
+}

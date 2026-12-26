@@ -59,6 +59,7 @@ use crate::decode::sketch_transfer::profiles::{
     SectionEntityIncidenceFamily,
 };
 use crate::decode::sketch_transfer::skamp_constraints::section_skamp_constraints_for_geometry;
+use crate::feature::trajectory_chain::is_empty_trajectory_chain;
 use cadmpeg_core::CodecError;
 use cadmpeg_ir::design::ids::SketchEntityId;
 use cadmpeg_ir::design::ids::SketchId;
@@ -104,7 +105,9 @@ pub(in super::super) fn transfer_sketches(
     let mut coverage = SketchSegmentTransferCoverage::default();
     let available_parameter_ids = planned_feature_dimension_parameter_ids(scan);
     for definition in &scan.features.definitions {
-        if !feature_definition_has_sketch_design(definition) {
+        if !feature_definition_has_sketch_design(definition)
+            || is_empty_trajectory_chain(definition)
+        {
             continue;
         }
         let transform = definition.section_3d.as_ref().and_then(|section| {

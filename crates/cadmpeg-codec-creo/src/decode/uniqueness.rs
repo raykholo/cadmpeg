@@ -6,6 +6,7 @@ use cadmpeg_core::decode::{extend_unique, unique_index};
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 
 use crate::container::ContainerScan;
+use crate::feature::trajectory_chain::is_trajectory_chain;
 
 use super::feature_history::axes::section_profile_ref;
 use super::operation::Profile;
@@ -139,6 +140,18 @@ pub(super) fn unique_owned_feature_definition(
     )
 }
 
+/// The one section definition that the feature owns. The definition of a
+/// trajectory chain is a path and does not count.
+pub(super) fn unique_owned_section(
+    definitions: &[crate::feature::definitions::FeatureDefinition],
+    feature_id: u32,
+) -> Option<&crate::feature::definitions::FeatureDefinition> {
+    exactly_one(definitions.iter().filter(|definition| {
+        definition.identity.owner_feature_id() == Some(feature_id)
+            && !is_trajectory_chain(definition)
+    }))
+}
+
 pub(super) fn unique_feature_section_transform(
     transforms: &[crate::placement::FeatureSectionTransform],
     definition_id: u32,
@@ -177,12 +190,16 @@ pub(super) fn unique_feature_profile_definition<'a>(
     transforms: &'a [crate::placement::FeatureSectionTransform],
     feature_id: u32,
 ) -> Option<&'a crate::feature::definitions::FeatureDefinition> {
+    let places_chain = |transform: &crate::placement::FeatureSectionTransform| {
+        unique_feature_definition_for_transform(definitions, transform)
+            .is_some_and(is_trajectory_chain)
+    };
     let mut feature_transforms = transforms
         .iter()
-        .filter(|transform| transform.feature_id == Some(feature_id));
+        .filter(|transform| transform.feature_id == Some(feature_id) && !places_chain(transform));
     match (feature_transforms.next(), feature_transforms.next()) {
         (Some(transform), None) => unique_feature_definition_for_transform(definitions, transform),
-        (None, None) => unique_owned_feature_definition(definitions, feature_id),
+        (None, None) => unique_owned_section(definitions, feature_id),
         _ => None,
     }
 }
@@ -214,7 +231,29 @@ pub(super) fn unique_feature_datum_plane(
 
 #[cfg(test)]
 mod tests {
-    use super::{exactly_one, ExactIdPositions, NumberedIdentityPositions, UniqueById};
+    use super::{
+        exactly_one, unique_feature_profile_definition, ExactIdPositions,
+        NumberedIdentityPositions, UniqueById,
+    };
+    use crate::feature::definitions::FeatureDefinition;
+
+    #[test]
+    fn the_trajectory_chain_of_a_sweep_is_not_a_section() {
+        let owned = |body, offset| FeatureDefinition {
+            body,
+            offset,
+            ..crate::test_support::blank_definition(917, Some(7))
+        };
+        let chain = || owned(crate::test_support::chain_payload(), 1);
+        let profile = |definitions: &[FeatureDefinition]| {
+            unique_feature_profile_definition(definitions, &[], 7)
+                .map(|definition| definition.offset)
+        };
+        assert_eq!(profile(&[chain(), owned(Vec::new(), 2)]), Some(2));
+        assert_eq!(profile(&[chain()]), None);
+        let two = [chain(), owned(Vec::new(), 2), owned(Vec::new(), 3)];
+        assert_eq!(profile(&two), None);
+    }
 
     #[test]
     fn unique_by_id_matches_the_per_identifier_scan() {

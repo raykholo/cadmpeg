@@ -53,6 +53,8 @@ use crate::decode::sketch_ids::{
     sketch_feature_id,
 };
 use crate::decode::uniqueness::exactly_one;
+use crate::feature::definitions::FeatureDefinition;
+use crate::feature::trajectory_chain::is_trajectory_chain;
 use crate::loss::CreoLossCode;
 
 const SKETCH_POINT: IdentityNamespace =
@@ -233,14 +235,21 @@ fn joins(scan: &ContainerScan) -> Result<BTreeMap<SketchId, Join>, CodecError> {
         let Some(row) = section_owner_feature_id(scan, definition.identity.id(), &sketch) else {
             continue;
         };
-        let definition = definition
-            .identity
-            .owner_feature_id()
+        let definition = section_holder(definition)
             .map(|id| crate::identity::compose_checked(&crate::identity::MODEL_FEATURE, id))
             .transpose()?;
         joins.entry(sketch).or_insert(Join { row, definition });
     }
     Ok(joins)
+}
+
+/// The feature that can hold the section of `definition`. A trajectory chain is
+/// a path, never the section of its feature.
+pub(super) fn section_holder(definition: &FeatureDefinition) -> Option<u32> {
+    definition
+        .identity
+        .owner_feature_id()
+        .filter(|_| !is_trajectory_chain(definition))
 }
 
 #[derive(Default)]

@@ -5522,13 +5522,54 @@ generated-table entry of the feature names it as source and resolves to a
 surface row of the feature.
 
 The profile of a trajectory sweep is the one section definition that the
-feature owns, when that section has a solved profile. Its sketch plane, in-plane
-axes and origin are the compact section-location frame of a definition with a
+feature owns, when that section has a solved profile. A definition that holds
+the sweep's trajectory chain record, described below, and no segment or trim
+table is the definition of the path and is not counted as a section. Such a
+definition with no saved entity and no dimension states no sketch. The sketch
+plane, in-plane axes and origin of the section are the compact section-location frame of a definition with a
 `07 S2D<N> 00` header. A mirrored or patterned copy of a feature keeps the frame
 of its source, so the frame is stated only where the finished body confirms it:
 the feature's one generated-entity table names the section cap face with its one
 class-`204` entry, that face is a solved plane that the feature owns, and it
 lies in the plane of the frame. Without that face the sketch plane is unread.
+
+A trajectory sweep definition can store its curve chain with a copy of the
+chain curve. The record is
+`data(subft_crvedge_chn) 00 e3 e0 01 chain_idx 00 <n> e0 00 backup_ents(spline) 00 e3`,
+then `e0 01 id 00 <id>`, `e0 01 type 00` = 12, `e0 00 gen_info 00 e2`,
+`e0 01 flip 00` with an optional `f1` before its value, and
+`e0 01 tan_cond 00` = 0. The spline follows: `e0 02 i_pnts 00 f9 <n> 03` and
+`n` points, `e0 02 end_tangts 00 f9 02 03` and the two end derivatives,
+`e0 02 params 00 f8 <n>` and `n` strictly increasing parameters, and
+`e0 01 attributes 00`. The curve is the clamped cubic spline through the points
+at those parameters with those end derivatives. The record does not name the
+role of the chain, and a copied feature keeps the copy of its source.
+
+When the curve reference list gives no path, this spline is the path where
+exactly one definition that the sweep owns holds one such record, the feature's
+one generated-entity table names at least one class-`200` face, and every
+class-`200` face is a `fillet_srf` surface of the feature whose `ctr_spline` is
+the stored spline. The two splines are one curve when the `ctr_spline` stations
+hold every stored point at its parameter, have the same parameter interval and
+end derivatives, and all lie on the stored curve. The path transfers as one
+curve of a spatial sketch that precedes the sweep in the timeline, with the loss
+`feature.sweep-path-inferred`.
+
+The section of such a sweep is assumed to be on the plane at the path start
+normal to the path. When the sweep owns one unplaced section whose profile is
+one circle of the tube radius, `|P(0) - C(0)|`, its sketch plane is that plane,
+with the circle centre at the path start. `P` is the contact spline of the first
+class-`200` face and `C` is its centre spline. The in-plane u axis follows
+`P(0) - C(0)`. No record read here states the in-plane axes of this section, so
+the decoder reports `feature.sweep-section-frame-inferred`. The sweep names the
+whole sketch it places as its profile.
+
+Such a section can state its circle segment and a saved circle without an order
+table to join them. The saved circle gives the segment its centre and radius
+where the section has one circle segment and one saved circle, the saved radius
+is the tube radius, at least one class-`200` face names a section entity, and
+every class-`200` face that names one names that segment. The join is not
+stored, so the decoder reports `feature.sweep-section-frame-inferred`.
 
 A blend transfers as a loft when the feature owns exactly two section
 definitions. Their sketches are the loft sections, and the feature owns them. A
@@ -6523,7 +6564,9 @@ table naming that non-surface datum as a class-zero entity.
 An unrelated feature's parent row does not select the section plane.
 
 `dtm_id_tab [f1|f2] f8 <count> f7 <class> fb e2` is followed by exactly
-`count` named `dtm_id` compact integers. These identifiers occupy the outer
+`count` entries. An entry is a named `dtm_id` compact integer, which a named
+`dim_id` can follow, or, after the first, a positional row
+`[f1|f2] f7 <class> e2 <dtm_id> <dim_id>`. These identifiers occupy the outer
 datum namespace used by `gsec3d.plane_id`; they are distinct from
 `ActDatums.srf_array.geom_id` values.
 

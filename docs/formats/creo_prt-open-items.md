@@ -1185,6 +1185,20 @@ display name alone does not establish suppression or the current operation.
 
 **Need.** Establish complete named and positional creation-array and event ownership, including repeated feature identifiers in separate events. Bind the current form independently of first or last audit occurrence, display text, and other child rows. Keep historical fields distinct from current recipe and dependency authority.
 
+`creo_prt.md` §6 takes a sweep path from the spline copy that the sweep
+definition stores for its curve chain, where the side faces are centred on it.
+The record names no role for the chain. A chain of two or more entities, a chain
+entity that is not a spline, and a section that is not one circle centred on the
+path are not read. The record holds `ref_ids` before its chain array, whose
+targets are not read, so the path is not joined to a datum curve feature. The
+sketch plane of a circular section of such a sweep follows the path start. No
+record read here states the in-plane axes of that section, and the datum planes
+that the sweep owns are not tied to it. The decoder reports the path from the
+stored spline with `creo/feature.sweep-path-inferred`, and the section frame and
+circle join with `creo/feature.sweep-section-frame-inferred`. Save one sweep
+along a datum curve through points, one along a chain of a line and a spline,
+and one whose circle section is offset from the path start.
+
 Feature form `4` is a trajectory sweep and form `8` a blend. No stored field is known to state the
 role of the curve chain in the reference list of a form-`4` feature. No stored
 field is known to tie the section of a form-`4` sweep to the start of its path.
