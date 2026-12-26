@@ -428,9 +428,9 @@ fn a_trajectory_sweep_states_what_it_assumes_about_its_path_section_and_form() {
 }
 
 #[test]
-fn a_blend_section_that_takes_the_axes_of_another_is_charged() {
-    let kind = crate::loss::CreoLossCode::FeatureBlendSectionAxesInferred.kind();
-    for axes_inferred in [false, true] {
+fn a_section_whose_axes_or_plane_no_record_states_is_charged() {
+    use crate::loss::CreoLossCode;
+    for (axes_inferred, plane_inferred) in [(false, false), (true, false), (false, true)] {
         let mut scan = crate::test_support::empty_container_scan();
         let mut transform = crate::placement::FeatureSectionTransform::new(
             7,
@@ -442,6 +442,7 @@ fn a_blend_section_that_takes_the_axes_of_another_is_charged() {
         )
         .expect("section frame");
         transform.axes_inferred = axes_inferred;
+        transform.plane_inferred = plane_inferred;
         scan.features.section_transforms.push(transform);
         let carriers = &feature_carriers(vec![record(50, unread())]);
         let (mut ir, definition) = part(&["1"]);
@@ -450,8 +451,17 @@ fn a_blend_section_that_takes_the_axes_of_another_is_charged() {
             project(ctx, &scan, carriers, &mut ir, &definition, &mut losses)
         })
         .expect("projection");
-        let charged = losses.iter().filter(|loss| loss.code == kind).count();
-        assert_eq!(charged, usize::from(axes_inferred));
+        let charged = [
+            CreoLossCode::FeatureBlendSectionAxesInferred,
+            CreoLossCode::FeatureSectionPlaneInferred,
+        ]
+        .map(|code| {
+            losses
+                .iter()
+                .filter(|loss| loss.code == code.kind())
+                .count()
+        });
+        assert_eq!(charged, [axes_inferred, plane_inferred].map(usize::from));
     }
 }
 

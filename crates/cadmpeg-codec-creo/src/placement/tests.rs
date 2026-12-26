@@ -32,6 +32,7 @@ use crate::feature::entity::FeatureEntityTableEntry;
 use crate::surface::SurfaceParameterRecord;
 
 mod blend;
+mod start_cap;
 
 const NO_SOURCES: PlacementSources<'static> = PlacementSources {
     datums: &[],

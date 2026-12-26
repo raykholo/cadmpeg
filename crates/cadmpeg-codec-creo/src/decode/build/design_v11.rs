@@ -32,6 +32,7 @@ use crate::decode::feature_record::FeatureRecord;
 use crate::decode::operation::Operation;
 use crate::decode::source_carriers::SourceUnitCarriers;
 use crate::legacy::PrincipalUnitSystem;
+use crate::placement::FeatureSectionTransform;
 
 pub(in crate::decode) mod names;
 mod operations;
@@ -192,17 +193,24 @@ pub(super) fn project(
             crate::loss::CreoLossCode::FeatureSweepPathInferred.notes_naming(text, names),
         );
     }
-    let inferred_axes = scan
-        .features
-        .section_transforms
-        .iter()
-        .filter(|transform| transform.axes_inferred)
-        .map(|transform| format!("FeatDefs offset {}", transform.offset))
-        .collect::<Vec<_>>();
+    let placed_sections = |inferred: fn(&FeatureSectionTransform) -> bool| {
+        scan.features
+            .section_transforms
+            .iter()
+            .filter(|transform| inferred(transform))
+            .map(|transform| format!("FeatDefs offset {}", transform.offset))
+            .collect::<Vec<_>>()
+    };
     losses.extend(
         crate::loss::CreoLossCode::FeatureBlendSectionAxesInferred.notes_naming(
             "The later section of each blend is placed where its stored sketch plane meets the two shared reference planes, with the in-plane axes of the placed section; no read record states that frame",
-            &inferred_axes,
+            &placed_sections(|transform| transform.axes_inferred),
+        ),
+    );
+    losses.extend(
+        crate::loss::CreoLossCode::FeatureSectionPlaneInferred.notes_naming(
+            "The section of each sweep is on the start cap and not on the stored sketch plane",
+            &placed_sections(|transform| transform.plane_inferred),
         ),
     );
     for record in timeline
