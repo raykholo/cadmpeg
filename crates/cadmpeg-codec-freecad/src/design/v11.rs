@@ -343,6 +343,7 @@ pub(crate) fn project(
     }
     let scope = sketches::Scope {
         ctx,
+        support_geometry: sketches::SupportGeometry::new(&ir.geometry, properties, assembly.topology),
         parameters: document
             .read
             .parameters

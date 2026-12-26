@@ -55,7 +55,16 @@ pub(super) fn state(
             ))
         }
         ReadElement::Line => {
-            no_roles(&mut frame, stating, losses);
+            let two_point_line = frame.mode.as_ref().is_some_and(|mode| {
+                matches!(
+                    &mode.method,
+                    cadmpeg_ir::design::names::NativeNameValue::Text(name)
+                        if name.as_str() == "TwoPointLine"
+                )
+            });
+            if !two_point_line {
+                no_roles(&mut frame, stating, losses);
+            }
             let resolved = origin.zip(axis(read.z_axis));
             DatumElement::Axis(of_kind(
                 frame,

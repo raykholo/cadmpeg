@@ -5,6 +5,7 @@ use cadmpeg_core::serde_erase::json;
 
 pub(crate) mod brep_text;
 pub(crate) mod test_archive;
+pub(crate) mod two_point_line;
 
 /// The `.FCStd` fixtures of the `FreeCAD` corpus, in path order.
 pub(crate) fn corpus_fixtures() -> Vec<std::path::PathBuf> {

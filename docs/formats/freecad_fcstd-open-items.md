@@ -126,7 +126,9 @@ that identify the side of the travel.
 
 **Question.** Which semantic input roles correspond to sketch attachment modes such as `NormalToEdge` and `InertialCS` when a sketch links reference subelements?
 
-**Known.** `crates/cadmpeg-codec-freecad/src/design/v11/sketches.rs:1869,1933` emits `fcstd/design.sketch-support-unread` and leaves the support input without a role when the attachment mode maps to no defined neutral input role.
+**Known.** `TwoPointLine` uses one `Whole` `Coincident` input for an axis or a decoded straight
+edge, or two such inputs for two decoded vertices. Other modes with no defined neutral input
+role leave the support input without a role and emit `fcstd/design.sketch-support-unread`.
 
 **Need.** Saved sketches attached with `NormalToEdge`, `InertialCS`, and other unmapped attachment modes, together with how each reference subelement participates in the computed attachment plane.
 

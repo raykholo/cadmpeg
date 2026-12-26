@@ -2407,6 +2407,11 @@ emit `feature.primitive-placement-unresolved`; the design operation is typed.
 CADIR decision: no separate neutral map-mode field is introduced. `AttachmentRecord.map_mode` is
 a native record field and retains the persisted zero-based index as decimal text; the fixed names
 are validation metadata, not a replacement value.
+`TwoPointLine` places a line along one straight edge or through two vertices. A whole origin
+axis supplies its line directly, without a shape payload.
+CADIR decision: one axis or decoded straight edge is one `Whole` `Coincident` input. Two
+decoded vertices are two `Whole` `Coincident` inputs in support order. Datum axes retain
+these roles. Other reference combinations retain a support input with no role and a loss.
 Each placement carrier is an `App::PropertyPlacement` property with at most one
 `PropertyPlacement` value. Its finite position components are `Px`, `Py`, and `Pz`. When `A` is
 present, finite `Ox`, `Oy`, `Oz`, and `A` are authoritative and a zero-length axis uses the

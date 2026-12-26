@@ -58,6 +58,9 @@ use crate::design::{
 use crate::loss::FreecadLossCode;
 use crate::native::{LinkTarget, ObjectRecord, PropertyRecord};
 
+mod support_geometry;
+pub(super) use support_geometry::SupportGeometry;
+
 /// The sketches of a document, read from their geometry, constraint, and
 /// link records.
 #[derive(Debug, Default)]
@@ -184,6 +187,7 @@ pub(super) struct Projected {
 /// What the statement of one document's sketches reads.
 pub(super) struct Scope<'a> {
     pub(super) ctx: &'a DecodeContext<'a>,
+    pub(super) support_geometry: SupportGeometry<'a>,
     /// The parameters read from the document, for an attachment offset's
     /// bindings.
     pub(super) parameters: HashMap<(&'a FeatureId, &'a str), &'a StoredParameter>,
@@ -1880,6 +1884,8 @@ pub(super) fn leading_offset<K: ConstructionKind>(
 ///   plane;
 /// - `Translate` and `ThreePointsPlane`: a `Whole` `Coincident` input for
 ///   each reference, which the plane passes through;
+/// - `TwoPointLine`: a `Whole` `Coincident` input on one axis or straight
+///   edge, or one on each of two vertices;
 /// - `ParallelPlane`: a `Whole` `Parallel` input that picks the XY plane of
 ///   the first reference's placement, and a `Whole` `Coincident` input that
 ///   picks the vertex;
@@ -1970,6 +1976,19 @@ fn support(
                     .map(|selection| whole(Relation::Coincident, selection.clone()))
                     .collect(),
             ),
+            ("TwoPointLine", [link]) if is_line_support(scope, targets, link) => {
+                Some(vec![whole(Relation::Coincident, shapes[0].clone())])
+            }
+            ("TwoPointLine", [first, second])
+                if [first, second]
+                    .into_iter()
+                    .all(|link| scope.support_geometry.is_vertex(link)) =>
+            {
+                Some(vec![
+                    whole(Relation::Coincident, shapes[0].clone()),
+                    whole(Relation::Coincident, shapes[1].clone()),
+                ])
+            }
             ("ParallelPlane", [plane, _]) => read(plane, Reading::Frame(PrincipalEntity::XyPlane))
                 .map(|selection| {
                     vec![
@@ -1992,6 +2011,24 @@ fn support(
         attached.label
     )));
     vec![input(None, selection)]
+}
+
+fn is_line_support(scope: &Scope<'_>, targets: &Targets, link: &(String, Vec<String>)) -> bool {
+    let (object, subelements) = link;
+    if subelements.is_empty() {
+        return matches!(
+            targets.origins.get(object),
+            Some(PickTarget::Principal {
+                entity: PrincipalEntity::XAxis | PrincipalEntity::YAxis | PrincipalEntity::ZAxis,
+                ..
+            })
+        ) || (targets.features.get(object).is_some_and(|(_, datum)| *datum)
+            && scope
+                .by_object
+                .get(object.as_str())
+                .is_some_and(|record| record.type_name == "PartDesign::Line"));
+    }
+    scope.support_geometry.is_straight_edge(link)
 }
 
 /// The parameters that bind the components of a sketch's `AttachmentOffset`
