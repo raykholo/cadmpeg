@@ -159,6 +159,9 @@ pub(crate) enum CreoLossCode {
     FeatureShellDirectionInferred,
     FeatureSweepProfileInferred,
     FeatureShellRemovedFaceAssumed,
+    /// A timeline step is listed after the features its operands name, against the
+    /// order of the records.
+    FeatureTimelineOrderInferred,
     FeatureShellDefinitionIncomplete,
     FeatureNativeSemantics,
     FeatureStateSelectionUnresolved,
@@ -355,6 +358,7 @@ impl CreoLossCode {
             Self::FeatureShellDirectionInferred => "feature.shell-direction-inferred",
             Self::FeatureSweepProfileInferred => "feature.sweep-profile-inferred",
             Self::FeatureShellRemovedFaceAssumed => "feature.shell-removed-face-assumed",
+            Self::FeatureTimelineOrderInferred => "feature.timeline-order-inferred",
             Self::FeatureShellDefinitionIncomplete => "feature.shell-definition-incomplete",
             Self::FeatureNativeSemantics => "feature.native-semantics",
             Self::FeatureStateSelectionUnresolved => "feature.state-selection-unresolved",
@@ -531,6 +535,7 @@ impl CreoLossCode {
             | Self::FeatureShellDirectionInferred
             | Self::FeatureSweepProfileInferred
             | Self::FeatureShellRemovedFaceAssumed
+            | Self::FeatureTimelineOrderInferred
             | Self::FeatureShellDefinitionIncomplete
             | Self::FeatureNativeSemantics
             | Self::FeatureStateSelectionUnresolved
@@ -708,6 +713,7 @@ impl CreoLossCode {
             | Self::FeatureShellDirectionInferred
             | Self::FeatureSweepProfileInferred
             | Self::FeatureShellRemovedFaceAssumed
+            | Self::FeatureTimelineOrderInferred
             | Self::FeatureShellDefinitionIncomplete
             | Self::FeatureNativeSemantics
             | Self::FeatureStateSelectionUnresolved
@@ -937,6 +943,7 @@ mod tests {
                 "feature.shell-direction-inferred",
                 "feature.sweep-profile-inferred",
                 "feature.shell-removed-face-assumed",
+                "feature.timeline-order-inferred",
                 "feature.shell-definition-incomplete",
                 "feature.native-semantics",
                 "feature.state-selection-unresolved",

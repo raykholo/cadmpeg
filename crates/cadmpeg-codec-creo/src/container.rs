@@ -515,6 +515,10 @@ pub(crate) struct FeatureScan {
     /// Feature name records of `MdlStatus` and `DEPDB_DATA`, in byte order. A
     /// record does not prove that its feature exists.
     pub(crate) name_records: Vec<FeatureNameRecord>,
+    /// Mirror and pattern groups of the `MdlStatus` creation events.
+    pub(crate) copy_groups: Vec<feature::groups::CopyGroup>,
+    /// `FeatDefs` records of the features that a copy group made.
+    pub(crate) copy_records: Vec<feature::groups::CopyRecord>,
     /// Curve chains in the reference lists of features.
     pub(crate) curve_chain_references: Vec<CurveChainReference>,
     pub(crate) entities: Vec<FeatureEntity>,
@@ -3430,6 +3434,17 @@ pub(crate) fn scan_bytes<'a>(
             .and_then(|framing| legacy_geom_depend_value(&framing.persistence, "first_quilt_ptr"))
     });
 
+    let copy_groups = sections
+        .iter()
+        .filter(|section| section.section.name() == "MdlStatus")
+        .flat_map(|section| feature::groups::copy_groups(section.region))
+        .collect();
+    let copy_records = sections
+        .iter()
+        .filter(|section| section.section.name() == "FeatDefs")
+        .flat_map(|section| feature::groups::copy_records(section.region))
+        .collect();
+
     let mut retained_sections = Vec::new();
     for section in all_sections {
         retained_sections.push(section.section);
@@ -3553,6 +3568,8 @@ pub(crate) fn scan_bytes<'a>(
             operations: feature_operations,
             reference_names: feature_reference_names,
             name_records: feature_name_records,
+            copy_groups,
+            copy_records,
             curve_chain_references,
             entities: feature_entities,
             entity_references: feature_entity_references,

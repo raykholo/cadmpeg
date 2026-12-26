@@ -506,3 +506,47 @@ fn a_sweep_or_blend_is_charged_for_what_it_leaves_unread_and_for_what_it_assumes
         assert_eq!(counts, charged, "{operation:?}");
     }
 }
+
+#[test]
+fn a_timeline_that_moves_a_step_is_charged_once() {
+    let kind = crate::loss::CreoLossCode::FeatureTimelineOrderInferred.kind();
+    let plane = crate::decode::operation::PlaneFrame::new(
+        cadmpeg_ir::math::Point3::new(0.0, 0.0, 0.0),
+        cadmpeg_ir::math::Vector3::new(1.0, 0.0, 0.0),
+        cadmpeg_ir::math::Vector3::new(0.0, 1.0, 0.0),
+    )
+    .expect("mirror plane");
+    let feature = |key: u32| crate::decode::operation::Operation::MirrorCopy {
+        source: feature_id(key),
+        plane_feature: feature_id(key),
+        plane,
+    };
+    for (records, charged) in [
+        (vec![record(50, unread()), record(51, feature(50))], 0),
+        (
+            vec![
+                record(51, feature(50)),
+                record(52, feature(50)),
+                record(50, unread()),
+            ],
+            1,
+        ),
+    ] {
+        let features = records;
+        let timeline = super::regeneration_order(&features);
+        let note = super::timeline_order_loss_note(&timeline, &features);
+        assert_eq!(
+            note.iter().filter(|note| note.code == kind).count(),
+            charged
+        );
+    }
+    // Features that name each other come last, and none is dropped.
+    let cycle = [
+        record(51, feature(52)),
+        record(52, feature(51)),
+        record(50, unread()),
+    ];
+    let timeline = super::regeneration_order(&cycle);
+    assert_eq!(timeline.len(), 3);
+    assert_eq!(timeline[0].id, feature_id(50));
+}

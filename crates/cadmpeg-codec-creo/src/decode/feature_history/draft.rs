@@ -254,6 +254,11 @@ pub(in super::super) fn schema_operation(
     schema_class: Option<SchemaClass>,
     kind: &str,
 ) -> Result<Operation, cadmpeg_core::CodecError> {
+    if let Some(copy) = super::mirror::mirrored_copy(scan, feature_id) {
+        if let Some(operation) = super::mirror::mirror_operation(&copy)? {
+            return Ok(operation);
+        }
+    }
     if numbered_feature_name_has_family(kind, "Fill") {
         return Ok(fill_operation(scan, source_carriers, feature_id));
     }
