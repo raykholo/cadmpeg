@@ -79,7 +79,7 @@ fn agrees(attribute: &Text, row: &NoteRow) -> bool {
         return normalized(&attribute.content) == normalized(&row.text);
     }
     let prefix = attribute
-        .text
+        .content
         .split(['&', '{', '@'])
         .next()
         .unwrap_or_default();
