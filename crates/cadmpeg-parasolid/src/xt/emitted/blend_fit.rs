@@ -1367,7 +1367,34 @@ impl<'a, 'ctx> BlendGeometry<'a, 'ctx> {
             self.fail(FitFailure::SpineInterval);
             return None;
         };
-        let fitted = self.fit_over(self.widened(extent));
+        let widened = self.widened(extent);
+        let mut fitted = self.fit_over(widened);
+        if self.refusal.borrow().is_some() {
+            return fitted;
+        }
+        let mut face_extent = extent;
+        if self.turn().is_none() {
+            if let Some(boundary) = self.range(points.boundary) {
+                face_extent.range = [
+                    extent.range[0].min(boundary[0]),
+                    extent.range[1].max(boundary[1]),
+                ];
+            }
+        }
+        let guarded = face_extent
+            .contact_margin(widened, |s| {
+                Ok::<_, std::convert::Infallible>(self.section(s).map(|section| {
+                    [arc_point(&section, 0.0), arc_point(&section, 1.0)]
+                }))
+            })
+            .ok()?;
+        if guarded != widened {
+            self.reset_seed();
+            for blend in side_blends([self.sides[0].first()?, self.sides[1].first()?]) {
+                blend.reset_seed();
+            }
+            fitted = self.fit_over(guarded);
+        }
         if fitted.is_some() || self.refusal.borrow().is_some() {
             return fitted;
         }
@@ -1377,7 +1404,7 @@ impl<'a, 'ctx> BlendGeometry<'a, 'ctx> {
         else {
             return None;
         };
-        let [low, high] = extent.range;
+        let [low, high] = face_extent.range;
         if (low..=high).contains(&station) {
             return None;
         }
@@ -1385,7 +1412,7 @@ impl<'a, 'ctx> BlendGeometry<'a, 'ctx> {
         for blend in side_blends([self.sides[0].first()?, self.sides[1].first()?]) {
             blend.reset_seed();
         }
-        self.fit_over(extent)
+        self.fit_over(face_extent)
     }
 
     fn fit_over(&self, extent: SpineExtent) -> Option<BlendFit> {
@@ -2561,6 +2588,173 @@ mod tests {
         }
         let outside = vertices.map(|p| Point3::new(p.x, p.y + 4.0, p.z));
         assert!(geometry.fit(ends(&outside)).is_none());
+    }
+
+    #[test]
+    fn a_blend_margin_stops_at_a_fixed_corner_contact() {
+        let floor = floor_plane();
+        let wall = wall_plane();
+        let end_wall = plane(
+            Point3::new(0.0, 0.0, 0.0),
+            Vector3::new(0.0, 1.0, 0.0),
+            Vector3::new(1.0, 0.0, 0.0),
+        );
+        let vertices = [
+            Point3::new(1.0, -2.0, 0.0),
+            Point3::new(0.0, -2.0, 1.0),
+            Point3::new(1.0, 0.0, 0.0),
+            Point3::new(0.0, 0.0, 1.0),
+        ];
+        let arena = DecodeArena::new();
+        let policy = DecodePolicy::service();
+        let (ctx, _) = DecodeContext::from_root_bytes(&[], &arena, &policy).unwrap();
+        for direction in [1.0, -1.0] {
+            let spine = line(
+                Point3::new(1.0, 0.0, 1.0),
+                Vector3::new(0.0, direction, 0.0),
+            );
+            for corner_side in [0, 1] {
+                let solved_spines = super::SolvedSpines::default();
+                let corner = Side::Wedge(Box::new(super::Wedge {
+                    members: [&wall, &end_wall],
+                    feet: [&wall, &end_wall].map(super::super::evaluate::HoistedFoot::new),
+                    outside: [1.0, 1.0],
+                }));
+                let mut sides = [vec![Side::Surface(&floor)], vec![corner]];
+                if corner_side == 0 {
+                    sides.swap(0, 1);
+                }
+                let geometry = super::BlendGeometry::with_sides(
+                    &ctx,
+                    &spine,
+                    sides,
+                    1.0,
+                    &solved_spines,
+                );
+                let extent = geometry.extent(ends(&vertices)).unwrap();
+                let prior = geometry.fit_over(geometry.widened(extent)).unwrap();
+                let rail = corner_side * 2;
+                let collapsed = prior.surface.control_grid().windows(2).any(|rows| {
+                    let (a, b) = (rows[0][rail].get(), rows[1][rail].get());
+                    a.distance(Point3::new(0.0, 0.0, 1.0)) < EPS_SAME_POINT_E9
+                        && a.distance(b) < EPS_SAME_POINT_E9
+                });
+                assert!(collapsed);
+                geometry.reset_seed();
+                let fitted = geometry.fit(ends(&vertices)).unwrap();
+                let knots = fitted.surface.u_knots().as_slice();
+                let expected = if direction > 0.0 {
+                    [-2.1, 0.0]
+                } else {
+                    [0.0, 2.1]
+                };
+                assert!((knots[0] - expected[0]).abs() < EPS_PARAMETER_E9);
+                assert!((knots[knots.len() - 1] - expected[1]).abs() < EPS_PARAMETER_E9);
+                for rows in fitted.surface.control_grid().windows(2) {
+                    for column in [0, 2] {
+                        let motion = rows[1][column].get().y - rows[0][column].get().y;
+                        assert!(direction * motion > 0.0);
+                    }
+                }
+                let surface = SolvedSurfaceGeometry::Nurbs(fitted.surface);
+                for along in 0..=16 {
+                    let y = -2.0 + f64::from(along) / 8.0;
+                    for across in 0..=16 {
+                        if along != 0 && along != 16 && across != 0 && across != 16 {
+                            continue;
+                        }
+                        let v = f64::from(across) / 16.0;
+                        let point = cadmpeg_ir::eval::surface_partials_solved(
+                            &ctx,
+                            &surface,
+                            direction * y,
+                            v,
+                        )
+                        .unwrap()
+                        .into_raw()
+                        .point;
+                        assert!((point.y - y).abs() <= super::BLEND_FIT_TOLERANCE_MM);
+                        assert!(
+                            ((point.x - 1.0).hypot(point.z - 1.0) - 1.0).abs()
+                                <= super::BLEND_FIT_TOLERANCE_MM
+                        );
+                        if across == 0 || across == 16 {
+                            let expected = if (across == 0) == (corner_side == 0) {
+                                Point3::new(0.0, y, 1.0)
+                            } else {
+                                Point3::new(1.0, y, 0.0)
+                            };
+                            assert!(point.distance(expected) <= super::BLEND_FIT_TOLERANCE_MM);
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn moving_blend_contacts_keep_the_same_margin_control_points() {
+        let floor = floor_plane();
+        let wall = wall_plane();
+        let spine = line(Point3::new(1.0, 0.0, 1.0), Vector3::new(0.0, 1.0, 0.0));
+        let vertices = [Point3::new(1.0, 0.0, 0.0), Point3::new(1.0, 2.0, 0.0)];
+        let arena = DecodeArena::new();
+        let policy = DecodePolicy::service();
+        let (ctx, _) = DecodeContext::from_root_bytes(&[], &arena, &policy).unwrap();
+        let solved_spines = super::SolvedSpines::default();
+        let geometry = super::BlendGeometry::with_sides(
+            &ctx,
+            &spine,
+            [vec![Side::Surface(&floor)], vec![Side::Surface(&wall)]],
+            1.0,
+            &solved_spines,
+        );
+        let extent = geometry.extent(ends(&vertices)).unwrap();
+        let prior = geometry.fit_over(geometry.widened(extent)).unwrap();
+        geometry.reset_seed();
+        let fitted = geometry.fit(ends(&vertices)).unwrap();
+        assert_eq!(fitted.surface.pole_grid(), prior.surface.pole_grid());
+        assert_eq!(fitted.surface.u_knots(), prior.surface.u_knots());
+        assert_eq!(fitted.fit_tolerance, prior.fit_tolerance);
+    }
+
+    #[test]
+    fn blend_margins_start_outside_the_edge_stations() {
+        let floor = floor_plane();
+        let wall = wall_plane();
+        let spine = line(Point3::new(1.0, 0.0, 1.0), Vector3::new(0.0, 1.0, 0.0));
+        let vertices = [Point3::new(1.0, 0.0, 0.0), Point3::new(1.0, 2.0, 0.0)];
+        let boundary = [Point3::new(1.0, -0.05, 0.0), Point3::new(1.0, 2.05, 0.0)];
+        let arena = DecodeArena::new();
+        let policy = DecodePolicy::service();
+        let (ctx, _) = DecodeContext::from_root_bytes(&[], &arena, &policy).unwrap();
+        let solved_spines = super::SolvedSpines::default();
+        let geometry = super::BlendGeometry::with_sides(
+            &ctx,
+            &spine,
+            [vec![Side::Surface(&floor)], vec![Side::Surface(&wall)]],
+            1.0,
+            &solved_spines,
+        );
+        let points = super::FacePoints {
+            vertices: &vertices,
+            boundary: &boundary,
+        };
+        let prior = geometry
+            .fit_over(geometry.widened(geometry.extent(points).unwrap()))
+            .unwrap();
+        geometry.reset_seed();
+        let fitted = geometry.fit(points).unwrap();
+        assert_eq!(fitted.surface.pole_grid(), prior.surface.pole_grid());
+        assert_eq!(fitted.surface.u_knots(), prior.surface.u_knots());
+        let surface = SolvedSurfaceGeometry::Nurbs(fitted.surface);
+        for expected in boundary {
+            let point = cadmpeg_ir::eval::surface_partials_solved(&ctx, &surface, expected.y, 0.0)
+                .unwrap()
+                .into_raw()
+                .point;
+            assert!(point.distance(expected) <= super::BLEND_FIT_TOLERANCE_MM);
+        }
     }
 
     #[test]

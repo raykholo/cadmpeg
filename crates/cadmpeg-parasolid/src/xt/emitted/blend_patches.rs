@@ -19,6 +19,9 @@ const CLOSURE_RELATIVE_TOLERANCE: f64 = f64::EPSILON * 1024.0;
 
 const RING_GAP_SHARE: f64 = 0.125;
 const EXTENT_MARGIN: f64 = 0.05;
+const CONTACT_MARGIN_STEPS: u32 = 16;
+const CONTACT_MOTION_SHARE: f64 = 1.0e-4;
+const CONTACT_MOTION_ROUNDING: f64 = f64::EPSILON * 1024.0;
 
 pub(super) type SectionPoles = [[f64; 4]; 3];
 
@@ -103,6 +106,67 @@ impl SpineExtent {
             range: [low.max(first), high.min(last)],
             ..self
         }
+    }
+
+    /// Keep an end margin only while both contacts that move inside the face
+    /// continue to move outwards. A failed check removes that end's margin.
+    pub(super) fn contact_margin<E>(
+        self,
+        mut widened: Self,
+        mut contacts: impl FnMut(f64) -> Result<Option<[Point3; 2]>, E>,
+    ) -> Result<Self, E> {
+        if self.full_period {
+            return Ok(widened);
+        }
+        widened.range = [
+            widened.range[0].min(self.range[0]),
+            widened.range[1].max(self.range[1]),
+        ];
+        for end in 0..2 {
+            let boundary = self.range[end];
+            let margin = widened.range[end] - boundary;
+            if margin == 0.0 {
+                continue;
+            }
+            let step = margin / f64::from(CONTACT_MARGIN_STEPS);
+            let (Some(inner), Some(mut previous)) =
+                (contacts(boundary - step)?, contacts(boundary)?)
+            else {
+                continue;
+            };
+            let reference = [0, 1].map(|side| previous[side].vector_from(inner[side]));
+            let active = [0, 1].map(|side| {
+                let scale = previous[side]
+                    .distance(Point3::new(0.0, 0.0, 0.0))
+                    .max(inner[side].distance(Point3::new(0.0, 0.0, 0.0)))
+                    .max(1.0);
+                reference[side].norm() > scale * CONTACT_MOTION_ROUNDING
+            });
+            let mut direction = reference;
+            for station in 1..=CONTACT_MARGIN_STEPS {
+                let parameter =
+                    boundary + margin * f64::from(station) / f64::from(CONTACT_MARGIN_STEPS);
+                let next = contacts(parameter)?;
+                let advances = next.is_some_and(|next| {
+                    (0..2).all(|side| {
+                        let motion = next[side].vector_from(previous[side]);
+                        !active[side]
+                            || (motion.norm() > reference[side].norm() * CONTACT_MOTION_SHARE
+                                && motion.dot(direction[side]) > 0.0)
+                    })
+                });
+                if !advances {
+                    widened.range[end] = boundary;
+                    widened.full_period = false;
+                    break;
+                }
+                if let Some(next) = next {
+                    direction = [0, 1].map(|side| next[side].vector_from(previous[side]));
+                    previous = next;
+                }
+            }
+        }
+        Ok(widened)
     }
 }
 
@@ -189,6 +253,7 @@ fn arc_center(section: &SectionPoles) -> Point3 {
 #[cfg(test)]
 mod tests {
     use super::SpineExtent;
+    use cadmpeg_ir::math::Point3;
 
     fn spanned(parameters: &[f64], period: Option<f64>) -> Option<([f64; 2], bool)> {
         SpineExtent::spanned(parameters, period).map(|extent| (extent.range, extent.full_period))
@@ -213,5 +278,73 @@ mod tests {
         assert_eq!(spanned(&ring, Some(10.0)), Some(([10.0, 20.0], true)));
         assert_eq!(spanned(&[3.0], Some(10.0)), None);
         assert_eq!(spanned(&[], None), None);
+    }
+
+    #[test]
+    fn blend_contact_margins_preserve_the_face_and_moving_contacts() {
+        let face = SpineExtent {
+            range: [0.0, 10.0],
+            full_period: false,
+        };
+        let cases: [(fn(f64) -> f64, [f64; 2]); 8] = [
+            (|s| 2.0 * s, [-0.5, 10.5]),
+            (|s| s.max(0.0), [0.0, 10.5]),
+            (|s| s.min(10.0), [-0.5, 10.0]),
+            (|s| if s > 10.0 { 20.0 - s } else { s }, [-0.5, 10.0]),
+            (
+                |s| {
+                    if s > 10.0 {
+                        10.0 + (s - 10.0) * 1.0e-8
+                    } else {
+                        s
+                    }
+                },
+                [-0.5, 10.0],
+            ),
+            (|s| s.min(10.25), [-0.5, 10.0]),
+            (|_| 0.0, [-0.5, 10.5]),
+            (
+                |s| {
+                    if s < 3.0 {
+                        s
+                    } else if s <= 7.0 {
+                        3.0
+                    } else {
+                        s - 4.0
+                    }
+                },
+                [-0.5, 10.5],
+            ),
+        ];
+        for (track, expected) in cases {
+            for side in [0, 1] {
+                let extent = face
+                    .contact_margin(face.widened(None), |s| {
+                        let mut contacts =
+                            [Point3::new(0.0, track(s), 0.0), Point3::new(1.0, s, 0.0)];
+                        if side == 1 {
+                            contacts.swap(0, 1);
+                        }
+                        Ok::<_, std::convert::Infallible>(Some(contacts))
+                    })
+                    .unwrap();
+                assert_eq!(extent.range, expected);
+                assert!(!extent.full_period);
+                assert!(extent.range[0] <= face.range[0] && extent.range[1] >= face.range[1]);
+            }
+        }
+        let corner = SpineExtent {
+            range: [0.0, 11.0],
+            full_period: false,
+        };
+        let extent = corner
+            .contact_margin(corner.widened(None), |s| {
+                Ok::<_, std::convert::Infallible>(Some([
+                    Point3::new(0.0, s.min(10.0), 0.0),
+                    Point3::new(1.0, s, 0.0),
+                ]))
+            })
+            .unwrap();
+        assert_eq!(extent.range, corner.widened(None).range);
     }
 }
