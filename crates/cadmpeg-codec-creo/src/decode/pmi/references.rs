@@ -41,7 +41,7 @@ impl<'a> DimensionSlots<'a> {
         Self { slots }
     }
 
-    pub(super) fn at(&self, section: &str, slot: u32) -> Option<&PmiId> {
+    pub(super) fn at<'s>(&'s self, section: &'s str, slot: u32) -> Option<&'s PmiId> {
         self.slots.get(&(section, slot))
     }
 }
