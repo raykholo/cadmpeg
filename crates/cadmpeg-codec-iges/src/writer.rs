@@ -84,6 +84,8 @@ enum EntityStatus {
     BothDependent,
     PhysicallyDependentEdgeList,
     ParameterCurve,
+    Annotation,
+    AnnotationComponent,
 }
 
 impl EntityStatus {
@@ -94,6 +96,7 @@ impl EntityStatus {
                 | Self::BothDependent
                 | Self::PhysicallyDependentEdgeList
                 | Self::ParameterCurve
+                | Self::AnnotationComponent
         )
     }
 
@@ -106,6 +109,8 @@ impl EntityStatus {
             Self::BothDependent => "00030000",
             Self::PhysicallyDependentEdgeList => "00010001",
             Self::ParameterCurve => "00010500",
+            Self::Annotation => "00000100",
+            Self::AnnotationComponent => "00010100",
         }
     }
 }
@@ -156,10 +161,11 @@ const _: () = assert!(
 );
 
 const WRITER_ENTITY_TYPES: &[u32] = &[
-    100, 102, 104, 108, 110, 116, 120, 122, 123, 124, 126, 128, 141, 142, 143, 144, 186, 190, 192,
-    194, 196, 198, 314, 406, 502, 504, 508, 510, 514,
+    100, 102, 104, 106, 108, 110, 116, 120, 122, 123, 124, 126, 128, 141, 142, 143, 144, 186, 190,
+    192, 194, 196, 198, 202, 206, 212, 214, 216, 218, 222, 314, 406, 502, 504, 508, 510, 514,
 ];
 
+mod annotations;
 mod covered_uses;
 mod degrade;
 mod dispositions;
@@ -230,7 +236,7 @@ const SYNTHESIS_COVERAGE: ArenaDispositions = {
         appearances: Reported,
         appearance_bindings: Reported,
         attributes: Omitted,
-        pmi: Omitted,
+        pmi: Reported,
         presentation_layers: Omitted,
         physical_materials: Omitted,
         mass_properties: Omitted,
@@ -955,6 +961,7 @@ fn synthesize(
         }
         entities
     };
+    annotations::append(ir, version, &mut entities, &mut presentations, &mut losses);
     let mut presented = presentations
         .iter()
         .map(|(index, presentation)| (*index, dispositions::Presented::of(presentation)))
@@ -1341,6 +1348,13 @@ impl crate::IgesVersion {
     fn admits(self, entity: &Entity) -> bool {
         if !WRITER_ENTITY_TYPES.contains(&entity.type_code) {
             return false;
+        }
+        if matches!(
+            entity.type_code,
+            106 | 202 | 206 | 212 | 214 | 216 | 218 | 222
+        ) || (entity.type_code == 406 && matches!(entity.form, 28 | 29 | 31))
+        {
+            return annotations::version_admits(self, entity.type_code, entity.form);
         }
         match self {
             crate::IgesVersion::V4_0 => matches!(
@@ -4960,6 +4974,13 @@ fn resolve_entity_references(entities: &mut [Entity]) -> Result<(), CodecError> 
         let mut resolved = Vec::new();
         let mut index = 0;
         while index < entity.parameter_body.len() {
+            if let Some(string) = crate::card::counted_string(&entity.parameter_body, index) {
+                if let Ok(payload) = string.payload {
+                    resolved.extend_from_slice(&entity.parameter_body[index..payload.end]);
+                    index = payload.end;
+                    continue;
+                }
+            }
             if entity.parameter_body[index] == b'@'
                 && entity.parameter_body.get(index + 1) == Some(&b'R')
             {
