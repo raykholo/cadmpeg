@@ -3236,8 +3236,9 @@ establishes a geometric plane.
 A direct curve body consisting of exactly eight scalar slots and no references
 has the layout below. In its stateful scalar language, `18` is zero, `12` is
 positive pi/2, `0f` is positive one, `10` is negative one, and `0e` is
-positive one half. `e4`, `e5`, and `e6` repeat the preceding scalar one,
-two, and three times. `e7 <count>` repeats it a positive compact-integer
+positive one half. A token-boundary `0d` is positive one quarter and replaces
+the value inherited by subsequent repeats. `e4`, `e5`, and `e6` repeat the
+preceding scalar one, two, and three times. `e7 <count>` repeats it a positive compact-integer
 number of times. The count occupies no scalar slot.
 The first value is a literal; no value is inherited from another record.
 A repeat cannot exceed the remaining slots. Explicit coordinates use the signed
@@ -3362,12 +3363,14 @@ matches only a reference's low byte does not change that boundary. Multiple
 complete counted-body suffix readings leave the boundary unresolved.
 
 A compact reference of two bytes can also give a second suffix start at its low
-byte. When the materialized face identifiers do not select one start, a row of
-raw type `00`, `01`, `06`, or `08` takes the one competing start whose preceding
-body is one complete eight-slot endpoint scalar frame. Its nonzero faces exist,
-and each other start is at the low byte of its two-byte first reference.
-Otherwise, and when no start or more than one start has such a body, the
-boundary is unresolved.
+byte. When face identifiers do not select a start, a row of raw type `00`,
+`01`, `06`, or `08` takes the unique start whose preceding body is a complete
+eight-slot endpoint frame or two or more complete four-column samples. Each
+scalar and bounded repeat must consume the body through its final byte.
+This boundary does not require materialized surface rows. Zero or multiple
+complete starts leave the boundary unresolved. A body extent establishes the
+suffix boundary; its surface charts and stored path still control geometry
+admission and arc interval selection.
 
 For raw curve type `08`, a complete named `crv_pnt_arr f9 <rows> 04`
 matrix or a complete `fc <rows>` matrix declares a four-column extent.
@@ -3399,8 +3402,8 @@ two pi. The three-byte scalar `1b X Y` reconstructs IEEE-754 bytes
 `3c X Y 00 00 00 00 00`; `34 X Y` reconstructs
 `bc X Y 00 00 00 00 00`. A bare `04` token is the largest double below one
 in the angular, legacy two-chart, revolution-endpoint, and pcurve streams. A
-bare `0d` token is positive one quarter in the stateful plane and
-cylinder-rotation streams.
+bare `0d` token is positive one quarter in the stateful plane,
+cylinder-rotation, endpoint-pcurve, and two-chart streams.
 These forms occupy one scalar slot and replace the preceding value used by
 subsequent repeats. Cylinder-rotation repeats
 use `e4`, `e5`, and `e6`; pcurve streams also admit the counted `e7` form.

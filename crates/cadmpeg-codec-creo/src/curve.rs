@@ -19,6 +19,8 @@ use cadmpeg_ir::math::Point2;
 use crate::psb::{self, compact_int, reference_id};
 use crate::scalar;
 
+pub(crate) mod body;
+
 const EPS_RELATION_ROUND: f64 = 1.0e-9;
 const EPS_DIMENSION_SOLUTION: f64 = 1.0e-9;
 const EPS_LINEAR_SYSTEM_COEFFICIENT: f64 = 1.0e-12;
@@ -7296,9 +7298,7 @@ fn curve_scalar_lane(
     cache: &scalar::ScalarCache,
 ) -> Result<CurveScalarLane, cadmpeg_core::CodecError> {
     if matches!(type_byte, 0x00 | 0x01 | 0x06 | 0x08) {
-        if let Some(frame) = scalar::decode_pcurve_scalar_frame(body, cache)
-            .or_else(|| scalar::sheet_frames::pcurve(body, cache).and_then(Result::ok))
-        {
+        if let Some(frame) = body::endpoint(body, cache) {
             let mut scalar_tokens = ctx.alloc_filled(
                 frame.token_count,
                 CurveParameterScalar {
@@ -7534,11 +7534,7 @@ fn claimed_pcurve_values(record: &CurveParameterRecord, require_held: bool) -> O
 
 fn complete_pcurve_values(record: &CurveParameterRecord) -> Option<[f64; 8]> {
     record.references.is_empty().then_some(())?;
-    scalar::decode_pcurve_scalar_frame(&record.body, &scalar::ScalarCache::default())
-        .or_else(|| {
-            scalar::sheet_frames::pcurve(&record.body, &scalar::ScalarCache::default())
-                .and_then(Result::ok)
-        })
+    body::endpoint(&record.body, &scalar::ScalarCache::default())
         .map(|frame| frame.values)
         .or_else(|| claimed_pcurve_values(record, true))
 }
@@ -7607,6 +7603,9 @@ fn two_chart_scalar_run(
     cache: &scalar::ScalarCache,
     mode: TwoChartScalarMode,
 ) -> Option<(f64, usize, usize)> {
+    if body.get(cursor) == Some(&0x0d) {
+        return Some((0.25, 1, cursor.checked_add(1)?));
+    }
     if body.get(cursor) == Some(&0xa4) {
         return scalar::ieee7_dict(body, cursor, 0xbfc0)
             .filter(|(value, _)| value.is_finite())
@@ -7665,15 +7664,13 @@ fn two_chart_sample_count(
 ) -> Option<(usize, usize, TwoChartScalarMode)> {
     if count == 2 {
         let endpoint_body = body.get(start..)?;
-        if let Some(frame) =
-            scalar::decode_pcurve_scalar_frame(endpoint_body, cache).filter(|frame| {
-                frame
-                    .tokens
-                    .iter()
-                    .flatten()
-                    .any(|token| endpoint_body.get(token.offset) == Some(&0x19))
-            })
-        {
+        if let Some(frame) = body::endpoint(endpoint_body, cache).filter(|frame| {
+            frame
+                .tokens
+                .iter()
+                .flatten()
+                .any(|token| endpoint_body.get(token.offset) == Some(&0x19))
+        }) {
             return Some((2, frame.token_count, TwoChartScalarMode::RevolutionEndpoint));
         }
     }
@@ -8641,12 +8638,11 @@ pub(crate) fn prototype_pcurve_endpoints(
             continue;
         }
         let array_start = header + 3;
-        let frame =
-            scalar::decode_pcurve_scalar_frame_prefix(&payload[array_start..prototype_end], &cache)
-                .filter(|(_, end)| {
-                    array_start + end == prototype_end
-                        || payload.get(array_start + end) == Some(&0xe0)
-                });
+        let frame = body::endpoint_prefix(&payload[array_start..prototype_end], &cache).filter(
+            |(_, end)| {
+                array_start + end == prototype_end || payload.get(array_start + end) == Some(&0xe0)
+            },
+        );
         let Some((frame, _)) = frame else {
             losses.push(crate::loss::CreoLossCode::PcurveScalarFrameUnresolved.note(format!(
                 "Curve {curve_id} named pcurve at byte {points_label} has no complete bounded scalar frame; its bytes remain native"
@@ -8841,46 +8837,26 @@ fn topology_suffix_with_face_ids(
         _ => {}
     }
     legacy
-        .or_else(|| {
-            let face_exists = |id: u32| {
-                [materialized_face_ids, known_face_ids]
-                    .into_iter()
-                    .flatten()
-                    .any(|ids| ids.contains(&id))
-            };
-            topology_suffix_by_endpoint_frame(row, &candidates, face_exists, &cache)
-        })
+        .or_else(|| topology_suffix_by_complete_body(row, &candidates, &cache))
         .map(|candidate| (candidate, false))
 }
 
-fn topology_suffix_by_endpoint_frame(
+fn topology_suffix_by_complete_body(
     row: &[u8],
     candidates: &[Option<TopologySuffixCandidate>],
-    face_exists: impl Fn(u32) -> bool,
     cache: &scalar::ScalarCache,
 ) -> Option<TopologySuffixCandidate> {
     let mut complete = candidates.iter().flatten().copied().filter(|candidate| {
-        topology_prefix(row, 0, candidate.start).is_some_and(|prefix| {
-            matches!(prefix.type_byte, 0x00 | 0x01 | 0x06 | 0x08)
-                && scalar::decode_pcurve_scalar_frame(&row[prefix.end..candidate.start], cache)
-                    .is_some()
-        })
+        let Some(prefix) = topology_prefix(row, 0, candidate.start) else {
+            return false;
+        };
+        matches!(prefix.type_byte, 0x00 | 0x01 | 0x06 | 0x08)
+            && row
+                .get(prefix.end..candidate.start)
+                .is_some_and(|bytes| body::complete_samples(bytes, cache))
     });
     let candidate = complete.next()?;
-    if complete.next().is_some() {
-        return None;
-    }
-    let two_bytes = matches!(row.get(candidate.start), Some(0x80..=0xbf));
-    let only_low_byte_starts = candidates
-        .iter()
-        .flatten()
-        .all(|other| *other == candidate || (two_bytes && other.start == candidate.start + 1));
-    let faces_exist = candidate
-        .faces
-        .iter()
-        .flatten()
-        .all(|id| face_exists(id.get()));
-    (only_low_byte_starts && faces_exist).then_some(candidate)
+    complete.next().is_none().then_some(candidate)
 }
 
 fn topology_suffix_by_face_ids(

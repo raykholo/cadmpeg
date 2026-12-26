@@ -1314,3 +1314,17 @@ loop, and complete sample paths supply loop chart polygons when start-vertex
 polygons are degenerate. Synthetic coverage checks the curve and both chart
 pcurves, refuses a mismatched sample and an incomplete chart path, and checks
 the NURBS two-edge classification.
+
+## Complete curve-body boundaries
+
+The curve reader selects a competing suffix from complete endpoint or
+four-column sample bodies when face identifiers do not select it. This path
+retains full compact face references without requiring admitted surfaces.
+Endpoint, named endpoint, counted, and replay paths read token-boundary `0d`
+as positive one quarter, including its bounded repeats. Synthetic tests cover
+complete bodies, partial rows, truncated literals, and excess repeats.
+
+The remaining scalar-lane unification, topology-based suffix selection,
+raw-type-05 endpoint admission, and divided cap-circle body classification
+remain outside this coverage. Face admission and arc interval selection use
+the existing chart and boundary checks. No support level changes.
