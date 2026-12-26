@@ -609,8 +609,8 @@ pub(in super::super) fn interpolation_spline_surface(
             &samples,
             u_parameters,
             [
-                corner_mixed_derivatives[v_boundary * 2],
-                corner_mixed_derivatives[v_boundary * 2 + 1],
+                corner_mixed_derivatives[v_boundary],
+                corner_mixed_derivatives[v_boundary + 2],
             ],
         )?
         else {
