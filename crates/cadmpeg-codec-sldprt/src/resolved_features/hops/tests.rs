@@ -149,3 +149,34 @@ fn tags_that_join_only_the_same_class_take_their_declaration_order() {
         Some(vec![vec![40, 9, 100, 0, 1, 100_000], side.to_vec()])
     );
 }
+
+#[test]
+fn of_two_tags_that_join_one_class_only_the_one_that_the_order_allows_has_it() {
+    const DRAFTED: &str = "moBackDraftSurfIdRep_c";
+    let mut lane = EdgeLane::new();
+    lane.vector("record", None, &[1], &[Some((Tag(0x140), [9, 100], &[4]))])
+        .declare(DRAFTED)
+        .vector("record", None, &[1], &[Some((Tag(0x250), [9, 100], &[4]))]);
+    let side: &[u32] = &[74, 9, 100, 0, 4];
+    let lane = lane.lane();
+    assert_eq!(
+        hops(&lane, &[SIDE, FILLET], &[side]),
+        [Some(vec![side.to_vec()]), None]
+    );
+    let read = selection_hops(&lane, [SIDE, FILLET].into_iter(), [side].into_iter());
+    assert_eq!(read.classes.get(&0x140), Some(&SIDE));
+    assert_ne!(read.classes.get(&0x250), Some(&SIDE));
+    assert_eq!(read.contradicted, []);
+}
+
+#[test]
+fn a_tag_without_a_map_index_opens_no_hop() {
+    let lane = lane(&[
+        &[Some((Tag(0x150), [9, 100], &[2]))],
+        &[Some((Tag(0), [9, 100], &[7]))],
+    ]);
+    assert_eq!(
+        hops(&lane, &[SIDE], &[]),
+        [Some(vec![vec![74, 9, 100, 0, 2]]), None]
+    );
+}
