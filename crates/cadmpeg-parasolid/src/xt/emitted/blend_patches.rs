@@ -286,7 +286,8 @@ mod tests {
             range: [0.0, 10.0],
             full_period: false,
         };
-        let cases: [(fn(f64) -> f64, [f64; 2]); 8] = [
+        type Case = (fn(f64) -> f64, [f64; 2]);
+        let cases: [Case; 8] = [
             (|s| 2.0 * s, [-0.5, 10.5]),
             (|s| s.max(0.0), [0.0, 10.5]),
             (|s| s.min(10.0), [-0.5, 10.0]),
