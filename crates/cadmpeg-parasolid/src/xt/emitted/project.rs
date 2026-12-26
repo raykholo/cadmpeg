@@ -7,6 +7,7 @@
 //! sub-stages grow the chain here; the host keeps its policy, context, and
 //! accounting.
 
+use std::borrow::Cow;
 use std::collections::HashMap;
 type FastMap<K, V> = std::collections::HashMap<K, V, cadmpeg_ir::index::FastBuildHasher>;
 
@@ -33,10 +34,10 @@ use cadmpeg_ir::unknown::UnknownRecord;
 use cadmpeg_ir::Exactness;
 
 use crate::xt::carrier::geometry_work::projections::Projections;
-use crate::xt::emitted::carrier::LINEAR_RESOLUTION_MM;
+use crate::xt::emitted::carrier::{chart_between, LINEAR_RESOLUTION_MM};
 use crate::xt::emitted::evaluate;
 use crate::xt::emitted::lane_refusal::LaneRefusals;
-use crate::xt::emitted::replay_solves::ReplaySolves;
+use crate::xt::emitted::replay_solves::{ReplaySolves, SurfaceDigestScope};
 use crate::xt::identity::{XtIdentityKind, XtScopeRole};
 use crate::xt::policy::{EmittedProjectionHost, IdentityCandidate, XtKeySources, XtProjectionSite};
 use cadmpeg_ir::eval::edge_range::{conic_angle_within, forward_arc, is_full_turn};
@@ -733,8 +734,16 @@ fn ordered_on_workers<I: Sync, T: Send>(
         .filter(|_| workers > 1)
         .map(|shared| shared.blend_workers(workers));
     let workers = permit.as_ref().map_or(workers, |lease| lease.count);
+    let schedule = if inputs.len() >= 8 {
+        Schedule::at_once(workers)
+    } else {
+        Schedule {
+            workers,
+            ..Schedule::default()
+        }
+    };
     let shared = Projections::current();
-    ctx.try_map_ordered_with(Schedule::at_once(workers), inputs, |ctx, input| {
+    ctx.try_map_ordered_with(schedule, inputs, |ctx, input| {
         Projections::scoped(shared.as_ref(), || evaluate(ctx, input))
     })
 }
@@ -887,6 +896,7 @@ pub(crate) fn derive_cylindrical_pcurves(
     let lookup = BrepLookup::new(arenas);
     derive_cylindrical_pcurves_with_lookup(
         ctx,
+        None,
         &lookup,
         arenas.coedges,
         policy,
@@ -897,6 +907,7 @@ pub(crate) fn derive_cylindrical_pcurves(
 
 pub(crate) fn derive_cylindrical_pcurves_with_lookup(
     ctx: &DecodeContext<'_>,
+    solves: Option<&ReplaySolves>,
     lookup: &BrepLookup<'_>,
     coedges: &[IrCoedge],
     policy: &dyn EmittedProjectionHost,
@@ -1042,7 +1053,7 @@ pub(crate) fn derive_cylindrical_pcurves_with_lookup(
     }
     let outcomes =
         if candidates.len() >= PARALLEL_CYLINDRICAL_MIN_CANDIDATES || nurbs_without_range >= 4 {
-            ordered_derive(ctx, None, &candidates, evaluate_candidate)?
+            ordered_derive(ctx, solves, &candidates, evaluate_candidate)?
         } else {
             candidates
                 .iter()
@@ -1365,6 +1376,7 @@ pub(crate) fn derive_spherical_pcurves(
     let lookup = BrepLookup::new(arenas);
     derive_spherical_pcurves_with_lookup(
         ctx,
+        None,
         &lookup,
         arenas.coedges,
         policy,
@@ -1375,6 +1387,7 @@ pub(crate) fn derive_spherical_pcurves(
 
 pub(crate) fn derive_spherical_pcurves_with_lookup(
     ctx: &DecodeContext<'_>,
+    solves: Option<&ReplaySolves>,
     lookup: &BrepLookup<'_>,
     coedges: &[IrCoedge],
     policy: &dyn EmittedProjectionHost,
@@ -1445,7 +1458,7 @@ pub(crate) fn derive_spherical_pcurves_with_lookup(
         }
     }
     let evaluated = if candidates.len() >= PARALLEL_SPHERICAL_MIN_CANDIDATES {
-        ordered_derive(ctx, None, &candidates, evaluate_candidate)?
+        ordered_derive(ctx, solves, &candidates, evaluate_candidate)?
     } else {
         candidates
             .iter()
@@ -1543,7 +1556,12 @@ pub(crate) fn derive_nurbs_isoparametric_pcurves_with_lookup(
     struct NurbsCandidate<'a> {
         bare: BareCoedge<'a>,
         surface: &'a cadmpeg_ir::geometry::nurbs::NurbsSurface,
+        carrier: &'a SolvedSurfaceGeometry,
+        /// The curve of the edge, or the part of its chart that the edge runs over.
+        curve: Cow<'a, CurveGeometry>,
         endpoints: Option<[cadmpeg_ir::math::Point3; 2]>,
+        /// The largest fit tolerance of an admitted pcurve.
+        bound: f64,
     }
     enum NurbsOutcome {
         Derived {
@@ -1560,9 +1578,10 @@ pub(crate) fn derive_nurbs_isoparametric_pcurves_with_lookup(
     let (cache_key_prefix, isoparametric_key_prefix) = key_prefixes;
     let evaluate_candidate = |ctx: &DecodeContext<'_>, candidate: &NurbsCandidate<'_>| {
         let surface = candidate.surface;
+        let _digest_scope = SurfaceDigestScope::for_surface(surface);
         let edge = candidate.bare.edge;
         let endpoints = candidate.endpoints;
-        match candidate.bare.curve {
+        match candidate.curve.as_ref() {
             CurveGeometry::Solved(SolvedCurveGeometry::Nurbs(curve)) => {
                 let Some(parameter_range) =
                     nurbs_edge_parameter_range(ctx, solves, edge, curve, endpoints)?
@@ -1575,6 +1594,7 @@ pub(crate) fn derive_nurbs_isoparametric_pcurves_with_lookup(
                     surface,
                     curve,
                     parameter_range,
+                    false,
                 )? {
                     Ok(resolution) => resolution,
                     Err(error) => return Ok(NurbsOutcome::Refusal(error)),
@@ -1604,6 +1624,9 @@ pub(crate) fn derive_nurbs_isoparametric_pcurves_with_lookup(
                         };
                         let fit_tolerance =
                             vertex_miss.map_or(fit_tolerance, |miss| fit_tolerance.max(miss));
+                        if fit_tolerance > candidate.bound {
+                            return Ok(NurbsOutcome::Skip);
+                        }
                         Ok(NurbsOutcome::Derived {
                             geometry,
                             parameter_range: Some(parameter_range),
@@ -1657,15 +1680,41 @@ pub(crate) fn derive_nurbs_isoparametric_pcurves_with_lookup(
                     InverseResolution::NoMatch => Ok(NurbsOutcome::Skip),
                 }
             }
+            chart @ CurveGeometry::Procedural { .. } => {
+                let (Some(range), Some(vertices)) = (edge.param_range(), endpoints) else {
+                    return Ok(NurbsOutcome::Skip);
+                };
+                let range = range.get();
+                let Some((geometry, departure)) = site::derive_refined_chart_pcurve(
+                    ctx,
+                    solves,
+                    candidate.carrier,
+                    chart,
+                    range,
+                    vertices,
+                )?
+                else {
+                    return Ok(NurbsOutcome::Skip);
+                };
+                let miss =
+                    nurbs::inverse::pcurve_vertex_miss(ctx, surface, &geometry, range, vertices)?;
+                let fit_tolerance = miss.map_or(f64::INFINITY, |miss| miss.max(departure));
+                if fit_tolerance > candidate.bound {
+                    return Ok(NurbsOutcome::Skip);
+                }
+                Ok(NurbsOutcome::Derived {
+                    geometry,
+                    parameter_range: Some(range),
+                    fit_tolerance: Some(fit_tolerance),
+                    cache: true,
+                })
+            }
             _ => Ok(NurbsOutcome::Skip),
         }
     };
     let mut candidates = Vec::new();
     for bare in bare_coedges(lookup, coedges) {
-        let (
-            SurfaceGeometry::Solved(SolvedSurfaceGeometry::Nurbs(surface)),
-            CurveGeometry::Solved(SolvedCurveGeometry::Nurbs(_) | SolvedCurveGeometry::Line(_)),
-        ) = (bare.surface, bare.curve)
+        let SurfaceGeometry::Solved(carrier @ SolvedSurfaceGeometry::Nurbs(surface)) = bare.surface
         else {
             continue;
         };
@@ -1678,10 +1727,42 @@ pub(crate) fn derive_nurbs_isoparametric_pcurves_with_lookup(
             .ends
             .as_ref()
             .and_then(|ends| Some([position(&ends.start)?, position(&ends.end)?]));
+        let (curve, bound) = match bare.curve {
+            CurveGeometry::Solved(SolvedCurveGeometry::Nurbs(_) | SolvedCurveGeometry::Line(_)) => {
+                (Cow::Borrowed(bare.curve), f64::INFINITY)
+            }
+            // The edge runs over a part of an intersection chart. A pcurve that
+            // leaves the edge by more than its tolerance is not its image.
+            CurveGeometry::Procedural {
+                cache: Some(SolvedCurveGeometry::Nurbs(chart)),
+                ..
+            } => {
+                let bound = bare.edge.tolerance.map_or(
+                    LINEAR_RESOLUTION_MM,
+                    cadmpeg_ir::scalar::PositiveLength::get,
+                );
+                let (Some(range), Some(ends)) = (bare.edge.param_range(), endpoints) else {
+                    continue;
+                };
+                if chart.degree() == 1 {
+                    let Some(part) = chart_between(chart, range.get(), ends, bound) else {
+                        continue;
+                    };
+                    let part = CurveGeometry::Solved(SolvedCurveGeometry::Nurbs(part));
+                    (Cow::Owned(part), bound)
+                } else {
+                    (Cow::Borrowed(bare.curve), bound)
+                }
+            }
+            _ => continue,
+        };
         candidates.push(NurbsCandidate {
             bare,
             surface,
+            carrier,
+            curve,
             endpoints,
+            bound,
         });
     }
     let outcomes = if candidates.len() >= PARALLEL_NURBS_MIN_CANDIDATES {

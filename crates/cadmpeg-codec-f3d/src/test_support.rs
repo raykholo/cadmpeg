@@ -30,6 +30,7 @@ pub(crate) mod act_links;
 pub(crate) mod appended_records;
 pub(crate) mod archive_session;
 pub(crate) mod canvas;
+pub(crate) mod combine_lists;
 pub(crate) mod configuration_table;
 pub(crate) mod cut_paste;
 pub(crate) mod design_facts;
@@ -57,6 +58,7 @@ pub(crate) mod sketch_container;
 pub(crate) mod sketch_relations;
 pub(crate) mod sketch_text;
 pub(crate) mod split_face;
+pub(crate) mod stored_states;
 pub(crate) mod two_clause_edge_recipe;
 pub(crate) mod verification;
 

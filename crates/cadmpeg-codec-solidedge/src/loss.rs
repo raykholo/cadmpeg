@@ -161,7 +161,6 @@ pub(crate) enum SolidEdgeLossCode {
     AssemblyVisibilityUnread,
     AssemblyVisibilityFormAssumed,
     AssemblyPatternUnread,
-    AssemblyPatternCopyExcluded,
     SheetMetalRuleUnread,
     SheetMetalBendMethodUnread,
     SheetMetalBendValueUnstated,
@@ -246,6 +245,7 @@ pub(crate) enum SolidEdgeLossCode {
     DisplayMeshVertexColorUnread,
     DisplayMeshFaceUnbound,
     DisplayMeshSizeOverstated,
+    FeatureNotAppliedAssumed,
 }
 }
 
@@ -734,10 +734,6 @@ impl SolidEdgeLossCode {
             Self::AssemblyPatternUnread => {
                 ("assembly.pattern-unread", LossTaxonomy::RecordNotTyped)
             }
-            Self::AssemblyPatternCopyExcluded => (
-                "assembly.pattern-copy-excluded",
-                LossTaxonomy::RecordNotTyped,
-            ),
             Self::SheetMetalRuleUnread => ("sheet-metal.rule-unread", LossTaxonomy::RecordNotTyped),
             Self::SheetMetalBendMethodUnread => (
                 "sheet-metal.bend-method-unread",
@@ -1036,6 +1032,10 @@ impl SolidEdgeLossCode {
             ),
             Self::DisplayMeshSizeOverstated => (
                 "display.mesh-size-overstated",
+                LossTaxonomy::DecodeDiagnostic,
+            ),
+            Self::FeatureNotAppliedAssumed => (
+                "feature.not-applied-assumed",
                 LossTaxonomy::DecodeDiagnostic,
             ),
         };

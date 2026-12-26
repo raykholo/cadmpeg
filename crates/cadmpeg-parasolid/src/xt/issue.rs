@@ -78,7 +78,8 @@ pub enum XtLoss {
         /// Schema number of the field-list set the stream frames with.
         lists: crate::records::AssumedFieldLists,
     },
-    /// A blend surface states an undocumented subtype.
+    /// A blend surface states subtype `E`, and no support of it is the
+    /// zero-radius canal of an edge.
     CarrierBlendSubtypeAssumed {
         /// Ordinal of the stream in the caller's stream list.
         stream: usize,
@@ -87,8 +88,8 @@ pub enum XtLoss {
         /// Serialized subtype byte.
         subtype: u8,
     },
-    /// A swept surface with a stated scale transfers as the sweep at unit
-    /// parameter speed.
+    /// A swept surface whose stated scale is not the least curvature radius of
+    /// its section transfers as the sweep at unit parameter speed.
     CarrierSweptScaleAssumed {
         /// Ordinal of the stream in the caller's stream list.
         stream: usize,
@@ -278,6 +279,18 @@ pub enum XtLoss {
         /// Extended pcurve count.
         count: usize,
     },
+    /// Intersection charts of one stream that state points alone, whose
+    /// supports give no tangent at one of the points, and that a trimmed curve
+    /// or a blend spine reads. They keep the accumulated chords as parameters.
+    /// A chart whose search the work limit of the decode ended counts too.
+    ChartParametersAssumed {
+        /// Ordinal of the stream in the caller's stream list.
+        stream: usize,
+        /// Chart count.
+        count: usize,
+        /// How many of them the work limit left without a complete search.
+        unsearched: usize,
+    },
     /// Trimmed curves of one stream whose stored parameters leave the knot
     /// domain of their degree-1 intersection chart take the chart between
     /// those parameters, with the stored points as end poles.
@@ -431,9 +444,10 @@ pub enum XtProjectIssue {
         /// The fields that hold a value, in schema order.
         fields: Vec<&'static str>,
     },
-    /// An emitted BODY lists child BODY nodes, each the owner of one REGION
-    /// of the BODY with that region's SHELL: each child reads as the part of
-    /// the BODY in that REGION, and no child body is projected.
+    /// An emitted BODY lists child BODY nodes, each the owner of a run of the
+    /// REGION chain of the BODY that holds the child's SHELL: each child reads
+    /// as the part of the BODY in those REGION nodes, and no child body is
+    /// projected.
     BodyChildPartsAssumed {
         /// Ordinal of the stream in the caller's stream list.
         stream: usize,
@@ -990,6 +1004,7 @@ impl XtLoss {
             | Self::EdgeIntervalOffChart { stream, .. }
             | Self::EdgeIntervalDropped { stream, .. }
             | Self::PcurveDomainExtended { stream, .. }
+            | Self::ChartParametersAssumed { stream, .. }
             | Self::ChartTrimBounded { stream, .. }
             | Self::CoedgeCurveOwnerAbsent { stream, .. }
             | Self::CoedgeCurveIntervalDegenerate { stream, .. }
@@ -1058,14 +1073,16 @@ impl std::fmt::Display for XtLoss {
                 offset, subtype, ..
             } => write!(
                 f,
-                "BLEND_SURF at stream byte {offset} states undocumented subtype {}; the \
-                 surface transfers as a circular rolling-ball blend",
+                "BLEND_SURF at stream byte {offset} states subtype {}, and no support of it is \
+                 the zero-radius canal of an edge; the surface transfers as a circular \
+                 rolling-ball blend",
                 subtype.escape_ascii()
             ),
             Self::CarrierSweptScaleAssumed { offset, .. } => write!(
                 f,
-                "SWEPT_SURF at stream byte {offset} states a scale; the surface transfers as \
-                 the sweep at unit parameter speed"
+                "SWEPT_SURF at stream byte {offset} states a scale that is not the least \
+                 curvature radius of its section; the surface transfers as the sweep at unit \
+                 parameter speed"
             ),
             Self::CarrierSpunFrameAssumed {
                 offset,
@@ -1074,11 +1091,11 @@ impl std::fmt::Display for XtLoss {
             } => write!(
                 f,
                 "SPUN_SURF at stream byte {offset} transfers as the full revolution {}; the \
-                 serialized x_axis and angular limits are not applied",
+                 serialized x_axis and profile limits are not applied",
                 if *full_revolution {
                     "about its profile"
                 } else {
-                    "that contains the serialized angular interval"
+                    "that contains the serialized profile interval"
                 }
             ),
             Self::CarrierMeshReceiveAssumed { offset, .. } => write!(
@@ -1193,6 +1210,16 @@ impl std::fmt::Display for XtLoss {
                 f,
                 "{count} degree-1 pcurve(s) extend linearly past their knot domain to cover \
                  their trim intervals"
+            ),
+            Self::ChartParametersAssumed {
+                count, unsearched, ..
+            } => write!(
+                f,
+                "{count} intersection chart(s) that state points without parameters keep \
+                 accumulated chords in place of the native parameters, because the decoder \
+                 has no tangent of their supports at each point; its work limit ended the \
+                 search for {unsearched} of them; a trimmed curve or a blend spine on such a \
+                 chart can miss its stored place"
             ),
             Self::ChartTrimBounded { count, .. } => write!(
                 f,
@@ -1348,7 +1375,7 @@ impl std::fmt::Display for XtProjectIssue {
             } => write!(
                 f,
                 "BODY {body_xmt} lists child BODY {}; each reads as the part of BODY {body_xmt} \
-                 in the REGION that names it as owner, and no child body is projected",
+                 in each REGION that names it as owner, and no child body is projected",
                 parts
                     .iter()
                     .map(u32::to_string)

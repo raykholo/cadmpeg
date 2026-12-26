@@ -1722,19 +1722,23 @@ fn raise_cache_tolerances_within_lane_work_with_workers(
         let mut cursor = 0_usize;
         let workers = workers.max(1);
         let batch_cap = workers.max(16);
-        if workers > 1 && tasks.len() >= 2 {
+        if workers > 1 && tasks.len() >= 8 {
             let projections = Projections::current();
             while cursor < tasks.len() && geometry_budget.remaining() >= lane_work {
-                let Some(frozen) = geometry_budget.frozen_blend_frame_cache() else {
-                    break;
-                };
                 let end = cursor
                     .checked_add(batch_cap)
                     .map_or(tasks.len(), |end| end.min(tasks.len()));
                 let batch = &tasks[cursor..end];
+                if batch.len() < 4 {
+                    break;
+                }
+                let Some(frozen) = geometry_budget.frozen_blend_frame_cache() else {
+                    break;
+                };
+                let batch_workers = workers.min(batch.len() / 2).max(1);
                 let mut fork_iter = geometry_budget
                     .ctx
-                    .fork_each(workers, batch, |fork, task| {
+                    .fork_each(batch_workers, batch, |fork, task| {
                         let (_, _, serialized, context, owner) = task;
                         let work = GeometryWorkBudget::forked(fork, lane_work, &frozen);
                         let (reaches, unverified_lane) =
@@ -5046,45 +5050,6 @@ pub(crate) fn pcurve_endpoint_check_with_index_and_budget(
             PcurveEndpointCheck::Mismatched
         },
     )
-}
-
-pub(crate) fn pcurve_ends_need_blend_spine_tolerance(
-    index: &cadmpeg_ir::index::ModelIndex<'_>,
-    edge_id: &EdgeId,
-    surface_id: &SurfaceId,
-    geometry: &PcurveGeometry,
-    parameter_range: Option<[f64; 2]>,
-    fit_tolerance: Option<f64>,
-    geometry_budget: &GeometryWorkBudget<'_>,
-) -> Result<bool, cadmpeg_core::decode::ResourceLimit> {
-    let without_spine = fit_tolerance.map_or(LINEAR_RESOLUTION_MM, |tolerance| {
-        tolerance.max(LINEAR_RESOLUTION_MM)
-    });
-    let with_spine = blend_spine_cache_fit_tolerance_with_index(index, surface_id, without_spine);
-    if with_spine <= without_spine {
-        return Ok(false);
-    }
-    let Some(coincident_surface) = pcurve_surface_endpoints_with_index_and_budget(
-        index,
-        surface_id,
-        geometry,
-        parameter_range,
-        geometry_budget,
-    )?
-    else {
-        return Ok(false);
-    };
-    Ok(pcurve_matches_edge_endpoints_with_index(
-        index,
-        edge_id,
-        coincident_surface,
-        Some(with_spine),
-    )? && !pcurve_matches_edge_endpoints_with_index(
-        index,
-        edge_id,
-        coincident_surface,
-        Some(without_spine),
-    )?)
 }
 
 #[derive(Debug, Clone, PartialEq)]

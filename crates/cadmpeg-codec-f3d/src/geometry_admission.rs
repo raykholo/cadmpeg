@@ -153,7 +153,7 @@ pub(crate) fn support_notes(curve: &cadmpeg_ir::geometry::ProceduralCurve, notes
     }
 }
 
-fn check_spring_candidate(
+pub(crate) fn check_spring_candidate(
     ctx: &DecodeContext<'_>,
     index: &ModelIndex<'_>,
     slot: usize,
@@ -305,7 +305,7 @@ pub(crate) type End<'a> = Option<(
 /// not the vertex, misses (CADIR §2.3).
 const OFF_RANGE_FACTOR: f64 = 2.0;
 
-fn compute_edge_projection(
+pub(crate) fn compute_edge_projection(
     edge: &cadmpeg_ir::topology::Edge,
     linear: f64,
     line: Option<&cadmpeg_ir::geometry::analytic::LineCurve>,
@@ -367,21 +367,6 @@ fn compute_edge_projection(
             }),
     );
     (Some(parameters), out)
-}
-
-pub(crate) fn project_edge(
-    edge: &mut cadmpeg_ir::topology::Edge,
-    linear: f64,
-    line: Option<&cadmpeg_ir::geometry::analytic::LineCurve>,
-    ends: [End<'_>; 2],
-) -> Result<Projection, CodecError> {
-    let (parameters, out) = compute_edge_projection(edge, linear, line, ends);
-    if let Some(parameters) = parameters {
-        edge.carrier =
-            cadmpeg_ir::topology::EdgeCarrier::new(edge.curve().cloned(), Some(parameters))
-                .map_err(CodecError::malformed)?;
-    }
-    Ok(out)
 }
 
 pub(crate) fn record_projected(coverage: &mut cadmpeg_ir::report::decode::Coverage, count: usize) {

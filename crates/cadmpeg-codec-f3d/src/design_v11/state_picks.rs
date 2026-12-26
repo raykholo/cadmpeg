@@ -9,13 +9,29 @@
 //! pick's ASM slot against the live entity set of its anchored state and
 //! populates `Picked.resolved` with derived or inferred exactness annotations.
 
-use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
-use std::sync::Arc;
-
+use self::tail_slots::{TailBodies, TailSlot};
+use self::topo::{BaseGeometry, TopoIndex, TopoLayer};
+use super::exactness::{self, Mark, MarkOwner};
+use super::read::{selects_together, Read};
+use super::records::Records;
+use super::unresolved_reason;
+use crate::design::decode::body_reference_tails::TailBodyNodes;
+use crate::history::brep_source::{entity_brep_source, historical_brep_source};
+use crate::loss::F3dLossCode;
+use cadmpeg_core::collections::insert_consistent;
+use cadmpeg_core::decode::unique_index;
 use cadmpeg_core::parallelism::Schedule;
 use cadmpeg_core::CodecError;
 use cadmpeg_f3d_native::history_records::fast_map::{FastMap, FastSet};
-
+use cadmpeg_f3d_native::ids::native_stream;
+use cadmpeg_f3d_native::records::feature::datum_input::{DesignDatumEntity, DesignDatumEntityKind};
+use cadmpeg_f3d_native::records::feature::hole::StartFaceEvidence;
+use cadmpeg_f3d_native::records::feature::input_state::DesignInputEntity;
+use cadmpeg_f3d_native::records::topology::construction::{
+    DesignConstructionOperandGroup, DesignGroupEntity, DesignMemberEvidence,
+    DesignUnresolvedMember, DesignUnresolvedMemberReason,
+};
+use cadmpeg_f3d_native::records::topology::edge_identity::DesignEdgeOperand;
 use cadmpeg_ir::design::anchored::AnchoredStates;
 use cadmpeg_ir::design::construction::{Construction, ConstructionKind, InputReference};
 use cadmpeg_ir::design::container::Container;
@@ -53,24 +69,8 @@ use cadmpeg_ir::ids::{BodyId, EdgeId, FaceId, ProductDefinitionId, VertexId};
 use cadmpeg_ir::report::loss::LossNote;
 use cadmpeg_ir::topology::Sense;
 use cadmpeg_ir::Exactness;
-
-use self::tail_slots::{TailBodies, TailSlot};
-use self::topo::{BaseGeometry, TopoIndex, TopoLayer};
-use super::exactness::{self, Mark, MarkOwner};
-use super::read::{selects_together, Read};
-use super::records::Records;
-use super::unresolved_reason;
-use crate::design::decode::body_reference_tails::TailBodyNodes;
-use crate::history::brep_source::{entity_brep_source, historical_brep_source};
-use crate::loss::F3dLossCode;
-use cadmpeg_core::collections::insert_consistent;
-use cadmpeg_core::decode::unique_index;
-use cadmpeg_f3d_native::ids::native_stream;
-use cadmpeg_f3d_native::records::feature::datum_input::{DesignDatumEntity, DesignDatumEntityKind};
-use cadmpeg_f3d_native::records::topology::construction::{
-    DesignConstructionOperandGroup, DesignGroupEntity, DesignMemberEvidence,
-    DesignUnresolvedMember, DesignUnresolvedMemberReason,
-};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
+use std::sync::Arc;
 
 mod body_identity;
 mod consumed_slots;
@@ -1393,7 +1393,7 @@ struct OperandSlots<'a> {
     bodies: HashMap<OperandKey<'a>, Option<BodyRecipeSlots>>,
     disputed_bodies: HashSet<OperandKey<'a>>,
     component_bodies: HashMap<OperandKey<'a>, Option<(&'a str, i64)>>,
-    component_faces: HashMap<OperandKey<'a>, (&'a str, i64)>,
+    component_faces: HashMap<OperandKey<'a>, (&'a str, &'a DesignInputEntity)>,
     faces: HashMap<OperandKey<'a>, Option<(Vec<i64>, bool)>>,
     partly_named_faces: HashSet<OperandKey<'a>>,
     edges: HashMap<OperandKey<'a>, Option<(Vec<i64>, bool)>>,
@@ -1406,6 +1406,7 @@ struct OperandSlots<'a> {
     member_unresolved: HashMap<OperandKey<'a>, DesignUnresolvedMember>,
     face_operands: HashMap<OperandKey<'a>, Option<&'a [i64]>>,
     vertex_operands: HashSet<OperandKey<'a>>,
+    edge_operands: HashMap<OperandKey<'a>, Option<&'a DesignEdgeOperand>>,
 }
 
 impl<'a> OperandSlots<'a> {
@@ -1456,12 +1457,15 @@ impl<'a> OperandSlots<'a> {
             .iter()
             .filter_map(|scope| Some((native_stream(&scope.id)?, scope)))
             .flat_map(|(stream, scope)| {
-                scope.extrude_limit_faces().iter().map(move |limit| {
-                    (
-                        (stream, scope.record_index, limit.record_index),
-                        (limit.brep_source.as_str(), limit.face.slot),
-                    )
-                })
+                let faces = scope.extrude_limit_faces().iter();
+                faces
+                    .chain(scope.extrude_profile_faces())
+                    .map(move |limit| {
+                        (
+                            (stream, scope.record_index, limit.record_index),
+                            (limit.brep_source.as_str(), &limit.face),
+                        )
+                    })
             })
             .collect();
 
@@ -1537,12 +1541,12 @@ impl<'a> OperandSlots<'a> {
             ) else {
                 continue;
             };
-            if let Some((slot, assumed)) =
+            if let Some((slot, evidence)) =
                 crate::history::input_states::hole_start_face(scope, scope_histories)
             {
                 faces
                     .entry((stream, scope.record_index, selection.record_index))
-                    .or_insert(Some((vec![slot], assumed)));
+                    .or_insert(Some((vec![slot], evidence != StartFaceEvidence::Stated)));
             }
         }
 
@@ -1556,7 +1560,10 @@ impl<'a> OperandSlots<'a> {
             ) {
                 faces
                     .entry((stream, scope.record_index, record))
-                    .or_insert(Some((vec![placed.slot], !placed.drilled)));
+                    .or_insert(Some((
+                        vec![placed.slot],
+                        placed.evidence() != StartFaceEvidence::Stated,
+                    )));
             }
         }
 
@@ -1834,6 +1841,18 @@ impl<'a> OperandSlots<'a> {
             })
             .collect();
 
+        let edge_operands =
+            unique_index(records.design_edge_operands.iter().filter_map(|operand| {
+                Some((
+                    (
+                        native_stream(&operand.id)?,
+                        operand.scope_record_index,
+                        operand.record_index(),
+                    ),
+                    operand,
+                ))
+            }));
+
         let changed_reference_candidates =
             unique_index(records.design_edge_operands.iter().filter_map(|operand| {
                 Some((
@@ -1879,6 +1898,7 @@ impl<'a> OperandSlots<'a> {
             member_unresolved,
             face_operands,
             vertex_operands,
+            edge_operands,
         }
     }
 
@@ -2823,6 +2843,28 @@ impl<'a> ScopeStates<'a> {
     }
 }
 
+fn unread_edge_recipe(operand: &DesignEdgeOperand) -> String {
+    if operand.recipe_structure.is_none() {
+        return "the decoder reads no endpoint clauses from the program of its edge recipe"
+            .to_owned();
+    }
+    let names_edge = operand.recipe_program.first() == Some(&0);
+    let absent = operand
+        .recipe_reference_contexts
+        .iter()
+        .filter(|context| context.preceding_faces.is_empty())
+        .map(|context| context.reference_ordinal)
+        .filter(|ordinal| !names_edge || *ordinal != 0)
+        .collect::<Vec<_>>();
+    if absent.is_empty() {
+        "its edge recipe binds no single edge of the state before the feature".to_owned()
+    } else {
+        format!(
+            "operands {absent:?} of its edge recipe name no face of the state before the feature"
+        )
+    }
+}
+
 fn integer_native_record(pick: &Picked) -> Option<u32> {
     let NativeNameValue::Integers(values) = &pick.native.as_ref()?.value else {
         return None;
@@ -3373,7 +3415,10 @@ impl FeatureWalker<'_, '_> {
             None if self.slots.vertex_operands.contains(&key) => {
                 "its vertex recipe selects no vertex of the state before the feature".to_owned()
             }
-            None => "its native record has no decoded operand-slot binding".to_owned(),
+            None => match self.slots.edge_operands.get(&key) {
+                Some(Some(operand)) => unread_edge_recipe(operand),
+                _ => "its native record has no decoded operand-slot binding".to_owned(),
+            },
         }
     }
 
@@ -3513,6 +3558,9 @@ impl FeatureWalker<'_, '_> {
         };
         let tail = tail_key.and_then(|key| self.tails.slots.get(&key));
         let multi_tail = tail_key.and_then(|key| self.tails.multi_slots.get(&key));
+        // The recipe of an operand with several browser nodes names the last of
+        // its bodies only.
+        let names_several = tail_key.is_some_and(|key| self.tails.several.contains(&key));
         let owned = matches!(pick.target, PickTarget::Native { .. });
         if pick.resolved.is_some()
             || pick.context.is_some()
@@ -3532,7 +3580,8 @@ impl FeatureWalker<'_, '_> {
                     self.slots.resolve(key, expected).map(in_any_brep)
                 }
             })
-        };
+        }
+        .filter(|(kind, ..)| !names_several || *kind != EntityKind::Body);
         if let Some(tail) = tail.filter(|tail| !tail.assumed || slot_resolution.is_none()) {
             if let Some(found) = self.resolve_tail(stored, tail) {
                 if tail.assumed {
@@ -3551,9 +3600,31 @@ impl FeatureWalker<'_, '_> {
                 return Some(found);
             }
         }
+        // Without the witness of the limit, the design does not hold its
+        // occurrence. The operand can then keep a face of its own component.
+        let limit = u32::try_from(value)
+            .ok()
+            .filter(|_| !asm_slot_direct)
+            .and_then(|record| {
+                let key = (self.stream, self.scope_record_index, record);
+                self.slots.component_faces.get(&key)
+            })
+            .filter(|(_, face)| pick.witness.as_ref() == Some(&face.witness));
+        if let Some(&(source, face)) = limit {
+            let face = self.states.match_slot(
+                stored,
+                self.prefix,
+                Some(source),
+                EntityKind::Face,
+                face.slot,
+            )?;
+            return (entity_brep_source(face.id()) == Some(source))
+                .then(|| (vec![face], Exactness::Inferred));
+        }
         if slot_resolution.is_none() {
-            if let Some(&Some((source, slot))) =
-                tail_key.and_then(|key| self.slots.component_bodies.get(&key))
+            if let Some(&Some((source, slot))) = tail_key
+                .filter(|_| !names_several)
+                .and_then(|key| self.slots.component_bodies.get(&key))
             {
                 let body = self.states.match_slot(
                     stored,
@@ -3564,24 +3635,6 @@ impl FeatureWalker<'_, '_> {
                 )?;
                 return (entity_brep_source(body.id()) == Some(source))
                     .then(|| (vec![body], Exactness::Derived));
-            }
-            let limit = u32::try_from(value)
-                .ok()
-                .filter(|_| !asm_slot_direct && pick.witness.is_some())
-                .and_then(|record| {
-                    let key = (self.stream, self.scope_record_index, record);
-                    self.slots.component_faces.get(&key)
-                });
-            if let Some(&(source, slot)) = limit {
-                let face = self.states.match_slot(
-                    stored,
-                    self.prefix,
-                    Some(source),
-                    EntityKind::Face,
-                    slot,
-                )?;
-                return (entity_brep_source(face.id()) == Some(source))
-                    .then(|| (vec![face], Exactness::Inferred));
             }
         }
         let (kind, slots, inferred) = slot_resolution?;
@@ -4706,12 +4759,24 @@ impl FeatureWalker<'_, '_> {
                     self.profile("section", profile, ExpectedKind::Face);
                 }
                 self.selection("path", &mut sweep.path, ExpectedKind::Any);
+                self.unresolved_picks(
+                    F3dLossCode::FeatureSweepPathUnresolved,
+                    "path",
+                    ExpectedKind::Any,
+                    &sweep.path,
+                );
                 self.sweep_controls("controls", &mut sweep.controls);
                 for (index, guide) in sweep.guides.iter_mut().enumerate() {
                     self.selection(
                         &format!("guides.{index}.path"),
                         &mut guide.path,
                         ExpectedKind::Any,
+                    );
+                    self.unresolved_picks(
+                        F3dLossCode::FeatureSweepPathUnresolved,
+                        "guide",
+                        ExpectedKind::Any,
+                        &guide.path,
                     );
                 }
                 self.spine_limits("limits", &mut sweep.limits);

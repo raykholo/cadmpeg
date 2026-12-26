@@ -202,27 +202,6 @@ pub(crate) fn decode_with_workers(
     )
 }
 
-pub(crate) fn decode_state(
-    ctx: &cadmpeg_core::decode::DecodeContext<'_>,
-    records: &[impl AsRef<Record>],
-    bytes: &[u8],
-    header: &cadmpeg_asm::kernel_header::KernelHeader,
-    carriers: &cadmpeg_asm::brep::carriers::StreamCarriers<'_>,
-    stream: &str,
-) -> Result<AsmBrep, CodecError> {
-    let asm = cadmpeg_asm::brep::decode_with_carriers(
-        ctx,
-        records,
-        bytes,
-        Some(header),
-        carriers,
-        stream,
-        cadmpeg_f3d_native::ids::ID_FORMAT,
-    )?;
-    check_links(&asm.attributes)?;
-    Ok(asm)
-}
-
 #[cfg(test)]
 pub(crate) fn decode_state_as_model(
     ctx: &cadmpeg_core::decode::DecodeContext<'_>,
@@ -458,7 +437,7 @@ fn attribute_family(attribute: &SourceAttribute, family: &str) -> Option<usize> 
     None
 }
 
-fn stores_sketch_curve_link(attribute: &SourceAttribute) -> bool {
+pub(crate) fn stores_sketch_curve_link(attribute: &SourceAttribute) -> bool {
     attribute_family(attribute, "sketch_attrib_def")
         .and_then(|family| sketch_link_payload(&attribute.values[family + 1..]))
         .is_some()
