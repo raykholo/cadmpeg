@@ -11,6 +11,7 @@ mod helix;
 mod item_names;
 mod layers;
 mod orientation;
+mod part_properties;
 mod pmi;
 mod products;
 mod reports;
