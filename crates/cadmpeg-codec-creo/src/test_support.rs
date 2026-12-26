@@ -8,6 +8,7 @@ pub(crate) mod blend;
 pub(crate) mod general_tolerance;
 pub(crate) mod legacy_assembly;
 pub(crate) mod revolved_rows;
+pub(crate) mod spline_rows;
 pub(crate) mod test_design;
 
 use crate::container::ContainerScan;
