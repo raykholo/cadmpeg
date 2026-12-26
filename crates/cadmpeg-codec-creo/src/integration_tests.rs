@@ -377,6 +377,8 @@ mod recovery;
 
 mod principal_units;
 
+mod sweep_steps;
+
 #[test]
 fn compact_rotation_cylinder_decode_and_validation_share_admission() {
     let body = [

@@ -147,6 +147,7 @@ pub(crate) enum CreoLossCode {
     FeatureRecognizedIncomplete,
     FeatureChamferDistanceAssumed,
     FeatureHoleDirectionAssumed,
+    FeatureSweepPathInferred,
     FeatureShellDirectionInferred,
     FeatureSweepProfileInferred,
     FeatureShellRemovedFaceAssumed,
@@ -158,6 +159,8 @@ pub(crate) enum CreoLossCode {
     FeatureFlangeOperandsUnresolved,
     /// An owner-bound type-10 dimension supplies the assumed flange sweep.
     FeatureFlangeAngleAssumed,
+    FeatureSweepSectionConstantAssumed,
+    FeatureSweepBlendFormOnly,
     DesignParameterReferenceAsText,
     DesignParameterKindUnresolved,
     SectionSegmentMissing,
@@ -335,6 +338,7 @@ impl CreoLossCode {
             Self::FeatureRecognizedIncomplete => "feature.recognized-incomplete",
             Self::FeatureChamferDistanceAssumed => "feature.chamfer-distance-assumed",
             Self::FeatureHoleDirectionAssumed => "feature.hole-direction-assumed",
+            Self::FeatureSweepPathInferred => "feature.sweep-path-inferred",
             Self::FeatureShellDirectionInferred => "feature.shell-direction-inferred",
             Self::FeatureSweepProfileInferred => "feature.sweep-profile-inferred",
             Self::FeatureShellRemovedFaceAssumed => "feature.shell-removed-face-assumed",
@@ -345,6 +349,8 @@ impl CreoLossCode {
             Self::FeatureWallOperandsUnresolved => "feature.wall-operands-unresolved",
             Self::FeatureFlangeOperandsUnresolved => "feature.flange-operands-unresolved",
             Self::FeatureFlangeAngleAssumed => "feature.flange-angle-assumed",
+            Self::FeatureSweepSectionConstantAssumed => "feature.sweep-section-constant-assumed",
+            Self::FeatureSweepBlendFormOnly => "feature.sweep-blend-form-only",
             Self::DesignParameterReferenceAsText => "design.parameter-reference-as-text",
             Self::DesignParameterKindUnresolved => "design.parameter-kind-unresolved",
             Self::SectionSegmentMissing => "section.segment-missing",
@@ -503,6 +509,7 @@ impl CreoLossCode {
             | Self::FeatureRecognizedIncomplete
             | Self::FeatureChamferDistanceAssumed
             | Self::FeatureHoleDirectionAssumed
+            | Self::FeatureSweepPathInferred
             | Self::FeatureShellDirectionInferred
             | Self::FeatureSweepProfileInferred
             | Self::FeatureShellRemovedFaceAssumed
@@ -512,6 +519,8 @@ impl CreoLossCode {
             | Self::FeatureWallOperandsUnresolved
             | Self::FeatureFlangeOperandsUnresolved
             | Self::FeatureFlangeAngleAssumed
+            | Self::FeatureSweepSectionConstantAssumed
+            | Self::FeatureSweepBlendFormOnly
             | Self::FeatureConstructionUnresolved
             | Self::SectionSegmentMissing
             | Self::SectionRelationMissing
@@ -672,6 +681,7 @@ impl CreoLossCode {
             | Self::FeatureRecognizedIncomplete
             | Self::FeatureChamferDistanceAssumed
             | Self::FeatureHoleDirectionAssumed
+            | Self::FeatureSweepPathInferred
             | Self::FeatureShellDirectionInferred
             | Self::FeatureSweepProfileInferred
             | Self::FeatureShellRemovedFaceAssumed
@@ -681,6 +691,8 @@ impl CreoLossCode {
             | Self::FeatureWallOperandsUnresolved
             | Self::FeatureFlangeOperandsUnresolved
             | Self::FeatureFlangeAngleAssumed
+            | Self::FeatureSweepSectionConstantAssumed
+            | Self::FeatureSweepBlendFormOnly
             | Self::FeatureConstructionUnresolved
             | Self::SectionSegmentMissing
             | Self::SectionRelationMissing
@@ -893,6 +905,7 @@ mod tests {
                 "feature.recognized-incomplete",
                 "feature.chamfer-distance-assumed",
                 "feature.hole-direction-assumed",
+                "feature.sweep-path-inferred",
                 "feature.shell-direction-inferred",
                 "feature.sweep-profile-inferred",
                 "feature.shell-removed-face-assumed",
@@ -903,6 +916,8 @@ mod tests {
                 "feature.wall-operands-unresolved",
                 "feature.flange-operands-unresolved",
                 "feature.flange-angle-assumed",
+                "feature.sweep-section-constant-assumed",
+                "feature.sweep-blend-form-only",
                 "design.parameter-reference-as-text",
                 "design.parameter-kind-unresolved",
                 "section.segment-missing",

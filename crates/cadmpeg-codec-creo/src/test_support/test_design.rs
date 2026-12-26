@@ -51,6 +51,13 @@ pub(crate) fn revolve(feature: &Feature) -> &Revolve {
     }
 }
 
+pub(crate) fn native_kind(feature: &Feature) -> &str {
+    match &feature.definition.operation {
+        FeatureOperation::Native { kind, .. } => kind.as_str(),
+        operation => panic!("a native operation: {operation:#?}"),
+    }
+}
+
 pub(crate) fn round(feature: &Feature) -> (&Picks<Ordered>, Vec<&str>, Option<&FilletSize>) {
     let FeatureOperation::Fillet(fillet) = &feature.definition.operation else {
         panic!("a round: {:#?}", feature.definition.operation);

@@ -5045,7 +5045,32 @@ operation unresolved.
 The three identifiers before the name and the two closing identifiers are
 compact integers. The repeated closing identifiers delimit the name entry and
 must equal its opening `own-ref-id`. The feature identifier joins the stored
-name to the corresponding independently identified model feature. Multiple names for one feature define a
+name to the corresponding independently identified model feature. The
+`f7 <class>` value varies with the schema stream.
+
+A reference list of one feature opens as
+`<feature-id> f6 [f7 <class>] f8 <count> f7 <array-class> fb e3 f7 <array-class + 1>`.
+Its entries have the name-entry layout above, without the `f7` header after the
+first entry. One attribute byte follows an entry, and `f8 <count> <ids>` can
+follow that byte. An entry of reference type `3` with such an array names a
+curve chain: the feature identifier and name of a sketch, and the identifiers of
+its curves. The entry does not state the role of the chain.
+
+The entity table of the sketch feature holds one entry of class `533` for each
+such curve identifier. The entry body opens with the compact identifier of the
+section entity that draws the curve, then `f6`. The join holds only for an entry
+of the named feature. A curve chain entry also identifies the `AllFeatur` row of
+the feature that it names, when no other record names that feature.
+
+The section of a curve chain is the one section definition that has the
+`gsec_ptr` name of the chain entry and the section entities of all its curves.
+The sketch feature of the chain owns it. A datum table of the sketch feature can
+hold the sketch plane; the datum in that table does not own the section.
+An owner that the record of the section already states is replaced only where
+it is an entry of the entity table of the sketch feature. A section that one
+chain gives to its sketch feature is not given to another.
+
+Multiple names for one feature define a
 display name only when their bytes agree.
 
 The current-state record's root schema class selects the operation definition.
@@ -5462,6 +5487,39 @@ body for subsequent Boolean classification.
 
 In a class-916 or class-917 positional feature row, feature form `1` selects a
 linear section sweep and feature form `2` selects a rotational section sweep.
+Feature form `4` selects a trajectory sweep, when every row of the feature
+states that form and no linear or rotational recipe is stored. A linear or
+rotational recipe beside form `4` is a disagreement, and the operation stays
+native.
+
+The feature name record
+`f7 <record-ref> <feature-id> <schema-class> f6 <parent-id> <display-name> 00 f6 00 <recipe> 00`
+is a second witness of a trajectory sweep. The recipe name `featvarswp` states a
+trajectory sweep of either class. The record confirms the form only when every
+name record of the feature states that recipe under the class of the rows.
+Another recipe name, another class, or records that differ leave the operation
+native. A feature with no name record is read from the form alone and is
+reported with `creo/feature.sweep-blend-form-only`. A name record without a row
+of the feature does not state a feature.
+
+A trajectory sweep transfers as a sweep of one constant section. The constant
+section is assumed, not read: `featvarswp` does not distinguish it from a
+variable section (`DE-4495`), and every such sweep is reported with
+`creo/feature.sweep-section-constant-assumed`. Its path is inferred, with the
+loss `feature.sweep-path-inferred`, when its reference list holds one curve
+chain of another feature and exactly one section definition that the sweep does
+not own has the `gsec_ptr` name that the chain entry states. When the feature of
+the chain owns a section definition, that one must be the named one, or the
+path is unread. The path is the section entities that draw the curves of the
+chain, in the order of their run.
+Where the segment row of a curve states no line or arc, such as a circle, the
+curves are not ordered and the path is the sketch. It is unread when a curve has
+no class-`533` entry or no segment row, when its row is a point, or when the
+segments do not make one open or closed run by their point identifiers.
+A section entity of a trajectory sweep is a profile entity when a
+generated-table entry of the feature names it as source and resolves to a
+surface row of the feature.
+
 The rotational row's `param_choice_ptr` body begins after
 `83 df f6 e3` and stores the choices in the labelled prototype order. The
 `angle_choice` lane contains a termination-mode bit mask. For this lane,
@@ -7079,7 +7137,8 @@ axis generates a sphere and an offset circular section generates a torus.
 It is a profile entity when a class-200 entry with the same `ext_id` binds it to
 a same-feature generated plane or cylinder of the corresponding family. Without
 that generated-carrier binding, the evaluated geometry remains a construction
-entity and does not establish solved trim membership.
+entity and does not establish solved trim membership. For a trajectory sweep, a
+surface row of any family is such a carrier.
 A generated saved circle is a closed one-entity profile. Its traversal uses the
 stored increasing full-turn parameterization.
 Generated saved lines and arcs use their evaluated section-space endpoints as

@@ -163,13 +163,27 @@ pub(crate) fn dummy_table_entry(entity_id: u32) -> FeatureEntityTableEntry {
 
 const LOOP_HEAD_CLASS: u32 = 212;
 const LOOP_HEAD_USE_CLASS: u32 = 2006;
+/// Entry class of a sketch curve. Its body opens with the identifier of the
+/// section entity that draws the curve.
+const SKETCH_CURVE_CLASS: u32 = 533;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum EntryPayload {
-    Source { entity: Option<u32> },
+    Source {
+        entity: Option<u32>,
+    },
     Related(RelatedPayload),
-    LoopHead { head: u32, tail: u32 },
-    Plain { class: PlainClass },
+    LoopHead {
+        head: u32,
+        tail: u32,
+    },
+    /// A sketch curve and the section entity that draws it.
+    SketchCurve {
+        source: u32,
+    },
+    Plain {
+        class: PlainClass,
+    },
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -306,6 +320,7 @@ impl FeatureEntityTableEntry {
             EntryPayload::Source { .. } => 200,
             EntryPayload::Related(related) => related.class.class_id(),
             EntryPayload::LoopHead { .. } => LOOP_HEAD_CLASS,
+            EntryPayload::SketchCurve { .. } => SKETCH_CURVE_CLASS,
             EntryPayload::Plain { class } => class.get(),
         }
     }
@@ -320,6 +335,13 @@ impl FeatureEntityTableEntry {
     pub(crate) fn loop_tail_id(&self) -> Option<u32> {
         match self.payload {
             EntryPayload::LoopHead { tail, .. } => Some(tail),
+            _ => None,
+        }
+    }
+
+    pub(crate) fn curve_source_entity_id(&self) -> Option<u32> {
+        match self.payload {
+            EntryPayload::SketchCurve { source } => Some(source),
             _ => None,
         }
     }
@@ -512,6 +534,12 @@ pub(super) fn read_entries(
                     ),
                     Err(_) => (EntryPayload::Source { entity: None }, after_class),
                 }
+            } else if let Some((source, after_source)) = (class_id == SKETCH_CURVE_CLASS)
+                .then(|| psb::reference_id(payload, after_class).ok())
+                .flatten()
+                .filter(|&(_, after_source)| payload.get(after_source) == Some(&0xf6))
+            {
+                (EntryPayload::SketchCurve { source }, after_source)
             } else if class_id == LOOP_HEAD_CLASS {
                 psb::reference_id(payload, after_class)
                     .and_then(|(head, after_head)| {
@@ -569,7 +597,9 @@ pub(super) fn read_entries(
                     .copied()
                     .filter(|state| matches!(state, 0 | 1)),
                 EntryPayload::Related(related) => Some(related.state.as_u8()),
-                EntryPayload::LoopHead { .. } | EntryPayload::Plain { .. } => None,
+                EntryPayload::LoopHead { .. }
+                | EntryPayload::SketchCurve { .. }
+                | EntryPayload::Plain { .. } => None,
             };
             let terminal_table_separator = (index + 1 == count
                 && terminal_state.is_some()
@@ -647,10 +677,33 @@ pub(crate) fn entity_tables(
     tables
 }
 
+/// The section entities that draw the named curves of one sketch feature, in
+/// the given order. Every curve needs one class-533 entry of that feature.
+pub(crate) fn sketch_curve_sources(
+    tables: &[FeatureEntityTable],
+    feature_id: u32,
+    curve_ids: &[u32],
+) -> Option<Vec<u32>> {
+    let mut sources = Vec::new();
+    for &curve_id in curve_ids {
+        let mut matches = tables
+            .iter()
+            .filter(|table| table.feature_id == feature_id)
+            .flat_map(|table| &table.entries)
+            .filter(|entry| entry.entity_id == curve_id);
+        let source = matches.next()?.curve_source_entity_id()?;
+        if matches.next().is_some() || sources.contains(&source) {
+            return None;
+        }
+        sources.push(source);
+    }
+    (!sources.is_empty()).then_some(sources)
+}
+
 #[cfg(test)]
 mod tests {
     use super::FeatureEntityTable;
-    use super::{loop_boundary_surface, read_entries};
+    use super::{loop_boundary_surface, read_entries, sketch_curve_sources};
     use crate::feature::rows::dummy_loop_history_entry;
 
     #[test]
@@ -701,5 +754,28 @@ mod tests {
             loop_boundary_surface(&other_subtype, &[table(&[3691], HEAD_AND_USE)]),
             None
         );
+    }
+
+    #[test]
+    fn a_sketch_curve_entry_names_the_section_entity_that_draws_it() {
+        let payload = [
+            0x47, 0x82, 0x15, 0x05, 0xf6, 0xe3, 0x48, 0x82, 0x15, 0x09, 0xf6, 0xe3,
+        ];
+        let entries = read_entries(&payload, 0, 2).expect("entries");
+        assert_eq!(entries[0].class_id(), 533);
+        assert_eq!(entries[0].source_entity_id(), None);
+        let table = crate::test_support::feature_entity_table(4, 81, entries);
+        let tables = std::slice::from_ref(&table);
+        assert_eq!(sketch_curve_sources(tables, 4, &[72, 71]), Some(vec![9, 5]));
+        assert_eq!(sketch_curve_sources(tables, 4, &[71, 73]), None);
+        assert_eq!(sketch_curve_sources(tables, 5, &[71]), None);
+        assert_eq!(sketch_curve_sources(tables, 4, &[]), None);
+    }
+
+    #[test]
+    fn a_sketch_curve_entry_without_its_terminator_names_no_entity() {
+        let entries = read_entries(&[0x47, 0x82, 0x15, 0x05, 0x01, 0xe3], 0, 1).expect("entry");
+        assert_eq!(entries[0].class_id(), 533);
+        assert_eq!(entries[0].curve_source_entity_id(), None);
     }
 }

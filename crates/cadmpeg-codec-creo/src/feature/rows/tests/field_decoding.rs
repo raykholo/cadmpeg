@@ -146,3 +146,24 @@ fn to_angle_mode_without_one_360_degree_dimension_has_no_extent() {
         );
     }
 }
+
+fn form_row(feature_id: u32, form: u8) -> FeatureRow {
+    let mut body = b"\xe3\xf6\x83\x95\xe1".to_vec();
+    body.push(form);
+    FeatureRow {
+        body: body.try_into().expect("two-byte row body"),
+        ..feature_row(
+            feature_id,
+            Some(crate::feature::schema::SchemaClass::Protrusion),
+        )
+    }
+}
+
+#[test]
+fn a_form_is_read_only_where_every_row_states_it() {
+    use super::super::unanimous_form;
+    let agreeing = [form_row(7, 4), form_row(7, 4), form_row(8, 8)];
+    assert_eq!(unanimous_form(&agreeing, 7), Some(4));
+    assert_eq!(unanimous_form(&[form_row(7, 4), form_row(7, 8)], 7), None);
+    assert_eq!(unanimous_form(&[form_row(8, 8)], 7), None);
+}

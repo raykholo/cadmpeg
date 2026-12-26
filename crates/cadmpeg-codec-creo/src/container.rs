@@ -39,7 +39,8 @@ use crate::feature::definitions::FeatureDefinition;
 use crate::feature::dimensions::ModelDimension;
 use crate::feature::entity::{FeatureEntity, FeatureEntityReference, FeatureEntityTable};
 use crate::feature::operations::{
-    FeatureOperation, FeatureOperationState, FeatureRecipe, FeatureReferenceName,
+    CurveChainReference, FeatureNameRecord, FeatureOperation, FeatureOperationState, FeatureRecipe,
+    FeatureReferenceName,
 };
 use crate::feature::rows::{
     FeatureAffectedIds, FeatureChoice, FeatureChoiceField, FeatureGeometryTable,
@@ -511,6 +512,11 @@ pub(crate) struct FeatureScan {
     pub(crate) operation_states: Vec<FeatureOperationState>,
     pub(crate) operations: Vec<FeatureOperation>,
     pub(crate) reference_names: Vec<FeatureReferenceName>,
+    /// Feature name records of `MdlStatus` and `DEPDB_DATA`, in byte order. A
+    /// record does not prove that its feature exists.
+    pub(crate) name_records: Vec<FeatureNameRecord>,
+    /// Curve chains in the reference lists of features.
+    pub(crate) curve_chain_references: Vec<CurveChainReference>,
     pub(crate) entities: Vec<FeatureEntity>,
     pub(crate) entity_references: Vec<FeatureEntityReference>,
     pub(crate) entity_tables: Vec<FeatureEntityTable>,
@@ -2459,6 +2465,34 @@ fn feature_reference_names(sections: &[ScannedSection<'_>]) -> Vec<FeatureRefere
     records
 }
 
+fn curve_chain_references(sections: &[ScannedSection<'_>]) -> Vec<CurveChainReference> {
+    let mut records = Vec::new();
+    for section in sections
+        .iter()
+        .filter(|section| section.section.name() == "MdlRefInfo")
+    {
+        let decoded = feature::operations::curve_chain_references(section.region);
+        records.extend(decoded.into_iter().map(|mut record| {
+            record.offset += section.section.offset();
+            record
+        }));
+    }
+    records
+}
+
+fn feature_name_records(
+    sections: &[ScannedSection<'_>],
+) -> Result<Vec<FeatureNameRecord>, CodecError> {
+    collect_section_records_result(
+        sections.iter().filter(|section| {
+            section.section.name() == "MdlStatus" || section.section.name() == "DEPDB_DATA"
+        }),
+        |bytes| Ok(feature::operations::name_records(bytes)),
+        |record, base| record.offset += base,
+        |record| record.offset,
+    )
+}
+
 fn feature_operation_states(
     sections: &[ScannedSection<'_>],
 ) -> Result<Vec<FeatureOperationState>, CodecError> {
@@ -3203,6 +3237,8 @@ pub(crate) fn scan_bytes<'a>(
     let model_dimensions = model_dimensions(sections)?;
     let feature_operations = feature::operations::project_states(&feature_operation_states);
     let feature_reference_names = feature_reference_names(sections);
+    let feature_name_records = feature_name_records(sections)?;
+    let curve_chain_references = curve_chain_references(sections);
     let structural_feature_ids =
         structural_feature_ids(sections, &surface_rows, &curve_topology_rows)?;
     let candidate_feature_ids = candidate_feature_ids(
@@ -3214,16 +3250,20 @@ pub(crate) fn scan_bytes<'a>(
                 feature_reference_names
                     .iter()
                     .map(|reference| reference.feature_id),
-            ),
+            )
+            .chain(curve_chain_references.iter().map(|chain| chain.feature_id)),
     );
     let mut feature_rows = feature_rows(sections, &candidate_feature_ids);
     feature_rows.retain(|row| {
-        feature_row_has_model_identity(
-            row,
-            &structural_feature_ids,
-            &feature_operations,
-            &feature_reference_names,
-        )
+        curve_chain_references
+            .iter()
+            .any(|chain| chain.feature_id == row.feature_id)
+            || feature_row_has_model_identity(
+                row,
+                &structural_feature_ids,
+                &feature_operations,
+                &feature_reference_names,
+            )
     });
     let feature_ids = complete_feature_ids(
         structural_feature_ids,
@@ -3279,12 +3319,17 @@ pub(crate) fn scan_bytes<'a>(
         .as_mut_slice()
         .sort_by_key(|left| left.offset);
     let section_owner_ranges = section_owner_ranges(sections, &feature_rows)?;
-    let feature_definitions =
-        feature::definitions::name_definitions_by_owner(feature::definitions::bind_section_owners(
-            feature_definitions,
-            &feature_operations,
-            &section_owner_ranges,
-        ));
+    let feature_definitions = feature::definitions::bind_section_owners(
+        feature_definitions,
+        &feature_operations,
+        &section_owner_ranges,
+    );
+    let feature_definitions = feature::definitions::bind_curve_chain_owners(
+        feature_definitions,
+        &curve_chain_references,
+        &feature_entity_tables,
+    );
+    let feature_definitions = feature::definitions::name_definitions_by_owner(feature_definitions);
     let mut relation_dimension_symbols = ExternalRelationSymbols::default();
     for dimension in feature_definitions
         .iter()
@@ -3462,6 +3507,8 @@ pub(crate) fn scan_bytes<'a>(
             operation_states: feature_operation_states,
             operations: feature_operations,
             reference_names: feature_reference_names,
+            name_records: feature_name_records,
+            curve_chain_references,
             entities: feature_entities,
             entity_references: feature_entity_references,
             entity_tables: feature_entity_tables,

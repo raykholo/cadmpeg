@@ -388,3 +388,41 @@ fn finished_body_proves_only_unique_surface_producers_active() {
     ir.geometry.faces.clear();
     assert!(active_features(&ir, &bodies, &timeline, &names).is_empty());
 }
+
+#[test]
+fn a_trajectory_sweep_states_what_it_assumes_about_its_path_section_and_form() {
+    use crate::decode::operation::{Effect, Profile, Sweep, SweepPath};
+    use crate::loss::CreoLossCode as Code;
+    let sketch = SketchId::mint("creo:model:sketch#917").expect("sketch id");
+    let sweep = |path: Option<SweepPath>, witnessed| {
+        Operation::Sweep(Sweep {
+            profile: Profile::Unread,
+            path,
+            effect: Effect::Unread,
+            solid: None,
+            witnessed,
+        })
+    };
+    let charged = |operation, sections| {
+        let (_, losses) = project_model(vec![record(50, operation)], sections);
+        [
+            Code::FeatureSweepPathInferred,
+            Code::FeatureSweepSectionConstantAssumed,
+            Code::FeatureSweepBlendFormOnly,
+        ]
+        .map(|code| {
+            losses
+                .iter()
+                .filter(|loss| loss.code == code.kind())
+                .count()
+        })
+    };
+    assert_eq!(charged(unread(), Vec::new()), [0, 0, 0]);
+    assert_eq!(charged(sweep(None, true), Vec::new()), [0, 1, 0]);
+    let path = SweepPath {
+        sketch: sketch.clone(),
+        curves: None,
+    };
+    let sections = vec![section(&sketch, Vec::new(), Vec::new())];
+    assert_eq!(charged(sweep(Some(path), false), sections), [1, 1, 1]);
+}

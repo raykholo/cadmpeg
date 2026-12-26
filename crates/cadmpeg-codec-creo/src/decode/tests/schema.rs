@@ -9,9 +9,13 @@ use crate::test_support::build_prt;
 use crate::test_support::test_design as design;
 use crate::test_support::visibgeom_payload;
 use cadmpeg_ir::design::dimension::Dimension;
+use cadmpeg_ir::design::feature::FeatureOperation;
 use cadmpeg_ir::design::ops::shared::Limit;
 use cadmpeg_ir::design::ops::shared::Span;
+use cadmpeg_ir::design::options::Boolean;
+use cadmpeg_ir::design::selection::Picks;
 use cadmpeg_ir::scalar::Angle;
+use cadmpeg_test_support::wire;
 
 #[test]
 fn decode_types_round_with_labeled_edge_selection() {
@@ -139,5 +143,63 @@ fn revolution_without_a_to_angle_dimension_has_no_extent() {
             .arenas()
             .get("feature_revolution_extents")
             .is_none_or(Vec::is_empty));
+    }
+}
+
+/// A protrusion row of `form`, with a name record that states `recipe`.
+fn protrusion_row(form: u8, recipe: Option<&str>) -> Vec<u8> {
+    let mut status = b"Protrusion id 4\0".to_vec();
+    if let Some(recipe) = recipe {
+        status.extend_from_slice(b"\xf7\x01\x04\x83\x95\xf6\x01Sweep 1\0\xf6\x00");
+        status.extend_from_slice(recipe.as_bytes());
+        status.push(0);
+    }
+    build_prt(
+        "c",
+        &[
+            (
+                "AllFeatur",
+                vec![4, 0xeb, 0x04, 0xe3, 0xf6, 0x83, 0x95, 0xe1, form],
+            ),
+            ("MdlStatus", status),
+        ],
+    )
+}
+
+#[test]
+fn a_trajectory_sweep_form_decodes_as_a_sweep_with_an_unread_path() {
+    use crate::loss::CreoLossCode;
+    for (recipe, form_only) in [(None, true), (Some("featvarswp"), false)] {
+        let result = crate::test_support::decode_prt(&protrusion_row(4, recipe));
+        let feature = design::feature(result.ir(), 4);
+        let FeatureOperation::Sweep(sweep) = &feature.definition.operation else {
+            panic!("a sweep: {:#?}", feature.definition.operation);
+        };
+        assert_eq!(sweep.path.picks, Picks::Unread);
+        assert_eq!(sweep.output.boolean, Some(Boolean::NewBody));
+        assert_eq!(sweep.output.body, None);
+        assert_eq!(
+            wire::coverage_count(
+                result.report(),
+                crate::coverage::TRANSFERRED_INCOMPLETE_PATH_SWEEP_FEATURE_COUNT.as_str()
+            ),
+            1
+        );
+        let reports = |code: CreoLossCode| {
+            let kind = code.kind();
+            result.report().losses.iter().any(|loss| loss.code == kind)
+        };
+        assert!(reports(CreoLossCode::FeatureSweepSectionConstantAssumed));
+        assert_eq!(reports(CreoLossCode::FeatureSweepBlendFormOnly), form_only);
+        assert!(!reports(CreoLossCode::FeatureSweepPathInferred));
+    }
+}
+
+#[test]
+fn a_sweep_form_beside_another_recipe_stays_native() {
+    for recipe in ["protblend", "protextrude", "unknownrecipe"] {
+        let result = crate::test_support::decode_prt(&protrusion_row(4, Some(recipe)));
+        let feature = design::feature(result.ir(), 4);
+        assert_eq!(design::native_kind(feature), "creo:917", "{recipe}");
     }
 }

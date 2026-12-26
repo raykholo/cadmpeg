@@ -291,3 +291,64 @@ fn hole_direction_requires_agreement_of_all_placements() {
         );
     }
 }
+
+#[test]
+fn a_sweep_path_is_its_curves_or_else_its_sketch() {
+    use crate::decode::operation::{Sweep, SweepPath};
+    let names = names();
+    let frame = frame();
+    let curve =
+        crate::decode::sketch_ids::sketch_entity_id(&sketch(), 5).expect("sketch entity id");
+    let sections = [crate::decode::section::test_support::section(
+        &sketch(),
+        Vec::new(),
+        Vec::new(),
+    )];
+    let scan = crate::test_support::empty_container_scan();
+    // The feature that takes the sketch as its profile owns it. Feature 10
+    // precedes the sweep, and feature 60 is not in the timeline.
+    let path_of = |consumer: u32, curves: Option<Vec<_>>| -> Vec<PickTarget> {
+        let consumer = FeatureRecord::new(
+            feature(consumer),
+            extrude([0.0, 0.0, 1.0], ExtrudeExtent::OneSided(depth(1.0))),
+        );
+        let record = FeatureRecord::new(
+            feature(50),
+            Operation::Sweep(Sweep {
+                profile: Profile::Unread,
+                path: Some(SweepPath {
+                    sketch: sketch(),
+                    curves,
+                }),
+                effect: Effect::Join,
+                solid: Some(true),
+                witnessed: true,
+            }),
+        );
+        let owners = Owners::new(&scan, &[&consumer, &record], &sections).expect("owners");
+        let stated = Stated {
+            frames: BTreeMap::from([(&sections[0].id, Some(&frame))]),
+            owners: &owners,
+            names: &names,
+        };
+        let projected = super::operation(&record, &stated).expect("operation");
+        assert!(projected.partial);
+        let FeatureOperation::Sweep(sweep) = projected.operation else {
+            panic!("sweep");
+        };
+        match sweep.path.picks {
+            Picks::Named(picks) => picks
+                .as_slice()
+                .iter()
+                .map(|pick| pick.target.clone())
+                .collect(),
+            _ => Vec::new(),
+        }
+    };
+    assert_eq!(
+        path_of(10, Some(vec![curve.clone()])),
+        [PickTarget::SketchEntity(curve)]
+    );
+    assert_eq!(path_of(10, None), [PickTarget::Sketch(sketch())]);
+    assert!(path_of(60, None).is_empty());
+}

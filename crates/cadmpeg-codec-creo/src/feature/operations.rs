@@ -288,6 +288,156 @@ pub(crate) struct FeatureReferenceName {
     pub(crate) offset: usize,
 }
 
+/// The reference type of a feature reference to a curve chain.
+pub(crate) const CURVE_CHAIN_REFERENCE: u32 = 3;
+
+/// One curve-chain entry in the reference list of a feature.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct CurveChainReference {
+    /// Feature that owns the reference list.
+    pub(crate) referencing_feature_id: u32,
+    /// Feature that the entry names.
+    pub(crate) feature_id: u32,
+    pub(crate) reference_type: u32,
+    /// Stored feature-name bytes without the NUL terminator.
+    pub(crate) name_bytes: Vec<u8>,
+    /// Curves of the chain.
+    pub(crate) member_ids: Vec<u32>,
+    pub(crate) offset: usize,
+}
+
+struct ReferenceListHead {
+    feature_id: u32,
+    count: u32,
+    start: usize,
+    entries: usize,
+}
+
+/// `<feature-id> f6 [f7 <class>] f8 <count> f7 <array> fb e3 f7 <array + 1>`
+fn reference_list_head(payload: &[u8], marker: usize) -> Option<ReferenceListHead> {
+    (payload.get(marker) == Some(&0xf6)).then_some(())?;
+    let wide = marker
+        .checked_sub(2)
+        .filter(|&start| matches!(payload.get(start), Some(0x80..=0xbf)));
+    let start = match wide {
+        Some(start) => start,
+        None => marker.checked_sub(1)?,
+    };
+    let (feature_id, _) = psb::compact_int(payload, start);
+    let mut cursor = marker.checked_add(1)?;
+    if payload.get(cursor) == Some(&psb::token::ENTITY_REF) {
+        cursor = psb::reference_id(payload, cursor.checked_add(1)?).ok()?.1;
+    }
+    (payload.get(cursor) == Some(&psb::token::ARRAY_OPEN)).then_some(())?;
+    let (count, after_count) = psb::compact_int(payload, cursor.checked_add(1)?);
+    (payload.get(after_count) == Some(&psb::token::ENTITY_REF)).then_some(())?;
+    let (array, after_array) = psb::reference_id(payload, after_count.checked_add(1)?).ok()?;
+    let entry_class_start = after_array.checked_add(3)?;
+    (payload.get(after_array..entry_class_start) == Some(&[0xfb, 0xe3, psb::token::ENTITY_REF]))
+        .then_some(())?;
+    let (entry_class, entries) = psb::reference_id(payload, entry_class_start).ok()?;
+    (array.checked_add(1) == Some(entry_class)).then_some(())?;
+    Some(ReferenceListHead {
+        feature_id,
+        count,
+        start,
+        entries,
+    })
+}
+
+/// Decode the reference-list entries that carry a curve chain: a name entry, one
+/// attribute byte, then `f8 <count>` and the curve identifiers. A list ends at
+/// the next list head, or after its declared number of name entries.
+pub(crate) fn curve_chain_references(payload: &[u8]) -> Vec<CurveChainReference> {
+    let heads = (0..payload.len())
+        .filter_map(|marker| reference_list_head(payload, marker))
+        .collect::<Vec<_>>();
+    let ends = heads
+        .iter()
+        .skip(1)
+        .map(|next| next.start)
+        .chain(std::iter::once(payload.len()));
+    let mut chains = Vec::new();
+    for (head, end) in heads.iter().zip(ends) {
+        let mut cursor = head.entries;
+        let mut read = 0;
+        while cursor < end && read < head.count {
+            let Some((name, after)) = name_entry(payload, cursor) else {
+                cursor += 1;
+                continue;
+            };
+            read += 1;
+            cursor = after;
+            let Some(member_ids) = chain_members(payload, after) else {
+                continue;
+            };
+            chains.push(CurveChainReference {
+                referencing_feature_id: head.feature_id,
+                feature_id: name.feature_id,
+                reference_type: name.reference_type,
+                name_bytes: name.name_bytes,
+                member_ids,
+                offset: name.offset,
+            });
+        }
+    }
+    chains
+}
+
+/// The `f8 <count> <ids>` array one attribute byte after a name entry.
+fn chain_members(payload: &[u8], attribute: usize) -> Option<Vec<u32>> {
+    let open = attribute.checked_add(1)?;
+    (payload.get(open) == Some(&psb::token::ARRAY_OPEN)).then_some(())?;
+    let (count, mut cursor) = psb::compact_int(payload, open.checked_add(1)?);
+    let mut members = Vec::new();
+    for _ in 0..count {
+        let (member, next) = psb::reference_id(payload, cursor).ok()?;
+        members.push(member);
+        cursor = next;
+    }
+    (!members.is_empty()).then_some(members)
+}
+
+/// Read `<own-ref-id> <reference-type> <feature-id> <name> 00 <own-ref-id>
+/// <own-ref-id>` at `start`, and the offset after it. The entry offset is
+/// `start`.
+fn name_entry(payload: &[u8], start: usize) -> Option<(FeatureReferenceName, usize)> {
+    let (own_reference_id, after_reference) = psb::compact_int(payload, start);
+    let (reference_type, after_type) = psb::compact_int(payload, after_reference);
+    let (feature_id, name_start) = psb::compact_int(payload, after_type);
+    if after_reference == start
+        || after_type == after_reference
+        || name_start == after_type
+        || feature_id == 0
+    {
+        return None;
+    }
+    let tail = payload.get(name_start..)?;
+    let length = tail.iter().take(256).position(|byte| *byte == 0)?;
+    let name_bytes = tail.get(..length)?;
+    if name_bytes.is_empty() || name_bytes.iter().any(u8::is_ascii_control) {
+        return None;
+    }
+    let close_start = name_start.checked_add(length)?.checked_add(1)?;
+    let (first_close, after_first_close) = psb::compact_int(payload, close_start);
+    let (second_close, after_second_close) = psb::compact_int(payload, after_first_close);
+    if after_first_close == close_start
+        || after_second_close == after_first_close
+        || first_close != own_reference_id
+        || second_close != own_reference_id
+    {
+        return None;
+    }
+    let entry = FeatureReferenceName {
+        feature_id,
+        name_bytes: name_bytes.to_vec(),
+        own_reference_id,
+        reference_type,
+        offset: start,
+    };
+    Some((entry, after_second_close))
+}
+
 pub(crate) fn reference_names(payload: &[u8]) -> Vec<FeatureReferenceName> {
     let mut names = Vec::new();
     let Some(last) = payload.len().checked_sub(2) else {
@@ -297,43 +447,9 @@ pub(crate) fn reference_names(payload: &[u8]) -> Vec<FeatureReferenceName> {
         if payload.get(offset..offset + 2) != Some(&[psb::token::ENTITY_REF, 0x71]) {
             continue;
         }
-        let (own_reference_id, after_reference) = psb::compact_int(payload, offset + 2);
-        let (reference_type, after_type) = psb::compact_int(payload, after_reference);
-        let (feature_id, name_start) = psb::compact_int(payload, after_type);
-        if after_reference == offset + 2
-            || after_type == after_reference
-            || name_start == after_type
-            || feature_id == 0
-        {
-            continue;
+        if let Some((entry, _)) = name_entry(payload, offset + 2) {
+            names.push(FeatureReferenceName { offset, ..entry });
         }
-        let Some(name_end) = payload
-            .get(name_start..)
-            .and_then(|tail| tail.iter().take(256).position(|byte| *byte == 0))
-            .map(|relative| name_start + relative)
-        else {
-            continue;
-        };
-        let name_bytes = &payload[name_start..name_end];
-        if name_bytes.is_empty() || name_bytes.iter().any(u8::is_ascii_control) {
-            continue;
-        }
-        let (first_close, after_first_close) = psb::compact_int(payload, name_end + 1);
-        let (second_close, after_second_close) = psb::compact_int(payload, after_first_close);
-        if after_first_close == name_end + 1
-            || after_second_close == after_first_close
-            || first_close != own_reference_id
-            || second_close != own_reference_id
-        {
-            continue;
-        }
-        names.push(FeatureReferenceName {
-            feature_id,
-            name_bytes: name_bytes.to_vec(),
-            own_reference_id,
-            reference_type,
-            offset,
-        });
     }
     names
 }
@@ -346,8 +462,28 @@ struct FeatureRecipeBinding {
     offset: usize,
 }
 
-fn recipe_bindings(payload: &[u8]) -> Vec<(u32, FeatureRecipeBinding)> {
-    let mut bindings = Vec::new();
+/// Longest recipe name that a feature name record is read with.
+const RECIPE_NAME_MAX_BYTES: usize = 64;
+
+/// One feature name record of a protrusion or cut: the display name and the
+/// recipe name that follow the feature identifier, root schema class, and
+/// parent feature.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct FeatureNameRecord {
+    pub(crate) feature_id: u32,
+    /// Root feature-definition schema class, 916 or 917.
+    pub(crate) schema: SchemaClass,
+    pub(crate) parent: u32,
+    /// Stored recipe name without its NUL terminator, not limited to the
+    /// recipes that [`FeatureRecipe`] admits.
+    pub(crate) recipe_name: Vec<u8>,
+    pub(crate) offset: usize,
+}
+
+/// Decode every complete feature name record of one feature-state namespace, in
+/// byte order.
+pub(crate) fn name_records(payload: &[u8]) -> Vec<FeatureNameRecord> {
+    let mut records = Vec::new();
     for marker in 0..payload.len() {
         if payload.get(marker) != Some(&psb::token::ENTITY_REF) {
             continue;
@@ -378,22 +514,45 @@ fn recipe_bindings(payload: &[u8]) -> Vec<(u32, FeatureRecipeBinding)> {
         {
             continue;
         }
-        if let Some((_, recipe)) = FEATURE_RECIPES
-            .iter()
-            .find(|(name, _)| payload.get(recipe_start..recipe_start + name.len()) == Some(*name))
-        {
-            bindings.push((
-                feature_id,
+        let Some(recipe_name) = payload.get(recipe_start..).and_then(|tail| {
+            let length = tail
+                .iter()
+                .take(RECIPE_NAME_MAX_BYTES + 1)
+                .position(|byte| *byte == 0)?;
+            tail.get(..length)
+                .filter(|name| !name.is_empty() && name.iter().all(u8::is_ascii_graphic))
+        }) else {
+            continue;
+        };
+        records.push(FeatureNameRecord {
+            feature_id,
+            schema: SchemaClass::from(schema_class),
+            parent: parent_feature_id,
+            recipe_name: recipe_name.to_vec(),
+            offset: marker,
+        });
+    }
+    records
+}
+
+fn recipe_bindings(payload: &[u8]) -> Vec<(u32, FeatureRecipeBinding)> {
+    name_records(payload)
+        .into_iter()
+        .filter_map(|record| {
+            let (_, recipe) = FEATURE_RECIPES.iter().find(|(name, _)| {
+                name.strip_suffix(b"\0".as_slice()) == Some(record.recipe_name.as_slice())
+            })?;
+            Some((
+                record.feature_id,
                 FeatureRecipeBinding {
                     recipe: *recipe,
-                    root_schema_class: SchemaClass::from(schema_class),
-                    parent_feature_id,
-                    offset: marker,
+                    root_schema_class: record.schema,
+                    parent_feature_id: record.parent,
+                    offset: record.offset,
                 },
-            ));
-        }
-    }
-    bindings
+            ))
+        })
+        .collect()
 }
 
 fn agreeing_recipe_binding(bindings: &[FeatureRecipeBinding]) -> Option<FeatureRecipeBinding> {
@@ -656,5 +815,7 @@ pub(crate) fn project_states(states: &[FeatureOperationState]) -> Vec<FeatureOpe
 
 #[cfg(test)]
 mod tests {
+    mod curve_chains;
     mod item_names;
+    mod name_records;
 }

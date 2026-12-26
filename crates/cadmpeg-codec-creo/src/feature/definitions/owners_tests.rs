@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 
+use crate::feature::definitions::bind_curve_chain_owners;
 use crate::feature::definitions::bind_replay_definition_owners;
 use crate::feature::definitions::bind_section_owners;
 use crate::feature::definitions::bind_trimmed_definition_owners;
@@ -9,16 +10,21 @@ use crate::feature::definitions::FeatureDefinition;
 use crate::feature::definitions::FeatureOrderRow;
 use crate::feature::definitions::FeatureOrderTable;
 use crate::feature::definitions::FeatureSection3d;
+use crate::feature::definitions::FeatureSegmentKind;
 use crate::feature::definitions::FeatureTrimEntity;
 use crate::feature::definitions::FeatureTrimEntityTable;
 use crate::feature::definitions::TrimEntityKind;
+use crate::feature::entity::EntryPayload;
 use crate::feature::entity::FeatureEntityTable;
 use crate::feature::entity::FeatureEntityTableEntry;
+use crate::feature::operations::CurveChainReference;
 use crate::feature::operations::FeatureOperation;
 use crate::feature::operations::FeatureRecipe;
 use crate::feature::operations::OperationKind;
 use crate::feature::operations::OperationName;
-use crate::test_support::feature_entity_table;
+use crate::test_support::{
+    blank_definition, feature_entity_table, feature_segment, segment_table, table_entry,
+};
 use std::collections::BTreeSet;
 
 fn pending_replay(external_ids: &[u32]) -> FeatureDefinition {
@@ -343,4 +349,106 @@ fn an_owner_names_a_definition_without_an_identifier_only_when_no_other_definiti
         ..pending_replay(&[])
     };
     assert_eq!(ids(vec![with(None, Some(247)), bound]), [0, 247]);
+}
+
+fn path_sketch(owner: u32, name: &str) -> FeatureDefinition {
+    FeatureDefinition {
+        body: [b"gsec_ptr\0\xe0\x0aname\0", name.as_bytes(), b"\0"].concat(),
+        segments: Some(segment_table(vec![feature_segment(
+            FeatureSegmentKind::Line([1, 2]),
+            5,
+            0,
+        )])),
+        ..blank_definition(0, Some(owner))
+    }
+}
+
+/// The table of a sketch feature whose curve 71 is drawn by section entity 5,
+/// with the entity `held` where the feature holds one.
+fn curve_table(feature_id: u32, held: Option<u32>) -> FeatureEntityTable {
+    let curve = FeatureEntityTableEntry {
+        payload: EntryPayload::SketchCurve { source: 5 },
+        ..table_entry(71, 0, None)
+    };
+    let held = held.map(|entity_id| table_entry(entity_id, 200, None));
+    feature_entity_table(feature_id, 81, std::iter::once(curve).chain(held).collect())
+}
+
+fn curve_chain(feature_id: u32, reference_type: u32) -> CurveChainReference {
+    CurveChainReference {
+        referencing_feature_id: 74,
+        feature_id,
+        reference_type,
+        name_bytes: b"PATH".to_vec(),
+        member_ids: vec![71],
+        offset: 0,
+    }
+}
+
+fn chain_owners(
+    definitions: Vec<FeatureDefinition>,
+    chains: &[CurveChainReference],
+    tables: &[FeatureEntityTable],
+) -> Vec<Option<u32>> {
+    bind_curve_chain_owners(definitions, chains, tables)
+        .iter()
+        .map(|definition| definition.identity.owner_feature_id())
+        .collect()
+}
+
+#[test]
+fn a_curve_chain_gives_the_sketch_feature_the_section_that_draws_its_curves() {
+    let tables = [curve_table(67, Some(68))];
+    let chain = [curve_chain(67, 3)];
+    assert_eq!(
+        chain_owners(vec![path_sketch(68, "PATH")], &chain, &tables),
+        [Some(67)]
+    );
+    // A section that one chain assigned is not taken by the next.
+    assert_eq!(
+        chain_owners(
+            vec![path_sketch(68, "PATH")],
+            &[curve_chain(67, 3), curve_chain(69, 3)],
+            &[curve_table(67, Some(68)), curve_table(69, Some(67))],
+        ),
+        [Some(67)]
+    );
+}
+
+#[test]
+fn a_curve_chain_leaves_an_owner_that_its_records_do_not_replace() {
+    let held = || curve_table(67, Some(68));
+    for (label, definitions, reference_type, table) in [
+        ("foreign owner", vec![path_sketch(75, "PATH")], 3, held()),
+        ("reference type", vec![path_sketch(68, "PATH")], 0, held()),
+        ("section name", vec![path_sketch(68, "OTHER")], 3, held()),
+        (
+            "repeated name",
+            vec![path_sketch(68, "PATH"), path_sketch(75, "PATH")],
+            3,
+            held(),
+        ),
+        (
+            "owned section",
+            vec![path_sketch(68, "PATH"), path_sketch(67, "OTHER")],
+            3,
+            held(),
+        ),
+        (
+            "table of another feature",
+            vec![path_sketch(68, "PATH")],
+            3,
+            curve_table(68, None),
+        ),
+    ] {
+        let stored = definitions
+            .iter()
+            .map(|definition| definition.identity.owner_feature_id())
+            .collect::<Vec<_>>();
+        assert_eq!(
+            chain_owners(definitions, &[curve_chain(67, reference_type)], &[table]),
+            stored,
+            "{label}"
+        );
+    }
 }

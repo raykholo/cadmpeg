@@ -87,6 +87,9 @@ pub(super) fn project(
     losses.extend(flange_loss_notes(
         timeline.iter().map(|record| &record.operation),
     ));
+    losses.extend(path_sweep_loss_notes(
+        timeline.iter().map(|record| &record.operation),
+    ));
     let walls = timeline
         .iter()
         .filter(|record| {
@@ -164,6 +167,31 @@ pub(super) fn project(
             &assumed,
         ),
     );
+    let (mut run_paths, mut sketch_paths) = (Vec::new(), Vec::new());
+    for record in &timeline {
+        let Operation::Sweep(sweep) = &record.operation else {
+            continue;
+        };
+        match &sweep.path {
+            Some(path) if path.curves.is_some() => run_paths.push(record.id.to_string()),
+            Some(_) => sketch_paths.push(record.id.to_string()),
+            None => {}
+        }
+    }
+    for (text, names) in [
+        (
+            "The path of each sweep is the curves that its one curve reference names; their role is not stored",
+            &run_paths,
+        ),
+        (
+            "The path of each sweep is the sketch that its one curve reference names, because a curve of the reference states no end points; its role is not stored",
+            &sketch_paths,
+        ),
+    ] {
+        losses.extend(
+            crate::loss::CreoLossCode::FeatureSweepPathInferred.notes_naming(text, names),
+        );
+    }
     for record in timeline
         .iter()
         .filter(|record| matches!(record.operation, Operation::Shell { side: Some(_), .. }))
@@ -225,6 +253,7 @@ pub(super) fn mark_inferred(
         .filter(|record| match &record.operation {
             Operation::Extrude(extrude) => extrude.effect.is_inferred(),
             Operation::Revolve(revolve) => revolve.effect.is_inferred(),
+            Operation::Sweep(sweep) => sweep.effect.is_inferred(),
             _ => false,
         })
         .map(|record| &record.id)
@@ -487,6 +516,28 @@ fn project_feature(
 
 #[cfg(test)]
 mod tests;
+
+fn path_sweep_loss_notes<'a>(operations: impl IntoIterator<Item = &'a Operation>) -> Vec<LossNote> {
+    let (mut sweeps, mut unwitnessed) = (0_usize, 0_usize);
+    for operation in operations {
+        if let Operation::Sweep(sweep) = operation {
+            sweeps += 1;
+            unwitnessed += usize::from(!sweep.witnessed);
+        }
+    }
+    let mut notes = Vec::new();
+    if sweeps != 0 {
+        notes.push(crate::loss::CreoLossCode::FeatureSweepSectionConstantAssumed.note(format!(
+            "{sweeps} trajectory sweep feature(s) are stated with a constant section; no read field separates a constant section from a variable one."
+        )));
+    }
+    if unwitnessed != 0 {
+        notes.push(crate::loss::CreoLossCode::FeatureSweepBlendFormOnly.note(format!(
+            "{unwitnessed} trajectory sweep feature(s) are read from the feature form alone, without a feature name record."
+        )));
+    }
+    notes
+}
 
 fn flange_loss_notes<'a>(
     operations: impl IntoIterator<Item = &'a crate::decode::operation::Operation>,
