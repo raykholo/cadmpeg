@@ -58,6 +58,7 @@ mod geometric_relationship;
 pub(in crate::design_v11) use geometric_relationship::GeometricInputs;
 
 const MM_PER_CM: f64 = 10.0;
+const UNRESOLVED_MEMBER_OPTION: &str = "f3d:unresolved_member.";
 
 #[derive(Clone, Copy, Default)]
 pub(super) struct Source<'a> {
@@ -497,7 +498,9 @@ pub(super) fn project(
     let mut native_ranges = Vec::new();
     let mut unread_ranges = Vec::new();
     let mut omitted = Vec::new();
+    let mut unplaced_owners = Vec::new();
     let mut unplaced_origins = Vec::new();
+    let mut unresolved_members = Vec::new();
     let mut assumed_ranges = Vec::new();
     let mut assumed_senses = Vec::new();
     let mut driven = Vec::new();
@@ -571,8 +574,24 @@ pub(super) fn project(
                 continue;
             }
         };
+        if site
+            .context_owner
+            .is_some_and(|component| inputs.places.placement(component, owner).is_err())
+        {
+            unplaced_owners.push(format!("{} (assembly joint {})", feature.id, joint.id));
+        }
         if source.group && site.assumes_an_origin(joint) {
             unplaced_origins.push(feature.id.to_string());
+        }
+        if let FeatureOperation::RigidGroup(group) = &operation {
+            let members = group
+                .native_options
+                .keys()
+                .filter(|name| name.as_str().starts_with(UNRESOLVED_MEMBER_OPTION))
+                .count();
+            if members > 0 {
+                unresolved_members.push(format!("{} ({members} members)", feature.id));
+            }
         }
         if cleared {
             omitted.push(feature.id.to_string());
@@ -609,13 +628,16 @@ pub(super) fn project(
         if ball && lanes.iter().flatten().any(DesignJointLimitLanes::is_set) {
             native_ranges.push(format!("{} (assembly joint {})", feature.id, joint.id));
         }
-        if source
-            .motion
-            .is_some_and(|motion| leaves_a_range_unread(motion, &operation))
+        let (unread, assumed_range) =
+            native_limits(source.motion, scope_limits(&joint.form), &operation);
+        if unread
+            || source
+                .motion
+                .is_some_and(|motion| leaves_a_range_unread(motion, &operation))
         {
             unread_ranges.push(format!("{} (assembly joint {})", feature.id, joint.id));
         }
-        if source.motion.is_some_and(has_two_maxima) {
+        if assumed_range || source.motion.is_some_and(has_two_maxima) {
             assumed_ranges.push(format!("{} (assembly joint {})", feature.id, joint.id));
         }
         if source.motion.is_some_and(is_driven) {
@@ -644,6 +666,13 @@ pub(super) fn project(
             "{} Fusion joint feature(s) keep an unresolved operation: {}",
             unprojected.len(),
             unprojected.join(", ")
+        )));
+    }
+    if !unplaced_owners.is_empty() {
+        losses.push(F3dLossCode::AssemblyOperandDescentUnresolved.note(format!(
+            "{} Fusion joint feature(s) pick through an assembly that does not place their own component exactly once; the picks do not state that place: {}",
+            unplaced_owners.len(),
+            unplaced_owners.join(", ")
         )));
     }
     if !unframed.is_empty() {
@@ -688,6 +717,13 @@ pub(super) fn project(
             unplaced_origins.join(", ")
         )));
     }
+    if !unresolved_members.is_empty() {
+        losses.push(F3dLossCode::AssemblyOperandDescentUnresolved.note(format!(
+            "{} Fusion rigid group(s) have members that resolve to no occurrence, which they keep as native options: {}",
+            unresolved_members.len(),
+            unresolved_members.join(", ")
+        )));
+    }
     if !native_ranges.is_empty() {
         losses.push(F3dLossCode::AssemblyJointAngularLimitsNative.note(format!(
             "{} Fusion ball joint feature(s) keep the ranges and the rests of their rotations as native options, because the joint record does not state the pitch and yaw directions: {}",
@@ -697,7 +733,7 @@ pub(super) fn project(
     }
     if !unread_ranges.is_empty() {
         losses.push(F3dLossCode::AssemblyJointLimitsUnread.note(format!(
-            "{} Fusion joint feature(s) have a freedom whose range is not stated, because its lane in the joint record is absent or holds a refused flag or value: {}",
+            "{} Fusion joint feature(s) have a range that is not stated, because the lane of its freedom in the joint record is absent, holds a refused flag or value, sets one of its two limit flags, or has a minimum above its maximum, or because the range of the scope fits no freedom: {}",
             unread_ranges.len(),
             unread_ranges.join(", ")
         )));
@@ -711,7 +747,7 @@ pub(super) fn project(
     }
     if !assumed_ranges.is_empty() {
         losses.push(F3dLossCode::AssemblyJointLimitsAssumed.note(format!(
-            "{} Fusion joint feature(s) state the range of a rotation from the joint record, where a motion record stores another maximum: {}",
+            "{} Fusion joint feature(s) state one of two stored ranges that differ: the range of the joint record, where a motion record stores another maximum or the scope stores another range, or the range of the scope, where the joint record gives none: {}",
             assumed_ranges.len(),
             assumed_ranges.join(", ")
         )));
@@ -1215,15 +1251,15 @@ impl<'a> Site<'_, 'a> {
             if seen.contains(&ordinal) {
                 continue;
             }
-            let Some(path) = locator.qualifier.occurrence_path() else {
-                continue;
+            let listing = match locator.qualifier.occurrence_path() {
+                Some(path) => path
+                    .occurrence_guids()
+                    .iter()
+                    .map(|key| key.value.as_str())
+                    .collect::<Vec<_>>()
+                    .join("/"),
+                None => format!("record {}", locator.frame.reference_record_index),
             };
-            let listing = path
-                .occurrence_guids()
-                .iter()
-                .map(|key| key.value.as_str())
-                .collect::<Vec<_>>()
-                .join("/");
             if let Some(frame) =
                 crate::design::components::neutral_affine(locator.frame.transform.rows())
             {
@@ -1277,6 +1313,89 @@ fn offset(stated: &ScopeMotion, opposed: bool) -> JointOffset {
         y: length(along(y * cos - x * sin)),
         z: length(along(z)),
         angle: Angle::new(along(stated.angle.get())).map(Dimension::Literal),
+    }
+}
+
+fn native_limits(
+    motion: Option<&DesignJointMotion>,
+    scope: Option<&ScopeLimits>,
+    operation: &FeatureOperation,
+) -> (bool, bool) {
+    let FeatureOperation::Joint(design) = operation else {
+        return (false, false);
+    };
+    let JointKind::Motion {
+        motion: kind,
+        limits,
+        ..
+    } = &design.kind
+    else {
+        return (false, false);
+    };
+    if matches!(kind, JointMotion::Native(_)) {
+        return (false, false);
+    }
+    let named = |ending: &str| {
+        design
+            .native_options
+            .keys()
+            .any(|name| name.as_str().ends_with(ending))
+    };
+    let bounded = limits.iter().any(|entry| match entry {
+        AxisLimits::Rotation { limits, .. } => limits.is_some(),
+        AxisLimits::Translation { limits, .. } => limits.is_some(),
+    });
+    let several = motion.is_some_and(|motion| motion.freedoms.len() > 1);
+    let lane = !matches!(kind, JointMotion::Ball) && named("limit_first_flag");
+    let unmatched = named("scope_limit_minimum")
+        && scope.is_some_and(|scope| !limits.iter().any(|entry| states_range(entry, scope)));
+    (
+        lane && (several || !bounded) || unmatched && !bounded,
+        lane && !several && bounded || unmatched && bounded,
+    )
+}
+
+const EPS_SAME_LIMIT_RELATIVE: f64 = 1.0e-9;
+
+fn states_range(entry: &AxisLimits, scope: &ScopeLimits) -> bool {
+    let range = match (entry, scope.kind) {
+        (
+            AxisLimits::Rotation {
+                limits: Some(limits),
+                ..
+            },
+            DesignAssemblyLimitKind::Angular,
+        ) => literal_range(limits, Angle::get),
+        (
+            AxisLimits::Translation {
+                limits: Some(limits),
+                ..
+            },
+            DesignAssemblyLimitKind::Linear,
+        ) => literal_range(limits, Length::get),
+        _ => None,
+    };
+    range.is_some_and(|(minimum, maximum)| {
+        let same = |a: f64, b: f64| {
+            (a - b).abs() <= EPS_SAME_LIMIT_RELATIVE * a.abs().max(b.abs()).max(1.0)
+        };
+        same(minimum, scope.minimum.get()) && same(maximum, scope.maximum.get())
+    })
+}
+
+fn scope_limits(form: &JointForm) -> Option<&ScopeLimits> {
+    match form {
+        JointForm::Motion(stated) => stated.limits.as_ref(),
+        JointForm::Gears { .. } | JointForm::RackPinion { .. } => None,
+    }
+}
+
+fn literal_range<Q: Copy>(limits: &Bounds<Q>, get: impl Fn(Q) -> f64) -> Option<(f64, f64)> {
+    match (&limits.min, &limits.max) {
+        (Some(Dimension::Literal(minimum)), Some(Dimension::Literal(maximum))) => {
+            Some((get(*minimum), get(*maximum)))
+        }
+        _ => None,
     }
 }
 
