@@ -131,6 +131,7 @@ fn a_section_cache_stops_its_margin_at_a_support_end() {
     let spine = CurveGeometry::Solved(SolvedCurveGeometry::Line(
         LineCurve::try_new(Point3::new(1.0, 0.0, 1.0), Vector3::new(0.0, 1.0, 0.0)).unwrap(),
     ));
+    let spine = ProjectedSpine::new(&spine);
     let boundary = [
         Point3::new(1.0, 0.0, 0.0),
         Point3::new(0.0, 0.0, 1.0),
@@ -207,6 +208,7 @@ fn moving_section_contacts_keep_the_same_margin_control_points() {
     let spine = CurveGeometry::Solved(SolvedCurveGeometry::Line(
         LineCurve::try_new(Point3::new(0.0, 1.0, 1.0), Vector3::new(1.0, 0.0, 0.0)).unwrap(),
     ));
+    let spine = ProjectedSpine::new(&spine);
     let boundary = [Point3::new(0.0, 1.0, 0.0), Point3::new(10.0, 1.0, 0.0)];
     let inputs = BlendInputs {
         spine: &spine,
