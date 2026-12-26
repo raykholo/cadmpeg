@@ -117,3 +117,17 @@ fn duplicate_primitive_section_namespace_is_refused() {
 
 mod parent_features;
 mod unit_selection;
+
+#[test]
+fn a_scan_places_the_later_section_of_a_blend() {
+    use crate::test_support::blend::{blend_part, BlendPart};
+    let scan = super::scan_bytes_ok(blend_part(&BlendPart::default()));
+    let [first, later] = scan.features.section_transforms.as_slice() else {
+        panic!("two section frames: {:?}", scan.features.section_transforms);
+    };
+    assert_eq!(first.origin(), [0.0, 0.0, 0.0]);
+    assert!(!first.axes_inferred);
+    assert_eq!(later.origin(), [0.0, 0.0, 20.0]);
+    assert_eq!(later.u_axis(), first.u_axis());
+    assert!(later.axes_inferred);
+}

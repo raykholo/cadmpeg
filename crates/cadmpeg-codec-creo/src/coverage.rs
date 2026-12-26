@@ -311,6 +311,8 @@ pub(crate) const TRANSFERRED_GEOMETRY_GENERATOR_FEATURE_COUNT: CoverageKey =
     CoverageKey::new("transferred_geometry_generator_feature_count");
 pub(crate) const TRANSFERRED_HOLE_FEATURE_COUNT: CoverageKey =
     CoverageKey::new("transferred_hole_feature_count");
+pub(crate) const TRANSFERRED_INCOMPLETE_BLEND_FEATURE_COUNT: CoverageKey =
+    CoverageKey::new("transferred_incomplete_blend_feature_count");
 pub(crate) const TRANSFERRED_INCOMPLETE_CHAMFER_FEATURE_COUNT: CoverageKey =
     CoverageKey::new("transferred_incomplete_chamfer_feature_count");
 pub(crate) const TRANSFERRED_INCOMPLETE_DRAFT_FEATURE_COUNT: CoverageKey =
@@ -1500,6 +1502,7 @@ const ALL: &[CoverageKey] = &[
     TRANSFERRED_FIRST_INSTANCE_PROTOTYPE_SURFACE_COUNT,
     TRANSFERRED_GEOMETRY_GENERATOR_FEATURE_COUNT,
     TRANSFERRED_HOLE_FEATURE_COUNT,
+    TRANSFERRED_INCOMPLETE_BLEND_FEATURE_COUNT,
     TRANSFERRED_INCOMPLETE_CHAMFER_FEATURE_COUNT,
     TRANSFERRED_INCOMPLETE_DRAFT_FEATURE_COUNT,
     TRANSFERRED_INCOMPLETE_EXTRUDE_FEATURE_COUNT,

@@ -31,6 +31,8 @@ use crate::feature::definitions::{
 use crate::feature::entity::FeatureEntityTableEntry;
 use crate::surface::SurfaceParameterRecord;
 
+mod blend;
+
 const NO_SOURCES: PlacementSources<'static> = PlacementSources {
     datums: &[],
     surface_rows: &[],

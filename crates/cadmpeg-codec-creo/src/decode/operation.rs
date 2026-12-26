@@ -166,6 +166,17 @@ pub(super) struct Sweep {
     pub(super) witnessed: bool,
 }
 
+/// Sections joined into one solid or sheet.
+#[derive(Debug, Clone, PartialEq)]
+pub(super) struct Blend {
+    /// The sections that the feature owns, in stored order.
+    pub(super) sections: Vec<SketchId>,
+    pub(super) effect: Effect,
+    pub(super) solid: Option<bool>,
+    /// Whether a feature name record states the blend beside the feature form.
+    pub(super) witnessed: bool,
+}
+
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub(super) enum HoleForm {
     Simple,
@@ -336,6 +347,7 @@ pub(super) enum Operation {
     Extrude(Extrude),
     Revolve(Revolve),
     Sweep(Sweep),
+    Blend(Blend),
     Hole(Hole),
     Round(Round),
     Chamfer(Chamfer),
@@ -461,6 +473,7 @@ impl Operation {
             },
             Self::Sketch(_)
             | Self::Sweep(_)
+            | Self::Blend(_)
             | Self::DatumPlane(None)
             | Self::CoordinateSystem(None)
             | Self::StoredGeometry

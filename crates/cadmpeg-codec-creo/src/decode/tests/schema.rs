@@ -203,3 +203,10 @@ fn a_sweep_form_beside_another_recipe_stays_native() {
         assert_eq!(design::native_kind(feature), "creo:917", "{recipe}");
     }
 }
+
+#[test]
+fn a_blend_form_without_two_owned_sections_stays_native() {
+    let result = crate::test_support::decode_prt(&protrusion_row(8, None));
+    let feature = design::feature(result.ir(), 4);
+    assert_eq!(design::native_kind(feature), "creo:917");
+}

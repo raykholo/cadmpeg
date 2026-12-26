@@ -1185,7 +1185,7 @@ display name alone does not establish suppression or the current operation.
 
 **Need.** Establish complete named and positional creation-array and event ownership, including repeated feature identifiers in separate events. Bind the current form independently of first or last audit occurrence, display text, and other child rows. Keep historical fields distinct from current recipe and dependency authority.
 
-Feature form `4` is a trajectory sweep. No stored field is known to state the
+Feature form `4` is a trajectory sweep and form `8` a blend. No stored field is known to state the
 role of the curve chain in the reference list of a form-`4` feature. No stored
 field is known to tie the section of a form-`4` sweep to the start of its path.
 The sketch plane of the section is a datum of a feature that the sweep owns. A
@@ -1193,7 +1193,9 @@ labelled definition before the section holds placement instructions of type
 `7360` whose first geometry operand is the path sketch feature or one of its
 curves; no read states which end of the path they select. The decoder infers the
 path from that reference and reports `creo/feature.sweep-path-inferred`. A sweep
-that only the feature form states reports `creo/feature.sweep-blend-form-only`.
+or blend that only the feature form states reports
+`creo/feature.sweep-blend-form-only`. A protrusion or cut with a cap face at both
+ends is stated as a solid, with `creo/feature.sweep-solid-inferred`.
 
 Save one trajectory sweep whose path starts away from the model origin with a
 first segment that is parallel to no model axis, with a circle section offset
@@ -2374,6 +2376,14 @@ the placement instructions, `moved_comp`, and `bom_count`.
 **Known.** `creo_prt.md` §2.3 reads `2d` as positive and `46` as negative in the chart bounds, outline corners and local-system origin of positional plane and cylinder rows. The decoder's token walk over a positional surface row still reads `2d` as negative and `46` as positive, and some round-envelope frames take their corners from those tokens. Cone, torus, sphere, spline and fillet rows have no envelope that was checked against their surface.
 
 **Need.** One part with a rounded edge, a cone and a torus whose outlines span both sides of the origin in each axis, saved at two positions that differ by a translation along all three axes, so that each stored coordinate changes by a known signed amount.
+
+### DE-62. Section order and later frame of a blend, and body form of a blend or sweep
+
+**Question.** Which stored fields state the order of the two sections of a form-`8` blend, the in-plane axes of its later section, its section correspondence and end conditions, and whether its result is a solid or a sheet?
+
+**Known.** `creo_prt.md` §6 reads feature form `8` as a blend and states it as a loft of the two sections that the feature owns. No read field states the order of the sections; the decoder takes the order of the stored definitions and reports `creo/feature.blend-section-order-assumed`. The first section stores a section-location frame. The later section stores a sketch-plane identifier, two type-`5` reference planes and their flips, and no frame. The decoder places it where the three planes meet, with the in-plane axes of the first section, and reports `creo/feature.blend-section-axes-inferred`. No read field states the body form. The decoder states a blend or trajectory sweep with a class-`204` and a class-`203` entry in its one generated-entity table as a solid and reports `creo/feature.sweep-solid-inferred`. The start points and the end conditions stay unread, which `creo/feature.sweep-incomplete` reports.
+
+**Need.** One parallel blend of two different rectangles, saved again after each single change: the start point of one section moved to the next corner; the orientation reference of the second section turned by 90 degrees; the two sections exchanged; one end changed from free to tangent; and the solid changed to a surface with capped ends. Compare the feature row and its choice fields, the owned section definitions, the `NovisGeom` plane rows, and the generated-entity table of each save.
 
 ### DE-4495. Constant and variable section of a trajectory sweep
 

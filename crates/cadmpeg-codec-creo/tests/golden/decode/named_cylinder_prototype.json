@@ -765,6 +765,7 @@
       "transferred_geometry_generator_feature_count": 1,
       "transferred_hole_cylinder_count": 0,
       "transferred_hole_feature_count": 0,
+      "transferred_incomplete_blend_feature_count": 0,
       "transferred_incomplete_chamfer_feature_count": 0,
       "transferred_incomplete_draft_feature_count": 0,
       "transferred_incomplete_extrude_feature_count": 0,

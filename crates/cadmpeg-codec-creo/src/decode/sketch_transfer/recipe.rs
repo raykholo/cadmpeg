@@ -56,8 +56,8 @@ pub(in super::super) fn admitted_feature_recipe(
     }
 }
 
-/// Whether a row states the form of a trajectory sweep beside a stored linear
-/// or rotational recipe.
+/// Whether a row states the form of a trajectory sweep or a blend beside a
+/// stored linear or rotational recipe.
 fn feature_form_contradicts_recipe(scan: &ContainerScan, feature_id: u32) -> bool {
     current_feature_recipe(&scan.features.operations, feature_id).is_some()
         && scan
@@ -69,7 +69,13 @@ fn feature_form_contradicts_recipe(scan: &ContainerScan, feature_id: u32) -> boo
                 matches!(
                     row.root_schema_class,
                     Some(SchemaClass::Protrusion | SchemaClass::Cut)
-                ) && row.feature_form() == Some(crate::feature::rows::TRAJECTORY_SWEEP_FORM)
+                ) && matches!(
+                    row.feature_form(),
+                    Some(
+                        crate::feature::rows::TRAJECTORY_SWEEP_FORM
+                            | crate::feature::rows::BLEND_FORM
+                    )
+                )
             })
 }
 

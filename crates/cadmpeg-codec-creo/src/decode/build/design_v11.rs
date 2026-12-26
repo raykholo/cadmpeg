@@ -192,6 +192,19 @@ pub(super) fn project(
             crate::loss::CreoLossCode::FeatureSweepPathInferred.notes_naming(text, names),
         );
     }
+    let inferred_axes = scan
+        .features
+        .section_transforms
+        .iter()
+        .filter(|transform| transform.axes_inferred)
+        .map(|transform| format!("FeatDefs offset {}", transform.offset))
+        .collect::<Vec<_>>();
+    losses.extend(
+        crate::loss::CreoLossCode::FeatureBlendSectionAxesInferred.notes_naming(
+            "The later section of each blend is placed where its stored sketch plane meets the two shared reference planes, with the in-plane axes of the placed section; no read record states that frame",
+            &inferred_axes,
+        ),
+    );
     for record in timeline
         .iter()
         .filter(|record| matches!(record.operation, Operation::Shell { side: Some(_), .. }))
@@ -254,6 +267,7 @@ pub(super) fn mark_inferred(
             Operation::Extrude(extrude) => extrude.effect.is_inferred(),
             Operation::Revolve(revolve) => revolve.effect.is_inferred(),
             Operation::Sweep(sweep) => sweep.effect.is_inferred(),
+            Operation::Blend(blend) => blend.effect.is_inferred(),
             _ => false,
         })
         .map(|record| &record.id)
@@ -518,12 +532,22 @@ fn project_feature(
 mod tests;
 
 fn path_sweep_loss_notes<'a>(operations: impl IntoIterator<Item = &'a Operation>) -> Vec<LossNote> {
-    let (mut sweeps, mut unwitnessed) = (0_usize, 0_usize);
+    let (mut sweeps, mut blends) = (0_usize, 0_usize);
+    let (mut unwitnessed, mut capped) = (0_usize, 0_usize);
     for operation in operations {
-        if let Operation::Sweep(sweep) = operation {
-            sweeps += 1;
-            unwitnessed += usize::from(!sweep.witnessed);
-        }
+        let (witnessed, solid) = match operation {
+            Operation::Sweep(sweep) => {
+                sweeps += 1;
+                (sweep.witnessed, sweep.solid)
+            }
+            Operation::Blend(blend) => {
+                blends += 1;
+                (blend.witnessed, blend.solid)
+            }
+            _ => continue,
+        };
+        unwitnessed += usize::from(!witnessed);
+        capped += usize::from(solid == Some(true));
     }
     let mut notes = Vec::new();
     if sweeps != 0 {
@@ -533,7 +557,20 @@ fn path_sweep_loss_notes<'a>(operations: impl IntoIterator<Item = &'a Operation>
     }
     if unwitnessed != 0 {
         notes.push(crate::loss::CreoLossCode::FeatureSweepBlendFormOnly.note(format!(
-            "{unwitnessed} trajectory sweep feature(s) are read from the feature form alone, without a feature name record."
+            "{unwitnessed} trajectory sweep or blend feature(s) are read from the feature form alone, without a feature name record."
+        )));
+    }
+    if blends != 0 {
+        notes.push(crate::loss::CreoLossCode::FeatureSweepIncomplete.note(format!(
+            "{blends} blend feature(s) are stated as lofts without a section correspondence or end conditions; no read record states either."
+        )));
+        notes.push(crate::loss::CreoLossCode::FeatureBlendSectionOrderAssumed.note(format!(
+            "{blends} blend feature(s) state their two sections in the order of the stored definitions; no read record states which section is the first."
+        )));
+    }
+    if capped != 0 {
+        notes.push(crate::loss::CreoLossCode::FeatureSweepSolidInferred.note(format!(
+            "{capped} trajectory sweep or blend feature(s) are stated as solids because each has a cap face at both ends; no read record states the body form."
         )));
     }
     notes

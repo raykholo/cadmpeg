@@ -15,7 +15,7 @@ use super::super::operation::{
     Effect, FillBoundary, Helix, HelixAxis, HoleForm, HolePlacement, Operand, Operation, Profile,
 };
 
-const FEATURE_KEYS: [CoverageKey; 77] = [
+const FEATURE_KEYS: [CoverageKey; 78] = [
     key::TRANSFERRED_CHAMFER_FEATURE_COUNT,
     key::TRANSFERRED_DRAFT_FEATURE_COUNT,
     key::TRANSFERRED_EXPLICITLY_UNRESOLVED_DRAFT_FEATURE_COUNT,
@@ -23,6 +23,7 @@ const FEATURE_KEYS: [CoverageKey; 77] = [
     key::TRANSFERRED_FILLED_SURFACE_FEATURE_COUNT,
     key::TRANSFERRED_FILLET_FEATURE_COUNT,
     key::TRANSFERRED_HOLE_FEATURE_COUNT,
+    key::TRANSFERRED_INCOMPLETE_BLEND_FEATURE_COUNT,
     key::TRANSFERRED_INCOMPLETE_CHAMFER_FEATURE_COUNT,
     key::TRANSFERRED_INCOMPLETE_DRAFT_FEATURE_COUNT,
     key::TRANSFERRED_INCOMPLETE_EXTRUDE_FEATURE_COUNT,
@@ -140,6 +141,7 @@ pub(super) fn collect_feature_coverage(
         key::TRANSFERRED_INCOMPLETE_EXTRUDE_FEATURE_COUNT,
         key::TRANSFERRED_INCOMPLETE_REVOLVE_FEATURE_COUNT,
         key::TRANSFERRED_INCOMPLETE_PATH_SWEEP_FEATURE_COUNT,
+        key::TRANSFERRED_INCOMPLETE_BLEND_FEATURE_COUNT,
     ]);
     let recognized = tally.sum(&[
         key::TRANSFERRED_INCOMPLETE_HOLE_FEATURE_COUNT,
@@ -225,9 +227,13 @@ fn tally_feature(tally: &mut Tally, scan: &ContainerScan, record: &FeatureRecord
                 ),
             ],
         ),
-        // The orientation of a sweep is not read, so each is incomplete.
+        // The orientation of a sweep and the coupling of blend sections are not
+        // read, so each is incomplete.
         Operation::Sweep(_) => {
             tally.count(key::TRANSFERRED_INCOMPLETE_PATH_SWEEP_FEATURE_COUNT);
+        }
+        Operation::Blend(_) => {
+            tally.count(key::TRANSFERRED_INCOMPLETE_BLEND_FEATURE_COUNT);
         }
         Operation::Revolve(revolve) => tally.operation(
             key::TRANSFERRED_REVOLVE_FEATURE_COUNT,
