@@ -32,11 +32,13 @@ pub(crate) mod configuration_table;
 pub(crate) mod cut_paste;
 pub(crate) mod design_facts;
 pub(crate) mod mesh_feature;
+pub(crate) mod occurrence_tree;
 pub(crate) mod origin_types;
 pub(crate) mod own_path_fixture;
 pub(crate) mod parameter_machinery;
 pub(crate) mod procedural_support;
 pub(crate) mod producers;
+pub(crate) mod remove_instance;
 pub(crate) mod reverse_normal;
 pub(crate) mod sketch_relations;
 pub(crate) mod sketch_text;
@@ -470,6 +472,7 @@ pub(crate) mod protein_fixture;
 
 pub(crate) mod empty_attribute_occurrences;
 pub(crate) mod streams_fixture;
+pub(crate) mod timeline_fixture;
 
 pub(crate) mod zip_fixture;
 

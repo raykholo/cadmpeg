@@ -3,6 +3,7 @@
 use cadmpeg_core::decode::{bounded_len, u64_from_index, DecodeContext, View};
 use cadmpeg_core::CodecError;
 
+use super::parameter_scope::ItemForm;
 use crate::layout::{
     derived_instance_count_prefix as count_prefix, derived_instance_guid_trailer as guid_trailer,
     derived_instance_matrix as matrix_layout, derived_instance_prefix as prefix_layout,
@@ -389,6 +390,46 @@ fn relation_frame(
     scope_record_index: u32,
     owner_type: &str,
 ) -> ReadResult<DesignDerivedInstanceRelation> {
+    let relation = active_relation(ctx, frame)?;
+    if relation.scope_reference.target != u64::from(scope_record_index)
+        || !relation.scope_reference.matches_type(owner_type)
+    {
+        return Err(ReadError::Form);
+    }
+    Ok(relation)
+}
+
+/// The placement-carrier reference of the occurrence relation that `frame`
+/// holds, whichever timeline item its scope reference names.
+pub(in crate::design::decode) fn relation_carrier(
+    ctx: &DecodeContext<'_>,
+    frame: &[u8],
+    form: ItemForm,
+) -> Result<Option<DesignDerivedInstanceReference>, CodecError> {
+    let lengths: &[usize] = match form {
+        ItemForm::Marked => &[crate::layout::component_insert_relation_child_393_58::LEN],
+        ItemForm::Slotted => &[crate::layout::component_insert_relation_345_57::LEN],
+        ItemForm::Unslotted => &[
+            crate::layout::component_insert_relation_345_57::LEN,
+            crate::layout::component_insert_typed_relation_177::LEN,
+        ],
+    };
+    if !lengths.contains(&frame.len()) {
+        return Ok(None);
+    }
+    match active_relation(ctx, frame) {
+        Ok(relation) => Ok(Some(relation.carrier_reference)),
+        Err(ReadError::Form) => Ok(None),
+        Err(ReadError::Codec(error)) => Err(error),
+    }
+}
+
+/// The occurrence relation of a timeline item with a result before the
+/// rollback marker.
+fn active_relation(
+    ctx: &DecodeContext<'_>,
+    frame: &[u8],
+) -> ReadResult<DesignDerivedInstanceRelation> {
     if frame.get(header_layout::LEN..prefix_layout::REFERENCE_MARKER) != Some(&[0; 10]) {
         return Err(ReadError::Form);
     }
@@ -412,10 +453,7 @@ fn relation_frame(
         return Err(ReadError::Form);
     }
     let scope_reference = read_reference(ctx, frame, &mut at)?;
-    if at != frame.len()
-        || scope_reference.target != u64::from(scope_record_index)
-        || !scope_reference.matches_type(owner_type)
-    {
+    if at != frame.len() {
         return Err(ReadError::Form);
     }
     Ok(DesignDerivedInstanceRelation {

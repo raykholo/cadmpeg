@@ -2589,6 +2589,23 @@ impl<'a> F3dDecodeSession<'a> {
                 "{native_visibility} hidden occurrence path(s) retain unbound carriers in native records; admitted occurrence visibility is projected."
             )));
         }
+        self.report
+            .losses
+            .extend(crate::design::decode::removed_occurrences::apply_removals(
+                &mut self.ir.model.occurrences,
+                &parents,
+                &prereqs.design_component_occurrences,
+                prereqs
+                    .xref_table()
+                    .map_or(&[], |table| table.references.as_slice()),
+                crate::design::decode::removed_occurrences::decode_removals(
+                    self.ctx,
+                    self.scan,
+                    &prereqs.design_parameter_scopes,
+                    prereqs.feature_timelines().unwrap_or_default(),
+                )?,
+                &local_components,
+            ));
         self.report.losses.extend(local.losses);
         // The opacity of a body fades its final colour.
         if matches!(finalize_path, FinalizePath::Geometry(_)) {

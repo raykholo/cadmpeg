@@ -280,6 +280,14 @@ pub(crate) enum F3dLossCode {
     /// A placed occurrence whose creating step can stand after the rollback
     /// marker.
     OccurrenceRollbackUnproven,
+    /// Occurrences that a Remove takes out of the design, stated as suppressed.
+    RemovedOccurrenceSuppressed,
+    /// The same, where the effect, the timeline membership or the stored form
+    /// of the Remove is assumed.
+    RemovedOccurrenceAssumed,
+    /// A Remove record that suppresses no occurrence, although no state of it
+    /// is read as inactive.
+    RemovedOccurrenceNative,
     /// A hidden path retains carriers without neutral occurrence bindings.
     OccurrenceVisibilityNative,
     /// A component-path record with only local elements matches no admitted
@@ -1686,6 +1694,9 @@ impl F3dLossCode {
             Self::SavedFreeEdgeBodyUnowned => "assembly.saved-free-edge-body-unowned",
             Self::LocalOccurrenceEnvelopeNative => "assembly.local-occurrence-envelope-native",
             Self::OccurrenceRollbackUnproven => "assembly.occurrence-rollback-unproven",
+            Self::RemovedOccurrenceSuppressed => "assembly.removed-occurrence-suppressed",
+            Self::RemovedOccurrenceAssumed => "assembly.removed-occurrence-assumed",
+            Self::RemovedOccurrenceNative => "assembly.removed-occurrence-native",
             Self::OccurrenceVisibilityNative => "assembly.occurrence-visibility-native",
             Self::LocalComponentPathNative => "assembly.local-component-path-native",
             Self::LocalOccurrenceSourceUnregistered => {
@@ -2737,6 +2748,9 @@ impl F3dLossCode {
             | Self::LocalOccurrenceSourceUnregistered
             | Self::LocalOccurrenceEnvelopeNative
             | Self::OccurrenceRollbackUnproven
+            | Self::RemovedOccurrenceSuppressed
+            | Self::RemovedOccurrenceAssumed
+            | Self::RemovedOccurrenceNative
             | Self::OccurrenceVisibilityNative
             | Self::LocalComponentPathNative
             | Self::LocalOccurrenceEnvelopeSuperseded
@@ -3869,6 +3883,9 @@ impl F3dLossCode {
             | Self::LocalOccurrenceTypeUnregistered
             | Self::LocalOccurrenceEnvelopeNative
             | Self::OccurrenceRollbackUnproven
+            | Self::RemovedOccurrenceSuppressed
+            | Self::RemovedOccurrenceAssumed
+            | Self::RemovedOccurrenceNative
             | Self::LocalComponentPathNative
             | Self::LocalOccurrenceEnvelopeSuperseded
             | Self::RootInstanceDefinitionUnbound
@@ -4192,6 +4209,9 @@ mod tests {
                 "assembly.local-occurrence-envelope-superseded",
                 "assembly.local-occurrence-envelope-native",
                 "assembly.occurrence-rollback-unproven",
+                "assembly.removed-occurrence-suppressed",
+                "assembly.removed-occurrence-assumed",
+                "assembly.removed-occurrence-native",
                 "assembly.occurrence-visibility-native",
                 "assembly.local-component-path-native",
                 "assembly.local-occurrence-type-unregistered",

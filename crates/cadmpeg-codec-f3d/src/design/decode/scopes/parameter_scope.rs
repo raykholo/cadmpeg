@@ -2250,6 +2250,117 @@ pub(super) struct TailStateAt {
     pub(super) flags: usize,
 }
 
+/// The base type of the timeline items.
+pub(crate) const OPERATION_BASE_TYPE_GUID: &str = "A2052F46-21B4-4AAA-9AF1-C371F0AB6CAB";
+/// The base type of the records that a timeline item owns.
+pub(crate) const SCOPE_MEMBER_TYPE: &str = "A0A15D26-1F3B-4120-A3F1-9CDDA189AB74";
+
+/// The layout of the item tails and the occurrence relations of a stream.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(in crate::design::decode) enum ItemForm {
+    /// Tails of 76 bytes, or of 196 bytes with typed references, and relations
+    /// of 57 bytes, or of 177 bytes with typed references.
+    Unslotted,
+    /// Tails of 77 bytes, relations of 57 bytes.
+    Slotted,
+    /// Tails of 78 bytes, relations of 58 bytes.
+    Marked,
+}
+
+impl ItemForm {
+    pub(in crate::design::decode) fn of(meta: &crate::metastream::MetaStream) -> Option<Self> {
+        let version = |guid: &str| {
+            let mut rows = meta.types.iter().filter(|row| {
+                row.module == crate::records::entity_header::DESIGN_MODULE_FUSION
+                    && row.type_guid.as_str().eq_ignore_ascii_case(guid)
+            });
+            let version = rows.next()?.version;
+            rows.next().is_none().then_some(version)
+        };
+        match (
+            version(OPERATION_BASE_TYPE_GUID)?,
+            version(SCOPE_MEMBER_TYPE)?,
+        ) {
+            (3, 1) => Some(Self::Unslotted),
+            (4, 1) => Some(Self::Slotted),
+            (4, 2) => Some(Self::Marked),
+            _ => None,
+        }
+    }
+}
+
+/// The timeline state of a feature item tail of the form `form` that starts
+/// at `kind_end` and ends at the paired header `paired_at`.
+pub(in crate::design::decode) fn item_tail_flags(
+    bytes: &[u8],
+    kind_end: usize,
+    paired_at: usize,
+    form: ItemForm,
+) -> Option<scope::DesignScopeTailFlags> {
+    let tail = bytes.get(kind_end..paired_at)?;
+    let label = tail_label(tail, 0).map_or(0, |(label, _)| label.encode_utf16().count());
+    let plain = |length: usize| {
+        (tail.len() == length + 2 * label)
+            .then(|| plain_scope_tail(bytes, kind_end, paired_at, None))
+            .flatten()
+            .map(|tail| tail.state)
+    };
+    let at = match form {
+        ItemForm::Unslotted => typed_scope_tail(bytes, kind_end, paired_at, false, label)
+            .or_else(|| unslotted_scope_tail(tail, label)),
+        ItemForm::Slotted => plain(crate::layout::unslotted_item_tail::LEN + 1),
+        ItemForm::Marked => plain(named_tail::LEN),
+    }?;
+    read_tail_flags(
+        bytes,
+        kind_end.checked_add(at.state)?,
+        kind_end.checked_add(at.flags)?,
+    )
+}
+
+/// The timeline state offsets of the 76-byte tail, which is the plain 77-byte
+/// form without the zero byte of its null reference slot, after a custom label
+/// of `label` code units.
+fn unslotted_scope_tail(tail: &[u8], label: usize) -> Option<TailStateAt> {
+    use crate::layout::unslotted_item_tail as unslotted;
+    if tail.len() != unslotted::LEN + 2 * label {
+        return None;
+    }
+    let (before, after) = tail.split_at(unslotted::PREVIOUS_HISTORY_STATE_ID + 2 * label);
+    let slotted = [before, &[0], after].concat();
+    let mut at = plain_scope_tail(&slotted, 0, slotted.len(), None)?.state;
+    at.flags -= 1;
+    Some(at)
+}
+
+/// The timeline state whose state bytes start at `state` and whose no-result
+/// flag stands at `flags`.
+fn read_tail_flags(
+    bytes: &[u8],
+    state: usize,
+    flags: usize,
+) -> Option<scope::DesignScopeTailFlags> {
+    let bit = |at: usize| match bytes.get(at)? {
+        0 => Some(false),
+        1 => Some(true),
+        _ => None,
+    };
+    let stored: [u8; 3] = bytes.get(state..state.checked_add(3)?)?.try_into().ok()?;
+    Some(scope::DesignScopeTailFlags {
+        suppression: [stored[0] != 0, stored[1] != 0],
+        unevaluated: stored[2] != 0,
+        wide_state: stored
+            .iter()
+            .any(|byte| *byte > 1)
+            .then_some(cadmpeg_ir::native::bytes::NativeBytes::new(stored)),
+        state_offset: u64_from_index(state),
+        no_result: bit(flags)?,
+        rolled_back: bit(flags.checked_add(1)?)?,
+        no_result_offset: u64_from_index(flags),
+        envelope_offset: None,
+    })
+}
+
 /// A typed tail that stores a count of associated references before its state
 /// bytes, and optionally a closing reference.
 fn typed_associated_scope_tail(
@@ -2740,25 +2851,7 @@ pub(in crate::design::decode) fn parse_parameter_scope_with_type_guid(
         .and_then(|at| {
             let state = kind_end.checked_add(at.state)?;
             let flags = kind_end.checked_add(at.flags)?;
-            let bit = |at: usize| match bytes.get(at)? {
-                0 => Some(false),
-                1 => Some(true),
-                _ => None,
-            };
-            let stored: [u8; 3] = bytes.get(state..state.checked_add(3)?)?.try_into().ok()?;
-            Some(scope::DesignScopeTailFlags {
-                suppression: [stored[0] != 0, stored[1] != 0],
-                unevaluated: stored[2] != 0,
-                wide_state: stored
-                    .iter()
-                    .any(|byte| *byte > 1)
-                    .then_some(cadmpeg_ir::native::bytes::NativeBytes::new(stored)),
-                state_offset: u64_from_index(state),
-                no_result: bit(flags)?,
-                rolled_back: bit(flags.checked_add(1)?)?,
-                no_result_offset: u64_from_index(flags),
-                envelope_offset: None,
-            })
+            read_tail_flags(bytes, state, flags)
         });
         let named_references = named
             .map(|named| named.references)
