@@ -35,8 +35,8 @@ use crate::history::project::neutral_feature_id;
 use crate::loss::SldprtLossCode;
 use crate::records;
 use crate::resolved_features::datums::{
-    offset_frame, same_plane, AxesFrame, Axis, Offset, OffsetReference, Plane, PlaneFace,
-    PlaneFaceIdentity, PlaneFrame,
+    offset_frame, same_plane, AxesFrame, Axis, AxisDefinition, Offset, OffsetReference, Plane,
+    PlaneFace, PlaneFaceIdentity, PlaneFrame,
 };
 use crate::resolved_features::terminations::WalkedFace;
 
@@ -45,6 +45,7 @@ type Named = (FeatureId, Option<String>);
 #[derive(Default)]
 pub(super) struct Losses {
     pub(super) unread: Vec<Named>,
+    axes_without_line: Vec<Named>,
     constructed_axis: Vec<Named>,
     angled_axis: Vec<Named>,
     support_assumed: Vec<Named>,
@@ -58,6 +59,12 @@ impl Losses {
                 "user datums state neither what they follow nor their geometry: the decoder \
                  reads neither from their records",
                 &self.unread,
+            ),
+            (
+                SldprtLossCode::DesignDatumUnresolved,
+                "reference axes state no line: their references do not prove one line that agrees \
+                 with their stored frame",
+                &self.axes_without_line,
             ),
             (
                 SldprtLossCode::DesignDatumPlaneAxisConstructed,
@@ -127,7 +134,14 @@ pub(super) fn read(mut reader: Reader<'_>) -> Option<FeatureOperation> {
     let datum = || (reader.feature.id.clone(), reader.feature.name.clone());
     let losses = &mut reader.out.datums;
     let silent = states_nothing(&element);
-    if silent {
+    if read
+        .datums
+        .axes
+        .get(&record.id)
+        .is_some_and(|axis| axis.unresolved)
+    {
+        losses.axes_without_line.push(datum());
+    } else if silent {
         losses.unread.push(datum());
     }
     if let Some(plane) = read
@@ -524,7 +538,37 @@ fn axis(
         })
         .filter(|planes| planes[0] != planes[1]);
     match planes {
-        None => following(value),
+        None => match axis.and_then(|axis| axis.definition) {
+            None => following(value),
+            Some(definition) => {
+                let relations = match definition {
+                    AxisDefinition::Line => vec![Relation::Coincident],
+                    AxisDefinition::Surface => vec![Relation::AxisOf],
+                    AxisDefinition::PlaneIntersection | AxisDefinition::TwoPoints => {
+                        vec![Relation::Coincident, Relation::Coincident]
+                    }
+                    AxisDefinition::PlanePoint => {
+                        vec![Relation::Perpendicular, Relation::Coincident]
+                    }
+                };
+                Construction {
+                    inputs: relations
+                        .into_iter()
+                        .map(|relation| ConstructionInput {
+                            role: Some(InputRole {
+                                subject: Subject::Whole,
+                                relation,
+                            }),
+                            reference: Some(unread()),
+                            value: None,
+                            reversed: None,
+                        })
+                        .collect(),
+                    resolved: value,
+                    ..Construction::default()
+                }
+            }
+        },
         Some(planes) => Construction {
             inputs: planes
                 .into_iter()

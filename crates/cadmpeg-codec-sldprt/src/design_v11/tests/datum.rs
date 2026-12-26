@@ -26,7 +26,9 @@ use super::{assert_no_design_findings, no_ids, part_with_history, timeline_featu
 use crate::loss::SldprtLossCode;
 use crate::native::SldprtNative;
 use crate::resolved_features::curves::node_plane_frames;
-use crate::resolved_features::datums::{Axis, Datums, Plane, PlaneFace, PlaneFaceIdentity};
+use crate::resolved_features::datums::{
+    Axis, AxisDefinition, Datums, Plane, PlaneFace, PlaneFaceIdentity,
+};
 use crate::resolved_features::profiles::ExactProfiles;
 use crate::test_support::datums::frame;
 
@@ -268,7 +270,7 @@ fn part() -> Part {
         axis,
         Axis {
             line: Some((Point3::new(1.0, 2.0, 3.0), Vector3::new(0.0, 3.0, 0.0))),
-            planes: None,
+            ..Axis::default()
         },
     );
     let point = part.record("Point1");
@@ -1088,4 +1090,77 @@ fn an_offset_frame_uses_distance_independent_of_normal_length() {
         plane.resolved.as_ref().map(|value| value.origin.get()),
         Some(Point3::new(0.0, 0.0, 15.0))
     );
+}
+
+#[test]
+fn reference_axis_definitions_state_their_input_roles() {
+    for (definition, relations) in [
+        (AxisDefinition::Line, vec![Relation::Coincident]),
+        (AxisDefinition::Surface, vec![Relation::AxisOf]),
+        (
+            AxisDefinition::PlaneIntersection,
+            vec![Relation::Coincident, Relation::Coincident],
+        ),
+        (
+            AxisDefinition::TwoPoints,
+            vec![Relation::Coincident, Relation::Coincident],
+        ),
+        (
+            AxisDefinition::PlanePoint,
+            vec![Relation::Perpendicular, Relation::Coincident],
+        ),
+    ] {
+        let mut part = part();
+        let id = part.record("Axis1");
+        part.datums.axes.get_mut(&id).unwrap().definition = Some(definition);
+        let (timeline, _, _) = part.typed();
+        let DatumElement::Axis(axis) = element(&timeline, "Axis1") else {
+            panic!("an axis datum");
+        };
+        assert_eq!(
+            axis.inputs
+                .iter()
+                .map(|input| input.role.as_ref().unwrap().relation.clone())
+                .collect::<Vec<_>>(),
+            relations
+        );
+        assert!(axis
+            .inputs
+            .iter()
+            .all(|input| input.role.as_ref().unwrap().subject
+                == cadmpeg_ir::design::construction::Subject::Whole));
+        assert!(axis.inputs.iter().all(|input| matches!(
+            &input.reference,
+            Some(InputReference::Picks(Selection {
+                picks: Picks::Unread,
+                ..
+            }))
+        )));
+        assert!(axis.resolved.is_some());
+    }
+}
+
+#[test]
+fn a_reference_axis_with_a_conflicting_line_reports_the_unresolved_datum_loss() {
+    let mut part = part();
+    let unresolved = |typed: &super::super::typed::Typed<'_>| {
+        typed
+            .operations
+            .iter()
+            .filter(|note| note.code == SldprtLossCode::DesignDatumUnresolved.kind())
+            .count()
+    };
+    let before = unresolved(&part.typed().2);
+    let id = part.record("Axis1");
+    let axis = part.datums.axes.get_mut(&id).unwrap();
+    axis.line = None;
+    axis.planes = Some([2, 3]);
+    axis.unresolved = true;
+    let (timeline, _, typed) = part.typed();
+    let DatumElement::Axis(axis) = element(&timeline, "Axis1") else {
+        panic!("an axis datum");
+    };
+    assert_eq!(axis.resolved, None);
+    assert_eq!(axis.inputs.len(), 2);
+    assert_eq!(unresolved(&typed), before + 1);
 }

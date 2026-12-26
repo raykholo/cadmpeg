@@ -6981,6 +6981,52 @@ Parsed by:
 | 16 | 16 | `zeros` | `bytes[16]` | little | spec | A file of `swVersion` 11000 writes two i32 `-12345`, u32 `0`, the version, sixteen zero bytes and the line |
 | 32 | 56 | `line` | `f64[7]` | little | spec | A file of `swVersion` 11000 writes two i32 `-12345`, u32 `0`, the version, sixteen zero bytes and the line |
 
+## `reference_axis_frame`
+
+Spec §2 · layout: byte offsets · size: 88 B
+
+Offsets begin after the axis-data class name.
+
+Parsed by:
+- `crates/cadmpeg-codec-sldprt/src/resolved_features/reference_geometry.rs`
+
+| Offset | Size | Field | Type | Endian | Src | Meaning |
+| -----: | ---: | ----- | ---- | ------ | --- | ------- |
+| 0 | 24 | `first_point` | `f64[3]` | little | spec | Two endpoint xyz triples occupy offsets `+0` through `+40` as little-endian f64 values in metres. |
+| 24 | 24 | `second_point` | `f64[3]` | little | spec | Two endpoint xyz triples occupy offsets `+0` through `+40` as little-endian f64 values in metres. |
+| 48 | 16 | `parameters` | `f64[2]` | little | spec | Two finite f64 scalar fields occupy `+48` and `+56`. |
+| 64 | 24 | `direction` | `f64[3]` | little | spec | A unit direction xyz triple occupies `+64` through `+80`; |
+
+## `reference_axis_data_values`
+
+Spec §2 · layout: byte offsets · size: 112 B
+
+Offsets begin after the axis-data class name. The references follow the fourteen values.
+
+Parsed by:
+- `crates/cadmpeg-codec-sldprt/src/resolved_features/reference_geometry.rs`
+
+| Offset | Size | Field | Type | Endian | Src | Meaning |
+| -----: | ---: | ----- | ---- | ------ | --- | ------- |
+| 0 | 88 | `frame` | `f64[11]` | little | spec | A reference-axis data class stores an 88-byte axis frame immediately after its class name. |
+| 88 | 24 | `remaining_values` | `f64[3]` | little | spec | writes fourteen f64 |
+
+## `reference_axis_line_backup`
+
+Spec §2 · layout: byte offsets · size: 65 B
+
+Offsets begin after the reference handle block and zero bytes.
+
+Parsed by:
+- `crates/cadmpeg-codec-sldprt/src/resolved_features/reference_geometry.rs`
+
+| Offset | Size | Field | Type | Endian | Src | Meaning |
+| -----: | ---: | ----- | ---- | ------ | --- | ------- |
+| 0 | 16 | `range` | `f64[2]` | little | spec | a parameter range (two f64) |
+| 16 | 24 | `point` | `f64[3]` | little | spec | its point and direction (six f64) |
+| 40 | 24 | `direction` | `f64[3]` | little | spec | its point and direction (six f64) |
+| 64 | 1 | `zero` | `bytes[1]` | little | spec | and a zero byte (before the next object |
+
 ## Not tabulated
 
 | Area | Spec | Reason |

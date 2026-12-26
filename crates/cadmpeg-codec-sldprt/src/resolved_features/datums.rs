@@ -101,6 +101,30 @@ pub(crate) enum OffsetReference {
 pub(crate) struct Axis {
     pub(crate) line: Option<(Point3, Vector3)>,
     pub(crate) planes: Option<[u32; 2]>,
+    pub(crate) definition: Option<AxisDefinition>,
+    pub(crate) unresolved: bool,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum AxisDefinition {
+    Line,
+    PlaneIntersection,
+    TwoPoints,
+    Surface,
+    PlanePoint,
+}
+
+impl AxisDefinition {
+    pub(crate) fn from_class(class: &str) -> Option<Self> {
+        match class {
+            "moLineAxisData_c" => Some(Self::Line),
+            "moPlaneInterAxisData_c" => Some(Self::PlaneIntersection),
+            "moTwoPtsAxisData_c" => Some(Self::TwoPoints),
+            "moSurfaceAxisData_c" => Some(Self::Surface),
+            "moPlanePtAxisData_c" => Some(Self::PlanePoint),
+            _ => None,
+        }
+    }
 }
 
 #[derive(Debug, Default)]

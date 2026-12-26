@@ -22802,3 +22802,103 @@ offset = 32
 type = "f64[7]"
 source = "spec"
 anchor = "A file of `swVersion` 11000 writes two i32 `-12345`, u32 `0`, the version, sixteen zero bytes and the line"
+
+[[record]]
+name = "reference_axis_frame"
+parsed_by = "crates/cadmpeg-codec-sldprt/src/resolved_features/reference_geometry.rs"
+kind = "byte"
+section = "2"
+anchor = "A reference-axis data class stores an 88-byte axis frame immediately after its class name."
+size = 88
+endianness = "little"
+note = "Offsets begin after the axis-data class name."
+
+[[record.field]]
+name = "first_point"
+offset = 0
+type = "f64[3]"
+source = "spec"
+anchor = "Two endpoint xyz triples occupy offsets `+0` through `+40` as little-endian f64 values in metres."
+
+[[record.field]]
+name = "second_point"
+offset = 24
+type = "f64[3]"
+source = "spec"
+anchor = "Two endpoint xyz triples occupy offsets `+0` through `+40` as little-endian f64 values in metres."
+
+[[record.field]]
+name = "parameters"
+offset = 48
+type = "f64[2]"
+source = "spec"
+anchor = "Two finite f64 scalar fields occupy `+48` and `+56`."
+
+[[record.field]]
+name = "direction"
+offset = 64
+type = "f64[3]"
+source = "spec"
+anchor = "A unit direction xyz triple occupies `+64` through `+80`;"
+
+[[record]]
+name = "reference_axis_data_values"
+parsed_by = "crates/cadmpeg-codec-sldprt/src/resolved_features/reference_geometry.rs"
+kind = "byte"
+section = "2"
+anchor = "writes fourteen f64"
+size = 112
+endianness = "little"
+note = "Offsets begin after the axis-data class name. The references follow the fourteen values."
+
+[[record.field]]
+name = "frame"
+offset = 0
+type = "f64[11]"
+source = "spec"
+anchor = "A reference-axis data class stores an 88-byte axis frame immediately after its class name."
+
+[[record.field]]
+name = "remaining_values"
+offset = 88
+type = "f64[3]"
+source = "spec"
+anchor = "writes fourteen f64"
+
+[[record]]
+name = "reference_axis_line_backup"
+parsed_by = "crates/cadmpeg-codec-sldprt/src/resolved_features/reference_geometry.rs"
+kind = "byte"
+section = "2"
+anchor = "A line writes, after the marker, a parameter range (two f64), its point and direction (six f64), and a zero byte"
+size = 65
+endianness = "little"
+note = "Offsets begin after the reference handle block and zero bytes."
+
+[[record.field]]
+name = "range"
+offset = 0
+type = "f64[2]"
+source = "spec"
+anchor = "a parameter range (two f64)"
+
+[[record.field]]
+name = "point"
+offset = 16
+type = "f64[3]"
+source = "spec"
+anchor = "its point and direction (six f64)"
+
+[[record.field]]
+name = "direction"
+offset = 40
+type = "f64[3]"
+source = "spec"
+anchor = "its point and direction (six f64)"
+
+[[record.field]]
+name = "zero"
+offset = 64
+type = "bytes[1]"
+source = "spec"
+anchor = "and a zero byte (before the next object"

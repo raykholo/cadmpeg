@@ -2,8 +2,8 @@
 
 use super::curves::SketchPlaneUAxisSource;
 use super::datums::{
-    parallel_plane_offset, AxesFrame, Axis, Plane, PlaneDataForm, PlaneFace, PlaneFaceIdentity,
-    PlaneFrame,
+    parallel_plane_offset, AxesFrame, Axis, AxisDefinition, Plane, PlaneDataForm, PlaneFace,
+    PlaneFaceIdentity, PlaneFrame,
 };
 use super::scalars::FeatureObjects;
 use super::selections::{
@@ -46,13 +46,16 @@ use crate::layout::coordinate_system_ordinal_axis_tail as ordinal_tail;
 use crate::layout::coordinate_system_two_point_separator as two_pt_sep;
 use crate::layout::coordinate_system_two_point_tail as two_pt_tail;
 use crate::layout::coordinate_system_xy_tail as xy_tail;
+use crate::layout::reference_axis_data_values as axis_values;
+use crate::layout::reference_axis_frame as axis_frame;
+use crate::layout::reference_axis_line_backup as axis_line;
 use crate::layout::reference_plane_data_head as data_head;
 use crate::layout::reference_point_long_solved_cache as pt_long;
 use crate::layout::reference_point_middle_solved_cache as pt_middle;
 use crate::layout::reference_point_short_solved_cache as pt_short;
 use crate::layout::sketch_block_instance_name_tail as instance_tail;
 use crate::records::ObjectId;
-use crate::sole::unanimous;
+use crate::sole::{sole, unanimous};
 use cadmpeg_core::decode::u64_from_index;
 
 const EPS_PARALLEL_PLANES_SINE: f64 = 1e-9;
@@ -2054,6 +2057,7 @@ pub(super) fn reference_axes(
                     class.name.as_str(),
                     "moLineAxisData_c"
                         | "moPlaneInterAxisData_c"
+                        | "moPlanePtAxisData_c"
                         | "moSurfaceAxisData_c"
                         | "moTwoPtsAxisData_c"
                 ) && (u64_from_index(start)..u64_from_index(end)).contains(&class.offset)
@@ -2061,37 +2065,72 @@ pub(super) fn reference_axes(
                     axis_data_classes.push(class);
                 }
             }
-            let line_axes_only = axis_data_classes
-                .iter()
-                .all(|class| class.name == "moLineAxisData_c");
-            let mut anchored_frames = Vec::new();
-            for class in &axis_data_classes {
-                let Some(frame) = usize::try_from(class.offset)
+            let axis = axes.entry(feature.id.clone()).or_default();
+            if let [class] = axis_data_classes.as_slice() {
+                let definition = AxisDefinition::from_class(&class.name);
+                axis.definition = definition;
+                let body = usize::try_from(class.offset)
                     .ok()
-                    .and_then(|offset| offset.checked_sub(start)?.checked_add(6 + class.name.len()))
-                    .and_then(|body| bytes.get(body..body.checked_add(88)?))
-                    .and_then(explicit_reference_axis_frame)
-                else {
-                    continue;
+                    .and_then(|offset| offset.checked_add(6 + class.name.len()));
+                let object = body.and_then(|body| lane.native_payload.get(body..end));
+                let stored = object.and_then(|object| {
+                    let sense = if definition == Some(AxisDefinition::PlanePoint) {
+                        EndPointSense::Either
+                    } else {
+                        EndPointSense::Along
+                    };
+                    reference_axis_frame_at(object.get(..AXIS_FRAME_LEN)?, sense)
+                        .map(|(line, _)| line)
+                });
+                let constructed = object.zip(body).and_then(|(object, body)| {
+                    axis_from_references(lane, body, end, object, definition?)
+                });
+                let stored = stored.or_else(|| {
+                    (constructed.is_none() && definition == Some(AxisDefinition::Line))
+                        .then(|| explicit_reference_axis_frame(bytes))
+                        .flatten()
+                });
+                axis.line = match constructed {
+                    Some(line) => reconcile_axis_line(stored, line),
+                    None if definition == Some(AxisDefinition::PlanePoint) => None,
+                    None => stored,
                 };
-                anchored_frames.push(frame);
+                axis.unresolved = axis.line.is_none()
+                    && (constructed.is_some() || definition == Some(AxisDefinition::PlanePoint));
+            } else if axis_data_classes.is_empty() {
+                axis.line = explicit_reference_axis_frame(bytes);
+            } else if axis_data_classes
+                .iter()
+                .any(|class| class.name == "moPlanePtAxisData_c")
+            {
+                axis.line = None;
+                axis.unresolved = true;
+            } else {
+                let frames = axis_data_classes
+                    .iter()
+                    .filter_map(|class| {
+                        let body = usize::try_from(class.offset)
+                            .ok()?
+                            .checked_add(6 + class.name.len())?;
+                        explicit_reference_axis_frame(
+                            lane.native_payload
+                                .get(body..body.checked_add(AXIS_FRAME_LEN)?)?,
+                        )
+                    })
+                    .collect::<Vec<_>>();
+                axis.line = unanimous(frames.iter().copied());
+                if axis.line.is_none()
+                    && axis_data_classes
+                        .iter()
+                        .all(|class| class.name == "moLineAxisData_c")
+                {
+                    axis.line = explicit_reference_axis_frame(bytes);
+                }
             }
-            anchored_frames.sort_by(|left, right| {
-                reference_axis_frame_key(left).cmp(&reference_axis_frame_key(right))
-            });
-            anchored_frames.dedup_by_key(|frame| reference_axis_frame_key(frame));
-            let explicit_frame = match anchored_frames.as_slice() {
-                _ if axis_data_classes.is_empty() => explicit_reference_axis_frame(bytes),
-                [frame] => Some(*frame),
-                _ if line_axes_only => explicit_reference_axis_frame(bytes),
-                _ => continue,
-            };
-            if let Some(line) = explicit_frame {
-                axes.entry(feature.id.clone()).or_default().line = Some(line);
-                continue;
-            }
-            if let Some(planes) = plane_intersection_axis_sources(bytes, &known_sources) {
-                axes.entry(feature.id.clone()).or_default().planes = Some(planes);
+            if axis.definition.is_none()
+                || axis.definition == Some(AxisDefinition::PlaneIntersection)
+            {
+                axis.planes = plane_intersection_axis_sources(bytes, &known_sources);
             }
         }
     }
@@ -2116,10 +2155,10 @@ pub(super) fn reference_axes(
         let Some(axis) = axes.get_mut(&record.id) else {
             continue;
         };
-        let (None, Some([first, second])) = (axis.line, axis.planes) else {
+        let Some([first, second]) = axis.planes else {
             continue;
         };
-        axis.line = planes
+        let construction = planes
             .get(&(history, first))
             .zip(planes.get(&(history, second)))
             .and_then(|(first, second)| {
@@ -2129,10 +2168,23 @@ pub(super) fn reference_axes(
                 plane_plane(plane(first)?, plane(second)?, EPS_PARALLEL_PLANES_SINE)
             })
             .map(|line| (line.origin().get(), *line.direction().as_raw()));
+        if !axis.unresolved
+            && planes.contains_key(&(history, first))
+            && planes.contains_key(&(history, second))
+        {
+            axis.line = reconcile_axis_line(axis.line, construction);
+            axis.unresolved = axis.line.is_none();
+        }
     }
     let completions = triads
         .iter()
         .filter_map(|(triad, _)| {
+            if triad
+                .iter()
+                .any(|record| axes.get(&record.id).is_some_and(|axis| axis.unresolved))
+            {
+                return None;
+            }
             let lines = triad.map(|axis| axes.get(&axis.id).and_then(|axis| axis.line));
             let (missing, line) = complete_reference_axis_triad(lines)?;
             Some((triad[missing].id.clone(), line))
@@ -2145,9 +2197,218 @@ pub(super) fn reference_axes(
         axis.line = axis
             .line
             .filter(|(_, direction)| valid_direction(*direction));
-        axis.line.is_some() || axis.planes.is_some()
+        axis.line.is_some() || axis.planes.is_some() || axis.definition.is_some() || axis.unresolved
     });
     axes
+}
+
+type AxisLine = (Point3, Vector3);
+
+fn reconcile_axis_line(
+    stored: Option<AxisLine>,
+    constructed: Option<AxisLine>,
+) -> Option<AxisLine> {
+    let constructed = constructed?;
+    match stored {
+        Some(stored) if !same_axis_line(stored, constructed) => None,
+        Some(stored) => Some(stored),
+        None => Some(constructed),
+    }
+}
+
+fn same_axis_line(first: AxisLine, second: AxisLine) -> bool {
+    first.1.dot(second.1).abs() >= 1.0 - AXIS_UNIT_TOLERANCE
+        && on_line(first.0, second)
+        && on_line(second.0, first)
+}
+
+fn axis_through_points(first: Point3, second: Point3) -> Option<AxisLine> {
+    let direction = Vector3::new(second.x - first.x, second.y - first.y, second.z - first.z);
+    let length = direction.norm();
+    if !length.is_finite() || length <= AXIS_POINT_TOLERANCE_MM {
+        return None;
+    }
+    Some((
+        first,
+        Vector3::new(
+            direction.x / length,
+            direction.y / length,
+            direction.z / length,
+        ),
+    ))
+}
+
+fn axis_of_planes(first: (Point3, Vector3), second: (Point3, Vector3)) -> Option<AxisLine> {
+    let line = plane_plane(
+        (first.0, UnitVector3::normalized(first.1)?),
+        (second.0, UnitVector3::normalized(second.1)?),
+        EPS_PARALLEL_PLANES_SINE,
+    )?;
+    Some((line.origin().get(), *line.direction().as_raw()))
+}
+
+#[derive(Clone, Copy)]
+enum AxisReferenceGeometry {
+    Point(Point3),
+    Plane(Point3, Vector3),
+    Line(Point3, Vector3),
+}
+
+/// None means unread references; Some(None) means a construction that states no line.
+fn axis_from_references(
+    lane: &FeatureInputLane,
+    body: usize,
+    end: usize,
+    object: &[u8],
+    definition: AxisDefinition,
+) -> Option<Option<AxisLine>> {
+    let expected: &[&str] = match definition {
+        AxisDefinition::Line => &["moLineRef_w", "moTempAxisRef_w"],
+        AxisDefinition::Surface => &["moCylinderRef_w", "moConeRef_w"],
+        AxisDefinition::PlaneIntersection => &["moPlaneRef_w"],
+        AxisDefinition::TwoPoints => &["moPointRef_w"],
+        AxisDefinition::PlanePoint => &["moPlaneRef_w", "moPointRef_w", "moSingleFaceRef_w"],
+    };
+    let first = body.checked_add(if definition == AxisDefinition::TwoPoints {
+        AXIS_FRAME_LEN
+    } else {
+        AXIS_VALUES_LEN
+    })?;
+    let mut references = lane
+        .classes
+        .iter()
+        .filter_map(|class| {
+            let at = usize::try_from(class.offset).ok()?;
+            ((first..end).contains(&at) && expected.contains(&class.name.as_str())).then_some((
+                at,
+                at + 6 + class.name.len(),
+                class.name.as_str(),
+            ))
+        })
+        .collect::<Vec<_>>();
+    for reference in &lane.references {
+        let at = usize::try_from(reference.offset).ok()?;
+        if !(first..end).contains(&at) || references.iter().any(|(offset, _, _)| *offset == at) {
+            continue;
+        }
+        let Some(class) = sole(
+            lane.classes
+                .iter()
+                .filter(|class| Some(&class.id) == reference.class_ref.as_ref()),
+        ) else {
+            continue;
+        };
+        if expected.contains(&class.name.as_str())
+            && View::u16_le_at(&lane.native_payload, at).is_some_and(is_class_token)
+        {
+            references.push((at, at + 2, class.name.as_str()));
+        }
+    }
+    references.sort_by_key(|(at, _, _)| *at);
+    let count = match definition {
+        AxisDefinition::Line | AxisDefinition::Surface => 1,
+        _ => 2,
+    };
+    if references.len() != count {
+        return None;
+    }
+    let mut geometry = Vec::new();
+    for (index, (_, start, class)) in references.iter().enumerate() {
+        let stop = references
+            .get(index + 1)
+            .map_or(end, |reference| reference.0);
+        if lane.classes.iter().any(|class| {
+            (u64_from_index(*start)..u64_from_index(stop)).contains(&class.offset)
+                && class.name.starts_with("moContext")
+        }) {
+            return None;
+        }
+        let bytes = object.get(start.checked_sub(body)?..stop.checked_sub(body)?)?;
+        geometry.push(axis_reference_geometry(bytes, class)?);
+    }
+    match (definition, geometry.as_slice()) {
+        (
+            AxisDefinition::Line | AxisDefinition::Surface,
+            [AxisReferenceGeometry::Line(point, direction)],
+        ) => Some(Some((*point, *direction))),
+        (
+            AxisDefinition::TwoPoints,
+            [AxisReferenceGeometry::Point(first), AxisReferenceGeometry::Point(second)],
+        ) => Some(axis_through_points(*first, *second)),
+        (
+            AxisDefinition::PlaneIntersection,
+            [AxisReferenceGeometry::Plane(p, n), AxisReferenceGeometry::Plane(q, m)],
+        ) => Some(axis_of_planes((*p, *n), (*q, *m))),
+        (
+            AxisDefinition::PlanePoint,
+            [AxisReferenceGeometry::Plane(_, normal), AxisReferenceGeometry::Point(point)],
+        ) => Some(Some((*point, *normal))),
+        _ => None,
+    }
+}
+
+fn axis_reference_geometry(bytes: &[u8], class: &str) -> Option<AxisReferenceGeometry> {
+    let mut candidates = Vec::new();
+    for run in memchr::memmem::find_iter(bytes, HANDLE_RUN) {
+        if run >= 4 && bytes.get(run - 4..run) == Some(&HANDLE_RUN[..4]) {
+            continue;
+        }
+        for at in handle_block_ends(bytes, run).into_iter().flatten() {
+            let geometry = match class {
+                "moPointRef_w" => point_before_object(bytes, at).map(AxisReferenceGeometry::Point),
+                "moPlaneRef_w" | "moSingleFaceRef_w" => axis_box_plane(bytes, at)
+                    .map(|(point, normal)| AxisReferenceGeometry::Plane(point, normal)),
+                "moLineRef_w" => axis_reference_line(bytes, at),
+                _ => None,
+            };
+            if let Some(geometry) = geometry {
+                candidates.push(geometry);
+            }
+        }
+    }
+    if candidates.len() == 1 {
+        candidates.pop()
+    } else {
+        None
+    }
+}
+
+fn axis_reference_point(bytes: &[u8], at: usize) -> Option<Point3> {
+    let scalar = |offset| {
+        finite_f64(bytes, at + offset)
+            .filter(|value| *value == 0.0 || value.is_normal())
+            .filter(|value| value.abs() <= AXIS_COORDINATE_LIMIT)
+            .map(|value| value * NATIVE_TO_MM)
+    };
+    Some(Point3::new(scalar(0)?, scalar(8)?, scalar(16)?))
+}
+
+fn axis_reference_direction(bytes: &[u8], at: usize) -> Option<Vector3> {
+    let direction = Vector3::new(
+        finite_f64(bytes, at)?,
+        finite_f64(bytes, at + 8)?,
+        finite_f64(bytes, at + 16)?,
+    );
+    ((direction.norm() - 1.0).abs() <= AXIS_UNIT_TOLERANCE).then_some(direction)
+}
+
+fn axis_reference_line(bytes: &[u8], at: usize) -> Option<AxisReferenceGeometry> {
+    finite_f64(bytes, at + axis_line::RANGE)?;
+    finite_f64(bytes, at + axis_line::RANGE + 8)?;
+    if bytes.get(at + axis_line::ZERO) != Some(&0) {
+        return None;
+    }
+    let next = bytes.get(at + axis_line::ZERO + 1..)?;
+    if !(next.is_empty()
+        || next.starts_with(CLASS_MARKER)
+        || View::u16_le_at(next, 0).is_some_and(is_class_token))
+    {
+        return None;
+    }
+    Some(AxisReferenceGeometry::Line(
+        axis_reference_point(bytes, at + axis_line::POINT)?,
+        axis_reference_direction(bytes, at + axis_line::DIRECTION)?,
+    ))
 }
 
 fn complete_reference_axis_triad(
@@ -2235,77 +2496,171 @@ fn complete_reference_axis_triad(
     Some((missing, (origin, normalize(direction)?)))
 }
 
-fn explicit_reference_axis_frame(payload: &[u8]) -> Option<(Point3, Vector3)> {
+const HANDLE_RUN: &[u8] = &[0xc7, 0xcf, 0xff, 0xff, 0xc7, 0xcf, 0xff, 0xff];
+
+fn handle_block_ends(bytes: &[u8], run: usize) -> [Option<usize>; 5] {
+    let third = run + HANDLE_RUN.len();
+    let null = if bytes.get(third..third + 4) == Some(&HANDLE_RUN[..4]) {
+        third + 4
+    } else {
+        third
+    };
+    let zeros = null + 8;
+    let is_zero = |from: usize, len: usize| {
+        bytes
+            .get(from..from + len)
+            .is_some_and(|bytes| bytes.iter().all(|byte| *byte == 0))
+    };
+    if !is_zero(null, 4) {
+        return [None; 5];
+    }
+    let end = |len: usize| is_zero(zeros, len).then_some(zeros + len);
+    [
+        end(0),
+        end(4),
+        end(8),
+        end(12),
+        end(12)
+            .filter(|&at| bytes.get(at..at + 4) == Some(&[0xff; 4]))
+            .map(|at| at + 4),
+    ]
+}
+
+fn axis_box_plane(bytes: &[u8], at: usize) -> Option<(Point3, Vector3)> {
+    const BOX_LEN: usize = 32;
+    let head = at + BOX_LEN;
+    if !(0..4).all(|index| {
+        finite_f64(bytes, at + 8 * index)
+            .is_some_and(|value| value != 0.0 && value.abs() <= AXIS_COORDINATE_LIMIT)
+    }) {
+        return None;
+    }
+    let plane = plane_data_head_at(bytes, head)?;
+    let values = if bytes[head + data_head::FLAG] == 1 {
+        12
+    } else {
+        3
+    };
+    (View::f64_le_at(bytes, head + data_head::LEN + 8 * values)? == 1.0).then_some(plane)
+}
+
+fn point_before_object(bytes: &[u8], at: usize) -> Option<Point3> {
+    let next = bytes.get(at + 24..)?;
+    if !(next.is_empty()
+        || next.starts_with(CLASS_MARKER)
+        || View::u16_le_at(next, 0).is_some_and(is_class_token))
+    {
+        return None;
+    }
+    axis_reference_point(bytes, at)
+}
+
+fn on_line(point: Point3, (origin, direction): (Point3, Vector3)) -> bool {
+    let offset = Vector3::new(point.x - origin.x, point.y - origin.y, point.z - origin.z);
+    let scale = [point.x, point.y, point.z, origin.x, origin.y, origin.z]
+        .into_iter()
+        .map(f64::abs)
+        .fold(1.0_f64, f64::max);
+    offset.cross(direction).norm() <= AXIS_POINT_TOLERANCE_MM * scale
+}
+
+const AXIS_FRAME_LEN: usize = axis_frame::LEN;
+const AXIS_VALUES_LEN: usize = axis_values::LEN;
+const AXIS_UNIT_TOLERANCE: f64 = 1e-9;
+const AXIS_POINT_TOLERANCE_MM: f64 = 1e-8;
+const AXIS_COORDINATE_LIMIT: f64 = 1e6;
+
+#[derive(Clone, Copy)]
+enum EndPointSense {
+    Along,
+    Either,
+}
+
+fn reference_axis_frame_at(
+    bytes: &[u8],
+    sense: EndPointSense,
+) -> Option<((Point3, Vector3), bool)> {
     const NATIVE_TO_IR: f64 = 1000.0;
-    const UNIT_TOLERANCE: f64 = 1e-9;
     const ORIGIN_ZERO_TOLERANCE_MM: f64 = 1e-9;
     const DIRECTION_ZERO_TOLERANCE: f64 = 1e-12;
     const PARAMETER_TOLERANCE: f64 = 1e-9;
 
-    let scalar = |bytes: &[u8], offset: usize| {
-        let value = View::f64_le_at(bytes, offset)?;
-        value.is_finite().then_some(value)
+    let first = Vector3::new(
+        finite_f64(bytes, axis_frame::FIRST_POINT)?,
+        finite_f64(bytes, axis_frame::FIRST_POINT + 8)?,
+        finite_f64(bytes, axis_frame::FIRST_POINT + 16)?,
+    );
+    let second = Vector3::new(
+        finite_f64(bytes, axis_frame::SECOND_POINT)?,
+        finite_f64(bytes, axis_frame::SECOND_POINT + 8)?,
+        finite_f64(bytes, axis_frame::SECOND_POINT + 16)?,
+    );
+    let first_parameter = finite_f64(bytes, axis_frame::PARAMETERS)?;
+    let second_parameter = finite_f64(bytes, axis_frame::PARAMETERS + 8)?;
+    let stored_direction = Vector3::new(
+        finite_f64(bytes, axis_frame::DIRECTION)?,
+        finite_f64(bytes, axis_frame::DIRECTION + 8)?,
+        finite_f64(bytes, axis_frame::DIRECTION + 16)?,
+    );
+    let delta = Vector3::new(second.x - first.x, second.y - first.y, second.z - first.z);
+    let delta_length = (delta.x * delta.x + delta.y * delta.y + delta.z * delta.z).sqrt();
+    let direction_length = (stored_direction.x * stored_direction.x
+        + stored_direction.y * stored_direction.y
+        + stored_direction.z * stored_direction.z)
+        .sqrt();
+    if delta_length <= EPS_REFERENCE_GEOMETRY_EXPLICIT_REFERENCE_AXIS_FRAME_E12
+        || (direction_length - 1.0).abs() > AXIS_UNIT_TOLERANCE
+        || [first.x, first.y, first.z, second.x, second.y, second.z]
+            .into_iter()
+            .any(|value| value.abs() > AXIS_COORDINATE_LIMIT)
+    {
+        return None;
+    }
+    let direction = Vector3::new(
+        stored_direction.x / direction_length,
+        stored_direction.y / direction_length,
+        stored_direction.z / direction_length,
+    );
+    let aligned =
+        (delta.x * direction.x + delta.y * direction.y + delta.z * direction.z) / delta_length;
+    let agreement = match sense {
+        EndPointSense::Along => aligned,
+        EndPointSense::Either => aligned.abs(),
     };
-    let candidate = |bytes: &[u8]| {
-        let first = Vector3::new(scalar(bytes, 0)?, scalar(bytes, 8)?, scalar(bytes, 16)?);
-        let second = Vector3::new(scalar(bytes, 24)?, scalar(bytes, 32)?, scalar(bytes, 40)?);
-        let first_parameter = scalar(bytes, 48)?;
-        let second_parameter = scalar(bytes, 56)?;
-        let stored_direction =
-            Vector3::new(scalar(bytes, 64)?, scalar(bytes, 72)?, scalar(bytes, 80)?);
-        let delta = Vector3::new(second.x - first.x, second.y - first.y, second.z - first.z);
-        let delta_length = (delta.x * delta.x + delta.y * delta.y + delta.z * delta.z).sqrt();
-        let direction_length = (stored_direction.x * stored_direction.x
-            + stored_direction.y * stored_direction.y
-            + stored_direction.z * stored_direction.z)
-            .sqrt();
-        if delta_length <= EPS_REFERENCE_GEOMETRY_EXPLICIT_REFERENCE_AXIS_FRAME_E12
-            || (direction_length - 1.0).abs() > UNIT_TOLERANCE
-            || [first.x, first.y, first.z, second.x, second.y, second.z]
-                .into_iter()
-                .any(|value| value.abs() > 1.0e6)
-        {
-            return None;
-        }
-        let direction = Vector3::new(
-            stored_direction.x / direction_length,
-            stored_direction.y / direction_length,
-            stored_direction.z / direction_length,
-        );
-        let aligned =
-            (delta.x * direction.x + delta.y * direction.y + delta.z * direction.z) / delta_length;
-        if aligned < 1.0 - UNIT_TOLERANCE {
-            return None;
-        }
-        let parametrized = ((aligned * delta_length) - (second_parameter - first_parameter)).abs()
-            <= PARAMETER_TOLERANCE;
-        let projection = first.x * direction.x + first.y * direction.y + first.z * direction.z;
-        let origin = Point3::new(
-            (first.x - projection * direction.x) * NATIVE_TO_IR,
-            (first.y - projection * direction.y) * NATIVE_TO_IR,
-            (first.z - projection * direction.z) * NATIVE_TO_IR,
-        );
-        let canonical_zero =
-            |value: f64, tolerance: f64| if value.abs() <= tolerance { 0.0 } else { value };
-        Some((
-            (
-                Point3::new(
-                    canonical_zero(origin.x, ORIGIN_ZERO_TOLERANCE_MM),
-                    canonical_zero(origin.y, ORIGIN_ZERO_TOLERANCE_MM),
-                    canonical_zero(origin.z, ORIGIN_ZERO_TOLERANCE_MM),
-                ),
-                Vector3::new(
-                    canonical_zero(direction.x, DIRECTION_ZERO_TOLERANCE),
-                    canonical_zero(direction.y, DIRECTION_ZERO_TOLERANCE),
-                    canonical_zero(direction.z, DIRECTION_ZERO_TOLERANCE),
-                ),
+    if agreement < 1.0 - AXIS_UNIT_TOLERANCE {
+        return None;
+    }
+    let parametrized = ((aligned * delta_length) - (second_parameter - first_parameter)).abs()
+        <= PARAMETER_TOLERANCE;
+    let projection = first.x * direction.x + first.y * direction.y + first.z * direction.z;
+    let origin = Point3::new(
+        (first.x - projection * direction.x) * NATIVE_TO_IR,
+        (first.y - projection * direction.y) * NATIVE_TO_IR,
+        (first.z - projection * direction.z) * NATIVE_TO_IR,
+    );
+    let canonical_zero =
+        |value: f64, tolerance: f64| if value.abs() <= tolerance { 0.0 } else { value };
+    Some((
+        (
+            Point3::new(
+                canonical_zero(origin.x, ORIGIN_ZERO_TOLERANCE_MM),
+                canonical_zero(origin.y, ORIGIN_ZERO_TOLERANCE_MM),
+                canonical_zero(origin.z, ORIGIN_ZERO_TOLERANCE_MM),
             ),
-            parametrized,
-        ))
-    };
+            Vector3::new(
+                canonical_zero(direction.x, DIRECTION_ZERO_TOLERANCE),
+                canonical_zero(direction.y, DIRECTION_ZERO_TOLERANCE),
+                canonical_zero(direction.z, DIRECTION_ZERO_TOLERANCE),
+            ),
+        ),
+        parametrized,
+    ))
+}
+
+fn explicit_reference_axis_frame(payload: &[u8]) -> Option<(Point3, Vector3)> {
     let candidates = payload
-        .windows(88)
-        .filter_map(candidate)
+        .windows(AXIS_FRAME_LEN)
+        .filter_map(|bytes| reference_axis_frame_at(bytes, EndPointSense::Along))
         .collect::<Vec<_>>();
     let preferred = candidates.iter().any(|(_, parametrized)| *parametrized);
     let mut unique = None;

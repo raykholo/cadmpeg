@@ -6278,3 +6278,53 @@ pub(crate) mod held_line_old {
     /// Offset of `line` (`f64[7]`, little-endian). Spec §Extrusion feature objects.
     pub(crate) const LINE: usize = 32;
 }
+
+/// Byte offsets for the `reference_axis_frame` record.
+///
+/// Spec §2. Record length 88 B.
+///
+/// ```text
+/// Offsets begin after the axis-data class name.
+/// ```
+pub(crate) mod reference_axis_frame {
+    /// Record length in bytes. Spec §2.
+    pub(crate) const LEN: usize = 88;
+    /// Offset of `first_point` (`f64[3]`, little-endian). Spec §2.
+    pub(crate) const FIRST_POINT: usize = 0;
+    /// Offset of `second_point` (`f64[3]`, little-endian). Spec §2.
+    pub(crate) const SECOND_POINT: usize = 24;
+    /// Offset of `parameters` (`f64[2]`, little-endian). Spec §2.
+    pub(crate) const PARAMETERS: usize = 48;
+    /// Offset of `direction` (`f64[3]`, little-endian). Spec §2.
+    pub(crate) const DIRECTION: usize = 64;
+}
+
+/// Byte offsets for the `reference_axis_data_values` record.
+///
+/// Spec §2. Record length 112 B.
+///
+/// ```text
+/// Offsets begin after the axis-data class name. The references follow the fourteen values.
+/// ```
+pub(crate) mod reference_axis_data_values {
+    /// Record length in bytes. Spec §2.
+    pub(crate) const LEN: usize = 112;
+}
+
+/// Byte offsets for the `reference_axis_line_backup` record.
+///
+/// Spec §2. Record length 65 B.
+///
+/// ```text
+/// Offsets begin after the reference handle block and zero bytes.
+/// ```
+pub(crate) mod reference_axis_line_backup {
+    /// Offset of `range` (`f64[2]`, little-endian). Spec §2.
+    pub(crate) const RANGE: usize = 0;
+    /// Offset of `point` (`f64[3]`, little-endian). Spec §2.
+    pub(crate) const POINT: usize = 16;
+    /// Offset of `direction` (`f64[3]`, little-endian). Spec §2.
+    pub(crate) const DIRECTION: usize = 40;
+    /// Offset of `zero` (`bytes[1]`). Spec §2.
+    pub(crate) const ZERO: usize = 64;
+}
