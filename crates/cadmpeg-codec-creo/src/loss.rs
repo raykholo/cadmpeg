@@ -48,6 +48,12 @@ pub(crate) enum CreoLossCode {
     PmiLengthUnitAssumed,
     PmiAttributeUnitAssumed,
     PmiTextMagnitudeInferred,
+    PmiTextLengthUnitAssumed,
+    PmiNoteTextUnresolved,
+    PmiNoteOwnerUnresolved,
+    PmiNoteTargetUnresolved,
+    PmiNoteTargetInferred,
+    PmiSymbolUnresolved,
     PmiDatumIdentityInferred,
     PmiDatumLabelUnresolved,
     PmiFirstAttributeAssumed,
@@ -218,6 +224,12 @@ impl CreoLossCode {
             Self::PmiLengthUnitAssumed => "pmi.length-unit-assumed",
             Self::PmiAttributeUnitAssumed => "pmi.attribute-unit-assumed",
             Self::PmiTextMagnitudeInferred => "pmi.text-magnitude-inferred",
+            Self::PmiTextLengthUnitAssumed => "pmi.text-length-unit-assumed",
+            Self::PmiNoteTextUnresolved => "pmi.note-text-unresolved",
+            Self::PmiNoteOwnerUnresolved => "pmi.note-owner-unresolved",
+            Self::PmiNoteTargetUnresolved => "pmi.note-target-unresolved",
+            Self::PmiNoteTargetInferred => "pmi.note-target-inferred",
+            Self::PmiSymbolUnresolved => "pmi.symbol-unresolved",
             Self::PmiDatumIdentityInferred => "pmi.datum-identity-inferred",
             Self::PmiDatumLabelUnresolved => "pmi.datum-label-unresolved",
             Self::PmiFirstAttributeAssumed => "pmi.first-attribute-assumed",
@@ -432,6 +444,12 @@ impl CreoLossCode {
             | Self::PmiLengthUnitAssumed
             | Self::PmiAttributeUnitAssumed
             | Self::PmiTextMagnitudeInferred
+            | Self::PmiTextLengthUnitAssumed
+            | Self::PmiNoteTextUnresolved
+            | Self::PmiNoteOwnerUnresolved
+            | Self::PmiNoteTargetUnresolved
+            | Self::PmiNoteTargetInferred
+            | Self::PmiSymbolUnresolved
             | Self::PmiDatumIdentityInferred
             | Self::PmiDatumLabelUnresolved
             | Self::PmiFirstAttributeAssumed
@@ -583,12 +601,18 @@ impl CreoLossCode {
             | Self::PmiDatumLabelUnresolved
             | Self::PmiDatumTargetUnresolved
             | Self::PmiTargetNamespaceAmbiguous => LossTaxonomy::PmiOmitted,
+            Self::PmiNoteTextUnresolved
+            | Self::PmiNoteOwnerUnresolved
+            | Self::PmiNoteTargetUnresolved
+            | Self::PmiSymbolUnresolved => LossTaxonomy::PmiOmitted,
             Self::GeometryLengthUnitAssumed
             | Self::RevolvedRowExtentAssumed
             | Self::PmiDimensionLimitFormAssumed
             | Self::PmiLengthUnitAssumed
             | Self::PmiAttributeUnitAssumed
             | Self::PmiTextMagnitudeInferred
+            | Self::PmiTextLengthUnitAssumed
+            | Self::PmiNoteTargetInferred
             | Self::PmiDatumIdentityInferred
             | Self::PmiFirstAttributeAssumed
             | Self::PmiDatumTargetInferred
@@ -794,6 +818,12 @@ mod tests {
                 "pmi.length-unit-assumed",
                 "pmi.attribute-unit-assumed",
                 "pmi.text-magnitude-inferred",
+                "pmi.text-length-unit-assumed",
+                "pmi.note-text-unresolved",
+                "pmi.note-owner-unresolved",
+                "pmi.note-target-unresolved",
+                "pmi.note-target-inferred",
+                "pmi.symbol-unresolved",
                 "pmi.datum-identity-inferred",
                 "pmi.datum-label-unresolved",
                 "pmi.first-attribute-assumed",

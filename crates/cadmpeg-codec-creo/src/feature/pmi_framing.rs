@@ -372,13 +372,23 @@ fn text_suffix(view: &mut View<'_>) -> Option<u32> {
     text_attributes(view)?;
     compact(view)?;
     let owner_id = compact(view)?;
-    compact(view)?;
-    compact(view)?;
+    text_measure(view)?;
+    text_measure(view)?;
     expect(view, &[COMPOUND_VALUE])?;
-    compact(view)?;
-    compact(view)?;
-    compact(view)?;
+    text_measure(view)?;
+    text_measure(view)?;
+    text_measure(view)?;
     Some(owner_id)
+}
+
+fn text_measure(view: &mut View<'_>) -> Option<()> {
+    match view.unread().first().copied()? {
+        head @ 0..=2 => view.skip(usize::from(head).checked_add(3)?),
+        _ => {
+            let head = view.u8()?;
+            crate::assembly::frame_scalar(head, view).map(|_| ())
+        }
+    }
 }
 
 fn named_text_suffix(view: &mut View<'_>) -> Option<u32> {
@@ -389,18 +399,18 @@ fn named_text_suffix(view: &mut View<'_>) -> Option<u32> {
     expect(view, b"\xe0\x01owner_id\0")?;
     let owner_id = compact(view)?;
     expect(view, b"\xe0\x02height\0")?;
-    compact(view)?;
+    text_measure(view)?;
     expect(view, b"\xe0\x02width_factor\0")?;
-    compact(view)?;
+    text_measure(view)?;
     expect(view, b"\xe0\x00format_info\0")?;
     expect(view, &[COMPOUND_VALUE])?;
     expect(view, b"\xe0\x02thickness\0")?;
     framing(view)?;
-    compact(view)?;
+    text_measure(view)?;
     expect(view, b"\xe0\x02actual_vertical_extent_start\0")?;
-    compact(view)?;
+    text_measure(view)?;
     expect(view, b"\xe0\x02actual_vertical_extent_end\0")?;
-    compact(view)?;
+    text_measure(view)?;
     Some(owner_id)
 }
 
@@ -452,7 +462,11 @@ fn placement_prefix(mut view: View<'_>) -> Option<PlacementPrefix> {
         if named {
             expect(&mut tail, b"\xe0\x00gtol_attach_pnt\0")?;
         }
-        attachment_prefix(tail)
+        if placement_type == 5 {
+            dimension_leader(tail, id)
+        } else {
+            attachment_prefix(tail)
+        }
     });
     Some(PlacementPrefix {
         placement_type,
@@ -461,7 +475,28 @@ fn placement_prefix(mut view: View<'_>) -> Option<PlacementPrefix> {
     })
 }
 
-fn point(mut view: View<'_>) -> Option<View<'_>> {
+fn dimension_leader(mut view: View<'_>, id: u32) -> Option<AttachmentPrefix> {
+    expect(&mut view, &[COMPOUND_OPEN])?;
+    let named = view.unread().starts_with(TYPE_FIELD);
+    if named {
+        expect(&mut view, TYPE_FIELD)?;
+    }
+    optional(&mut view, VALUE_PREFIX)?;
+    if view.unread().first() == Some(&CLASS_REFERENCE) {
+        class_reference(&mut view)?;
+    }
+    (compact(&mut view)? == 5).then_some(())?;
+    if named {
+        expect(&mut view, ATTACH_ID_FIELD)?;
+        framing(&mut view)?;
+    }
+    (compact(&mut view)? == id).then_some(AttachmentPrefix::Inline {
+        reference_type: 5,
+        id,
+    })
+}
+
+pub(super) fn point(mut view: View<'_>) -> Option<View<'_>> {
     let mut coordinates = 0_u8;
     while coordinates < 3 {
         let head = view.u8()?;
@@ -505,14 +540,14 @@ fn attachment_prefix(mut view: View<'_>) -> Option<AttachmentPrefix> {
     Some(AttachmentPrefix::Inline { reference_type, id })
 }
 
-fn nul_terminated<'a>(view: &mut View<'a>) -> Option<&'a [u8]> {
+pub(super) fn nul_terminated<'a>(view: &mut View<'a>) -> Option<&'a [u8]> {
     let length = view.unread().iter().position(|byte| *byte == 0)?;
     let value = view.take(length)?;
     expect(view, &[0])?;
     Some(value)
 }
 
-fn class_reference(view: &mut View<'_>) -> Option<u32> {
+pub(super) fn class_reference(view: &mut View<'_>) -> Option<u32> {
     expect(view, &[CLASS_REFERENCE])?;
     compact(view)
 }

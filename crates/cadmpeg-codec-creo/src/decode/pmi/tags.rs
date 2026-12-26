@@ -109,9 +109,9 @@ pub(in crate::decode) fn transfer(
             DatumTagOutcome::Unresolved { populated_slots } => {
                 let message = match populated_slots {
                     Some(count) => format!(
-                        "The datum-tag array has {count} populated slot(s) with unresolved contents."
+                        "The {name} set_datum_tag_xar array has {count} populated slot(s) with unresolved contents."
                     ),
-                    None => "The populated datum-tag array could not be bounded.".to_owned(),
+                    None => format!("The populated {name} set_datum_tag_xar array could not be bounded."),
                 };
                 losses.push(CreoLossCode::PmiDatumTargetUnresolved.note(message));
             }
@@ -122,12 +122,18 @@ pub(in crate::decode) fn transfer(
             } => {
                 if unresolved_populated_slots != 0 {
                     losses.push(CreoLossCode::PmiDatumTargetUnresolved.note(format!(
-                        "{unresolved_populated_slots} populated datum-tag slot(s) have unresolved definition joins."
+                        "{unresolved_populated_slots} populated {name} set_datum_tag_xar slot(s) have unresolved definition joins."
                     )));
                 }
                 for tag in &tags {
                     definition_slot_joins += usize::from(tag.definition_slot.is_some());
                     let selected = datum_target(tag, &index, dimension_targets, losses);
+                    if selected == DatumTarget::Unresolved {
+                        losses.push(CreoLossCode::PmiDatumTargetUnresolved.note(format!(
+                            "Datum tag {} at {name}:{} has no resolved target.",
+                            tag.identification, tag.source_offset
+                        )));
+                    }
                     target_counts.record(&selected);
                     let target = selected.faces();
                     let join = datum_join(
@@ -141,7 +147,9 @@ pub(in crate::decode) fn transfer(
                     );
                     unresolved_label_joins += usize::from(join == DatumJoin::Separate);
                     let id = if let DatumJoin::Existing(index) = join {
-                        let item = &mut ir.model.pmi[index];
+                        let item = ir.model.pmi.get_mut(index).ok_or_else(|| {
+                            CodecError::malformed("invalid Creo datum join index")
+                        })?;
                         for face in &target {
                             if !item.targets.iter().any(|target| &target.entity == face) {
                                 item.targets.push(face.clone().into());
@@ -185,6 +193,36 @@ pub(in crate::decode) fn transfer(
                         "datum tag",
                         Exactness::Inferred,
                     )?;
+                    if tag.unread_additional_text {
+                        losses.push(CreoLossCode::PmiRecordUnresolved.note(format!(
+                            "Datum tag {} at {name}:{} has unread additional text.",
+                            tag.identification, tag.source_offset
+                        )));
+                    }
+                    if let Some((text, text_offset)) = &tag.additional_text {
+                        let text_id = PmiId::try_from(format!("{}:additional-text", id.as_str()))
+                            .map_err(|_| {
+                            CodecError::malformed("invalid Creo datum text identity")
+                        })?;
+                        ctx.charge_entities(1, "Creo datum additional text")?;
+                        super::super::native::annotate(
+                            annotations,
+                            &text_id,
+                            name,
+                            cadmpeg_core::decode::u64_from_index(*text_offset),
+                            "datum additional text",
+                            Exactness::Derived,
+                        )?;
+                        ir.model.pmi.push(PmiAnnotation::new(
+                            text_id,
+                            target.iter().cloned().map(Into::into).collect(),
+                            PmiDefinition::Presentation(cadmpeg_ir::pmi::Presentation::new(
+                                Some(text.clone()),
+                                None,
+                                vec![id.clone()],
+                            )),
+                        ));
+                    }
                     decoded_tags += 1;
                 }
             }

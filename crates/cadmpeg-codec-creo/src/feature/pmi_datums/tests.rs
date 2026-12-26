@@ -189,9 +189,10 @@ fn does_not_label_join_when_an_unparsed_row_could_repeat_a_known_label() {
     else {
         panic!("expected a decoded first datum label");
     };
-    assert_eq!(tags.len(), 1);
+    assert_eq!(tags.len(), 2);
     assert_eq!(tags[0].identification, "A");
-    assert_eq!(unparsed_label_slots, 2);
+    assert_eq!(tags[1].identification, "A");
+    assert_eq!(unparsed_label_slots, 1);
 }
 
 fn definition_array_with_leaders(count: u8, nulls: usize, leaders: &[u8]) -> Vec<u8> {
@@ -261,5 +262,90 @@ fn later_definition_leaders_fill_the_slots_after_the_prototype() {
                 })
             ),
         ]
+    );
+}
+
+#[test]
+fn definition_and_tag_slots_include_gaps_and_trailing_nulls() {
+    let mut definitions = definition_array_with_leaders(18, 13, &[0x52, 0x5e]);
+    let close = b"\xf1\xf7\x0a";
+    let at = definitions
+        .windows(close.len())
+        .position(|w| w == close)
+        .expect("prototype close")
+        + close.len();
+    definitions.insert(at, 0xe1);
+    definitions.push(0xe1);
+    let mut tags = tag_array(18, 13, Some(13), b"A", false);
+    tags.pop();
+    tags.push(0xe1);
+    tags.extend_from_slice(&positional_tag(15, b"B", false));
+    tags.extend_from_slice(&positional_tag(16, b"C", false));
+    tags.push(0xe1);
+    definitions.extend_from_slice(&tags);
+    definitions.extend_from_slice(&field(b"\x00drf_data_xar", &[0xe1]));
+    let (tags, unresolved) = decoded(&definitions);
+    assert_eq!(unresolved, 0);
+    assert_eq!(
+        tags.iter()
+            .map(|tag| tag.definition_slot)
+            .collect::<Vec<_>>(),
+        [Some(13), Some(15), Some(16)]
+    );
+    let mut bad = definitions.clone();
+    let at = bad
+        .windows(b"\xe0\x00gtol_datum_def_xar\0\xf2\xf8".len())
+        .position(|w| w == b"\xe0\x00gtol_datum_def_xar\0\xf2\xf8")
+        .expect("array header")
+        + b"\xe0\x00gtol_datum_def_xar\0\xf2\xf8".len();
+    *bad.get_mut(at).expect("count") = 19;
+    let (tags, unresolved) = decoded(&bad);
+    assert!(unresolved > 0);
+    assert!(tags.iter().skip(1).all(|tag| tag.definition_slot.is_none()));
+}
+
+#[test]
+fn additional_text_is_independent_of_the_datum_label() {
+    for (text, expected) in [
+        (b"\xf1\xe3\xf7\x2e\x3e\x12SIDE\0".as_slice(), Some("SIDE")),
+        (b"\xf1\xe3\xf7\x2e\x3e\x12\0", Some("")),
+        (b"\xf1\xe3\x3e\x11SIDE\0", None),
+    ] {
+        let value = super::additional_text_value(cadmpeg_core::decode::View::over_retained(text));
+        assert_eq!(value.as_deref(), expected);
+    }
+    let text = b"\xe3\x80\xdb\x03\xe3\x3e\x12B\0\xe3\x3e\x12SIDE\0";
+    let texts = super::positional_tag_texts(cadmpeg_core::decode::View::over_retained(text))
+        .expect("two texts");
+    assert_eq!(texts.identification, "B");
+    assert_eq!(
+        texts.additional.as_ref().map(|(text, _)| text.as_str()),
+        Some("SIDE")
+    );
+    assert!(
+        super::positional_tag_texts(cadmpeg_core::decode::View::over_retained(
+            b"\xe3\x3e\x12B\0"
+        ))
+        .is_none()
+    );
+}
+
+#[test]
+fn null_slot_runs_skip_complete_class_references() {
+    let bytes = b"\x10\xe1\xf7\x02\xe1\xf7\x80\xe1";
+    assert_eq!(
+        super::empty_slots_before(
+            cadmpeg_core::decode::View::over_retained(bytes),
+            bytes.len()
+        ),
+        2
+    );
+    let bytes = b"\xe1\xf7\x80";
+    assert_eq!(
+        super::empty_slots_before(
+            cadmpeg_core::decode::View::over_retained(bytes),
+            bytes.len()
+        ),
+        0
     );
 }

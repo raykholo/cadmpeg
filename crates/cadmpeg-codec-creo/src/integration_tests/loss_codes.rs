@@ -124,6 +124,33 @@ fn tolerances(result: &EditableDecodeResult) -> Vec<&cadmpeg_ir::pmi::GeometricT
 fn a_composite_tolerance_states_each_assumption_it_makes() {
     let result = tolerance_part(&composite_rows());
     assert_eq!(tolerances(&result).len(), 2);
+    let first = result
+        .ir()
+        .model
+        .pmi
+        .iter()
+        .find(|item| item.id.as_str() == "creo:annotation:pmi#3:42")
+        .expect("first segment");
+    let second = result
+        .ir()
+        .model
+        .pmi
+        .iter()
+        .find(|item| item.id.as_str() == "creo:annotation:pmi#3:42:segment2")
+        .expect("second segment");
+    let cadmpeg_ir::pmi::PmiDefinition::GeometricTolerance {
+        composite_of,
+        zones,
+        ..
+    } = &second.definition
+    else {
+        panic!("second segment")
+    };
+    assert_eq!(composite_of.as_ref(), Some(&first.id));
+    assert_eq!(
+        zones.first().map(|zone| &zone.form),
+        Some(&cadmpeg_ir::pmi::zones::ToleranceZoneForm::CylindricalOrCircular)
+    );
     for code in [
         CreoLossCode::PmiAssociationsUnresolved,
         CreoLossCode::PmiModifiersUnresolved,
@@ -139,6 +166,22 @@ fn a_composite_tolerance_states_each_assumption_it_makes() {
         CreoLossCode::PmiToleranceTargetInferred,
     ] {
         assert_eq!(charged(&result, code), 0, "{code:?}");
+    }
+}
+
+#[test]
+fn displayed_lengths_charge_their_unit_assumption_only_when_transferred() {
+    for (text, expected) in [("1.5Ⓟ2", 1), ("1.5", 0), ("0.1Ⓟ2", 0)] {
+        let result = tolerance_part(&[
+            tolerance_type_row("POSITION"),
+            PRIMARY_TOLERANCE_ROW.to_vec(),
+            text_row("PTC_GTOL_1_TOL_STRING", text.as_bytes()),
+        ]);
+        assert_eq!(
+            charged(&result, CreoLossCode::PmiTextLengthUnitAssumed),
+            expected,
+            "{text}"
+        );
     }
 }
 
