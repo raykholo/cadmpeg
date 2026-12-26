@@ -975,15 +975,7 @@ fn cumulative_l8_domain_fixtures_validate_without_loss() {
                 result.report().losses
             );
         } else if name == "text" {
-            assert_eq!(
-                loss_codes,
-                vec![
-                    IgesLossCode::NoteMirrorNotStated.kind(),
-                    IgesLossCode::NoteVerticalTextNotStated.kind(),
-                ],
-                "{name}: {:#?}",
-                result.report().losses
-            );
+            assert!(loss_codes.is_empty(), "{name}: {:#?}", result.report().losses);
         } else if matches!(name, "manifold-solid" | "csg" | "solid-assembly") {
             assert!(
                 loss_codes

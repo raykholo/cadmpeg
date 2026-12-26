@@ -606,9 +606,94 @@ fn view_frame(model_to_view: Transform) -> Result<ViewFrame, &'static str> {
 
 pub(crate) struct PendingDrawing {
     drawing: Drawing,
+    /// The entities that a sheet lists among its annotations.
+    annotations: Vec<u32>,
+    /// The millimetre length of the drawing-space unit of a sheet, where it
+    /// resolves.
+    unit: Option<f64>,
+    /// Where the source states the record.
     provenance: cadmpeg_ir::SourceProvenance,
 }
 
+/// The sheet that lists an annotation, and the millimetre length of its
+/// drawing-space unit where that resolves.
+pub(super) type SheetSpace = (DrawingId, Option<f64>);
+
+/// The first sheet of `pending` that lists each annotation.
+pub(super) fn sheet_spaces(pending: &[PendingDrawing]) -> BTreeMap<u32, SheetSpace> {
+    let mut spaces = BTreeMap::new();
+    for sheet in pending {
+        for annotation in &sheet.annotations {
+            spaces
+                .entry(*annotation)
+                .or_insert_with(|| (sheet.drawing.id.clone(), sheet.unit));
+        }
+    }
+    spaces
+}
+
+/// Charges each sheet of `pending` for the annotations that it lists and
+/// that are not among `placed`, the annotations placed on the first sheet
+/// that lists them.
+pub(super) fn settle_annotations(
+    pending: &mut [PendingDrawing],
+    placed: &BTreeSet<u32>,
+    losses: &mut Vec<LossNote>,
+) {
+    let spaces = sheet_spaces(pending);
+    for sheet in pending {
+        let left = sheet
+            .annotations
+            .iter()
+            .filter(|&annotation| {
+                !placed.contains(annotation)
+                    || spaces
+                        .get(annotation)
+                        .is_none_or(|(on, _)| *on != sheet.drawing.id)
+            })
+            .count();
+        if left == 0 {
+            continue;
+        }
+        sheet.drawing.unstated = Some(Unstated::Members);
+        losses.push(
+            IgesLossCode::DrawingAnnotationsNotProjected
+                .note(format!(
+                    "the {left} drawing-space annotation(s) of the drawing are not stated"
+                ))
+                .with_provenance(sheet.provenance.clone()),
+        );
+    }
+}
+
+/// The entities that the Type 404 drawing `record` of form `form` lists
+/// among its annotations. An omitted view count is zero, and a view count
+/// that does not read lists nothing.
+pub(super) fn listed_annotations(record: &ParameterRecord, form: i64) -> Vec<u32> {
+    let width = match form {
+        0 => 3,
+        1 => 4,
+        _ => return Vec::new(),
+    };
+    let views = record
+        .count(1)
+        .or_else(|| (record.integer_or(1, 0) == Some(0)).then_some(0));
+    let Some(count_index) = views
+        .and_then(|views| views.checked_mul(width))
+        .and_then(|span| span.checked_add(2))
+    else {
+        return Vec::new();
+    };
+    (1..=record.count(count_index).unwrap_or_default())
+        .filter_map(|offset| record.integer(count_index.checked_add(offset)?))
+        .filter_map(|sequence| u32::try_from(sequence).ok())
+        .collect()
+}
+
+/// States each record of `pending` that the entity budget left by every other
+/// record admits, in order. Each record takes one entity and a refused one
+/// takes none, so once a view is refused every later record is refused too,
+/// and no stated sheet places a view whose record is not stated.
 pub(crate) fn admit(
     ir: &mut CadIr,
     pending: Vec<PendingDrawing>,
@@ -618,6 +703,7 @@ pub(crate) fn admit(
     for PendingDrawing {
         mut drawing,
         provenance,
+        ..
     } in pending
     {
         if !crate::native::delivers_native_arenas(ctx) {
@@ -737,6 +823,8 @@ fn project_views(
             drawing.native_ref = Some(super::entity_record(entry.sequence));
             drawing.unstated = unstated.then_some(Unstated::Members);
             pending.push(PendingDrawing {
+                annotations: Vec::new(),
+                unit: None,
                 drawing,
                 provenance: entry.loss_provenance(),
             });
@@ -1006,19 +1094,6 @@ fn project_sheets(
                 rotation,
             });
         }
-        let annotation_count = record.count(2 + view_count * width).unwrap_or_default();
-        if annotation_count > 0 {
-            unstated = true;
-            super::push_attributed_loss(
-                losses,
-                entry,
-                IgesLossCode::DrawingAnnotationsNotProjected,
-                format_args!(
-                    "the {annotation_count} drawing-space annotation(s) of the drawing are not \
-                     stated"
-                ),
-            );
-        }
         let size = match drawings.property(record, 16) {
             Some(PropertyRead::Value {
                 value: PropertyValue::Size(size),
@@ -1067,6 +1142,8 @@ fn project_sheets(
         drawing.native_ref = Some(super::entity_record(entry.sequence));
         drawing.unstated = unstated.then_some(Unstated::Members);
         pending.push(PendingDrawing {
+            annotations: listed_annotations(record, entry.form),
+            unit,
             drawing,
             provenance: entry.loss_provenance(),
         });
