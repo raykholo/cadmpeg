@@ -121,6 +121,10 @@ cadmpeg_ir::loss_codes! {
     /// A face whose outer and inner loops have no Type 142 form was written
     /// as a Type 143 with its loops unclassified.
     WriterLoopClassificationOmitted => "writer.loop-classification-omitted",
+    /// A trimmed surface cannot state the vertex uses of its face.
+    WriterVertexLoopOmitted => "writer.vertex-loop-omitted",
+    /// A Type 144 uses an assumed outer loop where Type 143 is undefined.
+    WriterLoopClassificationAssumed => "writer.loop-classification-assumed",
     WriterSplineClaimSampled => "writer.spline-claim-sampled",
     WriterSplineClaimAssumed => "writer.spline-claim-assumed",
     VertexToleranceWidened => "geometry.vertex-tolerance-widened",
@@ -220,6 +224,8 @@ impl IgesLossCode {
             | Self::WriterPcurveOmitted
             | Self::WriterPcurveMetadataNotRepresented
             | Self::WriterUnownedTopologyOmitted
+            | Self::WriterVertexLoopOmitted
+            | Self::WriterLoopClassificationAssumed
             | Self::WriterLoopClassificationOmitted
             | Self::WriterSplineClaimSampled
             | Self::WriterSplineClaimAssumed
@@ -245,9 +251,12 @@ impl IgesLossCode {
             | Self::WriterShellSplit
             | Self::WriterWireBodyUnjoined
             | Self::WriterFaceLoopsUnchained
+            | Self::WriterVertexLoopOmitted
             | Self::WriterLoopClassificationOmitted
             | Self::WriterUnownedTopologyOmitted => LossTaxonomy::TopologyNotTransferred,
-            Self::WriterEdgeRangeAssumed | Self::WriterSplineClaimAssumed => {
+            Self::WriterEdgeRangeAssumed
+            | Self::WriterLoopClassificationAssumed
+            | Self::WriterSplineClaimAssumed => {
                 LossTaxonomy::TopologyGaugeSubstituted
             }
             Self::VertexToleranceWidened
