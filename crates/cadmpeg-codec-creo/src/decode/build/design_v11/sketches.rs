@@ -197,13 +197,17 @@ fn profile<'a>(operation: &Operation, sections: &'a [Section]) -> Option<&'a Sec
     let (sketch, native) = match operation {
         Operation::Extrude(Extrude { profile, .. })
         | Operation::Revolve(Revolve { profile, .. })
-        | Operation::Sweep(Sweep { profile, .. })
         | Operation::Wall { profile, .. } => match profile {
             Profile::Sketch(sketch) => (Some(sketch), None),
             Profile::Native(native) => (None, Some(native)),
             Profile::Unread => return None,
         },
         Operation::Fill(FillBoundary::Sketch(sketch)) => (Some(sketch), None),
+        // A sweep without a solved profile keeps its section unnamed.
+        Operation::Sweep(Sweep {
+            profile: Profile::Sketch(sketch),
+            ..
+        }) => (Some(sketch), None),
         _ => return None,
     };
     exactly_one(sections.iter().filter(|section| match (sketch, native) {

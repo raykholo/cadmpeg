@@ -235,3 +235,25 @@ fn relation_of(kind: &SectionRelationKind) -> SketchRelation<Planar> {
         statement => panic!("one relation: {statement:#?}"),
     }
 }
+
+#[test]
+fn a_sweep_names_the_solved_section_it_owns() {
+    let sections = [section()];
+    let sweep = |profile| {
+        Operation::Sweep(Sweep {
+            profile,
+            path: None,
+            effect: crate::decode::operation::Effect::NewBody,
+            solid: None,
+            witnessed: true,
+        })
+    };
+    let solved = sweep(Profile::Sketch(sections[0].id.clone()));
+    assert_eq!(
+        profile(&solved, &sections).map(|section| &section.id),
+        Some(&sections[0].id)
+    );
+    for unsolved in [Profile::Native(RECORD.to_owned()), Profile::Unread] {
+        assert!(profile(&sweep(unsolved), &sections).is_none());
+    }
+}
