@@ -1457,7 +1457,7 @@ mod tests {
                     presentation
                         .semantics
                         .iter()
-                        .map(|id| id.as_str())
+                        .map(cadmpeg_ir::ids::PmiId::as_str)
                         .collect::<Vec<_>>(),
                     ["creo:annotation:pmi#219:7", "creo:annotation:pmi#219:8"]
                 );

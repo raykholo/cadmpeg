@@ -74,11 +74,11 @@ fn formatting_marks_and_rendered_dimension_references_require_agreement() {
     assert_eq!(
         attribute_text("{0:↧}@[2X@]".as_bytes())
             .expect("formatted text")
-            .text,
+            .content,
         "↧2X"
     );
     let bad = attribute_text(b"{x:content}").expect("stored text retained");
-    assert_eq!(bad.text, "{x:content}");
+    assert_eq!(bad.content, "{x:content}");
     assert!(!bad.formatted);
     assert!(attribute_text(b"\xff").is_none());
     let attr = attribute_text(b"4X &ad11 X &ad12").expect("value references");

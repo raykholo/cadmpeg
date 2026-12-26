@@ -27,7 +27,7 @@ const ATTRIBUTE_TEXT_LIMIT: usize = 79;
 type Owner = (u32, u32);
 
 struct Text {
-    text: String,
+    content: String,
     cut: bool,
     formatted: bool,
 }
@@ -46,7 +46,7 @@ fn attribute_text(bytes: &[u8]) -> Option<Text> {
         None => (stored.to_owned(), false),
     };
     (!text.trim().is_empty()).then_some(Text {
-        text,
+        content: text,
         cut,
         formatted,
     })
@@ -75,8 +75,8 @@ fn without_marks(mut rest: &str) -> Option<String> {
 
 fn agrees(attribute: &Text, row: &NoteRow) -> bool {
     let normalized = |text: &str| text.split_whitespace().collect::<String>();
-    if attribute.formatted && !attribute.cut && !attribute.text.contains('&') {
-        return normalized(&attribute.text) == normalized(&row.text);
+    if attribute.formatted && !attribute.cut && !attribute.content.contains('&') {
+        return normalized(&attribute.content) == normalized(&row.text);
     }
     let prefix = attribute
         .text
@@ -86,7 +86,7 @@ fn agrees(attribute: &Text, row: &NoteRow) -> bool {
     if !normalized(&row.text).starts_with(&normalized(prefix)) {
         return false;
     }
-    let named = dimension_references(&attribute.text, attribute.cut);
+    let named = dimension_references(&attribute.content, attribute.cut);
     named.is_empty() || row.unread_dimensions || named == row.dimensions
 }
 
@@ -133,14 +133,14 @@ fn read_note(
         )));
     }
     let text = text?;
-    let dimensions = dimension_references(&text.text, text.cut);
-    if text.cut || !text.formatted || text.text.contains('&') {
+    let dimensions = dimension_references(&text.content, text.cut);
+    if text.cut || !text.formatted || text.content.contains('&') {
         losses.push(CreoLossCode::PmiNoteTextUnresolved.note(format!(
             "Note {key} has incomplete or unexpanded attribute text and no agreeing Notes row."
         )));
     }
     Some(Reading {
-        text: Some(text.text),
+        text: Some(text.content),
         dimensions,
         unread_dimensions: false,
         leader: NoteLeader::Unread,
