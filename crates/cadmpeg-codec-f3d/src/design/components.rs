@@ -172,7 +172,7 @@ pub(crate) fn project_local_components_with_types(
                     }),
                 )?;
                 if pose.is_some() {
-                    projector.current_poses += 1;
+                    projector.current_poses.insert(root.id.clone());
                     projector
                         .path_poses
                         .applied_instances
@@ -478,7 +478,7 @@ struct Projector<'a> {
     unplaced: BTreeMap<Unplaced, usize>,
     rejected: BTreeSet<&'a str>,
     /// Root-contained carriers placed at their component-path pose.
-    current_poses: usize,
+    current_poses: BTreeSet<String>,
     /// Those of them that a component operation placed first.
     operation_current_poses: usize,
     /// Local occurrences placed at their component-path pose.
@@ -506,7 +506,8 @@ const MAX_PATH_ASSIGNMENT_STEPS: usize = 100_000;
 
 /// One unit of work for the component-path pose pass.
 enum PathJob {
-    Single([[f64; 4]; 4]),
+    /// The pose that several carriers of one instance state, and their number.
+    Single([[f64; 4]; 4], usize),
     Group(usize),
 }
 
@@ -781,7 +782,7 @@ impl<'a> Projector<'a> {
             parents: BTreeMap::new(),
             unplaced: BTreeMap::new(),
             rejected: BTreeSet::new(),
-            current_poses: 0,
+            current_poses: BTreeSet::new(),
             operation_current_poses: 0,
             path_poses: PathPoseOutcome::default(),
             chain_findings: paths::chain_findings(
@@ -863,7 +864,7 @@ impl<'a> Projector<'a> {
             return;
         }
         occurrence.transform = Some(pose);
-        self.current_poses += 1;
+        self.current_poses.insert(carrier.id.clone());
         self.operation_current_poses += 1;
     }
 
@@ -1068,7 +1069,7 @@ impl<'a> Projector<'a> {
             let current_pose = self.current_pose(carrier);
             let transform = match current_pose {
                 Some(pose) => {
-                    self.current_poses += 1;
+                    self.current_poses.insert(carrier.id.clone());
                     pose.transform
                         .map_or(IDENTITY, crate::records::xref::XrefPlacementTransform::rows)
                 }
@@ -1578,7 +1579,7 @@ impl<'a> Projector<'a> {
                 jobs.push((
                     instances[ordinal].ancestors.len(),
                     ordinal,
-                    PathJob::Single(first),
+                    PathJob::Single(first, paths.len()),
                 ));
             } else {
                 self.path_poses.disagreeing += 1;
@@ -1613,12 +1614,12 @@ impl<'a> Projector<'a> {
         jobs.sort_by_key(|(depth, ordinal, _)| (*depth, *ordinal));
         for (_, ordinal, job) in jobs {
             match job {
-                PathJob::Single(rows) => {
+                PathJob::Single(rows, carriers) => {
                     let key = instances[ordinal].key.as_str();
                     if let Some(local) = self.path_local_pose(key, rows)? {
                         self.set_path_pose(key, local);
                     } else {
-                        self.path_poses.unresolved += 1;
+                        self.path_poses.unresolved += carriers;
                         self.path_poses
                             .blocked_streams
                             .insert(instances[ordinal].stream.clone());
@@ -1986,26 +1987,10 @@ impl<'a> Projector<'a> {
             .iter()
             .filter(|carrier| {
                 paths::current_pose(carrier, &self.chain_findings.superseded).is_some()
+                    && !self.current_poses.contains(&carrier.id)
+                    && !self.path_poses.applied_carriers.contains(&carrier.id)
             })
-            .count()
-            .checked_sub(self.current_poses)
-            .and_then(|count| {
-                count.checked_sub(
-                    self.sources
-                        .occurrences
-                        .iter()
-                        .filter(|carrier| {
-                            paths::current_pose(carrier, &self.chain_findings.superseded).is_some()
-                                && self.path_poses.applied_carriers.contains(&carrier.id)
-                        })
-                        .count(),
-                )
-            })
-            .ok_or_else(|| {
-                cadmpeg_core::CodecError::malformed(
-                    "Fusion Design placed more current poses than its carriers hold",
-                )
-            })?;
+            .count();
         let fallback_owners =
             self.sources
                 .body_bindings
@@ -2048,7 +2033,7 @@ impl<'a> Projector<'a> {
                 })
             })
             .collect();
-        if self.current_poses != 0 {
+        if !self.current_poses.is_empty() {
             let operations = match self.operation_current_poses {
                 0 => String::new(),
                 count => format!(
@@ -2057,7 +2042,7 @@ impl<'a> Projector<'a> {
             };
             losses.push(F3dLossCode::LocalOccurrenceCurrentPose.note(format!(
                 "{} local occurrence(s) in the root component take their current pose from a component-path carrier; their stored placements stay in the native frames{operations}",
-                self.current_poses
+                self.current_poses.len()
             )));
         }
         if self.path_poses.changed != 0 {
