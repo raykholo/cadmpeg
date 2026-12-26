@@ -111,7 +111,23 @@ pub(crate) fn chamfer_distance(
     dimensions: &[ModelDimension],
     feature_id: u32,
 ) -> Option<PositiveReal> {
-    sole_owned_dimension(dimensions, feature_id, CHAMFER_DISTANCE_DIMENSION_KIND)
+    match chamfer_size(dimensions, feature_id) {
+        RoundDimensionRadius::Constant(value) => Some(value),
+        _ => None,
+    }
+}
+
+pub(crate) fn chamfer_size(dimensions: &[ModelDimension], feature_id: u32) -> RoundDimensionRadius {
+    RoundDimensionRadius::from_values(
+        dimensions
+            .iter()
+            .filter(|row| row.feature_id == Some(feature_id))
+            .map(|row| {
+                (row.dim_type == CHAMFER_DISTANCE_DIMENSION_KIND)
+                    .then_some(row.value)
+                    .flatten()
+            }),
+    )
 }
 
 pub(crate) fn shell_thickness(
@@ -226,7 +242,7 @@ fn prototype_fields(view: &mut View<'_>) -> Option<(ModelDimension, Layout)> {
     let feature_id = if null_feature(view)? {
         None
     } else {
-        Some(complete_compact(view)?)
+        Some(owner(view)?)
     };
     expect(view, b"\xe0\x01attr_arr\x00")?;
     framing(view)?;
@@ -293,7 +309,7 @@ fn positional_fields(view: &mut View<'_>, layout: Layout) -> Option<ModelDimensi
     let feature_id = if null_feature(view)? {
         None
     } else {
-        Some(complete_compact(view)?)
+        Some(owner(view)?)
     };
     attribute_values(view, layout.attributes)?;
     expect(view, &[COMPOUND_OPEN])?;
@@ -336,7 +352,31 @@ fn optional_token(view: &mut View<'_>) -> Option<()> {
 
 fn value(view: &mut View<'_>) -> Option<f64> {
     let head = view.u8()?;
-    crate::assembly::frame_scalar(head, view)
+    match head {
+        0x0d => Some(0.25),
+        0x0e => Some(0.5),
+        0x00..=0x02 if view.unread().first() == Some(&0x0e) => {
+            view.skip(1)?;
+            let mut raw = 0.5_f64.to_be_bytes();
+            let low = usize::from(head).checked_add(1)?;
+            raw.get_mut(8_usize.checked_sub(low)?..)?
+                .copy_from_slice(view.take(low)?);
+            // endian-exception: reconstructed-scalar
+            Some(f64::from_be_bytes(raw))
+        }
+        _ => crate::assembly::frame_scalar(head, view),
+    }
+}
+
+fn owner(view: &mut View<'_>) -> Option<u32> {
+    let start = view.position();
+    let value = crate::psb::compact(view)?;
+    let width = view.position().checked_sub(start)?;
+    match width {
+        1 | 2 => Some(value),
+        3 if value >= 0x4000 => Some(value),
+        _ => None,
+    }
 }
 
 fn null_feature(view: &mut View<'_>) -> Option<bool> {

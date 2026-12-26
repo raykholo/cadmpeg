@@ -5047,6 +5047,28 @@ records remain members of the definition.
 
 `AllFeatur` edge-treatment rows are feature recipes. `strong_parents`, `geoms_affected`, `edgs_affected`, and `contours` contain compact-int identifiers for the current body; they are neither coordinate arrays nor global geometry counts. The first edge-treatment row supplies the labelled schema, and later round and chamfer rows replay that schema positionally.
 
+The `SpecTopolRefs.edge_refs` array stores input edge references of a round
+or chamfer. Its labelled field is `e0 00 edge_refs 00`, optionally followed
+by `f1`, `f2`, or `f3`, then `f8 <count> f7 <array-class> fb e2`.
+The first element starts with `f7 <element-class> <edge-id> 01`.
+The second starts with `f1 f7 <array-class> e2 <edge-id> 01`; each remaining
+element starts with `e2 <edge-id> 01`. An array with several elements ends
+with `f3 f7 <reference>`. The next byte is `e1` or `e3`. Identifiers use
+canonical compact or packed forms. Each edge identifier occurs once.
+The labelled array establishes the class for positional arrays in the same
+`AllFeatur` stream. Conflicting class declarations or several complete
+arrays of that class in one feature row leave the input references unread.
+
+A stored input reference selects an edge when its identifier resolves to
+exactly one visible or historical `crv_array` topology row whose generator
+precedes the selecting feature. The native identifier accompanies the pick.
+A historical row without a portable edge name retains a native pick within
+its generating feature. A missing row, repeated row, or later generator
+leaves the selection unread and charges `feature.blend-edges-unresolved`.
+These input references take precedence over the affected-edge roster.
+The decoder leaves the existing affected-edge reading in place when the
+input-reference array is unread.
+
 Within an `AllFeatur` `lo_restore` body, named-record type-one fields
 `direction` and `direction2` each contain one complete compact integer. They
 belong to the loop-restoration edge records and are not section-sweep direction
@@ -5121,7 +5143,7 @@ holds its decoded carrier in `Picked.witness.surface` and the axis of an
 analytic carrier in `Picked.witness.direction`. The axis of a plane is the
 outward normal of the face. Carrier geometry alone
 does not establish input-state trim limits, points, or endpoints.
-The roster lists affected edges and is not proven to contain the edge that a round or chamfer replaces (DE-53). The decoder reads the roster as the selection and does not replace it with an edge chosen by face adjacency.
+When the input-reference array is unread, the decoder retains the affected-edge roster as its existing selection reading (DE-53). It does not choose a replacement edge by face adjacency.
 The bodies containing those selected edges are the feature's modified outputs.
 In the legacy ASCII feature graph, the unique Sld_Features root owns direct
 first_feat_ptr and next_feat_ptr feature nodes. A feature node has one scalar
@@ -5161,28 +5183,29 @@ whose `i_val` is the slot index ends the element; the next slot or the end of
 the array follows it. The `attr_arr` of each element has the `<n>`
 attributes that the prototype declares.
 A dimension element has the null name `e1` and type `08`. `dim_type` is a
-compact integer. `feat_id` is a compact integer or `f6`, the null feature
-identifier. Each attribute is a compact integer, `c0..df XX YY`, or `eb`
+compact integer. `feat_id` is a compact integer, a canonical packed integer, or `f6`, the null
+feature identifier. Each attribute is a compact integer, `c0..df XX YY`, or `eb`
 followed by four big-endian bytes; `f5` is a one-byte attribute prefix, and
 `e4` repeats the preceding attribute. `value` uses the frame-slot scalar lane
-of §9.1. `dim_type` `3` is a radius and `21` is an angle in degrees. The
+of §9.1. In this field, `0d` stores one quarter and `0e` stores one half.
+The `00..02` low-byte replacement form also accepts selector `0e`, which
+supplies the IEEE image of one half before its low bytes are replaced. `dim_type` `3` is a radius and `21` is an angle in degrees. The
 `dim_array` holds the section dimensions of each sketched feature and its
 feature-level dimensions. A dimension element with `dim_type` 3 and `feat_id`
 equal to a round feature id states a design radius of that round. The legacy
 constant-radius rule applies to the set of these elements.
-`dim_type` `9` is the distance of a chamfer. A chamfer feature whose
-`dim_array` elements are exactly one element with `dim_type` 9, a positive
-`value`, and that feature's `feat_id` states one chamfer distance in that
-`value`. Whether that distance is the setback depends on the chamfer's
-dimension scheme, which the decoder does not read (DE-40). The decoder reads
-the single distance as the setback on both faces and charges
-`feature.chamfer-distance-assumed`. A chamfer with another `dim_type` among its
-elements, with more than one element, or with a non-positive or unreadable
-`value` states no distance the decoder reads. The distance `value` is in the
-model length unit, like the round radius, and scales to millimetres with the
-rest of the feature's lengths. The generated cone measurement of an
-equal-distance chamfer takes precedence over this dimension; the decoder does
-not compare the two.
+`dim_type` `9` is the distance of a chamfer. One or several feature-owned
+distance elements with bit-identical positive values state one constant
+distance. The decoder reads that distance as the setback on both faces.
+This is an assumption about the unread dimension scheme, charged as
+`feature.chamfer-distance-assumed` (DE-40). Another dimension kind, an
+unread value, or unequal stored distances leaves the constant size unread
+and charges `feature.blend-size-unresolved`.
+A round uses the same refusal rule for its owned radius elements.
+Stored constant radii and distances take precedence over measurements of
+the finished body. An unread or conflicting stored size has no measured
+replacement. Length values use the model length unit and scale to
+millimetres with the feature's other lengths.
 The complete visible crv_array rows whose feat_id equals the round feature id
 are its result-edge identities only when every crv_id is unique. An absent or
 ambiguous row set does not select edges.

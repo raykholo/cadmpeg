@@ -462,6 +462,16 @@ that gate.
   decode emits one `creo/curve.cross-section-body-opaque` with the row count.
 - Holes and rounds transfer typed operation definitions where their affected
   geometry, edge identities, radii, and extents resolve uniquely.
+- Stored `SpecTopolRefs.edge_refs` arrays supply input-edge picks when each
+  identifier joins exactly one visible or historical topology row with an
+  earlier generator. Historical references without portable names remain
+  native picks. Missing or ambiguous joins withhold the selection.
+- Round radius dimensions and equal chamfer distance dimensions supply literal
+  constant sizes in millimetres. Quarter and half literals, half low-byte
+  replacements, and packed dimension owners are read. Conflicting stored sizes
+  stay unread with `creo/feature.blend-size-unresolved`. Equal chamfer setbacks
+  retain the dimension-scheme assumption. Unequal sets and distance-angle
+  schemes remain unresolved.
 - A generated round-table entry with no surface row of its own and no
   transferred carrier emits `creo/geometry.round-carrier-owner-unresolved`.
 - A round with a complete placed set of generated cylinder carriers transfers

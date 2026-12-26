@@ -33,6 +33,7 @@ use crate::decode::operation::Operation;
 use crate::decode::source_carriers::SourceUnitCarriers;
 use crate::legacy::PrincipalUnitSystem;
 
+mod blends;
 pub(in crate::decode) mod names;
 mod operations;
 mod options;
@@ -83,6 +84,7 @@ pub(super) fn project(
     )?;
     parameters::omit_measured_display(ir);
     project_scope(ctx, ir, definition, &timeline, &owners, &names, occurrences)?;
+    blends::project(scan, ir, &names, losses);
     ir.separate_unproduced_bodies();
     losses.extend(flange_loss_notes(
         timeline.iter().map(|record| &record.operation),
@@ -133,22 +135,6 @@ pub(super) fn project(
         crate::loss::CreoLossCode::ExtrudeStartUnresolved.notes_naming(
             "Extrusion start relative to the profile is unread; source feature records remain native",
             &unread_starts,
-        ),
-    );
-    let assumed = timeline
-        .iter()
-        .filter(|record| {
-            matches!(
-                &record.operation,
-                Operation::Chamfer(chamfer) if chamfer.distance_from_dimension
-            )
-        })
-        .map(|record| record.id.to_string())
-        .collect::<Vec<_>>();
-    losses.extend(
-        crate::loss::CreoLossCode::FeatureChamferDistanceAssumed.notes_naming(
-            "The only dimension row of each chamfer is read as its setback on both faces; an offset (O x O) scheme is not distinguished",
-            &assumed,
         ),
     );
     let assumed = timeline

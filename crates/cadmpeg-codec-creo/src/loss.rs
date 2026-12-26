@@ -143,6 +143,8 @@ pub(crate) enum CreoLossCode {
     FeatureSurfaceOperationIncomplete,
     FeatureConstructionIncomplete,
     FeatureRecognizedIncomplete,
+    FeatureBlendEdgesUnresolved,
+    FeatureBlendSizeUnresolved,
     FeatureChamferDistanceAssumed,
     FeatureHoleDirectionAssumed,
     FeatureShellDirectionInferred,
@@ -329,6 +331,8 @@ impl CreoLossCode {
             Self::FeatureSurfaceOperationIncomplete => "feature.surface-operation-incomplete",
             Self::FeatureConstructionIncomplete => "feature.construction-incomplete",
             Self::FeatureRecognizedIncomplete => "feature.recognized-incomplete",
+            Self::FeatureBlendEdgesUnresolved => "feature.blend-edges-unresolved",
+            Self::FeatureBlendSizeUnresolved => "feature.blend-size-unresolved",
             Self::FeatureChamferDistanceAssumed => "feature.chamfer-distance-assumed",
             Self::FeatureHoleDirectionAssumed => "feature.hole-direction-assumed",
             Self::FeatureShellDirectionInferred => "feature.shell-direction-inferred",
@@ -495,6 +499,8 @@ impl CreoLossCode {
             | Self::FeatureSurfaceOperationIncomplete
             | Self::FeatureConstructionIncomplete
             | Self::FeatureRecognizedIncomplete
+            | Self::FeatureBlendEdgesUnresolved
+            | Self::FeatureBlendSizeUnresolved
             | Self::FeatureChamferDistanceAssumed
             | Self::FeatureHoleDirectionAssumed
             | Self::FeatureShellDirectionInferred
@@ -663,6 +669,8 @@ impl CreoLossCode {
             | Self::FeatureSurfaceOperationIncomplete
             | Self::FeatureConstructionIncomplete
             | Self::FeatureRecognizedIncomplete
+            | Self::FeatureBlendEdgesUnresolved
+            | Self::FeatureBlendSizeUnresolved
             | Self::FeatureChamferDistanceAssumed
             | Self::FeatureHoleDirectionAssumed
             | Self::FeatureShellDirectionInferred
@@ -882,6 +890,8 @@ mod tests {
                 "feature.surface-operation-incomplete",
                 "feature.construction-incomplete",
                 "feature.recognized-incomplete",
+                "feature.blend-edges-unresolved",
+                "feature.blend-size-unresolved",
                 "feature.chamfer-distance-assumed",
                 "feature.hole-direction-assumed",
                 "feature.shell-direction-inferred",
