@@ -282,11 +282,12 @@ mod tests {
 
     #[test]
     fn blend_contact_margins_preserve_the_face_and_moving_contacts() {
+        type Case = (fn(f64) -> f64, [f64; 2]);
+
         let face = SpineExtent {
             range: [0.0, 10.0],
             full_period: false,
         };
-        type Case = (fn(f64) -> f64, [f64; 2]);
         let cases: [Case; 8] = [
             (|s| 2.0 * s, [-0.5, 10.5]),
             (|s| s.max(0.0), [0.0, 10.5]),
