@@ -38,6 +38,7 @@ mod helix;
 mod patches;
 mod projected_curves;
 mod split_lines;
+mod split_operands;
 mod sweep_paths;
 mod thin_cuts;
 mod thread_ends;

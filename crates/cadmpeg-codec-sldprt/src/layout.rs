@@ -4713,6 +4713,69 @@ pub(crate) mod split_first_surface_identity_short {
     pub(crate) const OWN_WORD_2: usize = 22;
 }
 
+/// Byte offsets for the `split_plane_tail` record.
+///
+/// Spec §Split operands. Record length 28 B.
+///
+/// ```text
+/// The bytes of a plane reference after its sixteen `ff` bytes.
+/// ```
+pub(crate) mod split_plane_tail {
+    /// Record length in bytes. Spec §Split operands.
+    pub(crate) const LEN: usize = 28;
+    /// Offset of `zeros` (`bytes[20]`). Spec §Split operands.
+    pub(crate) const ZEROS: usize = 0;
+    /// Stated value of `zeros` (`bytes[20]`). Spec §Split operands.
+    pub(crate) const ZEROS_VALUE: [u8; 20] = [
+        0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+        0x00, 0x00, 0x00, 0x00, 0x00,
+    ];
+    /// Offset of `feature` (`u32`, little-endian). Spec §Split operands.
+    pub(crate) const FEATURE: usize = 20;
+    /// Offset of `stamp` (`u32`, little-endian). Spec §Split operands.
+    pub(crate) const STAMP: usize = 24;
+}
+
+/// Byte offsets for the `split_face_tail` record.
+///
+/// Spec §Split operands. Record length 59 B.
+///
+/// ```text
+/// The bytes of a face reference after its sixteen `ff` bytes, through the marker of its component vector.
+/// ```
+pub(crate) mod split_face_tail {
+    /// Record length in bytes. Spec §Split operands.
+    pub(crate) const LEN: usize = 59;
+    /// Offset of `zeros` (`bytes[21]`). Spec §Split operands.
+    pub(crate) const ZEROS: usize = 0;
+    /// Stated value of `zeros` (`bytes[21]`). Spec §Split operands.
+    pub(crate) const ZEROS_VALUE: [u8; 21] = [
+        0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+        0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+    ];
+    /// Offset of `vector_tag` (`u16`, little-endian). Spec §Split operands.
+    pub(crate) const VECTOR_TAG: usize = 21;
+    /// Offset of `one` (`u32`, little-endian). Spec §Split operands.
+    pub(crate) const ONE: usize = 23;
+    /// Stated value of `one` (`u32`). Spec §Split operands.
+    pub(crate) const ONE_VALUE: u32 = 0x0000_0001;
+    /// Offset of `zero` (`u32`, little-endian). Spec §Split operands.
+    pub(crate) const ZERO: usize = 27;
+    /// Stated value of `zero` (`u32`). Spec §Split operands.
+    pub(crate) const ZERO_VALUE: u32 = 0x0000_0000;
+    /// Offset of `cell_count` (`u32`, little-endian). Spec §Split operands.
+    #[cfg(test)]
+    pub(crate) const CELL_COUNT: usize = 31;
+    /// Offset of `selector` (`bytes[4]`). Spec §Split operands.
+    #[cfg(test)]
+    pub(crate) const SELECTOR: usize = 35;
+    /// Offset of `record` (`u32`, little-endian). Spec §Split operands.
+    #[cfg(test)]
+    pub(crate) const RECORD: usize = 39;
+    /// Offset of `marker` (`bytes[16]`). Spec §Split operands.
+    pub(crate) const MARKER: usize = 43;
+}
+
 /// Byte offsets for the `net_blend_controls` record.
 ///
 /// Spec §Native net-blend inputs. Record length 20 B.

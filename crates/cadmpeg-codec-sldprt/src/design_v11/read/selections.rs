@@ -23,6 +23,7 @@ use crate::resolved_features::projections::{
 };
 use crate::resolved_features::scalars::{FeatureObjectNames, FeatureObjects};
 use crate::resolved_features::side_generators::LaneTagClasses;
+use crate::resolved_features::split_operands::{face_markers, SplitFace};
 use crate::resolved_features::terminations::{compact_surface_selection_value, WalkedFace};
 use crate::sole;
 use cadmpeg_core::decode::u64_from_index;
@@ -56,7 +57,10 @@ impl Hops {
         let mut tag_classes = LaneTagClasses::new();
         for lane in lanes {
             let known = exact_profiles.known_tags(&lane.id);
-            let extra_markers = collect_lane_sketch_plane_markers(lane, histories, known);
+            let mut extra_markers = collect_lane_sketch_plane_markers(lane, histories, known);
+            extra_markers.extend(face_markers(histories, lane));
+            extra_markers.sort_unstable();
+            extra_markers.dedup();
             if lane.edge_selections.is_empty()
                 && lane.surface_selections.is_empty()
                 && extra_markers.is_empty()
@@ -159,6 +163,22 @@ pub(in crate::design_v11) struct Stored<'a> {
 }
 
 impl Read<'_> {
+    pub(in crate::design_v11) fn split_face(&self, lane: &str, face: &SplitFace) -> Stored<'_> {
+        Stored {
+            hops: self
+                .hops
+                .by_offset
+                .get(&(lane.to_owned(), face.marker))
+                .map_or(&[], Vec::as_slice),
+            path: compact_surface_selection_value(&face.components),
+            owner: face
+                .producer()
+                .and_then(|source| self.record_of_source(source))
+                .map(|record| record.id.as_str()),
+            producers: &[],
+        }
+    }
+
     pub(in crate::design_v11) fn active_slot(&self) -> Option<usize> {
         self.hops.active
     }

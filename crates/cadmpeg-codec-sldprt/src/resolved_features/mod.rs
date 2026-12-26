@@ -208,4 +208,6 @@ pub(crate) mod split;
 
 pub(crate) mod split_body;
 
+pub(crate) mod split_operands;
+
 pub(crate) mod walked_profiles;

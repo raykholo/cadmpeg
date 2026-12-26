@@ -426,14 +426,16 @@ impl<'a> Reader<'a> {
         &mut self,
         faces: impl IntoIterator<Item = &'f Stored<'f>>,
     ) -> Option<Selection<O>> {
-        let picks = faces.into_iter().map(|face| {
-            let [list] = face.hops else {
-                return self.native(face);
-            };
-            self.named_face(list).or_else(|| self.native(face))
-        });
+        let picks = faces.into_iter().map(|face| self.face_pick(face));
         let picks = named(picks)?;
         Some(self.selection(picks))
+    }
+
+    pub(super) fn face_pick(&self, face: &Stored<'_>) -> Option<Picked> {
+        let [list] = face.hops else {
+            return self.native(face);
+        };
+        self.named_face(list).or_else(|| self.native(face))
     }
 
     pub(super) fn meeting<O: MemberOrder>(&mut self, faces: &[Vec<u32>]) -> Option<Selection<O>> {

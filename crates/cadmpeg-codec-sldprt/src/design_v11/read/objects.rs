@@ -26,6 +26,7 @@ use crate::resolved_features::operations::{
 };
 use crate::resolved_features::patterns::{pattern_operands, PatternOperands};
 use crate::resolved_features::scalars::FeatureObjectNames;
+use crate::resolved_features::split_operands::{SplitOperands, SplitRoster};
 use crate::resolved_features::sweeps::{self, SweepOperands};
 use crate::resolved_features::terminations::{
     combine_selections, extrusion_end_specs, sweep_reference_paths, CombineSelection, EndSpec,
@@ -57,6 +58,7 @@ pub(in crate::design_v11) struct Objects<'a> {
     pub(in crate::design_v11) revolutions: RevolutionInputs<'a>,
     pub(in crate::design_v11) witnessed: Witnessed<'a>,
     pub(in crate::design_v11) split_lines: HashMap<String, Option<String>>,
+    pub(in crate::design_v11) splits: HashMap<String, SplitOperands>,
     pub(in crate::design_v11) sweeps: HashMap<String, SweepOperands>,
     pub(in crate::design_v11) lofts: HashMap<String, LoftOperands>,
     pub(in crate::design_v11) sweep_paths: HashMap<String, SweepReferencePath>,
@@ -232,6 +234,7 @@ impl<'a> Objects<'a> {
             revolutions,
             witnessed,
             split_lines: split_line_projections(histories, lanes),
+            splits: SplitRoster::read(histories, lanes).operands,
             sweeps,
             lofts: loft_operands,
             sweep_paths: sweep_reference_paths(histories, lanes),
@@ -284,6 +287,7 @@ impl<'a> Objects<'a> {
             .clone_from(&other.assumed_operations);
         self.profiles.clone_from(&other.profiles);
         self.combines.clone_from(&other.combines);
+        self.splits.clone_from(&other.splits);
         let inputs = &mut self.revolutions.inputs;
         inputs.clone_from(&other.revolutions.inputs);
     }

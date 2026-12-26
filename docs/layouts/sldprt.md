@@ -5178,6 +5178,41 @@ Parsed by:
 | 10 | 4 | `stamp` | `u32` | little | derived | The shared short frame precedes the one identity word. |
 | 14 | 4 | `own_word_0` | `u32` | little | derived | The shared short frame precedes the one identity word. |
 
+## `split_plane_tail`
+
+Spec §Split operands · layout: byte offsets · size: 28 B
+
+The bytes of a plane reference after its sixteen `ff` bytes.
+
+Parsed by:
+- `crates/cadmpeg-codec-sldprt/src/resolved_features/split_operands.rs`
+
+| Offset | Size | Field | Type | Endian | Src | Meaning |
+| -----: | ---: | ----- | ---- | ------ | --- | ------- |
+| 0 | 20 | `zeros` | `bytes[20]` | little | spec | twenty zero bytes · value `[0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]` |
+| 20 | 4 | `feature` | `u32` | little | spec | the u32 feature number of the reference plane |
+| 24 | 4 | `stamp` | `u32` | little | spec | its nonzero u32 time stamp |
+
+## `split_face_tail`
+
+Spec §Split operands · layout: byte offsets · size: 59 B
+
+The bytes of a face reference after its sixteen `ff` bytes, through the marker of its component vector.
+
+Parsed by:
+- `crates/cadmpeg-codec-sldprt/src/resolved_features/split_operands.rs`
+
+| Offset | Size | Field | Type | Endian | Src | Meaning |
+| -----: | ---: | ----- | ---- | ------ | --- | ------- |
+| 0 | 21 | `zeros` | `bytes[21]` | little | spec | 21 zero bytes · value `[0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]` |
+| 21 | 2 | `vector_tag` | `u16` | little | spec | a class tag of the component vector |
+| 23 | 4 | `one` | `u32` | little | spec | u32 `1`, u32 `0`, the u32 cell count · value `1` |
+| 27 | 4 | `zero` | `u32` | little | spec | u32 `0`, the u32 cell count · value `0` |
+| 31 | 4 | `cell_count` | `u32` | little | spec | the u32 cell count of the vector |
+| 35 | 4 | `selector` | `bytes[4]` | little | spec | a four-byte selector |
+| 39 | 4 | `record` | `u32` | little | spec | a u32 record identifier |
+| 43 | 16 | `marker` | `bytes[16]` | little | spec | the sixteen-byte vector marker |
+
 ## `net_blend_controls`
 
 Spec §Native net-blend inputs · layout: byte offsets · size: 20 B

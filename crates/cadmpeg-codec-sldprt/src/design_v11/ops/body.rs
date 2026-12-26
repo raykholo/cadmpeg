@@ -32,6 +32,7 @@ use crate::carchive::references::ReferenceList;
 use crate::classification::{classify, FeatureClass};
 use crate::history::project::modify::body_retention_mode;
 use crate::records::{self, BodyRetention, FeatureInputBodySelection};
+use crate::resolved_features::split_operands::{SplitOperandTool, SplitOperands};
 
 impl Reader<'_> {
     fn body<O: MemberOrder>(&mut self, path: &str) -> Option<Selection<O>> {
@@ -70,6 +71,61 @@ impl Reader<'_> {
         let mut selection = self.selection(picks);
         selection.native = vec![path.to_owned()].try_into().ok();
         Some(selection)
+    }
+
+    fn split_bodies(&mut self, operands: &SplitOperands) -> Option<SetSelection> {
+        let picks = named(operands.bodies.iter().map(|body| {
+            let mut picked = Picked::new(PickTarget::Native { within: None });
+            picked.native = Some(super::super::names::native(&[body.label]));
+            Some(picked)
+        }))?;
+        let lane = operands
+            .lane
+            .rsplit_once('#')
+            .map_or(operands.lane.as_str(), |(_, key)| key);
+        let mut selection = self.selection(picks);
+        selection.native = operands
+            .bodies
+            .iter()
+            .map(|body| format!("sldprt:feature-input:split-body:{lane}:{}", body.offset))
+            .collect::<Vec<_>>()
+            .try_into()
+            .ok();
+        Some(selection)
+    }
+
+    fn split_tool(&mut self, operands: &SplitOperands) -> Option<SplitTool> {
+        let picks = operands
+            .tools
+            .iter()
+            .map(|tool| match tool {
+                SplitOperandTool::Plane(number) => {
+                    let (record, feature) = self.preceding(*number)?;
+                    (classify(record) == Some(FeatureClass::ReferencePlane)).then(|| {
+                        Picked::new(PickTarget::Datum {
+                            feature: feature.clone(),
+                            part: None,
+                        })
+                    })
+                }
+                SplitOperandTool::Face(face) => {
+                    self.face_pick(&self.context.read.split_face(&operands.lane, face))
+                }
+            })
+            .collect::<Option<Vec<_>>>()?;
+        if let [plane] = picks.as_slice() {
+            if matches!(plane.target, PickTarget::Datum { .. }) {
+                let picks = named(std::iter::once(Some(plane.clone())))?;
+                return Some(SplitTool::Plane(Box::new(coincident(
+                    self.selection(picks),
+                ))));
+            }
+        }
+        let picks = named(picks.into_iter().map(Some))?;
+        Some(SplitTool::Geometry {
+            tools: self.selection(picks),
+            extend: None,
+        })
     }
 
     pub(super) fn beside<O: MemberOrder>(
@@ -275,7 +331,20 @@ fn split_line(reader: &mut Reader<'_>, native_options: &mut NativeOptions) -> Sp
         (sketch.or(spatial).map(geometry), method)
     };
     let tools = tools.unwrap_or_else(|| geometry(reader.unread_picks("the tool of a split line")));
-    let faces = faces.unwrap_or_else(|| reader.stored_faces("the faces of a split line"));
+    let faces = faces
+        .or_else(|| {
+            let operands = read.objects.splits.get(&reader.record.id)?;
+            if !read.faces(reader.record).is_empty() {
+                return None;
+            }
+            let faces = operands
+                .faces
+                .iter()
+                .map(|face| read.split_face(&operands.lane, face))
+                .collect::<Vec<_>>();
+            reader.faces(&faces)
+        })
+        .unwrap_or_else(|| reader.stored_faces("the faces of a split line"));
     SplitMode::ByTools {
         targets: Some(faces),
         tools,
@@ -315,6 +384,12 @@ pub(super) fn split(mut reader: Reader<'_>) -> FeatureOperation {
                 }
                 None => None,
             };
+            let operands = read
+                .objects
+                .splits
+                .get(&reader.record.id)
+                .filter(|_| walked.is_none());
+            let tools = tools.or_else(|| reader.split_tool(operands?));
             let tools = tools.unwrap_or_else(|| SplitTool::Geometry {
                 tools: reader.unread_picks("the tools of a body split"),
                 extend: None,
@@ -322,7 +397,9 @@ pub(super) fn split(mut reader: Reader<'_>) -> FeatureOperation {
             let targets = targets.and_then(|targets| named(targets.into_iter().map(Some)));
             let targets = match targets {
                 Some(picks) => reader.selection(picks),
-                None => reader.unread_picks("the bodies of a body split"),
+                None => operands
+                    .and_then(|operands| reader.split_bodies(operands))
+                    .unwrap_or_else(|| reader.unread_picks("the bodies of a body split")),
             };
             let kept = if walked.is_some() {
                 reader.out.split_pieces.push(reader.feature.id.clone());
@@ -359,19 +436,32 @@ pub(super) fn split(mut reader: Reader<'_>) -> FeatureOperation {
                 }
                 _ => None,
             };
-            let (target, tool) = pair.unwrap_or_else(|| {
-                (
-                    reader.unread_picks("the trimmed or cut bodies"),
-                    reader.unread_picks("the surface of a cut"),
-                )
-            });
+            let (target, tools) = match pair {
+                Some((target, tools)) => (
+                    target,
+                    SplitTool::Geometry {
+                        tools,
+                        extend: None,
+                    },
+                ),
+                None => {
+                    let operands = read.objects.splits.get(&reader.record.id);
+                    let target = operands
+                        .and_then(|operands| reader.split_bodies(operands))
+                        .unwrap_or_else(|| reader.unread_picks("the trimmed or cut bodies"));
+                    let tools = operands
+                        .and_then(|operands| reader.split_tool(operands))
+                        .unwrap_or_else(|| SplitTool::Geometry {
+                            tools: reader.unread_picks("the surface of a cut"),
+                            extend: None,
+                        });
+                    (target, tools)
+                }
+            };
             reader.unread("the kept side of a trim or a cut");
             SplitMode::ByTools {
                 targets: Some(target),
-                tools: SplitTool::Geometry {
-                    tools: tool,
-                    extend: None,
-                },
+                tools,
                 method: None,
                 kept: None,
             }

@@ -1,5 +1,6 @@
 //! Native Split surface-reference prefixes.
 
+use super::split_operands::SplitRoster;
 use cadmpeg_core::decode::View;
 use cadmpeg_ir::report::loss::LossNote;
 
@@ -244,6 +245,13 @@ pub(crate) fn enrich(
     lanes: &[FeatureInputLane],
     losses: &mut Vec<LossNote>,
 ) {
+    let roster = SplitRoster::read(histories, lanes);
+    for (id, unread) in &roster.unread {
+        losses.push(SldprtLossCode::FeatureSplitOperandsUnread.note(format!(
+            "feature {id}: {} ({} in lane {}, byte {}).",
+            unread.refusal.reason, unread.class, unread.lane, unread.refusal.offset,
+        )));
+    }
     let splits = histories
         .iter()
         .flat_map(|history| &history.features)

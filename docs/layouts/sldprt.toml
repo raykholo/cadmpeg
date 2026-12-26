@@ -18121,6 +18121,108 @@ source = "derived"
 anchor = "same leading word and `moFR_c` fields"
 note = "The shared short frame precedes the one identity word."
 [[record]]
+name = "split_plane_tail"
+parsed_by = "crates/cadmpeg-codec-sldprt/src/resolved_features/split_operands.rs"
+kind = "byte"
+section = "Split operands"
+anchor = "A reference to a plane continues with a split plane tail"
+size = 28
+endianness = "little"
+note = "The bytes of a plane reference after its sixteen `ff` bytes."
+
+[[record.field]]
+name = "zeros"
+offset = 0
+type = "bytes[20]"
+source = "spec"
+anchor = "twenty zero bytes"
+value = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
+
+[[record.field]]
+name = "feature"
+offset = 20
+type = "u32"
+source = "spec"
+anchor = "the u32 feature number of the reference plane"
+
+[[record.field]]
+name = "stamp"
+offset = 24
+type = "u32"
+source = "spec"
+anchor = "its nonzero u32 time stamp"
+
+[[record]]
+name = "split_face_tail"
+parsed_by = "crates/cadmpeg-codec-sldprt/src/resolved_features/split_operands.rs"
+kind = "byte"
+section = "Split operands"
+anchor = "A reference to a face continues with a split face tail"
+size = 59
+endianness = "little"
+note = "The bytes of a face reference after its sixteen `ff` bytes, through the marker of its component vector."
+
+[[record.field]]
+name = "zeros"
+offset = 0
+type = "bytes[21]"
+source = "spec"
+anchor = "21 zero bytes"
+value = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
+
+[[record.field]]
+name = "vector_tag"
+offset = 21
+type = "u16"
+source = "spec"
+anchor = "a class tag of the component vector"
+
+[[record.field]]
+name = "one"
+offset = 23
+type = "u32"
+source = "spec"
+anchor = "u32 `1`, u32 `0`, the u32 cell count"
+value = 1
+
+[[record.field]]
+name = "zero"
+offset = 27
+type = "u32"
+source = "spec"
+anchor = "u32 `0`, the u32 cell count"
+value = 0
+
+[[record.field]]
+name = "cell_count"
+offset = 31
+type = "u32"
+source = "spec"
+anchor = "the u32 cell count of the vector"
+
+[[record.field]]
+name = "selector"
+offset = 35
+type = "bytes[4]"
+source = "spec"
+anchor = "a four-byte selector"
+
+[[record.field]]
+name = "record"
+offset = 39
+type = "u32"
+source = "spec"
+anchor = "a u32 record identifier"
+
+[[record.field]]
+name = "marker"
+offset = 43
+type = "bytes[16]"
+source = "spec"
+anchor = "the sixteen-byte vector marker"
+
+
+[[record]]
 name = "net_blend_controls"
 kind = "byte"
 section = "Native net-blend inputs"

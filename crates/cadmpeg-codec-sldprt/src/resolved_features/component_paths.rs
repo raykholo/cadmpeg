@@ -10,7 +10,7 @@ use cadmpeg_core::decode::View;
 use cadmpeg_core::text::is_decimal_digits;
 use std::collections::{HashMap, HashSet};
 
-fn component_source(component: &FeatureInputComponentPathEntry) -> Option<u32> {
+pub(super) fn component_source(component: &FeatureInputComponentPathEntry) -> Option<u32> {
     View::u32_le_at(
         component.type_signature.as_ref(),
         signature::NATIVE_FEATURE_OBJECT_ID,
