@@ -7,7 +7,7 @@ use cadmpeg_ir::design::ids::FeatureId;
 use cadmpeg_ir::design::names::NameKind;
 use cadmpeg_ir::design::ops::dressup::{ChamferSize, FilletSet, FilletSize};
 use cadmpeg_ir::design::selection::{
-    Anchor, NativeOwner, OrderedSelection, PickTarget, Picked, Selection,
+    Anchor, MemberOrder, NativeOwner, PickTarget, Picked, Selection,
 };
 use cadmpeg_ir::document::CadIr;
 use cadmpeg_ir::report::loss::LossNote;
@@ -21,12 +21,12 @@ use crate::loss::CreoLossCode;
 use super::names::{Names, FEATURE};
 use super::operations::selections;
 
-fn input_edges(
+fn input_edges<O: MemberOrder>(
     scan: &ContainerScan<'_>,
     holder: &FeatureId,
     ids: &[u32],
     names: &Names,
-) -> Option<OrderedSelection> {
+) -> Option<Selection<O>> {
     let picks = ids
         .iter()
         .map(|id| {
@@ -163,13 +163,13 @@ fn constant_size(
     }
 }
 
-fn project_edges(
+fn project_edges<O: MemberOrder>(
     scan: &ContainerScan<'_>,
     holder: &FeatureId,
     names: &Names,
     losses: &mut Vec<LossNote>,
     id: u32,
-    edges: &mut OrderedSelection,
+    edges: &mut Selection<O>,
 ) {
     let Some(ids) = stored_edges(scan, id) else {
         return;

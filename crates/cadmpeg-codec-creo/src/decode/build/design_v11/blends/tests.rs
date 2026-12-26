@@ -2,6 +2,7 @@
 use super::*;
 use cadmpeg_ir::design::ops::dressup::{BlendControls, Chamfer, ChamferSet, Fillet, FilletSection};
 use cadmpeg_ir::design::options::NativeOptions;
+use cadmpeg_ir::design::selection::Ordered;
 use cadmpeg_ir::design::selection::Picks;
 
 fn feature(id: u32) -> FeatureId {
@@ -52,22 +53,32 @@ fn input_reference_requires_one_topology_row_and_an_earlier_owner() {
     let row = crate::test_support::curve_topology_row(12, 4, [20, 21]);
     scan.curves.topology_rows.push(row.clone());
     let names = Names::new(&scan, order.iter());
-    let picks = input_edges(&scan, &feature(7), &[12], &names).expect("one input edge");
+    let picks = input_edges::<Ordered>(&scan, &feature(7), &[12], &names).expect("one input edge");
     assert!(
         matches!(&picks.picks, Picks::Named(picks) if picks.as_slice().len() == 1 && picks.as_slice().first().expect("pick").native == Some(super::super::names::native(12)))
     );
-    assert_eq!(input_edges(&scan, &feature(4), &[12], &names), None);
-    assert_eq!(input_edges(&scan, &feature(7), &[13], &names), None);
+    assert_eq!(
+        input_edges::<Ordered>(&scan, &feature(4), &[12], &names),
+        None
+    );
+    assert_eq!(
+        input_edges::<Ordered>(&scan, &feature(7), &[13], &names),
+        None
+    );
     scan.curves.topology_rows.clear();
     scan.curves.nonvisible_topology_rows.push(row.clone());
     let names = Names::new(&scan, order.iter());
-    let picks = input_edges(&scan, &feature(7), &[12], &names).expect("historical input edge");
+    let picks =
+        input_edges::<Ordered>(&scan, &feature(7), &[12], &names).expect("historical input edge");
     assert!(
         matches!(&picks.picks, Picks::Named(picks) if matches!(&picks.as_slice().first().expect("pick").target, PickTarget::Native { within: Some(NativeOwner::Feature(owner)) } if *owner == feature(4)))
     );
     scan.curves.topology_rows.push(row);
     let names = Names::new(&scan, order.iter());
-    assert_eq!(input_edges(&scan, &feature(7), &[12], &names), None);
+    assert_eq!(
+        input_edges::<Ordered>(&scan, &feature(7), &[12], &names),
+        None
+    );
 }
 
 #[test]
