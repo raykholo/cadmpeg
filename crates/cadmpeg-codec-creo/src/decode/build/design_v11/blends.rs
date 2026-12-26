@@ -144,7 +144,7 @@ fn constant_size(
                 .framing
                 .principal_unit
                 .and_then(crate::legacy::PrincipalUnitSystem::length_scale_mm)
-                .map_or(1.0, |scale| scale.get());
+                .map_or(1.0, cadmpeg_ir::scalar::PositiveReal::get);
             let size = PositiveLength::new(value.get() * scale);
             if size.is_none() {
                 losses.push(CreoLossCode::FeatureBlendSizeUnresolved.note(format!(

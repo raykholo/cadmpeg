@@ -171,7 +171,7 @@ fn stored_reference_walk_uses_normalized_nd_section_names() {
     assert_eq!(stored_edges(&scan, 8), None);
     let order = [feature(4), feature(7)];
     let names = Names::new(&scan, order.iter());
-    let mut selection = selections::unread();
+    let mut selection = selections::unread::<cadmpeg_ir::design::selection::Ordered>();
     let mut losses = Vec::new();
     project_edges(&scan, &feature(7), &names, &mut losses, 7, &mut selection);
     assert!(matches!(selection.picks, Picks::Unread));
