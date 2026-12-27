@@ -222,6 +222,49 @@ fn stored_frame_sketches(clockwise: bool) -> Vec<super::super::sketch::SolvedSke
     }]
 }
 
+/// Ten horizontal lines across ten vertical lines, and a line that starts 0.0005 mm from the
+/// end of the first one.
+fn grid() -> super::super::sketch::SolvedSketch {
+    let line = |a: [f64; 2], b: [f64; 2]| json!({"kind":"line","start":{"u":a[0],"v":a[1]},"end":{"u":b[0],"v":b[1]}});
+    let mut lines = vec![line([-1.0, -0.0005], [-5.0, -3.0])];
+    for at in (0..10).map(f64::from) {
+        lines.push(line([-1.0, at], [10.0, at]));
+        lines.push(line([at, -1.0], [at, 10.0]));
+    }
+    let mut sketch = frame_sketches().remove(0);
+    sketch.entities = lines
+        .iter()
+        .enumerate()
+        .map(|(i, geometry)| super::super::sketch::SolvedEntity {
+            id: SketchEntityId::mint(format!("synthetic:model:sketch-entity#{i}")).unwrap(),
+            construction: false,
+            endpoint_refs: Vec::new(),
+            geometry: geometry_from_json(geometry),
+        })
+        .collect();
+    sketch
+}
+
+// The grid has 21 curves and 142 vertices. The curve pairs and the vertex pairs cost 20 605
+// steps, and the searches for the vertex of each point cost 10 011 more.
+#[test]
+fn each_vertex_search_of_an_arrangement_costs_budget() {
+    let sketch = grid();
+    let listed = edge(
+        "synthetic:model:sketch-entity#1",
+        json!({"kind":"line","start":{"u":-1.0,"v":0.0},"end":{"u":10.0,"v":0.0}}),
+    );
+    let reason = |work: usize| {
+        let mut recovery = Recovery::default();
+        recovery.budget.work = work;
+        closing::region(&sketch, &listed, &mut recovery)
+            .err()
+            .unwrap()
+    };
+    assert!(reason(40_000).contains("too close to separate"));
+    assert_eq!(reason(25_000), BUDGET_LOSS);
+}
+
 #[test]
 fn unrelated_semicircle_does_not_enclose_the_rectangle_hole_witness() {
     let sketches = frame_sketches();
