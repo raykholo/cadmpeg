@@ -43,8 +43,17 @@ pub(super) struct NativeAssembly {
     losses: Vec<LossNote>,
     given_up: Vec<GivenUpPart>,
     root_instances: Vec<super::mirror::RootInstance>,
-    /// Occurrences of parts whose instance names a shape of its own.
-    own_shapes: Vec<(OccurrenceId, String)>,
+    /// The part instances that have a shape of their own.
+    flexible_parts: Vec<FlexibleInstance>,
+}
+
+/// A part instance that has a shape of its own in the assembly.
+#[derive(Debug)]
+struct FlexibleInstance {
+    occurrence: OccurrenceId,
+    name: String,
+    /// Whether the root model places the instance.
+    root: bool,
 }
 
 /// The document and configuration of a sub-assembly definition, which
@@ -116,8 +125,26 @@ impl NativeAssembly {
         self.losses.push(loss);
     }
 
-    pub(super) fn push_own_shape(&mut self, occurrence: OccurrenceId, name: String) {
-        self.own_shapes.push((occurrence, name));
+    pub(super) fn push_flexible_part(
+        &mut self,
+        occurrence: OccurrenceId,
+        name: String,
+        root: bool,
+    ) {
+        self.flexible_parts.push(FlexibleInstance {
+            occurrence,
+            name,
+            root,
+        });
+    }
+
+    /// The flexible parts that the root model places, with their names.
+    pub(super) fn root_flexible_parts(&self) -> Vec<(&OccurrenceId, &str)> {
+        self.flexible_parts
+            .iter()
+            .filter(|part| part.root)
+            .map(|part| (&part.occurrence, part.name.as_str()))
+            .collect()
     }
 
     /// Reports the flexible parts: one loss for each occurrence with a shape of
@@ -125,14 +152,17 @@ impl NativeAssembly {
     /// flexible part references and no instance names such a shape.
     pub(super) fn report_flexible_parts(&mut self, references: bool) {
         let code = SldprtLossCode::AssemblyFlexiblePartShapeNotTransferred;
-        if references && self.own_shapes.is_empty() {
+        if references && self.flexible_parts.is_empty() {
             self.losses.push(code.note(
                 "The assembly holds the references of a flexible part, and no component instance \
                  names a shape of its own. The shape is not transferred; the occurrence keeps the \
                  shape of the part document.",
             ));
         }
-        for (occurrence, name) in &self.own_shapes {
+        for FlexibleInstance {
+            occurrence, name, ..
+        } in &self.flexible_parts
+        {
             self.losses.push(
                 code.note(format!(
                     "component instance `{name}` is a flexible part. Its shape in the assembly is \
@@ -246,6 +276,7 @@ impl NativeAssembly {
             losses: self.losses,
             given_up: self.given_up,
             mates: Vec::new(),
+            flexible_parts: Vec::new(),
             joints: Vec::new(),
             carries_parasolid: false,
             virtual_sites,

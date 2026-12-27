@@ -2,6 +2,7 @@
 
 mod document_links;
 mod flexible;
+mod flexible_shape;
 mod joints;
 mod mates;
 mod occurrences;
