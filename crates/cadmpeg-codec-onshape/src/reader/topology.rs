@@ -1009,7 +1009,7 @@ impl<'a> Inputs<'a> {
         };
         let mut offsets = Vec::new();
         for body in rows(response, "bodies")? {
-            for face in rows(body, "faces")? {
+            for face in optional_rows(body, "faces")? {
                 if face["surface"]["type"].as_str() != Some("PLANE") {
                     continue;
                 }

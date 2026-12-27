@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 use cadmpeg_core::json;
 
+use crate::loss::OnshapeLossCode;
 use crate::test_support::{projection::changed, review};
 
 #[test]
@@ -55,6 +56,45 @@ fn symmetric_bound_assumes_total_depth_without_caps() {
     assert_assumed_total_depth(result);
 }
 
+/// Two stored caps confirm the depth. A body without a face list reads as a body
+/// with an empty one.
+#[test]
+fn stored_caps_beside_a_body_without_faces_confirm_the_depth() {
+    let bytes = changed(|response| {
+        let feature = &mut response["features"][1];
+        *review::parameter(feature, "endBound") = json!({"btType":"BTMParameterEnum-145","parameterId":"endBound","enumName":"BoundingType","value":"SYMMETRIC"});
+        *review::parameter(feature, "depth") =
+            json!({"btType":"BTMParameterQuantity-147","parameterId":"depth","expression":"30 mm"});
+    });
+    let cap = |id: &str, z: f64| {
+        json!({"id":id,"orientation":true,"loops":[],"surface":{"type":"PLANE",
+            "origin":{"x":0.0,"y":0.0,"z":z},"normal":{"x":0.0,"y":0.0,"z":1.0}}})
+    };
+    let with = |wire: serde_json::Value| {
+        let state = json!({"btType":"BTExportModelBodiesResponse-734",
+            "microversionId":{"theId":"synthetic-microversion"},
+            "bodies":[wire, {"id":"body","type":"SOLID","edges":[],"vertices":[],
+                "faces":[cap("low", -0.015),cap("high", 0.015)]}]});
+        review::decode(&review::members(&bytes, |members| {
+            members.insert(
+                "partstudios/studio/bodydetails/2.json".to_owned(),
+                cadmpeg_core::serde_erase::json::to_vec(&state).unwrap(),
+            );
+        }))
+    };
+    let empty = with(json!({"id":"curve","type":"WIRE","edges":[],"vertices":[],"faces":[]}));
+    let absent = with(json!({"id":"curve","type":"WIRE","edges":[],"vertices":[]}));
+    let operation = review::design_operation(absent.ir(), "raised-plate");
+    assert_eq!(operation["kind"], "extrude");
+    assert!(!empty
+        .report()
+        .losses
+        .iter()
+        .any(|loss| OnshapeLossCode::SymmetricDepthAssumed.matches(loss)));
+    assert_eq!(absent.report().losses, empty.report().losses);
+}
+
+/// Turns the solid extrude of the sample into a SYMMETRIC surface extrude.
 fn as_symmetric_surface(feature: &mut serde_json::Value) {
     let parameters = feature["parameters"].as_array_mut().unwrap();
     parameters.retain(|row| row["parameterId"] != "bodyType");
