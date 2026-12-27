@@ -40,7 +40,7 @@ fn parameter_wire<'a>(wire: &'a Value, native: &str) -> &'a Value {
 fn parameter_loss(result: &cadmpeg_ir::codec::DecodeResult, key: &str, subject: &str) -> bool {
     result.report().losses.iter().any(|loss| {
         loss.code.local_code() == "history.parameter-not-projected"
-            && loss.message.starts_with(&format!("parameter {key} "))
+            && crate::test_support::review::names_parameter(&loss.message, key)
             && loss.message.ends_with(&format!("; subject: {subject}"))
     })
 }
@@ -963,7 +963,7 @@ fn accounting_reports_a_suppressed_derived_selector_beyond_the_document_pin() {
                 .iter()
                 .filter(|loss| {
                     loss.code.local_code() == "history.parameter-not-projected"
-                        && loss.message.starts_with("parameter partStudio ")
+                        && crate::test_support::review::names_parameter(&loss.message, "partStudio")
                         && loss.message.contains("partQuery")
                         && loss.message.ends_with("; subject: Derived")
                 })
@@ -1608,4 +1608,75 @@ fn body_face_extrude_refuses_up_to_next() {
         .losses
         .iter()
         .any(|loss| loss.code.local_code() == "extrude.body-face-unsupported"));
+}
+
+#[test]
+fn a_feature_script_version_is_a_source_setting_and_no_loss() {
+    let bytes = part_studio("plate-fillet", |document| {
+        for feature in document["features"].as_array_mut().unwrap() {
+            rows(feature).push(json!({"parameterId":"asVersion","value":"V608_MERGE_FROM_TOOLS"}));
+        }
+    });
+    let result = decode(&bytes);
+    let design = wire(&result)["design"].clone();
+    let version = |settings: &Value| settings["onshape:asVersion"]["value"]["value"].clone();
+    assert_eq!(
+        version(&design["sketches"][0]["source_settings"]),
+        "V608_MERGE_FROM_TOOLS"
+    );
+    for name in ["Plate", "Corner round"] {
+        let operation = design_operation(result.ir(), name);
+        assert_eq!(
+            version(&operation["value"]["source_settings"]),
+            "V608_MERGE_FROM_TOOLS",
+            "{name}"
+        );
+        assert!(!parameter_loss(&result, "asVersion", name), "{name}");
+    }
+    validate(result);
+}
+
+#[test]
+fn an_unknown_control_stays_a_source_setting_of_its_feature() {
+    let bytes = part_studio("plate-fillet", |document| {
+        rows(&mut document["features"][2]).extend([
+            json!({"parameterId":"futureFlag","value":true}),
+            json!({"parameterId":"futureSize","expression":"3 mm"}),
+        ]);
+    });
+    let result = decode(&bytes);
+    let operation = design_operation(result.ir(), "Corner round");
+    assert_eq!(operation["kind"], "fillet");
+    let settings = &operation["value"]["source_settings"];
+    assert_eq!(settings["onshape:futureFlag"]["value"]["value"], true);
+    assert_eq!(settings["onshape:futureSize"]["value"]["value"], "3 mm");
+    let notes: Vec<_> = result
+        .report()
+        .losses
+        .iter()
+        .filter(|loss| loss.code.local_code() == "history.parameter-not-projected")
+        .collect();
+    assert_eq!(notes.len(), 1);
+    for key in ["futureFlag", "futureSize"] {
+        assert!(parameter_loss(&result, key, "Corner round"), "{key}");
+    }
+    validate(result);
+}
+
+#[test]
+fn an_unknown_variable_control_stays_a_native_option() {
+    let mut assignment = variable("span", "assigned", "LENGTH", "7 mm");
+    rows(&mut assignment).push(json!({"parameterId":"csv","value":"a,b"}));
+    let bytes = with_variables(&fixture("plate-fillet"), &[assignment], |_| {});
+    let result = decode(&bytes);
+    let operation = design_operation(result.ir(), "assigned");
+    assert_eq!(
+        operation["value"]["native_options"]["onshape:csv"]["value"]["value"],
+        "a,b"
+    );
+    assert!(result.report().losses.iter().any(|loss| {
+        loss.code.local_code() == "history.parameter-not-projected"
+            && crate::test_support::review::names_parameter(&loss.message, "csv")
+    }));
+    validate(result);
 }

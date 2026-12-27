@@ -6,6 +6,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use cadmpeg_ir::scalar::Length;
 
 use super::parameter::{Kind, Parameter};
+use super::planes::Assumed;
 use super::sketch::{SketchFrame, SolvedSketch};
 use super::topology::Inputs;
 use super::{id, Mapping};
@@ -15,8 +16,17 @@ use super::{id, Mapping};
 pub(super) struct OffsetPlane {
     pub(super) support: SketchFrame,
     pub(super) distance: Length,
-    /// The in-plane axis is taken from a sketch on the plane, not from the support.
-    pub(super) axis_assumed: bool,
+    /// The part of the frame that the stored data does not prove.
+    pub(super) assumed: Option<Assumed>,
+    /// The plane normal, which `support` holds, is opposite to the outward normal of the
+    /// support face.
+    pub(super) reversed: bool,
+}
+
+impl OffsetPlane {
+    pub(super) fn sense_assumed(&self) -> bool {
+        self.assumed == Some(Assumed::Frame)
+    }
 }
 
 /// The bodies a feature makes, by the identities of the stored states.
@@ -42,9 +52,12 @@ pub(super) struct History {
 impl History {
     /// The variables in force.
     pub(super) fn variables(&self) -> impl Iterator<Item = &Parameter> {
+        let mut names = BTreeSet::new();
         self.parameters
             .iter()
+            .rev()
             .filter(|parameter| parameter.is_active_variable())
+            .filter(move |parameter| names.insert(parameter.name.as_str()))
     }
 
     /// The value of the captured variable table for the variable `name`.
@@ -73,6 +86,15 @@ impl History {
             .ok_or("the selected datum plane is unresolved")?
             .ok_or("the selected feature has no resolved datum plane frame")?;
         Ok(plane.support.offset(plane.distance.get()))
+    }
+
+    /// Whether the normal sense of the plane that the feature `native` makes is assumed.
+    pub(super) fn sense_assumed(&self, native: &str) -> bool {
+        self.features
+            .get(&id("feature", native))
+            .copied()
+            .flatten()
+            .is_some_and(|plane| plane.sense_assumed())
     }
 
     pub(super) fn display_unit(parameter: &Parameter) -> Option<&str> {

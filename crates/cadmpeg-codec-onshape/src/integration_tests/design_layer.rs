@@ -939,15 +939,77 @@ fn linear_pattern_directions_and_unprojected_controls() {
         }
         assert!(!result.report().losses.iter().any(|loss| {
             crate::loss::OnshapeLossCode::DesignParameterUnprojected.matches(loss)
-                && loss.message.starts_with(&format!("parameter {direction} "))
+                && crate::test_support::review::names_parameter(&loss.message, direction)
         }));
         if let Some(parameter) = extra {
             let key = parameter["parameterId"].as_str().unwrap();
             assert!(result.report().losses.iter().any(|loss| {
                 crate::loss::OnshapeLossCode::DesignParameterUnprojected.matches(loss)
-                    && loss.message.starts_with(&format!("parameter {key} "))
+                    && crate::test_support::review::names_parameter(&loss.message, key)
             }));
         }
         validate(result);
+    }
+}
+
+#[test]
+fn an_opposite_pattern_direction_states_the_direction_of_the_copies() {
+    use crate::test_support::review::edit;
+    for (first, second) in [(false, true), (true, false)] {
+        for kind in ["linearPattern", "circularPattern"] {
+            let bundle = crate::test_support::review::members(&fixture("revolve"), |members| {
+                let state = members["partstudios/studio/bodydetails/1.json"].clone();
+                members.insert("partstudios/studio/bodydetails/2.json".into(), state);
+            });
+            let bytes = edit(&bundle, |path, value| {
+                if path.ends_with("bodydetails/index.json") {
+                    value.as_array_mut().unwrap().push(json!(2));
+                }
+                if !path.ends_with("features.json") {
+                    return;
+                }
+                value["features"].as_array_mut().unwrap().push(json!({
+                "btType":"BTMFeature-134", "featureId":"Pattern", "name":"Pattern",
+                "featureType":kind, "parameters":[
+                    {"parameterId":"patternType","value":"PART"},
+                    {"parameterId":"operationType","value":"NEW"},
+                    {"parameterId":"entities","queries":[{"deterministicIds":["body"]}]},
+                    {"parameterId":"axis","queries":[{"deterministicIds":["axis"]}]},
+                    {"parameterId":"directionOne","queries":[{"deterministicIds":["axis"]}]},
+                    {"parameterId":"oppositeDirection","value":first},
+                    {"parameterId":"distance","expression":"8 mm"},
+                    {"parameterId":"instanceCount","expression":"3"},
+                    {"parameterId":"hasSecondDir","value":true},
+                    {"parameterId":"directionTwo","queries":[{"deterministicIds":["axis"]}]},
+                    {"parameterId":"oppositeDirectionTwo","value":second},
+                    {"parameterId":"distanceTwo","expression":"12 mm"},
+                    {"parameterId":"instanceCountTwo","expression":"2"},
+                    {"parameterId":"angle","expression":"30 deg"},
+                    {"parameterId":"equalSpace","value":false}
+                ]}));
+                value["rollbackIndex"] = json!(3);
+            });
+            let result = decode(&bytes);
+            let op = design_operation(result.ir(), "Pattern");
+            assert_eq!(op["kind"], "pattern", "{:?}", result.report().losses);
+            let layout = &op["value"]["layout"]["value"];
+            // The selected edge points along +Y.
+            let along = |opposite: bool| if opposite { -1.0 } else { 1.0 };
+            let stated = if kind == "linearPattern" {
+                vec![
+                    (&layout["first"]["direction"], first),
+                    (&layout["second"]["direction"], second),
+                ]
+            } else {
+                vec![(&layout["axis"], first)]
+            };
+            for (construction, opposite) in stated {
+                assert_eq!(construction["inputs"][0]["reversed"], json!(opposite));
+                let resolved = &construction["resolved"];
+                let direction = resolved.get("direction").unwrap_or(resolved);
+                assert_eq!(direction["y"].as_f64(), Some(along(opposite)), "{kind}");
+            }
+            validate(result);
+        }
     }
 }

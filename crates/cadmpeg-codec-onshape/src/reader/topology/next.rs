@@ -524,7 +524,9 @@ fn source_curves<'a>(
 ) -> Mapping<(&'a SolvedSketch, Vec<SourceCurve<'a>>)> {
     let (id, region) = match profile {
         Selected::Sketch(id) => (id, None),
-        Selected::Regions { sketch, regions } => match regions.as_slice() {
+        Selected::Regions {
+            sketch, regions, ..
+        } => match regions.as_slice() {
             [region] if region.holes.is_empty() => (sketch, Some(region)),
             _ => return Err("needs one closed source sketch boundary".into()),
         },
@@ -543,9 +545,7 @@ fn source_curves<'a>(
             .iter()
             .map(|usage| {
                 sketch
-                    .entities
-                    .iter()
-                    .find(|entity| entity.id == usage.entity)
+                    .entity(usage.entity.as_str())
                     .map(|entity| (entity, Some(usage.interval)))
                     .ok_or_else(|| "a source region curve is missing".to_owned())
             })

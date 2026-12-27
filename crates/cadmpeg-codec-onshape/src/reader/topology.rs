@@ -8,6 +8,7 @@ use serde_json::Value;
 
 mod evaluations;
 mod next;
+mod swept;
 
 const PROFILE_NORMAL_PARALLEL_TOLERANCE: f64 = 1e-9;
 const PROFILE_PLANE_OFFSET_TOLERANCE_MM: f64 = 1e-6;
@@ -88,7 +89,7 @@ pub(crate) enum OperandKind {
 }
 
 /// The sampled geometry of one edge of a stored state, in millimetres.
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, PartialEq)]
 pub(in crate::reader) struct EdgeSample {
     pub(in crate::reader) edge: String,
     pub(in crate::reader) interior: [f64; 3],
@@ -116,8 +117,18 @@ pub(in crate::reader) struct Cylinder {
 #[derive(Debug, Clone)]
 pub(in crate::reader) struct FaceSample {
     pub(in crate::reader) face: String,
+    pub(in crate::reader) planar: bool,
     pub(in crate::reader) origin: [f64; 3],
     pub(in crate::reader) direction: [f64; 3],
+}
+
+/// A circular edge of a stored state, in millimetres.
+#[derive(Debug, Clone)]
+pub(in crate::reader) struct EdgeCircle {
+    pub(in crate::reader) edge: String,
+    pub(in crate::reader) center: [f64; 3],
+    pub(in crate::reader) normal: [f64; 3],
+    pub(in crate::reader) start: [f64; 3],
 }
 
 /// The stored state before one feature.
@@ -134,9 +145,29 @@ pub(crate) struct State {
     /// Faces of bodies that no composite consumes.
     live_faces: BTreeSet<String>,
     edges: BTreeMap<String, Value>,
+    absent_edges: BTreeMap<String, String>,
+    absent_faces: BTreeMap<String, String>,
+    /// The reason that each query text without a deterministic id names no stored entity.
+    refused_queries: BTreeMap<String, String>,
     complete_vertices: bool,
-    vertices: BTreeSet<String>,
+    vertices: BTreeMap<String, Value>,
 }
+
+/// The stored geometry of an edge or vertex of a state, in millimetres.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub(in crate::reader) enum Carrier {
+    Point([f64; 3]),
+    Line {
+        through: [f64; 3],
+        direction: [f64; 3],
+    },
+    Circle {
+        center: [f64; 3],
+        normal: [f64; 3],
+        radius: f64,
+    },
+}
+
 pub(crate) struct Inputs<'a> {
     bundle: &'a Bundle<'a>,
     prefix: &'a str,
@@ -158,6 +189,10 @@ pub(crate) struct Inputs<'a> {
     pub(super) sketches: std::cell::RefCell<Vec<super::sketch::SolvedSketch>>,
     /// The stored states before the edge blends, by their positions.
     blend_states: std::cell::RefCell<BTreeMap<usize, Rc<InputState>>>,
+    /// The references of the construction planes, by the positions of the features.
+    pub(super) plane_references: std::cell::RefCell<BTreeMap<usize, super::planes::References>>,
+    /// The reason of each refused query text, by the position of its feature.
+    refused_queries: std::cell::RefCell<BTreeMap<usize, BTreeMap<String, String>>>,
 }
 
 fn rollback_indices(bundle: &Bundle<'_>, prefix: &str) -> Mapping<BTreeSet<usize>> {
@@ -294,6 +329,8 @@ impl<'a> Inputs<'a> {
             assumed_states: std::cell::RefCell::default(),
             sketches: std::cell::RefCell::default(),
             blend_states: std::cell::RefCell::default(),
+            plane_references: std::cell::RefCell::default(),
+            refused_queries: std::cell::RefCell::default(),
         }
     }
 
@@ -436,7 +473,7 @@ impl<'a> Inputs<'a> {
             .sampling_report
             .try_borrow_mut()
             .map_err(|_| "edge sampling report is already in use")?;
-        let state = load(
+        let mut state = load(
             self.bundle,
             self.prefix,
             ordinal,
@@ -444,6 +481,65 @@ impl<'a> Inputs<'a> {
             feature,
             &mut report,
         )?;
+        for parameter in optional_rows(feature, "parameters").unwrap_or_default() {
+            for query in optional_rows(parameter, "queries").unwrap_or_default() {
+                for native in optional_rows(query, "deterministicIds").unwrap_or_default() {
+                    let Some(native) = native.as_str() else {
+                        continue;
+                    };
+                    if state.edges.contains_key(native) || state.faces.contains_key(native) {
+                        continue;
+                    }
+                    let mut edge_states = Vec::new();
+                    let mut face_states = Vec::new();
+                    for &at in &self.indices {
+                        let Ok(response) = self
+                            .bundle
+                            .json(&format!("{}/bodydetails/{at}.json", self.prefix))
+                        else {
+                            continue;
+                        };
+                        if super::microversion(response, "microversionId", self.mid).is_err() {
+                            continue;
+                        }
+                        if lists_entity(response, "edges", native) {
+                            edge_states.push(at);
+                        }
+                        if lists_entity(response, "faces", native) {
+                            face_states.push(at);
+                        }
+                    }
+                    let sketch = self
+                        .features
+                        .iter()
+                        .filter(|feature| {
+                            feature.get("featureType").and_then(Value::as_str) == Some("newSketch")
+                        })
+                        .any(|feature| {
+                            feature
+                                .get("entities")
+                                .and_then(Value::as_array)
+                                .is_some_and(|entities| {
+                                    entities.iter().any(|entity| {
+                                        entity.get("entityId").and_then(Value::as_str)
+                                            == Some(native)
+                                    })
+                                })
+                        });
+                    state.absent_edges.insert(
+                        native.to_owned(),
+                        absent_edge_case(ordinal, &edge_states, sketch).to_owned(),
+                    );
+                    state.absent_faces.insert(
+                        native.to_owned(),
+                        absent_edge_case(ordinal, &face_states, false).to_owned(),
+                    );
+                }
+            }
+        }
+        if let Some(reasons) = self.refused_queries.borrow().get(&ordinal) {
+            state.refused_queries.clone_from(reasons);
+        }
         if matches!(
             feature.get("featureType").and_then(Value::as_str),
             Some("fillet" | "chamfer")
@@ -453,6 +549,36 @@ impl<'a> Inputs<'a> {
                 .insert(ordinal, Rc::new(state.input.clone()));
         }
         Ok(state)
+    }
+
+    /// The state before the sketch `feature`, without the notes of its edge
+    /// samples: a sketch reads the carriers of the edges, not the samples.
+    pub(in crate::reader) fn sketched_state(
+        &self,
+        ordinal: usize,
+        feature: &Value,
+    ) -> Mapping<State> {
+        if self.indices.contains(&ordinal) {
+            return load(
+                self.bundle,
+                self.prefix,
+                ordinal,
+                self.mid,
+                feature,
+                &mut super::Report::default(),
+            );
+        }
+        let charged = self.sampling_report.take();
+        let state = self.load(ordinal, feature);
+        let mut loaded = self.sampling_report.replace(charged);
+        loaded
+            .notes
+            .retain(|note| crate::loss::OnshapeLossCode::SnapshotInputStateAssumed.matches(note));
+        self.sampling_report
+            .borrow_mut()
+            .notes
+            .append(&mut loaded.notes);
+        state
     }
 
     /// The stored state before the edge blend `feature`.
@@ -467,6 +593,94 @@ impl<'a> Inputs<'a> {
         self.load(ordinal, feature)
             .ok()
             .map(|state| Rc::new(state.input))
+    }
+
+    /// Whether the input edge `id` lies on a line, circle or ellipse.
+    pub(in crate::reader) fn input_edge_is_analytic(
+        &self,
+        ordinal: usize,
+        feature: &Value,
+        id: &str,
+    ) -> bool {
+        // The state was loaded before; its sampling losses are charged once.
+        let charged = self.sampling_report.take();
+        let state = self.load(ordinal, feature);
+        self.sampling_report.replace(charged);
+        state.is_ok_and(|state| {
+            state
+                .edges
+                .get(id)
+                .and_then(|edge| edge.pointer("/curve/type"))
+                .and_then(Value::as_str)
+                .is_some_and(|kind| matches!(kind, "LINE" | "CIRCLE" | "ELLIPSE"))
+        })
+    }
+
+    /// The one entity of the loaded input `state` that `producer` created.
+    pub(crate) fn unique_created(
+        &self,
+        state: &State,
+        ordinal: usize,
+        producer: &str,
+        kind: OperandKind,
+    ) -> Mapping<String> {
+        let source = self
+            .features
+            .iter()
+            .take(ordinal)
+            .find(|f| f.get("featureId").and_then(Value::as_str) == Some(producer))
+            .ok_or("the created-by feature is unknown or not earlier")?;
+        if super::suppression(source)? {
+            return Err("the created-by feature is suppressed".into());
+        }
+        let candidates: Vec<_> = match kind {
+            OperandKind::Body => state.input.bodies.iter().collect(),
+            OperandKind::Face => state.faces.keys().collect(),
+            OperandKind::Edge => state.edges.keys().collect(),
+        };
+        let mut selected = candidates.into_iter().filter(|native| {
+            self.producer(ordinal, native, kind)
+                .is_ok_and(|id| id == producer)
+        });
+        let first = selected
+            .next()
+            .ok_or("the created-by query has no proven entity in the input state")?;
+        if selected.next().is_some() {
+            return Err(
+                "the created-by query selects more than one entity in the input state".into(),
+            );
+        }
+        Ok(first.clone())
+    }
+
+    pub(crate) fn body_scope_key(
+        &self,
+        state: &State,
+        ordinal: usize,
+        feature: &Value,
+        key: &str,
+    ) -> Mapping<()> {
+        let mut normalized = feature.clone();
+        for parameter in normalized
+            .get_mut("parameters")
+            .and_then(Value::as_array_mut)
+            .ok_or("feature parameters are missing")?
+        {
+            if parameter.get("parameterId").and_then(Value::as_str) != Some(key) {
+                continue;
+            }
+            for query in parameter
+                .get_mut("queries")
+                .and_then(Value::as_array_mut)
+                .ok_or("scope queries are missing")?
+            {
+                if let Some(producer) = super::sketch::created_by(query, "BODY") {
+                    let body = self.unique_created(state, ordinal, &producer, OperandKind::Body)?;
+                    *query = json!({"deterministicIds": [body]});
+                }
+            }
+        }
+        state.body_scope_key(&normalized, key)
     }
 
     pub(crate) fn producer(
@@ -627,6 +841,58 @@ impl<'a> Inputs<'a> {
         Ok(parts)
     }
 
+    /// Whether the state after the new body of `ordinal` has exactly two planes
+    /// parallel to the sketch plane, `depth` apart. Two planes with another
+    /// distance contradict the reading.
+    pub(super) fn symmetric_caps(
+        &self,
+        ordinal: usize,
+        normal: Option<[f64; 3]>,
+        depth: f64,
+    ) -> Mapping<bool> {
+        let Some(normal) = normal else {
+            return Ok(false);
+        };
+        let normal = unit(normal)?;
+        let path = format!("{}/bodydetails/{}.json", self.prefix, ordinal + 1);
+        let Ok(response) = self.bundle.json(&path) else {
+            return Ok(false);
+        };
+        let mut offsets = Vec::new();
+        for body in rows(response, "bodies")? {
+            for face in rows(body, "faces")? {
+                if face["surface"]["type"].as_str() != Some("PLANE") {
+                    continue;
+                }
+                let Some(frame) = face_sample("", face) else {
+                    continue;
+                };
+                if cross(unit(frame.direction)?, normal)
+                    .iter()
+                    .all(|v| v.abs() <= PROFILE_NORMAL_PARALLEL_TOLERANCE)
+                {
+                    offsets.push(
+                        frame
+                            .origin
+                            .into_iter()
+                            .zip(normal)
+                            .map(|(a, b)| a * b)
+                            .sum::<f64>(),
+                    );
+                }
+            }
+        }
+        offsets.sort_by(f64::total_cmp);
+        offsets.dedup_by(|a, b| (*a - *b).abs() <= PROFILE_PLANE_OFFSET_TOLERANCE_MM);
+        if offsets.len() != 2 {
+            return Ok(false);
+        }
+        if (offsets[1] - offsets[0] - depth).abs() > PROFILE_PLANE_OFFSET_TOLERANCE_MM {
+            return Err("SYMMETRIC endBound stored caps contradict depth as the total distance between caps parallel to the sketch plane".into());
+        }
+        Ok(true)
+    }
+
     /// The solid parts before and after the feature at `ordinal`. A body that is not a
     /// free solid is accounted for by its id, and the feature leaves each of them as it
     /// was; a sheet or composite body that the feature does not touch does not withhold
@@ -708,6 +974,7 @@ const F64_EXACT_INTEGER_LIMIT: u64 = 9_007_199_254_740_992;
 /// Relative distance below which the stored start and end points of an ellipse edge coincide, so the
 /// edge is closed and states no traversal.
 const ELLIPSE_CLOSED_RELATIVE: f64 = 1e-9;
+const ELLIPSE_TANGENT_ALIGNMENT_TOLERANCE: f64 = 1e-9;
 
 fn stored_equal(first: &Value, second: &Value) -> bool {
     if std::ptr::eq(first, second) {
@@ -872,6 +1139,35 @@ fn operands(response: &Value) -> Mapping<Operands<'_>> {
     Ok(result)
 }
 
+fn lists_entity(response: &Value, kind: &str, native: &str) -> bool {
+    optional_rows(response, "bodies")
+        .unwrap_or_default()
+        .iter()
+        .any(|body| {
+            body.get(kind)
+                .and_then(Value::as_array)
+                .is_some_and(|entities| {
+                    entities
+                        .iter()
+                        .any(|entity| entity.get("id").and_then(Value::as_str) == Some(native))
+                })
+        })
+}
+
+fn absent_edge_case(ordinal: usize, states: &[usize], sketch: bool) -> &'static str {
+    if states.contains(&(ordinal + 1)) {
+        "feature own result"
+    } else if states.iter().any(|&at| at > ordinal) {
+        "later state"
+    } else if states.iter().any(|&at| at < ordinal) {
+        "earlier state only"
+    } else if sketch {
+        "sketch edge"
+    } else {
+        "no captured state"
+    }
+}
+
 fn load(
     bundle: &Bundle,
     prefix: &str,
@@ -899,7 +1195,7 @@ fn load_response(
     let mut live_faces = BTreeSet::new();
     let mut edges = BTreeMap::new();
     let mut bodies = BTreeSet::new();
-    let mut vertices = BTreeSet::new();
+    let mut vertices = BTreeMap::new();
     let mut complete_vertices = true;
     let mut samples = Vec::new();
     for body in rows(response, "bodies")? {
@@ -919,7 +1215,10 @@ fn load_response(
         let mut body_vertices = BTreeSet::new();
         for vertex in optional_rows(body, "vertices")? {
             let vertex_id = text(vertex, "id")?;
-            if !vertices.insert(vertex_id.to_owned()) || !body_vertices.insert(vertex_id.to_owned())
+            if vertices
+                .insert(vertex_id.to_owned(), vertex.clone())
+                .is_some()
+                || !body_vertices.insert(vertex_id.to_owned())
             {
                 return Err("bodydetails repeats an input vertex id".into());
             }
@@ -959,7 +1258,7 @@ fn load_response(
         }
     }
     for (edge_id, edge) in &edges {
-        match sample(edge) {
+        match sample_with_faces(edge, &faces) {
             Ok(sample) => samples.push(sample),
             Err(reason) => report.push_coded(
                 edge_id,
@@ -1004,9 +1303,41 @@ fn load_response(
         faces,
         live_faces,
         edges,
+        absent_edges: BTreeMap::new(),
+        absent_faces: BTreeMap::new(),
+        refused_queries: BTreeMap::new(),
         complete_vertices,
         vertices,
     })
+}
+
+fn edge_carrier(edge: &Value) -> Mapping<Carrier> {
+    let curve = edge.get("curve").ok_or("the edge has no analytic curve")?;
+    let field = |key: &str, factor: f64| {
+        let row = curve
+            .get(key)
+            .ok_or_else(|| format!("the edge curve states no {key}"))?;
+        vector(row, factor)
+    };
+    match text(curve, "type")? {
+        "LINE" => Ok(Carrier::Line {
+            through: field("origin", 1000.0).or_else(|_| {
+                let start = edge
+                    .pointer("/geometry/startPoint")
+                    .ok_or("the edge states no point of its line")?;
+                vector(start, 1000.0)
+            })?,
+            direction: unit(field("direction", 1.0)?)?,
+        }),
+        "CIRCLE" => Ok(Carrier::Circle {
+            center: field("origin", 1000.0)?,
+            normal: unit(field("normal", 1.0).or_else(|_| field("direction", 1.0))?)?,
+            radius: super::number(curve, "radius")? * 1000.0,
+        }),
+        kind => Err(format!(
+            "the edge lies on a {kind} curve, which has no reading here"
+        )),
+    }
 }
 
 /// The witness frame of a face whose surface is a plane or a cylinder. Any
@@ -1014,19 +1345,80 @@ fn load_response(
 fn face_sample(id: &str, face: &Value) -> Option<FaceSample> {
     let surface = face.get("surface")?;
     let origin = vector(surface.get("origin")?, 1000.0).ok()?;
-    let direction = match text(surface, "type").ok()? {
-        "PLANE" => surface.get("normal")?,
-        "CYLINDER" => surface.get("axis")?,
+    let (planar, direction) = match text(surface, "type").ok()? {
+        "PLANE" => (true, surface.get("normal")?),
+        "CYLINDER" => (false, surface.get("axis")?),
         _ => return None,
     };
     Some(FaceSample {
         face: id.to_owned(),
+        planar,
         origin,
         direction: unit(vector(direction, 1.0).ok()?).ok()?,
     })
 }
 
-fn sample(edge: &Value) -> Mapping<EdgeSample> {
+fn sample_with_faces(edge: &Value, faces: &BTreeMap<String, Value>) -> Mapping<EdgeSample> {
+    sample(edge).or_else(|reason| intersection_sample(edge, faces).ok_or(reason))
+}
+
+fn intersection_sample(edge: &Value, faces: &BTreeMap<String, Value>) -> Option<EdgeSample> {
+    if edge.pointer("/curve/type")?.as_str()? != "ICURVE" {
+        return None;
+    }
+    let edge_id = text(edge, "id").ok()?;
+    let adjacent: Vec<_> = faces
+        .values()
+        .filter(|face| {
+            face.get("loops")
+                .and_then(Value::as_array)
+                .is_some_and(|loops| {
+                    loops.iter().any(|lp| {
+                        lp.get("coedges")
+                            .and_then(Value::as_array)
+                            .is_some_and(|coedges| {
+                                coedges.iter().any(|coedge| {
+                                    coedge.get("edgeId").and_then(Value::as_str) == Some(edge_id)
+                                })
+                            })
+                    })
+                })
+        })
+        .collect();
+    let [first, second] = adjacent.as_slice() else {
+        return None;
+    };
+    let normal = |face: &Value, point: [f64; 3]| -> Option<[f64; 3]> {
+        let surface = face.get("surface")?;
+        match text(surface, "type").ok()? {
+            "PLANE" => unit(vector(surface.get("normal")?, 1.0).ok()?).ok(),
+            "CYLINDER" => {
+                let axis = unit(vector(surface.get("axis")?, 1.0).ok()?).ok()?;
+                let offset = sub(point, vector(surface.get("origin")?, 1000.0).ok()?);
+                let along = (0..3).map(|i| offset[i] * axis[i]).sum::<f64>();
+                unit([0, 1, 2].map(|i| offset[i] - along * axis[i])).ok()
+            }
+            _ => None,
+        }
+    };
+    let geometry = edge.get("geometry")?;
+    let start = vector(geometry.get("startPoint")?, 1000.0).ok()?;
+    let mid = vector(geometry.get("midPoint")?, 1000.0).ok()?;
+    let start_tangent = unit(cross(normal(first, start)?, normal(second, start)?)).ok()?;
+    let stated = unit(vector(geometry.get("startVector")?, 1.0).ok()?).ok()?;
+    let alignment = (0..3).map(|i| stated[i] * start_tangent[i]).sum::<f64>();
+    if alignment.abs() < 1.0 - PROFILE_NORMAL_PARALLEL_TOLERANCE {
+        return None;
+    }
+    let tangent = unit(cross(normal(first, mid)?, normal(second, mid)?)).ok()?;
+    let mut line = edge.clone();
+    line["curve"] = json!({"type":"LINE","direction":point(tangent)});
+    let mut result = sample(&line).ok()?;
+    result.tangent = tangent.map(|v| if alignment < 0.0 { -v } else { v });
+    Some(result)
+}
+
+pub(in crate::reader) fn sample(edge: &Value) -> Mapping<EdgeSample> {
     let curve = edge
         .get("curve")
         .ok_or("the input edge has no analytic curve")?;
@@ -1099,14 +1491,27 @@ fn sample(edge: &Value) -> Mapping<EdgeSample> {
                 .map(|n| n.abs())
                 .fold(1.0_f64, f64::max);
             let gap = sub(end, start);
-            if dot(gap, gap).sqrt() <= ELLIPSE_CLOSED_RELATIVE * scale {
-                return Err("a closed ellipse edge does not state its traversal direction".into());
-            }
+            let closed = dot(gap, gap).sqrt() <= ELLIPSE_CLOSED_RELATIVE * scale;
             let angle = |(x, y): (f64, f64)| (y / b).atan2(x / a);
             let turn = |from: f64, to: f64| (to - from).rem_euclid(std::f64::consts::TAU);
             let (from, to) = (angle(local(start)), angle(local(end)));
             let (x, y) = local(mid);
-            let forward = turn(from, angle((x, y))) < turn(from, to);
+            let forward = if closed {
+                let stated = geometry
+                    .get("startVector")
+                    .ok_or("a closed ellipse edge does not state its traversal direction")?;
+                let stated = unit(vector(stated, 1.0)?)?;
+                let (sx, sy) = local(start);
+                let derivative =
+                    unit([0, 1, 2].map(|i| -a * sy / b * major[i] + b * sx / a * minor[i]))?;
+                let alignment = dot(stated, derivative);
+                if alignment.abs() < 1.0 - ELLIPSE_TANGENT_ALIGNMENT_TOLERANCE {
+                    return Err("closed ellipse startVector is not tangent to its carrier".into());
+                }
+                alignment > 0.0
+            } else {
+                turn(from, angle((x, y))) < turn(from, to)
+            };
             let sense = if forward { 1.0 } else { -1.0 };
             let (along_major, along_minor) = (-sense * a * y / b, sense * b * x / a);
             unit([0, 1, 2].map(|i| along_major * major[i] + along_minor * minor[i]))?
@@ -1118,7 +1523,7 @@ fn sample(edge: &Value) -> Mapping<EdgeSample> {
                 .unwrap_or_default();
             stored.sort_unstable();
             return Err(format!(
-                "{other} input edges have no tangent rule; the stored curve fields are [{}]",
+                "{other} input edges have no tangent rule; the stored curve fields are [{}]; the exporter must store an analytic carrier or spline degree, knots, control points and weights; sample points alone do not define the curve",
                 stored.join(", ")
             ));
         }
@@ -1144,10 +1549,6 @@ fn sample(edge: &Value) -> Mapping<EdgeSample> {
 }
 
 impl State {
-    pub(crate) fn body_scope(&self, feature: &Value) -> Mapping<()> {
-        self.body_scope_key(feature, "booleanScope")
-    }
-
     /// Proves that the scope names only bodies of the input state, each once.
     pub(crate) fn body_scope_key(&self, feature: &Value, key: &str) -> Mapping<()> {
         let bodies: BTreeSet<&str> = self.input.bodies.iter().map(String::as_str).collect();
@@ -1189,16 +1590,45 @@ impl State {
         for query in queries(feature, key)? {
             let ids = rows(query, "deterministicIds").map_err(refuse)?;
             if ids.is_empty() {
-                return Err(refuse(
-                    "query strings without deterministic ids are not supported yet".into(),
-                ));
+                let suppressed = if matches!(super::suppression(feature), Ok(true)) {
+                    "; the feature is suppressed"
+                } else {
+                    ""
+                };
+                let reason = query
+                    .get("queryString")
+                    .and_then(Value::as_str)
+                    .and_then(|source| self.refused_queries.get(source))
+                    .map(|reason| format!(": {reason}"))
+                    .unwrap_or_default();
+                return Err(refuse(format!(
+                    "a query of {key} states no deterministic id, and its query string is not evaluated against the input {kind}{suppressed}{reason}"
+                )));
             }
             for entry in ids {
                 let native = entry
                     .as_str()
                     .ok_or_else(|| refuse("a deterministic id is not a string".into()))?;
                 if !stored.contains_key(native) {
-                    return Err(refuse(format!("deterministic {kind} id {native} is absent at this feature's rollback index")));
+                    let detail = if kind == "edges" {
+                        self.absent_edges
+                            .get(native)
+                            .map(|case| format!("; {case}; no input edge identity is proved"))
+                            .unwrap_or_default()
+                    } else {
+                        let plane = super::features::datum_plane(feature, key)
+                            .ok()
+                            .flatten()
+                            .map(|plane| {
+                                format!("; the query names the construction plane {plane}")
+                            });
+                        let case = self
+                            .absent_faces
+                            .get(native)
+                            .map(|case| format!("; {case}; no input face identity is proved"));
+                        [plane, case].into_iter().flatten().collect()
+                    };
+                    return Err(refuse(format!("deterministic {kind} id {native} is absent at this feature's rollback index{detail}")));
                 }
                 if !selected.insert(native) {
                     return Err(refuse("a deterministic selection repeats an id".into()));
@@ -1270,7 +1700,10 @@ impl State {
 
     pub(in crate::reader) fn require_edges(&self, selection: &Picked) -> Mapping<()> {
         for edge_id in &selection.ids {
-            sample(self.edges.get(edge_id).ok_or("input edge is missing")?)?;
+            sample_with_faces(
+                self.edges.get(edge_id).ok_or("input edge is missing")?,
+                &self.faces,
+            )?;
         }
         Ok(())
     }
@@ -1334,6 +1767,33 @@ impl State {
         Ok(())
     }
 
+    pub(in crate::reader) fn require_terminating_face(&self, selection: &Picked) -> Mapping<()> {
+        let [face_id] = selection.ids.as_slice() else {
+            return Err("more than one terminating face is not supported yet".into());
+        };
+        let face = self.faces.get(face_id).ok_or("input face is missing")?;
+        let surface = face
+            .get("surface")
+            .ok_or("terminating face surface is missing")?;
+        if surface.get("type").and_then(Value::as_str) == Some("PLANE") {
+            return self.require_planes(selection);
+        }
+        evaluations::require_surface_carrier(surface)
+            .map_err(|reason| format!("terminating face: {reason}"))
+    }
+
+    /// Proves that the selection is one planar face of the input state.
+    pub(in crate::reader) fn require_planar_face(&self, selection: &Picked) -> Mapping<()> {
+        let [face_id] = selection.ids.as_slice() else {
+            return Err("a mirror plane needs one face".into());
+        };
+        let face = self.faces.get(face_id).ok_or("input face is missing")?;
+        if face.pointer("/surface/type").and_then(Value::as_str) != Some("PLANE") {
+            return Err("the mirror plane face is not planar".into());
+        }
+        Ok(())
+    }
+
     pub(in crate::reader) fn require_planes(&self, selection: &Picked) -> Mapping<()> {
         let [face_id] = selection.ids.as_slice() else {
             return Err("more than one terminating face is not supported yet".into());
@@ -1348,10 +1808,11 @@ impl State {
         }
         for lp in loops {
             for coedge in rows(lp, "coedges")? {
-                sample(
+                sample_with_faces(
                     self.edges
                         .get(text(coedge, "edgeId")?)
                         .ok_or("face boundary edge is missing")?,
+                    &self.faces,
                 )?;
             }
         }
@@ -1370,7 +1831,119 @@ impl State {
                 },
             );
         }
-        self.vertices.contains(id).then_some("point")
+        self.vertices.contains_key(id).then_some("point")
+    }
+
+    pub(in crate::reader) fn lists_face(&self, id: &str) -> bool {
+        self.faces.contains_key(id)
+    }
+
+    /// A point and the unit direction of the line that carries the edge, in millimetres.
+    pub(in crate::reader) fn edge_line(&self, id: &str) -> Mapping<([f64; 3], [f64; 3])> {
+        let curve = self
+            .edges
+            .get(id)
+            .and_then(|edge| edge.get("curve"))
+            .ok_or("the edge carrier is missing")?;
+        let read = |key, factor| {
+            vector(
+                curve
+                    .get(key)
+                    .ok_or("the edge line has no origin or direction")?,
+                factor,
+            )
+        };
+        Ok((read("origin", 1000.0)?, unit(read("direction", 1.0)?)?))
+    }
+
+    /// The end points of the edge in millimetres, each with the stored unit tangent there.
+    pub(in crate::reader) fn edge_ends(&self, id: &str) -> Mapping<Vec<([f64; 3], [f64; 3])>> {
+        let geometry = self
+            .edges
+            .get(id)
+            .and_then(|edge| edge.get("geometry"))
+            .ok_or("the edge has no stored end points")?;
+        let read = |key, factor| {
+            vector(
+                geometry
+                    .get(key)
+                    .ok_or("the edge has no stored end points or end tangents")?,
+                factor,
+            )
+        };
+        [("startPoint", "startVector"), ("endPoint", "endVector")]
+            .into_iter()
+            .map(|(point, tangent)| Ok((read(point, 1000.0)?, unit(read(tangent, 1.0)?)?)))
+            .collect()
+    }
+
+    /// The position of the vertex in millimetres: its stored point, or the end point of an
+    /// edge that lists the vertex.
+    pub(in crate::reader) fn vertex_point(&self, id: &str) -> Mapping<[f64; 3]> {
+        if let Some(point) = self.vertices.get(id).and_then(|vertex| vertex.get("point")) {
+            return vector(point, 1000.0);
+        }
+        for edge in self.edges.values() {
+            let Some([start, end]) = edge
+                .get("vertices")
+                .and_then(Value::as_array)
+                .map(Vec::as_slice)
+            else {
+                continue;
+            };
+            for (vertex, key) in [(start, "startPoint"), (end, "endPoint")] {
+                if vertex.as_str() == Some(id) {
+                    if let Some(point) = edge.get("geometry").and_then(|g| g.get(key)) {
+                        return vector(point, 1000.0);
+                    }
+                }
+            }
+        }
+        Err("the selected vertex has no stored position".into())
+    }
+
+    /// The stored geometry of the edge or vertex `id`, or `None` where the
+    /// state lists neither under that id.
+    pub(in crate::reader) fn carrier(&self, id: &str) -> Option<Mapping<Carrier>> {
+        if let Some(vertex) = self.vertices.get(id) {
+            return Some(
+                vertex
+                    .get("point")
+                    .and_then(|point| vector(point, 1000.0).ok())
+                    .map(Carrier::Point)
+                    .ok_or_else(|| "the vertex states no position".into()),
+            );
+        }
+        self.edges.get(id).map(edge_carrier)
+    }
+
+    /// The stored edges of the loops of `face_id`, each once.
+    pub(in crate::reader) fn face_edges(&self, face_id: &str) -> Mapping<Vec<Value>> {
+        let face = self
+            .faces
+            .get(face_id)
+            .ok_or("the sketched face is missing from its input state")?;
+        let mut seen = BTreeSet::new();
+        let mut edges = Vec::new();
+        for lp in rows(face, "loops")? {
+            for coedge in rows(lp, "coedges")? {
+                let id = text(coedge, "edgeId")?;
+                if seen.insert(id) {
+                    edges.push(
+                        self.edges
+                            .get(id)
+                            .ok_or("a face loop refers to a missing input edge")?
+                            .clone(),
+                    );
+                }
+            }
+        }
+        Ok(edges)
+    }
+
+    /// The stored orientation of the face: `false` reverses its surface normal.
+    pub(crate) fn face_sense(&self, face_id: &str) -> Option<bool> {
+        self.faces.get(face_id)?.get("orientation")?.as_bool()
     }
 
     pub(crate) fn face_frame(&self, face_id: &str) -> Mapping<Value> {
@@ -1466,6 +2039,69 @@ impl State {
         })
     }
 
+    /// The axis of a full turn about `key`. A circular edge states it: its
+    /// sense does not change the set of turned positions.
+    pub(in crate::reader) fn full_turn_axis(&self, feature: &Value, key: &str) -> Reading<Axis> {
+        let circle = self
+            .selection(feature, key, OperandKind::Edge)
+            .ok()
+            .and_then(|selection| match selection.ids.as_slice() {
+                [edge] => self.edges.get(edge)?.get("curve"),
+                _ => None,
+            })
+            .filter(|curve| curve.get("type").and_then(Value::as_str) == Some("CIRCLE"));
+        let Some(circle) = circle else {
+            return self.axis(feature, key);
+        };
+        Ok(Axis {
+            origin: vector(
+                circle.get("origin").ok_or("axis origin is missing")?,
+                1000.0,
+            )?,
+            direction: unit(vector(
+                circle.get("normal").ok_or("axis direction is missing")?,
+                1.0,
+            )?)?,
+            line: None,
+        })
+    }
+
+    /// The circle of the one edge that `key` selects, or `None` when `key` selects
+    /// anything else.
+    pub(in crate::reader) fn circle(
+        &self,
+        feature: &Value,
+        key: &str,
+    ) -> Reading<Option<EdgeCircle>> {
+        let Ok(selection) = self.selection(feature, key, OperandKind::Edge) else {
+            return Ok(None);
+        };
+        let [id] = selection.ids.as_slice() else {
+            return Ok(None);
+        };
+        let edge = self.edges.get(id).ok_or("the circular edge is missing")?;
+        let curve = edge.get("curve").ok_or("the edge curve is missing")?;
+        if text(curve, "type")? != "CIRCLE" {
+            return Ok(None);
+        }
+        Ok(Some(EdgeCircle {
+            edge: id.clone(),
+            center: vector(
+                curve.get("origin").ok_or("the circle center is missing")?,
+                1000.0,
+            )?,
+            normal: unit(vector(
+                curve.get("normal").ok_or("the circle normal is missing")?,
+                1.0,
+            )?)?,
+            start: vector(
+                edge.pointer("/geometry/startPoint")
+                    .ok_or("the circular edge start is missing")?,
+                1000.0,
+            )?,
+        }))
+    }
+
     pub(in crate::reader) fn axis(&self, feature: &Value, key: &str) -> Reading<Axis> {
         let selection = match self.selection(feature, key, OperandKind::Edge) {
             Ok(selection) => selection,
@@ -1481,8 +2117,17 @@ impl State {
         };
         let edge = self.edges.get(edge_id).ok_or("axis edge is missing")?;
         let curve = edge.get("curve").ok_or("axis curve is missing")?;
-        if text(curve, "type")? != "LINE" {
-            return Err("a curved revolve axis is not supported yet".into());
+        match text(curve, "type")? {
+            "LINE" => {}
+            "CIRCLE" => {
+                return Err(format!(
+                    "{key} selects a circular edge, and the sense of an axis from its normal is not established (ONSHAPE-045)"
+                )
+                .into())
+            }
+            _ => {
+                return Err(format!("{key} selects a curved edge that states no straight axis").into())
+            }
         }
         Ok(Axis {
             origin: vector(curve.get("origin").ok_or("axis origin is missing")?, 1000.0)?,
@@ -1543,8 +2188,11 @@ impl State {
             },
             faces: BTreeMap::new(),
             live_faces: BTreeSet::new(),
+            absent_edges: BTreeMap::new(),
+            absent_faces: BTreeMap::new(),
+            refused_queries: BTreeMap::new(),
             complete_vertices: true,
-            vertices: BTreeSet::new(),
+            vertices: BTreeMap::new(),
             edges: edges
                 .into_iter()
                 .filter_map(|edge| Some((edge.get("id")?.as_str()?.to_owned(), edge)))

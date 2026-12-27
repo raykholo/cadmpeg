@@ -118,6 +118,24 @@ fn a_string_of_three_fragments_joins_them_and_caches_the_whole() {
 }
 
 #[test]
+fn a_boolean_takes_no_slot_in_the_value_dictionary() {
+    // The integer takes slot 0 and the string takes slot 1.
+    let value = query::resolved(&compressed("%A6D7FTS1$xR0R1")).unwrap();
+    assert_eq!(value, json!([7, false, true, "x", 7, "x"]));
+    assert!(query::resolved(&compressed("%A2TR0")).is_err());
+}
+
+#[test]
+fn a_reference_after_a_boolean_field_reads_the_named_value() {
+    // Slots: the keys and strings in stream order, then each completed map.
+    let value = query::resolved(&compressed("%A2M2S7$isStartTSa$entityTypeS4$FACEM1R1R2")).unwrap();
+    assert_eq!(
+        value,
+        json!([{"isStart":true,"entityType":"FACE"},{"entityType":"FACE"}])
+    );
+}
+
+#[test]
 fn a_string_with_too_many_fragments_refuses() {
     let sizes = vec!["1"; 17].join(".");
     let reason = query::resolved(&compressed(&format!("%S{sizes}${}", "x".repeat(17))))
@@ -258,4 +276,21 @@ fn a_plain_dummy_query_states_a_built_in_operation_face() {
     assert!(!query::is_plain_dummy(&plain(
         "query=sketchEntityQuery(id+\"Fa_1.wireOp\",EntityType.VERTEX,\"p\");"
     )));
+}
+
+#[test]
+fn a_make_id_sketch_query_preserves_the_named_feature_and_entity() {
+    let value = query::resolved(&plain(
+        "query=sketchEntityQuery(makeId(\"source-sketch\"),EntityType.EDGE,\"construction-line\");",
+    ))
+    .unwrap();
+    assert_eq!(
+        value,
+        json!({"queryType":"SKETCH_ENTITY","entityType":"EDGE","historyType":"CREATION",
+        "operationId":["source-sketch"],"sketchEntityId":"construction-line"})
+    );
+    assert!(query::resolved(&plain(
+        "query=sketchEntityQuery(makeId(1),EntityType.EDGE,\"construction-line\");"
+    ))
+    .is_err());
 }

@@ -210,3 +210,47 @@ fn a_shell_resolves_faces_from_a_state_first_stored_at_an_earlier_sketch() {
         json!([{"kind": "face", "value": "onshape:model:face#opening"}])
     );
 }
+
+#[test]
+fn an_absent_shell_face_names_where_the_id_occurs() {
+    let remove = |query: Value| {
+        shell_bundle(move |p| {
+            p[0] = json!({"parameterId": "entities", "queries": [query.clone()]});
+        })
+    };
+    let refusal = |bytes: &[u8]| {
+        review::decode(bytes)
+            .report()
+            .losses
+            .iter()
+            .map(|loss| loss.message.clone())
+            .find(|message| message.contains("is absent at this feature's rollback index"))
+            .expect("the absent face is refused")
+    };
+
+    let absent = remove(json!({"deterministicIds": ["elsewhere"]}));
+    assert!(refusal(&absent).contains("; no captured state; no input face identity is proved"));
+
+    // The response after the shell lists the id, and the response before it does not.
+    let result_face = review::members(&absent, |members| {
+        let studio = "partstudios/studio/";
+        let mut output: Value =
+            json::from_slice(&members[&format!("{studio}bodydetails/2.json")]).unwrap();
+        output["bodies"][0]["faces"][0]["id"] = json!("elsewhere");
+        for (name, value) in [
+            ("bodydetails/3.json", output),
+            ("bodydetails/index.json", json!([2, 3])),
+        ] {
+            members.insert(format!("{studio}{name}"), json::to_vec(&value).unwrap());
+        }
+    });
+    assert!(
+        refusal(&result_face).contains("; feature own result; no input face identity is proved")
+    );
+
+    let datum = remove(json!({
+        "deterministicIds": ["elsewhere"],
+        "queryString": "query=dummyQuery(id+\"datum-feature.planeOp\",EntityType.FACE);"
+    }));
+    assert!(refusal(&datum).contains("; the query names the construction plane datum-feature"));
+}

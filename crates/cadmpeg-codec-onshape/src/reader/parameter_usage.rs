@@ -1,12 +1,10 @@
 // SPDX-License-Identifier: Apache-2.0
 use std::cell::Cell;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
-use cadmpeg_ir::report::loss::LossNote;
 use serde_json::Value;
 
 use super::{features, rows};
-use crate::loss::OnshapeLossCode;
 
 #[derive(Clone, Copy, Debug)]
 enum Disposition {
@@ -96,6 +94,12 @@ impl<'a> ParameterUsage<'a> {
         Self::keys(self.record).any(|key| !self.read(key))
     }
 
+    /// Whether [`Self::report`] names the parameter `key`: the record stores it
+    /// and no design field states it.
+    pub(super) fn reports(&self, key: &str) -> bool {
+        self.dispositions.contains_key(key) && !self.read(key)
+    }
+
     /// Whether a design field states the parameter `key`.
     pub(super) fn read(&self, key: &str) -> bool {
         matches!(
@@ -104,17 +108,67 @@ impl<'a> ParameterUsage<'a> {
         )
     }
 
-    pub(super) fn report(&self, subject: &str, notes: &mut Vec<LossNote>) {
-        for key in Self::keys(self.record) {
-            let reason = match self.dispositions.get(key).map(Cell::get) {
-                Some(Disposition::Accounted) => continue,
-                Some(Disposition::Partial(reason) | Disposition::Remarked(reason)) => reason,
-                Some(Disposition::Unread) | None => "has no projected design field",
-            };
-            notes.push(
-                OnshapeLossCode::DesignParameterUnprojected
-                    .note(format!("parameter {key} {reason}; subject: {subject}")),
-            );
+    /// What the design leaves unstated of the stored parameters: a clause for
+    /// each parameter that a design field states in part or in another form,
+    /// then one clause that names every parameter without a design field.
+    pub(super) fn clauses(&self) -> Vec<String> {
+        let mut seen = BTreeSet::new();
+        let mut unread = Vec::new();
+        let mut clauses = Vec::new();
+        for key in Self::keys(self.record).filter(|key| seen.insert(*key)) {
+            match self.dispositions.get(key).map(Cell::get) {
+                Some(Disposition::Accounted) => {}
+                Some(Disposition::Partial(reason) | Disposition::Remarked(reason)) => {
+                    clauses.push(format!("parameter {key} {reason}"));
+                }
+                Some(Disposition::Unread) | None => unread.push(key),
+            }
         }
+        clauses.extend(unread_clause("parameter", &unread));
+        clauses
+    }
+}
+
+/// The clause that names `names`, each a `noun`, as without a design field.
+pub(super) fn unread_clause(noun: &str, names: &[&str]) -> Option<String> {
+    match names {
+        [] => None,
+        [name] => Some(format!("{noun} {name} has no projected design field")),
+        names => Some(format!(
+            "{noun}s {} have no projected design field",
+            names.join(", ")
+        )),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::ParameterUsage;
+    use cadmpeg_core::json;
+
+    #[test]
+    fn one_clause_names_every_parameter_without_a_design_field() {
+        let record = json!({"parameters":[
+            {"parameterId":"first","value":true},
+            {"parameterId":"stated","value":true},
+            {"parameterId":"half","value":true},
+            {"parameterId":"second","value":true},
+            {"parameterId":"first","value":true}
+        ]});
+        let usage = ParameterUsage::new(&record);
+        usage.account(&["stated"]);
+        usage.partial("half", "is stated in part");
+        assert_eq!(
+            usage.clauses(),
+            [
+                "parameter half is stated in part",
+                "parameters first, second have no projected design field",
+            ]
+        );
+        usage.account(&["first"]);
+        assert_eq!(
+            usage.clauses()[1],
+            "parameter second has no projected design field"
+        );
     }
 }

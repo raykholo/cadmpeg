@@ -19,9 +19,11 @@ use cadmpeg_ir::design::construction::{
 };
 use cadmpeg_ir::design::container::Container;
 use cadmpeg_ir::design::dimension::Dimension;
+use cadmpeg_ir::design::expr::Expression;
 use cadmpeg_ir::design::feature::{Feature, FeatureDefinition, FeatureOperation};
 use cadmpeg_ir::design::ops::shared::{Joint, JointConnector, JointKind, JointOffset};
 use cadmpeg_ir::design::options::NativeOptions;
+use cadmpeg_ir::design::parameter::ParameterDefinition;
 use cadmpeg_ir::design::refs::Member;
 use cadmpeg_ir::design::scope::{DesignScope, OccurrenceDesign};
 use cadmpeg_ir::design::selection::{
@@ -80,6 +82,21 @@ pub(in crate::reader) fn project(
                 stated.mate.id
             )));
         }
+        for parameter in &stated.mate.parameters {
+            let projected = super::parameters::project_one(parameter, None, root, &|_| None);
+            if matches!(
+                projected.definition,
+                ParameterDefinition::Expression(Expression::Source { .. })
+            ) {
+                super::note(
+                    notes,
+                    OnshapeLossCode::ParameterExpressionText,
+                    projected.id.as_str(),
+                    "the parameter's expression stays Onshape source text",
+                );
+            }
+            ir.design.parameters.push(projected);
+        }
         let feature = joint_feature(&stated.mate.id)?;
         features.push(Feature {
             unstated: stated.mate.unread.then_some(Unstated::Members),
@@ -98,7 +115,7 @@ pub(in crate::reader) fn project(
                             z: None,
                             angle: None,
                         },
-                        limits: Vec::new(),
+                        limits: stated.mate.limits.clone(),
                         drives: Vec::new(),
                     },
                     alignment: stated.mate.alignment.clone(),

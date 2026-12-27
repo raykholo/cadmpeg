@@ -1267,3 +1267,47 @@ fn a_missing_source_whose_insert_changes_a_body_names_both_facts() {
         report.losses()
     );
 }
+
+#[test]
+fn an_operation_id_names_the_derived_feature_by_its_first_component() {
+    for (query_type, operation_id) in [
+        ("COPY", "Derived.*.opPattern"),
+        ("IMPORT", "Derived.derived.*.merge.Source.importOp"),
+    ] {
+        let bytes = changed(&fixture("derived"), |path, value| {
+            if path == HOST {
+                let parameter = &mut value["features"][2]["parameters"][1];
+                for key in ["documentId", "versionId", "elementId"] {
+                    parameter.as_object_mut().unwrap().remove(key);
+                }
+                parameter["namespace"] =
+                    json!("e444444444444444444444444::m555555555555555555555555");
+                value["features"][3]["featureType"] = json!("shell");
+                value["features"][3]["parameters"] = json!([
+                    {"parameterId":"entities","queries":[{
+                        "deterministicIds":["opening"], "entityType":"FACE",
+                        "historyType":"CREATION", "queryType":query_type,
+                        "operationId":[operation_id]
+                    }]},
+                    {"parameterId":"thickness","expression":"0.5 mm"},
+                    {"parameterId":"oppositeDirection","value":false}
+                ]);
+            }
+            if path == "partstudios/studio/bodydetails/3.json" {
+                value["bodies"][1]["faces"] = json!([{
+                    "id":"opening", "type":"PLANE",
+                    "surface":{"type":"PLANE", "origin":{"x":0.0,"y":0.0,"z":0.002},
+                        "normal":{"x":0.0,"y":0.0,"z":1.0}}
+                }]);
+            }
+        });
+        let (model, _) = read(&bytes).unwrap();
+        let operation = crate::test_support::review::design_operation(&model.ir, "Cut");
+        assert_eq!(operation["kind"], "shell");
+        let pick = &operation["value"]["removed"]["picks"]["value"][0];
+        assert_eq!(
+            pick["target"]["value"]["within"]["value"],
+            crate::reader::id("feature", "Derived")
+        );
+    }
+}

@@ -244,3 +244,74 @@ fn zero_radius_circle_keeps_narrow_geometry_and_radial_constraint_losses() {
         .any(|entity| matches!(&entity.definition,
         EntityDefinition::Defined { form, .. } if matches!(form.as_ref(), EntityForm::Native(_)))));
 }
+
+#[test]
+fn sketch_text_keeps_its_unread_controls_and_reports_them_in_one_note() {
+    let bytes = edit(&bundle(false), |path, document| {
+        if path != "partstudios/studio/features.json" {
+            return;
+        }
+        let entity = document["features"][0]["entities"]
+            .as_array_mut()
+            .unwrap()
+            .last_mut()
+            .unwrap();
+        entity["parameters"] = json!([
+            {"parameterId":"fontName", "value":"Arial"},
+            {"parameterId":"mirrorHorizontal", "value":true},
+            {"parameterId":"mirrorVertical", "value":false}
+        ]);
+    });
+    let result = decode(&bytes);
+    let entity = result
+        .ir()
+        .design
+        .sketch_entities
+        .iter()
+        .find(|entity| {
+            matches!(&entity.definition, EntityDefinition::Defined { form, .. }
+                if matches!(form.as_ref(), EntityForm::Text(_)))
+        })
+        .unwrap();
+    let keys = |options: &cadmpeg_ir::design::options::NativeOptions| -> Vec<String> {
+        options.keys().map(|key| key.as_str().to_owned()).collect()
+    };
+    assert_eq!(keys(&entity.native_options), ["onshape:mirrorHorizontal"]);
+    assert_eq!(keys(&entity.source_settings), ["onshape:controlBoxIds"]);
+    let losses: Vec<_> = result
+        .report()
+        .losses
+        .iter()
+        .filter(|loss| loss.code.local_code() == "history.parameter-not-projected")
+        .collect();
+    assert_eq!(losses.len(), 1);
+    assert!(losses[0].message.starts_with(
+        "sketch text label fields mirrorHorizontal, controlBoxIds have no projected design field"
+    ));
+    crate::test_support::review::validate(result);
+}
+
+#[test]
+fn sketch_text_without_a_mirror_reports_no_parameter() {
+    let bytes = edit(&bundle(false), |path, document| {
+        if path != "partstudios/studio/features.json" {
+            return;
+        }
+        let entity = document["features"][0]["entities"]
+            .as_array_mut()
+            .unwrap()
+            .last_mut()
+            .unwrap();
+        entity["controlBoxIds"] = json!([]);
+        entity["parameters"] = json!([
+            {"parameterId":"mirrorHorizontal", "value":false},
+            {"parameterId":"mirrorVertical", "value":false}
+        ]);
+    });
+    let result = decode(&bytes);
+    assert!(!result
+        .report()
+        .losses
+        .iter()
+        .any(|loss| loss.code.local_code() == "history.parameter-not-projected"));
+}

@@ -11,9 +11,16 @@ use super::intersection::ROUNDOFF_FACTOR;
 use super::selection::{Profile, RingUse, TrimmedRegion};
 use super::sketch::{self, SolvedEntity, SolvedSketch};
 use super::{id, query, rows, text, topology, Mapping};
+
+mod closing;
+mod construction;
 const WORK_LIMIT: usize = 1_000_000;
 const OUTPUT_LIMIT: usize = 20_000;
 const OUTPUT_BYTES: usize = 8 << 20;
+const OPEN_BOUNDARY: &str = "the directed sketch-region boundary is open or ambiguous";
+const NO_LOOP: &str =
+    "the sketch-region query lists one untrimmed edge that lies on no closed source loop";
+const WHOLE_AND_FACE_EDGE: &str = "one feature selects the whole sketch and another selects a region that edges of the sketched face close; the whole sketch would gain those edges";
 const TIED_LOOPS: &str = "the outside sketch region has tied source-loop connections";
 const BUDGET_LOSS: &str = "the sketch region recovery work or boundary output budget is exhausted; simplify the sketch or split the bundle";
 
@@ -205,6 +212,7 @@ fn face_region(
     let mut edges = Vec::new();
     let mut joins: Vec<Option<[Join; 2]>> = Vec::new();
     let mut outside = true;
+    let mut trimmed_conic = false;
     let mut crossing_order_assumed = false;
     let boundaries = rows(disambiguation, "entities")?;
     let single_boundary = boundaries.len() == 1;
@@ -238,7 +246,7 @@ fn face_region(
             .entity(&entity_id)
             .ok_or("a sketch-region boundary has no solved source curve")?;
         if solved_entity.construction {
-            return Err("a sketch-region boundary selects construction geometry".into());
+            return Err(construction::REFUSAL.into());
         }
         let curve = solved_entity.id.clone();
         let mut entity = solved_entity.wire(&solved.id);
@@ -307,6 +315,7 @@ fn face_region(
         } else if let Some(range) = conic_trim {
             if !is_ellipse {
                 resolved.trim_conic(range);
+                trimmed_conic = true;
             }
         }
         let clockwise = super::boolean_field(
@@ -352,6 +361,18 @@ fn face_region(
                         walk_boundary(&mut edges, solved, &peers, &mut recovery.budget)?;
                     arrangement_assumed |= boundary_inferred;
                 }
+                if let ([listed], true, false) =
+                    (edges.as_slice(), trimmed_conic, boundary_inferred)
+                {
+                    looped = Some(closing::region(solved, listed, recovery).map_err(|open| {
+                        if open == BUDGET_LOSS {
+                            open
+                        } else {
+                            format!("{OPEN_BOUNDARY}; {open}")
+                        }
+                    })?);
+                    arrangement_assumed = true;
+                }
             }
             Err(reason) => {
                 let loops_refused = recovery
@@ -362,7 +383,18 @@ fn face_region(
                     && loops_refused
                     && walk_boundary(&mut edges, solved, &peers, &mut recovery.budget)?)
                 {
-                    return Err(reason);
+                    let ([listed], true) = (edges.as_slice(), trimmed_conic || reason == NO_LOOP)
+                    else {
+                        return Err(reason);
+                    };
+                    let closed = closing::region(solved, listed, recovery).map_err(|open| {
+                        if open == BUDGET_LOSS {
+                            open
+                        } else {
+                            format!("{reason}; {open}")
+                        }
+                    })?;
+                    looped = Some(closed);
                 }
                 boundary_inferred = true;
                 arrangement_assumed = true;
@@ -409,6 +441,7 @@ pub(super) fn profile(queries: &[Value], inputs: &topology::Inputs<'_>) -> Mappi
     let mut undecoded = Vec::new();
     let mut empty_queries = Vec::new();
     let mut faces = Vec::new();
+    let mut construction_read = false;
     for source in queries {
         recovery.budget.work(1)?;
         let ids = rows(source, "deterministicIds")?;
@@ -432,6 +465,13 @@ pub(super) fn profile(queries: &[Value], inputs: &topology::Inputs<'_>) -> Mappi
             .filter(|s| !s.is_empty())
             .ok_or("a sketch-region id is missing")?;
         let face = match face_region(&resolved, inputs, &sketches, &mut recovery) {
+            Err(reason) if reason == construction::REFUSAL => {
+                construction::face(&resolved, inputs, &sketches, &mut recovery)
+                    .inspect(|_| construction_read = true)
+            }
+            face => face,
+        };
+        let face = match face {
             Ok(face) => face,
             Err(reason) if reason != BUDGET_LOSS => {
                 undecoded.push((pick, reason));
@@ -480,6 +520,15 @@ pub(super) fn profile(queries: &[Value], inputs: &topology::Inputs<'_>) -> Mappi
         }
         unread_alternates.push(pick.to_owned());
     }
+    if construction_read {
+        if let Some(sketch) = &sketch {
+            inputs.sampling_report.borrow_mut().push_coded(
+                sketch.as_str(),
+                crate::loss::OnshapeLossCode::RegionConstructionAssumed,
+                "a sketch-region query names a curve that is construction geometry now; it is read as the present region that borders its other curves on the stated sides",
+            );
+        }
+    }
     if !assumed_crossing_picks.is_empty()
         || !inferred_boundary_picks.is_empty()
         || !unread_alternates.is_empty()
@@ -489,7 +538,7 @@ pub(super) fn profile(queries: &[Value], inputs: &topology::Inputs<'_>) -> Mappi
         let mut sampling = inputs.sampling_report.borrow_mut();
         for pick in arrangement_picks {
             sampling.push_coded(&pick, crate::loss::OnshapeLossCode::RegionArrangementAssumed,
-                "sketch boundary lines split at their crossings and interval endpoints; interior line trees with at most one boundary attachment are read as non-partitioning geometry");
+                "sketch boundary curves split at their crossings and interval endpoints; interior trees with at most one boundary attachment are read as non-partitioning geometry");
         }
         for pick in unread_alternates {
             sampling.push_coded(
@@ -520,10 +569,74 @@ pub(super) fn profile(queries: &[Value], inputs: &topology::Inputs<'_>) -> Mappi
             );
         }
     }
+    let sketch = sketch.ok_or("the sketch-region selection is empty")?;
+    drop(sketches);
+    state_face_edges(&sketch, &regions, inputs)?;
     Ok(Profile::Regions {
-        sketch: sketch.ok_or("the sketch-region selection is empty")?,
+        sketch,
         regions,
+        every_curve: false,
     })
+}
+
+/// Marks the edges of the sketched face that `regions` run along, so that the sketch states them
+/// as projected curves.
+fn state_face_edges(
+    sketch: &SketchId,
+    regions: &[TrimmedRegion],
+    inputs: &topology::Inputs<'_>,
+) -> Mapping<()> {
+    let used: BTreeSet<&SketchEntityId> = regions
+        .iter()
+        .flat_map(|region| std::iter::once(&region.outer).chain(&region.holes))
+        .flatten()
+        .map(|usage| &usage.entity)
+        .collect();
+    let mut sketches = inputs
+        .sketches
+        .try_borrow_mut()
+        .map_err(|_| "the sketches are already stated without the edges of their faces")?;
+    let Some(Ok(edges)) = sketches
+        .iter_mut()
+        .find(|solved| solved.id == *sketch)
+        .map(|solved| &mut solved.face)
+    else {
+        return Ok(());
+    };
+    if !edges.iter().any(|edge| used.contains(&edge.curve.id)) {
+        return Ok(());
+    }
+    let whole = inputs
+        .profiles
+        .borrow()
+        .values()
+        .any(|profile| matches!(profile, Ok(Profile::Sketch(id)) if id == sketch));
+    if whole {
+        return Err(WHOLE_AND_FACE_EDGE.into());
+    }
+    for edge in edges {
+        edge.bounds_region |= used.contains(&edge.curve.id);
+    }
+    inputs.sampling_report.borrow_mut().push_coded(
+        sketch.as_str(),
+        crate::loss::OnshapeLossCode::RegionFaceEdgeAssumed,
+        "the sketch curves leave the selected region open; stored edges of the body face that carries the sketch are read as the rest of its boundary and stated as projected sketch curves",
+    );
+    Ok(())
+}
+
+/// Refuses the whole of a sketch that states edges of its face for a region.
+pub(super) fn admit_whole(profile: &Profile, inputs: &topology::Inputs<'_>) -> Mapping<()> {
+    let Profile::Sketch(id) = profile else {
+        return Ok(());
+    };
+    let sketches = inputs.sketches.borrow();
+    if sketch::find(&sketches, id.as_str())
+        .is_some_and(|solved| solved.region_face_edges().next().is_some())
+    {
+        return Err(WHOLE_AND_FACE_EDGE.into());
+    }
+    Ok(())
 }
 
 pub(super) fn single_region(sketch: &SketchId, inputs: &topology::Inputs<'_>) -> Mapping<bool> {
@@ -556,7 +669,7 @@ pub(super) fn single_region(sketch: &SketchId, inputs: &topology::Inputs<'_>) ->
 ///
 /// Source loops that share vertices or overlap along a line have no separate rings. `stored` is the
 /// count of region ids the query lists; straight curves whose arrangement is one connected net with
-/// that many bounded faces select the whole sketch.
+/// that many bounded faces select the union of those faces.
 pub(super) fn filtered_profile(
     sketch: &SketchId,
     stored: usize,
@@ -575,8 +688,8 @@ pub(super) fn filtered_profile(
         if stored == 0 {
             return Err(TIED_LOOPS.into());
         }
-        let faces = tied_line_faces(sketch.as_str(), &sketches, budget)?;
-        if faces != stored {
+        let net = tied_line_net(sketch.as_str(), &sketches, budget)?;
+        if net.faces != stored {
             return Err(
                 "the sketch region ids do not match the bounded faces of the tied source loops"
                     .into(),
@@ -585,9 +698,13 @@ pub(super) fn filtered_profile(
         inputs.sampling_report.borrow_mut().push_coded(
             sketch.as_str(),
             crate::loss::OnshapeLossCode::RegionTiedLoopsAssumed,
-            "the sketch-region query over tied source loops selects the whole sketch because it lists one id per bounded face; no id is matched to a face",
+            "the sketch-region query over tied source loops selects the union of the bounded faces because it lists one id per bounded face; no id is matched to a face",
         );
-        return Ok(Profile::Sketch(sketch.clone()));
+        return Ok(Profile::Regions {
+            sketch: sketch.clone(),
+            regions: net.outline(budget)?,
+            every_curve: true,
+        });
     }
     let topology = cached.as_ref().map_err(Clone::clone)?;
     if topology.open.is_empty() {
@@ -639,6 +756,7 @@ pub(super) fn filtered_profile(
     Ok(Profile::Regions {
         sketch: sketch.clone(),
         regions,
+        every_curve: false,
     })
 }
 
@@ -677,10 +795,7 @@ fn loop_face(
         if edge.closed {
             return Ok(None);
         }
-        return Err(
-            "the sketch-region query lists one untrimmed edge that lies on no closed source loop; the rest of its boundary is not among the sketch curves"
-                .into(),
-        );
+        return Err(NO_LOOP.into());
     };
     let outer = topology.rings.get(outer_index).ok_or(BUDGET_LOSS)?;
     let same_direction = (edge.side < 0) == ring_reverse;
@@ -1596,7 +1711,7 @@ fn line_interval(
                 .entity(&id("entity", &format!("{native}/{name}")))
                 .ok_or("a sketch-region trimming curve has no solved geometry")?;
             if other_entity.construction {
-                return Err("a sketch-region boundary selects construction geometry".into());
+                return Err(construction::REFUSAL.into());
             }
             let mut other = Edge::new(other_entity.id.clone(), &other_entity.wire(&solved.id))?;
             if let Some(edge_peers) = peers.get(&other.id) {
@@ -1905,7 +2020,7 @@ fn conic_interval(
         let order = vertex_order(vertex)?;
         let partner_raw = inputs.sketch_entity(native, partner_id)?;
         if partner_raw.get("isConstruction").and_then(Value::as_bool) == Some(true) {
-            return Err("a sketch-region boundary selects construction geometry".into());
+            return Err(construction::REFUSAL.into());
         }
         let chord = super::sketch::geometry(partner_raw)?;
         let project_ellipse = |point: [f64; 2]| -> Mapping<(f64, f64)> {
@@ -1954,7 +2069,7 @@ fn conic_interval(
                 .entity(&id("entity", &format!("{native}/{partner_id}")))
                 .ok_or("a sketch-region trimming curve has no solved geometry")?;
             if partner_entity.construction {
-                return Err("a sketch-region boundary selects construction geometry".into());
+                return Err(construction::REFUSAL.into());
             }
             let mut partner =
                 Edge::new(partner_entity.id.clone(), &partner_entity.wire(&solved.id))?;
@@ -2080,6 +2195,7 @@ pub(super) fn curve_endpoints(entity: &SolvedEntity) -> Mapping<[[f64; 2]; 2]> {
     Ok([edge.a, edge.b])
 }
 
+#[derive(Clone)]
 struct Edge {
     id: SketchEntityId,
     a: [f64; 2],
@@ -2857,7 +2973,7 @@ fn region(mut edges: Vec<Edge>) -> Mapping<TrimmedRegion> {
                 .map(|(i, _)| i)
                 .collect();
             let [index] = candidates.as_slice() else {
-                return Err("the directed sketch-region boundary is open or ambiguous".into());
+                return Err(OPEN_BOUNDARY.into());
             };
             let edge = edges.remove(*index);
             let reverse = edge.side < 0;
@@ -3261,12 +3377,22 @@ fn push_cut(cuts: &mut [Vec<[f64; 2]>], line: usize, point: [f64; 2]) -> Mapping
     Ok(())
 }
 
-/// The number of bounded faces of the arrangement of the non-construction sketch lines. Lines split
-/// where another line crosses, meets or overlaps them. The net must be one connected piece in which
-/// each line piece bounds a face. A net with a line piece that bounds no face can join an inner
-/// loop to an outer loop, and the face of the inner loop then lies inside another face.
-fn tied_line_faces(sketch: &str, sketches: &[SolvedSketch], budget: &mut Budget) -> Mapping<usize> {
-    let mut segments: Vec<([f64; 2], [f64; 2])> = Vec::new();
+/// The arrangement of the non-construction sketch lines. Lines split where another line crosses,
+/// meets or overlaps them. The net must be one connected piece in which each line piece bounds a
+/// face. A net with a line piece that bounds no face can join an inner loop to an outer loop, and
+/// the face of the inner loop then lies inside another face.
+struct LineNet {
+    lines: Vec<Edge>,
+    vertices: Vec<[f64; 2]>,
+    /// The lines that run along each piece of the net, by ascending line index. A piece is named
+    /// by its two vertex indices, the lower first.
+    pieces: BTreeMap<(usize, usize), Vec<usize>>,
+    roundoff: f64,
+    faces: usize,
+}
+
+fn tied_line_net(sketch: &str, sketches: &[SolvedSketch], budget: &mut Budget) -> Mapping<LineNet> {
+    let mut lines: Vec<Edge> = Vec::new();
     budget.work(entity_count(sketches))?;
     if let Some(solved) = sketch::find(sketches, sketch) {
         for entity in &solved.entities {
@@ -3280,9 +3406,10 @@ fn tied_line_faces(sketch: &str, sketches: &[SolvedSketch], budget: &mut Budget)
                         .into(),
                 );
             }
-            segments.push((edge.a, edge.b));
+            lines.push(edge);
         }
     }
+    let segments: Vec<([f64; 2], [f64; 2])> = lines.iter().map(|line| (line.a, line.b)).collect();
     let scale = segments
         .iter()
         .flat_map(|(start, end)| start.iter().chain(end))
@@ -3359,8 +3486,8 @@ fn tied_line_faces(sketch: &str, sketches: &[SolvedSketch], budget: &mut Budget)
         }
     }
     let mut vertices: Vec<[f64; 2]> = Vec::new();
-    let mut nets: BTreeSet<(usize, usize)> = BTreeSet::new();
-    for (&(start, end), points) in segments.iter().zip(&mut cuts) {
+    let mut pieces: BTreeMap<(usize, usize), Vec<usize>> = BTreeMap::new();
+    for (line, (&(start, end), points)) in segments.iter().zip(&mut cuts).enumerate() {
         let along = sub(end, start);
         points.sort_by(|p, q| dot(sub(*p, start), along).total_cmp(&dot(sub(*q, start), along)));
         let mut previous: Option<usize> = None;
@@ -3377,12 +3504,178 @@ fn tied_line_faces(sketch: &str, sketches: &[SolvedSketch], budget: &mut Budget)
                 }
             };
             if let Some(from) = previous.filter(|from| *from != index) {
-                nets.insert((from.min(index), from.max(index)));
+                let along = pieces
+                    .entry((from.min(index), from.max(index)))
+                    .or_default();
+                if along.last() != Some(&line) {
+                    along.push(line);
+                }
             }
             previous = Some(index);
         }
     }
-    net_faces(&vertices, &nets, budget)
+    let nets: BTreeSet<(usize, usize)> = pieces.keys().copied().collect();
+    let faces = net_faces(&vertices, &nets, budget)?;
+    Ok(LineNet {
+        lines,
+        vertices,
+        pieces,
+        roundoff,
+        faces,
+    })
+}
+
+impl LineNet {
+    /// The union of the bounded faces: one hole-free region inside each simple cycle of the walk
+    /// around the net. Two cycles meet at most at a vertex.
+    fn outline(&self, budget: &mut Budget) -> Mapping<Vec<TrimmedRegion>> {
+        self.cycles(budget)?
+            .iter()
+            .map(|cycle| {
+                Ok(TrimmedRegion {
+                    outer: self.ring(cycle, budget)?,
+                    holes: Vec::new(),
+                })
+            })
+            .collect()
+    }
+
+    fn point(&self, vertex: usize) -> Mapping<[f64; 2]> {
+        Ok(*self.vertices.get(vertex).ok_or(BUDGET_LOSS)?)
+    }
+
+    fn heading(&self, from: usize, to: usize) -> Mapping<f64> {
+        let ([x, y], [u, v]) = (self.point(from)?, self.point(to)?);
+        Ok((v - y).atan2(u - x))
+    }
+
+    /// The simple cycles of the outside walk, each counterclockwise, as vertex indices.
+    fn cycles(&self, budget: &mut Budget) -> Mapping<Vec<Vec<usize>>> {
+        let open = "the tied source loop net has no outside boundary";
+        let mut neighbors = vec![Vec::new(); self.vertices.len()];
+        for &(a, b) in self.pieces.keys() {
+            neighbors.get_mut(a).ok_or(BUDGET_LOSS)?.push(b);
+            neighbors.get_mut(b).ok_or(BUDGET_LOSS)?.push(a);
+        }
+        // The leftmost vertex lies on the outside, and every line from it points right.
+        let start = self
+            .vertices
+            .iter()
+            .enumerate()
+            .min_by(|(_, p), (_, q)| p[0].total_cmp(&q[0]).then(p[1].total_cmp(&q[1])))
+            .map(|(index, _)| index)
+            .ok_or(open)?;
+        let mut first: Option<(f64, usize)> = None;
+        for &next in neighbors.get(start).ok_or(open)? {
+            let heading = self.heading(start, next)?;
+            if first.is_none_or(|(least, _)| heading < least) {
+                first = Some((heading, next));
+            }
+        }
+        let first = first.ok_or(open)?.1;
+        let mut cycles = Vec::new();
+        let mut path: Vec<usize> = Vec::new();
+        let (mut at, mut to) = (start, first);
+        let steps = self.pieces.len().checked_mul(2).ok_or(BUDGET_LOSS)?;
+        for _ in 0..=steps {
+            budget.work(path.len().max(1))?;
+            if let Some(seen) = path.iter().position(|&vertex| vertex == at) {
+                cycles.push(path.split_off(seen));
+            }
+            path.push(at);
+            // Take the first line counterclockwise from the one just walked.
+            let back = self.heading(to, at)?;
+            let mut turn: Option<(f64, usize)> = None;
+            let links = neighbors.get(to).ok_or(open)?;
+            budget.work(links.len())?;
+            for &next in links {
+                if next == at {
+                    continue;
+                }
+                let angle = (self.heading(to, next)? - back).rem_euclid(std::f64::consts::TAU);
+                if turn.is_none_or(|(least, _)| angle < least) {
+                    turn = Some((angle, next));
+                }
+            }
+            (at, to) = (to, turn.ok_or(open)?.1);
+            if (at, to) == (start, first) {
+                // The walk ends where it began, which closes the last cycle.
+                cycles.push(path);
+                return Ok(cycles);
+            }
+        }
+        Err(open.into())
+    }
+
+    /// The lines that run along the piece from corner `at` of `cycle` to the next.
+    fn stretch(&self, cycle: &[usize], at: usize) -> Mapping<&[usize]> {
+        let open = "the tied source loop net has no outside boundary";
+        let corner = |at: usize| cycle.get(at % cycle.len().max(1)).copied().ok_or(open);
+        let (a, b) = (corner(at)?, corner(at + 1)?);
+        let lines = self.pieces.get(&(a.min(b), a.max(b))).ok_or(open)?;
+        Ok(lines)
+    }
+
+    /// The boundary uses of one cycle. Each straight side takes the fewest lines that cover it,
+    /// so no two uses run along one stretch.
+    fn ring(&self, cycle: &[usize], budget: &mut Budget) -> Mapping<Vec<RingUse>> {
+        let open = "the tied source loop net has no outside boundary";
+        let count = cycle.len();
+        let corner = |at: usize| cycle.get(at % count.max(1)).copied().ok_or(open);
+        // Begin at a turn, so that no line's run is split between the two ends of the cycle.
+        let mut begin = None;
+        for at in 0..count {
+            let before = self.stretch(cycle, at + count - 1)?;
+            if !self
+                .stretch(cycle, at)?
+                .iter()
+                .any(|line| before.contains(line))
+            {
+                begin = Some(at);
+                break;
+            }
+        }
+        let begin = begin.ok_or(open)?;
+        let mut uses = Vec::new();
+        let mut done = 0;
+        while done < count {
+            let mut longest: Option<(usize, usize)> = None;
+            for &line in self.stretch(cycle, begin + done)? {
+                let mut run = 1;
+                while done + run < count && self.stretch(cycle, begin + done + run)?.contains(&line)
+                {
+                    budget.work(1)?;
+                    run += 1;
+                }
+                if longest.is_none_or(|(most, _)| run > most) {
+                    longest = Some((run, line));
+                }
+            }
+            let (run, line) = longest.ok_or(open)?;
+            let edge = self.lines.get(line).ok_or(open)?;
+            let along = [edge.b[0] - edge.a[0], edge.b[1] - edge.a[1]];
+            let parameter = |vertex: usize| -> Mapping<f64> {
+                let point = self.point(vertex)?;
+                Ok(if distance(point, edge.a) <= self.roundoff {
+                    0.0
+                } else if distance(point, edge.b) <= self.roundoff {
+                    1.0
+                } else {
+                    dot([point[0] - edge.a[0], point[1] - edge.a[1]], along) / dot(along, along)
+                })
+            };
+            let from = parameter(corner(begin + done)?)?;
+            let to = parameter(corner(begin + done + run)?)?;
+            budget.boundary(edge)?;
+            uses.push(RingUse {
+                entity: edge.id.clone(),
+                interval: [from.min(to), from.max(to)],
+                reversed: to < from,
+            });
+            done += run;
+        }
+        Ok(uses)
+    }
 }
 
 fn net_faces(
