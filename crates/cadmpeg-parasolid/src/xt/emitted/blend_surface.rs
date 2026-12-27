@@ -58,6 +58,10 @@ const EXTENT_MARGIN: f64 = 0.05;
 const BREAK_MERGE_SHARE: f64 = 1.0e-6;
 /// Spine-parameter fractions at which a patch interpolates its sections.
 const NODE_FRACTIONS: [f64; 4] = [0.0, 1.0 / 3.0, 2.0 / 3.0, 1.0];
+/// Length in millimetres up to which a patch is not split again. Where the
+/// ball runs past an edge of a support its contact stops there, and no smooth
+/// patch meets the turn, however short it is.
+const TURN_LENGTH_MM: f64 = 1.0e-3;
 /// Spine-parameter fractions at which a patch is measured between its nodes.
 const PROBE_U: [f64; 3] = [1.0 / 6.0, 0.5, 5.0 / 6.0];
 /// Section-parameter fractions at which a patch is measured.
@@ -97,6 +101,8 @@ pub(crate) struct BlendCache {
     pub(crate) surface: NurbsSurface,
     /// The cache's fit tolerance, at least its section bound.
     pub(crate) fit_tolerance: f64,
+    /// Whether a contact turns within the cache, at an edge of its support.
+    pub(crate) turns: bool,
 }
 
 /// Sample each boundary edge once. Only points on an edge with its own
@@ -193,16 +199,24 @@ pub(crate) fn solve(
     // widened stretch covers that end; it falls back to the projected
     // stretch where the ball does not reach both supports beyond it.
     let widened = spine.widen(extent);
+    let mut turned = None;
     for stretch in [widened, extent] {
         if let Some(cache) = fit_stretch(stretch, &|| solve_over(ctx, inputs, &spine, stretch))? {
             let holds = passes_through(ctx, &cache, &spine, stretch.range, inputs.vertices)?;
-            return Ok(Some(SolvedBlend { cache, holds }));
+            let solved = SolvedBlend { cache, holds };
+            // A contact that turns only beyond the face is no part of it, so
+            // the stretch without the turn carries the face where it can.
+            match turned.take() {
+                None if solved.cache.turns && widened != extent => turned = Some(solved),
+                Some(wide) if solved.cache.turns || !solved.holds => return Ok(Some(wide)),
+                _ => return Ok(Some(solved)),
+            }
         }
         if widened == extent {
             break;
         }
     }
-    Ok(None)
+    Ok(turned)
 }
 
 /// One side a section's ball touches.
@@ -406,6 +420,20 @@ fn point_miss_hinted(
     Ok(nearest)
 }
 
+/// Whether the end sections of a patch lie within [`TURN_LENGTH_MM`] of each
+/// other.
+fn ends_meet(patch: &Patch) -> bool {
+    [0.0, 0.5, 1.0].into_iter().all(|across| {
+        match (
+            patch_point(&patch.poles, 0.0, across),
+            patch_point(&patch.poles, 1.0, across),
+        ) {
+            (Some(start), Some(end)) => norm(sub(end, start)) <= TURN_LENGTH_MM,
+            _ => false,
+        }
+    })
+}
+
 /// Fit the cache over one stretch of spine.
 fn solve_over(
     ctx: &DecodeContext<'_>,
@@ -428,6 +456,7 @@ fn solve_over(
     };
     let mut pending = solver.seed_ranges(extent.range);
     let mut accepted: Vec<Patch> = Vec::new();
+    let mut turns = false;
     while let Some(range) = pending.pop() {
         if accepted.len() + pending.len() >= MAX_PATCHES {
             return Ok(None);
@@ -435,7 +464,9 @@ fn solve_over(
         let Some(patch) = solver.fit(range)? else {
             return Ok(None);
         };
-        if patch.error <= inputs.tolerance {
+        let turn = patch.error > inputs.tolerance;
+        if !turn || (patch.error <= TURN_LENGTH_MM && ends_meet(&patch)) {
+            turns |= turn;
             accepted.push(patch);
             continue;
         }
@@ -458,6 +489,7 @@ fn solve_over(
         build_surface(&accepted, extent.full_period, normal_reversed).map(|surface| BlendCache {
             surface,
             fit_tolerance: fit_error + deviation,
+            turns,
         }),
     )
 }

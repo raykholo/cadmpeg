@@ -5,7 +5,9 @@
 
 use cadmpeg_core::decode::{DecodeArena, DecodeContext, DecodePolicy};
 use cadmpeg_ir::geometry::analytic::{CircleCurve, CylinderSurface, LineCurve, PlaneSurface};
-use cadmpeg_ir::geometry::nurbs::{NurbsCurve, NurbsPoles3, NurbsSurface};
+use cadmpeg_ir::geometry::nurbs::{
+    NurbsCurve, NurbsPoles3, NurbsSurface, NurbsSurfaceAxis, NurbsSurfaceLanes,
+};
 use cadmpeg_ir::geometry::{CurveGeometry, SolvedCurveGeometry, SolvedSurfaceGeometry};
 use cadmpeg_ir::math::{Point3, Vector3};
 
@@ -590,4 +592,130 @@ fn passes_through_short_circuit_and_covers_seed_reuse_match_full_evaluation() {
         .unwrap(),
         Some(false)
     );
+}
+
+#[test]
+fn a_cache_past_the_edge_of_a_support_keeps_its_knots_apart() {
+    // A unit ball rolls along x on the wall y = 0 and on a floor z = 0 that
+    // ends at x = 0. From there on its contact stays on the floor's edge, so
+    // the first rail turns.
+    let arena = DecodeArena::new();
+    let (ctx, _) = DecodeContext::from_root_bytes(&[], &arena, &DecodePolicy::service()).unwrap();
+    let axis = || NurbsSurfaceAxis::new(1, vec![0.0, 0.0, 1.0, 1.0], false);
+    let floor = SolvedSurfaceGeometry::Nurbs(
+        NurbsSurface::from_lanes(
+            axis(),
+            axis(),
+            NurbsSurfaceLanes::new(
+                vec![
+                    vec![Point3::new(-6.0, -6.0, 0.0), Point3::new(-6.0, 6.0, 0.0)],
+                    vec![Point3::new(0.0, -6.0, 0.0), Point3::new(0.0, 6.0, 0.0)],
+                ],
+                None,
+            ),
+            false,
+        )
+        .unwrap(),
+    );
+    let wall = plane(Vector3::new(0.0, 1.0, 0.0), Vector3::new(1.0, 0.0, 0.0));
+    let spine = CurveGeometry::Solved(SolvedCurveGeometry::Line(
+        LineCurve::try_new(Point3::new(0.0, 1.0, 1.0), Vector3::new(1.0, 0.0, 0.0)).unwrap(),
+    ));
+    let boundary = [
+        Point3::new(-3.0, 1.0, 0.0),
+        Point3::new(-3.0, 0.0, 1.0),
+        Point3::new(0.0, 1.0, 0.0),
+        Point3::new(0.6, 0.0, 0.8),
+    ];
+    let cache = solve_holding(
+        &ctx,
+        &BlendInputs {
+            spine: &spine,
+            supports: [&floor, &wall],
+            radius: 1.0,
+            boundary: &boundary,
+            vertices: &boundary,
+            tolerance: FIT_TOLERANCE,
+        },
+    )
+    .unwrap()
+    .expect("a cache on both sides of the turn");
+    let mut knots = cache.surface.u_knots().as_slice().to_vec();
+    knots.dedup();
+    let nearest = knots
+        .windows(2)
+        .map(|pair| pair[1] - pair[0])
+        .fold(f64::INFINITY, f64::min);
+    assert!(nearest >= 0.4 * super::TURN_LENGTH_MM, "{nearest}");
+    assert!(cache.fit_tolerance <= super::TURN_LENGTH_MM);
+    for station in 0..=350 {
+        let u = -3.0 + f64::from(station) / 100.0;
+        let on_floor = point(&ctx, &cache.surface, u, 0.0);
+        assert!(
+            on_floor.distance(Point3::new(u.min(0.0), 1.0, 0.0)) <= super::TURN_LENGTH_MM,
+            "{u} {on_floor:?}"
+        );
+        let on_wall = point(&ctx, &cache.surface, u, 1.0);
+        let reach = if on_wall.x > 0.0 {
+            on_wall.x.hypot(on_wall.z)
+        } else {
+            on_wall.z
+        };
+        assert!(on_wall.y.abs() <= super::TURN_LENGTH_MM, "{u} {on_wall:?}");
+        assert!(
+            (reach - 1.0).abs() <= super::TURN_LENGTH_MM,
+            "{u} {on_wall:?}"
+        );
+    }
+}
+
+#[test]
+fn a_cache_stops_before_an_edge_of_a_support_that_its_face_does_not_reach() {
+    // The same ball and floor. The face ends before the floor does, and the
+    // stretch widened past the face would take in the turn at the floor's edge.
+    let arena = DecodeArena::new();
+    let (ctx, _) = DecodeContext::from_root_bytes(&[], &arena, &DecodePolicy::service()).unwrap();
+    let axis = || NurbsSurfaceAxis::new(1, vec![0.0, 0.0, 1.0, 1.0], false);
+    let floor = SolvedSurfaceGeometry::Nurbs(
+        NurbsSurface::from_lanes(
+            axis(),
+            axis(),
+            NurbsSurfaceLanes::new(
+                vec![
+                    vec![Point3::new(-6.0, -6.0, 0.0), Point3::new(-6.0, 6.0, 0.0)],
+                    vec![Point3::new(0.0, -6.0, 0.0), Point3::new(0.0, 6.0, 0.0)],
+                ],
+                None,
+            ),
+            false,
+        )
+        .unwrap(),
+    );
+    let wall = plane(Vector3::new(0.0, 1.0, 0.0), Vector3::new(1.0, 0.0, 0.0));
+    let spine = CurveGeometry::Solved(SolvedCurveGeometry::Line(
+        LineCurve::try_new(Point3::new(0.0, 1.0, 1.0), Vector3::new(1.0, 0.0, 0.0)).unwrap(),
+    ));
+    let boundary = [
+        Point3::new(-3.0, 1.0, 0.0),
+        Point3::new(-3.0, 0.0, 1.0),
+        Point3::new(-0.05, 1.0, 0.0),
+        Point3::new(-0.05, 0.0, 1.0),
+    ];
+    let cache = solve_holding(
+        &ctx,
+        &BlendInputs {
+            spine: &spine,
+            supports: [&floor, &wall],
+            radius: 1.0,
+            boundary: &boundary,
+            vertices: &boundary,
+            tolerance: FIT_TOLERANCE,
+        },
+    )
+    .unwrap()
+    .expect("a cache that ends with the face");
+    assert!(cache.fit_tolerance <= FIT_TOLERANCE);
+    let knots = cache.surface.u_knots();
+    let last = knots.as_slice().last().unwrap();
+    assert!((last + 0.05).abs() <= 1.0e-9, "{last}");
 }
