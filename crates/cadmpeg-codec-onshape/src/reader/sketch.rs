@@ -1,7 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
 const SPLINE_DOMAIN_TOLERANCE: f64 = 1e-9;
-const POINT_U_TOLERANCE: f64 = 1e-6;
-const POINT_V_TOLERANCE: f64 = 1e-6;
 const EPS_FRAME_X_IN_PLANE: f64 = 64.0 * f64::EPSILON;
 const EPS_FRAME_ROUNDOFF: f64 = 64.0 * f64::EPSILON;
 use std::collections::BTreeMap;
@@ -24,10 +22,14 @@ use super::{
     id, number, optional_rows, query as compressed, rows, text, topology, Mapping,
 };
 
+mod face;
+mod outside;
 mod record;
+pub(in crate::reader) use face::FaceEdge;
+use outside::{Outside, Trace};
 pub(in crate::reader) use record::{
-    find, find_entity, spline, Aligned, Locus, LocusKind, Operand, Relation, SketchFrame,
-    SolvedEntity, SolvedGeometry, SolvedRelation, SolvedSketch,
+    find, find_entity, mint_entity, spline, External, Located, Locus, LocusKind, Operand,
+    Reference, Relation, SketchFrame, SolvedEntity, SolvedGeometry, SolvedRelation, SolvedSketch,
 };
 const ORIGIN_ID: &str = "IB";
 pub(super) fn frame(
@@ -157,6 +159,34 @@ pub(super) fn frame(
     }
 }
 
+/// The default plane that a plain `qCreatedBy(makeId(name),EntityType.FACE)` query names.
+pub(super) fn created_default_plane(query: &Value) -> Option<&'static str> {
+    let producer = created_by(query, "FACE")?;
+    ["Top", "Front", "Right"]
+        .into_iter()
+        .find(|name| *name == producer)
+}
+
+pub(super) fn created_by(query: &Value, entity: &str) -> Option<String> {
+    // Spaces inside the quoted feature id belong to it.
+    let mut quoted = false;
+    let compact: String = query
+        .get("queryString")?
+        .as_str()?
+        .chars()
+        .filter(|&c| {
+            quoted ^= c == '"';
+            quoted || !c.is_whitespace()
+        })
+        .collect();
+    let native = compact
+        .trim_end_matches(';')
+        .trim_start_matches("query=")
+        .strip_prefix("qCreatedBy(makeId(\"")?
+        .strip_suffix(&format!("\"),EntityType.{entity})"))?;
+    (!native.is_empty() && !native.contains('"')).then(|| native.to_owned())
+}
+
 /// The plane feature named by `dummyQuery(id+"<feature>.planeOp",EntityType.FACE)`.
 pub(super) fn dummy_plane_operation(query: &str) -> Option<String> {
     let compact = query
@@ -178,6 +208,11 @@ pub(super) fn plane_feature(sketch: &Value) -> Option<String> {
     let [query] = queries(sketch, "sketchPlane").ok()? else {
         return None;
     };
+    named_plane(query)
+}
+
+/// The feature that a plane `query` names, when it names one.
+pub(super) fn named_plane(query: &Value) -> Option<String> {
     let text = query.get("queryString").and_then(Value::as_str);
     if text.is_some_and(|s| s.contains("qCompressed(")) {
         let resolved = compressed::resolved(query).ok()?;
@@ -194,6 +229,7 @@ pub(super) fn plane_feature(sketch: &Value) -> Option<String> {
         .and_then(Value::as_str)
         .map(str::to_owned)
         .or_else(|| text.and_then(dummy_plane_operation))
+        .or_else(|| created_by(query, "FACE"))
 }
 
 pub(super) fn stored_attachment(plane: &Value) -> Mapping<Value> {
@@ -503,13 +539,59 @@ pub(super) fn map(
     if feature.get("btType").and_then(Value::as_str) != Some("BTMSketch-151") {
         return Err("only planar sketches are supported yet".into());
     }
+    let mut normalized = feature.clone();
+    if let [query] = queries(feature, "sketchPlane")? {
+        if let Some(producer) = created_by(query, "FACE") {
+            if !matches!(producer.as_str(), "Top" | "Front" | "Right") {
+                let (position, source) = inputs
+                    .feature_record(&producer)
+                    .ok_or("the sketch plane query names an unknown feature")?;
+                if position >= ordinal || super::suppression(source)? {
+                    return Err("the created-by plane is later or suppressed".into());
+                }
+            }
+            let replacement = if matches!(producer.as_str(), "Top" | "Front" | "Right")
+                || history.plane(&producer).is_ok()
+            {
+                json!({"featureId": producer})
+            } else {
+                let state = inputs.load(ordinal, feature)?;
+                let face = inputs.unique_created(
+                    &state,
+                    ordinal,
+                    &producer,
+                    topology::OperandKind::Face,
+                )?;
+                json!({"deterministicIds": [face]})
+            };
+            for parameter in normalized
+                .get_mut("parameters")
+                .and_then(Value::as_array_mut)
+                .ok_or("sketch parameters are missing")?
+            {
+                if parameter.get("parameterId").and_then(Value::as_str) == Some("sketchPlane") {
+                    parameter["queries"] = json!([replacement]);
+                }
+            }
+        }
+    }
+    let feature = &normalized;
     let native = text(feature, "featureId")?;
     let sketch_id = record::mint_sketch(native)?;
     let created_plane = std::cell::Cell::new(false);
+    let imprinted = matches!(
+        super::features::enabled(feature, "disableImprinting"),
+        Ok(false)
+    );
+    let face_edges = std::cell::RefCell::new(Ok(Vec::new()));
     let mut plane = frame(
         feature,
         &|face| {
-            let support = inputs.load(ordinal, feature)?.face_frame(face)?;
+            let state = inputs.load(ordinal, feature)?;
+            let support = state.face_frame(face)?;
+            if imprinted {
+                *face_edges.borrow_mut() = state.face_edges(face);
+            }
             if feature.get("plane").is_some() {
                 return Ok(support);
             }
@@ -542,6 +624,9 @@ pub(super) fn map(
     frame.value()?;
     let mut loci = BTreeMap::new();
     let mut entities = Vec::new();
+    // A curve that stores no id for a point is named by its own id with
+    // `.start`, `.end`, or `.center`. A stored id of that spelling wins.
+    let mut unnamed_points = Vec::new();
     for entity in rows(feature, "entities")? {
         let native_entity = text(entity, "entityId")?;
         let entity_id = record::mint_entity(native, native_entity)?;
@@ -571,23 +656,14 @@ pub(super) fn map(
             (Some(start), Some(end)) => vec![start.to_owned(), end.to_owned()],
             _ => Vec::new(),
         };
+        let (start_kind, end_kind) = if clockwise {
+            (LocusKind::End, LocusKind::Start)
+        } else {
+            (LocusKind::Start, LocusKind::End)
+        };
         for (key, kind) in [
-            (
-                "startPointId",
-                if clockwise {
-                    LocusKind::End
-                } else {
-                    LocusKind::Start
-                },
-            ),
-            (
-                "endPointId",
-                if clockwise {
-                    LocusKind::Start
-                } else {
-                    LocusKind::End
-                },
-            ),
+            ("startPointId", start_kind),
+            ("endPointId", end_kind),
             ("centerId", LocusKind::Center),
         ] {
             if let Some(endpoint) = entity
@@ -630,22 +706,34 @@ pub(super) fn map(
                 record::native_geometry(&reason)
             }
         };
+        let has_ends = matches!(
+            geometry,
+            SolvedGeometry::Line { .. } | SolvedGeometry::Arc { .. }
+        );
+        let has_center = matches!(
+            geometry,
+            SolvedGeometry::Circle { .. }
+                | SolvedGeometry::Arc { .. }
+                | SolvedGeometry::Ellipse { .. }
+        );
+        for (key, suffix, kind, applies) in [
+            ("startPointId", "start", start_kind, has_ends),
+            ("endPointId", "end", end_kind, has_ends),
+            ("centerId", "center", LocusKind::Center, has_center),
+        ] {
+            if applies && stored(key).is_none() {
+                unnamed_points.push((
+                    format!("{native_entity}.{suffix}"),
+                    Locus {
+                        kind,
+                        entity: entity_id.clone(),
+                    },
+                ));
+            }
+        }
         if matches!(geometry, SolvedGeometry::Text { .. }) {
             report.push_coded(native, crate::loss::OnshapeLossCode::SketchTextAssumed,
                 "sketch text uses metres for ascent, ascent as cap height, the baseline vector as the text direction, and fontName as the font");
-            for key in ["parameters", "controlBoxIds"] {
-                if entity.get(key).is_some_and(|value| {
-                    !value.is_null() && value.as_array().is_none_or(|rows| !rows.is_empty())
-                }) {
-                    report.push_coded(
-                        native,
-                        crate::loss::OnshapeLossCode::DesignParameterUnprojected,
-                        format!(
-                            "sketch text {native_entity} field {key} has no projected design field"
-                        ),
-                    );
-                }
-            }
         }
         if matches!(geometry, SolvedGeometry::Text { .. })
             && optional_rows(feature, "constraints")?
@@ -698,6 +786,9 @@ pub(super) fn map(
             geometry,
         });
     }
+    for (operand, locus) in unnamed_points {
+        loci.entry(operand).or_insert(locus);
+    }
     let name = feature
         .get("name")
         .and_then(Value::as_str)
@@ -711,17 +802,21 @@ pub(super) fn map(
         carriers: Vec::new(),
         relations: Vec::new(),
         unread: false,
+        face: face_edges
+            .into_inner()
+            .and_then(|edges| face::boundary(native, frame, &edges)),
     };
     let scope = DimensionScope {
         native,
         ordinal,
         history,
     };
+    let outside = Outside::new(inputs, history, ordinal, feature, frame);
     for (index, constraint) in optional_rows(feature, "constraints")?.iter().enumerate() {
         let stated = constraint_row(
             (constraint, index),
             &scope,
-            &plane,
+            &outside,
             &loci,
             &sketch.entities,
             staged,
@@ -847,7 +942,7 @@ fn locus_position(locus: &Locus, entities: &[SolvedEntity]) -> Mapping<Point2> {
     };
     entity.geometry.at(key)
 }
-fn names_origin(query: &Value) -> bool {
+pub(super) fn names_origin(query: &Value) -> bool {
     let source = query
         .get("queryString")
         .and_then(Value::as_str)
@@ -867,23 +962,6 @@ fn names_origin(query: &Value) -> bool {
             && query.get("btType").and_then(Value::as_str)
                 == Some("BTMIndividualCreatedByQuery-137"))
 }
-fn projected_origin(plane: &Value) -> Mapping<[f64; 2]> {
-    let origin = topology::vector(
-        plane.get("origin").ok_or("the sketch frame is missing")?,
-        1.0,
-    )?;
-    let normal = topology::unit(topology::vector(
-        plane.get("normal").ok_or("the sketch frame is missing")?,
-        1.0,
-    )?)?;
-    let u = topology::unit(topology::vector(
-        plane.get("u_axis").ok_or("the sketch frame is missing")?,
-        1.0,
-    )?)?;
-    let v = topology::cross(normal, u);
-    let dot = |a: [f64; 3], b: [f64; 3]| a.iter().zip(b).map(|(a, b)| a * b).sum::<f64>();
-    Ok([0.0 - dot(origin, u), 0.0 - dot(origin, v)])
-}
 
 pub(super) struct ConstraintOutput {
     pub entities: usize,
@@ -894,9 +972,13 @@ pub(super) struct ConstraintOutput {
 pub(super) fn constraint_output(constraint: &Value) -> Mapping<ConstraintOutput> {
     let (entities, constraints, parameters) = match text(constraint, "constraintType")? {
         "MIDPOINT" => (1, 3, 0),
-        "LENGTH" | "DISTANCE" | "RADIUS" | "DIAMETER" | "ANGLE" => (0, 1, 1),
+        "LENGTH" | "DISTANCE" | "CENTERLINE_DIMENSION" | "RADIUS" | "DIAMETER" | "ANGLE" => {
+            (0, 1, 1)
+        }
+        // A projected circle holds its centre and its radius.
+        "PROJECTED" => (0, 2, 0),
         "HORIZONTAL" | "VERTICAL" | "FIX" | "PARALLEL" | "PERPENDICULAR" | "TANGENT" | "EQUAL"
-        | "CONCENTRIC" | "COINCIDENT" => (0, 1, 0),
+        | "CONCENTRIC" | "COINCIDENT" | "MIRROR" => (0, 1, 0),
         kind => return Err(format!("{kind} sketch constraints are not supported yet")),
     };
     Ok(ConstraintOutput {
@@ -943,7 +1025,7 @@ fn dimension_record(
 fn constraint_row(
     (constraint, index): (&Value, usize),
     scope: &DimensionScope<'_>,
-    plane: &Value,
+    outside: &Outside<'_, '_>,
     loci: &BTreeMap<String, Locus>,
     entities: &[SolvedEntity],
     staged: &Staged,
@@ -971,10 +1053,10 @@ fn constraint_row(
     // A Horizontal or Vertical constraint states one line, or its first point
     // and a second point: a sketch point (`localSecond`) or the model origin
     // (`externalSecond`), which Onshape stores for a point snapped to it.
-    let aligned = || -> Mapping<(Locus, Option<Aligned>)> {
+    let aligned = || -> Mapping<(Locus, Option<Reference>)> {
         let first = locus("localFirst")?;
         if parameter(constraint, "localSecond").is_ok() {
-            return Ok((first, Some(Aligned::Locus(locus("localSecond")?))));
+            return Ok((first, Some(locus("localSecond")?.into())));
         }
         if parameter(constraint, "externalSecond").is_ok() {
             let [query] = queries(constraint, "externalSecond")? else {
@@ -983,7 +1065,7 @@ fn constraint_row(
             if !names_origin(query) {
                 return Err("the external point of a horizontal or vertical constraint does not identify the sketch origin".into());
             }
-            return Ok((first, Some(Aligned::Origin)));
+            return Ok((first, Some(Reference::External(outside.origin()?))));
         }
         if first.kind != LocusKind::Entity {
             return Err("an endpoint constraint needs explicit loci".into());
@@ -1020,12 +1102,58 @@ fn constraint_row(
         },
         "EQUAL" => Relation::Equal {
             first: entity("localFirst")?,
-            second: entity("localSecond")?,
+            second: entity("localSecond")?.into(),
         },
         "CONCENTRIC" => Relation::Concentric {
             first: entity("localFirst")?,
-            second: entity("localSecond")?,
+            second: entity("localSecond")?.into(),
         },
+        "MIRROR" => {
+            let first = locus("localFirst")?;
+            let second = locus("localSecond")?;
+            let kind_of = |locus: &Locus| {
+                if locus.kind != LocusKind::Entity {
+                    return Some("point");
+                }
+                entities
+                    .iter()
+                    .find(|entity| entity.id == locus.entity)
+                    .map(|entity| entity.geometry.kind())
+            };
+            let about = if parameter(constraint, "externalMirror").is_ok() {
+                None
+            } else {
+                Some(entity("localMirror")?)
+            };
+            if about.as_ref().is_some_and(|about| {
+                !entities.iter().any(|entity| {
+                    entity.id == *about && matches!(entity.geometry, SolvedGeometry::Line { .. })
+                })
+            }) {
+                return Err("a sketch mirror needs a line to mirror about".into());
+            }
+            if kind_of(&first).is_none() || kind_of(&first) != kind_of(&second) {
+                return Err("a sketch mirror pairs two points or two curves of one kind".into());
+            }
+            let about: Reference = match about {
+                Some(about) => about.into(),
+                None => {
+                    let operand =
+                        outside
+                            .operand(constraint, "externalMirror")
+                            .map_err(|reason| {
+                                format!("the mirror line lies outside the sketch: {reason}")
+                            })?;
+                    outside::require_mirrored(&first, &second, &operand, entities)?;
+                    Reference::External(operand.reference)
+                }
+            };
+            Relation::Symmetric {
+                first,
+                second,
+                about,
+            }
+        }
         "COINCIDENT"
             if parameter(constraint, "externalSecond").is_ok()
                 || parameter(constraint, "externalFirst").is_ok() =>
@@ -1035,26 +1163,48 @@ fn constraint_row(
             } else {
                 ("externalFirst", "localSecond")
             };
-            let [query] = queries(constraint, external)? else {
-                return Err("multiple external constraint references are not supported yet".into());
-            };
-            if !names_origin(query) {
-                return Err("the external coincident reference does not identify the sketch origin; this constraint is not supported yet".into());
+            let operand = outside.operand(constraint, external)?;
+            let first = locus(local)?;
+            let at = Trace::of(&first, entities)?;
+            if !at.meets(&operand.trace) {
+                return Err(format!(
+                    "the operand coincident with {} is not at {} in the solved sketch",
+                    operand.name, operand.name
+                ));
             }
-            let point = locus(local)?;
-            let [u, v] = projected_origin(plane)?;
-            let at = locus_position(&point, entities)?;
-            if (at.u - u).abs() > POINT_U_TOLERANCE || (at.v - v).abs() > POINT_V_TOLERANCE {
-                return Err("the point coincident with the origin is not at the origin in the solved sketch; this constraint is not supported yet".into());
+            match (&at, &operand.trace) {
+                (Trace::Line(_), Trace::Line(_)) => Relation::Collinear {
+                    first: first.entity,
+                    second: operand.reference,
+                },
+                (Trace::Circle { .. }, Trace::Circle { .. }) => {
+                    return Err(format!(
+                        "two coincident circles have no single relation: {}",
+                        operand.name
+                    ))
+                }
+                _ => Relation::Coincident {
+                    first,
+                    second: Reference::External(operand.reference),
+                },
             }
-            Relation::OnOrigin {
-                point,
-                origin: [u, v],
+        }
+        "PROJECTED" => {
+            let projection = outside.projection(constraint, &locus("localFirst")?, entities)?;
+            if let Some(size) = projection.size {
+                relations.push(SolvedRelation {
+                    id: SketchConstraintId::mint(format!("{}-size", cid.as_str()))
+                        .map_err(|_| "the sketch constraint id is not an id")?,
+                    constraint_type: kind.to_owned(),
+                    relation: size,
+                    operands: operands(constraint, loci, None)?,
+                });
             }
+            projection.place
         }
         "COINCIDENT" => Relation::Coincident {
             first: locus("localFirst")?,
-            second: locus("localSecond")?,
+            second: locus("localSecond")?.into(),
         },
         "MIDPOINT" => {
             if parameter(constraint, "localMidpoint").is_err() {
@@ -1132,7 +1282,7 @@ fn constraint_row(
                     ],
                     relation: Relation::Coincident {
                         first: end,
-                        second: source,
+                        second: source.into(),
                     },
                 });
             }
@@ -1141,12 +1291,38 @@ fn constraint_row(
                 carrier: line,
             }
         }
-        "LENGTH" | "DISTANCE" | "RADIUS" | "DIAMETER" | "ANGLE" => {
+        "LENGTH" | "DISTANCE" | "CENTERLINE_DIMENSION" | "RADIUS" | "DIAMETER" | "ANGLE" => {
             if super::boolean_field(constraint, "drivenDimension")? {
                 return Err("driven sketch dimensions are not supported yet".into());
             }
+            let named = |key: &str| {
+                parameter(constraint, key).is_ok_and(|row| {
+                    rows(row, "queries").map_or(true, |queries| !queries.is_empty())
+                })
+            };
+            let external = match (named("externalFirst"), named("externalSecond")) {
+                (false, false) => None,
+                (true, false) => Some(("externalFirst", "localSecond")),
+                (false, true) => Some(("externalSecond", "localFirst")),
+                (true, true) => {
+                    return Err("both dimension operands point outside the sketch".into())
+                }
+            };
+            let external = external
+                .map(|(external, local)| -> Mapping<_> {
+                    if !matches!(kind, "DISTANCE" | "CENTERLINE_DIMENSION" | "ANGLE") {
+                        return Err(format!(
+                            "a {kind} dimension measures a sketch curve, and its operand points outside the sketch"
+                        ));
+                    }
+                    let operand = outside.operand(constraint, external).map_err(|reason| {
+                        format!("a dimension operand points outside the sketch: {reason}")
+                    })?;
+                    Ok((operand, locus(local)?, external == "externalFirst"))
+                })
+                .transpose()?;
             let key = match kind {
-                "LENGTH" => "length",
+                "LENGTH" | "CENTERLINE_DIMENSION" => "length",
                 "DISTANCE" => "distance",
                 "RADIUS" => "radius",
                 "DIAMETER" => "length",
@@ -1175,6 +1351,7 @@ fn constraint_row(
                 staged,
             )?;
             let value = dimension.id.clone();
+            let measured = dimension.value;
             parameter_record = Some(dimension);
             dimension_row = Some((
                 row,
@@ -1184,6 +1361,18 @@ fn constraint_row(
                 },
             ));
             match kind {
+                _ if external.is_some() => {
+                    let Some((operand, local, leads)) = external else {
+                        return Err("the external dimension operand is missing".into());
+                    };
+                    outside::dimension(
+                        kind,
+                        constraint,
+                        (operand, local, leads),
+                        (value, measured),
+                        entities,
+                    )?
+                }
                 "LENGTH" => Relation::Length {
                     of: entity("localFirst")?,
                     value,
@@ -1231,15 +1420,42 @@ fn constraint_row(
                         }
                     }
                     Relation::Distance {
-                        first,
-                        second,
+                        first: first.into(),
+                        second: second.into(),
                         value,
                         axis,
                     }
                 }
+                "CENTERLINE_DIMENSION" => {
+                    if parameter(constraint, "direction").is_ok_and(|row| {
+                        row.get("value").and_then(Value::as_str) != Some("MINIMUM")
+                    }) {
+                        return Err("a directed centerline dimension is not supported yet".into());
+                    }
+                    let first = locus("localFirst")?;
+                    let second = locus("localSecond")?;
+                    let (point, line) = if locus_position(&first, entities).is_ok() {
+                        (first, second)
+                    } else {
+                        (second, first)
+                    };
+                    if locus_position(&point, entities).is_err()
+                        || line.kind != LocusKind::Entity
+                        || !entities.iter().any(|e| {
+                            e.id == line.entity && matches!(e.geometry, SolvedGeometry::Line { .. })
+                        })
+                    {
+                        return Err("a centerline dimension needs one point and one line".into());
+                    }
+                    Relation::DistanceAcross {
+                        point: point.into(),
+                        centerline: line.entity.into(),
+                        value,
+                    }
+                }
                 "ANGLE" => Relation::Angle {
-                    first: entity("localFirst")?,
-                    second: entity("localSecond")?,
+                    first: entity("localFirst")?.into(),
+                    second: entity("localSecond")?.into(),
                     value,
                 },
                 "RADIUS" => Relation::Radius {

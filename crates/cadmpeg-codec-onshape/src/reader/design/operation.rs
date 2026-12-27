@@ -6,13 +6,14 @@ use std::rc::Rc;
 
 use cadmpeg_ir::design::construction::{
     kinds, AnyConstruction, AxisValue, Construction, ConstructionInput, InputReference, InputRole,
-    PlaneValue, Relation, ScalarDimension, Subject,
+    PlaneValue, PostStep, Relation, ScalarDimension, Subject,
 };
 use cadmpeg_ir::design::dimension::Dimension;
 use cadmpeg_ir::design::feature::{FeatureOperation, OperationFamily};
 use cadmpeg_ir::design::ids::ParameterId;
 use cadmpeg_ir::design::ops::body::Combine;
 use cadmpeg_ir::design::ops::datum::{Datum, DatumElement};
+use cadmpeg_ir::design::ops::dressup::{FilletSet, FilletSize};
 use cadmpeg_ir::design::ops::shared::ToolDisposition;
 use cadmpeg_ir::design::ops::shared::{Law, Limit, Span};
 use cadmpeg_ir::design::ops::sketch::{Planar, SketchEntity};
@@ -41,7 +42,7 @@ use crate::reader::topology::InputState;
 
 mod dressup;
 mod face_edit;
-mod helix;
+pub(super) mod helix;
 mod patterns;
 pub(in crate::reader::design) mod picks;
 mod planes;
@@ -69,6 +70,24 @@ pub(super) fn split_side_assumed(source: &Source<'_>) -> Option<&'static str> {
     )
 }
 
+/// The law assumption a fillet states when a set varies its radius.
+pub(super) fn fillet_law_assumed(operation: &FeatureOperation) -> Option<&'static str> {
+    let FeatureOperation::Fillet(fillet) = operation else {
+        return None;
+    };
+    fillet
+        .sets
+        .iter()
+        .any(|set| {
+            matches!(
+                set,
+                FilletSet::Edges { section, .. }
+                    if matches!(section.size, Some(FilletSize::Variable(_)))
+            )
+        })
+        .then_some(dressup::FILLET_INTERPOLATION)
+}
+
 pub(super) fn retained_split_tools(source: &Source<'_>, context: &Context<'_, '_>) -> Vec<String> {
     if source.peek_tag("splitType") != Some("PART") || source.peek_flag("keepTools").unwrap_or(true)
     {
@@ -80,7 +99,10 @@ pub(super) fn retained_split_tools(source: &Source<'_>, context: &Context<'_, '_
     crate::reader::rows(parameter, "queries")
         .unwrap_or_default()
         .iter()
-        .filter(|query| matches!(query["bodyType"].as_str(), Some("SHEET" | "WIRE")))
+        .filter(|query| {
+            matches!(query["bodyType"].as_str(), Some("SHEET" | "WIRE"))
+                || split::extruded_sheets(query, source, context).is_some()
+        })
         .filter(|query| {
             !matches!(
                 query["entityType"].as_str(),
@@ -116,6 +138,8 @@ pub(super) struct Context<'c, 'a> {
     /// The sketch arrangements built so far.
     pub(super) arrangements: &'c cadmpeg_ir::design::regions::Arrangements,
     pub(super) topology: &'c crate::reader::topology::Inputs<'a>,
+    /// The construction planes of the history.
+    pub(super) history: &'c crate::reader::history::History,
 }
 
 impl Context<'_, '_> {
@@ -338,7 +362,7 @@ fn read<'a>(
         let typed = match kind {
             Some(kind) if kind.starts_with("sheetMetal") => {
                 return sheet_metal::project(source, context)
-                    .map(|operation| (operation, None))
+                    .map(|operation| (operation, sheet_metal::assumption(source)))
                     .map_err(|refusal| {
                         if matches!(refusal.cause, Cause::Parameter(_) | Cause::Parameters) {
                             unresolved(source, refusal)
@@ -371,7 +395,10 @@ fn read<'a>(
                 });
             }
             Some("cPlane") if source.tag("cplaneType") != Some("OFFSET") => {
-                let assumed = matches!(&source.read, Read::Plane(plane) if plane.axis_assumed);
+                let assumed = match &source.read {
+                    Read::Plane(plane) => plane.assumed,
+                    _ => None,
+                };
                 return planes::project(source, context)
                     .map(|operation| {
                         let framed = matches!(
@@ -381,17 +408,34 @@ fn read<'a>(
                                 DatumElement::Plane(plane) if plane.resolved.is_some()
                             )
                         );
-                        let loss = (assumed && framed).then_some((
-                            OnshapeLossCode::PlaneAxisAssumed,
-                            crate::reader::planes::HELIX_END_AXIS_ASSUMED,
-                        ));
+                        let loss = assumed
+                            .filter(|_| framed)
+                            .map(crate::reader::planes::Assumed::loss);
                         (operation, loss)
                     })
                     .map_err(|refusal| unresolved(source, refusal));
             }
             Some("linearPattern" | "circularPattern") => Some(patterns::project(source, context)),
-            Some("split" | "splitPart" | "deleteFace") => Some(split::project(source, context)),
-            Some("extrude") => Some(extrude(source, context)),
+            Some("curvePattern") => {
+                return patterns::curve(source, context)
+                    .map(|operation| {
+                        (
+                            operation,
+                            Some((
+                                OnshapeLossCode::PatternPathDirectionAssumed,
+                                patterns::PATH_DIRECTION,
+                            )),
+                        )
+                    })
+                    .map_err(|refusal| unresolved(source, refusal));
+            }
+            Some("split" | "splitPart" | "deleteFace") => {
+                return split::project(source, context)
+                    .map_err(|refusal| unresolved(source, refusal));
+            }
+            Some("extrude") => {
+                return extrude(source, context).map_err(|refusal| unresolved(source, refusal));
+            }
             Some("revolve") => Some(revolve(source, context)),
             Some("fillet") => {
                 let default_section = source.peek_tag("crossSection").is_none();
@@ -476,10 +520,7 @@ fn read<'a>(
             .map(|datum| {
                 (
                     FeatureOperation::Datum(Box::new(datum)),
-                    plane.axis_assumed.then_some((
-                        OnshapeLossCode::PlaneAxisAssumed,
-                        crate::reader::planes::FACE_AXIS_ASSUMED,
-                    )),
+                    plane.assumed.map(crate::reader::planes::Assumed::loss),
                 )
             })
             .map_err(|refusal| unresolved(source, refusal)),
@@ -567,7 +608,10 @@ fn refused(source: &Source<'_>, family: Option<OperationFamily>, refusal: Refusa
     } else if matches!(refusal.cause, Cause::Form) && refusal.reason.starts_with("centered pattern")
     {
         OnshapeLossCode::PatternCenteredUnresolved
-    } else if matches!(source.kind(), Some("linearPattern" | "circularPattern")) {
+    } else if matches!(
+        source.kind(),
+        Some("linearPattern" | "circularPattern" | "curvePattern")
+    ) {
         OnshapeLossCode::PatternNotSupported
     } else if matches!(source.kind(), Some("split" | "splitPart" | "deleteFace")) {
         OnshapeLossCode::SplitDeleteFaceNotSupported
@@ -609,7 +653,7 @@ fn targets(source: &Source<'_>, default: &'static str, key: &'static str) -> Rea
     let Ok(parameter) = features::parameter(source.record, key) else {
         return Ok(Targets::unread(Anchor::Input));
     };
-    let ids = picks::ids(source, key)?;
+    let ids = picks::set_references(source, key)?;
     if ids.is_empty() && crate::reader::query::has_unresolved_ids(parameter) {
         source.usage.remark(key, picks::UNREADABLE);
         return Ok(Targets::unread(Anchor::Input));
@@ -661,7 +705,119 @@ fn signed<Q>(
     Ok(dimension)
 }
 
-fn extrude(source: &Source<'_>, context: &Context<'_, '_>) -> Reading<FeatureOperation> {
+/// The extension assumption of an extrude that ends on a selected face.
+pub(super) fn face_extension_assumed(operation: &FeatureOperation) -> Option<&'static str> {
+    let FeatureOperation::Extrude(extrude) = operation else {
+        return None;
+    };
+    let Some(Span::Between { start, end }) = &extrude.span else {
+        return None;
+    };
+    [start, end]
+        .into_iter()
+        .any(|limit| matches!(limit.as_ref(), Limit::ToGeometry { extend: Some(_), .. }))
+        .then_some(
+        "the file does not state whether the terminating face extends beyond its boundary; it is read as extended",
+    )
+}
+
+const FIRST_INTERSECTION: &str =
+    "the file does not state which intersection with the terminating face ends the extrude; the first along the travel is read";
+
+/// The stored names of one side's `UP_TO_SURFACE` or `UP_TO_BODY` limit.
+struct LimitKeys {
+    face: &'static str,
+    body: &'static str,
+    has_offset: &'static str,
+    offset: &'static str,
+    opposite: &'static str,
+    role: &'static str,
+}
+
+const END_LIMIT: LimitKeys = LimitKeys {
+    face: "endBoundEntityFace",
+    body: "endBoundEntityBody",
+    has_offset: "hasOffset",
+    offset: "offsetDistance",
+    opposite: "offsetOppositeDirection",
+    role: "LimitOffset",
+};
+
+const SECOND_LIMIT: LimitKeys = LimitKeys {
+    face: "secondDirectionBoundEntityFace",
+    body: "secondDirectionBoundEntityBody",
+    has_offset: "hasSecondDirectionOffset",
+    offset: "secondDirectionOffsetDistance",
+    opposite: "secondDirectionOffsetOppositeDirection",
+    role: "AgainstLimitOffset",
+};
+
+/// The limit at the faces or bodies that `bound` selects, with its offset
+/// negated where `reverse` is true.
+fn geometry_limit(
+    source: &Source<'_>,
+    context: &Context<'_, '_>,
+    bound: &str,
+    keys: &LimitKeys,
+    reverse: bool,
+    assumed: &mut Option<Assumption>,
+) -> Reading<Limit<Length>> {
+    let key = if bound == "UP_TO_SURFACE" {
+        keys.face
+    } else {
+        keys.body
+    };
+    let offset = source
+        .flag(keys.has_offset)?
+        .then(|| {
+            // Records the direction flag as read.
+            source.flag(keys.opposite)?;
+            signed(
+                source,
+                keys.offset,
+                context.owned(source, keys.role),
+                || {
+                    source.quantity_value(keys.offset, |value| {
+                        Length::new(if reverse { -value } else { value })
+                    })
+                },
+                reverse,
+            )
+            .map(LimitOffset::Translated)
+        })
+        .transpose()?;
+    let plane = if offset.is_none() {
+        picks::datum_construction(source, key)?
+    } else {
+        None
+    };
+    if let Some(plane) = plane {
+        return Ok(Limit::ToPlane(plane));
+    }
+    Ok(Limit::ToGeometry {
+        target: match picks::datum_native(source, key)? {
+            Some(target) => target,
+            None => {
+                let state = context.state(source);
+                if bound == "UP_TO_SURFACE" && !picks::planar(source, key, state.as_deref())? {
+                    *assumed = Some((
+                        OnshapeLossCode::ExtrudeFirstIntersectionAssumed,
+                        FIRST_INTERSECTION,
+                    ));
+                }
+                picks::selected_in(source, key, state.as_deref())?
+            }
+        },
+        offset,
+        extend: (bound == "UP_TO_SURFACE").then_some(Dimension::Literal(true)),
+        far: None,
+    })
+}
+
+fn extrude(
+    source: &Source<'_>,
+    context: &Context<'_, '_>,
+) -> Reading<(FeatureOperation, Option<Assumption>)> {
     let body = match source.tag("bodyType") {
         Some("SOLID") => BodyForm::Solid,
         Some("SURFACE") => BodyForm::Sheet,
@@ -722,9 +878,10 @@ fn extrude(source: &Source<'_>, context: &Context<'_, '_>) -> Reading<FeatureOpe
             reverse,
         )
     };
+    features::check_symmetric_bound(source.record)?;
     let symmetric = source.symmetric_extrude()?;
     let bound = source.tag("endBound");
-    if matches!(bound, Some("BLIND" | "THROUGH_ALL")) {
+    if matches!(bound, Some("BLIND" | "THROUGH_ALL" | "SYMMETRIC")) {
         source.usage.account(&["symmetric"]);
     } else {
         source.usage.ignore_false(&["symmetric"]);
@@ -750,8 +907,9 @@ fn extrude(source: &Source<'_>, context: &Context<'_, '_>) -> Reading<FeatureOpe
             .usage
             .account(&["offsetDistance", "offsetOppositeDirection"]);
     }
+    let mut assumed = None;
     let end = match bound {
-        Some("BLIND") => Limit::Amount(distance(
+        Some("BLIND" | "SYMMETRIC") => Limit::Amount(distance(
             "depth",
             if symmetric {
                 "TotalDistance"
@@ -762,30 +920,25 @@ fn extrude(source: &Source<'_>, context: &Context<'_, '_>) -> Reading<FeatureOpe
         )?),
         Some("THROUGH_ALL") => Limit::ThroughAll,
         Some("UP_TO_NEXT") => Limit::Next,
-        Some(bound @ ("UP_TO_SURFACE" | "UP_TO_BODY")) => Limit::ToGeometry {
-            target: picks::selected_in(
+        Some("UP_TO_VERTEX") => {
+            if source.peek_flag("hasOffset") == Ok(true) {
+                return Err("an offset from a limiting vertex is not supported yet".into());
+            }
+            Limit::ToPoint(picks::vertex_construction(
                 source,
-                if bound == "UP_TO_SURFACE" {
-                    "endBoundEntityFace"
-                } else {
-                    "endBoundEntityBody"
-                },
-                context.state(source).as_deref(),
-            )?,
-            offset: source
-                .flag("hasOffset")?
-                .then(|| {
-                    distance(
-                        "offsetDistance",
-                        "LimitOffset",
-                        !source.flag("offsetOppositeDirection")?,
-                    )
-                    .map(LimitOffset::Translated)
-                })
-                .transpose()?,
-            extend: (bound == "UP_TO_SURFACE").then_some(Dimension::Literal(true)),
-            far: None,
-        },
+                "endBoundEntityVertex",
+                context,
+            )?)
+        }
+        Some(bound @ ("UP_TO_SURFACE" | "UP_TO_BODY")) => geometry_limit(
+            source,
+            context,
+            bound,
+            &END_LIMIT,
+            // The stored flag turns the offset from short of the target to past it.
+            !source.peek_flag("offsetOppositeDirection").unwrap_or(false),
+            &mut assumed,
+        )?,
         _ => return Err("endBound is outside the admitted extrusion limits".into()),
     };
     let reversed = if features::parameter(source.record, "oppositeExtrudeDirection").is_ok() {
@@ -819,11 +972,14 @@ fn extrude(source: &Source<'_>, context: &Context<'_, '_>) -> Reading<FeatureOpe
             "secondDirectionOppositeExtrudeDirection",
         ]);
     }
-    let second_offset_active = second_bound == Some("UP_TO_NEXT");
-    if second_offset_active {
-        source.usage.ignore_false(&["hasSecondDirectionOffset"]);
-    } else {
+    let second_offset_active = matches!(
+        second_bound,
+        Some("UP_TO_NEXT" | "UP_TO_SURFACE" | "UP_TO_BODY")
+    );
+    if !second_offset_active {
         source.usage.account(&["hasSecondDirectionOffset"]);
+    } else if second_bound == Some("UP_TO_NEXT") {
+        source.usage.ignore_false(&["hasSecondDirectionOffset"]);
     }
     if !second_offset_active || source.peek_flag("hasSecondDirectionOffset") == Ok(false) {
         source.usage.account(&[
@@ -840,13 +996,30 @@ fn extrude(source: &Source<'_>, context: &Context<'_, '_>) -> Reading<FeatureOpe
         end => Span::Between {
             start: Box::new(if second {
                 match second_bound {
+                    // A start amount is positive against the span direction.
                     Some("BLIND") => Limit::Amount(distance(
                         "secondDirectionDepth",
                         "AgainstDistance",
-                        source.flag("secondDirectionOppositeDirection")? != reversed,
+                        source.second_travels_with_first(reversed)?,
                     )?),
                     Some("THROUGH_ALL") => Limit::ThroughAll,
                     Some("UP_TO_NEXT") => Limit::Next,
+                    Some(bound @ ("UP_TO_SURFACE" | "UP_TO_BODY")) => {
+                        // The offset is past the target along the second travel;
+                        // a start offset is positive against the span direction.
+                        let reverse = source
+                            .peek_flag("secondDirectionOffsetOppositeDirection")
+                            .unwrap_or(false)
+                            == source.second_travels_with_first(reversed)?;
+                        geometry_limit(
+                            source,
+                            context,
+                            bound,
+                            &SECOND_LIMIT,
+                            reverse,
+                            &mut assumed,
+                        )?
+                    }
                     _ => {
                         return Err(
                             "secondDirectionBound is outside the admitted extrusion limits".into(),
@@ -863,7 +1036,8 @@ fn extrude(source: &Source<'_>, context: &Context<'_, '_>) -> Reading<FeatureOpe
     };
     let span_unresolved = (bound == Some("UP_TO_NEXT")
         && source.peek_flag("hasOffset") != Ok(false))
-        || (second_offset_active && source.peek_flag("hasSecondDirectionOffset") != Ok(false));
+        || (second_bound == Some("UP_TO_NEXT")
+            && source.peek_flag("hasSecondDirectionOffset") != Ok(false));
     let origin = if source.flag("startOffset")? {
         match source.tag("startOffsetBound") {
             Some("BLIND") => {
@@ -877,13 +1051,34 @@ fn extrude(source: &Source<'_>, context: &Context<'_, '_>) -> Reading<FeatureOpe
             Some("ENTITY") => {
                 source.usage.account(&["startOffsetDistance"]);
                 source.usage.account(&["startOffsetOppositeDirection"]);
-                ExtrudeOrigin::Faces {
-                    faces: picks::selected_in(
-                        source,
-                        "startOffsetEntity",
-                        context.state(source).as_deref(),
-                    )?,
-                    offset: None,
+                if let Some(plane) = picks::datum_construction(source, "startOffsetEntity")? {
+                    ExtrudeOrigin::Plane(plane)
+                } else if let Some(start) = picks::edge_start(
+                    source,
+                    if matches!(body, BodyForm::Sheet) {
+                        "surfaceEntities"
+                    } else {
+                        "entities"
+                    },
+                    context,
+                )? {
+                    if start.other_planes {
+                        context.topology.sampling_report.borrow_mut().push_coded(
+                            &source.name,
+                            OnshapeLossCode::ExtrudeStartEdgeAssumed,
+                            "the extrude start names several edges on different planes; the first stored edge gives the start plane",
+                        );
+                    }
+                    ExtrudeOrigin::Point(start.point)
+                } else {
+                    ExtrudeOrigin::Faces {
+                        faces: picks::selected_in(
+                            source,
+                            "startOffsetEntity",
+                            context.state(source).as_deref(),
+                        )?,
+                        offset: None,
+                    }
                 }
             }
             _ => return Err("startOffsetBound does not name an admitted start".into()),
@@ -966,7 +1161,7 @@ fn extrude(source: &Source<'_>, context: &Context<'_, '_>) -> Reading<FeatureOpe
         neutral: Some(DraftNeutral::Origin),
         holes: None,
     });
-    Ok(FeatureOperation::Extrude(Box::new(Extrude {
+    let operation = FeatureOperation::Extrude(Box::new(Extrude {
         profile,
         loops: None,
         direction: (source.peek_flag("hasExtrudeDirection") == Ok(false)).then_some(
@@ -986,7 +1181,8 @@ fn extrude(source: &Source<'_>, context: &Context<'_, '_>) -> Reading<FeatureOpe
         },
         native_options: NativeOptions::new(),
         source_settings: NativeOptions::new(),
-    })))
+    }));
+    Ok((operation, assumed))
 }
 
 fn revolve(source: &Source<'_>, context: &Context<'_, '_>) -> Reading<FeatureOperation> {
@@ -1180,7 +1376,10 @@ fn axis_construction(axis: &Axis) -> Reading<Construction<kinds::Axis>> {
 /// An offset input on the resolved support plane (§6.2).
 fn offset_plane(
     OffsetPlane {
-        support, distance, ..
+        support,
+        distance,
+        reversed,
+        ..
     }: OffsetPlane,
     source: &Source<'_>,
 ) -> Reading<Datum> {
@@ -1207,9 +1406,11 @@ fn offset_plane(
         normal: support.normal,
         x_axis: support.x_axis,
     };
+    // The picked face has the opposite normal: its half turn makes the support of the offset.
+    let turn = reversed.then_some(PostStep::Flip(Dimension::Literal(true)));
     let support = Construction::<kinds::Plane> {
         inputs: picks::support(source, "entities")?,
-        after: Vec::new(),
+        after: turn.into_iter().collect(),
         solution: None,
         mode: None,
         resolved: Some(support),
@@ -1612,9 +1813,10 @@ fn loft(source: &Source<'_>, context: &Context<'_, '_>) -> Reading<FeatureOperat
             "{array}: at least two profile sections are required"
         )));
     }
+    // Each section and guide states its own id and parameters in this record.
+    let mut record = source.record.clone();
     let mut sections = Vec::new();
     for (index, item) in items.iter().enumerate() {
-        let mut record = source.record.clone();
         record["featureId"] = Value::from(format!("{}:loft-section-{index}", source.id));
         record["parameters"] = item
             .get("parameters")
@@ -1651,7 +1853,6 @@ fn loft(source: &Source<'_>, context: &Context<'_, '_>) -> Reading<FeatureOperat
                 .iter()
                 .enumerate()
         {
-            let mut record = source.record.clone();
             record["featureId"] = Value::from(format!("{}:loft-guide-{index}", source.id));
             record["parameters"] = item
                 .get("parameters")

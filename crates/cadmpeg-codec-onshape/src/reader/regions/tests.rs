@@ -218,6 +218,7 @@ fn stored_frame_sketches(clockwise: bool) -> Vec<super::super::sketch::SolvedSke
         carriers: Vec::new(),
         relations: Vec::new(),
         unread: false,
+        face: Ok(Vec::new()),
     }]
 }
 
@@ -474,6 +475,7 @@ fn tangent_sketches(sketch: &str) -> Vec<super::super::sketch::SolvedSketch> {
             operands: Vec::new(),
         }],
         unread: false,
+        face: Ok(Vec::new()),
     }]
 }
 
@@ -660,6 +662,7 @@ fn trim_sketch(curves: &[(&str, Value)]) -> super::super::sketch::SolvedSketch {
         carriers: Vec::new(),
         relations: Vec::new(),
         unread: false,
+        face: Ok(Vec::new()),
     }
 }
 

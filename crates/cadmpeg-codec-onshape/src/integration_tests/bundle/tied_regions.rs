@@ -29,20 +29,67 @@ fn tied_strip(value: &mut Value, regions: usize, keep_hole: bool, edit: impl Fn(
     value["features"][1]["parameters"][2]["queries"][0]["deterministicIds"] = json!(ids);
 }
 
-fn tied_target(report: &Report, model: &Model) -> String {
+/// One use of a sketch entity in a ring, with its fragment index and count.
+type Use = (String, Option<(u64, u64)>);
+
+/// The outer ring of each selected region as `(entity, fragment)` uses.
+fn outlines(report: &Report, model: &Model) -> Vec<Vec<Use>> {
     let operation = review::design_operation(&model.ir, "raised-plate");
     assert_eq!(operation["kind"], "extrude", "{:?}", report.losses());
-    operation["value"]["profile"]["picks"]["value"][0]["target"]["kind"]
-        .as_str()
+    operation["value"]["profile"]["picks"]["value"]
+        .as_array()
         .unwrap()
-        .to_owned()
+        .iter()
+        .map(|pick| {
+            assert_eq!(pick["target"]["kind"], "sketch_region");
+            let region = &pick["target"]["value"]["region"];
+            assert!(region["holes"].as_array().is_none_or(Vec::is_empty));
+            region["outer"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|usage| {
+                    assert_eq!(usage["reversed"], false, "{usage}");
+                    let fragment = usage.get("fragment").map(|fragment| {
+                        (
+                            fragment["index"].as_u64().unwrap(),
+                            fragment["count"].as_u64().unwrap(),
+                        )
+                    });
+                    (usage["entity"].as_str().unwrap().to_owned(), fragment)
+                })
+                .collect()
+        })
+        .collect()
+}
+
+fn uses(expected: &[(&str, Option<(u64, u64)>)]) -> Vec<Use> {
+    expected
+        .iter()
+        .map(|(name, fragment)| {
+            let entity = crate::reader::id("entity", &format!("drawn-profile/{name}"));
+            (entity, *fragment)
+        })
+        .collect()
 }
 
 #[test]
-fn tied_source_loops_with_one_id_per_bounded_face_select_the_sketch() {
+fn tied_source_loops_with_one_id_per_bounded_face_select_the_outline_of_the_faces() {
     let bytes = filtered_region_bytes(|value| tied_strip(value, 3, false, |_| {}));
     let (model, report) = read(&bytes).unwrap();
-    assert_eq!(tied_target(&report, &model), "sketch");
+    // The strip bottom and the frame left line each cover a whole side, so no use of a
+    // shorter line that runs along them remains.
+    assert_eq!(
+        outlines(&report, &model),
+        [uses(&[
+            ("strip0", None),
+            ("strip1", None),
+            ("strip2", Some((0, 2))),
+            ("frame1", Some((1, 2))),
+            ("frame2", None),
+            ("frame3", None),
+        ])]
+    );
     assert!(!filtered_refusal(&report, "tied source-loop"));
     assert!(
         report
@@ -52,6 +99,54 @@ fn tied_source_loops_with_one_id_per_bounded_face_select_the_sketch() {
         "{:?}",
         report.losses()
     );
+}
+
+/// A second square that meets the frame at its upper right corner.
+fn corner_square(entities: &mut Vec<Value>) {
+    entities.truncate(4);
+    for (i, (x, y, dx, dy)) in [
+        (0.02, 0.02, 1.0, 0.0),
+        (0.03, 0.02, 0.0, 1.0),
+        (0.03, 0.03, -1.0, 0.0),
+        (0.02, 0.03, 0.0, -1.0),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        entities.push(
+            json!({"btType":"BTMSketchCurveSegment-155","entityId":format!("corner{i}"),
+            "startParam":0.0,"endParam":0.01,"geometry":{"btType":"BTCurveGeometryLine-117",
+            "pntX":x,"pntY":y,"dirX":dx,"dirY":dy}}),
+        );
+    }
+}
+
+#[test]
+fn tied_faces_that_meet_at_a_point_select_one_region_each() {
+    let bytes = filtered_region_bytes(|value| tied_strip(value, 2, false, corner_square));
+    let (model, report) = read(&bytes).unwrap();
+    let mut found = outlines(&report, &model);
+    found.sort();
+    let square = |name: &str| -> Vec<(String, Option<(u64, u64)>)> {
+        (0..4)
+            .map(|i| {
+                let entity = crate::reader::id("entity", &format!("drawn-profile/{name}{i}"));
+                (entity, None)
+            })
+            .collect()
+    };
+    let mut expected = [square("frame"), square("corner")];
+    expected.sort();
+    assert_eq!(found.len(), 2);
+    for (ring, mut square) in found.into_iter().zip(expected) {
+        // A ring can begin at any corner.
+        let start = square
+            .iter()
+            .position(|usage| Some(usage) == ring.first())
+            .unwrap();
+        square.rotate_left(start);
+        assert_eq!(ring, square);
+    }
 }
 
 #[test]
@@ -168,4 +263,59 @@ fn tied_source_loops_bridged_to_an_inner_loop_keep_the_extrude_native() {
         .losses()
         .iter()
         .any(|loss| loss.code.as_deref() == Some("onshape/sketch.region-tied-loops-assumed")));
+}
+
+#[test]
+fn a_thin_wall_over_tied_source_loops_takes_every_solid_curve() {
+    let bytes = crate::test_support::review::edit(
+        &crate::integration_tests::projection::stored_thin(true, false, false),
+        |path, response| {
+            if !path.ends_with("features.json") {
+                return;
+            }
+            // Two squares that share the corner at (20 mm, 20 mm).
+            let mut entities = Vec::new();
+            for (name, low) in [("lower", 0.01), ("upper", 0.02)] {
+                let high = low + 0.01;
+                for (i, (x, y, dx, dy)) in [
+                    (low, low, 1.0, 0.0),
+                    (high, low, 0.0, 1.0),
+                    (high, high, -1.0, 0.0),
+                    (low, high, 0.0, -1.0),
+                ]
+                .into_iter()
+                .enumerate()
+                {
+                    entities.push(json!({"btType":"BTMSketchCurveSegment-155",
+                        "entityId":format!("{name}{i}"),"startParam":0.0,"endParam":0.01,
+                        "geometry":{"btType":"BTCurveGeometryLine-117",
+                        "pntX":x,"pntY":y,"dirX":dx,"dirY":dy}}));
+                }
+            }
+            response["features"][0]["entities"] = Value::Array(entities);
+            let parameters = response["features"][1]["parameters"]
+                .as_array_mut()
+                .unwrap();
+            for parameter in parameters {
+                if parameter["parameterId"] == "midplane" {
+                    parameter["value"] = json!(true);
+                } else if parameter["parameterId"] == "wallShape" {
+                    parameter["queries"] = json!([{"btType":"BTMIndividualSketchRegionQuery-140",
+                        "featureId":"Base sketch","filterInnerLoops":true,
+                        "deterministicIds":["first","second"],
+                        "queryString":"query = qSketchRegion(id + \"Base sketch\", true);"}]);
+                }
+            }
+        },
+    );
+    let result = crate::test_support::review::decode(&bytes);
+    let operation = crate::test_support::review::design_operation(result.ir(), "Plate");
+    assert_eq!(operation["kind"], "extrude", "{:?}", result.report().losses);
+    assert_eq!(
+        operation["value"]["profile"]["picks"]["value"]
+            .as_array()
+            .unwrap()
+            .len(),
+        8
+    );
 }

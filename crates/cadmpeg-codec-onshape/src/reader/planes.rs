@@ -6,7 +6,15 @@ use serde_json::Value;
 use super::history::{History, OffsetPlane, Staged};
 use super::operation::Operation;
 use super::refusal::{Cause, Reading, Refusal};
-use super::{features, sketch, topology, Mapping};
+use super::{features, sketch, topology, Mapping, Report};
+use crate::loss::OnshapeLossCode;
+
+mod construction;
+mod references;
+pub(super) use references::Target;
+
+/// The references of one construction plane, or why they are not read.
+pub(super) type References = Reading<std::rc::Rc<Vec<references::Reference>>>;
 
 const MATRIX_PERPENDICULAR_TOLERANCE: f64 = 64.0 * f64::EPSILON;
 const MATRIX_ROTATION_TOLERANCE: f64 = 64.0 * f64::EPSILON;
@@ -17,15 +25,25 @@ pub(super) fn map(
     inputs: &topology::Inputs<'_>,
     history: &History,
     staged: &mut Staged,
+    report: &mut Report,
 ) -> Reading<Operation> {
     if let Some(reason) = unsupported(feature)? {
         return Err(Refusal::form(reason));
     }
-    if features::value(feature, "cplaneType") == Some("CURVE_POINT") {
-        staged.plane = helix_plane(feature, inputs, history).ok().flatten();
-        return Ok(Operation::StoredGeometry);
-    }
     if features::value(feature, "cplaneType") != Some("OFFSET") {
+        staged.plane = if names_helix(feature) {
+            let plane = helix_plane(feature, inputs, history).ok().flatten();
+            if plane.is_none() {
+                let references = references::read(feature, ordinal, inputs, history);
+                inputs
+                    .plane_references
+                    .borrow_mut()
+                    .insert(ordinal, references.map(std::rc::Rc::new));
+            }
+            plane
+        } else {
+            constructed(feature, ordinal, inputs, history, report)?
+        };
         return Ok(Operation::StoredGeometry);
     }
     let source = json!({"parameters":[{
@@ -37,27 +55,167 @@ pub(super) fn map(
     } else {
         distance
     };
+    let flipped = features::enabled(feature, "flipNormal")?;
+    if flipped && distance != 0.0 {
+        return Err(Refusal::form(FLIPPED_OFFSET_UNPROVEN));
+    }
     let native = super::text(feature, "featureId")?;
     let face_supported = std::cell::Cell::new(false);
+    let sense_assumed = std::cell::Cell::new(false);
     let frame = sketch::frame(
         &source,
         &|face| {
-            let support = inputs.load(ordinal, feature)?.face_frame(face)?;
+            let state = inputs.load(ordinal, feature)?;
+            let support = state.face_frame(face)?;
             let stored = inputs
                 .plane_sketch_attachment(native)?
                 .ok_or_else(|| Refusal::form(FACE_ORIENTATION_UNPROVEN))?;
             face_supported.set(true);
-            face_support(&support, &stored, distance)
+            let frame = face_support(&support, &stored, distance)?;
+            if flipped {
+                opposes_outward_normal(&frame, &support, state.face_sense(face))?;
+            }
+            Ok(frame)
         },
-        &|native| Ok(history.plane(native)?.json()),
+        &|native| {
+            sense_assumed.set(history.sense_assumed(native));
+            Ok(history.plane(native)?.json())
+        },
     )?;
+    if flipped && !face_supported.get() {
+        return Err(Refusal::form(FLIPPED_SUPPORT_UNPROVEN));
+    }
+    let support = sketch::SketchFrame::from_json(&frame)?;
+    if sense_assumed.get() && distance != 0.0 {
+        let proved = attachment(native, inputs)?
+            .is_some_and(|stored| construction::coplanar(&support.offset(distance), &stored));
+        if !proved {
+            return Err(Refusal::form(OFFSET_SIDE_UNPROVEN));
+        }
+        sense_assumed.set(false);
+    }
     let plane = OffsetPlane {
-        support: sketch::SketchFrame::from_json(&frame)?,
+        support,
         distance: Length::new(distance).ok_or("the plane offset is not finite")?,
-        axis_assumed: face_supported.get(),
+        assumed: match (face_supported.get(), flipped) {
+            (true, true) => Some(Assumed::FlippedFace),
+            (true, false) => Some(Assumed::FaceAxis),
+            (false, _) => sense_assumed.get().then_some(Assumed::Frame),
+        },
+        reversed: flipped,
     };
     staged.plane = Some(plane);
     Ok(Operation::OffsetPlane)
+}
+
+/// The part of a plane frame that the stored data does not prove.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum Assumed {
+    /// The in-plane axis of an offset plane on a face, from a sketch on the plane.
+    FaceAxis,
+    /// The normal and in-plane axis of a `flipNormal` plane on a face.
+    FlippedFace,
+    /// The in-plane axis of a plane at a helix end, from a sketch on the plane.
+    HelixAxis,
+    /// The in-plane axis of a plane on references, from a sketch on the plane.
+    ConstructedAxis,
+    /// The normal sense and the in-plane origin and axis.
+    Frame,
+}
+
+impl Assumed {
+    /// The loss that names the assumption.
+    pub(super) fn loss(self) -> (OnshapeLossCode, &'static str) {
+        match self {
+            Self::FaceAxis => (OnshapeLossCode::PlaneAxisAssumed, FACE_AXIS_ASSUMED),
+            Self::FlippedFace => (OnshapeLossCode::PlaneAxisAssumed, FLIPPED_FACE_ASSUMED),
+            Self::HelixAxis => (OnshapeLossCode::PlaneAxisAssumed, HELIX_END_AXIS_ASSUMED),
+            Self::ConstructedAxis => (OnshapeLossCode::PlaneAxisAssumed, CONSTRUCTED_AXIS_ASSUMED),
+            Self::Frame => (OnshapeLossCode::PlaneFrameAssumed, FRAME_ASSUMED),
+        }
+    }
+}
+
+/// The stored frame of the first sketch on the plane feature `native`, in millimetres.
+fn attachment(native: &str, inputs: &topology::Inputs<'_>) -> Mapping<Option<sketch::SketchFrame>> {
+    inputs
+        .plane_sketch_attachment(native)?
+        .map(|stored| sketch::SketchFrame::from_json(&sketch::stored_attachment(&stored)?))
+        .transpose()
+}
+
+/// Whether a reference of the plane is the curve or an end of a helix feature.
+fn names_helix(feature: &Value) -> bool {
+    features::queries(feature, "entities")
+        .unwrap_or_default()
+        .iter()
+        .flat_map(|query| super::query::resolved_leaves(query).unwrap_or_default())
+        .filter_map(|leaf| leaf.get("operationId").and_then(Value::as_array).cloned())
+        .flatten()
+        .any(|operation| {
+            operation
+                .as_str()
+                .is_some_and(|operation| operation.ends_with(".opHelix"))
+        })
+}
+
+/// The plane that the selected references determine. A sketch on the plane stores its frame,
+/// which decides the normal sense and the bisector of two inclined planes. Where the stored
+/// data does not determine the plane, the loss names the missing fact.
+fn constructed(
+    feature: &Value,
+    ordinal: usize,
+    inputs: &topology::Inputs<'_>,
+    history: &History,
+    report: &mut Report,
+) -> Reading<Option<OffsetPlane>> {
+    let native = super::text(feature, "featureId")?;
+    let kind = features::value(feature, "cplaneType").unwrap_or("<missing>");
+    let references = references::read(feature, ordinal, inputs, history).map(std::rc::Rc::new);
+    inputs
+        .plane_references
+        .borrow_mut()
+        .insert(ordinal, references.clone());
+    // The design operation names a reference that is not read.
+    let Ok(references) = references else {
+        return Ok(None);
+    };
+    let stored = attachment(native, inputs);
+    let solved = construction::planes(kind, &references);
+    let plane = match (solved, stored) {
+        (Err(construction::Unsolved::Unmatched), _) => return Ok(None),
+        (Ok(_), Err(reason)) => Err(reason),
+        (Ok(planes), Ok(Some(stored))) => planes
+            .iter()
+            .any(|plane| construction::coplanar(plane, &stored))
+            .then_some((stored, Assumed::ConstructedAxis))
+            .ok_or_else(|| ATTACHMENT_CONTRADICTS.to_owned()),
+        (Ok(planes), Ok(None)) => match planes.as_slice() {
+            [plane] => Ok((*plane, Assumed::Frame)),
+            _ => Err(BISECTOR_UNPROVEN.to_owned()),
+        },
+        (Err(construction::Unsolved::Unread(_)), Ok(Some(stored))) => {
+            Ok((stored, Assumed::ConstructedAxis))
+        }
+        (Err(construction::Unsolved::Unread(reason)), _) => Err(reason),
+        (Err(construction::Unsolved::Degenerate(reason)), _) => Err(reason.to_owned()),
+    };
+    match plane {
+        Ok((support, assumed)) => Ok(Some(OffsetPlane {
+            support,
+            distance: Length::new(0.0).ok_or("the plane distance is not finite")?,
+            assumed: Some(assumed),
+            reversed: false,
+        })),
+        Err(reason) => {
+            report.push_coded(
+                super::text(feature, "name").unwrap_or(native),
+                OnshapeLossCode::PlaneFrameUnresolved,
+                format!("cplaneType {kind}: {reason}; the datum has no plane value"),
+            );
+            Ok(None)
+        }
+    }
 }
 
 /// The plane perpendicular to the curve of an earlier helix at its end vertex, which a sketch
@@ -117,11 +275,10 @@ fn helix_plane(
     if features::value(helix, "helixType") != Some("TURNS") {
         return Ok(None);
     }
-    if let Ok(angle) = features::parameter(helix, "startAngle") {
-        if features::quantity(angle, true, history)? != 0.0 {
-            return Ok(None);
-        }
-    }
+    let angle = match features::parameter(helix, "startAngle") {
+        Ok(angle) => features::quantity(angle, true, history)?,
+        Err(_) => 0.0,
+    };
     let turns = features::parameter(helix, "revolutions")?;
     let turns = turns
         .get("expression")
@@ -138,7 +295,7 @@ fn helix_plane(
         inputs,
         features::enabled(helix, "oppositeDirection")?,
     )?;
-    let (end, tangent) = face.end(turns, right)?;
+    let (end, tangent) = face.turned(angle).end(turns, right)?;
     let Some(stored) = inputs.plane_sketch_attachment(own)? else {
         return Ok(None);
     };
@@ -152,7 +309,8 @@ fn helix_plane(
     Ok(Some(OffsetPlane {
         support: frame,
         distance: Length::new(0.0).ok_or("the plane distance is not finite")?,
-        axis_assumed: true,
+        assumed: Some(Assumed::HelixAxis),
+        reversed: false,
     }))
 }
 
@@ -190,10 +348,46 @@ fn face_support(support: &Value, stored: &Value, distance: f64) -> Reading<Value
     }))
 }
 
-/// The assumption a face-supported offset plane states about its in-plane axis.
-pub(super) const HELIX_END_AXIS_ASSUMED: &str = "the in-plane axis of a plane at a helix end is taken from the stored x axis of a sketch on the plane (ONSHAPE-009)";
+/// Requires the plane normal of a `flipNormal` plane to be opposite to the outward normal
+/// of its support face. `sense` is the stored face orientation.
+fn opposes_outward_normal(plane: &Value, support: &Value, sense: Option<bool>) -> Reading<()> {
+    let unproven = || Refusal::form(FLIPPED_NORMAL_UNPROVEN);
+    let normal =
+        |row: &Value| topology::vector(row.get("normal").ok_or("a plane normal is missing")?, 1.0);
+    let (plane, surface) = (normal(plane)?, normal(support)?);
+    let sign = if sense.ok_or_else(unproven)? {
+        1.0
+    } else {
+        -1.0
+    };
+    let along: f64 = plane.into_iter().zip(surface).map(|(a, b)| a * b).sum();
+    if (along * sign + 1.0).abs() > SUPPORT_NORMAL_TOLERANCE {
+        return Err(unproven());
+    }
+    Ok(())
+}
 
-pub(super) const FACE_AXIS_ASSUMED: &str = "the in-plane axis of an offset plane on a planar face is taken from the stored x axis of a sketch on the plane (ONSHAPE-009)";
+const HELIX_END_AXIS_ASSUMED: &str = "the in-plane axis of a plane at a helix end is taken from the stored x axis of a sketch on the plane (ONSHAPE-009)";
+
+const FACE_AXIS_ASSUMED: &str = "the in-plane axis of an offset plane on a planar face is taken from the stored x axis of a sketch on the plane (ONSHAPE-009)";
+
+const CONSTRUCTED_AXIS_ASSUMED: &str = "the normal sense and the in-plane origin and axis of a construction plane on selected references are taken from the stored frame of a sketch on the plane (ONSHAPE-009)";
+
+const FRAME_ASSUMED: &str = "no sketch on the construction plane stores a frame, so the normal sense and the in-plane origin and axis are assumed from the order and directions of the selected references (ONSHAPE-046)";
+
+const OFFSET_SIDE_UNPROVEN: &str = "the support plane has an assumed normal sense, and no sketch on the offset plane stores a frame that proves the offset side (ONSHAPE-046)";
+const BISECTOR_UNPROVEN: &str = "two inclined planes have two bisector planes, and no sketch on the plane stores a frame that selects one (ONSHAPE-046)";
+const ATTACHMENT_CONTRADICTS: &str =
+    "the stored frame of a sketch on the plane is not on the plane that the selected references determine";
+
+const FLIPPED_FACE_ASSUMED: &str = "a flipNormal plane on a planar face takes its normal and in-plane axis from the stored attachment of a sketch on the plane: the normal is read as opposite to the outward face normal (ONSHAPE-008, ONSHAPE-040) and the in-plane axis is assumed (ONSHAPE-009)";
+
+const FLIPPED_OFFSET_UNPROVEN: &str =
+    "the offset side of a flipNormal plane with a non-zero offset is unproven (ONSHAPE-008)";
+const FLIPPED_SUPPORT_UNPROVEN: &str =
+    "the frame of a flipNormal plane without a planar face support is unproven (ONSHAPE-008)";
+const FLIPPED_NORMAL_UNPROVEN: &str =
+    "the flipNormal attachment normal is not opposite to the outward face normal (ONSHAPE-008)";
 
 const FACE_ORIENTATION_UNPROVEN: &str = "the offset support face orientation and in-plane axis need a stored attachment proof (ONSHAPE-009)";
 
@@ -207,28 +401,29 @@ fn unsupported(feature: &Value) -> Reading<Option<String>> {
             "cplaneType {kind}: the definition inputs and oriented in-plane frame are unresolved"
         )));
     }
-    for (key, reason) in [
-        (
-            "flipNormal",
-            "flipNormal reverses the constructed normal (ONSHAPE-008)",
-        ),
-        (
-            "flipAlignment",
-            "flipAlignment changes the stored u_axis (ONSHAPE-008)",
-        ),
-    ] {
-        if features::enabled(feature, key)? {
-            return Ok(Some(reason.to_owned()));
-        }
+    if features::enabled(feature, "flipAlignment")? {
+        return Ok(Some(
+            "flipAlignment changes the stored u_axis (ONSHAPE-008)".to_owned(),
+        ));
+    }
+    if features::enabled(feature, "flipNormal")?
+        && features::value(feature, "cplaneType") != Some("OFFSET")
+    {
+        return Ok(Some(
+            "flipNormal reverses the constructed normal (ONSHAPE-008)".to_owned(),
+        ));
     }
     Ok(None)
 }
 
-pub(super) fn loss_code(feature: &Value, cause: &Cause) -> crate::loss::OnshapeLossCode {
-    if unsupported(feature).ok().flatten().is_some() || *cause == Cause::Form {
-        crate::loss::OnshapeLossCode::PlaneNotSupported
+pub(super) fn loss_code(feature: &Value, cause: &Cause) -> OnshapeLossCode {
+    if unsupported(feature).ok().flatten().is_some()
+        || features::enabled(feature, "flipNormal").unwrap_or(false)
+        || *cause == Cause::Form
+    {
+        OnshapeLossCode::PlaneNotSupported
     } else {
-        crate::loss::OnshapeLossCode::HistoryNotSupported
+        OnshapeLossCode::HistoryNotSupported
     }
 }
 

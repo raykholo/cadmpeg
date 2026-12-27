@@ -449,19 +449,19 @@ fn up_to_face_uses_analytic_boundaries_of_that_feature_input() {
     assert_eq!(
         design["value"]["span"]["end"],
         json!({"kind":"to_geometry","value":{"extend":{"kind":"literal","value":true},"target":{"at":{"kind":"input"},"picks":{"kind":"named","value":[
-            {"target":{"kind":"native","value":{"within":{"kind":"feature","value":"onshape:model:feature#Plate"}}},"native":{"codec":"onshape","value":{"kind":"text","value":"top"}},"witness":{"curves":[],"point":{"x":0.0,"y":0.0,"z":2.0},"direction":{"x":0.0,"y":0.0,"z":1.0}}}]}}}})
+            {"target":{"kind":"native","value":{"within":{"kind":"feature","value":"onshape:model:feature#Plate"}}},"native":{"codec":"onshape","value":{"kind":"text","value":"top"}},"resolved":[{"kind":"face","value":"onshape:model:face#top"}],"witness":{"curves":[],"point":{"x":0.0,"y":0.0,"z":2.0},"direction":{"x":0.0,"y":0.0,"z":1.0}}}]}}}})
     );
 
     let curved = changed(&bytes, |path, value| {
         if path.ends_with("bodydetails/2.json") {
-            value["bodies"][0]["faces"][0]["surface"]["type"] = json!("CYLINDER");
+            value["bodies"][0]["faces"][0]["surface"] = json!({
+                "type":"CYLINDER", "origin":[0.0,0.0,0.0],
+                "axis":[0.0,0.0,1.0], "radius":0.003
+            });
         }
     });
-    let (_, report) = read(&curved).unwrap();
-    assert!(report
-        .losses()
-        .iter()
-        .any(|loss| loss.detail.contains("non-planar terminating")));
+    let (model, _) = read(&curved).unwrap();
+    assert_eq!(design_kinds(&model), ["sketch", "extrude", "extrude"]);
 }
 
 #[test]
@@ -1043,6 +1043,22 @@ fn a_blind_hole_without_drill_point_rows_has_the_default_drill_point() {
         .losses()
         .iter()
         .any(|l| l.detail.contains("118 degree drill point")));
+}
+
+#[test]
+fn a_default_drill_point_agrees_only_with_a_depth_to_the_shoulder() {
+    for (dropped, to_tip) in [
+        (&["tipAngle"][..], false),
+        (&["tipAngle", "depthToTip"][..], true),
+    ] {
+        let added = [json!({"parameterId": "depthToTip", "value": true})];
+        let bytes = hole_with(5, dropped, if to_tip { &added } else { &[] });
+        let (_, report) = read(&bytes).unwrap();
+        let unread = report.losses().iter().any(|l| {
+            l.detail.contains("depthToTip") && l.detail.contains("projected design field")
+        });
+        assert_eq!(unread, to_tip, "{:?}", report.losses());
+    }
 }
 
 #[test]
@@ -1981,3 +1997,5 @@ fn schema_version_1_spellings_decode_to_the_same_document() {
         decoded(&neutral, "onshape-bundle/1"),
     );
 }
+
+mod created_by;

@@ -31,6 +31,17 @@ pub(super) fn stored<'a>(rows: impl IntoIterator<Item = &'a Value>) -> NativeOpt
         .collect()
 }
 
+/// The strings of the array `values`.
+pub(super) fn texts(values: &Value) -> Option<NativeOption> {
+    let texts: Vec<_> = values
+        .as_array()?
+        .iter()
+        .filter_map(Value::as_str)
+        .filter_map(text)
+        .collect();
+    (!texts.is_empty()).then_some(NativeOption::List(texts))
+}
+
 fn name(key: &str) -> Option<CodecName> {
     CodecName::new(
         &cadmpeg_ir::codec_id!(crate::dialect::registry_ids::FORMAT),
