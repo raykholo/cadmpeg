@@ -566,6 +566,16 @@ const PLATE: [StoredMember; 5] = [
     (5, 0, [2, 3]),
 ];
 
+/// The clockwise outline of the island when curve 10 divides it.
+const DIVIDED_ISLAND: [StoredMember; 6] = [
+    (6, 1, [1, 1]),
+    (7, 1, [1, 2]),
+    (7, 1, [2, 2]),
+    (8, 1, [1, 1]),
+    (9, 1, [1, 2]),
+    (9, 1, [2, 2]),
+];
+
 fn island(flag: u32, primaries: std::ops::RangeInclusive<u32>) -> Vec<StoredMember> {
     primaries.map(|primary| (primary, flag, [1, 1])).collect()
 }
@@ -706,18 +716,73 @@ fn an_exterior_loop_that_no_atomic_region_names_leaves_the_selection_unread() {
     }
 }
 
+/// How many regions a plate with an island of two faces selects when its
+/// Sketch splits curve `split` in two, and the selected region states the
+/// island as a hole or as an exterior loop.
+fn regions_with_split_curve(split: u32, island_is_hole: bool) -> Option<usize> {
+    let mut entities = plate_with_island();
+    entities
+        .retain(|entity| *entity.id() != crate::ids::neutral_sketch_curve_id(&rounded_id(), 5, 0));
+    entities.push(line(&rounded_id(), 10, (3., 4.), (5., 4.)));
+    let mut curves = [1, 2, 3, 4, 6, 7, 8, 9, 10]
+        .map(|primary| curve_identity(primary, None))
+        .to_vec();
+    let (from, middle, to) = match split {
+        1 => ((0., 0.), (4., 0.), (10., 0.)),
+        6 => ((3., 3.), (4., 3.), (5., 3.)),
+        _ => panic!("curve 1 or curve 6"),
+    };
+    let whole = crate::ids::neutral_sketch_curve_id(&rounded_id(), u64::from(split), 0);
+    entities.retain(|entity| *entity.id() != whole);
+    entities.push(line(&rounded_id(), u64::from(split), from, middle));
+    entities.push(SketchEntity::new(
+        crate::ids::neutral_sketch_curve_id(&rounded_id(), u64::from(split), 1),
+        rounded_id(),
+        SketchGeometry::line(Point2::new(middle.0, middle.1), Point2::new(to.0, to.1)).unwrap(),
+    ));
+    curves.push(SketchCurveIdentity {
+        id: format!("stream:curve-{split}-1"),
+        secondary_id: 1,
+        ..curve_identity(split, None)
+    });
+    let clockwise = DIVIDED_ISLAND;
+    let outline = &PLATE[..4];
+    let profile = atomic_operand_of_loops(
+        &[(outline, false), (clockwise.as_slice(), island_is_hole)],
+        &[(outline, Some(clockwise.as_slice()))],
+    );
+    let selected = with_resolution(&entities, |_, resolution| {
+        resolve(
+            "stream",
+            &profile,
+            &sketch_of(rounded_id()),
+            &curves,
+            &entities,
+            resolution,
+            false,
+        )
+    });
+    selected.map(|profile| {
+        let PlanarProfileRef::SketchRegions { regions, .. } = profile else {
+            panic!("sketch regions");
+        };
+        regions.len()
+    })
+}
+
+#[test]
+fn an_exterior_loop_around_two_faces_leaves_a_selection_with_a_split_curve_unread() {
+    for split in [1, 6] {
+        assert_eq!(regions_with_split_curve(split, true), Some(1), "{split}");
+        assert_eq!(regions_with_split_curve(split, false), None, "{split}");
+    }
+}
+
 #[test]
 fn a_clockwise_exterior_loop_around_two_faces_leaves_the_selection_unread() {
     let mut entities = plate_with_island();
     entities.push(line(&rounded_id(), 10, (3., 4.), (5., 4.)));
-    let clockwise: Vec<StoredMember> = vec![
-        (6, 1, [1, 1]),
-        (7, 1, [1, 2]),
-        (7, 1, [2, 2]),
-        (8, 1, [1, 1]),
-        (9, 1, [1, 2]),
-        (9, 1, [2, 2]),
-    ];
+    let clockwise = DIVIDED_ISLAND;
     let plate = (PLATE.as_slice(), Some(clockwise.as_slice()));
     for (island_is_hole, selected) in [(true, Some(1)), (false, None)] {
         let profile = atomic_operand_of_loops(

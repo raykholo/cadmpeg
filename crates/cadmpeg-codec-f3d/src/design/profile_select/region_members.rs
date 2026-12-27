@@ -7,7 +7,7 @@ use crate::design::profiles::{PlanarProfileRef, SketchProfileRegion};
 use crate::design::sketches::{Sketch, SketchEntity, SketchEntityUse};
 use crate::records::sketch_geometry::SketchCurveIdentity;
 use crate::records::topology::sketch_profile::{
-    DesignSketchProfileOperand, DesignSketchProfileRegionSelection,
+    DesignSketchProfileOperand, DesignSketchProfileRegion, DesignSketchProfileRegionSelection,
 };
 use cadmpeg_core::CodecError;
 use cadmpeg_ir::design::ids::SketchEntityId;
@@ -344,7 +344,7 @@ fn resolve_with_bridge(
     }
     if has_split {
         let unnamed = unnamed_curves(curves, sketch, entities);
-        let Some(regions) = crate::design::geometry::arrangement_regions_matching_split_rings(
+        let Some(mut regions) = crate::design::geometry::arrangement_regions_matching_split_rings(
             sketch,
             entities,
             &split_rings,
@@ -356,6 +356,15 @@ fn resolve_with_bridge(
         else {
             return Ok(None);
         };
+        if !add_open_exteriors(
+            (stream, owner, selection),
+            (sketch, curves),
+            resolution,
+            &unnamed,
+            &mut regions,
+        )? {
+            return Ok(None);
+        }
         return Ok(PlanarProfileRef::sketch_regions(sketch.id.clone(), regions).ok());
     }
     let has_bridge = bridge.is_some();
@@ -478,9 +487,11 @@ fn resolve_with_bridge(
 ///
 /// A selected region can state such a loop beside its other exterior loops.
 /// Its atomic regions border the loop from outside, and the exterior byte
-/// states that the loop is no hole. Returns false when a loop leaves an open
-/// area that is not exactly one face, or that only an assumption settles: the
-/// regions are then a part of the selection.
+/// states that the loop is no hole. A loop with a curve that `sketch` splits
+/// into several leaves nothing open when it bounds an atomic region. Returns
+/// false for another such loop, and when a loop leaves an open area that is
+/// not exactly one face or that only an assumption settles: the regions are
+/// then a part of the selection.
 fn add_open_exteriors(
     (stream, owner, selection): (&str, u32, &DesignSketchProfileRegionSelection),
     (sketch, curves): (&Sketch, &[SketchCurveIdentity]),
@@ -507,7 +518,10 @@ fn add_open_exteriors(
             })
             .collect::<Option<Vec<_>>>();
         let Some(members) = members else {
-            continue;
+            if bounds_atomic_region(ring, selection) {
+                continue;
+            }
+            return Ok(false);
         };
         if !super::group_union::leaves_open_inside(
             regions,
@@ -559,6 +573,36 @@ fn add_open_exteriors(
         resolution.profile_work.note_piece_partition_assumed();
     }
     Ok(true)
+}
+
+/// Whether an atomic region of `selection` states `ring` as its exterior loop.
+fn bounds_atomic_region(
+    ring: &DesignSketchProfileRegion,
+    selection: &DesignSketchProfileRegionSelection,
+) -> bool {
+    let uses = |ring: &DesignSketchProfileRegion| {
+        let mut uses = ring
+            .members
+            .iter()
+            .map(|member| {
+                (
+                    member.curve_primary_id,
+                    member.curve_secondary_id,
+                    member.incidence_flag,
+                    member.incidence_values.map(u32::from),
+                )
+            })
+            .collect::<Vec<_>>();
+        uses.sort_unstable();
+        uses
+    };
+    let stated = uses(ring);
+    selection
+        .atomic_regions
+        .iter()
+        .filter(|atomic| atomic.region_ordinal == ring.region_ordinal)
+        .flat_map(|atomic| &atomic.loops)
+        .any(|loop_| !loop_.hole && uses(loop_) == stated)
 }
 
 fn resolve_atomic_regions(
