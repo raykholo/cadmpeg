@@ -1828,8 +1828,21 @@ Each of the `OUTER`, `INNER` and right-angle readings charges
 `sheet-metal.flange-placement-assumed` (ONSHAPE-4440).
 `useDefaultRadius` selects the shared radius; otherwise `bendRadius` is active.
 An absent `isPartialFlange` is read as a full-edge flange and charges
-`sheet-metal.controls-assumed`. Partial flanges with bounding entities stay
-native because the flange width fields cannot state those bounds.
+`sheet-metal.controls-assumed`.
+
+`isPartialFlange` true bounds the flange along its edge. The decoder states the
+two setbacks from the ends of the edge when all of these are true:
+`hasSecondBound` is true; `firstBoundType` and `secondBoundType` are
+`UP_TO_ENTITY`; no Boolean `firstBound*` or `secondBound*` control is true;
+`edges` selects one straight edge of the input state; and each of
+`firstBoundingEntity` and `secondBoundingEntity` is an earlier construction
+plane or a planar face of the input state that crosses the edge at a right
+angle, within the edge. The `first` setback is measured from the stored start
+point of the edge and the `second` setback from its stored end point. The order
+of the two bounds, and thus `flipFlangeBounds`, does not change the result. The
+setbacks are stored values: they do not follow a later change of the edge or of
+the planes. The reading charges `sheet-metal.flange-bounds-assumed`
+(ONSHAPE-053). Other partial flanges stay native.
 
 `sheetMetalHem` selects `edges`. `hemType = STRAIGHT` uses `length` and
 `useMinimalGapForStraight`; an explicit inner radius gives half the gap.

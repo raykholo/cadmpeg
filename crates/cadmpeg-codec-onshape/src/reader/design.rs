@@ -726,6 +726,7 @@ pub(super) fn project<'a>(
             curves: &ir.design.sketch_entities,
             arrangements: &arrangements,
             topology: inputs,
+            history,
         };
         let typed = operation::project(source, &context);
         let legacy = source.legacy.as_ref();
@@ -782,6 +783,16 @@ pub(super) fn project<'a>(
                     );
                 }
                 if let FeatureOperation::SheetMetal(sheet) = &operation {
+                    if let Some(assumed) =
+                        operation::sheet_metal::flange_bounds_assumed(&sheet.kind)
+                    {
+                        note(
+                            notes,
+                            OnshapeLossCode::SheetMetalFlangeBoundsAssumed,
+                            name,
+                            assumed,
+                        );
+                    }
                     for assumed in operation::sheet_metal::flange_placement_assumed(&sheet.kind) {
                         note(
                             notes,

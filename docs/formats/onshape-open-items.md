@@ -468,3 +468,15 @@ Known: The record stores a radius for each vertex and the `smoothTransition` fla
 Need: Save one edge with two different vertex radii twice, with `smoothTransition` false and true, and compare the blend radius at intermediate points of each final body.
 
 Note: The decoder reads false as a linear law and true as a smooth law, and charges `history.fillet-interpolation-assumed`.
+
+## ONSHAPE-053 — Flange between two bounding entities
+
+Question: Does a partial `sheetMetalFlange` with two `UP_TO_ENTITY` bounds cover exactly the part of its edge between the two entities, with and without `flipFlangeBounds`, `autoMiter` and `holdAdjacentEdges`?
+
+Known: The record stores a type and an entity for each bound (`onshape.md`, `Sheet-metal controls`). It stores no setback from the edge ends.
+
+Need: Save one edge with a flange between two planes, with each control false and true, and compare the ends of each wall with the planes.
+
+Conflict: A flange that ends elsewhere moves both of its side faces.
+
+Note: The decoder states the setbacks from the stored start and end points of the input edge and charges `sheet-metal.flange-bounds-assumed`. A bound by distance, and a flange with one bound, stay native, because the stored data does not name the end of the edge that they measure from.

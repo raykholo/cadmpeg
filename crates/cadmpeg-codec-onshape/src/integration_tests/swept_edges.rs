@@ -27,7 +27,7 @@ fn compact(value: &Value) -> String {
                 out.push_str(&compact(field));
             }
         }
-        other => unimplemented!("{other}"),
+        other => panic!("{other}"),
     }
     out
 }
@@ -72,7 +72,7 @@ fn upright(id: &str, [x, y]: [f64; 2], [low, high]: [f64; 2]) -> Value {
     let along = json!({"x": 0.0, "y": 0.0, "z": 1.0});
     json!({"id": id, "vertices": [],
         "curve": {"type": "LINE", "origin": at(low), "direction": along},
-        "geometry": {"startPoint": at(low), "midPoint": at((low + high) / 2.0),
+        "geometry": {"startPoint": at(low), "midPoint": at(f64::midpoint(low, high)),
             "endPoint": at(high), "startVector": along, "endVector": along}})
 }
 
