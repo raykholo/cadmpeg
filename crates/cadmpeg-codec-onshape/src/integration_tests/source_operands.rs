@@ -308,7 +308,7 @@ fn hole_floor(bore: Option<[f64; 2]>, forward: bool) -> Value {
                 "direction":{"x":(next_x - x).signum() * f64::from(next_x != x),
                     "y":(next_y - y).signum() * f64::from(next_y != y),"z":0.0}},
             "geometry":{"startPoint":metres(x, y),"endPoint":metres(next_x, next_y),
-                "midPoint":metres((x + next_x) / 2.0, (y + next_y) / 2.0)}}));
+                "midPoint":metres(x.midpoint(next_x), y.midpoint(next_y))}}));
     }
     let mut loops = vec![json!({"coedges":outer})];
     if let Some([x, y]) = bore {
