@@ -459,8 +459,10 @@ fn quantities(
         .native_features
         .get(&(eid.into(), native.into()))
         .copied();
-    let mut parameters = Vec::new();
-    let mut stored = BTreeMap::new();
+    let mut fields = Vec::new();
+    // The last list that states a row wins.
+    let mut stored = BTreeMap::<String, &Value>::new();
+    let mut replaced = BTreeSet::new();
     for owner in [Some(feature), feature.get("featureData"), response]
         .into_iter()
         .flatten()
@@ -486,17 +488,14 @@ fn quantities(
                 .get("parameterId")
                 .and_then(Value::as_str)
                 .unwrap_or("unnamed parameter");
-            stored.insert(native.to_owned(), parameter);
-            parameters.push((
-                native.to_owned(),
-                stated_expression(parameter)
-                    .or_else(|| parameter.get("value"))
-                    .or_else(|| parameter.get("expression"))
-                    .unwrap_or(&Value::Null),
-            ));
+            if let Some(earlier) = stored.insert(native.to_owned(), parameter) {
+                if bounds_mate(native, &mate.motion) && !same_quantity(earlier, parameter) {
+                    replaced.insert(native.to_owned());
+                }
+            }
         }
-        if let Some(fields) = owner.as_object() {
-            for (name, value) in fields {
+        if let Some(members) = owner.as_object() {
+            for (name, value) in members {
                 if !structure.admit_mate_work()? {
                     return Ok(Unread {
                         partial: true,
@@ -505,11 +504,28 @@ fn quantities(
                 }
                 let lower = name.to_ascii_lowercase();
                 if lower.contains("limit") || lower.contains("offset") {
-                    parameters.push((name.clone(), value));
+                    fields.push((name.clone(), value));
                 }
             }
         }
     }
+    if !replaced.is_empty() {
+        let names: Vec<&str> = replaced.iter().map(String::as_str).collect();
+        structure.mate_loss(
+            notes,
+            native,
+            OnshapeLossCode::MateLimitsAssumed,
+            format!(
+                "the parameter lists state different rows and the last list is read: {}; ONSHAPE-011",
+                names.join(", ")
+            ),
+        )?;
+    }
+    let parameters: Vec<(String, &Value)> = stored
+        .iter()
+        .map(|(name, row)| (name.clone(), stated_value(row)))
+        .chain(fields)
+        .collect();
     let switches: Vec<Switch> = parameters
         .iter()
         .filter(|(_, value)| value.as_bool() == Some(false))
@@ -655,6 +671,36 @@ fn quantities(
         )?;
     }
     Ok(unread)
+}
+
+/// Whether the parameter `name` states a limit or offset, or its switch, that
+/// has an effect on a mate of `motion`.
+fn bounds_mate(name: &str, motion: &JointMotion) -> bool {
+    limit_axis(name).map_or_else(
+        || name_tokens(name).iter().any(|token| is_family(token)),
+        |(angle, axis, _)| visible_limit(motion, angle, axis),
+    )
+}
+
+/// Whether two rows of one parameter state the same quantity.
+fn same_quantity(first: &Value, second: &Value) -> bool {
+    let null = |row: &Value| row.get("isNull").and_then(Value::as_bool) == Some(true);
+    match (null(first), null(second)) {
+        (true, true) => true,
+        (false, false) => {
+            stated_value(first) == stated_value(second)
+                && (stated_expression(first).is_some() || first.get("units") == second.get("units"))
+        }
+        _ => false,
+    }
+}
+
+/// The expression of a parameter row, or its value where the expression is blank.
+fn stated_value(row: &Value) -> &Value {
+    stated_expression(row)
+        .or_else(|| row.get("value"))
+        .or_else(|| row.get("expression"))
+        .unwrap_or(&Value::Null)
 }
 
 /// The expression that a parameter row states, where it is not blank.
