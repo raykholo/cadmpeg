@@ -426,8 +426,11 @@ impl Net {
         let mut cuts: Vec<BTreeSet<usize>> = edges.iter().map(|_| BTreeSet::new()).collect();
         for (i, first) in edges.iter().enumerate() {
             if !first.closed {
-                let ends = [first.a, first.b].map(|point| vertex(&mut vertices, point));
-                cuts.get_mut(i).ok_or(BUDGET_LOSS)?.extend(ends);
+                for point in [first.a, first.b] {
+                    recovery.budget.work(vertices.len())?;
+                    let end = vertex(&mut vertices, point);
+                    cuts.get_mut(i).ok_or(BUDGET_LOSS)?.insert(end);
+                }
             }
             for (j, second) in edges.iter().enumerate().skip(i + 1) {
                 // A face edge that runs along a sketch circle gives way to it below.
@@ -446,6 +449,7 @@ impl Net {
                 }
                 for point in points {
                     if parameter(first, point).is_some() && parameter(second, point).is_some() {
+                        recovery.budget.work(vertices.len())?;
                         let shared = vertex(&mut vertices, point);
                         for edge in [i, j] {
                             cuts.get_mut(edge).ok_or(BUDGET_LOSS)?.insert(shared);
