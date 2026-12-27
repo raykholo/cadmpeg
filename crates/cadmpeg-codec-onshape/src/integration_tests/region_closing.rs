@@ -225,6 +225,10 @@ enum OnFace {
     NotImprinted,
     /// `Divider`, with a later extrude of the whole sketch.
     AlsoWhole,
+    /// Lines that close a region inside the face and run past its corners.
+    Closed,
+    /// `Closed` on a face with one edge whose curve is not read.
+    ClosedUnread,
 }
 
 /// A sketch on the 20 mm by 10 mm face `side` at z = 5 mm, with a line at x = 8 mm across the
@@ -238,7 +242,16 @@ fn on_face(form: OnFace, side_of_line: i64) -> DecodeResult {
         sketch["featureId"] = json!("side-sketch");
         sketch["name"] = json!("side-sketch");
         sketch["constraints"] = json!([]);
-        let mut entities = vec![line("divider", [8.0, 0.0], [8.0, 10.0])];
+        let mut entities = if matches!(form, OnFace::Closed | OnFace::ClosedUnread) {
+            vec![
+                line("divider", [8.0, 2.0], [8.0, 8.0]),
+                line("top", [8.0, 8.0], [3.0, 8.0]),
+                line("left", [4.0, 1.0], [4.0, 9.0]),
+                line("bottom", [8.0, 2.0], [3.0, 2.0]),
+            ]
+        } else {
+            vec![line("divider", [8.0, 0.0], [8.0, 10.0])]
+        };
         if form == OnFace::Traced {
             entities.push(line("traced", [0.0, 0.0], [20.0, 0.0]));
         }
@@ -268,7 +281,7 @@ fn on_face(form: OnFace, side_of_line: i64) -> DecodeResult {
     });
     let point = |[x, y]: [f64; 2]| json!({"x":x / 1000.0,"y":y / 1000.0,"z":0.005});
     let corners: [[f64; 2]; 4] = [[0.0, 0.0], [20.0, 0.0], [20.0, 10.0], [0.0, 10.0]];
-    let edges: Vec<_> = (0..4)
+    let mut edges: Vec<_> = (0..4)
         .map(|i| {
             let ([a, b], [c, d]) = (corners[i], corners[(i + 1) % 4]);
             let length = (c - a).hypot(d - b);
@@ -279,6 +292,9 @@ fn on_face(form: OnFace, side_of_line: i64) -> DecodeResult {
                 "vertices":[format!("corner{i}"),format!("corner{}", (i + 1) % 4)]})
         })
         .collect();
+    if form == OnFace::ClosedUnread {
+        edges[1]["curve"] = json!({"type":"OTHER"});
+    }
     let vertices: Vec<_> = (0..4)
         .map(|i| json!({"id":format!("corner{i}"),"point":point(corners[i])}))
         .collect();
@@ -389,6 +405,19 @@ fn the_whole_of_a_sketch_that_states_face_edges_is_refused() {
     assert_eq!(outer(&result, "boss").len(), 4);
     assert!(
         refused(&result, "the whole sketch would gain those edges"),
+        "{:?}",
+        result.report().losses
+    );
+}
+
+#[test]
+fn a_closed_region_on_a_face_with_an_unread_edge_is_refused() {
+    let result = on_face(OnFace::Closed, 1);
+    assert_eq!(outer(&result, "boss").len(), 4);
+    review::validate(result);
+    let result = on_face(OnFace::ClosedUnread, 1);
+    assert!(
+        refused(&result, "can divide the region and are not used"),
         "{:?}",
         result.report().losses
     );
