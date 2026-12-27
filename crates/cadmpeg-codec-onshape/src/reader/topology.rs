@@ -180,6 +180,17 @@ pub(in crate::reader) enum Carrier {
     },
 }
 
+/// The entities that the rollback states and the sketches list.
+#[derive(Default)]
+struct Listed<'a> {
+    /// The indices of the states that list each edge.
+    edges: BTreeMap<&'a str, Vec<usize>>,
+    /// The indices of the states that list each face.
+    faces: BTreeMap<&'a str, Vec<usize>>,
+    /// The entities of the sketch features.
+    sketched: BTreeSet<&'a str>,
+}
+
 pub(crate) struct Inputs<'a> {
     bundle: &'a Bundle<'a>,
     prefix: &'a str,
@@ -187,6 +198,7 @@ pub(crate) struct Inputs<'a> {
     sketch_planes: Mapping<BTreeMap<&'a str, Option<&'a Value>>>,
     snapshot: Option<Value>,
     creators: std::cell::OnceCell<Creators<'a>>,
+    listed: std::cell::OnceCell<Listed<'a>>,
     final_topology: Option<Value>,
     indices: BTreeSet<usize>,
     features: &'a [Value],
@@ -318,6 +330,7 @@ impl<'a> Inputs<'a> {
             indices,
             snapshot,
             creators: std::cell::OnceCell::new(),
+            listed: std::cell::OnceCell::new(),
             final_topology,
             sketch_planes: sketch_planes(bundle, prefix),
             features,
@@ -476,6 +489,50 @@ impl<'a> Inputs<'a> {
         Ok(false)
     }
 
+    fn listed(&self) -> &Listed<'a> {
+        self.listed.get_or_init(|| {
+            let mut listed = Listed::default();
+            let bundle: &'a Bundle<'a> = self.bundle;
+            for &at in &self.indices {
+                let Ok(response) = bundle.json(&format!("{}/bodydetails/{at}.json", self.prefix))
+                else {
+                    continue;
+                };
+                if super::microversion(response, "microversionId", self.mid).is_err() {
+                    continue;
+                }
+                for body in optional_rows(response, "bodies").unwrap_or_default() {
+                    for (kind, index) in
+                        [("edges", &mut listed.edges), ("faces", &mut listed.faces)]
+                    {
+                        let entities = body.get(kind).and_then(Value::as_array);
+                        for id in entities
+                            .into_iter()
+                            .flatten()
+                            .filter_map(|row| row.get("id")?.as_str())
+                        {
+                            let states = index.entry(id).or_default();
+                            if states.last() != Some(&at) {
+                                states.push(at);
+                            }
+                        }
+                    }
+                }
+            }
+            listed.sketched = self
+                .features
+                .iter()
+                .filter(|feature| {
+                    feature.get("featureType").and_then(Value::as_str) == Some("newSketch")
+                })
+                .filter_map(|feature| feature.get("entities")?.as_array())
+                .flatten()
+                .filter_map(|entity| entity.get("entityId")?.as_str())
+                .collect();
+            listed
+        })
+    }
+
     pub(crate) fn load(&self, ordinal: usize, feature: &Value) -> Mapping<State> {
         if !self.indices.contains(&ordinal) {
             if let Some(response) = &self.final_topology {
@@ -525,42 +582,12 @@ impl<'a> Inputs<'a> {
                     if state.edges.contains_key(native) || state.faces.contains_key(native) {
                         continue;
                     }
-                    let mut edge_states = Vec::new();
-                    let mut face_states = Vec::new();
-                    for &at in &self.indices {
-                        let Ok(response) = self
-                            .bundle
-                            .json(&format!("{}/bodydetails/{at}.json", self.prefix))
-                        else {
-                            continue;
-                        };
-                        if super::microversion(response, "microversionId", self.mid).is_err() {
-                            continue;
-                        }
-                        if lists_entity(response, "edges", native) {
-                            edge_states.push(at);
-                        }
-                        if lists_entity(response, "faces", native) {
-                            face_states.push(at);
-                        }
-                    }
-                    let sketch = self
-                        .features
-                        .iter()
-                        .filter(|feature| {
-                            feature.get("featureType").and_then(Value::as_str) == Some("newSketch")
-                        })
-                        .any(|feature| {
-                            feature
-                                .get("entities")
-                                .and_then(Value::as_array)
-                                .is_some_and(|entities| {
-                                    entities.iter().any(|entity| {
-                                        entity.get("entityId").and_then(Value::as_str)
-                                            == Some(native)
-                                    })
-                                })
-                        });
+                    let listed = self.listed();
+                    let states = |of: &BTreeMap<&str, Vec<usize>>| {
+                        of.get(native).cloned().unwrap_or_default()
+                    };
+                    let (edge_states, face_states) = (states(&listed.edges), states(&listed.faces));
+                    let sketch = listed.sketched.contains(native);
                     state.absent_edges.insert(
                         native.to_owned(),
                         absent_edge_case(ordinal, &edge_states, sketch).to_owned(),
@@ -1261,21 +1288,6 @@ fn operands(response: &Value) -> Mapping<Operands<'_>> {
         }
     }
     Ok(result)
-}
-
-fn lists_entity(response: &Value, kind: &str, native: &str) -> bool {
-    optional_rows(response, "bodies")
-        .unwrap_or_default()
-        .iter()
-        .any(|body| {
-            body.get(kind)
-                .and_then(Value::as_array)
-                .is_some_and(|entities| {
-                    entities
-                        .iter()
-                        .any(|entity| entity.get("id").and_then(Value::as_str) == Some(native))
-                })
-        })
 }
 
 fn absent_edge_case(ordinal: usize, states: &[usize], sketch: bool) -> &'static str {
