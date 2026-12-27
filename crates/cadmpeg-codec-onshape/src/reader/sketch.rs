@@ -516,11 +516,17 @@ pub(super) fn map(
         });
         match attachment {
             Ok(stored) => plane = stored,
-            Err(reason) => report.push_coded(
-                native,
-                crate::loss::OnshapeLossCode::SketchPlaneAssumed,
-                format!("{reason}; assumed the support plane's in-plane frame"),
-            ),
+            Err(reason) => {
+                inputs
+                    .assumed_sketch_frames
+                    .borrow_mut()
+                    .insert(sketch_id.as_str().to_owned());
+                report.push_coded(
+                    native,
+                    crate::loss::OnshapeLossCode::SketchPlaneAssumed,
+                    format!("{reason}; assumed the support plane's in-plane frame"),
+                );
+            }
         }
     }
     let frame = SketchFrame::from_json(&plane)?;

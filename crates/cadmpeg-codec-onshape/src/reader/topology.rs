@@ -8,6 +8,7 @@ use serde_json::Value;
 
 mod evaluations;
 mod next;
+mod swept;
 
 const PROFILE_NORMAL_PARALLEL_TOLERANCE: f64 = 1e-9;
 const PROFILE_PLANE_OFFSET_TOLERANCE_MM: f64 = 1e-6;
@@ -127,6 +128,8 @@ pub(crate) struct State {
     edges: BTreeMap<String, Value>,
     absent_edges: BTreeMap<String, String>,
     absent_faces: BTreeMap<String, String>,
+    /// The reason that each query text without a deterministic id names no stored entity.
+    refused_queries: BTreeMap<String, String>,
     complete_vertices: bool,
     vertices: BTreeMap<String, Option<[f64; 3]>>,
     owners: BTreeMap<String, String>,
@@ -151,6 +154,10 @@ pub(crate) struct Inputs<'a> {
     assumed_states: std::cell::RefCell<BTreeSet<usize>>,
     pub(super) sketches: std::cell::RefCell<Vec<super::sketch::SolvedSketch>>,
     blend_states: std::cell::RefCell<BTreeMap<usize, Rc<InputState>>>,
+    /// The sketches whose in-plane frame is an assumption, by their ids.
+    pub(super) assumed_sketch_frames: std::cell::RefCell<BTreeSet<String>>,
+    /// The reason of each refused query text, by the position of its feature.
+    refused_queries: std::cell::RefCell<BTreeMap<usize, BTreeMap<String, String>>>,
 }
 
 fn rollback_indices(bundle: &Bundle<'_>, prefix: &str) -> Mapping<BTreeSet<usize>> {
@@ -284,6 +291,8 @@ impl<'a> Inputs<'a> {
             assumed_states: std::cell::RefCell::default(),
             sketches: std::cell::RefCell::default(),
             blend_states: std::cell::RefCell::default(),
+            assumed_sketch_frames: std::cell::RefCell::default(),
+            refused_queries: std::cell::RefCell::default(),
         }
     }
 
@@ -417,6 +426,7 @@ impl<'a> Inputs<'a> {
                 )?;
                 // The snapshot does not state the body of a vertex or an edge.
                 state.owners.clear();
+                self.state_refused_queries(ordinal, &mut state);
                 return Ok(state);
             }
             return Err(format!(
@@ -493,6 +503,7 @@ impl<'a> Inputs<'a> {
                 }
             }
         }
+        self.state_refused_queries(ordinal, &mut state);
         if matches!(
             feature.get("featureType").and_then(Value::as_str),
             Some("fillet" | "chamfer")
@@ -502,6 +513,12 @@ impl<'a> Inputs<'a> {
                 .insert(ordinal, Rc::new(state.input.clone()));
         }
         Ok(state)
+    }
+
+    fn state_refused_queries(&self, ordinal: usize, state: &mut State) {
+        if let Some(reasons) = self.refused_queries.borrow().get(&ordinal) {
+            state.refused_queries.clone_from(reasons);
+        }
     }
 
     pub(in crate::reader) fn input_state(
@@ -1126,6 +1143,7 @@ fn load_response(
         edges,
         absent_edges: BTreeMap::new(),
         absent_faces: BTreeMap::new(),
+        refused_queries: BTreeMap::new(),
         complete_vertices,
         vertices,
         owners,
@@ -1382,9 +1400,15 @@ impl State {
         for query in queries(feature, key)? {
             let ids = rows(query, "deterministicIds").map_err(refuse)?;
             if ids.is_empty() {
-                return Err(refuse(
-                    "query strings without deterministic ids are not supported yet".into(),
-                ));
+                let reason = query
+                    .get("queryString")
+                    .and_then(Value::as_str)
+                    .and_then(|source| self.refused_queries.get(source))
+                    .map(|reason| format!(": {reason}"))
+                    .unwrap_or_default();
+                return Err(refuse(format!(
+                    "query strings without deterministic ids are not supported yet{reason}"
+                )));
             }
             for entry in ids {
                 let native = entry
@@ -1780,6 +1804,7 @@ impl State {
             live_faces: BTreeSet::new(),
             absent_edges: BTreeMap::new(),
             absent_faces: BTreeMap::new(),
+            refused_queries: BTreeMap::new(),
             complete_vertices: true,
             vertices: BTreeMap::new(),
             owners: BTreeMap::new(),

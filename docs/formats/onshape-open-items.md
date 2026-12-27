@@ -292,6 +292,18 @@ Need: Save a part with planar faces, cylinders, and circular edges rotated to al
 
 Note: Rollback evaluations synthesize the reference direction as the axis crossed with world `+X` (or `+Y` when `|axis.x| >= 0.9`) and charge `history.evaluation-reference-direction-assumed`.
 
+## ONSHAPE-048 — Edge queries without a deterministic id
+
+Question: Which edge does an edge query without a deterministic id select, for each `queryType` and disambiguation?
+
+Known: A `SWEPT_EDGE` query of an extrude can store two sketch curves as `ORIGINAL_DEPENDENCY` originals (`onshape.md`, §3). The two curves share one end, and the rollback state has one straight edge on the line that this end sweeps.
+
+Need: Save one body with a fillet on a swept edge and one on each cap edge, active and suppressed. Compare the query text with the deterministic id that the active feature stores. Repeat for an edge from a sketch point, an edge of a closed curve, two curves that share both ends, curves that cross between their ends, and an edge that a later feature splits.
+
+Conflict: A cap edge query must also select the start or the end cap. No settled field states that choice for an edge.
+
+Note: The decoder reads the two-curve `SWEPT_EDGE` form where exactly one edge matches and charges `history.swept-edge-assumed`. Each other form is refused.
+
 ## ONSHAPE-4408 — Hem fold placement for the outer alignment
 
 Question: Where does the fold of a `sheetMetalHem` with `hemAlignment` `OUTER` lie relative to the selected edge?

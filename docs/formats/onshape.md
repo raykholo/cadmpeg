@@ -285,6 +285,31 @@ whole `Datum`. An end bound with an offset keeps a native reference to the plane
 feature, because the bundle does not state the sign of the offset relative to the
 plane normal. Other operands pick the plane as a whole `Datum`. Neither route
 selects an arbitrary edge or face from a neighbouring state.
+
+A feature of the Part Studio can select an edge with a query that stores no
+deterministic id. The reader reads one such form. It has `queryType`
+`SWEPT_EDGE`, `entityType` `EDGE`, `historyType` `CREATION`, one `operationId`
+`<extrude>.opExtrude` and one `disambiguationData` record with
+`disambiguationType` `ORIGINAL_DEPENDENCY`. The `originals` of that record are
+two `SKETCH_ENTITY` edge queries of one sketch, `<sketch>.wireOp`. The named
+feature is an earlier `extrude`. The two curves are lines or arcs, and they
+have one common end. The extrude sweeps that end to a straight edge that is
+normal to the sketch. The reader compares the line through the common end with
+the line edges of the rollback state before the consuming feature. Exactly one
+edge must lie on it, and the stored states must prove that the named extrude
+made that edge. The query then takes the id of the edge, and the reader charges
+`history.swept-edge-assumed`. A suppressed feature reads in the same way, so
+its resolved query is not a native pick named by the query text.
+
+The reader refuses the query where no edge or more than one edge lies on the
+line, where the curves have no common end or two common ends, where a curve is
+of another kind, where the sketch has an assumed in-plane frame
+(`sketch.plane-assumed`), where the form holds another field, and where the
+rollback state is missing. A custom feature keeps its queries. The loss of a
+refused edge selection of an active feature names the parameter and the reason.
+Other query forms without a deterministic id, `CAP_EDGE` among them, are
+refused by their name (ONSHAPE-048).
+
 Tangent chains follow the response's
 vertex connectivity and edge tangents. A next-face termination requires a
 common first intersection across the complete selected profile.
