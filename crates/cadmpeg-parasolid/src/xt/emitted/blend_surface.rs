@@ -58,6 +58,10 @@ const EXTENT_MARGIN: f64 = 0.05;
 const BREAK_MERGE_SHARE: f64 = 1.0e-6;
 /// Spine-parameter fractions at which a patch interpolates its sections.
 const NODE_FRACTIONS: [f64; 4] = [0.0, 1.0 / 3.0, 2.0 / 3.0, 1.0];
+/// Length in millimetres up to which a patch is not split again. Where the
+/// ball runs past an edge of a support its contact stops there, and no smooth
+/// patch meets the turn, however short it is.
+const TURN_LENGTH_MM: f64 = 1.0e-3;
 /// Spine-parameter fractions at which a patch is measured between its nodes.
 const PROBE_U: [f64; 3] = [1.0 / 6.0, 0.5, 5.0 / 6.0];
 /// Section-parameter fractions at which a patch is measured.
@@ -406,6 +410,20 @@ fn point_miss_hinted(
     Ok(nearest)
 }
 
+/// Whether the end sections of a patch lie within [`TURN_LENGTH_MM`] of each
+/// other.
+fn ends_meet(patch: &Patch) -> bool {
+    [0.0, 0.5, 1.0].into_iter().all(|across| {
+        match (
+            patch_point(&patch.poles, 0.0, across),
+            patch_point(&patch.poles, 1.0, across),
+        ) {
+            (Some(start), Some(end)) => norm(sub(end, start)) <= TURN_LENGTH_MM,
+            _ => false,
+        }
+    })
+}
+
 /// Fit the cache over one stretch of spine.
 fn solve_over(
     ctx: &DecodeContext<'_>,
@@ -435,7 +453,7 @@ fn solve_over(
         let Some(patch) = solver.fit(range)? else {
             return Ok(None);
         };
-        if patch.error <= inputs.tolerance {
+        if patch.error <= inputs.tolerance || (patch.error <= TURN_LENGTH_MM && ends_meet(&patch)) {
             accepted.push(patch);
             continue;
         }
