@@ -605,6 +605,7 @@ pub(super) fn map(
                     ordinal,
                     &producer,
                     topology::OperandKind::Face,
+                    query,
                 )?;
                 json!({"deterministicIds": [face]})
             };

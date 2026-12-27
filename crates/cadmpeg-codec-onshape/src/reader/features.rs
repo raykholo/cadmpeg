@@ -998,6 +998,7 @@ pub(super) fn validate_dependencies(
                         } else {
                             topology::OperandKind::Body
                         },
+                        source,
                     )?
                 };
                 dependencies

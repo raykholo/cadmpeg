@@ -223,7 +223,7 @@ pub(crate) struct Inputs<'a> {
     mid: &'a str,
     sketch_planes: Mapping<BTreeMap<&'a str, Option<&'a Value>>>,
     snapshot: Option<Value>,
-    creators: std::cell::OnceCell<BTreeMap<String, Vec<(usize, &'a str)>>>,
+    creators: std::cell::OnceCell<Creators<'a>>,
     entity_index: std::cell::OnceCell<EntityIndex>,
     final_topology: Option<Value>,
     indices: BTreeSet<usize>,
@@ -712,19 +712,22 @@ impl<'a> Inputs<'a> {
         })
     }
 
-    /// The one entity of the loaded input `state` that `producer` created.
+    /// The one entity of the loaded input `state` that `producer` created. The
+    /// ids that `query` stores must name the same entity.
     pub(crate) fn unique_created(
         &self,
         state: &State,
         ordinal: usize,
         producer: &str,
         kind: OperandKind,
+        query: &Value,
     ) -> Mapping<String> {
-        let source = self
+        let (at, source) = self
             .features
             .iter()
+            .enumerate()
             .take(ordinal)
-            .find(|f| f.get("featureId").and_then(Value::as_str) == Some(producer))
+            .find(|(_, f)| f.get("featureId").and_then(Value::as_str) == Some(producer))
             .ok_or("the created-by feature is unknown or not earlier")?;
         if super::suppression(source)? {
             return Err("the created-by feature is suppressed".into());
@@ -734,84 +737,94 @@ impl<'a> Inputs<'a> {
             OperandKind::Face => state.faces.keys().collect(),
             OperandKind::Edge => state.edges.keys().collect(),
         };
-        let mut selected = candidates.into_iter().filter(|native| {
-            self.producer(ordinal, native, kind)
-                .is_ok_and(|id| id == producer)
-        });
-        let first = selected
-            .next()
-            .ok_or("the created-by query has no proven entity in the input state")?;
-        if selected.next().is_some() {
-            return Err(
-                "the created-by query selects more than one entity in the input state".into(),
-            );
-        }
-        Ok(first.clone())
-    }
-
-    pub(crate) fn body_scope_key(
-        &self,
-        state: &State,
-        ordinal: usize,
-        feature: &Value,
-        key: &str,
-    ) -> Mapping<()> {
-        let mut normalized = feature.clone();
-        for parameter in normalized
-            .get_mut("parameters")
-            .and_then(Value::as_array_mut)
-            .ok_or("feature parameters are missing")?
-        {
-            if parameter.get("parameterId").and_then(Value::as_str) != Some(key) {
-                continue;
-            }
-            for query in parameter
-                .get_mut("queries")
-                .and_then(Value::as_array_mut)
-                .ok_or("scope queries are missing")?
-            {
-                if let Some(producer) = super::sketch::created_by(query, "BODY") {
-                    let body = self.unique_created(state, ordinal, &producer, OperandKind::Body)?;
-                    *query = json!({"deterministicIds": [body]});
-                }
+        let mut selected = Vec::new();
+        for native in candidates {
+            if self.created(ordinal, native, kind, at)? {
+                selected.push(native.as_str());
             }
         }
-        state.body_scope_key(&normalized, key)
+        let stored = optional_rows(query, "deterministicIds")?
+            .iter()
+            .map(|id| id.as_str().ok_or("a selected id is not a string"))
+            .collect::<Result<std::collections::BTreeSet<_>, _>>()?;
+        match selected.as_slice() {
+            [] => Err("the created-by query has no proven entity in the input state".into()),
+            [only] if stored.is_empty() || stored.iter().eq([only]) => Ok((*only).to_owned()),
+            [_] => {
+                Err("the stored ids of the created-by query name another entity than the one its feature created".into())
+            }
+            _ => {
+                Err("the created-by query selects more than one entity in the input state".into())
+            }
+        }
     }
 
-    pub(crate) fn producer(
+    /// Whether the feature at `producer` created the entity `native` of the
+    /// state before `ordinal`. A later change of the entity has no effect.
+    fn created(
         &self,
         ordinal: usize,
         native: &str,
         kind: OperandKind,
-    ) -> Mapping<String> {
-        if let Some(created) = self.snapshot.as_ref().and_then(super::snapshot::creations) {
-            let creators = self.creators.get_or_init(|| {
-                let mut index = BTreeMap::<String, Vec<_>>::new();
-                for (i, feature) in self.features.iter().enumerate() {
-                    let Some(id) = feature.get("featureId").and_then(Value::as_str) else {
-                        continue;
-                    };
-                    let Some(ids) = created.get(id).and_then(Value::as_array) else {
-                        continue;
-                    };
-                    for entity in ids.iter().filter_map(Value::as_str) {
-                        let entries = index.entry(entity.to_owned()).or_default();
-                        if entries.last() != Some(&(i, id)) {
-                            entries.push((i, id));
-                        }
-                    }
-                }
-                index
-            });
-            if let Some(entries) = creators.get(native) {
-                if let [(i, producer), rest @ ..] = entries.as_slice() {
-                    if *i < ordinal && rest.first().is_none_or(|(j, _)| *j >= ordinal) {
-                        return Ok((*producer).to_owned());
+        producer: usize,
+    ) -> Mapping<bool> {
+        if let Some(entries) = self.creators().and_then(|creators| creators.get(native)) {
+            return Ok(entries.iter().any(|(at, _)| *at == producer));
+        }
+        let provenance = self.observed(ordinal)?;
+        let history = provenance
+            .history
+            .get(&kind)
+            .and_then(|by_id| by_id.get(native))
+            .ok_or("an entity of the input state has no stored creation")?;
+        let mut present = false;
+        let mut appearances = Vec::new();
+        for transition in history.iter().take_while(|change| change.at <= ordinal) {
+            if let Some(interval) = transition.interval.as_ref().filter(|_| !present) {
+                appearances.push(interval);
+            }
+            present = transition.interval.is_some();
+        }
+        if !appearances
+            .iter()
+            .any(|interval| interval.contains(&producer))
+        {
+            return Ok(false);
+        }
+        match appearances.as_slice() {
+            [interval] if self.body_features_in(interval)? == [producer] => Ok(true),
+            _ => Err("the creator of an entity of the input state is ambiguous".into()),
+        }
+    }
+
+    /// The features that the snapshot names as creators of each entity.
+    fn creators(&self) -> Option<&Creators<'a>> {
+        let created = self
+            .snapshot
+            .as_ref()
+            .and_then(super::snapshot::creations)?;
+        Some(self.creators.get_or_init(|| {
+            let mut index = Creators::new();
+            for (i, feature) in self.features.iter().enumerate() {
+                let Some(id) = feature.get("featureId").and_then(Value::as_str) else {
+                    continue;
+                };
+                let Some(ids) = created.get(id).and_then(Value::as_array) else {
+                    continue;
+                };
+                for entity in ids.iter().filter_map(Value::as_str) {
+                    let entries = index.entry(entity.to_owned()).or_default();
+                    if entries.last() != Some(&(i, id)) {
+                        entries.push((i, id));
                     }
                 }
             }
-        }
+            index
+        }))
+    }
+
+    /// The changes of each entity through the state before `ordinal`.
+    fn observed(&self, ordinal: usize) -> Mapping<std::cell::RefMut<'_, Provenance<'a>>> {
         let mut provenance = self
             .provenance
             .try_borrow_mut()
@@ -843,6 +856,67 @@ impl<'a> Inputs<'a> {
                 provenance.observe(*index, current)?;
             }
         }
+        Ok(provenance)
+    }
+
+    /// The features of `interval` that can change bodies.
+    fn body_features_in(&self, interval: &std::ops::Range<usize>) -> Mapping<&[usize]> {
+        let position = |limit: usize| {
+            self.body_features
+                .partition_point(|feature| *feature < limit)
+        };
+        self.body_features
+            .get(position(interval.start)..position(interval.end))
+            .ok_or_else(|| "feature dependency rollback range is unresolved".into())
+    }
+
+    pub(crate) fn body_scope_key(
+        &self,
+        state: &State,
+        ordinal: usize,
+        feature: &Value,
+        key: &str,
+    ) -> Mapping<()> {
+        let mut normalized = feature.clone();
+        for parameter in normalized
+            .get_mut("parameters")
+            .and_then(Value::as_array_mut)
+            .ok_or("feature parameters are missing")?
+        {
+            if parameter.get("parameterId").and_then(Value::as_str) != Some(key) {
+                continue;
+            }
+            for query in parameter
+                .get_mut("queries")
+                .and_then(Value::as_array_mut)
+                .ok_or("scope queries are missing")?
+            {
+                if let Some(producer) = super::sketch::created_by(query, "BODY") {
+                    let body =
+                        self.unique_created(state, ordinal, &producer, OperandKind::Body, query)?;
+                    *query = json!({"deterministicIds": [body]});
+                }
+            }
+        }
+        state.body_scope_key(&normalized, key)
+    }
+
+    pub(crate) fn producer(
+        &self,
+        ordinal: usize,
+        native: &str,
+        kind: OperandKind,
+    ) -> Mapping<String> {
+        if let Some([(at, producer), rest @ ..]) = self
+            .creators()
+            .and_then(|creators| creators.get(native))
+            .map(Vec::as_slice)
+        {
+            if *at < ordinal && rest.first().is_none_or(|(next, _)| *next >= ordinal) {
+                return Ok((*producer).to_owned());
+            }
+        }
+        let provenance = self.observed(ordinal)?;
         let history = provenance
             .history
             .get(&kind)
@@ -854,16 +928,7 @@ impl<'a> Inputs<'a> {
             .and_then(|at| history.get(at))
             .and_then(|transition| transition.interval.clone())
             .ok_or("feature dependency topology producer is unresolved")?;
-        let first = self
-            .body_features
-            .partition_point(|feature| *feature < interval.start);
-        let end = self
-            .body_features
-            .partition_point(|feature| *feature < interval.end);
-        let candidates = self
-            .body_features
-            .get(first..end)
-            .ok_or("feature dependency rollback range is unresolved")?;
+        let candidates = self.body_features_in(&interval)?;
         let [producer] = candidates else {
             return Err(if candidates.is_empty() {
                 "feature dependency topology producer is unresolved"
@@ -1121,6 +1186,9 @@ impl PartialEq for Operand<'_> {
 type Parts = BTreeMap<String, Option<String>>;
 
 type Operands<'a> = BTreeMap<OperandKind, BTreeMap<&'a str, Operand<'a>>>;
+
+/// The position and id of each feature that created an entity, by entity id.
+type Creators<'a> = BTreeMap<String, Vec<(usize, &'a str)>>;
 
 struct Transition {
     at: usize,
