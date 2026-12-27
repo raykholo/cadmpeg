@@ -337,10 +337,17 @@ impl<'a> Source<'a> {
 
     /// Whether the second side of a two-sided extrusion travels the same way
     /// as the first, whose travel `reversed` states. An absent
-    /// `secondDirectionOppositeDirection` reads as true.
+    /// `secondDirectionOppositeDirection` reads as true. A
+    /// `secondDirectionOppositeExtrudeDirection` that states another travel is refused.
     fn second_travels_with_first(&self, reversed: bool) -> Reading<bool> {
         let key = "secondDirectionOppositeDirection";
         let opposite = features::parameter(self.record, key).is_err() || self.flag(key)?;
+        let other = "secondDirectionOppositeExtrudeDirection";
+        if features::parameter(self.record, other).is_ok() && self.flag(other)? != opposite {
+            return Err(
+                "the direction rows state different travels of the second extrude side".into(),
+            );
+        }
         Ok(opposite == reversed)
     }
 

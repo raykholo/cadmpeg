@@ -1650,7 +1650,9 @@ the travel of the first side. The two sides travel apart where the flags
 differ and travel the same way where they agree.
 An absent `secondDirectionOppositeDirection` reads as true, so the sides of
 an unreversed extrude travel apart. A `sheetMetalStart` extrusion reads the
-row in the same way.
+row in the same way. An extrude whose
+`secondDirectionOppositeExtrudeDirection` states another travel than that
+reading stays native.
 
 A `BLIND` second side states a start amount of `secondDirectionDepth`, which is
 positive where the two flags differ and negative where they agree.
