@@ -1622,10 +1622,10 @@ it changes sign where the two sides travel the same way.
 
 A query list resolves to the union of its queries. Where the operation takes a
 set (the edges of a fillet or chamfer, the faces that a shell removes, the
-bodies of a body deletion, a `scope` or a `booleanScope`), an id that two
-queries store, or that one query stores twice, selects its entity once. The
-stored ids state the entities, so the reading assumes nothing and charges no
-loss. Mirror seeds keep the refusal for a repeated id.
+bodies of a body deletion), an id that two queries store, or that one query
+stores twice, selects its entity once. The stored ids state the entities, so
+the reading assumes nothing and charges no loss. A `scope`, a `booleanScope`
+and mirror seeds keep the refusal for a repeated id.
 
 `fillet` stores its edge query in `entities`, with `filletType` `EDGE`,
 `crossSection` `CIRCULAR`, `blendControlType` `RADIUS` or `WIDTH`, and the
