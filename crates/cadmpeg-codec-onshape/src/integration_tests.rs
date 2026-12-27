@@ -8,6 +8,7 @@ mod assembly_history;
 mod assembly_identity;
 mod assembly_review;
 mod bundle;
+mod configured_suppression;
 mod curve_pattern;
 mod custom_features;
 mod derived;

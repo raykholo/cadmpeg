@@ -61,6 +61,15 @@ fn configuration(row: &Value) -> Option<BTreeMap<String, String>> {
     Some(map)
 }
 
+/// The configuration that the fetched entry of the member folder `prefix`
+/// states, by configuration parameter id. Empty for a folder of no entry.
+pub(super) fn configured(manifest: &Value, prefix: &str) -> BTreeMap<String, String> {
+    entries(manifest)
+        .find(|(_, fetched)| *fetched == prefix)
+        .and_then(|(entry, _)| configuration(entry))
+        .unwrap_or_default()
+}
+
 pub(super) fn resolve<'a>(manifest: &'a Value, instance: &Value) -> Option<&'a str> {
     let config = configuration(instance)?;
     let identity = |entry: &Value| {
@@ -166,6 +175,24 @@ fn nonempty<'a>(value: &'a Value, key: &str) -> Option<&'a str> {
 mod tests {
     use super::*;
     use cadmpeg_core::json;
+
+    #[test]
+    fn a_fetched_folder_gives_the_configuration_of_its_entry() {
+        let manifest = json!({"external_format":1,"external":[
+            {"documentId":"doc","elementId":"studio","versionId":"v"},
+            {"documentId":"doc","elementId":"studio","versionId":"v","configuration":"V2lkdGg9MC4wMittZXRlcjtDYXBwZWQ9dHJ1ZQ","fetched":"external/1"}
+        ]});
+        assert_eq!(
+            configured(&manifest, "external/1"),
+            BTreeMap::from([
+                ("Capped".to_owned(), "true".to_owned()),
+                ("Width".to_owned(), "0.02 meter".to_owned()),
+            ])
+        );
+        for prefix in ["external/0", "partstudios/studio"] {
+            assert!(configured(&manifest, prefix).is_empty(), "{prefix}");
+        }
+    }
 
     #[test]
     fn fetched_reference_requires_version_and_order_free_configuration() {

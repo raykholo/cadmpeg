@@ -62,7 +62,7 @@ Transferred design records:
 
 - **Typed operations:** sketches, extrudes (whole sketch, regions, entities; blind, through all, symmetric, up to next, up to face), thin extrudes, revolves, sweeps, fillets, chamfers, shells, holes, derived Booleans, and offset datum planes.
 - **Selections and propagation:** face, edge, and Boolean body picks carry deterministic native IDs; edge picks retain stored sample witnesses; tangent propagation maps to an explicit G1 propagation term. Two-setback chamfers assign the first setback along the loop-aligned face and report `onshape/history.chamfer-side-assumed`.
-- **Parameters and constraints:** variables and feature/sketch dimensions project as design parameters with unit declarations and numeric caches where compatible. Unsupported expressions retain source text with `onshape/parameter.expression-text`. Sketch constraints project as design relations on endpoint and center point entities.
+- **Parameters and constraints:** variables and feature/sketch dimensions project as design parameters with unit declarations and numeric caches where compatible. Unsupported expressions retain source text with `onshape/parameter.expression-text`. A suppression that depends on the configuration takes the value of the stored configuration, or reports `onshape/history.suppression-configuration-assumed`. Sketch constraints project as design relations on endpoint and center point entities.
 - **Derived Part Studios:** record linked stored operations pinning source document, version, and element.
 - **Fallbacks:** unprojected features preserve their operation family or type with native parameter options; unprojected parameters mark the feature with `Unstated::Members` and report `onshape/history.parameter-not-projected`.
 

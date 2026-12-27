@@ -4,6 +4,7 @@
 use crate::archive;
 use cadmpeg_core::serde_erase::json;
 mod assembly;
+mod configured_suppression;
 mod derived;
 mod design;
 pub(super) mod expression;
@@ -522,6 +523,10 @@ pub(super) fn read(
     }
     bundle.admit_microversions(ctx, &mid, report)?;
     bundle.admit_topology(ctx, report)?;
+    let entries = bundle.json("manifest.json")?.clone();
+    for (prefix, history) in bundle.feature_lists() {
+        configured_suppression::apply(history, &external::configured(&entries, prefix), report);
+    }
     bundle.apply_solved_sketches(report);
     let manifest = bundle.json("manifest.json")?;
     let elements = rows(manifest, "elements").map_err(Error::Decode)?;

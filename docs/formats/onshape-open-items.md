@@ -492,3 +492,15 @@ Need: Delete and draw again one curve of a selected region, save, and compare th
 Conflict: A region that Onshape resolves differently gives a different profile.
 
 Note: The decoder takes the one region that borders every other listed curve on its side and has at most one curve that is not listed, and charges `sketch.region-missing-entity-assumed`.
+
+## ONSHAPE-066 — Configured suppression without a stored option
+
+Question: Which stored data select the suppression of a feature that depends on a list parameter, and of a feature in a Part Studio whose configuration the bundle does not state?
+
+Known: `suppressionState` lists one suppression for each value of a Boolean parameter, and the configuration string of an `external` entry selects the row (`onshape.md`, feature records). `suppressed` states the last edit.
+
+Need: The feature list of a linked Part Studio with a suppression that depends on a list parameter, with its final bodies. The configuration for which the feature list of the document's own Part Studio is stored.
+
+Conflict: `suppressed` can state the suppression of another configuration, so a feature can act in the design and not in the stored body.
+
+Note: The decoder takes `suppressed` and charges `history.suppression-configuration-assumed`.

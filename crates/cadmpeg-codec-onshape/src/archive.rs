@@ -462,6 +462,12 @@ impl<'a> Bundle<'a> {
             given_up,
         )
     }
+    /// Each captured feature list, with the member folder of its Part Studio.
+    pub(super) fn feature_lists(&mut self) -> impl Iterator<Item = (&str, &mut Value)> {
+        self.json
+            .iter_mut()
+            .filter_map(|(path, value)| Some((path.strip_suffix("/features.json")?, value)))
+    }
     /// Gives each captured sketch the geometry that its studio's
     /// `sketches.json` states for the solved sketch.
     pub(super) fn apply_solved_sketches(&mut self, report: &mut Report) {
