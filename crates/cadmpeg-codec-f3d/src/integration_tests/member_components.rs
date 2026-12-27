@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 //! Component ownership through document and archive decode boundaries.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
 use cadmpeg_ir::ids::ProductDefinitionId;
 use cadmpeg_ir::report::check::RuleName;
@@ -220,4 +220,71 @@ fn a_linked_document_with_further_links_keeps_each_history_in_its_own_file() {
     assert!(outer.iter().all(|owner| !inner.contains(owner)));
     assert_eq!(archived.ir().design.features.len(), 2 * STEPS.len());
     check_findings(archived.ir());
+}
+
+/// Each pick context of `value`, in document order.
+fn contexts(value: &serde_json::Value, found: &mut Vec<serde_json::Value>) {
+    match value {
+        serde_json::Value::Object(fields) => {
+            for (key, value) in fields {
+                if key == "context" && !value.is_null() {
+                    found.push(value.clone());
+                } else {
+                    contexts(value, found);
+                }
+            }
+        }
+        serde_json::Value::Array(values) => {
+            for value in values {
+                contexts(value, found);
+            }
+        }
+        _ => {}
+    }
+}
+
+/// The component and the pick contexts of each feature, by its native record.
+fn stated_places(ir: &CadIr) -> BTreeMap<String, (Option<String>, Vec<serde_json::Value>)> {
+    ir.design
+        .features
+        .iter()
+        .map(|feature| {
+            let native = feature.native_ref.as_ref().expect("a stored step");
+            let mut found = Vec::new();
+            contexts(
+                &cadmpeg_core::serde_erase::json::to_value(feature).unwrap(),
+                &mut found,
+            );
+            let component = feature.component.as_ref().map(|id| id.as_str().to_owned());
+            (native.as_str().to_owned(), (component, found))
+        })
+        .collect()
+}
+
+#[test]
+fn a_plane_of_the_root_component_keeps_its_context_in_a_linked_document() {
+    for member in [
+        &include_bytes!("../../../../corpus/f3d/mirror_bodies_root_origin_plane.f3d")[..],
+        &include_bytes!("../../../../corpus/f3d/mirror_body_root_plane.f3d")[..],
+    ] {
+        let alone = decode_full(member);
+        let root_component = alone.ir().design.scopes[0].definition.as_str().to_owned();
+        let root =
+            f3d_with_identity_xrefs("assembly-design", "root.f3d", &[("member.f3d", XREF_ROLE)]);
+        let archived = decode_full(&f3z_archive(
+            "root.f3d",
+            &[("root.f3d", &root), ("member.f3d", member)],
+        ));
+
+        // The file definition stands for the root component; every other id takes the key.
+        let stated = stated_places(alone.ir());
+        assert!(stated.values().any(|(_, contexts)| !contexts.is_empty()));
+        let expected = serde_json::to_string(&stated)
+            .unwrap()
+            .replace(&root_component, "ROOT")
+            .replace("\"f3d:", "\"f3d:member.f3d@")
+            .replace("ROOT", "f3d:xref:product-definition#member.f3d");
+        let linked = serde_json::to_string(&stated_places(archived.ir())).unwrap();
+        assert_eq!(linked, expected);
+    }
 }
