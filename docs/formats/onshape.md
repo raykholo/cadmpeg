@@ -866,8 +866,10 @@ position and the normal line follow from the references. The decoder then assume
 the normal sense and the in-plane origin and axis and charges
 `plane.frame-assumed` (ONSHAPE-046). An `OFFSET` plane with a non-zero offset
 from such a plane needs a stored sketch frame that proves its side; without it
-the feature stays Native with `plane.not-supported`. A split that keeps one side
-of such a plane is refused.
+the feature stays Native with `plane.not-supported`. With it, the offset plane
+keeps the assumed in-plane origin and axis of its support plane and charges
+`plane.in-plane-axis-assumed`. A split that keeps one side of a plane of assumed
+sense is refused.
 
 The datum keeps its references without a plane value and charges
 `plane.frame-unresolved`, which names the missing fact, for three points on one

@@ -90,7 +90,6 @@ pub(super) fn map(
         if !proved {
             return Err(Refusal::form(OFFSET_SIDE_UNPROVEN));
         }
-        sense_assumed.set(false);
     }
     let plane = OffsetPlane {
         support,
@@ -98,7 +97,9 @@ pub(super) fn map(
         assumed: match (face_supported.get(), flipped) {
             (true, true) => Some(Assumed::FlippedFace),
             (true, false) => Some(Assumed::FaceAxis),
-            (false, _) => sense_assumed.get().then_some(Assumed::Frame),
+            (false, _) if !sense_assumed.get() => None,
+            (false, _) if distance == 0.0 => Some(Assumed::Frame),
+            (false, _) => Some(Assumed::SupportAxis),
         },
         reversed: flipped,
     };
@@ -117,6 +118,9 @@ pub(super) enum Assumed {
     HelixAxis,
     /// The in-plane axis of a plane on references, from a sketch on the plane.
     ConstructedAxis,
+    /// The in-plane origin and axis of an offset plane with a proved side, from a support
+    /// plane of assumed frame.
+    SupportAxis,
     /// The normal sense and the in-plane origin and axis.
     Frame,
 }
@@ -129,6 +133,7 @@ impl Assumed {
             Self::FlippedFace => (OnshapeLossCode::PlaneAxisAssumed, FLIPPED_FACE_ASSUMED),
             Self::HelixAxis => (OnshapeLossCode::PlaneAxisAssumed, HELIX_END_AXIS_ASSUMED),
             Self::ConstructedAxis => (OnshapeLossCode::PlaneAxisAssumed, CONSTRUCTED_AXIS_ASSUMED),
+            Self::SupportAxis => (OnshapeLossCode::PlaneAxisAssumed, SUPPORT_AXIS_ASSUMED),
             Self::Frame => (OnshapeLossCode::PlaneFrameAssumed, FRAME_ASSUMED),
         }
     }
@@ -379,6 +384,8 @@ const HELIX_END_AXIS_ASSUMED: &str = "the in-plane axis of a plane at a helix en
 const FACE_AXIS_ASSUMED: &str = "the in-plane axis of an offset plane on a planar face is taken from the stored x axis of a sketch on the plane (ONSHAPE-009)";
 
 const CONSTRUCTED_AXIS_ASSUMED: &str = "the normal sense and the in-plane origin and axis of a construction plane on selected references are taken from the stored frame of a sketch on the plane (ONSHAPE-009)";
+
+const SUPPORT_AXIS_ASSUMED: &str = "the in-plane origin and axis of the offset plane are those of its support plane, which no stored frame states (ONSHAPE-046)";
 
 const FRAME_ASSUMED: &str = "no sketch on the construction plane stores a frame, so the normal sense and the in-plane origin and axis are assumed from the order and directions of the selected references (ONSHAPE-046)";
 
