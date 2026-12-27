@@ -852,6 +852,10 @@ pub(super) fn hole(
             let preset = features::tip_angle_preset(source.record);
             let omitted = features::tip_angle_omitted(source.record);
             defaulted |= omitted;
+            if omitted {
+                // The default drill point is measured to the shoulder, as `false` states.
+                source.usage.ignore_false(&["depthToTip", "useTipDepth"]);
+            }
             let tip = match preset {
                 Some(tip) => {
                     source.usage.account(&["tipAngleStyle", "tipAngle"]);

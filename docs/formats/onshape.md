@@ -942,7 +942,9 @@ for it. A `Clearance` entry needs no hand. A `Tapped` entry without `hand`
 reads as right-handed, and an omitted `modeled` or `cosmetic` field reads as
 `false`. A blind hole whose record holds none of `tipAngleStyle`, `tipAngle`
 and `tipAngleV2` reads as the Onshape default drill point of 118 degrees with
-the depth measured to the shoulder, which needs no `depthToTip`. The stored
+the depth measured to the shoulder, which needs no `depthToTip`. A stored
+`depthToTip` of `false` states the same reference; `true` has no design field
+beside the default drill point. The stored
 body details of such holes show this reading: the hole adds a cylinder that
 ends at the stated depth and a cone with half-angle 59 degrees whose apex lies
 `radius / tan(59 degrees)` beyond that depth. When the stated depth passes

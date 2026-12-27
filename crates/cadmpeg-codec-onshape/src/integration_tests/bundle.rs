@@ -1046,6 +1046,22 @@ fn a_blind_hole_without_drill_point_rows_has_the_default_drill_point() {
 }
 
 #[test]
+fn a_default_drill_point_agrees_only_with_a_depth_to_the_shoulder() {
+    for (dropped, to_tip) in [
+        (&["tipAngle"][..], false),
+        (&["tipAngle", "depthToTip"][..], true),
+    ] {
+        let added = [json!({"parameterId": "depthToTip", "value": true})];
+        let bytes = hole_with(5, dropped, if to_tip { &added } else { &[] });
+        let (_, report) = read(&bytes).unwrap();
+        let unread = report.losses().iter().any(|l| {
+            l.detail.contains("depthToTip") && l.detail.contains("projected design field")
+        });
+        assert_eq!(unread, to_tip, "{:?}", report.losses());
+    }
+}
+
+#[test]
 fn a_blind_clearance_hole_without_drill_point_rows_has_the_default_drill_point() {
     let bytes = hole_with(
         5,
