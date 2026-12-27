@@ -268,3 +268,102 @@ fn a_bound_that_two_lists_state_binds_one_parameter() {
     let model = read_bytes(Path::new("synthetic.onshape-bundle"), &bytes, &mut report).unwrap();
     assert_eq!(model.ir.design.parameters.len(), 1);
 }
+
+/// Decodes one slider mate whose own row list states `first` and whose
+/// feature response states `last`.
+fn decode_lists(first: &Value, last: &Value) -> (crate::reader::Model, Report) {
+    let mut source = definition();
+    let mut limited = mate("limited", "SLIDER");
+    limited["parameters"] = first.clone();
+    source["rootAssembly"]["features"] = json!([limited]);
+    let bytes = edited(source, |members| {
+        members["assemblies/assembly/features.json"]["features"] =
+            json!([{"featureId":"limited","parameters":last}]);
+    });
+    let mut report = Report::default();
+    let model = read_bytes(Path::new("synthetic.onshape-bundle"), &bytes, &mut report).unwrap();
+    (model, report)
+}
+
+const REPLACED: &str = "the parameter lists state different rows";
+
+fn replaced(report: &Report) -> Vec<String> {
+    let mut details = details(report, ASSUMED);
+    details.retain(|detail| detail.contains(REPLACED));
+    details
+}
+
+#[test]
+fn the_last_list_that_states_a_bound_wins() {
+    let bound =
+        |metres: f64| enabled(&[json!({"parameterId":"limitZMin","value":metres,"units":"meter"})]);
+    let (model, report) = decode_lists(&bound(0.001), &bound(0.002));
+    let Some(ParameterValue::Number(value)) = &lower(&model).value else {
+        panic!("expected a number: {:?}", lower(&model));
+    };
+    assert!((value.get() - 2.0).abs() < 1e-12);
+    assert_eq!(model.ir.design.parameters.len(), 1);
+    let details = replaced(&report);
+    assert_eq!(details.len(), 1, "{:?}", report.losses());
+    assert!(details[0].contains("limitZMin"), "{details:?}");
+    assert!(!details[0].contains("limitsEnabled"), "{details:?}");
+}
+
+#[test]
+fn a_replaced_row_neither_charges_nor_silences_an_offset() {
+    let offset = |on: bool, text: &str| {
+        json!([{"parameterId":"mateOffsetEnabled","value":on},
+            {"parameterId":"offsetX","expression":text,"value":0.0}])
+    };
+    for (first, last, unread) in [
+        (offset(true, "3 mm"), offset(true, "0 mm"), false),
+        (offset(true, "0 mm"), offset(true, "3 mm"), true),
+        (offset(true, "3 mm"), offset(false, "3 mm"), false),
+        (offset(false, "3 mm"), offset(true, "3 mm"), true),
+    ] {
+        let (_, report) = decode_lists(&first, &last);
+        assert_eq!(
+            details(&report, UNRESOLVED).len(),
+            usize::from(unread),
+            "{first} {last}"
+        );
+        assert_eq!(replaced(&report).len(), 1, "{first} {last}");
+    }
+}
+
+#[test]
+fn a_last_row_that_is_not_read_does_not_fall_back_to_an_earlier_list() {
+    let (model, report) = decode_lists(
+        &enabled(&[json!({"parameterId":"limitZMin","expression":"1 mm"})]),
+        &enabled(&[json!({"parameterId":"limitZMin","value":0.5,"units":""})]),
+    );
+    assert!(limits(&model).is_empty());
+    let details = details(&report, UNRESOLVED);
+    assert_eq!(details.len(), 1);
+    assert!(details[0].contains("limitZMin"), "{details:?}");
+}
+
+#[test]
+fn a_row_that_only_an_earlier_list_states_stands() {
+    let (model, report) = decode_lists(
+        &enabled(&[json!({"parameterId":"limitZMin","expression":"1 mm"})]),
+        &enabled(&[]),
+    );
+    lower(&model);
+    assert!(details(&report, UNRESOLVED).is_empty());
+    assert!(replaced(&report).is_empty());
+}
+
+#[test]
+fn rows_that_differ_without_effect_charge_no_replacement() {
+    let row = |name: &str, node: &str, text: &str| {
+        enabled(&[json!({"parameterId":name,"nodeId":node,"expression":text})])
+    };
+    for (first, last) in [
+        (row("limitZMin", "a", "1 mm"), row("limitZMin", "b", "1 mm")),
+        (row("limitXMin", "a", "1 mm"), row("limitXMin", "a", "2 mm")),
+    ] {
+        let (_, report) = decode_lists(&first, &last);
+        assert!(replaced(&report).is_empty(), "{first} {last}");
+    }
+}

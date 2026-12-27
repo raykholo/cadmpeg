@@ -1390,6 +1390,14 @@ mapped mate whose connector path passes through a subassembly reads `matedCS`
 in the coordinates of the placed part and charges
 `assembly.mate-frame-assumed` (ONSHAPE-011). An empty `mateLimits` object states no limits. `mateConnectorsQuery` is a
 connector selection, not a quantity. Neither charges a limit loss.
+Three `parameters` lists can state the rows of a mate: the list of the mate
+feature in the assembly definition, the list in its `featureData`, and the list
+in the assembly feature response. The decoder reads them in this order, and the
+last list that states a `parameterId` gives its row. An earlier row has no
+effect, also where the last row cannot be read. A row that one list states
+stands. Where the lists state different quantities for a limit or offset row
+that has an effect on the mate type, or for its switch, the decoder charges
+`assembly.mate-limits-assumed` with the parameter names (ONSHAPE-011).
 `limitsEnabled` controls all limit rows. When false, stored bounds have no
 effect. `mateOffsetEnabled` controls all offset rows in the same way. Nullable
 quantity rows use `isNull` for absent bounds, with `expression`, `value`, and
