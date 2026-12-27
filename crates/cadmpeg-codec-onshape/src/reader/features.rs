@@ -1081,6 +1081,17 @@ pub(super) fn validate_dependencies(
                             stored_sketch_plane = true;
                             continue 'queries;
                         }
+                        // A fillet can name a face for the edges around it.
+                        Err(reason)
+                            if matches!(
+                                (operation, key),
+                                (Operation::Fillet { .. }, "entities")
+                            ) =>
+                        {
+                            inputs
+                                .producer(ordinal, selected, topology::OperandKind::Face)
+                                .map_err(|_| reason)?
+                        }
                         found => found?,
                     };
                     superseded += explicit
@@ -1624,7 +1635,11 @@ pub(super) fn map(
                 return Err("only circular constant-radius edge fillets are supported yet".into());
             }
             let state = scoped.map_or_else(|| load(inputs, ordinal, feature), Ok)?;
-            let mut edges = state.selection(feature, "entities", topology::OperandKind::Edge)?;
+            let mut edges = if kind == "fillet" {
+                state.fillet_edges(feature, "entities")?
+            } else {
+                state.selection(feature, "entities", topology::OperandKind::Edge)?
+            };
             let tangent = enabled(feature, "tangentPropagation")?;
             if tangent {
                 edges = state.tangent_chain(&edges)?;

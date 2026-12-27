@@ -29,6 +29,8 @@ use crate::reader::id;
 const BODY: &[&str] = &["body"];
 const FACE: &[&str] = &["face"];
 const EDGE: &[&str] = &["edge"];
+/// The seeds of a fillet: an edge, or a face for the edges around it.
+const EDGE_OR_FACE: &[&str] = &["edge", "face"];
 const VERTEX: &[&str] = &["vertex"];
 /// An operand that gives a direction or an axis.
 const DIRECTION: &[&str] = &["edge", "face"];
@@ -201,7 +203,7 @@ impl Input<'_> {
         let FilletSet::Edges { edges, section, .. } = set else {
             return Ok(());
         };
-        self.selection(edges, EDGE)?;
+        self.selection(edges, EDGE_OR_FACE)?;
         if let Some(FilletSize::Variable(stations)) = &mut section.size {
             for station in &mut stations.points {
                 if let StationAt::Parameter {

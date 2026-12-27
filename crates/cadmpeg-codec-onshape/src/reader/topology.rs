@@ -139,6 +139,8 @@ pub(in crate::reader) struct EdgeCircle {
 #[derive(Debug, Clone)]
 pub(in crate::reader) struct InputState {
     pub(in crate::reader) bodies: Vec<String>,
+    /// Every face id, also of a face that has no sample.
+    pub(in crate::reader) face_ids: BTreeSet<String>,
     pub(in crate::reader) samples: Vec<EdgeSample>,
     pub(in crate::reader) faces: Vec<FaceSample>,
 }
@@ -1328,6 +1330,7 @@ fn load_response(
     Ok(State {
         input: InputState {
             bodies: bodies.into_iter().collect(),
+            face_ids: faces.keys().cloned().collect(),
             samples,
             faces: faces_sampled,
         },
@@ -1593,7 +1596,8 @@ impl State {
                 let native = native
                     .as_str()
                     .ok_or("a Boolean scope id is not a string")?;
-                if !selected.insert(native) {
+                // A scope is a set of bodies. A mirror counts its seeds.
+                if !selected.insert(native) && !matches!(key, "booleanScope" | "scope") {
                     return Err("a Boolean scope repeats a deterministic id".into());
                 }
             }
@@ -1612,6 +1616,22 @@ impl State {
         feature: &Value,
         key: &str,
         kind: OperandKind,
+    ) -> Reading<Picked> {
+        self.select(feature, key, kind, false)
+    }
+
+    /// The edges that the query list `key` of a fillet rounds: each selected
+    /// edge, and each edge that bounds a selected face.
+    pub(in crate::reader) fn fillet_edges(&self, feature: &Value, key: &str) -> Reading<Picked> {
+        self.select(feature, key, OperandKind::Edge, true)
+    }
+
+    fn select(
+        &self,
+        feature: &Value,
+        key: &str,
+        kind: OperandKind,
+        faces_give_edges: bool,
     ) -> Reading<Picked> {
         let (kind, stored) = match kind {
             OperandKind::Edge => ("edges", &self.edges),
@@ -1641,6 +1661,25 @@ impl State {
                 let native = entry
                     .as_str()
                     .ok_or_else(|| refuse("a deterministic id is not a string".into()))?;
+                if let Some(face) = self.faces.get(native).filter(|_| faces_give_edges) {
+                    let mut bounded = false;
+                    for lp in rows(face, "loops").map_err(refuse)? {
+                        for coedge in rows(lp, "coedges").map_err(refuse)? {
+                            let edge = text(coedge, "edgeId").map_err(refuse)?;
+                            let (edge, _) = self.edges.get_key_value(edge).ok_or_else(|| {
+                                refuse("a selected face bounds a missing input edge".into())
+                            })?;
+                            selected.insert(edge.as_str());
+                            bounded = true;
+                        }
+                    }
+                    if !bounded {
+                        return Err(refuse(format!(
+                            "the selected face {native} states no boundary edge"
+                        )));
+                    }
+                    continue;
+                }
                 if !stored.contains_key(native) {
                     let detail = if kind == "edges" {
                         self.absent_edges
@@ -1662,9 +1701,7 @@ impl State {
                     };
                     return Err(refuse(format!("deterministic {kind} id {native} is absent at this feature's rollback index{detail}")));
                 }
-                if !selected.insert(native) {
-                    return Err(refuse("a deterministic selection repeats an id".into()));
-                }
+                selected.insert(native);
             }
         }
         Ok(Picked {
@@ -2215,6 +2252,7 @@ impl State {
         Self {
             input: InputState {
                 bodies: Vec::new(),
+                face_ids: BTreeSet::new(),
                 samples: Vec::new(),
                 faces: Vec::new(),
             },

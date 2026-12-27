@@ -651,7 +651,7 @@ fn targets(source: &Source<'_>, default: &'static str, key: &'static str) -> Rea
     let Ok(parameter) = features::parameter(source.record, key) else {
         return Ok(Targets::unread(Anchor::Input));
     };
-    let ids = picks::references(source, key)?;
+    let ids = picks::set_references(source, key)?;
     if ids.is_empty() && crate::reader::query::has_unresolved_ids(parameter) {
         source.usage.remark(key, picks::UNREADABLE);
         return Ok(Targets::unread(Anchor::Input));

@@ -11,7 +11,7 @@ use cadmpeg_core::text::NonBlankString;
 use cadmpeg_ir::design::construction::{
     kinds, Construction, ConstructionInput, InputReference, InputRole, Relation, Subject,
 };
-use cadmpeg_ir::design::names::{NativeName, NativeNameValue};
+use cadmpeg_ir::design::names::{NameKind, NativeName, NativeNameValue};
 use cadmpeg_ir::design::selection::{
     Anchor, Continuity, MemberOrder, Members, NativeOwner, OrderedSelection, PickTarget, Picked,
     Picks, PrincipalEntity, Propagation, RuleTerm, Selection, SelectionRule, Witness,
@@ -206,6 +206,25 @@ pub(super) fn references<'a>(source: &'a Source<'_>, key: &'static str) -> Readi
     }
     Ok(references)
 }
+
+/// `ids` without their repeats. A query list that takes a set selects an
+/// entity once however often its queries name it.
+pub(super) fn distinct(mut ids: Vec<&str>) -> Vec<&str> {
+    let mut seen = std::collections::BTreeSet::new();
+    ids.retain(|id| seen.insert(*id));
+    ids
+}
+
+/// The [`references`] of a query list that takes a set.
+pub(super) fn set_references<'a>(
+    source: &'a Source<'_>,
+    key: &'static str,
+) -> Reading<Vec<&'a str>> {
+    references(source, key).map(distinct)
+}
+
+/// How a query list is read: with its repeats, or as a set.
+type Listed = for<'a, 'b> fn(&'a Source<'b>, &'static str) -> Reading<Vec<&'a str>>;
 
 pub(super) fn edge_picks(
     source: &Source<'_>,
@@ -490,11 +509,29 @@ pub(super) fn selected_in<O: MemberOrder>(
     key: &'static str,
     state: Option<&InputState>,
 ) -> Reading<Selection<O>> {
+    listed_in(source, key, state, references)
+}
+
+/// [`selected_in`] for a query list that takes a set.
+pub(super) fn set_selected_in<O: MemberOrder>(
+    source: &Source<'_>,
+    key: &'static str,
+    state: Option<&InputState>,
+) -> Reading<Selection<O>> {
+    listed_in(source, key, state, set_references)
+}
+
+fn listed_in<O: MemberOrder>(
+    source: &Source<'_>,
+    key: &'static str,
+    state: Option<&InputState>,
+    listed: Listed,
+) -> Reading<Selection<O>> {
     if let Some(target) = plane_target(source, key)? {
         source.usage.account(&[key]);
         return Ok(selection(vec![pick(target)])?);
     }
-    let ids = references(source, key)?;
+    let ids = listed(source, key)?;
     if ids.is_empty() {
         return Err(Refusal::new(
             Cause::Parameter(key.to_owned()),
@@ -558,6 +595,51 @@ fn witness(sample: &EdgeSample) -> Witness {
     }
 }
 
+fn propagation(tangent: bool) -> Propagation {
+    if tangent {
+        Propagation::Connected {
+            continuity: Some(Continuity::G1),
+            angle: None,
+            gap: None,
+        }
+    } else {
+        Propagation::Off
+    }
+}
+
+/// The selection of a fillet that names `faces` beside its `edges`: each face
+/// stands for the edges that bound it. `tangent` is `None` where the record
+/// states no tangent propagation.
+pub(super) fn face_blend<O: MemberOrder>(
+    edges: Vec<Picked>,
+    faces: Vec<Picked>,
+    tangent: Option<bool>,
+) -> Mapping<Selection<O>> {
+    let bounding = SelectionRule::Of {
+        kind: NameKind::Edge,
+    };
+    let terms = [(SelectionRule::Explicit, edges), (bounding, faces)]
+        .into_iter()
+        .filter(|(_, seeds)| !seeds.is_empty())
+        .map(|(rule, seeds)| {
+            Ok(RuleTerm {
+                rule,
+                seeds: Members::new(seeds)?,
+                propagation: tangent.map(propagation),
+            })
+        })
+        .collect::<Mapping<_>>()?;
+    Ok(Selection {
+        at: Anchor::Input,
+        picks: Picks::Rule {
+            terms,
+            excluded: Vec::new(),
+            resolved: None,
+        },
+        native: None,
+    })
+}
+
 pub(super) fn blend<O: MemberOrder>(
     seeds: Vec<Picked>,
     tangent: bool,
@@ -569,15 +651,7 @@ pub(super) fn blend<O: MemberOrder>(
             terms: vec![RuleTerm {
                 rule: SelectionRule::Explicit,
                 seeds: Members::new(seeds)?,
-                propagation: Some(if tangent {
-                    Propagation::Connected {
-                        continuity: Some(Continuity::G1),
-                        angle: None,
-                        gap: None,
-                    }
-                } else {
-                    Propagation::Off
-                }),
+                propagation: Some(propagation(tangent)),
             }],
             excluded: if excluded.is_empty() {
                 Vec::new()
@@ -622,7 +696,23 @@ pub(super) fn selected<O: MemberOrder>(
     source: &Source<'_>,
     key: &'static str,
 ) -> Reading<Selection<O>> {
-    let ids = references(source, key)?;
+    listed_ids(source, key, references)
+}
+
+/// [`selected`] for a query list that takes a set.
+pub(super) fn set_selected<O: MemberOrder>(
+    source: &Source<'_>,
+    key: &'static str,
+) -> Reading<Selection<O>> {
+    listed_ids(source, key, set_references)
+}
+
+fn listed_ids<O: MemberOrder>(
+    source: &Source<'_>,
+    key: &'static str,
+    listed: Listed,
+) -> Reading<Selection<O>> {
+    let ids = listed(source, key)?;
     if ids.is_empty() {
         return Err(Refusal::new(
             Cause::Parameter(key.to_owned()),
