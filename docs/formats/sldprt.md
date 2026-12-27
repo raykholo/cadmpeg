@@ -4780,6 +4780,28 @@ The block of a mesh starts with the block ordinal, the stamp, and the u32 LE num
 
 The native arena `assembly_flexible_parts` holds one record for each flexible part that the root model places: its occurrence, the name of the shape, the references with the circle of each circular edge, and the mesh of each face, in millimetres. A record that states another number of references than it holds has no references. A mesh with another number of tables than its block states is left out.
 
+### 11.10 Visibility inside sub-assemblies
+
+`swHidden` (§11.1) of a component inside a sub-assembly is the state that the sub-assembly's own document gives it. An assembly can hide or show that component for itself. `Contents/CMgr` holds this choice.
+
+`Contents/CMgr` is an MFC `CArchive` serialization. The first object of a class has a class declaration: `ffff`, a u16 LE schema, a u16 LE name length, and the ASCII class name. A later object has a u16 LE tag with bit 15 set, whose other bits are the index of the class. A u16 LE without bit 15 is the index of an object that comes earlier. Indices start at 1. A class declaration takes one index, and the object after it takes the next one.
+
+The state of a component is an object of `moConfig_c`. Its first field is a u32 LE: `1` is hidden, `2` is shown. The next `moExtFeatureList_c` object names the component: a u32 LE count, then that many `moExtFeature_c` objects or indices, from the outermost component to the component itself. A count of 1 names a component of the root model, for which the state agrees with `swHidden`. A `moExtFeature_c` object has these fields:
+
+| Field | Form |
+| --- | --- |
+| Document path | `moCStringHandle_c` object or index; the object holds one framed string (§2) |
+| Document title | `moCStringHandle_c` object or index |
+| Stamp | 7 bytes |
+| Strings | One framed string in files with `swVersion` 8000, two in 9000, four in 17000 and later, where a zero byte comes before the last one |
+| Mark | `ffffffff`, a zero byte, and a u32 LE number |
+| Instance name | `moCStringHandle_c` object or index: `<swName>-<swReferenceNumber>` |
+| Rest | 10 or 12 bytes, a framed string, `ffffffff`, and 4 bytes |
+
+A flexible sub-assembly also has records whose paths start in its own document. The two document names of the first component tell them apart. A path of the decoded document leads from the root model to a component by its instance names.
+
+A choice that differs from the component's own state is an override of the root occurrence, with the path below it and `visible` (CADIR §8.1). When one reference does not lead to an object of its class, no choice is transferred. One `assembly.nested-visibility-not-transferred` loss counts the choices that are not transferred.
+
 ## 12. Codec digests
 
 The `SourceFidelity.codec_digests` of a SLDPRT decode (CADIR §3.1, Rule B) holds the SHA-256 digests below. Each digest covers the canonical JSON of the records its row names, as the decode states them. Each covers values computed with floating-point functions.

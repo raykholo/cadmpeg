@@ -49,6 +49,7 @@ mod joints;
 mod mates;
 mod mirror;
 mod native;
+mod nested_visibility;
 mod solved;
 
 /// Section that holds the component instance tree.
@@ -612,6 +613,9 @@ pub(crate) fn read(
         )));
     }
     let mut projection = native.into_projection();
+    if let Some(manager) = flexible_sections.manager() {
+        nested_visibility::NestedVisibility::read(ctx, manager)?.apply(&mut projection);
+    }
     if ctx.depth() != DecodeDepth::Geometry {
         if let Some(active) = active {
             project_joints(

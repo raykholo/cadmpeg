@@ -118,6 +118,11 @@ impl<'a> Sections<'a> {
         }
     }
 
+    /// The configuration manager section, where the document holds one.
+    pub(super) fn manager(&self) -> Option<&'a [u8]> {
+        self.manager.flatten()
+    }
+
     pub(super) fn push_mesh(&mut self, name: &'a str, payload: &'a [u8]) {
         self.meshes
             .entry(name)

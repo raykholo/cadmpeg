@@ -779,6 +779,9 @@ pub(crate) enum SldprtLossCode {
     /// The assembly gives a flexible part a shape of its own, which is not
     /// transferred; the occurrence keeps the shape of the part document.
     AssemblyFlexiblePartShapeNotTransferred,
+    /// The assembly hides or shows a component inside a sub-assembly, and the
+    /// record of that choice is not resolved.
+    AssemblyNestedVisibilityNotTransferred,
     /// Component documents embedded in the assembly document are not decoded.
     AssemblyEmbeddedDocumentsNotTransferred,
     /// A component mirror feature is stated without its operands.
@@ -1457,6 +1460,9 @@ impl SldprtLossCode {
             Self::AssemblyFlexiblePartShapeNotTransferred => {
                 "assembly.flexible-part-shape-not-transferred"
             }
+            Self::AssemblyNestedVisibilityNotTransferred => {
+                "assembly.nested-visibility-not-transferred"
+            }
             Self::AssemblyEmbeddedDocumentsNotTransferred => {
                 "assembly.embedded-documents-not-transferred"
             }
@@ -1923,6 +1929,7 @@ impl SldprtLossCode {
             | Self::DesignDatumPlaneAxisConstructed
             | Self::DesignDatumPlaneAxisAngled
             | Self::DesignBlendEdgeGeometryUnavailable
+            | Self::AssemblyNestedVisibilityNotTransferred
             | Self::AssemblyFlexiblePlacementsNotTransferred => Severity::Warning,
             Self::AssemblyStructureNotTransferred => Severity::Blocking,
             Self::AssemblyPlacementUnresolved | Self::AssemblyFlexiblePartShapeNotTransferred => {
@@ -2042,6 +2049,7 @@ impl SldprtLossCode {
             | Self::AssemblyPlacementUnresolved
             | Self::AssemblyConfigurationsNotTransferred
             | Self::AssemblyFlexiblePlacementsNotTransferred
+            | Self::AssemblyNestedVisibilityNotTransferred
             | Self::AssemblyFlexiblePartShapeNotTransferred => {
                 LossTaxonomy::AssemblyPlacementsNotTransferred
             }
@@ -2778,6 +2786,7 @@ mod tests {
                 "assembly.configurations-not-transferred",
                 "assembly.flexible-placements-not-transferred",
                 "assembly.flexible-part-shape-not-transferred",
+                "assembly.nested-visibility-not-transferred",
                 "assembly.embedded-documents-not-transferred",
                 "assembly.mirror-not-typed",
                 "assembly.document-link-native",
