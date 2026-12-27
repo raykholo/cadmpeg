@@ -433,7 +433,6 @@ Need: Save one sheet for each `process`, change one control between saves, and c
 Conflict: An off value that changes the final shape needs a loss. A wrong scale basis changes the relief size.
 
 Note: The decoder reads false, an empty query list and a literal zero length as off values without a loss. It keeps every other value as a native option and charges `history.parameter-not-projected`.
-||||||| parent of 5a8cf0b71b2 (onshape: bind a part record without a name by the name of its instances)
 
 
 ## ONSHAPE-050 — Part records without a name
@@ -447,3 +446,25 @@ Need: Save an assembly with two parts of one Part Studio, rename one instance in
 Conflict: A renamed instance can state a name that is not the name of its part.
 
 Note: The decoder takes the part name from the instances when all instances of the part agree and the name is unique among the parts and the final bodies, and charges `assembly.part-name-assumed`.
+
+## ONSHAPE-052 — Hole depth from the sketch plane
+
+Question: Where does a `SKETCH` hole start differ from a `PART` start, and which direction does a hole drill from its sketch plane?
+
+Known: A `PART` start measures from the part and a `SKETCH` start from the sketch plane (`onshape.md`). A face of the rollback state in the sketch plane, around a hole position and facing against the drilling direction, puts the part in that plane at the position.
+
+Need: Save blind and through holes with each start for a sketch above the part, inside it, and on a face of one of two stacked bodies, and compare the final shapes.
+
+Conflict: A different start changes the depth of a blind hole and the first body that a hole cuts.
+
+Note: The decoder reads a `SKETCH` start as the part start only where the rollback state shows the part face at every position. It takes the drilling direction as against the sketch normal. Every other `SKETCH` start charges `history.parameter-not-projected`.
+
+## ONSHAPE-051 — Variable fillet radius law between vertices
+
+Question: Which curve does a variable `fillet` follow between two vertex radii with `smoothTransition` false, and with `smoothTransition` true?
+
+Known: The record stores a radius for each vertex and the `smoothTransition` flag (`onshape.md` §4). It stores no interpolation law and no end slopes.
+
+Need: Save one edge with two different vertex radii twice, with `smoothTransition` false and true, and compare the blend radius at intermediate points of each final body.
+
+Note: The decoder reads false as a linear law and true as a smooth law, and charges `history.fillet-interpolation-assumed`.

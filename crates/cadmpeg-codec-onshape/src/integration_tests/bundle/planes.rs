@@ -281,12 +281,15 @@ fn flipped_plane_on_a_face_opposes_the_outward_face_normal() {
             .any(|loss| loss.detail.contains("ONSHAPE-008")));
         let datum = review::design_operation(&model.ir, "face-datum");
         let plane = &datum["value"]["element"]["value"];
-        assert_eq!(plane["inputs"][0]["reversed"], true);
-        assert_eq!(plane["resolved"]["normal"]["z"], normal);
+        let input = &plane["inputs"][0];
+        assert!(input.get("reversed").is_none());
+        let support = &input["reference"]["value"];
         assert_eq!(
-            plane["inputs"][0]["reference"]["value"]["resolved"]["normal"]["z"],
-            -normal
+            support["after"],
+            json!([{"kind":"flip","value":{"kind":"literal","value":true}}])
         );
+        assert_eq!(support["resolved"]["normal"]["z"], normal);
+        assert_eq!(plane["resolved"]["normal"]["z"], normal);
         let frame = sketch_frame_named(&model, "upper-sketch");
         assert_eq!(frame["origin"]["z"], 3.0);
         assert_eq!(frame["z_axis"]["z"], normal);

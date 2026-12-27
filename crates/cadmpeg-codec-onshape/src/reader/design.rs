@@ -816,6 +816,14 @@ pub(super) fn project<'a>(
                 if let Some((code, assumed)) = assumed {
                     note(notes, code, name, assumed);
                 }
+                if let Some(assumed) = operation::fillet_law_assumed(&operation) {
+                    note(
+                        notes,
+                        OnshapeLossCode::FilletInterpolationAssumed,
+                        name,
+                        assumed,
+                    );
+                }
                 operation
             }
             Err(Fallback { operation, refusal }) => {

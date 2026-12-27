@@ -747,12 +747,12 @@ A `flipNormal` of `true` is read for one form: an `OFFSET` plane on a planar
 face with a zero offset and a stored sketch attachment on the plane. The
 attachment states the frame of the plane. Its normal must be opposite to the
 outward face normal, which is the surface normal for face `orientation` `true`
-and the reversed surface normal for `false` (ONSHAPE-040). The datum keeps the
-outward face normal on its support and states the offset input `reversed`. The
-in-plane axis is the stored sketch x axis, and the decoder charges
-`plane.in-plane-axis-assumed` with both assumptions. A non-zero offset, a
-default or created datum support, or an attachment normal that is not opposite
-to the outward face normal keeps the feature Native with
+and the reversed surface normal for `false` (ONSHAPE-040). The datum states
+the half turn of the face as a step of its support, whose resolved normal is
+the normal of the plane. The in-plane axis is the stored sketch x axis, and
+the decoder charges `plane.in-plane-axis-assumed` with both assumptions. A
+non-zero offset, a default or created datum support, or an attachment normal
+that is not opposite to the outward face normal keeps the feature Native with
 `plane.not-supported`.
 
 Construction-plane parameter `cplaneType` also takes `PLANE_POINT`,
@@ -894,6 +894,32 @@ that is empty, repeats an id, or names an id absent from that state refuses the
 feature to the history loss `onshape/history.not-supported`. `endStyle` selects
 the bore termination. `isTappedThrough` selects thread termination: `true` uses the bore depth;
 `false` uses the finite `tappedDepth` quantity.
+`showTappedDepth` shows a dialog row. On a tapped hole it changes no geometry.
+
+`startStyle` states the hole start: `PART`, `SKETCH` or `PLANE`; `PLANE`
+selects the face in `startBoundEntity`. An older record stores the Boolean
+`startFromSketch`, where `false` means `PART` and `true` means `SKETCH`. When a
+record stores both rows and they disagree, `startStyle` decides the start and
+`startFromSketch` charges `history.parameter-not-projected`.
+
+A `SKETCH` start measures the depth, and starts a through hole, from the sketch
+plane. It equals a `PART` start when every hole position lies on the part in
+that plane. The reader reads it as the part start under these conditions, all
+from the rollback response of the hole (ONSHAPE-052):
+
+- Every position is a sketch point; a whole-sketch pick takes every point and
+  every circle or arc center.
+- Each position lies strictly inside the loops of a `PLANE` face that lies in
+  the sketch plane. The loops are closed chains of line and circle edges.
+- The face belongs to a solid body that no composite consumes and, when
+  `scope` names bodies, to a named body.
+- The outward normal of the face, its surface normal reversed where
+  `orientation` is `false`, is against the drilling direction. The drilling
+  direction is against the sketch normal, or along it when `oppositeDirection`
+  is `true`.
+
+In all other cases the row that decides the start charges
+`history.parameter-not-projected` and names the condition that failed.
 
 The `standardTappedOrClearance` value is a lookup path. Its `standard`,
 `type`, `size`, `pitch` and `engagement` fields identify the table entry.
@@ -1598,22 +1624,28 @@ With `isVariable` true, `vertexSettings` is an array whose items state
 `vertex` (a query that names one edge end vertex) and `vertexRadius`, and can
 state `vertexOtherRadius`, `variableMagnitude`, `variableRho`, and
 `vertexFlipAsymmetric`. The reader decodes the circular variable form: `RADIUS`
-control, `smoothTransition`, `tangentPropagation`, `isAsymmetric`, and
-`vertexFlipAsymmetric` false, empty `pointOnEdgeSettings`, and a literal
-`vertexRadius` in each item. `vertexOtherRadius`, `variableMagnitude`, and
-`variableRho` act only on asymmetric or conic sections; the reader does not read
-them in this form. A stored edge states its start and end vertex ids, in the
-direction of the edge. Each selected edge makes one set. An item gives its
-`vertexRadius` to every end of a selected edge that the item's vertex names.
-A false `smoothTransition` states a linear radius between the two ends. An edge
-with no end that an item names keeps the constant `radius`. An end that no item
-names, on an edge whose other end an item names, takes `radius` and charges
-`history.fillet-end-radius-assumed`. The reader refuses a vertex that is not an
-end of a selected edge, two items that name one vertex, an edge without two
-distinct end vertex ids, a `vertexRadius` formula, and an item parameter outside
-this form. A feature parameter outside this form charges
-`history.parameter-not-projected`. The history replay refuses a variable
-fillet.
+control; `tangentPropagation`, `isAsymmetric`, and `vertexFlipAsymmetric`
+false; empty `pointOnEdgeSettings`; and a literal `vertexRadius` in each item.
+`vertexOtherRadius`, `variableMagnitude`, and `variableRho` act only on
+asymmetric or conic sections; the reader does not read them in this form.
+
+A stored edge states its start and end vertex ids, in the direction of the
+edge. Each selected edge makes one set. An item gives its `vertexRadius` to
+every end of a selected edge that the item's vertex names. An edge with no end
+that an item names keeps the constant `radius`. Each other edge states a radius
+at fraction 0 and at fraction 1. An end that no item names on such an edge
+takes `radius` and charges `history.fillet-end-radius-assumed`.
+`smoothTransition` states the law between the two radii: false is read as
+linear and true as smooth, with `history.fillet-interpolation-assumed`
+(ONSHAPE-051).
+
+The fillet stays native, and the reason names the parameter, for a vertex that
+is not an end of a selected edge, two items that name one vertex, an edge
+without two distinct end vertex ids, a `vertexRadius` formula, a zero radius at
+both ends of an edge, an item parameter outside this form, a non-empty
+`pointOnEdgeSettings`, and a cross section other than `CIRCULAR`. A feature
+parameter outside this form charges `history.parameter-not-projected`. The
+history replay refuses a variable fillet.
 
 `deleteBodies` stores its body query in `entities`. The
 `compositePartOption` value `DELETE` removes the selected bodies;
