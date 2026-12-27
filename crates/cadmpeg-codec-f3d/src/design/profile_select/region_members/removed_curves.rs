@@ -6,7 +6,9 @@ use crate::design::profile_select::ScopedExtrudeProfileResolution;
 use crate::design::profiles::PlanarProfileRef;
 use crate::design::sketches::{Sketch, SketchEntity};
 use crate::records::sketch_geometry::SketchCurveIdentity;
-use crate::records::topology::sketch_profile::DesignSketchProfileOperand;
+use crate::records::topology::sketch_profile::{
+    DesignSketchProfileOperand, DesignSketchProfileRegion,
+};
 use cadmpeg_core::CodecError;
 
 /// The regions that the surviving curves of the selection bound.
@@ -15,6 +17,8 @@ use cadmpeg_core::CodecError;
 /// a boundary loop has no surviving curve. The curves that the Sketch gained
 /// after the selection was stored take no part. The surviving members pass the
 /// same boundary and composition rules as a selection without removed curves.
+/// `None` too when a loop keeps only some of the pieces of a single curve: the
+/// removed curves cut that curve, and they bounded the rest of the loop.
 pub(in crate::design::profile_select) fn resolve_surviving(
     stream: &str,
     profile: &DesignSketchProfileOperand,
@@ -50,7 +54,12 @@ pub(in crate::design::profile_select) fn resolve_surviving(
         if ring.members.is_empty() {
             return Ok(None);
         }
-        removed |= ring.members.len() != named;
+        if ring.members.len() != named {
+            removed = true;
+            if is_part_of_one_curve(ring) {
+                return Ok(None);
+            }
+        }
     }
     if !removed {
         return Ok(None);
@@ -75,4 +84,20 @@ pub(in crate::design::profile_select) fn resolve_surviving(
         },
         true,
     )
+}
+
+/// Whether `ring` names one curve only, and not all of its pieces.
+fn is_part_of_one_curve(ring: &DesignSketchProfileRegion) -> bool {
+    let Some((first, rest)) = ring.members.split_first() else {
+        return false;
+    };
+    let pieces = ring
+        .members
+        .iter()
+        .map(|member| u32::from(member.incidence_values[0]))
+        .collect::<std::collections::BTreeSet<_>>();
+    rest.iter()
+        .all(|member| member.curve_primary_id == first.curve_primary_id)
+        && cadmpeg_core::decode::u64_from_index(pieces.len())
+            < u64::from(u32::from(first.incidence_values[1]))
 }

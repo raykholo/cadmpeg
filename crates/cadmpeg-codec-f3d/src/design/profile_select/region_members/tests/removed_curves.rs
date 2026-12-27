@@ -147,6 +147,17 @@ fn surviving_curves_that_run_against_one_another_select_no_region() {
 }
 
 #[test]
+fn a_loop_that_keeps_a_piece_of_one_curve_selects_no_region() {
+    // The removed curve 5 divided the disc, and the selection takes one side.
+    let half: [StoredMember; 2] = [(2, 0, [1, 2]), (5, 0, [1, 1])];
+    let whole: [StoredMember; 3] = [(2, 0, [1, 2]), (2, 0, [2, 2]), (5, 0, [1, 1])];
+    let (entities, curves) = (slot_over_disc(), slot_curves());
+    let selected = |ring: &[StoredMember]| surviving(&selection(ring, &[ring]), &entities, &curves);
+    assert!(selected(&half).is_none());
+    assert!(selected(&whole).is_some());
+}
+
+#[test]
 fn a_loop_without_a_surviving_curve_selects_no_region() {
     let entities = slot_over_disc();
     let profile = selection(&WHOLE, &[&[(5, 0, [1, 1])], &SLOT]);
