@@ -29,6 +29,7 @@ cadmpeg_ir::loss_codes! {
     DirectoryMetadataNoncanonical => "directory.metadata-noncanonical",
     OccurrenceExpansionOutputTruncated => "occurrence.expansion-output-truncated",
     OccurrenceExpansionDepthTruncated => "occurrence.expansion-depth-truncated",
+    OccurrenceExpansionCyclic => "occurrence.expansion-cyclic",
     OccurrenceRootInferenceBlocked => "occurrence.root-inference-blocked",
     OccurrencePlacementMalformed => "occurrence.placement-malformed",
     ProductMemberNotRepresented => "product.member-not-represented",
@@ -173,6 +174,7 @@ impl IgesLossCode {
             }
             Self::OccurrenceExpansionOutputTruncated
             | Self::OccurrenceExpansionDepthTruncated
+            | Self::OccurrenceExpansionCyclic
             | Self::OccurrenceRootInferenceBlocked
             | Self::OccurrencePlacementMalformed
             | Self::ProductMemberNotRepresented
@@ -301,6 +303,7 @@ impl IgesLossCode {
             Self::VertexToleranceWidened
             | Self::OccurrenceExpansionOutputTruncated
             | Self::OccurrenceExpansionDepthTruncated
+            | Self::OccurrenceExpansionCyclic
             | Self::OccurrenceRootInferenceBlocked
             | Self::OccurrencePlacementMalformed
             | Self::ProjectionInvalid => LossTaxonomy::DecodeDiagnostic,
@@ -458,6 +461,7 @@ mod tests {
                 "directory.metadata-noncanonical",
                 "occurrence.expansion-output-truncated",
                 "occurrence.expansion-depth-truncated",
+                "occurrence.expansion-cyclic",
                 "occurrence.root-inference-blocked",
                 "occurrence.placement-malformed",
                 "product.member-not-represented",

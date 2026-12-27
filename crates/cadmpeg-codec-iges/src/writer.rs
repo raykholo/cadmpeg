@@ -9,7 +9,7 @@ use crate::card::write::CardWriter;
 use crate::directory::{integer_field, render_field};
 use crate::entities::curve_conversion::{ANGULAR_TOLERANCE, TURN_ARCS};
 use crate::entities::geometry::{
-    classify_control_point_plane, curve_is_line, spline_endpoints_coincide, spline_plane_tolerance,
+    classify_control_point_plane, curve_is_line, distance_coincides, spline_plane_tolerance,
     ControlPointPlane,
 };
 use crate::entities::surfaces::surface_boundary_is_closed;
@@ -18,11 +18,7 @@ use crate::loss::IgesLossCode;
 use cadmpeg_core::decode::DecodeContext;
 use cadmpeg_core::text::NamedCount;
 use cadmpeg_core::CodecError;
-use cadmpeg_ir::codec::write::edge_ranges::{
-    edges_with_directed_uses, state_edge_ranges, EdgeRangeNotes,
-};
 use cadmpeg_ir::codec::write::required_edge_ends;
-use cadmpeg_ir::codec::write::solved_form_pcurves::{undrawn_message, with_redrawn_pcurves};
 use cadmpeg_ir::codec::write::{
     output_empty, ArenaCoverage, ArenaDisposition, ArenaDispositions, ExportBody,
     NativeDispositions, WritePath,
@@ -53,6 +49,7 @@ use cadmpeg_ir::report::{
     loss::LossNote,
 };
 use cadmpeg_ir::scalar::{FiniteReal, Length};
+use cadmpeg_ir::schema::EntitySchema;
 use cadmpeg_ir::topology::loop_order::open_joints;
 use cadmpeg_ir::topology::radial_rings::ring;
 use cadmpeg_ir::topology::shell_components::{connected_faces, Join};
@@ -63,6 +60,8 @@ use cadmpeg_ir::topology::{
 use cadmpeg_ir::units::FinitePoint3;
 use cadmpeg_ir::units::{FinitePoint2, FiniteVector, OrthonormalFrame3};
 use cadmpeg_ir::CadIr;
+use cadmpeg_lower::edge_ranges::{edges_with_directed_uses, state_edge_ranges, EdgeRangeNotes};
+use cadmpeg_lower::solved_form_pcurves::{undrawn_message, with_redrawn_pcurves};
 use std::borrow::Cow;
 use std::collections::{BTreeMap, BTreeSet};
 use std::f64::consts::TAU;
@@ -194,8 +193,8 @@ fn body(
         let mut body = ExportBody::new(
             bytes,
             EntityCensus {
-                basis: CensusBasis::TargetRecords,
                 counts: cadmpeg_ir::CensusKey::count_map(counts),
+                ..EntityCensus::new(CensusBasis::TargetRecords)
             },
             write_path,
             coverage,
@@ -827,13 +826,12 @@ fn written_part(
         },
         &mut range_losses,
     )?;
-    let lowering =
-        cadmpeg_ir::codec::write::subset_lowering::lower_subset_curves(ranged.as_ref(), |curve| {
-            curve
-                .geometry
-                .solved()
-                .is_none_or(|solved| flatten_curve(solved).is_err())
-        });
+    let lowering = cadmpeg_lower::subset_lowering::lower_subset_curves(ranged.as_ref(), |curve| {
+        curve
+            .geometry
+            .solved()
+            .is_none_or(|solved| flatten_curve(solved).is_err())
+    });
     if let Some(subset) = lowering.unlowered.into_iter().next() {
         return Err(naming(subset.curve.as_str())(subset.error));
     }
@@ -1141,16 +1139,12 @@ fn append_free_edge(
             edge.id
         ))
     })?;
-    let curve = index
-        .curves
-        .get(curve_id.as_str())
-        .copied()
-        .ok_or_else(|| {
-            CodecError::malformed(format_args!(
-                "IGES edge {} references missing curve {}",
-                edge.id, curve_id
-            ))
-        })?;
+    let curve = index.records.curves(curve_id.as_str()).ok_or_else(|| {
+        CodecError::malformed(format_args!(
+            "IGES edge {} references missing curve {}",
+            edge.id, curve_id
+        ))
+    })?;
     if ownership
         .status(curve.source_object.as_ref())
         .is_physically_dependent()
@@ -1234,7 +1228,7 @@ fn reject_owned_wire_topology(index: &TopologyIndex<'_>) -> Result<(), Unwritten
         .filter(|body| body.kind == BodyKind::Wire)
     {
         named(body.id.as_str(), || {
-            let regions = complete_regions(ir, &body.id)?;
+            let regions = complete_regions(index, &body.id)?;
             if regions.is_empty() {
                 return Err(CodecError::malformed(format_args!(
                     "IGES wire body {} has no region",
@@ -1246,7 +1240,7 @@ fn reject_owned_wire_topology(index: &TopologyIndex<'_>) -> Result<(), Unwritten
             let mut edge_ids = BTreeSet::new();
             let mut vertex_owners = BTreeMap::new();
             for region in regions {
-                let region_shells = complete_shells(ir, region)?;
+                let region_shells = complete_shells(index, region)?;
                 if region_shells.is_empty() {
                     return Err(CodecError::malformed(format_args!(
                         "IGES wire region {} has no shell",
@@ -1255,16 +1249,12 @@ fn reject_owned_wire_topology(index: &TopologyIndex<'_>) -> Result<(), Unwritten
                     .into());
                 }
                 for shell_id in region_shells {
-                    let shell = index
-                        .shells
-                        .get(shell_id.as_str())
-                        .copied()
-                        .ok_or_else(|| {
-                            CodecError::malformed(format_args!(
-                                "IGES wire region {} references missing shell {}",
-                                region.id, shell_id
-                            ))
-                        })?;
+                    let shell = index.records.shells(shell_id.as_str()).ok_or_else(|| {
+                        CodecError::malformed(format_args!(
+                            "IGES wire region {} references missing shell {}",
+                            region.id, shell_id
+                        ))
+                    })?;
                     if shell.region != region.id {
                         return Err(CodecError::malformed(format_args!(
                             "IGES wire shell {} is not owned by region {}",
@@ -1280,14 +1270,14 @@ fn reject_owned_wire_topology(index: &TopologyIndex<'_>) -> Result<(), Unwritten
                             ))
                             .into());
                         }
-                        let edge = index.edges.get(edge_id.as_str()).copied().ok_or_else(|| {
+                        let edge = index.records.edges(edge_id.as_str()).ok_or_else(|| {
                             CodecError::malformed(format_args!(
                                 "IGES wire shell {} references missing edge {}",
                                 shell.id, edge_id
                             ))
                         })?;
                         for vertex_id in edge.vertices() {
-                            if !index.vertices.contains_key(vertex_id.as_str()) {
+                            if index.records.vertices(vertex_id.as_str()).is_none() {
                                 return Err(CodecError::malformed(format_args!(
                                     "IGES wire edge {} references missing vertex {}",
                                     edge.id, vertex_id
@@ -1333,7 +1323,7 @@ fn reject_owned_wire_topology(index: &TopologyIndex<'_>) -> Result<(), Unwritten
     let mut free_vertices = BTreeSet::new();
     for shell in &ir.geometry.shells {
         for vertex_id in shell.free_vertices() {
-            if !index.vertices.contains_key(vertex_id.as_str()) {
+            if index.records.vertices(vertex_id.as_str()).is_none() {
                 return Err(naming(shell.id.as_str())(CodecError::malformed(
                     format_args!(
                         "IGES shell {} references missing free vertex {}",
@@ -1551,19 +1541,28 @@ fn ensure_version_support(
     Ok(())
 }
 
-fn complete_shells<'r>(ir: &CadIr, region: &'r Region) -> Result<&'r [ShellId], CodecError> {
-    ir.geometry.complete_shells(region).ok_or_else(|| {
-        CodecError::NotImplemented(format!(
-            "IGES writer does not write region {}, which does not state every shell or face",
-            region.id
-        ))
-    })
+fn complete_shells<'ir>(
+    index: &TopologyIndex<'ir>,
+    region: &'ir Region,
+) -> Result<&'ir [ShellId], CodecError> {
+    index
+        .model
+        .child_lists()
+        .complete_shells(region)
+        .ok_or_else(|| {
+            CodecError::NotImplemented(format!(
+                "IGES writer does not write region {}, which does not state every shell or face",
+                region.id
+            ))
+        })
 }
 
-fn complete_regions<'r>(ir: &'r CadIr, body: &BodyId) -> Result<Vec<&'r Region>, CodecError> {
-    ir.geometry
+fn complete_regions<'a, 'ir>(
+    index: &'a TopologyIndex<'ir>,
+    body: &BodyId,
+) -> Result<&'a [&'ir Region], CodecError> {
+    (index.model.child_lists())
         .complete_body_regions(body)
-        .map(Iterator::collect)
         .ok_or_else(|| {
             CodecError::NotImplemented(format!(
                 "IGES writer does not write body {body}, which does not state every region"
@@ -1629,13 +1628,8 @@ fn has_brep_topology(ir: &CadIr) -> bool {
     }) {
         return true;
     }
-    let mut edge_use_counts = BTreeMap::new();
-    for coedge in &ir.geometry.coedges {
-        *edge_use_counts
-            .entry(coedge.edge.as_str())
-            .or_insert(0_usize) += 1;
-    }
-    if edge_use_counts.values().any(|count| *count > 1) {
+    let used_edges = ir.geometry.coedges.iter().map(|coedge| &coedge.edge);
+    if !cadmpeg_core::decode::repeated_keys(used_edges).is_empty() {
         return true;
     }
     if ir.geometry.bodies.iter().any(|body| {
@@ -1648,11 +1642,8 @@ fn has_brep_topology(ir: &CadIr) -> bool {
     }) {
         return true;
     }
-    let mut shell_face_counts = BTreeMap::new();
-    for face in &ir.geometry.faces {
-        *shell_face_counts.entry(&face.shell).or_insert(0_usize) += 1;
-    }
-    shell_face_counts.values().any(|count| *count > 1)
+    let face_shells = ir.geometry.faces.iter().map(|face| &face.shell);
+    !cadmpeg_core::decode::repeated_keys(face_shells).is_empty()
 }
 
 const NAMED_CARRIERS: usize = 3;
@@ -1679,7 +1670,7 @@ fn procedural_reduction_losses(index: &TopologyIndex<'_>) -> Result<Vec<LossNote
                     procedural.id
                 ))
             })?;
-        let surface = index.surfaces.get(owner.as_str()).copied().ok_or_else(|| {
+        let surface = index.records.surfaces(owner.as_str()).ok_or_else(|| {
             CodecError::malformed(format_args!(
                 "IGES procedural surface {} references missing solved surface {}",
                 procedural.id, owner
@@ -1718,7 +1709,7 @@ fn procedural_reduction_losses(index: &TopologyIndex<'_>) -> Result<Vec<LossNote
                     procedural.id
                 ))
             })?;
-        let curve = index.curves.get(owner.as_str()).copied().ok_or_else(|| {
+        let curve = index.records.curves(owner.as_str()).ok_or_else(|| {
             CodecError::malformed(format_args!(
                 "IGES procedural curve {} references missing solved curve {}",
                 procedural.id, owner
@@ -1847,14 +1838,13 @@ struct ValidatedTopology<'a> {
     surfaces: BTreeMap<&'a str, &'a cadmpeg_ir::geometry::Surface>,
 }
 
-fn retain_used<'a, T, U: Ord + std::borrow::Borrow<str>>(
-    records: &BTreeMap<&'a str, &'a T>,
+fn retain_used<'a, T: EntitySchema, U: Ord + std::borrow::Borrow<str>>(
     used: &BTreeSet<U>,
+    record: impl Fn(&str) -> Option<&'a T>,
 ) -> BTreeMap<&'a str, &'a T> {
-    records
-        .iter()
-        .filter(|(id, _)| used.contains(**id))
-        .map(|(id, record)| (*id, *record))
+    used.iter()
+        .filter_map(|id| record(id.borrow()))
+        .map(|record| (record.identity(), record))
         .collect()
 }
 
@@ -1911,7 +1901,7 @@ fn validate_brep_topology<'a>(
                 ))
                 .into());
             }
-            let regions = complete_regions(ir, &body.id)?;
+            let regions = complete_regions(index, &body.id)?;
             let [region] = regions[..] else {
                 return Err(CodecError::NotImplemented(format!(
                     "IGES B-rep writer requires one region per body ({})",
@@ -1919,7 +1909,7 @@ fn validate_brep_topology<'a>(
                 ))
                 .into());
             };
-            let region_shells = complete_shells(ir, region)?;
+            let region_shells = complete_shells(index, region)?;
             if region_shells.is_empty() {
                 return Err(CodecError::malformed(format_args!(
                     "IGES region {} is not a nonempty region of body {}",
@@ -1939,16 +1929,12 @@ fn validate_brep_topology<'a>(
                 .into());
             }
             for shell_id in region_shells {
-                let shell = index
-                    .shells
-                    .get(shell_id.as_str())
-                    .copied()
-                    .ok_or_else(|| {
-                        CodecError::malformed(format_args!(
-                            "IGES region {} references missing shell {}",
-                            region.id, shell_id
-                        ))
-                    })?;
+                let shell = index.records.shells(shell_id.as_str()).ok_or_else(|| {
+                    CodecError::malformed(format_args!(
+                        "IGES region {} references missing shell {}",
+                        region.id, shell_id
+                    ))
+                })?;
                 let shell_faces = ir
                     .geometry
                     .stated_shell_faces(&shell.id)
@@ -2014,22 +2000,22 @@ fn validate_brep_topology<'a>(
                             ))
                             .into());
                         }
-                        let surface = index
-                            .surfaces
-                            .get(face.surface.as_str())
-                            .copied()
-                            .ok_or_else(|| {
-                                CodecError::malformed(format_args!(
-                                    "IGES face {} references missing surface {}",
-                                    face.id, face.surface
-                                ))
-                            })?;
+                        let surface =
+                            index
+                                .records
+                                .surfaces(face.surface.as_str())
+                                .ok_or_else(|| {
+                                    CodecError::malformed(format_args!(
+                                        "IGES face {} references missing surface {}",
+                                        face.id, face.surface
+                                    ))
+                                })?;
                         surface_entities_for_ir(ctx, ir, surface, 0, version)?;
                         if matches!(
                             surface.geometry,
                             SurfaceGeometry::Solved(SolvedSurfaceGeometry::Cylinder(_))
                         ) && boundary.iter().any(|loop_id| {
-                            let Some(loop_) = index.loops.get(loop_id.as_str()).copied() else {
+                            let Some(loop_) = index.records.loops(loop_id.as_str()) else {
                                 return false;
                             };
                             loop_.coedges().len() == 2
@@ -2038,9 +2024,8 @@ fn validate_brep_topology<'a>(
                                     .iter()
                                     .filter_map(|coedge_id| {
                                         index
-                                            .coedges
-                                            .get(coedge_id.as_str())
-                                            .copied()
+                                            .records
+                                            .coedges(coedge_id.as_str())
                                             .map(|coedge| coedge.edge.as_str())
                                     })
                                     .collect::<std::collections::BTreeSet<_>>()
@@ -2053,13 +2038,12 @@ fn validate_brep_topology<'a>(
                     )).into());
                         }
                         for loop_id in boundary {
-                            let loop_ =
-                                index.loops.get(loop_id.as_str()).copied().ok_or_else(|| {
-                                    CodecError::malformed(format_args!(
-                                        "IGES face {} references missing loop {}",
-                                        face.id, loop_id
-                                    ))
-                                })?;
+                            let loop_ = index.records.loops(loop_id.as_str()).ok_or_else(|| {
+                                CodecError::malformed(format_args!(
+                                    "IGES face {} references missing loop {}",
+                                    face.id, loop_id
+                                ))
+                            })?;
                             if loop_.face != face.id {
                                 return Err(CodecError::malformed(format_args!(
                                     "IGES loop {} is not a valid loop of face {}",
@@ -2077,14 +2061,12 @@ fn validate_brep_topology<'a>(
                             }
                             for coedge_id in loop_.coedges() {
                                 let coedge =
-                                    index.coedges.get(coedge_id.as_str()).copied().ok_or_else(
-                                        || {
-                                            CodecError::malformed(format_args!(
-                                                "IGES loop {} references missing coedge {}",
-                                                loop_.id, coedge_id
-                                            ))
-                                        },
-                                    )?;
+                                    index.records.coedges(coedge_id.as_str()).ok_or_else(|| {
+                                        CodecError::malformed(format_args!(
+                                            "IGES loop {} references missing coedge {}",
+                                            loop_.id, coedge_id
+                                        ))
+                                    })?;
                                 if coedge.owner_loop != loop_.id || coedge.use_curve.is_some() {
                                     return Err(CodecError::malformed(format_args!(
                                         "IGES coedge {} is not a valid loop use",
@@ -2148,15 +2130,15 @@ fn validate_brep_topology<'a>(
                             ))
                                     .into());
                                 }
-                                let vertex =
-                                    index.vertices.get(vertex_id.as_str()).copied().ok_or_else(
-                                        || {
-                                            CodecError::malformed(format_args!(
-                                                "IGES loop {} references missing vertex {}",
-                                                loop_.id, vertex_id
-                                            ))
-                                        },
-                                    )?;
+                                let vertex = index
+                                    .records
+                                    .vertices(vertex_id.as_str())
+                                    .ok_or_else(|| {
+                                        CodecError::malformed(format_args!(
+                                            "IGES loop {} references missing vertex {}",
+                                            loop_.id, vertex_id
+                                        ))
+                                    })?;
                                 used_vertices.insert(vertex.id.as_str().to_owned());
                                 let position = point_position(index, &vertex.point)?.get();
                                 let orientation = PcurveOrientationContext {
@@ -2206,16 +2188,12 @@ fn validate_brep_topology<'a>(
         .iter()
         .filter(|region| supported_body_ids.contains(&region.body))
         .count();
-    let supported_shell_count = ir
-        .geometry
-        .shells
-        .iter()
-        .filter(|shell| {
-            ir.geometry.regions.iter().any(|region| {
-                supported_body_ids.contains(&region.body)
-                    && region.stated_shells().any(|listed| listed == &shell.id)
-            })
-        })
+    let listed_shells = (ir.geometry.regions.iter())
+        .filter(|region| supported_body_ids.contains(&region.body))
+        .flat_map(Region::stated_shells)
+        .collect::<std::collections::BTreeSet<_>>();
+    let supported_shell_count = (ir.geometry.shells.iter())
+        .filter(|shell| listed_shells.contains(&shell.id))
         .count();
     if owned_regions.len() != supported_region_count
         || owned_shells.len() != supported_shell_count
@@ -2247,10 +2225,10 @@ fn validate_brep_topology<'a>(
         named(edge_id, || {
             let used: Vec<&Coedge> = uses
                 .iter()
-                .filter_map(|coedge| index.coedges.get(coedge.as_str()).copied())
+                .filter_map(|coedge| index.records.coedges(coedge.as_str()))
                 .collect();
             let next = |coedge: &str| {
-                let coedge = index.coedges.get(coedge)?;
+                let coedge = index.records.coedges(coedge)?;
                 (coedge.edge.as_str() == edge_id).then(|| coedge.radial_next.as_str())
             };
             if used
@@ -2286,10 +2264,10 @@ fn validate_brep_topology<'a>(
     Ok(ValidatedTopology {
         index,
         version,
-        loops: retain_used(&index.loops, &used_loops),
-        coedges: retain_used(&index.coedges, &used_coedges),
-        pcurves: retain_used(&index.pcurves, &used_pcurves),
-        surfaces: retain_used(&index.surfaces, &used_surfaces),
+        loops: retain_used(&used_loops, |id| index.records.loops(id)),
+        coedges: retain_used(&used_coedges, |id| index.records.coedges(id)),
+        pcurves: retain_used(&used_pcurves, |id| index.records.pcurves(id)),
+        surfaces: retain_used(&used_surfaces, |id| index.records.surfaces(id)),
     })
 }
 
@@ -2308,18 +2286,18 @@ fn brep_entities(
     let version = topology.version;
     let mut topology_point_ids = std::collections::BTreeSet::new();
     for coedge in topology.coedges.values() {
-        let Some(edge) = index.edges.get(coedge.edge.as_str()).copied() else {
+        let Some(edge) = index.records.edges(coedge.edge.as_str()) else {
             continue;
         };
         for vertex_id in edge.vertices() {
-            if let Some(vertex) = index.vertices.get(vertex_id.as_str()).copied() {
+            if let Some(vertex) = index.records.vertices(vertex_id.as_str()) {
                 topology_point_ids.insert(vertex.point.as_str().to_owned());
             }
         }
     }
     for loop_ in topology.loops.values() {
         for vertex_id in loop_.vertices() {
-            if let Some(vertex) = index.vertices.get(vertex_id.as_str()).copied() {
+            if let Some(vertex) = index.records.vertices(vertex_id.as_str()) {
                 topology_point_ids.insert(vertex.point.as_str().to_owned());
             }
         }
@@ -2365,7 +2343,7 @@ fn brep_entities(
     edges.sort_by(Ord::cmp);
     for edge_id in edges {
         named(edge_id, || {
-            let edge = index.edges.get(edge_id.as_str()).copied().ok_or_else(|| {
+            let edge = index.records.edges(edge_id.as_str()).ok_or_else(|| {
                 CodecError::malformed(format_args!(
                     "IGES topology references missing edge {edge_id}"
                 ))
@@ -2376,16 +2354,12 @@ fn brep_entities(
                     edge.id
                 ))
             })?;
-            let curve = index
-                .curves
-                .get(curve_id.as_str())
-                .copied()
-                .ok_or_else(|| {
-                    CodecError::malformed(format_args!(
-                        "IGES edge {} references missing curve {}",
-                        edge.id, curve_id
-                    ))
-                })?;
+            let curve = index.records.curves(curve_id.as_str()).ok_or_else(|| {
+                CodecError::malformed(format_args!(
+                    "IGES edge {} references missing curve {}",
+                    edge.id, curve_id
+                ))
+            })?;
             let geometry = flatten_curve(solved_curve(curve)?)?;
             let span = edge_span(ctx, index, edge, &geometry)?;
             let index = append_curve_entity(
@@ -2435,16 +2409,12 @@ fn brep_entities(
     let mut written_pcurves = BTreeMap::new();
     for loop_ in topology.loops.values().copied() {
         named(loop_.id.as_str(), || {
-            let face = index
-                .faces
-                .get(loop_.face.as_str())
-                .copied()
-                .ok_or_else(|| {
-                    CodecError::malformed(format_args!(
-                        "IGES B-rep loop {} references missing face {}",
-                        loop_.id, loop_.face
-                    ))
-                })?;
+            let face = index.records.faces(loop_.face.as_str()).ok_or_else(|| {
+                CodecError::malformed(format_args!(
+                    "IGES B-rep loop {} references missing face {}",
+                    loop_.id, loop_.face
+                ))
+            })?;
             let surface = topology
                 .surfaces
                 .get(face.surface.as_str())
@@ -2483,7 +2453,10 @@ fn brep_entities(
         .flat_map(stored_pcurve_ids)
         .collect::<BTreeSet<_>>();
     stored_pcurves.extend(topology.loops.values().flat_map(|loop_| {
-        let face = index.faces.get(loop_.face.as_str()).map(|face| face.sense);
+        let face = index
+            .records
+            .faces(loop_.face.as_str())
+            .map(|face| face.sense);
         loop_
             .vertex_pcurves()
             .filter(move |pcurve_use| {
@@ -2534,10 +2507,10 @@ fn brep_entities(
                 .ok_or_else(|| {
                     CodecError::malformed(format_args!("IGES body {body_id} has no region"))
                 })?;
-            let shells = complete_shells(ir, region)?
+            let shells = complete_shells(index, region)?
                 .iter()
                 .map(|shell_id| {
-                    index.shells.get(shell_id.as_str()).copied().ok_or_else(|| {
+                    index.records.shells(shell_id.as_str()).ok_or_else(|| {
                         CodecError::malformed(format_args!(
                             "IGES region {} references missing shell {}",
                             region.id, shell_id
@@ -2578,14 +2551,13 @@ fn brep_entities(
                                     ))
                                 })?;
                             body_edge_ids.insert(coedge.edge.as_str().to_owned());
-                            let edge = index.edges.get(coedge.edge.as_str()).copied().ok_or_else(
-                                || {
+                            let edge =
+                                index.records.edges(coedge.edge.as_str()).ok_or_else(|| {
                                     CodecError::malformed(format_args!(
                                         "IGES coedge {} references missing edge {}",
                                         coedge.id, coedge.edge
                                     ))
-                                },
-                            )?;
+                                })?;
                             body_vertex_ids
                                 .extend(edge.vertices().map(|vertex| vertex.as_str().to_owned()));
                         }
@@ -2604,15 +2576,11 @@ fn brep_entities(
             }
             let mut parameters = vertex_ids.len().to_string();
             for vertex_id in &vertex_ids {
-                let vertex = index
-                    .vertices
-                    .get(vertex_id.as_str())
-                    .copied()
-                    .ok_or_else(|| {
-                        CodecError::malformed(format_args!(
-                            "IGES B-rep references missing vertex {vertex_id}"
-                        ))
-                    })?;
+                let vertex = index.records.vertices(vertex_id.as_str()).ok_or_else(|| {
+                    CodecError::malformed(format_args!(
+                        "IGES B-rep references missing vertex {vertex_id}"
+                    ))
+                })?;
                 for value in point_position(index, &vertex.point)?.coordinates() {
                     parameters.push(',');
                     parameters.push_str(&number(value));
@@ -2642,7 +2610,7 @@ fn brep_entities(
             } else {
                 let mut parameters = edge_ids.len().to_string();
                 for edge_id in &edge_ids {
-                    let edge = index.edges.get(edge_id.as_str()).copied().ok_or_else(|| {
+                    let edge = index.records.edges(edge_id.as_str()).ok_or_else(|| {
                         CodecError::malformed(format_args!("IGES B-rep edge {edge_id} is missing"))
                     })?;
                     let curve_index = edge_curve_indices[edge_id];
@@ -2687,16 +2655,12 @@ fn brep_entities(
                             loop_id.as_str()
                         ))
                     })?;
-                let face = index
-                    .faces
-                    .get(loop_.face.as_str())
-                    .copied()
-                    .ok_or_else(|| {
-                        CodecError::malformed(format_args!(
-                            "IGES B-rep loop {} references missing face {}",
-                            loop_.id, loop_.face
-                        ))
-                    })?;
+                let face = index.records.faces(loop_.face.as_str()).ok_or_else(|| {
+                    CodecError::malformed(format_args!(
+                        "IGES B-rep loop {} references missing face {}",
+                        loop_.id, loop_.face
+                    ))
+                })?;
                 let use_count = loop_
                     .coedges()
                     .len()
@@ -2822,7 +2786,7 @@ fn brep_entities(
 
             let mut face_indices = BTreeMap::new();
             for face_id in &body_face_ids {
-                let face = index.faces.get(face_id.as_str()).copied().ok_or_else(|| {
+                let face = index.records.faces(face_id.as_str()).ok_or_else(|| {
                     CodecError::malformed(format_args!("IGES B-rep face {face_id} is missing"))
                 })?;
                 let loops = face_loop_order(index, face)?;
@@ -2929,7 +2893,7 @@ fn brep_entities(
             }
             if body.kind == BodyKind::Solid {
                 let (exterior_shell, void_shells) =
-                    solid_shell_roles(region, complete_shells(ir, region)?)?;
+                    solid_shell_roles(region, complete_shells(index, region)?)?;
                 let mut parameters = format!(
                     "{},1,{}",
                     reference_marker(shell_indices[exterior_shell.as_str()]),
@@ -3034,7 +2998,7 @@ fn write_pole_uses(
         let entity = match pole_use_entity(face, pcurve_use) {
             CarrierEntity::Stored => pcurve_indices.get(id).copied(),
             CarrierEntity::ReversedCopy => {
-                let pcurve = records.pcurves.get(id).copied().ok_or_else(|| {
+                let pcurve = records.records.pcurves(id).ok_or_else(|| {
                     CodecError::malformed(format_args!(
                         "IGES pole-vertex use references missing pcurve {id}"
                     ))
@@ -3144,13 +3108,13 @@ fn report_unchained_loops(
     let unchained: Vec<&str> = loops
         .iter()
         .filter(|id| {
-            let ends = index.loops.get(id.as_str()).and_then(|loop_| {
+            let ends = index.records.loops(id.as_str()).and_then(|loop_| {
                 loop_
                     .coedges()
                     .iter()
                     .map(|coedge| {
-                        let coedge = index.coedges.get(coedge.as_str())?;
-                        let edge = index.edges.get(coedge.edge.as_str())?;
+                        let coedge = index.records.coedges(coedge.as_str())?;
+                        let edge = index.records.edges(coedge.edge.as_str())?;
                         Some(edge.ends.as_ref()?.along(coedge.sense))
                     })
                     .collect::<Option<Vec<_>>>()
@@ -3228,7 +3192,7 @@ fn ignored_carrier_geometry(
         }
         for region in ir.geometry.stated_body_regions(&body.id) {
             for shell_id in region.stated_shells() {
-                let Some(shell) = index.shells.get(shell_id.as_str()) else {
+                let Some(shell) = index.records.shells(shell_id.as_str()) else {
                     continue;
                 };
                 ignored.vertices.extend(
@@ -3249,7 +3213,7 @@ fn ignored_carrier_geometry(
         let topology_edges = by_curve
             .get(curve_id.as_str())
             .map_or(&[][..], Vec::as_slice);
-        let Some(curve) = index.curves.get(curve_id.as_str()) else {
+        let Some(curve) = index.records.curves(curve_id.as_str()) else {
             continue;
         };
         let matching_topology_tolerance = topology_edges
@@ -3564,16 +3528,12 @@ fn topology_entities(
                     edge.id
                 ))
             })?;
-            let curve = index
-                .curves
-                .get(curve_id.as_str())
-                .copied()
-                .ok_or_else(|| {
-                    CodecError::malformed(format_args!(
-                        "IGES edge {} references missing curve {}",
-                        edge.id, curve_id
-                    ))
-                })?;
+            let curve = index.records.curves(curve_id.as_str()).ok_or_else(|| {
+                CodecError::malformed(format_args!(
+                    "IGES edge {} references missing curve {}",
+                    edge.id, curve_id
+                ))
+            })?;
             let geometry = flatten_curve(solved_curve(curve)?)?;
             mark_curve_descendants(ir, curve_id, &mut consumed_curves)?;
             let mut restated = vec![edge.id.as_str().to_owned()];
@@ -3691,6 +3651,7 @@ fn topology_entities(
         indices.insert(boundary.loop_.id.as_str().to_owned(), index);
     }
 
+    let owners = ir.geometry.body_owners();
     for face in &faces {
         named(face.id.as_str(), || {
             let surface_index = surface_indices[face.surface.as_str()];
@@ -3755,12 +3716,9 @@ fn topology_entities(
                 }
             }
             parameters.push(';');
-            let body = index
-                .shells
-                .get(face.shell.as_str())
-                .and_then(|shell| index.regions.get(shell.region.as_str()))
-                .and_then(|region| index.bodies.get(region.body.as_str()))
-                .copied()
+            let body = owners
+                .of_face(face)
+                .and_then(|body| index.records.bodies(body.as_str()))
                 .ok_or_else(|| {
                     CodecError::malformed(format_args!(
                         "IGES sheet face {} has no owning body",
@@ -3805,16 +3763,12 @@ fn topology_entities(
 }
 
 fn coedge_edge<'a>(index: &'a TopologyIndex<'a>, coedge: &Coedge) -> Result<&'a Edge, CodecError> {
-    index
-        .edges
-        .get(coedge.edge.as_str())
-        .copied()
-        .ok_or_else(|| {
-            CodecError::malformed(format_args!(
-                "IGES coedge {} references missing edge {}",
-                coedge.id, coedge.edge
-            ))
-        })
+    index.records.edges(coedge.edge.as_str()).ok_or_else(|| {
+        CodecError::malformed(format_args!(
+            "IGES coedge {} references missing edge {}",
+            coedge.id, coedge.edge
+        ))
+    })
 }
 
 /// The span of the curve of `edge`, once its curve, its vertices, and their
@@ -3831,31 +3785,23 @@ fn written_edge(
             edge.id
         )))
     })?;
-    let curve = index
-        .curves
-        .get(curve_id.as_str())
-        .copied()
-        .ok_or_else(|| {
-            CodecError::malformed(format_args!(
-                "IGES edge {} references missing curve {}",
-                edge.id, curve_id
-            ))
-        })?;
+    let curve = index.records.curves(curve_id.as_str()).ok_or_else(|| {
+        CodecError::malformed(format_args!(
+            "IGES edge {} references missing curve {}",
+            edge.id, curve_id
+        ))
+    })?;
     let span = named(edge.id.as_str(), || {
         let geometry = flatten_curve(solved_curve(curve)?)?;
         Ok(edge_span(ctx, index, edge, &geometry)?)
     })?;
     for vertex_id in edge.vertices() {
-        let vertex = index
-            .vertices
-            .get(vertex_id.as_str())
-            .copied()
-            .ok_or_else(|| {
-                CodecError::malformed(format_args!(
-                    "IGES edge {} references missing vertex {}",
-                    edge.id, vertex_id
-                ))
-            })?;
+        let vertex = index.records.vertices(vertex_id.as_str()).ok_or_else(|| {
+            CodecError::malformed(format_args!(
+                "IGES edge {} references missing vertex {}",
+                edge.id, vertex_id
+            ))
+        })?;
         point_position(index, &vertex.point)?;
         used_vertices.insert(vertex.id.as_str().to_owned());
     }
@@ -3886,21 +3832,22 @@ fn validate_trimmed_sheet_topology<'a>(
         .iter()
         .map(|body| body.id.clone())
         .collect::<std::collections::BTreeSet<_>>();
-    let supported_region_ids = ir
+    let supported_region_count = ir
         .geometry
         .regions
         .iter()
         .filter(|region| supported_body_ids.contains(&region.body))
-        .map(|region| region.id.clone())
-        .collect::<std::collections::BTreeSet<_>>();
+        .count();
+    let owners = ir.geometry.body_owners();
     let supported_shell_count = ir
         .geometry
         .shells
         .iter()
-        .filter(|shell| supported_region_ids.contains(&shell.region))
+        .filter_map(|shell| owners.of_shell(&shell.id))
+        .filter(|body| supported_body_ids.contains(*body))
         .count();
     if supported_bodies.len() != ir.geometry.faces.len()
-        || supported_region_ids.len() != ir.geometry.faces.len()
+        || supported_region_count != ir.geometry.faces.len()
         || supported_shell_count != ir.geometry.faces.len()
     {
         let geometry = &ir.geometry;
@@ -3923,9 +3870,9 @@ fn validate_trimmed_sheet_topology<'a>(
                     .faces
                     .iter()
                     .filter(|face| {
-                        !geometry.shells.iter().any(|shell| {
-                            shell.id == face.shell && supported_region_ids.contains(&shell.region)
-                        })
+                        !owners
+                            .of_face(face)
+                            .is_some_and(|body| supported_body_ids.contains(body))
                     })
                     .map(|face| face.id.as_str()),
             )
@@ -3944,31 +3891,27 @@ fn validate_trimmed_sheet_topology<'a>(
             continue;
         }
         named(body.id.as_str(), || {
-            let regions = complete_regions(ir, &body.id)?;
-            let ([region], BodyKind::Sheet) = (&regions[..], body.kind) else {
+            let regions = complete_regions(index, &body.id)?;
+            let ([region], BodyKind::Sheet) = (regions, body.kind) else {
                 return Err(CodecError::NotImplemented(format!(
                     "IGES semantic writer only encodes single-face sheet body {}",
                     body.id
                 ))
                 .into());
             };
-            let [shell_id] = complete_shells(ir, region)? else {
+            let [shell_id] = complete_shells(index, region)? else {
                 return Err(CodecError::malformed(format_args!(
                     "IGES region {} is not owned by body {} with one shell",
                     region.id, body.id
                 ))
                 .into());
             };
-            let shell = index
-                .shells
-                .get(shell_id.as_str())
-                .copied()
-                .ok_or_else(|| {
-                    CodecError::malformed(format_args!(
-                        "IGES region {} references missing shell {}",
-                        region.id, shell_id
-                    ))
-                })?;
+            let shell = index.records.shells(shell_id.as_str()).ok_or_else(|| {
+                CodecError::malformed(format_args!(
+                    "IGES region {} references missing shell {}",
+                    region.id, shell_id
+                ))
+            })?;
             let shell_faces = ir
                 .geometry
                 .stated_shell_faces(&shell.id)
@@ -4018,9 +3961,8 @@ fn validate_trimmed_sheet_topology<'a>(
                 .into());
             }
             let surface = index
-                .surfaces
-                .get(face.surface.as_str())
-                .copied()
+                .records
+                .surfaces(face.surface.as_str())
                 .ok_or_else(|| {
                     CodecError::malformed(format_args!(
                         "IGES face {} references missing surface {}",
@@ -4069,9 +4011,8 @@ fn validate_trimmed_sheet_topology<'a>(
                 }
                 let first_pcurve_count = loop_.coedges().first().and_then(|coedge_id| {
                     index
-                        .coedges
-                        .get(coedge_id.as_str())
-                        .copied()
+                        .records
+                        .coedges(coedge_id.as_str())
                         .map(|coedge| coedge.pcurves.len())
                 });
                 let Some(first_pcurve_count) = first_pcurve_count else {
@@ -4092,17 +4033,12 @@ fn validate_trimmed_sheet_topology<'a>(
                     bounded_representation = Some(loop_has_pcurves);
                 }
                 for coedge_id in loop_.coedges() {
-                    let coedge =
-                        index
-                            .coedges
-                            .get(coedge_id.as_str())
-                            .copied()
-                            .ok_or_else(|| {
-                                CodecError::malformed(format_args!(
-                                    "IGES loop {} references missing coedge {}",
-                                    loop_.id, coedge_id
-                                ))
-                            })?;
+                    let coedge = index.records.coedges(coedge_id.as_str()).ok_or_else(|| {
+                        CodecError::malformed(format_args!(
+                            "IGES loop {} references missing coedge {}",
+                            loop_.id, coedge_id
+                        ))
+                    })?;
                     if !used_coedges.insert(coedge.id.as_str().to_owned()) {
                         used_twice.set(true);
                         return Err(CodecError::malformed(format_args!(
@@ -4196,10 +4132,10 @@ fn validate_trimmed_sheet_topology<'a>(
     Ok(ValidatedTopology {
         index,
         version,
-        loops: retain_used(&index.loops, &used_loops),
-        coedges: retain_used(&index.coedges, &used_coedges),
-        pcurves: retain_used(&index.pcurves, &used_pcurves),
-        surfaces: retain_used(&index.surfaces, &used_surfaces),
+        loops: retain_used(&used_loops, |id| index.records.loops(id)),
+        coedges: retain_used(&used_coedges, |id| index.records.coedges(id)),
+        pcurves: retain_used(&used_pcurves, |id| index.records.pcurves(id)),
+        surfaces: retain_used(&used_surfaces, |id| index.records.surfaces(id)),
     })
 }
 
@@ -4215,7 +4151,7 @@ fn face_loop_order<'a>(
 ) -> Result<Vec<&'a Loop>, CodecError> {
     let mut loops = Vec::new();
     for loop_id in face_boundary(face)? {
-        let loop_ = index.loops.get(loop_id.as_str()).copied().ok_or_else(|| {
+        let loop_ = index.records.loops(loop_id.as_str()).ok_or_else(|| {
             CodecError::malformed(format_args!(
                 "IGES face {} references missing loop {}",
                 face.id, loop_id
@@ -4273,42 +4209,30 @@ fn boundary_coedge<'ir>(
     loop_: &Loop,
     coedge_id: &CoedgeId,
 ) -> Result<BoundaryCoedge<'ir>, CodecError> {
-    let coedge = index
-        .coedges
-        .get(coedge_id.as_str())
-        .copied()
-        .ok_or_else(|| {
-            CodecError::malformed(format_args!(
-                "IGES loop {} references missing coedge {}",
-                loop_.id, coedge_id
-            ))
-        })?;
-    let edge = index
-        .edges
-        .get(coedge.edge.as_str())
-        .copied()
-        .ok_or_else(|| {
-            CodecError::malformed(format_args!(
-                "IGES coedge {} references missing edge {}",
-                coedge.id, coedge.edge
-            ))
-        })?;
+    let coedge = index.records.coedges(coedge_id.as_str()).ok_or_else(|| {
+        CodecError::malformed(format_args!(
+            "IGES loop {} references missing coedge {}",
+            loop_.id, coedge_id
+        ))
+    })?;
+    let edge = index.records.edges(coedge.edge.as_str()).ok_or_else(|| {
+        CodecError::malformed(format_args!(
+            "IGES coedge {} references missing edge {}",
+            coedge.id, coedge.edge
+        ))
+    })?;
     let curve_id = edge.curve().ok_or_else(|| {
         CodecError::NotImplemented(format!(
             "IGES loop {} does not encode carrier-less edge {}",
             loop_.id, edge.id
         ))
     })?;
-    let curve = index
-        .curves
-        .get(curve_id.as_str())
-        .copied()
-        .ok_or_else(|| {
-            CodecError::malformed(format_args!(
-                "IGES edge {} references missing curve {}",
-                edge.id, curve_id
-            ))
-        })?;
+    let curve = index.records.curves(curve_id.as_str()).ok_or_else(|| {
+        CodecError::malformed(format_args!(
+            "IGES edge {} references missing curve {}",
+            edge.id, curve_id
+        ))
+    })?;
     let geometry = flatten_curve(solved_curve(curve)?)?;
     let span = edge_span(ctx, index, edge, &geometry)?;
     Ok(BoundaryCoedge {
@@ -4848,8 +4772,8 @@ fn procedural_pcurve_source_map(
 ) -> Result<Option<(f64, f64, f64, f64)>, CodecError> {
     let ir = index.ir;
     let Some(construction) = index
-        .surfaces
-        .get(surface_id.as_str())
+        .records
+        .surfaces(surface_id.as_str())
         .filter(|surface| {
             !matches!(
                 surface.geometry.solved(),
@@ -4871,7 +4795,9 @@ fn procedural_pcurve_source_map(
     let (directrix, stated) = match procedural.definition() {
         ProceduralSurfaceDefinition::Extrusion(extrusion) => (
             extrusion.directrix(),
-            extrusion.parameter_interval().map(FiniteVector::get),
+            extrusion
+                .parameter_interval()
+                .map(IncreasingParameterInterval::endpoints),
         ),
         ProceduralSurfaceDefinition::Revolution(revolution) => (
             revolution.directrix(),
@@ -4881,15 +4807,11 @@ fn procedural_pcurve_source_map(
         ),
         _ => return Ok(None),
     };
-    let source_curve = index
-        .curves
-        .get(directrix.as_str())
-        .copied()
-        .ok_or_else(|| {
-            CodecError::malformed(format_args!(
-                "IGES procedural surface directrix {directrix} is missing"
-            ))
-        })?;
+    let source_curve = index.records.curves(directrix.as_str()).ok_or_else(|| {
+        CodecError::malformed(format_args!(
+            "IGES procedural surface directrix {directrix} is missing"
+        ))
+    })?;
     let geometry = flatten_curve(solved_curve(source_curve)?)?;
     let carrier_interval = construction_carrier_interval(
         ctx,
@@ -5202,8 +5124,8 @@ fn same_range(left: [f64; 2], right: [f64; 2]) -> bool {
 fn isoparametric_flag(pcurve_use: &PcurveUse, index: &TopologyIndex<'_>) -> i32 {
     i32::from(pcurve_use.isoparametric.unwrap_or_else(|| {
         index
-            .pcurves
-            .get(pcurve_use.pcurve.as_str())
+            .records
+            .pcurves(pcurve_use.pcurve.as_str())
             .is_some_and(|pcurve| holds_one_parameter_constant(&pcurve.geometry))
     }))
 }
@@ -5264,9 +5186,8 @@ fn validate_brep_pcurve_uses(
     for pcurve_use in uses {
         let pcurve = orientation
             .index
-            .pcurves
-            .get(pcurve_use.pcurve.as_str())
-            .copied()
+            .records
+            .pcurves(pcurve_use.pcurve.as_str())
             .ok_or_else(|| {
                 CodecError::malformed(format_args!(
                     "IGES B-rep {} references missing pcurve {}",
@@ -5365,13 +5286,12 @@ impl<'a> PcurveOrientationContext<'a, '_> {
         let ([pcurve_use], Some(coedge)) = (uses, self.coedge) else {
             return Ok(None);
         };
-        let Some(edge) = self.index.edges.get(coedge.edge.as_str()).copied() else {
+        let Some(edge) = self.index.records.edges(coedge.edge.as_str()) else {
             return Ok(None);
         };
         let Some(curve) = edge
             .curve()
-            .and_then(|curve| self.index.curves.get(curve.as_str()))
-            .copied()
+            .and_then(|curve| self.index.records.curves(curve.as_str()))
         else {
             return Ok(None);
         };
@@ -5391,7 +5311,7 @@ impl<'a> PcurveOrientationContext<'a, '_> {
         else {
             return Ok(None);
         };
-        let Some(pcurve) = self.index.pcurves.get(pcurve_use.pcurve.as_str()).copied() else {
+        let Some(pcurve) = self.index.records.pcurves(pcurve_use.pcurve.as_str()) else {
             return Ok(None);
         };
         let [from, to] = match &pcurve_use.parameter_range {
@@ -5430,9 +5350,8 @@ impl<'a> PcurveOrientationContext<'a, '_> {
         for pcurve_use in uses {
             let pcurve = self
                 .index
-                .pcurves
-                .get(pcurve_use.pcurve.as_str())
-                .copied()
+                .records
+                .pcurves(pcurve_use.pcurve.as_str())
                 .ok_or_else(|| {
                     CodecError::malformed(format_args!(
                         "IGES {} references missing pcurve {}",
@@ -5530,9 +5449,8 @@ impl<'a> PcurveOrientationContext<'a, '_> {
             .map(|pcurve_use| {
                 let pcurve = self
                     .index
-                    .pcurves
-                    .get(pcurve_use.pcurve.as_str())
-                    .copied()
+                    .records
+                    .pcurves(pcurve_use.pcurve.as_str())
                     .ok_or_else(|| {
                         CodecError::malformed(format_args!(
                             "IGES {} references missing pcurve {}",
@@ -5735,7 +5653,7 @@ fn generated_endpoint_coordinate_scale(
         let Some(range) = edge.param_range() else {
             continue;
         };
-        let Some(curve) = index.curves.get(curve_id.as_str()) else {
+        let Some(curve) = index.records.curves(curve_id.as_str()) else {
             continue;
         };
         for parameter in range {
@@ -6110,12 +6028,7 @@ fn extrusion_surface_entities(
             "IGES Type 122 output requires a bounded directrix parameter interval".into(),
         )
     })?;
-    let [start_parameter, terminate_parameter] = parameter_interval.get();
-    if start_parameter >= terminate_parameter {
-        return Err(CodecError::Malformed(
-            "IGES Type 122 directrix parameter interval is invalid".into(),
-        ));
-    }
+    let [start_parameter, terminate_parameter] = parameter_interval.endpoints();
     if direction.norm() <= 0.0 {
         return Err(CodecError::Malformed(
             "IGES Type 122 sweep direction must be finite and non-zero".into(),
@@ -6193,7 +6106,7 @@ fn extrusion_surface_entities(
     }
 
     let directrix_span = CurveSpan {
-        range: parameter_interval,
+        range: parameter_interval.into(),
         start: start.get(),
         end: end.get(),
     };
@@ -8163,9 +8076,8 @@ fn state_spline_claims(
                         ControlPointPlane::NonPlanar | ControlPointPlane::NoUniquePlane => None,
                     },
                 );
-                let closed = endpoint_distance.is_some_and(|distance| {
-                    spline_endpoints_coincide(distance, minimum_resolution)
-                });
+                let closed = endpoint_distance
+                    .is_some_and(|distance| distance_coincides(distance, minimum_resolution));
                 let normal_fields = normal
                     .map_or([0.0; 3], |normal| [normal.x, normal.y, normal.z])
                     .into_iter()
@@ -8403,31 +8315,15 @@ fn placement(origin: Point3, x_axis: Vector3, y_axis: Vector3) -> Result<Placeme
 }
 
 fn rigid_placement(transform: cadmpeg_ir::transform::Transform) -> Option<Placement> {
-    let rows = transform.affine_rows();
-    let reflected = if transform.is_proper_rigid() {
-        false
-    } else {
-        let mut mirrored = rows;
-        for row in &mut mirrored {
-            row[2] = -row[2];
+    const EPS_RIGID_PLACEMENT: f64 = 1.0e-9;
+    let reflected = transform.rigid_mirrored(EPS_RIGID_PLACEMENT)?;
+    let raw = transform.affine_rows();
+    let mut rows = [[FiniteReal::ZERO; 4]; 3];
+    for (dst, src) in rows.iter_mut().zip(raw) {
+        for (slot, value) in dst.iter_mut().zip(src) {
+            *slot = FiniteReal::new(value)?;
         }
-        if !cadmpeg_ir::transform::Transform::affine(mirrored)?.is_proper_rigid() {
-            return None;
-        }
-        true
-    };
-    let rows = rows
-        .iter()
-        .map(|row| {
-            row.iter()
-                .map(|value| FiniteReal::new(*value))
-                .collect::<Option<Vec<_>>>()?
-                .try_into()
-                .ok()
-        })
-        .collect::<Option<Vec<[FiniteReal; 4]>>>()?
-        .try_into()
-        .ok()?;
+    }
     Some(Placement { rows, reflected })
 }
 
