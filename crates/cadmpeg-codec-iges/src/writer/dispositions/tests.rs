@@ -188,6 +188,13 @@ fn check(
             }
         } else {
             dropped += 1;
+            let sequence = super::entity_sequence(id);
+            let facts = facts
+                .iter()
+                .filter(|(fact_id, fact)| {
+                    !fact.is_of_a_product() || readback::decoded_from(fact_id) == sequence
+                })
+                .collect::<BTreeMap<_, _>>();
             let changed = facts
                 .values()
                 .any(|fact| stated_output.count(fact) < stated_source.count(fact));

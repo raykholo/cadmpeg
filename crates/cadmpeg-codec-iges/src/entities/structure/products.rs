@@ -182,10 +182,8 @@ pub(super) fn project(
             ids::product_definition(&Stem::directory(sequence)),
             Storage::Embedded,
         );
-        definition.native_ref = crate::native::delivers_native_arenas(ctx)
-            .then(|| super::super::entity_record(sequence));
         definition.source_name = text(record_name(records[&sequence]), entry, losses);
-        definition.label = definition.source_name.clone();
+        definition.label.clone_from(&definition.source_name);
         let mut held = BTreeSet::new();
         for (slot, member) in content.members.iter().enumerate() {
             if let Some((child, transform)) = instances.get(member) {
@@ -194,7 +192,7 @@ pub(super) fn project(
                     entries[member],
                     *child,
                     *transform,
-                    Stem::directory(sequence).slot(slot).child(*member),
+                    &Stem::directory(sequence).slot(slot).child(*member),
                     losses,
                     ctx,
                 )?;
@@ -237,7 +235,7 @@ pub(super) fn project(
             entries[&sequence],
             definition,
             transform,
-            Stem::directory(sequence),
+            &Stem::directory(sequence),
             losses,
             ctx,
         )?;
@@ -267,18 +265,16 @@ fn occurrence(
     entry: &DirectoryEntry,
     definition: u32,
     transform: Transform,
-    stem: Stem,
+    stem: &Stem,
     losses: &mut Vec<LossNote>,
     ctx: &DecodeContext<'_>,
 ) -> Result<Occurrence, CodecError> {
     ctx.charge_entities(1, "iges_product_occurrence")?;
     let mut occurrence = Occurrence::new(
-        ids::occurrence(&stem),
+        ids::occurrence(stem),
         ids::product_definition(&Stem::directory(definition)),
         Some(transform),
     );
-    occurrence.native_ref = crate::native::delivers_native_arenas(ctx)
-        .then(|| super::super::entity_record(entry.sequence));
     occurrence.visible = Some(entry.status.is_visible());
     occurrence.name = match attached_property(
         attached_properties(names.trailing, entry.sequence),

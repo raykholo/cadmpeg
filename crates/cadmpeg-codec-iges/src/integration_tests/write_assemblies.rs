@@ -826,9 +826,15 @@ fn read_network_placements_keep_connection_metadata_native_without_loss() {
 #[test]
 fn read_product_names_do_not_select_conflicts_or_guess_a_character_set() {
     use crate::test_support::test_owned::owned_spec;
-    let read = decode(owned_spec(
-        "PART@00000200 308,0,2Hµ,1,9;\nUSE 408,1,0,0,0,1,0,2,5,7;\nNAME1/15@00010200 406,1,3Hone;\nNAME2/15@00010200 406,1,3Htwo;\nPOINT@00010000 116,0,0,0;",
-    ));
+    let mut file = owned_spec(
+        "PART@00000200 308,0,4HPart,1,9;\nUSE 408,1,0,0,0,1,0,2,5,7;\nNAME1/15@00010200 406,1,3Hone;\nNAME2/15@00010200 406,1,3Htwo;\nPOINT@00010000 116,0,0,0;\nLATIN1LB 408,1,0,0,0,1;",
+    );
+    let label = file
+        .windows(8)
+        .position(|bytes| bytes == b"LATIN1LB")
+        .unwrap();
+    file[label] = 0xb5;
+    let read = decode(file);
     assert_valid_model(read.ir());
     let part = read
         .ir()
@@ -837,9 +843,12 @@ fn read_product_names_do_not_select_conflicts_or_guess_a_character_set() {
         .iter()
         .find(|d| !d.is_root())
         .unwrap();
-    assert_eq!(part.source_name, None);
-    assert_eq!(part.label, None);
-    assert_eq!(read.ir().model.occurrences[0].name, None);
+    assert_eq!(part.source_name.as_deref(), Some("Part"));
+    assert_eq!(part.label.as_deref(), Some("Part"));
+    assert_eq!(read.ir().model.occurrences.len(), 2);
+    for occurrence in &read.ir().model.occurrences {
+        assert_eq!(occurrence.name, None);
+    }
     for code in [
         IgesLossCode::ProductNameNotRepresented,
         IgesLossCode::ProductNameAmbiguous,
@@ -855,7 +864,7 @@ fn read_unit_scaling_overflow_has_a_placement_loss_and_keeps_other_instances() {
         .unwrap()
         .replace("2,2HMM", "1,2HIN");
     let read = decode(owned_spec_with_global(
-        "PART@00000200 308,0,4HPart,1,7;\nGOOD 408,1,1,2,3,1;\nOVERFLOW 408,1,1.E308,0,0,1;\nPOINT@00010000 116,0,0,0;",
+        "PART@00000200 308,0,4HPart,1,7;\nGOOD 408,1,1,2,3,1;\nOVERFLOW 408,1,1.D308,0,0,1;\nPOINT@00010000 116,0,0,0;",
         global.as_bytes(),
     ));
     assert_valid_model(read.ir());
@@ -923,7 +932,7 @@ fn read_definition_composition_overflow_preserves_a_finite_placement() {
         owned_spec_with_fields, DirectoryFields, FIXTURE_GLOBAL,
     };
     let read = decode(owned_spec_with_fields(
-        "PART@00000200 308,0,4HPart,1,9;\nGOOD 408,1,-1.E308,0,0,1;\nBAD 408,1,1.E308,0,0,1;\nFRAME 124,1,0,0,1.E308,0,1,0,0,0,0,1,0;\nPOINT@00010000 116,0,0,0;",
+        "PART@00000200 308,0,4HPart,1,9;\nGOOD 408,1,-1.D308,0,0,1;\nBAD 408,1,1.D308,0,0,1;\nFRAME 124,1,0,0,1.D308,0,1,0,0,0,0,1,0;\nPOINT@00010000 116,0,0,0;",
         FIXTURE_GLOBAL,
         DirectoryFields { transforms: &[(1, 7)], ..DirectoryFields::default() },
     ));
@@ -944,7 +953,7 @@ fn read_definition_composition_overflow_preserves_a_finite_placement() {
 }
 
 #[test]
-fn read_geometry_depth_keeps_product_graph_without_native_links() {
+fn read_geometry_depth_keeps_the_product_graph() {
     use cadmpeg_core::decode::DecodeDepth;
     use cadmpeg_ir::codec::{Codec, DecodeOptions};
 
@@ -970,16 +979,6 @@ fn read_geometry_depth_keeps_product_graph_without_native_links() {
             let model = &read.ir().model;
             assert_eq!(model.product_definitions.len(), definitions);
             assert_eq!(model.occurrences.len(), occurrences);
-            let native_links = depth == DecodeDepth::Design;
-            for definition in &model.product_definitions {
-                assert_eq!(
-                    definition.native_ref.is_some(),
-                    native_links && !definition.is_root()
-                );
-            }
-            for occurrence in &model.occurrences {
-                assert_eq!(occurrence.native_ref.is_some(), native_links);
-            }
             assert!(!read
                 .report()
                 .losses

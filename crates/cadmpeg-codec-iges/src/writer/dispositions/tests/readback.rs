@@ -169,6 +169,14 @@ pub(super) struct Fact {
     compared: Value,
 }
 
+impl Fact {
+    /// Whether the fact is of the product graph, where a definition that another
+    /// entity invalidates takes its instances along.
+    pub(super) fn is_of_a_product(&self) -> bool {
+        matches!(self.arena.as_str(), "product_definitions" | "occurrences")
+    }
+}
+
 #[derive(Clone, Copy)]
 pub(super) enum Compared {
     Regenerated,
