@@ -26,7 +26,7 @@ pub(in crate::reader) enum StartGap {
     Facing,
 }
 
-/// A point of a face chart, relative to the tested point.
+/// A point of a face chart.
 type Chart = [f64; 2];
 
 #[derive(Debug, Clone, Copy)]
@@ -60,6 +60,23 @@ fn side(start: Chart, end: Chart, point: Chart) -> f64 {
 }
 
 impl Boundary {
+    /// This piece in the chart whose origin is `at`.
+    fn seen_from(self, at: Chart) -> Self {
+        match self {
+            Self::Line(start, end) => Self::Line(minus(start, at), minus(end, at)),
+            Self::Circle {
+                center,
+                radius,
+                arc,
+            } => Self::Circle {
+                center: minus(center, at),
+                radius,
+                arc: arc
+                    .map(|(start, mid, end)| (minus(start, at), minus(mid, at), minus(end, at))),
+            },
+        }
+    }
+
     fn ends(self) -> Option<(Chart, Chart)> {
         match self {
             Self::Line(start, end) => Some((start, end)),
@@ -151,13 +168,22 @@ impl Boundary {
 
 /// Whether each loop end meets an even number of ends of its loop.
 fn closed(pieces: &[Boundary]) -> bool {
-    let ends: Vec<Chart> = pieces
+    let mut ends: Vec<Chart> = pieces
         .iter()
         .filter_map(|piece| piece.ends())
         .flat_map(|(start, end)| [start, end])
         .collect();
+    ends.sort_by(|[a, _], [b, _]| a.total_cmp(b));
+    let mut first = 0;
     ends.iter().all(|end| {
+        first += ends
+            .iter()
+            .skip(first)
+            .take_while(|other| end[0] - other[0] > BOUNDARY_TOLERANCE_MM)
+            .count();
         ends.iter()
+            .skip(first)
+            .take_while(|other| other[0] - end[0] <= BOUNDARY_TOLERANCE_MM)
             .filter(|other| length(minus(**other, *end)) <= BOUNDARY_TOLERANCE_MM)
             .count()
             % 2
@@ -165,12 +191,29 @@ fn closed(pieces: &[Boundary]) -> bool {
     })
 }
 
+/// Whether the chart point `at` lies strictly inside the loops `pieces`.
+fn holds(pieces: &[Boundary], at: Chart) -> Mapping<bool> {
+    let pieces: Vec<_> = pieces.iter().map(|piece| piece.seen_from(at)).collect();
+    if pieces.iter().any(|piece| piece.holds_origin()) {
+        return Ok(false);
+    }
+    RAY_ANGLES
+        .into_iter()
+        .find_map(|angle| {
+            pieces
+                .iter()
+                .try_fold(0usize, |count, piece| Some(count + piece.crossings(angle)?))
+        })
+        .map(|count| count % 2 == 1)
+        .ok_or_else(|| "no ray gives a crossing count".into())
+}
+
 impl State {
-    /// One boundary edge of a planar face in the chart with origin `point`.
+    /// One boundary edge of a planar face in the chart with origin `origin`.
     fn boundary_piece(
         &self,
         edge: &str,
-        point: [f64; 3],
+        origin: [f64; 3],
         normal: [f64; 3],
         axes: [[f64; 3]; 2],
     ) -> Mapping<Boundary> {
@@ -180,7 +223,7 @@ impl State {
             .get("geometry")
             .ok_or("a boundary interval is missing")?;
         let chart = |position: [f64; 3]| -> Mapping<Chart> {
-            let offset = sub(position, point);
+            let offset = sub(position, origin);
             if dot(offset, normal).abs() > BOUNDARY_TOLERANCE_MM {
                 return Err("a boundary edge leaves the face plane".into());
             }
@@ -223,14 +266,14 @@ impl State {
         }
     }
 
-    /// Whether `point` lies strictly inside the loops of the planar face `face`.
-    fn face_holds(
+    /// The closed loops of the planar face `face` in the chart with origin `origin`.
+    fn face_boundary(
         &self,
         face: &Value,
-        point: [f64; 3],
+        origin: [f64; 3],
         normal: [f64; 3],
         axes: [[f64; 3]; 2],
-    ) -> Mapping<bool> {
+    ) -> Mapping<Vec<Boundary>> {
         let mut pieces = Vec::new();
         for lp in rows(face, "loops")? {
             let coedges = rows(lp, "coedges")?;
@@ -239,7 +282,7 @@ impl State {
             }
             let ring = coedges
                 .iter()
-                .map(|coedge| self.boundary_piece(text(coedge, "edgeId")?, point, normal, axes))
+                .map(|coedge| self.boundary_piece(text(coedge, "edgeId")?, origin, normal, axes))
                 .collect::<Mapping<Vec<_>>>()?;
             if ring.is_empty() || !closed(&ring) {
                 return Err("a face loop is not closed".into());
@@ -249,18 +292,7 @@ impl State {
         if pieces.is_empty() {
             return Err("the face states no boundary".into());
         }
-        if pieces.iter().any(|piece| piece.holds_origin()) {
-            return Ok(false);
-        }
-        RAY_ANGLES
-            .into_iter()
-            .find_map(|angle| {
-                pieces
-                    .iter()
-                    .try_fold(0usize, |count, piece| Some(count + piece.crossings(angle)?))
-            })
-            .map(|count| count % 2 == 1)
-            .ok_or_else(|| "no ray gives a crossing count".into())
+        Ok(pieces)
     }
 
     /// Proves that every point lies inside a planar face of a live solid body
@@ -293,17 +325,25 @@ impl State {
                     && dot(sub(sample.origin, frame.origin), normal).abs()
                         <= PROFILE_PLANE_OFFSET_TOLERANCE_MM
             })
+            .filter_map(|sample| {
+                let face = self.faces.get(&sample.face)?;
+                let boundary = self.face_boundary(face, frame.origin, normal, axes);
+                Some((sample, boundary))
+            })
             .collect();
         if coplanar.is_empty() {
             return Err(StartGap::NoFace);
         }
         for &point in points {
+            let offset = sub(point, frame.origin);
+            let at = axes.map(|axis| dot(offset, axis));
             let mut gap = StartGap::Outside;
-            let proven = coplanar.iter().any(|sample| {
-                let Some(face) = self.faces.get(&sample.face) else {
-                    return false;
-                };
-                match self.face_holds(face, point, normal, axes) {
+            let proven = coplanar.iter().any(|(sample, boundary)| {
+                let inside = boundary
+                    .as_ref()
+                    .map_err(Clone::clone)
+                    .and_then(|pieces| holds(pieces, at));
+                match inside {
                     Ok(false) => false,
                     Ok(true) => {
                         let against = self.face_sense(&sample.face).is_some_and(|forward| {
@@ -359,14 +399,15 @@ mod tests {
     #[test]
     fn a_point_is_inside_only_on_the_arc_side_of_the_chord() {
         let (state, face) = half_disk();
-        let holds = |x: f64, y: f64| {
-            state.face_holds(
+        let boundary = state
+            .face_boundary(
                 &face,
-                [x, y, 0.0],
+                [1.0, 2.0, 0.0],
                 [0.0, 0.0, 1.0],
                 [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0]],
             )
-        };
+            .unwrap();
+        let holds = |x: f64, y: f64| super::holds(&boundary, [x - 1.0, y - 2.0]);
         assert_eq!(holds(0.0, 5.0), Ok(true));
         assert_eq!(holds(-6.0, 2.0), Ok(true));
         assert_eq!(holds(0.0, -5.0), Ok(false));
@@ -382,7 +423,7 @@ mod tests {
         let (state, mut face) = half_disk();
         face["loops"] = json!([{"coedges":[{"edgeId":"arc"}]}]);
         assert!(state
-            .face_holds(
+            .face_boundary(
                 &face,
                 [0.0, 5.0, 0.0],
                 [0.0, 0.0, 1.0],
