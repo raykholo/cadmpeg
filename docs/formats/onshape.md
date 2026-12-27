@@ -287,8 +287,12 @@ query uses the frame of an earlier, unsuppressed, resolved construction
 plane or a default plane. For body faces it requires exactly one face
 whose stored input-state provenance names X. A plain
 `qCreatedBy(makeId(X), EntityType.BODY)` Boolean scope requires exactly
-one input body with that provenance. Unknown, later, suppressed, and
-ambiguous producers remain refused.
+one input body with that provenance. The provenance is the creation of the
+entity: a later feature that changes the entity does not become its producer. An
+input entity whose creation the stored states do not settle refuses the query,
+because the query can select that entity. A stored `deterministicIds` list of the
+query must name the entity that the provenance selects. Unknown, later,
+suppressed, and ambiguous producers remain refused.
 An edge query can store no deterministic id and name its edge by origin. The
 `SWEPT_EDGE` form has `entityType` `EDGE`, `historyType` `CREATION`, one
 `operationId` `<extrude>.opExtrude`, and one `disambiguationData` record with
