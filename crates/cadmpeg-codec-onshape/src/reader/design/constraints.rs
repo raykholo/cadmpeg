@@ -19,8 +19,8 @@ use cadmpeg_ir::design::dimension::Dimension;
 use cadmpeg_ir::design::ids::{ParameterId, SketchConstraintId, SketchEntityId};
 use cadmpeg_ir::design::names::{NativeName, NativeNameValue};
 use cadmpeg_ir::design::ops::sketch::{
-    DefiningRole, DistanceAxis, EntityDefinition, EntityRole, Operand, Planar, PlanarCurve,
-    RadialMeasure, SketchConstraint, SketchEntity, SketchRelation,
+    AngleOperands, DefiningRole, DistanceAxis, EntityDefinition, EntityRole, Operand, Planar,
+    PlanarCurve, RadialMeasure, SketchConstraint, SketchEntity, SketchRelation,
 };
 use cadmpeg_ir::design::options::NativeOptions;
 use cadmpeg_ir::design::selection::PrincipalEntity;
@@ -30,7 +30,8 @@ use cadmpeg_ir::design::stated_relation::{
 use cadmpeg_ir::design::units::Quantity;
 
 use super::super::sketch::{
-    self, Aligned, Locus, LocusKind, Relation, SolvedEntity, SolvedRelation, SolvedSketch,
+    self, Against, Aligned, External, Locus, LocusKind, Reference, Relation, SolvedEntity,
+    SolvedRelation, SolvedSketch,
 };
 use super::operation::picks;
 use super::options;
@@ -241,6 +242,87 @@ fn point<'e>(
         .ok_or(TWO_POINTS)
 }
 
+/// The operand outside the sketch. The model origin is the sketch's own origin
+/// where both are one point (§6.1, Operands).
+fn outside(external: &External) -> Result<Operand<Planar>, &'static str> {
+    if *external == External::Origin([0.0; 2]) {
+        return Ok(Operand::Frame(PrincipalEntity::Origin));
+    }
+    picks::outside(external)
+        .map(|selection| Operand::Model(Box::new(selection)))
+        .map_err(|_| "the operand outside the sketch has no design pick")
+}
+
+fn against_outside<'e>(
+    against: &'e Against,
+    points: &mut Points<'e, '_>,
+) -> Result<SketchRelation<Planar>, &'static str> {
+    let whole = |points: &mut Points<'e, '_>, entity: &'e SketchEntityId| {
+        points.at((entity, None)).map(Operand::Entity)
+    };
+    let either = |points: &mut Points<'e, '_>, reference: &'e Reference| match reference {
+        Reference::Locus(locus) => points.operand(locus),
+        Reference::External(external) => outside(external),
+    };
+    Ok(match against {
+        Against::Coincident { first, second } => SketchRelation::Coincident {
+            a: points.operand(first)?,
+            b: outside(second)?,
+        },
+        Against::Collinear { first, second } => SketchRelation::Collinear {
+            a: whole(points, first)?,
+            b: outside(second)?,
+        },
+        Against::Concentric { first, second } => SketchRelation::Concentric {
+            a: whole(points, first)?,
+            b: outside(second)?,
+        },
+        Against::Equal { first, second } => SketchRelation::Equal {
+            members: vec![whole(points, first)?, outside(second)?],
+        },
+        Against::Symmetric {
+            first,
+            second,
+            about,
+        } => SketchRelation::Symmetric {
+            a: points.operand(first)?,
+            b: points.operand(second)?,
+            about: outside(about)?,
+        },
+        Against::Distance {
+            first,
+            second,
+            axis,
+            doubled,
+            value,
+        } => SketchRelation::Distance {
+            a: either(points, first)?,
+            b: either(points, second)?,
+            along: Some(along(*axis)),
+            doubled: doubled.then_some(true),
+            value: Dimension::Parameter(value.clone()),
+        },
+        Against::Angle {
+            first,
+            second,
+            value,
+        } => SketchRelation::Angle {
+            between: AngleOperands::Between([either(points, first)?, either(points, second)?]),
+            sector: None,
+            value: Dimension::Parameter(value.clone()),
+        },
+    })
+}
+
+/// The axis of a distance: the sketch's u axis for `true`, its v axis for `false`.
+fn along(axis: Option<bool>) -> DistanceAxis<Planar> {
+    match axis {
+        None => DistanceAxis::Aligned,
+        Some(true) => DistanceAxis::Horizontal,
+        Some(false) => DistanceAxis::Vertical,
+    }
+}
+
 fn relation<'e>(
     relation: &'e Relation,
     points: &mut Points<'e, '_>,
@@ -252,31 +334,23 @@ fn relation<'e>(
     let (stated, value, misfit) = match relation {
         Relation::Horizontal {
             of,
-            with: Some(Aligned::Origin),
+            with: Some(Aligned::Outside(with)),
         } => {
             return stated(SketchRelation::Horizontal {
                 a: point(of, points)?,
-                b: Some(origin),
+                b: Some(outside(with)?),
             })
         }
         Relation::Vertical {
             of,
-            with: Some(Aligned::Origin),
+            with: Some(Aligned::Outside(with)),
         } => {
             return stated(SketchRelation::Vertical {
                 a: point(of, points)?,
-                b: Some(origin),
+                b: Some(outside(with)?),
             })
         }
-        Relation::OnOrigin { origin, .. } if *origin != [0.0; 2] => {
-            return Err("the point lies off the sketch origin")
-        }
-        Relation::OnOrigin { point, .. } => {
-            return stated(SketchRelation::Coincident {
-                a: points.operand(point)?,
-                b: origin,
-            })
-        }
+        Relation::Against(against) => return against_outside(against, points).and_then(stated),
         Relation::OnModelVertex {
             point,
             vertex,
@@ -376,12 +450,22 @@ fn relation<'e>(
         } => (
             Stated::Distance {
                 between: [place(first), place(second)],
-                along: match axis {
-                    None => DistanceAxis::Aligned,
-                    Some(true) => DistanceAxis::Horizontal,
-                    Some(false) => DistanceAxis::Vertical,
-                },
+                along: along(*axis),
                 doubled: false,
+                signed: false,
+            },
+            length(value),
+            UNFIT,
+        ),
+        Relation::DistanceAcross {
+            point,
+            centerline,
+            value,
+        } => (
+            Stated::Distance {
+                between: [place(point), (centerline, None)],
+                along: DistanceAxis::Aligned,
+                doubled: true,
                 signed: false,
             },
             length(value),

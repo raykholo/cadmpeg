@@ -23,7 +23,7 @@ use crate::reader::derived::BooleanBody;
 use crate::reader::design::Source;
 use crate::reader::refusal::{Cause, Reading, Refusal};
 use crate::reader::selection::{Entities, Profile};
-use crate::reader::sketch::ModelVertex;
+use crate::reader::sketch::{External, Located, ModelVertex};
 use crate::reader::topology::{EdgeSample, FaceSample, InputState};
 use crate::reader::{features, query, rows};
 
@@ -504,6 +504,36 @@ pub(in crate::reader::design) fn model_edge(
 ) -> Mapping<OrderedSelection> {
     let mut picked = native(&sample.edge, maker.cloned().map(NativeOwner::Feature))?;
     picked.witness = Some(witness(sample));
+    selection(vec![picked])
+}
+
+/// The pick of `external`, geometry outside the sketch that names it.
+pub(in crate::reader::design) fn outside(external: &External) -> Mapping<OrderedSelection> {
+    let principal = |entity| {
+        selection(vec![Picked::new(PickTarget::Principal {
+            entity,
+            container: None,
+        })])
+    };
+    let (id, maker, located) = match external {
+        External::Origin(_) => return principal(PrincipalEntity::Origin),
+        External::Plane(name) => {
+            return principal(principal_entity(name).ok_or("the default plane name is unknown")?)
+        }
+        External::Topology {
+            native,
+            maker,
+            witness,
+        } => (native, maker, witness),
+    };
+    let mut picked = native(id, maker.clone().map(NativeOwner::Feature))?;
+    picked.witness = match located {
+        Located::Vertex(at) => FinitePoint3::new((*at).into()).map(|point| Witness {
+            point: Some(point),
+            ..Witness::default()
+        }),
+        Located::Edge(sample) => sample.as_deref().map(witness),
+    };
     selection(vec![picked])
 }
 

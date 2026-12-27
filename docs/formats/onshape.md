@@ -626,9 +626,6 @@ of `localEntity1` and `localEntity2`. With two operands, `localEntity1` and
 constraint states one line, two points, or one point and a sketch-origin
 operand in `externalSecond`. An external origin operand of a
 `COINCIDENT` constraint can occupy either operand position.
-An external operand of a `COINCIDENT` constraint that is not the origin names
-one vertex of the state before the sketch by its deterministic id. The local
-point lies on the projection of that vertex along the sketch normal.
 An external operand of a `MIDPOINT` constraint occupies `externalEntity1` or
 `externalEntity2`; the local operand occupies the other position. When the
 external operand is the origin, the local operand is a line whose middle lies
@@ -638,6 +635,43 @@ middle of that edge.
 A `MIRROR` constraint states that `localFirst` and `localSecond` mirror each
 other about the line `localMirror`.
 `MAJOR_DIAMETER` and `MINOR_DIAMETER` store an ellipse diameter in `length`.
+
+An `external...` parameter names one operand outside the sketch by a query. The
+decoder reads these operands:
+
+| Operand | Query | Trace in the sketch |
+|---|---|---|
+| Model origin | `deterministicIds` `IB`, `qOrigin(EntityType.VERTEX)`, or the `Origin` feature | The projected point |
+| Default plane | `deterministicIds` `JDC` (`Top`), `JCC` (`Front`) or `JEC` (`Right`), the plane's creation query, or its `planeOp` `dummyQuery` | The line in which the plane cuts the sketch |
+| Vertex | Its id in the body details of the state before the sketch | The projected `point` |
+| Edge on a line or circle | Its id in the same body details | The projected line; a line normal to the sketch gives a point; a circle must be parallel to the sketch |
+
+The projection is along the sketch normal. The solved sketch must meet the trace
+to 1e-6 mm, or 1e-6 rad for an angle; otherwise the constraint stays native. A
+default plane parallel to the sketch, an edge on another curve, an absent id and
+more than one query also leave a native constraint. Each case charges
+`sketch.constraint-not-supported` with the name of the operand.
+
+The design states the model origin as the sketch's own origin where both are one
+point, and else as a pick of the principal origin. It states a default plane as a
+pick of the principal plane, and an edge or vertex as a native pick by its id with
+its stored geometry as the witness. A sketch line that a `COINCIDENT` constraint
+puts on an outside line is `Collinear` with it. A `MIRROR` constraint can name its
+line in `externalMirror`.
+
+A `DISTANCE`, `CENTERLINE_DIMENSION` or `ANGLE` constraint can have one external
+operand, and the solved sketch must measure the stated value. A distance is
+between points, between a point and a line, or between parallel lines. A
+`HORIZONTAL` or `VERTICAL` distance needs two points. A `LENGTH`, `RADIUS` or
+`DIAMETER` constraint with an external operand stays native.
+
+A `PROJECTED` constraint holds a sketch entity on the projection of an edge or
+vertex. `projectionType` `USE` names the edge or vertex in `externalSecond`.
+`USE_END` names the vertex of a curve end in `externalVertex` and the projected
+edge in `externalVertexEdge`; a `USE` row of the same sketch must project that
+edge. A projected point is `Coincident` with the vertex, a line is `Collinear`
+with the edge, and a circle or arc is `Concentric` with the edge and `Equal` to
+it. Another `projectionType` leaves a native constraint (ONSHAPE-047).
 
 A constraint operand names a point by its stored `startPointId`, `endPointId`
 or `centerId`. A line or arc that stores no `startPointId` or `endPointId`, and

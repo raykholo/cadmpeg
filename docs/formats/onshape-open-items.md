@@ -314,6 +314,18 @@ Need: Save a part with planar faces, cylinders, and circular edges rotated to al
 
 Note: Rollback evaluations synthesize the reference direction as the axis crossed with world `+X` (or `+Y` when `|axis.x| >= 0.9`) and charge `history.evaluation-reference-direction-assumed`.
 
+## ONSHAPE-047 — Sketch projection of an edge outside the sketch plane
+
+Question: Which direction and which extent does a `PROJECTED` constraint use for an edge that does not lie in the sketch plane?
+
+Known: `projectionType` is `USE` for a curve and `USE_END` for its end. The row stores the source edge or vertex and the sketch entity, and no direction.
+
+Need: Project a tilted line, a circle on a plane that is tilted to the sketch, and a line normal to the sketch. Compare the solved entities with the stored edges.
+
+Conflict: A projection along another direction than the sketch normal gives another curve.
+
+Note: The decoder projects along the sketch normal and keeps the relation only where the solved entity agrees. A tilted circle stays native.
+
 ## ONSHAPE-048 — Edge queries without a deterministic id
 
 Question: Which edge does an edge query without a deterministic id select, for each `queryType` and disambiguation?

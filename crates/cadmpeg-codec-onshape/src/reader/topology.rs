@@ -92,6 +92,21 @@ pub(crate) enum OperandKind {
     Edge,
 }
 
+/// The stored geometry of an edge or vertex of a state, in millimetres.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub(in crate::reader) enum Carrier {
+    Point([f64; 3]),
+    Line {
+        through: [f64; 3],
+        direction: [f64; 3],
+    },
+    Circle {
+        center: [f64; 3],
+        normal: [f64; 3],
+        radius: f64,
+    },
+}
+
 #[derive(Debug, Clone, PartialEq)]
 pub(in crate::reader) struct EdgeSample {
     pub(in crate::reader) edge: String,
@@ -1154,6 +1169,35 @@ fn lists_entity(response: &Value, kind: &str, native: &str) -> bool {
         })
 }
 
+fn edge_carrier(edge: &Value) -> Mapping<Carrier> {
+    let curve = edge.get("curve").ok_or("the edge has no analytic curve")?;
+    let field = |key: &str, factor: f64| {
+        let row = curve
+            .get(key)
+            .ok_or_else(|| format!("the edge curve states no {key}"))?;
+        vector(row, factor)
+    };
+    match text(curve, "type")? {
+        "LINE" => Ok(Carrier::Line {
+            through: field("origin", 1000.0).or_else(|_| {
+                let start = edge
+                    .pointer("/geometry/startPoint")
+                    .ok_or("the edge states no point of its line")?;
+                vector(start, 1000.0)
+            })?,
+            direction: unit(field("direction", 1.0)?)?,
+        }),
+        "CIRCLE" => Ok(Carrier::Circle {
+            center: field("origin", 1000.0)?,
+            normal: unit(field("normal", 1.0).or_else(|_| field("direction", 1.0))?)?,
+            radius: super::number(curve, "radius")? * 1000.0,
+        }),
+        kind => Err(format!(
+            "the edge lies on a {kind} curve, which has no reading here"
+        )),
+    }
+}
+
 fn absent_edge_case(ordinal: usize, states: &[usize], sketch: bool) -> &'static str {
     if states.contains(&(ordinal + 1)) {
         "feature own result"
@@ -2014,6 +2058,19 @@ impl State {
 
     pub(in crate::reader) fn vertex(&self, id: &str) -> Option<[f64; 3]> {
         *self.vertices.get(id)?
+    }
+
+    /// The stored geometry of the edge or vertex `id`, or `None` where the
+    /// state lists neither under that id.
+    pub(in crate::reader) fn carrier(&self, id: &str) -> Option<Mapping<Carrier>> {
+        if let Some(vertex) = self.vertices.get(id) {
+            return Some(
+                vertex
+                    .map(Carrier::Point)
+                    .ok_or_else(|| "the vertex states no position".into()),
+            );
+        }
+        self.edges.get(id).map(edge_carrier)
     }
 
     pub(in crate::reader) fn straight_edge(&self, id: &str) -> Option<&EdgeSample> {

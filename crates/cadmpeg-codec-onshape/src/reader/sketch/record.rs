@@ -372,7 +372,78 @@ pub(in crate::reader) enum LocusKind {
 #[derive(Debug, Clone, PartialEq)]
 pub(in crate::reader) enum Aligned {
     Locus(Locus),
-    Origin,
+    Outside(External),
+}
+
+/// Geometry outside a sketch that one of its constraints names.
+#[derive(Debug, Clone, PartialEq)]
+pub(in crate::reader) enum External {
+    /// The model origin, at this position in the sketch.
+    Origin([f64; 2]),
+    /// The default plane `Top`, `Front` or `Right`.
+    Plane(&'static str),
+    /// An edge or vertex of the state before the sketch.
+    Topology {
+        native: String,
+        maker: Option<FeatureId>,
+        witness: Located,
+    },
+}
+
+/// Where the stored state holds an edge or vertex, in millimetres.
+#[derive(Debug, Clone, PartialEq)]
+pub(in crate::reader) enum Located {
+    Vertex([f64; 3]),
+    /// The sample of the edge, where the state gives one.
+    Edge(Option<Box<EdgeSample>>),
+}
+
+/// A place on the sketch, or geometry outside it.
+#[derive(Debug, Clone, PartialEq)]
+pub(in crate::reader) enum Reference {
+    Locus(Locus),
+    External(External),
+}
+
+/// What a relation with an operand outside the sketch states.
+#[derive(Debug, Clone, PartialEq)]
+pub(in crate::reader) enum Against {
+    Coincident {
+        first: Locus,
+        second: External,
+    },
+    /// The line `first` lies on the line `second`.
+    Collinear {
+        first: SketchEntityId,
+        second: External,
+    },
+    Concentric {
+        first: SketchEntityId,
+        second: External,
+    },
+    Equal {
+        first: SketchEntityId,
+        second: External,
+    },
+    /// `first` and `second` are mirrored about the line `about`.
+    Symmetric {
+        first: Locus,
+        second: Locus,
+        about: External,
+    },
+    Distance {
+        first: Reference,
+        second: Reference,
+        axis: Option<bool>,
+        /// Whether `value` is twice the distance.
+        doubled: bool,
+        value: ParameterId,
+    },
+    Angle {
+        first: Reference,
+        second: Reference,
+        value: ParameterId,
+    },
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -418,10 +489,6 @@ pub(in crate::reader) enum Relation {
         first: Locus,
         second: Locus,
     },
-    OnOrigin {
-        point: Locus,
-        origin: [f64; 2],
-    },
     Midpoint {
         point: Locus,
         carrier: SketchEntityId,
@@ -449,6 +516,13 @@ pub(in crate::reader) enum Relation {
         value: ParameterId,
     },
     UnsupportedDistance,
+    Against(Against),
+    /// `value` is twice the distance from the point to the line.
+    DistanceAcross {
+        point: Locus,
+        centerline: SketchEntityId,
+        value: ParameterId,
+    },
     Distance {
         first: Locus,
         axis: Option<bool>,
