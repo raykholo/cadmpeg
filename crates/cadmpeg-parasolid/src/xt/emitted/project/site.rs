@@ -3064,6 +3064,7 @@ where
                             let cache = super::super::blend_surface::BlendCache {
                                 surface: fit.surface,
                                 fit_tolerance: fit.fit_tolerance,
+                                turns: false,
                             };
                             if on_nurbs {
                                 let points: Vec<_> = face_points

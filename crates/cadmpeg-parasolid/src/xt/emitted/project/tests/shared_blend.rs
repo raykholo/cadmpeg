@@ -41,6 +41,7 @@ fn a_surface_of_two_mirrored_faces_passes_through_both() {
         let cache = BlendCache {
             surface: surface.clone(),
             fit_tolerance: 0.0,
+            turns: false,
         };
         let spine = CurveGeometry::Solved(spine);
         for face in faces {

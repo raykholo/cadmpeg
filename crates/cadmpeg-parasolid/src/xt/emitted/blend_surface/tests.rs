@@ -668,3 +668,54 @@ fn a_cache_past_the_edge_of_a_support_keeps_its_knots_apart() {
         );
     }
 }
+
+#[test]
+fn a_cache_stops_before_an_edge_of_a_support_that_its_face_does_not_reach() {
+    // The same ball and floor. The face ends before the floor does, and the
+    // stretch widened past the face would take in the turn at the floor's edge.
+    let arena = DecodeArena::new();
+    let (ctx, _) = DecodeContext::from_root_bytes(&[], &arena, &DecodePolicy::service()).unwrap();
+    let axis = || NurbsSurfaceAxis::new(1, vec![0.0, 0.0, 1.0, 1.0], false);
+    let floor = SolvedSurfaceGeometry::Nurbs(
+        NurbsSurface::from_lanes(
+            axis(),
+            axis(),
+            NurbsSurfaceLanes::new(
+                vec![
+                    vec![Point3::new(-6.0, -6.0, 0.0), Point3::new(-6.0, 6.0, 0.0)],
+                    vec![Point3::new(0.0, -6.0, 0.0), Point3::new(0.0, 6.0, 0.0)],
+                ],
+                None,
+            ),
+            false,
+        )
+        .unwrap(),
+    );
+    let wall = plane(Vector3::new(0.0, 1.0, 0.0), Vector3::new(1.0, 0.0, 0.0));
+    let spine = CurveGeometry::Solved(SolvedCurveGeometry::Line(
+        LineCurve::try_new(Point3::new(0.0, 1.0, 1.0), Vector3::new(1.0, 0.0, 0.0)).unwrap(),
+    ));
+    let boundary = [
+        Point3::new(-3.0, 1.0, 0.0),
+        Point3::new(-3.0, 0.0, 1.0),
+        Point3::new(-0.05, 1.0, 0.0),
+        Point3::new(-0.05, 0.0, 1.0),
+    ];
+    let cache = solve_holding(
+        &ctx,
+        &BlendInputs {
+            spine: &spine,
+            supports: [&floor, &wall],
+            radius: 1.0,
+            boundary: &boundary,
+            vertices: &boundary,
+            tolerance: FIT_TOLERANCE,
+        },
+    )
+    .unwrap()
+    .expect("a cache that ends with the face");
+    assert!(cache.fit_tolerance <= FIT_TOLERANCE);
+    let knots = cache.surface.u_knots();
+    let last = knots.as_slice().last().unwrap();
+    assert!((last + 0.05).abs() <= 1.0e-9, "{last}");
+}

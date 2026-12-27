@@ -231,6 +231,7 @@ fn a_reused_cover_check_answers_for_its_own_allowance() {
     let cache = BlendCache {
         surface,
         fit_tolerance: 0.0,
+        turns: false,
     };
     let spine = line();
     let points = [Point3::new(2.0, 5.0, 0.5), Point3::new(8.0, 5.0, 0.5)];
