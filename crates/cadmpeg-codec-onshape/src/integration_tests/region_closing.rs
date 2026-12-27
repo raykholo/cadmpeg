@@ -45,10 +45,15 @@ fn listed(native: &str, name: &str, vertices: &[(&str, u64, i64)]) -> Value {
 }
 
 fn region(native: &str, edge: &Value, side: i64) -> Value {
+    region_beside(native, &json!([[edge, side]]))
+}
+
+/// The face query of the region that borders each stored edge on its side.
+fn region_beside(native: &str, boundaries: &Value) -> Value {
     json!(query_string(
         &json!({"entityType":"FACE","historyType":"CREATION",
         "queryType":"IMPRINT","operationId":[format!("{native}.imprint")],
-        "disambiguationData":[{"disambiguationType":"TOPOLOGY","entities":[[edge, side]]}]})
+        "disambiguationData":[{"disambiguationType":"TOPOLOGY","entities":boundaries}]})
     ))
 }
 
@@ -234,6 +239,12 @@ enum OnFace {
 /// A sketch on the 20 mm by 10 mm face `side` at z = 5 mm, with a line at x = 8 mm across the
 /// face, and an extrude of the region that the line bounds on `side_of_line`.
 fn on_face(form: OnFace, side_of_line: i64) -> DecodeResult {
+    let edge = listed("side-sketch", "divider", &[]);
+    on_face_with(form, &region("side-sketch", &edge, side_of_line))
+}
+
+/// `on_face` with an extrude of the region that `query` names.
+fn on_face_with(form: OnFace, query: &Value) -> DecodeResult {
     let bytes = changed(&fixture("default-plane-regions"), |path, value| {
         if !path.ends_with("features.json") {
             return;
@@ -243,7 +254,10 @@ fn on_face(form: OnFace, side_of_line: i64) -> DecodeResult {
         sketch["name"] = json!("side-sketch");
         sketch["constraints"] = json!([]);
         let mut entities = if matches!(form, OnFace::Closed | OnFace::ClosedUnread) {
+            let mut cut = line("cut", [6.0, 1.0], [6.0, 9.0]);
+            cut["isConstruction"] = json!(true);
             vec![
+                cut,
                 line("divider", [8.0, 2.0], [8.0, 8.0]),
                 line("top", [8.0, 8.0], [3.0, 8.0]),
                 line("left", [4.0, 1.0], [4.0, 9.0]),
@@ -263,11 +277,7 @@ fn on_face(form: OnFace, side_of_line: i64) -> DecodeResult {
         let mut boss = value["features"][1].clone();
         boss["featureId"] = json!("boss");
         boss["name"] = json!("boss");
-        boss["parameters"][2]["queries"][0]["queryString"] = region(
-            "side-sketch",
-            &listed("side-sketch", "divider", &[]),
-            side_of_line,
-        );
+        boss["parameters"][2]["queries"][0]["queryString"] = query.clone();
         let mut whole = boss.clone();
         whole["featureId"] = json!("whole");
         whole["name"] = json!("whole");
@@ -307,8 +317,12 @@ fn on_face(form: OnFace, side_of_line: i64) -> DecodeResult {
             "loops":[{"type":"OUTER","coedges":coedges}],
             "surface":{"type":"PLANE","origin":point([0.0, 0.0]),
                 "normal":{"x":0.0,"y":0.0,"z":1.0}}}]}]});
-    let matrix = json!({"sketches":[{"featureId":"side-sketch","sketchMatrix":[
+    let mut matrix = json!({"sketches":[{"featureId":"side-sketch","sketchMatrix":[
         1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.005, 0.0, 0.0, 0.0, 1.0]}]});
+    if matches!(form, OnFace::Closed | OnFace::ClosedUnread) {
+        // Without this list the file does not show that it holds no curve `gone`.
+        matrix["sketches"][0]["entities"] = json!([]);
+    }
     let bytes = review::members(&bytes, |members| {
         let mut put = |name: &str, value: &Value| {
             members.insert(
@@ -421,6 +435,32 @@ fn a_closed_region_on_a_face_with_an_unread_edge_is_refused() {
         "{:?}",
         result.report().losses
     );
+}
+
+// The pick also names `cut`, which is construction geometry, or `gone`, which no file holds.
+#[test]
+fn a_pick_beside_a_changed_curve_is_refused_on_a_face_with_an_unread_edge() {
+    for (other, code) in [
+        ("cut", OnshapeLossCode::RegionConstructionAssumed),
+        ("gone", OnshapeLossCode::RegionMissingEntityAssumed),
+    ] {
+        let boundaries: Vec<_> = [("divider", 1), ("top", 1), ("bottom", -1), (other, 1)]
+            .into_iter()
+            .map(|(name, side)| json!([listed("side-sketch", name, &[]), side]))
+            .collect();
+        let query = region_beside("side-sketch", &json!(boundaries));
+        let result = on_face_with(OnFace::Closed, &query);
+        assert_eq!(outer(&result, "boss").len(), 4, "{other}");
+        assert!(has(&result, code), "{other}");
+        review::validate(result);
+        let result = on_face_with(OnFace::ClosedUnread, &query);
+        assert_ne!(
+            review::design_operation(result.ir(), "boss")["kind"],
+            "extrude",
+            "{other}"
+        );
+        assert!(!has(&result, code), "{other}");
+    }
 }
 
 /// A circle of radius 2 about (10, 5), inside the 20 by 10 region of `bay` on the base.

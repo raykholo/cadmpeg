@@ -8,6 +8,7 @@ use std::collections::BTreeSet;
 
 use serde_json::Value;
 
+use super::closing::undivided;
 use super::construction::{self, Named, Net};
 use super::{
     id, kind, operation, rows, sketch, text, topology, FaceRegion, Mapping, Recovery, SolvedSketch,
@@ -64,6 +65,12 @@ pub(super) fn face(
     let [face] = candidates.as_slice() else {
         return Err(NO_SOURCE_CURVE.into());
     };
+    undivided(
+        solved,
+        net.face_area(*face)?,
+        |faced, recovery| construction::bordering_all(faced, &named, recovery),
+        recovery,
+    )?;
     let region = net.region(*face, recovery)?;
     // The absent curve is one boundary, so at most one curve of the region has no name.
     let unnamed: BTreeSet<_> = region

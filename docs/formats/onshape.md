@@ -2124,7 +2124,8 @@ construction curves of the query.
 The pick names the one present region that borders, on the stated side, every
 other curve that the query lists as a boundary. The side is read against
 `clockwise` as for a stored boundary. Trim vertices are not used. Edges of a face
-that carries the sketch are not part of the arrangement. The reader
+that carries the sketch are not part of the arrangement, and they can only refuse
+the region. The reader
 records `sketch.region-construction-assumed` once for the selection
 (ONSHAPE-070).
 
@@ -2140,6 +2141,9 @@ The pick stays refused in these cases:
 - Two vertices, or a free end and a curve, are closer than 0.001 mm and do not
   meet.
 - A region has no area, or the named region touches itself.
+- An edge of the sketched face divides the named region, or such an edge is not
+  read and can divide it. The reading with a missing curve below has the same
+  condition.
 
 Descriptions of one deterministic id that give one region select it once.
 
