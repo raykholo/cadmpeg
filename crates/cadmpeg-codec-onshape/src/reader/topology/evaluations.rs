@@ -218,6 +218,7 @@ fn records(
             ),
         );
     };
+    let mut edges = BTreeSet::new();
     for body in rows(response, "bodies")? {
         let native = text(body, "id")?;
         let body_id = id("body", native);
@@ -339,11 +340,11 @@ fn records(
             &mut topology.shells,
             json!({"id":shell,"region":region,"members":members,"unstated":"members"}),
         )?;
-        let edges = topology
-            .edges
-            .iter()
-            .map(|edge| edge.id.to_string())
-            .collect();
+        edges.extend(
+            topology.edges[first_edge..]
+                .iter()
+                .map(|edge| edge.id.to_string()),
+        );
         for face in optional_rows(body, "faces")? {
             let face_native = text(face, "id")?;
             let face_id = id("face", face_native);
