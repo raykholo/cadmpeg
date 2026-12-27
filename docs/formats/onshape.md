@@ -1517,7 +1517,8 @@ an earlier `NEW` surface extrude. Face IDs and every `targets` ID must resolve
 at the feature input. A sheet ID that no rollback state lists, also not the
 state directly after its surface extrude, does not show that the sheet was
 consumed: the decoder reads the sheet as present and charges
-`history.split-tool-state-assumed`. It does so only when that extrude is typed
+`history.split-tool-state-assumed`. Where each query selects one sheet, its pick
+names the surface extrude that sweeps it. The decoder does so only when that extrude is typed
 and not suppressed. A sheet that the state after its extrude lists and the
 feature input omits stays refused. Other selections remain unresolved and name
 `tool` or `targets`. A solid tool, or any other unclassified tool, requires
