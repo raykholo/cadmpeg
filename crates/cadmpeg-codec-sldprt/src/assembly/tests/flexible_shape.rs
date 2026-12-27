@@ -93,7 +93,7 @@ fn meshes(blocks: &[(&str, u32, Vec<Vec<u8>>)]) -> (Vec<u8>, Vec<u8>) {
             0x22,
             0xbf,
             0xbe,
-            0x18 + ordinal as u8,
+            0x18 + u8::try_from(ordinal).unwrap(),
         ];
         directory.extend(words(&[ordinal + 1]));
         directory.extend(text(path));
@@ -156,7 +156,7 @@ fn a_flexible_part_states_its_new_edge_and_its_own_mesh() {
     };
     assert_eq!(
         serde_json::to_value(part).unwrap(),
-        serde_json::json!({
+        cadmpeg_core::json!({
             "id": "sldprt:assembly:flexible-part#7",
             "occurrence": "sldprt:assembly:occurrence#7",
             "shape": "Default-_flexible1",

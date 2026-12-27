@@ -101,9 +101,8 @@ pub(super) struct FlexiblePart {
 /// The sections of an assembly document that describe its flexible parts.
 #[derive(Debug, Default)]
 pub(super) struct Sections<'a> {
-    /// The configuration manager section, or `None` where the document holds
-    /// two that differ.
-    manager: Option<Option<&'a [u8]>>,
+    /// The configuration manager sections that differ.
+    managers: Vec<&'a [u8]>,
     /// The mesh sections by the name after [`MESH_PREFIX`], or `None` where
     /// two with one name differ.
     meshes: BTreeMap<&'a str, Option<&'a [u8]>>,
@@ -111,16 +110,15 @@ pub(super) struct Sections<'a> {
 
 impl<'a> Sections<'a> {
     pub(super) fn push_manager(&mut self, payload: &'a [u8]) {
-        match self.manager {
-            None => self.manager = Some(Some(payload)),
-            Some(Some(first)) if first != payload => self.manager = Some(None),
-            Some(_) => {}
+        if !self.managers.contains(&payload) {
+            self.managers.push(payload);
         }
     }
 
-    /// The configuration manager section, where the document holds one.
+    /// The configuration manager section, or `None` where the document holds
+    /// none, or two that differ.
     pub(super) fn manager(&self) -> Option<&'a [u8]> {
-        self.manager.flatten()
+        sole(self.managers.iter().copied())
     }
 
     pub(super) fn push_mesh(&mut self, name: &'a str, payload: &'a [u8]) {
@@ -136,8 +134,7 @@ impl<'a> Sections<'a> {
 
     /// Whether the document holds a reference of a flexible part.
     pub(super) fn hold_references(&self) -> bool {
-        self.manager
-            .flatten()
+        self.manager()
             .is_some_and(|payload| memmem::find(payload, REFERENCE_CLASS).is_some())
     }
 
@@ -151,7 +148,7 @@ impl<'a> Sections<'a> {
         if instances.is_empty() {
             return Ok(Vec::new());
         }
-        let strings = match self.manager.flatten() {
+        let strings = match self.manager() {
             Some(payload) => framed_strings(ctx, payload)?,
             None => Vec::new(),
         };
@@ -163,8 +160,7 @@ impl<'a> Sections<'a> {
         for (occurrence, name) in instances {
             ctx.charge_entities(1, "read SolidWorks flexible part")?;
             let record = self
-                .manager
-                .flatten()
+                .manager()
                 .and_then(|payload| component_record(payload, &strings, name));
             let mesh = match sole(directory.iter().filter(|entry| entry.instance == **name)) {
                 Some(entry) => self.mesh(ctx, &directory, entry)?,
@@ -405,19 +401,17 @@ fn circle(record: &[u8]) -> Option<ReferenceCircle> {
 fn circle_at(record: &[u8], at: usize) -> Option<ReferenceCircle> {
     let mut view = View::over_retained(record);
     view.seek(at)?;
-    let mut values = [0.0_f64; 7];
-    for value in &mut values {
-        *value = view.f64_le()?;
-    }
+    let mut three = || Some([view.f64_le()?, view.f64_le()?, view.f64_le()?]);
+    let center = three()?.map(|metres| metres * METRES_TO_MILLIMETRES);
+    let axis = three()?;
+    let radius = view.f64_le()? * METRES_TO_MILLIMETRES;
     if view.u32_le()? > 1 {
         return None;
     }
-    let [x, y, z, u, v, w, radius] = values;
-    let millimetres = |metres: f64| metres * METRES_TO_MILLIMETRES;
     Some(ReferenceCircle {
-        center: FinitePoint3::new(Point3::new(millimetres(x), millimetres(y), millimetres(z)))?,
-        axis: UnitVector3::new(Vector3::new(u, v, w))?,
-        radius: PositiveReal::new(millimetres(radius))?,
+        center: FinitePoint3::new(Point3::new(center[0], center[1], center[2]))?,
+        axis: UnitVector3::new(Vector3::new(axis[0], axis[1], axis[2]))?,
+        radius: PositiveReal::new(radius)?,
     })
 }
 

@@ -115,7 +115,7 @@ fn read(manager: Vec<u8>, hidden: &str) -> AssemblyProjection {
 fn overrides(assembly: &AssemblyProjection) -> Vec<(String, Vec<String>, Option<bool>)> {
     let step = |step: &StepRef| match step {
         StepRef::Occurrence(id) => id.to_string(),
-        other => panic!("{other:?}"),
+        StepRef::Native(native) => panic!("{native:?}"),
     };
     assembly
         .occurrences
