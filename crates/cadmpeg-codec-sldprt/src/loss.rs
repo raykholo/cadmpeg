@@ -776,6 +776,9 @@ pub(crate) enum SldprtLossCode {
     /// The display data does not give each placement that the assembly solves
     /// inside a flexible occurrence.
     AssemblyFlexiblePlacementsNotTransferred,
+    /// The assembly gives a flexible part a shape of its own, which is not
+    /// transferred; the occurrence keeps the shape of the part document.
+    AssemblyFlexiblePartShapeNotTransferred,
     /// Component documents embedded in the assembly document are not decoded.
     AssemblyEmbeddedDocumentsNotTransferred,
     /// A component mirror feature is stated without its operands.
@@ -1451,6 +1454,9 @@ impl SldprtLossCode {
             Self::AssemblyFlexiblePlacementsNotTransferred => {
                 "assembly.flexible-placements-not-transferred"
             }
+            Self::AssemblyFlexiblePartShapeNotTransferred => {
+                "assembly.flexible-part-shape-not-transferred"
+            }
             Self::AssemblyEmbeddedDocumentsNotTransferred => {
                 "assembly.embedded-documents-not-transferred"
             }
@@ -1919,7 +1925,9 @@ impl SldprtLossCode {
             | Self::DesignBlendEdgeGeometryUnavailable
             | Self::AssemblyFlexiblePlacementsNotTransferred => Severity::Warning,
             Self::AssemblyStructureNotTransferred => Severity::Blocking,
-            Self::AssemblyPlacementUnresolved => Severity::Error,
+            Self::AssemblyPlacementUnresolved | Self::AssemblyFlexiblePartShapeNotTransferred => {
+                Severity::Error
+            }
             Self::AssemblyComponentsExternal
             | Self::AssemblyConfigurationsNotTransferred
             | Self::AssemblyDocumentLinkNative
@@ -2033,7 +2041,8 @@ impl SldprtLossCode {
             | Self::AssemblyMateValueUnread
             | Self::AssemblyPlacementUnresolved
             | Self::AssemblyConfigurationsNotTransferred
-            | Self::AssemblyFlexiblePlacementsNotTransferred => {
+            | Self::AssemblyFlexiblePlacementsNotTransferred
+            | Self::AssemblyFlexiblePartShapeNotTransferred => {
                 LossTaxonomy::AssemblyPlacementsNotTransferred
             }
             Self::AssemblyMirrorNotTyped
@@ -2768,6 +2777,7 @@ mod tests {
                 "assembly.placement-unresolved",
                 "assembly.configurations-not-transferred",
                 "assembly.flexible-placements-not-transferred",
+                "assembly.flexible-part-shape-not-transferred",
                 "assembly.embedded-documents-not-transferred",
                 "assembly.mirror-not-typed",
                 "assembly.document-link-native",

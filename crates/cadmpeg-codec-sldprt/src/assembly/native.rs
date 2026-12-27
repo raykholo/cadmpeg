@@ -43,6 +43,8 @@ pub(super) struct NativeAssembly {
     losses: Vec<LossNote>,
     given_up: Vec<GivenUpPart>,
     root_instances: Vec<super::mirror::RootInstance>,
+    /// Occurrences of parts whose instance names a shape of its own.
+    own_shapes: Vec<(OccurrenceId, String)>,
 }
 
 /// The document and configuration of a sub-assembly definition, which
@@ -112,6 +114,36 @@ impl NativeAssembly {
 
     pub(super) fn push_loss(&mut self, loss: LossNote) {
         self.losses.push(loss);
+    }
+
+    pub(super) fn push_own_shape(&mut self, occurrence: OccurrenceId, name: String) {
+        self.own_shapes.push((occurrence, name));
+    }
+
+    /// Reports the flexible parts: one loss for each occurrence with a shape of
+    /// its own, or one loss without an occurrence where the document holds
+    /// flexible part references and no instance names such a shape.
+    pub(super) fn report_flexible_parts(&mut self, references: bool) {
+        let code = SldprtLossCode::AssemblyFlexiblePartShapeNotTransferred;
+        if references && self.own_shapes.is_empty() {
+            self.losses.push(code.note(
+                "The assembly holds the references of a flexible part, and no component instance \
+                 names a shape of its own. The shape is not transferred; the occurrence keeps the \
+                 shape of the part document.",
+            ));
+        }
+        for (occurrence, name) in &self.own_shapes {
+            self.losses.push(
+                code.note(format!(
+                    "component instance `{name}` is a flexible part. Its shape in the assembly is \
+                     not transferred; the occurrence keeps the shape of the part document."
+                ))
+                .with_provenance(
+                    cadmpeg_ir::SourceProvenance::root("sldprt", 0)
+                        .with_tag(occurrence.to_string()),
+                ),
+            );
+        }
     }
 
     /// The occurrence of each instance name that the root definition places,
