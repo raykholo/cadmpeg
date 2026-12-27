@@ -10,6 +10,7 @@ use cadmpeg_ir::report::loss::LossNote;
 use cadmpeg_ir::transform::Transform;
 use cadmpeg_ir::unknown::part::record_unreadable_kind;
 use cadmpeg_ir::CadIr;
+use cadmpeg_measure::report::RowPlacement;
 use cadmpeg_measure::test_support::round_trip::measured;
 use cadmpeg_measure::value::Quantity;
 use serde_json::Value;
@@ -443,8 +444,8 @@ fn flattened_children_reduce_the_emitted_definition_depth() {
 
 #[test]
 fn read_subfigures_own_one_block_and_measure_both_placed_volumes() {
-    use cadmpeg_measure::Selection;
     use cadmpeg_measure::test_support::round_trip::measured_selection;
+    use cadmpeg_measure::Selection;
 
     let mut ir = unit_cube().unwrap();
     let mut block = ProductDefinition::new(definition_id("block"), Storage::Embedded);
@@ -501,6 +502,16 @@ fn read_subfigures_own_one_block_and_measure_both_placed_volumes() {
             .get(),
         1000.,
     );
+    let report = measured_selection(
+        "placed blocks",
+        read.ir(),
+        &Selection {
+            instances: true,
+            ..Selection::default()
+        },
+    )
+    .unwrap();
+    assert_eq!(report.bodies().len(), 2);
     for (index, expected_volume) in [1000., 8000.].into_iter().enumerate() {
         let actual = &model.occurrences[index];
         let expected = &ir.model.occurrences[index];
@@ -511,18 +522,17 @@ fn read_subfigures_own_one_block_and_measure_both_placed_volumes() {
             actual.transform.unwrap().affine_rows(),
             expected.transform.unwrap().affine_rows()
         );
-        let report = measured_selection(
-            "placed block",
-            read.ir(),
-            &Selection {
-                occurrence: Some(actual.id.clone()),
-                ..Selection::default()
-            },
-        )
-        .unwrap();
-        assert_eq!(report.bodies().len(), 1);
+        let bodies = report
+            .bodies()
+            .iter()
+            .filter(|body| {
+                matches!(body.placement(), RowPlacement::Instance { chain }
+                if chain == &[actual.id.as_str().to_owned()])
+            })
+            .collect::<Vec<_>>();
+        assert_eq!(bodies.len(), 1);
         close(
-            report.bodies()[0]
+            bodies[0]
                 .volume()
                 .as_ref()
                 .and_then(Quantity::measured)
@@ -589,19 +599,29 @@ fn read_existing_writer_assembly_preserves_local_graph_and_hidden_names() {
             }
         }
     }
+    let report = cadmpeg_measure::test_support::round_trip::measured_selection(
+        "nested placed bodies",
+        read.ir(),
+        &cadmpeg_measure::Selection {
+            instances: true,
+            ..Default::default()
+        },
+    )
+    .unwrap();
+    assert_eq!(report.bodies().len(), 2);
     for (id, expected_volume) in parent.occurrences.iter().zip([8000., 1000.]) {
-        let report = cadmpeg_measure::test_support::round_trip::measured_selection(
-            "nested placed body",
-            read.ir(),
-            &cadmpeg_measure::Selection {
-                occurrence: Some(id.clone()),
-                ..Default::default()
-            },
-        )
-        .unwrap();
-        assert_eq!(report.bodies().len(), 1);
+        let bodies = report
+            .bodies()
+            .iter()
+            .filter(|body| {
+                matches!(body.placement(), RowPlacement::Instance { chain }
+                if chain == &[root.occurrences[0].as_str().to_owned(), id.as_str().to_owned()])
+            })
+            .collect::<Vec<_>>();
+        assert_eq!(bodies.len(), 1);
+        assert_eq!(*bodies[0].visible(), Some(false));
         close(
-            report.bodies()[0]
+            bodies[0]
                 .volume()
                 .as_ref()
                 .and_then(Quantity::measured)
@@ -660,7 +680,7 @@ fn read_two_level_file_composes_definition_and_instance_transforms_once() {
 fn read_cycle_and_missing_definition_keep_other_roots() {
     use crate::test_support::test_owned::owned_spec;
     let read = decode(owned_spec(
-        "LOOP@00000200 308,0,4HLoop,1,3;\nRECURSE 408,1;\nGOOD@00000200 308,0,4HGood,0;\nGOODUSE 408,5;\nMISSING 408,99;",
+        "LOOP@00000200 308,0,4HLoop,1,3;\nRECURSE 408,1;\nGOOD@00000200 308,0,4HGood,1,11;\nGOODUSE 408,5;\nMISSING 408,99;\nPOINT@00010000 116,0,0,0;",
     ));
     assert_valid_model(read.ir());
     assert_eq!(read.ir().model.occurrences.len(), 1);
@@ -690,7 +710,7 @@ fn read_invalid_scale_preserves_valid_instance() {
     use crate::test_support::test_owned::owned_spec;
     for scale in ["0", "-1", "1.E309"] {
         let read = decode(owned_spec(&format!(
-            "PART@00000200 308,0,4HPart,0;\nGOOD 408,1,0,0,0,1;\nBAD 408,1,0,0,0,{scale};"
+            "PART@00000200 308,0,4HPart,1,7;\nGOOD 408,1,0,0,0,1;\nBAD 408,1,0,0,0,{scale};\nPOINT@00010000 116,0,0,0;"
         )));
         assert_valid_model(read.ir());
         assert_eq!(read.ir().model.occurrences.len(), 1);
@@ -720,7 +740,7 @@ fn read_without_instances_keeps_all_bodies_at_the_document_root() {
 }
 
 #[test]
-fn read_non_body_members_remain_in_their_existing_projection_with_a_loss() {
+fn read_non_body_members_remain_in_their_existing_projection_without_loss() {
     use crate::test_support::test_drawing_and_trimming::nested_subfigure_file;
     let read = decode(nested_subfigure_file());
     assert_valid_model(read.ir());
@@ -735,23 +755,25 @@ fn read_non_body_members_remain_in_their_existing_projection_with_a_loss() {
         .unwrap();
     assert!(root.bodies.is_empty());
     assert_eq!(read.ir().model.occurrences.len(), 2);
-    assert!(read
-        .report()
-        .losses
-        .iter()
-        .any(|l| l.code == IgesLossCode::ProductMemberNotRepresented.kind()));
+    assert!(read.report().losses.is_empty());
 }
 
 #[test]
 fn read_deep_definitions_keep_the_graph_beyond_native_world_expansion() {
     use crate::test_support::test_owned::{owned_test_file, OwnedTestEntity};
-    let mut entities = Vec::new();
+    let mut entities = vec![OwnedTestEntity::new(
+        116,
+        0,
+        "POINT",
+        "00010000",
+        "116,0,0,0;",
+    )];
     for depth in 0..70 {
         let name = format!("Level{depth}");
         let members = if depth == 0 {
-            "0".into()
+            "1,1".into()
         } else {
-            format!("1,{}", 4 * depth - 1)
+            format!("1,{}", 4 * depth + 1)
         };
         entities.push(OwnedTestEntity::new(
             308,
@@ -766,7 +788,7 @@ fn read_deep_definitions_keep_the_graph_beyond_native_world_expansion() {
             0,
             "",
             status,
-            format!("408,{},1,0,0,1;", 4 * depth + 1),
+            format!("408,{},1,0,0,1;", 4 * depth + 3),
         ));
     }
     let read = decode(owned_test_file(&entities));
@@ -790,7 +812,7 @@ fn read_deep_definitions_keep_the_graph_beyond_native_world_expansion() {
 }
 
 #[test]
-fn read_network_placements_keep_connection_metadata_native_with_a_loss() {
+fn read_network_placements_keep_connection_metadata_native_without_loss() {
     use crate::test_support::test_drawing_and_trimming::network_subfigure_file;
     let read = decode(network_subfigure_file());
     assert_valid_model(read.ir());
@@ -798,18 +820,14 @@ fn read_network_placements_keep_connection_metadata_native_with_a_loss() {
     assert_eq!(read.ir().model.product_definitions.len(), 2);
     assert_eq!(arena(&read, "network_definitions").len(), 1);
     assert_eq!(arena(&read, "network_instances").len(), 1);
-    assert!(read
-        .report()
-        .losses
-        .iter()
-        .any(|l| l.code == IgesLossCode::ProductMemberNotRepresented.kind()));
+    assert!(read.report().losses.is_empty());
 }
 
 #[test]
 fn read_product_names_do_not_select_conflicts_or_guess_a_character_set() {
     use crate::test_support::test_owned::owned_spec;
     let read = decode(owned_spec(
-        "PART@00000200 308,0,2Hµ,0;\nUSE 408,1,0,0,0,1,0,2,5,7;\nNAME1/15@00010200 406,1,3Hone;\nNAME2/15@00010200 406,1,3Htwo;",
+        "PART@00000200 308,0,2Hµ,1,9;\nUSE 408,1,0,0,0,1,0,2,5,7;\nNAME1/15@00010200 406,1,3Hone;\nNAME2/15@00010200 406,1,3Htwo;\nPOINT@00010000 116,0,0,0;",
     ));
     assert_valid_model(read.ir());
     let part = read
@@ -837,7 +855,7 @@ fn read_unit_scaling_overflow_has_a_placement_loss_and_keeps_other_instances() {
         .unwrap()
         .replace("2,2HMM", "1,2HIN");
     let read = decode(owned_spec_with_global(
-        "PART@00000200 308,0,4HPart,0;\nGOOD 408,1,1,2,3,1;\nOVERFLOW 408,1,1.E308,0,0,1;",
+        "PART@00000200 308,0,4HPart,1,7;\nGOOD 408,1,1,2,3,1;\nOVERFLOW 408,1,1.E308,0,0,1;\nPOINT@00010000 116,0,0,0;",
         global.as_bytes(),
     ));
     assert_valid_model(read.ir());
@@ -863,7 +881,7 @@ fn read_unit_scaling_overflow_has_a_placement_loss_and_keeps_other_instances() {
 fn read_malformed_members_suppress_root_inference() {
     use crate::test_support::test_owned::owned_spec;
     let read = decode(owned_spec(
-        "BAD@00000200 308,0,3HBad,1,99;\nGOOD@00000200 308,0,4HGood,0;\nUSE 408,3;",
+        "BAD@00000200 308,0,3HBad,1,99;\nGOOD@00000200 308,0,4HGood,1,7;\nUSE 408,3;\nPOINT@00010000 116,0,0,0;",
     ));
     assert_valid_model(read.ir());
     assert!(read.ir().model.occurrences.is_empty());
@@ -905,7 +923,7 @@ fn read_definition_composition_overflow_preserves_a_finite_placement() {
         owned_spec_with_fields, DirectoryFields, FIXTURE_GLOBAL,
     };
     let read = decode(owned_spec_with_fields(
-        "PART@00000200 308,0,4HPart,0;\nGOOD 408,1,-1.E308,0,0,1;\nBAD 408,1,1.E308,0,0,1;\nFRAME 124,1,0,0,1.E308,0,1,0,0,0,0,1,0;",
+        "PART@00000200 308,0,4HPart,1,9;\nGOOD 408,1,-1.E308,0,0,1;\nBAD 408,1,1.E308,0,0,1;\nFRAME 124,1,0,0,1.E308,0,1,0,0,0,0,1,0;\nPOINT@00010000 116,0,0,0;",
         FIXTURE_GLOBAL,
         DirectoryFields { transforms: &[(1, 7)], ..DirectoryFields::default() },
     ));
@@ -923,4 +941,67 @@ fn read_definition_composition_overflow_preserves_a_finite_placement() {
         .losses
         .iter()
         .any(|l| l.code == IgesLossCode::OccurrencePlacementMalformed.kind()));
+}
+
+#[test]
+fn read_geometry_depth_keeps_product_graph_without_native_links() {
+    use cadmpeg_core::decode::DecodeDepth;
+    use cadmpeg_ir::codec::{Codec, DecodeOptions};
+
+    use crate::test_support::test_drawing_and_trimming::{
+        connected_network_subfigure_file, nested_subfigure_file,
+    };
+
+    for (bytes, definitions, occurrences) in [
+        (nested_subfigure_file(), 3, 2),
+        (connected_network_subfigure_file(), 2, 1),
+    ] {
+        for depth in [DecodeDepth::Geometry, DecodeDepth::Design] {
+            let read = crate::IgesCodec
+                .decode(
+                    &mut std::io::Cursor::new(&bytes),
+                    &DecodeOptions {
+                        demand: depth.into(),
+                        ..DecodeOptions::default()
+                    },
+                )
+                .unwrap();
+            assert_valid_model(read.ir());
+            let model = &read.ir().model;
+            assert_eq!(model.product_definitions.len(), definitions);
+            assert_eq!(model.occurrences.len(), occurrences);
+            let native_links = depth == DecodeDepth::Design;
+            for definition in &model.product_definitions {
+                assert_eq!(
+                    definition.native_ref.is_some(),
+                    native_links && !definition.is_root()
+                );
+            }
+            for occurrence in &model.occurrences {
+                assert_eq!(occurrence.native_ref.is_some(), native_links);
+            }
+            assert!(!read
+                .report()
+                .losses
+                .iter()
+                .any(|loss| loss.code == IgesLossCode::ProjectionInvalid.kind()));
+        }
+    }
+}
+
+#[test]
+fn read_unreferenced_array_does_not_charge_product_member_loss() {
+    use crate::test_support::test_owned::owned_spec;
+
+    let read = decode(owned_spec(
+        "LINE 110,0,0,0,1,0,0;\nARRAY 412,1,1,0,0,0,2,2,10,10,0,0,0;\nPART@00000200 308,0,4HPart,1,1;\nUSE 408,5;",
+    ));
+    assert_valid_model(read.ir());
+    assert_eq!(arena(&read, "rectangular_arrays").len(), 1);
+    assert_eq!(read.ir().model.occurrences.len(), 1);
+    assert!(!read
+        .report()
+        .losses
+        .iter()
+        .any(|loss| loss.code == IgesLossCode::ProductMemberNotRepresented.kind()));
 }

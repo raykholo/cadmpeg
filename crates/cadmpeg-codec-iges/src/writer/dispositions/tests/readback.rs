@@ -13,8 +13,19 @@ use crate::writer::dispositions::appearances::AppearanceDrops;
 use crate::{IgesCodec, IgesVersion};
 
 const FACT_ARENAS: &[&str] = &[
-    "points", "curves", "surfaces", "pcurves", "vertices", "edges", "coedges", "loops", "faces",
-    "shells", "bodies",
+    "points",
+    "curves",
+    "surfaces",
+    "pcurves",
+    "vertices",
+    "edges",
+    "coedges",
+    "loops",
+    "faces",
+    "shells",
+    "bodies",
+    "product_definitions",
+    "occurrences",
 ];
 
 const NAMED_ARENAS: &[&str] = &[
@@ -29,6 +40,9 @@ const NAMED_ARENAS: &[&str] = &[
     "faces",
     "procedural_curves",
     "procedural_surfaces",
+    "bodies",
+    "product_definitions",
+    "occurrences",
 ];
 
 const NUMBER_TOLERANCE: f64 = 1e-9;
@@ -179,7 +193,28 @@ impl Facts {
         let own = cadmpeg_ir::display::with_own_display(ir);
         let geometry = &own.as_ref().unwrap_or(ir).geometry;
         let geometry = cadmpeg_core::serde_erase::json::to_value(geometry).unwrap();
-        let records = geometry_records(&geometry);
+        let products = cadmpeg_core::json!({
+            "product_definitions": ir.model.product_definitions.iter().map(|definition| {
+                cadmpeg_core::json!({
+                    "id": definition.id,
+                    "source_name": definition.source_name,
+                    "label": definition.label,
+                    "bodies": definition.bodies,
+                    "occurrences": definition.occurrences,
+                })
+            }).collect::<Vec<_>>(),
+            "occurrences": ir.model.occurrences.iter().map(|occurrence| {
+                cadmpeg_core::json!({
+                    "id": occurrence.id,
+                    "name": occurrence.name,
+                    "prototype": occurrence.prototype,
+                    "transform": occurrence.transform,
+                    "visible": occurrence.visible,
+                })
+            }).collect::<Vec<_>>(),
+        });
+        let mut records = arena_records(&geometry);
+        records.extend(arena_records(&products));
         let no_charge = Charged::default();
         let mut facts = BTreeMap::new();
         for (id, (arena, record)) in &records {
@@ -262,9 +297,9 @@ impl<'a> FactBuckets<'a> {
     }
 }
 
-fn geometry_records(geometry: &Value) -> BTreeMap<String, (&str, &Value)> {
+fn arena_records(arenas: &Value) -> BTreeMap<String, (&str, &Value)> {
     let mut records = BTreeMap::new();
-    for (arena, values) in geometry.as_object().unwrap() {
+    for (arena, values) in arenas.as_object().unwrap() {
         for record in values.as_array().into_iter().flatten() {
             if let Some(id) = record.get("id").and_then(Value::as_str) {
                 records.insert(id.to_owned(), (arena.as_str(), record));
@@ -442,7 +477,7 @@ pub(super) fn appearance_values(ir: &CadIr) -> BTreeMap<String, Value> {
 
 pub(super) fn binding_values(ir: &CadIr, charged: &Charged) -> BTreeMap<String, Value> {
     let geometry = cadmpeg_core::serde_erase::json::to_value(&ir.geometry).unwrap();
-    let records = geometry_records(&geometry);
+    let records = arena_records(&geometry);
     let mut colors = BTreeMap::new();
     for appearance in &ir.model.appearances {
         colors

@@ -48,12 +48,6 @@ pub(super) fn project(
     {
         return Ok(());
     }
-    for entry in inputs.directory.iter().filter(|entry| {
-        matches!(entry.entity_type, 412 | 414) && admitted.contains(&entry.sequence)
-    }) {
-        push_attributed_loss(losses, entry, IgesLossCode::ProductMemberNotRepresented,
-            format_args!("Type {} array retains native base, pattern parameters and selection mask; its native arena has no expanded neutral body ownership or selected placements", entry.entity_type));
-    }
     let entries = crate::directory::by_sequence(inputs.directory);
     let records = crate::parameter::by_directory(inputs.parameters);
     let mut definitions = BTreeMap::new();
@@ -188,7 +182,8 @@ pub(super) fn project(
             ids::product_definition(&Stem::directory(sequence)),
             Storage::Embedded,
         );
-        definition.native_ref = Some(super::super::entity_record(sequence));
+        definition.native_ref = crate::native::delivers_native_arenas(ctx)
+            .then(|| super::super::entity_record(sequence));
         definition.source_name = text(record_name(records[&sequence]), entry, losses);
         definition.label = definition.source_name.clone();
         let mut held = BTreeSet::new();
@@ -214,18 +209,19 @@ pub(super) fn project(
                         definition.bodies.push(body.clone());
                     }
                 }
-            } else {
-                push_attributed_loss(losses, entry, IgesLossCode::ProductMemberNotRepresented,
-                    format_args!("member D{member} has no neutral body or admitted child occurrence; curves, points, notes, arrays and other native records keep their existing projections"));
+            } else if matches!(entries[member].entity_type, 412 | 414) && admitted.contains(member)
+            {
+                push_attributed_loss(
+                    losses,
+                    entry,
+                    IgesLossCode::ProductMemberNotRepresented,
+                    format_args!(
+                        "array member D{member} retains its native base, pattern parameters and \
+                         selection mask; expanded body ownership and selected placements are \
+                         not represented"
+                    ),
+                );
             }
-        }
-        if definition.bodies.is_empty() && definition.occurrences.is_empty() {
-            push_attributed_loss(losses, entry, IgesLossCode::ProductMemberNotRepresented,
-                format_args!("definition has no neutral body or child occurrence; only its name and instances transfer to the neutral product graph"));
-        }
-        if entry.entity_type == 320 {
-            push_attributed_loss(losses, entry, IgesLossCode::ProductMemberNotRepresented,
-                format_args!("network type flag, reference designator, display template and connect-point slots remain native; CADIR product definitions have no corresponding members"));
         }
         ir.model.product_definitions.push(definition);
     }
@@ -281,7 +277,8 @@ fn occurrence(
         ids::product_definition(&Stem::directory(definition)),
         Some(transform),
     );
-    occurrence.native_ref = Some(super::super::entity_record(entry.sequence));
+    occurrence.native_ref = crate::native::delivers_native_arenas(ctx)
+        .then(|| super::super::entity_record(entry.sequence));
     occurrence.visible = Some(entry.status.is_visible());
     occurrence.name = match attached_property(
         attached_properties(names.trailing, entry.sequence),
@@ -311,9 +308,5 @@ fn occurrence(
                 .flatten()
         }
     };
-    if entry.entity_type == 420 {
-        push_attributed_loss(losses, entry, IgesLossCode::ProductMemberNotRepresented,
-            format_args!("network type flag, reference designator, display template and connect-point correspondence remain native; CADIR occurrences have no corresponding members"));
-    }
     Ok(occurrence)
 }
