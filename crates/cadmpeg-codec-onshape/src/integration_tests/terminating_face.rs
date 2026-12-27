@@ -178,15 +178,14 @@ fn a_surface_without_a_carrier_keeps_its_reference_and_a_loss() {
     let result = review::decode(&changed(&to_face(), |path, value| {
         if path.ends_with("bodydetails/2.json") {
             value["bodies"][0]["faces"][0]["surface"] = json!({
-                "type":"CONE", "origin":[0.0,0.0,0.0],
-                "axis":[0.0,0.0,1.0], "radius":0.003, "halfAngle":0.5
+                "type":"SPUN", "origin":[0.0,0.0,0.0], "axis":[0.0,0.0,1.0]
             });
         }
     }));
     let end = end(&result);
     assert!(end["target"]["picks"]["value"][0].get("witness").is_none());
     assert!(losses(&result).iter().any(|(_, message)| message
-        .contains("terminating face: rollback carrier type CONE is not supported")));
+        .contains("terminating face: rollback carrier type SPUN is not supported")));
     assert_eq!(charged(&result, FIRST), 1);
 }
 
