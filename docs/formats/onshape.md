@@ -666,7 +666,9 @@ on the origin. Otherwise the external operand names one straight edge of the
 state before the sketch, and the local point lies on the projection of the
 middle of that edge.
 A `MIRROR` constraint states that `localFirst` and `localSecond` mirror each
-other about the line `localMirror`.
+other about the line `localMirror`. Two splines mirror each other only when their
+degrees agree and their knots, scaled to one range, agree in the direction in
+which their control points agree.
 `MAJOR_DIAMETER` and `MINOR_DIAMETER` store an ellipse diameter in `length`.
 
 An `external...` parameter names one operand outside the sketch by a query. The

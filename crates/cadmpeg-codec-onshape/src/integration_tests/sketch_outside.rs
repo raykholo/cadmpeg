@@ -337,6 +337,53 @@ fn a_mirror_about_a_default_plane_or_a_stored_edge_is_symmetric() {
     validate(result);
 }
 
+fn spline(name: &str, points: [f64; 10], inner_knot: f64) -> Value {
+    json!({"btType":"BTMSketchCurveSegment-155","entityId":name,"startParam":0.0,"endParam":2.0,
+        "geometry":{"btType":"BTCurveGeometrySpline-118","isPeriodic":false,"isRational":false,
+            "dimension":2,"degree":3,"controlPointCount":5,"controlPoints":points,
+            "knots":[0.0,0.0,0.0,0.0,inner_knot,2.0,2.0,2.0,2.0]}})
+}
+
+// The images have the same control points. A knot at 0.5 of 2 agrees with 0.5 forward and with 1.5
+// backward, and no other pairing gives one curve.
+#[test]
+fn mirrored_splines_agree_in_their_knots() {
+    let drawn = [
+        0.01, 0.03, 0.012, 0.034, 0.015, 0.031, 0.018, 0.036, 0.02, 0.03,
+    ];
+    let forward = [
+        -0.01, 0.03, -0.012, 0.034, -0.015, 0.031, -0.018, 0.036, -0.02, 0.03,
+    ];
+    let backward = [
+        -0.02, 0.03, -0.018, 0.036, -0.015, 0.031, -0.012, 0.034, -0.01, 0.03,
+    ];
+    for (points, knot, symmetric) in [
+        (forward, 0.5, true),
+        (forward, 1.5, false),
+        (backward, 1.5, true),
+        (backward, 0.5, false),
+    ] {
+        let result = sketch(
+            &[spline("wave", drawn, 0.5), spline("image", points, knot)],
+            &json!([row(
+                "MIRROR",
+                "waves",
+                &[
+                    local("localFirst", "wave"),
+                    local("localSecond", "image"),
+                    outside("externalMirror", "JEC")
+                ]
+            )]),
+        );
+        if symmetric {
+            assert_eq!(relation(&result, "waves")["kind"], "symmetric");
+        } else {
+            refused(&result, "waves", "not symmetric about the Right plane");
+        }
+        validate(result);
+    }
+}
+
 fn dimension(kind: &str, name: &str, operands: [Value; 2], key: &str, value: &str) -> Value {
     let [first, second] = operands;
     row(
