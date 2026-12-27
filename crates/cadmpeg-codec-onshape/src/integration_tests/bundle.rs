@@ -455,8 +455,7 @@ fn up_to_face_uses_analytic_boundaries_of_that_feature_input() {
     let curved = changed(&bytes, |path, value| {
         if path.ends_with("bodydetails/2.json") {
             value["bodies"][0]["faces"][0]["surface"] = json!({
-                "type":"CYLINDER", "origin":[0.0,0.0,0.0],
-                "axis":[0.0,0.0,1.0], "radius":0.003
+                "type":"CYLINDER", "origin":[0.0,0.0,0.0], "axis":[0.0,0.0,1.0], "radius":0.003
             });
         }
     });

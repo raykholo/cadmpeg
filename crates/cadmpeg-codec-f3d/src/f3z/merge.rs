@@ -956,7 +956,12 @@ fn part_names(ctx: &DecodeContext<'_>, model: &Model) -> Result<Vec<String>, Cod
             let name = [&definition.source_name, &definition.label, &occurrence.name]
                 .into_iter()
                 .find_map(Option::as_deref)
-                .or_else(|| document?.path.as_ref().map(cadmpeg_core::text::NonBlankString::as_str));
+                .or_else(|| {
+                    document?
+                        .path
+                        .as_ref()
+                        .map(cadmpeg_core::text::NonBlankString::as_str)
+                });
             names.push(name.unwrap_or_default().to_owned());
         }
         open.extend(definition.occurrences.iter().rev());
