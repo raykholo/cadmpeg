@@ -337,11 +337,11 @@ fn hole_start_studio(ordinal: usize, added: &[Value], floor: Option<&Value>) -> 
     members(&bytes, |members| {
         members.insert(
             "partstudios/studio/bodydetails/index.json".into(),
-            cadmpeg_core::json::to_vec(&json!([ordinal])).unwrap(),
+            cadmpeg_core::serde_erase::json::to_vec(&json!([ordinal])).unwrap(),
         );
         members.insert(
             format!("partstudios/studio/bodydetails/{ordinal}.json"),
-            cadmpeg_core::json::to_vec(floor).unwrap(),
+            cadmpeg_core::serde_erase::json::to_vec(floor).unwrap(),
         );
     })
 }

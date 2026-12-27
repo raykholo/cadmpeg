@@ -444,7 +444,7 @@ fn carrier(
         (true, "CONE") => {
             let axis = direction("axis")?;
             validated_surface(
-                json!({"kind":"cone","origin":xyz(point("origin")?),"axis":xyz(axis),
+                &json!({"kind":"cone","origin":xyz(point("origin")?),"axis":xyz(axis),
                 "ref_direction":xyz(reference(axis)?),
                 "radius":crate::reader::number(row,"radius")?*1000.0,"ratio":1.0,
                 "half_angle":crate::reader::number(row,"halfAngle")?}),
@@ -453,7 +453,7 @@ fn carrier(
         (true, "TORUS") => {
             let axis = direction("axis")?;
             validated_surface(
-                json!({"kind":"torus","center":xyz(point("origin")?),"axis":xyz(axis),
+                &json!({"kind":"torus","center":xyz(point("origin")?),"axis":xyz(axis),
                 "ref_direction":xyz(reference(axis)?),
                 "major_radius":crate::reader::number(row,"majorRadius")?*1000.0,
                 "minor_radius":crate::reader::number(row,"minorRadius")?*1000.0}),
@@ -495,7 +495,7 @@ fn carrier(
 }
 
 /// The solved form of `surface`, where its parameters state a surface.
-fn validated_surface(surface: Value) -> Result<Value, String> {
+fn validated_surface(surface: &Value) -> Result<Value, String> {
     let validated: cadmpeg_ir::geometry::SurfaceGeometry =
         json::from_value(json!({"kind":"solved","value":surface})).map_err(|e| e.to_string())?;
     json::to_value(validated)
