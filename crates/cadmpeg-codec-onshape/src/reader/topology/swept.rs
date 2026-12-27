@@ -197,6 +197,9 @@ impl Inputs<'_> {
         if lines.is_empty() {
             return Err("the sketch curves of the SWEPT_EDGE query share no end".into());
         }
+        if lines.len() > 1 {
+            return Err("the sketch curves of the SWEPT_EDGE query share both ends".into());
+        }
         Ok(lines)
     }
 }

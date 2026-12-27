@@ -317,8 +317,8 @@ of the rollback state before the consuming feature. Exactly one edge must lie on
 it, and the stored states must prove that the named extrude made that edge. The
 selection then takes the id of the edge and charges
 `history.swept-edge-assumed`. A suppressed feature reads in the same way. No
-edge, several edges, curves without a shared end, curves other than lines and
-arcs, a field outside this form, and a missing rollback state refuse. The loss
+edge, several edges, curves without a shared end, curves that share both ends,
+curves other than lines and arcs, a field outside this form, and a missing rollback state refuse. The loss
 names the parameter and the reason. Other forms without a deterministic id,
 `CAP_EDGE` among them, refuse by their name (ONSHAPE-048).
 Tangent chains follow the response's

@@ -171,6 +171,40 @@ fn curves_without_a_common_end_refuse() {
     assert!(reason.contains("share no end"), "{reason}");
 }
 
+// `line3` and a construction line between the same two points sweep two edges. The state holds
+// one of them, which does not state the edge that the query means.
+#[test]
+fn curves_that_share_both_ends_refuse() {
+    let selected = query(&swept(&["line3", "chord"]));
+    let result = decode(&changed(&fixture("plate-fillet"), |path, value| {
+        if path.ends_with("features.json") {
+            let entities = value["features"][0]["entities"].as_array_mut().unwrap();
+            let mut chord = entities
+                .iter()
+                .find(|entity| entity["entityId"] == "line3")
+                .unwrap()
+                .clone();
+            chord["entityId"] = json!("chord");
+            chord["isConstruction"] = json!(true);
+            for key in ["startPointId", "endPointId"] {
+                chord.as_object_mut().unwrap().remove(key);
+            }
+            entities.push(chord);
+            value["features"][2]["parameters"][0]["queries"] = json!([selected]);
+        }
+    }));
+    assert!(losses(&result, "onshape/history.swept-edge-assumed").is_empty());
+    assert!(
+        result
+            .report()
+            .losses
+            .iter()
+            .any(|loss| loss.message.contains("share both ends")),
+        "{:?}",
+        result.report().losses
+    );
+}
+
 #[test]
 fn a_cap_edge_query_refuses_by_its_form() {
     let mut cap = swept(&["line0", "line1"]);
