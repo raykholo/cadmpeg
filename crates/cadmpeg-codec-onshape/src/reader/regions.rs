@@ -14,12 +14,14 @@ use super::{id, query, rows, text, topology, Mapping};
 
 mod closing;
 mod construction;
+mod missing;
 const WORK_LIMIT: usize = 1_000_000;
 const OUTPUT_LIMIT: usize = 20_000;
 const OUTPUT_BYTES: usize = 8 << 20;
 const OPEN_BOUNDARY: &str = "the directed sketch-region boundary is open or ambiguous";
 const NO_LOOP: &str =
     "the sketch-region query lists one untrimmed edge that lies on no closed source loop";
+const NO_SOURCE_CURVE: &str = "a sketch-region boundary has no solved source curve";
 const WHOLE_AND_FACE_EDGE: &str = "one feature selects the whole sketch and another selects a region that edges of the sketched face close; the whole sketch would gain those edges";
 const TIED_LOOPS: &str = "the outside sketch region has tied source-loop connections";
 const BUDGET_LOSS: &str = "the sketch region recovery work or boundary output budget is exhausted; simplify the sketch or split the bundle";
@@ -242,9 +244,7 @@ fn face_region(
         let source_id = text(derived, "sketchEntityId")?;
         let entity_id = id("entity", &format!("{native}/{source_id}"));
         recovery.budget.work(entity_work)?;
-        let solved_entity = solved
-            .entity(&entity_id)
-            .ok_or("a sketch-region boundary has no solved source curve")?;
+        let solved_entity = solved.entity(&entity_id).ok_or(NO_SOURCE_CURVE)?;
         if solved_entity.construction {
             return Err(construction::REFUSAL.into());
         }
@@ -442,6 +442,7 @@ pub(super) fn profile(queries: &[Value], inputs: &topology::Inputs<'_>) -> Mappi
     let mut empty_queries = Vec::new();
     let mut faces = Vec::new();
     let mut construction_read = false;
+    let mut missing_read = false;
     for source in queries {
         recovery.budget.work(1)?;
         let ids = rows(source, "deterministicIds")?;
@@ -468,6 +469,17 @@ pub(super) fn profile(queries: &[Value], inputs: &topology::Inputs<'_>) -> Mappi
             Err(reason) if reason == construction::REFUSAL => {
                 construction::face(&resolved, inputs, &sketches, &mut recovery)
                     .inspect(|_| construction_read = true)
+            }
+            Err(reason) if reason == NO_SOURCE_CURVE => {
+                missing::face(&resolved, inputs, &sketches, &mut recovery)
+                    .inspect(|_| missing_read = true)
+                    .map_err(|failed| {
+                        if failed == BUDGET_LOSS {
+                            failed
+                        } else {
+                            reason
+                        }
+                    })
             }
             face => face,
         };
@@ -526,6 +538,15 @@ pub(super) fn profile(queries: &[Value], inputs: &topology::Inputs<'_>) -> Mappi
                 sketch.as_str(),
                 crate::loss::OnshapeLossCode::RegionConstructionAssumed,
                 "a sketch-region query names a curve that is construction geometry now; it is read as the present region that borders its other curves on the stated sides",
+            );
+        }
+    }
+    if missing_read {
+        if let Some(sketch) = &sketch {
+            inputs.sampling_report.borrow_mut().push_coded(
+                sketch.as_str(),
+                crate::loss::OnshapeLossCode::RegionMissingEntityAssumed,
+                "a sketch-region query names one curve that no stored file holds; it is read as the one present region that borders its other curves on the stated sides",
             );
         }
     }

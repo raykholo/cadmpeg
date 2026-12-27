@@ -39,10 +39,67 @@ fn unarranged(reason: String) -> String {
 }
 
 /// One curve of the pick, and whether the region lies to the left of the curve.
-struct Named {
-    source: String,
-    curve: SketchEntityId,
-    left: bool,
+pub(super) struct Named {
+    pub(super) source: String,
+    pub(super) curve: SketchEntityId,
+    pub(super) left: bool,
+}
+
+/// The side and the source curve of one directed boundary of a face query of the sketch
+/// `native`.
+pub(super) fn boundary<'a>(stored: &'a Value, native: &str) -> Mapping<(i64, &'a str)> {
+    let [edge, side] = stored
+        .as_array()
+        .map(Vec::as_slice)
+        .ok_or("a sketch-region boundary is missing")?
+    else {
+        return Err("a sketch-region boundary has no directed edge".into());
+    };
+    let side = side
+        .as_i64()
+        .filter(|side| matches!(side, -1 | 1))
+        .ok_or("a sketch-region boundary has no resolved side")?;
+    kind(edge, "EDGE", "IMPRINT")?;
+    if operation(edge, ".imprint")? != native {
+        return Err("a sketch-region boundary belongs to another sketch".into());
+    }
+    let derived = edge
+        .get("derivedFrom")
+        .ok_or("a sketch-region edge has no source sketch entity")?;
+    kind(derived, "EDGE", "SKETCH_ENTITY")?;
+    if operation(derived, ".wireOp")? != native {
+        return Err("a sketch-region edge belongs to another sketch".into());
+    }
+    Ok((side, text(derived, "sketchEntityId")?))
+}
+
+/// The present regions that border every curve of `named` on its stated side.
+pub(super) fn bordering_all(
+    net: &Net,
+    named: &[Named],
+    recovery: &mut Recovery,
+) -> Mapping<Vec<usize>> {
+    let mut candidates: Option<BTreeSet<usize>> = None;
+    for named in named {
+        recovery.budget.work(net.owner.len())?;
+        let bordering: BTreeSet<usize> = net
+            .owner
+            .iter()
+            .enumerate()
+            .filter_map(|(half, face)| {
+                let piece = net.pieces.get(half / 2)?;
+                let edge = net.edges.get(piece.edge)?;
+                (edge.id == named.curve && (half % 2 == 0) == named.left)
+                    .then_some(*face)
+                    .flatten()
+            })
+            .collect();
+        candidates = Some(match candidates {
+            Some(known) => known.intersection(&bordering).copied().collect(),
+            None => bordering,
+        });
+    }
+    Ok(candidates.into_iter().flatten().collect())
 }
 
 /// The present region of a query whose stored region a construction curve bounded.
@@ -65,30 +122,8 @@ pub(super) fn face(
         return Err("the sketch region has no topology boundary disambiguation".into());
     }
     let mut named = Vec::new();
-    for boundary in rows(disambiguation, "entities")? {
-        let [edge, side] = boundary
-            .as_array()
-            .map(Vec::as_slice)
-            .ok_or("a sketch-region boundary is missing")?
-        else {
-            return Err("a sketch-region boundary has no directed edge".into());
-        };
-        let side = side
-            .as_i64()
-            .filter(|side| matches!(side, -1 | 1))
-            .ok_or("a sketch-region boundary has no resolved side")?;
-        kind(edge, "EDGE", "IMPRINT")?;
-        if operation(edge, ".imprint")? != native {
-            return Err("a sketch-region boundary belongs to another sketch".into());
-        }
-        let derived = edge
-            .get("derivedFrom")
-            .ok_or("a sketch-region edge has no source sketch entity")?;
-        kind(derived, "EDGE", "SKETCH_ENTITY")?;
-        if operation(derived, ".wireOp")? != native {
-            return Err("a sketch-region edge belongs to another sketch".into());
-        }
-        let source = text(derived, "sketchEntityId")?;
+    for stored in rows(disambiguation, "entities")? {
+        let (side, source) = boundary(stored, native)?;
         let curve = id("entity", &format!("{native}/{source}"));
         recovery.budget.work(solved.all_entities().count())?;
         let Some(entity) = solved.entity(&curve) else {
@@ -136,27 +171,7 @@ fn select(
         .into_iter()
         .collect::<Vec<_>>()
         .join(", ");
-    let mut candidates: Option<BTreeSet<usize>> = None;
-    for named in named {
-        recovery.budget.work(net.owner.len())?;
-        let bordering: BTreeSet<usize> = net
-            .owner
-            .iter()
-            .enumerate()
-            .filter_map(|(half, face)| {
-                let piece = net.pieces.get(half / 2)?;
-                let edge = net.edges.get(piece.edge)?;
-                (edge.id == named.curve && (half % 2 == 0) == named.left)
-                    .then_some(*face)
-                    .flatten()
-            })
-            .collect();
-        candidates = Some(match candidates {
-            Some(known) => known.intersection(&bordering).copied().collect(),
-            None => bordering,
-        });
-    }
-    let candidates: Vec<usize> = candidates.into_iter().flatten().collect();
+    let candidates = bordering_all(&net, named, recovery)?;
     let [face] = candidates.as_slice() else {
         let count = if candidates.is_empty() {
             "no present region borders"
