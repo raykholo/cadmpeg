@@ -426,12 +426,12 @@ fn axis_circle(source: &Source<'_>, context: &Context<'_, '_>) -> Reading<AxisCi
                     }
                 }
             }
-            Err(refusal) if found.is_empty() => {
-                return Err(
-                    format!("helix axisType CIRCLE has no readable circle: {refusal}").into(),
+            Err(refusal) => {
+                return Err(format!(
+                    "helix axisType CIRCLE has a selection that is not read: {refusal}"
                 )
+                .into())
             }
-            Err(_) => {}
         }
     }
     if found.len() > 1 {
