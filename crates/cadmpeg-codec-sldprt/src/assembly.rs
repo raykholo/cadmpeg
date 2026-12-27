@@ -58,6 +58,12 @@ const MATES_PREFIX: &str = "contents/config-";
 const MATES_SUFFIX: &str = "-mateslist";
 /// Class-name prefix of a mate record inside a mate-list section.
 const MATE_CLASS_TOKEN: &[u8] = b"moMate";
+
+/// The section that holds the configuration manager's component records.
+const CONFIGURATION_MANAGER_SECTION: &str = "Contents/CMgr";
+
+/// The class of the references that the shape of a flexible part follows.
+const FLEXIBLE_PART_TOKEN: &[u8] = b"moFlexiblePartExtRefData_c";
 /// The feature tree index section of a block-envelope or compound-file
 /// document.
 const KEYWORDS_SECTION: &str = "swXmlContents/KeyWords";
@@ -438,6 +444,7 @@ pub(crate) fn read(
     let mut display = None;
     let mut displays_differ = false;
     let mut keywords = None;
+    let mut flexible_part = false;
     let mut configuration_payloads = NamedPayloads::new();
     for section in scan.sections() {
         let parasolid = !section.ps_streams().is_empty() || section.ps_probe_capped();
@@ -483,6 +490,8 @@ pub(crate) fn read(
                 Some(first) if first != section.payload() => displays_differ = true,
                 Some(_) => {}
             }
+        } else if unwrapped == CONFIGURATION_MANAGER_SECTION {
+            flexible_part |= contains(section.payload(), FLEXIBLE_PART_TOKEN);
         } else if unwrapped == KEYWORDS_SECTION {
             keywords.get_or_insert(section.payload());
         } else if let Some(index) = mate_list_index(unwrapped) {
@@ -519,6 +528,7 @@ pub(crate) fn read(
         }
         None => NativeAssembly::structure_lost(unreadable),
     };
+    native.report_flexible_parts(flexible_part);
     if !embedded.is_empty() {
         native.push_loss(
             SldprtLossCode::AssemblyEmbeddedDocumentsNotTransferred.note(format!(
@@ -867,6 +877,7 @@ fn read_mates(
 struct Model<'a> {
     file: Option<&'a str>,
     configuration: Option<&'a str>,
+    configuration_id: Option<&'a str>,
     references: Vec<roxmltree::Node<'a, 'a>>,
 }
 
@@ -979,6 +990,7 @@ fn native_project(
                     let model = Model {
                         file: node.attribute("swFileRef"),
                         configuration: node.attribute("swConfigurationName"),
+                        configuration_id: node.attribute("swConfigurationId"),
                         references,
                     };
                     if models.insert(id, model).is_some() {
@@ -1662,6 +1674,12 @@ impl<'a> Walk<'_, 'a> {
             let visible = flag(reference, "swHidden").map(|hidden| !hidden);
             let suppressed = flag(reference, "swSuppressed");
             self.occurrences.insert(instance.1.clone());
+            if !expands
+                && suppressed != Some(true)
+                && has_own_shape(reference, child_model.configuration_id)
+            {
+                self.native.push_own_shape(instance.1.clone(), name.clone());
+            }
             let child_definition = match &prototype {
                 NativePrototype::Local(definition) => Some(definition.clone()),
                 NativePrototype::External { .. } | NativePrototype::Unresolved => None,
@@ -1704,6 +1722,18 @@ fn flag(reference: roxmltree::Node<'_, '_>, attribute: &str) -> Option<bool> {
         Some("YES") => Some(true),
         Some("NO") => Some(false),
         _ => None,
+    }
+}
+
+/// Whether a part instance has a shape of its own in the assembly.
+///
+/// The assembly keeps the shape of a flexible part as a configuration that the
+/// part document does not have, and the instance names it by its id. An
+/// instance of the shape in the part document has the id of its model.
+fn has_own_shape(reference: roxmltree::Node<'_, '_>, model: Option<&str>) -> bool {
+    match (reference.attribute("swConfigurationId"), model) {
+        (Some(instance), Some(model)) => instance != model,
+        _ => false,
     }
 }
 
