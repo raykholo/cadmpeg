@@ -3119,7 +3119,7 @@ pub(super) fn project(
     }
 
     drop(index);
-    let mut commit_session = CommitSession::new(ir, ctx, None)?;
+    let mut commit_session = CommitSession::new(&mut *ir, ctx, None)?;
     let mut partial_faces = BTreeMap::new();
     let mut committed_faces = BTreeSet::new();
     for (entry, parent, face, mut candidate) in legacy_face_candidates {

@@ -443,7 +443,7 @@ fn flattened_children_reduce_the_emitted_definition_depth() {
 
 #[test]
 fn read_subfigures_own_one_block_and_measure_both_placed_volumes() {
-    use cadmpeg_measure::select::Selection;
+    use cadmpeg_measure::Selection;
     use cadmpeg_measure::test_support::round_trip::measured_selection;
 
     let mut ir = unit_cube().unwrap();
@@ -593,7 +593,7 @@ fn read_existing_writer_assembly_preserves_local_graph_and_hidden_names() {
         let report = cadmpeg_measure::test_support::round_trip::measured_selection(
             "nested placed body",
             read.ir(),
-            &cadmpeg_measure::select::Selection {
+            &cadmpeg_measure::Selection {
                 occurrence: Some(id.clone()),
                 ..Default::default()
             },
