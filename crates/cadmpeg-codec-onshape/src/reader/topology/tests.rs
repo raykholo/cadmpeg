@@ -251,11 +251,17 @@ fn intersection_edge_uses_two_stored_cylinders_and_its_start_tangent() {
         ("first".to_owned(), face(0.0)),
         ("second".to_owned(), face(0.002)),
     ]);
-    let sample = topology::intersection_sample(&edge, &faces).unwrap();
+    let borders = topology::Borders::from([(
+        "e".to_owned(),
+        vec!["first".to_owned(), "second".to_owned()],
+    )]);
+    let edges = std::collections::BTreeMap::from([("e".to_owned(), edge.clone())]);
+    assert_eq!(topology::borders(&faces, &edges), borders);
+    let sample = topology::intersection_sample(&edge, &faces, &borders).unwrap();
     assert_close(sample.tangent, [0.0, 0.0, 1.0]);
     assert_close(sample.interior, [1.0, 3.0_f64.sqrt(), 1.0]);
     faces.get_mut("second").unwrap()["surface"]["type"] = json!("OTHER");
-    assert!(topology::intersection_sample(&edge, &faces).is_none());
+    assert!(topology::intersection_sample(&edge, &faces, &borders).is_none());
 }
 
 #[test]

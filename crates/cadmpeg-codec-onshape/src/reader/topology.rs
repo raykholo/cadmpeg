@@ -153,6 +153,7 @@ pub(crate) struct State {
     /// The body of each face of a live solid body.
     solid_faces: BTreeMap<String, String>,
     edges: BTreeMap<String, Value>,
+    borders: Borders,
     absent_edges: BTreeMap<String, String>,
     absent_faces: BTreeMap<String, String>,
     /// The reason that each query text without a deterministic id names no stored entity.
@@ -160,6 +161,9 @@ pub(crate) struct State {
     complete_vertices: bool,
     vertices: BTreeMap<String, Value>,
 }
+
+/// The faces that have each intersection-curve edge in their loops.
+type Borders = BTreeMap<String, Vec<String>>;
 
 /// The stored geometry of an edge or vertex of a state, in millimetres.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -1381,8 +1385,9 @@ fn load_response(
             }
         }
     }
+    let borders = borders(&faces, &edges);
     for (edge_id, edge) in &edges {
-        match sample_with_faces(edge, &faces) {
+        match sample_with_faces(edge, &faces, &borders) {
             Ok(sample) => samples.push(sample),
             Err(reason) => report.push_coded(
                 edge_id,
@@ -1429,6 +1434,7 @@ fn load_response(
         live_faces,
         solid_faces,
         edges,
+        borders,
         absent_edges: BTreeMap::new(),
         absent_faces: BTreeMap::new(),
         refused_queries: BTreeMap::new(),
@@ -1484,36 +1490,50 @@ fn face_sample(id: &str, face: &Value) -> Option<FaceSample> {
     })
 }
 
-fn sample_with_faces(edge: &Value, faces: &BTreeMap<String, Value>) -> Mapping<EdgeSample> {
-    sample(edge).or_else(|reason| intersection_sample(edge, faces).ok_or(reason))
+fn is_intersection(edge: &Value) -> bool {
+    edge.pointer("/curve/type").and_then(Value::as_str) == Some("ICURVE")
 }
 
-fn intersection_sample(edge: &Value, faces: &BTreeMap<String, Value>) -> Option<EdgeSample> {
-    if edge.pointer("/curve/type")?.as_str()? != "ICURVE" {
+fn borders(faces: &BTreeMap<String, Value>, edges: &BTreeMap<String, Value>) -> Borders {
+    let mut borders = Borders::new();
+    for (id, face) in faces {
+        let coedges = optional_rows(face, "loops")
+            .unwrap_or_default()
+            .iter()
+            .flat_map(|lp| optional_rows(lp, "coedges").unwrap_or_default());
+        for edge in coedges.filter_map(|coedge| coedge.get("edgeId")?.as_str()) {
+            if !edges.get(edge).is_some_and(is_intersection) {
+                continue;
+            }
+            let known = borders.entry(edge.to_owned()).or_default();
+            if known.last() != Some(id) {
+                known.push(id.clone());
+            }
+        }
+    }
+    borders
+}
+
+fn sample_with_faces(
+    edge: &Value,
+    faces: &BTreeMap<String, Value>,
+    borders: &Borders,
+) -> Mapping<EdgeSample> {
+    sample(edge).or_else(|reason| intersection_sample(edge, faces, borders).ok_or(reason))
+}
+
+fn intersection_sample(
+    edge: &Value,
+    faces: &BTreeMap<String, Value>,
+    borders: &Borders,
+) -> Option<EdgeSample> {
+    if !is_intersection(edge) {
         return None;
     }
-    let edge_id = text(edge, "id").ok()?;
-    let adjacent: Vec<_> = faces
-        .values()
-        .filter(|face| {
-            face.get("loops")
-                .and_then(Value::as_array)
-                .is_some_and(|loops| {
-                    loops.iter().any(|lp| {
-                        lp.get("coedges")
-                            .and_then(Value::as_array)
-                            .is_some_and(|coedges| {
-                                coedges.iter().any(|coedge| {
-                                    coedge.get("edgeId").and_then(Value::as_str) == Some(edge_id)
-                                })
-                            })
-                    })
-                })
-        })
-        .collect();
-    let [first, second] = adjacent.as_slice() else {
+    let [first, second] = borders.get(text(edge, "id").ok()?)?.as_slice() else {
         return None;
     };
+    let (first, second) = (faces.get(first)?, faces.get(second)?);
     let normal = |face: &Value, point: [f64; 3]| -> Option<[f64; 3]> {
         let surface = face.get("surface")?;
         match text(surface, "type").ok()? {
@@ -1862,6 +1882,7 @@ impl State {
             sample_with_faces(
                 self.edges.get(edge_id).ok_or("input edge is missing")?,
                 &self.faces,
+                &self.borders,
             )?;
         }
         Ok(())
@@ -1972,6 +1993,7 @@ impl State {
                         .get(text(coedge, "edgeId")?)
                         .ok_or("face boundary edge is missing")?,
                     &self.faces,
+                    &self.borders,
                 )?;
             }
         }
@@ -2335,6 +2357,7 @@ impl State {
             .into_iter()
             .filter_map(|face| Some((face.get("id")?.as_str()?.to_owned(), face)))
             .collect();
+        state.borders = borders(&state.faces, &state.edges);
         state
     }
 
@@ -2349,6 +2372,7 @@ impl State {
             faces: BTreeMap::new(),
             live_faces: BTreeSet::new(),
             solid_faces: BTreeMap::new(),
+            borders: Borders::new(),
             absent_edges: BTreeMap::new(),
             absent_faces: BTreeMap::new(),
             refused_queries: BTreeMap::new(),
