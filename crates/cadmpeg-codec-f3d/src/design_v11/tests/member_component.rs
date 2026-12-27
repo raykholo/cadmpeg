@@ -438,3 +438,103 @@ fn settled_root_spans_cross_a_member_file_only_when_it_holds_several_definitions
         assert_eq!(spanned, ir.spanned_definitions_of_scopes());
     }
 }
+
+#[test]
+fn member_features_with_an_owner_outside_the_span_or_a_component_insert_keep_none() {
+    use cadmpeg_f3d_native::records::feature::owner::DesignScopeOwner;
+
+    let member = "f3d:xref:product-definition#member.f3d";
+    let part = "f3d:member.f3d@model:component#part";
+    let outside = "f3d:other.f3d@model:component#part";
+    let stream = "f3d:member.f3d@FusionAssetName[Active]/Design1/BulkStream.dat";
+    let (mut ir, ids, _) = component_document(
+        member,
+        vec![
+            file_definition(member),
+            definition(part, Storage::Embedded, &[]),
+            definition(outside, Storage::Embedded, &[]),
+        ],
+        &[
+            ("root", member),
+            ("part", part),
+            ("outside", outside),
+            ("insert", part),
+        ],
+    );
+    let records = [
+        (DesignFeatureKind::Extrude, member),
+        (DesignFeatureKind::Extrude, part),
+        (DesignFeatureKind::Extrude, outside),
+        (DesignFeatureKind::ComponentInsert, part),
+    ]
+    .into_iter()
+    .enumerate()
+    .map(|(index, (kind, owner))| {
+        let mut record = scope(stream, kind, 100 + u32::try_from(index).unwrap());
+        record.product_owner = Some(DesignScopeOwner::Component(
+            ProductDefinitionId::mint(owner).unwrap(),
+        ));
+        ir.design.features[index].native_ref =
+            Some(cadmpeg_ir::ids::Identity::new(&record.id).unwrap());
+        record
+    })
+    .collect::<Vec<_>>();
+    let owners = ir
+        .design
+        .features
+        .iter()
+        .zip(&records)
+        .filter_map(|(feature, scope)| {
+            Some((
+                feature.id.clone(),
+                crate::design_v11::owning_definition(&ir.model.product_definitions, &[], scope)?,
+            ))
+        })
+        .collect();
+    let mut losses = Vec::new();
+    crate::design_v11::settle_components(
+        &mut ir,
+        &[(ProductDefinitionId::mint(member).unwrap(), ids)],
+        &owners,
+        &crate::design_v11::unstated_components(&records),
+        &mut losses,
+    );
+    assert_eq!(components(&ir), [Some(member), Some(part), None, None]);
+    assert_eq!(losses.len(), 2);
+    assert!(losses
+        .iter()
+        .all(|loss| loss.code == crate::loss::F3dLossCode::HistoryMemberComponentUnstated.kind()));
+    assert_eq!(
+        ir.spanned_definitions(&ir.design.scopes[0].definition),
+        BTreeSet::from([member, part])
+    );
+}
+
+#[test]
+fn a_folded_root_in_a_single_definition_member_keeps_none_without_a_loss() {
+    use cadmpeg_f3d_native::records::feature::owner::DesignScopeOwner;
+
+    let member = "f3d:xref:product-definition#member.f3d";
+    let stream = "f3d:member.f3d@FusionAssetName[Active]/Design1/BulkStream.dat";
+    let (mut ir, ids, _) =
+        component_document(member, vec![file_definition(member)], &[("root", member)]);
+    let mut record = scope(stream, DesignFeatureKind::Extrude, 100);
+    record.product_owner = Some(DesignScopeOwner::Component(
+        ProductDefinitionId::mint("f3d:member.f3d@model:component#root").unwrap(),
+    ));
+    let owner =
+        crate::design_v11::owning_definition(&ir.model.product_definitions, &[], &record).unwrap();
+    assert_eq!(owner.as_str(), member);
+    ir.design.features[0].native_ref = Some(cadmpeg_ir::ids::Identity::new(record.id).unwrap());
+    let owners = HashMap::from([(ir.design.features[0].id.clone(), owner)]);
+    let mut losses = Vec::new();
+    crate::design_v11::settle_components(
+        &mut ir,
+        &[(ProductDefinitionId::mint(member).unwrap(), ids)],
+        &owners,
+        &BTreeSet::new(),
+        &mut losses,
+    );
+    assert_eq!(components(&ir), [None]);
+    assert!(losses.is_empty());
+}
