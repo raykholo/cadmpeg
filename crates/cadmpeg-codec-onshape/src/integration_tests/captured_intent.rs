@@ -1040,7 +1040,7 @@ fn repeated_assignments_have_no_captured_variable_table_position() {
 }
 
 #[test]
-fn region_refuses_construction_boundary_tangent_ambiguity_and_overlapping_interiors() {
+fn region_reads_past_a_construction_boundary_and_refuses_tangency_and_overlap() {
     let constr = review::edit(
         &circle_seam_region_bundle(false, false, None),
         |path, response| {
@@ -1050,11 +1050,18 @@ fn region_refuses_construction_boundary_tangent_ambiguity_and_overlapping_interi
         },
     );
     let r = review::decode(&constr);
-    assert!(r
-        .report()
-        .losses
-        .iter()
-        .any(|l| l.message.contains("construction geometry")));
+    assert!(
+        r.report()
+            .losses
+            .iter()
+            .any(|l| l.code.to_string() == "onshape/sketch.region-construction-assumed"),
+        "{:?}",
+        r.report().losses
+    );
+    let operation = review::design_operation(r.ir(), "raised-plate");
+    let region = &operation["value"]["profile"]["picks"]["value"][0]["target"]["value"]["region"];
+    assert_eq!(region["outer"].as_array().unwrap().len(), 1, "{operation}");
+    assert!(region["holes"].as_array().is_none_or(Vec::is_empty));
 
     let zero_span = review::edit(&fixture("default-plane-regions"), |path, response| {
         if !path.ends_with("features.json") {

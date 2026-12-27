@@ -851,3 +851,103 @@ fn an_arc_between_two_points_of_the_listed_edge_decides_by_its_side() {
         assert_eq!(edges.len(), if closes { 4 } else { 1 });
     }
 }
+
+/// A counterclockwise square of side 10 and the curves `more`.
+fn square_and(more: Vec<(&'static str, Value)>) -> super::super::sketch::SolvedSketch {
+    let mut curves = vec![
+        ("bottom", line([0.0, 0.0], [10.0, 0.0])),
+        ("right", line([10.0, 0.0], [10.0, 10.0])),
+        ("top", line([10.0, 10.0], [0.0, 10.0])),
+        ("left", line([0.0, 10.0], [0.0, 0.0])),
+    ];
+    curves.extend(more);
+    trim_sketch(&curves)
+}
+
+fn round(radius: f64) -> Value {
+    json!({"kind":"circle","center":{"u":5.0,"v":5.0},"radius":radius})
+}
+
+/// The region that a pick of the one curve `name`, on its left or right, names.
+fn picked(
+    sketch: &super::super::sketch::SolvedSketch,
+    name: &str,
+    left: bool,
+) -> Mapping<TrimmedRegion> {
+    let curve = SketchEntityId::mint(id("entity", &format!("{NATIVE}/{name}"))).unwrap();
+    let named = construction::Named {
+        source: name.to_owned(),
+        curve,
+        left,
+    };
+    construction::select(sketch, &[named], &mut Recovery::default())
+}
+
+fn names(ring: &[RingUse]) -> Vec<&str> {
+    let mut names: Vec<_> = ring
+        .iter()
+        .map(|usage| usage.entity.as_str().rsplit('/').next().unwrap())
+        .collect();
+    names.sort_unstable();
+    names
+}
+
+#[test]
+fn the_side_of_a_present_curve_selects_the_region() {
+    let sketch = square_and(vec![("round", round(2.0))]);
+    let disk = picked(&sketch, "round", true).unwrap();
+    assert_eq!(names(&disk.outer), ["round"]);
+    assert!(disk.holes.is_empty());
+    let around = picked(&sketch, "round", false).unwrap();
+    assert_eq!(names(&around.outer), ["bottom", "left", "right", "top"]);
+    let [hole] = around.holes.as_slice() else {
+        panic!("{around:?}")
+    };
+    assert_eq!(names(hole), ["round"]);
+}
+
+#[test]
+fn a_piece_with_a_free_end_does_not_split_the_boundary() {
+    let sketch = square_and(vec![("stub", line([0.0, 5.0], [2.0, 5.0]))]);
+    let region = picked(&sketch, "bottom", true).unwrap();
+    assert_eq!(names(&region.outer), ["bottom", "left", "right", "top"]);
+    for usage in &region.outer {
+        let [from, to] = usage.interval;
+        assert!(
+            from.abs() <= 1e-12 && (to - 1.0).abs() <= 1e-12,
+            "{usage:?}"
+        );
+    }
+}
+
+#[test]
+fn an_arrangement_that_cannot_be_read_refuses_the_pick() {
+    for (more, reason) in [
+        (
+            vec![("stub", line([0.0005, 5.0], [2.0, 5.0]))],
+            "ends too close to another curve",
+        ),
+        (
+            vec![("one", round(2.0)), ("two", round(2.0))],
+            "lie on one another",
+        ),
+        (
+            vec![(
+                "oval",
+                json!({"kind":"ellipse","center":{"u":5.0,"v":5.0},
+                "major_radius":2.0,"minor_radius":1.0,"major_angle":0.0}),
+            )],
+            "ellipse curve",
+        ),
+        (
+            vec![("across", line([5.0, 0.0], [5.0, 10.0]))],
+            "several present regions border the curves bottom",
+        ),
+    ] {
+        let refusal = picked(&square_and(more), "bottom", true).unwrap_err();
+        assert!(refusal.starts_with(construction::REFUSAL), "{refusal}");
+        assert!(refusal.contains(reason), "{refusal}");
+    }
+    let outside = picked(&square_and(Vec::new()), "bottom", false).unwrap_err();
+    assert!(outside.contains("no present region borders"), "{outside}");
+}

@@ -26,6 +26,7 @@ mod permissive;
 mod pipeline;
 mod projection;
 mod region_arrangement;
+mod region_construction;
 mod regions;
 mod rereview;
 mod restated_exactness;

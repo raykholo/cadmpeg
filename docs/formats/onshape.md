@@ -1643,12 +1643,41 @@ unprojected parameter loss. Explicit `false` emits
 Region recovery trims line, circle, arc, and ellipse boundary edges against
 solving line and conic intersections using scale-aware tolerances, tangency
 constraints, `INTERSECT` side tags, `clockwise` direction reversal, and
-circle angle-seam crossings. Construction curves are rejected as physical
-region boundaries and cannot supply trimming intersections; degenerate or
+circle angle-seam crossings. Construction curves are not physical region
+boundaries and supply no trimming intersections; degenerate or
 ambiguous intersections and overlapping interiors are refused. Repeated region
 deterministic IDs deduplicate when their resolved boundary loops agree and
 refuse when they conflict. Canonical circle-angle `ORDER` crossing selection
 records `sketch.region-crossing-order-assumed`.
+
+A region query can name a curve that is construction geometry in the solved
+sketch, as a boundary or as a trimming partner: the curve was changed after the
+pick. Such a curve no longer cuts the sketch, so the stored boundary does not
+state a present face. The reader arranges the present non-construction lines,
+circles and arcs, split where they cross, touch or end on one another. It drops
+each piece that has a free end, until no piece has one. It drops the
+construction curves of the query.
+The pick names the one present region that borders, on the stated side, every
+other curve that the query lists as a boundary. The side is read against
+`clockwise` as for a stored boundary. Trim vertices are not used. Edges of a face
+that carries the sketch are not part of the arrangement. The reader
+records `sketch.region-construction-assumed` once for the selection
+(ONSHAPE-070).
+
+The pick stays refused in these cases:
+
+- A boundary curve of the query has no solved geometry.
+- No boundary curve of the query is non-construction.
+- No region, or more than one region, borders all the listed curves on their
+  sides.
+- The sketch has a non-construction curve that is not a point, line, circle or
+  arc. An ellipse is such a curve.
+- A curve is degenerate, or two curves lie on one another.
+- Two vertices, or a free end and a curve, are closer than 0.001 mm and do not
+  meet.
+- A region has no area, or the named region touches itself.
+
+Descriptions of one deterministic id that give one region select it once.
 
 An `INTERSECT` vertex of a line boundary edge can name more than two sketch
 curves, as at a point where a mirrored copy and its source meet. The edge

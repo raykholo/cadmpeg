@@ -339,3 +339,9 @@ Need: Save one sheet with a right-angle flange, change only `flangeAlignment` be
 Conflict: The opposite face reading moves the flange by one sheet thickness.
 
 Note: The decoder reads `OUTER` as the outer face on the edge, `INNER` as the inner face on the edge, and `distance` at a right angle from the intersection of the outer faces. Each reading charges `sheet-metal.flange-placement-assumed`. Another angle states no height datum.
+
+## ONSHAPE-070 — Region pick that names a construction curve
+
+**Known.** A face query of a sketch region lists its boundary curves, a side for each, and trim vertices that name the curves that meet there. A listed boundary curve or trimming partner can be construction geometry in the solved sketch. `onshape.md` §4 reads such a pick as the one present region that borders, on the stated side, every listed boundary curve that is not construction geometry, and records `sketch.region-construction-assumed`.
+
+**Unknown.** Which present face the stored query resolves to after the curve became construction geometry, whether the stored trim vertices constrain it, and, for a sketch on a face, whether edges of that face also divide the region.

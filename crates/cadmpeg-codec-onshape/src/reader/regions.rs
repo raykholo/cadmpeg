@@ -17,6 +17,9 @@ use super::intersection::ROUNDOFF_FACTOR;
 use super::selection::{Profile, RingUse, TrimmedRegion};
 use super::sketch::{self, SolvedEntity, SolvedSketch};
 use super::{id, query, rows, text, topology, Mapping};
+
+mod construction;
+
 const WORK_LIMIT: usize = 1_000_000;
 const OUTPUT_LIMIT: usize = 20_000;
 const OUTPUT_BYTES: usize = 8 << 20;
@@ -172,6 +175,7 @@ struct FaceRegion {
     crossing_order_assumed: bool,
     boundary_inferred: bool,
     arrangement_assumed: bool,
+    construction_assumed: bool,
 }
 
 fn face_region(
@@ -237,7 +241,7 @@ fn face_region(
             .entity(&entity_id)
             .ok_or("a sketch-region boundary has no solved source curve")?;
         if solved_entity.construction {
-            return Err("a sketch-region boundary selects construction geometry".into());
+            return Err(construction::REFUSAL.into());
         }
         let curve = solved_entity.id.clone();
         let mut entity = solved_entity.wire(&solved.id);
@@ -389,6 +393,7 @@ fn face_region(
         crossing_order_assumed,
         boundary_inferred,
         arrangement_assumed,
+        construction_assumed: false,
     })
 }
 
@@ -408,6 +413,7 @@ pub(super) fn profile(queries: &[Value], inputs: &topology::Inputs<'_>) -> Mappi
     let mut undecoded = Vec::new();
     let mut empty_queries = Vec::new();
     let mut faces = Vec::new();
+    let mut construction_read = false;
     for source in queries {
         recovery.budget.work(1)?;
         let ids = rows(source, "deterministicIds")?;
@@ -431,6 +437,12 @@ pub(super) fn profile(queries: &[Value], inputs: &topology::Inputs<'_>) -> Mappi
             .filter(|s| !s.is_empty())
             .ok_or("a sketch-region id is missing")?;
         let face = match face_region(&resolved, inputs, &sketches, &mut recovery) {
+            Err(reason) if reason == construction::REFUSAL => {
+                construction::face(&resolved, inputs, &sketches, &mut recovery)
+            }
+            face => face,
+        };
+        let face = match face {
             Ok(face) => face,
             Err(reason) if reason != BUDGET_LOSS => {
                 undecoded.push((pick, reason));
@@ -447,6 +459,7 @@ pub(super) fn profile(queries: &[Value], inputs: &topology::Inputs<'_>) -> Mappi
             crossing_order_assumed,
             boundary_inferred,
             arrangement_assumed,
+            construction_assumed,
             ..
         } = face;
         if let Some(existing) = resolved_picks.get(pick) {
@@ -471,6 +484,7 @@ pub(super) fn profile(queries: &[Value], inputs: &topology::Inputs<'_>) -> Mappi
         if arrangement_assumed {
             arrangement_picks.push(pick.to_owned());
         }
+        construction_read |= construction_assumed;
         regions.push(region);
     }
     for (pick, reason) in undecoded {
@@ -519,10 +533,15 @@ pub(super) fn profile(queries: &[Value], inputs: &topology::Inputs<'_>) -> Mappi
             );
         }
     }
-    Ok(Profile::Regions {
-        sketch: sketch.ok_or("the sketch-region selection is empty")?,
-        regions,
-    })
+    let sketch = sketch.ok_or("the sketch-region selection is empty")?;
+    if construction_read {
+        inputs.sampling_report.borrow_mut().push_coded(
+            sketch.as_str(),
+            crate::loss::OnshapeLossCode::RegionConstructionAssumed,
+            "a sketch-region query names a curve that is construction geometry now; it is read as the one present region that borders its other boundary curves on the stated sides (ONSHAPE-070)",
+        );
+    }
+    Ok(Profile::Regions { sketch, regions })
 }
 
 pub(super) fn single_region(sketch: &SketchId, inputs: &topology::Inputs<'_>) -> Mapping<bool> {
@@ -1595,7 +1614,7 @@ fn line_interval(
                 .entity(&id("entity", &format!("{native}/{name}")))
                 .ok_or("a sketch-region trimming curve has no solved geometry")?;
             if other_entity.construction {
-                return Err("a sketch-region boundary selects construction geometry".into());
+                return Err(construction::REFUSAL.into());
             }
             let mut other = Edge::new(other_entity.id.clone(), &other_entity.wire(&solved.id))?;
             if let Some(edge_peers) = peers.get(&other.id) {
@@ -1899,7 +1918,7 @@ fn conic_interval(
         let order = vertex_order(vertex)?;
         let partner_raw = inputs.sketch_entity(native, partner_id)?;
         if partner_raw.get("isConstruction").and_then(Value::as_bool) == Some(true) {
-            return Err("a sketch-region boundary selects construction geometry".into());
+            return Err(construction::REFUSAL.into());
         }
         let chord = super::sketch::geometry(partner_raw)?;
         let project_ellipse = |point: [f64; 2]| -> Mapping<(f64, f64)> {
@@ -1948,7 +1967,7 @@ fn conic_interval(
                 .entity(&id("entity", &format!("{native}/{partner_id}")))
                 .ok_or("a sketch-region trimming curve has no solved geometry")?;
             if partner_entity.construction {
-                return Err("a sketch-region boundary selects construction geometry".into());
+                return Err(construction::REFUSAL.into());
             }
             let mut partner =
                 Edge::new(partner_entity.id.clone(), &partner_entity.wire(&solved.id))?;
@@ -2066,6 +2085,7 @@ fn conic_interval(
     Ok(axes.major_first().range.unwrap_or([start, end]))
 }
 
+#[derive(Clone)]
 struct Edge {
     id: SketchEntityId,
     a: [f64; 2],
