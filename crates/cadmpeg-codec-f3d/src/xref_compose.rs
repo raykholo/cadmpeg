@@ -318,7 +318,7 @@ pub(crate) fn stands_at_chain_pose(
         .is_ok_and(|pose| pose.rows() == transform.unwrap_or_default().rows())
 }
 
-fn has_decoded_placement(reference: &XrefReference) -> bool {
+pub(crate) fn has_decoded_placement(reference: &XrefReference) -> bool {
     reference.placement_source.is_some()
         || reference.transform.is_some()
         || reference.current_pose.is_some()

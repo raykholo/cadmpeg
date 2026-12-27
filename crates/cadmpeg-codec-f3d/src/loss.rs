@@ -1236,6 +1236,8 @@ pub(crate) enum F3dLossCode {
     XrefPlacementPoseUnstated,
     /// An external reference has no admitted occurrence placement.
     XrefOccurrenceUnplaced,
+    /// A part of an archived design that is omitted because its placement did not decode.
+    XrefOccurrenceUnplacedPart,
     /// An external reference keeps the identity fallback without placement proof.
     XrefPlacementIdentityAssumed,
     /// Legacy placement identities remain in their complete native frames.
@@ -2367,6 +2369,7 @@ impl F3dLossCode {
             Self::XrefPlacementUndecoded => "xref.placement-undecoded",
             Self::XrefPlacementPoseUnstated => "xref.placement-pose-unstated",
             Self::XrefOccurrenceUnplaced => "xref.occurrence-unplaced",
+            Self::XrefOccurrenceUnplacedPart => "xref.occurrence-unplaced-part",
             Self::XrefPlacementIdentityAssumed => "xref.placement-identity-assumed",
             Self::XrefPlacementMetadataNative => "xref.placement-metadata-native",
             Self::XrefPlacementRoleUnbound => "xref.placement-role-unbound",
@@ -3138,6 +3141,7 @@ impl F3dLossCode {
             | Self::XrefPlacementUndecoded
             | Self::XrefPlacementPoseUnstated
             | Self::XrefOccurrenceUnplaced
+            | Self::XrefOccurrenceUnplacedPart
             | Self::XrefPlacementIdentityAssumed
             | Self::XrefPlacementRoleUnbound
             | Self::XrefCurrentPoseAmbiguous
@@ -3385,6 +3389,7 @@ impl F3dLossCode {
             | Self::XrefPlacementUndecoded
             | Self::XrefPlacementPoseUnstated
             | Self::XrefOccurrenceUnplaced
+            | Self::XrefOccurrenceUnplacedPart
             | Self::XrefPlacementIdentityAssumed
             | Self::XrefPlacementRoleUnbound
             | Self::XrefPlacementMetadataMissing
@@ -4617,6 +4622,7 @@ mod tests {
                 "xref.placement-ordinal-prefix-one-assumed",
                 "xref.placement-pose-unstated",
                 "xref.occurrence-unplaced",
+                "xref.occurrence-unplaced-part",
                 "xref.placement-identity-assumed",
                 "xref.placement-metadata-native",
                 "xref.placement-role-unbound",

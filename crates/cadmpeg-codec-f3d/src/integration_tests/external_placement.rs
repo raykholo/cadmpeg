@@ -62,6 +62,13 @@ fn placement_admission_preserves_existing_identity_and_omits_only_new_mixed_rows
                 .count(),
             usize::from(mixed)
         );
+        let left_out = result
+            .report()
+            .losses
+            .iter()
+            .filter(|loss| loss.code == F3dLossCode::XrefOccurrenceUnplacedPart.kind())
+            .collect::<Vec<_>>();
+        assert_eq!(left_out.len(), usize::from(mixed));
         if merged {
             assert!(result.ir().model.occurrences.iter().all(|occurrence| {
                 occurrence.transform == Some(cadmpeg_ir::transform::Transform::identity())
@@ -81,6 +88,9 @@ fn placement_admission_preserves_existing_identity_and_omits_only_new_mixed_rows
                 .find(|loss| loss.code == F3dLossCode::XrefOccurrenceUnplaced.kind())
                 .unwrap();
             assert!(loss.message.contains("child.f3d"));
+            assert!(left_out
+                .iter()
+                .all(|loss| loss.message.contains("part \"leaf")));
             assert!(result
                 .report()
                 .notes

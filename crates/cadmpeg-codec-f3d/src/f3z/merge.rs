@@ -246,6 +246,7 @@ impl MergeSession<'_, '_> {
             placements,
             &mut member_roots,
         )?;
+        self.name_unplaced_parts(table, &mut parent_report.losses)?;
         self.members.clear();
         self.decoded.clear();
         rebind_joint_descent(
@@ -634,6 +635,51 @@ impl MergeSession<'_, '_> {
         Ok(merged)
     }
 
+    /// States each part of an archived design whose placement did not decode,
+    /// for every table that refers to one.
+    fn name_unplaced_parts(
+        &mut self,
+        table: &XrefTable,
+        losses: &mut Vec<cadmpeg_ir::report::loss::LossNote>,
+    ) -> Result<(), CodecError> {
+        let mut parts = std::collections::BTreeMap::new();
+        let nested = self.component_path_tables.iter().map(|(_, table)| table);
+        for table in std::iter::once(table).chain(nested) {
+            for reference in &table.references {
+                let path = reference.relative_path.as_str();
+                if !table.unplaced_references.contains(&reference.id)
+                    || crate::xref_compose::has_decoded_placement(reference)
+                    || !matches!(
+                        self.archive.members.get(path),
+                        Some(ClassifiedMember::Scanned { .. })
+                    )
+                {
+                    continue;
+                }
+                let label = xref::design_for(table, reference)
+                    .map_or(path, |design| design.display_name.as_str());
+                if !parts.contains_key(path) {
+                    let names =
+                        match self
+                            .session
+                            .take_member(self.ctx, path, self.decoded, self.design)
+                        {
+                            Ok((member, ..)) => part_names(self.ctx, &member.ir.model)?,
+                            Err(error @ CodecError::ResourceLimit(_)) => return Err(error),
+                            Err(_) => Vec::new(),
+                        };
+                    parts.insert(path.to_owned(), names);
+                }
+                let names = parts.get(path).map_or(&[][..], Vec::as_slice);
+                if names.is_empty() {
+                    losses.push(unplaced_part(label, label));
+                }
+                losses.extend(names.iter().map(|name| unplaced_part(label, name)));
+            }
+        }
+        Ok(())
+    }
+
     /// Merges each followed derive source as a member definition.
     fn merge_derive_sources(
         &mut self,
@@ -874,6 +920,54 @@ impl MergeSession<'_, '_> {
         self.members.insert(path.to_owned(), member.clone());
         Ok(Some(member))
     }
+}
+
+/// The name of every part a design places, once per instance: each occurrence
+/// with bodies of its own or of another document, down the whole tree.
+fn part_names(ctx: &DecodeContext<'_>, model: &Model) -> Result<Vec<String>, CodecError> {
+    use std::collections::BTreeMap;
+    let definitions = model
+        .product_definitions
+        .iter()
+        .map(|definition| (&definition.id, definition))
+        .collect::<BTreeMap<_, _>>();
+    let occurrences = model
+        .occurrences
+        .iter()
+        .map(|occurrence| (&occurrence.id, occurrence))
+        .collect::<BTreeMap<_, _>>();
+    let mut names = Vec::new();
+    let mut open = definitions
+        .get(&crate::tree::file_root_id())
+        .map_or_else(Vec::new, |root| root.occurrences.iter().rev().collect());
+    while let Some(id) = open.pop() {
+        ctx.charge_entities(1, "F3Z omitted parts")?;
+        let Some(occurrence) = occurrences.get(id) else {
+            continue;
+        };
+        let Some(definition) = definitions.get(&occurrence.prototype) else {
+            continue;
+        };
+        let document = match &definition.storage {
+            cadmpeg_ir::products::Storage::External(document) => Some(document),
+            _ => None,
+        };
+        if document.is_some() || !definition.bodies.is_empty() {
+            let name = [&definition.source_name, &definition.label, &occurrence.name]
+                .into_iter()
+                .find_map(Option::as_deref)
+                .or_else(|| document?.path.as_ref().map(cadmpeg_core::text::NonBlankString::as_str));
+            names.push(name.unwrap_or_default().to_owned());
+        }
+        open.extend(definition.occurrences.iter().rev());
+    }
+    Ok(names)
+}
+
+fn unplaced_part(label: &str, name: &str) -> cadmpeg_ir::report::loss::LossNote {
+    F3dLossCode::XrefOccurrenceUnplacedPart.note(format!(
+        "xref {label}: part {name:?} is omitted because the placement of its design did not decode"
+    ))
 }
 
 /// Projects the operation poses before and after `place_parents` places the
