@@ -1255,6 +1255,41 @@ fn an_unusable_microversion_capture_keeps_the_rollback_import() {
 }
 
 #[test]
+fn two_microversion_captures_keep_the_rollback_import_and_state_the_reason() {
+    const FIRST: &str = "111111111111111111111111";
+    const SECOND: &str = "222222222222222222222222";
+    let bytes = captured_by_microversion("555555555555555555555555", true);
+    let bytes = crate::test_support::review::members(&bytes, |members| {
+        let first = format!("references/{FIRST}/");
+        let copies: Vec<_> = members
+            .iter()
+            .filter_map(|(name, data)| {
+                let rest = name.strip_prefix(&first)?;
+                let mut data = data.clone();
+                if rest.ends_with("manifest.json") {
+                    let text = String::from_utf8(data).unwrap();
+                    data = text.replace(FIRST, SECOND).into_bytes();
+                }
+                Some((format!("references/{SECOND}/{rest}"), data))
+            })
+            .collect();
+        members.extend(copies);
+    });
+    let (model, report) = read(&bytes).unwrap();
+    let operation = crate::test_support::review::design_operation(&model.ir, "Derived");
+    assert_eq!(operation["kind"], "stored", "{:?}", report.losses());
+    assert_eq!(operation["value"]["origin"]["kind"], "imported");
+    assert!(
+        report.losses().iter().any(|loss| {
+            loss.code.as_deref() == Some("onshape/history.derived-link-severed")
+                && format!("{loss:?}").contains("several captures hold")
+        }),
+        "{:?}",
+        report.losses()
+    );
+}
+
+#[test]
 fn a_later_shell_names_the_frozen_derived_face_producer() {
     let bytes = changed(&fixture("derived"), |path, value| {
         if path == HOST {

@@ -459,6 +459,13 @@ pub(super) fn map(
                 (Some(_), false) if !by_microversion => {
                     return Err("the namespace matches several captured document identities".into())
                 }
+                // As one capture that cannot be used, several leave the rollback import.
+                (Some(_), false) => {
+                    return Err(Failure::MissingStudio(
+                        "several captures hold the referenced Part Studio at its microversion"
+                            .into(),
+                    ))
+                }
                 _ => {
                     return Err(Failure::MissingStudio(
                         "the referenced Part Studio is missing; fetch a new bundle".into(),
