@@ -38,6 +38,8 @@ pub(super) struct History {
     pub(super) parameters: Vec<Parameter>,
     pub(super) unresolved: BTreeSet<String>,
     pub(super) tabled: BTreeMap<String, (super::expression::Dimension, f64)>,
+    /// The variables that one unsuppressed feature binds.
+    pub(super) bound_once: BTreeSet<String>,
     pub(super) results: Vec<ResultBodies>,
     pub(super) features: BTreeMap<String, Option<OffsetPlane>>,
 }

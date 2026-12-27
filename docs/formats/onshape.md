@@ -2333,7 +2333,9 @@ unsuppressed feature assigns takes its evaluated value from its row in the Part
 Studio table. The table states the last value only, so a name that two
 unsuppressed features assign takes no value from it. An assignment whose `mode`
 is not `ASSIGNED` counts, because the table then can hold its result. A
-suppressed assignment does not count and takes no value from the table.
+suppressed assignment does not count and takes no value from the table. The
+`variables` map of the snapshot follows the same rule, because it also states the
+values at the end of the history.
 
 ### Malformed history records
 

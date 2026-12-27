@@ -1450,7 +1450,11 @@ pub(super) fn map(
             let cached = (!missing_reference)
                 .then(|| {
                     super::expression::stored(source, dimension)
-                        .or_else(|| inputs.variable_value(name, dimension))
+                        .or_else(|| {
+                            (!suppressed && history.bound_once.contains(name))
+                                .then(|| inputs.variable_value(name, dimension))
+                                .flatten()
+                        })
                         .or(tabled)
                 })
                 .flatten();
