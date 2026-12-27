@@ -191,7 +191,15 @@ fn version_4_table_can_store_a_cross_segment_reference_after_its_ordinals() {
     read.crosses_segment = false;
     assert_eq!(Some(read), parse(&plain));
     let mut table = OperationTables::default();
-    register(&ctx, &mut table, "Design/BulkStream.dat", &body, Some(4)).unwrap();
+    register(
+        &ctx,
+        &mut table,
+        "Design/BulkStream.dat",
+        &body,
+        Some(4),
+        &BTreeSet::new(),
+    )
+    .unwrap();
     assert_eq!((table.native, table.poses.len()), (0, 1));
     for end in 0..body.len() {
         assert!(parse(&body[..end]).is_none(), "truncated at {end}");
@@ -246,6 +254,7 @@ fn a_table_without_entries_states_no_pose_and_no_loss() {
             "Design/BulkStream.dat",
             &body,
             Some(version),
+            &BTreeSet::new(),
         )
         .unwrap();
         assert!(table.poses.is_empty());
@@ -261,6 +270,7 @@ fn a_table_without_entries_states_no_pose_and_no_loss() {
             "Design/BulkStream.dat",
             &named,
             Some(version),
+            &BTreeSet::new(),
         )
         .unwrap();
         assert_eq!(table.native, 1, "version {version}");
@@ -296,6 +306,7 @@ fn a_table_that_names_an_occurrence_and_has_no_entries_stays_native() {
                 "Design/BulkStream.dat",
                 body,
                 Some(version),
+                &BTreeSet::new(),
             )
             .unwrap();
             (table.poses.len(), table.native)
@@ -314,7 +325,15 @@ fn a_version_4_table_that_fits_neither_layout_stays_native() {
     let ctx = cadmpeg_core::decode::test_support::service_decode_context();
     let native = |body: &[u8]| {
         let mut table = OperationTables::default();
-        register(&ctx, &mut table, "Design/BulkStream.dat", body, Some(4)).unwrap();
+        register(
+            &ctx,
+            &mut table,
+            "Design/BulkStream.dat",
+            body,
+            Some(4),
+            &BTreeSet::new(),
+        )
+        .unwrap();
         let untargeted = direct_table_targets([(4, body)]).is_empty();
         (table.poses.len(), table.native, untargeted) == (0, 1, true)
     };
@@ -353,7 +372,15 @@ fn version_4_table_can_omit_the_path_ordinal_field() {
     let ctx = cadmpeg_core::decode::test_support::service_decode_context();
     let body = frame(6, true);
     let mut table = OperationTables::default();
-    register(&ctx, &mut table, "Design/BulkStream.dat", &body, Some(4)).unwrap();
+    register(
+        &ctx,
+        &mut table,
+        "Design/BulkStream.dat",
+        &body,
+        Some(4),
+        &BTreeSet::new(),
+    )
+    .unwrap();
     assert_eq!(table.native, 0);
     let pose = table.poses.into_values().next().unwrap().unwrap();
     assert_eq!(pose.path_ordinal, None);
@@ -1006,6 +1033,8 @@ fn a_superseded_own_path_admits_only_the_table_of_the_present_chain() {
             frame_bytes: Vec::new().into(),
             transform: None,
             superseded: false,
+            last_operation_record_index: None,
+            last_operation_transform: None,
         });
         let mut records = vec![inner];
         if let Some(record) = holder {
@@ -1030,13 +1059,13 @@ fn a_superseded_own_path_admits_only_the_table_of_the_present_chain() {
                 Some(crate::design::components::neutral_transform(own_rows).unwrap());
         }
         ir.native
-            .namespace_any_mut(cadmpeg_ir::codec_id!("f3d"))
+            .namespace_mut(cadmpeg_ir::codec_id!("f3d"))
             .set_arena(&ctx, "xref_references", &records)
             .unwrap();
         let ordinals = (1..).take(path.len()).collect::<Vec<u32>>();
         let body = path_ordinal_frame(path, u32::try_from(path.len()).unwrap(), &ordinals);
         let mut table = OperationTables::default();
-        register(&ctx, &mut table, stream, &body, Some(4)).unwrap();
+        register(&ctx, &mut table, stream, &body, Some(4), &BTreeSet::new()).unwrap();
         assert_eq!(table.native, 0, "{case}");
         let roots = BTreeMap::from([(
             crate::ids::native_scope(stream),
@@ -1812,6 +1841,7 @@ fn a_current_pose_names_the_timeline_item_of_the_final_table_entry() {
         transform: None,
         last_operation_record_index: None,
         last_operation_transform: None,
+        superseded: false,
     });
     ir.native
         .namespace_mut(cadmpeg_ir::codec_id!("f3d"))

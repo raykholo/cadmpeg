@@ -57,7 +57,7 @@ impl InsertionFrames {
                 .or_insert_with(|| InsertionFrame {
                     references: Vec::new(),
                     subject: subject(
-                        &table.message_name(reference.relative_path.as_str()),
+                        reference.relative_path.as_str(),
                         Some(record),
                         &[reference.neutron_role.as_str()],
                     ),

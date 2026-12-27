@@ -279,8 +279,7 @@ fn zero_fill_after_the_last_component_path_record_is_no_part_of_it() {
             assert_eq!(unread_paths_of(&records), 0);
             let (bulk, meta) = path_stream(&records);
             let meta = crate::metastream::parse(&meta, "MetaStream.dat").unwrap();
-            let index = crate::metastream::RecordIndex::new(&bulk, &meta).unwrap();
-            let carriers = crate::xref::component_path_carriers(&index, magic);
+            let carriers = crate::xref::component_path_carriers(&bulk, &meta, magic).unwrap();
             let [_, carrier] = &carriers[..] else {
                 panic!("{} carriers", carriers.len());
             };
@@ -330,8 +329,7 @@ fn a_component_path_record_cut_before_its_closing_targets_stays_unread_in_zero_f
             assert_eq!(unread_paths_of(&records), 1, "cut at {cut}");
             let (bulk, meta) = path_stream(&records);
             let meta = crate::metastream::parse(&meta, "MetaStream.dat").unwrap();
-            let index = crate::metastream::RecordIndex::new(&bulk, &meta).unwrap();
-            let carriers = crate::xref::component_path_carriers(&index, magic);
+            let carriers = crate::xref::component_path_carriers(&bulk, &meta, magic).unwrap();
             let [carrier] = &carriers[..] else {
                 panic!("{} carriers, cut at {cut}", carriers.len());
             };

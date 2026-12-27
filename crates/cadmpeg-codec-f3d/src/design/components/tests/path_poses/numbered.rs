@@ -178,6 +178,8 @@ fn a_root_contained_pose_with_an_unresolved_number_is_reported() {
         frame_bytes: path.frame_bytes.clone(),
         transform: Some(rows.try_into().unwrap()),
         superseded: false,
+        last_operation_record_index: None,
+        last_operation_transform: None,
     });
     let projection = project(&carriers, &components, &[path]);
     let module = instance(&carriers, &[400]);
@@ -207,6 +209,8 @@ fn a_pose_with_a_superseded_chain_of_numbers_is_marked_and_passes_validation() {
             frame_bytes: path.frame_bytes.clone(),
             transform: Some(rows.try_into().unwrap()),
             superseded: false,
+            last_operation_record_index: None,
+            last_operation_transform: None,
         });
         mark_superseded(&mut carriers, &[path], &components);
         let marked = carriers[at].current_pose.as_ref().unwrap().superseded;

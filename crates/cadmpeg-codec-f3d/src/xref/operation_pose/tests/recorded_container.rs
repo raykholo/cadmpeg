@@ -119,6 +119,8 @@ fn projected_at(record: Rows, chain: &[Link], overruled: bool) -> (Vec<Transform
                 frame_bytes: Vec::new().into(),
                 transform: Some(centimetres(affine(record)).try_into().unwrap()),
                 superseded: !overruled,
+                last_operation_record_index: None,
+                last_operation_transform: None,
             });
         }
         carriers.push(carrier);
@@ -152,7 +154,7 @@ fn projected_at(record: Rows, chain: &[Link], overruled: bool) -> (Vec<Transform
         ir.model.occurrences.push(occurrence);
     }
     ir.native
-        .namespace_any_mut(cadmpeg_ir::codec_id!("f3d"))
+        .namespace_mut(cadmpeg_ir::codec_id!("f3d"))
         .set_arena(&ctx, "design_component_occurrences", &carriers)
         .unwrap();
     let parents = (0..chain.len())
@@ -166,7 +168,7 @@ fn projected_at(record: Rows, chain: &[Link], overruled: bool) -> (Vec<Transform
         .all(|loss| loss.code != F3dLossCode::OperationPoseDisagrees.kind()));
     let native = ir
         .native
-        .namespace_any("f3d")
+        .namespace("f3d")
         .unwrap()
         .arena_as::<DesignComponentOccurrence>("design_component_occurrences")
         .unwrap();

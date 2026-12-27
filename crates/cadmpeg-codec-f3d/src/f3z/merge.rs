@@ -404,8 +404,11 @@ impl MergeSession<'_, '_> {
                             })?;
                             self.scene_sources.insert(key, pair);
                         }
-                        self.poses
-                            .merge(component_poses, message_label, &occurrence)?;
+                        self.poses.merge(
+                            component_poses,
+                            reference.relative_path.as_str(),
+                            &occurrence,
+                        )?;
                         (component, component_joints)
                     }
                     Err(error @ CodecError::ResourceLimit(_)) => return Err(error),
@@ -722,13 +725,13 @@ impl MergeSession<'_, '_> {
                     derive_source::charge_insertion_frames(
                         self.ctx,
                         &std::mem::take(&mut component_poses.insertion_frames)
-                            .in_member(&name, |id| Some(id.to_owned()))?,
+                            .in_member(path, |id| Some(id.to_owned()))?,
                         &mut component.ir,
                         &component_joints,
                         (&component_poses.operations, &component_poses.superseded),
                         &mut parent_report.losses,
                     )?;
-                    self.poses.merge(component_poses, &name, &occurrence)?;
+                    self.poses.merge(component_poses, path, &occurrence)?;
                     (component, component_joints)
                 }
                 Err(error @ CodecError::ResourceLimit(_)) => return Err(error),

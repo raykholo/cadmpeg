@@ -456,6 +456,8 @@ fn validation_reads_the_owners_from_the_closing_chain() {
             frame_bytes: own_path(11, ROLE, 8506, chain, rows).into(),
             transform: Some(rows.try_into().unwrap()),
             superseded: false,
+            last_operation_record_index: None,
+            last_operation_transform: None,
         });
         reference
     };
@@ -503,6 +505,8 @@ fn validation_checks_the_superseded_mark_against_the_record() {
             frame_bytes: own_path(11, ROLE, 8506, chain, rows).into(),
             transform: Some(rows.try_into().unwrap()),
             superseded: true,
+            last_operation_record_index: None,
+            last_operation_transform: None,
         });
         reference
     };

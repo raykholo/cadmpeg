@@ -11,7 +11,7 @@ use cadmpeg_ir::scalar::FiniteReal;
 use cadmpeg_ir::transform::Transform;
 use cadmpeg_ir::CadIr;
 
-use super::state_member_poses;
+use super::{state_member_poses, ZERO_GUID};
 use crate::loss::F3dLossCode;
 use crate::records::feature::assembly::{
     DesignAssemblyAlignment, DesignAssemblyAlignmentForm, DesignAssemblyOperandFrame,
@@ -542,7 +542,7 @@ fn a_superseded_component_path_leaves_the_member_to_its_group() {
         member.native_ref = cadmpeg_ir::native::native_record_id(&carrier.id);
         ir.model.occurrences = vec![member];
         let scope_id = format!("{STREAM}:design-parameter-scope#100");
-        let namespace = ir.native.namespace_any_mut(cadmpeg_ir::codec_id!("f3d"));
+        let namespace = ir.native.namespace_mut(cadmpeg_ir::codec_id!("f3d"));
         namespace
             .set_arena(
                 &ctx,
@@ -590,7 +590,7 @@ fn group_moving(
 ) -> (Vec<ScopeJoint>, Transform) {
     let ctx = service_decode_context();
     let scope_id = format!("{STREAM}:design-parameter-scope#100");
-    let namespace = ir.native.namespace_any_mut(cadmpeg_ir::codec_id!("f3d"));
+    let namespace = ir.native.namespace_mut(cadmpeg_ir::codec_id!("f3d"));
     namespace
         .set_arena(
             &ctx,
@@ -605,7 +605,7 @@ fn group_moving(
         .set_arena(&ctx, "xref_references", references)
         .unwrap();
     let frame = rotate_z_90_at(10.0, 20.0, 30.0);
-    let anchor = connector(Operand::root(super::ZERO_GUID.into(), Vec::new()), frame);
+    let anchor = connector(Operand::root(ZERO_GUID.into(), Vec::new()), frame);
     let joints = group(&scope_id, &anchor, &[member(moved, Transform::identity())]);
     (joints, frame)
 }
@@ -852,7 +852,7 @@ fn recorded_outer_owner(
     let mut outer = local_carrier(9, true);
     outer.current_pose.as_mut().unwrap().transform = Some(recorded(1.0).rows().try_into().unwrap());
     ir.native
-        .namespace_any_mut(cadmpeg_ir::codec_id!("f3d"))
+        .namespace_mut(cadmpeg_ir::codec_id!("f3d"))
         .set_arena(
             &ctx,
             "design_component_occurrences",
@@ -884,6 +884,7 @@ fn recorded_outer_owner(
         .into_iter()
         .collect(),
         native: 0,
+        ..Default::default()
     };
     let root = RootComponent {
         record: 3,

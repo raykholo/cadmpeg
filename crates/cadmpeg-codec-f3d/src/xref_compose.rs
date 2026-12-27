@@ -1957,6 +1957,8 @@ pub(crate) mod operation_pose {
                     frame_bytes: Vec::new().into(),
                     transform: None,
                     superseded: false,
+                    last_operation_record_index: None,
+                    last_operation_transform: None,
                 });
                 reference
             };

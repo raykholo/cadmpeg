@@ -25,6 +25,8 @@ fn a_current_pose_and_a_path_of_one_occurrence_place_it_together() {
         frame_bytes: Vec::new().into(),
         transform: Some(saved.try_into().unwrap()),
         superseded: false,
+        last_operation_record_index: None,
+        last_operation_transform: None,
     });
     let mut uninstanced = carrier(
         701,

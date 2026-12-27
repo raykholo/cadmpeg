@@ -210,7 +210,6 @@ fn every_native_compaction_keeps_the_component_paths_for_the_operation_tables() 
         ] {
             let decoded = super::super::decode_scanned_document(
                 ctx,
-                cadmpeg_ir::codec::Codec::native_token(&crate::F3dCodec),
                 &scan,
                 crate::report::ReportScope::Standalone,
                 std::collections::BTreeMap::new(),

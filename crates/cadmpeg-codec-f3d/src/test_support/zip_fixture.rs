@@ -166,6 +166,55 @@ pub(crate) fn with_manifest_version(archive: &[u8], version: &str) -> Vec<u8> {
     zip.finish().unwrap().into_inner()
 }
 
+/// `archive` with the payload of the member `member` that `edit` gives for
+/// its stored payload. The other members are copied as stored.
+pub(crate) fn with_member(
+    archive: &[u8],
+    member: &str,
+    edit: impl Fn(&[u8]) -> Vec<u8>,
+) -> Vec<u8> {
+    use std::io::Read;
+
+    let session = cadmpeg_core::decode::test_support::desktop_decode_context();
+    session
+        .charge_input(
+            cadmpeg_core::decode::u64_from_index(archive.len()),
+            "the archive",
+        )
+        .unwrap();
+    let mut source = zip::ZipArchive::new(Cursor::new(archive)).unwrap();
+    let mut zip = zip::ZipWriter::new(Cursor::new(Vec::new()));
+    let stored = crate::zip_write::file_options(CompressionMethod::Stored);
+    for index in 0..source.len() {
+        let name = source
+            .by_index_raw(index)
+            .unwrap()
+            .name()
+            .unwrap()
+            .into_owned();
+        if name != member {
+            zip.raw_copy_file(source.by_index_raw(index).unwrap())
+                .unwrap();
+            continue;
+        }
+        let payload = if crate::zip_write::is_zstd_member(&mut source, index).unwrap() {
+            let mut entry = source.by_index_raw(index).unwrap();
+            crate::zip_write::expand_member(&session, &mut entry, &name, true).unwrap()
+        } else {
+            let mut payload = Vec::new();
+            source
+                .by_index(index)
+                .unwrap()
+                .read_to_end(&mut payload)
+                .unwrap();
+            payload
+        };
+        zip.start_file(name, stored).unwrap();
+        zip.write_all(&edit(&payload)).unwrap();
+    }
+    zip.finish().unwrap().into_inner()
+}
+
 pub(crate) fn f3d_with_deflated_smbh(smbh: &[u8]) -> Vec<u8> {
     let mut zip = zip::ZipWriter::new(Cursor::new(Vec::new()));
     let stored = crate::zip_write::file_options(CompressionMethod::Stored);

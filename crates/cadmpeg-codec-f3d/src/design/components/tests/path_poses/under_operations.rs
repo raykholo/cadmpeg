@@ -140,6 +140,8 @@ fn record(
         frame_bytes: path.frame_bytes.clone(),
         transform: Some(rows.try_into().unwrap()),
         superseded: false,
+        last_operation_record_index: None,
+        last_operation_transform: None,
     });
     path
 }
@@ -419,7 +421,7 @@ fn project_with_tables(
     let mut marked = carriers.to_vec();
     crate::design::components::paths::mark_superseded(&mut marked, paths, components);
     ir.native
-        .namespace_any_mut(cadmpeg_ir::codec_id!("f3d"))
+        .namespace_mut(cadmpeg_ir::codec_id!("f3d"))
         .set_arena(&ctx, "design_component_occurrences", &marked)
         .unwrap();
     let poses = (20..)
@@ -444,7 +446,10 @@ fn project_with_tables(
     let mut losses = Vec::new();
     let selected = operation_pose::select_tables(
         &ctx,
-        OperationTables { poses, native: 0 },
+        OperationTables {
+            poses,
+            ..Default::default()
+        },
         components,
         &ir,
         paths,

@@ -1926,7 +1926,7 @@ impl<'a> F3dDecodeSession<'a> {
         pending: Option<PendingBeside>,
     ) -> Result<AuthoredDecoded, CodecError> {
         self.admit_model_entities("admit F3D geometry entities")?;
-        let prereqs = self.decode_product_prereqs(&path, pending)?;
+        let mut prereqs = self.decode_product_prereqs(&path, pending)?;
         self.report
             .losses
             .extend(prereqs.design_parameter_scope_losses.iter().cloned());
@@ -1972,7 +1972,7 @@ impl<'a> F3dDecodeSession<'a> {
                 prereqs.design_unbound_component_naming_spaces,
             ),
         );
-        let path = self.decode_products(path, &prereqs)?;
+        let path = self.decode_products(path, &mut prereqs)?;
         let design = self.decode_design_state(&path, &prereqs)?;
         self.finalize(path, prereqs, design)
     }
@@ -2315,7 +2315,7 @@ impl<'a> F3dDecodeSession<'a> {
     fn decode_products(
         &mut self,
         path: SessionPath,
-        prereqs: &prereqs::ProductPrereqs,
+        prereqs: &mut prereqs::ProductPrereqs,
     ) -> Result<FinalizePath, CodecError> {
         let scan = self.scan;
         let act = match self.prefetched_act.take() {
@@ -4039,7 +4039,7 @@ fn annotate_docstruct(
 fn failed_target<'t>(
     table: &'t crate::xref::XrefTable,
     failure: &crate::xref::OccurrencePlacementFailure,
-) -> Cow<'t, str> {
+) -> &'t str {
     table
         .references
         .iter()
@@ -4049,8 +4049,8 @@ fn failed_target<'t>(
                 .iter()
                 .any(|role| role == reference.neutron_role.as_str())
         })
-        .map_or(Cow::Borrowed("an unresolved target"), |reference| {
-            table.message_name(reference.relative_path.as_str())
+        .map_or("an unresolved target", |reference| {
+            reference.relative_path.as_str()
         })
 }
 
@@ -4122,7 +4122,7 @@ fn report_xref_placement_failures(report: &mut DecodeBody, table: &crate::xref::
             report
                 .losses
                 .push(crate::xref_compose::insertion_frame::unplaced_loss(
-                    &failed_target(table, failure),
+                    failed_target(table, failure),
                     failure.carrier_record_index,
                     &failure.link_names,
                 ));

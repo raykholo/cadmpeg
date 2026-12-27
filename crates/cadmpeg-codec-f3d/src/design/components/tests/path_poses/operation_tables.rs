@@ -104,7 +104,7 @@ fn decide_beside_unread(
     );
     let mut marked = carriers.to_vec();
     crate::design::components::paths::mark_superseded(&mut marked, paths, components);
-    let namespace = ir.native.namespace_any_mut(cadmpeg_ir::codec_id!("f3d"));
+    let namespace = ir.native.namespace_mut(cadmpeg_ir::codec_id!("f3d"));
     namespace
         .set_arena(&ctx, "design_component_occurrences", &marked)
         .unwrap();
@@ -135,7 +135,10 @@ fn decide_beside_unread(
                 .map(|chain| ((STREAM.to_owned(), chain.to_vec()), None)),
         )
         .collect();
-    let tables = OperationTables { poses, native: 0 };
+    let tables = OperationTables {
+        poses,
+        ..Default::default()
+    };
     let mut losses = Vec::new();
     let poses = select_tables(&ctx, tables, components, &ir, paths, &mut losses).unwrap();
     let applied = poses
@@ -453,6 +456,8 @@ fn module_record(
         frame_bytes: path.frame_bytes.clone(),
         transform: Some(rows.try_into().unwrap()),
         superseded: false,
+        last_operation_record_index: None,
+        last_operation_transform: None,
     });
     path
 }
@@ -551,6 +556,8 @@ fn sub_module_record(carriers: &mut [DesignComponentOccurrence]) -> DesignCompon
         frame_bytes: record.frame_bytes.clone(),
         transform: Some(moved_module().try_into().unwrap()),
         superseded: false,
+        last_operation_record_index: None,
+        last_operation_transform: None,
     });
     record
 }
