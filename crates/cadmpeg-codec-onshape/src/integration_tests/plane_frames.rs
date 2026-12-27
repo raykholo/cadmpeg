@@ -430,6 +430,11 @@ fn an_offset_from_a_plane_of_assumed_sense_needs_a_stored_side() {
         }));
         if proved {
             assert_vector(&resolved(&result, "shifted")["origin"], [0.0, 0.0, 9.0]);
+            assert!(charged(
+                &result,
+                OnshapeLossCode::PlaneAxisAssumed,
+                "those of its support plane"
+            ));
         } else {
             assert_eq!(
                 review::design_operation(result.ir(), "shifted")["kind"],
