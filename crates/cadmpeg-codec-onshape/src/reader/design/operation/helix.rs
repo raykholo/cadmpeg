@@ -17,7 +17,7 @@ use cadmpeg_ir::design::ids::FeatureId;
 use cadmpeg_ir::design::ops::shared::RadialDimension;
 use cadmpeg_ir::design::ops::surface::{CurveDefinition, CurveFeature};
 use cadmpeg_ir::design::ops::swept::{Helix, HelixLaw, HelixShape, HelixStart};
-use cadmpeg_ir::design::options::{Hand, NativeOptions};
+use cadmpeg_ir::design::options::Hand;
 use cadmpeg_ir::design::selection::OrderedSelection;
 use cadmpeg_ir::math::Point2;
 use cadmpeg_ir::scalar::{Angle, PositiveLength, PositiveReal};
@@ -29,11 +29,7 @@ pub(super) fn standalone(
 ) -> Reading<(FeatureOperation, Option<Assumption>)> {
     let (helix, assumed) = decode(source, context)?;
     Ok((
-        FeatureOperation::Curve(Box::new(CurveFeature {
-            definition: CurveDefinition::Helix(helix),
-            native_options: NativeOptions::new(),
-            source_settings: NativeOptions::new(),
-        })),
+        FeatureOperation::Curve(Box::new(CurveFeature::new(CurveDefinition::Helix(helix)))),
         assumed,
     ))
 }
@@ -104,13 +100,15 @@ pub(super) fn decode(
     let hand = hand(source)?;
     Ok((
         Helix {
-            placement: frame(placed.origin, placed.x, placed.z)?,
             start: Some(placed.start),
-            shape: HelixShape::Helix {
-                law: Some(law),
-                taper: None,
-            },
             hand: Some(Dimension::Literal(hand)),
+            ..Helix::new(
+                frame(placed.origin, placed.x, placed.z)?,
+                HelixShape::Helix {
+                    law: Some(law),
+                    taper: None,
+                },
+            )
         },
         placed.assumed,
     ))
@@ -567,16 +565,18 @@ fn on_face(source: &Source<'_>, context: &Context<'_, '_>) -> Reading<(Helix, Op
     };
     Ok((
         Helix {
-            placement: frame(face.origin, face.x, face.z)?,
             start: Some(start),
-            shape: HelixShape::Helix {
-                law: Some(HelixLaw::HeightTurns {
-                    height: Some(Dimension::Literal(height)),
-                    turns: Some(super::bound(context.owned(source, "Turns"), turns)),
-                }),
-                taper: None,
-            },
             hand: Some(Dimension::Literal(hand)),
+            ..Helix::new(
+                frame(face.origin, face.x, face.z)?,
+                HelixShape::Helix {
+                    law: Some(HelixLaw::HeightTurns {
+                        height: Some(Dimension::Literal(height)),
+                        turns: Some(super::bound(context.owned(source, "Turns"), turns)),
+                    }),
+                    taper: None,
+                },
+            )
         },
         Some((OnshapeLossCode::HelixFaceFrameAssumed, assumed)),
     ))

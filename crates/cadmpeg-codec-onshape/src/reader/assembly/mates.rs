@@ -622,6 +622,7 @@ fn quantities(
                 limits: Some(Bounds {
                     min: min.map(Dimension::Parameter),
                     max: max.map(Dimension::Parameter),
+                    ..Bounds::new()
                 }),
                 rest: None,
             }
@@ -631,6 +632,7 @@ fn quantities(
                 limits: Some(Bounds {
                     min: min.map(Dimension::Parameter),
                     max: max.map(Dimension::Parameter),
+                    ..Bounds::new()
                 }),
                 rest: None,
             }

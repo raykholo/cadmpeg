@@ -49,23 +49,19 @@ pub(in crate::reader::design) fn support(
         if selected == producer {
             if feature_only.insert(feature.clone()) {
                 inputs.push(ConstructionInput {
-                    role: None,
                     reference: Some(InputReference::Picks(selection(vec![Picked::new(
                         PickTarget::Feature(feature),
                     )])?)),
-                    value: None,
-                    reversed: None,
+                    ..ConstructionInput::new()
                 });
             }
         } else {
             inputs.push(ConstructionInput {
-                role: None,
                 reference: Some(InputReference::Picks(selection(vec![native(
                     selected,
                     Some(NativeOwner::Feature(feature)),
                 )?])?)),
-                value: None,
-                reversed: None,
+                ..ConstructionInput::new()
             });
         }
     }
@@ -308,15 +304,13 @@ fn datum(source: &Source<'_>, key: &str) -> Reading<Option<cadmpeg_ir::design::i
 pub(super) fn principal_plane_input(name: &str) -> Reading<ConstructionInput> {
     let entity = principal_entity(name).ok_or("the default plane name is unknown")?;
     Ok(ConstructionInput {
-        role: None,
         reference: Some(InputReference::Picks(selection(vec![Picked::new(
             PickTarget::Principal {
                 entity,
                 container: None,
             },
         )])?)),
-        value: None,
-        reversed: None,
+        ..ConstructionInput::new()
     })
 }
 
@@ -589,21 +583,19 @@ pub(super) fn face_blend<O: MemberOrder>(
         .filter(|(_, seeds)| !seeds.is_empty())
         .map(|(rule, seeds)| {
             Ok(RuleTerm {
-                rule,
-                seeds: Members::new(seeds)?,
                 propagation: tangent.map(propagation),
+                ..RuleTerm::new(rule, Members::new(seeds)?)
             })
         })
         .collect::<Mapping<_>>()?;
-    Ok(Selection {
-        at: Anchor::Input,
-        picks: Picks::Rule {
+    Ok(Selection::new(
+        Anchor::Input,
+        Picks::Rule {
             terms,
             excluded: Vec::new(),
             resolved: None,
         },
-        native: None,
-    })
+    ))
 }
 
 pub(super) fn blend<O: MemberOrder>(
@@ -611,27 +603,24 @@ pub(super) fn blend<O: MemberOrder>(
     tangent: bool,
     excluded: Vec<Picked>,
 ) -> Mapping<Selection<O>> {
-    Ok(Selection {
-        at: Anchor::Input,
-        picks: Picks::Rule {
+    Ok(Selection::new(
+        Anchor::Input,
+        Picks::Rule {
             terms: vec![RuleTerm {
-                rule: SelectionRule::Explicit,
-                seeds: Members::new(seeds)?,
                 propagation: Some(propagation(tangent)),
+                ..RuleTerm::new(SelectionRule::Explicit, Members::new(seeds)?)
             }],
             excluded: if excluded.is_empty() {
                 Vec::new()
             } else {
                 vec![RuleTerm {
-                    rule: SelectionRule::Explicit,
-                    seeds: Members::new(excluded)?,
                     propagation: Some(Propagation::Off),
+                    ..RuleTerm::new(SelectionRule::Explicit, Members::new(excluded)?)
                 }]
             },
             resolved: None,
         },
-        native: None,
-    })
+    ))
 }
 
 pub(super) fn face_profile(

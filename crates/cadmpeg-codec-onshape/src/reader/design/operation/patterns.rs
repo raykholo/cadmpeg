@@ -3,8 +3,8 @@
 
 use super::{
     axis_construction, bound, features, kinds, picks, selection, Angle, Construction, Context,
-    Dimension, FeatureOperation, FiniteVector3, Length, NativeOptions, PickTarget, Reading, Source,
-    UnitVector3, Value, FULL_TURN_TOLERANCE_RAD,
+    Dimension, FeatureOperation, FiniteVector3, Length, PickTarget, Reading, Source, UnitVector3,
+    Value, FULL_TURN_TOLERANCE_RAD,
 };
 use crate::reader::selection::Entities;
 use crate::reader::topology::InputState;
@@ -28,9 +28,9 @@ pub(super) fn project(source: &Source<'_>, context: &Context<'_, '_>) -> Reading
             None
         };
         PatternLayout::Linear(LinearLayout {
-            first,
             seed_only: second.as_ref().map(|_| Dimension::Literal(false)),
             second,
+            ..LinearLayout::new(first)
         })
     } else {
         let angle = source.quantity("angle", Angle::new)?;
@@ -69,10 +69,8 @@ pub(super) fn project(source: &Source<'_>, context: &Context<'_, '_>) -> Reading
             axis = axis.flipped(Dimension::Literal(true));
         }
         PatternLayout::Circular(CircularLayout {
-            axis,
-            angular: PatternRun::new(spacing, Some(RunSides::One)),
-            radial: None,
             orientation: Some(InstanceOrientation::Follow),
+            ..CircularLayout::new(axis, PatternRun::new(spacing, Some(RunSides::One)))
         })
     };
     Ok(pattern(seeds, layout))
@@ -296,13 +294,11 @@ fn curve_path(
 }
 
 fn pattern(seeds: PatternSeeds, layout: PatternLayout) -> FeatureOperation {
-    FeatureOperation::Pattern(Box::new(Pattern {
+    FeatureOperation::Pattern(Box::new(Pattern::new(
         seeds,
         layout,
-        instances: PatternInstances::Implicit(Vec::new()),
-        native_options: NativeOptions::new(),
-        source_settings: NativeOptions::new(),
-    }))
+        PatternInstances::Implicit(Vec::new()),
+    )))
 }
 
 fn empty_merge_scope(source: &Source<'_>) -> bool {
@@ -425,10 +421,8 @@ fn linear_direction(
 
 fn inputs(source: &Source<'_>, key: &'static str) -> Reading<Vec<super::ConstructionInput>> {
     Ok(vec![super::ConstructionInput {
-        role: None,
         reference: Some(super::InputReference::Picks(picks::selected(source, key)?)),
-        value: None,
-        reversed: None,
+        ..super::ConstructionInput::new()
     }])
 }
 

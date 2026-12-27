@@ -161,26 +161,20 @@ fn sketch_records(
     support: Vec<cadmpeg_ir::design::construction::ConstructionInput>,
 ) -> Mapping<(Sketch, Vec<SketchEntity<Planar>>)> {
     let sketch = Sketch {
-        loops: Vec::new(),
-        id: source.id.clone(),
-        owner: owner.clone(),
         name: source.name.clone(),
-        plane: SketchPlane::Placed(Box::new(Construction {
-            resolved: Some(source.frame.value()?),
-            inputs: support,
-            after: Vec::new(),
-            solution: None,
-            mode: None,
-            resolved_in: BTreeMap::new(),
-        })),
-        origin: None,
-        solve: SketchSolve {
-            state: None,
-            status: EvaluationStatus::Current,
-        },
-        native_options: BTreeMap::new(),
-        source_settings: BTreeMap::new(),
-        native_ref: None,
+        ..Sketch::new(
+            source.id.clone(),
+            owner.clone(),
+            SketchPlane::Placed(Box::new(Construction {
+                resolved: Some(source.frame.value()?),
+                inputs: support,
+                after: Vec::new(),
+                solution: None,
+                mode: None,
+                resolved_in: BTreeMap::new(),
+            })),
+            SketchSolve::new(EvaluationStatus::Current),
+        )
     };
     let mut entities = source
         .all_entities()
@@ -223,23 +217,17 @@ fn face_edge(edge: &FaceEdge, sketch: &SketchId) -> Mapping<SketchEntity<Planar>
         return Err("a face edge has no planar curve".into());
     };
     Ok(SketchEntity {
-        id: edge.curve.id.clone(),
-        sketch: sketch.clone(),
-        definition: EntityDefinition::Defined {
-            form: Box::new(EntityForm::Derived(Box::new(Derivation {
-                mode: DerivationMode::Project,
-                source: super::operation::picks::body_edge(&edge.sample)?,
-                piece: None,
-                link: None,
-            }))),
-            solved: Some(solved),
-        },
-        roles: Vec::new(),
         construction: Some(false),
-        centerline: None,
-        native: None,
-        native_options: BTreeMap::new(),
-        source_settings: BTreeMap::new(),
-        native_ref: None,
+        ..SketchEntity::new(
+            edge.curve.id.clone(),
+            sketch.clone(),
+            EntityDefinition::Defined {
+                form: Box::new(EntityForm::Derived(Box::new(Derivation::new(
+                    DerivationMode::Project,
+                    super::operation::picks::body_edge(&edge.sample)?,
+                )))),
+                solved: Some(solved),
+            },
+        )
     })
 }

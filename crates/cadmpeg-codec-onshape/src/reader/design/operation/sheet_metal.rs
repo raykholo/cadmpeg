@@ -378,20 +378,20 @@ pub(super) fn project<'a>(
                 ))
             };
             SheetMetalKind::Flange(Flange {
-                edges,
                 height: Some(FlangeHeight::Distance(positive("distance")?)),
                 angle: Some(angle),
                 width,
-                bend: BendSpec {
-                    radius,
-                    radius_side: Some(RadiusSide::Inside),
-                    relief: None,
-                },
                 rule: rule_id.clone(),
                 height_datum,
                 position: Some(position),
-                corner: None,
-                outline: None,
+                ..Flange::new(
+                    edges,
+                    BendSpec {
+                        radius,
+                        radius_side: Some(RadiusSide::Inside),
+                        ..BendSpec::new()
+                    },
+                )
             })
         }
         Some("sheetMetalHem") => {
@@ -402,11 +402,9 @@ pub(super) fn project<'a>(
             let form = hem_form(source, shared)?;
             let position = hem_position(source.tag("hemAlignment"))?;
             SheetMetalKind::Hem(Hem {
-                edges,
-                form,
-                side: None,
                 position: Some(position),
                 rule: rule_id.clone(),
+                ..Hem::new(edges, form)
             })
         }
         Some("sheetMetalCornerBreak") => corner_break(source, &positive)?,
@@ -423,10 +421,8 @@ pub(super) fn project<'a>(
         }
     };
     Ok(FeatureOperation::SheetMetal(Box::new(SheetMetal {
-        kind,
-        allowance: None,
         native_options: source.unread(),
-        source_settings: std::collections::BTreeMap::default(),
+        ..SheetMetal::new(kind)
     })))
 }
 
@@ -634,13 +630,12 @@ fn shared_bend(source: &Source<'_>) -> BendSpec {
                 source.usage.account(&["defaultBendReliefStyle"]);
                 Some(Relief {
                     shape: Some(ReliefShape::Obround),
-                    width: None,
-                    width_ratio: None,
-                    depth: None,
+                    ..Relief::new()
                 })
             }
             _ => None,
         },
+        ..BendSpec::new()
     }
 }
 
@@ -652,14 +647,10 @@ pub(in crate::reader::design) fn rule(
         source.usage.account(&["bendCalculationType"]);
     }
     Ok(SheetMetalRule {
-        id: rule_id(source)?,
-        scope,
-        name: None,
         thickness: source
             .quantity("thickness", PositiveLength::new)
             .ok()
             .map(|v| bound(owned(source, "Thickness"), v)),
-        bend: shared_bend(source),
         allowance: source
             .quantity("kFactor", FiniteReal::new)
             .ok()
@@ -673,8 +664,7 @@ pub(in crate::reader::design) fn rule(
                 .flatten()
                 .filter(|row| row["parameterId"] == "minimalClearance"),
         ),
-        source_settings: std::collections::BTreeMap::default(),
-        native_ref: None,
+        ..SheetMetalRule::new(rule_id(source)?, scope, shared_bend(source))
     })
 }
 
@@ -725,17 +715,17 @@ fn conversion(
     rule: Option<cadmpeg_ir::design::ids::SheetMetalRuleId>,
 ) -> Reading<Convert> {
     Ok(Convert {
-        body: picks::selected(source, "parts")?,
-        fixed: picks::selected_in(source, "faces", state)?,
         thickness: Some(bound(
             owned(source, "Thickness"),
             source.quantity("thickness", PositiveLength::new)?,
         )),
-        from: ConvertFrom::ThinSolid,
-        rips: Vec::new(),
-        bend: shared_bend(source),
-        keep_solid: None,
         rule,
+        ..Convert::new(
+            picks::selected(source, "parts")?,
+            picks::selected_in(source, "faces", state)?,
+            ConvertFrom::ThinSolid,
+            shared_bend(source),
+        )
     })
 }
 

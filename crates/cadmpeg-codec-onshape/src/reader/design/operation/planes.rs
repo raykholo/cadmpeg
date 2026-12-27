@@ -114,8 +114,7 @@ fn helix_point(
             reference: Some(InputReference::Picks(picks::selection(vec![
                 picks::native(id, Some(owner.clone()))?,
             ])?)),
-            value: None,
-            reversed: None,
+            ..ConstructionInput::new()
         })
     };
     let inputs = vec![
@@ -127,17 +126,15 @@ fn helix_point(
         .usage
         .account(&["cplaneType", "entities", "flipNormal", "flipAlignment"]);
     Ok(Some(FeatureOperation::Datum(Box::new(Datum {
-        element: DatumElement::Plane(Construction {
+        source_settings: display_settings(source),
+        ..Datum::new(DatumElement::Plane(Construction {
             inputs,
             after: Vec::new(),
             solution: None,
             mode: None,
             resolved,
             resolved_in: BTreeMap::new(),
-        }),
-        link: None,
-        native_options: NativeOptions::new(),
-        source_settings: display_settings(source),
+        }))
     }))))
 }
 
@@ -171,8 +168,7 @@ fn construction(
                 relation,
             }),
             reference: Some(InputReference::Picks(picks::selection(picked)?)),
-            value: None,
-            reversed: None,
+            ..ConstructionInput::new()
         });
     }
     let resolved = plane_value(source)?;
@@ -180,17 +176,15 @@ fn construction(
         .usage
         .account(&["cplaneType", "entities", "flipNormal", "flipAlignment"]);
     Ok(FeatureOperation::Datum(Box::new(Datum {
-        element: DatumElement::Plane(Construction {
+        source_settings: display_settings(source),
+        ..Datum::new(DatumElement::Plane(Construction {
             inputs,
             after: Vec::new(),
             solution: None,
             mode: None,
             resolved,
             resolved_in: BTreeMap::new(),
-        }),
-        link: None,
-        native_options: NativeOptions::new(),
-        source_settings: display_settings(source),
+        }))
     })))
 }
 
