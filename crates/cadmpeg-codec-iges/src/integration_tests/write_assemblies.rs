@@ -490,6 +490,10 @@ fn read_subfigures_own_one_block_and_measure_both_placed_volumes() {
     assert_eq!(block.label.as_deref(), Some("Block"));
     assert_eq!(block.bodies, vec![read.ir().geometry.bodies[0].id.clone()]);
     assert!(block.occurrences.is_empty());
+    let (_, losses, _) = written(read.ir(), IgesVersion::V5_3);
+    assert!(!losses
+        .iter()
+        .any(|loss| loss.code == IgesLossCode::WriterProductMetadataNotRepresented.kind()));
     let prototype = measured("definition block", read.ir()).unwrap();
     close(
         prototype.bodies()[0]
