@@ -1822,9 +1822,10 @@ select a minimal-gap control.
 The decoder reads `OUTER` as the outer face of the flange on the selected edge,
 so the material lies inside it, and `INNER` as the inner face there, so the
 flange adds its thickness outside the edge. `MIDDLE` places the bend tangent to
-the side face. At a right angle, the decoder reads `distance` from the
-intersection of the outer faces. It states no height datum for another angle.
-Each of the `OUTER`, `INNER` and right-angle readings charges
+the side face. The decoder reads `distance` from the intersection of the outer
+faces, along the flange. Where the outer faces are parallel, it states no height
+datum.
+Each of the `OUTER`, `INNER` and `distance` readings charges
 `sheet-metal.flange-placement-assumed` (ONSHAPE-4440).
 `useDefaultRadius` selects the shared radius; otherwise `bendRadius` is active.
 An absent `isPartialFlange` is read as a full-edge flange and charges
