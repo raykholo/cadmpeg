@@ -125,8 +125,10 @@ impl Inputs<'_> {
         for code in assumed {
             let detail = match code {
                 OnshapeLossCode::EvaluationFaceSenseAssumed => "a rollback face takes the reversed sense where its orientation is false and the forward sense otherwise; the relation of orientation to the surface normal is assumed",
-                OnshapeLossCode::EvaluationReferenceDirectionAssumed => "a rollback plane, cylinder, or circle stores no in-plane or reference direction; the reader takes the axis crossed with the x axis, or with the y axis where the absolute x component of the axis is 0.9 or more",
+                OnshapeLossCode::EvaluationReferenceDirectionAssumed => "a rollback plane, cylinder, cone, torus, or circle stores no in-plane or reference direction; the reader takes the axis crossed with the x axis, or with the y axis where the absolute x component of the axis is 0.9 or more",
                 OnshapeLossCode::EvaluationCoedgeSenseAssumed => "rollback coedges keep stored order and take orientation false as reversed and true as forward relative to the edge carrier; that orientation relation and radial order by stored occurrence are assumed",
+                OnshapeLossCode::EvaluationConeAxisAssumed => "a rollback cone takes its stored axis as the cone axis, its radius at the origin, and its halfAngle as the angle at which the section radius grows along that axis",
+                OnshapeLossCode::EvaluationTorusAxisAssumed => "a rollback torus takes its stored axis as the axis of revolution and its origin as the center",
                 _ => "a rollback cylinder takes its stored axis as the cylinder axis",
             };
             self.sampling_report.borrow_mut().push_coded(
@@ -415,13 +417,22 @@ fn carrier(
     let reference = |axis: UnitVector3| along(ReferenceRule::ONSHAPE_EVALUATION.direction(axis));
     let kind = text(row, "type")?;
     match (surface, kind) {
-        (true, "PLANE" | "CYLINDER") | (false, "CIRCLE") => {
+        (true, "PLANE" | "CYLINDER" | "CONE" | "TORUS") | (false, "CIRCLE") => {
             assumed.insert(OnshapeLossCode::EvaluationReferenceDirectionAssumed);
         }
         _ => {}
     }
-    if surface && kind == "CYLINDER" {
-        assumed.insert(OnshapeLossCode::EvaluationCylinderAxisAssumed);
+    match (surface, kind) {
+        (true, "CYLINDER") => {
+            assumed.insert(OnshapeLossCode::EvaluationCylinderAxisAssumed);
+        }
+        (true, "CONE") => {
+            assumed.insert(OnshapeLossCode::EvaluationConeAxisAssumed);
+        }
+        (true, "TORUS") => {
+            assumed.insert(OnshapeLossCode::EvaluationTorusAxisAssumed);
+        }
+        _ => {}
     }
     let geometry = match (surface, kind) {
         (true, "PLANE") => {
@@ -431,6 +442,31 @@ fn carrier(
         (true, "CYLINDER") => {
             let axis = direction("axis")?;
             json!({"kind":"cylinder","origin":xyz(point("origin")?),"axis":along(axis),"ref_direction":reference(axis),"radius":crate::reader::number(row,"radius")?*1000.0})
+        }
+        (true, "CONE") => {
+            let axis = direction("axis")?;
+            let half_angle = crate::reader::number(row, "halfAngle")?;
+            if half_angle <= 0.0 || half_angle >= std::f64::consts::FRAC_PI_2 {
+                return Err(
+                    "rollback cone halfAngle is not between zero and a right angle in radians; the exporter must store that angle"
+                        .to_owned(),
+                );
+            }
+            validated_surface(
+                &json!({"kind":"cone","origin":xyz(point("origin")?),"axis":xyz(axis),
+                "ref_direction":xyz(reference(axis)?),
+                "radius":crate::reader::number(row,"radius")?*1000.0,"ratio":1.0,
+                "half_angle":half_angle}),
+            )?
+        }
+        (true, "TORUS") => {
+            let axis = direction("axis")?;
+            validated_surface(
+                &json!({"kind":"torus","center":xyz(point("origin")?),"axis":xyz(axis),
+                "ref_direction":xyz(reference(axis)?),
+                "major_radius":crate::reader::number(row,"majorRadius")?*1000.0,
+                "minor_radius":crate::reader::number(row,"minorRadius")?*1000.0}),
+            )?
         }
         (false, "LINE") => {
             json!({"kind":"line","origin":xyz(point("origin")?),"direction":along(direction("direction")?)})
@@ -467,6 +503,17 @@ fn carrier(
     Ok(json!({"kind":"solved","value":geometry}))
 }
 
+/// The solved form of `surface`, where its parameters state a surface.
+fn validated_surface(surface: &Value) -> Result<Value, String> {
+    let validated: cadmpeg_ir::geometry::SurfaceGeometry =
+        json::from_value(json!({"kind":"solved","value":surface})).map_err(|e| e.to_string())?;
+    json::to_value(validated)
+        .map_err(|e| e.to_string())?
+        .get("value")
+        .cloned()
+        .ok_or_else(|| "validated surface has no solved carrier".to_owned())
+}
+
 fn retained_carrier(
     row: &Value,
     native: &str,
@@ -497,6 +544,60 @@ fn sense(face: &Value, assumed: &mut BTreeSet<OnshapeLossCode>) -> &'static str 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn cone_carrier_keeps_the_stored_tip_axis_and_half_angle() {
+        let row = json!({"type":"CONE","origin":{"x":0.0,"y":0.0,"z":-0.003},
+            "axis":{"x":0.0,"y":0.0,"z":-1.0},"radius":0.0,"halfAngle":0.5});
+        let mut assumed = BTreeSet::new();
+        let result = carrier(&row, true, &mut assumed).unwrap();
+        assert_eq!(result["value"]["kind"], "cone");
+        assert_eq!(result["value"]["origin"]["z"], -3.0);
+        assert_eq!(result["value"]["axis"]["z"], -1.0);
+        assert_eq!(result["value"]["radius"], 0.0);
+        assert_eq!(result["value"]["ratio"], 1.0);
+        assert_eq!(result["value"]["half_angle"], 0.5);
+        assert!(
+            assumed
+                == BTreeSet::from([
+                    OnshapeLossCode::EvaluationReferenceDirectionAssumed,
+                    OnshapeLossCode::EvaluationConeAxisAssumed
+                ])
+        );
+        let mut invalid = row;
+        invalid["radius"] = json!(-0.001);
+        assert!(carrier(&invalid, true, &mut BTreeSet::new()).is_err());
+    }
+
+    #[test]
+    fn cone_half_angle_outside_an_acute_angle_leaves_the_carrier_unknown() {
+        for half_angle in [-0.5, 0.0, std::f64::consts::FRAC_PI_2, 30.0] {
+            let row = json!({"type":"CONE","origin":{"x":0.0,"y":0.0,"z":0.0},
+                "axis":{"x":0.0,"y":0.0,"z":1.0},"radius":0.001,"halfAngle":half_angle});
+            let mut report = crate::reader::Report::default();
+            let mut assumed = BTreeSet::new();
+            let result = retained_carrier(&row, "taper", true, &mut report, &mut assumed);
+            assert_eq!(result["value"]["kind"], "unknown", "{half_angle}");
+            assert!(assumed.is_empty());
+            assert_eq!(report.notes.len(), 1);
+            assert!(OnshapeLossCode::EvaluationUnresolved.matches(&report.notes[0]));
+        }
+    }
+
+    #[test]
+    fn torus_carrier_keeps_the_stored_frame_and_radii() {
+        let row = json!({"type":"TORUS","origin":{"x":0.0,"y":0.001,"z":0.0},
+            "axis":{"x":0.0,"y":0.0,"z":1.0},"majorRadius":0.004,"minorRadius":0.0005});
+        let result = carrier(&row, true, &mut BTreeSet::new()).unwrap();
+        assert_eq!(result["value"]["kind"], "torus");
+        assert_eq!(result["value"]["center"]["y"], 1.0);
+        assert_eq!(result["value"]["axis"]["z"], 1.0);
+        assert_eq!(result["value"]["major_radius"], 4.0);
+        assert_eq!(result["value"]["minor_radius"], 0.5);
+        let mut invalid = row;
+        invalid["minorRadius"] = json!("wide");
+        assert!(carrier(&invalid, true, &mut BTreeSet::new()).is_err());
+    }
 
     #[test]
     fn ellipse_carrier_keeps_the_stored_frame_and_radii() {

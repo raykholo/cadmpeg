@@ -1787,20 +1787,29 @@ A loss with the same subject and text in several states is reported once.
 Coedges take `orientation` false as reversed and true as forward relative to
 the edge carrier. Uses of each edge form a radial ring in stored occurrence
 order. These readings charge `onshape/history.evaluation-coedge-sense-assumed`.
-Plane and cylinder surfaces and line, circle and ellipse curves retain their
-analytic carriers in
-millimetres. Three readings are assumed. Each one charges its loss once per
+Plane, cylinder, cone and torus surfaces and line, circle and ellipse curves
+retain their analytic carriers in millimetres. A `CONE` stores `origin`, `axis`,
+`radius` at the origin, and `halfAngle`; its section radius grows along `axis`,
+and `radius` is zero where the origin is the tip. `halfAngle` is in radians. A
+`halfAngle` that is not between zero and a right angle leaves the surface
+unknown and charges `onshape/history.evaluation-unresolved`. A `TORUS` stores `origin`,
+`axis`, `majorRadius` and `minorRadius`. Five readings are assumed. Each one charges its loss once per
 decode, with the subject `Part Studio rollback states`, when a state uses it:
 
 - A face takes the reversed sense where its `orientation` is `false`, and the
   forward sense otherwise. The relation of `orientation` to the surface normal
   is open in ONSHAPE-040. Loss: `onshape/history.evaluation-face-sense-assumed`.
-- A plane stores no in-plane axis, and a cylinder or circle stores no reference
-  direction. The reader takes the axis crossed with the x axis, or with the y
+- A plane stores no in-plane axis, and a cylinder, cone, torus or circle stores
+  no reference direction. The reader takes the axis crossed with the x axis, or with the y
   axis where the absolute x component of the axis is 0.9 or more. Loss:
   `onshape/history.evaluation-reference-direction-assumed`.
 - A cylinder takes its stored `axis` as the cylinder axis, as a sampled
   cylinder does. Loss: `onshape/history.evaluation-cylinder-axis-assumed`.
+- A cone takes its stored `axis` as the cone axis, `radius` at `origin`, and
+  `halfAngle` as the angle at which the section radius grows along `axis`
+  (ONSHAPE-032). Loss: `onshape/history.evaluation-cone-axis-assumed`.
+- A torus takes its stored `axis` as the axis of revolution and `origin` as the
+  center (ONSHAPE-032). Loss: `onshape/history.evaluation-torus-axis-assumed`.
 
 An unreadable state reports
 `onshape/history.evaluation-unresolved`. The existing response row limits apply.

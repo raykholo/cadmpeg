@@ -198,11 +198,11 @@ Need: The lookup path encoding and table entries for paths that omit resolved di
 
 Question: Which reference direction and trim domain of a rollback face can accompany its deterministic id in a design selection?
 
-Known: A feature input selection can name a rollback face by its deterministic id. In the rollback body details, a face surface has a type, an origin in metres and model coordinates, and, for a plane, a normal. A cylinder surface has a radius. The selection carries the origin and the unit plane normal as its witness point and direction. The face's loops name edges of the same rollback body.
+Known: A feature input selection can name a rollback face by its deterministic id. In the rollback body details, a face surface has a type, an origin in metres and model coordinates, and, for a plane, a normal. A cylinder surface has a radius. A cone surface has an axis, a radius and a half angle. A torus surface has an axis, a major radius and a minor radius. The selection carries the origin and the unit plane normal as its witness point and direction. The face's loops name edges of the same rollback body.
 
-Need: Save a cylindrical face and compare its rollback surface fields to establish the cylinder axis field. Establish the reference direction of a plane or cylinder, the cone, sphere and torus fields, and the face trim domains on the rollback body-details response, with their frames in a Part Studio.
+Need: Save a cylindrical face and compare its rollback surface fields to establish the cylinder axis field. Save a conical face with a nonzero stored radius and its two boundary circles to establish the direction in which the section radius grows along `axis`, and a toroidal face to establish its center and axis. Establish the reference direction of a plane, cylinder, cone or torus, the sphere fields, and the face trim domains on the rollback body-details response, with their frames in a Part Studio.
 
-Note: The decoder assumes that `axis` gives the cylinder direction and charges `topology.cylinder-axis-assumed`. A cylinder surface without `axis` charges `topology.cylinder-axis-missing` and omits the witness direction. Other surface types omit the witness with no loss.
+Note: The decoder assumes that `axis` gives the cylinder direction and charges `topology.cylinder-axis-assumed`. A cylinder surface without `axis` charges `topology.cylinder-axis-missing` and omits the witness direction. Other surface types omit the witness with no loss. In rollback evaluations, the decoder assumes that the section radius of a cone grows along `axis` and charges `history.evaluation-cone-axis-assumed`, and that `origin` and `axis` give the center and axis of revolution of a torus and charges `history.evaluation-torus-axis-assumed`. A sphere surface stays unknown there and charges `history.evaluation-unresolved`.
 
 ## ONSHAPE-033 — Centered pattern counts
 
