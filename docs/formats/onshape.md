@@ -432,8 +432,9 @@ A studio of the host document that only a namespace names has no version.
 The capture stores it in `references/<documentId>/<microversion>/<elementId>/`,
 and its manifest states `workspace_or_version` equal to `m` and `wvid` equal
 to the namespace microversion. The reader takes such a capture only when no
-versioned capture matches. When the capture cannot be used, the reader falls
-back to the imported rollback boundary below.
+versioned capture matches. When the capture cannot be used, or when more than one
+such capture matches, the reader falls back to the imported rollback boundary
+below.
 
 When the linked studio is absent, a valid pinned namespace permits
 an imported rollback boundary. The decoder keeps only solid bodies added
