@@ -96,6 +96,7 @@ fn local_carrier(rec: u32, with_current_pose: bool) -> DesignComponentOccurrence
             frame_bytes: Vec::new().into(),
             transform: None,
             superseded: false,
+            ..Default::default()
         });
     }
     co
@@ -110,6 +111,7 @@ fn xref_record(idx: u32, with_pose: bool) -> XrefReference {
         frame_bytes: Vec::new().into(),
         transform: None,
         superseded: false,
+        ..Default::default()
     });
     reference
 }

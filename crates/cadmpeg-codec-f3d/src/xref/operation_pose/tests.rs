@@ -8,7 +8,7 @@ use std::collections::BTreeSet;
 use super::*;
 use crate::loss::F3dLossCode;
 use crate::test_support::local_reference;
-use crate::xref_compose::operation_pose::{bind, project, RootComponent};
+use crate::xref_compose::operation_pose::{bind, project, state_last_operations, RootComponent};
 use cadmpeg_ir::products::Occurrence;
 
 fn table_head(prefix: usize, path: &[u64]) -> Vec<u8> {
@@ -296,6 +296,7 @@ fn a_superseded_own_path_admits_only_the_table_of_the_present_chain() {
             frame_bytes: Vec::new().into(),
             transform: None,
             superseded: false,
+            ..Default::default()
         });
         let mut records = vec![inner];
         if let Some(record) = holder {
@@ -326,7 +327,7 @@ fn a_superseded_own_path_admits_only_the_table_of_the_present_chain() {
         let ordinals = (1..).take(path.len()).collect::<Vec<u32>>();
         let body = path_ordinal_frame(path, u32::try_from(path.len()).unwrap(), &ordinals);
         let mut table = OperationTables::default();
-        register(&ctx, &mut table, stream, &body, Some(4)).unwrap();
+        register(&ctx, &mut table, stream, &body, Some(4), &BTreeSet::new()).unwrap();
         assert_eq!(table.native.count(), 0, "{case}");
         let roots = BTreeMap::from([(
             cadmpeg_f3d_native::ids::native_scope(stream),
@@ -347,7 +348,17 @@ fn a_superseded_own_path_admits_only_the_table_of_the_present_chain() {
             &mut losses,
         )
         .unwrap();
-        assert_eq!(bound.contains_key(&records[0].id), applies, "{case}");
+        assert_eq!(bound.poses.contains_key(&records[0].id), applies, "{case}");
+        let exact = if let Some(holder) = holder {
+            path == [holder, 10]
+        } else {
+            path == [10]
+        };
+        assert_eq!(
+            bound.last_operations.len(),
+            usize::from(!applies && alone && exact),
+            "{case}"
+        );
         let codes = losses.iter().map(|loss| &loss.code).collect::<Vec<_>>();
         let refused = if holder.is_some() && path == [10] {
             F3dLossCode::OperationPoseSuperseded.kind()
@@ -379,6 +390,7 @@ fn operation_pose_does_not_claim_a_solved_world_pose() {
         frame_bytes: definition.frame_bytes,
         transform: definition.transform,
         superseded: false,
+        ..Default::default()
     });
     assert!(!crate::xref::current_pose_matches(&refs[0]));
 }
@@ -644,7 +656,7 @@ fn native_operation_tables_name_every_duplicate_and_unread_frame() {
     let mut table = OperationTables::default();
     assert!(table.poses.is_empty());
     assert_eq!(table.native, NamedRecords::default());
-    register(&ctx, &mut table, stream, &[], Some(1)).unwrap();
+    register(&ctx, &mut table, stream, &[], Some(1), &BTreeSet::new()).unwrap();
     assert!(table.poses.is_empty());
     assert_eq!(table.native, NamedRecords::from_iter([scope.as_str()]));
 
@@ -655,7 +667,7 @@ fn native_operation_tables_name_every_duplicate_and_unread_frame() {
         body.get_mut(start..start + 8)
             .unwrap()
             .copy_from_slice(&carrier.to_le_bytes());
-        register(&ctx, &mut table, stream, &body, Some(1)).unwrap();
+        register(&ctx, &mut table, stream, &body, Some(1), &BTreeSet::new()).unwrap();
         assert_eq!(table.poses.len(), 1);
         if carrier == 20 {
             assert!(table.poses.values().all(Option::is_some));
@@ -667,5 +679,151 @@ fn native_operation_tables_name_every_duplicate_and_unread_frame() {
                 .collect::<Vec<_>>();
             assert_eq!(table.native, names.iter().map(String::as_str).collect());
         }
+    }
+}
+
+#[test]
+fn a_nested_table_that_ends_with_a_component_remove_item_gives_no_pose() {
+    let ctx = cadmpeg_core::decode::test_support::service_decode_context();
+    let removed = BTreeSet::from([30]);
+    let other = BTreeSet::from([31]);
+    for (path, flags, removals, applied) in [
+        (&[12, 10][..], [0, 0], &removed, false),
+        (&[12, 11, 10], [0, 0], &removed, false),
+        (&[12, 10], [0, 0], &other, true),
+        (&[12, 10], [1, 0], &removed, true),
+        (&[10], [0, 0], &removed, true),
+    ] {
+        for version in [0, 1, 2, 3, 4] {
+            let body = entry_frame(version, path, 2, flags, TURNED_30);
+            let mut table = OperationTables::default();
+            register(
+                &ctx,
+                &mut table,
+                "Design/BulkStream.dat",
+                &body,
+                Some(version),
+                removals,
+            )
+            .unwrap();
+            let form = (version, path, flags, removals);
+            assert_eq!(
+                table.poses.values().filter(|pose| pose.is_some()).count(),
+                usize::from(applied),
+                "{form:?}"
+            );
+            assert_eq!(table.native.is_empty(), applied, "{form:?}");
+        }
+    }
+}
+
+#[test]
+fn a_current_pose_names_the_timeline_item_of_the_final_table_entry() {
+    let ctx = cadmpeg_core::decode::test_support::service_decode_context();
+    let token = cadmpeg_ir::codec::Codec::native_token(&crate::F3dCodec);
+    let mut moved = IDENTITY_ROWS;
+    moved[1][3] = 2.5;
+    let mut body = entry_frame(1, &[10], 3, [1, 0], moved);
+    let item = body.len() - 129 - local_reference(47).len();
+    body[item..item + local_reference(47).len()].copy_from_slice(&local_reference(47));
+    let (mut ir, mut poses) = model();
+    let (_, mut pose) = poses.pop_first().unwrap();
+    pose.frame = body.clone();
+    assert_eq!(
+        pose.last_operation(),
+        Some(LastOperation {
+            item: 47,
+            matrix: moved
+        })
+    );
+    let roots = BTreeMap::from([(
+        "f3d:Design/BulkStream.dat".to_owned(),
+        RootComponent {
+            record: 3,
+            entity: 50,
+        },
+    )]);
+    let mut placed = reference();
+    for current in [
+        None,
+        Some(cadmpeg_f3d_native::records::xref::XrefCurrentPose {
+            carrier_record_index: 12,
+            frame_bytes: Vec::new().into(),
+            transform: None,
+            superseded: false,
+            ..Default::default()
+        }),
+    ] {
+        placed.current_pose = current;
+        ir.native
+            .own_mut(token)
+            .set_arena(&ctx, "xref_references", &[placed.clone()])
+            .unwrap();
+        let mut table = OperationTables::default();
+        register(
+            &ctx,
+            &mut table,
+            "Design/BulkStream.dat",
+            &body,
+            Some(1),
+            &BTreeSet::new(),
+        )
+        .unwrap();
+        let before = ir.model.clone();
+        let mut losses = Vec::new();
+        let bound = bind(
+            &ctx,
+            ir.native.own(token).unwrap(),
+            &ir.model,
+            table,
+            &roots,
+            (&[], &BTreeMap::new()),
+            &mut losses,
+        )
+        .unwrap();
+        state_last_operations(&ctx, token, &mut ir, &bound.last_operations, &mut losses).unwrap();
+        assert_eq!(ir.model, before);
+        let has_last = losses
+            .iter()
+            .any(|loss| loss.code == F3dLossCode::LastOperationNative.kind());
+        assert_eq!(has_last, placed.current_pose.is_some());
+        let stated =
+            cadmpeg_f3d_native::native::load_xref_references_raw(ir.native.own(token).unwrap())
+                .unwrap();
+        let expected = placed.current_pose.clone().map(|mut pose| {
+            pose.last_operation_record_index = Some(47);
+            pose.last_operation_transform = Some(moved.try_into().unwrap());
+            pose
+        });
+        assert_eq!(stated[0].current_pose, expected);
+    }
+}
+
+#[test]
+fn a_removed_nested_table_cannot_leave_another_table_of_its_path_active() {
+    let ctx = cadmpeg_core::decode::test_support::service_decode_context();
+    for removed_first in [false, true] {
+        let mut table = OperationTables::default();
+        for removed in [removed_first, !removed_first] {
+            let body = entry_frame(
+                1,
+                &[12, 10],
+                2,
+                if removed { [0, 0] } else { [1, 0] },
+                IDENTITY_ROWS,
+            );
+            register(
+                &ctx,
+                &mut table,
+                "Design/BulkStream.dat",
+                &body,
+                Some(1),
+                &BTreeSet::from([30]),
+            )
+            .unwrap();
+        }
+        assert_eq!(table.poses.len(), 1);
+        assert!(table.poses.values().all(Option::is_none));
+        assert!(!table.native.is_empty());
     }
 }

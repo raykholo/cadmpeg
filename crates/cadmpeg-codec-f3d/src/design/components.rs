@@ -3179,6 +3179,7 @@ mod tests {
                             frame_bytes: cadmpeg_ir::native::bytes::NativeBytes::default(),
                             transform: Some(rows.try_into().unwrap()),
                             superseded: false,
+                            ..Default::default()
                         });
                 }
                 let projection =
@@ -3671,6 +3672,7 @@ mod tests {
                 frame_bytes: Vec::new().into(),
                 transform: Some(rows.try_into().unwrap()),
                 superseded: false,
+                ..Default::default()
             })
         };
         carriers[0].current_pose = pose(0.5);

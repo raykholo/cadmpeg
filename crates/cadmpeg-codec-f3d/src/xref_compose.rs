@@ -408,7 +408,9 @@ pub(crate) mod operation_pose {
         F3dLossCode, LossNote, NamedRecords, NativeToken, Occurrence, Transform, XrefReference,
     };
     use crate::tree::{pose_below, world_pose, InstanceTree};
-    use crate::xref::operation_pose::{agree, read, OperationPose, OperationTables, PathRecord};
+    use crate::xref::operation_pose::{
+        agree, read, LastOperation, OperationPose, OperationTables, PathRecord,
+    };
 
     type TargetPathEntry<'a> = (&'a [u64], Option<&'a OperationPose>);
 
@@ -459,6 +461,14 @@ pub(crate) mod operation_pose {
                 )));
             }
             selected.cloned()
+        }
+
+        fn last_operation(&self, id: &str, stream: &str, target: u64) -> Option<LastOperation> {
+            let entries = self.by_target.get(&(stream.to_owned(), target))?;
+            if self.superseded(id, entries).is_some() {
+                return None;
+            }
+            self.select(id, entries, true)?.last_operation()
         }
 
         fn is_superseded(&self, id: &str, path: &[u64]) -> bool {
@@ -730,7 +740,7 @@ pub(crate) mod operation_pose {
         ctx: &DecodeContext<'_>,
         token: NativeToken,
         scan: &crate::container::ContainerScan<'_>,
-        ir: &cadmpeg_ir::CadIr,
+        ir: &mut cadmpeg_ir::CadIr,
         paths: &[cadmpeg_f3d_native::records::component_path::DesignComponentPath],
         losses: &mut Vec<LossNote>,
     ) -> Result<BTreeMap<String, OperationPose>, CodecError> {
@@ -756,7 +766,57 @@ pub(crate) mod operation_pose {
         let spaces = cadmpeg_f3d_native::native::iter_component_naming_spaces(ctx, ns)
             .collect::<Result<Vec<_>, _>>()?;
         let components = crate::design::decode::components::decode_local_components(scan, &spaces)?;
-        select_tables(ctx, token, table, &components, ir, paths, losses)
+        let selected = select_tables(ctx, token, table, &components, ir, paths, losses)?;
+        state_last_operations(ctx, token, ir, &selected.last_operations, losses)?;
+        Ok(selected.poses)
+    }
+
+    #[derive(Default)]
+    pub(crate) struct SelectedTables {
+        pub(crate) poses: BTreeMap<String, OperationPose>,
+        pub(crate) last_operations: BTreeMap<String, LastOperation>,
+    }
+
+    pub(crate) fn state_last_operations(
+        ctx: &DecodeContext<'_>,
+        token: NativeToken,
+        ir: &mut cadmpeg_ir::CadIr,
+        last: &BTreeMap<String, LastOperation>,
+        losses: &mut Vec<LossNote>,
+    ) -> Result<(), CodecError> {
+        if last.is_empty() {
+            return Ok(());
+        }
+        let ns = ir.native.own_mut(token);
+        for name in POSED_ARENAS {
+            for record in ns.arenas_mut().get_mut(name).into_iter().flatten() {
+                let Some(operation) = last.get(record.id()) else {
+                    continue;
+                };
+                let mut fields = record.copy_fields(ctx)?;
+                let Some(pose) = fields
+                    .get_mut("current_pose")
+                    .and_then(serde_json::Value::as_object_mut)
+                else {
+                    continue;
+                };
+                pose.insert("last_operation_record_index".into(), operation.item.into());
+                pose.insert(
+                    "last_operation_transform".into(),
+                    cadmpeg_core::json!(operation.matrix),
+                );
+                losses.push(F3dLossCode::LastOperationNative.note(format!(
+                    "occurrence {}: the final operation-table entry names timeline item {}; its item and matrix stay beside the native current pose because CADIR has no neutral last_operation member",
+                    record.id(), operation.item,
+                )));
+                *record = cadmpeg_ir::NativeRecord::new(
+                    cadmpeg_ir::ids::Identity::new(record.id().to_owned())
+                        .map_err(CodecError::malformed)?,
+                    fields,
+                )?;
+            }
+        }
+        Ok(())
     }
 
     pub(crate) fn select_tables(
@@ -767,9 +827,9 @@ pub(crate) mod operation_pose {
         ir: &cadmpeg_ir::CadIr,
         paths: &[cadmpeg_f3d_native::records::component_path::DesignComponentPath],
         losses: &mut Vec<LossNote>,
-    ) -> Result<BTreeMap<String, OperationPose>, CodecError> {
+    ) -> Result<SelectedTables, CodecError> {
         let Some(ns) = ir.native.own(token) else {
-            return Ok(BTreeMap::new());
+            return Ok(SelectedTables::default());
         };
         let roots = components
             .iter()
@@ -799,8 +859,9 @@ pub(crate) mod operation_pose {
             &BTreeMap<String, crate::design::decode::components::StreamComponents>,
         ),
         losses: &mut Vec<LossNote>,
-    ) -> Result<BTreeMap<String, OperationPose>, CodecError> {
+    ) -> Result<SelectedTables, CodecError> {
         let mut result = BTreeMap::new();
+        let mut last_operations = BTreeMap::new();
         let mut matched = BTreeSet::new();
         let mut overruled = BTreeSet::new();
         let root_records = roots
@@ -920,6 +981,13 @@ pub(crate) mod operation_pose {
                 .iter()
                 .any(|pose| !contained_pose_is_nested(pose));
             if contained || selection.own_path_places(r) {
+                if let (Some(_), Some(source)) = (&r.current_pose, &r.placement_source) {
+                    if let Some(last) =
+                        selection.last_operation(&r.id, &source.stream, source.carrier_record_index)
+                    {
+                        last_operations.insert(r.id.clone(), last);
+                    }
+                }
                 if let Some(entries) = r.placement_source.as_ref().and_then(|s| {
                     selection
                         .by_target
@@ -949,6 +1017,11 @@ pub(crate) mod operation_pose {
             };
             matched.insert((stream.to_owned(), u64::from(r.record_index)));
             if crate::design::components::paths::current_pose(r, &superseded).is_some() {
+                if let Some(last) =
+                    selection.last_operation(&r.id, stream, u64::from(r.record_index))
+                {
+                    last_operations.insert(r.id.clone(), last);
+                }
                 if let Some(pose) =
                     selection.overruled(&r.id, stream, u64::from(r.record_index), losses)
                 {
@@ -995,7 +1068,10 @@ pub(crate) mod operation_pose {
                 losses.push(F3dLossCode::OperationPoseNative.note(format!("operation table for {stream} occurrence {target}: no native occurrence binds its path; it stays native")));
             }
         }
-        Ok(result)
+        Ok(SelectedTables {
+            poses: result,
+            last_operations,
+        })
     }
 
     pub(crate) fn bind_source_roots(

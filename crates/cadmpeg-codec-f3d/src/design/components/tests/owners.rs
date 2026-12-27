@@ -217,6 +217,7 @@ fn a_chained_own_path_places_an_occurrence_whose_owner_does_not_resolve() {
                 frame_bytes: Vec::new().into(),
                 transform: Some(rows(6.0).try_into().unwrap()),
                 superseded: false,
+                ..Default::default()
             });
         if owner.is_none() {
             reference.placement_source.as_mut().unwrap().owner = None;
@@ -291,6 +292,7 @@ fn a_component_path_outranks_an_owner_that_only_a_sourced_frame_places() {
                 frame_bytes: Vec::new().into(),
                 transform: Some(rows.try_into().unwrap()),
                 superseded: false,
+                ..Default::default()
             });
         let projection =
             crate::xref_compose::project_occurrences(&table, &sources, &local.occurrences).unwrap();
@@ -402,6 +404,7 @@ fn an_unreached_owner_keeps_its_occurrence_beside_a_sourced_frame() {
         frame_bytes: Vec::new().into(),
         transform: Some(rows.try_into().unwrap()),
         superseded: false,
+        ..Default::default()
     });
     let [alone, both] = [&carriers[..1], &carriers[..]].map(|occurrences| {
         let sources = super::super::LocalComponentSources {

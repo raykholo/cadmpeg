@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 //! Definition-local poses from direct operation-table paths (spec §1.4).
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use cadmpeg_core::decode::{bounded_len, DecodeContext, View};
 use cadmpeg_core::CodecError;
@@ -17,6 +17,7 @@ use cadmpeg_f3d_native::records::feature::assembly_features::DesignComponentOccu
 const ROOT_COMPONENT_TYPE_GUID: &str = "E03784ED-5E19-4E14-B9F2-3B07017018CD";
 const ACT_INSTANCE_TYPE_GUID: &str = "96E1B59A-1989-4493-AA92-67E6072135F6";
 pub(crate) const TYPE_GUID: &str = "549FBB80-B890-473E-A5C0-415D3D9BF4E6";
+const COMPONENT_REMOVE_TYPE_GUID: &str = "D3DC9613-9714-4DBE-99C4-0A76DB3327F1";
 const POSE_TRANSLATION_MM: f64 = 1.0e-4;
 const POSE_ROTATION: f64 = 1.0e-9;
 
@@ -41,7 +42,21 @@ pub(crate) struct PathRecord {
     pub(crate) overrules: bool,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub(crate) struct LastOperation {
+    pub(crate) item: u64,
+    pub(crate) matrix: [[f64; 4]; 4],
+}
+
 impl OperationPose {
+    pub(crate) fn last_operation(&self) -> Option<LastOperation> {
+        let entry = parse(&self.frame)?;
+        Some(LastOperation {
+            item: entry.final_item,
+            matrix: entry.matrix,
+        })
+    }
+
     pub(crate) fn overruling_record(&self) -> Option<Transform> {
         self.record
             .filter(|record| record.overrules)
@@ -80,6 +95,7 @@ pub(super) struct DirectPose {
     crosses_segment: bool,
     entry_count: u32,
     final_flags: [u8; 2],
+    final_item: u64,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -272,13 +288,14 @@ fn parse_form(body: &[u8], form: TableForm) -> Option<ParsedTable> {
     bounded_len(u64::from(count), 14, body.len().checked_sub(at)?)?;
     let mut matrix = IDENTITY_ROWS;
     let mut final_flags = [0; 2];
+    let mut final_item = 0;
     for _ in 0..count {
         final_flags = [*body.get(at)?, *body.get(at + 1)?];
         if !matches!(final_flags, [0 | 1, 0] | [1, 1]) {
             return None;
         }
         at += 2;
-        take_owned_reference(body, &mut at)?.into_local()?;
+        (final_item, _) = take_owned_reference(body, &mut at)?.into_local()?;
         match body.get(at)? {
             1 => {
                 matrix = IDENTITY_ROWS;
@@ -307,6 +324,7 @@ fn parse_form(body: &[u8], form: TableForm) -> Option<ParsedTable> {
             crosses_segment,
             entry_count: count,
             final_flags,
+            final_item,
         })
     })
 }
@@ -368,6 +386,18 @@ pub(crate) fn read(
                     .or_insert(Some((ordinal, ty.version)));
             }
         }
+        let removals = meta
+            .types
+            .iter()
+            .filter(|ty| {
+                ty.module == "Fusion"
+                    && ty
+                        .type_guid
+                        .as_str()
+                        .eq_ignore_ascii_case(COMPONENT_REMOVE_TYPE_GUID)
+            })
+            .flat_map(|ty| ty.entities.values().copied())
+            .collect::<BTreeSet<_>>();
         let bytes = scan.entry_bytes(&entry.name)?;
         for record in crate::metastream::primary_record_frames(&meta, bytes.len())? {
             let Some(binding) = types.get(&record.entity_id) else {
@@ -400,7 +430,14 @@ pub(crate) fn read(
                     .push(&table_name(&entry.name, record.entity_id));
                 continue;
             }
-            register(ctx, &mut table, &entry.name, body, Some(*version))?;
+            register(
+                ctx,
+                &mut table,
+                &entry.name,
+                body,
+                Some(*version),
+                &removals,
+            )?;
         }
     }
     Ok(table)
@@ -533,6 +570,7 @@ fn register(
     stream: &str,
     body: &[u8],
     version: Option<u32>,
+    removals: &BTreeSet<u64>,
 ) -> Result<(), CodecError> {
     let parsed = version.and_then(|version| parse_version(body, version));
     let pose = match parsed {
@@ -552,8 +590,18 @@ fn register(
         cadmpeg_f3d_native::ids::native_scope(stream),
         pose.path_record_indices.clone(),
     );
+    let stale = pose.path_record_indices.len() >= 2
+        && pose.final_flags == [0, 0]
+        && removals.contains(&pose.final_item);
+    if stale {
+        table.native.push(&table_name(stream, carrier));
+    }
     match table.poses.entry(key) {
         std::collections::btree_map::Entry::Vacant(entry) => {
+            if stale {
+                entry.insert(None);
+                return Ok(());
+            }
             let mut frame = ctx.alloc_filled(body.len(), 0, "retain F3D operation-table pose")?;
             frame.copy_from_slice(body);
             entry.insert(Some(OperationPose {

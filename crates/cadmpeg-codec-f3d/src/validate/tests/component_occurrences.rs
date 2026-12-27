@@ -115,3 +115,58 @@ fn validation_admits_a_reflected_occurrence_placement() {
         "{findings:#?}"
     );
 }
+
+#[test]
+fn validation_admits_ordinal_one_placement_of_any_class() {
+    use cadmpeg_f3d_native::records::feature::assembly_features::{
+        DesignComponentOccurrence, DesignComponentOccurrenceDraft,
+        DesignComponentOccurrencePlacement,
+    };
+    use cadmpeg_f3d_native::records::sketch_placement::SketchPlacementMatrix;
+
+    let placed = |class_tag: &str, record_index: u32, occurrence_guid: &str| {
+        DesignComponentOccurrence::try_new(DesignComponentOccurrenceDraft {
+            id: format!("f3d:Design/BulkStream.dat:design-component-occurrence#{record_index}"),
+            class_tag: cadmpeg_f3d_native::records::references::DesignClassTag::try_from(
+                class_tag.to_owned(),
+            )
+            .unwrap(),
+            record_index,
+            byte_offset: u64::from(record_index) * 1_000,
+            component_record_index: 700,
+            component_guid: "11111111-2222-4333-8444-555555555555"
+                .to_owned()
+                .try_into()
+                .expect("GUID"),
+            occurrence_guid: occurrence_guid.to_owned().try_into().expect("GUID"),
+            placement: DesignComponentOccurrencePlacement::Explicit {
+                ordinal: std::num::NonZeroU32::MIN,
+                transform: SketchPlacementMatrix::try_from([
+                    [1.0, 0.0, 0.0, 0.5],
+                    [0.0, 1.0, 0.0, 0.0],
+                    [0.0, 0.0, 1.0, 0.0],
+                    [0.0, 0.0, 0.0, 1.0],
+                ])
+                .unwrap(),
+            },
+            owner_entity: 0,
+        })
+        .unwrap()
+    };
+    let mut ir = cadmpeg_ir::examples::unit_cube().expect("unit cube fixture is admitted");
+    let placed_339 = placed("339", 100, "aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee");
+    let placed_256 = placed("256", 101, "aaaaaaaa-bbbb-4ccc-8ddd-ffffffffffff");
+    let (placed_339_id, placed_256_id) = (placed_339.id.clone(), placed_256.id.clone());
+    f3d_native_mut(&mut ir)
+        .design_component_occurrences
+        .extend([placed_339, placed_256]);
+
+    let findings = crate::test_support::with_decode_context(|ctx| {
+        crate::validate::validate_native(ctx, &ir).expect("validate the native namespace")
+    });
+    for id in [&placed_339_id, &placed_256_id] {
+        assert!(!findings
+            .iter()
+            .any(|finding| finding.entity.as_deref() == Some(id.as_str())));
+    }
+}

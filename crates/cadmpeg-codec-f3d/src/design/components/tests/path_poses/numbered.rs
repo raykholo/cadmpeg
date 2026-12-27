@@ -154,6 +154,7 @@ fn a_pose_with_a_superseded_chain_of_numbers_is_marked_and_passes_validation() {
             frame_bytes: path.frame_bytes.clone(),
             transform: Some(rows.try_into().unwrap()),
             superseded: false,
+            ..Default::default()
         });
         mark_superseded(&mut carriers, &[path], &components);
         let marked = carriers[at].current_pose.as_ref().unwrap().superseded;

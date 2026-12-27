@@ -2857,6 +2857,11 @@ impl F3dNative {
                 "asm_histories" | "asm_delta_states" | "design_intent_failures"
             )
             && !Self::is_generate_retained_arena(name)
+            && !Self::is_assembly_binding(name)
+    }
+
+    pub fn is_assembly_binding(name: &str) -> bool {
+        matches!(name, "display_poses" | "xref_designs")
     }
 
     pub fn is_never_linked_source_backed(name: &str) -> bool {
@@ -2918,21 +2923,13 @@ impl F3dNative {
                 | "design_profile_curve_selections"
                 | "design_surface_trim_operations"
                 | "design_timeline_groups"
-                | "display_poses"
                 | "sketch_derivations"
                 | "sketch_geometry_groups"
-                | "xref_designs"
         )
     }
 
     pub fn kept_until_standalone_compact(name: &str) -> bool {
-        matches!(
-            name,
-            "body_visibilities"
-                | "design_component_naming_spaces"
-                | "display_poses"
-                | "xref_designs"
-        )
+        matches!(name, "body_visibilities" | "design_component_naming_spaces")
     }
 
     pub fn kept_until_f3z_compact(name: &str) -> bool {

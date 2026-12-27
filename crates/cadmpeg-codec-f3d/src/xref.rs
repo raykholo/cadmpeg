@@ -1102,6 +1102,7 @@ fn current_pose(
         frame_bytes: pose.frame_bytes.clone().into(),
         transform,
         superseded: false,
+        ..Default::default()
     })
 }
 

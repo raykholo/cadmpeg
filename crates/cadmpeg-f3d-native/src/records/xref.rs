@@ -154,7 +154,7 @@ pub struct XrefPlacementSource {
 
 /// The component-path carrier that stores an occurrence's current world pose
 /// ([spec §1.4](https://github.com/cadmpeg/cadmpeg/blob/main/docs/formats/f3d.md#14-external-references)).
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 pub struct XrefCurrentPose {
     pub carrier_record_index: u64,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -172,6 +172,16 @@ pub struct XrefCurrentPose {
     /// ([spec §1.4](https://github.com/cadmpeg/cadmpeg/blob/main/docs/formats/f3d.md#14-external-references)).
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub superseded: bool,
+    /// Timeline item of the final entry of the direct operation table.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub last_operation_record_index: Option<u64>,
+    /// Pose of that entry in centimetres, independent of the carrier's current pose.
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "deserialize_transform"
+    )]
+    pub last_operation_transform: Option<XrefPlacementTransform>,
 }
 
 /// A direct operation table's pose in the source component definition frame.

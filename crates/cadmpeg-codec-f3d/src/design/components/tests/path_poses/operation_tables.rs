@@ -131,7 +131,9 @@ fn decide_beside_unread(
     };
     let mut losses = Vec::new();
     let token = cadmpeg_ir::codec::Codec::native_token(&crate::F3dCodec);
-    let poses = select_tables(&ctx, token, tables, components, &ir, paths, &mut losses).unwrap();
+    let poses = select_tables(&ctx, token, tables, components, &ir, paths, &mut losses)
+        .unwrap()
+        .poses;
     let applied = poses
         .values()
         .filter(|pose| !pose.overruled && pose.overruling_record().is_none())
@@ -279,6 +281,7 @@ fn module_record(
         frame_bytes: path.frame_bytes.clone(),
         transform: Some(rows.try_into().unwrap()),
         superseded: false,
+        ..Default::default()
     });
     path
 }

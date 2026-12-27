@@ -3251,7 +3251,7 @@ fn standalone(
         ctx,
         token,
         scan,
-        &decoded.ir,
+        &mut decoded.ir,
         &decoded.records.component_paths,
         &mut decoded.body.losses,
     )?;
@@ -3445,7 +3445,7 @@ pub(crate) fn decode_archive_member<'a>(
         ctx,
         token,
         scan,
-        &decoded.ir,
+        &mut decoded.ir,
         &decoded.records.component_paths,
         &mut decoded.body.losses,
     )?;
@@ -5384,6 +5384,9 @@ pub(crate) fn compact_root_source_backed_except(
     if let Some(namespace) = ir.native.own_get_mut(token) {
         namespace.arenas_mut().retain(|name, records| {
             let arena_name = name.as_str();
+            if F3dNative::is_assembly_binding(arena_name) {
+                return !records.is_empty();
+            }
             if !F3dNative::is_source_backed_arena(arena_name) || except.contains(&arena_name) {
                 return true;
             }
@@ -5465,6 +5468,9 @@ fn compact_source_backed_native_with_streams(
     if let Some(namespace) = ir.native.own_get_mut(token) {
         namespace.arenas_mut().retain(|name, records| {
             let arena_name = name.as_str();
+            if F3dNative::is_assembly_binding(arena_name) {
+                return !records.is_empty();
+            }
             if !F3dNative::is_source_backed_arena(arena_name) {
                 return true;
             }
@@ -5534,6 +5540,9 @@ pub(crate) fn compact_root_source_backed(token: NativeToken, ir: &mut CadIr, ref
         .unwrap_or_default();
     if let Some(namespace) = ir.native.own_get_mut(token) {
         namespace.arenas_mut().retain(|name, records| {
+            if F3dNative::is_assembly_binding(name.as_str()) {
+                return !records.is_empty();
+            }
             if !F3dNative::is_source_backed_arena(name.as_str()) {
                 return true;
             }

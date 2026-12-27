@@ -834,6 +834,7 @@ fn versioned_joint_relations_preserve_saved_occurrence_poses() {
         frame_bytes: Vec::new().into(),
         transform: Some(saved.try_into().unwrap()),
         superseded: false,
+        ..Default::default()
     });
     let operand = |ordinal: u32| {
         let path = DesignAssemblyOperandPath::try_new(

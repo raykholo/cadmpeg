@@ -266,7 +266,7 @@ fn admitted_stream_occurrences(
         given_up: &mut given_up,
     };
     let superseded = admit_occurrence_envelopes(&mut occurrences, primary, typed_primary);
-    drop_class_256_first_matrices(&mut occurrences, &mut dropped)?;
+    drop_unregistered_first_matrices(&mut occurrences, typed_primary, &mut dropped)?;
     let mut sourced = take_where(
         &mut occurrences,
         DesignComponentOccurrence::has_fixed_source_record,
@@ -485,6 +485,7 @@ pub(crate) fn bind_current_poses(
             frame_bytes: pose.frame_bytes.clone().into(),
             transform,
             superseded: false,
+            ..Default::default()
         });
     }
 }
@@ -601,22 +602,21 @@ fn take_where(
     dropped
 }
 
-/// Drop every frame that a class-256 carrier stores with a matrix at ordinal
-/// one.
-fn drop_class_256_first_matrices<'s, F>(
+fn drop_unregistered_first_matrices<'s, F>(
     occurrences: &mut Vec<DesignComponentOccurrence>,
+    typed_primary: &std::collections::BTreeSet<(u64, u64)>,
     out: &mut DroppedFrames<'_, F>,
 ) -> Result<(), CodecError>
 where
     F: Fn(&DesignComponentOccurrence) -> Option<RecordFrame<'s>>,
 {
-    let dropped = take_where(
-        occurrences,
-        DesignComponentOccurrence::is_class_256_first_matrix,
-    );
+    let dropped = take_where(occurrences, |occurrence| {
+        occurrence.is_class_256_first_matrix()
+            && !typed_primary.contains(&occurrence_key(occurrence))
+    });
     out.give_up(&dropped, Cause::Unreadable, |ids| {
         format!(
-            "{} class-256 local component-occurrence frame(s) store a matrix at ordinal one, and a class-256 carrier places a matrix only after its first occurrence, so none of them is an occurrence: {ids}.",
+            "{} class-256 local component-occurrence frame(s) store a matrix at ordinal one, and the occurrence-placement type does not register them, so none of them is an occurrence: {ids}.",
             dropped.len(),
         )
     })

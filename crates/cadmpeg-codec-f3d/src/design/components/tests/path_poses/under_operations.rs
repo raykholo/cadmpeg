@@ -133,6 +133,7 @@ fn record(
         frame_bytes: path.frame_bytes.clone(),
         transform: Some(rows.try_into().unwrap()),
         superseded: false,
+        ..Default::default()
     });
     path
 }
@@ -310,7 +311,7 @@ fn project_with_tables(
     operation_pose::project(
         &ctx,
         &mut ir,
-        &selected,
+        &selected.poses,
         &std::collections::BTreeSet::new(),
         &mut losses,
     )

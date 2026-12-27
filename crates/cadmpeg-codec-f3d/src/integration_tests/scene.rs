@@ -5,6 +5,7 @@ use crate::test_support::scene::{override_row, with_world};
 use cadmpeg_core::decode::{DecodeArena, DecodeContext, DecodePolicy};
 use cadmpeg_core::serde_erase::json;
 use cadmpeg_f3d_native::records::scene::SceneBinding;
+use cadmpeg_ir::codec::Codec;
 
 #[test]
 fn native_scene_visibility_preserves_geometry_and_the_source_image() {
@@ -209,4 +210,76 @@ fn with_own_brep(bytes: Vec<u8>) -> Vec<u8> {
     )
     .unwrap();
     zip.finish().unwrap().into_inner()
+}
+
+#[test]
+fn a_compacted_decode_keeps_the_displayed_poses() {
+    let (bulk, meta) = crate::test_support::component_design::nested_local_component_design(&[300]);
+    let bytes = crate::test_support::body_map_fixture::f3d_with_breps_and_design(
+        &[(
+            "BREP.module.smbh",
+            &crate::test_support::smbh_geometry_fixture::synthetic_geometry_smbh(),
+        )],
+        &bulk,
+        &meta,
+    );
+    let bytes = with_world(bytes, &override_row(&[100, 401]));
+    let (ir, _, fidelity) = crate::F3dCodec
+        .decode(
+            &mut std::io::Cursor::new(&bytes),
+            &cadmpeg_ir::codec::DecodeOptions::default(),
+        )
+        .expect("compacted decode")
+        .into_parts();
+    assert!(fidelity
+        .retained_record(cadmpeg_f3d_native::ids::FILE_SOURCE_IMAGE_ID)
+        .is_some());
+    let native = crate::test_support::native_fixture::f3d_native(&ir);
+    assert_eq!(native.display_poses.len(), 1);
+    assert!(matches!(
+        native.display_poses[0].binding,
+        SceneBinding::Bound { .. }
+    ));
+    assert!(native.xref_designs.is_empty());
+    assert!(!ir
+        .native
+        .own(crate::F3dCodec.native_token())
+        .unwrap()
+        .arenas()
+        .contains_key("xref_designs"));
+}
+
+#[test]
+fn a_compacted_archive_keeps_inserted_design_names() {
+    use crate::test_support::assembly_fixture::{f3d_without_brep, f3z_archive, XREF_ROLE};
+    let root = f3d_without_brep("assembly-design", "root.f3d", &[("child.f3d", XREF_ROLE)]);
+    let child = f3d_without_brep("part-design", "child.f3d", &[]);
+    for bytes in [
+        root.clone(),
+        f3z_archive("root.f3d", &[("root.f3d", &root), ("child.f3d", &child)]),
+    ] {
+        let full = super::decode(bytes.clone());
+        let compact = crate::F3dCodec
+            .decode(
+                &mut std::io::Cursor::new(&bytes),
+                &cadmpeg_ir::codec::DecodeOptions::default(),
+            )
+            .unwrap();
+        let full_native = crate::test_support::native_fixture::f3d_native(full.ir());
+        let compact_native = crate::test_support::native_fixture::f3d_native(compact.ir());
+        assert!(!full_native.xref_designs.is_empty());
+        assert_eq!(compact_native.xref_designs, full_native.xref_designs);
+        let token = crate::F3dCodec.native_token();
+        let ns = compact.ir().native.own(token).unwrap();
+        assert!(cadmpeg_f3d_native::native::F3dNative::is_namespace_compacted(ns));
+        assert!(!ns.arenas().contains_key("display_poses"));
+        let mut output = Vec::new();
+        crate::test_support::plan_inherited_write(
+            compact.ir(),
+            compact.source_fidelity(),
+            &mut output,
+        )
+        .unwrap();
+        assert_eq!(output, bytes);
+    }
 }

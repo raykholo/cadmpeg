@@ -738,7 +738,6 @@ pub(super) fn validate_component_occurrences(ctx: &Ctx<'_, '_>, findings: &mut V
         let key = format!("{}", LowerAscii(occurrence.occurrence_guid.as_str()));
         let unique_identity = identities.insert((stream, key));
         let unique_record = record_indices.insert((stream, occurrence.record_index));
-        let placement_admitted = !occurrence.is_class_256_first_matrix();
         for (holds, message) in [
             (
                 unique_identity,
@@ -747,10 +746,6 @@ pub(super) fn validate_component_occurrences(ctx: &Ctx<'_, '_>, findings: &mut V
             (
                 unique_record,
                 "Fusion Design component occurrence record index repeats in its Design stream",
-            ),
-            (
-                placement_admitted,
-                "Fusion Design class-256 component occurrence has a placed frame at ordinal one",
             ),
         ] {
             if !holds {

@@ -103,6 +103,7 @@ pub(crate) enum F3dLossCode {
     ScopeSketchOwnerMismatch,
     OperationPoseDisagrees,
     OperationPoseNative,
+    LastOperationNative,
     OperationPoseSuperseded,
     DimensionCompanionUntyped,
     DimensionPairedFlagAssumed,
@@ -1096,6 +1097,7 @@ impl F3dLossCode {
             Self::OperationPoseFrameAssumed => "assembly.operation-table-frame-assumed",
             Self::OperationPoseDisagrees => "assembly.operation-table-pose-disagrees",
             Self::OperationPoseNative => "assembly.operation-table-pose-native",
+            Self::LastOperationNative => "assembly.last-operation-native",
             Self::OperationPoseSuperseded => "assembly.operation-table-pose-superseded",
             Self::DimensionCompanionUntyped => "dimension.companion-untyped",
             Self::DimensionPairedFlagAssumed => "dimension.paired-flag-assumed",
@@ -2330,6 +2332,7 @@ impl F3dLossCode {
             | Self::OperationPoseVersionAssumed
             | Self::OperationPoseFrameAssumed
             | Self::OperationPoseNative
+            | Self::LastOperationNative
             | Self::OperationPoseSuperseded
             | Self::BodylessDesignCarrier
             | Self::EmptyDesign
@@ -3215,6 +3218,7 @@ impl F3dLossCode {
             | Self::OperationPoseFrameAssumed
             | Self::OperationPoseDisagrees
             | Self::OperationPoseNative
+            | Self::LastOperationNative
             | Self::OperationPoseSuperseded
             | Self::ConfigurationMemberUnassigned
             | Self::ConfigurationProjectionNative
@@ -4095,6 +4099,7 @@ mod tests {
                 "scope.sketch-owner-mismatch",
                 "assembly.operation-table-pose-disagrees",
                 "assembly.operation-table-pose-native",
+                "assembly.last-operation-native",
                 "assembly.operation-table-pose-superseded",
                 "dimension.companion-untyped",
                 "dimension.paired-flag-assumed",

@@ -351,11 +351,17 @@ fn an_occurrence_with_a_registered_and_an_unregistered_frame_takes_the_registere
 }
 
 #[test]
-fn a_class_256_leading_flag_frame_stores_a_matrix_only_after_ordinal_one() {
+fn a_class_256_first_matrix_needs_a_registered_occurrence_type() {
     let placement = registered(&[(super::super::OCCURRENCE_PLACEMENT_TYPE_GUID, 253, 0)]);
     let mut first = frame(true);
     header(&mut first, b"256", 253);
-    let (occurrences, losses, superseded) = discover(&first, &placement);
+    let (occurrences, losses, _) = discover(&first, &placement);
+    assert_eq!(occurrences.len(), 1);
+    assert_eq!(occurrences[0].occurrence_ordinal(), 1);
+    assert!(occurrences[0].transform().is_some());
+    assert!(losses.is_empty());
+
+    let (occurrences, losses, superseded) = discover(&first, &registered(&[(OWNER_TYPE, 253, 0)]));
     assert!(occurrences.is_empty());
     assert_eq!(superseded, 0);
     assert_eq!(codes(&losses), [Refusal::FirstMatrix]);
