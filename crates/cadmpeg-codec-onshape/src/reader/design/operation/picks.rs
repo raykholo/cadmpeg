@@ -10,7 +10,7 @@
 use cadmpeg_core::text::NonBlankString;
 use cadmpeg_ir::design::construction::{kinds, Construction, ConstructionInput, InputReference};
 use cadmpeg_ir::design::ids::FeatureId;
-use cadmpeg_ir::design::names::{NativeName, NativeNameValue};
+use cadmpeg_ir::design::names::{NameKind, NativeName, NativeNameValue};
 use cadmpeg_ir::design::selection::{
     Anchor, Continuity, MemberOrder, Members, NativeOwner, OrderedSelection, PickTarget, Picked,
     Picks, PrincipalEntity, Propagation, RuleTerm, Selection, SelectionRule, Witness,
@@ -81,13 +81,34 @@ pub(super) fn native(id: &str, within: Option<NativeOwner>) -> Mapping<Picked> {
     Ok(picked)
 }
 
+/// The stored body edge `sample`, named by its Onshape id.
+pub(in crate::reader::design) fn body_edge(sample: &EdgeSample) -> Mapping<OrderedSelection> {
+    let mut picked = native(&sample.edge, None)?;
+    picked.witness = Some(witness(sample));
+    selection(vec![picked])
+}
+
+/// The remark of a query list whose ids are not all read.
 pub(super) const UNREADABLE: &str = "contains a query with no readable deterministic ids";
 
-pub(super) fn ids<'a>(source: &Source<'a>, key: &'static str) -> Reading<Vec<&'a str>> {
+/// The explicit ids in the query list, in source order.
+pub(super) fn ids<'a>(source: &'a Source<'_>, key: &'static str) -> Reading<Vec<&'a str>> {
     let mut ids = Vec::new();
     let mut partial = false;
     let refuse = |reason: String| Refusal::new(Cause::Parameter(key.to_owned()), reason);
     for query in rows(features::parameter(source.record, key)?, "queries").map_err(refuse)? {
+        let producer = matches!(key, "booleanScope" | "scope")
+            .then(|| crate::reader::sketch::created_by(query, "BODY"))
+            .flatten();
+        if let Some(producer) = producer {
+            let (body, _) = source
+                .dependencies
+                .get(key)
+                .and_then(|owners| owners.iter().find(|(_, owner)| **owner == producer))
+                .ok_or("the created-by scope has no proven body")?;
+            ids.push(body.as_str());
+            continue;
+        }
         if query::needs_deterministic_ids(query) {
             partial = true;
             continue;
@@ -108,7 +129,9 @@ pub(super) fn ids<'a>(source: &Source<'a>, key: &'static str) -> Reading<Vec<&'a
     Ok(ids)
 }
 
-pub(super) fn references<'a>(source: &Source<'a>, key: &'static str) -> Reading<Vec<&'a str>> {
+/// The native references the query list states: its explicit ids, and for a
+/// suppressed feature also the text of each query that stores no id.
+pub(super) fn references<'a>(source: &'a Source<'_>, key: &'static str) -> Reading<Vec<&'a str>> {
     let mut references = ids(source, key)?;
     if source.suppressed == Some(true) {
         for query in rows(features::parameter(source.record, key)?, "queries").unwrap_or_default() {
@@ -121,6 +144,25 @@ pub(super) fn references<'a>(source: &Source<'a>, key: &'static str) -> Reading<
     }
     Ok(references)
 }
+
+/// `ids` without their repeats. A query list that takes a set selects an
+/// entity once however often its queries name it.
+pub(super) fn distinct(mut ids: Vec<&str>) -> Vec<&str> {
+    let mut seen = std::collections::BTreeSet::new();
+    ids.retain(|id| seen.insert(*id));
+    ids
+}
+
+/// The [`references`] of a query list that takes a set.
+pub(super) fn set_references<'a>(
+    source: &'a Source<'_>,
+    key: &'static str,
+) -> Reading<Vec<&'a str>> {
+    references(source, key).map(distinct)
+}
+
+/// How a query list is read: with its repeats, or as a set.
+type Listed = for<'a, 'b> fn(&'a Source<'b>, &'static str) -> Reading<Vec<&'a str>>;
 
 pub(super) fn edge_picks(
     source: &Source<'_>,
@@ -154,6 +196,96 @@ fn witnessed_picks(
         .collect()
 }
 
+/// The start that edges under `startOffsetEntity` name.
+pub(super) struct EdgeStart {
+    pub(super) point: Construction<kinds::Point>,
+    /// Another stored edge lies on a different plane than the one read.
+    pub(super) other_planes: bool,
+}
+
+/// The start of an extrude set to edges of the input state: the plane through
+/// the first stored edge normal to the extrude direction. `None` when no id
+/// names an input edge.
+pub(super) fn edge_start(
+    source: &Source<'_>,
+    profile: &'static str,
+    context: &Context<'_, '_>,
+) -> Reading<Option<EdgeStart>> {
+    const KEY: &str = "startOffsetEntity";
+    let Some(state) = context.state(source) else {
+        return Ok(None);
+    };
+    let edge = |id: &str| state.samples.iter().find(|sample| sample.edge == id);
+    let ids = ids(source, KEY)?;
+    let samples: Vec<&EdgeSample> = ids.iter().filter_map(|id| edge(id)).collect();
+    let (Some(&first), Some(&id)) = (samples.first(), ids.first()) else {
+        return Ok(None);
+    };
+    let refuse = |reason: &str| Refusal::new(Cause::Parameter(KEY.to_owned()), reason);
+    if samples.len() != ids.len() {
+        return Err(refuse("the start names edges together with other entities"));
+    }
+    let normal = profile_normal(source, profile, context)
+        .ok_or_else(|| refuse("an edge start needs the profile of one sketch plane"))?;
+    let height = |point: [f64; 3]| dot(point, normal);
+    let level = |sample: &EdgeSample| {
+        let start = height(sample.start);
+        (dot(sample.tangent, normal).abs() <= EDGE_PARALLEL
+            && [sample.interior, sample.end]
+                .into_iter()
+                .all(|point| (height(point) - start).abs() <= EDGE_LEVEL_MM))
+        .then_some(start)
+    };
+    // Three samples fix the plane of a line or a conic, not of another curve.
+    if !context
+        .topology
+        .input_edge_is_analytic(source.ordinal, source.record, id)
+    {
+        return Err(refuse("the start edge is not a line, circle or ellipse"));
+    }
+    let start = level(first)
+        .ok_or_else(|| refuse("the start edge does not lie on a plane parallel to the profile"))?;
+    let other_planes = samples
+        .iter()
+        .any(|sample| level(sample).is_none_or(|other| (other - start).abs() > EDGE_LEVEL_MM));
+    let picked = edge_picks(source, KEY, &[id], Some(&state))?;
+    source.usage.account(&[KEY]);
+    Ok(Some(EdgeStart {
+        point: Construction::new(
+            vec![ConstructionInput::coincident(selection(picked)?)],
+            None,
+        ),
+        other_planes,
+    }))
+}
+
+/// How far the sampled points of one edge can differ in height, in millimetres.
+const EDGE_LEVEL_MM: f64 = 1e-6;
+/// How far a unit tangent can leave the profile plane.
+const EDGE_PARALLEL: f64 = 1e-9;
+
+fn dot(left: [f64; 3], right: [f64; 3]) -> f64 {
+    left[0] * right[0] + left[1] * right[1] + left[2] * right[2]
+}
+
+/// The normal of the sketch that the profile query under `key` depends on.
+fn profile_normal(source: &Source<'_>, key: &str, context: &Context<'_, '_>) -> Option<[f64; 3]> {
+    let producers = source.dependencies.get(key)?;
+    let sketches = context.topology.sketches.borrow();
+    let mut normals = producers.values().filter_map(|producer| {
+        let id = crate::reader::id("sketch", producer);
+        sketches
+            .iter()
+            .find(|sketch| sketch.id.as_str() == id)
+            .map(|sketch| sketch.frame.normal)
+    });
+    let first = normals.next()?;
+    normals
+        .all(|other| dot(first, other).abs() >= 1.0 - EDGE_PARALLEL)
+        .then_some(first)
+}
+
+/// The construction-plane feature that the one query under `key` names.
 fn datum(source: &Source<'_>, key: &str) -> Reading<Option<cadmpeg_ir::design::ids::FeatureId>> {
     let Some(native) = features::datum_plane(source.record, key)? else {
         return Ok(None);
@@ -172,17 +304,39 @@ fn datum(source: &Source<'_>, key: &str) -> Reading<Option<cadmpeg_ir::design::i
     ))
 }
 
+/// The construction input of the default plane `name`.
+pub(super) fn principal_plane_input(name: &str) -> Reading<ConstructionInput> {
+    let entity = principal_entity(name).ok_or("the default plane name is unknown")?;
+    Ok(ConstructionInput {
+        role: None,
+        reference: Some(InputReference::Picks(selection(vec![Picked::new(
+            PickTarget::Principal {
+                entity,
+                container: None,
+            },
+        )])?)),
+        value: None,
+        reversed: None,
+    })
+}
+
+fn principal_entity(name: &str) -> Option<PrincipalEntity> {
+    match name {
+        "Top" => Some(PrincipalEntity::XyPlane),
+        "Front" => Some(PrincipalEntity::XzPlane),
+        "Right" => Some(PrincipalEntity::YzPlane),
+        _ => None,
+    }
+}
+
+/// The default plane, or the construction-plane feature, that the one query under `key` names.
 fn plane_target(source: &Source<'_>, key: &str) -> Reading<Option<PickTarget>> {
-    let entity = match features::datum_plane(source.record, key)?.as_deref() {
-        Some("Top") => PrincipalEntity::XyPlane,
-        Some("Front") => PrincipalEntity::XzPlane,
-        Some("Right") => PrincipalEntity::YzPlane,
-        _ => {
-            return Ok(datum(source, key)?.map(|feature| PickTarget::Datum {
-                feature,
-                part: None,
-            }))
-        }
+    let name = features::datum_plane(source.record, key)?;
+    let Some(entity) = name.as_deref().and_then(principal_entity) else {
+        return Ok(datum(source, key)?.map(|feature| PickTarget::Datum {
+            feature,
+            part: None,
+        }));
     };
     Ok(Some(PickTarget::Principal {
         entity,
@@ -190,11 +344,39 @@ fn plane_target(source: &Source<'_>, key: &str) -> Reading<Option<PickTarget>> {
     }))
 }
 
+/// The plane coincident with `target`.
 fn coincident_plane(target: PickTarget) -> Reading<Construction<kinds::Plane>> {
-    let input = ConstructionInput::coincident(selection(vec![Picked::new(target)])?);
-    Ok(Construction::new(vec![input], None))
+    Ok(Construction::new(
+        vec![ConstructionInput::coincident(selection(vec![
+            Picked::new(target),
+        ])?)],
+        None,
+    ))
 }
 
+/// The point at the sketch vertex that the one query under `key` names. A
+/// curve end without a point entity is the stored vertex id within its sketch.
+pub(super) fn vertex_construction(
+    source: &Source<'_>,
+    key: &'static str,
+    context: &Context<'_, '_>,
+) -> Reading<Construction<kinds::Point>> {
+    let vertex = features::sketch_vertex(source.record, key, &context.topology.sketches.borrow())?;
+    stated_before(vertex.sketch.as_str(), context)?;
+    let picked = match vertex.point {
+        Some(point) if context.entities.contains_key(point.as_str()) => {
+            Picked::new(PickTarget::SketchEntity(point))
+        }
+        _ => native(&vertex.native, Some(NativeOwner::Sketch(vertex.sketch)))?,
+    };
+    source.usage.account(&[key]);
+    Ok(Construction::new(
+        vec![ConstructionInput::coincident(selection(vec![picked])?)],
+        None,
+    ))
+}
+
+/// The plane of the construction-plane feature that the one query under `key` names.
 pub(super) fn datum_construction(
     source: &Source<'_>,
     key: &'static str,
@@ -210,6 +392,7 @@ pub(super) fn datum_construction(
     .map(Some)
 }
 
+/// The default or construction plane that the one query under `key` names.
 pub(super) fn plane_construction(
     source: &Source<'_>,
     key: &'static str,
@@ -221,6 +404,7 @@ pub(super) fn plane_construction(
     coincident_plane(target).map(Some)
 }
 
+/// The construction plane that the one query under `key` names, as a native reference.
 pub(super) fn datum_native<O: MemberOrder>(
     source: &Source<'_>,
     key: &'static str,
@@ -236,16 +420,37 @@ pub(super) fn datum_native<O: MemberOrder>(
     )?])?))
 }
 
+/// A selection of the ids under `key`; each id that names a face of `state`
+/// with a plane or cylinder surface carries that surface's origin and
+/// direction as its witness.
 pub(super) fn selected_in<O: MemberOrder>(
     source: &Source<'_>,
     key: &'static str,
     state: Option<&InputState>,
 ) -> Reading<Selection<O>> {
+    listed_in(source, key, state, references)
+}
+
+/// [`selected_in`] for a query list that takes a set.
+pub(super) fn set_selected_in<O: MemberOrder>(
+    source: &Source<'_>,
+    key: &'static str,
+    state: Option<&InputState>,
+) -> Reading<Selection<O>> {
+    listed_in(source, key, state, set_references)
+}
+
+fn listed_in<O: MemberOrder>(
+    source: &Source<'_>,
+    key: &'static str,
+    state: Option<&InputState>,
+    listed: Listed,
+) -> Reading<Selection<O>> {
     if let Some(target) = plane_target(source, key)? {
         source.usage.account(&[key]);
         return Ok(selection(vec![Picked::new(target)])?);
     }
-    let ids = references(source, key)?;
+    let ids = listed(source, key)?;
     if ids.is_empty() {
         return Err(Refusal::new(
             Cause::Parameter(key.to_owned()),
@@ -253,6 +458,23 @@ pub(super) fn selected_in<O: MemberOrder>(
         ));
     }
     Ok(selection(face_picks(source, key, &ids, state)?)?)
+}
+
+/// Whether every face that `key` selects is a plane in `state`.
+pub(super) fn planar(
+    source: &Source<'_>,
+    key: &'static str,
+    state: Option<&InputState>,
+) -> Reading<bool> {
+    let ids = ids(source, key)?;
+    Ok(state.is_some_and(|state| {
+        ids.iter().all(|id| {
+            state
+                .faces
+                .iter()
+                .any(|sample| sample.face == *id && sample.planar)
+        })
+    }))
 }
 
 pub(super) fn face_picks(
@@ -309,6 +531,51 @@ fn witness(sample: &EdgeSample) -> Witness {
     }
 }
 
+fn propagation(tangent: bool) -> Propagation {
+    if tangent {
+        Propagation::Connected {
+            continuity: Some(Continuity::G1),
+            angle: None,
+            gap: None,
+        }
+    } else {
+        Propagation::Off
+    }
+}
+
+/// The selection of a fillet that names `faces` beside its `edges`: each face
+/// stands for the edges that bound it. `tangent` is `None` where the record
+/// states no tangent propagation.
+pub(super) fn face_blend<O: MemberOrder>(
+    edges: Vec<Picked>,
+    faces: Vec<Picked>,
+    tangent: Option<bool>,
+) -> Mapping<Selection<O>> {
+    let bounding = SelectionRule::Of {
+        kind: NameKind::Edge,
+    };
+    let terms = [(SelectionRule::Explicit, edges), (bounding, faces)]
+        .into_iter()
+        .filter(|(_, seeds)| !seeds.is_empty())
+        .map(|(rule, seeds)| {
+            Ok(RuleTerm {
+                rule,
+                seeds: Members::new(seeds)?,
+                propagation: tangent.map(propagation),
+            })
+        })
+        .collect::<Mapping<_>>()?;
+    Ok(Selection {
+        at: Anchor::Input,
+        picks: Picks::Rule {
+            terms,
+            excluded: Vec::new(),
+            resolved: None,
+        },
+        native: None,
+    })
+}
+
 pub(super) fn blend<O: MemberOrder>(
     seeds: Vec<Picked>,
     tangent: bool,
@@ -320,15 +587,7 @@ pub(super) fn blend<O: MemberOrder>(
             terms: vec![RuleTerm {
                 rule: SelectionRule::Explicit,
                 seeds: Members::new(seeds)?,
-                propagation: Some(if tangent {
-                    Propagation::Connected {
-                        continuity: Some(Continuity::G1),
-                        angle: None,
-                        gap: None,
-                    }
-                } else {
-                    Propagation::Off
-                }),
+                propagation: Some(propagation(tangent)),
             }],
             excluded: if excluded.is_empty() {
                 Vec::new()
@@ -373,7 +632,23 @@ pub(super) fn selected<O: MemberOrder>(
     source: &Source<'_>,
     key: &'static str,
 ) -> Reading<Selection<O>> {
-    let ids = references(source, key)?;
+    listed_ids(source, key, references)
+}
+
+/// [`selected`] for a query list that takes a set.
+pub(super) fn set_selected<O: MemberOrder>(
+    source: &Source<'_>,
+    key: &'static str,
+) -> Reading<Selection<O>> {
+    listed_ids(source, key, set_references)
+}
+
+fn listed_ids<O: MemberOrder>(
+    source: &Source<'_>,
+    key: &'static str,
+    listed: Listed,
+) -> Reading<Selection<O>> {
+    let ids = listed(source, key)?;
     if ids.is_empty() {
         return Err(Refusal::new(
             Cause::Parameter(key.to_owned()),
@@ -437,7 +712,9 @@ pub(super) fn profile(profile: &Profile, context: &Context<'_, '_>) -> Mapping<O
                 })
                 .collect::<Mapping<_>>()?,
         ),
-        Profile::Regions { sketch, regions } => {
+        Profile::Regions {
+            sketch, regions, ..
+        } => {
             let arrangement = context.arrangements.get(context.curves, sketch)?;
             let picks = regions
                 .iter()
@@ -481,7 +758,8 @@ pub(super) fn path(path: &Entities, context: &Context<'_, '_>) -> Mapping<Ordere
     )
 }
 
-fn stated_before(sketch: &str, context: &Context<'_, '_>) -> Mapping<()> {
+/// Whether the design states the sketch `sketch` earlier in the timeline.
+pub(super) fn stated_before(sketch: &str, context: &Context<'_, '_>) -> Mapping<()> {
     if !context.sketches.contains(sketch) {
         return Err("the profile sketch is not stated in the design");
     }

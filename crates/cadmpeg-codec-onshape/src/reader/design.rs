@@ -79,6 +79,11 @@ impl DependencyIdentities {
     }
 }
 
+/// The parameter that names the `FeatureScript` version of a feature.
+const VERSION: &str = "asVersion";
+
+/// One feature record, with its quantities evaluated in the preceding
+/// variable environment.
 #[derive(Debug)]
 pub(super) struct Source<'a> {
     pub(super) id: String,
@@ -141,6 +146,7 @@ impl<'a> Source<'a> {
             dependency_identities: DependencyIdentities::default(),
             derived: None,
         };
+        source.usage.account(&[VERSION]);
         for &(key, _, dimension) in quantity_roles(record) {
             let Ok(row) = features::parameter(record, source.hole_key(key)) else {
                 continue;
@@ -185,6 +191,7 @@ impl<'a> Source<'a> {
                         | "deleteFace"
                         | "linearPattern"
                         | "circularPattern"
+                        | "curvePattern"
                         | "deleteBodies"
                         | "transform"
                         | "mirror"
@@ -245,6 +252,25 @@ impl<'a> Source<'a> {
         )
     }
 
+    /// The source settings of the feature: its `FeatureScript` version, and the
+    /// parameters that no design field states.
+    fn settings(&self) -> NativeOptions {
+        if features::is_custom(self.record) {
+            return NativeOptions::new();
+        }
+        options::stored(
+            super::rows(self.record, "parameters")
+                .unwrap_or_default()
+                .iter()
+                .filter(|row| {
+                    row["parameterId"]
+                        .as_str()
+                        .is_some_and(|key| key == VERSION || !self.usage.read(key))
+                }),
+        )
+    }
+
+    /// The stored parameters.
     fn stored(&self) -> NativeOptions {
         options::stored(super::rows(self.record, "parameters").unwrap_or_default())
     }
@@ -269,6 +295,39 @@ impl<'a> Source<'a> {
                 self.peek_tag("endBound"),
                 Some("BLIND" | "THROUGH_ALL" | "SYMMETRIC")
             ))
+    }
+
+    /// Whether the second side of a two-sided extrusion travels the same way
+    /// as the first, whose travel `reversed` states.
+    ///
+    /// Where [`Self::second_direction_is_established`] holds, the flag states
+    /// the second travel in the sense that `oppositeDirection` states the
+    /// first, and an absent flag reads as true. Elsewhere the flag is read as a
+    /// reversal against the first travel.
+    fn second_travels_with_first(&self, reversed: bool) -> Reading<bool> {
+        let key = "secondDirectionOppositeDirection";
+        if self.second_direction_is_established() {
+            let opposite = features::parameter(self.record, key).is_err() || self.flag(key)?;
+            Ok(opposite == reversed)
+        } else {
+            Ok(self.flag(key)? != reversed)
+        }
+    }
+
+    /// Whether the sense of `secondDirectionOppositeDirection` is settled for
+    /// this record (ONSHAPE-071): a solid extrude, except a reversed first side
+    /// whose second flag is false or absent.
+    fn second_direction_is_established(&self) -> bool {
+        let solid = self.record.get("featureType").and_then(Value::as_str) == Some("extrude")
+            && self.peek_tag("bodyType") == Some("SOLID")
+            && features::parameter(self.record, "oppositeExtrudeDirection").is_err();
+        let second = "secondDirectionOppositeDirection";
+        solid
+            && match self.peek_flag("oppositeDirection") {
+                Ok(false) => true,
+                Ok(true) => self.peek_flag(second) == Ok(true),
+                Err(_) => false,
+            }
     }
 
     fn peek_flag(&self, key: &'static str) -> Reading<bool> {
@@ -316,6 +375,7 @@ fn quantity_roles(record: &Value) -> &'static [QuantityRole] {
             ("helicalPitch", "Pitch", Length),
             ("height", "Height", Length),
             ("startAngle", "StartAngle", Angle),
+            ("startRadius", "StartRadius", Length),
         ],
         Some("extrude") => &[
             ("depth", "AlongDistance", Length),
@@ -325,6 +385,11 @@ fn quantity_roles(record: &Value) -> &'static [QuantityRole] {
             ("offsetDistance", "LimitOffset", Length),
             ("startOffsetDistance", "StartOffset", Length),
             ("secondDirectionDepth", "AgainstDistance", Length),
+            (
+                "secondDirectionOffsetDistance",
+                "AgainstLimitOffset",
+                Length,
+            ),
             ("draftAngle", "DraftAngle", Angle),
             ("secondDirectionDraftAngle", "AgainstDraftAngle", Angle),
         ],
@@ -361,6 +426,7 @@ fn quantity_roles(record: &Value) -> &'static [QuantityRole] {
             ("radius", "Radius", Length),
             ("kFactor", "KFactor", Scalar),
             ("minimalClearance", "MinimalClearance", Length),
+            ("clearance", "Clearance", Length),
             ("depth", "AlongDistance", Length),
             ("secondDirectionDepth", "AgainstDistance", Length),
         ],
@@ -390,6 +456,10 @@ fn quantity_roles(record: &Value) -> &'static [QuantityRole] {
             ("instanceCountTwo", "SecondCount", Count),
         ],
         Some("circularPattern") => &[("angle", "Angle", Angle), ("instanceCount", "Count", Count)],
+        Some("curvePattern") => &[
+            ("distance", "Distance", Length),
+            ("instanceCount", "Count", Count),
+        ],
         Some("transform") => &[
             ("dx", "TranslationX", Length),
             ("dy", "TranslationY", Length),
@@ -447,6 +517,7 @@ impl Source<'_> {
             }
             (Some("moveFace"), "translationDistance") => tag("moveFaceType") == Some("TRANSLATE"),
             (Some("moveFace"), "angle") => tag("moveFaceType") == Some("ROTATE"),
+            (Some("curvePattern"), "distance") => tag("spacingType") == Some("DISTANCE"),
             (Some("extrude"), "depth") => matches!(tag("endBound"), Some("BLIND" | "SYMMETRIC")),
             (Some("extrude"), "thickness") => tag("bodyType") == Some("THIN") && flag("midplane"),
             (Some("extrude"), "thickness1" | "thickness2") => {
@@ -460,6 +531,15 @@ impl Source<'_> {
                     } else {
                         flag("hasSecondDirectionDraft")
                     }
+            }
+            (Some("extrude"), "secondDirectionOffsetDistance") => {
+                self.symmetric_extrude() != Ok(true)
+                    && flag("hasSecondDirection")
+                    && flag("hasSecondDirectionOffset")
+                    && matches!(
+                        tag("secondDirectionBound"),
+                        Some("UP_TO_SURFACE" | "UP_TO_BODY")
+                    )
             }
             (Some("extrude"), "draftAngle") => flag("hasDraft"),
             (Some("extrude"), "offsetDistance") => {
@@ -691,6 +771,7 @@ pub(super) fn project<'a>(
             curves: &ir.design.sketch_entities,
             arrangements: &arrangements,
             topology: inputs,
+            history,
         };
         let typed = operation::project(source, &context);
         let legacy = source.legacy.as_ref();
@@ -738,7 +819,33 @@ pub(super) fn project<'a>(
                 if let Some(reason) = operation::mirror_plane_unresolved(source, &operation) {
                     note(notes, OnshapeLossCode::MirrorPlaneUnresolved, name, &reason);
                 }
+                if let Some(assumed) = operation::second_direction_assumed(source, &operation) {
+                    note(
+                        notes,
+                        OnshapeLossCode::ExtrudeSecondDirectionAssumed,
+                        name,
+                        assumed,
+                    );
+                }
+                if let Some(assumed) = operation::face_extension_assumed(&operation) {
+                    note(
+                        notes,
+                        OnshapeLossCode::ExtrudeFaceExtensionAssumed,
+                        name,
+                        assumed,
+                    );
+                }
                 if let FeatureOperation::SheetMetal(sheet) = &operation {
+                    if let Some(assumed) =
+                        operation::sheet_metal::flange_bounds_assumed(&sheet.kind)
+                    {
+                        note(
+                            notes,
+                            OnshapeLossCode::SheetMetalFlangeBoundsAssumed,
+                            name,
+                            assumed,
+                        );
+                    }
                     for assumed in operation::sheet_metal::flange_placement_assumed(&sheet.kind) {
                         note(
                             notes,
@@ -746,6 +853,11 @@ pub(super) fn project<'a>(
                             name,
                             assumed,
                         );
+                    }
+                }
+                if matches!(operation, FeatureOperation::Curve(_)) {
+                    if let Some(assumed) = operation::helix::end_assumed(source) {
+                        note(notes, OnshapeLossCode::HelixEndPointAssumed, name, assumed);
                     }
                 }
                 if matches!(operation, FeatureOperation::Split(_)) {
@@ -767,6 +879,14 @@ pub(super) fn project<'a>(
                 }
                 if let Some((code, assumed)) = assumed {
                     note(notes, code, name, assumed);
+                }
+                if let Some(assumed) = operation::fillet_law_assumed(&operation) {
+                    note(
+                        notes,
+                        OnshapeLossCode::FilletInterpolationAssumed,
+                        name,
+                        assumed,
+                    );
                 }
                 operation
             }
@@ -826,10 +946,21 @@ pub(super) fn project<'a>(
                 );
             }
         }
-        if !features::is_custom(source.record)
+        let mut unprojected = if !features::is_custom(source.record)
             && (projected || matches!(source.read, Read::Variable))
         {
-            source.usage.report(name, notes);
+            source.usage.clauses()
+        } else {
+            Vec::new()
+        };
+        unprojected.extend(sketched.text.get(&feature).into_iter().flatten().cloned());
+        if !unprojected.is_empty() {
+            note(
+                notes,
+                OnshapeLossCode::DesignParameterUnprojected,
+                name,
+                &unprojected.join("; "),
+            );
         }
         if let FeatureOperation::Sketch(sketch) = &operation {
             preceding.insert(sketch.as_str().to_owned());
@@ -844,6 +975,9 @@ pub(super) fn project<'a>(
         let unstated =
             sketched.unread.contains(&feature) || typed_operation && source.usage.unread();
         let mut operation = operation;
+        if let Some((options, settings)) = option_maps(&mut operation) {
+            keep_settings(options, settings, source.settings());
+        }
         if let Some(settings) = operation.source_settings_mut() {
             write_dependency_identities(settings, &source.dependency_identities);
         }
@@ -867,6 +1001,11 @@ pub(super) fn project<'a>(
     for (source, feature) in sources.features.iter().zip(&designed) {
         if let FeatureOperation::Sketch(sketch_id) = &feature.definition.operation {
             if let Some(sketch) = ir.design.sketches.iter_mut().find(|s| s.id == *sketch_id) {
+                keep_settings(
+                    &sketch.native_options,
+                    &mut sketch.source_settings,
+                    source.settings(),
+                );
                 write_dependency_identities(
                     &mut sketch.source_settings,
                     &source.dependency_identities,
@@ -1009,6 +1148,62 @@ pub(super) fn external_definition_id(
         &format!("{document}/{version}/{element}"),
     ))
     .map_err(|_| "the pinned Part Studio identity is invalid".into())
+}
+
+/// The native options and the source settings of `operation`.
+fn option_maps(
+    operation: &mut FeatureOperation,
+) -> Option<(&mut NativeOptions, &mut NativeOptions)> {
+    Some(match operation {
+        FeatureOperation::Datum(op) => (&mut op.native_options, &mut op.source_settings),
+        FeatureOperation::Extrude(op) => (&mut op.native_options, &mut op.source_settings),
+        FeatureOperation::Revolve(op) => (&mut op.native_options, &mut op.source_settings),
+        FeatureOperation::Sweep(op) => (&mut op.native_options, &mut op.source_settings),
+        FeatureOperation::HelicalSweep(op) => (&mut op.native_options, &mut op.source_settings),
+        FeatureOperation::Loft(op) => (&mut op.native_options, &mut op.source_settings),
+        FeatureOperation::Fillet(op) => (&mut op.native_options, &mut op.source_settings),
+        FeatureOperation::Chamfer(op) => (&mut op.native_options, &mut op.source_settings),
+        FeatureOperation::Shell(op) => (&mut op.native_options, &mut op.source_settings),
+        FeatureOperation::Draft(op) => (&mut op.native_options, &mut op.source_settings),
+        FeatureOperation::Thicken(op) => (&mut op.native_options, &mut op.source_settings),
+        FeatureOperation::Offset(op) => (&mut op.native_options, &mut op.source_settings),
+        FeatureOperation::Hole(op) => (&mut op.native_options, &mut op.source_settings),
+        FeatureOperation::Pattern(op) => (&mut op.native_options, &mut op.source_settings),
+        FeatureOperation::Combine(op) => (&mut op.native_options, &mut op.source_settings),
+        FeatureOperation::Split(op) => (&mut op.native_options, &mut op.source_settings),
+        FeatureOperation::DeleteBodies(op) => (&mut op.native_options, &mut op.source_settings),
+        FeatureOperation::TransformBodies(op) => (&mut op.native_options, &mut op.source_settings),
+        FeatureOperation::MoveFaces(op) => (&mut op.native_options, &mut op.source_settings),
+        FeatureOperation::DeleteFaces(op) => (&mut op.native_options, &mut op.source_settings),
+        FeatureOperation::Extend(op) => (&mut op.native_options, &mut op.source_settings),
+        FeatureOperation::SheetMetal(op) => (&mut op.native_options, &mut op.source_settings),
+        FeatureOperation::Stored {
+            native_options,
+            source_settings,
+            ..
+        }
+        | FeatureOperation::Unresolved {
+            native_options,
+            source_settings,
+            ..
+        }
+        | FeatureOperation::Native {
+            native_options,
+            source_settings,
+            ..
+        } => (native_options, source_settings),
+        _ => return None,
+    })
+}
+
+/// Keep `settings` in the source settings `into`, except a key that `options`
+/// or `into` already states.
+fn keep_settings(options: &NativeOptions, into: &mut NativeOptions, settings: NativeOptions) {
+    for (key, value) in settings {
+        if !options.contains_key(&key) {
+            into.entry(key).or_insert(value);
+        }
+    }
 }
 
 fn write_dependency_identities(settings: &mut NativeOptions, identities: &DependencyIdentities) {

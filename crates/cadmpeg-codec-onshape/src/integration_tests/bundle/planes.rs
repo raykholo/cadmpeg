@@ -103,6 +103,46 @@ fn offset_datum_and_attached_sketch_have_resolved_frames() {
 }
 
 #[test]
+fn flipped_offset_plane_has_negative_distance() {
+    let (model, _) = read(&offset_bundle(true, "OFFSET")).unwrap();
+    let datum = review::design_operation(&model.ir, "raised-datum");
+    assert_eq!(datum["kind"], "datum");
+    assert_eq!(
+        datum["value"]["element"]["value"]["inputs"][0]["value"]["value"]["value"],
+        -7.0
+    );
+    assert_frame(
+        &model,
+        &json!({"origin":{"x":0.0,"y":0.0,"z":-7.0},
+        "z_axis":{"x":0.0,"y":0.0,"z":1.0}, "x_axis":{"x":1.0,"y":0.0,"z":0.0}}),
+    );
+}
+
+#[test]
+fn display_extent_is_a_datum_setting_and_not_a_loss() {
+    let bytes = changed(&offset_bundle(false, "OFFSET"), |path, value| {
+        if path.ends_with("features.json") {
+            value["features"][0]["parameters"]
+                .as_array_mut()
+                .unwrap()
+                .push(json!({
+                    "btType":"BTMParameterQuantity-147", "parameterId":"size",
+                    "expression":"123 mm", "value":0.0, "units":""
+                }));
+        }
+    });
+    let (model, report) = read(&bytes).unwrap();
+    let datum = review::design_operation(&model.ir, "raised-datum");
+    assert!(datum["value"]["source_settings"]
+        .to_string()
+        .contains("123 mm"));
+    assert!(report
+        .losses()
+        .iter()
+        .all(|loss| !review::names_parameter(&loss.detail, "size")));
+}
+
+#[test]
 fn unsupported_plane_type_keeps_native_with_named_loss() {
     for kind in ["LINE_ANGLE", "TANGENT_PLANE", "SYNTHETIC_UNKNOWN"] {
         let (model, report) = read(&offset_bundle(false, kind)).unwrap();
@@ -207,6 +247,107 @@ fn offset_from_planar_face_is_proved_by_the_stored_attachment_of_a_sketch_on_it(
     );
 }
 
+/// `face_datum_bundle` with a flipped plane on a face at 3 mm whose surface normal is +z.
+fn flipped_face_bundle(offset: &str, orientation: bool, stored: &Value) -> Vec<u8> {
+    changed(&face_datum_bundle(false, stored), |path, value| {
+        if path.ends_with("bodydetails/2.json") {
+            value["bodies"][0]["faces"][0]["orientation"] = json!(orientation);
+        }
+        if path.ends_with("features.json") {
+            let parameters = value["features"][2]["parameters"].as_array_mut().unwrap();
+            parameters[1]["expression"] = json!(offset);
+            parameters.push(json!({"parameterId":"flipNormal","value":true}));
+        }
+    })
+}
+
+fn attachment(height: f64, normal: f64) -> Value {
+    json!({"origin":{"x":0.0,"y":0.0,"z":height},
+        "normal":{"x":0.0,"y":0.0,"z":normal}, "x":{"x":1.0,"y":0.0,"z":0.0}})
+}
+
+#[test]
+fn flipped_plane_on_a_face_opposes_the_outward_face_normal() {
+    // Orientation `false` reverses the surface normal, so the outward normal is -z.
+    for (orientation, normal) in [(false, 1.0), (true, -1.0)] {
+        let bytes = flipped_face_bundle("0 mm", orientation, &attachment(0.003, normal));
+        let (model, report) = read(&bytes).unwrap();
+        assert_eq!(design_kinds(&model)[2..], ["datum", "sketch"]);
+        assert_axis_assumed_only(&report);
+        assert!(report
+            .losses()
+            .iter()
+            .any(|loss| loss.detail.contains("ONSHAPE-008")));
+        let datum = review::design_operation(&model.ir, "face-datum");
+        let plane = &datum["value"]["element"]["value"];
+        let input = &plane["inputs"][0];
+        assert!(input.get("reversed").is_none());
+        let support = &input["reference"]["value"];
+        assert_eq!(
+            support["after"],
+            json!([{"kind":"flip","value":{"kind":"literal","value":true}}])
+        );
+        assert_eq!(support["resolved"]["normal"]["z"], normal);
+        assert_eq!(plane["resolved"]["normal"]["z"], normal);
+        let frame = sketch_frame_named(&model, "upper-sketch");
+        assert_eq!(frame["origin"]["z"], 3.0);
+        assert_eq!(frame["z_axis"]["z"], normal);
+    }
+}
+
+#[test]
+fn flipped_plane_on_a_face_without_proof_stays_native() {
+    for (offset, orientation, stored, reason) in [
+        // The attachment normal is the outward face normal.
+        (
+            "0 mm",
+            false,
+            attachment(0.003, -1.0),
+            "not opposite to the outward face normal",
+        ),
+        (
+            "0 mm",
+            true,
+            attachment(0.003, 1.0),
+            "not opposite to the outward face normal",
+        ),
+        ("7 mm", false, attachment(0.010, 1.0), "non-zero offset"),
+    ] {
+        let (model, report) = read(&flipped_face_bundle(offset, orientation, &stored)).unwrap();
+        assert_eq!(
+            review::design_operation(&model.ir, "face-datum")["kind"],
+            "unresolved"
+        );
+        assert!(
+            report.losses().iter().any(|loss| loss.code.as_deref()
+                == Some("onshape/plane.not-supported")
+                && loss.detail.contains(reason)),
+            "{reason}: {:?}",
+            report.losses()
+        );
+    }
+}
+
+#[test]
+fn flipped_plane_on_a_default_plane_stays_native() {
+    let bytes = changed(&offset_bundle(false, "OFFSET"), |path, value| {
+        if path.ends_with("features.json") {
+            let parameters = value["features"][0]["parameters"].as_array_mut().unwrap();
+            parameters[2]["expression"] = json!("0 mm");
+            parameters.push(json!({"parameterId":"flipNormal","value":true}));
+        }
+    });
+    let (model, report) = read(&bytes).unwrap();
+    assert_eq!(
+        review::design_operation(&model.ir, "raised-datum")["kind"],
+        "unresolved"
+    );
+    assert!(report.losses().iter().any(|loss| loss.code.as_deref()
+        == Some("onshape/plane.not-supported")
+        && loss.detail.contains("without a planar face support")));
+}
+
+/// The plane resolves, and its only ONSHAPE-009 charge names the assumed in-plane axis.
 fn assert_axis_assumed_only(report: &Report) {
     let charged = |code: &str| {
         report
@@ -280,6 +421,76 @@ fn dummy_plane_query_with_an_unlisted_face_id_places_the_sketch_on_its_plane() {
                 .all(|loss| !loss.detail.contains("no rollback producer")
                     && !loss.detail.contains("sketch face is absent")),
             "{plane}: {:?}",
+            report.losses()
+        );
+    }
+}
+
+#[test]
+fn plain_created_plane_matches_dummy_and_follows_offset() {
+    for height in [7, 13] {
+        let make = |plain: bool| {
+            changed(&offset_bundle(false, "OFFSET"), |path, value| {
+                if path.ends_with("features.json") {
+                    value["features"][0]["parameters"][2]["expression"] =
+                        json!(format!("{height} mm"));
+                    value["features"][1]["parameters"][0]["queries"] = json!([{
+                        "queryString": if plain {
+                            "query=qCreatedBy(makeId(\"raised-datum\"),EntityType.FACE);"
+                        } else {
+                            "query=dummyQuery(id+\"raised-datum.planeOp\",EntityType.FACE);"
+                        },
+                        "deterministicIds": ["unstored-plane-face"]
+                    }]);
+                }
+            })
+        };
+        let (plain, report) = read(&make(true)).unwrap();
+        let (dummy, _) = read(&make(false)).unwrap();
+        let compressed = changed(&make(true), |path, value| {
+            if path.ends_with("features.json") {
+                value["features"][1]["parameters"][0]["queries"][0]["queryString"] =
+                    json!("query=qCompressed(1.0,\"%M4Sa$entityTypeS4$FACESb$historyTypeS8$CREATIONSb$operationIdA1S14$raised-datum.planeOpS9$queryTypeS5$DUMMY\",id);");
+            }
+        });
+        let (compressed, _) = read(&compressed).unwrap();
+        assert_eq!(sketch_frame(&plain), sketch_frame(&compressed));
+        assert_eq!(
+            design_kinds(&plain),
+            ["datum", "sketch", "extrude"],
+            "{:?}",
+            report.losses()
+        );
+        assert_eq!(sketch_frame(&plain), sketch_frame(&dummy));
+        assert_eq!(
+            sketch_frame(&plain)["origin"]["z"],
+            json!(f64::from(height))
+        );
+    }
+}
+
+#[test]
+fn plain_created_plane_requires_an_earlier_unsuppressed_plane() {
+    for case in ["unknown", "later", "suppressed"] {
+        let bytes = changed(&offset_bundle(false, "OFFSET"), |path, value| {
+            if !path.ends_with("features.json") {
+                return;
+            }
+            value["features"][1]["parameters"][0]["queries"] = json!([{
+                "queryString": format!("query=qCreatedBy(makeId(\"{}\"),EntityType.FACE);",
+                    if case == "unknown" { "missing" } else { "raised-datum" })
+            }]);
+            if case == "suppressed" {
+                value["features"][0]["suppressed"] = json!(true);
+            }
+            if case == "later" {
+                value["features"].as_array_mut().unwrap().swap(0, 1);
+            }
+        });
+        let (model, report) = read(&bytes).unwrap();
+        assert!(
+            !design_kinds(&model).iter().any(|kind| kind == "sketch"),
+            "{case}: {:?}",
             report.losses()
         );
     }
@@ -737,14 +948,20 @@ fn construction_plane_constraints_resolve_stored_entity_kinds() {
             assert_eq!(input["role"]["relation"]["kind"], relation);
             assert_eq!(input["reference"]["kind"], "picks");
         }
-        assert!(plane.get("resolved").is_none());
+        // The vertices store no position, so only the mid plane has a value.
+        assert_eq!(plane.get("resolved").is_some(), kind == "MID_PLANE");
+        let unresolved = report
+            .losses()
+            .iter()
+            .any(|loss| loss.code.as_deref() == Some("onshape/plane.frame-unresolved"));
+        assert_eq!(unresolved, kind != "MID_PLANE");
         assert!(operation["value"]["source_settings"]
             .to_string()
             .contains("123 mm"));
         assert!(report
             .losses()
             .iter()
-            .all(|loss| !loss.detail.contains("parameter size")));
+            .all(|loss| !review::names_parameter(&loss.detail, "size")));
         crate::test_support::review::validate(crate::test_support::review::decode(&bytes));
     }
 }

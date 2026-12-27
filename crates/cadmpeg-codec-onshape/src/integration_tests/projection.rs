@@ -197,7 +197,6 @@ fn several_regions_keep_their_boundaries_and_never_expand_to_the_whole_sketch() 
 fn ambiguous_region_queries_get_specific_losses_and_keep_the_sketch() {
     for (case, reason) in [
         ("source", "another sketch"),
-        ("entity", "no solved source curve"),
         ("repeat", "repeats a source curve"),
         ("ids", "one boundary description"),
         ("disambiguation", "unique boundary"),
@@ -212,7 +211,6 @@ fn ambiguous_region_queries_get_specific_losses_and_keep_the_sketch() {
                 "source" => {
                     boundaries[0][0]["derivedFrom"]["operationId"] = json!(["different.wireOp"]);
                 }
-                "entity" => boundaries[0][0]["derivedFrom"]["sketchEntityId"] = json!("absent"),
                 "repeat" => {
                     let repeated = boundaries[0].clone();
                     boundaries.as_array_mut().unwrap().push(repeated);
@@ -239,6 +237,22 @@ fn ambiguous_region_queries_get_specific_losses_and_keep_the_sketch() {
             report.losses()
         );
     }
+}
+
+#[test]
+fn a_region_query_with_one_absent_curve_takes_the_region_of_its_other_curves() {
+    let bytes = changed(|response| {
+        let query = selected(response);
+        let mut value = query::resolved(query).unwrap();
+        value["disambiguationData"][0]["entities"][0][0]["derivedFrom"]["sketchEntityId"] =
+            json!("absent");
+        replace_query(query, &value);
+    });
+    let (model, report) = super::bundle::read(&bytes).unwrap();
+    assert_eq!(super::bundle::design_kinds(&model), ["sketch", "extrude"]);
+    assert!(report.losses().iter().any(|loss| {
+        loss.code.as_deref() == Some("onshape/sketch.region-missing-entity-assumed")
+    }));
 }
 
 #[test]

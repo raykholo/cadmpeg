@@ -141,6 +141,8 @@ fn assignment(source: &super::Source<'_>, parameters: &[Parameter]) -> Option<Pa
     })
 }
 
+/// The design parameter of `parameter`, whose expression names variables that
+/// `resolve` gives.
 pub(super) fn project_one<'a>(
     parameter: &Parameter,
     position: Option<usize>,
@@ -391,7 +393,7 @@ fn neutral<'a>(
     .then_some(tree)
 }
 
-pub(in crate::reader) fn readable_limit(text: &str, dimension: expression::Dimension) -> bool {
+pub(in crate::reader) fn measures(text: &str, dimension: expression::Dimension) -> bool {
     neutral(text, dimension, &|_| None).is_some()
 }
 

@@ -557,3 +557,36 @@ fn stored_mate_limits_keep_bounds_and_source_parameters() {
         assert_eq!(limits.is_empty(), expected == 0, "{kind}");
     }
 }
+
+#[test]
+fn empty_mate_limits_and_connector_query_state_no_quantity() {
+    let mut source = definition();
+    let mut native = mate("empty", "PLANAR");
+    native["featureData"]["mateLimits"] = json!({});
+    source["rootAssembly"]["features"] = json!([native]);
+    let bytes = edited(source, |members| {
+        members["assemblies/assembly/features.json"]["features"] = json!([{
+            "featureId":"empty", "parameters":[
+                {"parameterId":"mateType","value":"PLANAR"},
+                {"parameterId":"mateConnectorsQuery","queries":[]}
+            ]
+        }]);
+    });
+    let (model, report) = decode(&bytes);
+    assert_eq!(
+        count(
+            &report,
+            "onshape/assembly.mate-limits-unresolved",
+            "",
+            Charge::Any
+        ),
+        0
+    );
+    let joints = joint_features(&model.ir);
+    let cadmpeg_ir::design::ops::shared::JointKind::Motion { limits, .. } =
+        &joint_of(joints[0]).kind
+    else {
+        panic!()
+    };
+    assert!(limits.is_empty());
+}

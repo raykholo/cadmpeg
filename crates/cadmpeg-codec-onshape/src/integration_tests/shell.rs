@@ -214,13 +214,13 @@ fn an_absent_shell_face_names_where_the_id_occurs() {
         })
     };
     let refusal = |bytes: &[u8]| {
-        review::decode(bytes)
-            .report()
-            .losses
+        let result = review::decode(bytes);
+        let losses = &result.report().losses;
+        losses
             .iter()
             .map(|loss| loss.message.clone())
             .find(|message| message.contains("is absent at this feature's rollback index"))
-            .expect("the absent face is refused")
+            .unwrap_or_else(|| panic!("the absent face is refused: {losses:?}"))
     };
 
     let absent = remove(json!({"deterministicIds": ["elsewhere"]}));

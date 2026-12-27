@@ -4,7 +4,7 @@ use super::{
     Value,
 };
 use cadmpeg_ir::design::ops::body::{
-    DeleteFaces, Heal, Kept, Split, SplitMethod, SplitMode, SplitTool, ToolExtension,
+    DeleteFaces, Heal, Kept, PieceForm, Split, SplitMethod, SplitMode, SplitTool, ToolExtension,
 };
 
 fn controls(source: &Source<'_>, allowed: &[&str]) -> Reading<()> {
@@ -20,7 +20,7 @@ fn controls(source: &Source<'_>, allowed: &[&str]) -> Reading<()> {
                 );
             }
         }
-        if !allowed.contains(&key) {
+        if key != crate::reader::design::VERSION && !allowed.contains(&key) {
             if row.get("value") == Some(&Value::Bool(false)) {
                 source.usage.remark(key, "stores an inactive control");
                 continue;
@@ -35,6 +35,8 @@ fn controls(source: &Source<'_>, allowed: &[&str]) -> Reading<()> {
     Ok(())
 }
 
+/// The indices of the earlier `NEW` surface extrudes whose bodies `query` selects, when it
+/// selects nothing else.
 pub(super) fn extruded_sheets(
     query: &Value,
     source: &Source<'_>,
@@ -70,8 +72,10 @@ const SHEET_OMITTED: &str = "the rollback states omit the sheet tool, also direc
                              surface extrude that creates it; the sheet is read as present at \
                              the split";
 
+/// How the rollback states hold the sheet bodies that a split tool selects.
 enum SheetTool {
     Listed,
+    /// No state lists the sheet, so its absence at the split does not show that it was consumed.
     Omitted,
 }
 
@@ -270,13 +274,29 @@ pub(super) fn project(
             {
                 let front = crate::reader::features::parameter(source.record, "keepFront").is_ok()
                     && source.flag("keepFront")?;
+                if plane.as_ref().is_some_and(|native| {
+                    let id = crate::reader::id("feature", native);
+                    context.sources.features.iter().any(|candidate| {
+                        candidate.id == id
+                            && matches!(&candidate.read, super::Read::Plane(plane) if plane.sense_assumed())
+                    })
+                }) {
+                    return Err("keepFront: the normal sense of the tool plane is assumed (ONSHAPE-046)".into());
+                }
+                // The Onshape Front plane has the normal -Y, and `XzPlane` has +Y.
                 let opposite = plane.as_deref() == Some("Front");
                 Kept::Side {
                     side: super::Dimension::Literal(front == opposite),
                 }
             } else {
                 source.usage.ignore_false(&["keepFront"]);
-                Kept::All { form: None }
+                Kept::All {
+                    form: Some(if face {
+                        PieceForm::Faces
+                    } else {
+                        PieceForm::Bodies
+                    }),
+                }
             };
             let method = if face && plane.is_some() {
                 source.usage.account(&[

@@ -25,6 +25,7 @@ use serde_json::Value;
 use crate::reader::topology::EdgeSample;
 
 use super::super::{id, topology, Mapping};
+use super::face::FaceEdge;
 
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub(in crate::reader) struct SketchFrame {
@@ -291,6 +292,23 @@ impl SolvedGeometry {
         }
     }
 
+    pub(in crate::reader) fn arc_end(&self, start: bool) -> Mapping<Point2> {
+        let Self::Arc {
+            center,
+            radius,
+            start_angle,
+            end_angle,
+        } = self
+        else {
+            return Err("the sketch point's position is missing".into());
+        };
+        let angle = if start { *start_angle } else { *end_angle };
+        Ok(Point2 {
+            u: center.u + radius * angle.cos(),
+            v: center.v + radius * angle.sin(),
+        })
+    }
+
     pub(in crate::reader) fn ends(&self) -> Mapping<Option<[Point2; 2]>> {
         let EntityDefinition::Free(curve) = self.design()? else {
             return Ok(None);
@@ -478,11 +496,21 @@ pub(in crate::reader) struct SolvedSketch {
     pub(in crate::reader) carriers: Vec<SolvedEntity>,
     pub(in crate::reader) relations: Vec<SolvedRelation>,
     pub(in crate::reader) unread: bool,
+    /// The edges of the body face that the sketch lies on, or the reason they are unread. Empty
+    /// for a sketch on a plane.
+    pub(in crate::reader) face: Mapping<Vec<FaceEdge>>,
 }
 
 impl SolvedSketch {
     pub(in crate::reader) fn entity(&self, id: &str) -> Option<&SolvedEntity> {
-        self.all_entities().find(|entity| entity.id.as_str() == id)
+        self.all_entities()
+            .chain(self.region_face_edges().map(|edge| &edge.curve))
+            .find(|entity| entity.id.as_str() == id)
+    }
+
+    /// The edges of the sketched face that a region of the sketch runs along.
+    pub(in crate::reader) fn region_face_edges(&self) -> impl Iterator<Item = &FaceEdge> {
+        self.face.iter().flatten().filter(|edge| edge.bounds_region)
     }
 
     pub(in crate::reader) fn all_entities(&self) -> impl Iterator<Item = &SolvedEntity> {

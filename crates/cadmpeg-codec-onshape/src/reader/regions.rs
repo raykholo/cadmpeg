@@ -18,11 +18,18 @@ use super::selection::{Profile, RingUse, TrimmedRegion};
 use super::sketch::{self, SolvedEntity, SolvedSketch};
 use super::{id, query, rows, text, topology, Mapping};
 
+mod closing;
 mod construction;
-
+mod line_net;
+mod missing;
 const WORK_LIMIT: usize = 1_000_000;
 const OUTPUT_LIMIT: usize = 20_000;
 const OUTPUT_BYTES: usize = 8 << 20;
+const OPEN_BOUNDARY: &str = "the directed sketch-region boundary is open or ambiguous";
+const NO_LOOP: &str =
+    "the sketch-region query lists one untrimmed edge that lies on no closed source loop";
+const NO_SOURCE_CURVE: &str = "a sketch-region boundary has no solved source curve";
+const WHOLE_AND_FACE_EDGE: &str = "one feature selects the whole sketch and another selects a region that edges of the sketched face close; the whole sketch would gain those edges";
 const TIED_LOOPS: &str = "the outside sketch region has tied source-loop connections";
 const BUDGET_LOSS: &str = "the sketch region recovery work or boundary output budget is exhausted; simplify the sketch or split the bundle";
 
@@ -175,7 +182,6 @@ struct FaceRegion {
     crossing_order_assumed: bool,
     boundary_inferred: bool,
     arrangement_assumed: bool,
-    construction_assumed: bool,
 }
 
 fn face_region(
@@ -208,6 +214,7 @@ fn face_region(
     let mut edges = Vec::new();
     let mut joins: Vec<Option<[Join; 2]>> = Vec::new();
     let mut outside = true;
+    let mut trimmed_conic = false;
     let mut crossing_order_assumed = false;
     let boundaries = rows(disambiguation, "entities")?;
     let single_boundary = boundaries.len() == 1;
@@ -237,9 +244,7 @@ fn face_region(
         let source_id = text(derived, "sketchEntityId")?;
         let entity_id = id("entity", &format!("{native}/{source_id}"));
         recovery.budget.work(entity_work)?;
-        let solved_entity = solved
-            .entity(&entity_id)
-            .ok_or("a sketch-region boundary has no solved source curve")?;
+        let solved_entity = solved.entity(&entity_id).ok_or(NO_SOURCE_CURVE)?;
         if solved_entity.construction {
             return Err(construction::REFUSAL.into());
         }
@@ -310,6 +315,7 @@ fn face_region(
         } else if let Some(range) = conic_trim {
             if !is_ellipse {
                 resolved.trim_conic(range);
+                trimmed_conic = true;
             }
         }
         let clockwise = super::boolean_field(
@@ -355,6 +361,18 @@ fn face_region(
                         walk_boundary(&mut edges, solved, &peers, &mut recovery.budget)?;
                     arrangement_assumed |= boundary_inferred;
                 }
+                if let ([listed], true, false) =
+                    (edges.as_slice(), trimmed_conic, boundary_inferred)
+                {
+                    looped = Some(closing::region(solved, listed, recovery).map_err(|open| {
+                        if open == BUDGET_LOSS {
+                            open
+                        } else {
+                            format!("{OPEN_BOUNDARY}; {open}")
+                        }
+                    })?);
+                    arrangement_assumed = true;
+                }
             }
             Err(reason) => {
                 let loops_refused = recovery
@@ -365,7 +383,18 @@ fn face_region(
                     && loops_refused
                     && walk_boundary(&mut edges, solved, &peers, &mut recovery.budget)?)
                 {
-                    return Err(reason);
+                    let ([listed], true) = (edges.as_slice(), trimmed_conic || reason == NO_LOOP)
+                    else {
+                        return Err(reason);
+                    };
+                    let closed = closing::region(solved, listed, recovery).map_err(|open| {
+                        if open == BUDGET_LOSS {
+                            open
+                        } else {
+                            format!("{reason}; {open}")
+                        }
+                    })?;
+                    looped = Some(closed);
                 }
                 boundary_inferred = true;
                 arrangement_assumed = true;
@@ -393,7 +422,6 @@ fn face_region(
         crossing_order_assumed,
         boundary_inferred,
         arrangement_assumed,
-        construction_assumed: false,
     })
 }
 
@@ -414,6 +442,7 @@ pub(super) fn profile(queries: &[Value], inputs: &topology::Inputs<'_>) -> Mappi
     let mut empty_queries = Vec::new();
     let mut faces = Vec::new();
     let mut construction_read = false;
+    let mut missing_read = false;
     for source in queries {
         recovery.budget.work(1)?;
         let ids = rows(source, "deterministicIds")?;
@@ -439,6 +468,18 @@ pub(super) fn profile(queries: &[Value], inputs: &topology::Inputs<'_>) -> Mappi
         let face = match face_region(&resolved, inputs, &sketches, &mut recovery) {
             Err(reason) if reason == construction::REFUSAL => {
                 construction::face(&resolved, inputs, &sketches, &mut recovery)
+                    .inspect(|_| construction_read = true)
+            }
+            Err(reason) if reason == NO_SOURCE_CURVE => {
+                missing::face(&resolved, inputs, &sketches, &mut recovery)
+                    .inspect(|_| missing_read = true)
+                    .map_err(|failed| {
+                        if failed == BUDGET_LOSS {
+                            failed
+                        } else {
+                            reason
+                        }
+                    })
             }
             face => face,
         };
@@ -459,7 +500,6 @@ pub(super) fn profile(queries: &[Value], inputs: &topology::Inputs<'_>) -> Mappi
             crossing_order_assumed,
             boundary_inferred,
             arrangement_assumed,
-            construction_assumed,
             ..
         } = face;
         if let Some(existing) = resolved_picks.get(pick) {
@@ -484,7 +524,6 @@ pub(super) fn profile(queries: &[Value], inputs: &topology::Inputs<'_>) -> Mappi
         if arrangement_assumed {
             arrangement_picks.push(pick.to_owned());
         }
-        construction_read |= construction_assumed;
         regions.push(region);
     }
     for (pick, reason) in undecoded {
@@ -492,6 +531,24 @@ pub(super) fn profile(queries: &[Value], inputs: &topology::Inputs<'_>) -> Mappi
             return Err(reason);
         }
         unread_alternates.push(pick.to_owned());
+    }
+    if construction_read {
+        if let Some(sketch) = &sketch {
+            inputs.sampling_report.borrow_mut().push_coded(
+                sketch.as_str(),
+                crate::loss::OnshapeLossCode::RegionConstructionAssumed,
+                "a sketch-region query names a curve that is construction geometry now; it is read as the present region that borders its other curves on the stated sides",
+            );
+        }
+    }
+    if missing_read {
+        if let Some(sketch) = &sketch {
+            inputs.sampling_report.borrow_mut().push_coded(
+                sketch.as_str(),
+                crate::loss::OnshapeLossCode::RegionMissingEntityAssumed,
+                "a sketch-region query names one curve that no stored file holds; it is read as the one present region that borders its other curves on the stated sides",
+            );
+        }
     }
     if !assumed_crossing_picks.is_empty()
         || !inferred_boundary_picks.is_empty()
@@ -502,7 +559,7 @@ pub(super) fn profile(queries: &[Value], inputs: &topology::Inputs<'_>) -> Mappi
         let mut sampling = inputs.sampling_report.borrow_mut();
         for pick in arrangement_picks {
             sampling.push_coded(&pick, crate::loss::OnshapeLossCode::RegionArrangementAssumed,
-                "sketch boundary lines split at their crossings and interval endpoints; interior line trees with at most one boundary attachment are read as non-partitioning geometry");
+                "sketch boundary curves split at their crossings and interval endpoints; interior trees with at most one boundary attachment are read as non-partitioning geometry");
         }
         for pick in unread_alternates {
             sampling.push_coded(
@@ -534,14 +591,73 @@ pub(super) fn profile(queries: &[Value], inputs: &topology::Inputs<'_>) -> Mappi
         }
     }
     let sketch = sketch.ok_or("the sketch-region selection is empty")?;
-    if construction_read {
-        inputs.sampling_report.borrow_mut().push_coded(
-            sketch.as_str(),
-            crate::loss::OnshapeLossCode::RegionConstructionAssumed,
-            "a sketch-region query names a curve that is construction geometry now; it is read as the one present region that borders its other boundary curves on the stated sides (ONSHAPE-070)",
-        );
+    drop(sketches);
+    state_face_edges(&sketch, &regions, inputs)?;
+    Ok(Profile::Regions {
+        sketch,
+        regions,
+        every_curve: false,
+    })
+}
+
+/// Marks the edges of the sketched face that `regions` run along, so that the sketch states them
+/// as projected curves.
+fn state_face_edges(
+    sketch: &SketchId,
+    regions: &[TrimmedRegion],
+    inputs: &topology::Inputs<'_>,
+) -> Mapping<()> {
+    let used: BTreeSet<&SketchEntityId> = regions
+        .iter()
+        .flat_map(|region| std::iter::once(&region.outer).chain(&region.holes))
+        .flatten()
+        .map(|usage| &usage.entity)
+        .collect();
+    let mut sketches = inputs
+        .sketches
+        .try_borrow_mut()
+        .map_err(|_| "the sketches are already stated without the edges of their faces")?;
+    let Some(Ok(edges)) = sketches
+        .iter_mut()
+        .find(|solved| solved.id == *sketch)
+        .map(|solved| &mut solved.face)
+    else {
+        return Ok(());
+    };
+    if !edges.iter().any(|edge| used.contains(&edge.curve.id)) {
+        return Ok(());
     }
-    Ok(Profile::Regions { sketch, regions })
+    let whole = inputs
+        .profiles
+        .borrow()
+        .values()
+        .any(|profile| matches!(profile, Ok(Profile::Sketch(id)) if id == sketch));
+    if whole {
+        return Err(WHOLE_AND_FACE_EDGE.into());
+    }
+    for edge in edges {
+        edge.bounds_region |= used.contains(&edge.curve.id);
+    }
+    inputs.sampling_report.borrow_mut().push_coded(
+        sketch.as_str(),
+        crate::loss::OnshapeLossCode::RegionFaceEdgeAssumed,
+        "the sketch curves leave the selected region open; stored edges of the body face that carries the sketch are read as the rest of its boundary and stated as projected sketch curves",
+    );
+    Ok(())
+}
+
+/// Refuses the whole of a sketch that states edges of its face for a region.
+pub(super) fn admit_whole(profile: &Profile, inputs: &topology::Inputs<'_>) -> Mapping<()> {
+    let Profile::Sketch(id) = profile else {
+        return Ok(());
+    };
+    let sketches = inputs.sketches.borrow();
+    if sketch::find(&sketches, id.as_str())
+        .is_some_and(|solved| solved.region_face_edges().next().is_some())
+    {
+        return Err(WHOLE_AND_FACE_EDGE.into());
+    }
+    Ok(())
 }
 
 pub(super) fn single_region(sketch: &SketchId, inputs: &topology::Inputs<'_>) -> Mapping<bool> {
@@ -595,8 +711,19 @@ pub(super) fn filtered_profile(
         inputs.sampling_report.borrow_mut().push_coded(
             sketch.as_str(),
             crate::loss::OnshapeLossCode::RegionTiedLoopsAssumed,
-            "the sketch-region query over tied source loops selects the whole sketch because it lists one id per bounded face; no id is matched to a face",
+            "the sketch-region query over tied source loops selects the union of the bounded faces because it lists one id per bounded face; no id is matched to a face",
         );
+        let solved = sketch::find(&sketches, sketch.as_str())
+            .ok_or("the selected sketch has no resolved geometry and plane")?;
+        if let Some(net) = line_net::net(solved, budget)? {
+            if net.is_connected(budget)? {
+                return Ok(Profile::Regions {
+                    sketch: sketch.clone(),
+                    regions: net.outline(budget)?,
+                    every_curve: true,
+                });
+            }
+        }
         return Ok(Profile::Sketch(sketch.clone()));
     }
     let topology = cached.as_ref().map_err(Clone::clone)?;
@@ -630,6 +757,7 @@ pub(super) fn filtered_profile(
     Ok(Profile::Regions {
         sketch: sketch.clone(),
         regions,
+        every_curve: false,
     })
 }
 
@@ -664,10 +792,7 @@ fn loop_face(
         if edge.closed {
             return Ok(None);
         }
-        return Err(
-            "the sketch-region query lists one untrimmed edge that lies on no closed source loop; the rest of its boundary is not among the sketch curves"
-                .into(),
-        );
+        return Err(NO_LOOP.into());
     };
     let outer = topology.rings.get(outer_index).ok_or(BUDGET_LOSS)?;
     let same_direction = (edge.side < 0) == ring_reverse;
@@ -2871,7 +2996,7 @@ fn region(mut edges: Vec<Edge>) -> Mapping<TrimmedRegion> {
                 .map(|(i, _)| i)
                 .collect();
             let [index] = candidates.as_slice() else {
-                return Err("the directed sketch-region boundary is open or ambiguous".into());
+                return Err(OPEN_BOUNDARY.into());
             };
             let edge = edges.remove(*index);
             let reverse = edge.side < 0;

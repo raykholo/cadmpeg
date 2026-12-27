@@ -467,8 +467,8 @@ fn carrier(
                 );
             }
             validated_surface(
-                &json!({"kind":"cone","origin":xyz(point("origin")?),"axis":xyz(axis),
-                "ref_direction":xyz(reference(axis)?),
+                &json!({"kind":"cone","origin":xyz(point("origin")?),"axis":along(axis),
+                "ref_direction":reference(axis),
                 "radius":crate::reader::number(row,"radius")?*1000.0,"ratio":1.0,
                 "half_angle":half_angle}),
             )?
@@ -476,8 +476,8 @@ fn carrier(
         (true, "TORUS") => {
             let axis = direction("axis")?;
             validated_surface(
-                &json!({"kind":"torus","center":xyz(point("origin")?),"axis":xyz(axis),
-                "ref_direction":xyz(reference(axis)?),
+                &json!({"kind":"torus","center":xyz(point("origin")?),"axis":along(axis),
+                "ref_direction":reference(axis),
                 "major_radius":crate::reader::number(row,"majorRadius")?*1000.0,
                 "minor_radius":crate::reader::number(row,"minorRadius")?*1000.0}),
             )?
@@ -553,6 +553,10 @@ fn sense(face: &Value, assumed: &mut BTreeSet<OnshapeLossCode>) -> &'static str 
     } else {
         "forward"
     }
+}
+
+pub(super) fn require_surface_carrier(surface: &Value) -> Result<(), String> {
+    carrier(surface, true, &mut BTreeSet::new()).map(|_| ())
 }
 
 #[cfg(test)]

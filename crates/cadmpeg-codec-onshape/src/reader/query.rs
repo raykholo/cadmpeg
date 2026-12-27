@@ -184,10 +184,13 @@ pub(crate) fn resolved(query: &Value) -> Reading<Value> {
     Ok(value)
 }
 
+/// One value of the compressed query.
 #[derive(Clone)]
 struct Expanded {
     value: Value,
+    /// The length of the compact JSON form.
     bytes: usize,
+    /// The container levels under the value's own.
     height: usize,
 }
 
@@ -303,8 +306,14 @@ impl Reader<'_> {
         let mut height = 0;
         let value = match tag {
             'S' => Value::String(self.string()?),
-            'T' => Value::Bool(true),
-            'F' => Value::Bool(false),
+            // A boolean takes no slot in the value dictionary. The size is its JSON length.
+            'T' | 'F' => {
+                return Ok(Expanded {
+                    value: Value::Bool(tag == 'T'),
+                    bytes: if tag == 'T' { 4 } else { 5 },
+                    height: 0,
+                })
+            }
             'R' => {
                 let index = self.count()?;
                 let size = self.values.get(index).ok_or_else(refused)?.bytes;

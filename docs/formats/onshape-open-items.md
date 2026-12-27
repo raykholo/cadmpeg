@@ -86,15 +86,15 @@ Note: The decoder maps the plain form to a sweep operation. Values of `profileCo
 
 ## ONSHAPE-008 — Offset plane direction and alignment controls
 
-Question: How do `flipNormal` and `flipAlignment` establish the offset plane frame?
+Question: How do `flipNormal` and `flipAlignment` establish the offset plane frame, and which direction does a linear pattern take from a construction plane?
 
-Known: An `OFFSET` `cPlane` stores its support query in `entities` and its length in `offset`. Its controls include Boolean `oppositeDirection`, `flipNormal` and `flipAlignment`. With these controls false, the plane contains `o + d * n` and retains support normal `n`. `flipNormal` reverses the constructed normal. `flipAlignment` changes in-plane alignment, which the IR stores as `u_axis`.
+Known: An `OFFSET` `cPlane` stores its support query in `entities` and its length in `offset`. Its controls include Boolean `oppositeDirection`, `flipNormal` and `flipAlignment`. With these controls false, the plane contains `o + d * n` and retains support normal `n`. On a planar face with a zero offset, a sketch on a `flipNormal` plane stores an attachment normal opposite to the outward face normal, with the outward normal read as in ONSHAPE-040. `flipAlignment` changes in-plane alignment, which the IR stores as `u_axis`. Not established: the offset side of a `flipNormal` plane with a non-zero offset and its relation to `oppositeDirection`, `flipNormal` on a default or created datum support, and the in-plane axis under either control.
 
-Need: Build an offset plane on a default plane, place an asymmetric sketch on it, and save with each control changed separately. Compare the cPlane parameters, sketch attachment matrix and final geometry.
+Need: Build an offset plane on a default plane, place an asymmetric sketch on it, and save with each control changed separately. Compare the cPlane parameters, sketch attachment matrix and final geometry. Pattern one asymmetric body along the offset plane with `oppositeDirection` false and true. Repeat both patterns with `flipNormal` true and with a negative-side offset. Compare the copy positions with the stored body positions. A linear pattern that selects a default plane takes its normal, reversed by `oppositeDirection`; a construction plane pick has no such save.
 
 Conflict: Offset side, normal sense and in-plane alignment affect the placed sketch frame.
 
-Note: A true normal or alignment control retains the feature as Native with `plane.not-supported`.
+Note: The decoder reads `flipNormal` on a planar face with a zero offset from the stored sketch attachment and charges `plane.in-plane-axis-assumed`. Other `flipNormal` forms and a true `flipAlignment` retain the feature as Native with `plane.not-supported`.
 
 ## ONSHAPE-009 — Offset plane on a planar face
 
@@ -106,7 +106,7 @@ Need: Build offset planes on planar faces with each orientation value, attach as
 
 Conflict: Reversing the support normal changes the offset side. The surface normal and orientation value leave the in-plane axis unresolved.
 
-Note: A face-supported offset plane resolves its origin and normal when a sketch on the plane stores an attachment whose normal, taken as the support normal, places the plane at the signed offset from the face. The decoder takes the stored x axis of that sketch as the in-plane axis and charges `plane.in-plane-axis-assumed`. Otherwise the feature stays Native with `plane.not-supported`. A `CURVE_POINT` plane at the end of a helix uses the same sketch x-axis assumption and charges `onshape/plane.in-plane-axis-assumed`.
+Note: A face-supported offset plane resolves its origin and normal when a sketch on the plane stores an attachment whose normal, taken as the support normal, places the plane at the signed offset from the face. The decoder takes the stored x axis of that sketch as the in-plane axis and charges `plane.in-plane-axis-assumed`. Otherwise the feature stays Native with `plane.not-supported`. A `CURVE_POINT` plane at the end of a helix uses the same sketch x-axis assumption and charges `onshape/plane.in-plane-axis-assumed`. A construction plane on selected references does the same.
 
 ## ONSHAPE-040 — Face sketch attachment sense against face orientation
 
@@ -147,7 +147,7 @@ Note: Nested frames use the part-local reading and charge
 `assembly.mate-frame-assumed`. Unresolved solved sense charges
 `assembly.mate-frame-unresolved`; a planar mate then retains its native
 response. Enabled or unclassified parameters beyond the plain mate set charge
-`assembly.mate-limits-unresolved` with their IDs. A boolean `enable` switch is
+`assembly.mate-limits-unresolved` with their IDs under their cause. A boolean `enable` switch is
 not charged. A switch set to `false` silences the limit or offset parameters
 whose names carry its own qualifying words, and a switch with more qualifying
 words than a parameter silences that parameter. Source responses remain assets.
@@ -264,13 +264,35 @@ Known: A `helix` record with no `axisType` and an `entities` query selecting a c
 
 Need: Build helices on vertical and tilted cylindrical faces with `startAngle` equal to `0` and non-zero, and with `oppositeDirection` toggled. Compare the helix start point and tangent in the exported STEP body against the stored face `axis` and world axes.
 
-Note: The decoder advances along the stored face axis across the axial extent of its boundary edges, takes zero angle from the cross product of the least-magnitude world axis with the face axis, and charges `history.helix-face-frame-assumed`.
+Note: The decoder advances along the stored face axis across the axial extent of its boundary edges, takes zero angle from the cross product of the least-magnitude world axis with the face axis, and charges `history.helix-face-frame-assumed`. It turns a nonzero `startAngle` by the right-hand rule about the advance direction, and the same loss names that sense.
+
+## ONSHAPE-4065G — Helix start on an axis line and on a circle
+
+Question: Which stored parameters state the circle of `axisType=CIRCLE` and the radius of `startType=START_ANGLE`, and which direction, origin, and sense do a zero and a positive `startAngle` take?
+
+Known: A `helix` stores `axisType`, `startType`, `startAngle`, `oppositeDirection`, and the `axis` and `startPoint` query lists (`onshape.md` §4). A stored circle has a center, a normal, and a radius. A sketch circle has the sketch x axis, and a circular edge has a stored start point.
+
+Need: Save helices with `START_ANGLE` on a sketch line and on a model edge, and with `CIRCLE` on a sketch circle, a sketch arc, and a circular edge. Use `startAngle` equal to `0` and `30` degrees, both values of `oppositeDirection`, and both values of `handedness`. Compare the start point and the start tangent in the exported STEP body.
+
+Conflict: The angle can turn about the stored axis instead of the advance direction, and can take its sense from `handedness`. An arc can start at its other end.
+
+Note: The decoder reads the radius from `startRadius`, takes the circle from the one query list that selects a circle, and charges `history.helix-start-frame-assumed`.
+
+## ONSHAPE-4065H — Helix end point
+
+Question: Does `endType=END_POINT` fix only the height of a helix, and which parameter stores the point?
+
+Known: A `helix` with `pathType` `TURNS` or `PITCH` stores `endType`, whose `HEIGHT` value uses `height` (`onshape.md` §4).
+
+Need: Save helices whose end point lies off the helix radius, behind the start, and at a different angular position from the end of the turns. Compare the end of the edge in the exported STEP body with the point.
+
+Note: The decoder reads `endPoint`, takes its axial distance from the start as the height, and charges `history.helix-end-point-assumed`.
 
 ## ONSHAPE-4065C — Directed sketch region inference and tied-loop selection
 
 Question: Which stored query fields resolve ambiguous circle-angle `ORDER` crossings, partial boundary edge lists, whole-loop edge picks, and tied line nets without relying on geometric inference?
 
-Known: `onshape.md` §4 documents canonical circle-angle `ORDER` crossing selection (`sketch.region-crossing-order-assumed`), three geometric closures for partial boundaries or whole-loop picks (`sketch.region-boundary-inferred`), and the Euler-count whole-sketch rule for tied line nets under `qSketchRegion(sketch, true)` (`sketch.region-tied-loops-assumed`). None of these forms stores an explicit face-to-deterministic-ID mapping in the query text.
+Known: `onshape.md` §4 documents canonical circle-angle `ORDER` crossing selection (`sketch.region-crossing-order-assumed`), three geometric closures for partial boundaries or whole-loop picks (`sketch.region-boundary-inferred`), and the Euler-count all-faces rule for tied line nets under `qSketchRegion(sketch, true)` (`sketch.region-tied-loops-assumed`). None of these forms stores an explicit face-to-deterministic-ID mapping in the query text.
 
 Need: Save sketches exercising each form with non-symmetric adjacent regions and changed sketch-entity order. Compare deterministic IDs and selected regions in rollback body details against the query payloads.
 
@@ -338,10 +360,140 @@ Need: Save one sheet with a right-angle flange, change only `flangeAlignment` be
 
 Conflict: The opposite face reading moves the flange by one sheet thickness.
 
-Note: The decoder reads `OUTER` as the outer face on the edge, `INNER` as the inner face on the edge, and `distance` at a right angle from the intersection of the outer faces. Each reading charges `sheet-metal.flange-placement-assumed`. Another angle states no height datum.
+Note: The decoder reads `OUTER` as the outer face on the edge, `INNER` as the inner face on the edge, and `distance` from the intersection of the outer faces. Each reading charges `sheet-metal.flange-placement-assumed`. A bend whose outer faces are parallel states no height datum.
 
 ## ONSHAPE-070 — Region pick that names a construction curve
 
 **Known.** A face query of a sketch region lists its boundary curves, a side for each, and trim vertices that name the curves that meet there. A listed boundary curve or trimming partner can be construction geometry in the solved sketch. `onshape.md` §4 reads such a pick as the one present region that borders, on the stated side, every listed boundary curve that is not construction geometry, and records `sketch.region-construction-assumed`.
 
 **Unknown.** Which present face the stored query resolves to after the curve became construction geometry, whether the stored trim vertices constrain it, and, for a sketch on a face, whether edges of that face also divide the region.
+
+## ONSHAPE-4065F — Extrude termination on a selected face
+
+Question: Where an extrude ends on a selected face, does the face extend beyond its boundary, and which intersection ends the extrude when its surface has more than one along the travel?
+
+Known: An `UP_TO_SURFACE` extrude stores the face in `endBoundEntityFace`, with an optional `hasOffset`, `offsetDistance` and `offsetOppositeDirection`. It stores no extension control and no intersection choice. A plane that crosses the travel has one intersection. A cylinder can have two.
+
+Need: Save an extrude toward a cylinder that the complete profile meets twice, with the convex half and then the concave half selected. Save an extrude whose profile extends past the boundary of the selected face. Compare the end faces in the rollback state after each extrude.
+
+Conflict: The two intersections of one surface give different lengths.
+
+Note: The decoder reads the face as extended and charges `extrude.face-extension-assumed`. It reads the first intersection and charges `extrude.first-intersection-assumed` where the face is not a stored plane.
+
+## ONSHAPE-045 — Sense of an axis from a circular edge
+
+Question: Which sense does a pattern or revolve take from an `axis` query that selects a circular edge?
+
+Known: The rollback state stores the curve `origin` and `normal`. A full turn of equally spaced instances is the same for both senses.
+
+Need: Pattern one asymmetric body over a partial angle about a circular edge, with `oppositeDirection` false and true. Compare the copy positions with the stored body positions and the stored `normal`.
+
+Conflict: The wrong sense places the instances of a partial turn on the other side of the seed.
+
+Note: The decoder reads the edge on a full-turn circular pattern only.
+
+## ONSHAPE-049 — Region boundary on the edges of the sketched face
+
+Question: How does a region query name a region that edges of the sketched face close, and which face edges does the sketch take?
+
+Known: A sketch stores `disableImprinting`. A region query can list one untrimmed sketch edge that closes no loop with the other sketch curves. The rollback state before the sketch stores the loops of the sketched face with a carrier for each edge. No stored field links the query to those edges.
+
+Need: On one rectangular face, save a sketch with one line across the face, and extrude the region on each side, with `disableImprinting` false and true. Compare the query text and the final body with the stored face loops. Repeat with a face that has a hole in the selected region, and with a sketch loop that crosses the face boundary.
+
+Conflict: Without the face edges the query names no closed region. When the face edges divide a region that the sketch curves close, the query can name the whole region or a part of it.
+
+Note: The decoder uses the face edges when `disableImprinting` is `false` or absent and the sketch curves leave the region open, and charges `sketch.region-face-edge-assumed`. A region that the face edges divide keeps the feature native.
+
+## ONSHAPE-046 — Frame of a construction plane on selected references
+
+Question: Which normal sense, in-plane origin and in-plane axis does a `PLANE_POINT`, `LINE_POINT`, `CURVE_POINT`, `THREE_POINT` or `MID_PLANE` cPlane take, and which bisector does a `MID_PLANE` of two inclined planes take?
+
+Known: The selected references determine the position and the normal line of the plane, except for two inclined planes, which have two bisector planes. A sketch on the plane stores an attachment frame that is coplanar with the plane.
+
+Need: For each type, place an asymmetric sketch on the plane and save. Repeat with the references selected in another order, with a reversed face or line, and with `flipNormal` and `flipAlignment` changed separately. For `MID_PLANE`, use two planes at 60 degrees. Compare the sketch attachment frames with the references.
+
+Conflict: The normal sense selects the side of an offset plane and the kept side of a split. The two bisectors are perpendicular.
+
+Note: Without a stored sketch frame, the decoder takes the normal of the first plane, the stored direction of the line, the stored curve tangent, or the right-hand normal of the three points in selection order, and charges `plane.frame-assumed`. It states no bisector and charges `plane.frame-unresolved`.
+
+## ONSHAPE-4441 — Off values and scale basis of the shared sheet-metal controls
+
+Question: Which geometry do `clearance`, `flipDirectionUp`, `bendsIncluded` and `tangentPropagation` of a `sheetMetalStart` change, and which length do `defaultBendReliefScale` and `defaultBendReliefDepthScale` multiply?
+
+Known: `sheetMetalStart` stores `clearance` as a length, the other three controls as Booleans, and both scales as unitless quantities (`onshape.md`, `Sheet-metal controls`). It stores these rows for a `THICKEN` process also. No stored field names the length that a scale multiplies.
+
+Need: Save one sheet for each `process`, change one control between saves, and compare the final shapes. For the scales, repeat with a different `thickness` and a different `radius`, and measure the relief width and depth.
+
+Conflict: An off value that changes the final shape needs a loss. A wrong scale basis changes the relief size.
+
+Note: The decoder reads false, an empty query list and a literal zero length as off values without a loss. It keeps every other value as a native option and charges `history.parameter-not-projected`.
+
+## ONSHAPE-050 — Part records without a name
+
+Question: Which stored field links a part record that omits `name` to a final body of the exported STEP file?
+
+Known: A part record states `partId`. A final body in STEP states a name and no part id. An instance states the part name and an instance number, as in `Lid <2>` (`onshape.md`, `Part identity and final geometry`).
+
+Need: Save an assembly with two parts of one Part Studio, rename one instance in the assembly to the name of the other part, and compare the instance names, the part records, and the STEP product names.
+
+Conflict: A renamed instance can state a name that is not the name of its part.
+
+Note: The decoder takes the part name from the instances when all instances of the part agree and the name is unique among the parts and the final bodies, and charges `assembly.part-name-assumed`.
+
+## ONSHAPE-052 — Hole depth from the sketch plane
+
+Question: Where does a `SKETCH` hole start differ from a `PART` start, and which direction does a hole drill from its sketch plane?
+
+Known: A `PART` start measures from the part and a `SKETCH` start from the sketch plane (`onshape.md`). A face of the rollback state in the sketch plane, around a hole position and facing against the drilling direction, puts the part in that plane at the position.
+
+Need: Save blind and through holes with each start for a sketch above the part, inside it, and on a face of one of two stacked bodies, and compare the final shapes.
+
+Conflict: A different start changes the depth of a blind hole and the first body that a hole cuts.
+
+Note: The decoder reads a `SKETCH` start as the part start only where the rollback state shows the part face at every position. It takes the drilling direction as against the sketch normal. Every other `SKETCH` start charges `history.parameter-not-projected`.
+
+## ONSHAPE-051 — Variable fillet radius law between vertices
+
+Question: Which curve does a variable `fillet` follow between two vertex radii with `smoothTransition` false, and with `smoothTransition` true?
+
+Known: The record stores a radius for each vertex and the `smoothTransition` flag (`onshape.md` §4). It stores no interpolation law and no end slopes.
+
+Need: Save one edge with two different vertex radii twice, with `smoothTransition` false and true, and compare the blend radius at intermediate points of each final body.
+
+Note: The decoder reads false as a linear law and true as a smooth law, and charges `history.fillet-interpolation-assumed`.
+
+## ONSHAPE-053 — Flange between two bounding entities
+
+Question: Does a partial `sheetMetalFlange` with two `UP_TO_ENTITY` bounds cover exactly the part of its edge between the two entities, with and without `flipFlangeBounds`, `autoMiter` and `holdAdjacentEdges`?
+
+Known: The record stores a type and an entity for each bound (`onshape.md`, `Sheet-metal controls`). It stores no setback from the edge ends.
+
+Need: Save one edge with a flange between two planes, with each control false and true, and compare the ends of each wall with the planes.
+
+Conflict: A flange that ends elsewhere moves both of its side faces.
+
+Note: The decoder states the setbacks from the stored start and end points of the input edge and charges `sheet-metal.flange-bounds-assumed`. A bound by distance, and a flange with one bound, stay native, because the stored data does not name the end of the edge that they measure from.
+
+## ONSHAPE-054 — Region query that names a curve no file holds
+
+Question: Which face does Onshape select when one boundary of a stored sketch-region query names a sketch entity that the sketch no longer holds?
+
+Known: Such a query can state the other boundaries of the face with their sides (`onshape.md`, sketch-region queries). The stored sketch and its solved sketch hold no entity with the missing id.
+
+Need: Delete and draw again one curve of a selected region, save, and compare the faces that the feature makes with the region that the other boundaries border. Repeat with a divider deleted.
+
+Conflict: A region that Onshape resolves differently gives a different profile.
+
+Note: The decoder takes the one region that borders every other listed curve on its side and has at most one curve that is not listed, and charges `sketch.region-missing-entity-assumed`.
+
+## ONSHAPE-071 — Second extrude direction sense
+
+Question: Does `secondDirectionOppositeDirection` state the second travel in the sense that `oppositeDirection` states the first for every `bodyType`, and for a reversed first side with a false second flag?
+
+Known: The two rows are Booleans. A solid extrude states the sense for the other direction forms (`onshape.md`, Extrude limits).
+
+Need: Save a solid and a surface extrusion with two unequal blind depths, for each value of the two flags, and compare the height ranges of the final bodies.
+
+Conflict: The two senses put the second depth on opposite sides of the sketch plane.
+
+Note: The decoder reads the other forms as a reversal against the first side, charges `extrude.second-direction-assumed` for a blind second side, and keeps an offset from a face or body native. A solid extrude with two false flags takes the sense of the flag, which only a second side that ends on a face establishes; its blind second side charges the same loss.

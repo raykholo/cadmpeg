@@ -1027,6 +1027,7 @@ fn studio_in(
         if dependencies.producers.is_empty() && dependencies.identities.is_empty() {
             let operation = match feature.get("featureType").and_then(Value::as_str) {
                 Some("sweep") if sweep::validate_record(feature).is_ok() => Some(Operation::Sweep),
+                Some("shell") if features::shell_record_valid(feature) => Some(Operation::Shell),
                 Some("split" | "splitPart") => Some(Operation::Sweep),
                 _ => None,
             };
@@ -1052,6 +1053,9 @@ fn studio_in(
             .any(|parameter| parameter.is_active_variable() && parameter.value.is_some());
         if dependencies.producers.is_empty() {
             dependencies.producers = features::plane_bounds(feature, &history);
+            dependencies
+                .producers
+                .extend(features::body_bounds(feature, ordinal, &inputs, &history));
         }
         if mapped.is_ok() {
             plane = staged.commit(&mut history, &inputs);

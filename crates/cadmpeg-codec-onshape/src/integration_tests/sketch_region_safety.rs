@@ -78,16 +78,92 @@ fn fillet_edges_outside_the_rollback_state_keep_the_typed_operation() {
 }
 
 #[test]
-fn a_repeated_fillet_edge_refuses_the_typed_operation() {
-    let result = decode(&blend("fillet", &json!(["upright", "upright"])));
+fn chamfer_edges_outside_the_rollback_state_keep_the_typed_operation() {
+    let result = decode(&blend("chamfer", &json!(["upright", "unavailable-edge"])));
     assert_eq!(
-        refusals(&result, "a deterministic selection repeats an id"),
+        refusals(
+            &result,
+            "deterministic edges id unavailable-edge is absent at this feature's rollback index; no captured state; no input edge identity is proved"
+        ),
         1,
         "{:?}",
         result.report().losses
     );
     let operation = design_operation(result.ir(), "Corner round");
-    assert_eq!(operation["kind"], "unresolved");
+    assert_eq!(operation["kind"], "chamfer");
+    let set = &operation["value"]["sets"][0];
+    assert_eq!(
+        set["size"],
+        json!({"kind":"distance","value":{"kind":"literal","value":1.0}})
+    );
+    let picks = set["edges"]["picks"]["value"].as_array().unwrap();
+    assert_eq!(picks.len(), 2);
+    let pick = |id: &str| {
+        picks
+            .iter()
+            .find(|pick| pick["native"]["value"]["value"] == id)
+            .unwrap_or_else(|| panic!("no pick {id}: {picks:?}"))
+    };
+    assert_eq!(pick("upright")["target"]["kind"], "native");
+    assert!(pick("upright").get("witness").is_some());
+    assert_eq!(pick("unavailable-edge")["target"]["kind"], "native");
+    assert!(pick("unavailable-edge").get("witness").is_none());
+    validate(result);
+}
+
+#[test]
+fn a_fillet_reads_a_repeated_edge_once() {
+    let result = decode(&blend("fillet", &json!(["upright", "upright"])));
+    assert_eq!(
+        refusals(&result, "a deterministic selection repeats an id"),
+        0,
+        "{:?}",
+        result.report().losses
+    );
+    let operation = design_operation(result.ir(), "Corner round");
+    assert_eq!(operation["kind"], "fillet");
+    let picks = operation["value"]["sets"][0]["edges"]["picks"]["value"]
+        .as_array()
+        .unwrap();
+    assert_eq!(picks.len(), 1);
+    assert_eq!(picks[0]["native"]["value"]["value"], "upright");
+    validate(result);
+}
+
+#[test]
+fn a_fillet_of_a_face_names_the_edges_around_it() {
+    let bytes = edit(&fixture("plate-fillet"), |path, response| {
+        if path.ends_with("features.json") {
+            response["features"][2]["parameters"][0]["queries"][0]["deterministicIds"] =
+                json!(["side"]);
+        }
+        if path.ends_with("bodydetails/2.json") {
+            response["bodies"][0]["faces"] = json!([{
+                "id": "side",
+                "orientation": true,
+                "surface": {
+                    "type": "PLANE",
+                    "origin": {"x": 0.0, "y": 0.0, "z": 0.0},
+                    "normal": {"x": 1.0, "y": 0.0, "z": 0.0}
+                },
+                "loops": [{"type": "OUTER", "coedges": [{"edgeId": "upright"}]}]
+            }]);
+        }
+    });
+    let result = decode(&bytes);
+    assert!(
+        !result.report().losses.iter().any(|loss| {
+            loss.code.to_string() == "onshape/history.not-supported"
+                && loss.message.ends_with("subject: Corner round")
+        }),
+        "{:?}",
+        result.report().losses
+    );
+    let operation = design_operation(result.ir(), "Corner round");
+    assert_eq!(operation["kind"], "fillet");
+    let term = &operation["value"]["sets"][0]["edges"]["picks"]["value"]["terms"][0];
+    assert_eq!(term["rule"], json!({"kind":"of","value":{"kind":"edge"}}));
+    assert_eq!(term["seeds"][0]["native"]["value"]["value"], "side");
     validate(result);
 }
 

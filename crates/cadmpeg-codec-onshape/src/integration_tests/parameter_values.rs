@@ -61,13 +61,13 @@ fn assigned_variable_ignores_measurements_and_checks_the_value_alias() {
             assert!(!report
                 .losses()
                 .iter()
-                .any(|loss| { loss.detail.starts_with(&format!("parameter {key} ")) }));
+                .any(|loss| { crate::test_support::review::names_parameter(&loss.detail, key) }));
         }
         assert_eq!(
             report
                 .losses()
                 .iter()
-                .any(|loss| loss.detail.starts_with("parameter value ")),
+                .any(|loss| crate::test_support::review::names_parameter(&loss.detail, "value")),
             !same_expression
         );
     }

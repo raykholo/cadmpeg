@@ -231,6 +231,116 @@ fn repeated_subassembly_has_distinct_paths_and_local_joints() {
     );
 }
 #[test]
+fn non_default_configuration_and_microversion_mismatch_remain_unbound() {
+    for (field, value) in [
+        ("configuration", "alternate"),
+        ("documentMicroversion", "other-microversion"),
+    ] {
+        let mut definition = definition();
+        definition["rootAssembly"]["instances"][0][field] = json!(value);
+        let (model, report) = read(definition);
+        let prototype = &occurrence(&model, "first").prototype;
+        assert!(model
+            .ir
+            .model
+            .product_definitions
+            .iter()
+            .find(|part| &part.id == prototype)
+            .unwrap()
+            .bodies
+            .is_empty());
+        assert!(loss(
+            &report,
+            "onshape/assembly.reference-unresolved",
+            Charge::Note
+        ));
+        assert!(report
+            .losses()
+            .iter()
+            .any(|loss| loss.detail.contains(value)));
+    }
+}
+#[test]
+fn an_unbound_local_part_states_its_final_body_and_the_failed_condition() {
+    let mut configured = definition();
+    configured["rootAssembly"]["instances"][0]["configuration"] = json!("alternate");
+    configured["parts"][0]["configuration"] = json!("alternate");
+    let mut versioned = definition();
+    versioned["rootAssembly"]["instances"][0]["documentMicroversion"] = json!("other");
+    versioned["parts"][0]["documentMicroversion"] = json!("other");
+    let mut repeated = definition();
+    let mut twin = repeated["parts"][0].clone();
+    twin["partId"] = json!("twin");
+    repeated["parts"].as_array_mut().unwrap().push(twin);
+    let mut renamed = definition();
+    renamed["parts"][0]["name"] = json!("absent");
+    renamed["parts"]
+        .as_array_mut()
+        .unwrap()
+        .push(json!({"documentId":"document","elementId":"studio","partId":"other","configuration":"default","name":"other"}));
+    for (source, body, reason) in [
+        (
+            configured,
+            "is among its final bodies",
+            "names a configuration",
+        ),
+        (
+            versioned,
+            "is among its final bodies",
+            "names another microversion",
+        ),
+        (
+            repeated,
+            "is among its final bodies",
+            "several part records",
+        ),
+        (
+            renamed,
+            "is not among its final bodies",
+            "no final body carries",
+        ),
+    ] {
+        let (_, report) = read(source);
+        assert!(
+            report.losses().iter().any(|loss| {
+                loss.states("onshape/assembly.reference-unresolved", Charge::Any)
+                    && loss.detail.contains(body)
+                    && loss.detail.contains(reason)
+            }),
+            "{reason}: {:?}",
+            report.losses()
+        );
+    }
+}
+#[test]
+fn external_part_identity_and_manifest_microversion_remain_in_loss_detail() {
+    let mut definition = definition();
+    for (ordinal, instance) in definition["rootAssembly"]["instances"]
+        .as_array_mut()
+        .unwrap()
+        .iter_mut()
+        .enumerate()
+    {
+        instance["documentId"] = json!("external");
+        instance["partId"] = json!(format!("external-part-{ordinal}"));
+        instance["configuration"] = json!("alternate");
+    }
+    let bytes = edited(
+        definition,
+        |members| members["manifest.json"]["external"] = json!([{"documentId":"external","elementId":"studio","microversionId":"external-microversion"}]),
+    );
+    let (model, report) = decode(&bytes);
+    assert_ne!(
+        occurrence(&model, "first").prototype,
+        occurrence(&model, "second").prototype
+    );
+    for part in ["external-part-0", "external-part-1"] {
+        assert!(report.losses().iter().any(|loss| loss.detail.contains(part)
+            && loss.detail.contains("external-microversion")
+            && loss.detail.contains("alternate")));
+    }
+}
+#[test]
 fn assembly_root_forms_and_element_characters_are_explicit() {
     for root in [json!("assembly"), json!({"id":"assembly"}), Value::Null] {
         let bytes = edited(definition(), |members| {

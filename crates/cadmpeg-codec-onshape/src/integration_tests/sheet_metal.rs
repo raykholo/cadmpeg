@@ -132,7 +132,11 @@ fn reversed_flange_encodes_the_angle_once() {
 fn flange_alignment_names_the_face_that_stays_on_the_edge() {
     for (alignment, position) in [("OUTER", "material_inside"), ("INNER", "material_outside")] {
         let mut rows = flange();
-        set_parameter(&mut rows, "flangeAlignment", "value", &json!(alignment));
+        for row in &mut rows {
+            if row["parameterId"] == "flangeAlignment" {
+                row["value"] = json!(alignment);
+            }
+        }
         let result = review::decode(&bundle("sheetMetalFlange", rows));
         let operation = review::design_operation(result.ir(), "Corner round");
         assert_eq!(operation["value"]["kind"]["value"]["position"], position);
@@ -140,6 +144,7 @@ fn flange_alignment_names_the_face_that_stays_on_the_edge() {
     }
 }
 
+/// The placement losses of `result` that name `reading`.
 fn placement_losses(result: &cadmpeg_ir::codec::DecodeResult, reading: &str) -> usize {
     result
         .report()
@@ -153,10 +158,19 @@ fn placement_losses(result: &cadmpeg_ir::codec::DecodeResult, reading: &str) -> 
 }
 
 #[test]
-fn only_a_right_angle_flange_states_its_height_datum() {
-    for (angle, datum) in [("90 deg", json!("outer_sharp")), ("60 deg", Value::Null)] {
+fn a_flange_whose_outer_faces_meet_states_its_height_datum() {
+    for (angle, datum) in [
+        ("90 deg", json!("outer_sharp")),
+        ("60 deg", json!("outer_sharp")),
+        ("120 deg", json!("outer_sharp")),
+        ("180 deg", Value::Null),
+    ] {
         let mut rows = flange();
-        set_parameter(&mut rows, "bendAngle", "expression", &json!(angle));
+        for row in &mut rows {
+            if row["parameterId"] == "bendAngle" {
+                row["expression"] = json!(angle);
+            }
+        }
         let result = review::decode(&bundle("sheetMetalFlange", rows));
         let operation = review::design_operation(result.ir(), "Corner round");
         assert_eq!(operation["value"]["kind"]["value"]["height_datum"], datum);
@@ -166,6 +180,16 @@ fn only_a_right_angle_flange_states_its_height_datum() {
             "{angle}"
         );
     }
+}
+
+#[test]
+fn middle_flange_places_the_bend_tangent_to_the_side() {
+    let result = review::decode(&bundle("sheetMetalFlange", flange()));
+    let operation = review::design_operation(result.ir(), "Corner round");
+    assert_eq!(
+        operation["value"]["kind"]["value"]["position"],
+        "tangent_to_side"
+    );
 }
 
 #[test]
@@ -621,4 +645,154 @@ fn a_relief_style_without_a_neutral_shape_stays_a_native_option() {
         let design = json::to_value(&result.ir().design).unwrap().to_string();
         assert_eq!(design.contains("RECTANGULAR"), !projected, "{style}");
     }
+}
+
+fn start(extra: Vec<Value>) -> Vec<Value> {
+    let mut rows = vec![
+        selection("parts"),
+        selection("faces"),
+        json!({"parameterId":"oppositeDirection","value":false}),
+        json!({"parameterId":"process","value":"CONVERT"}),
+        json!({"parameterId":"thickness","expression":"2 mm"}),
+    ];
+    rows.extend(extra);
+    rows
+}
+
+fn unprojected(result: &cadmpeg_ir::codec::DecodeResult) -> Vec<&str> {
+    result
+        .report()
+        .losses
+        .iter()
+        .filter(|loss| loss.code.to_string() == "onshape/history.parameter-not-projected")
+        .map(|loss| loss.message.as_str())
+        .collect()
+}
+
+#[test]
+fn shared_controls_without_a_design_field_stay_options_in_one_note() {
+    let result = review::decode(&bundle(
+        "sheetMetalStart",
+        start(vec![
+            json!({"parameterId":"defaultCornerStyle","value":"SIZED_ROUND"}),
+            json!({"parameterId":"kFactorRolled","expression":"0.5"}),
+            json!({"parameterId":"clearance","expression":"1 mm"}),
+            json!({"parameterId":"bendsIncluded","value":true}),
+        ]),
+    ));
+    let operation = review::design_operation(result.ir(), "Corner round");
+    assert_eq!(operation["kind"], "sheet_metal");
+    let options = &operation["value"]["native_options"];
+    assert_eq!(
+        options["onshape:defaultCornerStyle"]["value"]["value"],
+        "SIZED_ROUND"
+    );
+    assert_eq!(options["onshape:kFactorRolled"]["value"]["value"], "0.5");
+    assert_eq!(options["onshape:clearance"]["value"]["value"], "1 mm");
+    assert_eq!(options["onshape:bendsIncluded"]["value"]["value"], true);
+    let notes = unprojected(&result);
+    assert_eq!(notes.len(), 1, "{notes:?}");
+    assert!(notes[0].starts_with(
+        "parameters defaultCornerStyle, kFactorRolled, clearance, bendsIncluded have no projected design field; subject: "
+    ));
+    review::validate(result);
+}
+
+#[test]
+fn shared_controls_at_their_off_value_are_not_a_loss() {
+    let result = review::decode(&bundle(
+        "sheetMetalStart",
+        start(vec![
+            json!({"parameterId":"bends","queries":[]}),
+            json!({"parameterId":"bendsIncluded","value":false}),
+            json!({"parameterId":"flipDirectionUp","value":false}),
+            json!({"parameterId":"tangentPropagation","value":false}),
+            json!({"parameterId":"clearance","expression":"0.0 mm"}),
+        ]),
+    ));
+    assert_eq!(
+        review::design_operation(result.ir(), "Corner round")["kind"],
+        "sheet_metal"
+    );
+    assert_eq!(unprojected(&result), Vec::<&str>::new());
+    review::validate(result);
+}
+
+/// The fillet of the plate replaced by a flange between two planes above the Top plane, on the
+/// upright edge that runs from z = 0 to z = 2 mm.
+fn bounded_flange(offsets: [&str; 2], rows: Vec<Value>) -> Vec<u8> {
+    let plane = |id: &str, offset: &str| {
+        json!({"btType":"BTMFeature-134","featureId":id,"featureType":"cPlane","name":id,
+        "parameters":[
+            {"parameterId":"cplaneType","value":"OFFSET"},
+            {"parameterId":"entities","queries":[
+                {"btType":"BTMIndividualCreatedByQuery-137","featureId":"Top"}]},
+            {"parameterId":"offset","expression":offset},
+            {"parameterId":"oppositeDirection","value":false},
+            {"parameterId":"flipNormal","value":false}
+        ]})
+    };
+    let bounds = |key: &str, id: &str| {
+        json!({"parameterId":key,"queries":[{"deterministicIds":[id],"queryString":format!(
+            "query=qCompressed(1.0,\"%B5$QueryM4Sa$entityTypeBa$EntityTypeS4$FACESb$historyTypeS8$CREATIONSb$operationIdB2$IdA1S5.7${id}planeOpS9$queryTypeS5$DUMMY\",id);"
+        )}]})
+    };
+    let mut parameters = rows;
+    parameters.retain(|row| row["parameterId"] != "isPartialFlange");
+    parameters.extend([
+        json!({"parameterId":"isPartialFlange","value":true}),
+        json!({"parameterId":"hasSecondBound","value":true}),
+        json!({"parameterId":"flipFlangeBounds","value":false}),
+        json!({"parameterId":"firstBoundType","value":"UP_TO_ENTITY"}),
+        json!({"parameterId":"secondBoundType","value":"UP_TO_ENTITY"}),
+        bounds("firstBoundingEntity", "upper"),
+        bounds("secondBoundingEntity", "lower"),
+    ]);
+    let parameters = Value::Array(parameters);
+    let moved = review::members(&fixture("plate-fillet"), |members| {
+        let state = members
+            .remove("partstudios/studio/bodydetails/2.json")
+            .unwrap();
+        members.insert("partstudios/studio/bodydetails/4.json".to_owned(), state);
+    });
+    review::edit(&moved, |path, value| {
+        if path.ends_with("/bodydetails/index.json") {
+            *value = json!([4]);
+        }
+        if path.ends_with("/features.json") {
+            value["rollbackIndex"] = json!(5);
+            let features = value["features"].as_array_mut().unwrap();
+            features[2]["featureType"] = json!("sheetMetalFlange");
+            features[2]["parameters"] = parameters.clone();
+            features.insert(2, plane("lower", offsets[0]));
+            features.insert(3, plane("upper", offsets[1]));
+        }
+    })
+}
+
+#[test]
+fn a_flange_between_two_planes_states_its_setbacks_from_the_edge_ends() {
+    let result = review::decode(&bounded_flange(["0.25 mm", "1.25 mm"], flange()));
+    let operation = review::design_operation(result.ir(), "Corner round");
+    let width = &operation["value"]["kind"]["value"]["width"];
+    assert_eq!(width["kind"], "from_ends");
+    for (key, expected) in [("first", 0.25), ("second", 0.75)] {
+        let setback = &width["value"][key];
+        assert_eq!(setback["kind"], "literal", "{width}");
+        assert!((setback["value"].as_f64().unwrap() - expected).abs() < 1e-9);
+    }
+    assert!(result
+        .report()
+        .losses
+        .iter()
+        .any(|loss| loss.code.to_string() == "onshape/sheet-metal.flange-bounds-assumed"));
+}
+
+#[test]
+fn a_bound_beyond_the_edge_keeps_the_flange_native() {
+    let result = review::decode(&bounded_flange(["0.25 mm", "3 mm"], flange()));
+    assert!(result.report().losses.iter().any(|loss| {
+        loss.code.to_string() == "onshape/sheet-metal.form-native"
+            && loss.message.contains("outside it")
+    }));
 }

@@ -18,7 +18,12 @@ use super::{features, id, rows, text, topology, Mapping};
 
 pub(super) fn profile(profile: Profile, sketches: &[SolvedSketch]) -> Mapping<Entities> {
     match profile {
-        Profile::Sketch(sketch) => {
+        Profile::Sketch(sketch)
+        | Profile::Regions {
+            sketch,
+            every_curve: true,
+            ..
+        } => {
             let entities = sketch::find(sketches, sketch.as_str())
                 .map(|solved| {
                     solved
@@ -108,7 +113,8 @@ pub(super) fn feature(
         "startOffsetEntity",
     ]);
     if features::value(source, "operationType") != Some("NEW") {
-        features::load(inputs, ordinal, source)?.body_scope(source)?;
+        let state = features::load(inputs, ordinal, source)?;
+        inputs.body_scope_key(&state, ordinal, source, "booleanScope")?;
     }
     let Entities { entities, .. } = profile(
         features::profile(source, "wallShape", inputs)?,

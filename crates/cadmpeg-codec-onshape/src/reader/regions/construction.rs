@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: Apache-2.0
 //! A region pick stored while one of its curves was not yet construction geometry.
 //!
-//! The pick is read as the one present region that borders, on the stated side,
-//! every curve it names that is not construction geometry.
+//! The pick is read as the one present region that borders every curve it names
+//! that still bounds regions, on the stated side of that curve.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::f64::consts::TAU;
@@ -13,13 +13,14 @@ use super::{
     id, kind, operation, rows, sketch, text, topology, Edge, FaceRegion, Mapping, Recovery, Ring,
     RingUse, SketchEntityId, SolvedSketch, TrimmedRegion, BUDGET_LOSS,
 };
+use crate::reader::sketch::FaceEdge;
 
 /// The refusal of a boundary that names construction geometry.
 pub(super) const REFUSAL: &str = "a sketch-region boundary selects construction geometry";
 
 /// Sketch points this close, in millimetres, are one vertex.
-const MEET: f64 = 1e-6;
-/// Points closer than this, in millimetres, that are not one vertex cannot be told apart reliably.
+pub(super) const MEET: f64 = 1e-6;
+/// Two vertices closer than this, in millimetres, cannot be told apart reliably.
 const APART: f64 = 1e-3;
 /// Directions closer than this, in radians, are tangent at their vertex.
 const TANGENT: f64 = 1e-7;
@@ -39,14 +40,71 @@ fn unarranged(reason: String) -> String {
     }
 }
 
-/// One present curve of the pick, and whether the region lies to the left of the curve.
+/// One curve of the pick, and whether the region lies to the left of the curve.
 pub(super) struct Named {
     pub(super) source: String,
     pub(super) curve: SketchEntityId,
     pub(super) left: bool,
 }
 
-/// The present region of a query that names a construction curve.
+/// The side and the source curve of one directed boundary of a face query of the sketch
+/// `native`.
+pub(super) fn boundary<'a>(stored: &'a Value, native: &str) -> Mapping<(i64, &'a str)> {
+    let [edge, side] = stored
+        .as_array()
+        .map(Vec::as_slice)
+        .ok_or("a sketch-region boundary is missing")?
+    else {
+        return Err("a sketch-region boundary has no directed edge".into());
+    };
+    let side = side
+        .as_i64()
+        .filter(|side| matches!(side, -1 | 1))
+        .ok_or("a sketch-region boundary has no resolved side")?;
+    kind(edge, "EDGE", "IMPRINT")?;
+    if operation(edge, ".imprint")? != native {
+        return Err("a sketch-region boundary belongs to another sketch".into());
+    }
+    let derived = edge
+        .get("derivedFrom")
+        .ok_or("a sketch-region edge has no source sketch entity")?;
+    kind(derived, "EDGE", "SKETCH_ENTITY")?;
+    if operation(derived, ".wireOp")? != native {
+        return Err("a sketch-region edge belongs to another sketch".into());
+    }
+    Ok((side, text(derived, "sketchEntityId")?))
+}
+
+/// The present regions that border every curve of `named` on its stated side.
+pub(super) fn bordering_all(
+    net: &Net,
+    named: &[Named],
+    recovery: &mut Recovery,
+) -> Mapping<Vec<usize>> {
+    let mut candidates: Option<BTreeSet<usize>> = None;
+    for named in named {
+        recovery.budget.work(net.owner.len())?;
+        let bordering: BTreeSet<usize> = net
+            .owner
+            .iter()
+            .enumerate()
+            .filter_map(|(half, face)| {
+                let piece = net.pieces.get(half / 2)?;
+                let edge = net.edges.get(piece.edge)?;
+                (edge.id == named.curve && (half % 2 == 0) == named.left)
+                    .then_some(*face)
+                    .flatten()
+            })
+            .collect();
+        candidates = Some(match candidates {
+            Some(known) => known.intersection(&bordering).copied().collect(),
+            None => bordering,
+        });
+    }
+    Ok(candidates.into_iter().flatten().collect())
+}
+
+/// The present region of a query whose stored region a construction curve bounded.
 pub(super) fn face(
     resolved: &Value,
     inputs: &topology::Inputs<'_>,
@@ -67,38 +125,14 @@ pub(super) fn face(
     }
     let mut named = Vec::new();
     for stored in rows(disambiguation, "entities")? {
-        let [edge, side] = stored
-            .as_array()
-            .map(Vec::as_slice)
-            .ok_or("a sketch-region boundary is missing")?
-        else {
-            return Err("a sketch-region boundary has no directed edge".into());
-        };
-        let side = side
-            .as_i64()
-            .filter(|side| matches!(side, -1 | 1))
-            .ok_or("a sketch-region boundary has no resolved side")?;
-        kind(edge, "EDGE", "IMPRINT")?;
-        if operation(edge, ".imprint")? != native {
-            return Err("a sketch-region boundary belongs to another sketch".into());
-        }
-        let derived = edge
-            .get("derivedFrom")
-            .ok_or("a sketch-region edge has no source sketch entity")?;
-        kind(derived, "EDGE", "SKETCH_ENTITY")?;
-        if operation(derived, ".wireOp")? != native {
-            return Err("a sketch-region edge belongs to another sketch".into());
-        }
-        let source = text(derived, "sketchEntityId")?;
+        let (side, source) = boundary(stored, native)?;
+        let curve = id("entity", &format!("{native}/{source}"));
         recovery.budget.work(solved.all_entities().count())?;
-        let Some(entity) = solved.entity(&id("entity", &format!("{native}/{source}"))) else {
+        let Some(entity) = solved.entity(&curve) else {
             return Err(refused(format_args!(
-                "the curve {source} of the query has no solved geometry"
+                "the curve {source} of the query no longer exists"
             )));
         };
-        if entity.construction {
-            continue;
-        }
         let clockwise = super::super::boolean_field(
             inputs
                 .sketch_entity(native, source)?
@@ -106,11 +140,13 @@ pub(super) fn face(
                 .unwrap_or(&Value::Null),
             "clockwise",
         )?;
-        named.push(Named {
-            source: source.to_owned(),
-            curve: entity.id.clone(),
-            left: (side == 1) != clockwise,
-        });
+        if !entity.construction {
+            named.push(Named {
+                source: source.to_owned(),
+                curve: entity.id.clone(),
+                left: (side == 1) != clockwise,
+            });
+        }
     }
     Ok(FaceRegion {
         sketch: solved.id.clone(),
@@ -118,45 +154,33 @@ pub(super) fn face(
         crossing_order_assumed: false,
         boundary_inferred: false,
         arrangement_assumed: false,
-        construction_assumed: true,
     })
 }
 
-/// The one present region that borders every curve of `named` on its stated side.
 pub(super) fn select(
     solved: &SolvedSketch,
     named: &[Named],
     recovery: &mut Recovery,
 ) -> Mapping<TrimmedRegion> {
     if named.is_empty() {
-        return Err(refused(
-            "every boundary curve of the query is construction geometry",
-        ));
+        return Err(refused("no curve of the query bounds a present region"));
     }
-    let net = Net::new(solved, recovery).map_err(unarranged)?;
-    let mut candidates: Option<BTreeSet<usize>> = None;
-    for named in named {
-        recovery.budget.work(net.owner.len())?;
-        let bordering = net.bordering(named);
-        candidates = Some(match candidates {
-            Some(known) => known.intersection(&bordering).copied().collect(),
-            None => bordering,
-        });
-    }
-    let candidates: Vec<usize> = candidates.into_iter().flatten().collect();
+    let net = Net::new(solved, &[], recovery).map_err(unarranged)?;
+    net.require_clear_ends(recovery).map_err(unarranged)?;
+    let names = named
+        .iter()
+        .map(|named| named.source.as_str())
+        .collect::<BTreeSet<_>>()
+        .into_iter()
+        .collect::<Vec<_>>()
+        .join(", ");
+    let candidates = bordering_all(&net, named, recovery)?;
     let [face] = candidates.as_slice() else {
         let count = if candidates.is_empty() {
             "no present region borders"
         } else {
             "several present regions border"
         };
-        let names = named
-            .iter()
-            .map(|named| named.source.as_str())
-            .collect::<BTreeSet<_>>()
-            .into_iter()
-            .collect::<Vec<_>>()
-            .join(", ");
         return Err(refused(format_args!(
             "{count} the curves {names} on the stated sides"
         )));
@@ -181,9 +205,14 @@ struct Face {
 
 /// The planar arrangement of the sketch curves that bound regions. Half edge
 /// `2 * piece` runs along its curve and `2 * piece + 1` against it.
-struct Net {
+pub(super) struct Net {
+    /// The curves of the sketch, then the edges of the sketched face.
     edges: Vec<Edge>,
     vertices: Vec<[f64; 2]>,
+    /// The vertices at which one piece ends and nothing else meets it, before such pieces go.
+    loose: Vec<usize>,
+    /// The connected part of the sketch that each vertex belongs to, before such pieces go.
+    parts: Vec<usize>,
     pieces: Vec<Piece>,
     faces: Vec<Face>,
     /// The face to the left of each half edge; none for the outside.
@@ -354,10 +383,21 @@ fn root(parents: &[usize], mut node: usize) -> usize {
 }
 
 impl Net {
-    /// The arrangement of the solid curves of `solved`.
-    fn new(solved: &SolvedSketch, recovery: &mut Recovery) -> Mapping<Self> {
+    /// The arrangement of the solid curves of `solved` with the edges `face` of the body face
+    /// that carries the sketch. A face edge that runs along a sketch curve gives way to it.
+    pub(super) fn new(
+        solved: &SolvedSketch,
+        face: &[FaceEdge],
+        recovery: &mut Recovery,
+    ) -> Mapping<Self> {
         let mut edges = Vec::new();
-        for entity in &solved.entities {
+        let mut drawn = 0;
+        for (entity, of_face) in solved
+            .entities
+            .iter()
+            .map(|entity| (entity, false))
+            .chain(face.iter().map(|edge| (&edge.curve, true)))
+        {
             let curve = entity.geometry.kind();
             if entity.construction || curve == "point" {
                 continue;
@@ -376,6 +416,7 @@ impl Net {
                 return Err("the sketch has a degenerate curve".into());
             }
             edges.push(edge);
+            drawn += usize::from(!of_face);
         }
         let count = edges.len();
         recovery
@@ -389,7 +430,8 @@ impl Net {
                 cuts.get_mut(i).ok_or(BUDGET_LOSS)?.extend(ends);
             }
             for (j, second) in edges.iter().enumerate().skip(i + 1) {
-                if first.closed && second.closed && coincident(first, second)? {
+                // A face edge that runs along a sketch circle gives way to it below.
+                if j < drawn && first.closed && second.closed && coincident(first, second)? {
                     return Err(OVERLAID.into());
                 }
                 let mut points = crossings(first, second)?;
@@ -464,71 +506,114 @@ impl Net {
         let mut net = Self {
             edges,
             vertices,
+            loose: Vec::new(),
+            parts: Vec::new(),
             pieces,
             faces: Vec::new(),
             owner: Vec::new(),
         };
+        net.drop_repeated(drawn, recovery)?;
         net.prune(recovery)?;
         net.trace(recovery)?;
         Ok(net)
     }
 
+    /// Drops the pieces of face edges that run along a piece of one of the first `drawn` curves.
+    fn drop_repeated(&mut self, drawn: usize, recovery: &mut Recovery) -> Mapping<()> {
+        let (own, face): (Vec<Piece>, Vec<Piece>) = self
+            .pieces
+            .iter()
+            .copied()
+            .partition(|piece| piece.edge < drawn);
+        recovery
+            .budget
+            .work(own.len().checked_mul(face.len()).ok_or(BUDGET_LOSS)?)?;
+        let middle = |piece: &Piece| -> Mapping<[f64; 2]> {
+            let edge = self.edges.get(piece.edge).ok_or(BUDGET_LOSS)?;
+            along(edge, f64::midpoint(piece.range[0], piece.range[1]))
+        };
+        let sorted = |piece: &Piece| {
+            piece
+                .ends
+                .map(|[start, end]| [start.min(end), start.max(end)])
+        };
+        let mut pieces = own.clone();
+        for piece in face {
+            let at = middle(&piece)?;
+            let mut repeated = false;
+            for known in &own {
+                if sorted(known) == sorted(&piece) && gap(middle(known)?, at) <= MEET {
+                    repeated = true;
+                    break;
+                }
+            }
+            if !repeated {
+                pieces.push(piece);
+            }
+        }
+        self.pieces = pieces;
+        Ok(())
+    }
+
+    /// Refuses a free curve end that comes too close to another curve to be called free.
+    fn require_clear_ends(&self, recovery: &mut Recovery) -> Mapping<()> {
+        for &at in &self.loose {
+            let point = *self.vertices.get(at).ok_or(BUDGET_LOSS)?;
+            recovery.budget.work(self.edges.len())?;
+            for edge in &self.edges {
+                if parameter(edge, point)?.is_none() && clearance(edge, point)? <= APART {
+                    return Err(
+                        "a sketch curve ends too close to another curve to separate them".into(),
+                    );
+                }
+            }
+        }
+        Ok(())
+    }
+
     /// Drops the pieces that bound no region because nothing meets one of their ends.
-    /// Refuses such an end that comes too close to another curve to be called free.
     fn prune(&mut self, recovery: &mut Recovery) -> Mapping<()> {
+        let mut parents: Vec<usize> = (0..self.vertices.len()).collect();
+        for [start, end] in self.pieces.iter().filter_map(|piece| piece.ends) {
+            let [start, end] = [start, end].map(|at| root(&parents, at));
+            *parents.get_mut(start).ok_or(BUDGET_LOSS)? = end;
+        }
+        self.parts = (0..self.vertices.len())
+            .map(|at| root(&parents, at))
+            .collect();
+        let Self {
+            vertices,
+            pieces,
+            loose,
+            ..
+        } = self;
         let mut first = true;
         loop {
-            recovery.budget.work(self.pieces.len())?;
-            let mut degree: Vec<usize> = self.vertices.iter().map(|_| 0).collect();
-            for end in self.pieces.iter().filter_map(|piece| piece.ends).flatten() {
+            recovery.budget.work(pieces.len())?;
+            let mut degree: Vec<usize> = vertices.iter().map(|_| 0).collect();
+            for end in pieces.iter().filter_map(|piece| piece.ends).flatten() {
                 *degree.get_mut(end).ok_or(BUDGET_LOSS)? += 1;
             }
             if first {
+                *loose = (0..degree.len())
+                    .filter(|&at| degree.get(at) == Some(&1))
+                    .collect();
                 first = false;
-                for (&point, &met) in self.vertices.iter().zip(&degree) {
-                    if met != 1 {
-                        continue;
-                    }
-                    recovery.budget.work(self.edges.len())?;
-                    for edge in &self.edges {
-                        if parameter(edge, point)?.is_none() && clearance(edge, point)? <= APART {
-                            return Err(
-                                "a sketch curve ends too close to another curve to separate them"
-                                    .into(),
-                            );
-                        }
-                    }
-                }
             }
-            let before = self.pieces.len();
-            self.pieces.retain(|piece| {
+            let before = pieces.len();
+            pieces.retain(|piece| {
                 piece.ends.is_none_or(|ends| {
                     ends.iter()
                         .all(|&end| degree.get(end).is_some_and(|&n| n > 1))
                 })
             });
-            if self.pieces.len() == before {
+            if pieces.len() == before {
                 return Ok(());
             }
         }
     }
 
-    /// The faces that border the curve of `named` on its stated side.
-    fn bordering(&self, named: &Named) -> BTreeSet<usize> {
-        self.owner
-            .iter()
-            .enumerate()
-            .filter_map(|(half, face)| {
-                let piece = self.pieces.get(half / 2)?;
-                let edge = self.edges.get(piece.edge)?;
-                (edge.id == named.curve && (half % 2 == 0) == named.left)
-                    .then_some(*face)
-                    .flatten()
-            })
-            .collect()
-    }
-
-    fn region(&self, face: usize, recovery: &mut Recovery) -> Mapping<TrimmedRegion> {
+    pub(super) fn region(&self, face: usize, recovery: &mut Recovery) -> Mapping<TrimmedRegion> {
         let face = self.faces.get(face).ok_or(BUDGET_LOSS)?;
         let outer = self.ring(&face.outer, recovery)?;
         let holes = face
@@ -537,6 +622,81 @@ impl Net {
             .map(|hole| self.ring(hole, recovery))
             .collect::<Mapping<_>>()?;
         Ok(TrimmedRegion { outer, holes })
+    }
+
+    /// The area of a face less its holes.
+    pub(super) fn face_area(&self, face: usize) -> Mapping<f64> {
+        let face = self.faces.get(face).ok_or(BUDGET_LOSS)?;
+        let mut area = self.area(&face.outer)?;
+        for hole in &face.holes {
+            area += self.area(hole)?;
+        }
+        Ok(area)
+    }
+
+    /// The pieces of the part `listed` of a sketch curve that can bound a region.
+    fn pieces_of<'a>(&'a self, listed: &'a Edge) -> impl Iterator<Item = usize> + 'a {
+        let [from, to] = listed.range;
+        self.pieces
+            .iter()
+            .enumerate()
+            .filter(move |(_, piece)| {
+                let middle = f64::midpoint(piece.range[0], piece.range[1]);
+                self.edges.get(piece.edge).is_some_and(|edge| {
+                    edge.id == listed.id
+                        && if edge.geometry.get("kind").and_then(Value::as_str) == Some("line") {
+                            from <= middle && middle <= to
+                        } else {
+                            (middle - from).rem_euclid(TAU) <= to - from
+                        }
+                })
+            })
+            .map(|(index, _)| index)
+    }
+
+    /// Whether a part of `listed` bounds a region on either side.
+    pub(super) fn bounds(&self, listed: &Edge) -> bool {
+        self.pieces_of(listed).next().is_some()
+    }
+
+    /// The faces that border the part `listed` of a sketch curve on its stated side.
+    pub(super) fn bordering(&self, listed: &Edge) -> BTreeSet<usize> {
+        let side = usize::from(listed.side < 0);
+        self.pieces_of(listed)
+            .filter_map(|index| self.owner.get(2 * index + side).copied().flatten())
+            .collect()
+    }
+
+    /// The loose end nearest to another curve, among the curves joined to `listed`, and its
+    /// distance to that curve.
+    pub(super) fn open_end(
+        &self,
+        listed: &Edge,
+        recovery: &mut Recovery,
+    ) -> Mapping<Option<([f64; 2], f64)>> {
+        let part = self
+            .vertices
+            .iter()
+            .position(|known| gap(*known, listed.a) <= MEET)
+            .and_then(|at| self.parts.get(at));
+        let mut nearest: Option<([f64; 2], f64)> = None;
+        for &at in &self.loose {
+            if part.is_none() || self.parts.get(at) != part {
+                continue;
+            }
+            let point = *self.vertices.get(at).ok_or(BUDGET_LOSS)?;
+            recovery.budget.work(self.edges.len())?;
+            for edge in &self.edges {
+                if parameter(edge, point)?.is_some() {
+                    continue;
+                }
+                let distance = clearance(edge, point)?;
+                if nearest.is_none_or(|(_, least)| distance < least) {
+                    nearest = Some((point, distance));
+                }
+            }
+        }
+        Ok(nearest)
     }
 
     fn piece(&self, half: usize) -> Mapping<(Piece, &Edge)> {

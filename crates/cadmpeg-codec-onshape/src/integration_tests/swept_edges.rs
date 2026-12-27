@@ -115,7 +115,9 @@ fn fillet_refusal(result: &cadmpeg_ir::codec::DecodeResult) -> String {
         .map(|loss| loss.message.clone())
         .collect();
     all.iter()
-        .find(|loss| loss.contains("query strings without deterministic ids are not supported yet"))
+        .find(|loss| {
+            loss.contains("states no deterministic id, and its query string is not evaluated")
+        })
         .unwrap_or_else(|| panic!("no refusal in {all:?}"))
         .clone()
 }

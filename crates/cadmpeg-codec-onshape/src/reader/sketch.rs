@@ -24,10 +24,12 @@ use super::{
     id, number, optional_rows, query as compressed, rows, text, topology, Mapping,
 };
 
+mod face;
 mod record;
+pub(in crate::reader) use face::FaceEdge;
 pub(in crate::reader) use record::{
-    find, find_entity, Aligned, Locus, LocusKind, ModelVertex, Operand, Relation, SketchFrame,
-    SolvedEntity, SolvedGeometry, SolvedRelation, SolvedSketch,
+    find, find_entity, mint_entity, Aligned, Locus, LocusKind, ModelVertex, Operand, Relation,
+    SketchFrame, SolvedEntity, SolvedGeometry, SolvedRelation, SolvedSketch,
 };
 const ORIGIN_ID: &str = "IB";
 pub(super) enum PlanePick<'a> {
@@ -105,6 +107,11 @@ pub(super) fn plane_pick<'a>(
         dummy_plane_operation(script).or_else(|| created_default_plane(script).map(str::to_owned))
     }) {
         return Ok(PlanePick::Plane(plane));
+    }
+    if let Some(native) =
+        created_by(query, "FACE").filter(|native| ids.is_empty() || is_plane(native))
+    {
+        return Ok(PlanePick::Plane(native));
     }
     if ids.is_empty() {
         text(query, "queryString")?;
@@ -194,6 +201,40 @@ pub(super) fn plane_feature(sketch: &Value) -> Option<String> {
         PlanePick::Plane(name) => Some(name),
         PlanePick::Face(_) | PlanePick::Cap => None,
     }
+}
+
+/// The feature that a plane `query` names, when it names one.
+pub(super) fn named_plane(query: &Value) -> Option<String> {
+    match plane_pick(std::slice::from_ref(query), &|_| true).ok()? {
+        PlanePick::Plane(name) => Some(name),
+        PlanePick::Face(_) | PlanePick::Cap => None,
+    }
+}
+
+/// The default plane that a plain `qCreatedBy(makeId(name),EntityType.FACE)` query names.
+pub(super) fn created_plane(query: &Value) -> Option<&'static str> {
+    created_default_plane(query.get("queryString")?.as_str()?)
+}
+
+/// The feature whose entities of the kind `entity` a plain `qCreatedBy` query selects.
+pub(super) fn created_by(query: &Value, entity: &str) -> Option<String> {
+    // Spaces inside the quoted feature id belong to it.
+    let mut quoted = false;
+    let compact: String = query
+        .get("queryString")?
+        .as_str()?
+        .chars()
+        .filter(|&c| {
+            quoted ^= c == '"';
+            quoted || !c.is_whitespace()
+        })
+        .collect();
+    let native = compact
+        .trim_end_matches(';')
+        .trim_start_matches("query=")
+        .strip_prefix("qCreatedBy(makeId(\"")?
+        .strip_suffix(&format!("\"),EntityType.{entity})"))?;
+    (!native.is_empty() && !native.contains('"')).then(|| native.to_owned())
 }
 
 pub(super) fn stored_attachment(plane: &Value) -> Mapping<Value> {
@@ -488,13 +529,59 @@ pub(super) fn map(
     if feature.get("btType").and_then(Value::as_str) != Some("BTMSketch-151") {
         return Err("only planar sketches are supported yet".into());
     }
+    let mut normalized = feature.clone();
+    if let [query] = queries(feature, "sketchPlane")? {
+        if let Some(producer) = created_by(query, "FACE") {
+            if !matches!(producer.as_str(), "Top" | "Front" | "Right") {
+                let (position, source) = inputs
+                    .feature_record(&producer)
+                    .ok_or("the sketch plane query names an unknown feature")?;
+                if position >= ordinal || super::suppression(source)? {
+                    return Err("the created-by plane is later or suppressed".into());
+                }
+            }
+            let replacement = if matches!(producer.as_str(), "Top" | "Front" | "Right")
+                || history.plane(&producer).is_ok()
+            {
+                json!({"featureId": producer})
+            } else {
+                let state = inputs.load(ordinal, feature)?;
+                let face = inputs.unique_created(
+                    &state,
+                    ordinal,
+                    &producer,
+                    topology::OperandKind::Face,
+                )?;
+                json!({"deterministicIds": [face]})
+            };
+            for parameter in normalized
+                .get_mut("parameters")
+                .and_then(Value::as_array_mut)
+                .ok_or("sketch parameters are missing")?
+            {
+                if parameter.get("parameterId").and_then(Value::as_str) == Some("sketchPlane") {
+                    parameter["queries"] = json!([replacement]);
+                }
+            }
+        }
+    }
+    let feature = &normalized;
     let native = text(feature, "featureId")?;
     let sketch_id = record::mint_sketch(native)?;
     let created_plane = std::cell::Cell::new(false);
+    let imprinted = matches!(
+        super::features::enabled(feature, "disableImprinting"),
+        Ok(false)
+    );
+    let face_edges = std::cell::RefCell::new(Ok(Vec::new()));
     let mut plane = frame(
         feature,
         &|face| {
-            let support = inputs.load(ordinal, feature)?.face_frame(face)?;
+            let state = inputs.load(ordinal, feature)?;
+            let support = state.face_frame(face)?;
+            if imprinted {
+                *face_edges.borrow_mut() = state.face_edges(face);
+            }
             if feature.get("plane").is_some() {
                 return Ok(support);
             }
@@ -623,19 +710,6 @@ pub(super) fn map(
         if matches!(geometry, SolvedGeometry::Text { .. }) {
             report.push_coded(native, crate::loss::OnshapeLossCode::SketchTextAssumed,
                 "sketch text uses metres for ascent, ascent as cap height, the baseline vector as the text direction, and fontName as the font");
-            for key in ["parameters", "controlBoxIds"] {
-                if entity.get(key).is_some_and(|value| {
-                    !value.is_null() && value.as_array().is_none_or(|rows| !rows.is_empty())
-                }) {
-                    report.push_coded(
-                        native,
-                        crate::loss::OnshapeLossCode::DesignParameterUnprojected,
-                        format!(
-                            "sketch text {native_entity} field {key} has no projected design field"
-                        ),
-                    );
-                }
-            }
         }
         if matches!(geometry, SolvedGeometry::Text { .. })
             && optional_rows(feature, "constraints")?
@@ -701,6 +775,9 @@ pub(super) fn map(
         carriers: Vec::new(),
         relations: Vec::new(),
         unread: false,
+        face: face_edges
+            .into_inner()
+            .and_then(|edges| face::boundary(native, frame, &edges)),
     };
     let scope = DimensionScope {
         feature,
@@ -897,7 +974,7 @@ fn is_line(id: &SketchEntityId, entities: &[SolvedEntity]) -> bool {
         .any(|e| e.id == *id && matches!(e.geometry, SolvedGeometry::Line { .. }))
 }
 
-fn names_origin(query: &Value) -> bool {
+pub(super) fn names_origin(query: &Value) -> bool {
     let source = query
         .get("queryString")
         .and_then(Value::as_str)

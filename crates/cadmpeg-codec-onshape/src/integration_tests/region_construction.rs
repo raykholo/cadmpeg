@@ -152,7 +152,7 @@ fn a_pick_of_construction_curves_only_stays_refused() {
     });
     let (_, assumed, losses) = extrude(&bytes);
     assert!(
-        losses.contains("every boundary curve of the query is construction geometry"),
+        losses.contains("no curve of the query bounds a present region"),
         "{losses}"
     );
     assert_eq!(assumed, 0, "{losses}");

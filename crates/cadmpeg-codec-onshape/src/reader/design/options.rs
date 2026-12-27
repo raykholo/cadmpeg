@@ -64,6 +64,17 @@ fn drops(row: &Value) -> bool {
     value(row).is_none() && row.get("value").is_some_and(|value| !value.is_null())
 }
 
+/// The strings of the array `values`.
+pub(super) fn texts(values: &Value) -> Option<NativeOption> {
+    let texts: Vec<_> = values
+        .as_array()?
+        .iter()
+        .filter_map(Value::as_str)
+        .map(NativeOption::text)
+        .collect();
+    (!texts.is_empty()).then_some(NativeOption::List(texts))
+}
+
 fn name(key: &str) -> Option<CodecName> {
     CodecName::new(
         &cadmpeg_ir::codec_id!(crate::dialect::registry_ids::FORMAT),

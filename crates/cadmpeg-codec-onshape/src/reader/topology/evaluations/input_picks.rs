@@ -359,18 +359,18 @@ impl Input<'_> {
     ) -> Result<(), CodecError> {
         let mut picks = members.as_slice().to_vec();
         for picked in &mut picks {
-            self.pick(picked, kinds)?;
+            self.pick(picked, kinds);
         }
         *members = Members::new(picks).map_err(CodecError::malformed)?;
         Ok(())
     }
 
-    fn pick(&self, picked: &mut Picked, kinds: &[Kind]) -> Result<(), CodecError> {
+    fn pick(&self, picked: &mut Picked, kinds: &[Kind]) {
         let Some(name) = &picked.native else {
-            return Ok(());
+            return;
         };
         let NativeNameValue::Text(native) = &name.value else {
-            return Ok(());
+            return;
         };
         let mut found = kinds
             .iter()
@@ -383,7 +383,6 @@ impl Input<'_> {
         if let (Some(entity), None) = (found.next(), found.next()) {
             picked.resolved = Some(vec![entity]);
         }
-        Ok(())
     }
 }
 

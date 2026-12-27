@@ -228,16 +228,39 @@ fn endpoints(entity: &SolvedEntity) -> Mapping<[[f64; 2]; 2]> {
     if entity.construction {
         return Err("the sweep path contains a construction curve".into());
     }
+    span_ends(entity)
+}
+
+fn span_ends(entity: &SolvedEntity) -> Mapping<[[f64; 2]; 2]> {
     entity
         .geometry
         .ends()?
         .map(|ends| ends.map(|end| [end.u, end.v]))
-        .ok_or_else(|| "the sweep path curve needs resolved endpoints".into())
+        .ok_or_else(|| "the path curve needs resolved endpoints".into())
+}
+
+/// The order of the curves of a pattern path, which can be construction curves.
+pub(super) fn pattern_path(
+    entities: &[SketchEntityId],
+    sketches: &[SolvedSketch],
+) -> Reading<Vec<SketchEntityId>> {
+    if entities.len() == 1 {
+        return Ok(entities.to_vec());
+    }
+    order_curves(entities, sketches, span_ends)
 }
 
 fn order_path(
     entities: &[SketchEntityId],
     sketches: &[SolvedSketch],
+) -> Reading<Vec<SketchEntityId>> {
+    order_curves(entities, sketches, endpoints)
+}
+
+fn order_curves(
+    entities: &[SketchEntityId],
+    sketches: &[SolvedSketch],
+    ends_of: fn(&SolvedEntity) -> Mapping<[[f64; 2]; 2]>,
 ) -> Reading<Vec<SketchEntityId>> {
     if entities
         .len()
@@ -246,19 +269,19 @@ fn order_path(
     {
         return Err(Refusal::new(
             Cause::PathBudget,
-            "the sweep path connectivity work budget is exhausted",
+            "the path connectivity work budget is exhausted",
         ));
     }
     let ends = entities
         .iter()
         .map(|id| {
-            let entity = sketch::find_entity(sketches, id.as_str())
-                .ok_or("the sweep path curve is missing")?;
+            let entity =
+                sketch::find_entity(sketches, id.as_str()).ok_or("the path curve is missing")?;
             let owner = sketches
                 .iter()
                 .find(|sketch| sketch.entity(id.as_str()).is_some())
-                .ok_or("the sweep path sketch is missing")?;
-            endpoints(entity).map(|ends| {
+                .ok_or("the path sketch is missing")?;
+            ends_of(entity).map(|ends| {
                 ends.map(|[u, v]| {
                     let frame = owner.frame;
                     let y = topology::cross(frame.normal, frame.u_axis);
@@ -269,6 +292,26 @@ fn order_path(
             })
         })
         .collect::<Mapping<Vec<_>>>()?;
+    Ok(chain_order(&ends)?
+        .ok_or("the path curves do not form one open or closed chain")?
+        .into_iter()
+        .map(|at| entities[at].clone())
+        .collect())
+}
+
+/// The order of the spans with the end points `ends` along one open or closed
+/// chain. `None` where the spans are not one chain.
+pub(super) fn chain_order(ends: &[[[f64; 3]; 2]]) -> Reading<Option<Vec<usize>>> {
+    if ends
+        .len()
+        .checked_mul(ends.len())
+        .is_none_or(|n| n > PATH_CONNECTION_WORK_LIMIT)
+    {
+        return Err(Refusal::new(
+            Cause::PathBudget,
+            "the path connectivity work budget is exhausted",
+        ));
+    }
     let tolerance = PATH_CONNECTION_ROUNDOFF_FACTOR
         * f64::EPSILON
         * ends
@@ -280,17 +323,15 @@ fn order_path(
             .fold(1.0_f64, f64::max);
     let mut joints = PointGrid::<[f64; 3], 3>::new(tolerance);
     let joints: Vec<_> = ends
-        .into_iter()
+        .iter()
         .map(|pair| pair.map(|point| joints.weld(point)))
         .collect();
-    match chains(&joints).as_slice() {
-        [] => Err("the sweep path is empty".into()),
-        [Chain::Open(links) | Chain::Closed(links)] => Ok(links
-            .iter()
-            .map(|link| entities[link.curve].clone())
-            .collect()),
-        _ => Err("the sweep path curves do not form one open or closed chain".into()),
-    }
+    Ok(match chains(&joints).as_slice() {
+        [Chain::Open(links) | Chain::Closed(links)] => {
+            Some(links.iter().map(|link| link.curve).collect())
+        }
+        _ => None,
+    })
 }
 
 #[cfg(test)]
