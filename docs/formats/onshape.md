@@ -2185,7 +2185,7 @@ curve; the region names it as it names a drawn curve. Other face edges are not
 stated. The stored query does not name the face edges, so the reader records
 `sketch.region-face-edge-assumed` (ONSHAPE-049). The query refuses when the sketch
 curves alone close a region that the face edges divide, or when the face has an
-edge that the reading needs and cannot state. When another feature selects the
+edge that the reader cannot state, because that edge can divide the region. When another feature selects the
 whole sketch, the later of the two features refuses, because the whole sketch
 would gain the face edges.
 

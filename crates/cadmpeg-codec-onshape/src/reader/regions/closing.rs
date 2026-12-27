@@ -58,8 +58,11 @@ pub(super) fn region(
     let faced = match (found, edges) {
         (_, Ok(net)) => net,
         (_, Err(reason)) if reason == BUDGET_LOSS => return Err(reason),
-        // The sketch curves alone close the region.
-        (Some(face), Err(_)) => return drawn.region(face, recovery),
+        (Some(_), Err(reason)) => {
+            return Err(format!(
+                "the edges of the sketched face can divide the region and are not used: {reason}"
+            ));
+        }
         (None, Err(reason)) => {
             let gap = gap(&drawn, listed, recovery)?;
             return Err(format!(
