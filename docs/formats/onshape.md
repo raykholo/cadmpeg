@@ -1826,7 +1826,9 @@ counterclockwise start for a sketch arc, and the stored start point for an edge.
 Without an angle the design start is the selected circle. A nonzero `startAngle`
 turns the start as above, and the design then states the radius as a literal.
 With `startType=START_POINT` and a selected `startPoint`, the helix starts at
-the point, whose distance from the axis must equal the circle radius. The
+the point, whose distance from the axis must equal the circle radius. The point
+must lie on the plane of the circle, because the record states the start both by
+the circle and by the point; a point off that plane retains the native form. The
 decoder charges `history.helix-start-frame-assumed` (ONSHAPE-4065G).
 
 `endType=END_POINT` takes the height from `endPoint`: the distance from the start
