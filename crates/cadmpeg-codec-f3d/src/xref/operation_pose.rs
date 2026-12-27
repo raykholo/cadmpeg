@@ -100,7 +100,7 @@ pub(super) struct DirectPose {
 
 #[derive(Debug, Clone, PartialEq)]
 enum ParsedTable {
-    Pose(DirectPose),
+    Pose(Box<DirectPose>),
     Removed,
     Empty,
 }
@@ -136,7 +136,7 @@ const PATH_ORDINAL_FIELD: u8 = 2;
 
 pub(super) fn parse(body: &[u8]) -> Option<DirectPose> {
     match parse_table(body)? {
-        ParsedTable::Pose(pose) => Some(pose),
+        ParsedTable::Pose(pose) => Some(*pose),
         ParsedTable::Removed | ParsedTable::Empty => None,
     }
 }
@@ -314,7 +314,7 @@ fn parse_form(body: &[u8], form: TableForm) -> Option<ParsedTable> {
     Some(if final_flags == [1, 1] {
         ParsedTable::Removed
     } else {
-        ParsedTable::Pose(DirectPose {
+        ParsedTable::Pose(Box::new(DirectPose {
             target_record_index,
             matrix,
             source_root_record_index,
@@ -325,7 +325,7 @@ fn parse_form(body: &[u8], form: TableForm) -> Option<ParsedTable> {
             entry_count: count,
             final_flags,
             final_item,
-        })
+        }))
     })
 }
 

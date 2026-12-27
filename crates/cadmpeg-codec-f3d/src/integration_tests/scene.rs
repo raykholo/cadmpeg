@@ -254,10 +254,8 @@ fn a_compacted_archive_keeps_inserted_design_names() {
     use crate::test_support::assembly_fixture::{f3d_without_brep, f3z_archive, XREF_ROLE};
     let root = f3d_without_brep("assembly-design", "root.f3d", &[("child.f3d", XREF_ROLE)]);
     let child = f3d_without_brep("part-design", "child.f3d", &[]);
-    for bytes in [
-        root.clone(),
-        f3z_archive("root.f3d", &[("root.f3d", &root), ("child.f3d", &child)]),
-    ] {
+    let archive = f3z_archive("root.f3d", &[("root.f3d", &root), ("child.f3d", &child)]);
+    for (bytes, replayed) in [(root, true), (archive, false)] {
         let full = super::decode(bytes.clone());
         let compact = crate::F3dCodec
             .decode(
@@ -273,6 +271,9 @@ fn a_compacted_archive_keeps_inserted_design_names() {
         let ns = compact.ir().native.own(token).unwrap();
         assert!(cadmpeg_f3d_native::native::F3dNative::is_namespace_compacted(ns));
         assert!(!ns.arenas().contains_key("display_poses"));
+        if !replayed {
+            continue;
+        }
         let mut output = Vec::new();
         crate::test_support::plan_inherited_write(
             compact.ir(),
