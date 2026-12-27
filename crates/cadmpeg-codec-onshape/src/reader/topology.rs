@@ -126,6 +126,7 @@ pub(crate) struct State {
     live_faces: BTreeSet<String>,
     edges: BTreeMap<String, Value>,
     absent_edges: BTreeMap<String, String>,
+    absent_faces: BTreeMap<String, String>,
     complete_vertices: bool,
     vertices: BTreeMap<String, Option<[f64; 3]>>,
     owners: BTreeMap<String, String>,
@@ -440,10 +441,11 @@ impl<'a> Inputs<'a> {
                     let Some(native) = native.as_str() else {
                         continue;
                     };
-                    if state.edges.contains_key(native) {
+                    if state.edges.contains_key(native) || state.faces.contains_key(native) {
                         continue;
                     }
-                    let mut found = Vec::new();
+                    let mut edge_states = Vec::new();
+                    let mut face_states = Vec::new();
                     for &at in &self.indices {
                         let Ok(response) = self
                             .bundle
@@ -456,20 +458,11 @@ impl<'a> Inputs<'a> {
                         {
                             continue;
                         }
-                        if optional_rows(response, "bodies")
-                            .unwrap_or_default()
-                            .iter()
-                            .any(|body| {
-                                body.get("edges")
-                                    .and_then(Value::as_array)
-                                    .is_some_and(|edges| {
-                                        edges.iter().any(|edge| {
-                                            edge.get("id").and_then(Value::as_str) == Some(native)
-                                        })
-                                    })
-                            })
-                        {
-                            found.push(at);
+                        if lists_entity(response, "edges", native) {
+                            edge_states.push(at);
+                        }
+                        if lists_entity(response, "faces", native) {
+                            face_states.push(at);
                         }
                     }
                     let sketch = self
@@ -491,7 +484,11 @@ impl<'a> Inputs<'a> {
                         });
                     state.absent_edges.insert(
                         native.to_owned(),
-                        absent_edge_case(ordinal, &found, sketch).to_owned(),
+                        absent_edge_case(ordinal, &edge_states, sketch).to_owned(),
+                    );
+                    state.absent_faces.insert(
+                        native.to_owned(),
+                        absent_edge_case(ordinal, &face_states, false).to_owned(),
                     );
                 }
             }
@@ -961,6 +958,21 @@ fn operands(response: &Value) -> Mapping<Operands<'_>> {
     Ok(result)
 }
 
+fn lists_entity(response: &Value, kind: &str, native: &str) -> bool {
+    optional_rows(response, "bodies")
+        .unwrap_or_default()
+        .iter()
+        .any(|body| {
+            body.get(kind)
+                .and_then(Value::as_array)
+                .is_some_and(|entities| {
+                    entities
+                        .iter()
+                        .any(|entity| entity.get("id").and_then(Value::as_str) == Some(native))
+                })
+        })
+}
+
 fn absent_edge_case(ordinal: usize, states: &[usize], sketch: bool) -> &'static str {
     if states.contains(&(ordinal + 1)) {
         "feature own result"
@@ -1113,6 +1125,7 @@ fn load_response(
         live_faces,
         edges,
         absent_edges: BTreeMap::new(),
+        absent_faces: BTreeMap::new(),
         complete_vertices,
         vertices,
         owners,
@@ -1378,14 +1391,24 @@ impl State {
                     .as_str()
                     .ok_or_else(|| refuse("a deterministic id is not a string".into()))?;
                 if !stored.contains_key(native) {
-                    let case = if kind == "edges" {
-                        self.absent_edges.get(native).map(String::as_str)
+                    let detail = if kind == "edges" {
+                        self.absent_edges
+                            .get(native)
+                            .map(|case| format!("; {case}; no input edge identity is proved"))
+                            .unwrap_or_default()
                     } else {
-                        None
+                        let plane = super::features::datum_plane(feature, key)
+                            .ok()
+                            .flatten()
+                            .map(|plane| {
+                                format!("; the query names the construction plane {plane}")
+                            });
+                        let case = self
+                            .absent_faces
+                            .get(native)
+                            .map(|case| format!("; {case}; no input face identity is proved"));
+                        [plane, case].into_iter().flatten().collect()
                     };
-                    let detail = case
-                        .map(|case| format!("; {case}; no input edge identity is proved"))
-                        .unwrap_or_default();
                     return Err(refuse(format!("deterministic {kind} id {native} is absent at this feature's rollback index{detail}")));
                 }
                 if !selected.insert(native) {
@@ -1756,6 +1779,7 @@ impl State {
             faces: BTreeMap::new(),
             live_faces: BTreeSet::new(),
             absent_edges: BTreeMap::new(),
+            absent_faces: BTreeMap::new(),
             complete_vertices: true,
             vertices: BTreeMap::new(),
             owners: BTreeMap::new(),
