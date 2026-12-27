@@ -217,7 +217,20 @@ without a nonblank `featureId`; the give-up reason names `record.malformed`.
 `parameters` is an array with unique `parameterId` keys; `btType` names each
 REST record class. `suppressed` and `parentSuppressed` are Boolean fields
 that mark inactive features. Either can be absent; a feature with neither
-does not state its suppression. `rollbackIndex` is the number of features before the
+does not state its suppression.
+
+A feature whose suppression depends on the configuration stores a
+`suppressionState` with `btType` `BTMSuppressionStateConfigured-2598`. Its
+`configurationParameterId` names a configuration parameter. Each row of `values`
+gives an option of that parameter in `booleanValue` and the suppression for the
+option in `value.value`. `suppressed` states the last edit and can be the
+suppression of another configuration. For a Part Studio under a fetched prefix
+the decoder takes the row of the Boolean value that the configuration of the
+`external` entry states. Where no configuration states the value, the value is
+not Boolean, or the rows do not list it once, the decoder takes `suppressed` and
+charges `history.suppression-configuration-assumed` (ONSHAPE-066).
+
+`rollbackIndex` is the number of features before the
 rollback bar, from zero to the length of `features`. The bar stands before
 the feature at that position, or after the last feature at the length.
 An absent `rollbackIndex` in a nonempty feature list, or a value that is not

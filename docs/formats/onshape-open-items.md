@@ -533,3 +533,15 @@ Need: Save one two-sided revolve with an `angle` of 90 degrees and an `angleBack
 Conflict: If `angleBack` runs against the turn, the start lies on the other side of the profile.
 
 Note: The decoder reads the angle in the direction of the turn and charges `history.parameter-not-projected`.
+
+## ONSHAPE-066 — Configured suppression without a stored option
+
+Question: Which stored data select the suppression of a feature that depends on a list parameter, and of a feature in a Part Studio whose configuration the bundle does not state?
+
+Known: `suppressionState` lists one suppression for each value of a Boolean parameter, and the configuration string of an `external` entry selects the row (`onshape.md`, feature records). `suppressed` states the last edit.
+
+Need: The feature list of a linked Part Studio with a suppression that depends on a list parameter, with its final bodies. The configuration for which the feature list of the document's own Part Studio is stored.
+
+Conflict: `suppressed` can state the suppression of another configuration, so a feature can act in the design and not in the stored body.
+
+Note: The decoder takes `suppressed` and charges `history.suppression-configuration-assumed`.
