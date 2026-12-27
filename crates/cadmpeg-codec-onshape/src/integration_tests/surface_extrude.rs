@@ -253,12 +253,17 @@ fn a_sheet_body_at_the_input_splits_its_target() {
 #[test]
 fn states_that_never_list_the_sheet_charge_its_assumed_presence() {
     let result = split(false, &[], &[&["target"]]);
+    let operation = design_operation(result.ir(), "Cut");
+    assert_eq!(operation["kind"], "split", "{:?}", result.report().losses);
+    // No state holds the sheet, so its pick names the extrude that sweeps it.
+    let picks = &operation["value"]["mode"]["tools"]["tools"]["picks"]["value"];
+    assert_eq!(picks.as_array().unwrap().len(), 1, "{operation}");
     assert_eq!(
-        design_operation(result.ir(), "Cut")["kind"],
-        "split",
-        "{:?}",
-        result.report().losses
+        picks[0]["target"],
+        json!({"kind":"native","value":{
+            "within":{"kind":"feature","value":"onshape:model:feature#Plate"}}})
     );
+    assert_eq!(picks[0]["native"]["value"]["value"], "sheet");
     assert!(charges(
         &result,
         OnshapeLossCode::SplitToolStateAssumed,

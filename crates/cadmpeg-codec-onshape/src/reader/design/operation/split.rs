@@ -2,9 +2,11 @@
 use super::{
     picks, Assumption, Context, FeatureOperation, OnshapeLossCode, Reading, Source, Value,
 };
+use cadmpeg_ir::design::ids::FeatureId;
 use cadmpeg_ir::design::ops::body::{
     DeleteFaces, Heal, Kept, PieceForm, Split, SplitMethod, SplitMode, SplitTool, ToolExtension,
 };
+use cadmpeg_ir::design::selection::NativeOwner;
 
 fn controls(source: &Source<'_>, allowed: &[&str]) -> Reading<()> {
     for row in crate::reader::rows(source.record, "parameters")? {
@@ -75,7 +77,8 @@ const SHEET_OMITTED: &str = "the rollback states omit the sheet tool, also direc
 enum SheetTool {
     Listed,
     /// No state lists the sheet, so its absence at the split does not show that it was consumed.
-    Omitted,
+    /// The surface extrude that sweeps each selected sheet, where each query selects one.
+    Omitted(Option<Vec<FeatureId>>),
 }
 
 fn sheet_tool(
@@ -86,9 +89,23 @@ fn sheet_tool(
     input: &[String],
 ) -> Option<SheetTool> {
     let mut creators = Vec::new();
+    let mut single = ids.len() == queries.len();
     for query in queries {
-        creators.extend(extruded_sheets(query, source, context)?);
+        let sheets = extruded_sheets(query, source, context)?;
+        single &= sheets.len() == 1;
+        creators.extend(sheets);
     }
+    let owners = single
+        .then(|| {
+            creators
+                .iter()
+                .map(|index| {
+                    let creator = context.sources.features.get(*index)?;
+                    FeatureId::mint(creator.id.clone()).ok()
+                })
+                .collect()
+        })
+        .flatten();
     let lists = |bodies: &[String], id: &str| bodies.iter().any(|body| body == id);
     let absent: Vec<_> = ids.iter().filter(|id| !lists(input, id)).collect();
     if absent.is_empty() {
@@ -105,7 +122,7 @@ fn sheet_tool(
                         .is_some_and(|after| absent.iter().all(|id| !lists(&after.bodies, id)))
             })
         })
-        .then_some(SheetTool::Omitted)
+        .then_some(SheetTool::Omitted(owners))
 }
 
 pub(super) fn project(
@@ -220,6 +237,7 @@ pub(super) fn project(
                 }
             }
             let retained = source.flag("keepTools")?;
+            let mut owners = None;
             if !face && !retained && plane.is_none() {
                 let ids = picks::ids(source, tool)?;
                 let queries = crate::reader::rows(
@@ -247,7 +265,8 @@ pub(super) fn project(
                     }
                     match sheet_tool(source, context, &ids, queries, &state.input.bodies) {
                         Some(SheetTool::Listed) => {}
-                        Some(SheetTool::Omitted) => {
+                        Some(SheetTool::Omitted(creators)) => {
+                            owners = creators;
                             assumed = Some((OnshapeLossCode::SplitToolStateAssumed, SHEET_OMITTED));
                         }
                         None => {
@@ -370,7 +389,20 @@ pub(super) fn project(
                     ))
                 } else {
                     SplitTool::Geometry {
-                        tools: picks::selected_in(source, tool, context.state(source).as_deref())?,
+                        tools: match owners {
+                            Some(owners) => picks::selection(
+                                picks::ids(source, tool)?
+                                    .into_iter()
+                                    .zip(owners)
+                                    .map(|(id, owner)| {
+                                        picks::native(id, Some(NativeOwner::Feature(owner)))
+                                    })
+                                    .collect::<Result<_, _>>()?,
+                            )?,
+                            None => {
+                                picks::selected_in(source, tool, context.state(source).as_deref())?
+                            }
+                        },
                         extend: Some(if source.flag("extendToCompletion")? {
                             ToolExtension::Extended { method: None }
                         } else {
