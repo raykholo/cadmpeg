@@ -1360,6 +1360,36 @@ fn a_variable_fillet_without_vertex_settings_keeps_the_constant_radius() {
     validate(result);
 }
 
+// The query names the face `side` of the plate, and no edge has its id.
+#[test]
+fn a_variable_fillet_on_a_face_is_refused() {
+    let items = [vertex_item("v0", "3 mm"), vertex_item("v1", "5 mm")];
+    let bytes = variable_fillet(&items, |fillet| {
+        parameter(fillet, "entities")["queries"][0]["deterministicIds"] = json!(["side"]);
+    });
+    let bytes = edit(&bytes, |path, document| {
+        if path == "partstudios/studio/bodydetails/2.json" {
+            document["bodies"][0]["faces"] = json!([{"id":"side","orientation":true,
+                "loops":[{"type":"OUTER","coedges":[{"edgeId":"upright","orientation":true}]}],
+                "surface":{"type":"PLANE","origin":{"x":0.0,"y":0.0,"z":0.0},
+                    "normal":{"x":1.0,"y":0.0,"z":0.0}}}]);
+        }
+    });
+    let result = decode(&bytes);
+    assert_ne!(
+        design_operation(result.ir(), "Corner round")["kind"],
+        "fillet"
+    );
+    assert!(result.report().losses.iter().any(|loss| {
+        loss.code.local_code() == "history.design-operation-unresolved"
+            && loss
+                .message
+                .contains("a variable fillet is read on edges only")
+            && loss.message.ends_with("; subject: Corner round")
+    }));
+    validate(result);
+}
+
 fn interpolation_assumed(result: &cadmpeg_ir::codec::DecodeResult) -> bool {
     result
         .report()

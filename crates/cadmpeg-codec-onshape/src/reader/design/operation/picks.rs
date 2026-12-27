@@ -196,11 +196,12 @@ pub(super) fn ids<'a>(source: &'a Source<'_>, key: &'static str) -> Reading<Vec<
 pub(super) fn references<'a>(source: &'a Source<'_>, key: &'static str) -> Reading<Vec<&'a str>> {
     let mut references = ids(source, key)?;
     if source.suppressed == Some(true) {
+        let mut seen: std::collections::BTreeSet<&str> = references.iter().copied().collect();
         for query in rows(features::parameter(source.record, key)?, "queries").unwrap_or_default() {
             let text = query
                 .get("queryString")
                 .and_then(serde_json::Value::as_str)
-                .filter(|text| query::needs_deterministic_ids(query) && !references.contains(text));
+                .filter(|text| query::needs_deterministic_ids(query) && seen.insert(text));
             references.extend(text);
         }
     }
