@@ -2316,6 +2316,7 @@ pub fn complete_blend_surface_caches(
     let mut issues = Vec::new();
     let mut solved = Vec::new();
     let mut recharted = std::collections::HashSet::new();
+    let mut cached = std::collections::HashSet::new();
     // A blend that rolls on another blend solves after it, so that its
     // section solve reads the support's cache.
     let levels = blend_support_levels(brep);
@@ -2358,6 +2359,7 @@ pub fn complete_blend_surface_caches(
             if charted.contains(id) {
                 recharted.insert(id.clone());
             }
+            cached.insert(id.clone());
             if let Some(procedural) = positions
                 .get(&construction)
                 .and_then(|&slot| brep.procedural_surfaces.get_mut(slot))
@@ -2386,6 +2388,7 @@ pub fn complete_blend_surface_caches(
             .map(|(_, fit_tolerance)| super::ApproximationEvent::Blend(fit_tolerance)),
     );
     let dropped = transfer_charted_blend_pcurves_with_solves(ctx, solves, brep, &recharted)?;
+    turn_parametric_edges_onto_caches(ctx, brep, &cached)?;
     Ok(BlendCaches {
         issues: issues.into_iter().map(|(_, issue)| issue).collect(),
         dropped,
@@ -3262,33 +3265,10 @@ pub(super) fn transfer_charted_blend_pcurves_with_solves(
     recharted: &std::collections::HashSet<cadmpeg_ir::ids::SurfaceId>,
 ) -> Result<DroppedBlendPcurves, CodecError> {
     use cadmpeg_ir::geometry::procedural_curves::ProceduralCurveDefinition;
-    use cadmpeg_ir::geometry::{SolvedSurfaceGeometry, SurfaceGeometry};
     if recharted.is_empty() {
         return Ok(DroppedBlendPcurves::default());
     }
-    let surface_tolerances: HashMap<_, _> = brep
-        .procedural_surfaces
-        .iter()
-        .filter_map(|procedural| Some((&procedural.id, procedural.cache_fit_tolerance()?.get())))
-        .collect();
-    let caches: HashMap<_, _> = brep
-        .surfaces
-        .iter()
-        .filter(|surface| recharted.contains(&surface.id))
-        .filter_map(|surface| match &surface.geometry {
-            SurfaceGeometry::Procedural {
-                construction,
-                cache: Some(SolvedSurfaceGeometry::Nurbs(cache)),
-            } => Some((
-                surface.id.clone(),
-                (
-                    cache,
-                    surface_tolerances.get(construction).copied().unwrap_or(0.0),
-                ),
-            )),
-            _ => None,
-        })
-        .collect();
+    let caches = nurbs_caches(brep, recharted);
     let chart_tolerances: HashMap<_, _> = brep
         .procedural_curves
         .iter()
@@ -3357,21 +3337,6 @@ pub(super) fn transfer_charted_blend_pcurves_with_solves(
         .map(|((slot, side, _, _, _, _), restated)| (slot, side, restated))
         .collect();
     let coedges = coedge_pcurves_on_caches(ctx, solves, brep, &caches, &chart_tolerances, linear)?;
-    let turned = parametric_edges_on_caches(ctx, brep, &caches, linear)?;
-    for (slot, side, pcurve) in turned {
-        brep.procedural_curves[slot].edit_definition(|definition| {
-            if let ProceduralCurveDefinition::SurfaceCurve {
-                family:
-                    cadmpeg_ir::geometry::surface_curves::SurfaceCurveFamily::Parametric {
-                        context, ..
-                    },
-                ..
-            } = definition
-            {
-                context.set_unmapped_pcurve(side, Some(pcurve));
-            }
-        });
-    }
     let mut support = 0;
     for (slot, side, restated) in moved {
         support += usize::from(restated.is_none());
@@ -3385,6 +3350,59 @@ pub(super) fn transfer_charted_blend_pcurves_with_solves(
     Ok(DroppedBlendPcurves { support, coedges })
 }
 
+/// The NURBS cache and its fit tolerance of each of `surfaces` that has one.
+fn nurbs_caches<'a>(
+    brep: &'a ProjectedBrep,
+    surfaces: &std::collections::HashSet<cadmpeg_ir::ids::SurfaceId>,
+) -> HashMap<cadmpeg_ir::ids::SurfaceId, (&'a cadmpeg_ir::geometry::nurbs::NurbsSurface, f64)> {
+    use cadmpeg_ir::geometry::{SolvedSurfaceGeometry, SurfaceGeometry};
+    let tolerances: HashMap<_, _> = brep
+        .procedural_surfaces
+        .iter()
+        .filter_map(|procedural| Some((&procedural.id, procedural.cache_fit_tolerance()?.get())))
+        .collect();
+    brep.surfaces
+        .iter()
+        .filter(|surface| surfaces.contains(&surface.id))
+        .filter_map(|surface| match &surface.geometry {
+            SurfaceGeometry::Procedural {
+                construction,
+                cache: Some(SolvedSurfaceGeometry::Nurbs(cache)),
+            } => Some((
+                surface.id.clone(),
+                (cache, tolerances.get(construction).copied().unwrap_or(0.0)),
+            )),
+            _ => None,
+        })
+        .collect()
+}
+
+/// Move the parametric edge curves on the blends in `cached` into the turn of
+/// the spine that the cache of their blend covers.
+///
+/// This holds for every blend that receives a cache, also for one that no
+/// intersection chart runs on.
+pub(super) fn turn_parametric_edges_onto_caches(
+    ctx: &DecodeContext<'_>,
+    brep: &mut ProjectedBrep,
+    cached: &std::collections::HashSet<cadmpeg_ir::ids::SurfaceId>,
+) -> Result<(), CodecError> {
+    use cadmpeg_ir::geometry::procedural_curves::ProceduralCurveDefinition;
+    use cadmpeg_ir::geometry::surface_curves::SurfaceCurveFamily;
+    for (slot, side, pcurve) in parametric_edges_on_caches(ctx, brep, cached)? {
+        brep.procedural_curves[slot].edit_definition(|definition| {
+            if let ProceduralCurveDefinition::SurfaceCurve {
+                family: SurfaceCurveFamily::Parametric { context, .. },
+                ..
+            } = definition
+            {
+                context.set_unmapped_pcurve(side, Some(pcurve));
+            }
+        });
+    }
+    Ok(())
+}
+
 /// The pcurves of the parametric edge curves on blends whose spine closes, in
 /// the turn of the spine that the cache covers.
 ///
@@ -3395,13 +3413,14 @@ pub(super) fn transfer_charted_blend_pcurves_with_solves(
 fn parametric_edges_on_caches(
     ctx: &DecodeContext<'_>,
     brep: &ProjectedBrep,
-    caches: &HashMap<cadmpeg_ir::ids::SurfaceId, (&cadmpeg_ir::geometry::nurbs::NurbsSurface, f64)>,
-    linear: f64,
+    cached: &std::collections::HashSet<cadmpeg_ir::ids::SurfaceId>,
 ) -> Result<Vec<(usize, usize, cadmpeg_ir::geometry::pcurve::PcurveGeometry)>, CodecError> {
     use cadmpeg_ir::geometry::pcurve::PcurveGeometry;
     use cadmpeg_ir::geometry::procedural_curves::ProceduralCurveDefinition;
     use cadmpeg_ir::geometry::procedural_surfaces::ProceduralSurfaceDefinition;
     use cadmpeg_ir::geometry::surface_curves::SurfaceCurveFamily;
+    let linear = cadmpeg_ir::units::Tolerances::default().linear.get();
+    let caches = nurbs_caches(brep, cached);
     let mut found = Vec::new();
     for (slot, procedural) in brep.procedural_curves.iter().enumerate() {
         let ProceduralCurveDefinition::SurfaceCurve {
@@ -3493,11 +3512,39 @@ fn parametric_edges_on_caches(
             .tolerance
             .map_or(linear, cadmpeg_ir::scalar::PositiveLength::get);
         let moved = PcurveGeometry::Nurbs { nurbs: moved };
-        if ends_reach_on_cache(ctx, &moved, cache, own + fit_tolerance, (ends, None))? {
+        if ends_reach_on_cache(ctx, &moved, cache, own + fit_tolerance, ends)? {
             turned.push((slot, side, moved));
         }
     }
     Ok(turned)
+}
+
+/// Whether the ends of `pcurve` lie on `cache` within `allowed` of `ends`, in
+/// either order.
+fn ends_reach_on_cache(
+    ctx: &DecodeContext<'_>,
+    pcurve: &cadmpeg_ir::geometry::pcurve::PcurveGeometry,
+    cache: &cadmpeg_ir::geometry::nurbs::NurbsSurface,
+    allowed: f64,
+    ends: [cadmpeg_ir::math::Point3; 2],
+) -> Result<bool, CodecError> {
+    let Some(domain) = pcurve.parameter_domain(ctx)? else {
+        return Ok(false);
+    };
+    let mut images = [None; 2];
+    for (image, parameter) in images.iter_mut().zip(domain.endpoints()) {
+        if let Some(uv) = super::super::evaluate::pcurve_uv(ctx, pcurve, parameter)? {
+            *image =
+                super::super::evaluate::nurbs_surface_point(ctx, cache, uv.get().u, uv.get().v)?;
+        }
+    }
+    let [Some(first), Some(last)] = images else {
+        return Ok(false);
+    };
+    let reaches = |a: cadmpeg_ir::math::Point3, b: cadmpeg_ir::math::Point3| {
+        first.get().distance(a) <= allowed && last.get().distance(b) <= allowed
+    };
+    Ok(reaches(ends[0], ends[1]) || reaches(ends[1], ends[0]))
 }
 
 /// The parameter length of one turn of a closed spine.

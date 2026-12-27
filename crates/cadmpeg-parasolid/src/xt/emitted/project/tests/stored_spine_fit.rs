@@ -33,7 +33,7 @@ fn key(name: &str) -> String {
     format!("test:model:entity#synthetic:{name}")
 }
 
-fn plane(name: &str, normal: Vector3) -> Surface {
+pub(super) fn plane(name: &str, normal: Vector3) -> Surface {
     Surface {
         id: SurfaceId::mint(key(name)).unwrap(),
         source_object: None,
@@ -141,9 +141,14 @@ pub(super) fn corners([low, high]: [f64; 2], side: f64) -> [Point3; 4] {
 }
 
 /// Add to the last surface of `brep` a face bounded by the contact lines and
-/// the chords of the end sections at `corners([low, high], side)`.
-pub(super) fn add_face(brep: &mut ProjectedBrep, name: &str, [low, high]: [f64; 2], side: f64) {
-    let corners = corners([low, high], side);
+/// the chords of the end sections at `corners(span, side)`.
+pub(super) fn add_face(brep: &mut ProjectedBrep, name: &str, span: [f64; 2], side: f64) {
+    add_face_over(brep, name, corners(span, side));
+}
+
+/// Add to the last surface of `brep` a face bounded by the chords between
+/// `corners`.
+pub(super) fn add_face_over(brep: &mut ProjectedBrep, name: &str, corners: [Point3; 4]) {
     let surface = brep.surfaces.last().unwrap().id.clone();
     let vertices: Vec<_> = corners
         .iter()
