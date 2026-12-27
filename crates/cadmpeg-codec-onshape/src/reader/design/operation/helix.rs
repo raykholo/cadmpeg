@@ -241,6 +241,12 @@ fn on_circle(source: &Source<'_>, context: &Context<'_, '_>) -> Reading<Placed> 
                 "helix startPoint and the circle of axisType CIRCLE state different radii".into(),
             );
         }
+        let axial = dot(topology::sub(start, circle.center), z);
+        if axial.abs() > START_ON_CIRCLE_TOLERANCE_MM {
+            return Err(
+                "helix startPoint lies off the plane of the circle of axisType CIRCLE".into(),
+            );
+        }
         return Ok(placed);
     }
     let (start, assumed) = match turned(source, context, circle.radius)? {

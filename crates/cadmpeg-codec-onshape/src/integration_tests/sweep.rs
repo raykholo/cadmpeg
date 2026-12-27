@@ -1212,6 +1212,38 @@ fn a_circle_axis_takes_a_start_angle_or_a_start_point_on_the_circle() {
     review::validate(result);
 }
 
+/// A helix about the 3 mm circle of a model edge at z = 2 mm that starts at the sketch point
+/// `start`, which lies 3 mm from the axis at z = 0.
+#[test]
+fn a_start_point_off_the_plane_of_the_circle_is_refused() {
+    let bytes = review::edit(
+        &helix_rows(
+            &helix_face_bundle("CW", false, "2"),
+            &["entities", "helixType", "startAngle"],
+            &[
+                json!({"parameterId":"axisType","value":"CIRCLE"}),
+                json!({"parameterId":"circle","queries":[{"deterministicIds":["ring-low"]}]}),
+                json!({"parameterId":"pathType","value":"TURNS_PITCH"}),
+                json!({"parameterId":"startType","value":"START_POINT"}),
+                json!({"parameterId":"startPoint","queries":[sketch_pick("start", "VERTEX")]}),
+            ],
+        ),
+        |path, value| {
+            if path.ends_with("bodydetails/2.json") {
+                value["bodies"][0]["edges"][0]["curve"]["normal"] =
+                    json!({"x":0.0,"y":0.0,"z":1.0});
+            } else if path.ends_with("/features.json") {
+                for entity in value["features"][1]["entities"].as_array_mut().unwrap() {
+                    if entity["entityId"] == "start" {
+                        entity["y"] = json!(0.0);
+                    }
+                }
+            }
+        },
+    );
+    assert_helix_refused(&bytes, "startPoint lies off the plane of the circle");
+}
+
 #[test]
 fn contradictory_helix_starts_are_refused_by_name() {
     let point = json!({"parameterId":"startPoint","queries":[sketch_pick("start", "VERTEX")]});
