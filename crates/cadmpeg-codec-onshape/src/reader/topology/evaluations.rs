@@ -22,6 +22,7 @@ use crate::loss::OnshapeLossCode;
 use crate::reader::id;
 
 mod boundaries;
+mod input_picks;
 
 impl Inputs<'_> {
     pub(in crate::reader) fn evaluations(
@@ -50,21 +51,15 @@ impl Inputs<'_> {
         let mut previous = Position::Start(
             ContainerId::mint(id("container", "Part Studio")).map_err(CodecError::malformed)?,
         );
-        for (ordinal, feature) in self.features.iter().enumerate() {
-            let Some(native) = feature.get("featureId").and_then(Value::as_str) else {
-                continue;
-            };
-            let feature_id = id("feature", native);
-            let Some(decoded) = ir
-                .design
-                .features
-                .iter()
-                .find(|f| f.id.as_str() == feature_id)
-            else {
-                continue;
-            };
-            let feature_id = decoded.id.clone();
-            let changes_state = !decoded.is_stateless();
+        let steps = self.steps(ir);
+        let held = current_inputs(&steps, &current, &previous);
+        for Step {
+            ordinal,
+            native,
+            feature_id,
+            changes_state,
+        } in steps
+        {
             if self.indices.contains(&ordinal)
                 && !current.contains(&previous)
                 && !emitted.contains(&previous)
@@ -115,8 +110,8 @@ impl Inputs<'_> {
                     ),
                 }
             }
-            if decoded_state.as_ref() == Some(&previous) {
-                resolve_shell_faces(ir, &feature_id, &chain.state().names)?;
+            if decoded_state.as_ref() == Some(&previous) && !held.contains(&previous) {
+                input_picks::resolve(ir, &feature_id, &chain.state().names)?;
             }
             if changes_state {
                 previous = Position::After(Member::Feature(feature_id));
@@ -146,42 +141,61 @@ impl Inputs<'_> {
         });
         Ok(())
     }
+
+    /// The Part Studio features that the design states, in timeline order.
+    fn steps(&self, ir: &CadIr) -> Vec<Step<'_>> {
+        self.features
+            .iter()
+            .enumerate()
+            .filter_map(|(ordinal, feature)| {
+                let native = feature.get("featureId").and_then(Value::as_str)?;
+                let feature_id = id("feature", native);
+                let decoded = ir
+                    .design
+                    .features
+                    .iter()
+                    .find(|f| f.id.as_str() == feature_id)?;
+                let feature_id = decoded.id.clone();
+                let changes_state = !decoded.is_stateless();
+                Some(Step {
+                    ordinal,
+                    native,
+                    feature_id,
+                    changes_state,
+                })
+            })
+            .collect()
+    }
 }
 
-fn resolve_shell_faces(
-    ir: &mut CadIr,
-    feature: &FeatureId,
-    names: &BTreeMap<EntityRef, NameEntry>,
-) -> Result<(), CodecError> {
-    use cadmpeg_ir::design::feature::FeatureOperation;
-    use cadmpeg_ir::design::selection::{Anchor, Members, Picks};
+/// A Part Studio feature that the design states.
+struct Step<'a> {
+    ordinal: usize,
+    native: &'a str,
+    feature_id: FeatureId,
+    /// Whether the state after the feature differs from the state before it.
+    changes_state: bool,
+}
 
-    let Some(feature) = ir.design.features.iter_mut().find(|f| f.id == *feature) else {
-        return Ok(());
-    };
-    let FeatureOperation::Shell(shell) = &mut feature.definition.operation else {
-        return Ok(());
-    };
-    if shell.removed.at != Anchor::Input {
-        return Ok(());
+/// The input states that are also the state at one of the `current` positions.
+/// The model geometry holds such a state under its own ids, so no pick of it
+/// resolves to a rollback entity.
+fn current_inputs(steps: &[Step<'_>], current: &[Position], start: &Position) -> Vec<Position> {
+    let mut previous = start.clone();
+    let mut held = Vec::new();
+    if current.contains(&previous) {
+        held.push(previous.clone());
     }
-    let Picks::Named(members) = &shell.removed.picks else {
-        return Ok(());
-    };
-    let mut picks = members.clone().into_vec();
-    for picked in &mut picks {
-        if picked.native.is_none() {
-            continue;
+    for step in steps {
+        let position = Position::After(Member::Feature(step.feature_id.clone()));
+        if step.changes_state {
+            previous = position.clone();
         }
-        let mut matches = names.iter().filter(|(entity, name)| {
-            matches!(entity, EntityRef::Face(_)) && name.native == picked.native
-        });
-        if let (Some((face, _)), None) = (matches.next(), matches.next()) {
-            picked.resolved = Some(vec![face.clone()]);
+        if current.contains(&position) {
+            held.push(previous.clone());
         }
     }
-    shell.removed.picks = Picks::Named(Members::new(picks).map_err(CodecError::malformed)?);
-    Ok(())
+    held
 }
 
 type Owners = BTreeMap<BodyId, ProductDefinitionId>;
