@@ -96,7 +96,62 @@
       "declared_measures": [],
       "drawings": [],
       "mass_properties": [],
-      "occurrences": [],
+      "occurrences": [
+        {
+          "id": "iges:model:occurrence#D7:0:D5",
+          "name": "CHILDINS",
+          "overrides": [],
+          "prototype": "iges:model:product-definition#D3",
+          "transform": [
+            [
+              0.5,
+              0.0,
+              0.0,
+              1.0
+            ],
+            [
+              0.0,
+              0.5,
+              0.0,
+              2.0
+            ],
+            [
+              0.0,
+              0.0,
+              0.5,
+              3.0
+            ]
+          ],
+          "visible": true
+        },
+        {
+          "id": "iges:model:occurrence#D9",
+          "name": "PARENTIN",
+          "overrides": [],
+          "prototype": "iges:model:product-definition#D7",
+          "transform": [
+            [
+              2.0,
+              0.0,
+              0.0,
+              10.0
+            ],
+            [
+              0.0,
+              2.0,
+              0.0,
+              20.0
+            ],
+            [
+              0.0,
+              0.0,
+              2.0,
+              30.0
+            ]
+          ],
+          "visible": true
+        }
+      ],
       "physical_materials": [],
       "physics_scenes": [],
       "pmi": [],
@@ -119,9 +174,37 @@
         {
           "bodies": [],
           "bom_properties": {},
+          "id": "iges:model:product-definition#D3",
+          "instance_bodies": [],
+          "label": "CHILD",
+          "occurrences": [],
+          "source_name": "CHILD",
+          "storage": {
+            "kind": "embedded"
+          }
+        },
+        {
+          "bodies": [],
+          "bom_properties": {},
+          "id": "iges:model:product-definition#D7",
+          "instance_bodies": [],
+          "label": "PARENT",
+          "occurrences": [
+            "iges:model:occurrence#D7:0:D5"
+          ],
+          "source_name": "PARENT",
+          "storage": {
+            "kind": "embedded"
+          }
+        },
+        {
+          "bodies": [],
+          "bom_properties": {},
           "id": "iges:model:product-definition#root",
           "instance_bodies": [],
-          "occurrences": [],
+          "occurrences": [
+            "iges:model:occurrence#D9"
+          ],
           "storage": {
             "document": {},
             "kind": "file"

@@ -643,7 +643,10 @@ fn metadata_losses(ir: &CadIr) -> Vec<LossNote> {
             if definition.label.is_some() {
                 fields.push("label");
             }
-        } else if definition.label.is_some() && definition.source_name.is_some() {
+        } else if definition.label.is_some()
+            && definition.source_name.is_some()
+            && definition.label != definition.source_name
+        {
             fields.push("source_name");
         }
         if !fields.is_empty() {

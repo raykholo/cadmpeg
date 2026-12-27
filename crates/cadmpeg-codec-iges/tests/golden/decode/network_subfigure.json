@@ -49,7 +49,35 @@
       "declared_measures": [],
       "drawings": [],
       "mass_properties": [],
-      "occurrences": [],
+      "occurrences": [
+        {
+          "id": "iges:model:occurrence#D3",
+          "name": "NETINST",
+          "overrides": [],
+          "prototype": "iges:model:product-definition#D1",
+          "transform": [
+            [
+              2.0,
+              0.0,
+              0.0,
+              1.0
+            ],
+            [
+              0.0,
+              2.0,
+              0.0,
+              2.0
+            ],
+            [
+              0.0,
+              0.0,
+              2.0,
+              3.0
+            ]
+          ],
+          "visible": true
+        }
+      ],
       "physical_materials": [],
       "physics_scenes": [],
       "pmi": [],
@@ -59,9 +87,23 @@
         {
           "bodies": [],
           "bom_properties": {},
+          "id": "iges:model:product-definition#D1",
+          "instance_bodies": [],
+          "label": "NET",
+          "occurrences": [],
+          "source_name": "NET",
+          "storage": {
+            "kind": "embedded"
+          }
+        },
+        {
+          "bodies": [],
+          "bom_properties": {},
           "id": "iges:model:product-definition#root",
           "instance_bodies": [],
-          "occurrences": [],
+          "occurrences": [
+            "iges:model:occurrence#D3"
+          ],
           "storage": {
             "document": {},
             "kind": "file"
