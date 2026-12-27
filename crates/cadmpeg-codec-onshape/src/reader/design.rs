@@ -294,9 +294,20 @@ impl<'a> Source<'a> {
     /// The flag states the second travel in the sense that `oppositeDirection`
     /// states the first, and an absent flag reads as true. Where
     /// [`Self::second_direction_is_established`] fails, that sense is assumed.
+    /// A `secondDirectionOppositeExtrudeDirection` that states another travel is refused.
+    /// The flag of a sheet-metal extrusion states a reversal against the first travel.
     fn second_travels_with_first(&self, reversed: bool) -> Reading<bool> {
         let key = "secondDirectionOppositeDirection";
+        if self.record.get("featureType").and_then(Value::as_str) == Some("sheetMetalStart") {
+            return Ok(self.flag(key)? != reversed);
+        }
         let opposite = features::parameter(self.record, key).is_err() || self.flag(key)?;
+        let other = "secondDirectionOppositeExtrudeDirection";
+        if features::parameter(self.record, other).is_ok() && self.flag(other)? != opposite {
+            return Err(
+                "the direction rows state different travels of the second extrude side".into(),
+            );
+        }
         Ok(opposite == reversed)
     }
 

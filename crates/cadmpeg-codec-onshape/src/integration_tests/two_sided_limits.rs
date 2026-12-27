@@ -84,6 +84,41 @@ fn a_blind_second_side_takes_its_sign_from_the_two_direction_flags() {
 }
 
 #[test]
+fn direction_rows_that_disagree_about_the_second_side_are_refused() {
+    // An absent `secondDirectionOppositeDirection` reads as true.
+    for (stated, extrude, agree) in [
+        (Some(true), true, true),
+        (Some(false), false, true),
+        (None, true, true),
+        (Some(true), false, false),
+        (Some(false), true, false),
+        (None, false, false),
+    ] {
+        let mut rows = vec![
+            json!({"parameterId":"endBound","value":"BLIND"}),
+            json!({"parameterId":"depth","expression":"5 mm"}),
+            json!({"parameterId":"oppositeDirection","value":false}),
+            json!({"parameterId":"hasSecondDirection","value":true}),
+            json!({"parameterId":"secondDirectionBound","value":"BLIND"}),
+            json!({"parameterId":"secondDirectionDepth","expression":"3 mm"}),
+            json!({"parameterId":"secondDirectionOppositeExtrudeDirection","value":extrude}),
+        ];
+        rows.extend(
+            stated.map(
+                |value| json!({"parameterId":"secondDirectionOppositeDirection","value":value}),
+            ),
+        );
+        let result = decode(&two_sided(false, &rows));
+        assert_eq!(
+            design_operation(result.ir(), "Sides")["kind"] == "extrude",
+            agree,
+            "{stated:?} {extrude}"
+        );
+        validate(result);
+    }
+}
+
+#[test]
 fn an_absent_second_direction_flag_reads_as_opposite() {
     for reversed in [false, true] {
         let result = decode(&two_sided(

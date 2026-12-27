@@ -1745,7 +1745,9 @@ and negative where they travel the same way.
 `secondDirectionOppositeDirection` in an `extrude` states the travel of the
 second side in the sense that `oppositeDirection` states the travel of the first
 side. An absent `secondDirectionOppositeDirection` reads as true. The two sides
-travel apart where the flags differ and travel the same way where they agree:
+travel apart where the flags differ and travel the same way where they agree. An
+extrude whose `secondDirectionOppositeExtrudeDirection` states another travel
+than that reading stays native:
 
 | `bodyType` | `oppositeDirection` | second flag | the two sides |
 | --- | --- | --- | --- |
