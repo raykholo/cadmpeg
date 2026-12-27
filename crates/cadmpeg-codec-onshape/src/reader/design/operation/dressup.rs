@@ -149,7 +149,22 @@ pub(super) fn fillet(source: &Source<'_>, context: &Context<'_, '_>) -> Reading<
         ));
     }
     let length = |key, role| positive_length(source, context, key, role);
+    let face_ids: Vec<&str> = ids
+        .iter()
+        .copied()
+        .filter(|id| {
+            input
+                .as_deref()
+                .is_some_and(|state| state.face_ids.contains(*id))
+        })
+        .collect();
     if source.peek_flag("isVariable") == Ok(true) {
+        if !face_ids.is_empty() {
+            return Err(Refusal::new(
+                Cause::Parameter("entities".into()),
+                "entities: a variable fillet is read on edges only, and a query selects a face",
+            ));
+        }
         if source
             .peek_tag("blendControlType")
             .is_some_and(|control| control != "RADIUS")
@@ -203,15 +218,6 @@ pub(super) fn fillet(source: &Source<'_>, context: &Context<'_, '_>) -> Reading<
     };
     let tangent = source.flag("tangentPropagation")?;
     let stated = features::parameter(source.record, "tangentPropagation").is_ok();
-    let face_ids: Vec<&str> = ids
-        .iter()
-        .copied()
-        .filter(|id| {
-            input
-                .as_deref()
-                .is_some_and(|state| state.face_ids.contains(*id))
-        })
-        .collect();
     let edges = if !face_ids.is_empty() {
         let edge_ids: Vec<&str> = ids
             .iter()
