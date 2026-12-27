@@ -35,9 +35,7 @@ fn check_owners(ir: &CadIr, path: Option<&str>) -> Vec<ProductDefinitionId> {
     let expected = [scope.clone(), scope.clone(), inner.clone(), inner.clone()];
     let mut owners = Vec::new();
     for (step, owner) in STEPS.into_iter().zip(expected) {
-        let native = format!(
-            "f3d:{prefix}FusionAssetName[Active]/Design1/BulkStream.dat:design-parameter-scope#{step}"
-        );
+        let record = format!(":{step}");
         let feature = ir
             .design
             .features
@@ -46,7 +44,8 @@ fn check_owners(ir: &CadIr, path: Option<&str>) -> Vec<ProductDefinitionId> {
                 feature
                     .native_ref
                     .as_ref()
-                    .is_some_and(|id| id.as_str() == native)
+                    .is_some_and(|id| cadmpeg_f3d_native::ids::member_key(id.as_str()) == path)
+                    && feature.id.as_str().ends_with(&record)
             })
             .expect("each stored step is a feature");
         assert_eq!(feature.component.as_ref(), Some(&owner));
