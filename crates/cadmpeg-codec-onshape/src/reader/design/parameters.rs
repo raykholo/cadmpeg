@@ -84,8 +84,12 @@ pub(super) fn project(
 }
 
 /// Whether a feature assigns `parameter` as a variable of the scope.
+///
+/// A second assignment of a name has an owner, as a suppressed one has.
 fn assigned(parameter: &Parameter) -> bool {
-    parameter.owner.is_none() && parameter.row.timeline.is_some()
+    parameter.row.timeline.is_some()
+        && (parameter.owner.is_none()
+            || matches!(parameter.kind, Kind::Variable { active: true, .. }))
 }
 
 /// The place of each parameter in its owner's list, or in the scope's.

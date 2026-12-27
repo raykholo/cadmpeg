@@ -809,7 +809,6 @@ fn repeated_assignments_have_no_captured_variable_table_position() {
         .design
         .parameters
         .iter()
-        .filter(|parameter| parameter.owner.is_none())
         .map(|parameter| {
             (
                 parameter.name.as_ref().unwrap().as_str(),
@@ -818,7 +817,7 @@ fn repeated_assignments_have_no_captured_variable_table_position() {
         })
         .collect();
     variables.sort();
-    assert_eq!(variables, [("a", Some(0)), ("x", None)]);
+    assert_eq!(variables, [("a", Some(0)), ("x", None), ("x", None)]);
     review::validate(result);
 }
 
@@ -957,7 +956,15 @@ fn edited_values(
     rows: &Value,
     edit: impl Fn(&mut Value),
 ) -> Vec<(String, Value)> {
-    let bytes = edit_members(&fixture("plate-fillet"), |members| {
+    values_of(variables, &assigning(variables, rows, edit))
+}
+
+fn assigning(
+    variables: &[(&str, &str, &str, &str)],
+    rows: &Value,
+    edit: impl Fn(&mut Value),
+) -> Vec<u8> {
+    edit_members(&fixture("plate-fillet"), |members| {
         let mut features: Value =
             json::from_slice(members.get("partstudios/studio/features.json").unwrap()).unwrap();
         for (index, (name, kind, key, expression)) in variables.iter().enumerate() {
@@ -981,8 +988,11 @@ fn edited_values(
             "partstudios/studio/variables.json".into(),
             json::to_vec(&json!({"variables": rows})).unwrap(),
         );
-    });
-    let result = review::decode(&bytes);
+    })
+}
+
+fn values_of(variables: &[(&str, &str, &str, &str)], bytes: &[u8]) -> Vec<(String, Value)> {
+    let result = review::decode(bytes);
     let values = json::to_value(&result.ir().design.parameters)
         .unwrap()
         .as_array()
@@ -1048,6 +1058,34 @@ fn the_variable_table_gives_no_value_to_a_name_that_two_features_assign() {
         values.iter().all(|(_, value)| value.is_null()),
         "{values:?}"
     );
+}
+
+// The snapshot states the values at the end of the history: its value is that of the first
+// assignment only when no later feature assigns the name again. A length without a unit has no
+// other value, so the assignment is refused and its reader is blocked.
+#[test]
+fn the_snapshot_gives_no_value_to_a_name_that_two_features_assign() {
+    let blocked = |variables: &[(&str, &str, &str, &str)]| {
+        let bytes = super::snapshot::with_snapshot(
+            &assigning(variables, &json!([]), |_| {}),
+            json!({"schemaVersion":1,"entityIds":[],"entities":[],"createdBy":{},
+                "variables":{"gap":0.0508},"sketchPlanes":{}}),
+        );
+        let result = review::decode(&bytes);
+        let blocked = result
+            .report()
+            .losses
+            .iter()
+            .filter(|loss| loss.message.contains("unresolved latest binding"))
+            .count();
+        review::validate(result);
+        blocked
+    };
+    let first = ("gap", "LENGTH", "lengthValue", "2");
+    let reader = ("reach", "LENGTH", "lengthValue", "#gap");
+    let second = ("gap", "LENGTH", "lengthValue", "3");
+    assert_eq!(blocked(&[first, reader]), 0);
+    assert_eq!(blocked(&[first, reader, second]), 1);
 }
 
 fn assignment<'a>(features: &'a mut Value, id: &str) -> &'a mut Value {

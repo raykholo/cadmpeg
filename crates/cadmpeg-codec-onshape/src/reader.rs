@@ -853,6 +853,11 @@ fn studio_in(
         .unwrap_or(Value::Null);
     let timeline_vars =
         variables::timeline_defined_names(bundle, &studio_manifest, folder, &prefix, features);
+    history.bound_once = timeline_vars
+        .iter()
+        .filter(|(_, bindings)| **bindings == 1)
+        .map(|(name, _)| name.clone())
+        .collect();
     variables::load_local_table(
         bundle,
         &prefix,
