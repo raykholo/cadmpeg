@@ -1819,7 +1819,8 @@ parameters where the record stores an expression. The decoder charges
 `axisType=CIRCLE` takes the axis and the radius from one selected circle: a
 sketch circle, a sketch arc, or a circular edge of the input state. The decoder
 takes the one query list of the record that selects a circle, other than
-`startPoint` and `endPoint`; two such lists retain the native form. The helix
+`startPoint` and `endPoint`; two such lists, or a list that the decoder cannot
+compare with the input state, retain the native form. The helix
 advances along the stored circle normal and starts at the circle center plane.
 Its start on the circle is the sketch x axis for a sketch circle, the
 counterclockwise start for a sketch arc, and the stored start point for an edge.

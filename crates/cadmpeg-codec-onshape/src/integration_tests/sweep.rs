@@ -1097,6 +1097,20 @@ fn a_circle_axis_takes_a_start_angle_or_a_start_point_on_the_circle() {
     review::validate(result);
 }
 
+#[test]
+fn a_second_selection_without_a_readable_input_state_refuses_the_circle_axis() {
+    let other = json!({"parameterId":"edge","queries":[{"deterministicIds":["other"]}]});
+    let bytes = review::edit(
+        &helix_circle_bundle(std::slice::from_ref(&other)),
+        |path, value| {
+            if path.ends_with("bodydetails/2.json") {
+                value["microversionId"] = json!({"theId":"another-microversion"});
+            }
+        },
+    );
+    assert_helix_refused(&bytes, "has a selection that is not read");
+}
+
 /// A helix about the 3 mm circle of a model edge at z = 2 mm that starts at the sketch point
 /// `start`, which lies 3 mm from the axis at z = 0.
 #[test]
