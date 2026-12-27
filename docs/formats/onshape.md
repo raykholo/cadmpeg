@@ -614,7 +614,9 @@ operand in `externalSecond`. An external operand of a
 `COINCIDENT` constraint can occupy either operand position. A `MIRROR`
 constraint states `localFirst` and `localSecond` symmetric about the sketch
 line `localMirror`, or about the line that `externalMirror` names outside the
-sketch; both operands are points or both are curves of one kind.
+sketch; both operands are points or both are curves of one kind. Two splines are
+symmetric only when their degrees agree and their knots, scaled to one range,
+agree in the direction in which their control points agree.
 `MAJOR_DIAMETER` and `MINOR_DIAMETER` store an ellipse diameter in `length`.
 
 A constraint operand names a point by its stored `startPointId`, `endPointId`

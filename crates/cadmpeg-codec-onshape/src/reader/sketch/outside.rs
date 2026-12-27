@@ -25,6 +25,8 @@ const OPERAND_TOLERANCE_MM: f64 = 1e-6;
 const OPERAND_ANGLE_TOLERANCE: f64 = 1e-6;
 /// The sine below which a stored direction is parallel or normal to a sketch.
 const OPERAND_PARALLEL_TOLERANCE: f64 = 1e-9;
+/// How far the knots of a spline and of its image can differ, on the range 0 to 1.
+const KNOT_TOLERANCE: f64 = 1e-9;
 
 /// The deterministic ids of the default planes, with the planes' names.
 const DEFAULT_PLANE_IDS: [(&str, &str); 3] = [("JCC", "Front"), ("JDC", "Top"), ("JEC", "Right")];
@@ -594,6 +596,20 @@ pub(super) fn dimension(
     }
 }
 
+/// The knots of a spline, scaled to the range 0 to 1.
+fn unit_knots(knots: &[Value]) -> Mapping<Vec<f64>> {
+    let stated: Option<Vec<f64>> = knots.iter().map(Value::as_f64).collect();
+    let stated = stated.ok_or("a mirrored sketch spline states a knot that is no number")?;
+    let (Some(first), Some(last)) = (stated.first().copied(), stated.last().copied()) else {
+        return Err("a mirrored sketch spline states no knots".into());
+    };
+    let length = last - first;
+    if !(length > 0.0 && length.is_finite()) {
+        return Err("the knots of a mirrored sketch spline have no length".into());
+    }
+    Ok(stated.iter().map(|knot| (knot - first) / length).collect())
+}
+
 /// Requires `second` to be the image of `first` in the line of `operand`.
 pub(super) fn require_mirrored(
     first: &Locus,
@@ -670,17 +686,41 @@ pub(super) fn require_mirrored(
                     && near(image(end), other_start)
             }
             (
-                SolvedGeometry::Nurbs { points, .. },
-                SolvedGeometry::Nurbs { points: others, .. },
+                SolvedGeometry::Nurbs {
+                    degree,
+                    knots,
+                    points,
+                },
+                SolvedGeometry::Nurbs {
+                    degree: other_degree,
+                    knots: other_knots,
+                    points: others,
+                },
             ) => {
+                let (knots, mut other_knots) = (unit_knots(knots)?, unit_knots(other_knots)?);
+                let same = |a: &[f64], b: &[f64]| {
+                    a.len() == b.len()
+                        && a.iter()
+                            .zip(b)
+                            .all(|(a, b)| (a - b).abs() <= KNOT_TOLERANCE)
+                };
+                let forward = same(&knots, &other_knots);
+                other_knots.reverse();
+                for knot in &mut other_knots {
+                    *knot = 1.0 - *knot;
+                }
+                let backward = same(&knots, &other_knots);
                 let images: Vec<_> = points.iter().map(|p| image([p.u, p.v])).collect();
                 let others: Vec<_> = others.iter().map(|p| [p.u, p.v]).collect();
-                images.len() == others.len()
-                    && (images.iter().zip(&others).all(|(a, b)| near(*a, *b))
-                        || images
-                            .iter()
-                            .zip(others.iter().rev())
-                            .all(|(a, b)| near(*a, *b)))
+                degree.as_u64().is_some()
+                    && degree.as_u64() == other_degree.as_u64()
+                    && images.len() == others.len()
+                    && (forward && images.iter().zip(&others).all(|(a, b)| near(*a, *b))
+                        || backward
+                            && images
+                                .iter()
+                                .zip(others.iter().rev())
+                                .all(|(a, b)| near(*a, *b)))
             }
             _ => {
                 return Err(format!(
