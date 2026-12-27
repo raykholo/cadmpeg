@@ -702,15 +702,21 @@ states `center2d` and `radius`; an `skText` states `lowerLeftCornerPosition2d`,
 the decoder takes its angles from the solved points that `startPointId` and
 `endPointId` name. An `skEllipticalArc` states no radii, and an
 `skSplineSegment` states no control points. The decoder keeps the listed radii
-or control points when the solved end points agree with them. A solved
+or control points when the solved end points agree with them. The end points do
+not prove the inner control points of a spline. They do not prove the minor
+radius of an ellipse when both lie on its major axis, or the major radius when
+both lie on its minor axis. In these cases the decoder charges
+`sketch.solution-unread` for the kept values. A solved
 `skEllipticalArc` whose end points lie on it in one sense only gives the sense
 in which its parameters count. A line segment or
 circular arc without a solved row keeps the geometry of `features.json` without
 a loss when the solved points of its ends, and of the centre of an arc, lie
 where that geometry puts them. A solved entity that is otherwise missing, has
 another form, or does not agree keeps the geometry of `features.json` and
-charges `sketch.solution-unread`. A suppressed sketch without a solved row
-charges no loss.
+charges `sketch.solution-unread`. A `sketches.json` whose `sketches` array is
+empty, absent, or unreadable charges each sketch in this way. A bundle without
+`sketches.json` charges none, and neither does a suppressed sketch without a
+solved row.
 
 The parameters of a circular arc count from the direction `xDir`, `yDir`
 counterclockwise, or clockwise where `clockwise` is `true`. The parameters of an

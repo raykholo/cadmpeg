@@ -191,8 +191,9 @@ fn an_elliptical_arc_moves_only_while_the_listed_radii_reach_its_solved_ends() {
 }
 
 #[test]
-fn a_spline_whose_solved_end_moved_keeps_its_control_points_with_a_loss() {
-    for (end, moved) in [(0.01, false), (0.011, true)] {
+fn a_spline_keeps_its_control_points_with_a_loss() {
+    // The solved ends say nothing of the inner control point, also where they did not move.
+    for end in [0.01, 0.011] {
         let listed = listed_segment(
             0.0,
             1.0,
@@ -206,8 +207,61 @@ fn a_spline_whose_solved_end_moved_keeps_its_control_points_with_a_loss() {
         ];
         let (entity, report) = applied(&listed, &solved, false);
         assert_eq!(entity, listed);
-        assert_eq!(charged(&report), usize::from(moved));
+        assert_eq!(charged(&report), 1);
     }
+}
+
+// The point at `t` is (4 cos t, minor sin t). At 0 and half a turn it does not depend on the minor
+// radius, and at a quarter and three quarters it does not depend on the major radius.
+#[test]
+fn an_elliptical_arc_whose_ends_do_not_state_a_radius_charges_a_loss() {
+    for (start, end, ends, losses) in [
+        (0.0, PI, [[0.004, 0.0], [-0.004, 0.0]], 1),
+        (FRAC_PI_2, 3.0 * FRAC_PI_2, [[0.0, 0.002], [0.0, -0.002]], 1),
+        (0.0, FRAC_PI_2, [[0.004, 0.0], [0.0, 0.002]], 0),
+    ] {
+        let listed = listed_segment(
+            start,
+            end,
+            &json!({"btType":"BTCurveGeometryEllipse-1189","clockwise":false,"radius":0.004,
+                "minorRadius":0.002,"xCenter":0.0,"yCenter":0.0,"xDir":1.0,"yDir":0.0}),
+        );
+        let solved = [
+            point("curve.start", ends[0][0], ends[0][1]),
+            point("curve.end", ends[1][0], ends[1][1]),
+            segment(
+                "skEllipticalArc",
+                start,
+                end,
+                &json!({"center2d":{"x":0.0,"y":0.0},"majorAxis2d":{"x":1.0,"y":0.0}}),
+            ),
+        ];
+        let (entity, report) = applied(&listed, &solved, false);
+        assert!(close(&entity["geometry"]["minorRadius"], 0.002));
+        assert_eq!(charged(&report), losses, "{start} {end}");
+    }
+}
+
+#[test]
+fn a_solved_file_without_readable_sketches_charges_each_active_sketch() {
+    let listed = json!({"btType":"BTMSketchPoint-158","entityId":"curve","x":0.001,"y":0.0});
+    let losses = |response: Option<&Value>, suppressed: bool| {
+        let mut history = json!({"features":[{"btType":"BTMSketch-151","featureId":"sketch",
+            "suppressed":suppressed,"entities":[listed]}]});
+        let mut report = Report::default();
+        apply(&mut history, response, &mut report);
+        charged(&report)
+    };
+    for response in [
+        json!({"sketches":[]}),
+        json!({"sketches":"none"}),
+        json!({}),
+        json!({"sketches":[{"featureId":"sketch","entities":"none"}]}),
+    ] {
+        assert_eq!(losses(Some(&response), false), 1, "{response}");
+        assert_eq!(losses(Some(&response), true), 0, "{response}");
+    }
+    assert_eq!(losses(None, false), 0);
 }
 
 #[test]

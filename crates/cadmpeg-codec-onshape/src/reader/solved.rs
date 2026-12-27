@@ -18,6 +18,9 @@ use std::f64::consts::{PI, TAU};
 /// How far an end point of a curve can lie from its solved end point, in metres.
 const SOLVED_END_TOLERANCE_M: f64 = 1e-9;
 
+/// The part of a radius that an end point must state to prove the radius.
+const RADIUS_PROOF: f64 = 1e-3;
+
 type Row = Map<String, Value>;
 type Solved<'a> = BTreeMap<&'a str, &'a Value>;
 
@@ -80,22 +83,23 @@ pub(crate) fn apply(history: &mut Value, response: Option<&Value>, report: &mut 
                 .unwrap_or("without entityId")
                 .to_owned();
             // A studio without a solved sketch charges no unread solution.
-            let result = if solved.is_empty() {
-                Ok(false)
+            let result = if response.is_none() {
+                Ok(Proof::default())
             } else {
                 solution
                     .ok_or_else(|| "the solved sketch is missing or repeated".to_owned())
                     .and_then(|solution| match solution.get(id.as_str()) {
                         Some(row) => solve(entity, row, solution),
-                        None if unmoved(entity, solution) == Ok(true) => Ok(false),
+                        None if unmoved(entity, solution) == Ok(true) => Ok(Proof::default()),
                         None => Err("the solved sketch has no such entity".into()),
                     })
             };
-            let proven = result == Ok(true);
-            if let Err(reason) = result {
+            let sense_proven = result.as_ref().is_ok_and(|proof| proof.sense);
+            let unread = result.map_or_else(Some, |proof| proof.unstated.map(str::to_owned));
+            if let Some(reason) = unread {
                 kept.push(format!("{id}: {reason}"));
             }
-            if !proven && read_counterclockwise(entity) {
+            if !sense_proven && read_counterclockwise(entity) {
                 assumed.push(id);
             }
         }
@@ -141,9 +145,17 @@ fn read_counterclockwise(entity: &mut Value) -> bool {
     true
 }
 
-/// Writes the solved `row` over `entity`. Returns whether the solved end points
-/// prove the sense in which the curve runs.
-fn solve(entity: &mut Value, row: &Value, solution: &Solved<'_>) -> Mapping<bool> {
+/// What the solved sketch proves of one entity.
+#[derive(Clone, Copy, Default)]
+struct Proof {
+    /// The solved end points of an elliptical arc lie on it in one sense only.
+    sense: bool,
+    /// The part of the listed geometry that the solved sketch does not state.
+    unstated: Option<&'static str>,
+}
+
+/// Writes the solved `row` over `entity`.
+fn solve(entity: &mut Value, row: &Value, solution: &Solved<'_>) -> Mapping<Proof> {
     let changes = changes(entity, row, solution)?;
     let entity = entity
         .as_object_mut()
@@ -159,7 +171,7 @@ fn solve(entity: &mut Value, row: &Value, solution: &Solved<'_>) -> Mapping<bool
             geometry.insert("clockwise".to_owned(), Value::Bool(false));
         }
     }
-    Ok(changes.sense_proven)
+    Ok(changes.proof)
 }
 
 fn write(row: &mut Row, fields: Vec<(&'static str, f64)>) -> Mapping<()> {
@@ -178,8 +190,7 @@ struct Changes {
     /// The solved ends prove that the curve runs counterclockwise against its
     /// listed `clockwise`.
     counterclockwise: bool,
-    /// The solved end points of an elliptical arc lie on it in one sense only.
-    sense_proven: bool,
+    proof: Proof,
 }
 
 fn changes(entity: &Value, row: &Value, solution: &Solved<'_>) -> Mapping<Changes> {
@@ -328,16 +339,30 @@ fn ellipse(
     if !(forward || clockwise && mirrored) {
         return Err("the solved ends are not on an ellipse with the listed radii".into());
     }
+    let stated = |part: fn(f64) -> f64| {
+        span.iter()
+            .any(|(_, parameter)| part(*parameter).abs() > RADIUS_PROOF)
+    };
+    let unstated = if !stated(f64::sin) {
+        Some("the solved ends do not state the minor radius")
+    } else if !stated(f64::cos) {
+        Some("the solved ends do not state the major radius")
+    } else {
+        None
+    };
     Ok(Changes {
         entity: span,
         geometry: vec![("xCenter", x), ("yCenter", y), ("xDir", dx), ("yDir", dy)],
         counterclockwise: clockwise && forward && !mirrored,
-        sense_proven: forward != mirrored,
+        proof: Proof {
+            sense: forward != mirrored,
+            unstated,
+        },
     })
 }
 
-/// A spline. The solved sketch states no control points, so the listed ones
-/// hold only where the end points are still the same.
+/// A spline. The solved sketch states no control points. The listed ones stay
+/// where the end points are still the same, and the inner ones are not proven.
 fn spline(entity: &Value, listed: &Value, row: &Value, solution: &Solved<'_>) -> Mapping<Changes> {
     let controls = rows(listed, "controlPoints")?
         .iter()
@@ -348,7 +373,13 @@ fn spline(entity: &Value, listed: &Value, row: &Value, solution: &Solved<'_>) ->
     };
     let [start, end] = ends(entity, row, solution)?;
     if meets([*x0, *y0], start) && meets([*x1, *y1], end) {
-        Ok(Changes::default())
+        Ok(Changes {
+            proof: Proof {
+                sense: false,
+                unstated: Some("the solved spline has the same ends and states no control points"),
+            },
+            ..Changes::default()
+        })
     } else {
         Err("the solved spline ends at other points and states no control points".into())
     }
