@@ -2009,6 +2009,9 @@ selection stays refused when a listed curve is missing, when no listed curve
 bounds a present region, when no region or more than one region borders all the
 listed curves on their sides, when the sketch has a curve of another kind, or
 when its curves lie on one another or meet closer than the reader can separate.
+It also stays refused when an edge of the sketched face divides that region, or
+when such an edge is not read and can divide it. The reading with a missing
+curve below has the same condition.
 Descriptions of one deterministic id that give one region select it once.
 
 A region query can name a boundary curve that neither the sketch in

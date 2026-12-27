@@ -9,6 +9,7 @@ use std::f64::consts::TAU;
 
 use serde_json::Value;
 
+use super::closing::undivided;
 use super::{
     id, kind, operation, rows, sketch, text, topology, Edge, FaceRegion, Mapping, Recovery, Ring,
     RingUse, SketchEntityId, SolvedSketch, TrimmedRegion, BUDGET_LOSS,
@@ -177,6 +178,16 @@ fn select(
             "{count} the curves {names} on the stated sides"
         )));
     };
+    net.face_area(*face)
+        .and_then(|area| {
+            undivided(
+                solved,
+                area,
+                |faced, recovery| bordering_all(faced, named, recovery),
+                recovery,
+            )
+        })
+        .map_err(unarranged)?;
     net.region(*face, recovery).map_err(unarranged)
 }
 

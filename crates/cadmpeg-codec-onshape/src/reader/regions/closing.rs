@@ -37,6 +37,39 @@ fn gap(net: &Net, listed: &Edge, recovery: &mut Recovery) -> Mapping<String> {
     })
 }
 
+/// Refuses a region of `area` that an edge of the sketched face divides or can divide.
+/// `find` gives the faces that the same pick names in the net with the face edges.
+pub(super) fn undivided(
+    solved: &SolvedSketch,
+    area: f64,
+    find: impl FnOnce(&Net, &mut Recovery) -> Mapping<Vec<usize>>,
+    recovery: &mut Recovery,
+) -> Mapping<()> {
+    let faced = match &solved.face {
+        Ok(edges) if edges.is_empty() => return Ok(()),
+        Ok(edges) => Net::new(solved, edges, recovery),
+        Err(reason) => Err(reason.clone()),
+    }
+    .map_err(|reason| {
+        if reason == BUDGET_LOSS {
+            reason
+        } else {
+            format!(
+                "the edges of the sketched face can divide the region and are not used: {reason}"
+            )
+        }
+    })?;
+    let whole = match find(&faced, recovery)?.as_slice() {
+        [face] => (faced.face_area(*face)? - area).abs() <= EPS_SAME_AREA * area,
+        _ => false,
+    };
+    if whole {
+        Ok(())
+    } else {
+        Err("the edges of the sketched face divide the region that the sketch curves close".into())
+    }
+}
+
 /// The one region that borders the part `listed` of a sketch curve on its stated side.
 pub(super) fn region(
     solved: &SolvedSketch,
@@ -45,46 +78,32 @@ pub(super) fn region(
 ) -> Mapping<TrimmedRegion> {
     let drawn = Net::new(solved, &[], recovery)?;
     let found = bordered(&drawn, listed)?;
+    if let Some(face) = found {
+        undivided(
+            solved,
+            drawn.face_area(face)?,
+            |faced, _| Ok(faced.bordering(listed).into_iter().collect()),
+            recovery,
+        )?;
+        return drawn.region(face, recovery);
+    }
     let edges = match &solved.face {
-        Ok(edges) if edges.is_empty() => {
-            return match found {
-                Some(face) => drawn.region(face, recovery),
-                None => Err(gap(&drawn, listed, recovery)?),
-            };
-        }
+        Ok(edges) if edges.is_empty() => return Err(gap(&drawn, listed, recovery)?),
         Ok(edges) => Net::new(solved, edges, recovery),
         Err(reason) => Err(reason.clone()),
     };
-    let faced = match (found, edges) {
-        (_, Ok(net)) => net,
-        (_, Err(reason)) if reason == BUDGET_LOSS => return Err(reason),
-        (Some(_), Err(reason)) => {
-            return Err(format!(
-                "the edges of the sketched face can divide the region and are not used: {reason}"
-            ));
-        }
-        (None, Err(reason)) => {
+    let faced = match edges {
+        Ok(net) => net,
+        Err(reason) if reason == BUDGET_LOSS => return Err(reason),
+        Err(reason) => {
             let gap = gap(&drawn, listed, recovery)?;
             return Err(format!(
                 "{gap}; the edges of the sketched face are not used: {reason}"
             ));
         }
     };
-    let Some(face) = found else {
-        return match bordered(&faced, listed)? {
-            Some(face) => faced.region(face, recovery),
-            None => Err(gap(&faced, listed, recovery)?),
-        };
-    };
-    let area = drawn.face_area(face)?;
-    let whole = match bordered(&faced, listed) {
-        Ok(Some(face)) => (faced.face_area(face)? - area).abs() <= EPS_SAME_AREA * area,
-        _ => false,
-    };
-    if !whole {
-        return Err(
-            "the edges of the sketched face divide the region that the sketch curves close".into(),
-        );
+    match bordered(&faced, listed)? {
+        Some(face) => faced.region(face, recovery),
+        None => Err(gap(&faced, listed, recovery)?),
     }
-    drawn.region(face, recovery)
 }
