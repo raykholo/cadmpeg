@@ -31,6 +31,10 @@ cadmpeg_ir::loss_codes! {
     OccurrenceExpansionDepthTruncated => "occurrence.expansion-depth-truncated",
     OccurrenceRootInferenceBlocked => "occurrence.root-inference-blocked",
     OccurrencePlacementMalformed => "occurrence.placement-malformed",
+    ProductMemberNotRepresented => "product.member-not-represented",
+    ProductNameNotRepresented => "product.name-not-represented",
+    ProductNameAmbiguous => "product.name-ambiguous",
+    ProductBodyOwnershipAmbiguous => "product.body-ownership-ambiguous",
     EntityRetainedUnprojected => "entity.retained-unprojected",
     EntityOutsideEnvelope => "entity.outside-envelope",
     EntityNotProjected => "entity.not-projected",
@@ -171,6 +175,10 @@ impl IgesLossCode {
             | Self::OccurrenceExpansionDepthTruncated
             | Self::OccurrenceRootInferenceBlocked
             | Self::OccurrencePlacementMalformed
+            | Self::ProductMemberNotRepresented
+            | Self::ProductNameNotRepresented
+            | Self::ProductNameAmbiguous
+            | Self::ProductBodyOwnershipAmbiguous
             | Self::EntityRetainedUnprojected
             | Self::EntityOutsideEnvelope
             | Self::EntityNotProjected
@@ -296,9 +304,13 @@ impl IgesLossCode {
             | Self::OccurrenceRootInferenceBlocked
             | Self::OccurrencePlacementMalformed
             | Self::ProjectionInvalid => LossTaxonomy::DecodeDiagnostic,
-            Self::FaceNameAmbiguous | Self::WriterFaceNameNotRepresented => {
-                LossTaxonomy::MetadataNotTransferred
+            Self::ProductMemberNotRepresented | Self::ProductBodyOwnershipAmbiguous => {
+                LossTaxonomy::ObjectRecordsUntransferred
             }
+            Self::ProductNameNotRepresented
+            | Self::ProductNameAmbiguous
+            | Self::FaceNameAmbiguous
+            | Self::WriterFaceNameNotRepresented => LossTaxonomy::MetadataNotTransferred,
             Self::EntityRetainedUnprojected
             | Self::EntityOutsideEnvelope
             | Self::EntityNotProjected => LossTaxonomy::RecordNotTyped,

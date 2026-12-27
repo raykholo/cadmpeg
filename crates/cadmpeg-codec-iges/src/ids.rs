@@ -11,8 +11,8 @@ use std::fmt;
 
 use cadmpeg_ir::ids::{
     AppearanceBindingId, AppearanceId, BodyId, CoedgeId, CurveId, EdgeId, FaceId, IdentityKey,
-    LoopId, PcurveId, PmiId, PointId, ProceduralCurveId, ProceduralSurfaceId, RegionId, ShellId,
-    SurfaceId, VertexId,
+    LoopId, OccurrenceId, PcurveId, PmiId, PointId, ProceduralCurveId, ProceduralSurfaceId,
+    ProductDefinitionId, RegionId, ShellId, SurfaceId, VertexId,
 };
 
 pub(crate) fn directory_lookup_key<'a>(
@@ -88,6 +88,7 @@ pub(crate) enum Word {
     PlacedDirectrix,
     PlacedGeneratrix,
     PlacedSource,
+    Root,
     Start,
 }
 
@@ -104,6 +105,7 @@ impl Word {
             Self::PlacedDirectrix => "placed-directrix",
             Self::PlacedGeneratrix => "placed-generatrix",
             Self::PlacedSource => "placed-source",
+            Self::Root => "root",
             Self::Start => "start",
         }
     }
@@ -265,6 +267,20 @@ macro_rules! minter {
     };
 }
 
+minter!(
+    /// The product definition named by this key.
+    product_definition,
+    ProductDefinitionId,
+    "model",
+    "product-definition"
+);
+minter!(
+    /// The occurrence named by this key.
+    occurrence,
+    OccurrenceId,
+    "model",
+    "occurrence"
+);
 minter!(
     /// The body named by this key.
     body,

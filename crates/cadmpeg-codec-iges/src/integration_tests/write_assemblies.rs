@@ -440,3 +440,487 @@ fn flattened_children_reduce_the_emitted_definition_depth() {
         .iter()
         .all(|definition| definition["depth"] == 0));
 }
+
+#[test]
+fn read_subfigures_own_one_block_and_measure_both_placed_volumes() {
+    use cadmpeg_measure::select::Selection;
+    use cadmpeg_measure::test_support::round_trip::measured_selection;
+
+    let mut ir = unit_cube().unwrap();
+    let mut block = ProductDefinition::new(definition_id("block"), Storage::Embedded);
+    block.source_name = Some("Block".into());
+    block.bodies = vec![ir.geometry.bodies[0].id.clone()];
+    let mut root = ProductDefinition::root(definition_id("root"), ExternalDocument::default());
+    root.occurrences = vec![occurrence_id("first"), occurrence_id("second")];
+    ir.model.product_definitions = vec![root, block];
+    ir.model.occurrences = vec![
+        occurrence(
+            "first",
+            "block",
+            [[1., 0., 0., 0.], [0., 1., 0., 0.], [0., 0., 1., 0.]],
+        ),
+        occurrence(
+            "second",
+            "block",
+            [[2., 0., 0., 25.], [0., 2., 0., 0.], [0., 0., 2., 0.]],
+        ),
+    ];
+    ir.model.occurrences[0].name = Some("first use".into());
+    ir.model.occurrences[1].name = Some("second use".into());
+    let (_, _, read) = written(&ir, IgesVersion::V5_3);
+    assert_valid_model(read.ir());
+    let model = &read.ir().model;
+    assert_eq!(model.product_definitions.len(), 2);
+    assert_eq!(model.occurrences.len(), 2);
+    assert_eq!(read.ir().geometry.bodies.len(), 1);
+    let root = model
+        .product_definitions
+        .iter()
+        .find(|d| d.is_root())
+        .unwrap();
+    assert!(root.bodies.is_empty());
+    assert_eq!(root.occurrences.len(), 2);
+    let block = model
+        .product_definitions
+        .iter()
+        .find(|d| !d.is_root())
+        .unwrap();
+    assert_eq!(block.source_name.as_deref(), Some("Block"));
+    assert_eq!(block.label.as_deref(), Some("Block"));
+    assert_eq!(block.bodies, vec![read.ir().geometry.bodies[0].id.clone()]);
+    assert!(block.occurrences.is_empty());
+    let prototype = measured("definition block", read.ir()).unwrap();
+    close(
+        prototype.bodies()[0]
+            .volume()
+            .as_ref()
+            .and_then(Quantity::measured)
+            .unwrap()
+            .value()
+            .value
+            .get(),
+        1000.,
+    );
+    for (index, expected_volume) in [1000., 8000.].into_iter().enumerate() {
+        let actual = &model.occurrences[index];
+        let expected = &ir.model.occurrences[index];
+        assert_eq!(actual.prototype, block.id);
+        assert_eq!(actual.name, expected.name);
+        assert_eq!(actual.visible, Some(true));
+        assert_eq!(
+            actual.transform.unwrap().affine_rows(),
+            expected.transform.unwrap().affine_rows()
+        );
+        let report = measured_selection(
+            "placed block",
+            read.ir(),
+            &Selection {
+                occurrence: Some(actual.id.clone()),
+                ..Selection::default()
+            },
+        )
+        .unwrap();
+        assert_eq!(report.bodies().len(), 1);
+        close(
+            report.bodies()[0]
+                .volume()
+                .as_ref()
+                .and_then(Quantity::measured)
+                .unwrap()
+                .value()
+                .value
+                .get(),
+            expected_volume,
+        );
+    }
+}
+
+#[test]
+fn read_existing_writer_assembly_preserves_local_graph_and_hidden_names() {
+    let mut ir = assembly();
+    ir.model.occurrences.pop();
+    ir.model.product_definitions[0].occurrences.pop();
+    ir.model.occurrences[0].visible = Some(false);
+    ir.model.occurrences[0].name = Some("parent placement".into());
+    ir.model.occurrences[1].name = Some("turned placement".into());
+    ir.model.occurrences[2].name = Some("shifted placement".into());
+    let (_, _, read) = written(&ir, IgesVersion::V5_3);
+    assert_valid_model(read.ir());
+    assert_eq!(read.ir().model.product_definitions.len(), 3);
+    assert_eq!(read.ir().model.occurrences.len(), 3);
+    let definitions = &read.ir().model.product_definitions;
+    let parent = definitions
+        .iter()
+        .find(|d| d.source_name.as_deref() == Some("parent"))
+        .unwrap();
+    let part = definitions
+        .iter()
+        .find(|d| d.source_name.as_deref() == Some("shared part"))
+        .unwrap();
+    let root = definitions.iter().find(|d| d.is_root()).unwrap();
+    assert!(root.bodies.is_empty());
+    assert!(parent.bodies.is_empty());
+    assert_eq!(part.bodies.len(), 1);
+    assert_eq!(root.occurrences.len(), 1);
+    assert_eq!(parent.occurrences.len(), 2);
+    for (owner, originals) in [
+        (root, &ir.model.occurrences[..1]),
+        (parent, &ir.model.occurrences[1..]),
+    ] {
+        for (id, original) in owner.occurrences.iter().zip(originals) {
+            let actual = read
+                .ir()
+                .model
+                .occurrences
+                .iter()
+                .find(|o| &o.id == id)
+                .unwrap();
+            assert_eq!(actual.name, original.name);
+            assert_eq!(actual.visible, Some(original.visible.unwrap_or(true)));
+            for (a, e) in actual
+                .transform
+                .unwrap()
+                .affine_rows()
+                .iter()
+                .flatten()
+                .zip(original.transform.unwrap().affine_rows().iter().flatten())
+            {
+                close(*a, *e);
+            }
+        }
+    }
+    for (id, expected_volume) in parent.occurrences.iter().zip([8000., 1000.]) {
+        let report = cadmpeg_measure::test_support::round_trip::measured_selection(
+            "nested placed body",
+            read.ir(),
+            &cadmpeg_measure::select::Selection {
+                occurrence: Some(id.clone()),
+                ..Default::default()
+            },
+        )
+        .unwrap();
+        assert_eq!(report.bodies().len(), 1);
+        close(
+            report.bodies()[0]
+                .volume()
+                .as_ref()
+                .and_then(Quantity::measured)
+                .unwrap()
+                .value()
+                .value
+                .get(),
+            expected_volume,
+        );
+    }
+}
+
+#[test]
+fn read_two_level_file_composes_definition_and_instance_transforms_once() {
+    use crate::test_support::test_owned::{
+        owned_spec_with_fields, DirectoryFields, FIXTURE_GLOBAL,
+    };
+    let read = decode(owned_spec_with_fields(
+        "POINT@00010000 116,0,0,0;\nLEAF@00000200 308,0,4HLeaf,1,1;\nCHILD@00010000 408,3,1,2,3,2;\nPARENT@00000200 308,1,6HParent,1,5;\nROOT 408,7,10,20,30,3;\nFRAME 124,0,-1,0,4,1,0,0,5,0,0,1,6;",
+        FIXTURE_GLOBAL,
+        DirectoryFields { transforms: &[(3, 11)], ..DirectoryFields::default() },
+    ));
+    assert_valid_model(read.ir());
+    let model = &read.ir().model;
+    assert_eq!(model.product_definitions.len(), 3);
+    assert_eq!(model.occurrences.len(), 2);
+    let parent = model
+        .product_definitions
+        .iter()
+        .find(|d| d.source_name.as_deref() == Some("Parent"))
+        .unwrap();
+    let root = model
+        .product_definitions
+        .iter()
+        .find(|d| d.is_root())
+        .unwrap();
+    let lookup = |id: &OccurrenceId| model.occurrences.iter().find(|o| &o.id == id).unwrap();
+    let child = lookup(&parent.occurrences[0]);
+    let top = lookup(&root.occurrences[0]);
+    let placed = top
+        .transform
+        .unwrap()
+        .compose(child.transform.unwrap())
+        .unwrap();
+    let origin = placed.apply_point(Point3::new(0., 0., 0.)).unwrap().get();
+    close(origin.x, 37.);
+    close(origin.y, 56.);
+    close(origin.z, 75.);
+    let point = placed.apply_point(Point3::new(1., 0., 0.)).unwrap().get();
+    close(point.x, 37.);
+    close(point.y, 62.);
+    close(point.z, 75.);
+}
+
+#[test]
+fn read_cycle_and_missing_definition_keep_other_roots() {
+    use crate::test_support::test_owned::owned_spec;
+    let read = decode(owned_spec(
+        "LOOP@00000200 308,0,4HLoop,1,3;\nRECURSE 408,1;\nGOOD@00000200 308,0,4HGood,0;\nGOODUSE 408,5;\nMISSING 408,99;",
+    ));
+    assert_valid_model(read.ir());
+    assert_eq!(read.ir().model.occurrences.len(), 1);
+    let good = read
+        .ir()
+        .model
+        .product_definitions
+        .iter()
+        .find(|d| !d.is_root())
+        .unwrap();
+    assert_eq!(good.source_name.as_deref(), Some("Good"));
+    assert_eq!(read.ir().model.occurrences[0].prototype, good.id);
+    assert!(read
+        .report()
+        .losses
+        .iter()
+        .any(|loss| loss.code == record_unreadable_kind()));
+    assert!(read
+        .report()
+        .losses
+        .iter()
+        .any(|loss| loss.code == IgesLossCode::OccurrencePlacementMalformed.kind()));
+}
+
+#[test]
+fn read_invalid_scale_preserves_valid_instance() {
+    use crate::test_support::test_owned::owned_spec;
+    for scale in ["0", "-1", "1.E309"] {
+        let read = decode(owned_spec(&format!(
+            "PART@00000200 308,0,4HPart,0;\nGOOD 408,1,0,0,0,1;\nBAD 408,1,0,0,0,{scale};"
+        )));
+        assert_valid_model(read.ir());
+        assert_eq!(read.ir().model.occurrences.len(), 1);
+        assert!(read
+            .report()
+            .losses
+            .iter()
+            .any(|l| l.code == IgesLossCode::OccurrencePlacementMalformed.kind()));
+    }
+}
+
+#[test]
+fn read_without_instances_keeps_all_bodies_at_the_document_root() {
+    let (_, _, read) = written(&unit_cube().unwrap(), IgesVersion::V5_3);
+    assert_valid_model(read.ir());
+    assert!(read.ir().model.occurrences.is_empty());
+    assert_eq!(read.ir().model.product_definitions.len(), 1);
+    assert_eq!(
+        read.ir().model.product_definitions[0].bodies,
+        vec![read.ir().geometry.bodies[0].id.clone()]
+    );
+    assert!(!read
+        .report()
+        .losses
+        .iter()
+        .any(|l| l.code == IgesLossCode::ProductMemberNotRepresented.kind()));
+}
+
+#[test]
+fn read_non_body_members_remain_in_their_existing_projection_with_a_loss() {
+    use crate::test_support::test_drawing_and_trimming::nested_subfigure_file;
+    let read = decode(nested_subfigure_file());
+    assert_valid_model(read.ir());
+    assert_eq!(read.ir().geometry.curves.len(), 1);
+    assert!(read.ir().geometry.bodies.is_empty());
+    let root = read
+        .ir()
+        .model
+        .product_definitions
+        .iter()
+        .find(|d| d.is_root())
+        .unwrap();
+    assert!(root.bodies.is_empty());
+    assert_eq!(read.ir().model.occurrences.len(), 2);
+    assert!(read
+        .report()
+        .losses
+        .iter()
+        .any(|l| l.code == IgesLossCode::ProductMemberNotRepresented.kind()));
+}
+
+#[test]
+fn read_deep_definitions_keep_the_graph_beyond_native_world_expansion() {
+    use crate::test_support::test_owned::{owned_test_file, OwnedTestEntity};
+    let mut entities = Vec::new();
+    for depth in 0..70 {
+        let name = format!("Level{depth}");
+        let members = if depth == 0 {
+            "0".into()
+        } else {
+            format!("1,{}", 4 * depth - 1)
+        };
+        entities.push(OwnedTestEntity::new(
+            308,
+            0,
+            "",
+            "00000200",
+            format!("308,{depth},{}H{name},{members};", name.len()),
+        ));
+        let status = if depth == 69 { "00000000" } else { "00010000" };
+        entities.push(OwnedTestEntity::new(
+            408,
+            0,
+            "",
+            status,
+            format!("408,{},1,0,0,1;", 4 * depth + 1),
+        ));
+    }
+    let read = decode(owned_test_file(&entities));
+    assert_valid_model(read.ir());
+    assert_eq!(read.ir().model.product_definitions.len(), 71);
+    assert_eq!(read.ir().model.occurrences.len(), 70);
+    assert_eq!(
+        read.ir()
+            .model
+            .product_definitions
+            .iter()
+            .filter(|d| d.is_root())
+            .count(),
+        1
+    );
+    assert!(read
+        .report()
+        .losses
+        .iter()
+        .any(|l| l.code == IgesLossCode::OccurrenceExpansionDepthTruncated.kind()));
+}
+
+#[test]
+fn read_network_placements_keep_connection_metadata_native_with_a_loss() {
+    use crate::test_support::test_drawing_and_trimming::network_subfigure_file;
+    let read = decode(network_subfigure_file());
+    assert_valid_model(read.ir());
+    assert_eq!(read.ir().model.occurrences.len(), 1);
+    assert_eq!(read.ir().model.product_definitions.len(), 2);
+    assert_eq!(arena(&read, "network_definitions").len(), 1);
+    assert_eq!(arena(&read, "network_instances").len(), 1);
+    assert!(read
+        .report()
+        .losses
+        .iter()
+        .any(|l| l.code == IgesLossCode::ProductMemberNotRepresented.kind()));
+}
+
+#[test]
+fn read_product_names_do_not_select_conflicts_or_guess_a_character_set() {
+    use crate::test_support::test_owned::owned_spec;
+    let read = decode(owned_spec(
+        "PART@00000200 308,0,2Hµ,0;\nUSE 408,1,0,0,0,1,0,2,5,7;\nNAME1/15@00010200 406,1,3Hone;\nNAME2/15@00010200 406,1,3Htwo;",
+    ));
+    assert_valid_model(read.ir());
+    let part = read
+        .ir()
+        .model
+        .product_definitions
+        .iter()
+        .find(|d| !d.is_root())
+        .unwrap();
+    assert_eq!(part.source_name, None);
+    assert_eq!(part.label, None);
+    assert_eq!(read.ir().model.occurrences[0].name, None);
+    for code in [
+        IgesLossCode::ProductNameNotRepresented,
+        IgesLossCode::ProductNameAmbiguous,
+    ] {
+        assert!(read.report().losses.iter().any(|l| l.code == code.kind()));
+    }
+}
+
+#[test]
+fn read_unit_scaling_overflow_has_a_placement_loss_and_keeps_other_instances() {
+    use crate::test_support::test_owned::{owned_spec_with_global, FIXTURE_GLOBAL};
+    let global = String::from_utf8(FIXTURE_GLOBAL.to_vec())
+        .unwrap()
+        .replace("2,2HMM", "1,2HIN");
+    let read = decode(owned_spec_with_global(
+        "PART@00000200 308,0,4HPart,0;\nGOOD 408,1,1,2,3,1;\nOVERFLOW 408,1,1.E308,0,0,1;",
+        global.as_bytes(),
+    ));
+    assert_valid_model(read.ir());
+    assert_eq!(read.ir().model.occurrences.len(), 1);
+    let rows = read.ir().model.occurrences[0]
+        .transform
+        .unwrap()
+        .affine_rows();
+    for (actual, expected) in [rows[0][3], rows[1][3], rows[2][3]]
+        .into_iter()
+        .zip([25.4, 50.8, 76.2])
+    {
+        close(actual, expected);
+    }
+    assert!(read
+        .report()
+        .losses
+        .iter()
+        .any(|l| l.code == IgesLossCode::OccurrencePlacementMalformed.kind()));
+}
+
+#[test]
+fn read_malformed_members_suppress_root_inference() {
+    use crate::test_support::test_owned::owned_spec;
+    let read = decode(owned_spec(
+        "BAD@00000200 308,0,3HBad,1,99;\nGOOD@00000200 308,0,4HGood,0;\nUSE 408,3;",
+    ));
+    assert_valid_model(read.ir());
+    assert!(read.ir().model.occurrences.is_empty());
+    assert_eq!(read.ir().model.product_definitions.len(), 1);
+    assert!(read
+        .report()
+        .losses
+        .iter()
+        .any(|l| l.code == IgesLossCode::OccurrenceRootInferenceBlocked.kind()));
+}
+
+#[test]
+fn read_arrays_remain_native_with_an_explicit_product_loss() {
+    use crate::test_support::test_owned::owned_spec;
+    for (parameters, arena_name) in [
+        ("412,1,1,0,0,0,2,2,10,10,0,0,0;", "rectangular_arrays"),
+        (
+            "414,1,3,0,0,0,5,0,1.5707963267948966,0,0;",
+            "circular_arrays",
+        ),
+    ] {
+        let read = decode(owned_spec(&format!(
+            "LINE 110,0,0,0,1,0,0;\nARRAY {parameters}\nPART@00000200 308,0,4HPart,1,3;\nUSE 408,5;"
+        )));
+        assert_valid_model(read.ir());
+        assert_eq!(arena(&read, arena_name).len(), 1);
+        assert_eq!(read.ir().model.occurrences.len(), 1);
+        assert!(read
+            .report()
+            .losses
+            .iter()
+            .any(|l| l.code == IgesLossCode::ProductMemberNotRepresented.kind()));
+    }
+}
+
+#[test]
+fn read_definition_composition_overflow_preserves_a_finite_placement() {
+    use crate::test_support::test_owned::{
+        owned_spec_with_fields, DirectoryFields, FIXTURE_GLOBAL,
+    };
+    let read = decode(owned_spec_with_fields(
+        "PART@00000200 308,0,4HPart,0;\nGOOD 408,1,-1.E308,0,0,1;\nBAD 408,1,1.E308,0,0,1;\nFRAME 124,1,0,0,1.E308,0,1,0,0,0,0,1,0;",
+        FIXTURE_GLOBAL,
+        DirectoryFields { transforms: &[(1, 7)], ..DirectoryFields::default() },
+    ));
+    assert_valid_model(read.ir());
+    assert_eq!(read.ir().model.occurrences.len(), 1);
+    close(
+        read.ir().model.occurrences[0]
+            .transform
+            .unwrap()
+            .affine_rows()[0][3],
+        0.,
+    );
+    assert!(read
+        .report()
+        .losses
+        .iter()
+        .any(|l| l.code == IgesLossCode::OccurrencePlacementMalformed.kind()));
+}

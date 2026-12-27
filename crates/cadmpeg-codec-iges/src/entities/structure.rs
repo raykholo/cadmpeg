@@ -3633,9 +3633,12 @@ pub(super) fn project(
         ctx,
     )?;
 
+    products::project(ir, inputs, &decoded, sequences, &mut losses, ctx)?;
+
     Ok((ProjectionOutcome { decoded, losses }, placement_rejections))
 }
 
+mod products;
 mod subfigures;
 #[cfg(test)]
 mod tests;
