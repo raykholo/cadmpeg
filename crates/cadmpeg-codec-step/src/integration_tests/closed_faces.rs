@@ -446,10 +446,10 @@ fn spindle_pole_domain(sense: Sense, reversed_frame: bool) {
     let apple =
         2.0 * PI * (minor * minor * height - height.powi(3) / 3.0 + major * minor * minor * angle);
     let lemon = apple - 2.0 * PI * PI * major * minor * minor;
-    let volume = if (sense == Sense::Forward) != reversed_frame {
-        apple
-    } else {
+    let volume = if (sense == Sense::Forward) == reversed_frame {
         lemon
+    } else {
+        apple
     };
     let mut ir = CadIr::empty();
     let torus = TorusSurface::try_new(

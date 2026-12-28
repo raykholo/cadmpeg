@@ -150,8 +150,9 @@ pub(super) fn bounds_closed_profile(
     let ProceduralSurfaceDefinition::AxisRevolution(revolution) = procedural.definition() else {
         return false;
     };
-    let Some([_, Some(start), _, Some(end)]) =
-        procedural.record_bounds().map(|bounds| bounds.get())
+    let Some([_, Some(start), _, Some(end)]) = procedural
+        .record_bounds()
+        .map(cadmpeg_ir::geometry::RecordBounds::get)
     else {
         return false;
     };
