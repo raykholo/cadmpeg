@@ -1910,3 +1910,81 @@ fn an_unknown_variable_control_stays_a_native_option() {
     }));
     validate(result);
 }
+
+fn charges(result: &cadmpeg_ir::codec::DecodeResult, code: &str) -> usize {
+    let losses = result.report().losses.iter();
+    losses.filter(|loss| loss.code.local_code() == code).count()
+}
+
+#[test]
+fn an_extrude_charges_each_side_that_no_stored_rule_gives_a_sign() {
+    let draft = [
+        json!({"parameterId":"hasDraft","value":true}),
+        json!({"parameterId":"draftAngle","expression":"5 deg"}),
+        json!({"parameterId":"draftPullDirection","value":true}),
+    ];
+    let offset = [
+        json!({"parameterId":"endBoundEntityFace","queries":[{"deterministicIds":["limit-face"]}]}),
+        json!({"parameterId":"hasOffset","value":true}),
+        json!({"parameterId":"offsetDistance","expression":"2 mm"}),
+        json!({"parameterId":"offsetOppositeDirection","value":false}),
+    ];
+    for (drafted, translated) in [(false, false), (true, false), (false, true), (true, true)] {
+        let bytes = part_studio("plate-fillet", |document| {
+            let extrude = &mut document["features"][1];
+            if drafted {
+                rows(extrude).extend(draft.clone());
+            }
+            if translated {
+                parameter(extrude, "endBound")["value"] = json!("UP_TO_SURFACE");
+                rows(extrude).extend(offset.clone());
+            }
+        });
+        let result = decode(&bytes);
+        assert_eq!(design_operation(result.ir(), "Plate")["kind"], "extrude");
+        for (code, charged) in [
+            ("history.draft-side-assumed", drafted),
+            ("history.limit-offset-side-assumed", translated),
+        ] {
+            assert_eq!(charges(&result, code), usize::from(charged), "{code}");
+        }
+        validate(result);
+    }
+}
+
+#[test]
+fn a_revolve_with_a_second_angle_charges_its_side_and_refuses_more_than_one_turn() {
+    for (reversed, back, start) in [
+        (false, "30 deg", Some(-30.0)),
+        (true, "30 deg", Some(30.0)),
+        (false, "270 deg", Some(-270.0)),
+        (false, "330 deg", None),
+        (true, "330 deg", None),
+        (false, "-30 deg", None),
+    ] {
+        let bytes = part_studio("revolve", |document| {
+            let revolve = &mut document["features"][1];
+            parameter(revolve, "revolveType")["value"] = json!("ONE_DIRECTION");
+            rows(revolve).retain(|row| row["parameterId"] != "oppositeDirection");
+            rows(revolve).extend([
+                json!({"parameterId":"oppositeDirection","value":reversed}),
+                json!({"parameterId":"angle","expression":"90 deg"}),
+                json!({"parameterId":"hasStartBound","value":true}),
+                json!({"parameterId":"startBound","value":"BLIND"}),
+                json!({"parameterId":"angleBack","expression":back}),
+            ]);
+        });
+        let result = decode(&bytes);
+        let operation = design_operation(result.ir(), "Ring");
+        let Some(start) = start else {
+            assert_eq!(operation["kind"], "unresolved", "{back}");
+            continue;
+        };
+        assert_eq!(operation["kind"], "revolve", "{back}");
+        let limit = &operation["value"]["span"]["start"]["value"]["value"];
+        let read = limit.as_f64().unwrap().to_degrees();
+        assert!((read - start).abs() < 1e-9, "{reversed} {back}: {read}");
+        assert!(parameter_loss(&result, "angleBack", "Ring"));
+        validate(result);
+    }
+}

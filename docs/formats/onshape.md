@@ -1675,9 +1675,14 @@ the target fixes the position.
 `hasSecondDirectionOffset` with `secondDirectionOffsetDistance` and
 `secondDirectionOffsetOppositeDirection`, move the target along the span. A
 true flag moves the limit past the target along the travel of its own side and
-a false flag stops it short. An offset is positive past the target of the end
+a false flag stops it short. No stored field states these two sides, so an offset
+charges `history.limit-offset-side-assumed`. An offset is positive past the target of the end
 limit. An offset of the start limit is positive against the span direction, so
 it changes sign where the two sides travel the same way.
+
+A `true` `draftPullDirection` is read as a section that narrows away from the
+sketch plane, and a `false` one as a section that grows. No stored field states
+the side, so a draft charges `history.draft-side-assumed`.
 
 ### Solid feature parameter forms
 
@@ -2202,6 +2207,12 @@ reach the earlier line of the sketch, so no two uses run along one stretch.
 A feature that takes the curves of the selection takes every non-construction
 curve of the sketch. Such features are a thin wall, a surface extrude, revolve
 or loft, and a sheet-metal extrusion. A hole takes the points of the sketch.
+
+With `hasStartBound` and a `BLIND` `startBound`, a revolve starts at `angleBack`.
+The decoder reads it as an angle from the profile against the direction of the
+turn. No stored field states the direction, so the reading charges
+`history.parameter-not-projected`. A negative `angleBack`, and one that makes
+more than one turn with `angle`, refuses.
 
 A revolve axis can be any solved sketch line, including a line a sketch mirror
 produced; a construction flag is not required.

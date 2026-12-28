@@ -8,6 +8,7 @@
 //! operation (§6) from its stored controls and selections. A loss names
 //! each active input whose design field could not be stated.
 
+use std::cell::RefCell;
 use std::collections::{BTreeMap, BTreeSet};
 
 use cadmpeg_core::decode::DecodeContext;
@@ -97,6 +98,8 @@ pub(super) struct Source<'a> {
     pub(super) outputs: Vec<BodyId>,
     pub(super) read: Read,
     pub(super) usage: ParameterUsage<'a>,
+    /// The readings that the typed operation rests on and no stored field settles.
+    assumed: RefCell<Vec<operation::Assumption>>,
     quantities: BTreeMap<&'static str, f64>,
     pub(super) legacy: Option<Legacy>,
     pub(super) parameters: Vec<Parameter>,
@@ -120,6 +123,14 @@ pub(super) struct Sources<'a> {
 }
 
 impl<'a> Source<'a> {
+    /// Charges `code` once if the operation of this feature is stated.
+    fn assume(&self, code: OnshapeLossCode, reading: &'static str) {
+        let mut assumed = self.assumed.borrow_mut();
+        if assumed.iter().all(|(other, _)| *other != code) {
+            assumed.push((code, reading));
+        }
+    }
+
     fn producer(&self, key: &str, selected: &str) -> Option<FeatureId> {
         let owners = self.dependencies.get(key)?;
         let value = owners.get(selected).or_else(|| {
@@ -147,6 +158,7 @@ impl<'a> Source<'a> {
             outputs: Vec::new(),
             read: Read::Refused,
             usage,
+            assumed: RefCell::default(),
             quantities: BTreeMap::new(),
             legacy: None,
             parameters: Vec::new(),
@@ -832,6 +844,9 @@ pub(super) fn project<'a>(
                     }
                 }
                 if let Some((code, assumed)) = assumed {
+                    note(notes, code, name, assumed);
+                }
+                for (code, assumed) in source.assumed.take() {
                     note(notes, code, name, assumed);
                 }
                 if let Some(assumed) = operation::fillet_law_assumed(&operation) {

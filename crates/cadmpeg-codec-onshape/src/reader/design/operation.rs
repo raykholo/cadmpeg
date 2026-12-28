@@ -784,6 +784,10 @@ fn geometry_limit(
         .then(|| {
             // Records the direction flag as read.
             source.flag(keys.opposite)?;
+            source.assume(
+                OnshapeLossCode::LimitOffsetSideAssumed,
+                "an end offset with a false direction flag is read as short of the target and one with a true flag as past it",
+            );
             signed(
                 source,
                 keys.offset,
@@ -1163,6 +1167,12 @@ fn extrude(
             })
             .transpose()?
     };
+    if start_draft.is_some() || end_draft.is_some() {
+        source.assume(
+            OnshapeLossCode::DraftSideAssumed,
+            "a true draft pull direction flag is read as a section that narrows away from the sketch plane",
+        );
+    }
     let draft = (start_draft.is_some() || end_draft.is_some()).then_some(ExtrudeDraft {
         end: end_draft,
         start: start_draft,
@@ -1319,7 +1329,19 @@ fn revolve(source: &Source<'_>, context: &Context<'_, '_>) -> Reading<FeatureOpe
                 if source.tag("startBound") != Some("BLIND") {
                     return Err("startBound does not name a blind revolve".into());
                 }
-                Limit::Amount(angle("angleBack", "AgainstAngle", !reverse)?)
+                let back = source.quantity_value("angleBack", Some)?;
+                let turn = source.quantity_value("angle", Some).unwrap_or_default() + back;
+                if back < 0.0 || turn > std::f64::consts::TAU + FULL_TURN_TOLERANCE_RAD {
+                    return Err(
+                        "angleBack does not state a start within one turn of the end".into(),
+                    );
+                }
+                let start = angle("angleBack", "AgainstAngle", !reverse)?;
+                source.usage.remark(
+                    "angleBack",
+                    "is read as an angle from the profile against the direction of the turn",
+                );
+                Limit::Amount(start)
             } else {
                 source.usage.account(&["startBound", "angleBack"]);
                 Limit::AtOrigin
