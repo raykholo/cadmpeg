@@ -650,10 +650,8 @@ impl Incidence {
         let mut source = super::read::record(derived.source);
         source.at = at.clone();
         Some(Derivation {
-            mode: derived.mode.clone(),
-            source,
             piece: derived.piece,
-            link: None,
+            ..Derivation::new(derived.mode.clone(), source)
         })
     }
 
@@ -877,20 +875,15 @@ fn restate(
             }
         };
         out.entities.push(SketchEntity {
-            id: entity.id().clone(),
-            sketch: record.id.clone(),
-            definition,
             roles: points.roles(entity.id()),
             construction: if entity.construction {
                 Some(true)
             } else {
                 scope.incidence.construction(entity.native_ref.as_deref())
             },
-            centerline: None,
-            native: None,
             native_options,
-            source_settings: NativeOptions::new(),
             native_ref: entity.native_ref.clone().and_then(native_record_id),
+            ..SketchEntity::new(entity.id().clone(), record.id.clone(), definition)
         });
     }
     derived.charge(&record.id.to_string(), losses);
@@ -957,39 +950,29 @@ fn restate(
         );
     }
     out.records.push(Sketch {
-        loops: Vec::new(),
-        id: record.id.clone(),
-        owner: owner.clone(),
         name: record.name.clone(),
-        plane: SketchPlane::Placed(Box::new(Construction {
-            inputs: vec![ConstructionInput {
-                role: None,
-                reference: Some(InputReference::Picks(Selection {
-                    at: anchor,
-                    picks: Picks::Unread,
-                    native: None,
-                })),
-                value: None,
-                reversed: None,
-            }],
-            resolved: FrameValue::from_normal_and_u_axis(
-                record.frame.origin,
-                record.frame.normal,
-                record.frame.u_axis,
-            ),
-            after: Vec::new(),
-            solution: None,
-            mode: None,
-            resolved_in: BTreeMap::new(),
-        })),
         origin: record.origin,
-        solve: SketchSolve {
-            state: None,
-            status: EvaluationStatus::Current,
-        },
-        native_options: NativeOptions::new(),
-        source_settings: NativeOptions::new(),
         native_ref: record.native_ref.clone().and_then(native_record_id),
+        ..Sketch::new(
+            record.id.clone(),
+            owner.clone(),
+            SketchPlane::Placed(Box::new(Construction {
+                inputs: vec![ConstructionInput {
+                    reference: Some(InputReference::Picks(Selection::new(anchor, Picks::Unread))),
+                    ..ConstructionInput::new()
+                }],
+                resolved: FrameValue::from_normal_and_u_axis(
+                    record.frame.origin,
+                    record.frame.normal,
+                    record.frame.u_axis,
+                ),
+                after: Vec::new(),
+                solution: None,
+                mode: None,
+                resolved_in: BTreeMap::new(),
+            })),
+            SketchSolve::new(EvaluationStatus::Current),
+        )
     });
     Ok(())
 }
@@ -1010,16 +993,42 @@ impl DerivedEntities {
 
     fn charge(self, sketch: &str, losses: &mut Vec<LossNote>) {
         if let Some(first) = self.entities.first() {
-            losses.push(F3dLossCode::DesignSketchDerivationSourceNative.note(format!(
-                "{} derived entities of sketch {sketch}, first {first}, state the selection record of their derivation as a native source; the picked model entities are not resolved",
-                self.entities.len()
-            )));
+            losses.push(derivation_source_native_note(
+                sketch,
+                self.entities.len(),
+                first,
+            ));
         }
         if let Some(first) = self.native.first() {
             losses.push(F3dLossCode::DesignSketchDerivationModeNative.note(format!(
                 "{} derived entities of sketch {sketch}, first {first}, have a derivation kind with no typed mode; they state the native kind",
                 self.native.len()
             )));
+        }
+    }
+}
+
+fn derivation_source_native_note(sketch: &str, count: usize, first: &str) -> LossNote {
+    F3dLossCode::DesignSketchDerivationSourceNative.note(format!(
+        "{count} derived entities of sketch {sketch}, first {first}, state the selection record of their derivation as a native source; the picked model entities are not resolved"
+    ))
+}
+
+fn record_unresolved_derivation<'d, S: cadmpeg_ir::design::ops::sketch::SketchSpace>(
+    sketch: &'d str,
+    entity_id: &str,
+    definition: &EntityDefinition<S>,
+    is_unresolved: &impl Fn(&Derivation) -> bool,
+    unresolved_by_sketch: &mut BTreeMap<&'d str, (usize, String)>,
+) {
+    if let EntityDefinition::Defined { form, .. } = definition {
+        if let EntityForm::Derived(derivation) = form.as_ref() {
+            if is_unresolved(derivation) {
+                unresolved_by_sketch
+                    .entry(sketch)
+                    .and_modify(|(count, _)| *count += 1)
+                    .or_insert_with(|| (1, entity_id.to_owned()));
+            }
         }
     }
 }
@@ -1048,53 +1057,29 @@ pub(crate) fn restate_derivation_sources(
         } => members.as_slice().iter().any(unresolved_pick),
         Picks::Rule { resolved: None, .. } => true,
     };
-    let mut unresolved_by_sketch: HashMap<&str, (usize, String)> = HashMap::new();
+    let mut unresolved_by_sketch: BTreeMap<&str, (usize, String)> = BTreeMap::new();
     for entity in &design.sketch_entities {
-        if let EntityDefinition::Defined { form, .. } = &entity.definition {
-            if let EntityForm::Derived(derivation) = form.as_ref() {
-                if is_unresolved(derivation) {
-                    unresolved_by_sketch
-                        .entry(entity.sketch.as_str())
-                        .and_modify(|(count, _)| *count += 1)
-                        .or_insert_with(|| (1, entity.id.to_string()));
-                }
-            }
-        }
+        record_unresolved_derivation(
+            entity.sketch.as_str(),
+            entity.id.as_str(),
+            &entity.definition,
+            &is_unresolved,
+            &mut unresolved_by_sketch,
+        );
     }
     for entity in &design.spatial_sketch_entities {
-        if let EntityDefinition::Defined { form, .. } = &entity.definition {
-            if let EntityForm::Derived(derivation) = form.as_ref() {
-                if is_unresolved(derivation) {
-                    unresolved_by_sketch
-                        .entry(entity.sketch.as_str())
-                        .and_modify(|(count, _)| *count += 1)
-                        .or_insert_with(|| (1, entity.id.to_string()));
-                }
-            }
-        }
+        record_unresolved_derivation(
+            entity.sketch.as_str(),
+            entity.id.as_str(),
+            &entity.definition,
+            &is_unresolved,
+            &mut unresolved_by_sketch,
+        );
     }
-    let mut updated = Vec::with_capacity(losses.len());
-    for loss in std::mem::take(losses) {
-        if loss.code != code {
-            updated.push(loss);
-            continue;
-        }
-        let sketch = loss
-            .message
-            .split_once("derived entities of sketch ")
-            .and_then(|(_, rest)| rest.split_once(", first "))
-            .map(|(sketch, _)| sketch);
-        let Some(sketch) = sketch else {
-            updated.push(loss);
-            continue;
-        };
-        if let Some((count, first)) = unresolved_by_sketch.get(sketch) {
-            updated.push(F3dLossCode::DesignSketchDerivationSourceNative.note(format!(
-                "{count} derived entities of sketch {sketch}, first {first}, state the selection record of their derivation as a native source; the picked model entities are not resolved"
-            )));
-        }
+    losses.retain(|loss| loss.code != code);
+    for (sketch, (count, first)) in unresolved_by_sketch {
+        losses.push(derivation_source_native_note(sketch, count, &first));
     }
-    *losses = updated;
 }
 
 fn relation(

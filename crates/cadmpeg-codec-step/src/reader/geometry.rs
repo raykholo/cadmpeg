@@ -138,10 +138,12 @@ fn push_name_attribute(ir: &mut CadIr, carrier: NamedCarrier, name: String) {
         ),
     };
     ir.model.attributes.push(SourceAttribute {
-        id: AttributeId::from(ids::data(kind!("attribute"), key)),
-        target: target.into(),
-        name: "name".to_owned(),
         values: vec![Some(AttributeValue::String(name))],
+        ..SourceAttribute::new(
+            AttributeId::from(ids::data(kind!("attribute"), key)),
+            target.into(),
+            "name".to_owned(),
+        )
     });
 }
 
@@ -555,7 +557,7 @@ pub(super) fn decode(
     ctx: &cadmpeg_core::decode::DecodeContext<'_>,
 ) -> Result<(StageOutcome<GeometryData>, CarrierIndex), CodecError> {
     let mut procedural_admission =
-        cadmpeg_ir::document::procedural::ProceduralAdmission::new(&ir.geometry);
+        cadmpeg_ir::document::procedural::ProceduralIndex::new(&ir.geometry);
 
     let mut losses = Vec::new();
     let units::DocumentLengthUnitOutcome {
@@ -719,7 +721,7 @@ pub(super) fn decode(
             .iter()
             .any(|partial| super::representation::is_representation_name(&partial.name))
         {
-            if let Some(items) = representation_items(record) {
+            if let Some(items) = super::representation::items(record) {
                 for id in items.filter(|id| points.contains_key(id)) {
                     point_carriers.insert(id);
                 }
@@ -996,7 +998,7 @@ pub(super) fn decode(
         let representation_id = named_parameter(record, "PCURVE", 2).and_then(Value::reference);
         let Some(items) = representation_id
             .and_then(|representation| exchange.records().get(representation))
-            .and_then(representation_items)
+            .and_then(super::representation::items)
         else {
             continue;
         };
@@ -1154,12 +1156,10 @@ pub(super) fn decode(
             if parameter_offset != 0.0 {
                 curve_parameter_offsets.insert(id, parameter_offset);
             }
-            ir.geometry.curves.push(Curve {
-                parameter_range: None,
-                id: CurveId::from(ids::data(kind!("curve"), id)),
+            ir.geometry.curves.push(Curve::new(
+                CurveId::from(ids::data(kind!("curve"), id)),
                 geometry,
-                source_object: None,
-            });
+            ));
             typed.insert(id);
         } else {
             invalid_curves.insert(
@@ -1184,12 +1184,10 @@ pub(super) fn decode(
         }
         let mut rejected = None;
         if let Some(nurbs) = nurbs_curve(id, record, &points, &mut losses, &mut rejected) {
-            ir.geometry.curves.push(Curve {
-                parameter_range: None,
-                id: CurveId::from(ids::data(kind!("curve"), id)),
-                geometry: CurveGeometry::Solved(SolvedCurveGeometry::Nurbs(nurbs)),
-                source_object: None,
-            });
+            ir.geometry.curves.push(Curve::new(
+                CurveId::from(ids::data(kind!("curve"), id)),
+                CurveGeometry::Solved(SolvedCurveGeometry::Nurbs(nurbs)),
+            ));
             typed.insert(id);
         } else {
             invalid_curves.insert(
@@ -1281,12 +1279,7 @@ pub(super) fn decode(
                     transform,
                 },
             );
-            ir.geometry.curves.push(Curve {
-                parameter_range: None,
-                id: curve.clone(),
-                geometry,
-                source_object: None,
-            });
+            ir.geometry.curves.push(Curve::new(curve.clone(), geometry));
             let _attached = procedural_admission.add_curve(&mut ir.geometry, &curve, procedural)?;
             carrier_index.curves.insert(id, curve_index);
             if let Some(offset) = curve_parameter_offsets.get(&parent_step).copied() {
@@ -1404,12 +1397,7 @@ pub(super) fn decode(
                     cache: None,
                 },
             };
-            ir.geometry.curves.push(Curve {
-                parameter_range: None,
-                id: curve.clone(),
-                geometry,
-                source_object: None,
-            });
+            ir.geometry.curves.push(Curve::new(curve.clone(), geometry));
 
             let _attached = procedural_admission.add_curve(&mut ir.geometry, &curve, procedural)?;
 
@@ -1454,15 +1442,13 @@ pub(super) fn decode(
                     }
                 };
             let curve_index = CurveIndex(ir.geometry.curves.len());
-            ir.geometry.curves.push(Curve {
-                parameter_range: None,
-                id: curve.clone(),
-                geometry: CurveGeometry::Solved(SolvedCurveGeometry::Composite {
+            ir.geometry.curves.push(Curve::new(
+                curve.clone(),
+                CurveGeometry::Solved(SolvedCurveGeometry::Composite {
                     segments,
                     self_intersect,
                 }),
-                source_object: None,
-            });
+            ));
             carrier_index.curves.insert(id, curve_index);
             typed.insert(id);
             wake_deferred_dependents(id, &mut waiting_on, &mut deferred_queue);
@@ -1552,12 +1538,7 @@ pub(super) fn decode(
             }
         };
         let procedural = ProceduralCurve::new(construction, definition);
-        ir.geometry.curves.push(Curve {
-            parameter_range: None,
-            id: curve.clone(),
-            geometry,
-            source_object: None,
-        });
+        ir.geometry.curves.push(Curve::new(curve.clone(), geometry));
         let _attached = procedural_admission.add_curve(&mut ir.geometry, &curve, procedural)?;
         carrier_index.curves.insert(id, curve_index);
         if let Some(offset) = curve_parameter_offsets.get(&source_step).copied() {
@@ -1577,18 +1558,16 @@ pub(super) fn decode(
                 )));
             }
             let curve_index = CurveIndex(ir.geometry.curves.len());
-            ir.geometry.curves.push(Curve {
-                parameter_range: None,
-                id: CurveId::from(ids::data(kind!("curve"), id)),
-                geometry: CurveGeometry::Solved(SolvedCurveGeometry::Unknown {
+            ir.geometry.curves.push(Curve::new(
+                CurveId::from(ids::data(kind!("curve"), id)),
+                CurveGeometry::Solved(SolvedCurveGeometry::Unknown {
                     record: exchange
                         .records()
                         .get(id)
                         .map(|record| opaque_record_id(id, record))
                         .transpose()?,
                 }),
-                source_object: None,
-            });
+            ));
             e.insert(curve_index);
         }
     }
@@ -1632,18 +1611,16 @@ pub(super) fn decode(
         if let std::collections::hash_map::Entry::Vacant(e) = carrier_index.curves.entry(id) {
             let curve = CurveId::from(ids::data(kind!("curve"), id));
             let curve_index = CurveIndex(ir.geometry.curves.len());
-            ir.geometry.curves.push(Curve {
-                parameter_range: None,
-                id: curve.clone(),
-                geometry: CurveGeometry::Solved(SolvedCurveGeometry::Unknown {
+            ir.geometry.curves.push(Curve::new(
+                curve.clone(),
+                CurveGeometry::Solved(SolvedCurveGeometry::Unknown {
                     record: exchange
                         .records()
                         .get(id)
                         .map(|record| opaque_record_id(id, record))
                         .transpose()?,
                 }),
-                source_object: None,
-            });
+            ));
             losses.push(StepLossCode::DecodeWarning.note(format!(
                 "retained unresolved deferred curve #{id} as an unknown carrier"
             )));
@@ -1739,11 +1716,10 @@ pub(super) fn decode(
             }
         };
         let surface = SurfaceId::from(ids::data(kind!("surface"), id));
-        ir.geometry.surfaces.push(Surface {
-            id: surface.clone(),
-            geometry: SurfaceGeometry::Solved(SolvedSurfaceGeometry::Unknown { record: None }),
-            source_object: None,
-        });
+        ir.geometry.surfaces.push(Surface::new(
+            surface.clone(),
+            SurfaceGeometry::Solved(SolvedSurfaceGeometry::Unknown { record: None }),
+        ));
         let _attached = procedural_admission.add_surface(
             &mut ir.geometry,
             &surface,
@@ -1858,11 +1834,10 @@ pub(super) fn decode(
             }
         };
         if let Some(geometry) = geometry {
-            ir.geometry.surfaces.push(Surface {
-                id: SurfaceId::from(ids::data(kind!("surface"), id)),
+            ir.geometry.surfaces.push(Surface::new(
+                SurfaceId::from(ids::data(kind!("surface"), id)),
                 geometry,
-                source_object: None,
-            });
+            ));
             typed.insert(id);
         } else {
             invalid_surfaces.insert(
@@ -1885,11 +1860,10 @@ pub(super) fn decode(
         }
         let mut rejected = None;
         if let Some(nurbs) = nurbs_surface(id, record, &points, &mut losses, &mut rejected) {
-            ir.geometry.surfaces.push(Surface {
-                id: SurfaceId::from(ids::data(kind!("surface"), id)),
-                geometry: SurfaceGeometry::Solved(SolvedSurfaceGeometry::Nurbs(nurbs)),
-                source_object: None,
-            });
+            ir.geometry.surfaces.push(Surface::new(
+                SurfaceId::from(ids::data(kind!("surface"), id)),
+                SurfaceGeometry::Solved(SolvedSurfaceGeometry::Nurbs(nurbs)),
+            ));
             typed.insert(id);
         } else {
             invalid_surfaces.insert(
@@ -2058,11 +2032,10 @@ pub(super) fn decode(
                     continue;
                 }
             };
-            ir.geometry.surfaces.push(Surface {
-                id: surface.clone(),
-                geometry: SurfaceGeometry::Solved(copied_surface(solved_geometry)),
-                source_object: None,
-            });
+            ir.geometry.surfaces.push(Surface::new(
+                surface.clone(),
+                SurfaceGeometry::Solved(copied_surface(solved_geometry)),
+            ));
             let _attached =
                 procedural_admission.add_surface(&mut ir.geometry, &surface, construction)?;
             carrier_index
@@ -2124,11 +2097,9 @@ pub(super) fn decode(
             let surface_index = SurfaceIndex(ir.geometry.surfaces.len());
             let geometry =
                 SurfaceGeometry::Solved(copied_surface(support_surface.geometry.solved()));
-            ir.geometry.surfaces.push(Surface {
-                id: surface.clone(),
-                geometry,
-                source_object: None,
-            });
+            ir.geometry
+                .surfaces
+                .push(Surface::new(surface.clone(), geometry));
             let _attached = procedural_admission.add_surface(
                 &mut ir.geometry,
                 &surface,
@@ -2182,11 +2153,10 @@ pub(super) fn decode(
                     }
                 };
             let surface_index = SurfaceIndex(ir.geometry.surfaces.len());
-            ir.geometry.surfaces.push(Surface {
-                id: surface.clone(),
-                geometry: SurfaceGeometry::Solved(SolvedSurfaceGeometry::Unknown { record: None }),
-                source_object: None,
-            });
+            ir.geometry.surfaces.push(Surface::new(
+                surface.clone(),
+                SurfaceGeometry::Solved(SolvedSurfaceGeometry::Unknown { record: None }),
+            ));
             let _attached =
                 procedural_admission.add_surface(&mut ir.geometry, &surface, construction)?;
             carrier_index.surfaces.insert(id, surface_index);
@@ -2231,11 +2201,10 @@ pub(super) fn decode(
             };
             let surface = SurfaceId::from(ids::data(kind!("surface"), id));
             let surface_index = SurfaceIndex(ir.geometry.surfaces.len());
-            ir.geometry.surfaces.push(Surface {
-                id: surface.clone(),
-                geometry: SurfaceGeometry::Solved(geometry),
-                source_object: None,
-            });
+            ir.geometry.surfaces.push(Surface::new(
+                surface.clone(),
+                SurfaceGeometry::Solved(geometry),
+            ));
             let _attached = procedural_admission.add_surface(
                 &mut ir.geometry,
                 &surface,
@@ -2267,17 +2236,16 @@ pub(super) fn decode(
                 )));
             }
             let surface_index = SurfaceIndex(ir.geometry.surfaces.len());
-            ir.geometry.surfaces.push(Surface {
-                id: SurfaceId::from(ids::data(kind!("surface"), id)),
-                geometry: SurfaceGeometry::Solved(SolvedSurfaceGeometry::Unknown {
+            ir.geometry.surfaces.push(Surface::new(
+                SurfaceId::from(ids::data(kind!("surface"), id)),
+                SurfaceGeometry::Solved(SolvedSurfaceGeometry::Unknown {
                     record: exchange
                         .records()
                         .get(id)
                         .map(|record| opaque_record_id(id, record))
                         .transpose()?,
                 }),
-                source_object: None,
-            });
+            ));
             e.insert(surface_index);
         }
     }
@@ -2312,18 +2280,16 @@ pub(super) fn decode(
         if let std::collections::hash_map::Entry::Vacant(e) = carrier_index.curves.entry(curve_step)
         {
             let curve_index = CurveIndex(ir.geometry.curves.len());
-            ir.geometry.curves.push(Curve {
-                parameter_range: None,
-                id: CurveId::from(ids::data(kind!("curve"), curve_step)),
-                geometry: CurveGeometry::Solved(SolvedCurveGeometry::Unknown {
+            ir.geometry.curves.push(Curve::new(
+                CurveId::from(ids::data(kind!("curve"), curve_step)),
+                CurveGeometry::Solved(SolvedCurveGeometry::Unknown {
                     record: exchange
                         .records()
                         .get(curve_step)
                         .map(|record| opaque_record_id(curve_step, record))
                         .transpose()?,
                 }),
-                source_object: None,
-            });
+            ));
             losses.push(StepLossCode::DecodeWarning.note(format!(
                 "retained undecoded topology curve #{curve_step} as an unknown carrier"
             )));
@@ -2338,17 +2304,16 @@ pub(super) fn decode(
         let surface = SurfaceId::from(ids::data(kind!("surface"), id));
         if let std::collections::hash_map::Entry::Vacant(e) = carrier_index.surfaces.entry(id) {
             let surface_index = SurfaceIndex(ir.geometry.surfaces.len());
-            ir.geometry.surfaces.push(Surface {
-                id: surface,
-                geometry: SurfaceGeometry::Solved(SolvedSurfaceGeometry::Unknown {
+            ir.geometry.surfaces.push(Surface::new(
+                surface,
+                SurfaceGeometry::Solved(SolvedSurfaceGeometry::Unknown {
                     record: exchange
                         .records()
                         .get(id)
                         .map(|record| opaque_record_id(id, record))
                         .transpose()?,
                 }),
-                source_object: None,
-            });
+            ));
             losses.push(StepLossCode::DecodeWarning.note(format!(
                 "retained unresolved deferred surface #{id} as an unknown carrier"
             )));
@@ -2370,17 +2335,16 @@ pub(super) fn decode(
             carrier_index.surfaces.entry(surface_step)
         {
             let surface_index = SurfaceIndex(ir.geometry.surfaces.len());
-            ir.geometry.surfaces.push(Surface {
-                id: SurfaceId::from(ids::data(kind!("surface"), surface_step)),
-                geometry: SurfaceGeometry::Solved(SolvedSurfaceGeometry::Unknown {
+            ir.geometry.surfaces.push(Surface::new(
+                SurfaceId::from(ids::data(kind!("surface"), surface_step)),
+                SurfaceGeometry::Solved(SolvedSurfaceGeometry::Unknown {
                     record: exchange
                         .records()
                         .get(surface_step)
                         .map(|record| opaque_record_id(surface_step, record))
                         .transpose()?,
                 }),
-                source_object: None,
-            });
+            ));
             losses.push(StepLossCode::DecodeWarning.note(format!(
                 "retained undecoded face surface #{surface_step} from face #{face_id} as an unknown carrier"
             )));
@@ -2447,7 +2411,7 @@ pub(super) fn decode(
             .and_then(Value::reference)
             .and_then(|representation| exchange.records().get(representation));
         let curve_steps = representation
-            .and_then(representation_items)
+            .and_then(super::representation::items)
             .into_iter()
             .flatten();
         let mut decoded = None;
@@ -2740,10 +2704,11 @@ fn decode_tessellated_curve_sets(
             };
             let curve_id = CurveId::from(ids::data(kind!("curve"), curve_key));
             ir.geometry.curves.push(Curve {
-                parameter_range: None,
-                id: curve_id.clone(),
-                geometry: CurveGeometry::Solved(SolvedCurveGeometry::Polyline(polyline)),
                 source_object: Some(super::step_source_association(id)),
+                ..Curve::new(
+                    curve_id.clone(),
+                    CurveGeometry::Solved(SolvedCurveGeometry::Polyline(polyline)),
+                )
             });
             if let Some(name) = &source_name {
                 push_name_attribute(ir, NamedCarrier::Curve(curve_id), name.clone());
@@ -2921,7 +2886,7 @@ pub(super) fn associate_free_representation_members(
         .matching_entity_ids(super::representation::is_representation_name)
         .filter_map(|id| exchange.records().get(id))
     {
-        let Some(items) = representation_items(representation) else {
+        let Some(items) = super::representation::items(representation) else {
             continue;
         };
         for member in items {
@@ -3027,15 +2992,6 @@ fn attach_unowned_carrier(
             attach_geometry_source(ir, FreeCarrier::Surface(index.0), source_id, name);
         }
     }
-}
-
-fn representation_items(record: &RawRecord) -> Option<impl Iterator<Item = u64> + '_> {
-    let items = record
-        .partials
-        .iter()
-        .flat_map(|partial| partial.parameters.iter())
-        .find_map(Value::list)?;
-    Some(items.iter().filter_map(Value::reference))
 }
 
 fn representation_item_name(record: &RawRecord) -> Option<&Value> {
@@ -3567,7 +3523,7 @@ fn retained_surface_curve_ids(
         .matching_entity_ids(super::representation::is_representation_name)
         .filter_map(|id| exchange.records().get(id))
     {
-        let Some(items) = representation_items(representation) else {
+        let Some(items) = super::representation::items(representation) else {
             continue;
         };
         for item in items {
@@ -3701,7 +3657,7 @@ fn resolve_unit_scales(
         if let Some(angle) = angle {
             add_unit_candidate(&mut angle_candidates, representation_id, angle);
         }
-        let Some(items) = representation_items(representation) else {
+        let Some(items) = super::representation::items(representation) else {
             continue;
         };
         let mut members = BTreeSet::new();
@@ -4644,41 +4600,29 @@ fn periodic_value(
     }
 }
 
-fn coordinate_rows(
-    record: &RawRecord,
-    scale: f64,
-) -> Option<std::vec::Vec<cadmpeg_ir::units::FinitePoint3>> {
-    for rows in record
+pub(super) fn coordinate_rows(record: &RawRecord, scale: f64) -> Option<Vec<FinitePoint3>> {
+    record
         .partials
         .iter()
         .flat_map(|partial| partial.parameters.iter())
         .filter_map(ValueExt::list)
-    {
-        let mut vertices = Vec::new();
-        let mut valid = true;
-        for row in rows {
-            let point = (|| {
-                let values = row.list()?;
-                if values.len() != 3 {
-                    return None;
-                }
-                FinitePoint3::new(Point3::new(
-                    values[0].number()? * scale,
-                    values[1].number()? * scale,
-                    values[2].number()? * scale,
-                ))
-            })();
-            let Some(point) = point else {
-                valid = false;
-                break;
-            };
-            vertices.push(point);
-        }
-        if valid && !vertices.is_empty() {
-            return Some(vertices);
-        }
-    }
-    None
+        .find_map(|rows| {
+            rows.iter()
+                .map(|row| {
+                    let values = row.list()?;
+                    if values.len() != 3 {
+                        return None;
+                    }
+                    let point = Point3::new(
+                        values[0].number()? * scale,
+                        values[1].number()? * scale,
+                        values[2].number()? * scale,
+                    );
+                    FinitePoint3::new(point)
+                })
+                .collect::<Option<Vec<_>>>()
+                .filter(|vertices| !vertices.is_empty())
+        })
 }
 
 fn named_coordinates(
@@ -5426,7 +5370,7 @@ struct SurfaceScaleIndex {
     surfaces: usize,
     definitions: usize,
     first_surfaces: HashMap<SurfaceId, usize>,
-    owners: HashMap<ProceduralSurfaceId, usize>,
+    owners: HashMap<ProceduralSurfaceId, Option<()>>,
     constructions: HashMap<SurfaceId, Vec<ProceduralSurfaceId>>,
     records: HashMap<ProceduralSurfaceId, Vec<usize>>,
 }
@@ -5439,7 +5383,7 @@ impl SurfaceScaleIndex {
                 .or_insert(self.surfaces);
             self.surfaces += 1;
             if let Some(id) = surface.geometry.procedural_construction() {
-                *self.owners.entry(id.clone()).or_default() += 1;
+                cadmpeg_core::decode::insert_unique(&mut self.owners, id.clone(), ());
                 self.constructions
                     .entry(surface.id.clone())
                     .or_default()
@@ -5460,7 +5404,7 @@ impl SurfaceScaleIndex {
             .constructions
             .get(surface)?
             .iter()
-            .filter(|id| self.owners.get(*id) == Some(&1))
+            .filter(|id| self.owners.get(*id) == Some(&Some(())))
             .filter_map(|id| self.records.get(id))
             .flatten();
         let first = *records.next()?;

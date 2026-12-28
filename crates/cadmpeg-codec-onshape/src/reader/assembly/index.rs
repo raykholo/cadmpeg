@@ -20,10 +20,10 @@ pub(super) struct Index<'a> {
     /// Each subassembly definition with its position in `subAssemblies`.
     pub subassemblies: BTreeMap<DefinitionKey, (usize, &'a Value)>,
     pub parts: BTreeMap<ReferenceKey, &'a Value>,
-    pub names: BTreeMap<(String, String, String), usize>,
+    pub names: BTreeMap<(String, String, String), Option<()>>,
     /// The part name that the instances of a part state; none where they disagree or state none.
     placed_names: BTreeMap<ReferenceKey, Option<&'a str>>,
-    pub studios: BTreeMap<StudioKey, usize>,
+    pub studios: BTreeMap<StudioKey, Option<()>>,
     pub native_features: BTreeMap<(String, String), &'a Value>,
     external: BTreeMap<StudioKey, Vec<Reference<'a>>>,
     pinned: String,
@@ -235,13 +235,11 @@ impl<'a> Index<'a> {
                     entry.insert(part);
                 }
             }
-            *index.studios.entry(studio.clone()).or_default() += 1;
+            cadmpeg_core::decode::insert_unique(&mut index.studios, studio.clone(), ());
             if let Some((name, _)) = index.part_name(part) {
                 let (document, element) = studio;
-                *index
-                    .names
-                    .entry((document, element, name.into()))
-                    .or_default() += 1;
+                let key = (document, element, name.into());
+                cadmpeg_core::decode::insert_unique(&mut index.names, key, ());
             }
         }
         for element in source_rows(manifest, "elements", None, report) {

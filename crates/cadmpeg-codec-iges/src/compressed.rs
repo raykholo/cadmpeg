@@ -9,7 +9,9 @@
 
 use crate::card::write::{CardWriter, CARD_DATA_WIDTH, PARAMETER_DATA_WIDTH};
 use crate::card::CARD_WIDTH;
-use crate::directory::{entry_fields, integer_field, render_field, DirectoryFieldSlot};
+use crate::directory::{
+    entry_fields, integer_field, render_field, DirectoryFieldSlot, MAX_POINTER_SEQUENCE,
+};
 use cadmpeg_core::decode::{ArenaClass, DecodeContext, View};
 use cadmpeg_core::CodecError;
 use cadmpeg_ir::codec::Decoded;
@@ -17,9 +19,6 @@ use cadmpeg_ir::report::loss::LossNote;
 use cadmpeg_ir::unknown::part::{Cause, DecodeParts, Part};
 use std::num::NonZeroUsize;
 use std::rc::Rc;
-
-// resource-cap: MAX_SEQUENCE = 1
-const MAX_SEQUENCE: u32 = 9_999_999;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum CompressedField {
@@ -126,23 +125,10 @@ fn split_lines(source: &[u8]) -> Result<Vec<&[u8]>, CodecError> {
         return Err(malformed("source is empty"));
     }
     let mut lines = Vec::new();
-    let mut start = 0_usize;
-    while start < source.len() {
-        let relative_end = memchr::memchr2(b'\r', b'\n', &source[start..]);
-        let (end, next) = match relative_end {
-            Some(relative) => {
-                let end = start
-                    .checked_add(relative)
-                    .ok_or_else(|| malformed("line offset overflows"))?;
-                let ending =
-                    usize::from(source[end] == b'\r' && source.get(end + 1) == Some(&b'\n'));
-                (end, end + ending + 1)
-            }
-            None => (source.len(), source.len()),
-        };
-
-        lines.push(&source[start..end]);
-        start = next;
+    let mut rest = source;
+    while let Some((payload, _, next)) = crate::card::next_line(rest) {
+        lines.push(payload);
+        rest = next;
     }
     Ok(lines)
 }
@@ -230,7 +216,7 @@ fn parse_sequence(bytes: &[u8], start: usize, label: &str) -> Result<(u32, usize
         .map_err(|_| malformed(format!("{label} sequence is not ASCII")))?
         .parse::<u32>()
         .map_err(|_| malformed(format!("{label} sequence is out of range")))?;
-    if value == 0 || value > MAX_SEQUENCE {
+    if value == 0 || value > MAX_POINTER_SEQUENCE {
         return Err(malformed(format!(
             "{label} sequence is outside the seven-digit range"
         )));

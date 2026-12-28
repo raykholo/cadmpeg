@@ -48,10 +48,10 @@ use cadmpeg_ir::report::decode::{Coverage, CoverageKey};
 
 type FastMap<K, V> = HashMap<K, V, FastBuildHasher>;
 
-use crate::carchive::declaration::{declarations, Declaration};
-use crate::carchive::word::{word_at, Word, CLASS_TAG_BIT};
 use crate::container::ContainerScan;
+use crate::declaration::{declarations, Declaration};
 use crate::framed_string::{text_range, MARKER as STRING_MARKER};
+use crate::word::{is_class_token, word_at, Word, CLASS_TAG_BIT};
 
 const WALKED_CONFIGURATION_COUNT: CoverageKey =
     CoverageKey::new("object_stream_class_map_configuration_count");
@@ -431,20 +431,22 @@ struct StreamIndex<'p> {
     tags: Vec<Vec<usize>>,
     openings: FastMap<&'p [u8], Vec<usize>>,
     feature_openings: FastMap<&'p [u8], Vec<usize>>,
-    opening_counts: FastMap<&'p [u8], usize>,
+    single_openings: FastMap<&'p [u8], Option<()>>,
     site_openings: FastMap<&'p [u8], &'p str>,
 }
 
 impl<'p> StreamIndex<'p> {
     fn new(payload: &'p [u8], features: &'p [u8]) -> Self {
         let declarations = class_declarations(payload).collect::<Vec<_>>();
-        let mut opening_counts = FastMap::<&[u8], usize>::default();
-        for declaration in &declarations {
-            *opening_counts
-                .entry(opening(payload, declaration.body()))
-                .or_default() += 1;
-        }
-        let unique = |bytes: &[u8]| opening_counts.get(bytes) == Some(&1) && distinct_bytes(bytes);
+        let mut single_openings = FastMap::default();
+        cadmpeg_core::decode::extend_unique(
+            &mut single_openings,
+            declarations
+                .iter()
+                .map(|declaration| (opening(payload, declaration.body()), ())),
+        );
+        let unique =
+            |bytes: &[u8]| single_openings.get(bytes) == Some(&Some(())) && distinct_bytes(bytes);
         let mut site_openings = FastMap::default();
         let mut openings = FastMap::<&[u8], Vec<usize>>::default();
         for declaration in &declarations {
@@ -498,7 +500,7 @@ impl<'p> StreamIndex<'p> {
             tags,
             openings,
             feature_openings,
-            opening_counts,
+            single_openings,
             site_openings,
         }
     }
@@ -592,7 +594,7 @@ impl<'p, 'a, 'c> Walker<'p, 'a, 'c> {
             let Some(word) = View::u16_le_at(payload, at) else {
                 break;
             };
-            if word & CLASS_TAG_BIT != 0 && word != u16::MAX {
+            if is_class_token(word) {
                 let index = i64::from(word & !CLASS_TAG_BIT);
                 let held = self
                     .known
@@ -638,7 +640,7 @@ impl<'p, 'a, 'c> Walker<'p, 'a, 'c> {
         let bytes = opening(self.payload, found.body());
         let mut index = self.next;
         let mut confirmed = false;
-        if self.index.opening_counts.get(bytes) == Some(&1) && distinct_bytes(bytes) {
+        if self.index.single_openings.get(bytes) == Some(&Some(())) && distinct_bytes(bytes) {
             let readings = self.readings(found.body(), index)?;
             if readings.get(&0).is_some_and(|count| *count > 0) {
                 confirmed = true;
@@ -891,7 +893,7 @@ impl<'p, 'a, 'c> Walker<'p, 'a, 'c> {
                 return Ok(());
             }
             let bytes = opening(self.payload, body);
-            if self.index.opening_counts.get(bytes) == Some(&1)
+            if self.index.single_openings.get(bytes) == Some(&Some(()))
                 && distinct_bytes(bytes)
                 && self.recurrences(old, body, bytes)? > self.recurrences(target, body, bytes)?
             {
@@ -949,7 +951,7 @@ impl<'p, 'a, 'c> Walker<'p, 'a, 'c> {
             let Some(word) = View::u16_le_at(payload, tag_at) else {
                 continue;
             };
-            if word & CLASS_TAG_BIT == 0 || word == u16::MAX {
+            if !is_class_token(word) {
                 continue;
             }
             let shift = sub(i64::from(word & !CLASS_TAG_BIT), index)?;
@@ -1054,9 +1056,7 @@ impl<'p, 'a, 'c> Walker<'p, 'a, 'c> {
             return true;
         }
         View::u16_le_at(payload, at).is_some_and(|word| {
-            word & CLASS_TAG_BIT != 0
-                && word != u16::MAX
-                && self.known.contains_key(&i64::from(word & !CLASS_TAG_BIT))
+            is_class_token(word) && self.known.contains_key(&i64::from(word & !CLASS_TAG_BIT))
         })
     }
 }
@@ -1088,8 +1088,7 @@ fn declared_first_index(payload: &[u8]) -> Option<i64> {
         .checked_mul(DECLARATION_INDICES)?;
     while at.checked_add(2 + STRING_MARKER.len())? <= payload.len() {
         let word = View::u16_le_at(payload, at)?;
-        if word & CLASS_TAG_BIT != 0
-            && word != u16::MAX
+        if is_class_token(word)
             && payload.get(at + 2..at + 2 + STRING_MARKER.len()) == Some(&STRING_MARKER[..])
         {
             let first = i64::from(word & !CLASS_TAG_BIT).checked_sub(before)?;

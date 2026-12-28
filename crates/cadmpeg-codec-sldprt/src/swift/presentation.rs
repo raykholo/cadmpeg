@@ -15,8 +15,10 @@ use cadmpeg_ir::pmi::{
 use cadmpeg_ir::report::loss::LossNote;
 
 use crate::brep::PersistentFaceIdentity;
-use crate::carchive::declaration::{declarations, Declaration};
+use crate::declaration::{declarations, Declaration};
 use crate::loss::SldprtLossCode;
+use crate::sole::sole;
+use crate::word::is_class_token;
 
 use super::{short_class, suppressed, tolerance_kind, Entity};
 use crate::framed_string::text_at;
@@ -28,7 +30,6 @@ const HEAD_CLASSES: [&str; 3] = ["moSwiftSchema_c", "moNodeName_c", "moDetailFol
 const GTOL_CLASS: &str = "moDisplayGtol_c";
 const DATUM_TAG_CLASS: &str = "moDisplayDatumTag_c";
 const FEATURE_REFERENCE_CLASS: &str = "moSwiftFR_c";
-const OBJECT_TAG: u16 = 0x8000;
 const NAME_TAG: u16 = 0x8003;
 const NO_OBJECT_ID: u32 = u32::MAX;
 // resource-cap: MAX_PATH_FEATURES = 1
@@ -127,14 +128,16 @@ pub(super) fn parse(archive: &[u8]) -> Archive {
     else {
         return Archive::unframed();
     };
-    let mut starts = vec![gtol];
-    starts.extend(gtol_tags(archive, gtol));
+    let ScannedArchive {
+        starts,
+        named,
+        names,
+        texts,
+    } = scan_archive(archive, gtol);
     if starts.len() != usize::from(count) {
         return Archive::unframed();
     }
-    let (named, names) = named_objects(archive);
     let paths = feature_paths(archive, &names);
-    let texts = texts(archive);
     let references = faces::identity_references(archive);
     let mut ends: Vec<Option<usize>> = starts.iter().skip(1).copied().map(Some).collect();
     let last = starts.last().copied().unwrap_or(gtol);
@@ -263,22 +266,22 @@ fn characteristic(text: &str) -> Option<&str> {
 }
 
 fn frame_block(texts: &[&Text]) -> Option<usize> {
-    let mut blocks = texts
-        .windows(4)
-        .enumerate()
-        .filter_map(|(index, block)| match block {
-            [first, second, template, note]
-                if first.end == second.offset
-                    && second.end == template.offset
-                    && template.end == note.offset
-                    && template.value.contains(FRAME_TEMPLATE_TOKEN) =>
-            {
-                Some(index)
-            }
-            _ => None,
-        });
-    let block = blocks.next()?;
-    blocks.next().is_none().then_some(block)
+    sole(
+        texts
+            .windows(4)
+            .enumerate()
+            .filter_map(|(index, block)| match block {
+                [first, second, template, note]
+                    if first.end == second.offset
+                        && second.end == template.offset
+                        && template.end == note.offset
+                        && template.value.contains(FRAME_TEMPLATE_TOKEN) =>
+                {
+                    Some(index)
+                }
+                _ => None,
+            }),
+    )
 }
 
 fn frame_note(texts: &[&Text]) -> Option<String> {
@@ -315,48 +318,66 @@ fn head_declares_only(archive: &[u8], end: usize) -> bool {
         .eq(HEAD_CLASSES)
 }
 
-fn gtol_tags(archive: &[u8], declaration: usize) -> Vec<usize> {
-    (declaration..archive.len())
-        .filter(|&offset| {
-            View::u16_le_at(archive, offset) == Some(gtol_head::DISPLAY_TAG_VALUE)
-                && offset
-                    .checked_add(gtol_head::BODY_WORD)
-                    .and_then(|at| View::u32_le_at(archive, at))
-                    == Some(gtol_head::BODY_WORD_VALUE)
-                && offset
-                    .checked_add(gtol_head::COMPOUND_TAG)
-                    .and_then(|at| View::u16_le_at(archive, at))
-                    == Some(gtol_head::COMPOUND_TAG_VALUE)
-        })
-        .collect()
+struct ScannedArchive {
+    starts: Vec<usize>,
+    named: Vec<NamedObject>,
+    names: HashMap<u32, Option<String>>,
+    texts: Vec<Text>,
 }
 
-fn named_objects(archive: &[u8]) -> (Vec<NamedObject>, HashMap<u32, Option<String>>) {
+fn scan_archive(archive: &[u8], gtol: usize) -> ScannedArchive {
+    let mut starts = vec![gtol];
     let mut objects = Vec::new();
     let mut names: HashMap<u32, Option<String>> = HashMap::new();
+    let mut texts = Vec::new();
+    let mut next_text = 0;
     for offset in 0..archive.len() {
-        if View::u16_le_at(archive, offset) != Some(NAME_TAG) {
-            continue;
+        if offset >= gtol
+            && View::u16_le_at(archive, offset) == Some(gtol_head::DISPLAY_TAG_VALUE)
+            && offset
+                .checked_add(gtol_head::BODY_WORD)
+                .and_then(|at| View::u32_le_at(archive, at))
+                == Some(gtol_head::BODY_WORD_VALUE)
+            && offset
+                .checked_add(gtol_head::COMPOUND_TAG)
+                .and_then(|at| View::u16_le_at(archive, at))
+                == Some(gtol_head::COMPOUND_TAG_VALUE)
+        {
+            starts.push(offset);
         }
-        let Some(text) = offset
-            .checked_add(2)
-            .and_then(|at| framed_text(archive, at))
-        else {
-            continue;
-        };
-        let id = text
-            .end
-            .checked_add(named_header::OBJECT_ID)
-            .and_then(|at| View::u32_le_at(archive, at));
-        if let Some(id) = id.filter(|id| *id != NO_OBJECT_ID) {
-            cadmpeg_core::decode::insert_unique_with(&mut names, id, || Some(text.value.clone()));
+        if View::u16_le_at(archive, offset) == Some(NAME_TAG) {
+            if let Some(text) = offset
+                .checked_add(2)
+                .and_then(|at| framed_text(archive, at))
+            {
+                let id = text
+                    .end
+                    .checked_add(named_header::OBJECT_ID)
+                    .and_then(|at| View::u32_le_at(archive, at));
+                if let Some(id) = id.filter(|id| *id != NO_OBJECT_ID) {
+                    cadmpeg_core::decode::insert_unique_with(&mut names, id, || {
+                        Some(text.value.clone())
+                    });
+                }
+                objects.push(NamedObject {
+                    offset,
+                    name: text.value,
+                });
+            }
         }
-        objects.push(NamedObject {
-            offset,
-            name: text.value,
-        });
+        if offset >= next_text {
+            if let Some(text) = framed_text(archive, offset) {
+                next_text = text.end;
+                texts.push(text);
+            }
+        }
     }
-    (objects, names)
+    ScannedArchive {
+        starts,
+        named: objects,
+        names,
+        texts,
+    }
 }
 
 fn feature_paths(archive: &[u8], names: &HashMap<u32, Option<String>>) -> Vec<Path> {
@@ -373,7 +394,7 @@ fn feature_paths(archive: &[u8], names: &HashMap<u32, Option<String>>) -> Vec<Pa
         let Some(tag) = offset
             .checked_add(2)
             .and_then(|at| View::u16_le_at(archive, at))
-            .filter(|tag| tag & OBJECT_TAG != 0 && *tag != u16::MAX)
+            .filter(|&tag| is_class_token(tag))
         else {
             continue;
         };
@@ -461,22 +482,6 @@ impl PathReader<'_> {
         }
         Some((cursor, features))
     }
-}
-
-/// Framed UTF-16 strings in stream order.
-fn texts(archive: &[u8]) -> Vec<Text> {
-    let mut texts = Vec::new();
-    let mut next = 0;
-    for offset in 0..archive.len() {
-        if offset < next {
-            continue;
-        }
-        if let Some(text) = framed_text(archive, offset) {
-            next = text.end;
-            texts.push(text);
-        }
-    }
-    texts
 }
 
 fn framed_text(archive: &[u8], offset: usize) -> Option<Text> {
@@ -1033,9 +1038,8 @@ fn pair_rows<'r, 't, 'a>(
             .iter()
             .zip(&kinds)
             .map(|(row, kind)| {
-                let mut matching = tolerances.iter().filter(|tolerance| tolerance.kind == kind);
-                let tolerance = matching.next()?;
-                matching.next().is_none().then_some((row, *tolerance))
+                sole(tolerances.iter().filter(|tolerance| tolerance.kind == kind))
+                    .map(|tolerance| (row, *tolerance))
             })
             .collect();
     }
@@ -1071,11 +1075,7 @@ fn datum_references(datums: &[&PmiId]) -> Option<Vec<DatumReference>> {
             let precedence = u32::try_from(index.checked_add(1)?)
                 .ok()
                 .and_then(NonZeroU32::new)?;
-            Some(DatumReference {
-                datum: (*datum).clone(),
-                precedence,
-                modifiers: Vec::new(),
-            })
+            Some(DatumReference::new((*datum).clone(), precedence))
         })
         .collect()
 }

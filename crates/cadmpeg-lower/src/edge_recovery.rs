@@ -14,8 +14,7 @@ use cadmpeg_ir::eval::composition_bounds::CompositionBound;
 use cadmpeg_ir::eval::end_order::EndMisses;
 use cadmpeg_ir::eval::{
     decode, finite_or_refusal, model_curve_point_by_id, model_surface_point_by_id,
-    nurbs_curve_parameter_domain, nurbs_pcurve_parameter_domain, surface_isocurve,
-    EvaluationFailure,
+    nurbs_curve_parameter_domain, surface_isocurve, EvaluationFailure,
 };
 use cadmpeg_ir::geometry::analytic::CircleCurve;
 use cadmpeg_ir::geometry::intersection_curves::{IntcurveSupportContext, IntcurveSupportSide};
@@ -33,7 +32,6 @@ use cadmpeg_ir::ids::{CurveId, EdgeId, ProceduralCurveId, SurfaceId};
 use cadmpeg_ir::index::{ModelIndex, StandardIndex};
 use cadmpeg_ir::math::{Point2, Point3, Vector3};
 use cadmpeg_ir::report::loss::LossNote;
-use cadmpeg_ir::scalar::FiniteReal;
 use cadmpeg_ir::topology::{Coedge, Edge, EdgeCarrier, PcurveUse, Sense};
 
 // resource-cap: MAX_RECOVERY_WORK = N
@@ -308,11 +306,9 @@ fn recover_with_workers<'a>(
                         IntcurveSupportSide {
                             surface: Some(surface),
                             pcurve: Some(SupportPcurve::new(geometry, Some(range))),
+                            ..IntcurveSupportSide::new()
                         },
-                        IntcurveSupportSide {
-                            surface: None,
-                            pcurve: None,
-                        },
+                        IntcurveSupportSide::new(),
                     ],
                     [0.0, 1.0],
                 ) else {
@@ -345,12 +341,10 @@ fn recover_with_workers<'a>(
         };
         if let Some(geometry) = geometry {
             let curve_index = document.geometry.curves.len();
-            document.geometry.curves.push(Curve {
-                id: curve.clone(),
-                geometry,
-                parameter_range: None,
-                source_object: None,
-            });
+            document
+                .geometry
+                .curves
+                .push(Curve::new(curve.clone(), geometry));
             if let Some(construction) = fit_construction {
                 fitted_candidates.push((ordinal, curve_index, curve.clone(), construction));
             }
@@ -936,22 +930,7 @@ fn exact_curve(
     match candidate.geometry {
         PcurveGeometry::Line(_) => chord(candidate, index, work),
         PcurveGeometry::Nurbs { nurbs } => {
-            let domain = nurbs_pcurve_parameter_domain(
-                nurbs.degree(),
-                nurbs.knots(),
-                nurbs.pole_rows().count(),
-            )?
-            .endpoints();
-            if low < domain[0] || high > domain[1] {
-                return None;
-            }
-            let mut curve = nurbs.lift(point).ok()?;
-            if !ascending {
-                curve.reverse_parameterization_in_range(
-                    FiniteReal::new(low)?,
-                    FiniteReal::new(high)?,
-                )?;
-            }
+            let curve = cadmpeg_ir::eval::approximation::lift_nurbs_on_plane(nurbs, plane, range)?;
             Some((SolvedCurveGeometry::Nurbs(curve), [low, high]))
         }
         PcurveGeometry::Circle(circle) => {

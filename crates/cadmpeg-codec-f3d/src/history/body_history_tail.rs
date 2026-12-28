@@ -148,13 +148,11 @@ pub(crate) fn collect(
 }
 
 fn unique_history_ids(histories: &[AsmHistory]) -> Vec<bool> {
-    let mut counts: FastMap<&str, usize> = FastMap::default();
-    for history in histories {
-        *counts.entry(history.id.as_str()).or_default() += 1;
-    }
+    let unique_ids =
+        cadmpeg_core::decode::unique_keys(histories.iter().map(|history| history.id.as_str()));
     histories
         .iter()
-        .map(|history| counts.get(history.id.as_str()).copied() == Some(1))
+        .map(|history| unique_ids.contains(history.id.as_str()))
         .collect()
 }
 
@@ -1000,31 +998,21 @@ fn precompute_touch_cache<'h>(
         }
         (!local.exhausted()).then_some(entries)
     };
-    let chunk_count = workers.min(12).min(transitions.len() / 2).max(1);
-    let chunk_results = if chunk_count <= 1 {
-        let local = WorkBudget::drawing_from(pool, limit);
-        vec![run_chunk(&transitions, &local)]
-    } else {
-        let max_needed_rank = transitions.last().map_or(0, |&(pos, _, _)| pos);
-        let spacing =
-            cadmpeg_f3d_native::history_records::chain::checkpoint_spacing(state_slice.len())
-                .max(1);
-        let chunk_len = transitions.len().div_ceil(chunk_count);
-        let chunks: Vec<&[(usize, usize, usize)]> = transitions.chunks(chunk_len).collect();
-        history.with_checkpoints(max_needed_rank, |checkpoints| {
-            Schedule::at_once(cadmpeg_core::parallelism()).map(chunks.len(), |chunk_idx| {
-                if let Some(&(first_pos, _, _)) = chunks[chunk_idx].first() {
-                    checkpoints.wait(
-                        first_pos
-                            .checked_sub(1)
-                            .map_or(0, |before| before / spacing),
-                    );
-                }
-                let local = WorkBudget::drawing_from(pool, limit);
-                run_chunk(chunks[chunk_idx], &local)
-            })
-        })
-    };
+    let max_needed_rank = transitions.last().map_or(0, |&(pos, _, _)| pos);
+    let chunk_results = super::binding_histories::map_behind_checkpoints(
+        history,
+        (transitions.len(), max_needed_rank),
+        (workers, 2),
+        |range| {
+            transitions
+                .get(range.start)
+                .and_then(|&(first_pos, _, _)| first_pos.checked_sub(1))
+        },
+        |range| {
+            let local = WorkBudget::drawing_from(pool, limit);
+            run_chunk(&transitions[range], &local)
+        },
+    );
     if !chunk_results.iter().all(Option::is_some) {
         return None;
     }
@@ -2126,16 +2114,86 @@ fn same_body_slots(
         return false;
     };
     let lookup = |versions: StateRevisions<'_>, topology: &AsmHistoricalTopology| {
-        left_slots
-            .iter()
-            .map(|slot| {
-                work.charge_by(1);
-                topology
-                    .has_slot(*slot)
-                    .then(|| versions.get(*slot))
-                    .flatten()
-            })
-            .collect::<Vec<_>>()
+        #[inline]
+        fn advance_cursor(
+            family: &cadmpeg_f3d_native::history_records::PagedSlots,
+            cursor: &mut usize,
+            target: i64,
+        ) -> bool {
+            let len = family.len();
+            let mut i = *cursor;
+            if i >= len {
+                return false;
+            }
+            let cur = family[i];
+            if cur >= target {
+                return cur == target;
+            }
+            let mut step = 1_usize;
+            while i + step < len {
+                let next = i + step;
+                if family[next] >= target {
+                    let mut lo = i + 1;
+                    let mut hi = next;
+                    while lo < hi {
+                        let mid = lo + (hi - lo) / 2;
+                        if family[mid] < target {
+                            lo = mid + 1;
+                        } else {
+                            hi = mid;
+                        }
+                    }
+                    *cursor = lo;
+                    return family[lo] == target;
+                }
+                i = next;
+                step <<= 1;
+            }
+            let mut lo = i + 1;
+            let mut hi = len;
+            while lo < hi {
+                let mid = lo + (hi - lo) / 2;
+                if family[mid] < target {
+                    lo = mid + 1;
+                } else {
+                    hi = mid;
+                }
+            }
+            *cursor = lo;
+            lo < len && family[lo] == target
+        }
+
+        let families = topology.families();
+        let all_sorted = families.iter().all(|f| f.in_key_order())
+            && left_slots.windows(2).all(|w| w[0] <= w[1]);
+        if all_sorted {
+            let mut cursors = [0_usize; 12];
+            left_slots
+                .iter()
+                .map(|&slot| {
+                    work.charge_by(1);
+                    let mut found = false;
+                    for (family, cursor) in families.iter().zip(&mut cursors) {
+                        if advance_cursor(family, cursor, slot) {
+                            found = true;
+                            break;
+                        }
+                    }
+                    found.then(|| versions.get(slot)).flatten()
+                })
+                .collect::<Vec<_>>()
+        } else {
+            left_slots
+                .iter()
+                .map(|slot| {
+                    work.charge_by(1);
+                    topology
+                        .has_slot(*slot)
+                        .then(|| versions.get(*slot))
+                        .flatten()
+                })
+                .collect::<Vec<_>>()
+        }
     };
     let older = lookup(older, left);
     let newer = lookup(newer, right);

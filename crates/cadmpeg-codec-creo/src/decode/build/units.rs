@@ -20,13 +20,26 @@ fn scale_point3(point: &mut Point3, scale: PositiveReal) {
     point.z *= scale.get();
 }
 
-pub(in crate::decode) fn scale_finite_point3(
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(in crate::decode) struct LengthScaleOverflow(&'static str);
+
+impl LengthScaleOverflow {
+    pub(in crate::decode) fn into_error(self) -> CodecError {
+        CodecError::malformed(self.0)
+    }
+
+    pub(in crate::decode) const fn reason(self) -> &'static str {
+        self.0
+    }
+}
+
+pub(in crate::decode) fn scale_finite_point3_checked(
     point: &mut cadmpeg_ir::units::FinitePoint3,
     scale: PositiveReal,
-) -> Result<(), CodecError> {
-    *point = point
-        .scaled(scale)
-        .ok_or_else(|| CodecError::malformed("Creo scaled feature point must be finite"))?;
+) -> Result<(), LengthScaleOverflow> {
+    *point = point.scaled(scale).ok_or(LengthScaleOverflow(
+        "Creo scaled feature point must be finite",
+    ))?;
     Ok(())
 }
 
@@ -36,30 +49,39 @@ fn scale_vector3(vector: &mut Vector3, scale: PositiveReal) {
     vector.z *= scale.get();
 }
 
+pub(in crate::decode) fn scale_length_checked(
+    length: &mut Length,
+    scale: PositiveReal,
+) -> Result<(), LengthScaleOverflow> {
+    *length = Length::new(length.get() * scale.get())
+        .ok_or(LengthScaleOverflow("Creo scaled length must be finite"))?;
+    Ok(())
+}
+
 pub(in crate::decode) fn scale_length(
     length: &mut Length,
     scale: PositiveReal,
 ) -> Result<(), CodecError> {
-    *length = Length::new(length.get() * scale.get())
-        .ok_or_else(|| CodecError::malformed("Creo scaled length must be finite"))?;
-    Ok(())
+    scale_length_checked(length, scale).map_err(LengthScaleOverflow::into_error)
 }
 
-pub(in crate::decode) fn scale_positive_length(
+pub(in crate::decode) fn scale_positive_length_checked(
     length: &mut cadmpeg_ir::scalar::PositiveLength,
     scale: PositiveReal,
-) -> Result<(), CodecError> {
-    *length = cadmpeg_ir::scalar::PositiveLength::new(length.get() * scale.get())
-        .ok_or_else(|| CodecError::malformed("Creo scaled length must be positive and finite"))?;
+) -> Result<(), LengthScaleOverflow> {
+    *length = cadmpeg_ir::scalar::PositiveLength::new(length.get() * scale.get()).ok_or(
+        LengthScaleOverflow("Creo scaled length must be positive and finite"),
+    )?;
     Ok(())
 }
 
-pub(in crate::decode) fn scale_nonzero_length(
+pub(in crate::decode) fn scale_nonzero_length_checked(
     length: &mut cadmpeg_ir::scalar::NonZeroLength,
     scale: PositiveReal,
-) -> Result<(), CodecError> {
-    *length = cadmpeg_ir::scalar::NonZeroLength::new(length.get() * scale.get())
-        .ok_or_else(|| CodecError::malformed("Creo scaled length must be finite and nonzero"))?;
+) -> Result<(), LengthScaleOverflow> {
+    *length = cadmpeg_ir::scalar::NonZeroLength::new(length.get() * scale.get()).ok_or(
+        LengthScaleOverflow("Creo scaled length must be finite and nonzero"),
+    )?;
     Ok(())
 }
 
@@ -307,12 +329,10 @@ mod tests {
                 .admit_curve(
                     ctx,
                     &mut ir,
-                    cadmpeg_ir::geometry::Curve {
-                        parameter_range: None,
-                        id: curve_id,
-                        geometry: CurveGeometry::Solved(SolvedCurveGeometry::Nurbs(curve)),
-                        source_object: None,
-                    },
+                    cadmpeg_ir::geometry::Curve::new(
+                        curve_id,
+                        CurveGeometry::Solved(SolvedCurveGeometry::Nurbs(curve)),
+                    ),
                 )
         })
         .expect_err("overflow must refuse");
@@ -330,13 +350,12 @@ mod tests {
             source_carriers.admit_surface(
                 ctx,
                 &mut ir,
-                cadmpeg_ir::geometry::Surface {
-                    id: surface_id.clone(),
-                    geometry: cadmpeg_ir::geometry::SurfaceGeometry::Solved(
-                        SolvedSurfaceGeometry::Unknown { record: None },
-                    ),
-                    source_object: None,
-                },
+                cadmpeg_ir::geometry::Surface::new(
+                    surface_id.clone(),
+                    cadmpeg_ir::geometry::SurfaceGeometry::Solved(SolvedSurfaceGeometry::Unknown {
+                        record: None,
+                    }),
+                ),
             )
         })
         .expect("surface admission");
@@ -372,14 +391,12 @@ mod tests {
             source_carriers.admit_curve(
                 ctx,
                 &mut ir,
-                cadmpeg_ir::geometry::Curve {
-                    parameter_range: None,
-                    id: curve_id.clone(),
-                    geometry: cadmpeg_ir::geometry::CurveGeometry::Solved(
-                        SolvedCurveGeometry::Unknown { record: None },
-                    ),
-                    source_object: None,
-                },
+                cadmpeg_ir::geometry::Curve::new(
+                    curve_id.clone(),
+                    cadmpeg_ir::geometry::CurveGeometry::Solved(SolvedCurveGeometry::Unknown {
+                        record: None,
+                    }),
+                ),
             )
         })
         .expect("curve admission");
@@ -431,7 +448,7 @@ mod tests {
             [101.6, 127.0, 152.4],
         );
         assert_eq!(
-            parameter_interval.map(cadmpeg_ir::units::FiniteVector::get),
+            parameter_interval.map(cadmpeg_ir::topology::IncreasingParameterInterval::endpoints),
             Some([1.0, 2.0])
         );
         assert_close(

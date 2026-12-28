@@ -7,8 +7,8 @@ use crate::chunks::{
 };
 use crate::class_wrapper::{
     parse_class_wrapper_with_userdata, parse_userdata, require_long, require_short_zero,
-    AttributeUserdata, AttributeUserdataDescriptor, ClassDescriptor, ClassUserdata,
-    UserdataDescriptor, CLASS_END, CLASS_USERDATA,
+    userdata_records, AttributeUserdata, AttributeUserdataDescriptor, ClassDescriptor,
+    ClassUserdata, UserdataDescriptor, UserdataSource, CLASS_END, CLASS_USERDATA,
 };
 use crate::loss::Diagnostics;
 use crate::wire::{finite, read_finite, read_uuid_list, uuid, Uuid, ANONYMOUS};
@@ -486,6 +486,78 @@ impl AttributeItem {
     }
 }
 
+impl ObjectAttributes {
+    fn with_defaults(
+        source_range: Range<usize>,
+        version: (u8, u8),
+        object_id: Uuid,
+        layer_index: i32,
+    ) -> Self {
+        Self {
+            source: SourceRange {
+                range: source_range,
+            },
+            version,
+            object_id,
+            layer_index,
+            material_index: -1,
+            color: [0; 4],
+            obsolete_line_style: 0,
+            obsolete_line_style_index: 0,
+            obsolete_thickness: FiniteReal::ZERO,
+            obsolete_scale: FiniteReal::ONE,
+            visible: true,
+            color_source: ColorSource::Layer,
+            linetype_source: 0,
+            material_source: 0,
+            plot_color_source: 0,
+            plot_weight_source: 0,
+            linetype_index: -1,
+            plot_color: [0; 4],
+            plot_weight: FiniteReal::ZERO,
+            object_mode: 0,
+            decoration: 0,
+            wire_density: 1,
+            name: String::new(),
+            url: String::new(),
+            rendering: None,
+            groups: Vec::new(),
+            display_materials: Vec::new(),
+            active_space: 1,
+            model_space: true,
+            viewport_id: Uuid::nil(),
+            display_order: 0,
+            clip_participation_source: 0,
+            clipping: ObjectClippingFlags {
+                proof: false,
+                selective_list: false,
+            },
+            clipping_plane_ids: Vec::new(),
+            section_attributes_source: 0,
+            hatch_pattern_index: -1,
+            section_hatch_scale: FiniteReal::ONE,
+            section_hatch_rotation: FiniteReal::ZERO,
+            linetype_pattern_scale: FiniteReal::ONE,
+            hatch_background: [0; 4],
+            display: ObjectDisplayFlags {
+                hatch_boundary_visible: false,
+                detail_background_visible: false,
+            },
+            object_frame: None,
+            section_fill_rule: 0,
+            line_cap_source: 0,
+            line_cap_style: 0,
+            line_join_source: 0,
+            line_join_style: 0,
+            clipping_plane_label_style: 0,
+            embedded_linetype: None,
+            embedded_section_style: None,
+            custom_render_mesh: None,
+            mesh_modifiers: None,
+        }
+    }
+}
+
 pub(crate) fn parse_attributes(
     ctx: &cadmpeg_core::decode::DecodeContext<'_>,
     bytes: &[u8],
@@ -603,13 +675,9 @@ pub(crate) fn parse_attributes(
         )?;
         let obsolete_scale = finite(obsolete_scale_offset, obsolete_scale, "obsolete scale")?;
         reader.skip_remaining()?;
+        let model_space = active_space != 1;
+        let canonical_active_space = if model_space { 1 } else { 2 };
         return Ok(ObjectAttributes {
-            source: SourceRange {
-                range: source_range.clone(),
-            },
-            version,
-            object_id,
-            layer_index,
             material_index,
             color,
             obsolete_line_style,
@@ -637,37 +705,10 @@ pub(crate) fn parse_attributes(
             } else {
                 explicit_display_materials
             },
-            active_space,
-            model_space: active_space != 1,
+            active_space: canonical_active_space,
+            model_space,
             viewport_id: page_viewport_id,
-            display_order: 0,
-            clip_participation_source: 0,
-            clipping: ObjectClippingFlags {
-                proof: false,
-                selective_list: false,
-            },
-            clipping_plane_ids: Vec::new(),
-            section_attributes_source: 0,
-            hatch_pattern_index: -1,
-            section_hatch_scale: FiniteReal::ONE,
-            section_hatch_rotation: FiniteReal::ZERO,
-            linetype_pattern_scale: FiniteReal::ONE,
-            hatch_background: [0; 4],
-            display: ObjectDisplayFlags {
-                hatch_boundary_visible: false,
-                detail_background_visible: false,
-            },
-            object_frame: None,
-            section_fill_rule: 0,
-            line_cap_source: 0,
-            line_cap_style: 0,
-            line_join_source: 0,
-            line_join_style: 0,
-            clipping_plane_label_style: 0,
-            embedded_linetype: None,
-            embedded_section_style: None,
-            custom_render_mesh: None,
-            mesh_modifiers: None,
+            ..ObjectAttributes::with_defaults(source_range, version, object_id, layer_index)
         });
     }
     if version.0 != 2 || archive.value() < 50 {
@@ -678,68 +719,8 @@ pub(crate) fn parse_attributes(
     }
     let object_id = uuid(&mut reader)?;
     let layer_index = reader.i32()?;
-    let mut attributes = ObjectAttributes {
-        source: SourceRange {
-            range: source_range,
-        },
-        version,
-        object_id,
-        layer_index,
-        material_index: -1,
-        color: [0; 4],
-        obsolete_line_style: 0,
-        obsolete_line_style_index: 0,
-        obsolete_thickness: FiniteReal::ZERO,
-        obsolete_scale: FiniteReal::ONE,
-        visible: true,
-        color_source: ColorSource::Layer,
-        linetype_source: 0,
-        material_source: 0,
-        plot_color_source: 0,
-        plot_weight_source: 0,
-        linetype_index: -1,
-        plot_color: [0; 4],
-        plot_weight: FiniteReal::ZERO,
-        object_mode: 0,
-        decoration: 0,
-        wire_density: 1,
-        name: String::new(),
-        url: String::new(),
-        rendering: None,
-        groups: Vec::new(),
-        display_materials: Vec::new(),
-        active_space: 0,
-        model_space: true,
-        viewport_id: Uuid::nil(),
-        display_order: 0,
-        clip_participation_source: 0,
-        clipping: ObjectClippingFlags {
-            proof: false,
-            selective_list: false,
-        },
-        clipping_plane_ids: Vec::new(),
-        section_attributes_source: 0,
-        hatch_pattern_index: -1,
-        section_hatch_scale: FiniteReal::ONE,
-        section_hatch_rotation: FiniteReal::ZERO,
-        linetype_pattern_scale: FiniteReal::ONE,
-        hatch_background: [0; 4],
-        display: ObjectDisplayFlags {
-            hatch_boundary_visible: false,
-            detail_background_visible: false,
-        },
-        object_frame: None,
-        section_fill_rule: 0,
-        line_cap_source: 0,
-        line_cap_style: 0,
-        line_join_source: 0,
-        line_join_style: 0,
-        clipping_plane_label_style: 0,
-        embedded_linetype: None,
-        embedded_section_style: None,
-        custom_render_mesh: None,
-        mesh_modifiers: None,
-    };
+    let mut attributes =
+        ObjectAttributes::with_defaults(source_range, version, object_id, layer_index);
     let mut last_item = None;
     while reader.remaining() > 0 {
         let item = reader.u8()?;
@@ -748,13 +729,19 @@ pub(crate) fn parse_attributes(
             return Ok(attributes);
         }
         let Some(attribute_item) = AttributeItem::from_raw(item) else {
-            reader.skip_remaining()?;
+            let remaining = reader.skip_remaining()?;
+            warnings.push(format_args!(
+                "object attributes stopped at unknown item {item}; skipped {remaining} trailing bytes"
+            ));
             return Ok(attributes);
         };
         if last_item.is_some_and(|last| attribute_item <= last)
             || version.1 < attribute_item.minimum_minor()
         {
-            reader.skip_remaining()?;
+            let remaining = reader.skip_remaining()?;
+            warnings.push(format_args!(
+                "object attributes stopped at out-of-order or unsupported item {item}; skipped {remaining} trailing bytes"
+            ));
             return Ok(attributes);
         }
         last_item = Some(attribute_item);
@@ -917,7 +904,7 @@ pub(crate) fn parse_attribute_userdata(
             }
             break;
         }
-        if item.typecode != CLASS_USERDATA || item.short() {
+        if require_long(&item, CLASS_USERDATA).is_err() {
             warnings.push(format_args!(
                 "unknown attribute userdata chunk {:#x} at {}",
                 item.typecode, item.header_start
@@ -927,8 +914,13 @@ pub(crate) fn parse_attribute_userdata(
                 range: item.range(),
             });
         } else {
-            match parse_userdata(bytes, &item, archive, warnings) {
-                Ok(UserdataDescriptor::Known(ClassUserdata {
+            let parsed = parse_userdata(bytes, &item, archive, warnings);
+            match warnings.optional(
+                parsed,
+                None,
+                format_args!("attribute userdata at {} degraded", item.header_start),
+            )? {
+                Some(UserdataDescriptor::Known(ClassUserdata {
                     range,
                     class_uuid,
                     item_uuid,
@@ -947,14 +939,10 @@ pub(crate) fn parse_attribute_userdata(
                         payload_range,
                     }));
                 }
-                Ok(UserdataDescriptor::UnknownVersion { range, .. }) => {
+                Some(UserdataDescriptor::UnknownVersion { range, .. }) => {
                     result.push(AttributeUserdataDescriptor::Unknown { range });
                 }
-                Err(error @ FramingError::Resource(_)) => return Err(error),
-                Err(error) => warnings.push(format_args!(
-                    "attribute userdata at {} degraded: {error}",
-                    item.header_start
-                )),
+                None => {}
             }
         }
         offset = item.next_offset();
@@ -990,14 +978,13 @@ fn parse_obsolete_custom_mesh_userdata(
     archive: ArchiveVersion,
     warnings: &mut Diagnostics,
 ) -> Result<Option<settings::MeshParameters>, FramingError> {
-    let Some(descriptor) = descriptors
-        .iter()
-        .filter_map(AttributeUserdataDescriptor::known)
-        .find(|descriptor| {
-            descriptor.class_uuid == OBSOLETE_CUSTOM_MESH_USERDATA
-                && descriptor.item_uuid == OBSOLETE_CUSTOM_MESH_USERDATA
-        })
-    else {
+    let Some(descriptor) = userdata_records(
+        descriptors,
+        OBSOLETE_CUSTOM_MESH_USERDATA,
+        OBSOLETE_CUSTOM_MESH_USERDATA,
+        UserdataSource::Any,
+    )
+    .next() else {
         return Ok(None);
     };
     let payload_range = descriptor.payload_range.clone();
@@ -1017,20 +1004,18 @@ fn parse_obsolete_custom_mesh_userdata(
         mesh.generation.compute_curvature = false;
         Ok::<_, FramingError>(mesh)
     })();
-    match parsed {
-        Ok(mesh) => {
-            warnings.append(&mut crc_warnings);
-            Ok(Some(mesh))
-        }
-        Err(error @ FramingError::Resource(_)) => Err(error),
-        Err(error) => {
-            warnings.push(format_args!(
-                "obsolete custom mesh userdata at {} dropped: {error}",
-                descriptor.range.start
-            ));
-            Ok(None)
-        }
+    let mesh = warnings.optional(
+        parsed,
+        None,
+        format_args!(
+            "obsolete custom mesh userdata at {} dropped",
+            descriptor.range.start
+        ),
+    )?;
+    if mesh.is_some() {
+        warnings.append(&mut crc_warnings);
     }
+    Ok(mesh)
 }
 
 fn parse_per_object_mesh_userdata(
@@ -1039,14 +1024,13 @@ fn parse_per_object_mesh_userdata(
     archive: ArchiveVersion,
     warnings: &mut Diagnostics,
 ) -> Result<Option<settings::MeshParameters>, FramingError> {
-    let Some(descriptor) = descriptors
-        .iter()
-        .filter_map(AttributeUserdataDescriptor::known)
-        .find(|descriptor| {
-            descriptor.class_uuid == PER_OBJECT_MESH_PARAMETERS_USERDATA
-                && descriptor.item_uuid == PER_OBJECT_MESH_PARAMETERS_USERDATA
-        })
-    else {
+    let Some(descriptor) = userdata_records(
+        descriptors,
+        PER_OBJECT_MESH_PARAMETERS_USERDATA,
+        PER_OBJECT_MESH_PARAMETERS_USERDATA,
+        UserdataSource::Any,
+    )
+    .next() else {
         return Ok(None);
     };
     let payload_range = descriptor.payload_range.clone();
@@ -1114,20 +1098,18 @@ fn parse_per_object_mesh_userdata(
         mesh.generation.compute_curvature = false;
         Ok::<_, FramingError>(mesh)
     })();
-    match parsed {
-        Ok(mesh) => {
-            warnings.append(&mut crc_warnings);
-            Ok(Some(mesh))
-        }
-        Err(error @ FramingError::Resource(_)) => Err(error),
-        Err(error) => {
-            warnings.push(format_args!(
-                "per-object mesh userdata at {} dropped: {error}",
-                descriptor.range.start
-            ));
-            Ok(None)
-        }
+    let mesh = warnings.optional(
+        parsed,
+        None,
+        format_args!(
+            "per-object mesh userdata at {} dropped",
+            descriptor.range.start
+        ),
+    )?;
+    if mesh.is_some() {
+        warnings.append(&mut crc_warnings);
     }
+    Ok(mesh)
 }
 
 fn resolve_identity(
@@ -1139,13 +1121,14 @@ fn resolve_identity(
 ) -> Result<SourceIdentity, cadmpeg_core::CodecError> {
     let attributes = descriptor.attributes.parsed();
     let object_id = attributes.map_or(Uuid::nil(), |value| value.object_id);
+    let record_id = crate::records::object_record_id(source_order);
     let layer_index = attributes.map_or(-1, |value| value.layer_index);
     let layer = match layers.resolve(layer_index) {
         LayerMatch::Unique(layer) => Some(layer),
         LayerMatch::Ambiguous => {
             if attributes.is_some() {
                 warnings.push_coded(crate::loss::RhinoLossCode::DuplicateRecordResolved, format_args!(
-                    "object {object_id} references ambiguous layer index {layer_index}; layer binding withheld"
+                    "object {record_id} ({object_id}) references ambiguous layer index {layer_index}; layer binding withheld"
                 ));
             }
             None
@@ -1153,7 +1136,7 @@ fn resolve_identity(
         LayerMatch::Missing => {
             if attributes.is_some() {
                 warnings.push(format_args!(
-                    "object {object_id} references missing layer index {layer_index}"
+                    "object {record_id} ({object_id}) references missing layer index {layer_index}"
                 ));
             }
             None
@@ -1173,15 +1156,10 @@ fn resolve_identity(
     let color = match color_selector {
         ColorSource::Layer => layer.map(|value| value.color),
         ColorSource::Object => object_color,
-        ColorSource::Material => {
-            warnings.push(format_args!(
-                "object {object_id} material color remains unresolved"
-            ));
-            None
-        }
+        ColorSource::Material => None,
         ColorSource::Parent if definition_member => {
             warnings.push(format_args!(
-                "object {object_id} parent color remains unresolved"
+                "object {record_id} ({object_id}) parent color remains unresolved"
             ));
             None
         }
@@ -1189,19 +1167,16 @@ fn resolve_identity(
         ColorSource::Invalid(raw) => {
             warnings.push_coded(
                 crate::loss::RhinoLossCode::EnumerationValueDegraded,
-                format_args!("object {object_id} has invalid color source {raw}"),
+                format_args!("object {record_id} ({object_id}) has invalid color source {raw}"),
             );
             None
         }
     };
-    let key = if !object_id.is_nil() && seen_ids.insert(object_id) {
-        format!("{object_id}")
-    } else {
-        if !object_id.is_nil() {
-            warnings.push(format_args!("duplicate object UUID {object_id}"));
-        }
-        format!("record-{source_order:06}-offset-{}", descriptor.range.start)
-    };
+    if !object_id.is_nil() && seen_ids.contains(&object_id) {
+        warnings.push(format_args!("duplicate object UUID {object_id}"));
+    }
+    let place = format_args!("record-{source_order:06}-offset-{}", descriptor.range.start);
+    let key = crate::wire::record_key(seen_ids, object_id, place);
     let layer = layer
         .map(|value| {
             Ok::<LayerRef, cadmpeg_core::CodecError>(LayerRef {
@@ -1401,7 +1376,7 @@ pub(crate) fn parse_object_record(
         ));
     }
     let mut attributes = if let Some(chunk) = attributes_chunk.as_ref() {
-        match parse_attributes(
+        let parsed = parse_attributes(
             ctx,
             bytes,
             chunk.body(),
@@ -1409,17 +1384,16 @@ pub(crate) fn parse_object_record(
             archive,
             writer_version,
             &mut warnings,
-        ) {
-            Ok(value) => AttributeState::Parsed(Box::new(value)),
-            Err(FramingError::Resource(limit)) => return Err(FramingError::Resource(limit)),
-            Err(error) => {
-                warnings.push(format_args!(
-                    "object attributes at {} degraded: {error}",
-                    chunk.body().start
-                ));
-                AttributeState::Degraded
-            }
-        }
+        );
+        warnings
+            .optional(
+                parsed,
+                None,
+                format_args!("object attributes at {} degraded", chunk.body().start),
+            )?
+            .map_or(AttributeState::Degraded, |value| {
+                AttributeState::Parsed(Box::new(value))
+            })
     } else {
         AttributeState::Missing
     };
@@ -1519,6 +1493,81 @@ pub(crate) fn resolve_identities(
             }
         });
     }
+    Ok(resolved)
+}
+
+pub(crate) fn resolve_material_colors(
+    objects: &mut [ObjectRecord],
+    metadata: &DocumentMetadata,
+    materials: &HashMap<i32, Option<[u8; 4]>>,
+    warnings: &mut Diagnostics,
+) {
+    let mut layers = LayerLookup::new();
+    for layer in &metadata.layers {
+        layers.insert(layer);
+    }
+    for object in objects {
+        let ObjectRecord::Framed(descriptor) = object else {
+            continue;
+        };
+        let Some(attributes) = descriptor.attributes.parsed() else {
+            continue;
+        };
+        if attributes.color_source != ColorSource::Material {
+            continue;
+        }
+        let layer = match layers.resolve(attributes.layer_index) {
+            LayerMatch::Unique(layer) => Some(layer),
+            LayerMatch::Ambiguous | LayerMatch::Missing => None,
+        };
+        let definition_member = attributes.object_mode & 0x0f == IDEF_OBJECT_MODE;
+        let material_index = match attributes.material_source {
+            0 => layer.map(|value| value.render_material_index),
+            1 => Some(attributes.material_index),
+            3 if definition_member => None,
+            3 => layer.map(|value| value.render_material_index),
+            _ => None,
+        };
+        let object_id = attributes.object_id;
+        let record_id = descriptor.identity.record_id();
+        descriptor.identity.effective_color = match material_index
+            .and_then(|index| materials.get(&index).copied())
+        {
+            Some(Some(diffuse)) => Some(diffuse),
+            Some(None) => {
+                let message = format!(
+                        "object {record_id} ({object_id}) references ambiguous material index; color remains unresolved"
+                    );
+                warnings.push_coded(
+                    crate::loss::RhinoLossCode::DuplicateRecordResolved,
+                    format_args!("{message}"),
+                );
+                descriptor.warnings.push_coded(
+                    crate::loss::RhinoLossCode::DuplicateRecordResolved,
+                    format_args!("{message}"),
+                );
+                None
+            }
+            None => {
+                let message =
+                    format!("object {record_id} ({object_id}) material color remains unresolved");
+                warnings.push(format_args!("{message}"));
+                descriptor.warnings.push(format_args!("{message}"));
+                None
+            }
+        };
+    }
+}
+
+#[cfg(test)]
+pub(crate) fn resolve_identities_with_materials(
+    objects: Vec<ObjectRecord<()>>,
+    metadata: &DocumentMetadata,
+    materials: &HashMap<i32, Option<[u8; 4]>>,
+    warnings: &mut Diagnostics,
+) -> Result<Vec<ObjectRecord>, cadmpeg_core::CodecError> {
+    let mut resolved = resolve_identities(objects, metadata, warnings)?;
+    resolve_material_colors(&mut resolved, metadata, materials, warnings);
     Ok(resolved)
 }
 

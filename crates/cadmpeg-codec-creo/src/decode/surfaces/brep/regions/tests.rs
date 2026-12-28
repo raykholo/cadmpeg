@@ -55,14 +55,12 @@ fn disjoint_planar_regions_keep_each_hole_with_its_outer_ring() {
                     .vector_from(Point3::from(*point))
                     .unit()
                     .expect("direction");
-                curves.push(Curve {
-                    id: CurveId::compose(&crate::identity::VISIBGEOM_CURVE, next_curve),
-                    geometry: CurveGeometry::Solved(SolvedCurveGeometry::Line(
+                curves.push(Curve::new(
+                    CurveId::compose(&crate::identity::VISIBGEOM_CURVE, next_curve),
+                    CurveGeometry::Solved(SolvedCurveGeometry::Line(
                         LineCurve::try_new(Point3::from(*point), direction).expect("line"),
                     )),
-                    parameter_range: None,
-                    source_object: None,
-                });
+                ));
                 next_curve += 1;
                 next_vertex += 1;
             }
@@ -88,21 +86,22 @@ fn disjoint_planar_regions_keep_each_hole_with_its_outer_ring() {
                 });
                 let start = f64::from(half) * std::f64::consts::PI;
                 curves.push(Curve {
-                    id: CurveId::compose(&crate::identity::VISIBGEOM_CURVE, next_curve),
-                    geometry: CurveGeometry::Solved(SolvedCurveGeometry::Circle(
-                        CircleCurve::try_new(
-                            Point3::new(center, 2.0, 0.0),
-                            Vector3::new(0.0, 0.0, 1.0),
-                            Vector3::new(1.0, 0.0, 0.0),
-                            0.5,
-                        )
-                        .expect("circle"),
-                    )),
                     parameter_range: IncreasingParameterInterval::new([
                         start,
                         start + std::f64::consts::PI,
                     ]),
-                    source_object: None,
+                    ..Curve::new(
+                        CurveId::compose(&crate::identity::VISIBGEOM_CURVE, next_curve),
+                        CurveGeometry::Solved(SolvedCurveGeometry::Circle(
+                            CircleCurve::try_new(
+                                Point3::new(center, 2.0, 0.0),
+                                Vector3::new(0.0, 0.0, 1.0),
+                                Vector3::new(1.0, 0.0, 0.0),
+                                0.5,
+                            )
+                            .expect("circle"),
+                        )),
+                    )
                 });
                 next_curve += 1;
             }
@@ -135,7 +134,7 @@ fn disjoint_planar_regions_keep_each_hole_with_its_outer_ring() {
                 incidence: &map,
                 vertices: &vertices,
                 native_pcurves: &NativePcurveCandidates::new(),
-                two_chart_pcurves: &[],
+                chart_paths: &crate::curve::ChartPaths::default(),
                 curves: NativeCurveEvidence {
                     model_curves: &curves,
                     curve_positions: &crate::uniqueness::NumberedIdentityPositions::new(
@@ -216,32 +215,31 @@ fn bounded_arc_must_bulge_outside_and_follow_its_source_interval() {
     ));
     let mut curves = Vec::new();
     curves.push(Curve {
-        id: CurveId::compose(&crate::identity::VISIBGEOM_CURVE, 1),
-        geometry: CurveGeometry::Solved(SolvedCurveGeometry::Circle(
-            CircleCurve::try_new(
-                Point3::new(0.0, 0.0, 0.0),
-                Vector3::new(0.0, 0.0, 1.0),
-                Vector3::new(1.0, 0.0, 0.0),
-                1.0,
-            )
-            .expect("circle"),
-        )),
         parameter_range: IncreasingParameterInterval::new([0.0, std::f64::consts::PI]),
-        source_object: None,
+        ..Curve::new(
+            CurveId::compose(&crate::identity::VISIBGEOM_CURVE, 1),
+            CurveGeometry::Solved(SolvedCurveGeometry::Circle(
+                CircleCurve::try_new(
+                    Point3::new(0.0, 0.0, 0.0),
+                    Vector3::new(0.0, 0.0, 1.0),
+                    Vector3::new(1.0, 0.0, 0.0),
+                    1.0,
+                )
+                .expect("circle"),
+            )),
+        )
     });
     for index in 1..4 {
         let a = Point3::new(points[index][0], points[index][1], 0.0);
         let next = points[(index + 1) % points.len()];
         let b = Point3::new(next[0], next[1], 0.0);
         let direction = b.vector_from(a).unit().expect("direction");
-        curves.push(Curve {
-            id: CurveId::compose(&crate::identity::VISIBGEOM_CURVE, index + 1),
-            geometry: CurveGeometry::Solved(SolvedCurveGeometry::Line(
+        curves.push(Curve::new(
+            CurveId::compose(&crate::identity::VISIBGEOM_CURVE, index + 1),
+            CurveGeometry::Solved(SolvedCurveGeometry::Line(
                 LineCurve::try_new(a, direction).expect("line"),
             )),
-            parameter_range: None,
-            source_object: None,
-        });
+        ));
     }
     let world: Vec<_> = (0..points.len())
         .map(|index| {
@@ -289,14 +287,12 @@ fn major_arc_outer_cycle_contains_a_hole_outside_its_chord_polygon() {
             .vector_from(Point3::from(start))
             .unit()
             .expect("direction");
-        Curve {
-            id: CurveId::compose(&crate::identity::VISIBGEOM_CURVE, id),
-            geometry: CurveGeometry::Solved(SolvedCurveGeometry::Line(
+        Curve::new(
+            CurveId::compose(&crate::identity::VISIBGEOM_CURVE, id),
+            CurveGeometry::Solved(SolvedCurveGeometry::Line(
                 LineCurve::try_new(Point3::from(start), direction).expect("line"),
             )),
-            parameter_range: None,
-            source_object: None,
-        }
+        )
     }
 
     fn circle_curve(
@@ -307,18 +303,19 @@ fn major_arc_outer_cycle_contains_a_hole_outside_its_chord_polygon() {
         range: [f64; 2],
     ) -> Curve {
         Curve {
-            id: CurveId::compose(&crate::identity::VISIBGEOM_CURVE, id),
-            geometry: CurveGeometry::Solved(SolvedCurveGeometry::Circle(
-                CircleCurve::try_new(
-                    Point3::from(center),
-                    Vector3::new(0.0, 0.0, 1.0),
-                    Vector3::from(reference),
-                    radius,
-                )
-                .expect("circle"),
-            )),
             parameter_range: IncreasingParameterInterval::new(range),
-            source_object: None,
+            ..Curve::new(
+                CurveId::compose(&crate::identity::VISIBGEOM_CURVE, id),
+                CurveGeometry::Solved(SolvedCurveGeometry::Circle(
+                    CircleCurve::try_new(
+                        Point3::from(center),
+                        Vector3::new(0.0, 0.0, 1.0),
+                        Vector3::from(reference),
+                        radius,
+                    )
+                    .expect("circle"),
+                )),
+            )
         }
     }
 
@@ -422,7 +419,7 @@ fn major_arc_outer_cycle_contains_a_hole_outside_its_chord_polygon() {
                 incidence: &incidence,
                 vertices: &vertices,
                 native_pcurves: &NativePcurveCandidates::new(),
-                two_chart_pcurves: &[],
+                chart_paths: &crate::curve::ChartPaths::default(),
                 curves: NativeCurveEvidence {
                     model_curves: &curves,
                     curve_positions: &crate::uniqueness::NumberedIdentityPositions::new(
@@ -459,30 +456,29 @@ fn disjoint_arc_regions_use_arc_bounds_not_full_circle_bounds() {
             .vector_from(Point3::from(start))
             .unit()
             .expect("direction");
-        Curve {
-            id: CurveId::compose(&crate::identity::VISIBGEOM_CURVE, id),
-            geometry: CurveGeometry::Solved(SolvedCurveGeometry::Line(
+        Curve::new(
+            CurveId::compose(&crate::identity::VISIBGEOM_CURVE, id),
+            CurveGeometry::Solved(SolvedCurveGeometry::Line(
                 LineCurve::try_new(Point3::from(start), direction).expect("line"),
             )),
-            parameter_range: None,
-            source_object: None,
-        }
+        )
     }
 
     fn arc_curve(id: u32, reference: [f64; 3], radius: f64, range: [f64; 2]) -> Curve {
         Curve {
-            id: CurveId::compose(&crate::identity::VISIBGEOM_CURVE, id),
-            geometry: CurveGeometry::Solved(SolvedCurveGeometry::Circle(
-                CircleCurve::try_new(
-                    Point3::new(0.0, 4.0, 0.0),
-                    Vector3::new(0.0, 0.0, 1.0),
-                    Vector3::from(reference),
-                    radius,
-                )
-                .expect("circle"),
-            )),
             parameter_range: IncreasingParameterInterval::new(range),
-            source_object: None,
+            ..Curve::new(
+                CurveId::compose(&crate::identity::VISIBGEOM_CURVE, id),
+                CurveGeometry::Solved(SolvedCurveGeometry::Circle(
+                    CircleCurve::try_new(
+                        Point3::new(0.0, 4.0, 0.0),
+                        Vector3::new(0.0, 0.0, 1.0),
+                        Vector3::from(reference),
+                        radius,
+                    )
+                    .expect("circle"),
+                )),
+            )
         }
     }
 
@@ -563,7 +559,7 @@ fn disjoint_arc_regions_use_arc_bounds_not_full_circle_bounds() {
             incidence: &incidence,
             vertices: &vertices_by_id,
             native_pcurves: &NativePcurveCandidates::new(),
-            two_chart_pcurves: &[],
+            chart_paths: &crate::curve::ChartPaths::default(),
             curves: NativeCurveEvidence {
                 model_curves: &curves,
                 curve_positions: &crate::uniqueness::NumberedIdentityPositions::new(
@@ -628,6 +624,42 @@ fn nested_same_winding_planar_loop_becomes_its_own_region() {
         Some(vec![vec![0], vec![1]])
     );
     assert!(group_polygons(&touching, PolygonGroupMode::NestedOnly).is_none());
+}
+
+#[test]
+fn group_polygons_handles_shared_exact_edge_and_rejects_partial_or_identical_overlap() {
+    let bottom = vec![[0.0, 0.0], [4.0, 0.0], [4.0, 2.0], [1.0, 2.0], [0.0, 2.0]];
+    let top = vec![[0.0, 2.0], [1.0, 2.0], [4.0, 2.0], [4.0, 4.0], [0.0, 4.0]];
+    // Two disjoint polygons sharing exact boundary segments along v = 2.0.
+    let top_single_edge = vec![[0.0, 2.0], [1.0, 2.0], [1.5, 3.0], [4.0, 4.0], [0.0, 4.0]];
+    assert_eq!(
+        group_polygons(
+            &[bottom.clone(), top_single_edge],
+            PolygonGroupMode::DisjointOnly
+        ),
+        Some(vec![vec![0], vec![1]])
+    );
+    assert_eq!(
+        group_polygons(&[bottom.clone(), top], PolygonGroupMode::DisjointOnly),
+        Some(vec![vec![0], vec![1]])
+    );
+    // Identical polygons share every edge and must remain rejected.
+    assert!(group_polygons(&[bottom.clone(), bottom], PolygonGroupMode::DisjointOnly).is_none());
+    // Partial edge overlap (unmatched vertex) must remain rejected.
+    let left = vec![[0.0, 0.0], [4.0, 0.0], [4.0, 2.0], [0.0, 2.0]];
+    let right_partial = vec![[1.0, 2.0], [5.0, 2.0], [5.0, 4.0], [1.0, 4.0]];
+    assert!(group_polygons(&[left, right_partial], PolygonGroupMode::DisjointOnly).is_none());
+    // Nested polygon flush with one outer edge must stay rejected in DisjointOnly.
+    let flush_hole = vec![[1.0, 0.0], [3.0, 0.0], [3.0, 1.0], [1.0, 1.0]];
+    let outer = vec![
+        [0.0, 0.0],
+        [1.0, 0.0],
+        [3.0, 0.0],
+        [4.0, 0.0],
+        [4.0, 4.0],
+        [0.0, 4.0],
+    ];
+    assert!(group_polygons(&[outer, flush_hole], PolygonGroupMode::DisjointOnly).is_none());
 }
 
 #[test]

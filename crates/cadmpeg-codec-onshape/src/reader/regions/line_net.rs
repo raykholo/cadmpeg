@@ -4,7 +4,7 @@
 use std::collections::BTreeMap;
 
 use super::{cross, distance, dot, Budget, Edge, Mapping, RingUse, SolvedSketch, TrimmedRegion};
-use super::{BUDGET_LOSS, ROUNDOFF_FACTOR};
+use super::{BUDGET_LOSS, ROUNDOFF};
 
 /// The arrangement of the non-construction sketch lines. Lines split where another line crosses,
 /// meets or overlaps them. The caller proves that each line piece bounds a face and that no face
@@ -26,7 +26,7 @@ pub(super) fn net(solved: &SolvedSketch, budget: &mut Budget) -> Mapping<Option<
         match entity.geometry.kind() {
             _ if entity.construction => {}
             "point" => {}
-            "line" => lines.push(Edge::new(entity.id.clone(), &entity.wire(&solved.id))?),
+            "line" => lines.push(Edge::from_solved(entity, None)?),
             _ => return Ok(None),
         }
     }
@@ -36,7 +36,7 @@ pub(super) fn net(solved: &SolvedSketch, budget: &mut Budget) -> Mapping<Option<
         .flat_map(|(start, end)| start.iter().chain(end))
         .map(|n| n.abs())
         .fold(1.0_f64, f64::max);
-    let roundoff = ROUNDOFF_FACTOR * f64::EPSILON * scale;
+    let roundoff = ROUNDOFF * scale;
     let count = segments.len();
     budget.work(count.checked_mul(count).ok_or(BUDGET_LOSS)?)?;
     let sub = |p: [f64; 2], q: [f64; 2]| [p[0] - q[0], p[1] - q[1]];
@@ -57,7 +57,7 @@ pub(super) fn net(solved: &SolvedSketch, budget: &mut Budget) -> Mapping<Option<
                 return Err("a tied source loop has a line of zero length".into());
             }
             let det = cross(along, across);
-            if det.abs() <= ROUNDOFF_FACTOR * f64::EPSILON * along_length * across_length {
+            if det.abs() <= ROUNDOFF * along_length * across_length {
                 if cross(along, sub(other_start, start)).abs() / along_length > roundoff {
                     continue;
                 }

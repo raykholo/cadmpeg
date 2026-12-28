@@ -1,11 +1,12 @@
 // SPDX-License-Identifier: Apache-2.0
 //! Map a complete indexed grid or turn to the copy relations used on rebuild.
 
-use super::super::expr::{parts_copies, pitch_total, rounded_turn, turn_degrees};
+use super::super::expr::{parts_copies, pitch_total, turn_degrees};
 use super::{
     configured_value, indexed_point, point_id, push_named, refuse, scalar, unit_direction, weld,
-    welded, Construct, EntityIndices, SketchEntityMap,
+    welded, Construct, EntityIndices, SketchEntityMap, POINT_AGREEMENT_MM,
 };
+use crate::history::{rounded_turn, COUNT_EXTENT};
 use cadmpeg_core::{json, CodecError};
 use cadmpeg_ir::design::dimension::Dimension;
 use cadmpeg_ir::design::ids::SketchEntityId;
@@ -19,7 +20,6 @@ use cadmpeg_ir::scalar::{Angle, Length};
 use serde_json::Value;
 use std::collections::{BTreeMap, BTreeSet};
 
-const POINT_AGREEMENT_MM: f64 = 1.0e-7;
 const RADIUS_AGREEMENT_MM: f64 = 1.0e-8;
 
 fn count(ctx: &Construct<'_>, dim: &Dimension<u32>) -> Result<(u32, Option<String>), CodecError> {
@@ -234,8 +234,7 @@ fn layout(
                 }
                 if span {
                     let extent = parameter.unwrap_or_else(|| format!("{step} mm"));
-                    kind[format!("row{suffix}")] =
-                        json!({"distance":"count_extent","extent":extent});
+                    kind[format!("row{suffix}")] = json!({"distance":COUNT_EXTENT,"extent":extent});
                     step = if n == 1 { 0.0 } else { step / f64::from(n - 1) };
                 } else if let Some(name) = parameter {
                     expressions[format!("spacing{suffix}")] = json!(name);

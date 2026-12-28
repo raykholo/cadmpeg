@@ -248,7 +248,7 @@ impl SurfaceCurveTail {
         let (Some(first), Some(second), Some(solved_range), Some(cache)) = (
             first,
             second,
-            FiniteReal::optional(solved_range),
+            FiniteReal::admit(solved_range),
             cache.admit(),
         ) else {
             return Err(INVALID);
@@ -291,6 +291,33 @@ impl SurfaceCurveTail {
     pub const fn solved_range(&self) -> &[Option<FiniteReal>; 2] {
         &self.solved_range
     }
+
+    /// The tail as raw shared cache-first fields.
+    #[must_use]
+    pub fn to_raw(&self) -> CacheFirstCurveForm {
+        CacheFirstCurveForm {
+            revision: self.revision,
+            cache: self.cache.to_raw(),
+            support_bounds: self.support_bounds.map(RecordBounds::get),
+            solved_range: FiniteReal::raw_optional(self.solved_range),
+            extension: self.extension,
+        }
+    }
+}
+
+/// Whether two tails agree outside the solved range.
+fn same_form<F: Clone + PartialEq>(
+    first: Option<&SurfaceCurveCacheFirst<F>>,
+    second: Option<&SurfaceCurveCacheFirst<F>>,
+) -> bool {
+    match (first, second) {
+        (Some(first), Some(second)) => {
+            let mut first = first.clone();
+            first.form.solved_range = second.form.solved_range;
+            first == *second
+        }
+        (first, second) => first.is_none() && second.is_none(),
+    }
 }
 
 /// Cache-first surface-curve tail paired with its family-specific flags.
@@ -321,12 +348,16 @@ pub struct SurfaceCurveCacheFirstSchema<F> {
 impl<F: JsonSchema> JsonSchema for SurfaceCurveCacheFirst<F> {
     fn schema_name() -> std::borrow::Cow<'static, str> {
         let flags = F::schema_name();
-        let flags = match flags.as_ref() {
-            "boolean" => "SingleFlag",
-            "ParametricSurfaceCurveFlags" => "ParametricFlags",
-            other => other,
-        };
-        format!("SurfaceCurveCacheFirst_{flags}").into()
+        crate::schema_name_mapped(
+            "SurfaceCurveCacheFirst",
+            &[(
+                flags.as_ref(),
+                &[
+                    ("boolean", "SingleFlag"),
+                    ("ParametricSurfaceCurveFlags", "ParametricFlags"),
+                ],
+            )],
+        )
     }
     fn json_schema(generator: &mut schemars::SchemaGenerator) -> schemars::Schema {
         SurfaceCurveCacheFirstSchema::<F>::json_schema(generator)
@@ -551,15 +582,21 @@ impl SurfaceCurveFamily {
         }
     }
 
-    pub(super) fn revision_cache(
-        &self,
-    ) -> Option<&RevisionCacheForm<CacheFirstCurveParameterization<FiniteReal>>> {
+    /// Family-independent fields of the cache-first tail.
+    #[must_use]
+    pub fn cache_first(&self) -> Option<&SurfaceCurveTail> {
         match self {
             Self::Blend { tail, .. }
             | Self::SurfaceConstrained { tail, .. }
-            | Self::Skin { tail, .. } => tail.as_ref().map(|first| &first.form.cache),
-            Self::Parametric { tail, .. } => tail.as_ref().map(|first| &first.form.cache),
+            | Self::Skin { tail, .. } => tail.as_ref().map(|tail| &tail.form),
+            Self::Parametric { tail, .. } => tail.as_ref().map(|tail| &tail.form),
         }
+    }
+
+    pub(super) fn revision_cache(
+        &self,
+    ) -> Option<&RevisionCacheForm<CacheFirstCurveParameterization<FiniteReal>>> {
+        self.cache_first().map(|form| &form.cache)
     }
 
     pub(super) fn write_revision_fit_tolerance(
@@ -576,7 +613,7 @@ impl SurfaceCurveFamily {
     }
 
     /// Return whether two families have the same discriminant and cache-first
-    /// tail, excluding the editable support context.
+    /// tail, excluding the editable support context and solved range.
     #[must_use]
     pub fn has_same_form(&self, other: &Self) -> bool {
         match (self, other) {
@@ -585,9 +622,11 @@ impl SurfaceCurveFamily {
                 Self::SurfaceConstrained { tail: first, .. },
                 Self::SurfaceConstrained { tail: second, .. },
             )
-            | (Self::Skin { tail: first, .. }, Self::Skin { tail: second, .. }) => first == second,
+            | (Self::Skin { tail: first, .. }, Self::Skin { tail: second, .. }) => {
+                same_form(first.as_ref(), second.as_ref())
+            }
             (Self::Parametric { tail: first, .. }, Self::Parametric { tail: second, .. }) => {
-                first == second
+                same_form(first.as_ref(), second.as_ref())
             }
             _ => false,
         }

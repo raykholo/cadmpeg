@@ -19,6 +19,7 @@ use cadmpeg_ir::document::{CadIr, SourceMeta};
 use cadmpeg_ir::report::loss::LossNote;
 use cadmpeg_ir::unknown::UnknownRecord;
 use cadmpeg_ir::{AnnotationBuilder, StreamName};
+use cadmpeg_parasolid::stream::{description_kind, DescriptionKind};
 use cadmpeg_parasolid::xt::attribute::{
     attribute_facts_with_primary, entity_51_records, entity_51_records_in,
 };
@@ -30,7 +31,6 @@ use cadmpeg_parasolid::xt::identity::{
 };
 use cadmpeg_parasolid::xt::layout_profile::ParasolidFixedLayout;
 use cadmpeg_parasolid::xt::node_kind::NodeKind;
-use cadmpeg_parasolid::xt::stream::{description_kind, DescriptionKind};
 use cadmpeg_parasolid::xt::transfer::attribute::{
     attach_attributes, stream_attributes, StreamAttributes,
 };
@@ -187,7 +187,7 @@ pub(crate) fn decode_bodies_for_sketch(
             Ok(prefix) => prefix,
             Err(brep) => return Ok(brep),
         };
-        if crate::resolved_features::sketch_projection::kernel_snapshot_kind(
+        if crate::brep::xt_host::kernel_snapshot_kind(
             body.header,
             &prefix.decode.ir.geometry.bodies,
             prefix.extras.stats.synthetic_body_grouping,
@@ -325,12 +325,7 @@ fn decode_site_prefix<'a>(
     extras.losses.extend(decode.give_up_parts(
         ctx,
         |index| streams.get(index).map(|stream| stream.bytes),
-        |fact| {
-            super::xt_loss::xt_loss(fact).unwrap_or_else(|| {
-                crate::loss::SldprtLossCode::TopologyNotTransferred
-                    .note("the record has no neutral transfer")
-            })
-        },
+        super::xt_loss::xt_loss,
         &mut given_up,
     )?);
     decode.given_up = given_up;
@@ -378,12 +373,14 @@ fn decode_site_suffix(
             "{cleared} intersection support pcurve(s) whose ends miss the solved curve are not transferred."
         )));
     }
-    cadmpeg_parasolid::xt::carrier::blend::state_blend_supports_in_rail_order_with_solves(
-        ctx,
-        &mut decode.ir,
-        &decode.completed_rail_orders,
-        solves,
-    )?;
+    let orders =
+        cadmpeg_parasolid::xt::carrier::blend::state_blend_supports_in_rail_order_with_solves(
+            ctx,
+            &mut decode.ir,
+            &decode.completed_rail_orders,
+            solves,
+        )?;
+    decode.stats.unconfirmed_pcurves = orders.unconfirmed_pcurves;
     state_spindle_sheets(
         ctx,
         &mut decode.ir,
@@ -398,12 +395,9 @@ fn decode_site_suffix(
         |message| crate::loss::SldprtLossCode::SurfaceTorusSheetAssumed.note(message),
     )?;
     let primary_facts = &decode.losses;
-    extras.losses.extend(
-        primary_facts
-            .primary
-            .iter()
-            .filter_map(super::xt_loss::xt_loss),
-    );
+    extras
+        .losses
+        .extend(primary_facts.primary.iter().map(super::xt_loss::xt_loss));
     extras.losses.extend(
         decode
             .projection_issues
@@ -415,7 +409,7 @@ fn decode_site_suffix(
             .native
             .iter()
             .chain(&primary_facts.transfer)
-            .filter_map(super::xt_loss::xt_loss),
+            .map(super::xt_loss::xt_loss),
     );
     extras.losses.append(&mut notes);
     extras
@@ -605,9 +599,9 @@ impl XtHostHooks for SldprtXtHost {
                 continue;
             }
             for (kind, target) in [
-                (NodeKind::Face, &mut self.extras.face_bridge_sequences),
-                (NodeKind::Edge, &mut self.extras.edge_use_sequences),
-                (NodeKind::Vertex, &mut self.extras.vertex_use_sequences),
+                (NodeKind::Face, &mut self.extras.sequences.faces),
+                (NodeKind::Edge, &mut self.extras.sequences.edges),
+                (NodeKind::Vertex, &mut self.extras.sequences.vertices),
             ] {
                 target.extend(
                     graph
@@ -641,9 +635,9 @@ impl XtHostHooks for SldprtXtHost {
         }
         if self.read == SiteRead::Current {
             for sequences in [
-                &mut self.extras.face_bridge_sequences,
-                &mut self.extras.edge_use_sequences,
-                &mut self.extras.vertex_use_sequences,
+                &mut self.extras.sequences.faces,
+                &mut self.extras.sequences.edges,
+                &mut self.extras.sequences.vertices,
             ] {
                 sequences.sort_unstable();
                 sequences.dedup();
@@ -757,7 +751,7 @@ impl XtHostHooks for SldprtXtHost {
 
     fn skip_lane_completion_for_bodies(&self, bodies: &[cadmpeg_ir::topology::Body]) -> bool {
         self.sketch_header.as_ref().is_some_and(|header| {
-            crate::resolved_features::sketch_projection::kernel_snapshot_kind(
+            crate::brep::xt_host::kernel_snapshot_kind(
                 header,
                 bodies,
                 self.extras.stats.synthetic_body_grouping,
@@ -820,10 +814,7 @@ impl XtHostHooks for SldprtXtHost {
         Ok(())
     }
 
-    fn fit_workers(
-        &self,
-        requested: usize,
-    ) -> Option<cadmpeg_parasolid::xt::emitted::replay_solves::FitWorkers<'_>> {
+    fn fit_workers(&self, requested: usize) -> Option<cadmpeg_core::parallelism::WorkerLease<'_>> {
         self.solves
             .as_ref()
             .map(|solves| solves.fit_workers(requested))
@@ -1052,6 +1043,40 @@ fn blend_cache_loss(
         BlendCacheIssue::Unsolved { .. } => crate::loss::SldprtLossCode::GeometryBlendCacheUnsolved,
     };
     code.note(issue.to_string())
+}
+
+pub(crate) fn kernel_snapshot_kind(
+    header: &crate::parasolid::StreamHeader,
+    bodies: &[cadmpeg_ir::topology::Body],
+    synthetic_body_grouping: bool,
+) -> Option<cadmpeg_ir::topology::BodyKind> {
+    if !is_kernel_transmit_header(&header.description) || synthetic_body_grouping {
+        return None;
+    }
+    if bodies
+        .iter()
+        .any(|body| body.kind == cadmpeg_ir::topology::BodyKind::Solid)
+    {
+        Some(cadmpeg_ir::topology::BodyKind::Solid)
+    } else if is_numeric_kernel_schema(header.schema.value())
+        && bodies
+            .iter()
+            .any(|body| body.kind == cadmpeg_ir::topology::BodyKind::Sheet)
+    {
+        Some(cadmpeg_ir::topology::BodyKind::Sheet)
+    } else {
+        None
+    }
+}
+
+pub(crate) fn is_kernel_transmit_header(description: &str) -> bool {
+    description.starts_with(": TRANSMIT FILE")
+}
+
+fn is_numeric_kernel_schema(schema: &str) -> bool {
+    schema
+        .strip_prefix("SCH_")
+        .is_some_and(|rest| rest.as_bytes().first().is_some_and(u8::is_ascii_digit))
 }
 
 #[cfg(test)]

@@ -45,6 +45,7 @@ pub(super) fn boundary(
                     id,
                     construction: false,
                     endpoint_refs: Vec::new(),
+                    conic: None,
                     geometry: geometry(edge, &sample, frame)?,
                 },
                 sample,

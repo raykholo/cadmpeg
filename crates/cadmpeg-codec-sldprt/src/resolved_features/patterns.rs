@@ -2,6 +2,8 @@
 
 mod sketch;
 
+use crate::sole::sole;
+use crate::stored::NATIVE_TO_IR;
 use std::cell::OnceCell;
 use std::collections::HashMap;
 use std::ops::Range;
@@ -12,35 +14,33 @@ use cadmpeg_ir::design::construction::AxisValue;
 use cadmpeg_ir::units::{FinitePoint3, UnitVector3};
 
 use super::axes::{
-    circular_pattern_axes, line_blocks, line_segment, linear_pattern_display_directions,
+    line_block_axes, line_blocks, line_segment, linear_pattern_display_directions,
     temporary_axis_reference, typed_linear_pattern_dimensions, without_rounding, LineBlock,
     TypedRun,
 };
 use super::bindings::history_metadata_ids;
 use super::compact_reference_planes::CompactReferencePlaneIndex;
+use super::curve_cells::identity;
 use super::curves::lane_sketch_plane_frames;
 use super::datums::PlaneFrame;
-use super::is_class_token;
 use super::reference_geometry::explicit_reference_plane_frame;
 use super::scalars::FeatureObjects;
 use super::selections::generated_surface_identities;
-use crate::carchive::declaration::declaration_at;
 use crate::carchive::reader::WalkedLine;
-use crate::classification::{classify, native_object_class, FeatureClass, NativeClassKind};
+use crate::classification::{native_object_class, FeatureClass, NativeClassKind};
+use crate::declaration::declaration_at;
 use crate::design_read::nodes::Node;
 use crate::history::literals::parse_positive_dimension_length_mm;
 use crate::layout::linear_pattern_reverse_flags as reverse_flags;
+use crate::records::classify;
 use crate::records::{
     Feature, FeatureHistory, FeatureInputGeneratedSurfaceIdentity, FeatureInputLane,
 };
+use crate::word::class_tag_at;
 
 const EPS_PATTERN_PARALLEL: f64 = 1e-12;
 
 const EPS_MIRROR_PLANE_NORMAL: f64 = 1e-9;
-
-/// The u16 before the u32 class index of an instance token in a class map
-/// whose indices reach `0x7fff` (sldprt.md §2.2).
-const LONG_TOKEN: u16 = 0x7fff;
 
 /// End-of-header sentinel in an embedded `moCompRefPlane_c` mirror-plane block.
 const MIRROR_PLANE_SENTINEL: [u8; 8] = [0xc7, 0xcf, 0xff, 0xff, 0xc7, 0xcf, 0xff, 0xff];
@@ -84,7 +84,8 @@ pub(crate) struct SketchPattern<'a> {
     pub(crate) at: usize,
     pub(crate) sketch: &'a Feature,
     pub(crate) reference: FinitePoint3,
-    pub(crate) stored_instances: Option<usize>,
+    /// The u32 before the reference position.
+    pub(crate) kind: u32,
 }
 
 pub(crate) fn pattern_operands<'a>(
@@ -155,11 +156,11 @@ pub(crate) fn pattern_operands<'a>(
                     _ => compact.or(embedded),
                 };
                 if let Some(source) = source {
-                    let mut matching = records.iter().copied().filter(|candidate| {
+                    let matching = records.iter().copied().filter(|candidate| {
                         candidate.source_value() == Some(source)
                             && classify(candidate) == Some(FeatureClass::ReferencePlane)
                     });
-                    if let Some(plane) = matching.next().filter(|_| matching.next().is_none()) {
+                    if let Some(plane) = sole(matching) {
                         extend(&mut pattern.plane_sources, Some(plane));
                     }
                 }
@@ -167,11 +168,16 @@ pub(crate) fn pattern_operands<'a>(
                 let pattern = patterns.entry(record.id.clone()).or_default();
                 extend(&mut pattern.seeds, object.seeds(identities, &records));
                 let axis = temporary_axis_reference(&lane.native_payload, start, end);
-                let axis = axis.map(|(origin, direction)| AxisValue { origin, direction });
                 extend(&mut pattern.axes, axis);
                 extend(
                     &mut pattern.axes,
-                    circular_pattern_axes(&lane.native_payload, start, end, object.part_version),
+                    line_block_axes(
+                        &lane.native_payload,
+                        start,
+                        end,
+                        object.part_version,
+                        |block| block.terminated || block.flagged,
+                    ),
                 );
             } else if class == "moLPattern_c" {
                 let pattern = patterns.entry(record.id.clone()).or_default();
@@ -248,12 +254,9 @@ fn mirror_plane_block(payload: &[u8]) -> Option<(u32, usize)> {
         let Some(fid_offset) = m3.checked_sub(38) else {
             continue;
         };
-        let Some(fid) = View::u32_le_at(payload, fid_offset) else {
+        let Some(fid) = identity(payload, fid_offset) else {
             continue;
         };
-        if fid == 0 || fid == u32::MAX {
-            continue;
-        }
         let header_ok = payload.get(fid_offset + 8..fid_offset + 10) == Some(&[0, 0][..])
             && View::u32_le_at(payload, fid_offset + 10).is_some_and(|sel| sel <= 3)
             && View::u32_le_at(payload, fid_offset + 14) == Some(1)
@@ -401,11 +404,11 @@ impl<'a> Object<'a> {
             {
                 continue;
             }
-            let mut named = records.iter().filter(|record| {
+            let named = records.iter().filter(|record| {
                 record.parent == self.record.parent
                     && record.source_value() == Some(identity.feature_source_id.value())
             });
-            let seed = named.next().filter(|_| named.next().is_none());
+            let seed = sole(named);
             extend(&mut seeds, seed.copied());
         }
         seeds.retain(|seed| seed.id != self.record.id);
@@ -449,10 +452,10 @@ impl<'a> Object<'a> {
             })
         };
         let preceding = |candidate: u32| {
-            let mut named = records
+            let named = records
                 .iter()
                 .filter(|record| record.source_value() == Some(candidate));
-            let record = named.next().filter(|_| named.next().is_none())?;
+            let record = sole(named)?;
             (record.parent == self.record.parent
                 && order(record).is_some_and(|at| at < pattern_order))
             .then_some(*record)
@@ -500,12 +503,12 @@ impl<'a> Object<'a> {
                 .checked_sub(reverse_flags::LEN)?;
             return flag_word(payload, word);
         }
-        let mut heads = (self.start..block)
-            .rev()
-            .take(WINDOW - 1)
-            .filter_map(|word| reference_head(payload, word, block));
-        let flags = heads.next()?;
-        heads.next().is_none().then_some(flags)
+        sole(
+            (self.start..block)
+                .rev()
+                .take(WINDOW - 1)
+                .filter_map(|word| reference_head(payload, word, block)),
+        )
     }
 
     fn directions(&self) -> Vec<PatternDirection> {
@@ -528,7 +531,7 @@ impl<'a> Object<'a> {
         let stated = if blocks.is_empty() {
             let spacing = |name: &str| {
                 let text = self.record.parameters.get(name)?;
-                parse_positive_dimension_length_mm(text).map(|value| value.get() / 1000.0)
+                parse_positive_dimension_length_mm(text).map(|value| value.get() / NATIVE_TO_IR)
             };
             linear_pattern_display_directions(
                 payload,
@@ -589,12 +592,7 @@ fn flag_word(payload: &[u8], word: usize) -> Option<[bool; 2]> {
 
 fn reference_head(payload: &[u8], word: usize, block: usize) -> Option<[bool; 2]> {
     let flags = flag_word(payload, word)?;
-    let token = |offset: usize| match View::u16_le_at(payload, offset)? {
-        LONG_TOKEN => View::u32_le_at(payload, offset + 2)
-            .is_some_and(|index| index & 0x8000_0000 != 0)
-            .then_some(offset + 6),
-        token => is_class_token(token).then_some(offset + 2),
-    };
+    let token = |offset: usize| class_tag_at(payload, offset).map(|(_, end)| end);
     let class = |offset: usize| {
         declaration_at(payload, offset)
             .filter(|declaration| declaration.schema == 1 && declaration.name.starts_with("mo"))

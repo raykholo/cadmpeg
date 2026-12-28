@@ -34,9 +34,7 @@ pub(super) fn project(source: &Source<'_>, context: &Context<'_, '_>) -> Reading
         })
     } else {
         let angle = source.quantity("angle", Angle::new)?;
-        features::parameter(source.record, "equalSpace")
-            .map_err(|_| super::Refusal::form("equalSpace is absent"))?;
-        let equal = source.flag("equalSpace")?;
+        let equal = source.required_flag("equalSpace")?;
         let full_turn =
             equal && (angle.get().abs() - std::f64::consts::TAU).abs() <= FULL_TURN_TOLERANCE_RAD;
         let state = features::load(context.topology, source.ordinal, source.record)?;
@@ -84,11 +82,11 @@ fn seeds(
     Ok(
         match source
             .tag("patternType")
-            .ok_or_else(|| super::Refusal::form("patternType is absent"))?
+            .ok_or_else(|| absent("patternType"))?
         {
             "PART" if source.kind() == Some("curvePattern") => curve_bodies(source)?,
             "PART" => {
-                match source.tag("operationType").ok_or_else(|| super::Refusal::form("operationType is absent"))? {
+                match source.tag("operationType").ok_or_else(|| absent("operationType"))? {
                     "NEW" => {},
                     "ADD" if empty_merge_scope(source) => {
                         source.usage.account(&["defaultScope", "booleanScope"]);
@@ -137,7 +135,7 @@ fn seeds(
 fn curve_bodies(source: &Source<'_>) -> Reading<PatternSeeds> {
     let join = match source
         .tag("operationType")
-        .ok_or_else(|| super::Refusal::form("operationType is absent"))?
+        .ok_or_else(|| absent("operationType"))?
     {
         "NEW" => {
             source.usage.account(&["defaultScope", "booleanScope"]);
@@ -195,7 +193,7 @@ pub(super) fn curve(source: &Source<'_>, context: &Context<'_, '_>) -> Reading<F
     let path = curve_path(source, context, state)?;
     let distance = match source
         .tag("spacingType")
-        .ok_or_else(|| super::Refusal::form("spacingType is absent"))?
+        .ok_or_else(|| absent("spacingType"))?
     {
         "DISTANCE" => source.quantity("distance", |value| {
             (value > 0.0).then(|| Length::new(value)).flatten()
@@ -204,7 +202,7 @@ pub(super) fn curve(source: &Source<'_>, context: &Context<'_, '_>) -> Reading<F
     };
     let orientation = match source
         .tag("orientationType")
-        .ok_or_else(|| super::Refusal::form("orientationType is absent"))?
+        .ok_or_else(|| absent("orientationType"))?
     {
         "DEFAULT" => InstanceOrientation::Follow,
         other => return Err(format!("curve pattern orientationType {other} is not read").into()),
@@ -299,6 +297,10 @@ fn pattern(seeds: PatternSeeds, layout: PatternLayout) -> FeatureOperation {
         layout,
         PatternInstances::Implicit(Vec::new()),
     )))
+}
+
+fn absent(key: &str) -> super::Refusal {
+    super::Refusal::new(super::Cause::Absent, format!("{key} is absent"))
 }
 
 fn empty_merge_scope(source: &Source<'_>) -> bool {

@@ -35,8 +35,6 @@ pub(in crate::reader) struct Mate {
     pub(in crate::reader) unread: bool,
 }
 
-const MATE_AXIS_DOT_TOLERANCE: f64 = 1e-12;
-
 pub(super) fn project(
     structure: &mut Structure<'_, '_>,
     assembly: &Value,
@@ -127,7 +125,7 @@ pub(super) fn project(
                         "nested matedCS is interpreted in the placed part coordinates; ONSHAPE-011",
                     )?;
                 }
-                if mate.alignment.is_none() {
+                if mate.alignment.is_none() && mate.motion != JointMotion::Ball {
                     structure.mate_loss(
                         &mut notes,
                         native,
@@ -249,6 +247,7 @@ fn mate(
             )))
         }
     };
+    let alignment = alignment.filter(|_| motion != JointMotion::Ball);
     let native = text(feature, "id").map_err(unsupported)?;
     let joint = id("joint", &format!("{}:{native}", key(path)))
         .try_into()
@@ -274,23 +273,7 @@ fn mate(
     })
 }
 fn alignment(first: Option<Transform>, second: Option<Transform>) -> Option<Alignment> {
-    let first = first?.affine_rows();
-    let second = second?.affine_rows();
-    let dot = first
-        .iter()
-        .zip(second)
-        .map(|(a, b)| a[2] * b[2])
-        .sum::<f64>();
-    if !dot.is_finite() {
-        return None;
-    }
-    if dot > MATE_AXIS_DOT_TOLERANCE {
-        Some(Alignment::Aligned)
-    } else if dot < -MATE_AXIS_DOT_TOLERANCE {
-        Some(Alignment::Opposed)
-    } else {
-        None
-    }
+    cadmpeg_ir::design::ops::joint::frame_alignment(&first?, &second?, FrameAxis::Z)
 }
 fn occurrence_path(entity: &Value, parent: &[String]) -> Mapping<Vec<String>> {
     let mut path = parent.to_vec();

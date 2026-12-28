@@ -1045,10 +1045,9 @@ impl SceneWalkContext<'_, '_> {
         ))
         .map_err(|error| CodecError::malformed(format_args!("jt tessellation id: {error}")))?;
 
-        let mesh = TessellationMesh::from_checked_list_lanes(vertices, triangles, normal_vectors)
-            .map_err(|error| {
-            CodecError::malformed(format_args!("jt tessellation mesh: {error}"))
-        })?;
+        let mesh = TessellationMesh::from_list_lanes(vertices, triangles, normal_vectors).map_err(
+            |error| CodecError::malformed(format_args!("jt tessellation mesh: {error}")),
+        )?;
         let tessellation = Tessellation::from_parts(tess_id.clone(), mesh, channels)
             .map_err(|error| CodecError::malformed(format_args!("jt tessellation: {error}")))?;
         let Some(tessellation) = tessellation.placed(placement).ok() else {
@@ -1061,10 +1060,8 @@ impl SceneWalkContext<'_, '_> {
             return Ok(());
         };
         let tessellation = tessellation.with_source_object(Some(SourceObjectAssociation {
-            geometry_role: None,
-            format: cadmpeg_ir::codec_id!("jt"),
-            object_id: object_id_str,
             instance_path: state.instance_path.clone(),
+            ..SourceObjectAssociation::new(cadmpeg_ir::codec_id!("jt"), object_id_str)
         }));
 
         let annotation_stream = StreamHandle::new(cadmpeg_ir::stream_name!("jt:container"));
@@ -1309,15 +1306,7 @@ fn detect_document_units(
                     if let Some((scale, length)) =
                         string_props.get(&val_id).and_then(|v| unit_from_label(v))
                     {
-                        return (
-                            scale,
-                            Some(UnitSystem {
-                                length,
-                                angle: None,
-                                mass: None,
-                                time: None,
-                            }),
-                        );
+                        return (scale, Some(UnitSystem::new(length)));
                     }
                 }
             }

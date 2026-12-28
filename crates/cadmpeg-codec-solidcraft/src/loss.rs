@@ -22,6 +22,9 @@ pub(crate) enum SolidcraftLossCode {
     BlobMissing,
     BlobDigestMismatch,
     BlobUnreferenced,
+    /// A patched container dropped `provenance/` members because the document
+    /// no longer matches the signed save log.
+    ProvenanceStale,
     PayloadUndecoded,
     HistoryUndecoded,
     ParametersUndecoded,
@@ -62,6 +65,11 @@ pub(crate) enum SolidcraftLossCode {
     WriterHistoryStepFallback,
     WriterTextParameterOmitted,
     WriterSpreadsheetLayoutOmitted,
+    WriterDatumOmitted,
+    /// A live datum plane keeps its emitted frame; its resolved `x_axis` or
+    /// in-plane origin differed from the emitted frame.
+    WriterDatumFrameAdjusted,
+    WriterSketchRelationOmitted,
     WriterSketchTextOmitted,
     WriterSketchJointAssumed,
     WriterPresentationFeatureOmitted,
@@ -77,6 +85,8 @@ pub(crate) enum SolidcraftLossCode {
     WriterSuppressedOccurrenceFeatureOmitted,
     WriterJointOptionOmitted,
     WriterLookOmitted,
+    /// The writer counts fewer bodies than a part has, and assumes that the written features make all of them.
+    WriterFeatureBodiesAssumed,
 }
 
 impl SolidcraftLossCode {
@@ -89,6 +99,7 @@ impl SolidcraftLossCode {
         Self::BlobMissing,
         Self::BlobDigestMismatch,
         Self::BlobUnreferenced,
+        Self::ProvenanceStale,
         Self::PayloadUndecoded,
         Self::HistoryUndecoded,
         Self::ParametersUndecoded,
@@ -129,6 +140,9 @@ impl SolidcraftLossCode {
         Self::WriterHistoryStepFallback,
         Self::WriterTextParameterOmitted,
         Self::WriterSpreadsheetLayoutOmitted,
+        Self::WriterDatumOmitted,
+        Self::WriterDatumFrameAdjusted,
+        Self::WriterSketchRelationOmitted,
         Self::WriterSketchTextOmitted,
         Self::WriterSketchJointAssumed,
         Self::WriterPresentationFeatureOmitted,
@@ -143,6 +157,7 @@ impl SolidcraftLossCode {
         Self::WriterSuppressedOccurrenceFeatureOmitted,
         Self::WriterJointOptionOmitted,
         Self::WriterLookOmitted,
+        Self::WriterFeatureBodiesAssumed,
     ];
 
     #[must_use]
@@ -155,6 +170,7 @@ impl SolidcraftLossCode {
             Self::BlobMissing => "container.blob-missing",
             Self::BlobDigestMismatch => "container.blob-digest-mismatch",
             Self::BlobUnreferenced => "container.blob-unreferenced",
+            Self::ProvenanceStale => "container.provenance-stale",
             Self::PayloadUndecoded => "blob.payload-undecoded",
             Self::HistoryUndecoded => "history.features-undecoded",
             Self::ParametersUndecoded => "history.parameters-undecoded",
@@ -195,6 +211,9 @@ impl SolidcraftLossCode {
             Self::WriterHistoryStepFallback => "writer.history-step-fallback",
             Self::WriterTextParameterOmitted => "writer.text-parameter-omitted",
             Self::WriterSpreadsheetLayoutOmitted => "writer.spreadsheet-layout-omitted",
+            Self::WriterDatumOmitted => "writer.datum-omitted",
+            Self::WriterDatumFrameAdjusted => "writer.datum-frame-adjusted",
+            Self::WriterSketchRelationOmitted => "writer.sketch-relation-omitted",
             Self::WriterSketchTextOmitted => "writer.sketch-text-omitted",
             Self::WriterSketchJointAssumed => "writer.sketch-joint-assumed",
             Self::WriterPresentationFeatureOmitted => "writer.presentation-feature-omitted",
@@ -211,6 +230,7 @@ impl SolidcraftLossCode {
             }
             Self::WriterJointOptionOmitted => "writer.joint-option-omitted",
             Self::WriterLookOmitted => "writer.look-omitted",
+            Self::WriterFeatureBodiesAssumed => "writer.feature-bodies-assumed",
         }
     }
 
@@ -236,6 +256,7 @@ impl SolidcraftLossCode {
             | Self::BlobReferenceMalformed
             | Self::BlobMissing
             | Self::BlobDigestMismatch
+            | Self::ProvenanceStale
             | Self::PayloadUndecoded
             | Self::HistoryUndecoded
             | Self::ParametersUndecoded
@@ -262,6 +283,9 @@ impl SolidcraftLossCode {
             | Self::PendingChangeUnread
             | Self::LookOpacityUnread
             | Self::WriterHistoryStepFallback
+            | Self::WriterDatumOmitted
+            | Self::WriterDatumFrameAdjusted
+            | Self::WriterSketchRelationOmitted
             | Self::WriterSketchTextOmitted
             | Self::WriterSketchJointAssumed
             | Self::WriterPositionHistoryBaked
@@ -276,6 +300,7 @@ impl SolidcraftLossCode {
             | Self::LookParameterUnread
             | Self::WriterJointOptionOmitted
             | Self::WriterLookOmitted
+            | Self::WriterFeatureBodiesAssumed
             | Self::WriterTextParameterOmitted => Severity::Warning,
             Self::DocumentUnreadable => Severity::Error,
         }
@@ -285,7 +310,7 @@ impl SolidcraftLossCode {
         match self {
             Self::SourceDialectUnverified => LossTaxonomy::SourceDialectUnverified,
             Self::ContainerDirectoryRecovered => LossTaxonomy::NoncanonicalSourceSyntax,
-            Self::BlobReferenceMalformed | Self::BlobDigestMismatch => {
+            Self::BlobReferenceMalformed | Self::BlobDigestMismatch | Self::ProvenanceStale => {
                 LossTaxonomy::IntegrityFailure
             }
             Self::BlobMissing | Self::BlobUnreferenced | Self::PayloadUndecoded => {
@@ -305,6 +330,9 @@ impl SolidcraftLossCode {
             | Self::WriterPositionHistoryBaked
             | Self::WriterMirrorPlaneBaked
             | Self::WriterSketchPlaneBaked
+            | Self::WriterDatumOmitted
+            | Self::WriterDatumFrameAdjusted
+            | Self::WriterSketchRelationOmitted
             | Self::SelectionUnread
             | Self::WriterPlaneComponentOmitted => LossTaxonomy::FeatureHistoryRetained,
             Self::AssemblyJointUnresolved
@@ -322,6 +350,7 @@ impl SolidcraftLossCode {
             | Self::ParametersUndecoded
             | Self::WriterTextParameterOmitted
             | Self::WriterSketchJointAssumed
+            | Self::WriterFeatureBodiesAssumed
             | Self::DocumentSectionUndecoded
             | Self::EntryRetained
             | Self::DrawingUndecoded
@@ -380,6 +409,7 @@ mod tests {
                 "container.blob-missing",
                 "container.blob-digest-mismatch",
                 "container.blob-unreferenced",
+                "container.provenance-stale",
                 "blob.payload-undecoded",
                 "history.features-undecoded",
                 "history.parameters-undecoded",
@@ -420,6 +450,9 @@ mod tests {
                 "writer.history-step-fallback",
                 "writer.text-parameter-omitted",
                 "writer.spreadsheet-layout-omitted",
+                "writer.datum-omitted",
+                "writer.datum-frame-adjusted",
+                "writer.sketch-relation-omitted",
                 "writer.sketch-text-omitted",
                 "writer.sketch-joint-assumed",
                 "writer.presentation-feature-omitted",
@@ -434,6 +467,7 @@ mod tests {
                 "writer.suppressed-occurrence-feature-omitted",
                 "writer.joint-option-omitted",
                 "writer.look-omitted",
+                "writer.feature-bodies-assumed",
             ]
         );
     }

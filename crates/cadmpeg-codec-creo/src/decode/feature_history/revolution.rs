@@ -16,6 +16,7 @@ use super::super::sweep::surfaces::{
 };
 use super::super::uniqueness::{
     unique_feature_definition_for_transform, unique_feature_section_transform,
+    unique_section_transforms,
 };
 use super::axes::revolution_axis_for_transfer;
 use super::draft::feature_allows_linear_extrusion_with;
@@ -123,16 +124,7 @@ pub(in super::super) fn transfer_resolved_revolution_surfaces(
             ),
         );
     }
-    for transform in &scan.features.section_transforms {
-        if unique_feature_section_transform(
-            &scan.features.section_transforms,
-            transform.definition_id,
-            transform.offset,
-        )
-        .is_none()
-        {
-            continue;
-        }
+    for transform in unique_section_transforms(&scan.features.section_transforms) {
         let Some(feature_id) = transform.feature_id else {
             continue;
         };
@@ -389,18 +381,7 @@ pub(in super::super) fn transfer_resolved_revolution_surfaces(
                 &crate::identity::FEATURE_REVOLUTION_CONSTRUCTION,
                 format_args!("{feature_id}:{suffix}"),
             )?;
-            if source_carriers.holds_surface(&surface_id) {
-                continue;
-            }
-            annotate(
-                annotations,
-                &procedural_id,
-                "FeatDefs",
-                cadmpeg_core::decode::u64_from_index(spline.offset),
-                "revolution_surface_construction",
-                Exactness::Derived,
-            )?;
-            source_carriers.admit_row_surface(
+            if !source_carriers.admit_row_surface(
                 ctx,
                 ir,
                 annotations,
@@ -412,6 +393,16 @@ pub(in super::super) fn transfer_resolved_revolution_surfaces(
                     tag: "evaluated_revolution_surface",
                     object: format_args!("VisibGeom:{native_surface}"),
                 },
+            )? {
+                continue;
+            }
+            annotate(
+                annotations,
+                &procedural_id,
+                "FeatDefs",
+                cadmpeg_core::decode::u64_from_index(spline.offset),
+                "revolution_surface_construction",
+                Exactness::Derived,
             )?;
             source_carriers.admit_procedural_surface(
                 ir,
@@ -458,7 +449,7 @@ fn admit_vertex_orbit_curves(
     annotations: &mut AnnotationBuilder,
     source_carriers: &mut SourceUnitCarriers,
     orbits: Vec<(CurveId, CurveGeometry, usize, String)>,
-    tag: &str,
+    tag: &'static str,
 ) -> Result<usize, cadmpeg_core::CodecError> {
     let mut transferred = 0;
     for (id, geometry, offset, object) in orbits {
@@ -487,16 +478,7 @@ pub(in super::super) fn transfer_resolved_revolution_vertex_orbit_curves(
     source_carriers: &mut SourceUnitCarriers,
 ) -> Result<usize, cadmpeg_core::CodecError> {
     let mut pending = Vec::new();
-    for transform in &scan.features.section_transforms {
-        if unique_feature_section_transform(
-            &scan.features.section_transforms,
-            transform.definition_id,
-            transform.offset,
-        )
-        .is_none()
-        {
-            continue;
-        }
+    for transform in unique_section_transforms(&scan.features.section_transforms) {
         let Some(feature_id) = transform.feature_id else {
             continue;
         };
@@ -568,16 +550,7 @@ pub(in super::super) fn transfer_resolved_extrusion_vertex_orbit_curves(
 ) -> Result<usize, cadmpeg_core::CodecError> {
     let schema_classes = crate::decode::sketch_transfer::recipe::FeatureSchemaClasses::new(scan);
     let mut pending = Vec::new();
-    for transform in &scan.features.section_transforms {
-        if unique_feature_section_transform(
-            &scan.features.section_transforms,
-            transform.definition_id,
-            transform.offset,
-        )
-        .is_none()
-        {
-            continue;
-        }
+    for transform in unique_section_transforms(&scan.features.section_transforms) {
         let Some(feature_id) = transform.feature_id else {
             continue;
         };

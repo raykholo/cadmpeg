@@ -85,14 +85,7 @@ fn record_spline_segment<'a>(
     record: u32,
     points: [Point3; 2],
 ) {
-    segments
-        .entry((scope, record))
-        .and_modify(|existing| {
-            if *existing != Some(points) {
-                *existing = None;
-            }
-        })
-        .or_insert(Some(points));
+    cadmpeg_core::collections::insert_consistent(segments, (scope, record), points);
 }
 
 pub(crate) fn retain_construction(
@@ -878,16 +871,13 @@ pub(crate) fn project_spatial_sketch_design(
             SpatialSketchEntity::new(
                 tag.map_or_else(
                     || {
-                        cadmpeg_f3d_native::ids::neutral_spatial_sketch_record_id(
+                        cadmpeg_f3d_native::ids::neutral_sketch_record_id(
                             &sketch,
                             point.record_index,
                         )
                     },
                     |persistent_id| {
-                        cadmpeg_f3d_native::ids::neutral_spatial_sketch_point_id(
-                            &sketch,
-                            persistent_id,
-                        )
+                        cadmpeg_f3d_native::ids::neutral_sketch_point_id(&sketch, persistent_id)
                     },
                 ),
                 sketch,
@@ -934,10 +924,8 @@ pub(crate) fn project_spatial_sketch_design(
                 .collect::<Vec<_>>();
             control_points.push(points);
         }
-        let stream = scope
-            .strip_prefix(cadmpeg_f3d_native::ids::SCHEME_PREFIX)
-            .and_then(cadmpeg_core::text::percent_decoded)
-            .unwrap_or_else(|| scope.to_owned());
+        let stream =
+            cadmpeg_f3d_native::ids::stream_entry_name(scope).unwrap_or_else(|| scope.to_owned());
         let record =
             crate::design::decode::record::DesignRecord::entity(&stream, surface.record_index);
         let record = usize::try_from(surface.byte_offset)

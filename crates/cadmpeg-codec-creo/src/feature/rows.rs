@@ -16,6 +16,8 @@ use super::helpers::decode_exact_scalars;
 use super::operations::FeatureRecipe;
 use super::schema::SchemaClass;
 
+pub(crate) mod linear;
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct FeatureRow {
     pub(crate) feature_id: u32,
@@ -324,7 +326,7 @@ pub(super) fn row_spans(payload: &[u8], feature_ids: &BTreeSet<u32>) -> Vec<(usi
     starts.sort_unstable_by(Ord::cmp);
     let mut seen_ids = BTreeSet::new();
     let mut seen_schema_classes = BTreeSet::new();
-    let mut retained_starts = Vec::new();
+    let mut retained_spans = Vec::new();
     for (index, &(start, id, hole)) in starts.iter().enumerate() {
         let candidate_end = starts
             .get(index + 1)
@@ -337,17 +339,10 @@ pub(super) fn row_spans(payload: &[u8], feature_ids: &BTreeSet<u32>) -> Vec<(usi
         let has_new_schema_class =
             schema_class.is_some_and(|schema_class| seen_schema_classes.insert((id, schema_class)));
         if first_for_id || has_new_schema_class {
-            retained_starts.push((start, id));
+            retained_spans.push((start, candidate_end, id));
         }
     }
-    let mut spans = Vec::new();
-    for (index, &(start, id)) in retained_starts.iter().enumerate() {
-        let end = retained_starts
-            .get(index + 1)
-            .map_or(payload.len(), |&(next, _)| next);
-        spans.push((start, end, id));
-    }
-    spans
+    retained_spans
 }
 
 fn row_root_schema_class(payload: &[u8], start: usize, end: usize) -> Option<SchemaClass> {
@@ -539,24 +534,19 @@ pub(super) fn field_value(payload: &[u8]) -> FeatureFieldValue {
         return FeatureFieldValue::Empty;
     }
     if payload[0] == psb::token::SCALAR_BODY {
-        let (dimensions, dimensions_end) = psb::compact_int(payload, 1);
-        let (count, values_start) = psb::compact_int(payload, dimensions_end);
-        let slot_count = usize::try_from(dimensions).ok().and_then(|dimensions| {
-            usize::try_from(count)
-                .ok()
-                .and_then(|count| dimensions.checked_mul(count))
-        });
-        let Some((slot_count, remaining)) = slot_count.and_then(|slot_count| {
-            scalar::admitted_scalar_body(payload, dimensions_end, values_start, slot_count)
-                .map(|remaining| (slot_count, remaining))
-        }) else {
+        let Some((header, remaining)) =
+            scalar::dimensioned_scalar_header(payload).and_then(|header| {
+                scalar::admitted_scalar_body(payload, header.values_start, header.slot_count)
+                    .map(|remaining| (header, remaining))
+            })
+        else {
             return FeatureFieldValue::Raw(payload.to_vec());
         };
         let cache = scalar::ScalarCache::from_section(payload);
-        let decoded_values = decode_exact_scalars(remaining, slot_count, &cache);
+        let decoded_values = decode_exact_scalars(remaining, header.slot_count, &cache);
         return FeatureFieldValue::ScalarArray {
-            dimensions,
-            count,
+            dimensions: header.dimensions,
+            count: header.count,
             body: remaining.to_vec(),
             decoded_values,
         };
@@ -716,11 +706,11 @@ fn positional_datum_geometry_table_at(
     cursor: usize,
     entity_class: u32,
 ) -> Option<Result<(u32, Vec<u32>), CodecError>> {
-    (body.get(cursor) == Some(&psb::token::ARRAY_OPEN)).then_some(())?;
-    let (count, after_count) = psb::compact_int(body, cursor + 1);
-    (after_count > cursor + 1 && body.get(after_count) == Some(&psb::token::ENTITY_REF))
-        .then_some(())?;
-    let (stored_class, mut cursor) = psb::reference_id(body, after_count + 1).ok()?;
+    let (count, Some((stored_class, _)), mut cursor) =
+        psb::array_count_and_entity_ref(body, cursor)?
+    else {
+        return None;
+    };
     (stored_class == entity_class).then_some(())?;
     if body.get(cursor) == Some(&psb::token::ARRAY_CLOSE) {
         cursor += 1;
@@ -1294,13 +1284,12 @@ pub(crate) fn agreed_feature_affected_ids(
     feature_id: u32,
     kind: AffectedIdKind,
 ) -> Option<&[u32]> {
-    let mut matches = records
-        .iter()
-        .filter(|record| record.feature_id == feature_id && record.kind == kind);
-    let ids = matches.next()?.ids.as_slice();
-    matches
-        .all(|record| record.ids.as_slice() == ids)
-        .then_some(ids)
+    crate::uniqueness::all_equal(
+        records
+            .iter()
+            .filter(|record| record.feature_id == feature_id && record.kind == kind)
+            .map(|record| record.ids.as_slice()),
+    )
 }
 
 fn surface_merge_replay_suffix(bytes: &[u8]) -> bool {
@@ -1412,12 +1401,14 @@ pub(crate) fn surface_merge_replay_affected_ids(
                 u32::try_from(edges.len()),
                 u32::try_from(quilts.len()),
             ) else {
+                *state = [None; 3];
                 continue;
             };
             *state = [Some(geometry_count), Some(edge_count), Some(quilt_count)];
             continue;
         }
         let Some(decoded) = positional_surface_merge_affected_ids(row, *state) else {
+            *state = [None; 3];
             continue;
         };
         let record = decoded?;
@@ -1426,6 +1417,7 @@ pub(crate) fn surface_merge_replay_affected_ids(
             u32::try_from(record.edge_ids.len()),
             u32::try_from(record.quilt_ids.len()),
         ) else {
+            *state = [None; 3];
             continue;
         };
         *state = [Some(geometry_count), Some(edge_count), Some(quilt_count)];
@@ -1579,19 +1571,11 @@ fn loop_history_roster(
         while slot < logical_fields.len() {
             let start = cursor;
             match body.get(cursor).copied()? {
-                0xe5 if (1..=2).contains(&slot) => {
-                    logical_fields[slot] = Some(0);
-                    logical_fields[slot + 1] = Some(0);
-                    slot += 2;
-                    cursor += 1;
-                }
-                0xe4 if (1..=3).contains(&slot) => {
-                    logical_fields[slot] = Some(1);
-                    slot += 1;
-                    cursor += 1;
-                }
-                0xf6 if (1..=3).contains(&slot) => {
-                    slot += 1;
+                byte @ (0xe4 | 0xe5 | 0xf6) => {
+                    let expanded = psb::expand_compact_slot_code(byte)?;
+                    (slot >= 1 && slot + expanded.len() <= 4).then_some(())?;
+                    logical_fields[slot..slot + expanded.len()].copy_from_slice(expanded);
+                    slot += expanded.len();
                     cursor += 1;
                 }
                 0x00..=0xbf => {
@@ -1649,17 +1633,10 @@ fn loop_history_roster(
 }
 
 fn array_header_at(body: &[u8], cursor: usize) -> bool {
-    if body.get(cursor) != Some(&psb::token::ARRAY_OPEN) {
-        return false;
-    }
-    let Some((_, after_count)) = psb::complete_compact_int(body, cursor + 1) else {
-        return false;
-    };
-    if body.get(after_count) != Some(&psb::token::ENTITY_REF) {
-        return false;
-    }
-    psb::reference_id(body, after_count + 1)
-        .is_ok_and(|(_, after_class)| body.get(after_class) == Some(&psb::token::ARRAY_CLOSE))
+    matches!(
+        psb::array_count_and_entity_ref(body, cursor),
+        Some((_, Some(_), after_class)) if body.get(after_class) == Some(&psb::token::ARRAY_CLOSE)
+    )
 }
 
 struct ParsedLoopHistoryEntry {
@@ -1734,13 +1711,13 @@ pub(crate) fn partial_revolution_degrees(
     dimensions: &[ModelDimension],
     feature_id: u32,
 ) -> Option<f64> {
-    let mut angles = rows
+    let angles = rows
         .iter()
         .filter(|row| row.feature_id == feature_id)
         .map(|row| to_angle_degrees(row, dimensions).map(|(degrees, _)| degrees));
-    let first = angles.next()??;
-    (first > 0.0 && first < FULL_TURN_DEGREES && angles.all(|angle| angle == Some(first)))
-        .then_some(first)
+    crate::uniqueness::all_equal(angles)
+        .flatten()
+        .filter(|angle| *angle > 0.0 && *angle < FULL_TURN_DEGREES)
 }
 
 #[cfg(test)]

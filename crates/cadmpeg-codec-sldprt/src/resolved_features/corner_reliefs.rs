@@ -3,6 +3,8 @@
 //! states it: the shape and the size of the cut, and the two bends that meet
 //! at its corner (`docs/formats/sldprt.md` §2, sheet metal).
 
+use crate::sheet_classes::BEND_CLASS;
+use crate::sheet_classes::CORNER_RELIEF_CLASS;
 use std::collections::HashMap;
 use std::ops::Range;
 
@@ -10,13 +12,14 @@ use cadmpeg_core::decode::View;
 
 use super::is_class_token;
 use super::lane_objects::{declared, from_object, DECLARATION_PREFIX};
-use super::sheet_classes::{BEND_CLASS, CORNER_RELIEF_CLASS};
+use crate::carchive::rules::feature::is_version;
 use crate::layout::{
     corner_relief_bend_component as component, corner_relief_round_parameters as round,
     corner_relief_round_parameters_long as round_long, corner_relief_square_parameters as square,
     corner_relief_tear_parameters as tear,
 };
 use crate::records::{Feature, FeatureHistory, FeatureInputLane};
+use crate::sole::unanimous;
 
 const CORNER_CLASS: &str = "moOneCornerRelief_c";
 const BEND_END_CLASS: &str = "moOneBendEnd_c";
@@ -30,10 +33,6 @@ const ENDS_PER_CORNER: u16 = 2;
 const COUNT_BYTES: usize = 2;
 /// The greatest size, in metres, that a relief states.
 const SIZE_CEILING: f64 = 1.0;
-/// The range of the version number of a component, and the number that
-/// divides each of them (§2.3).
-const VERSIONS: std::ops::RangeInclusive<u32> = 7000..=40000;
-const VERSION_STEP: u32 = 100;
 
 /// The shape and the size, in metres, of a relief's cut.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -89,7 +88,7 @@ pub(crate) fn read(histories: &[FeatureHistory], lanes: &[FeatureInputLane]) -> 
                     reading(lane, start..end, &by_source)
                 })
                 .collect::<Vec<_>>();
-            let stated = agreed(readings);
+            let stated = agreed(&readings);
             reliefs.push(CornerRelief {
                 feature: feature.id.clone(),
                 cut: stated.cut,
@@ -101,20 +100,15 @@ pub(crate) fn read(histories: &[FeatureHistory], lanes: &[FeatureInputLane]) -> 
 }
 
 /// The values that every reading states alike.
-fn agreed(readings: Vec<Reading>) -> Reading {
-    let mut readings = readings.into_iter();
-    let Some(mut stated) = readings.next() else {
-        return Reading::default();
-    };
-    for other in readings {
-        if other.cut != stated.cut {
-            stated.cut = None;
-        }
-        if other.bends != stated.bends {
-            stated.bends = None;
-        }
+fn agreed(readings: &[Reading]) -> Reading {
+    Reading {
+        cut: unanimous(readings.iter().map(|reading| &reading.cut))
+            .copied()
+            .flatten(),
+        bends: unanimous(readings.iter().map(|reading| &reading.bends))
+            .cloned()
+            .flatten(),
     }
-    stated
 }
 
 /// What the corner relief object at `window` of `lane` states. An object of
@@ -238,9 +232,8 @@ fn bend_at(ends: &[u8], at: usize) -> Option<u32> {
         && View::u16_le_at(ends, at + component::FORM)? == component::FORM_VALUE
         && zeros(component::ZEROS_FIRST, component::FF_RUN)
         && zeros(component::ZEROS_SECOND, component::VERSION)
-        && VERSIONS.contains(&version)
-        && version % VERSION_STEP == 0)
-        .then(|| View::u32_le_at(ends, at + component::FEATURE))?
+        && is_version(version))
+    .then(|| View::u32_le_at(ends, at + component::FEATURE))?
 }
 
 #[cfg(test)]

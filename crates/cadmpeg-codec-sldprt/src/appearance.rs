@@ -12,6 +12,7 @@ use crate::container::{ContainerScan, Section};
 use crate::framed_string::text_range;
 use crate::layout::display_lists_inline_visual_properties_prefix as inline_visual;
 use crate::layout::visual_states_feature_appearance_prefix as feature_visual;
+use crate::sole::sole;
 use crate::tessellation::DisplayFace;
 
 pub(crate) mod visual_states;
@@ -105,7 +106,7 @@ pub(crate) fn definitions(
 }
 
 fn definition_at(
-    ctx: &DecodeContext<'_>,
+    _ctx: &DecodeContext<'_>,
     section: Section<'_>,
     packed_offset: usize,
     record_offset: usize,
@@ -119,7 +120,7 @@ fn definition_at(
         return Ok(None);
     };
     let count = raw_name.len() / 2;
-    let decoded = match ctx.utf16le_text(raw_name, count, false, "decode SLDPRT appearance name") {
+    let decoded = match cadmpeg_core::decode::utf16le_text(raw_name, count, false) {
         Ok(text) => text,
         Err(cadmpeg_core::CodecError::Malformed(_)) => return Ok(None),
         Err(error) => return Err(error),
@@ -192,10 +193,7 @@ fn display_assignments(
             face.metadata.start(),
             face.metadata.end().min(class.content.end()),
         )?;
-        if definitions.len() == 1 {
-            let Some(definition) = definitions.into_iter().next() else {
-                continue;
-            };
+        if let Some(definition) = sole(definitions) {
             assignments.push(DisplayAppearanceAssignment {
                 target: DisplayAppearanceTarget::Face(table_index),
                 definition,
@@ -286,7 +284,7 @@ pub(crate) fn feature_assignments(scan: &ContainerScan) -> Vec<FeatureAppearance
             };
             let Some(feature_timestamp) =
                 View::u32_le_at(record, feature_visual::FEATURE_TIMESTAMP)
-                    .filter(|value| *value != 0 && *value != u32::MAX)
+                    .filter(|value| FeatureSourceId::try_from(*value).is_ok())
             else {
                 continue;
             };

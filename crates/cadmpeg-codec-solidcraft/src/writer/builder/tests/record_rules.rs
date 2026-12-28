@@ -284,6 +284,35 @@ fn a_primitive_keeps_the_bodies_that_it_changes() {
     assert_eq!(records[3]["targets"], json!(["Body1"]));
 }
 
+/// `SolidCraft` chooses the bodies of a cut that states no `targets`, so only a
+/// source that states none may be written so.
+#[test]
+fn a_cut_whose_target_bodies_did_not_read_is_refused() {
+    let cut = |targets: Option<Value>| {
+        let mut cut = block(4, "cut");
+        if let Some(targets) = targets {
+            cut["targets"] = targets;
+        }
+        let mut features = plate();
+        features.extend([block(3, "new_body"), cut]);
+        read(features)
+    };
+    let unstated = write(&cut(None)).unwrap().0;
+    assert_eq!(unstated["features"][3].get("targets"), None);
+    refusal(write(&cut(Some(json!(["Renamed"])))));
+    let mut current = cut(None);
+    let FeatureOperation::Primitive(primitive) =
+        &mut design_feature(&mut current, "Block4").definition.operation
+    else {
+        panic!("a primitive")
+    };
+    let Some(Boolean::Apply { targets, .. }) = &mut primitive.output.boolean else {
+        panic!("a cut")
+    };
+    *targets = Some(Targets::unread(Anchor::Current));
+    refusal(write(&current));
+}
+
 #[test]
 fn a_full_sphere_is_written_in_every_orientation() {
     let mut ir = read(vec![
@@ -329,23 +358,23 @@ fn a_new_body_takes_its_name_from_the_feature_that_made_it() {
                 generator: None,
                 index: Some(0),
             }),
-            native: None,
+            ..NameEntry::new()
         }),
     );
     delta.records.bodies = vec![unproduced.clone(), made.clone()];
     ir.design.evaluations.push(Evaluation {
-        id: "synthetic:test:evaluation#extrude".try_into().unwrap(),
-        scope: ir.design.scopes[0].definition.clone(),
-        configuration: None,
-        of: Evaluated::State(Position::After(Member::Feature(design::feature_id(
-            "Extrude",
-        )))),
-        status: EvaluationStatus::Current,
         content: Some(StateContent {
             base: StateBase::Empty,
             delta,
         }),
-        native_ref: None,
+        ..Evaluation::new(
+            "synthetic:test:evaluation#extrude".try_into().unwrap(),
+            ir.design.scopes[0].definition.clone(),
+            Evaluated::State(Position::After(Member::Feature(design::feature_id(
+                "Extrude",
+            )))),
+            EvaluationStatus::Current,
+        )
     });
     let delete = |id| {
         let mut ir = ir.clone();
@@ -357,10 +386,8 @@ fn a_new_body_takes_its_name_from_the_feature_that_made_it() {
             &mut ir,
             "Remove",
             FeatureOperation::DeleteBodies(Box::new(DeleteBodies {
-                bodies,
                 retain: Some(Retention::DeleteSelected),
-                native_options: NativeOptions::new(),
-                source_settings: NativeOptions::new(),
+                ..DeleteBodies::new(bodies)
             })),
         );
         document(&ir, Encoding::Json, None)
@@ -388,13 +415,6 @@ fn a_suppressed_import_takes_no_body_name() {
     );
     design::feature(&mut ir, "Import").suppressed = Some(Dimension::Literal(true));
     ir.design.evaluations.push(Evaluation {
-        id: "synthetic:test:evaluation#import".try_into().unwrap(),
-        scope: ir.design.scopes[0].definition.clone(),
-        configuration: None,
-        of: Evaluated::State(Position::After(Member::Feature(design::feature_id(
-            "Import",
-        )))),
-        status: EvaluationStatus::Current,
         content: Some(StateContent {
             base: StateBase::Empty,
             delta: StateDelta {
@@ -402,7 +422,14 @@ fn a_suppressed_import_takes_no_body_name() {
                 ..Default::default()
             },
         }),
-        native_ref: None,
+        ..Evaluation::new(
+            "synthetic:test:evaluation#import".try_into().unwrap(),
+            ir.design.scopes[0].definition.clone(),
+            Evaluated::State(Position::After(Member::Feature(design::feature_id(
+                "Import",
+            )))),
+            EvaluationStatus::Current,
+        )
     });
     let pad = [[0.0, 0.0], [10.0, 0.0], [10.0, 10.0], [0.0, 10.0]];
     design::push_sketch(
@@ -640,7 +667,7 @@ fn a_look_is_written_on_its_body_and_on_its_named_face() {
                 generator: None,
                 index: None,
             }),
-            native: None,
+            ..NameEntry::new()
         },
     );
     ir.design.names = NameTable::from(names);
@@ -652,4 +679,168 @@ fn a_look_is_written_on_its_body_and_on_its_named_face() {
     assert_eq!(record["name"], "F2:top");
     assert_eq!(record["look"]["color"], json!([0, 0, 255]));
     assert_eq!((coverage, omitted), (ArenaDisposition::Written, 0));
+}
+
+#[test]
+fn full_primitives_without_explicit_angular_ranges_write_live() {
+    use cadmpeg_ir::design::ops::shared::RadialDimension;
+    use cadmpeg_ir::design::ops::swept::Primitive;
+    use cadmpeg_ir::scalar::PositiveLength;
+    let ir = design::cube();
+    let len = |v: f64| Some(Dimension::Literal(PositiveLength::new(v).unwrap()));
+    let rad = |v: f64| {
+        Some(RadialDimension::Radius(Dimension::Literal(
+            PositiveLength::new(v).unwrap(),
+        )))
+    };
+    let nrad = |v: f64| {
+        Some(RadialDimension::Radius(Dimension::Literal(
+            cadmpeg_ir::scalar::NonNegativeLength::new(v).unwrap(),
+        )))
+    };
+    let shapes = [
+        (
+            "cylinder",
+            PrimitiveShape::Cylinder {
+                radius: rad(5.0),
+                height: len(10.0),
+                angle: None,
+            },
+        ),
+        (
+            "cone",
+            PrimitiveShape::Cone {
+                radii: [nrad(5.0), nrad(2.0)],
+                height: len(10.0),
+                angle: None,
+            },
+        ),
+        (
+            "sphere",
+            PrimitiveShape::Sphere {
+                radius: rad(5.0),
+                latitudes: None,
+                longitude: None,
+            },
+        ),
+        (
+            "torus",
+            PrimitiveShape::Torus {
+                radii: [rad(10.0), rad(2.0)],
+                latitudes: None,
+                longitude: None,
+            },
+        ),
+    ];
+    for (kind, shape) in shapes {
+        let mut model = ir.clone();
+        let feature_id = design::feature_id("Prim");
+        let output = cadmpeg_ir::design::options::SolidOutput {
+            boolean: Some(Boolean::NewBody),
+            ..cadmpeg_ir::design::options::SolidOutput::new()
+        };
+        let feature = cadmpeg_ir::design::feature::Feature::new(
+            feature_id.clone(),
+            cadmpeg_ir::design::feature::FeatureDefinition::new(FeatureOperation::Primitive(
+                Box::new(Primitive::new(shape, output)),
+            )),
+        );
+        model.design.features.push(feature);
+        if let cadmpeg_ir::design::container::Container::Ordered { members, .. } =
+            &mut model.design.containers[0]
+        {
+            members.push(Member::Feature(feature_id));
+        }
+        let doc = write(&model).unwrap_or_else(|err| panic!("{kind}: {err}"));
+        assert_eq!(doc.0["features"][0]["type"], kind, "{kind}");
+    }
+}
+
+#[test]
+fn fully_frozen_history_does_not_report_features_as_written() {
+    let mut ir = design::cube();
+    let feature_id = design::feature_id("Unsupported");
+    let feature = cadmpeg_ir::design::feature::Feature::new(
+        feature_id.clone(),
+        cadmpeg_ir::design::feature::FeatureDefinition::new(FeatureOperation::Native {
+            kind: cadmpeg_ir::codec_name!("other:feature"),
+            marker: None,
+            native_options: cadmpeg_ir::design::options::NativeOptions::new(),
+            source_settings: cadmpeg_ir::design::options::NativeOptions::new(),
+        }),
+    );
+    ir.design.features.push(feature);
+    if let cadmpeg_ir::design::container::Container::Ordered { members, .. } =
+        &mut ir.design.containers[0]
+    {
+        members.push(Member::Feature(feature_id));
+    }
+    let body = exported(
+        &ir,
+        Encoding::Json,
+        super::super::super::import::test_step_exporter,
+    );
+    let ArenaCoverage::Declared(arenas) = body.coverage else {
+        panic!("expected declared coverage");
+    };
+    assert_ne!(arenas.design.features, ArenaDisposition::Written);
+    assert_ne!(arenas.design.scopes, ArenaDisposition::Written);
+    assert_ne!(arenas.design.containers, ArenaDisposition::Written);
+}
+
+#[test]
+fn history_free_sheet_body_writes_step_import() {
+    let mut ir = design::cube();
+    ir.geometry.bodies[0].kind = BodyKind::Sheet;
+    let doc = write(&ir).expect("sheet body should write as STEP import");
+    assert_eq!(doc.0["features"][0]["type"], "import");
+}
+
+#[test]
+fn inactive_constraint_names_the_omitted_constraint() {
+    let mut ir = design::cube();
+    design::push_sketch(
+        &mut ir,
+        "Sketch",
+        design::frame(UnitVector3::Z_AXIS),
+        design::polygon(&[[0.0, 0.0], [10.0, 0.0], [10.0, 10.0], [0.0, 10.0]]),
+    );
+    let l0 =
+        cadmpeg_ir::design::ops::sketch::Operand::Entity(ir.design.sketch_entities[0].id.clone());
+    let l1 =
+        cadmpeg_ir::design::ops::sketch::Operand::Entity(ir.design.sketch_entities[1].id.clone());
+    design::push_constraint(
+        &mut ir,
+        "Sketch",
+        "c_inactive",
+        cadmpeg_ir::design::ops::sketch::SketchRelation::Perpendicular {
+            a: l0.clone(),
+            b: l1.clone(),
+        },
+    );
+    design::push_constraint(
+        &mut ir,
+        "Sketch",
+        "c_active",
+        cadmpeg_ir::design::ops::sketch::SketchRelation::Parallel { a: l0, b: l1 },
+    );
+    assert!(ir.design.sketch_constraints.len() >= 2);
+    let inactive_id = ir.design.sketch_constraints[0].id.clone();
+    ir.design.sketch_constraints[0].active = Some(Dimension::Literal(false));
+    let body = exported(
+        &ir,
+        Encoding::Json,
+        super::super::super::import::test_step_exporter,
+    );
+    assert!(
+        body.losses
+            .iter()
+            .any(|loss| loss.message.contains(inactive_id.as_str())),
+        "inactive constraint {inactive_id} not named in losses: {:?}",
+        body.losses
+    );
+    let ArenaCoverage::Declared(arenas) = body.coverage else {
+        panic!("declared coverage");
+    };
+    assert_eq!(arenas.design.sketch_constraints, ArenaDisposition::Reported);
 }

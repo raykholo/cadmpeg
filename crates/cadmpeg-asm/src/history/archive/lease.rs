@@ -11,8 +11,11 @@ use super::raw::{fingerprint, RawSabArchive, RevisionMeta};
 use super::summary::ChunkSummary;
 use crate::history::DeltaStateView;
 use crate::kernel_header::RefWidth;
-use crate::sab::{lex, lex_fast, Lexed, Record, ScanToken, SymStr, Token, TokenSlice};
-use crate::stream_error::{StreamError, StreamFormat};
+use crate::sab::{
+    lex, Extent, Lexed, Record, RecordScan, RecordScanner, RecordSink, ScanToken, SymStr, Token,
+    TokenSlice,
+};
+use crate::stream_error::StreamError;
 use cadmpeg_core::decode::u64_from_index;
 use cadmpeg_core::CodecError;
 
@@ -226,188 +229,160 @@ impl<'a> ArchiveLease<'a> {
                 .try_reserve(requested)
                 .unwrap_or_else(|| ledger.reserve_mandatory(requested)),
         };
-        let capacity = usize::try_from(meta.token_count())
-            .map_err(|_| malformed("record token count exceeds the address space"))?;
-        let mut tokens = Vec::with_capacity(capacity);
-        let (start, end, flags) = match self.archive.width {
-            RefWidth::Four => self.lex_record_into::<false>(meta, &mut tokens)?,
-            RefWidth::Eight => self.lex_record_into::<true>(meta, &mut tokens)?,
-        };
-        let name = self.archive.kind_name(meta.kind()).to_owned();
-        let token_slice = if tokens.is_empty() {
-            TokenSlice::empty()
-        } else if let Ok(len_u32) = u32::try_from(tokens.len()) {
-            TokenSlice::from_slab_parts(Arc::<[Token]>::from(tokens), 0, len_u32, flags)
-        } else {
-            TokenSlice::from_vec(tokens)
-        };
-        let index = meta
-            .resolved_slot()
-            .index()
-            .ok_or_else(|| malformed("record slot exceeds the address space"))?;
         Ok(ArchivedRecord {
             id: ArchiveRecordId {
                 archive: key.archive,
                 revision: key.revision,
             },
-            record: Record {
-                index,
-                name,
-                tokens: token_slice,
-                offset: start,
-                len: end - start,
-            },
+            record: self.own_record(meta)?,
             reservation,
         })
     }
 
-    fn lex_record_into<const WIDE: bool>(
+    /// The records of the revisions `keys` name, in `keys` order, each as
+    /// [`Self::materialize_as`] reads it without its identity's ledger
+    /// reservation, and `None` where it refuses the key. The records share
+    /// one [`Token`] slab. The ledger holds the decoded bytes of all of them
+    /// while they are read; a speculative worker that it refuses that sum
+    /// reads them one at a time.
+    #[must_use]
+    pub fn materialize_untracked(
+        &self,
+        keys: &[ArchiveRecordKey],
+        ledger: &MemoryLedger,
+        authority: ExecutionAuthority,
+    ) -> Vec<Option<(ArchiveRecordId, Record)>> {
+        let one_at_a_time = || {
+            keys.iter()
+                .map(|&key| {
+                    let archived = self.materialize_as(key, ledger, authority).ok()?;
+                    Some((archived.id(), archived.into_untracked_record()))
+                })
+                .collect()
+        };
+        let mut metas = Vec::with_capacity(keys.len());
+        let mut total_bytes = 0_u64;
+        let mut total_tokens = 0_u32;
+        for &key in keys {
+            let meta = self.meta_checked(key).ok().filter(|meta| {
+                authority == ExecutionAuthority::GlobalCoordinator
+                    || meta.materialization_bytes() <= MAX_MATERIALIZED_RECORD_BYTES
+            });
+            if let Some(meta) = meta {
+                let (Some(bytes), Some(tokens)) = (
+                    total_bytes.checked_add(meta.materialization_bytes()),
+                    total_tokens.checked_add(meta.token_count()),
+                ) else {
+                    return one_at_a_time();
+                };
+                total_bytes = bytes;
+                total_tokens = tokens;
+            }
+            metas.push(meta);
+        }
+        let reservation = match authority {
+            ExecutionAuthority::SpeculativeWorker => match ledger.try_reserve(total_bytes) {
+                Some(reservation) => reservation,
+                None => return one_at_a_time(),
+            },
+            ExecutionAuthority::GlobalCoordinator => ledger
+                .try_reserve(total_bytes)
+                .unwrap_or_else(|| ledger.reserve_mandatory(total_bytes)),
+        };
+        let Ok(capacity) = usize::try_from(total_tokens) else {
+            return one_at_a_time();
+        };
+        let mut slab = Vec::with_capacity(capacity);
+        let spans: Vec<_> = keys
+            .iter()
+            .zip(metas)
+            .map(|(&key, meta)| {
+                let tok_start = slab.len();
+                let span = meta.and_then(|meta| {
+                    let (record, flags) = self.read_record(meta, &mut slab).ok()?;
+                    let tok_start = u32::try_from(tok_start).ok()?;
+                    let tok_len = u32::try_from(slab.len()).ok()?.checked_sub(tok_start)?;
+                    Some((key, record, tok_start, tok_len, flags))
+                });
+                if span.is_none() {
+                    slab.truncate(tok_start);
+                }
+                span
+            })
+            .collect();
+        let slab: Option<Arc<[Token]>> = (!slab.is_empty()).then(|| Arc::from(slab));
+        drop(reservation);
+        spans
+            .into_iter()
+            .map(|span| {
+                let (key, mut record, tok_start, tok_len, flags) = span?;
+                if let (Some(slab), 1..) = (&slab, tok_len) {
+                    record.tokens =
+                        TokenSlice::from_slab_parts(Arc::clone(slab), tok_start, tok_len, flags);
+                }
+                Some((
+                    ArchiveRecordId {
+                        archive: key.archive,
+                        revision: key.revision,
+                    },
+                    record,
+                ))
+            })
+            .collect()
+    }
+
+    /// The record of `meta` over tokens of its own.
+    fn own_record(&self, meta: &RevisionMeta) -> Result<Record, MaterializeError> {
+        let capacity = usize::try_from(meta.token_count())
+            .map_err(|_| malformed("record token count exceeds the address space"))?;
+        let mut tokens = Vec::with_capacity(capacity);
+        let (mut record, flags) = self.read_record(meta, &mut tokens)?;
+        record.tokens = match u32::try_from(tokens.len()) {
+            Ok(0) => TokenSlice::empty(),
+            Ok(count) => TokenSlice::from_slab_parts(tokens.into(), 0, count, flags),
+            Err(_) => TokenSlice::from_vec(tokens),
+        };
+        Ok(record)
+    }
+
+    /// Append the tokens of the record of `meta` to `tokens`. Gives the record
+    /// without its tokens, and the summary flags of the tokens.
+    fn read_record(
         &self,
         meta: &RevisionMeta,
         tokens: &mut Vec<Token>,
-    ) -> Result<(usize, usize, u8), MaterializeError> {
+    ) -> Result<(Record, u8), MaterializeError> {
         let (start, end) =
             Self::extent(meta).ok_or_else(|| malformed("record extent overflows"))?;
-        let Some(bytes) = self.bytes.get(..end) else {
-            return Err(MaterializeError::Malformed(CodecError::malformed(
-                StreamError {
-                    format: StreamFormat::Binary,
-                    offset: end,
-                    reason: format!(
-                        "record stream declares its end at byte {end}, but the stream holds {} bytes",
-                        self.bytes.len()
-                    ),
-                },
-            )));
+        let mut sink = SlotSink {
+            lease: self,
+            tokens,
+            flags: 0,
+            unplaced: false,
         };
-        let mut first_part = None::<&str>;
-        let mut pos = start;
-        let mut depth = 0_usize;
-        let mut name_done = false;
-        let mut unresolved_ref = false;
-        let mut flags = 0_u8;
-
-        loop {
-            if pos == end && depth == 0 && first_part.is_some() {
-                break;
-            }
-            let token_offset = pos;
-            let (lexed, next) = lex_fast::<WIDE>(bytes, pos)
-                .map_err(|error| MaterializeError::Malformed(CodecError::malformed(error)))?;
-            pos = next;
-            match lexed {
-                Lexed::Terminator if depth == 0 => break,
-                Lexed::Terminator => {
-                    return Err(MaterializeError::Malformed(CodecError::malformed(
-                        StreamError {
-                            format: StreamFormat::Binary,
-                            offset: token_offset,
-                            reason: "record terminates inside a subtype scope".to_string(),
-                        },
-                    )));
-                }
-                Lexed::SubIdent(raw) if !name_done => {
-                    let text = raw.text().map_err(|error| {
-                        MaterializeError::Malformed(CodecError::malformed(error))
-                    })?;
-                    if first_part.is_none() {
-                        first_part = Some(text);
-                    }
-                }
-                Lexed::Ident(raw) if !name_done => {
-                    let text = raw.text().map_err(|error| {
-                        MaterializeError::Malformed(CodecError::malformed(error))
-                    })?;
-                    if first_part.is_none() {
-                        first_part = Some(text);
-                    }
-                    name_done = true;
-                    if first_part == Some("delta_state") {
-                        return Err(malformed("leased record does not frame to its extent"));
-                    }
-                }
-                Lexed::Ident(raw) => {
-                    let identifier = raw.text().map_err(|error| {
-                        MaterializeError::Malformed(CodecError::malformed(error))
-                    })?;
-                    if !unresolved_ref {
-                        flags |= TokenSlice::FLAG_HAS_PAYLOAD_IDENT;
-                        if identifier == "nubs" || identifier == "nurbs" {
-                            flags |= TokenSlice::FLAG_HAS_BSPLINE_MARKER;
-                        }
-                        tokens.push(Token::Ident(SymStr::intern(identifier)));
-                    }
-                }
-                Lexed::SubIdent(raw) => {
-                    let identifier = raw.text().map_err(|error| {
-                        MaterializeError::Malformed(CodecError::malformed(error))
-                    })?;
-                    if !unresolved_ref {
-                        flags |= TokenSlice::FLAG_HAS_PAYLOAD_IDENT;
-                        tokens.push(Token::SubIdent(SymStr::intern(identifier)));
-                    }
-                }
-                Lexed::Str(value) => {
-                    name_done = true;
-                    if !unresolved_ref {
-                        tokens.push(ScanToken::Str(value).into_token());
-                    }
-                }
-                Lexed::Value(Token::SubtypeOpen) => {
-                    depth += 1;
-                    name_done = true;
-                    if !unresolved_ref {
-                        flags |= TokenSlice::FLAG_HAS_SUBTYPE_OPEN;
-                        tokens.push(Token::SubtypeOpen);
-                    }
-                }
-                Lexed::Value(Token::SubtypeClose) => {
-                    let Some(next_depth) = depth.checked_sub(1) else {
-                        return Err(MaterializeError::Malformed(CodecError::malformed(
-                            StreamError {
-                                format: StreamFormat::Binary,
-                                offset: token_offset,
-                                reason: "record closes an unopened subtype scope".to_string(),
-                            },
-                        )));
-                    };
-                    depth = next_depth;
-                    if !unresolved_ref {
-                        tokens.push(Token::SubtypeClose);
-                    }
-                }
-                Lexed::Value(Token::Ref(reference)) if reference >= 0 => {
-                    name_done = true;
-                    if !unresolved_ref {
-                        match self.resolve(reference) {
-                            Some(slot) => {
-                                flags |= TokenSlice::FLAG_HAS_REF;
-                                tokens.push(Token::Ref(slot.get()));
-                            }
-                            None => {
-                                unresolved_ref = true;
-                            }
-                        }
-                    }
-                }
-                Lexed::Value(value) => {
-                    name_done = true;
-                    if !unresolved_ref {
-                        tokens.push(value);
-                    }
-                }
-            }
-        }
-        if pos != end {
+        let scan = RecordScanner::new(self.bytes, start..end, self.archive.width, Extent::OpenEnd)
+            .and_then(|mut scanner| {
+                scanner.scan_after(start, usize::from(meta.header_len()), &mut sink)
+            })
+            .map_err(|error| MaterializeError::Malformed(CodecError::malformed(error)))?;
+        if scan != (RecordScan::Record { end }) {
             return Err(malformed("leased record does not frame to its extent"));
         }
-        if unresolved_ref {
+        if sink.unplaced {
             return Err(malformed("leased record names an unplaced revision"));
         }
-        if flags & TokenSlice::FLAG_HAS_PAYLOAD_IDENT == 0 {
-            flags |= TokenSlice::FLAG_FLAT_CHUNKS;
-        }
-        Ok((start, end, flags))
+        let index = meta
+            .resolved_slot()
+            .index()
+            .ok_or_else(|| malformed("record slot exceeds the address space"))?;
+        let record = Record {
+            index,
+            name: self.archive.kind_name(meta.kind()).to_owned(),
+            tokens: TokenSlice::empty(),
+            offset: start,
+            len: end - start,
+        };
+        Ok((record, TokenSlice::summary(sink.flags)))
     }
 
     fn resolve(&self, revision: i64) -> Option<SlotId> {
@@ -421,9 +396,13 @@ impl<'a> ArchiveLease<'a> {
     /// names, references resolved to slots. It allocates per token only.
     #[must_use]
     pub fn cursor(&self, key: ArchiveRecordKey) -> Option<TokenCursor<'a>> {
-        let meta = self.archive.meta_of(key)?;
+        self.payload_cursor(self.archive.meta_of(key)?)
+    }
+
+    fn payload_cursor(&self, meta: &RevisionMeta) -> Option<TokenCursor<'a>> {
         let (start, end) = Self::extent(meta)?;
-        Some(TokenCursor::new(*self, start, end, false))
+        let payload = start + usize::from(meta.header_len());
+        Some(TokenCursor::new(*self, payload, end, payload > start))
     }
 
     /// A nonblocking cursor over the payload tokens of the byte span
@@ -454,77 +433,50 @@ impl<'a> ArchiveLease<'a> {
         if u64_from_index(index) >= u64::from(meta.chunk_count()) {
             return Ok(None);
         }
-        let (start, end) = Self::extent(meta).ok_or(MaterializeError::UnknownRevision)?;
-        match self.archive.width {
-            RefWidth::Four => self.chunk_stream::<false>(start, end, index),
-            RefWidth::Eight => self.chunk_stream::<true>(start, end, index),
-        }
-    }
-
-    fn chunk_stream<const WIDE: bool>(
-        &self,
-        start: usize,
-        end: usize,
-        index: usize,
-    ) -> Result<Option<ChunkSummary>, MaterializeError> {
-        let Some(bytes) = self.bytes.get(..end) else {
-            return Ok(None);
-        };
-        let mut pos = start;
-        let mut depth = 0_usize;
-        let mut name_done = false;
-        let mut chunk = 0_usize;
-        while pos < end {
-            let (lexed, next) = lex_fast::<WIDE>(bytes, pos)
-                .map_err(|error| MaterializeError::Malformed(CodecError::malformed(error)))?;
-            pos = next;
-            match lexed {
-                Lexed::Terminator => return Ok(None),
-                Lexed::SubIdent(_) if !name_done => {}
-                Lexed::Ident(_) if !name_done => {
-                    name_done = true;
-                }
-                Lexed::Ident(raw) | Lexed::SubIdent(raw) => {
-                    // Validate UTF-8 identically to `TokenCursor` without interning.
-                    if let Err(error) = raw.text() {
-                        return Err(MaterializeError::Malformed(CodecError::malformed(error)));
-                    }
-                }
-                Lexed::Str(_) => {
-                    name_done = true;
-                    if chunk == index {
-                        return Ok(Some(ChunkSummary::Other));
-                    }
-                    chunk += 1;
-                }
-                Lexed::Value(value) => {
-                    if matches!(value, Token::SubtypeOpen) {
-                        name_done = true;
-                        depth += 1;
-                    } else if matches!(value, Token::SubtypeClose) {
-                        if let Some(next_depth) = depth.checked_sub(1) {
-                            depth = next_depth;
-                        }
-                    } else {
-                        name_done = true;
-                    }
-                    if chunk == index {
-                        let resolved = match value {
-                            Token::Ref(reference) if reference >= 0 => {
-                                match self.resolve(reference) {
-                                    Some(slot) => Token::Ref(slot.get()),
-                                    None => Token::Ref(reference),
-                                }
-                            }
-                            other => other,
-                        };
-                        return Ok(Some(ChunkSummary::of_raw(&resolved)));
-                    }
-                    chunk += 1;
-                }
+        let mut chunks = self
+            .payload_cursor(meta)
+            .ok_or(MaterializeError::UnknownRevision)?
+            .filter(|token| !matches!(token, Ok(Token::Ident(_) | Token::SubIdent(_))));
+        for _ in 0..index {
+            if let Some(Err(error)) = chunks.next() {
+                return Err(MaterializeError::Malformed(CodecError::malformed(error)));
             }
         }
-        Ok(None)
+        chunks
+            .next()
+            .transpose()
+            .map(|token| token.as_ref().map(ChunkSummary::of_raw))
+            .map_err(|error| MaterializeError::Malformed(CodecError::malformed(error)))
+    }
+}
+
+/// The payload of one leased record, its references resolved to slots.
+struct SlotSink<'s, 'a> {
+    lease: &'s ArchiveLease<'a>,
+    tokens: &'s mut Vec<Token>,
+    flags: u8,
+    /// Whether a reference names a revision without a slot.
+    unplaced: bool,
+}
+
+impl<'b> RecordSink<'b> for SlotSink<'_, '_> {
+    type Refusal = StreamError;
+
+    #[inline]
+    fn token(&mut self, token: ScanToken<'b>) {
+        let mut token = token.into_token();
+        if let Token::Ref(reference @ 0..) = &mut token {
+            match self.lease.resolve(*reference) {
+                Some(slot) => *reference = slot.get(),
+                None => self.unplaced = true,
+            }
+        }
+        self.flags |= TokenSlice::flags_of(&token);
+        self.tokens.push(token);
+    }
+
+    fn subtype_depth(&mut self, _depth: usize) -> Result<(), StreamError> {
+        Ok(())
     }
 }
 
@@ -655,109 +607,38 @@ impl<'a> BoundRevisions<'a> {
                     .unwrap_or_else(|| ledger.reserve_mandatory(total_requested)),
             };
 
-        if overflow_slab {
-            let mut records = Vec::with_capacity(count);
-            for pos in 0..count {
-                let key = self
-                    .batch
-                    .key_at(pos)
-                    .ok_or(MaterializeError::UnknownRevision)?;
-                let meta = self.lease.meta_checked(key)?;
-                let capacity = usize::try_from(meta.token_count())
-                    .map_err(|_| malformed("record token count exceeds the address space"))?;
-                let mut tokens = Vec::with_capacity(capacity);
-                let (start, end, flags) = match self.lease.archive.width {
-                    RefWidth::Four => self.lease.lex_record_into::<false>(meta, &mut tokens)?,
-                    RefWidth::Eight => self.lease.lex_record_into::<true>(meta, &mut tokens)?,
-                };
-                let token_slice = if tokens.is_empty() {
-                    TokenSlice::empty()
-                } else if let Ok(len_u32) = u32::try_from(tokens.len()) {
-                    TokenSlice::from_slab_parts(Arc::<[Token]>::from(tokens), 0, len_u32, flags)
-                } else {
-                    TokenSlice::from_vec(tokens)
-                };
-                let index = meta
-                    .resolved_slot()
-                    .index()
-                    .ok_or_else(|| malformed("record slot exceeds the address space"))?;
-                records.push(Record {
-                    index,
-                    name: self.lease.archive.kind_name(meta.kind()).to_owned(),
-                    tokens: token_slice,
-                    offset: start,
-                    len: end - start,
-                });
+        let metas =
+            (0..count).map(|pos| self.meta_at(pos).ok_or(MaterializeError::UnknownRevision));
+        let records = if overflow_slab {
+            metas
+                .map(|meta| self.lease.own_record(meta?))
+                .collect::<Result<Vec<_>, _>>()?
+        } else {
+            let mut slab = Vec::with_capacity(total_tokens);
+            let mut read = Vec::with_capacity(count);
+            for meta in metas {
+                let first = slab.len();
+                let (record, flags) = self.lease.read_record(meta?, &mut slab)?;
+                let part = u32::try_from(first)
+                    .and_then(|first| Ok((first, u32::try_from(slab.len())? - first)))
+                    .map_err(|_| malformed("batch token slab exceeds u32 index space"))?;
+                read.push((record, part, flags));
             }
-            return Ok(MaterializedBatch {
-                records,
-                reservation: Some(reservation),
-            });
-        }
-
-        let mut slab_tokens = Vec::with_capacity(total_tokens);
-        let mut spans: Vec<(u32, u32, u8, usize, String, usize, usize)> = Vec::with_capacity(count);
-        match self.lease.archive.width {
-            RefWidth::Four => self.lex_batch::<false>(&mut slab_tokens, &mut spans)?,
-            RefWidth::Eight => self.lex_batch::<true>(&mut slab_tokens, &mut spans)?,
-        }
-        let slab: Option<Arc<[Token]>> =
-            (!slab_tokens.is_empty()).then(|| Arc::<[Token]>::from(slab_tokens));
-        let mut records = Vec::with_capacity(count);
-        for (tok_start, tok_len, flags, index, name, offset, len) in spans {
-            let tokens = match (&slab, tok_len) {
-                (Some(slab), len_u32) if len_u32 > 0 => {
-                    TokenSlice::from_slab_parts(Arc::clone(slab), tok_start, len_u32, flags)
-                }
-                _ => TokenSlice::empty(),
-            };
-            records.push(Record {
-                index,
-                name,
-                tokens,
-                offset,
-                len,
-            });
-        }
+            let slab: Arc<[Token]> = slab.into();
+            read.into_iter()
+                .map(|(mut record, (first, len), flags)| {
+                    if len > 0 {
+                        record.tokens =
+                            TokenSlice::from_slab_parts(Arc::clone(&slab), first, len, flags);
+                    }
+                    record
+                })
+                .collect()
+        };
         Ok(MaterializedBatch {
             records,
             reservation: Some(reservation),
         })
-    }
-
-    fn lex_batch<const WIDE: bool>(
-        &self,
-        slab_tokens: &mut Vec<Token>,
-        spans: &mut Vec<(u32, u32, u8, usize, String, usize, usize)>,
-    ) -> Result<(), MaterializeError> {
-        for pos in 0..self.len() {
-            let key = self
-                .batch
-                .key_at(pos)
-                .ok_or(MaterializeError::UnknownRevision)?;
-            let meta = self.lease.meta_checked(key)?;
-            let tok_start = slab_tokens.len();
-            let (start, end, flags) = self.lease.lex_record_into::<WIDE>(meta, slab_tokens)?;
-            let tok_len = slab_tokens.len() - tok_start;
-            let tok_start_u32 = u32::try_from(tok_start)
-                .map_err(|_| malformed("batch token slab exceeds u32 index space"))?;
-            let tok_len_u32 = u32::try_from(tok_len)
-                .map_err(|_| malformed("record token count exceeds u32 index space"))?;
-            let index = meta
-                .resolved_slot()
-                .index()
-                .ok_or_else(|| malformed("record slot exceeds the address space"))?;
-            spans.push((
-                tok_start_u32,
-                tok_len_u32,
-                flags,
-                index,
-                self.lease.archive.kind_name(meta.kind()).to_owned(),
-                start,
-                end - start,
-            ));
-        }
-        Ok(())
     }
 }
 
@@ -770,7 +651,6 @@ pub struct TokenCursor<'a> {
     lease: ArchiveLease<'a>,
     pos: usize,
     end: usize,
-    depth: usize,
     name_done: bool,
     done: bool,
 }
@@ -781,16 +661,9 @@ impl<'a> TokenCursor<'a> {
             lease,
             pos: start,
             end,
-            depth: 0,
             name_done: in_payload,
             done: false,
         }
-    }
-
-    /// Byte offset of the next token.
-    #[must_use]
-    pub const fn position(&self) -> usize {
-        self.pos
     }
 
     fn width(&self) -> RefWidth {
@@ -816,10 +689,6 @@ impl Iterator for TokenCursor<'_> {
             };
             self.pos = next;
             let token = match lexed {
-                Lexed::Terminator if self.depth == 0 => {
-                    self.done = true;
-                    return None;
-                }
                 Lexed::Terminator => {
                     self.done = true;
                     return None;
@@ -840,17 +709,6 @@ impl Iterator for TokenCursor<'_> {
                 Lexed::Str(value) => {
                     self.name_done = true;
                     Token::Str(value.into_owned())
-                }
-                Lexed::Value(Token::SubtypeOpen) => {
-                    self.name_done = true;
-                    self.depth += 1;
-                    Token::SubtypeOpen
-                }
-                Lexed::Value(Token::SubtypeClose) => {
-                    if let Some(next) = self.depth.checked_sub(1) {
-                        self.depth = next;
-                    }
-                    Token::SubtypeClose
                 }
                 Lexed::Value(Token::Ref(reference)) if reference >= 0 => {
                     self.name_done = true;

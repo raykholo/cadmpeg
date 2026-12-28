@@ -4,10 +4,10 @@
 use super::curve_conversion::angularly_equal;
 use super::free_edge::{FreeEdge, FreeSpan};
 use super::spline_extension::extended_curve;
-use crate::directory::{DirectoryEntry, Subordinate, UseFlag};
+use crate::directory::{stated_sequence, stated_target, DirectoryEntry, Subordinate, UseFlag};
 use crate::global::{GlobalTable, MatrixContext, ProjectedGlobal, RealPrecision};
 use crate::loss::IgesLossCode;
-use crate::parameter::{ParameterRecord, TrailingPointers};
+use crate::parameter::{ParameterRecord, SplineLayout, TrailingPointers};
 use cadmpeg_core::decode::{index_from_u32, DecodeContext};
 use cadmpeg_core::CodecError;
 use cadmpeg_ir::eval::finite_or_refusal;
@@ -32,6 +32,7 @@ use cadmpeg_ir::{CadIr, SourceObjectAssociation};
 use std::cell::LazyCell;
 use std::collections::{BTreeMap, BTreeSet, HashSet};
 use std::fmt;
+use std::ops::Range;
 
 // resource-cap: MAX_TRANSFORM_DEPTH = 4
 const MAX_TRANSFORM_DEPTH: usize = 64;
@@ -100,19 +101,95 @@ pub(super) fn planar_polylines_intersect(first: &[[f64; 2]], second: &[[f64; 2]]
 
 pub(super) fn closed_polyline_has_duplicate<T>(
     points: &[T],
-    coincident: impl Fn(&T, &T) -> bool,
+    resolution: f64,
+    point_of: impl Fn(&T) -> Point3,
 ) -> bool {
-    for (first, left) in points.iter().enumerate() {
-        for (second, right) in points.iter().enumerate().skip(first + 1) {
-            if first == 0 && second + 1 == points.len() {
-                continue;
+    if points.len() == 2 {
+        return true;
+    }
+    let allowed_endpoint_pair = |left: usize, right: usize| left == 0 && right + 1 == points.len();
+    let exact_key = |point: Point3| {
+        let key = |value: f64| {
+            if value == 0.0 {
+                0
+            } else {
+                value.to_bits()
             }
-            if coincident(left, right) {
-                return true;
+        };
+        (key(point.x), key(point.y), key(point.z))
+    };
+    let mut exact_points = None;
+    let mut cells = std::collections::HashMap::new();
+    let cell_size = resolution * 0.5;
+    for (index, item) in points.iter().enumerate() {
+        let point = point_of(item);
+        if cell_size <= 0.0 {
+            let exact_points = exact_points.get_or_insert_with(std::collections::HashMap::new);
+            if let Some(previous) = exact_points.insert(exact_key(point), index) {
+                if !allowed_endpoint_pair(previous, index) {
+                    return true;
+                }
+            }
+            continue;
+        }
+        let cell_index = |value: f64| {
+            let index = (value / cell_size).floor();
+            cadmpeg_core::convert::truncate_f64_to_i128(index)
+        };
+        let Some((x, y, z)) = cell_index(point.x)
+            .zip(cell_index(point.y))
+            .zip(cell_index(point.z))
+            .map(|((x, y), z)| (x, y, z))
+        else {
+            let exact_points = exact_points.get_or_insert_with(std::collections::HashMap::new);
+            if let Some(previous) = exact_points.insert(exact_key(point), index) {
+                if !allowed_endpoint_pair(previous, index) {
+                    return true;
+                }
+            }
+            continue;
+        };
+        for dx in -2_i128..=2 {
+            for dy in -2_i128..=2 {
+                for dz in -2_i128..=2 {
+                    let Some(neighbor) = x
+                        .checked_add(dx)
+                        .zip(y.checked_add(dy))
+                        .zip(z.checked_add(dz))
+                        .map(|((x, y), z)| (x, y, z))
+                    else {
+                        continue;
+                    };
+                    let Some(&(previous, previous_point)) = cells.get(&neighbor) else {
+                        continue;
+                    };
+                    if points_coincide(point, previous_point, resolution)
+                        && !allowed_endpoint_pair(previous, index)
+                    {
+                        return true;
+                    }
+                }
             }
         }
+        cells.entry((x, y, z)).or_insert((index, point));
     }
     false
+}
+
+pub(super) fn closed_polyline_is_simple<T>(
+    points: &[T],
+    planar: &[[f64; 2]],
+    resolution: f64,
+    point_of: impl Fn(&T) -> Point3,
+) -> bool {
+    points.len() >= 3
+        && points_coincide(
+            point_of(&points[0]),
+            point_of(&points[points.len() - 1]),
+            resolution,
+        )
+        && !closed_polyline_has_duplicate(points, resolution, point_of)
+        && !planar_polyline_has_self_intersection(planar)
 }
 
 // resource-cap: MAX_PLANAR_POINT_PAIRS = 4
@@ -267,11 +344,19 @@ fn planar_cross(left: [f64; 2], right: [f64; 2], point: [f64; 2]) -> f64 {
 }
 
 fn planar_point_on_segment(point: [f64; 2], start: [f64; 2], end: [f64; 2]) -> bool {
-    planar_cross(start, end, point) == 0.0
-        && point[0] >= start[0].min(end[0])
-        && point[0] <= start[0].max(end[0])
-        && point[1] >= start[1].min(end[1])
-        && point[1] <= start[1].max(end[1])
+    let scale = [point[0], point[1], start[0], start[1], end[0], end[1]]
+        .into_iter()
+        .map(f64::abs)
+        .fold(0.0_f64, f64::max);
+    let tolerance = 16.0 * f64::EPSILON * scale;
+    let (Some(point), Some(start), Some(end)) = (
+        cadmpeg_ir::units::FinitePoint2::new(cadmpeg_ir::math::Point2::new(point[0], point[1])),
+        cadmpeg_ir::units::FinitePoint2::new(cadmpeg_ir::math::Point2::new(start[0], start[1])),
+        cadmpeg_ir::units::FinitePoint2::new(cadmpeg_ir::math::Point2::new(end[0], end[1])),
+    ) else {
+        return false;
+    };
+    cadmpeg_ir::math::planar::point_segment_distance(point, start, end) <= tolerance
 }
 
 fn planar_segments_intersect_beyond_endpoint(
@@ -281,31 +366,46 @@ fn planar_segments_intersect_beyond_endpoint(
 ) -> bool {
     let [a, b] = first;
     let [c, d] = second;
-    let orientations = [
-        planar_cross(a, b, c),
-        planar_cross(a, b, d),
-        planar_cross(c, d, a),
-        planar_cross(c, d, b),
-    ];
-    let opposite =
-        |left: f64, right: f64| (left > 0.0 && right < 0.0) || (left < 0.0 && right > 0.0);
-    if opposite(orientations[0], orientations[1]) && opposite(orientations[2], orientations[3]) {
+    let scale = [a, b, c, d]
+        .into_iter()
+        .flatten()
+        .map(f64::abs)
+        .fold(0.0_f64, f64::max);
+    let tolerance = 16.0 * f64::EPSILON * scale;
+    let sign = |left: [f64; 2], right: [f64; 2], point: [f64; 2]| -> i8 {
+        let len = (right[0] - left[0]).hypot(right[1] - left[1]);
+        let cross = planar_cross(left, right, point);
+        if cross.abs() <= tolerance * len {
+            0
+        } else if cross > 0.0 {
+            1
+        } else {
+            -1
+        }
+    };
+    let orientations = [sign(a, b, c), sign(a, b, d), sign(c, d, a), sign(c, d, b)];
+    if orientations[0] * orientations[1] < 0 && orientations[2] * orientations[3] < 0 {
         return true;
     }
 
-    let mut contacts = [(c, orientations[0]), (d, orientations[1])]
+    let is_allowed = |point: [f64; 2]| {
+        allowed_endpoint.is_some_and(|allowed| {
+            (point[0] - allowed[0]).hypot(point[1] - allowed[1]) <= tolerance
+        })
+    };
+    let contacts = [(c, orientations[0]), (d, orientations[1])]
         .into_iter()
         .filter_map(|(point, orientation)| {
-            (orientation == 0.0 && planar_point_on_segment(point, a, b)).then_some(point)
+            (orientation == 0 && planar_point_on_segment(point, a, b)).then_some(point)
         })
         .chain(
             [(a, orientations[2]), (b, orientations[3])]
                 .into_iter()
                 .filter_map(|(point, orientation)| {
-                    (orientation == 0.0 && planar_point_on_segment(point, c, d)).then_some(point)
+                    (orientation == 0 && planar_point_on_segment(point, c, d)).then_some(point)
                 }),
         );
-    contacts.any(|point| Some(point) != allowed_endpoint)
+    contacts.into_iter().any(|point| !is_allowed(point))
 }
 
 fn point_display_symbol_type_allowed(entity_type: i64, global_table: GlobalTable) -> bool {
@@ -348,15 +448,11 @@ fn point_display_symbol_valid(
     match record.value(4) {
         None | Some(crate::parameter::TokenValue::Omitted) => true,
         Some(crate::parameter::TokenValue::Integer(0)) => true,
-        Some(crate::parameter::TokenValue::Integer(sequence)) => {
-            u32::try_from(*sequence).ok().is_some_and(|sequence| {
-                sequence % 2 == 1
-                    && entries.get(&sequence).is_some_and(|target| {
-                        target.form == 0
-                            && point_display_symbol_type_allowed(target.entity_type, global_table)
-                    })
-            })
-        }
+        Some(crate::parameter::TokenValue::Integer(sequence)) => stated_target(*sequence, entries)
+            .is_some_and(|target| {
+                target.form == 0
+                    && point_display_symbol_type_allowed(target.entity_type, global_table)
+            }),
         Some(
             crate::parameter::TokenValue::Real(_)
             | crate::parameter::TokenValue::String(_)
@@ -385,26 +481,20 @@ fn parameter_index(record: &ParameterRecord, index: usize) -> Option<usize> {
 }
 
 fn clamped_spline_ends(record: &ParameterRecord) -> Option<CurveEnds> {
-    let upper = parameter_index(record, 1)?;
-    let degree = parameter_index(record, 2)?;
-    let knots = 7_usize;
-    let knot_count = upper.checked_add(degree)?.checked_add(2)?;
-    let first_knot = record.number(knots)?;
-    let last_knot = record.number(knots.checked_add(knot_count)?.checked_sub(1)?)?;
+    let layout = SplineLayout::<1>::declared(record)?;
+    let ([knots], [degree]) = (layout.knots, layout.degrees);
+    let first_knot = record.number(knots.start)?;
+    let last_knot = record.number(knots.end - 1)?;
     for offset in 0..=degree {
-        if record.number(knots + offset)? != first_knot
-            || record.number(knots + knot_count - 1 - offset)? != last_knot
+        if record.number(knots.start + offset)? != first_knot
+            || record.number(knots.end - 1 - offset)? != last_knot
         {
             return None;
         }
     }
-    let poles = knots
-        .checked_add(knot_count)?
-        .checked_add(upper.checked_add(1)?)?;
-    let last = poles.checked_add(upper.checked_mul(3)?)?;
     Some((
-        parameter_point(record, poles, None)?,
-        parameter_point(record, last, None)?,
+        parameter_point(record, layout.poles.start, None)?,
+        parameter_point(record, layout.poles.end - 3, None)?,
     ))
 }
 
@@ -482,10 +572,7 @@ fn curve_ends(
         (102, 0) => {
             let count = parameter_index(record, 1).filter(|count| *count > 0)?;
             let mut member = |index: usize| {
-                let pointer = u32::try_from(record.integer(index)?).ok()?;
-                if pointer % 2 != 1 {
-                    return None;
-                }
+                let pointer = super::pointer(record, index)?;
                 let key = (pointer, depth + 1);
                 if let Some(ends) = members.get(&key) {
                     return *ends;
@@ -514,11 +601,7 @@ fn flash_form0_target_valid(
     length_factor_mm: f64,
     minimum_resolution_mm: f64,
 ) -> bool {
-    let Some(sequence) = record
-        .integer(6)
-        .and_then(|pointer| u32::try_from(pointer).ok())
-        .filter(|pointer| pointer % 2 == 1)
-    else {
+    let Some(sequence) = super::pointer(record, 6) else {
         return false;
     };
     let Some(target) = entries.get(&sequence) else {
@@ -549,7 +632,7 @@ fn flash_form0_target_valid(
             .sum::<f64>()
             .sqrt()
             * length_factor_mm;
-        spline_endpoints_coincide(distance, minimum_resolution_mm)
+        distance_coincides(distance, minimum_resolution_mm)
     })
 }
 
@@ -626,8 +709,15 @@ fn control_point_extent(points: &[Point3]) -> f64 {
         .fold(0.0_f64, f64::max)
 }
 
-pub(crate) fn spline_endpoints_coincide(distance: f64, minimum_resolution: f64) -> bool {
+/// Whether two points this far apart are one point under IGES 5.3
+/// §2.2.4.3.19. The Global minimum resolution is itself a distance that the
+/// file resolves.
+pub(crate) fn distance_coincides(distance: f64, minimum_resolution: f64) -> bool {
     distance == 0.0 || distance < minimum_resolution
+}
+
+pub(crate) fn points_coincide(left: Point3, right: Point3, minimum_resolution: f64) -> bool {
+    distance_coincides(left.distance(right), minimum_resolution)
 }
 
 /// The plane that holds the control points within `tolerance`. The first turn
@@ -769,25 +859,13 @@ pub(super) fn type126_declared_control_points(
     record: &ParameterRecord,
     precision: RealPrecision,
 ) -> Option<Vec<[DeclaredInterval; 3]>> {
-    let (control_count, pole_start) = (|| {
-        let control_count = record.count(1)?.checked_add(1)?;
-        let degree = usize::try_from(record.integer(2)?).ok()?;
-        let knot_count = control_count.checked_add(degree)?.checked_add(1)?;
-        let weight_start = 7usize.checked_add(knot_count)?;
-        let pole_start = weight_start.checked_add(control_count)?;
-        let pole_value_count = control_count.checked_mul(3)?;
-        let range_start = pole_start.checked_add(pole_value_count)?;
-        (record.parameter_end() >= range_start.checked_add(2)?)
-            .then_some((control_count, pole_start))
-    })()?;
+    let layout = SplineLayout::<1>::declared(record)
+        .filter(|layout| record.parameter_end() >= layout.range_start + 2)?;
     let mut controls = Vec::new();
-    for point in 0..control_count {
+    for start in layout.poles.step_by(3) {
         let mut coordinates = [DeclaredInterval::around(0.0, 0.0); 3];
         for (coordinate, value) in coordinates.iter_mut().enumerate() {
-            let index = point
-                .checked_mul(3)
-                .and_then(|offset| pole_start.checked_add(offset))
-                .and_then(|offset| offset.checked_add(coordinate))?;
+            let index = start + coordinate;
             let number = record.number(index)?;
             *value = DeclaredInterval::around(
                 number,
@@ -1211,12 +1289,9 @@ pub(crate) fn resolve_transform(
     if sequence == 0 {
         return Ok(Transform::identity());
     }
-    let sequence = u32::try_from(sequence).map_err(|_| {
-        TransformFailure::Literal("transformation pointer is not a positive sequence")
-    })?;
-    if sequence % 2 == 0 {
-        return Err("transformation pointer names an even Directory sequence".into());
-    }
+    let sequence = stated_sequence(sequence).ok_or(TransformFailure::Literal(
+        "transformation pointer is not a positive, odd Directory sequence",
+    ))?;
     let _nested = ctx.enter_nested("iges_transform_chain")?;
     let depth_limit = usize::try_from(ctx.policy().limits.max_recursion_depth)
         .ok()
@@ -1416,12 +1491,6 @@ pub(crate) struct Projection {
     pub(crate) notes: Vec<super::annotation::notes::PendingNote>,
 }
 
-fn positive_sequence(value: i64) -> Option<u32> {
-    u32::try_from(value)
-        .ok()
-        .filter(|sequence| sequence % 2 == 1)
-}
-
 fn consumed_support_sequences(
     directory: &[DirectoryEntry],
     records: &BTreeMap<u32, &ParameterRecord>,
@@ -1429,7 +1498,7 @@ fn consumed_support_sequences(
     let entries = crate::directory::by_sequence(directory);
     let mut transform_sequences = BTreeSet::new();
     for entry in directory {
-        if let Some(sequence) = positive_sequence(entry.transform).filter(|sequence| {
+        if let Some(sequence) = stated_sequence(entry.transform).filter(|sequence| {
             entries
                 .get(sequence)
                 .is_some_and(|target| target.entity_type == 124)
@@ -1450,7 +1519,7 @@ fn consumed_support_sequences(
         for index in 0..count.min(record.parameter_end()) {
             if let Some(sequence) = record
                 .integer(2 + count + index)
-                .and_then(positive_sequence)
+                .and_then(stated_sequence)
                 .filter(|sequence| {
                     entries
                         .get(sequence)
@@ -1481,7 +1550,7 @@ fn consumed_support_sequences(
             if let Some(sequence) =
                 record
                     .integer(*index)
-                    .and_then(positive_sequence)
+                    .and_then(stated_sequence)
                     .filter(|sequence| {
                         entries
                             .get(sequence)
@@ -1501,7 +1570,7 @@ fn consumed_support_sequences(
         let Some(entry) = entries.get(&sequence).copied() else {
             continue;
         };
-        if let Some(parent) = positive_sequence(entry.transform).filter(|parent| {
+        if let Some(parent) = stated_sequence(entry.transform).filter(|parent| {
             entries
                 .get(parent)
                 .is_some_and(|target| target.entity_type == 124)
@@ -1855,11 +1924,12 @@ pub(super) fn source_object(
         } else {
             cadmpeg_ir::SourceGeometryRole::Independent
         }),
-        format: cadmpeg_ir::codec_id!("iges"),
-        object_id: cadmpeg_core::text::NonBlankString::new(object_id).ok_or_else(|| {
-            cadmpeg_core::CodecError::malformed("source object_id must not be empty")
-        })?,
-        instance_path: Vec::new(),
+        ..SourceObjectAssociation::new(
+            cadmpeg_ir::codec_id!("iges"),
+            cadmpeg_core::text::NonBlankString::new(object_id).ok_or_else(|| {
+                cadmpeg_core::CodecError::malformed("source object_id must not be empty")
+            })?,
+        )
     })
 }
 
@@ -1874,13 +1944,7 @@ fn stage_type126_entry(
 ) -> Result<(Vec<LossNote>, Option<FreeEdge>), CodecError> {
     let mut losses = Vec::new();
     let factor = global.length_factor_mm();
-    let Some(record) = records.get(&entry.sequence).copied() else {
-        super::push_geometry_loss(
-            &mut losses,
-            entry,
-            Cause::Unreadable,
-            format_args!("Parameter Data record is missing"),
-        );
+    let Some(record) = super::require_geometry_record(records, entry, &mut losses) else {
         return Ok((losses, None));
     };
     let Some(k) = record.count(1) else {
@@ -1928,71 +1992,30 @@ fn stage_type126_entry(
             format_args!("one or more spline flags are not 0 or 1"),
         );
     }
-    let Some(control_count) = k.checked_add(1) else {
+    let Some(layout) = SplineLayout::<1>::declared(record) else {
         super::push_geometry_loss(
             &mut losses,
             entry,
             Cause::Unreadable,
-            format_args!("control-point count overflows"),
+            format_args!("spline field positions overflow"),
         );
         return Ok((losses, None));
     };
-    let Some(knot_count) = control_count
-        .checked_add(degree_usize)
-        .and_then(|value| value.checked_add(1))
-    else {
-        super::push_geometry_loss(
-            &mut losses,
-            entry,
-            Cause::Unreadable,
-            format_args!("knot count overflows"),
-        );
-        return Ok((losses, None));
-    };
-    let knot_start = 7_usize;
-    let Some(weight_start) = knot_start.checked_add(knot_count) else {
-        super::push_geometry_loss(
-            &mut losses,
-            entry,
-            Cause::Unreadable,
-            format_args!("weight offset overflows"),
-        );
-        return Ok((losses, None));
-    };
-    let Some(pole_start) = weight_start.checked_add(control_count) else {
-        super::push_geometry_loss(
-            &mut losses,
-            entry,
-            Cause::Unreadable,
-            format_args!("control-point offset overflows"),
-        );
-        return Ok((losses, None));
-    };
-    let Some(pole_value_count) = control_count.checked_mul(3) else {
-        super::push_geometry_loss(
-            &mut losses,
-            entry,
-            Cause::Unreadable,
-            format_args!("control-point value count overflows"),
-        );
-        return Ok((losses, None));
-    };
-    let Some(range_start) = pole_start.checked_add(pole_value_count) else {
-        super::push_geometry_loss(
-            &mut losses,
-            entry,
-            Cause::Unreadable,
-            format_args!("parameter-range offset overflows"),
-        );
-        return Ok((losses, None));
-    };
-    let collect_numbers = |start: usize, count: usize| -> Option<Vec<FiniteReal>> {
-        let end = start.checked_add(count)?;
-        (start..end)
+    let SplineLayout {
+        pole_counts: [control_count],
+        knots: [knots],
+        weights,
+        poles,
+        range_start,
+        ..
+    } = layout;
+    let (knot_start, weight_start, pole_start) = (knots.start, weights.start, poles.start);
+    let collect_numbers = |fields: Range<usize>| -> Option<Vec<FiniteReal>> {
+        fields
             .map(|index| record.number(index).and_then(FiniteReal::new))
             .collect()
     };
-    let Some(finite_knots) = collect_numbers(knot_start, knot_count) else {
+    let Some(finite_knots) = collect_numbers(knots) else {
         super::push_geometry_loss(
             &mut losses,
             entry,
@@ -2013,7 +2036,7 @@ fn stage_type126_entry(
         );
         return Ok((losses, None));
     };
-    let Some(native_weights) = collect_numbers(weight_start, control_count) else {
+    let Some(native_weights) = collect_numbers(weights) else {
         super::push_geometry_loss(
             &mut losses,
             entry,
@@ -2073,7 +2096,7 @@ fn stage_type126_entry(
             .iter()
             .all(|weight| weight.get() == first.get())
     });
-    let Some(native_poles) = collect_numbers(pole_start, pole_value_count) else {
+    let Some(native_poles) = collect_numbers(poles) else {
         super::push_geometry_loss(
             &mut losses,
             entry,
@@ -2082,7 +2105,7 @@ fn stage_type126_entry(
         );
         return Ok((losses, None));
     };
-    let Some(mut parameter_range) = collect_numbers(range_start, 2) else {
+    let Some(mut parameter_range) = collect_numbers(range_start..range_start + 2) else {
         super::push_geometry_loss(
             &mut losses,
             entry,
@@ -2120,19 +2143,10 @@ fn stage_type126_entry(
         );
         return Ok((losses, None));
     }
-    let transform = match entry_transform(entry, entries, records, global.matrix_context(), ctx) {
-        Ok(transform) => transform,
-        Err(error) => {
-            let message = error.non_resource()?;
-            super::push_geometry_loss_needing(
-                &mut losses,
-                entry,
-                message.needs(),
-                message.cause(),
-                format_args!("{message}"),
-            );
-            return Ok((losses, None));
-        }
+    let Some(transform) =
+        super::require_geometry_transform(entry, entries, records, global, ctx, &mut losses)?
+    else {
+        return Ok((losses, None));
     };
     let Some(control_points) = native_poles
         .chunks_exact(3)
@@ -2188,8 +2202,10 @@ fn stage_type126_entry(
             .map(|((x, y), z)| Vector3::new(x, y, z))
             .filter(|normal| {
                 declared_unit_vector(record, normal_start, *normal, precision).is_some()
-                    || (normal.norm() - 1.0).abs() * control_point_extent(&raw_control_points)
-                        < global.minimum_resolution_mm()
+                    || distance_coincides(
+                        (normal.norm() - 1.0).abs() * control_point_extent(&raw_control_points),
+                        global.minimum_resolution_mm(),
+                    )
             });
         normal
             .zip(plane_tolerance)
@@ -2254,7 +2270,11 @@ fn stage_type126_entry(
         else {
             return Ok(false);
         };
-        Ok(at_bound.get().distance(at_inner.get()) < global.minimum_resolution_mm())
+        Ok(points_coincide(
+            at_bound.get(),
+            at_inner.get(),
+            global.minimum_resolution_mm(),
+        ))
     };
     if parameter_range[0].get() < domain_start.get() {
         let excess = domain_start.get() - parameter_range[0].get();
@@ -2319,7 +2339,7 @@ fn stage_type126_entry(
         return Ok((losses, None));
     };
     let endpoint_distance = start.distance(end.get());
-    let closed = spline_endpoints_coincide(endpoint_distance, global.minimum_resolution_mm());
+    let closed = distance_coincides(endpoint_distance, global.minimum_resolution_mm());
     let closed_as_stored = stored_tolerance.is_some_and(|tolerance| endpoint_distance <= tolerance);
     if ![closed, closed_as_stored]
         .map(|closed| Some(i64::from(closed)))
@@ -2339,7 +2359,7 @@ fn stage_type126_entry(
         CurveGeometry::Solved(SolvedCurveGeometry::Nurbs(nurbs)),
         FreeSpan {
             start,
-            end: Some(end),
+            end: (!closed).then_some(end),
             parameter_range: Some(parameter_interval.endpoints()),
             tolerance: None,
         },
@@ -2420,8 +2440,7 @@ pub(crate) fn project_geometry(
     }) {
         if let Some(sequence) = records
             .get(&entry.sequence)
-            .and_then(|record| record.integer(1))
-            .and_then(|value| u32::try_from(value).ok())
+            .and_then(|record| super::pointer(record, 1))
         {
             analytic_surface_locations.insert(sequence);
         }
@@ -2432,13 +2451,7 @@ pub(crate) fn project_geometry(
         .iter()
         .filter(|entry| entry.entity_type == 123 && entry.form == 0)
     {
-        let Some(record) = records.get(&entry.sequence).copied() else {
-            super::push_geometry_loss(
-                &mut losses,
-                entry,
-                Cause::Unreadable,
-                format_args!("Parameter Data record is missing"),
-            );
+        let Some(record) = super::require_geometry_record(&records, entry, &mut losses) else {
             continue;
         };
         let components = [record.number(1), record.number(2), record.number(3)];
@@ -2484,13 +2497,7 @@ pub(crate) fn project_geometry(
         .filter(|entry| entry.entity_type == 100 && entry.form == 0)
     {
         let factor = global.length_factor_mm();
-        let Some(record) = records.get(&entry.sequence).copied() else {
-            super::push_geometry_loss(
-                &mut losses,
-                entry,
-                Cause::Unreadable,
-                format_args!("Parameter Data record is missing"),
-            );
+        let Some(record) = super::require_geometry_record(&records, entry, &mut losses) else {
             continue;
         };
         let mut values = [FiniteReal::ZERO; 7];
@@ -2519,19 +2526,16 @@ pub(crate) fn project_geometry(
             definition_reach_mm: Some((center_x.hypot(center_y) + arc_radius).hypot(plane_z)),
             ..global.matrix_context()
         };
-        let transform = match entry_transform(entry, &entries, &records, matrices, ctx) {
-            Ok(transform) => transform,
-            Err(error) => {
-                let message = error.non_resource()?;
-                super::push_geometry_loss_needing(
-                    &mut losses,
-                    entry,
-                    message.needs(),
-                    message.cause(),
-                    format_args!("{message}"),
-                );
-                continue;
-            }
+        let Some(transform) = super::require_geometry_transform_in(
+            entry,
+            &entries,
+            &records,
+            matrices,
+            ctx,
+            &mut losses,
+        )?
+        else {
+            continue;
         };
         let Some(basis_x) = transform
             .apply_vector(Vector3::new(1.0, 0.0, 0.0))
@@ -2666,10 +2670,8 @@ pub(crate) fn project_geometry(
             .atan2(ref_raw.dot(end_raw))
             .rem_euclid(std::f64::consts::TAU);
         if angularly_equal(angle, 0.0)
-            || (spline_endpoints_coincide(
-                start.distance(end.get()),
-                global.minimum_resolution_mm(),
-            ) && owners.closes(entry.sequence, angle))
+            || (points_coincide(start.get(), end.get(), global.minimum_resolution_mm())
+                && owners.closes(entry.sequence, angle))
         {
             angle = std::f64::consts::TAU;
         }
@@ -2687,6 +2689,8 @@ pub(crate) fn project_geometry(
                 CodecError::malformed("CircleCurve.radius must be positive and finite")
             })?,
         );
+        let closed = angle == std::f64::consts::TAU
+            && points_coincide(start.get(), end.get(), global.minimum_resolution_mm());
         let staged = FreeEdge::stage(
             ctx,
             GEOMETRY_OPERATION,
@@ -2694,7 +2698,7 @@ pub(crate) fn project_geometry(
             CurveGeometry::Solved(SolvedCurveGeometry::Circle(circle)),
             FreeSpan {
                 start,
-                end: Some(end),
+                end: (!closed).then_some(end),
                 parameter_range: Some([0.0, angle]),
                 tolerance: None,
             },
@@ -2707,13 +2711,7 @@ pub(crate) fn project_geometry(
         .filter(|entry| entry.entity_type == 116 && entry.form == 0)
     {
         let factor = global.length_factor_mm();
-        let Some(record) = records.get(&entry.sequence).copied() else {
-            super::push_geometry_loss(
-                &mut losses,
-                entry,
-                Cause::Unreadable,
-                format_args!("Parameter Data record is missing"),
-            );
+        let Some(record) = super::require_geometry_record(&records, entry, &mut losses) else {
             continue;
         };
         let coordinates = [record.number(1), record.number(2), record.number(3)];
@@ -2730,21 +2728,11 @@ pub(crate) fn project_geometry(
             super::push_attributed_loss(&mut losses, entry, IgesLossCode::DisplayDataNotProjected,
                 format_args!("Type 116 display symbol pointer is invalid for the effective specification family"));
         }
-        let transform =
-            match entry_transform(entry, &entries, &records, global.matrix_context(), ctx) {
-                Ok(transform) => transform,
-                Err(error) => {
-                    let message = error.non_resource()?;
-                    super::push_geometry_loss_needing(
-                        &mut losses,
-                        entry,
-                        message.needs(),
-                        message.cause(),
-                        format_args!("{message}"),
-                    );
-                    continue;
-                }
-            };
+        let Some(transform) =
+            super::require_geometry_transform(entry, &entries, &records, global, ctx, &mut losses)?
+        else {
+            continue;
+        };
         let Some(position) = transform.apply_point(Point3::new(x * factor, y * factor, z * factor))
         else {
             super::push_geometry_loss(
@@ -2771,11 +2759,9 @@ pub(crate) fn project_geometry(
             let vertex = crate::ids::vertex(&crate::ids::Stem::directory(entry.sequence));
 
             ctx.charge_entities(1, GEOMETRY_OPERATION)?;
-            ir.geometry.vertices.push(Vertex {
-                id: vertex.clone(),
-                point,
-                tolerance: None,
-            });
+            ir.geometry
+                .vertices
+                .push(Vertex::new(vertex.clone(), point));
 
             free_vertices.push(vertex);
         }
@@ -2786,13 +2772,7 @@ pub(crate) fn project_geometry(
         .filter(|entry| entry.entity_type == 125 && (0..=4).contains(&entry.form))
     {
         let factor = global.length_factor_mm();
-        let Some(record) = records.get(&entry.sequence).copied() else {
-            super::push_geometry_loss(
-                &mut losses,
-                entry,
-                Cause::Unreadable,
-                format_args!("Parameter Data record is missing"),
-            );
+        let Some(record) = super::require_geometry_record(&records, entry, &mut losses) else {
             continue;
         };
         let coordinates = [record.number(1), record.number(2)];
@@ -2863,21 +2843,11 @@ pub(crate) fn project_geometry(
                 format_args!("Type 125 Form 0 has no defining entity pointer that resolves to a live Directory entry that defines a closed area; the flash keeps its reference point and its shape stays native"),
             );
         }
-        let transform =
-            match entry_transform(entry, &entries, &records, global.matrix_context(), ctx) {
-                Ok(transform) => transform,
-                Err(error) => {
-                    let message = error.non_resource()?;
-                    super::push_geometry_loss_needing(
-                        &mut losses,
-                        entry,
-                        message.needs(),
-                        message.cause(),
-                        format_args!("{message}"),
-                    );
-                    continue;
-                }
-            };
+        let Some(transform) =
+            super::require_geometry_transform(entry, &entries, &records, global, ctx, &mut losses)?
+        else {
+            continue;
+        };
         let Some(position) =
             transform.apply_point(Point3::new(x.get() * factor, y.get() * factor, 0.0))
         else {
@@ -2905,11 +2875,9 @@ pub(crate) fn project_geometry(
             let vertex = crate::ids::vertex(&crate::ids::Stem::directory(entry.sequence));
 
             ctx.charge_entities(1, GEOMETRY_OPERATION)?;
-            ir.geometry.vertices.push(Vertex {
-                id: vertex.clone(),
-                point,
-                tolerance: None,
-            });
+            ir.geometry
+                .vertices
+                .push(Vertex::new(vertex.clone(), point));
 
             free_vertices.push(vertex);
         }
@@ -2920,13 +2888,7 @@ pub(crate) fn project_geometry(
         .filter(|entry| entry.entity_type == 110 && (0..=2).contains(&entry.form))
     {
         let factor = global.length_factor_mm();
-        let Some(record) = records.get(&entry.sequence).copied() else {
-            super::push_geometry_loss(
-                &mut losses,
-                entry,
-                Cause::Unreadable,
-                format_args!("Parameter Data record is missing"),
-            );
+        let Some(record) = super::require_geometry_record(&records, entry, &mut losses) else {
             continue;
         };
         let mut coordinates = [FiniteReal::ZERO; 6];
@@ -2947,21 +2909,11 @@ pub(crate) fn project_geometry(
             continue;
         }
         let coordinates = coordinates.map(|coordinate| coordinate.get() * factor);
-        let transform =
-            match entry_transform(entry, &entries, &records, global.matrix_context(), ctx) {
-                Ok(transform) => transform,
-                Err(error) => {
-                    let message = error.non_resource()?;
-                    super::push_geometry_loss_needing(
-                        &mut losses,
-                        entry,
-                        message.needs(),
-                        message.cause(),
-                        format_args!("{message}"),
-                    );
-                    continue;
-                }
-            };
+        let Some(transform) =
+            super::require_geometry_transform(entry, &entries, &records, global, ctx, &mut losses)?
+        else {
+            continue;
+        };
         let Some(start) =
             transform.apply_point(Point3::new(coordinates[0], coordinates[1], coordinates[2]))
         else {
@@ -3021,10 +2973,8 @@ pub(crate) fn project_geometry(
 
             ctx.charge_entities(1, GEOMETRY_OPERATION)?;
             ir.geometry.curves.push(Curve {
-                parameter_range: None,
-                id: curve,
-                geometry,
                 source_object: Some(source_object(entry)?),
+                ..Curve::new(curve, geometry)
             });
         }
         decoded.insert(entry.sequence);

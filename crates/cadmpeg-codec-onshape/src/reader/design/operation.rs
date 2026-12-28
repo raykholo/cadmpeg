@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 //! The design operation of one Part Studio feature (§6).
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeSet;
 use std::rc::Rc;
 
 use cadmpeg_ir::design::construction::{
@@ -53,23 +53,47 @@ mod surface;
 
 use picks::selection;
 
-pub(super) fn split_side_assumed(source: &Source<'_>) -> Option<&'static str> {
-    let one_side = crate::reader::features::parameter(source.record, "keepBothSides").is_ok()
-        && source.peek_flag("keepBothSides").is_ok_and(|both| !both);
-    if !one_side {
-        return None;
+/// A reading that the stored record does not settle, with the code that charges it.
+pub(super) type Assumption = (OnshapeLossCode, &'static str);
+
+/// The assumptions that the form of a typed operation shows.
+pub(super) fn stated_assumptions(
+    source: &Source<'_>,
+    operation: &FeatureOperation,
+) -> Vec<Assumption> {
+    let mut stated = Vec::new();
+    let mut charge = |code, reading: Option<&'static str>| {
+        stated.extend(reading.map(|reading| (code, reading)));
+    };
+    charge(
+        OnshapeLossCode::ExtrudeSecondDirectionAssumed,
+        second_direction_assumed(source, operation),
+    );
+    charge(
+        OnshapeLossCode::ExtrudeFaceExtensionAssumed,
+        face_extension_assumed(operation),
+    );
+    if let FeatureOperation::SheetMetal(sheet) = operation {
+        charge(
+            OnshapeLossCode::SheetMetalFlangeBoundsAssumed,
+            sheet_metal::flange_bounds_assumed(&sheet.kind),
+        );
     }
-    Some(
-        if crate::reader::features::parameter(source.record, "keepFront").is_err() {
-            "an absent keepFront is read as false; the front side is read as the side the tool's oriented normal points to"
-        } else {
-            "the front side is read as the side the tool's oriented normal points to"
-        },
-    )
+    if matches!(operation, FeatureOperation::Curve(_)) {
+        charge(
+            OnshapeLossCode::HelixEndPointAssumed,
+            helix::end_assumed(source),
+        );
+    }
+    charge(
+        OnshapeLossCode::FilletInterpolationAssumed,
+        fillet_law_assumed(operation),
+    );
+    stated
 }
 
 /// The law assumption a fillet states when a set varies its radius.
-pub(super) fn fillet_law_assumed(operation: &FeatureOperation) -> Option<&'static str> {
+fn fillet_law_assumed(operation: &FeatureOperation) -> Option<&'static str> {
     let FeatureOperation::Fillet(fillet) = operation else {
         return None;
     };
@@ -86,7 +110,7 @@ pub(super) fn fillet_law_assumed(operation: &FeatureOperation) -> Option<&'stati
         .then_some(dressup::FILLET_INTERPOLATION)
 }
 
-pub(super) fn retained_split_tools(source: &Source<'_>, context: &Context<'_, '_>) -> Vec<String> {
+fn retained_split_tools(source: &Source<'_>, context: &Context<'_, '_>) -> Vec<String> {
     if source.peek_tag("splitType") != Some("PART") || source.peek_flag("keepTools").unwrap_or(true)
     {
         return Vec::new();
@@ -228,16 +252,7 @@ fn thin(thin: &Thin, source: &Source<'_>, context: &Context<'_, '_>) -> Reading<
         }
         picks.push(Picked::new(PickTarget::SketchEntity(entity.clone())));
     }
-    let boolean = match &thin.boolean {
-        Some(op) => Boolean::Apply {
-            op: op.clone(),
-            targets: Some(targets(source, "defaultScope", "booleanScope")?),
-        },
-        None => {
-            source.usage.account(&["defaultScope", "booleanScope"]);
-            Boolean::NewBody
-        }
-    };
+    let boolean = applied(source, thin.boolean.clone())?;
     Ok(FeatureOperation::Extrude(Box::new(Extrude {
         direction: Some(ExtrudeDirection::ProfileNormal {
             reversed: Some(Dimension::Literal(thin.reversed)),
@@ -255,46 +270,14 @@ fn thin(thin: &Thin, source: &Source<'_>, context: &Context<'_, '_>) -> Reading<
     })))
 }
 
-pub(super) fn mirror_plane_unresolved(
-    source: &Source<'_>,
-    operation: &FeatureOperation,
-) -> Option<String> {
-    let FeatureOperation::Pattern(pattern) = operation else {
-        return None;
-    };
-    let cadmpeg_ir::design::ops::shared::PatternLayout::Mirror(layout) = &pattern.layout else {
-        return None;
-    };
-    if layout.plane.resolved.is_some() {
-        return None;
-    }
-    let kinds = features::queries(source.record, "mirrorPlane")
-        .ok()?
-        .iter()
-        .map(|query| {
-            crate::reader::query::resolved(query)
-                .ok()
-                .and_then(|q| q["queryType"].as_str().map(str::to_owned))
-                .or_else(|| query["queryType"].as_str().map(str::to_owned))
-                .unwrap_or_else(|| "unknown".to_owned())
-        })
-        .collect::<Vec<_>>()
-        .join(", ");
-    Some(format!(
-        "mirrorPlane query kind {kinds} has no resolved frame; source picks retained"
-    ))
-}
-
-pub(super) type Assumption = (OnshapeLossCode, &'static str);
-
 pub(super) fn project<'a>(
     source: &Source<'a>,
     context: &Context<'_, 'a>,
-) -> Result<(FeatureOperation, Option<Assumption>), Fallback> {
+) -> Result<FeatureOperation, Fallback> {
     let mut projected = read(source, context);
     if let Read::Frozen(snapshot) = &source.read {
         let operation = match &mut projected {
-            Ok((operation, _)) => operation,
+            Ok(operation) => operation,
             Err(fallback) => &mut fallback.operation,
         };
         keep_snapshot(operation, snapshot);
@@ -323,10 +306,7 @@ fn keep_snapshot(operation: &mut FeatureOperation, snapshot: &Value) {
     }
 }
 
-fn read<'a>(
-    source: &Source<'a>,
-    context: &Context<'_, 'a>,
-) -> Result<(FeatureOperation, Option<Assumption>), Fallback> {
+fn read<'a>(source: &Source<'a>, context: &Context<'_, 'a>) -> Result<FeatureOperation, Fallback> {
     if let Ok(scope) = features::parameter(source.record, "booleanScope") {
         if crate::reader::rows(scope, "queries").is_err() {
             return Err(Fallback {
@@ -340,9 +320,7 @@ fn read<'a>(
     }
     let kind = source.kind();
     if let Read::Thin(wall) = &source.read {
-        return thin(wall, source, context)
-            .map(|operation| (operation, None))
-            .map_err(|refusal| unresolved(source, refusal));
+        return thin(wall, source, context).map_err(|refusal| unresolved(source, refusal));
     }
     if !features::is_custom(source.record) {
         if Source::independently_projected(source.record)
@@ -353,29 +331,22 @@ fn read<'a>(
         }
         let typed = match kind {
             Some(kind) if kind.starts_with("sheetMetal") => {
-                return sheet_metal::project(source, context)
-                    .map(|operation| (operation, sheet_metal::assumption(source)))
-                    .map_err(|refusal| {
-                        if matches!(refusal.cause, Cause::Parameter(_) | Cause::Parameters) {
-                            unresolved(source, refusal)
-                        } else {
-                            Fallback {
-                                operation: native(source, source.stored()),
-                                refusal: Some(Box::new((
-                                    refusal,
-                                    OnshapeLossCode::SheetMetalNative,
-                                ))),
-                            }
+                return sheet_metal::project(source, context).map_err(|refusal| {
+                    if matches!(refusal.cause, Cause::Parameter(_) | Cause::Parameters) {
+                        unresolved(source, refusal)
+                    } else {
+                        Fallback {
+                            operation: native(source, source.stored()),
+                            refusal: Some(Box::new((refusal, OnshapeLossCode::SheetMetalNative))),
                         }
-                    });
+                    }
+                });
             }
             Some("moveFace") => {
-                return face_edit::move_face(source, context)
-                    .map(|operation| (operation, None))
-                    .map_err(|refusal| Fallback {
-                        operation: native(source, source.stored()),
-                        refusal: Some(Box::new((refusal, OnshapeLossCode::MoveFaceNative))),
-                    });
+                return face_edit::move_face(source, context).map_err(|refusal| Fallback {
+                    operation: family_operation(source, Some(OperationFamily::MoveFaces)),
+                    refusal: Some(Box::new((refusal, OnshapeLossCode::MoveFaceNative))),
+                });
             }
             Some("modifyFillet") => {
                 return Err(Fallback {
@@ -387,96 +358,35 @@ fn read<'a>(
                 });
             }
             Some("cPlane") if source.tag("cplaneType") != Some("OFFSET") => {
-                let assumed = match &source.read {
-                    Read::Plane(plane) => plane.assumed,
-                    _ => None,
-                };
-                return planes::project(source, context)
-                    .map(|operation| {
-                        let framed = matches!(
-                            &operation,
-                            FeatureOperation::Datum(datum) if matches!(
-                                &datum.element,
-                                DatumElement::Plane(plane) if plane.resolved.is_some()
-                            )
-                        );
-                        let loss = assumed
-                            .filter(|_| framed)
-                            .map(crate::reader::planes::Assumed::loss);
-                        (operation, loss)
-                    })
-                    .map_err(|refusal| unresolved(source, refusal));
+                let projected = planes::project(source, context);
+                if let (Ok(FeatureOperation::Datum(datum)), Read::Plane(plane)) =
+                    (&projected, &source.read)
+                {
+                    let framed = matches!(
+                        &datum.element,
+                        DatumElement::Plane(plane) if plane.resolved.is_some()
+                    );
+                    if let Some(assumed) = plane.assumed.filter(|_| framed) {
+                        let (code, reading) = assumed.loss();
+                        source.assume(code, reading);
+                    }
+                }
+                Some(projected)
             }
             Some("linearPattern" | "circularPattern") => Some(patterns::project(source, context)),
-            Some("curvePattern") => {
-                return patterns::curve(source, context)
-                    .map(|operation| {
-                        (
-                            operation,
-                            Some((
-                                OnshapeLossCode::PatternPathDirectionAssumed,
-                                patterns::PATH_DIRECTION,
-                            )),
-                        )
-                    })
-                    .map_err(|refusal| unresolved(source, refusal));
-            }
-            Some("split" | "splitPart" | "deleteFace") => {
-                return split::project(source, context)
-                    .map_err(|refusal| unresolved(source, refusal));
-            }
-            Some("extrude") => {
-                return extrude(source, context).map_err(|refusal| unresolved(source, refusal));
-            }
+            Some("curvePattern") => Some(patterns::curve(source, context).inspect(|_| {
+                source.assume(
+                    OnshapeLossCode::PatternPathDirectionAssumed,
+                    patterns::PATH_DIRECTION,
+                );
+            })),
+            Some("split" | "splitPart" | "deleteFace") => Some(split::project(source, context)),
+            Some("extrude") => Some(extrude(source, context)),
             Some("revolve") => Some(revolve(source, context)),
-            Some("fillet") => {
-                let default_section = source.peek_tag("crossSection").is_none();
-                return dressup::fillet(source, context)
-                    .map(|(operation, filled)| {
-                        (
-                            operation,
-                            if filled {
-                                Some((OnshapeLossCode::FilletEndRadiusAssumed, dressup::FILLET_END))
-                            } else {
-                                default_section.then_some((
-                                    OnshapeLossCode::FilletCrossSectionAssumed,
-                                    dressup::FILLET_SECTION,
-                                ))
-                            },
-                        )
-                    })
-                    .map_err(|refusal| unresolved(source, refusal));
-            }
-            Some("chamfer") => {
-                return dressup::chamfer(source, context)
-                    .map(|(operation, sided)| {
-                        (
-                            operation,
-                            sided.then_some((
-                                OnshapeLossCode::ChamferSideAssumed,
-                                dressup::CHAMFER_SIDE,
-                            )),
-                        )
-                    })
-                    .map_err(|refusal| unresolved(source, refusal));
-            }
-            Some("hole") => {
-                return dressup::hole(source, context)
-                    .map(|(operation, defaulted)| {
-                        (
-                            operation,
-                            defaulted.then_some((
-                                OnshapeLossCode::HoleDefaultAssumed,
-                                dressup::HOLE_DEFAULTS,
-                            )),
-                        )
-                    })
-                    .map_err(|refusal| unresolved(source, refusal));
-            }
-            Some("helix") => {
-                return helix::standalone(source, context)
-                    .map_err(|refusal| unresolved(source, refusal));
-            }
+            Some("fillet") => Some(dressup::fillet(source, context)),
+            Some("chamfer") => Some(dressup::chamfer(source, context)),
+            Some("hole") => Some(dressup::hole(source, context)),
+            Some("helix") => Some(helix::standalone(source, context)),
             Some("sweep") => Some(sweep(source, context)),
             Some("loft") => Some(loft(source, context)),
             Some("shell") => Some(dressup::shell(source, context)),
@@ -495,25 +405,16 @@ fn read<'a>(
             _ => None,
         };
         if let Some(typed) = typed {
-            return typed
-                .map(|operation| (operation, None))
-                .map_err(|refusal| unresolved(source, refusal));
+            return typed.map_err(|refusal| unresolved(source, refusal));
         }
     }
     if let Some(sketch) = sketch(source, context) {
-        return sketch
-            .map(|operation| (operation, None))
-            .map_err(|refusal| refused(source, Some(OperationFamily::Sketch), refusal));
+        return sketch.map_err(|refusal| refused(source, Some(OperationFamily::Sketch), refusal));
     }
     match &source.read {
-        Read::Plane(plane) => offset_plane(*plane, source)
-            .map(|datum| {
-                (
-                    FeatureOperation::Datum(Box::new(datum)),
-                    plane.assumed.map(crate::reader::planes::Assumed::loss),
-                )
-            })
-            .map_err(|refusal| unresolved(source, refusal)),
+        Read::Plane(plane) => {
+            offset_plane(*plane, source, context).map_err(|refusal| unresolved(source, refusal))
+        }
         Read::Variable => Err(Fallback {
             operation: native(source, source.unread()),
             refusal: None,
@@ -583,7 +484,18 @@ fn refused(source: &Source<'_>, family: Option<OperationFamily>, refusal: Refusa
         && features::shell_record_valid(source.record)
     {
         OnshapeLossCode::ShellNotSupported
-    } else if matches!(refusal.cause, Cause::Parameters | Cause::Parameter(_)) {
+    } else if source.kind() == Some("sweep")
+        && !matches!(refusal.cause, Cause::Parameters | Cause::PathBudget)
+    {
+        OnshapeLossCode::SweepNotSupported
+    } else if refusal.cause == Cause::Absent
+        && matches!(source.kind(), Some("linearPattern" | "circularPattern"))
+    {
+        OnshapeLossCode::PatternDefaultMissing
+    } else if matches!(
+        refusal.cause,
+        Cause::Parameters | Cause::Parameter(_) | Cause::Absent
+    ) {
         OnshapeLossCode::DesignOperationUnresolved
     } else if source.kind() == Some("hole") && refusal.reason.starts_with("versioned hole row ") {
         OnshapeLossCode::HoleVersionUnsupported
@@ -591,8 +503,6 @@ fn refused(source: &Source<'_>, family: Option<OperationFamily>, refusal: Refusa
         OnshapeLossCode::PlaneNotSupported
     } else if source.kind() == Some("loft") {
         OnshapeLossCode::LoftNotSupported
-    } else if matches!(refusal.cause, Cause::Form) && refusal.reason.ends_with(" is absent") {
-        OnshapeLossCode::PatternDefaultMissing
     } else if matches!(refusal.cause, Cause::Form) && refusal.reason.starts_with("centered pattern")
     {
         OnshapeLossCode::PatternCenteredUnresolved
@@ -617,15 +527,15 @@ fn refused(source: &Source<'_>, family: Option<OperationFamily>, refusal: Refusa
 }
 
 fn boolean(source: &Source<'_>) -> Reading<Boolean> {
-    let op = match source.tag("operationType") {
-        Some("NEW") => {
-            source.usage.account(&["defaultScope", "booleanScope"]);
-            return Ok(Boolean::NewBody);
-        }
-        Some("ADD") => BooleanOp::Join,
-        Some("REMOVE") => BooleanOp::Cut,
-        Some("INTERSECT") => BooleanOp::Intersect,
-        _ => return Err("operationType does not name a supported Boolean".into()),
+    let op = features::operation(source.record)?;
+    source.usage.account(&["operationType"]);
+    applied(source, op)
+}
+
+fn applied(source: &Source<'_>, op: Option<BooleanOp>) -> Reading<Boolean> {
+    let Some(op) = op else {
+        source.usage.account(&["defaultScope", "booleanScope"]);
+        return Ok(Boolean::NewBody);
     };
     Ok(Boolean::Apply {
         op,
@@ -746,7 +656,7 @@ fn second_end(
 }
 
 /// The extension assumption of an extrude that ends on a selected face.
-pub(super) fn face_extension_assumed(operation: &FeatureOperation) -> Option<&'static str> {
+fn face_extension_assumed(operation: &FeatureOperation) -> Option<&'static str> {
     let FeatureOperation::Extrude(extrude) = operation else {
         return None;
     };
@@ -763,7 +673,7 @@ pub(super) fn face_extension_assumed(operation: &FeatureOperation) -> Option<&'s
 
 /// The reading of `secondDirectionOppositeDirection` that a blind second side
 /// states where no blind depth settles the sense of the flag.
-pub(super) fn second_direction_assumed(
+fn second_direction_assumed(
     source: &Source<'_>,
     operation: &FeatureOperation,
 ) -> Option<&'static str> {
@@ -840,7 +750,6 @@ fn geometry_limit(
     bound: &str,
     keys: &LimitKeys,
     reverse: bool,
-    assumed: &mut Option<Assumption>,
 ) -> Reading<Limit<Length>> {
     let key = if bound == "UP_TO_SURFACE" {
         keys.face
@@ -852,6 +761,10 @@ fn geometry_limit(
         .then(|| {
             // Records the direction flag as read.
             source.flag(keys.opposite)?;
+            source.assume(
+                OnshapeLossCode::LimitOffsetSideAssumed,
+                "a false offset direction flag is read as an offset short of the target (ONSHAPE-047)",
+            );
             signed_length(
                 source,
                 keys.offset,
@@ -880,10 +793,10 @@ fn geometry_limit(
                     && !unbounded
                     && !picks::planar(source, key, state.as_deref())?
                 {
-                    *assumed = Some((
+                    source.assume(
                         OnshapeLossCode::ExtrudeFirstIntersectionAssumed,
                         FIRST_INTERSECTION,
-                    ));
+                    );
                 }
                 picks::selected_in(source, key, state.as_deref())?
             }
@@ -894,10 +807,7 @@ fn geometry_limit(
     })
 }
 
-fn extrude(
-    source: &Source<'_>,
-    context: &Context<'_, '_>,
-) -> Reading<(FeatureOperation, Option<Assumption>)> {
+fn extrude(source: &Source<'_>, context: &Context<'_, '_>) -> Reading<FeatureOperation> {
     let body = match source.tag("bodyType") {
         Some("SOLID") => BodyForm::Solid,
         Some("SURFACE") => BodyForm::Sheet,
@@ -976,7 +886,6 @@ fn extrude(
             .usage
             .account(&["offsetDistance", "offsetOppositeDirection"]);
     }
-    let mut assumed = None;
     let end = match bound {
         Some("BLIND" | "SYMMETRIC") => Limit::Amount(distance(
             "depth",
@@ -997,7 +906,6 @@ fn extrude(
             &END_LIMIT,
             // The stored flag turns the offset from short of the target to past it.
             !source.peek_flag("offsetOppositeDirection").unwrap_or(false),
-            &mut assumed,
         )?,
         _ => return Err("endBound is outside the admitted extrusion limits".into()),
     };
@@ -1069,7 +977,6 @@ fn extrude(
                         bound,
                         &SECOND_LIMIT,
                         reverse,
-                        &mut assumed,
                     )?)
                 }
                 Some("UP_TO_VERTEX") => Some(vertex_limit(
@@ -1188,6 +1095,12 @@ fn extrude(
             )
         })
         .transpose()?;
+    if end_draft.is_some() || start_draft.is_some() {
+        source.assume(
+            OnshapeLossCode::DraftSideAssumed,
+            "a draft pull direction flag of true is read as a section that narrows away from the sketch plane (ONSHAPE-047)",
+        );
+    }
     let draft = ExtrudeDraft::for_span(
         Some(&span),
         end_draft,
@@ -1214,7 +1127,7 @@ fn extrude(
             },
         )
     }));
-    Ok((operation, assumed))
+    Ok(operation)
 }
 
 fn revolve(source: &Source<'_>, context: &Context<'_, '_>) -> Reading<FeatureOperation> {
@@ -1237,7 +1150,7 @@ fn revolve(source: &Source<'_>, context: &Context<'_, '_>) -> Reading<FeatureOpe
             .account(&["entities", "operationType", "defaultScope", "booleanScope"]);
         let word = source.tag("surfaceOperationType");
         if word == Some("ADD") {
-            features::required_boolean(source.record, "defaultSurfaceScope")?;
+            source.required_flag("defaultSurfaceScope")?;
         }
         surface::boolean(source, word)?
     } else {
@@ -1342,8 +1255,27 @@ fn revolve(source: &Source<'_>, context: &Context<'_, '_>) -> Reading<FeatureOpe
             if source.tag("startBound") != Some("BLIND") {
                 return Err("startBound does not name a blind revolve".into());
             }
-            let start = Limit::Amount(angle("angleBack", "AgainstAngle", !reverse)?);
-            Span::between(start, end)
+            // `angleBack` runs forward to the start, so a start behind the end
+            // is one turn less against the direction.
+            let back = source.quantity_value("angleBack", Some);
+            let behind = back.is_ok_and(|back| {
+                source
+                    .quantity_value("angle", Some)
+                    .is_ok_and(|end| back >= end)
+            });
+            let start = if behind {
+                Dimension::Literal(source.quantity_value("angleBack", |back| {
+                    let against = std::f64::consts::TAU - back;
+                    Angle::new(if reverse { -against } else { against })
+                })?)
+            } else {
+                angle("angleBack", "AgainstAngle", !reverse)?
+            };
+            source.usage.remark(
+                "angleBack",
+                "is read as the angle, in the direction of the turn, at which the revolve starts",
+            );
+            Span::between(Limit::Amount(start), end)
         }
         end => {
             source.usage.account(&["startBound", "angleBack"]);
@@ -1394,65 +1326,41 @@ fn offset_plane(
     OffsetPlane {
         support,
         distance,
-        reversed,
-        ..
+        reversed: turned,
+        assumed,
     }: OffsetPlane,
     source: &Source<'_>,
-) -> Reading<Datum> {
-    let axis = |axis: [f64; 3]| {
-        FiniteVector3::new(axis.into())
-            .and_then(UnitVector3::normalized_nonzero)
-            .ok_or("the plane frame is degenerate")
-    };
-    let support = PlaneValue {
-        origin: FinitePoint3::new(support.origin.into()).ok_or("the plane frame is degenerate")?,
-        normal: axis(support.normal)?,
-        x_axis: axis(support.u_axis)?,
-    };
-    let normal = support.normal.as_raw();
-    let origin = support.origin.get();
-    let offset = FinitePoint3::new(cadmpeg_ir::math::Point3::new(
-        origin.x + distance.get() * normal.x,
-        origin.y + distance.get() * normal.y,
-        origin.z + distance.get() * normal.z,
-    ))
-    .ok_or("the offset plane origin is not finite")?;
-    let resolved = PlaneValue {
-        origin: offset,
-        normal: support.normal,
-        x_axis: support.x_axis,
-    };
+    context: &Context<'_, '_>,
+) -> Reading<FeatureOperation> {
+    let resolved = support.offset(distance.get()).plane()?;
+    let parameter = context.owned(source, "OffsetDistance");
+    let reversed = source.flag("oppositeDirection")?;
+    let distance = signed(source, "offset", parameter, || Ok(distance), reversed)?;
     // The picked face has the opposite normal: its half turn makes the support of the offset.
-    let turn = reversed.then_some(PostStep::Flip(Dimension::Literal(true)));
+    let turn = turned.then_some(PostStep::Flip(Dimension::Literal(true)));
     let support = Construction::<kinds::Plane> {
-        inputs: picks::support(source, "entities")?,
         after: turn.into_iter().collect(),
-        solution: None,
-        mode: None,
-        resolved: Some(support),
-        resolved_in: std::collections::BTreeMap::new(),
+        ..Construction::new(picks::support(source, "entities")?, Some(support.plane()?))
     };
-    Ok(Datum {
-        source_settings: planes::display_settings(source),
-        ..Datum::new(DatumElement::Plane(Construction {
-            inputs: vec![ConstructionInput {
-                role: Some(InputRole {
-                    subject: Subject::Whole,
-                    relation: Relation::Offset,
-                }),
-                reference: Some(InputReference::Built(Box::new(AnyConstruction::Plane(
-                    support,
-                )))),
-                value: Some(ScalarDimension::Length(Dimension::Literal(distance))),
-                ..ConstructionInput::new()
-            }],
-            after: Vec::new(),
-            solution: None,
-            mode: None,
-            resolved: Some(resolved),
-            resolved_in: std::collections::BTreeMap::new(),
-        }))
-    })
+    if let Some(assumed) = assumed {
+        let (code, reading) = assumed.loss();
+        source.assume(code, reading);
+    }
+    let input = ConstructionInput {
+        role: Some(InputRole {
+            subject: Subject::Whole,
+            relation: Relation::Offset,
+        }),
+        reference: Some(InputReference::Built(Box::new(AnyConstruction::Plane(
+            support,
+        )))),
+        value: Some(ScalarDimension::Length(distance)),
+        ..ConstructionInput::new()
+    };
+    Ok(planes::datum(
+        source,
+        Construction::new(vec![input], Some(resolved)),
+    ))
 }
 
 fn sweep(source: &Source<'_>, context: &Context<'_, '_>) -> Reading<FeatureOperation> {
@@ -1481,8 +1389,14 @@ fn sweep(source: &Source<'_>, context: &Context<'_, '_>) -> Reading<FeatureOpera
             selection(vec![Picked::new(PickTarget::FeatureResult(helix))])?,
         )
     } else {
-        let (profile, mut path) =
+        let (profile, mut path, directed) =
             crate::reader::sweep::operands(source.record, "profiles", context.topology)?;
+        if !directed {
+            source.assume(
+                OnshapeLossCode::SweepPathDirectionAssumed,
+                "the path curves do not state one direction; the path runs the way in which more of them run forward",
+            );
+        }
         if source.flag("pathOppositeDirection")? {
             path.entities.reverse();
         }
@@ -1490,12 +1404,9 @@ fn sweep(source: &Source<'_>, context: &Context<'_, '_>) -> Reading<FeatureOpera
     };
     source.usage.account(&["profiles", "path"]);
     let profile_control = source.tag("profileControl");
-    if profile_control != Some("LOCK_FACES") {
-        source.usage.account(&["lockFaces"]);
-    }
-    if profile_control != Some("LOCK_DIRECTION") {
-        source.usage.account(&["lockDirectionQuery"]);
-    }
+    source
+        .usage
+        .ignore_empty_queries(&["lockFaces", "lockDirectionQuery"]);
     let orientation = match profile_control {
         None => None,
         Some("NONE") => Some(SweepOrientation::FollowPath),
@@ -1511,24 +1422,21 @@ fn sweep(source: &Source<'_>, context: &Context<'_, '_>) -> Reading<FeatureOpera
             let direction = FiniteVector3::new(axis.direction.into())
                 .and_then(UnitVector3::normalized_nonzero)
                 .ok_or("lockDirectionQuery is degenerate")?;
-            Some(SweepOrientation::Direction(Construction {
-                inputs: vec![ConstructionInput {
-                    role: Some(InputRole {
-                        subject: Subject::Whole,
-                        relation: Relation::Parallel,
-                    }),
-                    reference: Some(InputReference::Picks(picks::selected(
-                        source,
-                        "lockDirectionQuery",
-                    )?)),
-                    ..ConstructionInput::new()
-                }],
-                after: Vec::new(),
-                solution: None,
-                mode: None,
-                resolved: Some(direction),
-                resolved_in: BTreeMap::new(),
-            }))
+            let input = ConstructionInput {
+                role: Some(InputRole {
+                    subject: Subject::Whole,
+                    relation: Relation::Parallel,
+                }),
+                reference: Some(InputReference::Picks(picks::selected(
+                    source,
+                    "lockDirectionQuery",
+                )?)),
+                ..ConstructionInput::new()
+            };
+            Some(SweepOrientation::Direction(Construction::new(
+                vec![input],
+                Some(direction),
+            )))
         }
         _ => return Err("profileControl does not name a supported sweep orientation".into()),
     };
@@ -1553,6 +1461,11 @@ fn sweep(source: &Source<'_>, context: &Context<'_, '_>) -> Reading<FeatureOpera
         .transpose()?;
     if scaling.is_none() {
         source.usage.account(&["scaleFactor"]);
+    } else {
+        source.assume(
+            OnshapeLossCode::SweepScaleAssumed,
+            "the sweep uses a linear ramp from unity to the stored end scale",
+        );
     }
     let section = SweepSection::Profile(picks::profile(&profile, context)?);
     let output = SolidOutput {
@@ -1711,16 +1624,13 @@ fn linked(source: &Source<'_>) -> Reading<FeatureOperation> {
         let mut bindings = Vec::with_capacity(captured.bodies.len());
         for body in &captured.bodies {
             let picked = Picked {
-                target: match &body.ref_topo_name {
-                    Some(topo_name) => PickTarget::Entity(topo_name.clone()),
-                    None => PickTarget::Native { within: None },
-                },
                 context: Some(PickContext::Definition(def_ref.clone())),
                 native: body.ref_native_name.clone(),
-                domain: None,
-                witness: None,
                 resolved: Some(vec![EntityRef::Body(body.ref_body_id.clone())]),
-                resolution: None,
+                ..Picked::new(match &body.ref_topo_name {
+                    Some(topo_name) => PickTarget::Entity(topo_name.clone()),
+                    None => PickTarget::Native { within: None },
+                })
             };
             let selection =
                 SetSelection {

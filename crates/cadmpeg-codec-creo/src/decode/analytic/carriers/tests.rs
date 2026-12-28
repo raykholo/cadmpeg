@@ -20,11 +20,10 @@ use cadmpeg_ir::ids::{CurveId, SurfaceId};
 use cadmpeg_ir::math::{Point3, Vector3};
 
 fn carrier_surface(id: u32, geometry: SurfaceGeometry) -> Surface {
-    Surface {
-        id: SurfaceId::mint(format!("creo:visibgeom:surface#{id}")).expect("identity grammar"),
+    Surface::new(
+        SurfaceId::mint(format!("creo:visibgeom:surface#{id}")).expect("identity grammar"),
         geometry,
-        source_object: None,
-    }
+    )
 }
 
 fn cylinder_surface(id: u32, radius: f64) -> Surface {
@@ -400,7 +399,7 @@ fn the_loop_around_all_others_comes_first() {
     let apart = [square(1.0, 2.0), square(0.0, 9.0), square(3.0, 4.0)];
     assert_eq!(ordered(&apart), Some(10));
     let island = [square(1.0, 6.0), square(0.0, 9.0), square(3.0, 4.0)];
-    assert_eq!(ordered(&island), Some(10));
+    assert_eq!(ordered(&island), None);
     let none = [square(1.0, 2.0), square(5.0, 9.0), square(3.0, 4.0)];
     assert_eq!(ordered(&none), None);
 }
@@ -496,7 +495,7 @@ fn topology_bound_cylinder_winding_marks_a_positive_loop_reversed() {
             face,
             &[&lp],
             &cylinder,
-            &scan,
+            &crate::curve::ChartPaths::new(&scan.curves.two_chart_pcurves),
             &boundary,
             &vertices,
             &incidence_refs,
@@ -569,32 +568,30 @@ fn topology_bound_cylinder_transfer_fixture(
             .collect(),
     ));
     let mut ir = CadIr::empty();
-    let circle = |id: u32, z: f64| Curve {
-        parameter_range: None,
-        id: CurveId::mint(format!("creo:visibgeom:curve#{id}")).expect("identity grammar"),
-        geometry: CurveGeometry::Solved(SolvedCurveGeometry::Circle(
-            cadmpeg_ir::geometry::analytic::CircleCurve::try_new(
-                Point3::new(0.0, 0.0, z),
-                Vector3::new(0.0, 0.0, 1.0),
-                Vector3::new(1.0, 0.0, 0.0),
-                2.0,
-            )
-            .expect("valid CircleCurve fixture"),
-        )),
-        source_object: None,
+    let circle = |id: u32, z: f64| {
+        Curve::new(
+            CurveId::mint(format!("creo:visibgeom:curve#{id}")).expect("identity grammar"),
+            CurveGeometry::Solved(SolvedCurveGeometry::Circle(
+                cadmpeg_ir::geometry::analytic::CircleCurve::try_new(
+                    Point3::new(0.0, 0.0, z),
+                    Vector3::new(0.0, 0.0, 1.0),
+                    Vector3::new(1.0, 0.0, 0.0),
+                    2.0,
+                )
+                .expect("valid CircleCurve fixture"),
+            )),
+        )
     };
-    let line = Curve {
-        parameter_range: None,
-        id: CurveId::mint("creo:visibgeom:curve#3".to_string()).expect("identity grammar"),
-        geometry: CurveGeometry::Solved(SolvedCurveGeometry::Line(
+    let line = Curve::new(
+        CurveId::mint("creo:visibgeom:curve#3".to_string()).expect("identity grammar"),
+        CurveGeometry::Solved(SolvedCurveGeometry::Line(
             cadmpeg_ir::geometry::analytic::LineCurve::try_new(
                 Point3::new(2.0, 0.0, 0.0),
                 Vector3::new(0.0, 0.0, 1.0),
             )
             .expect("valid LineCurve fixture"),
         )),
-        source_object: None,
-    };
+    );
     ir.geometry
         .curves
         .extend([circle(1, 0.0), circle(2, 3.0), line]);
@@ -617,6 +614,7 @@ fn topology_bound_cylinder_transfer_fixture(
 fn topology_bound_cylinder_replaces_an_unknown_visible_carrier() {
     let (scan, mut ir) = topology_bound_cylinder_transfer_fixture([0x01, 0xf6], [10, 11]);
     let mut carriers = crate::decode::source_carriers::SourceUnitCarriers::default();
+    let carrier_state = super::PlacedCarrierState::new(&scan).expect("carrier state");
     let transferred = crate::decode::with_service_context(|ctx| {
         transfer_topology_bound_cylinders(
             ctx,
@@ -624,6 +622,7 @@ fn topology_bound_cylinder_replaces_an_unknown_visible_carrier() {
             &mut ir,
             &mut cadmpeg_ir::annotations::AnnotationBuilder::new(),
             &BTreeSet::new(),
+            &carrier_state,
             &mut carriers,
         )
     })
@@ -678,12 +677,10 @@ fn a_non_visible_namespace_carrier_charges_its_visibility() {
     let mut ir = CadIr::empty();
     for (id, object) in [(1, "NovisGeom:7"), (2, "VisibGeom:8")] {
         let mut surface = cylinder_surface(id, 1.0);
-        surface.source_object = Some(cadmpeg_ir::SourceObjectAssociation {
-            format: cadmpeg_ir::codec_id!("creo"),
-            object_id: cadmpeg_core::text::NonBlankString::new(object).expect("object id"),
-            geometry_role: None,
-            instance_path: Vec::new(),
-        });
+        surface.source_object = Some(cadmpeg_ir::SourceObjectAssociation::new(
+            cadmpeg_ir::codec_id!("creo"),
+            cadmpeg_core::text::NonBlankString::new(object).expect("object id"),
+        ));
         ir.geometry.surfaces.push(surface);
     }
     let mut losses = Vec::new();
@@ -777,7 +774,7 @@ fn topology_bound_cylinder_winding_sums_each_loop_with_its_holes() {
             face,
             &loop_refs,
             &plane,
-            &scan,
+            &crate::curve::ChartPaths::new(&scan.curves.two_chart_pcurves),
             &boundary,
             &vertices,
             &incidence_refs,
@@ -796,11 +793,22 @@ fn topology_bound_cylinder_winding_sums_each_loop_with_its_holes() {
             face,
             &loop_refs,
             &plane,
-            &scan,
+            &crate::curve::ChartPaths::new(&scan.curves.two_chart_pcurves),
             &boundary,
             &vertices,
             &incidence_refs,
         ),
         Some(false)
     );
+}
+
+#[test]
+fn uv_agrees_does_not_scale_angle_tolerance_by_axial_height() {
+    assert!(!super::uv_agrees([0.0, 10_000.0], [0.05, 10_000.0]));
+    assert!(super::uv_agrees([0.0, 10_000.0], [0.0, 10_000.05]));
+    assert!(super::uv_agrees(
+        [0.0, 10_000.0],
+        [std::f64::consts::TAU, 10_000.0]
+    ));
+    assert!(!super::uv_agrees([0.0, 10_000.0], [0.0, 10_001.0]));
 }

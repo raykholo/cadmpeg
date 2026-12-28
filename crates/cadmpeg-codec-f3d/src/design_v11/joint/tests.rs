@@ -302,10 +302,7 @@ fn path(names: &[&str]) -> OccurrencePath {
     OccurrencePath(
         names
             .iter()
-            .map(|name| PathStep {
-                occurrence: StepRef::Occurrence(occurrence(name)),
-                configuration: None,
-            })
+            .map(|name| PathStep::new(StepRef::Occurrence(occurrence(name))))
             .collect(),
     )
 }
@@ -376,6 +373,7 @@ fn a_revolute_about_y_states_the_stored_frames_and_its_limits_and_rest() {
             y: Some(Dimension::Literal(Length::new(0.0).unwrap())),
             z: Some(Dimension::Literal(Length::new(0.0).unwrap())),
             angle: Some(Dimension::Literal(Angle::new(0.3).unwrap())),
+            ..JointOffset::new()
         }
     );
     assert_eq!(
@@ -385,6 +383,7 @@ fn a_revolute_about_y_states_the_stored_frames_and_its_limits_and_rest() {
             limits: Some(Bounds {
                 min: Some(Dimension::Literal(Angle::new(-0.5).unwrap())),
                 max: Some(Dimension::Literal(Angle::new(0.5).unwrap())),
+                ..Bounds::new()
             }),
             rest: Some(Dimension::Literal(Angle::new(0.25).unwrap())),
         }]
@@ -465,6 +464,7 @@ fn a_slider_along_x_states_the_stored_frames_and_its_limits() {
             limits: Some(Bounds {
                 min: Some(Dimension::Literal(Length::new(-20.0).unwrap())),
                 max: Some(Dimension::Literal(Length::new(0.0).unwrap())),
+                ..Bounds::new()
             }),
             rest: None,
         }]
@@ -614,6 +614,7 @@ fn a_slider_on_a_joint_origin_keeps_a_disabled_rest_as_a_source_setting() {
             limits: Some(Bounds {
                 min: Some(Dimension::Literal(Length::new(-20.0).unwrap())),
                 max: Some(Dimension::Literal(Length::new(0.0).unwrap())),
+                ..Bounds::new()
             }),
             rest: None,
         }]
@@ -925,10 +926,7 @@ fn a_joint_of_occurrences_outside_its_component_picks_through_the_scope_definiti
         let contexts = pick_contexts(&features[0]);
         let through = |names: &[&str]| {
             Some(PickContext::InContext {
-                assembly: DefinitionRef {
-                    definition: definition("root"),
-                    configuration: None,
-                },
+                assembly: DefinitionRef::new(definition("root")),
                 own: Some(path(&["b"])),
                 target: Some(path(names)),
             })
@@ -1009,10 +1007,9 @@ fn an_operand_below_the_held_occurrences_picks_its_component_through_native_step
     let pick = only_pick(construction);
     assert_eq!(pick.target, PickTarget::Component);
     let mut below = path(&["b"]);
-    below.0.push(PathStep {
-        occurrence: StepRef::Native(native_name(["deeper-key"]).unwrap()),
-        configuration: None,
-    });
+    below.0.push(PathStep::new(StepRef::Native(
+        native_name(["deeper-key"]).unwrap(),
+    )));
     assert_eq!(pick.context, Some(PickContext::Occurrence(below)));
     assert_eq!(
         pick.native.as_ref().map(|name| &name.value),
@@ -1404,10 +1401,7 @@ fn a_root_operand_of_a_component_feature_picks_in_that_component() {
         assert_eq!(features[0].component, Some(definition("part-a")));
         let through = |target: Option<OccurrencePath>| {
             Some(PickContext::InContext {
-                assembly: DefinitionRef {
-                    definition: definition("root"),
-                    configuration: None,
-                },
+                assembly: DefinitionRef::new(definition("root")),
                 own: (owner_count == 1).then(|| path(&["a"])),
                 target,
             })
@@ -1422,10 +1416,9 @@ fn a_root_operand_of_a_component_feature_picks_in_that_component() {
         let own = if owner_count == 1 {
             through(Some(path(&["a"])))
         } else {
-            Some(PickContext::Definition(DefinitionRef {
-                definition: definition("part-a"),
-                configuration: None,
-            }))
+            Some(PickContext::Definition(DefinitionRef::new(definition(
+                "part-a",
+            ))))
         };
         assert_eq!(root.context, own);
         assert_eq!(
@@ -1582,4 +1575,23 @@ fn a_group_root_member_names_the_owning_definition() {
     let group = rigid_group(&features[0]);
     assert_eq!(group.members, [path(&[]), path(&["c"])].into());
     assert_eq!(features[0].component, Some(definition("part-a")));
+}
+
+#[test]
+fn places_matches_ir_placements_first_wins_on_duplicate_owner() {
+    let shared = occurrence("shared");
+    let mut first = ProductDefinition::new(definition("first"), Storage::Embedded);
+    first.occurrences = vec![shared.clone()];
+    let mut second = ProductDefinition::new(definition("second"), Storage::Embedded);
+    second.occurrences = vec![shared.clone()];
+    let definitions = [first, second];
+    let occurrences = [Occurrence::new(
+        shared.clone(),
+        definition("part"),
+        Some(Transform::identity()),
+    )];
+    let ir_placements = cadmpeg_ir::products::Placements::new(&definitions, &occurrences);
+    let places = Places::new(&definitions, &occurrences, &OperandKeys::new(&[], &[], &[]));
+    let expected = ir_placements.owner(&shared).map(|def| &def.id);
+    assert_eq!(places.owner(&shared), expected);
 }

@@ -10,15 +10,16 @@ use std::iter;
 
 use cadmpeg_core::decode::View;
 
-use super::{
-    is_class_token, scalar_header_end, COMPACT_SCALAR_HEADER, NAME_MARKER, VALUE_ONLY_SCALAR_HEADER,
-};
+use super::{is_class_token, scalar_header_end, COMPACT_SCALAR_HEADER, VALUE_ONLY_SCALAR_HEADER};
 use crate::archive::{compound_opening, resolved_count};
 use crate::layout::feature_input_scalar_class_prefix as prefix;
 use crate::records::{
     ArchiveParameterClass, FeatureInputClass, FeatureInputLane, FeatureInputScalar,
     FeatureInputScalarRole,
 };
+use crate::sole::{sole, unanimous};
+use crate::stored::finite_f64;
+use crate::word::CLASS_TAG_BIT;
 
 /// The bytes of a class declaration before its name: the `ff ff 01 00`
 /// marker and the u16 name length.
@@ -131,13 +132,7 @@ pub(crate) fn stated_parameters<'l>(
             let Some(name) = names.get(scalar.name.as_str()) else {
                 continue;
             };
-            let Some(header) = usize::try_from(name.offset)
-                .ok()
-                .and_then(|offset| offset.checked_add(NAME_MARKER.len() + 1))
-                .and_then(|offset| {
-                    offset.checked_add(name.value.encode_utf16().count().checked_mul(2)?)
-                })
-            else {
+            let Some(header) = name.end() else {
                 continue;
             };
             if scalar_header_end(payload, header).is_some() {
@@ -519,7 +514,7 @@ fn relation_token(
         .checked_sub(prefix::PARAMETER_CLASS_TOKEN)?;
     let token = View::u16_le_at(payload, start.checked_add(prefix::RELATION_CLASS_TOKEN)?)?;
     let zero = View::u32_le_at(payload, start.checked_add(prefix::ZERO)?)?;
-    (is_class_token(token) && zero == 0).then_some(token & 0x7fff)
+    (is_class_token(token) && zero == 0).then_some(token & !CLASS_TAG_BIT)
 }
 
 /// The slot of a sketch dimension's relation object that a class takes (§2).
@@ -605,16 +600,14 @@ pub(super) fn only_assignments(
         .iter()
         .zip(&backward)
         .map(|(forward, backward)| {
-            let mut both = forward
-                .iter()
-                .zip(backward)
-                .enumerate()
-                .filter(|&(_, (&forward, &backward))| forward && backward)
-                .map(|(declaration, _)| declaration);
-            match (both.next(), both.next()) {
-                (Some(declaration), None) => Some(declaration),
-                _ => None,
-            }
+            sole(
+                forward
+                    .iter()
+                    .zip(backward)
+                    .enumerate()
+                    .filter(|&(_, (&forward, &backward))| forward && backward)
+                    .map(|(declaration, _)| declaration),
+            )
         })
         .collect()
 }
@@ -627,7 +620,7 @@ fn slot<'a>(payload: &[u8], declarations: &HashMap<u64, &'a str>, name: u64) -> 
         .ok()?
         .checked_sub(prefix::LEN - prefix::PARAMETER_CLASS_TOKEN)?;
     let token = View::u16_le_at(payload, start)?;
-    is_class_token(token).then_some(Slot::Token(token & 0x7fff))
+    is_class_token(token).then_some(Slot::Token(token & !CLASS_TAG_BIT))
 }
 
 fn stated(
@@ -647,7 +640,7 @@ fn stated(
                 {
                     return None;
                 }
-                View::f64_le_at(payload, offset).filter(|value| value.is_finite())
+                finite_f64(payload, offset)
             })
     };
     Some(match class {
@@ -748,11 +741,10 @@ fn token_classes(
     claims
         .into_iter()
         .filter_map(|(index, claims)| {
-            let (&(first, _), rest) = claims.split_first()?;
-            if rest.iter().any(|&(claim, _)| claim != first) {
+            let Some(class) = unanimous(claims.iter().map(|&(claim, _)| claim)) else {
                 return Some((index, TokenClass::Contested));
-            }
-            let class = first?;
+            };
+            let class = class?;
             Some((
                 index,
                 if claims.iter().all(|&(_, assumed)| assumed) {

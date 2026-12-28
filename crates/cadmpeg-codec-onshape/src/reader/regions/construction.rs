@@ -10,8 +10,8 @@ use std::f64::consts::TAU;
 use serde_json::Value;
 
 use super::{
-    id, kind, operation, rows, sketch, text, topology, Edge, FaceRegion, Mapping, Recovery, Ring,
-    RingUse, SketchEntityId, SolvedSketch, TrimmedRegion, BUDGET_LOSS,
+    id, kind, operation, rows, sketch, text, topology, Edge, EdgeKind, FaceRegion, Mapping,
+    Recovery, Ring, RingUse, SketchEntityId, SolvedSketch, TrimmedRegion, BUDGET_LOSS,
 };
 use crate::reader::sketch::FaceEdge;
 
@@ -220,8 +220,8 @@ pub(super) struct Net {
 }
 
 /// The center and radius of a circle or an arc; none for a line.
-fn circle(edge: &Edge) -> Mapping<Option<([f64; 2], f64)>> {
-    Ok(edge.conic()?.map(|conic| (conic.center, conic.radii[0])))
+fn circle(edge: &Edge) -> Option<([f64; 2], f64)> {
+    edge.conic.map(|conic| (conic.center, conic.radii[0]))
 }
 
 fn gap([a, b]: [f64; 2], [c, d]: [f64; 2]) -> f64 {
@@ -229,71 +229,71 @@ fn gap([a, b]: [f64; 2], [c, d]: [f64; 2]) -> f64 {
 }
 
 /// The parameter of `point` on `edge`, when the point lies on the edge.
-fn parameter(edge: &Edge, point: [f64; 2]) -> Mapping<Option<f64>> {
-    let Some((center, radius)) = circle(edge)? else {
+fn parameter(edge: &Edge, point: [f64; 2]) -> Option<f64> {
+    let Some((center, radius)) = circle(edge) else {
         let [dx, dy] = [edge.b[0] - edge.a[0], edge.b[1] - edge.a[1]];
         let length = dx.hypot(dy);
         let [x, y] = [point[0] - edge.a[0], point[1] - edge.a[1]];
         let along = (x * dx + y * dy) / length;
         let off = (x * dy - y * dx).abs() / length;
-        return Ok((off <= MEET && along >= -MEET && along <= length + MEET)
-            .then(|| (along / length).clamp(0.0, 1.0)));
+        return (off <= MEET && along >= -MEET && along <= length + MEET)
+            .then(|| (along / length).clamp(0.0, 1.0));
     };
     if (gap(point, center) - radius).abs() > MEET {
-        return Ok(None);
+        return None;
     }
     let [from, to] = edge.range;
     let angle = (point[1] - center[1]).atan2(point[0] - center[0]);
     let offset = (angle - from).rem_euclid(TAU);
     if edge.closed {
-        return Ok(Some(angle.rem_euclid(TAU)));
+        return Some(angle.rem_euclid(TAU));
     }
-    Ok(if gap(point, edge.a) <= MEET {
+    if gap(point, edge.a) <= MEET {
         Some(from)
     } else if gap(point, edge.b) <= MEET {
         Some(to)
     } else {
         (offset <= to - from).then_some(from + offset)
-    })
+    }
 }
 
 /// The point of `edge` at the parameter `at`.
-fn along(edge: &Edge, at: f64) -> Mapping<[f64; 2]> {
-    Ok(match circle(edge)? {
+fn along(edge: &Edge, at: f64) -> [f64; 2] {
+    match circle(edge) {
         Some(([x, y], radius)) => [x + radius * at.cos(), y + radius * at.sin()],
         None => [
             edge.a[0] + at * (edge.b[0] - edge.a[0]),
             edge.a[1] + at * (edge.b[1] - edge.a[1]),
         ],
-    })
+    }
 }
 
 /// The distance from `point` to the nearest point of `edge`.
-fn clearance(edge: &Edge, point: [f64; 2]) -> Mapping<f64> {
+fn clearance(edge: &Edge, point: [f64; 2]) -> f64 {
     let ends = gap(point, edge.a).min(gap(point, edge.b));
-    let Some((center, radius)) = circle(edge)? else {
+    let Some((center, radius)) = circle(edge) else {
         let along = [edge.b[0] - edge.a[0], edge.b[1] - edge.a[1]];
         let offset = [point[0] - edge.a[0], point[1] - edge.a[1]];
         let at = super::dot(offset, along) / super::dot(along, along);
-        return Ok(if (0.0..=1.0).contains(&at) {
+        return if (0.0..=1.0).contains(&at) {
             super::cross(along, offset).abs() / along[0].hypot(along[1])
         } else {
             ends
-        });
+        };
     };
     let [from, to] = edge.range;
     let angle = (point[1] - center[1]).atan2(point[0] - center[0]);
-    Ok(if (angle - from).rem_euclid(TAU) <= to - from {
+    if (angle - from).rem_euclid(TAU) <= to - from {
         (gap(point, center) - radius).abs()
     } else {
         ends
-    })
+    }
 }
 
 /// The points where the carriers of two curves meet. Coincident carriers give
 /// none: their pieces split at the end points and then repeat.
-fn crossings(first: &Edge, second: &Edge) -> Mapping<Vec<[f64; 2]>> {
-    Ok(match (circle(first)?, circle(second)?) {
+fn crossings(first: &Edge, second: &Edge) -> Vec<[f64; 2]> {
+    match (circle(first), circle(second)) {
         (None, None) => {
             let d = [first.b[0] - first.a[0], first.b[1] - first.a[1]];
             let e = [second.b[0] - second.a[0], second.b[1] - second.a[1]];
@@ -311,7 +311,7 @@ fn crossings(first: &Edge, second: &Edge) -> Mapping<Vec<[f64; 2]>> {
         (Some((from, first_radius)), Some((to, second_radius))) => {
             circle_circle([from, to], [first_radius, second_radius])
         }
-    })
+    }
 }
 
 fn circle_circle(centers: [[f64; 2]; 2], [first, second]: [f64; 2]) -> Vec<[f64; 2]> {
@@ -353,13 +353,13 @@ fn line_circle(line: &Edge, center: [f64; 2], radius: f64) -> Vec<[f64; 2]> {
 }
 
 /// Whether two whole circles are too close to be told apart.
-fn coincident(first: &Edge, second: &Edge) -> Mapping<bool> {
-    Ok(match (circle(first)?, circle(second)?) {
+fn coincident(first: &Edge, second: &Edge) -> bool {
+    match (circle(first), circle(second)) {
         (Some((from, one)), Some((to, other))) => {
             gap(from, to) <= APART && (one - other).abs() <= APART
         }
         _ => false,
-    })
+    }
 }
 
 fn vertex(vertices: &mut Vec<[f64; 2]>, point: [f64; 2]) -> usize {
@@ -407,8 +407,8 @@ impl Net {
                     "the sketch also has a {curve} curve, which this reading does not cover"
                 ));
             }
-            let edge = Edge::new(entity.id.clone(), &entity.wire(&solved.id))?;
-            let empty = match circle(&edge)? {
+            let edge = Edge::from_solved(entity, None)?;
+            let empty = match circle(&edge) {
                 Some((_, radius)) => radius <= APART,
                 None => gap(edge.a, edge.b) <= APART,
             };
@@ -431,21 +431,21 @@ impl Net {
             }
             for (j, second) in edges.iter().enumerate().skip(i + 1) {
                 // A face edge that runs along a sketch circle gives way to it below.
-                if j < drawn && first.closed && second.closed && coincident(first, second)? {
+                if j < drawn && first.closed && second.closed && coincident(first, second) {
                     return Err(OVERLAID.into());
                 }
-                let mut points = crossings(first, second)?;
+                let mut points = crossings(first, second);
                 for (one, other) in [(first, second), (second, first)] {
                     if !one.closed {
                         points.extend(
                             [one.a, one.b]
                                 .into_iter()
-                                .filter(|point| matches!(parameter(other, *point), Ok(Some(_)))),
+                                .filter(|point| parameter(other, *point).is_some()),
                         );
                     }
                 }
                 for point in points {
-                    if parameter(first, point)?.is_some() && parameter(second, point)?.is_some() {
+                    if parameter(first, point).is_some() && parameter(second, point).is_some() {
                         let shared = vertex(&mut vertices, point);
                         for edge in [i, j] {
                             cuts.get_mut(edge).ok_or(BUDGET_LOSS)?.insert(shared);
@@ -478,7 +478,7 @@ impl Net {
                 .iter()
                 .map(|&at| {
                     let point = *vertices.get(at).ok_or(BUDGET_LOSS)?;
-                    Ok((parameter(edge, point)?.ok_or(BUDGET_LOSS)?, at))
+                    Ok((parameter(edge, point).ok_or(BUDGET_LOSS)?, at))
                 })
                 .collect::<Mapping<Vec<(f64, usize)>>>()?;
             stops.sort_by(|a, b| a.0.total_cmp(&b.0));
@@ -530,7 +530,7 @@ impl Net {
             .work(own.len().checked_mul(face.len()).ok_or(BUDGET_LOSS)?)?;
         let middle = |piece: &Piece| -> Mapping<[f64; 2]> {
             let edge = self.edges.get(piece.edge).ok_or(BUDGET_LOSS)?;
-            along(edge, f64::midpoint(piece.range[0], piece.range[1]))
+            Ok(along(edge, f64::midpoint(piece.range[0], piece.range[1])))
         };
         let sorted = |piece: &Piece| {
             piece
@@ -561,7 +561,7 @@ impl Net {
             let point = *self.vertices.get(at).ok_or(BUDGET_LOSS)?;
             recovery.budget.work(self.edges.len())?;
             for edge in &self.edges {
-                if parameter(edge, point)?.is_none() && clearance(edge, point)? <= APART {
+                if parameter(edge, point).is_none() && clearance(edge, point) <= APART {
                     return Err(
                         "a sketch curve ends too close to another curve to separate them".into(),
                     );
@@ -644,7 +644,7 @@ impl Net {
                 let middle = f64::midpoint(piece.range[0], piece.range[1]);
                 self.edges.get(piece.edge).is_some_and(|edge| {
                     edge.id == listed.id
-                        && if edge.geometry.get("kind").and_then(Value::as_str) == Some("line") {
+                        && if matches!(edge.kind, EdgeKind::Line) {
                             from <= middle && middle <= to
                         } else {
                             (middle - from).rem_euclid(TAU) <= to - from
@@ -687,10 +687,10 @@ impl Net {
             let point = *self.vertices.get(at).ok_or(BUDGET_LOSS)?;
             recovery.budget.work(self.edges.len())?;
             for edge in &self.edges {
-                if parameter(edge, point)?.is_some() {
+                if parameter(edge, point).is_some() {
                     continue;
                 }
-                let distance = clearance(edge, point)?;
+                let distance = clearance(edge, point);
                 if nearest.is_none_or(|(_, least)| distance < least) {
                     nearest = Some((point, distance));
                 }
@@ -715,7 +715,7 @@ impl Net {
         let (piece, edge) = self.piece(half)?;
         let against = half % 2 == 1;
         let sense = if against { -1.0 } else { 1.0 };
-        let (x, y, curvature) = match circle(edge)? {
+        let (x, y, curvature) = match circle(edge) {
             Some((_, radius)) => {
                 let [from, to] = piece.range;
                 let t = if against { to } else { from };
@@ -769,7 +769,7 @@ impl Net {
     }
 
     fn point(&self, half: usize, at: f64) -> Mapping<[f64; 2]> {
-        along(self.piece(half)?.1, at)
+        Ok(along(self.piece(half)?.1, at))
     }
 
     /// The signed area of a loop, positive when counterclockwise.
@@ -780,7 +780,7 @@ impl Net {
             let [from, to] = piece.range;
             let [a, b] = [self.point(half, from)?, self.point(half, to)?];
             let mut along = super::cross(a, b) / 2.0;
-            if let Some((_, radius)) = circle(edge)? {
+            if let Some((_, radius)) = circle(edge) {
                 let sweep = to - from;
                 along += radius * radius * (sweep - sweep.sin()) / 2.0;
             }
@@ -878,7 +878,7 @@ impl Net {
                 recovery.budget.work(ring.edges.len())?;
                 if *other != of
                     && holder.is_none_or(|(least, _)| *area < least)
-                    && ring.contains(witness)?
+                    && ring.contains(witness)
                 {
                     holder = Some((*area, index));
                 }
@@ -925,7 +925,7 @@ impl Net {
             .map(|(index, reversed, [from, to])| {
                 let edge = self.edges.get(index).ok_or(BUDGET_LOSS)?;
                 recovery.budget.boundary(edge)?;
-                let interval = if circle(edge)?.is_none() {
+                let interval = if circle(edge).is_none() {
                     [from, to]
                 } else if edge.closed && to - from >= TAU - TANGENT {
                     [0.0, TAU]

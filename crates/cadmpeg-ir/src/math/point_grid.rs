@@ -6,6 +6,7 @@ use std::collections::HashMap;
 use cadmpeg_core::convert::truncate_f64_to_i64;
 
 use super::portable::Portable;
+use crate::disjoint_set;
 use crate::identity_hash::FastBuildHasher;
 
 const MIN_CELL: f64 = 1.0e-6;
@@ -83,6 +84,18 @@ impl<P: Copy + Into<[f64; N]>, const N: usize> PointGrid<P, N> {
         self.first_near(point).unwrap_or_else(|| self.push(point))
     }
 
+    /// For each point the lowest number of a point that a chain of near points
+    /// joins it to.
+    pub fn joints(&self) -> Vec<usize> {
+        let mut parents = (0..self.points.len()).collect::<Vec<_>>();
+        for (number, point) in self.points.iter().enumerate() {
+            for (other, _) in self.nearby(*point).filter(|(other, _)| *other < number) {
+                disjoint_set::union_to_least(&mut parents, other, number);
+            }
+        }
+        disjoint_set::roots(parents)
+    }
+
     /// The number and the distance of each point near `point`, in no order.
     pub fn nearby(&self, point: P) -> impl Iterator<Item = (usize, f64)> + '_ {
         let at = point.into();
@@ -122,8 +135,25 @@ impl<P: Copy + Into<[f64; N]>, const N: usize> PointGrid<P, N> {
             return [0; N];
         }
         point.map(|coordinate| {
-            let step = ((coordinate + offset) / width).floor();
-            truncate_f64_to_i64(step).unwrap_or(step.to_bits().cast_signed())
+            let sum = coordinate + offset;
+            let step = if sum.is_finite() {
+                (sum / width).floor()
+            } else {
+                (coordinate / width + offset / width).floor()
+            };
+            if let Some(cell) = truncate_f64_to_i64(step) {
+                return cell;
+            }
+            let base = (coordinate / width).floor();
+            if truncate_f64_to_i64(base).is_some() {
+                if step.is_sign_negative() {
+                    i64::MIN
+                } else {
+                    i64::MAX
+                }
+            } else {
+                base.to_bits().cast_signed()
+            }
         })
     }
 }

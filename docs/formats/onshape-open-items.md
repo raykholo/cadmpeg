@@ -16,7 +16,7 @@ Note: A fillet, chamfer, shell or hole with a missing or out-of-range quantity i
 
 Question: Which stored data establish the `UP_TO_NEXT` target when a `booleanScope` selection is nonempty, and for non-planar or nearly parallel faces?
 
-Known: Planar faces of live bodies with closed line boundaries establish exact first intersection and complete coverage for a closed convex line profile. Each body stores `type` and `consumedByComposite`. A `booleanScope` list names target bodies by deterministic ID. The `UP_TO_NEXT` end condition stores no face, no distance and no scope-to-face relation. A non-planar live face, a live loop that is not one closed chain of line edges, and a live plane whose normal has a dot product with the travel direction that is nonzero and at most 128 times the double-precision epsilon in absolute value each prevent the target.
+Known: Planar faces of live bodies with closed line boundaries establish exact first intersection and complete coverage for a closed convex line profile. Each body stores `type` and `consumedByComposite`. A `booleanScope` list names target bodies by deterministic ID. The `UP_TO_NEXT` end condition stores no face, no distance and no scope-to-face relation. A non-planar live face, a live loop that is not one closed chain of line edges, and a live plane whose normal has a dot product with the travel direction that is nonzero and at most 64 times the double-precision epsilon in absolute value each prevent the target.
 
 Need: A stored statement of whether a nonempty `booleanScope` list limits the faces that can end the travel to the faces of the listed bodies or leaves every live body a candidate. Stored exact intersection data for a non-planar face, for a loop that is not one closed chain of line edges, and for a plane nearly parallel to the travel direction, with the dot-product threshold at which the stored result changes from an intersection to none.
 
@@ -74,7 +74,7 @@ Note: The decoder retains its current side mapping until stored wall geometry es
 
 ## ONSHAPE-010 — Sweep profile frame
 
-Question: Which frame rule does `profileControl: "NONE"` apply along a curved sweep path, and which value applies when the parameter is omitted?
+Question: Which frame rule does `profileControl: "NONE"` apply along a curved sweep path, which value applies when the parameter is omitted, and at which end does a path start whose curves do not all run one way?
 
 Known: A sweep stores cross-section queries in `profiles` and path queries in `path`. The `profileControl` enum has values `NONE`, `KEEP_ORIENTATION`, `LOCK_FACES`, and `LOCK_DIRECTION`. The lock controls carry query lists. The plain form stores false `hasTwist` and `hasScale` controls.
 
@@ -82,7 +82,7 @@ Need: Build an asymmetric profile and a path with bends in two planes. Save each
 
 Conflict: Different frame rules can rotate an asymmetric section about the path tangent.
 
-Note: The decoder maps the plain form to a sweep operation. Values of `profileControl` other than `NONE` and `keepProfileOrientation: true` keep the feature native with `sweep.not-supported`.
+Note: The decoder states each `profileControl` value as the orientation of the sweep, and `keepProfileOrientation: true` charges `history.parameter-not-projected`. For a closed path, or a path with a curve that runs the other way, the decoder takes the way in which more of the curves run forward and charges `sweep.path-direction-assumed`.
 
 ## ONSHAPE-008 — Offset plane direction and alignment controls
 
@@ -314,7 +314,7 @@ Need: Save a part with planar faces, cylinders, and circular edges rotated to al
 
 Note: Rollback evaluations synthesize the reference direction as the axis crossed with world `+X` (or `+Y` when `|axis.x| >= 0.9`) and charge `history.evaluation-reference-direction-assumed`.
 
-## ONSHAPE-047 — Sketch projection of an edge outside the sketch plane
+## ONSHAPE-047A — Sketch projection of an edge outside the sketch plane
 
 Question: Which direction and which extent does a `PROJECTED` constraint use for an edge that does not lie in the sketch plane?
 
@@ -428,7 +428,7 @@ Conflict: The normal sense selects the side of an offset plane and the kept side
 
 Note: Without a stored sketch frame, the decoder takes the normal of the first plane, the stored direction of the line, the stored curve tangent, or the right-hand normal of the three points in selection order, and charges `plane.frame-assumed`. It states no bisector and charges `plane.frame-unresolved`.
 
-## ONSHAPE-4441 — Off values and scale basis of the shared sheet-metal controls
+## ONSHAPE-4441A — Off values and scale basis of the shared sheet-metal controls
 
 Question: Which geometry do `clearance`, `flipDirectionUp`, `bendsIncluded` and `tangentPropagation` of a `sheetMetalStart` change, and which length do `defaultBendReliefScale` and `defaultBendReliefDepthScale` multiply?
 
@@ -509,3 +509,27 @@ Need: Save a solid and a surface extrusion with two unequal blind depths, for ea
 Conflict: The two senses put the second depth on opposite sides of the sketch plane.
 
 Note: The decoder reads the other forms as a reversal against the first side, charges `extrude.second-direction-assumed` for a blind second side, and keeps an offset from a face or body native. A solid extrude with two false flags takes the sense of the flag, which only a second side that ends on a face establishes; its blind second side charges the same loss.
+
+## ONSHAPE-047 — Side of an extrusion draft and of an end offset
+
+Question: Does `draftPullDirection: true` make the section of an `extrude` grow or shrink away from the sketch plane, and to which side of the end face does `offsetDistance` move the end?
+
+Known: `extrude` stores `hasDraft`, `draftAngle` and `draftPullDirection`, the same three fields for the second direction, and `hasOffset`, `offsetDistance` and `offsetOppositeDirection` for an end at a face or a body. No field states a side.
+
+Need: Save an extrusion of a circle with a draft of 5 degrees and each value of `draftPullDirection`, and compare the radius of the end cap with the circle. Save an extrusion up to a face with an offset and each value of `offsetOppositeDirection`, and compare the end cap with the face.
+
+Conflict: The opposite reading changes the end section, or moves the end by twice the offset.
+
+Note: The decoder reads `draftPullDirection: true` as a section that narrows away from the sketch plane, and `offsetOppositeDirection: false` as an end before the face. It charges `history.draft-side-assumed` once for a feature with a draft and `history.limit-offset-side-assumed` for a feature with an end offset.
+
+## ONSHAPE-4441 — Sense of the second revolve angle
+
+Question: In which direction does `angleBack` of a `revolve` run from the profile, and how does `startOppositeDirection` change it?
+
+Known: A two-sided revolve stores `hasStartBound`, `startBound`, `angleBack`, and `startOppositeDirection`. The public `opRevolve` documentation gives `angleBack` as the angle where the revolve starts, between 0 and one turn. No stored field of the feature repeats this.
+
+Need: Save one two-sided revolve with an `angle` of 90 degrees and an `angleBack` of 30 degrees, change only `startOppositeDirection` between saves, and measure the turn of the body on each side of the profile.
+
+Conflict: If `angleBack` runs against the turn, the start lies on the other side of the profile.
+
+Note: The decoder reads the angle in the direction of the turn and charges `history.parameter-not-projected`.

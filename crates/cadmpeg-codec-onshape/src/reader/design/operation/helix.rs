@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeSet;
 
 use serde_json::Value;
 
@@ -7,10 +7,11 @@ use super::{picks, Assumption, Context};
 use crate::loss::OnshapeLossCode;
 use crate::reader::design::Source;
 use crate::reader::features;
+use crate::reader::helix::{self, Law};
 use crate::reader::refusal::Reading;
 use crate::reader::sketch::{SketchFrame, SolvedGeometry};
 use crate::reader::topology::{self, State};
-use cadmpeg_ir::design::construction::{kinds, Construction, ConstructionKind, FrameValue};
+use cadmpeg_ir::design::construction::{kinds, Construction};
 use cadmpeg_ir::design::dimension::Dimension;
 use cadmpeg_ir::design::feature::FeatureOperation;
 use cadmpeg_ir::design::ids::FeatureId;
@@ -19,19 +20,20 @@ use cadmpeg_ir::design::ops::surface::{CurveDefinition, CurveFeature};
 use cadmpeg_ir::design::ops::swept::{Helix, HelixLaw, HelixShape, HelixStart};
 use cadmpeg_ir::design::options::Hand;
 use cadmpeg_ir::design::selection::OrderedSelection;
-use cadmpeg_ir::math::Point2;
 use cadmpeg_ir::scalar::{Angle, PositiveLength, PositiveReal};
-use cadmpeg_ir::units::{FinitePoint3, FiniteVector3, UnitVector3};
+use cadmpeg_ir::units::FinitePoint3;
 
 pub(super) fn standalone(
     source: &Source<'_>,
     context: &Context<'_, '_>,
-) -> Reading<(FeatureOperation, Option<Assumption>)> {
+) -> Reading<FeatureOperation> {
     let (helix, assumed) = decode(source, context)?;
-    Ok((
-        FeatureOperation::Curve(Box::new(CurveFeature::new(CurveDefinition::Helix(helix)))),
-        assumed,
-    ))
+    if let Some((code, reading)) = assumed {
+        source.assume(code, reading);
+    }
+    Ok(FeatureOperation::Curve(Box::new(CurveFeature::new(
+        CurveDefinition::Helix(helix),
+    ))))
 }
 
 /// The assumption of an angle start on an axis line.
@@ -115,42 +117,42 @@ pub(super) fn decode(
 }
 
 fn law(source: &Source<'_>, context: &Context<'_, '_>, placed: &Placed) -> Reading<HelixLaw> {
+    let length = |key, role| -> Reading<_> {
+        let value = source.quantity(key, PositiveLength::new)?;
+        Ok(Some(super::bound(context.owned(source, role), value)))
+    };
+    let turns = || -> Reading<_> {
+        let value = source.quantity("revolutions", PositiveReal::new)?;
+        Ok(Some(super::bound(context.owned(source, "Turns"), value)))
+    };
     match source.tag("pathType") {
         Some("TURNS_PITCH") => Ok(HelixLaw::PitchTurns {
-            pitch: Some(Dimension::Literal(
-                source.quantity("helicalPitch", PositiveLength::new)?,
-            )),
-            turns: Some(Dimension::Literal(
-                source.quantity("revolutions", PositiveReal::new)?,
-            )),
+            pitch: length("helicalPitch", "Pitch")?,
+            turns: turns()?,
         }),
         Some(kind @ ("TURNS" | "PITCH")) => {
             let height = match source.tag("endType") {
-                Some("HEIGHT") => source.quantity("height", PositiveLength::new)?,
+                Some("HEIGHT") => length("height", "Height")?,
                 Some("END_POINT") => {
                     let end = vertex(source, context, "endPoint").map_err(|refusal| {
                         format!("helix endType END_POINT needs one endPoint: {refusal}")
                     })?;
-                    PositiveLength::new(dot(topology::sub(end, placed.origin), placed.z)).ok_or(
+                    let height = dot(topology::sub(end, placed.origin), placed.z);
+                    Some(Dimension::Literal(PositiveLength::new(height).ok_or(
                         "helix endPoint does not lie ahead of the start in the advance direction",
-                    )?
+                    )?))
                 }
                 _ => return Err("helix endType requires HEIGHT or END_POINT".into()),
             };
-            let height = Some(Dimension::Literal(height));
             Ok(if kind == "TURNS" {
                 HelixLaw::HeightTurns {
                     height,
-                    turns: Some(Dimension::Literal(
-                        source.quantity("revolutions", PositiveReal::new)?,
-                    )),
+                    turns: turns()?,
                 }
             } else {
                 HelixLaw::PitchHeight {
                     height,
-                    pitch: Some(Dimension::Literal(
-                        source.quantity("helicalPitch", PositiveLength::new)?,
-                    )),
+                    pitch: length("helicalPitch", "Pitch")?,
                 }
             })
         }
@@ -197,7 +199,7 @@ fn on_axis(source: &Source<'_>, context: &Context<'_, '_>) -> Reading<Placed> {
         return Ok(Placed {
             origin: axis.origin,
             z,
-            x: crate::reader::helix::reference(direction)?,
+            x: helix::reference(direction)?,
             start: HelixStart::Radius {
                 radius: Some(RadialDimension::Radius(super::bound(
                     context.owned(source, "StartRadius"),
@@ -267,9 +269,7 @@ fn at_point(
         origin,
         z,
         x: topology::unit(topology::sub(start, origin))?,
-        start: HelixStart::Point(resolved(
-            FinitePoint3::new(start.into()).ok_or("helix start is not finite")?,
-        )),
+        start: point(start)?,
         assumed,
     })
 }
@@ -321,29 +321,18 @@ fn dot(a: [f64; 3], b: [f64; 3]) -> f64 {
     a.iter().zip(b).map(|(a, b)| a * b).sum()
 }
 
-fn resolved<K: ConstructionKind>(value: K::Value) -> Construction<K> {
-    Construction {
-        inputs: Vec::new(),
-        after: Vec::new(),
-        solution: None,
-        mode: None,
-        resolved: Some(value),
-        resolved_in: BTreeMap::new(),
-    }
+fn point(at: [f64; 3]) -> Reading<HelixStart> {
+    let at = FinitePoint3::new(at.into()).ok_or("helix start is not finite")?;
+    Ok(HelixStart::Point(Construction::new(Vec::new(), Some(at))))
 }
 
 fn frame(origin: [f64; 3], x: [f64; 3], z: [f64; 3]) -> Reading<Construction<kinds::Frame>> {
-    let unit = |v: [f64; 3]| {
-        FiniteVector3::new(v.into())
-            .and_then(UnitVector3::normalized_nonzero)
-            .ok_or("helix frame is degenerate")
+    let frame = SketchFrame {
+        origin,
+        normal: z,
+        u_axis: x,
     };
-    let value = FrameValue::from_axes(
-        FinitePoint3::new(origin.into()).ok_or("helix origin is not finite")?,
-        unit(z)?,
-        unit(x)?,
-    );
-    Ok(resolved(value.ok_or("helix frame is degenerate")?))
+    Ok(Construction::new(Vec::new(), Some(frame.value()?)))
 }
 
 /// The one point under `key`: a sketch point, or a vertex of an edge of the input state.
@@ -379,12 +368,7 @@ fn sketch_point(
         .ok_or_else(|| format!("helix {key} is missing"))?
         .geometry
         .at("position")?;
-    Ok(in_space(&sketch.frame, point))
-}
-
-fn in_space(frame: &SketchFrame, point: Point2) -> [f64; 3] {
-    let v = topology::cross(frame.normal, frame.u_axis);
-    std::array::from_fn(|i| frame.origin[i] + point.u * frame.u_axis[i] + point.v * v[i])
+    Ok(sketch.frame.at(point))
 }
 
 fn state_vertex(
@@ -485,12 +469,10 @@ fn sketch_circle(
         _ => return Ok(None),
     };
     let frame = &sketch.frame;
-    let v = topology::cross(frame.normal, frame.u_axis);
-    let (sin, cos) = angle.sin_cos();
     Ok(Some(AxisCircle {
-        center: in_space(frame, center),
+        center: frame.at(center),
         normal: frame.normal,
-        x: std::array::from_fn(|i| cos * frame.u_axis[i] + sin * v[i]),
+        x: helix::turned(frame.normal, frame.u_axis, angle),
         radius,
         selection: picks::path(&selected, context)?,
     }))
@@ -530,45 +512,46 @@ fn hand(source: &Source<'_>) -> Reading<Hand> {
 }
 
 fn on_face(source: &Source<'_>, context: &Context<'_, '_>) -> Reading<(Helix, Option<Assumption>)> {
-    if source.tag("helixType") != Some("TURNS") {
-        return Err("helix helixType requires TURNS when a cylindrical face is the axis".into());
-    }
-    for key in [
+    let read = helix::read(source.record, source.ordinal, context.topology, &|key| {
+        source.quantity_value(key, Some)
+    })?;
+    source.usage.account(&[
+        "helixType",
+        "entities",
         "endRadToggle",
         "roundUpPitch",
         "roundUpTurns",
         "oppositeOrigin",
-    ] {
-        if source.flag(key)? {
-            return Err(format!("helix {key} is not supported").into());
-        }
-    }
-    let reverse = source.flag("oppositeDirection")?;
-    let hand = hand(source)?;
-    let face =
-        crate::reader::helix::on_face(source.record, source.ordinal, context.topology, reverse)?;
-    source.usage.account(&["entities"]);
+        "handedness",
+        "oppositeDirection",
+    ]);
     source.usage.remark(
         "helicalPitch",
         "a helix on a cylindrical face takes its height from the face, so the pitch states no value",
     );
-    let turns = source.quantity("revolutions", PositiveReal::new)?;
-    let height = PositiveLength::new(face.height).ok_or("helix face height is not positive")?;
-    let (start, assumed) = match turned(source, context, face.radius)? {
-        Some(start) => (start, crate::reader::helix::FACE_ANGLE_ASSUMED),
-        None => (
-            HelixStart::Point(resolved(
-                FinitePoint3::new(face.start().into()).ok_or("helix start is not finite")?,
-            )),
-            crate::reader::helix::FACE_FRAME_ASSUMED,
-        ),
+    let Law::HeightTurns { height, turns } = read.law else {
+        return Err("a helix on a cylindrical face states no height".into());
+    };
+    let height = PositiveLength::new(height).ok_or("helix face height is not positive")?;
+    let turns = PositiveReal::new(turns).ok_or("the helix turns are not positive")?;
+    let SketchFrame {
+        origin,
+        normal,
+        mut u_axis,
+    } = read.frame;
+    let (start, assumed) = if let Some(start) = turned(source, context, read.radius)? {
+        // The frame keeps the zero angle. The start states the turn from it.
+        u_axis = helix::turned(normal, u_axis, -source.quantity_value("startAngle", Some)?);
+        (start, helix::FACE_ANGLE_ASSUMED)
+    } else {
+        (point(read.start)?, helix::FACE_FRAME_ASSUMED)
     };
     Ok((
         Helix {
             start: Some(start),
-            hand: Some(Dimension::Literal(hand)),
+            hand: Some(Dimension::Literal(read.hand)),
             ..Helix::new(
-                frame(face.origin, face.x, face.z)?,
+                frame(origin, u_axis, normal)?,
                 HelixShape::Helix {
                     law: Some(HelixLaw::HeightTurns {
                         height: Some(Dimension::Literal(height)),

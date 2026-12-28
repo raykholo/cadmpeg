@@ -147,6 +147,10 @@ fn state_pairs_are_resolved_within_one_reachable_history() {
     assert_eq!(previous.state_id, 2);
     assert!(unique_history_state(&histories, 2).is_none());
 
+    let repeats = history("repeats", 2);
+    assert!(unique_history_state(std::slice::from_ref(&repeats), 2).is_none());
+    assert!(unique_history_state(&[repeats, history("second", 9)], 2).is_none());
+
     let duplicate_pair = [history("first", 9), history("second", 9)];
     assert!(unique_history_state_pair(&duplicate_pair, 9, 2).is_none());
     assert_eq!(StateLookup::new(&duplicate_pair).pair(None, 9, 2), None);
@@ -539,6 +543,168 @@ fn circular_pattern_face_uses_unique_rigid_surface_radius() {
     );
 }
 
+#[test]
+fn circular_pattern_surface_radius_tolerates_rounding_perturbation() {
+    let mut preceding = AsmHistoricalTopology {
+        faces: SharedVec::from(vec![11, 12]),
+        face_surfaces: SharedVec::from(vec![
+            AsmHistoricalCarrierBinding {
+                entity: 11,
+                carrier: 101,
+            },
+            AsmHistoricalCarrierBinding {
+                entity: 12,
+                carrier: 102,
+            },
+        ]),
+        surface_radii: SharedVec::from(vec![
+            AsmHistoricalSurfaceRadius {
+                surface: 101,
+                radius: 2.5 + 1.0e-12,
+            },
+            AsmHistoricalSurfaceRadius {
+                surface: 102,
+                radius: 4.0,
+            },
+        ]),
+        ..AsmHistoricalTopology::default()
+    };
+    let result = AsmHistoricalTopology {
+        faces: SharedVec::from(vec![21, 22]),
+        face_surfaces: SharedVec::from(vec![
+            AsmHistoricalCarrierBinding {
+                entity: 21,
+                carrier: 201,
+            },
+            AsmHistoricalCarrierBinding {
+                entity: 22,
+                carrier: 202,
+            },
+        ]),
+        surface_radii: SharedVec::from(vec![
+            AsmHistoricalSurfaceRadius {
+                surface: 201,
+                radius: 2.5,
+            },
+            AsmHistoricalSurfaceRadius {
+                surface: 202,
+                radius: 2.5 + 1.0e-12,
+            },
+        ]),
+        ..AsmHistoricalTopology::default()
+    };
+    let candidates = [
+        cadmpeg_ir::ids::FaceId::mint(cadmpeg_f3d_native::ids::brep_entity_id(21))
+            .expect("identity grammar"),
+        cadmpeg_ir::ids::FaceId::mint(cadmpeg_f3d_native::ids::brep_entity_id(22))
+            .expect("identity grammar"),
+    ];
+    assert_eq!(
+        resolve_pattern_face_by_surface_radius(
+            &candidates,
+            &preceding,
+            &result,
+            &HashSet::from([11, 12]),
+        ),
+        Some(11)
+    );
+
+    preceding.surface_radii[1].radius = 2.5;
+    assert_eq!(
+        resolve_pattern_face_by_surface_radius(
+            &candidates,
+            &preceding,
+            &result,
+            &HashSet::from([11, 12]),
+        ),
+        None
+    );
+}
+
+#[test]
+fn circular_pattern_surface_radius_scales_tolerance_at_boundary() {
+    let candidates = [
+        cadmpeg_ir::ids::FaceId::mint(cadmpeg_f3d_native::ids::brep_entity_id(21))
+            .expect("identity grammar"),
+        cadmpeg_ir::ids::FaceId::mint(cadmpeg_f3d_native::ids::brep_entity_id(22))
+            .expect("identity grammar"),
+    ];
+    let topologies = |result_r1, result_r2, prev_r1, prev_r2| {
+        let preceding = AsmHistoricalTopology {
+            faces: SharedVec::from(vec![11, 12]),
+            face_surfaces: SharedVec::from(vec![
+                AsmHistoricalCarrierBinding {
+                    entity: 11,
+                    carrier: 101,
+                },
+                AsmHistoricalCarrierBinding {
+                    entity: 12,
+                    carrier: 102,
+                },
+            ]),
+            surface_radii: SharedVec::from(vec![
+                AsmHistoricalSurfaceRadius {
+                    surface: 101,
+                    radius: prev_r1,
+                },
+                AsmHistoricalSurfaceRadius {
+                    surface: 102,
+                    radius: prev_r2,
+                },
+            ]),
+            ..AsmHistoricalTopology::default()
+        };
+        let result = AsmHistoricalTopology {
+            faces: SharedVec::from(vec![21, 22]),
+            face_surfaces: SharedVec::from(vec![
+                AsmHistoricalCarrierBinding {
+                    entity: 21,
+                    carrier: 201,
+                },
+                AsmHistoricalCarrierBinding {
+                    entity: 22,
+                    carrier: 202,
+                },
+            ]),
+            surface_radii: SharedVec::from(vec![
+                AsmHistoricalSurfaceRadius {
+                    surface: 201,
+                    radius: result_r1,
+                },
+                AsmHistoricalSurfaceRadius {
+                    surface: 202,
+                    radius: result_r2,
+                },
+            ]),
+            ..AsmHistoricalTopology::default()
+        };
+        (preceding, result)
+    };
+    let resolve = |result_r1, result_r2, prev_r1, prev_r2| {
+        let (preceding, result) = topologies(result_r1, result_r2, prev_r1, prev_r2);
+        resolve_pattern_face_by_surface_radius(
+            &candidates,
+            &preceding,
+            &result,
+            &HashSet::from([11, 12]),
+        )
+    };
+
+    // At r = 2.5, tolerance = 1e-9 * (1.0 + 2.5) = 3.5e-9.
+    assert_eq!(resolve(2.5, 2.5, 2.5 + 3.0e-9, 4.0), Some(11));
+    assert_eq!(resolve(2.5, 2.5, 2.5 + 4.0e-9, 4.0), None);
+    assert_eq!(resolve(2.5, 2.5 + 4.0e-9, 2.5, 4.0), None);
+
+    // At r = 1e12, 1 ULP (~1.22e-4) exceeds 1e-6 absolute, while relative
+    // tolerance = 1e-9 * (1.0 + 1e12) ~ 1e3 matches rounding and rejects larger diffs.
+    let large = 1.0e12;
+    assert_eq!(
+        resolve(large, large + 1.0e-3, large + 1.0e-3, large * 2.0),
+        Some(11)
+    );
+    assert_eq!(resolve(large, large, large + 2.0e3, large * 2.0), None);
+}
+
 fn edge_axis(edge: i64, topology: &AsmHistoricalTopology) -> Option<(Point3, Vector3)> {
     historical_edge_axis(edge, topology, &mut Default::default())
 }
@@ -755,6 +921,7 @@ fn historical_pattern_face_axis_uses_one_analytic_surface_carrier() {
     assert_eq!(
         raw_axes(historical_pattern_identity_axes(
             11,
+            None,
             &identities,
             &missing_carrier,
             Some(1)
@@ -762,7 +929,8 @@ fn historical_pattern_face_axis_uses_one_analytic_surface_carrier() {
         vec![(origin, cadmpeg_ir::math::Vector3::new(0.0, 0.0, 1.0))]
     );
     assert!(
-        { historical_pattern_identity_axes(11, &identities, &missing_carrier, None) }.is_empty()
+        { historical_pattern_identity_axes(11, None, &identities, &missing_carrier, None) }
+            .is_empty()
     );
 }
 
@@ -1032,15 +1200,10 @@ fn historical_topology_retains_ordered_ownership_and_incidence() {
 
     let id = |slot| format!("f3d:brep:entity#{slot}");
     let mut brep = cadmpeg_asm::brep::AsmBrep::default();
-    brep.bodies.push(Body {
-        id: BodyId::mint(id(1)).expect("identity grammar"),
-        kind: BodyKind::Solid,
-        transform: None,
-        name: None,
-        color: None,
-        visible: None,
-        unstated: None,
-    });
+    brep.bodies.push(Body::new(
+        BodyId::mint(id(1)).expect("identity grammar"),
+        BodyKind::Solid,
+    ));
     brep.regions.push(Region::new(
         RegionId::mint(id(2)).expect("identity grammar"),
         BodyId::mint(id(1)).expect("identity grammar"),
@@ -1050,18 +1213,15 @@ fn historical_topology_retains_ordered_ownership_and_incidence() {
         ShellId::mint(id(3)).expect("identity grammar"),
         RegionId::mint(id(2)).expect("identity grammar"),
     ));
-    brep.faces.push(Face {
-        id: FaceId::mint(id(4)).expect("identity grammar"),
-        shell: ShellId::mint(id(3)).expect("identity grammar"),
-        surface: SurfaceId::mint(id(20)).expect("identity grammar"),
-        sense: Sense::Forward,
-        loops: cadmpeg_ir::topology::FaceLoops::unspecified(vec![
+    brep.faces.push(Face::new(
+        FaceId::mint(id(4)).expect("identity grammar"),
+        ShellId::mint(id(3)).expect("identity grammar"),
+        SurfaceId::mint(id(20)).expect("identity grammar"),
+        Sense::Forward,
+        cadmpeg_ir::topology::FaceLoops::unspecified(vec![
             LoopId::mint(id(5)).expect("identity grammar")
         ]),
-        name: None,
-        color: None,
-        tolerance: None,
-    });
+    ));
     brep.loops.push(Loop {
         id: LoopId::mint(id(5)).expect("identity grammar"),
         face: FaceId::mint(id(4)).expect("identity grammar"),
@@ -1073,32 +1233,30 @@ fn historical_topology_retains_ordered_ownership_and_incidence() {
             .expect("fixture ring admission"),
         ),
     });
-    brep.coedges.push(Coedge {
-        id: CoedgeId::mint(id(6)).expect("identity grammar"),
-        owner_loop: LoopId::mint(id(5)).expect("identity grammar"),
-        edge: EdgeId::mint(id(7)).expect("identity grammar"),
-        radial_next: CoedgeId::mint(id(6)).expect("identity grammar"),
-        sense: Sense::Forward,
-        pcurves: Vec::new(),
-        use_curve: None,
-    });
+    brep.coedges.push(Coedge::new(
+        CoedgeId::mint(id(6)).expect("identity grammar"),
+        LoopId::mint(id(5)).expect("identity grammar"),
+        EdgeId::mint(id(7)).expect("identity grammar"),
+        CoedgeId::mint(id(6)).expect("identity grammar"),
+        Sense::Forward,
+    ));
     brep.edges.push(Edge {
-        id: EdgeId::mint(id(7)).expect("identity grammar"),
-        carrier: cadmpeg_ir::topology::EdgeCarrier::unbounded(Some(
-            CurveId::mint(id(21)).expect("identity grammar"),
-        )),
         ends: Some(cadmpeg_ir::topology::EdgeEnds::new(
             VertexId::mint(id(8)).expect("identity grammar"),
             VertexId::mint(id(9)).expect("identity grammar"),
         )),
-        tolerance: None,
+        ..Edge::new(
+            EdgeId::mint(id(7)).expect("identity grammar"),
+            cadmpeg_ir::topology::EdgeCarrier::unbounded(Some(
+                CurveId::mint(id(21)).expect("identity grammar"),
+            )),
+        )
     });
     for slot in [8, 9] {
-        brep.vertices.push(Vertex {
-            id: VertexId::mint(id(slot)).expect("identity grammar"),
-            point: PointId::mint(id(slot + 20)).expect("identity grammar"),
-            tolerance: None,
-        });
+        brep.vertices.push(Vertex::new(
+            VertexId::mint(id(slot)).expect("identity grammar"),
+            PointId::mint(id(slot + 20)).expect("identity grammar"),
+        ));
     }
 
     let topology = historical_topology(&brep)

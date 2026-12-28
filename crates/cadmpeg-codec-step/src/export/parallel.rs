@@ -3,7 +3,6 @@
 
 use std::collections::hash_map::Entry;
 use std::collections::BTreeSet;
-use std::hash::BuildHasher;
 use std::ops::Range;
 
 use cadmpeg_core::decode::{u64_from_index, DecodeContext, ForkOptions};
@@ -12,7 +11,6 @@ use cadmpeg_core::CodecError;
 use cadmpeg_ir::eval::approximation::{
     AheadKind, ApproximatorView, BatchCommitOutcome, ExactCurvePeek, SampledCurvePeek, SurfacePeek,
 };
-use cadmpeg_ir::geometry::analytic::unsigned::UnsignedChart;
 use cadmpeg_ir::geometry::helix::{HelixCurveConstruction, HelixSurfaceConstruction};
 use cadmpeg_ir::geometry::nurbs::{NurbsCurve, NurbsSurface};
 use cadmpeg_ir::geometry::procedural_curves::ProceduralCurveDefinition;
@@ -20,18 +18,22 @@ use cadmpeg_ir::geometry::procedural_surfaces::ProceduralSurfaceDefinition;
 use cadmpeg_ir::geometry::{CurveGeometry, SolvedCurveGeometry, SolvedSurfaceGeometry};
 use cadmpeg_ir::identity_hash::FastBuildHasher;
 use cadmpeg_ir::ids::ShellId;
-use cadmpeg_ir::topology::{BodyKind, Region};
+use cadmpeg_ir::topology::{BodyKind, Face, Region};
 
 use super::closed_surfaces::ClosedBound;
 use super::face_emit::{self, EmitStore, ModelTables, WrittenShells};
 use super::implicit_outer::OuterBound;
-use super::{Builder, FastMap, Helices, RegionItem, WrittenAnalyticSurface, WrittenSurface};
+use super::{
+    Builder, FastMap, Helices, RegionItem, RegionItemKind, Side, WrittenAnalyticSurface,
+    WrittenSurface,
+};
 use crate::dialect::StepSchema;
 use crate::geometry;
 use crate::loss::StepLossCode;
 use crate::writer::{
-    checked_ref_u32, checked_span_u32, push_ref, usize_from_u32, ChunkPiece, CoordinateKey,
-    DeferredChunk, Emitter, NonFiniteMark, Ref, StepEmit,
+    checked_ref_u32, checked_span_u32, coordinate_key, instance_tokens, push_coordinate,
+    push_intern_key, push_ref, take_non_finite_since, usize_from_u32, ChunkPiece, CoordinateKey,
+    DeferredChunk, NonFiniteMark, Ref, StepEmit,
 };
 
 const WAVE_REGIONS: usize = 256;
@@ -50,7 +52,7 @@ impl<'a> Builder<'a> {
         } else {
             regions
                 .iter()
-                .map(|item| RegionPlan::of(&self.tables, *item))
+                .map(|item| RegionPlan::of(&self.tables, *item).with_set_faces(self))
                 .collect()
         };
         let eligible_count = plan.iter().filter(|m| m.eligible).count();
@@ -223,12 +225,15 @@ impl<'a> Builder<'a> {
         }
         let shells = plan.shells();
         if plan.is_wire() {
-            let wire_written = self.emit_region_wire(region, shells, context, items);
+            let wire_written =
+                self.emit_region_item(region, RegionItemKind::Wire(shells), context, items);
             self.emit_region_fallback_geometry(region, shells, context, wire_written, items);
             return;
         }
-        if plan.may_be_surface_set() && self.emit_region_set(region, shells, context, items) {
-            return;
+        if let Some(faces) = &plan.set_faces {
+            if self.emit_region_item(region, RegionItemKind::SurfaceSet(faces), context, items) {
+                return;
+            }
         }
         let Some((outer_id, void_ids)) = shells.split_first() else {
             self.empty_regions.insert(region.id.as_str().to_owned());
@@ -354,24 +359,19 @@ impl<'a> Builder<'a> {
         for loss in chunk.losses {
             match loss {
                 ChunkLoss::Direct(code, msg) => self.loss(code, msg),
-                ChunkLoss::TopologyRelation {
-                    identity,
-                    code,
-                    message,
-                } => self.topology_relation_loss(identity, code, message),
-                ChunkLoss::RegionRelation {
+                ChunkLoss::Relation {
                     region,
                     identity,
                     code,
                     message,
-                } => self.region_relation_loss(&region, identity, code, message),
+                } => match region {
+                    Some(region) => self.region_relation_loss(&region, identity, code, message),
+                    None => self.topology_relation_loss(identity, code, message),
+                },
             }
         }
-        if let Some(error) = chunk.edge_split_error {
-            self.edge_split_error.get_or_insert(error);
-        }
-        if let Some(error) = chunk.surface_error {
-            self.surface_error.get_or_insert(error);
+        if let Some(error) = chunk.fatal_error {
+            self.fatal_error.get_or_insert(error);
         }
 
         self.written_analytic_surfaces
@@ -454,9 +454,6 @@ impl<'a> Builder<'a> {
         for id in chunk.fitted_surface_pcurves {
             self.fitted_surface_pcurves.insert(id.to_owned());
         }
-        for id in chunk.elliptical_cone_net_surfaces {
-            self.elliptical_cone_net_surfaces.insert(id.to_owned());
-        }
         for id in chunk.elliptical_cone_net_pcurves {
             self.elliptical_cone_net_pcurves.insert(id.to_owned());
         }
@@ -504,6 +501,8 @@ pub(super) struct RegionPlan<'a> {
     stated: Vec<ShellId>,
     face_count: usize,
     eligible: bool,
+    /// The faces of a sheet that can be written as one geometric set.
+    set_faces: Option<Vec<&'a Face>>,
 }
 
 impl<'a> RegionPlan<'a> {
@@ -516,6 +515,7 @@ impl<'a> RegionPlan<'a> {
                 stated: Vec::new(),
                 face_count: 0,
                 eligible: false,
+                set_faces: None,
             };
         }
         // §3.4: a region that is marked, or that holds a marked shell or
@@ -556,7 +556,15 @@ impl<'a> RegionPlan<'a> {
             stated,
             face_count,
             eligible,
+            set_faces: None,
         }
+    }
+
+    fn with_set_faces(mut self, builder: &Builder<'a>) -> Self {
+        if matches!(self.flavor, RegionFlavor::Sheet { mixed_wire: false }) {
+            self.set_faces = builder.qualifying_surface_set_faces(self.shells());
+        }
+        self
     }
 
     pub(super) fn shells(&self) -> &[ShellId] {
@@ -569,10 +577,6 @@ impl<'a> RegionPlan<'a> {
 
     fn is_wire(&self) -> bool {
         matches!(self.flavor, RegionFlavor::Wire)
-    }
-
-    fn may_be_surface_set(&self) -> bool {
-        matches!(self.flavor, RegionFlavor::Sheet { mixed_wire: false })
     }
 
     pub(super) fn is_closed(&self) -> bool {
@@ -655,6 +659,35 @@ fn push_vertex_touch<'a>(
     }
 }
 
+fn push_edge_touch<'a>(
+    tables: &ModelTables<'a>,
+    eid: &'a str,
+    touches: &mut RegionTouches<'a>,
+    seen_edges: &mut super::FastSet<&'a str>,
+    seen_vertices: &mut super::FastSet<&'a str>,
+    curve_stack: &mut Vec<&'a str>,
+) {
+    if !seen_edges.insert(eid) {
+        return;
+    }
+    push_indexed(
+        &tables.edges,
+        eid,
+        ARENA_EDGE,
+        &mut touches.edges,
+        &mut touches.dangling,
+    );
+    if let Some(edge) = tables.edges.get(eid).copied() {
+        if let Some(ends) = &edge.ends {
+            push_vertex_touch(tables, ends.start.as_str(), touches, seen_vertices);
+            push_vertex_touch(tables, ends.end.as_str(), touches, seen_vertices);
+        }
+        if let Some(cid) = edge.curve() {
+            curve_stack.push(cid.as_str());
+        }
+    }
+}
+
 fn classify_single_region<'a>(
     tables: &ModelTables<'a>,
     item: RegionItem<'a>,
@@ -683,35 +716,14 @@ fn classify_single_region<'a>(
             push_vertex_touch(tables, vid.as_str(), &mut touches, &mut seen_vertices);
         }
         for eid in shell.wire_edges() {
-            let eid = eid.as_str();
-            if seen_edges.insert(eid) {
-                push_indexed(
-                    &tables.edges,
-                    eid,
-                    ARENA_EDGE,
-                    &mut touches.edges,
-                    &mut touches.dangling,
-                );
-                if let Some(edge) = tables.edges.get(eid).copied() {
-                    if let Some(ends) = &edge.ends {
-                        push_vertex_touch(
-                            tables,
-                            ends.start.as_str(),
-                            &mut touches,
-                            &mut seen_vertices,
-                        );
-                        push_vertex_touch(
-                            tables,
-                            ends.end.as_str(),
-                            &mut touches,
-                            &mut seen_vertices,
-                        );
-                    }
-                    if let Some(cid) = edge.curve() {
-                        curve_stack.push(cid.as_str());
-                    }
-                }
-            }
+            push_edge_touch(
+                tables,
+                eid.as_str(),
+                &mut touches,
+                &mut seen_edges,
+                &mut seen_vertices,
+                &mut curve_stack,
+            );
         }
         for &face in tables.children.stated_shell_faces(&shell.id) {
             push_indexed(
@@ -792,35 +804,14 @@ fn classify_single_region<'a>(
                             if let Some(use_curve) = &coedge.use_curve {
                                 curve_stack.push(use_curve.curve.as_str());
                             }
-                            let eid = coedge.edge.as_str();
-                            if seen_edges.insert(eid) {
-                                push_indexed(
-                                    &tables.edges,
-                                    eid,
-                                    ARENA_EDGE,
-                                    &mut touches.edges,
-                                    &mut touches.dangling,
-                                );
-                                if let Some(edge) = tables.edges.get(eid).copied() {
-                                    if let Some(ends) = &edge.ends {
-                                        push_vertex_touch(
-                                            tables,
-                                            ends.start.as_str(),
-                                            &mut touches,
-                                            &mut seen_vertices,
-                                        );
-                                        push_vertex_touch(
-                                            tables,
-                                            ends.end.as_str(),
-                                            &mut touches,
-                                            &mut seen_vertices,
-                                        );
-                                    }
-                                    if let Some(cid) = edge.curve() {
-                                        curve_stack.push(cid.as_str());
-                                    }
-                                }
-                            }
+                            push_edge_touch(
+                                tables,
+                                coedge.edge.as_str(),
+                                &mut touches,
+                                &mut seen_edges,
+                                &mut seen_vertices,
+                                &mut curve_stack,
+                            );
                         }
                     }
                 }
@@ -841,57 +832,43 @@ fn classify_single_region<'a>(
                 &mut touches.dangling,
             );
             if let Some(proc_surf) = tables.procedural_surfaces.get(sid).copied() {
-                match proc_surf.definition() {
-                    ProceduralSurfaceDefinition::LinearSweep(p) => {
-                        curve_stack.push(p.directrix().as_str());
+                let definition = proc_surf.definition();
+                match face_emit::emitted_surface_source(definition) {
+                    Some(face_emit::ProceduralCarrier::Curve(curve)) => curve_stack.push(curve),
+                    Some(face_emit::ProceduralCarrier::Surface(surface)) => {
+                        surface_stack.push(surface);
                     }
-                    ProceduralSurfaceDefinition::Extrusion(p) => {
-                        curve_stack.push(p.directrix().as_str());
-                    }
-                    ProceduralSurfaceDefinition::AxisRevolution(p) => {
-                        curve_stack.push(p.directrix().as_str());
-                    }
-                    ProceduralSurfaceDefinition::ParallelOffset(p) => {
-                        surface_stack.push(p.support().as_str());
-                    }
-                    ProceduralSurfaceDefinition::Offset(p) => {
-                        surface_stack.push(p.support().as_str());
-                    }
-                    ProceduralSurfaceDefinition::Subset(p) => {
-                        surface_stack.push(p.support().as_str());
-                    }
-                    ProceduralSurfaceDefinition::Replica { source, .. } => {
-                        surface_stack.push(source.as_str());
-                    }
-                    ProceduralSurfaceDefinition::CurveBounded {
-                        support,
-                        boundaries,
-                        boundary_pcurves,
-                        ..
-                    } => {
-                        surface_stack.push(support.as_str());
-                        for b in boundaries {
-                            curve_stack.push(b.as_str());
+                    None => match definition {
+                        ProceduralSurfaceDefinition::CurveBounded {
+                            support,
+                            boundaries,
+                            boundary_pcurves,
+                            ..
+                        } => {
+                            surface_stack.push(support.as_str());
+                            for b in boundaries {
+                                curve_stack.push(b.as_str());
+                            }
+                            for p in boundary_pcurves {
+                                push_indexed(
+                                    &tables.pcurves,
+                                    p.as_str(),
+                                    ARENA_PCURVE,
+                                    &mut touches.pcurves,
+                                    &mut touches.dangling,
+                                );
+                            }
                         }
-                        for p in boundary_pcurves {
-                            push_indexed(
-                                &tables.pcurves,
-                                p.as_str(),
-                                ARENA_PCURVE,
-                                &mut touches.pcurves,
-                                &mut touches.dangling,
-                            );
+                        ProceduralSurfaceDefinition::Ruled { first, second, .. } => {
+                            curve_stack.push(first.as_str());
+                            curve_stack.push(second.as_str());
                         }
-                    }
-                    ProceduralSurfaceDefinition::Ruled { first, second, .. } => {
-                        curve_stack.push(first.as_str());
-                        curve_stack.push(second.as_str());
-                    }
-                    ProceduralSurfaceDefinition::Sum(c) => {
-                        curve_stack.push(c.first().as_str());
-                        curve_stack.push(c.second().as_str());
-                    }
-                    _ => {}
+                        ProceduralSurfaceDefinition::Sum(c) => {
+                            curve_stack.push(c.first().as_str());
+                            curve_stack.push(c.second().as_str());
+                        }
+                        _ => {}
+                    },
                 }
             }
         }
@@ -916,25 +893,17 @@ fn classify_single_region<'a>(
                 }
             }
             if let Some(proc_curve) = tables.procedural_curves.get(cid).copied() {
-                match proc_curve.definition() {
-                    ProceduralCurveDefinition::Subset(p) => {
-                        curve_stack.push(p.source().as_str());
-                    }
-                    ProceduralCurveDefinition::Replica { source, .. } => {
-                        curve_stack.push(source.as_str());
-                    }
-                    ProceduralCurveDefinition::SpatialOffset(p) => {
-                        curve_stack.push(p.source().as_str());
-                    }
-                    ProceduralCurveDefinition::Intersection { context, .. }
-                    | ProceduralCurveDefinition::Law { context, .. } => {
-                        for side in context.sides() {
-                            if let Some(s) = &side.surface {
-                                surface_stack.push(s.as_str());
-                            }
+                let definition = proc_curve.definition();
+                if let Some(source) = face_emit::emitted_curve_source(definition) {
+                    curve_stack.push(source);
+                } else if let ProceduralCurveDefinition::Intersection { context, .. }
+                | ProceduralCurveDefinition::Law { context, .. } = definition
+                {
+                    for side in context.sides() {
+                        if let Some(s) = &side.surface {
+                            surface_stack.push(s.as_str());
                         }
                     }
-                    _ => {}
                 }
             }
         }
@@ -982,15 +951,10 @@ fn classify_regions<'a>(builder: &Builder<'a>, regions: &[RegionItem<'a>]) -> Ve
     let mut self_contained = vec![true; regions.len()];
     let mut plans = Vec::with_capacity(regions.len());
 
-    for (reg_idx, (mut plan, touches)) in entries.into_iter().enumerate() {
+    for (reg_idx, (plan, touches)) in entries.into_iter().enumerate() {
         let reg_u32 = u32::try_from(reg_idx).unwrap_or(u32::MAX - 2);
-        if plan.may_be_surface_set()
-            && builder
-                .qualifying_surface_set_faces(plan.shells())
-                .is_some()
-        {
-            plan.eligible = false;
-        }
+        let mut plan = plan.with_set_faces(builder);
+        plan.eligible &= plan.set_faces.is_none();
         plans.push(plan);
         for idx in touches.shells {
             mark_dense_owner(&mut shell_owners, idx, reg_u32, &mut self_contained);
@@ -1056,13 +1020,8 @@ enum ChunkOutcome<'a> {
 
 enum ChunkLoss {
     Direct(StepLossCode, String),
-    TopologyRelation {
-        identity: String,
-        code: StepLossCode,
-        message: String,
-    },
-    RegionRelation {
-        region: String,
+    Relation {
+        region: Option<String>,
         identity: String,
         code: StepLossCode,
         message: String,
@@ -1126,46 +1085,22 @@ impl ChunkEmitter {
 
     fn parse_pieces(&mut self, input: &str) -> (usize, usize) {
         let piece_start = self.pieces.len();
-        let bytes = input.as_bytes();
-        let mut quoted = false;
         let mut lit_start = 0_usize;
-        let mut i = 0_usize;
         let op_count = self.ops.len();
-        while i < bytes.len() {
-            if bytes[i] == b'\'' {
-                quoted = !quoted;
-                i += 1;
-                continue;
-            }
-            if bytes[i] == b'#' && !quoted {
-                let mut pos = i + 1;
-                let mut val = 0_usize;
-                let mut overflow = false;
-                while pos < bytes.len() && bytes[pos].is_ascii_digit() {
-                    let digit = usize::from(bytes[pos] - b'0');
-                    match val.checked_mul(10).and_then(|v| v.checked_add(digit)) {
-                        Some(next) => val = next,
-                        None => overflow = true,
-                    }
-                    pos += 1;
+        for (range, index) in instance_tokens(input) {
+            if index < op_count {
+                if range.start > lit_start {
+                    let t_start = checked_span_u32(self.text.len(), &mut self.span_overflow);
+                    self.text.push_str(&input[lit_start..range.start]);
+                    let t_end = checked_span_u32(self.text.len(), &mut self.span_overflow);
+                    self.pieces.push(ChunkPiece::Lit(t_start, t_end));
                 }
-                if pos > i + 1 && !overflow && val >= 1 && val <= op_count {
-                    if i > lit_start {
-                        let t_start = checked_span_u32(self.text.len(), &mut self.span_overflow);
-                        self.text.push_str(&input[lit_start..i]);
-                        let t_end = checked_span_u32(self.text.len(), &mut self.span_overflow);
-                        self.pieces.push(ChunkPiece::Lit(t_start, t_end));
-                    }
-                    let local_ref = checked_span_u32(val - 1, &mut self.span_overflow);
-                    self.pieces.push(ChunkPiece::LocalRef(local_ref));
-                    i = pos;
-                    lit_start = i;
-                    continue;
-                }
+                let local_ref = checked_span_u32(index, &mut self.span_overflow);
+                self.pieces.push(ChunkPiece::LocalRef(local_ref));
+                lit_start = range.end;
             }
-            i += 1;
         }
-        if lit_start < bytes.len() {
+        if lit_start < input.len() {
             let t_start = checked_span_u32(self.text.len(), &mut self.span_overflow);
             self.text.push_str(&input[lit_start..]);
             let t_end = checked_span_u32(self.text.len(), &mut self.span_overflow);
@@ -1176,15 +1111,8 @@ impl ChunkEmitter {
 }
 
 impl StepEmit for ChunkEmitter {
-    fn operator_2d_entity(&self) -> &'static str {
-        match self.schema {
-            StepSchema::Ap203Edition1 => "CARTESIAN_TRANSFORMATION_OPERATOR",
-            _ => "CARTESIAN_TRANSFORMATION_OPERATOR_2D",
-        }
-    }
-
-    fn supports_operator_3d(&self) -> bool {
-        !matches!(self.schema, StepSchema::Ap203Edition1)
+    fn schema(&self) -> StepSchema {
+        self.schema
     }
 
     fn non_finite_mark(&self) -> NonFiniteMark {
@@ -1195,15 +1123,12 @@ impl StepEmit for ChunkEmitter {
     }
 
     fn take_non_finite_since(&mut self, mark: NonFiniteMark) -> bool {
-        let mut fresh = false;
-        for (_, answered) in self.non_finite_ops.iter_mut().skip(mark.non_finite) {
-            fresh |= !*answered;
-            *answered = true;
-        }
-        if fresh {
-            self.discarded_op_ranges.push(mark.line..self.ops.len());
-        }
-        fresh
+        take_non_finite_since(
+            &mut self.non_finite_ops,
+            mark,
+            self.ops.len(),
+            &mut self.discarded_op_ranges,
+        )
     }
 
     fn emit_with(&mut self, tally: &'static str, body: impl FnOnce(&mut String)) -> Ref {
@@ -1227,34 +1152,16 @@ impl StepEmit for ChunkEmitter {
     }
 
     fn coordinates(&mut self, direction: bool, values: &[f64]) -> Ref {
-        let tally = if direction {
-            "DIRECTION"
-        } else {
-            "CARTESIAN_POINT"
-        };
-        let key = CoordinateKey {
-            direction,
-            bits: std::array::from_fn(|i| values.get(i).copied().unwrap_or(f64::NAN).to_bits()),
-        };
-        let finite = values.iter().all(|v| v.is_finite());
+        let (key, hash, finite) = coordinate_key(direction, values);
         if finite {
             if let Some(&r) = self.local_coords.get(&key) {
                 return r;
             }
         }
         let start = self.text.len();
-        self.text.push_str(tally);
-        self.text.push_str("('',(");
-        for (i, &value) in values.iter().enumerate() {
-            if i > 0 {
-                self.text.push(',');
-            }
-            Emitter::push_real(&mut self.text, value);
-        }
-        self.text.push_str("))");
+        push_coordinate(&mut self.text, direction, values);
         let end = self.text.len();
         let op_idx = self.ops.len();
-        let hash = FastBuildHasher::default().hash_one(key);
         self.ops.push(ChunkOp::Coord {
             key,
             hash,
@@ -1281,9 +1188,7 @@ impl StepEmit for ChunkEmitter {
             });
         }
         self.key_scratch.clear();
-        self.key_scratch.push_str(type_);
-        self.key_scratch.push('|');
-        self.key_scratch.push_str(params);
+        push_intern_key(&mut self.key_scratch, type_, params);
         if let Some(&r) = self.local_interned.get(&self.key_scratch) {
             return r;
         }
@@ -1338,12 +1243,10 @@ struct RegionChunk<'a> {
     unknown_surface_faces: BTreeSet<&'a str>,
     unsplit_open_edges: BTreeSet<&'a str>,
     fitted_surface_pcurves: BTreeSet<&'a str>,
-    elliptical_cone_net_surfaces: BTreeSet<&'a str>,
     elliptical_cone_net_pcurves: BTreeSet<&'a str>,
     unwritten_pcurve_carriers: BTreeSet<&'a str>,
     losses: Vec<ChunkLoss>,
-    edge_split_error: Option<CodecError>,
-    surface_error: Option<CodecError>,
+    fatal_error: Option<CodecError>,
     consumed_approximations: Vec<(AheadKind, &'a str)>,
     shells: WrittenShells,
 }
@@ -1367,6 +1270,23 @@ struct RegionChunkRunner<'t, 'a, 'c> {
 }
 
 impl<'t, 'a, 'c> RegionChunkRunner<'t, 'a, 'c> {
+    fn record_relation_loss(
+        &mut self,
+        region: Option<&str>,
+        identity: String,
+        code: StepLossCode,
+        message: String,
+    ) {
+        if self.local_topology_relation_losses.insert(identity.clone()) {
+            self.chunk.losses.push(ChunkLoss::Relation {
+                region: region.map(str::to_owned),
+                identity,
+                code,
+                message,
+            });
+        }
+    }
+
     fn new(
         tables: &'t ModelTables<'a>,
         approximations: ApproximatorView<'t, 'a>,
@@ -1407,12 +1327,10 @@ impl<'t, 'a, 'c> RegionChunkRunner<'t, 'a, 'c> {
                 unknown_surface_faces: BTreeSet::new(),
                 unsplit_open_edges: BTreeSet::new(),
                 fitted_surface_pcurves: BTreeSet::new(),
-                elliptical_cone_net_surfaces: BTreeSet::new(),
                 elliptical_cone_net_pcurves: BTreeSet::new(),
                 unwritten_pcurve_carriers: BTreeSet::new(),
                 losses: Vec::new(),
-                edge_split_error: None,
-                surface_error: None,
+                fatal_error: None,
                 consumed_approximations: Vec::new(),
                 shells: WrittenShells::default(),
             },
@@ -1452,33 +1370,11 @@ impl<'a> EmitStore<'a> for RegionChunkRunner<'_, 'a, '_> {
         self.chunk.surface_refs.insert(id, written);
     }
 
-    fn surface_chart(&self, surface_id: &str) -> Option<UnsignedChart> {
+    fn surface_side(&self, surface_id: &str) -> Side {
         self.chunk
             .surface_refs
             .get(surface_id)
-            .and_then(|surface| surface.chart)
-    }
-
-    fn surface_normal_reversed(&self, surface_id: &str) -> bool {
-        self.chunk
-            .surface_refs
-            .get(surface_id)
-            .is_some_and(|surface| surface.reversed_normal)
-    }
-
-    fn surface_is_fitted_helix(&self, surface_id: &str) -> bool {
-        self.tables
-            .procedural_surfaces
-            .get(surface_id)
-            .is_some_and(|procedural| {
-                self.chunk
-                    .fitted_helix_surfaces
-                    .contains(procedural.id.as_str())
-            })
-    }
-
-    fn surface_is_elliptical_cone_net(&self, surface_id: &str) -> bool {
-        self.chunk.elliptical_cone_net_surfaces.contains(surface_id)
+            .map_or_else(Side::default, |surface| surface.side)
     }
 
     fn get_curve(&mut self, id: &'a str) -> Option<Ref> {
@@ -1663,7 +1559,7 @@ impl<'a> EmitStore<'a> for RegionChunkRunner<'_, 'a, '_> {
         if let Some(chart) = self.approximations.chart_on_edge_vertices_ro(curve_id) {
             return Some((chart, None));
         }
-        if geometry::curve_is_supported(geometry) {
+        if geometry::curve_is_supported(geometry, self.tables.schema.supports_operator_3d()) {
             return geometry.solved().cloned().map(|g| (g, None));
         }
         let procedural = self.tables.procedural_curves.get(curve_id)?.id.as_str();
@@ -1753,10 +1649,6 @@ impl<'a> EmitStore<'a> for RegionChunkRunner<'_, 'a, '_> {
         self.chunk.fitted_surface_pcurves.insert(id);
     }
 
-    fn record_elliptical_cone_net_surface(&mut self, id: &'a str) {
-        self.chunk.elliptical_cone_net_surfaces.insert(id);
-    }
-
     fn record_elliptical_cone_net_pcurve(&mut self, id: &'a str) {
         self.chunk.elliptical_cone_net_pcurves.insert(id);
     }
@@ -1765,12 +1657,8 @@ impl<'a> EmitStore<'a> for RegionChunkRunner<'_, 'a, '_> {
         self.chunk.unwritten_pcurve_carriers.insert(id);
     }
 
-    fn record_edge_split_error(&mut self, error: CodecError) {
-        self.chunk.edge_split_error.get_or_insert(error);
-    }
-
-    fn record_surface_error(&mut self, error: CodecError) {
-        self.chunk.surface_error.get_or_insert(error);
+    fn record_fatal_error(&mut self, error: CodecError) {
+        self.chunk.fatal_error.get_or_insert(error);
     }
 
     fn topology_relation_loss_count(&self) -> usize {
@@ -1782,13 +1670,7 @@ impl<'a> EmitStore<'a> for RegionChunkRunner<'_, 'a, '_> {
     }
 
     fn topology_relation_loss(&mut self, identity: String, code: StepLossCode, message: String) {
-        if self.local_topology_relation_losses.insert(identity.clone()) {
-            self.chunk.losses.push(ChunkLoss::TopologyRelation {
-                identity,
-                code,
-                message,
-            });
-        }
+        self.record_relation_loss(None, identity, code, message);
     }
 
     fn region_relation_loss(
@@ -1798,14 +1680,7 @@ impl<'a> EmitStore<'a> for RegionChunkRunner<'_, 'a, '_> {
         code: StepLossCode,
         message: String,
     ) {
-        if self.local_topology_relation_losses.insert(identity.clone()) {
-            self.chunk.losses.push(ChunkLoss::RegionRelation {
-                region: region.to_owned(),
-                identity,
-                code,
-                message,
-            });
-        }
+        self.record_relation_loss(Some(region), identity, code, message);
     }
 
     fn loss(&mut self, code: StepLossCode, message: String) {
@@ -1842,10 +1717,7 @@ fn emit_brep_region_chunk<'a>(
     if runner.needs_serial {
         return ChunkOutcome::NeedsSerial;
     }
-    if runner.chunk.edge_split_error.is_some()
-        || runner.chunk.surface_error.is_some()
-        || context.resource_refusal().is_some()
-    {
+    if runner.chunk.fatal_error.is_some() || context.resource_refusal().is_some() {
         return ChunkOutcome::NeedsSerial;
     }
     ChunkOutcome::Ready(Box::new(runner.chunk))

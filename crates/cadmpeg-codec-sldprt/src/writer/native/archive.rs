@@ -8,17 +8,13 @@
 //! The `ResolvedFeatures` stream continues the map its `Config-N` stream ended
 //! with ([`Archive::continuing`]).
 
+use crate::framed_string::MARKER as STRING_MARKER;
+use crate::word::{back_ref_bytes, class_tag_bytes};
 use std::collections::BTreeMap;
 
 use cadmpeg_core::CodecError;
 
 pub(super) const FIRST_INDEX: u32 = 2;
-
-/// The class tag `0x8000 | index` reaches index `0x7ffe`; a larger index
-/// writes `0x7fff` and a u32.
-const LONG_TAG: u16 = 0x7fff;
-
-const STRING_MARKER: [u8; 3] = [0xff, 0xfe, 0xff];
 
 /// A `CString` length byte of `ff` is followed by a u16 length.
 const LONG_STRING: u8 = 0xff;
@@ -70,24 +66,17 @@ impl Archive {
         }
     }
 
-    pub(super) fn count16(&mut self, value: usize, field: &'static str) -> u16 {
-        match u16::try_from(value) {
-            Ok(count) => count,
-            Err(_) => {
-                self.overflow.get_or_insert(field);
-                0
-            }
-        }
-    }
-
-    pub(super) fn count32(&mut self, value: usize, field: &'static str) -> u32 {
-        match u32::try_from(value) {
-            Ok(count) => count,
-            Err(_) => {
-                self.overflow.get_or_insert(field);
-                0
-            }
-        }
+    /// `value` as the integer of its field, or `0` and the refusal of
+    /// [`Self::finish`] where it does not fit.
+    pub(super) fn count<T: TryFrom<usize> + Default>(
+        &mut self,
+        value: usize,
+        field: &'static str,
+    ) -> T {
+        T::try_from(value).unwrap_or_else(|_| {
+            self.overflow.get_or_insert(field);
+            T::default()
+        })
     }
 
     pub(super) fn len(&self) -> usize {
@@ -107,7 +96,7 @@ impl Archive {
             self.map.next += 1;
             self.u16(u16::MAX);
             self.u16(schema);
-            let name = self.count16(class.len(), "class name");
+            let name = self.count(class.len(), "class name");
             self.u16(name);
             self.bytes.extend_from_slice(class.as_bytes());
         }
@@ -117,23 +106,11 @@ impl Archive {
     }
 
     fn tag(&mut self, index: u32) {
-        match u16::try_from(index) {
-            Ok(short) if short < LONG_TAG => self.u16(0x8000 | short),
-            _ => {
-                self.u16(LONG_TAG);
-                self.u32(0x8000_0000 | index);
-            }
-        }
+        self.bytes.extend(class_tag_bytes(index));
     }
 
     pub(super) fn reference(&mut self, index: u32) {
-        match u16::try_from(index) {
-            Ok(short) if short < LONG_TAG => self.u16(short),
-            _ => {
-                self.u16(LONG_TAG);
-                self.u32(index);
-            }
-        }
+        self.bytes.extend(back_ref_bytes(index));
     }
 
     pub(super) fn null(&mut self) {
@@ -161,7 +138,6 @@ impl Archive {
     }
 
     pub(super) fn f64(&mut self, value: f64) {
-        let value = if value == 0.0 { 0.0 } else { value };
         self.bytes.extend_from_slice(&value.to_le_bytes());
     }
 
@@ -194,7 +170,7 @@ impl Archive {
             Ok(short) if short < LONG_STRING => self.u8(short),
             _ => {
                 self.u8(LONG_STRING);
-                let length = self.count16(units.len(), "CString length");
+                let length = self.count(units.len(), "CString length");
                 self.u16(length);
             }
         }

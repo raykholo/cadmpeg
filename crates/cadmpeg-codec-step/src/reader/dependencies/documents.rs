@@ -231,15 +231,17 @@ pub(super) fn decode(
         ctx.charge_entities(1, "step_document_reference_decode")?;
         *admitted_ir_entities += 1;
         ir.model.attributes.push(SourceAttribute {
-            id: AttributeId::from(ids::data(
-                kind!("document_reference"),
-                IdentityKey::from(link.source_record)
-                    .dash(key_word!("definition"))
-                    .dash(link.step),
-            )),
-            target: AttributeTarget::ProductDefinition(link.definition.clone()).into(),
-            name: "document_reference".to_owned(),
             values: link.values(document),
+            ..SourceAttribute::new(
+                AttributeId::from(ids::data(
+                    kind!("document_reference"),
+                    IdentityKey::from(link.source_record)
+                        .dash(key_word!("definition"))
+                        .dash(link.step),
+                )),
+                AttributeTarget::ProductDefinition(link.definition.clone()).into(),
+                "document_reference".to_owned(),
+            )
         });
     }
     for id in &carried {
@@ -831,7 +833,11 @@ fn document_name(document: &Document) -> String {
 }
 
 fn document_note(document: &Document, source: Option<&str>) -> String {
-    let mut note = format!("external document {}", document_name(document));
+    let mut note = format!(
+        "{}{}",
+        super::EXTERNAL_DOCUMENT_NOTE_PREFIX,
+        document_name(document)
+    );
     if let Some(source) = source {
         note.push_str(" from ");
         note.push_str(source);

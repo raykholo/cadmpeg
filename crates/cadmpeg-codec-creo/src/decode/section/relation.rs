@@ -192,6 +192,14 @@ pub(in crate::decode) enum SectionRelationKind {
 }
 
 impl SectionRelationKind {
+    /// The relation of a line whose coordinate `fixed` is one value.
+    pub(in crate::decode) fn fixed_line(fixed: SectionAxis, entity: SketchEntityId) -> Self {
+        match fixed {
+            SectionAxis::U => Self::Vertical { entity },
+            SectionAxis::V => Self::Horizontal { entity },
+        }
+    }
+
     pub(in crate::decode) fn is_stated(&self) -> bool {
         match self {
             Self::ProjectedCopy { source, result } => source != result,
@@ -420,9 +428,7 @@ impl SectionRelationKind {
             _ => return Ok(()),
         };
         for length in lengths {
-            *length = Length::new(length.get() * scale.get()).ok_or_else(|| {
-                CodecError::NotImplemented("Creo scaled length must be finite".into())
-            })?;
+            crate::decode::build::units::scale_length(length, scale)?;
         }
         Ok(())
     }
@@ -509,7 +515,7 @@ mod tests {
         let stored = relation(distance(f64::MAX)).expect("stated distance");
         assert!(matches!(
             SectionRelation::read(stored, PositiveReal::new(25.4)),
-            Err(CodecError::NotImplemented(_))
+            Err(CodecError::Malformed(_))
         ));
     }
 

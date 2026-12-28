@@ -26,7 +26,7 @@ fn decode(kind: &str, parameters: &Value, evaluated: Value) -> (crate::reader::M
     });
     let mut report = Report::default();
     let model = read_bytes(Path::new("synthetic.onshape-bundle"), &bytes, &mut report).unwrap();
-    let validation = cadmpeg_ir::validate::validate_neutral(&model.ir).unwrap();
+    let validation = cadmpeg_check::validate::validate_neutral(&model.ir).unwrap();
     assert!(
         !validation
             .findings

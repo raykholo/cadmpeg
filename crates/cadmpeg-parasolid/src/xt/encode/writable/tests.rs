@@ -217,18 +217,15 @@ fn an_unreferenced_opaque_carrier_is_omitted_and_named() {
 
     let mut ir = cube();
     let curve = CurveId::mint("test:model:curve#opaque").expect("identity grammar");
-    ir.geometry.curves.push(Curve {
-        parameter_range: None,
-        id: curve.clone(),
-        geometry: CurveGeometry::Solved(SolvedCurveGeometry::Unknown { record: None }),
-        source_object: None,
-    });
+    ir.geometry.curves.push(Curve::new(
+        curve.clone(),
+        CurveGeometry::Solved(SolvedCurveGeometry::Unknown { record: None }),
+    ));
     let surface = SurfaceId::mint("test:model:surface#opaque").expect("identity grammar");
-    ir.geometry.surfaces.push(Surface {
-        id: surface.clone(),
-        geometry: SurfaceGeometry::Solved(SolvedSurfaceGeometry::Unknown { record: None }),
-        source_object: None,
-    });
+    ir.geometry.surfaces.push(Surface::new(
+        surface.clone(),
+        SurfaceGeometry::Solved(SolvedSurfaceGeometry::Unknown { record: None }),
+    ));
     let writable = writable_model(&ir).expect("the model is writable");
     assert_eq!(
         writable.ir.geometry.curves.len(),
@@ -285,6 +282,44 @@ fn an_edge_on_an_opaque_curve_states_no_curve() {
 }
 
 #[test]
+fn an_edge_on_the_offset_of_an_ellipse_states_a_fitted_curve() {
+    use cadmpeg_ir::eval::admission::EvaluationAdmission;
+
+    let mut ir = cube();
+    let [low, high] = ir.geometry.edges[0]
+        .param_range()
+        .expect("a bounded edge")
+        .get();
+    let owner = cadmpeg_test_support::cacheless::state_first_edge_as_an_ellipse_offset(&mut ir);
+    let writable = writable_model(&ir).expect("the model is writable");
+    assert_eq!(writable.fitted_curves, [owner.to_string()]);
+    assert!(writable.opaque.edge_curves.is_empty());
+    assert!(writable.reduced.is_empty());
+    let written = writable
+        .ir
+        .geometry
+        .curves
+        .iter()
+        .find(|curve| curve.id == owner)
+        .expect("the edge keeps its curve");
+    let index = cadmpeg_ir::index::ModelIndex::build(&ir);
+    for share in [0.0, 0.3, 0.5, 0.9, 1.0] {
+        let at = low + (high - low) * share;
+        let expected = cadmpeg_ir::eval::model_curve_point_by_id(
+            EvaluationAdmission::Standard,
+            &index,
+            &owner,
+            at,
+        )
+        .expect("the offset has a point");
+        let found = super::curve_point(&written.geometry, at)
+            .expect("no refusal")
+            .expect("the fitted curve has a point");
+        assert!(found.get().distance(expected.get()) <= ir.tolerances.linear.get());
+    }
+}
+
+#[test]
 fn a_face_on_an_opaque_surface_is_omitted_and_its_solid_states_a_sheet() {
     use cadmpeg_ir::topology::BodyKind;
     let mut ir = cube();
@@ -329,11 +364,12 @@ fn a_blend_on_an_opaque_support_is_omitted_with_its_face() {
     use cadmpeg_ir::ids::{ProceduralSurfaceId, SurfaceId};
     let mut ir = cube();
     let opaque = SurfaceId::mint("test:model:surface#opaque").expect("identity grammar");
-    ir.geometry.surfaces.push(cadmpeg_ir::geometry::Surface {
-        id: opaque.clone(),
-        geometry: SurfaceGeometry::Solved(SolvedSurfaceGeometry::Unknown { record: None }),
-        source_object: None,
-    });
+    ir.geometry
+        .surfaces
+        .push(cadmpeg_ir::geometry::Surface::new(
+            opaque.clone(),
+            SurfaceGeometry::Solved(SolvedSurfaceGeometry::Unknown { record: None }),
+        ));
     let construction = ProceduralSurfaceId::mint("test:model:blend#0").expect("identity grammar");
     let blend = cadmpeg_ir::geometry::surface_payloads::BlendSurfacePayload::try_new(
         [
@@ -403,11 +439,7 @@ fn cube_with_polar_pcurve() -> (CadIr, cadmpeg_ir::ids::PcurveId) {
         geometry: PcurveGeometry::PolarHarmonic(geometry),
         metadata: PcurveMetadata::default(),
     });
-    ir.geometry.coedges[0].pcurves = vec![PcurveUse {
-        pcurve: id.clone(),
-        isoparametric: None,
-        parameter_range: None,
-    }];
+    ir.geometry.coedges[0].pcurves = vec![PcurveUse::new(id.clone())];
     (ir, id)
 }
 
@@ -501,14 +533,13 @@ fn an_offset_support_stays_while_its_offset_is_written() {
         ));
         let support =
             SurfaceId::mint(format!("test:model:support#{ordinal}")).expect("identity grammar");
-        ir.geometry.surfaces.push(Surface {
-            id: support.clone(),
-            geometry: SurfaceGeometry::Procedural {
+        ir.geometry.surfaces.push(Surface::new(
+            support.clone(),
+            SurfaceGeometry::Procedural {
                 construction: sweep,
                 cache: None,
             },
-            source_object: None,
-        });
+        ));
         let construction = ProceduralSurfaceId::mint(format!("test:model:offset#{ordinal}"))
             .expect("identity grammar");
         ir.geometry.procedural_surfaces.push(ProceduralSurface::new(
@@ -524,14 +555,13 @@ fn an_offset_support_stays_while_its_offset_is_written() {
         ));
         let surface =
             SurfaceId::mint(format!("test:model:offset-surf#{ordinal}")).expect("identity grammar");
-        ir.geometry.surfaces.push(Surface {
-            id: surface.clone(),
-            geometry: SurfaceGeometry::Procedural {
+        ir.geometry.surfaces.push(Surface::new(
+            surface.clone(),
+            SurfaceGeometry::Procedural {
                 construction,
                 cache: None,
             },
-            source_object: None,
-        });
+        ));
         (support, surface)
     };
     let (kept_support, kept) = offset_over(&mut ir, 0);
@@ -715,14 +745,13 @@ fn push_blend(
         ProceduralSurfaceDefinition::Blend(blend),
         None,
     ));
-    ir.geometry.surfaces.push(Surface {
-        id: surface.clone(),
-        geometry: SurfaceGeometry::Procedural {
+    ir.geometry.surfaces.push(Surface::new(
+        surface.clone(),
+        SurfaceGeometry::Procedural {
             construction,
             cache: None,
         },
-        source_object: None,
-    });
+    ));
     surface
 }
 
@@ -764,15 +793,13 @@ fn an_unreferenced_cacheless_surface_curve_is_omitted_as_a_surface_curve() {
     let construction =
         ProceduralCurveId::mint("test:model:surface-curve#0").expect("identity grammar");
     let curve = CurveId::mint("test:model:surface-curve-carrier#0").expect("identity grammar");
-    ir.geometry.curves.push(Curve {
-        parameter_range: None,
-        id: curve.clone(),
-        geometry: CurveGeometry::Procedural {
+    ir.geometry.curves.push(Curve::new(
+        curve.clone(),
+        CurveGeometry::Procedural {
             construction: construction.clone(),
             cache: None,
         },
-        source_object: None,
-    });
+    ));
     let pcurve = PcurveGeometry::Nurbs {
         nurbs: PcurveNurbs::from_lanes(
             1,
@@ -796,11 +823,9 @@ fn an_unreferenced_cacheless_surface_curve_is_omitted_as_a_surface_curve() {
                                 IntcurveSupportSide {
                                     surface: Some(surface),
                                     pcurve: Some(pcurve.into()),
+                                    ..IntcurveSupportSide::new()
                                 },
-                                IntcurveSupportSide {
-                                    surface: None,
-                                    pcurve: None,
-                                },
+                                IntcurveSupportSide::new(),
                             ],
                             [0.0, 1.0],
                             [Vec::new(), Vec::new(), Vec::new()],
@@ -978,6 +1003,40 @@ fn a_shell_that_face_omission_disconnects_splits_into_connected_shells() {
             .map(|region| region.stated_shells().count())
             .sum::<usize>(),
         2
+    );
+}
+
+#[test]
+fn omitting_opaque_faces_drops_orphaned_points() {
+    use cadmpeg_ir::ids::PointId;
+    use cadmpeg_ir::topology::Point;
+
+    let mut ir = cube();
+    // Add an unrelated free point that no vertex references.
+    let free_point = PointId::mint("test:model:point#free").expect("identity grammar");
+    ir.geometry.points.push(Point::new(
+        free_point.clone(),
+        FinitePoint3::new(Point3::new(9.0, 9.0, 9.0)).expect("finite"),
+        None,
+    ));
+    // Mark every surface opaque so every face, edge, and vertex is omitted.
+    for surface in &mut ir.geometry.surfaces {
+        surface.geometry = SurfaceGeometry::Solved(SolvedSurfaceGeometry::Unknown { record: None });
+    }
+    let writable = writable_model(&ir).expect("the model is writable");
+    assert!(writable.ir.geometry.faces.is_empty());
+    assert!(writable.ir.geometry.edges.is_empty());
+    assert!(writable.ir.geometry.vertices.is_empty());
+    assert_eq!(
+        writable
+            .ir
+            .geometry
+            .points
+            .iter()
+            .map(|point| &point.id)
+            .collect::<Vec<_>>(),
+        vec![&free_point],
+        "only the unrelated free point should remain"
     );
 }
 

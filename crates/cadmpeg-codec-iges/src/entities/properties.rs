@@ -3,12 +3,13 @@
 //! its property group.
 
 use crate::directory::DirectoryEntry;
-use crate::parameter::{ParameterRecord, TrailingPointerAnalysis};
+use crate::parameter::{trailing_groups, ParameterRecord, ResolvedGroups, TrailingPointerAnalysis};
 use cadmpeg_ir::units::FiniteVector;
 use std::collections::BTreeMap;
 
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub(crate) enum PropertyValue<'a> {
+    LevelFunction(&'a [u8]),
     Name(&'a [u8]),
     Size(FiniteVector<2>),
     Units(i64, &'a [u8]),
@@ -17,6 +18,7 @@ pub(crate) enum PropertyValue<'a> {
 pub(crate) fn property_value(form: i64, record: &ParameterRecord) -> Option<PropertyValue<'_>> {
     let text = |index| record.string(index).filter(|text| !text.is_empty());
     match (form, record.integer(1)?) {
+        (3, 2) => text(3).map(PropertyValue::LevelFunction),
         (15, 1) => text(2).map(PropertyValue::Name),
         (16, 2) => {
             FiniteVector::new([record.number(2)?, record.number(3)?]).map(PropertyValue::Size)
@@ -78,8 +80,5 @@ pub(crate) fn attached_properties(
     trailing_pointer_analysis: &BTreeMap<u32, TrailingPointerAnalysis>,
     owner: u32,
 ) -> &[u32] {
-    match trailing_pointer_analysis.get(&owner) {
-        Some(TrailingPointerAnalysis::Unambiguous(groups)) => groups.properties(),
-        _ => &[],
-    }
+    trailing_groups(trailing_pointer_analysis, owner).map_or(&[], ResolvedGroups::properties)
 }

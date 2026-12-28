@@ -167,6 +167,9 @@ fn an_arc_box_reaches_the_axis_points_that_the_arc_passes() {
             assert!((found - wanted).abs() <= EPS_CHORD_DISTANCE, "{segment:?}");
         }
     }
+    let [low, high] = arc(6.0, 1.0 + TAU).bounds();
+    assert_eq!(high.u, 2.0);
+    assert!(low.u > 1.5 && low.v < 2.0 && high.v > 2.8);
     assert_eq!(
         arc(0.3, 0.3 + TAU).bounds(),
         [Point2::new(0.0, 1.0), Point2::new(2.0, 3.0)]
@@ -565,4 +568,17 @@ fn a_tangent_far_from_the_origin_has_no_pair_of_crossings() {
         line_circle_intersections(chord.0, chord.1, Point2::new(591.8, -860.7), 0.75).is_some()
     );
     assert!(crossings(&circle, chord).is_empty());
+}
+
+#[test]
+fn chord_crossings_keeps_crossing_rounded_just_outside_arc_end() {
+    let start_angle = 0.3_f64;
+    let end_angle = 1.2_f64;
+    let arc = arc_of((0.0, 0.0), 1.0, start_angle, end_angle);
+    let slightly_before_start = on_circle(Point2::new(0.0, 0.0), 1.0, start_angle - 1.0e-15);
+    let chord = (
+        Point2::new(0.0, 0.0),
+        Point2::new(slightly_before_start.u * 2.0, slightly_before_start.v * 2.0),
+    );
+    assert_eq!(crossings(&arc, chord).len(), 1);
 }

@@ -14,18 +14,16 @@ use crate::decode::source_carriers::SourceUnitCarriers;
 fn thickened_feature() -> SourceUnitCarriers {
     let id = |id| cadmpeg_ir::design::ids::FeatureId::mint(id).expect("identity grammar");
     let mut carriers = SourceUnitCarriers::default();
-    carriers
-        .admit_feature(FeatureRecord::new(
-            id("creo:model:feature#10"),
-            Operation::Thicken(Thicken {
-                faces: Operand::generated(
-                    vec![(id("creo:model:feature#50"), 7)],
-                    "creo:generated-face#7".to_string(),
-                ),
-                offset: None,
-            }),
-        ))
-        .expect("feature admission");
+    carriers.admit_feature(FeatureRecord::new(
+        id("creo:model:feature#10"),
+        Operation::Thicken(Thicken {
+            faces: Operand::generated(
+                vec![(id("creo:model:feature#50"), 7)],
+                "creo:generated-face#7".to_string(),
+            ),
+            offset: None,
+        }),
+    ));
     carriers
 }
 
@@ -34,15 +32,9 @@ fn suffix_refresh_follows_an_earlier_producers_generated_input() {
     let scan = crate::test_support::empty_container_scan();
     let mut ir = CadIr::empty();
     let body = BodyId::mint("creo:feature:extrusion#50:body".to_string()).unwrap();
-    ir.geometry.bodies.push(Body {
-        id: body.clone(),
-        kind: BodyKind::Solid,
-        transform: None,
-        name: None,
-        color: None,
-        visible: None,
-        unstated: None,
-    });
+    ir.geometry
+        .bodies
+        .push(Body::new(body.clone(), BodyKind::Solid));
     let mut carriers = thickened_feature();
     let mut positions = BTreeMap::new();
     assert!(!FeatureOutputIndex::index_features(
@@ -51,18 +43,16 @@ fn suffix_refresh_follows_an_earlier_producers_generated_input() {
         0
     ));
     let id = |id| cadmpeg_ir::design::ids::FeatureId::mint(id).unwrap();
-    carriers
-        .admit_feature(FeatureRecord::new(
-            id("creo:model:feature#20"),
-            Operation::Thicken(Thicken {
-                faces: Operand::generated(
-                    vec![(id("creo:model:feature#10"), 8)],
-                    "creo:generated-face#8".to_string(),
-                ),
-                offset: None,
-            }),
-        ))
-        .unwrap();
+    carriers.admit_feature(FeatureRecord::new(
+        id("creo:model:feature#20"),
+        Operation::Thicken(Thicken {
+            faces: Operand::generated(
+                vec![(id("creo:model:feature#10"), 8)],
+                "creo:generated-face#8".to_string(),
+            ),
+            offset: None,
+        }),
+    ));
     assert!(!FeatureOutputIndex::index_features(
         &mut positions,
         carriers.features(),
@@ -101,16 +91,11 @@ fn consuming_features(consumers: &[(u32, &[u32])]) -> Vec<FeatureRecord> {
 }
 
 fn extrusion_body(feature_id: u32) -> Body {
-    Body {
-        id: BodyId::mint(format!("creo:feature:extrusion#{feature_id}:body"))
+    Body::new(
+        BodyId::mint(format!("creo:feature:extrusion#{feature_id}:body"))
             .expect("identity grammar"),
-        kind: BodyKind::Solid,
-        transform: None,
-        name: None,
-        color: None,
-        visible: None,
-        unstated: None,
-    }
+        BodyKind::Solid,
+    )
 }
 
 #[test]

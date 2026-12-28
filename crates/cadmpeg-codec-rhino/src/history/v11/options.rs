@@ -16,7 +16,7 @@ use cadmpeg_ir::math::{Point3, Vector3};
 use cadmpeg_ir::scalar::{Angle, FiniteReal, Length};
 use cadmpeg_ir::units::{FinitePoint3, FiniteVector3, RightHandedUnitCoordinateFrame};
 
-use crate::curves::DecodedCurve;
+use crate::decoded_curve::DecodedCurve;
 use crate::settings::{scaled_point, MillimeterScale, Xform};
 use crate::surfaces::{DecodedSurface, TypedSurface};
 use crate::wire::{is_unset, Uuid};
@@ -103,13 +103,11 @@ impl<'c, 'd> Options<'c, 'd> {
         value: [f64; 3],
         scale: Option<MillimeterScale>,
     ) -> Result<(), CodecError> {
-        if value.into_iter().any(is_unset) {
-            return Ok(());
-        }
-        match millimetres(value, scale) {
-            Some(point) => self.set(key, NativeOption::Point(point)),
-            None => self.set(&format!("{key}.file_units"), reals(value)),
-        }
+        self.scaled_option(
+            key,
+            value,
+            millimetres(value, scale).map(NativeOption::Point),
+        )
     }
 
     pub(super) fn points(
@@ -134,12 +132,23 @@ impl<'c, 'd> Options<'c, 'd> {
         value: &Xform,
         scale: Option<MillimeterScale>,
     ) -> Result<(), CodecError> {
-        let entries = value.0.get();
+        let scaled = scale
+            .and_then(|scale| value.to_millimetres(scale))
+            .map(|value| transform_option(&value));
+        self.scaled_option(key, value.0.get(), scaled)
+    }
+
+    fn scaled_option<const N: usize>(
+        &mut self,
+        key: &str,
+        entries: [f64; N],
+        scaled: Option<NativeOption>,
+    ) -> Result<(), CodecError> {
         if entries.into_iter().any(is_unset) {
             return Ok(());
         }
-        match scale.and_then(|scale| value.to_millimetres(scale)) {
-            Some(value) => self.set(key, transform_option(&value)),
+        match scaled {
+            Some(option) => self.set(key, option),
             None => self.set(&format!("{key}.file_units"), reals(entries)),
         }
     }
@@ -195,11 +204,7 @@ impl<'c, 'd> Options<'c, 'd> {
             Members::new(vec![pick(carrier.to_owned(), None)?]).map_err(CodecError::malformed)?;
         self.set(
             key,
-            NativeOption::Selection(Selection {
-                at: Anchor::Current,
-                picks: Picks::Named(picks),
-                native: None,
-            }),
+            NativeOption::Selection(Selection::new(Anchor::Current, Picks::Named(picks))),
         )
     }
 

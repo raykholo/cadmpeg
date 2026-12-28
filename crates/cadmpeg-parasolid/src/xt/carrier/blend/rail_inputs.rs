@@ -15,6 +15,7 @@ use cadmpeg_ir::identity_hash::FastBuildHasher;
 use cadmpeg_ir::ids::{CurveId, SurfaceId};
 use cadmpeg_ir::index::{ModelIndex, StandardIndex};
 use cadmpeg_ir::math::Point3;
+use cadmpeg_ir::topology::owners::loops_from_faces;
 use std::collections::HashMap;
 
 pub(crate) type Samples<'a> = HashMap<&'a SurfaceId, Vec<Point3>, FastBuildHasher>;
@@ -31,13 +32,7 @@ pub(crate) fn settled_blend_points_for_surfaces<'a>(
             face_surface.insert(&face.id, &face.surface);
         }
     }
-    let mut loop_surface: HashMap<&'a cadmpeg_ir::ids::LoopId, &'a SurfaceId, FastBuildHasher> =
-        HashMap::with_hasher(FastBuildHasher::default());
-    for loop_ in &ir.geometry.loops {
-        if let Some(&surface) = face_surface.get(&loop_.face) {
-            loop_surface.insert(&loop_.id, surface);
-        }
-    }
+    let loop_surface = loops_from_faces(&face_surface, &ir.geometry.loops);
     let mut out: Samples<'a> = HashMap::with_hasher(FastBuildHasher::default());
     for coedge in &ir.geometry.coedges {
         let Some(&surface) = loop_surface.get(&coedge.owner_loop) else {
@@ -72,7 +67,10 @@ pub(crate) fn support_compact_key<'model>(
         index,
         settled,
         key: CompactInputKey::default(),
+        surface_aliases: HashMap::with_hasher(FastBuildHasher::default()),
+        curve_aliases: HashMap::with_hasher(FastBuildHasher::default()),
     };
+    inputs.key.numbers(&[index.ir().tolerances.linear.get()])?;
     inputs.support(surface, 0)?;
     Some(inputs.key)
 }
@@ -81,6 +79,8 @@ struct Inputs<'a, 'model> {
     index: &'a ModelIndex<'model>,
     settled: &'a Samples<'model>,
     key: CompactInputKey,
+    surface_aliases: HashMap<&'model str, usize, FastBuildHasher>,
+    curve_aliases: HashMap<&'model str, usize, FastBuildHasher>,
 }
 
 impl RailCandidate<'_> {
@@ -94,6 +94,8 @@ impl RailCandidate<'_> {
             index,
             settled,
             key: CompactInputKey::default(),
+            surface_aliases: HashMap::with_hasher(FastBuildHasher::default()),
+            curve_aliases: HashMap::with_hasher(FastBuildHasher::default()),
         };
         let tolerance = &index.ir().tolerances;
         inputs
@@ -156,6 +158,19 @@ impl Inputs<'_, '_> {
 
     fn curve(&mut self, id: &CurveId) -> Option<()> {
         let curve = self.index.curves(id.as_str(), StandardIndex)?;
+        let next = self.curve_aliases.len();
+        match self.curve_aliases.entry(curve.id.as_str()) {
+            std::collections::hash_map::Entry::Occupied(entry) => {
+                return self
+                    .key
+                    .add([0, cadmpeg_core::decode::u64_from_index(*entry.get())].into_iter());
+            }
+            std::collections::hash_map::Entry::Vacant(entry) => {
+                entry.insert(next);
+                self.key
+                    .add([1, cadmpeg_core::decode::u64_from_index(next)].into_iter())?;
+            }
+        }
         self.key.add(
             [u64::from(matches!(
                 curve.geometry,
@@ -173,6 +188,19 @@ impl Inputs<'_, '_> {
             return None;
         }
         let carrier = self.index.surfaces(id.as_str(), StandardIndex)?;
+        let next = self.surface_aliases.len();
+        match self.surface_aliases.entry(carrier.id.as_str()) {
+            std::collections::hash_map::Entry::Occupied(entry) => {
+                return self
+                    .key
+                    .add([0, cadmpeg_core::decode::u64_from_index(*entry.get())].into_iter());
+            }
+            std::collections::hash_map::Entry::Vacant(entry) => {
+                entry.insert(next);
+                self.key
+                    .add([1, cadmpeg_core::decode::u64_from_index(next)].into_iter())?;
+            }
+        }
         let Some(owner) = self
             .index
             .procedural_surface_for_surface(id.as_str(), StandardIndex)

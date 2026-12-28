@@ -1,7 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-use super::{
-    picks, Assumption, Context, FeatureOperation, OnshapeLossCode, Reading, Source, Value,
-};
+use super::{picks, Context, FeatureOperation, OnshapeLossCode, Reading, Source, Value};
 use cadmpeg_ir::design::ids::FeatureId;
 use cadmpeg_ir::design::ops::body::{
     DeleteFaces, Heal, Kept, PieceForm, Split, SplitMethod, SplitMode, SplitTool, ToolExtension,
@@ -125,11 +123,7 @@ fn sheet_tool(
         .then_some(SheetTool::Omitted(owners))
 }
 
-pub(super) fn project(
-    source: &Source<'_>,
-    context: &Context<'_, '_>,
-) -> Reading<(FeatureOperation, Option<Assumption>)> {
-    let mut assumed = None;
+pub(super) fn project(source: &Source<'_>, context: &Context<'_, '_>) -> Reading<FeatureOperation> {
     match source.kind() {
         Some("deleteFace") => {
             controls(source, &["deleteFaceType", "entities", "includeFillet"])?;
@@ -150,7 +144,7 @@ pub(super) fn project(
                     context.state(source).as_deref(),
                 )?)
             }));
-            Ok((operation, None))
+            Ok(operation)
         }
         Some("split" | "splitPart") => {
             controls(
@@ -267,7 +261,7 @@ pub(super) fn project(
                         Some(SheetTool::Listed) => {}
                         Some(SheetTool::Omitted(creators)) => {
                             owners = creators;
-                            assumed = Some((OnshapeLossCode::SplitToolStateAssumed, SHEET_OMITTED));
+                            source.assume(OnshapeLossCode::SplitToolStateAssumed, SHEET_OMITTED);
                         }
                         None => {
                             state
@@ -292,8 +286,6 @@ pub(super) fn project(
             let kept = if crate::reader::features::parameter(source.record, "keepBothSides").is_ok()
                 && !source.flag("keepBothSides")?
             {
-                let front = crate::reader::features::parameter(source.record, "keepFront").is_ok()
-                    && source.flag("keepFront")?;
                 if plane.as_ref().is_some_and(|native| {
                     let id = crate::reader::id("feature", native);
                     context.sources.features.iter().any(|candidate| {
@@ -303,6 +295,16 @@ pub(super) fn project(
                 }) {
                     return Err("keepFront: the normal sense of the tool plane is assumed (ONSHAPE-046)".into());
                 }
+                let stated = crate::reader::features::parameter(source.record, "keepFront").is_ok();
+                let front = source.flag("keepFront")?;
+                source.assume(
+                    OnshapeLossCode::SplitSideAssumed,
+                    if stated {
+                        "the front side is read as the side the tool's oriented normal points to"
+                    } else {
+                        "an absent keepFront is read as false; the front side is read as the side the tool's oriented normal points to"
+                    },
+                );
                 // The Onshape Front plane has the normal -Y, and `XzPlane` has +Y.
                 let opposite = plane.as_deref() == Some("Front");
                 Kept::Side {
@@ -336,21 +338,16 @@ pub(super) fn project(
                         use cadmpeg_ir::design::construction::{
                             Construction, ConstructionInput, InputReference,
                         };
-                        ProjectionDirection::Along(Construction {
-                            inputs: vec![ConstructionInput {
-                                reference: Some(InputReference::Picks(picks::selected_in(
-                                    source,
-                                    "directionQuery",
-                                    context.state(source).as_deref(),
-                                )?)),
-                                ..ConstructionInput::new()
-                            }],
-                            after: Vec::new(),
-                            solution: None,
-                            mode: None,
-                            resolved: None,
-                            resolved_in: std::collections::BTreeMap::new(),
-                        })
+                        let picks = picks::selected_in(
+                            source,
+                            "directionQuery",
+                            context.state(source).as_deref(),
+                        )?;
+                        let input = ConstructionInput {
+                            reference: Some(InputReference::Picks(picks)),
+                            ..ConstructionInput::new()
+                        };
+                        ProjectionDirection::Along(Construction::new(vec![input], None))
                     }
                     None => return Err("split: FACE projectionType is absent".into()),
                     _ => return Err("split: unknown projectionType".into()),
@@ -413,7 +410,17 @@ pub(super) fn project(
                 method: Some(method),
                 kept: Some(kept),
             })));
-            Ok((operation, assumed))
+            let consumed = super::retained_split_tools(source, context);
+            if !consumed.is_empty() {
+                source.assume(
+                    OnshapeLossCode::SplitConsumedToolRetained,
+                    format!(
+                        "split retains sheet or wire body tools consumed by the source: {}",
+                        consumed.join(", ")
+                    ),
+                );
+            }
+            Ok(operation)
         }
         _ => Err("feature type is unresolved".into()),
     }

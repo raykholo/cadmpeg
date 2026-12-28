@@ -392,7 +392,8 @@ pub struct RollingBallSupportSurface<S = SurfaceId, R = f64> {
 pub struct RollingBallSupportCurve<C = CurveId, R = f64> {
     /// Side curve or embedded geometry.
     pub curve: C,
-    /// Optional native parameter endpoints.
+    /// Optional endpoints in the parameter of `curve`. On a line, they are
+    /// distances in millimetres from its origin.
     pub parameter_range: [Option<R>; 2],
 }
 
@@ -577,12 +578,13 @@ pub enum RollingBallRadiusSelectorSchema<T = f64> {
 impl<T: JsonSchema> JsonSchema for RollingBallRadiusSelector<T> {
     fn schema_name() -> std::borrow::Cow<'static, str> {
         let scalar = T::schema_name();
-        let scalar = match scalar.as_ref() {
-            "double" => "Real",
-            "PositiveI64" => "PositiveInteger",
-            other => other,
-        };
-        format!("RollingBallRadiusSelector_{scalar}").into()
+        crate::schema_name_mapped(
+            "RollingBallRadiusSelector",
+            &[(
+                scalar.as_ref(),
+                &[("double", "Real"), ("PositiveI64", "PositiveInteger")],
+            )],
+        )
     }
     fn json_schema(generator: &mut schemars::SchemaGenerator) -> schemars::Schema {
         RollingBallRadiusSelectorSchema::<T>::json_schema(generator)
@@ -610,7 +612,7 @@ pub struct RollingBallConstruction<R = f64, V = Vector3, P = Point3> {
     pub sides: [RollingBallSide<SurfaceId, CurveId, PcurveGeometry, R, P>; 2],
     /// Stored slice or center curve.
     pub slice: CurveId,
-    /// Optional native slice-curve parameter endpoints.
+    /// Optional parameter endpoints of the slice curve.
     pub slice_range: [Option<R>; 2],
     /// Two signed support offsets in document length units.
     pub offsets: [R; 2],

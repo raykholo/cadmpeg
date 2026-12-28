@@ -91,11 +91,10 @@ fn limit_curve_binding_keeps_a_finite_midpoint_on_large_same_sign_domains() {
             ));
         }
         let surface_id = SurfaceId::mint("catia:test:surface#wide-binding").expect("id");
-        ir.geometry.surfaces.push(Surface {
-            id: surface_id.clone(),
-            geometry: xy_plane(Point3::new(0.0, 0.0, 0.0)),
-            source_object: None,
-        });
+        ir.geometry.surfaces.push(Surface::new(
+            surface_id.clone(),
+            xy_plane(Point3::new(0.0, 0.0, 0.0)),
+        ));
         let mut knots = vec![domain[0]; 6];
         knots.extend([domain[1]; 6]);
         let curve = NurbsCurve::from_lanes(
@@ -141,7 +140,15 @@ fn degenerate_bezier_search_stops_at_its_node_bound() {
     let point = Point3::new(0.0, 0.0, 0.0);
     let mut parameters = Vec::new();
     assert_eq!(
-        collect_bezier_point_parameters([point; 6], [0.0, 1.0], point, 0.01, 1e-9, &mut parameters),
+        collect_bezier_point_parameters(
+            [point; 6],
+            [0.0, 1.0],
+            point,
+            0.01,
+            0.04,
+            1e-9,
+            &mut parameters,
+        ),
         Err(SearchBounded)
     );
 }

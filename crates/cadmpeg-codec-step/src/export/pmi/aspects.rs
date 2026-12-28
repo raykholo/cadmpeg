@@ -8,6 +8,7 @@ use cadmpeg_ir::pmi::{PmiAnnotation, PmiTarget};
 use cadmpeg_ir::references::InstanceTarget;
 
 use super::{Writer, DATUM_FEATURE, SHAPE_ASPECT};
+use crate::export::representations::Uses;
 use crate::export::Builder;
 use crate::writer::{refs, string, Ref};
 
@@ -51,13 +52,6 @@ pub(super) struct Side {
 }
 
 impl Side {
-    pub(super) fn items(&self) -> Option<Vec<Ref>> {
-        self.parts.iter().find_map(|part| match part {
-            Part::Items(items) => Some(items.clone()),
-            Part::Component { .. } | Part::Named(_) => None,
-        })
-    }
-
     pub(super) fn named(&self) -> bool {
         self.parts.iter().any(|part| matches!(part, Part::Named(_)))
     }
@@ -323,20 +317,14 @@ impl<'a> Writer<'_, 'a> {
         Some((place, prototype.as_str(), *shape))
     }
 
-    pub(super) fn semantic_aspect(&mut self, side: &Side) -> Ref {
-        let feature = (DATUM_FEATURE, side.shape, side.parts.clone());
-        match self.aspects.written.get(&feature) {
-            Some(feature) => *feature,
-            None => self.plain_aspect(side),
-        }
-    }
-
-    pub(super) fn plain_aspect(&mut self, side: &Side) -> Ref {
-        let key = (SHAPE_ASPECT, side.shape, side.parts.clone());
-        match self.aspects.written.get(&key) {
-            Some(aspect) => *aspect,
-            None => self.new_aspect(SHAPE_ASPECT, side),
-        }
+    pub(super) fn aspect(&mut self, side: &Side, entities: &[&'static str]) -> Ref {
+        entities
+            .iter()
+            .find_map(|entity| {
+                let key = (*entity, side.shape, side.parts.clone());
+                self.aspects.written.get(&key).copied()
+            })
+            .unwrap_or_else(|| self.new_aspect(SHAPE_ASPECT, side))
     }
 
     pub(super) fn new_aspect(&mut self, entity: &'static str, side: &Side) -> Ref {
@@ -404,7 +392,7 @@ impl<'a> Writer<'_, 'a> {
         if again {
             self.new_aspect(SHAPE_ASPECT, &side)
         } else {
-            self.plain_aspect(&side)
+            self.aspect(&side, &[SHAPE_ASPECT])
         }
     }
 
@@ -431,7 +419,7 @@ impl<'a> Writer<'_, 'a> {
         let component = if again {
             self.new_aspect(SHAPE_ASPECT, &side)
         } else {
-            self.plain_aspect(&side)
+            self.aspect(&side, &[SHAPE_ASPECT])
         };
         let location = self.component_location(place);
         let aspect = self.b.emitter.emit(
@@ -481,15 +469,14 @@ impl<'a> Writer<'_, 'a> {
     pub(super) fn usages(&mut self) {
         let usages = std::mem::take(&mut self.aspects.usages);
         let mut representations = BTreeMap::<(usize, u64), (Vec<Ref>, Vec<(Ref, Vec<Ref>)>)>::new();
-        let mut uses = HashMap::<Vec<Ref>, usize>::new();
+        let mut uses = Uses::default();
         for (shape, aspect, items) in usages {
             let mut key = items.clone();
             key.sort_by_key(|item| item.0);
-            let index = uses.entry(key).or_default();
-            let (held, rows) = representations.entry((*index, shape.0)).or_default();
+            let index = uses.further([key]);
+            let (held, rows) = representations.entry((index, shape.0)).or_default();
             held.extend(&items);
             rows.push((aspect, items));
-            *index += 1;
         }
         for (items, rows) in representations.into_values() {
             let mut distinct = HashSet::new();
@@ -503,19 +490,7 @@ impl<'a> Writer<'_, 'a> {
                 ),
             );
             for (aspect, items) in rows {
-                match items[..] {
-                    [item] => self.b.emitter.emit(
-                        "GEOMETRIC_ITEM_SPECIFIC_USAGE",
-                        &format!("'','',{aspect},{representation},{item}"),
-                    ),
-                    _ => self.b.emitter.emit(
-                        "ITEM_IDENTIFIED_REPRESENTATION_USAGE",
-                        &format!(
-                            "'','',{aspect},{representation},SET_REPRESENTATION_ITEM({})",
-                            refs(&items)
-                        ),
-                    ),
-                };
+                self.b.emit_item_usage(aspect, representation, &items);
             }
         }
     }

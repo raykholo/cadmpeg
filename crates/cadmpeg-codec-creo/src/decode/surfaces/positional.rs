@@ -3,7 +3,6 @@
 
 use crate::feature::schema::SchemaClass;
 use crate::uniqueness::{exactly_one, UniqueById};
-use crate::vecmath::normalize;
 use std::collections::BTreeSet;
 
 use cadmpeg_ir::document::CadIr;
@@ -43,7 +42,7 @@ pub(in super::super) fn transfer_paired_envelope_spheres(
         .into_iter()
         .map(|(prototype, row, section, frame)| (prototype.record(), row, section, frame))
         .collect::<Vec<_>>();
-    for (prototype, associated_row, section, (frame_start, frame_end)) in &associations {
+    for (prototype, associated_row, section, frame) in &associations {
         if !matches!(
             prototype.family,
             crate::surface::SurfacePrototypeFamily::Torus(_)
@@ -63,15 +62,14 @@ pub(in super::super) fn transfer_paired_envelope_spheres(
                     candidate.family,
                     crate::surface::SurfacePrototypeFamily::Torus(_)
                 ) && candidate_row.feature_id == associated_row.feature_id
-                    && candidate_frame == &(*frame_start, *frame_end)
+                    && candidate_frame == frame
             })
             .count();
         if associated_prototype_count != 1 {
             continue;
         }
         let mut rows = scan.surfaces.rows.iter().filter(|row| {
-            row.offset >= *frame_start
-                && row.offset < *frame_end
+            frame.contains(&row.offset)
                 && row.feature_id == associated_row.feature_id
                 && row.kind == crate::surface::SurfaceKind::TorusOrSphere
         });
@@ -251,25 +249,13 @@ pub(in super::super) fn transfer_positional_line_extrusion_planes(
         let Some(frame) = record.line_extrusion_frame() else {
             continue;
         };
-        let directrix =
-            std::array::from_fn(|axis| frame.directrix[1][axis] - frame.directrix[0][axis]);
-        let (Some(_direction), Some(u_axis), Some(normal)) = (
-            normalize(frame.direction),
-            normalize(directrix),
-            normalize(<[f64; 3]>::from(
-                cadmpeg_ir::math::Vector3::from(directrix)
-                    .cross(cadmpeg_ir::math::Vector3::from(frame.direction)),
-            )),
-        ) else {
+        let Some([u_axis, normal]) = frame.plane_axes() else {
             continue;
         };
         let surface_id = crate::identity::compose_checked::<SurfaceId>(
             &crate::identity::VISIBGEOM_SURFACE,
             record.surface_id,
         )?;
-        if source_carriers.holds_surface(&surface_id) {
-            continue;
-        }
         let curve_id = crate::identity::compose_checked::<CurveId>(
             &crate::identity::VISIBGEOM_SURFACE_DIRECTRIX,
             record.surface_id,
@@ -291,6 +277,21 @@ pub(in super::super) fn transfer_positional_line_extrusion_planes(
         ) else {
             continue;
         };
+        if !source_carriers.admit_row_surface(
+            ctx,
+            ir,
+            annotations,
+            surface_id.clone(),
+            SurfaceGeometry::Solved(SolvedSurfaceGeometry::Plane(plane_surface)),
+            CarrierRecord {
+                section: "VisibGeom",
+                offset: record.body_offset,
+                tag: "positional_line_extrusion_plane",
+                object: format_args!("VisibGeom:{}", record.surface_id),
+            },
+        )? {
+            continue;
+        }
         annotate(
             annotations,
             &procedural_id,
@@ -310,19 +311,6 @@ pub(in super::super) fn transfer_positional_line_extrusion_planes(
                 offset: record.body_offset,
                 tag: "positional_line_extrusion_directrix",
                 object: format_args!("VisibGeom:surface_directrix#{}", record.surface_id),
-            },
-        )?;
-        source_carriers.admit_row_surface(
-            ctx,
-            ir,
-            annotations,
-            surface_id.clone(),
-            SurfaceGeometry::Solved(SolvedSurfaceGeometry::Plane(plane_surface)),
-            CarrierRecord {
-                section: "VisibGeom",
-                offset: record.body_offset,
-                tag: "positional_line_extrusion_plane",
-                object: format_args!("VisibGeom:{}", record.surface_id),
             },
         )?;
         source_carriers.admit_procedural_surface(
@@ -465,13 +453,25 @@ pub(in super::super) fn transfer_tabulated_cylinder_spline_extrusions(
             &crate::identity::VISIBGEOM_SURFACE,
             replay.surface_id,
         )?;
-        if source_carriers.holds_surface(&surface_id) {
-            continue;
-        }
         let procedural_id = crate::identity::compose_checked::<ProceduralSurfaceId>(
             &crate::identity::VISIBGEOM_TABULATED_EXTRUSION,
             replay.surface_id,
         )?;
+        if !source_carriers.admit_row_surface(
+            ctx,
+            ir,
+            annotations,
+            surface_id.clone(),
+            SurfaceGeometry::Solved(SolvedSurfaceGeometry::Nurbs(surface)),
+            CarrierRecord {
+                section: "VisibGeom",
+                offset: replay.surface_row_offset,
+                tag: "tabulated_cylinder_surface",
+                object: format_args!("VisibGeom:{}", replay.surface_id),
+            },
+        )? {
+            continue;
+        }
         annotate(
             annotations,
             &procedural_id,
@@ -491,19 +491,6 @@ pub(in super::super) fn transfer_tabulated_cylinder_spline_extrusions(
                 offset: replay.offset,
                 tag: "tabulated_cylinder_directrix",
                 object: format_args!("VisibGeom:curve#{}", replay.curve_id),
-            },
-        )?;
-        source_carriers.admit_row_surface(
-            ctx,
-            ir,
-            annotations,
-            surface_id.clone(),
-            SurfaceGeometry::Solved(SolvedSurfaceGeometry::Nurbs(surface)),
-            CarrierRecord {
-                section: "VisibGeom",
-                offset: replay.surface_row_offset,
-                tag: "tabulated_cylinder_surface",
-                object: format_args!("VisibGeom:{}", replay.surface_id),
             },
         )?;
         source_carriers.admit_procedural_surface(
@@ -572,13 +559,19 @@ fn admit_ruled_arc_z_rail(
         ir,
         Curve {
             parameter_range: Some(parameter_range),
-            id: curve_id.clone(),
-            geometry: CurveGeometry::Solved(SolvedCurveGeometry::Circle(
-                cadmpeg_ir::geometry::analytic::CircleCurve::new(rail.center, frame, rail.radius),
-            )),
             source_object: Some(crate::identity::source_object(format_args!(
                 "VisibGeom:ruled_rail#{surface_id}:{rail_index}"
             ))?),
+            ..Curve::new(
+                curve_id.clone(),
+                CurveGeometry::Solved(SolvedCurveGeometry::Circle(
+                    cadmpeg_ir::geometry::analytic::CircleCurve::new(
+                        rail.center,
+                        frame,
+                        rail.radius,
+                    ),
+                )),
+            )
         },
     )?;
     Ok(curve_id)
@@ -613,7 +606,26 @@ pub(in super::super) fn transfer_positional_ruled_arc_z_surfaces(
             &crate::identity::VISIBGEOM_SURFACE,
             record.surface_id,
         )?;
-        if source_carriers.holds_surface(&surface_id) {
+        let procedural_id = crate::identity::compose_checked::<ProceduralSurfaceId>(
+            &crate::identity::VISIBGEOM_RULED_SURFACE,
+            record.surface_id,
+        )?;
+        if !source_carriers.admit_row_surface(
+            ctx,
+            ir,
+            annotations,
+            surface_id.clone(),
+            SurfaceGeometry::Procedural {
+                construction: procedural_id.clone(),
+                cache: None,
+            },
+            CarrierRecord {
+                section: "VisibGeom",
+                offset: record.body_offset,
+                tag: "positional_ruled_arc_z_surface",
+                object: format_args!("VisibGeom:{}", record.surface_id),
+            },
+        )? {
             continue;
         }
         let first_id = admit_ruled_arc_z_rail(
@@ -634,10 +646,6 @@ pub(in super::super) fn transfer_positional_ruled_arc_z_surfaces(
             2,
             frame.second,
         )?;
-        let procedural_id = crate::identity::compose_checked::<ProceduralSurfaceId>(
-            &crate::identity::VISIBGEOM_RULED_SURFACE,
-            record.surface_id,
-        )?;
         annotate(
             annotations,
             &procedural_id,
@@ -645,22 +653,6 @@ pub(in super::super) fn transfer_positional_ruled_arc_z_surfaces(
             cadmpeg_core::decode::u64_from_index(record.body_offset),
             "positional_ruled_arc_z_construction",
             Exactness::Derived,
-        )?;
-        source_carriers.admit_row_surface(
-            ctx,
-            ir,
-            annotations,
-            surface_id.clone(),
-            SurfaceGeometry::Procedural {
-                construction: procedural_id.clone(),
-                cache: None,
-            },
-            CarrierRecord {
-                section: "VisibGeom",
-                offset: record.body_offset,
-                tag: "positional_ruled_arc_z_surface",
-                object: format_args!("VisibGeom:{}", record.surface_id),
-            },
         )?;
         source_carriers.admit_procedural_surface(
             ir,

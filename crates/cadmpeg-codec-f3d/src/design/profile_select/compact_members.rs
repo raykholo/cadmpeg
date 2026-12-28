@@ -3,11 +3,11 @@
 
 use super::region_outline::{boundaries_agree, rings_are_boundaries};
 use super::{
-    cap_regions, profile_curve_selection_curves, stored_loop_rings, EntitySelectionPathResolution,
-    ScopedExtrudeProfileResolution,
+    cap_regions, profile_curve_selection_curves, selection_in_group, stored_loop_rings,
+    EntitySelectionPathResolution, ScopedExtrudeProfileResolution,
 };
 use crate::design::extrude_travel::ExtrudeTravel;
-use crate::design::geometry::ring_assumptions::RingAssumptions;
+use crate::design::geometry::profile_notes::ProfileNotes;
 use crate::design::profiles::PlanarProfileRef;
 use cadmpeg_core::CodecError;
 use cadmpeg_f3d_native::records::feature::extrude::DesignExtrudeOperation;
@@ -23,11 +23,10 @@ pub(super) fn resolve(
     let Some(stream) = cadmpeg_f3d_native::ids::native_stream(&group.id) else {
         return Ok(None);
     };
-    let mut selections = resolution.profile_curves.iter().filter(|selection| {
-        cadmpeg_f3d_native::ids::native_stream(&selection.id) == Some(stream)
-            && selection.scope_record_index == group.scope_record_index
-            && selection.group_record_index == group.record_index
-    });
+    let mut selections = resolution
+        .profile_curves
+        .iter()
+        .filter(|selection| selection_in_group(selection, group));
     let Some(selection) = selections.next() else {
         return Ok(None);
     };
@@ -88,8 +87,8 @@ pub(super) fn resolve(
     else {
         return Ok(None);
     };
-    if initial.assumptions != RingAssumptions::NONE
-        || work.assumed_flags().into_iter().any(|assumed| assumed)
+    if initial.assumptions != ProfileNotes::NONE
+        || work.assumed() != ProfileNotes::NONE
         || !rings_are_boundaries(&stored.region, &rings, &initial.regions)
     {
         return Ok(None);

@@ -20,15 +20,17 @@ use std::sync::Arc;
 use crate::archive::{ClassIndexScan, ObjectStream};
 use cadmpeg_core::decode::{DecodeContext, View};
 
+pub(crate) type WalkedFields = BTreeMap<u32, usize>;
+
 #[cfg(test)]
 mod tests;
 
-pub(crate) mod declaration;
+pub(crate) mod flex;
 mod layered_map;
 pub(crate) mod reader;
 pub(crate) mod references;
 pub(crate) mod rules;
-pub(crate) mod word;
+pub(crate) mod start_blocks;
 
 use layered_map::LayeredMap;
 
@@ -47,8 +49,9 @@ pub(crate) fn depth_refusal(ctx: &DecodeContext<'_>) -> cadmpeg_core::CodecError
     .into()
 }
 
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, Default, PartialEq)]
 pub(crate) enum Status {
+    #[default]
     End,
     Stop(reader::Stop),
 }
@@ -64,7 +67,7 @@ pub(crate) struct NumberedObject {
     pub(crate) at: usize,
 }
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, Default)]
 pub(crate) struct Walk {
     /// Where the stream names an object of an earlier stream in place of one of its own, and the
     /// map index of that object.
@@ -83,9 +86,11 @@ pub(crate) struct Walk {
     pub(crate) guides: Vec<reader::WalkedGuides>,
     pub(crate) face_refs: Vec<reader::WalkedFaceReference>,
     pub(crate) entities: Vec<(usize, Option<reader::WalkedEntity>)>,
+    /// What each sketch record projected from outside its sketch names, in stream order.
+    pub(crate) projections: Vec<reader::WalkedProjection>,
     pub(crate) fillet_lists: Vec<reader::WalkedList>,
     pub(crate) edge_radii: Vec<reader::WalkedRadius>,
-    pub(crate) edge_refs: Vec<(usize, Vec<Vec<u32>>)>,
+    pub(crate) edge_refs: std::collections::HashMap<usize, Vec<Vec<u32>>>,
     pub(crate) end_specs: Vec<reader::WalkedEndSpec>,
     pub(crate) contexts: Vec<reader::WalkedContext>,
     pub(crate) threads: Vec<reader::WalkedThread>,
@@ -100,6 +105,7 @@ pub(crate) struct Walk {
     /// that end starts.
     pub(crate) turn_faces: Vec<(usize, Option<reader::WalkedEntity>)>,
     pub(crate) surface_turns: Vec<(usize, u32)>,
+    pub(crate) flexes: Vec<flex::WalkedFlex>,
     pub(crate) reference_lists: Vec<references::ReferenceList>,
     pub(crate) chamfers: Vec<reader::WalkedChamfer>,
     pub(crate) combine_words: Vec<(usize, u32)>,
@@ -139,11 +145,13 @@ pub(crate) struct Walk {
     pub(crate) made_bodies: Vec<(String, Vec<u32>)>,
     pub(crate) hole_targets: Vec<(u32, usize, usize)>,
     pub(crate) cabinet_tails: Vec<reader::CabinetTail>,
-    pub(crate) block_flags: Vec<(u32, usize)>,
+    /// Where the suppression flag of each feature stands, by the number of the feature.
+    pub(crate) block_flags: WalkedFields,
     pub(crate) scale_tails: Vec<reader::ScaleTail>,
     pub(crate) macro_meshes: Vec<(u32, u32)>,
     pub(crate) layout_assumptions: Vec<String>,
     pub(crate) chamfer_identity_tails: Vec<(u32, u16)>,
+    pub(crate) bend_tables: Vec<String>,
     pub(crate) fillet_zero_blocks: Vec<(usize, u32)>,
     pub(crate) profile_inputs: Vec<(String, String)>,
     pub(crate) pattern_seeds: Vec<PatternSeeds>,
@@ -220,6 +228,8 @@ pub(crate) struct PatternSeeds {
     pub(crate) axis: Option<([f64; 7], u8)>,
     pub(crate) axis_line: bool,
     pub(crate) other_sources: bool,
+    /// The u16 after the seed lists of a sketch-driven pattern.
+    pub(crate) copy_word: Option<u16>,
     pub(crate) body_sources: Option<(usize, usize)>,
     pub(crate) axis_reference: Option<usize>,
     pub(crate) axis_entity: Option<reader::WalkedEntity>,
@@ -252,6 +262,7 @@ fn pattern_seeds(
             parameters: list.parameters.clone(),
             axis: list.axis,
             other_sources: list.other_sources,
+            copy_word: list.copy_word,
             body_sources: list.body_sources,
             axis_line: list.axis_line,
             axis_reference: list.axis_reference,
@@ -450,6 +461,7 @@ fn finish(
         })
     });
     let numbered = numbered.collect();
+    let flexes = flex::flexes(&r);
     let walk = Walk {
         top_references: Vec::new(),
         numbered,
@@ -469,8 +481,9 @@ fn finish(
         guides: r.guides,
         face_refs: r.face_refs,
         end_specs: r.end_specs,
-        edge_refs: r.edge_refs,
+        edge_refs: r.edge_refs.into_iter().collect(),
         entities: r.entity_reads,
+        projections: r.projections,
         contexts: r.contexts,
         fillet_lists: r.fillet_lists,
         edge_radii: r.edge_radii,
@@ -484,6 +497,7 @@ fn finish(
         turn_ends: r.turn_ends,
         turn_faces: r.turn_faces,
         surface_turns: r.surface_turns,
+        flexes,
         chamfers: r.chamfers,
         combine_words: r.combine_words,
         mesh_sources: r.mesh_sources,
@@ -519,11 +533,13 @@ fn finish(
         made_bodies,
         hole_targets: r.hole_targets,
         cabinet_tails: r.cabinet_tails,
-        block_flags: r.block_flags,
+        // The first field of a number counts.
+        block_flags: r.block_flags.into_iter().rev().collect(),
         scale_tails: r.scale_tails,
         macro_meshes: r.macro_meshes,
         layout_assumptions: r.layout_assumptions,
         chamfer_identity_tails: r.chamfer_identity_tails,
+        bend_tables: r.bend_tables,
         fillet_zero_blocks: r.fillet_zero_blocks,
         #[cfg(test)]
         trace: r.trace,
@@ -1044,20 +1060,7 @@ fn read_base_body(
 }
 
 fn expected_field_class(r: &mut reader::Reader<'_>, expected: &str) -> reader::Res<()> {
-    let saved = r.p;
-    let index = (|| {
-        let token = r.u16()?;
-        Ok::<_, reader::Stop>(if token == 0x7fff {
-            let long = r.u32()?;
-            (long & 0x8000_0000 != 0).then_some(long & 0x7fff_ffff)
-        } else if token != 0xffff && token & 0x8000 != 0 {
-            Some(u32::from(token & 0x7fff))
-        } else {
-            None
-        })
-    })();
-    r.p = saved;
-    if let Some(index) = index? {
+    if let Some(index) = r.class_tag_at(r.p) {
         if let Some(class) = r.known.get(&index) {
             if &**class != expected {
                 return Err(reader::bad("inconsistent imported field class"));

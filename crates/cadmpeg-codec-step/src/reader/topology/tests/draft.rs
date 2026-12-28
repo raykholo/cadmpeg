@@ -1,9 +1,9 @@
 use cadmpeg_ir::geometry::CurveGeometry;
 // SPDX-License-Identifier: Apache-2.0
+use cadmpeg_check::draft::{CommitSession, ModelDraft};
 use cadmpeg_core::decode::{DecodeArena, DecodeContext, DecodePolicy};
 use cadmpeg_ir::codec::{Codec, DecodeOptions};
 use cadmpeg_ir::document::CadIr;
-use cadmpeg_ir::draft::{CommitSession, ModelDraft};
 
 use cadmpeg_ir::geometry::{
     pcurve::PcurveGeometry, SolvedSurfaceGeometry, Surface, SurfaceGeometry,
@@ -20,7 +20,7 @@ use crate::reader::topology::{
     PCURVE_LOCUS_SAMPLE_COUNT,
 };
 use crate::test_support::assert_valid;
-use crate::test_support::exchange::decode_source;
+use crate::test_support::exchange::{decode_patched, decode_source};
 use crate::test_support::has_loss;
 use cadmpeg_ir::eval::model_surface_point_by_id;
 use cadmpeg_ir::geometry::SolvedCurveGeometry;
@@ -29,9 +29,9 @@ use cadmpeg_ir::units::COINCIDENCE_TOLERANCE;
 fn surface_draft(id: &str) -> ModelDraft {
     let mut draft = ModelDraft::new();
     draft
-        .insert(Surface {
-            id: SurfaceId::mint(id).expect("identity grammar"),
-            geometry: SurfaceGeometry::Solved(SolvedSurfaceGeometry::Plane(
+        .insert(Surface::new(
+            SurfaceId::mint(id).expect("identity grammar"),
+            SurfaceGeometry::Solved(SolvedSurfaceGeometry::Plane(
                 cadmpeg_ir::geometry::analytic::PlaneSurface::try_new(
                     Point3::new(0.0, 0.0, 0.0),
                     Vector3::new(0.0, 0.0, 1.0),
@@ -39,8 +39,7 @@ fn surface_draft(id: &str) -> ModelDraft {
                 )
                 .unwrap(),
             )),
-            source_object: None,
-        })
+        ))
         .expect("insert surface into draft");
     draft
 }
@@ -63,15 +62,14 @@ fn cross_root_surface_filter_tracks_successful_commits_only() {
 
     let mut rejected_root = surface_draft(rejected_id);
     rejected_root
-        .insert(Vertex {
-            id: "step:data:vertex#rejected"
+        .insert(Vertex::new(
+            "step:data:vertex#rejected"
                 .try_into()
                 .expect("valid identity"),
-            point: "step:data:point#missing"
+            "step:data:point#missing"
                 .try_into()
                 .expect("valid identity"),
-            tolerance: None,
-        })
+        ))
         .expect("insert invalid root reference");
     assert!(session.commit_model(rejected_root).unwrap().is_err());
 
@@ -93,11 +91,9 @@ fn bounded_pcurve_search_can_miss_an_unsampled_exact_point() {
         .unwrap(),
     ));
     let mut ir = CadIr::empty();
-    ir.geometry.surfaces.push(Surface {
-        id: surface_id.clone(),
-        geometry: surface_geometry.clone(),
-        source_object: None,
-    });
+    ir.geometry
+        .surfaces
+        .push(Surface::new(surface_id.clone(), surface_geometry.clone()));
 
     let pcurve = PcurveGeometry::PolarHarmonic(
         cadmpeg_ir::geometry::pcurve::PolarHarmonicPcurve::try_new(
@@ -338,9 +334,11 @@ fn one_document_warning_counts_every_admitted_pcurve_relation() {
 
 #[test]
 fn a_discarded_topology_root_counts_no_admitted_relation() {
-    let source = include_str!("data/tp12_two_admissions.p21")
-        .replace("#55=OPEN_SHELL('',(#54));", "#55=OPEN_SHELL('',(#54,#52));");
-    let decoded = decode_source(source);
+    let decoded = decode_patched(
+        include_str!("data/tp12_two_admissions.p21"),
+        &[("#55=OPEN_SHELL('',(#54));", "#55=OPEN_SHELL('',(#54,#52));")],
+        "",
+    );
 
     assert!(has_loss(
         &decoded.report().losses,
@@ -357,10 +355,11 @@ fn a_discarded_topology_root_counts_no_admitted_relation() {
 
 #[test]
 fn single_pcurve_with_unresolved_vertex_carrier_reports_loss() {
-    let source = std::str::from_utf8(include_bytes!("data/tp09_divergent_interior.p21"))
-        .expect("fixture is UTF-8")
-        .replace("#7=VERTEX_POINT('',#4);", "#7=VERTEX_POINT('',#9);");
-    let decoded = decode_source(source);
+    let decoded = decode_patched(
+        include_str!("data/tp09_divergent_interior.p21"),
+        &[("#7=VERTEX_POINT('',#4);", "#7=VERTEX_POINT('',#9);")],
+        "",
+    );
 
     assert!(has_loss(
         &decoded.report().losses,
@@ -538,9 +537,9 @@ fn reordered_shared_step_pcurve_mismatch_omits_optional_use() {
 
 #[test]
 fn shared_surface_carrier_is_staged_once() {
-    let surface = Surface {
-        id: SurfaceId::mint("step:data:surface#shared").expect("identity grammar"),
-        geometry: SurfaceGeometry::Solved(SolvedSurfaceGeometry::Plane(
+    let surface = Surface::new(
+        SurfaceId::mint("step:data:surface#shared").expect("identity grammar"),
+        SurfaceGeometry::Solved(SolvedSurfaceGeometry::Plane(
             cadmpeg_ir::geometry::analytic::PlaneSurface::try_new(
                 Point3::new(0.0, 0.0, 0.0),
                 Vector3::new(0.0, 0.0, 1.0),
@@ -548,8 +547,7 @@ fn shared_surface_carrier_is_staged_once() {
             )
             .unwrap(),
         )),
-        source_object: None,
-    };
+    );
     let body_id = BodyId::mint("step:data:body#shared-surface").expect("identity grammar");
     let region_id = RegionId::mint("step:data:region#shared-surface").expect("identity grammar");
     let built = super::super::staged_topology(super::super::StagedTopologyParts {
@@ -564,15 +562,7 @@ fn shared_surface_carrier_is_staged_once() {
         surfaces: vec![surface.clone(), surface],
         shells: Vec::new(),
         region: Region::new(region_id.clone(), body_id.clone(), Vec::new()),
-        body: Body {
-            id: body_id,
-            kind: BodyKind::Sheet,
-            transform: None,
-            name: None,
-            color: None,
-            visible: None,
-            unstated: None,
-        },
+        body: Body::new(body_id, BodyKind::Sheet),
     })
     .expect("duplicate references to one source surface must stage");
 

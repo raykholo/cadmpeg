@@ -22,12 +22,12 @@ use cadmpeg_ir::design::ops::sketch::{
     AngleOperands, DefiningRole, DistanceAxis, EntityDefinition, EntityRole, Operand, Planar,
     PlanarCurve, RadialMeasure, SketchConstraint, SketchEntity, SketchRelation,
 };
-use cadmpeg_ir::design::options::NativeOptions;
 use cadmpeg_ir::design::selection::PrincipalEntity;
 use cadmpeg_ir::design::stated_relation::{
     CurvePoint, EntityClass, Place, SketchPlaces, StatedRelation, Statement,
 };
 use cadmpeg_ir::design::units::Quantity;
+use serde_json::Value;
 
 use super::super::sketch::{
     self, Against, Aligned, External, Locus, LocusKind, Reference, Relation, SolvedEntity,
@@ -41,6 +41,8 @@ pub(super) struct Projected {
     pub(super) relations: Vec<SketchConstraint<Planar>>,
     pub(super) points: Vec<SketchEntity<Planar>>,
     pub(super) native: Vec<(SketchConstraintId, String)>,
+    /// The rows of a native constraint whose value its options do not state.
+    pub(super) unstated: Vec<(SketchConstraintId, String)>,
 }
 
 pub(super) fn project(
@@ -72,7 +74,14 @@ pub(super) fn project(
             Some(statement) => (statement, BTreeMap::new()),
             None => {
                 let (relation, rest) = native(constraint, &mut points);
-                (Statement::Relations(relation, Vec::new()), rest)
+                let lost = options::unstated(rest.iter().copied());
+                if !lost.is_empty() {
+                    out.unstated.push((constraint.id.clone(), lost.join(", ")));
+                }
+                (
+                    Statement::Relations(relation, Vec::new()),
+                    options::stored(rest),
+                )
             }
         };
         let id = constraint.id.clone();
@@ -124,7 +133,7 @@ fn described(
 fn native<'e>(
     constraint: &'e SolvedRelation,
     points: &mut Points<'e, '_>,
-) -> (SketchRelation<Planar>, NativeOptions) {
+) -> (SketchRelation<Planar>, Vec<&'e Value>) {
     let mut operands = Vec::new();
     let mut values = Vec::new();
     let mut rest = Vec::new();
@@ -148,7 +157,7 @@ fn native<'e>(
         operands,
         values,
     };
-    (relation, options::stored(rest))
+    (relation, rest)
 }
 
 struct Points<'e, 's> {
@@ -245,7 +254,7 @@ fn point<'e>(
 /// The operand outside the sketch. The model origin is the sketch's own origin
 /// where both are one point (§6.1, Operands).
 fn outside(external: &External) -> Result<Operand<Planar>, &'static str> {
-    if *external == External::Origin([0.0; 2]) {
+    if matches!(external, External::Origin(origin) if sketch::on_sketch_origin(*origin)) {
         return Ok(Operand::Frame(PrincipalEntity::Origin));
     }
     picks::outside(external)

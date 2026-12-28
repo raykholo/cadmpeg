@@ -4,6 +4,8 @@
 //! Segment vocabulary, separators, ordering, escaping, and `#{len}:{key}`
 //! length-prefixes. Callers build IDs through the named functions below.
 
+use cadmpeg_core::text::{percent_decoded, percent_decodes_to};
+
 pub const SCHEME_PREFIX: &str = "f3d:";
 
 pub const ID_FORMAT: cadmpeg_asm::ids::IdFormat = cadmpeg_asm::asm_format!("f3d");
@@ -25,7 +27,13 @@ fn rsplit_once_ascii(s: &str, needle: u8) -> Option<(&str, &str)> {
 
 #[inline]
 pub fn native_stream(id: &str) -> Option<&str> {
-    rsplit_once_ascii(id, b':').map(|(stream, _)| stream)
+    let prefix_len = if id.starts_with(SCHEME_PREFIX) {
+        SCHEME_PREFIX.len()
+    } else {
+        0
+    };
+    let (scope, _) = id[prefix_len..].split_once(':')?;
+    id.get(..prefix_len + scope.len())
 }
 
 /// Parse a signed ASCII decimal integer with exact `str::parse::<i64>` semantics.
@@ -67,11 +75,6 @@ pub fn member_key(id: &str) -> Option<&str> {
 /// Whether `id` is an identity of the root file.
 pub fn is_root_identity(id: &str) -> bool {
     id.starts_with(SCHEME_PREFIX) && member_key(id).is_none()
-}
-
-pub fn record_stream(id: &str) -> Option<&str> {
-    let (scope, _) = id.strip_prefix(SCHEME_PREFIX)?.split_once(':')?;
-    id.get(..SCHEME_PREFIX.len() + scope.len())
 }
 
 pub fn qualify(id: &str, key: &str) -> Option<String> {
@@ -126,7 +129,7 @@ pub fn same_native_occurrence(left: &str, right: &str) -> bool {
 pub fn design_segment(id: &str) -> Option<&str> {
     let stream = native_stream(id)?;
     let (segment, entry) = rsplit_once_ascii(stream, b'/')?;
-    matches!(entry, "MetaStream.dat" | "BulkStream.dat").then_some(segment)
+    matches!(entry, META_STREAM | BULK_STREAM).then_some(segment)
 }
 
 pub const FILE_SOURCE_IMAGE_ID: &str = "f3d:file:source-image#0";
@@ -196,18 +199,34 @@ pub fn body_appearance_binding_id(
     )
 }
 
+fn appearance_binding_id(
+    namespace: &cadmpeg_ir::ids::IdentityNamespace,
+    prefix: &str,
+    visual_guid: cadmpeg_ir::ids::IdentityKey,
+    face: Option<&cadmpeg_ir::ids::FaceId>,
+) -> Result<cadmpeg_ir::ids::AppearanceBindingId, cadmpeg_ir::ids::IdentityError> {
+    let prefix = cadmpeg_ir::ids::IdentityKeyTail::try_new(prefix)?;
+    let mut key = cadmpeg_ir::identity_key!(":")
+        .with_prefix(&prefix)
+        .then(visual_guid);
+    if let Some(face) = face {
+        key = key.colon(length_prefixed(face.as_str()));
+    }
+    Ok(cadmpeg_ir::ids::AppearanceBindingId::compose(
+        namespace, key,
+    ))
+}
+
 pub fn assignment_appearance_binding_id(
     entity_id: &str,
     visual_guid: cadmpeg_ir::ids::IdentityKey,
 ) -> Result<cadmpeg_ir::ids::AppearanceBindingId, cadmpeg_ir::ids::IdentityError> {
-    let entity = cadmpeg_ir::ids::IdentityKeyTail::try_new(entity_id)?;
-    let key = cadmpeg_ir::identity_key!(":")
-        .with_prefix(&entity)
-        .then(visual_guid);
-    Ok(cadmpeg_ir::ids::AppearanceBindingId::compose(
+    appearance_binding_id(
         &cadmpeg_ir::identity_namespace!("f3d", "appearance", "binding"),
-        key,
-    ))
+        entity_id,
+        visual_guid,
+        None,
+    )
 }
 
 pub fn occurrence_appearance_binding_id(
@@ -235,19 +254,16 @@ pub fn face_appearance_binding_id(
     visual_guid: cadmpeg_ir::ids::IdentityKey,
     face: &cadmpeg_ir::ids::FaceId,
 ) -> Result<cadmpeg_ir::ids::AppearanceBindingId, cadmpeg_ir::ids::IdentityError> {
-    let face_guid = cadmpeg_ir::ids::IdentityKeyTail::try_new(face_guid)?;
-    let key = cadmpeg_ir::identity_key!(":")
-        .with_prefix(&face_guid)
-        .then(visual_guid)
-        .colon(length_prefixed(face.as_str()));
-    Ok(cadmpeg_ir::ids::AppearanceBindingId::compose(
+    appearance_binding_id(
         &cadmpeg_ir::identity_namespace!("f3d", "appearance", "face"),
-        key,
-    ))
+        face_guid,
+        visual_guid,
+        Some(face),
+    )
 }
 
 pub fn document_prefix(stream: &str) -> &str {
-    let local = stream.strip_prefix("f3d:").unwrap_or(stream);
+    let local = stream.strip_prefix(SCHEME_PREFIX).unwrap_or(stream);
     let scope = local.split_once(':').map_or(local, |(scope, _)| scope);
     scope
         .split_once('@')
@@ -264,7 +280,7 @@ pub fn history_prefix(definition: &str) -> String {
 pub const FLAT_PATTERN_FOLDER: &str = "FlatPatternAssetSubType/";
 
 pub fn is_flat_pattern_stream(stream: &str) -> bool {
-    let local = stream.strip_prefix("f3d:").unwrap_or(stream);
+    let local = stream.strip_prefix(SCHEME_PREFIX).unwrap_or(stream);
     local
         .strip_prefix(document_prefix(stream))
         .is_some_and(|scope| scope.starts_with(FLAT_PATTERN_FOLDER))
@@ -303,15 +319,31 @@ pub fn length_prefixed(value: &str) -> cadmpeg_ir::ids::IdentityKey {
         .with_tail(&value)
 }
 
+fn xref_occurrence_key(
+    reference_ordinal: u32,
+    occurrence_ordinal: u32,
+) -> cadmpeg_ir::ids::IdentityKey {
+    cadmpeg_ir::identity_key!("xref")
+        .dash(reference_ordinal)
+        .dash(occurrence_ordinal)
+}
+
+fn nested_occurrence_key(
+    parent: &cadmpeg_ir::ids::OccurrenceId,
+    child: cadmpeg_ir::ids::IdentityKey,
+) -> cadmpeg_ir::ids::OccurrenceId {
+    occurrence_id(
+        cadmpeg_ir::ids::Identity::from(parent.clone())
+            .key()
+            .colon(child),
+    )
+}
+
 pub fn neutral_xref_occurrence_id(
     reference_ordinal: u32,
     occurrence_ordinal: u32,
 ) -> cadmpeg_ir::ids::OccurrenceId {
-    occurrence_id(
-        cadmpeg_ir::identity_key!("xref")
-            .dash(reference_ordinal)
-            .dash(occurrence_ordinal),
-    )
+    occurrence_id(xref_occurrence_key(reference_ordinal, occurrence_ordinal))
 }
 
 pub fn nested_xref_occurrence_id(
@@ -319,12 +351,9 @@ pub fn nested_xref_occurrence_id(
     reference_ordinal: u32,
     occurrence_ordinal: u32,
 ) -> cadmpeg_ir::ids::OccurrenceId {
-    occurrence_id(
-        cadmpeg_ir::ids::Identity::from(parent.clone()).key().colon(
-            cadmpeg_ir::identity_key!("xref")
-                .dash(reference_ordinal)
-                .dash(occurrence_ordinal),
-        ),
+    nested_occurrence_key(
+        parent,
+        xref_occurrence_key(reference_ordinal, occurrence_ordinal),
     )
 }
 
@@ -350,11 +379,7 @@ pub fn nested_occurrence_id(
     parent: &cadmpeg_ir::ids::OccurrenceId,
     own: &cadmpeg_ir::ids::OccurrenceId,
 ) -> cadmpeg_ir::ids::OccurrenceId {
-    occurrence_id(
-        cadmpeg_ir::ids::Identity::from(parent.clone())
-            .key()
-            .colon(cadmpeg_ir::ids::Identity::from(own.clone()).key()),
-    )
+    nested_occurrence_key(parent, cadmpeg_ir::ids::Identity::from(own.clone()).key())
 }
 
 pub fn assembly_group_member(
@@ -467,43 +492,80 @@ pub fn neutral_parameter_id_parts(
     cadmpeg_ir::design::ids::ParameterId::compose(&namespace, key)
 }
 
-fn planar_entity_id(
-    sketch: &cadmpeg_ir::design::ids::SketchId,
+pub trait SketchIdSpace {
+    type EntityId;
+    fn as_str(&self) -> &str;
+    fn entity_namespace() -> cadmpeg_ir::ids::IdentityNamespace;
+    fn compose_entity(
+        namespace: &cadmpeg_ir::ids::IdentityNamespace,
+        key: cadmpeg_ir::ids::IdentityKey,
+    ) -> Self::EntityId;
+}
+
+impl SketchIdSpace for cadmpeg_ir::design::ids::SketchId {
+    type EntityId = cadmpeg_ir::design::ids::SketchEntityId;
+
+    fn as_str(&self) -> &str {
+        Self::as_str(self)
+    }
+
+    fn entity_namespace() -> cadmpeg_ir::ids::IdentityNamespace {
+        cadmpeg_ir::identity_namespace!("f3d", "model", "sketch-entity")
+    }
+
+    fn compose_entity(
+        namespace: &cadmpeg_ir::ids::IdentityNamespace,
+        key: cadmpeg_ir::ids::IdentityKey,
+    ) -> Self::EntityId {
+        cadmpeg_ir::design::ids::SketchEntityId::compose(namespace, key)
+    }
+}
+
+impl SketchIdSpace for cadmpeg_ir::design::ids::SpatialSketchId {
+    type EntityId = cadmpeg_ir::design::ids::SpatialSketchEntityId;
+
+    fn as_str(&self) -> &str {
+        Self::as_str(self)
+    }
+
+    fn entity_namespace() -> cadmpeg_ir::ids::IdentityNamespace {
+        cadmpeg_ir::identity_namespace!("f3d", "model", "spatial-sketch-entity")
+    }
+
+    fn compose_entity(
+        namespace: &cadmpeg_ir::ids::IdentityNamespace,
+        key: cadmpeg_ir::ids::IdentityKey,
+    ) -> Self::EntityId {
+        cadmpeg_ir::design::ids::SpatialSketchEntityId::compose(namespace, key)
+    }
+}
+
+fn sketch_entity_id<S: SketchIdSpace>(
+    sketch: &S,
     key: impl FnOnce(&str) -> cadmpeg_ir::ids::IdentityKey,
-) -> cadmpeg_ir::design::ids::SketchEntityId {
-    let (namespace, sketch) = derived(
-        sketch.as_str(),
-        cadmpeg_ir::identity_namespace!("f3d", "model", "sketch-entity"),
-    );
-    cadmpeg_ir::design::ids::SketchEntityId::compose(&namespace, key(&sketch))
+) -> S::EntityId {
+    let (namespace, sketch) = derived(sketch.as_str(), S::entity_namespace());
+    S::compose_entity(&namespace, key(&sketch))
 }
 
-fn spatial_entity_id(
-    sketch: &cadmpeg_ir::design::ids::SpatialSketchId,
-    key: impl FnOnce(&str) -> cadmpeg_ir::ids::IdentityKey,
-) -> cadmpeg_ir::design::ids::SpatialSketchEntityId {
-    let (namespace, sketch) = derived(
-        sketch.as_str(),
-        cadmpeg_ir::identity_namespace!("f3d", "model", "spatial-sketch-entity"),
-    );
-    cadmpeg_ir::design::ids::SpatialSketchEntityId::compose(&namespace, key(&sketch))
+fn sketch_tagged_id<S: SketchIdSpace>(
+    sketch: &S,
+    tag: cadmpeg_ir::ids::IdentityKey,
+    id: u64,
+) -> S::EntityId {
+    sketch_entity_id(sketch, |sketch| sketch_entity_tagged(sketch, tag, id))
 }
 
-pub fn neutral_sketch_point_id(
-    sketch: &cadmpeg_ir::design::ids::SketchId,
-    persistent_id: u64,
-) -> cadmpeg_ir::design::ids::SketchEntityId {
-    planar_entity_id(sketch, |sketch| {
-        sketch_entity_tagged(sketch, cadmpeg_ir::identity_key!("p"), persistent_id)
-    })
+pub fn neutral_sketch_point_id<S: SketchIdSpace>(sketch: &S, persistent_id: u64) -> S::EntityId {
+    sketch_tagged_id(sketch, cadmpeg_ir::identity_key!("p"), persistent_id)
 }
 
-pub fn neutral_sketch_curve_id(
-    sketch: &cadmpeg_ir::design::ids::SketchId,
+pub fn neutral_sketch_curve_id<S: SketchIdSpace>(
+    sketch: &S,
     primary_id: u64,
     secondary_id: u64,
-) -> cadmpeg_ir::design::ids::SketchEntityId {
-    planar_entity_id(sketch, |sketch| {
+) -> S::EntityId {
+    sketch_entity_id(sketch, |sketch| {
         sketch_entity_curve(sketch, primary_id, secondary_id)
     })
 }
@@ -512,63 +574,22 @@ pub fn neutral_sketch_text_id(
     sketch: &cadmpeg_ir::design::ids::SketchId,
     persistent_id: u64,
 ) -> cadmpeg_ir::design::ids::SketchEntityId {
-    planar_entity_id(sketch, |sketch| {
-        sketch_entity_tagged(sketch, cadmpeg_ir::identity_key!("t"), persistent_id)
-    })
+    sketch_tagged_id(sketch, cadmpeg_ir::identity_key!("t"), persistent_id)
 }
 
-pub fn neutral_sketch_record_id(
-    sketch: &cadmpeg_ir::design::ids::SketchId,
-    record_index: u32,
-) -> cadmpeg_ir::design::ids::SketchEntityId {
-    planar_entity_id(sketch, |sketch| {
-        sketch_entity_tagged(
-            sketch,
-            cadmpeg_ir::identity_key!("x"),
-            u64::from(record_index),
-        )
-    })
-}
-
-pub fn neutral_spatial_sketch_curve_id(
-    sketch: &cadmpeg_ir::design::ids::SpatialSketchId,
-    primary_id: u64,
-    secondary_id: u64,
-) -> cadmpeg_ir::design::ids::SpatialSketchEntityId {
-    spatial_entity_id(sketch, |sketch| {
-        sketch_entity_curve(sketch, primary_id, secondary_id)
-    })
-}
-
-pub fn neutral_spatial_sketch_point_id(
-    sketch: &cadmpeg_ir::design::ids::SpatialSketchId,
-    persistent_id: u64,
-) -> cadmpeg_ir::design::ids::SpatialSketchEntityId {
-    spatial_entity_id(sketch, |sketch| {
-        sketch_entity_tagged(sketch, cadmpeg_ir::identity_key!("p"), persistent_id)
-    })
-}
-
-pub fn neutral_spatial_sketch_record_id(
-    sketch: &cadmpeg_ir::design::ids::SpatialSketchId,
-    record_index: u32,
-) -> cadmpeg_ir::design::ids::SpatialSketchEntityId {
-    spatial_entity_id(sketch, |sketch| {
-        sketch_entity_tagged(
-            sketch,
-            cadmpeg_ir::identity_key!("x"),
-            u64::from(record_index),
-        )
-    })
+pub fn neutral_sketch_record_id<S: SketchIdSpace>(sketch: &S, record_index: u32) -> S::EntityId {
+    sketch_tagged_id(
+        sketch,
+        cadmpeg_ir::identity_key!("x"),
+        u64::from(record_index),
+    )
 }
 
 pub fn neutral_spatial_sketch_surface_id(
     sketch: &cadmpeg_ir::design::ids::SpatialSketchId,
     persistent_id: u64,
 ) -> cadmpeg_ir::design::ids::SpatialSketchEntityId {
-    spatial_entity_id(sketch, |sketch| {
-        sketch_entity_tagged(sketch, cadmpeg_ir::identity_key!("s"), persistent_id)
-    })
+    sketch_tagged_id(sketch, cadmpeg_ir::identity_key!("s"), persistent_id)
 }
 
 fn sketch_entity_tagged(
@@ -665,43 +686,47 @@ pub fn native_scope(name: &str) -> String {
     format!("f3d:{}", identity_key_component(name))
 }
 
-pub fn encoded_identity_key_component_matches(encoded: &str, source: &str) -> bool {
-    const HEX: &[u8; 16] = b"0123456789ABCDEF";
-    let mut actual = encoded.as_bytes().iter().peekable();
-    for character in source.chars() {
-        if character == '@' && actual.next_if_eq(&&b'@').is_some() {
-            continue;
-        }
-        let mut buffer = [0; 4];
-        let bytes = character.encode_utf8(&mut buffer).as_bytes();
-        if cadmpeg_ir::ids::IdentityKeyTail::escapes(character) {
-            for &byte in bytes {
-                for expected in [
-                    b'%',
-                    HEX[usize::from(byte >> 4)],
-                    HEX[usize::from(byte & 0x0f)],
-                ] {
-                    if actual.next() != Some(&expected) {
-                        return false;
-                    }
-                }
-            }
-        } else {
-            for byte in bytes {
-                if actual.next() != Some(byte) {
-                    return false;
-                }
-            }
-        }
-    }
-    actual.next().is_none()
+/// The archive entry name that a native stream states, behind the key of its
+/// member where it has one. The inverse of [`native_scope`].
+pub fn stream_entry_name(stream: &str) -> Option<String> {
+    percent_decoded(stream.strip_prefix(SCHEME_PREFIX)?)
+}
+
+const META_STREAM: &str = "MetaStream.dat";
+const BULK_STREAM: &str = "BulkStream.dat";
+
+/// Whether an entry name or a native stream is that of a `MetaStream.dat`.
+pub fn is_meta_stream(name: &str) -> bool {
+    name.ends_with(META_STREAM)
+}
+
+/// The name or native stream of the `MetaStream.dat` beside a `BulkStream.dat`.
+pub fn meta_stream_name(bulk: &str) -> Option<String> {
+    Some(format!("{}{META_STREAM}", bulk.strip_suffix(BULK_STREAM)?))
+}
+
+/// Whether two names, or two native streams, are the `MetaStream.dat` and the
+/// `BulkStream.dat` of one segment.
+pub fn are_paired_streams(meta: &str, bulk: &str) -> bool {
+    meta.strip_suffix(META_STREAM)
+        .is_some_and(|prefix| bulk.strip_prefix(prefix) == Some(BULK_STREAM))
+}
+
+/// Whether `stream` is the native stream of the `MetaStream.dat` beside the
+/// `BulkStream.dat` that [`stream_entry_name`] gives as `bulk`.
+pub fn meta_stream_pairs_entry(stream: &str, bulk: &str) -> bool {
+    stream
+        .strip_prefix(SCHEME_PREFIX)
+        .and_then(|scope| scope.strip_suffix(META_STREAM))
+        .zip(bulk.strip_suffix(BULK_STREAM))
+        .is_some_and(|(encoded, prefix)| percent_decodes_to(encoded, prefix))
 }
 
 pub fn native_scope_matches(stream: &str, entry: &str) -> bool {
     stream
         .strip_prefix(SCHEME_PREFIX)
         .map(|local| local.split_once('@').map_or(local, |(_, scope)| scope))
-        .is_some_and(|scope| encoded_identity_key_component_matches(scope, entry))
+        .is_some_and(|scope| percent_decodes_to(scope, entry))
 }
 
 pub fn native_scoped_id(scope: &str, kind: &str, key: impl std::fmt::Display) -> String {
@@ -853,5 +878,22 @@ mod tests {
             "f3d:member@dir@1/BulkStream.dat",
             "dir@2/BulkStream.dat",
         ));
+    }
+
+    #[test]
+    fn native_stream_stops_at_first_colon_after_scheme() {
+        assert_eq!(
+            super::native_stream("f3d:design:feature#1:2"),
+            Some("f3d:design"),
+        );
+        assert_eq!(
+            super::native_stream(
+                "f3d:appearance:face#face-guid:visual-guid:27:f3d%3Abrep/path%3Aface%2312"
+            ),
+            Some("f3d:appearance"),
+        );
+        assert_eq!(super::native_stream("stream:act-entity#7"), Some("stream"),);
+        assert_eq!(super::native_stream("f3d:design"), None);
+        assert_eq!(super::native_stream("no_colon"), None);
     }
 }

@@ -4,7 +4,7 @@
 use super::curve_conversion::TURN_ARCS;
 use super::curve_uses::agreed_range;
 use super::free_edge::{FreeEdge, FreeSpan};
-use super::geometry::{entry_transform, WireProjectionOutcome};
+use super::geometry::{entry_transform, points_coincide, WireProjectionOutcome};
 use super::nurbs_controls::{bezier_blends, bezier_span_count, MAX_BEZIER_BLENDS};
 use crate::directory::{DirectoryEntry, Hierarchy, UseFlag};
 use crate::global::{GlobalTable, ProjectedGlobal};
@@ -22,7 +22,8 @@ use cadmpeg_ir::geometry::{
     CompositeCurveSegment, CompositeCurveTransition, Curve, CurveGeometry, ProceduralCurve,
     SolvedCurveGeometry,
 };
-use cadmpeg_ir::ids::{CurveId, EdgeId, PointId, VertexId};
+use cadmpeg_ir::ids::{CurveId, EdgeId, VertexId};
+use cadmpeg_ir::index::records::TopologyRecords;
 use cadmpeg_ir::math::Point3;
 use cadmpeg_ir::report::loss::LossNote;
 use cadmpeg_ir::scalar::FiniteReal;
@@ -247,7 +248,10 @@ pub(super) fn curve_carrier_sequence(
         // curve geometry is the model-space C pointer; the UV B pointer is
         // not a three-dimensional composite segment. This is the same
         // choice made by OCCT's Curve3D transfer path.
-        super::pointer(records.get(&sequence)?, 4)?
+        super::pointer(
+            records.get(&sequence)?,
+            crate::parameter::pointers::CURVE_ON_SURFACE_CURVE,
+        )?
     } else {
         sequence
     };
@@ -284,15 +288,12 @@ impl CompositeIndex {
                 });
             }
         }
-        let mut points = HashMap::<&PointId, FinitePoint3>::with_capacity(ir.geometry.points.len());
-        for point in &ir.geometry.points {
-            points.entry(&point.id).or_insert(point.position());
-        }
+        let records = TopologyRecords::new(&ir.geometry);
         let mut vertex_points =
             HashMap::<VertexId, FinitePoint3>::with_capacity(ir.geometry.vertices.len());
         for vertex in &ir.geometry.vertices {
-            if let Some(point) = points.get(&vertex.point).copied() {
-                vertex_points.entry(vertex.id.clone()).or_insert(point);
+            if let Some(point) = records.points(vertex.point.as_str()) {
+                (vertex_points.entry(vertex.id.clone())).or_insert(point.position());
             }
         }
         Self {
@@ -424,7 +425,8 @@ impl<T> ConcatenatedSegments<T> {
     }
 }
 
-fn reverse_nurbs(
+/// The curve run backwards over its active domain, and the image of `interval`.
+pub(super) fn reverse_nurbs(
     mut curve: NurbsCurve,
     interval: [f64; 2],
 ) -> Result<(NurbsCurve, [f64; 2]), CompositeCurveError> {
@@ -975,13 +977,7 @@ fn close(left: Point3, right: Point3) -> bool {
 pub(super) fn close_with_tolerance(left: Point3, right: Point3, tolerance: Option<f64>) -> bool {
     match tolerance {
         Some(tolerance) if tolerance.is_finite() && tolerance >= 0.0 => {
-            let distance = left.distance(right);
-            // GE-05: IGES MUR coincidence is strictly less than the declared value.
-            if tolerance == 0.0 {
-                distance == 0.0
-            } else {
-                distance < tolerance
-            }
+            points_coincide(left, right, tolerance)
         }
         _ => close(left, right),
     }
@@ -1136,7 +1132,7 @@ fn project_native_composite(
     children: impl IntoIterator<Item = (ChildEnds, Sense)>,
     ctx: &DecodeContext<'_>,
     sequences: &mut super::geometry::SourceSequences,
-) -> Result<Option<EdgeId>, CodecError> {
+) -> Result<Result<EdgeId, String>, CodecError> {
     let CompositeCarrier {
         entry,
         child_curves,
@@ -1154,7 +1150,21 @@ fn project_native_composite(
         endpoints.first().map(|pair| pair.0),
         endpoints.last().map(|pair| pair.1),
     ) else {
-        return Ok(None);
+        return Ok(Err("composite has no child endpoints".into()));
+    };
+    let (start, end) = match carrier.transform {
+        Some(transform) => {
+            let (Some(start), Some(end)) = (
+                transform.apply_point(start.get()),
+                transform.apply_point(end.get()),
+            ) else {
+                return Ok(Err(
+                    "composite placement produces non-finite endpoints".into()
+                ));
+            };
+            (start, end)
+        }
+        None => (start, end),
     };
     let mut segments = Vec::new();
     for (position, (curve, sense)) in child_curves.iter().zip(senses).enumerate() {
@@ -1172,21 +1182,34 @@ fn project_native_composite(
             },
         });
     }
-    let Some(segments) = cadmpeg_ir::geometry::CompositeCurveSegments::try_from(segments).ok()
-    else {
-        return Ok(None);
+    let segments = match cadmpeg_ir::geometry::CompositeCurveSegments::try_from(segments) {
+        Ok(segments) => segments,
+        Err(error) => return Ok(Err(format!("composite segments are invalid: {error}"))),
     };
+    let base = SolvedCurveGeometry::Composite {
+        segments,
+        self_intersect: None,
+    };
+    let geometry = match carrier.transform {
+        Some(transform) => {
+            let placed = match cadmpeg_ir::geometry::PlacedCurve::try_new(Box::new(base), transform)
+            {
+                Ok(placed) => placed,
+                Err(error) => return Ok(Err(format!("composite placement is invalid: {error}"))),
+            };
+            SolvedCurveGeometry::Transformed(placed)
+        }
+        None => base,
+    };
+    let closed = super::geometry::points_coincide(start.get(), end.get(), join_tolerance);
     let staged = FreeEdge::stage(
         ctx,
         "iges_geometry_composites",
         entry,
-        CurveGeometry::Solved(SolvedCurveGeometry::Composite {
-            segments,
-            self_intersect: None,
-        }),
+        CurveGeometry::Solved(geometry),
         FreeSpan {
             start,
-            end: Some(end),
+            end: (!closed).then_some(end),
             parameter_range: None,
             tolerance: None,
         },
@@ -1197,7 +1220,7 @@ fn project_native_composite(
         staged.ends(),
         staged.param_range(),
     );
-    Ok(Some(staged.push(ir, sequences)))
+    Ok(Ok(staged.push(ir, sequences)))
 }
 
 #[derive(Clone, Copy)]
@@ -1206,6 +1229,7 @@ struct CompositeCarrier<'a> {
     child_curves: &'a [CurveId],
     join_tolerance: f64,
     missing_child: Option<u32>,
+    transform: Option<cadmpeg_ir::transform::Transform>,
 }
 
 enum CompositeRefusal {
@@ -1289,14 +1313,29 @@ fn project_ordered_composite(
 ) -> Result<Option<EdgeId>, CodecError> {
     let edge =
         match native_child_ends(ir, index, carrier.child_curves, carrier.join_tolerance, ctx)? {
-            Some(ends) => project_native_composite(
+            Some(ends) => match project_native_composite(
                 ir,
                 index,
                 carrier,
                 ends.into_iter().map(|ends| (ends, Sense::Forward)),
                 ctx,
                 sequences,
-            )?,
+            )? {
+                Ok(edge) => Some(edge),
+                Err(detail) => {
+                    super::push_geometry_loss_needing(
+                        losses,
+                        carrier.entry,
+                        carrier.missing_child,
+                        Cause::Undecoded,
+                        format_args!(
+                            "{reason}, and no ordered native composite carrier can be constructed: \
+                             {detail}"
+                        ),
+                    );
+                    return Ok(None);
+                }
+            },
             None => None,
         };
     if edge.is_none() {
@@ -1333,28 +1372,29 @@ fn project_reversed_child_composite(
         .iter()
         .filter(|sense| **sense == Sense::Reversed)
         .count();
-    let edge = project_native_composite(
+    let Ok(edge) = project_native_composite(
         ir,
         index,
         carrier,
         ends.into_iter().zip(senses),
         ctx,
         sequences,
-    )?;
-    if edge.is_some() {
-        super::push_attributed_loss(
-            losses,
-            carrier.entry,
-            IgesLossCode::CompositeChildSenseAssumed,
-            format_args!(
-                "the children of IGES Type 102 entity D{} join end to start only when {reversed} \
-                 of {} run backward, and are read so",
-                carrier.entry.sequence,
-                carrier.child_curves.len(),
-            ),
-        );
-    }
-    Ok(edge)
+    )?
+    else {
+        return Ok(None);
+    };
+    super::push_attributed_loss(
+        losses,
+        carrier.entry,
+        IgesLossCode::CompositeChildSenseAssumed,
+        format_args!(
+            "the children of IGES Type 102 entity D{} join end to start only when {reversed} \
+             of {} run backward, and are read so",
+            carrier.entry.sequence,
+            carrier.child_curves.len(),
+        ),
+    );
+    Ok(Some(edge))
 }
 
 pub(super) fn project(
@@ -1396,9 +1436,7 @@ fn has_type_130_child(
         return false;
     };
     (0..child_count).any(|index| {
-        record
-            .integer(index + 2)
-            .and_then(|value| u32::try_from(value).ok())
+        super::pointer(record, index + 2)
             .and_then(|child_sequence| entries.get(&child_sequence).copied())
             .is_some_and(|child| {
                 child.entity_type == 130
@@ -1449,7 +1487,7 @@ fn project_with_type_130_policy(
         });
     }
     let mut procedural_admission =
-        cadmpeg_ir::document::procedural::ProceduralAdmission::new(&ir.geometry);
+        cadmpeg_ir::document::procedural::ProceduralIndex::new(&ir.geometry);
 
     let mut index = CompositeIndex::from_ir(ir);
     let join_tolerance = global.minimum_resolution_mm();
@@ -1488,13 +1526,7 @@ fn project_with_type_130_policy(
                 entry.sequence,
             )));
         }
-        let Some(record) = records.get(&entry.sequence).copied() else {
-            super::push_geometry_loss(
-                &mut losses,
-                entry,
-                Cause::Unreadable,
-                format_args!("Parameter Data record is missing"),
-            );
+        let Some(record) = super::require_geometry_record(&records, entry, &mut losses) else {
             continue;
         };
         let Some(raw_child_count) = record.integer(1) else {
@@ -1530,10 +1562,7 @@ fn project_with_type_130_policy(
         let mut child_sequences = Vec::new();
         let mut valid_child_pointers = true;
         for index in 0..child_count {
-            let Some(sequence) = record
-                .integer(index + 2)
-                .and_then(|value| u32::try_from(value).ok())
-            else {
+            let Some(sequence) = super::pointer(record, index + 2) else {
                 valid_child_pointers = false;
                 break;
             };
@@ -1571,20 +1600,18 @@ fn project_with_type_130_policy(
             continue;
         }
         let composite_transform = if entry.transform != 0 {
-            match entry_transform(entry, &entries, &records, global.matrix_context(), ctx) {
-                Ok(transform) => Some(transform),
-                Err(error) => {
-                    let message = error.non_resource()?;
-                    super::push_geometry_loss_needing(
-                        &mut losses,
-                        entry,
-                        message.needs(),
-                        message.cause(),
-                        format_args!("{message}"),
-                    );
-                    continue;
-                }
-            }
+            let Some(transform) = super::require_geometry_transform(
+                entry,
+                &entries,
+                &records,
+                global,
+                ctx,
+                &mut losses,
+            )?
+            else {
+                continue;
+            };
+            Some(transform)
         } else {
             None
         };
@@ -1685,6 +1712,7 @@ fn project_with_type_130_policy(
             child_curves: &curve_ids,
             join_tolerance,
             missing_child: None,
+            transform: composite_transform,
         };
 
         let mut children = Vec::new();
@@ -1715,17 +1743,6 @@ fn project_with_type_130_policy(
             }
         }
         if let Some(reason) = child_refusal {
-            if composite_transform.is_some() {
-                super::push_geometry_loss(
-                    &mut losses,
-                    entry,
-                    Cause::Undecoded,
-                    format_args!(
-                        "placed composite curves require transformed child-carrier projection"
-                    ),
-                );
-                continue;
-            }
             let edge = project_degraded_composite(
                 ir,
                 &mut index,
@@ -1745,17 +1762,6 @@ fn project_with_type_130_policy(
             Ok(Some(concatenated)) => Some(concatenated),
             Ok(None) => None,
             Err(error) => {
-                if composite_transform.is_some() {
-                    super::push_geometry_loss(
-                        &mut losses,
-                        entry,
-                        Cause::Undecoded,
-                        format_args!(
-                            "placed composite curves require transformed child-carrier projection"
-                        ),
-                    );
-                    continue;
-                }
                 let error = error.non_resource()?;
                 let edge = project_degraded_composite(
                     ir,
@@ -1782,17 +1788,6 @@ fn project_with_type_130_policy(
             }
         };
         let Some(ConcatenatedNurbs { nurbs, segments }) = concatenated else {
-            if composite_transform.is_some() {
-                super::push_geometry_loss(
-                    &mut losses,
-                    entry,
-                    Cause::Undecoded,
-                    format_args!(
-                        "placed composite curves require transformed child-carrier projection"
-                    ),
-                );
-                continue;
-            }
             if let Some(edge) = project_reversed_child_composite(
                 ir,
                 &mut index,
@@ -1877,6 +1872,11 @@ fn project_with_type_130_policy(
             }
             continue;
         };
+        let closed = super::geometry::points_coincide(
+            start.get(),
+            end.get(),
+            global.minimum_resolution_mm(),
+        );
         let staged = FreeEdge::stage(
             ctx,
             "iges_geometry_composites",
@@ -1884,7 +1884,7 @@ fn project_with_type_130_policy(
             CurveGeometry::Solved(SolvedCurveGeometry::Nurbs(nurbs)),
             FreeSpan {
                 start,
-                end: Some(end),
+                end: (!closed).then_some(end),
                 parameter_range: Some([0.0, cursor]),
                 tolerance: None,
             },

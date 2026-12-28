@@ -61,9 +61,9 @@ fn floor_and_line() -> (CadIr, SurfaceId, CurveId) {
     let surface = SurfaceId::mint("test:model:entity#synthetic:floor").unwrap();
     let curve = CurveId::mint("test:model:entity#synthetic:line").unwrap();
     let mut ir = CadIr::empty();
-    ir.geometry.surfaces.push(Surface {
-        id: surface.clone(),
-        geometry: SurfaceGeometry::Solved(SolvedSurfaceGeometry::Plane(
+    ir.geometry.surfaces.push(Surface::new(
+        surface.clone(),
+        SurfaceGeometry::Solved(SolvedSurfaceGeometry::Plane(
             PlaneSurface::try_new(
                 Point3::new(0.0, 0.0, 0.0),
                 Vector3::new(0.0, 0.0, 1.0),
@@ -71,16 +71,13 @@ fn floor_and_line() -> (CadIr, SurfaceId, CurveId) {
             )
             .unwrap(),
         )),
-        source_object: None,
-    });
-    ir.geometry.curves.push(Curve {
-        id: curve.clone(),
-        parameter_range: None,
-        source_object: None,
-        geometry: CurveGeometry::Solved(SolvedCurveGeometry::Line(
+    ));
+    ir.geometry.curves.push(Curve::new(
+        curve.clone(),
+        CurveGeometry::Solved(SolvedCurveGeometry::Line(
             LineCurve::try_new(Point3::new(0.0, 0.0, 0.0), Vector3::new(1.0, 0.0, 0.0)).unwrap(),
         )),
-    });
+    ));
     (ir, surface, curve)
 }
 
@@ -102,19 +99,17 @@ fn parallel_line() -> PcurveGeometry {
 fn ordered_departures_resume_a_missing_support_and_replay_a_late_refusal() {
     use cadmpeg_core::parallelism::Schedule;
     use cadmpeg_ir::geometry::PlacedSurface;
-    use cadmpeg_ir::ids::CoedgeId;
     use cadmpeg_ir::transform::Transform;
 
     let (mut ir, floor, curve) = floor_and_line();
     let placed = SurfaceId::mint("test:model:entity#placed").unwrap();
     let basis = ir.geometry.surfaces[0].geometry.solved().unwrap().clone();
-    ir.geometry.surfaces.push(Surface {
-        id: placed.clone(),
-        geometry: SurfaceGeometry::Solved(SolvedSurfaceGeometry::Transformed(
+    ir.geometry.surfaces.push(Surface::new(
+        placed.clone(),
+        SurfaceGeometry::Solved(SolvedSurfaceGeometry::Transformed(
             PlacedSurface::try_new(Box::new(basis), Transform::identity()).unwrap(),
         )),
-        source_object: None,
-    });
+    ));
     let index = cadmpeg_ir::index::ModelIndex::new_model_only(&ir);
     let pcurve = parallel_line();
     let direct = (curve.clone(), floor);
@@ -129,11 +124,6 @@ fn ordered_departures_resume_a_missing_support_and_replay_a_late_refusal() {
             |policy| policy.limits.max_recursion_depth = 2,
             |ctx| {
                 let budget = GeometryWorkBudget::from_context(ctx, 1);
-                let coedges: Vec<CoedgeId> = (0..5)
-                    .map(|ordinal| {
-                        CoedgeId::mint(format!("test:model:entity#use-{ordinal}")).unwrap()
-                    })
-                    .collect();
                 let mut statements = [
                     &direct,
                     &missing,
@@ -142,10 +132,7 @@ fn ordered_departures_resume_a_missing_support_and_replay_a_late_refusal() {
                     &direct,
                 ]
                 .into_iter()
-                .enumerate()
-                .map(|(ordinal, ids)| MatchedPcurve {
-                    coedge: &coedges[ordinal],
-                    source_index: 0,
+                .map(|ids| MatchedPcurve {
                     curve: &ids.0,
                     surface: &ids.1,
                     geometry: &pcurve,
@@ -208,25 +195,26 @@ fn blend_and_rail() -> (CadIr, SurfaceId, CurveId) {
     use cadmpeg_ir::ids::ProceduralSurfaceId;
 
     let id = |name: &str| format!("test:model:entity#synthetic:{name}");
-    let plane = |name: &str, normal: Vector3| Surface {
-        id: SurfaceId::mint(id(name)).unwrap(),
-        geometry: SurfaceGeometry::Solved(SolvedSurfaceGeometry::Plane(
-            PlaneSurface::try_new(
-                Point3::new(0.0, 0.0, 0.0),
-                normal,
-                Vector3::new(0.0, 0.0, 1.0),
-            )
-            .unwrap(),
-        )),
-        source_object: None,
+    let plane = |name: &str, normal: Vector3| {
+        Surface::new(
+            SurfaceId::mint(id(name)).unwrap(),
+            SurfaceGeometry::Solved(SolvedSurfaceGeometry::Plane(
+                PlaneSurface::try_new(
+                    Point3::new(0.0, 0.0, 0.0),
+                    normal,
+                    Vector3::new(0.0, 0.0, 1.0),
+                )
+                .unwrap(),
+            )),
+        )
     };
-    let line = |name: &str, origin: Point3| Curve {
-        id: CurveId::mint(id(name)).unwrap(),
-        parameter_range: None,
-        source_object: None,
-        geometry: CurveGeometry::Solved(SolvedCurveGeometry::Line(
-            LineCurve::try_new(origin, Vector3::new(0.0, 0.0, 1.0)).unwrap(),
-        )),
+    let line = |name: &str, origin: Point3| {
+        Curve::new(
+            CurveId::mint(id(name)).unwrap(),
+            CurveGeometry::Solved(SolvedCurveGeometry::Line(
+                LineCurve::try_new(origin, Vector3::new(0.0, 0.0, 1.0)).unwrap(),
+            )),
+        )
     };
     let mut ir = CadIr::empty();
     ir.geometry.surfaces.extend([
@@ -239,14 +227,13 @@ fn blend_and_rail() -> (CadIr, SurfaceId, CurveId) {
     ]);
     let construction = ProceduralSurfaceId::mint(id("blend-construction")).unwrap();
     let blend = SurfaceId::mint(id("blend")).unwrap();
-    ir.geometry.surfaces.push(Surface {
-        id: blend.clone(),
-        geometry: SurfaceGeometry::Procedural {
+    ir.geometry.surfaces.push(Surface::new(
+        blend.clone(),
+        SurfaceGeometry::Procedural {
             construction: construction.clone(),
             cache: None,
         },
-        source_object: None,
-    });
+    ));
     let support = |name: &str, reversed| {
         Some(BlendSupport {
             surface: SurfaceId::mint(id(name)).unwrap(),
@@ -287,7 +274,6 @@ fn section_line(s: f64) -> PcurveGeometry {
 #[test]
 fn departures_on_a_blend_measured_on_forks_are_those_measured_in_order() {
     use cadmpeg_core::parallelism::Schedule;
-    use cadmpeg_ir::ids::CoedgeId;
 
     let (ir, blend, rail) = blend_and_rail();
     let index = cadmpeg_ir::index::ModelIndex::new_model_only(&ir);
@@ -296,15 +282,10 @@ fn departures_on_a_blend_measured_on_forks_are_those_measured_in_order() {
     let run = |workers| {
         crate::test_support::with_decode_context(|ctx| {
             let budget = GeometryWorkBudget::from_context(ctx, 1);
-            let coedges: Vec<CoedgeId> = (0..24)
-                .map(|ordinal| CoedgeId::mint(format!("test:model:entity#use-{ordinal}")).unwrap())
-                .collect();
             let mut statements = (0..24)
                 .map(|ordinal| {
                     let trimmed = ordinal % 4 >= 2;
                     MatchedPcurve {
-                        coedge: &coedges[ordinal],
-                        source_index: 0,
                         curve: &ids.0,
                         surface: &ids.1,
                         geometry: &lanes[ordinal % 2],

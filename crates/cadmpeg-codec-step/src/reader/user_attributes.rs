@@ -215,7 +215,10 @@ pub(super) fn decode(
             }
             _ => continue,
         };
-        if name.trim().is_empty() || pmi_words::is_semantic_text(&name) {
+        if name.trim().is_empty()
+            || pmi_words::is_semantic_text(&name)
+            || pmi_words::is_general_tolerance_property(&name)
+        {
             continue;
         }
         let unread = |reason: &str| {
@@ -302,13 +305,15 @@ pub(super) fn decode(
         for (ordinal, target) in holders.targets.into_iter().enumerate() {
             let key = IdentityKey::from(property);
             attributes.push(SourceAttribute {
-                id: AttributeId::from(ids::data(
-                    kind!("user_attribute"),
-                    if single { key } else { key.dash(ordinal) },
-                )),
-                target,
-                name: name.clone(),
                 values: vec![Some(value.clone())],
+                ..SourceAttribute::new(
+                    AttributeId::from(ids::data(
+                        kind!("user_attribute"),
+                        if single { key } else { key.dash(ordinal) },
+                    )),
+                    target,
+                    name.clone(),
+                )
             });
         }
         if let Some(unit) = unit {

@@ -264,7 +264,7 @@ fn admit_cap_outline_cylinder(
     source_carriers: &mut crate::decode::source_carriers::SourceUnitCarriers,
     row: &crate::surface::SurfaceRow,
     geometry: cadmpeg_ir::geometry::analytic::CylinderSurface,
-    tag: &str,
+    tag: &'static str,
 ) -> Result<bool, cadmpeg_core::CodecError> {
     let cylinder_id = row.id;
     let id = crate::identity::compose_checked::<SurfaceId>(
@@ -918,13 +918,14 @@ pub(in super::super) fn transfer_positional_cylinders(
     let schema_classes = FeatureSchemaClasses::new(scan);
     let parameters = UniqueById::new(&scan.surfaces.parameters, |record| record.surface_id);
     let rows = UniqueById::new(&scan.surfaces.rows, |row| row.id);
-    let mut cylinder_counts = BTreeMap::<u32, usize>::new();
-    for row in &scan.surfaces.rows {
-        if row.kind == crate::surface::SurfaceKind::Cylinder {
-            *cylinder_counts.entry(row.feature_id).or_default() += 1;
-        }
-    }
-    let round_feature_ids: BTreeSet<_> = cylinder_counts
+    let cylinder_features = cadmpeg_core::decode::unique_index(
+        scan.surfaces
+            .rows
+            .iter()
+            .filter(|row| row.kind == crate::surface::SurfaceKind::Cylinder)
+            .map(|row| (row.feature_id, ())),
+    );
+    let round_feature_ids: BTreeSet<_> = cylinder_features
         .keys()
         .copied()
         .filter(|feature_id| schema_classes.get(*feature_id) == Some(SchemaClass::Round))
@@ -1140,7 +1141,7 @@ pub(in super::super) fn transfer_positional_cylinders(
             let circles = reference_circles
                 .get(&row.feature_id)
                 .map_or(&[][..], Vec::as_slice);
-            if cylinder_counts.get(&row.feature_id) == Some(&1) {
+            if cylinder_features.get(&row.feature_id) == Some(&Some(())) {
                 if let Some(frame) = reference_circle_pair_cylinder_frame(circles) {
                     return Ok(Some((frame, CylinderFrameMechanism::ReferenceCirclePair)));
                 }
@@ -1220,6 +1221,7 @@ pub(in super::super) fn transfer_positional_cylinders(
                 ctx,
                 surface,
                 SurfaceGeometry::Solved(SolvedSurfaceGeometry::Cylinder(cylinder_surface)),
+                "positional_cylinder_frame_reconciled",
             )?;
             annotate(
                 annotations,
@@ -1266,7 +1268,12 @@ pub(in super::super) fn transfer_positional_cylinders(
             .iter_mut()
             .find(|surface| surface.id == id)
         {
-            source_carriers.replace_surface_geometry(ctx, surface, geometry)?;
+            source_carriers.replace_surface_geometry(
+                ctx,
+                surface,
+                geometry,
+                "named_first_row_cylinder",
+            )?;
             continue;
         }
         source_carriers.admit_row_surface(

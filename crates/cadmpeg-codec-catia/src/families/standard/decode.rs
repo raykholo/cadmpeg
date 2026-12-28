@@ -5,6 +5,7 @@ mod planar_domains;
 
 use cadmpeg_core::convert::f32_from_f64;
 use cadmpeg_core::decode::u64_from_index;
+use cadmpeg_core::error::readable;
 use cadmpeg_ir::topology::FaceLoops;
 
 type StandardProcedureOutputs = Result<
@@ -52,6 +53,7 @@ use cadmpeg_ir::geometry::procedural_curves::{
     DirectedParameterRange, ProceduralCurveDefinition, SupportPcurve,
 };
 use cadmpeg_ir::geometry::procedural_surfaces::ProceduralSurfaceDefinition;
+use cadmpeg_ir::geometry::revolved::{RevolvedForm, RevolvedProfile};
 use cadmpeg_ir::geometry::surface_payloads::ExtrusionSurfaceConstruction;
 use cadmpeg_ir::geometry::{
     Curve, CurveGeometry, ProceduralCurve, ProceduralSurface, SolvedCurveGeometry,
@@ -76,23 +78,26 @@ use std::borrow::Cow;
 use std::cell::{OnceCell, RefCell};
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 
+use crate::admission::FamilyEntityAdmission;
 use crate::assemble::cgm_source;
 use crate::assemble::{
     annotate, build_geometry_report, circle_parameter_range_from_surface_branch, give_up_faces,
     link_payload_carriers, ordered_range, preserve_raw_payload, rational_pcurve_arc, try_topology,
     unwrap_angle, TypedCounts,
 };
-use crate::container::{self, ContainerScan};
+use crate::container;
 use crate::coverage::{self};
 use crate::face_family::FaceFamilies;
 use crate::families::b5::transfer::{parameter_record_bounds, ResolvedOffsetSupport};
 use crate::families::freeform::standard_carriers::FileCarrierTables;
 use crate::families::freeform::weighted_edges::FileEdgeTables;
 use crate::families::freeform::{
-    append_consolidated_revolutions, append_freeform_surface_pools, ConsolidatedRevolutionBinding,
+    append_consolidated_revolutions, append_resolved_consolidated_surface_curves,
+    append_shared_freeform_pools, ConsolidatedRevolutionBinding, SharedFreeformPool,
 };
+use crate::families::scan::FamilyScan;
 use crate::families::standard::fbb;
-use crate::families::{FamilyEntityAdmission, FamilyOutput};
+use crate::families::FamilyOutput;
 use crate::loss::CatiaLossCode;
 use crate::math::unit_vector;
 use crate::nurbs::nurbs_surface_parameter_domain;
@@ -119,6 +124,7 @@ const ANALYTIC_CURVE_ENDPOINT_TOLERANCE: f64 = 2e-3;
 const SUPPORT_AGREEMENT_TOLERANCE: f64 = EPS_STANDARD_DECODE_COARSE_GEOMETRY;
 const STANDARD_FACE_BOUNDS_TOLERANCE: f64 = 2e-3;
 const PLANE_AXIS_PARALLEL_MIN_COSINE: f64 = 0.999;
+const PLANE_OFFSET_AGREEMENT_MM: f64 = 0.05;
 const NURBS_SURFACE_MEMBERSHIP_TOLERANCE: f64 = 2e-3;
 
 const STANDARD_FILE_LOSSES: [CatiaLossCode; 4] = [
@@ -136,28 +142,22 @@ fn bind_consolidated_revolution_faces_and_seams(
 ) -> Result<(usize, usize), cadmpeg_core::CodecError> {
     const TOLERANCE: f64 = 2e-3;
 
-    fn point_on_torus(point: Point3, geometry: &SurfaceGeometry, tolerance: f64) -> bool {
-        let SurfaceGeometry::Solved(SolvedSurfaceGeometry::Torus(torus_surface)) = geometry else {
-            return false;
+    /// The centers of the profile circles in the plane through `point`, and
+    /// their radius.
+    fn profile_circles(geometry: &SurfaceGeometry, point: Point3) -> Option<(Vec<Point3>, f64)> {
+        let form = RevolvedForm::of(geometry.solved()?)?;
+        let RevolvedProfile::Circular { offset, radius } = form.profile else {
+            return None;
         };
-        let center = torus_surface.center().get();
-        let axis = torus_surface.frame().axis().as_raw();
-        let major_radius = torus_surface.major_radius().get();
-        let minor_radius = torus_surface.minor_radius().get();
-        let offset = point.vector_from(center);
-        let axial = offset.dot(*axis);
-        let radial = Vector3::new(
-            offset.x - axial * axis.x,
-            offset.y - axial * axis.y,
-            offset.z - axial * axis.z,
-        );
-        let radial = radial.norm();
-        [
-            (radial - major_radius).hypot(axial),
-            (radial + major_radius).hypot(axial),
-        ]
-        .into_iter()
-        .any(|distance| (distance - minor_radius).abs() < tolerance)
+        if offset == 0.0 {
+            return Some((vec![form.origin], radius));
+        }
+        let from_origin = point.vector_from(form.origin);
+        let radial = (from_origin - form.z.scale(from_origin.dot(form.z)))
+            .unit()
+            .unwrap_or(form.x);
+        let centers = [-offset, offset].map(|offset| form.origin.translated(radial, offset));
+        Some((centers.to_vec(), radius))
     }
 
     fn meridian_arc(
@@ -166,46 +166,19 @@ fn bind_consolidated_revolution_faces_and_seams(
         geometry: &SurfaceGeometry,
         expected_sweep: f64,
     ) -> Option<(CurveGeometry, [f64; 2])> {
-        let SurfaceGeometry::Solved(SolvedSurfaceGeometry::Torus(torus_surface)) = geometry else {
-            return None;
-        };
-        let center = torus_surface.center().get();
-        let axis = torus_surface.frame().axis().as_raw();
-        let major_radius = torus_surface.major_radius().get();
-        let minor_radius = torus_surface.minor_radius().get();
+        let axis = RevolvedForm::of(geometry.solved()?)?.z;
+        let (centers, radius) = profile_circles(geometry, start)?;
         if !expected_sweep.is_finite()
             || expected_sweep <= 0.0
             || expected_sweep > std::f64::consts::PI
         {
             return None;
         }
-        let start_offset = start.vector_from(center);
-        let start_axial = start_offset.dot(*axis);
-        let start_radial = Vector3::new(
-            start_offset.x - start_axial * axis.x,
-            start_offset.y - start_axial * axis.y,
-            start_offset.z - start_axial * axis.z,
-        );
-        let radial_norm = start_radial.norm();
-        if !radial_norm.is_finite() || radial_norm == 0.0 {
-            return None;
-        }
-        let radial_direction = Vector3::new(
-            start_radial.x / radial_norm,
-            start_radial.y / radial_norm,
-            start_radial.z / radial_norm,
-        );
-        let mut centers = [-1.0, 1.0].into_iter().filter_map(|sign| {
-            let circle_center = Point3::new(
-                center.x + sign * major_radius * radial_direction.x,
-                center.y + sign * major_radius * radial_direction.y,
-                center.z + sign * major_radius * radial_direction.z,
-            );
-            let first = start.vector_from(circle_center);
-            let second = end.vector_from(circle_center);
-            (((first.norm() - minor_radius).abs() < TOLERANCE)
-                && ((second.norm() - minor_radius).abs() < TOLERANCE))
-                .then_some((circle_center, first, second))
+        let mut centers = centers.into_iter().filter_map(|center| {
+            let ends = [start, end].map(|end| end.vector_from(center));
+            ends.iter()
+                .all(|end| (end.norm() - radius).abs() < TOLERANCE)
+                .then_some((center, ends[0], ends[1]))
         });
         let (circle_center, first, second) = centers.next()?;
         if centers.next().is_some() {
@@ -215,14 +188,14 @@ fn bind_consolidated_revolution_faces_and_seams(
         let second_norm = second.norm();
         let cosine = (first.dot(second) / (first_norm * second_norm)).clamp(-1.0, 1.0);
         let sweep = cosine.acos();
-        if (sweep - expected_sweep).abs() > TOLERANCE / minor_radius {
+        if (sweep - expected_sweep).abs() > TOLERANCE / radius {
             return None;
         }
         let normal = first.cross(second);
         let normal_norm = normal.norm();
         if !normal_norm.is_finite()
             || normal_norm == 0.0
-            || (normal.dot(*axis) / normal_norm).abs() > EPS_STANDARD_DECODE_COARSE_GEOMETRY
+            || (normal.dot(axis) / normal_norm).abs() > EPS_STANDARD_DECODE_COARSE_GEOMETRY
         {
             return None;
         }
@@ -240,7 +213,7 @@ fn bind_consolidated_revolution_faces_and_seams(
                         first.y / first_norm,
                         first.z / first_norm,
                     ),
-                    minor_radius,
+                    radius,
                 )
                 .ok()?,
             )),
@@ -262,9 +235,13 @@ fn bind_consolidated_revolution_faces_and_seams(
             continue;
         }
         let mut matches = revolutions.iter().enumerate().filter(|(_, revolution)| {
-            witnesses
-                .iter()
-                .all(|point| point_on_torus(*point, &revolution.geometry, TOLERANCE))
+            witnesses.iter().all(|&point| {
+                profile_circles(&revolution.geometry, point).is_some_and(|(centers, radius)| {
+                    centers
+                        .iter()
+                        .any(|&center| (point.distance(center) - radius).abs() < TOLERANCE)
+                })
+            })
         });
         if let (Some((binding, _)), None) = (matches.next(), matches.next()) {
             votes.push((surface, binding));
@@ -301,15 +278,11 @@ fn bind_consolidated_revolution_faces_and_seams(
         };
         cadmpeg_core::decode::insert_unique(&mut procedural_bindings, owner.clone(), binding);
     }
-    let mut curve_edge_counts = HashMap::<CurveId, usize>::new();
-    for curve in ir.geometry.edges.iter().filter_map(|edge| edge.curve()) {
-        if let Some(count) = curve_edge_counts.get_mut(curve) {
-            *count += 1;
-        } else {
-            let id = curve.clone();
-            curve_edge_counts.insert(id, 1);
-        }
-    }
+    let once_used_curves =
+        cadmpeg_core::decode::unique_keys(ir.geometry.edges.iter().filter_map(|edge| edge.curve()))
+            .into_iter()
+            .cloned()
+            .collect::<HashSet<CurveId>>();
     let ends: Vec<_> = (0..ir.geometry.edges.len())
         .map(|edge| places.edge_ends(ir, edge))
         .collect();
@@ -328,7 +301,7 @@ fn bind_consolidated_revolution_faces_and_seams(
                 .is_none_or(|cache| matches!(cache, SolvedCurveGeometry::Unknown { .. })),
             CurveGeometry::Solved(_) => false,
         };
-        if !unresolved || curve_edge_counts.get(curve_id) != Some(&1) {
+        if !unresolved || !once_used_curves.contains(curve_id) {
             continue;
         }
         let Some(Some(binding)) = procedural_bindings.get(curve_id) else {
@@ -368,7 +341,7 @@ fn bind_consolidated_revolution_faces_and_seams(
 mod consolidated_revolution_binding_tests {
     use super::bind_consolidated_revolution_faces_and_seams;
     use crate::families::freeform::ConsolidatedRevolutionBinding;
-    use crate::test_support::test_geometry::torus_surface;
+    use crate::test_support::test_geometry::{sphere_surface, torus_surface};
     use cadmpeg_ir::document::CadIr;
     use cadmpeg_ir::geometry::intersection_curves::{IntcurveSupportContext, IntcurveSupportSide};
     use cadmpeg_ir::geometry::procedural_curves::ProceduralCurveDefinition;
@@ -391,11 +364,10 @@ mod consolidated_revolution_binding_tests {
         let mut ir = CadIr::empty();
         let surface_id =
             SurfaceId::mint("catia:test:surface#wide-torus").expect("identity grammar");
-        ir.geometry.surfaces.push(Surface {
-            id: surface_id.clone(),
-            geometry: SurfaceGeometry::Solved(SolvedSurfaceGeometry::Unknown { record: None }),
-            source_object: None,
-        });
+        ir.geometry.surfaces.push(Surface::new(
+            surface_id.clone(),
+            SurfaceGeometry::Solved(SolvedSurfaceGeometry::Unknown { record: None }),
+        ));
         let torus = |minor_radius| {
             torus_surface(
                 Point3::new(0.0, 0.0, 0.0),
@@ -408,10 +380,9 @@ mod consolidated_revolution_binding_tests {
         let expected = torus(2.0);
         let curve_id =
             CurveId::mint("catia:test:curve#wide-torus-witness").expect("identity grammar");
-        ir.geometry.curves.push(Curve {
-            parameter_range: None,
-            id: curve_id.clone(),
-            geometry: CurveGeometry::Solved(SolvedCurveGeometry::Nurbs(
+        ir.geometry.curves.push(Curve::new(
+            curve_id.clone(),
+            CurveGeometry::Solved(SolvedCurveGeometry::Nurbs(
                 NurbsCurve::from_lanes(
                     2,
                     vec![
@@ -432,8 +403,7 @@ mod consolidated_revolution_binding_tests {
                 )
                 .expect("finite wide curve"),
             )),
-            source_object: None,
-        });
+        ));
         let vertices = [0, 1].map(|ordinal| {
             let point_id = PointId::mint(format!("catia:test:point#wide-torus-{ordinal}"))
                 .expect("identity grammar");
@@ -445,40 +415,33 @@ mod consolidated_revolution_binding_tests {
                     .expect("finite endpoint"),
                 None,
             ));
-            ir.geometry.vertices.push(Vertex {
-                id: vertex_id.clone(),
-                point: point_id,
-                tolerance: None,
-            });
+            ir.geometry
+                .vertices
+                .push(Vertex::new(vertex_id.clone(), point_id));
             vertex_id
         });
         let edge_id = EdgeId::mint("catia:test:edge#wide-torus-witness").expect("identity grammar");
         ir.geometry.edges.push(Edge {
-            id: edge_id.clone(),
-            carrier: cadmpeg_ir::topology::EdgeCarrier::new(
-                Some(curve_id),
-                Some([-f64::MAX, f64::MAX]),
-            )
-            .expect("finite edge range"),
             ends: Some(cadmpeg_ir::topology::EdgeEnds::new(
                 vertices[0].clone(),
                 vertices[1].clone(),
             )),
-            tolerance: None,
+            ..Edge::new(
+                edge_id.clone(),
+                cadmpeg_ir::topology::EdgeCarrier::new(Some(curve_id), Some([-f64::MAX, f64::MAX]))
+                    .expect("finite edge range"),
+            )
         });
         let face_id = FaceId::mint("catia:test:face#wide-torus").expect("identity grammar");
         let loop_id = LoopId::mint("catia:test:loop#wide-torus").expect("identity grammar");
         let coedge_id = CoedgeId::mint("catia:test:coedge#wide-torus").expect("identity grammar");
-        ir.geometry.faces.push(Face {
-            id: face_id.clone(),
-            shell: ShellId::mint("catia:test:shell#wide-torus").expect("identity grammar"),
-            surface: surface_id,
-            sense: Sense::Forward,
-            loops: cadmpeg_ir::topology::FaceLoops::unspecified(vec![loop_id.clone()]),
-            name: None,
-            color: None,
-            tolerance: None,
-        });
+        ir.geometry.faces.push(Face::new(
+            face_id.clone(),
+            ShellId::mint("catia:test:shell#wide-torus").expect("identity grammar"),
+            surface_id,
+            Sense::Forward,
+            cadmpeg_ir::topology::FaceLoops::unspecified(vec![loop_id.clone()]),
+        ));
         ir.geometry.loops.push(Loop {
             id: loop_id.clone(),
             face: face_id,
@@ -487,15 +450,13 @@ mod consolidated_revolution_binding_tests {
                     .expect("one-edge loop"),
             ),
         });
-        ir.geometry.coedges.push(Coedge {
-            id: coedge_id.clone(),
-            owner_loop: loop_id,
-            edge: edge_id,
-            radial_next: coedge_id,
-            sense: Sense::Forward,
-            pcurves: Vec::new(),
-            use_curve: None,
-        });
+        ir.geometry.coedges.push(Coedge::new(
+            coedge_id.clone(),
+            loop_id,
+            edge_id,
+            coedge_id,
+            Sense::Forward,
+        ));
 
         let result = crate::test_support::with_service_context(|ctx| {
             bind_consolidated_revolution_faces_and_seams(
@@ -520,167 +481,166 @@ mod consolidated_revolution_binding_tests {
     }
 
     #[test]
-    fn one_revolution_torus_closes_face_aliases_and_meridian_seam() {
-        let mut ir = CadIr::empty();
-        let surface_ids = [
-            SurfaceId::mint("catia:test:surface#face-surface%230".to_string())
-                .expect("identity grammar"),
-            SurfaceId::mint("catia:test:surface#face-surface%231".to_string())
-                .expect("identity grammar"),
-        ];
-        for id in &surface_ids {
-            ir.geometry.surfaces.push(Surface {
-                id: id.clone(),
-                geometry: SurfaceGeometry::Solved(SolvedSurfaceGeometry::Unknown { record: None }),
-                source_object: None,
-            });
-        }
-        let geometry = torus_surface(
-            Point3::new(0.0, 0.0, 0.0),
-            Vector3::new(0.0, 0.0, 1.0),
-            Vector3::new(1.0, 0.0, 0.0),
-            2.0,
-            3.0,
-        );
-        let profile_end = std::f64::consts::PI - 0.5;
-        let positions = [
-            Point3::new(-1.0, 0.0, 0.0),
-            Point3::new(2.0 + 3.0 * profile_end.cos(), 0.0, 3.0 * profile_end.sin()),
-        ];
-        for (index, position) in positions.into_iter().enumerate() {
-            let point = PointId::mint(format!("catia:test:point#point%23{index}"))
-                .expect("identity grammar");
-            ir.geometry.points.push(Point::new(
-                point.clone(),
-                cadmpeg_ir::units::FinitePoint3::new(position)
-                    .expect("a finite position is a point"),
-                None,
+    fn one_revolution_closes_face_aliases_and_meridian_seam() {
+        for major_radius in [2.0, 0.0] {
+            let mut ir = CadIr::empty();
+            let surface_ids = [
+                SurfaceId::mint("catia:test:surface#face-surface%230".to_string())
+                    .expect("identity grammar"),
+                SurfaceId::mint("catia:test:surface#face-surface%231".to_string())
+                    .expect("identity grammar"),
+            ];
+            for id in &surface_ids {
+                ir.geometry.surfaces.push(Surface::new(
+                    id.clone(),
+                    SurfaceGeometry::Solved(SolvedSurfaceGeometry::Unknown { record: None }),
+                ));
+            }
+            let origin = Point3::new(0.0, 0.0, 0.0);
+            let axis = Vector3::new(0.0, 0.0, 1.0);
+            let reference = Vector3::new(1.0, 0.0, 0.0);
+            let geometry = if major_radius == 0.0 {
+                sphere_surface(origin, axis, reference, 3.0)
+            } else {
+                torus_surface(origin, axis, reference, major_radius, 3.0)
+            };
+            let profile_end = std::f64::consts::PI - 0.5;
+            let positions = [
+                Point3::new(major_radius - 3.0, 0.0, 0.0),
+                Point3::new(
+                    major_radius + 3.0 * profile_end.cos(),
+                    0.0,
+                    3.0 * profile_end.sin(),
+                ),
+            ];
+            for (index, position) in positions.into_iter().enumerate() {
+                let point = PointId::mint(format!("catia:test:point#point%23{index}"))
+                    .expect("identity grammar");
+                ir.geometry.points.push(Point::new(
+                    point.clone(),
+                    cadmpeg_ir::units::FinitePoint3::new(position)
+                        .expect("a finite position is a point"),
+                    None,
+                ));
+                ir.geometry.vertices.push(Vertex::new(
+                    VertexId::mint(format!("catia:test:vertex#vertex%23{index}"))
+                        .expect("identity grammar"),
+                    point,
+                ));
+            }
+            let curve_id =
+                CurveId::mint("catia:test:curve#seam-curve".to_string()).expect("identity grammar");
+            ir.geometry.curves.push(Curve::new(
+                curve_id.clone(),
+                CurveGeometry::Solved(SolvedCurveGeometry::Unknown { record: None }),
             ));
-            ir.geometry.vertices.push(Vertex {
-                id: VertexId::mint(format!("catia:test:vertex#vertex%23{index}"))
-                    .expect("identity grammar"),
-                point,
-                tolerance: None,
-            });
-        }
-        let curve_id =
-            CurveId::mint("catia:test:curve#seam-curve".to_string()).expect("identity grammar");
-        ir.geometry.curves.push(Curve {
-            parameter_range: None,
-            id: curve_id.clone(),
-            geometry: CurveGeometry::Solved(SolvedCurveGeometry::Unknown { record: None }),
-            source_object: None,
-        });
-        ir.geometry.edges.push(Edge {
-            id: EdgeId::mint("catia:test:edge#seam-edge".to_string()).expect("identity grammar"),
-            carrier: cadmpeg_ir::topology::EdgeCarrier::new(
-                Some(curve_id.clone()),
-                Some([0.0, 1.0]),
-            )
-            .expect("valid edge carrier"),
-            ends: Some(cadmpeg_ir::topology::EdgeEnds::new(
-                VertexId::mint("catia:test:vertex#vertex%230".to_string())
-                    .expect("identity grammar"),
-                VertexId::mint("catia:test:vertex#vertex%231".to_string())
-                    .expect("identity grammar"),
-            )),
-            tolerance: None,
-        });
-        for (side, surface) in surface_ids.iter().enumerate() {
-            let face =
-                FaceId::mint(format!("catia:test:face#face%23{side}")).expect("identity grammar");
-            let loop_id =
-                LoopId::mint(format!("catia:test:loop#loop%23{side}")).expect("identity grammar");
-            let coedge = CoedgeId::mint(format!("catia:test:coedge#coedge%23{side}"))
-                .expect("identity grammar");
-            ir.geometry.faces.push(Face {
-                id: face.clone(),
-                shell: ShellId::mint("catia:test:shell#shell".to_string())
-                    .expect("identity grammar"),
-                surface: surface.clone(),
-                sense: Sense::Forward,
-                loops: cadmpeg_ir::topology::FaceLoops::unspecified(vec![loop_id.clone()]),
-                name: None,
-                color: None,
-                tolerance: None,
-            });
-            ir.geometry.loops.push(Loop {
-                id: loop_id.clone(),
-                face,
-                boundary: cadmpeg_ir::topology::LoopBoundary::Ring(
-                    cadmpeg_ir::topology::LoopRing::new(vec![coedge.clone()], Vec::new())
-                        .expect("valid loop ring"),
-                ),
-            });
-            ir.geometry.coedges.push(Coedge {
-                id: coedge.clone(),
-                owner_loop: loop_id,
-                edge: EdgeId::mint("catia:test:edge#seam-edge".to_string())
-                    .expect("identity grammar"),
-                radial_next: CoedgeId::mint(format!("catia:test:coedge#coedge%23{}", 1 - side))
-                    .expect("identity grammar"),
-                sense: if side == 0 {
-                    Sense::Forward
-                } else {
-                    Sense::Reversed
-                },
-                pcurves: Vec::new(),
-                use_curve: None,
-            });
-        }
-        ir.geometry
-            .add_procedural_curve(
-                &curve_id,
-                ProceduralCurve::new(
-                    ProceduralCurveId::mint(
-                        "catia:test:proceduralcurve#seam-construction".to_string(),
+            ir.geometry.edges.push(Edge {
+                ends: Some(cadmpeg_ir::topology::EdgeEnds::new(
+                    VertexId::mint("catia:test:vertex#vertex%230".to_string())
+                        .expect("identity grammar"),
+                    VertexId::mint("catia:test:vertex#vertex%231".to_string())
+                        .expect("identity grammar"),
+                )),
+                ..Edge::new(
+                    EdgeId::mint("catia:test:edge#seam-edge".to_string())
+                        .expect("identity grammar"),
+                    cadmpeg_ir::topology::EdgeCarrier::new(
+                        Some(curve_id.clone()),
+                        Some([0.0, 1.0]),
                     )
-                    .expect("identity grammar"),
-                    ProceduralCurveDefinition::Intersection {
-                        context: IntcurveSupportContext::without_discontinuities(
-                            std::array::from_fn(|side| IntcurveSupportSide {
-                                surface: Some(surface_ids[side].clone()),
-                                pcurve: None,
-                            }),
-                            [0.0, 1.0],
-                        )
-                        .expect("valid IntcurveSupportContext fixture"),
-                        asm: None,
-                        cache: None,
-                    },
-                ),
-            )
-            .expect("attach construction to its fixture carrier");
-
-        assert_eq!(
-            crate::test_support::with_service_context(|ctx| {
-                bind_consolidated_revolution_faces_and_seams(
-                    ctx,
-                    &mut ir,
-                    &mut AnnotationBuilder::new(),
-                    &[ConsolidatedRevolutionBinding {
-                        geometry: geometry.clone(),
-                        profile_sweep: 0.5,
-                    }],
+                    .expect("valid edge carrier"),
                 )
-            })
-            .expect("valid exactness fields"),
-            (2, 1)
-        );
-        assert!(ir
-            .geometry
-            .surfaces
-            .iter()
-            .all(|surface| surface.geometry == geometry));
-        assert!(
-            matches!(ir.geometry.curves[0].geometry.solved_cache(), Some(SolvedCurveGeometry::Circle(circle_curve)) if { circle_curve.radius().get() == 3.0 })
-        );
-        assert_eq!(
-            ir.geometry.edges[0]
-                .param_range()
-                .map(cadmpeg_ir::units::FiniteVector::get),
-            Some([0.0, 0.5])
-        );
+            });
+            for (side, surface) in surface_ids.iter().enumerate() {
+                let face = FaceId::mint(format!("catia:test:face#face%23{side}"))
+                    .expect("identity grammar");
+                let loop_id = LoopId::mint(format!("catia:test:loop#loop%23{side}"))
+                    .expect("identity grammar");
+                let coedge = CoedgeId::mint(format!("catia:test:coedge#coedge%23{side}"))
+                    .expect("identity grammar");
+                ir.geometry.faces.push(Face::new(
+                    face.clone(),
+                    ShellId::mint("catia:test:shell#shell".to_string()).expect("identity grammar"),
+                    surface.clone(),
+                    Sense::Forward,
+                    cadmpeg_ir::topology::FaceLoops::unspecified(vec![loop_id.clone()]),
+                ));
+                ir.geometry.loops.push(Loop {
+                    id: loop_id.clone(),
+                    face,
+                    boundary: cadmpeg_ir::topology::LoopBoundary::Ring(
+                        cadmpeg_ir::topology::LoopRing::new(vec![coedge.clone()], Vec::new())
+                            .expect("valid loop ring"),
+                    ),
+                });
+                ir.geometry.coedges.push(Coedge::new(
+                    coedge.clone(),
+                    loop_id,
+                    EdgeId::mint("catia:test:edge#seam-edge".to_string())
+                        .expect("identity grammar"),
+                    CoedgeId::mint(format!("catia:test:coedge#coedge%23{}", 1 - side))
+                        .expect("identity grammar"),
+                    if side == 0 {
+                        Sense::Forward
+                    } else {
+                        Sense::Reversed
+                    },
+                ));
+            }
+            ir.geometry
+                .add_procedural_curve(
+                    &curve_id,
+                    ProceduralCurve::new(
+                        ProceduralCurveId::mint(
+                            "catia:test:proceduralcurve#seam-construction".to_string(),
+                        )
+                        .expect("identity grammar"),
+                        ProceduralCurveDefinition::Intersection {
+                            context: IntcurveSupportContext::without_discontinuities(
+                                std::array::from_fn(|side| IntcurveSupportSide {
+                                    surface: Some(surface_ids[side].clone()),
+                                    ..IntcurveSupportSide::new()
+                                }),
+                                [0.0, 1.0],
+                            )
+                            .expect("valid IntcurveSupportContext fixture"),
+                            asm: None,
+                            cache: None,
+                        },
+                    ),
+                )
+                .expect("attach construction to its fixture carrier");
+
+            assert_eq!(
+                crate::test_support::with_service_context(|ctx| {
+                    bind_consolidated_revolution_faces_and_seams(
+                        ctx,
+                        &mut ir,
+                        &mut AnnotationBuilder::new(),
+                        &[ConsolidatedRevolutionBinding {
+                            geometry: geometry.clone(),
+                            profile_sweep: 0.5,
+                        }],
+                    )
+                })
+                .expect("valid exactness fields"),
+                (2, 1)
+            );
+            assert!(ir
+                .geometry
+                .surfaces
+                .iter()
+                .all(|surface| surface.geometry == geometry));
+            assert!(
+                matches!(ir.geometry.curves[0].geometry.solved_cache(), Some(SolvedCurveGeometry::Circle(circle_curve)) if { circle_curve.radius().get() == 3.0 })
+            );
+            assert_eq!(
+                ir.geometry.edges[0]
+                    .param_range()
+                    .map(cadmpeg_ir::units::FiniteVector::get),
+                Some([0.0, 0.5])
+            );
+        }
     }
 }
 
@@ -987,9 +947,8 @@ fn standard_extrusion_support_id(
     )?;
     admission.charge()?;
     surfaces.push(Surface {
-        id: id.clone(),
-        geometry,
         source_object: Some(source_object),
+        ..Surface::new(id.clone(), geometry)
     });
     let map_id = id.clone();
     procedural_supports.insert(surface_object_id, map_id);
@@ -1008,7 +967,7 @@ fn emit_standard_extrusion_definition(
     admission: &mut FamilyEntityAdmission<'_, '_>,
 ) -> Result<ProceduralSurfaceDefinition, cadmpeg_core::CodecError> {
     if let Some(definition) = extrusion_definitions.get(&extrusion.surface_object_id) {
-        return Ok(copy_standard_extrusion_definition(definition));
+        return Ok(ProceduralSurfaceDefinition::Extrusion(definition.clone()));
     }
     let surface_object_id = extrusion.surface_object_id;
     let directrix_id = CurveId::compose(
@@ -1032,10 +991,8 @@ fn emit_standard_extrusion_definition(
             )?;
             admission.charge()?;
             ir.geometry.curves.push(Curve {
-                parameter_range: None,
-                id: directrix_id.clone(),
-                geometry: curve,
                 source_object: Some(cgm_source("curve", extrusion.directrix_object_id)?),
+                ..Curve::new(directrix_id.clone(), curve)
             });
         }
         crate::families::b5::transfer::ResolvedExtrusionDirectrix::Offset {
@@ -1061,10 +1018,8 @@ fn emit_standard_extrusion_definition(
                 )?;
                 admission.charge()?;
                 ir.geometry.curves.push(Curve {
-                    parameter_range: None,
-                    id: source_id.clone(),
-                    geometry: source_curve,
                     source_object: Some(cgm_source("curve", source_object_id)?),
+                    ..Curve::new(source_id.clone(), source_curve)
                 });
             }
             annotate(
@@ -1077,10 +1032,11 @@ fn emit_standard_extrusion_definition(
             )?;
             admission.charge()?;
             ir.geometry.curves.push(Curve {
-                parameter_range: None,
-                id: directrix_id.clone(),
-                geometry: CurveGeometry::Solved(SolvedCurveGeometry::Unknown { record: None }),
                 source_object: Some(cgm_source("curve", extrusion.directrix_object_id)?),
+                ..Curve::new(
+                    directrix_id.clone(),
+                    CurveGeometry::Solved(SolvedCurveGeometry::Unknown { record: None }),
+                )
             });
             let procedure_id = ProceduralCurveId::compose(
                 &cadmpeg_ir::identity_namespace!(
@@ -1125,27 +1081,13 @@ fn emit_standard_extrusion_definition(
     }
     let definition = ExtrusionSurfaceConstruction::legacy(
         directrix_id,
-        Some(parameter_range.into()),
+        Some(parameter_range),
         direction.into(),
         None,
         None,
     );
-    let returned = copy_standard_extrusion_definition(&definition);
-    extrusion_definitions.insert(surface_object_id, definition);
-    Ok(returned)
-}
-
-fn copy_standard_extrusion_definition(
-    definition: &ExtrusionSurfaceConstruction,
-) -> ProceduralSurfaceDefinition {
-    let directrix = definition.directrix().clone();
-    ProceduralSurfaceDefinition::Extrusion(ExtrusionSurfaceConstruction::legacy(
-        directrix,
-        definition.parameter_interval(),
-        *definition.direction(),
-        definition.native_position(),
-        None,
-    ))
+    extrusion_definitions.insert(surface_object_id, definition.clone());
+    Ok(ProceduralSurfaceDefinition::Extrusion(definition))
 }
 
 fn standard_freeform_e5_carrier_ids(data: &[u8]) -> HashMap<u32, u32> {
@@ -1236,88 +1178,6 @@ fn associate_standard_freeform_e5_surfaces(
         associated.insert(*tag, carrier.clone());
     }
     Ok(associated)
-}
-
-fn copy_standard_procedure(
-    procedure: &StandardSurfaceProcedure,
-) -> Result<StandardSurfaceProcedure, CodecError> {
-    Ok(match procedure {
-        StandardSurfaceProcedure::RollingBall {
-            carrier_object_id,
-            definition,
-            source,
-        } => StandardSurfaceProcedure::RollingBall {
-            carrier_object_id: *carrier_object_id,
-            definition: Box::new(
-                crate::families::b5::transfer::surfaces::copy_rolling_ball_definition(definition)?,
-            ),
-            source: *source,
-        },
-        StandardSurfaceProcedure::Offset {
-            carrier_object_id,
-            support_object_id,
-            support,
-            distance,
-            parameter_bounds,
-        } => {
-            let support = match support {
-                ResolvedOffsetSupport::Geometry(geometry) => {
-                    let geometry = match geometry {
-                        SurfaceGeometry::Solved(SolvedSurfaceGeometry::Nurbs(nurbs)) => {
-                            SurfaceGeometry::Solved(SolvedSurfaceGeometry::Nurbs(nurbs.clone()))
-                        }
-                        SurfaceGeometry::Solved(
-                            SolvedSurfaceGeometry::Plane(_)
-                            | SolvedSurfaceGeometry::Cylinder(_)
-                            | SolvedSurfaceGeometry::Cone(_)
-                            | SolvedSurfaceGeometry::Sphere(_)
-                            | SolvedSurfaceGeometry::Torus(_),
-                        ) => geometry.clone(),
-                        _ => {
-                            return Err(CodecError::malformed(
-                                "standard offset support has unexpected geometry",
-                            ))
-                        }
-                    };
-                    ResolvedOffsetSupport::Geometry(geometry)
-                }
-                ResolvedOffsetSupport::Extrusion(extrusion) => {
-                    ResolvedOffsetSupport::Extrusion(Box::new(
-                        crate::families::b5::transfer::copy_resolved_extrusion_surface(extrusion)?,
-                    ))
-                }
-            };
-            StandardSurfaceProcedure::Offset {
-                carrier_object_id: *carrier_object_id,
-                support_object_id: *support_object_id,
-                support,
-                distance: *distance,
-                parameter_bounds: *parameter_bounds,
-            }
-        }
-        StandardSurfaceProcedure::Extrusion(extrusion) => StandardSurfaceProcedure::Extrusion(
-            Box::new(crate::families::b5::transfer::copy_resolved_extrusion_surface(extrusion)?),
-        ),
-        StandardSurfaceProcedure::Revolution(revolution) => StandardSurfaceProcedure::Revolution(
-            Box::new(crate::families::b5::transfer::ResolvedRevolutionSurface {
-                directrix: revolution.directrix.clone(),
-                axis_origin: revolution.axis_origin,
-                axis_direction: revolution.axis_direction,
-                angular_interval: revolution.angular_interval,
-                angular_parameter_interval: revolution.angular_parameter_interval,
-                parameter_interval: revolution.parameter_interval,
-            }),
-        ),
-        StandardSurfaceProcedure::E5Swept {
-            carrier_object_id,
-            definition,
-            directrix,
-        } => StandardSurfaceProcedure::E5Swept {
-            carrier_object_id: *carrier_object_id,
-            definition: Box::new((**definition).clone()),
-            directrix: directrix.clone(),
-        },
-    })
 }
 
 /// Join standard freeform faces to exact E5 class-`0xd2`/`0xd3` swept surfaces.
@@ -1485,7 +1345,7 @@ struct StandardPopulationSelection {
 
 fn standard_population_selections(
     ctx: &DecodeContext<'_>,
-    scan: &ContainerScan<'_>,
+    scan: &FamilyScan<'_>,
 ) -> Result<
     Option<(
         StandardPopulationSelection,
@@ -1545,6 +1405,7 @@ struct StandardSharedConsolidated<'a> {
     journal: crate::families::consolidated::allocation::AllocationJournal<'a>,
     face_carriers: crate::families::freeform::standard_carriers::Unique5fCarriers<'a>,
     a5_carriers: RefCell<Option<Vec<crate::families::a5a8::records::FreeformSurface>>>,
+    shared_freeform_pool: RefCell<Option<SharedFreeformPool>>,
     owners: RefCell<Option<crate::families::consolidated::owner_closure::OwnerClosureIndex>>,
     logical_streams: &'a OnceCell<Vec<Cow<'a, [u8]>>>,
     object_streams: OnceCell<ObjectStreams<'a>>,
@@ -1576,6 +1437,7 @@ impl<'a> StandardSharedConsolidated<'a> {
             journal,
             face_carriers,
             a5_carriers: RefCell::new(None),
+            shared_freeform_pool: RefCell::new(None),
             owners: RefCell::new(None),
             logical_streams,
             object_streams: OnceCell::new(),
@@ -1587,7 +1449,7 @@ impl<'a> StandardSharedConsolidated<'a> {
     fn object_streams(
         &self,
         ctx: &DecodeContext<'_>,
-        scan: &'a ContainerScan,
+        scan: &'a FamilyScan,
     ) -> Result<&ObjectStreams<'a>, CodecError> {
         if let Some(streams) = self.object_streams.get() {
             return Ok(streams);
@@ -1632,7 +1494,7 @@ impl<'a> StandardSharedConsolidated<'a> {
 
 fn freeform_tag_surfaces(
     ctx: &DecodeContext<'_>,
-    scan: &ContainerScan,
+    scan: &FamilyScan,
     records: &[StandardSurfaceRecord],
     refusal: &mut crate::nurbs::LaneRefusals,
 ) -> Result<HashMap<u32, SurfaceGeometry>, CodecError> {
@@ -1669,9 +1531,9 @@ fn freeform_tag_surfaces(
     Ok(surfaces)
 }
 
-pub(in crate::families) fn try_decode_standard(
+pub(crate) fn try_decode_standard(
     ctx: &DecodeContext<'_>,
-    scan: &ContainerScan,
+    scan: &FamilyScan,
     refusal: &mut crate::nurbs::LaneRefusals,
 ) -> Result<Option<FamilyOutput>, cadmpeg_core::CodecError> {
     if scan.brep.is_none() {
@@ -1991,94 +1853,43 @@ fn merge_standard_population_annotations(
     Ok(target.append(source))
 }
 
-fn try_decode_standard_populations<'a>(
+fn merge_standard_population_outputs(
     ctx: &DecodeContext<'_>,
-    scan: &'a ContainerScan,
-    (first, rest): (&StandardPopulationSelection, &[StandardPopulationSelection]),
+    merged: &mut FamilyOutput,
+    outputs: Vec<FamilyOutput>,
     refusal: &mut crate::nurbs::LaneRefusals,
-    e5_jets: &[crate::families::e5::records::E5RollingBallJet],
-    surface_alias_tags: &HashMap<u32, Option<u32>>,
-    shared: &StandardSharedConsolidated<'a>,
-) -> Result<Option<FamilyOutput>, cadmpeg_core::CodecError> {
-    let Some(mut merged) = try_decode_standard_population(
-        ctx,
-        scan,
-        Some(first),
-        refusal,
-        e5_jets,
-        surface_alias_tags,
-        shared,
-    )?
-    else {
-        return Ok(None);
-    };
-    let mut outputs = Vec::new();
-
-    for selection in rest {
-        let Some(output) = try_decode_standard_population(
-            ctx,
-            scan,
-            Some(selection),
-            refusal,
-            e5_jets,
-            surface_alias_tags,
-            shared,
-        )?
-        else {
-            return Ok(None);
-        };
-        outputs.push(output);
-    }
-    let attached_topology_count = std::iter::once(&merged)
-        .chain(outputs.iter())
-        .map(|output| {
-            output
-                .report
-                .coverage
-                .get("attached_standard_topology_count")
-                .copied()
-                .unwrap_or_default()
-        })
-        .sum::<usize>();
-    let population_coverage = [
+) -> Result<usize, CodecError> {
+    let mut attached_topology_count = merged
+        .report
+        .coverage
+        .get("attached_standard_topology_count")
+        .copied()
+        .unwrap_or_default();
+    let coverage_keys = [
         coverage::ATTEMPTED_STANDARD_TOPOLOGY_COUNT,
         coverage::STANDARD_TOPOLOGY_CURVE_SUPPORT_COUNT,
-    ]
-    .map(|key| {
+    ];
+    let mut population_coverage = coverage_keys.map(|key| {
         (
             key,
-            std::iter::once(&merged)
-                .chain(outputs.iter())
-                .map(|output| {
-                    output
-                        .report
-                        .coverage
-                        .get(key.as_str())
-                        .copied()
-                        .unwrap_or_default()
-                })
-                .sum::<usize>(),
+            merged
+                .report
+                .coverage
+                .get(key.as_str())
+                .copied()
+                .unwrap_or_default(),
         )
     });
-    let population_count = 1 + rest.len();
-    let admitted_face_rows = std::iter::once(first)
-        .chain(rest.iter())
-        .map(|selection| selection.records.len())
-        .sum::<usize>();
-    let all_fbb_rows_admitted =
-        population_count == scan.census.fbb_runs && admitted_face_rows == scan.census.fbb_face_rows;
-    let all_topologies_attached = attached_topology_count == population_count;
-
     let mut shared_provenance_index = collect_shared_provenance_index(&merged.annotations);
     for (index, mut output) in outputs.into_iter().enumerate() {
-        merged.admitted_model_entities += output.admitted_model_entities;
         let scope = format!("population-{}", index + 1);
         let mut population = output.ir;
+        let mut next_shared_index = shared_provenance_index.clone();
         let (remap, extra_retained) = prepare_population_shared_remap(
             &population,
             &output.annotations,
             &scope,
-            &mut shared_provenance_index,
+            &mut next_shared_index,
         );
         retain_standard_population_model(&mut population, &extra_retained);
         let population_index = u32::try_from(index + 1)
@@ -2089,27 +1900,22 @@ fn try_decode_standard_populations<'a>(
                 FaceId::mint(rescope_standard_id(id.as_str(), &scope))
                     .map_err(CodecError::malformed)
             })?;
-        merged.face_families.extend(output.face_families);
         let mut rewriter = StandardPopulationMergeScope {
             scope: &scope,
             remap: &remap,
             ctx,
         };
-        match merged
-            .ir
-            .geometry
+        let mut staged_geometry = cadmpeg_ir::document::Topology::default();
+        let mut staged_model = cadmpeg_ir::document::Model::default();
+        let rewritten = staged_geometry
             .extend_rewritten(population.geometry, &mut rewriter)
-            .and_then(|()| {
-                merged
-                    .ir
-                    .model
-                    .extend_rewritten(population.model, &mut rewriter)
-            })
-            .map_err(CodecError::from)
-        {
-            Ok(()) => {}
-            Err(error @ CodecError::ResourceLimit(_)) => return Err(error),
-            Err(_) => return Ok(None),
+            .and_then(|()| staged_model.extend_rewritten(population.model, &mut rewriter))
+            .map_err(CodecError::from);
+        if readable(rewritten)?.is_none() {
+            refusal.extend([CatiaLossCode::TopologyFbbRowsWithheld.note(
+                "A standard population failed to merge and was withheld while other decoded populations were retained.",
+            )]);
+            continue;
         }
         if let Err(error) = merge_standard_population_annotations(
             &mut merged.annotations,
@@ -2119,7 +1925,28 @@ fn try_decode_standard_populations<'a>(
             &extra_retained,
         )? {
             refusal.push_annotation_collision(&error);
-            return Ok(None);
+            refusal.extend([CatiaLossCode::TopologyFbbRowsWithheld.note(
+                "A standard population hit an annotation collision during merge and was withheld while other decoded populations were retained.",
+            )]);
+            continue;
+        }
+        merged.ir.geometry.append(staged_geometry);
+        merged.ir.model.append(staged_model);
+        merged.admitted_model_entities += output.admitted_model_entities;
+        merged.face_families.extend(output.face_families);
+        attached_topology_count += output
+            .report
+            .coverage
+            .get("attached_standard_topology_count")
+            .copied()
+            .unwrap_or_default();
+        for (key, total) in &mut population_coverage {
+            *total += output
+                .report
+                .coverage
+                .get(key.as_str())
+                .copied()
+                .unwrap_or_default();
         }
         if output.report.transfer.geometry_transferred() {
             merged.report.transfer = cadmpeg_ir::report::decode::DecodeTransfer::at(
@@ -2129,11 +1956,73 @@ fn try_decode_standard_populations<'a>(
         }
         merge_population_losses(&mut merged.report.losses, output.report.losses, &scope)?;
         merged.given_up.extend(output.given_up);
+        shared_provenance_index = next_shared_index;
     }
-
     for (key, value) in population_coverage {
         merged.report.coverage.record(key, value);
     }
+    Ok(attached_topology_count)
+}
+
+pub(super) fn apply_edge_range(
+    edge: &mut Edge,
+    ordered: [f64; 2],
+    need_swap: bool,
+) -> Result<bool, CodecError> {
+    let had_range = edge.param_range().is_some();
+    edge.carrier = cadmpeg_ir::topology::EdgeCarrier::new(edge.curve().cloned(), Some(ordered))
+        .map_err(CodecError::malformed)?;
+    if need_swap {
+        if let Some(ends) = &mut edge.ends {
+            std::mem::swap(&mut ends.start, &mut ends.end);
+        }
+    }
+    Ok(had_range)
+}
+
+fn try_decode_standard_populations<'a>(
+    ctx: &DecodeContext<'_>,
+    scan: &'a FamilyScan,
+    (first, rest): (&StandardPopulationSelection, &[StandardPopulationSelection]),
+    refusal: &mut crate::nurbs::LaneRefusals,
+    e5_jets: &[crate::families::e5::records::E5RollingBallJet],
+    surface_alias_tags: &HashMap<u32, Option<u32>>,
+    shared: &StandardSharedConsolidated<'a>,
+) -> Result<Option<FamilyOutput>, cadmpeg_core::CodecError> {
+    let mut decoded = Vec::new();
+    for selection in std::iter::once(first).chain(rest.iter()) {
+        if let Some(output) = try_decode_standard_population(
+            ctx,
+            scan,
+            Some(selection),
+            refusal,
+            e5_jets,
+            surface_alias_tags,
+            shared,
+        )? {
+            decoded.push(output);
+        } else {
+            refusal.extend([CatiaLossCode::TopologyFbbRowsWithheld.note(
+                "A damaged standard population was withheld while other decoded populations were retained.",
+            )]);
+        }
+    }
+    let mut outputs_iter = decoded.into_iter();
+    let Some(mut merged) = outputs_iter.next() else {
+        return Ok(None);
+    };
+    let outputs: Vec<_> = outputs_iter.collect();
+    let population_count = 1 + rest.len();
+    let admitted_face_rows = std::iter::once(first)
+        .chain(rest.iter())
+        .map(|selection| selection.records.len())
+        .sum::<usize>();
+    let all_fbb_rows_admitted =
+        population_count == scan.census.fbb_runs && admitted_face_rows == scan.census.fbb_face_rows;
+    let attached_topology_count =
+        merge_standard_population_outputs(ctx, &mut merged, outputs, refusal)?;
+    let all_topologies_attached = attached_topology_count == population_count;
+
     merged
         .report
         .coverage
@@ -2209,7 +2098,7 @@ fn try_decode_standard_populations<'a>(
 
 fn try_decode_standard_population<'a>(
     ctx: &DecodeContext<'_>,
-    scan: &'a ContainerScan,
+    scan: &'a FamilyScan,
     selection: Option<&StandardPopulationSelection>,
     refusal: &mut crate::nurbs::LaneRefusals,
     e5_jets: &[crate::families::e5::records::E5RollingBallJet],
@@ -2220,6 +2109,14 @@ fn try_decode_standard_population<'a>(
     macro_rules! admitted {
         ($value:expr) => {
             match $value {
+                Ok(value) => value,
+                Err(error) => return Some(Err(error)),
+            }
+        };
+    }
+    macro_rules! try_pass {
+        ($value:expr) => {
+            match crate::families::pass_or_limit($value)? {
                 Ok(value) => value,
                 Err(error) => return Some(Err(error)),
             }
@@ -2447,6 +2344,7 @@ fn try_decode_standard_population<'a>(
         &mut unknowns,
         &mut annotations,
         scan,
+        scan.variant,
         admitted!(UnknownId::mint(("catia:payload:unknown#brep-stream").to_owned()).map_err(cadmpeg_core::CodecError::malformed)),
     ) {
         Ok(index) => index,
@@ -2511,13 +2409,8 @@ fn try_decode_standard_population<'a>(
                     },
                 ));
                 admitted!(admission.charge());
-                surfaces.push(Surface {
-                    id: id.clone(),
-                    geometry,
-                    source_object: Some(admitted!(cgm_source( "carrier", *tag))),
-                });
-                if let Some(procedure) = admitted!(freeform_procedural_surfaces.get(tag)
-                    .map(copy_standard_procedure).transpose()) {
+                surfaces.push(Surface { source_object: Some(admitted!(cgm_source( "carrier", *tag))), ..Surface::new(id.clone(), geometry) });
+                if let Some(procedure) = freeform_procedural_surfaces.get(tag).cloned() {
                     procedural_surface_plans.push((i, id, *tag, procedure));
                 }
                 continue;
@@ -2532,7 +2425,16 @@ fn try_decode_standard_population<'a>(
             let approx_plane = planes
                 .get(&prefix.target)
                 .and_then(crate::families::standard::records::decode_plane);
-            select_journal_or_trim_plane(approx_plane, journal_planes.get(&prefix.target))
+            let journal_plane = journal_planes.get(&prefix.target);
+            let (selected, disagreement) =
+                select_journal_or_trim_plane(approx_plane, journal_plane);
+            if let Some((abs_axis_dot, offset)) = disagreement {
+                refusal.extend([CatiaLossCode::GeometryUnresolvedCarriers.note(format!(
+                    "Journal plane for face carrier {:x} disagreed with the trim plane (|axis dot|={abs_axis_dot:.6}, offset={offset:.6} mm); kept the trim plane.",
+                    prefix.target,
+                ))]);
+            }
+            selected
         } else {
             curved_surfaces[i].clone()
         };
@@ -2579,11 +2481,7 @@ fn try_decode_standard_population<'a>(
                     exactness,
                 ));
                 admitted!(admission.charge());
-                surfaces.push(Surface {
-                    id,
-                    geometry: geom,
-                    source_object: Some(admitted!(cgm_source("carrier", prefix.target))),
-                });
+                surfaces.push(Surface { source_object: Some(admitted!(cgm_source("carrier", prefix.target))), ..Surface::new(id, geom) });
             }
             None => {
                 if prefix.kind == AnalyticSurfaceKind::Plane {
@@ -2604,13 +2502,9 @@ fn try_decode_standard_population<'a>(
                     Exactness::Unknown,
                 ));
                 admitted!(admission.charge());
-                surfaces.push(Surface {
-                    id,
-                    geometry: SurfaceGeometry::Solved(SolvedSurfaceGeometry::Unknown {
+                surfaces.push(Surface { source_object: Some(admitted!(cgm_source("carrier", prefix.target))), ..Surface::new(id, SurfaceGeometry::Solved(SolvedSurfaceGeometry::Unknown {
                         record: Some(admitted!(UnknownId::mint(("catia:payload:unknown#brep-stream").to_owned()).map_err(cadmpeg_core::CodecError::malformed))),
-                    }),
-                    source_object: Some(admitted!(cgm_source("carrier", prefix.target))),
-                });
+                    })) });
             }
         }
     }
@@ -2657,27 +2551,14 @@ fn try_decode_standard_population<'a>(
             } => {
                 let support_id = match support {
                     crate::families::b5::transfer::ResolvedOffsetSupport::Geometry(support) => {
-                        let source_object = admitted!(cgm_source("surface", support_object_id));
-                        if let Some(id) = procedural_supports.get(&support_object_id) {
-                            id.clone()
-                        } else {
-                            let id = admitted!(crate::resource::compose_u32_id(
-                                &cadmpeg_ir::identity_namespace!(
-                                    "catia",
-                                    "standard",
-                                    "procedural-support"
-                                ),
-                                support_object_id, SurfaceId::mint));
-                            admitted!(annotate(&mut annotations, &id, "object_stream_b5_03", None, format_args!("surface:{support_object_id:08x}"), Exactness::ByteExact));
-                            admitted!(admission.charge());
-                            surfaces.push(Surface {
-                                id: id.clone(),
-                                geometry: support,
-                                source_object: Some(source_object),
-                            });
-                            procedural_supports.insert(support_object_id, id.clone());
-                            id
-                        }
+                        admitted!(standard_extrusion_support_id(
+                            &mut annotations,
+                            &mut surfaces,
+                            &mut procedural_supports,
+                            support_object_id,
+                            support,
+                            &mut admission,
+                        ))
                     }
                     crate::families::b5::transfer::ResolvedOffsetSupport::Extrusion(extrusion) => {
                         let record_bounds = parameter_record_bounds(extrusion.parameter_bounds);
@@ -2690,13 +2571,9 @@ fn try_decode_standard_population<'a>(
                             support_object_id, SurfaceId::mint));
                         admitted!(annotate(&mut annotations, &support_id, "object_stream_b5_03_2c", None, format_args!("surface:{support_object_id:08x}"), Exactness::ByteExact));
                         admitted!(admission.charge());
-                        surfaces.push(Surface {
-                            id: support_id.clone(),
-                            geometry: SurfaceGeometry::Solved(SolvedSurfaceGeometry::Unknown {
+                        surfaces.push(Surface { source_object: Some(admitted!(cgm_source("surface", support_object_id))), ..Surface::new(support_id.clone(), SurfaceGeometry::Solved(SolvedSurfaceGeometry::Unknown {
                                 record: None,
-                            }),
-                            source_object: Some(admitted!(cgm_source("surface", support_object_id))),
-                        });
+                            })) });
                         let definition = match emit_standard_extrusion_definition(&mut ir, &mut annotations, (&mut surfaces, &mut procedural_supports), (&mut extrusion_definitions, &mut stated_directrices), *extrusion, &mut admission) {
                             Ok(definition) => definition,
                             Err(error) => return Some(Err(error)),
@@ -2753,14 +2630,9 @@ fn try_decode_standard_population<'a>(
                 admitted!(annotate(&mut annotations, &directrix_id, "object_stream_b5_03_2d", None, "profile_curve", Exactness::Derived));
                 admitted!(annotations.derived(&directrix_id, "geometry").map_err(cadmpeg_core::CodecError::from));
                 admitted!(admission.charge());
-                ir.geometry.curves.push(Curve {
-                    parameter_range: None,
-                    id: directrix_id.clone(),
-                    geometry: CurveGeometry::Solved(SolvedCurveGeometry::Nurbs(
+                ir.geometry.curves.push(Curve::new(directrix_id.clone(), CurveGeometry::Solved(SolvedCurveGeometry::Nurbs(
                         revolution.directrix,
-                    )),
-                    source_object: None,
-                });
+                    ))));
                 (
                     "object_stream_b5_03_2d",
                     tag,
@@ -2784,12 +2656,7 @@ fn try_decode_standard_population<'a>(
                             Exactness::ByteExact
                         ));
                         admitted!(admission.charge());
-                        ir.geometry.curves.push(Curve {
-                            parameter_range: None,
-                            id: directrix_id,
-                            geometry: directrix_geometry,
-                            source_object: None,
-                        });
+                        ir.geometry.curves.push(Curve::new(directrix_id, directrix_geometry));
                     }
                 }
                 ("e5_0d_03_swept", carrier_object_id, *definition, Exactness::ByteExact)
@@ -2850,11 +2717,7 @@ fn try_decode_standard_population<'a>(
         admitted!(annotate(&mut annotations, &vertex_id, "MainDataStream+SurfacicReps", None, "vertex_05_08_01", Exactness::ByteExact));
         admitted!(annotations.derived(&vertex_id, "point").map_err(cadmpeg_core::CodecError::from));
         admitted!(admission.charge());
-        ir.geometry.vertices.push(Vertex {
-            id: vertex_id,
-            point: point_id,
-            tolerance: None,
-        });
+        ir.geometry.vertices.push(Vertex::new(vertex_id, point_id));
     }
     for (id, stream, offset, tag, exactness) in surface_annotations {
         admitted!(annotate(&mut annotations, &id, stream, u64_from_index(offset), tag, exactness));
@@ -2867,18 +2730,18 @@ fn try_decode_standard_population<'a>(
     let mut given_up_faces: Vec<cadmpeg_ir::ids::FaceId> = Vec::new();
     let mut trial_failure = StandardTopologyFailure::InadmissibleNeutralModel;
     let attached = admitted!(try_topology(
-        ctx,
+        &mut admission,
         &mut ir,
         &mut annotations,
         &unknowns,
-        |trial, trial_annotations| {
+        |admission, trial, trial_annotations| {
             let faces_built = attach_standard_faces(
                 ctx,
                 trial,
                 trial_annotations,
                 &face_bindings,
                 standard_spine,
-                &mut admission,
+                admission,
                 &mut face_families,
             )?;
             if !faces_built {
@@ -2907,7 +2770,7 @@ fn try_decode_standard_population<'a>(
                 limit_curves: &object_streams.limit_curves,
                 tables: scan.visualization_tables(),
                 refusal,
-                admission: &mut admission,
+                admission,
             });
             given_up_faces = trial
                 .geometry
@@ -2942,52 +2805,49 @@ fn try_decode_standard_population<'a>(
             )?;
             edge_geometry::attach_free_vertices(&mut ir, &mut annotations, &mut admission)
         })();
-        match fallback_result {
-            Ok(()) => {}
-            Err(error @ cadmpeg_core::CodecError::ResourceLimit(_)) => return Some(Err(error)),
-            Err(_) => return None,
-        }
+        try_pass!(fallback_result);
     }
     let (bound_revolution_face_surface_count, resolved_revolution_seam_curve_count) =
-        match bind_consolidated_revolution_faces_and_seams(
+        try_pass!(bind_consolidated_revolution_faces_and_seams(
             ctx,
             &mut ir,
             &mut annotations,
             &consolidated_revolutions,
-        ) {
-            Ok(bound) => bound,
-            Err(error @ cadmpeg_core::CodecError::ResourceLimit(_)) => return Some(Err(error)),
-            Err(_) => return None,
-        };
-    if let Err(error) = shared.ensure_a5_carriers(&scan.data, refusal) {
-        return match error {
-            error @ cadmpeg_core::CodecError::ResourceLimit(_) => Some(Err(error)),
-            _ => None,
-        };
-    }
+        ));
+    try_pass!(shared.ensure_a5_carriers(&scan.data, refusal));
     let a5_carriers_ref = shared.a5_carriers.borrow();
     let a5_carriers = a5_carriers_ref.as_deref().unwrap_or(&[]);
-    let mut consolidated_curve_bindings = match append_freeform_surface_pools(
+    let built_pool = if shared.shared_freeform_pool.borrow().is_none() {
+        Some(try_pass!(append_shared_freeform_pools(
+            &mut ir,
+            &mut annotations,
+            crate::families::freeform::FreeformSurfacePoolSource {
+                data: &scan.data,
+                sources,
+                predecoded_a5: Some(a5_carriers),
+            },
+            consolidated_records,
+            refusal,
+            &mut admission,
+        )))
+    } else {
+        None
+    };
+    let shared_pool_ref = shared.shared_freeform_pool.borrow();
+    let active_pool = built_pool.as_ref().or(shared_pool_ref.as_ref())?;
+    let mut consolidated_curve_bindings = try_pass!(append_resolved_consolidated_surface_curves(
         &mut ir,
         &mut annotations,
-        crate::families::freeform::FreeformSurfacePoolSource {
-            data: &scan.data,
-            sources,
-            edge_blocks: &scan.edge_blocks,
-            predecoded_a5: Some(a5_carriers),
-        },
+        &scan.data,
         consolidated_records,
-        surface_alias_tags,
+        active_pool.as_pool(surface_alias_tags, &scan.edge_blocks),
         refusal,
         &mut admission,
-    ) {
-        Ok(bindings) => bindings,
-        Err(error @ cadmpeg_core::CodecError::ResourceLimit(_)) => return Some(Err(error)),
-        Err(_) => return None,
-    };
+    ));
+    drop(shared_pool_ref);
     let owner_binding_budget =
         cadmpeg_core::decode::WorkBudget::new(MAX_BINDING_OPERATIONS);
-    consolidated_curve_bindings.standard_face_surfaces += match bind_standard_a5_owner_surfaces(
+    consolidated_curve_bindings.standard_face_surfaces += try_pass!(bind_standard_a5_owner_surfaces(
         ctx,
         &mut ir,
         &mut annotations,
@@ -2998,13 +2858,9 @@ fn try_decode_standard_population<'a>(
         &face_bounds,
         &owner_binding_budget,
         a5_carriers,
-    ) {
-        Ok(bound) => bound,
-        Err(error @ cadmpeg_core::CodecError::ResourceLimit(_)) => return Some(Err(error)),
-        Err(_) => return None,
-    };
+    ));
     consolidated_curve_bindings.standard_face_surfaces +=
-        match crate::families::freeform::standard_carriers::bind_journal_standard_surfaces(
+        try_pass!(crate::families::freeform::standard_carriers::bind_journal_standard_surfaces(
             ctx,
             &mut ir,
             &mut annotations,
@@ -3018,13 +2874,9 @@ fn try_decode_standard_population<'a>(
                 tables: &shared.carrier_tables,
             },
             refusal,
-        ) {
-            Ok(bound) => bound,
-            Err(error @ cadmpeg_core::CodecError::ResourceLimit(_)) => return Some(Err(error)),
-            Err(_) => return None,
-        };
+        ));
     consolidated_curve_bindings.standard_face_surfaces +=
-        match counted_owner::bind_counted_owner_surfaces(
+        try_pass!(counted_owner::bind_counted_owner_surfaces(
             ctx,
             &mut ir,
             &mut annotations,
@@ -3035,17 +2887,13 @@ fn try_decode_standard_population<'a>(
             &face_bounds,
             &owner_binding_budget,
             a5_carriers,
-        ) {
-            Ok(bound) => bound,
-            Err(error @ cadmpeg_core::CodecError::ResourceLimit(_)) => return Some(Err(error)),
-            Err(_) => return None,
-        };
+        ));
     let withheld_spline_surfaces =
         disjoint_splines::withhold_disjoint_spline_surfaces(&mut ir, &face_bounds);
     shared.ensure_owners(&scan.data);
     let shared_owners_ref = shared.owners.borrow();
     let shared_owners = shared_owners_ref.as_ref()?;
-    let weighted = match crate::families::freeform::weighted_edges::attach_with_journal(
+    let weighted = try_pass!(crate::families::freeform::weighted_edges::attach_with_journal(
         &mut ir,
         &mut annotations,
         &crate::families::freeform::weighted_edges::WeightedEdgesSource {
@@ -3061,11 +2909,7 @@ fn try_decode_standard_population<'a>(
         a5_carriers,
         refusal,
         &mut admission,
-    ) {
-        Ok(weighted) => weighted,
-        Err(error @ cadmpeg_core::CodecError::ResourceLimit(_)) => return Some(Err(error)),
-        Err(_) => return None,
-    };
+    ));
     let places = Places::new(&ir);
     if let Err(error) = planar_domains::repair(ctx, &mut ir, &places, refusal) {
         return Some(Err(error));
@@ -3084,7 +2928,7 @@ fn try_decode_standard_population<'a>(
     consolidated_curve_bindings.standard_edges += weighted.edges;
     consolidated_curve_bindings.standard_face_pcurves += weighted.pcurves;
     let source_jet_pcurves =
-        match crate::families::freeform::owner_pcurves::attach_in_sources_with_journal(
+        try_pass!(crate::families::freeform::owner_pcurves::attach_in_sources_with_journal(
             &mut ir,
             &mut annotations,
             &crate::families::freeform::owner_pcurves::OwnerPcurvesSource {
@@ -3096,11 +2940,7 @@ fn try_decode_standard_population<'a>(
             },
             refusal,
             &mut admission,
-        ) {
-            Ok(source_jet_pcurves) => source_jet_pcurves,
-            Err(error @ cadmpeg_core::CodecError::ResourceLimit(_)) => return Some(Err(error)),
-            Err(_) => return None,
-        };
+        ));
     consolidated_curve_bindings.standard_face_pcurves += source_jet_pcurves.pcurves;
     if topology_attached && source_jet_pcurves.pcurves > 0 {
         let mut sphere_surfaces = HashSet::<&SurfaceId>::new();
@@ -3263,6 +3103,9 @@ topology_failure.map(StandardTopologyFailure::message));
     report.coverage.record(crate::coverage::BOUND_CONSOLIDATED_PARTNER_FACE_PCURVE_PAIR_COUNT, consolidated_curve_bindings.partner_face_pcurve_pairs);
     report.coverage.record(crate::coverage::BOUND_CONSOLIDATED_STANDARD_FACE_SURFACE_COUNT, consolidated_curve_bindings.standard_face_surfaces);
     report.coverage.record(crate::coverage::BOUND_CONSOLIDATED_STANDARD_FACE_PCURVE_COUNT, consolidated_curve_bindings.standard_face_pcurves);
+    if let Some(pool) = built_pool {
+        *shared.shared_freeform_pool.borrow_mut() = Some(pool);
+    }
     record_copied_faces(&ir, &object_evidence.copied, &mut face_families);
     Some(Ok(FamilyOutput {
         ir,
@@ -3713,30 +3556,16 @@ fn standard_object_evidence(
                 })
                 .or_insert(Some(pcurve));
         }
-        let mut surface_ids = HashSet::new();
-        for pcurve in pcurves.values().filter_map(Option::as_ref) {
-            surface_ids.insert(pcurve.support_id);
-        }
-        let targeted_surfaces = crate::families::b5::graph::targeted_surfaces_from_frames(
-            stream,
-            &surface_ids,
-            frames,
-            refusal,
-        )?;
         for (edge, references) in edge_pcurves {
             let sides = references.map(|reference| -> Result<_, cadmpeg_core::CodecError> {
-                let Some(pcurve) = pcurves.get(&reference).and_then(Option::as_ref) else {
-                    return Ok(None);
-                };
-                let Some(surface) = targeted_surfaces.get(&pcurve.support_id) else {
+                let (Some(pcurve), Some(graph)) = (
+                    pcurves.get(&reference).and_then(Option::as_ref),
+                    targeted_graph.as_ref(),
+                ) else {
                     return Ok(None);
                 };
                 crate::families::b5::transfer::resolved_object_stream_pcurve(
-                    ctx,
-                    pcurve,
-                    surface,
-                    targeted_graph.as_ref(),
-                    refusal,
+                    ctx, pcurve, graph, refusal,
                 )
             });
             let [left, right] = sides;
@@ -3763,9 +3592,9 @@ fn standard_object_evidence(
                 })
                 .or_insert(Some(evidence));
         }
-        let Some(graph) = crate::families::b5::graph::topology_carriers_from_frames(
-            ctx, stream, frames, refusal,
-        )?
+        let scope = crate::families::b5::graph::B5GraphScope::TopologyCarriers;
+        let Some(graph) =
+            crate::families::b5::graph::parse_from_frames(ctx, stream, frames, scope, refusal)?
         else {
             continue;
         };
@@ -3957,20 +3786,17 @@ fn attach_standard_faces(
             .map(|&index| &ir.geometry.surfaces[index].geometry);
         let loops = cadmpeg_ir::topology::FaceLoops::unspecified_on(Vec::new(), geometry).0;
         families.record_standard(face_id.clone(), face_index)?;
-        ir.geometry.faces.push(Face {
-            id: face_id,
-            shell: shell_id.clone(),
-            surface: surface.clone(),
-            sense: if *forward {
+        ir.geometry.faces.push(Face::new(
+            face_id,
+            shell_id.clone(),
+            surface.clone(),
+            if *forward {
                 Sense::Forward
             } else {
                 Sense::Reversed
             },
             loops,
-            name: None,
-            color: None,
-            tolerance: None,
-        });
+        ));
     }
     annotate(
         annotations,
@@ -3982,15 +3808,9 @@ fn attach_standard_faces(
     )?;
     annotations.derived(&body_id, "kind")?;
     admission.charge()?;
-    ir.geometry.bodies.push(Body {
-        id: body_id.clone(),
-        kind: BodyKind::Sheet,
-        transform: None,
-        name: None,
-        color: None,
-        visible: None,
-        unstated: None,
-    });
+    ir.geometry
+        .bodies
+        .push(Body::new(body_id.clone(), BodyKind::Sheet));
     annotate(
         annotations,
         &region_id,
@@ -4183,6 +4003,7 @@ fn collect_bezier_point_parameters(
     range: [f64; 2],
     point: Point3,
     tolerance: f64,
+    parameter_tolerance: f64,
     parameter_resolution: f64,
     parameters: &mut Vec<(f64, f64)>,
 ) -> Result<(), SearchBounded> {
@@ -4223,16 +4044,20 @@ fn collect_bezier_point_parameters(
 
     queue.push((Reverse(root_lower_bound.to_bits()), 0usize));
     let mut visited = 0usize;
+    let within = |best_t: f64, t: f64| (t * 0.5 - best_t * 0.5).abs() <= parameter_tolerance * 0.5;
+    let inside_best = |best: (f64, f64), span: [f64; 2]| {
+        best.1 <= tolerance && within(best.0, span[0]) && within(best.0, span[1])
+    };
     while let Some((Reverse(lower_bits), node_index)) = queue.pop() {
         visited += 1;
         if visited > MAX_BEZIER_SEARCH_NODES {
             return Err(SearchBounded);
         }
         let lower = f64::from_bits(lower_bits);
-        if lower > tolerance || lower > best.1 {
+        let node = &nodes[node_index];
+        if lower > tolerance || (inside_best(best, node.range) && lower > best.1) {
             continue;
         }
-        let node = &nodes[node_index];
         if node.depth >= 48 || node.range[1] - node.range[0] <= parameter_resolution {
             let position = midpoint(&node.control);
             let candidate = (
@@ -4255,7 +4080,7 @@ fn collect_bezier_point_parameters(
             (right, [middle, node.range[1]]),
         ] {
             let lower = lower_bound(&control);
-            if lower > tolerance || lower > best.1 {
+            if lower > tolerance || (inside_best(best, range) && lower > best.1) {
                 continue;
             }
             let position = midpoint(&control);
@@ -4383,6 +4208,7 @@ impl LimitCurvePointSearch {
                 range,
                 point,
                 self.tolerance,
+                self.parameter_tolerance,
                 self.parameter_resolution,
                 &mut parameters,
             )?;
@@ -4631,19 +4457,28 @@ struct AttachedTopology {
 fn select_journal_or_trim_plane(
     approx_plane: Option<SurfaceGeometry>,
     journal_plane: Option<&cadmpeg_ir::geometry::analytic::PlaneSurface>,
-) -> Option<SurfaceGeometry> {
+) -> (Option<SurfaceGeometry>, Option<(f64, f64)>) {
     let Some(jp) = journal_plane else {
-        return approx_plane;
+        return (approx_plane, None);
     };
     let Some(SurfaceGeometry::Solved(SolvedSurfaceGeometry::Plane(ref approx))) = approx_plane
     else {
-        return Some(SurfaceGeometry::Solved(SolvedSurfaceGeometry::Plane(*jp)));
+        return (
+            Some(SurfaceGeometry::Solved(SolvedSurfaceGeometry::Plane(*jp))),
+            None,
+        );
     };
     let jp_axis = *jp.frame().axis().as_raw();
     let approx_axis = *approx.frame().axis().as_raw();
     let axis_dot = jp_axis.dot(approx_axis);
-    if axis_dot.abs() < PLANE_AXIS_PARALLEL_MIN_COSINE {
-        return approx_plane;
+    let offset = jp
+        .origin()
+        .get()
+        .vector_from(approx.origin().get())
+        .dot(approx_axis)
+        .abs();
+    if axis_dot.abs() < PLANE_AXIS_PARALLEL_MIN_COSINE || offset > PLANE_OFFSET_AGREEMENT_MM {
+        return (approx_plane, Some((axis_dot.abs(), offset)));
     }
     let aligned = if axis_dot < 0.0 {
         let u = *jp.frame().reference().as_raw();
@@ -4659,9 +4494,12 @@ fn select_journal_or_trim_plane(
     } else {
         *jp
     };
-    Some(SurfaceGeometry::Solved(SolvedSurfaceGeometry::Plane(
-        aligned,
-    )))
+    (
+        Some(SurfaceGeometry::Solved(SolvedSurfaceGeometry::Plane(
+            aligned,
+        ))),
+        None,
+    )
 }
 
 fn attach_standard_topology(
@@ -5213,7 +5051,7 @@ fn emit_standard_topology(
 
     let mut edge_reversed = Vec::new();
     let mut sampled = Vec::with_capacity(supports.len());
-    let mut procedures = cadmpeg_ir::document::procedural::ProceduralAdmission::new(&ir.geometry);
+    let mut procedures = cadmpeg_ir::document::procedural::ProceduralIndex::new(&ir.geometry);
     let mut deferred_conics = Vec::<(usize, edge_geometry::DeferredConicFallback)>::new();
 
     for (edge_index, (support, &[start_point, end_point])) in
@@ -5293,14 +5131,15 @@ fn emit_standard_topology(
         }
         admission.charge()?;
         ir.geometry.edges.push(Edge {
-            id,
-            carrier: cadmpeg_ir::topology::EdgeCarrier::new(curve, param_range)
-                .map_err(cadmpeg_core::CodecError::malformed)?,
             ends: Some(cadmpeg_ir::topology::EdgeEnds::new(
                 standard_id("v", format_args!("{start_point}"), VertexId::mint)?,
                 standard_id("v", format_args!("{end_point}"), VertexId::mint)?,
             )),
-            tolerance: None,
+            ..Edge::new(
+                id,
+                cadmpeg_ir::topology::EdgeCarrier::new(curve, param_range)
+                    .map_err(cadmpeg_core::CodecError::malformed)?,
+            )
         });
     }
 
@@ -5330,7 +5169,6 @@ fn emit_standard_topology(
         let Some(arc) = arc else {
             continue;
         };
-        let [start, end] = arc.range;
         if let Some(gap) = arc.bounds_excess {
             refusal.push_circle_branch_bounds_inferred(supports[row].pos, gap);
         }
@@ -5338,22 +5176,12 @@ fn emit_standard_topology(
             refusal.push_antipodal_semicircle_inferred(supports[row].pos);
         }
         let edge = &mut ir.geometry.edges[row];
-        let had_range = edge.param_range().is_some();
-        edge.carrier = cadmpeg_ir::topology::EdgeCarrier::new(
-            edge.curve().cloned(),
-            Some(ordered_range([start, end])),
-        )
-        .map_err(CodecError::malformed)?;
-        if !had_range {
+        let want_reversed = arc.range[0] > arc.range[1];
+        let need_swap = want_reversed != edge_reversed[row];
+        if !apply_edge_range(edge, ordered_range(arc.range), need_swap)? {
             annotations.derived(&edge.id, "carrier.param_range")?;
         }
-        let want_reversed = start > end;
-        if want_reversed != edge_reversed[row] {
-            if let Some(ends) = &mut edge.ends {
-                std::mem::swap(&mut ends.start, &mut ends.end);
-            }
-            edge_reversed[row] = want_reversed;
-        }
+        edge_reversed[row] = want_reversed;
     }
     for (row, fallback) in deferred_conics {
         if ir.geometry.edges[row].param_range().is_some() {
@@ -5365,19 +5193,12 @@ fn emit_standard_topology(
                 CurveGeometry::Solved(SolvedCurveGeometry::Ellipse(fallback.ellipse));
         }
         let edge = &mut ir.geometry.edges[row];
-        let [start, end] = fallback.range;
-        edge.carrier = cadmpeg_ir::topology::EdgeCarrier::new(
-            edge.curve().cloned(),
-            Some(ordered_range([start, end])),
-        )
-        .map_err(CodecError::malformed)?;
-        annotations.derived(&edge.id, "carrier.param_range")?;
-        if start > end {
-            if let Some(ends) = &mut edge.ends {
-                std::mem::swap(&mut ends.start, &mut ends.end);
-            }
+        let decreasing = fallback.range[0] > fallback.range[1];
+        apply_edge_range(edge, ordered_range(fallback.range), decreasing)?;
+        if decreasing {
             edge_reversed[row] = true;
         }
+        annotations.derived(&edge.id, "carrier.param_range")?;
     }
     let recharted = {
         let provenance = &annotations.annotations().provenance;
@@ -5578,17 +5399,18 @@ fn emit_standard_topology(
                 let pcurves: Vec<_> = pcurve_use.into_iter().collect();
                 admission.charge()?;
                 ir.geometry.coedges.push(Coedge {
-                    id,
-                    owner_loop: loop_id.clone(),
-                    edge: standard_id("edge", format_args!("{}", edge_use.edge_row), EdgeId::mint)?,
-                    radial_next: coedge_ids[coedge_index].clone(),
-                    sense: if edge_use.reversed ^ edge_reversed[edge_use.edge_row] {
-                        Sense::Reversed
-                    } else {
-                        Sense::Forward
-                    },
                     pcurves,
-                    use_curve: None,
+                    ..Coedge::new(
+                        id,
+                        loop_id.clone(),
+                        standard_id("edge", format_args!("{}", edge_use.edge_row), EdgeId::mint)?,
+                        coedge_ids[coedge_index].clone(),
+                        if edge_use.reversed ^ edge_reversed[edge_use.edge_row] {
+                            Sense::Reversed
+                        } else {
+                            Sense::Forward
+                        },
+                    )
                 });
             }
             annotate(
@@ -5905,14 +5727,19 @@ fn owner_matches_a5_carrier(
     let Some(domain) = nurbs_surface_parameter_domain(surface) else {
         return Ok(false);
     };
+    let axis_slack = |axis: usize| {
+        let scale = domain[axis][0].abs().max(domain[axis][1].abs()).max(1.0);
+        counted_owner::CHART_PARAMETER_TOLERANCE * scale
+    };
     if (0..2).any(|axis| {
-        tail.lower()[axis] < domain[axis][0] - NURBS_SURFACE_MEMBERSHIP_TOLERANCE
-            || tail.upper()[axis] > domain[axis][1] + NURBS_SURFACE_MEMBERSHIP_TOLERANCE
+        let slack = axis_slack(axis);
+        tail.lower()[axis] < domain[axis][0] - slack || tail.upper()[axis] > domain[axis][1] + slack
     }) {
         return Ok(false);
     }
-    for u in [tail.lower()[0], tail.upper()[0]] {
-        for v in [tail.lower()[1], tail.upper()[1]] {
+    let clamp = |axis: usize, value: f64| value.clamp(domain[axis][0], domain[axis][1]);
+    for u in [clamp(0, tail.lower()[0]), clamp(0, tail.upper()[0])] {
+        for v in [clamp(1, tail.lower()[1]), clamp(1, tail.upper()[1])] {
             let Some(point) = cadmpeg_ir::eval::finite_or_refusal(
                 cadmpeg_ir::eval::decode::nurbs_surface_point(
                     cadmpeg_ir::eval::admission::EvaluationAdmission::Decode(ctx),
@@ -6118,11 +5945,10 @@ mod circle_axis_tests {
 
         let mut ir = CadIr::empty();
         let plane_id = SurfaceId::mint("catia:test:plane#0").expect("sid");
-        ir.geometry.surfaces.push(Surface {
-            id: plane_id.clone(),
-            geometry: test_geometry::plane(origin(), z(), x()),
-            source_object: None,
-        });
+        ir.geometry.surfaces.push(Surface::new(
+            plane_id.clone(),
+            test_geometry::plane(origin(), z(), x()),
+        ));
         let pt_shared = super::Point::new(
             super::PointId::mint("catia:test:pt#0").expect("p0"),
             super::FinitePoint3::new(Point3::new(9.999_99, 0.002, 0.0)).expect("fp0"),
@@ -6222,13 +6048,10 @@ mod circle_axis_tests {
             pop_ir
                 .geometry
                 .surfaces
-                .push(cadmpeg_ir::geometry::Surface {
-                    id: id.clone(),
-                    geometry: SurfaceGeometry::Solved(SolvedSurfaceGeometry::Unknown {
-                        record: None,
-                    }),
-                    source_object: None,
-                });
+                .push(cadmpeg_ir::geometry::Surface::new(
+                    id.clone(),
+                    SurfaceGeometry::Solved(SolvedSurfaceGeometry::Unknown { record: None }),
+                ));
         }
         let mut pop_ann = cadmpeg_ir::AnnotationBuilder::new();
         crate::assemble::annotate(

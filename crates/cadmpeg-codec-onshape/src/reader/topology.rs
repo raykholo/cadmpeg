@@ -57,6 +57,47 @@ pub(crate) fn vector(row: &Value, factor: f64) -> Mapping<[f64; 3]> {
     }
 }
 
+fn dot(u: [f64; 3], v: [f64; 3]) -> f64 {
+    u[0] * v[0] + u[1] * v[1] + u[2] * v[2]
+}
+
+fn conic_forward(
+    kind: &str,
+    geometry: &Value,
+    [start, mid, end, center]: [[f64; 3]; 4],
+    require_start_vector: bool,
+    start_derivative: impl FnOnce() -> Mapping<[f64; 3]>,
+    open_angles: impl FnOnce() -> Mapping<(f64, f64, f64)>,
+) -> Mapping<bool> {
+    let scale = super::intersection::extent([start, mid, end, center].into_iter().flatten());
+    let gap = sub(end, start);
+    let closed = dot(gap, gap).sqrt() <= EDGE_CLOSED_RELATIVE * scale;
+    if closed {
+        let Some(stated) = geometry.get("startVector") else {
+            return if require_start_vector {
+                Err(format!(
+                    "a closed {kind} edge does not state its traversal direction"
+                ))
+            } else {
+                Ok(true)
+            };
+        };
+        let stated = unit(vector(stated, 1.0)?)?;
+        let derivative = start_derivative()?;
+        let alignment = dot(stated, derivative);
+        if alignment.abs() < 1.0 - ELLIPSE_TANGENT_ALIGNMENT_TOLERANCE {
+            return Err(format!(
+                "closed {kind} startVector is not tangent to its carrier"
+            ));
+        }
+        Ok(alignment > 0.0)
+    } else {
+        let (from, mid_angle, to) = open_angles()?;
+        let turn = |target: f64| (target - from).rem_euclid(std::f64::consts::TAU);
+        Ok(turn(mid_angle) < turn(to))
+    }
+}
+
 pub(crate) fn point([x, y, z]: [f64; 3]) -> Value {
     json!({"x": x, "y": y, "z": z})
 }
@@ -168,6 +209,13 @@ pub(crate) struct State {
     vertices: BTreeMap<String, Option<[f64; 3]>>,
     owners: BTreeMap<String, String>,
 }
+/// The rollback states that list each edge and each face, and the sketch entities.
+#[derive(Debug)]
+struct EntityIndex {
+    edges: BTreeMap<String, Vec<usize>>,
+    faces: BTreeMap<String, Vec<usize>>,
+    sketch_entities: BTreeSet<String>,
+}
 
 pub(crate) struct Inputs<'a> {
     bundle: &'a Bundle<'a>,
@@ -176,6 +224,7 @@ pub(crate) struct Inputs<'a> {
     sketch_planes: Mapping<BTreeMap<&'a str, Option<&'a Value>>>,
     snapshot: Option<Value>,
     creators: std::cell::OnceCell<BTreeMap<String, Vec<(usize, &'a str)>>>,
+    entity_index: std::cell::OnceCell<EntityIndex>,
     final_topology: Option<Value>,
     indices: BTreeSet<usize>,
     features: &'a [Value],
@@ -305,6 +354,7 @@ impl<'a> Inputs<'a> {
             indices,
             snapshot,
             creators: std::cell::OnceCell::new(),
+            entity_index: std::cell::OnceCell::new(),
             final_topology,
             sketch_planes: sketch_planes(bundle, prefix),
             features,
@@ -506,62 +556,87 @@ impl<'a> Inputs<'a> {
             feature,
             &mut report,
         )?;
+        let mut missing = BTreeSet::new();
         for parameter in optional_rows(feature, "parameters").unwrap_or_default() {
             for query in optional_rows(parameter, "queries").unwrap_or_default() {
                 for native in optional_rows(query, "deterministicIds").unwrap_or_default() {
                     let Some(native) = native.as_str() else {
                         continue;
                     };
-                    if state.edges.contains_key(native) || state.faces.contains_key(native) {
+                    if state.edges.contains_key(native)
+                        || state.faces.contains_key(native)
+                        || state.vertices.contains_key(native)
+                        || state.input.bodies.iter().any(|body| body == native)
+                    {
                         continue;
                     }
-                    let mut edge_states = Vec::new();
-                    let mut face_states = Vec::new();
-                    for &at in &self.indices {
-                        let Ok(response) = self
-                            .bundle
-                            .json(&format!("{}/bodydetails/{at}.json", self.prefix))
-                        else {
-                            continue;
-                        };
-                        if crate::archive::microversion(response, "microversionId", self.mid)
-                            .is_err()
-                        {
-                            continue;
-                        }
-                        if lists_entity(response, "edges", native) {
-                            edge_states.push(at);
-                        }
-                        if lists_entity(response, "faces", native) {
-                            face_states.push(at);
+                    missing.insert(native);
+                }
+            }
+        }
+        if !missing.is_empty() {
+            let index = self.entity_index.get_or_init(|| {
+                let mut edges = BTreeMap::<String, Vec<usize>>::new();
+                let mut faces = BTreeMap::<String, Vec<usize>>::new();
+                for &at in &self.indices {
+                    let Ok(response) = self
+                        .bundle
+                        .json(&format!("{}/bodydetails/{at}.json", self.prefix))
+                    else {
+                        continue;
+                    };
+                    if crate::archive::microversion(response, "microversionId", self.mid).is_err() {
+                        continue;
+                    }
+                    for body in optional_rows(response, "bodies").unwrap_or_default() {
+                        for (kind, states) in [("edges", &mut edges), ("faces", &mut faces)] {
+                            let rows = body.get(kind).and_then(Value::as_array);
+                            for row in rows.into_iter().flatten() {
+                                let Some(id) = row.get("id").and_then(Value::as_str) else {
+                                    continue;
+                                };
+                                let states = states.entry(id.to_owned()).or_default();
+                                if states.last() != Some(&at) {
+                                    states.push(at);
+                                }
+                            }
                         }
                     }
-                    let sketch = self
-                        .features
-                        .iter()
-                        .filter(|feature| {
-                            feature.get("featureType").and_then(Value::as_str) == Some("newSketch")
-                        })
-                        .any(|feature| {
-                            feature
-                                .get("entities")
-                                .and_then(Value::as_array)
-                                .is_some_and(|entities| {
-                                    entities.iter().any(|entity| {
-                                        entity.get("entityId").and_then(Value::as_str)
-                                            == Some(native)
-                                    })
-                                })
-                        });
-                    state.absent_edges.insert(
-                        native.to_owned(),
-                        absent_edge_case(ordinal, &edge_states, sketch).to_owned(),
-                    );
-                    state.absent_faces.insert(
-                        native.to_owned(),
-                        absent_edge_case(ordinal, &face_states, false).to_owned(),
-                    );
                 }
+                let sketch_entities = self
+                    .features
+                    .iter()
+                    .filter(|feature| {
+                        feature.get("featureType").and_then(Value::as_str) == Some("newSketch")
+                    })
+                    .flat_map(|feature| {
+                        feature
+                            .get("entities")
+                            .and_then(Value::as_array)
+                            .into_iter()
+                            .flatten()
+                    })
+                    .filter_map(|entity| entity.get("entityId").and_then(Value::as_str))
+                    .map(str::to_owned)
+                    .collect();
+                EntityIndex {
+                    edges,
+                    faces,
+                    sketch_entities,
+                }
+            });
+            for native in missing {
+                let listed = |states: &BTreeMap<String, Vec<usize>>, sketch| {
+                    let found = states.get(native).map_or(&[][..], Vec::as_slice);
+                    absent_edge_case(ordinal, found, sketch).to_owned()
+                };
+                let sketch = index.sketch_entities.contains(native);
+                state
+                    .absent_edges
+                    .insert(native.to_owned(), listed(&index.edges, sketch));
+                state
+                    .absent_faces
+                    .insert(native.to_owned(), listed(&index.faces, false));
             }
         }
         self.state_refused_queries(ordinal, &mut state);
@@ -845,11 +920,7 @@ impl<'a> Inputs<'a> {
             .json(&format!("{}/bodydetails/{ordinal}.json", self.prefix))
             .map_err(|_| "the whole-studio rollback snapshot is unreadable")?;
         for body in rows(response, "bodies")? {
-            if text(body, "type")? != "SOLID"
-                || body
-                    .get("consumedByComposite")
-                    .is_some_and(|value| value.as_bool() != Some(false))
-            {
+            if !is_free_solid(body)? {
                 return Err("the whole-studio selection contains an unresolved or non-solid body; select a studio of separate solids".into());
             }
             text(body, "id")?;
@@ -860,13 +931,13 @@ impl<'a> Inputs<'a> {
     pub(super) fn symmetric_caps(
         &self,
         ordinal: usize,
-        normal: Option<[f64; 3]>,
+        sketch: Option<super::sketch::SketchFrame>,
         depth: f64,
     ) -> Mapping<bool> {
-        let Some(normal) = normal else {
+        let Some(sketch) = sketch else {
             return Ok(false);
         };
-        let normal = unit(normal)?;
+        let normal = unit(sketch.normal)?;
         let path = format!("{}/bodydetails/{}.json", self.prefix, ordinal + 1);
         let Ok(response) = self.bundle.json(&path) else {
             return Ok(false);
@@ -885,8 +956,7 @@ impl<'a> Inputs<'a> {
                     .all(|v| v.abs() <= PROFILE_NORMAL_PARALLEL_TOLERANCE)
                 {
                     offsets.push(
-                        frame
-                            .origin
+                        sub(frame.origin, sketch.origin)
                             .into_iter()
                             .zip(normal)
                             .map(|(a, b)| a * b)
@@ -897,11 +967,14 @@ impl<'a> Inputs<'a> {
         }
         offsets.sort_by(f64::total_cmp);
         offsets.dedup_by(|a, b| (*a - *b).abs() <= PROFILE_PLANE_OFFSET_TOLERANCE_MM);
-        if offsets.len() != 2 {
+        let [below, above] = offsets.as_slice() else {
             return Ok(false);
-        }
-        if (offsets[1] - offsets[0] - depth).abs() > PROFILE_PLANE_OFFSET_TOLERANCE_MM {
-            return Err("SYMMETRIC endBound stored caps contradict depth as the total distance between caps parallel to the sketch plane".into());
+        };
+        if [below + depth / 2.0, above - depth / 2.0]
+            .iter()
+            .any(|gap| gap.abs() > PROFILE_PLANE_OFFSET_TOLERANCE_MM)
+        {
+            return Err("SYMMETRIC endBound stored caps contradict depth as the total distance between caps centred on the sketch plane".into());
         }
         Ok(true)
     }
@@ -915,10 +988,8 @@ impl<'a> Inputs<'a> {
             let mut others = BTreeMap::new();
             for body in rows(response, "bodies")? {
                 let kind = text(body, "type")?;
-                let consumed = body
-                    .get("consumedByComposite")
-                    .is_some_and(|value| value.as_bool() != Some(false));
-                if kind != "SOLID" || consumed {
+                let consumed = consumed_by_composite(body)?;
+                if !is_free_solid(body)? {
                     others.insert(text(body, "id")?.to_owned(), format!("{kind}/{consumed}"));
                 }
             }
@@ -956,9 +1027,7 @@ impl<'a> Inputs<'a> {
         crate::archive::microversion(response, "microversionId", self.mid)?;
         let mut parts = BTreeMap::new();
         for body in rows(response, "bodies")? {
-            if body.get("type").and_then(Value::as_str) != Some("SOLID")
-                || body.get("consumedByComposite").and_then(Value::as_bool) == Some(true)
-            {
+            if !is_free_solid(body)? {
                 continue;
             }
             let name = body
@@ -972,6 +1041,19 @@ impl<'a> Inputs<'a> {
         }
         Ok(parts)
     }
+}
+
+fn consumed_by_composite(body: &Value) -> Mapping<bool> {
+    body.get("consumedByComposite").map_or(Ok(false), |value| {
+        value
+            .as_bool()
+            .ok_or_else(|| "a body does not state whether a composite consumed it".into())
+    })
+}
+
+fn is_free_solid(body: &Value) -> Mapping<bool> {
+    let solid = body.get("type").and_then(Value::as_str) == Some("SOLID");
+    Ok(!consumed_by_composite(body)? && solid)
 }
 
 struct Operand<'a> {
@@ -1154,21 +1236,6 @@ fn operands(response: &Value) -> Mapping<Operands<'_>> {
     Ok(result)
 }
 
-fn lists_entity(response: &Value, kind: &str, native: &str) -> bool {
-    optional_rows(response, "bodies")
-        .unwrap_or_default()
-        .iter()
-        .any(|body| {
-            body.get(kind)
-                .and_then(Value::as_array)
-                .is_some_and(|entities| {
-                    entities
-                        .iter()
-                        .any(|entity| entity.get("id").and_then(Value::as_str) == Some(native))
-                })
-        })
-}
-
 fn edge_carrier(edge: &Value) -> Mapping<Carrier> {
     let curve = edge.get("curve").ok_or("the edge has no analytic curve")?;
     let field = |key: &str, factor: f64| {
@@ -1248,7 +1315,7 @@ fn load_response(
         if !bodies.insert(text(body, "id")?.to_owned()) {
             return Err("bodydetails repeats a body id".into());
         }
-        let consumed = body.get("consumedByComposite").and_then(Value::as_bool) == Some(true);
+        let consumed = consumed_by_composite(body)?;
         for face in optional_rows(body, "faces")? {
             let face_id = text(face, "id")?;
             if faces.insert(face_id.to_owned(), face.clone()).is_some() {
@@ -1297,6 +1364,7 @@ fn load_response(
             return Err("bodydetails exceeds the topology limit".into());
         }
     }
+    let mut edge_faces: BTreeMap<&str, Vec<&Value>> = BTreeMap::new();
     for face in faces.values() {
         for lp in rows(face, "loops")? {
             for coedge in rows(lp, "coedges")? {
@@ -1304,11 +1372,21 @@ fn load_response(
                 if !edges.contains_key(edge) {
                     return Err("a face loop refers to a missing input edge".into());
                 }
+                let adjacent = edge_faces.entry(edge).or_default();
+                if adjacent
+                    .last()
+                    .is_none_or(|prev| !std::ptr::eq(*prev, face))
+                {
+                    adjacent.push(face);
+                }
             }
         }
     }
     for (edge_id, edge) in &edges {
-        match sample_with_faces(edge, &faces) {
+        let adjacent = edge_faces
+            .get(edge_id.as_str())
+            .map_or(&[][..], Vec::as_slice);
+        match sample_with_adjacent(edge, adjacent) {
             Ok(sample) => samples.push(sample),
             Err(reason) => report.push_coded(
                 edge_id,
@@ -1364,32 +1442,80 @@ fn load_response(
     })
 }
 
+pub(super) fn cylinder_axis_frame(surface: &Value) -> Mapping<([f64; 3], [f64; 3])> {
+    if text(surface, "type")? != "CYLINDER" {
+        return Err("the selected axis face is not cylindrical".into());
+    }
+    Ok((
+        vector(
+            surface
+                .get("origin")
+                .ok_or("the cylinder origin is missing")?,
+            1000.0,
+        )?,
+        unit(vector(
+            surface.get("axis").ok_or("the cylinder axis is missing")?,
+            1.0,
+        )?)?,
+    ))
+}
+
 fn face_sample(id: &str, face: &Value) -> Option<FaceSample> {
     let surface = face.get("surface")?;
-    let origin = vector(surface.get("origin")?, 1000.0).ok()?;
-    let (planar, direction) = match text(surface, "type").ok()? {
-        "PLANE" => (true, surface.get("normal")?),
-        "CYLINDER" => (false, surface.get("axis")?),
+    let (planar, (origin, direction)) = match text(surface, "type").ok()? {
+        "PLANE" => (
+            true,
+            (
+                vector(surface.get("origin")?, 1000.0).ok()?,
+                unit(vector(surface.get("normal")?, 1.0).ok()?).ok()?,
+            ),
+        ),
+        "CYLINDER" => (false, cylinder_axis_frame(surface).ok()?),
         _ => return None,
     };
     Some(FaceSample {
         face: id.to_owned(),
         planar,
         origin,
-        direction: unit(vector(direction, 1.0).ok()?).ok()?,
+        direction,
     })
 }
 
 fn sample_with_faces(edge: &Value, faces: &BTreeMap<String, Value>) -> Mapping<EdgeSample> {
-    sample(edge).or_else(|reason| intersection_sample(edge, faces).ok_or(reason))
+    sample(edge).or_else(|reason| {
+        if edge.pointer("/curve/type").and_then(Value::as_str) != Some("ICURVE") {
+            return Err(reason);
+        }
+        let edge_id = text(edge, "id").map_err(|_| reason.clone())?;
+        let adjacent: Vec<_> = faces
+            .values()
+            .filter(|face| {
+                face.get("loops")
+                    .and_then(Value::as_array)
+                    .is_some_and(|loops| {
+                        loops.iter().any(|lp| {
+                            lp.get("coedges")
+                                .and_then(Value::as_array)
+                                .is_some_and(|coedges| {
+                                    coedges.iter().any(|coedge| {
+                                        coedge.get("edgeId").and_then(Value::as_str)
+                                            == Some(edge_id)
+                                    })
+                                })
+                        })
+                    })
+            })
+            .collect();
+        intersection_sample_with_adjacent(edge, &adjacent).ok_or(reason)
+    })
+}
+
+fn sample_with_adjacent(edge: &Value, adjacent: &[&Value]) -> Mapping<EdgeSample> {
+    sample(edge).or_else(|reason| intersection_sample_with_adjacent(edge, adjacent).ok_or(reason))
 }
 
 fn length(v: [f64; 3]) -> f64 {
     dot(v, v).sqrt()
-}
-
-fn dot(a: [f64; 3], b: [f64; 3]) -> f64 {
-    a.iter().zip(b).map(|(a, b)| a * b).sum()
 }
 
 /// The two faces whose loops use the edge, when exactly two do.
@@ -1589,13 +1715,14 @@ fn end_tangent(
         })
 }
 
-fn intersection_sample(edge: &Value, faces: &BTreeMap<String, Value>) -> Option<EdgeSample> {
+fn intersection_sample_with_adjacent(edge: &Value, adjacent: &[&Value]) -> Option<EdgeSample> {
     if edge.pointer("/curve/type")?.as_str()? != "ICURVE" {
         return None;
     }
-    let edge_id = text(edge, "id").ok()?;
-    let [first, second] = adjacent_faces(edge_id, faces)?;
-    let normal = |face, point| carrier_normal(face, point).ok();
+    let [first, second] = adjacent else {
+        return None;
+    };
+    let normal = |face: &Value, point: [f64; 3]| carrier_normal(face, point).ok();
     let geometry = edge.get("geometry")?;
     let start = vector(geometry.get("startPoint")?, 1000.0).ok()?;
     let mid = vector(geometry.get("midPoint")?, 1000.0).ok()?;
@@ -1642,14 +1769,35 @@ pub(in crate::reader) fn sample(edge: &Value) -> Mapping<EdgeSample> {
                 curve.get("origin").ok_or("circle center is missing")?,
                 1000.0,
             )?;
-            let axis = vector(
+            let axis = unit(vector(
                 curve
                     .get("normal")
                     .or_else(|| curve.get("direction"))
                     .ok_or("circle axis is missing")?,
                 1.0,
+            )?)?;
+            let ccw = unit(cross(axis, sub(mid, center)))?;
+            let forward = conic_forward(
+                "circle",
+                geometry,
+                [start, mid, end, center],
+                false,
+                || unit(cross(axis, sub(start, center))),
+                || {
+                    let u = unit(sub(start, center))?;
+                    let v = cross(axis, u);
+                    let angle = |point: [f64; 3]| {
+                        let offset = sub(point, center);
+                        dot(offset, v).atan2(dot(offset, u))
+                    };
+                    Ok((0.0, angle(mid), angle(end)))
+                },
             )?;
-            unit(cross(axis, sub(mid, center)))?
+            if forward {
+                ccw
+            } else {
+                ccw.map(|v| -v)
+            }
         }
         "ELLIPSE" => {
             let center = vector(
@@ -1675,37 +1823,25 @@ pub(in crate::reader) fn sample(edge: &Value) -> Mapping<EdgeSample> {
             };
             let (a, b) = (radius("majorRadius")?, radius("minorRadius")?);
             let minor = cross(normal, major);
-            let dot = |u: [f64; 3], v: [f64; 3]| u[0] * v[0] + u[1] * v[1] + u[2] * v[2];
             let local = |point: [f64; 3]| {
                 let offset = sub(point, center);
                 (dot(offset, major), dot(offset, minor))
             };
-            let scale = [start, mid, end, center]
-                .iter()
-                .flatten()
-                .map(|n| n.abs())
-                .fold(1.0_f64, f64::max);
-            let closed = length(sub(end, start)) <= EDGE_CLOSED_RELATIVE * scale;
-            let angle = |(x, y): (f64, f64)| (y / b).atan2(x / a);
-            let turn = |from: f64, to: f64| (to - from).rem_euclid(std::f64::consts::TAU);
-            let (from, to) = (angle(local(start)), angle(local(end)));
             let (x, y) = local(mid);
-            let forward = if closed {
-                let stated = geometry
-                    .get("startVector")
-                    .ok_or("a closed ellipse edge does not state its traversal direction")?;
-                let stated = unit(vector(stated, 1.0)?)?;
-                let (sx, sy) = local(start);
-                let derivative =
-                    unit([0, 1, 2].map(|i| -a * sy / b * major[i] + b * sx / a * minor[i]))?;
-                let alignment = dot(stated, derivative);
-                if alignment.abs() < 1.0 - ELLIPSE_TANGENT_ALIGNMENT_TOLERANCE {
-                    return Err("closed ellipse startVector is not tangent to its carrier".into());
-                }
-                alignment > 0.0
-            } else {
-                turn(from, angle((x, y))) < turn(from, to)
-            };
+            let forward = conic_forward(
+                "ellipse",
+                geometry,
+                [start, mid, end, center],
+                true,
+                || {
+                    let (sx, sy) = local(start);
+                    unit([0, 1, 2].map(|i| -a * sy / b * major[i] + b * sx / a * minor[i]))
+                },
+                || {
+                    let angle = |(px, py): (f64, f64)| (py / b).atan2(px / a);
+                    Ok((angle(local(start)), angle((x, y)), angle(local(end))))
+                },
+            )?;
             let sense = if forward { 1.0 } else { -1.0 };
             let (along_major, along_minor) = (-sense * a * y / b, sense * b * x / a);
             unit([0, 1, 2].map(|i| along_major * major[i] + along_minor * minor[i]))?
@@ -1906,7 +2042,7 @@ impl State {
                 for (other, other_tangent) in neighbours.iter().filter(|(id, _)| *id != edge_id) {
                     let other_tangent = other_tangent.clone()?;
                     let (a, b) = (tangent.direction, other_tangent.direction);
-                    if dot(a, b).abs() >= 1.0 - 32.0 * f64::EPSILON {
+                    if dot(a, b).abs() >= 1.0 - PROFILE_NORMAL_PARALLEL_TOLERANCE {
                         if selected.insert((*other).to_owned()) {
                             pending.push((*other).to_owned());
                         }
@@ -2212,27 +2348,15 @@ impl State {
 
     pub(in crate::reader) fn cylinder(&self, feature: &Value, key: &str) -> Reading<Cylinder> {
         let selection = self.selection(feature, key, OperandKind::Face)?;
-        let [face_id] = selection.ids.as_slice() else {
-            return Err("a cylindrical axis needs exactly one face".into());
-        };
-        let face = self.faces.get(face_id).ok_or("the axis face is missing")?;
-        let surface = face
-            .get("surface")
-            .ok_or("the axis face surface is missing")?;
-        if text(surface, "type")? != "CYLINDER" {
-            return Err("the selected axis face is not cylindrical".into());
-        }
-        let origin = vector(
-            surface
-                .get("origin")
-                .ok_or("the cylinder origin is missing")?,
-            1000.0,
-        )?;
-        let axis = unit(vector(
-            surface.get("axis").ok_or("the cylinder axis is missing")?,
-            1.0,
-        )?)?;
-        let radius = super::number(surface, "radius")? * 1000.0;
+        let (
+            face,
+            Axis {
+                origin,
+                direction: axis,
+                ..
+            },
+        ) = self.cylinder_axis(&selection)?;
+        let radius = super::number(&face["surface"], "radius")? * 1000.0;
         if !(radius > 0.0 && radius.is_finite()) {
             return Err("the cylinder radius is not positive".into());
         }
@@ -2353,7 +2477,7 @@ impl State {
             Ok(selection) => selection,
             Err(refusal) => {
                 return match self.selection(feature, key, OperandKind::Face) {
-                    Ok(faces) => self.cylinder_axis(&faces),
+                    Ok(faces) => Ok(self.cylinder_axis(&faces)?.1),
                     Err(_) => Err(refusal),
                 }
             }
@@ -2387,29 +2511,22 @@ impl State {
 }
 
 impl State {
-    fn cylinder_axis(&self, faces: &Picked) -> Reading<Axis> {
+    /// The one cylindrical face of `faces`, and its axis.
+    fn cylinder_axis(&self, faces: &Picked) -> Reading<(&Value, Axis)> {
         let [face_id] = faces.ids.as_slice() else {
             return Err("an axis from a face needs exactly one cylindrical face".into());
         };
-        let surface = self
-            .faces
-            .get(face_id)
-            .and_then(|face| face.get("surface"))
+        let face = self.faces.get(face_id).ok_or("the axis face is missing")?;
+        let surface = face
+            .get("surface")
             .ok_or("the axis face surface is missing")?;
-        if text(surface, "type")? != "CYLINDER" {
-            return Err("an axis from a face needs a cylindrical face".into());
-        }
-        Ok(Axis {
-            origin: vector(
-                surface.get("origin").ok_or("axis origin is missing")?,
-                1000.0,
-            )?,
-            direction: unit(vector(
-                surface.get("axis").ok_or("axis direction is missing")?,
-                1.0,
-            )?)?,
+        let (origin, direction) = cylinder_axis_frame(surface)?;
+        let axis = Axis {
+            origin,
+            direction,
             line: None,
-        })
+        };
+        Ok((face, axis))
     }
 }
 

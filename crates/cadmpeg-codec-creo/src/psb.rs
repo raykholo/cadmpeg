@@ -50,6 +50,32 @@ pub(crate) fn expect(view: &mut View<'_>, bytes: &[u8]) -> Option<()> {
     (view.take(bytes.len())? == bytes).then_some(())
 }
 
+pub(crate) type ArrayPrefix<'a> = (u32, Option<(u32, &'a [u8])>, usize);
+
+pub(crate) fn array_count_and_entity_ref(payload: &[u8], cursor: usize) -> Option<ArrayPrefix<'_>> {
+    (payload.get(cursor) == Some(&token::ARRAY_OPEN)).then_some(())?;
+    let (count, mut cursor) = complete_compact_int(payload, cursor + 1)?;
+    let entity_ref = if payload.get(cursor) == Some(&token::ENTITY_REF) {
+        let start = cursor;
+        let (value, next) = reference_id(payload, cursor + 1).ok()?;
+        cursor = next;
+        Some((value, payload.get(start..next)?))
+    } else {
+        None
+    };
+    Some((count, entity_ref, cursor))
+}
+
+pub(crate) fn expand_compact_slot_code(byte: u8) -> Option<&'static [Option<u32>]> {
+    match byte {
+        0xe4 => Some(&[Some(1)]),
+        0xe5 => Some(&[Some(0), Some(0)]),
+        0xe6 => Some(&[Some(0), Some(0), Some(0)]),
+        0xf6 => Some(&[None]),
+        _ => None,
+    }
+}
+
 pub(crate) struct ArrayHeader {
     pub(crate) count: usize,
     pub(crate) class: u32,
@@ -253,6 +279,12 @@ pub(crate) fn compact_int(data: &[u8], offset: usize) -> (u32, usize) {
     } else {
         (u32::from(b), offset + 1)
     }
+}
+
+/// Whether the bytes are exactly one complete entity reference.
+pub(crate) fn is_entity_reference(bytes: &[u8]) -> bool {
+    bytes.first() == Some(&token::ENTITY_REF)
+        && reference_id(bytes, 1).is_ok_and(|(_, end)| end == bytes.len())
 }
 
 pub(crate) fn reference_id(data: &[u8], offset: usize) -> Result<(u32, usize), &'static str> {

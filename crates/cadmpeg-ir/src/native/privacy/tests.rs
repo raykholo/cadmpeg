@@ -4,7 +4,7 @@ use super::*;
 fn tokens(paths: &[&str]) -> RecordFields {
     RecordFields {
         tokens: paths.iter().map(|&path| path.into()).collect(),
-        payloads: BTreeSet::new(),
+        ..RecordFields::new()
     }
 }
 
@@ -124,6 +124,42 @@ fn repro_native_privacy_tells_byte_payloads_from_tokens() {
         RecordFields {
             tokens: BTreeSet::from(["/_shape/kind".into()]),
             payloads: BTreeSet::from(["/_raw_bytes".into(), "/_tails/0".into()]),
+            ..RecordFields::new()
         }
+    );
+}
+
+#[test]
+fn repro_native_privacy_classifies_records_nested_past_serde_json_default_depth() {
+    #[derive(serde::Deserialize)]
+    struct Deep {
+        id: String,
+        kind: String,
+        nested: serde_json::Value,
+    }
+    #[derive(serde::Deserialize)]
+    #[serde(try_from = "Deep")]
+    struct CheckedDeep;
+    impl TryFrom<Deep> for CheckedDeep {
+        type Error = &'static str;
+        fn try_from(deep: Deep) -> Result<Self, Self::Error> {
+            let _ = (deep.id, deep.nested);
+            if deep.kind != "line" {
+                return Err("kind must be line");
+            }
+            Ok(Self)
+        }
+    }
+    let depth = 132;
+    let nested = format!("{}1{}", "[".repeat(depth), "]".repeat(depth));
+    let json = format!(r#"{{"id":"synthetic:s:record#1","kind":"line","nested":{nested}}}"#);
+    let fields = collect(20, || {
+        observe::<CheckedDeep>("synthetic:s:record#1", &json);
+        Ok(())
+    })
+    .unwrap();
+    assert_eq!(
+        fields.get("synthetic:s:record#1"),
+        Some(&tokens(&["/kind"]))
     );
 }

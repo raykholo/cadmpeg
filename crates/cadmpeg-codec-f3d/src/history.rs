@@ -15,8 +15,9 @@ use cadmpeg_asm::history::{
     ArchiveKey, BulletinBoardItem, DeltaStateFault, DeltaStateHeader, DeltaStateView, EntityChange,
     ExecutionAuthority, StateChain, StateRecords,
 };
-use cadmpeg_asm::kernel_header::RefWidth;
+use cadmpeg_asm::kernel_header::{KernelFamily, RefWidth};
 use cadmpeg_core::decode::{u64_from_index, DecodeContext};
+use cadmpeg_core::error::readable;
 use cadmpeg_core::CodecError;
 #[cfg(test)]
 use cadmpeg_f3d_native::history_records::archive::HistoricalRecordArchive;
@@ -115,7 +116,7 @@ pub(crate) mod trim_pieces;
 
 const EPS_HISTORY_HEM_GAP_LENGTH_FORM_E7: f64 = 1.0e-7;
 const EPS_HISTORY_PARALLEL_DIRECTIONS_E7: f64 = 1.0e-7;
-const EPS_HISTORY_RESOLVE_THREAD_FACE_BY_TRANSITION_E9: f64 = 1.0e-9;
+const EPS_HISTORY_SURFACE_RADIUS_E9: f64 = 1.0e-9;
 const EPS_HISTORY_CYCLIC_POINT_SUBSEQUENCE_E12: f64 = 1.0e-12;
 const EPS_HISTORY_BIND_MIRROR_SELECTION_PLANES_E9: f64 = 1.0e-9;
 const MIRROR_PLANE_NORMAL_SINE: f64 = 4.472_135_953_881_546e-5;
@@ -567,10 +568,8 @@ fn decode_state_children(
 }
 
 pub(crate) fn history_stream(history_id: &str) -> Option<String> {
-    let (stream, _) = history_id
-        .strip_prefix(cadmpeg_f3d_native::ids::SCHEME_PREFIX)?
-        .rsplit_once(":asm-history#")?;
-    cadmpeg_core::text::percent_decoded(stream)
+    let (stream, _) = history_id.rsplit_once(":asm-history#")?;
+    cadmpeg_f3d_native::ids::stream_entry_name(stream)
 }
 
 pub(crate) fn restore_state_children(
@@ -585,14 +584,9 @@ pub(crate) fn restore_state_children(
         let Some(stream) = history_stream(&history.id) else {
             continue;
         };
-        let Some(children) =
-            scan.try_with_entry_bytes(&stream, |bytes| {
-                match decode_state_children(ctx, bytes, &stream) {
-                    Ok(children) => Ok(children),
-                    Err(error @ cadmpeg_core::CodecError::ResourceLimit(_)) => Err(error),
-                    Err(_) => Ok(None),
-                }
-            })?
+        let Some(children) = scan.try_with_entry_bytes(&stream, |bytes| {
+            Ok(readable(decode_state_children(ctx, bytes, &stream))?.flatten())
+        })?
         else {
             continue;
         };
@@ -636,7 +630,7 @@ fn bind_snapshot_revision_ids(states: &mut [AsmDeltaState]) {
     let snapshot_record_count = states
         .iter()
         .flat_map(|state| &state.records)
-        .filter(|record| record.name() != "End-of-ASM-data")
+        .filter(|record| KernelFamily::of_end_record(record.name()).is_none())
         .count();
     let changes = states
         .iter()
@@ -649,7 +643,7 @@ fn bind_snapshot_revision_ids(states: &mut [AsmDeltaState]) {
     for (record, revision_id) in states
         .iter_mut()
         .flat_map(|state| &mut state.records)
-        .filter(|record| record.name() != "End-of-ASM-data")
+        .filter(|record| KernelFamily::of_end_record(record.name()).is_none())
         .zip(ids)
     {
         record.revision_id = Some(revision_id);

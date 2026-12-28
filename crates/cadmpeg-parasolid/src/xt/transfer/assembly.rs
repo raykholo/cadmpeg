@@ -16,7 +16,7 @@
 //! each transform component it keeps under an assumption, and for each
 //! ASSEMBLY it reads by one of these three assumptions.
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::{BTreeMap, BTreeSet, HashSet};
 
 use cadmpeg_core::decode::{u64_from_index, DecodeContext};
 use cadmpeg_core::graph::{Descent, Refusal};
@@ -29,16 +29,11 @@ use cadmpeg_ir::products::{
 use cadmpeg_ir::scalar::Magnification;
 use cadmpeg_ir::transform::Transform;
 
+use crate::records::node_type::{ASSEMBLY, BODY, INSTANCE, POSITIVE_INSTANCE, TRANSFORM};
 use crate::records::primary::Node;
-use crate::records::{PrimaryRead, PrimaryRecords};
+use crate::records::{PrimaryRead, PrimaryRecords, NULL_XMT};
 use crate::xt::identity::{XtIdScope, XtIdentityKind, XtProfiles, XtScopeRole};
 
-const ASSEMBLY: u16 = 10;
-const INSTANCE: u16 = 11;
-const BODY: u16 = 12;
-const TRANSFORM: u16 = 100;
-const NULL_XMT: u32 = 1;
-const POSITIVE_INSTANCE: u8 = 1;
 const UNIT_SCALE: f64 = 1.0;
 const MILLIMETRES_PER_METRE: f64 = Magnification::MILLIMETERS_PER_METER.get();
 
@@ -415,17 +410,13 @@ fn attach_stream(
     let mut placed = BTreeSet::new();
     let mut assumed = BTreeSet::new();
     let mut starts = Vec::new();
-    let mut part_uses = BTreeMap::<u32, usize>::new();
-    for part in stream.instances.iter().filter_map(|instance| instance.part) {
-        let count = part_uses.entry(part).or_default();
-        *count = count
-            .checked_add(1)
-            .ok_or_else(|| CodecError::malformed("XT part use count overflows"))?;
-    }
+    let once_used_parts = cadmpeg_core::decode::unique_keys(
+        stream.instances.iter().filter_map(|instance| instance.part),
+    );
     let mut part_bodies = BTreeMap::new();
     for assembly in &stream.assemblies {
         let rows = children.get(&assembly.xmt).map_or(&[][..], Vec::as_slice);
-        let leading = leading_bodies(&minted, stream, rows, &part_uses, known)?;
+        let leading = leading_bodies(&minted, stream, rows, &once_used_parts, known)?;
         part_bodies.insert(assembly.xmt, leading);
     }
     let owned = |xmt: u32| {
@@ -666,7 +657,7 @@ fn leading_bodies(
     minted: &Minted<'_>,
     stream: &StreamAssembly,
     rows: &[&InstanceFact],
-    part_uses: &BTreeMap<u32, usize>,
+    once_used_parts: &HashSet<u32>,
     known: &KnownBodies<'_>,
 ) -> Result<LeadingBodies, CodecError> {
     let mut leading = LeadingBodies::default();
@@ -675,7 +666,7 @@ fn leading_bodies(
             row.kind == Some(POSITIVE_INSTANCE)
                 && row.transform.is_none()
                 && stream.bodies.contains(part)
-                && part_uses.get(part) == Some(&1)
+                && once_used_parts.contains(part)
         }) else {
             break;
         };

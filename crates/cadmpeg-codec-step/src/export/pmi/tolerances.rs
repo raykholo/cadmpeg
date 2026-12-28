@@ -7,7 +7,7 @@ use cadmpeg_ir::pmi::{
     GeometricToleranceKind, PmiAnnotation, PmiDefinition, PmiQuantity, PmiTarget, PmiValue,
 };
 
-use super::{measures, Writer};
+use super::{measures, Writer, DATUM_FEATURE, SHAPE_ASPECT};
 use crate::loss::StepLossCode;
 use crate::pmi_words;
 use crate::writer::{refs, string, Ref};
@@ -158,7 +158,7 @@ impl<'a> Writer<'_, 'a> {
                         .zip(self.shapes.get(id).copied())
                         .ok_or("a tolerance is of a dimension that was not written");
                 }
-                PmiTarget::Product { product } if target.path.is_none() => {
+                PmiTarget::Product { product } if target.current().is_some() => {
                     let whole = self.b.definition_shapes.get(product.as_str()).copied();
                     return whole
                         .map(|shape| (shape, shape))
@@ -210,7 +210,7 @@ impl<'a> Writer<'_, 'a> {
             &format!("'','',{shape},.F.,({tolerance}),{form}"),
         );
         for projection in &zone.projections {
-            if !self.projection(projection, zone_ref, shape) {
+            if !self.projection(annotation, projection, zone_ref, shape) {
                 self.charges.reduced(
                     annotation,
                     "a projected zone whose boundary or end has no item in the file",
@@ -219,7 +219,13 @@ impl<'a> Writer<'_, 'a> {
         }
     }
 
-    fn projection(&mut self, projection: &'a ToleranceProjection, zone: Ref, shape: Ref) -> bool {
+    fn projection(
+        &mut self,
+        annotation: &'a PmiAnnotation,
+        projection: &'a ToleranceProjection,
+        zone: Ref,
+        shape: Ref,
+    ) -> bool {
         let boundaries = projection
             .boundaries
             .chunks(1)
@@ -230,11 +236,14 @@ impl<'a> Writer<'_, 'a> {
         if sides.any(|side| side.parts.is_empty() || !side.complete) {
             return false;
         }
+        for side in boundaries.iter().chain([&end]) {
+            self.charge_named(annotation, side);
+        }
         let boundaries = boundaries
             .iter()
-            .map(|side| self.semantic_aspect(side))
+            .map(|side| self.aspect(side, &[DATUM_FEATURE, SHAPE_ASPECT]))
             .collect::<Vec<_>>();
-        let end = self.semantic_aspect(&end);
+        let end = self.aspect(&end, &[DATUM_FEATURE, SHAPE_ASPECT]);
         let length = self.b.emit_pmi_measure(PmiValue::from_parts(
             projection.length.magnitude(),
             PmiQuantity::Length,

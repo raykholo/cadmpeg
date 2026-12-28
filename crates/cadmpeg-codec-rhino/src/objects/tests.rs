@@ -721,12 +721,10 @@ fn report_attributes_aggregated_class_losses_to_first_object_record() {
 #[test]
 fn an_object_record_with_a_null_class_wrapper_is_an_empty_object() {
     let archive = ArchiveVersion::V8;
-    let mut uuid_body = [0_u8; 16].to_vec();
-    uuid_body.extend(crc32fast::hash(&uuid_body).to_le_bytes());
     let null_wrapper = long_chunk(
         archive,
         0x0002_7ffa,
-        &long_chunk(archive, 0x0002_fffb, &uuid_body),
+        &crc_chunk(archive, 0x0002_fffb, &[0; 16]),
     );
     let mut body = short_chunk(archive, 0x8200_0071, 1);
     body.extend(null_wrapper);
@@ -753,4 +751,207 @@ fn an_object_record_with_a_null_class_wrapper_is_an_empty_object() {
     .expect("null object");
     let object = parsed.framed().expect("framed null object");
     assert!(object.class_data_range.is_empty());
+}
+
+#[test]
+fn material_color_source_resolves_unique_material_and_reports_ambiguous_or_missing() {
+    let layer = settings::LayerRecord {
+        source: crate::settings::SourceRange { range: 0..10 },
+        index: 3,
+        iges_level: None,
+        render_material_index: 10,
+        color: [1, 2, 3, 255],
+        name: "Layer 3".to_string(),
+        description: None,
+        visible: true,
+        locked: false,
+        id: None,
+        hierarchy: None,
+        linetype_index: None,
+        plot: None,
+        display_material_id: None,
+        no_clipping_planes: None,
+        visible_in_new_details: None,
+        rendering: None,
+        extension_items: Vec::new(),
+        embedded_linetype: None,
+        embedded_section_style: None,
+        per_viewport_settings: Vec::new(),
+    };
+    let mut metadata = settings::DocumentMetadata::default();
+    metadata.layers.push(layer);
+
+    let mut materials = std::collections::HashMap::new();
+    materials.insert(10, Some([200, 100, 50, 255]));
+    materials.insert(20, Some([10, 20, 30, 255]));
+    materials.insert(30, None); // ambiguous duplicate material index
+
+    let base_attrs = parse_attributes(
+        &fixed_attributes(1, 0, None),
+        0..fixed_attributes(1, 0, None).len(),
+        0..fixed_attributes(1, 0, None).len(),
+        ArchiveVersion::V4,
+        None,
+        &mut Diagnostics::new(),
+    )
+    .expect("attributes");
+
+    // 1. material_from_layer (0) -> layer.render_material_index (10)
+    let mut from_layer = base_attrs.clone();
+    from_layer.layer_index = 3;
+    from_layer.color_source = crate::objects::ColorSource::Material;
+    from_layer.material_source = 0;
+    from_layer.material_index = 20;
+
+    // 2. material_from_object (1) -> object.material_index (20)
+    let mut from_object = from_layer.clone();
+    from_object.material_source = 1;
+
+    // 3. material_from_parent (3) on standalone object -> falls back to layer (10)
+    let mut from_parent_standalone = from_layer.clone();
+    from_parent_standalone.material_source = 3;
+
+    // 4. material_from_parent (3) on definition member -> unresolved outside placement
+    let mut from_parent_idef = from_parent_standalone.clone();
+    from_parent_idef.object_mode = 0xf3;
+
+    // 5. ambiguous duplicate material index (30) -> unresolved + duplicate loss
+    let mut ambiguous = from_object.clone();
+    ambiguous.material_index = 30;
+
+    // 6. missing material index (99) -> unresolved warning
+    let mut missing = from_object.clone();
+    missing.material_index = 99;
+
+    let objects = vec![
+        ObjectRecord::Framed(Box::new(descriptor(from_layer, 10))),
+        ObjectRecord::Framed(Box::new(descriptor(from_object, 20))),
+        ObjectRecord::Framed(Box::new(descriptor(from_parent_standalone, 30))),
+        ObjectRecord::Framed(Box::new(descriptor(from_parent_idef, 40))),
+        ObjectRecord::Framed(Box::new(descriptor(ambiguous, 50))),
+        ObjectRecord::Framed(Box::new(descriptor(missing, 60))),
+    ];
+    let mut warnings = Diagnostics::new();
+    let resolved = crate::objects::resolve_identities_with_materials(
+        objects,
+        &metadata,
+        &materials,
+        &mut warnings,
+    )
+    .expect("resolve identities with materials");
+    let color_of = |i: usize| resolved[i].identity().expect("framed").effective_color;
+    assert_eq!(color_of(0), Some([200, 100, 50, 255]));
+    assert_eq!(color_of(1), Some([10, 20, 30, 255]));
+    assert_eq!(color_of(2), Some([200, 100, 50, 255]));
+    assert_eq!(color_of(3), None);
+    assert_eq!(color_of(4), None);
+    assert_eq!(color_of(5), None);
+    assert!(warnings.iter().any(|warning| {
+        warning.code == Some(crate::loss::RhinoLossCode::DuplicateRecordResolved)
+            && warning.contains("ambiguous material index")
+    }));
+}
+
+#[test]
+fn unknown_v2_attribute_tag_warns_about_skipped_bytes() {
+    let mut bytes = vec![0x20];
+    bytes.extend([0_u8; 16]);
+    bytes.extend(0_i32.to_le_bytes());
+    bytes.push(200);
+    bytes.extend([1, 2, 3, 4]);
+    let mut warnings = Diagnostics::new();
+    let _attrs = parse_attributes(
+        &bytes,
+        0..bytes.len(),
+        0..bytes.len(),
+        ArchiveVersion::V5,
+        None,
+        &mut warnings,
+    )
+    .expect("unknown attribute tag stops parsing gracefully");
+    assert!(
+        !warnings.is_empty(),
+        "expected warning when unknown V2 attribute tag skips trailing bytes"
+    );
+}
+
+#[test]
+fn malformed_class_userdata_keeps_class_wrapper() {
+    let archive = ArchiveVersion::V5;
+    let point_bytes = point_payload([1.0, 2.0, 3.0]);
+    let mut body = crc_chunk(archive, 0x0002_fffb, &POINT_CLASS);
+    body.extend(crc_chunk(archive, 0x0002_fffc, &point_bytes));
+    // malformed CLASS_USERDATA chunk (version 2 with truncated body)
+    body.extend(long_chunk(archive, 0x0002_7ffd, &[0x20, 0x01]));
+    body.extend(short_chunk(archive, 0x8002_7fff, 0));
+    let wrapper = long_chunk(archive, 0x0002_7ffa, &body);
+    let mut warnings = Diagnostics::new();
+    let (class, userdata) = crate::class_wrapper::parse_class_wrapper_with_userdata(
+        &wrapper,
+        0..wrapper.len(),
+        archive,
+        &mut warnings,
+    )
+    .expect("malformed userdata must not drop valid class wrapper");
+    assert_eq!(class.class_uuid, Uuid::from_wire(POINT_CLASS));
+    assert!(userdata.is_empty());
+    assert!(
+        !warnings.is_empty(),
+        "expected warning for dropped malformed class userdata"
+    );
+}
+
+#[test]
+fn active_space_is_normalized_across_v1_and_v2_attributes() {
+    // V1 (archive V4) minor 6 writes active_space = 1, meaning page_space (canonical 2).
+    let v1_bytes = fixed_attributes(6, 0, None);
+    let v1_with_page = parse_whole(&v1_bytes, ArchiveVersion::V4, None).expect("v1 page");
+    assert!(!v1_with_page.model_space);
+    assert_eq!(v1_with_page.active_space, 2);
+
+    // V1 (archive V4) minor 6 with wire byte 0 means model_space (canonical 1).
+    let mut v1_model_bytes = v1_bytes.clone();
+    let pos = v1_model_bytes.len() - 5;
+    assert_eq!(v1_model_bytes[pos], 1);
+    v1_model_bytes[pos] = 0;
+    let v1_model = parse_whole(&v1_model_bytes, ArchiveVersion::V4, None).expect("v1 model");
+    assert!(v1_model.model_space);
+    assert_eq!(v1_model.active_space, 1);
+
+    // V2 (archive V5) omitted tag 19 defaults to model_space (canonical 1).
+    let v2_default = tagged_attributes(&[], 0);
+    let v2_default_attrs = parse_whole(&v2_default, ArchiveVersion::V5, None).expect("v2 default");
+    assert!(v2_default_attrs.model_space);
+    assert_eq!(v2_default_attrs.active_space, 1);
+
+    // V2 (archive V5) explicit tag 19 = 1 means model_space (canonical 1).
+    let v2_model = tagged_attributes(&[(19, vec![1])], 0);
+    let v2_model_attrs = parse_whole(&v2_model, ArchiveVersion::V5, None).expect("v2 model");
+    assert!(v2_model_attrs.model_space);
+    assert_eq!(v2_model_attrs.active_space, 1);
+
+    // V2 (archive V5) explicit tag 19 = 2 means page_space (canonical 2).
+    let v2_page = tagged_attributes(&[(19, vec![2])], 0);
+    let v2_page_attrs = parse_whole(&v2_page, ArchiveVersion::V5, None).expect("v2 page");
+    assert!(!v2_page_attrs.model_space);
+    assert_eq!(v2_page_attrs.active_space, 2);
+}
+
+#[test]
+fn object_identity_warning_names_stored_record_id() {
+    let mut attrs =
+        parse_whole(&fixed_attributes(1, 0, None), ArchiveVersion::V4, None).expect("attributes");
+    attrs.object_id = Uuid::nil();
+    attrs.layer_index = 99;
+    let objects = vec![ObjectRecord::Framed(Box::new(descriptor(attrs, 10)))];
+    let metadata = settings::DocumentMetadata::default();
+    let mut warnings = Diagnostics::new();
+    let _resolved =
+        crate::objects::resolve_identities(objects, &metadata, &mut warnings).expect("resolved");
+    assert!(
+        warnings
+            .messages()
+            .any(|msg| msg.contains("rhino:object:record#000000")),
+        "{warnings:?}"
+    );
 }

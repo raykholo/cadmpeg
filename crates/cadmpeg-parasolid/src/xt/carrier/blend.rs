@@ -11,6 +11,7 @@ use super::offset::{
     refine_offset_surface_parameters_with_index_and_budget, surface_parameter_domain_with_index,
 };
 use super::support_uv::parameterization_equivalent_surfaces_with_index;
+use crate::xt::emitted::carrier::LINEAR_RESOLUTION_MM;
 use crate::xt::emitted::replay_solves::ReplaySolves;
 #[cfg(any(test, feature = "test-support"))]
 use cadmpeg_ir::document::CadIr;
@@ -36,6 +37,7 @@ use cadmpeg_ir::identity_hash::FastBuildHasher;
 use cadmpeg_ir::ids::{CurveId, SurfaceId};
 use cadmpeg_ir::math::period::nearest_turn;
 use cadmpeg_ir::math::{Point2, Point3, Vector3};
+use cadmpeg_ir::topology::owners::loops_from_faces;
 use cadmpeg_ir::transform::Turn;
 use cadmpeg_ir::units::{FinitePoint2, FiniteVector3, UnitVector3};
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet, VecDeque};
@@ -149,6 +151,66 @@ pub(in crate::xt) fn decoded_surface_point_inner_with_budget(
             geometry_budget,
         )
     })
+}
+
+/// The parameter in the domain of the spine that the blend `surface` has at `u`.
+/// It is `u` itself on another surface, or where the spine does not close.
+///
+/// A parameter-space curve on a blend can go on past the end of a closed spine
+/// that states no period.
+pub(in crate::xt) fn parameter_in_closed_spine(
+    index: &cadmpeg_ir::index::ModelIndex<'_>,
+    surface: &SurfaceId,
+    u: f64,
+    geometry_budget: &GeometryWorkBudget<'_>,
+) -> Result<f64, cadmpeg_core::decode::ResourceLimit> {
+    let Some(spine) = blend_surface_definition_with_index(index, surface)
+        .and_then(|blend| index.curves(blend.spine.as_str(), cadmpeg_ir::index::StandardIndex))
+        .and_then(|spine| spine.geometry.solved())
+    else {
+        return Ok(u);
+    };
+    let SolvedCurveGeometry::Nurbs(nurbs) = spine else {
+        return Ok(u);
+    };
+    if cadmpeg_ir::eval::nurbs_curve_parameter_domain(nurbs)
+        .is_none_or(|domain| (domain.endpoints()[0]..=domain.endpoints()[1]).contains(&u))
+    {
+        return Ok(u);
+    }
+    let turn = cadmpeg_ir::eval::admission::EvaluationAdmission::Decode(geometry_budget.ctx)
+        .within_work_slice(geometry_budget, |admission| {
+            spine_turn(admission, spine).map_err(EvaluationFailure::<Point3>::ResourceLimit)
+        });
+    match turn {
+        Ok(Some([first, last])) => Ok(first + (u - first).rem_euclid(last - first)),
+        Err(EvaluationFailure::ResourceLimit(limit)) => Err(limit),
+        _ => Ok(u),
+    }
+}
+
+/// The parameters of one turn of a blend `spine` that closes: its period, or
+/// the knot domain of a B-spline whose ends meet.
+pub(in crate::xt) fn spine_turn<'ctx, 'arena: 'ctx>(
+    admission: impl Into<cadmpeg_ir::eval::admission::EvaluationAdmission<'ctx, 'arena>>,
+    spine: &SolvedCurveGeometry,
+) -> Result<Option<[f64; 2]>, cadmpeg_core::decode::ResourceLimit> {
+    let SolvedCurveGeometry::Nurbs(nurbs) = spine else {
+        return Ok(spine
+            .period()
+            .map(cadmpeg_ir::topology::IncreasingParameterInterval::endpoints));
+    };
+    let Some(domain) = cadmpeg_ir::eval::nurbs_curve_parameter_domain(nurbs)
+        .map(cadmpeg_ir::topology::IncreasingParameterInterval::endpoints)
+    else {
+        return Ok(None);
+    };
+    let gap = cadmpeg_ir::eval::edge_range::closure(admission, spine, domain)?;
+    Ok(gap
+        .is_some_and(|(start, gap)| {
+            cadmpeg_ir::eval::edge_range::closes_within_rounding(start.get(), gap)
+        })
+        .then_some(domain))
 }
 
 pub(super) fn direct_surface_point_or<E: From<cadmpeg_core::decode::ResourceLimit>>(
@@ -899,11 +961,11 @@ fn search_blend_surface_foot(
             )
         });
         Ok(Some(FootJet {
-            point: position,
             partials: du
                 .and_then(FiniteVector3::new)
                 .zip(dv.and_then(FiniteVector3::new))
                 .map(|(du, dv)| [du, dv]),
+            ..FootJet::new(position)
         }))
     })
 }
@@ -2574,9 +2636,10 @@ fn exact_ball_contact_with_index_and_budget(
     let closest = std::cell::Cell::new(None);
     surface_foot(&search, center, [seed_u, seed_v], |parameters, limit| {
         let parameters = parameters.map(cadmpeg_ir::scalar::FiniteReal::get);
-        let Some(here) =
-            partials_at(parameters)?.filter(|here| here.point.get().distance(center) <= limit)
-        else {
+        let Some(here) = partials_at(parameters)?.filter(|here| {
+            !definitely_farther(here.point.get(), center, limit)
+                && here.point.get().distance(center) <= limit
+        }) else {
             return Ok(None);
         };
         let offset = here.point.get().vector_from(center);
@@ -2792,39 +2855,63 @@ pub(super) fn blend_boundary_parameter_from_contact_pcurve(
         )?,
         None => None,
     };
-    let parameter = match seeded {
-        Some(parameter) => Some(parameter),
-        None => closest_pcurve_parameter_from_coarse_grid(
+    let surface_point = |uv: FinitePoint2| {
+        decoded_surface_point_with_geometry_and_budget(
+            index,
+            support,
+            support_geometry,
+            uv.u,
+            uv.v,
+            0,
+            geometry_budget,
+        )
+    };
+    let reaching =
+        |parameter: f64, from: Point3, tolerance: f64| {
+            let Some(uv) = cadmpeg_ir::eval::finite_or_refusal(
+                cadmpeg_ir::eval::decode::pcurve_uv(geometry_budget.ctx, contact_pcurve, parameter),
+            )?
+            else {
+                return Ok(false);
+            };
+            let at = surface_point(uv)?;
+            Ok::<_, cadmpeg_core::decode::ResourceLimit>(
+                at.is_some_and(|at| at.distance(from) <= tolerance),
+            )
+        };
+    let whole = || {
+        closest_pcurve_parameter_from_coarse_grid(
             geometry_budget.ctx,
             contact_pcurve,
             support_uv.get(),
-        )?,
+        )
     };
-    let Some(parameter) = parameter else {
+    let mut found = seeded;
+    if found.is_none() {
+        found = whole()?;
+    }
+    let Some(mut parameter) = found else {
         return Ok(None);
     };
-    let Some(uv) = cadmpeg_ir::eval::finite_or_refusal(cadmpeg_ir::eval::decode::pcurve_uv(
-        geometry_budget.ctx,
-        contact_pcurve,
-        parameter,
-    ))?
-    else {
-        return Ok(None);
-    };
-    let Some(candidate) = decoded_surface_point_with_geometry_and_budget(
-        index,
-        support,
-        support_geometry,
-        uv.u,
-        uv.v,
-        0,
-        geometry_budget,
-    )?
-    else {
-        return Ok(None);
-    };
-    if Point3::distance(candidate, target.point) > target.tolerance {
-        return Ok(None);
+    if !reaching(parameter, target.point, target.tolerance)? {
+        // The foot from the seed can lie on another part of the pcurve. The
+        // foot on the whole pcurve counts only for a point of the rail itself:
+        // a wide tolerance would move a curve beside the rail onto it.
+        if seeded.is_none() {
+            return Ok(None);
+        }
+        let (Some(whole), Some(on_support)) = (whole()?, surface_point(support_uv)?) else {
+            return Ok(None);
+        };
+        if !reaching(
+            whole,
+            on_support,
+            target.tolerance.min(LINEAR_RESOLUTION_MM),
+        )? || on_support.distance(target.point) > target.tolerance
+        {
+            return Ok(None);
+        }
+        parameter = whole;
     }
     let boundary = blend_support_section_boundary_with_index_and_budget(
         index,
@@ -3212,7 +3299,10 @@ fn closest_pcurve_parameter_from_seed(
         let partials = tangent
             .and_then(|tangent| FiniteVector3::new(Vector3::new(tangent.u, tangent.v, 0.0)))
             .map(|tangent| [tangent]);
-        Ok(Some(FootJet { point, partials }))
+        Ok(Some(FootJet {
+            partials,
+            ..FootJet::new(point)
+        }))
     })?;
     Ok(foot.map(|foot| foot.parameters[0].get()))
 }
@@ -5206,6 +5296,16 @@ fn settled_blend_rail_start(
     blend_rail_start_at_points(index, surface, spine, &points, depth, ctx)
 }
 
+/// What [`state_blend_supports_in_rail_order`] changed.
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
+pub struct RailOrders {
+    /// The blends reordered.
+    pub reordered: usize,
+    /// The completed pcurves on them that no measurement in the new order
+    /// places within the bound of their completion.
+    pub unconfirmed_pcurves: usize,
+}
+
 type DerivedLane = (cadmpeg_ir::ids::ProceduralCurveId, usize, PcurveGeometry);
 
 /// The rail orders in which pcurve completion stated its lanes on blends,
@@ -5214,6 +5314,10 @@ type DerivedLane = (cadmpeg_ir::ids::ProceduralCurveId, usize, PcurveGeometry);
 pub struct CompletedRailOrders {
     serialized: BTreeSet<String>,
     assumed: BTreeMap<SurfaceId, Vec<DerivedLane>>,
+    departures: Vec<(
+        cadmpeg_ir::ids::PcurveId,
+        super::support_uv::DepartureStatement,
+    )>,
 }
 
 impl CompletedRailOrders {
@@ -5295,6 +5399,16 @@ impl CompletedRailOrders {
         }
     }
 
+    pub(crate) fn hold_departures(
+        &mut self,
+        departures: Vec<(
+            cadmpeg_ir::ids::PcurveId,
+            super::support_uv::DepartureStatement,
+        )>,
+    ) {
+        self.departures = departures;
+    }
+
     fn restate_swapped(&self, ir: &mut cadmpeg_ir::document::CadIr, swapped: &[SurfaceId]) {
         let mut curves = BTreeMap::new();
         let mut uses = BTreeMap::new();
@@ -5334,19 +5448,14 @@ impl CompletedRailOrders {
                 });
             }
         }
-        let faces: BTreeMap<_, _> = ir
+        let faces: HashMap<_, _, FastBuildHasher> = ir
             .geometry
             .faces
             .iter()
             .filter(|face| uses.contains_key(&face.surface))
             .map(|face| (&face.id, &face.surface))
             .collect();
-        let loops: BTreeMap<_, _> = ir
-            .geometry
-            .loops
-            .iter()
-            .filter_map(|item| Some((&item.id, *faces.get(&item.face)?)))
-            .collect();
+        let loops = loops_from_faces(&faces, &ir.geometry.loops);
         for coedge in &ir.geometry.coedges {
             if let Some((_, used)) = loops
                 .get(&coedge.owner_loop)
@@ -5385,7 +5494,7 @@ impl CompletedRailOrders {
     }
 }
 
-fn section_parameter_flipped(geometry: &PcurveGeometry) -> Option<PcurveGeometry> {
+pub(super) fn section_parameter_flipped(geometry: &PcurveGeometry) -> Option<PcurveGeometry> {
     let PcurveGeometry::Nurbs { nurbs } = geometry else {
         return None;
     };
@@ -5410,8 +5519,9 @@ fn section_parameter_flipped(geometry: &PcurveGeometry) -> Option<PcurveGeometry
 /// slice of its own. A blend whose lanes `completed` states in the serialized
 /// order, read from its sections, keeps that order. A reordered blend whose
 /// lanes completion derived under an assumed order takes those lanes, and the
-/// coedge pcurves that copy them, in its new order. Returns the number of
-/// blends reordered.
+/// coedge pcurves that copy them, in its new order. The fit tolerance of each
+/// completed pcurve on it is measured again, and a pcurve that is nearer to its
+/// edge in the new order when reversed is reversed.
 ///
 /// # Errors
 ///
@@ -5420,7 +5530,7 @@ pub fn state_blend_supports_in_rail_order(
     ctx: &cadmpeg_core::decode::DecodeContext<'_>,
     ir: &mut cadmpeg_ir::document::CadIr,
     completed: &CompletedRailOrders,
-) -> Result<usize, cadmpeg_core::decode::ResourceLimit> {
+) -> Result<RailOrders, cadmpeg_core::decode::ResourceLimit> {
     state_blend_supports_in_rail_order_with_solves(ctx, ir, completed, None)
 }
 
@@ -5444,7 +5554,7 @@ pub fn state_blend_supports_in_rail_order_with_solves(
     ir: &mut cadmpeg_ir::document::CadIr,
     completed: &CompletedRailOrders,
     solves: Option<&ReplaySolves>,
-) -> Result<usize, cadmpeg_core::decode::ResourceLimit> {
+) -> Result<RailOrders, cadmpeg_core::decode::ResourceLimit> {
     let reordered = {
         type Lookup<K, V> =
             std::collections::HashMap<K, V, cadmpeg_ir::identity_hash::FastBuildHasher>;
@@ -5460,27 +5570,22 @@ pub fn state_blend_supports_in_rail_order_with_solves(
             })
             .collect();
         if proc_surfaces.is_empty() {
-            return Ok(0);
+            return Ok(RailOrders::default());
         }
-        let faces: Lookup<&str, &SurfaceId> = ir
+        let faces: Lookup<_, _> = ir
             .geometry
             .faces
             .iter()
             .filter(|face| proc_surfaces.contains(face.surface.as_str()))
-            .map(|face| (face.id.as_str(), &face.surface))
+            .map(|face| (&face.id, (&face.id, &face.surface)))
             .collect();
         if faces.is_empty() {
-            return Ok(0);
+            return Ok(RailOrders::default());
         }
-        let mut loop_faces: Lookup<&str, &str> = Lookup::default();
-        for loop_ in &ir.geometry.loops {
-            if faces.contains_key(loop_.face.as_str()) {
-                loop_faces.insert(loop_.id.as_str(), loop_.face.as_str());
-            }
-        }
+        let loop_faces = loops_from_faces(&faces, &ir.geometry.loops);
         let mut needed_edges: Membership<&str> = Membership::default();
         for coedge in &ir.geometry.coedges {
-            if loop_faces.contains_key(coedge.owner_loop.as_str()) {
+            if loop_faces.contains_key(&coedge.owner_loop) {
                 needed_edges.insert(coedge.edge.as_str());
             }
         }
@@ -5514,10 +5619,10 @@ pub fn state_blend_supports_in_rail_order_with_solves(
             .map(|point| (point.id.as_str(), point.position().get()))
             .collect();
         let mut settled = rail_inputs::Samples::default();
-        let mut face_points = Lookup::<&str, Vec<Point3>>::default();
+        let mut face_points = Lookup::<_, Vec<Point3>>::default();
         for coedge in &ir.geometry.coedges {
-            let (Some(&face), Some(&ends)) = (
-                loop_faces.get(coedge.owner_loop.as_str()),
+            let (Some(&(face, surface)), Some(&ends)) = (
+                loop_faces.get(&coedge.owner_loop),
                 edge_ends.get(coedge.edge.as_str()),
             ) else {
                 continue;
@@ -5530,17 +5635,15 @@ pub fn state_blend_supports_in_rail_order_with_solves(
                 .filter_map(|point_id| points_by_id.get(point_id).copied())
             {
                 points.push(point);
-                if let Some(&surface) = faces.get(face) {
-                    let ordered = settled.entry(surface).or_default();
-                    if !ordered.contains(&point) {
-                        ordered.push(point);
-                    }
+                let ordered = settled.entry(surface).or_default();
+                if !ordered.contains(&point) {
+                    ordered.push(point);
                 }
             }
         }
         let mut surface_points = Lookup::<&SurfaceId, Vec<Point3>>::default();
         for face in &ir.geometry.faces {
-            if let Some(points) = face_points.get(face.id.as_str()) {
+            if let Some(points) = face_points.get(&face.id) {
                 let known = surface_points.entry(&face.surface).or_default();
                 for point in points {
                     if !known.contains(point) {
@@ -5593,7 +5696,7 @@ pub fn state_blend_supports_in_rail_order_with_solves(
             });
         }
         if candidates.is_empty() {
-            return Ok(0);
+            return Ok(RailOrders::default());
         }
         let version = solves.and_then(ReplaySolves::version);
         let starts = ReplaySolves::rail_starts(
@@ -5660,5 +5763,10 @@ pub fn state_blend_supports_in_rail_order_with_solves(
         });
     }
     completed.restate_swapped(ir, &swapped);
-    Ok(reordered.len())
+    let unconfirmed_pcurves =
+        super::support_uv::restate_departures(ctx, ir, &completed.departures, &swapped)?;
+    Ok(RailOrders {
+        reordered: reordered.len(),
+        unconfirmed_pcurves,
+    })
 }

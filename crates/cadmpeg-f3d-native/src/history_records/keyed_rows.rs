@@ -2,16 +2,18 @@
 //! The rows of one historical topology family by key.
 
 use super::fast_map::FastMap;
-use super::{AsmHistoricalRelation, AsmHistoricalRow, SharedVec, SharedVecIter};
+use super::{AsmHistoricalRelation, AsmHistoricalRow, SharedVec};
 use std::sync::OnceLock;
 
+#[derive(Clone, Copy)]
 struct RankBlock {
     first: usize,
     keys: u64,
 }
 
 /// The ranks of the keys of a table, one block for 64 key values.
-struct DenseRanks {
+#[derive(Clone)]
+pub struct DenseRanks {
     first: i64,
     blocks: Vec<RankBlock>,
 }
@@ -19,24 +21,9 @@ struct DenseRanks {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Several;
 
-pub enum RowSource<'a, T> {
+enum RowSource<'a, T> {
     Flat(&'a [T]),
-    Paged(&'a SharedVec<T>),
     Refs(Vec<&'a T>),
-}
-
-impl<'a, T> From<&'a [T]> for RowSource<'a, T> {
-    #[inline]
-    fn from(rows: &'a [T]) -> Self {
-        Self::Flat(rows)
-    }
-}
-
-impl<'a, T> From<&'a Vec<T>> for RowSource<'a, T> {
-    #[inline]
-    fn from(rows: &'a Vec<T>) -> Self {
-        Self::Flat(rows.as_slice())
-    }
 }
 
 impl<'a, T> From<&'a SharedVec<T>> for RowSource<'a, T> {
@@ -48,7 +35,12 @@ impl<'a, T> From<&'a SharedVec<T>> for RowSource<'a, T> {
         } else if pages.len() == 1 {
             Self::Flat(pages[0].as_slice())
         } else {
-            Self::Paged(rows)
+            let mut refs = Vec::new();
+            drop(refs.try_reserve(rows.len()));
+            for page in pages {
+                refs.extend(page.iter());
+            }
+            Self::Refs(refs)
         }
     }
 }
@@ -58,7 +50,6 @@ impl<'a, T> RowSource<'a, T> {
     fn len(&self) -> usize {
         match self {
             Self::Flat(rows) => rows.len(),
-            Self::Paged(rows) => rows.len(),
             Self::Refs(refs) => refs.len(),
         }
     }
@@ -67,20 +58,7 @@ impl<'a, T> RowSource<'a, T> {
     fn get(&self, index: usize) -> &'a T {
         match self {
             Self::Flat(rows) => &rows[index],
-            Self::Paged(rows) => &rows[index],
             Self::Refs(refs) => refs[index],
-        }
-    }
-
-    #[inline]
-    fn materialize_refs(&mut self) {
-        if let Self::Paged(rows) = self {
-            let mut refs = Vec::new();
-            drop(refs.try_reserve(rows.len()));
-            for page in rows.pages() {
-                refs.extend(page.iter());
-            }
-            *self = Self::Refs(refs);
         }
     }
 
@@ -88,45 +66,7 @@ impl<'a, T> RowSource<'a, T> {
     fn partition_point(&self, mut pred: impl FnMut(&T) -> bool) -> usize {
         match self {
             Self::Flat(rows) => rows.partition_point(pred),
-            Self::Paged(rows) => rows.partition_point(pred),
             Self::Refs(refs) => refs.partition_point(|row| pred(row)),
-        }
-    }
-
-    #[inline]
-    fn iter(&self) -> RowSourceIter<'a, '_, T> {
-        match self {
-            Self::Flat(rows) => RowSourceIter::Flat(rows.iter()),
-            Self::Paged(rows) => RowSourceIter::Paged(rows.iter()),
-            Self::Refs(refs) => RowSourceIter::Refs(refs.iter()),
-        }
-    }
-}
-
-pub enum RowSourceIter<'a, 'r, T> {
-    Flat(std::slice::Iter<'a, T>),
-    Paged(SharedVecIter<'a, T>),
-    Refs(std::slice::Iter<'r, &'a T>),
-}
-
-impl<'a, 'r, T> IntoIterator for &'r RowSource<'a, T> {
-    type Item = &'a T;
-    type IntoIter = RowSourceIter<'a, 'r, T>;
-
-    fn into_iter(self) -> Self::IntoIter {
-        self.iter()
-    }
-}
-
-impl<'a, T> Iterator for RowSourceIter<'a, '_, T> {
-    type Item = &'a T;
-
-    #[inline]
-    fn next(&mut self) -> Option<Self::Item> {
-        match self {
-            Self::Flat(iter) => iter.next(),
-            Self::Paged(iter) => iter.next(),
-            Self::Refs(iter) => iter.next().copied(),
         }
     }
 }
@@ -139,10 +79,8 @@ pub struct KeyedRows<'a, T> {
 
 impl<'a, T: AsmHistoricalRow> KeyedRows<'a, T> {
     pub fn new(rows: &'a SharedVec<T>) -> Self {
-        let mut source: RowSource<'a, T> = rows.into();
-        source.materialize_refs();
         Self {
-            rows: source,
+            rows: rows.into(),
             order: key_order(rows),
             dense: None,
         }
@@ -252,7 +190,7 @@ fn key_order<T: AsmHistoricalRow>(rows: &SharedVec<T>) -> Option<Vec<usize>> {
 impl DenseRanks {
     /// `None` where the table is small, sparse or not in key order, or repeats
     /// a key.
-    fn new<T: AsmHistoricalRow>(rows: &SharedVec<T>) -> Option<Self> {
+    pub fn new<T: AsmHistoricalRow>(rows: &SharedVec<T>) -> Option<Self> {
         if rows.len() < 64 || !rows.in_key_order() {
             return None;
         }
@@ -283,7 +221,7 @@ impl DenseRanks {
     }
 
     #[inline]
-    fn rank(&self, key: i64) -> Option<usize> {
+    pub fn rank(&self, key: i64) -> Option<usize> {
         if key < self.first {
             return None;
         }
@@ -323,7 +261,11 @@ impl<T: AsmHistoricalRow> LazyKeyedRows<T> {
     }
 
     /// The rank in key order of the first row of `key`.
+    #[inline]
     pub fn first_rank(&self, key: i64) -> Option<usize> {
+        if let Some(Some(dense)) = self.dense.get() {
+            return dense.rank(key);
+        }
         let (rank, row) = match self.order() {
             Some(order) => {
                 let rank = order.partition_point(|&row| self.rows[row].key() < key);
@@ -343,6 +285,13 @@ impl<T: AsmHistoricalRow> LazyKeyedRows<T> {
         self.dense
             .get_or_init(|| DenseRanks::new(&self.rows))
             .is_some()
+    }
+
+    /// The precomputed dense ranks, where [`Self::ensure_dense`] found the
+    /// table dense.
+    #[inline]
+    pub fn dense_ranks(&self) -> Option<&DenseRanks> {
+        self.dense.get()?.as_ref()
     }
 
     /// The rank of the row of `key`, where [`Self::ensure_dense`] found the

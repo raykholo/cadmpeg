@@ -1,27 +1,28 @@
 // SPDX-License-Identifier: Apache-2.0
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use cadmpeg_core::decode::DecodeContext;
 use cadmpeg_core::CodecError;
 use cadmpeg_ir::design::construction::Construction;
 use cadmpeg_ir::design::evaluation::EvaluationStatus;
-use cadmpeg_ir::design::ids::FeatureId;
-use cadmpeg_ir::design::ids::{SketchConstraintId, SketchId};
+use cadmpeg_ir::design::ids::{FeatureId, SketchConstraintId, SketchEntityId, SketchId};
 use cadmpeg_ir::design::ops::sketch::{
-    Derivation, DerivationMode, EntityDefinition, EntityForm, Planar, Sketch, SketchEntity,
-    SketchPlane, SketchSolve,
+    DefiningRole, Derivation, DerivationMode, EntityDefinition, EntityForm, EntityRole, Planar,
+    PlanarCurve, Sketch, SketchEntity, SketchPlane, SketchSolve,
 };
+use cadmpeg_ir::units::FinitePoint2;
 use cadmpeg_ir::CadIr;
 use serde_json::Value;
 
 use super::super::parameter_usage::unread_clause;
-use super::super::sketch::{mint_entity, FaceEdge, SolvedSketch};
+use super::super::sketch::{mint_entity, FaceEdge, SolvedGeometry, SolvedSketch};
 use super::super::{optional_rows, text, topology, Mapping};
 use super::constraints;
 
 #[derive(Default)]
 pub(super) struct Outcome {
     pub(super) native: Vec<(SketchConstraintId, String)>,
+    pub(super) unstated: Vec<(SketchConstraintId, String)>,
     pub(super) unread: Vec<FeatureId>,
     /// The clauses that name the unread controls of the texts of a sketch.
     pub(super) text: BTreeMap<FeatureId, Vec<String>>,
@@ -77,6 +78,7 @@ pub(super) fn project(
         ir.design.sketch_entities.extend(constraints.points);
         ir.design.sketch_constraints.extend(constraints.relations);
         outcome.native.extend(constraints.native);
+        outcome.unstated.extend(constraints.unstated);
         if source.unread {
             outcome.unread.push(owner);
         }
@@ -165,14 +167,10 @@ fn sketch_records(
         ..Sketch::new(
             source.id.clone(),
             owner.clone(),
-            SketchPlane::Placed(Box::new(Construction {
-                resolved: Some(source.frame.value()?),
-                inputs: support,
-                after: Vec::new(),
-                solution: None,
-                mode: None,
-                resolved_in: BTreeMap::new(),
-            })),
+            SketchPlane::Placed(Box::new(Construction::new(
+                support,
+                Some(source.frame.value()?),
+            ))),
             SketchSolve::new(EvaluationStatus::Current),
         )
     };
@@ -183,31 +181,39 @@ fn sketch_records(
     for edge in source.region_face_edges() {
         entities.push(face_edge(edge, &source.id)?);
     }
+    let ids = source
+        .all_entities()
+        .map(|entity| &entity.id)
+        .collect::<BTreeSet<_>>();
+    let mut anchors = Vec::new();
     for entity in source.all_entities() {
-        if let super::super::sketch::SolvedGeometry::Text { anchor, .. } = &entity.geometry {
-            use cadmpeg_ir::design::ops::sketch::{DefiningRole, EntityRole, PlanarCurve};
-            let mut point = entities
-                .iter()
-                .find(|row| row.id == entity.id)
-                .ok_or("the sketch text entity is missing")?
-                .clone();
-            point.id = cadmpeg_ir::design::ids::SketchEntityId::mint(format!(
-                "{}.anchor",
-                entity.id.as_str()
-            ))
-            .map_err(|_| "the sketch text anchor id is invalid")?;
-            point.definition = EntityDefinition::Free(PlanarCurve::Point(
-                cadmpeg_ir::units::FinitePoint2::new(*anchor)
-                    .ok_or("the sketch text anchor is invalid")?,
-            ));
-            point.roles = vec![EntityRole {
+        let SolvedGeometry::Text { anchor, .. } = &entity.geometry else {
+            continue;
+        };
+        let mut name = format!("{}.anchor", entity.id);
+        let id = loop {
+            let id = SketchEntityId::mint(name.as_str())
+                .map_err(|_| "the sketch text anchor id is invalid")?;
+            if !ids.contains(&id) {
+                break id;
+            }
+            name.push('_');
+        };
+        let at = FinitePoint2::new(*anchor).ok_or("the sketch text anchor is invalid")?;
+        anchors.push(SketchEntity {
+            roles: vec![EntityRole {
                 of: entity.id.clone(),
                 role: DefiningRole::Anchor,
-            }];
-            point.construction = Some(true);
-            entities.push(point);
-        }
+            }],
+            construction: Some(true),
+            ..SketchEntity::new(
+                id,
+                source.id.clone(),
+                EntityDefinition::Free(PlanarCurve::Point(at)),
+            )
+        });
     }
+    entities.extend(anchors);
     Ok((sketch, entities))
 }
 

@@ -24,9 +24,12 @@ use cadmpeg_ir::transform::Transform;
 
 use crate::export::write_step;
 use crate::loss::StepLossCode;
-use crate::test_support::exchange::{decode_inline, export};
-use crate::test_support::exchange::{decode_source, written_step};
-use crate::test_support::{assert_carrier_reachable, assert_valid, reports_loss, retains_record};
+use crate::test_support::exchange::{
+    decode_inline, decode_patched, decode_source, export, written_step,
+};
+use crate::test_support::{
+    assert_carrier_reachable, assert_curve_source, assert_valid, reports_loss, retains_record,
+};
 use crate::{StepSchema, StepWriteOptions};
 use cadmpeg_test_support::appearance::{bare_appearance, bare_binding, shown_color};
 
@@ -295,20 +298,20 @@ fn composite_presentation_text_does_not_depend_on_set_order() {
 
 #[test]
 fn presentation_graph_search_does_not_hide_unmodeled_tessellated_carriers() {
-    let source = include_str!("../../../tests/fixtures/ap242_presentation_pmi.p21")
-    .replace(
-        "#7=TEXT_LITERAL('inspect surface',#6,'left',.RIGHT.,$);",
-        "#7=(GEOMETRIC_REPRESENTATION_ITEM() REPRESENTATION_ITEM('') TEXT_LITERAL('inspect surface',#6,'left',.RIGHT.,$));",
-    )
-    .replace(
-        "#8=ANNOTATION_TEXT_OCCURRENCE('surface note',(),#7);",
-        "#8=(TESSELLATED_GEOMETRIC_SET((#11)) ANNOTATION_TEXT_OCCURRENCE() ANNOTATION_OCCURRENCE() DRAUGHTING_ANNOTATION_OCCURRENCE() GEOMETRIC_REPRESENTATION_ITEM() REPRESENTATION_ITEM('surface note') STYLED_ITEM((),#7));",
-    )
-    .replace(
-        "ENDSEC;\nEND-ISO-10303-21;",
-        "#11=(GEOMETRIC_REPRESENTATION_ITEM() REPRESENTATION_ITEM('tess carrier') TESSELLATED_GEOMETRIC_SET((#12)) TESSELLATED_ITEM());\n#12=TESSELLATED_CURVE_SET('tess curve',#13,((1,2)));\n#13=COORDINATES_LIST('',((0.,0.,0.),(1.,0.,0.)));\nENDSEC;\nEND-ISO-10303-21;",
+    let result = decode_patched(
+        include_str!("../../../tests/fixtures/ap242_presentation_pmi.p21"),
+        &[
+            (
+                "#7=TEXT_LITERAL('inspect surface',#6,'left',.RIGHT.,$);",
+                "#7=(GEOMETRIC_REPRESENTATION_ITEM() REPRESENTATION_ITEM('') TEXT_LITERAL('inspect surface',#6,'left',.RIGHT.,$));",
+            ),
+            (
+                "#8=ANNOTATION_TEXT_OCCURRENCE('surface note',(),#7);",
+                "#8=(TESSELLATED_GEOMETRIC_SET((#11)) ANNOTATION_TEXT_OCCURRENCE() ANNOTATION_OCCURRENCE() DRAUGHTING_ANNOTATION_OCCURRENCE() GEOMETRIC_REPRESENTATION_ITEM() REPRESENTATION_ITEM('surface note') STYLED_ITEM((),#7));",
+            ),
+        ],
+        "#11=(GEOMETRIC_REPRESENTATION_ITEM() REPRESENTATION_ITEM('tess carrier') TESSELLATED_GEOMETRIC_SET((#12)) TESSELLATED_ITEM());\n#12=TESSELLATED_CURVE_SET('tess curve',#13,((1,2)));\n#13=COORDINATES_LIST('',((0.,0.,0.),(1.,0.,0.)));",
     );
-    let result = decode_source(source);
 
     assert!(
         retains_record_number(result.ir(), 11),
@@ -336,20 +339,7 @@ fn styled_free_curve_is_a_reachable_source_carrier() {
          #7=POLYLINE('',(#1,#2));
          #10=STYLED_ITEM('',(),#7);",
     );
-    let curve = result
-        .ir()
-        .geometry
-        .curves
-        .iter()
-        .find(|curve| curve.id.as_str() == "step:data:curve#7")
-        .expect("styled polyline carrier");
-    assert_eq!(
-        curve
-            .source_object
-            .as_ref()
-            .map(|source| source.object_id.as_str()),
-        Some("#10")
-    );
+    assert_curve_source(result.ir(), "step:data:curve#7", "#10");
     assert_carrier_reachable(result.ir(), "step:data:curve#7");
 }
 
@@ -427,24 +417,24 @@ fn independent_face_style_permutations_do_not_select_by_instance_order() {
 fn independent_same_rgb_styles_choose_lower_alpha_for_scalar_color() {
     const EPS_ALPHA: f64 = 0.000_001;
 
-    let source = include_str!("tests/data/ap05_independent_styles_first.p21")
-    .replace(
-        "#60=COLOUR_RGB('independent blue',0.,0.,1.);",
-        "#60=COLOUR_RGB('independent red transparent',1.,0.,0.);",
-    )
-    .replace(
-        "#43=SURFACE_STYLE_FILL_AREA(#42);",
-        "#43=SURFACE_STYLE_RENDERING_WITH_PROPERTIES(.CONSTANT_SHADING.,#40,(#77));",
-    )
-    .replace(
-        "#63=SURFACE_STYLE_FILL_AREA(#62);",
-        "#63=SURFACE_STYLE_RENDERING_WITH_PROPERTIES(.CONSTANT_SHADING.,#60,(#78));",
-    )
-    .replace(
-        "ENDSEC;\nEND-ISO-10303-21;",
-        "#77=SURFACE_STYLE_TRANSPARENT(0.25);\n#78=SURFACE_STYLE_TRANSPARENT(0.75);\nENDSEC;\nEND-ISO-10303-21;",
+    let result = decode_patched(
+        include_str!("tests/data/ap05_independent_styles_first.p21"),
+        &[
+            (
+                "#60=COLOUR_RGB('independent blue',0.,0.,1.);",
+                "#60=COLOUR_RGB('independent red transparent',1.,0.,0.);",
+            ),
+            (
+                "#43=SURFACE_STYLE_FILL_AREA(#42);",
+                "#43=SURFACE_STYLE_RENDERING_WITH_PROPERTIES(.CONSTANT_SHADING.,#40,(#77));",
+            ),
+            (
+                "#63=SURFACE_STYLE_FILL_AREA(#62);",
+                "#63=SURFACE_STYLE_RENDERING_WITH_PROPERTIES(.CONSTANT_SHADING.,#60,(#78));",
+            ),
+        ],
+        "#77=SURFACE_STYLE_TRANSPARENT(0.25);\n#78=SURFACE_STYLE_TRANSPARENT(0.75);",
     );
-    let result = decode_source(source);
     let face = result
         .ir()
         .geometry
@@ -563,16 +553,14 @@ fn context_style_retention_is_independent_of_style_set_order() {
 
 #[test]
 fn complex_representation_invisibility_reaches_surface_body() {
-    let source = include_str!("../../../tests/fixtures/ap242_tessellation.p21")
-    .replace(
-        "#39=MANIFOLD_SURFACE_SHAPE_REPRESENTATION('',(#38),#2);",
-        "#39=(CHARACTERIZED_REPRESENTATION() REPRESENTATION('',(#38),#2) MANIFOLD_SURFACE_SHAPE_REPRESENTATION());",
-    )
-    .replace(
-        "ENDSEC;\nEND-ISO-10303-21;",
-        "#91=INVISIBILITY((#39));\nENDSEC;\nEND-ISO-10303-21;",
+    let decoded = decode_patched(
+        include_str!("../../../tests/fixtures/ap242_tessellation.p21"),
+        &[(
+            "#39=MANIFOLD_SURFACE_SHAPE_REPRESENTATION('',(#38),#2);",
+            "#39=(CHARACTERIZED_REPRESENTATION() REPRESENTATION('',(#38),#2) MANIFOLD_SURFACE_SHAPE_REPRESENTATION());",
+        )],
+        "#91=INVISIBILITY((#39));",
     );
-    let decoded = decode_source(source);
 
     let body = decoded
         .ir()
@@ -1075,13 +1063,11 @@ fn body_layers_and_visibility_cover_every_region_shape_item() {
     ir.geometry.regions.push(region);
     ir.geometry.bodies[0].visible = Some(false);
     ir.model.presentation_layers.push(PresentationLayer {
-        id: LayerId::mint("test:model:layer#body").expect("identity grammar"),
-        name: "all body regions".into(),
-        parent: None,
-        description: None,
-        visible: None,
         items: std::collections::BTreeSet::from([PresentationItem::Body { body }.into()]),
-        native_ref: None,
+        ..PresentationLayer::new(
+            LayerId::mint("test:model:layer#body").expect("identity grammar"),
+            "all body regions".into(),
+        )
     });
 
     let bytes = written_step(&ir, StepSchema::Ap214).0;
@@ -1340,13 +1326,12 @@ fn point_presentation_layer_writes_the_cartesian_point_carrier() {
     let mut ir = unit_cube().expect("unit cube fixture is admitted");
     let point = ir.geometry.points[0].id.clone();
     ir.model.presentation_layers.push(PresentationLayer {
-        id: LayerId::mint("test:model:layer#point".to_string()).expect("identity grammar"),
-        name: "point layer".to_string(),
-        parent: None,
         description: Some("standalone points".to_string()),
-        visible: None,
         items: std::collections::BTreeSet::from([PresentationItem::Point { point }.into()]),
-        native_ref: None,
+        ..PresentationLayer::new(
+            LayerId::mint("test:model:layer#point".to_string()).expect("identity grammar"),
+            "point layer".to_string(),
+        )
     });
 
     let (text, report) = written_step(&ir, StepSchema::Ap214);
@@ -1417,11 +1402,6 @@ fn presentation_layer_round_trips_product_occurrence_and_pmi_items() {
         source_settings: NativeOptions::new(),
     });
     ir.model.presentation_layers.push(PresentationLayer {
-        id: LayerId::mint("test:model:layer#mixed").expect("identity grammar"),
-        name: "mixed layer".into(),
-        parent: None,
-        description: None,
-        visible: None,
         items: std::collections::BTreeSet::from([
             PresentationItem::Product {
                 product: parent_product,
@@ -1430,7 +1410,10 @@ fn presentation_layer_round_trips_product_occurrence_and_pmi_items() {
             PresentationItem::Occurrence { occurrence: child }.into(),
             PresentationItem::Pmi { annotation }.into(),
         ]),
-        native_ref: None,
+        ..PresentationLayer::new(
+            LayerId::mint("test:model:layer#mixed").expect("identity grammar"),
+            "mixed layer".into(),
+        )
     });
 
     let mut bytes = Vec::new();

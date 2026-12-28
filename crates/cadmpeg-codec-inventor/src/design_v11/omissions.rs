@@ -4,6 +4,7 @@
 use std::collections::{BTreeSet, HashMap, HashSet};
 
 use cadmpeg_asm::brep::records::BodyNativeKey;
+use cadmpeg_core::decode::ResourceLimits;
 use cadmpeg_ir::design::feature::FeatureOperation;
 use cadmpeg_ir::design::ids::FeatureId;
 use cadmpeg_ir::design::outputs::unstated_outputs;
@@ -73,7 +74,7 @@ fn sole_asm_keys(body_keys: &[BodyNativeKey]) -> HashMap<&str, u64> {
 }
 
 pub(crate) fn charge(
-    token: NativeToken,
+    (limits, token): (&ResourceLimits, NativeToken),
     ir: &CadIr,
     reads: Reads<'_>,
     (results, bodies): (&[FeatureResult], &HashMap<String, BodyId>),
@@ -89,7 +90,7 @@ pub(crate) fn charge(
         })
     };
     ir.evaluation_resolver().resolve_each(
-        &cadmpeg_core::decode::ResourceLimits::default(),
+        limits,
         |evaluation| {
             let after = evaluation.of.state().and_then(Position::feature);
             after.is_some_and(holds_result)
@@ -211,7 +212,12 @@ pub(crate) fn charge(
     }
 }
 
-pub(crate) fn charge_unprojected(ir: &CadIr, reads: Reads<'_>, losses: &mut Vec<LossNote>) {
+pub(crate) fn charge_unprojected(
+    ir: &CadIr,
+    reads: Reads<'_>,
+    spatial_records: &[crate::sketch::spatial::Record],
+    losses: &mut Vec<LossNote>,
+) {
     let parameters = ir
         .design
         .parameters
@@ -223,6 +229,17 @@ pub(crate) fn charge_unprojected(ir: &CadIr, reads: Reads<'_>, losses: &mut Vec<
         .sketches
         .iter()
         .map(|record| &record.id)
+        .collect::<HashSet<_>>();
+    let spatial_sketches = ir
+        .design
+        .spatial_sketches
+        .iter()
+        .filter_map(|record| {
+            record
+                .native_ref
+                .as_ref()
+                .map(cadmpeg_ir::ids::Identity::as_str)
+        })
         .collect::<HashSet<_>>();
     let features = ir
         .design
@@ -247,6 +264,14 @@ pub(crate) fn charge_unprojected(ir: &CadIr, reads: Reads<'_>, losses: &mut Vec<
         if !sketches.contains(&sketch.id) {
             losses.push(InventorLossCode::DesignRecordsNotStated.note(format!(
                 "Sketch {} and its entities and constraints were read from a non-part document but have no design sketch.", sketch.id
+            )));
+        }
+    }
+    for spatial in spatial_records {
+        let id = spatial.id();
+        if !spatial_sketches.contains(id.as_str()) {
+            losses.push(InventorLossCode::DesignRecordsNotStated.note(format!(
+                "Spatial sketch {id} was read from a non-part document but has no design spatial sketch."
             )));
         }
     }

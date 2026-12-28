@@ -25,6 +25,8 @@ pub(crate) enum CreoLossCode {
     CompressedSectionUnexpanded,
     PhysicalGeometryOwnerUnresolved,
     SurfaceRowRepeated,
+    ConstructionPlaneUnread,
+    ConstructionPlaneEnvelopeAssumed,
     ReferenceConicPrefixUnresolved,
     SourceDialectUnverified,
     HeaderControlsOmitted,
@@ -41,6 +43,8 @@ pub(crate) enum CreoLossCode {
     /// Legacy type-10 string element retains non-UTF-8 source bytes.
     LegacyStringEncodingRetained,
     GeometryLengthUnitAssumed,
+    GeometryLengthScaleOverflow,
+    SurfaceCarrierConflict,
     RevolvedRowExtentAssumed,
     PmiAssociationsUnresolved,
     PmiRecordUnresolved,
@@ -73,6 +77,8 @@ pub(crate) enum CreoLossCode {
     AngularEndpointLiteralUnresolved,
     CylinderRotationEnvelopeUnresolved,
     CylinderPointOutlineAssumed,
+    PlaneOutlineAssumed,
+    CylinderPositionAssumed,
     ActiveBoundaryPlaneUnresolved,
     RevolutionCarrierUnresolved,
     RevolutionBoundaryIntervalUnresolved,
@@ -97,6 +103,7 @@ pub(crate) enum CreoLossCode {
     AngularPcurvePairUnresolved,
     SampledPcurveEvaluationUnresolved,
     VisibGeomCurveUntransferred,
+    NovisGeomCurveUntransferred,
     CrossSectionCurveBodyOpaque,
     RoundCarrierOwnerUnresolved,
     PeriodicTwinCarrierAssumed,
@@ -144,10 +151,12 @@ pub(crate) enum CreoLossCode {
     FeatureDatumPlaneUnplaced,
     ExtrudeDirectionUnresolved,
     ExtrudeStartUnresolved,
+    ExtrudeExtentUnresolved,
     FeatureSurfaceOperationIncomplete,
     FeatureConstructionIncomplete,
     FeatureRecognizedIncomplete,
     FeatureChamferDistanceAssumed,
+    FeatureRoundRadiusAssumed,
     FeatureHoleDirectionAssumed,
     FeatureShellDirectionInferred,
     FeatureSweepProfileInferred,
@@ -174,6 +183,7 @@ pub(crate) enum CreoLossCode {
     SectionRelationValueUnread,
     SectionVariableScalarOpaque,
     SectionSolverVariableMissing,
+    SectionSolverVariableCountExceeded,
     SectionDimensionValueUnresolved,
     SectionDiameterValueUnresolved,
     SectionDimensionBindingContradiction,
@@ -183,8 +193,10 @@ pub(crate) enum CreoLossCode {
     CurveExpressionSolveControlUnresolved,
     CurveExpressionKindProhibited,
     PlaneSupportVariantsCapped,
+    InlineFrameReadingsCapped,
     SectionSignBranchesCapped,
     CurveExpressionTextCapped,
+    CurveExpressionTextNotUnicode,
     TocScanCapped,
     AssemblyComponentsExternal,
     AssemblyConfigurationNameAssumed,
@@ -206,6 +218,10 @@ impl CreoLossCode {
             Self::ContainerCensus => "container.census",
             Self::CompressedSectionUnexpanded => "container.compressed-section-unexpanded",
             Self::PhysicalGeometryOwnerUnresolved => "container.physical-geometry-owner-unresolved",
+            Self::ConstructionPlaneUnread => "geometry.construction-plane-unread",
+            Self::ConstructionPlaneEnvelopeAssumed => {
+                "geometry.construction-plane-envelope-assumed"
+            }
             Self::SurfaceRowRepeated => "container.surface-row-repeated",
             Self::ReferenceConicPrefixUnresolved => "reference.conic-prefix-unresolved",
             Self::SourceDialectUnverified => "source.dialect-unverified",
@@ -217,6 +233,8 @@ impl CreoLossCode {
             Self::LegacyStringContinuationUndefined => "legacy.string-continuation-undefined",
             Self::LegacyStringEncodingRetained => "legacy.string-encoding-retained",
             Self::GeometryLengthUnitAssumed => "geometry.length-unit-assumed",
+            Self::GeometryLengthScaleOverflow => "geometry.length-scale-overflow",
+            Self::SurfaceCarrierConflict => "geometry.surface-carrier-conflict",
             Self::RevolvedRowExtentAssumed => "geometry.revolved-row-extent-assumed",
             Self::PmiAssociationsUnresolved => "pmi.associations-unresolved",
             Self::PmiRecordUnresolved => "pmi.record-unresolved",
@@ -272,6 +290,8 @@ impl CreoLossCode {
             Self::PlaneCarrierUnresolved => "geometry.plane-carrier-unresolved",
             Self::PrototypeLocalSystemUnresolved => "geometry.prototype-local-system-unresolved",
             Self::CylinderPointOutlineAssumed => "geometry.cylinder-point-outline-assumed",
+            Self::PlaneOutlineAssumed => "geometry.plane-outline-assumed",
+            Self::CylinderPositionAssumed => "geometry.cylinder-position-assumed",
             Self::CylinderRotationFrameUnresolved => "geometry.cylinder-rotation-frame-unresolved",
             Self::TwoChartScalarFrameUnresolved => "geometry.two-chart-scalar-frame-unresolved",
             Self::PcurveScalarFrameUnresolved => "geometry.pcurve-scalar-frame-unresolved",
@@ -289,6 +309,7 @@ impl CreoLossCode {
                 "geometry.sampled-pcurve-evaluation-unresolved"
             }
             Self::VisibGeomCurveUntransferred => "geometry.visibgeom-curve-untransferred",
+            Self::NovisGeomCurveUntransferred => "geometry.novisgeom-curve-untransferred",
             Self::CrossSectionCurveBodyOpaque => "curve.cross-section-body-opaque",
             Self::RoundCarrierOwnerUnresolved => "geometry.round-carrier-owner-unresolved",
             Self::PeriodicTwinCarrierAssumed => "geometry.periodic-twin-carrier-assumed",
@@ -338,10 +359,12 @@ impl CreoLossCode {
             Self::FeatureDatumPlaneUnplaced => "feature.datum-plane-unplaced",
             Self::ExtrudeDirectionUnresolved => "feature.extrude-direction-unresolved",
             Self::ExtrudeStartUnresolved => "feature.extrude-start-unresolved",
+            Self::ExtrudeExtentUnresolved => "feature.extrude-extent-unresolved",
             Self::FeatureSurfaceOperationIncomplete => "feature.surface-operation-incomplete",
             Self::FeatureConstructionIncomplete => "feature.construction-incomplete",
             Self::FeatureRecognizedIncomplete => "feature.recognized-incomplete",
             Self::FeatureChamferDistanceAssumed => "feature.chamfer-distance-assumed",
+            Self::FeatureRoundRadiusAssumed => "feature.round-radius-assumed",
             Self::FeatureHoleDirectionAssumed => "feature.hole-direction-assumed",
             Self::FeatureShellDirectionInferred => "feature.shell-direction-inferred",
             Self::FeatureSweepProfileInferred => "feature.sweep-profile-inferred",
@@ -367,6 +390,7 @@ impl CreoLossCode {
             Self::SectionRelationValueUnread => "section.relation-value-unread",
             Self::SectionVariableScalarOpaque => "section.variable-scalar-opaque",
             Self::SectionSolverVariableMissing => "section.solver-variable-missing",
+            Self::SectionSolverVariableCountExceeded => "section.solver-variable-count-exceeded",
             Self::SectionDimensionValueUnresolved => "section.dimension-value-unresolved",
             Self::SectionDimensionBindingContradiction => "section.dimension-binding-contradiction",
             Self::SectionDiameterValueUnresolved => "section.diameter-value-unresolved",
@@ -378,8 +402,10 @@ impl CreoLossCode {
             }
             Self::CurveExpressionKindProhibited => "curve-expression.kind-prohibited",
             Self::PlaneSupportVariantsCapped => "geometry.plane-support-variants-capped",
+            Self::InlineFrameReadingsCapped => "geometry.inline-frame-readings-capped",
             Self::SectionSignBranchesCapped => "section.sign-branches-capped",
             Self::CurveExpressionTextCapped => "curve-expression.text-capped",
+            Self::CurveExpressionTextNotUnicode => "curve-expression.text-not-unicode",
             Self::TocScanCapped => "container.toc-scan-capped",
             Self::AssemblyComponentsExternal => "assembly.components-external",
             Self::AssemblyConfigurationNameAssumed => "assembly.configuration-name-assumed",
@@ -437,7 +463,10 @@ impl CreoLossCode {
             | Self::TopologyExplicitUnownedSurface
             | Self::TopologyVertexIdentifierUnstatable
             | Self::ExtrusionBodyRejected => Severity::Blocking,
-            Self::GeometryLengthUnitAssumed
+            Self::ConstructionPlaneEnvelopeAssumed
+            | Self::GeometryLengthUnitAssumed
+            | Self::GeometryLengthScaleOverflow
+            | Self::SurfaceCarrierConflict
             | Self::TopologyRowOwnersInferred
             | Self::RevolvedRowExtentAssumed
             | Self::PmiAssociationsUnresolved
@@ -463,6 +492,7 @@ impl CreoLossCode {
             | Self::SplineRowExtentsAssumed
             | Self::CompressedSectionUnexpanded
             | Self::PhysicalGeometryOwnerUnresolved
+            | Self::ConstructionPlaneUnread
             | Self::SurfaceRowRepeated
             | Self::ReferenceConicPrefixUnresolved
             | Self::SurfacePrototypeFieldRetained
@@ -474,6 +504,8 @@ impl CreoLossCode {
             | Self::AngularEndpointLiteralUnresolved
             | Self::CylinderRotationEnvelopeUnresolved
             | Self::CylinderPointOutlineAssumed
+            | Self::PlaneOutlineAssumed
+            | Self::CylinderPositionAssumed
             | Self::ActiveBoundaryPlaneUnresolved
             | Self::RevolutionCarrierUnresolved
             | Self::RevolutionBoundaryIntervalUnresolved
@@ -502,6 +534,7 @@ impl CreoLossCode {
             | Self::HoleGeneratorUnresolved
             | Self::SampledPcurveEvaluationUnresolved
             | Self::VisibGeomCurveUntransferred
+            | Self::NovisGeomCurveUntransferred
             | Self::CrossSectionCurveBodyOpaque
             | Self::RoundCarrierOwnerUnresolved
             | Self::PeriodicTwinCarrierAssumed
@@ -513,10 +546,12 @@ impl CreoLossCode {
             | Self::FeatureDatumPlaneUnplaced
             | Self::ExtrudeDirectionUnresolved
             | Self::ExtrudeStartUnresolved
+            | Self::ExtrudeExtentUnresolved
             | Self::FeatureSurfaceOperationIncomplete
             | Self::FeatureConstructionIncomplete
             | Self::FeatureRecognizedIncomplete
             | Self::FeatureChamferDistanceAssumed
+            | Self::FeatureRoundRadiusAssumed
             | Self::FeatureHoleDirectionAssumed
             | Self::FeatureShellDirectionInferred
             | Self::FeatureSweepProfileInferred
@@ -540,6 +575,7 @@ impl CreoLossCode {
             | Self::SectionRelationValueUnread
             | Self::SectionVariableScalarOpaque
             | Self::SectionSolverVariableMissing
+            | Self::SectionSolverVariableCountExceeded
             | Self::SectionDimensionValueUnresolved
             | Self::SectionDimensionBindingContradiction
             | Self::SectionDiameterValueUnresolved
@@ -549,8 +585,10 @@ impl CreoLossCode {
             | Self::CurveExpressionSolveControlUnresolved
             | Self::CurveExpressionKindProhibited
             | Self::PlaneSupportVariantsCapped
+            | Self::InlineFrameReadingsCapped
             | Self::SectionSignBranchesCapped
             | Self::CurveExpressionTextCapped
+            | Self::CurveExpressionTextNotUnicode
             | Self::TocScanCapped
             | Self::AssemblyMemberTableIncomplete
             | Self::AssemblyMemberTableUnread
@@ -601,7 +639,10 @@ impl CreoLossCode {
             | Self::PmiDatumLabelUnresolved
             | Self::PmiDatumTargetUnresolved
             | Self::PmiTargetNamespaceAmbiguous => LossTaxonomy::PmiOmitted,
-            Self::GeometryLengthUnitAssumed
+            Self::ConstructionPlaneEnvelopeAssumed
+            | Self::GeometryLengthUnitAssumed
+            | Self::GeometryLengthScaleOverflow
+            | Self::SurfaceCarrierConflict
             | Self::TopologyRowOwnersInferred
             | Self::RevolvedRowExtentAssumed
             | Self::PmiDimensionLimitFormAssumed
@@ -621,6 +662,7 @@ impl CreoLossCode {
             | Self::SurfaceRowCompactReading => LossTaxonomy::DecodeDiagnostic,
             Self::CompressedSectionUnexpanded
             | Self::PhysicalGeometryOwnerUnresolved
+            | Self::ConstructionPlaneUnread
             | Self::SurfaceRowRepeated
             | Self::ReferenceConicPrefixUnresolved
             | Self::TocScanCapped
@@ -651,6 +693,7 @@ impl CreoLossCode {
             | Self::HoleGeneratorUnresolved
             | Self::SampledPcurveEvaluationUnresolved
             | Self::VisibGeomCurveUntransferred
+            | Self::NovisGeomCurveUntransferred
             | Self::CrossSectionCurveBodyOpaque
             | Self::RoundCarrierOwnerUnresolved
             | Self::LegacySurfaceCarrierUnresolved
@@ -670,10 +713,13 @@ impl CreoLossCode {
             | Self::ActiveBoundaryPlaneUnresolved
             | Self::RevolutionCarrierUnresolved
             | Self::RevolutionBoundaryIntervalUnresolved
-            | Self::PlaneSupportVariantsCapped => LossTaxonomy::GeometryNotTransferred,
+            | Self::PlaneSupportVariantsCapped
+            | Self::InlineFrameReadingsCapped => LossTaxonomy::GeometryNotTransferred,
             Self::CountFramedCurveCarrierUnverified
             | Self::PeriodicTwinCarrierAssumed
             | Self::CylinderPointOutlineAssumed
+            | Self::PlaneOutlineAssumed
+            | Self::CylinderPositionAssumed
             | Self::SplineRowExtentsAssumed => LossTaxonomy::CarrierAxisInferred,
             Self::TopologyIncompleteComponents
             | Self::TopologyUnownedComponent
@@ -687,10 +733,12 @@ impl CreoLossCode {
             | Self::FeatureDatumPlaneUnplaced
             | Self::ExtrudeDirectionUnresolved
             | Self::ExtrudeStartUnresolved
+            | Self::ExtrudeExtentUnresolved
             | Self::FeatureSurfaceOperationIncomplete
             | Self::FeatureConstructionIncomplete
             | Self::FeatureRecognizedIncomplete
             | Self::FeatureChamferDistanceAssumed
+            | Self::FeatureRoundRadiusAssumed
             | Self::FeatureHoleDirectionAssumed
             | Self::FeatureShellDirectionInferred
             | Self::FeatureSweepProfileInferred
@@ -714,6 +762,7 @@ impl CreoLossCode {
             | Self::SectionRelationValueUnread
             | Self::SectionVariableScalarOpaque
             | Self::SectionSolverVariableMissing
+            | Self::SectionSolverVariableCountExceeded
             | Self::SectionDimensionValueUnresolved
             | Self::SectionDimensionBindingContradiction
             | Self::SectionDiameterValueUnresolved
@@ -723,7 +772,8 @@ impl CreoLossCode {
             | Self::CurveExpressionSolveControlUnresolved
             | Self::CurveExpressionKindProhibited
             | Self::SectionSignBranchesCapped
-            | Self::CurveExpressionTextCapped => LossTaxonomy::FeatureHistoryRetained,
+            | Self::CurveExpressionTextCapped
+            | Self::CurveExpressionTextNotUnicode => LossTaxonomy::FeatureHistoryRetained,
             Self::AssemblyComponentsExternal | Self::AssemblyMemberReferenceUnresolved => {
                 LossTaxonomy::AssemblyComponentsExternal
             }
@@ -801,6 +851,8 @@ mod tests {
                 "container.compressed-section-unexpanded",
                 "container.physical-geometry-owner-unresolved",
                 "container.surface-row-repeated",
+                "geometry.construction-plane-unread",
+                "geometry.construction-plane-envelope-assumed",
                 "reference.conic-prefix-unresolved",
                 "source.dialect-unverified",
                 "metadata.header-controls-omitted",
@@ -811,6 +863,8 @@ mod tests {
                 "legacy.string-continuation-undefined",
                 "legacy.string-encoding-retained",
                 "geometry.length-unit-assumed",
+                "geometry.length-scale-overflow",
+                "geometry.surface-carrier-conflict",
                 "geometry.revolved-row-extent-assumed",
                 "pmi.associations-unresolved",
                 "pmi.record-unresolved",
@@ -843,6 +897,8 @@ mod tests {
                 "geometry.angular-endpoint-literal-unresolved",
                 "geometry.cylinder-rotation-envelope-unresolved",
                 "geometry.cylinder-point-outline-assumed",
+                "geometry.plane-outline-assumed",
+                "geometry.cylinder-position-assumed",
                 "geometry.active-boundary-plane-unresolved",
                 "geometry.revolution-carrier-unresolved",
                 "geometry.revolution-boundary-interval-unresolved",
@@ -867,6 +923,7 @@ mod tests {
                 "geometry.angular-pcurve-pair-unresolved",
                 "geometry.sampled-pcurve-evaluation-unresolved",
                 "geometry.visibgeom-curve-untransferred",
+                "geometry.novisgeom-curve-untransferred",
                 "curve.cross-section-body-opaque",
                 "geometry.round-carrier-owner-unresolved",
                 "geometry.periodic-twin-carrier-assumed",
@@ -914,10 +971,12 @@ mod tests {
                 "feature.datum-plane-unplaced",
                 "feature.extrude-direction-unresolved",
                 "feature.extrude-start-unresolved",
+                "feature.extrude-extent-unresolved",
                 "feature.surface-operation-incomplete",
                 "feature.construction-incomplete",
                 "feature.recognized-incomplete",
                 "feature.chamfer-distance-assumed",
+                "feature.round-radius-assumed",
                 "feature.hole-direction-assumed",
                 "feature.shell-direction-inferred",
                 "feature.sweep-profile-inferred",
@@ -943,6 +1002,7 @@ mod tests {
                 "section.relation-value-unread",
                 "section.variable-scalar-opaque",
                 "section.solver-variable-missing",
+                "section.solver-variable-count-exceeded",
                 "section.dimension-value-unresolved",
                 "section.diameter-value-unresolved",
                 "section.dimension-binding-contradiction",
@@ -952,8 +1012,10 @@ mod tests {
                 "curve-expression.solve-control-unresolved",
                 "curve-expression.kind-prohibited",
                 "geometry.plane-support-variants-capped",
+                "geometry.inline-frame-readings-capped",
                 "section.sign-branches-capped",
                 "curve-expression.text-capped",
+                "curve-expression.text-not-unicode",
                 "container.toc-scan-capped",
                 "assembly.components-external",
                 "assembly.configuration-name-assumed",

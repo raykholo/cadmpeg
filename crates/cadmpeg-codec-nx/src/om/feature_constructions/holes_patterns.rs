@@ -10,11 +10,11 @@ use cadmpeg_ir::units::{FinitePoint3, UnitVector3};
 
 use super::{
     iter_payload_refs, read_nullable_payload_ref, resolve_constant_scalar, resolve_expression_name,
-    resolve_unique_model, NullablePayloadRef, ORTHONORMAL_TOLERANCE, STD_FEATURE_HEADER,
+    NullablePayloadRef, ORTHONORMAL_TOLERANCE, STD_FEATURE_HEADER,
 };
 use crate::om::model_objects::{
-    parse_axis_object, parse_direction_vector, parse_model_point, ExpressionObjectTable,
-    ExtLinkTable, ModelObjectTable,
+    parse_axis_object, parse_direction_vector, parse_model_point, resolve_unique_model,
+    ExpressionObjectTable, ExtLinkTable, ModelObjectTable,
 };
 use crate::om::reference_index::PayloadIndexToken;
 
@@ -90,11 +90,6 @@ pub(crate) enum ResolvedPattern {
         pitch_angle_expression: String,
         radial: Option<(u32, String)>,
     },
-}
-
-fn scale_point(point: FinitePoint3, scale: f64) -> Option<FinitePoint3> {
-    let raw = point.get();
-    FinitePoint3::new(Point3::new(raw.x * scale, raw.y * scale, raw.z * scale))
 }
 
 fn skip_hole_depth_tag(bytes: &[u8], at: &mut usize) -> Option<()> {
@@ -201,10 +196,8 @@ pub(crate) fn parse_hole_construction(
             };
             if let Some(pt) = resolve_unique_model(model_tables, link.object_id, |table, idx| {
                 let (bytes, _) = table.object(idx)?;
-                parse_model_point(bytes)
-            })
-            .and_then(|pt| scale_point(pt, length_scale))
-            {
+                parse_model_point(bytes, length_scale)
+            }) {
                 if !package_points.contains(&pt) {
                     package_points.push(pt);
                 }
@@ -511,15 +504,12 @@ fn parse_circular_pattern(
         let Some(axis_link) = ext_links.get(axis_tok.value()) else {
             continue;
         };
-        let Some(mut axis) =
-            resolve_unique_model(model_tables, axis_link.object_id, |table, idx| {
-                let (bytes, _) = table.object(idx)?;
-                parse_axis_object(bytes)
-            })
-        else {
+        let Some(axis) = resolve_unique_model(model_tables, axis_link.object_id, |table, idx| {
+            let (bytes, _) = table.object(idx)?;
+            parse_axis_object(bytes, length_scale)
+        }) else {
             continue;
         };
-        axis.origin = scale_point(axis.origin, length_scale)?;
         let Some(count) = resolve_named_count(count_tok.value(), ext_links, exp_tables) else {
             continue;
         };

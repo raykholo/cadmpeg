@@ -4,11 +4,12 @@
 use super::{
     cap_regions, own_rings, profile_curve_selection_candidates,
     region_outline::boundaries_agree,
+    selection_in_group,
     transition_check::{covers, same_area},
     EntitySelectionPathResolution, ScopedExtrudeProfileResolution,
 };
 use crate::design::extrude_travel::ExtrudeTravel;
-use crate::design::geometry::ring_assumptions::RingAssumptions;
+use crate::design::geometry::profile_notes::ProfileNotes;
 use crate::design::profiles::{PlanarProfileRef, SketchProfileRegion};
 use crate::design::sketches::Sketch;
 use crate::loss::F3dLossCode;
@@ -28,12 +29,10 @@ pub(super) fn resolve(
     let Some(stream) = native_stream(&group.id) else {
         return Ok(None);
     };
-    let compact = resolution.profile_curves.iter().any(|selection| {
-        native_stream(&selection.id) == Some(stream)
-            && selection.scope_record_index == group.scope_record_index
-            && selection.group_record_index == group.record_index
-            && selection.compact_references()
-    });
+    let compact = resolution
+        .profile_curves
+        .iter()
+        .any(|selection| selection_in_group(selection, group) && selection.compact_references());
     let Some((sketch, curves)) =
         profile_curve_selection_candidates(group, stream, resolution, compact, false)
     else {
@@ -62,11 +61,10 @@ pub(super) fn resolve(
         }
         return Ok(Some((profile, losses)));
     }
-    let mut selections = resolution.profile_curves.iter().filter(|selection| {
-        native_stream(&selection.id) == Some(stream)
-            && selection.scope_record_index == group.scope_record_index
-            && selection.group_record_index == group.record_index
-    });
+    let mut selections = resolution
+        .profile_curves
+        .iter()
+        .filter(|selection| selection_in_group(selection, group));
     let Some(selection) = selections.next() else {
         return Ok(None);
     };
@@ -164,11 +162,10 @@ pub(super) fn resolve_stale(
     let [member] = group.members() else {
         return Ok(None);
     };
-    let mut selections = resolution.profile_curves.iter().filter(|selection| {
-        native_stream(&selection.id) == Some(stream)
-            && selection.scope_record_index == group.scope_record_index
-            && selection.group_record_index == group.record_index
-    });
+    let mut selections = resolution
+        .profile_curves
+        .iter()
+        .filter(|selection| selection_in_group(selection, group));
     let Some(selection) = selections.next() else {
         return Ok(None);
     };
@@ -250,8 +247,8 @@ pub(super) fn resolve_stale(
         return Ok(None);
     };
     if !initial.identity_unique
-        || initial.assumptions != RingAssumptions::NONE
-        || work.assumed_flags().into_iter().any(|assumed| assumed)
+        || initial.assumptions != ProfileNotes::NONE
+        || work.assumed() != ProfileNotes::NONE
         || !super::region_outline::rings_are_boundaries(&stored.region, &rings, &initial.regions)
     {
         return Ok(None);
@@ -298,6 +295,7 @@ pub(super) fn certified_regions_bounded_by(
         regions,
         scoped.entities,
         scoped.linear_tolerance,
+        scoped.profile_work,
         scoped.ctx,
     )? {
         return Ok(None);
@@ -332,6 +330,7 @@ fn stored_entry_losses(
                         use_,
                         scoped.entities,
                         scoped.linear_tolerance,
+                        Some(scoped.profile_work),
                     )
                 })
         });
@@ -346,6 +345,7 @@ fn stored_entry_losses(
                 regions,
                 scoped.entities,
                 scoped.linear_tolerance,
+                scoped.profile_work,
                 scoped.ctx,
             )? {
                 enters = true;
@@ -374,4 +374,4 @@ fn bounds_region(regions: &[SketchProfileRegion], curve: &SketchEntityId) -> boo
 }
 
 #[cfg(test)]
-mod tests;
+pub(super) mod tests;
