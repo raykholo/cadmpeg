@@ -237,6 +237,8 @@ pub(crate) struct Inputs<'a> {
     pub(super) sampling_report: std::cell::RefCell<super::Report>,
     assumed_states: std::cell::RefCell<BTreeSet<usize>>,
     pub(super) sketches: std::cell::RefCell<Vec<super::sketch::SolvedSketch>>,
+    /// Whether the design already states the sketches, so that they gain no more curves.
+    pub(super) sketches_stated: std::cell::Cell<bool>,
     blend_states: std::cell::RefCell<BTreeMap<usize, Rc<InputState>>>,
     /// The sketches whose in-plane frame is an assumption, by their ids.
     pub(super) assumed_sketch_frames: std::cell::RefCell<BTreeSet<String>>,
@@ -377,6 +379,7 @@ impl<'a> Inputs<'a> {
             sampling_report: std::cell::RefCell::default(),
             assumed_states: std::cell::RefCell::default(),
             sketches: std::cell::RefCell::default(),
+            sketches_stated: std::cell::Cell::default(),
             blend_states: std::cell::RefCell::default(),
             assumed_sketch_frames: std::cell::RefCell::default(),
             plane_references: std::cell::RefCell::default(),
