@@ -413,3 +413,35 @@ fn rollback_evaluation_resolves_fillet_edge_picks_with_tangent_propagation() {
     );
     crate::test_support::review::validate(result);
 }
+
+#[test]
+fn rollback_open_arcs_without_a_range_charge_their_body_once() {
+    let arc = |ends: serde_json::Value| {
+        json!({"id":ends[0],"vertices":ends,"curve":{"type":"CIRCLE","origin":[0.0,0.0,0.002],
+            "normal":[0.0,0.0,1.0],"radius":0.01}})
+    };
+    for (edges, charged) in [
+        (vec![arc(json!(["a", "b"])), arc(json!(["b", "a"]))], 1),
+        (vec![arc(json!(["a"]))], 0),
+    ] {
+        let mut state = body(0.002);
+        state[0]["edges"] = json!(edges);
+        let result = decode(&bundle(&[json!([]), json!([]), state.clone(), state]));
+        let records: Vec<_> = result
+            .ir()
+            .design
+            .evaluations
+            .iter()
+            .flat_map(|evaluation| &evaluation.content.as_ref().unwrap().delta.records.edges)
+            .collect();
+        assert_eq!(records.len(), edges.len(), "{:?}", result.report().losses);
+        assert!(records.iter().all(|edge| edge.param_range().is_none()));
+        let losses = result
+            .report()
+            .losses
+            .iter()
+            .filter(|loss| loss.code.to_string() == "onshape/history.evaluation-arc-range-unstated")
+            .count();
+        assert_eq!(losses, charged, "{:?}", result.report().losses);
+    }
+}

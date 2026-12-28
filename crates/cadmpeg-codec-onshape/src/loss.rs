@@ -106,6 +106,7 @@ pub(super) enum OnshapeLossCode {
     EvaluationCylinderAxisAssumed,
     EvaluationConeAxisAssumed,
     EvaluationTorusAxisAssumed,
+    EvaluationArcRangeUnstated,
     MemberUnreadable,
     EdgeGeometryUnsampled,
     CylinderAxisMissing,
@@ -235,6 +236,7 @@ impl OnshapeLossCode {
             Self::EvaluationCylinderAxisAssumed => "history.evaluation-cylinder-axis-assumed",
             Self::EvaluationConeAxisAssumed => "history.evaluation-cone-axis-assumed",
             Self::EvaluationTorusAxisAssumed => "history.evaluation-torus-axis-assumed",
+            Self::EvaluationArcRangeUnstated => "history.evaluation-arc-range-unstated",
             Self::RecordMalformed => "record.malformed",
             Self::MemberUnreadable => "member.unreadable",
             Self::CylinderAxisAssumed => "topology.cylinder-axis-assumed",
@@ -331,6 +333,10 @@ mod tests {
         assert_eq!(
             OnshapeLossCode::EvaluationTorusAxisAssumed.code(),
             "history.evaluation-torus-axis-assumed"
+        );
+        assert_eq!(
+            OnshapeLossCode::EvaluationArcRangeUnstated.code(),
+            "history.evaluation-arc-range-unstated"
         );
         assert_eq!(
             OnshapeLossCode::ExtrudeFaceOrientationAssumed.code(),
