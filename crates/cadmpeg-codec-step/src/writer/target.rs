@@ -362,9 +362,24 @@ fn check_replaced_agreements_on(
         }
     }
     drop(new_index);
+    // The curves fitted for the edges that keep their own. No edge names them, so the writer
+    // would put them out as curves of the model.
+    let mut unused: HashSet<cadmpeg_ir::ids::CurveId, FastBuildHasher> =
+        HashSet::with_hasher(FastBuildHasher::default());
     for (orig_ordinal, doc_ordinal) in restore {
-        document.geometry.edges[doc_ordinal].carrier =
-            ir.geometry.edges[orig_ordinal].carrier.clone();
+        let edge = &mut document.geometry.edges[doc_ordinal];
+        unused.extend(
+            edge.curve()
+                .filter(|curve| !prep.curves_by_id.contains_key(curve))
+                .cloned(),
+        );
+        edge.carrier = ir.geometry.edges[orig_ordinal].carrier.clone();
+    }
+    if !unused.is_empty() {
+        document
+            .geometry
+            .curves
+            .retain(|curve| !unused.contains(&curve.id));
     }
     Ok(())
 }
@@ -650,6 +665,19 @@ pub(crate) fn recover_tolerant_edges<'a>(
         &recovered.sampled_fits,
         context,
     )?;
+    // The overlay keeps the source beside the fitted curves and so knows whose the replaced ones
+    // are. Here nothing says that any more.
+    let replaced: Vec<_> = prep
+        .replaced
+        .iter()
+        .map(|&ordinal| &ir.geometry.edges[ordinal])
+        .filter(|edge| recovered_edges.contains(&edge.id))
+        .filter_map(cadmpeg_ir::topology::Edge::curve)
+        .collect();
+    document
+        .geometry
+        .curves
+        .retain(|curve| !replaced.contains(&&curve.id));
     Ok(cadmpeg_ir::codec::write::edge_recovery::EdgeRecovery {
         document: std::borrow::Cow::Owned(document),
         recovered_edges,
@@ -719,14 +747,16 @@ mod tests {
     use cadmpeg_ir::geometry::procedural_curves::{
         DirectedParameterRange, ProceduralCurveDefinition, SupportPcurve,
     };
+    use cadmpeg_ir::geometry::procedural_surfaces::ProceduralSurfaceDefinition;
     use cadmpeg_ir::geometry::surface_curves::SurfaceCurveFamily;
-    use cadmpeg_ir::geometry::{CurveGeometry, SolvedCurveGeometry};
-    use cadmpeg_ir::math::{Point2, Point3};
+    use cadmpeg_ir::geometry::surface_payloads::ExtrusionSurfaceConstruction;
+    use cadmpeg_ir::geometry::{CurveGeometry, ProceduralSurface, SolvedCurveGeometry};
+    use cadmpeg_ir::math::{Point2, Point3, Vector3};
     use cadmpeg_ir::topology::{EdgeCarrier, PcurveUse};
 
     #[test]
     fn recover_tolerant_edges_overlay_matches_cloned_recovery() {
-        for mode in 0..=2 {
+        for mode in 0..=4 {
             let mut ir = cadmpeg_ir::examples::unit_cube().unwrap();
             let edge_id = ir.geometry.edges[0].id.clone();
             let coedge_idx = ir
@@ -752,6 +782,7 @@ mod tests {
                 .unwrap()
                 .surface
                 .clone();
+            // Along the edge, which is 10 mm long.
             let pcurve_geom = PcurveGeometry::Line(
                 LinePcurve::try_new(Point2::new(0.0, 0.0), Point2::new(1.0, 0.0)).unwrap(),
             );
@@ -764,13 +795,30 @@ mod tests {
             ir.geometry.coedges[coedge_idx].pcurves.push(PcurveUse {
                 pcurve: pcurve_id,
                 isoparametric: None,
-                parameter_range: Some(DirectedParameterRange::new([0.0, 1.0]).unwrap()),
+                parameter_range: Some(DirectedParameterRange::new([0.0, 10.0]).unwrap()),
             });
             ir.geometry.edges[0].tolerance = cadmpeg_ir::scalar::PositiveLength::new(1.0e-5);
             if mode == 0 {
                 ir.geometry.edges[0].carrier = EdgeCarrier::Free;
-            } else if mode == 1 {
+            } else if mode == 1 || mode == 4 {
                 let cid = ir.geometry.edges[0].curve().unwrap().clone();
+                if mode == 4 {
+                    // A swept surface needs the edge's own curve too.
+                    ir.geometry.procedural_surfaces.push(ProceduralSurface::new(
+                        "test:overlay:construction#sweep".try_into().unwrap(),
+                        ProceduralSurfaceDefinition::Extrusion(
+                            ExtrusionSurfaceConstruction::try_new(
+                                cid.clone(),
+                                None,
+                                Vector3::new(0.0, 0.0, 1.0),
+                                None,
+                                None,
+                            )
+                            .unwrap(),
+                        ),
+                        None,
+                    ));
+                }
                 ir.geometry
                     .curves
                     .iter_mut()
@@ -787,7 +835,7 @@ mod tests {
                             surface: Some(surface_id),
                             pcurve: Some(SupportPcurve::new(
                                 pcurve_geom,
-                                Some(DirectedParameterRange::new([0.0, 1.0]).unwrap()),
+                                Some(DirectedParameterRange::new([0.0, 10.0]).unwrap()),
                             )),
                         },
                         IntcurveSupportSide {
@@ -795,7 +843,7 @@ mod tests {
                             pcurve: None,
                         },
                     ],
-                    [0.0, 1.0],
+                    [0.0, 10.0],
                 )
                 .unwrap();
                 ir.geometry
@@ -814,28 +862,26 @@ mod tests {
                         },
                     ));
                 let cid = ir.geometry.edges[0].curve().unwrap().clone();
-                let cache = SolvedCurveGeometry::Nurbs(
+                let elsewhere = SolvedCurveGeometry::Nurbs(
                     cadmpeg_ir::geometry::nurbs::NurbsCurve::new(
                         1,
-                        vec![0.0, 0.0, 1.0, 1.0],
+                        vec![0.0, 0.0, 10.0, 10.0],
                         cadmpeg_ir::geometry::nurbs::NurbsPoles3::Polynomial {
                             points: vec![
                                 Point3::new(20.0, 20.0, 20.0),
-                                Point3::new(21.0, 20.0, 20.0),
+                                Point3::new(30.0, 20.0, 20.0),
                             ],
                         },
                         false,
                     )
                     .unwrap(),
                 );
-                ir.geometry
-                    .curves
-                    .iter_mut()
-                    .find(|c| c.id == cid)
-                    .unwrap()
-                    .geometry = CurveGeometry::Procedural {
+                let curve = ir.geometry.curves.iter_mut().find(|c| c.id == cid).unwrap();
+                // In mode 3 the edge's own curve agrees with the fitted one and stays.
+                let own = curve.geometry.solved_cache().cloned();
+                curve.geometry = CurveGeometry::Procedural {
                     construction,
-                    cache: Some(cache),
+                    cache: if mode == 3 { own } else { Some(elsewhere) },
                 };
             }
 
@@ -848,6 +894,9 @@ mod tests {
             assert_eq!(cloned.recovered_edges, overlay.overlay.recovered_edges);
             assert_eq!(cloned.sampled_agreements, overlay.sampled_agreements);
             assert_eq!(cloned.sampled_fits, overlay.sampled_fits);
+            let replaced = usize::from(mode != 3);
+            assert_eq!(overlay.overlay.recovered_edges.len(), replaced);
+            assert_eq!(overlay.overlay.extra_curves.len(), replaced);
 
             let opts = StepWriteOptions::default();
             let mut cloned_bytes = Vec::new();
@@ -861,7 +910,7 @@ mod tests {
             )
             .unwrap();
             let mut overlay_bytes = Vec::new();
-            write_step_outcome_overlay(
+            let outcome = write_step_outcome_overlay(
                 &ir,
                 &mut overlay_bytes,
                 StepSchema::DEFAULT,
@@ -871,6 +920,21 @@ mod tests {
             )
             .unwrap();
             assert_eq!(cloned_bytes, overlay_bytes, "mismatch on mode {mode}");
+            let written = String::from_utf8(overlay_bytes).unwrap();
+            // Only mode 0 has a curve that no edge of the source uses.
+            assert_eq!(
+                written.contains("GEOMETRIC_CURVE_SET"),
+                mode == 0,
+                "curves of the model on mode {mode}"
+            );
+            // A replaced curve is no loss, unless something else needed it.
+            assert_eq!(
+                outcome.losses.iter().any(|loss| {
+                    loss.code == crate::loss::StepLossCode::GeometryCarrierNotWritten.kind()
+                }),
+                mode == 4,
+                "a curve that isn't written on mode {mode}"
+            );
         }
     }
 

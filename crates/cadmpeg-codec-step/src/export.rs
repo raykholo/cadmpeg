@@ -4123,6 +4123,17 @@ impl<'a> Builder<'a> {
                     .map(|use_| use_.curve.as_str()),
             )
             .collect();
+        // An edge written on a fitted curve leaves the one the source gives it without a use.
+        // That one is replaced, neither a curve of the model nor lost.
+        let replaced_curves: FastSet<_> = self
+            .ir
+            .geometry
+            .edges
+            .iter()
+            .filter_map(|edge| edge.carrier.curve())
+            .map(cadmpeg_ir::ids::CurveId::as_str)
+            .filter(|curve| !owned_curves.contains(curve))
+            .collect();
         let owned_points: FastSet<_> = self
             .ir
             .geometry
@@ -4236,6 +4247,7 @@ impl<'a> Builder<'a> {
             .filter(|curve| {
                 !self.curve_refs.contains_key(curve.id.as_str())
                     && !owned_curves.contains(curve.id.as_str())
+                    && !replaced_curves.contains(curve.id.as_str())
                     && !ownership::is_support(
                         curve.id.as_str(),
                         curve.source_object.as_ref(),
