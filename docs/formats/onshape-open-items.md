@@ -514,7 +514,7 @@ Need: Save a solid and a surface extrusion with two unequal blind depths, for ea
 
 Conflict: The two senses put the second depth on opposite sides of the sketch plane.
 
-Note: The decoder reads the other forms as a reversal against the first side, charges `extrude.second-direction-assumed` for a blind second side, and keeps an offset from a face or body native. A solid extrude with two false flags takes the sense of the flag, which only a second side that ends on a face establishes; its blind second side charges the same loss.
+Note: The decoder reads the other forms in the sense of the settled forms, charges `extrude.second-direction-assumed` for a blind second side, and keeps an offset from a face or body native. A solid extrude with two false flags takes the sense of the flag, which only a second side that ends on a face establishes; its blind second side charges the same loss.
 
 ## ONSHAPE-047 — Side of an extrusion draft and of an end offset
 

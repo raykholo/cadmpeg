@@ -756,7 +756,7 @@ fn the_ends_of_an_extrude_lie_on_the_sides_that_its_flags_state() {
     for (reversed, opposite, start) in [
         (false, false, -3.0),
         (false, true, 3.0),
-        (true, false, -3.0),
+        (true, false, 3.0),
         (true, true, -3.0),
     ] {
         let bytes = part_studio("plate-fillet", |document| {

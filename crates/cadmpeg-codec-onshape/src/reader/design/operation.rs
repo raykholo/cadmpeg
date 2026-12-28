@@ -686,7 +686,7 @@ fn second_direction_assumed(
     }
     if !source.second_direction_is_established() {
         return Some(
-            "the sense of secondDirectionOppositeDirection is not established for this direction form; it is read as a reversal against the first side (ONSHAPE-071)",
+            "the sense of secondDirectionOppositeDirection is not established for this direction form; it is read in the sense of oppositeDirection (ONSHAPE-071)",
         );
     }
     let second = "secondDirectionOppositeDirection";

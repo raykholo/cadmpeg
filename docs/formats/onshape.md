@@ -1742,23 +1742,24 @@ the limit at the start of the span. A `BLIND` second side states a start amount
 of `secondDirectionDepth`, which is positive where the two sides travel apart
 and negative where they travel the same way.
 
-The sense of `secondDirectionOppositeDirection` in an `extrude` depends on the
-direction form:
+`secondDirectionOppositeDirection` in an `extrude` states the travel of the
+second side in the sense that `oppositeDirection` states the travel of the first
+side. An absent `secondDirectionOppositeDirection` reads as true. The two sides
+travel apart where the flags differ and travel the same way where they agree:
 
 | `bodyType` | `oppositeDirection` | second flag | the two sides |
 | --- | --- | --- | --- |
 | `SOLID` | false or absent | false | travel the same way |
 | `SOLID` | false or absent | true or absent | travel apart |
 | `SOLID` | true | true | travel the same way |
-| `SOLID` | true | false or absent | read as travelling the same way |
-| any other | any | equal to the first | read as travelling apart |
-| any other | any | unlike the first | read as travelling the same way |
+| `SOLID` | true | absent | read as travelling the same way |
+| `SOLID` | true | false | read as travelling apart |
+| any other | any | equal to the first | read as travelling the same way |
+| any other | any | unlike the first | read as travelling apart |
 
-In the first three rows the flag states the second travel in the sense that
-`oppositeDirection` states the first. In the last three rows the reader takes
-the flag as a reversal against the first side, with an absent flag as false,
-and a second side with an offset from a face or body stays native. A `BLIND`
-second side charges `extrude.second-direction-assumed` in the last three rows,
+In the last four rows the reader assumes the sense of the first three rows, and
+a second side with an offset from a face or body stays native. A `BLIND`
+second side charges `extrude.second-direction-assumed` in the last four rows,
 and in the first row where the second flag is stored: there only a side that
 ends on a face establishes the sense (ONSHAPE-071). A `sheetMetalStart`
 extrusion states its sense against the profile normal (`Sheet-metal controls`).

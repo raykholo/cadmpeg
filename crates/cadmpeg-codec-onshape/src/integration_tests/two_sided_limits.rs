@@ -66,8 +66,8 @@ fn a_blind_second_side_takes_its_sign_from_the_two_direction_flags() {
             ));
             let start = &design_operation(result.ir(), "Sides")["value"]["span"]["start"];
             assert_eq!(start["kind"], "amount");
-            // Only these flags put the second side against the first.
-            let signed = if !reversed && second { 3.0 } else { -3.0 };
+            // Unlike flags put the second side against the first.
+            let signed = if reversed == second { -3.0 } else { 3.0 };
             assert_eq!(
                 start["value"],
                 json!({"kind":"literal","value":signed}),
@@ -345,7 +345,7 @@ fn a_second_side_body_keeps_its_producer_beside_an_up_to_next_end() {
 }
 
 #[test]
-fn a_surface_extrude_reads_its_second_flag_as_a_reversal_and_charges_it() {
+fn a_surface_extrude_reads_its_second_flag_as_a_solid_one_and_charges_it() {
     for second in [false, true] {
         let bytes = two_sided(
             false,
@@ -370,7 +370,7 @@ fn a_surface_extrude_reads_its_second_flag_as_a_reversal_and_charges_it() {
         });
         let result = decode(&bytes);
         let start = &design_operation(result.ir(), "Sides")["value"]["span"]["start"];
-        let signed = if second { -3.0 } else { 3.0 };
+        let signed = if second { 3.0 } else { -3.0 };
         assert_eq!(
             start["value"],
             json!({"kind":"literal","value":signed}),

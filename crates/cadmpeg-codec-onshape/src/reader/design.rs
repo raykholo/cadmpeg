@@ -291,18 +291,13 @@ impl<'a> Source<'a> {
     /// Whether the second side of a two-sided extrusion travels the same way
     /// as the first, whose travel `reversed` states.
     ///
-    /// Where [`Self::second_direction_is_established`] holds, the flag states
-    /// the second travel in the sense that `oppositeDirection` states the
-    /// first, and an absent flag reads as true. Elsewhere the flag is read as a
-    /// reversal against the first travel.
+    /// The flag states the second travel in the sense that `oppositeDirection`
+    /// states the first, and an absent flag reads as true. Where
+    /// [`Self::second_direction_is_established`] fails, that sense is assumed.
     fn second_travels_with_first(&self, reversed: bool) -> Reading<bool> {
         let key = "secondDirectionOppositeDirection";
-        if self.second_direction_is_established() {
-            let opposite = features::parameter(self.record, key).is_err() || self.flag(key)?;
-            Ok(opposite == reversed)
-        } else {
-            Ok(self.flag(key)? != reversed)
-        }
+        let opposite = features::parameter(self.record, key).is_err() || self.flag(key)?;
+        Ok(opposite == reversed)
     }
 
     /// Whether the sense of `secondDirectionOppositeDirection` is settled for
