@@ -18,6 +18,7 @@ mod ellipse_sense;
 mod extrude_start_edge;
 mod face_frames;
 mod face_sketch;
+mod hole_start;
 mod input_picks;
 mod limit_targets;
 mod loft;
