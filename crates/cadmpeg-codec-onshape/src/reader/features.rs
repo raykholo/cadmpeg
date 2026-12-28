@@ -320,6 +320,11 @@ fn decode_profile(feature: &Value, key: &str, inputs: &topology::Inputs<'_>) -> 
         return Err("the selected sketch contains unresolved geometry".into());
     }
     let sketch = solved.id.clone();
+    let counters = solved.entities.iter().any(|entity| {
+        !entity.construction
+            && matches!(&entity.geometry, sketch::SolvedGeometry::Text { content, .. }
+                if !content.content.as_str().chars().all(counter_free))
+    });
     drop(sketches);
     if super::boolean_field(query, "filterInnerLoops")? {
         if query.get("btType").and_then(Value::as_str) != Some("BTMIndividualSketchRegionQuery-140")
@@ -332,7 +337,34 @@ fn decode_profile(feature: &Value, key: &str, inputs: &topology::Inputs<'_>) -> 
             .map_or(0, Vec::len);
         return Ok(super::regions::filtered_profile(&sketch, stored, inputs)?);
     }
+    if counters && takes_faces(feature, key) {
+        return Err("the sketch-region query selects every region of a text whose characters can have counters; the selection fills the counters, and a text profile leaves them open".into());
+    }
     Ok(Profile::Sketch(sketch))
+}
+
+/// Whether `feature` takes the faces of the sketch that `key` selects, not its curves or points.
+fn takes_faces(feature: &Value, key: &str) -> bool {
+    !matches!(
+        key,
+        "surfaceEntities"
+            | "wireProfileEntities"
+            | "guideEntities"
+            | "sketchCurves"
+            | "wallShape"
+            | "locations"
+    ) && !matches!(value(feature, "bodyType"), Some("SURFACE" | "THIN"))
+        && feature.get("featureType").and_then(Value::as_str) != Some("hole")
+}
+
+/// Whether no outline of `character` contains another, in an upright Latin text font.
+fn counter_free(character: char) -> bool {
+    character == ' '
+        || matches!(
+            character,
+            'C' | 'E'..='N' | 'S'..='Z' | 'c' | 'f' | 'h'..='n' | 'r'..='z'
+                | '1'..='3' | '5' | '7' | '.' | ',' | ':' | ';' | '-' | '+' | '/' | '\''
+        )
 }
 
 fn single_region_subset(query: &Value, inputs: &topology::Inputs<'_>) -> Reading<Profile> {
