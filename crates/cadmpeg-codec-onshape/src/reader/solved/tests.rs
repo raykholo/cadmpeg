@@ -27,7 +27,7 @@ fn applied(listed: &Value, solved: &[Value], suppressed: bool) -> (Value, Report
         "suppressed":suppressed,"entities":[listed]}]});
     let response = json!({"sketches":[{"featureId":"sketch","entities":solved}]});
     let mut report = Report::default();
-    apply(&mut history, Some(&response), &mut report);
+    apply(&mut history, Solution::Stored(&response), &mut report);
     (history["features"][0]["entities"][0].clone(), report)
 }
 
@@ -245,11 +245,11 @@ fn an_elliptical_arc_whose_ends_do_not_state_a_radius_charges_a_loss() {
 #[test]
 fn a_solved_file_without_readable_sketches_charges_each_active_sketch() {
     let listed = json!({"btType":"BTMSketchPoint-158","entityId":"curve","x":0.001,"y":0.0});
-    let losses = |response: Option<&Value>, suppressed: bool| {
+    let losses = |solution: Solution<'_>, suppressed: bool| {
         let mut history = json!({"features":[{"btType":"BTMSketch-151","featureId":"sketch",
             "suppressed":suppressed,"entities":[listed]}]});
         let mut report = Report::default();
-        apply(&mut history, response, &mut report);
+        apply(&mut history, solution, &mut report);
         charged(&report)
     };
     for response in [
@@ -258,10 +258,10 @@ fn a_solved_file_without_readable_sketches_charges_each_active_sketch() {
         json!({}),
         json!({"sketches":[{"featureId":"sketch","entities":"none"}]}),
     ] {
-        assert_eq!(losses(Some(&response), false), 1, "{response}");
-        assert_eq!(losses(Some(&response), true), 0, "{response}");
+        assert_eq!(losses(Solution::Stored(&response), false), 1, "{response}");
+        assert_eq!(losses(Solution::Stored(&response), true), 0, "{response}");
     }
-    assert_eq!(losses(None, false), 0);
+    assert_eq!(losses(Solution::Missing, false), 0);
 }
 
 #[test]
@@ -387,7 +387,7 @@ fn an_elliptical_arc_without_proof_of_its_sense_runs_counterclockwise() {
     let mut history = json!({"features":[{"btType":"BTMSketch-151","featureId":"sketch",
         "entities":[listed]}]});
     let mut report = Report::default();
-    apply(&mut history, None, &mut report);
+    apply(&mut history, Solution::Missing, &mut report);
     let entity = &history["features"][0]["entities"][0];
     assert_eq!(entity["geometry"]["clockwise"], false);
     assert_eq!(entity["startParam"], 0.0);

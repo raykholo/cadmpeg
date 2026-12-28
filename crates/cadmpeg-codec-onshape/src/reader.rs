@@ -527,7 +527,10 @@ pub(super) fn read(
     for (prefix, history) in bundle.feature_lists() {
         configured_suppression::apply(history, &external::configured(&entries, prefix), report);
     }
-    bundle.apply_solved_sketches(report);
+    bundle.apply_solved_sketches(
+        |prefix| !external::configured(&entries, prefix).is_empty(),
+        report,
+    );
     let manifest = bundle.json("manifest.json")?;
     let elements = rows(manifest, "elements").map_err(Error::Decode)?;
     let studio = studio_root(manifest, elements)?;

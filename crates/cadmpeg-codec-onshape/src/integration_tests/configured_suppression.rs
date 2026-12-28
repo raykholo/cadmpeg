@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-//! Suppressions that depend on the configuration of a linked Part Studio.
+//! Suppressions and sketches that depend on the configuration of a linked Part Studio.
 #![allow(clippy::indexing_slicing)]
 use base64::Engine;
 use cadmpeg_core::json;
@@ -97,6 +97,36 @@ fn the_configuration_selects_the_suppression_of_a_feature() {
             charged(&result, OnshapeLossCode::SuppressionConfigurationAssumed),
             assumed,
             "{option}"
+        );
+        review::validate(result);
+    }
+}
+
+#[test]
+fn a_configured_studio_without_solved_sketches_charges_each_sketch() {
+    for (option, stated, suppressed, charge) in [
+        ("capped=true", false, false, true),
+        ("", false, false, false),
+        ("capped=true", true, false, false),
+        ("capped=true", false, true, false),
+    ] {
+        let mut history = capped(false);
+        history["features"][0]["suppressed"] = json!(suppressed);
+        let solved = super::solved_sketch::solution(&history);
+        let mut bytes = linked(option, &history);
+        if stated {
+            bytes = review::members(&bytes, |members| {
+                members.insert(
+                    "external/0/sketches.json".into(),
+                    json::to_vec(&solved).unwrap(),
+                );
+            });
+        }
+        let result = review::decode(&bytes);
+        assert_eq!(
+            charged(&result, OnshapeLossCode::SketchSolutionUnread),
+            charge,
+            "{option} {stated} {suppressed}"
         );
         review::validate(result);
     }

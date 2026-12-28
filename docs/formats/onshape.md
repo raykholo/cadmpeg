@@ -730,7 +730,10 @@ a loss when the solved points of its ends, and of the centre of an arc, lie
 where that geometry puts them. A solved entity that is otherwise missing, has
 another form, or does not agree keeps the geometry of `features.json` and
 charges `sketch.solution-unread`. A `sketches.json` whose `sketches` array is
-empty, absent, or unreadable charges each sketch in this way. A bundle without
+empty, absent, or unreadable charges each sketch in this way. A linked Part
+Studio without `sketches.json` whose external entry states a configuration
+charges each sketch too, because `features.json` states the geometry of the
+last edit and not that of the configuration. Any other studio without
 `sketches.json` charges none, and neither does a suppressed sketch without a
 solved row.
 

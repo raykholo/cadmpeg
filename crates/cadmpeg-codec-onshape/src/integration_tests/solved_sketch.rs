@@ -23,7 +23,7 @@ fn grown(features: &mut Value) {
     }
 }
 
-fn solution(features: &Value) -> Value {
+pub(super) fn solution(features: &Value) -> Value {
     let sketch = &features["features"][0];
     let entities: Vec<Value> = sketch["entities"]
         .as_array()

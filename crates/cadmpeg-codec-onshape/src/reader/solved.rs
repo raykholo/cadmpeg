@@ -28,12 +28,25 @@ type Solved<'a> = BTreeMap<&'a str, &'a Value>;
 /// counterclockwise without a proof. The sides of such a curve are not read.
 pub(super) const ASSUMED_SENSE: &str = "assumedSense";
 
-/// Writes the solved geometry of `response`, where the studio has one, over the
+/// The solved sketches that a bundle holds for a studio.
+#[derive(Clone, Copy)]
+pub(crate) enum Solution<'a> {
+    Stored(&'a Value),
+    Missing,
+    /// None, and the studio is read in a stated configuration, which can solve
+    /// the sketches again.
+    MissingForConfiguration,
+}
+
+/// Writes the solved geometry of `source`, where the studio has one, over the
 /// geometry of the sketches in `history`. Everything that the solved sketch does
 /// not state stays. Then reads each elliptical arc counterclockwise whose sense
 /// no solved end point proves.
-pub(crate) fn apply(history: &mut Value, response: Option<&Value>, report: &mut Report) {
-    let sketches = response.and_then(|response| rows(response, "sketches").ok());
+pub(crate) fn apply(history: &mut Value, source: Solution<'_>, report: &mut Report) {
+    let sketches = match source {
+        Solution::Stored(response) => rows(response, "sketches").ok(),
+        Solution::Missing | Solution::MissingForConfiguration => None,
+    };
     let mut solved = BTreeMap::<&str, Option<Solved<'_>>>::new();
     for sketch in sketches.into_iter().flatten() {
         let (Some(native), Ok(entities)) = (
@@ -83,16 +96,19 @@ pub(crate) fn apply(history: &mut Value, response: Option<&Value>, report: &mut 
                 .unwrap_or("without entityId")
                 .to_owned();
             // A studio without a solved sketch charges no unread solution.
-            let result = if response.is_none() {
-                Ok(Proof::default())
-            } else {
-                solution
+            let result = match source {
+                Solution::Missing => Ok(Proof::default()),
+                Solution::MissingForConfiguration => Err(
+                    "the bundle has no solved sketch for the configuration of the studio"
+                        .to_owned(),
+                ),
+                Solution::Stored(_) => solution
                     .ok_or_else(|| "the solved sketch is missing or repeated".to_owned())
                     .and_then(|solution| match solution.get(id.as_str()) {
                         Some(row) => solve(entity, row, solution),
                         None if unmoved(entity, solution) == Ok(true) => Ok(Proof::default()),
                         None => Err("the solved sketch has no such entity".into()),
-                    })
+                    }),
             };
             let sense_proven = result.as_ref().is_ok_and(|proof| proof.sense);
             let unread = result.map_or_else(Some, |proof| proof.unstated.map(str::to_owned));

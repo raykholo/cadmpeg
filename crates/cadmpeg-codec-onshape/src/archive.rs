@@ -2,6 +2,7 @@
 //! Bounded ZIP admission and member views.
 use crate::error::Error;
 use crate::loss::OnshapeLossCode;
+use crate::reader::solved::Solution;
 use crate::reader::Report;
 use cadmpeg_container::{ArchiveSnapshot, EntryRecord, ZipCompression};
 use cadmpeg_core::decode::{ArenaClass, DecodeContext, View};
@@ -469,8 +470,13 @@ impl<'a> Bundle<'a> {
             .filter_map(|(path, value)| Some((path.strip_suffix("/features.json")?, value)))
     }
     /// Gives each captured sketch the geometry that its studio's
-    /// `sketches.json` states for the solved sketch.
-    pub(super) fn apply_solved_sketches(&mut self, report: &mut Report) {
+    /// `sketches.json` states for the solved sketch. `configured` tells whether
+    /// the studio of a member folder is read in a stated configuration.
+    pub(super) fn apply_solved_sketches(
+        &mut self,
+        configured: impl Fn(&str) -> bool,
+        report: &mut Report,
+    ) {
         let studios: Vec<(String, String)> = self
             .json
             .keys()
@@ -483,7 +489,14 @@ impl<'a> Bundle<'a> {
             let Some(mut history) = self.json.remove(&path) else {
                 continue;
             };
-            crate::reader::solved::apply(&mut history, self.json.get(&solved), report);
+            let solution = match self.json.get(&solved) {
+                Some(response) => Solution::Stored(response),
+                None if path.strip_suffix("/features.json").is_some_and(&configured) => {
+                    Solution::MissingForConfiguration
+                }
+                None => Solution::Missing,
+            };
+            crate::reader::solved::apply(&mut history, solution, report);
             self.json.insert(path, history);
         }
     }
