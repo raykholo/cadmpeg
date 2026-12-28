@@ -195,11 +195,13 @@ fn helix_path(feature: &Value) -> Reading<bool> {
     Ok(named)
 }
 
+/// The profile and the path of a sweep, and whether each path curve states the
+/// direction of the path.
 pub(super) fn operands(
     feature: &Value,
     profile_key: &str,
     inputs: &topology::Inputs<'_>,
-) -> Reading<(Profile, Entities)> {
+) -> Reading<(Profile, Entities, bool)> {
     read_operands(feature, profile_key, inputs).map_err(|refusal| {
         if refusal.cause == Cause::PathBudget {
             refusal
@@ -213,15 +215,16 @@ fn read_operands(
     feature: &Value,
     profile_key: &str,
     inputs: &topology::Inputs<'_>,
-) -> Reading<(Profile, Entities)> {
+) -> Reading<(Profile, Entities, bool)> {
     let profile = features::profile(feature, profile_key, inputs)?;
     let sketches = inputs.sketches.borrow();
     let selected = features::sketch_path_entities(features::queries(feature, "path")?, &sketches)?;
+    let (order, stated) = order_curves(&selected.entities, &sketches, endpoints)?.directed();
     let path = Entities {
-        entities: order_path(&selected.entities, &sketches)?,
+        entities: in_order(&selected.entities, &order),
         sketch: selected.sketch,
     };
-    Ok((profile, path))
+    Ok((profile, path, stated))
 }
 
 fn endpoints(entity: &SolvedEntity) -> Mapping<[[f64; 2]; 2]> {
@@ -274,21 +277,19 @@ pub(super) fn pattern_path(
     if entities.len() == 1 {
         return Ok(entities.to_vec());
     }
-    order_curves(entities, sketches, span_ends)
+    let chain = order_curves(entities, sketches, span_ends)?;
+    Ok(in_order(entities, &chain.order))
 }
 
-fn order_path(
-    entities: &[SketchEntityId],
-    sketches: &[SolvedSketch],
-) -> Reading<Vec<SketchEntityId>> {
-    order_curves(entities, sketches, endpoints)
+fn in_order(entities: &[SketchEntityId], order: &[usize]) -> Vec<SketchEntityId> {
+    order.iter().map(|&at| entities[at].clone()).collect()
 }
 
 fn order_curves(
     entities: &[SketchEntityId],
     sketches: &[SolvedSketch],
     ends_of: fn(&SolvedEntity) -> Mapping<[[f64; 2]; 2]>,
-) -> Reading<Vec<SketchEntityId>> {
+) -> Reading<Chain> {
     if entities
         .len()
         .checked_mul(entities.len())
@@ -319,17 +320,34 @@ fn order_curves(
             })
         })
         .collect::<Mapping<Vec<_>>>()?;
-    Ok(chain_order(&ends)?
-        .ok_or("the path curves do not form one open or closed chain")?
-        .into_iter()
-        .map(|at| entities[at].clone())
-        .collect())
+    Ok(chain_order(&ends)?.ok_or("the path curves do not form one open or closed chain")?)
+}
+
+/// Spans that follow each other along one open or closed chain.
+pub(super) struct Chain {
+    pub(super) order: Vec<usize>,
+    /// The number of spans that run from their first end to their second.
+    forward: usize,
+    closed: bool,
+}
+
+impl Chain {
+    /// The spans in the direction in which more of them run forward, and
+    /// whether that direction is the one of each span of an open chain.
+    fn directed(self) -> (Vec<usize>, bool) {
+        let backward = self.order.len() - self.forward;
+        let mut order = self.order;
+        if backward > self.forward {
+            order.reverse();
+        }
+        (order, !self.closed && (backward == 0 || self.forward == 0))
+    }
 }
 
 /// The order of the spans with the end points `ends` along one open or closed
 /// chain, from the free end of the earliest span that has one. `None` where
 /// the spans are not one chain.
-pub(super) fn chain_order(ends: &[[[f64; 3]; 2]]) -> Reading<Option<Vec<usize>>> {
+pub(super) fn chain_order(ends: &[[[f64; 3]; 2]]) -> Reading<Option<Chain>> {
     if ends
         .len()
         .checked_mul(ends.len())
@@ -388,6 +406,7 @@ pub(super) fn chain_order(ends: &[[[f64; 3]; 2]]) -> Reading<Option<Vec<usize>>>
     };
     let mut used = BTreeSet::new();
     let mut ordered = Vec::new();
+    let mut forward = 0;
     for _ in 0..edges.len() {
         let Some((index, edge)) = edges
             .iter()
@@ -398,9 +417,18 @@ pub(super) fn chain_order(ends: &[[[f64; 3]; 2]]) -> Reading<Option<Vec<usize>>>
         };
         used.insert(index);
         ordered.push(index);
-        vertex = if edge[0] == vertex { edge[1] } else { edge[0] };
+        vertex = if edge[0] == vertex {
+            forward += 1;
+            edge[1]
+        } else {
+            edge[0]
+        };
     }
-    Ok(Some(ordered))
+    Ok(Some(Chain {
+        order: ordered,
+        forward,
+        closed: terminals.is_empty(),
+    }))
 }
 
 #[cfg(test)]

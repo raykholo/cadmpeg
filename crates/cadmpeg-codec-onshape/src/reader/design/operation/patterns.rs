@@ -295,6 +295,7 @@ fn curve_path(
     } else {
         crate::reader::sweep::chain_order(&ends)?
             .ok_or("the path edges do not form one open or closed chain")?
+            .order
     };
     let ordered = order.into_iter().map(|at| ids[at]).collect::<Vec<_>>();
     Ok(picks::selection(picks::edge_picks(

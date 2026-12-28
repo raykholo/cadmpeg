@@ -1328,3 +1328,55 @@ fn a_curve_point_plane_off_the_helix_end_has_no_plane_value() {
     assert!(!axis_assumed(&result), "{:?}", result.report().losses);
     review::validate(result);
 }
+
+/// The path of a sweep along `entities`, selected in `order`, and the number of
+/// charged direction choices.
+fn directed_path(entities: &Value, order: &[&str]) -> (Vec<String>, usize) {
+    let bytes = review::edit(&sweep_bundle("NEW", Some("NONE")), |path, source| {
+        if path.ends_with("/features.json") {
+            source["features"][1]["entities"] = entities.clone();
+            let sweep = source["features"]
+                .as_array_mut()
+                .unwrap()
+                .last_mut()
+                .unwrap();
+            let queries: Vec<_> = order.iter().map(|name| path_query(name)).collect();
+            review::parameter(sweep, "path")["queries"] = json!(queries);
+        }
+    });
+    let result = review::decode(&bytes);
+    let losses = &result.report().losses;
+    let sweep = review::design_operation(result.ir(), "swept-body");
+    assert_eq!(sweep["kind"], "sweep", "{losses:?}");
+    let count = losses
+        .iter()
+        .filter(|loss| OnshapeLossCode::SweepPathDirectionAssumed.matches(loss))
+        .count();
+    let picks = sweep["value"]["path"]["picks"]["value"].as_array().unwrap();
+    let path = picks
+        .iter()
+        .map(|pick| {
+            let entity = pick["target"]["value"].as_str().unwrap();
+            entity.rsplit('/').next().unwrap().to_owned()
+        })
+        .collect();
+    review::validate(result);
+    (path, count)
+}
+
+#[test]
+fn a_sweep_path_runs_the_way_its_curves_state_and_charges_a_choice() {
+    let line = |name: &str, from: f64, to: f64, sense: f64, at: f64| {
+        json!({"btType":"BTMSketchCurveSegment-155","entityId":name,"startParam":from,"endParam":to,
+            "geometry":{"btType":"BTCurveGeometryLine-117","pntX":at,"dirX":sense}})
+    };
+    let forward = line("one", 0.0, 0.01, 1.0, 0.0);
+    let next = line("two", 0.01, 0.02, 1.0, 0.0);
+    let against = line("two", 0.0, 0.01, -1.0, 0.02);
+    for order in [["one", "two"], ["two", "one"]] {
+        let (path, charged) = directed_path(&json!([forward, next]), &order);
+        assert_eq!((path, charged), (vec!["one".into(), "two".into()], 0));
+        let (_, charged) = directed_path(&json!([forward, against]), &order);
+        assert_eq!(charged, 1);
+    }
+}

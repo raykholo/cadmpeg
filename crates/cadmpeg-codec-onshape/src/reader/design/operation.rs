@@ -1497,8 +1497,14 @@ fn sweep(
     if let Some(operation) = helix::sweep(source, context)? {
         return Ok(operation);
     }
-    let (profile, mut path) =
+    let (profile, mut path, directed) =
         crate::reader::sweep::operands(source.record, "profiles", context.topology)?;
+    if !directed {
+        source.assume(
+            OnshapeLossCode::SweepPathDirectionAssumed,
+            "the path curves do not state one direction; the path runs the way in which more of them run forward",
+        );
+    }
     if source.flag("pathOppositeDirection")? {
         path.entities.reverse();
     }

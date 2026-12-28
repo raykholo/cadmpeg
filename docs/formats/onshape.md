@@ -889,7 +889,10 @@ operands in `subqueries`; nested unions preserve operand order.
 
 ### Sweep path sketch frames
 
-A sweep resolves its profile and path independently. Each selected path edge
+A sweep resolves its profile and path independently. An open path runs in the
+direction of its curves. Where one curve runs the other way, or the path is
+closed, the path runs the way in which more of the curves run forward, and the
+sweep charges `sweep.path-direction-assumed`. Each selected path edge
 retains its source sketch identity. Path connectivity uses endpoints in model
 coordinates from each source sketch frame. Connected edges form one open or
 closed chain. Repeated edges, construction curves, branches, and disconnected

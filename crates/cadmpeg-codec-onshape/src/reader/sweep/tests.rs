@@ -9,7 +9,7 @@ fn connectivity_budget_refuses_work_before_curve_lookup() {
         .map(|index| SketchEntityId::mint(format!("synthetic:model:entity#curve-{index}")).unwrap())
         .collect::<Vec<_>>();
     assert_eq!(
-        order_path(&entities, &[]).unwrap_err().cause,
+        pattern_path(&entities, &[]).unwrap_err().cause,
         Cause::PathBudget
     );
 }
